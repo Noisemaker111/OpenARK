@@ -516,6 +516,8 @@ fn main() {
             _ => files(Path::new(&a), &mut paths),
         }
     }
+    // DIFFTEST_TRACE names each shader before it runs, to find one that crashes the process.
+    let trace = std::env::var_os("DIFFTEST_TRACE").is_some();
     let vk = vk::Vk::new();
     let dx = dx::Dx::new();
     let mut c = Ctx { vk: &vk, dx: &dx, probe, values: Tally::default() };
@@ -551,6 +553,9 @@ fn main() {
             };
             if show_feeder && prog.stage == 0 {
                 std::fs::write(format!("{name}.feeder.dxbc"), feeder(&sig::read(blob).inputs, fnv(blob))).unwrap();
+            }
+            if trace {
+                eprintln!("> {name} stage {}", prog.stage);
             }
             let has_loops = prog.instructions().any(|i| i.opcode == 48);
             let opts = dxbc::spirv::Options { loop_guard: Some(LOOP_BUDGET), probe: c.probe, capture: prog.stage == 1 };

@@ -11,6 +11,23 @@ pub struct Vk {
     queue: vk::Queue,
     pool: vk::CommandPool,
     mem: vk::PhysicalDeviceMemoryProperties,
+    /// Everything one run creates, destroyed when the next run starts (the previous
+    /// run has waited for the GPU by then, and its results have been read).
+    made: std::cell::RefCell<Vec<Made>>,
+}
+
+enum Made {
+    Buffer(vk::Buffer),
+    Memory(vk::DeviceMemory),
+    BufferView(vk::BufferView),
+    Sampler(vk::Sampler),
+    Image(vk::Image),
+    ImageView(vk::ImageView),
+    SetLayout(vk::DescriptorSetLayout),
+    Pool(vk::DescriptorPool),
+    PipelineLayout(vk::PipelineLayout),
+    Module(vk::ShaderModule),
+    Pipeline(vk::Pipeline),
 }
 
 fn format(t: Ty, components: u32) -> vk::Format {
@@ -110,6 +127,31 @@ impl Vk {
                 queue,
                 pool,
                 mem,
+                made: Default::default(),
+            }
+        }
+    }
+
+    fn made(&self, m: Made) {
+        self.made.borrow_mut().push(m);
+    }
+
+    /// Destroys what the previous run created, newest first.
+    unsafe fn release(&self) {
+        let d = &self.device;
+        for m in self.made.borrow_mut().drain(..).rev() {
+            match m {
+                Made::Buffer(x) => d.destroy_buffer(x, None),
+                Made::Memory(x) => d.free_memory(x, None),
+                Made::BufferView(x) => d.destroy_buffer_view(x, None),
+                Made::Sampler(x) => d.destroy_sampler(x, None),
+                Made::Image(x) => d.destroy_image(x, None),
+                Made::ImageView(x) => d.destroy_image_view(x, None),
+                Made::SetLayout(x) => d.destroy_descriptor_set_layout(x, None),
+                Made::Pool(x) => d.destroy_descriptor_pool(x, None),
+                Made::PipelineLayout(x) => d.destroy_pipeline_layout(x, None),
+                Made::Module(x) => d.destroy_shader_module(x, None),
+                Made::Pipeline(x) => d.destroy_pipeline(x, None),
             }
         }
     }
@@ -148,6 +190,8 @@ impl Vk {
                 )
                 .unwrap();
             d.bind_buffer_memory(buf, mem, 0).unwrap();
+            self.made(Made::Memory(mem));
+            self.made(Made::Buffer(buf));
             let p = d
                 .map_memory(mem, 0, size, vk::MemoryMapFlags::empty())
                 .unwrap() as *mut u8;
@@ -210,6 +254,7 @@ impl Vk {
                     let usage = vk::BufferUsageFlags::UNIFORM_TEXEL_BUFFER | vk::BufferUsageFlags::STORAGE_TEXEL_BUFFER;
                     let b = self.buffer(size, usage, Some(&r.data));
                     let view = d.create_buffer_view(&vk::BufferViewCreateInfo::default().buffer(b.buf).format(format(r.ty, r.components)).range(size), None).unwrap();
+                    self.made(Made::BufferView(view));
                     texel_views.push((r.binding, ty, view));
                     readbacks.push(if r.writable { Some((b, None)) } else { None });
                 }
@@ -226,6 +271,7 @@ impl Vk {
                         info = info.compare_enable(true).compare_op(vk::CompareOp::LESS_OR_EQUAL);
                     }
                     let s = d.create_sampler(&info, None).unwrap();
+                    self.made(Made::Sampler(s));
                     image_infos.push((r.binding, ty, vk::DescriptorImageInfo::default().sampler(s)));
                     readbacks.push(None);
                 }
@@ -288,6 +334,7 @@ impl Vk {
             buffer_infos.push((dxbc::spirv::BINDING_LOOP_GUARD, vk::DescriptorType::STORAGE_BUFFER, vk::DescriptorBufferInfo::default().buffer(guard.buf).range(8192)));
         }
         let set_layout = d.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&layout_bindings), None).unwrap();
+        self.made(Made::SetLayout(set_layout));
         let sizes = [
             (vk::DescriptorType::UNIFORM_BUFFER, 32),
             (vk::DescriptorType::STORAGE_BUFFER, 32),
@@ -299,6 +346,7 @@ impl Vk {
         ]
         .map(|(ty, n)| vk::DescriptorPoolSize { ty, descriptor_count: n });
         let pool = d.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(1).pool_sizes(&sizes), None).unwrap();
+        self.made(Made::Pool(pool));
         let set = d.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout])).unwrap()[0];
         let bufs: Vec<(u32, vk::DescriptorType, [vk::DescriptorBufferInfo; 1])> = buffer_infos.iter().map(|(b, t, i)| (*b, *t, [*i])).collect();
         let imgs: Vec<(u32, vk::DescriptorType, [vk::DescriptorImageInfo; 1])> = image_infos.iter().map(|(b, t, i)| (*b, *t, [*i])).collect();
@@ -314,7 +362,7 @@ impl Vk {
             writes.push(vk::WriteDescriptorSet::default().dst_set(set).dst_binding(*b).descriptor_type(*ty).texel_buffer_view(v));
         }
         d.update_descriptor_sets(&writes, &[]);
-        Bound { set_layout, set, pool, readbacks, uploads, guard, capture }
+        Bound { set_layout, set, readbacks, uploads, guard, capture }
     }
 
     unsafe fn memory_and_view(&self, img: vk::Image, vtype: vk::ImageViewType, f: vk::Format, layers: u32, aspect: vk::ImageAspectFlags) -> (vk::DeviceMemory, vk::ImageView) {
@@ -323,12 +371,15 @@ impl Vk {
         let t = self.mem_type(req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL);
         let mem = d.allocate_memory(&vk::MemoryAllocateInfo::default().allocation_size(req.size).memory_type_index(t), None).unwrap();
         d.bind_image_memory(img, mem, 0).unwrap();
+        self.made(Made::Memory(mem));
+        self.made(Made::Image(img));
         let view = d
             .create_image_view(
                 &vk::ImageViewCreateInfo::default().image(img).view_type(vtype).format(f).subresource_range(vk::ImageSubresourceRange::default().aspect_mask(aspect).level_count(1).layer_count(layers)),
                 None,
             )
             .unwrap();
+        self.made(Made::ImageView(view));
         (mem, view)
     }
 
@@ -380,7 +431,6 @@ impl Vk {
             eprintln!("loop guard: loop #{} ran away; registers {}", gw[2], regs(&gw[3..]));
         }
         d.free_command_buffers(self.pool, &cbs);
-        d.destroy_descriptor_pool(b.pool, None);
         Ok((out, gw[0]))
     }
 
@@ -390,13 +440,17 @@ impl Vk {
     pub fn run_compute(&self, t: &Translated, resources: &[Resource]) -> Result<(Vec<Option<Vec<u32>>>, u32), String> {
         let d = &self.device;
         unsafe {
+            self.release();
             let b = self.bind(t, resources, 0);
             let pl = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[b.set_layout]), None).unwrap();
+            self.made(Made::PipelineLayout(pl));
             let module = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&t.words), None).map_err(|e| format!("{e:?}"))?;
+            self.made(Made::Module(module));
             let stage = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::COMPUTE).module(module).name(c"main");
             let pipe = d
                 .create_compute_pipelines(vk::PipelineCache::null(), &[vk::ComputePipelineCreateInfo::default().stage(stage).layout(pl)], None)
                 .map_err(|e| format!("{:?}", e.1))?[0];
+            self.made(Made::Pipeline(pipe));
             let cb = self.begin();
             self.upload(cb, &b);
             d.cmd_bind_pipeline(cb, vk::PipelineBindPoint::COMPUTE, pipe);
@@ -414,11 +468,16 @@ impl Vk {
     pub fn run_pixel(&self, vs: &Translated, ps: &Translated, resources: &[Resource], draw: &Draw) -> Result<(Vec<Option<Vec<u32>>>, Vec<Vec<u32>>, Option<Vec<u32>>, u32), String> {
         let d = &self.device;
         unsafe {
+            self.release();
             let b = self.bind(ps, resources, 0);
             let empty = d.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default(), None).unwrap();
+            self.made(Made::SetLayout(empty));
             let pl = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[b.set_layout, empty]), None).unwrap();
+            self.made(Made::PipelineLayout(pl));
             let vm = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&vs.words), None).map_err(|e| format!("feeder vs: {e:?}"))?;
+            self.made(Made::Module(vm));
             let pm = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&ps.words), None).map_err(|e| format!("{e:?}"))?;
+            self.made(Made::Module(pm));
             let stages = [
                 vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(vm).name(c"main"),
                 vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(pm).name(c"main"),
@@ -450,6 +509,7 @@ impl Vk {
                 .layout(pl)
                 .push_next(&mut rendering);
             let pipe = d.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None).map_err(|e| format!("{:?}", e.1))?[0];
+            self.made(Made::Pipeline(pipe));
 
             let (w, h) = (draw.w, draw.h);
             let sh = Shape { w, h, d: 1, layers: 1 };
@@ -558,10 +618,14 @@ impl Vk {
     pub fn run_vertex(&self, t: &Translated, resources: &[Resource], vertices: &[u32], regs_in: u32, count: u32, regs_out: u32) -> Result<(Vec<Option<Vec<u32>>>, Vec<u32>, u32), String> {
         let d = &self.device;
         unsafe {
+            self.release();
             let b = self.bind(t, resources, (count * regs_out * 16) as u64);
             let empty = d.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default(), None).unwrap();
+            self.made(Made::SetLayout(empty));
             let pl = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[empty, b.set_layout]), None).unwrap();
+            self.made(Made::PipelineLayout(pl));
             let vm = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&t.words), None).map_err(|e| format!("{e:?}"))?;
+            self.made(Made::Module(vm));
             let stages = [vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(vm).name(c"main")];
             let stride = regs_in.max(1) * 16;
             let vb = [vk::VertexInputBindingDescription::default().binding(0).stride(stride)];
@@ -586,6 +650,7 @@ impl Vk {
                 .layout(pl)
                 .push_next(&mut rendering);
             let pipe = d.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None).map_err(|e| format!("{:?}", e.1))?[0];
+            self.made(Made::Pipeline(pipe));
             let vbuf = self.buffer((vertices.len() * 4).max(16) as u64, vk::BufferUsageFlags::VERTEX_BUFFER, Some(vertices));
             let cb = self.begin();
             self.upload(cb, &b);
@@ -608,7 +673,6 @@ impl Vk {
 struct Bound {
     set_layout: vk::DescriptorSetLayout,
     set: vk::DescriptorSet,
-    pool: vk::DescriptorPool,
     readbacks: Vec<Option<(Buf, Option<(vk::Image, Shape)>)>>,
     uploads: Vec<(Buf, vk::Image, Shape)>,
     guard: Buf,

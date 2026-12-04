@@ -14,7 +14,9 @@ fn main() {
         if format!("{h:016x}") != a[2] {
             continue;
         }
-        let t = dxbc::spirv::translate(blob).map_err(|e| e.0).unwrap();
+        // A third argument translates the way difftest does (loop guard and output capture).
+        let opts = dxbc::spirv::Options { loop_guard: a.get(3).map(|_| 1 << 16), probe: None, capture: a.get(3).is_some() };
+        let t = dxbc::spirv::translate_with(blob, opts).map_err(|e| e.0).unwrap();
         let m = rspirv::dr::load_words(&t.words).unwrap();
         println!("{}", m.disassemble());
         return;

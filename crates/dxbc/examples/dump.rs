@@ -43,6 +43,12 @@ fn main() {
             continue;
         }
         let prog = dxbc::program(blob).unwrap();
+        let sigs = dxbc::sig::read(blob);
+        for (side, list) in [("in", &sigs.inputs), ("out", &sigs.outputs)] {
+            for e in list.iter() {
+                println!("  {side:<3} {}{} reg {} mask {:#x} sv {} type {}", e.name, e.index, e.register, e.mask, e.system_value, e.component_type);
+            }
+        }
         for (k, ins) in dxbc::decode::decode(&prog.tokens).unwrap().iter().enumerate() {
             let ops: Vec<String> = ins.operands.iter().map(operand).collect();
             let raw = if ins.raw.is_empty() { String::new() } else { format!(" raw={:?}", ins.raw) };

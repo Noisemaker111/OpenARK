@@ -150,7 +150,7 @@ struct Ctx {
     mems: HashMap<(u32, u32), Mem>,
     builtins: HashMap<u32, (Word, Ty, u32)>,
     interface: Vec<Word>,
-    prologue: Vec<(Word, Word, Ty, u32, bool)>,
+    prologue: Vec<(Word, Source)>,
     epilogue: Vec<(u32, Word, Ty)>,
     cf: Vec<Cf>,
     terminated: bool,
@@ -961,7 +961,7 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
                 (0, sig::sv::IS_FRONT_FACE) => {
                     let tb = c.t_bool;
                     let v = builtin_var(c, Input, tb, spirv::BuiltIn::FrontFacing);
-                    c.prologue.push((e.register, v, Ty::U, 0, false));
+                    c.prologue.push((e.register, Source::FrontFacing(v)));
                     continue;
                 }
                 (0, sig::sv::SAMPLE_INDEX) => {
@@ -997,7 +997,7 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
                     let ti = c.t_i;
                     let v = builtin_var(c, Input, ti, spirv::BuiltIn::InstanceIndex);
                     let base = builtin_var(c, Input, ti, spirv::BuiltIn::BaseInstance);
-                    c.prologue.push((e.register, v, Ty::I, base, false));
+                    c.prologue.push((e.register, Source::InstanceId { var: v, base }));
                     continue;
                 }
                 (_, 0) | (_, sig::sv::TARGET) => {
@@ -1035,7 +1035,7 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
                 }
                 (s, sv) => return bail(format!("input system value {sv} in stage {s}")),
             };
-            c.prologue.push((e.register, var, vty, n, is_frag_pos));
+            c.prologue.push((e.register, Source::Plain { var, ty: vty, n, frag_pos: is_frag_pos }));
         }
     }
 
@@ -1081,44 +1081,57 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
     Ok(())
 }
 
+/// Where one input register's value comes from, copied into the register array at
+/// the start of the shader.
+#[derive(Clone, Copy)]
+enum Source {
+    /// `n` components of type `ty` from `var`. `frag_pos` turns FragCoord.w (1/w) back into w.
+    Plain { var: Word, ty: Ty, n: u32, frag_pos: bool },
+    /// FrontFacing: a bool, where D3D wants ~0 / 0.
+    FrontFacing(Word),
+    /// InstanceIndex - BaseInstance: D3D instance ids start at 0.
+    InstanceId { var: Word, base: Word },
+}
+
 fn prologue(c: &mut Ctx) -> R<()> {
     let u4 = c.vec(Ty::U);
     let pu4 = c.ptr(spirv::StorageClass::Private, u4);
     let items = c.prologue.clone();
-    for (reg, var, ty, n, frag_pos) in items {
-        let value = if var != 0 && ty == Ty::U && n == 0 {
-            // FrontFacing: bool -> ~0 / 0
-            let tb = c.t_bool;
-            let f = c.b.load(tb, None, var, None, [])?;
-            let all = c.cu(!0);
-            let zero = c.cu(0);
-            let tu = c.t_u;
-            let s = c.b.select(tu, None, f, all, zero)?;
-            c.widen(s, 1)?
-        } else if ty == Ty::I && n > 1 && c.stage == 1 {
-            // InstanceIndex - BaseInstance (D3D instance ids start at 0); `n` holds the
-            // BaseInstance variable here.
-            let ti = c.t_i;
-            let a = c.b.load(ti, None, var, None, [])?;
-            let bse = c.b.load(ti, None, n, None, [])?;
-            let d = c.b.i_sub(ti, None, a, bse)?;
-            let tu = c.t_u;
-            let d = c.b.bitcast(tu, None, d)?;
-            c.widen(d, 1)?
-        } else {
-            let vt = c.vec_n(ty, n);
-            let mut v = c.b.load(vt, None, var, None, [])?;
-            if frag_pos {
-                // Vulkan FragCoord.w is 1/w; D3D wants w.
-                let tf = c.t_f;
-                let w = c.b.composite_extract(tf, None, v, [3])?;
-                let one = c.cf(1.0);
-                let rw = c.b.f_div(tf, None, one, w)?;
-                let f4 = c.vec(Ty::F);
-                v = c.b.composite_insert(f4, None, rw, v, [3])?;
+    for (reg, source) in items {
+        let value = match source {
+            Source::FrontFacing(var) => {
+                let tb = c.t_bool;
+                let f = c.b.load(tb, None, var, None, [])?;
+                let all = c.cu(!0);
+                let zero = c.cu(0);
+                let tu = c.t_u;
+                let s = c.b.select(tu, None, f, all, zero)?;
+                c.widen(s, 1)?
             }
-            let v = c.bitcast(v, ty, Ty::U, n)?;
-            c.widen(v, n)?
+            Source::InstanceId { var, base } => {
+                let ti = c.t_i;
+                let a = c.b.load(ti, None, var, None, [])?;
+                let bse = c.b.load(ti, None, base, None, [])?;
+                let d = c.b.i_sub(ti, None, a, bse)?;
+                let tu = c.t_u;
+                let d = c.b.bitcast(tu, None, d)?;
+                c.widen(d, 1)?
+            }
+            Source::Plain { var, ty, n, frag_pos } => {
+                let vt = c.vec_n(ty, n);
+                let mut v = c.b.load(vt, None, var, None, [])?;
+                if frag_pos {
+                    // Vulkan FragCoord.w is 1/w; D3D wants w.
+                    let tf = c.t_f;
+                    let w = c.b.composite_extract(tf, None, v, [3])?;
+                    let one = c.cf(1.0);
+                    let rw = c.b.f_div(tf, None, one, w)?;
+                    let f4 = c.vec(Ty::F);
+                    v = c.b.composite_insert(f4, None, rw, v, [3])?;
+                }
+                let v = c.bitcast(v, ty, Ty::U, n)?;
+                c.widen(v, n)?
+            }
         };
         let (arr, _) = c.in_arr.unwrap();
         let i = c.cu(reg);
@@ -1159,7 +1172,11 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
             // element). Robust buffer access then gives D3D's zeros.
             let dynamic = i.control & 1 != 0;
             let n = c.cu(if dynamic { 4096 } else { size });
-            let at = c.b.type_array(u4, n);
+            // Its own array type: the builder merges identical types, and the stride
+            // would then also land on a same-length Private array (registers), which is
+            // invalid SPIR-V that crashes NVIDIA's pipeline compiler.
+            let aid = c.b.id();
+            let at = c.b.type_array_id(Some(aid), u4, n);
             c.b.decorate(at, spirv::Decoration::ArrayStride, [Op::LiteralBit32(16)]);
             // A struct per buffer: identical structs would be merged by the builder.
             let sid = c.b.id();
