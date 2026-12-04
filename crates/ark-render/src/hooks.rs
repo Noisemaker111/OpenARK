@@ -32,6 +32,18 @@ static LAST_FRAME_NS: AtomicU64 = AtomicU64::new(0);
 /// Frame-time histogram in 1 ms buckets up to 250 ms (last bucket: slower).
 static FRAME_MS: [AtomicU64; 251] = [const { AtomicU64::new(0) }; 251];
 
+/// The engine's own `stat unit` numbers (game thread, render thread, GPU, in CPU
+/// cycles of the last frame), read each frame so the profile says which one sets the
+/// frame time without anyone typing a console command.
+struct EngineTimes {
+    cycles: [usize; 3],
+    seconds_per_cycle: usize,
+}
+static ENGINE_TIMES: OnceLock<Option<EngineTimes>> = OnceLock::new();
+static THREAD_NS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+static BOUND_BY: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+const THREAD_NAMES: [&str; 3] = ["game thread", "render thread", "GPU"];
+
 /// Frames between profile writes: about 10 s at 60 fps, 60 s at 10 fps.
 const WRITE_EVERY: u64 = 600;
 
@@ -48,6 +60,14 @@ pub fn install(d: Swapped, c: Swapped) {
             .collect()
     });
     END_FRAME_SLOT.get_or_init(|| rhi::command_context::slot::RHIEndFrame);
+    ENGINE_TIMES.get_or_init(|| {
+        let s = crate::symbols()?;
+        let at = |name: &str| s.rva(name).map(|r| crate::exe_base() + r as usize);
+        Some(EngineTimes {
+            cycles: [at("?GGameThreadTime@@3IA")?, at("?GRenderThreadTime@@3IA")?, at("?GGPUFrameTime@@3IA")?],
+            seconds_per_cycle: at("?SecondsPerCycle@FGenericPlatformTime@@1NA")?,
+        })
+    });
     for (i, (sw, wrappers)) in [(d, &rhi::dynamic_rhi::wrap::all()[..]), (c, &rhi::command_context::wrap::all()[..])]
         .into_iter()
         .enumerate()
@@ -76,6 +96,15 @@ pub fn leave(table: usize, slot: usize, t0: u64) {
         let prev = LAST_FRAME_NS.swap(t1, Relaxed);
         if prev != 0 {
             FRAME_MS[(((t1 - prev) / 1_000_000) as usize).min(250)].fetch_add(1, Relaxed);
+        }
+        if let Some(Some(e)) = ENGINE_TIMES.get() {
+            let spc = unsafe { *(e.seconds_per_cycle as *const f64) };
+            let ns = e.cycles.map(|a| (unsafe { *(a as *const u32) } as f64 * spc * 1e9) as u64);
+            for (acc, v) in THREAD_NS.iter().zip(ns) {
+                acc.fetch_add(v, Relaxed);
+            }
+            let slowest = (0..3).max_by_key(|&i| ns[i]).unwrap_or(0);
+            BOUND_BY[slowest].fetch_add(1, Relaxed);
         }
         if FRAMES.fetch_add(1, Relaxed) % WRITE_EVERY == WRITE_EVERY - 1 {
             write_profile();
@@ -138,6 +167,18 @@ fn write_profile() {
         rhi_ns as f64 / 1e6 / frames as f64,
         wall_ms / frames as f64,
     );
+    if matches!(ENGINE_TIMES.get(), Some(Some(_))) {
+        out += "\nengine's own split (what `stat unit` shows), average ms and share of frames it was the slowest:\n";
+        for i in 0..3 {
+            out += &format!(
+                "{}  {:.2} ms  {:.0}%\n",
+                THREAD_NAMES[i],
+                THREAD_NS[i].load(Relaxed) as f64 / 1e6 / frames as f64,
+                BOUND_BY[i].load(Relaxed) as f64 * 100.0 / frames as f64
+            );
+        }
+        out += "\n";
+    }
     for (ns, calls, name) in rows.iter().take(40) {
         out += &format!("{name}  {:.1}  {:.1}\n", *calls as f64 / frames as f64, *ns as f64 / 1e3 / frames as f64);
     }
