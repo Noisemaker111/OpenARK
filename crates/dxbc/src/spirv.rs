@@ -2050,7 +2050,18 @@ fn emit(c: &mut Ctx, ins: &[Instr], k: usize) -> R<()> {
         69..=74 | 109 | 45 | 46 | 61 => texture_op(c, i)?,
         110 | 111 => sample_info_op(c, i)?,
         163..=168 => memory_op(c, i)?,
-        178 | 179 => return bail("append/consume counters (imm_atomic_alloc/consume)"),
+        178 | 179 => {
+            // imm_atomic_alloc / consume: D3D's hidden append counter. Unreal's Vulkan
+            // RHI has no UAV counters (FVulkanUnorderedAccessView holds none), so there
+            // is nothing to count with; answer "no room" (all ones), an index past any
+            // buffer, so the shader's store or load at it is out of bounds and dropped
+            // (robust buffer access, as D3D11 drops them). ARK's only use is the light
+            // propagation volume's light list, which then stays empty.
+            note_uav(c, &o[1], ACCESS_ATOMIC);
+            let full = c.cu(u32::MAX);
+            let r = c.b.composite_construct(u4, None, [full, full, full, full])?;
+            c.dst(&o[0], r, Ty::U, false)?
+        }
         169..=189 => atomic_op(c, i)?,
         190 => {
             // sync: bit0 threads in group, bit1 shared memory, bit2 UAV group, bit3 UAV global
