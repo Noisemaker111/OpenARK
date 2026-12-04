@@ -53,7 +53,25 @@ pub struct Binding {
     pub set: u32,
     pub binding: u32,
     pub kind: BindingKind,
+    /// The D3D register (b#, s#, t#, u#) this binding stands for.
+    pub slot: u32,
+    /// D3D resource dimension for images and texel buffers (0 otherwise).
+    pub dim: u32,
+    /// Component type for images and texel buffers.
+    pub ty: Ty,
+    /// Bytes per element for structured buffers, 0 for raw.
+    pub stride: u32,
+    /// For constant buffers: size in 16-byte registers.
+    pub size: u32,
+    /// For UAVs: how the shader uses it (ACCESS_* bits). D3D11 only allows typed loads
+    /// and atomics on single-channel 32-bit formats, so this tells a backend (or test)
+    /// which formats the game must have bound.
+    pub access: u8,
 }
+
+pub const ACCESS_READ: u8 = 1;
+pub const ACCESS_WRITE: u8 = 2;
+pub const ACCESS_ATOMIC: u8 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BindingKind {
@@ -93,7 +111,9 @@ struct Tex {
 #[derive(Clone, Copy)]
 enum Mem {
     /// Storage buffer of u32 words (raw or structured), or workgroup array.
-    Words { var: Word, ptr_ty: Word, stride: u32, in_struct: bool },
+    /// `len`: word count of a workgroup array (index clamped), 0 for storage buffers
+    /// (Vulkan's robust buffer access bounds those).
+    Words { var: Word, ptr_ty: Word, stride: u32, in_struct: bool, len: u32 },
     Image(Tex),
 }
 
@@ -133,8 +153,13 @@ struct Ctx {
     bindings: Vec<Binding>,
     user_inputs: Vec<(u32, Ty)>,
     user_outputs: Vec<(u32, Ty)>,
+    uav_access: HashMap<u32, u8>,
     set: u32,
     thread_group: [u32; 3],
+    /// (cap, flag buffer var, iteration counter shared by all loops)
+    guard: Option<(u32, Word, Word)>,
+    /// Loops opened so far, so a guard hit can say which loop ran away.
+    loops: u32,
 }
 
 const GLSL_ROUND_EVEN: u32 = 2;
@@ -157,6 +182,7 @@ const GLSL_PACK_HALF_2X16: u32 = 58;
 const GLSL_UNPACK_HALF_2X16: u32 = 62;
 const GLSL_NMIN: u32 = 79;
 const GLSL_NMAX: u32 = 80;
+const GLSL_NCLAMP: u32 = 81;
 
 impl Ctx {
     fn c(&mut self, ty: Word, v: u32) -> Word {
@@ -229,6 +255,59 @@ impl Ctx {
         Ok(())
     }
 
+    /// D3D11 flushes 32-bit denormals to signed zero on the inputs of every float
+    /// operation, comparisons included. The DenormFlushToZero mode covers arithmetic,
+    /// but drivers compare denormals as-is, so a denormal reads as above zero.
+    fn flush(&mut self, v: Word) -> R<Word> {
+        let u4 = self.vec(Ty::U);
+        let u = self.bitcast(v, Ty::F, Ty::U, 4)?;
+        let exp_mask = self.splat(Ty::U, 0x7f80_0000);
+        let sign_mask = self.splat(Ty::U, 0x8000_0000);
+        let zero = self.splat(Ty::U, 0);
+        let e = self.b.bitwise_and(u4, None, u, exp_mask)?;
+        let tiny = self.b.i_equal(self.v4b, None, e, zero)?;
+        let s = self.b.bitwise_and(u4, None, u, sign_mask)?;
+        let r = self.b.select(u4, None, tiny, s, u)?;
+        self.bitcast(r, Ty::U, Ty::F, 4)
+    }
+
+    /// Test-only: the first invocation to get here claims guard-buffer word `at` and
+    /// writes `tag` and its registers after it.
+    fn record(&mut self, at: u32, tag: u32) -> R<()> {
+        let Some((_, flag, _)) = self.guard else { return Ok(()) };
+        let tu = self.t_u;
+        let tb = self.t_bool;
+        let pt = self.ptr(spirv::StorageClass::StorageBuffer, tu);
+        let z = self.cu(0);
+        let one = self.cu(1);
+        let w = self.cu(at);
+        let p = self.b.access_chain(pt, None, flag, [z, w])?;
+        let scope = self.cu(spirv::Scope::Device as u32);
+        let old = self.b.atomic_i_add(tu, None, p, scope, z, one)?;
+        let first = self.b.i_equal(tb, None, old, z)?;
+        let (rec, done) = (self.b.id(), self.b.id());
+        self.b.selection_merge(done, spirv::SelectionControl::NONE)?;
+        self.b.branch_conditional(first, rec, done, [])?;
+        self.b.begin_block(Some(rec))?;
+        let tag = self.cu(tag);
+        let w1 = self.cu(at + 1);
+        let p1 = self.b.access_chain(pt, None, flag, [z, w1])?;
+        self.b.store(p1, tag, None, [])?;
+        let u4 = self.vec(Ty::U);
+        for (k, t) in self.temps.clone().into_iter().enumerate() {
+            let v = self.b.load(u4, None, t, None, [])?;
+            for j in 0..4u32 {
+                let x = self.b.composite_extract(tu, None, v, [j])?;
+                let i = self.cu(at + 2 + 4 * k as u32 + j);
+                let pw = self.b.access_chain(pt, None, flag, [z, i])?;
+                self.b.store(pw, x, None, [])?;
+            }
+        }
+        self.b.branch(done)?;
+        self.b.begin_block(Some(done))?;
+        Ok(())
+    }
+
     fn bitcast(&mut self, v: Word, from: Ty, to: Ty, n: u32) -> R<Word> {
         if from == to {
             return Ok(v);
@@ -252,6 +331,19 @@ impl Ctx {
         })
     }
 
+    /// Index into a private or shared array of `len` entries. The array is declared one
+    /// longer and a dynamic index is clamped to the spare entry: D3D leaves
+    /// out-of-range access undefined, but on Vulkan it can fault the GPU.
+    fn index_in(&mut self, i: &Index, len: u32) -> R<Word> {
+        if let Index::Imm(n) = i {
+            return Ok(self.cu((*n).min(len)));
+        }
+        let v = self.index(i)?;
+        let l = self.cu(len);
+        let tu = self.t_u;
+        Ok(self.b.ext_inst(tu, None, self.glsl, GLSL_UMIN, [Op::IdRef(v), Op::IdRef(l)])?)
+    }
+
     fn imm_index(o: &Operand, k: usize) -> R<u32> {
         match o.index.get(k) {
             Some(Index::Imm(n)) => Ok(*n),
@@ -269,20 +361,20 @@ impl Ctx {
                 self.b.load(u4, None, v, None, [])?
             }
             optype::INPUT => {
-                let (arr, _) = self.in_arr.ok_or("input read with no inputs declared")?;
-                let i = self.index(&o.index[o.index.len() - 1])?;
+                let (arr, len) = self.in_arr.ok_or("input read with no inputs declared")?;
+                let i = self.index_in(&o.index[o.index.len() - 1], len)?;
                 let p = self.b.access_chain(pu4, None, arr, [i])?;
                 self.b.load(u4, None, p, None, [])?
             }
             optype::OUTPUT => {
-                let (arr, _) = self.out_arr.ok_or("output read with no outputs declared")?;
-                let i = self.index(&o.index[0])?;
+                let (arr, len) = self.out_arr.ok_or("output read with no outputs declared")?;
+                let i = self.index_in(&o.index[0], len)?;
                 let p = self.b.access_chain(pu4, None, arr, [i])?;
                 self.b.load(u4, None, p, None, [])?
             }
             optype::INDEXABLE_TEMP => {
-                let (var, _) = *self.xtemps.get(&Self::imm_index(o, 0)?).ok_or("undeclared x#")?;
-                let i = self.index(&o.index[1])?;
+                let (var, len) = *self.xtemps.get(&Self::imm_index(o, 0)?).ok_or("undeclared x#")?;
+                let i = self.index_in(&o.index[1], len)?;
                 let p = self.b.access_chain(pu4, None, var, [i])?;
                 self.b.load(u4, None, p, None, [])?
             }
@@ -300,8 +392,8 @@ impl Ctx {
                 self.b.load(u4, None, p, None, [])?
             }
             optype::IMM_CONSTANT_BUFFER => {
-                let (var, _) = self.icb.ok_or("icb read with no icb")?;
-                let i = self.index(&o.index[0])?;
+                let (var, len) = self.icb.ok_or("icb read with no icb")?;
+                let i = self.index_in(&o.index[0], len)?;
                 let p = self.b.access_chain(pu4, None, var, [i])?;
                 self.b.load(u4, None, p, None, [])?
             }
@@ -441,13 +533,13 @@ impl Ctx {
         let ptr = match o.ty {
             optype::TEMP => self.temps[Self::imm_index(o, 0)? as usize],
             optype::OUTPUT => {
-                let (arr, _) = self.out_arr.ok_or("output write with no outputs")?;
-                let i = self.index(&o.index[0])?;
+                let (arr, len) = self.out_arr.ok_or("output write with no outputs")?;
+                let i = self.index_in(&o.index[0], len)?;
                 self.b.access_chain(pu4, None, arr, [i])?
             }
             optype::INDEXABLE_TEMP => {
-                let (var, _) = *self.xtemps.get(&Self::imm_index(o, 0)?).ok_or("undeclared x#")?;
-                let i = self.index(&o.index[1])?;
+                let (var, len) = *self.xtemps.get(&Self::imm_index(o, 0)?).ok_or("undeclared x#")?;
+                let i = self.index_in(&o.index[1], len)?;
                 self.b.access_chain(pu4, None, var, [i])?
             }
             t => return bail(format!("write to operand type {t}")),
@@ -566,7 +658,30 @@ fn return_ty(token: u32) -> Ty {
     }
 }
 
+/// Test-only settings. `loop_guard`: an invocation's loops together may run this many
+/// iterations; past that, every loop breaks and the counter at `BINDING_LOOP_GUARD` is
+/// bumped. One budget for all loops, so nested loops can't multiply it: a shader fed
+/// synthetic data must never hang the GPU (that resets the display driver for every
+/// running game).
+#[derive(Clone, Copy, Default)]
+pub struct Options {
+    pub loop_guard: Option<u32>,
+    /// With `loop_guard`: after this instruction (index as `dump` lists it, from 0) the
+    /// first invocation to get there writes its registers to the guard buffer at
+    /// `PROBE_WORD`. For finding where a translation goes wrong.
+    pub probe: Option<usize>,
+}
+
+/// Where a probe writes in the guard buffer: a claim word, then r0.xyzw, r1.xyzw, ...
+pub const PROBE_WORD: u32 = 1024;
+
+pub const BINDING_LOOP_GUARD: u32 = 255;
+
 pub fn translate(container: &[u8]) -> R<Translated> {
+    translate_with(container, Options::default())
+}
+
+pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
     let prog = crate::program(container).ok_or("no shader program")?;
     let sigs = sig::read(container);
     let ins = decode::decode(&prog.tokens)?;
@@ -596,6 +711,9 @@ pub fn translate(container: &[u8]) -> R<Translated> {
     ] {
         b.capability(cap);
     }
+    // D3D11 flushes 32-bit denormals to zero; Vulkan keeps them unless asked.
+    b.capability(spirv::Capability::DenormFlushToZero);
+    b.extension("SPV_KHR_float_controls");
     let glsl = b.ext_inst_import("GLSL.std.450");
     b.memory_model(spirv::AddressingModel::Logical, spirv::MemoryModel::GLSL450);
     let void = b.type_void();
@@ -636,8 +754,11 @@ pub fn translate(container: &[u8]) -> R<Translated> {
         bindings: vec![],
         user_inputs: vec![],
         user_outputs: vec![],
+        uav_access: HashMap::new(),
         set,
         thread_group: [1, 1, 1],
+        guard: None,
+        loops: 0,
     };
     let mut early_depth = false;
     declare_io(&mut c, &sigs.inputs, &sigs.outputs, &ins)?;
@@ -653,6 +774,23 @@ pub fn translate(container: &[u8]) -> R<Translated> {
         body_start = k + 1;
     }
 
+    if let Some(cap) = opts.loop_guard {
+        use spirv::StorageClass::{Private, StorageBuffer};
+        let tu = c.t_u;
+        let sid = c.b.id();
+        let rt = c.b.type_runtime_array(tu);
+        c.b.decorate(rt, spirv::Decoration::ArrayStride, [Op::LiteralBit32(4)]);
+        let st = c.b.type_struct_id(Some(sid), [rt]);
+        c.b.decorate(st, spirv::Decoration::Block, []);
+        c.b.member_decorate(st, 0, spirv::Decoration::Offset, [Op::LiteralBit32(0)]);
+        let p = c.ptr(StorageBuffer, st);
+        let flag = c.b.variable(p, None, StorageBuffer, None);
+        decorate_binding(&mut c, flag, binding(BINDING_LOOP_GUARD, BindingKind::StorageBuffer, u32::MAX));
+        let pu = c.ptr(Private, tu);
+        let zero = c.cu(0);
+        let counter = c.b.variable(pu, None, Private, Some(zero));
+        c.guard = Some((cap, flag, counter));
+    }
     let fn_ty = c.b.type_function(void, []);
     let main = c.b.begin_function(void, None, spirv::FunctionControl::NONE, fn_ty)?;
     c.b.begin_block(None)?;
@@ -660,6 +798,10 @@ pub fn translate(container: &[u8]) -> R<Translated> {
     let mut k = body_start;
     while k < ins.len() {
         emit(&mut c, &ins, k)?;
+        if opts.probe == Some(k) && c.guard.is_some() {
+            c.ensure_block()?;
+            c.record(PROBE_WORD, k as u32)?;
+        }
         k += 1;
     }
     if !c.terminated {
@@ -668,6 +810,7 @@ pub fn translate(container: &[u8]) -> R<Translated> {
     c.b.end_function()?;
     let iface = c.interface.clone();
     c.b.entry_point(model, main, "main", iface);
+    c.b.execution_mode(main, spirv::ExecutionMode::DenormFlushToZero, [32]);
     match model {
         spirv::ExecutionModel::Fragment => {
             c.b.execution_mode(main, spirv::ExecutionMode::OriginUpperLeft, []);
@@ -686,15 +829,26 @@ pub fn translate(container: &[u8]) -> R<Translated> {
     }
     use rspirv::binary::Assemble;
     let thread_group = c.thread_group;
-    let bindings = std::mem::take(&mut c.bindings);
+    let mut bindings = std::mem::take(&mut c.bindings);
+    for b in &mut bindings {
+        let is_uav = matches!(b.kind, BindingKind::StorageImage | BindingKind::StorageTexelBuffer)
+            || (b.kind == BindingKind::StorageBuffer && b.binding >= BINDING_UAV && b.binding != BINDING_LOOP_GUARD);
+        if is_uav {
+            b.access = c.uav_access.get(&b.slot).copied().unwrap_or(0);
+        }
+    }
     let (inputs, outputs) = (std::mem::take(&mut c.user_inputs), std::mem::take(&mut c.user_outputs));
     Ok(Translated { words: c.b.module().assemble(), stage, bindings, thread_group, inputs, outputs })
 }
 
-fn decorate_binding(c: &mut Ctx, var: Word, binding: u32, kind: BindingKind) {
+fn decorate_binding(c: &mut Ctx, var: Word, b: Binding) {
     c.b.decorate(var, spirv::Decoration::DescriptorSet, [Op::LiteralBit32(c.set)]);
-    c.b.decorate(var, spirv::Decoration::Binding, [Op::LiteralBit32(binding)]);
-    c.bindings.push(Binding { set: c.set, binding, kind });
+    c.b.decorate(var, spirv::Decoration::Binding, [Op::LiteralBit32(b.binding)]);
+    c.bindings.push(Binding { set: c.set, ..b });
+}
+
+fn binding(binding: u32, kind: BindingKind, slot: u32) -> Binding {
+    Binding { set: 0, binding, kind, slot, dim: 0, ty: Ty::U, stride: 0, size: 0, access: 0 }
 }
 
 fn builtin_var(c: &mut Ctx, sc: spirv::StorageClass, ty: Word, bi: spirv::BuiltIn) -> Word {
@@ -721,7 +875,7 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
     }
     let in_regs = inputs.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0);
     if in_regs > 0 {
-        let n = c.cu(in_regs);
+        let n = c.cu(in_regs + 1);
         let at = c.b.type_array(u4, n);
         let p = c.ptr(Private, at);
         let arr = c.b.variable(p, None, Private, None);
@@ -820,7 +974,7 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
 
     let out_regs = outputs.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0);
     if out_regs > 0 {
-        let n = c.cu(out_regs);
+        let n = c.cu(out_regs + 1);
         let at = c.b.type_array(u4, n);
         let p = c.ptr(Private, at);
         let arr = c.b.variable(p, None, Private, None);
@@ -919,7 +1073,7 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
         }
         op::DCL_INDEXABLE_TEMP => {
             let (reg, len) = (i.raw[0], i.raw[1]);
-            let n = c.cu(len);
+            let n = c.cu(len + 1);
             let at = c.b.type_array(u4, n);
             let p = c.ptr(Private, at);
             let v = c.b.variable(p, None, Private, None);
@@ -929,7 +1083,12 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
             let o = &i.operands[0];
             let slot = Ctx::imm_index(o, 0)?;
             let size = Ctx::imm_index(o, 1)?.max(1);
-            let n = c.cu(size);
+            // A dynamically indexed buffer is declared at D3D's 4096-register maximum:
+            // past the declared size D3D reads 0 from the bound range, while indexing
+            // past a SPIR-V array's length is undefined (NVIDIA clamps to the last
+            // element). Robust buffer access then gives D3D's zeros.
+            let dynamic = i.control & 1 != 0;
+            let n = c.cu(if dynamic { 4096 } else { size });
             let at = c.b.type_array(u4, n);
             c.b.decorate(at, spirv::Decoration::ArrayStride, [Op::LiteralBit32(16)]);
             // A struct per buffer: identical structs would be merged by the builder.
@@ -939,7 +1098,7 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
             c.b.member_decorate(st, 0, spirv::Decoration::Offset, [Op::LiteralBit32(0)]);
             let p = c.ptr(Uniform, st);
             let v = c.b.variable(p, None, Uniform, None);
-            decorate_binding(c, v, slot, BindingKind::UniformBuffer);
+            decorate_binding(c, v, Binding { size, ..binding(slot, BindingKind::UniformBuffer, slot) });
             c.cbs.insert(slot, v);
         }
         op::DCL_SAMPLER => {
@@ -947,7 +1106,8 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
             let st = c.b.type_sampler();
             let p = c.ptr(UniformConstant, st);
             let v = c.b.variable(p, None, UniformConstant, None);
-            decorate_binding(c, v, BINDING_SAMPLER + slot, BindingKind::Sampler);
+            // dim carries the sampler mode: 1 = comparison
+            decorate_binding(c, v, Binding { dim: i.control & 3, ..binding(BINDING_SAMPLER + slot, BindingKind::Sampler, slot) });
             c.samplers.insert(slot, v);
         }
         op::DCL_RESOURCE | op::DCL_UAV_TYPED => {
@@ -969,13 +1129,13 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
             );
             let p = c.ptr(UniformConstant, img_ty);
             let v = c.b.variable(p, None, UniformConstant, None);
-            let (binding, kind) = match (uav, is_buffer) {
+            let (bnum, kind) = match (uav, is_buffer) {
                 (false, false) => (BINDING_TEXTURE + slot, BindingKind::SampledImage),
                 (false, true) => (BINDING_TEXTURE + slot, BindingKind::UniformTexelBuffer),
                 (true, false) => (BINDING_UAV + slot, BindingKind::StorageImage),
                 (true, true) => (BINDING_UAV + slot, BindingKind::StorageTexelBuffer),
             };
-            decorate_binding(c, v, binding, kind);
+            decorate_binding(c, v, Binding { dim: d, ty: sampled, ..binding(bnum, kind, slot) });
             let tex = Tex { var: v, img_ty, sampled, dim: d, coords, is_buffer, ms, arrayed };
             if uav {
                 c.mems.insert((optype::UAV, slot), Mem::Image(tex));
@@ -999,11 +1159,11 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
             }
             let p = c.ptr(StorageBuffer, st);
             let v = c.b.variable(p, None, StorageBuffer, None);
-            let binding = if uav { BINDING_UAV + slot } else { BINDING_TEXTURE + slot };
-            decorate_binding(c, v, binding, BindingKind::StorageBuffer);
+            let bnum = if uav { BINDING_UAV + slot } else { BINDING_TEXTURE + slot };
+            decorate_binding(c, v, Binding { stride, ..binding(bnum, BindingKind::StorageBuffer, slot) });
             let ptr_ty = c.ptr(StorageBuffer, tu);
             let key = (if uav { optype::UAV } else { optype::RESOURCE }, slot);
-            c.mems.insert(key, Mem::Words { var: v, ptr_ty, stride, in_struct: true });
+            c.mems.insert(key, Mem::Words { var: v, ptr_ty, stride, in_struct: true, len: 0 });
         }
         op::DCL_TGSM_RAW | op::DCL_TGSM_STRUCTURED => {
             let slot = Ctx::imm_index(&i.operands[0], 0)?;
@@ -1013,12 +1173,12 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
                 (i.raw[0], i.raw[0] * i.raw[1] / 4)
             };
             let tu = c.t_u;
-            let n = c.cu(words.max(1));
+            let n = c.cu(words + 1);
             let at = c.b.type_array(tu, n);
             let p = c.ptr(Workgroup, at);
             let v = c.b.variable(p, None, Workgroup, None);
             let ptr_ty = c.ptr(Workgroup, tu);
-            c.mems.insert((optype::TGSM, slot), Mem::Words { var: v, ptr_ty, stride, in_struct: false });
+            c.mems.insert((optype::TGSM, slot), Mem::Words { var: v, ptr_ty, stride, in_struct: false, len: words });
         }
         op::DCL_THREAD_GROUP => c.thread_group = [i.raw[0], i.raw[1], i.raw[2]],
         op::DCL_INPUT | op::DCL_INPUT_SGV | op::DCL_INPUT_SIV => {
@@ -1042,7 +1202,7 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
         op::CUSTOMDATA if i.control == 3 => {
             // Immediate constant buffer: uvec4 entries.
             let n = (i.raw.len() / 4) as u32;
-            let ids: Vec<Word> = i
+            let mut ids: Vec<Word> = i
                 .raw
                 .chunks(4)
                 .map(|w| {
@@ -1050,7 +1210,9 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
                     c.b.constant_composite(u4, comps)
                 })
                 .collect();
-            let nn = c.cu(n.max(1));
+            let zero = c.splat(Ty::U, 0);
+            ids.push(zero);
+            let nn = c.cu(n + 1);
             let at = c.b.type_array(u4, nn);
             let init = c.b.constant_composite(at, ids);
             let p = c.ptr(Private, at);
@@ -1136,11 +1298,39 @@ fn emit(c: &mut Ctx, ins: &[Instr], k: usize) -> R<()> {
         48 => {
             // loop
             let (header, body, cont, merge) = (c.b.id(), c.b.id(), c.b.id(), c.b.id());
+            let counter = c.guard;
+            c.loops += 1;
             c.label(header)?;
             c.b.loop_merge(merge, cont, spirv::LoopControl::NONE, [])?;
             c.b.branch(body)?;
             c.b.begin_block(Some(body))?;
             c.terminated = false;
+            if let Some((cap, flag, v)) = counter {
+                let tu = c.t_u;
+                let n = c.b.load(tu, None, v, None, [])?;
+                let one = c.cu(1);
+                let n = c.b.i_add(tu, None, n, one)?;
+                c.b.store(v, n, None, [])?;
+                let capc = c.cu(cap);
+                let tb = c.t_bool;
+                let over = c.b.u_greater_than(tb, None, n, capc)?;
+                let (stop, go) = (c.b.id(), c.b.id());
+                c.b.selection_merge(go, spirv::SelectionControl::NONE)?;
+                c.b.branch_conditional(over, stop, go, [])?;
+                c.b.begin_block(Some(stop))?;
+                let z = c.cu(0);
+                let pt = c.ptr(spirv::StorageClass::StorageBuffer, tu);
+                let p = c.b.access_chain(pt, None, flag, [z, z])?;
+                let scope = c.cu(spirv::Scope::Device as u32);
+                let sem = c.cu(0);
+                c.b.atomic_i_add(tu, None, p, scope, sem, one)?;
+                // The first invocation to hit the guard records which loop it was in and
+                // its registers (word 1: loop number, then r0.xyzw, r1.xyzw, ...).
+                let id = c.loops;
+                c.record(1, id)?;
+                c.b.branch(merge)?;
+                c.b.begin_block(Some(go))?;
+            }
             c.cf.push(Cf::Loop { header, cont, merge });
             return Ok(());
         }
@@ -1260,8 +1450,12 @@ fn emit(c: &mut Ctx, ins: &[Instr], k: usize) -> R<()> {
     }
     macro_rules! cmp {
         ($m:ident, $t:expr) => {{
-            let a = c.src(&o[1], $t)?;
-            let bb = c.src(&o[2], $t)?;
+            let mut a = c.src(&o[1], $t)?;
+            let mut bb = c.src(&o[2], $t)?;
+            if $t == Ty::F {
+                a = c.flush(a)?;
+                bb = c.flush(bb)?;
+            }
             let r = c.b.$m(c.v4b, None, a, bb)?;
             let r = c.bool_to_mask(r)?;
             c.dst(&o[0], r, Ty::U, false)?
@@ -1460,9 +1654,21 @@ fn emit(c: &mut Ctx, ins: &[Instr], k: usize) -> R<()> {
             };
             let a = c.src(&o[1], from)?;
             let vt = c.vec(to);
+            // D3D's ftoi/ftou saturate (NaN gives 0, out of range gives the nearest end);
+            // SPIR-V leaves out-of-range conversions undefined and NVIDIA wraps them, so a
+            // negative float turns into a huge loop bound.
+            let saturate = |c: &mut Ctx, lo: f32, hi: f32, top: f32, max: u32| -> R<Word> {
+                let (lo, hi, top) = (c.splat(Ty::F, lo.to_bits()), c.splat(Ty::F, hi.to_bits()), c.splat(Ty::F, top.to_bits()));
+                let f4 = c.vec(Ty::F);
+                let x = c.b.ext_inst(f4, None, c.glsl, GLSL_NCLAMP, [Op::IdRef(a), Op::IdRef(lo), Op::IdRef(hi)])?;
+                let r = if i.op == 27 { c.b.convert_f_to_s(vt, None, x)? } else { c.b.convert_f_to_u(vt, None, x)? };
+                let big = c.b.f_ord_greater_than_equal(c.v4b, None, a, top)?;
+                let m = c.splat(to, max);
+                Ok(c.b.select(vt, None, big, m, r)?)
+            };
             let r = match i.op {
-                27 => c.b.convert_f_to_s(vt, None, a)?,
-                28 => c.b.convert_f_to_u(vt, None, a)?,
+                27 => saturate(c, -2147483648.0, 2147483520.0, 2147483648.0, i32::MAX as u32)?,
+                28 => saturate(c, 0.0, 4294967040.0, 4294967296.0, u32::MAX)?,
                 43 => c.b.convert_s_to_f(vt, None, a)?,
                 _ => c.b.convert_u_to_f(vt, None, a)?,
             };
@@ -1795,7 +2001,14 @@ fn word_addr(c: &mut Ctx, stride: u32, a: &Operand, b: Option<&Operand>) -> R<Wo
 }
 
 fn word_ptr(c: &mut Ctx, m: Mem, w: Word) -> R<Word> {
-    let Mem::Words { var, ptr_ty, in_struct, .. } = m else { return bail("not word memory") };
+    let Mem::Words { var, ptr_ty, in_struct, len, .. } = m else { return bail("not word memory") };
+    let w = if in_struct {
+        w
+    } else {
+        let l = c.cu(len);
+        let tu = c.t_u;
+        c.b.ext_inst(tu, None, c.glsl, GLSL_UMIN, [Op::IdRef(w), Op::IdRef(l)])?
+    };
     Ok(if in_struct {
         let z = c.cu(0);
         c.b.access_chain(ptr_ty, None, var, [z, w])?
@@ -1804,8 +2017,22 @@ fn word_ptr(c: &mut Ctx, m: Mem, w: Word) -> R<Word> {
     })
 }
 
+fn note_uav(c: &mut Ctx, o: &Operand, bits: u8) {
+    if o.ty == optype::UAV {
+        if let Ok(slot) = Ctx::imm_index(o, 0) {
+            *c.uav_access.entry(slot).or_default() |= bits;
+        }
+    }
+}
+
 fn memory_op(c: &mut Ctx, i: &Instr) -> R<()> {
     let o = &i.operands;
+    match i.op {
+        163 => note_uav(c, &o[2], ACCESS_READ),
+        165 => note_uav(c, &o[2], ACCESS_READ),
+        167 => note_uav(c, &o[3], ACCESS_READ),
+        _ => note_uav(c, &o[0], ACCESS_WRITE),
+    }
     let tu = c.t_u;
     let u4 = c.vec(Ty::U);
     match i.op {
@@ -1884,6 +2111,7 @@ fn atomic_op(c: &mut Ctx, i: &Instr) -> R<()> {
     // imm_* forms return the old value into o[0]; the target follows.
     let returns = i.op >= 178;
     let (dest, target, rest) = if returns { (Some(&o[0]), &o[1], &o[2..]) } else { (None, &o[0], &o[1..]) };
+    note_uav(c, target, ACCESS_ATOMIC);
     let m = mem_of(c, target)?;
     let ptr = match m {
         Mem::Words { stride, .. } => {
