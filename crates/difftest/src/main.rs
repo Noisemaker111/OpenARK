@@ -184,6 +184,13 @@ fn compare(a: &[u32], b: &[u32], ty: Ty, t: &mut Tally) -> Option<(usize, u32, u
             continue;
         }
         let (fx, fy) = (f32::from_bits(x), f32::from_bits(y));
+        // A float NaN is the same value whatever its sign and payload bits; GPUs and
+        // compilers pick different ones (D3D folds to 0xffc00000, NVIDIA's Vulkan
+        // writes 0x7fffffff).
+        if ty == Ty::F && fx.is_nan() && fy.is_nan() {
+            t.exact += 1;
+            continue;
+        }
         if ty == Ty::F && fx.is_finite() && fy.is_finite() && (fx - fy).abs() <= 1e-3 * fx.abs().max(fy.abs()).max(1.0) {
             t.close += 1;
             continue;
@@ -349,6 +356,9 @@ struct Ctx<'a> {
     vk: &'a vk::Vk,
     dx: &'a dx::Dx,
     probe: Option<usize>,
+    /// `--cut`: only o0 holds the register under test; outputs the cut skipped are
+    /// left unwritten, which D3D11 and Vulkan fill differently (w reads 1.0 vs 0).
+    cut: bool,
     values: Tally,
 }
 
@@ -507,10 +517,15 @@ fn check_vertex(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops:
                 })
             })
             .collect();
+        // Which packed words belong to o0, for `--cut`.
+        let o0: Vec<bool> = (0..count).flat_map(|_| sigs.outputs.iter().flat_map(|e| std::iter::repeat_n(e.register == 0, e.mask.count_ones() as usize))).collect();
+        let keep = |w: &[u32]| -> Vec<u32> { if c.cut { w.iter().zip(&o0).filter(|x| *x.1).map(|x| *x.0).collect() } else { w.to_vec() } };
+        let (streamed, packed) = (keep(&streamed), keep(&packed));
+        let again_streamed = again.as_ref().map(|x| keep(&x.1));
         let mut tally = Tally::default();
         let label = format!("{name} ({mode:?})");
         let ty = if sigs.outputs.iter().all(|e| e.component_type == 3) { Ty::F } else { Ty::U };
-        let mut same = compare_stable(&label, "outputs", &streamed, again.as_ref().map(|x| x.1.as_slice()), &packed, None, ty, &mut tally);
+        let mut same = compare_stable(&label, "outputs", &streamed, again_streamed.as_deref(), &packed, None, ty, &mut tally);
         for (k, (a, b)) in vk_out.iter().zip(&dx_out).enumerate() {
             if let (Some(a), Some(b)) = (a, b) {
                 let b2 = again.as_ref().and_then(|x| x.0.get(k)).and_then(|x| x.as_deref());
@@ -557,7 +572,7 @@ fn main() {
     let trace = std::env::var_os("DIFFTEST_TRACE").is_some();
     let vk = vk::Vk::new();
     let dx = dx::Dx::new();
-    let mut c = Ctx { vk: &vk, dx: &dx, probe, values: Tally::default() };
+    let mut c = Ctx { vk: &vk, dx: &dx, probe, cut: cut.is_some(), values: Tally::default() };
     let mut verdict: BTreeMap<(usize, String), Vec<String>> = BTreeMap::new();
     dxbc::each_shader(&paths, |hash, blob| {
         if hash % sample != 0 {
