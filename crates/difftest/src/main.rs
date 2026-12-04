@@ -484,6 +484,7 @@ fn main() {
     let mut stage: Option<usize> = None;
     let mut show_feeder = false;
     let mut cut: Option<(usize, u32)> = None;
+    let mut sample = 1u64;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -491,6 +492,9 @@ fn main() {
             "--only" => only = args.next(),
             "--stage" => stage = args.next().map(|s| match s.as_str() { "ps" => 0, "vs" => 1, _ => 5 }),
             "--feeder" => show_feeder = true,
+            // `--sample 20`: only shaders whose hash is a multiple of 20, a fixed 1-in-20
+            // slice of a big corpus (the whole game holds 271,200 shaders).
+            "--sample" => sample = args.next().and_then(|v| v.parse().ok()).unwrap_or(1).max(1),
             // `--cut 70:2`: stop each shader after instruction 70 and output r2 to o0
             // on both APIs, to find the first instruction where they disagree.
             "--cut" => {
@@ -509,6 +513,9 @@ fn main() {
     let mut c = Ctx { vk: &vk, dx: &dx, probe, values: Tally::default() };
     let mut verdict: BTreeMap<(usize, String), Vec<String>> = BTreeMap::new();
     dxbc::each_shader(&paths, |hash, blob| {
+        if hash % sample != 0 {
+            return;
+        }
         let Some(prog) = dxbc::program(blob) else { return };
         if !matches!(prog.stage, 0 | 1 | 5) || stage.is_some_and(|s| s != prog.stage) {
             return;

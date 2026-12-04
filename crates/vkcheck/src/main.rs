@@ -220,7 +220,17 @@ fn main() {
     let d = &g.device;
     let mut ok: BTreeMap<&str, usize> = BTreeMap::new();
     let mut bad: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    dxbc::each_shader(std::env::args().skip(1), |h, blob| {
+    // `--sample N` checks only shaders whose hash is a multiple of N.
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut sample = 1u64;
+    if let Some(k) = args.iter().position(|a| a == "--sample") {
+        sample = args.get(k + 1).and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
+        args.drain(k..(k + 2).min(args.len()));
+    }
+    dxbc::each_shader(&args, |h, blob| {
+        if h % sample != 0 {
+            return;
+        }
         let t = match dxbc::spirv::translate(blob) {
             Ok(t) => t,
             Err(e) => {
