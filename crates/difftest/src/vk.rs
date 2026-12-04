@@ -47,6 +47,7 @@ struct Bound {
 fn view_kind(dim: u32) -> vk::ImageViewType {
     match dim {
         2 => vk::ImageViewType::TYPE_1D,
+        9 => vk::ImageViewType::TYPE_2D_ARRAY,
         5 => vk::ImageViewType::TYPE_3D,
         6 => vk::ImageViewType::CUBE,
         8 => vk::ImageViewType::TYPE_2D_ARRAY,
@@ -102,6 +103,11 @@ impl Vk {
                         info = info.compare_enable(true).compare_op(vk::CompareOp::LESS_OR_EQUAL);
                     }
                     ctx.set_sampler(stage, r.slot, Some(Sampler::new(dev, &info)?));
+                    readbacks.push(None);
+                }
+                BindingKind::SampledImage if matches!(r.dim, 4 | 9) => {
+                    let tex = self.ms_texture(ctx, r)?;
+                    ctx.set_srv(stage, r.slot, Some(tex.view()?));
                     readbacks.push(None);
                 }
                 BindingKind::SampledImage | BindingKind::StorageImage => {
@@ -180,6 +186,60 @@ impl Vk {
         ctx.set_compute_pipeline(&pipe);
         ctx.dispatch(1, 1, 1)?;
         self.finish(ctx, &b)
+    }
+
+    /// A 4x multisampled texture filled by drawing `crate::ms_fill` into each layer,
+    /// the same draws the D3D11 side makes.
+    fn ms_texture(&self, ctx: &mut Context, r: &Resource) -> Result<Arc<Texture>, String> {
+        let dev = &self.device;
+        let sh = r.shape;
+        let f = format(r.ty, r.components);
+        let kind = if r.dim == 9 { vk::ImageViewType::TYPE_2D_ARRAY } else { vk::ImageViewType::TYPE_2D };
+        let tex = Texture::new(
+            dev,
+            TextureDesc {
+                kind,
+                width: sh.w,
+                height: sh.h,
+                depth: 1,
+                layers: sh.layers,
+                mips: 1,
+                samples: vk::SampleCountFlags::TYPE_4,
+                format: f,
+                usage: vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::COLOR_ATTACHMENT,
+            },
+        )?;
+        for l in 0..sh.layers {
+            let (vs, ps) = crate::ms_fill(r.ty, l);
+            let vsh = Shader::new(dev, &vs, Default::default())?;
+            let psh = Shader::new(dev, &ps, Default::default())?;
+            let pipe = GraphicsPipeline::new(
+                dev,
+                &GraphicsDesc {
+                    vs: vsh,
+                    gs: None,
+                    ps: Some(psh),
+                    bindings: vec![],
+                    attributes: vec![],
+                    topology: vk::PrimitiveTopology::TRIANGLE_LIST,
+                    raster: Raster { cull: vk::CullModeFlags::NONE, ..Default::default() },
+                    depth: DepthStencil::default(),
+                    blend: vec![vk::PipelineColorBlendAttachmentState::default().color_write_mask(vk::ColorComponentFlags::RGBA)],
+                    alpha_to_coverage: false,
+                    color_formats: vec![f],
+                    depth_format: vk::Format::UNDEFINED,
+                    samples: vk::SampleCountFlags::TYPE_4,
+                },
+            )?;
+            let view = tex.view_of(vk::ImageViewType::TYPE_2D, f, 0, 1, l, 1)?;
+            ctx.begin_rendering(&[Some(Target { view, clear: None })], None, (sh.w, sh.h))?;
+            ctx.set_graphics_pipeline(&pipe);
+            ctx.set_viewport(0.0, 0.0, sh.w as f32, sh.h as f32, 0.0, 1.0);
+            ctx.set_scissor(0, 0, sh.w, sh.h);
+            ctx.draw(3, 1, 0, 0)?;
+            ctx.end_rendering();
+        }
+        Ok(tex)
     }
 
     /// Draws one full-screen triangle: `vs` (the translated feeder) into the

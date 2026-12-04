@@ -81,6 +81,8 @@ fn shape(dim: u32) -> Shape {
         1 => s(1024, 1, 1, 1),
         2 => s(64, 1, 1, 1),
         5 => s(8, 8, 8, 1),
+        4 => s(16, 16, 1, 1),
+        9 => s(16, 16, 1, 3),
         6 => s(16, 16, 1, 6),
         10 => s(16, 16, 1, 12),
         8 => s(32, 32, 1, 4),
@@ -228,19 +230,64 @@ fn rasterizer_made(e: &Element) -> bool {
 /// masks, so the two link by construction), plus SV_Position if the pixel shader does
 /// not read it. Floats vary linearly across the screen (so interpolation and
 /// derivatives are exercised) at off-grid values; integers are constant per triangle.
-fn feeder(inputs: &[Element], seed: u64) -> Vec<u8> {
-    const TEMP: u32 = 0;
-    const INPUT: u32 = 1;
-    const OUTPUT: u32 = 2;
-    let masked = |ty: u32, reg: u32, mask: u8| [2 | (mask as u32) << 4 | ty << 12 | 1 << 20, reg];
-    let swz = |ty: u32, reg: u32, s: [u32; 4]| [2 | 1 << 2 | (s[0] | s[1] << 2 | s[2] << 4 | s[3] << 6) << 4 | ty << 12 | 1 << 20, reg];
-    let imm = |v: [u32; 4]| [2 | 4 << 12, v[0], v[1], v[2], v[3]];
-    let ins = |op: u32, parts: &[&[u32]]| -> Vec<u32> {
-        let body: Vec<u32> = parts.concat();
-        let mut v = vec![op | ((body.len() as u32 + 1) << 24)];
-        v.extend(body);
-        v
+const TEMP: u32 = 0;
+const INPUT: u32 = 1;
+const OUTPUT: u32 = 2;
+
+// Operand and instruction tokens, for the small shaders the harness assembles itself.
+fn masked(ty: u32, reg: u32, mask: u8) -> [u32; 2] {
+    [2 | (mask as u32) << 4 | ty << 12 | 1 << 20, reg]
+}
+fn swz(ty: u32, reg: u32, s: [u32; 4]) -> [u32; 2] {
+    [2 | 1 << 2 | (s[0] | s[1] << 2 | s[2] << 4 | s[3] << 6) << 4 | ty << 12 | 1 << 20, reg]
+}
+fn imm(v: [u32; 4]) -> [u32; 5] {
+    [2 | 4 << 12, v[0], v[1], v[2], v[3]]
+}
+fn ins(op: u32, parts: &[&[u32]]) -> Vec<u32> {
+    let body: Vec<u32> = parts.concat();
+    let mut v = vec![op | ((body.len() as u32 + 1) << 24)];
+    v.extend(body);
+    v
+}
+
+/// Shaders that fill a multisampled texture the same way on both APIs: the feeder's
+/// full-screen triangle, whose values vary across the screen, into a pixel shader run
+/// once per sample (`linear_sample` input), so each sample of a pixel holds its own
+/// value. Integer textures get value * 64 converted. `layer` changes the feeder's
+/// coefficients, so array layers differ too. Returns (vertex, pixel) DXBC.
+pub fn ms_fill(ty: Ty, layer: u32) -> (Vec<u8>, Vec<u8>) {
+    let tex = Element { name: "TEXCOORD".into(), index: 0, system_value: 0, component_type: 3, register: 0, mask: 0xf, stream: 0 };
+    let vs = feeder(std::slice::from_ref(&tex), 0x5eed_0000 + layer as u64);
+    let mut code = vec![];
+    code.extend(ins(0x62 | 6 << 11, &[&masked(INPUT, 0, 0xf)])); // dcl_input_ps linear_sample v0
+    code.extend(ins(0x65, &[&masked(OUTPUT, 0, 0xf)])); // dcl_output o0
+    if ty == Ty::F {
+        code.extend(ins(0x36, &[&masked(OUTPUT, 0, 0xf), &swz(INPUT, 0, [0, 1, 2, 3])]));
+    } else {
+        code.extend(ins(0x68, &[&[1]])); // dcl_temps 1
+        code.extend(ins(0x38, &[&masked(TEMP, 0, 0xf), &swz(INPUT, 0, [0, 1, 2, 3]), &imm([64f32.to_bits(); 4])]));
+        let convert = if ty == Ty::U { 0x1c } else { 0x1b }; // ftou / ftoi
+        code.extend(ins(convert, &[&masked(OUTPUT, 0, 0xf), &swz(TEMP, 0, [0, 1, 2, 3])]));
+    }
+    code.push(0x3e | 1 << 24); // ret
+    let mut shex = vec![0x0000_0050u32, code.len() as u32 + 2];
+    shex.extend(code);
+    let ct = match ty {
+        Ty::U => 1,
+        Ty::I => 2,
+        Ty::F => 3,
     };
+    let target = Element { name: "SV_Target".into(), index: 0, system_value: sig::sv::TARGET, component_type: ct, register: 0, mask: 0xf, stream: 0 };
+    let ps = dxbc::patch::build(&[
+        (*b"ISGN", sig::write(&[(tex, 0xf)])),
+        (*b"OSGN", sig::write(&[(target, 0)])),
+        (*b"SHEX", shex.iter().flat_map(|w| w.to_le_bytes()).collect()),
+    ]);
+    (vs, ps)
+}
+
+fn feeder(inputs: &[Element], seed: u64) -> Vec<u8> {
     let f = |x: f32| x.to_bits();
     let mut rng = Rng(seed | 1);
     let mut outs: Vec<Element> = inputs.iter().filter(|e| !rasterizer_made(e)).cloned().collect();

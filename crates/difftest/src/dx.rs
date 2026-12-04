@@ -174,6 +174,22 @@ impl Dx {
                     self.set_srv(s, r.slot, v);
                 }
             }
+            BindingKind::SampledImage if matches!(r.dim, 4 | 9) => {
+                let t = self.ms_texture(r)?;
+                let array = r.dim == 9;
+                let desc = D3D11_SHADER_RESOURCE_VIEW_DESC {
+                    Format: format(r.ty, r.components),
+                    ViewDimension: if array { D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY } else { D3D11_SRV_DIMENSION_TEXTURE2DMS },
+                    Anonymous: if array {
+                        D3D11_SHADER_RESOURCE_VIEW_DESC_0 { Texture2DMSArray: D3D11_TEX2DMS_ARRAY_SRV { FirstArraySlice: 0, ArraySize: r.shape.layers } }
+                    } else {
+                        D3D11_SHADER_RESOURCE_VIEW_DESC_0 { Texture2DMS: D3D11_TEX2DMS_SRV { UnusedField_NothingToDefine: 0 } }
+                    },
+                };
+                let mut v = None;
+                self.dev.CreateShaderResourceView(&t, Some(&desc), Some(&mut v)).map_err(|e| e.to_string())?;
+                self.set_srv(s, r.slot, v);
+            }
             BindingKind::SampledImage | BindingKind::StorageImage => {
                 if !matches!(r.dim, 3 | 5 | 6 | 8 | 10) {
                     return Err(format!("texture dimension {} not in the harness yet", r.dim));
@@ -257,6 +273,59 @@ impl Dx {
             }
         }
         Ok(Bound { out, uav: uav_out })
+    }
+
+    /// A 4x multisampled texture filled by drawing `crate::ms_fill` into each layer.
+    /// Leaves the context's shaders as it found them.
+    unsafe fn ms_texture(&self, r: &Resource) -> Result<ID3D11Texture2D, String> {
+        let ctx = &self.ctx;
+        let sh = r.shape;
+        let f = format(r.ty, r.components);
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: sh.w,
+            Height: sh.h,
+            MipLevels: 1,
+            ArraySize: sh.layers,
+            Format: f,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 4, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        let mut t = None;
+        self.dev.CreateTexture2D(&desc, None, Some(&mut t)).map_err(|e| e.to_string())?;
+        let t = t.unwrap();
+        let (mut old_vs, mut old_ps) = (None, None);
+        ctx.VSGetShader(&mut old_vs, None, None);
+        ctx.PSGetShader(&mut old_ps, None, None);
+        let rs = D3D11_RASTERIZER_DESC { FillMode: D3D11_FILL_SOLID, CullMode: D3D11_CULL_NONE, DepthClipEnable: true.into(), MultisampleEnable: true.into(), ..Default::default() };
+        let mut rso = None;
+        self.dev.CreateRasterizerState(&rs, Some(&mut rso)).unwrap();
+        ctx.RSSetState(rso.as_ref());
+        ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx.RSSetViewports(Some(&[D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: sh.w as f32, Height: sh.h as f32, MinDepth: 0.0, MaxDepth: 1.0 }]));
+        for l in 0..sh.layers {
+            let (vs, ps) = crate::ms_fill(r.ty, l);
+            let (mut v, mut p) = (None, None);
+            self.dev.CreateVertexShader(&vs, None, Some(&mut v)).map_err(|e| format!("ms fill vs: {e}"))?;
+            self.dev.CreatePixelShader(&ps, None, Some(&mut p)).map_err(|e| format!("ms fill ps: {e}"))?;
+            ctx.VSSetShader(v.as_ref(), None);
+            ctx.PSSetShader(p.as_ref(), None);
+            let rd = D3D11_RENDER_TARGET_VIEW_DESC {
+                Format: f,
+                ViewDimension: D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY,
+                Anonymous: D3D11_RENDER_TARGET_VIEW_DESC_0 { Texture2DMSArray: D3D11_TEX2DMS_ARRAY_RTV { FirstArraySlice: l, ArraySize: 1 } },
+            };
+            let mut rtv = None;
+            self.dev.CreateRenderTargetView(&t, Some(&rd), Some(&mut rtv)).map_err(|e| e.to_string())?;
+            ctx.OMSetRenderTargets(Some(&[rtv]), None);
+            ctx.Draw(3, 0);
+        }
+        ctx.OMSetRenderTargets(None, None);
+        ctx.VSSetShader(old_vs.as_ref(), None);
+        ctx.PSSetShader(old_ps.as_ref(), None);
+        Ok(t)
     }
 
     unsafe fn read(&self, o: Out) -> Option<Vec<u32>> {
