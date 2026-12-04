@@ -167,6 +167,9 @@ struct Ctx {
     constant_types: HashMap<(u32, u32), (u8, u8)>,
     /// False while an instruction moves bits without a type (mov, movc).
     typed_reads: bool,
+    builtin_vars: HashMap<(u32, u32), Word>,
+    /// Test-only: (buffer, vertex index) to copy every output register to.
+    capture: Option<(Word, Word)>,
 }
 
 const GLSL_ROUND_EVEN: u32 = 2;
@@ -617,6 +620,24 @@ impl Ctx {
     fn epilogue(&mut self) -> R<()> {
         let u4 = self.vec(Ty::U);
         let pu4 = self.ptr(spirv::StorageClass::Private, u4);
+        if let (Some((buf, vid)), Some((arr, regs))) = (self.capture, self.out_arr) {
+            let ti = self.t_i;
+            let tu = self.t_u;
+            let v = self.b.load(ti, None, vid, None, [])?;
+            let v = self.b.bitcast(tu, None, v)?;
+            let n = self.cu(regs);
+            let base = self.b.i_mul(tu, None, v, n)?;
+            let pb = self.ptr(spirv::StorageClass::StorageBuffer, u4);
+            let z = self.cu(0);
+            for r in 0..regs {
+                let i = self.cu(r);
+                let p = self.b.access_chain(pu4, None, arr, [i])?;
+                let x = self.b.load(u4, None, p, None, [])?;
+                let at = self.b.i_add(tu, None, base, i)?;
+                let q = self.b.access_chain(pb, None, buf, [z, at])?;
+                self.b.store(q, x, None, [])?;
+            }
+        }
         let outs = self.epilogue.clone();
         for (reg, var, ty) in outs {
             let (arr, _) = self.out_arr.unwrap();
@@ -684,7 +705,13 @@ pub struct Options {
     /// first invocation to get there writes its registers to the guard buffer at
     /// `PROBE_WORD`. For finding where a translation goes wrong.
     pub probe: Option<usize>,
+    /// Vertex shaders: also write every output register, as D3D computed it, to the
+    /// buffer at `BINDING_CAPTURE` (vertex v, register r at uvec4 index v * regs + r),
+    /// so a test can read vertex shader results without rasterizing them.
+    pub capture: bool,
 }
+
+pub const BINDING_CAPTURE: u32 = 254;
 
 /// Where a probe writes in the guard buffer: a claim word, then r0.xyzw, r1.xyzw, ...
 pub const PROBE_WORD: u32 = 1024;
@@ -775,6 +802,8 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
         loops: 0,
         constant_types: HashMap::new(),
         typed_reads: true,
+        builtin_vars: HashMap::new(),
+        capture: None,
     };
     let mut early_depth = false;
     declare_io(&mut c, &sigs.inputs, &sigs.outputs, &ins)?;
@@ -790,6 +819,22 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
         body_start = k + 1;
     }
 
+    if opts.capture && stage == 1 {
+        use spirv::StorageClass::{Input, StorageBuffer};
+        let u4 = c.vec(Ty::U);
+        let sid = c.b.id();
+        let rt = c.b.type_runtime_array(u4);
+        c.b.decorate(rt, spirv::Decoration::ArrayStride, [Op::LiteralBit32(16)]);
+        let st = c.b.type_struct_id(Some(sid), [rt]);
+        c.b.decorate(st, spirv::Decoration::Block, []);
+        c.b.member_decorate(st, 0, spirv::Decoration::Offset, [Op::LiteralBit32(0)]);
+        let p = c.ptr(StorageBuffer, st);
+        let buf = c.b.variable(p, None, StorageBuffer, None);
+        decorate_binding(&mut c, buf, binding(BINDING_CAPTURE, BindingKind::StorageBuffer, u32::MAX));
+        let ti = c.t_i;
+        let vid = builtin_var(&mut c, Input, ti, spirv::BuiltIn::VertexIndex);
+        c.capture = Some((buf, vid));
+    }
     if let Some(cap) = opts.loop_guard {
         use spirv::StorageClass::{Private, StorageBuffer};
         let tu = c.t_u;
@@ -868,11 +913,16 @@ fn binding(binding: u32, kind: BindingKind, slot: u32) -> Binding {
     Binding { set: 0, binding, kind, slot, dim: 0, ty: Ty::U, stride: 0, size: 0, access: 0 }
 }
 
+/// One variable per built-in: SPIR-V allows a built-in to be declared only once.
 fn builtin_var(c: &mut Ctx, sc: spirv::StorageClass, ty: Word, bi: spirv::BuiltIn) -> Word {
+    if let Some(&v) = c.builtin_vars.get(&(bi as u32, sc as u32)) {
+        return v;
+    }
     let p = c.ptr(sc, ty);
     let v = c.b.variable(p, None, sc, None);
     c.b.decorate(v, spirv::Decoration::BuiltIn, [Op::BuiltIn(bi)]);
     c.interface.push(v);
+    c.builtin_vars.insert((bi as u32, sc as u32), v);
     v
 }
 

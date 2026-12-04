@@ -179,7 +179,7 @@ impl Vk {
     /// Builds every resource, its descriptor set (set number = D3D stage number: pixel
     /// 0, vertex 1, geometry 2, compute 0) and
     /// the loop-guard buffer.
-    unsafe fn bind(&self, t: &Translated, resources: &[Resource]) -> Bound {
+    unsafe fn bind(&self, t: &Translated, resources: &[Resource], capture_size: u64) -> Bound {
         let d = &self.device;
         let mut image_infos = vec![];
         let mut buffer_infos = vec![];
@@ -262,6 +262,20 @@ impl Vk {
                 }
             }
         }
+        let mut capture = None;
+        if t.bindings.iter().any(|b| b.binding == dxbc::spirv::BINDING_CAPTURE) {
+            let size = capture_size.max(16);
+            let buf = self.buffer(size, vk::BufferUsageFlags::STORAGE_BUFFER, None);
+            layout_bindings.push(
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(dxbc::spirv::BINDING_CAPTURE)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::ALL),
+            );
+            buffer_infos.push((dxbc::spirv::BINDING_CAPTURE, vk::DescriptorType::STORAGE_BUFFER, vk::DescriptorBufferInfo::default().buffer(buf.buf).range(size)));
+            capture = Some(buf);
+        }
         let guard = self.buffer(8192, vk::BufferUsageFlags::STORAGE_BUFFER, None);
         if t.bindings.iter().any(|b| b.binding == dxbc::spirv::BINDING_LOOP_GUARD) {
             layout_bindings.push(
@@ -300,7 +314,7 @@ impl Vk {
             writes.push(vk::WriteDescriptorSet::default().dst_set(set).dst_binding(*b).descriptor_type(*ty).texel_buffer_view(v));
         }
         d.update_descriptor_sets(&writes, &[]);
-        Bound { set_layout, set, pool, readbacks, uploads, guard }
+        Bound { set_layout, set, pool, readbacks, uploads, guard, capture }
     }
 
     unsafe fn memory_and_view(&self, img: vk::Image, vtype: vk::ImageViewType, f: vk::Format, layers: u32, aspect: vk::ImageAspectFlags) -> (vk::DeviceMemory, vk::ImageView) {
@@ -376,7 +390,7 @@ impl Vk {
     pub fn run_compute(&self, t: &Translated, resources: &[Resource]) -> Result<(Vec<Option<Vec<u32>>>, u32), String> {
         let d = &self.device;
         unsafe {
-            let b = self.bind(t, resources);
+            let b = self.bind(t, resources, 0);
             let pl = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[b.set_layout]), None).unwrap();
             let module = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&t.words), None).map_err(|e| format!("{e:?}"))?;
             let stage = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::COMPUTE).module(module).name(c"main");
@@ -400,7 +414,7 @@ impl Vk {
     pub fn run_pixel(&self, vs: &Translated, ps: &Translated, resources: &[Resource], draw: &Draw) -> Result<(Vec<Option<Vec<u32>>>, Vec<Vec<u32>>, Option<Vec<u32>>, u32), String> {
         let d = &self.device;
         unsafe {
-            let b = self.bind(ps, resources);
+            let b = self.bind(ps, resources, 0);
             let empty = d.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default(), None).unwrap();
             let pl = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[b.set_layout, empty]), None).unwrap();
             let vm = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&vs.words), None).map_err(|e| format!("feeder vs: {e:?}"))?;
@@ -536,6 +550,59 @@ impl Vk {
             Ok((out, rts, dep, guard))
         }
     }
+
+    /// Runs a vertex shader over `count` vertices (a point list, rasterizer off) fed
+    /// from `vertices` (16 bytes per input register, `regs_in` registers per vertex).
+    /// Returns writable resources, the captured output registers, and the loop-guard
+    /// count.
+    pub fn run_vertex(&self, t: &Translated, resources: &[Resource], vertices: &[u32], regs_in: u32, count: u32, regs_out: u32) -> Result<(Vec<Option<Vec<u32>>>, Vec<u32>, u32), String> {
+        let d = &self.device;
+        unsafe {
+            let b = self.bind(t, resources, (count * regs_out * 16) as u64);
+            let empty = d.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default(), None).unwrap();
+            let pl = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[empty, b.set_layout]), None).unwrap();
+            let vm = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&t.words), None).map_err(|e| format!("{e:?}"))?;
+            let stages = [vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(vm).name(c"main")];
+            let stride = regs_in.max(1) * 16;
+            let vb = [vk::VertexInputBindingDescription::default().binding(0).stride(stride)];
+            let attrs: Vec<vk::VertexInputAttributeDescription> =
+                t.inputs.iter().map(|&(loc, ty)| vk::VertexInputAttributeDescription::default().location(loc).binding(0).format(format(ty, 4)).offset(loc * 16)).collect();
+            let vi = vk::PipelineVertexInputStateCreateInfo::default().vertex_binding_descriptions(&vb).vertex_attribute_descriptions(&attrs);
+            let ia = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::POINT_LIST);
+            let vp = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
+            let rs = vk::PipelineRasterizationStateCreateInfo::default().line_width(1.0).rasterizer_discard_enable(true);
+            let ms = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(vk::SampleCountFlags::TYPE_1);
+            let dynamic = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
+            let dy = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic);
+            let mut rendering = vk::PipelineRenderingCreateInfo::default();
+            let info = vk::GraphicsPipelineCreateInfo::default()
+                .stages(&stages)
+                .vertex_input_state(&vi)
+                .input_assembly_state(&ia)
+                .viewport_state(&vp)
+                .rasterization_state(&rs)
+                .multisample_state(&ms)
+                .dynamic_state(&dy)
+                .layout(pl)
+                .push_next(&mut rendering);
+            let pipe = d.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None).map_err(|e| format!("{:?}", e.1))?[0];
+            let vbuf = self.buffer((vertices.len() * 4).max(16) as u64, vk::BufferUsageFlags::VERTEX_BUFFER, Some(vertices));
+            let cb = self.begin();
+            self.upload(cb, &b);
+            let area = vk::Rect2D { offset: vk::Offset2D::default(), extent: vk::Extent2D { width: 1, height: 1 } };
+            d.cmd_begin_rendering(cb, &vk::RenderingInfo::default().render_area(area).layer_count(1));
+            d.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, pipe);
+            d.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, pl, 1, &[b.set], &[]);
+            d.cmd_bind_vertex_buffers(cb, 0, &[vbuf.buf], &[0]);
+            d.cmd_set_viewport(cb, 0, &[vk::Viewport { x: 0.0, y: 1.0, width: 1.0, height: -1.0, min_depth: 0.0, max_depth: 1.0 }]);
+            d.cmd_set_scissor(cb, 0, &[area]);
+            d.cmd_draw(cb, count, 1, 0, 0);
+            d.cmd_end_rendering(cb);
+            let (out, guard) = self.finish(cb, &b, &[])?;
+            let cap = b.capture.as_ref().map(|x| self.read(x)).unwrap_or_default();
+            Ok((out, cap, guard))
+        }
+    }
 }
 
 struct Bound {
@@ -545,6 +612,7 @@ struct Bound {
     readbacks: Vec<Option<(Buf, Option<(vk::Image, Shape)>)>>,
     uploads: Vec<(Buf, vk::Image, Shape)>,
     guard: Buf,
+    capture: Option<Buf>,
 }
 
 fn regs(w: &[u32]) -> String {

@@ -107,7 +107,7 @@ fn resources(t: &Translated, small: bool, seed: u64, mode: Inputs) -> Vec<Resour
     let mut rng = Rng(seed | 1);
     t.bindings
         .iter()
-        .filter(|b| b.binding != dxbc::spirv::BINDING_LOOP_GUARD)
+        .filter(|b| b.binding != dxbc::spirv::BINDING_LOOP_GUARD && b.binding != dxbc::spirv::BINDING_CAPTURE)
         .map(|b| {
             let sh = shape(b.dim);
             let uav = matches!(b.kind, BindingKind::StorageImage | BindingKind::StorageTexelBuffer);
@@ -434,6 +434,57 @@ fn check_pixel(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: 
     })
 }
 
+/// Vertex shaders: 64 vertices of noise through the shader as a point list; D3D11
+/// streams the outputs out, Vulkan captures them (translator test option), and every
+/// output component is compared.
+fn check_vertex(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: bool) -> Result<&'static str, String> {
+    let sigs = sig::read(blob);
+    let count = 64u32;
+    let regs_in = sigs.inputs.iter().filter(|e| e.system_value == 0).map(|e| e.register + 1).max().unwrap_or(0);
+    let regs_out = sigs.outputs.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0);
+    check(c, has_loops, |c, small, mode| {
+        let seed = fnv(blob) ^ small as u64;
+        let res = resources(t, small, seed, mode);
+        let mut rng = Rng(seed.rotate_left(17) | 1);
+        let mut vertices = vec![0u32; (count * regs_in * 4) as usize];
+        for v in 0..count {
+            for e in sigs.inputs.iter().filter(|e| e.system_value == 0) {
+                let ty = match e.component_type { 1 => Ty::U, 2 => Ty::I, _ => Ty::F };
+                for k in 0..4 {
+                    vertices[((v * regs_in + e.register) * 4 + k) as usize] = rng.value(ty, small);
+                }
+            }
+        }
+        let (vk_out, cap, guard) = c.vk.run_vertex(t, &res, &vertices, regs_in, count, regs_out)?;
+        if guard > 0 {
+            return Ok(Attempt::Guard);
+        }
+        let (dx_out, streamed) = c.dx.run_vertex(blob, &res, &vertices, regs_in, count, &sigs.inputs, &sigs.outputs).map_err(|e| format!("d3d11 harness gap: {e}"))?;
+        let again = c.dx.run_vertex(blob, &res, &vertices, regs_in, count, &sigs.inputs, &sigs.outputs).ok();
+        // The captured registers, laid out the way stream output packs them.
+        let packed: Vec<u32> = (0..count)
+            .flat_map(|v| {
+                let cap = &cap;
+                sigs.outputs.iter().flat_map(move |e| {
+                    let lo = e.mask.trailing_zeros();
+                    (lo..lo + e.mask.count_ones()).map(move |k| cap.get(((v * regs_out + e.register) * 4 + k) as usize).copied().unwrap_or(0))
+                })
+            })
+            .collect();
+        let mut tally = Tally::default();
+        let label = format!("{name} ({mode:?})");
+        let ty = if sigs.outputs.iter().all(|e| e.component_type == 3) { Ty::F } else { Ty::U };
+        let mut same = compare_stable(&label, "outputs", &streamed, again.as_ref().map(|x| x.1.as_slice()), &packed, None, ty, &mut tally);
+        for (k, (a, b)) in vk_out.iter().zip(&dx_out).enumerate() {
+            if let (Some(a), Some(b)) = (a, b) {
+                let b2 = again.as_ref().and_then(|x| x.0.get(k)).and_then(|x| x.as_deref());
+                same &= compare_stable(&label, &format!("u{}", res[k].slot), b, b2, a, None, res[k].ty, &mut tally);
+            }
+        }
+        Ok(Attempt::Compared { same, tally })
+    })
+}
+
 fn fnv(blob: &[u8]) -> u64 {
     blob.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
 }
@@ -452,7 +503,7 @@ fn main() {
         match a.as_str() {
             "--probe" => probe = args.next().and_then(|v| v.parse().ok()),
             "--only" => only = args.next(),
-            "--stage" => stage = args.next().map(|s| if s == "ps" { 0 } else { 5 }),
+            "--stage" => stage = args.next().map(|s| match s.as_str() { "ps" => 0, "vs" => 1, _ => 5 }),
             "--feeder" => show_feeder = true,
             // `--cut 70:2`: stop each shader after instruction 70 and output r2 to o0
             // on both APIs, to find the first instruction where they disagree.
@@ -483,7 +534,7 @@ fn main() {
                 continue;
             }
             let Some(prog) = dxbc::program(blob) else { continue };
-            if !matches!(prog.stage, 0 | 5) || stage.is_some_and(|s| s != prog.stage) {
+            if !matches!(prog.stage, 0 | 1 | 5) || stage.is_some_and(|s| s != prog.stage) {
                 continue;
             }
             let name = format!("{:016x}", fnv(blob));
@@ -502,10 +553,11 @@ fn main() {
                 std::fs::write(format!("{name}.feeder.dxbc"), feeder(&sig::read(blob).inputs, fnv(blob))).unwrap();
             }
             let has_loops = prog.instructions().any(|i| i.opcode == 48);
-            let opts = dxbc::spirv::Options { loop_guard: Some(LOOP_BUDGET), probe: c.probe };
+            let opts = dxbc::spirv::Options { loop_guard: Some(LOOP_BUDGET), probe: c.probe, capture: prog.stage == 1 };
             let r = match dxbc::spirv::translate_with(blob, opts) {
                 Err(e) => Err(format!("not translated: {}", e.0)),
                 Ok(t) if prog.stage == 5 => check_compute(&mut c, &name, blob, &t, has_loops),
+                Ok(t) if prog.stage == 1 => check_vertex(&mut c, &name, blob, &t, has_loops),
                 Ok(t) => check_pixel(&mut c, &name, blob, &t, has_loops),
             };
             let r = match r {
@@ -523,11 +575,11 @@ fn main() {
             verdict.entry((prog.stage, r)).or_default().push(name);
         }
     }
-    for s in [5, 0] {
+    for s in [5, 0, 1] {
         if !verdict.keys().any(|k| k.0 == s) {
             continue;
         }
-        println!("{} shaders:", if s == 5 { "compute" } else { "pixel" });
+        println!("{} shaders:", ["pixel", "vertex", "", "", "", "compute"][s]);
         for ((st, k), v) in &verdict {
             if *st != s {
                 continue;

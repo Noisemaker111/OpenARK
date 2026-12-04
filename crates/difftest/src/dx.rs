@@ -448,6 +448,76 @@ impl Dx {
             Ok((resources, targets, depth))
         }
     }
+
+    /// Runs a vertex shader over `count` vertices as a point list and streams its
+    /// outputs out (a geometry shader made from the vertex shader's own bytecode, the
+    /// D3D11 way to stream out of a vertex shader). Returns writable resources and the
+    /// streamed outputs: per vertex, each output element's components in signature
+    /// order.
+    pub fn run_vertex(&self, blob: &[u8], resources: &[Resource], vertices: &[u32], regs_in: u32, count: u32, inputs: &[dxbc::sig::Element], outputs: &[dxbc::sig::Element]) -> Result<(Vec<Option<Vec<u32>>>, Vec<u32>), String> {
+        unsafe {
+            let ctx = &self.ctx;
+            let mut vs = None;
+            self.dev.CreateVertexShader(blob, None, Some(&mut vs)).map_err(|e| e.to_string())?;
+            let names: Vec<std::ffi::CString> = inputs.iter().chain(outputs).map(|e| std::ffi::CString::new(e.name.clone()).unwrap()).collect();
+            let layout: Vec<D3D11_INPUT_ELEMENT_DESC> = inputs
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.system_value == 0)
+                .map(|(k, e)| D3D11_INPUT_ELEMENT_DESC {
+                    SemanticName: windows::core::PCSTR(names[k].as_ptr() as _),
+                    SemanticIndex: e.index,
+                    Format: format(match e.component_type { 1 => Ty::U, 2 => Ty::I, _ => Ty::F }, 4),
+                    InputSlot: 0,
+                    AlignedByteOffset: e.register * 16,
+                    InputSlotClass: D3D11_INPUT_PER_VERTEX_DATA,
+                    InstanceDataStepRate: 0,
+                })
+                .collect();
+            let mut il = None;
+            if !layout.is_empty() {
+                self.dev.CreateInputLayout(&layout, blob, Some(&mut il)).map_err(|e| format!("input layout: {e}"))?;
+            }
+            let so: Vec<D3D11_SO_DECLARATION_ENTRY> = outputs
+                .iter()
+                .enumerate()
+                .map(|(k, e)| D3D11_SO_DECLARATION_ENTRY {
+                    Stream: 0,
+                    SemanticName: windows::core::PCSTR(names[inputs.len() + k].as_ptr() as _),
+                    SemanticIndex: e.index,
+                    // Counted within the element, not the register: an element packed
+                    // into .zw still starts at its own component 0.
+                    StartComponent: 0,
+                    ComponentCount: e.mask.count_ones() as u8,
+                    OutputSlot: 0,
+                })
+                .collect();
+            let stride: u32 = outputs.iter().map(|e| e.mask.count_ones() * 4).sum();
+            let mut gs = None;
+            self.dev
+                .CreateGeometryShaderWithStreamOutput(blob, Some(&so), Some(&[stride]), D3D11_SO_NO_RASTERIZED_STREAM, None, Some(&mut gs))
+                .map_err(|e| format!("stream out: {e}"))?;
+            ctx.ClearState();
+            ctx.VSSetShader(vs.as_ref(), None);
+            ctx.GSSetShader(gs.as_ref(), None);
+            ctx.IASetInputLayout(il.as_ref());
+            ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_POINTLIST);
+            let vdata = if vertices.is_empty() { vec![0u32; 4] } else { vertices.to_vec() };
+            let vb = self.buffer(&vdata, D3D11_BIND_VERTEX_BUFFER, D3D11_USAGE_DEFAULT, 0);
+            let vstride = regs_in.max(1) * 16;
+            ctx.IASetVertexBuffers(0, 1, Some(&Some(vb)), Some(&vstride), Some(&0));
+            let mut outs = vec![];
+            for r in resources {
+                outs.push(self.bind(Stage::Vs, r)?.out);
+            }
+            let sob = self.buffer(&vec![0u32; (count * stride / 4) as usize], D3D11_BIND_STREAM_OUTPUT, D3D11_USAGE_DEFAULT, 0);
+            ctx.SOSetTargets(1, Some(&Some(sob.clone())), Some(&0));
+            ctx.Draw(count, 0);
+            ctx.SOSetTargets(0, None, None);
+            let streamed = self.read(Out::Buffer(sob)).unwrap();
+            Ok((outs.into_iter().map(|o| self.read(o)).collect(), streamed))
+        }
+    }
 }
 
 fn srv_desc(dim: u32, ty: Ty, components: u32, layers: u32) -> D3D11_SHADER_RESOURCE_VIEW_DESC {
