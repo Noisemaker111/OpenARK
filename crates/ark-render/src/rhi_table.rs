@@ -22,6 +22,8 @@ pub fn code_ranges(base: usize) -> Vec<(usize, usize)> {
 
 pub struct Swapped {
     pub original: &'static [usize],
+    /// The copy the game now calls through; Rust methods are written into its slots.
+    #[allow(dead_code)]
     pub table: &'static mut [usize],
 }
 
