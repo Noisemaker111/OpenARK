@@ -333,9 +333,9 @@ fn check(c: &mut Ctx, has_loops: bool, mut attempt: impl FnMut(&mut Ctx, bool, I
         if !small && has_loops {
             break;
         }
-        let modes: &[Inputs] = if small { &[Inputs::Mixed, Inputs::IntConstants, Inputs::Uniform] } else { &[Inputs::Mixed] };
+        let modes = [Inputs::Mixed, Inputs::IntConstants, Inputs::Uniform];
         let mut outcome = None;
-        for &mode in modes {
+        for mode in modes {
             match attempt(c, small, mode)? {
                 Attempt::Guard => continue,
                 Attempt::Compared { same: true, tally } => {

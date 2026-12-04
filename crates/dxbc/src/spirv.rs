@@ -754,6 +754,9 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
     }
     // D3D11 flushes 32-bit denormals to zero; Vulkan keeps them unless asked.
     b.capability(spirv::Capability::DenormFlushToZero);
+    // D3D11 keeps infinities and NaN (inf * 0 is NaN); without this mode Vulkan
+    // compilers may assume neither exists and fold x * 0 to 0.
+    b.capability(spirv::Capability::SignedZeroInfNanPreserve);
     b.extension("SPV_KHR_float_controls");
     let glsl = b.ext_inst_import("GLSL.std.450");
     b.memory_model(spirv::AddressingModel::Logical, spirv::MemoryModel::GLSL450);
@@ -872,6 +875,7 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
     let iface = c.interface.clone();
     c.b.entry_point(model, main, "main", iface);
     c.b.execution_mode(main, spirv::ExecutionMode::DenormFlushToZero, [32]);
+    c.b.execution_mode(main, spirv::ExecutionMode::SignedZeroInfNanPreserve, [32]);
     match model {
         spirv::ExecutionModel::Fragment => {
             c.b.execution_mode(main, spirv::ExecutionMode::OriginUpperLeft, []);
@@ -1563,8 +1567,9 @@ fn emit(c: &mut Ctx, ins: &[Instr], k: usize) -> R<()> {
             let a = c.src(&o[1], Ty::F)?;
             let bb = c.src(&o[2], Ty::F)?;
             let d = c.src(&o[3], Ty::F)?;
-            let m = c.b.f_mul(f4, None, a, bb)?;
-            let r = c.b.f_add(f4, None, m, d)?;
+            // NVIDIA's D3D11 compiler fuses mad (one rounding); separate mul and add
+            // round twice and differ in the last bits.
+            let r = c.b.ext_inst(f4, None, c.glsl, 50, [Op::IdRef(a), Op::IdRef(bb), Op::IdRef(d)])?;
             c.dst(&o[0], r, Ty::F, sat)?
         }
         51 | 52 => {
