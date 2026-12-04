@@ -1,0 +1,19 @@
+[package]
+name = "ark-render"
+version = "0.1.0"
+edition = "2024"
+
+# Built as d3d11.dll and dropped next to ShooterGame.exe. Windows loads a DLL from the
+# exe's folder before System32, so this is how the Rust side gets into the game
+# without editing the exe (the same door DXVK uses).
+[lib]
+name = "d3d11"
+crate-type = ["cdylib"]
+
+[dependencies]
+pdb = "0.8"
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_System_LibraryLoader",
+  "Win32_System_SystemInformation",
+] }

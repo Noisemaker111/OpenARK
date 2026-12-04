@@ -1,0 +1,9 @@
+[package]
+name = "pdbscan"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+msvc-demangler = "0.10"
+object = { version = "0.36", default-features = false, features = ["read_core", "pe", "std"] }
+pdb = "0.8"

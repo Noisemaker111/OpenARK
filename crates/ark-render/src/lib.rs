@@ -1,0 +1,140 @@
+//! d3d11.dll stand-in that loads inside ShooterGame.exe.
+//!
+//! The game draws through `GDynamicRHI`, one object with two vtables (FDynamicRHI, 171
+//! slots, and IRHICommandContext, 266 slots). The Rust renderer replaces those tables.
+//! Addresses come from ShooterGame.pdb at startup, not hard-coded offsets, so a game
+//! patch moves nothing we depend on.
+use std::ffi::c_void;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use windows_sys::Win32::Foundation::HMODULE;
+use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
+
+mod rhi_table;
+mod symbols;
+
+fn system_d3d11() -> HMODULE {
+    static H: OnceLock<usize> = OnceLock::new();
+    *H.get_or_init(|| {
+        let path: Vec<u16> = "C:\\Windows\\System32\\d3d11.dll\0".encode_utf16().collect();
+        unsafe { LoadLibraryW(path.as_ptr()) as usize }
+    }) as HMODULE
+}
+
+fn real<T: Copy>(name: &str) -> T {
+    let c = std::ffi::CString::new(name).unwrap();
+    let p = unsafe { GetProcAddress(system_d3d11(), c.as_ptr() as *const u8) }.expect(name);
+    unsafe { std::mem::transmute_copy(&p) }
+}
+
+pub(crate) fn exe_dir() -> PathBuf {
+    let mut buf = [0u16; 1024];
+    let n = unsafe { GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
+    PathBuf::from(String::from_utf16_lossy(&buf[..n as usize])).parent().unwrap().to_path_buf()
+}
+
+pub(crate) fn log(line: &str) {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(exe_dir().join("ark-render.log")) {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+fn exe_base() -> usize {
+    unsafe { GetModuleHandleW(std::ptr::null()) as usize }
+}
+
+fn symbols() -> Option<&'static symbols::Symbols> {
+    static S: OnceLock<Option<symbols::Symbols>> = OnceLock::new();
+    S.get_or_init(|| {
+        let t = std::time::Instant::now();
+        match symbols::Symbols::load(&exe_dir().join("ShooterGame.pdb")) {
+            Ok(s) => {
+                log(&format!("pdb read in {:?}, {} publics", t.elapsed(), s.len()));
+                Some(s)
+            }
+            Err(e) => {
+                log(&format!("pdb read failed: {e}"));
+                None
+            }
+        }
+    })
+    .as_ref()
+}
+
+/// The engine creates a throwaway device to test D3D11 support before it sets
+/// `GDynamicRHI`, then the real one from inside `FD3D11DynamicRHI::Init`. So this runs
+/// on every device call and swaps the tables the first time the RHI exists.
+fn on_device() {
+    static SWAPPED: OnceLock<()> = OnceLock::new();
+    if SWAPPED.get().is_some() {
+        return;
+    }
+    let Some(s) = symbols() else { return };
+    let base = exe_base();
+    let at = |name: &str| s.rva(name).map(|r| base + r as usize);
+    let (Some(g), Some(dyn_vt), Some(ctx_vt)) = (
+        at("?GDynamicRHI@@3PEAVFDynamicRHI@@EA"),
+        at("??_7FD3D11DynamicRHI@@6BFDynamicRHI@@@"),
+        at("??_7FD3D11DynamicRHI@@6BIRHICommandContext@@@"),
+    ) else {
+        log("RHI symbols missing");
+        return;
+    };
+    let rhi = unsafe { *(g as *const usize) };
+    if rhi == 0 {
+        log("device created before GDynamicRHI was set (support check)");
+        return;
+    }
+    let fields = rhi as *mut usize;
+    if unsafe { *fields } != dyn_vt {
+        log(&format!("GDynamicRHI is not the D3D11 RHI (vtable {:#x})", unsafe { *fields }));
+        SWAPPED.set(()).ok();
+        return;
+    }
+    let Some(ctx_off) = (1..64).find(|&i| unsafe { *fields.add(i) } == ctx_vt) else {
+        log("IRHICommandContext vtable not found in the first 64 fields");
+        return;
+    };
+    let code = rhi_table::code_ranges(base);
+    let d = unsafe { rhi_table::swap(fields, &code) };
+    let c = unsafe { rhi_table::swap(fields.add(ctx_off), &code) };
+    log(&format!(
+        "swapped RHI tables: FDynamicRHI {} slots, IRHICommandContext {} slots at +{:#x}",
+        d.original.len(),
+        c.original.len(),
+        ctx_off * 8
+    ));
+    SWAPPED.set(()).ok();
+}
+
+type CreateDevice = unsafe extern "system" fn(
+    *mut c_void, i32, HMODULE, u32, *const i32, u32, u32, *mut *mut c_void, *mut i32, *mut *mut c_void,
+) -> i32;
+type CreateDeviceAndSwapChain = unsafe extern "system" fn(
+    *mut c_void, i32, HMODULE, u32, *const i32, u32, u32, *const c_void, *mut *mut c_void,
+    *mut *mut c_void, *mut i32, *mut *mut c_void,
+) -> i32;
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn D3D11CreateDevice(
+    adapter: *mut c_void, driver: i32, sw: HMODULE, flags: u32, levels: *const i32, n: u32, sdk: u32,
+    dev: *mut *mut c_void, got: *mut i32, ctx: *mut *mut c_void,
+) -> i32 {
+    on_device();
+    unsafe { real::<CreateDevice>("D3D11CreateDevice")(adapter, driver, sw, flags, levels, n, sdk, dev, got, ctx) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn D3D11CreateDeviceAndSwapChain(
+    adapter: *mut c_void, driver: i32, sw: HMODULE, flags: u32, levels: *const i32, n: u32, sdk: u32,
+    desc: *const c_void, chain: *mut *mut c_void, dev: *mut *mut c_void, got: *mut i32, ctx: *mut *mut c_void,
+) -> i32 {
+    on_device();
+    unsafe {
+        real::<CreateDeviceAndSwapChain>("D3D11CreateDeviceAndSwapChain")(
+            adapter, driver, sw, flags, levels, n, sdk, desc, chain, dev, got, ctx,
+        )
+    }
+}
