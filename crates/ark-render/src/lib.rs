@@ -12,7 +12,12 @@ use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
 
+mod hooks;
 mod rhi_table;
+#[allow(dead_code, non_snake_case, clippy::all)]
+mod rhi {
+    include!(concat!(env!("OUT_DIR"), "/rhi.rs"));
+}
 mod symbols;
 
 fn system_d3d11() -> HMODULE {
@@ -93,18 +98,19 @@ fn on_device() {
         SWAPPED.set(()).ok();
         return;
     }
-    let Some(ctx_off) = (1..64).find(|&i| unsafe { *fields.add(i) } == ctx_vt) else {
-        log("IRHICommandContext vtable not found in the first 64 fields");
+    let ctx_field = unsafe { fields.byte_add(rhi::command_context::VPTR_OFFSET) };
+    if unsafe { *ctx_field } != ctx_vt {
+        log("IRHICommandContext vptr not where the PDB puts it; leaving the game's tables alone");
+        SWAPPED.set(()).ok();
         return;
-    };
-    let code = rhi_table::code_ranges(base);
-    let d = unsafe { rhi_table::swap(fields, &code) };
-    let c = unsafe { rhi_table::swap(fields.add(ctx_off), &code) };
+    }
+    let d = unsafe { rhi_table::swap(fields.byte_add(rhi::dynamic_rhi::VPTR_OFFSET), rhi::dynamic_rhi::SLOTS) };
+    let c = unsafe { rhi_table::swap(ctx_field, rhi::command_context::SLOTS) };
+    hooks::install(d, c);
     log(&format!(
-        "swapped RHI tables: FDynamicRHI {} slots, IRHICommandContext {} slots at +{:#x}",
-        d.original.len(),
-        c.original.len(),
-        ctx_off * 8
+        "swapped RHI tables: FDynamicRHI {} slots, IRHICommandContext {} slots",
+        rhi::dynamic_rhi::SLOTS,
+        rhi::command_context::SLOTS
     ));
     SWAPPED.set(()).ok();
 }

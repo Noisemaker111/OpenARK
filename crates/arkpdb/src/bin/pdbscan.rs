@@ -1,6 +1,7 @@
 //! Reads ShooterGame.pdb and answers "what is linked into the exe, and where".
 //! `pdbscan <pdb> modules`          -> object files grouped by engine module
 //! `pdbscan <pdb> find <substring>` -> public symbols (RVA + name) containing it
+use arkpdb::types;
 use pdb::{FallibleIterator, PDB};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -87,6 +88,36 @@ fn main() -> pdb::Result<()> {
                 let pretty = msvc_demangler::demangle(name, msvc_demangler::DemangleFlags::llvm())
                     .unwrap_or_else(|_| name.clone());
                 println!("{slot:4} {pretty}");
+            }
+        }
+        // `pdbscan <pdb> class <Name>`: size, bases, fields and the virtual methods the
+        // class introduces, each with its vtable slot and full signature.
+        "class" => {
+            let info = pdb.type_information()?;
+            let t = types::Types::new(&info)?;
+            let Some(c) = t.def(&args[3]) else {
+                eprintln!("no class {}", args[3]);
+                return Ok(());
+            };
+            println!("{} size={:?}", args[3], t.size(c));
+            for (off, b) in t.bases(c) {
+                println!("  base +{off:#x} {}", t.name(b));
+            }
+            for f in t.fields(c) {
+                println!("  +{:#06x} {} {}  ({:?} bytes)", f.offset, t.name(f.ty), f.name, t.size(f.ty));
+            }
+            for m in t.introduced_virtuals(c) {
+                let a: Vec<String> = m.args.iter().map(|&a| t.name(a)).collect();
+                println!("  [{:3}] {} {}({})", m.slot, t.name(m.ret), m.name, a.join(", "));
+            }
+        }
+        // `pdbscan <pdb> gen`: the generated Rust bindings, as the build writes them.
+        "gen" => {
+            let info = pdb.type_information()?;
+            let t = types::Types::new(&info)?;
+            match arkpdb::bindings::generate(&t) {
+                Ok(s) => print!("{s}"),
+                Err(e) => eprintln!("{e}"),
             }
         }
         other => eprintln!("unknown command {other}"),
