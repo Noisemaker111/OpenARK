@@ -175,6 +175,9 @@ struct Ctx {
     builtin_vars: HashMap<(u32, u32), Word>,
     /// Test-only: (buffer, vertex index) to copy every output register to.
     capture: Option<(Word, Word)>,
+    /// The position output whose y the epilogue negates (`Options::flip_y`).
+    flip_pos: Option<Word>,
+    flip_y: bool,
 }
 
 const GLSL_ROUND_EVEN: u32 = 2;
@@ -674,6 +677,14 @@ impl Ctx {
                 }
                 None => self.bitcast(v, Ty::U, ty, 4)?,
             };
+            let v = if self.flip_pos == Some(var) {
+                let (tf, f4) = (self.t_f, self.vec(Ty::F));
+                let y = self.b.composite_extract(tf, None, v, [1])?;
+                let y = self.b.f_negate(tf, None, y)?;
+                self.b.composite_insert(f4, None, y, v, [1])?
+            } else {
+                v
+            };
             self.b.store(var, v, None, [])?;
         }
         Ok(())
@@ -741,6 +752,10 @@ pub struct Options {
     /// buffer at `BINDING_CAPTURE` (vertex v, register r at uvec4 index v * regs + r),
     /// so a test can read vertex shader results without rasterizing them.
     pub capture: bool,
+    /// Negate the y of the position a vertex or geometry shader outputs. Unreal's own
+    /// Vulkan renderer sets viewports with positive height and expects its shaders to
+    /// flip, as its HLSL cross-compiler does; D3D's clip space has y up.
+    pub flip_y: bool,
 }
 
 pub const BINDING_CAPTURE: u32 = 254;
@@ -844,6 +859,8 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
         typed_reads: true,
         builtin_vars: HashMap::new(),
         capture: None,
+        flip_pos: None,
+        flip_y: opts.flip_y,
     };
     let mut early_depth = false;
     declare_io(&mut c, &sigs.inputs, &sigs.outputs, &ins)?;
@@ -1125,8 +1142,9 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
                     let vt = c.vec(ty);
                     let p = c.ptr(Input, vt);
                     let v = c.b.variable(p, None, Input, None);
-                    c.b.decorate(v, spirv::Decoration::Location, [Op::LiteralBit32(e.register)]);
-                    c.user_inputs.push((e.register, ty));
+                    let loc = if c.stage == 1 { e.vertex_location() } else { e.register };
+                    c.b.decorate(v, spirv::Decoration::Location, [Op::LiteralBit32(loc)]);
+                    c.user_inputs.push((loc, ty));
                     if c.stage == 0 {
                         match interp.get(&e.register).copied().unwrap_or(2) {
                             1 => c.b.decorate(v, spirv::Decoration::Flat, []),
@@ -1185,7 +1203,13 @@ fn declare_outputs(c: &mut Ctx, outputs: &[Element], ins: &[Instr]) -> R<()> {
             let vt = c.vec(ty);
             let mut comp = None;
             let var = match (c.stage, e.system_value) {
-                (1 | 2, sig::sv::POSITION) => builtin_var(c, Output, vt, spirv::BuiltIn::Position),
+                (1 | 2, sig::sv::POSITION) => {
+                    let v = builtin_var(c, Output, vt, spirv::BuiltIn::Position);
+                    if c.flip_y {
+                        c.flip_pos = Some(v);
+                    }
+                    v
+                }
                 (2, sig::sv::RENDER_TARGET_ARRAY_INDEX) | (2, sig::sv::VIEWPORT_ARRAY_INDEX) => {
                     let bi = if e.system_value == sig::sv::RENDER_TARGET_ARRAY_INDEX {
                         spirv::BuiltIn::Layer
@@ -2026,6 +2050,7 @@ fn emit(c: &mut Ctx, ins: &[Instr], k: usize) -> R<()> {
         69..=74 | 109 | 45 | 46 | 61 => texture_op(c, i)?,
         110 | 111 => sample_info_op(c, i)?,
         163..=168 => memory_op(c, i)?,
+        178 | 179 => return bail("append/consume counters (imm_atomic_alloc/consume)"),
         169..=189 => atomic_op(c, i)?,
         190 => {
             // sync: bit0 threads in group, bit1 shared memory, bit2 UAV group, bit3 UAV global

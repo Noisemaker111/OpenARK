@@ -19,6 +19,7 @@ mod rhi {
     include!(concat!(env!("OUT_DIR"), "/rhi.rs"));
 }
 mod symbols;
+mod vulkan;
 
 fn system_d3d11() -> HMODULE {
     static H: OnceLock<usize> = OnceLock::new();
@@ -73,7 +74,7 @@ fn symbols() -> Option<&'static symbols::Symbols> {
 /// on every device call and swaps the tables the first time the RHI exists.
 fn on_device() {
     static SWAPPED: OnceLock<()> = OnceLock::new();
-    if SWAPPED.get().is_some() {
+    if SWAPPED.get().is_some() || VULKAN.get().is_some() {
         return;
     }
     let Some(s) = symbols() else { return };
@@ -143,4 +144,17 @@ pub unsafe extern "system" fn D3D11CreateDeviceAndSwapChain(
             adapter, driver, sw, flags, levels, n, sdk, desc, chain, dev, got, ctx,
         )
     }
+}
+
+static VULKAN: OnceLock<()> = OnceLock::new();
+
+/// With `-vulkan` the engine never creates a D3D11 device, so the Vulkan renderer's
+/// methods are patched as soon as the game loads this DLL, before the engine starts.
+#[unsafe(no_mangle)]
+pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
+    if reason == windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH && vulkan::requested() {
+        VULKAN.set(()).ok();
+        vulkan::install();
+    }
+    1
 }

@@ -48,6 +48,30 @@ impl<'s> Types<'s> {
         self.finder.find(i).ok()?.parse().ok()
     }
 
+    /// Name and value of each enumerator of an enum, in declaration order.
+    pub fn enumerators(&self, e: TypeIndex) -> Vec<(String, i64)> {
+        let Some(TypeData::Enumeration(en)) = self.get(e) else { return Vec::new() };
+        let mut out = Vec::new();
+        if let Some(TypeData::FieldList(fl)) = self.get(en.fields) {
+            for f in fl.fields {
+                if let TypeData::Enumerate(v) = f {
+                    let n = match v.value {
+                        pdb::Variant::U8(x) => x as i64,
+                        pdb::Variant::U16(x) => x as i64,
+                        pdb::Variant::U32(x) => x as i64,
+                        pdb::Variant::U64(x) => x as i64,
+                        pdb::Variant::I8(x) => x as i64,
+                        pdb::Variant::I16(x) => x as i64,
+                        pdb::Variant::I32(x) => x as i64,
+                        pdb::Variant::I64(x) => x,
+                    };
+                    out.push((v.name.to_string().into_owned(), n));
+                }
+            }
+        }
+        out
+    }
+
     pub fn def(&self, name: &str) -> Option<TypeIndex> {
         self.defs.get(name).copied()
     }

@@ -6,6 +6,7 @@ pub mod decode;
 pub mod patch;
 pub mod sig;
 pub mod spirv;
+pub mod unreal;
 
 pub const STAGES: [&str; 6] = ["pixel", "vertex", "geometry", "hull", "domain", "compute"];
 

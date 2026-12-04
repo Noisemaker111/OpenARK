@@ -469,7 +469,7 @@ impl Dx {
                     SemanticIndex: e.index,
                     Format: format(match e.component_type { 1 => Ty::U, 2 => Ty::I, _ => Ty::F }, 4),
                     InputSlot: 0,
-                    AlignedByteOffset: e.register * 16,
+                    AlignedByteOffset: e.vertex_location() * 16,
                     InputSlotClass: D3D11_INPUT_PER_VERTEX_DATA,
                     InstanceDataStepRate: 0,
                 })

@@ -429,7 +429,7 @@ fn check_pixel(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: 
 fn check_vertex(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: bool) -> Result<&'static str, String> {
     let sigs = sig::read(blob);
     let count = 64u32;
-    let regs_in = sigs.inputs.iter().filter(|e| e.system_value == 0).map(|e| e.register + 1).max().unwrap_or(0);
+    let regs_in = sigs.inputs.iter().filter(|e| e.system_value == 0).map(|e| e.vertex_location() + 1).max().unwrap_or(0);
     let regs_out = sigs.outputs.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0);
     check(c, has_loops, |c, small, mode| {
         let seed = dxbc::hash(blob) ^ small as u64;
@@ -440,7 +440,7 @@ fn check_vertex(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops:
             for e in sigs.inputs.iter().filter(|e| e.system_value == 0) {
                 let ty = match e.component_type { 1 => Ty::U, 2 => Ty::I, _ => Ty::F };
                 for k in 0..4 {
-                    vertices[((v * regs_in + e.register) * 4 + k) as usize] = rng.value(ty, small);
+                    vertices[((v * regs_in + e.vertex_location()) * 4 + k) as usize] = rng.value(ty, small);
                 }
             }
         }
@@ -539,7 +539,7 @@ fn main() {
             eprintln!("> {name} stage {}", prog.stage);
         }
         let has_loops = prog.instructions().any(|i| i.opcode == 48);
-        let opts = dxbc::spirv::Options { loop_guard: Some(LOOP_BUDGET), probe: c.probe, capture: prog.stage == 1 };
+        let opts = dxbc::spirv::Options { loop_guard: Some(LOOP_BUDGET), probe: c.probe, capture: prog.stage == 1, ..Default::default() };
         let r = match dxbc::spirv::translate_with(blob, opts) {
             Err(e) => Err(format!("not translated: {}", e.0)),
             Ok(t) if prog.stage == 5 => check_compute(&mut c, &name, blob, &t, has_loops),

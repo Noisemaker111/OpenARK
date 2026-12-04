@@ -111,6 +111,15 @@ fn main() -> pdb::Result<()> {
                 println!("  [{:3}] {} {}({})", m.slot, t.name(m.ret), m.name, a.join(", "));
             }
         }
+        // `pdbscan <pdb> enum <Name>`: each enumerator and its value.
+        "enum" => {
+            let info = pdb.type_information()?;
+            let t = types::Types::new(&info)?;
+            match t.def(&args[3]) {
+                Some(e) => t.enumerators(e).iter().for_each(|(n, v)| println!("{v:6} {n}")),
+                None => eprintln!("no enum {}", args[3]),
+            }
+        }
         // `pdbscan <pdb> gen`: the generated Rust bindings, as the build writes them.
         "gen" => {
             let info = pdb.type_information()?;
@@ -118,6 +127,87 @@ fn main() -> pdb::Result<()> {
             match arkpdb::bindings::generate(&t) {
                 Ok(s) => print!("{s}"),
                 Err(e) => eprintln!("{e}"),
+            }
+        }
+        // `pdbscan <pdb> disasm <exe> <symbol substring> [max]`: disassembles every public
+        // function whose name contains the substring, with call and jump targets named, so
+        // engine behaviour can be read from the shipped binary instead of guessed.
+        "disasm" => {
+            use iced_x86::{Decoder, DecoderOptions, Formatter, Instruction, IntelFormatter};
+            use object::{Object, ObjectSection};
+            let exe = std::fs::read(&args[3]).expect("read exe");
+            let pe = object::read::pe::PeFile64::parse(&*exe).expect("parse pe");
+            let base = pe.relative_address_base();
+            let map = pdb.address_map()?;
+            let mut funcs: BTreeMap<u32, String> = BTreeMap::new();
+            let mut all: Vec<u32> = Vec::new();
+            let syms = pdb.global_symbols()?;
+            let mut it = syms.iter();
+            while let Some(s) = it.next()? {
+                if let Ok(pdb::SymbolData::Public(p)) = s.parse() {
+                    let rva = p.offset.to_rva(&map).map(|r| r.0).unwrap_or(0);
+                    all.push(rva);
+                    funcs.entry(rva).or_insert_with(|| p.name.to_string().to_string());
+                }
+            }
+            all.sort_unstable();
+            all.dedup();
+            let pretty = |n: &str| {
+                msvc_demangler::demangle(n, msvc_demangler::DemangleFlags::llvm()).unwrap_or_else(|_| n.to_string())
+            };
+            let max: usize = args.get(5).and_then(|m| m.parse().ok()).unwrap_or(4);
+            let hits: Vec<(u32, String)> =
+                funcs.iter().filter(|(_, n)| n.contains(args[4].as_str())).map(|(r, n)| (*r, n.clone())).take(max).collect();
+            for (rva, name) in hits {
+                let end = all.iter().find(|&&r| r > rva).copied().unwrap_or(rva + 0x1000).min(rva + 0x4000);
+                let Some(sec) = pe.sections().find(|s| {
+                    let a = (s.address() - base) as u32;
+                    rva >= a && rva < a + s.size() as u32
+                }) else { continue };
+                let d = sec.data().expect("section");
+                let off = (rva - (sec.address() - base) as u32) as usize;
+                let len = ((end - rva) as usize).min(d.len() - off);
+                println!("\n{rva:08x} {}", pretty(&name));
+                let mut dec = Decoder::with_ip(64, &d[off..off + len], base + rva as u64, DecoderOptions::NONE);
+                let mut f = IntelFormatter::new();
+                let mut text = String::new();
+                let mut ins = Instruction::default();
+                while dec.can_decode() {
+                    dec.decode_out(&mut ins);
+                    text.clear();
+                    f.format(&ins, &mut text);
+                    let mut note = String::new();
+                    let target = if ins.is_call_near() || ins.is_jmp_near() {
+                        Some(ins.near_branch_target())
+                    } else if ins.is_ip_rel_memory_operand() {
+                        Some(ins.ip_rel_memory_address())
+                    } else {
+                        None
+                    };
+                    if let Some(t) = target {
+                        let tr = t.wrapping_sub(base) as u32;
+                        if let Some(n) = funcs.get(&tr) {
+                            note = format!("  ; {}", pretty(n));
+                        } else if ins.is_ip_rel_memory_operand() {
+                            if let Some(ptr) = pe.sections().find_map(|s| {
+                                let a = (s.address() - base) as u32;
+                                (tr >= a && tr + 8 <= a + s.size() as u32).then(|| {
+                                    let sd = s.data().ok()?;
+                                    let o = (tr - a) as usize;
+                                    sd.get(o..o + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+                                })?
+                            }) {
+                                if let Some(n) = funcs.get(&(ptr.wrapping_sub(base) as u32)) {
+                                    note = format!("  ; -> {}", pretty(n));
+                                }
+                            }
+                        }
+                    }
+                    println!("  {:08x} {text}{note}", ins.ip().wrapping_sub(base));
+                    if ins.mnemonic() == iced_x86::Mnemonic::Int3 {
+                        break;
+                    }
+                }
             }
         }
         other => eprintln!("unknown command {other}"),

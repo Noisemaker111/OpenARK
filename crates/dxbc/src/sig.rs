@@ -14,6 +14,16 @@ pub struct Element {
     pub stream: u32,
 }
 
+impl Element {
+    /// Where a vertex shader input is fed from. D3D11 input layouts bind vertex buffers
+    /// to inputs by semantic, and Unreal names them ATTRIBUTEn after vertex element n,
+    /// while the compiler often places ATTRIBUTEn in another register (859 of 1300
+    /// material vertex shaders). So the location is n, not the register.
+    pub fn vertex_location(&self) -> u32 {
+        if self.name == "ATTRIBUTE" { self.index } else { self.register }
+    }
+}
+
 pub mod sv {
     pub const POSITION: u32 = 1;
     pub const CLIP_DISTANCE: u32 = 2;
