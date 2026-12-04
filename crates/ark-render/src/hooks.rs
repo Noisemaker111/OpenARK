@@ -91,8 +91,10 @@ fn save_shader(array: *mut core::ffi::c_void) {
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len as usize) };
     let Some(start) = bytes.windows(4).position(|w| w == b"DXBC") else { return };
-    let blob = &bytes[start..];
-    let hash = blob.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    // Only the container itself, so the name matches what the offline tools print.
+    let Some(len) = dxbc::container_len(&bytes[start..]) else { return };
+    let blob = &bytes[start..start + len];
+    let hash = dxbc::hash(blob);
     let dir = crate::exe_dir().join("ark-render-shaders");
     let path = dir.join(format!("{hash:016x}.dxbc"));
     if !path.exists() {

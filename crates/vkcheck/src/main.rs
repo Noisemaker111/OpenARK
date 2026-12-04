@@ -6,17 +6,6 @@ use ash::vk;
 use dxbc::spirv::{BindingKind, Translated, Ty};
 use std::collections::BTreeMap;
 use std::ffi::CStr;
-use std::path::{Path, PathBuf};
-
-fn files(p: &Path, out: &mut Vec<PathBuf>) {
-    if p.is_dir() {
-        for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
-            files(&e.path(), out);
-        }
-    } else if p.extension().is_some_and(|e| e == "dxbc" || e == "bin") {
-        out.push(p.to_path_buf());
-    }
-}
 
 struct Gpu {
     device: ash::Device,
@@ -163,13 +152,17 @@ fn feeder_vs(inputs: &[(u32, Ty)]) -> Vec<u32> {
     b.module().assemble()
 }
 
-fn graphics(d: &ash::Device, t: &Translated, vs: vk::ShaderModule, ps: Option<vk::ShaderModule>) -> Result<(), vk::Result> {
+/// `gs`: a geometry shader between `vs` and the (absent) pixel shader.
+fn graphics(d: &ash::Device, t: &Translated, vs: vk::ShaderModule, gs: Option<vk::ShaderModule>, ps: Option<vk::ShaderModule>) -> Result<(), vk::Result> {
     let main = c"main";
     let mut stages = vec![vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(vs).name(main)];
+    if let Some(gs) = gs {
+        stages.push(vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::GEOMETRY).module(gs).name(main));
+    }
     if let Some(ps) = ps {
         stages.push(vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(ps).name(main));
     }
-    let vs_inputs: &[(u32, Ty)] = if ps.is_none() { &t.inputs } else { &[] };
+    let vs_inputs: &[(u32, Ty)] = if ps.is_none() && gs.is_none() { &t.inputs } else { &[] };
     let vb = [vk::VertexInputBindingDescription::default().binding(0).stride(16 * 16)];
     let attrs: Vec<vk::VertexInputAttributeDescription> = vs_inputs
         .iter()
@@ -222,52 +215,38 @@ fn compute(d: &ash::Device, t: &Translated, m: vk::ShaderModule) -> Result<(), v
 }
 
 fn main() {
-    let mut paths = vec![];
-    for a in std::env::args().skip(1) {
-        files(Path::new(&a), &mut paths);
-    }
     let entry = unsafe { ash::Entry::load().expect("vulkan-1.dll") };
     let g = gpu(&entry);
     let d = &g.device;
-    let mut seen = std::collections::HashSet::new();
     let mut ok: BTreeMap<&str, usize> = BTreeMap::new();
     let mut bad: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for p in &paths {
-        let bytes = std::fs::read(p).unwrap();
-        let mut at = 0;
-        while let Some(i) = bytes[at..].windows(4).position(|w| w == b"DXBC") {
-            let start = at + i;
-            at = start + 4;
-            let Some(len) = dxbc::container_len(&bytes[start..]) else { continue };
-            let blob = &bytes[start..start + len];
-            at = start + len;
-            if !seen.insert(blob.to_vec()) {
-                continue;
+    dxbc::each_shader(std::env::args().skip(1), |h, blob| {
+        let t = match dxbc::spirv::translate(blob) {
+            Ok(t) => t,
+            Err(e) => {
+                bad.entry(format!("translate: {}", e.0)).or_default().push(format!("{h:016x}"));
+                return;
             }
-            let h = blob.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-            let t = match dxbc::spirv::translate(blob) {
-                Ok(t) => t,
-                Err(e) => {
-                    bad.entry(format!("translate: {}", e.0)).or_default().push(format!("{h:016x}"));
-                    continue;
-                }
-            };
-            let stage = dxbc::STAGES[t.stage];
-            let r = module(d, &t.words).and_then(|m| match t.stage {
-                5 => compute(d, &t, m),
-                1 => graphics(d, &t, m, None),
-                0 => {
-                    let vs = module(d, &feeder_vs(&t.inputs))?;
-                    graphics(d, &t, vs, Some(m))
-                }
-                _ => Err(vk::Result::ERROR_FEATURE_NOT_PRESENT),
-            });
-            match r {
-                Ok(()) => *ok.entry(stage).or_default() += 1,
-                Err(e) => bad.entry(format!("{stage}: {e:?}")).or_default().push(format!("{h:016x}")),
+        };
+        let stage = dxbc::STAGES[t.stage];
+        let r = module(d, &t.words).and_then(|m| match t.stage {
+            5 => compute(d, &t, m),
+            1 => graphics(d, &t, m, None, None),
+            2 => {
+                let vs = module(d, &feeder_vs(&t.inputs))?;
+                graphics(d, &t, vs, Some(m), None)
             }
+            0 => {
+                let vs = module(d, &feeder_vs(&t.inputs))?;
+                graphics(d, &t, vs, None, Some(m))
+            }
+            _ => Err(vk::Result::ERROR_FEATURE_NOT_PRESENT),
+        });
+        match r {
+            Ok(()) => *ok.entry(stage).or_default() += 1,
+            Err(e) => bad.entry(format!("{stage}: {e:?}")).or_default().push(format!("{h:016x}")),
         }
-    }
+    });
     println!("{}: driver accepted {:?}", g.name, ok);
     for (k, v) in &bad {
         println!("  {k}: {} (e.g. {})", v.len(), v[0]);

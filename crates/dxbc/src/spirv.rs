@@ -141,6 +141,9 @@ struct Ctx {
     temps: Vec<Word>,
     xtemps: HashMap<u32, (Word, u32)>,
     in_arr: Option<(Word, u32)>,
+    /// Geometry shaders: vertices per input primitive and input registers per vertex;
+    /// input register `r` of vertex `v` sits at `v * regs + r` in `in_arr`.
+    gs_in: Option<(u32, u32)>,
     out_arr: Option<(Word, u32)>,
     out_depth: Option<Word>,
     cbs: HashMap<u32, Word>,
@@ -151,7 +154,8 @@ struct Ctx {
     builtins: HashMap<u32, (Word, Ty, u32)>,
     interface: Vec<Word>,
     prologue: Vec<(Word, Source)>,
-    epilogue: Vec<(u32, Word, Ty)>,
+    /// Output register, variable, type, and for scalar builtins (Layer) the component.
+    epilogue: Vec<(u32, Word, Ty, Option<u32>)>,
     cf: Vec<Cf>,
     terminated: bool,
     bindings: Vec<Binding>,
@@ -369,6 +373,23 @@ impl Ctx {
             optype::TEMP => {
                 let v = self.temps[Self::imm_index(o, 0)? as usize];
                 self.b.load(u4, None, v, None, [])?
+            }
+            optype::INPUT if self.gs_in.is_some() && o.index.len() == 2 => {
+                let (arr, len) = self.in_arr.ok_or("input read with no inputs declared")?;
+                let (verts, regs) = self.gs_in.unwrap();
+                let i = match (&o.index[0], &o.index[1]) {
+                    (Index::Imm(v), Index::Imm(r)) => self.cu((v * regs + r).min(len)),
+                    (v, r) => {
+                        let v = self.index_in(v, verts - 1)?;
+                        let r = self.index_in(r, regs - 1)?;
+                        let tu = self.t_u;
+                        let n = self.cu(regs);
+                        let m = self.b.i_mul(tu, None, v, n)?;
+                        self.b.i_add(tu, None, m, r)?
+                    }
+                };
+                let p = self.b.access_chain(pu4, None, arr, [i])?;
+                self.b.load(u4, None, p, None, [])?
             }
             optype::INPUT => {
                 let (arr, len) = self.in_arr.ok_or("input read with no inputs declared")?;
@@ -639,12 +660,19 @@ impl Ctx {
             }
         }
         let outs = self.epilogue.clone();
-        for (reg, var, ty) in outs {
+        for (reg, var, ty, comp) in outs {
             let (arr, _) = self.out_arr.unwrap();
             let i = self.cu(reg);
             let p = self.b.access_chain(pu4, None, arr, [i])?;
             let v = self.b.load(u4, None, p, None, [])?;
-            let v = self.bitcast(v, Ty::U, ty, 4)?;
+            let v = match comp {
+                Some(k) => {
+                    let tu = self.t_u;
+                    let x = self.b.composite_extract(tu, None, v, [k])?;
+                    self.bitcast(x, Ty::U, ty, 1)?
+                }
+                None => self.bitcast(v, Ty::U, ty, 4)?,
+            };
             self.b.store(var, v, None, [])?;
         }
         Ok(())
@@ -652,7 +680,10 @@ impl Ctx {
 
     fn ret(&mut self) -> R<()> {
         self.ensure_block()?;
-        self.epilogue()?;
+        // A geometry shader's outputs leave only through emit.
+        if self.stage != 2 {
+            self.epilogue()?;
+        }
         self.b.ret()?;
         self.terminated = true;
         Ok(())
@@ -730,6 +761,7 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
     let model = match stage {
         0 => spirv::ExecutionModel::Fragment,
         1 => spirv::ExecutionModel::Vertex,
+        2 => spirv::ExecutionModel::Geometry,
         5 => spirv::ExecutionModel::GLCompute,
         s => return bail(format!("{} shaders not supported yet", crate::STAGES.get(s).unwrap_or(&"unknown"))),
     };
@@ -754,6 +786,9 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
     }
     // D3D11 flushes 32-bit denormals to zero; Vulkan keeps them unless asked.
     b.capability(spirv::Capability::DenormFlushToZero);
+    if stage == 2 {
+        b.capability(spirv::Capability::Geometry);
+    }
     // D3D11 keeps infinities and NaN (inf * 0 is NaN); without this mode Vulkan
     // compilers may assume neither exists and fold x * 0 to 0.
     b.capability(spirv::Capability::SignedZeroInfNanPreserve);
@@ -782,6 +817,7 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
         temps: vec![],
         xtemps: HashMap::new(),
         in_arr: None,
+        gs_in: None,
         out_arr: None,
         out_depth: None,
         cbs: HashMap::new(),
@@ -890,6 +926,29 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
             let g = c.thread_group;
             c.b.execution_mode(main, spirv::ExecutionMode::LocalSize, g);
         }
+        spirv::ExecutionModel::Geometry => {
+            use spirv::ExecutionMode as M;
+            let ctl = |o: u32| ins.iter().find(|i| i.op == o).map(|i| i.control & 0x3f);
+            let input = match ctl(op::DCL_GS_INPUT_PRIMITIVE) {
+                Some(1) => M::InputPoints,
+                Some(2) => M::InputLines,
+                Some(6) => M::InputLinesAdjacency,
+                Some(7) => M::InputTrianglesAdjacency,
+                _ => M::Triangles,
+            };
+            let output = match ctl(op::DCL_GS_OUTPUT_TOPOLOGY) {
+                Some(1) => M::OutputPoints,
+                Some(3) => M::OutputLineStrip,
+                _ => M::OutputTriangleStrip,
+            };
+            let raw = |o: u32| ins.iter().find(|i| i.op == o).and_then(|i| i.raw.first().copied());
+            let max = raw(op::DCL_MAX_OUTPUT_VERTEX_COUNT).unwrap_or(1).max(1);
+            let instances = raw(op::DCL_GS_INSTANCE_COUNT).unwrap_or(1).max(1);
+            c.b.execution_mode(main, input, []);
+            c.b.execution_mode(main, output, []);
+            c.b.execution_mode(main, M::OutputVertices, [max]);
+            c.b.execution_mode(main, M::Invocations, [instances]);
+        }
         _ => {}
     }
     use rspirv::binary::Assemble;
@@ -933,7 +992,7 @@ fn builtin_var(c: &mut Ctx, sc: spirv::StorageClass, ty: Word, bi: spirv::BuiltI
 /// Input and output variables from the signatures, plus the private arrays all
 /// register access goes through.
 fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr]) -> R<()> {
-    use spirv::StorageClass::{Input, Output, Private};
+    use spirv::StorageClass::{Input, Private};
     let u4 = c.vec(Ty::U);
     // Interpolation per input register, from dcl_input_ps.
     let mut interp: HashMap<u32, u32> = HashMap::new();
@@ -945,6 +1004,63 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
         }
     }
     let in_regs = inputs.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0);
+    if c.stage == 2 {
+        let prim = ins.iter().find(|i| i.op == op::DCL_GS_INPUT_PRIMITIVE).map(|i| i.control & 0x3f).unwrap_or(0);
+        let verts = match prim {
+            1 => 1,
+            2 => 2,
+            3 => 3,
+            6 => 4,
+            7 => 6,
+            p => return bail(format!("geometry input primitive {p}")),
+        };
+        c.gs_in = Some((verts, in_regs.max(1)));
+        if in_regs == 0 {
+            return declare_outputs(c, outputs, ins);
+        }
+        let total = verts * in_regs;
+        let n = c.cu(total + 1);
+        let at = c.b.type_array(u4, n);
+        let p = c.ptr(Private, at);
+        let arr = c.b.variable(p, None, Private, None);
+        c.in_arr = Some((arr, total));
+        let nv = c.cu(verts);
+        let mut done = std::collections::HashSet::new();
+        for e in inputs {
+            if e.register == u32::MAX || !done.insert(e.register) {
+                continue;
+            }
+            let ty = component_ty(e.component_type);
+            let vt = c.vec(ty);
+            let source = match e.system_value {
+                sig::sv::POSITION => {
+                    // gl_in[].gl_Position: an arrayed block with a builtin member.
+                    let f4 = c.vec(Ty::F);
+                    let sid = c.b.id();
+                    let st = c.b.type_struct_id(Some(sid), [f4]);
+                    c.b.decorate(st, spirv::Decoration::Block, []);
+                    c.b.member_decorate(st, 0, spirv::Decoration::BuiltIn, [Op::BuiltIn(spirv::BuiltIn::Position)]);
+                    let at = c.b.type_array(st, nv);
+                    let p = c.ptr(Input, at);
+                    let v = c.b.variable(p, None, Input, None);
+                    c.interface.push(v);
+                    Source::PerVertex { var: v, ty: Ty::F, block: true }
+                }
+                0 => {
+                    let at = c.b.type_array(vt, nv);
+                    let p = c.ptr(Input, at);
+                    let v = c.b.variable(p, None, Input, None);
+                    c.b.decorate(v, spirv::Decoration::Location, [Op::LiteralBit32(e.register)]);
+                    c.interface.push(v);
+                    c.user_inputs.push((e.register, ty));
+                    Source::PerVertex { var: v, ty, block: false }
+                }
+                sv => return bail(format!("input system value {sv} in stage 2")),
+            };
+            c.prologue.push((e.register, source));
+        }
+        return declare_outputs(c, outputs, ins);
+    }
     if in_regs > 0 {
         let n = c.cu(in_regs + 1);
         let at = c.b.type_array(u4, n);
@@ -1043,6 +1159,12 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
         }
     }
 
+    declare_outputs(c, outputs, ins)
+}
+
+fn declare_outputs(c: &mut Ctx, outputs: &[Element], ins: &[Instr]) -> R<()> {
+    use spirv::StorageClass::{Output, Private};
+    let u4 = c.vec(Ty::U);
     let out_regs = outputs.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0);
     if out_regs > 0 {
         let n = c.cu(out_regs + 1);
@@ -1060,8 +1182,22 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
             }
             let ty = component_ty(e.component_type);
             let vt = c.vec(ty);
+            let mut comp = None;
             let var = match (c.stage, e.system_value) {
-                (1, sig::sv::POSITION) => builtin_var(c, Output, vt, spirv::BuiltIn::Position),
+                (1 | 2, sig::sv::POSITION) => builtin_var(c, Output, vt, spirv::BuiltIn::Position),
+                (2, sig::sv::RENDER_TARGET_ARRAY_INDEX) | (2, sig::sv::VIEWPORT_ARRAY_INDEX) => {
+                    let bi = if e.system_value == sig::sv::RENDER_TARGET_ARRAY_INDEX {
+                        spirv::BuiltIn::Layer
+                    } else {
+                        c.b.capability(spirv::Capability::MultiViewport);
+                        spirv::BuiltIn::ViewportIndex
+                    };
+                    comp = Some(e.mask.trailing_zeros());
+                    let ti = c.t_i;
+                    let v = builtin_var(c, Output, ti, bi);
+                    c.epilogue.push((e.register, v, Ty::I, comp));
+                    continue;
+                }
                 (_, 0) | (_, sig::sv::TARGET) => {
                     let p = c.ptr(Output, vt);
                     let v = c.b.variable(p, None, Output, None);
@@ -1072,7 +1208,7 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
                 }
                 (s, sv) => return bail(format!("output system value {sv} in stage {s}")),
             };
-            c.epilogue.push((e.register, var, ty));
+            c.epilogue.push((e.register, var, ty, comp));
         }
     }
     // oDepth has no register; it comes from the depth output operand.
@@ -1095,6 +1231,9 @@ enum Source {
     FrontFacing(Word),
     /// InstanceIndex - BaseInstance: D3D instance ids start at 0.
     InstanceId { var: Word, base: Word },
+    /// Geometry shader input: one vec4 per vertex of the primitive (`block`: the
+    /// Position member of gl_in[]).
+    PerVertex { var: Word, ty: Ty, block: bool },
 }
 
 fn prologue(c: &mut Ctx) -> R<()> {
@@ -1102,6 +1241,23 @@ fn prologue(c: &mut Ctx) -> R<()> {
     let pu4 = c.ptr(spirv::StorageClass::Private, u4);
     let items = c.prologue.clone();
     for (reg, source) in items {
+        if let Source::PerVertex { var, ty, block } = source {
+            let (verts, regs) = c.gs_in.unwrap();
+            let (arr, _) = c.in_arr.unwrap();
+            let vt = c.vec(ty);
+            let pv = c.ptr(spirv::StorageClass::Input, vt);
+            let zero = c.cu(0);
+            for v in 0..verts {
+                let vi = c.cu(v);
+                let p = if block { c.b.access_chain(pv, None, var, [vi, zero])? } else { c.b.access_chain(pv, None, var, [vi])? };
+                let x = c.b.load(vt, None, p, None, [])?;
+                let x = c.bitcast(x, ty, Ty::U, 4)?;
+                let at = c.cu(v * regs + reg);
+                let q = c.b.access_chain(pu4, None, arr, [at])?;
+                c.b.store(q, x, None, [])?;
+            }
+            continue;
+        }
         let value = match source {
             Source::FrontFacing(var) => {
                 let tb = c.t_bool;
@@ -1121,6 +1277,7 @@ fn prologue(c: &mut Ctx) -> R<()> {
                 let d = c.b.bitcast(tu, None, d)?;
                 c.widen(d, 1)?
             }
+            Source::PerVertex { .. } => unreachable!(),
             Source::Plain { var, ty, n, frag_pos } => {
                 let vt = c.vec_n(ty, n);
                 let mut v = c.b.load(vt, None, var, None, [])?;
@@ -1888,6 +2045,22 @@ fn emit(c: &mut Ctx, ins: &[Instr], k: usize) -> R<()> {
             } else {
                 c.b.memory_barrier(mem, s)?;
             }
+        }
+        // emit, cut, emitthencut, and their _stream forms (stream 0 only).
+        19 | 9 | 20 | 117 | 118 | 119 => {
+            if let Some(s) = o.first() {
+                if Ctx::imm_index(s, 0)? != 0 {
+                    return bail("geometry stream other than 0");
+                }
+            }
+            if matches!(i.op, 19 | 20 | 117 | 119) {
+                c.epilogue()?;
+                c.b.emit_vertex()?;
+            }
+            if matches!(i.op, 9 | 20 | 118 | 119) {
+                c.b.end_primitive()?;
+            }
+            return Ok(());
         }
         other => return bail(format!("instruction {}", crate::opcode_name(other))),
     }

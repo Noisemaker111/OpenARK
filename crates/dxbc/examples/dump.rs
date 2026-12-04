@@ -1,4 +1,4 @@
-//! `dump <file> <hash>`: prints one shader's declarations and instructions, numbered the
+//! `dump <file or folder> <hash|list>`: prints one shader's declarations and instructions, numbered the
 //! way `difftest --probe` counts them, with operand modifiers (`-r8.y`, `|r2.x|`).
 use dxbc::decode::{Comps, Index, Modifier, Operand};
 
@@ -30,17 +30,16 @@ fn operand(o: &Operand) -> String {
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let b = std::fs::read(&a[1]).unwrap();
-    let mut at = 0;
-    while let Some(i) = b[at..].windows(4).position(|w| w == b"DXBC") {
-        let s = at + i;
-        at = s + 4;
-        let Some(len) = dxbc::container_len(&b[s..]) else { continue };
-        let blob = &b[s..s + len];
-        at = s + len;
-        let h = blob.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3));
+    dxbc::each_shader([&a[1]], |h, blob| {
+        // `dump <file or folder> list` prints every shader's hash and stage (0 pixel, 1 vertex, 2 geometry, 5 compute).
+        if a[2] == "list" {
+            if let Some(p) = dxbc::program(blob) {
+                println!("{h:016x} {}", p.stage);
+            }
+            return;
+        }
         if format!("{h:016x}") != a[2] {
-            continue;
+            return;
         }
         let prog = dxbc::program(blob).unwrap();
         let sigs = dxbc::sig::read(blob);
@@ -54,6 +53,5 @@ fn main() {
             let raw = if ins.raw.is_empty() { String::new() } else { format!(" raw={:?}", ins.raw) };
             println!("{k:>4} {:<22} {}{raw} ctl={:#x}", dxbc::opcode_name(ins.op), ops.join(", "), ins.control);
         }
-        return;
-    }
+    });
 }

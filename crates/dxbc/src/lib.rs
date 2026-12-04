@@ -21,6 +21,48 @@ pub struct Instruction<'a> {
     pub tokens: &'a [u32],
 }
 
+/// A shader's name in every tool and log: FNV-1a of its whole container.
+pub fn hash(blob: &[u8]) -> u64 {
+    blob.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+}
+
+/// Calls `f(hash, container)` once for every distinct shader inside the given files and
+/// folders (walked recursively): shader caches, `.uasset` packages, or the
+/// `ark-render-shaders/` folder the DLL fills while playing.
+pub fn each_shader(paths: impl IntoIterator<Item = impl AsRef<std::path::Path>>, mut f: impl FnMut(u64, &[u8])) {
+    fn walk(p: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        if p.is_dir() {
+            let mut entries: Vec<_> = std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            entries.sort();
+            for e in entries {
+                walk(&e, out);
+            }
+        } else {
+            out.push(p.to_path_buf());
+        }
+    }
+    let mut files = vec![];
+    for p in paths {
+        walk(p.as_ref(), &mut files);
+    }
+    let mut seen = std::collections::HashSet::new();
+    for p in files {
+        let Ok(b) = std::fs::read(&p) else { continue };
+        let mut at = 0;
+        while let Some(i) = b[at..].windows(4).position(|w| w == b"DXBC") {
+            let start = at + i;
+            at = start + 4;
+            let Some(len) = container_len(&b[start..]) else { continue };
+            let blob = &b[start..start + len];
+            at = start + len;
+            let h = hash(blob);
+            if seen.insert(h) {
+                f(h, blob);
+            }
+        }
+    }
+}
+
 fn u32_at(b: &[u8], o: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?))
 }

@@ -19,7 +19,6 @@ mod vk;
 use dxbc::sig::{self, Element};
 use dxbc::spirv::{BindingKind, Translated, Ty};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 /// Iterations one invocation may run across all its loops. Big enough for the
 /// light-grid shader (up to 300 lights x 2 nested loops), small enough that a runaway
@@ -219,16 +218,6 @@ fn compare_stable(name: &str, what: &str, dx: &[u32], dx_again: Option<&[u32]>, 
     first.is_none()
 }
 
-fn files(p: &Path, out: &mut Vec<PathBuf>) {
-    if p.is_dir() {
-        for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
-            files(&e.path(), out);
-        }
-    } else {
-        out.push(p.to_path_buf());
-    }
-}
-
 /// System values the rasterizer makes for a pixel shader: the feeder never writes them.
 fn rasterizer_made(e: &Element) -> bool {
     matches!(e.system_value, sig::sv::IS_FRONT_FACE | sig::sv::SAMPLE_INDEX | sig::sv::PRIMITIVE_ID | sig::sv::COVERAGE | sig::sv::RENDER_TARGET_ARRAY_INDEX | sig::sv::VIEWPORT_ARRAY_INDEX)
@@ -366,7 +355,7 @@ fn check(c: &mut Ctx, has_loops: bool, mut attempt: impl FnMut(&mut Ctx, bool, I
 
 fn check_compute(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: bool) -> Result<&'static str, String> {
     check(c, has_loops, |c, small, mode| {
-        let res = resources(t, small, fnv(blob) ^ small as u64, mode);
+        let res = resources(t, small, dxbc::hash(blob) ^ small as u64, mode);
         let (vk_out, guard) = c.vk.run_compute(t, &res)?;
         if guard > 0 {
             return Ok(Attempt::Guard);
@@ -390,7 +379,7 @@ fn check_compute(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops
 
 fn check_pixel(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: bool) -> Result<&'static str, String> {
     let sigs = sig::read(blob);
-    let vs_blob = feeder(&sigs.inputs, fnv(blob));
+    let vs_blob = feeder(&sigs.inputs, dxbc::hash(blob));
     let vs = dxbc::spirv::translate(&vs_blob).map_err(|e| format!("feeder translate: {}", e.0))?;
     let draw = Draw {
         w: 16,
@@ -399,7 +388,7 @@ fn check_pixel(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: 
         depth: sigs.outputs.iter().any(|e| e.name.to_ascii_uppercase().starts_with("SV_DEPTH")),
     };
     check(c, has_loops, |c, small, mode| {
-        let res = resources(t, small, fnv(blob) ^ small as u64, mode);
+        let res = resources(t, small, dxbc::hash(blob) ^ small as u64, mode);
         let (vk_out, vk_rt, vk_depth, guard) = c.vk.run_pixel(&vs, t, &res, &draw)?;
         if guard > 0 {
             return Ok(Attempt::Guard);
@@ -443,7 +432,7 @@ fn check_vertex(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops:
     let regs_in = sigs.inputs.iter().filter(|e| e.system_value == 0).map(|e| e.register + 1).max().unwrap_or(0);
     let regs_out = sigs.outputs.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0);
     check(c, has_loops, |c, small, mode| {
-        let seed = fnv(blob) ^ small as u64;
+        let seed = dxbc::hash(blob) ^ small as u64;
         let res = resources(t, small, seed, mode);
         let mut rng = Rng(seed.rotate_left(17) | 1);
         let mut vertices = vec![0u32; (count * regs_in * 4) as usize];
@@ -485,9 +474,6 @@ fn check_vertex(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops:
     })
 }
 
-fn fnv(blob: &[u8]) -> u64 {
-    blob.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
-}
 
 fn main() {
     // `--only <hash>` runs one shader: the smallest run that reproduces a problem.
@@ -513,7 +499,7 @@ fn main() {
                     Some((k.parse().ok()?, r.parse().ok()?))
                 })
             }
-            _ => files(Path::new(&a), &mut paths),
+            _ => paths.push(a),
         }
     }
     // DIFFTEST_TRACE names each shader before it runs, to find one that crashes the process.
@@ -521,65 +507,52 @@ fn main() {
     let vk = vk::Vk::new();
     let dx = dx::Dx::new();
     let mut c = Ctx { vk: &vk, dx: &dx, probe, values: Tally::default() };
-    let mut seen = std::collections::HashSet::new();
     let mut verdict: BTreeMap<(usize, String), Vec<String>> = BTreeMap::new();
-    for p in &paths {
-        let bytes = std::fs::read(p).unwrap();
-        let mut at = 0;
-        while let Some(i) = bytes[at..].windows(4).position(|w| w == b"DXBC") {
-            let start = at + i;
-            at = start + 4;
-            let Some(len) = dxbc::container_len(&bytes[start..]) else { continue };
-            let blob = &bytes[start..start + len];
-            at = start + len;
-            if !seen.insert(blob.to_vec()) {
-                continue;
-            }
-            let Some(prog) = dxbc::program(blob) else { continue };
-            if !matches!(prog.stage, 0 | 1 | 5) || stage.is_some_and(|s| s != prog.stage) {
-                continue;
-            }
-            let name = format!("{:016x}", fnv(blob));
-            if only.as_ref().is_some_and(|o| *o != name) {
-                continue;
-            }
-            let cut_blob;
-            let blob = match cut {
-                Some((k, r)) => {
-                    cut_blob = dxbc::patch::cut(blob, k, r).expect("cut point past the end");
-                    &cut_blob[..]
-                }
-                None => blob,
-            };
-            if show_feeder && prog.stage == 0 {
-                std::fs::write(format!("{name}.feeder.dxbc"), feeder(&sig::read(blob).inputs, fnv(blob))).unwrap();
-            }
-            if trace {
-                eprintln!("> {name} stage {}", prog.stage);
-            }
-            let has_loops = prog.instructions().any(|i| i.opcode == 48);
-            let opts = dxbc::spirv::Options { loop_guard: Some(LOOP_BUDGET), probe: c.probe, capture: prog.stage == 1 };
-            let r = match dxbc::spirv::translate_with(blob, opts) {
-                Err(e) => Err(format!("not translated: {}", e.0)),
-                Ok(t) if prog.stage == 5 => check_compute(&mut c, &name, blob, &t, has_loops),
-                Ok(t) if prog.stage == 1 => check_vertex(&mut c, &name, blob, &t, has_loops),
-                Ok(t) => check_pixel(&mut c, &name, blob, &t, has_loops),
-            };
-            let r = match r {
-                Ok(v) => v.to_string(),
-                Err(e) if e.contains("DEVICE_LOST") => {
-                    // A lost device means the GPU faulted: stop, never keep going.
-                    println!("stopped: GPU fault on {name}: {e}");
-                    std::process::exit(2);
-                }
-                Err(e) => {
-                    eprintln!("{name}: {e}");
-                    e.split(':').next().unwrap_or(&e).to_string()
-                }
-            };
-            verdict.entry((prog.stage, r)).or_default().push(name);
+    dxbc::each_shader(&paths, |hash, blob| {
+        let Some(prog) = dxbc::program(blob) else { return };
+        if !matches!(prog.stage, 0 | 1 | 5) || stage.is_some_and(|s| s != prog.stage) {
+            return;
         }
-    }
+        let name = format!("{hash:016x}");
+        if only.as_ref().is_some_and(|o| *o != name) {
+            return;
+        }
+        let cut_blob;
+        let blob = match cut {
+            Some((k, r)) => {
+                cut_blob = dxbc::patch::cut(blob, k, r).expect("cut point past the end");
+                &cut_blob[..]
+            }
+            None => blob,
+        };
+        if show_feeder && prog.stage == 0 {
+            std::fs::write(format!("{name}.feeder.dxbc"), feeder(&sig::read(blob).inputs, dxbc::hash(blob))).unwrap();
+        }
+        if trace {
+            eprintln!("> {name} stage {}", prog.stage);
+        }
+        let has_loops = prog.instructions().any(|i| i.opcode == 48);
+        let opts = dxbc::spirv::Options { loop_guard: Some(LOOP_BUDGET), probe: c.probe, capture: prog.stage == 1 };
+        let r = match dxbc::spirv::translate_with(blob, opts) {
+            Err(e) => Err(format!("not translated: {}", e.0)),
+            Ok(t) if prog.stage == 5 => check_compute(&mut c, &name, blob, &t, has_loops),
+            Ok(t) if prog.stage == 1 => check_vertex(&mut c, &name, blob, &t, has_loops),
+            Ok(t) => check_pixel(&mut c, &name, blob, &t, has_loops),
+        };
+        let r = match r {
+            Ok(v) => v.to_string(),
+            Err(e) if e.contains("DEVICE_LOST") => {
+                // A lost device means the GPU faulted: stop, never keep going.
+                println!("stopped: GPU fault on {name}: {e}");
+                std::process::exit(2);
+            }
+            Err(e) => {
+                eprintln!("{name}: {e}");
+                e.split(':').next().unwrap_or(&e).to_string()
+            }
+        };
+        verdict.entry((prog.stage, r)).or_default().push(name);
+    });
     for s in [5, 0, 1] {
         if !verdict.keys().any(|k| k.0 == s) {
             continue;
