@@ -43,7 +43,10 @@ running. With `-arkbench` the DLL plays `ark-bench.txt` on the game thread (cons
 commands as if typed, camera, timed measurements; format in `src/bench_script.rs`) and
 appends each stretch to `ark-bench-results.txt`: frame times, the engine's game thread /
 render thread / GPU split, draws per frame, and how many draws differ only in per-object
-constants (the ceiling for instancing). `benchcheck` checks offline that the engine slots
+constants (the ceiling for instancing), plus the hottest functions on the game thread
+and render thread from a 1 kHz sampling profiler named through the PDB (`src/sampler.rs`;
+`samplercheck` proves it on a known function). The first Vulkan run builds the engine's
+pipeline cache, so compare the second. `benchcheck` checks offline that the engine slots
 the benchmark uses hold the methods the build expects, and parses the scripts:
 
 ```

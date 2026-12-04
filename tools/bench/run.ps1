@@ -51,7 +51,10 @@ try {
         foreach ($f in $made) { Remove-Item (Join-Path $bin $f) -ErrorAction SilentlyContinue }
         Copy-Item $dll $bin
         Copy-Item $scriptPath (Join-Path $bin "ark-bench.txt")
-        $launch = "$Map`?listen -arkbench -nosplash $(if ($r -eq 'vulkan') { '-vulkan' }) $Extra".Trim()
+        # The engine's Vulkan renderer builds each pipeline the first time it draws with
+        # it and keeps them in Saved/ on exit with this switch, so the second Vulkan run
+        # is the one without first-use stalls.
+        $launch = "$Map`?listen -arkbench -nosplash $(if ($r -eq 'vulkan') { '-vulkan -savevulkanpsocacheonexit' }) $Extra".Trim()
         Write-Host "[$r] ShooterGame.exe $launch"
         $p = Start-Process (Join-Path $bin "ShooterGame.exe") -ArgumentList $launch -WorkingDirectory $bin -PassThru
         $log = Join-Path $bin "ark-render.log"

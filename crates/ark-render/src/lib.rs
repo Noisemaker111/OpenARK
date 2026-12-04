@@ -20,6 +20,7 @@ mod game {
 }
 mod hooks;
 mod rhi_table;
+mod sampler;
 #[allow(dead_code, non_snake_case, clippy::all)]
 mod rhi {
     include!(concat!(env!("OUT_DIR"), "/rhi.rs"));

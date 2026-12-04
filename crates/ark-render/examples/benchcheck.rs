@@ -56,7 +56,9 @@ fn main() {
         let got = entry(vt, slot).unwrap_or_else(|| "<nothing>".into());
         let ok = got.contains(want);
         bad += !ok as usize;
-        println!("{} {vt} slot {slot}: {got}", if ok { "ok  " } else { "BAD " });
+        // The profiler's reports print names this way.
+        let short = msvc_demangler::demangle(&got, msvc_demangler::DemangleFlags::NAME_ONLY).unwrap_or_default();
+        println!("{} {vt} slot {slot}: {short}", if ok { "ok  " } else { "BAD " });
     }
     for f in &a[2..] {
         match std::fs::read_to_string(f).map_err(|e| e.to_string()).and_then(|t| bench_script::parse(&t)) {

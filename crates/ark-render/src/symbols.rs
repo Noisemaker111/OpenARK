@@ -29,4 +29,8 @@ impl Symbols {
     pub fn len(&self) -> usize {
         self.0.len()
     }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.0.iter().map(|(n, r)| (n.as_str(), *r))
+    }
 }

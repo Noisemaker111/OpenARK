@@ -1,0 +1,215 @@
+//! Sampling profiler for threads of this process: about once a millisecond each thread
+//! is suspended, its stack walked with the exe's own unwind tables, and every function
+//! of the given module on the stack counted. Names come later, from the PDB.
+//!
+//! Nothing allocates while a thread is suspended (it may hold the heap lock). A walk
+//! that stalls anyway is ended by a watchdog that resumes the thread.
+//!
+//! Kept free of the rest of the crate so the offline check can run it on its own thread.
+use std::collections::HashMap;
+use std::mem::zeroed;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::System::Diagnostics::Debug::{
+    CONTEXT, CONTEXT_FULL_AMD64, GetThreadContext, RtlLookupFunctionEntry, RtlVirtualUnwind, UNW_FLAG_NHANDLER,
+};
+use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
+use windows_sys::Win32::System::Threading::{
+    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, INFINITE, OpenThread, ResumeThread, SetWaitableTimer, Sleep,
+    SuspendThread, THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME, TIMER_ALL_ACCESS, WaitForSingleObject,
+};
+
+const MAX_FRAMES: usize = 96;
+
+/// Per thread: samples taken, and per function (start RVA in the module) how many
+/// samples had it anywhere on the stack (inclusive) or as the innermost module frame
+/// (exclusive; calls into the OS or driver count for the module function that made them).
+#[derive(Clone, Default)]
+pub struct Counts {
+    pub samples: u64,
+    pub inclusive: HashMap<u32, u64>,
+    pub exclusive: HashMap<u32, u64>,
+}
+
+impl Counts {
+    /// What was added between `earlier` and `self`.
+    pub fn since(&self, earlier: &Counts) -> Counts {
+        let diff = |now: &HashMap<u32, u64>, then: &HashMap<u32, u64>| {
+            now.iter()
+                .map(|(k, v)| (*k, v - then.get(k).copied().unwrap_or(0)))
+                .filter(|(_, v)| *v > 0)
+                .collect()
+        };
+        Counts { samples: self.samples - earlier.samples, inclusive: diff(&self.inclusive, &earlier.inclusive), exclusive: diff(&self.exclusive, &earlier.exclusive) }
+    }
+}
+
+pub struct Sampler {
+    counts: Arc<Mutex<Vec<Counts>>>,
+    stop: Arc<AtomicBool>,
+}
+
+#[repr(C, align(16))]
+struct Context(CONTEXT);
+
+struct Target {
+    handle: HANDLE,
+    stack_top: u64,
+}
+// A thread handle is a kernel handle, usable from any thread.
+unsafe impl Send for Target {}
+
+/// One walk: the module functions on the stack, innermost first.
+fn walk(t: &Target, base: u64, end: u64, out: &mut [u32; MAX_FRAMES]) -> Option<usize> {
+    let mut ctx: Context = unsafe { zeroed() };
+    ctx.0.ContextFlags = CONTEXT_FULL_AMD64;
+    if unsafe { GetThreadContext(t.handle, &mut ctx.0) } == 0 {
+        return None;
+    }
+    let c = &mut ctx.0;
+    let mut n = 0;
+    for _ in 0..256 {
+        let pc = c.Rip;
+        if pc == 0 || c.Rsp == 0 || c.Rsp >= t.stack_top || n == MAX_FRAMES {
+            break;
+        }
+        let mut image = 0u64;
+        let f = unsafe { RtlLookupFunctionEntry(pc, &mut image, std::ptr::null_mut()) };
+        if (base..end).contains(&pc) {
+            let start = if f.is_null() { (pc - base) as u32 } else { unsafe { (*f).BeginAddress } };
+            out[n] = start;
+            n += 1;
+        }
+        let rsp = c.Rsp;
+        if f.is_null() {
+            // A leaf function: the return address is on top of the stack.
+            c.Rip = unsafe { *(c.Rsp as *const u64) };
+            c.Rsp += 8;
+        } else {
+            let (mut data, mut frame) = (std::ptr::null_mut(), 0u64);
+            unsafe { RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, pc, f, c, &mut data, &mut frame, std::ptr::null_mut()) };
+        }
+        if c.Rsp <= rsp {
+            break;
+        }
+    }
+    Some(n)
+}
+
+/// The top of the thread's stack, from the memory region its stack pointer is in.
+fn stack_top(handle: HANDLE) -> Option<u64> {
+    let mut ctx: Context = unsafe { zeroed() };
+    ctx.0.ContextFlags = CONTEXT_FULL_AMD64;
+    unsafe { SuspendThread(handle) };
+    let ok = unsafe { GetThreadContext(handle, &mut ctx.0) } != 0;
+    unsafe { ResumeThread(handle) };
+    if !ok {
+        return None;
+    }
+    let mut m: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
+    if unsafe { VirtualQuery(ctx.0.Rsp as *const _, &mut m, size_of::<MEMORY_BASIC_INFORMATION>()) } == 0 {
+        return None;
+    }
+    Some(m.BaseAddress as u64 + m.RegionSize as u64)
+}
+
+impl Sampler {
+    /// Samples the given threads (by id) every `period_ms`, counting functions of the
+    /// module at `base..end`.
+    pub fn start(thread_ids: &[u32], base: u64, end: u64, period_ms: u32) -> Option<Sampler> {
+        let mut targets = vec![];
+        for &id in thread_ids {
+            let h = unsafe { OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, 0, id) };
+            if h.is_null() {
+                return None;
+            }
+            targets.push(Target { handle: h, stack_top: stack_top(h)? });
+        }
+        let counts = Arc::new(Mutex::new(vec![Counts::default(); targets.len()]));
+        let stop = Arc::new(AtomicBool::new(false));
+        // Watchdog: when a walk has held a thread suspended for 100 ms, resume it.
+        let walking = Arc::new(AtomicU64::new(0));
+        let suspended = Arc::new(AtomicU64::new(0));
+        let epoch = Instant::now();
+        let now_ms = move || epoch.elapsed().as_millis() as u64 + 1;
+        let handles: Vec<usize> = targets.iter().map(|t| t.handle as usize).collect();
+        {
+            let (walking, suspended, stop) = (walking.clone(), suspended.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Relaxed) {
+                    unsafe { Sleep(20) };
+                    let since = walking.load(Relaxed);
+                    if since != 0 && now_ms() - since > 100 {
+                        unsafe { ResumeThread(handles[suspended.load(Relaxed) as usize] as HANDLE) };
+                    }
+                }
+            });
+        }
+        let (c, s) = (counts.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let mut frames = [0u32; MAX_FRAMES];
+            // A high-resolution timer keeps the period whatever the system timer
+            // resolution is (Sleep(1) is 15.6 ms unless someone raised it).
+            let timer = unsafe {
+                CreateWaitableTimerExW(std::ptr::null(), std::ptr::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)
+            };
+            let due = -(period_ms as i64) * 10_000;
+            while !s.load(Relaxed) {
+                if timer.is_null() {
+                    unsafe { Sleep(period_ms) };
+                } else {
+                    unsafe {
+                        SetWaitableTimer(timer, &due, 0, None, std::ptr::null(), 0);
+                        WaitForSingleObject(timer, INFINITE);
+                    }
+                }
+                for (i, t) in targets.iter().enumerate() {
+                    suspended.store(i as u64, Relaxed);
+                    walking.store(now_ms(), Relaxed);
+                    if unsafe { SuspendThread(t.handle) } == u32::MAX {
+                        walking.store(0, Relaxed);
+                        continue;
+                    }
+                    let n = walk(t, base, end, &mut frames);
+                    unsafe { ResumeThread(t.handle) };
+                    walking.store(0, Relaxed);
+                    let Some(n) = n else { continue };
+                    let mut all = c.lock().unwrap();
+                    let counts = &mut all[i];
+                    counts.samples += 1;
+                    if n > 0 {
+                        *counts.exclusive.entry(frames[0]).or_default() += 1;
+                    }
+                    let stack = &mut frames[..n];
+                    stack.sort_unstable();
+                    let mut last = None;
+                    for &f in stack.iter() {
+                        if last != Some(f) {
+                            *counts.inclusive.entry(f).or_default() += 1;
+                        }
+                        last = Some(f);
+                    }
+                }
+            }
+            for t in &targets {
+                unsafe { CloseHandle(t.handle) };
+            }
+            if !timer.is_null() {
+                unsafe { CloseHandle(timer) };
+            }
+        });
+        Some(Sampler { counts, stop })
+    }
+
+    pub fn counts(&self) -> Vec<Counts> {
+        self.counts.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Sampler {
+    fn drop(&mut self) {
+        self.stop.store(true, Relaxed);
+    }
+}

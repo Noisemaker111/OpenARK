@@ -7,6 +7,7 @@
 //! script can use every cheat the game has (teleport, time of day, spawning a base).
 use crate::bench_script::{self, Step};
 use crate::game::{field, slot};
+use crate::sampler::{Counts, Sampler};
 use core::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -38,8 +39,11 @@ struct Run {
     steps: Vec<Step>,
     next: usize,
     since: Instant,
-    measuring: Option<crate::hooks::Snapshot>,
+    measuring: Option<(crate::hooks::Snapshot, Vec<Counts>)>,
     waiting_logged: bool,
+    /// Samples the game thread (and the render thread when it has one), started on the
+    /// first tick so it knows which thread is the game thread.
+    sampler: Option<(Sampler, Vec<&'static str>)>,
 }
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -105,7 +109,58 @@ pub fn install() {
             .ok();
     }
     crate::log(&format!("bench: {} steps from {}, engine tick hooked", steps.len(), path.display()));
-    *RUN.lock().unwrap() = Some(Run { steps, next: 0, since: Instant::now(), measuring: None, waiting_logged: false });
+    *RUN.lock().unwrap() = Some(Run { steps, next: 0, since: Instant::now(), measuring: None, waiting_logged: false, sampler: None });
+}
+
+fn start_sampler() -> Option<(Sampler, Vec<&'static str>)> {
+    let s = crate::symbols()?;
+    let base = crate::exe_base();
+    let size = unsafe {
+        let pe = base + *((base + 0x3c) as *const u32) as usize;
+        *((pe + 24 + 56) as *const u32) as u64
+    };
+    let mut ids = vec![unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }];
+    let mut names = vec!["game thread"];
+    if let Some(r) = s.rva("?GRenderThreadId@@3IA") {
+        let id = unsafe { *((base + r as usize) as *const u32) };
+        if id != 0 && id != ids[0] {
+            ids.push(id);
+            names.push("render thread");
+        }
+    }
+    let sampler = Sampler::start(&ids, base as u64, base as u64 + size, 1)?;
+    crate::log(&format!("bench: sampling {}", names.join(" and ")));
+    Some((sampler, names))
+}
+
+/// Function name for an RVA in the exe, from the PDB's public symbols.
+fn function_name(rva: u32) -> String {
+    static BY_RVA: OnceLock<Vec<(u32, &'static str)>> = OnceLock::new();
+    let table = BY_RVA.get_or_init(|| {
+        let mut v: Vec<(u32, &'static str)> = crate::symbols().map(|s| s.iter().collect::<Vec<_>>()).unwrap_or_default().into_iter().map(|(n, r)| (r, n)).collect();
+        v.sort_unstable();
+        v
+    });
+    let i = table.partition_point(|(r, _)| *r <= rva);
+    let Some((start, name)) = i.checked_sub(1).map(|i| table[i]) else { return format!("{rva:#x}") };
+    let pretty = msvc_demangler::demangle(name, msvc_demangler::DemangleFlags::NAME_ONLY).unwrap_or_else(|_| name.to_string());
+    if start == rva { pretty } else { format!("{pretty}+{:#x}", rva - start) }
+}
+
+fn hot_functions(names: &[&str], counts: &[Counts]) -> String {
+    let mut out = String::new();
+    for (name, c) in names.iter().zip(counts) {
+        let share = |n: u64| n as f64 * 100.0 / c.samples.max(1) as f64;
+        for (kind, map) in [("time inside, including what it calls", &c.inclusive), ("time in the function itself (or in OS/driver calls it makes)", &c.exclusive)] {
+            let mut rows: Vec<(u32, u64)> = map.iter().map(|(k, v)| (*k, *v)).collect();
+            rows.sort_by(|a, b| b.1.cmp(&a.1));
+            out += &format!("\n{name}, {} samples, {kind}:\n", c.samples);
+            for (rva, n) in rows.into_iter().take(30) {
+                out += &format!("{:5.1}%  {}\n", share(n), function_name(rva));
+            }
+        }
+    }
+    out
 }
 
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
@@ -159,6 +214,10 @@ fn results(text: &str) {
 
 /// Runs every step that is due this tick; stops at the first that has to wait.
 fn step(e: &Engine, r: &mut Run) {
+    if r.sampler.is_none() {
+        r.sampler = start_sampler();
+    }
+    let sampled = |r: &Run| r.sampler.as_ref().map(|(s, _)| s.counts()).unwrap_or_default();
     while let Some(s) = r.steps.get(r.next).cloned() {
         let elapsed = r.since.elapsed().as_secs_f64();
         let pc = controller(e);
@@ -202,11 +261,18 @@ fn step(e: &Engine, r: &mut Run) {
             },
             Step::Measure { name, seconds } => match &r.measuring {
                 None => {
-                    r.measuring = Some(crate::hooks::snapshot());
+                    r.measuring = Some((crate::hooks::snapshot(), sampled(r)));
                     false
                 }
-                Some(start) if elapsed >= *seconds => {
-                    results(&crate::hooks::report(name, start, &crate::hooks::snapshot()));
+                Some((start, samples)) if elapsed >= *seconds => {
+                    let mut text = crate::hooks::report(name, start, &crate::hooks::snapshot());
+                    if let Some((_, names)) = &r.sampler {
+                        let now = sampled(r);
+                        let diff: Vec<Counts> = now.iter().zip(samples.iter().chain(std::iter::repeat(&Counts::default()))).map(|(n, s)| n.since(s)).collect();
+                        text += &hot_functions(names, &diff);
+                        text += "\n";
+                    }
+                    results(&text);
                     r.measuring = None;
                     true
                 }
