@@ -12,6 +12,12 @@ use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
 
+mod bench;
+mod bench_script;
+#[allow(dead_code, non_snake_case)]
+mod game {
+    include!(concat!(env!("OUT_DIR"), "/game.rs"));
+}
 mod hooks;
 mod rhi_table;
 #[allow(dead_code, non_snake_case, clippy::all)]
@@ -49,6 +55,24 @@ pub(crate) fn log(line: &str) {
 
 fn exe_base() -> usize {
     unsafe { GetModuleHandleW(std::ptr::null()) as usize }
+}
+
+/// Whether the game was started with this launch option (case-insensitive, exact word).
+pub(crate) fn has_switch(name: &str) -> bool {
+    let cmd = unsafe { windows_sys::Win32::System::Environment::GetCommandLineW() };
+    if cmd.is_null() {
+        return false;
+    }
+    let len = (0..).take_while(|&i| unsafe { *cmd.add(i) } != 0).count();
+    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(cmd, len) }).to_ascii_lowercase();
+    s.split_whitespace().any(|a| a == name)
+}
+
+/// PDB addresses only mean anything inside the exe the PDB belongs to.
+pub(crate) fn in_shootergame() -> bool {
+    let mut buf = [0u16; 1024];
+    let n = unsafe { GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
+    String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase().ends_with("shootergame.exe")
 }
 
 fn symbols() -> Option<&'static symbols::Symbols> {
@@ -152,9 +176,14 @@ static VULKAN: OnceLock<()> = OnceLock::new();
 /// methods are patched as soon as the game loads this DLL, before the engine starts.
 #[unsafe(no_mangle)]
 pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
-    if reason == windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH && vulkan::requested() {
-        VULKAN.set(()).ok();
-        vulkan::install();
+    if reason == windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH {
+        if vulkan::requested() {
+            VULKAN.set(()).ok();
+            vulkan::install();
+        }
+        if bench::requested() {
+            bench::install();
+        }
     }
     1
 }

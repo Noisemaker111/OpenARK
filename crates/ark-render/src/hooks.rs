@@ -44,6 +44,16 @@ static THREAD_NS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 static BOUND_BY: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 const THREAD_NAMES: [&str; 3] = ["game thread", "render thread", "GPU"];
 
+/// What a draw is, for the instancing estimate: 1 = draw, 2 = only changes per-object
+/// constants (uniform buffers, loose parameters), 0 = changes other state.
+static DRAW_KIND: OnceLock<Vec<u8>> = OnceLock::new();
+/// Draws whose only state change since the previous draw on that thread was per-object
+/// constants: the ones one instanced draw could absorb.
+static MERGEABLE: AtomicU64 = AtomicU64::new(0);
+thread_local! {
+    static STATE_TOUCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
 /// Frames between profile writes: about 10 s at 60 fps, 60 s at 10 fps.
 const WRITE_EVERY: u64 = 600;
 
@@ -60,6 +70,20 @@ pub fn install(d: Swapped, c: Swapped) {
             .collect()
     });
     END_FRAME_SLOT.get_or_init(|| rhi::command_context::slot::RHIEndFrame);
+    DRAW_KIND.get_or_init(|| {
+        rhi::command_context::TABLE
+            .iter()
+            .map(|s| {
+                if s.name.starts_with("RHIDraw") {
+                    1
+                } else if s.name.starts_with("RHISetShaderUniformBuffer") || s.name.starts_with("RHISetShaderParameter") {
+                    2
+                } else {
+                    0
+                }
+            })
+            .collect()
+    });
     ENGINE_TIMES.get_or_init(|| {
         let s = crate::symbols()?;
         let at = |name: &str| s.rva(name).map(|r| crate::exe_base() + r as usize);
@@ -92,6 +116,17 @@ pub fn leave(table: usize, slot: usize, t0: u64) {
     let t1 = now_ns();
     STATS.calls[table][slot].fetch_add(1, Relaxed);
     STATS.nanos[table][slot].fetch_add(t1 - t0, Relaxed);
+    if table == 1 {
+        match DRAW_KIND.get().map_or(0, |k| k[slot]) {
+            1 => {
+                if !STATE_TOUCHED.replace(false) {
+                    MERGEABLE.fetch_add(1, Relaxed);
+                }
+            }
+            2 => {}
+            _ => STATE_TOUCHED.set(true),
+        }
+    }
     if table == 1 && END_FRAME_SLOT.get() == Some(&slot) {
         let prev = LAST_FRAME_NS.swap(t1, Relaxed);
         if prev != 0 {
@@ -132,9 +167,50 @@ fn save_shader(array: *mut core::ffi::c_void) {
     }
 }
 
-fn write_profile() {
-    let frames = FRAMES.load(Relaxed).max(1);
-    let hist: Vec<u64> = FRAME_MS.iter().map(|a| a.load(Relaxed)).collect();
+/// Every counter at one moment; the difference of two is one measured stretch.
+pub struct Snapshot {
+    at_ns: u64,
+    frames: u64,
+    hist: Vec<u64>,
+    thread_ns: [u64; 3],
+    bound: [u64; 3],
+    mergeable: u64,
+    calls: [Vec<u64>; 2],
+    nanos: [Vec<u64>; 2],
+}
+
+pub fn snapshot() -> Snapshot {
+    let table = |a: &[AtomicU64; MAX_SLOTS]| a.iter().map(|v| v.load(Relaxed)).collect::<Vec<_>>();
+    Snapshot {
+        at_ns: now_ns(),
+        frames: FRAMES.load(Relaxed),
+        hist: FRAME_MS.iter().map(|a| a.load(Relaxed)).collect(),
+        thread_ns: THREAD_NS.each_ref().map(|a| a.load(Relaxed)),
+        bound: BOUND_BY.each_ref().map(|a| a.load(Relaxed)),
+        mergeable: MERGEABLE.load(Relaxed),
+        calls: [table(&STATS.calls[0]), table(&STATS.calls[1])],
+        nanos: [table(&STATS.nanos[0]), table(&STATS.nanos[1])],
+    }
+}
+
+fn zero() -> Snapshot {
+    Snapshot {
+        at_ns: 0,
+        frames: 0,
+        hist: vec![0; FRAME_MS.len()],
+        thread_ns: [0; 3],
+        bound: [0; 3],
+        mergeable: 0,
+        calls: [vec![0; MAX_SLOTS], vec![0; MAX_SLOTS]],
+        nanos: [vec![0; MAX_SLOTS], vec![0; MAX_SLOTS]],
+    }
+}
+
+/// What happened between two snapshots: a readable report and one `result` line of
+/// `key=value` pairs for tools to read.
+pub fn report(name: &str, a: &Snapshot, b: &Snapshot) -> String {
+    let frames = (b.frames - a.frames).max(1);
+    let hist: Vec<u64> = b.hist.iter().zip(&a.hist).map(|(y, x)| y - x).collect();
     let n: u64 = hist.iter().sum();
     let pct = |p: f64| {
         let target = (n as f64 * p) as u64;
@@ -146,41 +222,64 @@ fn write_profile() {
         .unwrap_or(250)
     };
     let mut rows = vec![];
-    let mut rhi_ns = 0u64;
+    let (mut rhi_ns, mut draws) = (0u64, 0u64);
     for (t, table) in TABLES.iter().enumerate() {
         for s in table.iter() {
-            let ns = STATS.nanos[t][s.index].load(Relaxed);
+            let ns = b.nanos[t][s.index] - a.nanos[t][s.index];
+            let calls = b.calls[t][s.index] - a.calls[t][s.index];
             rhi_ns += ns;
-            rows.push((ns, STATS.calls[t][s.index].load(Relaxed), s.name));
+            if t == 1 && s.name.starts_with("RHIDraw") {
+                draws += calls;
+            }
+            rows.push((ns, calls, s.name));
         }
     }
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
-    let wall_ms = now_ns() as f64 / 1e6;
+    rows.sort_by(|x, y| y.0.cmp(&x.0));
+    let wall_ms = (b.at_ns - a.at_ns) as f64 / 1e6;
+    let per_frame = |v: u64| v as f64 / frames as f64;
+    let thread_ms: [f64; 3] = std::array::from_fn(|i| per_frame(b.thread_ns[i] - a.thread_ns[i]) / 1e6);
     let mut out = format!(
-        "frames {frames}, over {:.0} s\nframe time: median {} ms, 95th {} ms, 99th {} ms (fps median {:.0})\n\
-         renderer calls: {:.2} ms per frame of {:.2} ms per frame\n\nmethod  calls/frame  us/frame\n",
+        "== {name}\nframes {frames}, over {:.0} s\nframe time: median {} ms, 95th {} ms, 99th {} ms (fps median {:.0})\n\
+         renderer calls: {:.2} ms per frame of {:.2} ms per frame, {:.0} draws per frame\n\
+         {:.0} draws per frame change only per-object constants since the draw before (what instancing could merge)\n",
         wall_ms / 1000.0,
         pct(0.5),
         pct(0.95),
         pct(0.99),
         1000.0 / pct(0.5).max(1) as f64,
-        rhi_ns as f64 / 1e6 / frames as f64,
+        per_frame(rhi_ns) / 1e6,
         wall_ms / frames as f64,
+        per_frame(draws),
+        per_frame(b.mergeable - a.mergeable),
     );
     if matches!(ENGINE_TIMES.get(), Some(Some(_))) {
         out += "\nengine's own split (what `stat unit` shows), average ms and share of frames it was the slowest:\n";
         for i in 0..3 {
-            out += &format!(
-                "{}  {:.2} ms  {:.0}%\n",
-                THREAD_NAMES[i],
-                THREAD_NS[i].load(Relaxed) as f64 / 1e6 / frames as f64,
-                BOUND_BY[i].load(Relaxed) as f64 * 100.0 / frames as f64
-            );
+            out += &format!("{}  {:.2} ms  {:.0}%\n", THREAD_NAMES[i], thread_ms[i], per_frame(b.bound[i] - a.bound[i]) * 100.0);
         }
-        out += "\n";
     }
+    out += "\nmethod  calls/frame  us/frame\n";
     for (ns, calls, name) in rows.iter().take(40) {
-        out += &format!("{name}  {:.1}  {:.1}\n", *calls as f64 / frames as f64, *ns as f64 / 1e3 / frames as f64);
+        out += &format!("{name}  {:.1}  {:.1}\n", per_frame(*calls), per_frame(*ns) / 1e3);
     }
-    let _ = std::fs::write(crate::exe_dir().join("ark-render-profile.txt"), out);
+    out += &format!(
+        "result name={} renderer={} frames={frames} fps_median={:.1} ms_p50={} ms_p95={} ms_p99={} game_ms={:.2} render_ms={:.2} gpu_ms={:.2} draws={:.0} mergeable={:.0} rhi_ms={:.2}\n\n",
+        name.replace(' ', "_"),
+        if crate::vulkan::requested() { "vulkan" } else { "d3d11" },
+        1000.0 / pct(0.5).max(1) as f64,
+        pct(0.5),
+        pct(0.95),
+        pct(0.99),
+        thread_ms[0],
+        thread_ms[1],
+        thread_ms[2],
+        per_frame(draws),
+        per_frame(b.mergeable - a.mergeable),
+        per_frame(rhi_ns) / 1e6,
+    );
+    out
+}
+
+fn write_profile() {
+    let _ = std::fs::write(crate::exe_dir().join("ark-render-profile.txt"), report("whole session", &zero(), &snapshot()));
 }

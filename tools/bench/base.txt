@@ -1,0 +1,26 @@
+# Frame time as a base grows: the same spot measured with 0, 500, 1500 and 3000 metal
+# pieces spawned 30 m ahead of the camera. Each piece is its own actor and draw, which
+# is what players report tanks fps; the curve says what one more piece costs and on
+# which thread.
+wait-pawn
+cmd cheat God
+cmd cheat SetTimeOfDay 12:00
+cmd cheat DestroyWildDinos
+wait 20
+where
+measure base-0 30
+cmd cheat SpawnActorSpread "Blueprint'/Game/PrimalEarth/Structures/Metal/Floor_Metal.Floor_Metal'" 3000 0 0 250 2500
+cmd cheat SpawnActorSpread "Blueprint'/Game/PrimalEarth/Structures/Metal/Wall_Metal.Wall_Metal'" 3000 0 0 250 2500
+wait 10
+measure base-500 30
+cmd cheat SpawnActorSpread "Blueprint'/Game/PrimalEarth/Structures/Metal/Floor_Metal.Floor_Metal'" 3000 0 0 500 3500
+cmd cheat SpawnActorSpread "Blueprint'/Game/PrimalEarth/Structures/Metal/Wall_Metal.Wall_Metal'" 3000 0 0 500 3500
+wait 10
+measure base-1500 30
+cmd cheat SpawnActorSpread "Blueprint'/Game/PrimalEarth/Structures/Metal/Floor_Metal.Floor_Metal'" 3000 0 0 750 4500
+cmd cheat SpawnActorSpread "Blueprint'/Game/PrimalEarth/Structures/Metal/Wall_Metal.Wall_Metal'" 3000 0 0 750 4500
+wait 10
+measure base-3000 30
+# The listen server saves the world on exit; leave it as it was.
+cmd cheat DestroyStructures
+quit

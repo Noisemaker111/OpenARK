@@ -1,0 +1,24 @@
+# Frame time as tamed creatures pile up: 0, 50, 150 and 300 tamed dodos and rexes near
+# the camera. Creatures cost game-thread time (movement, animation, AI) more than draws.
+wait-pawn
+cmd cheat God
+cmd cheat SetTimeOfDay 12:00
+cmd cheat DestroyWildDinos
+wait 20
+where
+measure tames-0 30
+cmd cheat SpawnActorSpreadTamed "Blueprint'/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP'" 2500 0 0 40 2000
+cmd cheat SpawnActorSpreadTamed "Blueprint'/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP'" 2500 0 0 10 2000
+wait 10
+measure tames-50 30
+cmd cheat SpawnActorSpreadTamed "Blueprint'/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP'" 2500 0 0 80 3000
+cmd cheat SpawnActorSpreadTamed "Blueprint'/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP'" 2500 0 0 20 3000
+wait 10
+measure tames-150 30
+cmd cheat SpawnActorSpreadTamed "Blueprint'/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP'" 2500 0 0 120 4000
+cmd cheat SpawnActorSpreadTamed "Blueprint'/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP'" 2500 0 0 30 4000
+wait 10
+measure tames-300 30
+# The listen server saves the world on exit; leave it as it was.
+cmd cheat DestroyAllTames
+quit

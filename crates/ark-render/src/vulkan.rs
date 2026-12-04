@@ -32,13 +32,7 @@ fn remaps() -> &'static RwLock<HashMap<usize, Remap>> {
 }
 
 pub fn requested() -> bool {
-    let cmd = unsafe { windows_sys::Win32::System::Environment::GetCommandLineW() };
-    if cmd.is_null() {
-        return false;
-    }
-    let len = (0..).take_while(|&i| unsafe { *cmd.add(i) } != 0).count();
-    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(cmd, len) }).to_ascii_lowercase();
-    s.split_whitespace().any(|a| a == "-vulkan")
+    crate::has_switch("-vulkan")
 }
 
 /// Makes a static vtable writable and hands it to `hooks::install` as a swapped table:
@@ -55,10 +49,7 @@ unsafe fn in_place(vt: usize, len: usize) -> Option<Swapped> {
 }
 
 pub fn install() {
-    // Addresses come from ShooterGame.pdb, so they only mean anything inside that exe.
-    let mut buf = [0u16; 1024];
-    let n = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
-    if !String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase().ends_with("shootergame.exe") {
+    if !crate::in_shootergame() {
         crate::log("vulkan: not inside ShooterGame.exe, nothing patched");
         return;
     }

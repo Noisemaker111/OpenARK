@@ -15,6 +15,8 @@ fn main() {
     let info = pdb.type_information().expect("type stream");
     let types = arkpdb::types::Types::new(&info).expect("types");
     let src = arkpdb::bindings::generate(&types).expect("generate bindings");
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("rhi.rs");
-    std::fs::write(out, src).unwrap();
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    std::fs::write(out.join("rhi.rs"), src).unwrap();
+    let game = arkpdb::bindings::generate_game(&types).expect("generate game bindings");
+    std::fs::write(out.join("game.rs"), game).unwrap();
 }

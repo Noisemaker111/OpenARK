@@ -23,6 +23,9 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_SystemInformation",
 ] }
 
+[dev-dependencies]
+object = { version = "0.36", default-features = false, features = ["read_core", "pe", "std"] }
+
 [build-dependencies]
 arkpdb = { path = "../arkpdb" }
 pdb = "0.8"
