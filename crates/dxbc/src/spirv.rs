@@ -977,7 +977,10 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
         let n = c.cu(out_regs + 1);
         let at = c.b.type_array(u4, n);
         let p = c.ptr(Private, at);
-        let arr = c.b.variable(p, None, Private, None);
+        // Output components the shader never writes reach the render target as 0 on
+        // D3D11 hardware (seen on NVIDIA); starting the outputs at zero matches that.
+        let zero = c.b.constant_null(at);
+        let arr = c.b.variable(p, None, Private, Some(zero));
         c.out_arr = Some((arr, out_regs));
         let mut done = std::collections::HashSet::new();
         for e in outputs {

@@ -3,20 +3,28 @@
 //! through Vulkan, and compares every value it writes. This is the proof that the
 //! translation computes what the game's shader computes, not just that it compiles.
 //!
+//! Compute shaders run one thread group. Pixel shaders draw one full-screen triangle
+//! from a feeder vertex shader that is written in HLSL to match the pixel shader's
+//! inputs; D3D11 runs it as compiled and Vulkan runs our translation of it.
+//!
 //! Inputs are deterministic noise. Shaders with loops get only small integers (0-15)
 //! so loop bounds stay small, and their Vulkan run has a loop guard: if any loop runs
 //! past the guard the D3D11 run is skipped, because an endless shader would hang the
 //! GPU and reset the display driver for everything running on the PC.
+// The harness is one long run of FFI calls; marking each inside an unsafe fn adds noise.
+#![allow(unsafe_op_in_unsafe_fn)]
+mod dx;
+mod vk;
+
+use dxbc::sig::{self, Element};
+use dxbc::spirv::{BindingKind, Translated, Ty};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
 /// Iterations one invocation may run across all its loops. Big enough for the
 /// light-grid shader (up to 300 lights x 2 nested loops), small enough that a runaway
 /// loop ends in milliseconds instead of hanging the GPU.
 const LOOP_BUDGET: u32 = 1 << 16;
-mod dx;
-mod vk;
-
-use dxbc::spirv::{BindingKind, Ty};
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Shape {
@@ -40,6 +48,15 @@ pub struct Resource {
     pub components: u32,
 }
 
+/// A pixel shader draw: render target size, the targets the shader writes (slot,
+/// type), and whether it writes depth.
+pub struct Draw {
+    pub w: u32,
+    pub h: u32,
+    pub targets: Vec<(u32, Ty)>,
+    pub depth: bool,
+}
+
 struct Rng(u64);
 impl Rng {
     fn next(&mut self) -> u32 {
@@ -60,65 +77,41 @@ impl Rng {
 }
 
 fn shape(dim: u32) -> Shape {
+    let s = |w, h, d, layers| Shape { w, h, d, layers };
     match dim {
-        1 => Shape {
-            w: 1024,
-            h: 1,
-            d: 1,
-            layers: 1,
-        },
-        2 => Shape {
-            w: 64,
-            h: 1,
-            d: 1,
-            layers: 1,
-        },
-        5 => Shape {
-            w: 8,
-            h: 8,
-            d: 8,
-            layers: 1,
-        },
-        6 => Shape {
-            w: 16,
-            h: 16,
-            d: 1,
-            layers: 6,
-        },
-        10 => Shape {
-            w: 16,
-            h: 16,
-            d: 1,
-            layers: 12,
-        },
-        8 => Shape {
-            w: 32,
-            h: 32,
-            d: 1,
-            layers: 4,
-        },
-        _ => Shape {
-            w: 32,
-            h: 32,
-            d: 1,
-            layers: 1,
-        },
+        1 => s(1024, 1, 1, 1),
+        2 => s(64, 1, 1, 1),
+        5 => s(8, 8, 8, 1),
+        6 => s(16, 16, 1, 6),
+        10 => s(16, 16, 1, 12),
+        8 => s(32, 32, 1, 4),
+        _ => s(32, 32, 1, 1),
     }
 }
 
-fn resources(t: &dxbc::spirv::Translated, small: bool, seed: u64, uniform: bool) -> Vec<Resource> {
+/// How inputs are made, tried in this order until the shader's loops end. Constant
+/// buffers mix floats and integers word by word (`Mixed`); a float's bits read as an
+/// integer loop bound are huge, so the next try has integer-only constant buffers
+/// (whose words read as floats are denormals, an odd input but a finite one); the last
+/// gives every other resource one value throughout, for loops that walk ranges read
+/// from their inputs (start, end), where noise makes end < start and the loop endless
+/// on D3D11 too.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Inputs {
+    Mixed,
+    IntConstants,
+    Uniform,
+}
+
+fn resources(t: &Translated, small: bool, seed: u64, mode: Inputs) -> Vec<Resource> {
     let mut rng = Rng(seed | 1);
     t.bindings
         .iter()
         .filter(|b| b.binding != dxbc::spirv::BINDING_LOOP_GUARD)
         .map(|b| {
             let sh = shape(b.dim);
-            let uav = matches!(
-                b.kind,
-                BindingKind::StorageImage | BindingKind::StorageTexelBuffer
-            );
-            let one =
-                uav && b.access & (dxbc::spirv::ACCESS_READ | dxbc::spirv::ACCESS_ATOMIC) != 0;
+            let uav = matches!(b.kind, BindingKind::StorageImage | BindingKind::StorageTexelBuffer);
+            let one = uav && b.access & (dxbc::spirv::ACCESS_READ | dxbc::spirv::ACCESS_ATOMIC) != 0;
             let components = if one { 1 } else { 4 };
             let words = match b.kind {
                 BindingKind::UniformBuffer => (b.size.max(1) * 4) as usize,
@@ -126,19 +119,14 @@ fn resources(t: &dxbc::spirv::Translated, small: bool, seed: u64, uniform: bool)
                 BindingKind::StorageBuffer => 4096,
                 _ => (sh.w * sh.h * sh.d * sh.layers * components) as usize,
             };
-            // Uniform inputs: every word of a resource holds the same value. For shaders
-            // whose loops walk ranges read from their inputs (start, end): noise makes
-            // end < start, which loops forever on D3D11 as well.
             let one_value = rng.value(b.ty, small);
             let data = (0..words)
                 .map(|k| {
-                    if uniform && b.kind != BindingKind::UniformBuffer {
+                    if mode == Inputs::Uniform && b.kind != BindingKind::UniformBuffer {
                         return one_value;
                     }
-                    // Constant buffers mix floats and integers word by word, except in the
-                    // small pass: a float's bits read as an integer loop bound are huge.
                     let ty = if b.kind == BindingKind::UniformBuffer {
-                        if k % 2 == 0 && !small { Ty::F } else { Ty::U }
+                        if k % 2 == 0 && mode == Inputs::Mixed { Ty::F } else { Ty::U }
                     } else {
                         b.ty
                     };
@@ -153,10 +141,7 @@ fn resources(t: &dxbc::spirv::Translated, small: bool, seed: u64, uniform: bool)
                 ty: b.ty,
                 shape: sh,
                 data,
-                writable: matches!(
-                    b.kind,
-                    BindingKind::StorageImage | BindingKind::StorageTexelBuffer
-                ),
+                writable: uav,
                 comparison: b.kind == BindingKind::Sampler && b.dim == 1,
                 components,
             }
@@ -172,6 +157,15 @@ struct Tally {
     differ: usize,
 }
 
+impl Tally {
+    fn add(&mut self, o: &Tally) {
+        self.order_dependent += o.order_dependent;
+        self.exact += o.exact;
+        self.close += o.close;
+        self.differ += o.differ;
+    }
+}
+
 fn compare(a: &[u32], b: &[u32], ty: Ty, t: &mut Tally) -> Option<(usize, u32, u32)> {
     let mut first = None;
     for (k, (&x, &y)) in a.iter().zip(b).enumerate() {
@@ -180,11 +174,7 @@ fn compare(a: &[u32], b: &[u32], ty: Ty, t: &mut Tally) -> Option<(usize, u32, u
             continue;
         }
         let (fx, fy) = (f32::from_bits(x), f32::from_bits(y));
-        if ty == Ty::F
-            && fx.is_finite()
-            && fy.is_finite()
-            && (fx - fy).abs() <= 1e-3 * fx.abs().max(fy.abs()).max(1.0)
-        {
+        if ty == Ty::F && fx.is_finite() && fy.is_finite() && (fx - fy).abs() <= 1e-3 * fx.abs().max(fy.abs()).max(1.0) {
             t.close += 1;
             continue;
         }
@@ -192,6 +182,28 @@ fn compare(a: &[u32], b: &[u32], ty: Ty, t: &mut Tally) -> Option<(usize, u32, u
         first.get_or_insert((k, x, y));
     }
     first
+}
+
+/// Compares one output across a D3D11 run and its rerun and a Vulkan run and its
+/// rerun, leaving out words that change between runs of the same API (threads racing
+/// for an atomic counter or writing the same address: the winner is up to the GPU).
+fn compare_stable(name: &str, what: &str, dx: &[u32], dx_again: Option<&[u32]>, vk: &[u32], vk_again: Option<&[u32]>, ty: Ty, total: &mut Tally) -> bool {
+    let steady = |a: &[u32], b: Option<&[u32]>| -> Vec<bool> {
+        match b {
+            Some(b) => a.iter().zip(b).map(|(x, y)| x == y).collect(),
+            None => vec![true; a.len()],
+        }
+    };
+    let stable: Vec<bool> = steady(dx, dx_again).iter().zip(steady(vk, vk_again)).map(|(a, b)| *a && b).collect();
+    let mut t = Tally { order_dependent: stable.iter().filter(|s| !**s).count(), ..Default::default() };
+    let a: Vec<u32> = dx.iter().zip(&stable).map(|(v, s)| if *s { *v } else { 0 }).collect();
+    let b: Vec<u32> = vk.iter().zip(&stable).map(|(v, s)| if *s { *v } else { 0 }).collect();
+    let first = compare(&a, &b, ty, &mut t);
+    if let Some((i, x, y)) = first {
+        eprintln!("{name}: {what} word {i}: d3d11 {x:#010x} vulkan {y:#010x} ({} differ)", t.differ);
+    }
+    total.add(&t);
+    first.is_none()
 }
 
 fn files(p: &Path, out: &mut Vec<PathBuf>) {
@@ -204,167 +216,292 @@ fn files(p: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// System values the rasterizer makes for a pixel shader: the feeder never writes them.
+fn rasterizer_made(e: &Element) -> bool {
+    matches!(e.system_value, sig::sv::IS_FRONT_FACE | sig::sv::SAMPLE_INDEX | sig::sv::PRIMITIVE_ID | sig::sv::COVERAGE | sig::sv::RENDER_TARGET_ARRAY_INDEX | sig::sv::VIEWPORT_ARRAY_INDEX)
+}
+
+/// HLSL for a vertex shader whose outputs line up register for register with the
+/// pixel shader's inputs: elements declared in the pixel shader's own order and width
+/// pack the same way. Floats vary linearly across the screen (so derivatives and
+/// interpolation are exercised); integers are constant per triangle.
+fn feeder_hlsl(inputs: &[Element], seed: u64) -> String {
+    let mut rng = Rng(seed | 1);
+    let mut fields = String::new();
+    let mut body = String::new();
+    let mut has_pos = false;
+    for (k, e) in inputs.iter().enumerate() {
+        if rasterizer_made(e) {
+            continue;
+        }
+        let lo = e.mask.trailing_zeros();
+        let hi = 8 - e.mask.leading_zeros();
+        let n = hi - lo;
+        if e.system_value == sig::sv::POSITION {
+            has_pos = true;
+            fields += &format!("  float4 f{k} : SV_Position;\n");
+            body += &format!("  o.f{k} = float4(p, 0.5, 1);\n");
+            continue;
+        }
+        let ty = match e.component_type {
+            1 => "uint",
+            2 => "int",
+            _ => "float",
+        };
+        let parts: Vec<String> = (0..n)
+            .map(|_| {
+                let r = rng.next();
+                if ty == "float" {
+                    let base = (r % 8) as f32;
+                    let kx = ((r >> 8) % 17) as f32 / 4.0 - 2.0;
+                    let ky = ((r >> 16) % 17) as f32 / 4.0 - 2.0;
+                    format!("{base:.2} + {kx:.2} * p.x + {ky:.2} * p.y")
+                } else {
+                    format!("{}", r % 16)
+                }
+            })
+            .collect();
+        let sem = if e.system_value == 0 { format!("{}{}", e.name, e.index) } else { e.name.clone() };
+        let t = if n == 1 { ty.to_string() } else { format!("{ty}{n}") };
+        fields += &format!("  {t} f{k} : {sem};\n");
+        body += &format!("  o.f{k} = {t}({});\n", parts.join(", "));
+    }
+    if !has_pos {
+        fields += "  float4 pos : SV_Position;\n";
+        body += "  o.pos = float4(p, 0.5, 1);\n";
+    }
+    format!(
+        "struct O {{\n{fields}}};\nO main(uint id : SV_VertexID) {{\n  float2 p = float2(id == 1 ? 3.0 : -1.0, id == 2 ? 3.0 : -1.0);\n  O o;\n{body}  return o;\n}}\n"
+    )
+}
+
+/// Every pixel shader input the feeder must supply sits in the feeder's outputs at the
+/// same register with the same semantic.
+fn linked(ps_inputs: &[Element], vs_outputs: &[Element]) -> bool {
+    ps_inputs.iter().filter(|e| !rasterizer_made(e)).all(|e| {
+        vs_outputs.iter().any(|o| o.register == e.register && o.name.eq_ignore_ascii_case(&e.name) && o.index == e.index && o.mask & e.mask == e.mask)
+    })
+}
+
+struct Ctx<'a> {
+    vk: &'a vk::Vk,
+    dx: &'a dx::Dx,
+    probe: Option<usize>,
+    values: Tally,
+}
+
+enum Attempt {
+    /// A loop ran past the guard on Vulkan, so D3D11 was not run.
+    Guard,
+    Compared { same: bool, tally: Tally },
+}
+
+/// Runs one shader over both passes. The small pass tries each kind of `Inputs` in
+/// turn until one both terminates and matches (a shader whose integer inputs get
+/// float bits can index out of bounds, which D3D11 leaves undefined); the wide pass,
+/// only for loop-free shaders, uses mixed inputs alone. The verdict names the
+/// simplest inputs it took.
+fn check(c: &mut Ctx, has_loops: bool, mut attempt: impl FnMut(&mut Ctx, bool, Inputs) -> Result<Attempt, String>) -> Result<&'static str, String> {
+    let mut result = "same";
+    for small in [true, false] {
+        if !small && has_loops {
+            break;
+        }
+        let modes: &[Inputs] = if small { &[Inputs::Mixed, Inputs::IntConstants, Inputs::Uniform] } else { &[Inputs::Mixed] };
+        let mut outcome = None;
+        for &mode in modes {
+            match attempt(c, small, mode)? {
+                Attempt::Guard => continue,
+                Attempt::Compared { same: true, tally } => {
+                    c.values.add(&tally);
+                    outcome = Some(Ok(mode));
+                    break;
+                }
+                Attempt::Compared { same: false, tally } => {
+                    if outcome.is_none() {
+                        outcome = Some(Err(tally));
+                    }
+                }
+            }
+        }
+        match outcome {
+            None => return Ok("loop guard hit (D3D11 run skipped)"),
+            Some(Err(tally)) => {
+                c.values.add(&tally);
+                return Ok("differs");
+            }
+            Some(Ok(Inputs::Mixed)) => {}
+            Some(Ok(Inputs::IntConstants)) => result = "same on integer-only constants",
+            Some(Ok(Inputs::Uniform)) => result = "same on uniform inputs (noise makes its loops endless)",
+        }
+    }
+    Ok(result)
+}
+
+fn check_compute(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: bool) -> Result<&'static str, String> {
+    check(c, has_loops, |c, small, mode| {
+        let res = resources(t, small, fnv(blob) ^ small as u64, mode);
+        let (vk_out, guard) = c.vk.run_compute(t, &res)?;
+        if guard > 0 {
+            return Ok(Attempt::Guard);
+        }
+        let dx_out = c.dx.run_compute(blob, &res).map_err(|e| format!("d3d11 harness gap: {e}"))?;
+        let dx_again = c.dx.run_compute(blob, &res).unwrap_or_default();
+        let vk_again = c.vk.run_compute(t, &res).map(|x| x.0).unwrap_or_default();
+        let mut tally = Tally::default();
+        let mut same = true;
+        let label = format!("{name} ({mode:?})");
+        for (k, (a, b)) in vk_out.iter().zip(&dx_out).enumerate() {
+            if let (Some(a), Some(b)) = (a, b) {
+                let again = dx_again.get(k).and_then(|x| x.as_deref());
+                let a2 = vk_again.get(k).and_then(|x| x.as_deref());
+                same &= compare_stable(&label, &format!("u{}", res[k].slot), b, again, a, a2, res[k].ty, &mut tally);
+            }
+        }
+        Ok(Attempt::Compared { same, tally })
+    })
+}
+
+fn check_pixel(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: bool) -> Result<&'static str, String> {
+    let sigs = sig::read(blob);
+    let hlsl = feeder_hlsl(&sigs.inputs, fnv(blob));
+    let vs_blob = dx::compile(&hlsl, "vs_5_0").map_err(|e| format!("harness gap: feeder compile: {e}"))?;
+    if !linked(&sigs.inputs, &sig::read(&vs_blob).outputs) {
+        return Err("harness gap: feeder outputs do not line up".into());
+    }
+    let vs = dxbc::spirv::translate(&vs_blob).map_err(|e| format!("feeder translate: {}", e.0))?;
+    let draw = Draw {
+        w: 16,
+        h: 16,
+        targets: t.outputs.clone(),
+        depth: sigs.outputs.iter().any(|e| e.name.to_ascii_uppercase().starts_with("SV_DEPTH")),
+    };
+    check(c, has_loops, |c, small, mode| {
+        let res = resources(t, small, fnv(blob) ^ small as u64, mode);
+        let (vk_out, vk_rt, vk_depth, guard) = c.vk.run_pixel(&vs, t, &res, &draw)?;
+        if guard > 0 {
+            return Ok(Attempt::Guard);
+        }
+        let (dx_out, dx_rt, dx_depth) = c.dx.run_pixel(&vs_blob, blob, &res, &draw).map_err(|e| format!("d3d11 harness gap: {e}"))?;
+        let again = c.dx.run_pixel(&vs_blob, blob, &res, &draw).ok();
+        let vk_again = c.vk.run_pixel(&vs, t, &res, &draw).ok();
+        let mut tally = Tally::default();
+        let mut same = true;
+        let label = format!("{name} ({mode:?})");
+        for (k, (a, b)) in vk_out.iter().zip(&dx_out).enumerate() {
+            if let (Some(a), Some(b)) = (a, b) {
+                let b2 = again.as_ref().and_then(|x| x.0.get(k)).and_then(|x| x.as_deref());
+                let a2 = vk_again.as_ref().and_then(|x| x.0.get(k)).and_then(|x| x.as_deref());
+                same &= compare_stable(&label, &format!("u{}", res[k].slot), b, b2, a, a2, res[k].ty, &mut tally);
+            }
+        }
+        for (k, (a, b)) in vk_rt.iter().zip(&dx_rt).enumerate() {
+            // Components the shader does not output are undefined on both APIs (the
+            // game masks them off with its blend state), so only declared ones count.
+            let slot = draw.targets[k].0;
+            let mask = sigs.outputs.iter().filter(|e| e.register == slot).fold(0u8, |m, e| m | e.mask);
+            let keep = |v: &[u32]| -> Vec<u32> { v.iter().enumerate().map(|(i, x)| if mask & (1 << (i % 4)) != 0 { *x } else { 0 }).collect() };
+            let b2 = again.as_ref().and_then(|x| x.1.get(k)).map(|x| keep(x));
+            let a2 = vk_again.as_ref().and_then(|x| x.1.get(k)).map(|x| keep(x));
+            same &= compare_stable(&label, &format!("o{slot}"), &keep(b), b2.as_deref(), &keep(a), a2.as_deref(), draw.targets[k].1, &mut tally);
+        }
+        if let (Some(a), Some(b)) = (&vk_depth, &dx_depth) {
+            same &= compare_stable(&label, "oDepth", b, None, a, None, Ty::F, &mut tally);
+        }
+        Ok(Attempt::Compared { same, tally })
+    })
+}
+
+fn fnv(blob: &[u8]) -> u64 {
+    blob.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+}
+
 fn main() {
     // `--only <hash>` runs one shader: the smallest run that reproduces a problem.
+    // `--stage ps|cs` limits the run to one kind. `--feeder` prints the feeder HLSL.
     let mut paths = vec![];
     let mut only: Option<String> = None;
     let mut probe: Option<usize> = None;
+    let mut stage: Option<usize> = None;
+    let mut show_feeder = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
-        if a == "--probe" {
-            probe = args.next().and_then(|v| v.parse().ok());
-            continue;
+        match a.as_str() {
+            "--probe" => probe = args.next().and_then(|v| v.parse().ok()),
+            "--only" => only = args.next(),
+            "--stage" => stage = args.next().map(|s| if s == "ps" { 0 } else { 5 }),
+            "--feeder" => show_feeder = true,
+            _ => files(Path::new(&a), &mut paths),
         }
-        if a == "--only" {
-            only = args.next();
-            continue;
-        }
-        files(Path::new(&a), &mut paths);
     }
     let vk = vk::Vk::new();
     let dx = dx::Dx::new();
+    let mut c = Ctx { vk: &vk, dx: &dx, probe, values: Tally::default() };
     let mut seen = std::collections::HashSet::new();
-    let mut verdict: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut values = Tally::default();
+    let mut verdict: BTreeMap<(usize, String), Vec<String>> = BTreeMap::new();
     for p in &paths {
         let bytes = std::fs::read(p).unwrap();
         let mut at = 0;
         while let Some(i) = bytes[at..].windows(4).position(|w| w == b"DXBC") {
             let start = at + i;
             at = start + 4;
-            let Some(len) = dxbc::container_len(&bytes[start..]) else {
-                continue;
-            };
+            let Some(len) = dxbc::container_len(&bytes[start..]) else { continue };
             let blob = &bytes[start..start + len];
             at = start + len;
             if !seen.insert(blob.to_vec()) {
                 continue;
             }
-            let Some(prog) = dxbc::program(blob) else {
-                continue;
-            };
-            if prog.stage != 5 {
+            let Some(prog) = dxbc::program(blob) else { continue };
+            if !matches!(prog.stage, 0 | 5) || stage.is_some_and(|s| s != prog.stage) {
                 continue;
             }
-            let h = blob.iter().fold(0xcbf29ce484222325u64, |h, &b| {
-                (h ^ b as u64).wrapping_mul(0x100000001b3)
-            });
-            let name = format!("{h:016x}");
+            let name = format!("{:016x}", fnv(blob));
             if only.as_ref().is_some_and(|o| *o != name) {
                 continue;
             }
+            if show_feeder && prog.stage == 0 {
+                println!("{}", feeder_hlsl(&sig::read(blob).inputs, fnv(blob)));
+            }
             let has_loops = prog.instructions().any(|i| i.opcode == 48);
-            let t = match dxbc::spirv::translate_with(
-                blob,
-                dxbc::spirv::Options {
-                    loop_guard: Some(LOOP_BUDGET),
-                    probe,
-                },
-            ) {
-                Ok(t) => t,
+            let opts = dxbc::spirv::Options { loop_guard: Some(LOOP_BUDGET), probe: c.probe };
+            let r = match dxbc::spirv::translate_with(blob, opts) {
+                Err(e) => Err(format!("not translated: {}", e.0)),
+                Ok(t) if prog.stage == 5 => check_compute(&mut c, &name, blob, &t, has_loops),
+                Ok(t) => check_pixel(&mut c, &name, blob, &t, has_loops),
+            };
+            let r = match r {
+                Ok(v) => v.to_string(),
+                Err(e) if e.contains("DEVICE_LOST") => {
+                    // A lost device means the GPU faulted: stop, never keep going.
+                    println!("stopped: GPU fault on {name}: {e}");
+                    std::process::exit(2);
+                }
                 Err(e) => {
-                    verdict
-                        .entry(format!("not translated: {}", e.0))
-                        .or_default()
-                        .push(name);
-                    continue;
+                    eprintln!("{name}: {e}");
+                    e.split(':').next().unwrap_or(&e).to_string()
                 }
             };
-            let mut result = "same";
-            // Loop shaders: small integers only. Others: small integers, then wide values.
-            for (pass, small) in [(0u64, true), (1, false)] {
-                if pass == 1 && has_loops {
-                    break;
-                }
-                let mut res = resources(&t, small, h ^ pass, false);
-                let mut uniform = false;
-                let (vk_out, guard) = loop {
-                    let (out, guard) = match vk.run_compute(&t, &res) {
-                        Ok(x) => x,
-                        Err(e) => {
-                            eprintln!("{name}: vulkan {e}");
-                            if e.contains("DEVICE_LOST") {
-                                // A lost device means the GPU faulted: stop, never keep going.
-                                println!("stopped: GPU fault on {name}");
-                                std::process::exit(2);
-                            }
-                            result = "vulkan error";
-                            break (Vec::new(), 0);
-                        }
-                    };
-                    if guard > 0 && !uniform {
-                        uniform = true;
-                        res = resources(&t, small, h ^ pass, true);
-                        continue;
-                    }
-                    break (out, guard);
-                };
-                if result == "vulkan error" {
-                    break;
-                }
-                if guard > 0 {
-                    result = "loop guard hit (D3D11 run skipped)";
-                    break;
-                }
-                if uniform {
-                    result = "same on uniform inputs (noise makes its loops endless)";
-                }
-                let dx_out = match dx.run_compute(blob, &res) {
-                    Ok(x) => x,
-                    Err(e) => {
-                        result = "d3d11 harness gap";
-                        eprintln!("{name}: d3d11 {e}");
-                        break;
-                    }
-                };
-                // A second D3D11 run shows which words depend on thread order (atomic
-                // counters handing out slots): those differ run to run on D3D11 itself
-                // and are left out of the comparison.
-                let dx_again = dx.run_compute(blob, &res).unwrap_or_default();
-                for (k, (a, b)) in vk_out.iter().zip(&dx_out).enumerate() {
-                    if let (Some(a), Some(b)) = (a, b) {
-                        let mut tally = Tally::default();
-                        let stable: Vec<bool> = match dx_again.get(k) {
-                            Some(Some(b2)) => b.iter().zip(b2).map(|(x, y)| x == y).collect(),
-                            _ => vec![true; b.len()],
-                        };
-                        let unstable = stable.iter().filter(|s| !**s).count();
-                        values.order_dependent += unstable;
-                        let a: Vec<u32> = a
-                            .iter()
-                            .zip(&stable)
-                            .map(|(v, s)| if *s { *v } else { 0 })
-                            .collect();
-                        let b: Vec<u32> = b
-                            .iter()
-                            .zip(&stable)
-                            .map(|(v, s)| if *s { *v } else { 0 })
-                            .collect();
-                        if let Some((i, x, y)) = compare(&b, &a, res[k].ty, &mut tally) {
-                            eprintln!(
-                                "{name}: u{} word {i}: d3d11 {x:#010x} vulkan {y:#010x} ({} differ)",
-                                res[k].slot, tally.differ
-                            );
-                            result = "differs";
-                        }
-                        values.exact += tally.exact;
-                        values.close += tally.close;
-                        values.differ += tally.differ;
-                    }
-                }
+            verdict.entry((prog.stage, r)).or_default().push(name);
+        }
+    }
+    for s in [5, 0] {
+        if !verdict.keys().any(|k| k.0 == s) {
+            continue;
+        }
+        println!("{} shaders:", if s == 5 { "compute" } else { "pixel" });
+        for ((st, k), v) in &verdict {
+            if *st != s {
+                continue;
             }
-            verdict.entry(result.to_string()).or_default().push(name);
+            println!("  {k}: {}", v.len());
+            if k != "same" {
+                println!("    {}", v.iter().take(12).cloned().collect::<Vec<_>>().join(" "));
+            }
         }
     }
-    println!("compute shaders:");
-    for (k, v) in &verdict {
-        println!("  {k}: {}", v.len());
-        if k != "same" {
-            println!("    {}", v.join(" "));
-        }
-    }
+    let v = &c.values;
     println!(
         "values written: {} identical, {} within 1e-3, {} different, {} depend on thread order (left out)",
-        values.exact, values.close, values.differ, values.order_dependent
+        v.exact, v.close, v.differ, v.order_dependent
     );
 }

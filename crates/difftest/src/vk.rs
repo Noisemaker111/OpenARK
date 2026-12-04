@@ -1,6 +1,6 @@
 //! Vulkan side of the comparison: runs a translated shader against resources built
 //! from a `Resource` list and reads every writable one back.
-use crate::{Resource, Shape};
+use crate::{Draw, Resource, Shape};
 use ash::vk;
 use dxbc::spirv::{BindingKind, Translated, Ty};
 
@@ -176,446 +176,390 @@ impl Vk {
         }
     }
 
+    /// Builds every resource, its descriptor set (set number = D3D stage number: pixel
+    /// 0, vertex 1, geometry 2, compute 0) and
+    /// the loop-guard buffer.
+    unsafe fn bind(&self, t: &Translated, resources: &[Resource]) -> Bound {
+        let d = &self.device;
+        let mut image_infos = vec![];
+        let mut buffer_infos = vec![];
+        let mut texel_views = vec![];
+        let mut layout_bindings = vec![];
+        let mut readbacks: Vec<Option<(Buf, Option<(vk::Image, Shape)>)>> = vec![];
+        let mut uploads: Vec<(Buf, vk::Image, Shape)> = vec![];
+        for r in resources {
+            let ty = match r.kind {
+                BindingKind::UniformBuffer => vk::DescriptorType::UNIFORM_BUFFER,
+                BindingKind::Sampler => vk::DescriptorType::SAMPLER,
+                BindingKind::SampledImage => vk::DescriptorType::SAMPLED_IMAGE,
+                BindingKind::UniformTexelBuffer => vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
+                BindingKind::StorageImage => vk::DescriptorType::STORAGE_IMAGE,
+                BindingKind::StorageTexelBuffer => vk::DescriptorType::STORAGE_TEXEL_BUFFER,
+                BindingKind::StorageBuffer => vk::DescriptorType::STORAGE_BUFFER,
+            };
+            layout_bindings.push(vk::DescriptorSetLayoutBinding::default().binding(r.binding).descriptor_type(ty).descriptor_count(1).stage_flags(vk::ShaderStageFlags::ALL));
+            let size = (r.data.len() * 4) as u64;
+            match r.kind {
+                BindingKind::UniformBuffer | BindingKind::StorageBuffer => {
+                    let usage = if r.kind == BindingKind::UniformBuffer { vk::BufferUsageFlags::UNIFORM_BUFFER } else { vk::BufferUsageFlags::STORAGE_BUFFER };
+                    let b = self.buffer(size, usage, Some(&r.data));
+                    buffer_infos.push((r.binding, ty, vk::DescriptorBufferInfo::default().buffer(b.buf).range(size)));
+                    readbacks.push(if r.writable { Some((b, None)) } else { None });
+                }
+                BindingKind::UniformTexelBuffer | BindingKind::StorageTexelBuffer => {
+                    let usage = vk::BufferUsageFlags::UNIFORM_TEXEL_BUFFER | vk::BufferUsageFlags::STORAGE_TEXEL_BUFFER;
+                    let b = self.buffer(size, usage, Some(&r.data));
+                    let view = d.create_buffer_view(&vk::BufferViewCreateInfo::default().buffer(b.buf).format(format(r.ty, r.components)).range(size), None).unwrap();
+                    texel_views.push((r.binding, ty, view));
+                    readbacks.push(if r.writable { Some((b, None)) } else { None });
+                }
+                BindingKind::Sampler => {
+                    let mut info = vk::SamplerCreateInfo::default()
+                        .mag_filter(vk::Filter::NEAREST)
+                        .min_filter(vk::Filter::NEAREST)
+                        .mipmap_mode(vk::SamplerMipmapMode::NEAREST)
+                        .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                        .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                        .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                        .max_lod(16.0);
+                    if r.comparison {
+                        info = info.compare_enable(true).compare_op(vk::CompareOp::LESS_OR_EQUAL);
+                    }
+                    let s = d.create_sampler(&info, None).unwrap();
+                    image_infos.push((r.binding, ty, vk::DescriptorImageInfo::default().sampler(s)));
+                    readbacks.push(None);
+                }
+                BindingKind::SampledImage | BindingKind::StorageImage => {
+                    let sh = r.shape;
+                    let (itype, vtype, flags) = match r.dim {
+                        5 => (vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D, vk::ImageCreateFlags::empty()),
+                        6 => (vk::ImageType::TYPE_2D, vk::ImageViewType::CUBE, vk::ImageCreateFlags::CUBE_COMPATIBLE),
+                        10 => (vk::ImageType::TYPE_2D, vk::ImageViewType::CUBE_ARRAY, vk::ImageCreateFlags::CUBE_COMPATIBLE),
+                        8 => (vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D_ARRAY, vk::ImageCreateFlags::empty()),
+                        2 => (vk::ImageType::TYPE_1D, vk::ImageViewType::TYPE_1D, vk::ImageCreateFlags::empty()),
+                        _ => (vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D, vk::ImageCreateFlags::empty()),
+                    };
+                    let img = d
+                        .create_image(
+                            &vk::ImageCreateInfo::default()
+                                .flags(flags)
+                                .image_type(itype)
+                                .format(format(r.ty, r.components))
+                                .extent(vk::Extent3D { width: sh.w, height: sh.h, depth: sh.d })
+                                .mip_levels(1)
+                                .array_layers(sh.layers)
+                                .samples(vk::SampleCountFlags::TYPE_1)
+                                .tiling(vk::ImageTiling::OPTIMAL)
+                                .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::TRANSFER_SRC),
+                            None,
+                        )
+                        .unwrap();
+                    let (_, view) = self.memory_and_view(img, vtype, format(r.ty, r.components), sh.layers, vk::ImageAspectFlags::COLOR);
+                    image_infos.push((r.binding, ty, vk::DescriptorImageInfo::default().image_view(view).image_layout(vk::ImageLayout::GENERAL)));
+                    let staging = self.buffer(size, vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST, Some(&r.data));
+                    uploads.push((staging, img, sh));
+                    readbacks.push(if r.writable { Some((self.buffer(size, vk::BufferUsageFlags::TRANSFER_DST, None), Some((img, sh)))) } else { None });
+                }
+            }
+        }
+        let guard = self.buffer(8192, vk::BufferUsageFlags::STORAGE_BUFFER, None);
+        if t.bindings.iter().any(|b| b.binding == dxbc::spirv::BINDING_LOOP_GUARD) {
+            layout_bindings.push(
+                vk::DescriptorSetLayoutBinding::default()
+                    .binding(dxbc::spirv::BINDING_LOOP_GUARD)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                    .descriptor_count(1)
+                    .stage_flags(vk::ShaderStageFlags::ALL),
+            );
+            buffer_infos.push((dxbc::spirv::BINDING_LOOP_GUARD, vk::DescriptorType::STORAGE_BUFFER, vk::DescriptorBufferInfo::default().buffer(guard.buf).range(8192)));
+        }
+        let set_layout = d.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&layout_bindings), None).unwrap();
+        let sizes = [
+            (vk::DescriptorType::UNIFORM_BUFFER, 32),
+            (vk::DescriptorType::STORAGE_BUFFER, 32),
+            (vk::DescriptorType::SAMPLER, 32),
+            (vk::DescriptorType::SAMPLED_IMAGE, 64),
+            (vk::DescriptorType::STORAGE_IMAGE, 32),
+            (vk::DescriptorType::UNIFORM_TEXEL_BUFFER, 32),
+            (vk::DescriptorType::STORAGE_TEXEL_BUFFER, 32),
+        ]
+        .map(|(ty, n)| vk::DescriptorPoolSize { ty, descriptor_count: n });
+        let pool = d.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(1).pool_sizes(&sizes), None).unwrap();
+        let set = d.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout])).unwrap()[0];
+        let bufs: Vec<(u32, vk::DescriptorType, [vk::DescriptorBufferInfo; 1])> = buffer_infos.iter().map(|(b, t, i)| (*b, *t, [*i])).collect();
+        let imgs: Vec<(u32, vk::DescriptorType, [vk::DescriptorImageInfo; 1])> = image_infos.iter().map(|(b, t, i)| (*b, *t, [*i])).collect();
+        let tvs: Vec<(u32, vk::DescriptorType, [vk::BufferView; 1])> = texel_views.iter().map(|(b, t, v)| (*b, *t, [*v])).collect();
+        let mut writes = vec![];
+        for (b, ty, i) in &bufs {
+            writes.push(vk::WriteDescriptorSet::default().dst_set(set).dst_binding(*b).descriptor_type(*ty).buffer_info(i));
+        }
+        for (b, ty, i) in &imgs {
+            writes.push(vk::WriteDescriptorSet::default().dst_set(set).dst_binding(*b).descriptor_type(*ty).image_info(i));
+        }
+        for (b, ty, v) in &tvs {
+            writes.push(vk::WriteDescriptorSet::default().dst_set(set).dst_binding(*b).descriptor_type(*ty).texel_buffer_view(v));
+        }
+        d.update_descriptor_sets(&writes, &[]);
+        Bound { set_layout, set, pool, readbacks, uploads, guard }
+    }
+
+    unsafe fn memory_and_view(&self, img: vk::Image, vtype: vk::ImageViewType, f: vk::Format, layers: u32, aspect: vk::ImageAspectFlags) -> (vk::DeviceMemory, vk::ImageView) {
+        let d = &self.device;
+        let req = d.get_image_memory_requirements(img);
+        let t = self.mem_type(req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL);
+        let mem = d.allocate_memory(&vk::MemoryAllocateInfo::default().allocation_size(req.size).memory_type_index(t), None).unwrap();
+        d.bind_image_memory(img, mem, 0).unwrap();
+        let view = d
+            .create_image_view(
+                &vk::ImageViewCreateInfo::default().image(img).view_type(vtype).format(f).subresource_range(vk::ImageSubresourceRange::default().aspect_mask(aspect).level_count(1).layer_count(layers)),
+                None,
+            )
+            .unwrap();
+        (mem, view)
+    }
+
+    unsafe fn begin(&self) -> vk::CommandBuffer {
+        let d = &self.device;
+        let cb = d.allocate_command_buffers(&vk::CommandBufferAllocateInfo::default().command_pool(self.pool).command_buffer_count(1)).unwrap()[0];
+        d.begin_command_buffer(cb, &vk::CommandBufferBeginInfo::default()).unwrap();
+        cb
+    }
+
+    unsafe fn upload(&self, cb: vk::CommandBuffer, b: &Bound) {
+        let d = &self.device;
+        for (staging, img, sh) in &b.uploads {
+            barrier(d, cb, *img, sh.layers, vk::ImageLayout::UNDEFINED, vk::ImageLayout::TRANSFER_DST_OPTIMAL);
+            d.cmd_copy_buffer_to_image(cb, staging.buf, *img, vk::ImageLayout::TRANSFER_DST_OPTIMAL, &[copy(sh)]);
+            barrier(d, cb, *img, sh.layers, vk::ImageLayout::TRANSFER_DST_OPTIMAL, vk::ImageLayout::GENERAL);
+        }
+    }
+
+    /// Copies writable images out, submits, waits, and reads every writable resource
+    /// and the loop-guard count.
+    unsafe fn finish(&self, cb: vk::CommandBuffer, b: &Bound, extra: &[(vk::Image, &Buf, Shape, vk::ImageAspectFlags)]) -> Result<(Vec<Option<Vec<u32>>>, u32), String> {
+        let d = &self.device;
+        let mb = vk::MemoryBarrier::default().src_access_mask(vk::AccessFlags::MEMORY_WRITE).dst_access_mask(vk::AccessFlags::TRANSFER_READ | vk::AccessFlags::HOST_READ);
+        d.cmd_pipeline_barrier(cb, vk::PipelineStageFlags::ALL_COMMANDS, vk::PipelineStageFlags::TRANSFER | vk::PipelineStageFlags::HOST, vk::DependencyFlags::empty(), &[mb], &[], &[]);
+        for rb in b.readbacks.iter().flatten() {
+            if let (dst, Some((img, sh))) = rb {
+                d.cmd_copy_image_to_buffer(cb, *img, vk::ImageLayout::GENERAL, dst.buf, &[copy(sh)]);
+            }
+        }
+        for (img, dst, sh, aspect) in extra {
+            let mut c = copy(sh);
+            c.image_subresource.aspect_mask = *aspect;
+            d.cmd_copy_image_to_buffer(cb, *img, vk::ImageLayout::TRANSFER_SRC_OPTIMAL, dst.buf, &[c]);
+        }
+        let mb = vk::MemoryBarrier::default().src_access_mask(vk::AccessFlags::TRANSFER_WRITE).dst_access_mask(vk::AccessFlags::HOST_READ);
+        d.cmd_pipeline_barrier(cb, vk::PipelineStageFlags::TRANSFER, vk::PipelineStageFlags::HOST, vk::DependencyFlags::empty(), &[mb], &[], &[]);
+        d.end_command_buffer(cb).unwrap();
+        let cbs = [cb];
+        d.queue_submit(self.queue, &[vk::SubmitInfo::default().command_buffers(&cbs)], vk::Fence::null()).unwrap();
+        d.queue_wait_idle(self.queue).map_err(|e| format!("{e:?}"))?;
+        let out = b.readbacks.iter().map(|rb| rb.as_ref().map(|(x, _)| self.read(x))).collect();
+        let gw = self.read(&b.guard);
+        let pw = dxbc::spirv::PROBE_WORD as usize;
+        if gw[pw] > 0 {
+            eprintln!("probe after instruction {}: {}", gw[pw + 1], regs(&gw[pw + 2..]));
+        }
+        if gw[0] > 0 {
+            eprintln!("loop guard: loop #{} ran away; registers {}", gw[2], regs(&gw[3..]));
+        }
+        d.free_command_buffers(self.pool, &cbs);
+        d.destroy_descriptor_pool(b.pool, None);
+        Ok((out, gw[0]))
+    }
+
     /// Runs a compute shader once (one thread group). Returns the contents of every
     /// writable resource, in `resources` order (None for read-only ones), and the
     /// loop-guard count.
-    pub fn run_compute(
-        &self,
-        t: &Translated,
-        resources: &[Resource],
-    ) -> Result<(Vec<Option<Vec<u32>>>, u32), String> {
+    pub fn run_compute(&self, t: &Translated, resources: &[Resource]) -> Result<(Vec<Option<Vec<u32>>>, u32), String> {
         let d = &self.device;
         unsafe {
-            let mut writes_buffers = vec![];
-            let mut image_infos = vec![];
-            let mut buffer_infos = vec![];
-            let mut texel_views = vec![];
-            let mut layout_bindings = vec![];
-            let mut readbacks: Vec<Option<(Buf, Option<(vk::Image, Shape)>)>> = vec![];
-            let mut uploads: Vec<(Buf, vk::Image, Shape)> = vec![];
-            for r in resources {
-                let ty = match r.kind {
-                    BindingKind::UniformBuffer => vk::DescriptorType::UNIFORM_BUFFER,
-                    BindingKind::Sampler => vk::DescriptorType::SAMPLER,
-                    BindingKind::SampledImage => vk::DescriptorType::SAMPLED_IMAGE,
-                    BindingKind::UniformTexelBuffer => vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
-                    BindingKind::StorageImage => vk::DescriptorType::STORAGE_IMAGE,
-                    BindingKind::StorageTexelBuffer => vk::DescriptorType::STORAGE_TEXEL_BUFFER,
-                    BindingKind::StorageBuffer => vk::DescriptorType::STORAGE_BUFFER,
-                };
-                layout_bindings.push(
-                    vk::DescriptorSetLayoutBinding::default()
-                        .binding(r.binding)
-                        .descriptor_type(ty)
-                        .descriptor_count(1)
-                        .stage_flags(vk::ShaderStageFlags::ALL),
-                );
-                let size = (r.data.len() * 4) as u64;
-                match r.kind {
-                    BindingKind::UniformBuffer | BindingKind::StorageBuffer => {
-                        let usage = if r.kind == BindingKind::UniformBuffer {
-                            vk::BufferUsageFlags::UNIFORM_BUFFER
-                        } else {
-                            vk::BufferUsageFlags::STORAGE_BUFFER
-                        };
-                        let b = self.buffer(size, usage, Some(&r.data));
-                        buffer_infos.push((
-                            r.binding,
-                            ty,
-                            vk::DescriptorBufferInfo::default()
-                                .buffer(b.buf)
-                                .range(size),
-                        ));
-                        readbacks.push(if r.writable { Some((b, None)) } else { None });
-                    }
-                    BindingKind::UniformTexelBuffer | BindingKind::StorageTexelBuffer => {
-                        let usage = vk::BufferUsageFlags::UNIFORM_TEXEL_BUFFER
-                            | vk::BufferUsageFlags::STORAGE_TEXEL_BUFFER;
-                        let b = self.buffer(size, usage, Some(&r.data));
-                        let view = d
-                            .create_buffer_view(
-                                &vk::BufferViewCreateInfo::default()
-                                    .buffer(b.buf)
-                                    .format(format(r.ty, r.components))
-                                    .range(size),
-                                None,
-                            )
-                            .unwrap();
-                        texel_views.push((r.binding, ty, view));
-                        readbacks.push(if r.writable { Some((b, None)) } else { None });
-                    }
-                    BindingKind::Sampler => {
-                        let mut info = vk::SamplerCreateInfo::default()
-                            .mag_filter(vk::Filter::NEAREST)
-                            .min_filter(vk::Filter::NEAREST)
-                            .mipmap_mode(vk::SamplerMipmapMode::NEAREST)
-                            .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-                            .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-                            .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-                            .max_lod(16.0);
-                        if r.comparison {
-                            info = info
-                                .compare_enable(true)
-                                .compare_op(vk::CompareOp::LESS_OR_EQUAL);
-                        }
-                        let s = d.create_sampler(&info, None).unwrap();
-                        image_infos.push((
-                            r.binding,
-                            ty,
-                            vk::DescriptorImageInfo::default().sampler(s),
-                        ));
-                        readbacks.push(None);
-                    }
-                    BindingKind::SampledImage | BindingKind::StorageImage => {
-                        let sh = r.shape;
-                        let (itype, vtype, flags) = match r.dim {
-                            5 => (
-                                vk::ImageType::TYPE_3D,
-                                vk::ImageViewType::TYPE_3D,
-                                vk::ImageCreateFlags::empty(),
-                            ),
-                            6 => (
-                                vk::ImageType::TYPE_2D,
-                                vk::ImageViewType::CUBE,
-                                vk::ImageCreateFlags::CUBE_COMPATIBLE,
-                            ),
-                            10 => (
-                                vk::ImageType::TYPE_2D,
-                                vk::ImageViewType::CUBE_ARRAY,
-                                vk::ImageCreateFlags::CUBE_COMPATIBLE,
-                            ),
-                            8 => (
-                                vk::ImageType::TYPE_2D,
-                                vk::ImageViewType::TYPE_2D_ARRAY,
-                                vk::ImageCreateFlags::empty(),
-                            ),
-                            2 => (
-                                vk::ImageType::TYPE_1D,
-                                vk::ImageViewType::TYPE_1D,
-                                vk::ImageCreateFlags::empty(),
-                            ),
-                            _ => (
-                                vk::ImageType::TYPE_2D,
-                                vk::ImageViewType::TYPE_2D,
-                                vk::ImageCreateFlags::empty(),
-                            ),
-                        };
-                        let img = d
-                            .create_image(
-                                &vk::ImageCreateInfo::default()
-                                    .flags(flags)
-                                    .image_type(itype)
-                                    .format(format(r.ty, r.components))
-                                    .extent(vk::Extent3D {
-                                        width: sh.w,
-                                        height: sh.h,
-                                        depth: sh.d,
-                                    })
-                                    .mip_levels(1)
-                                    .array_layers(sh.layers)
-                                    .samples(vk::SampleCountFlags::TYPE_1)
-                                    .tiling(vk::ImageTiling::OPTIMAL)
-                                    .usage(
-                                        vk::ImageUsageFlags::SAMPLED
-                                            | vk::ImageUsageFlags::STORAGE
-                                            | vk::ImageUsageFlags::TRANSFER_DST
-                                            | vk::ImageUsageFlags::TRANSFER_SRC,
-                                    ),
-                                None,
-                            )
-                            .unwrap();
-                        let req = d.get_image_memory_requirements(img);
-                        let t = self
-                            .mem_type(req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL);
-                        let mem = d
-                            .allocate_memory(
-                                &vk::MemoryAllocateInfo::default()
-                                    .allocation_size(req.size)
-                                    .memory_type_index(t),
-                                None,
-                            )
-                            .unwrap();
-                        d.bind_image_memory(img, mem, 0).unwrap();
-                        let view = d
-                            .create_image_view(
-                                &vk::ImageViewCreateInfo::default()
-                                    .image(img)
-                                    .view_type(vtype)
-                                    .format(format(r.ty, r.components))
-                                    .subresource_range(range(sh.layers)),
-                                None,
-                            )
-                            .unwrap();
-                        image_infos.push((
-                            r.binding,
-                            ty,
-                            vk::DescriptorImageInfo::default()
-                                .image_view(view)
-                                .image_layout(vk::ImageLayout::GENERAL),
-                        ));
-                        let staging = self.buffer(
-                            size,
-                            vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST,
-                            Some(&r.data),
-                        );
-                        uploads.push((staging, img, sh));
-                        readbacks.push(if r.writable {
-                            Some((
-                                self.buffer(size, vk::BufferUsageFlags::TRANSFER_DST, None),
-                                Some((img, sh)),
-                            ))
-                        } else {
-                            None
-                        });
-                    }
-                }
-            }
-            // loop guard counter
-            let guard = self.buffer(8192, vk::BufferUsageFlags::STORAGE_BUFFER, None);
-            if t.bindings
-                .iter()
-                .any(|b| b.binding == dxbc::spirv::BINDING_LOOP_GUARD)
-            {
-                layout_bindings.push(
-                    vk::DescriptorSetLayoutBinding::default()
-                        .binding(dxbc::spirv::BINDING_LOOP_GUARD)
-                        .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-                        .descriptor_count(1)
-                        .stage_flags(vk::ShaderStageFlags::ALL),
-                );
-                buffer_infos.push((
-                    dxbc::spirv::BINDING_LOOP_GUARD,
-                    vk::DescriptorType::STORAGE_BUFFER,
-                    vk::DescriptorBufferInfo::default()
-                        .buffer(guard.buf)
-                        .range(8192),
-                ));
-            }
-            let set_layout = d
-                .create_descriptor_set_layout(
-                    &vk::DescriptorSetLayoutCreateInfo::default().bindings(&layout_bindings),
-                    None,
-                )
-                .unwrap();
-            let pl = d
-                .create_pipeline_layout(
-                    &vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]),
-                    None,
-                )
-                .unwrap();
-            let module = d
-                .create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&t.words), None)
-                .map_err(|e| format!("{e:?}"))?;
-            let stage = vk::PipelineShaderStageCreateInfo::default()
-                .stage(vk::ShaderStageFlags::COMPUTE)
-                .module(module)
-                .name(c"main");
+            let b = self.bind(t, resources);
+            let pl = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[b.set_layout]), None).unwrap();
+            let module = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&t.words), None).map_err(|e| format!("{e:?}"))?;
+            let stage = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::COMPUTE).module(module).name(c"main");
             let pipe = d
-                .create_compute_pipelines(
-                    vk::PipelineCache::null(),
-                    &[vk::ComputePipelineCreateInfo::default()
-                        .stage(stage)
-                        .layout(pl)],
-                    None,
-                )
+                .create_compute_pipelines(vk::PipelineCache::null(), &[vk::ComputePipelineCreateInfo::default().stage(stage).layout(pl)], None)
                 .map_err(|e| format!("{:?}", e.1))?[0];
-            let sizes = [
-                vk::DescriptorPoolSize {
-                    ty: vk::DescriptorType::UNIFORM_BUFFER,
-                    descriptor_count: 32,
-                },
-                vk::DescriptorPoolSize {
-                    ty: vk::DescriptorType::STORAGE_BUFFER,
-                    descriptor_count: 32,
-                },
-                vk::DescriptorPoolSize {
-                    ty: vk::DescriptorType::SAMPLER,
-                    descriptor_count: 32,
-                },
-                vk::DescriptorPoolSize {
-                    ty: vk::DescriptorType::SAMPLED_IMAGE,
-                    descriptor_count: 64,
-                },
-                vk::DescriptorPoolSize {
-                    ty: vk::DescriptorType::STORAGE_IMAGE,
-                    descriptor_count: 32,
-                },
-                vk::DescriptorPoolSize {
-                    ty: vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
-                    descriptor_count: 32,
-                },
-                vk::DescriptorPoolSize {
-                    ty: vk::DescriptorType::STORAGE_TEXEL_BUFFER,
-                    descriptor_count: 32,
-                },
-            ];
-            let dpool = d
-                .create_descriptor_pool(
-                    &vk::DescriptorPoolCreateInfo::default()
-                        .max_sets(1)
-                        .pool_sizes(&sizes),
-                    None,
-                )
-                .unwrap();
-            let set = d
-                .allocate_descriptor_sets(
-                    &vk::DescriptorSetAllocateInfo::default()
-                        .descriptor_pool(dpool)
-                        .set_layouts(&[set_layout]),
-                )
-                .unwrap()[0];
-            for (b, ty, info) in &buffer_infos {
-                let i = [*info];
-                writes_buffers.push((*b, *ty, i));
-            }
-            let mut writes = vec![];
-            for (b, ty, i) in &writes_buffers {
-                writes.push(
-                    vk::WriteDescriptorSet::default()
-                        .dst_set(set)
-                        .dst_binding(*b)
-                        .descriptor_type(*ty)
-                        .buffer_info(i),
-                );
-            }
-            let img_arrays: Vec<(u32, vk::DescriptorType, [vk::DescriptorImageInfo; 1])> =
-                image_infos.iter().map(|(b, t, i)| (*b, *t, [*i])).collect();
-            for (b, ty, i) in &img_arrays {
-                writes.push(
-                    vk::WriteDescriptorSet::default()
-                        .dst_set(set)
-                        .dst_binding(*b)
-                        .descriptor_type(*ty)
-                        .image_info(i),
-                );
-            }
-            let tv: Vec<(u32, vk::DescriptorType, [vk::BufferView; 1])> =
-                texel_views.iter().map(|(b, t, v)| (*b, *t, [*v])).collect();
-            for (b, ty, v) in &tv {
-                writes.push(
-                    vk::WriteDescriptorSet::default()
-                        .dst_set(set)
-                        .dst_binding(*b)
-                        .descriptor_type(*ty)
-                        .texel_buffer_view(v),
-                );
-            }
-            d.update_descriptor_sets(&writes, &[]);
-
-            let cb = d
-                .allocate_command_buffers(
-                    &vk::CommandBufferAllocateInfo::default()
-                        .command_pool(self.pool)
-                        .command_buffer_count(1),
-                )
-                .unwrap()[0];
-            d.begin_command_buffer(cb, &vk::CommandBufferBeginInfo::default())
-                .unwrap();
-            for (staging, img, sh) in &uploads {
-                barrier(
-                    d,
-                    cb,
-                    *img,
-                    sh.layers,
-                    vk::ImageLayout::UNDEFINED,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                );
-                d.cmd_copy_buffer_to_image(
-                    cb,
-                    staging.buf,
-                    *img,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    &[copy(sh)],
-                );
-                barrier(
-                    d,
-                    cb,
-                    *img,
-                    sh.layers,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    vk::ImageLayout::GENERAL,
-                );
-            }
+            let cb = self.begin();
+            self.upload(cb, &b);
             d.cmd_bind_pipeline(cb, vk::PipelineBindPoint::COMPUTE, pipe);
-            d.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::COMPUTE, pl, 0, &[set], &[]);
+            d.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::COMPUTE, pl, 0, &[b.set], &[]);
             d.cmd_dispatch(cb, 1, 1, 1);
-            let mb = vk::MemoryBarrier::default()
-                .src_access_mask(vk::AccessFlags::SHADER_WRITE)
-                .dst_access_mask(vk::AccessFlags::TRANSFER_READ | vk::AccessFlags::HOST_READ);
-            d.cmd_pipeline_barrier(
-                cb,
-                vk::PipelineStageFlags::COMPUTE_SHADER,
-                vk::PipelineStageFlags::TRANSFER | vk::PipelineStageFlags::HOST,
-                vk::DependencyFlags::empty(),
-                &[mb],
-                &[],
-                &[],
-            );
-            for rb in readbacks.iter().flatten() {
-                if let (dst, Some((img, sh))) = rb {
-                    d.cmd_copy_image_to_buffer(
-                        cb,
-                        *img,
-                        vk::ImageLayout::GENERAL,
-                        dst.buf,
-                        &[copy(sh)],
-                    );
-                }
-            }
-            let mb = vk::MemoryBarrier::default()
-                .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-                .dst_access_mask(vk::AccessFlags::HOST_READ);
-            d.cmd_pipeline_barrier(
-                cb,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::PipelineStageFlags::HOST,
-                vk::DependencyFlags::empty(),
-                &[mb],
-                &[],
-                &[],
-            );
-            d.end_command_buffer(cb).unwrap();
-            let cbs = [cb];
-            d.queue_submit(
-                self.queue,
-                &[vk::SubmitInfo::default().command_buffers(&cbs)],
-                vk::Fence::null(),
-            )
-            .unwrap();
-            d.queue_wait_idle(self.queue)
-                .map_err(|e| format!("{e:?}"))?;
-            let out = readbacks
-                .iter()
-                .map(|rb| rb.as_ref().map(|(b, _)| self.read(b)))
-                .collect();
-            let gw = self.read(&guard);
-            let g = gw[0];
-            let pw = dxbc::spirv::PROBE_WORD as usize;
-            if gw[pw] > 0 {
-                let regs: Vec<String> = gw[pw + 2..pw + 2 + 4 * 16]
-                    .chunks(4)
-                    .enumerate()
-                    .map(|(k, r)| format!("r{k}={:x?}", r))
-                    .collect();
-                eprintln!("probe after instruction {}: {}", gw[pw + 1], regs.join(" "));
-            }
-            if g > 0 {
-                let regs: Vec<String> = gw[3..3 + 4 * 16]
-                    .chunks(4)
-                    .enumerate()
-                    .map(|(k, r)| format!("r{k}={:x?}", r))
-                    .collect();
-                eprintln!(
-                    "loop guard: loop #{} ran away; registers {}",
-                    gw[2],
-                    regs.join(" ")
-                );
-            }
-            d.free_command_buffers(self.pool, &cbs);
-            d.destroy_descriptor_pool(dpool, None);
-            Ok((out, g))
+            self.finish(cb, &b, &[])
         }
     }
+
+    /// Draws one full-screen triangle: `vs` (the translated feeder) into the
+    /// translated pixel shader `ps`. The viewport is flipped (negative height) so
+    /// clip space, pixel positions and facing all match D3D11. Returns writable
+    /// resources, render targets in `draw.targets` order, the depth buffer if the
+    /// shader writes depth, and the loop-guard count.
+    pub fn run_pixel(&self, vs: &Translated, ps: &Translated, resources: &[Resource], draw: &Draw) -> Result<(Vec<Option<Vec<u32>>>, Vec<Vec<u32>>, Option<Vec<u32>>, u32), String> {
+        let d = &self.device;
+        unsafe {
+            let b = self.bind(ps, resources);
+            let empty = d.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default(), None).unwrap();
+            let pl = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[b.set_layout, empty]), None).unwrap();
+            let vm = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&vs.words), None).map_err(|e| format!("feeder vs: {e:?}"))?;
+            let pm = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&ps.words), None).map_err(|e| format!("{e:?}"))?;
+            let stages = [
+                vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(vm).name(c"main"),
+                vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(pm).name(c"main"),
+            ];
+            let count = draw.targets.iter().map(|t| t.0 + 1).max().unwrap_or(0);
+            let formats: Vec<vk::Format> = (0..count).map(|l| draw.targets.iter().find(|t| t.0 == l).map(|t| format(t.1, 4)).unwrap_or(vk::Format::UNDEFINED)).collect();
+            let blends: Vec<vk::PipelineColorBlendAttachmentState> = formats.iter().map(|_| vk::PipelineColorBlendAttachmentState::default().color_write_mask(vk::ColorComponentFlags::RGBA)).collect();
+            let vi = vk::PipelineVertexInputStateCreateInfo::default();
+            let ia = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
+            let vp = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
+            let rs = vk::PipelineRasterizationStateCreateInfo::default().line_width(1.0).cull_mode(vk::CullModeFlags::NONE).front_face(vk::FrontFace::CLOCKWISE);
+            let ms = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(vk::SampleCountFlags::TYPE_1);
+            let cbs = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blends);
+            let ds = vk::PipelineDepthStencilStateCreateInfo::default().depth_test_enable(draw.depth).depth_write_enable(draw.depth).depth_compare_op(vk::CompareOp::ALWAYS);
+            let dynamic = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
+            let dy = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic);
+            let depth_format = if draw.depth { vk::Format::D32_SFLOAT } else { vk::Format::UNDEFINED };
+            let mut rendering = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats).depth_attachment_format(depth_format);
+            let info = vk::GraphicsPipelineCreateInfo::default()
+                .stages(&stages)
+                .vertex_input_state(&vi)
+                .input_assembly_state(&ia)
+                .viewport_state(&vp)
+                .rasterization_state(&rs)
+                .multisample_state(&ms)
+                .depth_stencil_state(&ds)
+                .color_blend_state(&cbs)
+                .dynamic_state(&dy)
+                .layout(pl)
+                .push_next(&mut rendering);
+            let pipe = d.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None).map_err(|e| format!("{:?}", e.1))?[0];
+
+            let (w, h) = (draw.w, draw.h);
+            let sh = Shape { w, h, d: 1, layers: 1 };
+            let mut targets = vec![];
+            let mut attachments: Vec<vk::RenderingAttachmentInfo> = vec![vk::RenderingAttachmentInfo::default(); count as usize];
+            for &(slot, ty) in &draw.targets {
+                let f = format(ty, 4);
+                let img = d
+                    .create_image(
+                        &vk::ImageCreateInfo::default()
+                            .image_type(vk::ImageType::TYPE_2D)
+                            .format(f)
+                            .extent(vk::Extent3D { width: w, height: h, depth: 1 })
+                            .mip_levels(1)
+                            .array_layers(1)
+                            .samples(vk::SampleCountFlags::TYPE_1)
+                            .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC),
+                        None,
+                    )
+                    .unwrap();
+                let (_, view) = self.memory_and_view(img, vk::ImageViewType::TYPE_2D, f, 1, vk::ImageAspectFlags::COLOR);
+                let clear = match ty {
+                    Ty::F => vk::ClearColorValue { float32: [-12345.0; 4] },
+                    Ty::U => vk::ClearColorValue { uint32: [51966; 4] },
+                    Ty::I => vk::ClearColorValue { int32: [51966; 4] },
+                };
+                attachments[slot as usize] = vk::RenderingAttachmentInfo::default()
+                    .image_view(view)
+                    .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+                    .load_op(vk::AttachmentLoadOp::CLEAR)
+                    .store_op(vk::AttachmentStoreOp::STORE)
+                    .clear_value(vk::ClearValue { color: clear });
+                let out = self.buffer((w * h * 16) as u64, vk::BufferUsageFlags::TRANSFER_DST, None);
+                targets.push((img, out));
+            }
+            let depth = draw.depth.then(|| {
+                let img = d
+                    .create_image(
+                        &vk::ImageCreateInfo::default()
+                            .image_type(vk::ImageType::TYPE_2D)
+                            .format(vk::Format::D32_SFLOAT)
+                            .extent(vk::Extent3D { width: w, height: h, depth: 1 })
+                            .mip_levels(1)
+                            .array_layers(1)
+                            .samples(vk::SampleCountFlags::TYPE_1)
+                            .usage(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC),
+                        None,
+                    )
+                    .unwrap();
+                let (_, view) = self.memory_and_view(img, vk::ImageViewType::TYPE_2D, vk::Format::D32_SFLOAT, 1, vk::ImageAspectFlags::DEPTH);
+                let out = self.buffer((w * h * 4) as u64, vk::BufferUsageFlags::TRANSFER_DST, None);
+                (img, view, out)
+            });
+            let depth_att = depth.as_ref().map(|(_, view, _)| {
+                vk::RenderingAttachmentInfo::default()
+                    .image_view(*view)
+                    .image_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
+                    .load_op(vk::AttachmentLoadOp::CLEAR)
+                    .store_op(vk::AttachmentStoreOp::STORE)
+                    .clear_value(vk::ClearValue { depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 } })
+            });
+
+            let cb = self.begin();
+            self.upload(cb, &b);
+            for (img, _) in &targets {
+                layout(d, cb, *img, vk::ImageAspectFlags::COLOR, vk::ImageLayout::UNDEFINED, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL);
+            }
+            if let Some((img, _, _)) = &depth {
+                layout(d, cb, *img, vk::ImageAspectFlags::DEPTH, vk::ImageLayout::UNDEFINED, vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL);
+            }
+            let area = vk::Rect2D { offset: vk::Offset2D::default(), extent: vk::Extent2D { width: w, height: h } };
+            let mut ri = vk::RenderingInfo::default().render_area(area).layer_count(1).color_attachments(&attachments);
+            if let Some(a) = depth_att.as_ref() {
+                ri = ri.depth_attachment(a);
+            }
+            d.cmd_begin_rendering(cb, &ri);
+            d.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, pipe);
+            d.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, pl, 0, &[b.set], &[]);
+            d.cmd_set_viewport(cb, 0, &[vk::Viewport { x: 0.0, y: h as f32, width: w as f32, height: -(h as f32), min_depth: 0.0, max_depth: 1.0 }]);
+            d.cmd_set_scissor(cb, 0, &[area]);
+            if std::env::var_os("DIFFTEST_NODRAW").is_none() {
+                d.cmd_draw(cb, 3, 1, 0, 0);
+            }
+            d.cmd_end_rendering(cb);
+            for (img, _) in &targets {
+                layout(d, cb, *img, vk::ImageAspectFlags::COLOR, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL, vk::ImageLayout::TRANSFER_SRC_OPTIMAL);
+            }
+            if let Some((img, _, _)) = &depth {
+                layout(d, cb, *img, vk::ImageAspectFlags::DEPTH, vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL, vk::ImageLayout::TRANSFER_SRC_OPTIMAL);
+            }
+            let mut extra: Vec<(vk::Image, &Buf, Shape, vk::ImageAspectFlags)> = targets.iter().map(|(img, out)| (*img, out, sh, vk::ImageAspectFlags::COLOR)).collect();
+            if let Some((img, _, out)) = &depth {
+                extra.push((*img, out, sh, vk::ImageAspectFlags::DEPTH));
+            }
+            let (out, guard) = self.finish(cb, &b, &extra)?;
+            let rts = targets.iter().map(|(_, o)| self.read(o)).collect();
+            let dep = depth.as_ref().map(|(_, _, o)| self.read(o));
+            Ok((out, rts, dep, guard))
+        }
+    }
+}
+
+struct Bound {
+    set_layout: vk::DescriptorSetLayout,
+    set: vk::DescriptorSet,
+    pool: vk::DescriptorPool,
+    readbacks: Vec<Option<(Buf, Option<(vk::Image, Shape)>)>>,
+    uploads: Vec<(Buf, vk::Image, Shape)>,
+    guard: Buf,
+}
+
+fn regs(w: &[u32]) -> String {
+    w[..4 * 16].chunks(4).enumerate().map(|(k, r)| format!("r{k}={:x?}", r)).collect::<Vec<_>>().join(" ")
+}
+
+fn layout(d: &ash::Device, cb: vk::CommandBuffer, img: vk::Image, aspect: vk::ImageAspectFlags, from: vk::ImageLayout, to: vk::ImageLayout) {
+    let b = vk::ImageMemoryBarrier::default()
+        .image(img)
+        .old_layout(from)
+        .new_layout(to)
+        .src_access_mask(vk::AccessFlags::MEMORY_WRITE)
+        .dst_access_mask(vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE)
+        .subresource_range(vk::ImageSubresourceRange::default().aspect_mask(aspect).level_count(1).layer_count(1));
+    unsafe { d.cmd_pipeline_barrier(cb, vk::PipelineStageFlags::ALL_COMMANDS, vk::PipelineStageFlags::ALL_COMMANDS, vk::DependencyFlags::empty(), &[], &[], &[b]) }
 }
 
 fn range(layers: u32) -> vk::ImageSubresourceRange {
