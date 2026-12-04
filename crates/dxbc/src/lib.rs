@@ -3,6 +3,7 @@
 //! the DXBC -> SPIR-V translator, and what `dxbcscan` uses to measure what it must cover.
 
 pub mod decode;
+pub mod patch;
 pub mod sig;
 pub mod spirv;
 

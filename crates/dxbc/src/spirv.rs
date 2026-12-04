@@ -93,6 +93,10 @@ pub struct Translated {
     /// backend's vertex layouts, render target formats and stage linking must match.
     pub inputs: Vec<(u32, Ty)>,
     pub outputs: Vec<(u32, Ty)>,
+    /// How the shader reads each constant: (cb slot, register) -> (components read as
+    /// float, components read as integer), as bit masks. Raw moves count as neither.
+    /// Lets a test fill a constant buffer with values of the kind each word holds.
+    pub constant_types: HashMap<(u32, u32), (u8, u8)>,
 }
 
 #[derive(Clone, Copy)]
@@ -160,6 +164,9 @@ struct Ctx {
     guard: Option<(u32, Word, Word)>,
     /// Loops opened so far, so a guard hit can say which loop ran away.
     loops: u32,
+    constant_types: HashMap<(u32, u32), (u8, u8)>,
+    /// False while an instruction moves bits without a type (mov, movc).
+    typed_reads: bool,
 }
 
 const GLSL_ROUND_EVEN: u32 = 2;
@@ -441,6 +448,13 @@ impl Ctx {
         let raw = self.raw(o)?;
         let u4 = self.vec(Ty::U);
         let s = Self::swizzle_of(o);
+        if self.typed_reads && o.ty == optype::CONSTANT_BUFFER {
+            if let [Index::Imm(slot), Index::Imm(reg)] = o.index[..] {
+                let bits = s.iter().fold(0u8, |m, &k| m | 1 << k);
+                let e = self.constant_types.entry((slot, reg)).or_default();
+                if t == Ty::F { e.0 |= bits } else { e.1 |= bits }
+            }
+        }
         let sw = if s == [0, 1, 2, 3] { raw } else { self.b.vector_shuffle(u4, None, raw, raw, s)? };
         let v = self.bitcast(sw, Ty::U, t, 4)?;
         self.modify(v, o.modifier, t)
@@ -759,6 +773,8 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
         thread_group: [1, 1, 1],
         guard: None,
         loops: 0,
+        constant_types: HashMap::new(),
+        typed_reads: true,
     };
     let mut early_depth = false;
     declare_io(&mut c, &sigs.inputs, &sigs.outputs, &ins)?;
@@ -838,7 +854,8 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
         }
     }
     let (inputs, outputs) = (std::mem::take(&mut c.user_inputs), std::mem::take(&mut c.user_outputs));
-    Ok(Translated { words: c.b.module().assemble(), stage, bindings, thread_group, inputs, outputs })
+    let constant_types = std::mem::take(&mut c.constant_types);
+    Ok(Translated { words: c.b.module().assemble(), stage, bindings, thread_group, inputs, outputs, constant_types })
 }
 
 fn decorate_binding(c: &mut Ctx, var: Word, b: Binding) {
@@ -1495,19 +1512,27 @@ fn emit(c: &mut Ctx, ins: &[Instr], k: usize) -> R<()> {
                 let a = c.src(&o[1], Ty::F)?;
                 c.dst(&o[0], a, Ty::F, sat)?
             } else {
+                c.typed_reads = false;
                 let a = c.src(&o[1], Ty::U)?;
+                c.typed_reads = true;
                 c.dst(&o[0], a, Ty::U, false)?
             }
         }
         55 => {
             let cnd = c.src(&o[1], Ty::U)?;
             let cnd = c.nonzero(cnd, false)?;
-            let (a, bb) = if sat {
+            // Source modifiers on movc are float abs/neg: as integer ops they would turn
+            // -5.0's bits into 0.875's.
+            let float = sat || o[2].modifier != Modifier::None || o[3].modifier != Modifier::None;
+            let (a, bb) = if float {
                 (c.src(&o[2], Ty::F)?, c.src(&o[3], Ty::F)?)
             } else {
-                (c.src(&o[2], Ty::U)?, c.src(&o[3], Ty::U)?)
+                c.typed_reads = false;
+                let x = (c.src(&o[2], Ty::U)?, c.src(&o[3], Ty::U)?);
+                c.typed_reads = true;
+                x
             };
-            let t = if sat { Ty::F } else { Ty::U };
+            let t = if float { Ty::F } else { Ty::U };
             let vt = c.vec(t);
             let r = c.b.select(vt, None, cnd, a, bb)?;
             c.dst(&o[0], r, t, sat)?
@@ -1517,7 +1542,20 @@ fn emit(c: &mut Ctx, ins: &[Instr], k: usize) -> R<()> {
             let a = c.src_n(&o[1], Ty::F, n)?;
             let bb = c.src_n(&o[2], Ty::F, n)?;
             let tf = c.t_f;
-            let d = c.b.dot(tf, None, a, bb)?;
+            // NVIDIA's D3D11 driver runs dp2/dp3/dp4 as a multiply then a chain of fused
+            // multiply-adds; OpDot rounds differently, which hash-style noise shaders
+            // (frc of large dot products) turn into visibly different values.
+            let d = {
+                let mut acc = None;
+                for k in 0..n {
+                    let (x, y) = if n == 1 { (a, bb) } else { (c.b.composite_extract(tf, None, a, [k])?, c.b.composite_extract(tf, None, bb, [k])?) };
+                    acc = Some(match acc {
+                        None => c.b.f_mul(tf, None, x, y)?,
+                        Some(s) => c.b.ext_inst(tf, None, c.glsl, 50, [Op::IdRef(x), Op::IdRef(y), Op::IdRef(s)])?,
+                    });
+                }
+                acc.unwrap()
+            };
             let r = c.b.composite_construct(f4, None, [d, d, d, d])?;
             c.dst(&o[0], r, Ty::F, sat)?
         }

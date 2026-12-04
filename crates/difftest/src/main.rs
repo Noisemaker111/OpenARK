@@ -126,7 +126,16 @@ fn resources(t: &Translated, small: bool, seed: u64, mode: Inputs) -> Vec<Resour
                         return one_value;
                     }
                     let ty = if b.kind == BindingKind::UniformBuffer {
-                        if k % 2 == 0 && mode == Inputs::Mixed { Ty::F } else { Ty::U }
+                        // Each word gets the kind of value the shader reads it as; words
+                        // read both ways or only moved alternate.
+                        let (f, i) = t.constant_types.get(&(b.slot, k as u32 / 4)).copied().unwrap_or_default();
+                        let bit = 1u8 << (k % 4);
+                        let float = match (f & bit != 0, i & bit != 0) {
+                            (true, false) => true,
+                            (false, true) => false,
+                            _ => k % 2 == 0,
+                        };
+                        if float && mode == Inputs::Mixed { Ty::F } else { Ty::U }
                     } else {
                         b.ty
                     };
@@ -201,6 +210,10 @@ fn compare_stable(name: &str, what: &str, dx: &[u32], dx_again: Option<&[u32]>, 
     let first = compare(&a, &b, ty, &mut t);
     if let Some((i, x, y)) = first {
         eprintln!("{name}: {what} word {i}: d3d11 {x:#010x} vulkan {y:#010x} ({} differ)", t.differ);
+        if std::env::var_os("DIFFTEST_SHOW").is_some() {
+            let at = i / 4 * 4;
+            eprintln!("  d3d11  {:x?}\n  vulkan {:x?}", &dx[at..(at + 8).min(dx.len())], &vk[at..(at + 8).min(vk.len())]);
+        }
     }
     total.add(&t);
     first.is_none()
@@ -252,10 +265,13 @@ fn feeder_hlsl(inputs: &[Element], seed: u64) -> String {
             .map(|_| {
                 let r = rng.next();
                 if ty == "float" {
-                    let base = (r % 8) as f32;
-                    let kx = ((r >> 8) % 17) as f32 / 4.0 - 2.0;
-                    let ky = ((r >> 16) % 17) as f32 / 4.0 - 2.0;
-                    format!("{base:.2} + {kx:.2} * p.x + {ky:.2} * p.y")
+                    // Off-grid values: pixel centres sit on a 1/16 grid, so round
+                    // coefficients would put texture coordinates exactly on texel edges,
+                    // where the last bit of interpolation picks the texel.
+                    let base = (r % 800) as f32 / 100.0 + 0.003_17;
+                    let kx = ((r >> 8) % 400) as f32 / 100.0 - 2.0 + 0.000_71;
+                    let ky = ((r >> 16) % 400) as f32 / 100.0 - 2.0 + 0.000_53;
+                    format!("{base:.5} + {kx:.5} * p.x + {ky:.5} * p.y")
                 } else {
                     format!("{}", r % 16)
                 }
@@ -424,6 +440,7 @@ fn main() {
     let mut probe: Option<usize> = None;
     let mut stage: Option<usize> = None;
     let mut show_feeder = false;
+    let mut cut: Option<(usize, u32)> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -431,6 +448,14 @@ fn main() {
             "--only" => only = args.next(),
             "--stage" => stage = args.next().map(|s| if s == "ps" { 0 } else { 5 }),
             "--feeder" => show_feeder = true,
+            // `--cut 70:2`: stop each shader after instruction 70 and output r2 to o0
+            // on both APIs, to find the first instruction where they disagree.
+            "--cut" => {
+                cut = args.next().and_then(|v| {
+                    let (k, r) = v.split_once(':')?;
+                    Some((k.parse().ok()?, r.parse().ok()?))
+                })
+            }
             _ => files(Path::new(&a), &mut paths),
         }
     }
@@ -459,6 +484,14 @@ fn main() {
             if only.as_ref().is_some_and(|o| *o != name) {
                 continue;
             }
+            let cut_blob;
+            let blob = match cut {
+                Some((k, r)) => {
+                    cut_blob = dxbc::patch::cut(blob, k, r).expect("cut point past the end");
+                    &cut_blob[..]
+                }
+                None => blob,
+            };
             if show_feeder && prog.stage == 0 {
                 println!("{}", feeder_hlsl(&sig::read(blob).inputs, fnv(blob)));
             }
