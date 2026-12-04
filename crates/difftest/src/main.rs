@@ -4,8 +4,8 @@
 //! translation computes what the game's shader computes, not just that it compiles.
 //!
 //! Compute shaders run one thread group. Pixel shaders draw one full-screen triangle
-//! from a feeder vertex shader that is written in HLSL to match the pixel shader's
-//! inputs; D3D11 runs it as compiled and Vulkan runs our translation of it.
+//! from a feeder vertex shader assembled to match the pixel shader's inputs; D3D11
+//! runs it as DXBC and Vulkan runs our translation of it.
 //!
 //! Inputs are deterministic noise. Shaders with loops get only small integers (0-15)
 //! so loop bounds stay small, and their Vulkan run has a loop guard: if any loop runs
@@ -234,69 +234,79 @@ fn rasterizer_made(e: &Element) -> bool {
     matches!(e.system_value, sig::sv::IS_FRONT_FACE | sig::sv::SAMPLE_INDEX | sig::sv::PRIMITIVE_ID | sig::sv::COVERAGE | sig::sv::RENDER_TARGET_ARRAY_INDEX | sig::sv::VIEWPORT_ARRAY_INDEX)
 }
 
-/// HLSL for a vertex shader whose outputs line up register for register with the
-/// pixel shader's inputs: elements declared in the pixel shader's own order and width
-/// pack the same way. Floats vary linearly across the screen (so derivatives and
-/// interpolation are exercised); integers are constant per triangle.
-fn feeder_hlsl(inputs: &[Element], seed: u64) -> String {
+/// Assembles the feeder vertex shader as DXBC: its output signature is the pixel
+/// shader's input signature copied element for element (same names, registers and
+/// masks, so the two link by construction), plus SV_Position if the pixel shader does
+/// not read it. Floats vary linearly across the screen (so interpolation and
+/// derivatives are exercised) at off-grid values; integers are constant per triangle.
+fn feeder(inputs: &[Element], seed: u64) -> Vec<u8> {
+    const TEMP: u32 = 0;
+    const INPUT: u32 = 1;
+    const OUTPUT: u32 = 2;
+    let masked = |ty: u32, reg: u32, mask: u8| [2 | (mask as u32) << 4 | ty << 12 | 1 << 20, reg];
+    let swz = |ty: u32, reg: u32, s: [u32; 4]| [2 | 1 << 2 | (s[0] | s[1] << 2 | s[2] << 4 | s[3] << 6) << 4 | ty << 12 | 1 << 20, reg];
+    let imm = |v: [u32; 4]| [2 | 4 << 12, v[0], v[1], v[2], v[3]];
+    let ins = |op: u32, parts: &[&[u32]]| -> Vec<u32> {
+        let body: Vec<u32> = parts.concat();
+        let mut v = vec![op | ((body.len() as u32 + 1) << 24)];
+        v.extend(body);
+        v
+    };
+    let f = |x: f32| x.to_bits();
     let mut rng = Rng(seed | 1);
-    let mut fields = String::new();
-    let mut body = String::new();
-    let mut has_pos = false;
-    for (k, e) in inputs.iter().enumerate() {
-        if rasterizer_made(e) {
-            continue;
+    let mut outs: Vec<Element> = inputs.iter().filter(|e| !rasterizer_made(e)).cloned().collect();
+    if !outs.iter().any(|e| e.system_value == sig::sv::POSITION) {
+        let reg = outs.iter().map(|e| e.register + 1).max().unwrap_or(0);
+        outs.push(Element { name: "SV_Position".into(), index: 0, system_value: sig::sv::POSITION, component_type: 3, register: reg, mask: 0xf, stream: 0 });
+    }
+    let mut code = vec![];
+    code.extend(ins(0x60, &[&masked(INPUT, 0, 1), &[sig::sv::VERTEX_ID]])); // dcl_input_sgv v0.x, vertex_id
+    for e in &outs {
+        if e.system_value == 0 {
+            code.extend(ins(0x65, &[&masked(OUTPUT, e.register, e.mask)]));
+        } else {
+            code.extend(ins(0x67, &[&masked(OUTPUT, e.register, e.mask), &[e.system_value]]));
         }
-        let lo = e.mask.trailing_zeros();
-        let hi = 8 - e.mask.leading_zeros();
-        let n = hi - lo;
+    }
+    code.extend(ins(0x68, &[&[2]])); // dcl_temps 2
+    // p = (id == 1 ? 3 : -1, id == 2 ? 3 : -1): one triangle covering the screen.
+    code.extend(ins(0x20, &[&masked(TEMP, 0, 3), &swz(INPUT, 0, [0; 4]), &imm([1, 2, 0, 0])]));
+    code.extend(ins(0x37, &[&masked(TEMP, 0, 3), &swz(TEMP, 0, [0, 1, 0, 0]), &imm([f(3.0); 4]), &imm([f(-1.0); 4])]));
+    for e in &outs {
+        let o = masked(OUTPUT, e.register, e.mask);
         if e.system_value == sig::sv::POSITION {
-            has_pos = true;
-            fields += &format!("  float4 f{k} : SV_Position;\n");
-            body += &format!("  o.f{k} = float4(p, 0.5, 1);\n");
-            continue;
-        }
-        let ty = match e.component_type {
-            1 => "uint",
-            2 => "int",
-            _ => "float",
-        };
-        let parts: Vec<String> = (0..n)
-            .map(|_| {
+            code.extend(ins(0x36, &[&masked(OUTPUT, e.register, 3), &swz(TEMP, 0, [0, 1, 0, 1])]));
+            code.extend(ins(0x36, &[&masked(OUTPUT, e.register, 0xc), &imm([0, 0, f(0.5), f(1.0)])]));
+        } else if e.component_type == 3 {
+            let mut base = [0; 4];
+            let mut kx = [0; 4];
+            let mut ky = [0; 4];
+            for k in 0..4 {
                 let r = rng.next();
-                if ty == "float" {
-                    // Off-grid values: pixel centres sit on a 1/16 grid, so round
-                    // coefficients would put texture coordinates exactly on texel edges,
-                    // where the last bit of interpolation picks the texel.
-                    let base = (r % 800) as f32 / 100.0 + 0.003_17;
-                    let kx = ((r >> 8) % 400) as f32 / 100.0 - 2.0 + 0.000_71;
-                    let ky = ((r >> 16) % 400) as f32 / 100.0 - 2.0 + 0.000_53;
-                    format!("{base:.5} + {kx:.5} * p.x + {ky:.5} * p.y")
-                } else {
-                    format!("{}", r % 16)
-                }
-            })
-            .collect();
-        let sem = if e.system_value == 0 { format!("{}{}", e.name, e.index) } else { e.name.clone() };
-        let t = if n == 1 { ty.to_string() } else { format!("{ty}{n}") };
-        fields += &format!("  {t} f{k} : {sem};\n");
-        body += &format!("  o.f{k} = {t}({});\n", parts.join(", "));
+                // Pixel centres sit on a 1/16 grid; round coefficients would put texture
+                // coordinates exactly on texel edges, where the last bit of
+                // interpolation picks the texel.
+                base[k] = f((r % 800) as f32 / 100.0 + 0.003_17);
+                kx[k] = f(((r >> 8) % 400) as f32 / 100.0 - 2.0 + 0.000_71);
+                ky[k] = f(((r >> 16) % 400) as f32 / 100.0 - 2.0 + 0.000_53);
+            }
+            code.extend(ins(0x32, &[&masked(TEMP, 1, 0xf), &swz(TEMP, 0, [0; 4]), &imm(kx), &imm(base)]));
+            code.extend(ins(0x32, &[&o, &swz(TEMP, 0, [1; 4]), &imm(ky), &swz(TEMP, 1, [0, 1, 2, 3])]));
+        } else {
+            let v = [0u32; 4].map(|_| rng.next() % 16);
+            code.extend(ins(0x36, &[&o, &imm(v)]));
+        }
     }
-    if !has_pos {
-        fields += "  float4 pos : SV_Position;\n";
-        body += "  o.pos = float4(p, 0.5, 1);\n";
-    }
-    format!(
-        "struct O {{\n{fields}}};\nO main(uint id : SV_VertexID) {{\n  float2 p = float2(id == 1 ? 3.0 : -1.0, id == 2 ? 3.0 : -1.0);\n  O o;\n{body}  return o;\n}}\n"
-    )
-}
-
-/// Every pixel shader input the feeder must supply sits in the feeder's outputs at the
-/// same register with the same semantic.
-fn linked(ps_inputs: &[Element], vs_outputs: &[Element]) -> bool {
-    ps_inputs.iter().filter(|e| !rasterizer_made(e)).all(|e| {
-        vs_outputs.iter().any(|o| o.register == e.register && o.name.eq_ignore_ascii_case(&e.name) && o.index == e.index && o.mask & e.mask == e.mask)
-    })
+    code.push(0x3e | 1 << 24); // ret
+    let mut shex = vec![0x0001_0050u32, code.len() as u32 + 2];
+    shex.extend(code);
+    let vid = Element { name: "SV_VertexID".into(), index: 0, system_value: sig::sv::VERTEX_ID, component_type: 1, register: 0, mask: 1, stream: 0 };
+    let out_rw: Vec<(Element, u8)> = outs.into_iter().map(|e| (e, 0)).collect();
+    dxbc::patch::build(&[
+        (*b"ISGN", sig::write(&[(vid, 1)])),
+        (*b"OSGN", sig::write(&out_rw)),
+        (*b"SHEX", shex.iter().flat_map(|w| w.to_le_bytes()).collect()),
+    ])
 }
 
 struct Ctx<'a> {
@@ -380,11 +390,7 @@ fn check_compute(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops
 
 fn check_pixel(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: bool) -> Result<&'static str, String> {
     let sigs = sig::read(blob);
-    let hlsl = feeder_hlsl(&sigs.inputs, fnv(blob));
-    let vs_blob = dx::compile(&hlsl, "vs_5_0").map_err(|e| format!("harness gap: feeder compile: {e}"))?;
-    if !linked(&sigs.inputs, &sig::read(&vs_blob).outputs) {
-        return Err("harness gap: feeder outputs do not line up".into());
-    }
+    let vs_blob = feeder(&sigs.inputs, fnv(blob));
     let vs = dxbc::spirv::translate(&vs_blob).map_err(|e| format!("feeder translate: {}", e.0))?;
     let draw = Draw {
         w: 16,
@@ -434,7 +440,7 @@ fn fnv(blob: &[u8]) -> u64 {
 
 fn main() {
     // `--only <hash>` runs one shader: the smallest run that reproduces a problem.
-    // `--stage ps|cs` limits the run to one kind. `--feeder` prints the feeder HLSL.
+    // `--stage ps|cs` limits the run to one kind. `--feeder` writes the feeder vertex shader to <hash>.feeder.dxbc.
     let mut paths = vec![];
     let mut only: Option<String> = None;
     let mut probe: Option<usize> = None;
@@ -493,7 +499,7 @@ fn main() {
                 None => blob,
             };
             if show_feeder && prog.stage == 0 {
-                println!("{}", feeder_hlsl(&sig::read(blob).inputs, fnv(blob)));
+                std::fs::write(format!("{name}.feeder.dxbc"), feeder(&sig::read(blob).inputs, fnv(blob))).unwrap();
             }
             let has_loops = prog.instructions().any(|i| i.opcode == 48);
             let opts = dxbc::spirv::Options { loop_guard: Some(LOOP_BUDGET), probe: c.probe };

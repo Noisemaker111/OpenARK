@@ -89,3 +89,29 @@ pub fn read(container: &[u8]) -> Signatures {
         .unwrap_or_default();
     Signatures { inputs, outputs }
 }
+
+/// Writes an ISGN/OSGN chunk body. `rw` per element: for inputs the components the
+/// shader reads, for outputs the components it never writes.
+pub fn write(elements: &[(Element, u8)]) -> Vec<u8> {
+    let mut head = vec![];
+    head.extend((elements.len() as u32).to_le_bytes());
+    head.extend(8u32.to_le_bytes());
+    let mut names: Vec<u8> = vec![];
+    let names_at = 8 + 24 * elements.len();
+    let mut rows = vec![];
+    for (e, rw) in elements {
+        let off = (names_at + names.len()) as u32;
+        names.extend(e.name.as_bytes());
+        names.push(0);
+        rows.extend(off.to_le_bytes());
+        rows.extend(e.index.to_le_bytes());
+        rows.extend(e.system_value.to_le_bytes());
+        rows.extend(e.component_type.to_le_bytes());
+        rows.extend(e.register.to_le_bytes());
+        rows.extend([e.mask, *rw, 0, 0]);
+    }
+    while names.len() % 4 != 0 {
+        names.push(0xab);
+    }
+    [head, rows, names].concat()
+}

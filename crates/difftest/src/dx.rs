@@ -3,11 +3,9 @@
 use crate::{Draw, Resource};
 use dxbc::spirv::{BindingKind, Ty};
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
-use windows::core::PCSTR;
 
 pub struct Dx {
     dev: ID3D11Device,
@@ -45,37 +43,6 @@ enum Out {
 struct Bound {
     out: Out,
     uav: Option<ID3D11UnorderedAccessView>,
-}
-
-/// Compiles HLSL with the system's d3dcompiler_47 (used only for the harness's own
-/// feeder shaders, never for the game's).
-pub fn compile(src: &str, target: &str) -> Result<Vec<u8>, String> {
-    unsafe {
-        let mut code = None;
-        let mut errors = None;
-        let target = format!("{target}\0");
-        let r = D3DCompile(
-            src.as_ptr() as _,
-            src.len(),
-            PCSTR::null(),
-            None,
-            None,
-            PCSTR(c"main".as_ptr() as _),
-            PCSTR(target.as_ptr()),
-            0,
-            0,
-            &mut code,
-            Some(&mut errors),
-        );
-        if let Err(e) = r {
-            let msg = errors
-                .map(|b: ID3DBlob| String::from_utf8_lossy(std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize())).into_owned())
-                .unwrap_or_default();
-            return Err(format!("{e} {msg}"));
-        }
-        let b = code.unwrap();
-        Ok(std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize()).to_vec())
-    }
 }
 
 impl Dx {
