@@ -1,4 +1,4 @@
-//! `enginecheck <ARK dir> [max]`: has the game's own code read our converted shaders.
+//! `enginecheck <ARK dir> [max] [files or folders...]`: has the game's own code read our converted shaders.
 //!
 //! Maps ShooterGame.exe into this process as a library (nothing of the game runs: an
 //! exe loaded this way gets no entry-point call), then for each shader code array in
@@ -104,9 +104,16 @@ fn main() {
     let read_header: unsafe extern "system" fn(*mut u8, *mut u8) -> *mut u8 = unsafe { std::mem::transmute(at(READ_HEADER)) };
     let read_u32s: unsafe extern "system" fn(*mut u8, *mut Array<u32>) -> *mut u8 = unsafe { std::mem::transmute(at(READ_U32S)) };
 
-    let cache = std::fs::read(game.join(r"Engine\GlobalShaderCache-PCD3D_SM5.bin")).expect("global shader cache");
+    // Shaders from the given files and folders, or the global shader cache.
+    let sources: Vec<std::path::PathBuf> = if a.len() > 3 { a[3..].iter().map(Into::into).collect() } else { vec![game.join(r"Engine\GlobalShaderCache-PCD3D_SM5.bin")] };
     let (mut n, mut ok) = (0, 0);
-    for code in dxbc::unreal::code_arrays(&cache).into_iter().take(max) {
+    let mut seen = std::collections::HashSet::new();
+    let all = dxbc::files(&sources).into_iter().filter_map(|f| std::fs::read(f).ok());
+    for d in all {
+    for code in dxbc::unreal::code_arrays(&d) {
+        if n >= max || !seen.insert(dxbc::hash(code)) {
+            continue;
+        }
         n += 1;
         let conv = match dxbc::unreal::convert(code, "enginecheck") {
             Ok(c) => c,
@@ -151,6 +158,7 @@ fn main() {
                 conv.translated.words.len()
             );
         }
+    }
     }
     println!("{ok} of {n} converted shaders read back by the game's own code");
 }

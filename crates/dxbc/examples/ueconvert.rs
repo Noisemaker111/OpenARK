@@ -1,4 +1,4 @@
-//! `ueconvert <file>...`: finds each Unreal D3D11 shader code array in cooked files
+//! `ueconvert <file or folder>...`: finds each Unreal D3D11 shader code array in cooked files
 //! (global shader cache, .uasset shader maps), converts it to Unreal Vulkan shader code
 //! and checks the result: the header reads back, every binding the engine will patch has
 //! its decoration where the header says, and every register the parameter calls can
@@ -11,8 +11,8 @@ fn main() {
     let (mut found, mut ok, mut resources, mut packed) = (0usize, 0usize, 0usize, 0usize);
     let mut fails: BTreeMap<String, (usize, String)> = BTreeMap::new();
     let mut seen = std::collections::HashSet::new();
-    for f in &files {
-        let d = std::fs::read(f).expect("read");
+    for f in dxbc::files(&files) {
+        let Ok(d) = std::fs::read(&f) else { continue };
         for code in unreal::code_arrays(&d) {
             if !seen.insert(dxbc::hash(code)) {
                 continue;
