@@ -158,3 +158,24 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
     }
     1
 }
+
+// The other two entry points DXVK also exports. Overlays (Steam, Discord) look them up
+// on whatever "d3d11.dll" is loaded, which in the game is this one.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn D3D11CoreCreateDevice(
+    factory: *mut c_void, adapter: *mut c_void, flags: u32, levels: *const i32, n: u32, dev: *mut *mut c_void,
+) -> i32 {
+    type F = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *const i32, u32, *mut *mut c_void) -> i32;
+    unsafe { real::<F>("D3D11CoreCreateDevice")(factory, adapter, flags, levels, n, dev) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn D3D11On12CreateDevice(
+    d3d12: *mut c_void, flags: u32, levels: *const i32, n: u32, queues: *const *mut c_void, nq: u32, node: u32,
+    dev: *mut *mut c_void, ctx: *mut *mut c_void, got: *mut i32,
+) -> i32 {
+    type F = unsafe extern "system" fn(
+        *mut c_void, u32, *const i32, u32, *const *mut c_void, u32, u32, *mut *mut c_void, *mut *mut c_void, *mut i32,
+    ) -> i32;
+    unsafe { real::<F>("D3D11On12CreateDevice")(d3d12, flags, levels, n, queues, nq, node, dev, ctx, got) }
+}

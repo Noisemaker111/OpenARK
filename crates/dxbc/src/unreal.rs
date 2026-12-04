@@ -79,6 +79,32 @@ pub fn parse_d3d11(code: &[u8]) -> Option<D3D11Code<'_>> {
     })
 }
 
+/// Every Unreal D3D11 shader code array in a cooked file (global shader cache, .uasset
+/// shader maps): its length field (an i32, or an i64 in the global shader cache) ends
+/// right after the DXBC container and the one-byte `$Globals` flag.
+pub fn code_arrays(d: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(p) = d[at..].windows(4).position(|w| w == b"DXBC").map(|p| p + at) {
+        at = p + 4;
+        let Some(len) = crate::container_len(&d[p..]) else { continue };
+        let end = p + len + 1;
+        let start = (p.saturating_sub(8192)..=p.saturating_sub(20)).rev().find(|&q| {
+            [4usize, 8].iter().any(|&k| {
+                q >= k
+                    && end <= d.len()
+                    && u32::from_le_bytes(d[q - k..q - k + 4].try_into().unwrap()) as usize == end - q
+                    && parse_d3d11(&d[q..end]).is_some()
+            })
+        });
+        if let Some(q) = start {
+            out.push(&d[q..end]);
+            at = end;
+        }
+    }
+    out
+}
+
 /// Resources a uniform buffer carries, from one resource table map: (resource index in
 /// the buffer's layout, register it is bound to).
 fn table_entries(map: &[u32], ub: u32) -> Vec<(u16, u32)> {

@@ -13,24 +13,7 @@ fn main() {
     let mut seen = std::collections::HashSet::new();
     for f in &files {
         let d = std::fs::read(f).expect("read");
-        let mut at = 0;
-        while let Some(p) = d[at..].windows(4).position(|w| w == b"DXBC").map(|p| p + at) {
-            at = p + 4;
-            // The code array starts somewhere before its DXBC: its i32 length, then the
-            // resource table. Accept the start whose length ends right after the
-            // container plus the one-byte globals flag.
-            let Some(len) = dxbc::container_len(&d[p..]) else { continue };
-            let start = (p.saturating_sub(8192)..=p.saturating_sub(20)).rev().find(|&q| {
-                // The length is an i32, or (in the global shader cache) an i64.
-                [4usize, 8].iter().any(|&k| {
-                    q >= k && {
-                        let n = u32::from_le_bytes(d[q - k..q - k + 4].try_into().unwrap()) as usize;
-                        q + n == p + len + 1 && unreal::parse_d3d11(&d[q..q + n]).is_some()
-                    }
-                })
-            });
-            let Some(q) = start else { continue };
-            let code = &d[q..p + len + 1];
+        for code in unreal::code_arrays(&d) {
             if !seen.insert(dxbc::hash(code)) {
                 continue;
             }
@@ -45,7 +28,7 @@ fn main() {
                 }
                 Err(e) => {
                     let e2: String = e.chars().take(80).collect();
-                    let x = fails.entry(e2).or_insert((0, format!("{:016x}", dxbc::hash(&d[p..p + len]))));
+                    let x = fails.entry(e2).or_insert((0, format!("{:016x}", unreal::parse_d3d11(code).map(|c| dxbc::hash(c.dxbc)).unwrap_or(0))));
                     x.0 += 1;
                 }
             }

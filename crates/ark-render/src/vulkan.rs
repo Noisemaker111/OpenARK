@@ -55,6 +55,13 @@ unsafe fn in_place(vt: usize, len: usize) -> Option<Swapped> {
 }
 
 pub fn install() {
+    // Addresses come from ShooterGame.pdb, so they only mean anything inside that exe.
+    let mut buf = [0u16; 1024];
+    let n = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
+    if !String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase().ends_with("shootergame.exe") {
+        crate::log("vulkan: not inside ShooterGame.exe, nothing patched");
+        return;
+    }
     let Some(s) = crate::symbols() else { return };
     let base = crate::exe_base();
     let at = |name: &str| s.rva(name).map(|r| base + r as usize);
