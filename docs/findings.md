@@ -1,0 +1,107 @@
+# What makes ARK slow: findings from the shipped binaries
+
+Everything here was read from `ShooterGame.exe` / `ShooterGameServer.exe` and their PDBs
+(build 21291776, Steam, December 2026) without running the game: public symbols (211k
+client, 204k server), class layouts from the PDB type stream, every call site that reads
+a command-line switch, writes to engine globals, and disassembly of the functions that
+decide threading. Each finding says how it was found so it can be re-checked after a
+patch. What players report comes last and is marked as reported, not proven.
+
+## Client
+
+**Bases cost draws, one structure at a time.** Neither exe has any instanced, merged or
+batched structure type: every `APrimalStructure` is its own actor with its own static
+mesh component, so every wall and foundation is at least one draw per pass (base pass,
+depth, each shadow cascade). Found by searching all symbols for instancing, merging and
+proxy types on structures; the only instancing is foliage
+(`UHierarchicalInstancedStaticMeshComponent`) and generic instanced meshes.
+
+**The D3D11 renderer is already multi-threaded.** `FD3D11DynamicRHI`'s constructor sets
+`GRHISupportsRHIThread = 1` and `GRHISupportsParallelRHIExecute = 1`;
+`FEngineLoop::PreInit` turns the RHI thread on unless `-norhithread`. Parallel rendering
+cvars exist (`r.ParallelInitViews`, `r.ParallelShadows`, `r.RHICmdUseParallelAlgorithms`).
+So Vulkan does not add render threads; what it can lower is the driver's CPU cost per
+draw, which matters exactly where draws pile up (bases). Found from writes to those
+globals and the `PreInit` disassembly.
+
+**Single-player runs the server on the game thread.** Single-player is a listen server
+in the same process (`?listen`), so creature AI, movement, structures and Blueprints share
+the game thread with the client's own work. Physics already runs in parallel
+(`UEngine::Init` sets `GIsExtendedParellelPhysics` and `GIsUsingSimplifiedPhysicsGraph`).
+
+**The engine predates Unreal's later scaling work.** No GC clusters (`FUObjectCluster`),
+no `ReplicationGraph`, no network object list, no `USignificanceManager`, no HLOD
+actors. Garbage collection walks every object; there are few knobs
+(`gc.MinDesiredObjectsPerSubTask` is the only `gc.` cvar).
+
+**Settings that only touch far-away creatures** (no visible change up close), applied in
+`UShooterGameUserSettings::ApplySettings`: `bUseSimpleDistanceMovement`,
+`bAllowAnimationStaggering`, `bLowQualityAnimations`.
+
+**Per-object constants are visible to the renderer.** Every uniform buffer carries its
+layout (`FRHIUniformBuffer::Layout`, whose `Name` tells the per-object "Primitive"
+buffer apart; `FPrimitiveUniformShaderParameters` is 272 bytes with `LocalToWorld`
+first). On the Vulkan renderer the buffers keep their bytes on the CPU
+(`FVulkanUniformBuffer::ConstantData`). That makes instancing possible inside the
+renderer: a run of draws that differ only in Primitive can become one instanced draw.
+
+## Launch switches
+
+The full lists of switches each exe reads, with the function that reads each, are in
+[switches-client.txt](switches-client.txt) (279) and [switches-server.txt](switches-server.txt)
+(298). Found by finding every call to `FParse::Param` / `FParse::Value` and the string
+passed to it.
+
+- `-useallavailablecores` and `-high`, the most repeated fps tips, are read by neither
+  exe. The `USEALLAVAILABLECORES` string sits next to the shader compiler and no code
+  loads its address.
+- `-usehyperthreading` is real: `FWindowsPlatformMisc::NumberOfCores` then returns logical
+  processors instead of physical cores, which sizes the engine's worker threads.
+- `-sm4` / `-dx10` (older shader model) and `-nomansky` (simpler sky) trade picture for speed.
+- `-structurememopts` sets `GStructureMemOpts`; `-lowmemory` sets `GLowMemoryMode`;
+  `-nogpuparticles`, `-notexturestreaming`, `-noblockloads` exist; effects to be measured.
+- `-vulkan` picks the engine's Vulkan renderer (unusable without this mod: ARK cooked
+  only D3D11 shaders). `-savevulkanpsocacheonexit` keeps its pipeline cache.
+
+## Server
+
+**Replication is already parallel per player.** `UNetDriver::TickFlush` calls
+`ServerReplicateActorsParallel`, which dispatches one `FParallelNetConnectionTask` per
+connection. The usual "the server uses one core" is only true of the simulation and the
+save. Found from the vtables (`ServerReplicateActors` at +0x260, the parallel one at
++0x268, called when the driver is a server) and the function's calls.
+
+**Tick rate and the empty-server switch.** `UGameEngine::GetMaxTickRate` takes the net
+driver's tick rate clamped to 10–120 Hz (`NetServerMaxTickRate` in Engine.ini). If the
+server was started with `-nitradotest2` (sets `GAllowDedicatedServerToLowerMaxFPSWhenNoneConnected`
+in `FEngineLoop::PreInit`) and no client is connected, it returns 3 Hz instead. Found
+in the disassembly of both functions.
+
+**The server ships a profiler.** `-profileserver` (`FServerProfiler::StartFrame`) writes
+`PerfReports/*.perfreport`: time per tick group and "SPIKE FRAME" dumps.
+
+**Other server switches worth measuring:** `-nodormancythrottling`, `-UseStructureStasisGrid`
+(`GUseStructureStasisGrid`, read in `AShooterGameMode::InitGame`), `-StasisKeepControllers`,
+`-PreventHibernation`, `-NoDinos`, `-structurememopts`, `-UseDynamicConfig`.
+
+**Stasis is the existing big saving.** Actors away from players are put into stasis
+(not ticked): `AActor::bStasised`, a stasis grid, per-class opt-outs (`bPreventStasis`),
+and scaling of the creature stasis range with player count
+(`GNPCNetworkStasisRange*`). Creatures or structures that opt out of stasis cost every tick.
+
+**Admin commands run through RCON with a cheat manager.** `RCONClientConnection` holds a
+`UShooterCheatManager` and calls its `ProcessConsoleExec` (vtable +0x1F8), so every admin
+command works over RCON; the benchmark uses that path on the server.
+
+## What players report (not proven here)
+
+- Steam, last 300 English negative reviews of ASE (Sep–Dec 2026): 26 (9%) name fps,
+  lag or optimisation; 44 (15%) bugs or crashes; 62 (21%) either. ASE 80% positive of
+  257k reviews; Ascended (the UE5 remaster) 60% of 61k.
+- Fps falls with base size: "3 story metal building and my fps tanked from 80 to 20"
+  (r/ARK, 2023); near a base "none of my CPU cores is at 100%, the graphics card is bored
+  with 10% load" (survivetheark forums, 2020). Both fit a single busy game thread.
+- Server hosts point at structures, tames, turrets and saves, and fix them with limits
+  and cleanup (DinoCountMultiplier, turret limits, cryopods, Structures Plus). The
+  AsaApi "PerformaceGC" plugin for Ascended tunes GC and structure network rates from a
+  server plugin, the same hooking method this project uses.

@@ -1,0 +1,71 @@
+# The benchmark
+
+A benchmark run is one command and needs nobody at the keyboard:
+
+```
+tools\bench\run.ps1 <script> [-Renderer both|d3d11|vulkan] [-Server] [-Extra "<switches>"] [-Map TheIsland]
+```
+
+`run.ps1` refuses to start while another game or ARK is running (`-Force` overrides),
+builds the DLL (`-NoBuild` skips), copies it and the script (`tools/bench/<script>.txt`,
+or any path) next to the exe as `d3d11.dll` and `ark-bench.txt`, and starts:
+
+- client: `ShooterGame.exe <Map>?listen -arkbench -nosplash [-vulkan -savevulkanpsocacheonexit] <Extra>`,
+  once per renderer;
+- server (`-Server`): `ShooterGameServer.exe <Map>?listen?SessionName=...?ServerPassword=<random>?ServerAdminPassword=<random>?RCONEnabled=True?RCONPort=32330 -server -log -NoBattlEye -AltSaveDirectoryName=ArkBench -arkbench <Extra>`.
+
+While it runs, the script's progress lines from `ark-render.log` are echoed. When the
+script quits the game (or after `-TimeoutMinutes`, default 20), the results, logs and
+the engine's own log are copied to `target\bench\<time>-<script>\<run>\`, the DLL and
+script are removed from the game folder, and a table of results is printed.
+
+The client's first run on a fresh install stops at character creation (`waiting on step
+N: WaitPawn` in the log): create a character once and later runs go straight in. The
+first Vulkan run builds the engine's pipeline cache; compare the second.
+
+## Scripts
+
+| Script | What it measures |
+| --- | --- |
+| `spawn-point` | 60 s where the player stands, at noon; logs the position (`where`) for pinning later scripts. |
+| `base` | Fps as a base grows: 0, 500, 1,500, 3,000 metal floors and walls spawned 30 m ahead. Cleans up. |
+| `tames` | Fps as tamed creatures pile up: 0, 50, 150, 300 dodos and rexes. Cleans up. |
+| `server-idle` | An empty dedicated server for 120 s. |
+| `server-save` | A world save on the dedicated server, sent over RCON. |
+
+Format (parsed by `crates/ark-render/src/bench_script.rs`; `benchcheck` parses every
+script offline):
+
+| Step | Meaning |
+| --- | --- |
+| `wait-world` | Until a map is loaded and ticking. Client and server. |
+| `wait-controller`, `wait-pawn` | Until the local player exists / is in the world. Client only (skipped on the server). |
+| `wait <s>` | Real seconds. |
+| `cmd <command>` | A console command: typed by the local player on the client, sent over the server's own RCON as admin on the server. Every cheat and admin command works. |
+| `look <pitch> <yaw>`, `where` | Set the camera; log position and view. Client only. |
+| `measure <name> <s>` | Record for that long. Same as `begin <name>`, `wait <s>`, `end`. |
+| `begin <name>` ... `end` | Record everything between, so commands can run inside a recording. |
+| `quit` | Close the game or server. |
+
+## What a recording holds
+
+Appended to `ark-bench-results.txt`, one block per recording, ending in a `result` line
+of `key=value` pairs that `run.ps1` turns into the table.
+
+| Field | Meaning |
+| --- | --- |
+| `exe` | `client` or `server`. |
+| `tick_hz` | Engine ticks per second. |
+| `tick_ms_mean`, `tick_ms_p50`, `tick_ms_p99`, `tick_ms_max` | Work per tick: time inside `UGameEngine::Tick` (the engine's frame-rate sleep is outside it). On the server this is the simulation cost. |
+| `cpu_cores` | CPU time of the whole process (all threads) per second of wall time. |
+| `ram_mb`, `private_mb` | Working set and committed private memory at the end. |
+| `renderer` | `d3d11` or `vulkan` (client only, as are the fields below). |
+| `fps_median`, `ms_p50`, `ms_p95`, `ms_p99` | Frame time from frame to frame at the renderer. |
+| `game_ms`, `render_ms`, `gpu_ms` | The engine's own `stat unit` numbers, averaged; the block also says how often each was the slowest. |
+| `draws` | Draw calls per frame. |
+| `mergeable` | Draws per frame whose only change since the previous draw was per-object constants: the ceiling for instancing. |
+| `rhi_ms` | Time inside the renderer's methods per frame. |
+
+After the result fields the block lists the 30 hottest functions on the game thread
+(and the render thread on the client), inclusive and exclusive, from a 1 kHz sampling
+profiler (`src/sampler.rs`) named through the PDB.

@@ -1,18 +1,25 @@
 <#
-One command from build to numbers: builds the DLL, drops it and a benchmark script next
-to ShooterGame.exe, starts single-player on the given map once per renderer with
--arkbench, waits for the script to close the game, collects the logs, takes the DLL back
-out, and prints one row per measured stretch.
+One command from build to numbers. Builds the DLL, drops it and a benchmark script next
+to the exe, starts the game (or the dedicated server) with -arkbench, waits for the
+script to close it, collects the logs into target\bench\, takes the DLL back out, and
+prints one row per recorded stretch.
 
-  tools\bench\run.ps1                          # spawn-point, D3D11 then Vulkan
-  tools\bench\run.ps1 base -Renderer vulkan    # one renderer
+  tools\bench\run.ps1                                   # client: spawn-point, D3D11 then Vulkan
+  tools\bench\run.ps1 base -Renderer vulkan             # client, one renderer
   tools\bench\run.ps1 tames -Extra "-usehyperthreading"
+  tools\bench\run.ps1 server-idle -Server               # dedicated server, nobody connected
+  tools\bench\run.ps1 server-idle -Server -Extra "-nitradotest2"
 
-Refuses to start while another game is using the GPU or ARK is already open, unless -Force.
+The server runs private (random server password), with RCON on for the script's admin
+commands (random admin password), and saves into its own folder (-AltSaveDirectoryName=
+ArkBench) so a real server's save in the same install is never touched.
+
+Refuses to start while another game is running or ARK is already open, unless -Force.
 #>
 param(
     [string]$Script = "spawn-point",
     [ValidateSet("both", "d3d11", "vulkan")][string]$Renderer = "both",
+    [switch]$Server,
     [string]$Map = "TheIsland",
     [string]$Extra = "",
     [int]$TimeoutMinutes = 20,
@@ -27,13 +34,13 @@ $scriptPath = if (Test-Path $Script) { Resolve-Path $Script } else { Join-Path $
 if (-not (Test-Path $scriptPath)) { throw "no script $Script (looked for $scriptPath)" }
 
 if (-not $Force) {
-    if (Get-Process ShooterGame -ErrorAction SilentlyContinue) { throw "ARK is already running" }
+    if (Get-Process ShooterGame, ShooterGameServer -ErrorAction SilentlyContinue) { throw "ARK or its server is already running" }
     $busy = Get-Process | Where-Object { $_.ProcessName -match '-Win64-Shipping$|^Subnautica|^ROB' }
     if ($busy) { throw "another game is running: $($busy.ProcessName -join ', ') (use -Force to run anyway)" }
     $util = & nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>$null
     if ($util -and [int]$util -gt 20) { throw "GPU is $util% busy (use -Force to run anyway)" }
 }
-if (-not (Get-Process steam -ErrorAction SilentlyContinue)) { Write-Warning "Steam is not running; ARK needs it to start" }
+if (-not $Server -and -not (Get-Process steam -ErrorAction SilentlyContinue)) { Write-Warning "Steam is not running; ARK needs it to start" }
 
 if (-not $NoBuild) {
     Push-Location $repo
@@ -44,19 +51,28 @@ $stamp = Get-Date -Format "yyyy-MM-dd-HHmmss"
 $outRoot = Join-Path $repo "target\bench\$stamp-$([IO.Path]::GetFileNameWithoutExtension($scriptPath))"
 New-Item -ItemType Directory -Force $outRoot | Out-Null
 
-$renderers = if ($Renderer -eq "both") { @("d3d11", "vulkan") } else { @($Renderer) }
+function Secret { -join ((48..57) + (97..122) | Get-Random -Count 16 | ForEach-Object { [char]$_ }) }
+
+$runs = if ($Server) { @("server") } elseif ($Renderer -eq "both") { @("d3d11", "vulkan") } else { @($Renderer) }
 $made = @("d3d11.dll", "ark-bench.txt", "ark-bench-results.txt", "ark-render.log", "ark-render-profile.txt")
 try {
-    foreach ($r in $renderers) {
+    foreach ($r in $runs) {
         foreach ($f in $made) { Remove-Item (Join-Path $bin $f) -ErrorAction SilentlyContinue }
         Copy-Item $dll $bin
         Copy-Item $scriptPath (Join-Path $bin "ark-bench.txt")
-        # The engine's Vulkan renderer builds each pipeline the first time it draws with
-        # it and keeps them in Saved/ on exit with this switch, so the second Vulkan run
-        # is the one without first-use stalls.
-        $launch = "$Map`?listen -arkbench -nosplash $(if ($r -eq 'vulkan') { '-vulkan -savevulkanpsocacheonexit' }) $Extra".Trim()
-        Write-Host "[$r] ShooterGame.exe $launch"
-        $p = Start-Process (Join-Path $bin "ShooterGame.exe") -ArgumentList $launch -WorkingDirectory $bin -PassThru
+        if ($r -eq "server") {
+            $exe = "ShooterGameServer.exe"
+            $url = "$Map`?listen?SessionName=arkbench-$(Secret)?ServerPassword=$(Secret)?ServerAdminPassword=$(Secret)?RCONEnabled=True?RCONPort=32330?MaxPlayers=10"
+            $launch = "$url -server -log -NoBattlEye -AltSaveDirectoryName=ArkBench -arkbench $Extra".Trim()
+        } else {
+            $exe = "ShooterGame.exe"
+            # The engine's Vulkan renderer builds each pipeline the first time it draws
+            # with it and keeps them in Saved/ on exit with this switch, so the second
+            # Vulkan run is the one without first-use stalls.
+            $launch = "$Map`?listen -arkbench -nosplash $(if ($r -eq 'vulkan') { '-vulkan -savevulkanpsocacheonexit' }) $Extra".Trim()
+        }
+        Write-Host "[$r] $exe $($launch -replace 'Password=\w+', 'Password=***')"
+        $p = Start-Process (Join-Path $bin $exe) -ArgumentList $launch -WorkingDirectory $bin -PassThru
         $log = Join-Path $bin "ark-render.log"
         $shown = 0
         while (-not $p.WaitForExit(30000)) {
@@ -88,9 +104,11 @@ $rows = Get-ChildItem $outRoot -Recurse -Filter ark-bench-results.txt | Get-Cont
     foreach ($kv in ($_ -replace '^result ', '' -split ' ')) { $k, $v = $kv -split '=', 2; $h[$k] = $v }
     [pscustomobject]$h
 }
-if ($rows) {
-    $rows | Format-Table name, renderer, fps_median, ms_p95, ms_p99, game_ms, render_ms, gpu_ms, draws, mergeable -AutoSize
-} else {
+if (-not $rows) {
     Write-Warning "no measurements; see ark-render.log in $outRoot"
+} elseif ($Server) {
+    $rows | Format-Table name, tick_hz, tick_ms_mean, tick_ms_p99, tick_ms_max, cpu_cores, ram_mb, private_mb -AutoSize
+} else {
+    $rows | Format-Table name, renderer, fps_median, ms_p95, ms_p99, game_ms, render_ms, gpu_ms, draws, mergeable, cpu_cores -AutoSize
 }
 Write-Host "results: $outRoot"

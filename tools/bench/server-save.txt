@@ -1,0 +1,10 @@
+# What a world save costs: the longest tick (players freeze for it) and the CPU used,
+# with the save sent as an admin command over the server's own RCON.
+wait-world
+wait 60
+measure before-save 30
+begin save
+cmd SaveWorld
+wait 15
+end
+quit

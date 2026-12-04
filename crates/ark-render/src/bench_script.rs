@@ -1,32 +1,46 @@
 //! The benchmark script format, one step per line (`#` starts a comment):
 //!
 //! ```text
-//! wait-controller        until the local player controller exists
-//! wait-pawn              until it controls a pawn (the player is in the world)
+//! wait-world             until a map is loaded and ticking (client and server)
+//! wait-controller        until the local player controller exists (client)
+//! wait-pawn              until it controls a pawn, i.e. the player is in the world (client)
 //! wait 10                seconds of real time
-//! cmd cheat SetTimeOfDay 12:00   a console command, as if typed
-//! look -10 90            camera pitch and yaw in degrees
-//! where                  log the player's position and view, to copy into a script
-//! measure base-500 60    record frame stats for 60 s under this name
-//! quit                   close the game
+//! cmd cheat SetTimeOfDay 12:00   a console command: typed by the local player on the
+//!                        client, sent over the server's own RCON on the dedicated server
+//! look -10 90            camera pitch and yaw in degrees (client)
+//! where                  log the player's position and view, to copy into a script (client)
+//! measure base-500 60    record 60 s under this name; same as `begin`, `wait`, `end`
+//! begin save             start recording; steps until `end` run inside it
+//! end                    stop recording and append the results
+//! quit                   close the game or server
 //! ```
 //!
 //! Kept free of the rest of the crate so offline checks can parse the shipped scripts.
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
+    WaitWorld,
     WaitController,
     WaitPawn,
     Wait(f64),
     Cmd(String),
     Look { pitch: f32, yaw: f32 },
     Where,
-    Measure { name: String, seconds: f64 },
+    Begin(String),
+    End,
     Quit,
+}
+
+impl Step {
+    /// Steps that act through a local player, which a dedicated server doesn't have.
+    pub fn needs_local_player(&self) -> bool {
+        matches!(self, Step::WaitController | Step::WaitPawn | Step::Look { .. } | Step::Where)
+    }
 }
 
 pub fn parse(text: &str) -> Result<Vec<Step>, String> {
     let mut steps = vec![];
+    let mut open: Option<usize> = None;
     for (i, raw) in text.lines().enumerate() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -35,24 +49,50 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
         let (word, rest) = line.split_once(char::is_whitespace).map(|(w, r)| (w, r.trim())).unwrap_or((line, ""));
         let err = |what: &str| format!("line {}: {what}: {raw}", i + 1);
         let num = |s: &str| s.parse::<f64>().map_err(|_| err("expected a number"));
-        steps.push(match word {
-            "wait-controller" => Step::WaitController,
-            "wait-pawn" => Step::WaitPawn,
-            "wait" => Step::Wait(num(rest)?),
-            "cmd" if !rest.is_empty() => Step::Cmd(rest.to_string()),
+        let begin = |name: &str, open: &mut Option<usize>, steps: &mut Vec<Step>| {
+            if open.is_some() {
+                return Err(err("already recording; `end` first"));
+            }
+            if name.is_empty() {
+                return Err(err("needs a name"));
+            }
+            *open = Some(i);
+            steps.push(Step::Begin(name.to_string()));
+            Ok(())
+        };
+        match word {
+            "wait-world" => steps.push(Step::WaitWorld),
+            "wait-controller" => steps.push(Step::WaitController),
+            "wait-pawn" => steps.push(Step::WaitPawn),
+            "wait" => steps.push(Step::Wait(num(rest)?)),
+            "cmd" if !rest.is_empty() => steps.push(Step::Cmd(rest.to_string())),
             "look" => {
                 let v: Vec<&str> = rest.split_whitespace().collect();
                 let [p, y] = v[..] else { return Err(err("look takes pitch and yaw")) };
-                Step::Look { pitch: num(p)? as f32, yaw: num(y)? as f32 }
+                steps.push(Step::Look { pitch: num(p)? as f32, yaw: num(y)? as f32 });
             }
+            "where" => steps.push(Step::Where),
             "measure" => {
                 let (name, secs) = rest.rsplit_once(char::is_whitespace).ok_or_else(|| err("measure takes a name and seconds"))?;
-                Step::Measure { name: name.trim().to_string(), seconds: num(secs.trim())? }
+                let secs = num(secs.trim())?;
+                begin(name.trim(), &mut open, &mut steps)?;
+                steps.push(Step::Wait(secs));
+                steps.push(Step::End);
+                open = None;
             }
-            "where" => Step::Where,
-            "quit" => Step::Quit,
+            "begin" => begin(rest, &mut open, &mut steps)?,
+            "end" => {
+                if open.take().is_none() {
+                    return Err(err("`end` without `begin`"));
+                }
+                steps.push(Step::End);
+            }
+            "quit" => steps.push(Step::Quit),
             _ => return Err(err("unknown step")),
-        });
+        }
+    }
+    if let Some(line) = open {
+        return Err(format!("line {}: `begin` never ended", line + 1));
     }
     if steps.is_empty() {
         return Err("script has no steps".into());

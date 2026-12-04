@@ -1,9 +1,11 @@
-//! `benchcheck <ARK dir> [scripts...]`: checks, without running the game, that what
-//! `-arkbench` relies on is where the build says it is in the installed exe.
+//! `benchcheck <ARK dir> [scripts...]`: checks, without running anything of the game,
+//! that what `-arkbench` relies on is where the DLL will look, in both exes.
 //!
-//! Maps ShooterGame.exe as data and reads the shipped vtables: the engine's Tick slot,
-//! the player controller's ConsoleCommand and SetControlRotation slots must hold the
-//! methods the PDB names. Then parses every benchmark script given.
+//! For ShooterGame.exe and ShooterGameServer.exe: every symbol the benchmark resolves
+//! exists in that exe's PDB, and an engine vtable holds `UGameEngine::Tick` (the DLL
+//! finds the slot the same way). For the client, the player controller's ConsoleCommand
+//! and SetControlRotation sit in the slots generated from the PDB at build time. Then
+//! every script given must parse.
 use pdb::FallibleIterator;
 use std::collections::HashMap;
 
@@ -15,60 +17,86 @@ mod game {
 #[path = "../src/bench_script.rs"]
 mod bench_script;
 
+/// What `bench::install` and `bench::start_sampler` resolve by name.
+const NEEDED: [&str; 7] = [
+    "?Tick@UGameEngine@@UEAAXM_N@Z",
+    "?GWorld@@3VUWorldProxy@@A",
+    "?GIsAsyncLoading@@3_NA",
+    "?GetPlayerController@UGameplayStatics@@SAPEAVAPlayerController@@PEAVUObject@@H@Z",
+    "?Free@FMemory@@SAXPEAX@Z",
+    "?RequestExit@FWindowsPlatformMisc@@SAX_N@Z",
+    "?GRenderThreadId@@3IA",
+];
+
+struct Image {
+    by_name: HashMap<String, u32>,
+    by_rva: HashMap<u32, String>,
+    exe: Vec<u8>,
+}
+
+impl Image {
+    fn load(bin: &std::path::Path, stem: &str) -> Image {
+        let mut pdb = pdb::PDB::open(std::fs::File::open(bin.join(format!("{stem}.pdb"))).expect("pdb")).expect("pdb");
+        let map = pdb.address_map().unwrap();
+        let syms = pdb.global_symbols().unwrap();
+        let (mut by_name, mut by_rva) = (HashMap::new(), HashMap::new());
+        let mut it = syms.iter();
+        while let Some(s) = it.next().unwrap() {
+            if let Ok(pdb::SymbolData::Public(p)) = s.parse() {
+                let rva = p.offset.to_rva(&map).map(|r| r.0).unwrap_or(0);
+                let n = p.name.to_string().into_owned();
+                if p.function {
+                    by_rva.entry(rva).or_insert_with(|| n.clone());
+                }
+                by_name.insert(n, rva);
+            }
+        }
+        Image { by_name, by_rva, exe: std::fs::read(bin.join(format!("{stem}.exe"))).expect("exe") }
+    }
+
+    /// The function a vtable slot points at, read from the exe file.
+    fn slot(&self, vtable: &str, slot: usize) -> Option<String> {
+        use object::{Object, ObjectSection};
+        let pe = object::read::pe::PeFile64::parse(&*self.exe).ok()?;
+        let base = pe.relative_address_base();
+        let rva = *self.by_name.get(vtable)? as u64 + slot as u64 * 8;
+        let sec = pe.sections().find(|s| (s.address() - base..s.address() - base + s.size()).contains(&rva))?;
+        let off = (rva - (sec.address() - base)) as usize;
+        let ptr = u64::from_le_bytes(sec.data().ok()?.get(off..off + 8)?.try_into().ok()?);
+        self.by_rva.get(&(ptr.wrapping_sub(base) as u32)).cloned()
+    }
+}
+
+fn short(name: &str) -> String {
+    msvc_demangler::demangle(name, msvc_demangler::DemangleFlags::NAME_ONLY).unwrap_or_else(|_| name.to_string())
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let bin = std::path::PathBuf::from(&a[1]).join(r"ShooterGame\Binaries\Win64");
-    let mut pdb = pdb::PDB::open(std::fs::File::open(bin.join("ShooterGame.pdb")).expect("pdb")).expect("pdb");
-    let map = pdb.address_map().unwrap();
-    let syms = pdb.global_symbols().unwrap();
-    let mut by_name: HashMap<String, u32> = HashMap::new();
-    let mut by_rva: HashMap<u32, String> = HashMap::new();
-    let mut it = syms.iter();
-    while let Some(s) = it.next().unwrap() {
-        if let Ok(pdb::SymbolData::Public(p)) = s.parse() {
-            let rva = p.offset.to_rva(&map).map(|r| r.0).unwrap_or(0);
-            let n = p.name.to_string().into_owned();
-            if p.function {
-                by_rva.entry(rva).or_insert_with(|| n.clone());
-            }
-            by_name.insert(n, rva);
-        }
-    }
-    let exe = std::fs::read(bin.join("ShooterGame.exe")).expect("exe");
-    let pe = object::read::pe::PeFile64::parse(&*exe).expect("pe");
-    use object::{Object, ObjectSection};
-    let image_base = pe.relative_address_base();
-    let entry = |vtable: &str, slot: usize| -> Option<String> {
-        let rva = *by_name.get(vtable)? as u64 + slot as u64 * 8;
-        let sec = pe.sections().find(|s| (s.address() - image_base..s.address() - image_base + s.size()).contains(&rva))?;
-        let off = (rva - (sec.address() - image_base)) as usize;
-        let ptr = u64::from_le_bytes(sec.data().ok()?[off..off + 8].try_into().ok()?);
-        by_rva.get(&((ptr - image_base) as u32)).cloned()
-    };
-    let checks = [
-        ("??_7UShooterEngine@@6BUObject@@@", game::slot::UEngine_Tick, "?Tick@UGameEngine@@"),
-        // The primary table (the object's first vptr) is named after its AActor base.
-        ("??_7AShooterPlayerController@@6BAActor@@@", game::slot::APlayerController_ConsoleCommand, "?ConsoleCommand@AShooterPlayerController@@"),
-        ("??_7AShooterPlayerController@@6BAActor@@@", game::slot::AController_SetControlRotation, "SetControlRotation@"),
-    ];
     let mut bad = 0;
-    for (vt, slot, want) in checks {
-        let got = entry(vt, slot).unwrap_or_else(|| "<nothing>".into());
-        let ok = got.contains(want);
+    let mut check = |ok: bool, what: String| {
         bad += !ok as usize;
-        // The profiler's reports print names this way.
-        let short = msvc_demangler::demangle(&got, msvc_demangler::DemangleFlags::NAME_ONLY).unwrap_or_default();
-        println!("{} {vt} slot {slot}: {short}", if ok { "ok  " } else { "BAD " });
+        println!("{} {what}", if ok { "ok  " } else { "BAD " });
+    };
+    for stem in ["ShooterGame", "ShooterGameServer"] {
+        let img = Image::load(&bin, stem);
+        let missing: Vec<&str> = NEEDED.iter().copied().filter(|n| !img.by_name.contains_key(*n)).collect();
+        check(missing.is_empty(), format!("{stem}: {} of {} benchmark symbols {missing:?}", NEEDED.len() - missing.len(), NEEDED.len()));
+        let tick = ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"]
+            .iter()
+            .find_map(|vt| (0..512).find(|&i| img.slot(vt, i).as_deref() == Some(NEEDED[0])).map(|i| format!("{vt} slot {i}")));
+        check(tick.is_some(), format!("{stem}: UGameEngine::Tick at {}", tick.unwrap_or_else(|| "<not found>".into())));
+        if stem == "ShooterGame" {
+            for (s, want) in [(game::slot::APlayerController_ConsoleCommand, "?ConsoleCommand@AShooterPlayerController@@"), (game::slot::AController_SetControlRotation, "SetControlRotation@")] {
+                let got = img.slot("??_7AShooterPlayerController@@6BAActor@@@", s).unwrap_or_default();
+                check(got.contains(want), format!("{stem}: AShooterPlayerController slot {s}: {}", short(&got)));
+            }
+        }
     }
     for f in &a[2..] {
-        match std::fs::read_to_string(f).map_err(|e| e.to_string()).and_then(|t| bench_script::parse(&t)) {
-            Ok(s) => println!("ok   {f}: {} steps", s.len()),
-            Err(e) => {
-                bad += 1;
-                println!("BAD  {f}: {e}");
-            }
-        }
+        let r = std::fs::read_to_string(f).map_err(|e| e.to_string()).and_then(|t| bench_script::parse(&t));
+        check(r.is_ok(), format!("{f}: {}", r.map(|s| format!("{} steps", s.len())).unwrap_or_else(|e| e)));
     }
-    println!("field offsets: AController::Pawn {:#x}, ControlRotation {:#x}", game::field::AController_Pawn, game::field::AController_ControlRotation);
     std::process::exit(bad as i32);
 }

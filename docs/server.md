@@ -1,0 +1,63 @@
+# The dedicated server: using far less CPU and memory
+
+Goal: an ARK: Survival Evolved dedicated server that needs a small fraction of the CPU
+and memory it does today, for the same world, with nothing players can notice.
+
+"100x less" is the target, and it is honest to say where it can and can't come from:
+
+- **An empty server** can get close: today it keeps simulating at 10–120 ticks a second
+  for nobody. The server already has a switch that drops an empty server to 3 ticks a
+  second (below), and the DLL can go further. Most hosted servers are empty most hours.
+- **A busy server** is bounded by real work: creatures that are near players, structures
+  that decay, saves. There the method is to measure which functions cost the most and
+  make them do less, one measured step at a time. Big factors are possible on specific
+  costs (saves, idle creatures, structure checks); the whole tick won't fall 100x.
+
+## What the server spends on (from the binary; see findings.md)
+
+- **Simulation on one thread:** creature AI and movement, structures (decay, damage,
+  support checks), Blueprint logic, buffs, crops. Stasis already freezes what is far from
+  every player; anything that opts out of stasis costs every tick.
+- **Replication:** already parallel per connected player (`ServerReplicateActorsParallel`).
+- **Saves:** `SaveWorld` serialises the whole world; reported as a freeze on busy servers.
+- **Memory:** every structure and creature is a full actor with components;
+  `-structurememopts` exists to trim structures.
+
+## Levers, in the order to try them
+
+Every lever gets a before/after `run.ps1 -Server` measurement; keep only what helps.
+
+1. **Measure first.** `tools\bench\run.ps1 server-idle -Server` records ticks per second,
+   work per tick, CPU cores and memory with nobody on. `server-save` records what a
+   save costs. `-profileserver` adds the server's own per-tick-group report.
+2. **Empty-server switch, free:** `-nitradotest2` drops an empty server to 3 ticks per
+   second (`UGameEngine::GetMaxTickRate`, `GAllowDedicatedServerToLowerMaxFPSWhenNoneConnected`).
+   World time still advances with each tick's delta, so crops and timers keep running.
+   To check in game: creature and physics behaviour after an empty stretch.
+3. **Tick rate under load:** `NetServerMaxTickRate` (Engine.ini) sets the busy rate, clamped
+   10–120. Lower costs proportionally less CPU; too low and players see rubber-banding.
+4. **Wild creature count:** `DinoCountMultiplier`, and `-NoDinos` as the measuring stick
+   for what wild creatures cost at all.
+5. **Structure and memory switches:** `-structurememopts`, `-UseStructureStasisGrid`.
+6. **DLL patches on the server, guided by the sampler:** the benchmark names the hottest
+   functions on the server's game thread. Each patch makes one of them do less (skip work
+   for actors no player can see, stop ticking what can't change, sleep instead of
+   spinning when empty), measured before and after.
+7. **Sleep when empty:** past the 3 Hz switch, the DLL can lower the empty-server tick
+   further or skip whole tick groups while nobody is connected, as long as world time
+   still advances.
+
+## Hosting with it
+
+When the owner hosts for real: a separate server install (SteamCMD, app 376030) keeps the
+game and the server apart, and its own `Saved\` folder. Copy `d3d11.dll` into its
+`ShooterGame\Binaries\Win64\` (the server imports d3d11.dll from there like the client),
+start `ShooterGameServer.exe` with the chosen switches, delete the DLL to go back. Whether
+BattlEye on the server tolerates the DLL is untested; unofficial servers can run
+`-NoBattlEye`.
+
+## Not done yet
+
+- No server run yet; every number above is from reading the binary.
+- Load with real players: the bench covers an empty server and saves; a loaded world
+  needs the owner's save or a session with players, then `run.ps1` against that world.

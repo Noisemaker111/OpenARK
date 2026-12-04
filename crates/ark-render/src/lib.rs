@@ -19,6 +19,7 @@ mod game {
     include!(concat!(env!("OUT_DIR"), "/game.rs"));
 }
 mod hooks;
+mod rcon;
 mod rhi_table;
 mod sampler;
 #[allow(dead_code, non_snake_case, clippy::all)]
@@ -58,29 +59,55 @@ fn exe_base() -> usize {
     unsafe { GetModuleHandleW(std::ptr::null()) as usize }
 }
 
-/// Whether the game was started with this launch option (case-insensitive, exact word).
-pub(crate) fn has_switch(name: &str) -> bool {
+pub(crate) fn command_line() -> String {
     let cmd = unsafe { windows_sys::Win32::System::Environment::GetCommandLineW() };
     if cmd.is_null() {
-        return false;
+        return String::new();
     }
     let len = (0..).take_while(|&i| unsafe { *cmd.add(i) } != 0).count();
-    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(cmd, len) }).to_ascii_lowercase();
-    s.split_whitespace().any(|a| a == name)
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(cmd, len) })
 }
 
-/// PDB addresses only mean anything inside the exe the PDB belongs to.
-pub(crate) fn in_shootergame() -> bool {
+/// Whether the game was started with this launch option (case-insensitive, exact word).
+pub(crate) fn has_switch(name: &str) -> bool {
+    command_line().to_ascii_lowercase().split_whitespace().any(|a| a == name)
+}
+
+/// Which of the game's two exes this DLL loaded into. Both import d3d11.dll from their
+/// own folder; each ships its own PDB, and addresses only mean anything with that one.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Exe {
+    Client,
+    Server,
+}
+
+pub(crate) fn exe() -> Option<Exe> {
     let mut buf = [0u16; 1024];
     let n = unsafe { GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
-    String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase().ends_with("shootergame.exe")
+    let path = String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase();
+    if path.ends_with("\\shootergame.exe") {
+        Some(Exe::Client)
+    } else if path.ends_with("\\shootergameserver.exe") {
+        Some(Exe::Server)
+    } else {
+        None
+    }
+}
+
+/// The renderer side is generated from ShooterGame.pdb, so it only goes into the client.
+pub(crate) fn in_shootergame() -> bool {
+    exe() == Some(Exe::Client)
 }
 
 fn symbols() -> Option<&'static symbols::Symbols> {
     static S: OnceLock<Option<symbols::Symbols>> = OnceLock::new();
     S.get_or_init(|| {
         let t = std::time::Instant::now();
-        match symbols::Symbols::load(&exe_dir().join("ShooterGame.pdb")) {
+        let pdb = match exe()? {
+            Exe::Client => "ShooterGame.pdb",
+            Exe::Server => "ShooterGameServer.pdb",
+        };
+        match symbols::Symbols::load(&exe_dir().join(pdb)) {
             Ok(s) => {
                 log(&format!("pdb read in {:?}, {} publics", t.elapsed(), s.len()));
                 Some(s)
@@ -99,7 +126,7 @@ fn symbols() -> Option<&'static symbols::Symbols> {
 /// on every device call and swaps the tables the first time the RHI exists.
 fn on_device() {
     static SWAPPED: OnceLock<()> = OnceLock::new();
-    if SWAPPED.get().is_some() || VULKAN.get().is_some() {
+    if SWAPPED.get().is_some() || VULKAN.get().is_some() || !in_shootergame() {
         return;
     }
     let Some(s) = symbols() else { return };
@@ -178,7 +205,7 @@ static VULKAN: OnceLock<()> = OnceLock::new();
 #[unsafe(no_mangle)]
 pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
     if reason == windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH {
-        if vulkan::requested() {
+        if vulkan::requested() && in_shootergame() {
             VULKAN.set(()).ok();
             vulkan::install();
         }

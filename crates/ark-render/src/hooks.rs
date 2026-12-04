@@ -206,9 +206,15 @@ fn zero() -> Snapshot {
     }
 }
 
-/// What happened between two snapshots: a readable report and one `result` line of
-/// `key=value` pairs for tools to read.
-pub fn report(name: &str, a: &Snapshot, b: &Snapshot) -> String {
+/// Rendered frames between two snapshots (0 in the dedicated server, which never
+/// creates a renderer).
+pub fn frames_between(a: &Snapshot, b: &Snapshot) -> u64 {
+    b.frames - a.frames
+}
+
+/// What the renderer did between two snapshots: a readable report and `key=value`
+/// fields for the benchmark's `result` line.
+pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)>) {
     let frames = (b.frames - a.frames).max(1);
     let hist: Vec<u64> = b.hist.iter().zip(&a.hist).map(|(y, x)| y - x).collect();
     let n: u64 = hist.iter().sum();
@@ -239,7 +245,7 @@ pub fn report(name: &str, a: &Snapshot, b: &Snapshot) -> String {
     let per_frame = |v: u64| v as f64 / frames as f64;
     let thread_ms: [f64; 3] = std::array::from_fn(|i| per_frame(b.thread_ns[i] - a.thread_ns[i]) / 1e6);
     let mut out = format!(
-        "== {name}\nframes {frames}, over {:.0} s\nframe time: median {} ms, 95th {} ms, 99th {} ms (fps median {:.0})\n\
+        "frames {frames}, over {:.0} s\nframe time: median {} ms, 95th {} ms, 99th {} ms (fps median {:.0})\n\
          renderer calls: {:.2} ms per frame of {:.2} ms per frame, {:.0} draws per frame\n\
          {:.0} draws per frame change only per-object constants since the draw before (what instancing could merge)\n",
         wall_ms / 1000.0,
@@ -262,24 +268,23 @@ pub fn report(name: &str, a: &Snapshot, b: &Snapshot) -> String {
     for (ns, calls, name) in rows.iter().take(40) {
         out += &format!("{name}  {:.1}  {:.1}\n", per_frame(*calls), per_frame(*ns) / 1e3);
     }
-    out += &format!(
-        "result name={} renderer={} frames={frames} fps_median={:.1} ms_p50={} ms_p95={} ms_p99={} game_ms={:.2} render_ms={:.2} gpu_ms={:.2} draws={:.0} mergeable={:.0} rhi_ms={:.2}\n\n",
-        name.replace(' ', "_"),
-        if crate::vulkan::requested() { "vulkan" } else { "d3d11" },
-        1000.0 / pct(0.5).max(1) as f64,
-        pct(0.5),
-        pct(0.95),
-        pct(0.99),
-        thread_ms[0],
-        thread_ms[1],
-        thread_ms[2],
-        per_frame(draws),
-        per_frame(b.mergeable - a.mergeable),
-        per_frame(rhi_ns) / 1e6,
-    );
-    out
+    let fields = vec![
+        ("renderer", if crate::vulkan::requested() { "vulkan" } else { "d3d11" }.to_string()),
+        ("frames", frames.to_string()),
+        ("fps_median", format!("{:.1}", 1000.0 / pct(0.5).max(1) as f64)),
+        ("ms_p50", pct(0.5).to_string()),
+        ("ms_p95", pct(0.95).to_string()),
+        ("ms_p99", pct(0.99).to_string()),
+        ("game_ms", format!("{:.2}", thread_ms[0])),
+        ("render_ms", format!("{:.2}", thread_ms[1])),
+        ("gpu_ms", format!("{:.2}", thread_ms[2])),
+        ("draws", format!("{:.0}", per_frame(draws))),
+        ("mergeable", format!("{:.0}", per_frame(b.mergeable - a.mergeable))),
+        ("rhi_ms", format!("{:.2}", per_frame(rhi_ns) / 1e6)),
+    ];
+    (out, fields)
 }
 
 fn write_profile() {
-    let _ = std::fs::write(crate::exe_dir().join("ark-render-profile.txt"), report("whole session", &zero(), &snapshot()));
+    let _ = std::fs::write(crate::exe_dir().join("ark-render-profile.txt"), report(&zero(), &snapshot()).0);
 }

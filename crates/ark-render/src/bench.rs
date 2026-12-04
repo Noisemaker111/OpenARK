@@ -1,15 +1,23 @@
 //! `-arkbench`: plays `ark-bench.txt` (next to the exe) on the game thread, the same
-//! way every time, and appends each measured stretch to `ark-bench-results.txt`.
+//! way every time, and appends each recorded stretch to `ark-bench-results.txt`.
+//! Works in both exes: ShooterGame.exe (client, single-player) and
+//! ShooterGameServer.exe (dedicated server).
 //!
 //! The game thread is reached by replacing `UGameEngine::Tick` in the engine's vtable;
-//! each tick runs due script steps, then the game's own Tick. Console commands go
-//! through the local player controller's `ConsoleCommand`, exactly as if typed, so a
-//! script can use every cheat the game has (teleport, time of day, spawning a base).
+//! each tick runs due script steps, then the game's own Tick, timed. Console commands
+//! go through the local player controller on the client, exactly as if typed, and
+//! through the server's own RCON on the dedicated server, exactly as an admin tool.
+//!
+//! Each recording holds: engine ticks per second and the work per tick, CPU cores and
+//! memory the whole process used, the renderer's numbers when there is a renderer, and
+//! the hottest functions on the game (and render) thread from the sampler.
 use crate::bench_script::{self, Step};
 use crate::game::{field, slot};
 use crate::sampler::{Counts, Sampler};
+use crate::{Exe, rcon};
 use core::ffi::c_void;
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 type Tick = unsafe extern "system" fn(*mut c_void, f32, bool);
@@ -28,36 +36,54 @@ pub struct FString {
 }
 
 struct Engine {
+    exe: Exe,
     tick: Tick,
     world: usize,
+    async_loading: usize,
     get_pc: GetPlayerController,
     free: Free,
     exit: RequestExit,
+    rcon: Option<(u16, String)>,
+}
+
+/// Process-wide numbers at the start of a recording.
+struct Recording {
+    name: String,
+    renderer: crate::hooks::Snapshot,
+    samples: Vec<Counts>,
+    started: Instant,
+    cpu_100ns: u64,
 }
 
 struct Run {
     steps: Vec<Step>,
     next: usize,
     since: Instant,
-    measuring: Option<(crate::hooks::Snapshot, Vec<Counts>)>,
+    recording: Option<Recording>,
     waiting_logged: bool,
-    /// Samples the game thread (and the render thread when it has one), started on the
-    /// first tick so it knows which thread is the game thread.
+    /// An RCON command in flight on a helper thread; its reply lands here.
+    pending: Option<Arc<Mutex<Option<Result<String, String>>>>>,
+    /// Samples the game thread (and the render thread when there is one), started on
+    /// the first tick so it knows which thread is the game thread.
     sampler: Option<(Sampler, Vec<&'static str>)>,
 }
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
+/// Microseconds of work in each engine tick while recording (the time inside
+/// UGameEngine::Tick; the engine's frame-rate sleep happens outside it).
+static TICK_US: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+static RECORDING: AtomicU64 = AtomicU64::new(0);
 
 pub fn requested() -> bool {
     crate::has_switch("-arkbench")
 }
 
 pub fn install() {
-    if !crate::in_shootergame() {
-        crate::log("bench: not inside ShooterGame.exe");
+    let Some(exe) = crate::exe() else {
+        crate::log("bench: not inside ShooterGame.exe or ShooterGameServer.exe");
         return;
-    }
+    };
     let path = crate::exe_dir().join("ark-bench.txt");
     let steps = match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| bench_script::parse(&t)) {
         Ok(s) => s,
@@ -69,9 +95,10 @@ pub fn install() {
     let Some(s) = crate::symbols() else { return };
     let base = crate::exe_base();
     let at = |name: &str| s.rva(name).map(|r| base + r as usize);
-    let (Some(tick), Some(world), Some(get_pc), Some(free), Some(exit)) = (
+    let (Some(tick), Some(world), Some(async_loading), Some(get_pc), Some(free), Some(exit)) = (
         at("?Tick@UGameEngine@@UEAAXM_N@Z"),
         at("?GWorld@@3VUWorldProxy@@A"),
+        at("?GIsAsyncLoading@@3_NA"),
         at("?GetPlayerController@UGameplayStatics@@SAPEAVAPlayerController@@PEAVUObject@@H@Z"),
         at("?Free@FMemory@@SAXPEAX@Z"),
         at("?RequestExit@FWindowsPlatformMisc@@SAX_N@Z"),
@@ -79,13 +106,13 @@ pub fn install() {
         crate::log("bench: symbols missing");
         return;
     };
-    // GEngine is a UShooterEngine or a plain UGameEngine; both inherit this Tick.
+    // The engine object is a UShooterEngine or a plain UGameEngine, and both inherit
+    // this Tick. The slot is found in each table rather than taken from the build, so
+    // the same DLL fits the client and the server, whose tables are laid out apart.
     let mut patched = 0;
     for vt in ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"].into_iter().filter_map(|n| at(n)) {
-        let entry = (vt + slot::UEngine_Tick * 8) as *mut usize;
-        if unsafe { *entry } != tick {
-            continue;
-        }
+        let Some(i) = (0..512).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == tick) else { continue };
+        let entry = (vt + i * 8) as *mut usize;
         use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
         let mut old = 0;
         if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
@@ -94,22 +121,51 @@ pub fn install() {
         }
     }
     if patched == 0 {
-        crate::log(&format!("bench: no engine vtable holds UGameEngine::Tick at slot {}", slot::UEngine_Tick));
+        crate::log("bench: no engine vtable holds UGameEngine::Tick");
         return;
+    }
+    let rcon = rcon::from_command_line(&crate::command_line());
+    if exe == Exe::Server && rcon.is_none() {
+        crate::log("bench: no ?RCONPort=...?ServerAdminPassword=... in the map URL; `cmd` steps will be skipped");
     }
     unsafe {
         ENGINE
             .set(Engine {
+                exe,
                 tick: std::mem::transmute::<usize, Tick>(tick),
                 world,
+                async_loading,
                 get_pc: std::mem::transmute::<usize, GetPlayerController>(get_pc),
                 free: std::mem::transmute::<usize, Free>(free),
                 exit: std::mem::transmute::<usize, RequestExit>(exit),
+                rcon,
             })
             .ok();
     }
-    crate::log(&format!("bench: {} steps from {}, engine tick hooked", steps.len(), path.display()));
-    *RUN.lock().unwrap() = Some(Run { steps, next: 0, since: Instant::now(), measuring: None, waiting_logged: false, sampler: None });
+    crate::log(&format!("bench: {:?}, {} steps from {}, engine tick hooked", exe, steps.len(), path.display()));
+    *RUN.lock().unwrap() = Some(Run {
+        steps,
+        next: 0,
+        since: Instant::now(),
+        recording: None,
+        waiting_logged: false,
+        pending: None,
+        sampler: None,
+    });
+}
+
+unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
+    let e = ENGINE.get().expect("hooked only after ENGINE is set");
+    if let Ok(mut run) = RUN.try_lock() {
+        if let Some(r) = run.as_mut() {
+            step(e, r);
+        }
+    }
+    let t = Instant::now();
+    unsafe { (e.tick)(this, dt, idle) };
+    if RECORDING.load(Relaxed) != 0 {
+        TICK_US.lock().unwrap().push(t.elapsed().as_micros().min(u32::MAX as u128) as u32);
+    }
 }
 
 fn start_sampler() -> Option<(Sampler, Vec<&'static str>)> {
@@ -137,7 +193,7 @@ fn start_sampler() -> Option<(Sampler, Vec<&'static str>)> {
 fn function_name(rva: u32) -> String {
     static BY_RVA: OnceLock<Vec<(u32, &'static str)>> = OnceLock::new();
     let table = BY_RVA.get_or_init(|| {
-        let mut v: Vec<(u32, &'static str)> = crate::symbols().map(|s| s.iter().collect::<Vec<_>>()).unwrap_or_default().into_iter().map(|(n, r)| (r, n)).collect();
+        let mut v: Vec<(u32, &'static str)> = crate::symbols().map(|s| s.iter().map(|(n, r)| (r, n)).collect()).unwrap_or_default();
         v.sort_unstable();
         v
     });
@@ -163,14 +219,91 @@ fn hot_functions(names: &[&str], counts: &[Counts]) -> String {
     out
 }
 
-unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
-    let e = ENGINE.get().expect("hooked only after ENGINE is set");
-    if let Ok(mut run) = RUN.try_lock() {
-        if let Some(r) = run.as_mut() {
-            step(e, r);
-        }
+/// User + kernel CPU time of the whole process, in 100 ns units.
+fn process_cpu() -> u64 {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut a, mut b, mut k, mut u) = (z, z, z, z);
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u) };
+    let v = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
+    v(k) + v(u)
+}
+
+/// Working set and private (committed) memory of the process, in MB.
+fn process_memory() -> (f64, f64) {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut m: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    m.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut m, m.cb) };
+    (m.WorkingSetSize as f64 / 1048576.0, m.PagefileUsage as f64 / 1048576.0)
+}
+
+fn begin(r: &Run, name: &str) -> Recording {
+    TICK_US.lock().unwrap().clear();
+    RECORDING.store(1, Relaxed);
+    Recording {
+        name: name.to_string(),
+        renderer: crate::hooks::snapshot(),
+        samples: r.sampler.as_ref().map(|(s, _)| s.counts()).unwrap_or_default(),
+        started: Instant::now(),
+        cpu_100ns: process_cpu(),
     }
-    unsafe { (e.tick)(this, dt, idle) }
+}
+
+fn end(e: &Engine, r: &Run, rec: Recording) {
+    RECORDING.store(0, Relaxed);
+    let secs = rec.started.elapsed().as_secs_f64();
+    let cores = (process_cpu() - rec.cpu_100ns) as f64 / 1e7 / secs.max(1e-3);
+    let (ws, private) = process_memory();
+    let mut ticks = std::mem::take(&mut *TICK_US.lock().unwrap());
+    ticks.sort_unstable();
+    let pct = |p: f64| ticks.get(((ticks.len() as f64 * p) as usize).min(ticks.len().saturating_sub(1))).copied().unwrap_or(0) as f64 / 1000.0;
+    let mean = ticks.iter().map(|&t| t as f64).sum::<f64>() / ticks.len().max(1) as f64 / 1000.0;
+    let exe = if e.exe == Exe::Server { "server" } else { "client" };
+    let mut text = format!(
+        "== {} ({exe})\n{} engine ticks over {secs:.0} s: {:.1} ticks per second\n\
+         work per tick: mean {mean:.2} ms, median {:.2} ms, 95th {:.2} ms, 99th {:.2} ms, max {:.1} ms\n\
+         process: {cores:.2} CPU cores on average, working set {ws:.0} MB, private {private:.0} MB\n",
+        rec.name,
+        ticks.len(),
+        ticks.len() as f64 / secs.max(1e-3),
+        pct(0.5),
+        pct(0.95),
+        pct(0.99),
+        pct(1.0),
+    );
+    let mut fields: Vec<(&str, String)> = vec![
+        ("exe", exe.into()),
+        ("tick_hz", format!("{:.1}", ticks.len() as f64 / secs.max(1e-3))),
+        ("tick_ms_mean", format!("{mean:.2}")),
+        ("tick_ms_p50", format!("{:.2}", pct(0.5))),
+        ("tick_ms_p99", format!("{:.2}", pct(0.99))),
+        ("tick_ms_max", format!("{:.1}", pct(1.0))),
+        ("cpu_cores", format!("{cores:.2}")),
+        ("ram_mb", format!("{ws:.0}")),
+        ("private_mb", format!("{private:.0}")),
+    ];
+    let now = crate::hooks::snapshot();
+    if crate::hooks::frames_between(&rec.renderer, &now) > 0 {
+        let (t, f) = crate::hooks::report(&rec.renderer, &now);
+        text += "\n";
+        text += &t;
+        fields.extend(f);
+    }
+    if let Some((s, names)) = &r.sampler {
+        let none = Counts::default();
+        let diff: Vec<Counts> = s.counts().iter().zip(rec.samples.iter().chain(std::iter::repeat(&none))).map(|(n, s)| n.since(s)).collect();
+        text += &hot_functions(names, &diff);
+    }
+    let kv: Vec<String> = fields.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    text += &format!("\nresult name={} {}\n\n", rec.name.replace(' ', "_"), kv.join(" "));
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
+        let _ = f.write_all(text.as_bytes());
+    }
+    crate::log(&format!("bench: recorded {}", rec.name));
 }
 
 fn controller(e: &Engine) -> Option<*mut c_void> {
@@ -205,84 +338,93 @@ fn console(e: &Engine, pc: *mut c_void, cmd: &str) -> String {
     out
 }
 
-fn results(text: &str) {
-    use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
-        let _ = f.write_all(text.as_bytes());
-    }
-}
-
 /// Runs every step that is due this tick; stops at the first that has to wait.
 fn step(e: &Engine, r: &mut Run) {
     if r.sampler.is_none() {
         r.sampler = start_sampler();
     }
-    let sampled = |r: &Run| r.sampler.as_ref().map(|(s, _)| s.counts()).unwrap_or_default();
     while let Some(s) = r.steps.get(r.next).cloned() {
         let elapsed = r.since.elapsed().as_secs_f64();
-        let pc = controller(e);
-        let done = match &s {
-            Step::WaitController => pc.is_some(),
-            Step::WaitPawn => pc.is_some_and(pawn),
-            Step::Wait(secs) => elapsed >= *secs,
-            Step::Cmd(c) => match pc {
-                Some(pc) => {
-                    let out = console(e, pc, c);
-                    crate::log(&format!("bench: `{c}` -> {}", if out.is_empty() { "(no output)" } else { &out }));
+        let done = if e.exe == Exe::Server && s.needs_local_player() {
+            crate::log(&format!("bench: {s:?} needs a local player; skipped on the dedicated server"));
+            true
+        } else {
+            let pc = if e.exe == Exe::Client { controller(e) } else { None };
+            match &s {
+                Step::WaitWorld => {
+                    !unsafe { *(e.world as *const *const c_void) }.is_null() && unsafe { *(e.async_loading as *const bool) } == false
+                }
+                Step::WaitController => pc.is_some(),
+                Step::WaitPawn => pc.is_some_and(pawn),
+                Step::Wait(secs) => elapsed >= *secs,
+                Step::Cmd(c) if e.exe == Exe::Client => match pc {
+                    Some(pc) => {
+                        let out = console(e, pc, c);
+                        crate::log(&format!("bench: `{c}` -> {}", if out.is_empty() { "(no output)" } else { &out }));
+                        true
+                    }
+                    None => false,
+                },
+                Step::Cmd(c) => match (&e.rcon, &r.pending) {
+                    (None, _) => {
+                        crate::log(&format!("bench: `{c}` skipped, no RCON on the command line"));
+                        true
+                    }
+                    (Some((port, pw)), None) => {
+                        let slot = Arc::new(Mutex::new(None));
+                        let (port, pw, c, out) = (*port, pw.clone(), c.clone(), slot.clone());
+                        std::thread::spawn(move || *out.lock().unwrap() = Some(rcon::command(port, &pw, &c)));
+                        r.pending = Some(slot);
+                        false
+                    }
+                    (Some(_), Some(slot)) => match slot.lock().unwrap().take() {
+                        Some(reply) => {
+                            crate::log(&format!("bench: RCON `{c}` -> {reply:?}"));
+                            true
+                        }
+                        None => false,
+                    },
+                },
+                Step::Look { pitch, yaw } => match pc {
+                    Some(pc) => {
+                        let f: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
+                        unsafe { f(pc, &[*pitch, *yaw, 0.0]) };
+                        true
+                    }
+                    None => false,
+                },
+                Step::Where => match pc {
+                    Some(pc) => {
+                        let read = |p: *const u8, off: usize| unsafe { *(p.add(off) as *const usize) } as *const u8;
+                        let view = unsafe { *((pc as *const u8).add(field::AController_ControlRotation) as *const [f32; 3]) };
+                        let pawn = read(pc as *const u8, field::AController_Pawn);
+                        let root = if pawn.is_null() { std::ptr::null() } else { read(pawn, field::AActor_RootComponent) };
+                        if root.is_null() {
+                            crate::log("bench: where: no pawn yet");
+                        } else {
+                            let [x, y, z] = unsafe { *(root.add(field::USceneComponent_RelativeLocation) as *const [f32; 3]) };
+                            crate::log(&format!("bench: where: cmd cheat SetPlayerPos {x:.0} {y:.0} {z:.0} / look {:.1} {:.1}", view[0], view[1]));
+                        }
+                        true
+                    }
+                    None => false,
+                },
+                Step::Begin(name) => {
+                    r.recording = Some(begin(r, name));
                     true
                 }
-                None => false,
-            },
-            Step::Look { pitch, yaw } => match pc {
-                Some(pc) => {
-                    let f: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
-                    unsafe { f(pc, &[*pitch, *yaw, 0.0]) };
-                    true
-                }
-                None => false,
-            },
-            Step::Where => match pc {
-                Some(pc) => {
-                    let read = |p: *const u8, off: usize| unsafe { *(p.add(off) as *const usize) } as *const u8;
-                    let view = unsafe { *((pc as *const u8).add(field::AController_ControlRotation) as *const [f32; 3]) };
-                    let pawn = read(pc as *const u8, field::AController_Pawn);
-                    let root = if pawn.is_null() { std::ptr::null() } else { read(pawn, field::AActor_RootComponent) };
-                    let at = if root.is_null() { None } else { Some(unsafe { *(root.add(field::USceneComponent_RelativeLocation) as *const [f32; 3]) }) };
-                    match at {
-                        Some([x, y, z]) => crate::log(&format!(
-                            "bench: where: cmd cheat SetPlayerPos {x:.0} {y:.0} {z:.0} / look {:.1} {:.1}",
-                            view[0], view[1]
-                        )),
-                        None => crate::log("bench: where: no pawn yet"),
+                Step::End => {
+                    if let Some(rec) = r.recording.take() {
+                        end(e, r, rec);
                     }
                     true
                 }
-                None => false,
-            },
-            Step::Measure { name, seconds } => match &r.measuring {
-                None => {
-                    r.measuring = Some((crate::hooks::snapshot(), sampled(r)));
-                    false
+                Step::Quit => {
+                    crate::log("bench: done, closing");
+                    unsafe { (e.exit)(false) };
+                    r.next = r.steps.len();
+                    return;
                 }
-                Some((start, samples)) if elapsed >= *seconds => {
-                    let mut text = crate::hooks::report(name, start, &crate::hooks::snapshot());
-                    if let Some((_, names)) = &r.sampler {
-                        let now = sampled(r);
-                        let diff: Vec<Counts> = now.iter().zip(samples.iter().chain(std::iter::repeat(&Counts::default()))).map(|(n, s)| n.since(s)).collect();
-                        text += &hot_functions(names, &diff);
-                        text += "\n";
-                    }
-                    results(&text);
-                    r.measuring = None;
-                    true
-                }
-                Some(_) => false,
-            },
-            Step::Quit => {
-                crate::log("bench: done, closing the game");
-                unsafe { (e.exit)(false) };
-                r.next = r.steps.len();
-                return;
             }
         };
         if !done {
@@ -295,5 +437,6 @@ fn step(e: &Engine, r: &mut Run) {
         r.next += 1;
         r.since = Instant::now();
         r.waiting_logged = false;
+        r.pending = None;
     }
 }
