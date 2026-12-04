@@ -84,6 +84,7 @@ pub enum BindingKind {
     StorageBuffer,
 }
 
+#[derive(Clone)]
 pub struct Translated {
     pub words: Vec<u32>,
     pub stage: usize,

@@ -1,4 +1,4 @@
-//! `vkcheck <dxbc files or dirs>...`: translates every shader and asks the real Vulkan
+//! `vkcheck [--sample N] <dxbc files or dirs>...`: translates every shader and asks the real Vulkan
 //! driver to build a pipeline from it, with descriptor layouts, vertex inputs and
 //! render target formats taken from the translation. A shader the driver accepts here
 //! is one the backend can use; a rejected one is a translator bug, reported by name.
