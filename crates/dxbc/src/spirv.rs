@@ -147,6 +147,8 @@ struct Ctx {
     gs_in: Option<(u32, u32)>,
     out_arr: Option<(Word, u32)>,
     out_depth: Option<Word>,
+    /// oMask: the SampleMask output, an int[1].
+    out_mask: Option<Word>,
     cbs: HashMap<u32, Word>,
     icb: Option<(Word, u32)>,
     samplers: HashMap<u32, Word>,
@@ -432,6 +434,15 @@ impl Ctx {
                 let p = self.b.access_chain(pu4, None, var, [i])?;
                 self.b.load(u4, None, p, None, [])?
             }
+            optype::INPUT_COVERAGE_MASK => {
+                let (var, ..) = *self.builtins.get(&optype::INPUT_COVERAGE_MASK).ok_or("vCoverage read without its declaration")?;
+                let (ti, zero) = (self.t_i, self.cu(0));
+                let p = self.ptr(spirv::StorageClass::Input, ti);
+                let p = self.b.access_chain(p, None, var, [zero])?;
+                let v = self.b.load(ti, None, p, None, [])?;
+                let v = self.bitcast(v, Ty::I, Ty::U, 1)?;
+                self.widen(v, 1)?
+            }
             t if self.builtins.contains_key(&t) => {
                 let (var, ty, n) = self.builtins[&t];
                 let vt = self.vec_n(ty, n);
@@ -569,6 +580,16 @@ impl Ctx {
             let x = self.b.composite_extract(tu, None, v, [0])?;
             let x = self.b.bitcast(tf, None, x)?;
             self.b.store(var, x, None, [])?;
+            return Ok(());
+        }
+        if o.ty == optype::OUTPUT_COVERAGE_MASK {
+            let var = self.out_mask.ok_or("oMask write without its output")?;
+            let (ti, tu, zero) = (self.t_i, self.t_u, self.cu(0));
+            let x = self.b.composite_extract(tu, None, v, [0])?;
+            let x = self.b.bitcast(ti, None, x)?;
+            let p = self.ptr(spirv::StorageClass::Output, ti);
+            let p = self.b.access_chain(p, None, var, [zero])?;
+            self.b.store(p, x, None, [])?;
             return Ok(());
         }
         let pu4 = self.ptr(spirv::StorageClass::Private, u4);
@@ -836,6 +857,7 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
         gs_in: None,
         out_arr: None,
         out_depth: None,
+        out_mask: None,
         cbs: HashMap::new(),
         icb: None,
         samplers: HashMap::new(),
@@ -1243,6 +1265,11 @@ fn declare_outputs(c: &mut Ctx, outputs: &[Element], ins: &[Instr]) -> R<()> {
         let tf = c.t_f;
         c.out_depth = Some(builtin_var(c, Output, tf, spirv::BuiltIn::FragDepth));
     }
+    if ins.iter().any(|i| i.operands.iter().any(|o| o.ty == optype::OUTPUT_COVERAGE_MASK)) {
+        let one = c.cu(1);
+        let at = c.b.type_array(c.t_i, one);
+        c.out_mask = Some(builtin_var(c, Output, at, spirv::BuiltIn::SampleMask));
+    }
     Ok(())
 }
 
@@ -1461,7 +1488,18 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
                 optype::THREAD_GROUP_ID => (spirv::BuiltIn::WorkgroupId, Ty::U, 3),
                 optype::THREAD_ID_IN_GROUP => (spirv::BuiltIn::LocalInvocationId, Ty::U, 3),
                 optype::THREAD_ID_IN_GROUP_FLAT => (spirv::BuiltIn::LocalInvocationIndex, Ty::U, 1),
-                optype::INPUT_COVERAGE_MASK | optype::INPUT_PRIMITIVEID | optype::INPUT_GS_INSTANCE_ID => {
+                optype::INPUT_COVERAGE_MASK => {
+                    // vCoverage: SPIR-V's SampleMask input is an int[1], read through
+                    // element 0 (see the operand read).
+                    if !c.builtins.contains_key(&o.ty) {
+                        let one = c.cu(1);
+                        let at = c.b.type_array(c.t_i, one);
+                        let v = builtin_var(c, Input, at, spirv::BuiltIn::SampleMask);
+                        c.builtins.insert(o.ty, (v, Ty::I, 1));
+                    }
+                    return Ok(());
+                }
+                optype::INPUT_PRIMITIVEID | optype::INPUT_GS_INSTANCE_ID => {
                     return bail(format!("input operand type {}", o.ty));
                 }
                 _ => return Ok(()),
