@@ -19,7 +19,6 @@ mod game {
     include!(concat!(env!("OUT_DIR"), "/game.rs"));
 }
 mod hooks;
-mod rcon;
 mod rhi_table;
 mod sampler;
 #[allow(dead_code, non_snake_case, clippy::all)]

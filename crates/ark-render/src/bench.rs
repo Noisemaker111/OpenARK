@@ -14,7 +14,8 @@
 use crate::bench_script::{self, Step};
 use crate::game::{field, slot};
 use crate::sampler::{Counts, Sampler};
-use crate::{Exe, rcon};
+use crate::Exe;
+use arkrcon as rcon;
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};

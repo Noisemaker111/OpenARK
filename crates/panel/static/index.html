@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARK server</title>
+<style>
+  :root { --ink: #1d1f1c; --muted: #6b6f66; --line: #dcdcd4; --bg: #f6f5f0; --paper: #fff; --go: #2f6b3a; --stop: #9a3b2c; --warn: #8a6a1c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 16px 64px; }
+  h1 { font-size: 1.35rem; margin: 8px 0 4px; }
+  h2 { font-size: 1rem; margin: 28px 0 8px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  section { border-top: 1px solid var(--line); }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; padding: 9px 14px; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); border-radius: 4px; cursor: pointer; }
+  button.primary { background: var(--ink); color: var(--paper); }
+  button.danger { border-color: var(--stop); color: var(--stop); }
+  button:disabled { opacity: .45; cursor: default; }
+  input, select { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); width: 100%; }
+  label { display: block; margin: 10px 0 2px; font-size: .9rem; color: var(--muted); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
+  .check { display: flex; gap: 8px; align-items: center; margin: 10px 0; color: var(--ink); font-size: 1rem; }
+  .check input { width: auto; }
+  .state { font-weight: 600; }
+  .state.online { color: var(--go); } .state.stopped { color: var(--stop); } .state.starting { color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td:last-child { text-align: right; }
+  pre { background: var(--paper); border: 1px solid var(--line); padding: 10px; overflow: auto; max-height: 320px; font-size: .8rem; white-space: pre-wrap; word-break: break-word; }
+  .join { background: var(--paper); border: 1px solid var(--line); padding: 12px; border-radius: 4px; }
+  .join b { font-family: ui-monospace, Consolas, monospace; }
+  #msg { position: sticky; top: 0; padding: 8px 12px; background: var(--ink); color: var(--paper); display: none; border-radius: 4px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div id="msg"></div>
+
+  <div id="login" class="hidden">
+    <h1>ARK server</h1>
+    <p class="muted">Sign in with your name and the password you were given.</p>
+    <form id="loginForm">
+      <label for="ln">Your name</label><input id="ln" autocomplete="username" required>
+      <label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required>
+      <p><button class="primary" type="submit">Sign in</button></p>
+    </form>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="row" style="justify-content: space-between">
+      <h1 id="title">ARK server</h1>
+      <span class="muted"><span id="who"></span> · <a href="#" id="signout">sign out</a></span>
+    </div>
+    <p><span id="state" class="state">…</span> <span id="statline" class="muted"></span></p>
+    <div class="row">
+      <button class="primary" data-act="start">Start</button>
+      <button data-act="restart">Restart</button>
+      <button class="danger" data-act="stop">Stop</button>
+      <button data-act="save">Save world</button>
+      <button data-act="backup">Back up</button>
+      <button data-act="update">Update</button>
+    </div>
+    <p id="notinstalled" class="muted hidden">The server isn't installed yet. Press Update to download it (about 23 GB).</p>
+
+    <div id="jobbox" class="hidden">
+      <h2 id="jobtitle">Working</h2>
+      <pre id="joblog"></pre>
+    </div>
+
+    <section>
+      <h2>Join</h2>
+      <div class="join">
+        <p>In ARK: <b>Join ARK</b> → <b>Unofficial</b>, tick <b>Show password protected</b>, search <b id="jname"></b>.</p>
+        <p>Or open <a id="jsteam" href="#">this Steam link</a> with the game closed.</p>
+        <p>Address <b id="jaddr"></b> · Password <b id="jpw"></b> · Map <span id="jmap"></span></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Players <span id="pcount" class="muted"></span></h2>
+      <table id="players"></table>
+      <form id="bcast" class="row" style="margin-top: 10px">
+        <input id="bmsg" placeholder="Message everyone in the game" style="flex: 1">
+        <button type="submit">Send</button>
+      </form>
+    </section>
+
+    <section id="consolebox">
+      <h2>Console</h2>
+      <p class="muted">Any admin command, e.g. <code>DestroyWildDinos</code>, <code>SetTimeOfDay 12:00</code>, <code>GiveItemToPlayer</code>.</p>
+      <form id="cform" class="row">
+        <input id="cin" placeholder="Admin command" style="flex: 1" autocomplete="off">
+        <button type="submit">Run</button>
+      </form>
+      <pre id="cout" class="hidden"></pre>
+    </section>
+
+    <section>
+      <h2>Settings</h2>
+      <form id="sform">
+        <div class="grid2">
+          <div><label>Server name</label><input name="session_name"></div>
+          <div><label>Map</label><select name="map"></select></div>
+          <div><label>Join password (empty = anyone can join)</label><input name="server_password"></div>
+          <div><label>Max players</label><input name="max_players" type="number" min="1" max="255"></div>
+          <div><label>XP multiplier</label><input name="xp_multiplier" type="number" step="0.1" min="0"></div>
+          <div><label>Taming speed</label><input name="taming_speed_multiplier" type="number" step="0.1" min="0"></div>
+          <div><label>Harvest amount</label><input name="harvest_amount_multiplier" type="number" step="0.1" min="0"></div>
+          <div><label>Day length speed (higher = shorter days)</label><input name="day_cycle_speed_scale" type="number" step="0.1" min="0"></div>
+          <div><label>Difficulty (0 to 1)</label><input name="difficulty_offset" type="number" step="0.05" min="0" max="1"></div>
+        </div>
+        <label class="check"><input type="checkbox" name="pve"> PvE (players can't hurt each other's things)</label>
+        <label class="check"><input type="checkbox" name="low_tick_when_empty"> Save CPU while nobody is on (the server's own 3 ticks/s idle mode)</label>
+        <div class="owner">
+          <div class="grid2">
+            <div><label>Admin password (owner only)</label><input name="admin_password"></div>
+            <div><label>Extra launch switches (owner only)</label><input name="extra_args" placeholder="-UseStructureStasisGrid"></div>
+            <div><label>Game port</label><input name="port" type="number"></div>
+            <div><label>Query port</label><input name="query_port" type="number"></div>
+          </div>
+          <label class="check"><input type="checkbox" id="fconsole"> Friends can use the console</label>
+        </div>
+        <p><button class="primary" type="submit">Save settings</button> <span class="muted">Takes effect on the next restart.</span></p>
+      </form>
+    </section>
+
+    <section>
+      <h2>Backups</h2>
+      <p class="muted">Made automatically before every stop, restart, update and restore, and whenever you press Back up.</p>
+      <table id="backups"></table>
+    </section>
+
+    <section class="owner">
+      <h2>Passwords</h2>
+      <form id="pform" class="grid2">
+        <div><label>New owner password</label><input id="pown" type="password" autocomplete="new-password"></div>
+        <div><label>New friends password</label><input id="pfr" type="password" autocomplete="new-password"></div>
+        <p><button type="submit">Change</button></p>
+      </form>
+    </section>
+
+    <section>
+      <h2>Activity</h2>
+      <pre id="activity"></pre>
+      <h2>Server log</h2>
+      <pre id="slog"></pre>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let me = null, timer = null;
+
+function say(text) {
+  const m = $("msg"); m.textContent = text; m.style.display = "block";
+  clearTimeout(say.t); say.t = setTimeout(() => (m.style.display = "none"), 4000);
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", "X-Ark-Panel": "1", ...(opts.headers || {}) } });
+  const body = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLogin(); throw new Error("sign in first"); }
+  if (!r.ok) throw new Error(body.error || r.statusText);
+  return body;
+}
+
+function showLogin() { $("app").classList.add("hidden"); $("login").classList.remove("hidden"); clearInterval(timer); }
+
+function fmtUptime(s) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; }
+
+function cell(text) { const td = document.createElement("td"); td.textContent = text; return td; }
+
+async function refresh() {
+  const s = await api("/api/status");
+  me = s.me;
+  $("who").textContent = me.name + (me.owner ? " (owner)" : "");
+  document.querySelectorAll(".owner").forEach((e) => e.classList.toggle("hidden", !me.owner));
+  $("consolebox").classList.toggle("hidden", !me.console);
+  const st = $("state");
+  st.textContent = { online: "Online", starting: "Starting (loading the map takes a few minutes)", stopped: "Stopped" }[s.state];
+  st.className = "state " + s.state;
+  $("statline").textContent = s.stats ? `· CPU ${s.stats.cpu_percent.toFixed(0)}% · RAM ${(s.stats.ram_mb / 1024).toFixed(1)} GB · up ${fmtUptime(s.stats.uptime_s)}` : "";
+  $("notinstalled").classList.toggle("hidden", s.installed);
+  const busy = s.job && s.job.running;
+  document.querySelectorAll("[data-act]").forEach((b) => {
+    const a = b.dataset.act;
+    b.disabled = busy || (a === "start" && s.state !== "stopped") || ((a === "stop" || a === "restart") && s.state === "stopped") || (a === "save" && s.state !== "online") || (!s.installed && a !== "update");
+  });
+  if (s.job) {
+    $("jobbox").classList.remove("hidden");
+    $("jobtitle").textContent = `${s.job.name} — ${s.job.running ? "working" : s.job.ok ? "done" : "failed"} (by ${s.job.by})`;
+    const log = $("joblog"); const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+    log.textContent = s.job.log.join("\n"); if (atEnd) log.scrollTop = log.scrollHeight;
+  }
+  $("title").textContent = s.join.name;
+  $("jname").textContent = s.join.name; $("jaddr").textContent = s.join.address;
+  $("jpw").textContent = s.join.password || "(none)"; $("jmap").textContent = s.join.map;
+  $("jsteam").href = s.join.steam;
+  $("pcount").textContent = s.state === "online" ? `(${s.players.length})` : "";
+  const t = $("players"); t.replaceChildren();
+  if (s.state === "online" && !s.players.length) t.append(Object.assign(document.createElement("tr"), { innerHTML: "<td class='muted'>Nobody is on.</td>" }));
+  for (const p of s.players) {
+    const tr = document.createElement("tr"); tr.append(cell(p.name), cell(p.id));
+    const td = document.createElement("td"); const b = document.createElement("button"); b.textContent = "Kick"; b.className = "danger";
+    b.onclick = async () => { if (confirm(`Kick ${p.name}?`)) { await api("/api/kick", { method: "POST", body: JSON.stringify({ text: p.id }) }).then(() => say("Kicked"), (e) => say(e.message)); } };
+    td.append(b); tr.append(td); t.append(tr);
+  }
+}
+
+async function loadSettings() {
+  const s = await api("/api/settings");
+  const f = $("sform");
+  const sel = f.elements.map; sel.replaceChildren(...s.maps.map((m) => Object.assign(document.createElement("option"), { value: m, textContent: m })));
+  for (const [k, v] of Object.entries(s.game)) {
+    const el = f.elements[k]; if (!el || v === null) continue;
+    if (el.type === "checkbox") el.checked = v; else el.value = v;
+  }
+  $("fconsole").checked = s.friends_can_use_console;
+}
+
+async function loadBackups() {
+  const { backups } = await api("/api/backups");
+  const t = $("backups"); t.replaceChildren();
+  if (!backups.length) t.append(Object.assign(document.createElement("tr"), { innerHTML: "<td class='muted'>No backups yet.</td>" }));
+  for (const b of backups) {
+    const tr = document.createElement("tr"); tr.append(cell(b.name.replace(/^saves-|\.tar\.gz$/g, "")), cell(`${b.size_mb.toFixed(0)} MB`));
+    const td = document.createElement("td");
+    if (me && me.owner) {
+      const r = document.createElement("button"); r.textContent = "Restore";
+      r.onclick = async () => { if (confirm(`Restore ${b.name}? The server restarts, and the current world is backed up first.`)) await api(`/api/backups/${b.name}/restore`, { method: "POST" }).then(refresh, (e) => say(e.message)); };
+      const d = document.createElement("button"); d.textContent = "Delete"; d.className = "danger"; d.style.marginLeft = "6px";
+      d.onclick = async () => { if (confirm(`Delete ${b.name} for good?`)) await api(`/api/backups/${b.name}/delete`, { method: "POST" }).then(loadBackups, (e) => say(e.message)); };
+      td.append(r, d);
+    }
+    tr.append(td); t.append(tr);
+  }
+}
+
+async function loadLogs() {
+  const l = await api("/api/logs");
+  $("activity").textContent = l.activity.slice().reverse().join("\n") || "Nothing yet.";
+  $("slog").textContent = l.server.join("\n") || "No server log yet.";
+}
+
+async function showApp() {
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  await refresh(); await Promise.all([loadSettings(), loadBackups(), loadLogs()]);
+  clearInterval(timer);
+  timer = setInterval(() => { if (!document.hidden) { refresh().catch(() => {}); loadLogs().catch(() => {}); } }, 5000);
+}
+
+$("loginForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try { await api("/api/login", { method: "POST", body: JSON.stringify({ name: $("ln").value, password: $("lp").value }) }); localStorage.arkName = $("ln").value; $("lp").value = ""; await showApp(); }
+  catch (err) { say(err.message); }
+};
+$("signout").onclick = async (e) => { e.preventDefault(); await api("/api/logout", { method: "POST" }).catch(() => {}); showLogin(); };
+
+document.querySelectorAll("[data-act]").forEach((b) => (b.onclick = async () => {
+  const a = b.dataset.act;
+  const ask = { stop: "Stop the server? Everyone gets disconnected.", restart: "Restart the server? Everyone gets disconnected for a few minutes.", update: "Update the server? It stops while it downloads." }[a];
+  if (ask && !confirm(ask)) return;
+  try { const r = await api(`/api/server/${a}`, { method: "POST" }); if (r.reply) say(r.reply); await refresh(); if (a === "backup") setTimeout(loadBackups, 3000); }
+  catch (err) { say(err.message); }
+}));
+
+$("bcast").onsubmit = async (e) => {
+  e.preventDefault(); const text = $("bmsg").value.trim(); if (!text) return;
+  await api("/api/broadcast", { method: "POST", body: JSON.stringify({ text }) }).then(() => { $("bmsg").value = ""; say("Sent"); }, (err) => say(err.message));
+};
+
+$("cform").onsubmit = async (e) => {
+  e.preventDefault(); const text = $("cin").value.trim(); if (!text) return;
+  const out = $("cout"); out.classList.remove("hidden");
+  try { const r = await api("/api/console", { method: "POST", body: JSON.stringify({ text }) }); out.textContent = `> ${text}\n${r.reply || "(no reply)"}\n\n` + out.textContent; $("cin").value = ""; }
+  catch (err) { out.textContent = `> ${text}\n${err.message}\n\n` + out.textContent; }
+};
+
+$("sform").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = $("sform"), game = {};
+  for (const el of f.elements) {
+    if (!el.name || el.closest(".hidden")) continue;
+    game[el.name] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
+  }
+  const body = { game }; if (me.owner) body.friends_can_use_console = $("fconsole").checked;
+  await api("/api/settings", { method: "PUT", body: JSON.stringify(body) }).then((r) => say(r.note), (err) => say(err.message));
+};
+
+$("pform").onsubmit = async (e) => {
+  e.preventDefault();
+  const body = { owner: $("pown").value || null, friend: $("pfr").value || null };
+  await api("/api/passwords", { method: "POST", body: JSON.stringify(body) }).then(() => { $("pown").value = $("pfr").value = ""; say("Changed"); }, (err) => say(err.message));
+};
+
+$("ln").value = localStorage.arkName || "";
+showApp().catch(showLogin);
+</script>
+</body>
+</html>
