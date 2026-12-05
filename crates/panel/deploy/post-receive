@@ -9,6 +9,7 @@ while read -r _old new ref; do
   git --work-tree="$A/src" --git-dir="$A/repo.git" checkout -q -f "$new"
 done
 cd "$A/src"
+install -m 755 crates/panel/deploy/post-receive "$A/repo.git/hooks/post-receive"
 ~/.cargo/bin/cargo build -q --release -p ark-panel
 install -m 755 target/release/ark "$A/bin/ark.new"
 mv "$A/bin/ark.new" "$A/bin/ark"
