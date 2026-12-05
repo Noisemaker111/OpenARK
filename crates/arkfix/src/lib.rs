@@ -27,6 +27,7 @@ const BIT_HEARTBEAT: u64 = 1 << 2;
 const BIT_INLINE_UNSTASIS: u64 = 1 << 3;
 const BIT_FIND_FUNC: u64 = 1 << 4;
 const BIT_DIRECT_TICK: u64 = 1 << 5;
+const BIT_FAST_STARTFRAME: u64 = 1 << 6;
 
 #[inline]
 fn active(bit: u64) -> bool {
@@ -251,6 +252,13 @@ impl FNameIndex {
             }
             let entry = unsafe { (*chunk.add(elem_idx)) as *const NameEntry };
             if entry.is_null() {
+                // Hardcoded EName enum slots (< 2048) contain ~357 permanent unused gaps;
+                // skip them. Beyond 2048, a NULL slot means an in-flight concurrent insert
+                // at the tail, so stop here and catch it on the next sync.
+                if i < 2048 {
+                    i += 1;
+                    continue;
+                }
                 break;
             }
             self.insert_entry(entry);
@@ -258,6 +266,28 @@ impl FNameIndex {
         }
         self.indexed_count.store(i, Ordering::Release);
         i >= names.num_elements.load(Ordering::Acquire)
+    }
+
+    /// Indexes one newly returned NAME_INDEX immediately after `original()` succeeds.
+    #[inline]
+    fn index_one(&self, name_index: i32) {
+        if name_index < 0 {
+            return;
+        }
+        let Some(names) = Self::names_array() else { return };
+        let chunk_idx = (name_index as usize) >> 14;
+        let elem_idx = (name_index as usize) & 0x3fff;
+        if chunk_idx >= 256 {
+            return;
+        }
+        let chunk = names.chunks[chunk_idx];
+        if chunk.is_null() {
+            return;
+        }
+        let entry = unsafe { *chunk.add(elem_idx) };
+        if !entry.is_null() {
+            self.insert_entry(entry);
+        }
     }
 
     fn insert_entry(&self, entry: *const NameEntry) {
@@ -313,6 +343,7 @@ extern "C" fn fname_init_ansi(in_name: *const u8, find_type: i32, case_insensiti
             }
             let r = original(in_name, find_type, case_insensitive, out_index);
             if r != 0 {
+                idx.index_one(unsafe { *out_index });
                 idx.ensure_synced();
             }
             return r;
@@ -325,6 +356,7 @@ extern "C" fn fname_init_ansi(in_name: *const u8, find_type: i32, case_insensiti
     }
     let r = original(in_name, find_type, case_insensitive, out_index);
     if r != 0 {
+        idx.index_one(unsafe { *out_index });
         idx.ensure_synced();
     }
     r
@@ -349,6 +381,7 @@ extern "C" fn fname_init_wide(in_name: *const u32, find_type: i32, case_insensit
             }
             let r = original(in_name, find_type, case_insensitive, out_index);
             if r != 0 {
+                idx.index_one(unsafe { *out_index });
                 idx.ensure_synced();
             }
             return r;
@@ -361,6 +394,7 @@ extern "C" fn fname_init_wide(in_name: *const u32, find_type: i32, case_insensit
     }
     let r = original(in_name, find_type, case_insensitive, out_index);
     if r != 0 {
+        idx.index_one(unsafe { *out_index });
         idx.ensure_synced();
     }
     r
@@ -405,8 +439,8 @@ extern "C" fn during_physx_execute_tick(this: usize, delta: f32, tick_type: i32,
 // ---------------------------------------------------------------------------
 static FIND_FUNC_ORIG: AtomicUsize = AtomicUsize::new(0);
 
-const FF_ARENA_CAP: usize = 1 << 16; // 65,536 distinct (UClass*, FName) pairs
-const FF_TABLE_SLOTS: usize = 1 << 18; // 262,144 slots
+const FF_ARENA_CAP: usize = 1 << 14; // 16,384 distinct (UClass*, FName) pairs (384 KB)
+const FF_TABLE_SLOTS: usize = 1 << 15; // 32,768 slots (128 KB, L2-resident)
 const FF_TABLE_MASK: usize = FF_TABLE_SLOTS - 1;
 const FF_MAX_PROBE: usize = 32;
 
@@ -516,7 +550,23 @@ extern "C" fn find_function_by_name(class: usize, fname: u64, include_super: i32
 // ---------------------------------------------------------------------------
 const TICK_MANAGER_ADDR: usize = 0x5996c08;
 const QUEUE_TICK_FN_ADDR: usize = 0x2919f90;
+const SEQUENCER_START_FRAME_ADDR: usize = 0x2971750;
+const FILL_LEVEL_LIST_ADDR: usize = 0x2970f30;
+const DESTROY_GRAPH_EVENT_ADDR: usize = 0x1af57a0;
 
+#[inline]
+unsafe fn release_graph_event(ev: usize) {
+    if ev == 0 {
+        return;
+    }
+    let rc = unsafe { &*((ev + 0x38) as *const AtomicI32) };
+    if rc.fetch_sub(1, Ordering::AcqRel) == 1 {
+        let destroy: extern "C" fn(usize) = unsafe { std::mem::transmute(DESTROY_GRAPH_EVENT_ADDR) };
+        destroy(ev);
+    }
+}
+
+static START_FRAME_ORIG: AtomicUsize = AtomicUsize::new(0);
 static QUEUE_ALL_TICKS_ORIG: AtomicUsize = AtomicUsize::new(0);
 static RUN_TICK_GROUP_ORIG: AtomicUsize = AtomicUsize::new(0);
 static END_FRAME_ORIG: AtomicUsize = AtomicUsize::new(0);
@@ -553,6 +603,8 @@ struct DirectTickState {
     depended_on: HashSet<usize>,
     removed: HashSet<usize>,
     groups: [Vec<DirectTick>; 6],
+    fast_scratch: Vec<*mut TickFunction>,
+    fallback_scratch: Vec<*mut TickFunction>,
 }
 
 impl DirectTickState {
@@ -563,6 +615,8 @@ impl DirectTickState {
             depended_on: HashSet::with_capacity(256),
             removed: HashSet::with_capacity(64),
             groups: Default::default(),
+            fast_scratch: Vec::with_capacity(2048),
+            fallback_scratch: Vec::with_capacity(256),
         }
     }
 }
@@ -598,6 +652,101 @@ unsafe fn for_each_tset_ptr(tset_addr: usize, mut f: impl FnMut(*mut TickFunctio
                     f(ptr);
                 }
             }
+        }
+    }
+}
+
+/// Replaces FTickTaskManager::StartFrame's two `TSet<FTickFunction*>` deep copies
+/// (FastPathTickFunctions +0x58 and FastPathTickAfterFunctions +0xa8, 240 malloc+copy+free/s)
+/// with a reused thread-local Vec + fast bit-scan iteration.
+extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) {
+    let original: extern "C" fn(usize, usize, f32, i32) =
+        unsafe { std::mem::transmute(START_FRAME_ORIG.load(Ordering::Relaxed)) };
+    if !active(BIT_FAST_STARTFRAME) {
+        original(mgr, world, delta, tick_type);
+        return;
+    }
+    let seq_start: extern "C" fn(usize) = unsafe { std::mem::transmute(SEQUENCER_START_FRAME_ADDR) };
+    let fill_levels: extern "C" fn(usize) = unsafe { std::mem::transmute(FILL_LEVEL_LIST_ADDR) };
+    unsafe {
+        *((mgr + 0x10) as *mut usize) = world;
+        *((mgr + 0x38) as *mut f32) = delta;
+        *((mgr + 0x3c) as *mut i32) = tick_type;
+        *((mgr + 0x40) as *mut i32) = 0; // TG_PrePhysics
+        *((mgr + 0x44) as *mut i32) = 2; // ENamedThreads::GameThread
+        *((mgr + 0x48) as *mut u8) = 1; // bTickNewlySpawned
+        let seq = *((mgr + 0x08) as *const usize);
+        seq_start(seq);
+        fill_levels(mgr);
+    }
+    let ll_data = unsafe { *((mgr + 0x18) as *const *const usize) };
+    let ll_num = unsafe { *((mgr + 0x20) as *const i32) };
+    if ll_data.is_null() || ll_num <= 0 {
+        return;
+    }
+    let frame = gframe_counter();
+    DIRECT_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.in_frame = true;
+        st.removed.clear();
+    });
+    for li in 0..(ll_num as usize) {
+        let lvl = unsafe { *ll_data.add(li) };
+        unsafe {
+            *((lvl + 0x1e8) as *mut f32) = delta;
+            *((lvl + 0x1ec) as *mut i32) = tick_type;
+            *((lvl + 0x1f0) as *mut i32) = 0;
+            *((lvl + 0x1f4) as *mut i32) = 2;
+            *((lvl + 0x1f8) as *mut u8) = 1;
+        }
+    }
+    for li in 0..(ll_num as usize) {
+        let lvl = unsafe { *ll_data.add(li) };
+        queue_all_ticks(lvl);
+    }
+    // Execute FastPathTickFunctions (+0x58) and FastPathTickAfterFunctions (+0xa8) per level
+    // without allocating/cloning a TSet twice per tick.
+    for li in 0..(ll_num as usize) {
+        let lvl = unsafe { *ll_data.add(li) };
+        for set_off in [0x58usize, 0xa8usize] {
+            let batch = DIRECT_STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                let mut v = std::mem::take(&mut st.fast_scratch);
+                v.clear();
+                unsafe {
+                    for_each_tset_ptr(lvl + set_off, |tf| v.push(tf));
+                }
+                v
+            });
+            for &tf in &batch {
+                let skipped = DIRECT_STATE.with(|cell| cell.borrow().removed.contains(&(tf as usize)));
+                if skipped {
+                    continue;
+                }
+                unsafe {
+                    let r = &mut *tf;
+                    if (r.flags_0a & 1) == 0 || (r.flags_09 & 0x80) == 0 {
+                        continue;
+                    }
+                    r.visited_frame = frame as i32;
+                    r.queued_frame = frame as i32;
+                    let prev_comp = r.completion;
+                    if prev_comp != 0 {
+                        r.completion = 0;
+                        release_graph_event(prev_comp);
+                    }
+                    let exec_ptr = *r.vtable.add(2);
+                    let exec: extern "C" fn(*mut TickFunction, f32, i32, i32, *const usize) = std::mem::transmute(exec_ptr);
+                    let empty_event: usize = 0;
+                    exec(tf, delta, tick_type, 2, &empty_event);
+                    if empty_event != 0 {
+                        release_graph_event(empty_event);
+                    }
+                }
+            }
+            DIRECT_STATE.with(|cell| {
+                cell.borrow_mut().fast_scratch = batch;
+            });
         }
     }
 }
@@ -653,7 +802,8 @@ extern "C" fn queue_all_ticks(level: usize) {
         }
 
         // Partition this level's AllEnabledTickFunctions: direct game-thread vs FTaskGraph.
-        let mut fallback: Vec<*mut TickFunction> = Vec::new();
+        let mut fallback = std::mem::take(&mut st.fallback_scratch);
+        fallback.clear();
         unsafe {
             for_each_tset_ptr(level + 0x08, |tf| {
                 if (*tf).visited_frame as u64 == frame {
@@ -684,38 +834,54 @@ extern "C" fn queue_all_ticks(level: usize) {
             });
         }
         drop(st);
-        for tf in fallback {
+        for &tf in &fallback {
             queue_one(tf, context_ptr);
         }
+        cell.borrow_mut().fallback_scratch = fallback;
     });
 }
 
 extern "C" fn run_tick_group(mgr: usize, group: i32, block: u8) {
     let original: extern "C" fn(usize, i32, u8) = unsafe { std::mem::transmute(RUN_TICK_GROUP_ORIG.load(Ordering::Relaxed)) };
     if (0..6).contains(&group) {
-        let batch = DIRECT_STATE.with(|cell| {
+        let mut batch = DIRECT_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             std::mem::take(&mut st.groups[group as usize])
         });
-        for item in batch {
+        for item in &batch {
             let skipped = DIRECT_STATE.with(|cell| cell.borrow().removed.contains(&(item.func as usize)));
             if skipped {
                 continue;
             }
             unsafe {
-                let tf = &*item.func;
+                let tf = &mut *item.func;
                 if (tf.flags_0a & 1) == 0 || (tf.flags_09 & 0x80) == 0 {
                     continue;
                 }
                 if !tf.enable_parent.is_null() && ((*tf.enable_parent).flags_0a & 1) == 0 {
                     continue;
                 }
+                let prev_comp = tf.completion;
+                if prev_comp != 0 {
+                    tf.completion = 0;
+                    release_graph_event(prev_comp);
+                }
                 let exec_ptr = *tf.vtable.add(2);
                 let exec: extern "C" fn(*mut TickFunction, f32, i32, i32, *const usize) = std::mem::transmute(exec_ptr);
                 let empty_event: usize = 0;
                 exec(item.func, item.delta, item.tick_type, 2 /* GameThread */, &empty_event);
+                if empty_event != 0 {
+                    release_graph_event(empty_event);
+                }
             }
         }
+        batch.clear();
+        DIRECT_STATE.with(|cell| {
+            let mut st = cell.borrow_mut();
+            if st.groups[group as usize].is_empty() {
+                st.groups[group as usize] = batch;
+            }
+        });
     }
     original(mgr, group, block);
 }
@@ -756,7 +922,7 @@ struct Fix {
     original: &'static AtomicUsize,
 }
 
-fn fixes() -> [Fix; 8] {
+fn fixes() -> [Fix; 9] {
     [
         Fix {
             name: "NumberOfCores reads the CPU topology once instead of every tick",
@@ -785,6 +951,13 @@ fn fixes() -> [Fix; 8] {
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x53]),
             replacement: during_physx_execute_tick as *const () as usize,
             original: &DURING_PHYSX_ORIG,
+        },
+        Fix {
+            name: "FTickTaskManager::StartFrame reuses Vec instead of cloning FastPath TSets",
+            addr: 0x296ea40,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: start_frame as *const () as usize,
+            original: &START_FRAME_ORIG,
         },
         Fix {
             name: "FTickTaskLevel::QueueAllTicks direct-dispatches zero-prereq game-thread ticks",
