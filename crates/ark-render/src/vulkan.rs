@@ -17,18 +17,86 @@ use crate::rhi;
 use crate::rhi_table::Swapped;
 use core::ffi::c_void;
 use dxbc::unreal::{NONE, Remap};
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
-use std::sync::{OnceLock, RwLock};
+use std::sync::atomic::{AtomicPtr, AtomicU8, AtomicUsize, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
+use std::sync::{Mutex, OnceLock};
 
 const DYN: usize = 0;
 const CTX: usize = 1;
 
-static REMAPS: OnceLock<RwLock<HashMap<usize, Remap>>> = OnceLock::new();
+// Wait-free open-addressing map from shader pointer -> Remap so parallel RHI bind calls
+// (tens of thousands per frame) never contend on a shared RwLock.
+const REMAP_SLOTS: usize = 1 << 16;
+const REMAP_MASK: usize = REMAP_SLOTS - 1;
+
+struct RemapSlot {
+    shader: AtomicUsize,
+    remap: AtomicPtr<Remap>,
+}
+
+struct RemapTable {
+    slots: Box<[RemapSlot]>,
+    write_lock: Mutex<()>,
+}
+
+impl RemapTable {
+    fn new() -> Self {
+        let slots: Vec<RemapSlot> = (0..REMAP_SLOTS)
+            .map(|_| RemapSlot { shader: AtomicUsize::new(0), remap: AtomicPtr::new(std::ptr::null_mut()) })
+            .collect();
+        RemapTable { slots: slots.into_boxed_slice(), write_lock: Mutex::new(()) }
+    }
+
+    #[inline]
+    fn hash(shader: usize) -> usize {
+        ((shader >> 4).wrapping_mul(0x9e3779b97f4a7c15) >> 48) as usize
+    }
+
+    fn insert(&self, shader: usize, remap: Remap) {
+        let _g = self.write_lock.lock().unwrap();
+        let boxed = Box::into_raw(Box::new(remap));
+        let h = Self::hash(shader);
+        for step in 0..64 {
+            let slot = &self.slots[(h + step) & REMAP_MASK];
+            let cur = slot.shader.load(Relaxed);
+            if cur == 0 {
+                slot.remap.store(boxed, Release);
+                slot.shader.store(shader, Release);
+                return;
+            }
+            if cur == shader {
+                // Overwrite in place (e.g. reused shader address); leak previous 336 B so
+                // concurrent readers never see freed memory.
+                slot.remap.store(boxed, Release);
+                return;
+            }
+        }
+        // Table unexpectedly full; drop unused allocation.
+        unsafe { drop(Box::from_raw(boxed)) };
+    }
+
+    #[inline]
+    fn get(&self, shader: usize) -> Option<&Remap> {
+        let h = Self::hash(shader);
+        for step in 0..64 {
+            let slot = &self.slots[(h + step) & REMAP_MASK];
+            let cur = slot.shader.load(Acquire);
+            if cur == 0 {
+                return None;
+            }
+            if cur == shader {
+                let ptr = slot.remap.load(Acquire);
+                return if ptr.is_null() { None } else { Some(unsafe { &*ptr }) };
+            }
+        }
+        None
+    }
+}
+
+static REMAPS: OnceLock<RemapTable> = OnceLock::new();
 static PLATFORM: OnceLock<(usize, usize)> = OnceLock::new();
 
-fn remaps() -> &'static RwLock<HashMap<usize, Remap>> {
-    REMAPS.get_or_init(Default::default)
+fn remaps() -> &'static RemapTable {
+    REMAPS.get_or_init(RemapTable::new)
 }
 
 pub fn requested() -> bool {
@@ -159,7 +227,7 @@ unsafe extern "system" fn create<const SLOT: usize>(this: *mut c_void, ret: *mut
             let r = unsafe { f(this, ret, &mut tmp as *mut ByteArray as *mut c_void) };
             let shader = unsafe { *(ret as *const usize) };
             if shader != 0 {
-                remaps().write().unwrap().insert(shader, conv.remap);
+                remaps().insert(shader, conv.remap);
             }
             r
         }
@@ -183,9 +251,8 @@ enum Kind {
 static BIND_KIND: [AtomicU8; 128] = [const { AtomicU8::new(0) }; 128];
 
 fn index(shader: *mut c_void, kind: Kind, i: u32) -> Option<u32> {
-    let m = remaps().read().unwrap();
     // Shaders this layer did not convert keep their indices.
-    let Some(r) = m.get(&(shader as usize)) else { return Some(i) };
+    let Some(r) = remaps().get(shader as usize) else { return Some(i) };
     let v = match kind {
         Kind::Srv => r.srv.get(i as usize),
         Kind::Sampler => r.sampler.get(i as usize),
