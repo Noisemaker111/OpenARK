@@ -560,8 +560,14 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
             return err(StatusCode::FORBIDDEN, "only the owner can edit raw ini lines");
         }
         for f in ["GameUserSettings.ini", "Game.ini"] {
-            if let Some(t) = extra.get(f).and_then(|t| t.as_str()) {
-                c.extra_ini.insert(f.to_string(), t.replace('\r', ""));
+            match extra.get(f).and_then(|t| t.as_str()).map(|t| t.replace('\r', "")) {
+                Some(t) if !t.trim().is_empty() => {
+                    c.extra_ini.insert(f.to_string(), t);
+                }
+                Some(_) => {
+                    c.extra_ini.remove(f);
+                }
+                None => {}
             }
         }
     }
@@ -573,12 +579,48 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
     if let Err(e) = config::check(&c) {
         return bad(e);
     }
+    let changes = settings_changes(&app.cfg(), &c);
+    if changes.is_empty() {
+        return Json(json!({ "ok": true, "note": "Nothing changed." })).into_response();
+    }
     if let Err(e) = app.save(c) {
         return err(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
-    let parts: Vec<&str> = v.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
-    app.audit(&s, &format!("changed {}", parts.join(", ")));
+    app.audit(&s, &format!("changed {}", changes.join("; ")));
     Json(json!({ "ok": true, "note": "Saved. Each map uses it the next time it starts; Restart running maps to use it now." })).into_response()
+}
+
+/// What a settings save changed, for the activity log: values for settings, only the
+/// fact for passwords.
+fn settings_changes(old: &Config, new: &Config) -> Vec<String> {
+    let mut out = vec![];
+    let (og, ng) = (serde_json::to_value(&old.game).unwrap(), serde_json::to_value(&new.game).unwrap());
+    for (k, nv) in ng.as_object().into_iter().flatten() {
+        if og.get(k) != Some(nv) {
+            out.push(if k.contains("password") { k.replace('_', " ") } else { format!("{k} {} → {nv}", og.get(k).unwrap_or(&Value::Null)) });
+        }
+    }
+    let keys: std::collections::BTreeSet<&String> = old.settings.keys().chain(new.settings.keys()).collect();
+    for k in keys {
+        let (a, b) = (old.settings.get(k), new.settings.get(k));
+        if a != b {
+            let show = |x: Option<&String>| x.cloned().unwrap_or_else(|| "default".into());
+            out.push(format!("{} {} → {}", k.rsplit('|').next().unwrap_or(k), show(a), show(b)));
+        }
+    }
+    for (what, a, b) in [
+        ("maps", json!(old.maps), json!(new.maps)),
+        ("custom maps", serde_json::to_value(&old.custom_maps).unwrap(), serde_json::to_value(&new.custom_maps).unwrap()),
+        ("mods", json!(old.mods), json!(new.mods)),
+        ("in-game admins", json!(old.admins), json!(new.admins)),
+        ("extra ini lines", json!(old.extra_ini), json!(new.extra_ini)),
+        ("friends can use the console", json!(old.friends_can_use_console), json!(new.friends_can_use_console)),
+    ] {
+        if a != b {
+            out.push(if what == "maps" || what == "mods" { format!("{what} → {b}") } else { what.to_string() });
+        }
+    }
+    out
 }
 
 /// Names and pictures of Steam Workshop items, from Steam's public API.

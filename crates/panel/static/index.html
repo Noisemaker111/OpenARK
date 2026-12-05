@@ -26,6 +26,8 @@
   input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); width: 100%; }
   textarea { font: .85rem ui-monospace, Consolas, monospace; min-height: 120px; }
   label { display: block; margin: 10px 0 2px; font-size: .9rem; color: var(--muted); }
+  label > input, label > textarea { display: block; margin-top: 2px; color: var(--ink); }
+  label > input { font-size: 1rem; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
   @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
   .check { display: flex; gap: 8px; align-items: center; margin: 8px 0; color: var(--ink); font-size: 1rem; }
@@ -115,14 +117,14 @@
       <h2>Server</h2>
       <form id="gform">
         <div class="grid2">
-          <div><label>Cluster name (players see "name - map")</label><input name="session_name"></div>
-          <div><label>Join password (empty = anyone can join)</label><input name="server_password"></div>
-          <div><label>Max players per map</label><input name="max_players" type="number" min="1" max="255"></div>
-          <div class="owner"><label>Admin password (owner only)</label><input name="admin_password"></div>
+          <div><label>Cluster name (players see "name - map")<input name="session_name"></label></div>
+          <div><label>Join password (empty = anyone can join)<input name="server_password"></label></div>
+          <div><label>Max players per map<input name="max_players" type="number" min="1" max="255"></label></div>
+          <div class="owner"><label>Admin password (owner only)<input name="admin_password"></label></div>
         </div>
         <label class="check"><input type="checkbox" name="low_tick_when_empty"> Save CPU on maps nobody is on (the server's own idle mode)</label>
         <div class="owner">
-          <label>Extra launch switches (owner only)</label><input name="extra_args" placeholder="-UseStructureStasisGrid">
+          <label>Extra launch switches (owner only)<input name="extra_args" placeholder="-UseStructureStasisGrid"></label>
           <label class="check"><input type="checkbox" id="fconsole"> Friends can use the console</label>
         </div>
         <p><button class="primary" type="submit">Save</button></p>
@@ -134,9 +136,9 @@
       <h3>Custom maps (Steam Workshop)</h3>
       <table id="customtable"></table>
       <form id="customform" class="grid2">
-        <div><label>Workshop id or link</label><input id="cmid" inputmode="numeric"></div>
-        <div><label>Map name the server loads (from the mod page)</label><input id="cmname"></div>
-        <div><label>Name players see</label><input id="cmtitle"></div>
+        <div><label>Workshop id or link<input id="cmid" inputmode="numeric"></label></div>
+        <div><label>Map name the server loads (from the mod page)<input id="cmname"></label></div>
+        <div><label>Name players see<input id="cmtitle"></label></div>
         <div style="align-self: end"><button type="submit">Add custom map</button></div>
       </form>
       <p><button class="primary" id="savemaps">Save maps</button></p>
@@ -166,8 +168,8 @@
       <div class="owner">
         <h3>Extra lines (owner only)</h3>
         <p class="muted">For list settings (spawn entries, crafting costs, engram overrides) and anything else. Lines go into the main section of each file.</p>
-        <label>GameUserSettings.ini [ServerSettings]</label><textarea id="xgus"></textarea>
-        <label>Game.ini [/script/shootergame.shootergamemode]</label><textarea id="xgame"></textarea>
+        <label>GameUserSettings.ini [ServerSettings]<textarea id="xgus"></textarea></label>
+        <label>Game.ini [/script/shootergame.shootergamemode]<textarea id="xgame"></textarea></label>
       </div>
       <div class="savebar row"><button class="primary" id="savesettings">Save settings</button><span id="pending" class="muted"></span></div>
     </section>
@@ -180,8 +182,8 @@
       <div class="owner">
         <h3>Panel passwords</h3>
         <form id="pform" class="grid2">
-          <div><label>New owner password</label><input id="pown" type="password" autocomplete="new-password"></div>
-          <div><label>New friends password</label><input id="pfr" type="password" autocomplete="new-password"></div>
+          <div><label>New owner password<input id="pown" type="password" autocomplete="new-password"></label></div>
+          <div><label>New friends password<input id="pfr" type="password" autocomplete="new-password"></label></div>
           <p><button type="submit">Change</button></p>
         </form>
       </div>
@@ -322,7 +324,7 @@ function drawSettings() {
   const draw = (title, rows) => {
     if (!rows.length) return;
     const set = rows.filter((r) => (cfg.settings[r.key] ?? "") !== "" || r.key in pending).length;
-    const group = el("details", { open: !!q || openGroups.has(title) }, el("summary", { textContent: `${title} · ${rows.length} settings${set ? `, ${set} changed` : ""}` }));
+    const group = el("details", { open: !!q || openGroups.has(title) }, el("summary", { textContent: `${title} · ${rows.length} ${rows.length === 1 ? "setting" : "settings"}${set ? `, ${set} set` : ""}` }));
     group.ontoggle = () => (group.open ? openGroups.add(title) : openGroups.delete(title));
     box.append(group);
     for (const { s, key, label } of rows) {
@@ -334,6 +336,7 @@ function drawSettings() {
       } else {
         input = el("input", { value: cur, placeholder: s.default || "default", inputMode: s.kind === "text" || s.kind === "struct" ? "text" : "decimal" });
       }
+      input.setAttribute("aria-label", label);
       const row = el("div", { className: "setting" + (key in pending ? " changed" : "") }, el("div", {}, el("div", { className: "name", textContent: label }), el("div", { className: "raw", textContent: s.name + (s.kind === "struct" ? " (list setting: use extra lines for more than one)" : "") })), input);
       input.onchange = () => { pending[key] = input.value; row.classList.add("changed"); $("pending").textContent = `${Object.keys(pending).length} unsaved`; };
       group.append(row);
