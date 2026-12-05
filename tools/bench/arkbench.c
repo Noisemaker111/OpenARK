@@ -1,10 +1,12 @@
 // In-process bench helper for the Linux ARK server, LD_PRELOADed with ARK_BENCH=<dir>/<map>.
 // No restarts needed to bench a running map:
-//   <map>.ctl    read every second:  "idle 0|1"  sets the server's own empty-server
+//   <map>.ctl    read every second:  "tickrate N" sets the busy tick rate live (the server's own
+//                NetServerMaxTickRate);  "idle 0|1"  sets the server's own empty-server
 //                switch (-nitradotest2) live;  "player x y z" lines are fake players.
 //   <map>.stats  one line appended every second:
-//                unix_time frames work_mean_us work_p99_us work_max_us gap_mean_us players idle
+//                unix_time frames work_mean_us work_p99_us work_max_us gap_mean_us players idle tickrate
 //                (work = one world tick; gap = start to start, what a player waits at most)
+//   <map>.world  the UWorld's address, for tools that read game state from /proc/<pid>/mem
 // A fake player wakes the world around a spot the way a real one does:
 // AShooterPlayerController::TickStasisForCharacter(world, NULL, spot), the static
 // function a player's character calls every tick. Everything hangs off UGameEngine::Tick's
@@ -31,6 +33,8 @@ typedef void (*world_tick_fn)(void *world, int tick_type, float delta_seconds);
 #define WORLD_TICK 0x26fedb0ul        // UWorld::Tick
 #define TICK_STASIS 0xf4e8c0ul        // AShooterPlayerController::TickStasisForCharacter
 #define IDLE_FLAG 0x59389ecul         // GAllowDedicatedServerToLowerMaxFPSWhenNoneConnected
+#define WORLD_NETDRIVER 0x108         // UWorld::NetDriver
+#define NETDRIVER_MAXTICKRATE 0x48    // UNetDriver::NetServerMaxTickRate (busy tick rate)
 
 #define MAX_PLAYERS 512
 #define MAX_TICKS 1024
@@ -41,6 +45,8 @@ static struct timespec ctl_mtime;
 static double second_start, last_tick_start;
 static double work[MAX_TICKS], gap_sum;
 static int nwork;
+static void *last_world;
+static int want_tickrate, own_tickrate;  // want 0 = the server's own
 
 static double now(void) {
     struct timespec t;
@@ -60,14 +66,26 @@ static void read_ctl(void) {
     if (!f) return;
     char line[256];
     int n = 0;
+    want_tickrate = 0;
     while (fgets(line, sizeof line, f)) {
         FVector v;
         int idle;
         if (n < MAX_PLAYERS && sscanf(line, "player %f %f %f", &v.x, &v.y, &v.z) == 3) players[n++] = v;
         else if (sscanf(line, "idle %d", &idle) == 1) *(volatile uint8_t *)IDLE_FLAG = idle ? 1 : 0;
+        else if (sscanf(line, "tickrate %d", &idle) == 1) want_tickrate = idle;
     }
     fclose(f);
     nplayers = n;
+}
+
+static int *tickrate_field(void) {
+    void *driver = last_world ? *(void **)((char *)last_world + WORLD_NETDRIVER) : NULL;
+    return driver ? (int *)((char *)driver + NETDRIVER_MAXTICKRATE) : NULL;
+}
+
+static int tickrate(void) {
+    int *f = tickrate_field();
+    return f ? *f : -1;
 }
 
 static int cmp(const void *a, const void *b) {
@@ -84,20 +102,35 @@ static void write_stats(void) {
     if (i99 >= nwork) i99 = nwork - 1;
     FILE *f = fopen(stats_path, "a");
     if (f) {
-        fprintf(f, "%ld %d %.0f %.0f %.0f %.0f %d %d\n", (long)time(NULL), nwork, sum / nwork * 1e6, work[i99] * 1e6, work[nwork - 1] * 1e6,
-                gap_sum / nwork * 1e6, nplayers, *(volatile uint8_t *)IDLE_FLAG);
+        fprintf(f, "%ld %d %.0f %.0f %.0f %.0f %d %d %d\n", (long)time(NULL), nwork, sum / nwork * 1e6, work[i99] * 1e6, work[nwork - 1] * 1e6,
+                gap_sum / nwork * 1e6, nplayers, *(volatile uint8_t *)IDLE_FLAG, tickrate());
         fclose(f);
     }
 }
 
 static void world_tick(void *world, int tick_type, float delta_seconds) {
     double start = now();
+    if (world != last_world) {
+        // Where the world is, for tools that read game state from /proc/<pid>/mem.
+        char info[520];
+        snprintf(info, sizeof info, "%s", stats_path);
+        strcpy(info + strlen(info) - strlen("stats"), "world");
+        FILE *f = fopen(info, "w");
+        if (f) {
+            fprintf(f, "%p\n", world);
+            fclose(f);
+        }
+    }
+    last_world = world;
     if (start - second_start >= 1.0) {
         write_stats();
         nwork = 0;
         gap_sum = 0;
         second_start = start;
         read_ctl();
+        int *f = tickrate_field();
+        if (f && !own_tickrate) own_tickrate = *f;
+        if (f) *f = want_tickrate > 0 ? want_tickrate : own_tickrate;
     }
     if (last_tick_start > 0) gap_sum += start - last_tick_start;
     last_tick_start = start;
