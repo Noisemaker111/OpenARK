@@ -2,6 +2,7 @@
 //! from cgroups, RCON, and the long jobs (update, backup, restore) that must not overlap
 //! because they all touch the same install.
 use crate::config::{Config, MAPS};
+use std::path::PathBuf;
 use serde::Serialize;
 use std::path::Path;
 use std::process::Stdio;
@@ -20,18 +21,19 @@ pub async fn is_active(unit: &str) -> bool {
 }
 
 /// The maps whose servers are running now.
-pub async fn running(c: &Config) -> Vec<&'static str> {
+pub async fn running(c: &Config) -> Vec<String> {
     let mut v = vec![];
-    for (m, _) in MAPS {
-        if is_active(&c.unit(m)).await {
-            v.push(m);
+    for m in c.cluster_maps() {
+        if is_active(&c.unit(&m.map)).await {
+            v.push(m.map);
         }
     }
     v
 }
 
 pub async fn rcon(c: &Config, map: &str, cmd: &str) -> Result<String, String> {
-    let port = crate::config::ports(&c.game, map).2;
+    let index = c.map_info(map).ok_or("that map isn't in the cluster")?.index;
+    let port = crate::config::ports(&c.game, index).2;
     let (pw, cmd) = (c.game.admin_password.clone(), cmd.to_string());
     tokio::task::spawn_blocking(move || arkrcon::command_at("127.0.0.1", port, &pw, &cmd, Duration::from_secs(30)))
         .await
@@ -169,17 +171,40 @@ pub async fn start(c: &Config, map: &str) -> Result<(), String> {
     if !c.server_exe().exists() {
         return Err("the server isn't installed yet; run Update first".into());
     }
+    write_server_files(c)?;
     write_start_script(c, map)?;
     systemctl(&["start", &c.unit(map)]).await?;
     job_log(format!("{map}: starting; loading the map takes one to three minutes"));
     Ok(())
 }
 
+/// The ini files, the in-game admin list, and the SteamCMD link the server's own mod
+/// installer looks for, all from the panel's settings. Every map reads the same files.
+pub fn write_server_files(c: &Config) -> Result<(), String> {
+    let e = |e: std::io::Error| e.to_string();
+    std::fs::create_dir_all(c.ini_dir()).map_err(e)?;
+    for (name, text) in crate::config::ini_files(c) {
+        std::fs::write(c.ini_dir().join(name), text).map_err(e)?;
+    }
+    std::fs::write(c.saved_dir().join("AllowedCheaterSteamIDs.txt"), c.admins.iter().map(|a| format!("{a}\n")).collect::<String>()).map_err(e)?;
+    // -automanagedmods runs SteamCMD from here; the panel's own SteamCMD serves.
+    let link: PathBuf = c.server_dir().join("Engine/Binaries/ThirdParty/SteamCMD/Linux");
+    if !link.exists() {
+        if let (Some(parent), Some(steamcmd_dir)) = (link.parent(), c.steamcmd.parent()) {
+            std::fs::create_dir_all(parent).map_err(e)?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(steamcmd_dir, &link).map_err(e)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn write_start_script(c: &Config, map: &str) -> Result<(), String> {
+    let info = c.map_info(map).ok_or("that map isn't in the cluster")?;
     let path = c.start_script(map);
     std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(c.cluster_dir()).map_err(|e| e.to_string())?;
-    std::fs::write(&path, crate::config::start_script(c, map)).map_err(|e| e.to_string())?;
+    std::fs::write(&path, crate::config::start_script(c, &info)).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -221,11 +246,18 @@ pub fn valid_backup_name(name: &str) -> bool {
     name.starts_with("saves-") && name.ends_with(".tar.gz") && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
 }
 
+/// Every map's save folder, in or out of the cluster now (a map taken out keeps its world).
+fn save_folders(c: &Config) -> Vec<String> {
+    let mut v: Vec<String> = MAPS.iter().map(|(m, _)| m.to_string()).collect();
+    v.extend(c.custom_maps.iter().map(|m| m.map.clone()));
+    v
+}
+
 /// Packs every map's saved world, the cluster folder (what players carry between maps)
 /// and the server's ini files into backups/.
 pub async fn backup(c: &Config, reason: &str) -> Result<String, String> {
     let saved = c.saved_dir();
-    let mut parts: Vec<String> = MAPS.iter().map(|(m, _)| m.to_string()).filter(|m| saved.join(m).exists()).collect();
+    let mut parts: Vec<String> = save_folders(c).into_iter().filter(|m| saved.join(m).exists()).collect();
     if saved.join("Config").exists() {
         parts.push("Config".into());
     }
@@ -261,7 +293,7 @@ pub async fn restore(c: &Config, name: &str) -> Result<(), String> {
     }
     backup(c, "before-restore").await?;
     let saved = c.saved_dir();
-    for (m, _) in MAPS {
+    for m in save_folders(c) {
         let _ = std::fs::remove_dir_all(saved.join(m));
     }
     let _ = std::fs::remove_dir_all(c.cluster_dir());

@@ -8,23 +8,27 @@
   :root { --ink: #1d1f1c; --muted: #6b6f66; --line: #dcdcd4; --bg: #f6f5f0; --paper: #fff; --go: #2f6b3a; --stop: #9a3b2c; --warn: #8a6a1c; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 16px 16px 64px; }
+  main { max-width: 820px; margin: 0 auto; padding: 16px 16px 64px; }
   h1 { font-size: 1.35rem; margin: 8px 0 4px; }
   h2 { font-size: 1rem; margin: 28px 0 8px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  h3 { font-size: .95rem; margin: 18px 0 6px; }
   section { border-top: 1px solid var(--line); }
   p { margin: 6px 0; }
   .muted { color: var(--muted); }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  nav { display: flex; gap: 14px; flex-wrap: wrap; margin: 10px 0; font-size: .95rem; }
+  nav a { color: var(--ink); }
   button { font: inherit; padding: 9px 14px; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); border-radius: 4px; cursor: pointer; }
   button.small { padding: 5px 10px; font-size: .9rem; }
   button.primary { background: var(--ink); color: var(--paper); }
   button.danger { border-color: var(--stop); color: var(--stop); }
   button:disabled { opacity: .45; cursor: default; }
-  input, select { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); width: 100%; }
+  input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); width: 100%; }
+  textarea { font: .85rem ui-monospace, Consolas, monospace; min-height: 120px; }
   label { display: block; margin: 10px 0 2px; font-size: .9rem; color: var(--muted); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
-  @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
-  .check { display: flex; gap: 8px; align-items: center; margin: 10px 0; color: var(--ink); font-size: 1rem; }
+  @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+  .check { display: flex; gap: 8px; align-items: center; margin: 8px 0; color: var(--ink); font-size: 1rem; }
   .check input { width: auto; }
   .online { color: var(--go); font-weight: 600; } .stopped { color: var(--muted); } .starting { color: var(--warn); font-weight: 600; }
   table { width: 100%; border-collapse: collapse; }
@@ -33,8 +37,14 @@
   pre { background: var(--paper); border: 1px solid var(--line); padding: 10px; overflow: auto; max-height: 320px; font-size: .8rem; white-space: pre-wrap; word-break: break-word; }
   .join { background: var(--paper); border: 1px solid var(--line); padding: 12px; border-radius: 4px; }
   code { font: 600 .95rem ui-monospace, Consolas, monospace; }
+  .setting { display: grid; grid-template-columns: 1fr 170px; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .setting .name { font-size: .92rem; }
+  .setting .raw { font: .75rem ui-monospace, Consolas, monospace; color: var(--muted); }
+  .setting.changed .name { font-weight: 600; }
+  .savebar { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; border-top: 1px solid var(--line); }
   #msg { position: sticky; top: 0; padding: 8px 12px; background: var(--ink); color: var(--paper); display: none; border-radius: 4px; z-index: 2; }
   .hidden { display: none !important; }
+  img.thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-right: 8px; }
 </style>
 </head>
 <body>
@@ -57,92 +67,125 @@
       <span class="muted"><span id="who"></span> · <a href="#" id="signout">sign out</a></span>
     </div>
     <p id="summary" class="muted"></p>
-    <p id="notinstalled" class="muted hidden">The server isn't installed yet. Press Update (below) to download it, about 23 GB.</p>
+    <nav><a href="#maps">Maps</a><a href="#players">Players</a><a href="#server">Server</a><a href="#mods">Mods</a><a href="#ark">All ARK settings</a><a href="#backups">Backups</a><a href="#logs">Logs</a></nav>
+    <p id="notinstalled" class="muted hidden">The server isn't installed yet. Press Update the server (Backups) to download it, about 23 GB.</p>
 
     <div id="jobbox" class="hidden">
       <h2 id="jobtitle">Working</h2>
       <pre id="joblog"></pre>
     </div>
 
-    <section>
+    <section id="maps">
       <h2>Maps</h2>
-      <p class="muted">Every map is one cluster: travel between running maps from any obelisk, terminal, supply drop or Tek transmitter, and take your survivor, creatures and items. Start a map here before you travel to it.</p>
-      <table id="maps"></table>
-    </section>
-
-    <section>
-      <h2>Join</h2>
-      <div class="join">
-        <p>In ARK: <b>Join ARK</b> → <b>Unofficial</b>, tick <b>Show password protected</b>, search <b id="jname"></b>, pick a running map.</p>
-        <p>Password <code id="jpw"></code>. Or use a map's <b>Steam link</b> above with the game closed.</p>
+      <p class="muted">One cluster: travel between running maps at any obelisk, terminal, supply drop or Tek transmitter, with your survivor, creatures and items.</p>
+      <p class="row"><button data-cluster="start-all">Start every map</button><button data-cluster="restart-running">Restart running maps</button><button class="danger" data-cluster="stop-all">Stop every map</button></p>
+      <table id="maptable"></table>
+      <div class="join" style="margin-top: 12px">
+        <p>In ARK: <b>Join ARK</b> → <b>Unofficial</b>, tick <b>Show password protected</b>, search <b id="jname"></b>, pick a running map. Password <code id="jpw"></code>.</p>
+        <p class="muted">Or use a map's Steam link with the game closed.</p>
       </div>
     </section>
 
-    <section>
+    <section id="players">
       <h2>Players <span id="pcount" class="muted"></span></h2>
-      <table id="players"></table>
+      <table id="playertable"></table>
       <form id="bcast" class="row" style="margin-top: 10px">
         <input id="bmsg" placeholder="Message everyone on every map" style="flex: 1">
         <button type="submit">Send</button>
       </form>
-    </section>
-
-    <section id="consolebox">
-      <h2>Console</h2>
-      <p class="muted">Any admin command, e.g. <code>DestroyWildDinos</code>, <code>SetTimeOfDay 12:00</code>.</p>
-      <form id="cform" class="row">
-        <select id="cmap" style="width: auto"></select>
-        <input id="cin" placeholder="Admin command" style="flex: 1" autocomplete="off">
-        <button type="submit">Run</button>
+      <form id="unban" class="row" style="margin-top: 8px">
+        <input id="unbanid" placeholder="Steam id to unban" style="flex: 1" inputmode="numeric">
+        <button type="submit">Unban</button>
       </form>
-      <pre id="cout" class="hidden"></pre>
+      <div id="consolebox">
+        <h3>Console</h3>
+        <p class="muted">Any admin command, e.g. <code>DestroyWildDinos</code>, <code>SetTimeOfDay 12:00</code>, <code>GiveItemToPlayer</code>.</p>
+        <form id="cform" class="row">
+          <select id="cmap" style="width: auto"></select>
+          <input id="cin" placeholder="Admin command" style="flex: 1" autocomplete="off">
+          <button type="submit">Run</button>
+        </form>
+        <pre id="cout" class="hidden"></pre>
+      </div>
     </section>
 
-    <section>
-      <h2>Settings</h2>
-      <p class="muted">The same for every map. A map uses them the next time it starts.</p>
-      <form id="sform">
+    <section id="server">
+      <h2>Server</h2>
+      <form id="gform">
         <div class="grid2">
-          <div><label>Cluster name</label><input name="session_name"></div>
+          <div><label>Cluster name (players see "name - map")</label><input name="session_name"></div>
           <div><label>Join password (empty = anyone can join)</label><input name="server_password"></div>
           <div><label>Max players per map</label><input name="max_players" type="number" min="1" max="255"></div>
-          <div><label>XP multiplier</label><input name="xp_multiplier" type="number" step="0.1" min="0"></div>
-          <div><label>Taming speed</label><input name="taming_speed_multiplier" type="number" step="0.1" min="0"></div>
-          <div><label>Harvest amount</label><input name="harvest_amount_multiplier" type="number" step="0.1" min="0"></div>
-          <div><label>Day length speed (higher = shorter days)</label><input name="day_cycle_speed_scale" type="number" step="0.1" min="0"></div>
-          <div><label>Difficulty (0 to 1)</label><input name="difficulty_offset" type="number" step="0.05" min="0" max="1"></div>
+          <div class="owner"><label>Admin password (owner only)</label><input name="admin_password"></div>
         </div>
-        <label class="check"><input type="checkbox" name="pve"> PvE (players can't hurt each other's things)</label>
-        <label class="check"><input type="checkbox" name="any_creature_any_map"> Any creature can travel to any map (Aberration and Genesis turn most away otherwise)</label>
         <label class="check"><input type="checkbox" name="low_tick_when_empty"> Save CPU on maps nobody is on (the server's own idle mode)</label>
         <div class="owner">
-          <div class="grid2">
-            <div><label>Admin password (owner only)</label><input name="admin_password"></div>
-            <div><label>Extra launch switches (owner only)</label><input name="extra_args" placeholder="-UseStructureStasisGrid"></div>
-          </div>
+          <label>Extra launch switches (owner only)</label><input name="extra_args" placeholder="-UseStructureStasisGrid">
           <label class="check"><input type="checkbox" id="fconsole"> Friends can use the console</label>
         </div>
-        <p><button class="primary" type="submit">Save settings</button></p>
+        <p><button class="primary" type="submit">Save</button></p>
       </form>
+
+      <h3>Maps in the cluster</h3>
+      <p class="muted">Friends can only join maps their own game has downloaded. Marked ones are downloaded on the owner's PC.</p>
+      <div id="officialmaps"></div>
+      <h3>Custom maps (Steam Workshop)</h3>
+      <table id="customtable"></table>
+      <form id="customform" class="grid2">
+        <div><label>Workshop id or link</label><input id="cmid" inputmode="numeric"></div>
+        <div><label>Map name the server loads (from the mod page)</label><input id="cmname"></div>
+        <div><label>Name players see</label><input id="cmtitle"></div>
+        <div style="align-self: end"><button type="submit">Add custom map</button></div>
+      </form>
+      <p><button class="primary" id="savemaps">Save maps</button></p>
+
+      <h3>In-game admins</h3>
+      <p class="muted">Steam ids (17 digits) that get admin commands in game without typing the admin password. One per line.</p>
+      <textarea id="admins" style="min-height: 70px"></textarea>
+      <p><button id="saveadmins">Save admins</button></p>
     </section>
 
-    <section>
+    <section id="mods">
+      <h2>Mods</h2>
+      <p class="muted">Steam Workshop mods, highest priority first. Every map downloads and updates them itself when it starts. Everyone joining needs them too; the game downloads them on join.</p>
+      <table id="modtable"></table>
+      <form id="modform" class="row" style="margin-top: 8px">
+        <input id="modid" placeholder="Workshop id or link" style="flex: 1">
+        <button type="submit">Add mod</button>
+      </form>
+      <p><button class="primary" id="savemods">Save mods</button> <span class="muted">Restart running maps to load them.</span></p>
+    </section>
+
+    <section id="ark">
+      <h2>All ARK settings</h2>
+      <p class="muted">Every GameUserSettings.ini and Game.ini setting. Empty means ARK's default (shown faded). Shared by every map; a map uses them the next time it starts.</p>
+      <input id="sfilter" placeholder="Search settings, e.g. taming, decay, xp">
+      <div id="settinglist"></div>
+      <div class="owner">
+        <h3>Extra lines (owner only)</h3>
+        <p class="muted">For list settings (spawn entries, crafting costs, engram overrides) and anything else. Lines go into the main section of each file.</p>
+        <label>GameUserSettings.ini [ServerSettings]</label><textarea id="xgus"></textarea>
+        <label>Game.ini [/script/shootergame.shootergamemode]</label><textarea id="xgame"></textarea>
+      </div>
+      <div class="savebar row"><button class="primary" id="savesettings">Save settings</button><span id="pending" class="muted"></span></div>
+    </section>
+
+    <section id="backups">
       <h2>Backups</h2>
       <p class="muted">Every map's world and everything people carry between maps. Made before every stop, restart, update and restore, and when you press Back up now.</p>
       <p class="row"><button data-cluster="backup">Back up now</button> <button data-cluster="update">Update the server</button></p>
-      <table id="backups"></table>
+      <table id="backuptable"></table>
+      <div class="owner">
+        <h3>Panel passwords</h3>
+        <form id="pform" class="grid2">
+          <div><label>New owner password</label><input id="pown" type="password" autocomplete="new-password"></div>
+          <div><label>New friends password</label><input id="pfr" type="password" autocomplete="new-password"></div>
+          <p><button type="submit">Change</button></p>
+        </form>
+      </div>
     </section>
 
-    <section class="owner">
-      <h2>Passwords</h2>
-      <form id="pform" class="grid2">
-        <div><label>New owner password</label><input id="pown" type="password" autocomplete="new-password"></div>
-        <div><label>New friends password</label><input id="pfr" type="password" autocomplete="new-password"></div>
-        <p><button type="submit">Change</button></p>
-      </form>
-    </section>
-
-    <section>
+    <section id="logs">
       <h2>Activity</h2>
       <pre id="activity"></pre>
       <h2>Server logs</h2>
@@ -152,13 +195,10 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let me = null, timer = null, lastMaps = [];
+let me = null, timer = null, cfg = null, pending = {};
+const OWNER_PC = ["TheIsland", "Ragnarok", "Aberration_P", "Extinction", "Genesis", "Gen2"];
 
-function say(text) {
-  const m = $("msg"); m.textContent = text; m.style.display = "block";
-  clearTimeout(say.t); say.t = setTimeout(() => (m.style.display = "none"), 4000);
-}
-
+function say(text) { const m = $("msg"); m.textContent = text; m.style.display = "block"; clearTimeout(say.t); say.t = setTimeout(() => (m.style.display = "none"), 4500); }
 async function api(path, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", "X-Ark-Panel": "1", ...(opts.headers || {}) } });
   const body = await r.json().catch(() => ({}));
@@ -166,22 +206,19 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(body.error || r.statusText);
   return body;
 }
-
+const put = (body) => api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
 function showLogin() { $("app").classList.add("hidden"); $("login").classList.remove("hidden"); clearInterval(timer); }
 function fmtUptime(s) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; }
-function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
-function btn(text, cls, onclick, disabled) { return el("button", { textContent: text, className: "small " + (cls || ""), onclick, disabled }); }
-
-async function mapAction(m, what) {
-  const ask = { stop: `Stop ${m.title}? Everyone on it gets disconnected.`, restart: `Restart ${m.title}?` }[what];
-  if (ask && !confirm(ask)) return;
-  try { const r = await api(`/api/map/${m.map}/${what}`, { method: "POST" }); if (r.reply) say(r.reply); await refresh(); }
-  catch (e) { say(e.message); }
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k !== null && k !== undefined)); return e; }
+function btn(text, cls, onclick, disabled) { return el("button", { type: "button", textContent: text, className: "small " + (cls || ""), onclick, disabled }); }
+const workshopId = (s) => (String(s).match(/(\d{6,20})/) || [])[1] || "";
+function words(name) {
+  return name.replace(/^b(?=[A-Z])/, "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
 }
 
 async function refresh() {
   const s = await api("/api/status");
-  me = s.me; lastMaps = s.maps;
+  me = s.me;
   $("who").textContent = me.name + (me.owner ? " (owner)" : "");
   document.querySelectorAll(".owner").forEach((e) => e.classList.toggle("hidden", !me.owner));
   $("consolebox").classList.toggle("hidden", !me.console);
@@ -194,62 +231,131 @@ async function refresh() {
     const log = $("joblog"); const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
     log.textContent = s.job.log.join("\n"); if (atEnd) log.scrollTop = log.scrollHeight;
   }
-  $("title").textContent = s.join.name;
-  $("jname").textContent = s.join.name; $("jpw").textContent = s.join.password || "(none)";
-
+  $("title").textContent = s.join.name; $("jname").textContent = s.join.name; $("jpw").textContent = s.join.password || "(none)";
   const running = s.maps.filter((m) => m.state !== "stopped");
   const cpu = running.reduce((a, m) => a + (m.stats ? m.stats.cpu_percent : 0), 0);
   const ram = running.reduce((a, m) => a + (m.stats ? m.stats.ram_mb : 0), 0);
   $("summary").textContent = running.length ? `${running.length} of ${s.maps.length} maps running · CPU ${cpu.toFixed(0)}% · RAM ${(ram / 1024).toFixed(1)} GB` : `${s.maps.length} maps, none running`;
 
-  const t = $("maps"); t.replaceChildren();
+  const t = $("maptable"); t.replaceChildren();
   for (const m of s.maps) {
-    const state = { online: "Online", starting: "Starting", stopped: "Stopped" }[m.state];
-    const detail = m.stats ? ` · ${m.players.length} on · ${(m.stats.ram_mb / 1024).toFixed(1)} GB · up ${fmtUptime(m.stats.uptime_s)}` : "";
-    const name = el("td", {}, el("b", { textContent: m.title }), el("br"), el("span", { className: m.state, textContent: state }), el("span", { className: "muted", textContent: detail }));
+    const state = { online: "Online", starting: "Starting (1–3 min)", stopped: "Stopped" }[m.state];
+    const detail = m.stats ? ` · ${m.players.length} on · ${(m.stats.ram_mb / 1024).toFixed(1)} GB · CPU ${m.stats.cpu_percent.toFixed(0)}% · up ${fmtUptime(m.stats.uptime_s)}` : "";
     const act = el("td", { className: "act" });
-    if (m.state === "stopped") act.append(btn("Start", "primary", () => mapAction(m, "start"), busy || !s.installed));
-    else {
-      act.append(el("a", { href: m.steam, textContent: "Steam link", style: "margin-right: 8px" }));
-      act.append(btn("Restart", "", () => mapAction(m, "restart"), busy), " ", btn("Stop", "danger", () => mapAction(m, "stop"), busy));
-    }
-    t.append(el("tr", {}, name, act));
+    const go = (what) => async () => {
+      const ask = { stop: `Stop ${m.title}? Everyone on it gets disconnected.`, restart: `Restart ${m.title}?` }[what];
+      if (ask && !confirm(ask)) return;
+      try { const r = await api(`/api/map/${m.map}/${what}`, { method: "POST" }); if (r.reply) say(r.reply); await refresh(); } catch (e) { say(e.message); }
+    };
+    if (m.state === "stopped") act.append(btn("Start", "primary", go("start"), busy || !s.installed));
+    else act.append(el("a", { href: m.steam, textContent: "Steam link", style: "margin-right: 8px" }), btn("Save", "", go("save"), m.state !== "online"), " ", btn("Restart", "", go("restart"), busy), " ", btn("Stop", "danger", go("stop"), busy));
+    t.append(el("tr", {}, el("td", {}, el("b", { textContent: m.title }), el("br"), el("span", { className: m.state, textContent: state }), el("span", { className: "muted", textContent: detail })), act));
   }
+  if (!s.maps.length) t.append(el("tr", {}, el("td", { className: "muted", textContent: "No maps in the cluster. Pick some under Server." })));
 
   const players = s.maps.flatMap((m) => m.players.map((p) => ({ ...p, map: m.map, title: m.title })));
   $("pcount").textContent = running.length ? `(${players.length})` : "";
-  const pt = $("players"); pt.replaceChildren();
+  const pt = $("playertable"); pt.replaceChildren();
   if (!players.length) pt.append(el("tr", {}, el("td", { className: "muted", textContent: running.length ? "Nobody is on." : "No map is running." })));
   for (const p of players) {
-    const kick = btn("Kick", "danger", async () => { if (confirm(`Kick ${p.name}?`)) await api("/api/kick", { method: "POST", body: JSON.stringify({ text: p.id, map: p.map }) }).then(() => say("Kicked"), (e) => say(e.message)); });
-    pt.append(el("tr", {}, el("td", { textContent: p.name }), el("td", { className: "muted", textContent: p.title }), el("td", { className: "act" }, kick)));
+    const act = (what, label, cls) => btn(label, cls, async () => {
+      if (!confirm(`${label} ${p.name}?`)) return;
+      await api(`/api/player/${what}`, { method: "POST", body: JSON.stringify({ text: p.id, map: p.map }) }).then(() => say(`${label}: done`), (e) => say(e.message));
+    });
+    pt.append(el("tr", {}, el("td", { textContent: p.name }), el("td", { className: "muted", textContent: `${p.title} · ${p.id}` }), el("td", { className: "act" }, act("kick", "Kick", ""), " ", act("ban", "Ban", "danger"))));
   }
-
   const sel = $("cmap"), cur = sel.value;
   sel.replaceChildren(el("option", { value: "", textContent: "All running maps" }), ...running.map((m) => el("option", { value: m.map, textContent: m.title })));
   sel.value = running.some((m) => m.map === cur) ? cur : "";
 }
 
+// Server, maps, admins.
+function drawMaps() {
+  const box = $("officialmaps"); box.replaceChildren();
+  for (const m of cfg.official_maps) {
+    const cb = el("input", { type: "checkbox", checked: m.on, value: m.map });
+    const note = [OWNER_PC.includes(m.map) ? "downloaded on the owner's PC" : "", m.installed ? "" : "not in the server install"].filter(Boolean).join(" · ");
+    box.append(el("label", { className: "check" }, cb, ` ${m.title} `, el("span", { className: "muted", textContent: note ? `(${note})` : "" })));
+  }
+  const t = $("customtable"); t.replaceChildren();
+  cfg.custom_maps.forEach((m, i) => t.append(el("tr", {}, el("td", {}, el("b", { textContent: m.title }), el("span", { className: "muted", textContent: ` · ${m.map} · mod ${m.mod_id}` })), el("td", { className: "act" }, btn("Remove", "danger", () => { cfg.custom_maps.splice(i, 1); drawMaps(); })))));
+}
+function drawMods(info = {}) {
+  const t = $("modtable"); t.replaceChildren();
+  if (!cfg.mods.length) t.append(el("tr", {}, el("td", { className: "muted", textContent: "No mods." })));
+  cfg.mods.forEach((id, i) => {
+    const d = info[id];
+    const name = el("td", {}, d && d.preview ? el("img", { className: "thumb", src: d.preview, alt: "" }) : null, el("b", { textContent: d ? (d.found ? d.title : "Not found on the Workshop") : id }), el("span", { className: "muted", textContent: ` · ${id}${d && d.size_mb != null ? ` · ${d.size_mb} MB` : ""}${d && d.found && String(d.app) !== "346110" ? " · not an ARK mod" : ""}` }));
+    const move = (k) => () => { const j = i + k; if (j < 0 || j >= cfg.mods.length) return; [cfg.mods[i], cfg.mods[j]] = [cfg.mods[j], cfg.mods[i]]; drawMods(info); };
+    t.append(el("tr", {}, name, el("td", { className: "act" }, btn("↑", "", move(-1)), " ", btn("↓", "", move(1)), " ", btn("Remove", "danger", () => { cfg.mods.splice(i, 1); drawMods(info); }))));
+  });
+}
+async function lookupMods() {
+  const ids = [...cfg.mods, ...cfg.custom_maps.map((m) => m.mod_id)];
+  if (!ids.length) return drawMods();
+  const { items } = await api("/api/workshop", { method: "POST", body: JSON.stringify(ids) }).catch(() => ({ items: [] }));
+  const info = {}; for (const x of items) info[x.id] = x;
+  drawMods(info);
+}
+
+// All ARK settings.
+const COMMON = ["XPMultiplier", "TamingSpeedMultiplier", "HarvestAmountMultiplier", "DifficultyOffset", "OverrideOfficialDifficulty", "serverPVE", "DayCycleSpeedScale", "ResourcesRespawnPeriodMultiplier", "BabyMatureSpeedMultiplier", "EggHatchSpeedMultiplier", "MatingIntervalMultiplier", "ItemStackSizeMultiplier", "MaxTamedDinos", "AllowFlyerCarryPvE", "ShowMapPlayerLocation", "ServerCrosshair", "AllowThirdPersonPlayer", "CrossARKAllowForeignDinoDownloads", "bAllowUnlimitedRespecs", "AutoSavePeriodMinutes"];
+function drawSettings() {
+  const q = $("sfilter").value.trim().toLowerCase();
+  const box = $("settinglist"); box.replaceChildren();
+  const groups = {};
+  const common = [];
+  for (const s of cfg.catalog) {
+    const key = `${s.file}|${s.section}|${s.name}`;
+    const label = words(s.name);
+    if (q && !(s.name.toLowerCase().includes(q) || label.toLowerCase().includes(q))) continue;
+    const row = { s, key, label };
+    if (!q && COMMON.includes(s.name)) common.push(row);
+    (groups[`${s.file} · [${s.section}]`] ||= []).push(row);
+  }
+  const draw = (title, rows) => {
+    if (!rows.length) return;
+    box.append(el("h3", { textContent: `${title} (${rows.length})` }));
+    for (const { s, key, label } of rows) {
+      const cur = key in pending ? pending[key] : (cfg.settings[key] ?? "");
+      let input;
+      if (s.kind === "bool") {
+        input = el("select", {}, el("option", { value: "", textContent: `Default${s.default ? ` (${s.default})` : ""}` }), el("option", { value: "True", textContent: "True" }), el("option", { value: "False", textContent: "False" }));
+        input.value = /^true$/i.test(cur) ? "True" : /^false$/i.test(cur) ? "False" : "";
+      } else {
+        input = el("input", { value: cur, placeholder: s.default || "default", inputMode: s.kind === "text" || s.kind === "struct" ? "text" : "decimal" });
+      }
+      const row = el("div", { className: "setting" + (key in pending ? " changed" : "") }, el("div", {}, el("div", { className: "name", textContent: label }), el("div", { className: "raw", textContent: s.name + (s.kind === "struct" ? " (list setting: use extra lines for more than one)" : "") })), input);
+      input.onchange = () => { pending[key] = input.value; row.classList.add("changed"); $("pending").textContent = `${Object.keys(pending).length} unsaved`; };
+      box.append(row);
+    }
+  };
+  if (!q) draw("Most used", common);
+  for (const [g, rows] of Object.entries(groups)) draw(g, q ? rows : rows);
+}
+
 async function loadSettings() {
-  const s = await api("/api/settings");
-  const f = $("sform");
-  for (const [k, v] of Object.entries(s.game)) {
+  cfg = await api("/api/settings");
+  const f = $("gform");
+  for (const [k, v] of Object.entries(cfg.game)) {
     const e = f.elements[k]; if (!e || v === null) continue;
     if (e.type === "checkbox") e.checked = v; else e.value = v;
   }
-  $("fconsole").checked = s.friends_can_use_console;
+  $("fconsole").checked = cfg.friends_can_use_console;
+  $("admins").value = cfg.admins.join("\n");
+  if (cfg.extra_ini) { $("xgus").value = cfg.extra_ini["GameUserSettings.ini"] || ""; $("xgame").value = cfg.extra_ini["Game.ini"] || ""; }
+  drawMaps(); drawSettings(); lookupMods();
 }
 
 async function loadBackups() {
   const { backups } = await api("/api/backups");
-  const t = $("backups"); t.replaceChildren();
+  const t = $("backuptable"); t.replaceChildren();
   if (!backups.length) t.append(el("tr", {}, el("td", { className: "muted", textContent: "No backups yet." })));
   for (const b of backups) {
     const act = el("td", { className: "act" });
-    if (me && me.owner) {
-      act.append(btn("Restore", "", async () => { if (confirm(`Restore ${b.name}? Running maps restart, and the current worlds are backed up first.`)) await api(`/api/backups/${b.name}/restore`, { method: "POST" }).then(refresh, (e) => say(e.message)); }), " ",
-        btn("Delete", "danger", async () => { if (confirm(`Delete ${b.name} for good?`)) await api(`/api/backups/${b.name}/delete`, { method: "POST" }).then(loadBackups, (e) => say(e.message)); }));
-    }
+    if (me && me.owner) act.append(
+      btn("Restore", "", async () => { if (confirm(`Restore ${b.name}? Running maps restart, and the current worlds are backed up first.`)) await api(`/api/backups/${b.name}/restore`, { method: "POST" }).then(refresh, (e) => say(e.message)); }), " ",
+      btn("Delete", "danger", async () => { if (confirm(`Delete ${b.name} for good?`)) await api(`/api/backups/${b.name}/delete`, { method: "POST" }).then(loadBackups, (e) => say(e.message)); }));
     t.append(el("tr", {}, el("td", { textContent: b.name.replace(/^saves-|\.tar\.gz$/g, "") }), el("td", { className: "muted", textContent: `${b.size_mb.toFixed(0)} MB` }), act));
   }
 }
@@ -275,46 +381,54 @@ $("loginForm").onsubmit = async (e) => {
   catch (err) { say(err.message); }
 };
 $("signout").onclick = async (e) => { e.preventDefault(); await api("/api/logout", { method: "POST" }).catch(() => {}); showLogin(); };
-
 document.querySelectorAll("[data-cluster]").forEach((b) => (b.onclick = async () => {
   const a = b.dataset.cluster;
-  if (a === "update" && !confirm("Update the server? Running maps stop while it downloads, then start again.")) return;
-  try { await api(`/api/cluster/${a}`, { method: "POST" }); await refresh(); if (a === "backup") setTimeout(loadBackups, 5000); }
-  catch (err) { say(err.message); }
+  const ask = { update: "Update the server? Running maps stop while it downloads, then start again.", "stop-all": "Stop every map? Everyone gets disconnected.", "restart-running": "Restart every running map?", "start-all": "Start every map in the cluster? Each takes 1–3 minutes and several GB of memory." }[a];
+  if (ask && !confirm(ask)) return;
+  try { await api(`/api/cluster/${a}`, { method: "POST" }); await refresh(); if (a === "backup") setTimeout(loadBackups, 5000); } catch (err) { say(err.message); }
 }));
-
-$("bcast").onsubmit = async (e) => {
-  e.preventDefault(); const text = $("bmsg").value.trim(); if (!text) return;
-  await api("/api/broadcast", { method: "POST", body: JSON.stringify({ text }) }).then(() => { $("bmsg").value = ""; say("Sent"); }, (err) => say(err.message));
-};
-
+$("bcast").onsubmit = async (e) => { e.preventDefault(); const text = $("bmsg").value.trim(); if (!text) return; await api("/api/broadcast", { method: "POST", body: JSON.stringify({ text }) }).then(() => { $("bmsg").value = ""; say("Sent"); }, (err) => say(err.message)); };
+$("unban").onsubmit = async (e) => { e.preventDefault(); const text = workshopId($("unbanid").value); if (!text) return say("Type a Steam id"); await api("/api/player/unban", { method: "POST", body: JSON.stringify({ text }) }).then(() => { $("unbanid").value = ""; say("Unbanned"); }, (err) => say(err.message)); };
 $("cform").onsubmit = async (e) => {
   e.preventDefault(); const text = $("cin").value.trim(); if (!text) return;
-  const map = $("cmap").value || null;
-  const out = $("cout"); out.classList.remove("hidden");
-  try {
-    const r = await api("/api/console", { method: "POST", body: JSON.stringify({ text, map }) });
-    out.textContent = `> ${text}\n` + r.replies.map((x) => `[${x.map}] ${x.reply || "(no reply)"}`).join("\n") + "\n\n" + out.textContent; $("cin").value = "";
-  } catch (err) { out.textContent = `> ${text}\n${err.message}\n\n` + out.textContent; }
+  const map = $("cmap").value || null, out = $("cout"); out.classList.remove("hidden");
+  try { const r = await api("/api/console", { method: "POST", body: JSON.stringify({ text, map }) }); out.textContent = `> ${text}\n` + r.replies.map((x) => `[${x.map}] ${x.reply || "(no reply)"}`).join("\n") + "\n\n" + out.textContent; $("cin").value = ""; }
+  catch (err) { out.textContent = `> ${text}\n${err.message}\n\n` + out.textContent; }
 };
-
-$("sform").onsubmit = async (e) => {
+$("gform").onsubmit = async (e) => {
   e.preventDefault();
-  const f = $("sform"), game = {};
-  for (const x of f.elements) {
-    if (!x.name || x.closest(".hidden")) continue;
-    game[x.name] = x.type === "checkbox" ? x.checked : x.type === "number" ? Number(x.value) : x.value;
-  }
+  const game = {};
+  for (const x of $("gform").elements) { if (!x.name || x.closest(".hidden")) continue; game[x.name] = x.type === "checkbox" ? x.checked : x.type === "number" ? Number(x.value) : x.value; }
   const body = { game }; if (me.owner) body.friends_can_use_console = $("fconsole").checked;
-  await api("/api/settings", { method: "PUT", body: JSON.stringify(body) }).then((r) => say(r.note), (err) => say(err.message));
+  await put(body).then((r) => { say(r.note); refresh(); }, (err) => say(err.message));
 };
-
+$("customform").onsubmit = (e) => {
+  e.preventDefault();
+  const mod_id = workshopId($("cmid").value), map = $("cmname").value.trim(), title = $("cmtitle").value.trim() || map;
+  if (!mod_id || !map) return say("Need the Workshop id and the map name");
+  cfg.custom_maps.push({ mod_id, map, title }); $("cmid").value = $("cmname").value = $("cmtitle").value = ""; drawMaps(); say("Added; press Save maps");
+};
+$("savemaps").onclick = async () => {
+  const maps = [...$("officialmaps").querySelectorAll("input:checked")].map((x) => x.value);
+  await put({ maps, custom_maps: cfg.custom_maps }).then((r) => { say(r.note); refresh(); loadSettings(); }, (err) => say(err.message));
+};
+$("saveadmins").onclick = async () => {
+  const admins = $("admins").value.split(/\s+/).map(workshopId).filter(Boolean);
+  await put({ admins }).then((r) => say(r.note), (err) => say(err.message));
+};
+$("modform").onsubmit = (e) => { e.preventDefault(); const id = workshopId($("modid").value); if (!id) return say("Paste a Workshop id or link"); if (!cfg.mods.includes(id)) cfg.mods.push(id); $("modid").value = ""; lookupMods(); };
+$("savemods").onclick = async () => { await put({ mods: cfg.mods }).then((r) => say(r.note), (err) => say(err.message)); };
+$("sfilter").oninput = drawSettings;
+$("savesettings").onclick = async () => {
+  const body = { settings: pending };
+  if (me.owner) body.extra_ini = { "GameUserSettings.ini": $("xgus").value, "Game.ini": $("xgame").value };
+  await put(body).then(async (r) => { pending = {}; $("pending").textContent = ""; say(r.note); await loadSettings(); }, (err) => say(err.message));
+};
 $("pform").onsubmit = async (e) => {
   e.preventDefault();
   const body = { owner: $("pown").value || null, friend: $("pfr").value || null };
   await api("/api/passwords", { method: "POST", body: JSON.stringify(body) }).then(() => { $("pown").value = $("pfr").value = ""; say("Changed"); }, (err) => say(err.message));
 };
-
 $("ln").value = localStorage.arkName || "";
 showApp().catch(showLogin);
 </script>

@@ -1,12 +1,15 @@
-//! The panel's one settings file (JSON). It holds the panel's own setup, the two login
-//! passwords (hashed), and the game settings every map of the cluster is launched with.
-//! Every change made in the panel is written back here; each map's start script is
-//! generated from it.
+//! The panel's one settings file (JSON): the panel's own setup, the two login passwords
+//! (hashed), which maps are in the cluster, mods, admins, and every ARK setting. It is the
+//! only place settings live. Before a map starts, the panel writes the server's ini files
+//! and the map's start script from it, so what ARK itself rewrites on shutdown never
+//! wins over what was set in the panel.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Every official map a cluster can hold: (map name the server loads, name players see).
-/// Their order fixes each map's ports, so it only ever grows at the end.
+/// Their order fixes each map's ports, so it only ever grows at the end; custom maps
+/// come after them.
 pub const MAPS: [(&str, &str); 12] = [
     ("TheIsland", "The Island"),
     ("TheCenter", "The Center"),
@@ -22,8 +25,39 @@ pub const MAPS: [(&str, &str); 12] = [
     ("Fjordur", "Fjordur"),
 ];
 
-pub fn map_title(map: &str) -> &str {
-    MAPS.iter().find(|(m, _)| *m == map).map(|(_, t)| *t).unwrap_or(map)
+/// The maps the owner's own game has downloaded (checked on his PC, Dec 2026): a friend
+/// can only join a map their game has, so these are the cluster to start with.
+pub const DEFAULT_MAPS: [&str; 6] = ["TheIsland", "Ragnarok", "Aberration_P", "Extinction", "Genesis", "Gen2"];
+
+/// The settings catalog: every GameUserSettings.ini and Game.ini option ARK reads, with
+/// its section, kind and default (names, types and defaults from the ARK wiki's server
+/// configuration tables).
+pub const CATALOG: &str = include_str!("../static/settings.json");
+
+/// A catalog entry; the page also reads its `kind` and `default` to draw the input.
+#[derive(Deserialize)]
+pub struct Setting {
+    pub file: String,
+    pub section: String,
+    pub name: String,
+}
+
+pub fn catalog() -> Vec<Setting> {
+    serde_json::from_str(CATALOG).expect("settings.json")
+}
+
+/// The key a setting is stored under in `Config::settings`.
+pub fn setting_key(file: &str, section: &str, name: &str) -> String {
+    format!("{file}|{section}|{name}")
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct CustomMap {
+    /// The map's name as the server loads it.
+    pub map: String,
+    pub title: String,
+    /// Its Steam Workshop id.
+    pub mod_id: String,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -41,14 +75,36 @@ pub struct Config {
     #[serde(default)]
     pub cluster_id: String,
     /// Argon2 hashes. The owner can do everything; friends can do everything except
-    /// change passwords, restore or delete backups, and change raw launch switches.
+    /// change passwords, restore or delete backups, and edit raw ini lines or switches.
     pub owner_password: String,
     pub friend_password: String,
     pub friends_can_use_console: bool,
     pub game: Game,
+    /// Official maps in the cluster, by map name.
+    #[serde(default = "default_maps")]
+    pub maps: Vec<String>,
+    #[serde(default)]
+    pub custom_maps: Vec<CustomMap>,
+    /// Steam Workshop mod ids, highest priority first.
+    #[serde(default)]
+    pub mods: Vec<String>,
+    /// Steam ids with in-game admin rights (AllowedCheaterSteamIDs.txt).
+    #[serde(default)]
+    pub admins: Vec<String>,
+    /// Every catalog setting someone set, by `setting_key`; unset ones keep ARK's default.
+    #[serde(default)]
+    pub settings: BTreeMap<String, String>,
+    /// Extra lines per ini file, for list settings (spawn entries, crafting costs...) and
+    /// anything not in the catalog. Owner only.
+    #[serde(default)]
+    pub extra_ini: BTreeMap<String, String>,
 }
 
-/// Settings shared by every map of the cluster.
+fn default_maps() -> Vec<String> {
+    DEFAULT_MAPS.iter().map(|m| m.to_string()).collect()
+}
+
+/// Settings the panel itself owns: how the cluster is reached and run.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Game {
     /// Players see "<session name> - <map>" in the server list.
@@ -63,43 +119,113 @@ pub struct Game {
     pub port: u16,
     pub query_port: u16,
     pub rcon_port: u16,
-    pub pve: bool,
-    pub difficulty_offset: f32,
-    pub xp_multiplier: f32,
-    pub taming_speed_multiplier: f32,
-    pub harvest_amount_multiplier: f32,
-    pub day_cycle_speed_scale: f32,
-    /// Lets every creature be carried onto every map (Aberration and Genesis turn most
-    /// away otherwise).
-    #[serde(default = "yes")]
-    pub any_creature_any_map: bool,
     /// `-nitradotest2`: the server's own switch that drops an empty map to 3 ticks a
     /// second (docs/findings.md).
     pub low_tick_when_empty: bool,
     /// Extra launch switches, owner only.
     pub extra_args: String,
+    // Earlier versions kept a few ARK settings here; `Config::load` moves them into
+    // `settings`.
+    #[serde(default, skip_serializing)]
+    pve: Option<bool>,
+    #[serde(default, skip_serializing)]
+    difficulty_offset: Option<f32>,
+    #[serde(default, skip_serializing)]
+    xp_multiplier: Option<f32>,
+    #[serde(default, skip_serializing)]
+    taming_speed_multiplier: Option<f32>,
+    #[serde(default, skip_serializing)]
+    harvest_amount_multiplier: Option<f32>,
+    #[serde(default, skip_serializing)]
+    day_cycle_speed_scale: Option<f32>,
+    #[serde(default, skip_serializing)]
+    any_creature_any_map: Option<bool>,
 }
 
-fn yes() -> bool {
-    true
+impl Game {
+    pub fn new(server_password: String, admin_password: String) -> Game {
+        Game {
+            session_name: "ARK".into(),
+            server_password,
+            admin_password,
+            max_players: 10,
+            port: 7777,
+            query_port: 27015,
+            rcon_port: 32330,
+            low_tick_when_empty: true,
+            extra_args: String::new(),
+            pve: None,
+            difficulty_offset: None,
+            xp_multiplier: None,
+            taming_speed_multiplier: None,
+            harvest_amount_multiplier: None,
+            day_cycle_speed_scale: None,
+            any_creature_any_map: None,
+        }
+    }
 }
 
-/// Ports of one map: (game, query, RCON). The game port's next number is taken too.
-pub fn ports(g: &Game, map: &str) -> (u16, u16, u16) {
-    let i = MAPS.iter().position(|(m, _)| *m == map).unwrap_or(0) as u16;
-    (g.port + 2 * i, g.query_port + i, g.rcon_port + i)
+const GUS: &str = "GameUserSettings.ini";
+const GAME_INI: &str = "Game.ini";
+const SERVER_SETTINGS: &str = "ServerSettings";
+const GAME_MODE: &str = "/script/shootergame.shootergamemode";
+
+/// One map of the cluster: official or custom.
+pub struct MapInfo {
+    pub map: String,
+    pub title: String,
+    pub mod_id: Option<String>,
+    /// Fixes its ports.
+    pub index: u16,
 }
 
 impl Config {
     pub fn load(path: &Path) -> Result<Config, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+        let mut c: Config = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let g = &mut c.game;
+        let legacy: [(&str, Option<String>); 7] = [
+            ("serverPVE", g.pve.take().map(|b| if b { "True" } else { "False" }.into())),
+            ("DifficultyOffset", g.difficulty_offset.take().map(|v| v.to_string())),
+            ("XPMultiplier", g.xp_multiplier.take().map(|v| v.to_string())),
+            ("TamingSpeedMultiplier", g.taming_speed_multiplier.take().map(|v| v.to_string())),
+            ("HarvestAmountMultiplier", g.harvest_amount_multiplier.take().map(|v| v.to_string())),
+            ("DayCycleSpeedScale", g.day_cycle_speed_scale.take().map(|v| v.to_string())),
+            ("CrossARKAllowForeignDinoDownloads", g.any_creature_any_map.take().map(|b| if b { "True" } else { "False" }.into())),
+        ];
+        for (name, v) in legacy {
+            if let Some(v) = v {
+                c.settings.entry(setting_key(GUS, SERVER_SETTINGS, name)).or_insert(v);
+            }
+        }
+        Ok(c)
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap()).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    }
+
+    /// The maps of the cluster, official ones in `MAPS` order, then custom ones.
+    pub fn cluster_maps(&self) -> Vec<MapInfo> {
+        let mut v: Vec<MapInfo> = MAPS
+            .iter()
+            .enumerate()
+            .filter(|(_, (m, _))| self.maps.iter().any(|x| x == m))
+            .map(|(i, (m, t))| MapInfo { map: m.to_string(), title: t.to_string(), mod_id: None, index: i as u16 })
+            .collect();
+        v.extend(self.custom_maps.iter().enumerate().map(|(i, m)| MapInfo {
+            map: m.map.clone(),
+            title: m.title.clone(),
+            mod_id: Some(m.mod_id.clone()),
+            index: (MAPS.len() + i) as u16,
+        }));
+        v
+    }
+
+    pub fn map_info(&self, map: &str) -> Option<MapInfo> {
+        self.cluster_maps().into_iter().find(|m| m.map == map)
     }
 
     pub fn server_dir(&self) -> PathBuf {
@@ -114,6 +240,10 @@ impl Config {
     /// `Saved/<map>` (`-AltSaveDirectoryName`).
     pub fn saved_dir(&self) -> PathBuf {
         self.server_dir().join("ShooterGame/Saved")
+    }
+
+    pub fn ini_dir(&self) -> PathBuf {
+        self.saved_dir().join("Config/LinuxServer")
     }
 
     pub fn cluster_dir(&self) -> PathBuf {
@@ -140,14 +270,32 @@ impl Config {
     pub fn unit(&self, map: &str) -> String {
         format!("ark-map@{map}.service")
     }
+
+    /// Mod ids the server must download: the mods, then the custom maps' mods.
+    pub fn all_mod_ids(&self) -> Vec<String> {
+        let mut v = self.mods.clone();
+        for m in &self.custom_maps {
+            if !v.contains(&m.mod_id) {
+                v.push(m.mod_id.clone());
+            }
+        }
+        v
+    }
 }
 
-pub fn known_map(map: &str) -> bool {
-    MAPS.iter().any(|(m, _)| *m == map)
+/// Ports of a map: (game, query, RCON). The game port's next number is taken too.
+pub fn ports(g: &Game, index: u16) -> (u16, u16, u16) {
+    (g.port + 2 * index, g.query_port + index, g.rcon_port + index)
 }
 
-/// Values that end up inside the server's map URL or a shell line may not break either.
-pub fn check_game(g: &Game) -> Result<(), String> {
+pub fn valid_mod_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 20 && id.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Values that end up inside the server's map URL, a shell line or an ini file may
+/// not break any of them.
+pub fn check(c: &Config) -> Result<(), String> {
+    let g = &c.game;
     let plain = |what: &str, v: &str, allow_empty: bool| {
         if v.is_empty() && !allow_empty {
             return Err(format!("{what} can't be empty"));
@@ -166,54 +314,130 @@ pub fn check_game(g: &Game) -> Result<(), String> {
     if !(1..=255).contains(&g.max_players) {
         return Err("Max players must be 1 to 255".into());
     }
-    for (what, v, max) in [
-        ("Difficulty", g.difficulty_offset, 1.0),
-        ("XP multiplier", g.xp_multiplier, 100.0),
-        ("Taming speed", g.taming_speed_multiplier, 100.0),
-        ("Harvest amount", g.harvest_amount_multiplier, 100.0),
-        ("Day length", g.day_cycle_speed_scale, 100.0),
-    ] {
-        if !(0.0..=max).contains(&v) {
-            return Err(format!("{what} must be between 0 and {max}"));
-        }
-    }
     if g.extra_args.chars().any(|c| matches!(c, '"' | '\'' | '\\' | '$' | '`' | ';' | '&' | '|' | '<' | '>' | '*' | '?' | '[' | '(' | ')') || c.is_control()) {
         return Err("Extra switches can only be plain -Words".into());
+    }
+    for (k, v) in &c.settings {
+        if v.contains('\n') || v.contains('\r') {
+            return Err(format!("{k}: one line only"));
+        }
+    }
+    for id in c.mods.iter().chain(c.custom_maps.iter().map(|m| &m.mod_id)).chain(c.admins.iter()) {
+        if !valid_mod_id(id) {
+            return Err(format!("{id} isn't a Steam id (digits only)"));
+        }
+    }
+    for m in &c.custom_maps {
+        if m.map.is_empty() || !m.map.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err(format!("{}: a map name is letters, digits and _ only", m.map));
+        }
+        plain("Custom map title", &m.title, false)?;
+    }
+    for m in &c.maps {
+        if !MAPS.iter().any(|(x, _)| x == m) {
+            return Err(format!("{m} isn't an official map"));
+        }
     }
     Ok(())
 }
 
-/// The script one map's systemd unit runs: that map with the cluster's settings.
-pub fn start_script(c: &Config, map: &str) -> String {
+/// The two ini files every map reads, written from the panel's settings. Sections that
+/// hold one value per line get catalog settings and the owner's extra lines (extra lines
+/// go right after the main section, so lines without a header land there).
+pub fn ini_files(c: &Config) -> Vec<(&'static str, String)> {
+    let mut by_section: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    for (k, v) in &c.settings {
+        let mut p = k.splitn(3, '|');
+        let (Some(file), Some(section), Some(name)) = (p.next(), p.next(), p.next()) else { continue };
+        by_section.entry((file.to_string(), section.to_string())).or_default().push(format!("{name}={v}"));
+    }
     let g = &c.game;
-    let (port, query, rcon) = ports(g, map);
+    let mut take = |file: &str, section: &str| by_section.remove(&(file.to_string(), section.to_string())).unwrap_or_default();
+
+    let mut gus = String::from("[ServerSettings]\n");
+    for l in take(GUS, SERVER_SETTINGS) {
+        gus += &l;
+        gus.push('\n');
+    }
+    gus += &format!("RCONEnabled=True\nServerAdminPassword={}\n", g.admin_password);
+    if !g.server_password.is_empty() {
+        gus += &format!("ServerPassword={}\n", g.server_password);
+    }
+    if !c.mods.is_empty() {
+        gus += &format!("ActiveMods={}\n", c.mods.join(","));
+    }
+    if let Some(extra) = c.extra_ini.get(GUS).filter(|s| !s.trim().is_empty()) {
+        gus += extra.trim_end();
+        gus.push('\n');
+    }
+    gus += &format!("\n[SessionSettings]\nSessionName={}\n", g.session_name);
+    gus += &format!("\n[/Script/Engine.GameSession]\nMaxPlayers={}\n", g.max_players);
+    let motd = take(GUS, "MessageOfTheDay");
+    if !motd.is_empty() {
+        gus += "\n[MessageOfTheDay]\n";
+        for l in motd {
+            gus += &l;
+            gus.push('\n');
+        }
+    }
+    for ((file, section), lines) in by_section.iter().filter(|((f, _), _)| f == GUS) {
+        let _ = file;
+        if section == "SessionSettings" || section == "/Script/Engine.GameSession" {
+            continue;
+        }
+        gus += &format!("\n[{section}]\n");
+        for l in lines {
+            gus += l;
+            gus.push('\n');
+        }
+    }
+
+    let mut game = format!("[{GAME_MODE}]\n");
+    for l in by_section.remove(&(GAME_INI.to_string(), GAME_MODE.to_string())).unwrap_or_default() {
+        game += &l;
+        game.push('\n');
+    }
+    if let Some(extra) = c.extra_ini.get(GAME_INI).filter(|s| !s.trim().is_empty()) {
+        game += extra.trim_end();
+        game.push('\n');
+    }
+    let ids = c.all_mod_ids();
+    if !ids.is_empty() {
+        game += "\n[ModInstaller]\n";
+        for id in ids {
+            game += &format!("ModIDS={id}\n");
+        }
+    }
+    vec![(GUS, gus), (GAME_INI, game)]
+}
+
+/// The script one map's systemd unit runs: that map with the cluster's settings. The ini
+/// files hold the shared settings; the URL holds what differs per map.
+pub fn start_script(c: &Config, m: &MapInfo) -> String {
+    let g = &c.game;
+    let (port, query, rcon) = ports(g, m.index);
     let mut url = format!(
-        "{map}?listen?SessionName={} - {}?MaxPlayers={}?Port={port}?QueryPort={query}?RCONEnabled=True?RCONPort={rcon}?ServerAdminPassword={}\
-         ?ServerPVE={}?DifficultyOffset={}?XPMultiplier={}?TamingSpeedMultiplier={}?HarvestAmountMultiplier={}?DayCycleSpeedScale={}\
-         ?CrossARKAllowForeignDinoDownloads={}",
-        g.session_name,
-        map_title(map),
-        g.max_players,
-        g.admin_password,
-        if g.pve { "True" } else { "False" },
-        g.difficulty_offset,
-        g.xp_multiplier,
-        g.taming_speed_multiplier,
-        g.harvest_amount_multiplier,
-        g.day_cycle_speed_scale,
-        if g.any_creature_any_map { "True" } else { "False" },
+        "{}?listen?SessionName={} - {}?MaxPlayers={}?Port={port}?QueryPort={query}?RCONEnabled=True?RCONPort={rcon}?ServerAdminPassword={}",
+        m.map, g.session_name, m.title, g.max_players, g.admin_password,
     );
     if !g.server_password.is_empty() {
         url += &format!("?ServerPassword={}", g.server_password);
     }
     let cluster = format!("-clusterid={} -ClusterDirOverride={} -NoTransferFromFiltering", c.cluster_id, c.cluster_dir().display());
-    let mut args = vec!["-server".to_string(), format!("-log={map}.log"), "-NoBattlEye".into(), format!("-AltSaveDirectoryName={map}"), cluster];
+    let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-NoBattlEye".into(), format!("-AltSaveDirectoryName={}", m.map), cluster];
+    if !c.all_mod_ids().is_empty() {
+        // The server downloads, installs and updates the mods itself with SteamCMD.
+        args.push("-automanagedmods".into());
+    }
+    if let Some(id) = &m.mod_id {
+        args.push(format!("-MapModID={id}"));
+    }
     if g.low_tick_when_empty {
         args.push("-nitradotest2".into());
     }
     args.extend(g.extra_args.split_whitespace().map(String::from));
     format!(
-        "#!/bin/sh\n# Written by ark-panel from panel.json; edit settings in the panel, not here.\n\
+        "#!/bin/sh\n# Written by ark-panel from panel.json; change settings in the panel, not here.\n\
          cd '{}' || exit 1\nexec ./ShooterGameServer '{url}' {}\n",
         c.server_exe().parent().unwrap().display(),
         args.join(" "),

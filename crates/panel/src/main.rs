@@ -200,7 +200,7 @@ async fn logout(State(app): State<Shared>, h: HeaderMap) -> Response {
     ([(header::SET_COOKIE, "ark_session=; Path=/; Max-Age=0")], Json(json!({ "ok": true }))).into_response()
 }
 
-/// Maps the install can load: a map is offered only when its .umap file is there.
+/// Official maps the install can load: a map counts only when its .umap file is there.
 fn installed_maps(c: &Config) -> Vec<&'static str> {
     let mut found = std::collections::HashSet::new();
     let mut stack = vec![c.server_dir().join("ShooterGame/Content")];
@@ -225,28 +225,24 @@ async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
         Err(r) => return r,
     };
     let c = app.cfg();
-    let c2 = c.clone();
-    let installed = tokio::task::spawn_blocking(move || installed_maps(&c2)).await.unwrap_or_default();
     let mut maps = vec![];
-    for (map, title) in config::MAPS {
-        if !installed.contains(&map) {
-            continue;
-        }
-        let unit = c.unit(map);
+    for m in c.cluster_maps() {
+        let unit = c.unit(&m.map);
         let active = server::is_active(&unit).await;
         let stats = if active { server::unit_stats(&unit).await } else { None };
         let (state, players) = if !active {
             ("stopped", vec![])
         } else {
-            match server::rcon(&c, map, "ListPlayers").await {
+            match server::rcon(&c, &m.map, "ListPlayers").await {
                 Ok(r) => ("online", arkrcon::parse_players(&r)),
                 Err(_) => ("starting", vec![]),
             }
         };
-        let (port, query, _) = config::ports(&c.game, map);
+        let (port, query, _) = config::ports(&c.game, m.index);
         maps.push(json!({
-            "map": map,
-            "title": title,
+            "map": m.map,
+            "title": m.title,
+            "custom": m.mod_id.is_some(),
             "state": state,
             "stats": stats,
             "players": players.iter().map(|(n, id)| json!({ "name": n, "id": id })).collect::<Vec<_>>(),
@@ -288,21 +284,22 @@ async fn map_action(State(app): State<Shared>, h: HeaderMap, UrlPath((map, what)
         Ok(s) => s,
         Err(r) => return r,
     };
-    let Some(&(map, title)) = config::MAPS.iter().find(|(m, _)| *m == map) else { return err(StatusCode::NOT_FOUND, "unknown map") };
+    let Some(info) = app.cfg().map_info(&map) else { return err(StatusCode::NOT_FOUND, "that map isn't in the cluster") };
+    let (map, title) = (info.map, info.title);
     match what.as_str() {
-        "start" => spawn_job(&app, &s, &format!("start {title}"), move |c| async move { server::start(&c, map).await }),
+        "start" => spawn_job(&app, &s, &format!("start {title}"), move |c| async move { server::start(&c, &map).await }),
         "stop" => spawn_job(&app, &s, &format!("stop {title}"), move |c| async move {
-            server::stop(&c, map).await?;
+            server::stop(&c, &map).await?;
             server::backup(&c, &format!("stop-{map}")).await.map(|_| ())
         }),
         "restart" => spawn_job(&app, &s, &format!("restart {title}"), move |c| async move {
-            server::stop(&c, map).await?;
+            server::stop(&c, &map).await?;
             server::backup(&c, &format!("restart-{map}")).await?;
-            server::start(&c, map).await
+            server::start(&c, &map).await
         }),
         "save" => {
             app.audit(&s, &format!("save {title}"));
-            match server::rcon(&app.cfg(), map, "SaveWorld").await {
+            match server::rcon(&app.cfg(), &map, "SaveWorld").await {
                 Ok(r) => Json(json!({ "reply": r })).into_response(),
                 Err(e) => err(StatusCode::BAD_GATEWAY, e),
             }
@@ -311,13 +308,36 @@ async fn map_action(State(app): State<Shared>, h: HeaderMap, UrlPath((map, what)
     }
 }
 
-/// Update or back up the whole cluster.
+/// Start every map, stop every map, restart the running ones, update or back up.
 async fn cluster_action(State(app): State<Shared>, h: HeaderMap, UrlPath(what): UrlPath<String>) -> Response {
     let s = match app.session(&h, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
     match what.as_str() {
+        "start-all" => spawn_job(&app, &s, "start every map", |c| async move {
+            for m in c.cluster_maps() {
+                server::start(&c, &m.map).await?;
+            }
+            Ok(())
+        }),
+        "stop-all" => spawn_job(&app, &s, "stop every map", |c| async move {
+            for m in server::running(&c).await {
+                server::stop(&c, &m).await?;
+            }
+            server::backup(&c, "stop-all").await.map(|_| ())
+        }),
+        "restart-running" => spawn_job(&app, &s, "restart the running maps", |c| async move {
+            let was = server::running(&c).await;
+            for m in &was {
+                server::stop(&c, m).await?;
+            }
+            server::backup(&c, "restart").await?;
+            for m in &was {
+                server::start(&c, m).await?;
+            }
+            Ok(())
+        }),
         "update" => spawn_job(&app, &s, "update", |c| async move {
             let was = server::running(&c).await;
             for m in &was {
@@ -332,7 +352,7 @@ async fn cluster_action(State(app): State<Shared>, h: HeaderMap, UrlPath(what): 
         }),
         "backup" => spawn_job(&app, &s, "backup", |c| async move {
             for m in server::running(&c).await {
-                let _ = server::rcon(&c, m, "SaveWorld").await;
+                let _ = server::rcon(&c, &m, "SaveWorld").await;
             }
             server::backup(&c, "manual").await.map(|_| ())
         }),
@@ -349,9 +369,11 @@ struct Text {
 
 /// Runs a command on one map, or on every running map, and returns each reply.
 async fn on_maps(c: &Config, map: Option<&str>, cmd: &str) -> Result<Vec<Value>, Response> {
-    let targets: Vec<&str> = match map {
-        Some(m) if config::known_map(m) => vec![config::MAPS.iter().find(|(x, _)| *x == m).unwrap().0],
-        Some(_) => return Err(err(StatusCode::NOT_FOUND, "unknown map")),
+    let targets: Vec<String> = match map {
+        Some(m) => match c.map_info(m) {
+            Some(i) => vec![i.map],
+            None => return Err(err(StatusCode::NOT_FOUND, "that map isn't in the cluster")),
+        },
         None => server::running(c).await,
     };
     if targets.is_empty() {
@@ -359,8 +381,9 @@ async fn on_maps(c: &Config, map: Option<&str>, cmd: &str) -> Result<Vec<Value>,
     }
     let mut out = vec![];
     for m in targets {
-        let r = server::rcon(c, m, cmd).await;
-        out.push(json!({ "map": config::map_title(m), "reply": r.unwrap_or_else(|e| format!("({e})")) }));
+        let r = server::rcon(c, &m, cmd).await;
+        let title = c.map_info(&m).map(|i| i.title).unwrap_or(m);
+        out.push(json!({ "map": title, "reply": r.unwrap_or_else(|e| format!("({e})")) }));
     }
     Ok(out)
 }
@@ -395,71 +418,181 @@ async fn broadcast(State(app): State<Shared>, h: HeaderMap, Json(t): Json<Text>)
     }
 }
 
-async fn kick(State(app): State<Shared>, h: HeaderMap, Json(t): Json<Text>) -> Response {
+/// Kick or ban a player by Steam id (`/api/player/kick`, `/api/player/ban`, `/api/player/unban`).
+async fn player(State(app): State<Shared>, h: HeaderMap, UrlPath(what): UrlPath<String>, Json(t): Json<Text>) -> Response {
     let s = match app.session(&h, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    if !t.text.chars().all(|c| c.is_ascii_digit()) || t.text.is_empty() {
-        return err(StatusCode::BAD_REQUEST, "not a player id");
+    if !config::valid_mod_id(&t.text) {
+        return err(StatusCode::BAD_REQUEST, "not a Steam id");
     }
-    app.audit(&s, &format!("kick {} on {}", t.text, t.map.as_deref().unwrap_or("?")));
-    match on_maps(&app.cfg(), t.map.as_deref(), &format!("KickPlayer {}", t.text)).await {
+    let cmd = match what.as_str() {
+        "kick" => "KickPlayer",
+        "ban" => "BanPlayer",
+        "unban" => "UnbanPlayer",
+        _ => return err(StatusCode::NOT_FOUND, "unknown action"),
+    };
+    app.audit(&s, &format!("{what} {} on {}", t.text, t.map.as_deref().unwrap_or("every running map")));
+    // A ban is for the whole cluster; a kick is for the map they're on.
+    let map = if what == "kick" { t.map.as_deref() } else { None };
+    match on_maps(&app.cfg(), map, &format!("{cmd} {}", t.text)).await {
         Ok(r) => Json(json!({ "replies": r })).into_response(),
         Err(r) => r,
     }
 }
 
+/// Everything editable, for the settings page.
 async fn get_settings(State(app): State<Shared>, h: HeaderMap) -> Response {
     let s = match app.session(&h, false) {
         Ok(s) => s,
         Err(r) => return r,
     };
     let c = app.cfg();
+    let owner = s.role == Role::Owner;
     let mut g = serde_json::to_value(&c.game).unwrap();
-    if s.role != Role::Owner {
+    if !owner {
         g["admin_password"] = Value::Null;
         g["extra_args"] = Value::Null;
     }
-    Json(json!({ "game": g, "friends_can_use_console": c.friends_can_use_console })).into_response()
+    let c2 = c.clone();
+    let installed = tokio::task::spawn_blocking(move || installed_maps(&c2)).await.unwrap_or_default();
+    Json(json!({
+        "game": g,
+        "friends_can_use_console": c.friends_can_use_console,
+        "official_maps": config::MAPS.iter().map(|(m, t)| json!({ "map": m, "title": t, "installed": installed.contains(m), "on": c.maps.iter().any(|x| x == m) })).collect::<Vec<_>>(),
+        "custom_maps": c.custom_maps,
+        "mods": c.mods,
+        "admins": c.admins,
+        "settings": c.settings,
+        "extra_ini": if owner { serde_json::to_value(&c.extra_ini).unwrap() } else { Value::Null },
+        "catalog": serde_json::from_str::<Value>(config::CATALOG).unwrap(),
+    }))
+    .into_response()
 }
 
+/// Saves whichever parts the request carries; checks the whole result before saving.
 async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Value>) -> Response {
     let s = match app.session(&h, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
-    let mut c = app.cfg();
-    let mut g = serde_json::to_value(&c.game).unwrap();
     let owner = s.role == Role::Owner;
-    let Some(new) = v.get("game").and_then(|g| g.as_object()) else { return err(StatusCode::BAD_REQUEST, "no settings") };
-    for (k, val) in new {
-        if !owner && (k == "admin_password" || k == "extra_args" || k.ends_with("port")) {
-            continue;
+    let mut c = app.cfg();
+    let bad = |e: String| err(StatusCode::BAD_REQUEST, e);
+    if let Some(new) = v.get("game").and_then(|g| g.as_object()) {
+        let mut g = serde_json::to_value(&c.game).unwrap();
+        for (k, val) in new {
+            if !owner && (k == "admin_password" || k == "extra_args" || k.ends_with("port")) {
+                continue;
+            }
+            if g.get(k).is_some() && !val.is_null() {
+                g[k] = val.clone();
+            }
         }
-        if g.get(k).is_some() && !val.is_null() {
-            g[k] = val.clone();
+        match serde_json::from_value(g) {
+            Ok(g) => c.game = g,
+            Err(e) => return bad(e.to_string()),
         }
     }
-    let game: config::Game = match serde_json::from_value(g) {
-        Ok(g) => g,
-        Err(e) => return err(StatusCode::BAD_REQUEST, e.to_string()),
-    };
-    if let Err(e) = config::check_game(&game) {
-        return err(StatusCode::BAD_REQUEST, e);
+    if let Some(new) = v.get("settings").and_then(|s| s.as_object()) {
+        let known: std::collections::HashSet<String> = config::catalog().iter().map(|x| config::setting_key(&x.file, &x.section, &x.name)).collect();
+        for (k, val) in new {
+            if !known.contains(k) {
+                return bad(format!("unknown setting {k}"));
+            }
+            match val.as_str().map(str::trim) {
+                Some("") | None => {
+                    c.settings.remove(k);
+                }
+                Some(x) => {
+                    c.settings.insert(k.clone(), x.to_string());
+                }
+            }
+        }
     }
-    c.game = game;
+    let list = |key: &str| -> Option<Vec<String>> { v.get(key)?.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect()) };
+    if let Some(maps) = list("maps") {
+        c.maps = maps;
+    }
+    if let Some(mods) = list("mods") {
+        c.mods = mods;
+    }
+    if let Some(admins) = list("admins") {
+        c.admins = admins;
+    }
+    if let Some(cm) = v.get("custom_maps") {
+        match serde_json::from_value(cm.clone()) {
+            Ok(cm) => c.custom_maps = cm,
+            Err(e) => return bad(e.to_string()),
+        }
+    }
+    if let Some(extra) = v.get("extra_ini").and_then(|e| e.as_object()) {
+        if !owner {
+            return err(StatusCode::FORBIDDEN, "only the owner can edit raw ini lines");
+        }
+        for f in ["GameUserSettings.ini", "Game.ini"] {
+            if let Some(t) = extra.get(f).and_then(|t| t.as_str()) {
+                c.extra_ini.insert(f.to_string(), t.replace('\r', ""));
+            }
+        }
+    }
     if owner {
         if let Some(b) = v.get("friends_can_use_console").and_then(|b| b.as_bool()) {
             c.friends_can_use_console = b;
         }
     }
+    if let Err(e) = config::check(&c) {
+        return bad(e);
+    }
     if let Err(e) = app.save(c) {
         return err(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
-    app.audit(&s, "changed settings");
-    Json(json!({ "ok": true, "note": "Saved. Each map uses the new settings the next time it starts." })).into_response()
+    let parts: Vec<&str> = v.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+    app.audit(&s, &format!("changed {}", parts.join(", ")));
+    Json(json!({ "ok": true, "note": "Saved. Each map uses it the next time it starts; Restart running maps to use it now." })).into_response()
 }
+
+/// Names and pictures of Steam Workshop items, from Steam's public API.
+async fn workshop(State(app): State<Shared>, h: HeaderMap, Json(ids): Json<Vec<String>>) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let ids: Vec<String> = ids.into_iter().filter(|i| config::valid_mod_id(i)).take(100).collect();
+    if ids.is_empty() {
+        return Json(json!({ "items": [] })).into_response();
+    }
+    let mut args = vec!["-s".to_string(), "-m".into(), "15".into(), "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/".into(), "-d".into(), format!("itemcount={}", ids.len())];
+    for (i, id) in ids.iter().enumerate() {
+        args.push("-d".into());
+        args.push(format!("publishedfileids[{i}]={id}"));
+    }
+    let out = match tokio::process::Command::new("curl").args(&args).output().await {
+        Ok(o) => o.stdout,
+        Err(e) => return err(StatusCode::BAD_GATEWAY, e.to_string()),
+    };
+    let v: Value = serde_json::from_slice(&out).unwrap_or(Value::Null);
+    let items: Vec<Value> = v["response"]["publishedfiledetails"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|d| {
+                    json!({
+                        "id": d["publishedfileid"],
+                        "title": d["title"],
+                        "preview": d["preview_url"],
+                        "app": d["consumer_app_id"],
+                        "size_mb": d["file_size"].as_u64().map(|b| b / 1048576),
+                        "updated": d["time_updated"],
+                        "found": d["result"] == 1,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Json(json!({ "items": items })).into_response()
+}
+
 async fn backups(State(app): State<Shared>, h: HeaderMap) -> Response {
     if let Err(r) = app.session(&h, false) {
         return r;
@@ -498,7 +631,8 @@ async fn logs(State(app): State<Shared>, h: HeaderMap) -> Response {
     let c = app.cfg();
     let mut server = vec![];
     for m in server::running(&c).await {
-        server.push(json!({ "map": config::map_title(m), "lines": server::tail(&c.server_log(m), 60) }));
+        let title = c.map_info(&m).map(|i| i.title).unwrap_or_else(|| m.clone());
+        server.push(json!({ "map": title, "lines": server::tail(&c.server_log(&m), 60) }));
     }
     Json(json!({ "server": server, "activity": server::tail(&c.audit_log(), 100) })).into_response()
 }
@@ -561,24 +695,13 @@ async fn main() {
                 owner_password: hash(&owner),
                 friend_password: hash(&friend),
                 friends_can_use_console: true,
-                game: config::Game {
-                    session_name: "ARK".into(),
-                    server_password: random_password().replace('-', "")[..8].to_string(),
-                    admin_password: random_token(12),
-                    max_players: 10,
-                    port: 7777,
-                    query_port: 27015,
-                    rcon_port: 32330,
-                    pve: false,
-                    difficulty_offset: 1.0,
-                    xp_multiplier: 1.0,
-                    taming_speed_multiplier: 1.0,
-                    harvest_amount_multiplier: 1.0,
-                    day_cycle_speed_scale: 1.0,
-                    any_creature_any_map: true,
-                    low_tick_when_empty: false,
-                    extra_args: String::new(),
-                },
+                game: config::Game::new(random_password().replace('-', "")[..8].to_string(), random_token(12)),
+                maps: config::DEFAULT_MAPS.iter().map(|m| m.to_string()).collect(),
+                custom_maps: vec![],
+                mods: vec![],
+                admins: vec![],
+                settings: Default::default(),
+                extra_ini: Default::default(),
             };
             c.save(&path).unwrap_or_else(|e| panic!("{e}"));
             println!("owner password: {owner}\nfriend password: {friend}\njoin password: {}", c.game.server_password);
@@ -613,7 +736,8 @@ async fn main() {
                 .route("/api/cluster/{what}", post(cluster_action))
                 .route("/api/console", post(console))
                 .route("/api/broadcast", post(broadcast))
-                .route("/api/kick", post(kick))
+                .route("/api/player/{what}", post(player))
+                .route("/api/workshop", post(workshop))
                 .route("/api/settings", get(get_settings).put(put_settings))
                 .route("/api/backups", get(backups))
                 .route("/api/backups/{name}/{what}", post(backup_action))
