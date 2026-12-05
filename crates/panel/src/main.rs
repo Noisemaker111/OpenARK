@@ -22,7 +22,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use config::Config;
 use rand::RngCore;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -30,17 +30,26 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 enum Role {
     Owner,
     Friend,
 }
 
-#[derive(Clone)]
+/// A signed-in browser. Kept in sessions.json so a website restart (every deploy)
+/// signs nobody out.
+#[derive(Clone, Serialize, Deserialize)]
 struct Session {
     name: String,
     role: Role,
-    seen: Instant,
+    /// Unix seconds; a session lasts 30 days from sign-in, like its cookie.
+    since: u64,
+}
+
+const SESSION_SECS: u64 = 30 * 86400;
+
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
 }
 
 struct App {
@@ -125,21 +134,26 @@ impl App {
     fn session(&self, h: &HeaderMap, changing: bool) -> Result<Session, Response> {
         let bearer = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
         if bearer.is_some_and(|t| !self.token.is_empty() && t == self.token) {
-            return Ok(Session { name: "ark command".into(), role: Role::Owner, seen: Instant::now() });
+            return Ok(Session { name: "ark command".into(), role: Role::Owner, since: now_secs() });
         }
         if changing && h.get("x-ark-panel").is_none() {
             return Err(err(StatusCode::FORBIDDEN, "missing X-Ark-Panel header"));
         }
         let token = session_token(h);
-        let mut sessions = self.sessions.lock().unwrap();
-        sessions.retain(|_, s| s.seen.elapsed() < Duration::from_secs(30 * 86400));
-        match sessions.get_mut(&token) {
-            Some(s) => {
-                s.seen = Instant::now();
-                Ok(s.clone())
-            }
-            None => Err(err(StatusCode::UNAUTHORIZED, "sign in first")),
+        match self.sessions.lock().unwrap().get(&token) {
+            Some(s) if now_secs() < s.since + SESSION_SECS => Ok(s.clone()),
+            _ => Err(err(StatusCode::UNAUTHORIZED, "sign in first")),
         }
+    }
+
+    /// Changes the signed-in browsers and writes them to sessions.json (mode 600).
+    fn edit_sessions(&self, f: impl FnOnce(&mut HashMap<String, Session>)) {
+        let mut sessions = self.sessions.lock().unwrap();
+        f(&mut sessions);
+        let now = now_secs();
+        sessions.retain(|_, s| now < s.since + SESSION_SECS);
+        let path = self.cfg().ark_dir.join("sessions.json");
+        let _ = write_private(&path, &serde_json::to_string(&*sessions).unwrap_or_default());
     }
 }
 
@@ -195,9 +209,11 @@ async fn login(State(app): State<Shared>, h: HeaderMap, Json(l): Json<Login>) ->
         return err(StatusCode::UNAUTHORIZED, "wrong password");
     };
     let token = random_token(32);
-    let s = Session { name, role, seen: Instant::now() };
+    let s = Session { name, role, since: now_secs() };
     app.audit(&s, "signed in");
-    app.sessions.lock().unwrap().insert(token.clone(), s);
+    app.edit_sessions(|m| {
+        m.insert(token.clone(), s);
+    });
     let cookie = format!("ark_session={token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={}", 30 * 86400);
     ([(header::SET_COOKIE, cookie)], Json(json!({ "ok": true }))).into_response()
 }
@@ -205,7 +221,9 @@ async fn login(State(app): State<Shared>, h: HeaderMap, Json(l): Json<Login>) ->
 async fn logout(State(app): State<Shared>, h: HeaderMap) -> Response {
     if let Ok(s) = app.session(&h, true) {
         app.audit(&s, "signed out");
-        app.sessions.lock().unwrap().remove(&session_token(&h));
+        app.edit_sessions(|m| {
+            m.remove(&session_token(&h));
+        });
     }
     ([(header::SET_COOKIE, "ark_session=; Path=/; Max-Age=0")], Json(json!({ "ok": true }))).into_response()
 }
@@ -669,6 +687,10 @@ async fn passwords(State(app): State<Shared>, h: HeaderMap, Json(p): Json<Passwo
         }
         if which == "owner" { c.owner_password = hash(pw) } else { c.friend_password = hash(pw) }
         app.audit(&s, &format!("changed the {which} password"));
+        // Everyone who signed in with the old password signs in again; the owner
+        // changing it stays signed in here.
+        let (role, mine) = (if which == "owner" { Role::Owner } else { Role::Friend }, session_token(&h));
+        app.edit_sessions(|m| m.retain(|t, x| x.role != role || *t == mine));
     }
     match app.save(c) {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
@@ -692,13 +714,18 @@ fn load_token(ark_dir: &std::path::Path) -> String {
         return t.trim().to_string();
     }
     let t = random_token(32);
-    let _ = std::fs::write(&path, &t);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
+    let _ = write_private(&path, &t);
     t
+}
+
+/// Writes a file only the ark user can read.
+fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(path)?.write_all(text.as_bytes())
 }
 
 #[tokio::main]
@@ -741,7 +768,8 @@ async fn main() {
             let _ = std::fs::create_dir_all(&c.ark_dir);
             let token = load_token(&c.ark_dir);
             let listen = c.listen.clone();
-            let app = Arc::new(App { path, token, cfg: RwLock::new(c), sessions: Mutex::default(), failures: Mutex::default() });
+            let sessions = std::fs::read_to_string(c.ark_dir.join("sessions.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            let app = Arc::new(App { path, token, cfg: RwLock::new(c), sessions: Mutex::new(sessions), failures: Mutex::default() });
             let routes = Router::new()
                 .route("/", get(page))
                 .route("/api/login", post(login))
