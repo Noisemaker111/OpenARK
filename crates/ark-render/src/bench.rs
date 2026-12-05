@@ -12,7 +12,7 @@
 //! memory the whole process used, the renderer's numbers when there is a renderer, and
 //! the hottest functions on the game (and render) thread from the sampler.
 use crate::bench_script::{self, Step};
-use crate::game::{field, slot};
+use crate::game::slot;
 use crate::sampler::{Counts, Sampler};
 use crate::Exe;
 use arkrcon as rcon;
@@ -66,25 +66,44 @@ struct Engine {
     get_all: Option<GetAllActorsOfClass>,
 }
 
-/// Field offsets from the PDB of the exe we are in (the client and server builds lay
-/// classes out separately; build.rs reads both).
-fn root_component_offset(e: &Engine) -> (usize, usize) {
-    match e.exe {
-        Exe::Client => (field::AActor_RootComponent, field::USceneComponent_RelativeLocation),
-        Exe::Server => (crate::game_server::field::AActor_RootComponent, crate::game_server::field::USceneComponent_RelativeLocation),
-    }
+/// Field offsets, read from the PDB of the exe we are in: the client, the server in the
+/// game install and the SteamCMD server are three builds.
+struct Fields {
+    pawn: usize,
+    control_rotation: usize,
+    root_component: usize,
+    relative_location: usize,
+}
+
+fn fields() -> Option<&'static Fields> {
+    static F: OnceLock<Option<Fields>> = OnceLock::new();
+    F.get_or_init(|| {
+        let t = Instant::now();
+        let want = [("AController", "Pawn"), ("AController", "ControlRotation"), ("AActor", "RootComponent"), ("USceneComponent", "RelativeLocation")];
+        match crate::symbols::field_offsets(&crate::pdb_path()?, &want) {
+            Ok(v) => {
+                crate::log(&format!("bench: field offsets read in {:?}: {v:x?}", t.elapsed()));
+                Some(Fields { pawn: v[0], control_rotation: v[1], root_component: v[2], relative_location: v[3] })
+            }
+            Err(e) => {
+                crate::log(&format!("bench: field offsets: {e}"));
+                None
+            }
+        }
+    })
+    .as_ref()
 }
 
 /// Where every wild or tamed creature is right now.
 fn creature_locations(e: &Engine) -> Vec<[f32; 3]> {
-    let (Some(get_all), Some(class)) = (e.get_all, e.dino_class) else { return vec![] };
+    let (Some(get_all), Some(class), Some(f)) = (e.get_all, e.dino_class, fields()) else { return vec![] };
     let world = unsafe { *(e.world as *const *mut c_void) };
     if world.is_null() {
         return vec![];
     }
     let mut arr = TArray { data: std::ptr::null_mut(), num: 0, max: 0 };
     unsafe { get_all(world, class(), &mut arr) };
-    let (root, rel) = root_component_offset(e);
+    let (root, rel) = (f.root_component, f.relative_location);
     let mut out = Vec::with_capacity(arr.num.max(0) as usize);
     for i in 0..arr.num.max(0) as usize {
         let actor = unsafe { *arr.data.add(i) } as *const u8;
@@ -409,7 +428,7 @@ fn controller(e: &Engine) -> Option<*mut c_void> {
 }
 
 fn pawn(pc: *mut c_void) -> bool {
-    !unsafe { *((pc as *const u8).add(field::AController_Pawn) as *const *const c_void) }.is_null()
+    fields().is_some_and(|f| !unsafe { *((pc as *const u8).add(f.pawn) as *const *const c_void) }.is_null())
 }
 
 fn virtual_fn(object: *mut c_void, slot: usize) -> usize {
@@ -486,21 +505,22 @@ fn step(e: &Engine, r: &mut Run) {
                     }
                     None => false,
                 },
-                Step::Where => match pc {
-                    Some(pc) => {
+                Step::Where => match (pc, fields()) {
+                    (Some(pc), Some(f)) => {
                         let read = |p: *const u8, off: usize| unsafe { *(p.add(off) as *const usize) } as *const u8;
-                        let view = unsafe { *((pc as *const u8).add(field::AController_ControlRotation) as *const [f32; 3]) };
-                        let pawn = read(pc as *const u8, field::AController_Pawn);
-                        let root = if pawn.is_null() { std::ptr::null() } else { read(pawn, field::AActor_RootComponent) };
+                        let view = unsafe { *((pc as *const u8).add(f.control_rotation) as *const [f32; 3]) };
+                        let pawn = read(pc as *const u8, f.pawn);
+                        let root = if pawn.is_null() { std::ptr::null() } else { read(pawn, f.root_component) };
                         if root.is_null() {
                             crate::log("bench: where: no pawn yet");
                         } else {
-                            let [x, y, z] = unsafe { *(root.add(field::USceneComponent_RelativeLocation) as *const [f32; 3]) };
+                            let [x, y, z] = unsafe { *(root.add(f.relative_location) as *const [f32; 3]) };
                             crate::log(&format!("bench: where: cmd cheat SetPlayerPos {x:.0} {y:.0} {z:.0} / look {:.1} {:.1}", view[0], view[1]));
                         }
                         true
                     }
-                    None => false,
+                    (Some(_), None) => true,
+                    (None, _) => false,
                 },
                 Step::Viewers(n) => {
                     if e.tick_stasis.is_none() {

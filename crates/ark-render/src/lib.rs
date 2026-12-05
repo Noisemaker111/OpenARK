@@ -18,10 +18,6 @@ mod bench_script;
 mod game {
     include!(concat!(env!("OUT_DIR"), "/game.rs"));
 }
-#[allow(dead_code, non_snake_case)]
-mod game_server {
-    include!(concat!(env!("OUT_DIR"), "/game_server.rs"));
-}
 mod hooks;
 mod rhi_table;
 mod sampler;
@@ -102,15 +98,19 @@ pub(crate) fn in_shootergame() -> bool {
     exe() == Some(Exe::Client)
 }
 
+/// The PDB that belongs to the exe we are in.
+pub(crate) fn pdb_path() -> Option<PathBuf> {
+    Some(exe_dir().join(match exe()? {
+        Exe::Client => "ShooterGame.pdb",
+        Exe::Server => "ShooterGameServer.pdb",
+    }))
+}
+
 fn symbols() -> Option<&'static symbols::Symbols> {
     static S: OnceLock<Option<symbols::Symbols>> = OnceLock::new();
     S.get_or_init(|| {
         let t = std::time::Instant::now();
-        let pdb = match exe()? {
-            Exe::Client => "ShooterGame.pdb",
-            Exe::Server => "ShooterGameServer.pdb",
-        };
-        match symbols::Symbols::load(&exe_dir().join(pdb)) {
+        match symbols::Symbols::load(&pdb_path()?) {
             Ok(s) => {
                 log(&format!("pdb read in {:?}, {} publics", t.elapsed(), s.len()));
                 Some(s)
