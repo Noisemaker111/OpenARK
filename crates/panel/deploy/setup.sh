@@ -10,7 +10,8 @@ set -euo pipefail
 HOST="${1:?public host name for the website, e.g. ark.<ip-with-dashes>.sslip.io}"
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 ARK="$HOME/ark"
-IP="$(curl -s -m 10 https://ifconfig.me)"
+# IPv4: the ARK client's server browser and steam://connect links want it.
+IP="$(curl -4 -s -m 10 https://ifconfig.me)"
 mkdir -p "$ARK" "$HOME/.config/systemd/user"
 
 echo "== panel"

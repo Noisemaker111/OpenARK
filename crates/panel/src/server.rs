@@ -162,7 +162,9 @@ pub async fn start(c: &Config) -> Result<(), String> {
         return Err("the server isn't installed yet; run Update first".into());
     }
     write_start_script(c)?;
-    systemctl(&["start", &c.unit]).await.map(|_| ())
+    systemctl(&["start", &c.unit]).await?;
+    job_log("server starting; loading the map takes a minute or two");
+    Ok(())
 }
 
 pub fn write_start_script(c: &Config) -> Result<(), String> {
