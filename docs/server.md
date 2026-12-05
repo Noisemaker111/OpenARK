@@ -57,6 +57,33 @@ Every lever gets a before/after `run.ps1 -Server` measurement; keep only what he
 The empty-server lever is proven on the real server: about 14x less CPU. Memory is the
 next big cost (5.7 GB for an empty world).
 
+## The bench (Dec 2026, live Linux server, 6 maps, VPS)
+
+`tools/bench/bench.sh` runs on maps that are already up, all at once, in about 2.5
+minutes. `libarkbench.so` (preloaded through a unit drop-in, `bench.sh setup`) wraps
+UGameEngine::Tick's call to UWorld::Tick: it times every tick, adds fake players
+(`TickStasisForCharacter(world, NULL, spot)`, what a real player's character calls every
+tick), and sets the idle switch and the busy tick rate live from a control file.
+
+Per map, 30 fake players spread over the map: 5–22 ms of work per tick at the stock 30
+ticks/s, 20–60% of a core, worst ticks 0.4–0.7 s. Empty: stock 37–61% of a core, ours
+(idle mode) 5–8%. Six maps: 33 GB.
+
+**Latency.** The server's part of hit registration is the gap between ticks: a shot or a
+move waits for the next tick to be applied and for the tick after it to be replicated.
+`tickrate.sh` (The Island, 30 fake players):
+
+| Busy tick rate | Ticks/s | Work/tick | Gap (server wait) | CPU |
+| --- | --- | --- | --- | --- |
+| 30 (stock) | 29.9 | 5.2 ms | 33.7 ms | 20% |
+| 60 | 53.1 | 8.8 ms | 19.0 ms | 55% |
+| 120 | 110.6 | 5.7 ms | 9.1 ms | 73% |
+
+**Same game at any tick rate.** `same-game.sh` reads the world clock and the in-game day
+from the server's memory: per real second, world time advances 0.999–1.000 s and the day
+21.90–21.99 game seconds at 30, 60 and 120 ticks/s (noise under 0.4%). The game advances
+by elapsed time, not by ticks.
+
 ## The Linux server build has no symbols
 
 The VPS runs the native Linux server (`ShooterGame/Binaries/Linux/ShooterGameServer`,
