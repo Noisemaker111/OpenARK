@@ -70,9 +70,10 @@ EOF
 sudo systemctl reload caddy || sudo systemctl restart caddy
 sudo ufw allow 80/tcp comment 'caddy (certificates)' >/dev/null
 sudo ufw allow 443/tcp comment 'ark panel' >/dev/null
-# Map number i of the cluster uses game ports 7777+2i and 7778+2i, query port 27015+i.
-sudo ufw allow 7777:7800/udp comment 'ark cluster game' >/dev/null
-sudo ufw allow 27015:27026/udp comment 'ark cluster query' >/dev/null
+# Map number i of the cluster uses game ports 7777+2i and 7778+2i, query port 27015+i:
+# room for the 12 official maps and 8 custom ones.
+sudo ufw allow 7777:7816/udp comment 'ark cluster game' >/dev/null
+sudo ufw allow 27015:27034/udp comment 'ark cluster query' >/dev/null
 
 echo "== kernel same-page merging (shared memory between maps)"
 echo 'w /sys/kernel/mm/ksm/run - - - - 1' | sudo tee /etc/tmpfiles.d/ark-ksm.conf >/dev/null
