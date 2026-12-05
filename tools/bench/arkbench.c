@@ -5,8 +5,8 @@
 //                switch (-nitradotest2) live;  "fixes 0|1" turns libarkfix's fixes off/on;
 //                "player x y z" lines are fake players.
 //   <map>.stats  one line appended every second:
-//                unix_time frames work_mean_us work_p99_us work_max_us gap_mean_us players idle tickrate
-//                (work = one world tick; gap = start to start, what a player waits at most)
+//                unix_time frames work_mean_us work_p99_us work_max_us gap_mean_us players idle tickrate cpu_mean_us
+//                (work = wall time of one world tick; cpu = game-thread CPU time; gap = start to start)
 //   <map>.world  the UWorld's address, for tools that read game state from /proc/<pid>/mem
 // A fake player wakes the world around a spot the way a real one does:
 // AShooterPlayerController::TickStasisForCharacter(world, NULL, spot), the static
@@ -46,7 +46,7 @@ static int nplayers;
 static char ctl_path[512], stats_path[512];
 static struct timespec ctl_mtime;
 static double second_start, last_tick_start;
-static double work[MAX_TICKS], gap_sum;
+static double work[MAX_TICKS], gap_sum, cpu_sum;
 static int nwork;
 static void *last_world;
 static int want_tickrate, own_tickrate;  // want 0 = the server's own
@@ -54,6 +54,12 @@ static int want_tickrate, own_tickrate;  // want 0 = the server's own
 static double now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+
+static double thread_cpu(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return t.tv_sec + t.tv_nsec / 1e9;
 }
 
@@ -110,14 +116,15 @@ static void write_stats(void) {
     if (i99 >= nwork) i99 = nwork - 1;
     FILE *f = fopen(stats_path, "a");
     if (f) {
-        fprintf(f, "%ld %d %.0f %.0f %.0f %.0f %d %d %d\n", (long)time(NULL), nwork, sum / nwork * 1e6, work[i99] * 1e6, work[nwork - 1] * 1e6,
-                gap_sum / nwork * 1e6, nplayers, *(volatile uint8_t *)IDLE_FLAG, tickrate());
+        fprintf(f, "%ld %d %.0f %.0f %.0f %.0f %d %d %d %.0f\n", (long)time(NULL), nwork, sum / nwork * 1e6, work[i99] * 1e6, work[nwork - 1] * 1e6,
+                gap_sum / nwork * 1e6, nplayers, *(volatile uint8_t *)IDLE_FLAG, tickrate(), cpu_sum / nwork * 1e6);
         fclose(f);
     }
 }
 
 static void world_tick(void *world, int tick_type, float delta_seconds) {
     double start = now();
+    double cstart = thread_cpu();
     if (world != last_world) {
         // Where the world is, for tools that read game state from /proc/<pid>/mem.
         char info[520];
@@ -134,6 +141,7 @@ static void world_tick(void *world, int tick_type, float delta_seconds) {
         write_stats();
         nwork = 0;
         gap_sum = 0;
+        cpu_sum = 0;
         second_start = start;
         read_ctl();
         int *f = tickrate_field();
@@ -144,7 +152,10 @@ static void world_tick(void *world, int tick_type, float delta_seconds) {
     last_tick_start = start;
     for (int i = 0; i < nplayers; i++) ((tick_stasis_fn)TICK_STASIS)(world, NULL, players[i]);
     ((world_tick_fn)WORLD_TICK)(world, tick_type, delta_seconds);
-    if (nwork < MAX_TICKS) work[nwork++] = now() - start;
+    if (nwork < MAX_TICKS) {
+        work[nwork++] = now() - start;
+        cpu_sum += thread_cpu() - cstart;
+    }
 }
 
 // The call site needs a target within 2 GB of it; the library loads far above, so a
