@@ -386,6 +386,49 @@ fn main() {
                 add.push((wu[0], lu[0]));
             }
         }
+        // Call fingerprints: an unmatched function whose matched callees (or callers) form
+        // a set no other unmatched function on its side has, pairs with the one on the
+        // other side with the same set.
+        fn calls(f: &Func) -> &Vec<usize> {
+            &f.calls
+        }
+        fn callers(f: &Func) -> &Vec<usize> {
+            &f.callers
+        }
+        for sel in [calls as fn(&Func) -> &Vec<usize>, callers] {
+            let (wsel, lsel) = (sel, sel);
+            let mut wk: HashMap<Vec<usize>, Vec<usize>> = HashMap::new();
+            for (i, f) in wf.iter().enumerate() {
+                if w2l.contains_key(&i) {
+                    continue;
+                }
+                let mut k: Vec<usize> = wsel(f).iter().filter_map(|c| w2l.get(c).copied()).collect();
+                k.sort_unstable();
+                k.dedup();
+                if k.len() >= 2 {
+                    wk.entry(k).or_default().push(i);
+                }
+            }
+            let mut lk: HashMap<Vec<usize>, Vec<usize>> = HashMap::new();
+            for (i, f) in lf.iter().enumerate() {
+                if l2w.contains_key(&i) {
+                    continue;
+                }
+                let mut k: Vec<usize> = lsel(f).iter().copied().filter(|c| l2w.contains_key(c)).collect();
+                k.sort_unstable();
+                k.dedup();
+                if k.len() >= 2 {
+                    lk.entry(k).or_default().push(i);
+                }
+            }
+            for (k, ws) in &wk {
+                if let (1, Some(ls)) = (ws.len(), lk.get(k)) {
+                    if ls.len() == 1 {
+                        add.push((ws[0], ls[0]));
+                    }
+                }
+            }
+        }
         // A function proposed for two different partners in one round stays unpaired.
         let mut wc: HashMap<usize, HashSet<usize>> = HashMap::new();
         let mut lc: HashMap<usize, HashSet<usize>> = HashMap::new();
