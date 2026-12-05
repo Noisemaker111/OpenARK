@@ -6,38 +6,63 @@
 
 mod hook;
 
-use hook::{Prologue, hook, hook_replace};
+use hook::{Prologue, hook, hook_rel32, hook_replace};
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-/// Every fix checks this and runs the original function when it's off, so the bench can
-/// compare stock and fixed on the same running map (tools/bench: `fixes 0|1`).
+/// Global toggle for A/B benches (`fixes 0|1` in the bench control file).
 #[unsafe(no_mangle)]
 pub static arkfix_enabled: AtomicBool = AtomicBool::new(true);
 
-struct Fix {
-    name: &'static str,
-    addr: usize,
-    prologue: Prologue,
-    replacement: usize,
-    original: &'static AtomicUsize,
+/// Per-fix bitmask (`mask <hex>` in the bench control file) so each fix can be measured
+/// in isolation on the same running map without restarting.
+#[unsafe(no_mangle)]
+pub static arkfix_mask: AtomicU64 = AtomicU64::new(u64::MAX);
+
+const BIT_CORES: u64 = 1 << 0;
+const BIT_FNAME: u64 = 1 << 1;
+const BIT_HEARTBEAT: u64 = 1 << 2;
+const BIT_INLINE_UNSTASIS: u64 = 1 << 3;
+const BIT_FIND_FUNC: u64 = 1 << 4;
+const BIT_DIRECT_TICK: u64 = 1 << 5;
+
+#[inline]
+fn active(bit: u64) -> bool {
+    arkfix_enabled.load(Ordering::Relaxed) && (arkfix_mask.load(Ordering::Relaxed) & bit) != 0
+}
+
+const GFRAME_COUNTER_ADDR: usize = 0x5938be8;
+
+#[inline]
+fn gframe_counter() -> u64 {
+    unsafe { *(GFRAME_COUNTER_ADDR as *const u64) }
 }
 
 // ---------------------------------------------------------------------------
-// 1. FUnixPlatformMisc::NumberOfCores
+// 1. FUnixPlatformMisc::NumberOfCores (0x1b7c5a0)
 // Every call checks CPU affinity and opens/reads/closes /sys/.../core_id for each CPU,
 // and the engine calls it every tick on the game thread (9.5% of it with 30 players).
 // ---------------------------------------------------------------------------
 static CORES_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static CORES: AtomicI32 = AtomicI32::new(0);
 
+thread_local! {
+    static IN_DURING_PHYSX_TICK: Cell<bool> = const { Cell::new(false) };
+}
+
 extern "C" fn number_of_cores() -> i32 {
-    // SAFETY: the original NumberOfCores, which takes nothing and returns an int.
     let original: extern "C" fn() -> i32 = unsafe { std::mem::transmute(CORES_ORIGINAL.load(Ordering::Relaxed)) };
-    let n = CORES.load(Ordering::Relaxed);
-    if !arkfix_enabled.load(Ordering::Relaxed) {
+    if IN_DURING_PHYSX_TICK.with(|c| c.get()) && active(BIT_INLINE_UNSTASIS) {
+        // Takes AWorldSettings::DuringPhysxTick's built-in inline FUnstasisRangeCheck
+        // path (< 3 cores) instead of spawning TaskGraphNP tasks & blocking on futexes.
+        return 1;
+    }
+    if !active(BIT_CORES) {
         return original();
     }
+    let n = CORES.load(Ordering::Relaxed);
     if n > 0 {
         return n;
     }
@@ -55,9 +80,9 @@ extern "C" fn number_of_cores() -> i32 {
 // table (load factor ~0.27 -> ~1.2 probes, zero PLT calls, O(1) positive and negative lookups).
 // ---------------------------------------------------------------------------
 const NAMES_PTR_ADDR: usize = 0x5956f30;
-const ANSI_SLOTS: usize = 1 << 20; // 1,048,576 slots (8 MB); ~285k entries -> 0.27 load factor
+const ANSI_SLOTS: usize = 1 << 20;
 const ANSI_MASK: usize = ANSI_SLOTS - 1;
-const WIDE_SLOTS: usize = 1 << 16; // 65,536 slots (512 KB)
+const WIDE_SLOTS: usize = 1 << 16;
 const WIDE_MASK: usize = WIDE_SLOTS - 1;
 const MAX_PROBE: usize = 64;
 
@@ -70,10 +95,9 @@ struct NameEntryArray {
 
 #[repr(C)]
 struct NameEntry {
-    index: i32, // bit 0 = is_wide, (index >> 1) = NAME_INDEX
+    index: i32,
     _pad: i32,
     hash_next: *const NameEntry,
-    // Followed immediately at +0x10 by NUL-terminated ANSI (u8) or Wide (u32) text.
 }
 
 impl NameEntry {
@@ -104,15 +128,12 @@ fn fold_ascii(b: u8) -> u8 {
     if b.is_ascii_uppercase() { b + 32 } else { b }
 }
 
-/// FNV-1a over ASCII-folded ANSI C string. Returns `None` if any byte is non-ASCII
-/// (defer to original for locale-dependent `toupper`/`tolower`).
 #[inline]
 unsafe fn hash_ansi_ci(mut p: *const u8) -> Option<usize> {
     let mut h: u64 = 0xcbf29ce484222325;
     loop {
         let b = unsafe { *p };
         if b == 0 {
-            // Finalize mix so upper/lower bits are well distributed.
             h ^= h >> 33;
             h = h.wrapping_mul(0xff51afd7ed558ccd);
             h ^= h >> 33;
@@ -203,8 +224,6 @@ impl FNameIndex {
         if ptr.is_null() { None } else { Some(unsafe { &*ptr }) }
     }
 
-    /// Indexes any entries appended to `TNameEntryArray` since `indexed_count`.
-    /// Returns true if the index is fully caught up to `Names->NumElements`.
     #[inline]
     fn ensure_synced(&self) -> bool {
         let Some(names) = Self::names_array() else { return false };
@@ -230,8 +249,6 @@ impl FNameIndex {
             if chunk.is_null() {
                 break;
             }
-            // The engine increments NumElements before storing the entry pointer into the chunk.
-            // Stop at the first NULL so we never skip an in-flight insertion.
             let entry = unsafe { (*chunk.add(elem_idx)) as *const NameEntry };
             if entry.is_null() {
                 break;
@@ -246,9 +263,7 @@ impl FNameIndex {
     fn insert_entry(&self, entry: *const NameEntry) {
         let is_wide = unsafe { ((*entry).index & 1) != 0 };
         if !is_wide {
-            let Some(h) = (unsafe { hash_ansi_ci((*entry).ansi_ptr()) }) else {
-                return;
-            };
+            let Some(h) = (unsafe { hash_ansi_ci((*entry).ansi_ptr()) }) else { return };
             for step in 0..MAX_PROBE {
                 let slot = &self.ansi[(h + step) & ANSI_MASK];
                 let cur = slot.load(Ordering::Relaxed);
@@ -262,9 +277,7 @@ impl FNameIndex {
             }
             self.overflowed.store(true, Ordering::Release);
         } else {
-            let Some(h) = (unsafe { hash_wide_ci((*entry).wide_ptr()) }) else {
-                return;
-            };
+            let Some(h) = (unsafe { hash_wide_ci((*entry).wide_ptr()) }) else { return };
             for step in 0..MAX_PROBE {
                 let slot = &self.wide[(h + step) & WIDE_MASK];
                 let cur = slot.load(Ordering::Relaxed);
@@ -284,13 +297,7 @@ impl FNameIndex {
 extern "C" fn fname_init_ansi(in_name: *const u8, find_type: i32, case_insensitive: i32, out_index: *mut i32) -> u8 {
     let original: extern "C" fn(*const u8, i32, i32, *mut i32) -> u8 =
         unsafe { std::mem::transmute(FNAME_ANSI_ORIG.load(Ordering::Relaxed)) };
-    // Fallback for A/B off, FNAME_Replace (2), case-sensitive (0), or pre-set index (>= 0).
-    if !arkfix_enabled.load(Ordering::Relaxed)
-        || find_type == 2
-        || case_insensitive != 1
-        || in_name.is_null()
-        || unsafe { *out_index >= 0 }
-    {
+    if !active(BIT_FNAME) || find_type == 2 || case_insensitive != 1 || in_name.is_null() || unsafe { *out_index >= 0 } {
         return original(in_name, find_type, case_insensitive, out_index);
     }
     let Some(h) = (unsafe { hash_ansi_ci(in_name) }) else {
@@ -326,12 +333,7 @@ extern "C" fn fname_init_ansi(in_name: *const u8, find_type: i32, case_insensiti
 extern "C" fn fname_init_wide(in_name: *const u32, find_type: i32, case_insensitive: i32, out_index: *mut i32) -> u8 {
     let original: extern "C" fn(*const u32, i32, i32, *mut i32) -> u8 =
         unsafe { std::mem::transmute(FNAME_WIDE_ORIG.load(Ordering::Relaxed)) };
-    if !arkfix_enabled.load(Ordering::Relaxed)
-        || find_type == 2
-        || case_insensitive != 1
-        || in_name.is_null()
-        || unsafe { *out_index >= 0 }
-    {
+    if !active(BIT_FNAME) || find_type == 2 || case_insensitive != 1 || in_name.is_null() || unsafe { *out_index >= 0 } {
         return original(in_name, find_type, case_insensitive, out_index);
     }
     let Some(h) = (unsafe { hash_wide_ci(in_name) }) else {
@@ -366,46 +368,451 @@ extern "C" fn fname_init_wide(in_name: *const u32, find_type: i32, case_insensit
 
 // ---------------------------------------------------------------------------
 // 3. FRenderingThreadTickHeartbeat::Run (0x22b63c0)
-// On the dedicated server, the loop body is empty: it only calls FPlatformProcess::Sleep
-// in a tight loop while *(u8*)0x597b624 != 0, burning 17% of an empty server's CPU.
-// Sleeping 250 ms per check wakes 50x less often and still exits cleanly on shutdown.
+// Empty loop sleeping in a tight nanosleep on a headless server (17% of empty CPU).
 // ---------------------------------------------------------------------------
 const HEARTBEAT_RUN_FLAG: usize = 0x597b624;
 
 extern "C" fn rt_heartbeat_run(_this: usize) -> u32 {
     while unsafe { std::ptr::read_volatile(HEARTBEAT_RUN_FLAG as *const u8) } != 0 {
-        let ms = if arkfix_enabled.load(Ordering::Relaxed) { 250 } else { 4 };
+        let ms = if active(BIT_HEARTBEAT) { 250 } else { 4 };
         let ts = libc::timespec { tv_sec: 0, tv_nsec: ms * 1_000_000 };
         unsafe { libc::nanosleep(&ts, std::ptr::null_mut()) };
     }
     0
 }
 
-fn fixes() -> [Fix; 3] {
+// ---------------------------------------------------------------------------
+// 4. FTickWorldSettingsDuringPhysics::ExecuteTick (0x299c080)
+// Sets IN_DURING_PHYSX_TICK so AWorldSettings::DuringPhysxTick takes its built-in
+// inline FUnstasisRangeCheck path instead of waking TaskGraphNP threads and blocking
+// the game thread on futexes 120 times per second (46% of all game-thread blocks).
+// ---------------------------------------------------------------------------
+static DURING_PHYSX_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+extern "C" fn during_physx_execute_tick(this: usize, delta: f32, tick_type: i32, thread: i32, completion: usize) {
+    let original: extern "C" fn(usize, f32, i32, i32, usize) =
+        unsafe { std::mem::transmute(DURING_PHYSX_ORIG.load(Ordering::Relaxed)) };
+    IN_DURING_PHYSX_TICK.with(|c| c.set(true));
+    original(this, delta, tick_type, thread, completion);
+    IN_DURING_PHYSX_TICK.with(|c| c.set(false));
+}
+
+// ---------------------------------------------------------------------------
+// 5. UClass::FindFunctionByName (0x1cd57b0)
+// UE4.5 walks this->FuncMap, this->Interfaces, and every SuperStruct's FuncMap+Interfaces
+// on every call (2% self + ~1.5% callees). Flattening (UClass*, FName) -> UFunction*
+// after startup (GFrameCounter >= 10) turns 8-15 hash lookups into one O(1) wait-free read.
+// ---------------------------------------------------------------------------
+static FIND_FUNC_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+const FF_ARENA_CAP: usize = 1 << 16; // 65,536 distinct (UClass*, FName) pairs
+const FF_TABLE_SLOTS: usize = 1 << 18; // 262,144 slots
+const FF_TABLE_MASK: usize = FF_TABLE_SLOTS - 1;
+const FF_MAX_PROBE: usize = 32;
+
+#[derive(Clone, Copy)]
+struct FuncEntry {
+    class: usize,
+    fname: u64,
+    func: usize,
+}
+
+struct FuncDispatchTable {
+    slots: Box<[AtomicU32]>, // 0 = empty, i+1 = index into arena
+    arena: Box<[std::cell::UnsafeCell<FuncEntry>]>,
+    count: AtomicU32,
+    insert_lock: Mutex<()>,
+}
+unsafe impl Sync for FuncDispatchTable {}
+
+static FUNC_TABLE: std::sync::OnceLock<FuncDispatchTable> = std::sync::OnceLock::new();
+
+impl FuncDispatchTable {
+    fn get() -> &'static Self {
+        FUNC_TABLE.get_or_init(|| {
+            let slots: Vec<AtomicU32> = (0..FF_TABLE_SLOTS).map(|_| AtomicU32::new(0)).collect();
+            let arena: Vec<_> = (0..FF_ARENA_CAP)
+                .map(|_| std::cell::UnsafeCell::new(FuncEntry { class: 0, fname: 0, func: 0 }))
+                .collect();
+            FuncDispatchTable {
+                slots: slots.into_boxed_slice(),
+                arena: arena.into_boxed_slice(),
+                count: AtomicU32::new(0),
+                insert_lock: Mutex::new(()),
+            }
+        })
+    }
+
+    #[inline]
+    fn hash(class: usize, fname: u64) -> usize {
+        let mut h = (class as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ fname.wrapping_mul(0xbf58476d1ce4e5b9);
+        h ^= h >> 30;
+        h = h.wrapping_mul(0xbf58476d1ce4e5b9);
+        h ^= h >> 27;
+        h as usize
+    }
+
+    #[inline]
+    fn lookup(&self, class: usize, fname: u64) -> Option<usize> {
+        let h = Self::hash(class, fname);
+        for step in 0..FF_MAX_PROBE {
+            let idx = self.slots[(h + step) & FF_TABLE_MASK].load(Ordering::Acquire);
+            if idx == 0 {
+                return None;
+            }
+            let e = unsafe { *self.arena[(idx - 1) as usize].get() };
+            if e.class == class && e.fname == fname {
+                return Some(e.func);
+            }
+        }
+        None
+    }
+
+    #[cold]
+    fn insert(&self, class: usize, fname: u64, func: usize) {
+        let _g = self.insert_lock.lock().unwrap();
+        let h = Self::hash(class, fname);
+        for step in 0..FF_MAX_PROBE {
+            let slot = &self.slots[(h + step) & FF_TABLE_MASK];
+            let idx = slot.load(Ordering::Relaxed);
+            if idx == 0 {
+                let n = self.count.load(Ordering::Relaxed) as usize;
+                if n >= FF_ARENA_CAP {
+                    return;
+                }
+                unsafe { *self.arena[n].get() = FuncEntry { class, fname, func } };
+                self.count.store((n + 1) as u32, Ordering::Relaxed);
+                slot.store((n + 1) as u32, Ordering::Release);
+                return;
+            }
+            let e = unsafe { *self.arena[(idx - 1) as usize].get() };
+            if e.class == class && e.fname == fname {
+                return;
+            }
+        }
+    }
+}
+
+extern "C" fn find_function_by_name(class: usize, fname: u64, include_super: i32) -> usize {
+    let original: extern "C" fn(usize, u64, i32) -> usize =
+        unsafe { std::mem::transmute(FIND_FUNC_ORIG.load(Ordering::Relaxed)) };
+    if !active(BIT_FIND_FUNC) || include_super == 0 || class == 0 || gframe_counter() < 10 {
+        return original(class, fname, include_super);
+    }
+    let tbl = FuncDispatchTable::get();
+    if let Some(f) = tbl.lookup(class, fname) {
+        return f;
+    }
+    let f = original(class, fname, include_super);
+    tbl.insert(class, fname, f);
+    f
+}
+
+// ---------------------------------------------------------------------------
+// 6. FTickTaskManager Direct Tick Execution
+// Bypasses TGraphTask/FGraphEvent/mfence/lock-xadd/pthread_getspecific overhead (~25% of
+// UWorld::Tick) for game-thread-only FTickFunctions with no prerequisites and no
+// dependants, executing them directly in RunTickGroup in their exact TickGroup.
+// ---------------------------------------------------------------------------
+const TICK_MANAGER_ADDR: usize = 0x5996c08;
+const QUEUE_TICK_FN_ADDR: usize = 0x2919f90;
+
+static QUEUE_ALL_TICKS_ORIG: AtomicUsize = AtomicUsize::new(0);
+static RUN_TICK_GROUP_ORIG: AtomicUsize = AtomicUsize::new(0);
+static END_FRAME_ORIG: AtomicUsize = AtomicUsize::new(0);
+static REMOVE_TICK_FN_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+#[repr(C)]
+struct TickFunction {
+    vtable: *const usize,
+    tick_group: u8,         // +0x08
+    flags_09: u8,           // +0x09 (bit 4 = bRunOnAnyThread, bit 7 = bRegistered)
+    flags_0a: u8,           // +0x0a (bit 0 = bTickEnabled)
+    _pad0b: u8,             // +0x0b
+    visited_frame: i32,     // +0x0c
+    queued_frame: i32,      // +0x10
+    actual_tick_group: u8,  // +0x14
+    _pad15: [u8; 3],        // +0x15
+    completion: usize,      // +0x18
+    prereq_data: *const u8, // +0x20 (each FTickPrerequisite is 16 bytes, TargetTickFunction at +8)
+    prereq_num: i32,        // +0x28
+    prereq_max: i32,        // +0x2c
+    enable_parent: *const TickFunction, // +0x30
+    tick_task_level: usize, // +0x38
+}
+
+struct DirectTick {
+    func: *mut TickFunction,
+    delta: f32,
+    tick_type: i32,
+}
+
+struct DirectTickState {
+    frame: u64,
+    in_frame: bool,
+    depended_on: HashSet<usize>,
+    removed: HashSet<usize>,
+    groups: [Vec<DirectTick>; 6],
+}
+
+impl DirectTickState {
+    fn new() -> Self {
+        Self {
+            frame: u64::MAX,
+            in_frame: false,
+            depended_on: HashSet::with_capacity(256),
+            removed: HashSet::with_capacity(64),
+            groups: Default::default(),
+        }
+    }
+}
+
+thread_local! {
+    static DIRECT_STATE: RefCell<DirectTickState> = RefCell::new(DirectTickState::new());
+}
+
+/// Fast bit-scan iteration over a `TSet<FTickFunction*>` at `tset_addr`.
+#[inline]
+unsafe fn for_each_tset_ptr(tset_addr: usize, mut f: impl FnMut(*mut TickFunction)) {
+    let data = unsafe { *(tset_addr as *const *const usize) };
+    let arr_num = unsafe { *((tset_addr + 8) as *const i32) };
+    let num_bits = unsafe { *((tset_addr + 0x28) as *const i32) };
+    if data.is_null() || arr_num <= 0 || num_bits <= 0 {
+        return;
+    }
+    let limit = arr_num.min(num_bits) as usize;
+    let sec_ptr = unsafe { *((tset_addr + 0x20) as *const *const u32) };
+    let words_ptr = if sec_ptr.is_null() { (tset_addr + 0x10) as *const u32 } else { sec_ptr };
+    let nwords = (limit + 31) >> 5;
+    for w in 0..nwords {
+        let mut bits = unsafe { *words_ptr.add(w) };
+        let base = w << 5;
+        while bits != 0 {
+            let tz = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            let idx = base + tz;
+            if idx < limit {
+                // Each TSetElement<FTickFunction*> is 16 bytes (2 usizes), pointer at +0.
+                let ptr = unsafe { *data.add(idx * 2) } as *mut TickFunction;
+                if !ptr.is_null() {
+                    f(ptr);
+                }
+            }
+        }
+    }
+}
+
+extern "C" fn queue_all_ticks(level: usize) {
+    let original: extern "C" fn(usize) = unsafe { std::mem::transmute(QUEUE_ALL_TICKS_ORIG.load(Ordering::Relaxed)) };
+    if !active(BIT_DIRECT_TICK) {
+        original(level);
+        return;
+    }
+    let queue_one: extern "C" fn(*mut TickFunction, usize) = unsafe { std::mem::transmute(QUEUE_TICK_FN_ADDR) };
+    let frame = gframe_counter();
+    let context_ptr = level + 0x1e8;
+    let delta = unsafe { *(context_ptr as *const f32) };
+    let tick_type = unsafe { *((context_ptr + 4) as *const i32) };
+
+    DIRECT_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if st.frame != frame {
+            st.frame = frame;
+            st.in_frame = true;
+            st.depended_on.clear();
+            st.removed.clear();
+            for g in &mut st.groups {
+                g.clear();
+            }
+            // Scan all levels in FTickTaskManager::LevelList once per frame to collect
+            // every FTickFunction* referenced as a prerequisite anywhere.
+            let ll_data = unsafe { *((TICK_MANAGER_ADDR + 0x18) as *const *const usize) };
+            let ll_num = unsafe { *((TICK_MANAGER_ADDR + 0x20) as *const i32) };
+            if !ll_data.is_null() && ll_num > 0 {
+                for li in 0..(ll_num as usize) {
+                    let lvl = unsafe { *ll_data.add(li) };
+                    if lvl == 0 {
+                        continue;
+                    }
+                    unsafe {
+                        for_each_tset_ptr(lvl + 0x08, |tf| {
+                            let pnum = (*tf).prereq_num;
+                            let pdata = (*tf).prereq_data;
+                            if pnum > 0 && !pdata.is_null() {
+                                for pi in 0..(pnum as usize) {
+                                    let target = *(pdata.add(pi * 16 + 8) as *const usize);
+                                    if target != 0 {
+                                        st.depended_on.insert(target);
+                                    }
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+        }
+
+        // Partition this level's AllEnabledTickFunctions: direct game-thread vs FTaskGraph.
+        let mut fallback: Vec<*mut TickFunction> = Vec::new();
+        unsafe {
+            for_each_tset_ptr(level + 0x08, |tf| {
+                if (*tf).visited_frame as u64 == frame {
+                    return;
+                }
+                if ((*tf).flags_0a & 1) == 0 {
+                    (*tf).visited_frame = frame as i32;
+                    return;
+                }
+                let parent = (*tf).enable_parent;
+                if !parent.is_null() && ((*parent).flags_0a & 1) == 0 {
+                    (*tf).visited_frame = frame as i32;
+                    return;
+                }
+                let tg = (*tf).tick_group;
+                let can_direct = ((*tf).flags_09 & 0x10) == 0 // !bRunOnAnyThread
+                    && (*tf).prereq_num <= 0
+                    && matches!(tg, 0 | 2 | 4 | 5)
+                    && !st.depended_on.contains(&(tf as usize));
+                if can_direct {
+                    (*tf).visited_frame = frame as i32;
+                    (*tf).queued_frame = frame as i32;
+                    (*tf).actual_tick_group = tg;
+                    st.groups[tg as usize].push(DirectTick { func: tf, delta, tick_type });
+                } else {
+                    fallback.push(tf);
+                }
+            });
+        }
+        drop(st);
+        for tf in fallback {
+            queue_one(tf, context_ptr);
+        }
+    });
+}
+
+extern "C" fn run_tick_group(mgr: usize, group: i32, block: u8) {
+    let original: extern "C" fn(usize, i32, u8) = unsafe { std::mem::transmute(RUN_TICK_GROUP_ORIG.load(Ordering::Relaxed)) };
+    if (0..6).contains(&group) {
+        let batch = DIRECT_STATE.with(|cell| {
+            let mut st = cell.borrow_mut();
+            std::mem::take(&mut st.groups[group as usize])
+        });
+        for item in batch {
+            let skipped = DIRECT_STATE.with(|cell| cell.borrow().removed.contains(&(item.func as usize)));
+            if skipped {
+                continue;
+            }
+            unsafe {
+                let tf = &*item.func;
+                if (tf.flags_0a & 1) == 0 || (tf.flags_09 & 0x80) == 0 {
+                    continue;
+                }
+                if !tf.enable_parent.is_null() && ((*tf.enable_parent).flags_0a & 1) == 0 {
+                    continue;
+                }
+                let exec_ptr = *tf.vtable.add(2);
+                let exec: extern "C" fn(*mut TickFunction, f32, i32, i32, *const usize) = std::mem::transmute(exec_ptr);
+                let empty_event: usize = 0;
+                exec(item.func, item.delta, item.tick_type, 2 /* GameThread */, &empty_event);
+            }
+        }
+    }
+    original(mgr, group, block);
+}
+
+extern "C" fn end_frame(mgr: usize) {
+    let original: extern "C" fn(usize) = unsafe { std::mem::transmute(END_FRAME_ORIG.load(Ordering::Relaxed)) };
+    DIRECT_STATE.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.in_frame = false;
+        for g in &mut st.groups {
+            g.clear();
+        }
+        st.removed.clear();
+    });
+    original(mgr);
+}
+
+extern "C" fn remove_tick_function(level: usize, tf: usize) {
+    let original: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(REMOVE_TICK_FN_ORIG.load(Ordering::Relaxed)) };
+    DIRECT_STATE.with(|cell| {
+        if let Ok(mut st) = cell.try_borrow_mut() {
+            if st.in_frame {
+                st.removed.insert(tf);
+            }
+        }
+    });
+    original(level, tf);
+}
+
+// ---------------------------------------------------------------------------
+// Installation
+// ---------------------------------------------------------------------------
+struct Fix {
+    name: &'static str,
+    addr: usize,
+    prologue: Prologue,
+    replacement: usize,
+    original: &'static AtomicUsize,
+}
+
+fn fixes() -> [Fix; 8] {
     [
         Fix {
             name: "NumberOfCores reads the CPU topology once instead of every tick",
             addr: 0x1b7c5a0,
-            // push rbp; mov rbp,rsp; push r15
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
             replacement: number_of_cores as *const () as usize,
             original: &CORES_ORIGINAL,
         },
         Fix {
-            name: "FName ANSI lookup uses 1M-slot open-addressing index instead of 4K linked lists",
+            name: "FName ANSI lookup uses 1M-slot open-addressing index",
             addr: 0x1c995f0,
-            // push rbp; mov rbp,rsp; push r15
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
             replacement: fname_init_ansi as *const () as usize,
             original: &FNAME_ANSI_ORIG,
         },
         Fix {
-            name: "FName Wide lookup uses 64K-slot open-addressing index instead of 4K linked lists",
+            name: "FName Wide lookup uses 64K-slot open-addressing index",
             addr: 0x1c990d0,
-            // push rbp; mov rbp,rsp; push r15
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
             replacement: fname_init_wide as *const () as usize,
             original: &FNAME_WIDE_ORIG,
+        },
+        Fix {
+            name: "DuringPhysxTick uses built-in inline FUnstasisRangeCheck (no futex barrier)",
+            addr: 0x299c080,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x53]),
+            replacement: during_physx_execute_tick as *const () as usize,
+            original: &DURING_PHYSX_ORIG,
+        },
+        Fix {
+            name: "FTickTaskLevel::QueueAllTicks direct-dispatches zero-prereq game-thread ticks",
+            addr: 0x29718e0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: queue_all_ticks as *const () as usize,
+            original: &QUEUE_ALL_TICKS_ORIG,
+        },
+        Fix {
+            name: "FTickTaskManager::RunTickGroup executes direct game-thread ticks",
+            addr: 0x296f190,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: run_tick_group as *const () as usize,
+            original: &RUN_TICK_GROUP_ORIG,
+        },
+        Fix {
+            name: "FTickTaskManager::EndFrame clears direct tick lists",
+            addr: 0x296f410,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56]),
+            replacement: end_frame as *const () as usize,
+            original: &END_FRAME_ORIG,
+        },
+        Fix {
+            name: "FTickTaskLevel::RemoveTickFunction guards direct tick list against removals",
+            addr: 0x2960c10,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56]),
+            replacement: remove_tick_function as *const () as usize,
+            original: &REMOVE_TICK_FN_ORIG,
         },
     ]
 }
@@ -419,8 +826,6 @@ extern "C" fn install() {
         return;
     }
     for f in fixes() {
-        // SAFETY: each fix's address, first bytes and replacement signature come from the
-        // server build they were measured on; `hook` refuses other code.
         match unsafe { hook(f.addr, &f.prologue, f.replacement) } {
             Ok(original) => {
                 f.original.store(original, Ordering::Relaxed);
@@ -428,6 +833,21 @@ extern "C" fn install() {
             }
             Err(e) => eprintln!("arkfix: skipped \"{}\": {e}", f.name),
         }
+    }
+    // UClass::FindFunctionByName: push r14; push rbx; test edx,edx; je +0x168
+    match unsafe {
+        hook_rel32(
+            0x1cd57b0,
+            &Prologue(&[0x41, 0x56, 0x53, 0x85, 0xd2, 0x0f, 0x84, 0x68, 0x01, 0x00, 0x00]),
+            7,
+            find_function_by_name as *const () as usize,
+        )
+    } {
+        Ok(original) => {
+            FIND_FUNC_ORIG.store(original, Ordering::Relaxed);
+            eprintln!("arkfix: UClass::FindFunctionByName uses wait-free flattened dispatch table");
+        }
+        Err(e) => eprintln!("arkfix: skipped FindFunctionByName: {e}"),
     }
     // FRenderingThreadTickHeartbeat::Run: push rbp; mov rbp,rsp; jmp +0x2b
     match unsafe { hook_replace(0x22b63c0, &[0x55, 0x48, 0x89, 0xe5, 0xeb, 0x2b], rt_heartbeat_run as *const () as usize) } {

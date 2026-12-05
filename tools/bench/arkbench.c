@@ -86,6 +86,12 @@ static void read_ctl(void) {
             // libarkfix's switch: off runs every fixed function's original.
             atomic_bool *on = dlsym(RTLD_DEFAULT, "arkfix_enabled");
             if (on) atomic_store(on, idle != 0);
+        } else {
+            unsigned long long m;
+            if (sscanf(line, "mask %llx", &m) == 1) {
+                atomic_uint_fast64_t *mp = dlsym(RTLD_DEFAULT, "arkfix_mask");
+                if (mp) atomic_store(mp, (uint64_t)m);
+            }
         }
     }
     fclose(f);
