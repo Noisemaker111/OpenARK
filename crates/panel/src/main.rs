@@ -200,37 +200,66 @@ async fn logout(State(app): State<Shared>, h: HeaderMap) -> Response {
     ([(header::SET_COOKIE, "ark_session=; Path=/; Max-Age=0")], Json(json!({ "ok": true }))).into_response()
 }
 
+/// Maps the install can load: a map is offered only when its .umap file is there.
+fn installed_maps(c: &Config) -> Vec<&'static str> {
+    let mut found = std::collections::HashSet::new();
+    let mut stack = vec![c.server_dir().join("ShooterGame/Content")];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "umap") {
+                if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                    found.insert(stem.to_string());
+                }
+            }
+        }
+    }
+    config::MAPS.iter().map(|(m, _)| *m).filter(|m| found.contains(*m)).collect()
+}
+
 async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
     let s = match app.session(&h, false) {
         Ok(s) => s,
         Err(r) => return r,
     };
     let c = app.cfg();
-    let installed = c.server_exe().exists();
-    let active = server::is_active(&c.unit).await;
-    let stats = if active { server::unit_stats(&c.unit).await } else { None };
-    let (state, players) = if !active {
-        ("stopped", vec![])
-    } else {
-        match server::rcon(&c, "ListPlayers").await {
-            Ok(r) => ("online", arkrcon::parse_players(&r)),
-            Err(_) => ("starting", vec![]),
+    let c2 = c.clone();
+    let installed = tokio::task::spawn_blocking(move || installed_maps(&c2)).await.unwrap_or_default();
+    let mut maps = vec![];
+    for (map, title) in config::MAPS {
+        if !installed.contains(&map) {
+            continue;
         }
-    };
+        let unit = c.unit(map);
+        let active = server::is_active(&unit).await;
+        let stats = if active { server::unit_stats(&unit).await } else { None };
+        let (state, players) = if !active {
+            ("stopped", vec![])
+        } else {
+            match server::rcon(&c, map, "ListPlayers").await {
+                Ok(r) => ("online", arkrcon::parse_players(&r)),
+                Err(_) => ("starting", vec![]),
+            }
+        };
+        let (port, query, _) = config::ports(&c.game, map);
+        maps.push(json!({
+            "map": map,
+            "title": title,
+            "state": state,
+            "stats": stats,
+            "players": players.iter().map(|(n, id)| json!({ "name": n, "id": id })).collect::<Vec<_>>(),
+            "address": format!("{}:{port}", c.public_host),
+            "steam": format!("steam://connect/{}:{query}", c.public_host),
+        }));
+    }
     let job = server::JOB.lock().unwrap().clone();
     Json(json!({
         "me": { "name": s.name, "owner": s.role == Role::Owner, "console": s.role == Role::Owner || c.friends_can_use_console },
-        "installed": installed,
-        "state": state,
-        "stats": stats,
-        "players": players.iter().map(|(n, id)| json!({ "name": n, "id": id })).collect::<Vec<_>>(),
-        "join": {
-            "address": format!("{}:{}", c.public_host, c.game.port),
-            "steam": format!("steam://connect/{}:{}", c.public_host, c.game.query_port),
-            "password": c.game.server_password,
-            "name": c.game.session_name,
-            "map": c.game.map,
-        },
+        "installed": c.server_exe().exists(),
+        "maps": maps,
+        "join": { "password": c.game.server_password, "name": c.game.session_name },
         "job": job,
     }))
     .into_response()
@@ -253,38 +282,27 @@ where
     Json(json!({ "ok": true })).into_response()
 }
 
-async fn action(State(app): State<Shared>, h: HeaderMap, UrlPath(what): UrlPath<String>) -> Response {
+/// Start, stop, restart or save one map.
+async fn map_action(State(app): State<Shared>, h: HeaderMap, UrlPath((map, what)): UrlPath<(String, String)>) -> Response {
     let s = match app.session(&h, true) {
         Ok(s) => s,
         Err(r) => return r,
     };
+    let Some(&(map, title)) = config::MAPS.iter().find(|(m, _)| *m == map) else { return err(StatusCode::NOT_FOUND, "unknown map") };
     match what.as_str() {
-        "start" => spawn_job(&app, &s, "start", |c| async move { server::start(&c).await }),
-        "stop" => spawn_job(&app, &s, "stop", |c| async move {
-            server::stop(&c).await?;
-            server::backup(&c, "stop").await.map(|_| ())
+        "start" => spawn_job(&app, &s, &format!("start {title}"), move |c| async move { server::start(&c, map).await }),
+        "stop" => spawn_job(&app, &s, &format!("stop {title}"), move |c| async move {
+            server::stop(&c, map).await?;
+            server::backup(&c, &format!("stop-{map}")).await.map(|_| ())
         }),
-        "restart" => spawn_job(&app, &s, "restart", |c| async move {
-            server::stop(&c).await?;
-            server::backup(&c, "restart").await?;
-            server::start(&c).await
-        }),
-        "update" => spawn_job(&app, &s, "update", |c| async move {
-            let was = server::is_active(&c.unit).await;
-            server::stop(&c).await?;
-            server::backup(&c, "update").await?;
-            server::update(&c).await?;
-            if was { server::start(&c).await } else { Ok(()) }
-        }),
-        "backup" => spawn_job(&app, &s, "backup", |c| async move {
-            if server::is_active(&c.unit).await {
-                let _ = server::rcon(&c, "SaveWorld").await;
-            }
-            server::backup(&c, "manual").await.map(|_| ())
+        "restart" => spawn_job(&app, &s, &format!("restart {title}"), move |c| async move {
+            server::stop(&c, map).await?;
+            server::backup(&c, &format!("restart-{map}")).await?;
+            server::start(&c, map).await
         }),
         "save" => {
-            app.audit(&s, "save world");
-            match server::rcon(&app.cfg(), "SaveWorld").await {
+            app.audit(&s, &format!("save {title}"));
+            match server::rcon(&app.cfg(), map, "SaveWorld").await {
                 Ok(r) => Json(json!({ "reply": r })).into_response(),
                 Err(e) => err(StatusCode::BAD_GATEWAY, e),
             }
@@ -293,9 +311,58 @@ async fn action(State(app): State<Shared>, h: HeaderMap, UrlPath(what): UrlPath<
     }
 }
 
+/// Update or back up the whole cluster.
+async fn cluster_action(State(app): State<Shared>, h: HeaderMap, UrlPath(what): UrlPath<String>) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    match what.as_str() {
+        "update" => spawn_job(&app, &s, "update", |c| async move {
+            let was = server::running(&c).await;
+            for m in &was {
+                server::stop(&c, m).await?;
+            }
+            server::backup(&c, "update").await?;
+            server::update(&c).await?;
+            for m in &was {
+                server::start(&c, m).await?;
+            }
+            Ok(())
+        }),
+        "backup" => spawn_job(&app, &s, "backup", |c| async move {
+            for m in server::running(&c).await {
+                let _ = server::rcon(&c, m, "SaveWorld").await;
+            }
+            server::backup(&c, "manual").await.map(|_| ())
+        }),
+        _ => err(StatusCode::NOT_FOUND, "unknown action"),
+    }
+}
+
 #[derive(Deserialize)]
 struct Text {
     text: String,
+    /// The map to send it to; every running map when absent.
+    map: Option<String>,
+}
+
+/// Runs a command on one map, or on every running map, and returns each reply.
+async fn on_maps(c: &Config, map: Option<&str>, cmd: &str) -> Result<Vec<Value>, Response> {
+    let targets: Vec<&str> = match map {
+        Some(m) if config::known_map(m) => vec![config::MAPS.iter().find(|(x, _)| *x == m).unwrap().0],
+        Some(_) => return Err(err(StatusCode::NOT_FOUND, "unknown map")),
+        None => server::running(c).await,
+    };
+    if targets.is_empty() {
+        return Err(err(StatusCode::BAD_GATEWAY, "no map is running"));
+    }
+    let mut out = vec![];
+    for m in targets {
+        let r = server::rcon(c, m, cmd).await;
+        out.push(json!({ "map": config::map_title(m), "reply": r.unwrap_or_else(|e| format!("({e})")) }));
+    }
+    Ok(out)
 }
 
 async fn console(State(app): State<Shared>, h: HeaderMap, Json(t): Json<Text>) -> Response {
@@ -308,10 +375,10 @@ async fn console(State(app): State<Shared>, h: HeaderMap, Json(t): Json<Text>) -
         return err(StatusCode::FORBIDDEN, "the console is owner only");
     }
     let cmd = t.text.trim().replace(['\r', '\n'], " ");
-    app.audit(&s, &format!("console: {cmd}"));
-    match server::rcon(&c, &cmd).await {
-        Ok(r) => Json(json!({ "reply": r })).into_response(),
-        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    app.audit(&s, &format!("console ({}): {cmd}", t.map.as_deref().unwrap_or("all maps")));
+    match on_maps(&c, t.map.as_deref(), &cmd).await {
+        Ok(r) => Json(json!({ "replies": r })).into_response(),
+        Err(r) => r,
     }
 }
 
@@ -322,9 +389,9 @@ async fn broadcast(State(app): State<Shared>, h: HeaderMap, Json(t): Json<Text>)
     };
     let msg = t.text.trim().replace(['\r', '\n'], " ");
     app.audit(&s, &format!("broadcast: {msg}"));
-    match server::rcon(&app.cfg(), &format!("Broadcast {msg} ({})", s.name)).await {
-        Ok(r) => Json(json!({ "reply": r })).into_response(),
-        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    match on_maps(&app.cfg(), None, &format!("Broadcast {msg} ({})", s.name)).await {
+        Ok(r) => Json(json!({ "replies": r })).into_response(),
+        Err(r) => r,
     }
 }
 
@@ -336,34 +403,11 @@ async fn kick(State(app): State<Shared>, h: HeaderMap, Json(t): Json<Text>) -> R
     if !t.text.chars().all(|c| c.is_ascii_digit()) || t.text.is_empty() {
         return err(StatusCode::BAD_REQUEST, "not a player id");
     }
-    app.audit(&s, &format!("kick {}", t.text));
-    match server::rcon(&app.cfg(), &format!("KickPlayer {}", t.text)).await {
-        Ok(r) => Json(json!({ "reply": r })).into_response(),
-        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    app.audit(&s, &format!("kick {} on {}", t.text, t.map.as_deref().unwrap_or("?")));
+    match on_maps(&app.cfg(), t.map.as_deref(), &format!("KickPlayer {}", t.text)).await {
+        Ok(r) => Json(json!({ "replies": r })).into_response(),
+        Err(r) => r,
     }
-}
-
-/// Maps the installed server can load (a map is offered only if its file is there).
-fn maps(c: &Config) -> Vec<&'static str> {
-    const ALL: [&str; 12] = [
-        "TheIsland", "TheCenter", "ScorchedEarth_P", "Ragnarok", "Aberration_P", "Extinction", "Valguero_P", "Genesis", "CrystalIsles", "Gen2", "LostIsland", "Fjordur",
-    ];
-    let content = c.server_dir().join("ShooterGame/Content");
-    let mut found = std::collections::HashSet::new();
-    let mut stack = vec![content];
-    while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
-                if p.extension().is_some_and(|x| x == "umap") {
-                    found.insert(stem.to_string());
-                }
-            }
-        }
-    }
-    ALL.into_iter().filter(|m| found.contains(*m) || *m == c.game.map).collect()
 }
 
 async fn get_settings(State(app): State<Shared>, h: HeaderMap) -> Response {
@@ -377,9 +421,7 @@ async fn get_settings(State(app): State<Shared>, h: HeaderMap) -> Response {
         g["admin_password"] = Value::Null;
         g["extra_args"] = Value::Null;
     }
-    let c2 = c.clone();
-    let maps = tokio::task::spawn_blocking(move || maps(&c2)).await.unwrap_or_default();
-    Json(json!({ "game": g, "maps": maps, "friends_can_use_console": c.friends_can_use_console })).into_response()
+    Json(json!({ "game": g, "friends_can_use_console": c.friends_can_use_console })).into_response()
 }
 
 async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Value>) -> Response {
@@ -412,13 +454,12 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
             c.friends_can_use_console = b;
         }
     }
-    if let Err(e) = server::write_start_script(&c).and_then(|_| app.save(c)) {
+    if let Err(e) = app.save(c) {
         return err(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
     app.audit(&s, "changed settings");
-    Json(json!({ "ok": true, "note": "Saved. Restart the server to use the new settings." })).into_response()
+    Json(json!({ "ok": true, "note": "Saved. Each map uses the new settings the next time it starts." })).into_response()
 }
-
 async fn backups(State(app): State<Shared>, h: HeaderMap) -> Response {
     if let Err(r) = app.session(&h, false) {
         return r;
@@ -455,7 +496,11 @@ async fn logs(State(app): State<Shared>, h: HeaderMap) -> Response {
         return r;
     }
     let c = app.cfg();
-    Json(json!({ "server": server::tail(&c.server_log(), 150), "activity": server::tail(&c.audit_log(), 100) })).into_response()
+    let mut server = vec![];
+    for m in server::running(&c).await {
+        server.push(json!({ "map": config::map_title(m), "lines": server::tail(&c.server_log(m), 60) }));
+    }
+    Json(json!({ "server": server, "activity": server::tail(&c.audit_log(), 100) })).into_response()
 }
 
 #[derive(Deserialize)]
@@ -512,26 +557,25 @@ async fn main() {
                 public_host: a[4].clone(),
                 ark_dir: PathBuf::from(&a[3]),
                 steamcmd: dirs_home().join("steamcmd/steamcmd.sh"),
-                unit: "ark-server.service".into(),
-                platform: config::Platform::Linux,
+                cluster_id: format!("ark-{}", random_token(8)),
                 owner_password: hash(&owner),
                 friend_password: hash(&friend),
                 friends_can_use_console: true,
                 game: config::Game {
-                    map: "TheIsland".into(),
                     session_name: "ARK".into(),
                     server_password: random_password().replace('-', "")[..8].to_string(),
                     admin_password: random_token(12),
                     max_players: 10,
                     port: 7777,
                     query_port: 27015,
-                    rcon_port: 27020,
+                    rcon_port: 32330,
                     pve: false,
                     difficulty_offset: 1.0,
                     xp_multiplier: 1.0,
                     taming_speed_multiplier: 1.0,
                     harvest_amount_multiplier: 1.0,
                     day_cycle_speed_scale: 1.0,
+                    any_creature_any_map: true,
                     low_tick_when_empty: false,
                     extra_args: String::new(),
                 },
@@ -552,11 +596,12 @@ async fn main() {
         }
         Some("serve") if a.len() == 3 => {
             let path = PathBuf::from(&a[2]);
-            let c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
-            let _ = std::fs::create_dir_all(&c.ark_dir);
-            if c.server_exe().exists() {
-                let _ = server::write_start_script(&c);
+            let mut c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
+            if c.cluster_id.is_empty() {
+                c.cluster_id = format!("ark-{}", random_token(8));
+                c.save(&path).unwrap_or_else(|e| panic!("{e}"));
             }
+            let _ = std::fs::create_dir_all(&c.ark_dir);
             let listen = c.listen.clone();
             let app = Arc::new(App { path, cfg: RwLock::new(c), sessions: Mutex::default(), failures: Mutex::default() });
             let routes = Router::new()
@@ -564,7 +609,8 @@ async fn main() {
                 .route("/api/login", post(login))
                 .route("/api/logout", post(logout))
                 .route("/api/status", get(status))
-                .route("/api/server/{what}", post(action))
+                .route("/api/map/{map}/{what}", post(map_action))
+                .route("/api/cluster/{what}", post(cluster_action))
                 .route("/api/console", post(console))
                 .route("/api/broadcast", post(broadcast))
                 .route("/api/kick", post(kick))

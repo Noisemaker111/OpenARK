@@ -1,7 +1,7 @@
-//! Running the ARK server: the systemd user unit, its process numbers from /proc, RCON,
-//! and the long jobs (update, backup, restore) that must not overlap because they all
-//! touch the same install.
-use crate::config::Config;
+//! Running the cluster: one systemd user unit per map (`ark-map@<map>`), their numbers
+//! from cgroups, RCON, and the long jobs (update, backup, restore) that must not overlap
+//! because they all touch the same install.
+use crate::config::{Config, MAPS};
 use serde::Serialize;
 use std::path::Path;
 use std::process::Stdio;
@@ -19,15 +19,26 @@ pub async fn is_active(unit: &str) -> bool {
     systemctl(&["is-active", "--quiet", unit]).await.is_ok()
 }
 
-pub async fn rcon(c: &Config, cmd: &str) -> Result<String, String> {
-    let (port, pw, cmd) = (c.game.rcon_port, c.game.admin_password.clone(), cmd.to_string());
+/// The maps whose servers are running now.
+pub async fn running(c: &Config) -> Vec<&'static str> {
+    let mut v = vec![];
+    for (m, _) in MAPS {
+        if is_active(&c.unit(m)).await {
+            v.push(m);
+        }
+    }
+    v
+}
+
+pub async fn rcon(c: &Config, map: &str, cmd: &str) -> Result<String, String> {
+    let port = crate::config::ports(&c.game, map).2;
+    let (pw, cmd) = (c.game.admin_password.clone(), cmd.to_string());
     tokio::task::spawn_blocking(move || arkrcon::command_at("127.0.0.1", port, &pw, &cmd, Duration::from_secs(30)))
         .await
         .map_err(|e| e.to_string())?
 }
 
-/// CPU and memory of everything the server unit runs (under Wine that is the game,
-/// its loader and wineserver), from the unit's cgroup.
+/// CPU and memory of everything a map's unit runs, from the unit's cgroup.
 #[derive(Serialize, Default, Clone)]
 pub struct ProcStats {
     pub cpu_percent: f64,
@@ -35,8 +46,8 @@ pub struct ProcStats {
     pub uptime_s: u64,
 }
 
-/// The last CPU reading, so each status call reports use since the one before.
-static LAST_CPU: Mutex<Option<(String, u64, Instant)>> = Mutex::new(None);
+/// The last CPU reading per map unit, so each status call reports use since the one before.
+static LAST_CPU: Mutex<Option<std::collections::HashMap<String, (u64, Instant)>>> = Mutex::new(None);
 
 pub async fn unit_stats(unit: &str) -> Option<ProcStats> {
     let show = systemctl(&["show", "-p", "ControlGroup", "-p", "ActiveEnterTimestampMonotonic", unit]).await.ok()?;
@@ -53,11 +64,12 @@ pub async fn unit_stats(unit: &str) -> Option<ProcStats> {
     let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok()?.split_whitespace().next()?.parse().ok()?;
     let now = Instant::now();
     let mut last = LAST_CPU.lock().unwrap();
-    let cpu = match &*last {
-        Some((g, u, at)) if *g == cg && usage_us >= *u => (usage_us - u) as f64 / 1e6 / now.duration_since(*at).as_secs_f64().max(0.001) * 100.0,
+    let last = last.get_or_insert_with(Default::default);
+    let cpu = match last.get(&cg) {
+        Some((u, at)) if usage_us >= *u => (usage_us - u) as f64 / 1e6 / now.duration_since(*at).as_secs_f64().max(0.001) * 100.0,
         _ => 0.0,
     };
-    *last = Some((cg, usage_us, now));
+    last.insert(cg, (usage_us, now));
     Some(ProcStats { cpu_percent: cpu, ram_mb: anon as f64 / 1048576.0, uptime_s: (uptime - started_us / 1e6).max(0.0) as u64 })
 }
 
@@ -130,41 +142,44 @@ pub async fn run_logged(program: &Path, args: &[&str], cwd: Option<&Path>) -> Re
     if status.success() { Ok(()) } else { Err(format!("{} exited with {status}", program.display())) }
 }
 
-/// Saves the world over RCON, asks the server to exit, and waits for the unit to stop.
-/// Falls back to systemd stopping it when RCON doesn't answer (still loading, or hung).
-pub async fn stop(c: &Config) -> Result<(), String> {
-    if !is_active(&c.unit).await {
+/// Saves one map over RCON, asks it to exit, and waits for its unit to stop. Falls back
+/// to systemd stopping it when RCON doesn't answer (still loading, or hung).
+pub async fn stop(c: &Config, map: &str) -> Result<(), String> {
+    let unit = c.unit(map);
+    if !is_active(&unit).await {
         return Ok(());
     }
-    match rcon(c, "SaveWorld").await {
-        Ok(r) => job_log(format!("SaveWorld: {r}")),
-        Err(e) => job_log(format!("SaveWorld over RCON failed ({e}); stopping without a fresh save")),
+    match rcon(c, map, "SaveWorld").await {
+        Ok(r) => job_log(format!("{map}: SaveWorld: {r}")),
+        Err(e) => job_log(format!("{map}: SaveWorld over RCON failed ({e}); stopping without a fresh save")),
     }
-    let _ = rcon(c, "DoExit").await;
+    let _ = rcon(c, map, "DoExit").await;
     for _ in 0..60 {
-        if !is_active(&c.unit).await {
-            job_log("server stopped");
+        if !is_active(&unit).await {
+            job_log(format!("{map}: stopped"));
             return Ok(());
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    job_log("server didn't exit in 60 s; stopping the unit");
-    systemctl(&["stop", &c.unit]).await.map(|_| ())
+    job_log(format!("{map}: didn't exit in 60 s; stopping the unit"));
+    systemctl(&["stop", &unit]).await.map(|_| ())
 }
 
-pub async fn start(c: &Config) -> Result<(), String> {
+pub async fn start(c: &Config, map: &str) -> Result<(), String> {
     if !c.server_exe().exists() {
         return Err("the server isn't installed yet; run Update first".into());
     }
-    write_start_script(c)?;
-    systemctl(&["start", &c.unit]).await?;
-    job_log("server starting; loading the map takes a minute or two");
+    write_start_script(c, map)?;
+    systemctl(&["start", &c.unit(map)]).await?;
+    job_log(format!("{map}: starting; loading the map takes one to three minutes"));
     Ok(())
 }
 
-pub fn write_start_script(c: &Config) -> Result<(), String> {
-    let path = c.start_script();
-    std::fs::write(&path, crate::config::start_script(c)).map_err(|e| e.to_string())?;
+pub fn write_start_script(c: &Config, map: &str) -> Result<(), String> {
+    let path = c.start_script(map);
+    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(c.cluster_dir()).map_err(|e| e.to_string())?;
+    std::fs::write(&path, crate::config::start_script(c, map)).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -173,17 +188,13 @@ pub fn write_start_script(c: &Config) -> Result<(), String> {
     Ok(())
 }
 
-/// Installs or updates the server files with SteamCMD (app 376030).
+/// Installs or updates the server files with SteamCMD (app 376030). One install serves
+/// every map.
 pub async fn update(c: &Config) -> Result<(), String> {
     let dir = c.server_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dir = dir.display().to_string();
-    let mut args = vec![];
-    if c.platform == crate::config::Platform::Windows {
-        args.extend(["+@sSteamCmdForcePlatformType", "windows"]);
-    }
-    args.extend(["+force_install_dir", &dir, "+login", "anonymous", "+app_update", "376030", "validate", "+quit"]);
-    run_logged(&c.steamcmd, &args, None).await
+    run_logged(&c.steamcmd, &["+force_install_dir", &dir, "+login", "anonymous", "+app_update", "376030", "validate", "+quit"], None).await
 }
 
 #[derive(Serialize)]
@@ -210,40 +221,59 @@ pub fn valid_backup_name(name: &str) -> bool {
     name.starts_with("saves-") && name.ends_with(".tar.gz") && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
 }
 
-/// Packs the saved worlds (and the server's ini files) into backups/.
+/// Packs every map's saved world, the cluster folder (what players carry between maps)
+/// and the server's ini files into backups/.
 pub async fn backup(c: &Config, reason: &str) -> Result<String, String> {
-    let saved = c.server_dir().join("ShooterGame/Saved");
-    if !c.saves_dir().exists() {
+    let saved = c.saved_dir();
+    let mut parts: Vec<String> = MAPS.iter().map(|(m, _)| m.to_string()).filter(|m| saved.join(m).exists()).collect();
+    if saved.join("Config").exists() {
+        parts.push("Config".into());
+    }
+    let has_cluster = c.cluster_dir().exists();
+    if parts.is_empty() && !has_cluster {
         job_log("no saved world yet; nothing to back up");
         return Ok(String::new());
     }
     std::fs::create_dir_all(c.backups_dir()).map_err(|e| e.to_string())?;
     let name = format!("saves-{}-{reason}.tar.gz", crate::stamp());
-    let out = c.backups_dir().join(&name);
-    let out = out.display().to_string();
-    let mut parts = vec!["-czf", &out, "SavedArks"];
-    if saved.join("Config").exists() {
-        parts.push("Config");
+    let out = c.backups_dir().join(&name).display().to_string();
+    let mut args: Vec<String> = vec!["-czf".into(), out, "-C".into(), saved.display().to_string()];
+    args.extend(parts);
+    if has_cluster {
+        args.extend(["-C".into(), c.ark_dir.display().to_string(), "cluster".into()]);
     }
-    run_logged(Path::new("tar"), &parts, Some(&saved)).await?;
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    run_logged(Path::new("tar"), &args, None).await?;
     job_log(format!("backed up to {name}"));
     Ok(name)
 }
 
-/// Puts a backup's saved worlds back, keeping the current ones as another backup.
+/// Puts a backup's worlds and cluster folder back, keeping the current ones as another
+/// backup. Maps that were running start again.
 pub async fn restore(c: &Config, name: &str) -> Result<(), String> {
     let file = c.backups_dir().join(name);
     if !valid_backup_name(name) || !file.exists() {
         return Err("no such backup".into());
     }
-    stop(c).await?;
+    let was = running(c).await;
+    for m in &was {
+        stop(c, m).await?;
+    }
     backup(c, "before-restore").await?;
-    let saved = c.server_dir().join("ShooterGame/Saved");
-    let _ = std::fs::remove_dir_all(c.saves_dir());
+    let saved = c.saved_dir();
+    for (m, _) in MAPS {
+        let _ = std::fs::remove_dir_all(saved.join(m));
+    }
+    let _ = std::fs::remove_dir_all(c.cluster_dir());
     let file = file.display().to_string();
-    run_logged(Path::new("tar"), &["-xzf", &file, "SavedArks"], Some(&saved)).await?;
+    // Worlds unpack into Saved/, the cluster folder into the panel's folder.
+    run_logged(Path::new("tar"), &["-xzf", &file, "-C", &saved.display().to_string(), "--exclude=cluster"], None).await?;
+    let _ = run_logged(Path::new("tar"), &["-xzf", &file, "-C", &c.ark_dir.display().to_string(), "cluster"], None).await;
     job_log(format!("restored {name}"));
-    start(c).await
+    for m in &was {
+        start(c, m).await?;
+    }
+    Ok(())
 }
 
 pub fn tail(path: &Path, lines: usize) -> Vec<String> {
