@@ -1,0 +1,152 @@
+// In-process bench helper for the Linux ARK server, LD_PRELOADed with ARK_BENCH=<dir>/<map>.
+// No restarts needed to bench a running map:
+//   <map>.ctl    read every second:  "idle 0|1"  sets the server's own empty-server
+//                switch (-nitradotest2) live;  "player x y z" lines are fake players.
+//   <map>.stats  one line appended every second:
+//                unix_time frames work_mean_us work_p99_us work_max_us gap_mean_us players idle
+//                (work = one world tick; gap = start to start, what a player waits at most)
+// A fake player wakes the world around a spot the way a real one does:
+// AShooterPlayerController::TickStasisForCharacter(world, NULL, spot), the static
+// function a player's character calls every tick. Everything hangs off UGameEngine::Tick's
+// one call to UWorld::Tick, repointed through a wrapper. Addresses are for one server
+// build and are checked before patching.
+//
+//   gcc -O2 -shared -fPIC -o libarkbench.so arkbench.c
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+typedef struct { float x, y, z; } FVector;
+typedef void (*tick_stasis_fn)(void *world, void *character, FVector at);
+typedef void (*world_tick_fn)(void *world, int tick_type, float delta_seconds);
+
+// From symxfer's map of this build (ShooterGameServer, Linux, Dec 2026).
+#define CALL_WORLD_TICK 0x262f8e5ul  // UGameEngine::Tick's `call UWorld::Tick`
+#define WORLD_TICK 0x26fedb0ul        // UWorld::Tick
+#define TICK_STASIS 0xf4e8c0ul        // AShooterPlayerController::TickStasisForCharacter
+#define IDLE_FLAG 0x59389ecul         // GAllowDedicatedServerToLowerMaxFPSWhenNoneConnected
+
+#define MAX_PLAYERS 512
+#define MAX_TICKS 1024
+static FVector players[MAX_PLAYERS];
+static int nplayers;
+static char ctl_path[512], stats_path[512];
+static struct timespec ctl_mtime;
+static double second_start, last_tick_start;
+static double work[MAX_TICKS], gap_sum;
+static int nwork;
+
+static double now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+
+static void read_ctl(void) {
+    struct stat st;
+    if (stat(ctl_path, &st) != 0) {
+        nplayers = 0;
+        return;
+    }
+    if (st.st_mtim.tv_sec == ctl_mtime.tv_sec && st.st_mtim.tv_nsec == ctl_mtime.tv_nsec) return;
+    ctl_mtime = st.st_mtim;
+    FILE *f = fopen(ctl_path, "r");
+    if (!f) return;
+    char line[256];
+    int n = 0;
+    while (fgets(line, sizeof line, f)) {
+        FVector v;
+        int idle;
+        if (n < MAX_PLAYERS && sscanf(line, "player %f %f %f", &v.x, &v.y, &v.z) == 3) players[n++] = v;
+        else if (sscanf(line, "idle %d", &idle) == 1) *(volatile uint8_t *)IDLE_FLAG = idle ? 1 : 0;
+    }
+    fclose(f);
+    nplayers = n;
+}
+
+static int cmp(const void *a, const void *b) {
+    double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+
+static void write_stats(void) {
+    if (nwork == 0) return;
+    double sum = 0;
+    for (int i = 0; i < nwork; i++) sum += work[i];
+    qsort(work, nwork, sizeof work[0], cmp);
+    int i99 = (int)(nwork * 0.99);
+    if (i99 >= nwork) i99 = nwork - 1;
+    FILE *f = fopen(stats_path, "a");
+    if (f) {
+        fprintf(f, "%ld %d %.0f %.0f %.0f %.0f %d %d\n", (long)time(NULL), nwork, sum / nwork * 1e6, work[i99] * 1e6, work[nwork - 1] * 1e6,
+                gap_sum / nwork * 1e6, nplayers, *(volatile uint8_t *)IDLE_FLAG);
+        fclose(f);
+    }
+}
+
+static void world_tick(void *world, int tick_type, float delta_seconds) {
+    double start = now();
+    if (start - second_start >= 1.0) {
+        write_stats();
+        nwork = 0;
+        gap_sum = 0;
+        second_start = start;
+        read_ctl();
+    }
+    if (last_tick_start > 0) gap_sum += start - last_tick_start;
+    last_tick_start = start;
+    for (int i = 0; i < nplayers; i++) ((tick_stasis_fn)TICK_STASIS)(world, NULL, players[i]);
+    ((world_tick_fn)WORLD_TICK)(world, tick_type, delta_seconds);
+    if (nwork < MAX_TICKS) work[nwork++] = now() - start;
+}
+
+// The call site needs a target within 2 GB of it; the library loads far above, so a
+// jump stub goes into a page allocated low.
+static uint8_t *near_stub(void) {
+    for (uintptr_t hint = 0x10000000; hint < 0x70000000; hint += 0x1000000) {
+        void *p = mmap((void *)hint, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (p != MAP_FAILED) return p;
+    }
+    return NULL;
+}
+
+__attribute__((constructor)) static void install(void) {
+    char exe[512] = {0};
+    if (readlink("/proc/self/exe", exe, sizeof exe - 1) < 0 || !strstr(exe, "ShooterGameServer")) return;
+    const char *base = getenv("ARK_BENCH");
+    if (!base || !*base) return;
+    snprintf(ctl_path, sizeof ctl_path, "%s.ctl", base);
+    snprintf(stats_path, sizeof stats_path, "%s.stats", base);
+    uint8_t *call = (uint8_t *)CALL_WORLD_TICK;
+    int32_t rel;
+    memcpy(&rel, call + 1, 4);
+    if (call[0] != 0xe8 || (uintptr_t)(call + 5 + rel) != WORLD_TICK) {
+        fprintf(stderr, "arkbench: this isn't the server build the addresses are for; not hooking\n");
+        return;
+    }
+    uint8_t *stub = near_stub();
+    if (!stub) {
+        fprintf(stderr, "arkbench: no low page for the jump stub; not hooking\n");
+        return;
+    }
+    stub[0] = 0xff, stub[1] = 0x25;  // jmp qword [rip+0]; dq world_tick
+    memset(stub + 2, 0, 4);
+    uintptr_t target = (uintptr_t)&world_tick;
+    memcpy(stub + 6, &target, 8);
+    long pg = sysconf(_SC_PAGESIZE);
+    uint8_t *page = (uint8_t *)((uintptr_t)call & ~(uintptr_t)(pg - 1));
+    if (mprotect(page, (size_t)pg * 2, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        perror("arkbench: mprotect");
+        return;
+    }
+    rel = (int32_t)((intptr_t)stub - (intptr_t)(call + 5));
+    memcpy(call + 1, &rel, 4);
+    mprotect(page, (size_t)pg * 2, PROT_READ | PROT_EXEC);
+    fprintf(stderr, "arkbench: hooked; control %s, stats %s\n", ctl_path, stats_path);
+}

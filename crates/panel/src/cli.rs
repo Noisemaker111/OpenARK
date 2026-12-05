@@ -130,13 +130,15 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
         ["start", "all"] => p.post("/api/cluster/start-all", json!({})).and_then(|r| p.follow(r)),
         ["stop", "all"] => p.post("/api/cluster/stop-all", json!({})).and_then(|r| p.follow(r)),
         ["restart", "running"] | ["restart", "all"] => p.post("/api/cluster/restart-running", json!({})).and_then(|r| p.follow(r)),
-        [what @ ("start" | "stop" | "restart"), name] => {
+        [what @ ("start" | "stop" | "restart"), ref name @ ..] if !name.is_empty() => {
+            let name = &name.join(" ");
             let (map, title) = p.map(name)?;
             println!("{what} {title}");
             let r = p.post(&format!("/api/map/{map}/{what}"), json!({}))?;
             p.follow(r)
         }
-        ["save", name] => {
+        ["save", ref name @ ..] if !name.is_empty() => {
+            let name = &name.join(" ");
             let (map, _) = p.map(name)?;
             let r = p.post(&format!("/api/map/{map}/save"), json!({}))?;
             println!("{}", r["reply"].as_str().unwrap_or("saved"));
@@ -162,7 +164,8 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
             }
             Ok(())
         }
-        ["logs", name] => {
+        ["logs", ref name @ ..] if !name.is_empty() => {
+            let name = &name.join(" ");
             let (map, _) = p.map(name)?;
             let log = p.ark_dir.join("server/ShooterGame/Saved/Logs").join(format!("{map}.log"));
             let status = std::process::Command::new("tail").args(["-n", "40", "-F"]).arg(&log).status().map_err(|e| e.to_string())?;
