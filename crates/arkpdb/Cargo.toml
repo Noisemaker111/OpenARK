@@ -6,5 +6,6 @@ edition = "2024"
 [dependencies]
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "intel", "instr_info"] }
 msvc-demangler = "0.10"
-object = { version = "0.36", default-features = false, features = ["read_core", "pe", "std"] }
+cpp_demangle = "0.4"
+object = { version = "0.36", default-features = false, features = ["read_core", "pe", "elf", "std"] }
 pdb = "0.8"
