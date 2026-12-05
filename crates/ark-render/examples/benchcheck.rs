@@ -18,7 +18,10 @@ mod game {
 mod bench_script;
 
 /// What `bench::install` and `bench::start_sampler` resolve by name.
-const NEEDED: [&str; 7] = [
+const NEEDED: [&str; 10] = [
+    "?TickStasisForCharacter@AShooterPlayerController@@SAXPEAVUWorld@@PEAVAPrimalCharacter@@VFVector@@@Z",
+    "?StaticClass@APrimalDinoCharacter@@SAPEAVUClass@@XZ",
+    "?GetAllActorsOfClass@UGameplayStatics@@SAXPEAVUObject@@V?$TSubclassOf@VAActor@@@@AEAV?$TArray@PEAVAActor@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z",
     "?Tick@UGameEngine@@UEAAXM_N@Z",
     "?GWorld@@3VUWorldProxy@@A",
     "?GIsAsyncLoading@@3_NA",
@@ -85,7 +88,7 @@ fn main() {
         check(missing.is_empty(), format!("{stem}: {} of {} benchmark symbols {missing:?}", NEEDED.len() - missing.len(), NEEDED.len()));
         let tick = ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"]
             .iter()
-            .find_map(|vt| (0..512).find(|&i| img.slot(vt, i).as_deref() == Some(NEEDED[0])).map(|i| format!("{vt} slot {i}")));
+            .find_map(|vt| (0..512).find(|&i| img.slot(vt, i).as_deref() == Some("?Tick@UGameEngine@@UEAAXM_N@Z")).map(|i| format!("{vt} slot {i}")));
         check(tick.is_some(), format!("{stem}: UGameEngine::Tick at {}", tick.unwrap_or_else(|| "<not found>".into())));
         if stem == "ShooterGame" {
             for (s, want) in [(game::slot::APlayerController_ConsoleCommand, "?ConsoleCommand@AShooterPlayerController@@"), (game::slot::AController_SetControlRotation, "SetControlRotation@")] {

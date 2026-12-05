@@ -27,6 +27,22 @@ type ConsoleCommand = unsafe extern "system" fn(*mut c_void, *mut FString, *cons
 type SetControlRotation = unsafe extern "system" fn(*mut c_void, *const [f32; 3]);
 type Free = unsafe extern "system" fn(*mut c_void);
 type RequestExit = unsafe extern "system" fn(bool);
+/// `AShooterPlayerController::TickStasisForCharacter(UWorld*, APrimalCharacter*, FVector)`:
+/// what each player's character runs every tick to wake the world around it. With no
+/// character it wakes the world around the location. The FVector arrives by pointer.
+type TickStasis = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut [f32; 3]);
+type StaticClass = unsafe extern "system" fn() -> *mut c_void;
+type GetAllActorsOfClass = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut TArray);
+
+#[repr(C)]
+pub struct TArray {
+    data: *mut *mut c_void,
+    num: i32,
+    max: i32,
+}
+
+/// Locations of fake players; each engine tick wakes the world around every one.
+static VIEWERS: Mutex<Vec<[f32; 3]>> = Mutex::new(Vec::new());
 
 /// `FString`: a `TArray<TCHAR>` whose count includes the terminating zero.
 #[repr(C)]
@@ -45,6 +61,66 @@ struct Engine {
     free: Free,
     exit: RequestExit,
     rcon: Option<(u16, String)>,
+    tick_stasis: Option<TickStasis>,
+    dino_class: Option<StaticClass>,
+    get_all: Option<GetAllActorsOfClass>,
+}
+
+/// Field offsets from the PDB of the exe we are in (the client and server builds lay
+/// classes out separately; build.rs reads both).
+fn root_component_offset(e: &Engine) -> (usize, usize) {
+    match e.exe {
+        Exe::Client => (field::AActor_RootComponent, field::USceneComponent_RelativeLocation),
+        Exe::Server => (crate::game_server::field::AActor_RootComponent, crate::game_server::field::USceneComponent_RelativeLocation),
+    }
+}
+
+/// Where every wild or tamed creature is right now.
+fn creature_locations(e: &Engine) -> Vec<[f32; 3]> {
+    let (Some(get_all), Some(class)) = (e.get_all, e.dino_class) else { return vec![] };
+    let world = unsafe { *(e.world as *const *mut c_void) };
+    if world.is_null() {
+        return vec![];
+    }
+    let mut arr = TArray { data: std::ptr::null_mut(), num: 0, max: 0 };
+    unsafe { get_all(world, class(), &mut arr) };
+    let (root, rel) = root_component_offset(e);
+    let mut out = Vec::with_capacity(arr.num.max(0) as usize);
+    for i in 0..arr.num.max(0) as usize {
+        let actor = unsafe { *arr.data.add(i) } as *const u8;
+        if actor.is_null() {
+            continue;
+        }
+        let rc = unsafe { *(actor.add(root) as *const *const u8) };
+        if !rc.is_null() {
+            out.push(unsafe { *(rc.add(rel) as *const [f32; 3]) });
+        }
+    }
+    if !arr.data.is_null() {
+        unsafe { (e.free)(arr.data as *mut c_void) };
+    }
+    out
+}
+
+/// `n` spots spread over the places creatures are: each next spot is the creature
+/// farthest from every spot picked so far, so the fake players cover the map the way
+/// a server full of players spread across it would.
+fn spread(points: &[[f32; 3]], n: usize) -> Vec<[f32; 3]> {
+    if points.is_empty() || n == 0 {
+        return vec![];
+    }
+    let d2 = |a: &[f32; 3], b: &[f32; 3]| (0..3).map(|i| (a[i] - b[i]) as f64 * (a[i] - b[i]) as f64).sum::<f64>();
+    let mut picked = vec![points[0]];
+    let mut nearest: Vec<f64> = points.iter().map(|p| d2(p, &points[0])).collect();
+    while picked.len() < n.min(points.len()) {
+        let (i, _) = nearest.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap();
+        let p = points[i];
+        picked.push(p);
+        for (j, q) in points.iter().enumerate() {
+            nearest[j] = nearest[j].min(d2(q, &p));
+        }
+    }
+    picked
 }
 
 /// Process-wide numbers at the start of a recording.
@@ -140,6 +216,11 @@ pub fn install() {
                 free: std::mem::transmute::<usize, Free>(free),
                 exit: std::mem::transmute::<usize, RequestExit>(exit),
                 rcon,
+                tick_stasis: at("?TickStasisForCharacter@AShooterPlayerController@@SAXPEAVUWorld@@PEAVAPrimalCharacter@@VFVector@@@Z")
+                    .map(|a| std::mem::transmute::<usize, TickStasis>(a)),
+                dino_class: at("?StaticClass@APrimalDinoCharacter@@SAPEAVUClass@@XZ").map(|a| std::mem::transmute::<usize, StaticClass>(a)),
+                get_all: at("?GetAllActorsOfClass@UGameplayStatics@@SAXPEAVUObject@@V?$TSubclassOf@VAActor@@@@AEAV?$TArray@PEAVAActor@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z")
+                    .map(|a| std::mem::transmute::<usize, GetAllActorsOfClass>(a)),
             })
             .ok();
     }
@@ -163,6 +244,15 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
         }
     }
     let t = Instant::now();
+    if let Some(tick_stasis) = e.tick_stasis {
+        let world = unsafe { *(e.world as *const *mut c_void) };
+        if !world.is_null() {
+            for v in VIEWERS.lock().unwrap().iter() {
+                let mut at = *v;
+                unsafe { tick_stasis(world, std::ptr::null_mut(), &mut at) };
+            }
+        }
+    }
     unsafe { (e.tick)(this, dt, idle) };
     if RECORDING.load(Relaxed) != 0 {
         TICK_US.lock().unwrap().push(t.elapsed().as_micros().min(u32::MAX as u128) as u32);
@@ -285,6 +375,8 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
         ("cpu_cores", format!("{cores:.2}")),
         ("ram_mb", format!("{ws:.0}")),
         ("private_mb", format!("{private:.0}")),
+        ("viewers", VIEWERS.lock().unwrap().len().to_string()),
+        ("creatures", creature_locations(e).len().to_string()),
     ];
     let now = crate::hooks::snapshot();
     if crate::hooks::frames_between(&rec.renderer, &now) > 0 {
@@ -410,6 +502,17 @@ fn step(e: &Engine, r: &mut Run) {
                     }
                     None => false,
                 },
+                Step::Viewers(n) => {
+                    if e.tick_stasis.is_none() {
+                        crate::log("bench: viewers: TickStasisForCharacter not in this exe's PDB");
+                    } else {
+                        let creatures = creature_locations(e);
+                        let spots = spread(&creatures, *n as usize);
+                        crate::log(&format!("bench: {} fake players spread over {} creatures", spots.len(), creatures.len()));
+                        *VIEWERS.lock().unwrap() = spots;
+                    }
+                    true
+                }
                 Step::Begin(name) => {
                     r.recording = Some(begin(r, name));
                     true

@@ -9,6 +9,8 @@
 //!                        client, sent over the server's own RCON on the dedicated server
 //! look -10 90            camera pitch and yaw in degrees (client)
 //! where                  log the player's position and view, to copy into a script (client)
+//! viewers 20             keep the world awake around 20 fake players, spread over the
+//!                        places wild creatures are, every tick (0 stops them)
 //! measure base-500 60    record 60 s under this name; same as `begin`, `wait`, `end`
 //! begin save             start recording; steps until `end` run inside it
 //! end                    stop recording and append the results
@@ -26,6 +28,7 @@ pub enum Step {
     Cmd(String),
     Look { pitch: f32, yaw: f32 },
     Where,
+    Viewers(u32),
     Begin(String),
     End,
     Quit,
@@ -72,6 +75,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 steps.push(Step::Look { pitch: num(p)? as f32, yaw: num(y)? as f32 });
             }
             "where" => steps.push(Step::Where),
+            "viewers" => steps.push(Step::Viewers(rest.parse().map_err(|_| err("viewers takes a count"))?)),
             "measure" => {
                 let (name, secs) = rest.rsplit_once(char::is_whitespace).ok_or_else(|| err("measure takes a name and seconds"))?;
                 let secs = num(secs.trim())?;
