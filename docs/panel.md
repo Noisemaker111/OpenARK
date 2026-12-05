@@ -46,6 +46,31 @@ Everyone signs in with their name and a password. There are two passwords:
 Every action goes into the activity log with the person's name. Ten wrong passwords
 from one address lock it out for ten minutes. Sessions last 30 days.
 
+## The page
+
+Sidebar on a computer, a tab bar at the bottom on a phone: **Maps**, **Players**, **Game
+settings**, **Mods**, and under More **Cluster and access**, **Backups**, **Activity and
+logs**. Built from what works elsewhere: Beacon's topic grouping for settings, ARK's own
+host screen for sliders, Pelican's per-server status and console.
+
+- **Maps**: each map's state (Online, Loading with a timer, Stopping, Stopped), players,
+  memory, CPU, and one Start or Stop button. Click a map for Save world, Restart, its
+  Steam join link, an admin console for that map (with history) and its log. Jobs for
+  different maps run side by side; cluster jobs (update, backup, restore, start or stop
+  every map) run alone.
+- **Game settings**: Basics (name, join and admin passwords, players per map, idle mode)
+  and every catalog setting under topics (Rates, Survivors, Creatures, Breeding,
+  Structures, PvP and tribes, Day and decay, Crafting and engrams, Cluster travel, Chat and
+  HUD, Map events, Server, Raw ini lines). Search across all of them, or show only the
+  ones changed from ARK's defaults. Switches for on/off, a slider plus a box for
+  multipliers, a reset link on anything changed, Quick rates (Official, 2×, 3×, 5×, 10×)
+  for XP, taming, harvest, breeding and crops. Edits collect in a save bar; after saving,
+  running maps get a Restart now offer.
+- **Mods**: search the Workshop by name (or paste a link), Add, reorder, Remove; each
+  change saves at once.
+- Confirmations only where someone else is affected: stopping or restarting a map
+  people are on, bans, restores, deleting a backup, updating.
+
 ## What the buttons do
 
 - **Start** (a map) writes `/srv/ark/maps/<map>/start.sh` and the map's ini files from the settings and starts its
