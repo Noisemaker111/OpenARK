@@ -57,7 +57,51 @@ print("\nself (own code):")
 for n, c in self_.most_common(30):
     print(f"{c*100/total:5.1f}%  {n}")
 print("\ninclusive (with what it calls):")
-for n, c in incl.most_common(45):
+for n, c in incl.most_common(30):
     print(f"{c*100/total:5.1f}%  {n}")
+EOF
+python3 - "$SYM" "$out/stacks.txt" <<'EOF'
+# Top-down: what UWorld::Tick's time is made of, as a tree of callers (>= 1.5%).
+import bisect, collections, sys
+starts, ends, names = [], [], []
+for l in open(sys.argv[1]):
+    a, sz, n = l.rstrip("\n").split(" ", 2)
+    starts.append(int(a, 16)); ends.append(int(a, 16) + int(sz, 16)); names.append(n)
+order = sorted(range(len(starts)), key=lambda i: starts[i])
+starts = [starts[i] for i in order]; ends = [ends[i] for i in order]; names = [names[i] for i in order]
+def name(ip):
+    if ip >= 0x7f0000000000:
+        return "(libraries or kernel)"
+    k = bisect.bisect_right(starts, ip) - 1
+    return names[k] if k >= 0 and ip < ends[k] else f"?{ip:x}"
+tree, total, stack = collections.Counter(), 0, []
+def flush():
+    global total
+    if not stack:
+        return
+    fns = [name(ip) for ip in reversed(stack)]
+    if "UWorld::Tick" not in fns:
+        return
+    total += 1
+    path = fns[fns.index("UWorld::Tick"):][:9]
+    for d in range(1, len(path) + 1):
+        tree[tuple(path[:d])] += 1
+for line in open(sys.argv[2]):
+    line = line.strip()
+    if not line:
+        flush(); stack.clear(); continue
+    try:
+        stack.append(int(line.split()[0], 16))
+    except ValueError:
+        pass
+flush()
+print(f"\ntop-down under UWorld::Tick ({total} samples):")
+def show(prefix):
+    kids = sorted(((k, c) for k, c in tree.items() if len(k) == len(prefix) + 1 and k[:len(prefix)] == prefix), key=lambda x: -x[1])
+    for k, c in kids:
+        if c * 100 / total >= 1.5:
+            print(f"{c*100/total:5.1f}% {'  ' * len(prefix)}{k[-1]}")
+            show(k)
+show(("UWorld::Tick",))
 EOF
 rm -rf "$out"

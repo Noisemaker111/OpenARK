@@ -448,8 +448,12 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
     args.extend(g.extra_args.split_whitespace().map(String::from));
     format!(
         "#!/bin/sh\n# Written by ark-panel from panel.json; change settings in the panel, not here.\n\
-         cd '{}' || exit 1\nexec ./ShooterGameServer '{url}' {}\n",
+         cd '{}' || exit 1\n\
+         # The server fixes (crates/arkfix), when installed.\n\
+         [ -f '{fix}' ] && export LD_PRELOAD=\"{fix}${{LD_PRELOAD:+:$LD_PRELOAD}}\"\n\
+         exec ./ShooterGameServer '{url}' {}\n",
         c.server_exe().parent().unwrap().display(),
         args.join(" "),
+        fix = c.ark_dir.join("bin/libarkfix.so").display(),
     )
 }

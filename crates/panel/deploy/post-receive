@@ -10,9 +10,12 @@ while read -r _old new ref; do
 done
 cd "$A/src"
 install -m 755 crates/panel/deploy/post-receive "$A/repo.git/hooks/post-receive"
-~/.cargo/bin/cargo build -q --release -p ark-panel
+~/.cargo/bin/cargo build -q --release -p ark-panel -p arkfix
 install -m 755 target/release/ark "$A/bin/ark.new"
 mv "$A/bin/ark.new" "$A/bin/ark"
+# The server fixes; maps load the new one the next time they start.
+install -m 755 target/release/libarkfix.so "$A/bin/libarkfix.so.new"
+mv "$A/bin/libarkfix.so.new" "$A/bin/libarkfix.so"
 if [ ! -f "$A/panel.json" ]; then
   umask 077
   ARK_CONFIG="$A/panel.json" "$A/bin/ark" init "$A" "$(awk 'NR == 1 {print $1}' /etc/caddy/Caddyfile)" > "$A/first-passwords.txt"
