@@ -138,7 +138,8 @@ fn base_name(n: &str) -> String {
     } else {
         n.to_string()
     };
-    s.split('@').next().unwrap_or("").trim().to_string()
+    // MSVC spells template arguments `class X`/`struct X` and puts no space after commas.
+    s.split('@').next().unwrap_or("").replace("class ", "").replace("struct ", "").replace(", ", ",").replace(" >", ">").trim().to_string()
 }
 
 fn main() {
@@ -257,31 +258,150 @@ fn main() {
     }
     eprintln!("pairs from strings: {}", w2l.len());
 
-    // Step 3: grow through the call graph.
-    loop {
-        let mut add = vec![];
-        for (&w, &l) in &w2l {
-            for (wl, ll) in [(&wf[w].calls, &lf[l].calls), (&wf[w].callers, &lf[l].callers)] {
-                let wu: Vec<usize> = wl.iter().copied().filter(|x| !w2l.contains_key(x)).collect();
-                let lu: Vec<usize> = ll.iter().copied().filter(|x| !l2w.contains_key(x)).collect();
-                if wu.len() == 1 && lu.len() == 1 {
-                    add.push((wu[0], lu[0]));
+    // Virtual function tables. Windows: from the PDB's `??_7` symbols. Linux: runs of
+    // function pointers in read-only data (no RTTI, so each table is a run after two
+    // zero words).
+    let mut wvt: Vec<Vec<usize>> = vec![];
+    {
+        let table = pdb.global_symbols().unwrap();
+        let mut syms = table.iter();
+        let rdata = pe.section_by_name(".rdata").unwrap();
+        let (ra, rd) = (rdata.address(), rdata.data().unwrap());
+        while let Some(s) = syms.next().unwrap() {
+            if let Ok(pdb::SymbolData::Public(p)) = s.parse() {
+                if p.name.to_string().starts_with("??_7") {
+                    let Some(r) = p.offset.to_rva(&map) else { continue };
+                    let mut a = wbase + r.0 as u64;
+                    let mut t = vec![];
+                    while a >= ra && a + 8 <= ra + rd.len() as u64 {
+                        let v = u64::from_le_bytes(rd[(a - ra) as usize..(a - ra) as usize + 8].try_into().unwrap());
+                        match wstarts.get(&v) {
+                            Some(&f) => t.push(f),
+                            None => break,
+                        }
+                        a += 8;
+                    }
+                    if t.len() >= 2 {
+                        wvt.push(t);
+                    }
                 }
             }
         }
-        let mut n = 0;
-        let mut count: HashMap<usize, u32> = HashMap::new();
-        for (_, l) in &add {
-            *count.entry(*l).or_default() += 1;
+    }
+    let mut lvt: Vec<Vec<usize>> = vec![];
+    for s in elf.sections().filter(|s| matches!(s.name(), Ok(".data.rel.ro") | Ok(".rodata"))) {
+        let d = s.data().unwrap();
+        let mut cur: Vec<usize> = vec![];
+        for c in d.chunks_exact(8) {
+            let v = u64::from_le_bytes(c.try_into().unwrap());
+            match lstarts.get(&v) {
+                Some(&f) => cur.push(f),
+                None => {
+                    if cur.len() >= 2 {
+                        lvt.push(std::mem::take(&mut cur));
+                    }
+                    cur.clear();
+                }
+            }
         }
+        if cur.len() >= 2 {
+            lvt.push(cur);
+        }
+    }
+    let mut lslot: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+    for (t, v) in lvt.iter().enumerate() {
+        for (k, f) in v.iter().enumerate() {
+            lslot.entry(*f).or_default().push((t, k));
+        }
+    }
+    eprintln!("vtables: {} windows, {} linux", wvt.len(), lvt.len());
+
+    // Step 3: grow through vtables and the call graph until nothing changes.
+    loop {
+        let mut add: Vec<(usize, usize)> = vec![];
+        // Vtables: matched entries say which Linux table this is and how its slots line
+        // up; a slot between two anchors with the same shift pairs (the shift changes
+        // where Itanium has two destructor slots for MSVC's one).
+        for wt in &wvt {
+            let mut cand: HashMap<usize, u32> = HashMap::new();
+            for &w in wt {
+                if let Some(l) = w2l.get(&w) {
+                    for (t, _) in lslot.get(l).into_iter().flatten() {
+                        *cand.entry(*t).or_default() += 1;
+                    }
+                }
+            }
+            let Some((&t, &votes)) = cand.iter().max_by_key(|(_, v)| **v) else { continue };
+            if votes < 2 || cand.values().filter(|v| **v == votes).count() > 1 {
+                continue;
+            }
+            let lt = &lvt[t];
+            let anchors: Vec<(usize, i64)> = wt
+                .iter()
+                .enumerate()
+                .filter_map(|(k, w)| {
+                    let l = w2l.get(w)?;
+                    let p = lt.iter().position(|x| x == l)?;
+                    Some((k, p as i64 - k as i64))
+                })
+                .collect();
+            for k in 0..wt.len() {
+                let before = anchors.iter().rev().find(|(i, _)| *i <= k).map(|a| a.1);
+                let after = anchors.iter().find(|(i, _)| *i >= k).map(|a| a.1);
+                if let (Some(b), Some(a)) = (before, after) {
+                    if a == b {
+                        let p = k as i64 + a;
+                        if p >= 0 && (p as usize) < lt.len() {
+                            add.push((wt[k], lt[p as usize]));
+                        }
+                    }
+                }
+            }
+        }
+        // Calls: between two matched callees, in call order, a single unmatched callee on
+        // each side pairs. Callers: a single unmatched caller on each side pairs.
+        for (&w, &l) in &w2l {
+            let (cw, cl) = (&wf[w].calls, &lf[l].calls);
+            let mut anchors = vec![(-1i64, -1i64)];
+            for (i, x) in cw.iter().enumerate() {
+                if let Some(y) = w2l.get(x) {
+                    if let Some(j) = cl.iter().position(|z| z == y) {
+                        if j as i64 > anchors.last().unwrap().1 {
+                            anchors.push((i as i64, j as i64));
+                        }
+                    }
+                }
+            }
+            anchors.push((cw.len() as i64, cl.len() as i64));
+            for p in anchors.windows(2) {
+                let wg: Vec<usize> = cw[(p[0].0 + 1) as usize..p[1].0 as usize].iter().copied().filter(|x| !w2l.contains_key(x)).collect();
+                let lg: Vec<usize> = cl[(p[0].1 + 1) as usize..p[1].1 as usize].iter().copied().filter(|x| !l2w.contains_key(x)).collect();
+                if wg.len() == 1 && lg.len() == 1 {
+                    add.push((wg[0], lg[0]));
+                }
+            }
+            let wu: Vec<usize> = wf[w].callers.iter().copied().filter(|x| !w2l.contains_key(x)).collect();
+            let lu: Vec<usize> = lf[l].callers.iter().copied().filter(|x| !l2w.contains_key(x)).collect();
+            if wu.len() == 1 && lu.len() == 1 {
+                add.push((wu[0], lu[0]));
+            }
+        }
+        // A function proposed for two different partners in one round stays unpaired.
+        let mut wc: HashMap<usize, HashSet<usize>> = HashMap::new();
+        let mut lc: HashMap<usize, HashSet<usize>> = HashMap::new();
+        for &(w, l) in &add {
+            wc.entry(w).or_default().insert(l);
+            lc.entry(l).or_default().insert(w);
+        }
+        let mut n = 0;
         for (w, l) in add {
-            if !w2l.contains_key(&w) && !l2w.contains_key(&l) {
+            if wc[&w].len() == 1 && lc[&l].len() == 1 && !w2l.contains_key(&w) && !l2w.contains_key(&l) {
                 w2l.insert(w, l);
                 l2w.insert(l, w);
                 n += 1;
             }
         }
-        eprintln!("pairs from calls: +{n}");
+        eprintln!("pairs from vtables and calls: +{n}");
         if n == 0 {
             break;
         }
