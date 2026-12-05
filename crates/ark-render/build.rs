@@ -19,4 +19,15 @@ fn main() {
     std::fs::write(out.join("rhi.rs"), src).unwrap();
     let game = arkpdb::bindings::generate_game(&types).expect("generate game bindings");
     std::fs::write(out.join("game.rs"), game).unwrap();
+
+    // The dedicated server is a separate build with its own PDB; the benchmark reads the
+    // same fields there, so they come from that PDB.
+    let server_pdb = pdb_path.with_file_name("ShooterGameServer.pdb");
+    println!("cargo:rerun-if-changed={}", server_pdb.display());
+    let file = std::fs::File::open(&server_pdb).unwrap_or_else(|e| panic!("{}: {e}", server_pdb.display()));
+    let mut pdb = pdb::PDB::open(file).expect("read server pdb");
+    let info = pdb.type_information().expect("server type stream");
+    let types = arkpdb::types::Types::new(&info).expect("server types");
+    let game = arkpdb::bindings::generate_game(&types).expect("generate server game bindings");
+    std::fs::write(out.join("game_server.rs"), game).unwrap();
 }

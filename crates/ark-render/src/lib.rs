@@ -18,6 +18,10 @@ mod bench_script;
 mod game {
     include!(concat!(env!("OUT_DIR"), "/game.rs"));
 }
+#[allow(dead_code, non_snake_case)]
+mod game_server {
+    include!(concat!(env!("OUT_DIR"), "/game_server.rs"));
+}
 mod hooks;
 mod rhi_table;
 mod sampler;
