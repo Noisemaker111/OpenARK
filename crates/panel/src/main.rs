@@ -1,10 +1,12 @@
-//! ark-panel: a website for running an ARK: Survival Evolved dedicated server.
+//! ark: the website for running an ARK: Survival Evolved cluster, and the command that
+//! does the same from a shell on the box (`cli.rs`).
 //!
 //! ```text
-//! ark-panel init <panel.json> <ark dir> <public host>   write a starting config with fresh passwords
-//! ark-panel password <panel.json> owner|friend <new>    set a login password
-//! ark-panel serve <panel.json>                          run the website
+//! ark init <ark dir> <public host>   write panel.json with fresh passwords
+//! ark serve                          run the website
+//! ark help                           everything else
 //! ```
+//! `ARK_CONFIG` names panel.json (default `/srv/ark/panel.json`).
 //!
 //! People sign in with their name and one of two passwords: the owner's, or the one
 //! shared with friends. Everything anyone does is written to audit.log with their name.

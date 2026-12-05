@@ -12,6 +12,11 @@ cd "$A/src"
 ~/.cargo/bin/cargo build -q --release -p ark-panel
 install -m 755 target/release/ark "$A/bin/ark.new"
 mv "$A/bin/ark.new" "$A/bin/ark"
+if [ ! -f "$A/panel.json" ]; then
+  umask 077
+  ARK_CONFIG="$A/panel.json" "$A/bin/ark" init "$A" "$(awk 'NR == 1 {print $1}' /etc/caddy/Caddyfile)" > "$A/first-passwords.txt"
+  echo "first deploy: passwords are in $A/first-passwords.txt"
+fi
 systemctl restart ark-panel
 sleep 1
 systemctl is-active --quiet ark-panel && echo "website restarted" || { echo "the website didn't start:"; journalctl -u ark-panel -n 20 --no-pager; exit 1; }
