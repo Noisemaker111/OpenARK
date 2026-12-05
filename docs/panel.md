@@ -35,6 +35,15 @@ from one address lock it out for ten minutes. Sessions last 30 days.
   server, backs up the current world, unpacks the backup and starts.
 - Settings only change the start script; they take effect on the next restart.
 
+## Which server build runs
+
+`platform` in `panel.json` picks the build: `linux` (the native Linux server in
+`~/ark/server`) or `windows` (the Windows server under Wine in `~/ark/server-win`).
+The Windows build is the one this project can see into (it ships a PDB, so the
+profiler, fake players and our DLL work), so the live server runs the build the bench
+measures. Update downloads the matching build. CPU and RAM on the page come from the
+server unit's cgroup, so under Wine they include Wine's own processes.
+
 ## On the box
 
 | Path | What |

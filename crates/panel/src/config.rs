@@ -15,6 +15,10 @@ pub struct Config {
     pub steamcmd: PathBuf,
     /// The systemd user unit that runs the server.
     pub unit: String,
+    /// Which server build runs: the native Linux one, or the Windows one under Wine
+    /// (it ships a PDB, so this project's profiler and DLL work on it).
+    #[serde(default)]
+    pub platform: Platform,
     /// Argon2 hashes. The owner can do everything; friends can do everything except
     /// change passwords, restore or delete backups, and change raw launch switches.
     pub owner_password: String,
@@ -48,6 +52,14 @@ pub struct Game {
     pub extra_args: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Default, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    #[default]
+    Linux,
+    Windows,
+}
+
 impl Config {
     pub fn load(path: &Path) -> Result<Config, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -61,7 +73,18 @@ impl Config {
     }
 
     pub fn server_dir(&self) -> PathBuf {
-        self.ark_dir.join("server")
+        self.ark_dir.join(match self.platform {
+            Platform::Linux => "server",
+            Platform::Windows => "server-win",
+        })
+    }
+
+    /// The server program inside the install.
+    pub fn server_exe(&self) -> PathBuf {
+        self.server_dir().join(match self.platform {
+            Platform::Linux => "ShooterGame/Binaries/Linux/ShooterGameServer",
+            Platform::Windows => "ShooterGame/Binaries/Win64/ShooterGameServer.exe",
+        })
     }
 
     pub fn saves_dir(&self) -> PathBuf {
@@ -154,11 +177,16 @@ pub fn start_script(c: &Config) -> String {
     }
     let extra: Vec<&str> = g.extra_args.split_whitespace().collect();
     args.extend(extra);
+    let exe = c.server_exe();
+    let dir = exe.parent().unwrap().display().to_string();
+    let run = match c.platform {
+        Platform::Linux => "exec ./ShooterGameServer".to_string(),
+        // d3d11.dll from the exe's folder first, so this project's DLL loads when present.
+        Platform::Windows => "export WINEDEBUG=-all WINEDLLOVERRIDES='d3d11=n,b'\nexec wine ShooterGameServer.exe".to_string(),
+    };
     format!(
         "#!/bin/sh\n# Written by ark-panel from panel.json; edit settings in the panel, not here.\n\
-         cd '{dir}/ShooterGame/Binaries/Linux' || exit 1\n\
-         exec ./ShooterGameServer '{url}' {args}\n",
-        dir = c.server_dir().display(),
+         cd '{dir}' || exit 1\n{run} '{url}' {args}\n",
         args = args.join(" "),
     )
 }

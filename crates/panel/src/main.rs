@@ -206,12 +206,9 @@ async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
         Err(r) => return r,
     };
     let c = app.cfg();
-    let installed = c.server_dir().join("ShooterGame/Binaries/Linux/ShooterGameServer").exists();
+    let installed = c.server_exe().exists();
     let active = server::is_active(&c.unit).await;
-    let stats = match server::main_pid(&c.unit).await {
-        Some(pid) if active => server::proc_stats(pid),
-        _ => None,
-    };
+    let stats = if active { server::unit_stats(&c.unit).await } else { None };
     let (state, players) = if !active {
         ("stopped", vec![])
     } else {
@@ -516,6 +513,7 @@ async fn main() {
                 ark_dir: PathBuf::from(&a[3]),
                 steamcmd: dirs_home().join("steamcmd/steamcmd.sh"),
                 unit: "ark-server.service".into(),
+                platform: config::Platform::Linux,
                 owner_password: hash(&owner),
                 friend_password: hash(&friend),
                 friends_can_use_console: true,
@@ -556,7 +554,7 @@ async fn main() {
             let path = PathBuf::from(&a[2]);
             let c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
             let _ = std::fs::create_dir_all(&c.ark_dir);
-            if c.server_dir().join("ShooterGame").exists() {
+            if c.server_exe().exists() {
                 let _ = server::write_start_script(&c);
             }
             let listen = c.listen.clone();
