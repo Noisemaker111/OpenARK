@@ -14,7 +14,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 D=/srv/ark/bench
 
 if [ "${1:-}" = setup ]; then
-  gcc -O2 -Wall -shared -fPIC -o /tmp/libarkbench.so "$HERE/arkbench.c"
+  gcc -O2 -fno-omit-frame-pointer -Wall -shared -fPIC -o /tmp/libarkbench.so "$HERE/arkbench.c"
   sudo install -d -o ark -g ark "$D"
   sudo install -o ark -g ark -m 755 /tmp/libarkbench.so "$D/libarkbench.so"
   sudo install -d /etc/systemd/system/ark-map@.service.d

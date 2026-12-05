@@ -451,7 +451,14 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
          cd '{}' || exit 1\n\
          # The server fixes (crates/arkfix), when installed.\n\
          [ -f '{fix}' ] && export LD_PRELOAD=\"{fix}${{LD_PRELOAD:+:$LD_PRELOAD}}\"\n\
-         exec ./ShooterGameServer '{url}' {}\n",
+         # Modern jemalloc + -ansimalloc returns freed map-load buffers to the OS (~29% less RAM).\n\
+         ALLOC_FLAG=\"\"\n\
+         if [ -f /usr/lib/x86_64-linux-gnu/libjemalloc.so.2 ]; then\n\
+           export LD_PRELOAD=\"/usr/lib/x86_64-linux-gnu/libjemalloc.so.2${{LD_PRELOAD:+:$LD_PRELOAD}}\"\n\
+           export MALLOC_CONF=\"${{MALLOC_CONF:-dirty_decay_ms:0,muzzy_decay_ms:0}}\"\n\
+           ALLOC_FLAG=\"-ansimalloc\"\n\
+         fi\n\
+         exec ./ShooterGameServer '{url}' $ALLOC_FLAG {}\n",
         c.server_exe().parent().unwrap().display(),
         args.join(" "),
         fix = c.ark_dir.join("bin/libarkfix.so").display(),

@@ -8,7 +8,7 @@ mod hook;
 
 use hook::{Prologue, hook, hook_rel32, hook_replace};
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
@@ -28,6 +28,8 @@ const BIT_INLINE_UNSTASIS: u64 = 1 << 3;
 const BIT_FIND_FUNC: u64 = 1 << 4;
 const BIT_DIRECT_TICK: u64 = 1 << 5;
 const BIT_FAST_STARTFRAME: u64 = 1 << 6;
+const BIT_STASIS_TIMERS: u64 = 1 << 7;
+const BIT_FAST_GETTID: u64 = 1 << 8;
 
 #[inline]
 fn active(bit: u64) -> bool {
@@ -597,11 +599,94 @@ struct DirectTick {
     tick_type: i32,
 }
 
+/// Fast open-addressing pointer set (no SipHash) for per-frame prerequisite tracking.
+struct FastPtrSet {
+    slots: Vec<usize>,
+    used: Vec<usize>,
+    mask: usize,
+}
+
+impl FastPtrSet {
+    fn new(cap_pow2: usize) -> Self {
+        let cap = cap_pow2.next_power_of_two().max(64);
+        Self { slots: vec![0; cap], used: Vec::with_capacity(256), mask: cap - 1 }
+    }
+
+    #[inline]
+    fn hash(k: usize) -> usize {
+        (k >> 4).wrapping_mul(0x9e3779b97f4a7c15) >> 48
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        for &idx in &self.used {
+            self.slots[idx] = 0;
+        }
+        self.used.clear();
+    }
+
+    #[inline]
+    fn grow(&mut self) {
+        let new_len = self.slots.len() * 2;
+        let old = std::mem::replace(&mut self.slots, vec![0; new_len]);
+        self.mask = self.slots.len() - 1;
+        self.used.clear();
+        for k in old {
+            if k != 0 {
+                self.insert(k);
+            }
+        }
+    }
+
+    #[inline]
+    fn insert(&mut self, k: usize) {
+        if k == 0 {
+            return;
+        }
+        if self.used.len() * 2 >= self.slots.len() {
+            self.grow();
+        }
+        let mut idx = Self::hash(k) & self.mask;
+        loop {
+            let cur = self.slots[idx];
+            if cur == 0 {
+                self.slots[idx] = k;
+                self.used.push(idx);
+                return;
+            }
+            if cur == k {
+                return;
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+
+    #[inline]
+    fn contains(&self, k: usize) -> bool {
+        if self.used.is_empty() || k == 0 {
+            return false;
+        }
+        let mut idx = Self::hash(k) & self.mask;
+        loop {
+            let cur = self.slots[idx];
+            if cur == 0 {
+                return false;
+            }
+            if cur == k {
+                return true;
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+}
+
+static REMOVED_COUNT: AtomicUsize = AtomicUsize::new(0);
+
 struct DirectTickState {
     frame: u64,
     in_frame: bool,
-    depended_on: HashSet<usize>,
-    removed: HashSet<usize>,
+    depended_on: FastPtrSet,
+    removed: Vec<usize>,
     groups: [Vec<DirectTick>; 6],
     fast_scratch: Vec<*mut TickFunction>,
     fallback_scratch: Vec<*mut TickFunction>,
@@ -612,8 +697,8 @@ impl DirectTickState {
         Self {
             frame: u64::MAX,
             in_frame: false,
-            depended_on: HashSet::with_capacity(256),
-            removed: HashSet::with_capacity(64),
+            depended_on: FastPtrSet::new(1024),
+            removed: Vec::with_capacity(32),
             groups: Default::default(),
             fast_scratch: Vec::with_capacity(2048),
             fallback_scratch: Vec::with_capacity(256),
@@ -690,6 +775,7 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
         st.in_frame = true;
         st.removed.clear();
     });
+    REMOVED_COUNT.store(0, Ordering::Relaxed);
     for li in 0..(ll_num as usize) {
         let lvl = unsafe { *ll_data.add(li) };
         unsafe {
@@ -719,8 +805,9 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
                 v
             });
             for &tf in &batch {
-                let skipped = DIRECT_STATE.with(|cell| cell.borrow().removed.contains(&(tf as usize)));
-                if skipped {
+                if REMOVED_COUNT.load(Ordering::Relaxed) != 0
+                    && DIRECT_STATE.with(|cell| cell.borrow().removed.contains(&(tf as usize)))
+                {
                     continue;
                 }
                 unsafe {
@@ -770,6 +857,7 @@ extern "C" fn queue_all_ticks(level: usize) {
             st.in_frame = true;
             st.depended_on.clear();
             st.removed.clear();
+            REMOVED_COUNT.store(0, Ordering::Relaxed);
             for g in &mut st.groups {
                 g.clear();
             }
@@ -822,7 +910,7 @@ extern "C" fn queue_all_ticks(level: usize) {
                 let can_direct = ((*tf).flags_09 & 0x10) == 0 // !bRunOnAnyThread
                     && (*tf).prereq_num <= 0
                     && matches!(tg, 0 | 2 | 4 | 5)
-                    && !st.depended_on.contains(&(tf as usize));
+                    && !st.depended_on.contains(tf as usize);
                 if can_direct {
                     (*tf).visited_frame = frame as i32;
                     (*tf).queued_frame = frame as i32;
@@ -849,8 +937,9 @@ extern "C" fn run_tick_group(mgr: usize, group: i32, block: u8) {
             std::mem::take(&mut st.groups[group as usize])
         });
         for item in &batch {
-            let skipped = DIRECT_STATE.with(|cell| cell.borrow().removed.contains(&(item.func as usize)));
-            if skipped {
+            if REMOVED_COUNT.load(Ordering::Relaxed) != 0
+                && DIRECT_STATE.with(|cell| cell.borrow().removed.contains(&(item.func as usize)))
+            {
                 continue;
             }
             unsafe {
@@ -896,6 +985,7 @@ extern "C" fn end_frame(mgr: usize) {
         }
         st.removed.clear();
     });
+    REMOVED_COUNT.store(0, Ordering::Relaxed);
     original(mgr);
 }
 
@@ -904,11 +994,275 @@ extern "C" fn remove_tick_function(level: usize, tf: usize) {
     DIRECT_STATE.with(|cell| {
         if let Ok(mut st) = cell.try_borrow_mut() {
             if st.in_frame {
-                st.removed.insert(tf);
+                st.removed.push(tf);
+                REMOVED_COUNT.fetch_add(1, Ordering::Relaxed);
             }
         }
     });
     original(level, tf);
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pause SetTimerForNextTick (rate == 0) Blueprint busy-loops on stasised actors
+// AActor::Stasis only clears looping timers (InternalClearAllLoopingTimers), so
+// non-looping SetTimerForNextTick chains on stasised creatures (e.g. Ichthyornis,
+// Thylacoleo, Megalania) keep running the full Blueprint VM 120x/s forever (~57% of
+// UWorld::Tick). We park dynamic next-tick timers whose target is a stasised AActor
+// (bStasised at +0x88 bit 0x40) and re-queue them on the exact tick it leaves stasis.
+// ---------------------------------------------------------------------------
+const WEAK_PTR_GET_ADDR: usize = 0x1d56c00;
+const ACTOR_STASIS_OFF: usize = 0x88;
+const ACTOR_STASIS_BIT: u8 = 0x40;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct WeakObjectPtr {
+    object_index: i32,
+    serial_number: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct TimerUnifiedDelegate {
+    func_delegate: usize, // +0x00 (null for dynamic BP delegates)
+    weak: WeakObjectPtr,  // +0x08
+    func_name: u64,       // +0x10 (FName)
+    quick_cache: usize,   // +0x18
+}
+
+struct ParkedNextTick {
+    mgr: usize,
+    del: TimerUnifiedDelegate,
+    allow_dup: u8,
+}
+
+struct StasisTimerState {
+    parked: Vec<ParkedNextTick>,
+    is_actor_cache: HashMap<usize, bool>,
+}
+
+impl StasisTimerState {
+    fn new() -> Self {
+        Self { parked: Vec::with_capacity(256), is_actor_cache: HashMap::with_capacity(512) }
+    }
+
+    fn is_actor(&mut self, obj: usize) -> bool {
+        if obj == 0 {
+            return false;
+        }
+        let cls = unsafe { *((obj + 0x10) as *const usize) };
+        if cls == 0 {
+            return false;
+        }
+        if let Some(&res) = self.is_actor_cache.get(&cls) {
+            return res;
+        }
+        let mut cur = cls;
+        let mut found = false;
+        for _ in 0..32 {
+            if cur == 0 {
+                break;
+            }
+            let name_idx = unsafe { *((cur + 0x18) as *const i32) };
+            if fname_eq_ascii(name_idx, b"Actor") {
+                found = true;
+                break;
+            }
+            cur = unsafe { *((cur + 0x30) as *const usize) }; // UStruct::SuperStruct
+        }
+        self.is_actor_cache.insert(cls, found);
+        found
+    }
+}
+
+fn fname_eq_ascii(name_idx: i32, target: &[u8]) -> bool {
+    if name_idx < 0 {
+        return false;
+    }
+    let Some(names) = FNameIndex::names_array() else { return false };
+    let ci = (name_idx as usize) >> 14;
+    let ei = (name_idx as usize) & 0x3fff;
+    if ci >= 256 {
+        return false;
+    }
+    let chunk = names.chunks[ci];
+    if chunk.is_null() {
+        return false;
+    }
+    let entry = unsafe { *chunk.add(ei) };
+    if entry.is_null() {
+        return false;
+    }
+    let is_wide = unsafe { ((*entry).index & 1) != 0 };
+    if is_wide {
+        let p = unsafe { (*entry).wide_ptr() };
+        for (i, &b) in target.iter().enumerate() {
+            if unsafe { *p.add(i) } != b as u32 {
+                return false;
+            }
+        }
+        unsafe { *p.add(target.len()) == 0 }
+    } else {
+        let p = unsafe { (*entry).ansi_ptr() };
+        for (i, &b) in target.iter().enumerate() {
+            if unsafe { *p.add(i) } != b {
+                return false;
+            }
+        }
+        unsafe { *p.add(target.len()) == 0 }
+    }
+}
+
+#[inline]
+unsafe fn weak_ptr_get(weak: *const WeakObjectPtr) -> usize {
+    let f: extern "C" fn(*const WeakObjectPtr) -> usize = unsafe { std::mem::transmute(WEAK_PTR_GET_ADDR) };
+    f(weak)
+}
+
+#[inline]
+unsafe fn actor_is_stasised(actor: usize) -> bool {
+    (unsafe { *((actor + ACTOR_STASIS_OFF) as *const u8) } & ACTOR_STASIS_BIT) != 0
+}
+
+static SET_NEXT_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+static TIMER_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+static PARKED_TIMER_COUNT: AtomicUsize = AtomicUsize::new(0);
+static STASIS_TIMERS: std::sync::OnceLock<Mutex<StasisTimerState>> = std::sync::OnceLock::new();
+
+fn stasis_timers() -> &'static Mutex<StasisTimerState> {
+    STASIS_TIMERS.get_or_init(|| Mutex::new(StasisTimerState::new()))
+}
+
+extern "C" fn set_timer_for_next_tick(mgr: usize, del_ptr: *const TimerUnifiedDelegate, allow_dup: u8) {
+    let original: extern "C" fn(usize, *const TimerUnifiedDelegate, u8) =
+        unsafe { std::mem::transmute(SET_NEXT_TICK_ORIG.load(Ordering::Relaxed)) };
+    if active(BIT_STASIS_TIMERS) && !del_ptr.is_null() {
+        let del = unsafe { *del_ptr };
+        if del.func_delegate == 0 && del.weak.object_index >= 0 {
+            let obj = unsafe { weak_ptr_get(&del.weak) };
+            if obj != 0 {
+                let mut st = stasis_timers().lock().unwrap();
+                if st.is_actor(obj) && unsafe { actor_is_stasised(obj) } {
+                    if allow_dup == 0
+                        && st.parked.iter().any(|p| {
+                            p.mgr == mgr
+                                && p.del.weak.object_index == del.weak.object_index
+                                && p.del.weak.serial_number == del.weak.serial_number
+                                && p.del.func_name == del.func_name
+                        })
+                    {
+                        return;
+                    }
+                    st.parked.push(ParkedNextTick { mgr, del, allow_dup });
+                    PARKED_TIMER_COUNT.store(st.parked.len(), Ordering::Relaxed);
+                    return;
+                }
+            }
+        }
+    }
+    original(mgr, del_ptr, allow_dup);
+}
+
+extern "C" fn timer_manager_tick(mgr: usize, delta: f32) {
+    let original: extern "C" fn(usize, f32) =
+        unsafe { std::mem::transmute(TIMER_TICK_ORIG.load(Ordering::Relaxed)) };
+    if PARKED_TIMER_COUNT.load(Ordering::Relaxed) != 0 {
+        let set_orig: extern "C" fn(usize, *const TimerUnifiedDelegate, u8) =
+            unsafe { std::mem::transmute(SET_NEXT_TICK_ORIG.load(Ordering::Relaxed)) };
+        let enabled = active(BIT_STASIS_TIMERS);
+        let mut to_resume: Vec<(TimerUnifiedDelegate, u8)> = Vec::new();
+        {
+            let mut st = stasis_timers().lock().unwrap();
+            let mut i = 0;
+            while i < st.parked.len() {
+                if st.parked[i].mgr != mgr {
+                    i += 1;
+                    continue;
+                }
+                let obj = unsafe { weak_ptr_get(&st.parked[i].del.weak) };
+                if obj == 0 {
+                    st.parked.swap_remove(i);
+                    continue;
+                }
+                if !enabled || !unsafe { actor_is_stasised(obj) } {
+                    let item = st.parked.swap_remove(i);
+                    to_resume.push((item.del, item.allow_dup));
+                    continue;
+                }
+                i += 1;
+            }
+            PARKED_TIMER_COUNT.store(st.parked.len(), Ordering::Relaxed);
+        }
+        for (del, allow_dup) in to_resume {
+            set_orig(mgr, &del, allow_dup);
+        }
+    }
+    original(mgr, delta);
+}
+
+// ---------------------------------------------------------------------------
+// 8. Zero-syscall SYS_gettid across all 53 syscall@plt sites (IsInGameThread, etc.)
+// UE4.5 Linux calls syscall(SYS_gettid) on every Blueprint ProcessEvent / TaskGraph
+// thread check (~5.4% of total game-thread CPU in kernel do_syscall_64).
+// ---------------------------------------------------------------------------
+const SYSCALL_PLT_ADDR: usize = 0x6471f0;
+const SYSCALL_GOT_ADDR: usize = 0x5824780;
+
+#[unsafe(no_mangle)]
+static REAL_SYSCALL_PTR: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static CACHED_TID: Cell<i64> = const { Cell::new(0) };
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn arkfix_fast_gettid() -> i64 {
+    if !active(BIT_FAST_GETTID) {
+        let real: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(REAL_SYSCALL_PTR.load(Ordering::Relaxed)) };
+        return real(libc::SYS_gettid);
+    }
+    CACHED_TID.with(|c| {
+        let tid = c.get();
+        if tid != 0 {
+            return tid;
+        }
+        let real: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(REAL_SYSCALL_PTR.load(Ordering::Relaxed)) };
+        let t = real(libc::SYS_gettid);
+        c.set(t);
+        t
+    })
+}
+
+std::arch::global_asm!(
+    ".globl arkfix_syscall_trampoline",
+    ".type arkfix_syscall_trampoline, @function",
+    "arkfix_syscall_trampoline:",
+    "cmp rdi, 186",
+    "je 2f",
+    "mov r11, qword ptr [rip + {real}@GOTPCREL]",
+    "jmp qword ptr [r11]",
+    "2:",
+    "jmp {fast}@PLT",
+    real = sym REAL_SYSCALL_PTR,
+    fast = sym arkfix_fast_gettid,
+);
+
+unsafe extern "C" {
+    fn arkfix_syscall_trampoline();
+}
+
+unsafe fn install_fast_gettid() -> Result<(), &'static str> {
+    let plt = unsafe { std::slice::from_raw_parts(SYSCALL_PLT_ADDR as *const u8, 6) };
+    if plt != [0xff, 0x25, 0x8a, 0xd5, 0x1d, 0x05] {
+        return Err("syscall@plt bytes don't match this build");
+    }
+    let real = unsafe { libc::dlsym(libc::RTLD_NEXT, c"syscall".as_ptr()) } as usize;
+    if real == 0 {
+        return Err("dlsym(RTLD_NEXT, syscall) returned null");
+    }
+    REAL_SYSCALL_PTR.store(real, Ordering::Release);
+    unsafe { *(SYSCALL_GOT_ADDR as *mut usize) = arkfix_syscall_trampoline as *const () as usize };
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -922,7 +1276,7 @@ struct Fix {
     original: &'static AtomicUsize,
 }
 
-fn fixes() -> [Fix; 9] {
+fn fixes() -> [Fix; 11] {
     [
         Fix {
             name: "NumberOfCores reads the CPU topology once instead of every tick",
@@ -987,7 +1341,40 @@ fn fixes() -> [Fix; 9] {
             replacement: remove_tick_function as *const () as usize,
             original: &REMOVE_TICK_FN_ORIG,
         },
+        Fix {
+            name: "FTimerManager::InternalSetTimerForNextTick parks stasised actors' next-tick busy loops",
+            addr: 0x29200f0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: set_timer_for_next_tick as *const () as usize,
+            original: &SET_NEXT_TICK_ORIG,
+        },
+        Fix {
+            name: "FTimerManager::Tick resumes parked next-tick timers on exact unstasis tick",
+            addr: 0x2921250,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: timer_manager_tick as *const () as usize,
+            original: &TIMER_TICK_ORIG,
+        },
     ]
+}
+
+unsafe fn install_ansi_threadsafe() -> Result<(), &'static str> {
+    // FMallocAnsi::IsInternallyThreadSafe (0x1b542f0): `xor eax, eax; ret` -> `mov al, 1; ret`
+    // Safe when libjemalloc2 / libmimalloc2 is preloaded; skips FMallocThreadSafeProxy mutex.
+    let addr = 0x1b542f0usize;
+    let cur = unsafe { std::slice::from_raw_parts(addr as *const u8, 3) };
+    if cur != [0x31, 0xc0, 0xc3] {
+        return Err("FMallocAnsi::IsInternallyThreadSafe bytes don't match");
+    }
+    let page = addr & !4095;
+    unsafe {
+        if libc::mprotect(page as *mut libc::c_void, 4096, libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC) != 0 {
+            return Err("mprotect failed");
+        }
+        std::ptr::copy_nonoverlapping([0xb0u8, 0x01, 0xc3].as_ptr(), addr as *mut u8, 3);
+        libc::mprotect(page as *mut libc::c_void, 4096, libc::PROT_READ | libc::PROT_EXEC);
+    }
+    Ok(())
 }
 
 fn is_server() -> bool {
@@ -1026,6 +1413,14 @@ extern "C" fn install() {
     match unsafe { hook_replace(0x22b63c0, &[0x55, 0x48, 0x89, 0xe5, 0xeb, 0x2b], rt_heartbeat_run as *const () as usize) } {
         Ok(()) => eprintln!("arkfix: RTHeartBeat sleeps 250 ms instead of spinning on headless server"),
         Err(e) => eprintln!("arkfix: skipped RTHeartBeat: {e}"),
+    }
+    match unsafe { install_fast_gettid() } {
+        Ok(()) => eprintln!("arkfix: syscall(SYS_gettid) cached in TLS across all 53 engine call sites"),
+        Err(e) => eprintln!("arkfix: skipped fast gettid: {e}"),
+    }
+    match unsafe { install_ansi_threadsafe() } {
+        Ok(()) => eprintln!("arkfix: FMallocAnsi marked thread-safe (skips global FMallocThreadSafeProxy mutex)"),
+        Err(e) => eprintln!("arkfix: skipped FMallocAnsi thread-safe patch: {e}"),
     }
 }
 
