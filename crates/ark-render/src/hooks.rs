@@ -26,6 +26,7 @@ static STATS: Stats = Stats {
 };
 static START: OnceLock<Instant> = OnceLock::new();
 static SHADER_SLOTS: OnceLock<Vec<bool>> = OnceLock::new();
+static DUMP_SHADERS: OnceLock<bool> = OnceLock::new();
 static END_FRAME_SLOT: OnceLock<usize> = OnceLock::new();
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 static LAST_FRAME_NS: AtomicU64 = AtomicU64::new(0);
@@ -63,6 +64,7 @@ fn now_ns() -> u64 {
 
 pub fn install(d: Swapped, c: Swapped) {
     START.get_or_init(Instant::now);
+    DUMP_SHADERS.get_or_init(|| crate::has_switch("-arkdumpshaders"));
     SHADER_SLOTS.get_or_init(|| {
         rhi::dynamic_rhi::TABLE
             .iter()
@@ -106,7 +108,7 @@ pub fn original(table: usize, slot: usize) -> usize {
 }
 
 pub fn enter(table: usize, slot: usize, a0: *mut core::ffi::c_void) -> u64 {
-    if table == 0 && SHADER_SLOTS.get().is_some_and(|s| s[slot]) && !a0.is_null() {
+    if table == 0 && DUMP_SHADERS.get().copied().unwrap_or(false) && SHADER_SLOTS.get().is_some_and(|s| s[slot]) && !a0.is_null() {
         save_shader(a0);
     }
     now_ns()
