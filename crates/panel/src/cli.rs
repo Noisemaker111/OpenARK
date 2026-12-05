@@ -72,12 +72,13 @@ impl Panel {
         }
     }
 
-    /// Prints a job's log as it runs, until it finishes.
-    fn follow(&self) -> Result<(), String> {
+    /// Prints the log of the job a request started as it runs, until it finishes.
+    fn follow(&self, started: Value) -> Result<(), String> {
+        let id = started["job"].clone();
         let mut shown = 0;
         loop {
             let s = self.get("/api/status")?;
-            let job = &s["job"];
+            let Some(job) = s["jobs"].as_array().and_then(|j| j.iter().find(|j| j["id"] == id)).cloned() else { return Ok(()) };
             let log = job["log"].as_array().cloned().unwrap_or_default();
             for l in log.iter().skip(shown) {
                 println!("  {}", l.as_str().unwrap_or(""));
@@ -113,8 +114,8 @@ fn status(p: &Panel) -> Result<(), String> {
         };
         println!("  {:<16} {:<9} {detail}", m["title"].as_str().unwrap_or(""), state);
     }
-    if s["job"]["running"] == true {
-        println!("\n  working: {} (by {})", s["job"]["name"].as_str().unwrap_or(""), s["job"]["by"].as_str().unwrap_or(""));
+    for j in s["jobs"].as_array().into_iter().flatten().filter(|j| j["running"] == true) {
+        println!("\n  working: {} (by {})", j["name"].as_str().unwrap_or(""), j["by"].as_str().unwrap_or(""));
     }
     Ok(())
 }
@@ -126,14 +127,14 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a[..] {
         [] | ["status"] => status(&p),
-        ["start", "all"] => p.post("/api/cluster/start-all", json!({})).and_then(|_| p.follow()),
-        ["stop", "all"] => p.post("/api/cluster/stop-all", json!({})).and_then(|_| p.follow()),
-        ["restart", "running"] | ["restart", "all"] => p.post("/api/cluster/restart-running", json!({})).and_then(|_| p.follow()),
+        ["start", "all"] => p.post("/api/cluster/start-all", json!({})).and_then(|r| p.follow(r)),
+        ["stop", "all"] => p.post("/api/cluster/stop-all", json!({})).and_then(|r| p.follow(r)),
+        ["restart", "running"] | ["restart", "all"] => p.post("/api/cluster/restart-running", json!({})).and_then(|r| p.follow(r)),
         [what @ ("start" | "stop" | "restart"), name] => {
             let (map, title) = p.map(name)?;
             println!("{what} {title}");
-            p.post(&format!("/api/map/{map}/{what}"), json!({}))?;
-            p.follow()
+            let r = p.post(&format!("/api/map/{map}/{what}"), json!({}))?;
+            p.follow(r)
         }
         ["save", name] => {
             let (map, _) = p.map(name)?;
@@ -167,8 +168,8 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
             let status = std::process::Command::new("tail").args(["-n", "40", "-F"]).arg(&log).status().map_err(|e| e.to_string())?;
             if status.success() { Ok(()) } else { Err(format!("tail exited with {status}")) }
         }
-        ["backup"] => p.post("/api/cluster/backup", json!({})).and_then(|_| p.follow()),
-        ["update"] => p.post("/api/cluster/update", json!({})).and_then(|_| p.follow()),
+        ["backup"] => p.post("/api/cluster/backup", json!({})).and_then(|r| p.follow(r)),
+        ["update"] => p.post("/api/cluster/update", json!({})).and_then(|r| p.follow(r)),
         ["backups"] => {
             let b = p.get("/api/backups")?;
             for x in b["backups"].as_array().into_iter().flatten() {

@@ -1,6 +1,5 @@
 //! Running the cluster: one systemd service per map (`ark-map@<map>`), their numbers
-//! from cgroups, RCON, and the long jobs (update, backup, restore) that must not overlap
-//! because they all touch the same install.
+//! from cgroups, RCON, and the long jobs (start, stop, update, backup, restore).
 use crate::config::{Config, MAPS};
 use std::path::PathBuf;
 use serde::Serialize;
@@ -75,20 +74,35 @@ pub async fn unit_stats(unit: &str) -> Option<ProcStats> {
     Some(ProcStats { cpu_percent: cpu, ram_mb: anon as f64 / 1048576.0, uptime_s: (uptime - started_us / 1e6).max(0.0) as u64 })
 }
 
-/// A long job's progress, shown on the page while it runs and after.
+/// A long job's progress, shown on the page while it runs and after. A job for one map
+/// runs beside jobs for other maps; a job for the whole cluster (update, backup,
+/// restore, start or stop every map) runs alone.
 #[derive(Serialize, Clone)]
 pub struct Job {
+    pub id: u64,
     pub name: String,
     pub by: String,
+    pub map: Option<String>,
     pub running: bool,
     pub ok: Option<bool>,
     pub log: Vec<String>,
 }
 
-pub static JOB: Mutex<Option<Job>> = Mutex::new(None);
+pub static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+static NEXT_JOB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+tokio::task_local! {
+    /// The job the current task works for, so job_log knows where a line goes.
+    pub static JOB_ID: u64;
+}
 
 pub fn job_log(line: impl Into<String>) {
-    if let Some(j) = JOB.lock().unwrap().as_mut() {
+    job_log_to(JOB_ID.try_with(|i| *i).ok(), line);
+}
+
+fn job_log_to(id: Option<u64>, line: impl Into<String>) {
+    let Some(id) = id else { return };
+    if let Some(j) = JOBS.lock().unwrap().iter_mut().find(|j| j.id == id) {
         j.log.push(line.into());
         let n = j.log.len();
         if n > 400 {
@@ -97,26 +111,34 @@ pub fn job_log(line: impl Into<String>) {
     }
 }
 
-/// Claims the job slot, or says what is already running.
-pub fn begin_job(name: &str, by: &str) -> Result<(), String> {
-    let mut j = JOB.lock().unwrap();
-    if let Some(cur) = j.as_ref().filter(|j| j.running) {
+/// Claims a job for one map (or the whole cluster when `map` is None), or says what is
+/// in the way.
+pub fn begin_job(name: &str, by: &str, map: Option<&str>) -> Result<u64, String> {
+    let mut jobs = JOBS.lock().unwrap();
+    if let Some(cur) = jobs.iter().find(|j| j.running && (j.map.is_none() || map.is_none() || j.map.as_deref() == map)) {
         return Err(format!("{} is still running (started by {})", cur.name, cur.by));
     }
-    *j = Some(Job { name: name.into(), by: by.into(), running: true, ok: None, log: vec![] });
-    Ok(())
+    let id = NEXT_JOB.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    jobs.push(Job { id, name: name.into(), by: by.into(), map: map.map(String::from), running: true, ok: None, log: vec![] });
+    // Keep the running ones and the last few finished.
+    while jobs.len() > 8 {
+        match jobs.iter().position(|j| !j.running) {
+            Some(i) => jobs.remove(i),
+            None => break,
+        };
+    }
+    Ok(id)
 }
 
-pub fn end_job(r: &Result<(), String>) {
+pub fn end_job(id: u64, r: &Result<(), String>) {
     if let Err(e) = r {
-        job_log(format!("failed: {e}"));
+        job_log_to(Some(id), format!("failed: {e}"));
     }
-    if let Some(j) = JOB.lock().unwrap().as_mut() {
+    if let Some(j) = JOBS.lock().unwrap().iter_mut().find(|j| j.id == id) {
         j.running = false;
         j.ok = Some(r.is_ok());
     }
 }
-
 /// Runs a command and streams its output lines into the job log.
 pub async fn run_logged(program: &Path, args: &[&str], cwd: Option<&Path>) -> Result<(), String> {
     use tokio::io::{AsyncBufReadExt, BufReader};
@@ -127,13 +149,14 @@ pub async fn run_logged(program: &Path, args: &[&str], cwd: Option<&Path>) -> Re
     }
     let mut child = cmd.spawn().map_err(|e| format!("{}: {e}", program.display()))?;
     let (out, err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let job = JOB_ID.try_with(|i| *i).ok();
     let pump = |r: Box<dyn tokio::io::AsyncRead + Unpin + Send>| {
         tokio::spawn(async move {
             let mut lines = BufReader::new(r).lines();
             while let Ok(Some(l)) = lines.next_line().await {
                 let l = l.trim().to_string();
                 if !l.is_empty() {
-                    job_log(l);
+                    job_log_to(job, l);
                 }
             }
         })
@@ -153,7 +176,17 @@ pub async fn stop(c: &Config, map: &str) -> Result<(), String> {
     }
     match rcon(c, map, "SaveWorld").await {
         Ok(r) => job_log(format!("{map}: SaveWorld: {r}")),
-        Err(e) => job_log(format!("{map}: SaveWorld over RCON failed ({e}); stopping without a fresh save")),
+        Err(e) => {
+            // Not answering means it is still loading (nothing new to save) or hung, and
+            // either way it won't act on an exit request: end it now.
+            job_log(format!("{map}: not answering RCON ({e}); ending it"));
+            // systemctl reports an error for helper processes that already exited; the
+            // stop below is what confirms it.
+            let _ = systemctl(&["kill", "--signal=SIGKILL", &unit]).await;
+            systemctl(&["stop", &unit]).await?;
+            job_log(format!("{map}: stopped"));
+            return Ok(());
+        }
     }
     let _ = rcon(c, map, "DoExit").await;
     for _ in 0..60 {

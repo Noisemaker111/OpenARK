@@ -40,6 +40,7 @@ pub struct Setting {
     pub file: String,
     pub section: String,
     pub name: String,
+    pub topic: String,
 }
 
 pub fn catalog() -> Vec<Setting> {
