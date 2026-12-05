@@ -23,36 +23,10 @@ id ark >/dev/null 2>&1 || useradd --system --home-dir "$A" --create-home --shell
 install -d -o ark -g ark -m 755 "$A" "$A/bin" "$A/.ssh"
 install -o ark -g ark -m 600 "$PUBKEY" "$A/.ssh/authorized_keys"
 
-# Move an earlier setup under the capy user (~/ark, user services) here.
-OLD=/home/capy/ark
-if [ -d "$OLD" ] && [ ! -e "$A/panel.json" ]; then
-  echo "== moving $OLD to $A"
-  sudo -u capy XDG_RUNTIME_DIR=/run/user/$(id -u capy) systemctl --user stop ark-panel 'ark-map@*' 2>/dev/null || true
-  sudo -u capy XDG_RUNTIME_DIR=/run/user/$(id -u capy) systemctl --user disable ark-panel 2>/dev/null || true
-  rm -f /home/capy/.config/systemd/user/ark-panel.service /home/capy/.config/systemd/user/ark-map@.service
-  shopt -s dotglob
-  mv "$OLD"/* "$A"/
-  rmdir "$OLD"
-  [ -d /home/capy/arkwin ] && mv /home/capy/arkwin "$A/windows-server"
-  rm -f "$A/ark-panel"
-fi
 [ -d "$A/steamcmd" ] || { mkdir -p "$A/steamcmd"; curl -sSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar -xz -C "$A/steamcmd"; }
-if [ -f "$A/panel.json" ]; then
-  python3 - "$A" <<'EOF'
-import json, sys
-a = sys.argv[1]
-p = f"{a}/panel.json"
-c = json.load(open(p))
-c["ark_dir"] = a
-c["steamcmd"] = f"{a}/steamcmd/steamcmd.sh"
-json.dump(c, open(p, "w"), indent=2)
-EOF
-fi
-# The server's mod installer runs SteamCMD from inside the install; point it at ours.
-if [ -d "$A/server" ]; then
-  ln -sfn "$A/steamcmd" "$A/server/Engine/Binaries/ThirdParty/SteamCMD/Linux"
-fi
 chown -R ark:ark "$A"
+# Its own user services keep running without a login (systemd-run --user for long jobs).
+loginctl enable-linger ark
 
 echo "== deploy by git push"
 [ -d "$A/repo.git" ] || sudo -u ark git init -q --bare "$A/repo.git"
