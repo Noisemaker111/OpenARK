@@ -110,13 +110,10 @@ impl Config {
         self.server_dir().join("ShooterGame/Binaries/Linux/ShooterGameServer")
     }
 
+    /// Each map saves its world, players and tribes in its own folder under here,
+    /// `Saved/<map>` (`-AltSaveDirectoryName`).
     pub fn saved_dir(&self) -> PathBuf {
         self.server_dir().join("ShooterGame/Saved")
-    }
-
-    /// Each map saves its world, players and tribes in its own folder under Saved/.
-    pub fn saves_dir(&self, map: &str) -> PathBuf {
-        self.saved_dir().join(map)
     }
 
     pub fn cluster_dir(&self) -> PathBuf {

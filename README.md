@@ -5,8 +5,8 @@ Makes ARK: Survival Evolved cheaper to run, on both sides:
 - **The game:** stop single-player and busy bases dropping to ~10 fps.
 - **The dedicated server:** use far less CPU and memory for the same world, so one
   machine can host more and an empty server costs close to nothing.
-- **Running it:** a website where the owner and friends manage the server from a
-  phone: start, stop, update, players, settings, backups, console
+- **Running it:** one cluster of every map, managed from a website by the owner and
+  friends: start any map, travel between them, players, settings, backups, console
   ([docs/panel.md](docs/panel.md)).
 
 It is a mod for your own install, not a copy of the game. It ships as one `d3d11.dll`
@@ -24,7 +24,7 @@ game is ever committed here.
 | Vulkan renderer in the game (`-vulkan`) | Built and patched in, not yet run in the game. |
 | Benchmark that plays itself, client and server | Built and checked offline (`benchcheck`, `samplercheck`); not yet run in the game. |
 | Server resource cuts | Empty server measured on the VPS: 72% of a core by default, 5% with the server's own idle switch (about 14x less). Everything else in [docs/server.md](docs/server.md). |
-| Server panel | Live on the VPS, running the server; see [docs/panel.md](docs/panel.md). |
+| Cluster and panel | Live on the VPS: all 12 maps in one cluster, each started on demand; The Island and Ragnarok tested together. See [docs/panel.md](docs/panel.md). |
 
 No client fps numbers yet: those runs need the PC with no other game open.
 
