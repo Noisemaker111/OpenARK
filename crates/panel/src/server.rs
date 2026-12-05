@@ -197,6 +197,15 @@ pub fn write_server_files(c: &Config, map: &str) -> Result<(), String> {
             std::os::unix::fs::symlink(steamcmd_dir, &link).map_err(e)?;
         }
     }
+    // The installer then copies each mod from SteamCMD/Linux/steamapps/workshop/..., but
+    // SteamCMD downloads into ~/Steam/steamapps; point the one at the other.
+    let downloads = PathBuf::from(std::env::var_os("HOME").ok_or("HOME isn't set")?).join("Steam/steamapps");
+    let expected = link.join("steamapps");
+    if std::fs::symlink_metadata(&expected).is_err() {
+        std::fs::create_dir_all(&downloads).map_err(e)?;
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&downloads, &expected).map_err(e)?;
+    }
     Ok(())
 }
 

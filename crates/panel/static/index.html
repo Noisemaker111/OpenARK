@@ -41,6 +41,8 @@
   .setting .name { font-size: .92rem; }
   .setting .raw { font: .75rem ui-monospace, Consolas, monospace; color: var(--muted); }
   .setting.changed .name { font-weight: 600; }
+  details { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; padding: 10px 0; font-weight: 600; font-size: .95rem; }
   .savebar { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; border-top: 1px solid var(--line); }
   #msg { position: sticky; top: 0; padding: 8px 12px; background: var(--ink); color: var(--paper); display: none; border-radius: 4px; z-index: 2; }
   .hidden { display: none !important; }
@@ -212,8 +214,11 @@ function fmtUptime(s) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600
 function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k !== null && k !== undefined)); return e; }
 function btn(text, cls, onclick, disabled) { return el("button", { type: "button", textContent: text, className: "small " + (cls || ""), onclick, disabled }); }
 const workshopId = (s) => (String(s).match(/(\d{6,20})/) || [])[1] || "";
+// Words ARK writes in mixed case that CamelCase splitting would break apart.
+const TERMS = /(PvE|PvP|PvPvE|ARK|XP|HUD|AFK|UI|ID|TEK)/;
 function words(name) {
-  return name.replace(/^b(?=[A-Z])/, "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
+  const split = (s) => s.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
+  return name.replace(/^b(?=[A-Z])/, "").split(TERMS).map((p, i) => (i % 2 ? ` ${p} ` : split(p))).join("").replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
 }
 
 async function refresh() {
@@ -299,6 +304,7 @@ async function lookupMods() {
 }
 
 // All ARK settings.
+const openGroups = new Set(["Most used"]);
 const COMMON = ["XPMultiplier", "TamingSpeedMultiplier", "HarvestAmountMultiplier", "DifficultyOffset", "OverrideOfficialDifficulty", "serverPVE", "DayCycleSpeedScale", "ResourcesRespawnPeriodMultiplier", "BabyMatureSpeedMultiplier", "EggHatchSpeedMultiplier", "MatingIntervalMultiplier", "ItemStackSizeMultiplier", "MaxTamedDinos", "AllowFlyerCarryPvE", "ShowMapPlayerLocation", "ServerCrosshair", "AllowThirdPersonPlayer", "CrossARKAllowForeignDinoDownloads", "bAllowUnlimitedRespecs", "AutoSavePeriodMinutes"];
 function drawSettings() {
   const q = $("sfilter").value.trim().toLowerCase();
@@ -315,7 +321,10 @@ function drawSettings() {
   }
   const draw = (title, rows) => {
     if (!rows.length) return;
-    box.append(el("h3", { textContent: `${title} (${rows.length})` }));
+    const set = rows.filter((r) => (cfg.settings[r.key] ?? "") !== "" || r.key in pending).length;
+    const group = el("details", { open: !!q || openGroups.has(title) }, el("summary", { textContent: `${title} · ${rows.length} settings${set ? `, ${set} changed` : ""}` }));
+    group.ontoggle = () => (group.open ? openGroups.add(title) : openGroups.delete(title));
+    box.append(group);
     for (const { s, key, label } of rows) {
       const cur = key in pending ? pending[key] : (cfg.settings[key] ?? "");
       let input;
@@ -327,11 +336,11 @@ function drawSettings() {
       }
       const row = el("div", { className: "setting" + (key in pending ? " changed" : "") }, el("div", {}, el("div", { className: "name", textContent: label }), el("div", { className: "raw", textContent: s.name + (s.kind === "struct" ? " (list setting: use extra lines for more than one)" : "") })), input);
       input.onchange = () => { pending[key] = input.value; row.classList.add("changed"); $("pending").textContent = `${Object.keys(pending).length} unsaved`; };
-      box.append(row);
+      group.append(row);
     }
   };
   if (!q) draw("Most used", common);
-  for (const [g, rows] of Object.entries(groups)) draw(g, q ? rows : rows);
+  for (const [g, rows] of Object.entries(groups)) draw(g, rows);
 }
 
 async function loadSettings() {
