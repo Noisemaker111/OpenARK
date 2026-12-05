@@ -39,7 +39,8 @@ extern "C" fn number_of_cores() -> i32 {
     if n > 0 {
         return n;
     }
-    let n = original();
+    // ARKFIX_CORES sizes the engine's thread pools for a box shared by several maps.
+    let n = std::env::var("ARKFIX_CORES").ok().and_then(|v| v.parse().ok()).filter(|&n| n > 0).unwrap_or_else(|| original());
     CORES.store(n, Ordering::Relaxed);
     n
 }
@@ -50,7 +51,7 @@ fn fixes() -> [Fix; 1] {
         addr: 0x1b7c5a0,
         // push rbp; mov rbp,rsp; push r15
         prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
-        replacement: number_of_cores as usize,
+        replacement: number_of_cores as *const () as usize,
         original: &CORES_ORIGINAL,
     }]
 }
