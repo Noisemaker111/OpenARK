@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Where the live native Linux server spends its CPU, by function name, with nothing
 # added to the game: perf samples the process, and the names come from the map
-# symxfer made from the Windows PDB (~/ark/ShooterGameServer.map).
+# symxfer made from the Windows PDB (/srv/ark/ShooterGameServer.map).
 #
-#   tools/bench/profile-linux.sh [seconds] [unit]        default 30 s, ark-server
+#   tools/bench/profile-linux.sh [seconds] [map]        default 30 s, TheIsland
 set -euo pipefail
-SECS="${1:-30}"; UNIT="${2:-ark-server}"
-MAP="$HOME/ark/ShooterGameServer.map"
-pid=$(systemctl --user show -p MainPID --value "$UNIT")
+SECS="${1:-30}"; UNIT="ark-map@${2:-TheIsland}"
+MAP=/srv/ark/ShooterGameServer.map
+pid=$(systemctl show -p MainPID --value "$UNIT")
 [ "$pid" != 0 ] || { echo "$UNIT isn't running"; exit 1; }
 out=$(mktemp -d)
 sudo perf record -q -F 999 -e cpu-clock -p "$pid" -o "$out/perf.data" -- sleep "$SECS" 2>/dev/null

@@ -321,8 +321,9 @@ pub fn check(c: &Config) -> Result<(), String> {
         return Err("Extra switches can only be plain -Words".into());
     }
     for (k, v) in &c.settings {
-        if v.contains('\n') || v.contains('\r') {
-            return Err(format!("{k}: one line only"));
+        // Values travel inside a map URL in single quotes and inside ini lines.
+        if v.chars().any(|c| matches!(c, '?' | '\'' | '\\') || c.is_control()) {
+            return Err(format!("{}: can't contain ? ' \\ or line breaks", k.rsplit('|').next().unwrap_or(k)));
         }
     }
     for id in c.mods.iter().chain(c.custom_maps.iter().map(|m| &m.mod_id)).chain(c.admins.iter()) {
@@ -344,59 +345,34 @@ pub fn check(c: &Config) -> Result<(), String> {
     Ok(())
 }
 
-/// The two ini files every map reads, written from the panel's settings. Sections that
-/// hold one value per line get catalog settings and the owner's extra lines (extra lines
-/// go right after the main section, so lines without a header land there).
+/// The ini files a map reads. ARK rewrites GameUserSettings.ini as a map starts and keeps
+/// only keys it already knew, so [ServerSettings] travels on the map's URL instead
+/// (`server_settings_url`); the file keeps the message of the day and the owner's extra
+/// lines. Game.ini is never rewritten, so it holds the Game.ini settings and the mod list
+/// for the server's own installer.
 pub fn ini_files(c: &Config) -> Vec<(&'static str, String)> {
-    let mut by_section: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
-    for (k, v) in &c.settings {
-        let mut p = k.splitn(3, '|');
-        let (Some(file), Some(section), Some(name)) = (p.next(), p.next(), p.next()) else { continue };
-        by_section.entry((file.to_string(), section.to_string())).or_default().push(format!("{name}={v}"));
-    }
-    let g = &c.game;
-    let mut take = |file: &str, section: &str| by_section.remove(&(file.to_string(), section.to_string())).unwrap_or_default();
-
+    let lines = |file: &str, section: &str| -> Vec<String> {
+        c.settings
+            .iter()
+            .filter_map(|(k, v)| {
+                let mut p = k.splitn(3, '|');
+                (p.next() == Some(file) && p.next() == Some(section)).then(|| format!("{}={v}", p.next().unwrap_or("")))
+            })
+            .collect()
+    };
     let mut gus = String::from("[ServerSettings]\n");
-    for l in take(GUS, SERVER_SETTINGS) {
-        gus += &l;
-        gus.push('\n');
-    }
-    gus += &format!("RCONEnabled=True\nServerAdminPassword={}\n", g.admin_password);
-    if !g.server_password.is_empty() {
-        gus += &format!("ServerPassword={}\n", g.server_password);
-    }
-    if !c.mods.is_empty() {
-        gus += &format!("ActiveMods={}\n", c.mods.join(","));
-    }
     if let Some(extra) = c.extra_ini.get(GUS).filter(|s| !s.trim().is_empty()) {
         gus += extra.trim_end();
         gus.push('\n');
     }
-    gus += &format!("\n[SessionSettings]\nSessionName={}\n", g.session_name);
-    gus += &format!("\n[/Script/Engine.GameSession]\nMaxPlayers={}\n", g.max_players);
-    let motd = take(GUS, "MessageOfTheDay");
+    let motd = lines(GUS, "MessageOfTheDay");
     if !motd.is_empty() {
         gus += "\n[MessageOfTheDay]\n";
-        for l in motd {
-            gus += &l;
-            gus.push('\n');
-        }
+        gus += &motd.join("\n");
+        gus.push('\n');
     }
-    for ((file, section), lines) in by_section.iter().filter(|((f, _), _)| f == GUS) {
-        let _ = file;
-        if section == "SessionSettings" || section == "/Script/Engine.GameSession" {
-            continue;
-        }
-        gus += &format!("\n[{section}]\n");
-        for l in lines {
-            gus += l;
-            gus.push('\n');
-        }
-    }
-
     let mut game = format!("[{GAME_MODE}]\n");
-    for l in by_section.remove(&(GAME_INI.to_string(), GAME_MODE.to_string())).unwrap_or_default() {
+    for l in lines(GAME_INI, GAME_MODE) {
         game += &l;
         game.push('\n');
     }
@@ -414,6 +390,20 @@ pub fn ini_files(c: &Config) -> Vec<(&'static str, String)> {
     vec![(GUS, gus), (GAME_INI, game)]
 }
 
+/// Every [ServerSettings] setting and the mod list, as `?Key=Value` map URL options.
+fn server_settings_url(c: &Config) -> String {
+    let mut url = String::new();
+    for (k, v) in &c.settings {
+        let mut p = k.splitn(3, '|');
+        if p.next() == Some(GUS) && p.next() == Some(SERVER_SETTINGS) {
+            url += &format!("?{}={v}", p.next().unwrap_or(""));
+        }
+    }
+    if !c.mods.is_empty() {
+        url += &format!("?ActiveMods={}?GameModIds={}", c.mods.join(","), c.mods.join(","));
+    }
+    url
+}
 /// The script one map's systemd unit runs: that map with the cluster's settings. The ini
 /// files hold the shared settings; the URL holds what differs per map.
 pub fn start_script(c: &Config, m: &MapInfo) -> String {
@@ -426,6 +416,7 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
     if !g.server_password.is_empty() {
         url += &format!("?ServerPassword={}", g.server_password);
     }
+    url += &server_settings_url(c);
     let cluster = format!("-clusterid={} -ClusterDirOverride={} -NoTransferFromFiltering", c.cluster_id, c.cluster_dir().display());
     let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-NoBattlEye".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
     if !c.all_mod_ids().is_empty() {
