@@ -91,6 +91,51 @@ pub unsafe fn hook(addr: usize, prologue: &Prologue, replacement: usize) -> Resu
     Ok(original)
 }
 
+/// Like `hook`, when the copied prologue contains one 32-bit PC-relative displacement
+/// (e.g. a `je rel32` at `rel_off..rel_off+4`) whose target must be relocated into the
+/// trampoline.
+pub unsafe fn hook_rel32(addr: usize, prologue: &Prologue, rel_off: usize, replacement: usize) -> Result<usize, String> {
+    let p = prologue.0;
+    if rel_off + 4 > p.len() {
+        return Err("rel_off out of bounds".into());
+    }
+    let have = unsafe { std::slice::from_raw_parts(addr as *const u8, p.len()) };
+    if have != p {
+        return Err(format!("unexpected code at {addr:#x} ({have:02x?}); a different server build"));
+    }
+    let orig_rel = i32::from_le_bytes(p[rel_off..rel_off + 4].try_into().unwrap());
+    let target = (addr + rel_off + 4).wrapping_add_signed(orig_rel as isize);
+
+    let original = near_alloc(p.len() + 5)?;
+    let stub = near_alloc(14)?;
+    let new_rel = rel32(original + rel_off + 4, target)?;
+    unsafe {
+        std::ptr::copy_nonoverlapping(p.as_ptr(), original as *mut u8, p.len());
+        std::ptr::copy_nonoverlapping(new_rel.as_ptr(), (original + rel_off) as *mut u8, 4);
+        *((original + p.len()) as *mut u8) = 0xe9;
+        std::ptr::copy_nonoverlapping(
+            rel32(original + p.len() + 5, addr + p.len())?.as_ptr(),
+            (original + p.len() + 1) as *mut u8,
+            4,
+        );
+        std::ptr::copy_nonoverlapping([0xff, 0x25, 0, 0, 0, 0].as_ptr(), stub as *mut u8, 6);
+        std::ptr::copy_nonoverlapping(replacement.to_le_bytes().as_ptr(), (stub + 6) as *mut u8, 8);
+    }
+    let mut patch = vec![0x90u8; p.len()];
+    patch[0] = 0xe9;
+    patch[1..5].copy_from_slice(&rel32(addr + 5, stub)?);
+    unsafe {
+        let page = addr & !0xfff;
+        let len = (addr + p.len() - page + 0xfff) & !0xfff;
+        if libc::mprotect(page as *mut _, len, libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC) != 0 {
+            return Err(format!("mprotect at {addr:#x} failed"));
+        }
+        std::ptr::copy_nonoverlapping(patch.as_ptr(), addr as *mut u8, patch.len());
+        libc::mprotect(page as *mut _, len, libc::PROT_READ | libc::PROT_EXEC);
+    }
+    Ok(original)
+}
+
 /// Like `hook`, but for replacements that never call the original (e.g. a function whose
 /// first bytes contain a relative jump). Verifies `expected` (at least 5 bytes) before
 /// patching.
