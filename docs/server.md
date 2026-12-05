@@ -47,7 +47,30 @@ Every lever gets a before/after `run.ps1 -Server` measurement; keep only what he
    further or skip whole tick groups while nobody is connected, as long as world time
    still advances.
 
+## Measured so far (VPS, Linux server build, TheIsland, nobody connected)
+
+| Setup | CPU | RAM |
+| --- | --- | --- |
+| Default | 72% of one core | 5.7 GB |
+| `-nitradotest2` (panel: "Save CPU while nobody is on") | 5% of one core | 5.9 GB |
+
+The empty-server lever is proven on the real server: about 14x less CPU. Memory is the
+next big cost (5.7 GB for an empty world).
+
+## The Linux server build has no symbols
+
+The VPS runs the native Linux server (`ShooterGame/Binaries/Linux/ShooterGameServer`,
+stripped ELF), which the panel manages. Everything in this repo that reads the game
+through a PDB (the DLL, the benchmark, the sampler) works on the Windows server build
+only. To profile or patch the server the VPS actually runs, the options are: run the
+Windows server under Wine on the VPS (keeps the PDB and the DLL), or map the Linux
+build's functions from the Windows PDB by matching code. Switches and settings, which
+need no symbols, work on both.
+
 ## Hosting with it
+
+The owner's server runs on the VPS through the web panel ([panel.md](panel.md)).
+The rest of this section is for a Windows host.
 
 When the owner hosts for real: a separate server install (SteamCMD, app 376030) keeps the
 game and the server apart, and its own `Saved\` folder. Copy `d3d11.dll` into its

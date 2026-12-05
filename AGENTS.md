@@ -48,6 +48,12 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
   functions). A change that doesn't move the limiting thread doesn't help.
 - **Fix by removing work**, not by caching or rationing it: fewer draws, cheaper ticks,
   less memory per object. No caps, queues or timers standing in for a faster design.
+- **The VPS server is live and friends use it.** `ssh -i ~/.ssh/afg-crew-vps capy@77.216.152.253`
+  (shared with other projects: leave their services, ports and files alone). Change the
+  panel by pushing to the `vps` remote and running `crates/panel/deploy/setup.sh` from
+  `~/ark-render-src`; that restarts the panel, never the game server. Restarting or
+  stopping the game server, restoring a backup or editing `panel.json` by hand kicks
+  players: do it through the panel and only when nobody is on (Players shows it).
 - **One goal, one PR.** Write the approach and the numbers in the PR description and
   keep it current.
 
@@ -90,3 +96,5 @@ cargo run --release -p difftest -- --sample 20 "<ARK dir>/ShooterGame/Content"  
 - `crates/dxbc/src/spirv.rs`: the translator; `unreal.rs`: Unreal's shader code formats.
 - `docs/findings.md`: what the binaries say about performance, with how each was found.
 - `docs/server.md`: the server plan. `docs/benchmark.md`: scripts and result fields.
+- `crates/panel`: the server website; `docs/panel.md` for roles, buttons and the box layout.
+  The Linux server build is stripped: PDB-based tools don't apply to it (docs/server.md).

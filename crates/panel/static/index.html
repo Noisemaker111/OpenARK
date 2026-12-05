@@ -32,7 +32,8 @@
   td:last-child { text-align: right; }
   pre { background: var(--paper); border: 1px solid var(--line); padding: 10px; overflow: auto; max-height: 320px; font-size: .8rem; white-space: pre-wrap; word-break: break-word; }
   .join { background: var(--paper); border: 1px solid var(--line); padding: 12px; border-radius: 4px; }
-  .join b { font-family: ui-monospace, Consolas, monospace; }
+  .join code { font: 600 1rem ui-monospace, Consolas, monospace; }
+  td.only { text-align: left; }
   #msg { position: sticky; top: 0; padding: 8px 12px; background: var(--ink); color: var(--paper); display: none; border-radius: 4px; }
   .hidden { display: none !important; }
 </style>
@@ -77,7 +78,7 @@
       <div class="join">
         <p>In ARK: <b>Join ARK</b> → <b>Unofficial</b>, tick <b>Show password protected</b>, search <b id="jname"></b>.</p>
         <p>Or open <a id="jsteam" href="#">this Steam link</a> with the game closed.</p>
-        <p>Address <b id="jaddr"></b> · Password <b id="jpw"></b> · Map <span id="jmap"></span></p>
+        <p>Address <code id="jaddr"></code> · Password <code id="jpw"></code> · Map <span id="jmap"></span></p>
       </div>
     </section>
 
@@ -203,7 +204,7 @@ async function refresh() {
   $("jsteam").href = s.join.steam;
   $("pcount").textContent = s.state === "online" ? `(${s.players.length})` : "";
   const t = $("players"); t.replaceChildren();
-  if (s.state === "online" && !s.players.length) t.append(Object.assign(document.createElement("tr"), { innerHTML: "<td class='muted'>Nobody is on.</td>" }));
+  if (s.state === "online" && !s.players.length) t.append(Object.assign(document.createElement("tr"), { innerHTML: "<td class='muted only'>Nobody is on.</td>" }));
   for (const p of s.players) {
     const tr = document.createElement("tr"); tr.append(cell(p.name), cell(p.id));
     const td = document.createElement("td"); const b = document.createElement("button"); b.textContent = "Kick"; b.className = "danger";
@@ -226,7 +227,7 @@ async function loadSettings() {
 async function loadBackups() {
   const { backups } = await api("/api/backups");
   const t = $("backups"); t.replaceChildren();
-  if (!backups.length) t.append(Object.assign(document.createElement("tr"), { innerHTML: "<td class='muted'>No backups yet.</td>" }));
+  if (!backups.length) t.append(Object.assign(document.createElement("tr"), { innerHTML: "<td class='muted only'>No backups yet.</td>" }));
   for (const b of backups) {
     const tr = document.createElement("tr"); tr.append(cell(b.name.replace(/^saves-|\.tar\.gz$/g, "")), cell(`${b.size_mb.toFixed(0)} MB`));
     const td = document.createElement("td");

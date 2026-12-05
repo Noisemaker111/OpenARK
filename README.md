@@ -5,6 +5,9 @@ Makes ARK: Survival Evolved cheaper to run, on both sides:
 - **The game:** stop single-player and busy bases dropping to ~10 fps.
 - **The dedicated server:** use far less CPU and memory for the same world, so one
   machine can host more and an empty server costs close to nothing.
+- **Running it:** a website where the owner and friends manage the server from a
+  phone: start, stop, update, players, settings, backups, console
+  ([docs/panel.md](docs/panel.md)).
 
 It is a mod for your own install, not a copy of the game. It ships as one `d3d11.dll`
 that both `ShooterGame.exe` and `ShooterGameServer.exe` load from their own folder.
@@ -20,9 +23,10 @@ game is ever committed here.
 | Converted shaders read by the game's own code | 287,641 of 287,641 (`enginecheck`). |
 | Vulkan renderer in the game (`-vulkan`) | Built and patched in, not yet run in the game. |
 | Benchmark that plays itself, client and server | Built and checked offline (`benchcheck`, `samplercheck`); not yet run in the game. |
-| Server resource cuts | Levers found in the server binary; first measurement pending. See [docs/server.md](docs/server.md). |
+| Server resource cuts | Empty server measured on the VPS: 72% of a core by default, 5% with the server's own idle switch (about 14x less). Everything else in [docs/server.md](docs/server.md). |
+| Server panel | Live on the VPS, running the server; see [docs/panel.md](docs/panel.md). |
 
-No fps or server numbers yet: the first runs need the PC with no other game open.
+No client fps numbers yet: those runs need the PC with no other game open.
 
 ## Quick start
 
@@ -82,6 +86,8 @@ Read from the shipped binaries (details and proof in [docs/findings.md](docs/fin
 | `crates/dxbc` | DXBC reader and the DXBC to SPIR-V translator, plus Unreal's shader formats. |
 | `crates/vkrhi` | Our own Vulkan core with D3D11 binding slots (fallback renderer). |
 | `crates/arkpdb` | Reads the PDBs; generates the renderer interface; `pdbscan` tool. |
+| `crates/panel` | The server website (`ark-panel`) and its setup script. |
+| `crates/arkrcon` | RCON client shared by the benchmark and the panel. |
 | `crates/difftest`, `crates/vkcheck` | Run translated shaders against D3D11 and the Vulkan driver. |
 | `tools/bench` | Benchmark runner and scripts. |
 | `docs/` | Findings, server plan, architecture, benchmark. |
