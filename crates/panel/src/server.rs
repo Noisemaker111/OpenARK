@@ -171,20 +171,21 @@ pub async fn start(c: &Config, map: &str) -> Result<(), String> {
     if !c.server_exe().exists() {
         return Err("the server isn't installed yet; run Update first".into());
     }
-    write_server_files(c)?;
+    write_server_files(c, map)?;
     write_start_script(c, map)?;
     systemctl(&["start", &c.unit(map)]).await?;
     job_log(format!("{map}: starting; loading the map takes one to three minutes"));
     Ok(())
 }
 
-/// The ini files, the in-game admin list, and the SteamCMD link the server's own mod
-/// installer looks for, all from the panel's settings. Every map reads the same files.
-pub fn write_server_files(c: &Config) -> Result<(), String> {
+/// One map's ini files, the in-game admin list, and the SteamCMD link the server's own
+/// mod installer looks for, all from the panel's settings.
+pub fn write_server_files(c: &Config, map: &str) -> Result<(), String> {
     let e = |e: std::io::Error| e.to_string();
-    std::fs::create_dir_all(c.ini_dir()).map_err(e)?;
+    let dir = c.ini_dir(map);
+    std::fs::create_dir_all(&dir).map_err(e)?;
     for (name, text) in crate::config::ini_files(c) {
-        std::fs::write(c.ini_dir().join(name), text).map_err(e)?;
+        std::fs::write(dir.join(name), text).map_err(e)?;
     }
     std::fs::write(c.saved_dir().join("AllowedCheaterSteamIDs.txt"), c.admins.iter().map(|a| format!("{a}\n")).collect::<String>()).map_err(e)?;
     // -automanagedmods runs SteamCMD from here; the panel's own SteamCMD serves.

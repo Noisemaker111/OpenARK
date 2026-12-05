@@ -242,8 +242,11 @@ impl Config {
         self.server_dir().join("ShooterGame/Saved")
     }
 
-    pub fn ini_dir(&self) -> PathBuf {
-        self.saved_dir().join("Config/LinuxServer")
+    /// Each map reads and rewrites its own ini files (`-ConfigsUseAltDir` puts them next
+    /// to its world), so a running map saving its settings can't undo a change made for
+    /// another.
+    pub fn ini_dir(&self, map: &str) -> PathBuf {
+        self.saved_dir().join(map).join("Config/LinuxServer")
     }
 
     pub fn cluster_dir(&self) -> PathBuf {
@@ -424,7 +427,7 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
         url += &format!("?ServerPassword={}", g.server_password);
     }
     let cluster = format!("-clusterid={} -ClusterDirOverride={} -NoTransferFromFiltering", c.cluster_id, c.cluster_dir().display());
-    let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-NoBattlEye".into(), format!("-AltSaveDirectoryName={}", m.map), cluster];
+    let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-NoBattlEye".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
     if !c.all_mod_ids().is_empty() {
         // The server downloads, installs and updates the mods itself with SteamCMD.
         args.push("-automanagedmods".into());
