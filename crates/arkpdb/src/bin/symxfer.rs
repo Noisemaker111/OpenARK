@@ -317,6 +317,8 @@ fn main() {
     eprintln!("vtables: {} windows, {} linux", wvt.len(), lvt.len());
 
     // Step 3: grow through vtables and the call graph until nothing changes.
+    // Call fingerprints need this many matched partners: fewer pair look-alike helpers wrongly.
+    let min_fp: usize = std::env::var("MIN_FP").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
     loop {
         let mut add: Vec<(usize, usize)> = vec![];
         // Vtables: matched entries say which Linux table this is and how its slots line
@@ -405,7 +407,7 @@ fn main() {
                 let mut k: Vec<usize> = wsel(f).iter().filter_map(|c| w2l.get(c).copied()).collect();
                 k.sort_unstable();
                 k.dedup();
-                if k.len() >= 2 {
+                if k.len() >= min_fp {
                     wk.entry(k).or_default().push(i);
                 }
             }
@@ -417,7 +419,7 @@ fn main() {
                 let mut k: Vec<usize> = lsel(f).iter().copied().filter(|c| l2w.contains_key(c)).collect();
                 k.sort_unstable();
                 k.dedup();
-                if k.len() >= 2 {
+                if k.len() >= min_fp {
                     lk.entry(k).or_default().push(i);
                 }
             }
