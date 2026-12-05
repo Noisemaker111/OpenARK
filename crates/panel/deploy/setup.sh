@@ -26,17 +26,21 @@ fi
 chmod 600 "$ARK/panel.json"
 
 echo "== services"
-cat > "$HOME/.config/systemd/user/ark-server.service" <<EOF
+# One unit per map of the cluster (ark-map@TheIsland, ark-map@Ragnarok, ...). MemoryKSM
+# lets the kernel merge memory pages that are the same in several maps' servers.
+rm -f "$HOME/.config/systemd/user/ark-server.service"
+cat > "$HOME/.config/systemd/user/ark-map@.service" <<EOF
 [Unit]
-Description=ARK: Survival Evolved dedicated server
+Description=ARK: Survival Evolved cluster map %i
 
 [Service]
-ExecStart=$ARK/start-server.sh
+ExecStart=$ARK/maps/%i/start.sh
 Restart=on-failure
 RestartSec=15
 LimitNOFILE=100000
 TimeoutStopSec=300
 KillSignal=SIGINT
+MemoryKSM=yes
 EOF
 cat > "$HOME/.config/systemd/user/ark-panel.service" <<EOF
 [Unit]
@@ -66,7 +70,13 @@ EOF
 sudo systemctl reload caddy || sudo systemctl restart caddy
 sudo ufw allow 80/tcp comment 'caddy (certificates)' >/dev/null
 sudo ufw allow 443/tcp comment 'ark panel' >/dev/null
-sudo ufw allow 7777:7778/udp comment 'ark game' >/dev/null
-sudo ufw allow 27015/udp comment 'ark query' >/dev/null
+# Map number i of the cluster uses game ports 7777+2i and 7778+2i, query port 27015+i.
+sudo ufw allow 7777:7800/udp comment 'ark cluster game' >/dev/null
+sudo ufw allow 27015:27026/udp comment 'ark cluster query' >/dev/null
+
+echo "== kernel same-page merging (shared memory between maps)"
+echo 'w /sys/kernel/mm/ksm/run - - - - 1' | sudo tee /etc/tmpfiles.d/ark-ksm.conf >/dev/null
+echo 'w /sys/kernel/mm/ksm/pages_to_scan - - - - 500' | sudo tee -a /etc/tmpfiles.d/ark-ksm.conf >/dev/null
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/ark-ksm.conf
 
 echo "== done: https://$HOST"
