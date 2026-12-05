@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # The server bench on the VPS: the Windows dedicated server under Wine with our DLL
 # (the Linux build has no symbols, so the profiler and fake players need this one).
-# Runs a script from tools/bench, saves every result under ~/arkwin/bench/<time>/,
-# appends the result lines to ~/arkwin/bench/history.tsv, and prints this run next to
+# Runs a script from tools/bench, saves every result under windows-server/bench/<time>/,
+# appends the result lines to windows-server/bench/history.tsv, and prints this run next to
 # the previous run of the same stages.
 #
 #   tools/bench/vps.sh [script] [extra switches...]        default script: server-load
 #
 # Uses its own ports (7787-7788, 27025, RCON 27030 on localhost) and save folder, so it
-# runs next to the live server without touching it. Needs ~/arkwin/server (SteamCMD,
-# Windows platform) and ~/arkwin/d3d11.dll (built on Windows, copied over).
+# runs next to the live cluster without touching it. Needs /srv/ark/windows-server/server
+# (SteamCMD, Windows platform) and /srv/ark/windows-server/d3d11.dll (built on Windows).
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="${1:-server-load}"; shift || true
 EXTRA="$*"
-W="$HOME/arkwin"
+W=/srv/ark/windows-server
 BIN="$W/server/ShooterGame/Binaries/Win64"
 OUT="$W/bench/$(date -u +%Y%m%d-%H%M%S)-$SCRIPT"
 TIMEOUT_MIN="${TIMEOUT_MIN:-25}"

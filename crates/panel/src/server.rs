@@ -1,4 +1,4 @@
-//! Running the cluster: one systemd user unit per map (`ark-map@<map>`), their numbers
+//! Running the cluster: one systemd service per map (`ark-map@<map>`), their numbers
 //! from cgroups, RCON, and the long jobs (update, backup, restore) that must not overlap
 //! because they all touch the same install.
 use crate::config::{Config, MAPS};
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tokio::process::Command;
 
 pub async fn systemctl(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("systemctl").arg("--user").args(args).stdin(Stdio::null()).output().await.map_err(|e| e.to_string())?;
+    let out = Command::new("systemctl").args(args).stdin(Stdio::null()).output().await.map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if out.status.success() { Ok(text) } else { Err(format!("{} {}", text, String::from_utf8_lossy(&out.stderr).trim())) }
 }

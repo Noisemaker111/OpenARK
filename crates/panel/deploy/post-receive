@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Runs on the box after `git push ark`: checks out what was pushed, builds the ark
+# command and website, installs it and restarts the website. Maps keep running.
+set -euo pipefail
+A=/srv/ark
+while read -r _old new ref; do
+  echo "deploying ${ref#refs/heads/} ($(git rev-parse --short "$new"))"
+  mkdir -p "$A/src"
+  git --work-tree="$A/src" --git-dir="$A/repo.git" checkout -q -f "$new"
+done
+cd "$A/src"
+~/.cargo/bin/cargo build -q --release -p ark-panel
+install -m 755 target/release/ark "$A/bin/ark.new"
+mv "$A/bin/ark.new" "$A/bin/ark"
+systemctl restart ark-panel
+sleep 1
+systemctl is-active --quiet ark-panel && echo "website restarted" || { echo "the website didn't start:"; journalctl -u ark-panel -n 20 --no-pager; exit 1; }

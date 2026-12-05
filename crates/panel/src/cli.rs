@@ -1,0 +1,186 @@
+//! The `ark` command on the server: the same actions as the website, from a shell.
+//! It talks to the running panel over localhost with the token in `/srv/ark/.token`, so
+//! the website and the command share one set of jobs, backups and activity log.
+use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::path::Path;
+
+pub const HELP: &str = "\
+ark                          the cluster at a glance
+ark start <map>|all          start a map (or every map in the cluster)
+ark stop <map>|all           save and stop a map (or every running map)
+ark restart <map>|running    restart a map (or every running one)
+ark save <map>               save a map's world now
+ark players                  who is on, per map
+ark say <message>            message everyone on every map
+ark run <map>|all <command>  an admin command, e.g. ark run island DestroyWildDinos
+ark logs <map>               follow a map's server log
+ark backup                   back up every world now
+ark backups                  list backups
+ark update                   update the server files (running maps restart)
+ark password owner|friend <new>
+ark serve                    run the website (the ark-panel service does this)
+
+Maps can be named loosely: island, ragnarok, aberration, extinction, genesis, gen2...";
+
+fn call(token: &str, listen: &str, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+    let mut s = TcpStream::connect(listen).map_err(|e| format!("the panel isn't answering on {listen} ({e}); is ark-panel running?"))?;
+    let body = body.map(|b| b.to_string()).unwrap_or_default();
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut resp = String::new();
+    s.read_to_string(&mut resp).map_err(|e| e.to_string())?;
+    let (head, body) = resp.split_once("\r\n\r\n").unwrap_or((&resp, ""));
+    let ok = head.split_whitespace().nth(1).is_some_and(|c| c.starts_with('2'));
+    let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    if ok { Ok(v) } else { Err(v["error"].as_str().unwrap_or(head.lines().next().unwrap_or("error")).to_string()) }
+}
+
+struct Panel {
+    token: String,
+    listen: String,
+    ark_dir: std::path::PathBuf,
+}
+
+impl Panel {
+    fn get(&self, path: &str) -> Result<Value, String> {
+        call(&self.token, &self.listen, "GET", path, None)
+    }
+    fn post(&self, path: &str, body: Value) -> Result<Value, String> {
+        call(&self.token, &self.listen, "POST", path, Some(&body))
+    }
+
+    /// The map a loose name means: exact map name, or a unique match on the map name or
+    /// the name players see, ignoring case and spaces.
+    fn map(&self, name: &str) -> Result<(String, String), String> {
+        let s = self.get("/api/status")?;
+        let norm = |x: &str| x.to_lowercase().replace([' ', '_', '-'], "");
+        let want = norm(name);
+        let maps: Vec<(String, String)> = s["maps"].as_array().into_iter().flatten().map(|m| (m["map"].as_str().unwrap_or("").to_string(), m["title"].as_str().unwrap_or("").to_string())).collect();
+        if let Some(m) = maps.iter().find(|(m, t)| norm(m) == want || norm(t) == want) {
+            return Ok(m.clone());
+        }
+        let hits: Vec<&(String, String)> = maps.iter().filter(|(m, t)| norm(m).contains(&want) || norm(t).contains(&want)).collect();
+        match hits[..] {
+            [one] => Ok(one.clone()),
+            [] => Err(format!("no map called {name}; the cluster has {}", maps.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join(", "))),
+            _ => Err(format!("{name} could be {}", hits.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join(" or "))),
+        }
+    }
+
+    /// Prints a job's log as it runs, until it finishes.
+    fn follow(&self) -> Result<(), String> {
+        let mut shown = 0;
+        loop {
+            let s = self.get("/api/status")?;
+            let job = &s["job"];
+            let log = job["log"].as_array().cloned().unwrap_or_default();
+            for l in log.iter().skip(shown) {
+                println!("  {}", l.as_str().unwrap_or(""));
+            }
+            shown = log.len();
+            if job["running"] != true {
+                return if job["ok"] == true { Ok(()) } else { Err(format!("{} failed", job["name"].as_str().unwrap_or("job"))) };
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    }
+}
+
+fn status(p: &Panel) -> Result<(), String> {
+    let s = p.get("/api/status")?;
+    println!("{}  ·  join password {}", s["join"]["name"].as_str().unwrap_or("ARK"), s["join"]["password"].as_str().filter(|x| !x.is_empty()).unwrap_or("(none)"));
+    println!();
+    for m in s["maps"].as_array().into_iter().flatten() {
+        let state = m["state"].as_str().unwrap_or("");
+        let detail = if m["stats"].is_null() {
+            String::new()
+        } else {
+            let st = &m["stats"];
+            let up = st["uptime_s"].as_u64().unwrap_or(0);
+            format!(
+                "{} on   {:>4.1} GB   CPU {:>3.0}%   up {}h{:02}m",
+                m["players"].as_array().map(|a| a.len()).unwrap_or(0),
+                st["ram_mb"].as_f64().unwrap_or(0.0) / 1024.0,
+                st["cpu_percent"].as_f64().unwrap_or(0.0),
+                up / 3600,
+                up % 3600 / 60
+            )
+        };
+        println!("  {:<16} {:<9} {detail}", m["title"].as_str().unwrap_or(""), state);
+    }
+    if s["job"]["running"] == true {
+        println!("\n  working: {} (by {})", s["job"]["name"].as_str().unwrap_or(""), s["job"]["by"].as_str().unwrap_or(""));
+    }
+    Ok(())
+}
+
+pub fn run(args: &[String], config: &Path) -> Result<(), String> {
+    let c = crate::config::Config::load(config)?;
+    let token = std::fs::read_to_string(c.ark_dir.join(".token")).map_err(|_| "no access token; run ark as the ark user (ssh ark)".to_string())?;
+    let p = Panel { token: token.trim().to_string(), listen: c.listen.clone(), ark_dir: c.ark_dir.clone() };
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a[..] {
+        [] | ["status"] => status(&p),
+        ["start", "all"] => p.post("/api/cluster/start-all", json!({})).and_then(|_| p.follow()),
+        ["stop", "all"] => p.post("/api/cluster/stop-all", json!({})).and_then(|_| p.follow()),
+        ["restart", "running"] | ["restart", "all"] => p.post("/api/cluster/restart-running", json!({})).and_then(|_| p.follow()),
+        [what @ ("start" | "stop" | "restart"), name] => {
+            let (map, title) = p.map(name)?;
+            println!("{what} {title}");
+            p.post(&format!("/api/map/{map}/{what}"), json!({}))?;
+            p.follow()
+        }
+        ["save", name] => {
+            let (map, _) = p.map(name)?;
+            let r = p.post(&format!("/api/map/{map}/save"), json!({}))?;
+            println!("{}", r["reply"].as_str().unwrap_or("saved"));
+            Ok(())
+        }
+        ["players"] => {
+            let s = p.get("/api/status")?;
+            for m in s["maps"].as_array().into_iter().flatten().filter(|m| m["state"] == "online") {
+                let ps = m["players"].as_array().cloned().unwrap_or_default();
+                println!("{} ({})", m["title"].as_str().unwrap_or(""), ps.len());
+                for pl in ps {
+                    println!("  {:<24} {}", pl["name"].as_str().unwrap_or(""), pl["id"].as_str().unwrap_or(""));
+                }
+            }
+            Ok(())
+        }
+        ["say", ..] if a.len() > 1 => p.post("/api/broadcast", json!({ "text": a[1..].join(" ") })).map(|_| println!("sent")),
+        ["run", name, ..] if a.len() > 2 => {
+            let map = if name == "all" { None } else { Some(p.map(name)?.0) };
+            let r = p.post("/api/console", json!({ "text": a[2..].join(" "), "map": map }))?;
+            for x in r["replies"].as_array().into_iter().flatten() {
+                println!("[{}] {}", x["map"].as_str().unwrap_or(""), x["reply"].as_str().unwrap_or(""));
+            }
+            Ok(())
+        }
+        ["logs", name] => {
+            let (map, _) = p.map(name)?;
+            let log = p.ark_dir.join("server/ShooterGame/Saved/Logs").join(format!("{map}.log"));
+            let status = std::process::Command::new("tail").args(["-n", "40", "-F"]).arg(&log).status().map_err(|e| e.to_string())?;
+            if status.success() { Ok(()) } else { Err(format!("tail exited with {status}")) }
+        }
+        ["backup"] => p.post("/api/cluster/backup", json!({})).and_then(|_| p.follow()),
+        ["update"] => p.post("/api/cluster/update", json!({})).and_then(|_| p.follow()),
+        ["backups"] => {
+            let b = p.get("/api/backups")?;
+            for x in b["backups"].as_array().into_iter().flatten() {
+                println!("  {:<48} {:>6.0} MB", x["name"].as_str().unwrap_or(""), x["size_mb"].as_f64().unwrap_or(0.0));
+            }
+            Ok(())
+        }
+        ["password", who @ ("owner" | "friend"), new] => p.post("/api/passwords", json!({ who: new })).map(|_| println!("{who} password changed")),
+        ["help"] | ["--help"] | ["-h"] => {
+            println!("{HELP}");
+            Ok(())
+        }
+        _ => Err(format!("unknown command\n\n{HELP}")),
+    }
+}

@@ -8,6 +8,7 @@
 //!
 //! People sign in with their name and one of two passwords: the owner's, or the one
 //! shared with friends. Everything anyone does is written to audit.log with their name.
+mod cli;
 mod config;
 mod server;
 
@@ -42,6 +43,9 @@ struct Session {
 
 struct App {
     path: PathBuf,
+    /// Lets the `ark` command on the box act as the owner (`/srv/ark/.token`, readable
+    /// only by the ark user).
+    token: String,
     cfg: RwLock<Config>,
     sessions: Mutex<HashMap<String, Session>>,
     /// Failed sign-ins per address: (count, first failure). Ten wrong passwords lock
@@ -117,6 +121,10 @@ impl App {
     /// The signed-in person for this request. Changing requests must also carry the
     /// `X-Ark-Panel` header, which a form or link on another site can't add.
     fn session(&self, h: &HeaderMap, changing: bool) -> Result<Session, Response> {
+        let bearer = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+        if bearer.is_some_and(|t| !self.token.is_empty() && t == self.token) {
+            return Ok(Session { name: "ark command".into(), role: Role::Owner, seen: Instant::now() });
+        }
         if changing && h.get("x-ark-panel").is_none() {
             return Err(err(StatusCode::FORBIDDEN, "missing X-Ark-Panel header"));
         }
@@ -670,17 +678,33 @@ async fn page() -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../static/index.html"))).into_response()
 }
 
-fn usage() -> ! {
-    eprintln!("usage:\n  ark-panel init <panel.json> <ark dir> <public host>\n  ark-panel password <panel.json> owner|friend <new>\n  ark-panel serve <panel.json>");
-    std::process::exit(2)
+/// The panel's settings file: `ARK_CONFIG`, or `/srv/ark/panel.json`.
+fn config_path() -> PathBuf {
+    std::env::var_os("ARK_CONFIG").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/srv/ark/panel.json"))
+}
+
+/// The token the `ark` command uses, made the first time the panel starts.
+fn load_token(ark_dir: &std::path::Path) -> String {
+    let path = ark_dir.join(".token");
+    if let Ok(t) = std::fs::read_to_string(&path) {
+        return t.trim().to_string();
+    }
+    let t = random_token(32);
+    let _ = std::fs::write(&path, &t);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    t
 }
 
 #[tokio::main]
 async fn main() {
-    let a: Vec<String> = std::env::args().collect();
-    match a.get(1).map(String::as_str) {
-        Some("init") if a.len() == 5 => {
-            let path = PathBuf::from(&a[2]);
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    let path = config_path();
+    match a.first().map(String::as_str) {
+        Some("init") if a.len() == 3 => {
             if path.exists() {
                 eprintln!("{} already exists", path.display());
                 std::process::exit(1);
@@ -688,9 +712,9 @@ async fn main() {
             let (owner, friend) = (random_password(), random_password());
             let c = Config {
                 listen: "127.0.0.1:8080".into(),
-                public_host: a[4].clone(),
-                ark_dir: PathBuf::from(&a[3]),
-                steamcmd: dirs_home().join("steamcmd/steamcmd.sh"),
+                public_host: a[2].clone(),
+                ark_dir: PathBuf::from(&a[1]),
+                steamcmd: PathBuf::from(&a[1]).join("steamcmd/steamcmd.sh"),
                 cluster_id: format!("ark-{}", random_token(8)),
                 owner_password: hash(&owner),
                 friend_password: hash(&friend),
@@ -706,27 +730,16 @@ async fn main() {
             c.save(&path).unwrap_or_else(|e| panic!("{e}"));
             println!("owner password: {owner}\nfriend password: {friend}\njoin password: {}", c.game.server_password);
         }
-        Some("password") if a.len() == 5 => {
-            let path = PathBuf::from(&a[2]);
-            let mut c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
-            match a[3].as_str() {
-                "owner" => c.owner_password = hash(&a[4]),
-                "friend" => c.friend_password = hash(&a[4]),
-                _ => usage(),
-            }
-            c.save(&path).unwrap_or_else(|e| panic!("{e}"));
-            println!("{} password changed", a[3]);
-        }
-        Some("serve") if a.len() == 3 => {
-            let path = PathBuf::from(&a[2]);
+        Some("serve") => {
             let mut c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
             if c.cluster_id.is_empty() {
                 c.cluster_id = format!("ark-{}", random_token(8));
                 c.save(&path).unwrap_or_else(|e| panic!("{e}"));
             }
             let _ = std::fs::create_dir_all(&c.ark_dir);
+            let token = load_token(&c.ark_dir);
             let listen = c.listen.clone();
-            let app = Arc::new(App { path, cfg: RwLock::new(c), sessions: Mutex::default(), failures: Mutex::default() });
+            let app = Arc::new(App { path, token, cfg: RwLock::new(c), sessions: Mutex::default(), failures: Mutex::default() });
             let routes = Router::new()
                 .route("/", get(page))
                 .route("/api/login", post(login))
@@ -745,13 +758,18 @@ async fn main() {
                 .route("/api/passwords", post(passwords))
                 .with_state(app);
             let l = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("{listen}: {e}"));
-            println!("ark-panel on http://{listen}");
+            println!("ark panel on http://{listen}");
             axum::serve(l, routes).await.unwrap();
         }
-        _ => usage(),
+        _ => {
+            // Everything else is the command line; it talks to the running panel.
+            let args = a.clone();
+            let r = tokio::task::spawn_blocking(move || cli::run(&args, &path)).await.unwrap();
+            if let Err(e) = r {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
     }
 }
 
-fn dirs_home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()))
-}
