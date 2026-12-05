@@ -19,10 +19,6 @@ pub async fn is_active(unit: &str) -> bool {
     systemctl(&["is-active", "--quiet", unit]).await.is_ok()
 }
 
-pub async fn main_pid(unit: &str) -> Option<u32> {
-    systemctl(&["show", "-p", "MainPID", "--value", unit]).await.ok()?.parse().ok().filter(|p| *p != 0)
-}
-
 pub async fn rcon(c: &Config, cmd: &str) -> Result<String, String> {
     let (port, pw, cmd) = (c.game.rcon_port, c.game.admin_password.clone(), cmd.to_string());
     tokio::task::spawn_blocking(move || arkrcon::command_at("127.0.0.1", port, &pw, &cmd, Duration::from_secs(30)))
@@ -30,7 +26,8 @@ pub async fn rcon(c: &Config, cmd: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// CPU and memory of the server process, from /proc.
+/// CPU and memory of everything the server unit runs (under Wine that is the game,
+/// its loader and wineserver), from the unit's cgroup.
 #[derive(Serialize, Default, Clone)]
 pub struct ProcStats {
     pub cpu_percent: f64,
@@ -39,30 +36,29 @@ pub struct ProcStats {
 }
 
 /// The last CPU reading, so each status call reports use since the one before.
-static LAST_CPU: Mutex<Option<(u32, u64, Instant)>> = Mutex::new(None);
+static LAST_CPU: Mutex<Option<(String, u64, Instant)>> = Mutex::new(None);
 
-pub fn proc_stats(pid: u32) -> Option<ProcStats> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // Fields after the command name, which is in parentheses and may contain spaces.
-    let f: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
-    let ticks: u64 = f.get(11)?.parse::<u64>().ok()? + f.get(12)?.parse::<u64>().ok()?;
-    let start_ticks: u64 = f.get(19)?.parse().ok()?;
-    let hz = 100.0; // USER_HZ on Linux
+pub async fn unit_stats(unit: &str) -> Option<ProcStats> {
+    let show = systemctl(&["show", "-p", "ControlGroup", "-p", "ActiveEnterTimestampMonotonic", unit]).await.ok()?;
+    let prop = |k: &str| show.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).map(str::to_string);
+    let cg = format!("/sys/fs/cgroup{}", prop("ControlGroup")?);
+    let started_us: f64 = prop("ActiveEnterTimestampMonotonic")?.parse().ok()?;
+    let read = |f: &str, key: &str| -> Option<u64> {
+        std::fs::read_to_string(format!("{cg}/{f}")).ok()?.lines().find_map(|l| l.strip_prefix(key)?.trim().parse().ok())
+    };
+    let usage_us = read("cpu.stat", "usage_usec ")?;
+    // Anonymous memory: what the processes hold, without the page cache of the 23 GB of
+    // game files they read.
+    let anon = read("memory.stat", "anon ").unwrap_or(0);
     let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok()?.split_whitespace().next()?.parse().ok()?;
-    let rss_kb: f64 = std::fs::read_to_string(format!("/proc/{pid}/status"))
-        .ok()?
-        .lines()
-        .find_map(|l| l.strip_prefix("VmRSS:"))
-        .and_then(|v| v.split_whitespace().next()?.parse().ok())
-        .unwrap_or(0.0);
     let now = Instant::now();
     let mut last = LAST_CPU.lock().unwrap();
-    let cpu = match *last {
-        Some((p, t, at)) if p == pid && ticks >= t => (ticks - t) as f64 / hz / now.duration_since(at).as_secs_f64().max(0.001) * 100.0,
+    let cpu = match &*last {
+        Some((g, u, at)) if *g == cg && usage_us >= *u => (usage_us - u) as f64 / 1e6 / now.duration_since(*at).as_secs_f64().max(0.001) * 100.0,
         _ => 0.0,
     };
-    *last = Some((pid, ticks, now));
-    Some(ProcStats { cpu_percent: cpu, ram_mb: rss_kb / 1024.0, uptime_s: (uptime - start_ticks as f64 / hz).max(0.0) as u64 })
+    *last = Some((cg, usage_us, now));
+    Some(ProcStats { cpu_percent: cpu, ram_mb: anon as f64 / 1048576.0, uptime_s: (uptime - started_us / 1e6).max(0.0) as u64 })
 }
 
 /// A long job's progress, shown on the page while it runs and after.
@@ -157,8 +153,7 @@ pub async fn stop(c: &Config) -> Result<(), String> {
 }
 
 pub async fn start(c: &Config) -> Result<(), String> {
-    let exe = c.server_dir().join("ShooterGame/Binaries/Linux/ShooterGameServer");
-    if !exe.exists() {
+    if !c.server_exe().exists() {
         return Err("the server isn't installed yet; run Update first".into());
     }
     write_start_script(c)?;
@@ -183,7 +178,12 @@ pub async fn update(c: &Config) -> Result<(), String> {
     let dir = c.server_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dir = dir.display().to_string();
-    run_logged(&c.steamcmd, &["+force_install_dir", &dir, "+login", "anonymous", "+app_update", "376030", "validate", "+quit"], None).await
+    let mut args = vec![];
+    if c.platform == crate::config::Platform::Windows {
+        args.extend(["+@sSteamCmdForcePlatformType", "windows"]);
+    }
+    args.extend(["+force_install_dir", &dir, "+login", "anonymous", "+app_update", "376030", "validate", "+quit"]);
+    run_logged(&c.steamcmd, &args, None).await
 }
 
 #[derive(Serialize)]

@@ -48,12 +48,14 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
   functions). A change that doesn't move the limiting thread doesn't help.
 - **Fix by removing work**, not by caching or rationing it: fewer draws, cheaper ticks,
   less memory per object. No caps, queues or timers standing in for a faster design.
-- **The VPS server is live and friends use it.** `ssh -i ~/.ssh/afg-crew-vps capy@77.216.152.253`
-  (shared with other projects: leave their services, ports and files alone). Change the
+- **The VPS server is ours to experiment on until the owner says players are coming.**
+  `ssh -i ~/.ssh/afg-crew-vps capy@77.216.152.253` (shared with other projects: leave
+  their services, ports and files alone). Until then, restart it, swap builds and
+  migrate freely. Once players are announced, restarts, restores and hand edits of
+  `panel.json` go through the panel and only when Players shows nobody on. Change the
   panel by pushing to the `vps` remote and running `crates/panel/deploy/setup.sh` from
-  `~/ark-render-src`; that restarts the panel, never the game server. Restarting or
-  stopping the game server, restoring a backup or editing `panel.json` by hand kicks
-  players: do it through the panel and only when nobody is on (Players shows it).
+  `~/ark-render-src`. Long runs (bench, downloads) go in `systemd-run --user` jobs, not
+  a held SSH session.
 - **One goal, one PR.** Write the approach and the numbers in the PR description and
   keep it current.
 
