@@ -2,7 +2,8 @@
 // No restarts needed to bench a running map:
 //   <map>.ctl    read every second:  "tickrate N" sets the busy tick rate live (the server's own
 //                NetServerMaxTickRate);  "idle 0|1"  sets the server's own empty-server
-//                switch (-nitradotest2) live;  "player x y z" lines are fake players.
+//                switch (-nitradotest2) live;  "fixes 0|1" turns libarkfix's fixes off/on;
+//                "player x y z" lines are fake players.
 //   <map>.stats  one line appended every second:
 //                unix_time frames work_mean_us work_p99_us work_max_us gap_mean_us players idle tickrate
 //                (work = one world tick; gap = start to start, what a player waits at most)
@@ -23,6 +24,8 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <dlfcn.h>
+#include <stdatomic.h>
 
 typedef struct { float x, y, z; } FVector;
 typedef void (*tick_stasis_fn)(void *world, void *character, FVector at);
@@ -73,6 +76,11 @@ static void read_ctl(void) {
         if (n < MAX_PLAYERS && sscanf(line, "player %f %f %f", &v.x, &v.y, &v.z) == 3) players[n++] = v;
         else if (sscanf(line, "idle %d", &idle) == 1) *(volatile uint8_t *)IDLE_FLAG = idle ? 1 : 0;
         else if (sscanf(line, "tickrate %d", &idle) == 1) want_tickrate = idle;
+        else if (sscanf(line, "fixes %d", &idle) == 1) {
+            // libarkfix's switch: off runs every fixed function's original.
+            atomic_bool *on = dlsym(RTLD_DEFAULT, "arkfix_enabled");
+            if (on) atomic_store(on, idle != 0);
+        }
     }
     fclose(f);
     nplayers = n;
