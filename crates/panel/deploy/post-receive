@@ -10,7 +10,8 @@ while read -r _old new ref; do
 done
 cd "$A/src"
 install -m 755 crates/panel/deploy/post-receive "$A/repo.git/hooks/post-receive"
-~/.cargo/bin/cargo build -q --release -p ark-panel -p arkfix
+~/.cargo/bin/cargo build -q --release -p ark-panel
+RUSTFLAGS="-C force-frame-pointers=yes" ~/.cargo/bin/cargo build -q --release -p arkfix
 install -m 755 target/release/ark "$A/bin/ark.new"
 mv "$A/bin/ark.new" "$A/bin/ark"
 # The server fixes; maps load the new one the next time they start.
