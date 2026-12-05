@@ -123,6 +123,12 @@ pub struct Game {
     /// `-nitradotest2`: the server's own switch that drops an empty map to 3 ticks a
     /// second (docs/findings.md).
     pub low_tick_when_empty: bool,
+    /// Ticks a second while players are on (UNetDriver::NetServerMaxTickRate, stock 30).
+    /// The gap between ticks is the server's part of hit registration: 33 ms at 30, 9 ms at
+    /// 120. The game advances by elapsed time, so its clocks run the same at any rate
+    /// (docs/server.md).
+    #[serde(default = "default_tick_rate")]
+    pub tick_rate: u32,
     /// Extra launch switches, owner only.
     pub extra_args: String,
     // Earlier versions kept a few ARK settings here; `Config::load` moves them into
@@ -143,6 +149,10 @@ pub struct Game {
     any_creature_any_map: Option<bool>,
 }
 
+fn default_tick_rate() -> u32 {
+    120
+}
+
 impl Game {
     pub fn new(server_password: String, admin_password: String) -> Game {
         Game {
@@ -154,6 +164,7 @@ impl Game {
             query_port: 27015,
             rcon_port: 32330,
             low_tick_when_empty: true,
+            tick_rate: default_tick_rate(),
             extra_args: String::new(),
             pve: None,
             difficulty_offset: None,
@@ -318,6 +329,9 @@ pub fn check(c: &Config) -> Result<(), String> {
     if !(1..=255).contains(&g.max_players) {
         return Err("Max players must be 1 to 255".into());
     }
+    if !(10..=120).contains(&g.tick_rate) {
+        return Err("Ticks per second must be 10 to 120 (the server's own limits)".into());
+    }
     if g.extra_args.chars().any(|c| matches!(c, '"' | '\'' | '\\' | '$' | '`' | ';' | '&' | '|' | '<' | '>' | '*' | '?' | '[' | '(' | ')') || c.is_control()) {
         return Err("Extra switches can only be plain -Words".into());
     }
@@ -388,7 +402,8 @@ pub fn ini_files(c: &Config) -> Vec<(&'static str, String)> {
             game += &format!("ModIDS={id}\n");
         }
     }
-    vec![(GUS, gus), (GAME_INI, game)]
+    let engine = format!("[/Script/OnlineSubsystemUtils.IpNetDriver]\nNetServerMaxTickRate={}\n", c.game.tick_rate);
+    vec![(GUS, gus), (GAME_INI, game), ("Engine.ini", engine)]
 }
 
 /// Every [ServerSettings] setting and the mod list, as `?Key=Value` map URL options.
