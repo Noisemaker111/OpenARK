@@ -90,3 +90,37 @@ pub unsafe fn hook(addr: usize, prologue: &Prologue, replacement: usize) -> Resu
     }
     Ok(original)
 }
+
+/// Like `hook`, but for replacements that never call the original (e.g. a function whose
+/// first bytes contain a relative jump). Verifies `expected` (at least 5 bytes) before
+/// patching.
+pub unsafe fn hook_replace(addr: usize, expected: &[u8], replacement: usize) -> Result<(), String> {
+    if expected.len() < 5 {
+        return Err("expected prologue must be at least 5 bytes".into());
+    }
+    // SAFETY: the server's code is mapped and readable at these addresses.
+    let have = unsafe { std::slice::from_raw_parts(addr as *const u8, expected.len()) };
+    if have != expected {
+        return Err(format!("unexpected code at {addr:#x} ({have:02x?}); a different server build"));
+    }
+    let stub = near_alloc(14)?;
+    // SAFETY: stub was just allocated writable and executable.
+    unsafe {
+        std::ptr::copy_nonoverlapping([0xff, 0x25, 0, 0, 0, 0].as_ptr(), stub as *mut u8, 6);
+        std::ptr::copy_nonoverlapping(replacement.to_le_bytes().as_ptr(), (stub + 6) as *mut u8, 8);
+    }
+    let mut patch = vec![0x90u8; expected.len()];
+    patch[0] = 0xe9;
+    patch[1..5].copy_from_slice(&rel32(addr + 5, stub)?);
+    // SAFETY: making the function's first page(s) writable for the moment of the patch.
+    unsafe {
+        let page = addr & !0xfff;
+        let len = (addr + expected.len() - page + 0xfff) & !0xfff;
+        if libc::mprotect(page as *mut _, len, libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC) != 0 {
+            return Err(format!("mprotect at {addr:#x} failed"));
+        }
+        std::ptr::copy_nonoverlapping(patch.as_ptr(), addr as *mut u8, patch.len());
+        libc::mprotect(page as *mut _, len, libc::PROT_READ | libc::PROT_EXEC);
+    }
+    Ok(())
+}
