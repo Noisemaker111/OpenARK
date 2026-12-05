@@ -36,7 +36,7 @@ echo "[bench] $SCRIPT $EXTRA"
 start=$(date +%s)
 (
   cd "$BIN"
-  WINEDEBUG=-all WINEDLLOVERRIDES="d3d11=n,b;mscoree=" timeout "${TIMEOUT_MIN}m" \
+  WINEDEBUG=-all WINEDLLOVERRIDES="d3d11=n,b" timeout "${TIMEOUT_MIN}m" \
     xvfb-run -a wine ShooterGameServer.exe "$URL" -server -log -NoBattlEye -AltSaveDirectoryName=ArkBench -arkbench $EXTRA \
     > "$OUT/wine.log" 2>&1
 ) &
