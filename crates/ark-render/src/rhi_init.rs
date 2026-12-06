@@ -32,3 +32,17 @@ pub fn find_null_flag_store(code: &[u8], code_rva: u32, using_null: u32) -> Opti
             .then_some(code_rva + i as u32 + 6)
     })
 }
+
+/// The `jne short` that skips a `check()` whose failure call passes `line` (`mov
+/// r8d,line` then `call FDebug::AssertFailed`): returns the offset of its opcode byte,
+/// so it can become `jmp short` and the check always passes.
+pub fn find_check_skip(code: &[u8], line: u32, assert_failed_rva: u32, code_rva: u32) -> Option<usize> {
+    let mov = [0x41, 0xb8, line as u8, (line >> 8) as u8, (line >> 16) as u8, (line >> 24) as u8];
+    let at = code.windows(6).position(|w| w == mov)?;
+    let call = at + 6;
+    let rel = i32::from_le_bytes(code.get(call + 1..call + 5)?.try_into().ok()?);
+    if code[call] != 0xe8 || (code_rva + call as u32 + 5).wrapping_add_signed(rel) != assert_failed_rva {
+        return None;
+    }
+    (at.saturating_sub(0x20)..at).rev().find(|&j| code[j] == 0x75 && j + 2 + code[j + 1] as usize > call + 4)
+}

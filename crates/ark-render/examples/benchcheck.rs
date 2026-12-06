@@ -193,6 +193,13 @@ fn main() {
                 rhi_init::find_null_flag_store(&code, at("?InitNullRHI@@YAXXZ")?, at("?GUsingNullRHI@@3_NA")?)
             })();
             check(flag.is_some(), format!("{stem}: headless InitNullRHI GUsingNullRHI store at {flag:x?}"));
+            for f in [
+                "?LockVertexBuffer_RenderThread@FDynamicRHI@@UEAAPEAXAEAVFRHICommandListImmediate@@PEAVFRHIVertexBuffer@@IIW4EResourceLockMode@@@Z",
+                "?LockIndexBuffer_RenderThread@FDynamicRHI@@UEAAPEAXAEAVFRHICommandListImmediate@@PEAVFRHIIndexBuffer@@IIW4EResourceLockMode@@@Z",
+            ] {
+                let skip = (|| rhi_init::find_check_skip(&img.bytes_at(f, 0x400)?, 1790, at("?AssertFailed@FDebug@@SAXPEBD0HPEB_WZZ")?, at(f)?))();
+                check(skip.is_some(), format!("{stem}: headless double-lock check in {} at +{skip:x?}", short(f)));
+            }
             // Where each null table ends. FDynamicRHI's is cut where the command-context
             // table starts (as `headless::install` does), and must not be longer than the
             // generated wrappers; the command-context one is followed by another class's
