@@ -516,7 +516,8 @@ pub fn setting_needs_restart(key: &str) -> bool {
     let name = key.rsplit('|').next().unwrap_or(key);
     matches!(
         name,
-        "ItemStackSizeMultiplier"
+        "serverPVE"
+            | "ItemStackSizeMultiplier"
             | "ActiveTotalConversion"
             | "MaxTamedDinos"
             | "MaxPersonalTamedDinos"
