@@ -38,6 +38,9 @@ const BIT_STASIS_THROTTLE: u64 = 1 << 12;
 const BIT_SKIP_SUBLEVEL_WS: u64 = 1 << 13;
 const BIT_INCREMENTAL_TICKS: u64 = 1 << 14;
 const BIT_FAST_RUNTICKGROUP: u64 = 1 << 15;
+const BIT_ACTIVE_LEVELS_ONLY: u64 = 1 << 16;
+const BIT_DIRECT_CHAINS: u64 = 1 << 17;
+const BIT_HEADLESS_VISUAL_SKIP: u64 = 1 << 18;
 
 #[inline]
 fn active(bit: u64) -> bool {
@@ -592,6 +595,7 @@ static NEWLY_SPAWNED_DIRTY: AtomicBool = AtomicBool::new(true);
 
 const VT_WORLD_SETTINGS_DURING_PHYSX: usize = 0x44d0e20;
 const VT_ACTOR_TICK_FUNCTION: usize = 0x4407380;
+const VT_SKELMESH_END_PHYSICS_TICK: usize = 0x449d840;
 
 #[repr(C)]
 struct TickFunction {
@@ -732,6 +736,13 @@ struct DirectTickState {
     cached_ll: Vec<usize>,
     cached_lo: Vec<usize>,
     cached_ll_sig: usize,
+    /// Subset of `FTickTaskLevel*` that actually need per-frame context writes (`+0x1e8..+0x1f8`):
+    /// `PersistentLevel` + any level holding a fallback tick or newly-spawned tick (1-2 vs 272).
+    active_context_levels: Vec<usize>,
+    /// Bitmask of tick groups that currently have at least one fallback tick in `cached_fallback`.
+    fallback_group_mask: u16,
+    /// Cache of `UClass* -> bool` for pure visual/camera actors that do nothing on headless `-server`.
+    visual_class_cache: HashMap<usize, bool>,
     fast_scratch: Vec<*mut TickFunction>,
     scan_scratch: Vec<*mut TickFunction>,
     fallback_scratch: Vec<(*mut TickFunction, usize)>,
@@ -764,10 +775,45 @@ impl DirectTickState {
             cached_ll: Vec::with_capacity(320),
             cached_lo: Vec::with_capacity(320),
             cached_ll_sig: 0,
+            active_context_levels: Vec::with_capacity(16),
+            fallback_group_mask: 0x3ff,
+            visual_class_cache: HashMap::with_capacity(256),
             fast_scratch: Vec::with_capacity(2048),
             scan_scratch: Vec::with_capacity(4096),
             fallback_scratch: Vec::with_capacity(256),
         }
+    }
+
+    #[inline]
+    fn note_active_context_level(&mut self, lvl: usize) {
+        if lvl != 0 && !self.active_context_levels.contains(&lvl) {
+            self.active_context_levels.push(lvl);
+        }
+    }
+
+    #[inline]
+    fn is_headless_visual_actor(&mut self, tf: *mut TickFunction) -> bool {
+        let vt = unsafe { (*tf).vtable as usize };
+        if vt != VT_ACTOR_TICK_FUNCTION {
+            return false;
+        }
+        let target = unsafe { *((tf as usize + 0x40) as *const usize) };
+        if target < 0x10000 {
+            return false;
+        }
+        let cls = unsafe { *((target + 0x10) as *const usize) };
+        if cls < 0x10000 {
+            return false;
+        }
+        if let Some(&v) = self.visual_class_cache.get(&cls) {
+            return v;
+        }
+        let name_idx = unsafe { *((cls + 0x18) as *const i32) };
+        let is_vis = fname_eq_ascii(name_idx, b"CameraActor")
+            || fname_eq_ascii(name_idx, b"DynamicCaptureManager")
+            || fname_eq_ascii(name_idx, b"AtmosphericFog");
+        self.visual_class_cache.insert(cls, is_vis);
+        is_vis
     }
 
     #[inline]
@@ -828,6 +874,7 @@ impl DirectTickState {
         lvl: usize,
         post_direct: bool,
         skip_sub_ws: bool,
+        skip_vis: bool,
         pws: usize,
         ws_cls: usize,
     ) {
@@ -846,6 +893,9 @@ impl DirectTickState {
             if skip_sub_ws && is_dead_sublevel_world_settings(tf, pws, ws_cls) {
                 return;
             }
+            if skip_vis && self.is_headless_visual_actor(tf) {
+                return;
+            }
             let tg = (*tf).tick_group;
             let group_ok = matches!(tg, 0 | 2 | 4 | 5) || (post_direct && matches!(tg, 6 | 7 | 8));
             let can_direct = ((*tf).flags_09 & 0x10) == 0
@@ -861,6 +911,10 @@ impl DirectTickState {
                 let idx = self.cached_fallback.len() as u32;
                 self.cached_fallback.push((tf, lvl + 0x1e8));
                 self.cached_loc.insert(addr, (9, idx));
+                self.note_active_context_level(lvl);
+                if (tg as usize) < 16 {
+                    self.fallback_group_mask |= 1u16 << tg;
+                }
             }
         }
     }
@@ -1062,9 +1116,15 @@ fn rebuild_persistent_ticks(
     st.cached_loc.clear();
     st.pending_adds.clear();
     st.pending_removes.clear();
+    st.active_context_levels.clear();
+    st.fallback_group_mask = 0;
+    if !ll_data.is_null() && ll_num > 0 {
+        st.note_active_context_level(unsafe { *ll_data });
+    }
 
     let post_direct = active(BIT_POSTPHYSICS_DIRECT);
     let skip_sub_ws = active(BIT_SKIP_SUBLEVEL_WS);
+    let skip_vis = active(BIT_HEADLESS_VISUAL_SKIP);
 
     for li in 0..(ll_num as usize) {
         let lvl = unsafe { *ll_data.add(li) };
@@ -1080,7 +1140,7 @@ fn rebuild_persistent_ticks(
                     unsafe { prefetch_t0(st.scan_scratch[i + 8] as *const u8) };
                 }
                 let tf = st.scan_scratch[i];
-                st.insert_cached_normal(tf, lvl, post_direct, skip_sub_ws, pws, ws_cls);
+                st.insert_cached_normal(tf, lvl, post_direct, skip_sub_ws, skip_vis, pws, ws_cls);
             }
         }
         if !unsafe { tset_is_empty(lvl + 0x58) } {
@@ -1098,13 +1158,151 @@ fn rebuild_persistent_ticks(
             }
         }
     }
+
+    // Wave 8C: promote self-contained same-group game-thread prerequisite chains (e.g.
+    // 9x MatineeActor -> MatineeActorManager & Rag_DayCycle_C in TG_PrePhysics) out of
+    // cached_fallback and into cached_groups[tg] in topological order ONCE per rebuild.
+    // Eliminates TGraphTask + WaitUntilTasksComplete (~4.5% of process CPU) for TG_PrePhysics!
+    if active(BIT_DIRECT_CHAINS) && !st.cached_fallback.is_empty() {
+        promote_same_group_chains(st, post_direct);
+    }
+
     st.cached_sig = sig;
     st.cached_valid = true;
     TICKS_DIRTY.store(false, Ordering::Relaxed);
 }
 
+/// Promotes game-thread-only ticks in `cached_fallback` whose entire prerequisite closure
+/// stays inside the same direct-dispatched tick group into `cached_groups[tg]` in topological
+/// order. Runs only during `rebuild_persistent_ticks` (0 ns/frame steady-state).
+fn promote_same_group_chains(st: &mut DirectTickState, post_direct: bool) {
+    let fb = std::mem::take(&mut st.cached_fallback);
+    // Map each fallback tick addr -> its index in `fb`
+    let mut fb_idx: HashMap<usize, usize> = HashMap::with_capacity(fb.len() * 2);
+    for (i, &(tf, _)) in fb.iter().enumerate() {
+        fb_idx.insert(tf as usize, i);
+    }
+    // A fallback node is eligible iff it is game-thread-only, in a direct-dispatched group,
+    // and NONE of its dependants or prerequisites live in a different group or on worker threads.
+    let mut eligible = vec![false; fb.len()];
+    let mut groups_of = vec![0u8; fb.len()];
+    for (i, &(tf, _)) in fb.iter().enumerate() {
+        unsafe {
+            let tg = (*tf).tick_group;
+            groups_of[i] = tg;
+            let group_ok = matches!(tg, 0 | 2 | 4 | 5) || (post_direct && matches!(tg, 6 | 7 | 8));
+            eligible[i] = ((*tf).flags_09 & 0x10) == 0 && group_ok;
+        }
+    }
+    // Fixed-point check: disqualify any node whose prerequisite is in another group, is not
+    // eligible, or has a dependant in another group / ineligible (so no fallback task waits on a direct tick).
+    loop {
+        let mut changed = false;
+        for (i, &(tf, _)) in fb.iter().enumerate() {
+            let pnum = unsafe { (*tf).prereq_num };
+            let pdata = unsafe { (*tf).prereq_data };
+            if pnum <= 0 || pdata.is_null() {
+                continue;
+            }
+            for pi in 0..(pnum as usize) {
+                let target = unsafe { *(pdata.add(pi * 16 + 8) as *const usize) };
+                if target == 0 {
+                    continue;
+                }
+                if let Some(&ti) = fb_idx.get(&target) {
+                    let same_group = groups_of[ti] == groups_of[i];
+                    if !same_group || !eligible[i] || !eligible[ti] {
+                        if eligible[i] {
+                            eligible[i] = false;
+                            changed = true;
+                        }
+                        if eligible[ti] {
+                            eligible[ti] = false;
+                            changed = true;
+                        }
+                    }
+                } else {
+                    // Prerequisite is not in `fb`: only safe if disabled/unregistered or already direct in same group.
+                    let ok = st.cached_loc.get(&target).is_some_and(|&(b, _)| b == groups_of[i])
+                        || unsafe { ((*(target as *const TickFunction)).flags_0a & 1) == 0 };
+                    if !ok && eligible[i] {
+                        eligible[i] = false;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // Kahn topological sort among eligible nodes (typically ~11 nodes total).
+    let mut indeg = vec![0u32; fb.len()];
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); fb.len()];
+    for (i, &(tf, _)) in fb.iter().enumerate() {
+        if !eligible[i] {
+            continue;
+        }
+        let pnum = unsafe { (*tf).prereq_num };
+        let pdata = unsafe { (*tf).prereq_data };
+        if pnum > 0 && !pdata.is_null() {
+            for pi in 0..(pnum as usize) {
+                let target = unsafe { *(pdata.add(pi * 16 + 8) as *const usize) };
+                if let Some(&ti) = fb_idx.get(&target) {
+                    if eligible[ti] {
+                        adj[ti].push(i);
+                        indeg[i] += 1;
+                    }
+                }
+            }
+        }
+    }
+    let mut queue: Vec<usize> = (0..fb.len()).filter(|&i| eligible[i] && indeg[i] == 0).collect();
+    let mut promoted = vec![false; fb.len()];
+    let mut qhead = 0usize;
+    while qhead < queue.len() {
+        let u = queue[qhead];
+        qhead += 1;
+        promoted[u] = true;
+        let tf = fb[u].0;
+        let tg = groups_of[u];
+        let v = &mut st.cached_groups[tg as usize];
+        let idx = v.len() as u32;
+        v.push(tf);
+        st.cached_loc.insert(tf as usize, (tg, idx));
+        for &w in &adj[u] {
+            indeg[w] -= 1;
+            if indeg[w] == 0 {
+                queue.push(w);
+            }
+        }
+    }
+    // Any remaining nodes (non-eligible or cycle) stay in `cached_fallback`.
+    st.fallback_group_mask = 0;
+    let p_lvl = st.active_context_levels.first().copied().unwrap_or(0);
+    st.active_context_levels.clear();
+    if p_lvl != 0 {
+        st.active_context_levels.push(p_lvl);
+    }
+    for (i, &(tf, ctx_ptr)) in fb.iter().enumerate() {
+        if !promoted[i] {
+            let idx = st.cached_fallback.len() as u32;
+            st.cached_fallback.push((tf, ctx_ptr));
+            st.cached_loc.insert(tf as usize, (9, idx));
+            if ctx_ptr >= 0x1e8 {
+                st.note_active_context_level(ctx_ptr - 0x1e8);
+            }
+            let tg = groups_of[i];
+            if (tg as usize) < 16 {
+                st.fallback_group_mask |= 1u16 << tg;
+            }
+        }
+    }
+}
+
 #[inline]
-unsafe fn exec_fast_slice(batch: &[*mut TickFunction], frame: u64, delta: f32, tick_type: i32) {
+unsafe fn exec_fast_slice(batch: &[*mut TickFunction], frame: u64, delta: f32, tick_type: i32, skip_vis: bool) {
     let n = batch.len();
     for i in 0..n {
         if i + 8 < n {
@@ -1120,6 +1318,13 @@ unsafe fn exec_fast_slice(batch: &[*mut TickFunction], frame: u64, delta: f32, t
             let r = &mut *tf;
             if (r.flags_0a & 1) == 0 || (r.flags_09 & 0x80) == 0 {
                 continue;
+            }
+            if skip_vis && r.vtable as usize == VT_SKELMESH_END_PHYSICS_TICK {
+                // 0x284cec0 returns immediately unless bBlendPhysics (+0x9d6 bit 2) or Cloth (+0xa58 > 0).
+                let tgt = *((tf as usize + 0x40) as *const usize);
+                if tgt == 0 || ((*((tgt + 0x9d6) as *const u8) & 2) == 0 && *((tgt + 0xa58) as *const i32) <= 0) {
+                    continue;
+                }
             }
             r.visited_frame = frame as i32;
             r.queued_frame = frame as i32;
@@ -1224,25 +1429,35 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
     if ll_data.is_null() || ll_num <= 0 {
         return;
     }
-    for li in 0..(ll_num as usize) {
-        let lvl = unsafe { *ll_data.add(li) };
-        unsafe {
-            *((lvl + 0x1e8) as *mut f32) = delta;
-            *((lvl + 0x1ec) as *mut i32) = tick_type;
-            *((lvl + 0x1f0) as *mut i32) = 0;
-            *((lvl + 0x1f4) as *mut i32) = 2;
-            *((lvl + 0x1f8) as *mut u8) = 1;
+    let active_levels_only = active(BIT_DIRECT_TICK) && active(BIT_PERSISTENT_TICKS) && active(BIT_ACTIVE_LEVELS_ONLY);
+    if !active_levels_only {
+        for li in 0..(ll_num as usize) {
+            let lvl = unsafe { *ll_data.add(li) };
+            unsafe {
+                *((lvl + 0x1e8) as *mut f32) = delta;
+                *((lvl + 0x1ec) as *mut i32) = tick_type;
+                *((lvl + 0x1f0) as *mut i32) = 0;
+                *((lvl + 0x1f4) as *mut i32) = 2;
+                *((lvl + 0x1f8) as *mut u8) = 1;
+            }
         }
     }
     if active(BIT_DIRECT_TICK) && active(BIT_PERSISTENT_TICKS) {
         let queue_one: extern "C" fn(*mut TickFunction, usize) = unsafe { std::mem::transmute(QUEUE_TICK_FN_ADDR) };
         let mask_sig = (arkfix_mask.load(Ordering::Relaxed) as usize)
-            & ((BIT_POSTPHYSICS_DIRECT | BIT_SKIP_SUBLEVEL_WS | BIT_PERSISTENT_TICKS | BIT_INCREMENTAL_TICKS) as usize);
+            & ((BIT_POSTPHYSICS_DIRECT
+                | BIT_SKIP_SUBLEVEL_WS
+                | BIT_PERSISTENT_TICKS
+                | BIT_INCREMENTAL_TICKS
+                | BIT_ACTIVE_LEVELS_ONLY
+                | BIT_DIRECT_CHAINS
+                | BIT_HEADLESS_VISUAL_SKIP) as usize);
         let raw_ll_sig = cached_sig_ready.unwrap_or_else(|| unsafe { level_list_sig(ll_data, ll_num) });
         let sig = raw_ll_sig ^ mask_sig.wrapping_mul(0x517cc1b727220a95);
         let use_cached_prereqs = active(BIT_CACHED_PREREQS);
         let post_direct = active(BIT_POSTPHYSICS_DIRECT);
         let skip_sub_ws = active(BIT_SKIP_SUBLEVEL_WS);
+        let skip_vis = active(BIT_HEADLESS_VISUAL_SKIP);
         let (pws, ws_cls) = if skip_sub_ws {
             unsafe { persistent_world_settings(world) }
         } else {
@@ -1280,7 +1495,18 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
                 let adds = std::mem::take(&mut st.pending_adds);
                 for tf in adds {
                     let lvl = unsafe { (*tf).tick_task_level };
-                    st.insert_cached_normal(tf, lvl, post_direct, skip_sub_ws, pws, ws_cls);
+                    st.insert_cached_normal(tf, lvl, post_direct, skip_sub_ws, skip_vis, pws, ws_cls);
+                }
+            }
+            if active_levels_only {
+                for &lvl in &st.active_context_levels {
+                    unsafe {
+                        *((lvl + 0x1e8) as *mut f32) = delta;
+                        *((lvl + 0x1ec) as *mut i32) = tick_type;
+                        *((lvl + 0x1f0) as *mut i32) = 0;
+                        *((lvl + 0x1f4) as *mut i32) = 2;
+                        *((lvl + 0x1f8) as *mut u8) = 1;
+                    }
                 }
             }
             // Take fallback + fast lists without allocation (re-deposited right after execution).
@@ -1293,8 +1519,8 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
             queue_one(tf, ctx_ptr);
         }
         unsafe {
-            exec_fast_slice(&fast_a, frame, delta, tick_type);
-            exec_fast_slice(&fast_b, frame, delta, tick_type);
+            exec_fast_slice(&fast_a, frame, delta, tick_type, skip_vis);
+            exec_fast_slice(&fast_b, frame, delta, tick_type, skip_vis);
         }
         DIRECT_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -1619,6 +1845,8 @@ fn finish_run_tick_group(mgr: usize, group: i32, block: u8, original: extern "C"
 
 extern "C" fn end_frame(mgr: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(END_FRAME_ORIG.load(Ordering::Relaxed)) };
+    let fast_end = active(BIT_DIRECT_TICK) && active(BIT_PERSISTENT_TICKS) && active(BIT_ACTIVE_LEVELS_ONLY);
+    let mut did_fast = false;
     DIRECT_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         st.in_frame = false;
@@ -1626,10 +1854,31 @@ extern "C" fn end_frame(mgr: usize) {
             g.clear();
         }
         st.removed.clear();
+        if fast_end && st.cached_valid && mgr != 0 {
+            unsafe {
+                let seq = *((mgr + 0x08) as *const usize);
+                if seq != 0 {
+                    let ev = *((seq + 0x228) as *const usize);
+                    *((seq + 0x228) as *mut usize) = 0;
+                    if ev != 0 {
+                        release_graph_event(ev);
+                    }
+                }
+                *((mgr + 0x48) as *mut u8) = 0; // bTickNewlySpawned = false
+                for &lvl in &st.active_context_levels {
+                    *((lvl + 0x1f8) as *mut u8) = 0;
+                }
+                *((mgr + 0x10) as *mut usize) = 0; // World = null
+                *((mgr + 0x20) as *mut i32) = 0; // LevelList.ArrayNum = 0 (keep capacity)
+            }
+            did_fast = true;
+        }
     });
     REMOVED_COUNT.store(0, Ordering::Relaxed);
     NEWLY_SPAWNED_DIRTY.store(false, Ordering::Relaxed);
-    original(mgr);
+    if !did_fast {
+        original(mgr);
+    }
 }
 
 extern "C" fn remove_tick_function(level: usize, tf: usize) {
@@ -1669,6 +1918,22 @@ extern "C" fn add_tick_function(level: usize, tf: usize) {
     } else {
         (0, 0)
     };
+    if level != 0 && active(BIT_ACTIVE_LEVELS_ONLY) {
+        DIRECT_STATE.with(|cell| {
+            if let Ok(mut st) = cell.try_borrow_mut() {
+                if st.in_frame && unsafe { *((level + 0x1f8) as *const u8) } == 0 {
+                    unsafe {
+                        *((level + 0x1e8) as *mut f32) = st.cur_delta;
+                        *((level + 0x1ec) as *mut i32) = st.cur_tick_type;
+                        *((level + 0x1f0) as *mut i32) = 0;
+                        *((level + 0x1f4) as *mut i32) = 2;
+                        *((level + 0x1f8) as *mut u8) = 1;
+                    }
+                    st.note_active_context_level(level);
+                }
+            }
+        });
+    }
     original(level, tf);
     let has_prereq = tf != 0 && unsafe { (*(tf as *const TickFunction)).prereq_num > 0 };
     if has_prereq {
@@ -2239,7 +2504,7 @@ fn fixes() -> [Fix; 16] {
             original: &TIMER_TICK_ORIG,
         },
         Fix {
-            name: "PhysX NpPhysics::createScene switches eSAP to multi-threaded eMBP (8x8 grid)",
+            name: "PhysX NpPhysics::createScene tunes dynamic AABB rebuildHint=100 (eSAP kept, eMBP opt-in)",
             addr: 0x3ad8520,
             prologue: Prologue(&[0x55, 0x41, 0x57, 0x41, 0x56, 0x53]),
             replacement: px_create_scene as *const () as usize,
@@ -2249,12 +2514,11 @@ fn fixes() -> [Fix; 16] {
 }
 
 // ---------------------------------------------------------------------------
-// 9. PhysX Multi-Box Pruning (eMBP) + dynamic AABB tree rebuild tuning
-// ARK creates PxScene with eSAP (broadPhaseType=0), which spends ~6-10% of total
-// process CPU in BroadPhaseSap::batchUpdateFewUpdates + SimpleAABBManager scanning
-// 57k static bodies on every tick, and rebuilds the dynamic AABB tree every 25 frames.
-// PhysX 3.3's full multi-threaded BroadPhaseMBP is already compiled into ShooterGameServer.
-// Disable via `ARKFIX_MBP=0` for clean A/B comparisons.
+// 9. PhysX dynamic AABB tree rebuild tuning (eSAP kept; eMBP opt-in via ARKFIX_MBP=1)
+// Perf A/B showed PhysX 3.3 eSAP's incremental batchUpdateFewUpdates (2.03%) beats
+// eMBP's per-region findOverlapsMT+removeMarkedPairs (6.48%) when <1% of 57k static
+// bodies move per tick. Raising dynamicTreeRebuildRateHint 25 -> 100 cuts dynamic
+// AABB tree rebuilds 4x at 120 Hz.
 // ---------------------------------------------------------------------------
 static PX_CREATE_SCENE_ORIG: AtomicUsize = AtomicUsize::new(0);
 const PX_ADD_BP_REGION_ADDR: usize = 0x3adf8c0;
@@ -2273,14 +2537,16 @@ struct PxBroadPhaseRegion {
 extern "C" fn px_create_scene(physics: usize, desc: *mut u8) -> usize {
     let original: extern "C" fn(usize, *mut u8) -> usize =
         unsafe { std::mem::transmute(PX_CREATE_SCENE_ORIG.load(Ordering::Relaxed)) };
-    let use_mbp = std::env::var("ARKFIX_MBP").map(|v| v != "0").unwrap_or(true);
+    let use_mbp = std::env::var("ARKFIX_MBP").map(|v| v == "1").unwrap_or(false);
     let mut switched = false;
-    if use_mbp && !desc.is_null() {
+    if !desc.is_null() {
         unsafe {
-            let bp_ptr = desc.add(0x48) as *mut u32;
-            if *bp_ptr == 0 {
-                *bp_ptr = 1; // PxBroadPhaseType::eMBP
-                switched = true;
+            if use_mbp {
+                let bp_ptr = desc.add(0x48) as *mut u32;
+                if *bp_ptr == 0 {
+                    *bp_ptr = 1; // PxBroadPhaseType::eMBP
+                    switched = true;
+                }
             }
             let rebuild_ptr = desc.add(0xa8) as *mut u32;
             if *rebuild_ptr == 25 {
