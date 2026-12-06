@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 //! Fixes for the Linux ARK dedicated server, loaded into every map (the panel's start
 //! script puts this library in LD_PRELOAD). Each fix replaces one hot function with a
 //! version that does less work and the same thing, found with tools/bench/profile-linux.sh
