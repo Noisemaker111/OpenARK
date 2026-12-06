@@ -75,6 +75,23 @@ pub fn install() {
         Some(v) => unsafe { *((base + v as usize) as *mut u32) = 0x10de },
         None => crate::log("headless: GRHIVendorId missing; the renderer will assert"),
     }
+    // `FDynamicRHI::Lock{Vertex,Index}Buffer_RenderThread` check that a buffer isn't
+    // locked twice (RHICommandList.cpp:1790). `RenderLandscapeInfo` does that with the
+    // null renderer's buffers; the check only compares addresses, so it is passed.
+    let assert_failed = s.rva("?AssertFailed@FDebug@@SAXPEBD0HPEB_WZZ");
+    for name in [
+        "?LockVertexBuffer_RenderThread@FDynamicRHI@@UEAAPEAXAEAVFRHICommandListImmediate@@PEAVFRHIVertexBuffer@@IIW4EResourceLockMode@@@Z",
+        "?LockIndexBuffer_RenderThread@FDynamicRHI@@UEAAPEAXAEAVFRHICommandListImmediate@@PEAVFRHIIndexBuffer@@IIW4EResourceLockMode@@@Z",
+    ] {
+        let skip = s.rva(name).zip(assert_failed).and_then(|(f, a)| {
+            let code = unsafe { std::slice::from_raw_parts((base + f as usize) as *const u8, 0x400) };
+            crate::rhi_init::find_check_skip(code, 1790, a, f).map(|o| (base + f as usize + o) as *mut u8)
+        });
+        match skip {
+            Some(j) if writable(j, 1).is_some() => unsafe { j.write(0xeb) },
+            _ => crate::log(&format!("headless: double-lock check not found in {name}")),
+        }
+    }
     // What the FD3D11DynamicRHI constructor sets: the engine then runs an RHI thread and
     // parallel command translation as in a real run, so render-thread numbers match, and
     // write-only buffer locks take the deferred path (the direct path's lock tracker
