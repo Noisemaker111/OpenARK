@@ -45,7 +45,7 @@ const NEEDED: [&str; 10] = [
 ];
 
 /// Client-only symbols resolved by `vulkan::install` and `hooks::install`.
-const CLIENT_VULKAN_NEEDED: [&str; 10] = [
+const CLIENT_VULKAN_NEEDED: [&str; 13] = [
     "??_7FVulkanDynamicRHI@@6B@",
     "??_7FVulkanCommandListContext@@6B@",
     "?GMaxRHIShaderPlatform@@3W4EShaderPlatform@@A",
@@ -56,10 +56,14 @@ const CLIENT_VULKAN_NEEDED: [&str; 10] = [
     "?GRenderThreadTime@@3IA",
     "?GGPUFrameTime@@3IA",
     "?SecondsPerCycle@FGenericPlatformTime@@1NA",
+    "?InitRenderingInterface@FTrueSkyPlugin@@QEAA_NXZ",
+    "?RenderFrame@FTrueSkyPlugin@@QEAAXAEAVFPostOpaqueRenderParameters@@@Z",
+    "?RenderOverlays@FTrueSkyPlugin@@QEAAXAEAVFPostOpaqueRenderParameters@@@Z",
 ];
 
-/// Client-only symbols and exact Windows x64 prologues verified by `cpufix::install`.
-const CLIENT_CPUFIX_NEEDED: [&str; 8] = [
+/// Client-only symbols and exact Windows x64 prologues verified by `cpufix::install`,
+/// `mallocfix::install`, and `tickfix::install`.
+const CLIENT_CPUFIX_NEEDED: [&str; 25] = [
     "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
     "??$InitInternal_FindOrAddNameEntry@D@FName@@CA_NPEBDW4EFindName@@W4ENameCase@@AEAH@Z",
     "??$InitInternal_FindOrAddNameEntry@_W@FName@@CA_NPEB_WW4EFindName@@W4ENameCase@@AEAH@Z",
@@ -68,8 +72,25 @@ const CLIENT_CPUFIX_NEEDED: [&str; 8] = [
     "?InternalSetTimerForNextTick@FTimerManager@@AEAAXAEBVFTimerUnifiedDelegate@@_N@Z",
     "?Tick@FTimerManager@@QEAAXM@Z",
     "?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ",
+    "?UpdateBuffer@@YAXPEAEHHPEAVFColor@@HHHHM@Z",
+    "?GCreateMalloc@@YAXXZ",
+    "?GMalloc@@3PEAVFMalloc@@EA",
+    "??_7FTickTaskManager@@6B@",
+    "?FillLevelList@FTickTaskManager@@AEAAXXZ",
+    "?StartFrame@FTickTaskSequencer@@QEAAXXZ",
+    "?ReleaseTickGroup@FTickTaskSequencer@@QEAAXW4ETickingGroup@@_N@Z",
+    "?QueueTickFunction@FTickFunction@@AEAAXAEBUFTickContext@@@Z",
+    "?QueueNewlySpawned@FTickTaskLevel@@QEAAHW4ETickingGroup@@@Z",
+    "?Release@FGraphEvent@@QEAAIXZ",
+    "??_7FActorTickFunction@@6B@",
+    "?AddTickFunction@FTickTaskLevel@@QEAAXPEAUFTickFunction@@@Z",
+    "?RemoveTickFunction@FTickTaskLevel@@QEAAXPEAUFTickFunction@@@Z",
+    "?SetTickFunctionEnable@FTickFunction@@QEAAX_N@Z",
+    "?Tick_SearchForPOIs@AShooterPlayerController@@QEAAXM@Z",
+    "?TickComponent@UPaintingStreamingComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z",
+    "?PopulateWidgetGeometryCache@UPrimalUI@@QEAAXAEAVFArrangedWidget@@@Z",
 ];
-const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 6] = [
+const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 16] = [
     (
         "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],
@@ -93,6 +114,46 @@ const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 6] = [
     (
         "?Tick@FTimerManager@@QEAAXM@Z",
         &[0x40, 0x53, 0x57, 0x41, 0x54, 0x48, 0x83, 0xec, 0x50, 0xf3, 0x0f, 0x10, 0x05, 0xc3, 0x98, 0xe9, 0x01],
+    ),
+    (
+        "?UpdateBuffer@@YAXPEAEHHPEAVFColor@@HHHHM@Z",
+        &[0x4c, 0x89, 0x4c, 0x24, 0x20, 0x44, 0x89, 0x44, 0x24, 0x18, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08],
+    ),
+    (
+        "?GCreateMalloc@@YAXXZ",
+        &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0xb9, 0x08, 0x0e, 0x04, 0x00, 0xff, 0x15],
+    ),
+    (
+        "?AddTickFunction@FTickTaskLevel@@QEAAXPEAUFTickFunction@@@Z",
+        &[0x48, 0x89, 0x54, 0x24, 0x10, 0x53, 0x48, 0x83, 0xec, 0x20, 0x8b, 0x42, 0x0c, 0x48, 0x8b, 0xd9],
+    ),
+    (
+        "?RemoveTickFunction@FTickTaskLevel@@QEAAXPEAUFTickFunction@@@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x20, 0x8b, 0x42, 0x0c, 0x48, 0x8b, 0xfa],
+    ),
+    (
+        "?SetTickFunctionEnable@FTickFunction@@QEAAX_N@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0xd9, 0x8b, 0x49, 0x0c],
+    ),
+    (
+        "?AddPrerequisite@FTickFunction@@QEAAXPEAVUObject@@AEAU1@@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x30, 0x41, 0x8b, 0x40, 0x0c],
+    ),
+    (
+        "?RemovePrerequisite@FTickFunction@@QEAAXPEAVUObject@@AEAU1@@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x30, 0x49, 0x8b, 0xd8, 0x48, 0x8b, 0xf9],
+    ),
+    (
+        "?Tick_SearchForPOIs@AShooterPlayerController@@QEAAXM@Z",
+        &[0xf3, 0x0f, 0x11, 0x4c, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57, 0xb8, 0x48, 0x38, 0x00, 0x00],
+    ),
+    (
+        "?TickComponent@UPaintingStreamingComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z",
+        &[0x4c, 0x89, 0x4c, 0x24, 0x20, 0x44, 0x89, 0x44, 0x24, 0x18, 0xf3, 0x0f, 0x11, 0x4c, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08],
+    ),
+    (
+        "?PopulateWidgetGeometryCache@UPrimalUI@@QEAAXAEAVFArrangedWidget@@@Z",
+        &[0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x58],
     ),
 ];
 
@@ -241,6 +302,10 @@ fn main() {
             for (sym, want) in CLIENT_CPUFIX_PROLOGUES {
                 let got = img.bytes_at(sym, want.len());
                 check(got.as_deref() == Some(want), format!("{stem}: cpufix prologue ({}B) {}", want.len(), short(sym)));
+            }
+            for (slot, want) in [(3usize, "?StartFrame@FTickTaskManager@@"), (5, "?RunTickGroup@FTickTaskManager@@"), (6, "?EndFrame@FTickTaskManager@@")] {
+                let got = img.slot("??_7FTickTaskManager@@6B@", slot).unwrap_or_default();
+                check(got.contains(want), format!("{stem}: FTickTaskManager slot {slot}: {}", short(&got)));
             }
         }
     }

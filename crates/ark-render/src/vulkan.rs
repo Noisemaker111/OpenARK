@@ -1253,6 +1253,29 @@ pub fn install() {
             n += 1;
         }
     }
+    // TrueSky's shipped Windows plugin (`TrueSkyPluginRender_MD.dll`) is D3D11-only and
+    // calls GetNativeResource() expecting ID3D11Texture2D* (crashing Vulkan and flushing the
+    // RHI thread every frame). Disable its D3D11 interface cleanly under `-vulkan`.
+    use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+    use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let patch_bytes = |sym: &str, bytes: &[u8]| {
+        if let Some(addr) = at(sym) {
+            let mut old = 0u32;
+            if unsafe { VirtualProtect(addr as *const c_void, bytes.len(), PAGE_EXECUTE_READWRITE, &mut old) } != 0 {
+                unsafe {
+                    core::ptr::copy_nonoverlapping(bytes.as_ptr(), addr as *mut u8, bytes.len());
+                    let mut _ign = 0u32;
+                    VirtualProtect(addr as *const c_void, bytes.len(), old, &mut _ign);
+                    FlushInstructionCache(GetCurrentProcess(), addr as *const c_void, bytes.len());
+                }
+            }
+        }
+    };
+    patch_bytes("?InitRenderingInterface@FTrueSkyPlugin@@QEAA_NXZ", &[0x30, 0xc0, 0xc3]); // xor al,al; ret
+    patch_bytes("?RenderFrame@FTrueSkyPlugin@@QEAAXAEAVFPostOpaqueRenderParameters@@@Z", &[0xc3]);
+    patch_bytes("?RenderOverlays@FTrueSkyPlugin@@QEAAXAEAVFPostOpaqueRenderParameters@@@Z", &[0xc3]);
+
     crate::log(&format!(
         "vulkan: renderer methods patched ({n} slots changed, all {} timed, auto-instancing={}, pass-coalesce={}, multi-buf={})",
         rhi::dynamic_rhi::SLOTS + rhi::command_context::SLOTS,

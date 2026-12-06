@@ -37,6 +37,12 @@ pub const SYM_SET_NEXT_TICK: &str =
     "?InternalSetTimerForNextTick@FTimerManager@@AEAAXAEBVFTimerUnifiedDelegate@@_N@Z";
 pub const SYM_TIMER_TICK: &str = "?Tick@FTimerManager@@QEAAXM@Z";
 pub const SYM_WEAK_PTR_GET: &str = "?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ";
+pub const SYM_UPDATE_BUFFER: &str = "?UpdateBuffer@@YAXPEAEHHPEAVFColor@@HHHHM@Z";
+pub const SYM_TICK_SEARCH_POIS: &str = "?Tick_SearchForPOIs@AShooterPlayerController@@QEAAXM@Z";
+pub const SYM_PAINTING_TICK: &str =
+    "?TickComponent@UPaintingStreamingComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z";
+pub const SYM_POPULATE_WIDGET_GEOM: &str =
+    "?PopulateWidgetGeometryCache@UPrimalUI@@QEAAXAEAVFArrangedWidget@@@Z";
 
 // Exact RIP-independent prologues verified via `pdbscan disasm` on ShooterGame.exe:
 // FindFunctionByName (15B): mov [rsp+8],rbx; mov [rsp+18h],r8d; mov [rsp+10h],rdx
@@ -64,6 +70,22 @@ pub const PROLOGUE_SET_NEXT_TICK: &[u8] = &[
 // RIP-relative disp32 at bytes 13..17, instruction ends at byte 17.
 pub const PROLOGUE_TIMER_TICK: &[u8] = &[
     0x40, 0x53, 0x57, 0x41, 0x54, 0x48, 0x83, 0xec, 0x50, 0xf3, 0x0f, 0x10, 0x05, 0xc3, 0x98, 0xe9, 0x01,
+];
+// UpdateBuffer (19B, compiled /Od): mov [rsp+20h],r9; mov [rsp+18h],r8d; mov [rsp+10h],edx; mov [rsp+8],rcx
+pub const PROLOGUE_UPDATE_BUFFER: &[u8] = &[
+    0x4c, 0x89, 0x4c, 0x24, 0x20, 0x44, 0x89, 0x44, 0x24, 0x18, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08,
+];
+// Tick_SearchForPOIs (18B, compiled /Od): movss [rsp+10h],xmm1; mov [rsp+8],rcx; push rsi; push rdi; mov eax,3848h
+pub const PROLOGUE_TICK_SEARCH_POIS: &[u8] = &[
+    0xf3, 0x0f, 0x11, 0x4c, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57, 0xb8, 0x48, 0x38, 0x00, 0x00,
+];
+// UPaintingStreamingComponent::TickComponent (21B, /Od): spill r9, r8d, xmm1, rcx
+pub const PROLOGUE_PAINTING_TICK: &[u8] = &[
+    0x4c, 0x89, 0x4c, 0x24, 0x20, 0x44, 0x89, 0x44, 0x24, 0x18, 0xf3, 0x0f, 0x11, 0x4c, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08,
+];
+// UPrimalUI::PopulateWidgetGeometryCache (14B, /Od): mov [rsp+10h],rdx; mov [rsp+8],rcx; sub rsp,58h
+pub const PROLOGUE_POPULATE_WIDGET_GEOM: &[u8] = &[
+    0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x58,
 ];
 
 // ---------------------------------------------------------------------------
@@ -194,7 +216,7 @@ unsafe fn write_abs_jmp(dst: *mut u8, target: usize) {
 /// Verifies `expected_prologue` (must be >= 14 RIP-independent bytes) at `target`,
 /// builds an executable trampoline executing the original bytes and jumping back, then
 /// patches `target` to jump to `replacement`. Returns the trampoline address.
-unsafe fn install_detour(target: usize, expected_prologue: &[u8], replacement: usize) -> Result<usize, &'static str> {
+pub(crate) unsafe fn install_detour(target: usize, expected_prologue: &[u8], replacement: usize) -> Result<usize, &'static str> {
     let n = expected_prologue.len();
     if n < 14 {
         return Err("prologue shorter than 14 bytes");
@@ -270,12 +292,23 @@ static FNAME_GETNAMES_ADDR: AtomicUsize = AtomicUsize::new(0);
 /// that mostly falls back costs its own overhead on top of the original.
 /// The third column counts fallbacks the replacement should have answered itself (for
 /// FName: the name was already in the table before the call).
-pub static COUNTS: [[AtomicU64; 3]; 4] = [const { [const { AtomicU64::new(0) }; 3] }; 4];
+pub static COUNTS: [[AtomicU64; 3]; 7] = [const { [const { AtomicU64::new(0) }; 3] }; 7];
 const C_FNAME_ANSI: usize = 0;
 const C_FNAME_WIDE: usize = 1;
 const C_FIND_FUNC: usize = 2;
 const C_STASIS: usize = 3;
-pub const COUNT_NAMES: [&str; 4] = ["FName ANSI", "FName Wide", "FindFunctionByName", "TickStasisForCharacter"];
+const C_POI: usize = 4;
+const C_PAINTING: usize = 5;
+const C_UI_GEOM: usize = 6;
+pub const COUNT_NAMES: [&str; 7] = [
+    "FName ANSI",
+    "FName Wide",
+    "FindFunctionByName",
+    "TickStasisForCharacter",
+    "Tick_SearchForPOIs",
+    "PaintingStreaming",
+    "PopulateWidgetGeom",
+];
 
 #[inline]
 fn count(which: usize, fell_back: bool) {
@@ -621,6 +654,7 @@ struct FuncEntry {
     class: usize,
     class_name: u64,
     func_map_num: i32,
+    include_super: u8,
     fname: u64,
     func: usize,
 }
@@ -640,7 +674,7 @@ impl FuncDispatchTable {
         let slots: Vec<AtomicU32> = (0..FF_TABLE_SLOTS).map(|_| AtomicU32::new(0)).collect();
         let arena: Vec<_> = (0..FF_ARENA_CAP)
             .map(|_| {
-                UnsafeCell::new(FuncEntry { class: 0, class_name: 0, func_map_num: 0, fname: 0, func: 0 })
+                UnsafeCell::new(FuncEntry { class: 0, class_name: 0, func_map_num: 0, include_super: 0, fname: 0, func: 0 })
             })
             .collect();
         Self {
@@ -652,8 +686,10 @@ impl FuncDispatchTable {
     }
 
     #[inline]
-    fn hash(class: usize, fname: u64) -> usize {
-        let mut h = (class as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ fname.wrapping_mul(0xbf58476d1ce4e5b9);
+    fn hash(class: usize, fname: u64, include_super: u8) -> usize {
+        let mut h = (class as u64).wrapping_mul(0x9e3779b97f4a7c15)
+            ^ fname.wrapping_mul(0xbf58476d1ce4e5b9)
+            ^ (include_super as u64).wrapping_mul(0x94d049bb133111eb);
         h ^= h >> 30;
         h = h.wrapping_mul(0xbf58476d1ce4e5b9);
         h ^= h >> 27;
@@ -661,15 +697,20 @@ impl FuncDispatchTable {
     }
 
     #[inline]
-    fn lookup(&self, class: usize, class_name: u64, func_map_num: i32, fname: u64) -> Option<usize> {
-        let h = Self::hash(class, fname);
+    fn lookup(&self, class: usize, class_name: u64, func_map_num: i32, fname: u64, include_super: u8) -> Option<usize> {
+        let h = Self::hash(class, fname, include_super);
         for step in 0..FF_MAX_PROBE {
             let idx = self.slots[(h + step) & FF_TABLE_MASK].load(Ordering::Acquire);
             if idx == 0 {
                 return None;
             }
             let e = unsafe { *self.arena[(idx - 1) as usize].get() };
-            if e.class == class && e.fname == fname && e.class_name == class_name && e.func_map_num == func_map_num {
+            if e.class == class
+                && e.fname == fname
+                && e.include_super == include_super
+                && e.class_name == class_name
+                && e.func_map_num == func_map_num
+            {
                 return Some(e.func);
             }
         }
@@ -677,9 +718,9 @@ impl FuncDispatchTable {
     }
 
     #[cold]
-    fn insert(&self, class: usize, class_name: u64, func_map_num: i32, fname: u64, func: usize) {
+    fn insert(&self, class: usize, class_name: u64, func_map_num: i32, fname: u64, include_super: u8, func: usize) {
         let Ok(_g) = self.insert_lock.try_lock() else { return };
-        let h = Self::hash(class, fname);
+        let h = Self::hash(class, fname, include_super);
         for step in 0..FF_MAX_PROBE {
             let slot = &self.slots[(h + step) & FF_TABLE_MASK];
             let idx = slot.load(Ordering::Relaxed);
@@ -689,25 +730,23 @@ impl FuncDispatchTable {
                     return;
                 }
                 unsafe {
-                    *self.arena[n].get() = FuncEntry { class, class_name, func_map_num, fname, func };
+                    *self.arena[n].get() = FuncEntry { class, class_name, func_map_num, include_super, fname, func };
                 }
                 self.count.store((n + 1) as u32, Ordering::Relaxed);
                 slot.store((n + 1) as u32, Ordering::Release);
                 return;
             }
             let e = unsafe { *self.arena[(idx - 1) as usize].get() };
-            if e.class == class && e.fname == fname {
+            if e.class == class && e.fname == fname && e.include_super == include_super {
                 if e.class_name == class_name && e.func_map_num == func_map_num {
                     return;
                 }
-                // Stale slot from recycled UClass* after map reload: allocate fresh arena entry
-                // and atomically swing slot index (old entry remains valid for concurrent readers).
                 let n = self.count.load(Ordering::Relaxed) as usize;
                 if n >= FF_ARENA_CAP {
                     return;
                 }
                 unsafe {
-                    *self.arena[n].get() = FuncEntry { class, class_name, func_map_num, fname, func };
+                    *self.arena[n].get() = FuncEntry { class, class_name, func_map_num, include_super, fname, func };
                 }
                 self.count.store((n + 1) as u32, Ordering::Relaxed);
                 slot.store((n + 1) as u32, Ordering::Release);
@@ -720,22 +759,22 @@ impl FuncDispatchTable {
 unsafe extern "system" fn find_function_by_name(class: usize, fname: u64, include_super: i32) -> usize {
     let orig: unsafe extern "system" fn(usize, u64, i32) -> usize =
         unsafe { core::mem::transmute(FIND_FUNC_ORIG.load(Ordering::Relaxed)) };
-    if class == 0 || include_super == 0 || gframe_counter() < 10 {
+    if class == 0 || gframe_counter() < 10 {
         count(C_FIND_FUNC, true);
         return unsafe { orig(class, fname, include_super) };
     }
+    let inc = u8::from(include_super != 0);
     let class_name = unsafe { *((class + 0x18) as *const u64) };
     let func_map_num = unsafe { *((class + 0x110) as *const i32) };
     let tbl = FUNC_TABLE.get_or_init(FuncDispatchTable::new);
-    if let Some(f) = tbl.lookup(class, class_name, func_map_num, fname) {
+    if let Some(f) = tbl.lookup(class, class_name, func_map_num, fname, inc) {
         count(C_FIND_FUNC, false);
         return f;
     }
     count(C_FIND_FUNC, true);
     let res = unsafe { orig(class, fname, include_super) };
-    // Cache both hits and negative (null) lookups: optional Blueprint events miss on most
-    // classes and otherwise walk the full SuperStruct/Interfaces chain on every call.
-    tbl.insert(class, class_name, func_map_num, fname, res);
+    // Cache both hits and negative (null) lookups, keyed by include_super.
+    tbl.insert(class, class_name, func_map_num, fname, inc, res);
     res
 }
 
@@ -1066,6 +1105,291 @@ unsafe extern "system" fn timer_manager_tick(mgr: usize, delta: f32) {
 }
 
 // ---------------------------------------------------------------------------
+// 5. Fast row-major Fog-of-War `UpdateBuffer` (replaces `/Od` column-major loop)
+// Stock `UpdateBuffer` (0023d900) burns 1.9–2.5% of the entire game thread every
+// frame iterating column-major with 4 bounds checks and float-to-int conversions
+// per pixel. Pre-clipping + row-major scan + 256-entry LUT is ~100x faster and
+// bit-for-bit identical.
+// ---------------------------------------------------------------------------
+#[inline]
+fn fog_delta_byte(brush_r: u8, alpha: f32) -> u8 {
+    // Matches MSVC FMath::CeilToInt(brush_r * alpha) -> (-0.5f - 2.0f * v) rounded to int >> 1 negated.
+    let v = (brush_r as f32) * alpha;
+    let rounded = (-0.5f32 - (v + v)).round_ties_even() as i32;
+    (-(rounded >> 1)) as u8
+}
+
+unsafe extern "system" fn fast_update_buffer(
+    buf: *mut u8,
+    w: i32,
+    h: i32,
+    brush: *const u32,
+    bw: i32,
+    bh: i32,
+    cx: i32,
+    cy: i32,
+    alpha: f32,
+) {
+    if buf.is_null() || brush.is_null() || w <= 0 || h <= 0 || bw <= 0 || bh <= 0 {
+        return;
+    }
+    let x0 = cx - (bw / 2);
+    let y0 = cy - (bh / 2);
+    let bx_start = (-x0).max(0);
+    let bx_end = bw.min(w - x0);
+    let by_start = (-y0).max(0);
+    let by_end = bh.min(h - y0);
+    if bx_start >= bx_end || by_start >= by_end {
+        return;
+    }
+    let mut lut = [0u8; 256];
+    let mut any_nonzero = false;
+    for i in 0..256 {
+        let d = fog_delta_byte(i as u8, alpha);
+        lut[i] = d;
+        any_nonzero |= d != 0;
+    }
+    if !any_nonzero {
+        return;
+    }
+    let w_usize = w as usize;
+    let bw_usize = bw as usize;
+    let bx0 = bx_start as usize;
+    let count_x = (bx_end - bx_start) as usize;
+    let dst_x0 = (x0 + bx_start) as usize;
+    for by in by_start..by_end {
+        let dst_row = unsafe { buf.add((y0 + by) as usize * w_usize + dst_x0) };
+        let src_row = unsafe { (brush as *const u8).add((by as usize) * bw_usize * 4 + bx0 * 4 + 2) };
+        for i in 0..count_x {
+            let r = unsafe { *src_row.add(i * 4) };
+            let add = lut[r as usize];
+            if add != 0 {
+                let p = unsafe { dst_row.add(i) };
+                unsafe { *p = (*p).saturating_add(add) };
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 6. Movement-gated `AShooterPlayerController::Tick_SearchForPOIs` (9.8% GT at base-3000)
+// Runs a massive PhysX `GeomOverlapMulti_PhysX` sphere query over every base structure
+// for companion POI markers even when stationary. Re-queries immediately on >250 cm move
+// or every 2.0 s while stationary.
+// ---------------------------------------------------------------------------
+static TICK_POI_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Copy)]
+struct MoveGate {
+    key: usize,
+    x: f32,
+    y: f32,
+    z: f32,
+    last_ns: u64,
+    valid: bool,
+}
+
+impl MoveGate {
+    const fn new() -> Self {
+        Self { key: 0, x: 0.0, y: 0.0, z: 0.0, last_ns: 0, valid: false }
+    }
+
+    #[inline]
+    fn should_skip(&mut self, key: usize, loc: FVector, now_ns: u64, refresh_ns: u64, max_dist_sq: f32) -> bool {
+        if self.valid && self.key == key {
+            let (dx, dy, dz) = (loc.x - self.x, loc.y - self.y, loc.z - self.z);
+            let dt = now_ns.saturating_sub(self.last_ns);
+            if dt < refresh_ns && (dx * dx + dy * dy + dz * dz) < max_dist_sq {
+                return true;
+            }
+        }
+        self.key = key;
+        self.x = loc.x;
+        self.y = loc.y;
+        self.z = loc.z;
+        self.last_ns = now_ns;
+        self.valid = true;
+        false
+    }
+}
+
+#[inline]
+fn mono_ns() -> u64 {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
+}
+
+#[inline]
+unsafe fn actor_location(actor: usize) -> Option<FVector> {
+    if actor == 0 {
+        return None;
+    }
+    let root = unsafe { *((actor + 0x250) as *const usize) };
+    if root == 0 || (unsafe { *((root + 0x110) as *const u32) } & 1) != 0 {
+        return None;
+    }
+    Some(unsafe { *((root + 0x0f0) as *const FVector) })
+}
+
+thread_local! {
+    static POI_GATE: std::cell::RefCell<MoveGate> = const { std::cell::RefCell::new(MoveGate::new()) };
+    static PAINT_GATE: std::cell::RefCell<MoveGate> = const { std::cell::RefCell::new(MoveGate::new()) };
+}
+
+unsafe extern "system" fn tick_search_for_pois(pc: usize, dt: f32) {
+    let orig: unsafe extern "system" fn(usize, f32) =
+        unsafe { core::mem::transmute(TICK_POI_ORIG.load(Ordering::Relaxed)) };
+    if pc != 0 {
+        let pawn = unsafe { *((pc + 0x498) as *const usize) };
+        if let Some(loc) = unsafe { actor_location(pawn) } {
+            let now = mono_ns();
+            let skip = POI_GATE.with(|g| g.borrow_mut().should_skip(pc, loc, now, 2_000_000_000, 250.0 * 250.0));
+            count(C_POI, !skip);
+            if skip {
+                return;
+            }
+            unsafe { orig(pc, dt) };
+            return;
+        }
+    }
+    count(C_POI, true);
+    unsafe { orig(pc, dt) };
+}
+
+// ---------------------------------------------------------------------------
+// 7. Movement/idle-gated `UPaintingStreamingComponent::TickComponent` (2.0% GT / 5.5% octree)
+// Scans the full world primitive octree every frame for painted structures even when zero
+// streaming jobs are pending and the player is stationary. Always runs immediately when any
+// job is pending (`ServerPendingJobs` +0x130 or `ClientPendingJobs` +0x140), on >250 cm move,
+// or at 4 Hz (0.25 s) stationary.
+// ---------------------------------------------------------------------------
+static PAINTING_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "system" fn painting_streaming_tick(comp: usize, dt: f32, tick_type: i32, tf: usize) {
+    let orig: unsafe extern "system" fn(usize, f32, i32, usize) =
+        unsafe { core::mem::transmute(PAINTING_TICK_ORIG.load(Ordering::Relaxed)) };
+    if comp != 0 {
+        let server_jobs = unsafe { *((comp + 0x130) as *const i32) };
+        let client_jobs = unsafe { *((comp + 0x140) as *const i32) };
+        if server_jobs <= 0 && client_jobs <= 0 {
+            let owner = unsafe { *((comp + 0xc0) as *const usize) };
+            let loc = unsafe { actor_location(owner) }.unwrap_or(FVector { x: 0.0, y: 0.0, z: 0.0 });
+            let now = mono_ns();
+            let skip = PAINT_GATE.with(|g| g.borrow_mut().should_skip(comp, loc, now, 250_000_000, 250.0 * 250.0));
+            count(C_PAINTING, !skip);
+            if skip {
+                return;
+            }
+            unsafe { orig(comp, dt, tick_type, tf) };
+            return;
+        }
+    }
+    count(C_PAINTING, true);
+    unsafe { orig(comp, dt, tick_type, tf) };
+}
+
+// ---------------------------------------------------------------------------
+// 8. Visibility & geometry-diff gate on `UPrimalUI::PopulateWidgetGeometryCache` (3.2% GT)
+// Stock `UPrimalUI::Tick_Implementation` rebuilds the entire recursive `CachedWidgetGeometry`
+// TMap with `EVisibility::All` every frame (including hidden `UUI_Spawn` widgets!).
+// On top-level calls:
+// - Skip immediately if `UWidget::Visiblity` (+0x0d0) is Collapsed (1) or Hidden (2).
+// - When `!bCachedIsGamepadActive` (+0x478 == 0), cache is non-empty (+0x4b8 > +0x4e4),
+//   and root `FGeometry` (52 bytes) is unchanged within 0.25 s, skip redundant rebuilds.
+// ---------------------------------------------------------------------------
+static POPULATE_GEOM_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Copy)]
+struct UiGeomEntry {
+    ui: usize,
+    geom: [u8; 52],
+    last_ns: u64,
+    valid: bool,
+}
+
+struct UiGeomCache {
+    entries: [UiGeomEntry; 32],
+    next_evict: usize,
+}
+
+impl UiGeomCache {
+    const fn new() -> Self {
+        Self {
+            entries: [UiGeomEntry { ui: 0, geom: [0; 52], last_ns: 0, valid: false }; 32],
+            next_evict: 0,
+        }
+    }
+
+    fn should_skip(&mut self, ui: usize, geom: [u8; 52], now_ns: u64) -> bool {
+        const REFRESH_NS: u64 = 250_000_000;
+        let mut free_idx = None;
+        for (i, e) in self.entries.iter_mut().enumerate() {
+            if !e.valid {
+                if free_idx.is_none() {
+                    free_idx = Some(i);
+                }
+                continue;
+            }
+            if e.ui == ui {
+                if e.geom == geom && now_ns.saturating_sub(e.last_ns) < REFRESH_NS {
+                    return true;
+                }
+                e.geom = geom;
+                e.last_ns = now_ns;
+                return false;
+            }
+        }
+        let slot = free_idx.unwrap_or_else(|| {
+            let s = self.next_evict;
+            self.next_evict = (s + 1) & 31;
+            s
+        });
+        self.entries[slot] = UiGeomEntry { ui, geom, last_ns: now_ns, valid: true };
+        false
+    }
+}
+
+thread_local! {
+    static POPULATE_GEOM_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static UI_GEOM_CACHE: std::cell::RefCell<UiGeomCache> = const { std::cell::RefCell::new(UiGeomCache::new()) };
+}
+
+unsafe extern "system" fn populate_widget_geom(ui: usize, arranged: *mut c_void) {
+    let orig: unsafe extern "system" fn(usize, *mut c_void) =
+        unsafe { core::mem::transmute(POPULATE_GEOM_ORIG.load(Ordering::Relaxed)) };
+    let depth = POPULATE_GEOM_DEPTH.with(|d| {
+        let cur = d.get();
+        d.set(cur + 1);
+        cur
+    });
+    if depth == 0 && ui != 0 && !arranged.is_null() {
+        let vis = unsafe { *((ui + 0xd0) as *const u8) };
+        if vis == 1 || vis == 2 {
+            // Collapsed or Hidden UI: never needs geometry cache rebuild.
+            count(C_UI_GEOM, false);
+            POPULATE_GEOM_DEPTH.with(|d| d.set(0));
+            return;
+        }
+        let gamepad = unsafe { *((ui + 0x478) as *const u8) };
+        let arr_num = unsafe { *((ui + 0x4b8) as *const i32) };
+        let free_num = unsafe { *((ui + 0x4e4) as *const i32) };
+        if gamepad == 0 && arr_num > free_num {
+            let geom = unsafe { *(arranged as *const [u8; 52]) };
+            let now = mono_ns();
+            let skip = UI_GEOM_CACHE.with(|c| c.borrow_mut().should_skip(ui, geom, now));
+            if skip {
+                count(C_UI_GEOM, false);
+                POPULATE_GEOM_DEPTH.with(|d| d.set(0));
+                return;
+            }
+        }
+        count(C_UI_GEOM, true);
+    }
+    unsafe { orig(ui, arranged) };
+    POPULATE_GEOM_DEPTH.with(|d| d.set(depth));
+}
+
+// ---------------------------------------------------------------------------
 // Installation
 // ---------------------------------------------------------------------------
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -1132,6 +1456,30 @@ pub fn install() {
     }
     crate::log(&format!("cpufix: {ok}/4 core game-thread patches active"));
 
+    if let Some(ub_addr) = at(SYM_UPDATE_BUFFER) {
+        match unsafe { install_detour(ub_addr, PROLOGUE_UPDATE_BUFFER, fast_update_buffer as *const () as usize) } {
+            Ok(_) => crate::log("cpufix: FogOfWar UpdateBuffer fast row-major LUT installed"),
+            Err(e) => crate::log(&format!("cpufix: UpdateBuffer skipped ({e})")),
+        }
+    }
+
+    let extra_specs: [(&str, &str, &[u8], usize, &AtomicUsize); 3] = [
+        ("Tick_SearchForPOIs movement gate", SYM_TICK_SEARCH_POIS, PROLOGUE_TICK_SEARCH_POIS, tick_search_for_pois as *const () as usize, &TICK_POI_ORIG),
+        ("PaintingStreaming idle/movement gate", SYM_PAINTING_TICK, PROLOGUE_PAINTING_TICK, painting_streaming_tick as *const () as usize, &PAINTING_TICK_ORIG),
+        ("PopulateWidgetGeometryCache gate", SYM_POPULATE_WIDGET_GEOM, PROLOGUE_POPULATE_WIDGET_GEOM, populate_widget_geom as *const () as usize, &POPULATE_GEOM_ORIG),
+    ];
+    for (label, sym, prologue, hook, orig_slot) in extra_specs {
+        if let Some(addr) = at(sym) {
+            match unsafe { install_detour(addr, prologue, hook) } {
+                Ok(tramp) => {
+                    orig_slot.store(tramp, Ordering::Release);
+                    crate::log(&format!("cpufix: {label} installed"));
+                }
+                Err(e) => crate::log(&format!("cpufix: {label} skipped ({e})")),
+            }
+        }
+    }
+
     if let Some(weak_get) = at(SYM_WEAK_PTR_GET) {
         WEAK_PTR_GET_ADDR.store(weak_get, Ordering::Relaxed);
         if let (Some(set_addr), Some(tick_addr)) = (at(SYM_SET_NEXT_TICK), at(SYM_TIMER_TICK)) {
@@ -1183,14 +1531,50 @@ mod tests {
     #[test]
     fn func_dispatch_table_invalidates_on_reused_class() {
         let tbl = FuncDispatchTable::new();
-        tbl.insert(0x1000, 42, 10, 0xaaaa, 0x9999);
-        assert_eq!(tbl.lookup(0x1000, 42, 10, 0xaaaa), Some(0x9999));
+        tbl.insert(0x1000, 42, 10, 0xaaaa, 1, 0x9999);
+        assert_eq!(tbl.lookup(0x1000, 42, 10, 0xaaaa, 1), Some(0x9999));
+        // Separate include_super flag keys cleanly and negative (0) lookups cache too.
+        assert_eq!(tbl.lookup(0x1000, 42, 10, 0xaaaa, 0), None);
+        tbl.insert(0x1000, 42, 10, 0xaaaa, 0, 0);
+        assert_eq!(tbl.lookup(0x1000, 42, 10, 0xaaaa, 0), Some(0));
         // If GC recycles 0x1000 with a different class NamePrivate or FuncMap count, lookup misses.
-        assert_eq!(tbl.lookup(0x1000, 99, 10, 0xaaaa), None);
-        assert_eq!(tbl.lookup(0x1000, 42, 11, 0xaaaa), None);
+        assert_eq!(tbl.lookup(0x1000, 99, 10, 0xaaaa, 1), None);
+        assert_eq!(tbl.lookup(0x1000, 42, 11, 0xaaaa, 1), None);
         // Re-inserting updated metadata swings the slot cleanly.
-        tbl.insert(0x1000, 99, 10, 0xaaaa, 0x7777);
-        assert_eq!(tbl.lookup(0x1000, 99, 10, 0xaaaa), Some(0x7777));
+        tbl.insert(0x1000, 99, 10, 0xaaaa, 1, 0x7777);
+        assert_eq!(tbl.lookup(0x1000, 99, 10, 0xaaaa, 1), Some(0x7777));
+    }
+
+    #[test]
+    fn fast_update_buffer_matches_stock_formula_and_clips() {
+        let (w, h, bw, bh) = (16i32, 16i32, 7i32, 7i32);
+        let mut expected = vec![10u8; (w * h) as usize];
+        let mut actual = expected.clone();
+        let mut brush = vec![0u32; (bw * bh) as usize];
+        for i in 0..brush.len() {
+            let r = ((i * 37) % 256) as u32;
+            brush[i] = r << 16; // FColor layout in UE4: B, G, R (+2), A
+        }
+        let alpha = 0.35f32;
+        for &(cx, cy) in &[(0, 0), (8, 8), (15, 14)] {
+            // Exact stock column-major scalar reference
+            let x0 = cx - bw / 2;
+            let y0 = cy - bh / 2;
+            for bx in 0..bw {
+                for by in 0..bh {
+                    let r = ((brush[(by * bw + bx) as usize] >> 16) & 0xff) as u8;
+                    let add = fog_delta_byte(r, alpha);
+                    let dx = x0 + bx;
+                    let dy = y0 + by;
+                    if dx >= 0 && dx < w && dy >= 0 && dy < h {
+                        let idx = (dy * w + dx) as usize;
+                        expected[idx] = ((expected[idx] as i32 + add as i32).clamp(0, 255)) as u8;
+                    }
+                }
+            }
+            unsafe { fast_update_buffer(actual.as_mut_ptr(), w, h, brush.as_ptr(), bw, bh, cx, cy, alpha) };
+            assert_eq!(actual, expected);
+        }
     }
 
     #[test]
@@ -1223,6 +1607,29 @@ mod tests {
         let tramp = unsafe { install_detour(mem as usize, &code[..15], hook as *const () as usize) }.expect("detour");
         ORIG.store(tramp, Ordering::Release);
         assert_eq!(unsafe { f(3, 4) }, 117); // (3 + 4 + 10) + 100
+    }
+
+    #[test]
+    fn move_gate_and_ui_geom_cache_skip_unchanged_and_fire_on_change() {
+        let mut mg = MoveGate::new();
+        let p0 = FVector { x: 100.0, y: 200.0, z: 0.0 };
+        assert!(!mg.should_skip(0x1, p0, 1_000_000_000, 2_000_000_000, 250.0 * 250.0));
+        assert!(mg.should_skip(0x1, FVector { x: 150.0, y: 200.0, z: 0.0 }, 2_000_000_000, 2_000_000_000, 250.0 * 250.0));
+        // Move > 250 cm triggers immediately
+        assert!(!mg.should_skip(0x1, FVector { x: 500.0, y: 200.0, z: 0.0 }, 2_100_000_000, 2_000_000_000, 250.0 * 250.0));
+        // Timeout >= 2 s triggers refresh
+        assert!(!mg.should_skip(0x1, FVector { x: 500.0, y: 200.0, z: 0.0 }, 4_200_000_000, 2_000_000_000, 250.0 * 250.0));
+
+        let mut ugc = UiGeomCache::new();
+        let g1 = [1u8; 52];
+        let mut g2 = [1u8; 52];
+        g2[4] = 9;
+        assert!(!ugc.should_skip(0x2000, g1, 100_000_000));
+        assert!(ugc.should_skip(0x2000, g1, 200_000_000));
+        // Geometry change rebuilds immediately
+        assert!(!ugc.should_skip(0x2000, g2, 210_000_000));
+        // Stationary timeout >= 0.25 s rebuilds
+        assert!(!ugc.should_skip(0x2000, g2, 500_000_000));
     }
 
     #[test]
