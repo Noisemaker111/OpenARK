@@ -108,7 +108,8 @@ pub fn install(d: Swapped, c: Swapped) {
         .enumerate()
     {
         ORIGINAL[i].set(sw.original).ok();
-        sw.table.copy_from_slice(wrappers);
+        // A table may be shorter than the D3D11 one the wrappers come from (the null renderer's).
+        sw.table.copy_from_slice(&wrappers[..sw.table.len()]);
     }
 }
 
@@ -295,7 +296,17 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
         out += &format!("{name}  {:.1}  {:.1}\n", per_frame(*calls), per_frame(*ns) / 1e3);
     }
     let fields = vec![
-        ("renderer", if crate::vulkan::requested() { "vulkan" } else { "d3d11" }.to_string()),
+        (
+            "renderer",
+            if crate::headless::requested() {
+                "null"
+            } else if crate::vulkan::requested() {
+                "vulkan"
+            } else {
+                "d3d11"
+            }
+            .to_string(),
+        ),
         ("frames", frames.to_string()),
         ("fps_median", format!("{:.1}", 1000.0 / pct(0.5).max(1) as f64)),
         ("ms_p50", pct(0.5).to_string()),

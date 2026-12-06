@@ -19,7 +19,9 @@ mod cpufix;
 mod game {
     include!(concat!(env!("OUT_DIR"), "/game.rs"));
 }
+mod headless;
 mod hooks;
+mod rhi_init;
 mod rhi_table;
 mod sampler;
 #[allow(dead_code, non_snake_case, clippy::all)]
@@ -209,7 +211,9 @@ static VULKAN: OnceLock<()> = OnceLock::new();
 #[unsafe(no_mangle)]
 pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
     if reason == windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH {
-        if vulkan::requested() && in_shootergame() {
+        if headless::requested() {
+            headless::install();
+        } else if vulkan::requested() && in_shootergame() {
             VULKAN.set(()).ok();
             vulkan::install();
         }

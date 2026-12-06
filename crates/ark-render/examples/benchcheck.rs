@@ -16,6 +16,17 @@ mod game {
 #[allow(dead_code)]
 #[path = "../src/bench_script.rs"]
 mod bench_script;
+#[path = "../src/rhi_init.rs"]
+mod rhi_init;
+
+/// Slot counts of the two renderer tables, as generated from the PDB for the DLL's
+/// wrappers (`dynamic_rhi` first, then `command_context`).
+fn rhi_slots() -> Vec<usize> {
+    include_str!(concat!(env!("OUT_DIR"), "/rhi.rs"))
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("pub const SLOTS: usize = ")?.trim_end_matches(';').parse().ok())
+        .collect()
+}
 
 /// What `bench::install` and `bench::start_sampler` resolve by name.
 const NEEDED: [&str; 10] = [
@@ -167,6 +178,28 @@ fn main() {
             check(
                 cmissing.is_empty(),
                 format!("{stem}: {} of {} cpufix symbols {cmissing:?}", CLIENT_CPUFIX_NEEDED.len() - cmissing.len(), CLIENT_CPUFIX_NEEDED.len()),
+            );
+            // `-arkheadless`: the branch it patches, and the null renderer's tables it wraps
+            // are as long as the D3D11 ones the wrappers were generated from.
+            let at = |n: &str| img.by_name.get(n).copied();
+            let branch = (|| {
+                let rhi_init = at("?RHIInit@@YAX_N@Z")?;
+                let code = img.bytes_at("?RHIInit@@YAX_N@Z", 0x60)?;
+                rhi_init::find_null_branch(&code, rhi_init, at("?GIsConsoleServer@@3_NA")?, at("?InitNullRHI@@YAXXZ")?)
+            })();
+            check(branch.is_some(), format!("{stem}: headless RHIInit null-renderer branch at {branch:x?}"));
+            // Where each null table ends. FDynamicRHI's is cut where the command-context
+            // table starts (as `headless::install` does), and must not be longer than the
+            // generated wrappers; the command-context one is followed by another class's
+            // table, which opens with its deleting destructor (`??_G`/`??_E`).
+            let (dyn_vt, ctx_vt) = ("??_7FNullDynamicRHI@@6BFDynamicRHI@@@", "??_7FNullDynamicRHI@@6BIRHICommandContext@@@");
+            let slots = rhi_slots();
+            let dyn_len = at(dyn_vt).zip(at(ctx_vt)).map_or(0, |(d, c)| ((c - d) / 8) as usize);
+            check(dyn_len > 0 && dyn_len <= slots[0], format!("{stem}: {} wraps {dyn_len} of {} generated slots", short(dyn_vt), slots[0]));
+            let next = img.slot(ctx_vt, slots[1]).unwrap_or_default();
+            check(
+                next.starts_with("??_G") || next.starts_with("??_E"),
+                format!("{stem}: {} wraps {} slots (next table opens with {})", short(ctx_vt), slots[1], short(&next)),
             );
             for (sym, want) in CLIENT_CPUFIX_PROLOGUES {
                 let got = img.bytes_at(sym, want.len());

@@ -9,6 +9,12 @@ prints one row per recorded stretch.
   tools\bench\run.ps1 tames -Extra "-usehyperthreading"
   tools\bench\run.ps1 server-idle -Server               # dedicated server, nobody connected
   tools\bench\run.ps1 server-idle -Server -Extra "-nitradotest2"
+  tools\bench\run.ps1 base -Renderer headless          # client on the null renderer: no GPU, idle priority
+
+-Renderer headless runs the whole client (game, animation, every draw the renderer
+issues) with GPU calls going to Unreal's null renderer (-arkheadless), at idle priority,
+so it can run while the GPU is busy. It reports CPU per frame per thread (gt_cpu_ms,
+rt_cpu_ms) and the frame rate the CPU alone allows (cpu_fps); GPU time needs a real run.
 
 The server runs private (random server password), with RCON on for the script's admin
 commands (random admin password), and saves into its own folder (-AltSaveDirectoryName=
@@ -18,7 +24,7 @@ Refuses to start while another game is running or ARK is already open, unless -F
 #>
 param(
     [string]$Script = "spawn-point",
-    [ValidateSet("both", "d3d11", "vulkan")][string]$Renderer = "both",
+    [ValidateSet("both", "d3d11", "vulkan", "headless")][string]$Renderer = "both",
     [switch]$Server,
     [string]$Map = "TheIsland",
     [string]$Extra = "",
@@ -37,8 +43,9 @@ if (-not $Force) {
     if (Get-Process ShooterGame, ShooterGameServer -ErrorAction SilentlyContinue) { throw "ARK or its server is already running" }
     $busy = Get-Process | Where-Object { $_.ProcessName -match '-Win64-Shipping$|^Subnautica|^ROB' }
     if ($busy) { throw "another game is running: $($busy.ProcessName -join ', ') (use -Force to run anyway)" }
-    $util = & nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>$null
-    if ($util -and [int]$util -gt 20) { throw "GPU is $util% busy (use -Force to run anyway)" }}
+    $util = if ($Renderer -eq "headless") { $null } else { & nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>$null }
+    if ($util -and [int]$util -gt 20) { throw "GPU is $util% busy (use -Force to run anyway)" }
+}
 if (-not $Server -and -not (Get-Process steam -ErrorAction SilentlyContinue)) { Write-Warning "Steam is not running; ARK needs it to start" }
 
 if (-not $NoBuild) {
@@ -70,10 +77,14 @@ try {
             # The engine's Vulkan renderer builds each pipeline the first time it draws
             # with it and keeps them in Saved/ on exit with this switch, so the second
             # Vulkan run is the one without first-use stalls.
-            $launch = "$Map`?listen -arkbench -nosplash -NoBattlEye $(if ($r -eq 'vulkan') { '-vulkan -savevulkanpsocacheonexit' }) $Extra".Trim()
+            $mode = switch ($r) { "vulkan" { "-vulkan -savevulkanpsocacheonexit" } "headless" { "-arkheadless" } default { "" } }
+            $launch = "$Map`?listen -arkbench -nosplash -NoBattlEye $mode $Extra".Trim()
         }
         Write-Host "[$r] $exe $($launch -replace 'Password=\w+', 'Password=***')"
         $p = Start-Process (Join-Path $bin $exe) -ArgumentList $launch -WorkingDirectory $bin -PassThru
+        # Headless numbers are CPU time per thread, which priority doesn't change, so it
+        # never takes CPU from whatever else the PC is doing.
+        if ($r -eq "headless") { $p.PriorityClass = "Idle" }
         $log = Join-Path $bin "ark-render.log"
         $shown = 0
         while (-not $p.WaitForExit(30000)) {
@@ -109,6 +120,8 @@ if (-not $rows) {
     Write-Warning "no measurements; see ark-render.log in $outRoot"
 } elseif ($Server) {
     $rows | Format-Table name, tick_hz, tick_ms_mean, tick_ms_p99, tick_ms_max, cpu_cores, ram_mb, private_mb -AutoSize
+} elseif ($Renderer -eq "headless") {
+    $rows | Format-Table name, renderer, cpu_fps, gt_cpu_ms, rt_cpu_ms, draws, tick_hz, cpu_cores, ram_mb -AutoSize
 } else {
     $rows | Format-Table name, renderer, fps_median, ms_p95, ms_p99, game_ms, render_ms, gpu_ms, draws, inst_batches, draws_saved, cpu_cores -AutoSize
 }

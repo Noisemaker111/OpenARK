@@ -19,6 +19,13 @@ script quits the game (or after `-TimeoutMinutes`, default 20), the results, log
 the engine's own log are copied to `target\bench\<time>-<script>\<run>\`, the DLL and
 script are removed from the game folder, and a table of results is printed.
 
+`-Renderer headless` runs the client on Unreal's own null renderer (`-arkheadless`, see
+`src/headless.rs`): the whole game, animation and every draw the renderer issues still
+run, but no GPU call reaches a GPU, and the game runs at idle priority. Use it whenever
+the GPU is busy (local model work) to measure game-thread and render-thread changes;
+its `cpu_fps` is the frame rate the CPU allows. GPU time and driver cost per draw still
+need a real D3D11 or Vulkan run.
+
 The client's first run on a fresh install stops at character creation (`waiting on step
 N: WaitPawn` in the log): create a character once and later runs go straight in. The
 first Vulkan run builds the engine's pipeline cache; compare the second.
@@ -58,8 +65,10 @@ of `key=value` pairs that `run.ps1` turns into the table.
 | `tick_hz` | Engine ticks per second. |
 | `tick_ms_mean`, `tick_ms_p50`, `tick_ms_p99`, `tick_ms_max` | Work per tick: time inside `UGameEngine::Tick` (the engine's frame-rate sleep is outside it). On the server this is the simulation cost. |
 | `cpu_cores` | CPU time of the whole process (all threads) per second of wall time. |
+| `gt_cpu_ms`, `rt_cpu_ms` | CPU time the game thread and the render thread used per engine tick (from the OS, so priority and other load don't change it). |
+| `cpu_fps` | `1000 / max(gt_cpu_ms, rt_cpu_ms)`: the frame rate the CPU allows. With `-Renderer headless` this is the number to compare. |
 | `ram_mb`, `private_mb` | Working set and committed private memory at the end. |
-| `renderer` | `d3d11` or `vulkan` (client only, as are the fields below). |
+| `renderer` | `d3d11`, `vulkan` or `null` (headless) (client only, as are the fields below). |
 | `fps_median`, `ms_p50`, `ms_p95`, `ms_p99` | Frame time from frame to frame at the renderer. |
 | `game_ms`, `render_ms`, `gpu_ms` | The engine's own `stat unit` numbers, averaged; the block also says how often each was the slowest. |
 | `draws` | Draw calls per frame. |
