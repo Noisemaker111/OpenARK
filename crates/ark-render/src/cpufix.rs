@@ -1677,7 +1677,7 @@ struct TArrayOverlap {
     max: i32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct HudOverlapKey {
     world: usize,
     radius_bits: u32,
@@ -1688,7 +1688,6 @@ struct HudOverlapKey {
 }
 
 struct HudOverlapEntry {
-    key: HudOverlapKey,
     x: f32,
     y: f32,
     z: f32,
@@ -1704,7 +1703,8 @@ static FMEM_FREE_ADDR: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     static IN_DRAW_UI_HUD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-    static HUD_OVERLAP_CACHE: std::cell::RefCell<Vec<HudOverlapEntry>> = const { std::cell::RefCell::new(Vec::new()) };
+    static HUD_OVERLAP_CACHE: std::cell::RefCell<std::collections::HashMap<HudOverlapKey, HudOverlapEntry>> =
+        std::cell::RefCell::new(std::collections::HashMap::with_capacity(64));
 }
 
 unsafe extern "system" fn draw_ui_hud(hud: usize, canvas: usize) {
@@ -1777,13 +1777,13 @@ unsafe extern "system" fn overlapping_actors_hook(
         trace_complex,
     };
     let now = mono_ns();
-    const REFRESH_NS: u64 = 100_000_000; // 10 Hz stationary refresh for HUD labels
+    const REFRESH_NS: u64 = 250_000_000; // 4 Hz stationary refresh for floating HUD labels / mate boost
     const MAX_DIST_SQ: f32 = 50.0 * 50.0;
 
     let hit = HUD_OVERLAP_CACHE.with(|cache| {
         let cache = cache.borrow();
-        for e in cache.iter() {
-            if e.key == key && now.saturating_sub(e.last_ns) < REFRESH_NS {
+        if let Some(e) = cache.get(&key) {
+            if now.saturating_sub(e.last_ns) < REFRESH_NS {
                 let (dx, dy, dz) = (pos.x - e.x, pos.y - e.y, pos.z - e.z);
                 if dx * dx + dy * dy + dz * dz < MAX_DIST_SQ {
                     if unsafe { write_overlap_array(out, &e.results) } {
@@ -1810,7 +1810,7 @@ unsafe extern "system" fn overlapping_actors_hook(
     };
     HUD_OVERLAP_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(e) = cache.iter_mut().find(|e| e.key == key) {
+        if let Some(e) = cache.get_mut(&key) {
             e.x = pos.x;
             e.y = pos.y;
             e.z = pos.z;
@@ -1819,18 +1819,20 @@ unsafe extern "system" fn overlapping_actors_hook(
             e.results.clear();
             e.results.extend_from_slice(slice);
         } else {
-            if cache.len() >= 16 {
-                cache.remove(0);
+            if cache.len() >= 512 {
+                cache.clear();
             }
-            cache.push(HudOverlapEntry {
+            cache.insert(
                 key,
-                x: pos.x,
-                y: pos.y,
-                z: pos.z,
-                last_ns: now,
-                ret,
-                results: slice.to_vec(),
-            });
+                HudOverlapEntry {
+                    x: pos.x,
+                    y: pos.y,
+                    z: pos.z,
+                    last_ns: now,
+                    ret,
+                    results: slice.to_vec(),
+                },
+            );
         }
     });
     ret
@@ -2398,8 +2400,9 @@ unsafe extern "system" fn phys_asset_calc_aabb_hook(
         return unsafe { orig(asset, out_box, skel) };
     }
 
-    // MasterPoseComponent (`+0xA8 & 1`) or missing SkeletalMesh/SpaceBases -> original.
-    if (unsafe { *skel.add(0xA8) } & 1) != 0 {
+    // MasterPoseComponent (`TWeakObjectPtr` at +0x6C0: ObjectIndex >= 0 when set) or missing
+    // SkeletalMesh/SpaceBases -> original.
+    if unsafe { *(skel.add(0x6C0) as *const i32) } >= 0 {
         count(C_PHYS_CALC_AABB, true);
         return unsafe { orig(asset, out_box, skel) };
     }

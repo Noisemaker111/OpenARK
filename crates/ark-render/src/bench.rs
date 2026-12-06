@@ -220,6 +220,9 @@ struct Recording {
     cpu_100ns: u64,
     /// CPU time of the game thread and the render thread at the start, in 100 ns units.
     thread_cpu: [u64; 2],
+    /// Exact CPU clock cycles executed by game thread and render thread (QueryThreadCycleTime;
+    /// pauses during OS preemption and is completely invariant to GPU load).
+    thread_cycles: [u64; 2],
 }
 
 struct Run {
@@ -632,6 +635,30 @@ fn thread_cpu(id: u32) -> u64 {
     v(k) + v(u)
 }
 
+/// Exact CPU clock cycles executed by one thread (QueryThreadCycleTime).
+/// Pauses whenever Windows preempts the thread and is unaffected by GPU load or CPU sharing.
+fn thread_cycles(id: u32) -> u64 {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::Threading::{OpenThread, THREAD_QUERY_LIMITED_INFORMATION};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn QueryThreadCycleTime(thread_handle: HANDLE, cycle_time: *mut u64) -> i32;
+    }
+    if id == 0 {
+        return 0;
+    }
+    let h = unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, id) };
+    if h.is_null() {
+        return 0;
+    }
+    let mut cycles = 0u64;
+    unsafe {
+        QueryThreadCycleTime(h, &mut cycles);
+        CloseHandle(h);
+    }
+    cycles
+}
+
 /// The game thread (the one running the script) and the render thread.
 fn thread_ids() -> [u32; 2] {
     let render = crate::symbols()
@@ -661,6 +688,7 @@ fn begin(r: &Run, name: &str) -> Recording {
         started: Instant::now(),
         cpu_100ns: process_cpu(),
         thread_cpu: thread_ids().map(thread_cpu),
+        thread_cycles: thread_ids().map(thread_cycles),
     }
 }
 
@@ -675,11 +703,16 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
     let mean = ticks.iter().map(|&t| t as f64).sum::<f64>() / ticks.len().max(1) as f64 / 1000.0;
     let exe = if e.exe == Exe::Server { "server" } else { "client" };
     let now_cpu = thread_ids().map(thread_cpu);
+    let now_cycles = thread_ids().map(thread_cycles);
+    let n_ticks = ticks.len().max(1) as f64;
     let per_tick_ms: [f64; 2] =
-        std::array::from_fn(|i| now_cpu[i].saturating_sub(rec.thread_cpu[i]) as f64 / 1e4 / ticks.len().max(1) as f64);
+        std::array::from_fn(|i| now_cpu[i].saturating_sub(rec.thread_cpu[i]) as f64 / 1e4 / n_ticks);
+    let per_tick_mcycles: [f64; 2] =
+        std::array::from_fn(|i| now_cycles[i].saturating_sub(rec.thread_cycles[i]) as f64 / 1e6 / n_ticks);
     let mut text = format!(
         "== {} ({exe})\n{} engine ticks over {secs:.0} s: {:.1} ticks per second\n\
          work per tick: mean {mean:.2} ms, median {:.2} ms, 95th {:.2} ms, 99th {:.2} ms, max {:.1} ms\n\
+         thread cycles/tick (GPU & preemption immune): game {:.2} Mcyc, render {:.2} Mcyc\n\
          process: {cores:.2} CPU cores on average, working set {ws:.0} MB, private {private:.0} MB\n",
         rec.name,
         ticks.len(),
@@ -688,6 +721,8 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
         pct(0.95),
         pct(0.99),
         pct(1.0),
+        per_tick_mcycles[0],
+        per_tick_mcycles[1],
     );
     let mut fields: Vec<(&str, String)> = vec![
         ("exe", exe.into()),
@@ -703,6 +738,8 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
         // keeps up, and the only frame cost a `-arkheadless` run can measure.
         ("gt_cpu_ms", format!("{:.2}", per_tick_ms[0])),
         ("rt_cpu_ms", format!("{:.2}", per_tick_ms[1])),
+        ("gt_mcycles", format!("{:.2}", per_tick_mcycles[0])),
+        ("rt_mcycles", format!("{:.2}", per_tick_mcycles[1])),
         ("cpu_fps", format!("{:.0}", 1000.0 / per_tick_ms[0].max(per_tick_ms[1]).max(1e-3))),
         ("headless", crate::headless::requested().to_string()),
         // `false` on a client that joined a server: it ran none of the server's game.
@@ -765,6 +802,31 @@ fn any_controller(e: &Engine) -> Option<*mut c_void> {
     }
     let pc = unsafe { (e.get_pc)(world, 0) };
     (!pc.is_null()).then_some(pc)
+}
+
+fn close_lingering_spawn_ui(e: &Engine, pc: *mut c_void) {
+    // Calling ServerRequestRespawnAtPoint directly bypasses UUI_Spawn's button handler,
+    // leaving UUI_Spawn and its 3D PreviewCharacter USceneCaptureComponent2D open in the
+    // background (~5.9% GT + ~26% active RT). Close it cleanly once the player has a body.
+    if let (Some(get_vc), Some(get_ui), Some(cls_fn), Some(rem)) =
+        (e.get_viewport_client, e.get_ui_scene, e.ui_spawn_class, e.ui_spawn_remove)
+    {
+        unsafe {
+            let world = *(e.world as *const *mut c_void);
+            let vc = get_vc(world);
+            let cls = cls_fn();
+            if !vc.is_null() && !cls.is_null() {
+                let mut ui = get_ui(vc, cls, std::ptr::null_mut());
+                if ui.is_null() && !pc.is_null() {
+                    ui = get_ui(vc, cls, pc);
+                }
+                if !ui.is_null() {
+                    rem(ui);
+                    crate::log("bench: closed lingering UUI_Spawn");
+                }
+            }
+        }
+    }
 }
 
 fn pawn(pc: *mut c_void) -> bool {
@@ -1028,25 +1090,7 @@ fn step(e: &Engine, r: &mut Run) {
                 Step::WaitPawn => pc.is_some_and(pawn),
                 Step::Spawn => match (pc, e.respawn) {
                     (Some(pc), _) if pawn(pc) => {
-                        // Calling ServerRequestRespawnAtPoint directly bypasses UUI_Spawn's
-                        // button handler, leaving UUI_Spawn and its 3D PreviewCharacter
-                        // USceneCaptureComponent2D open in the background (~5.4% GT + ~17% RT).
-                        // Close it cleanly so benchmarks measure real gameplay.
-                        if let (Some(get_vc), Some(get_ui), Some(cls_fn), Some(rem)) =
-                            (e.get_viewport_client, e.get_ui_scene, e.ui_spawn_class, e.ui_spawn_remove)
-                        {
-                            unsafe {
-                                let vc = get_vc(std::ptr::null_mut());
-                                let cls = cls_fn();
-                                if !vc.is_null() && !cls.is_null() {
-                                    let ui = get_ui(vc, cls, std::ptr::null_mut());
-                                    if !ui.is_null() {
-                                        rem(ui);
-                                        crate::log("bench: closed lingering UUI_Spawn after spawn");
-                                    }
-                                }
-                            }
-                        }
+                        close_lingering_spawn_ui(e, pc);
                         true
                     }
                     (Some(pc), Some(respawn)) => {
@@ -1151,6 +1195,11 @@ fn step(e: &Engine, r: &mut Run) {
                     true
                 }
                 Step::Begin(name) => {
+                    if let Some(p) = pc {
+                        if pawn(p) {
+                            close_lingering_spawn_ui(e, p);
+                        }
+                    }
                     r.recording = Some(begin(r, name));
                     true
                 }

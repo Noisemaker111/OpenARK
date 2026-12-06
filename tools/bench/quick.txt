@@ -1,0 +1,23 @@
+# Fast gaming-safe all-in-one client benchmark: one map load, 10s windows for empty world,
+# 3,000-piece metal base, and 300 parked tames. Run with:
+#   tools\bench\run.ps1 quick -Renderer headless
+spawn
+cmd cheat God
+cmd cheat SetTimeOfDay 12:00
+cmd cheat SetPlayerPos -113927 234913 -14342
+look 0 -35
+cmd cheat DestroyWildDinos
+wait 20
+measure empty 10
+cmd cheat SpawnActorSpread "Blueprint'/Game/PrimalEarth/Structures/Metal/Floor_Metal.Floor_Metal'" 3000 0 0 1500 4500
+cmd cheat SpawnActorSpread "Blueprint'/Game/PrimalEarth/Structures/Metal/Wall_Metal.Wall_Metal'" 3000 0 0 1500 4500
+wait 5
+measure base-3000 10
+cmd cheat DestroyStructures
+wait 3
+cmd cheat SpawnActorSpreadTamed "Blueprint'/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP'" 2500 0 0 240 4000
+cmd cheat SpawnActorSpreadTamed "Blueprint'/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP'" 2500 0 0 60 5500
+wait 12
+measure tames-300 10
+cmd cheat DestroyAllTames
+quit

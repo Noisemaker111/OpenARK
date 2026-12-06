@@ -197,12 +197,14 @@ struct FPrimitiveBounds {
 }
 const _: () = assert!(std::mem::size_of::<FPrimitiveBounds>() == 36);
 
-#[repr(C)]
+#[repr(C, align(16))]
 #[derive(Clone, Copy)]
 struct TFunctionRef {
     callable: unsafe extern "C" fn(*mut c_void, *const i32),
     obj: *mut c_void,
 }
+const _: () = assert!(std::mem::size_of::<TFunctionRef>() == 16);
+const _: () = assert!(std::mem::align_of::<TFunctionRef>() == 16);
 
 type GetScalabilityFn = unsafe extern "C" fn() -> *const u8;
 type ParallelForFn = unsafe extern "C" fn(i32, *const TFunctionRef, u8);

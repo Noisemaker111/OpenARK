@@ -24,11 +24,14 @@ script are removed from the game folder, and a table of results is printed.
 
 `-Renderer headless` runs the client on Unreal's own null renderer (`-arkheadless`, see
 `src/headless.rs`): the whole game, animation and every draw the renderer issues still
-run, but no GPU call reaches a GPU, and the game runs at idle priority. It still waits
-for a free GPU like any run (other sessions' GPU guards see ARK's window and the Steam
-overlay), but its numbers carry no GPU or driver noise, so game-thread and
-render-thread changes show cleanly; its `cpu_fps` is the frame rate the CPU allows. GPU time and driver cost per draw still
-need a real D3D11 or Vulkan run.
+run, but no GPU call reaches a GPU (0% GPU, 0 MB VRAM). It launches hidden with
+`-nosound -unattended`, runs at `Idle` priority pinned to the top 4 logical cores, and
+does not block on other games or a busy GPU (it still refuses if ARK is already running).
+It reports per-thread CPU clock cycles (`gt_mcycles`, `rt_mcycles` via
+`QueryThreadCycleTime`, which pause during OS preemption and stay invariant to GPU load),
+OS thread CPU time (`gt_cpu_ms`, `rt_cpu_ms`), `cpu_fps`, and deterministic renderer work
+counters (`draws`, `queries`, `rhi_calls`). GPU time and driver cost per draw still need
+a real D3D11 or Vulkan run.
 
 `-Join` measures the client as a player on a server runs it: `run.ps1` first starts a
 dedicated server from the same install (random name, idle priority; no join password, since the client's `open` passes none, and `-UseOldAuthenticaionTiming`, the exe's own spelling, since `open` sends no Steam login ticket either and the server otherwise refuses with "Invalid authentication token"), waits until its RCON answers, then starts the client with no
@@ -72,6 +75,7 @@ second.
 
 | Script | What it measures |
 | --- | --- |
+| `quick` | All-in-one fast client check (one map load, 10 s windows): `empty`, `base-3000` (3,000 metal pieces), and `tames-300` (240 dodos + 60 rexes). Designed for `-Renderer headless` while gaming. |
 | `spawn-point` | 60 s where the player stands, at noon; logs the position (`where`) for pinning later scripts. |
 | `base` | Fps as a base grows: 0, 500, 1,500, 3,000 metal floors and walls spawned 30 m ahead. Cleans up. |
 | `tames` | Fps as tamed creatures pile up: 0, 50, 150, 300 dodos and rexes. Cleans up. |
@@ -105,13 +109,14 @@ of `key=value` pairs that `run.ps1` turns into the table.
 | `tick_ms_mean`, `tick_ms_p50`, `tick_ms_p99`, `tick_ms_max` | Work per tick: time inside `UGameEngine::Tick` (the engine's frame-rate sleep is outside it). On the server this is the simulation cost. |
 | `cpu_cores` | CPU time of the whole process (all threads) per second of wall time. |
 | `gt_cpu_ms`, `rt_cpu_ms` | CPU time the game thread and the render thread used per engine tick (from the OS, so priority and other load don't change it). |
+| `gt_mcycles`, `rt_mcycles` | Exact CPU clock cycles (millions) executed by the game thread and render thread per tick (`QueryThreadCycleTime`; pauses during preemption and stays invariant under heavy GPU or background CPU load). |
 | `hosting` | `false` when the client joined a server (`-Join`), so no server work is in its numbers. |
 | `cpu_fps` | `1000 / max(gt_cpu_ms, rt_cpu_ms)`: the frame rate the CPU allows. With `-Renderer headless` this is the number to compare. |
 | `ram_mb`, `private_mb` | Working set and committed private memory at the end. |
 | `renderer` | `d3d11`, `vulkan` or `null` (headless) (client only, as are the fields below). |
 | `fps_median`, `ms_p50`, `ms_p95`, `ms_p99` | Frame time from frame to frame at the renderer. |
 | `game_ms`, `render_ms`, `gpu_ms` | The engine's own `stat unit` numbers, averaged; the block also says how often each was the slowest. |
-| `draws` | Draw calls per frame. |
+| `draws`, `queries`, `rhi_calls` | Deterministic renderer work per frame: draw calls, hardware occlusion query reads (`RHIGetRenderQueryResult`), and total RHI calls. |
 | `mergeable` | Draws per frame whose only change since the previous draw was per-object constants: the ceiling for instancing. |
 | `rhi_ms` | Time inside the renderer's methods per frame. |
 
