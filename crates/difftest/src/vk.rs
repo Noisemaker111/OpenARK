@@ -320,7 +320,7 @@ impl Vk {
     /// from `vertices` (16 bytes per input register, `regs_in` registers per vertex).
     /// Returns writable resources, the captured output registers, and the loop-guard
     /// count.
-    pub fn run_vertex(&self, t: &Translated, resources: &[Resource], vertices: &[u32], regs_in: u32, count: u32, regs_out: u32) -> Result<(Vec<Option<Vec<u32>>>, Vec<u32>, u32), String> {
+    pub fn run_vertex(&self, t: &Translated, resources: &[Resource], vertices: &[u32], regs_in: u32, count: u32, regs_out: u32, first_instance: u32) -> Result<(Vec<Option<Vec<u32>>>, Vec<u32>, u32), String> {
         let ctx = &mut *self.ctx.borrow_mut();
         let dev = &self.device;
         let vsh = Shader::from_translated(dev, t.clone(), 0)?;
@@ -350,7 +350,7 @@ impl Vk {
         ctx.set_vertex_buffer(0, &vbuf, 0);
         ctx.set_viewport(0.0, 0.0, 1.0, 1.0, 0.0, 1.0);
         ctx.set_scissor(0, 0, 1, 1);
-        ctx.draw(count, 1, 0, 0)?;
+        ctx.draw(count, 1, 0, first_instance)?;
         ctx.end_rendering();
         let (out, guard) = self.finish(ctx, &b)?;
         let cap = b.capture.as_ref().map(|c| c.read_u32()).unwrap_or_default();

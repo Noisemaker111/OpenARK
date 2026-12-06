@@ -18,6 +18,11 @@ pub const BINDING_SAMPLER: u32 = 16;
 pub const BINDING_TEXTURE: u32 = 32;
 pub const BINDING_UAV: u32 = 160;
 
+/// `FPrimitiveUniformShaderParameters` size in 16-byte registers (272 bytes).
+pub const PRIMITIVE_UB_VEC4S: u32 = 17;
+/// Maximum instances packed into one 64 KB Vulkan uniform buffer (`240 * 272 = 65,280 <= 65,536`).
+pub const MAX_INSTANCES_PER_BATCH: u32 = 240;
+
 #[derive(Debug)]
 pub struct Error(pub String);
 impl From<rspirv::dr::Error> for Error {
@@ -98,6 +103,9 @@ pub struct Translated {
     /// float, components read as integer), as bit masks. Raw moves count as neither.
     /// Lets a test fill a constant buffer with values of the kind each word holds.
     pub constant_types: HashMap<(u32, u32), (u8, u8)>,
+    /// If `Options::instance_primitive_ub` widened a Vertex Shader `Primitive` constant
+    /// buffer (17 vec4s) for automatic GPU instancing, its D3D `cb#` slot.
+    pub instanced_primitive_slot: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -180,6 +188,10 @@ struct Ctx {
     /// The position output whose y the epilogue negates (`Options::flip_y`).
     flip_pos: Option<Word>,
     flip_y: bool,
+    instance_primitive_ub: bool,
+    exclude_cb_mask: u32,
+    has_instance_id: bool,
+    instanced_prim_cb: Option<(u32, Word)>,
 }
 
 const GLSL_ROUND_EVEN: u32 = 2;
@@ -421,8 +433,19 @@ impl Ctx {
                 self.b.constant_composite(u4, ids)
             }
             optype::CONSTANT_BUFFER => {
-                let var = *self.cbs.get(&Self::imm_index(o, 0)?).ok_or("undeclared cb#")?;
-                let i = self.index(&o.index[1])?;
+                let cb_slot = Self::imm_index(o, 0)?;
+                let var = *self.cbs.get(&cb_slot).ok_or("undeclared cb#")?;
+                let mut i = self.index(&o.index[1])?;
+                if let Some((pslot, iid_var)) = self.instanced_prim_cb {
+                    if pslot == cb_slot {
+                        let (ti, tu) = (self.t_i, self.t_u);
+                        let iid_i = self.b.load(ti, None, iid_var, None, [])?;
+                        let iid_u = self.b.bitcast(tu, None, iid_i)?;
+                        let stride = self.cu(PRIMITIVE_UB_VEC4S);
+                        let base = self.b.i_mul(tu, None, iid_u, stride)?;
+                        i = self.b.i_add(tu, None, base, i)?;
+                    }
+                }
                 let zero = self.cu(0);
                 let p = self.ptr(spirv::StorageClass::Uniform, u4);
                 let p = self.b.access_chain(p, None, var, [zero, i])?;
@@ -777,6 +800,13 @@ pub struct Options {
     /// Vulkan renderer sets viewports with positive height and expects its shaders to
     /// flip, as its HLSL cross-compiler does; D3D's clip space has y up.
     pub flip_y: bool,
+    /// Vertex shaders: widen the first non-excluded constant buffer with `size <= 17` vec4s
+    /// (the per-object `Primitive` uniform buffer) to `MAX_INSTANCES_PER_BATCH * 17` vec4s
+    /// and index it by `gl_InstanceIndex * 17 + reg` when the shader does not read `SV_InstanceID`.
+    pub instance_primitive_ub: bool,
+    /// Bitmask of D3D `cb#` slots excluded from `instance_primitive_ub` (bit 0 when `$Globals`
+    /// is present, plus `resource_table_bits` for uniform buffers carrying textures/samplers).
+    pub exclude_cb_mask: u32,
 }
 
 pub const BINDING_CAPTURE: u32 = 254;
@@ -883,6 +913,10 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
         capture: None,
         flip_pos: None,
         flip_y: opts.flip_y,
+        instance_primitive_ub: opts.instance_primitive_ub,
+        exclude_cb_mask: opts.exclude_cb_mask,
+        has_instance_id: false,
+        instanced_prim_cb: None,
     };
     let mut early_depth = false;
     declare_io(&mut c, &sigs.inputs, &sigs.outputs, &ins)?;
@@ -1003,7 +1037,8 @@ pub fn translate_with(container: &[u8], opts: Options) -> R<Translated> {
     }
     let (inputs, outputs) = (std::mem::take(&mut c.user_inputs), std::mem::take(&mut c.user_outputs));
     let constant_types = std::mem::take(&mut c.constant_types);
-    Ok(Translated { words: c.b.module().assemble(), stage, bindings, thread_group, inputs, outputs, constant_types })
+    let instanced_primitive_slot = c.instanced_prim_cb.map(|(s, _)| s);
+    Ok(Translated { words: c.b.module().assemble(), stage, bindings, thread_group, inputs, outputs, constant_types, instanced_primitive_slot })
 }
 
 fn decorate_binding(c: &mut Ctx, var: Word, b: Binding) {
@@ -1154,6 +1189,7 @@ fn declare_io(c: &mut Ctx, inputs: &[Element], outputs: &[Element], ins: &[Instr
                     (builtin_var(c, Input, ti, spirv::BuiltIn::VertexIndex), Ty::I, 1, false)
                 }
                 (1, sig::sv::INSTANCE_ID) => {
+                    c.has_instance_id = true;
                     let ti = c.t_i;
                     let v = builtin_var(c, Input, ti, spirv::BuiltIn::InstanceIndex);
                     let base = builtin_var(c, Input, ti, spirv::BuiltIn::BaseInstance);
@@ -1384,7 +1420,25 @@ fn declare(c: &mut Ctx, i: &Instr, early_depth: &mut bool) -> R<()> {
             // past a SPIR-V array's length is undefined (NVIDIA clamps to the last
             // element). Robust buffer access then gives D3D's zeros.
             let dynamic = i.control & 1 != 0;
-            let n = c.cu(if dynamic { 4096 } else { size });
+            let widen_prim = c.stage == 1
+                && c.instance_primitive_ub
+                && !c.has_instance_id
+                && size <= PRIMITIVE_UB_VEC4S
+                && (slot >= 32 || (c.exclude_cb_mask & (1u32 << slot)) == 0)
+                && c.instanced_prim_cb.is_none();
+            let len = if widen_prim {
+                PRIMITIVE_UB_VEC4S * MAX_INSTANCES_PER_BATCH
+            } else if dynamic {
+                4096
+            } else {
+                size
+            };
+            let n = c.cu(len);
+            if widen_prim {
+                let ti = c.t_i;
+                let iid = builtin_var(c, spirv::StorageClass::Input, ti, spirv::BuiltIn::InstanceIndex);
+                c.instanced_prim_cb = Some((slot, iid));
+            }
             // Its own array type: the builder merges identical types, and the stride
             // would then also land on a same-length Private array (registers), which is
             // invalid SPIR-V that crashes NVIDIA's pipeline compiler.
