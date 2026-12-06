@@ -1,6 +1,7 @@
 //! Running the cluster: one systemd service per map (`ark-map@<map>`), their numbers
 //! from cgroups, RCON, and the long jobs (start, stop, update, backup, restore).
 use crate::config::{Config, MAPS};
+#[cfg(unix)]
 use std::path::PathBuf;
 use serde::Serialize;
 use std::path::Path;
@@ -224,22 +225,23 @@ pub fn write_server_files(c: &Config, map: &str) -> Result<(), String> {
     }
     std::fs::write(c.saved_dir().join("AllowedCheaterSteamIDs.txt"), c.admins.iter().map(|a| format!("{a}\n")).collect::<String>()).map_err(e)?;
     // -automanagedmods runs SteamCMD from here; the panel's own SteamCMD serves.
-    let link: PathBuf = c.server_dir().join("Engine/Binaries/ThirdParty/SteamCMD/Linux");
-    if !link.exists() {
-        if let (Some(parent), Some(steamcmd_dir)) = (link.parent(), c.steamcmd.parent()) {
-            std::fs::create_dir_all(parent).map_err(e)?;
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(steamcmd_dir, &link).map_err(e)?;
+    #[cfg(unix)]
+    {
+        let link: PathBuf = c.server_dir().join("Engine/Binaries/ThirdParty/SteamCMD/Linux");
+        if !link.exists() {
+            if let (Some(parent), Some(steamcmd_dir)) = (link.parent(), c.steamcmd.parent()) {
+                std::fs::create_dir_all(parent).map_err(e)?;
+                std::os::unix::fs::symlink(steamcmd_dir, &link).map_err(e)?;
+            }
         }
-    }
-    // The installer then copies each mod from SteamCMD/Linux/steamapps/workshop/..., but
-    // SteamCMD downloads into ~/Steam/steamapps; point the one at the other.
-    let downloads = PathBuf::from(std::env::var_os("HOME").ok_or("HOME isn't set")?).join("Steam/steamapps");
-    let expected = link.join("steamapps");
-    if std::fs::symlink_metadata(&expected).is_err() {
-        std::fs::create_dir_all(&downloads).map_err(e)?;
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&downloads, &expected).map_err(e)?;
+        // The installer then copies each mod from SteamCMD/Linux/steamapps/workshop/..., but
+        // SteamCMD downloads into ~/Steam/steamapps; point the one at the other.
+        let downloads = PathBuf::from(std::env::var_os("HOME").ok_or("HOME isn't set")?).join("Steam/steamapps");
+        let expected = link.join("steamapps");
+        if std::fs::symlink_metadata(&expected).is_err() {
+            std::fs::create_dir_all(&downloads).map_err(e)?;
+            std::os::unix::fs::symlink(&downloads, &expected).map_err(e)?;
+        }
     }
     Ok(())
 }
