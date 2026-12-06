@@ -385,7 +385,7 @@ const SETTING_HINTS = {
   NightTimeSpeedScale: "Higher = shorter nights (2.0 = nights pass twice as fast).",
   ItemStackSizeMultiplier: "Multiplies stack sizes (requires a map restart for existing stacks).",
 };
-const RESTART_ONLY_KEYS = new Set(["ItemStackSizeMultiplier", "ActiveTotalConversion", "MaxTamedDinos", "MaxPersonalTamedDinos", "OverrideMaxExperiencePointsPlayer", "OverrideMaxExperiencePointsDino", "bAutoUnlockAllEngrams", "bOnlyAllowSpecifiedEngrams", "CustomDynamicConfigUrl", "CustomLiveTuningUrl"]);
+const RESTART_ONLY_KEYS = new Set(["serverPVE", "ItemStackSizeMultiplier", "ActiveTotalConversion", "MaxTamedDinos", "MaxPersonalTamedDinos", "OverrideMaxExperiencePointsPlayer", "OverrideMaxExperiencePointsDino", "bAutoUnlockAllEngrams", "bOnlyAllowSpecifiedEngrams", "CustomDynamicConfigUrl", "CustomLiveTuningUrl"]);
 function words(name) {
   if (FRIENDLY_NAMES[name]) return FRIENDLY_NAMES[name];
   const split = (s) => s.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
@@ -399,13 +399,14 @@ function stampDate(s) {
   return (sameDay ? "Today " : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " ") + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-// ---- 12 Researched ARK Server Presets -----------------------------------
+// ---- 14 Researched ARK Server Presets -----------------------------------
 const GUS = "GameUserSettings.ini|ServerSettings|";
 const GM = "Game.ini|/script/shootergame.shootergamemode|";
 const PRESETS = [
   {
     id: "duo-syntac", name: "Duo & Friends (Syntac-style)",
     tag: "Recommended for 2–4 friends",
+    sourceLabel: "Syntac (YouTube) & ARK Wiki", sourceUrl: "https://www.youtube.com/@Syntac",
     desc: "Balanced progression that cuts out official grind without ruining survival. 150 max wilds, ~4.5h Rex raise with easy 100% imprint, 2× carry weight, always-pickup structures.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "True",
@@ -423,8 +424,50 @@ const PRESETS = [
     },
   },
   {
+    id: "high-180", name: "High-Level Wilds — Lv 180 (Diff 6.0)",
+    tag: "Popular modded / unofficial",
+    sourceLabel: "ARK Wiki: Difficulty", sourceUrl: "https://ark.wiki.gg/wiki/Difficulty",
+    desc: "Raises wild cap to Lv 180 (Tek/Wyvern Lv 216, perfect tame Lv 269, max Lv 357). 8× taming offsets higher torpor & food, 1.0× loot keeps crate scaling sane.",
+    values: {
+      [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "6.0", [GUS + "serverPVE"]: "True",
+      [GUS + "XPMultiplier"]: "3.0", [GUS + "HarvestAmountMultiplier"]: "4.0", [GUS + "HarvestHealthMultiplier"]: "1.5",
+      [GUS + "TamingSpeedMultiplier"]: "8.0", [GUS + "AllowFlyerCarryPvE"]: "True", [GUS + "AlwaysAllowStructurePickup"]: "True",
+      [GUS + "ShowFloatingDamageText"]: "True", [GUS + "ShowMapPlayerLocation"]: "True", [GUS + "ServerCrosshair"]: "True",
+      [GUS + "GlobalSpoilingTimeMultiplier"]: "2.0", [GUS + "AllowAnyoneBabyImprintCuddle"]: "True",
+      [GUS + "DisableStructureDecayPvE"]: "True", [GUS + "DisableDinoDecayPvE"]: "True",
+      [GM + "bUseSingleplayerSettings"]: "False", [GM + "bAllowUnlimitedRespecs"]: "True",
+      [GM + "EggHatchSpeedMultiplier"]: "20.0", [GM + "BabyMatureSpeedMultiplier"]: "25.0",
+      [GM + "BabyCuddleIntervalMultiplier"]: "0.038", [GM + "BabyImprintAmountMultiplier"]: "1.2",
+      [GM + "MatingIntervalMultiplier"]: "0.08", [GM + "MatingSpeedMultiplier"]: "4.0",
+      [GM + "CropGrowthSpeedMultiplier"]: "4.0", [GM + "SupplyCrateLootQualityMultiplier"]: "1.0",
+      [GM + "PerLevelStatsMultiplier_Player[7]"]: "2.5", [GM + "PerLevelStatsMultiplier_DinoTamed[7]"]: "2.5",
+    },
+  },
+  {
+    id: "high-300", name: "High-Level Wilds — Lv 300 Cluster (Diff 10.0)",
+    tag: "Big-number PvE / overhaul",
+    sourceLabel: "Custom Dino Levels & Difficulty Guide", sourceUrl: "https://steamcommunity.com/sharedfiles/filedetails/?id=2182894352",
+    desc: "Wild cap Lv 300 (Tek/Wyvern Lv 360, perfect tame Lv 449, max Lv 537). 12× taming for huge torpor pools, 0.75× loot to offset 2× crate difficulty scaling. Pair with Custom Dino Levels mod on The Island.",
+    values: {
+      [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "10.0", [GUS + "serverPVE"]: "True",
+      [GUS + "XPMultiplier"]: "5.0", [GUS + "HarvestAmountMultiplier"]: "5.0", [GUS + "HarvestHealthMultiplier"]: "1.5",
+      [GUS + "UseOptimizedHarvestingHealth"]: "True", [GUS + "TamingSpeedMultiplier"]: "12.0",
+      [GUS + "AllowFlyerCarryPvE"]: "True", [GUS + "AlwaysAllowStructurePickup"]: "True",
+      [GUS + "ShowFloatingDamageText"]: "True", [GUS + "ShowMapPlayerLocation"]: "True",
+      [GUS + "GlobalSpoilingTimeMultiplier"]: "2.5", [GUS + "AllowAnyoneBabyImprintCuddle"]: "True",
+      [GUS + "DisableStructureDecayPvE"]: "True", [GUS + "DisableDinoDecayPvE"]: "True",
+      [GM + "bUseSingleplayerSettings"]: "False", [GM + "bAllowUnlimitedRespecs"]: "True",
+      [GM + "EggHatchSpeedMultiplier"]: "30.0", [GM + "BabyMatureSpeedMultiplier"]: "40.0",
+      [GM + "BabyCuddleIntervalMultiplier"]: "0.024", [GM + "BabyImprintAmountMultiplier"]: "1.5",
+      [GM + "MatingIntervalMultiplier"]: "0.05", [GM + "MatingSpeedMultiplier"]: "5.0",
+      [GM + "CropGrowthSpeedMultiplier"]: "5.0", [GM + "SupplyCrateLootQualityMultiplier"]: "0.75",
+      [GM + "PerLevelStatsMultiplier_Player[7]"]: "3.0", [GM + "PerLevelStatsMultiplier_DinoTamed[7]"]: "3.0",
+    },
+  },
+  {
     id: "phlinger", name: "Phlinger Phoo Solo / Duo",
     tag: "Popular YouTube PvE",
+    sourceLabel: "Phlinger Phoo (Soloing the ARK)", sourceUrl: "https://www.youtube.com/@PhlingerPhoo",
     desc: "Fast taming & breeding tailored for 1–2 players exploring every cave and boss, with 2.5× weight and longer spoil timers.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "True",
@@ -444,6 +487,7 @@ const PRESETS = [
   {
     id: "weekend-5x", name: "Weekend Warrior (5× Fast)",
     tag: "Busy schedules",
+    sourceLabel: "Dododex & r/ARK Community", sourceUrl: "https://www.dododex.com/",
     desc: "Built for 2–4 hour evening sessions. High-level Rex tames in ~12 min on kibble and raises in ~2.5h, short nights, 3× carry weight.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "True",
@@ -464,6 +508,7 @@ const PRESETS = [
   {
     id: "ascension", name: "Story Ascension (Boss-Ready)",
     tag: "Island -> Gen2 playthrough",
+    sourceLabel: "ARK Wiki: Boss Arenas & Breeding", sourceUrl: "https://ark.wiki.gg/wiki/Boss_Arenas",
     desc: "Tuned for beating Alpha Overseer & cluster bosses: 2× loot quality for boss saddle blueprints, ~2h Rex/Theri raising with 100% imprint, cave building off.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "True",
@@ -483,6 +528,7 @@ const PRESETS = [
   {
     id: "casual-10x", name: "Chill Casual PvE (10×)",
     tag: "Relaxed co-op",
+    sourceLabel: "ARK Wiki: Server Configuration", sourceUrl: "https://ark.wiki.gg/wiki/Server_configuration",
     desc: "Zero tedium: 10× harvest, 15× taming, 50× mature (~1.8h Rex), 5× weight, 3× spoil times, cryo sickness off, cave building on.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "True",
@@ -504,6 +550,7 @@ const PRESETS = [
   {
     id: "small-tribes", name: "Small Tribes (Official 3×)",
     tag: "Wildcard Small Tribes",
+    sourceLabel: "ARK Wiki: Small Tribes", sourceUrl: "https://ark.wiki.gg/wiki/Small_Tribes",
     desc: "Matches Wildcard's official Small Tribes balance: 3× XP, harvest, taming; 2.5× breeding; Lv 150 wild cap; authentic ARK pacing.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "False",
@@ -518,6 +565,7 @@ const PRESETS = [
   {
     id: "pvp-5x", name: "Fast PvP Cluster (5× Raid)",
     tag: "Action PvP",
+    sourceLabel: "Unofficial 5× Cluster Standard", sourceUrl: "https://ark.wiki.gg/wiki/Server_configuration",
     desc: "Popular unofficial 5× PvP cluster rules: quick kits, 10× taming, 20× breeding, tougher structures, flyer carry & floating damage on.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "False",
@@ -536,6 +584,7 @@ const PRESETS = [
   {
     id: "breeding-lab", name: "Breeding & Mutations Lab",
     tag: "Mutation stacking",
+    sourceLabel: "ARK Wiki: Breeding & Imprinting", sourceUrl: "https://ark.wiki.gg/wiki/Breeding",
     desc: "Ultra-fast breeding lines: 10-minute mating cooldown, 60× hatch, 75× mature (~74 min Rex), 2× imprint amount, cryo sickness off.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "True",
@@ -553,6 +602,7 @@ const PRESETS = [
   {
     id: "builder", name: "Builder & Mega-Base Sandbox",
     tag: "Creative building",
+    sourceLabel: "Structures Plus (S+) & Building Guide", sourceUrl: "https://steamcommunity.com/sharedfiles/filedetails/?id=731604991",
     desc: "10× harvest × 2× rock health, 10× player weight, always pickup, no structure collision, cave & platform limits lifted, long daylight.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "True",
@@ -569,8 +619,9 @@ const PRESETS = [
     },
   },
   {
-    id: "mega-25x", name: "Mega Boosted (25×)",
+    id: "mega-25x", name: "Mega Boosted (25× / Lv 180)",
     tag: "Instant action",
+    sourceLabel: "High-Rate Cluster Standard", sourceUrl: "https://ark.wiki.gg/wiki/Server_configuration",
     desc: "Over-the-top fast: 25× harvest, 30× taming, 100× mature (~55 min Rex, ~2.8h Giga), 10× weight, 3× loot, 5× stack sizes (restart for stacks).",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "6.0", [GUS + "serverPVE"]: "True",
@@ -590,6 +641,7 @@ const PRESETS = [
   {
     id: "hardcore", name: "Hardcore Survival (Gritty)",
     tag: "High tension",
+    sourceLabel: "NeddyTheNoodle 1× Challenge", sourceUrl: "https://www.youtube.com/@NeddyTheNoodle",
     desc: "Dangerous island: 1.5× wild dino damage, slower XP, darker longer nights, no crosshair or floating numbers, still cuts breeding tedium 3×.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "True",
@@ -605,6 +657,7 @@ const PRESETS = [
   {
     id: "official", name: "Official 1× (Vanilla Baseline)",
     tag: "Stock ARK",
+    sourceLabel: "ARK Wiki: Difficulty (Official 5.0)", sourceUrl: "https://ark.wiki.gg/wiki/Difficulty",
     desc: "Pure unboosted 1× official multipliers with Lv 150 wild cap. Useful as a reference point or for purist runs.",
     values: {
       [GUS + "DifficultyOffset"]: "1.0", [GUS + "OverrideOfficialDifficulty"]: "5.0", [GUS + "serverPVE"]: "False",
@@ -621,6 +674,7 @@ const PRESETS = [
 
 // Curated essential ASE QoL mods with verified Steam Workshop IDs.
 const CURATED_MODS = [
+  { id: "2182894352", name: "Custom Dino Levels", note: "Fixes The Island's terrible low-level skew (~2.5% high-level spawns -> ~25–50% like Ragnarok). Supports WantsHighLevels=True or WantsRagLevels=True in GameUserSettings.ini." },
   { id: "731604991", name: "Structures Plus (S+)", note: "Clean snapping, pull resources from nearby chests, pickup gun, quieter generators. Put near top of mod list." },
   { id: "1609138312", name: "Dino Storage v2", note: "Better cryopods (Soul Traps) with zero cryo sickness and a terminal that holds hundreds of dinos lag-free." },
   { id: "1404697612", name: "Awesome SpyGlass!", note: "Shows exact wild dino stat points, torpor, and taming food right on screen." },
@@ -738,7 +792,29 @@ function computeOutcomes() {
   const effDiff = overDiff > 0 ? overDiff : Math.max(0.2, diffOff * 4.0);
   const maxWild = Math.round(effDiff * 30);
   const maxTek = Math.round(maxWild * 1.2);
+  const perfectTame = Math.floor(maxWild * 1.5) - 1;
+  const maxPostXp = perfectTame + 88;
   const levelStep = Math.max(1, Math.round(effDiff));
+  const hasCustomLevelsMod = Boolean(S.cfg && S.cfg.mods && S.cfg.mods.includes("2182894352"));
+
+  // Knockout / torpor math at maxWild (100% Longneck Tranq Dart = 221 torpor / 26 dmg; Shocking Dart = 442 / 26; 100% Crossbow Tranq Arrow = 157.5 / 35)
+  const koCalc = (name, slug, baseHp, hpPerWildLvl, baseTorpor, torporPerLvl, headMult = 1.0) => {
+    const avgWildHpPts = Math.max(0, (maxWild - 1) / 7);
+    const avgHp = Math.round(baseHp + hpPerWildLvl * avgWildHpPts);
+    const torpor = Math.round(baseTorpor + torporPerLvl * (maxWild - 1));
+    const darts = Math.ceil(torpor / (221 * headMult));
+    const shock = Math.ceil(torpor / (442 * headMult));
+    const arrows = Math.ceil(torpor / (157.5 * headMult));
+    const arrowDmg = arrows * 35 * headMult;
+    const killRisk = arrowDmg > avgHp * 0.85;
+    return { name, slug, avgHp, torpor, darts, shock, arrows, killRisk };
+  };
+  const knockouts = [
+    koCalc("Rex", "rex", 1100, 220, 1550, 93, 1.0),
+    koCalc("Giganotosaurus", "giga", 80000, 40, 10000, 600, 1.0),
+    koCalc("Therizinosaur", "theri", 870, 174, 925, 55.5, 1.0),
+    koCalc("Argentavis", "argy", 365, 73, 600, 36, 2.5),
+  ];
 
   // Harvesting math (vanilla 1x ASE averages: River Rock HP~100, Rich Metal Node HP~240, Tree HP~120)
   // Stone Pick (100% dmg): ~5 Flint, ~2 Stone/hit, ~5 hits at 1x HP.
@@ -820,7 +896,8 @@ function computeOutcomes() {
 
   return {
     pve, harvest, hHealth, xp, taming, hatch, mature, cuddleMin, imprintAmt, matingInt, spoil, stackMult, loot,
-    maxWild, maxTek, levelStep, pWeight, dWeight, dayMin, nightMin,
+    effDiff, maxWild, maxTek, perfectTame, maxPostXp, levelStep, hasCustomLevelsMod, knockouts,
+    pWeight, dWeight, dayMin, nightMin,
     stonePickHits, stonePickFlintHit, stonePickStoneHit,
     metalPickHits, metalPickMetalHit, metalPickNodeTotal,
     ankyHits, ankyMetalHit, ankyNodeTotal,
@@ -835,10 +912,72 @@ function outcomeSimulator() {
   const tabBtn = (id, label) => h("button", { type: "button", class: S.simTab === id ? "on" : "", onclick: () => { S.simTab = id; draw(); } }, label);
   const head = h("div", { class: "sim-head" },
     h("div", {}, h("h3", {}, "Live in-game outcome"), h("div", { class: "muted", style: "font-size: .83rem" }, "Updates live as you drag any slider or pick a preset")),
-    h("div", { class: "sim-tabs" }, tabBtn("harvest", "Mining & base"), tabBtn("taming", "Taming"), tabBtn("breeding", "Breeding"), tabBtn("world", "World & weight")));
+    h("div", { class: "sim-tabs" }, tabBtn("harvest", "Mining & base"), tabBtn("highlvl", "High-level dinos"), tabBtn("taming", "Taming"), tabBtn("breeding", "Breeding"), tabBtn("world", "World & weight")));
 
   const rows = h("div", { class: "sim-list" });
-  if (S.simTab === "harvest") {
+  if (S.simTab === "highlvl") {
+    const pickDiff = (d, label) => btn(label, Math.abs(o.effDiff - d) < 0.05 ? "go small" : "small", () => {
+      setByName("DifficultyOffset", "1.0");
+      setByName("OverrideOfficialDifficulty", d === 4.0 ? "0.0" : d.toFixed(1));
+      draw();
+    });
+    rows.append(
+      h("div", { class: "sim-row", style: "grid-template-columns:1fr" },
+        h("div", { style: "display:flex;align-items:center;gap:6px;flex-wrap:wrap" },
+          h("span", { class: "muted", style: "font-size:.84rem;margin-right:4px" }, "Wild cap:"),
+          pickDiff(4.0, "Lv 120 (Island stock)"),
+          pickDiff(5.0, "Lv 150 (Official 5.0)"),
+          pickDiff(6.0, "Lv 180 (Diff 6.0)"),
+          pickDiff(7.0, "Lv 210 (Diff 7.0)"),
+          pickDiff(10.0, "Lv 300 (Diff 10.0)"),
+          pickDiff(15.0, "Lv 450 (Diff 15.0)"))),
+      h("div", { class: "sim-row" },
+        h("div", { class: "sim-what" }, ico("rex", "lg"), h("div", {}, h("div", { class: "title" }, `Difficulty ${o.effDiff.toFixed(1)} Level Caps`), h("div", { class: "sub" }, `Wild steps of ${o.levelStep} (30 tiers) · `, h("a", { href: "https://ark.wiki.gg/wiki/Difficulty", target: "_blank", rel: "noopener" }, "ARK Wiki: Difficulty")))),
+        h("div", { class: "sim-yield" },
+          h("span", { class: "sim-num" }, `Wild ${o.maxWild}`),
+          h("span", { class: "sim-num" }, `Tek/Wyvern ${o.maxTek}`),
+          h("span", { class: "sim-num" }, `100% Tame ${o.perfectTame}`)),
+        h("div", { class: "sim-note" }, `Max w/ XP: Lv ${o.maxPostXp}`)));
+    for (const k of o.knockouts) {
+      rows.append(h("div", { class: "sim-row" },
+        h("div", { class: "sim-what" }, ico(k.slug, "lg"), h("div", {}, h("div", { class: "title" }, `Lv ${o.maxWild} ${k.name} Knockout`), h("div", { class: "sub" }, `${k.torpor.toLocaleString()} torpor · ~${k.avgHp.toLocaleString()} avg wild HP`))),
+        h("div", { class: "sim-yield" },
+          h("span", { class: "sim-num" }, ico("tranq_dart", "sm"), `${k.darts} darts`),
+          h("span", { class: "sim-num" }, ico("shocking_dart", "sm"), `${k.shock} shock`),
+          h("span", { class: "sim-num" }, ico("tranq_arrow", "sm"), `${k.arrows} arrows`)),
+        h("div", { class: "sim-note " + (k.killRisk ? "bad-txt" : "") }, k.killRisk ? "Arrows risk killing it — use darts" : "100% weapon dmg")));
+    }
+    const crateMult = +(o.effDiff / 5.0 * o.loot).toFixed(2);
+    rows.append(
+      h("div", { class: "sim-row" },
+        h("div", { class: "sim-what" }, ico("beacon", "lg"), h("div", {}, h("div", { class: "title" }, "Bosses & Supply Crate Scaling"), h("div", { class: "sub" }, "Vanilla bosses stay FIXED HP/dmg even at Lv 300 — crates DO scale with difficulty."))),
+        h("div", { class: "sim-yield" },
+          h("span", { class: "sim-num" }, `Crate quality ~${crateMult}× vs Official`),
+          h("a", { href: "https://www.dododex.com/", target: "_blank", rel: "noopener", style: "font-size:.83rem" }, "Dododex calculator")),
+        h("div", { class: "sim-note " + (o.effDiff >= 8 && o.loot > 1.0 ? "warn-txt" : "") }, o.effDiff >= 8 && o.loot > 1.0 ? "Lower loot mult to ~0.75×" : "Balanced")),
+      h("div", { class: "sim-row" },
+        h("div", { class: "sim-what" }, ico("argy", "lg"), h("div", {},
+          h("div", { class: "title" }, "The Island Low-Level Spawn Skew"),
+          h("div", { class: "sub" }, o.hasCustomLevelsMod
+            ? "Custom Dino Levels (2182894352) is active — high-level spawns are boosted (needs map restart + DestroyWildDinos)."
+            : "Vanilla The Island spawns ~2.5% top-tier dinos vs ~25–50% on Ragnarok or with Custom Dino Levels mod."))),
+        h("div", { class: "sim-yield" },
+          h("a", { href: "https://steamcommunity.com/sharedfiles/filedetails/?id=2182894352", target: "_blank", rel: "noopener", style: "font-size:.85rem" }, "Custom Dino Levels (2182894352)")),
+        h("div", { class: "sim-note" }, o.hasCustomLevelsMod
+          ? h("span", { class: "ok-txt" }, "Mod active")
+          : btn("Add mod + high curve", "small", async () => {
+              S.modsChanged = true;
+              const mods = [...S.cfg.mods, "2182894352"];
+              const extra = { ...(S.cfg.extra_ini || {}) };
+              const gus = extra["GameUserSettings.ini"] || "";
+              if (!/\[CustomLevelDistrib\]/i.test(gus) && S.status && S.status.me.owner) {
+                extra["GameUserSettings.ini"] = (gus ? gus.trimEnd() + "\n\n" : "") + "[CustomLevelDistrib]\nWantsHighLevels=True\n";
+                try { await putSettings({ mods, extra_ini: extra }); S.cfg.mods = mods; S.cfg.extra_ini = extra; toast("Added Custom Dino Levels + WantsHighLevels=True"); draw(); } catch (e) { fail(e); }
+              } else {
+                await saveMods(mods, "Added Custom Dino Levels (2182894352)");
+              }
+            }))));
+  } else if (S.simTab === "harvest") {
     rows.append(
       h("div", { class: "sim-row" },
         h("div", { class: "sim-what" }, ico("stone_pick", "lg"), h("div", {}, h("div", { class: "title" }, "Stone Pick vs River Rock"), h("div", { class: "sub" }, `${o.stonePickHits} hits to break rock (${o.hHealth}× HP)`))),
@@ -1275,17 +1414,18 @@ function presetsView() {
       h("input", { id: "tplNote", placeholder: "Short note (optional)" }),
       h("button", { class: "btn small", type: "submit" }, "Save current as template"))));
 
-  // 12 Researched Community Presets
+  // 14 Researched Community Presets with primary source links
   const list = h("div", { class: "list" });
   for (const p of PRESETS) {
     list.append(h("div", { class: "preset-row" },
       h("div", {},
-        h("div", { class: "pname" }, p.name, h("span", { class: "muted", style: "font-weight:400;font-size:.83rem;margin-left:8px" }, p.tag)),
+        h("div", { class: "pname" }, p.name, h("span", { class: "muted", style: "font-weight:400;font-size:.83rem;margin-left:8px" }, p.tag),
+          p.sourceUrl ? h("a", { href: p.sourceUrl, target: "_blank", rel: "noopener", style: "font-weight:400;font-size:.8rem;margin-left:10px" }, `↗ ${p.sourceLabel || "Source"}`) : null),
         h("div", { class: "pdesc" }, p.desc),
         h("div", { class: "pstats" }, presetSummary(p.values))),
       btn("Load", "small", () => applyPresetValues(p.values, p.name))));
   }
-  out.push(h("h4", { style: "font-size:1.05rem;margin:8px 0 6px" }, "12 researched community presets"), list);
+  out.push(h("h4", { style: "font-size:1.05rem;margin:8px 0 6px" }, `${PRESETS.length} researched community presets`), list);
   return out;
 }
 
@@ -1361,7 +1501,7 @@ function control(r, v, redraw) {
   const num = h("input", { id, class: "num", value: v, "aria-label": r.label, inputMode: "decimal", placeholder: r.def || "default",
     oninput: (e) => { setPending(r.k, r.topic === "Basics" ? Number(e.target.value) : e.target.value.trim()); if (slider) slider.value = toSlider(e.target.value || r.def); refreshSimOnly(); }, onchange: redraw });
   const isMult = r.kind === "number" && (/Multiplier|Scale|Speed|Difficulty/.test(r.name)) && Number(r.def || 1) >= 0;
-  const maxVal = /Mature|Hatch/.test(r.name) ? 100 : /Difficulty/.test(r.name) ? 10 : 30;
+  const maxVal = /Mature|Hatch/.test(r.name) ? 100 : /Difficulty/.test(r.name) ? 20 : 30;
   const minVal = /Cuddle|MatingInterval/.test(r.name) ? 0.005 : 0.1;
   const toSlider = (x) => { const n = Math.max(minVal, Math.min(maxVal, Number(x) || 1)); return String(Math.round((Math.log10(n) - Math.log10(minVal)) / (Math.log10(maxVal) - Math.log10(minVal)) * 1000)); };
   const fromSlider = (t) => { const n = 10 ** (Math.log10(minVal) + (t / 1000) * (Math.log10(maxVal) - Math.log10(minVal))); return n < 0.1 ? +n.toFixed(3) : n < 1 ? +n.toFixed(2) : n < 5 ? +n.toFixed(1) : Math.round(n * 2) / 2; };
