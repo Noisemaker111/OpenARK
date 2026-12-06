@@ -319,10 +319,13 @@ impl Image {
 
     /// Raw code bytes at `sym`, read from the exe file.
     fn bytes_at(&self, sym: &str, len: usize) -> Option<Vec<u8>> {
+        self.bytes_at_rva(*self.by_name.get(sym)? as u64, len)
+    }
+
+    fn bytes_at_rva(&self, rva: u64, len: usize) -> Option<Vec<u8>> {
         use object::{Object, ObjectSection};
         let pe = object::read::pe::PeFile64::parse(&*self.exe).ok()?;
         let base = pe.relative_address_base();
-        let rva = *self.by_name.get(sym)? as u64;
         let sec = pe.sections().find(|s| (s.address() - base..s.address() - base + s.size()).contains(&rva))?;
         let off = (rva - (sec.address() - base)) as usize;
         Some(sec.data().ok()?.get(off..off + len)?.to_vec())
@@ -441,6 +444,47 @@ fn main() {
                 })
             })();
             check(slate_ok.is_some(), format!("{stem}: SlatePrepass reorder site in TickWindowAndChildren at +{slate_ok:x?}"));
+            // visfix.rs: FrustumCull SSE2 replacement, FetchVisibility zero-word skip, and 5x OcclusionHistory hash sites
+            let visfix_syms = [
+                "?IsDistanceCulled@FViewInfo@@QEAA_NMMMPEBVFPrimitiveSceneInfo@@@Z",
+                "??$?2VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@YAPEAX_KAEAV?$TArray@VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z",
+                "?GetCachedScalabilityCVars@@YAAEBUFCachedSystemScalabilityCVars@@XZ",
+                "?ParallelFor@@YAXHV?$TFunctionRef@$$A6AXH@Z@@_N@Z",
+                "?ShouldUseThreadingForPerformance@FApp@@SA_NXZ",
+                "?IsDetailMesh@FPrimitiveSceneProxy@@UEBA_NXZ",
+                "?IsViewDependentMesh@FPrimitiveSceneProxy@@UEBA_NXZ",
+                "??0FGroundClutterSceneProxy@@QEAA@PEAVUGroundClutterComponent@@W4Type@ERHIFeatureLevel@@@Z",
+                "??1FGroundClutterSceneProxy@@UEAA@XZ",
+                "?Rehash@?$TSet@VFPrimitiveOcclusionHistory@@UFPrimitiveOcclusionHistoryKeyFuncs@@VFDefaultSetAllocator@@@@AEBAXXZ",
+                "??$Emplace@VFPrimitiveOcclusionHistory@@@?$TSet@VFPrimitiveOcclusionHistory@@UFPrimitiveOcclusionHistoryKeyFuncs@@VFDefaultSetAllocator@@@@QEAA?AVFSetElementId@@$$QEAVFPrimitiveOcclusionHistory@@PEA_N@Z",
+                "?FindId@?$TSet@VFPrimitiveOcclusionHistory@@UFPrimitiveOcclusionHistoryKeyFuncs@@VFDefaultSetAllocator@@@@QEBA?AVFSetElementId@@UFPrimitiveOcclusionHistoryKey@@@Z",
+            ];
+            let vmiss: Vec<&str> = visfix_syms.iter().copied().filter(|n| !img.by_name.contains_key(*n)).collect();
+            check(vmiss.is_empty(), format!("{stem}: {} of {} visfix symbols {vmiss:?}", visfix_syms.len() - vmiss.len(), visfix_syms.len()));
+            let vis_prologues: [(&str, u64, &[u8], &str); 4] = [
+                ("?IsDistanceCulled@FViewInfo@@QEAA_NMMMPEBVFPrimitiveSceneInfo@@@Z", 0xE0, &[0x4c, 0x8b, 0xdc, 0x53, 0x48, 0x83, 0xec, 0x70, 0x80, 0x3d, 0x75, 0xae, 0x27, 0x01, 0x00], "FrustumCull"),
+                ("??$?2VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@YAPEAX_KAEAV?$TArray@VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z", 0x13E0, &[0x4c, 0x8b, 0xdc, 0x55, 0x56, 0x49, 0x8d, 0xab, 0x88, 0xfe, 0xff, 0xff, 0x48, 0x81, 0xec, 0x68, 0x02, 0x00, 0x00], "FetchVisibilityForPrimitives_Range<false>"),
+                ("??0FGroundClutterSceneProxy@@QEAA@PEAVUGroundClutterComponent@@W4Type@ERHIFeatureLevel@@@Z", 0, &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7c, 0x24, 0x20], "FGroundClutterSceneProxy::ctor"),
+                ("??1FGroundClutterSceneProxy@@UEAA@XZ", 0, &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x20], "FGroundClutterSceneProxy::dtor"),
+            ];
+            for (sym, off, want, label) in vis_prologues {
+                let got = at(sym).and_then(|r| img.bytes_at_rva(r as u64 + off, want.len()));
+                check(got.as_deref() == Some(want), format!("{stem}: visfix prologue ({}B) {label}", want.len()));
+            }
+            let occ_sites: [(&str, u64, &[u8], &str); 5] = [
+                ("?Rehash@?$TSet@VFPrimitiveOcclusionHistory@@UFPrimitiveOcclusionHistoryKeyFuncs@@VFDefaultSetAllocator@@@@AEBAXXZ", 0x10d, &[0x41, 0xc1, 0xe9, 0x14], "Rehash"),
+                ("??$Emplace@VFPrimitiveOcclusionHistory@@@?$TSet@VFPrimitiveOcclusionHistory@@UFPrimitiveOcclusionHistoryKeyFuncs@@VFDefaultSetAllocator@@@@QEAA?AVFSetElementId@@$$QEAVFPrimitiveOcclusionHistory@@PEA_N@Z", 0x127, &[0xc1, 0xea, 0x14], "Emplace"),
+                ("?FindId@?$TSet@VFPrimitiveOcclusionHistory@@UFPrimitiveOcclusionHistoryKeyFuncs@@VFDefaultSetAllocator@@@@QEBA?AVFSetElementId@@UFPrimitiveOcclusionHistoryKey@@@Z", 0x29, &[0x41, 0xc1, 0xe9, 0x14], "FindId"),
+                ("??$?2VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@YAPEAX_KAEAV?$TArray@VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z", 0x590, &[0xc1, 0xea, 0x14], "FetchVis<true>"),
+                ("??$?2VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@YAPEAX_KAEAV?$TArray@VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z", 0x17a5, &[0xc1, 0xea, 0x14], "FetchVis<false>"),
+            ];
+            let mut occ_ok = 0usize;
+            for (sym, off, want, _label) in occ_sites {
+                if at(sym).and_then(|r| img.bytes_at_rva(r as u64 + off, want.len())).as_deref() == Some(want) {
+                    occ_ok += 1;
+                }
+            }
+            check(occ_ok == 5, format!("{stem}: visfix PrimitiveOcclusionHistorySet hash sites ({occ_ok}/5)"));
         }
     }
     for f in &a[2..] {
