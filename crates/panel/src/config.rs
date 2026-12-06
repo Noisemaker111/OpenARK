@@ -621,7 +621,7 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
     }
     url += &server_settings_url(c, &m.map);
     let cluster = format!("-clusterid={} -ClusterDirOverride={} -NoTransferFromFiltering", c.cluster_id, c.cluster_dir().display());
-    let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-NoBattlEye".into(), "-UseDynamicConfig".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
+    let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-FORCELOGFLUSH".into(), "-NoBattlEye".into(), "-UseDynamicConfig".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
     if !c.effective_mods(&m.map).is_empty() || !c.all_mod_ids().is_empty() {
         // The server downloads, installs and updates the mods itself with SteamCMD.
         args.push("-automanagedmods".into());

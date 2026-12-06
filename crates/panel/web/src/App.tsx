@@ -9,6 +9,7 @@ import {
   Search,
   LogOut,
   Diamond,
+  BookOpen,
 } from "lucide-react";
 import type { AuthInfo, BackupItem, ClientInfo, LogsResp, SettingsResp, StatusResp } from "./lib/types";
 import { AuthRequiredError, api, post, putSettings } from "./lib/api";
@@ -21,15 +22,17 @@ import { RatesView } from "./views/RatesView";
 import { ModsView } from "./views/ModsView";
 import { PlayersBackupsView } from "./views/PlayersBackupsView";
 import { SystemView } from "./views/SystemView";
+import { GuideView } from "./views/GuideView";
 
-type TabId = "cluster" | "rates" | "mods" | "players" | "system";
+type TabId = "cluster" | "guide" | "rates" | "mods" | "players" | "system";
 
-const TABS: Array<{ id: TabId; label: string; short: string; Icon: typeof Server }> = [
-  { id: "cluster", label: "Cluster", short: "Maps", Icon: Server },
-  { id: "rates", label: "Rates & Rules", short: "Rates", Icon: SlidersHorizontal },
-  { id: "mods", label: "Mods", short: "Mods", Icon: Boxes },
-  { id: "players", label: "Players & Backups", short: "Players", Icon: Users },
-  { id: "system", label: "Access & System", short: "System", Icon: Settings },
+const TABS: Array<{ id: TabId; label: string; short: string; Icon: typeof Server; mobile?: boolean }> = [
+  { id: "cluster", label: "Cluster", short: "Maps", Icon: Server, mobile: true },
+  { id: "guide", label: "How to join", short: "Join", Icon: BookOpen, mobile: false },
+  { id: "rates", label: "Rates & Rules", short: "Rates", Icon: SlidersHorizontal, mobile: true },
+  { id: "mods", label: "Mods", short: "Mods", Icon: Boxes, mobile: true },
+  { id: "players", label: "Players & Backups", short: "Players", Icon: Users, mobile: true },
+  { id: "system", label: "Access & System", short: "System", Icon: Settings, mobile: true },
 ];
 
 export function App() {
@@ -111,17 +114,49 @@ export function App() {
     refreshLogs();
   }, [refreshStatus, refreshSettings, refreshBackups, refreshLogs]);
 
-  // Lightweight background refresh (React diffs only changed nodes, never wipes focus/inputs)
+  // Real-time Server-Sent Events (/api/events) with automatic reconnect & visibility pause.
+  const tabRef = useRef<TabId>(tab);
+  tabRef.current = tab;
   useEffect(() => {
     if (signedOut) return;
-    const id = setInterval(() => {
-      if (document.hidden) return;
-      refreshStatus();
-      if (tab === "cluster" || tab === "system") refreshLogs();
-      if (tab === "players") refreshBackups();
-    }, 4000);
-    return () => clearInterval(id);
-  }, [signedOut, tab, refreshStatus, refreshLogs, refreshBackups]);
+    let es: EventSource | null = null;
+    let closed = false;
+    const connect = () => {
+      if (closed || document.hidden) return;
+      es?.close();
+      es = new EventSource("/api/events");
+      es.addEventListener("status", () => {
+        void refreshStatus();
+        if (tabRef.current === "cluster" || tabRef.current === "system") void refreshLogs();
+        if (tabRef.current === "players") void refreshBackups();
+      });
+      es.addEventListener("settings", () => {
+        void refreshSettings();
+        void refreshStatus();
+      });
+      es.addEventListener("tick", () => {
+        if (document.hidden) return;
+        void refreshStatus();
+        if (tabRef.current === "cluster" || tabRef.current === "system") void refreshLogs();
+      });
+    };
+    const onVis = () => {
+      if (document.hidden) {
+        es?.close();
+        es = null;
+      } else {
+        void refreshStatus();
+        connect();
+      }
+    };
+    connect();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      closed = true;
+      document.removeEventListener("visibilitychange", onVis);
+      es?.close();
+    };
+  }, [signedOut, refreshStatus, refreshSettings, refreshLogs, refreshBackups]);
 
   // Ctrl+K / Cmd+K shortcut
   useEffect(() => {
@@ -140,7 +175,8 @@ export function App() {
     const h: string = window.location.hash.replace("#", "").split("/")[0];
     if (TABS.some((t) => t.id === h)) setTab(h as TabId);
     else if (h === "settings") setTab("rates");
-    else if (h === "maps" || h === "play") setTab("cluster");
+    else if (h === "play") setTab("guide");
+    else if (h === "maps") setTab("cluster");
     else if (h === "backups") setTab("players");
     else if (h === "activity") setTab("system");
   }, []);
@@ -295,14 +331,24 @@ export function App() {
           <Diamond className="w-4 h-4 text-accent shrink-0" />
           <span className="font-semibold text-sm text-fg truncate">{status?.join.name || "ARK"}</span>
         </div>
-        <button
-          type="button"
-          onClick={() => setCmdOpen(true)}
-          className={buttonClass("ghost", "icon", "h-8 w-8")}
-          aria-label="Search"
-        >
-          <Search className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => switchTab("guide")}
+            className={buttonClass(tab === "guide" ? "secondary" : "ghost", "sm")}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            How to join
+          </button>
+          <button
+            type="button"
+            onClick={() => setCmdOpen(true)}
+            className={buttonClass("ghost", "icon", "h-8 w-8")}
+            aria-label="Search"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 min-w-0 px-4 py-4 md:px-8 md:py-6 pb-28 md:pb-20 max-w-5xl w-full mx-auto">
@@ -326,6 +372,8 @@ export function App() {
               switchTab("rates");
             }}
           />
+        ) : tab === "guide" ? (
+          <GuideView status={status} clientInfo={clientInfo} onJumpTab={(t) => switchTab(t)} />
         ) : tab === "rates" && cfg ? (
           <RatesView
             key={`${ratesScope}:${ratesSearch}`}
@@ -346,7 +394,7 @@ export function App() {
 
       {/* Mobile bottom tab bar */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
-        {TABS.map(({ id, short, Icon }) => {
+        {TABS.filter((t) => t.mobile).map(({ id, short, Icon }) => {
           const active = tab === id;
           return (
             <button
