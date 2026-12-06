@@ -12,15 +12,17 @@ prints one row per recorded stretch.
   tools\bench\run.ps1 base -Renderer headless          # client on the null renderer: no GPU, idle priority
 
 -Renderer headless runs the whole client (game, animation, every draw the renderer
-issues) with GPU calls going to Unreal's null renderer (-arkheadless), at idle priority,
-so it can run while the GPU is busy. It reports CPU per frame per thread (gt_cpu_ms,
+issues) with GPU calls going to Unreal's null renderer (-arkheadless), at idle priority.
+It reports CPU per frame per thread (gt_cpu_ms,
 rt_cpu_ms) and the frame rate the CPU alone allows (cpu_fps); GPU time needs a real run.
 
 The server runs private (random server password), with RCON on for the script's admin
 commands (random admin password), and saves into its own folder (-AltSaveDirectoryName=
 ArkBench) so a real server's save in the same install is never touched.
 
-Refuses to start while another game is running or ARK is already open, unless -Force.
+Refuses to start while another game is running, ARK is already open, or the PC's
+compute picker (~/4thwall/tools/compute.mjs pick local-gpu) says the GPU is held by
+another session's job, unless -Force.
 #>
 param(
     [string]$Script = "spawn-point",
@@ -43,8 +45,17 @@ if (-not $Force) {
     if (Get-Process ShooterGame, ShooterGameServer -ErrorAction SilentlyContinue) { throw "ARK or its server is already running" }
     $busy = Get-Process | Where-Object { $_.ProcessName -match '-Win64-Shipping$|^Subnautica|^ROB' }
     if ($busy) { throw "another game is running: $($busy.ProcessName -join ', ') (use -Force to run anyway)" }
-    $util = if ($Renderer -eq "headless") { $null } else { & nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>$null }
-    if ($util -and [int]$util -gt 20) { throw "GPU is $util% busy (use -Force to run anyway)" }
+    # The PC's shared compute picker sees GPU jobs from every session, including model
+    # runs that hold VRAM between batches. Headless runs are gated too: other sessions'
+    # GPU guards still see ARK's window and the Steam overlay on the GPU.
+    $picker = Join-Path $env:USERPROFILE "4thwall\tools\compute.mjs"
+    if (Test-Path $picker) {
+        $pick = & node $picker pick local-gpu 2>&1
+        if ($LASTEXITCODE) { throw "the GPU is not free (use -Force to run anyway):`n$($pick -join "`n")" }
+    } else {
+        $util = & nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>$null
+        if ($util -and [int]$util -gt 20) { throw "GPU is $util% busy (use -Force to run anyway)" }
+    }
 }
 if (-not $Server -and -not (Get-Process steam -ErrorAction SilentlyContinue)) { Write-Warning "Steam is not running; ARK needs it to start" }
 
