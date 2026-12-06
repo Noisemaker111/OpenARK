@@ -178,3 +178,121 @@ export interface AuthInfo {
   google: boolean;
   password: boolean;
 }
+
+export interface HubNodeSummary {
+  id: number;
+  name: string;
+  fqdn: string;
+  sftp_port: number;
+  memory_mb: number;
+  disk_mb: number;
+  free_ports: number[];
+}
+
+export interface HubServerSummary {
+  internal_id: number;
+  identifier: string;
+  uuid: string;
+  name: string;
+  description: string;
+  egg_name: string;
+  address: string;
+  port: number;
+  state: string;
+  is_installing: boolean;
+  cpu_pct: number;
+  ram_bytes: number;
+  ram_limit_mb: number;
+  disk_bytes: number;
+  disk_limit_mb: number;
+  uptime_ms: number;
+  sftp_host: string;
+  sftp_port: number;
+}
+
+export interface HubOverviewResp {
+  enabled: boolean;
+  error?: string;
+  node: HubNodeSummary | null;
+  servers: HubServerSummary[];
+}
+
+export interface HubEggVariable {
+  name: string;
+  description: string;
+  env_variable: string;
+  default_value: string;
+  user_editable: boolean;
+  rules: string;
+}
+
+export interface HubEgg {
+  id: number;
+  uuid: string;
+  name: string;
+  description: string;
+  author: string;
+  docker_image: string;
+  docker_images: Array<[string, string]>;
+  startup: string;
+  default_port: number;
+  suggested_memory_mb: number;
+  variables: HubEggVariable[];
+}
+
+export interface EggCatalogItem {
+  nest: string;
+  name: string;
+  download_url: string;
+}
+
+export interface HubServerVariable {
+  name: string;
+  description: string;
+  env_variable: string;
+  default_value: string;
+  server_value: string | null;
+  is_editable: boolean;
+  rules: string;
+}
+
+export interface HubServerBackup {
+  uuid: string;
+  name: string;
+  bytes: number;
+  is_successful: boolean;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface HubServerDetail {
+  identifier: string;
+  uuid: string;
+  internal_id: number;
+  name: string;
+  description: string;
+  is_installing: boolean;
+  address: string;
+  port: number;
+  sftp: { ip: string; port: number };
+  limits: { memory: number; swap: number; disk: number; io: number; cpu: number };
+  state: string;
+  resources?: {
+    memory_bytes?: number;
+    cpu_absolute?: number;
+    disk_bytes?: number;
+    uptime?: number;
+  };
+  variables: HubServerVariable[];
+  backups: HubServerBackup[];
+}
+
+export interface HubFileEntry {
+  name: string;
+  mode: string;
+  size: number;
+  is_file: boolean;
+  is_symlink: boolean;
+  mimetype: string;
+  modified_at: string;
+}

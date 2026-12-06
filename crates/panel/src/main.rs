@@ -12,6 +12,7 @@
 //! shared with friends. Everything anyone does is written to audit.log with their name.
 mod cli;
 mod config;
+mod pelican;
 mod server;
 mod util;
 
@@ -20,7 +21,7 @@ use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use config::{Config, Template};
 use rand::RngCore;
@@ -71,6 +72,7 @@ struct App {
     /// only by the ark user).
     token: String,
     google: Option<GoogleOAuth>,
+    pelican: Option<pelican::PelicanConfig>,
     cfg: RwLock<Config>,
     sessions: Mutex<HashMap<String, Session>>,
     /// Short-lived OAuth PKCE challenges keyed by CSRF `state`.
@@ -1497,6 +1499,382 @@ async fn page() -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../static/dist/index.html"))).into_response()
 }
 
+// ---------------------------------------------------------------------------
+// Unified Multi-Game Hub API (/api/hub/*) powered by Pelican + Wings
+// ---------------------------------------------------------------------------
+
+async fn hub_overview(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return Json(json!({
+            "enabled": false,
+            "node": Value::Null,
+            "servers": [],
+        }))
+        .into_response();
+    };
+    match pelican::fetch_overview(pcfg).await {
+        Ok((node, servers)) => Json(json!({
+            "enabled": true,
+            "node": node,
+            "servers": servers,
+        }))
+        .into_response(),
+        Err(e) => Json(json!({
+            "enabled": true,
+            "error": e,
+            "node": Value::Null,
+            "servers": [],
+        }))
+        .into_response(),
+    }
+}
+
+async fn hub_eggs(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::list_eggs(pcfg).await {
+        Ok(eggs) => Json(json!({ "eggs": eggs })).into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn hub_egg_index(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::fetch_egg_index(pcfg).await {
+        Ok(items) => Json(json!({ "items": items })).into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ImportEggReq {
+    url: String,
+}
+
+async fn hub_import_egg(State(app): State<Shared>, h: HeaderMap, Json(body): Json<ImportEggReq>) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if s.role != Role::Owner {
+        return err(StatusCode::FORBIDDEN, "Only the owner can import game templates");
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::import_egg_from_url(pcfg, &body.url).await {
+        Ok(v) => {
+            app.audit(&s, &format!("import game template {}", body.url));
+            Json(v).into_response()
+        }
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn hub_create_server(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Json(body): Json<pelican::CreateServerReq>,
+) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if s.role != Role::Owner {
+        return err(StatusCode::FORBIDDEN, "Only the owner can create new game servers");
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    let name = body.name.clone();
+    match pelican::create_server(pcfg, body).await {
+        Ok(v) => {
+            app.audit(&s, &format!("create game server {name}"));
+            app.notify("status");
+            Json(v).into_response()
+        }
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn hub_delete_server(State(app): State<Shared>, h: HeaderMap, UrlPath(id): UrlPath<u64>) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if s.role != Role::Owner {
+        return err(StatusCode::FORBIDDEN, "Only the owner can delete game servers");
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::delete_server(pcfg, id).await {
+        Ok(v) => {
+            app.audit(&s, &format!("delete game server #{id}"));
+            app.notify("status");
+            Json(v).into_response()
+        }
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn hub_server_detail(State(app): State<Shared>, h: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_detail(pcfg, &id).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct PowerReq {
+    signal: String,
+}
+
+async fn hub_server_power(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Json(body): Json<PowerReq>,
+) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_power(pcfg, &id, &body.signal).await {
+        Ok(v) => {
+            app.audit(&s, &format!("game server {id} {}", body.signal));
+            app.notify("status");
+            Json(v).into_response()
+        }
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct HubCmdReq {
+    command: String,
+}
+
+async fn hub_server_command(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Json(body): Json<HubCmdReq>,
+) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if s.role != Role::Owner && !app.cfg().friends_can_use_console {
+        return err(StatusCode::FORBIDDEN, "Console access is owner-only");
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_command(pcfg, &id, &body.command).await {
+        Ok(v) => {
+            app.audit(&s, &format!("game server {id} cmd: {}", body.command.trim()));
+            Json(v).into_response()
+        }
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn hub_server_ws(State(app): State<Shared>, h: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_websocket(pcfg, &id).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct VarReq {
+    key: String,
+    value: String,
+}
+
+async fn hub_server_variable(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Json(body): Json<VarReq>,
+) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if s.role != Role::Owner {
+        return err(StatusCode::FORBIDDEN, "Only the owner can edit server startup variables");
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_update_variable(pcfg, &id, &body.key, &body.value).await {
+        Ok(v) => {
+            app.audit(&s, &format!("game server {id} set {}", body.key));
+            Json(v).into_response()
+        }
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct DirQuery {
+    #[serde(default)]
+    directory: String,
+}
+
+async fn hub_server_files(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Query(q): Query<DirQuery>,
+) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_list_files(pcfg, &id, &q.directory).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct FileQuery {
+    file: String,
+}
+
+async fn hub_server_file_read(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Query(q): Query<FileQuery>,
+) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_read_file(pcfg, &id, &q.file).await {
+        Ok(content) => Json(json!({ "file": q.file, "content": content })).into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct FileWriteReq {
+    file: String,
+    content: String,
+}
+
+async fn hub_server_file_write(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Json(body): Json<FileWriteReq>,
+) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if s.role != Role::Owner {
+        return err(StatusCode::FORBIDDEN, "Only the owner can edit server files");
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_write_file(pcfg, &id, &body.file, &body.content).await {
+        Ok(v) => {
+            app.audit(&s, &format!("game server {id} edit {}", body.file));
+            Json(v).into_response()
+        }
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct BackupCreateReq {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+async fn hub_server_backup_create(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Json(body): Json<BackupCreateReq>,
+) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_create_backup(pcfg, &id, body.name.as_deref()).await {
+        Ok(v) => {
+            app.audit(&s, &format!("game server {id} backup"));
+            Json(v).into_response()
+        }
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn hub_server_backup_delete(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath((id, backup_uuid)): UrlPath<(String, String)>,
+) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if s.role != Role::Owner {
+        return err(StatusCode::FORBIDDEN, "Only the owner can delete backups");
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_delete_backup(pcfg, &id, &backup_uuid).await {
+        Ok(v) => {
+            app.audit(&s, &format!("game server {id} delete backup {backup_uuid}"));
+            Json(v).into_response()
+        }
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
 async fn app_js() -> Response {
     (
         [
@@ -1597,11 +1975,16 @@ async fn main() {
             if google.is_some() {
                 println!("Google Sign-In enabled");
             }
+            let pelican = pelican::PelicanConfig::load(&c.ark_dir);
+            if pelican.is_some() {
+                println!("Pelican + Wings multi-game engine enabled");
+            }
             let sessions = std::fs::read_to_string(c.ark_dir.join("sessions.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
             let app = Arc::new(App {
                 path,
                 token,
                 google,
+                pelican,
                 cfg: RwLock::new(c),
                 sessions: Mutex::new(sessions),
                 oauth_states: Mutex::default(),
@@ -1613,6 +1996,8 @@ async fn main() {
             spawn_status_poller(app.clone());
             let routes = Router::new()
                 .route("/", get(page))
+                .route("/ark", get(page))
+                .route("/server/{id}", get(page))
                 .route("/assets/app.js", get(app_js))
                 .route("/assets/app.css", get(app_css))
                 .route("/icons/{file}", get(serve_icon))
@@ -1643,6 +2028,22 @@ async fn main() {
                 .route("/api/backups/{name}/{what}", post(backup_action))
                 .route("/api/logs", get(logs))
                 .route("/api/passwords", post(passwords))
+                .route("/api/hub/overview", get(hub_overview))
+                .route("/api/hub/eggs", get(hub_eggs))
+                .route("/api/hub/egg-index", get(hub_egg_index))
+                .route("/api/hub/eggs/import", post(hub_import_egg))
+                .route("/api/hub/servers", post(hub_create_server))
+                .route("/api/hub/servers/{id}", delete(hub_delete_server))
+                .route("/api/hub/servers/{id}/detail", get(hub_server_detail))
+                .route("/api/hub/servers/{id}/power", post(hub_server_power))
+                .route("/api/hub/servers/{id}/command", post(hub_server_command))
+                .route("/api/hub/servers/{id}/websocket", get(hub_server_ws))
+                .route("/api/hub/servers/{id}/variable", put(hub_server_variable))
+                .route("/api/hub/servers/{id}/files", get(hub_server_files))
+                .route("/api/hub/servers/{id}/files/content", get(hub_server_file_read))
+                .route("/api/hub/servers/{id}/files/write", post(hub_server_file_write))
+                .route("/api/hub/servers/{id}/backups", post(hub_server_backup_create))
+                .route("/api/hub/servers/{id}/backups/{backup_uuid}", delete(hub_server_backup_delete))
                 .with_state(app);
             let l = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("{listen}: {e}"));
             println!("ark panel on http://{listen}");

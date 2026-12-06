@@ -1,17 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 import {
-  Server,
-  SlidersHorizontal,
-  Boxes,
-  Users,
-  Settings,
-  Search,
-  LogOut,
-  Diamond,
+  Archive,
+  ArrowLeft,
   BookOpen,
+  Boxes,
+  Diamond,
+  FolderOpen,
+  LayoutGrid,
+  LogOut,
+  Search,
+  Server,
+  Settings,
+  SlidersHorizontal,
+  Terminal,
+  Users,
 } from "lucide-react";
-import type { AuthInfo, BackupItem, ClientInfo, LogsResp, SettingsResp, StatusResp } from "./lib/types";
+import type {
+  AuthInfo,
+  BackupItem,
+  ClientInfo,
+  HubOverviewResp,
+  LogsResp,
+  SettingsResp,
+  StatusResp,
+} from "./lib/types";
 import { AuthRequiredError, api, post, putSettings } from "./lib/api";
 import { notify, track } from "./lib/notify";
 import { Input, buttonClass } from "./components/ui";
@@ -23,10 +36,13 @@ import { ModsView } from "./views/ModsView";
 import { PlayersBackupsView } from "./views/PlayersBackupsView";
 import { SystemView } from "./views/SystemView";
 import { GuideView } from "./views/GuideView";
+import { HubHomeView } from "./views/HubHomeView";
+import { GameServerView, type GameServerTab } from "./views/GameServerView";
 
-type TabId = "cluster" | "guide" | "rates" | "mods" | "players" | "system";
+type ArkTabId = "cluster" | "guide" | "rates" | "mods" | "players" | "system";
+type Scope = { kind: "hub" } | { kind: "ark" } | { kind: "server"; id: string };
 
-const TABS: Array<{ id: TabId; label: string; short: string; Icon: typeof Server; mobile?: boolean }> = [
+const ARK_TABS: Array<{ id: ArkTabId; label: string; short: string; Icon: typeof Server; mobile?: boolean }> = [
   { id: "cluster", label: "Cluster", short: "Maps", Icon: Server, mobile: true },
   { id: "guide", label: "How to join", short: "Join", Icon: BookOpen, mobile: false },
   { id: "rates", label: "Rates & Rules", short: "Rates", Icon: SlidersHorizontal, mobile: true },
@@ -35,15 +51,51 @@ const TABS: Array<{ id: TabId; label: string; short: string; Icon: typeof Server
   { id: "system", label: "Access & System", short: "System", Icon: Settings, mobile: true },
 ];
 
+const SERVER_TABS: Array<{ id: GameServerTab; label: string; short: string; Icon: typeof Terminal }> = [
+  { id: "console", label: "Console & Status", short: "Console", Icon: Terminal },
+  { id: "settings", label: "Settings", short: "Settings", Icon: SlidersHorizontal },
+  { id: "files", label: "Files", short: "Files", Icon: FolderOpen },
+  { id: "backups", label: "Backups", short: "Backups", Icon: Archive },
+];
+
+function parseLocation(): { scope: Scope; arkTab: ArkTabId; serverTab: GameServerTab } {
+  const path = window.location.pathname;
+  const hash = window.location.hash.replace("#", "").split("/")[0];
+
+  const srvMatch = path.match(/^\/server\/([A-Za-z0-9_-]+)/);
+  if (srvMatch) {
+    const st = SERVER_TABS.some((t) => t.id === hash) ? (hash as GameServerTab) : "console";
+    return { scope: { kind: "server", id: srvMatch[1] }, arkTab: "cluster", serverTab: st };
+  }
+
+  let arkTab: ArkTabId = "cluster";
+  if (ARK_TABS.some((t) => t.id === hash)) arkTab = hash as ArkTabId;
+  else if (hash === "settings") arkTab = "rates";
+  else if (hash === "play") arkTab = "guide";
+  else if (hash === "maps") arkTab = "cluster";
+  else if (hash === "backups") arkTab = "players";
+  else if (hash === "activity") arkTab = "system";
+
+  if (path.startsWith("/ark") || Boolean(hash)) {
+    return { scope: { kind: "ark" }, arkTab, serverTab: "console" };
+  }
+  return { scope: { kind: "hub" }, arkTab: "cluster", serverTab: "console" };
+}
+
 export function App() {
+  const initial = parseLocation();
+  const [scope, setScope] = useState<Scope>(initial.scope);
+  const [tab, setTab] = useState<ArkTabId>(initial.arkTab);
+  const [serverTab, setServerTab] = useState<GameServerTab>(initial.serverTab);
+
   const [auth, setAuth] = useState<AuthInfo | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [status, setStatus] = useState<StatusResp | null>(null);
+  const [hub, setHub] = useState<HubOverviewResp | null>(null);
   const [cfg, setCfg] = useState<SettingsResp | null>(null);
   const [clientInfo, setClientInfo] = useState<ClientInfo | null>(null);
   const [backups, setBackups] = useState<BackupItem[]>([]);
   const [logs, setLogs] = useState<LogsResp | null>(null);
-  const [tab, setTab] = useState<TabId>("cluster");
   const [expandedMap, setExpandedMap] = useState<string | null>("TheIsland");
   const [ratesScope, setRatesScope] = useState("cluster");
   const [ratesSearch, setRatesSearch] = useState("");
@@ -52,6 +104,46 @@ export function App() {
   // Legacy password login fallback (hidden when disabled)
   const [loginName, setLoginName] = useState("");
   const [loginPw, setLoginPw] = useState("");
+
+  // Sync browser back/forward navigation
+  useEffect(() => {
+    const onPop = () => {
+      const next = parseLocation();
+      setScope(next.scope);
+      setTab(next.arkTab);
+      setServerTab(next.serverTab);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const goHub = () => {
+    setScope({ kind: "hub" });
+    window.history.pushState(null, "", "/");
+  };
+
+  const goArk = (nextTab: ArkTabId = "cluster") => {
+    setScope({ kind: "ark" });
+    setTab(nextTab);
+    window.history.pushState(null, "", `/ark#${nextTab}`);
+  };
+
+  const goServer = (id: string, nextTab: GameServerTab = "console") => {
+    setScope({ kind: "server", id });
+    setServerTab(nextTab);
+    window.history.pushState(null, "", `/server/${id}#${nextTab}`);
+  };
+
+  const switchArkTab = (next: ArkTabId) => {
+    setTab(next);
+    window.history.replaceState(null, "", `/ark#${next}`);
+  };
+
+  const switchServerTab = (next: GameServerTab) => {
+    if (scope.kind !== "server") return;
+    setServerTab(next);
+    window.history.replaceState(null, "", `/server/${scope.id}#${next}`);
+  };
 
   // Background jobs (backups, updates, restarts) report when they finish, once.
   const runningJobs = useRef<Map<number, string> | null>(null);
@@ -78,10 +170,19 @@ export function App() {
     } catch (e) {
       if (e instanceof AuthRequiredError) {
         setSignedOut(true);
-        const info = await fetch("/api/auth/info").then((r) => r.json()).catch(() => ({ cluster: "ARK", google: true, password: false }));
+        const info = await fetch("/api/auth/info")
+          .then((r) => r.json())
+          .catch(() => ({ cluster: "Game Servers", google: true, password: false }));
         setAuth(info);
       }
     }
+  }, []);
+
+  const refreshHub = useCallback(async () => {
+    try {
+      const h = await api<HubOverviewResp>("/api/hub/overview");
+      setHub(h);
+    } catch {}
   }, []);
 
   const refreshSettings = useCallback(async () => {
@@ -107,16 +208,20 @@ export function App() {
 
   // Initial load
   useEffect(() => {
-    refreshStatus();
-    refreshSettings();
+    void refreshStatus();
+    void refreshHub();
+    void refreshSettings();
     api<ClientInfo>("/api/client/info").then(setClientInfo).catch(() => {});
-    refreshBackups();
-    refreshLogs();
-  }, [refreshStatus, refreshSettings, refreshBackups, refreshLogs]);
+    void refreshBackups();
+    void refreshLogs();
+  }, [refreshStatus, refreshHub, refreshSettings, refreshBackups, refreshLogs]);
 
   // Real-time Server-Sent Events (/api/events) with automatic reconnect & visibility pause.
-  const tabRef = useRef<TabId>(tab);
+  const tabRef = useRef<ArkTabId>(tab);
   tabRef.current = tab;
+  const scopeRef = useRef<Scope>(scope);
+  scopeRef.current = scope;
+
   useEffect(() => {
     if (signedOut) return;
     let es: EventSource | null = null;
@@ -127,8 +232,11 @@ export function App() {
       es = new EventSource("/api/events");
       es.addEventListener("status", () => {
         void refreshStatus();
-        if (tabRef.current === "cluster" || tabRef.current === "system") void refreshLogs();
-        if (tabRef.current === "players") void refreshBackups();
+        if (scopeRef.current.kind === "hub") void refreshHub();
+        if (scopeRef.current.kind === "ark" && (tabRef.current === "cluster" || tabRef.current === "system")) {
+          void refreshLogs();
+        }
+        if (scopeRef.current.kind === "ark" && tabRef.current === "players") void refreshBackups();
       });
       es.addEventListener("settings", () => {
         void refreshSettings();
@@ -137,7 +245,10 @@ export function App() {
       es.addEventListener("tick", () => {
         if (document.hidden) return;
         void refreshStatus();
-        if (tabRef.current === "cluster" || tabRef.current === "system") void refreshLogs();
+        if (scopeRef.current.kind === "hub") void refreshHub();
+        if (scopeRef.current.kind === "ark" && (tabRef.current === "cluster" || tabRef.current === "system")) {
+          void refreshLogs();
+        }
       });
     };
     const onVis = () => {
@@ -146,6 +257,7 @@ export function App() {
         es = null;
       } else {
         void refreshStatus();
+        if (scopeRef.current.kind === "hub") void refreshHub();
         connect();
       }
     };
@@ -156,7 +268,7 @@ export function App() {
       document.removeEventListener("visibilitychange", onVis);
       es?.close();
     };
-  }, [signedOut, refreshStatus, refreshSettings, refreshLogs, refreshBackups]);
+  }, [signedOut, refreshStatus, refreshHub, refreshSettings, refreshLogs, refreshBackups]);
 
   // Ctrl+K / Cmd+K shortcut
   useEffect(() => {
@@ -170,22 +282,6 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Sync URL hash lightly
-  useEffect(() => {
-    const h: string = window.location.hash.replace("#", "").split("/")[0];
-    if (TABS.some((t) => t.id === h)) setTab(h as TabId);
-    else if (h === "settings") setTab("rates");
-    else if (h === "play") setTab("guide");
-    else if (h === "maps") setTab("cluster");
-    else if (h === "backups") setTab("players");
-    else if (h === "activity") setTab("system");
-  }, []);
-
-  const switchTab = (next: TabId) => {
-    setTab(next);
-    window.history.replaceState(null, "", `#${next}`);
-  };
-
   if (signedOut) {
     return (
       <div className="min-h-screen bg-bg flex items-center justify-center p-4">
@@ -194,16 +290,13 @@ export function App() {
           <div className="flex items-center gap-3">
             <Diamond className="w-6 h-6 text-accent" />
             <div>
-              <h1 className="text-base font-semibold text-fg">{auth?.cluster || "ARK"} cluster</h1>
+              <h1 className="text-base font-semibold text-fg">Game Servers</h1>
               <p className="text-xs text-muted">Approved Google accounts only</p>
             </div>
           </div>
 
           {auth?.google !== false && (
-            <a
-              href="/auth/google"
-              className={buttonClass("primary", "md", "w-full h-10 text-sm")}
-            >
+            <a href="/auth/google" className={buttonClass("primary", "md", "w-full h-10 text-sm")}>
               <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
                 <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
                 <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
@@ -222,6 +315,7 @@ export function App() {
                   await post("/api/login", { name: loginName, password: loginPw });
                   setSignedOut(false);
                   await refreshStatus();
+                  await refreshHub();
                   await refreshSettings();
                 } catch (err) {
                   notify.err(err);
@@ -243,6 +337,15 @@ export function App() {
 
   const runningCount = status?.maps.filter((m) => m.state !== "stopped").length || 0;
   const playerCount = status?.maps.reduce((a, m) => a + m.players.length, 0) || 0;
+  const activePelicanServer =
+    scope.kind === "server" ? hub?.servers.find((s) => s.identifier === scope.id) || null : null;
+
+  const brandTitle =
+    scope.kind === "ark"
+      ? status?.join.name || "ARK Cluster"
+      : scope.kind === "server"
+        ? activePelicanServer?.name || "Game Server"
+        : "Game Servers";
 
   return (
     <div className="min-h-screen bg-bg text-fg flex flex-col md:flex-row">
@@ -257,59 +360,149 @@ export function App() {
 
       {/* Desktop left rail */}
       <aside className="hidden md:flex md:flex-col w-56 shrink-0 border-r border-line bg-surface-2 sticky top-0 h-screen p-3">
-        <div className="flex items-center gap-2.5 px-2 py-1.5 mb-3">
+        <button
+          type="button"
+          onClick={goHub}
+          className="flex items-center gap-2.5 px-2 py-1.5 mb-3 text-left rounded-md hover:bg-hover/60 transition-colors"
+        >
           <Diamond className="w-4 h-4 text-accent shrink-0" />
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-fg truncate">{status?.join.name || "ARK"}</div>
+            <div className="text-sm font-semibold text-fg truncate">Game Servers</div>
             {status && (
               <div className="text-xs text-subtle truncate">
                 {status.me.name} · {status.me.owner ? "owner" : "friend"}
               </div>
             )}
           </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setCmdOpen(true)}
-          className="mb-3 h-8 px-2.5 rounded-md border border-line-strong bg-bg flex items-center justify-between text-xs text-subtle hover:text-fg-2"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <Search className="w-3.5 h-3.5" />
-            Search
-          </span>
-          <kbd className="font-mono text-[10px] px-1 rounded border border-line-strong">Ctrl K</kbd>
         </button>
 
-        <nav className="space-y-0.5 flex-1">
-          {TABS.map(({ id, label, Icon }) => {
-            const active = tab === id;
-            const badge =
-              id === "cluster" && runningCount
-                ? `${runningCount}`
-                : id === "mods" && cfg?.mods.length
-                  ? `${cfg.mods.length}`
-                  : id === "players" && playerCount
-                    ? `${playerCount}`
-                    : "";
-            return (
+        {scope.kind !== "hub" && (
+          <button
+            type="button"
+            onClick={goHub}
+            className="mb-2 h-8 px-2.5 rounded-md flex items-center gap-2 text-xs text-muted hover:text-fg hover:bg-hover transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            All servers
+          </button>
+        )}
+
+        {scope.kind === "ark" && (
+          <button
+            type="button"
+            onClick={() => setCmdOpen(true)}
+            className="mb-3 h-8 px-2.5 rounded-md border border-line-strong bg-bg flex items-center justify-between text-xs text-subtle hover:text-fg-2"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Search className="w-3.5 h-3.5" />
+              Search
+            </span>
+            <kbd className="font-mono text-[10px] px-1 rounded border border-line-strong">Ctrl K</kbd>
+          </button>
+        )}
+
+        <nav className="space-y-0.5 flex-1 overflow-y-auto">
+          {scope.kind === "hub" ? (
+            <>
               <button
-                key={id}
                 type="button"
-                onClick={() => switchTab(id)}
-                aria-current={active ? "page" : undefined}
-                className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] transition-colors ${
-                  active ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-hover/60"
-                }`}
+                onClick={goHub}
+                aria-current="page"
+                className="w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] bg-hover text-fg font-medium"
               >
                 <span className="inline-flex items-center gap-2">
-                  <Icon className={`w-4 h-4 ${active ? "text-accent" : ""}`} />
-                  {label}
+                  <LayoutGrid className="w-4 h-4 text-accent" />
+                  All servers
                 </span>
-                {badge && <span className="text-xs text-subtle">{badge}</span>}
+                <span className="text-xs text-subtle">{1 + (hub?.servers.length || 0)}</span>
               </button>
-            );
-          })}
+
+              <div className="pt-3 pb-1 px-2.5 text-[11px] font-medium text-subtle">Quick jump</div>
+              <button
+                type="button"
+                onClick={() => goArk("cluster")}
+                className="w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] text-muted hover:text-fg hover:bg-hover/60 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 truncate">
+                  <Server className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{status?.join.name || "ARK Cluster"}</span>
+                </span>
+                {runningCount > 0 && <span className="text-xs text-subtle">{runningCount}</span>}
+              </button>
+              {(hub?.servers || []).map((srv) => (
+                <button
+                  key={srv.uuid}
+                  type="button"
+                  onClick={() => goServer(srv.identifier)}
+                  className="w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] text-muted hover:text-fg hover:bg-hover/60 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 truncate">
+                    <Server className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{srv.name}</span>
+                  </span>
+                </button>
+              ))}
+            </>
+          ) : scope.kind === "ark" ? (
+            <>
+              <div className="pb-1 px-2.5 text-[11px] font-medium text-subtle truncate">
+                {status?.join.name || "ARK Cluster"}
+              </div>
+              {ARK_TABS.map(({ id, label, Icon }) => {
+                const active = tab === id;
+                const badge =
+                  id === "cluster" && runningCount
+                    ? `${runningCount}`
+                    : id === "mods" && cfg?.mods.length
+                      ? `${cfg.mods.length}`
+                      : id === "players" && playerCount
+                        ? `${playerCount}`
+                        : "";
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => switchArkTab(id)}
+                    aria-current={active ? "page" : undefined}
+                    className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] transition-colors ${
+                      active ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-hover/60"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Icon className={`w-4 h-4 ${active ? "text-accent" : ""}`} />
+                      {label}
+                    </span>
+                    {badge && <span className="text-xs text-subtle">{badge}</span>}
+                  </button>
+                );
+              })}
+            </>
+          ) : (
+            <>
+              <div className="pb-1 px-2.5 text-[11px] font-medium text-subtle truncate">
+                {activePelicanServer?.name || "Game Server"}
+              </div>
+              {SERVER_TABS.map(({ id, label, Icon }) => {
+                const active = serverTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => switchServerTab(id)}
+                    aria-current={active ? "page" : undefined}
+                    className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] transition-colors ${
+                      active ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-hover/60"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Icon className={`w-4 h-4 ${active ? "text-accent" : ""}`} />
+                      {label}
+                    </span>
+                  </button>
+                );
+              })}
+            </>
+          )}
         </nav>
 
         <button
@@ -328,87 +521,154 @@ export function App() {
       {/* Mobile header */}
       <header className="md:hidden sticky top-0 z-30 bg-surface-2/95 backdrop-blur border-b border-line px-4 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <Diamond className="w-4 h-4 text-accent shrink-0" />
-          <span className="font-semibold text-sm text-fg truncate">{status?.join.name || "ARK"}</span>
+          {scope.kind !== "hub" ? (
+            <button
+              type="button"
+              onClick={goHub}
+              className="h-7 w-7 rounded-md flex items-center justify-center text-muted hover:text-fg hover:bg-hover shrink-0"
+              aria-label="Back to all servers"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          ) : (
+            <Diamond className="w-4 h-4 text-accent shrink-0" />
+          )}
+          <span className="font-semibold text-sm text-fg truncate">{brandTitle}</span>
         </div>
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => switchTab("guide")}
-            className={buttonClass(tab === "guide" ? "secondary" : "ghost", "sm")}
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            How to join
-          </button>
-          <button
-            type="button"
-            onClick={() => setCmdOpen(true)}
-            className={buttonClass("ghost", "icon", "h-8 w-8")}
-            aria-label="Search"
-          >
-            <Search className="w-4 h-4" />
-          </button>
+          {scope.kind === "ark" && (
+            <>
+              <button
+                type="button"
+                onClick={() => switchArkTab("guide")}
+                className={buttonClass(tab === "guide" ? "secondary" : "ghost", "sm")}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                How to join
+              </button>
+              <button
+                type="button"
+                onClick={() => setCmdOpen(true)}
+                className={buttonClass("ghost", "icon", "h-8 w-8")}
+                aria-label="Search"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+            </>
+          )}
         </div>
       </header>
 
       <main className="flex-1 min-w-0 px-4 py-4 md:px-8 md:py-6 pb-28 md:pb-20 max-w-5xl w-full mx-auto">
-        {status && (
-          <h1 className="hidden md:block text-lg font-semibold text-fg mb-4">{TABS.find((t) => t.id === tab)?.label}</h1>
-        )}
         {!status ? (
-          <div className="text-xs text-muted py-12 text-center">Connecting to the cluster…</div>
-        ) : tab === "cluster" ? (
-          <ClusterView
+          <div className="text-xs text-muted py-12 text-center">Connecting to your servers…</div>
+        ) : scope.kind === "hub" ? (
+          <HubHomeView
             status={status}
-            cfg={cfg}
-            clientInfo={clientInfo}
-            logs={logs}
-            onRefresh={refreshStatus}
-            onRefreshSettings={refreshSettings}
-            expandedMap={expandedMap}
-            setExpandedMap={setExpandedMap}
-            onJumpMapOverrides={(m) => {
-              setRatesScope(m);
-              switchTab("rates");
-            }}
+            hub={hub}
+            onRefreshHub={refreshHub}
+            onOpenArk={() => goArk("cluster")}
+            onOpenServer={(id) => goServer(id, "console")}
           />
-        ) : tab === "guide" ? (
-          <GuideView status={status} clientInfo={clientInfo} onJumpTab={(t) => switchTab(t)} />
-        ) : tab === "rates" && cfg ? (
-          <RatesView
-            key={`${ratesScope}:${ratesSearch}`}
-            cfg={cfg}
+        ) : scope.kind === "server" ? (
+          <GameServerView
+            identifier={scope.id}
+            tab={serverTab}
             owner={status.me.owner}
-            initialScope={ratesScope}
-            initialSearch={ratesSearch}
-            onRefreshSettings={refreshSettings}
+            onDeleted={goHub}
+            onRefreshHub={refreshHub}
           />
-        ) : tab === "mods" && cfg ? (
-          <ModsView cfg={cfg} owner={status.me.owner} onRefreshSettings={refreshSettings} />
-        ) : tab === "players" ? (
-          <PlayersBackupsView status={status} backups={backups} onRefresh={refreshStatus} onRefreshBackups={refreshBackups} />
-        ) : tab === "system" && cfg ? (
-          <SystemView status={status} cfg={cfg} logs={logs} onRefresh={refreshStatus} onRefreshSettings={refreshSettings} />
-        ) : null}
+        ) : (
+          <>
+            <h1 className="hidden md:block text-lg font-semibold text-fg mb-4">
+              {ARK_TABS.find((t) => t.id === tab)?.label}
+            </h1>
+            {tab === "cluster" ? (
+              <ClusterView
+                status={status}
+                cfg={cfg}
+                clientInfo={clientInfo}
+                logs={logs}
+                onRefresh={refreshStatus}
+                onRefreshSettings={refreshSettings}
+                expandedMap={expandedMap}
+                setExpandedMap={setExpandedMap}
+                onJumpMapOverrides={(m) => {
+                  setRatesScope(m);
+                  switchArkTab("rates");
+                }}
+              />
+            ) : tab === "guide" ? (
+              <GuideView status={status} clientInfo={clientInfo} onJumpTab={(t) => switchArkTab(t)} />
+            ) : tab === "rates" && cfg ? (
+              <RatesView
+                key={`${ratesScope}:${ratesSearch}`}
+                cfg={cfg}
+                owner={status.me.owner}
+                initialScope={ratesScope}
+                initialSearch={ratesSearch}
+                onRefreshSettings={refreshSettings}
+              />
+            ) : tab === "mods" && cfg ? (
+              <ModsView cfg={cfg} owner={status.me.owner} onRefreshSettings={refreshSettings} />
+            ) : tab === "players" ? (
+              <PlayersBackupsView
+                status={status}
+                backups={backups}
+                onRefresh={refreshStatus}
+                onRefreshBackups={refreshBackups}
+              />
+            ) : tab === "system" && cfg ? (
+              <SystemView
+                status={status}
+                cfg={cfg}
+                logs={logs}
+                onRefresh={refreshStatus}
+                onRefreshSettings={refreshSettings}
+              />
+            ) : null}
+          </>
+        )}
       </main>
 
       {/* Mobile bottom tab bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
-        {TABS.filter((t) => t.mobile).map(({ id, short, Icon }) => {
-          const active = tab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => switchTab(id)}
-              className={`h-14 flex flex-col items-center justify-center gap-1 text-[11px] ${active ? "text-fg" : "text-subtle"}`}
-            >
-              <Icon className={`w-[18px] h-[18px] ${active ? "text-accent" : ""}`} />
-              {short}
-            </button>
-          );
-        })}
-      </nav>
+      {scope.kind === "ark" && (
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
+          {ARK_TABS.filter((t) => t.mobile).map(({ id, short, Icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => switchArkTab(id)}
+                className={`h-14 flex flex-col items-center justify-center gap-1 text-[11px] ${active ? "text-fg" : "text-subtle"}`}
+              >
+                <Icon className={`w-[18px] h-[18px] ${active ? "text-accent" : ""}`} />
+                {short}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      {scope.kind === "server" && (
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
+          {SERVER_TABS.map(({ id, short, Icon }) => {
+            const active = serverTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => switchServerTab(id)}
+                className={`h-14 flex flex-col items-center justify-center gap-1 text-[11px] ${active ? "text-fg" : "text-subtle"}`}
+              >
+                <Icon className={`w-[18px] h-[18px] ${active ? "text-accent" : ""}`} />
+                {short}
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       <CommandPalette
         open={cmdOpen}
@@ -417,12 +677,12 @@ export function App() {
         catalog={cfg?.catalog || []}
         onJumpMap={(m) => {
           setExpandedMap(m);
-          switchTab("cluster");
+          goArk("cluster");
         }}
         onJumpSetting={(name) => {
           setRatesScope("cluster");
           setRatesSearch(name);
-          switchTab("rates");
+          goArk("rates");
         }}
         onApplyPreset={(presetId) => {
           const p = PRESETS.find((x) => x.id === presetId);
