@@ -23,7 +23,7 @@ mkdir -p "$OUT"
 [ -f "$W/d3d11.dll" ] || { echo "no $W/d3d11.dll"; exit 1; }
 [ -f "$BIN/ShooterGameServer.pdb" ] || { echo "no ShooterGameServer.pdb next to the exe"; exit 1; }
 
-made=(d3d11.dll ark-bench.txt ark-bench-results.txt ark-render.log)
+made=(d3d11.dll ark-bench.txt ark-bench-results.txt ark-render-server.log)
 cleanup() { for f in "${made[@]}"; do rm -f "$BIN/$f"; done; }
 trap cleanup EXIT
 cleanup
@@ -44,14 +44,14 @@ pid=$!
 shown=0
 while kill -0 $pid 2>/dev/null; do
   sleep 15
-  if [ -f "$BIN/ark-render.log" ]; then
-    n=$(wc -l < "$BIN/ark-render.log")
-    if [ "$n" -gt "$shown" ]; then tail -n +"$((shown + 1))" "$BIN/ark-render.log" | grep '^bench:' | sed 's/^/[bench] /' || true; shown=$n; fi
+  if [ -f "$BIN/ark-render-server.log" ]; then
+    n=$(wc -l < "$BIN/ark-render-server.log")
+    if [ "$n" -gt "$shown" ]; then tail -n +"$((shown + 1))" "$BIN/ark-render-server.log" | grep '^bench:' | sed 's/^/[bench] /' || true; shown=$n; fi
   fi
 done
 wait $pid || echo "[bench] server exited with $? (124 = timed out after ${TIMEOUT_MIN} min)"
 echo "[bench] took $(( $(date +%s) - start )) s"
-cp "$BIN/ark-bench-results.txt" "$BIN/ark-render.log" "$OUT/" 2>/dev/null || true
+cp "$BIN/ark-bench-results.txt" "$BIN/ark-render-server.log" "$OUT/" 2>/dev/null || true
 cp "$W/server/ShooterGame/Saved/Logs/ShooterGame.log" "$OUT/" 2>/dev/null || true
 
 H="$W/bench/history.tsv"

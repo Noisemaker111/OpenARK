@@ -1,6 +1,6 @@
 //! `samplercheck`: runs the in-game sampling profiler on a thread of this process that
 //! spends its time in a known function, called from another known function, and checks
-//! the profile says so: the inner one tops the exclusive list, and both are on the
+//! the profile says so: the inner one tops the exclusive list, the outer one is seen calling it, and both are on the
 //! stack in nearly every sample. The worker starts the sampler on itself, as the game
 //! thread does in `-arkbench` (a self-suspend there froze the client, 2026-12-06).
 use std::hint::black_box;
@@ -66,7 +66,9 @@ fn main() {
     println!("{} samples in 1.5 s", c.samples);
     println!("top exclusive: {:#x} ({:.0}%), inner is {inner_at:#x}", top.0, share(top.1));
     println!("on the stack: inner {:.0}%, outer {:.0}%", on_stack(inner_at), on_stack(outer_at));
-    let ok = c.samples > 300 && top.0 == inner_at && on_stack(inner_at) > 90.0 && on_stack(outer_at) > 90.0;
+    let pair = share(c.calls.get(&(outer_at, inner_at)).copied().unwrap_or(0));
+    println!("outer calling inner: {pair:.0}%");
+    let ok = c.samples > 300 && top.0 == inner_at && on_stack(inner_at) > 90.0 && on_stack(outer_at) > 90.0 && pair > 90.0;
     println!("{}", if ok { "ok" } else { "BAD" });
     std::process::exit(!ok as i32);
 }

@@ -16,7 +16,8 @@ or any path) next to the exe as `d3d11.dll` and `ark-bench.txt`, and starts:
   once per renderer;
 - server (`-Server`): `ShooterGameServer.exe <Map>?listen?SessionName=...?ServerPassword=<random>?ServerAdminPassword=<random>?RCONEnabled=True?RCONPort=32330 -server -log -NoBattlEye -AltSaveDirectoryName=ArkBench -arkbench <Extra>`.
 
-While it runs, the script's progress lines from `ark-render.log` are echoed. When the
+While it runs, the script's progress lines from `ark-render.log` (the server's:
+`ark-render-server.log`) are echoed. When the
 script quits the game (or after `-TimeoutMinutes`, default 20), the results, logs and
 the engine's own log are copied to `target\bench\<time>-<script>\<run>\`, the DLL and
 script are removed from the game folder, and a table of results is printed.
@@ -29,9 +30,38 @@ overlay), but its numbers carry no GPU or driver noise, so game-thread and
 render-thread changes show cleanly; its `cpu_fps` is the frame rate the CPU allows. GPU time and driver cost per draw still
 need a real D3D11 or Vulkan run.
 
+`-Join` measures the client as a player on a server runs it: `run.ps1` first starts a
+dedicated server from the same install (random name, idle priority; no join password, since the client's `open` passes none, and not bound to 127.0.0.1, since then it can't reach Steam to check the client's login), waits until its RCON answers, then starts the client with no
+map (the client reads no server address from its command line, so it starts in the
+main menu) and puts `join 127.0.0.1:7777` and `cmd EnableCheats ...` before
+the script, so the client joins and the script's cheats run on that server as admin. A hosting client also runs the
+server's game (wild creature spawning, structure decay tagging, AI), which a client on
+the VPS never does; compare client changes with `-Join`. On a joining client every step
+waits for the controller of the joined game, not the main menu's.
+
+A Windows dedicated server saves into `Saved\SavedArks` and writes its settings to
+`Saved\Config\WindowsServer` whatever `-AltSaveDirectoryName` says, so `-Join` and
+`-Server` refuse to start when either exists (a real server's) and remove both after.
+
 For a before/after, `tools\bench\ab.ps1 <script> -B "<switches>" [-A "<switches>"]
-[-Renderer headless|d3d11|vulkan] [-Rounds 2]` alternates the two sets of launch
-options (A, B, A, B) through `run.ps1` and prints every run and each side's mean.
+[-Renderer headless|d3d11|vulkan] [-Rounds 2] [-Join]` alternates the two sets of launch
+options (A, B, A, B) through `run.ps1`, then runs `tools\bench\compare.ps1` on them:
+every run's row, each side's mean, and per recording the game-thread functions whose
+ms per frame moved most (share of the thread x `gt_cpu_ms`, only functions in both
+sides' top 30). `compare.ps1 -A <dirs> -B <dirs>` does the same for any runs already in
+`target\bench`. Runs differ by about 0.3 ms per frame in character movement alone (wild
+creatures wander), so compare means over rounds, not single runs.
+
+A run never sits in a dead state. The log says what the game shows each time it changes
+(`bench: the game shows TheIsland, joined to a server, in a body`), and the run stops
+itself with `failed <reason>` in the results, which `run.ps1` prints in red and exits 1
+on (and `ab.ps1` stops on), when:
+- the game reports a failed connection or map change (the engine's own
+  `HandleNetworkFailure` / `HandleTravelFailure`, with their reason text), or
+- a step that waits on the game (`spawn`, `join`, `wait-pawn`, ...) sees nothing change
+  for 2 minutes and 600 engine ticks (ticks too, so a map load that blocks the game
+  thread is not taken for a stall), or
+- the whole run passes `-TimeoutMinutes`.
 
 A fresh single-player save stops at character creation; the client scripts start with
 `spawn`, which presses the creation screen's Spawn (a default character) when there is
@@ -75,6 +105,7 @@ of `key=value` pairs that `run.ps1` turns into the table.
 | `tick_ms_mean`, `tick_ms_p50`, `tick_ms_p99`, `tick_ms_max` | Work per tick: time inside `UGameEngine::Tick` (the engine's frame-rate sleep is outside it). On the server this is the simulation cost. |
 | `cpu_cores` | CPU time of the whole process (all threads) per second of wall time. |
 | `gt_cpu_ms`, `rt_cpu_ms` | CPU time the game thread and the render thread used per engine tick (from the OS, so priority and other load don't change it). |
+| `hosting` | `false` when the client joined a server (`-Join`), so no server work is in its numbers. |
 | `cpu_fps` | `1000 / max(gt_cpu_ms, rt_cpu_ms)`: the frame rate the CPU allows. With `-Renderer headless` this is the number to compare. |
 | `ram_mb`, `private_mb` | Working set and committed private memory at the end. |
 | `renderer` | `d3d11`, `vulkan` or `null` (headless) (client only, as are the fields below). |
@@ -86,4 +117,11 @@ of `key=value` pairs that `run.ps1` turns into the table.
 
 After the result fields the block lists the 30 hottest functions on the game thread
 (and the render thread on the client), inclusive and exclusive, from a 1 kHz sampling
-profiler (`src/sampler.rs`) named through the PDB.
+profiler (`src/sampler.rs`) named through the PDB, then the call tree: each function's
+share of the thread, and under it what it calls directly, down to 1%. Chains with one
+child are shown on one line (`A > B > C`). A function called from several places is
+expanded once, under the first, with its total from all of them. Names come from the
+PDB's public symbols, so a static function shows as the public one before it (`+0x..`).
+
+A recording also lists our game-thread replacements (`cpufix.rs`): calls, how many ran
+the game's original code, and how many of those the replacement should have answered.

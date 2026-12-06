@@ -7,6 +7,9 @@
 //! spawn                  like wait-pawn, but with no character yet (a fresh save stops
 //!                        at character creation) presses the creation screen's Spawn:
 //!                        a default character in the first spawn region (client)
+//! join 127.0.0.1:7777?Password=x   connect to a server from the main menu, as typing
+//!                        `open <address>` in the console does, and wait until in its game
+//!                        (again every 30 s until then); later steps use that game's player
 //! wait 10                seconds of real time
 //! cmd cheat SetTimeOfDay 12:00   a console command: typed by the local player on the
 //!                        client, sent over the server's own RCON on the dedicated server
@@ -28,6 +31,7 @@ pub enum Step {
     WaitController,
     WaitPawn,
     Spawn,
+    Join(String),
     Wait(f64),
     Cmd(String),
     Look { pitch: f32, yaw: f32 },
@@ -41,7 +45,7 @@ pub enum Step {
 impl Step {
     /// Steps that act through a local player, which a dedicated server doesn't have.
     pub fn needs_local_player(&self) -> bool {
-        matches!(self, Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Look { .. } | Step::Where)
+        matches!(self, Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where)
     }
 }
 
@@ -72,6 +76,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
             "wait-controller" => steps.push(Step::WaitController),
             "wait-pawn" => steps.push(Step::WaitPawn),
             "spawn" => steps.push(Step::Spawn),
+            "join" if !rest.is_empty() => steps.push(Step::Join(rest.to_string())),
             "wait" => steps.push(Step::Wait(num(rest)?)),
             "cmd" if !rest.is_empty() => steps.push(Step::Cmd(rest.to_string())),
             "look" => {

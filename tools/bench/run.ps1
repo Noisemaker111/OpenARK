@@ -10,11 +10,18 @@ prints one row per recorded stretch.
   tools\bench\run.ps1 server-idle -Server               # dedicated server, nobody connected
   tools\bench\run.ps1 server-idle -Server -Extra "-nitradotest2"
   tools\bench\run.ps1 base -Renderer headless          # client on the null renderer: no GPU, idle priority
+  tools\bench\run.ps1 base -Renderer headless -Join    # the client joins a local dedicated server
 
 -Renderer headless runs the whole client (game, animation, every draw the renderer
 issues) with GPU calls going to Unreal's null renderer (-arkheadless), at idle priority.
 It reports CPU per frame per thread (gt_cpu_ms,
 rt_cpu_ms) and the frame rate the CPU alone allows (cpu_fps); GPU time needs a real run.
+
+-Join starts a dedicated server from the same install first (no join password,
+random name, idle priority) and has the client join it instead of hosting the map itself, as a
+player on the VPS would: the client then runs no server work (wild creature spawning,
+structure decay, AI). The script's cheats go to that server: the client is made admin
+first. The server's log is kept as ark-render-server.log next to the client's results.
 
 The server runs private (random server password), with RCON on for the script's admin
 commands (random admin password), and saves into its own folder (-AltSaveDirectoryName=
@@ -28,6 +35,7 @@ param(
     [string]$Script = "spawn-point",
     [ValidateSet("both", "d3d11", "vulkan", "headless")][string]$Renderer = "both",
     [switch]$Server,
+    [switch]$Join,
     [string]$Map = "TheIsland",
     [string]$Extra = "",
     [int]$TimeoutMinutes = 20,
@@ -73,7 +81,18 @@ New-Item -ItemType Directory -Force $outRoot | Out-Null
 function Secret { -join ((48..57) + (97..122) | Get-Random -Count 16 | ForEach-Object { [char]$_ }) }
 
 $runs = if ($Server) { @("server") } elseif ($Renderer -eq "both") { @("d3d11", "vulkan") } else { @($Renderer) }
-$made = @("d3d11.dll", "ark-bench.txt", "ark-bench-results.txt", "ark-render.log", "ark-render-profile.txt")
+$made = @("d3d11.dll", "ark-bench.txt", "ark-bench-results.txt", "ark-render.log", "ark-render-server.log", "ark-render-profile.txt")
+$host_ = $null
+$saveName = "ArkBench-$stamp"
+# A dedicated server on Windows saves into Saved\SavedArks and its settings into
+# Saved\Config\WindowsServer whatever -AltSaveDirectoryName says (seen 2026-12-06). A
+# server run here may only make them fresh and removes them after; if they exist, they
+# are some real server's, so the run stops.
+$serverState = @("SavedArks", "Config\WindowsServer") | ForEach-Object { Join-Path $game "ShooterGame\Saved\$_" }
+if ($Join -or $Server) {
+    $found = $serverState | Where-Object { Test-Path $_ }
+    if ($found) { throw "a server's save or settings are already here ($($found -join ', ')); a bench server would overwrite them" }
+}
 try {
     foreach ($r in $runs) {
         foreach ($f in $made) { Remove-Item (Join-Path $bin $f) -ErrorAction SilentlyContinue }
@@ -85,22 +104,64 @@ try {
             $launch = "$url -server -log -NoBattlEye -AltSaveDirectoryName=ArkBench -arkbench $Extra".Trim()
         } else {
             $exe = "ShooterGame.exe"
+            $target = "$Map`?listen"
+            if ($Join) {
+                $adminPw = Secret
+                # No join password: the client's `open` doesn't pass one on (the server
+                # answers "Empty Password Field"). Not bound to 127.0.0.1 either: then it
+                # can't reach Steam to check the client's login ("Invalid authentication
+                # token"). It runs only for the bench, under a random name, behind the router.
+                # ${} because `?` is allowed in PowerShell variable names.
+                $url = "$Map`?listen?SessionName=arkbench-$(Secret)?ServerAdminPassword=${adminPw}?RCONEnabled=True?RCONPort=32330?MaxPlayers=10"
+                Write-Host "[$r] local server for the client to join"
+                $host_ = Start-Process (Join-Path $bin "ShooterGameServer.exe") -ArgumentList "$url -server -log -NoBattlEye -AltSaveDirectoryName=$saveName" -WorkingDirectory $bin -PassThru
+                $host_.PriorityClass = "Idle"
+                # Up when RCON answers, which the server opens once the map is loaded.
+                # The same -TimeoutMinutes as the client bounds it.
+                $up = $false
+                $shownS = 0
+                $slog = Join-Path $bin "ark-render-server.log"
+                while (-not $up -and -not $host_.WaitForExit(2000)) {
+                    if ((Get-Date) - $host_.StartTime -gt [TimeSpan]::FromMinutes($TimeoutMinutes)) { break }
+                    $t = New-Object Net.Sockets.TcpClient
+                    try { $t.Connect("127.0.0.1", 32330); $up = $true } catch {} finally { $t.Dispose() }
+                    if (Test-Path $slog) {
+                        $sl = @(Get-Content $slog)
+                        $sl | Select-Object -Skip $shownS | Where-Object { $_ -notlike "  *" } | ForEach-Object { Write-Host "[server] $_" }
+                        $shownS = $sl.Count
+                    }
+                }
+                if (-not $up) {
+                    $why = if ($host_.HasExited) { "exited (code $($host_.ExitCode))" } else { "did not open RCON within $TimeoutMinutes min" }
+                    throw "the local server $why; see ShooterGame\Saved\Logs and ark-render-server.log"
+                }
+                Write-Host "[server] up after $([int]((Get-Date) - $host_.StartTime).TotalSeconds) s"
+                # The client reads no server address from its command line; it starts in
+                # the main menu and the script joins from there.
+                $target = ""
+                # The PC's own network address, not 127.0.0.1: Steam's login check fails on
+                # a loopback join ("Invalid authentication token", 2026-12-06).
+                $lan = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -in "Dhcp", "Manual" -and $_.IPAddress -notlike "169.*" } | Select-Object -First 1).IPAddress
+                $lines = @("join ${lan}:7777", "cmd EnableCheats ${adminPw}") + (Get-Content $scriptPath)
+                Set-Content (Join-Path $bin "ark-bench.txt") $lines
+            }
             # The engine's Vulkan renderer builds each pipeline the first time it draws
             # with it and keeps them in Saved/ on exit with this switch, so the second
             # Vulkan run is the one without first-use stalls.
             $mode = switch ($r) { "vulkan" { "-vulkan -savevulkanpsocacheonexit" } "headless" { "-arkheadless -unattended" } default { "" } }
-            $launch = "$Map`?listen -arkbench -nosplash -NoBattlEye $mode $Extra".Trim()
+            $launch = "$target -arkbench -nosplash -NoBattlEye $mode $Extra".Trim()
         }
         Write-Host "[$r] $exe $($launch -replace 'Password=\w+', 'Password=***')"
         $p = Start-Process (Join-Path $bin $exe) -ArgumentList $launch -WorkingDirectory $bin -PassThru
         # Headless numbers are CPU time per thread, which priority doesn't change, so it
         # never takes CPU from whatever else the PC is doing.
         if ($r -eq "headless") { $p.PriorityClass = "Idle" }
-        $log = Join-Path $bin "ark-render.log"
+        $log = Join-Path $bin $(if ($r -eq "server") { "ark-render-server.log" } else { "ark-render.log" })
         $shown = 0
         while (-not $p.WaitForExit(30000)) {
             if ((Get-Date) - $p.StartTime -gt [TimeSpan]::FromMinutes($TimeoutMinutes)) {
                 Write-Warning "[$r] still running after $TimeoutMinutes min; closing it"
+                Add-Content (Join-Path $bin "ark-bench-results.txt") "failed still running after $TimeoutMinutes min (see ark-render.log for the last step)"
                 Stop-Process -Id $p.Id -Force
                 break
             }
@@ -112,16 +173,23 @@ try {
         }
         $dir = Join-Path $outRoot $r
         New-Item -ItemType Directory -Force $dir | Out-Null
-        foreach ($f in "ark-bench-results.txt", "ark-render.log", "ark-render-profile.txt") {
+        if ($host_) { Stop-Process -Id $host_.Id -Force -ErrorAction SilentlyContinue; $host_.WaitForExit(); $host_ = $null }
+        foreach ($f in "ark-bench-results.txt", "ark-render.log", "ark-render-server.log", "ark-render-profile.txt") {
             Copy-Item (Join-Path $bin $f) $dir -ErrorAction SilentlyContinue
         }
         Copy-Item (Join-Path $game "ShooterGame\Saved\Logs\ShooterGame.log") $dir -ErrorAction SilentlyContinue
     }
 }
 finally {
+    if ($host_) { Stop-Process -Id $host_.Id -Force -ErrorAction SilentlyContinue; $host_.WaitForExit() }
     foreach ($f in $made) { Remove-Item (Join-Path $bin $f) -ErrorAction SilentlyContinue }
+    # This run's server made them fresh (checked above).
+    if ($Join -or $Server) { $serverState | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force }
 }
 
+# The bench stops itself with a `failed <reason>` line when the game reports a failed
+# join or map change, or a step stops making progress.
+$failed = @(Get-ChildItem $outRoot -Recurse -Filter ark-bench-results.txt | Get-Content | Where-Object { $_ -like "failed *" } | ForEach-Object { $_ -replace '^failed ', '' })
 $rows = Get-ChildItem $outRoot -Recurse -Filter ark-bench-results.txt | Get-Content | Where-Object { $_ -like "result *" } | ForEach-Object {
     $h = [ordered]@{}
     foreach ($kv in ($_ -replace '^result ', '' -split ' ')) { $k, $v = $kv -split '=', 2; $h[$k] = $v }
@@ -137,3 +205,7 @@ if (-not $rows) {
     $rows | Format-Table name, renderer, fps_median, ms_p95, ms_p99, game_ms, render_ms, gpu_ms, draws, inst_batches, draws_saved, cpu_cores -AutoSize
 }
 Write-Host "results: $outRoot"
+if ($failed) {
+    foreach ($f in $failed) { Write-Host "FAILED: $f" -ForegroundColor Red }
+    exit 1
+}

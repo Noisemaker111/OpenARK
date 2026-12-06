@@ -189,9 +189,10 @@ fn main() {
             })();
             check(branch.is_some(), format!("{stem}: headless RHIInit null-renderer branch at {branch:x?}"));
             for spawn in [
-                "?ServerRequestRespawnAtPoint_Implementation@AShooterPlayerController@@UEAAXHH@Z",
-                "?ServerRequestCreateNewPlayer_Implementation@AShooterPlayerState@@UEAAXUFPrimalPlayerCharacterConfigStructReplicated@@@Z",
+                "?ServerRequestRespawnAtPoint@AShooterPlayerController@@QEAAXHH@Z",
+                "?ServerRequestCreateNewPlayer@AShooterPlayerState@@QEAAXUFPrimalPlayerCharacterConfigStructReplicated@@@Z",
                 "?Malloc@FMemory@@SAPEAX_KI@Z",
+                "?GetNetMode@AActor@@QEBA?AW4ENetMode@@XZ",
             ] {
                 check(at(spawn).is_some(), format!("{stem}: `spawn` step's {}", short(spawn)));
             }

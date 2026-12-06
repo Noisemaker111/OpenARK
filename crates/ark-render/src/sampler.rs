@@ -25,24 +25,31 @@ const MAX_FRAMES: usize = 96;
 
 /// Per thread: samples taken, and per function (start RVA in the module) how many
 /// samples had it anywhere on the stack (inclusive) or as the innermost module frame
-/// (exclusive; calls into the OS or driver count for the module function that made them).
+/// (exclusive; calls into the OS or driver count for the module function that made them),
+/// and per (caller, callee) pair how many samples had the callee directly under the caller.
 #[derive(Clone, Default)]
 pub struct Counts {
     pub samples: u64,
     pub inclusive: HashMap<u32, u64>,
     pub exclusive: HashMap<u32, u64>,
+    pub calls: HashMap<(u32, u32), u64>,
 }
 
 impl Counts {
     /// What was added between `earlier` and `self`.
     pub fn since(&self, earlier: &Counts) -> Counts {
-        let diff = |now: &HashMap<u32, u64>, then: &HashMap<u32, u64>| {
+        fn diff<K: Copy + Eq + std::hash::Hash>(now: &HashMap<K, u64>, then: &HashMap<K, u64>) -> HashMap<K, u64> {
             now.iter()
                 .map(|(k, v)| (*k, v - then.get(k).copied().unwrap_or(0)))
                 .filter(|(_, v)| *v > 0)
                 .collect()
-        };
-        Counts { samples: self.samples - earlier.samples, inclusive: diff(&self.inclusive, &earlier.inclusive), exclusive: diff(&self.exclusive, &earlier.exclusive) }
+        }
+        Counts {
+            samples: self.samples - earlier.samples,
+            inclusive: diff(&self.inclusive, &earlier.inclusive),
+            exclusive: diff(&self.exclusive, &earlier.exclusive),
+            calls: diff(&self.calls, &earlier.calls),
+        }
     }
 }
 
@@ -190,6 +197,13 @@ impl Sampler {
                     counts.samples += 1;
                     if n > 0 {
                         *counts.exclusive.entry(frames[0]).or_default() += 1;
+                    }
+                    // A recursive pair counts once per sample, like `inclusive`.
+                    for k in 1..n {
+                        let pair = (frames[k], frames[k - 1]);
+                        if !(1..k).any(|j| (frames[j], frames[j - 1]) == pair) {
+                            *counts.calls.entry(pair).or_default() += 1;
+                        }
                     }
                     let stack = &mut frames[..n];
                     stack.sort_unstable();
