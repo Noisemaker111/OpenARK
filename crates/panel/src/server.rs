@@ -191,6 +191,8 @@ pub async fn stop(c: &Config, map: &str) -> Result<(), String> {
     let _ = rcon(c, map, "DoExit").await;
     for _ in 0..60 {
         if !is_active(&unit).await {
+            // Cancel any pending systemd Restart=on-failure timer triggered by DoExit's non-zero exit code.
+            let _ = systemctl(&["stop", &unit]).await;
             job_log(format!("{map}: stopped"));
             return Ok(());
         }

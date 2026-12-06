@@ -30,6 +30,7 @@ const BIT_DIRECT_TICK: u64 = 1 << 5;
 const BIT_FAST_STARTFRAME: u64 = 1 << 6;
 const BIT_STASIS_TIMERS: u64 = 1 << 7;
 const BIT_FAST_GETTID: u64 = 1 << 8;
+const BIT_TOPO_TICK: u64 = 1 << 9;
 
 #[inline]
 fn active(bit: u64) -> bool {
@@ -555,6 +556,13 @@ const QUEUE_TICK_FN_ADDR: usize = 0x2919f90;
 const SEQUENCER_START_FRAME_ADDR: usize = 0x2971750;
 const FILL_LEVEL_LIST_ADDR: usize = 0x2970f30;
 const DESTROY_GRAPH_EVENT_ADDR: usize = 0x1af57a0;
+const WEAK_PTR_IS_VALID_ADDR: usize = 0x1d56a30;
+
+#[inline]
+unsafe fn weak_ptr_is_valid(weak: *const u8) -> bool {
+    let f: extern "C" fn(*const u8, u8, u8) -> u8 = unsafe { std::mem::transmute(WEAK_PTR_IS_VALID_ADDR) };
+    f(weak, 1, 0) != 0
+}
 
 #[inline]
 unsafe fn release_graph_event(ev: usize) {
@@ -680,16 +688,125 @@ impl FastPtrSet {
     }
 }
 
+/// Fast open-addressing pointer -> u32 map (zero allocations per frame) for topological tick planning.
+struct FastPtrMap {
+    keys: Vec<usize>,
+    vals: Vec<u32>,
+    used: Vec<usize>,
+    mask: usize,
+}
+
+impl FastPtrMap {
+    fn new(cap_pow2: usize) -> Self {
+        let cap = cap_pow2.next_power_of_two().max(256);
+        Self { keys: vec![0; cap], vals: vec![0; cap], used: Vec::with_capacity(512), mask: cap - 1 }
+    }
+
+    #[inline]
+    fn hash(k: usize) -> usize {
+        (k >> 4).wrapping_mul(0x9e3779b97f4a7c15) >> 48
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        for &idx in &self.used {
+            self.keys[idx] = 0;
+        }
+        self.used.clear();
+    }
+
+    #[inline]
+    fn grow(&mut self) {
+        let new_len = self.keys.len() * 2;
+        let old_k = std::mem::replace(&mut self.keys, vec![0; new_len]);
+        let old_v = std::mem::replace(&mut self.vals, vec![0; new_len]);
+        self.mask = self.keys.len() - 1;
+        self.used.clear();
+        for (k, v) in old_k.into_iter().zip(old_v) {
+            if k != 0 {
+                self.insert(k, v);
+            }
+        }
+    }
+
+    #[inline]
+    fn insert(&mut self, k: usize, v: u32) {
+        if k == 0 {
+            return;
+        }
+        if self.used.len() * 2 >= self.keys.len() {
+            self.grow();
+        }
+        let mut idx = Self::hash(k) & self.mask;
+        loop {
+            let cur = self.keys[idx];
+            if cur == 0 {
+                self.keys[idx] = k;
+                self.vals[idx] = v;
+                self.used.push(idx);
+                return;
+            }
+            if cur == k {
+                self.vals[idx] = v;
+                return;
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+
+    #[inline]
+    fn get(&self, k: usize) -> Option<u32> {
+        if self.used.is_empty() || k == 0 {
+            return None;
+        }
+        let mut idx = Self::hash(k) & self.mask;
+        loop {
+            let cur = self.keys[idx];
+            if cur == 0 {
+                return None;
+            }
+            if cur == k {
+                return Some(self.vals[idx]);
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+}
+
+const NO_EDGE: u32 = u32::MAX;
+
+struct TopoNode {
+    tf: *mut TickFunction,
+    level: usize,
+    delta: f32,
+    tick_type: i32,
+    actual_tg: u8,
+    must_tg: bool,
+    indeg: u32,
+    out_head: u32,
+    in_head: u32,
+}
+
 static REMOVED_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 struct DirectTickState {
     frame: u64,
     in_frame: bool,
+    topo_done: bool,
     depended_on: FastPtrSet,
     removed: Vec<usize>,
     groups: [Vec<DirectTick>; 6],
     fast_scratch: Vec<*mut TickFunction>,
     fallback_scratch: Vec<*mut TickFunction>,
+    // Topological direct-dispatch scratch (reused every frame, zero per-frame allocs).
+    node_map: FastPtrMap,
+    nodes: Vec<TopoNode>,
+    out_to: Vec<u32>,
+    out_next: Vec<u32>,
+    in_to: Vec<u32>,
+    in_next: Vec<u32>,
+    queue: Vec<u32>,
+    topo_fallback: Vec<(*mut TickFunction, usize)>,
 }
 
 impl DirectTickState {
@@ -697,11 +814,20 @@ impl DirectTickState {
         Self {
             frame: u64::MAX,
             in_frame: false,
+            topo_done: false,
             depended_on: FastPtrSet::new(1024),
             removed: Vec::with_capacity(32),
             groups: Default::default(),
             fast_scratch: Vec::with_capacity(2048),
             fallback_scratch: Vec::with_capacity(256),
+            node_map: FastPtrMap::new(4096),
+            nodes: Vec::with_capacity(2048),
+            out_to: Vec::with_capacity(1024),
+            out_next: Vec::with_capacity(1024),
+            in_to: Vec::with_capacity(1024),
+            in_next: Vec::with_capacity(1024),
+            queue: Vec::with_capacity(2048),
+            topo_fallback: Vec::with_capacity(256),
         }
     }
 }
@@ -846,6 +972,216 @@ extern "C" fn queue_all_ticks(level: usize) {
     }
     let queue_one: extern "C" fn(*mut TickFunction, usize) = unsafe { std::mem::transmute(QUEUE_TICK_FN_ADDR) };
     let frame = gframe_counter();
+
+    if active(BIT_TOPO_TICK) {
+        let fallback = DIRECT_STATE.with(|cell| {
+            let mut st = cell.borrow_mut();
+            if st.frame == frame && st.topo_done {
+                return None;
+            }
+            st.frame = frame;
+            st.in_frame = true;
+            st.topo_done = true;
+            st.removed.clear();
+            REMOVED_COUNT.store(0, Ordering::Relaxed);
+            for g in &mut st.groups {
+                g.clear();
+            }
+            st.node_map.clear();
+            st.nodes.clear();
+            st.out_to.clear();
+            st.out_next.clear();
+            st.in_to.clear();
+            st.in_next.clear();
+            st.queue.clear();
+            st.topo_fallback.clear();
+
+            // Pass 1: collect all enabled tick functions across every level in LevelList.
+            let ll_data = unsafe { *((TICK_MANAGER_ADDR + 0x18) as *const *const usize) };
+            let ll_num = unsafe { *((TICK_MANAGER_ADDR + 0x20) as *const i32) };
+            if !ll_data.is_null() && ll_num > 0 {
+                for li in 0..(ll_num as usize) {
+                    let lvl = unsafe { *ll_data.add(li) };
+                    if lvl == 0 {
+                        continue;
+                    }
+                    let delta = unsafe { *((lvl + 0x1e8) as *const f32) };
+                    let tick_type = unsafe { *((lvl + 0x1ec) as *const i32) };
+                    unsafe {
+                        for_each_tset_ptr(lvl + 0x08, |tf| {
+                            if (*tf).visited_frame as u64 == frame {
+                                return;
+                            }
+                            if ((*tf).flags_0a & 1) == 0 {
+                                (*tf).visited_frame = frame as i32;
+                                return;
+                            }
+                            let parent = (*tf).enable_parent;
+                            if !parent.is_null() && ((*parent).flags_0a & 1) == 0 {
+                                (*tf).visited_frame = frame as i32;
+                                return;
+                            }
+                            if st.node_map.get(tf as usize).is_some() {
+                                return;
+                            }
+                            let tg = (*tf).tick_group;
+                            let must_tg = ((*tf).flags_09 & 0x10) != 0 || !matches!(tg, 0 | 2 | 4 | 5);
+                            let idx = st.nodes.len() as u32;
+                            st.node_map.insert(tf as usize, idx);
+                            st.nodes.push(TopoNode {
+                                tf,
+                                level: lvl,
+                                delta,
+                                tick_type,
+                                actual_tg: tg,
+                                must_tg,
+                                indeg: 0,
+                                out_head: NO_EDGE,
+                                in_head: NO_EDGE,
+                            });
+                        });
+                    }
+                }
+            }
+
+            // Pass 2: build prerequisite edges (prereq -> dependent) and mark external prereqs as must_tg.
+            let n = st.nodes.len();
+            for i in 0..n {
+                let tf = st.nodes[i].tf;
+                let pnum = unsafe { (*tf).prereq_num };
+                let pdata = unsafe { (*tf).prereq_data };
+                if pnum <= 0 || pdata.is_null() {
+                    continue;
+                }
+                for pi in 0..(pnum as usize) {
+                    let entry = unsafe { pdata.add(pi * 16) };
+                    if !unsafe { weak_ptr_is_valid(entry) } {
+                        continue;
+                    }
+                    let target = unsafe { *(entry.add(8) as *const *mut TickFunction) };
+                    if target.is_null() || unsafe { ((*target).flags_09 & 0x80) == 0 } {
+                        continue;
+                    }
+                    if let Some(p_idx) = st.node_map.get(target as usize) {
+                        if p_idx == i as u32 {
+                            continue;
+                        }
+                        let p = p_idx as usize;
+                        // Edge p -> i (prereq -> dependent)
+                        let oe = st.out_to.len() as u32;
+                        let prev_out = st.nodes[p].out_head;
+                        st.out_to.push(i as u32);
+                        st.out_next.push(prev_out);
+                        st.nodes[p].out_head = oe;
+
+                        let ie = st.in_to.len() as u32;
+                        let prev_in = st.nodes[i].in_head;
+                        st.in_to.push(p_idx);
+                        st.in_next.push(prev_in);
+                        st.nodes[i].in_head = ie;
+                        st.nodes[i].indeg += 1;
+                    } else {
+                        // Prereq is registered outside AllEnabledTickFunctions; if enabled, fall back to TaskGraph.
+                        let enabled = unsafe {
+                            ((*target).flags_0a & 1) != 0
+                                && ((*target).enable_parent.is_null() || ((*(*target).enable_parent).flags_0a & 1) != 0)
+                        };
+                        if enabled {
+                            st.nodes[i].must_tg = true;
+                        }
+                    }
+                }
+            }
+
+            // Pass 3: flood-fill must_tg across undirected edges so zero edges cross between
+            // direct-dispatched ticks and FTaskGraph ticks.
+            for i in 0..n {
+                if st.nodes[i].must_tg {
+                    st.queue.push(i as u32);
+                }
+            }
+            let mut qh = 0;
+            while qh < st.queue.len() {
+                let u = st.queue[qh] as usize;
+                qh += 1;
+                let mut e = st.nodes[u].out_head;
+                while e != NO_EDGE {
+                    let v = st.out_to[e as usize] as usize;
+                    if !st.nodes[v].must_tg {
+                        st.nodes[v].must_tg = true;
+                        st.queue.push(v as u32);
+                    }
+                    e = st.out_next[e as usize];
+                }
+                let mut e = st.nodes[u].in_head;
+                while e != NO_EDGE {
+                    let v = st.in_to[e as usize] as usize;
+                    if !st.nodes[v].must_tg {
+                        st.nodes[v].must_tg = true;
+                        st.queue.push(v as u32);
+                    }
+                    e = st.in_next[e as usize];
+                }
+            }
+
+            // Pass 4: Kahn topological sort on all !must_tg nodes, propagating actual_tick_group.
+            st.queue.clear();
+            for i in 0..n {
+                if !st.nodes[i].must_tg && st.nodes[i].indeg == 0 {
+                    st.queue.push(i as u32);
+                }
+            }
+            let mut qh = 0;
+            while qh < st.queue.len() {
+                let u = st.queue[qh] as usize;
+                qh += 1;
+                let tf = st.nodes[u].tf;
+                let tg = st.nodes[u].actual_tg;
+                let delta = st.nodes[u].delta;
+                let tick_type = st.nodes[u].tick_type;
+                unsafe {
+                    (*tf).visited_frame = frame as i32;
+                    (*tf).queued_frame = frame as i32;
+                    (*tf).actual_tick_group = tg;
+                }
+                st.groups[tg as usize].push(DirectTick { func: tf, delta, tick_type });
+                let mut e = st.nodes[u].out_head;
+                while e != NO_EDGE {
+                    let v = st.out_to[e as usize] as usize;
+                    if !st.nodes[v].must_tg {
+                        if st.nodes[v].actual_tg < tg {
+                            st.nodes[v].actual_tg = tg;
+                        }
+                        st.nodes[v].indeg -= 1;
+                        if st.nodes[v].indeg == 0 {
+                            st.queue.push(v as u32);
+                        }
+                    }
+                    e = st.out_next[e as usize];
+                }
+            }
+
+            // Pass 5: queue all must_tg nodes (and any cycle nodes) through FTaskGraph.
+            let mut fb = std::mem::take(&mut st.topo_fallback);
+            fb.clear();
+            for i in 0..n {
+                if st.nodes[i].must_tg || st.nodes[i].indeg != 0 {
+                    fb.push((st.nodes[i].tf, st.nodes[i].level));
+                }
+            }
+            Some(fb)
+        });
+        if let Some(fb) = fallback {
+            for &(tf, lvl) in &fb {
+                queue_one(tf, lvl + 0x1e8);
+            }
+            DIRECT_STATE.with(|cell| {
+                cell.borrow_mut().topo_fallback = fb;
+            });
+        }
+        return;
+    }
+
     let context_ptr = level + 0x1e8;
     let delta = unsafe { *(context_ptr as *const f32) };
     let tick_type = unsafe { *((context_ptr + 4) as *const i32) };
@@ -855,6 +1191,7 @@ extern "C" fn queue_all_ticks(level: usize) {
         if st.frame != frame {
             st.frame = frame;
             st.in_frame = true;
+            st.topo_done = false;
             st.depended_on.clear();
             st.removed.clear();
             REMOVED_COUNT.store(0, Ordering::Relaxed);
@@ -980,6 +1317,7 @@ extern "C" fn end_frame(mgr: usize) {
     DIRECT_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         st.in_frame = false;
+        st.topo_done = false;
         for g in &mut st.groups {
             g.clear();
         }
