@@ -149,6 +149,8 @@ struct Recording {
     samples: Vec<Counts>,
     started: Instant,
     cpu_100ns: u64,
+    /// CPU time of the game thread and the render thread at the start, in 100 ns units.
+    thread_cpu: [u64; 2],
 }
 
 struct Run {
@@ -340,6 +342,35 @@ fn process_cpu() -> u64 {
     v(k) + v(u)
 }
 
+/// CPU time one thread has used, in 100 ns units (0 if it can't be opened).
+fn thread_cpu(id: u32) -> u64 {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::Threading::{GetThreadTimes, OpenThread, THREAD_QUERY_LIMITED_INFORMATION};
+    if id == 0 {
+        return 0;
+    }
+    let h = unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, id) };
+    if h.is_null() {
+        return 0;
+    }
+    let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut a, mut b, mut k, mut u) = (z, z, z, z);
+    unsafe {
+        GetThreadTimes(h, &mut a, &mut b, &mut k, &mut u);
+        CloseHandle(h);
+    }
+    let v = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
+    v(k) + v(u)
+}
+
+/// The game thread (the one running the script) and the render thread.
+fn thread_ids() -> [u32; 2] {
+    let render = crate::symbols()
+        .and_then(|s| s.rva("?GRenderThreadId@@3IA"))
+        .map_or(0, |r| unsafe { *((crate::exe_base() + r as usize) as *const u32) });
+    [unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }, render]
+}
+
 /// Working set and private (committed) memory of the process, in MB.
 fn process_memory() -> (f64, f64) {
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
@@ -359,6 +390,7 @@ fn begin(r: &Run, name: &str) -> Recording {
         samples: r.sampler.as_ref().map(|(s, _)| s.counts()).unwrap_or_default(),
         started: Instant::now(),
         cpu_100ns: process_cpu(),
+        thread_cpu: thread_ids().map(thread_cpu),
     }
 }
 
@@ -372,6 +404,9 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
     let pct = |p: f64| ticks.get(((ticks.len() as f64 * p) as usize).min(ticks.len().saturating_sub(1))).copied().unwrap_or(0) as f64 / 1000.0;
     let mean = ticks.iter().map(|&t| t as f64).sum::<f64>() / ticks.len().max(1) as f64 / 1000.0;
     let exe = if e.exe == Exe::Server { "server" } else { "client" };
+    let now_cpu = thread_ids().map(thread_cpu);
+    let per_tick_ms: [f64; 2] =
+        std::array::from_fn(|i| now_cpu[i].saturating_sub(rec.thread_cpu[i]) as f64 / 1e4 / ticks.len().max(1) as f64);
     let mut text = format!(
         "== {} ({exe})\n{} engine ticks over {secs:.0} s: {:.1} ticks per second\n\
          work per tick: mean {mean:.2} ms, median {:.2} ms, 95th {:.2} ms, 99th {:.2} ms, max {:.1} ms\n\
@@ -394,6 +429,12 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
         ("cpu_cores", format!("{cores:.2}")),
         ("ram_mb", format!("{ws:.0}")),
         ("private_mb", format!("{private:.0}")),
+        // CPU each thread spent per engine tick: what sets the frame rate when the GPU
+        // keeps up, and the only frame cost a `-arkheadless` run can measure.
+        ("gt_cpu_ms", format!("{:.2}", per_tick_ms[0])),
+        ("rt_cpu_ms", format!("{:.2}", per_tick_ms[1])),
+        ("cpu_fps", format!("{:.0}", 1000.0 / per_tick_ms[0].max(per_tick_ms[1]).max(1e-3))),
+        ("headless", crate::headless::requested().to_string()),
         ("viewers", VIEWERS.lock().unwrap().len().to_string()),
         ("creatures", creature_locations(e).len().to_string()),
     ];

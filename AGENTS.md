@@ -41,7 +41,7 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
   | Converted shader format | `enginecheck` (the exe's own reader functions take it back) |
   | Benchmark hooks, slots, scripts | `benchcheck` (both exes, offline) |
   | Sampler | `samplercheck` |
-  | Anything about speed | a `run.ps1` result in game, before and after |
+  | Anything about speed | a `run.ps1` result in game, before and after (client CPU changes: `-Renderer headless` when the GPU is busy) |
   Unit tests are not proof of a speed change; a benchmark run is.
 - **Measure before fixing.** The frame (or server tick) is limited by one thing at a
   time; the benchmark says which (game thread, render thread, GPU, and the hottest
@@ -93,7 +93,7 @@ cargo run --release -p difftest -- --sample 20 "<ARK dir>/ShooterGame/Content"  
 - `hooks.rs`: timing wrappers on every renderer method, frame stats, `ark-render-profile.txt`.
 - `vulkan.rs`: turns on the engine's Vulkan renderer and feeds it translated shaders.
 - `bench.rs`, `bench_script.rs`: the `-arkbench` script player; `rcon.rs` for server commands.
-- `sampler.rs`: the in-process sampling profiler.
+- `sampler.rs`: the in-process sampling profiler. `headless.rs`: `-arkheadless`, the client on the null renderer.
 - `crates/dxbc/src/spirv.rs`: the translator; `unreal.rs`: Unreal's shader code formats.
 - `docs/findings.md`: what the binaries say about performance, with how each was found.
 - `docs/server.md`: the server plan. `docs/benchmark.md`: scripts and result fields.
