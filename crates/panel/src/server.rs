@@ -32,10 +32,14 @@ pub async fn running(c: &Config) -> Vec<String> {
 }
 
 pub async fn rcon(c: &Config, map: &str, cmd: &str) -> Result<String, String> {
+    rcon_with_timeout(c, map, cmd, Duration::from_secs(30)).await
+}
+
+pub async fn rcon_with_timeout(c: &Config, map: &str, cmd: &str, timeout: Duration) -> Result<String, String> {
     let index = c.map_info(map).ok_or("that map isn't in the cluster")?.index;
     let port = crate::config::ports(&c.game, index).2;
     let (pw, cmd) = (c.game.admin_password.clone(), cmd.to_string());
-    tokio::task::spawn_blocking(move || arkrcon::command_at("127.0.0.1", port, &pw, &cmd, Duration::from_secs(30)))
+    tokio::task::spawn_blocking(move || arkrcon::command_at("127.0.0.1", port, &pw, &cmd, timeout))
         .await
         .map_err(|e| e.to_string())?
 }
