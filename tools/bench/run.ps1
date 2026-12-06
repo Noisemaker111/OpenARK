@@ -108,13 +108,15 @@ try {
             if ($Join) {
                 $adminPw = Secret
                 # No join password: the client's `open` doesn't pass one on (the server
-                # answers "Empty Password Field"). Not bound to 127.0.0.1 either: then it
-                # can't reach Steam to check the client's login ("Invalid authentication
-                # token"). It runs only for the bench, under a random name, behind the router.
+                # answers "Empty Password Field"), nor a Steam login ticket, which the
+                # server checks at login ("Invalid authentication token") unless
+                # -UseOldAuthenticaionTiming (the exe's own spelling; UShooterEngine::Init
+                # clears GUseInlineLoginAuthentication on it). It runs only for the bench,
+                # under a random name, behind the router.
                 # ${} because `?` is allowed in PowerShell variable names.
                 $url = "$Map`?listen?SessionName=arkbench-$(Secret)?ServerAdminPassword=${adminPw}?RCONEnabled=True?RCONPort=32330?MaxPlayers=10"
                 Write-Host "[$r] local server for the client to join"
-                $host_ = Start-Process (Join-Path $bin "ShooterGameServer.exe") -ArgumentList "$url -server -log -NoBattlEye -AltSaveDirectoryName=$saveName" -WorkingDirectory $bin -PassThru
+                $host_ = Start-Process (Join-Path $bin "ShooterGameServer.exe") -ArgumentList "$url -server -NoBattlEye -UseOldAuthenticaionTiming -AltSaveDirectoryName=$saveName -arkbench -arkbenchwatch" -WorkingDirectory $bin -PassThru
                 $host_.PriorityClass = "Idle"
                 # Up when RCON answers, which the server opens once the map is loaded.
                 # The same -TimeoutMinutes as the client bounds it.
@@ -133,16 +135,13 @@ try {
                 }
                 if (-not $up) {
                     $why = if ($host_.HasExited) { "exited (code $($host_.ExitCode))" } else { "did not open RCON within $TimeoutMinutes min" }
-                    throw "the local server $why; see ShooterGame\Saved\Logs and ark-render-server.log"
+                    throw "the local server $why; see ark-render-server.log"
                 }
                 Write-Host "[server] up after $([int]((Get-Date) - $host_.StartTime).TotalSeconds) s"
                 # The client reads no server address from its command line; it starts in
                 # the main menu and the script joins from there.
                 $target = ""
-                # The PC's own network address, not 127.0.0.1: Steam's login check fails on
-                # a loopback join ("Invalid authentication token", 2026-12-06).
-                $lan = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -in "Dhcp", "Manual" -and $_.IPAddress -notlike "169.*" } | Select-Object -First 1).IPAddress
-                $lines = @("join ${lan}:7777", "cmd EnableCheats ${adminPw}") + (Get-Content $scriptPath)
+                $lines = @("join 127.0.0.1:7777", "cmd EnableCheats ${adminPw}") + (Get-Content $scriptPath)
                 Set-Content (Join-Path $bin "ark-bench.txt") $lines
             }
             # The engine's Vulkan renderer builds each pipeline the first time it draws
@@ -178,6 +177,22 @@ try {
             Copy-Item (Join-Path $bin $f) $dir -ErrorAction SilentlyContinue
         }
         Copy-Item (Join-Path $game "ShooterGame\Saved\Logs\ShooterGame.log") $dir -ErrorAction SilentlyContinue
+        # A crash ends the game without the bench's own result or `failed` line: name it
+        # from the crash stack the engine writes, and take the stack and dump with the run.
+        $results = Join-Path $dir "ark-bench-results.txt"
+        $ended = (Test-Path $results) -and (Select-String -Path $results -Pattern '^(result|failed) ' -Quiet)
+        $crashes = @(Get-ChildItem (Join-Path $game "ShooterGame\Saved\Logs") -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in ".crashstack", ".dmp" -and $_.LastWriteTime -ge $p.StartTime })
+        $stack = $crashes | Where-Object Extension -eq ".crashstack" | Select-Object -First 1
+        if ($stack) {
+            # UTF-16 with no byte order mark.
+            $frames = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($stack.FullName)) -split "`r?`n" |
+                Where-Object { $_ -match '\.(exe|dll)!' } | ForEach-Object { ($_ -split '\(')[0].Trim() } | Select-Object -First 4
+            Add-Content $results "failed the game crashed: $($frames -join ' < ')"
+        } elseif (-not $ended -and $p.HasExited) {
+            Add-Content $results "failed the game exited (code $($p.ExitCode)) without a result"
+        }
+        $crashes | Move-Item -Destination $dir -Force -ErrorAction SilentlyContinue
     }
 }
 finally {

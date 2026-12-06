@@ -16,6 +16,8 @@ mod game {
 #[allow(dead_code)]
 #[path = "../src/bench_script.rs"]
 mod bench_script;
+#[path = "../src/call_sites.rs"]
+mod call_sites;
 #[path = "../src/rhi_init.rs"]
 mod rhi_init;
 
@@ -164,6 +166,18 @@ fn main() {
             .iter()
             .find_map(|vt| (0..512).find(|&i| img.slot(vt, i).as_deref() == Some("?Tick@UGameEngine@@UEAAXM_N@Z")).map(|i| format!("{vt} slot {i}")));
         check(tick.is_some(), format!("{stem}: UGameEngine::Tick at {}", tick.unwrap_or_else(|| "<not found>".into())));
+        // loadfix.rs: one AddUnique to GObjLoaded in CreateExport, and a plain Emplace to point it at.
+        let loads = (|| {
+            let f = *img.by_name.get("?CreateExport@ULinkerLoad@@AEAAPEAVUObject@@H@Z")?;
+            let list = *img.by_name.get("?GObjLoaded@@3V?$TArray@PEAVUObject@@V?$TSizedDefaultAllocator@$0CA@@@@@A")?;
+            let len = img.by_rva.keys().copied().filter(|&r| r > f).min().map_or(0x1000, |r| (r - f) as usize).min(0x4000);
+            let adds = call_sites::adds_to(&img.bytes_at("?CreateExport@ULinkerLoad@@AEAAPEAVUObject@@H@Z", len)?, f as usize, list as usize);
+            let names: Vec<String> = adds.iter().map(|a| img.by_rva.get(&(a.target as u32)).map_or("?".into(), |n| short(n))).collect();
+            Some(names)
+        })()
+        .unwrap_or_default();
+        let unique = loads.iter().filter(|n| n.contains("AddUniqueImpl")).count();
+        check(unique == 1 && loads.iter().any(|n| n.contains("Emplace")), format!("{stem}: map-load fix finds CreateExport's adds to GObjLoaded: {loads:?}"));
         if stem == "ShooterGame" {
             let vmissing: Vec<&str> = CLIENT_VULKAN_NEEDED.iter().copied().filter(|n| !img.by_name.contains_key(*n)).collect();
             check(
@@ -193,6 +207,9 @@ fn main() {
                 "?ServerRequestCreateNewPlayer@AShooterPlayerState@@QEAAXUFPrimalPlayerCharacterConfigStructReplicated@@@Z",
                 "?Malloc@FMemory@@SAPEAX_KI@Z",
                 "?GetNetMode@AActor@@QEBA?AW4ENetMode@@XZ",
+                "?FindFunction@UObject@@QEBAPEAVUFunction@@VFName@@@Z",
+                "?SHOOTERGAME_ServerRequestRespawnAtPoint@@3VFName@@A",
+                "?SHOOTERGAME_ServerRequestCreateNewPlayer@@3VFName@@A",
             ] {
                 check(at(spawn).is_some(), format!("{stem}: `spawn` step's {}", short(spawn)));
             }
