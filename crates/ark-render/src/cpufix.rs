@@ -33,6 +33,10 @@ pub const SYM_FNAME_GETNAMES: &str =
 pub const SYM_GFRAME_COUNTER: &str = "?GFrameCounter@@3_KA";
 pub const SYM_TICK_STASIS: &str =
     "?TickStasisForCharacter@AShooterPlayerController@@SAXPEAVUWorld@@PEAVAPrimalCharacter@@VFVector@@@Z";
+pub const SYM_SET_NEXT_TICK: &str =
+    "?InternalSetTimerForNextTick@FTimerManager@@AEAAXAEBVFTimerUnifiedDelegate@@_N@Z";
+pub const SYM_TIMER_TICK: &str = "?Tick@FTimerManager@@QEAAXM@Z";
+pub const SYM_WEAK_PTR_GET: &str = "?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ";
 
 // Exact RIP-independent prologues verified via `pdbscan disasm` on ShooterGame.exe:
 // FindFunctionByName (15B): mov [rsp+8],rbx; mov [rsp+18h],r8d; mov [rsp+10h],rdx
@@ -51,6 +55,16 @@ pub const PROLOGUE_FNAME_WIDE: &[u8] = &[
 pub const PROLOGUE_TICK_STASIS: &[u8] = &[
     0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57,
 ];
+// InternalSetTimerForNextTick (20B): push rdi; push r12; push r15; sub rsp,90h; cmp byte ptr [rip+disp32],0
+// RIP-relative disp32 at bytes 15..19, instruction ends at byte 20.
+pub const PROLOGUE_SET_NEXT_TICK: &[u8] = &[
+    0x40, 0x57, 0x41, 0x54, 0x41, 0x57, 0x48, 0x81, 0xec, 0x90, 0x00, 0x00, 0x00, 0x80, 0x3d, 0xfc, 0x46, 0xe1, 0x01, 0x00,
+];
+// FTimerManager::Tick (17B): push rbx; push rdi; push r12; sub rsp,50h; movss xmm0,[rip+disp32]
+// RIP-relative disp32 at bytes 13..17, instruction ends at byte 17.
+pub const PROLOGUE_TIMER_TICK: &[u8] = &[
+    0x40, 0x53, 0x57, 0x41, 0x54, 0x48, 0x83, 0xec, 0x50, 0xf3, 0x0f, 0x10, 0x05, 0xc3, 0x98, 0xe9, 0x01,
+];
 
 // ---------------------------------------------------------------------------
 // Minimal x64 absolute detour trampoline (`ff 25 00 00 00 00 <u64>`, 14 bytes)
@@ -63,6 +77,7 @@ struct TrampolinePool {
 unsafe impl Send for TrampolinePool {}
 
 static TRAMP_POOL: OnceLock<Mutex<TrampolinePool>> = OnceLock::new();
+static NEAR_POOL: OnceLock<Mutex<TrampolinePool>> = OnceLock::new();
 
 fn alloc_trampoline(size: usize) -> Option<*mut u8> {
     let aligned = (size + 15) & !15;
@@ -77,6 +92,92 @@ fn alloc_trampoline(size: usize) -> Option<*mut u8> {
     let ptr = unsafe { g.base.add(g.used) };
     g.used += aligned;
     Some(ptr)
+}
+
+/// Allocates executable trampoline memory within +/-1.5 GB of `anchor` so RIP-relative
+/// `disp32` instructions copied from `anchor` can be cleanly relocated.
+fn alloc_trampoline_near(anchor: usize, size: usize) -> Option<*mut u8> {
+    let aligned = (size + 15) & !15;
+    let pool = NEAR_POOL.get_or_init(|| Mutex::new(TrampolinePool { base: std::ptr::null_mut(), used: 0, cap: 0 }));
+    let mut g = pool.lock().unwrap();
+    let in_range = |p: usize| (p as isize).wrapping_sub(anchor as isize).unsigned_abs() < 0x5000_0000;
+    if g.base.is_null() || g.used + aligned > g.cap || !in_range(g.base as usize) {
+        let mut found = std::ptr::null_mut();
+        let base_aligned = anchor & !0xffffusize;
+        // Probe +/- 1.25 GB in 1 MB steps for a free 64 KB RWX region.
+        for step in 1usize..1280 {
+            let delta = step * 0x10_0000;
+            for cand in [base_aligned.wrapping_add(delta), base_aligned.wrapping_sub(delta)] {
+                if cand < 0x1000_0000 || !in_range(cand) {
+                    continue;
+                }
+                let p = unsafe { VirtualAlloc(cand as *const c_void, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) };
+                if !p.is_null() && in_range(p as usize) {
+                    found = p as *mut u8;
+                    break;
+                }
+            }
+            if !found.is_null() {
+                break;
+            }
+        }
+        if found.is_null() {
+            return None;
+        }
+        g.base = found;
+        g.used = 0;
+        g.cap = 65536;
+    }
+    let ptr = unsafe { g.base.add(g.used) };
+    g.used += aligned;
+    Some(ptr)
+}
+
+/// Like `install_detour`, but also relocates one RIP-relative `disp32` operand at
+/// `rip_disp_off..rip_disp_off+4` (whose instruction ends at `rip_insn_end`) in the trampoline.
+unsafe fn install_detour_rip(
+    target: usize,
+    expected_prologue: &[u8],
+    rip_disp_off: usize,
+    rip_insn_end: usize,
+    replacement: usize,
+) -> Result<usize, &'static str> {
+    let n = expected_prologue.len();
+    if n < 14 || rip_disp_off + 4 > rip_insn_end || rip_insn_end > n {
+        return Err("invalid RIP-relative prologue bounds");
+    }
+    let cur = unsafe { std::slice::from_raw_parts(target as *const u8, n) };
+    if cur != expected_prologue {
+        return Err("prologue bytes do not match this build");
+    }
+    let old_disp = i32::from_le_bytes(cur[rip_disp_off..rip_disp_off + 4].try_into().unwrap());
+    let abs_target = (target + rip_insn_end).wrapping_add_signed(old_disp as isize);
+
+    let tramp = alloc_trampoline_near(abs_target, n + 14).ok_or("near VirtualAlloc failed")?;
+    let new_disp = i32::try_from((abs_target as isize) - ((tramp as usize + rip_insn_end) as isize))
+        .map_err(|_| "relocated RIP disp32 out of range")?;
+
+    unsafe {
+        std::ptr::copy_nonoverlapping(cur.as_ptr(), tramp, n);
+        std::ptr::copy_nonoverlapping(new_disp.to_le_bytes().as_ptr(), tramp.add(rip_disp_off), 4);
+        write_abs_jmp(tramp.add(n), target + n);
+        FlushInstructionCache(GetCurrentProcess(), tramp as *const c_void, n + 14);
+    }
+
+    let mut old = 0u32;
+    if unsafe { VirtualProtect(target as *const c_void, n, PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
+        return Err("VirtualProtect failed");
+    }
+    unsafe {
+        write_abs_jmp(target as *mut u8, replacement);
+        for i in 14..n {
+            *((target + i) as *mut u8) = 0x90;
+        }
+        let mut _ignored = 0u32;
+        VirtualProtect(target as *const c_void, n, old, &mut _ignored);
+        FlushInstructionCache(GetCurrentProcess(), target as *const c_void, n);
+    }
+    Ok(tramp as usize)
 }
 
 #[inline]
@@ -702,6 +803,203 @@ unsafe extern "system" fn tick_stasis_for_character(world: usize, character: usi
 }
 
 // ---------------------------------------------------------------------------
+// 4. Pause SetTimerForNextTick Blueprint busy-loops on stasised actors
+// AActor::Stasis only clears looping timers, so non-looping SetTimerForNextTick chains on
+// stasised creatures keep running the Blueprint VM every frame forever in single-player/host.
+// Park dynamic next-tick timers on stasised AActors (+0x90 bit 0x40) and resume on unstasis.
+// ---------------------------------------------------------------------------
+const ACTOR_STASIS_OFF: usize = 0x90;
+const ACTOR_STASIS_BIT: u8 = 0x40;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct WeakObjectPtr {
+    object_index: i32,
+    serial_number: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct TimerUnifiedDelegate {
+    func_delegate: usize, // +0x00 (null for dynamic BP delegates)
+    weak: WeakObjectPtr,  // +0x08
+    func_name: u64,       // +0x10
+    quick_cache: usize,   // +0x18
+}
+
+struct ParkedNextTick {
+    mgr: usize,
+    del: TimerUnifiedDelegate,
+    allow_dup: u8,
+}
+
+struct StasisTimerState {
+    parked: Vec<ParkedNextTick>,
+    is_actor_cache: std::collections::HashMap<usize, (i32, bool)>,
+}
+
+impl StasisTimerState {
+    fn new() -> Self {
+        Self { parked: Vec::with_capacity(256), is_actor_cache: std::collections::HashMap::with_capacity(512) }
+    }
+
+    fn is_actor(&mut self, obj: usize) -> bool {
+        if obj == 0 {
+            return false;
+        }
+        let cls = unsafe { *((obj + 0x10) as *const usize) };
+        if cls == 0 {
+            return false;
+        }
+        let cls_name = unsafe { *((cls + 0x18) as *const i32) };
+        if let Some(&(cached_name, res)) = self.is_actor_cache.get(&cls) {
+            if cached_name == cls_name {
+                return res;
+            }
+        }
+        let mut cur = cls;
+        let mut found = false;
+        for _ in 0..32 {
+            if cur == 0 {
+                break;
+            }
+            let name_idx = unsafe { *((cur + 0x18) as *const i32) };
+            if fname_eq_ascii(name_idx, b"Actor") {
+                found = true;
+                break;
+            }
+            cur = unsafe { *((cur + 0x30) as *const usize) }; // UStruct::SuperStruct
+        }
+        self.is_actor_cache.insert(cls, (cls_name, found));
+        found
+    }
+}
+
+fn fname_eq_ascii(name_idx: i32, target: &[u8]) -> bool {
+    if name_idx < 0 {
+        return false;
+    }
+    let Some(names) = OpenPtrIndex::names_array() else { return false };
+    let ci = (name_idx as usize) >> 14;
+    let ei = (name_idx as usize) & 0x3fff;
+    if ci >= 256 {
+        return false;
+    }
+    let chunk = names.chunks[ci];
+    if chunk.is_null() {
+        return false;
+    }
+    let entry = unsafe { *chunk.add(ei) };
+    if entry.is_null() {
+        return false;
+    }
+    let is_wide = unsafe { ((*entry).index & 1) != 0 };
+    if is_wide {
+        let p = unsafe { (*entry).wide_ptr() };
+        for (i, &b) in target.iter().enumerate() {
+            if unsafe { *p.add(i) } != b as u16 {
+                return false;
+            }
+        }
+        unsafe { *p.add(target.len()) == 0 }
+    } else {
+        let p = unsafe { (*entry).ansi_ptr() };
+        for (i, &b) in target.iter().enumerate() {
+            if unsafe { *p.add(i) } != b {
+                return false;
+            }
+        }
+        unsafe { *p.add(target.len()) == 0 }
+    }
+}
+
+static WEAK_PTR_GET_ADDR: AtomicUsize = AtomicUsize::new(0);
+static SET_NEXT_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+static TIMER_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+static PARKED_TIMER_COUNT: AtomicUsize = AtomicUsize::new(0);
+static STASIS_TIMERS: OnceLock<Mutex<StasisTimerState>> = OnceLock::new();
+
+#[inline]
+unsafe fn weak_ptr_get(weak: *const WeakObjectPtr) -> usize {
+    let addr = WEAK_PTR_GET_ADDR.load(Ordering::Relaxed);
+    if addr == 0 {
+        return 0;
+    }
+    let f: unsafe extern "system" fn(*const WeakObjectPtr) -> usize = unsafe { core::mem::transmute(addr) };
+    unsafe { f(weak) }
+}
+
+#[inline]
+unsafe fn actor_is_stasised(actor: usize) -> bool {
+    (unsafe { *((actor + ACTOR_STASIS_OFF) as *const u8) } & ACTOR_STASIS_BIT) != 0
+}
+
+unsafe extern "system" fn set_timer_for_next_tick(mgr: usize, del: *const TimerUnifiedDelegate, allow_dup: u8) {
+    let orig: unsafe extern "system" fn(usize, *const TimerUnifiedDelegate, u8) =
+        unsafe { core::mem::transmute(SET_NEXT_TICK_ORIG.load(Ordering::Relaxed)) };
+    if !del.is_null() && unsafe { (*del).func_delegate } == 0 {
+        let obj = unsafe { weak_ptr_get(&(*del).weak) };
+        if obj != 0 && unsafe { actor_is_stasised(obj) } {
+            let state = STASIS_TIMERS.get_or_init(|| Mutex::new(StasisTimerState::new()));
+            let mut st = state.lock().unwrap();
+            if st.is_actor(obj) {
+                let d = unsafe { *del };
+                let dup = allow_dup == 0
+                    && st.parked.iter().any(|p| {
+                        p.mgr == mgr
+                            && p.del.weak.object_index == d.weak.object_index
+                            && p.del.weak.serial_number == d.weak.serial_number
+                            && p.del.func_name == d.func_name
+                    });
+                if !dup {
+                    st.parked.push(ParkedNextTick { mgr, del: d, allow_dup });
+                    PARKED_TIMER_COUNT.store(st.parked.len(), Ordering::Relaxed);
+                }
+                return;
+            }
+        }
+    }
+    unsafe { orig(mgr, del, allow_dup) };
+}
+
+unsafe extern "system" fn timer_manager_tick(mgr: usize, delta: f32) {
+    let orig: unsafe extern "system" fn(usize, f32) =
+        unsafe { core::mem::transmute(TIMER_TICK_ORIG.load(Ordering::Relaxed)) };
+    if PARKED_TIMER_COUNT.load(Ordering::Relaxed) != 0 {
+        if let Some(state) = STASIS_TIMERS.get() {
+            let mut to_resume: Vec<ParkedNextTick> = Vec::new();
+            {
+                let mut st = state.lock().unwrap();
+                let mut i = 0;
+                while i < st.parked.len() {
+                    if st.parked[i].mgr != mgr {
+                        i += 1;
+                        continue;
+                    }
+                    let obj = unsafe { weak_ptr_get(&st.parked[i].del.weak) };
+                    if obj == 0 {
+                        st.parked.swap_remove(i);
+                    } else if !unsafe { actor_is_stasised(obj) } {
+                        to_resume.push(st.parked.swap_remove(i));
+                    } else {
+                        i += 1;
+                    }
+                }
+                PARKED_TIMER_COUNT.store(st.parked.len(), Ordering::Relaxed);
+            }
+            if !to_resume.is_empty() {
+                let orig_set: unsafe extern "system" fn(usize, *const TimerUnifiedDelegate, u8) =
+                    unsafe { core::mem::transmute(SET_NEXT_TICK_ORIG.load(Ordering::Relaxed)) };
+                for p in to_resume {
+                    unsafe { orig_set(p.mgr, &p.del, p.allow_dup) };
+                }
+            }
+        }
+    }
+    unsafe { orig(mgr, delta) };
+}
+
+// ---------------------------------------------------------------------------
 // Installation
 // ---------------------------------------------------------------------------
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -752,7 +1050,32 @@ pub fn install() {
             }
         }
     }
-    crate::log(&format!("cpufix: {ok}/4 game-thread patches active"));
+    crate::log(&format!("cpufix: {ok}/4 core game-thread patches active"));
+
+    if let Some(weak_get) = at(SYM_WEAK_PTR_GET) {
+        WEAK_PTR_GET_ADDR.store(weak_get, Ordering::Relaxed);
+        if let (Some(set_addr), Some(tick_addr)) = (at(SYM_SET_NEXT_TICK), at(SYM_TIMER_TICK)) {
+            let set_ok = unsafe { std::slice::from_raw_parts(set_addr as *const u8, PROLOGUE_SET_NEXT_TICK.len()) == PROLOGUE_SET_NEXT_TICK };
+            let tick_ok = unsafe { std::slice::from_raw_parts(tick_addr as *const u8, PROLOGUE_TIMER_TICK.len()) == PROLOGUE_TIMER_TICK };
+            if set_ok && tick_ok {
+                match (
+                    unsafe { install_detour_rip(set_addr, PROLOGUE_SET_NEXT_TICK, 15, 20, set_timer_for_next_tick as *const () as usize) },
+                    unsafe { install_detour_rip(tick_addr, PROLOGUE_TIMER_TICK, 13, 17, timer_manager_tick as *const () as usize) },
+                ) {
+                    (Ok(t_set), Ok(t_tick)) => {
+                        SET_NEXT_TICK_ORIG.store(t_set, Ordering::Release);
+                        TIMER_TICK_ORIG.store(t_tick, Ordering::Release);
+                        crate::log("cpufix: FTimerManager stasis next-tick parking installed (2/2 RIP-relocated detours)");
+                    }
+                    (r1, r2) => {
+                        crate::log(&format!("cpufix: FTimerManager stasis parking skipped ({r1:?}, {r2:?})"));
+                    }
+                }
+            } else {
+                crate::log(&format!("cpufix: FTimerManager prologue mismatch (set={set_ok}, tick={tick_ok})"));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -831,5 +1154,42 @@ mod tests {
         assert!(!sc.should_skip(0x1, 0xA, FVector { x: 1400.0, y: 2000.0, z: 0.0 }, 10.06)); // moved >250cm -> runs immediately
         assert!(sc.should_skip(0x1, 0xA, FVector { x: 1400.0, y: 2000.0, z: 0.0 }, 10.20)); // stationary <0.25s -> skip
         assert!(!sc.should_skip(0x1, 0xA, FVector { x: 1400.0, y: 2000.0, z: 0.0 }, 10.35)); // >0.25s elapsed -> refreshes
+    }
+
+    #[test]
+    fn x64_rip_relative_detour_relocates_disp32_and_runs_original() {
+        // Synthesize a function with a RIP-relative load in its 17-byte prologue:
+        //   0..9:   9x nop (90)
+        //   9..15:  mov eax, [rip + disp32] (8b 05 <disp32>) -> reads u32 stored at mem+64
+        //   15..17: nop; nop (90 90)
+        //   17..20: add eax, ecx (01 c8); ret (c3)
+        static ORIG: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "system" fn hook(x: u32) -> u32 {
+            let f: unsafe extern "system" fn(u32) -> u32 =
+                unsafe { core::mem::transmute(ORIG.load(Ordering::Acquire)) };
+            unsafe { f(x) * 2 }
+        }
+        let mem = unsafe { VirtualAlloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) } as *mut u8;
+        assert!(!mem.is_null());
+        let mut code = [0x90u8; 20];
+        code[9] = 0x8b;
+        code[10] = 0x05;
+        // Instruction ends at offset 15; target data is at offset 64 => disp32 = 64 - 15 = 49.
+        code[11..15].copy_from_slice(&(49i32).to_le_bytes());
+        code[17] = 0x01;
+        code[18] = 0xc8;
+        code[19] = 0xc3;
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), mem, code.len());
+            *(mem.add(64) as *mut u32) = 40;
+            FlushInstructionCache(GetCurrentProcess(), mem as *const c_void, 128);
+        }
+        let f: unsafe extern "system" fn(u32) -> u32 = unsafe { core::mem::transmute(mem) };
+        assert_eq!(unsafe { f(2) }, 42); // 40 + 2
+
+        let tramp = unsafe { install_detour_rip(mem as usize, &code[..17], 11, 15, hook as *const () as usize) }
+            .expect("rip detour");
+        ORIG.store(tramp, Ordering::Release);
+        assert_eq!(unsafe { f(2) }, 84); // (40 + 2) * 2
     }
 }
