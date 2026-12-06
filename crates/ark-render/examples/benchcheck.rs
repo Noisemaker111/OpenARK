@@ -63,7 +63,7 @@ const CLIENT_VULKAN_NEEDED: [&str; 13] = [
 
 /// Client-only symbols and exact Windows x64 prologues verified by `cpufix::install`,
 /// `mallocfix::install`, `tickfix::install`, `chunkmerge::install`, and `bench.rs`.
-const CLIENT_CPUFIX_NEEDED: [&str; 79] = [
+const CLIENT_CPUFIX_NEEDED: &[&str] = &[
     "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
     "??$InitInternal_FindOrAddNameEntry@D@FName@@CA_NPEBDW4EFindName@@W4ENameCase@@AEAH@Z",
     "??$InitInternal_FindOrAddNameEntry@_W@FName@@CA_NPEB_WW4EFindName@@W4ENameCase@@AEAH@Z",
@@ -147,8 +147,12 @@ const CLIENT_CPUFIX_NEEDED: [&str; 79] = [
     "?TickWidgetsRecursively@SWidget@@QEAAXAEBUFGeometry@@NM@Z",
     "?Tick@SWidget@@UEAAXAEBUFGeometry@@NM@Z",
     "?All@EVisibility@@2U1@B",
+    // Cached-bone UPhysicsAsset::CalcAABB
+    "?CalcAABB@UPhysicsAsset@@QEBA?AUFBox@@PEBVUSkinnedMeshComponent@@@Z",
+    "?GetBoneIndex@USkinnedMeshComponent@@QEBAHVFName@@@Z",
+    "?CalcAABB@FKAggregateGeom@@QEBA?AUFBox@@AEBVFTransform@@@Z",
 ];
-const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 32] = [
+const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 33] = [
     (
         "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],
@@ -276,6 +280,10 @@ const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 32] = [
     (
         "?TickWidgetsRecursively@SWidget@@QEAAXAEBUFGeometry@@NM@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x70, 0x48, 0x8b, 0x01, 0x0f, 0x29, 0x74, 0x24, 0x60],
+    ),
+    (
+        "?CalcAABB@UPhysicsAsset@@QEBA?AUFBox@@PEBVUSkinnedMeshComponent@@@Z",
+        &[0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0x98],
     ),
 ];
 
@@ -485,6 +493,27 @@ fn main() {
                 }
             }
             check(occ_ok == 5, format!("{stem}: visfix PrimitiveOcclusionHistorySet hash sites ({occ_ok}/5)"));
+            let cvar_leaf_prologues: [(&str, &[u8], &str); 7] = [
+                ("?GetValueOnRenderThread@?$TConsoleVariableData@M@@QEBAMXZ", &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x83, 0x3d, 0xca, 0x03, 0x0c, 0x02, 0x00, 0x48, 0x8b], "CVar<float>::GetValueOnRenderThread"),
+                ("?GetValueOnRenderThread@?$TConsoleVariableData@H@@QEBAHXZ", &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x83, 0x3d, 0xfa, 0x82, 0x50, 0x02, 0x00, 0x48, 0x8b], "CVar<int>::GetValueOnRenderThread"),
+                ("?GetValueOnGameThread@?$TConsoleVariableData@M@@QEBAMXZ", &[0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x38, 0xe8, 0x92, 0xc2, 0xee, 0x00, 0x0f, 0xb6], "CVar<float>::GetValueOnGameThread"),
+                ("?GetValueOnGameThread@?$TConsoleVariableData@H@@QEBAHXZ", &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x80, 0x3d, 0x13, 0x2c, 0xa5, 0x04, 0x00, 0x48, 0x8b, 0xd9], "CVar<int>::GetValueOnGameThread"),
+                ("?IsInGameThread@@YA_NXZ", &[0x48, 0x83, 0xec, 0x28, 0x80, 0x3d, 0xe5, 0x5c, 0x97, 0x02, 0x00, 0x74, 0x23, 0xff, 0x15, 0xcd], "IsInGameThread"),
+                ("?GetShadowIndex@?$TConsoleVariableData@M@@CAIXZ", &[0x48, 0x83, 0xec, 0x38, 0xe8, 0xf7, 0xc1, 0xee, 0x00, 0x0f, 0xb6, 0xc0, 0x85, 0xc0, 0x74, 0x0a], "CVar<float>::GetShadowIndex"),
+                ("?GetValueOnAnyThread@?$TConsoleVariableData@H@@QEBAHXZ", &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x20, 0x33, 0xdb, 0x48, 0x8b, 0xf9, 0x38], "CVar<int>::GetValueOnAnyThread"),
+            ];
+            let mut cvar_ok = 0usize;
+            for (sym, want, _label) in cvar_leaf_prologues {
+                if img.bytes_at(sym, want.len()).as_deref() == Some(want) {
+                    cvar_ok += 1;
+                }
+            }
+            let gt_globals_ok = [
+                "?GIsGameThreadIdInitialized@@3_NA",
+                "?GGameThreadId@@3IA",
+                "?GSlateLoadingThreadId@@3IA",
+            ].iter().all(|s| img.by_name.contains_key(*s));
+            check(cvar_ok == 7 && gt_globals_ok, format!("{stem}: visfix CVar/TEB leaf getters ({cvar_ok}/7, globals={gt_globals_ok})"));
         }
     }
     for f in &a[2..] {

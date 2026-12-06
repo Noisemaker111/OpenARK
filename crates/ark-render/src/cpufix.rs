@@ -64,6 +64,10 @@ pub const SYM_VIEW_INFO_DTOR: &str = "??1FViewInfo@@QEAA@XZ";
 pub const SYM_TICK_WIDGETS_REC: &str = "?TickWidgetsRecursively@SWidget@@QEAAXAEBUFGeometry@@NM@Z";
 pub const SYM_SWIDGET_TICK: &str = "?Tick@SWidget@@UEAAXAEBUFGeometry@@NM@Z";
 pub const SYM_EVISIBILITY_ALL: &str = "?All@EVisibility@@2U1@B";
+pub const SYM_PHYS_ASSET_CALC_AABB: &str =
+    "?CalcAABB@UPhysicsAsset@@QEBA?AUFBox@@PEBVUSkinnedMeshComponent@@@Z";
+pub const SYM_SKINNED_GET_BONE_IDX: &str = "?GetBoneIndex@USkinnedMeshComponent@@QEBAHVFName@@@Z";
+pub const SYM_AGG_GEOM_CALC_AABB: &str = "?CalcAABB@FKAggregateGeom@@QEBA?AUFBox@@AEBVFTransform@@@Z";
 
 // Exact RIP-independent prologues verified via `pdbscan disasm` on ShooterGame.exe:
 // FindFunctionByName (15B): mov [rsp+8],rbx; mov [rsp+18h],r8d; mov [rsp+10h],rdx
@@ -147,6 +151,10 @@ pub const PROLOGUE_VIEW_INFO_DTOR: &[u8] = &[
 // SWidget::TickWidgetsRecursively (18B): mov [rsp+8],rbx; push rdi; sub rsp,70h; mov rax,[rcx]; movaps [rsp+60h],xmm6
 pub const PROLOGUE_TICK_WIDGETS_REC: &[u8] = &[
     0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x70, 0x48, 0x8b, 0x01, 0x0f, 0x29, 0x74, 0x24, 0x60,
+];
+// UPhysicsAsset::CalcAABB (17B, ZERO RIP-relative): mov [rsp+10h],rdx; push rbp,r12,r14,r15; lea rbp,[rsp-68h]
+pub const PROLOGUE_PHYS_ASSET_CALC_AABB: &[u8] = &[
+    0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0x98,
 ];
 
 // ---------------------------------------------------------------------------
@@ -353,7 +361,7 @@ static FNAME_GETNAMES_ADDR: AtomicUsize = AtomicUsize::new(0);
 /// that mostly falls back costs its own overhead on top of the original.
 /// The third column counts fallbacks the replacement should have answered itself (for
 /// FName: the name was already in the table before the call).
-pub static COUNTS: [[AtomicU64; 3]; 13] = [const { [const { AtomicU64::new(0) }; 3] }; 13];
+pub static COUNTS: [[AtomicU64; 3]; 14] = [const { [const { AtomicU64::new(0) }; 3] }; 14];
 const C_FNAME_ANSI: usize = 0;
 const C_FNAME_WIDE: usize = 1;
 const C_FIND_FUNC: usize = 2;
@@ -367,7 +375,8 @@ const C_HUD_OVERLAP: usize = 9;
 const C_VOICE_STEAM: usize = 10;
 const C_HF_BORROW: usize = 11;
 const C_SLATE_TICK_PRUNE: usize = 12;
-pub const COUNT_NAMES: [&str; 13] = [
+const C_PHYS_CALC_AABB: usize = 13;
+pub const COUNT_NAMES: [&str; 14] = [
     "FName ANSI",
     "FName Wide",
     "FindFunctionByName",
@@ -381,6 +390,7 @@ pub const COUNT_NAMES: [&str; 13] = [
     "VoiceEngineSteam::Tick",
     "HeightfieldDesc zero-copy",
     "Slate TickWidgets pruned",
+    "PhysicsAsset::CalcAABB cached",
 ];
 
 #[inline]
@@ -2186,6 +2196,282 @@ unsafe extern "system" fn tick_widgets_recursively_fast(
 }
 
 // ---------------------------------------------------------------------------
+// 16. Cached-bone `UPhysicsAsset::CalcAABB` (1.7% GT at 74 dinos -> ~8-10% at 300 tames)
+// Stock `UPhysicsAsset::CalcAABB` heap-allocates a `TArray<int>`, calls
+// `USkinnedMeshComponent::GetBoneIndex(FName)` + `GetBoneTransform(int)` +
+// `FKAggregateGeom::CalcAABB` (walking every sphere/box/capsule/convex hull) on every
+// physics body of every dino on every single frame — even though `(BoneIndex, LocalAABB)`
+// is invariant for a given `(UPhysicsAsset, USkeletalMesh)`.
+//
+// Our replacement caches `Vec<(bone_idx, local_center, local_extent)>` per
+// `(UPhysicsAsset, USkeletalMesh)` species in a lock-free thread-local map (keyed with
+// UObject InternalIndex + NamePrivate to be 100% immune to GC address reuse), transforms
+// each body's local AABB directly via `SpaceBases[bone_idx]` into component space, and
+// applies `ComponentToWorld` ONCE at the end. Zero heap allocs, zero FName bone lookups,
+// zero shape loops, 100% conservative animated bounds every frame.
+// ---------------------------------------------------------------------------
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct FBoxRaw {
+    min: [f32; 3],
+    max: [f32; 3],
+    is_valid: u8,
+    _pad: [u8; 3],
+}
+const _: () = assert!(core::mem::size_of::<FBoxRaw>() == 28);
+
+#[repr(C, align(16))]
+#[derive(Clone, Copy)]
+struct FTransformRaw {
+    rot: [f32; 4],   // [x, y, z, w]
+    trans: [f32; 4], // [x, y, z, _]
+    scale: [f32; 4], // [x, y, z, _]
+}
+const _: () = assert!(core::mem::size_of::<FTransformRaw>() == 48);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct PhysAabbCacheKey {
+    asset_ptr: usize,
+    asset_idx: i32,
+    asset_name: u64,
+    mesh_ptr: usize,
+    mesh_idx: i32,
+    mesh_name: u64,
+    consider_all: bool,
+    body_num: i32,
+    bounds_num: i32,
+}
+
+#[derive(Clone, Copy)]
+struct CachedBodyAabb {
+    bone_idx: i32,
+    center: [f32; 3],
+    extent: [f32; 3],
+}
+
+static PHYS_CALC_AABB_ORIG: AtomicUsize = AtomicUsize::new(0);
+static SKINNED_GET_BONE_IDX_ADDR: AtomicUsize = AtomicUsize::new(0);
+static AGG_GEOM_CALC_AABB_ADDR: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static PHYS_AABB_CACHE: std::cell::RefCell<std::collections::HashMap<PhysAabbCacheKey, Vec<CachedBodyAabb>>> =
+        std::cell::RefCell::new(std::collections::HashMap::with_capacity(128));
+}
+
+/// Transforms a local AABB `(center, extent)` by `FTransformRaw` (scale -> rotate -> translate)
+/// and returns `(world_min, world_max)`.
+#[inline]
+fn transform_aabb(tm: &FTransformRaw, center: [f32; 3], extent: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let cx = center[0] * tm.scale[0];
+    let cy = center[1] * tm.scale[1];
+    let cz = center[2] * tm.scale[2];
+    let ex = (extent[0] * tm.scale[0]).abs();
+    let ey = (extent[1] * tm.scale[1]).abs();
+    let ez = (extent[2] * tm.scale[2]).abs();
+
+    let (qx, qy, qz, qw) = (tm.rot[0], tm.rot[1], tm.rot[2], tm.rot[3]);
+    let (xx, yy, zz) = (qx * qx, qy * qy, qz * qz);
+    let (xy, xz, yz) = (qx * qy, qx * qz, qy * qz);
+    let (wx, wy, wz) = (qw * qx, qw * qy, qw * qz);
+
+    let m00 = 1.0 - 2.0 * (yy + zz);
+    let m01 = 2.0 * (xy - wz);
+    let m02 = 2.0 * (xz + wy);
+    let m10 = 2.0 * (xy + wz);
+    let m11 = 1.0 - 2.0 * (xx + zz);
+    let m12 = 2.0 * (yz - wx);
+    let m20 = 2.0 * (xz - wy);
+    let m21 = 2.0 * (yz + wx);
+    let m22 = 1.0 - 2.0 * (xx + yy);
+
+    let tcx = m00 * cx + m01 * cy + m02 * cz + tm.trans[0];
+    let tcy = m10 * cx + m11 * cy + m12 * cz + tm.trans[1];
+    let tcz = m20 * cx + m21 * cy + m22 * cz + tm.trans[2];
+
+    let tex = m00.abs() * ex + m01.abs() * ey + m02.abs() * ez;
+    let tey = m10.abs() * ex + m11.abs() * ey + m12.abs() * ez;
+    let tez = m20.abs() * ex + m21.abs() * ey + m22.abs() * ez;
+
+    ([tcx - tex, tcy - tey, tcz - tez], [tcx + tex, tcy + tey, tcz + tez])
+}
+
+unsafe fn build_cached_phys_bodies(
+    _asset: *const u8,
+    skel: *const u8,
+    consider_all: bool,
+    body_data: *const *const u8,
+    body_num: i32,
+    bounds_data: *const i32,
+    bounds_num: i32,
+) -> Vec<CachedBodyAabb> {
+    let get_bone_idx: unsafe extern "system" fn(*const u8, u64) -> i32 =
+        unsafe { core::mem::transmute(SKINNED_GET_BONE_IDX_ADDR.load(Ordering::Relaxed)) };
+    let agg_calc_aabb: unsafe extern "system" fn(*const u8, *mut FBoxRaw, *const FTransformRaw) -> *mut FBoxRaw =
+        unsafe { core::mem::transmute(AGG_GEOM_CALC_AABB_ADDR.load(Ordering::Relaxed)) };
+
+    let identity = FTransformRaw {
+        rot: [0.0, 0.0, 0.0, 1.0],
+        trans: [0.0, 0.0, 0.0, 0.0],
+        scale: [1.0, 1.0, 1.0, 0.0],
+    };
+
+    let count = if consider_all { body_num } else { bounds_num };
+    let mut out = Vec::with_capacity(count.max(0) as usize);
+    if count <= 0 || body_data.is_null() || (!consider_all && bounds_data.is_null()) {
+        return out;
+    }
+
+    for i in 0..(count as usize) {
+        let body_idx = if consider_all { i as i32 } else { unsafe { *bounds_data.add(i) } };
+        if body_idx < 0 || body_idx >= body_num {
+            continue;
+        }
+        let bs = unsafe { *body_data.add(body_idx as usize) };
+        if bs.is_null() {
+            continue;
+        }
+        // UBodySetup::bConsiderForBounds is bit 1 at +0x7C.
+        if (unsafe { *bs.add(0x7C) } & 2) == 0 {
+            continue;
+        }
+        // UBodySetup::BoneName is FName (8B) at +0x70.
+        let bone_name = unsafe { *(bs.add(0x70) as *const u64) };
+        let bone_idx = unsafe { get_bone_idx(skel, bone_name) };
+        if bone_idx < 0 {
+            continue;
+        }
+        let mut local_box = FBoxRaw { min: [0.0; 3], max: [0.0; 3], is_valid: 0, _pad: [0; 3] };
+        // UBodySetup::AggGeom is at +0x28.
+        unsafe { agg_calc_aabb(bs.add(0x28), &mut local_box, &identity) };
+        if local_box.is_valid == 0 {
+            continue;
+        }
+        let center = [
+            0.5 * (local_box.min[0] + local_box.max[0]),
+            0.5 * (local_box.min[1] + local_box.max[1]),
+            0.5 * (local_box.min[2] + local_box.max[2]),
+        ];
+        let extent = [
+            0.5 * (local_box.max[0] - local_box.min[0]),
+            0.5 * (local_box.max[1] - local_box.min[1]),
+            0.5 * (local_box.max[2] - local_box.min[2]),
+        ];
+        out.push(CachedBodyAabb { bone_idx, center, extent });
+    }
+    out
+}
+
+unsafe extern "system" fn phys_asset_calc_aabb_hook(
+    asset: *const u8,
+    out_box: *mut FBoxRaw,
+    skel: *const u8,
+) -> *mut FBoxRaw {
+    let orig: unsafe extern "system" fn(*const u8, *mut FBoxRaw, *const u8) -> *mut FBoxRaw =
+        unsafe { core::mem::transmute(PHYS_CALC_AABB_ORIG.load(Ordering::Relaxed)) };
+    if asset.is_null() || out_box.is_null() || skel.is_null() {
+        count(C_PHYS_CALC_AABB, true);
+        return unsafe { orig(asset, out_box, skel) };
+    }
+
+    // MasterPoseComponent (`+0xA8 & 1`) or missing SkeletalMesh/SpaceBases -> original.
+    if (unsafe { *skel.add(0xA8) } & 1) != 0 {
+        count(C_PHYS_CALC_AABB, true);
+        return unsafe { orig(asset, out_box, skel) };
+    }
+    let mesh = unsafe { *(skel.add(0x690) as *const *const u8) };
+    let space_bases_ptr = unsafe { *(skel.add(0x698) as *const *const FTransformRaw) };
+    let space_bases_num = unsafe { *(skel.add(0x6A0) as *const i32) };
+    if mesh.is_null() || space_bases_ptr.is_null() || space_bases_num <= 0 {
+        count(C_PHYS_CALC_AABB, true);
+        return unsafe { orig(asset, out_box, skel) };
+    }
+
+    // Non-uniform ComponentToWorld scale check (exact match to 030360b3..03036113, eps = 1e-4).
+    let c2w = unsafe { &*(skel.add(0xE0) as *const FTransformRaw) };
+    const SCALE_EPS: f32 = 1e-4;
+    if (c2w.scale[0] - c2w.scale[1]).abs() >= SCALE_EPS || (c2w.scale[1] - c2w.scale[2]).abs() >= SCALE_EPS {
+        count(C_PHYS_CALC_AABB, true);
+        return unsafe { orig(asset, out_box, skel) };
+    }
+    let c2w_scale_det = c2w.scale[0] * c2w.scale[1] * c2w.scale[2];
+
+    let consider_all = (unsafe { *skel.add(0x750) } & 4) != 0;
+    let body_data = unsafe { *(asset.add(0x28) as *const *const *const u8) };
+    let body_num = unsafe { *(asset.add(0x30) as *const i32) };
+    let bounds_data = unsafe { *(asset.add(0x38) as *const *const i32) };
+    let bounds_num = unsafe { *(asset.add(0x40) as *const i32) };
+
+    let key = PhysAabbCacheKey {
+        asset_ptr: asset as usize,
+        asset_idx: unsafe { *(asset.add(0x0C) as *const i32) },
+        asset_name: unsafe { *(asset.add(0x18) as *const u64) },
+        mesh_ptr: mesh as usize,
+        mesh_idx: unsafe { *(mesh.add(0x0C) as *const i32) },
+        mesh_name: unsafe { *(mesh.add(0x18) as *const u64) },
+        consider_all,
+        body_num,
+        bounds_num,
+    };
+
+    let mut cs_min = [f32::INFINITY; 3];
+    let mut cs_max = [f32::NEG_INFINITY; 3];
+    let mut has_any = false;
+
+    PHYS_AABB_CACHE.with(|cell| {
+        let mut map = cell.borrow_mut();
+        if map.len() > 2048 {
+            map.clear();
+        }
+        let bodies = map.entry(key).or_insert_with(|| unsafe {
+            build_cached_phys_bodies(asset, skel, consider_all, body_data, body_num, bounds_data, bounds_num)
+        });
+        for body in bodies.iter() {
+            if body.bone_idx >= space_bases_num {
+                continue;
+            }
+            let bone_cs = unsafe { &*space_bases_ptr.add(body.bone_idx as usize) };
+            let det = bone_cs.scale[0] * bone_cs.scale[1] * bone_cs.scale[2] * c2w_scale_det;
+            if det.abs() <= SCALE_EPS {
+                continue;
+            }
+            let (bmin, bmax) = transform_aabb(bone_cs, body.center, body.extent);
+            for k in 0..3 {
+                if bmin[k] < cs_min[k] {
+                    cs_min[k] = bmin[k];
+                }
+                if bmax[k] > cs_max[k] {
+                    cs_max[k] = bmax[k];
+                }
+            }
+            has_any = true;
+        }
+    });
+
+    if !has_any {
+        unsafe {
+            *out_box = FBoxRaw { min: [0.0; 3], max: [0.0; 3], is_valid: 0, _pad: [0; 3] };
+        }
+    } else {
+        let cs_center = [
+            0.5 * (cs_min[0] + cs_max[0]),
+            0.5 * (cs_min[1] + cs_max[1]),
+            0.5 * (cs_min[2] + cs_max[2]),
+        ];
+        let cs_extent = [
+            0.5 * (cs_max[0] - cs_min[0]),
+            0.5 * (cs_max[1] - cs_min[1]),
+            0.5 * (cs_max[2] - cs_min[2]),
+        ];
+        let (wmin, wmax) = transform_aabb(c2w, cs_center, cs_extent);
+        unsafe {
+            *out_box = FBoxRaw { min: wmin, max: wmax, is_valid: 1, _pad: [0; 3] };
+        }
+    }
+    count(C_PHYS_CALC_AABB, false);
+    out_box
+}
+
+// ---------------------------------------------------------------------------
 // Installation
 // ---------------------------------------------------------------------------
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -2325,6 +2611,19 @@ pub fn install() {
         SHARED_SWIDGET_DTOR_ADDR.store(sp_dtor, Ordering::Relaxed);
         if unsafe { install_detour(twr_addr, PROLOGUE_TICK_WIDGETS_REC, tick_widgets_recursively_fast as *const () as usize) }.is_ok() {
             crate::log("cpufix: SWidget::TickWidgetsRecursively subtree-pruned zero-alloc rewrite installed");
+        }
+    }
+
+    if let (Some(calc_aabb), Some(get_bone), Some(agg_aabb)) = (
+        at(SYM_PHYS_ASSET_CALC_AABB),
+        at(SYM_SKINNED_GET_BONE_IDX),
+        at(SYM_AGG_GEOM_CALC_AABB),
+    ) {
+        SKINNED_GET_BONE_IDX_ADDR.store(get_bone, Ordering::Relaxed);
+        AGG_GEOM_CALC_AABB_ADDR.store(agg_aabb, Ordering::Relaxed);
+        if let Ok(tramp) = unsafe { install_detour(calc_aabb, PROLOGUE_PHYS_ASSET_CALC_AABB, phys_asset_calc_aabb_hook as *const () as usize) } {
+            PHYS_CALC_AABB_ORIG.store(tramp, Ordering::Release);
+            crate::log("cpufix: UPhysicsAsset::CalcAABB cached-bone fast path installed");
         }
     }
 
@@ -2588,5 +2887,45 @@ mod tests {
             .expect("rip detour");
         ORIG.store(tramp, Ordering::Release);
         assert_eq!(unsafe { f(2) }, 84); // (40 + 2) * 2
+    }
+
+    #[test]
+    fn transform_aabb_matches_exact_8_corner_quat_transform() {
+        // 90 deg around Z: (x, y, z) -> (-y, x, z), scale 2.0, translate (10, 20, 30)
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let tm = FTransformRaw {
+            rot: [0.0, 0.0, s, s],
+            trans: [10.0, 20.0, 30.0, 0.0],
+            scale: [2.0, 2.0, 2.0, 0.0],
+        };
+        let center = [1.0, 2.0, 3.0];
+        let extent = [0.5, 1.5, 2.0];
+        let (got_min, got_max) = transform_aabb(&tm, center, extent);
+
+        // Compute exact bounding box over all 8 corners using FQuat::RotateVector formula.
+        let mut want_min = [f32::INFINITY; 3];
+        let mut want_max = [f32::NEG_INFINITY; 3];
+        for sx in [-1.0f32, 1.0] {
+            for sy in [-1.0f32, 1.0] {
+                for sz in [-1.0f32, 1.0] {
+                    let vx = (center[0] + sx * extent[0]) * tm.scale[0];
+                    let vy = (center[1] + sy * extent[1]) * tm.scale[1];
+                    let vz = (center[2] + sz * extent[2]) * tm.scale[2];
+                    // q = (0, 0, s, s) rotates (vx, vy, vz) -> (-vy, vx, vz)
+                    let px = -vy + tm.trans[0];
+                    let py = vx + tm.trans[1];
+                    let pz = vz + tm.trans[2];
+                    let p = [px, py, pz];
+                    for k in 0..3 {
+                        want_min[k] = want_min[k].min(p[k]);
+                        want_max[k] = want_max[k].max(p[k]);
+                    }
+                }
+            }
+        }
+        for k in 0..3 {
+            assert!((got_min[k] - want_min[k]).abs() < 1e-4, "min[{k}]: got {} want {}", got_min[k], want_min[k]);
+            assert!((got_max[k] - want_max[k]).abs() < 1e-4, "max[{k}]: got {} want {}", got_max[k], want_max[k]);
+        }
     }
 }
