@@ -13,14 +13,15 @@
 mod cli;
 mod config;
 mod server;
+mod util;
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use axum::extract::{Path as UrlPath, State};
+use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use config::Config;
+use config::{Config, Template};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -41,9 +42,20 @@ enum Role {
 #[derive(Clone, Serialize, Deserialize)]
 struct Session {
     name: String,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    picture: Option<String>,
     role: Role,
     /// Unix seconds; a session lasts 30 days from sign-in, like its cookie.
     since: u64,
+}
+
+#[derive(Clone, Deserialize)]
+struct GoogleOAuth {
+    client_id: String,
+    client_secret: String,
+    redirect_uri: String,
 }
 
 const SESSION_SECS: u64 = 30 * 86400;
@@ -57,8 +69,11 @@ struct App {
     /// Lets the `ark` command on the box act as the owner (`/srv/ark/.token`, readable
     /// only by the ark user).
     token: String,
+    google: Option<GoogleOAuth>,
     cfg: RwLock<Config>,
     sessions: Mutex<HashMap<String, Session>>,
+    /// Short-lived OAuth PKCE challenges keyed by CSRF `state`.
+    oauth_states: Mutex<HashMap<String, (String, Instant)>>,
     /// Failed sign-ins per address: (count, first failure). Ten wrong passwords lock
     /// that address out for ten minutes, so the password can't be guessed by brute force.
     failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
@@ -134,7 +149,7 @@ impl App {
     fn session(&self, h: &HeaderMap, changing: bool) -> Result<Session, Response> {
         let bearer = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
         if bearer.is_some_and(|t| !self.token.is_empty() && t == self.token) {
-            return Ok(Session { name: "ark command".into(), role: Role::Owner, since: now_secs() });
+            return Ok(Session { name: "ark command".into(), email: None, picture: None, role: Role::Owner, since: now_secs() });
         }
         if changing && h.get("x-ark-panel").is_none() {
             return Err(err(StatusCode::FORBIDDEN, "missing X-Ark-Panel header"));
@@ -157,14 +172,168 @@ impl App {
     }
 }
 
-fn session_token(h: &HeaderMap) -> String {
+fn cookie_val(h: &HeaderMap, key: &str) -> String {
+    let prefix = format!("{key}=");
     h.get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
-        .find_map(|kv| kv.trim().strip_prefix("ark_session="))
+        .find_map(|kv| kv.trim().strip_prefix(&prefix))
         .unwrap_or("")
         .to_string()
+}
+
+fn session_token(h: &HeaderMap) -> String {
+    cookie_val(h, "ark_session")
+}
+
+fn password_login_allowed(app: &App, c: &Config) -> bool {
+    match c.allow_password_login {
+        Some(v) => v,
+        None => app.google.is_none(),
+    }
+}
+
+async fn auth_info(State(app): State<Shared>) -> Response {
+    let c = app.cfg();
+    Json(json!({
+        "google": app.google.is_some(),
+        "password": password_login_allowed(&app, &c),
+        "cluster": c.game.session_name,
+    }))
+    .into_response()
+}
+
+async fn google_start(State(app): State<Shared>) -> Response {
+    let Some(g) = app.google.as_ref() else {
+        return err(StatusCode::NOT_FOUND, "Google sign-in is not configured");
+    };
+    let state = random_token(24);
+    let verifier = random_token(32);
+    let challenge = util::base64url(&util::sha256(verifier.as_bytes()));
+    {
+        let mut m = app.oauth_states.lock().unwrap();
+        m.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(600));
+        m.insert(state.clone(), (verifier, Instant::now()));
+    }
+    let url = format!(
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope={}&state={}&code_challenge={}&code_challenge_method=S256&prompt=select_account",
+        util::url_encode(&g.client_id),
+        util::url_encode(&g.redirect_uri),
+        util::url_encode("openid email profile"),
+        util::url_encode(&state),
+        util::url_encode(&challenge),
+    );
+    let cookie = format!("ark_oauth_state={state}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600");
+    ([(header::SET_COOKIE, cookie)], Redirect::temporary(&url)).into_response()
+}
+
+#[derive(Deserialize)]
+struct OAuthCallback {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+fn auth_error_page(title: &str, msg: &str) -> Response {
+    let html = format!(
+        "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{title}</title>\
+         <style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3efe4;color:#1c2420;font:15px/1.5 system-ui,sans-serif;padding:20px}}\
+         main{{max-width:440px;background:#fbf9f3;border:1px solid #dcd5c4;border-radius:8px;padding:24px}}\
+         h1{{font:600 1.4rem Georgia,serif;margin:0 0 8px}}p{{color:#6b6f63;margin:0 0 18px}}a{{display:inline-block;padding:8px 14px;border-radius:6px;background:#2f5d46;color:#f3efe4;text-decoration:none}}</style></head>\
+         <body><main><h1>{title}</h1><p>{msg}</p><a href='/'>Back to sign in</a></main></body></html>"
+    );
+    (StatusCode::FORBIDDEN, Html(html)).into_response()
+}
+
+async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): Query<OAuthCallback>) -> Response {
+    let Some(g) = app.google.clone() else {
+        return auth_error_page("Google sign-in unavailable", "Google sign-in is not configured on this server.");
+    };
+    if let Some(e) = q.error {
+        return auth_error_page("Sign-in cancelled", &format!("Google returned: {e}"));
+    }
+    let (Some(code), Some(state)) = (q.code, q.state) else {
+        return auth_error_page("Invalid callback", "Missing authorization code or state.");
+    };
+    let cookie_state = cookie_val(&h, "ark_oauth_state");
+    if cookie_state.is_empty() || cookie_state != state {
+        return auth_error_page("Session expired", "Sign-in state did not match. Please try signing in again.");
+    }
+    let verifier = {
+        let mut m = app.oauth_states.lock().unwrap();
+        m.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(600));
+        m.remove(&state).map(|(v, _)| v)
+    };
+    let Some(verifier) = verifier else {
+        return auth_error_page("Session expired", "That sign-in attempt timed out. Please try again.");
+    };
+
+    let token_out = tokio::process::Command::new("curl")
+        .args([
+            "-sS", "-m", "15", "-X", "POST",
+            "https://oauth2.googleapis.com/token",
+            "--data-urlencode", &format!("code={code}"),
+            "--data-urlencode", &format!("client_id={}", g.client_id),
+            "--data-urlencode", &format!("client_secret={}", g.client_secret),
+            "--data-urlencode", &format!("redirect_uri={}", g.redirect_uri),
+            "--data-urlencode", &format!("code_verifier={verifier}"),
+            "--data-urlencode", "grant_type=authorization_code",
+        ])
+        .output()
+        .await;
+    let Ok(out) = token_out else {
+        return auth_error_page("Sign-in failed", "Could not reach Google to finish signing in.");
+    };
+    let tv: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    let Some(access_token) = tv["access_token"].as_str() else {
+        return auth_error_page("Sign-in failed", "Google did not return an access token. Please try again.");
+    };
+
+    let user_out = tokio::process::Command::new("curl")
+        .args([
+            "-sS", "-m", "15",
+            "-H", &format!("Authorization: Bearer {access_token}"),
+            "https://openidconnect.googleapis.com/v1/userinfo",
+        ])
+        .output()
+        .await;
+    let Ok(uout) = user_out else {
+        return auth_error_page("Sign-in failed", "Could not load your Google profile.");
+    };
+    let uv: Value = serde_json::from_slice(&uout.stdout).unwrap_or(Value::Null);
+    let email = uv["email"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+    let verified = uv["email_verified"].as_bool().unwrap_or(false);
+    if email.is_empty() || !verified {
+        return auth_error_page("Email not verified", "Your Google account must have a verified email address.");
+    }
+    let display_name = uv["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(&email).chars().take(48).collect::<String>();
+    let picture = uv["picture"].as_str().map(String::from);
+
+    let c = app.cfg();
+    let role = if c.owner_emails.iter().any(|e| e.eq_ignore_ascii_case(&email)) {
+        Role::Owner
+    } else if c.friend_emails.iter().any(|e| e.eq_ignore_ascii_case(&email)) {
+        Role::Friend
+    } else {
+        return auth_error_page(
+            "Not on the access list",
+            &format!("Signed in as <b>{email}</b>, which isn't approved for this server yet. Ask the server owner to add your Gmail under Cluster &amp; Access."),
+        );
+    };
+
+    let token = random_token(32);
+    let s = Session { name: display_name, email: Some(email.clone()), picture, role, since: now_secs() };
+    app.audit(&s, &format!("signed in with Google ({email})"));
+    app.edit_sessions(|m| {
+        m.insert(token.clone(), s);
+    });
+    let session_cookie = format!("ark_session={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={SESSION_SECS}");
+    let clear_state = "ark_oauth_state=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0".to_string();
+    let mut headers = HeaderMap::new();
+    headers.append(header::SET_COOKIE, session_cookie.parse().unwrap());
+    headers.append(header::SET_COOKIE, clear_state.parse().unwrap());
+    (headers, Redirect::temporary("/")).into_response()
 }
 
 fn owner_only(s: &Session) -> Result<(), Response> {
@@ -187,6 +356,10 @@ struct Login {
 }
 
 async fn login(State(app): State<Shared>, h: HeaderMap, Json(l): Json<Login>) -> Response {
+    let c = app.cfg();
+    if !password_login_allowed(&app, &c) {
+        return err(StatusCode::FORBIDDEN, "password login is turned off; sign in with Google");
+    }
     let ip = client_ip(&h);
     {
         let mut f = app.failures.lock().unwrap();
@@ -199,7 +372,6 @@ async fn login(State(app): State<Shared>, h: HeaderMap, Json(l): Json<Login>) ->
     if name.is_empty() {
         return err(StatusCode::BAD_REQUEST, "type your name");
     }
-    let c = app.cfg();
     let role = if verify(&l.password, &c.owner_password) {
         Role::Owner
     } else if verify(&l.password, &c.friend_password) {
@@ -209,12 +381,12 @@ async fn login(State(app): State<Shared>, h: HeaderMap, Json(l): Json<Login>) ->
         return err(StatusCode::UNAUTHORIZED, "wrong password");
     };
     let token = random_token(32);
-    let s = Session { name, role, since: now_secs() };
+    let s = Session { name, email: None, picture: None, role, since: now_secs() };
     app.audit(&s, "signed in");
     app.edit_sessions(|m| {
         m.insert(token.clone(), s);
     });
-    let cookie = format!("ark_session={token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={}", 30 * 86400);
+    let cookie = format!("ark_session={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={}", 30 * 86400);
     ([(header::SET_COOKIE, cookie)], Json(json!({ "ok": true }))).into_response()
 }
 
@@ -280,10 +452,10 @@ async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
     }
     let jobs = server::JOBS.lock().unwrap().clone();
     Json(json!({
-        "me": { "name": s.name, "owner": s.role == Role::Owner, "console": s.role == Role::Owner || c.friends_can_use_console },
+        "me": { "name": s.name, "email": s.email, "picture": s.picture, "owner": s.role == Role::Owner, "console": s.role == Role::Owner || c.friends_can_use_console },
         "installed": c.server_exe().exists(),
         "maps": maps,
-        "join": { "password": c.game.server_password, "name": c.game.session_name },
+        "join": { "password": c.game.server_password, "name": c.game.session_name, "host": c.public_host, "query_port": c.game.query_port },
         "jobs": jobs,
     }))
     .into_response()
@@ -490,6 +662,11 @@ async fn get_settings(State(app): State<Shared>, h: HeaderMap) -> Response {
     Json(json!({
         "game": g,
         "friends_can_use_console": c.friends_can_use_console,
+        "google_enabled": app.google.is_some(),
+        "allow_password_login": password_login_allowed(&app, &c),
+        "owner_emails": if owner { json!(c.owner_emails) } else { Value::Null },
+        "friend_emails": if owner { json!(c.friend_emails) } else { Value::Null },
+        "templates": c.templates,
         "official_maps": config::MAPS.iter().map(|(m, t)| json!({ "map": m, "title": t, "installed": installed.contains(m), "on": c.maps.iter().any(|x| x == m) })).collect::<Vec<_>>(),
         "custom_maps": c.custom_maps,
         "mods": c.mods,
@@ -582,15 +759,53 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
     if let Err(e) = config::check(&c) {
         return bad(e);
     }
-    let changes = settings_changes(&app.cfg(), &c);
+    let old = app.cfg();
+    let changes = settings_changes(&old, &c);
     if changes.is_empty() {
         return Json(json!({ "ok": true, "note": "Nothing changed." })).into_response();
     }
-    if let Err(e) = app.save(c) {
+    let mut restart_reasons = Vec::new();
+    let mut difficulty_changed = false;
+    if serde_json::to_value(&old.game).unwrap() != serde_json::to_value(&c.game).unwrap() {
+        restart_reasons.push("server basics (name/password/ports/tick rate)".into());
+    }
+    if old.mods != c.mods {
+        restart_reasons.push("mods list".into());
+    }
+    if old.maps != c.maps || serde_json::to_value(&old.custom_maps).unwrap() != serde_json::to_value(&c.custom_maps).unwrap() {
+        restart_reasons.push("cluster map list".into());
+    }
+    if old.extra_ini != c.extra_ini {
+        restart_reasons.push("raw ini lines".into());
+    }
+    for k in old.settings.keys().chain(c.settings.keys()).collect::<std::collections::BTreeSet<_>>() {
+        if old.settings.get(k) != c.settings.get(k) {
+            let name = k.rsplit('|').next().unwrap_or(k);
+            if name.eq_ignore_ascii_case("DifficultyOffset") || name.eq_ignore_ascii_case("OverrideOfficialDifficulty") {
+                difficulty_changed = true;
+            }
+            if config::setting_needs_restart(k) {
+                restart_reasons.push(name.to_string());
+            }
+        }
+    }
+    if let Err(e) = app.save(c.clone()) {
         return err(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
     app.audit(&s, &format!("changed {}", changes.join("; ")));
-    Json(json!({ "ok": true, "note": "Saved. Each map uses it the next time it starts; Restart running maps to use it now." })).into_response()
+    let live = server::apply_live_settings(&c, restart_reasons, difficulty_changed).await;
+    let note = if live.maps.is_empty() {
+        "Saved. Maps will use these settings when started.".to_string()
+    } else if !live.restart_reasons.is_empty() {
+        format!("Saved. Restart running maps for: {}.", live.restart_reasons.join(", "))
+    } else if live.maps.iter().any(|m| m.hot_reload_active) {
+        format!("Applied live on {} running map(s) — no restart needed.", live.maps.len())
+    } else if live.maps.iter().any(|m| m.dynamic_config_ok) {
+        "Saved and triggered live dynamic config. One restart activates full instant hot-reload for all remaining settings.".to_string()
+    } else {
+        "Saved. Running maps will pick up changes after one restart (to load live hot-reload).".to_string()
+    };
+    Json(json!({ "ok": true, "note": note, "live": live })).into_response()
 }
 
 /// What a settings save changed, for the activity log: values for settings, only the
@@ -782,6 +997,294 @@ async fn passwords(State(app): State<Shared>, h: HeaderMap, Json(p): Json<Passwo
     }
 }
 
+#[derive(Deserialize)]
+struct AccessUpdate {
+    owner_emails: Option<Vec<String>>,
+    friend_emails: Option<Vec<String>>,
+    allow_password_login: Option<bool>,
+}
+
+fn clean_emails(list: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in list {
+        let e = raw.trim().to_ascii_lowercase();
+        if e.contains('@') && e.contains('.') && e.len() <= 120 && !out.contains(&e) {
+            out.push(e);
+        }
+    }
+    out
+}
+
+async fn update_access(State(app): State<Shared>, h: HeaderMap, Json(a): Json<AccessUpdate>) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if let Err(r) = owner_only(&s) {
+        return r;
+    }
+    let mut c = app.cfg();
+    if let Some(owners) = a.owner_emails {
+        let mut cleaned = clean_emails(owners);
+        if let Some(my_email) = &s.email {
+            if !cleaned.iter().any(|e| e.eq_ignore_ascii_case(my_email)) {
+                cleaned.insert(0, my_email.clone());
+            }
+        }
+        c.owner_emails = cleaned;
+    }
+    if let Some(friends) = a.friend_emails {
+        c.friend_emails = clean_emails(friends);
+    }
+    if let Some(allow_pw) = a.allow_password_login {
+        c.allow_password_login = Some(allow_pw);
+    }
+    let owners_n = c.owner_emails.len();
+    let friends_n = c.friend_emails.len();
+    if let Err(e) = app.save(c) {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+    app.audit(&s, &format!("updated access list ({owners_n} owners, {friends_n} friends)"));
+    Json(json!({ "ok": true })).into_response()
+}
+
+#[derive(Deserialize)]
+struct SaveTemplate {
+    name: String,
+    #[serde(default)]
+    note: String,
+    settings: std::collections::BTreeMap<String, String>,
+}
+
+async fn save_template(State(app): State<Shared>, h: HeaderMap, Json(t): Json<SaveTemplate>) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let name: String = t.name.trim().chars().filter(|c| !c.is_control()).take(48).collect();
+    if name.is_empty() {
+        return err(StatusCode::BAD_REQUEST, "template name can't be empty");
+    }
+    let note: String = t.note.trim().chars().filter(|c| !c.is_control()).take(160).collect();
+    let known: std::collections::HashSet<String> = config::catalog()
+        .iter()
+        .filter(|x| x.topic != "Panel")
+        .map(|x| config::setting_key(&x.file, &x.section, &x.name))
+        .collect();
+    let mut cleaned = std::collections::BTreeMap::new();
+    for (k, v) in t.settings {
+        if known.contains(&k) && !v.trim().is_empty() {
+            cleaned.insert(k, v.trim().to_string());
+        }
+    }
+    let id = format!("tpl-{}", random_token(6));
+    let mut c = app.cfg();
+    c.templates.retain(|x| !x.name.eq_ignore_ascii_case(&name));
+    c.templates.push(Template { id: id.clone(), name: name.clone(), note, settings: cleaned });
+    if let Err(e) = app.save(c) {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+    app.audit(&s, &format!("saved custom template \"{name}\""));
+    Json(json!({ "ok": true, "id": id })).into_response()
+}
+
+async fn delete_template(State(app): State<Shared>, h: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let mut c = app.cfg();
+    let before = c.templates.len();
+    c.templates.retain(|x| x.id != id);
+    if c.templates.len() == before {
+        return err(StatusCode::NOT_FOUND, "template not found");
+    }
+    if let Err(e) = app.save(c) {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+    app.audit(&s, &format!("deleted custom template {id}"));
+    Json(json!({ "ok": true })).into_response()
+}
+
+/// Loopback-only endpoint read by ARK's `-UseDynamicConfig` (`CustomDynamicConfigUrl`).
+async fn internal_dynamic_config(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if h.get("x-forwarded-for").is_some() {
+        return (StatusCode::FORBIDDEN, "loopback only").into_response();
+    }
+    let body = config::dynamic_config_ini(&app.cfg());
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
+}
+
+async fn serve_icon(State(app): State<Shared>, UrlPath(file): UrlPath<String>) -> Response {
+    if !file.ends_with(".png")
+        || file.len() > 64
+        || !file[..file.len() - 4].chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let path = app.cfg().icons_dir().join(&file);
+    match std::fs::read(&path) {
+        Ok(bytes) => (
+            [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=604800")],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn client_info(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let path = app.cfg().client_dll();
+    match std::fs::read(&path) {
+        Ok(bytes) => Json(json!({
+            "available": true,
+            "size_mb": (bytes.len() as f64) / 1048576.0,
+            "sha256": util::hex(&util::sha256(&bytes)),
+        }))
+        .into_response(),
+        Err(_) => Json(json!({ "available": false })).into_response(),
+    }
+}
+
+async fn client_dll(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let path = app.cfg().client_dll();
+    match std::fs::read(&path) {
+        Ok(bytes) => (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream"),
+                (header::CONTENT_DISPOSITION, "attachment; filename=\"d3d11.dll\""),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => err(StatusCode::NOT_FOUND, "client patch DLL is not uploaded yet"),
+    }
+}
+
+/// Generates a 1-click Windows ZIP containing `d3d11.dll`, `Install-ARK-Speedup.bat`,
+/// `Uninstall-ARK-Speedup.bat`, and `README.txt` pre-configured for this cluster.
+async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let c = app.cfg();
+    let Ok(dll_bytes) = std::fs::read(c.client_dll()) else {
+        return err(StatusCode::NOT_FOUND, "client patch DLL is not uploaded yet");
+    };
+    let sha = util::hex(&util::sha256(&dll_bytes));
+    let host = &c.public_host;
+    let query_port = c.game.query_port;
+    let pw = &c.game.server_password;
+    let name = &c.game.session_name;
+    let steam_connect = if pw.is_empty() {
+        format!("steam://connect/{host}:{query_port}")
+    } else {
+        format!("steam://connect/{host}:{query_port}/{pw}")
+    };
+
+    let install_bat = format!(
+        "@echo off\r\n\
+setlocal enabledelayedexpansion\r\n\
+title ARK Speedup Installer ({name})\r\n\
+echo ============================================================\r\n\
+echo   ARK: Survival Evolved Speedup Patch Installer\r\n\
+echo   Server: {name} ({host}:{query_port})\r\n\
+echo ============================================================\r\n\
+echo.\r\n\
+echo What this does:\r\n\
+echo  1. Finds your Steam ARK folder automatically.\r\n\
+echo  2. Copies d3d11.dll next to ShooterGame.exe (no game files overwritten).\r\n\
+echo  3. Creates a Desktop shortcut to launch ARK without BattlEye.\r\n\
+echo  * Uninstall anytime by double-clicking Uninstall-ARK-Speedup.bat.\r\n\
+echo.\r\n\
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
+  \"$src = Join-Path '%~dp0' 'd3d11.dll';\" ^\r\n\
+  \"if (-not (Test-Path $src)) {{ Write-Host 'ERROR: Extract the entire ZIP folder first!' -ForegroundColor Red; exit 1 }};\" ^\r\n\
+  \"$roots = @('C:\\Program Files (x86)\\Steam','C:\\Program Files\\Steam');\" ^\r\n\
+  \"try {{ $r = (Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -EA SilentlyContinue).SteamPath; if ($r) {{ $roots += ($r -replace '/','\\') }} }} catch {{}};\" ^\r\n\
+  \"$libs = @($roots);\" ^\r\n\
+  \"foreach ($r in $roots) {{ $vdf = Join-Path $r 'steamapps\\libraryfolders.vdf'; if (Test-Path $vdf) {{ [regex]::Matches((Get-Content $vdf -Raw), '\\\"path\\\"\\s+\\\"([^\\\"]+)\\\"') | ForEach-Object {{ $libs += ($_.Groups[1].Value -replace '\\\\\\\\','\\') }} }} }};\" ^\r\n\
+  \"'C','D','E','F','G','H' | ForEach-Object {{ $libs += $_ + ':\\SteamLibrary'; $libs += $_ + ':\\Steam' }};\" ^\r\n\
+  \"$bin = $null; foreach ($l in ($libs | Select-Object -Unique)) {{ $cand = Join-Path $l 'steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64'; if (Test-Path (Join-Path $cand 'ShooterGame.exe')) {{ $bin = $cand; break }} }};\" ^\r\n\
+  \"if (-not $bin) {{ $bin = Read-Host 'Could not auto-find ARK. Paste your ...\\ARK\\ShooterGame\\Binaries\\Win64 path' }};\" ^\r\n\
+  \"if (-not (Test-Path (Join-Path $bin 'ShooterGame.exe'))) {{ Write-Host 'ERROR: ShooterGame.exe not found in that folder.' -ForegroundColor Red; exit 1 }};\" ^\r\n\
+  \"Copy-Item -Force $src (Join-Path $bin 'd3d11.dll');\" ^\r\n\
+  \"$ws = New-Object -ComObject WScript.Shell; $desk = [Environment]::GetFolderPath('Desktop');\" ^\r\n\
+  \"$sc = $ws.CreateShortcut((Join-Path $desk 'Play ARK (Fast - {name}).lnk'));\" ^\r\n\
+  \"$sc.TargetPath = (Join-Path $bin 'ShooterGame.exe'); $sc.WorkingDirectory = $bin; $sc.Arguments = '-NoBattlEye'; $sc.Save();\" ^\r\n\
+  \"Write-Host ('Installed cleanly into: ' + $bin) -ForegroundColor Green;\" ^\r\n\
+  \"Write-Host 'Created Desktop shortcut: Play ARK (Fast - {name})' -ForegroundColor Green\"\r\n\
+if errorlevel 1 ( pause & exit /b 1 )\r\n\
+echo.\r\n\
+echo Ready! Next steps:\r\n\
+echo  - Launch ARK using the Desktop shortcut (or Steam 'No BattlEye' option).\r\n\
+echo  - Or connect directly: {steam_connect}\r\n\
+echo  - Join password: {pw}\r\n\
+echo.\r\n\
+pause\r\n"
+    );
+
+    let uninstall_bat = format!(
+        "@echo off\r\n\
+title Uninstall ARK Speedup Patch\r\n\
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
+  \"$roots = @('C:\\Program Files (x86)\\Steam','C:\\Program Files\\Steam');\" ^\r\n\
+  \"try {{ $r = (Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -EA SilentlyContinue).SteamPath; if ($r) {{ $roots += ($r -replace '/','\\') }} }} catch {{}};\" ^\r\n\
+  \"$libs = @($roots);\" ^\r\n\
+  \"foreach ($r in $roots) {{ $vdf = Join-Path $r 'steamapps\\libraryfolders.vdf'; if (Test-Path $vdf) {{ [regex]::Matches((Get-Content $vdf -Raw), '\\\"path\\\"\\s+\\\"([^\\\"]+)\\\"') | ForEach-Object {{ $libs += ($_.Groups[1].Value -replace '\\\\\\\\','\\') }} }} }};\" ^\r\n\
+  \"'C','D','E','F','G','H' | ForEach-Object {{ $libs += $_ + ':\\SteamLibrary'; $libs += $_ + ':\\Steam' }};\" ^\r\n\
+  \"$removed = 0; foreach ($l in ($libs | Select-Object -Unique)) {{ $dll = Join-Path $l 'steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64\\d3d11.dll'; if (Test-Path $dll) {{ Remove-Item -Force $dll; Write-Host ('Removed: ' + $dll) -ForegroundColor Green; $removed++ }} }};\" ^\r\n\
+  \"$lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Play ARK (Fast - {name}).lnk'; if (Test-Path $lnk) {{ Remove-Item -Force $lnk }};\" ^\r\n\
+  \"if ($removed -eq 0) {{ Write-Host 'No d3d11.dll found (already uninstalled).' -ForegroundColor Yellow }}\"\r\n\
+pause\r\n"
+    );
+
+    let readme = format!(
+        "ARK: Survival Evolved Speedup Patch ({name})\r\n\
+=============================================\r\n\
+\r\n\
+Server address: {host}:{query_port}\r\n\
+Steam link:     {steam_connect}\r\n\
+Join password:  {pw}\r\n\
+DLL SHA-256:    {sha}\r\n\
+\r\n\
+HOW TO INSTALL (10 seconds):\r\n\
+1. Extract this entire ZIP into a normal folder.\r\n\
+2. Double-click Install-ARK-Speedup.bat.\r\n\
+3. Launch ARK using the new Desktop shortcut (or Steam -> 'Play ARK (No BattlEye Anti-Cheat)').\r\n\
+\r\n\
+WHAT IT DOES:\r\n\
+- Merges metal/stone/wood base pieces into 32m chunks (2x+ faster FPS in bases).\r\n\
+- Replaces slow UE4 memory allocator, tick scheduler, and frustum/occlusion culling.\r\n\
+- Fixes ARK's long map-load freeze on first join.\r\n\
+- Zero game files are modified. Delete d3d11.dll (or run Uninstall-ARK-Speedup.bat) to revert.\r\n\
+- For private/unofficial No-BattlEye servers only (our server has BattlEye off).\r\n"
+    );
+
+    let zip = util::zip_store(&[
+        ("d3d11.dll", &dll_bytes),
+        ("Install-ARK-Speedup.bat", install_bat.as_bytes()),
+        ("Uninstall-ARK-Speedup.bat", uninstall_bat.as_bytes()),
+        ("README.txt", readme.as_bytes()),
+    ]);
+    (
+        [
+            (header::CONTENT_TYPE, "application/zip"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"ARK-Speedup-Installer.zip\""),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        zip,
+    )
+        .into_response()
+}
+
 async fn page() -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../static/index.html"))).into_response()
 }
@@ -831,6 +1334,9 @@ async fn main() {
                 cluster_id: format!("ark-{}", random_token(8)),
                 owner_password: hash(&owner),
                 friend_password: hash(&friend),
+                owner_emails: vec![],
+                friend_emails: vec![],
+                allow_password_login: None,
                 friends_can_use_console: true,
                 game: config::Game::new(random_password().replace('-', "")[..8].to_string(), random_token(12)),
                 maps: config::DEFAULT_MAPS.iter().map(|m| m.to_string()).collect(),
@@ -838,6 +1344,7 @@ async fn main() {
                 mods: vec![],
                 admins: vec![],
                 settings: Default::default(),
+                templates: vec![],
                 extra_ini: Default::default(),
             };
             c.save(&path).unwrap_or_else(|e| panic!("{e}"));
@@ -852,10 +1359,29 @@ async fn main() {
             let _ = std::fs::create_dir_all(&c.ark_dir);
             let token = load_token(&c.ark_dir);
             let listen = c.listen.clone();
+            let google: Option<GoogleOAuth> = std::fs::read_to_string(c.ark_dir.join("google-oauth.json"))
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok());
+            if google.is_some() {
+                println!("Google Sign-In enabled");
+            }
             let sessions = std::fs::read_to_string(c.ark_dir.join("sessions.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-            let app = Arc::new(App { path, token, cfg: RwLock::new(c), sessions: Mutex::new(sessions), failures: Mutex::default() });
+            let app = Arc::new(App {
+                path,
+                token,
+                google,
+                cfg: RwLock::new(c),
+                sessions: Mutex::new(sessions),
+                oauth_states: Mutex::default(),
+                failures: Mutex::default(),
+            });
             let routes = Router::new()
                 .route("/", get(page))
+                .route("/icons/{file}", get(serve_icon))
+                .route("/auth/google", get(google_start))
+                .route("/auth/google/callback", get(google_callback))
+                .route("/internal/dynamic-config", get(internal_dynamic_config))
+                .route("/api/auth/info", get(auth_info))
                 .route("/api/login", post(login))
                 .route("/api/logout", post(logout))
                 .route("/api/status", get(status))
@@ -867,6 +1393,12 @@ async fn main() {
                 .route("/api/workshop", post(workshop))
                 .route("/api/workshop/search", get(workshop_search))
                 .route("/api/settings", get(get_settings).put(put_settings))
+                .route("/api/access", post(update_access))
+                .route("/api/templates", post(save_template))
+                .route("/api/templates/{id}/delete", post(delete_template))
+                .route("/api/client/info", get(client_info))
+                .route("/api/client/dll", get(client_dll))
+                .route("/api/client/pack.zip", get(client_pack_zip))
                 .route("/api/backups", get(backups))
                 .route("/api/backups/{name}/{what}", post(backup_action))
                 .route("/api/logs", get(logs))

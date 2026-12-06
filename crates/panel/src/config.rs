@@ -62,6 +62,16 @@ pub struct CustomMap {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
+pub struct Template {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub settings: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Config {
     /// Where the panel listens; Caddy in front serves it over HTTPS.
     pub listen: String,
@@ -75,10 +85,17 @@ pub struct Config {
     /// at obelisks, terminals and transmitters. Random, so no stranger's server joins it.
     #[serde(default)]
     pub cluster_id: String,
-    /// Argon2 hashes. The owner can do everything; friends can do everything except
-    /// change passwords, restore or delete backups, and edit raw ini lines or switches.
+    /// Argon2 hashes (legacy fallback when `allow_password_login` is true).
     pub owner_password: String,
     pub friend_password: String,
+    /// Google Sign-In allowlists (lowercase emails). When Google OAuth is configured,
+    /// password login is disabled by default unless explicitly re-enabled.
+    #[serde(default)]
+    pub owner_emails: Vec<String>,
+    #[serde(default)]
+    pub friend_emails: Vec<String>,
+    #[serde(default)]
+    pub allow_password_login: Option<bool>,
     pub friends_can_use_console: bool,
     pub game: Game,
     /// Official maps in the cluster, by map name.
@@ -95,6 +112,9 @@ pub struct Config {
     /// Every catalog setting someone set, by `setting_key`; unset ones keep ARK's default.
     #[serde(default)]
     pub settings: BTreeMap<String, String>,
+    /// Custom saved rate/setting templates created on the panel.
+    #[serde(default)]
+    pub templates: Vec<Template>,
     /// Extra lines per ini file, for list settings (spawn entries, crafting costs...) and
     /// anything not in the catalog. Owner only.
     #[serde(default)]
@@ -281,6 +301,22 @@ impl Config {
         self.ark_dir.join("maps").join(map).join("start.sh")
     }
 
+    pub fn live_settings_file(&self, map: &str) -> PathBuf {
+        self.ark_dir.join("maps").join(map).join("live-settings.kv")
+    }
+
+    pub fn live_applied_file(&self, map: &str) -> PathBuf {
+        self.ark_dir.join("maps").join(map).join("live-applied.json")
+    }
+
+    pub fn icons_dir(&self) -> PathBuf {
+        self.ark_dir.join("icons")
+    }
+
+    pub fn client_dll(&self) -> PathBuf {
+        self.ark_dir.join("client/d3d11.dll")
+    }
+
     /// The systemd user unit that runs one map (an instance of `ark-map@.service`).
     pub fn unit(&self, map: &str) -> String {
         format!("ark-map@{map}.service")
@@ -406,14 +442,109 @@ pub fn ini_files(c: &Config) -> Vec<(&'static str, String)> {
     vec![(GUS, gus), (GAME_INI, game), ("Engine.ini", engine)]
 }
 
+/// Settings written to `live-settings.kv` for `libarkfix.so` to hot-apply directly to
+/// `AShooterGameMode` and `APrimalWorldSettings` in memory without restarting the map.
+/// Includes explicit defaults for unset catalog scalars so resetting a setting also reverts live.
+pub fn live_settings_kv(c: &Config) -> String {
+    let mut out = String::new();
+    let cat: Vec<serde_json::Value> = serde_json::from_str(CATALOG).unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    for item in &cat {
+        let (Some(file), Some(section), Some(name), Some(kind)) = (
+            item.get("file").and_then(|v| v.as_str()),
+            item.get("section").and_then(|v| v.as_str()),
+            item.get("name").and_then(|v| v.as_str()),
+            item.get("kind").and_then(|v| v.as_str()),
+        ) else {
+            continue;
+        };
+        if !matches!(kind, "number" | "int" | "bool") {
+            continue;
+        }
+        let k = setting_key(file, section, name);
+        let val = c.settings.get(&k).map(String::as_str).or_else(|| {
+            item.get("default").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+        });
+        if let Some(v) = val {
+            if seen.insert(name.to_ascii_lowercase()) {
+                out.push_str(name);
+                out.push('=');
+                out.push_str(v);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+/// ARK's native `-UseDynamicConfig` format served to loopback on `/internal/dynamic-config`.
+pub fn dynamic_config_ini(c: &Config) -> String {
+    const DYNAMIC_KEYS: &[(&str, &str)] = &[
+        ("TamingSpeedMultiplier", "1.0"),
+        ("HarvestAmountMultiplier", "1.0"),
+        ("XPMultiplier", "1.0"),
+        ("MatingIntervalMultiplier", "1.0"),
+        ("MatingSpeedMultiplier", "1.0"),
+        ("BabyMatureSpeedMultiplier", "1.0"),
+        ("EggHatchSpeedMultiplier", "1.0"),
+        ("BabyCuddleIntervalMultiplier", "1.0"),
+        ("BabyImprintAmountMultiplier", "1.0"),
+        ("BabyFoodConsumptionSpeedMultiplier", "1.0"),
+        ("CropGrowthSpeedMultiplier", "1.0"),
+        ("DinoCharacterFoodDrainMultiplier", "1.0"),
+        ("StructureDamageMultiplier", "1.0"),
+        ("GlobalSpoilingTimeMultiplier", "1.0"),
+        ("PvEStructureDecayPeriodMultiplier", "1.0"),
+        ("PvEDinoDecayPeriodMultiplier", "1.0"),
+        ("CustomRecipeEffectivenessMultiplier", "1.0"),
+        ("HexagonRewardMultiplier", "1.0"),
+    ];
+    let mut out = String::new();
+    for &(name, def) in DYNAMIC_KEYS {
+        let val = c
+            .settings
+            .iter()
+            .find_map(|(k, v)| k.rsplit('|').next().filter(|n| n.eq_ignore_ascii_case(name)).map(|_| v.as_str()))
+            .unwrap_or(def);
+        out.push_str(&format!("{name}={val}\n"));
+    }
+    out
+}
+
+/// Whether a setting key genuinely cannot be hot-reloaded and requires a map restart.
+pub fn setting_needs_restart(key: &str) -> bool {
+    let name = key.rsplit('|').next().unwrap_or(key);
+    matches!(
+        name,
+        "ItemStackSizeMultiplier"
+            | "ActiveTotalConversion"
+            | "MaxTamedDinos"
+            | "MaxPersonalTamedDinos"
+            | "OverrideMaxExperiencePointsPlayer"
+            | "OverrideMaxExperiencePointsDino"
+            | "bAutoUnlockAllEngrams"
+            | "bOnlyAllowSpecifiedEngrams"
+            | "CustomDynamicConfigUrl"
+            | "CustomLiveTuningUrl"
+    )
+}
+
 /// Every [ServerSettings] setting and the mod list, as `?Key=Value` map URL options.
 fn server_settings_url(c: &Config) -> String {
     let mut url = String::new();
+    let mut has_dyn_url = false;
     for (k, v) in &c.settings {
         let mut p = k.splitn(3, '|');
         if p.next() == Some(GUS) && p.next() == Some(SERVER_SETTINGS) {
-            url += &format!("?{}={v}", p.next().unwrap_or(""));
+            let name = p.next().unwrap_or("");
+            if name.eq_ignore_ascii_case("CustomDynamicConfigUrl") {
+                has_dyn_url = true;
+            }
+            url += &format!("?{name}={v}");
         }
+    }
+    if !has_dyn_url {
+        url += &format!("?CustomDynamicConfigUrl=http://{}/internal/dynamic-config", c.listen);
     }
     if !c.mods.is_empty() {
         url += &format!("?ActiveMods={}?GameModIds={}", c.mods.join(","), c.mods.join(","));
@@ -434,7 +565,7 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
     }
     url += &server_settings_url(c);
     let cluster = format!("-clusterid={} -ClusterDirOverride={} -NoTransferFromFiltering", c.cluster_id, c.cluster_dir().display());
-    let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-NoBattlEye".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
+    let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-NoBattlEye".into(), "-UseDynamicConfig".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
     if !c.all_mod_ids().is_empty() {
         // The server downloads, installs and updates the mods itself with SteamCMD.
         args.push("-automanagedmods".into());
@@ -451,6 +582,7 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
          cd '{}' || exit 1\n\
          # The server fixes (crates/arkfix), when installed.\n\
          [ -f '{fix}' ] && export LD_PRELOAD=\"{fix}${{LD_PRELOAD:+:$LD_PRELOAD}}\"\n\
+         export ARKFIX_LIVE_SETTINGS='{live}'\n\
          # Modern jemalloc + -ansimalloc returns freed map-load buffers to the OS (~29% less RAM).\n\
          ALLOC_FLAG=\"\"\n\
          if [ -f /usr/lib/x86_64-linux-gnu/libjemalloc.so.2 ]; then\n\
@@ -462,5 +594,6 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
         c.server_exe().parent().unwrap().display(),
         args.join(" "),
         fix = c.ark_dir.join("bin/libarkfix.so").display(),
+        live = c.live_settings_file(&m.map).display(),
     )
 }
