@@ -1,33 +1,105 @@
-import { useMemo, useState } from "react";
-import {
-  ExternalLink,
-  Search,
-  RotateCcw,
-  Check,
-  AlertTriangle,
-  Zap,
-  Sparkles,
-  BookmarkPlus,
-  Trash2,
-} from "lucide-react";
-import type { CatalogItem, LiveApplyReport, SettingsResp } from "../lib/types";
+import { useMemo, useState, type ReactNode } from "react";
+import { AlertTriangle, BookmarkPlus, ExternalLink, RotateCcw, Search, Trash2 } from "lucide-react";
+import type { CatalogItem, CreatureSpec, LiveApplyReport, SettingsResp } from "../lib/types";
 import { durMin, post, putSettings } from "../lib/api";
 import {
   CREATURES,
-  GM,
-  GUS,
   PRESETS,
   breedingStats,
   friendlyLabel,
   knockoutStats,
   settingKey,
-  solveBreedingTarget,
+  solveRaise,
   tamingStats,
 } from "../lib/arkData";
+import { type RateUnit, fromLogPos, iniNumber, toLogPos } from "../lib/rates";
+import { track } from "../lib/notify";
 import { ArkIcon } from "../components/ArkIcon";
+import { ControlRow, NumberField, SettingRow } from "../components/SettingRow";
+import { Button, Card, Input, Segmented, Select, Slider, Tabs, Empty } from "../components/ui";
 
-type SimTab = "harvest" | "highlvl" | "taming" | "breeding";
 type DomainTab = "rates" | "dinos" | "breeding" | "stats" | "world" | "all";
+
+const TAB_KEYS: Record<Exclude<DomainTab, "all">, string[]> = {
+  rates: [
+    "XPMultiplier",
+    "HarvestAmountMultiplier",
+    "HarvestHealthMultiplier",
+    "UseOptimizedHarvestingHealth",
+    "ClampResourceHarvestDamage",
+    "TamingSpeedMultiplier",
+    "DinoCharacterFoodDrainMultiplier",
+    "SupplyCrateLootQualityMultiplier",
+    "FishingLootQualityMultiplier",
+    "ItemStackSizeMultiplier",
+    "ResourcesRespawnPeriodMultiplier",
+    "CropGrowthSpeedMultiplier",
+  ],
+  dinos: [
+    "DinoCountMultiplier",
+    "DinoDamageMultiplier",
+    "DinoResistanceMultiplier",
+    "TamedDinoDamageMultiplier",
+    "TamedDinoResistanceMultiplier",
+    "AllowFlyerCarryPvE",
+    "MaxTamedDinos",
+    "EnableCryoSicknessPVE",
+    "OverrideOfficialDifficulty",
+    "DifficultyOffset",
+  ],
+  breeding: [
+    "BabyMatureSpeedMultiplier",
+    "EggHatchSpeedMultiplier",
+    "BabyCuddleIntervalMultiplier",
+    "BabyImprintAmountMultiplier",
+    "MatingIntervalMultiplier",
+    "MatingSpeedMultiplier",
+    "AllowAnyoneBabyImprintCuddle",
+    "BabyFoodConsumptionSpeedMultiplier",
+    "LayEggIntervalMultiplier",
+  ],
+  stats: [
+    "PerLevelStatsMultiplier_Player[7]",
+    "PerLevelStatsMultiplier_Player[0]",
+    "PerLevelStatsMultiplier_Player[1]",
+    "PerLevelStatsMultiplier_Player[8]",
+    "PerLevelStatsMultiplier_Player[9]",
+    "PerLevelStatsMultiplier_Player[10]",
+    "PerLevelStatsMultiplier_DinoTamed[7]",
+    "PerLevelStatsMultiplier_DinoTamed[1]",
+    "PlayerDamageMultiplier",
+    "PlayerResistanceMultiplier",
+    "bAllowUnlimitedRespecs",
+  ],
+  world: [
+    "serverPVE",
+    "AlwaysAllowStructurePickup",
+    "AllowCaveBuildingPvE",
+    "bDisableStructurePlacementCollision",
+    "DayCycleSpeedScale",
+    "DayTimeSpeedScale",
+    "NightTimeSpeedScale",
+    "GlobalSpoilingTimeMultiplier",
+    "DisableStructureDecayPvE",
+    "DisableDinoDecayPvE",
+    "ShowFloatingDamageText",
+    "ShowMapPlayerLocation",
+    "ServerCrosshair",
+    "CrossARKAllowForeignDinoDownloads",
+    "bUseSingleplayerSettings",
+  ],
+};
+
+const SORTED_CREATURES = [...CREATURES].sort((a, b) => a.name.localeCompare(b.name));
+const BREEDABLE = SORTED_CREATURES.filter((c) => c.matureMin > 0);
+
+function loadUnit(): RateUnit {
+  try {
+    return localStorage.getItem("ark-rate-unit") === "pct" ? "pct" : "x";
+  } catch {
+    return "x";
+  }
+}
 
 interface Props {
   cfg: SettingsResp;
@@ -35,39 +107,28 @@ interface Props {
   initialScope?: string; // "cluster" or map name
   initialSearch?: string;
   onRefreshSettings: () => Promise<void>;
-  onToast: (msg: string, bad?: boolean) => void;
 }
 
-export function RatesView({
-  cfg,
-  owner,
-  initialScope = "cluster",
-  initialSearch = "",
-  onRefreshSettings,
-  onToast,
-}: Props) {
+export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch = "", onRefreshSettings }: Props) {
   const [scope, setScope] = useState<string>(initialScope);
-  const [simTab, setSimTab] = useState<SimTab>("harvest");
-  const [domainTab, setDomainTab] = useState<DomainTab>(initialSearch ? "all" : "rates");
-  const [creatureQuery, setCreatureQuery] = useState("");
-  const [selectedCreatureName, setSelectedCreatureName] = useState("Rex");
+  const [tab, setTab] = useState<DomainTab>(initialSearch ? "all" : "rates");
+  const [creatureName, setCreatureName] = useState("Rex");
   const [pending, setPending] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [lastLive, setLastLive] = useState<LiveApplyReport | null>(null);
   const [undoSnapshot, setUndoSnapshot] = useState<Record<string, string> | null>(null);
-
-  // All-settings search
+  const [unit, setUnitState] = useState<RateUnit>(loadUnit);
   const [searchQ, setSearchQ] = useState(initialSearch);
-  const [filterMode, setFilterMode] = useState<"all" | "changed" | "live" | "restart">("all");
-
-  // Save custom template form
+  const [filterMode, setFilterMode] = useState<"all" | "changed" | "restart">("all");
   const [showTplForm, setShowTplForm] = useState(false);
   const [tplName, setTplName] = useState("");
-  const [selectedPresetId, setSelectedPresetId] = useState(PRESETS[0].id);
+  const [presetId, setPresetId] = useState(PRESETS[0].id);
 
-  // Beacon-style reverse breeding tuner state
-  const [targetRexMin, setTargetRexMin] = useState(180); // 3h default
-  const [targetImprints, setTargetImprints] = useState(3);
+  const setUnit = (u: RateUnit) => {
+    setUnitState(u);
+    try {
+      localStorage.setItem("ark-rate-unit", u);
+    } catch {}
+  };
 
   const catalogByKey = useMemo(() => {
     const m = new Map<string, CatalogItem>();
@@ -88,43 +149,36 @@ export function RatesView({
     }
     return cfg.settings[k] ?? "";
   };
-
   const currentValue = (k: string): string => (k in pending ? pending[k] : savedValue(k));
 
-  const setVal = (k: string, v: string) => {
+  const setVal = (k: string, v: string) =>
     setPending((prev) => {
       const next = { ...prev };
-      const base = scope === "cluster" ? cfg.settings[k] ?? "" : cfg.map_settings?.[scope]?.[k] ?? "";
-      if (v === base) delete next[k];
+      if (v === savedValue(k)) delete next[k];
       else next[k] = v;
       return next;
     });
-  };
 
   const numByName = (name: string, def: number): number => {
     const item = catalogByName.get(name.toLowerCase());
-    if (!item) return def;
-    const raw = currentValue(settingKey(item));
-    if (raw === "") return def;
+    const raw = item ? currentValue(settingKey(item)) : "";
     const n = Number(raw);
-    return Number.isFinite(n) ? n : def;
+    return raw === "" || !Number.isFinite(n) ? def : n;
   };
-
   const boolByName = (name: string, def: boolean): boolean => {
     const item = catalogByName.get(name.toLowerCase());
-    if (!item) return def;
-    const raw = currentValue(settingKey(item));
-    if (raw === "") return def;
-    return /^true$/i.test(raw);
+    const raw = item ? currentValue(settingKey(item)) : "";
+    return raw === "" ? def : /^true$/i.test(raw);
   };
-
   const setByName = (name: string, val: string) => {
     const item = catalogByName.get(name.toLowerCase());
     if (item) setVal(settingKey(item), val);
   };
 
-  // Effective live outcome metrics
+  // What the current values mean in game
   const sp = boolByName("bUseSingleplayerSettings", false);
+  const spMature = sp ? 36.799 : 1;
+  const spCuddle = sp ? 0.167 : 1;
   const harvest = numByName("HarvestAmountMultiplier", 1);
   const hHealth = numByName("HarvestHealthMultiplier", 1);
   const optHarvest = boolByName("UseOptimizedHarvestingHealth", false);
@@ -132,8 +186,8 @@ export function RatesView({
   const taming = numByName("TamingSpeedMultiplier", 1) * (sp ? 2.5 : 1);
   const dinoFood = numByName("DinoCharacterFoodDrainMultiplier", 1);
   const hatch = numByName("EggHatchSpeedMultiplier", 1) * (sp ? 10 : 1);
-  const mature = numByName("BabyMatureSpeedMultiplier", 1) * (sp ? 36.799 : 1);
-  const cuddleInt = numByName("BabyCuddleIntervalMultiplier", 1) * (sp ? 0.167 : 1);
+  const mature = numByName("BabyMatureSpeedMultiplier", 1) * spMature;
+  const cuddleInt = numByName("BabyCuddleIntervalMultiplier", 1) * spCuddle;
   const imprintAmt = numByName("BabyImprintAmountMultiplier", 1);
   const overDiff = numByName("OverrideOfficialDifficulty", 0);
   const diffOff = numByName("DifficultyOffset", 1);
@@ -141,18 +195,13 @@ export function RatesView({
   const maxWild = Math.max(30, Math.round(effDiff * 30));
   const maxTek = Math.round(maxWild * 1.2);
   const perfectTame = maxWild + Math.floor(maxWild * 0.5) - (maxWild % 2 === 0 ? 1 : 0);
-  const maxPostXp = perfectTame + 88;
-  const levelStep = Math.max(1, Math.round(maxWild / 30));
   const loot = numByName("SupplyCrateLootQualityMultiplier", 1);
   const stackMult = numByName("ItemStackSizeMultiplier", 1);
   const dayCycle = numByName("DayCycleSpeedScale", 1);
-  const daySpeed = numByName("DayTimeSpeedScale", 1);
-  const nightSpeed = numByName("NightTimeSpeedScale", 1);
-  const dayMin = 39.5 / Math.max(0.05, dayCycle * daySpeed);
-  const nightMin = 10.5 / Math.max(0.05, dayCycle * nightSpeed);
+  const dayMin = 39.5 / Math.max(0.05, dayCycle * numByName("DayTimeSpeedScale", 1));
+  const nightMin = 10.5 / Math.max(0.05, dayCycle * numByName("NightTimeSpeedScale", 1));
   const hasCustomLevelsMod = cfg.mods.includes("2182894352");
 
-  // Harvesting math (ASE base averages)
   const stonePickHits = Math.max(1, Math.round(5 * hHealth));
   const stonePickFlint = Math.round(5 * harvest);
   const stonePickStone = Math.round(2 * harvest);
@@ -163,40 +212,38 @@ export function RatesView({
   const nodesPick = Math.max(1, Math.ceil(2800 / Math.max(1, metalPickNode)));
   const nodesAnky = Math.max(1, Math.ceil(2800 / Math.max(1, ankyNode)));
 
-  const selectedCreature = useMemo(
-    () => CREATURES.find((c) => c.name === selectedCreatureName) || CREATURES[0],
-    [selectedCreatureName],
-  );
+  const creature: CreatureSpec = CREATURES.find((c) => c.name === creatureName) || CREATURES[0];
+  const breedCreature: CreatureSpec = creature.matureMin > 0 ? creature : BREEDABLE.find((c) => c.name === "Rex") || BREEDABLE[0];
 
-  const filteredCreatures = useMemo(() => {
-    const q = creatureQuery.trim().toLowerCase();
-    if (!q) return CREATURES.slice(0, 12);
-    return CREATURES.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 14);
-  }, [creatureQuery]);
-
-  const koSelected = useMemo(() => knockoutStats(selectedCreature, maxWild), [selectedCreature, maxWild]);
-  const tameSelected = useMemo(
-    () => tamingStats(selectedCreature, maxWild, taming, dinoFood),
-    [selectedCreature, maxWild, taming, dinoFood],
-  );
+  const ko = knockoutStats(creature, maxWild);
+  const tame = tamingStats(creature, maxWild, taming, dinoFood);
   const breedWatch = useMemo(() => {
-    const pick = ["Rex", "Fire Wyvern", "Giganotosaurus", "Argentavis", "Dodo"];
-    const list = pick
-      .map((n) => CREATURES.find((c) => c.name === n))
-      .filter((c): c is (typeof CREATURES)[number] => Boolean(c && c.matureMin > 0));
-    if (!list.some((c) => c.name === selectedCreature.name) && selectedCreature.matureMin > 0) {
-      list.unshift(selectedCreature);
-    }
+    const names = ["Rex", "Giganotosaurus", "Argentavis", "Fire Wyvern", "Dodo"];
+    const list = names.map((n) => CREATURES.find((c) => c.name === n)).filter((c): c is CreatureSpec => Boolean(c && c.matureMin > 0));
+    if (!list.some((c) => c.name === breedCreature.name)) list.unshift(breedCreature);
     return list.map((c) => ({ creature: c, ...breedingStats(c, hatch, mature, cuddleInt, imprintAmt) }));
-  }, [selectedCreature, hatch, mature, cuddleInt, imprintAmt]);
+  }, [breedCreature, hatch, mature, cuddleInt, imprintAmt]);
+  const selBreed = breedingStats(breedCreature, hatch, mature, cuddleInt, imprintAmt);
 
-  // Automated guardrails
+  // Raise time and imprint count are read from the multipliers and write straight back to them.
+  const raiseMin = breedCreature.matureMin / Math.max(0.01, mature);
+  const raiseRange = { min: 10, max: Math.max(60, breedCreature.matureMin * 2) };
+  const setRaise = (minutes: number, imprints: number) => {
+    const s = solveRaise(breedCreature, minutes, imprints);
+    setByName("BabyMatureSpeedMultiplier", iniNumber(s.matureMult / spMature));
+    setByName("BabyCuddleIntervalMultiplier", iniNumber(+(s.cuddleInt / spCuddle).toFixed(4)));
+  };
+  const setWildCap = (level: number) => {
+    setByName("DifficultyOffset", "1.0");
+    setByName("OverrideOfficialDifficulty", iniNumber(+(Math.max(30, level) / 30).toFixed(2)));
+  };
+
   const guards = useMemo(() => {
     const out: Array<{ bad: boolean; text: string; fixLabel: string; fix: () => void }> = [];
     if (sp) {
       out.push({
         bad: true,
-        text: "Singleplayer Settings is ON — secretly multiplies taming 2.5× & mature 36.8×.",
+        text: "Singleplayer Settings is on: it quietly multiplies taming by 2.5 and maturing by 36.8.",
         fixLabel: "Turn off",
         fix: () => setByName("bUseSingleplayerSettings", "False"),
       });
@@ -204,216 +251,126 @@ export function RatesView({
     if (overDiff <= 0) {
       out.push({
         bad: false,
-        text: `OverrideOfficialDifficulty unset — The Island caps wilds at Lv ${maxWild} instead of Lv 150.`,
-        fixLabel: "Set 5.0 (Lv 150)",
-        fix: () => {
-          setByName("DifficultyOffset", "1.0");
-          setByName("OverrideOfficialDifficulty", "5.0");
-        },
+        text: `Official difficulty isn't set, so The Island caps wild dinos at level ${maxWild} instead of 150.`,
+        fixLabel: "Set level 150",
+        fix: () => setWildCap(150),
       });
     }
     const broken = breedWatch.filter((b) => b.status === "broken");
     if (broken.length > 0) {
-      const argy = breedWatch.find((b) => b.creature.name === "Argentavis") || breedWatch[0];
-      const idealInt = Math.max(0.002, +((argy.matureM * 0.72) / 480).toFixed(3));
       out.push({
         bad: true,
-        text: `100% imprint unreachable on ${broken.map((b) => b.creature.name).join(", ")} (cuddle ${durMin(argy.cuddleMin)} > mature).`,
-        fixLabel: `Set cuddle ${idealInt}`,
-        fix: () => setByName("BabyCuddleIntervalMultiplier", String(idealInt)),
+        text: `100% imprint can't be reached on ${broken.map((b) => b.creature.name).join(", ")}: babies grow up before enough cuddles.`,
+        fixLabel: `Fix for ${breedCreature.name}`,
+        fix: () => setRaise(raiseMin, Math.max(1, selBreed.cuddles || 1)),
       });
     }
     if (harvest >= 5 && !optHarvest) {
       out.push({
         bad: false,
-        text: "Harvest ≥ 5× without Optimized Harvesting Health — enable to avoid server hitches.",
-        fixLabel: "Enable",
+        text: "Harvest is 5× or more without Optimized Harvesting Health, which causes server hitches.",
+        fixLabel: "Turn on",
         fix: () => setByName("UseOptimizedHarvestingHealth", "True"),
       });
     }
     return out;
-  }, [sp, overDiff, maxWild, breedWatch, harvest, optHarvest]);
+  }, [sp, overDiff, maxWild, breedWatch, harvest, optHarvest, pending, scope]);
 
   const pendingKeys = Object.keys(pending);
-  const pendingNeedsRestart = pendingKeys.some((k) => catalogByKey.get(k)?.apply_mode === "restart");
+  const pendingRestart = pendingKeys.filter((k) => catalogByKey.get(k)?.apply_mode === "restart").length;
 
-  const commitPatch = async (patch: Record<string, string>, label?: string) => {
+  const wipeWild = () =>
+    track("Wiping wild dinos…", () => post("/api/console", { text: "DestroyWildDinos" }), {
+      title: "Wild dinos wiped",
+      description: "New spawns use the new levels.",
+    });
+
+  const commitPatch = async (patch: Record<string, string>, what: string) => {
+    const prev: Record<string, string> = {};
+    for (const k of Object.keys(patch)) prev[k] = savedValue(k);
     setSaving(true);
-    try {
-      const prevSnap: Record<string, string> = {};
-      for (const k of Object.keys(patch)) prevSnap[k] = savedValue(k);
-      const body =
-        scope === "cluster"
-          ? { settings: patch }
-          : { map_settings: { [scope]: patch } };
-      const r = await putSettings<{ note: string; live?: LiveApplyReport }>(body);
+    const r = await track(
+      `Saving ${what}…`,
+      async () => {
+        const body = scope === "cluster" ? { settings: patch } : { map_settings: { [scope]: patch } };
+        const res = await putSettings<{ note: string; live?: LiveApplyReport }>(body);
+        await onRefreshSettings();
+        return res;
+      },
+      (res) => {
+        const live = res.live;
+        const restart = (live?.restart_reasons.length ?? 0) > 0;
+        return {
+          title: !live?.maps.length ? "Saved" : restart ? "Saved, restart needed" : "Saved and applied live",
+          description: res.note,
+          warn: restart,
+          action: live?.difficulty_changed
+            ? { label: "Wipe wild dinos", onClick: () => void wipeWild() }
+            : { label: "Undo", onClick: () => void commitPatch(prev, "undo") },
+        };
+      },
+    );
+    if (r) {
       setPending({});
-      setUndoSnapshot(prevSnap);
-      setLastLive(r.live || null);
-      await onRefreshSettings();
-      onToast(label ? `${label} — ${r.note}` : r.note);
-    } catch (e: any) {
-      onToast(e.message, true);
-    } finally {
-      setSaving(false);
+      setUndoSnapshot(prev);
     }
+    setSaving(false);
   };
 
-  // One-click preset apply (with instant Undo)
-  const applyPresetNow = async (values: Record<string, string>, name: string) => {
+  const applyPreset = (values: Record<string, string>, name: string) => {
     const patch: Record<string, string> = {};
-    const resettable = new Set(PRESETS.flatMap((p) => Object.keys(p.values)));
-    for (const k of resettable) {
+    for (const k of new Set(PRESETS.flatMap((p) => Object.keys(p.values)))) {
       if (catalogByKey.has(k) && !(k in values)) patch[k] = "";
     }
-    for (const [k, v] of Object.entries(values)) {
-      if (catalogByKey.has(k)) patch[k] = v;
-    }
-    await commitPatch(patch, `Applied ${name}`);
+    for (const [k, v] of Object.entries(values)) if (catalogByKey.has(k)) patch[k] = v;
+    return commitPatch(patch, name);
   };
 
-  const saveCustomTemplate = async (e: React.FormEvent) => {
+  const saveTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = tplName.trim();
     if (!name) return;
     const settings: Record<string, string> = {};
     for (const c of cfg.catalog) {
-      const k = settingKey(c);
-      const v = currentValue(k);
-      if (v !== "") settings[k] = v;
+      const v = currentValue(settingKey(c));
+      if (v !== "") settings[settingKey(c)] = v;
     }
-    try {
-      await post("/api/templates", { name, note: "", settings });
+    const ok = await track(
+      "Saving template…",
+      async () => {
+        await post("/api/templates", { name, note: "", settings });
+        await onRefreshSettings();
+        return true;
+      },
+      `Saved template “${name}”`,
+    );
+    if (ok !== undefined) {
       setTplName("");
       setShowTplForm(false);
-      await onRefreshSettings();
-      onToast(`Saved template “${name}”`);
-    } catch (err: any) {
-      onToast(err.message, true);
     }
   };
 
-  // Render a single clean control row
-  const renderSettingRow = (item: CatalogItem) => {
+  const overrideTitle = cfg.official_maps.find((m) => m.map === scope)?.title || scope;
+  const row = (item: CatalogItem, showKey = false) => {
     const k = settingKey(item);
-    const val = currentValue(k);
-    const dirty = k in pending;
-    const isOverridden = scope !== "cluster" && cfg.map_settings?.[scope]?.[k] !== undefined;
-    const isChanged = val !== "" && val.toLowerCase() !== (item.default || "").toLowerCase();
-
-    const badgeCls =
-      item.apply_mode === "live"
-        ? "text-emerald-400 bg-emerald-500/10"
-        : item.apply_mode === "dino_wipe"
-          ? "text-cyan-300 bg-cyan-400/10"
-          : "text-amber-400 bg-amber-500/10";
-    const badgeTxt =
-      item.apply_mode === "live" ? "live" : item.apply_mode === "dino_wipe" ? "live + wipe" : "restart";
-
-    const isMult =
-      item.kind === "number" &&
-      /Multiplier|Scale|Speed|Difficulty/.test(item.name) &&
-      Number(item.default || 1) >= 0;
-    const maxVal = /Mature|Hatch/.test(item.name) ? 100 : /Difficulty/.test(item.name) ? 20 : 30;
-    const minVal = /Cuddle|MatingInterval/.test(item.name) ? 0.005 : 0.1;
-    const toSlider = (x: string) => {
-      const n = Math.max(minVal, Math.min(maxVal, Number(x) || Number(item.default) || 1));
-      return Math.round(((Math.log10(n) - Math.log10(minVal)) / (Math.log10(maxVal) - Math.log10(minVal))) * 1000);
-    };
-    const fromSlider = (t: number) => {
-      const n = 10 ** (Math.log10(minVal) + (t / 1000) * (Math.log10(maxVal) - Math.log10(minVal)));
-      return n < 0.1 ? +n.toFixed(3) : n < 1 ? +n.toFixed(2) : n < 5 ? +n.toFixed(1) : Math.round(n * 2) / 2;
-    };
-
-    const boolOn = val === "" ? /^true$/i.test(item.default) : /^true$/i.test(val);
-
     return (
-      <div
+      <SettingRow
         key={k}
-        className={`px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-          dirty ? "bg-cyan-400/[0.06]" : ""
-        }`}
-      >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm text-[#e6edf3] font-medium">{friendlyLabel(item.name)}</span>
-            {isChanged && <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />}
-            {isOverridden && (
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-400/15 text-cyan-300">
-                {scope}
-              </span>
-            )}
-            <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${badgeCls}`}>{badgeTxt}</span>
-            {item.inverse && (
-              <span className="text-[10px] font-mono text-[#6d7e93]">lower = faster</span>
-            )}
-          </div>
-          <div className="flex items-center gap-2 mt-0.5 text-[11px] font-mono text-[#5e6d80]">
-            <span className="truncate">{item.name}</span>
-            <span>def {item.default || "—"}</span>
-            {val !== "" && (
-              <button
-                type="button"
-                onClick={() => setVal(k, "")}
-                className="text-[#8b99ab] hover:text-cyan-300 underline"
-              >
-                reset
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 sm:w-64 shrink-0 justify-end">
-          {item.kind === "bool" ? (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={boolOn}
-              onClick={() => setVal(k, boolOn ? "False" : "True")}
-              className="inline-flex items-center gap-2"
-            >
-              <span className="text-xs font-mono text-[#8b99ab]">{boolOn ? "On" : "Off"}</span>
-              <span
-                className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${
-                  boolOn ? "bg-cyan-400 justify-end" : "bg-[#232d39] justify-start"
-                }`}
-              >
-                <span className="w-4 h-4 rounded-full bg-[#090c10]" />
-              </span>
-            </button>
-          ) : (
-            <>
-              {isMult && (
-                <input
-                  type="range"
-                  min={0}
-                  max={1000}
-                  value={toSlider(val)}
-                  onChange={(e) => setVal(k, String(fromSlider(Number(e.target.value))))}
-                  className="flex-1 min-w-0"
-                />
-              )}
-              <input
-                type="text"
-                inputMode={item.kind === "number" || item.kind === "int" ? "decimal" : "text"}
-                value={val}
-                placeholder={item.default || "default"}
-                onChange={(e) => setVal(k, e.target.value)}
-                className={`${
-                  item.kind === "number" || item.kind === "int" ? "w-20 text-right font-mono" : "w-full"
-                } bg-[#0b0e12] border border-[#263242] rounded px-2 py-1 text-xs text-[#e6edf3] placeholder-[#4f5d6f] focus:border-cyan-400 focus:outline-none`}
-              />
-            </>
-          )}
-        </div>
-      </div>
+        item={item}
+        value={currentValue(k)}
+        dirty={k in pending}
+        unit={unit}
+        showKey={showKey}
+        overrideOn={scope !== "cluster" && cfg.map_settings?.[scope]?.[k] !== undefined ? overrideTitle : undefined}
+        onChange={(v) => setVal(k, v)}
+      />
     );
   };
-
-  const pickItems = (names: string[]) =>
+  const rows = (names: string[]) =>
     names
       .map((n) => catalogByName.get(n.toLowerCase()))
-      .filter((x): x is CatalogItem => Boolean(x));
+      .filter((x): x is CatalogItem => Boolean(x))
+      .map((x) => row(x));
 
   const allFiltered = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
@@ -421,887 +378,434 @@ export function RatesView({
       if (filterMode === "changed") {
         const v = currentValue(settingKey(c));
         if (!v || v.toLowerCase() === (c.default || "").toLowerCase()) return false;
-      } else if (filterMode === "live" && c.apply_mode !== "live" && c.apply_mode !== "dino_wipe") {
-        return false;
-      } else if (filterMode === "restart" && c.apply_mode !== "restart") {
-        return false;
-      }
+      } else if (filterMode === "restart" && c.apply_mode !== "restart") return false;
       if (!q) return true;
       return c.name.toLowerCase().includes(q) || friendlyLabel(c.name).toLowerCase().includes(q) || c.topic.toLowerCase().includes(q);
     });
   }, [cfg.catalog, searchQ, filterMode, pending, scope]);
 
-  const solvedBreed = useMemo(() => solveBreedingTarget(targetRexMin, targetImprints), [targetRexMin, targetImprints]);
+  const customTpl = cfg.templates.find((t) => `tpl:${t.id}` === presetId);
+  const preset = PRESETS.find((p) => p.id === presetId);
+
+  const creaturePicker = (list: CreatureSpec[], value: string) => (
+    <Select value={value} onChange={(e) => setCreatureName(e.target.value)} className="w-44" aria-label="Creature">
+      {list.map((c) => (
+        <option key={c.name} value={c.name}>
+          {c.name}
+        </option>
+      ))}
+    </Select>
+  );
+
+  let outcome: ReactNode = null;
+  let outcomeActions: ReactNode = null;
+  if (tab === "rates") {
+    outcomeActions = creaturePicker(SORTED_CREATURES, creature.name);
+    outcome = (
+      <>
+        <Outcome icon="stone_pick" title="Stone pick on a river rock" sub={`${stonePickHits} hits`}>
+          <Stat icon="flint">{stonePickFlint}/hit</Stat>
+          <Stat icon="stone">{stonePickStone}/hit</Stat>
+          <span className="text-muted">{stonePickFlint * stonePickHits} flint per rock</span>
+        </Outcome>
+        <Outcome icon="metal_pick" title="Metal pick on a rich metal node" sub={`${metalPickHits} swings`}>
+          <Stat icon="metal">{metalPickNode} raw</Stat>
+          <Stat icon="metal_ingot">{Math.floor(metalPickNode / 2)} ingots</Stat>
+        </Outcome>
+        <Outcome icon="anky" title="Ankylosaurus on metal" sub={`${ankyHits} swings at 300% melee`}>
+          <Stat icon="metal">{ankyNode} raw</Stat>
+          <Stat icon="metal_ingot">{Math.floor(ankyNode / 2)} ingots</Stat>
+        </Outcome>
+        <Outcome icon="metal_wall" title="Small metal base (1,400 ingots)" sub={`Metal stacks to ${Math.round(300 * stackMult)} · XP ${+xp.toFixed(2)}×`}>
+          <Stat icon="metal_pick">{nodesPick} nodes by hand</Stat>
+          <Stat icon="anky">{nodesAnky} by Anky</Stat>
+        </Outcome>
+        <Outcome icon={creature.icon} title={`Taming a level ${maxWild} ${creature.name}`} sub={`${creature.diet} · ${+taming.toFixed(2)}× taming`}>
+          <Stat icon="kibble">
+            {tame.kibbleCnt} · {durMin(tame.kibbleMin)}
+          </Stat>
+          <Stat icon="raw_prime_meat">
+            {tame.primeCnt} · {durMin(tame.primeMin)}
+          </Stat>
+          <Stat icon="narcotic">
+            {tame.kibbleNarc}–{tame.rawNarc}
+          </Stat>
+        </Outcome>
+      </>
+    );
+  } else if (tab === "dinos") {
+    outcomeActions = (
+      <>
+        {creaturePicker(SORTED_CREATURES, creature.name)}
+        <Button size="md" onClick={() => void wipeWild()}>
+          Wipe wild dinos
+        </Button>
+      </>
+    );
+    outcome = (
+      <>
+        <Outcome icon={creature.icon} title={`Levels at difficulty ${+effDiff.toFixed(2)}`} sub={`Steps of ${Math.max(1, Math.round(maxWild / 30))} levels`}>
+          <span>Wild {maxWild}</span>
+          <span className="text-muted">Tek {maxTek}</span>
+          <span className="text-muted">Tamed up to {perfectTame}</span>
+        </Outcome>
+        <Outcome
+          icon={creature.icon}
+          title={`Knocking out a level ${maxWild} ${creature.name}`}
+          sub={`${ko.torpor.toLocaleString()} torpor · about ${ko.avgHp.toLocaleString()} HP${creature.headMult > 1 ? ` · ${creature.headMult}× headshots` : ""}`}
+        >
+          <Stat icon="tranq_dart">{ko.darts} darts</Stat>
+          <Stat icon="shocking_dart">{ko.shock} shocking</Stat>
+          <Stat icon="tranq_arrow">
+            <span className={ko.killRisk ? "text-red-400" : ""}>
+              {ko.arrows} arrows{ko.killRisk ? ", may kill" : ""}
+            </span>
+          </Stat>
+        </Outcome>
+        <Outcome
+          icon="beacon"
+          title="Bosses and supply crates"
+          sub={`Bosses stay level 300; crates scale with difficulty (${((effDiff / 5) * loot).toFixed(2)}× official)`}
+        >
+          {hasCustomLevelsMod ? (
+            <span className="text-emerald-400">Custom Dino Levels is on</span>
+          ) : effDiff >= 8 && loot > 1 ? (
+            <span className="text-amber-400">Lower crate quality to about 0.75×</span>
+          ) : (
+            <span className="text-muted">Balanced</span>
+          )}
+        </Outcome>
+      </>
+    );
+  } else if (tab === "breeding") {
+    outcomeActions = creaturePicker(BREEDABLE, breedCreature.name);
+    outcome = breedWatch.map((b) => (
+      <Outcome key={b.creature.name} icon={b.creature.icon} title={b.creature.name} sub={`Cuddle every ${durMin(b.cuddleMin)}`}>
+        <Stat icon="egg">{durMin(b.hatchM)}</Stat>
+        <Stat icon="imprint">{durMin(b.matureM)}</Stat>
+        <span className={b.status === "ok" ? "text-emerald-400" : b.status === "tight" ? "text-amber-400" : "text-red-400"}>
+          {b.status === "ok"
+            ? `100% in ${b.cuddles} cuddle${b.cuddles === 1 ? "" : "s"}`
+            : b.status === "tight"
+              ? "100%, tight timing"
+              : `${b.maxImprint}% max`}
+        </span>
+      </Outcome>
+    ));
+  } else if (tab === "world") {
+    outcome = (
+      <div className="space-y-2 px-4 py-3">
+        <div className="flex justify-between text-xs">
+          <span className="text-muted">Full day {durMin(dayMin + nightMin)}</span>
+          <span className="font-mono">
+            <span className="text-amber-300">Day {durMin(dayMin)}</span>
+            <span className="text-subtle"> · </span>
+            <span className="text-indigo-300">Night {durMin(nightMin)}</span>
+          </span>
+        </div>
+        <div className="flex h-1.5 overflow-hidden rounded-full bg-line-strong">
+          <div className="bg-amber-400/80" style={{ width: `${(dayMin / (dayMin + nightMin)) * 100}%` }} />
+          <div className="bg-indigo-400/70" style={{ width: `${(nightMin / (dayMin + nightMin)) * 100}%` }} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      {/* Scope & Live Receipt Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-mono uppercase tracking-wider text-[#6d7e93]">Scope</span>
-          <select
-            value={scope}
-            onChange={(e) => {
-              setScope(e.target.value);
-              setPending({});
-            }}
-            className="bg-[#10151c] border border-[#263242] rounded-md px-2.5 py-1 text-xs font-medium text-[#e6edf3] focus:border-cyan-400 focus:outline-none"
-          >
-            <option value="cluster">All maps (Cluster base)</option>
-            {cfg.official_maps
-              .filter((m) => m.on)
-              .map((m) => (
-                <option key={m.map} value={m.map}>
-                  Per-map override: {m.title}
+      {/* Scope, preset, display unit */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          aria-label="Scope"
+          value={scope}
+          onChange={(e) => {
+            setScope(e.target.value);
+            setPending({});
+          }}
+          className="w-full sm:w-52"
+        >
+          <option value="cluster">Every map</option>
+          {cfg.official_maps
+            .filter((m) => m.on)
+            .map((m) => (
+              <option key={m.map} value={m.map}>
+                Only {m.title}
+              </option>
+            ))}
+        </Select>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Select aria-label="Preset" value={presetId} onChange={(e) => setPresetId(e.target.value)} className="min-w-0 flex-1 sm:max-w-xs">
+            {cfg.templates.length > 0 && (
+              <optgroup label="Your templates">
+                {cfg.templates.map((t) => (
+                  <option key={t.id} value={`tpl:${t.id}`}>
+                    {t.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <optgroup label="Presets">
+              {PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.tag})
                 </option>
               ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => setShowTplForm((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#263242] bg-[#10151c] text-xs text-[#cdd7e3] hover:border-[#37475c]"
-          >
-            <BookmarkPlus className="w-3.5 h-3.5 text-cyan-400" />
-            Save template
-          </button>
-        </div>
-
-        {undoSnapshot && (
-          <button
-            type="button"
+            </optgroup>
+          </Select>
+          <Button
+            variant="primary"
             disabled={saving}
-            onClick={() => commitPatch(undoSnapshot, "Reverted previous change")}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#263242] bg-[#10151c] text-xs text-[#cdd7e3] hover:border-cyan-400/50"
+            onClick={() => (customTpl ? applyPreset(customTpl.settings, customTpl.name) : preset && applyPreset(preset.values, preset.name))}
           >
-            <RotateCcw className="w-3 h-3" />
-            Undo last apply
-          </button>
-        )}
+            Apply
+          </Button>
+          {customTpl ? (
+            <Button
+              variant="danger"
+              size="icon"
+              className="h-8 w-8"
+              title="Delete template"
+              aria-label="Delete template"
+              onClick={async () => {
+                const ok = await track(
+                  "Deleting template…",
+                  async () => {
+                    await post(`/api/templates/${customTpl.id}/delete`);
+                    await onRefreshSettings();
+                    return true;
+                  },
+                  "Template deleted",
+                );
+                if (ok !== undefined) setPresetId(PRESETS[0].id);
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          ) : (
+            preset && (
+              <a
+                href={preset.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Source: ${preset.sourceLabel}`}
+                className="hidden shrink-0 items-center gap-1 text-xs text-muted hover:text-fg sm:inline-flex"
+              >
+                {preset.sourceLabel}
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <Segmented
+            value={unit}
+            onChange={setUnit}
+            options={[
+              ["x", "1.5×"],
+              ["pct", "150%"],
+            ]}
+          />
+          <Button size="md" onClick={() => setShowTplForm((v) => !v)}>
+            <BookmarkPlus className="h-3.5 w-3.5" />
+            Save as template
+          </Button>
+          {undoSnapshot && (
+            <Button variant="ghost" disabled={saving} onClick={() => void commitPatch(undoSnapshot, "undo")}>
+              <RotateCcw className="h-3.5 w-3.5" />
+              Undo
+            </Button>
+          )}
+        </div>
       </div>
 
       {showTplForm && (
-        <form onSubmit={saveCustomTemplate} className="bg-[#10151c] border border-[#263242] rounded-lg p-3 flex items-center gap-2">
-          <input
-            value={tplName}
-            onChange={(e) => setTplName(e.target.value)}
-            placeholder="Custom template name (e.g. Our Island Duo)"
-            className="flex-1 bg-[#0b0e12] border border-[#263242] rounded-md px-3 py-1.5 text-xs text-[#e6edf3] focus:border-cyan-400 focus:outline-none"
-          />
-          <button type="submit" className="px-3 py-1.5 rounded-md bg-cyan-400 text-[#090c10] font-semibold text-xs">
+        <form onSubmit={saveTemplate} className="flex items-center gap-2">
+          <Input autoFocus value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Template name, e.g. Our Island duo" />
+          <Button type="submit" variant="primary">
             Save
-          </button>
+          </Button>
+          <Button variant="ghost" onClick={() => setShowTplForm(false)}>
+            Cancel
+          </Button>
         </form>
       )}
 
-      {/* Live Hot-Reload Receipt */}
-      {lastLive && (
-        <div className="bg-[#10151c] border border-emerald-500/40 rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
-          <div className="flex items-center gap-2 text-emerald-300">
-            <Zap className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {lastLive.restart_reasons.length > 0
-                ? `Saved — restart needed for: ${lastLive.restart_reasons.join(", ")}`
-                : `Live on ${lastLive.maps.map((m) => m.title).join(", ") || "cluster"} — zero restarts, nobody kicked.`}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {lastLive.difficulty_changed && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await post("/api/console", { text: "DestroyWildDinos" });
-                    onToast("Wiped wild dinos — new max-level spawns active");
-                  } catch (e: any) {
-                    onToast(e.message, true);
-                  }
-                }}
-                className="px-2.5 py-1 rounded bg-amber-400 text-[#090c10] font-semibold"
-              >
-                Wipe wild dinos
-              </button>
-            )}
-            <button type="button" onClick={() => setLastLive(null)} className="text-[#6d7e93] hover:text-[#e6edf3]">
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
+      <Card className="overflow-hidden">
+        <Tabs
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            ["rates", "Rates & harvest"],
+            ["dinos", "Difficulty & dinos"],
+            ["breeding", "Breeding"],
+            ["stats", "Player & dino stats"],
+            ["world", "World & rules"],
+            ["all", `All settings`],
+          ]}
+        />
 
-      {/* Compact Single-Row Preset Bar (Zero Card Grid — Keeps Simulator & Sliders Above the Fold) */}
-      {(() => {
-        const activeCustom = cfg.templates.find((t) => `tpl:${t.id}` === selectedPresetId);
-        const activePreset = PRESETS.find((p) => p.id === selectedPresetId) || PRESETS[0];
-        return (
-          <div className="bg-[#10151c] border border-[#212b38] rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-[#6d7e93] shrink-0">Preset</span>
-              <select
-                value={selectedPresetId}
-                onChange={(e) => setSelectedPresetId(e.target.value)}
-                className="bg-[#0b0e12] border border-[#263242] rounded-md px-2.5 py-1.5 text-xs font-medium text-[#e6edf3] focus:border-cyan-400 focus:outline-none max-w-full sm:max-w-xs"
-              >
-                {cfg.templates.length > 0 && (
-                  <optgroup label="Your Custom Templates">
-                    {cfg.templates.map((t) => (
-                      <option key={t.id} value={`tpl:${t.id}`}>
-                        ★ {t.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                <optgroup label={`Researched Presets (${PRESETS.length})`}>
-                  {PRESETS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} — {p.tag}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-              {!activeCustom && (
-                <a
-                  href={activePreset.sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-400 hover:underline shrink-0"
-                >
-                  {activePreset.sourceLabel}
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() =>
-                  activeCustom
-                    ? applyPresetNow(activeCustom.settings, activeCustom.name)
-                    : applyPresetNow(activePreset.values, activePreset.name)
-                }
-                className="px-3 py-1.5 rounded-md bg-cyan-400 text-[#090c10] font-semibold text-xs hover:bg-cyan-300 disabled:opacity-50"
-              >
-                Apply live
-              </button>
-              {activeCustom && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await post(`/api/templates/${activeCustom.id}/delete`);
-                    setSelectedPresetId(PRESETS[0].id);
-                    await onRefreshSettings();
-                    onToast("Deleted template");
-                  }}
-                  className="p-1.5 rounded-md border border-red-500/30 text-red-400 hover:bg-red-500/10"
-                  title="Delete custom template"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-              <div className="hidden lg:flex items-center gap-1 pl-1.5 ml-1 border-l border-[#1f2936]">
-                {["duo-syntac", "high-180", "high-300", "weekend-5x"].map((id) => {
-                  const p = PRESETS.find((x) => x.id === id)!;
-                  const short = id === "duo-syntac" ? "Duo" : id === "high-180" ? "Lv 180" : id === "high-300" ? "Lv 300" : "5×";
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      disabled={saving}
-                      onClick={() => {
-                        setSelectedPresetId(id);
-                        applyPresetNow(p.values, p.name);
-                      }}
-                      className={`px-2 py-1 rounded text-[11px] font-mono border transition-colors ${
-                        selectedPresetId === id
-                          ? "border-cyan-400/50 bg-cyan-400/10 text-cyan-300"
-                          : "border-[#232d39] bg-[#0c1016] text-[#8b99ab] hover:text-[#e6edf3]"
-                      }`}
-                    >
-                      {short}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Sticky Obelisk-Powered Live Outcome Simulator */}
-      <div className="bg-[#10151c] border border-[#212b38] rounded-lg overflow-hidden">
-        <div className="px-3.5 py-2.5 border-b border-[#1c2531] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(
-              [
-                ["harvest", "Mining & Base"],
-                ["highlvl", "High-Level Dinos"],
-                ["taming", "Taming"],
-                ["breeding", "Breeding"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setSimTab(id)}
-                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  simTab === id
-                    ? "bg-cyan-400 text-[#090c10] font-semibold"
-                    : "text-[#8b99ab] hover:text-[#e6edf3] hover:bg-[#17202c]"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {simTab !== "harvest" && (
-            <div className="flex items-center gap-1.5">
-              <div className="relative">
-                <input
-                  value={creatureQuery}
-                  onChange={(e) => setCreatureQuery(e.target.value)}
-                  placeholder={`Creature (${CREATURES.length} ASE)…`}
-                  className="w-40 bg-[#0b0e12] border border-[#263242] rounded px-2 py-1 text-xs text-[#e6edf3] placeholder-[#5e6d80] focus:border-cyan-400 focus:outline-none"
-                />
-                {creatureQuery.trim() && (
-                  <div className="absolute right-0 mt-1 w-56 max-h-56 overflow-y-auto bg-[#10151c] border border-[#2a3748] rounded-md shadow-xl z-20 divide-y divide-[#1a222d]">
-                    {filteredCreatures.map((c) => (
-                      <button
-                        key={c.name}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCreatureName(c.name);
-                          setCreatureQuery("");
-                        }}
-                        className="w-full px-2.5 py-1.5 text-left text-xs text-[#e6edf3] hover:bg-[#17202c] flex items-center justify-between"
-                      >
-                        <span>{c.name}</span>
-                        <span className="font-mono text-[10px] text-[#6d7e93]">{c.hp} HP</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <select
-                value={selectedCreature.name}
-                onChange={(e) => setSelectedCreatureName(e.target.value)}
-                className="bg-[#0b0e12] border border-[#263242] rounded px-2 py-1 text-xs text-cyan-300 font-medium focus:border-cyan-400 focus:outline-none"
-              >
-                {CREATURES.slice(0, 30).map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name}
-                  </option>
-                ))}
-                {!CREATURES.slice(0, 30).some((c) => c.name === selectedCreature.name) && (
-                  <option value={selectedCreature.name}>{selectedCreature.name}</option>
-                )}
-              </select>
-            </div>
-          )}
-        </div>
-
-        {/* Simulator Rows */}
-        <div className="divide-y divide-[#1a222d] text-xs">
-          {simTab === "harvest" && (
-            <>
-              <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <ArkIcon slug="stone_pick" size="lg" />
-                  <div>
-                    <div className="font-medium text-[#e6edf3]">Stone Pick vs River Rock</div>
-                    <div className="font-mono text-[11px] text-[#6d7e93]">{stonePickHits} hits ({hHealth}× rock HP)</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 font-mono">
-                  <span className="inline-flex items-center gap-1.5 text-[#e6edf3]">
-                    <ArkIcon slug="flint" size="sm" /> {stonePickFlint}/hit
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-[#e6edf3]">
-                    <ArkIcon slug="stone" size="sm" /> {stonePickStone}/hit
-                  </span>
-                  <span className="text-[#7c8c9e]">
-                    {stonePickFlint * stonePickHits} Flint / rock
-                  </span>
-                </div>
-              </div>
-              <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <ArkIcon slug="metal_pick" size="lg" />
-                  <div>
-                    <div className="font-medium text-[#e6edf3]">Metal Pick vs Rich Metal Node</div>
-                    <div className="font-mono text-[11px] text-[#6d7e93]">{metalPickHits} swings / node</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 font-mono">
-                  <span className="inline-flex items-center gap-1.5 text-[#e6edf3]">
-                    <ArkIcon slug="metal" size="sm" /> {metalPickNode} Raw
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-cyan-300">
-                    <ArkIcon slug="metal_ingot" size="sm" /> {Math.floor(metalPickNode / 2)} Ingots
-                  </span>
-                </div>
-              </div>
-              <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <ArkIcon slug="anky" size="lg" />
-                  <div>
-                    <div className="font-medium text-[#e6edf3]">Ankylosaurus (300% Melee) vs Metal</div>
-                    <div className="font-mono text-[11px] text-[#6d7e93]">{ankyHits} tail swings / node</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 font-mono">
-                  <span className="inline-flex items-center gap-1.5 text-[#e6edf3]">
-                    <ArkIcon slug="metal" size="sm" /> {ankyNode} Raw
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-cyan-300">
-                    <ArkIcon slug="metal_ingot" size="sm" /> {Math.floor(ankyNode / 2)} Ingots
-                  </span>
-                </div>
-              </div>
-              <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <ArkIcon slug="metal_wall" size="lg" />
-                  <div>
-                    <div className="font-medium text-[#e6edf3]">3×3×2 Metal Starter Base (1,400 Ingots)</div>
-                    <div className="font-mono text-[11px] text-[#6d7e93]">Metal stack: {Math.round(300 * stackMult)} · XP {xp}×</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 font-mono">
-                  <span className="inline-flex items-center gap-1.5 text-[#e6edf3]">
-                    <ArkIcon slug="metal_pick" size="sm" /> {nodesPick} nodes hand
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-emerald-400">
-                    <ArkIcon slug="anky" size="sm" /> {nodesAnky} nodes Anky
-                  </span>
-                </div>
-              </div>
-            </>
-          )}
-
-          {simTab === "highlvl" && (
-            <>
-              <div className="px-3.5 py-2.5 flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-[11px] text-[#6d7e93] mr-1">Wild cap:</span>
-                {[
-                  [4.0, "Lv 120"],
-                  [5.0, "Lv 150 (Official)"],
-                  [6.0, "Lv 180"],
-                  [7.0, "Lv 210"],
-                  [10.0, "Lv 300"],
-                  [15.0, "Lv 450"],
-                ].map(([d, lbl]) => {
-                  const active = Math.abs(effDiff - Number(d)) < 0.05;
-                  return (
-                    <button
-                      key={String(d)}
-                      type="button"
-                      onClick={() => {
-                        setByName("DifficultyOffset", "1.0");
-                        setByName("OverrideOfficialDifficulty", Number(d) === 4.0 ? "" : Number(d).toFixed(1));
-                      }}
-                      className={`px-2 py-1 rounded text-[11px] font-mono border transition-colors ${
-                        active
-                          ? "bg-cyan-400 text-[#090c10] border-cyan-400 font-semibold"
-                          : "border-[#263242] bg-[#0c1016] text-[#cdd7e3] hover:border-cyan-400/50"
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <ArkIcon slug={selectedCreature.icon} size="lg" />
-                  <div>
-                    <div className="font-medium text-[#e6edf3]">
-                      Diff {effDiff.toFixed(1)} · Step {levelStep} (30 tiers)
-                    </div>
-                    <div className="text-[11px] text-[#6d7e93]">
-                      <a href="https://ark.wiki.gg/wiki/Difficulty" target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:underline">
-                        ARK Wiki: Difficulty ↗
-                      </a>{" "}
-                      · Island vanilla top-tier spawns ~2.5% vs ~25–50% with{" "}
-                      <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=2182894352" target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:underline">
-                        Custom Dino Levels ↗
-                      </a>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2.5 font-mono">
-                  <span className="text-[#e6edf3]">Wild {maxWild}</span>
-                  <span className="text-cyan-300">Tek {maxTek}</span>
-                  <span className="text-emerald-400">Tame {perfectTame}</span>
-                  <span className="text-[#7c8c9e]">Max {maxPostXp}</span>
-                </div>
-              </div>
-              <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <ArkIcon slug={selectedCreature.icon} size="lg" />
-                  <div>
-                    <div className="font-medium text-[#e6edf3]">
-                      Lv {maxWild} {selectedCreature.name} Knockout
-                    </div>
-                    <div className="font-mono text-[11px] text-[#6d7e93]">
-                      {koSelected.torpor.toLocaleString()} torpor · ~{koSelected.avgHp.toLocaleString()} avg HP
-                      {selectedCreature.headMult > 1 ? ` · ${selectedCreature.headMult}× headshot` : ""}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 font-mono flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 text-[#e6edf3]">
-                    <ArkIcon slug="tranq_dart" size="sm" /> {koSelected.darts} darts
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-cyan-300">
-                    <ArkIcon slug="shocking_dart" size="sm" /> {koSelected.shock} shock
-                  </span>
-                  <span className={`inline-flex items-center gap-1.5 ${koSelected.killRisk ? "text-red-400" : "text-[#8b99ab]"}`}>
-                    <ArkIcon slug="tranq_arrow" size="sm" /> {koSelected.arrows} arrows{koSelected.killRisk ? " (kill risk)" : ""}
-                  </span>
-                </div>
-              </div>
-              <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <ArkIcon slug="beacon" size="lg" />
-                  <div>
-                    <div className="font-medium text-[#e6edf3]">Bosses Fixed · Supply Crates Scale</div>
-                    <div className="text-[11px] text-[#6d7e93]">
-                      Boss HP stays fixed at Lv 300; crates scale with difficulty ({((effDiff / 5) * loot).toFixed(2)}× vs Official).
-                    </div>
-                  </div>
-                </div>
-                <div className="font-mono text-[11px]">
-                  {hasCustomLevelsMod ? (
-                    <span className="text-emerald-400">Custom Dino Levels active</span>
-                  ) : effDiff >= 8 && loot > 1 ? (
-                    <span className="text-amber-400">Lower loot mult to ~0.75×</span>
-                  ) : (
-                    <span className="text-[#7c8c9e]">Balanced</span>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
-
-          {simTab === "taming" && (
-            <div className="px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <ArkIcon slug={selectedCreature.icon} size="lg" />
-                <div>
-                  <div className="font-medium text-[#e6edf3]">
-                    Lv {maxWild} {selectedCreature.name} ({taming.toFixed(1)}× taming)
-                  </div>
-                  <div className="font-mono text-[11px] text-[#6d7e93]">
-                    {selectedCreature.diet} · Obelisk UE4 data ·{" "}
-                    <a href="https://www.dododex.com/" target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:underline">
-                      Dododex ↗
-                    </a>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 font-mono flex-wrap">
-                <span className="inline-flex items-center gap-1.5 text-emerald-400">
-                  <ArkIcon slug="kibble" size="sm" /> {tameSelected.kibbleCnt} ({durMin(tameSelected.kibbleMin)})
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-[#e6edf3]">
-                  <ArkIcon slug="raw_prime_meat" size="sm" /> {tameSelected.primeCnt} ({durMin(tameSelected.primeMin)})
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-[#8b99ab]">
-                  <ArkIcon slug="raw_meat" size="sm" /> {tameSelected.rawCnt} ({durMin(tameSelected.rawMin)})
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-amber-300">
-                  <ArkIcon slug="narcotic" size="sm" /> {tameSelected.kibbleNarc}–{tameSelected.rawNarc}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {simTab === "breeding" &&
-            breedWatch.map((b) => (
-              <div key={b.creature.name} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <ArkIcon slug={b.creature.icon} size="lg" />
-                  <div>
-                    <div className="font-medium text-[#e6edf3]">{b.creature.name}</div>
-                    <div className="font-mono text-[11px] text-[#6d7e93]">Cuddle every {durMin(b.cuddleMin)}</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 font-mono flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 text-[#cdd7e3]">
-                    <ArkIcon slug="egg" size="sm" /> {durMin(b.hatchM)}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-[#e6edf3]">
-                    <ArkIcon slug="imprint" size="sm" /> {durMin(b.matureM)}
-                  </span>
-                  <span
-                    className={
-                      b.status === "ok"
-                        ? "text-emerald-400"
-                        : b.status === "tight"
-                          ? "text-amber-400"
-                          : "text-red-400"
-                    }
-                  >
-                    {b.status === "ok"
-                      ? `100% (${b.cuddles}× ${b.pctPer}%)`
-                      : b.status === "tight"
-                        ? `Tight (${b.cuddles} cuddle)`
-                        : `Broken (${b.maxImprint}%)`}
-                  </span>
-                </div>
-              </div>
-            ))}
-        </div>
-
-        {/* Automated Edge-Case Guardrails */}
         {guards.length > 0 && (
-          <div className="p-2.5 bg-[#0c1016] border-t border-[#1c2531] space-y-1.5">
+          <div className="divide-y divide-line border-b border-line">
             {guards.map((g, i) => (
-              <div
-                key={i}
-                className={`px-3 py-2 rounded border text-xs flex items-center justify-between gap-2 flex-wrap ${
-                  g.bad
-                    ? "border-red-500/40 bg-red-500/10 text-red-200"
-                    : "border-amber-500/40 bg-amber-500/10 text-amber-200"
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <div key={i} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs">
+                <span className={`inline-flex items-start gap-2 ${g.bad ? "text-red-300" : "text-amber-200"}`}>
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   {g.text}
                 </span>
-                <button
-                  type="button"
-                  onClick={g.fix}
-                  className="px-2.5 py-1 rounded bg-[#090c10] border border-[#2d3a4b] text-[#e6edf3] font-medium hover:border-cyan-400"
-                >
+                <Button size="sm" onClick={g.fix}>
                   {g.fixLabel}
-                </button>
+                </Button>
               </div>
             ))}
           </div>
         )}
-      </div>
 
-      {/* Beacon-Style Domain Editor Tabs (Zero Nested Sidebar) */}
-      <div className="bg-[#10151c] border border-[#212b38] rounded-lg overflow-hidden">
-        <div className="px-2.5 pt-2 border-b border-[#1c2531] flex items-center gap-1 overflow-x-auto">
-          {(
-            [
-              ["rates", "Rates & Harvest"],
-              ["dinos", "Difficulty & Dinos"],
-              ["breeding", "Breeding Tuner"],
-              ["stats", "Player & Dino Stats"],
-              ["world", "World & Rules"],
-              ["all", `All Settings (${cfg.catalog.length})`],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setDomainTab(id)}
-              className={`px-3 py-2 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
-                domainTab === id
-                  ? "border-cyan-400 text-cyan-300"
-                  : "border-transparent text-[#8b99ab] hover:text-[#e6edf3]"
-              }`}
+        {outcome && (
+          <div className="border-b border-line bg-surface-2">
+            {outcomeActions && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
+                <span className="text-xs font-medium text-muted">In game with these settings</span>
+                <div className="flex items-center gap-2">{outcomeActions}</div>
+              </div>
+            )}
+            <div className="divide-y divide-line/60">{outcome}</div>
+          </div>
+        )}
+
+        {tab === "dinos" && (
+          <div className="divide-y divide-line">
+            <ControlRow
+              label="Wild level cap"
+              note="Official is 150. Sets the difficulty for you; wipe wild dinos after saving."
+              dirty={["OverrideOfficialDifficulty", "DifficultyOffset"].some((n) => {
+                const it = catalogByName.get(n.toLowerCase());
+                return it ? settingKey(it) in pending : false;
+              })}
             >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {/* Domain Editor Bodies */}
-        {domainTab === "rates" && (
-          <div className="divide-y divide-[#1a222d]">
-            {pickItems([
-              "XPMultiplier",
-              "HarvestAmountMultiplier",
-              "HarvestHealthMultiplier",
-              "UseOptimizedHarvestingHealth",
-              "ClampResourceHarvestDamage",
-              "TamingSpeedMultiplier",
-              "DinoCharacterFoodDrainMultiplier",
-              "SupplyCrateLootQualityMultiplier",
-              "FishingLootQualityMultiplier",
-              "ItemStackSizeMultiplier",
-              "ResourcesRespawnPeriodMultiplier",
-              "CropGrowthSpeedMultiplier",
-            ]).map(renderSettingRow)}
+              <Slider label="Wild level cap" min={30} max={600} step={30} value={maxWild} onChange={setWildCap} className="min-w-0 flex-1" />
+              <NumberField label="Wild level cap" value={maxWild} unit={null} int onChange={(n) => n !== null && setWildCap(n)} />
+              <span className="w-7" />
+            </ControlRow>
+            {rows(TAB_KEYS.dinos)}
           </div>
         )}
 
-        {domainTab === "dinos" && (
-          <div className="divide-y divide-[#1a222d]">
-            <div className="px-3.5 py-2.5 bg-[#0c1016] flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-[#8b99ab]">
-                Wild level cap = <span className="font-mono text-cyan-300">OverrideOfficialDifficulty × 30</span>. After changing difficulty, wipe wild dinos so new spawns appear.
+        {tab === "breeding" && (
+          <div className="divide-y divide-line">
+            <ControlRow
+              label={`${breedCreature.name} raise time`}
+              note="Baby to adult. Sets the mature speed and keeps the imprint count."
+              dirty={["BabyMatureSpeedMultiplier"].some((n) => {
+                const it = catalogByName.get(n.toLowerCase());
+                return it ? settingKey(it) in pending : false;
+              })}
+            >
+              <Slider
+                label="Raise time"
+                min={0}
+                max={1000}
+                value={toLogPos(raiseMin, raiseRange.min, raiseRange.max)}
+                onChange={(p) => setRaise(fromLogPos(p, raiseRange.min, raiseRange.max), Math.max(1, selBreed.cuddles))}
+                className="min-w-0 flex-1"
+              />
+              <span className="w-24 shrink-0 text-right font-mono text-xs text-fg">{durMin(raiseMin)}</span>
+              <span className="w-7" />
+            </ControlRow>
+            <ControlRow
+              label="Cuddles for 100% imprint"
+              note="Sets the cuddle interval to fit the raise time."
+              dirty={["BabyCuddleIntervalMultiplier"].some((n) => {
+                const it = catalogByName.get(n.toLowerCase());
+                return it ? settingKey(it) in pending : false;
+              })}
+            >
+              <Slider
+                label="Cuddles for 100% imprint"
+                min={1}
+                max={12}
+                step={1}
+                value={Math.max(1, Math.min(12, selBreed.cuddles))}
+                onChange={(n) => setRaise(raiseMin, n)}
+                className="min-w-0 flex-1"
+              />
+              <span className="w-24 shrink-0 text-right font-mono text-xs text-fg">
+                {selBreed.cuddles} cuddle{selBreed.cuddles === 1 ? "" : "s"}
               </span>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await post("/api/console", { text: "DestroyWildDinos" });
-                    onToast("Ran DestroyWildDinos across running maps");
-                  } catch (e: any) {
-                    onToast(e.message, true);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-400/15 border border-amber-400/40 text-amber-300 font-medium hover:bg-amber-400/25"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                DestroyWildDinos
-              </button>
-            </div>
-            {pickItems([
-              "OverrideOfficialDifficulty",
-              "DifficultyOffset",
-              "DinoCountMultiplier",
-              "DinoDamageMultiplier",
-              "DinoResistanceMultiplier",
-              "TamedDinoDamageMultiplier",
-              "TamedDinoResistanceMultiplier",
-              "AllowFlyerCarryPvE",
-              "MaxTamedDinos",
-              "EnableCryoSicknessPVE",
-            ]).map(renderSettingRow)}
+              <span className="w-7" />
+            </ControlRow>
+            {rows(TAB_KEYS.breeding)}
           </div>
         )}
 
-        {domainTab === "breeding" && (
+        {(tab === "rates" || tab === "stats" || tab === "world") && <div className="divide-y divide-line">{rows(TAB_KEYS[tab])}</div>}
+
+        {tab === "all" && (
           <div>
-            {/* Beacon-Style Reverse Breeding Solver */}
-            <div className="p-3.5 bg-[#0c1016] border-b border-[#1c2531] space-y-3">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div>
-                  <div className="text-xs font-semibold text-cyan-300">Reverse Breeding Tuner (Beacon-style)</div>
-                  <div className="text-[11px] text-[#6d7e93]">
-                    Pick how long a Rex should take to raise and how many imprints — computes exact multipliers automatically.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setByName("BabyMatureSpeedMultiplier", String(solvedBreed.matureMult));
-                    setByName("EggHatchSpeedMultiplier", String(solvedBreed.hatchMult));
-                    setByName("BabyCuddleIntervalMultiplier", String(solvedBreed.cuddleInt));
-                    setByName("BabyImprintAmountMultiplier", String(solvedBreed.imprintAmt));
-                    setSimTab("breeding");
-                    onToast(`Staged ${durMin(targetRexMin)} Rex raise (${targetImprints} imprints)`);
-                  }}
-                  className="px-3 py-1.5 rounded-md bg-cyan-400 text-[#090c10] font-semibold text-xs hover:bg-cyan-300"
-                >
-                  Apply to sliders
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <label className="space-y-1">
-                  <div className="flex justify-between font-mono">
-                    <span className="text-[#8b99ab]">Target Rex raise time</span>
-                    <span className="text-cyan-300">{durMin(targetRexMin)}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={30}
-                    max={720}
-                    step={15}
-                    value={targetRexMin}
-                    onChange={(e) => setTargetRexMin(Number(e.target.value))}
-                    className="w-full"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <div className="flex justify-between font-mono">
-                    <span className="text-[#8b99ab]">Target imprints for 100%</span>
-                    <span className="text-cyan-300">{targetImprints} cuddle{targetImprints > 1 ? "s" : ""}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={8}
-                    step={1}
-                    value={targetImprints}
-                    onChange={(e) => setTargetImprints(Number(e.target.value))}
-                    className="w-full"
-                  />
-                </label>
-              </div>
-              <div className="flex flex-wrap gap-3 text-[11px] font-mono text-[#8b99ab]">
-                <span>Mature <strong className="text-[#e6edf3]">{solvedBreed.matureMult}×</strong></span>
-                <span>Hatch <strong className="text-[#e6edf3]">{solvedBreed.hatchMult}×</strong></span>
-                <span>Cuddle <strong className="text-[#e6edf3]">{solvedBreed.cuddleInt}</strong></span>
-                <span>Imprint Amt <strong className="text-[#e6edf3]">{solvedBreed.imprintAmt}×</strong></span>
-              </div>
-            </div>
-
-            <div className="divide-y divide-[#1a222d]">
-              {pickItems([
-                "BabyMatureSpeedMultiplier",
-                "EggHatchSpeedMultiplier",
-                "BabyCuddleIntervalMultiplier",
-                "BabyImprintAmountMultiplier",
-                "MatingIntervalMultiplier",
-                "MatingSpeedMultiplier",
-                "AllowAnyoneBabyImprintCuddle",
-                "BabyFoodConsumptionSpeedMultiplier",
-                "LayEggIntervalMultiplier",
-              ]).map(renderSettingRow)}
-            </div>
-          </div>
-        )}
-
-        {domainTab === "stats" && (
-          <div className="divide-y divide-[#1a222d]">
-            {pickItems([
-              "PerLevelStatsMultiplier_Player[7]",
-              "PerLevelStatsMultiplier_Player[0]",
-              "PerLevelStatsMultiplier_Player[1]",
-              "PerLevelStatsMultiplier_Player[8]",
-              "PerLevelStatsMultiplier_Player[9]",
-              "PerLevelStatsMultiplier_Player[10]",
-              "PerLevelStatsMultiplier_DinoTamed[7]",
-              "PerLevelStatsMultiplier_DinoTamed[1]",
-              "PlayerDamageMultiplier",
-              "PlayerResistanceMultiplier",
-              "bAllowUnlimitedRespecs",
-            ]).map(renderSettingRow)}
-          </div>
-        )}
-
-        {domainTab === "world" && (
-          <div>
-            {/* Visual Day/Night Cycle Bar */}
-            <div className="px-3.5 py-3 bg-[#0c1016] border-b border-[#1c2531] space-y-1.5">
-              <div className="flex justify-between text-xs font-mono">
-                <span className="text-[#8b99ab]">Full day cycle: {durMin(dayMin + nightMin)}</span>
-                <span>
-                  <span className="text-amber-300">Day {durMin(dayMin)}</span> ·{" "}
-                  <span className="text-cyan-300">Night {durMin(nightMin)}</span>
-                </span>
-              </div>
-              <div className="h-2 rounded-full overflow-hidden flex bg-[#19222d]">
-                <div
-                  className="bg-amber-400/80"
-                  style={{ width: `${(dayMin / Math.max(1, dayMin + nightMin)) * 100}%` }}
-                />
-                <div
-                  className="bg-indigo-400/75"
-                  style={{ width: `${(nightMin / Math.max(1, dayMin + nightMin)) * 100}%` }}
-                />
-              </div>
-            </div>
-            <div className="divide-y divide-[#1a222d]">
-              {pickItems([
-                "serverPVE",
-                "AlwaysAllowStructurePickup",
-                "AllowCaveBuildingPvE",
-                "bDisableStructurePlacementCollision",
-                "DayCycleSpeedScale",
-                "DayTimeSpeedScale",
-                "NightTimeSpeedScale",
-                "GlobalSpoilingTimeMultiplier",
-                "DisableStructureDecayPvE",
-                "DisableDinoDecayPvE",
-                "ShowFloatingDamageText",
-                "ShowMapPlayerLocation",
-                "ServerCrosshair",
-                "CrossARKAllowForeignDinoDownloads",
-                "bUseSingleplayerSettings",
-              ]).map(renderSettingRow)}
-            </div>
-          </div>
-        )}
-
-        {domainTab === "all" && (
-          <div>
-            <div className="p-3 border-b border-[#1c2531] flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-3.5 h-3.5 text-[#5e6d80] absolute left-2.5 top-2" />
-                <input
+            <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+              <div className="relative min-w-[200px] flex-1">
+                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+                <Input
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
-                  placeholder={`Search all ${cfg.catalog.length} verified ASE settings…`}
-                  className="w-full bg-[#0b0e12] border border-[#263242] rounded-md pl-8 pr-3 py-1.5 text-xs text-[#e6edf3] placeholder-[#5e6d80] focus:border-cyan-400 focus:outline-none"
+                  placeholder={`Search ${cfg.catalog.length} settings`}
+                  className="pl-8"
                 />
               </div>
-              <div className="flex items-center gap-1">
-                {(
-                  [
-                    ["all", "All"],
-                    ["changed", "Changed"],
-                    ["live", "Live"],
-                    ["restart", "Restart"],
-                  ] as const
-                ).map(([m, lbl]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setFilterMode(m)}
-                    className={`px-2 py-1 rounded text-xs ${
-                      filterMode === m
-                        ? "bg-cyan-400/15 text-cyan-300 font-medium"
-                        : "text-[#7c8c9e] hover:text-[#e6edf3]"
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                value={filterMode}
+                onChange={setFilterMode}
+                options={[
+                  ["all", "All"],
+                  ["changed", "Changed"],
+                  ["restart", "Needs restart"],
+                ]}
+              />
             </div>
-            <div className="divide-y divide-[#1a222d] max-h-[540px] overflow-y-auto">
-              {allFiltered.length === 0 ? (
-                <div className="px-4 py-8 text-center text-xs text-[#6d7e93]">No matching ASE settings</div>
-              ) : (
-                allFiltered.map(renderSettingRow)
-              )}
+            <div className="max-h-[560px] divide-y divide-line overflow-y-auto">
+              {allFiltered.length === 0 ? <Empty>No settings match.</Empty> : allFiltered.map((c) => row(c, true))}
             </div>
             {owner && (
               <RawIniBox
                 extra={cfg.extra_ini || {}}
-                onSave={async (extra) => {
-                  try {
-                    const r = await putSettings<{ note: string }>({ extra_ini: extra });
-                    await onRefreshSettings();
-                    onToast(r.note);
-                  } catch (e: any) {
-                    onToast(e.message, true);
-                  }
-                }}
+                onSave={(extra) =>
+                  track(
+                    "Saving raw ini lines…",
+                    async () => {
+                      const r = await putSettings<{ note: string }>({ extra_ini: extra });
+                      await onRefreshSettings();
+                      return r;
+                    },
+                    (r) => ({ title: "Saved", description: r.note }),
+                  ).then(() => undefined)
+                }
               />
             )}
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Slim Floating Apply Bar (only when slider edits are staged) */}
       {pendingKeys.length > 0 && (
-        <div className="fixed left-0 right-0 bottom-16 md:bottom-4 z-40 px-3 flex justify-center pointer-events-none">
-          <div className="pointer-events-auto w-full max-w-xl bg-[#131a24] border border-cyan-400/50 rounded-lg px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-3">
+        <div className="pointer-events-none fixed inset-x-0 bottom-16 z-40 flex justify-center px-3 md:bottom-5">
+          <div className="pointer-events-auto flex w-full max-w-lg items-center justify-between gap-3 rounded-lg border border-line-strong bg-surface px-4 py-2.5 shadow-2xl shadow-black/50">
             <div className="text-xs">
-              <span className="font-semibold text-[#e6edf3]">
-                {pendingKeys.length} change{pendingKeys.length > 1 ? "s" : ""}
+              <span className="font-medium text-fg">
+                {pendingKeys.length} unsaved change{pendingKeys.length > 1 ? "s" : ""}
               </span>
-              <span className="text-[#8b99ab] ml-1.5">
-                · {pendingNeedsRestart ? "includes restart-only key" : "applies live without restart"}
+              <span className="text-muted">
+                {pendingRestart ? ` · ${pendingRestart} need${pendingRestart > 1 ? "" : "s"} a restart` : " · applies live"}
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setPending({})}
-                className="px-2.5 py-1 rounded border border-[#2d3a4b] text-xs text-[#cdd7e3] hover:bg-[#1a2330]"
-              >
+            <div className="flex items-center gap-1.5">
+              <Button variant="ghost" onClick={() => setPending({})}>
                 Discard
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="primary"
                 disabled={saving}
-                onClick={() => commitPatch(pending)}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded bg-cyan-400 text-[#090c10] font-semibold text-xs hover:bg-cyan-300 disabled:opacity-50"
+                onClick={() => void commitPatch(pending, `${pendingKeys.length} change${pendingKeys.length > 1 ? "s" : ""}`)}
               >
-                <Check className="w-3.5 h-3.5" />
-                {pendingNeedsRestart ? "Save" : "Apply live"}
-              </button>
+                Save
+              </Button>
             </div>
           </div>
         </div>
@@ -1310,47 +814,52 @@ export function RatesView({
   );
 }
 
-function RawIniBox({
-  extra,
-  onSave,
-}: {
-  extra: Record<string, string>;
-  onSave: (next: Record<string, string>) => Promise<void>;
-}) {
+function Outcome({ icon, title, sub, children }: { icon: string; title: string; sub?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2.5 text-xs">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <ArkIcon slug={icon} size="md" />
+        <div className="min-w-0">
+          <div className="font-medium text-fg">{title}</div>
+          {sub && <div className="text-subtle">{sub}</div>}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 pl-[38px] font-mono text-fg-2 sm:pl-0">{children}</div>
+    </div>
+  );
+}
+
+function Stat({ icon, children }: { icon: string; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <ArkIcon slug={icon} size="sm" />
+      {children}
+    </span>
+  );
+}
+
+function RawIniBox({ extra, onSave }: { extra: Record<string, string>; onSave: (next: Record<string, string>) => Promise<void> }) {
   const [gus, setGus] = useState(extra["GameUserSettings.ini"] || "");
   const [game, setGame] = useState(extra["Game.ini"] || "");
+  const area =
+    "w-full rounded-md border border-line-strong bg-bg p-2.5 font-mono text-xs text-fg focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15";
   return (
-    <details className="border-t border-[#1c2531] bg-[#0c1016]">
-      <summary className="px-3.5 py-2.5 cursor-pointer text-xs font-mono text-[#7c8c9e] hover:text-[#e6edf3]">
-        Owner Raw INI Lines (GameUserSettings.ini / Game.ini)
-      </summary>
-      <div className="px-3.5 pb-3.5 space-y-2.5">
-        <div>
-          <div className="text-[11px] font-mono text-[#6d7e93] mb-1">GameUserSettings.ini</div>
-          <textarea
-            value={gus}
-            onChange={(e) => setGus(e.target.value)}
-            rows={4}
-            className="w-full bg-[#080b0f] border border-[#263242] rounded p-2 font-mono text-xs text-[#e6edf3] focus:border-cyan-400 focus:outline-none"
-          />
-        </div>
-        <div>
-          <div className="text-[11px] font-mono text-[#6d7e93] mb-1">Game.ini</div>
-          <textarea
-            value={game}
-            onChange={(e) => setGame(e.target.value)}
-            rows={4}
-            className="w-full bg-[#080b0f] border border-[#263242] rounded p-2 font-mono text-xs text-[#e6edf3] focus:border-cyan-400 focus:outline-none"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => onSave({ "GameUserSettings.ini": gus, "Game.ini": game })}
-          className="px-3 py-1.5 rounded bg-cyan-400 text-[#090c10] font-semibold text-xs"
-        >
-          Save Raw INI
-        </button>
+    <details className="border-t border-line">
+      <summary className="cursor-pointer px-4 py-3 text-xs text-muted hover:text-fg">Raw ini lines (owner)</summary>
+      <div className="space-y-3 px-4 pb-4">
+        <label className="block space-y-1">
+          <span className="text-xs text-muted">GameUserSettings.ini</span>
+          <textarea value={gus} onChange={(e) => setGus(e.target.value)} rows={4} className={area} />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs text-muted">Game.ini</span>
+          <textarea value={game} onChange={(e) => setGame(e.target.value)} rows={4} className={area} />
+        </label>
+        <Button variant="primary" onClick={() => void onSave({ "GameUserSettings.ini": gus, "Game.ini": game })}>
+          Save raw lines
+        </Button>
       </div>
     </details>
   );
 }
+

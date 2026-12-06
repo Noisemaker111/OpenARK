@@ -45,9 +45,9 @@ export function CommandPalette({
     }> = [];
 
     const actions = [
-      { label: "Wipe wild dinos (DestroyWildDinos)", sub: "RCON · all running maps", cmd: "DestroyWildDinos" },
-      { label: "Save all worlds (SaveWorld)", sub: "RCON · all running maps", cmd: "SaveWorld" },
-      { label: "List online players (ListPlayers)", sub: "RCON · all running maps", cmd: "ListPlayers" },
+      { label: "Wipe wild dinos", sub: "Every running map", cmd: "DestroyWildDinos" },
+      { label: "Save every world", sub: "Every running map", cmd: "SaveWorld" },
+      { label: "List players", sub: "Every running map", cmd: "ListPlayers" },
     ];
     for (const a of actions) {
       if (!s || a.label.toLowerCase().includes(s)) {
@@ -84,7 +84,7 @@ export function CommandPalette({
             id: "set-" + c.file + c.name,
             kind: "setting",
             label: lbl,
-            sub: `${c.name} · ${c.apply_mode}`,
+            sub: c.apply_mode === "restart" ? "Needs restart" : "Setting",
             run: () => onJumpSetting(c.name),
           });
           if (out.length >= 26) break;
@@ -98,15 +98,15 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 flex items-start justify-center pt-[12vh] px-3"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-start justify-center pt-[12vh] px-3"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-[#10151c] border border-[#263242] rounded-xl overflow-hidden shadow-2xl"
+        className="w-full max-w-xl bg-surface border border-line-strong rounded-xl overflow-hidden shadow-2xl shadow-black/60"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2.5 px-3.5 py-3 border-b border-[#212b38]">
-          <Search className="w-4 h-4 text-[#6d7e93] shrink-0" />
+        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-line">
+          <Search className="w-4 h-4 text-subtle shrink-0" />
           <input
             ref={inputRef}
             value={q}
@@ -118,16 +118,16 @@ export function CommandPalette({
                 onClose();
               }
             }}
-            placeholder="Jump to map, preset, RCON command, or any of 310 ASE settings…"
-            className="w-full bg-transparent text-sm text-[#e6edf3] placeholder-[#5e6d80] focus:outline-none"
+            placeholder={`Search maps, presets, commands and ${catalog.length} settings`}
+            className="w-full bg-transparent text-sm text-fg placeholder:text-subtle focus:outline-none"
           />
-          <kbd className="text-[11px] font-mono text-[#6d7e93] bg-[#161e29] border border-[#232d39] rounded px-1.5 py-0.5">
+          <kbd className="text-[11px] font-mono text-subtle border border-line-strong rounded px-1.5 py-0.5">
             ESC
           </kbd>
         </div>
-        <div className="max-h-80 overflow-y-auto divide-y divide-[#18202b]">
+        <div className="max-h-80 overflow-y-auto p-1">
           {items.length === 0 ? (
-            <div className="px-4 py-6 text-center text-sm text-[#6d7e93]">No match</div>
+            <div className="px-4 py-6 text-center text-sm text-muted">No match</div>
           ) : (
             items.map((it) => (
               <button
@@ -137,16 +137,16 @@ export function CommandPalette({
                   it.run();
                   onClose();
                 }}
-                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#17202c] transition-colors"
+                className="w-full rounded-md px-3 py-2 flex items-center justify-between gap-3 text-left hover:bg-hover transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  {it.kind === "action" && <Terminal className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
-                  {it.kind === "map" && <Server className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                  {it.kind === "preset" && <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
-                  {it.kind === "setting" && <SlidersHorizontal className="w-3.5 h-3.5 text-[#8b99ab] shrink-0" />}
-                  <span className="text-sm text-[#e6edf3] truncate">{it.label}</span>
+                  {it.kind === "action" && <Terminal className="w-3.5 h-3.5 text-subtle shrink-0" />}
+                  {it.kind === "map" && <Server className="w-3.5 h-3.5 text-subtle shrink-0" />}
+                  {it.kind === "preset" && <Sparkles className="w-3.5 h-3.5 text-subtle shrink-0" />}
+                  {it.kind === "setting" && <SlidersHorizontal className="w-3.5 h-3.5 text-subtle shrink-0" />}
+                  <span className="text-sm text-fg truncate">{it.label}</span>
                 </div>
-                <span className="text-xs font-mono text-[#6d7e93] shrink-0">{it.sub}</span>
+                <span className="text-xs text-subtle shrink-0 truncate max-w-[45%]">{it.sub}</span>
               </button>
             ))
           )}

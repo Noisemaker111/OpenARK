@@ -7,17 +7,17 @@ import {
   Copy,
   Download,
   UserPlus,
-  Terminal,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   SlidersHorizontal,
-  Sparkles,
   Check,
+  Loader2,
 } from "lucide-react";
-import type { ClientInfo, JobInfo, LogsResp, MapStatus, SettingsResp, StatusResp } from "../lib/types";
+import type { ClientInfo, LogsResp, MapStatus, SettingsResp, StatusResp } from "../lib/types";
 import { durSec, formatGb, post } from "../lib/api";
+import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
+import { Button, Card, CardHeader, Input, LinkButton } from "../components/ui";
 
 interface Props {
   status: StatusResp;
@@ -26,10 +26,27 @@ interface Props {
   logs: LogsResp | null;
   onRefresh: () => Promise<void>;
   onRefreshSettings: () => Promise<void>;
-  onToast: (msg: string, bad?: boolean) => void;
   onJumpMapOverrides: (map: string) => void;
   expandedMap: string | null;
   setExpandedMap: (map: string | null) => void;
+}
+
+const VERB: Record<string, [string, string]> = {
+  start: ["Starting", "Started"],
+  stop: ["Stopping", "Stopped"],
+  restart: ["Restarting", "Restarted"],
+  save: ["Saving", "Saved"],
+};
+
+export function MapState({ state }: { state: MapStatus["state"] }) {
+  if (state === "starting")
+    return (
+      <span className="inline-flex items-center gap-1 text-amber-300">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        Starting
+      </span>
+    );
+  return state === "online" ? <span className="text-emerald-400">Online</span> : <span className="text-subtle">Stopped</span>;
 }
 
 export function ClusterView({
@@ -39,7 +56,6 @@ export function ClusterView({
   logs,
   onRefresh,
   onRefreshSettings,
-  onToast,
   onJumpMapOverrides,
   expandedMap,
   setExpandedMap,
@@ -67,7 +83,7 @@ export function ClusterView({
   const copyText = (key: string, val: string, label: string) => {
     navigator.clipboard.writeText(val).then(() => {
       setCopiedKey(key);
-      onToast(`Copied ${label}`);
+      notify.ok(`Copied ${label}`);
       setTimeout(() => setCopiedKey(null), 1600);
     });
   };
@@ -78,24 +94,27 @@ export function ClusterView({
       return;
     }
     setConfirmStop(null);
-    try {
-      const r = await post<{ reply?: string }>(`/api/map/${m.map}/${what}`);
-      onToast(r.reply ? `${m.title}: ${r.reply}` : `${what[0].toUpperCase() + what.slice(1)} ${m.title}`);
-      await onRefresh();
-    } catch (e: any) {
-      onToast(e.message, true);
-    }
+    const [doing, done] = VERB[what] || [what, what];
+    await track(
+      `${doing} ${m.title}…`,
+      async () => {
+        const r = await post<{ reply?: string }>(`/api/map/${m.map}/${what}`);
+        await onRefresh();
+        return r;
+      },
+      (r) => ({ title: `${done} ${m.title}`, description: r.reply }),
+    );
   };
 
-  const runClusterAction = async (what: string) => {
-    try {
-      await post(`/api/cluster/${what}`);
-      onToast(`Started: ${what.replace(/-/g, " ")}`);
-      await onRefresh();
-    } catch (e: any) {
-      onToast(e.message, true);
-    }
-  };
+  const runClusterAction = (what: string, label: string) =>
+    track(
+      `${label}…`,
+      async () => {
+        await post(`/api/cluster/${what}`);
+        await onRefresh();
+      },
+      { title: `${label} started`, description: "It shows here when it finishes." },
+    );
 
   const runRcon = async (map: string, cmd: string) => {
     const clean = cmd.trim();
@@ -114,155 +133,107 @@ export function ClusterView({
   const approveFriend = async (e: React.FormEvent) => {
     e.preventDefault();
     const em = inviteEmail.trim().toLowerCase();
-    if (!em.includes("@")) return onToast("Enter a valid Gmail address", true);
-    const list = [...(cfg?.friend_emails || [])];
-    if (!list.includes(em)) list.push(em);
-    try {
-      await post("/api/access", { friend_emails: list });
+    if (!em.includes("@")) return notify.err("Enter a Gmail address");
+    const list = [...new Set([...(cfg?.friend_emails || []), em])];
+    const ok = await track(
+      `Approving ${em}…`,
+      async () => {
+        await post("/api/access", { friend_emails: list });
+        await onRefreshSettings();
+        return true;
+      },
+      `Approved ${em}`,
+    );
+    if (ok) {
       setInviteEmail("");
       setShowInvite(false);
-      await onRefreshSettings();
-      onToast(`Approved ${em}`);
-    } catch (err: any) {
-      onToast(err.message, true);
     }
   };
 
-  const activeJobs = status.jobs.filter((j: JobInfo) => j.running || !j.ok);
+  const activeJobs = status.jobs.filter((j) => j.running || !j.ok);
 
   return (
     <div className="space-y-4">
-      {/* Compact Quick-Join & Action Bar */}
-      <div className="bg-[#10151c] border border-[#212b38] rounded-lg p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="relative flex h-2.5 w-2.5 shrink-0">
-              {online.length > 0 && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
-              )}
-              <span
-                className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-                  online.length > 0 ? "bg-emerald-400" : "bg-[#5e6d80]"
-                }`}
-              />
-            </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-semibold text-[#e6edf3] text-sm">
-                  {status.join.name} Cluster
-                </span>
-                <span className="text-xs font-mono text-[#8b99ab]">
-                  {running.length}/{status.maps.length} maps · {totalPlayers} playing · CPU {totalCpu.toFixed(0)}% · {formatGb(totalRam)}
-                </span>
-              </div>
-              {primaryMap && (
-                <div className="flex items-center gap-2 mt-0.5 text-xs font-mono text-[#6d7e93] flex-wrap">
-                  <span>{primaryMap.title}: {primaryMap.address}</span>
-                  {pw && (
-                    <button
-                      type="button"
-                      onClick={() => copyText("pw", pw, "join password")}
-                      className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300"
-                    >
-                      {copiedKey === "pw" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      pw: {pw}
-                    </button>
-                  )}
-                </div>
-              )}
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-fg">{status.join.name}</div>
+            <div className="mt-0.5 text-xs text-muted">
+              {running.length} of {status.maps.length} maps running · {totalPlayers} playing · CPU {totalCpu.toFixed(0)}% · {formatGb(totalRam)}
             </div>
+            {primaryMap && (
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-subtle">
+                <span>{primaryMap.address}</span>
+                {pw && (
+                  <button
+                    type="button"
+                    onClick={() => copyText("pw", pw, "join password")}
+                    className="inline-flex items-center gap-1 text-muted hover:text-fg"
+                  >
+                    {copiedKey === "pw" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    password {pw}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex flex-wrap items-center gap-2">
             {primaryMap && primaryMap.state === "online" && (
-              <a
-                href={steamLink(primaryMap)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-cyan-400 text-[#090c10] font-semibold text-xs hover:bg-cyan-300 transition-colors"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
+              <LinkButton variant="primary" href={steamLink(primaryMap)}>
+                <Play className="h-3.5 w-3.5 fill-current" />
                 Join {primaryMap.title}
-              </a>
+              </LinkButton>
             )}
             {clientInfo?.available && (
-              <button
-                type="button"
-                onClick={() => setShowPack((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors ${
-                  showPack
-                    ? "border-cyan-400/60 bg-cyan-400/10 text-cyan-300"
-                    : "border-[#263242] bg-[#151c25] text-[#cdd7e3] hover:border-[#37475c]"
-                }`}
-              >
-                <Download className="w-3.5 h-3.5" />
-                Client Speedup ({clientInfo.size_mb?.toFixed(1)} MB)
-              </button>
+              <Button aria-expanded={showPack} onClick={() => setShowPack((v) => !v)}>
+                <Download className="h-3.5 w-3.5" />
+                Client speedup
+              </Button>
             )}
             {status.me.owner && (
-              <button
-                type="button"
-                onClick={() => setShowInvite((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors ${
-                  showInvite
-                    ? "border-cyan-400/60 bg-cyan-400/10 text-cyan-300"
-                    : "border-[#263242] bg-[#151c25] text-[#cdd7e3] hover:border-[#37475c]"
-                }`}
-              >
-                <UserPlus className="w-3.5 h-3.5" />
+              <Button aria-expanded={showInvite} onClick={() => setShowInvite((v) => !v)}>
+                <UserPlus className="h-3.5 w-3.5" />
                 Invite
-              </button>
+              </Button>
             )}
           </div>
         </div>
 
-        {/* Inline Client Speedup Pack Drawer */}
         {showPack && clientInfo?.available && (
-          <div className="mt-3 pt-3 border-t border-[#1e2734] flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="space-y-1 min-w-0">
-              <div className="text-[#cdd7e3]">
-                Optional Windows patch (<span className="font-mono text-cyan-300">d3d11.dll</span>) — 2.16× base FPS, zero modified game files, No-BattlEye launch. Run <span className="font-mono">Uninstall-ARK-Speedup.bat</span> to revert anytime.
-              </div>
-              {clientInfo.sha256 && (
-                <div className="font-mono text-[11px] text-[#5e6d80] truncate">
-                  SHA-256: {clientInfo.sha256}
-                </div>
-              )}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs">
+            <div className="min-w-0 space-y-1">
+              <p className="text-fg-2">
+                Optional Windows patch (<span className="font-mono">d3d11.dll</span>, {clientInfo.size_mb?.toFixed(1)} MB): about 2× base FPS,
+                no game files changed, launches without BattlEye. Run <span className="font-mono">Uninstall-ARK-Speedup.bat</span> to remove it.
+              </p>
+              {clientInfo.sha256 && <p className="truncate font-mono text-[11px] text-subtle">SHA-256 {clientInfo.sha256}</p>}
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <a
-                href="/api/client/pack.zip"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-cyan-400 text-[#090c10] font-semibold hover:bg-cyan-300"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Download 1-Click ZIP
-              </a>
-              <a
-                href="/api/client/dll"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#263242] text-[#8b99ab] hover:text-[#e6edf3]"
-              >
+            <div className="flex items-center gap-2">
+              <LinkButton variant="primary" href="/api/client/pack.zip">
+                <Download className="h-3.5 w-3.5" />
+                Download ZIP
+              </LinkButton>
+              <LinkButton variant="ghost" href="/api/client/dll">
                 DLL only
-              </a>
+              </LinkButton>
             </div>
           </div>
         )}
 
-        {/* Inline Owner Friend Invite Drawer */}
         {showInvite && status.me.owner && (
-          <form onSubmit={approveFriend} className="mt-3 pt-3 border-t border-[#1e2734] flex flex-wrap items-center gap-2">
-            <input
+          <form onSubmit={approveFriend} className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
+            <Input
               type="email"
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               placeholder="friend@gmail.com"
-              className="flex-1 min-w-[200px] bg-[#0b0e12] border border-[#263242] rounded-md px-3 py-1.5 text-xs text-[#e6edf3] placeholder-[#5e6d80] focus:border-cyan-400 focus:outline-none"
+              className="min-w-[200px] flex-1"
             />
-            <button
-              type="submit"
-              className="px-3 py-1.5 rounded-md bg-cyan-400 text-[#090c10] font-semibold text-xs hover:bg-cyan-300"
-            >
-              Approve Google login
-            </button>
-            <button
-              type="button"
+            <Button type="submit" variant="primary">
+              Approve
+            </Button>
+            <Button
+              variant="ghost"
               onClick={() =>
                 copyText(
                   "invite",
@@ -270,317 +241,208 @@ export function ClusterView({
                   "invite message",
                 )
               }
-              className="px-2.5 py-1.5 rounded-md border border-[#263242] text-xs text-[#cdd7e3] hover:border-[#37475c]"
             >
-              Copy invite link
-            </button>
+              Copy invite message
+            </Button>
           </form>
         )}
-      </div>
+      </Card>
 
-      {/* Active Jobs Strip */}
       {activeJobs.length > 0 && (
-        <div className="space-y-2">
+        <Card className="divide-y divide-line">
           {activeJobs.map((j) => (
-            <div
-              key={j.id}
-              className={`bg-[#10151c] border rounded-lg px-3.5 py-2.5 text-xs ${
-                j.running
-                  ? "border-amber-500/40"
-                  : j.ok
-                    ? "border-emerald-500/40"
-                    : "border-red-500/40"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-[#e6edf3]">
-                  {j.name} <span className="text-[#6d7e93] font-mono">· {j.running ? "running" : j.ok ? "done" : "failed"} · {j.by}</span>
-                </span>
-              </div>
-              {j.log.length > 0 && (
-                <div className="font-mono text-[11px] text-[#8b99ab] mt-1 truncate">
-                  {j.log[j.log.length - 1]}
+            <div key={j.id} className="flex items-center gap-2.5 px-4 py-2.5 text-xs">
+              {j.running ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-300" /> : null}
+              <div className="min-w-0">
+                <div className="text-fg">
+                  {j.name}
+                  <span className="text-subtle"> · {j.running ? "running" : "failed"} · {j.by}</span>
                 </div>
-              )}
+                {j.log.length > 0 && <div className="truncate font-mono text-[11px] text-subtle">{j.log[j.log.length - 1]}</div>}
+              </div>
             </div>
           ))}
-        </div>
+        </Card>
       )}
 
-      {/* Map List Header + Bulk Actions */}
-      <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
-        <div className="text-xs font-mono uppercase tracking-wider text-[#6d7e93]">
-          Cluster Maps ({status.maps.length})
-        </div>
-        <div className="flex items-center gap-1.5">
-          {running.length < status.maps.length && (
-            <button
-              type="button"
-              disabled={busyAll || !status.installed}
-              onClick={() => runClusterAction("start-all")}
-              className="px-2.5 py-1 rounded border border-[#263242] bg-[#10151c] text-xs text-[#cdd7e3] hover:border-[#37475c] disabled:opacity-40"
-            >
-              Start all
-            </button>
-          )}
-          {running.length > 0 && (
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Maps"
+          description="Start a map when someone wants to play there; everything travels between running maps."
+          actions={
             <>
-              <button
-                type="button"
-                disabled={busyAll}
-                onClick={() => runClusterAction("restart-running")}
-                className="px-2.5 py-1 rounded border border-[#263242] bg-[#10151c] text-xs text-[#8b99ab] hover:text-[#e6edf3] disabled:opacity-40"
-              >
-                Restart running
-              </button>
-              <button
-                type="button"
-                disabled={busyAll}
-                onClick={() => runClusterAction("stop-all")}
-                className="px-2.5 py-1 rounded border border-red-500/30 bg-[#10151c] text-xs text-red-400 hover:bg-red-500/10 disabled:opacity-40"
-              >
-                Stop all
-              </button>
+              {running.length < status.maps.length && (
+                <Button size="sm" disabled={busyAll || !status.installed} onClick={() => void runClusterAction("start-all", "Starting every map")}>
+                  Start all
+                </Button>
+              )}
+              {running.length > 0 && (
+                <>
+                  <Button size="sm" disabled={busyAll} onClick={() => void runClusterAction("restart-running", "Restarting running maps")}>
+                    Restart running
+                  </Button>
+                  <Button size="sm" variant="danger" disabled={busyAll} onClick={() => void runClusterAction("stop-all", "Stopping every map")}>
+                    Stop all
+                  </Button>
+                </>
+              )}
             </>
-          )}
-        </div>
-      </div>
+          }
+        />
+        <div className="divide-y divide-line">
+          {status.maps.map((m) => {
+            const open = expandedMap === m.map;
+            const busy = busyMap(m.map);
+            const ovCount = Object.keys(cfg?.map_settings?.[m.map] || {}).length;
+            const mapLog = logs?.server.find((x) => x.map === m.title)?.lines || [];
+            const conLines = consoleLogs[m.map] || [];
+            const needConfirmStop = confirmStop === `${m.map}:stop`;
+            const needConfirmRestart = confirmStop === `${m.map}:restart`;
 
-      {/* Pyrodactyl-style Operational Map Rows */}
-      <div className="bg-[#10151c] border border-[#212b38] rounded-lg divide-y divide-[#1a222d] overflow-hidden">
-        {status.maps.map((m) => {
-          const open = expandedMap === m.map;
-          const busy = busyMap(m.map);
-          const ovCount = Object.keys(cfg?.map_settings?.[m.map] || {}).length;
-          const mapLog = logs?.server.find((x) => x.map === m.title)?.lines || [];
-          const conLines = consoleLogs[m.map] || [];
-          const needConfirmStop = confirmStop === `${m.map}:stop`;
-          const needConfirmRestart = confirmStop === `${m.map}:restart`;
-
-          return (
-            <div key={m.map}>
-              <div
-                onClick={() => setExpandedMap(open ? null : m.map)}
-                className="px-3.5 py-3 flex items-center justify-between gap-3 hover:bg-[#141b24] cursor-pointer transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  {open ? (
-                    <ChevronDown className="w-4 h-4 text-[#6d7e93] shrink-0" />
-                  ) : (
-                    <ChevronRight className="w-4 h-4 text-[#6d7e93] shrink-0" />
-                  )}
-                  <MapThumb map={m.map} title={m.title} online={m.state === "online"} />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-[#e6edf3] text-sm truncate">{m.title}</span>
-                      <span
-                        className={`inline-flex items-center gap-1.5 text-[11px] font-mono px-1.5 py-0.5 rounded ${
-                          m.state === "online"
-                            ? "bg-emerald-500/15 text-emerald-400"
-                            : m.state === "starting"
-                              ? "bg-amber-500/15 text-amber-400"
-                              : "bg-[#19212c] text-[#6d7e93]"
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            m.state === "online"
-                              ? "bg-emerald-400"
-                              : m.state === "starting"
-                                ? "bg-amber-400 animate-pulse"
-                                : "bg-[#5e6d80]"
-                          }`}
-                        />
-                        {m.state === "online" ? "Online" : m.state === "starting" ? "Loading" : "Offline"}
-                      </span>
-                      {ovCount > 0 && (
-                        <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-cyan-400/10 text-cyan-300">
-                          {ovCount} override{ovCount > 1 ? "s" : ""}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3 mt-1 text-xs font-mono text-[#7c8c9e] flex-wrap">
-                      <span>{m.players.length} playing</span>
-                      {m.stats && (
-                        <>
-                          <span>{formatGb(m.stats.ram_mb)}</span>
-                          <span className="inline-flex items-center gap-1.5">
-                            CPU {m.stats.cpu_percent.toFixed(0)}%
-                            <span className="w-12 h-1.5 rounded-full bg-[#1d2633] overflow-hidden inline-block">
-                              <span
-                                className="block h-full bg-cyan-400/80"
-                                style={{ width: `${Math.min(100, m.stats.cpu_percent)}%` }}
-                              />
-                            </span>
+            return (
+              <div key={m.map}>
+                <div
+                  onClick={() => setExpandedMap(open ? null : m.map)}
+                  className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-hover/50"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    {open ? (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-subtle" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 shrink-0 text-subtle" />
+                    )}
+                    <MapThumb map={m.map} title={m.title} />
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium text-fg">{m.title}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+                        <MapState state={m.state} />
+                        {m.state !== "stopped" && <span>· {m.players.length} playing</span>}
+                        {m.stats && (
+                          <span className="hidden sm:inline">
+                            · {formatGb(m.stats.ram_mb)} · CPU {m.stats.cpu_percent.toFixed(0)}% · up {durSec(m.stats.uptime_s)}
                           </span>
-                          <span>up {durSec(m.stats.uptime_s)}</span>
-                        </>
-                      )}
-                      <span className="hidden sm:inline text-[#5e6d80]">{m.address}</span>
+                        )}
+                        {ovCount > 0 && (
+                          <span>
+                            · {ovCount} own setting{ovCount > 1 ? "s" : ""}
+                          </span>
+                        )}
+                      </div>
                     </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    {m.state === "online" && (
+                      <LinkButton size="sm" href={steamLink(m)} className="hidden sm:inline-flex">
+                        Join
+                      </LinkButton>
+                    )}
+                    {m.state === "stopped" ? (
+                      <Button size="sm" variant="primary" disabled={busy || !status.installed} onClick={() => void runMapAction(m, "start")}>
+                        <Play className="h-3 w-3 fill-current" />
+                        Start
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant={needConfirmStop ? "danger-solid" : "danger"}
+                        disabled={busy}
+                        onClick={() => void runMapAction(m, "stop")}
+                      >
+                        <Square className="h-3 w-3 fill-current" />
+                        {needConfirmStop ? `Kick ${m.players.length} and stop` : "Stop"}
+                      </Button>
+                    )}
                   </div>
                 </div>
 
-                <div
-                  className="flex items-center gap-1.5 shrink-0"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {m.state === "online" && (
-                    <a
-                      href={steamLink(m)}
-                      className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#263242] bg-[#151c25] text-xs text-cyan-300 hover:border-cyan-400/60"
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      Join
-                    </a>
-                  )}
-                  {m.state === "stopped" ? (
-                    <button
-                      type="button"
-                      disabled={busy || !status.installed}
-                      onClick={() => runMapAction(m, "start")}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-cyan-400 text-[#090c10] font-semibold text-xs hover:bg-cyan-300 disabled:opacity-40"
-                    >
-                      <Play className="w-3 h-3 fill-current" />
-                      Start
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => runMapAction(m, "stop")}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium disabled:opacity-40 ${
-                        needConfirmStop
-                          ? "bg-red-500 border-red-500 text-white"
-                          : "border-red-500/40 text-red-400 hover:bg-red-500/10"
-                      }`}
-                    >
-                      <Square className="w-3 h-3 fill-current" />
-                      {needConfirmStop ? `Kick ${m.players.length}?` : "Stop"}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Expanded Operational Console + Logs + Map Actions */}
-              {open && (
-                <div className="px-4 pb-4 pt-2 bg-[#0c1016] border-t border-[#1a222d] space-y-3">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                {open && (
+                  <div className="space-y-3 border-t border-line bg-surface-2 px-4 pb-4 pt-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {m.state === "online" && (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => runMapAction(m, "save")}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#263242] bg-[#131922] text-xs text-[#cdd7e3] hover:border-[#37475c]"
+                          <Button size="sm" onClick={() => void runMapAction(m, "save")}>
+                            <Save className="h-3 w-3" />
+                            Save world
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() =>
+                              void track(`Wiping wild dinos on ${m.title}…`, () => post("/api/console", { text: "DestroyWildDinos", map: m.map }), `Wiped wild dinos on ${m.title}`)
+                            }
                           >
-                            <Save className="w-3 h-3" />
-                            SaveWorld
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => runRcon(m.map, "DestroyWildDinos")}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#263242] bg-[#131922] text-xs text-amber-300 hover:border-amber-400/50"
-                          >
-                            <Sparkles className="w-3 h-3" />
                             Wipe wild dinos
-                          </button>
+                          </Button>
                         </>
                       )}
                       {m.state !== "stopped" && (
-                        <button
-                          type="button"
+                        <Button
+                          size="sm"
+                          variant={needConfirmRestart ? "warn-solid" : "secondary"}
                           disabled={busy}
-                          onClick={() => runMapAction(m, "restart")}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-xs disabled:opacity-40 ${
-                            needConfirmRestart
-                              ? "bg-amber-500 border-amber-500 text-[#090c10] font-semibold"
-                              : "border-[#263242] bg-[#131922] text-[#cdd7e3] hover:border-[#37475c]"
-                          }`}
+                          onClick={() => void runMapAction(m, "restart")}
                         >
-                          <RotateCw className="w-3 h-3" />
-                          {needConfirmRestart ? `Confirm restart (${m.players.length} on)` : "Restart"}
-                        </button>
+                          <RotateCw className="h-3 w-3" />
+                          {needConfirmRestart ? `Restart with ${m.players.length} on` : "Restart"}
+                        </Button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => copyText(m.map, m.address, m.address)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#263242] bg-[#131922] text-xs font-mono text-[#8b99ab] hover:text-[#e6edf3]"
-                      >
-                        <Copy className="w-3 h-3" />
+                      <Button size="sm" onClick={() => copyText(m.map, m.address, m.address)} className="font-mono">
+                        <Copy className="h-3 w-3" />
                         {m.address}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onJumpMapOverrides(m.map)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#263242] bg-[#131922] text-xs text-cyan-300 hover:border-cyan-400/50"
-                      >
-                        <SlidersHorizontal className="w-3 h-3" />
-                        Per-map overrides{ovCount ? ` (${ovCount})` : ""}
-                      </button>
+                      </Button>
+                      <Button size="sm" onClick={() => onJumpMapOverrides(m.map)}>
+                        <SlidersHorizontal className="h-3 w-3" />
+                        Settings for this map{ovCount ? ` (${ovCount})` : ""}
+                      </Button>
                     </div>
                     {m.players.length > 0 && (
-                      <div className="text-xs text-[#8b99ab]">
-                        Online: <span className="text-[#e6edf3]">{m.players.map((p) => p.name).join(", ")}</span>
+                      <div className="text-xs text-muted">
+                        Playing: <span className="text-fg">{m.players.map((p) => p.name).join(", ")}</span>
                       </div>
                     )}
-                  </div>
 
-                  {/* Live RCON Terminal */}
-                  {status.me.console && m.state === "online" && (
-                    <div className="border border-[#212b38] rounded-md bg-[#080b0f] overflow-hidden">
-                      <div className="px-3 py-1.5 bg-[#10151c] border-b border-[#1c2531] flex items-center justify-between text-[11px] font-mono text-[#6d7e93]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Terminal className="w-3 h-3 text-cyan-400" />
-                          RCON Console · {m.title}
-                        </span>
-                        <span>ListPlayers · SetTimeOfDay 12:00 · DestroyWildDinos</span>
-                      </div>
-                      <pre className="p-3 max-h-44 overflow-y-auto font-mono text-xs text-[#a9b8ca] whitespace-pre-wrap">
-                        {conLines.length > 0
-                          ? conLines.join("\n")
-                          : "Ready. Type an admin command below or click SaveWorld / Wipe wild dinos."}
-                      </pre>
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          runRcon(m.map, consoleInputs[m.map] || "");
-                        }}
-                        className="flex border-t border-[#1c2531]"
-                      >
-                        <input
-                          value={consoleInputs[m.map] || ""}
-                          onChange={(e) => setConsoleInputs((p) => ({ ...p, [m.map]: e.target.value }))}
-                          placeholder="Enter RCON command…"
-                          className="flex-1 bg-transparent px-3 py-2 font-mono text-xs text-[#e6edf3] placeholder-[#4f5d6f] focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          className="px-3.5 py-2 border-l border-[#1c2531] text-xs font-medium text-cyan-400 hover:bg-[#141c27]"
+                    {status.me.console && m.state === "online" && (
+                      <div className="overflow-hidden rounded-md border border-line bg-bg">
+                        <div className="border-b border-line px-3 py-1.5 text-xs text-muted">Admin console · {m.title}</div>
+                        <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap p-3 font-mono text-xs text-fg-2">
+                          {conLines.length > 0 ? conLines.join("\n") : "Type an admin command, e.g. ListPlayers or SetTimeOfDay 12:00."}
+                        </pre>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void runRcon(m.map, consoleInputs[m.map] || "");
+                          }}
+                          className="flex border-t border-line"
                         >
-                          Run
-                        </button>
-                      </form>
-                    </div>
-                  )}
+                          <input
+                            value={consoleInputs[m.map] || ""}
+                            onChange={(e) => setConsoleInputs((p) => ({ ...p, [m.map]: e.target.value }))}
+                            placeholder="Command"
+                            aria-label="Admin command"
+                            className="flex-1 bg-transparent px-3 py-2 font-mono text-xs text-fg placeholder:text-subtle focus:outline-none"
+                          />
+                          <button type="submit" className="border-l border-line px-4 text-xs font-medium text-fg-2 hover:bg-hover">
+                            Run
+                          </button>
+                        </form>
+                      </div>
+                    )}
 
-                  {/* Server Log Tail */}
-                  {m.state !== "stopped" && (
-                    <details className="text-xs">
-                      <summary className="cursor-pointer text-[#6d7e93] hover:text-[#cdd7e3] font-mono">
-                        Server log ({mapLog.length} lines)
-                      </summary>
-                      <pre className="mt-2 p-2.5 rounded-md border border-[#1e2734] bg-[#080b0f] max-h-48 overflow-auto font-mono text-[11px] text-[#8b99ab] whitespace-pre-wrap">
-                        {mapLog.length > 0 ? mapLog.slice(-50).join("\n") : "(waiting for server output…)"}
-                      </pre>
-                    </details>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                    {m.state !== "stopped" && (
+                      <details className="text-xs">
+                        <summary className="cursor-pointer text-muted hover:text-fg">Server log ({mapLog.length} lines)</summary>
+                        <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-bg p-2.5 font-mono text-[11px] text-muted">
+                          {mapLog.length > 0 ? mapLog.slice(-50).join("\n") : "(waiting for server output…)"}
+                        </pre>
+                      </details>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </Card>
     </div>
   );
 }

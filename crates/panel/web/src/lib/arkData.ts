@@ -1,5 +1,6 @@
 import creaturesRaw from "../data/creatures.json";
 import type { CatalogItem, CreatureSpec } from "./types";
+import { roundRate } from "./rates";
 
 export const CREATURES: CreatureSpec[] = creaturesRaw as CreatureSpec[];
 
@@ -592,15 +593,13 @@ export function breedingStats(
   return { hatchM, matureM, cuddles, pctPer: Math.round(pctPer), maxImprint, status, cuddleMin };
 }
 
-/** Beacon-style reverse solver: given target Rex raise minutes & target imprint count, compute exact multipliers. */
-export function solveBreedingTarget(targetRexMin: number, targetImprints: number) {
-  const rexBaseMat = 5556; // UE4 Obelisk Rex maturationTime (333,333s = 5,555.6 min)
-  const matureMult = +(rexBaseMat / Math.max(15, targetRexMin)).toFixed(1);
-  const hatchMult = +Math.max(1, matureMult * 0.8).toFixed(1);
-  // Pick cuddle interval comfortably inside targetImprints (with 12% buffer before maturation)
-  const desiredCuddleMin = (targetRexMin * 0.88) / Math.max(1, targetImprints);
-  const cuddleInt = +Math.max(0.003, Math.min(2.0, desiredCuddleMin / 480)).toFixed(3);
-  const actualCuddles = Math.max(1, Math.floor(targetRexMin / (480 * cuddleInt)));
-  const imprintAmt = actualCuddles < targetImprints ? +(targetImprints / actualCuddles).toFixed(2) : 1.0;
-  return { matureMult, hatchMult, cuddleInt, imprintAmt };
+/**
+ * Multipliers that grow `c` up in `raiseMin` minutes with exactly `imprints` cuddles
+ * (the interval leaves half a cuddle of slack before it matures).
+ */
+export function solveRaise(c: CreatureSpec, raiseMin: number, imprints: number) {
+  const matureMult = roundRate(c.matureMin / Math.max(1, raiseMin));
+  const matureM = c.matureMin / matureMult;
+  const cuddleInt = +Math.max(0.001, matureM / ((Math.max(1, imprints) + 0.5) * 480)).toFixed(4);
+  return { matureMult, cuddleInt };
 }
