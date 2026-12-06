@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Toaster, toast } from "sonner";
 import {
   Server,
   SlidersHorizontal,
@@ -11,6 +12,8 @@ import {
 } from "lucide-react";
 import type { AuthInfo, BackupItem, ClientInfo, LogsResp, SettingsResp, StatusResp } from "./lib/types";
 import { AuthRequiredError, api, post, putSettings } from "./lib/api";
+import { notify, track } from "./lib/notify";
+import { Input, buttonClass } from "./components/ui";
 import { PRESETS } from "./lib/arkData";
 import { CommandPalette } from "./components/CommandPalette";
 import { ClusterView } from "./views/ClusterView";
@@ -42,21 +45,27 @@ export function App() {
   const [ratesScope, setRatesScope] = useState("cluster");
   const [ratesSearch, setRatesSearch] = useState("");
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
 
   // Legacy password login fallback (hidden when disabled)
   const [loginName, setLoginName] = useState("");
   const [loginPw, setLoginPw] = useState("");
 
-  const showToast = useCallback((text: string, bad?: boolean) => {
-    setToast({ text, bad });
-  }, []);
-
+  // Background jobs (backups, updates, restarts) report when they finish, once.
+  const runningJobs = useRef<Map<number, string> | null>(null);
   useEffect(() => {
-    if (!toast) return;
-    const id = setTimeout(() => setToast(null), toast.bad ? 6000 : 3500);
-    return () => clearTimeout(id);
-  }, [toast]);
+    if (!status) return;
+    const now = new Map(status.jobs.filter((j) => j.running).map((j) => [j.id, j.name] as const));
+    const before = runningJobs.current;
+    if (before) {
+      for (const [id, name] of before) {
+        if (now.has(id)) continue;
+        const j = status.jobs.find((x) => x.id === id);
+        if (j && !j.ok) toast.error(`${name} failed`, { description: j.log[j.log.length - 1] });
+        else toast.success(`${name} finished`);
+      }
+    }
+    runningJobs.current = now;
+  }, [status]);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -143,22 +152,21 @@ export function App() {
 
   if (signedOut) {
     return (
-      <div className="min-h-screen bg-[#090c10] flex items-center justify-center p-4">
-        <div className="w-full max-w-sm bg-[#10151c] border border-[#212b38] rounded-xl p-6 space-y-5">
+      <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+        <Toaster theme="dark" position="bottom-right" richColors closeButton />
+        <div className="w-full max-w-sm bg-surface border border-line rounded-xl p-6 space-y-5">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-cyan-400/10 border border-cyan-400/40 flex items-center justify-center">
-              <Diamond className="w-5 h-5 text-cyan-400" />
-            </div>
+            <Diamond className="w-6 h-6 text-accent" />
             <div>
-              <h1 className="text-base font-semibold text-[#e6edf3]">{auth?.cluster || "ARK"} Cluster</h1>
-              <p className="text-xs text-[#6d7e93]">Approved Google accounts only</p>
+              <h1 className="text-base font-semibold text-fg">{auth?.cluster || "ARK"} cluster</h1>
+              <p className="text-xs text-muted">Approved Google accounts only</p>
             </div>
           </div>
 
           {auth?.google !== false && (
             <a
               href="/auth/google"
-              className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-lg bg-[#e6edf3] text-[#090c10] font-semibold text-sm hover:bg-white transition-colors"
+              className={buttonClass("primary", "md", "w-full h-10 text-sm")}
             >
               <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
                 <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
@@ -179,28 +187,15 @@ export function App() {
                   setSignedOut(false);
                   await refreshStatus();
                   await refreshSettings();
-                } catch (err: any) {
-                  showToast(err.message, true);
+                } catch (err) {
+                  notify.err(err);
                 }
               }}
-              className="space-y-3 pt-3 border-t border-[#1c2531]"
+              className="space-y-3 pt-3 border-t border-line"
             >
-              <input
-                value={loginName}
-                onChange={(e) => setLoginName(e.target.value)}
-                placeholder="Your name"
-                className="w-full bg-[#090c10] border border-[#263242] rounded-md px-3 py-2 text-xs text-[#e6edf3]"
-                required
-              />
-              <input
-                type="password"
-                value={loginPw}
-                onChange={(e) => setLoginPw(e.target.value)}
-                placeholder="Password"
-                className="w-full bg-[#090c10] border border-[#263242] rounded-md px-3 py-2 text-xs text-[#e6edf3]"
-                required
-              />
-              <button type="submit" className="w-full py-2 rounded-md bg-cyan-400 text-[#090c10] font-semibold text-xs">
+              <Input value={loginName} onChange={(e) => setLoginName(e.target.value)} placeholder="Your name" required />
+              <Input type="password" value={loginPw} onChange={(e) => setLoginPw(e.target.value)} placeholder="Password" required />
+              <button type="submit" className={buttonClass("secondary", "md", "w-full")}>
                 Sign in
               </button>
             </form>
@@ -214,31 +209,24 @@ export function App() {
   const playerCount = status?.maps.reduce((a, m) => a + m.players.length, 0) || 0;
 
   return (
-    <div className="min-h-screen bg-[#090c10] text-[#e6edf3] flex flex-col md:flex-row">
-      {/* Toast */}
-      {toast && (
-        <div
-          role="status"
-          className={`fixed top-3 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-md border text-xs font-medium shadow-2xl max-w-[92vw] ${
-            toast.bad
-              ? "bg-red-950/95 border-red-500/60 text-red-100"
-              : "bg-[#131a24] border-cyan-400/50 text-[#e6edf3]"
-          }`}
-        >
-          {toast.text}
-        </div>
-      )}
+    <div className="min-h-screen bg-bg text-fg flex flex-col md:flex-row">
+      <Toaster
+        theme="dark"
+        position="bottom-right"
+        richColors
+        closeButton
+        mobileOffset={{ bottom: 72 }}
+        toastOptions={{ style: { fontSize: "13px" } }}
+      />
 
-      {/* Compact Pyrodactyl Left Rail (Desktop) */}
-      <aside className="hidden md:flex md:flex-col w-56 shrink-0 border-r border-[#1a222d] bg-[#0b0f14] sticky top-0 h-screen p-3">
-        <div className="flex items-center gap-2.5 px-2 py-1.5 mb-2">
-          <div className="w-7 h-7 rounded-md bg-cyan-400/10 border border-cyan-400/40 flex items-center justify-center shrink-0">
-            <Diamond className="w-3.5 h-3.5 text-cyan-400" />
-          </div>
+      {/* Desktop left rail */}
+      <aside className="hidden md:flex md:flex-col w-56 shrink-0 border-r border-line bg-surface-2 sticky top-0 h-screen p-3">
+        <div className="flex items-center gap-2.5 px-2 py-1.5 mb-3">
+          <Diamond className="w-4 h-4 text-accent shrink-0" />
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-[#e6edf3] truncate">{status?.join.name || "ARK"}</div>
+            <div className="text-sm font-semibold text-fg truncate">{status?.join.name || "ARK"}</div>
             {status && (
-              <div className="text-[11px] text-[#6d7e93] truncate">
+              <div className="text-xs text-subtle truncate">
                 {status.me.name} · {status.me.owner ? "owner" : "friend"}
               </div>
             )}
@@ -248,13 +236,13 @@ export function App() {
         <button
           type="button"
           onClick={() => setCmdOpen(true)}
-          className="mb-3 px-2.5 py-1.5 rounded-md border border-[#1f2936] bg-[#10151c] flex items-center justify-between text-xs text-[#6d7e93] hover:text-[#cdd7e3] hover:border-[#2e3b4d]"
+          className="mb-3 h-8 px-2.5 rounded-md border border-line-strong bg-bg flex items-center justify-between text-xs text-subtle hover:text-fg-2"
         >
           <span className="inline-flex items-center gap-1.5">
             <Search className="w-3.5 h-3.5" />
-            Quick jump…
+            Search
           </span>
-          <kbd className="font-mono text-[10px] px-1 py-0.5 rounded bg-[#090c10] border border-[#232d39]">⌘K</kbd>
+          <kbd className="font-mono text-[10px] px-1 rounded border border-line-strong">Ctrl K</kbd>
         </button>
 
         <nav className="space-y-0.5 flex-1">
@@ -273,17 +261,16 @@ export function App() {
                 key={id}
                 type="button"
                 onClick={() => switchTab(id)}
-                className={`w-full px-2.5 py-2 rounded-md flex items-center justify-between text-xs font-medium transition-colors ${
-                  active
-                    ? "bg-cyan-400/12 text-cyan-300 border border-cyan-400/30"
-                    : "text-[#8b99ab] hover:text-[#e6edf3] hover:bg-[#131a23] border border-transparent"
+                aria-current={active ? "page" : undefined}
+                className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] transition-colors ${
+                  active ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-hover/60"
                 }`}
               >
                 <span className="inline-flex items-center gap-2">
-                  <Icon className="w-4 h-4" />
+                  <Icon className={`w-4 h-4 ${active ? "text-accent" : ""}`} />
                   {label}
                 </span>
-                {badge && <span className="font-mono text-[11px] opacity-80">{badge}</span>}
+                {badge && <span className="text-xs text-subtle">{badge}</span>}
               </button>
             );
           })}
@@ -295,38 +282,35 @@ export function App() {
             await post("/api/logout").catch(() => {});
             setSignedOut(true);
           }}
-          className="mt-auto px-2.5 py-2 rounded-md flex items-center gap-2 text-xs text-[#6d7e93] hover:text-[#e6edf3] hover:bg-[#131a23]"
+          className="mt-auto h-8 px-2.5 rounded-md flex items-center gap-2 text-xs text-subtle hover:text-fg hover:bg-hover"
         >
           <LogOut className="w-3.5 h-3.5" />
           Sign out
         </button>
       </aside>
 
-      {/* Mobile Top Header */}
-      <header className="md:hidden sticky top-0 z-30 bg-[#0b0f14]/95 backdrop-blur border-b border-[#1a222d] px-3.5 py-2.5 flex items-center justify-between gap-2">
+      {/* Mobile header */}
+      <header className="md:hidden sticky top-0 z-30 bg-surface-2/95 backdrop-blur border-b border-line px-4 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-6 h-6 rounded bg-cyan-400/10 border border-cyan-400/40 flex items-center justify-center shrink-0">
-            <Diamond className="w-3 h-3 text-cyan-400" />
-          </div>
-          <span className="font-semibold text-sm text-[#e6edf3] truncate">{status?.join.name || "ARK"}</span>
-          {status && (
-            <span className="text-[11px] font-mono text-[#6d7e93] truncate">· {status.me.name}</span>
-          )}
+          <Diamond className="w-4 h-4 text-accent shrink-0" />
+          <span className="font-semibold text-sm text-fg truncate">{status?.join.name || "ARK"}</span>
         </div>
         <button
           type="button"
           onClick={() => setCmdOpen(true)}
-          className="p-1.5 rounded-md border border-[#1f2936] bg-[#10151c] text-[#8b99ab]"
-          aria-label="Quick search"
+          className={buttonClass("ghost", "icon", "h-8 w-8")}
+          aria-label="Search"
         >
           <Search className="w-4 h-4" />
         </button>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 min-w-0 px-3.5 py-4 md:px-6 md:py-5 pb-24 md:pb-16 max-w-5xl w-full mx-auto">
+      <main className="flex-1 min-w-0 px-4 py-4 md:px-8 md:py-6 pb-28 md:pb-20 max-w-5xl w-full mx-auto">
+        {status && (
+          <h1 className="hidden md:block text-lg font-semibold text-fg mb-4">{TABS.find((t) => t.id === tab)?.label}</h1>
+        )}
         {!status ? (
-          <div className="text-xs font-mono text-[#6d7e93] py-12 text-center">Connecting to cluster…</div>
+          <div className="text-xs text-muted py-12 text-center">Connecting to the cluster…</div>
         ) : tab === "cluster" ? (
           <ClusterView
             status={status}
@@ -335,7 +319,6 @@ export function App() {
             logs={logs}
             onRefresh={refreshStatus}
             onRefreshSettings={refreshSettings}
-            onToast={showToast}
             expandedMap={expandedMap}
             setExpandedMap={setExpandedMap}
             onJumpMapOverrides={(m) => {
@@ -351,37 +334,18 @@ export function App() {
             initialScope={ratesScope}
             initialSearch={ratesSearch}
             onRefreshSettings={refreshSettings}
-            onToast={showToast}
           />
         ) : tab === "mods" && cfg ? (
-          <ModsView
-            cfg={cfg}
-            owner={status.me.owner}
-            onRefreshSettings={refreshSettings}
-            onToast={showToast}
-          />
+          <ModsView cfg={cfg} owner={status.me.owner} onRefreshSettings={refreshSettings} />
         ) : tab === "players" ? (
-          <PlayersBackupsView
-            status={status}
-            backups={backups}
-            onRefresh={refreshStatus}
-            onRefreshBackups={refreshBackups}
-            onToast={showToast}
-          />
+          <PlayersBackupsView status={status} backups={backups} onRefresh={refreshStatus} onRefreshBackups={refreshBackups} />
         ) : tab === "system" && cfg ? (
-          <SystemView
-            status={status}
-            cfg={cfg}
-            logs={logs}
-            onRefresh={refreshStatus}
-            onRefreshSettings={refreshSettings}
-            onToast={showToast}
-          />
+          <SystemView status={status} cfg={cfg} logs={logs} onRefresh={refreshStatus} onRefreshSettings={refreshSettings} />
         ) : null}
       </main>
 
-      {/* Mobile Bottom 5-Tab Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#0b0f14] border-t border-[#1a222d] grid grid-cols-5">
+      {/* Mobile bottom tab bar */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
         {TABS.map(({ id, short, Icon }) => {
           const active = tab === id;
           return (
@@ -389,18 +353,15 @@ export function App() {
               key={id}
               type="button"
               onClick={() => switchTab(id)}
-              className={`py-2 flex flex-col items-center gap-0.5 text-[10px] font-medium ${
-                active ? "text-cyan-300" : "text-[#6d7e93]"
-              }`}
+              className={`h-14 flex flex-col items-center justify-center gap-1 text-[11px] ${active ? "text-fg" : "text-subtle"}`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className={`w-[18px] h-[18px] ${active ? "text-accent" : ""}`} />
               {short}
             </button>
           );
         })}
       </nav>
 
-      {/* Ctrl+K Command Palette */}
       <CommandPalette
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
@@ -415,25 +376,20 @@ export function App() {
           setRatesSearch(name);
           switchTab("rates");
         }}
-        onApplyPreset={async (presetId) => {
+        onApplyPreset={(presetId) => {
           const p = PRESETS.find((x) => x.id === presetId);
           if (!p) return;
-          try {
-            const r = await putSettings<{ note: string }>({ settings: p.values });
-            await refreshSettings();
-            showToast(`Applied ${p.name} — ${r.note}`);
-          } catch (e: any) {
-            showToast(e.message, true);
-          }
+          void track(
+            `Applying ${p.name}…`,
+            async () => {
+              const r = await putSettings<{ note: string }>({ settings: p.values });
+              await refreshSettings();
+              return r;
+            },
+            (r) => ({ title: `Applied ${p.name}`, description: r.note }),
+          );
         }}
-        onQuickCmd={async (cmd) => {
-          try {
-            await post("/api/console", { text: cmd });
-            showToast(`Ran ${cmd}`);
-          } catch (e: any) {
-            showToast(e.message, true);
-          }
-        }}
+        onQuickCmd={(cmd) => void track(`Running ${cmd}…`, () => post("/api/console", { text: cmd }), `Ran ${cmd}`)}
       />
     </div>
   );
