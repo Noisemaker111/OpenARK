@@ -32,37 +32,52 @@ game patch regenerates them.
   D3D register number rewritten to the Vulkan renderer's per-shader index via a wait-free
   open-addressing table.
 - **Automatic GPU instancing (`-vulkan`, disable with `-noarkinstancing`):** ARK draws
-  every base wall and foundation as its own single-instance draw call. For non-instanced
-  vertex declarations (`FVertexElement::bUseInstanceIndex == 0`, no `SV_InstanceID`, no
-  HS/DS/GS), `vulkan.rs` lazily builds a companion vertex shader (`dxbc::unreal::convert_instanced`)
-  that widens the 272-byte `Primitive` uniform buffer to 240 instances indexed by
-  `gl_InstanceIndex * 17 + reg`, captures 272-byte resource-free `Primitive` buffers at
-  `RHICreateUniformBuffer`, and batches consecutive identical `RHIDrawIndexedPrimitive`
-  calls into one instanced draw uploaded through `FVulkanResourceMultiBuffer::Lock`
-  (`FTempFrameAllocationBuffer`). Foliage, trees, and particles use per-instance vertex
-  streams (`bUseInstanceIndex != 0`) and stay on unmodified shaders.
+  every base wall and foundation as its own single-instance draw call, and `SortFrontToBack`
+  interleaves different meshes by distance. For non-instanced vertex declarations
+  (`FVertexElement::bUseInstanceIndex == 0`, no `SV_InstanceID`, no HS/DS/GS), `vulkan.rs`
+  lazily builds a companion vertex shader (`dxbc::unreal::convert_instanced`) that widens
+  the 272-byte `Primitive` uniform buffer to 240 instances indexed by `gl_InstanceIndex * 17 + reg`,
+  captures 272-byte resource-free `Primitive` buffers at `RHICreateUniformBuffer`, and
+  coalesces draws **across the entire opaque depth-writing render pass** (order-independent
+  when `blendEnable == 0`, `depthTest && depthWrite`, `!stencilTest`; zero per-draw heap
+  allocations on bucket hits) into one instanced draw per 240 meshes uploaded through
+  `FVulkanResourceMultiBuffer::Lock` (`FTempFrameAllocationBuffer`). Transparent or
+  stencil-writing draws fall back to consecutive batching; foliage and particles stay on
+  unmodified shaders.
+- **Client game-thread CPU fixes (`cpufix.rs`, disable with `-noarkcpufix`):** six
+  PDB-resolved, prologue-verified x64 detours in `ShooterGame.exe` (including near-trampoline
+  RIP-relative `disp32` relocation): O(1) open-addressing `FName` ANSI+Wide index, wait-free
+  `UClass::FindFunctionByName` dispatch table, movement-gated `TickStasisForCharacter`
+  octree sphere queries, and `FTimerManager::InternalSetTimerForNextTick` / `Tick` stasis
+  busy-loop parking (`AActor::bStasised` at `+0x90` bit `0x40`).
 
 ## Dedicated server fixes (`crates/arkfix`)
 
 `libarkfix.so` is preloaded into every Linux map server by `ark-panel`'s generated
-`start.sh` alongside `libjemalloc.so.2` (`-ansimalloc`, `dirty_decay_ms:0,muzzy_decay_ms:0`).
-Every patch verifies the target function's prologue bytes before hooking and can be toggled
-live via `arkfix_enabled` / `arkfix_mask` for A/B benchmarking:
+`start.sh` alongside `libjemalloc.so.2` (`-ansimalloc`, `dirty_decay_ms:0,muzzy_decay_ms:0`),
+backed by host `MemoryKSM=yes`, built-in kernel `zswap` (`zstd` + `zsmalloc`), and
+post-boot cold-page reclaim (`ark-reclaim-cold`). Every patch verifies the target
+function's prologue bytes before hooking and can be toggled live via `arkfix_enabled` /
+`arkfix_mask` for A/B benchmarking:
 
-- **Lock-free `jemalloc5`:** patches `FMallocAnsi::IsInternallyThreadSafe` (`0x1b542f0`)
-  to return `true` so `-ansimalloc` + `libjemalloc.so.2` skips `FMallocThreadSafeProxy`'s
-  global mutex and returns freed map-load memory to the OS.
-- **Stasised next-tick timer parking:** hooks `FTimerManager::InternalSetTimerForNextTick`
-  and `FTimerManager::Tick` to park dynamic `rate == 0` Blueprint timer loops on stasised
-  actors (`AActor::bStasised`, `+0x88` bit `0x40`) and resume them on the exact unstasis tick.
-- **Direct game-thread ticks & zero-copy `StartFrame`:** replaces `FTickTaskManager::StartFrame`'s
-  per-tick `FastPath` `TSet` clones with reused scratch buffers and dispatches independent
-  game-thread ticks directly in `RunTickGroup`, skipping `TGraphTask`/`FGraphEvent` overhead.
-- **Engine hot paths:** caches `FUnixPlatformMisc::NumberOfCores`, indexes `GNames` in an
-  O(1) open-addressing table (`FName::InitInternal_FindOrAddNameEntry`), flattens
-  `UClass::FindFunctionByName`, uses the engine's built-in inline `FUnstasisRangeCheck`
-  during `DuringPhysxTick`, caches `syscall(SYS_gettid)` in TLS via the `syscall@plt` GOT
-  slot, and slows the unused headless `FRenderingThreadTickHeartbeat` loop to 250 ms.
+- **Lock-free `jemalloc5` + `zswap` cold-page compression:** patches `FMallocAnsi::IsInternallyThreadSafe`
+  (`0x1b542f0`) to skip `FMallocThreadSafeProxy`'s global mutex, returns freed map-load
+  buffers to the OS, and compresses cold load-time-only pages 3.38× in RAM (`21.48 GB`
+  physical RAM across all 6 maps vs `45.1 GB` stock).
+- **O(1) incremental persistent tick manager & direct dispatch:** replaces `FTickTaskManager::StartFrame`'s
+  272-sublevel scans, `FillLevelList` rebuilds, `FastPath` copies, `TGraphTask`/`FGraphEvent`
+  barriers (including `TG_PostPhysics`/`TG_PostUpdateWork` and topologically promoted
+  same-group prerequisite chains), and 2,448/tick `QueueNewlySpawned` loops with incremental
+  dense lists and active-level-only contexts.
+- **Empty async PhysX & dead headless work removal:** skips simulating/synchronizing empty
+  `PST_Async` (`scene[1]`) in `FPhysScene::StartAsync`, tunes `dynamicTreeRebuildRateHint=100`
+  (keeping `eSAP`), skips 138 dead sublevel `AWorldSettings` and headless visual/camera
+  ticks, and separates 152 inactive `FSkeletalMeshComponentEndPhysicsTickFunction` ticks.
+- **Stasis & engine hot paths:** parks `SetTimerForNextTick` Blueprint busy loops on stasised
+  actors (`AActor::bStasised`, `+0x88` bit `0x40`), movement-gates `TickStasisForCharacter`
+  octree overlaps (`>250 cm` immediate / `0.75 s` stationary), indexes `GNames` in O(1),
+  flattens `UClass::FindFunctionByName`, runs `DuringPhysxTick`'s inline `FUnstasisRangeCheck`,
+  caches `NumberOfCores` and `syscall(SYS_gettid)` in TLS, and slows `RTHeartBeat` to 250 ms.
 
 ## Shader translation (`crates/dxbc`)
 
