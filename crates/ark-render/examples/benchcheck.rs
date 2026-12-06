@@ -188,8 +188,13 @@ fn main() {
                 rhi_init::find_null_branch(&code, rhi_init, at("?GIsConsoleServer@@3_NA")?, at("?InitNullRHI@@YAXXZ")?)
             })();
             check(branch.is_some(), format!("{stem}: headless RHIInit null-renderer branch at {branch:x?}"));
-            let spawn = "?ServerRequestRespawnAtPoint_Implementation@AShooterPlayerController@@UEAAXHH@Z";
-            check(at(spawn).is_some(), format!("{stem}: `spawn` step's {}", short(spawn)));
+            for spawn in [
+                "?ServerRequestRespawnAtPoint_Implementation@AShooterPlayerController@@UEAAXHH@Z",
+                "?ServerRequestCreateNewPlayer_Implementation@AShooterPlayerState@@UEAAXUFPrimalPlayerCharacterConfigStructReplicated@@@Z",
+                "?Malloc@FMemory@@SAPEAX_KI@Z",
+            ] {
+                check(at(spawn).is_some(), format!("{stem}: `spawn` step's {}", short(spawn)));
+            }
             let flag = (|| {
                 let code = img.bytes_at("?InitNullRHI@@YAXXZ", 0x200)?;
                 rhi_init::find_null_flag_store(&code, at("?InitNullRHI@@YAXXZ")?, at("?GUsingNullRHI@@3_NA")?)
