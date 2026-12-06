@@ -151,8 +151,13 @@ const CLIENT_CPUFIX_NEEDED: &[&str] = &[
     "?CalcAABB@UPhysicsAsset@@QEBA?AUFBox@@PEBVUSkinnedMeshComponent@@@Z",
     "?GetBoneIndex@USkinnedMeshComponent@@QEBAHVFName@@@Z",
     "?CalcAABB@FKAggregateGeom@@QEBA?AUFBox@@AEBVFTransform@@@Z",
+    // Leaf FWeakObjectPtr, GetInterfaceAddress cache, stationary FindFloor cache
+    "?IsValid@FWeakObjectPtr@@QEBA_N_N0@Z",
+    "?GUObjectArray@@3VFUObjectArray@@A",
+    "?GetInterfaceAddress@UObjectBaseUtility@@QEAAPEAXPEAVUClass@@@Z",
+    "?FindFloor@UCharacterMovementComponent@@MEBAXAEBVFVector@@AEAUFFindFloorResult@@_NPEBUFHitResult@@@Z",
 ];
-const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 33] = [
+const CLIENT_CPUFIX_PROLOGUES: &[(&str, &[u8])] = &[
     (
         "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],
@@ -284,6 +289,22 @@ const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 33] = [
     (
         "?CalcAABB@UPhysicsAsset@@QEBA?AUFBox@@PEBVUSkinnedMeshComponent@@@Z",
         &[0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0x98],
+    ),
+    (
+        "?IsValid@FWeakObjectPtr@@QEBA_N_N0@Z",
+        &[0x41, 0x56, 0x48, 0x83, 0xec, 0x40, 0x83, 0x79, 0x04, 0x00, 0x48, 0x89, 0x6c, 0x24, 0x58, 0x48, 0x89, 0x7c, 0x24, 0x38],
+    ),
+    (
+        "?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ",
+        &[0x48, 0x89, 0x5c, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x30, 0x83, 0x79, 0x04, 0x00, 0x48, 0x8b, 0xf9],
+    ),
+    (
+        "?GetInterfaceAddress@UObjectBaseUtility@@QEAAPEAXPEAVUClass@@@Z",
+        &[0x48, 0x89, 0x6c, 0x24, 0x18, 0x48, 0x89, 0x7c, 0x24, 0x20, 0x41, 0x56, 0x48, 0x83, 0xec, 0x30],
+    ),
+    (
+        "?FindFloor@UCharacterMovementComponent@@MEBAXAEBVFVector@@AEAUFFindFloorResult@@_NPEBUFHitResult@@@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x57, 0x41, 0x54],
     ),
 ];
 
@@ -432,7 +453,7 @@ fn main() {
                 next.starts_with("??_G") || next.starts_with("??_E"),
                 format!("{stem}: {} wraps {} slots (next table opens with {})", short(ctx_vt), slots[1], short(&next)),
             );
-            for (sym, want) in CLIENT_CPUFIX_PROLOGUES {
+            for &(sym, want) in CLIENT_CPUFIX_PROLOGUES {
                 let got = img.bytes_at(sym, want.len());
                 check(got.as_deref() == Some(want), format!("{stem}: cpufix prologue ({}B) {}", want.len(), short(sym)));
             }

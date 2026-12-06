@@ -68,6 +68,11 @@ pub const SYM_PHYS_ASSET_CALC_AABB: &str =
     "?CalcAABB@UPhysicsAsset@@QEBA?AUFBox@@PEBVUSkinnedMeshComponent@@@Z";
 pub const SYM_SKINNED_GET_BONE_IDX: &str = "?GetBoneIndex@USkinnedMeshComponent@@QEBAHVFName@@@Z";
 pub const SYM_AGG_GEOM_CALC_AABB: &str = "?CalcAABB@FKAggregateGeom@@QEBA?AUFBox@@AEBVFTransform@@@Z";
+pub const SYM_WEAK_PTR_IS_VALID: &str = "?IsValid@FWeakObjectPtr@@QEBA_N_N0@Z";
+pub const SYM_GUOBJECT_ARRAY: &str = "?GUObjectArray@@3VFUObjectArray@@A";
+pub const SYM_GET_INTERFACE_ADDR: &str = "?GetInterfaceAddress@UObjectBaseUtility@@QEAAPEAXPEAVUClass@@@Z";
+pub const SYM_FIND_FLOOR: &str =
+    "?FindFloor@UCharacterMovementComponent@@MEBAXAEBVFVector@@AEAUFFindFloorResult@@_NPEBUFHitResult@@@Z";
 
 // Exact RIP-independent prologues verified via `pdbscan disasm` on ShooterGame.exe:
 // FindFunctionByName (15B): mov [rsp+8],rbx; mov [rsp+18h],r8d; mov [rsp+10h],rdx
@@ -155,6 +160,22 @@ pub const PROLOGUE_TICK_WIDGETS_REC: &[u8] = &[
 // UPhysicsAsset::CalcAABB (17B, ZERO RIP-relative): mov [rsp+10h],rdx; push rbp,r12,r14,r15; lea rbp,[rsp-68h]
 pub const PROLOGUE_PHYS_ASSET_CALC_AABB: &[u8] = &[
     0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0x98,
+];
+// FWeakObjectPtr::IsValid (20B, replaced in full): push r14; sub rsp,40h; cmp [rcx+4],0; mov [rsp+58h],rbp; mov [rsp+38h],rdi
+pub const PROLOGUE_WEAK_PTR_IS_VALID: &[u8] = &[
+    0x41, 0x56, 0x48, 0x83, 0xec, 0x40, 0x83, 0x79, 0x04, 0x00, 0x48, 0x89, 0x6c, 0x24, 0x58, 0x48, 0x89, 0x7c, 0x24, 0x38,
+];
+// FWeakObjectPtr::Get (17B, replaced in full): mov [rsp+18h],rbx; push rdi; sub rsp,30h; cmp [rcx+4],0; mov rdi,rcx
+pub const PROLOGUE_WEAK_PTR_GET: &[u8] = &[
+    0x48, 0x89, 0x5c, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x30, 0x83, 0x79, 0x04, 0x00, 0x48, 0x8b, 0xf9,
+];
+// UObjectBaseUtility::GetInterfaceAddress (16B, ZERO RIP-relative): spill rbp, rdi; push r14; sub rsp,30h
+pub const PROLOGUE_GET_INTERFACE_ADDR: &[u8] = &[
+    0x48, 0x89, 0x6c, 0x24, 0x18, 0x48, 0x89, 0x7c, 0x24, 0x20, 0x41, 0x56, 0x48, 0x83, 0xec, 0x30,
+];
+// UCharacterMovementComponent::FindFloor (18B, ZERO RIP-relative): spill rbx, rbp, rsi; push rdi, r12
+pub const PROLOGUE_FIND_FLOOR: &[u8] = &[
+    0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x57, 0x41, 0x54,
 ];
 
 // ---------------------------------------------------------------------------
@@ -361,7 +382,7 @@ static FNAME_GETNAMES_ADDR: AtomicUsize = AtomicUsize::new(0);
 /// that mostly falls back costs its own overhead on top of the original.
 /// The third column counts fallbacks the replacement should have answered itself (for
 /// FName: the name was already in the table before the call).
-pub static COUNTS: [[AtomicU64; 3]; 14] = [const { [const { AtomicU64::new(0) }; 3] }; 14];
+pub static COUNTS: [[AtomicU64; 3]; 16] = [const { [const { AtomicU64::new(0) }; 3] }; 16];
 const C_FNAME_ANSI: usize = 0;
 const C_FNAME_WIDE: usize = 1;
 const C_FIND_FUNC: usize = 2;
@@ -376,7 +397,9 @@ const C_VOICE_STEAM: usize = 10;
 const C_HF_BORROW: usize = 11;
 const C_SLATE_TICK_PRUNE: usize = 12;
 const C_PHYS_CALC_AABB: usize = 13;
-pub const COUNT_NAMES: [&str; 14] = [
+const C_GET_INTERFACE: usize = 14;
+const C_FIND_FLOOR: usize = 15;
+pub const COUNT_NAMES: [&str; 16] = [
     "FName ANSI",
     "FName Wide",
     "FindFunctionByName",
@@ -391,6 +414,8 @@ pub const COUNT_NAMES: [&str; 14] = [
     "HeightfieldDesc zero-copy",
     "Slate TickWidgets pruned",
     "PhysicsAsset::CalcAABB cached",
+    "GetInterfaceAddress cached",
+    "FindFloor stationary cache",
 ];
 
 #[inline]
@@ -2472,6 +2497,289 @@ unsafe extern "system" fn phys_asset_calc_aabb_hook(
 }
 
 // ---------------------------------------------------------------------------
+// 17. Zero-assert leaf `FWeakObjectPtr::IsValid` & `FWeakObjectPtr::Get` (~1.5% GT self)
+// Stock Shipping ShooterGame.exe compiles `GUObjectArray` with DO_CHECK=1, turning both
+// `FWeakObjectPtr::IsValid` (439 B) and `FWeakObjectPtr::Get` (337 B) into 6-spill stack
+// frames with 4 `FDebug::AssertFailed` branches per call. Our pure-Rust leaf replacements
+// read `GUObjectArray.ObjObjects` directly with zero asserts and exact bit-for-bit flags.
+// ---------------------------------------------------------------------------
+static GUOBJECT_ARRAY_ADDR: AtomicUsize = AtomicUsize::new(0);
+
+// Verified exact FUObjectItem layout from 02361a0a/02361a1e:
+// +0x00: Object (*mut u8), +0x08: SerialNumber (i32), stride = `shl rcx, 4` = 16 bytes.
+#[repr(C)]
+struct FUObjectItem16 {
+    object: *mut u8,     // +0x00
+    serial_number: i32,  // +0x08
+    _pad: i32,           // +0x0C
+}
+const _: () = assert!(core::mem::size_of::<FUObjectItem16>() == 16);
+
+#[inline]
+unsafe fn weak_ptr_lookup_item(
+    guobj_base: usize,
+    weak_ptr: *const i32,
+) -> Option<*const FUObjectItem16> {
+    if weak_ptr.is_null() || guobj_base == 0 {
+        return None;
+    }
+    let serial = unsafe { *weak_ptr.add(1) };
+    if serial == 0 {
+        return None;
+    }
+    let idx = unsafe { *weak_ptr };
+    if idx < 0 {
+        return None;
+    }
+    // GUObjectArray (+0x00): +0x10 Objects (**FUObjectItem16), +0x24 NumElements (i32), +0x2C NumChunks (i32)
+    let num_elements = unsafe { *((guobj_base + 0x24) as *const i32) };
+    if idx >= num_elements {
+        return None;
+    }
+    let chunk_idx = (idx >> 16) as usize;
+    let num_chunks = unsafe { *((guobj_base + 0x2C) as *const i32) };
+    if (chunk_idx as i32) >= num_chunks {
+        return None;
+    }
+    let objects = unsafe { *((guobj_base + 0x10) as *const *const *const FUObjectItem16) };
+    if objects.is_null() {
+        return None;
+    }
+    let chunk = unsafe { *objects.add(chunk_idx) };
+    if chunk.is_null() {
+        return None;
+    }
+    let item = unsafe { chunk.add((idx & 0xFFFF) as usize) };
+    if unsafe { (*item).serial_number } != serial {
+        return None;
+    }
+    Some(item)
+}
+
+#[inline]
+unsafe fn weak_ptr_is_valid_impl(
+    guobj_base: usize,
+    weak_ptr: *const i32,
+    even_if_pending_kill: u8,
+    threadsafe_test: u8,
+) -> u8 {
+    let Some(item) = (unsafe { weak_ptr_lookup_item(guobj_base, weak_ptr) }) else {
+        return 0;
+    };
+    if threadsafe_test != 0 {
+        return 1;
+    }
+    let obj = unsafe { (*item).object };
+    if obj.is_null() {
+        return 1;
+    }
+    let flags = unsafe { *(obj.add(0x08) as *const u32) };
+    let reject_mask = if even_if_pending_kill != 0 { 0x100u32 } else { 0x4100u32 };
+    u8::from((flags & reject_mask) == 0)
+}
+
+#[inline]
+unsafe fn weak_ptr_get_impl(guobj_base: usize, weak_ptr: *const i32) -> *mut u8 {
+    let Some(item) = (unsafe { weak_ptr_lookup_item(guobj_base, weak_ptr) }) else {
+        return core::ptr::null_mut();
+    };
+    let obj = unsafe { (*item).object };
+    if obj.is_null() {
+        return core::ptr::null_mut();
+    }
+    let flags = unsafe { *(obj.add(0x08) as *const u32) };
+    if (flags & 0x4100u32) != 0 {
+        return core::ptr::null_mut();
+    }
+    obj
+}
+
+unsafe extern "system" fn fast_weak_ptr_is_valid(
+    weak_ptr: *const i32,
+    even_if_pending_kill: u8,
+    threadsafe_test: u8,
+) -> u8 {
+    let base = GUOBJECT_ARRAY_ADDR.load(Ordering::Relaxed);
+    unsafe { weak_ptr_is_valid_impl(base, weak_ptr, even_if_pending_kill, threadsafe_test) }
+}
+
+unsafe extern "system" fn fast_weak_ptr_get(weak_ptr: *const i32) -> *mut u8 {
+    let base = GUOBJECT_ARRAY_ADDR.load(Ordering::Relaxed);
+    unsafe { weak_ptr_get_impl(base, weak_ptr) }
+}
+
+// ---------------------------------------------------------------------------
+// 18. Direct-mapped O(1) `UObjectBaseUtility::GetInterfaceAddress` cache
+// `FSlateElementBatcher::AddTextElement` (1.4-2.4% GT self) calls `GetInterfaceAddress`
+// TWICE PER CHARACTER of every HUD text string on every frame. The byte offset from any
+// `UObject` of class `C` to interface `I` is immutable for `(C, I)`, so a 256-slot
+// thread-local direct-mapped table replaces the nested `SuperStruct`/`Interfaces` walk.
+// ---------------------------------------------------------------------------
+static GET_INTERFACE_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Copy)]
+struct IfaceCacheSlot {
+    cls: usize,
+    iface: usize,
+    cls_idx: i32,
+    iface_idx: i32,
+    offset: i32, // -1 = does not implement, >= 0 = byte offset from `obj`
+}
+
+impl IfaceCacheSlot {
+    const EMPTY: Self = Self { cls: 0, iface: 0, cls_idx: 0, iface_idx: 0, offset: -1 };
+}
+
+thread_local! {
+    static IFACE_CACHE: std::cell::RefCell<[IfaceCacheSlot; 256]> =
+        const { std::cell::RefCell::new([IfaceCacheSlot::EMPTY; 256]) };
+}
+
+#[inline]
+fn iface_slot_idx(cls: usize, iface: usize) -> usize {
+    let h = cls.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ iface.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    (h >> 56) as usize
+}
+
+unsafe extern "system" fn get_interface_addr_hook(obj: *mut u8, iface: *const u8) -> *mut u8 {
+    let orig: unsafe extern "system" fn(*mut u8, *const u8) -> *mut u8 =
+        unsafe { core::mem::transmute(GET_INTERFACE_ORIG.load(Ordering::Relaxed)) };
+    if obj.is_null() || iface.is_null() {
+        return core::ptr::null_mut();
+    }
+    let cls = unsafe { *(obj.add(0x10) as *const usize) };
+    if cls == 0 {
+        count(C_GET_INTERFACE, true);
+        return unsafe { orig(obj, iface) };
+    }
+    let cls_idx = unsafe { *((cls + 0x0C) as *const i32) };
+    let iface_addr = iface as usize;
+    let iface_idx = unsafe { *(iface.add(0x0C) as *const i32) };
+    let slot = iface_slot_idx(cls, iface_addr);
+
+    let hit = IFACE_CACHE.with(|c| {
+        let e = c.borrow()[slot];
+        if e.cls == cls && e.iface == iface_addr && e.cls_idx == cls_idx && e.iface_idx == iface_idx {
+            Some(e.offset)
+        } else {
+            None
+        }
+    });
+    if let Some(off) = hit {
+        count(C_GET_INTERFACE, false);
+        return if off < 0 { core::ptr::null_mut() } else { unsafe { obj.add(off as usize) } };
+    }
+
+    count(C_GET_INTERFACE, true);
+    let res = unsafe { orig(obj, iface) };
+    let off = if res.is_null() {
+        -1i32
+    } else {
+        let delta = (res as usize).wrapping_sub(obj as usize);
+        if delta <= 0x10_0000 { delta as i32 } else { return res }
+    };
+    IFACE_CACHE.with(|c| {
+        c.borrow_mut()[slot] = IfaceCacheSlot { cls, iface: iface_addr, cls_idx, iface_idx, offset: off };
+    });
+    res
+}
+
+// ---------------------------------------------------------------------------
+// 19. Stationary-tame `UCharacterMovementComponent::FindFloor` 250 ms / 0.5 cm cache
+// Every parked dino/tame standing still on a base/ground runs `FindFloor` -> PhysX
+// `GeomSweepSingle` every tick (300 tames x 120 Hz = 36,000 sweeps/sec). When
+// `bZeroDelta == true`, `DownwardSweepResult == null`, `!bForceNextFloorCheck`,
+// `CurrentFloor` is already blocking+walkable, and `CurrentFloor.HitResult.Component`
+// is STILL valid (so demolishing a foundation triggers an immediate re-sweep on that
+// exact tick!), skip redundant sweeps for 250 ms while `CapsuleLocation` moves < 0.5 cm.
+// ---------------------------------------------------------------------------
+static FIND_FLOOR_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Copy)]
+struct FindFloorEntry {
+    comp_ptr: usize,
+    comp_idx: i32,
+    x: f32,
+    y: f32,
+    z: f32,
+    last_ns: u64,
+}
+
+thread_local! {
+    static FIND_FLOOR_CACHE: std::cell::RefCell<std::collections::HashMap<usize, FindFloorEntry>> =
+        std::cell::RefCell::new(std::collections::HashMap::with_capacity(512));
+}
+
+unsafe extern "system" fn find_floor_hook(
+    cmc: *const u8,
+    capsule_loc: *const FVector,
+    out_floor: *mut u8,
+    zero_delta: u8,
+    downward_sweep: *const u8,
+) {
+    let orig: unsafe extern "system" fn(*const u8, *const FVector, *mut u8, u8, *const u8) =
+        unsafe { core::mem::transmute(FIND_FLOOR_ORIG.load(Ordering::Relaxed)) };
+    if cmc.is_null()
+        || capsule_loc.is_null()
+        || out_floor.is_null()
+        || zero_delta == 0
+        || !downward_sweep.is_null()
+        || out_floor as usize != (cmc as usize).wrapping_add(0x2F8)
+    {
+        count(C_FIND_FLOOR, true);
+        unsafe { orig(cmc, capsule_loc, out_floor, zero_delta, downward_sweep) };
+        return;
+    }
+
+    // bForceNextFloorCheck is bit 25 (0x0200_0000) at UCharacterMovementComponent + 0x244.
+    let flags_244 = unsafe { *(cmc.add(0x244) as *const u32) };
+    if (flags_244 & 0x0200_0000) != 0 {
+        count(C_FIND_FLOOR, true);
+        unsafe { orig(cmc, capsule_loc, out_floor, zero_delta, downward_sweep) };
+        return;
+    }
+
+    // FFindFloorResult +0x00: bit 0 = bBlockingHit, bit 2 = bWalkableFloor -> both must be set.
+    let floor_flags = unsafe { *(out_floor as *const u32) };
+    let guobj = GUOBJECT_ARRAY_ADDR.load(Ordering::Relaxed);
+    if (floor_flags & 0x5) == 0x5
+        && guobj != 0
+        && unsafe { weak_ptr_is_valid_impl(guobj, cmc.add(0x368) as *const i32, 0, 0) } != 0
+    {
+        let pos = unsafe { *capsule_loc };
+        let now = mono_ns();
+        let comp_idx = unsafe { *(cmc.add(0x0C) as *const i32) };
+        let key = cmc as usize;
+        const REFRESH_NS: u64 = 250_000_000;
+        const MAX_DIST_SQ: f32 = 0.5 * 0.5;
+
+        let skip = FIND_FLOOR_CACHE.with(|c| {
+            let mut map = c.borrow_mut();
+            if map.len() > 4096 {
+                map.clear();
+            }
+            if let Some(e) = map.get(&key) {
+                if e.comp_ptr == key && e.comp_idx == comp_idx && now.saturating_sub(e.last_ns) < REFRESH_NS {
+                    let (dx, dy, dz) = (pos.x - e.x, pos.y - e.y, pos.z - e.z);
+                    if dx * dx + dy * dy + dz * dz < MAX_DIST_SQ {
+                        return true;
+                    }
+                }
+            }
+            map.insert(key, FindFloorEntry { comp_ptr: key, comp_idx, x: pos.x, y: pos.y, z: pos.z, last_ns: now });
+            false
+        });
+        if skip {
+            count(C_FIND_FLOOR, false);
+            return;
+        }
+    }
+
+    count(C_FIND_FLOOR, true);
+    unsafe { orig(cmc, capsule_loc, out_floor, zero_delta, downward_sweep) };
+}
+
+// ---------------------------------------------------------------------------
 // Installation
 // ---------------------------------------------------------------------------
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -2624,6 +2932,34 @@ pub fn install() {
         if let Ok(tramp) = unsafe { install_detour(calc_aabb, PROLOGUE_PHYS_ASSET_CALC_AABB, phys_asset_calc_aabb_hook as *const () as usize) } {
             PHYS_CALC_AABB_ORIG.store(tramp, Ordering::Release);
             crate::log("cpufix: UPhysicsAsset::CalcAABB cached-bone fast path installed");
+        }
+    }
+
+    if let Some(guobj) = at(SYM_GUOBJECT_ARRAY) {
+        GUOBJECT_ARRAY_ADDR.store(guobj, Ordering::Relaxed);
+        if let Some(is_valid_addr) = at(SYM_WEAK_PTR_IS_VALID) {
+            if unsafe { install_detour(is_valid_addr, PROLOGUE_WEAK_PTR_IS_VALID, fast_weak_ptr_is_valid as *const () as usize) }.is_ok() {
+                crate::log("cpufix: FWeakObjectPtr::IsValid zero-assert leaf replacement installed");
+            }
+        }
+        if let Some(get_addr) = at(SYM_WEAK_PTR_GET) {
+            if unsafe { install_detour(get_addr, PROLOGUE_WEAK_PTR_GET, fast_weak_ptr_get as *const () as usize) }.is_ok() {
+                crate::log("cpufix: FWeakObjectPtr::Get zero-assert leaf replacement installed");
+            }
+        }
+    }
+
+    if let Some(iface_addr) = at(SYM_GET_INTERFACE_ADDR) {
+        if let Ok(tramp) = unsafe { install_detour(iface_addr, PROLOGUE_GET_INTERFACE_ADDR, get_interface_addr_hook as *const () as usize) } {
+            GET_INTERFACE_ORIG.store(tramp, Ordering::Release);
+            crate::log("cpufix: UObjectBaseUtility::GetInterfaceAddress 256-slot cache installed");
+        }
+    }
+
+    if let Some(ff_addr) = at(SYM_FIND_FLOOR) {
+        if let Ok(tramp) = unsafe { install_detour(ff_addr, PROLOGUE_FIND_FLOOR, find_floor_hook as *const () as usize) } {
+            FIND_FLOOR_ORIG.store(tramp, Ordering::Release);
+            crate::log("cpufix: UCharacterMovementComponent::FindFloor stationary cache installed");
         }
     }
 
@@ -2926,6 +3262,60 @@ mod tests {
         for k in 0..3 {
             assert!((got_min[k] - want_min[k]).abs() < 1e-4, "min[{k}]: got {} want {}", got_min[k], want_min[k]);
             assert!((got_max[k] - want_max[k]).abs() < 1e-4, "max[{k}]: got {} want {}", got_max[k], want_max[k]);
+        }
+    }
+
+    #[test]
+    fn weak_ptr_leaf_matches_ue4_flags_and_serial_rules() {
+        // Synthetic FUObjectArray with 1 chunk of 4 items.
+        #[repr(C)]
+        struct FakeUObject {
+            _vt: usize,
+            flags: u32,
+            _pad: u32,
+        }
+        let mut obj_alive = FakeUObject { _vt: 0, flags: 0, _pad: 0 };
+        let mut obj_pending = FakeUObject { _vt: 0, flags: 0x4000, _pad: 0 };
+        let mut obj_unreach = FakeUObject { _vt: 0, flags: 0x100, _pad: 0 };
+
+        let chunk = [
+            FUObjectItem16 { object: &mut obj_alive as *mut FakeUObject as *mut u8, serial_number: 77, _pad: 0 },
+            FUObjectItem16 { object: &mut obj_pending as *mut FakeUObject as *mut u8, serial_number: 88, _pad: 0 },
+            FUObjectItem16 { object: &mut obj_unreach as *mut FakeUObject as *mut u8, serial_number: 99, _pad: 0 },
+            FUObjectItem16 { object: core::ptr::null_mut(), serial_number: 55, _pad: 0 },
+        ];
+        let chunks = [chunk.as_ptr()];
+        let mut guobj = [0u8; 64];
+        unsafe {
+            *(guobj.as_mut_ptr().add(0x10) as *mut usize) = chunks.as_ptr() as usize;
+            *(guobj.as_mut_ptr().add(0x24) as *mut i32) = 4;
+            *(guobj.as_mut_ptr().add(0x2C) as *mut i32) = 1;
+        }
+        let base = guobj.as_ptr() as usize;
+
+        unsafe {
+            // Alive object: valid + Get returns ptr.
+            let wp_alive = [0i32, 77];
+            assert_eq!(weak_ptr_is_valid_impl(base, wp_alive.as_ptr(), 0, 0), 1);
+            assert_eq!(weak_ptr_get_impl(base, wp_alive.as_ptr()), &mut obj_alive as *mut FakeUObject as *mut u8);
+            // Wrong serial: invalid + Get returns null.
+            let wp_stale = [0i32, 78];
+            assert_eq!(weak_ptr_is_valid_impl(base, wp_stale.as_ptr(), 0, 0), 0);
+            assert!(weak_ptr_get_impl(base, wp_stale.as_ptr()).is_null());
+            // PendingKill (0x4000): invalid normally, valid with even_if_pending_kill=1 or threadsafe=1.
+            let wp_pending = [1i32, 88];
+            assert_eq!(weak_ptr_is_valid_impl(base, wp_pending.as_ptr(), 0, 0), 0);
+            assert_eq!(weak_ptr_is_valid_impl(base, wp_pending.as_ptr(), 1, 0), 1);
+            assert_eq!(weak_ptr_is_valid_impl(base, wp_pending.as_ptr(), 0, 1), 1);
+            assert!(weak_ptr_get_impl(base, wp_pending.as_ptr()).is_null());
+            // Unreachable (0x100): invalid even with even_if_pending_kill=1, valid only with threadsafe=1.
+            let wp_unreach = [2i32, 99];
+            assert_eq!(weak_ptr_is_valid_impl(base, wp_unreach.as_ptr(), 1, 0), 0);
+            assert_eq!(weak_ptr_is_valid_impl(base, wp_unreach.as_ptr(), 0, 1), 1);
+            // Out of bounds / zero serial: invalid.
+            assert_eq!(weak_ptr_is_valid_impl(base, [4i32, 77].as_ptr(), 0, 0), 0);
+            assert_eq!(weak_ptr_is_valid_impl(base, [-1i32, 77].as_ptr(), 0, 0), 0);
+            assert_eq!(weak_ptr_is_valid_impl(base, [0i32, 0].as_ptr(), 0, 0), 0);
         }
     }
 }
