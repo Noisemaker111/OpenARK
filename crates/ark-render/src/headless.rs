@@ -75,8 +75,30 @@ pub fn install() {
         Some(v) => unsafe { *((base + v as usize) as *mut u32) = 0x10de },
         None => crate::log("headless: GRHIVendorId missing; the renderer will assert"),
     }
+    // What the FD3D11DynamicRHI constructor sets: the engine then runs an RHI thread and
+    // parallel command translation as in a real run, so render-thread numbers match, and
+    // write-only buffer locks take the deferred path (the direct path's lock tracker
+    // asserts on a double lock in `RenderLandscapeInfo` that D3D11 never reaches).
+    for flag in ["?GRHISupportsRHIThread@@3_NA", "?GRHISupportsParallelRHIExecute@@3_NA"] {
+        match s.rva(flag) {
+            Some(v) => unsafe { *((base + v as usize) as *mut u8) = 1 },
+            None => crate::log(&format!("headless: {flag} missing")),
+        }
+    }
     crate::hooks::install(d, c);
     guard_worldless_draw(s, base);
+    // TrueSky (the sky and clouds) renders in its own D3D11 DLL from the native texture
+    // pointers of the engine's render targets, which the null renderer doesn't have. Its
+    // per-frame calls return at once, so headless numbers leave out the sky's own cost.
+    for name in [
+        "?RenderFrame@FTrueSkyPlugin@@QEAAXAEAVFPostOpaqueRenderParameters@@@Z",
+        "?RenderOverlays@FTrueSkyPlugin@@QEAAXAEAVFPostOpaqueRenderParameters@@@Z",
+    ] {
+        match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
+            Some(f) if writable(f, 1).is_some() => unsafe { f.write(0xc3) },
+            _ => crate::log(&format!("headless: could not skip {name}")),
+        }
+    }
     crate::log("headless: RHIInit now creates the null renderer; GPU untouched");
 }
 
