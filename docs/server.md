@@ -65,6 +65,14 @@ UGameEngine::Tick's call to UWorld::Tick: it times every tick, adds fake players
 (`TickStasisForCharacter(world, NULL, spot)`, what a real player's character calls every
 tick), and sets the idle switch and the busy tick rate live from a control file.
 
+The scripts (`bench.sh`, `tickrate.sh`, `fixes-ab.sh`, `same-game.sh`, `profile-linux.sh`,
+`offcpu.sh`) share `tools/bench/lib.sh`: fake player spots, writing the control file
+(`stats 1` with every bench setting; reset leaves it out, so a cluster that isn't being
+benched writes no per-second lines and its stats files stop growing), and waits that
+follow those per-second lines as the server writes them and end if the map stops. The
+VPS copy lives in `~/bench` on the admin login: copy `tools/bench` there after a change
+(`bench.sh setup` rebuilds the library; a map picks it up at its next restart).
+
 Per map, 30 fake players spread over the map: 5–22 ms of work per tick at the stock 30
 ticks/s, 20–60% of a core, worst ticks 0.4–0.7 s. Empty: stock 37–61% of a core, ours
 (idle mode) 5–8%. Six maps: 33 GB.

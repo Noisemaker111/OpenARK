@@ -11,7 +11,7 @@
 # input waits for the server), CPU, and memory with and without page merging (KSM).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-D=/srv/ark/bench
+. "$HERE/lib.sh"
 
 if [ "${1:-}" = setup ]; then
   gcc -O2 -fno-omit-frame-pointer -Wall -shared -fPIC -o /tmp/libarkbench.so "$HERE/arkbench.c"
@@ -26,34 +26,19 @@ fi
 
 maps=$(systemctl list-units 'ark-map@*' --state=active --plain --no-legend | sed -E 's/^ark-map@([^.]+)\.service.*/\1/')
 [ -n "$maps" ] || { echo "no map is running"; exit 1; }
-# Map units per degree of latitude/longitude, to spread fake players over each map's land.
-declare -A SCALE=([TheIsland]=8000 [Ragnarok]=13100 [Aberration_P]=8000 [Extinction]=6850 [Genesis]=10500 [Gen2]=14500)
-
-bench_map() {
-  local m=$1 pid; pid=$(systemctl show -p MainPID --value "ark-map@$m")
-  local ctl=$D/$m.ctl stats=$D/$m.stats scale=${SCALE[$m]:-8000}
-  [ -f "$stats" ] || { echo "$m: no stats file; run: bash bench/bench.sh setup"; return; }
-  set_ctl() { printf '%s\n' "$@" | sudo -u ark tee "$ctl" >/dev/null; }
-  spots() { awk -v n="$1" -v s="$scale" 'BEGIN { srand(7); for (i = 0; i < n; i++) printf "player %.0f %.0f 0\n", (20 + rand() * 60 - 50) * s, (20 + rand() * 60 - 50) * s }'; }
-  measure() { # label settle seconds
-    sleep "$2"
-    local t0 c0 c1; t0=$(date +%s); c0=$(awk '{print $14 + $15}' /proc/$pid/stat)
-    sleep "$3"
-    c1=$(awk '{print $14 + $15}' /proc/$pid/stat)
-    awk -v t0="$t0" -v l="$1" -v m="$m" -v cpu="$(( (c1 - c0) * 100 / $(getconf CLK_TCK) / $3 ))" '$1 > t0 {
-        n++; f += $2; w += $3 * $2; if ($4 > p) p = $4; g += $6 * $2 }
-      END { if (!n || !f) { printf "%-13s %-16s no ticks\n", m, l; exit }
-        printf "%-13s %-16s %6.1f %8.1f %8.1f %8.1f %5d%%\n", m, l, f / n, w / f / 1000, p / 1000, g / f / 1000, cpu }' "$stats"
-  }
-  set_ctl "idle 1";                       measure "empty, ours" 5 10
-  set_ctl "idle 0";                       measure "empty, stock" 5 10
-  for n in 2 10 30; do set_ctl "idle 0" "$(spots $n)"; measure "$n players" 20 15; done
-  # Back to how the panel started it.
-  set_ctl "idle $(tr '\0' ' ' < /proc/$pid/cmdline | grep -c nitradotest2)"
+bench_map() { measure_map "$1"; reset_ctl "$1"; }
+measure_map() {
+  local m=$1
+  [ -f "$D/$m.stats" ] || { echo "$m: no stats file; run: bash bench/bench.sh setup"; return; }
+  set_ctl "$m" "idle 1";                        settle "$m" 5 && row "$m" "$m: empty, ours" 10 || return
+  set_ctl "$m" "idle 0";                        settle "$m" 5 && row "$m" "$m: empty, stock" 10 || return
+  for n in 2 10 30; do
+    set_ctl "$m" "idle 0" "$(spots "$m" $n)"; settle "$m" 20 && row "$m" "$m: $n players" 15 || return
+  done
 }
 
 echo "$(date -u '+%F %H:%M UTC'), maps running: $(echo $maps | tr '\n' ' ')"
-printf '%-13s %-16s %6s %8s %8s %8s %6s\n' map setup frames/s "work ms" "p99 ms" "gap ms" CPU
+echo "$ROW_HEAD"
 for m in $maps; do bench_map "$m" > "/tmp/bench-$m.txt" & done
 wait
 for m in $maps; do cat "/tmp/bench-$m.txt"; done
