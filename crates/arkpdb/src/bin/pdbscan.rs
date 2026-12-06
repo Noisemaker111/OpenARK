@@ -1,13 +1,51 @@
 //! Reads ShooterGame.pdb and answers "what is linked into the exe, and where".
-//! `pdbscan <pdb> modules`          -> object files grouped by engine module
-//! `pdbscan <pdb> find <substring>` -> public symbols (RVA + name) containing it
+//! Run with no arguments for the list of commands.
 use arkpdb::types;
 use pdb::{FallibleIterator, PDB};
 use std::collections::BTreeMap;
 use std::fs::File;
 
+const USAGE: &str = "pdbscan <pdb> <command>
+  modules                          object files grouped by engine module
+  find <text>                      public symbols (RVA + name) containing the text
+  class <Name>                     a class's fields with offsets and sizes
+  enum <Name>                      an enum's values
+  vtable <exe> <vtable symbol>     each slot of a vtable and the method in it
+  disasm <exe> <symbol text> [n]   disassembly of up to n matching functions, calls and strings named
+  xref <exe> <text>                every function that uses a string containing the text
+  gen                              (build use) generated bindings";
+
+/// The text of a string literal at this RVA, UTF-16 or ANSI, if it looks like one.
+fn string_at(pe: &object::read::pe::PeFile64, base: u64, rva: u32) -> Option<String> {
+    use object::{Object, ObjectSection};
+    let sec = pe.sections().find(|s| {
+        let a = (s.address() - base) as u32;
+        rva >= a && rva < a + s.size() as u32
+    })?;
+    let d = sec.data().ok()?;
+    // Past the section's file data (zero-filled at load) there is no literal.
+    let b = d.get((rva - (sec.address() - base) as u32) as usize..)?;
+    let printable = |c: u32| (0x20..0x7f).contains(&c) || c == 9 || c == 10;
+    let wide: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).take(200).collect();
+    if wide.len() >= 3 && wide.iter().all(|&c| printable(c as u32)) {
+        return Some(format!("L\"{}\"", String::from_utf16_lossy(&wide)));
+    }
+    let narrow: Vec<u8> = b.iter().copied().take_while(|&c| c != 0).take(200).collect();
+    (narrow.len() >= 3 && narrow.iter().all(|&c| printable(c as u32))).then(|| format!("\"{}\"", String::from_utf8_lossy(&narrow)))
+}
+
 fn main() -> pdb::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() < 3 {
+        eprintln!("{USAGE}");
+        std::process::exit(2);
+    }
+    let need = |n: usize| {
+        if args.len() <= n {
+            eprintln!("{USAGE}");
+            std::process::exit(2);
+        }
+    };
     let mut pdb = PDB::open(File::open(&args[1])?)?;
     match args[2].as_str() {
         "modules" => {
@@ -30,6 +68,7 @@ fn main() -> pdb::Result<()> {
             }
         }
         "find" => {
+            need(3);
             let needle = &args[3];
             let map = pdb.address_map()?;
             let syms = pdb.global_symbols()?;
@@ -47,6 +86,7 @@ fn main() -> pdb::Result<()> {
         // `pdbscan <pdb> vtable <exe> <vtable-symbol>`: each slot of a vtable with the
         // method it points at, so the Rust side can be generated from the real layout.
         "vtable" => {
+            need(4);
             let exe = std::fs::read(&args[3]).expect("read exe");
             let pe = object::read::pe::PeFile64::parse(&*exe).expect("parse pe");
             use object::{Object, ObjectSection};
@@ -133,6 +173,7 @@ fn main() -> pdb::Result<()> {
         // function whose name contains the substring, with call and jump targets named, so
         // engine behaviour can be read from the shipped binary instead of guessed.
         "disasm" => {
+            need(4);
             use iced_x86::{Decoder, DecoderOptions, Formatter, Instruction, IntelFormatter};
             use object::{Object, ObjectSection};
             let exe = std::fs::read(&args[3]).expect("read exe");
@@ -186,7 +227,9 @@ fn main() -> pdb::Result<()> {
                     };
                     if let Some(t) = target {
                         let tr = t.wrapping_sub(base) as u32;
-                        if let Some(n) = funcs.get(&tr) {
+                        if let Some(text) = ins.is_ip_rel_memory_operand().then(|| string_at(&pe, base, tr)).flatten() {
+                            note = format!("  ; {text}");
+                        } else if let Some(n) = funcs.get(&tr) {
                             note = format!("  ; {}", pretty(n));
                         } else if ins.is_ip_rel_memory_operand() {
                             if let Some(ptr) = pe.sections().find_map(|s| {
@@ -210,7 +253,97 @@ fn main() -> pdb::Result<()> {
                 }
             }
         }
-        other => eprintln!("unknown command {other}"),
+        // `pdbscan <pdb> xref <exe> <text>`: every string literal containing the text, and
+        // each function whose code points at it, e.g. which function produces an error
+        // message the game showed.
+        "xref" => {
+            need(4);
+            use iced_x86::{Decoder, DecoderOptions, Instruction};
+            use object::{Object, ObjectSection, SectionKind};
+            let exe = std::fs::read(&args[3]).expect("read exe");
+            let pe = object::read::pe::PeFile64::parse(&*exe).expect("parse pe");
+            let base = pe.relative_address_base();
+            let needle = args[4].as_str();
+            let wide: Vec<u8> = needle.encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+            let mut targets: BTreeMap<u32, String> = BTreeMap::new();
+            for sec in pe.sections().filter(|s| s.kind() != SectionKind::Text) {
+                let Ok(d) = sec.data() else { continue };
+                let a = (sec.address() - base) as u32;
+                for pat in [needle.as_bytes(), &wide[..]] {
+                    let mut i = 0;
+                    while let Some(at) = d[i..].windows(pat.len()).position(|w| w == pat) {
+                        let hit = i + at;
+                        // Back to the start of the literal, in the same width.
+                        let wide_pat = pat.len() == wide.len() && pat.as_ptr() == wide.as_ptr();
+                        let text = |c: u8| (0x20..0x7f).contains(&c) || c == 9 || c == 10;
+                        let mut start = hit;
+                        if wide_pat {
+                            while start >= 2 && text(d[start - 2]) && d[start - 1] == 0 {
+                                start -= 2;
+                            }
+                        } else {
+                            while start >= 1 && text(d[start - 1]) {
+                                start -= 1;
+                            }
+                        }
+                        let rva = a + start as u32;
+                        if let Some(text) = string_at(&pe, base, rva) {
+                            targets.insert(rva, text);
+                        }
+                        i = hit + pat.len();
+                    }
+                }
+            }
+            if targets.is_empty() {
+                println!("no string contains {needle:?}");
+                return Ok(());
+            }
+            let map = pdb.address_map()?;
+            let mut publics: Vec<(u32, String)> = Vec::new();
+            let syms = pdb.global_symbols()?;
+            let mut it = syms.iter();
+            while let Some(s) = it.next()? {
+                if let Ok(pdb::SymbolData::Public(p)) = s.parse() {
+                    if let Some(r) = p.offset.to_rva(&map) {
+                        publics.push((r.0, p.name.to_string().to_string()));
+                    }
+                }
+            }
+            publics.sort_unstable();
+            let owner = |rva: u32| {
+                let i = publics.partition_point(|(r, _)| *r <= rva);
+                i.checked_sub(1).map(|i| {
+                    let (r, n) = &publics[i];
+                    let n = msvc_demangler::demangle(n, msvc_demangler::DemangleFlags::NAME_ONLY).unwrap_or_else(|_| n.clone());
+                    format!("{n}+{:#x}", rva - r)
+                }).unwrap_or_default()
+            };
+            let mut found: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+            for sec in pe.sections().filter(|s| s.kind() == SectionKind::Text) {
+                let d = sec.data().expect("section");
+                let mut dec = Decoder::with_ip(64, d, sec.address(), DecoderOptions::NONE);
+                let mut ins = Instruction::default();
+                while dec.can_decode() {
+                    dec.decode_out(&mut ins);
+                    if ins.is_ip_rel_memory_operand() {
+                        let t = ins.ip_rel_memory_address().wrapping_sub(base) as u32;
+                        if targets.contains_key(&t) {
+                            found.entry(t).or_default().push(ins.ip().wrapping_sub(base) as u32);
+                        }
+                    }
+                }
+            }
+            for (rva, text) in &targets {
+                println!("{rva:08x} {text}");
+                for at in found.get(rva).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    println!("  {at:08x} {}", owner(*at));
+                }
+            }
+        }
+        other => {
+            eprintln!("unknown command {other}\n{USAGE}");
+            std::process::exit(2);
+        }
     }
     Ok(())
 }
