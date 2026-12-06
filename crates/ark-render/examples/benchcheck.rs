@@ -188,6 +188,11 @@ fn main() {
                 rhi_init::find_null_branch(&code, rhi_init, at("?GIsConsoleServer@@3_NA")?, at("?InitNullRHI@@YAXXZ")?)
             })();
             check(branch.is_some(), format!("{stem}: headless RHIInit null-renderer branch at {branch:x?}"));
+            let flag = (|| {
+                let code = img.bytes_at("?InitNullRHI@@YAXXZ", 0x200)?;
+                rhi_init::find_null_flag_store(&code, at("?InitNullRHI@@YAXXZ")?, at("?GUsingNullRHI@@3_NA")?)
+            })();
+            check(flag.is_some(), format!("{stem}: headless InitNullRHI GUsingNullRHI store at {flag:x?}"));
             // Where each null table ends. FDynamicRHI's is cut where the command-context
             // table starts (as `headless::install` does), and must not be longer than the
             // generated wrappers; the command-context one is followed by another class's

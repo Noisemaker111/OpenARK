@@ -7,7 +7,10 @@
 //! the frame rate on the CPU side; the GPU side needs a real run.
 //!
 //! The client's own `-nullrhi` is not read by `RHIInit` (only by the automation test
-//! list), hence the patch.
+//! list), hence the patch. `InitNullRHI` also sets `GUsingNullRHI`, which makes every
+//! world's scene an empty stub and caps the client at 8 ticks a second; the patch keeps
+//! it 0, so the real scene renderer runs and only the GPU calls go nowhere. Texture
+//! streaming stays off (`GRHISupportsTextureStreaming`), as the null renderer has none.
 use crate::rhi;
 use crate::rhi_table::Swapped;
 use core::ffi::c_void;
@@ -49,12 +52,22 @@ pub fn install() {
         crate::log("headless: null RHI tables not writable");
         return;
     };
-    let je = (base + je as usize) as *mut u8;
-    if writable(je, 2).is_none() {
+    let Some(flag) = s.rva("?GUsingNullRHI@@3_NA").and_then(|f| {
+        let code = unsafe { std::slice::from_raw_parts((base + init_null as usize) as *const u8, 0x200) };
+        crate::rhi_init::find_null_flag_store(code, init_null, f)
+    }) else {
+        crate::log("headless: InitNullRHI does not set GUsingNullRHI where expected; running normally");
+        return;
+    };
+    let (je, flag) = ((base + je as usize) as *mut u8, (base + flag as usize) as *mut u8);
+    if writable(je, 2).is_none() || writable(flag, 1).is_none() {
         crate::log("headless: RHIInit not writable");
         return;
     }
-    unsafe { je.cast::<[u8; 2]>().write([0x90, 0x90]) };
+    unsafe {
+        je.cast::<[u8; 2]>().write([0x90, 0x90]);
+        flag.write(0);
+    }
     crate::hooks::install(d, c);
     guard_worldless_draw(s, base);
     crate::log("headless: RHIInit now creates the null renderer; GPU untouched");
