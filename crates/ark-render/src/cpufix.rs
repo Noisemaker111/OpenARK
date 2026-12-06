@@ -268,7 +268,9 @@ const WIDE_SLOTS: usize = 1 << 16; // 64K slots = 512 KB
 static FNAME_GETNAMES_ADDR: AtomicUsize = AtomicUsize::new(0);
 /// Per detour: calls, and calls that fell back to the game's original code. A detour
 /// that mostly falls back costs its own overhead on top of the original.
-pub static COUNTS: [[AtomicU64; 2]; 4] = [const { [const { AtomicU64::new(0) }; 2] }; 4];
+/// The third column counts fallbacks the replacement should have answered itself (for
+/// FName: the name was already in the table before the call).
+pub static COUNTS: [[AtomicU64; 3]; 4] = [const { [const { AtomicU64::new(0) }; 3] }; 4];
 const C_FNAME_ANSI: usize = 0;
 const C_FNAME_WIDE: usize = 1;
 const C_FIND_FUNC: usize = 2;
@@ -538,9 +540,18 @@ unsafe extern "system" fn fname_find_or_add_ansi(
         }
     }
     count(C_FNAME_ANSI, true);
+    let before = ANSI_INDEX.get().map_or(0, |i| i.synced.load(Ordering::Relaxed));
     let orig: unsafe extern "system" fn(*const u8, i32, i32, *mut i32) -> bool =
         unsafe { core::mem::transmute(FNAME_ANSI_ORIG.load(Ordering::Relaxed)) };
-    unsafe { orig(name, find_type, name_case, out_idx) }
+    let r = unsafe { orig(name, find_type, name_case, out_idx) };
+    if r && !out_idx.is_null() && unsafe { *out_idx } < before {
+        let n = COUNTS[C_FNAME_ANSI][2].fetch_add(1, Ordering::Relaxed);
+        if n < 8 {
+            let text = unsafe { std::ffi::CStr::from_ptr(name as *const _) }.to_string_lossy();
+            crate::log(&format!("cpufix: FName ANSI index missed existing {text:?} (index {}, synced {before}, find {find_type})", unsafe { *out_idx }));
+        }
+    }
+    r
 }
 
 unsafe extern "system" fn fname_find_or_add_wide(
@@ -1035,8 +1046,9 @@ pub fn report() -> String {
     for (i, name) in COUNT_NAMES.iter().enumerate() {
         let calls = COUNTS[i][0].swap(0, Ordering::Relaxed);
         let back = COUNTS[i][1].swap(0, Ordering::Relaxed);
+        let missed = COUNTS[i][2].swap(0, Ordering::Relaxed);
         if calls > 0 {
-            out += &format!("{name}: {calls} calls, {back} ({:.0}%) ran the original\n", back as f64 * 100.0 / calls as f64);
+            out += &format!("{name}: {calls} calls, {back} ({:.0}%) ran the original, {missed} of them for an answer we had\n", back as f64 * 100.0 / calls as f64);
         }
     }
     out

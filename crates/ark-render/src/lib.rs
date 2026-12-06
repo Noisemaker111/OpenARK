@@ -51,8 +51,10 @@ pub(crate) fn exe_dir() -> PathBuf {
     PathBuf::from(String::from_utf16_lossy(&buf[..n as usize])).parent().unwrap().to_path_buf()
 }
 
+/// Each exe logs to its own file: a client and a local server can run from one folder.
 pub(crate) fn log(line: &str) {
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(exe_dir().join("ark-render.log")) {
+    let name = if exe() == Some(Exe::Server) { "ark-render-server.log" } else { "ark-render.log" };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(exe_dir().join(name)) {
         let _ = writeln!(f, "{line}");
     }
 }

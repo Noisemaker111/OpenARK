@@ -32,16 +32,23 @@ type RequestExit = unsafe extern "system" fn(bool);
 /// character it wakes the world around the location. The FVector arrives by pointer.
 type TickStasis = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut [f32; 3]);
 type StaticClass = unsafe extern "system" fn() -> *mut c_void;
-/// `AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation(bed id, spawn
-/// region)`: what the character creation screen's Spawn button runs on the (listen)
-/// server. Bed 0 is none; it saves the default character and restarts the player.
+/// `AShooterPlayerController::ServerRequestRespawnAtPoint(bed id, spawn region)`: the
+/// character creation screen's Spawn button. The RPC stub, so it runs on the server
+/// whether that is this process (listen) or a server the client joined. Bed -1 is none.
 type RespawnAtPoint = unsafe extern "system" fn(*mut c_void, i32, i32);
-/// `AShooterPlayerState::ServerRequestCreateNewPlayer_Implementation(config)`: what
-/// character creation's confirm runs on the server; it makes the player data that
+/// `AShooterPlayerState::ServerRequestCreateNewPlayer(config)`: character creation's
+/// confirm (the RPC stub, as above); on the server it makes the player data that
 /// `PlayerCanRestart` requires. The by-value struct arrives by pointer and the callee
 /// destroys it, so its name is allocated with the engine's own `FMemory::Malloc`.
 type CreateNewPlayer = unsafe extern "system" fn(*mut c_void, *mut CharacterConfig);
 type Malloc = unsafe extern "system" fn(usize, u32) -> *mut c_void;
+/// `AActor::GetNetMode`, and its value for a client joined to a server.
+type GetNetMode = unsafe extern "system" fn(*mut c_void) -> i32;
+/// `UWorld::GetMapName`, returning the FString through a hidden pointer.
+type GetMapName = unsafe extern "system" fn(*mut c_void, *mut FString) -> *mut FString;
+const NM_CLIENT: i32 = 3;
+pub const SYM_RESPAWN: &str = "?ServerRequestRespawnAtPoint@AShooterPlayerController@@QEAAXHH@Z";
+pub const SYM_CREATE_PLAYER: &str = "?ServerRequestCreateNewPlayer@AShooterPlayerState@@QEAAXUFPrimalPlayerCharacterConfigStructReplicated@@@Z";
 
 /// Room for `FPrimalPlayerCharacterConfigStructReplicated` (184 bytes in the client
 /// PDB): the name set at the offset the PDB gives, the rest (colors, bone sliders,
@@ -84,6 +91,8 @@ struct Engine {
     get_all: Option<GetAllActorsOfClass>,
     respawn: Option<RespawnAtPoint>,
     create_player: Option<CreateNewPlayer>,
+    net_mode: Option<GetNetMode>,
+    map_name: Option<GetMapName>,
     malloc: Option<Malloc>,
 }
 
@@ -203,7 +212,44 @@ struct Run {
     sampler: Option<(Sampler, Vec<&'static str>)>,
     /// When `spawn` last pressed Spawn; pressed again if no pawn appears within 10 s.
     spawn_pressed: Option<Instant>,
+    join_sent: Option<Instant>,
+    /// What the game is showing, as last logged; a change is progress.
+    shown: Option<Shown>,
+    /// The last progress (a step done or a change in `shown`) and the engine tick then.
+    progress: (Instant, u64),
+    ticks: u64,
 }
+
+/// What the game is showing, in the terms a step waits on.
+#[derive(Clone, PartialEq)]
+struct Shown {
+    world: usize,
+    map: String,
+    mode: Option<i32>,
+    loading: bool,
+    controller: bool,
+    pawn: bool,
+}
+
+impl std::fmt::Display for Shown {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let mode = match self.mode {
+            Some(0) => "standalone (main menu or single player)",
+            Some(1) => "dedicated server",
+            Some(2) => "hosting (listen server)",
+            Some(3) => "joined to a server",
+            _ => "no player",
+        };
+        let map = if self.map.is_empty() { "no map" } else { &self.map };
+        write!(f, "{map}, {mode}{}{}", if self.loading { ", loading" } else { "" }, if self.pawn { ", in a body" } else if self.controller { ", no body" } else { "" })
+    }
+}
+
+/// A step that has waited this long, through this many engine ticks, with nothing
+/// changing in what the game shows has stopped making progress. Ticks as well as time:
+/// a map load blocks the game thread, and that time is not a stall.
+const STALL_SECS: u64 = 120;
+const STALL_TICKS: u64 = 600;
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
@@ -214,6 +260,67 @@ static RECORDING: AtomicU64 = AtomicU64::new(0);
 
 pub fn requested() -> bool {
     crate::has_switch("-arkbench")
+}
+
+/// Points every entry equal to `original` in the engine's tables at `replacement`.
+/// Slots are found by address, not taken from the build: the client's and the server's
+/// tables are laid out apart.
+fn patch_engine_vtables(at: &dyn Fn(&str) -> Option<usize>, original: usize, replacement: usize) -> usize {
+    use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
+    let mut patched = 0;
+    for vt in ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"].into_iter().filter_map(at) {
+        let Some(i) = (0..512).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == original) else { continue };
+        let entry = (vt + i * 8) as *mut usize;
+        let mut old = 0;
+        if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
+            unsafe { *entry = replacement };
+            patched += 1;
+        }
+    }
+    patched
+}
+
+/// The engine's own reports that a connection or a map change failed (what the game
+/// shows as "Connection lost", "Failed to join", ...). The bench stops on the first one
+/// with the game's reason, instead of waiting on a step that can no longer happen.
+type NetworkFailure = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, i32, *const FString);
+type TravelFailure = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, *const FString);
+static NETWORK_FAILURE: OnceLock<NetworkFailure> = OnceLock::new();
+static TRAVEL_FAILURE: OnceLock<TravelFailure> = OnceLock::new();
+static FAILURE: Mutex<Option<String>> = Mutex::new(None);
+const NETWORK_FAILURES: [&str; 14] = [
+    "NetDriverAlreadyExists", "NetDriverCreateFailure", "NetDriverListenFailure", "ConnectionLost", "ConnectionTimeout", "FailureReceived",
+    "BuildIdMismatch", "OutdatedClient", "OutdatedServer", "PendingConnectionFailure", "TotalConversionIDMismatch", "ModMisMatch",
+    "ModDLCNotInstalled", "PGTerrainMismatch",
+];
+const TRAVEL_FAILURES: [&str; 12] = [
+    "NoLevel", "LoadMapFailure", "InvalidURL", "PackageMissing", "PackageVersion", "NoDownload", "TravelFailure", "CheatCommands",
+    "PendingNetGameCreateFailure", "CloudSaveFailure", "ServerTravelFailure", "ClientTravelFailure",
+];
+
+fn fstring(s: *const FString) -> String {
+    if s.is_null() || unsafe { (*s).data.is_null() } {
+        return String::new();
+    }
+    let n = unsafe { ((*s).num - 1).max(0) } as usize;
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts((*s).data, n) })
+}
+
+fn report_failure(what: String) {
+    crate::log(&format!("bench: the game reports {what}"));
+    FAILURE.lock().unwrap().get_or_insert(what);
+}
+
+unsafe extern "system" fn on_network_failure(this: *mut c_void, world: *mut c_void, driver: *mut c_void, kind: i32, error: *const FString) {
+    let name = NETWORK_FAILURES.get(kind as usize).copied().unwrap_or("network failure");
+    report_failure(format!("{name}: {}", fstring(error)));
+    unsafe { NETWORK_FAILURE.get().expect("set before patching")(this, world, driver, kind, error) };
+}
+
+unsafe extern "system" fn on_travel_failure(this: *mut c_void, world: *mut c_void, kind: i32, error: *const FString) {
+    let name = TRAVEL_FAILURES.get(kind as usize).copied().unwrap_or("travel failure");
+    report_failure(format!("{name}: {}", fstring(error)));
+    unsafe { TRAVEL_FAILURE.get().expect("set before patching")(this, world, kind, error) };
 }
 
 pub fn install() {
@@ -244,22 +351,23 @@ pub fn install() {
         return;
     };
     // The engine object is a UShooterEngine or a plain UGameEngine, and both inherit
-    // this Tick. The slot is found in each table rather than taken from the build, so
-    // the same DLL fits the client and the server, whose tables are laid out apart.
-    let mut patched = 0;
-    for vt in ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"].into_iter().filter_map(|n| at(n)) {
-        let Some(i) = (0..512).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == tick) else { continue };
-        let entry = (vt + i * 8) as *mut usize;
-        use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
-        let mut old = 0;
-        if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
-            unsafe { *entry = engine_tick as Tick as usize };
-            patched += 1;
-        }
-    }
-    if patched == 0 {
+    // this Tick.
+    if patch_engine_vtables(&at, tick, engine_tick as Tick as usize) == 0 {
         crate::log("bench: no engine vtable holds UGameEngine::Tick");
         return;
+    }
+    let net = at("?HandleNetworkFailure@UShooterEngine@@UEAAXPEAVUWorld@@PEAVUNetDriver@@W4Type@ENetworkFailure@@AEBVFString@@@Z")
+        .or_else(|| at("?HandleNetworkFailure@UEngine@@UEAAXPEAVUWorld@@PEAVUNetDriver@@W4Type@ENetworkFailure@@AEBVFString@@@Z"));
+    let travel = at("?HandleTravelFailure@UEngine@@UEAAXPEAVUWorld@@W4Type@ETravelFailure@@AEBVFString@@@Z");
+    let hooked = net.is_some_and(|f| {
+        NETWORK_FAILURE.get_or_init(|| unsafe { std::mem::transmute::<usize, NetworkFailure>(f) });
+        patch_engine_vtables(&at, f, on_network_failure as NetworkFailure as usize) > 0
+    }) && travel.is_some_and(|f| {
+        TRAVEL_FAILURE.get_or_init(|| unsafe { std::mem::transmute::<usize, TravelFailure>(f) });
+        patch_engine_vtables(&at, f, on_travel_failure as TravelFailure as usize) > 0
+    });
+    if !hooked {
+        crate::log("bench: the engine's connection and travel failure handlers weren't found; failures will show only as a stuck step");
     }
     let rcon = rcon::from_command_line(&crate::command_line());
     if exe == Exe::Server && rcon.is_none() {
@@ -281,11 +389,13 @@ pub fn install() {
                 dino_class: at("?StaticClass@APrimalDinoCharacter@@SAPEAVUClass@@XZ").map(|a| std::mem::transmute::<usize, StaticClass>(a)),
                 get_all: at("?GetAllActorsOfClass@UGameplayStatics@@SAXPEAVUObject@@V?$TSubclassOf@VAActor@@@@AEAV?$TArray@PEAVAActor@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z")
                     .map(|a| std::mem::transmute::<usize, GetAllActorsOfClass>(a)),
-                respawn: at("?ServerRequestRespawnAtPoint_Implementation@AShooterPlayerController@@UEAAXHH@Z")
+                respawn: at(SYM_RESPAWN)
                     .map(|a| std::mem::transmute::<usize, RespawnAtPoint>(a)),
-                create_player: at("?ServerRequestCreateNewPlayer_Implementation@AShooterPlayerState@@UEAAXUFPrimalPlayerCharacterConfigStructReplicated@@@Z")
+                create_player: at(SYM_CREATE_PLAYER)
                     .map(|a| std::mem::transmute::<usize, CreateNewPlayer>(a)),
                 malloc: at("?Malloc@FMemory@@SAPEAX_KI@Z").map(|a| std::mem::transmute::<usize, Malloc>(a)),
+                net_mode: at("?GetNetMode@AActor@@QEBA?AW4ENetMode@@XZ").map(|a| std::mem::transmute::<usize, GetNetMode>(a)),
+                map_name: at("?GetMapName@UWorld@@QEBA?BVFString@@XZ").map(|a| std::mem::transmute::<usize, GetMapName>(a)),
             })
             .ok();
     }
@@ -299,6 +409,10 @@ pub fn install() {
         pending: None,
         sampler: None,
         spawn_pressed: None,
+        join_sent: None,
+        shown: None,
+        progress: (Instant::now(), 0),
+        ticks: 0,
     });
 }
 
@@ -372,8 +486,57 @@ fn hot_functions(names: &[&str], counts: &[Counts]) -> String {
                 out += &format!("{:5.1}%  {}\n", share(n), function_name(rva));
             }
         }
+        out += &format!("\n{name}, where the time goes (each function's share, then what it calls directly):\n");
+        call_tree(&mut out, c, &share);
     }
     out
+}
+
+/// The call tree from the thread's root down, each function's children sorted by time,
+/// cut where a branch falls under 1% of the thread. A function seen higher up is not
+/// expanded again.
+fn call_tree(out: &mut String, c: &Counts, share: &dyn Fn(u64) -> f64) {
+    let min = c.samples / 100;
+    let mut children: std::collections::HashMap<u32, Vec<(u32, u64)>> = Default::default();
+    let mut called = std::collections::HashSet::new();
+    for (&(caller, callee), &n) in &c.calls {
+        if n > min {
+            children.entry(caller).or_default().push((callee, n));
+        }
+        called.insert(callee);
+    }
+    for v in children.values_mut() {
+        v.sort_by(|a, b| b.1.cmp(&a.1));
+    }
+    let mut roots: Vec<(u32, u64)> = c.inclusive.iter().filter(|(f, n)| !called.contains(f) && **n > min).map(|(f, n)| (*f, *n)).collect();
+    roots.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut expanded = std::collections::HashSet::new();
+    let mut stack: Vec<(u32, u64, usize)> = roots.into_iter().rev().map(|(f, n)| (f, n, 0)).collect();
+    while let Some((f, n, depth)) = stack.pop() {
+        // Pass-through frames (one child holding nearly all the time) add depth but no
+        // information; show them on one line.
+        let mut line = function_name(f);
+        let mut f = f;
+        while let Some(&[(only, _)]) = children.get(&f).map(|v| v.as_slice()).filter(|v| v.len() == 1 && v[0].1 * 100 >= n * 98) {
+            if expanded.contains(&only) || !expanded.insert(f) {
+                break;
+            }
+            line += &format!(" > {}", function_name(only));
+            f = only;
+        }
+        *out += &format!("{:5.1}%  {}{line}\n", share(n), "  ".repeat(depth));
+        if !expanded.insert(f) {
+            continue;
+        }
+        if depth >= 40 {
+            continue;
+        }
+        if let Some(kids) = children.get(&f) {
+            for &(k, m) in kids.iter().rev() {
+                stack.push((k, m, depth + 1));
+            }
+        }
+    }
 }
 
 /// User + kernel CPU time of the whole process, in 100 ns units.
@@ -481,6 +644,8 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
         ("rt_cpu_ms", format!("{:.2}", per_tick_ms[1])),
         ("cpu_fps", format!("{:.0}", 1000.0 / per_tick_ms[0].max(per_tick_ms[1]).max(1e-3))),
         ("headless", crate::headless::requested().to_string()),
+        // `false` on a client that joined a server: it ran none of the server's game.
+        ("hosting", (e.exe == Exe::Server || hosting()).to_string()),
         ("viewers", VIEWERS.lock().unwrap().len().to_string()),
         ("creatures", creature_locations(e).len().to_string()),
     ];
@@ -511,6 +676,17 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
 }
 
 fn controller(e: &Engine) -> Option<*mut c_void> {
+    let pc = any_controller(e)?;
+    // A client joining a server first stands in the main menu's world with a controller
+    // of its own; the script's player is the one in the joined game.
+    if !hosting() && e.net_mode.is_some_and(|f| unsafe { f(pc) } != NM_CLIENT) {
+        return None;
+    }
+    Some(pc)
+}
+
+/// The local player's controller in whatever world is loaded, the main menu's included.
+fn any_controller(e: &Engine) -> Option<*mut c_void> {
     let world = unsafe { *(e.world as *const *mut c_void) };
     if world.is_null() {
         return None;
@@ -542,12 +718,33 @@ fn console(e: &Engine, pc: *mut c_void, cmd: &str) -> String {
     out
 }
 
+/// A step as logged: passwords (`Password=...`, `EnableCheats ...`) hidden; the logs
+/// are copied into the results.
+fn redact(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = ["Password=", "EnableCheats "].iter().filter_map(|k| rest.find(k).map(|i| i + k.len())).min() {
+        out += &rest[..i];
+        out += "***";
+        rest = &rest[i..];
+        rest = &rest[rest.find(|c: char| c == '?' || c == '"' || c.is_whitespace()).unwrap_or(rest.len())..];
+    }
+    out + rest
+}
+
+/// Whether this client hosts the game (`<map>?listen`) rather than joining a server.
+fn hosting() -> bool {
+    crate::command_line().to_ascii_lowercase().contains("?listen")
+}
+
 /// A fresh save has no player data, and without it `PlayerCanRestart` refuses every
-/// spawn: confirm character creation first, as the creation screen does.
-fn create_player_if_missing(e: &Engine, pc: *mut c_void) {
+/// spawn: confirm character creation first, as the creation screen does. A client that
+/// joined a server never sees the server's player data, so it confirms on the first
+/// press only.
+fn create_player_if_missing(e: &Engine, pc: *mut c_void, first: bool) {
     let (Some(f), Some(create), Some(malloc)) = (fields(), e.create_player, e.malloc) else { return };
     let ps = unsafe { *((pc as *const u8).add(f.player_state) as *const *mut u8) };
-    if ps.is_null() || !unsafe { *(ps.add(f.my_player_data) as *const *const c_void) }.is_null() {
+    if ps.is_null() || !unsafe { *(ps.add(f.my_player_data) as *const *const c_void) }.is_null() || (!first && !hosting()) {
         return;
     }
     static NAME_AT: OnceLock<Option<usize>> = OnceLock::new();
@@ -573,9 +770,70 @@ fn create_player_if_missing(e: &Engine, pc: *mut c_void) {
 }
 
 /// Runs every step that is due this tick; stops at the first that has to wait.
+/// What the game shows now. The map name is only read when the world changes.
+fn observe(e: &Engine, before: Option<&Shown>) -> Shown {
+    let world = unsafe { *(e.world as *const *mut c_void) } as usize;
+    let map = match (before, e.map_name) {
+        (Some(b), _) if b.world == world => b.map.clone(),
+        (_, Some(f)) if world != 0 => {
+            let mut ret = FString { data: std::ptr::null_mut(), num: 0, max: 0 };
+            unsafe { f(world as *mut c_void, &mut ret) };
+            let name = fstring(&ret);
+            if !ret.data.is_null() {
+                unsafe { (e.free)(ret.data as *mut c_void) };
+            }
+            name
+        }
+        _ => String::new(),
+    };
+    let pc = if e.exe == Exe::Client { any_controller(e) } else { None };
+    Shown {
+        world,
+        map,
+        mode: pc.and_then(|pc| e.net_mode.map(|f| unsafe { f(pc) })),
+        loading: unsafe { *(e.async_loading as *const bool) },
+        controller: pc.is_some(),
+        pawn: pc.is_some_and(pawn),
+    }
+}
+
+/// Ends the run: the reason goes to the log and the results (run.ps1 prints it and
+/// fails), and the game closes.
+fn fail(e: &Engine, r: &mut Run, why: &str) {
+    use std::io::Write;
+    crate::log(&format!("bench: FAILED: {why}"));
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
+        let _ = writeln!(f, "failed {}", redact(why));
+    }
+    r.next = r.steps.len();
+    unsafe { (e.exit)(false) };
+}
+
+/// A step that only passes time; it can't stall.
+fn timed(s: &Step) -> bool {
+    matches!(s, Step::Wait(_) | Step::Begin(_) | Step::End | Step::Quit)
+}
+
 fn step(e: &Engine, r: &mut Run) {
     if r.sampler.is_none() {
         r.sampler = start_sampler();
+    }
+    r.ticks += 1;
+    let now = observe(e, r.shown.as_ref());
+    if r.shown.as_ref() != Some(&now) {
+        // Loading flickers within a load; the rest is what a step waits on.
+        if r.shown.as_ref().is_none_or(|b| Shown { loading: now.loading, ..b.clone() } != now) {
+            crate::log(&format!("bench: the game shows {now}"));
+        }
+        r.shown = Some(now);
+        r.progress = (Instant::now(), r.ticks);
+    }
+    if r.next < r.steps.len() {
+        if let Some(why) = FAILURE.lock().unwrap().take() {
+            let at = redact(&format!("{:?}", r.steps[r.next]));
+            fail(e, r, &format!("the game reports {why} (at step {}: {at})", r.next + 1));
+            return;
+        }
     }
     while let Some(s) = r.steps.get(r.next).cloned() {
         let elapsed = r.since.elapsed().as_secs_f64();
@@ -594,7 +852,7 @@ fn step(e: &Engine, r: &mut Run) {
                     (Some(pc), _) if pawn(pc) => true,
                     (Some(pc), Some(respawn)) => {
                         if r.spawn_pressed.is_none_or(|t| t.elapsed().as_secs() >= 10) {
-                            create_player_if_missing(e, pc);
+                            create_player_if_missing(e, pc, r.spawn_pressed.is_none());
                             crate::log("bench: no character; pressing Spawn (default character, region 0)");
                             unsafe { respawn(pc, -1, 0) };
                             r.spawn_pressed = Some(Instant::now());
@@ -607,11 +865,29 @@ fn step(e: &Engine, r: &mut Run) {
                     }
                     (None, _) => false,
                 },
+                Step::Join(address) => match (pc, any_controller(e)) {
+                    (Some(_), _) => true,
+                    (None, Some(menu)) => {
+                        // Again only from a world that is not connecting or loading: a
+                        // second `open` would cancel a join in progress.
+                        let mode = e.net_mode.map(|f| unsafe { f(menu) });
+                        let loading = unsafe { *(e.async_loading as *const bool) };
+                        if r.join_sent.is_none_or(|t| t.elapsed().as_secs() >= 30 && mode == Some(0) && !loading) {
+                            let shown = address.split('?').next().unwrap_or("");
+                            crate::log(&format!("bench: joining {shown} (net mode {mode:?})"));
+                            let out = console(e, menu, &format!("open {address}"));
+                            crate::log(&format!("bench: open -> {}", if out.is_empty() { "(no output)" } else { &out }));
+                            r.join_sent = Some(Instant::now());
+                        }
+                        false
+                    }
+                    (None, None) => false,
+                },
                 Step::Wait(secs) => elapsed >= *secs,
                 Step::Cmd(c) if e.exe == Exe::Client => match pc {
                     Some(pc) => {
                         let out = console(e, pc, c);
-                        crate::log(&format!("bench: `{c}` -> {}", if out.is_empty() { "(no output)" } else { &out }));
+                        crate::log(&format!("bench: `{}` -> {}", redact(c), if out.is_empty() { "(no output)" } else { &out }));
                         true
                     }
                     None => false,
@@ -692,14 +968,32 @@ fn step(e: &Engine, r: &mut Run) {
         };
         if !done {
             if !r.waiting_logged {
-                crate::log(&format!("bench: waiting on step {}: {s:?}", r.next + 1));
+                crate::log(&format!("bench: waiting on step {}: {}", r.next + 1, redact(&format!("{s:?}"))));
                 r.waiting_logged = true;
+            }
+            let (since, at_tick) = r.progress;
+            if !timed(&s) && since.elapsed().as_secs() >= STALL_SECS && r.ticks - at_tick >= STALL_TICKS {
+                let shows = r.shown.as_ref().map(|s| s.to_string()).unwrap_or_default();
+                let why = format!("step {} ({}) made no progress for {} s; the game shows {shows}", r.next + 1, redact(&format!("{s:?}")), since.elapsed().as_secs());
+                fail(e, r, &why);
             }
             return;
         }
+        r.progress = (Instant::now(), r.ticks);
         r.next += 1;
         r.since = Instant::now();
         r.waiting_logged = false;
         r.pending = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn redact_hides_passwords() {
+        assert_eq!(super::redact(r#"Join("127.0.0.1:7777?Password=abc1")"#), r#"Join("127.0.0.1:7777?Password=***")"#);
+        assert_eq!(super::redact("EnableCheats xyz"), "EnableCheats ***");
+        assert_eq!(super::redact("a?ServerPassword=p?ServerAdminPassword=q?RCON=1"), "a?ServerPassword=***?ServerAdminPassword=***?RCON=1");
+        assert_eq!(super::redact("cheat God"), "cheat God");
     }
 }
