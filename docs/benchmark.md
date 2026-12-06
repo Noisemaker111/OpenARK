@@ -6,7 +6,9 @@ A benchmark run is one command and needs nobody at the keyboard:
 tools\bench\run.ps1 <script> [-Renderer both|d3d11|vulkan] [-Server] [-Extra "<switches>"] [-Map TheIsland]
 ```
 
-`run.ps1` refuses to start while another game or ARK is running (`-Force` overrides),
+`run.ps1` refuses to start while another game or ARK is running, or while the PC's
+compute picker (`~/4thwall/tools/compute.mjs pick local-gpu`) reports another session's
+GPU job (`-Force` overrides),
 builds the DLL (`-NoBuild` skips), copies it and the script (`tools/bench/<script>.txt`,
 or any path) next to the exe as `d3d11.dll` and `ark-bench.txt`, and starts:
 
@@ -21,9 +23,10 @@ script are removed from the game folder, and a table of results is printed.
 
 `-Renderer headless` runs the client on Unreal's own null renderer (`-arkheadless`, see
 `src/headless.rs`): the whole game, animation and every draw the renderer issues still
-run, but no GPU call reaches a GPU, and the game runs at idle priority. Use it whenever
-the GPU is busy (local model work) to measure game-thread and render-thread changes;
-its `cpu_fps` is the frame rate the CPU allows. GPU time and driver cost per draw still
+run, but no GPU call reaches a GPU, and the game runs at idle priority. It still waits
+for a free GPU like any run (other sessions' GPU guards see ARK's window and the Steam
+overlay), but its numbers carry no GPU or driver noise, so game-thread and
+render-thread changes show cleanly; its `cpu_fps` is the frame rate the CPU allows. GPU time and driver cost per draw still
 need a real D3D11 or Vulkan run.
 
 The client's first run on a fresh install stops at character creation (`waiting on step

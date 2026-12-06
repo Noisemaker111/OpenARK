@@ -41,7 +41,7 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
   | Converted shader format | `enginecheck` (the exe's own reader functions take it back) |
   | Benchmark hooks, slots, scripts | `benchcheck` (both exes, offline) |
   | Sampler | `samplercheck` |
-  | Anything about speed | a `run.ps1` result in game, before and after (client CPU changes: `-Renderer headless` when the GPU is busy) |
+  | Anything about speed | a `run.ps1` result in game, before and after (client CPU changes: `-Renderer headless`) |
   Unit tests are not proof of a speed change; a benchmark run is.
 - **Measure before fixing.** The frame (or server tick) is limited by one thing at a
   time; the benchmark says which (game thread, render thread, GPU, and the hottest
