@@ -376,6 +376,32 @@ struct UniformBufferLayout {
     computed_hash: u8,
     _pad: [u8; 3],
 }
+unsafe impl Sync for UniformBufferLayout {}
+
+const _: () = assert!(core::mem::size_of::<UniformBufferLayout>() == 40);
+
+const fn make_bucket_layout(cap: usize) -> UniformBufferLayout {
+    UniformBufferLayout {
+        constant_buffer_size: (cap * PRIM_BYTES) as u32,
+        resource_offset: 0,
+        resources_data: std::ptr::null(),
+        resources_num: 0,
+        resources_max: 0,
+        name: 0,
+        hash: 0x41524b00 ^ (cap as u32),
+        computed_hash: 1,
+        _pad: [0; 3],
+    }
+}
+
+/// Static layouts for the 4 instanced bucket UBs; `FRHIUniformBuffer` stores a raw pointer
+/// to its `FRHIUniformBufferLayout` at `+0x18`, so these must live at fixed addresses forever.
+static BUCKET_LAYOUTS: [UniformBufferLayout; 4] = [
+    make_bucket_layout(BUCKET_CAPS[0]),
+    make_bucket_layout(BUCKET_CAPS[1]),
+    make_bucket_layout(BUCKET_CAPS[2]),
+    make_bucket_layout(BUCKET_CAPS[3]),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 struct StreamState {
@@ -389,7 +415,7 @@ struct DrawKey {
     ib: usize,
     prim_type: u32,
     base_vtx: i32,
-    min_vtx: u32,
+    first_instance: u32,
     num_vtx: u32,
     start_idx: u32,
     num_prims: u32,
@@ -417,22 +443,10 @@ struct CtxBatcher {
     data: Vec<u8>,
     /// Pre-created `UniformBuffer_SingleDraw` buckets (8, 32, 128, 240 instances).
     bucket_ubs: [usize; 4],
-    bucket_layouts: [UniformBufferLayout; 4],
 }
 
 impl CtxBatcher {
     fn new() -> Self {
-        let make_layout = |cap: usize| UniformBufferLayout {
-            constant_buffer_size: (cap * PRIM_BYTES) as u32,
-            resource_offset: 0,
-            resources_data: std::ptr::null(),
-            resources_num: 0,
-            resources_max: 0,
-            name: 0,
-            hash: 0x41524b00 ^ (cap as u32),
-            computed_hash: 1,
-            _pad: [0; 3],
-        };
         CtxBatcher {
             cur_bss: 0,
             cur_normal_vs: 0,
@@ -449,12 +463,6 @@ impl CtxBatcher {
             ubs: Vec::with_capacity(MAX_BATCH),
             data: Vec::with_capacity(MAX_BATCH * PRIM_BYTES),
             bucket_ubs: [0; 4],
-            bucket_layouts: [
-                make_layout(BUCKET_CAPS[0]),
-                make_layout(BUCKET_CAPS[1]),
-                make_layout(BUCKET_CAPS[2]),
-                make_layout(BUCKET_CAPS[3]),
-            ],
         }
     }
 
@@ -477,7 +485,7 @@ impl CtxBatcher {
                 rhi_ptr,
                 &mut ret as *mut usize as *mut c_void,
                 zeros.as_ptr() as *mut c_void,
-                &mut self.bucket_layouts[bucket] as *mut UniformBufferLayout as *mut c_void,
+                &BUCKET_LAYOUTS[bucket] as *const UniformBufferLayout as *mut c_void,
                 0, // UniformBuffer_SingleDraw (BUF_Volatile -> FTempFrameAllocationBuffer)
             );
         }
@@ -543,7 +551,7 @@ impl CtxBatcher {
                 self.bound_vs_prim_ub = ub;
             }
             unsafe {
-                draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.min_vtx, key.num_vtx, key.start_idx, key.num_prims, 1);
+                draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.first_instance, key.num_vtx, key.start_idx, key.num_prims, 1);
             }
             self.ubs.clear();
             self.data.clear();
@@ -554,7 +562,7 @@ impl CtxBatcher {
             unsafe {
                 set_vs_ub(ctx, vs, vk_slot, batch_ub as *mut c_void);
                 self.bound_vs_prim_ub = 0; // force re-bind next time (same UB pointer, new temp offset)
-                draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.min_vtx, key.num_vtx, key.start_idx, key.num_prims, count as u32);
+                draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.first_instance, key.num_vtx, key.start_idx, key.num_prims, count as u32);
             }
             INSTANCED_BATCHES.fetch_add(1, Relaxed);
             INSTANCED_DRAWS_SAVED.fetch_add((count - 1) as u64, Relaxed);
@@ -566,7 +574,7 @@ impl CtxBatcher {
                         set_vs_ub(ctx, vs, vk_slot, ub as *mut c_void);
                         self.bound_vs_prim_ub = ub;
                     }
-                    draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.min_vtx, key.num_vtx, key.start_idx, key.num_prims, 1);
+                    draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.first_instance, key.num_vtx, key.start_idx, key.num_prims, 1);
                 }
             }
         }
@@ -1060,17 +1068,23 @@ unsafe extern "system" fn draw_indexed_primitive(
     ib: *mut c_void,
     prim_type: u32,
     base_vtx: i32,
-    min_vtx: u32,
+    first_instance: u32,
     num_vtx: u32,
     start_idx: u32,
     num_prims: u32,
     num_instances: u32,
 ) {
-    let key = DrawKey { ib: ib as usize, prim_type, base_vtx, min_vtx, num_vtx, start_idx, num_prims };
+    let key = DrawKey { ib: ib as usize, prim_type, base_vtx, first_instance, num_vtx, start_idx, num_prims };
     let handled = BATCHERS.with(|cell| {
         let mut tb = cell.borrow_mut();
         let b = tb.by_ctx.entry(this as usize).or_insert_with(CtxBatcher::new);
-        let prim_bytes = if num_instances <= 1 && b.cur_instanced_vs != 0 && b.vs_prim_d3d != NONE && b.vs_prim_vk != NONE && b.pending_vs_prim_ub != 0 {
+        let prim_bytes = if first_instance == 0
+            && num_instances <= 1
+            && b.cur_instanced_vs != 0
+            && b.vs_prim_d3d != NONE
+            && b.vs_prim_vk != NONE
+            && b.pending_vs_prim_ub != 0
+        {
             prim_cache().get(b.pending_vs_prim_ub).copied()
         } else {
             None
@@ -1102,7 +1116,7 @@ unsafe extern "system" fn draw_indexed_primitive(
     }
     let f: rhi::command_context::sig::RHIDrawIndexedPrimitive =
         unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHIDrawIndexedPrimitive)) };
-    unsafe { f(this, ib, prim_type, base_vtx, min_vtx, num_vtx, start_idx, num_prims, num_instances) };
+    unsafe { f(this, ib, prim_type, base_vtx, first_instance, num_vtx, start_idx, num_prims, num_instances) };
 }
 
 type Bind = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut c_void);

@@ -31,6 +31,20 @@ const NEEDED: [&str; 10] = [
     "?GRenderThreadId@@3IA",
 ];
 
+/// Client-only symbols resolved by `vulkan::install` and `hooks::install`.
+const CLIENT_VULKAN_NEEDED: [&str; 10] = [
+    "??_7FVulkanDynamicRHI@@6B@",
+    "??_7FVulkanCommandListContext@@6B@",
+    "?GMaxRHIShaderPlatform@@3W4EShaderPlatform@@A",
+    "?GShaderPlatformForFeatureLevel@@3PAW4EShaderPlatform@@A",
+    "?Lock@FVulkanResourceMultiBuffer@@QEAAPEAX_NW4EResourceLockMode@@II@Z",
+    "?Unlock@FVulkanResourceMultiBuffer@@QEAAX_N@Z",
+    "?GGameThreadTime@@3IA",
+    "?GRenderThreadTime@@3IA",
+    "?GGPUFrameTime@@3IA",
+    "?SecondsPerCycle@FGenericPlatformTime@@1NA",
+];
+
 struct Image {
     by_name: HashMap<String, u32>,
     by_rva: HashMap<u32, String>,
@@ -91,6 +105,11 @@ fn main() {
             .find_map(|vt| (0..512).find(|&i| img.slot(vt, i).as_deref() == Some("?Tick@UGameEngine@@UEAAXM_N@Z")).map(|i| format!("{vt} slot {i}")));
         check(tick.is_some(), format!("{stem}: UGameEngine::Tick at {}", tick.unwrap_or_else(|| "<not found>".into())));
         if stem == "ShooterGame" {
+            let vmissing: Vec<&str> = CLIENT_VULKAN_NEEDED.iter().copied().filter(|n| !img.by_name.contains_key(*n)).collect();
+            check(
+                vmissing.is_empty(),
+                format!("{stem}: {} of {} Vulkan/instancing/timer symbols {vmissing:?}", CLIENT_VULKAN_NEEDED.len() - vmissing.len(), CLIENT_VULKAN_NEEDED.len()),
+            );
             for (s, want) in [(game::slot::APlayerController_ConsoleCommand, "?ConsoleCommand@AShooterPlayerController@@"), (game::slot::AController_SetControlRotation, "SetControlRotation@")] {
                 let got = img.slot("??_7AShooterPlayerController@@6BAActor@@@", s).unwrap_or_default();
                 check(got.contains(want), format!("{stem}: AShooterPlayerController slot {s}: {}", short(&got)));
