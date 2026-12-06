@@ -360,3 +360,67 @@ pub fn tail(path: &Path, lines: usize) -> Vec<String> {
     let all: Vec<&str> = text.lines().collect();
     all[all.len().saturating_sub(lines)..].iter().map(|s| s.to_string()).collect()
 }
+
+#[derive(Serialize, Clone)]
+pub struct MapLiveResult {
+    pub map: String,
+    pub title: String,
+    pub live_applied: usize,
+    pub dynamic_config_ok: bool,
+    pub hot_reload_active: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub struct LiveApplyReport {
+    pub maps: Vec<MapLiveResult>,
+    pub restart_reasons: Vec<String>,
+    pub difficulty_changed: bool,
+}
+
+/// Immediately writes updated ini files + `live-settings.kv` for every running map, triggers
+/// ARK's native `ForceUpdateDynamicConfig` over RCON, and waits briefly for `libarkfix.so` to
+/// confirm its live in-memory `UProperty` hot-reload receipt (`live-applied.json`).
+pub async fn apply_live_settings(c: &Config, restart_reasons: Vec<String>, difficulty_changed: bool) -> LiveApplyReport {
+    let kv = crate::config::live_settings_kv(c);
+    let active_maps = running(c).await;
+    let mut results = Vec::new();
+    for map in active_maps {
+        let title = c.map_info(&map).map(|i| i.title).unwrap_or_else(|| map.clone());
+        let _ = write_server_files(c, &map);
+        let _ = write_start_script(c, &map);
+        let kv_path = c.live_settings_file(&map);
+        let applied_path = c.live_applied_file(&map);
+        let prev_applied = std::fs::read_to_string(&applied_path).ok();
+        if let Some(p) = kv_path.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        let tmp = kv_path.with_extension("kv.tmp");
+        if std::fs::write(&tmp, &kv).is_ok() {
+            let _ = std::fs::rename(&tmp, &kv_path);
+        }
+        let dyn_ok = rcon(c, &map, "ForceUpdateDynamicConfig").await.is_ok();
+        // Wait up to 1.4 s for libarkfix.so's 500 ms tick watcher to write live-applied.json
+        let mut live_count = 0usize;
+        let mut hot_active = false;
+        for _ in 0..14 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if let Ok(cur) = std::fs::read_to_string(&applied_path) {
+                if prev_applied.as_deref() != Some(cur.as_str()) {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&cur) {
+                        live_count = v.get("count").and_then(|n| n.as_u64()).unwrap_or(0) as usize;
+                        hot_active = true;
+                    }
+                    break;
+                }
+            }
+        }
+        results.push(MapLiveResult {
+            map,
+            title,
+            live_applied: live_count,
+            dynamic_config_ok: dyn_ok,
+            hot_reload_active: hot_active,
+        });
+    }
+    LiveApplyReport { maps: results, restart_reasons, difficulty_changed }
+}

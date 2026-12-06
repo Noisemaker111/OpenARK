@@ -436,10 +436,17 @@ extern "C" fn rt_heartbeat_run(_this: usize) -> u32 {
 // the game thread on futexes 120 times per second (46% of all game-thread blocks).
 // ---------------------------------------------------------------------------
 static DURING_PHYSX_ORIG: AtomicUsize = AtomicUsize::new(0);
+static LIVE_WORLD_SETTINGS: AtomicUsize = AtomicUsize::new(0);
 
 extern "C" fn during_physx_execute_tick(this: usize, delta: f32, tick_type: i32, thread: i32, completion: usize) {
     let original: extern "C" fn(usize, f32, i32, i32, usize) =
         unsafe { std::mem::transmute(DURING_PHYSX_ORIG.load(Ordering::Relaxed)) };
+    if this != 0 {
+        let ws = unsafe { *((this + 0x40) as *const usize) };
+        if ws != 0 {
+            LIVE_WORLD_SETTINGS.store(ws, Ordering::Relaxed);
+        }
+    }
     IN_DURING_PHYSX_TICK.with(|c| c.set(true));
     original(this, delta, tick_type, thread, completion);
     IN_DURING_PHYSX_TICK.with(|c| c.set(false));
@@ -2576,7 +2583,271 @@ fn fixes() -> [Fix; 17] {
             replacement: phys_scene_start_async as *const () as usize,
             original: &PHYS_START_ASYNC_ORIG,
         },
+        Fix {
+            name: "AShooterGameMode::Tick live-reloads gameplay UProperties without restart",
+            addr: 0xe7e1e0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55]),
+            replacement: game_mode_tick as *const () as usize,
+            original: &GAME_MODE_TICK_ORIG,
+        },
     ]
+}
+
+// ---------------------------------------------------------------------------
+// 10. Live hot-reload of AShooterGameMode & APrimalWorldSettings UProperties
+// Watches `/srv/ark/maps/<map>/live-settings.kv` (mtime check every 500 ms) and
+// applies every matching scalar UProperty (Float, Bool, Int, Byte, Double, including
+// fixed arrays like PerLevelStatsMultiplier_Player[7]) via UE4's own virtual
+// UProperty::ImportText_Internal (vtable +0x278, verified from Linux UObject::LoadConfig)
+// right on the game thread — zero restart, zero player disconnects.
+// ---------------------------------------------------------------------------
+static GAME_MODE_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+const GWARN_PTR_ADDR: usize = 0x59202c8;
+
+fn fname_to_string(name_idx: i32) -> Option<String> {
+    if name_idx < 0 {
+        return None;
+    }
+    let names = FNameIndex::names_array()?;
+    let ci = (name_idx as usize) >> 14;
+    let ei = (name_idx as usize) & 0x3fff;
+    if ci >= 256 {
+        return None;
+    }
+    let chunk = names.chunks[ci];
+    if chunk.is_null() {
+        return None;
+    }
+    let entry = unsafe { *chunk.add(ei) };
+    if entry.is_null() {
+        return None;
+    }
+    let is_wide = unsafe { ((*entry).index & 1) != 0 };
+    let mut s = String::with_capacity(32);
+    if is_wide {
+        let p = unsafe { (*entry).wide_ptr() };
+        for i in 0..128 {
+            let c = unsafe { *p.add(i) };
+            if c == 0 {
+                break;
+            }
+            if let Some(ch) = char::from_u32(c) {
+                s.push(ch);
+            }
+        }
+    } else {
+        let p = unsafe { (*entry).ansi_ptr() };
+        for i in 0..128 {
+            let b = unsafe { *p.add(i) };
+            if b == 0 {
+                break;
+            }
+            s.push(b as char);
+        }
+    }
+    Some(s)
+}
+
+fn live_settings_path() -> Option<std::path::PathBuf> {
+    if let Ok(p) = std::env::var("ARKFIX_LIVE_SETTINGS") {
+        if !p.is_empty() {
+            return Some(std::path::PathBuf::from(p));
+        }
+    }
+    let raw = std::fs::read("/proc/self/cmdline").ok()?;
+    for arg in raw.split(|&b| b == 0) {
+        let s = std::str::from_utf8(arg).ok()?;
+        if let Some(map) = s.strip_prefix("-AltSaveDirectoryName=") {
+            if !map.is_empty() && !map.contains('/') && !map.contains("..") {
+                return Some(std::path::PathBuf::from(format!("/srv/ark/maps/{map}/live-settings.kv")));
+            }
+        }
+    }
+    None
+}
+
+unsafe fn apply_uprops_on_object(obj: usize, kv: &[(String, Option<usize>, String)], applied: &mut Vec<String>) {
+    if obj == 0 {
+        return;
+    }
+    let cls = unsafe { *((obj + 0x10) as *const usize) };
+    if cls == 0 {
+        return;
+    }
+    let gwarn = unsafe { *(GWARN_PTR_ADDR as *const usize) };
+    let mut prop = unsafe { *((cls + 0x60) as *const usize) }; // UStruct::PropertyLink
+    let mut steps = 0usize;
+    while prop != 0 && steps < 4096 {
+        steps += 1;
+        let next = unsafe { *((prop + 0x50) as *const usize) }; // UProperty::PropertyLinkNext
+        let pcls = unsafe { *((prop + 0x10) as *const usize) };
+        if pcls != 0 {
+            let pcls_idx = unsafe { *((pcls + 0x18) as *const i32) };
+            let is_scalar = fname_eq_ascii(pcls_idx, b"FloatProperty")
+                || fname_eq_ascii(pcls_idx, b"BoolProperty")
+                || fname_eq_ascii(pcls_idx, b"IntProperty")
+                || fname_eq_ascii(pcls_idx, b"ByteProperty")
+                || fname_eq_ascii(pcls_idx, b"DoubleProperty");
+            if is_scalar {
+                let pname_idx = unsafe { *((prop + 0x18) as *const i32) };
+                if let Some(pname) = fname_to_string(pname_idx) {
+                    let pname_l = pname.to_ascii_lowercase();
+                    let pname_nob = pname_l.strip_prefix('b').unwrap_or(&pname_l);
+                    let array_dim = unsafe { *((prop + 0x30) as *const i32) }.max(1) as usize;
+                    let elem_size = unsafe { *((prop + 0x34) as *const i32) }.max(0) as usize;
+                    let offset = unsafe { *((prop + 0x4c) as *const i32) };
+                    if offset >= 0 && elem_size > 0 {
+                        let vt = unsafe { *(prop as *const *const usize) };
+                        let import_fn: extern "C" fn(usize, *const u32, usize, i32, usize, usize) -> *const u32 =
+                            unsafe { std::mem::transmute(*vt.byte_add(0x278)) };
+                        for (k_lower, idx_opt, val) in kv {
+                            let matched = k_lower == &pname_l
+                                || k_lower == pname_nob
+                                || (k_lower.starts_with('b') && &k_lower[1..] == pname_nob);
+                            if !matched {
+                                continue;
+                            }
+                            let idx = idx_opt.unwrap_or(0);
+                            if idx >= array_dim {
+                                continue;
+                            }
+                            let data_ptr = obj + (offset as usize) + idx * elem_size;
+                            let mut wide: Vec<u32> = val.chars().map(|c| c as u32).collect();
+                            wide.push(0);
+                            let res = import_fn(prop, wide.as_ptr(), data_ptr, 0, obj, gwarn);
+                            if !res.is_null() {
+                                let label = match idx_opt {
+                                    Some(i) => format!("{pname}[{i}]"),
+                                    None => pname.clone(),
+                                };
+                                if !applied.contains(&label) {
+                                    applied.push(label);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        prop = next;
+    }
+}
+
+fn maybe_apply_live_settings(gm: usize) {
+    use std::time::{Instant, UNIX_EPOCH};
+    thread_local! {
+        static LAST_CHECK: Cell<Option<Instant>> = const { Cell::new(None) };
+        static LAST_MTIME: Cell<(u64, u32)> = const { Cell::new((0, 0)) };
+        static LIVE_PATH: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
+        static PATH_INIT: Cell<bool> = const { Cell::new(false) };
+    }
+    let now = Instant::now();
+    let should_check = LAST_CHECK.with(|c| match c.get() {
+        Some(t) if now.duration_since(t).as_millis() < 500 => false,
+        _ => {
+            c.set(Some(now));
+            true
+        }
+    });
+    if !should_check {
+        return;
+    }
+    let path = PATH_INIT.with(|init| {
+        if !init.get() {
+            init.set(true);
+            let p = live_settings_path();
+            LIVE_PATH.with(|lp| *lp.borrow_mut() = p);
+        }
+        LIVE_PATH.with(|lp| lp.borrow().clone())
+    });
+    let Some(path) = path else { return };
+    let Ok(meta) = std::fs::metadata(&path) else { return };
+    let Ok(mod_t) = meta.modified() else { return };
+    let dur = mod_t.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let mtime = (dur.as_secs(), dur.subsec_nanos());
+    let changed = LAST_MTIME.with(|m| {
+        if m.get() == mtime {
+            false
+        } else {
+            m.set(mtime);
+            true
+        }
+    });
+    if !changed {
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let mut kv: Vec<(String, Option<usize>, String)> = Vec::new();
+    let mut diff_offset: Option<f32> = None;
+    let mut override_diff: Option<f32> = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let k = k.trim();
+        let v = v.trim();
+        if k.is_empty() || v.is_empty() {
+            continue;
+        }
+        if k.eq_ignore_ascii_case("DifficultyOffset") {
+            diff_offset = v.parse::<f32>().ok();
+        } else if k.eq_ignore_ascii_case("OverrideOfficialDifficulty") {
+            override_diff = v.parse::<f32>().ok();
+        }
+        if let Some((base, rest)) = k.split_once('[') {
+            if let Some(idx_s) = rest.strip_suffix(']') {
+                if let Ok(idx) = idx_s.parse::<usize>() {
+                    kv.push((base.to_ascii_lowercase(), Some(idx), v.to_string()));
+                    continue;
+                }
+            }
+        }
+        kv.push((k.to_ascii_lowercase(), None, v.to_string()));
+    }
+    // Derive AShooterGameMode::DifficultyValue / DifficultyValueMax + APrimalWorldSettings::OverrideDifficultyMax
+    if diff_offset.is_some() || override_diff.is_some() {
+        let max_d = override_diff.filter(|&x| x > 0.0).unwrap_or(4.0);
+        let off = diff_offset.unwrap_or(1.0).clamp(0.01, 1.0);
+        let val = (off * max_d).max(0.2);
+        kv.push(("difficultyvaluemax".into(), None, format!("{max_d}")));
+        kv.push(("difficultyvalue".into(), None, format!("{val}")));
+        kv.push(("overridedifficultymax".into(), None, format!("{max_d}")));
+    }
+    let mut applied = Vec::new();
+    let ws = LIVE_WORLD_SETTINGS.load(Ordering::Relaxed);
+    unsafe {
+        apply_uprops_on_object(gm, &kv, &mut applied);
+        if ws != 0 {
+            apply_uprops_on_object(ws, &kv, &mut applied);
+        }
+    }
+    if let Some(dir) = path.parent() {
+        let list_json: Vec<String> = applied.iter().map(|s| format!("\"{}\"", s.replace('"', "\\\""))).collect();
+        let receipt = format!(
+            "{{\"mtime_s\":{},\"mtime_ns\":{},\"count\":{},\"applied\":[{}]}}\n",
+            mtime.0,
+            mtime.1,
+            applied.len(),
+            list_json.join(",")
+        );
+        let tmp = dir.join("live-applied.json.tmp");
+        let dst = dir.join("live-applied.json");
+        if std::fs::write(&tmp, &receipt).is_ok() {
+            let _ = std::fs::rename(&tmp, &dst);
+        }
+    }
+    eprintln!("arkfix: live-applied {} settings from {}", applied.len(), path.display());
+}
+
+extern "C" fn game_mode_tick(gm: usize, delta: f32) {
+    let original: extern "C" fn(usize, f32) =
+        unsafe { std::mem::transmute(GAME_MODE_TICK_ORIG.load(Ordering::Relaxed)) };
+    original(gm, delta);
+    if gm != 0 {
+        maybe_apply_live_settings(gm);
+    }
 }
 
 // ---------------------------------------------------------------------------

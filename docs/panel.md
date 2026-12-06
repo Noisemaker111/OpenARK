@@ -32,42 +32,29 @@ to travel to it.
 
 ## Who can do what
 
-Everyone signs in with their name and a password. There are two passwords:
+People sign in with **Google Sign-In** (OAuth 2.0 + PKCE, configured via `/srv/ark/google-oauth.json`). Only Google accounts listed in `owner_emails` (Owner) or `friend_emails` (Friend) on **Cluster & access** can sign in; legacy shared-password login is disabled by default when Google Sign-In is active.
 
 | | Owner | Friends |
 | --- | --- | --- |
+| Play & setup, Steam join links, 1-click client speedup pack | yes | yes |
 | Start, stop, restart, save any map; back up; update | yes | yes |
 | Players on every map, kick, message everyone | yes | yes |
 | Admin console (one map or all running maps) | yes | yes, unless the owner turns it off |
-| Shared game settings (name, join password, rates, PvE, transfers, idle mode) | yes | yes |
-| Admin password, extra launch switches | yes | no |
-| Restore or delete a backup, change passwords | yes | no |
+| Live rate presets, custom templates, game settings, mods | yes | yes |
+| Admin password, extra launch switches, raw ini | yes | no |
+| Google access list, restore or delete a backup | yes | no |
 
 Every action goes into the activity log with the person's name. Ten wrong passwords
 from one address lock it out for ten minutes. Sessions last 30 days.
 
 ## The page
 
-Sidebar on a computer, a tab bar at the bottom on a phone: **Maps**, **Players**, **Game
-settings**, **Mods**, and under More **Cluster and access**, **Backups**, **Activity and
-logs**. Built from what works elsewhere: Beacon's topic grouping for settings, ARK's own
-host screen for sliders, Pelican's per-server status and console.
+Sidebar on a computer, a tab bar at the bottom on a phone: **Play & setup**, **Maps**, **Rates & settings**, **Mods**, and under More **Players**, **Cluster & access**, **Backups**, **Activity & logs**.
 
-- **Maps**: each map's state (Online, Loading with a timer, Stopping, Stopped), players,
-  memory, CPU, and one Start or Stop button. Click a map for Save world, Restart, its
-  Steam join link, an admin console for that map (with history) and its log. Jobs for
-  different maps run side by side; cluster jobs (update, backup, restore, start or stop
-  every map) run alone.
-- **Game settings**: Basics (name, join and admin passwords, players per map, idle mode)
-  and every catalog setting under topics (Rates, Survivors, Creatures, Breeding,
-  Structures, PvP and tribes, Day and decay, Crafting and engrams, Cluster travel, Chat and
-  HUD, Map events, Server, Raw ini lines). Search across all of them, or show only the
-  ones changed from ARK's defaults. Switches for on/off, a slider plus a box for
-  multipliers, a reset link on anything changed, Quick rates (Official, 2×, 3×, 5×, 10×)
-  for XP, taming, harvest, breeding and crops. Edits collect in a save bar; after saving,
-  running maps get a Restart now offer.
-- **Mods**: search the Workshop by name (or paste a link), Add, reorder, Remove; each
-  change saves at once.
+- **Play & setup**: one-click Steam join links for online maps, current rules summary, a one-click Windows installer ZIP (`d3d11.dll` + `Install-ARK-Speedup.bat` + `Uninstall-ARK-Speedup.bat`) with plain-English explanation, and quick Gmail friend invites.
+- **Maps**: each map's state (Online, Loading with a timer, Stopping, Stopped), players, memory, CPU, and one Start or Stop button. Click a map for Save world, Restart, its Steam join link, an admin console for that map (with history) and its log.
+- **Rates & settings**: 12 researched community presets (Syntac-style Duo, Phlinger Phoo, Weekend Warrior 5×, Story Ascension, Chill PvE 10×, Small Tribes, Fast PvP, Breeding Lab, Builder, Mega 25×, Hardcore, Official 1×), user-saved custom templates, a **Live in-game outcome** simulator with real ARK item/dino icons (mining hits & metal base cost, taming times/narcotics, breeding & 100% imprint checker, day/night & weight), automated edge-case guardrails, and **instant live hot-reload** on running maps (`libarkfix.so` `UProperty` patcher + `-UseDynamicConfig`) with zero player kicks.
+- **Mods**: curated essential QoL mods with Workshop IDs and load-order notes, plus Workshop search, reorder, and Remove.
 - Confirmations only where someone else is affected: stopping or restarting a map
   people are on, bans, restores, deleting a backup, updating.
 
