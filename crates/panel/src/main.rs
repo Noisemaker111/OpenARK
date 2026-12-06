@@ -80,6 +80,10 @@ struct App {
     failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     /// Broadcast channel for real-time Server-Sent Events (`/api/events`).
     events: tokio::sync::broadcast::Sender<&'static str>,
+    /// Latest live map telemetry snapshot maintained by the background poller so `/api/status`
+    /// answers in <1 ms and multiple open tabs never multiply RCON traffic.
+    live_maps: RwLock<Vec<Value>>,
+    poll_nudge: tokio::sync::Notify,
 }
 
 type Shared = Arc<App>;
@@ -136,11 +140,13 @@ impl App {
     fn save(&self, c: Config) -> Result<(), String> {
         c.save(&self.path)?;
         *self.cfg.write().unwrap() = c;
+        self.poll_nudge.notify_one();
         let _ = self.events.send("settings");
         Ok(())
     }
 
     fn notify(&self, kind: &'static str) {
+        self.poll_nudge.notify_one();
         let _ = self.events.send(kind);
     }
 
@@ -446,12 +452,7 @@ fn installed_maps(c: &Config) -> Vec<&'static str> {
     config::MAPS.iter().map(|(m, _)| *m).filter(|m| found.contains(*m)).collect()
 }
 
-async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
-    let s = match app.session(&h, false) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let c = app.cfg();
+async fn collect_maps_status(c: &Config) -> Vec<Value> {
     let cluster = c.cluster_maps();
     let mut set = tokio::task::JoinSet::new();
     for (pos, m) in cluster.into_iter().enumerate() {
@@ -464,7 +465,7 @@ async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
             } else {
                 let (st, rcon) = tokio::join!(
                     server::unit_stats(&unit),
-                    server::rcon(&c2, &m.map, "ListPlayers"),
+                    server::rcon_with_timeout(&c2, &m.map, "ListPlayers", Duration::from_secs(3)),
                 );
                 match rcon {
                     Ok(r) => (st, "online", arkrcon::parse_players(&r)),
@@ -494,7 +495,41 @@ async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
         indexed.push(item);
     }
     indexed.sort_by_key(|(pos, _)| *pos);
-    let maps: Vec<Value> = indexed.into_iter().map(|(_, v)| v).collect();
+    indexed.into_iter().map(|(_, v)| v).collect()
+}
+
+fn spawn_status_poller(app: Shared) {
+    tokio::spawn(async move {
+        loop {
+            let c = app.cfg();
+            let maps = collect_maps_status(&c).await;
+            *app.live_maps.write().unwrap() = maps;
+            let _ = app.events.send("status");
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(4)) => {}
+                _ = app.poll_nudge.notified() => {}
+            }
+        }
+    });
+}
+
+async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
+    let s = match app.session(&h, false) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let c = app.cfg();
+    let maps = {
+        let cur = app.live_maps.read().unwrap().clone();
+        if cur.is_empty() {
+            drop(cur);
+            let fresh = collect_maps_status(&c).await;
+            *app.live_maps.write().unwrap() = fresh.clone();
+            fresh
+        } else {
+            cur
+        }
+    };
     let jobs = server::JOBS.lock().unwrap().clone();
     Json(json!({
         "me": { "name": s.name, "email": s.email, "picture": s.picture, "owner": s.role == Role::Owner, "console": s.role == Role::Owner || c.friends_can_use_console },
@@ -1572,7 +1607,10 @@ async fn main() {
                 oauth_states: Mutex::default(),
                 failures: Mutex::default(),
                 events: tokio::sync::broadcast::channel(64).0,
+                live_maps: RwLock::new(Vec::new()),
+                poll_nudge: tokio::sync::Notify::new(),
             });
+            spawn_status_poller(app.clone());
             let routes = Router::new()
                 .route("/", get(page))
                 .route("/assets/app.js", get(app_js))
