@@ -1034,7 +1034,7 @@ fn step(e: &Engine, r: &mut Run) {
                                 let vc = get_vc(std::ptr::null_mut());
                                 let cls = cls_fn();
                                 if !vc.is_null() && !cls.is_null() {
-                                    let ui = get_ui(vc, cls, pc);
+                                    let ui = get_ui(vc, cls, std::ptr::null_mut());
                                     if !ui.is_null() {
                                         rem(ui);
                                         crate::log("bench: closed lingering UUI_Spawn after spawn");

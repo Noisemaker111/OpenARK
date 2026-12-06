@@ -53,6 +53,14 @@ pub const SYM_OVERLAPPING_ACTORS: &str =
     "?OverlappingActors@UVictoryCore@@SA_NPEAVUWorld@@AEAV?$TArray@UFOverlapResult@@V?$TSizedDefaultAllocator@$0CA@@@@@VFVector@@MHPEAVAActor@@VFName@@_N@Z";
 pub const SYM_FMEMORY_MALLOC: &str = "?Malloc@FMemory@@SAPEAX_KI@Z";
 pub const SYM_FMEMORY_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
+pub const SYM_GET_WIDGET_GEOM: &str = "?GetWidgetGeometry@UPrimalUI@@QEAA_NPEAVUWidget@@AEAUFGeometry@@@Z";
+pub const SYM_GET_CACHED_WIDGET: &str = "?GetCachedWidget@UWidget@@QEBA?AV?$TSharedPtr@VSWidget@@$0A@@@XZ";
+pub const SYM_SHARED_PTR_SWIDGET_DTOR: &str = "??1?$TSharedPtr@VSWidget@@$0A@@@QEAA@XZ";
+pub const SYM_VOICE_STEAM_TICK: &str = "?Tick@FVoiceEngineSteam@@UEAAXM@Z";
+pub const SYM_SETUP_VISIBLE_HF: &str =
+    "?SetupVisibleHeightfields@FHeightfieldLightingViewInfo@@QEAAXAEBVFViewInfo@@AEAVFRHICommandListImmediate@@@Z";
+pub const SYM_HF_DESC_ASSIGN: &str = "??4FHeightfieldDescription@@QEAAAEAV0@AEBV0@@Z";
+pub const SYM_VIEW_INFO_DTOR: &str = "??1FViewInfo@@QEAA@XZ";
 
 // Exact RIP-independent prologues verified via `pdbscan disasm` on ShooterGame.exe:
 // FindFunctionByName (15B): mov [rsp+8],rbx; mov [rsp+18h],r8d; mov [rsp+10h],rdx
@@ -112,6 +120,26 @@ pub const PROLOGUE_DRAW_UI_HUD: &[u8] = &[
 // UVictoryCore::OverlappingActors (17B): mov [rsp+18h],rbx; push rbp..r15; lea rbp,[rsp-40h]
 pub const PROLOGUE_OVERLAPPING_ACTORS: &[u8] = &[
     0x48, 0x89, 0x5c, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0xc0,
+];
+// UPrimalUI::GetWidgetGeometry (15B, /Od): mov [rsp+18h],r8; mov [rsp+10h],rdx; mov [rsp+8],rcx
+pub const PROLOGUE_GET_WIDGET_GEOM: &[u8] = &[
+    0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08,
+];
+// FVoiceEngineSteam::Tick (16B): push rbx; sub rsp,20h; mov rbx,rcx; mov rcx,[rcx+10h]; xor r9d,r9d
+pub const PROLOGUE_VOICE_STEAM_TICK: &[u8] = &[
+    0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0xd9, 0x48, 0x8b, 0x49, 0x10, 0x45, 0x33, 0xc9,
+];
+// FHeightfieldLightingViewInfo::SetupVisibleHeightfields (18B): spill r8, rdx; push rbp,rbx,rsi,rdi,r12,r13
+pub const PROLOGUE_SETUP_VISIBLE_HF: &[u8] = &[
+    0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55,
+];
+// FHeightfieldDescription::operator= (15B): push rbx; sub rsp,20h; mov eax,[rdx]; mov rbx,rcx; add rdx,70h
+pub const PROLOGUE_HF_DESC_ASSIGN: &[u8] = &[
+    0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x8b, 0x02, 0x48, 0x8b, 0xd9, 0x48, 0x83, 0xc2, 0x70,
+];
+// FViewInfo::~FViewInfo (18B): mov [rsp+10h],rbx; mov [rsp+18h],rbp; push rsi,rdi,r14; sub rsp,30h
+pub const PROLOGUE_VIEW_INFO_DTOR: &[u8] = &[
+    0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xec, 0x30,
 ];
 
 // ---------------------------------------------------------------------------
@@ -318,7 +346,7 @@ static FNAME_GETNAMES_ADDR: AtomicUsize = AtomicUsize::new(0);
 /// that mostly falls back costs its own overhead on top of the original.
 /// The third column counts fallbacks the replacement should have answered itself (for
 /// FName: the name was already in the table before the call).
-pub static COUNTS: [[AtomicU64; 3]; 10] = [const { [const { AtomicU64::new(0) }; 3] }; 10];
+pub static COUNTS: [[AtomicU64; 3]; 12] = [const { [const { AtomicU64::new(0) }; 3] }; 12];
 const C_FNAME_ANSI: usize = 0;
 const C_FNAME_WIDE: usize = 1;
 const C_FIND_FUNC: usize = 2;
@@ -329,7 +357,9 @@ const C_UI_GEOM: usize = 6;
 const C_TAG_FRIENDLY: usize = 7;
 const C_VACUUM_BASE: usize = 8;
 const C_HUD_OVERLAP: usize = 9;
-pub const COUNT_NAMES: [&str; 10] = [
+const C_VOICE_STEAM: usize = 10;
+const C_HF_BORROW: usize = 11;
+pub const COUNT_NAMES: [&str; 12] = [
     "FName ANSI",
     "FName Wide",
     "FindFunctionByName",
@@ -340,6 +370,8 @@ pub const COUNT_NAMES: [&str; 10] = [
     "TagFriendlyStructures",
     "IsPointInVacuumBase",
     "DrawUIHUD OverlappingActors",
+    "VoiceEngineSteam::Tick",
+    "HeightfieldDesc zero-copy",
 ];
 
 #[inline]
@@ -1321,15 +1353,33 @@ unsafe extern "system" fn painting_streaming_tick(comp: usize, dt: f32, tick_typ
 }
 
 // ---------------------------------------------------------------------------
-// 8. Visibility & geometry-diff gate on `UPrimalUI::PopulateWidgetGeometryCache` (3.2% GT)
-// Stock `UPrimalUI::Tick_Implementation` rebuilds the entire recursive `CachedWidgetGeometry`
-// TMap with `EVisibility::All` every frame (including hidden `UUI_Spawn` widgets!).
-// On top-level calls:
-// - Skip immediately if `UWidget::Visiblity` (+0x0d0) is Collapsed (1) or Hidden (2).
-// - When `!bCachedIsGamepadActive` (+0x478 == 0), cache is non-empty (+0x4b8 > +0x4e4),
-//   and root `FGeometry` (52 bytes) is unchanged within 0.25 s, skip redundant rebuilds.
+// 8. Lazy on-demand `UPrimalUI::PopulateWidgetGeometryCache` (3.0–4.4% GT -> 0.0%)
+// Stock `UPrimalUI::Tick_Implementation` empties `CachedWidgetGeometry` (+0x4B0) and
+// walks all ~300 Slate widgets every single frame, even on keyboard+mouse where
+// `CachedWidgetGeometry` is never queried.
+// On top-level calls when `!bCachedIsGamepadActive` (+0x478 == 0):
+// - Save the root `FGeometry` (52 B) for `ui` and skip the recursive tree walk.
+// - In `UPrimalUI::GetWidgetGeometry` (`00c5f5e0`), if `CachedWidgetGeometry` is empty
+//   (`arr_num <= free_num`), lazily populate it on demand from the saved root `FGeometry`
+//   and `UWidget::GetCachedWidget(ui)` so any caller still gets the exact geometry.
 // ---------------------------------------------------------------------------
 static POPULATE_GEOM_ORIG: AtomicUsize = AtomicUsize::new(0);
+static GET_WIDGET_GEOM_ORIG: AtomicUsize = AtomicUsize::new(0);
+static GET_CACHED_WIDGET_ADDR: AtomicUsize = AtomicUsize::new(0);
+static SHARED_SWIDGET_DTOR_ADDR: AtomicUsize = AtomicUsize::new(0);
+
+#[repr(C)]
+struct TSharedPtrRaw {
+    ptr: *mut c_void,
+    ref_ctrl: *mut c_void,
+}
+
+#[repr(C)]
+struct FArrangedWidgetRaw {
+    geom: [u8; 52],
+    _pad: [u8; 4],
+    widget: TSharedPtrRaw,
+}
 
 #[derive(Clone, Copy)]
 struct UiGeomEntry {
@@ -1352,6 +1402,39 @@ impl UiGeomCache {
         }
     }
 
+    fn save(&mut self, ui: usize, geom: [u8; 52], now_ns: u64) {
+        let mut free_idx = None;
+        for (i, e) in self.entries.iter_mut().enumerate() {
+            if !e.valid {
+                if free_idx.is_none() {
+                    free_idx = Some(i);
+                }
+                continue;
+            }
+            if e.ui == ui {
+                e.geom = geom;
+                e.last_ns = now_ns;
+                return;
+            }
+        }
+        let slot = free_idx.unwrap_or_else(|| {
+            let s = self.next_evict;
+            self.next_evict = (s + 1) & 31;
+            s
+        });
+        self.entries[slot] = UiGeomEntry { ui, geom, last_ns: now_ns, valid: true };
+    }
+
+    fn get(&self, ui: usize) -> Option<[u8; 52]> {
+        for e in &self.entries {
+            if e.valid && e.ui == ui {
+                return Some(e.geom);
+            }
+        }
+        None
+    }
+
+    #[cfg(test)]
     fn should_skip(&mut self, ui: usize, geom: [u8; 52], now_ns: u64) -> bool {
         const REFRESH_NS: u64 = 250_000_000;
         let mut free_idx = None;
@@ -1397,28 +1480,59 @@ unsafe extern "system" fn populate_widget_geom(ui: usize, arranged: *mut c_void)
     if depth == 0 && ui != 0 && !arranged.is_null() {
         let vis = unsafe { *((ui + 0xd0) as *const u8) };
         if vis == 1 || vis == 2 {
-            // Collapsed or Hidden UI: never needs geometry cache rebuild.
             count(C_UI_GEOM, false);
             POPULATE_GEOM_DEPTH.with(|d| d.set(0));
             return;
         }
         let gamepad = unsafe { *((ui + 0x478) as *const u8) };
-        let arr_num = unsafe { *((ui + 0x4b8) as *const i32) };
-        let free_num = unsafe { *((ui + 0x4e4) as *const i32) };
-        if gamepad == 0 && arr_num > free_num {
+        let force_dirty = unsafe { *((ui + 0x48d) as *const u8) };
+        if gamepad == 0 && force_dirty == 0 && GET_WIDGET_GEOM_ORIG.load(Ordering::Relaxed) != 0 {
             let geom = unsafe { *(arranged as *const [u8; 52]) };
-            let now = mono_ns();
-            let skip = UI_GEOM_CACHE.with(|c| c.borrow_mut().should_skip(ui, geom, now));
-            if skip {
-                count(C_UI_GEOM, false);
-                POPULATE_GEOM_DEPTH.with(|d| d.set(0));
-                return;
-            }
+            UI_GEOM_CACHE.with(|c| c.borrow_mut().save(ui, geom, mono_ns()));
+            count(C_UI_GEOM, false);
+            POPULATE_GEOM_DEPTH.with(|d| d.set(0));
+            return;
         }
         count(C_UI_GEOM, true);
     }
     unsafe { orig(ui, arranged) };
     POPULATE_GEOM_DEPTH.with(|d| d.set(depth));
+}
+
+unsafe extern "system" fn get_widget_geom_lazy(ui: usize, widget: *mut c_void, out_geom: *mut c_void) -> u8 {
+    let orig: unsafe extern "system" fn(usize, *mut c_void, *mut c_void) -> u8 =
+        unsafe { core::mem::transmute(GET_WIDGET_GEOM_ORIG.load(Ordering::Relaxed)) };
+    if ui != 0 && !widget.is_null() {
+        let arr_num = unsafe { *((ui + 0x4b8) as *const i32) };
+        let free_num = unsafe { *((ui + 0x4e4) as *const i32) };
+        if arr_num <= free_num {
+            if let Some(root_geom) = UI_GEOM_CACHE.with(|c| c.borrow().get(ui)) {
+                let get_cw = GET_CACHED_WIDGET_ADDR.load(Ordering::Relaxed);
+                let dtor_addr = SHARED_SWIDGET_DTOR_ADDR.load(Ordering::Relaxed);
+                let pop_orig = POPULATE_GEOM_ORIG.load(Ordering::Relaxed);
+                if get_cw != 0 && dtor_addr != 0 && pop_orig != 0 {
+                    let f_get_cw: unsafe extern "system" fn(usize, *mut TSharedPtrRaw) -> *mut TSharedPtrRaw =
+                        unsafe { core::mem::transmute(get_cw) };
+                    let f_dtor: unsafe extern "system" fn(*mut TSharedPtrRaw) =
+                        unsafe { core::mem::transmute(dtor_addr) };
+                    let f_pop: unsafe extern "system" fn(usize, *mut c_void) =
+                        unsafe { core::mem::transmute(pop_orig) };
+                    let mut sp = TSharedPtrRaw { ptr: core::ptr::null_mut(), ref_ctrl: core::ptr::null_mut() };
+                    unsafe { f_get_cw(ui, &mut sp) };
+                    if !sp.ptr.is_null() {
+                        let mut arranged = FArrangedWidgetRaw { geom: root_geom, _pad: [0; 4], widget: sp };
+                        POPULATE_GEOM_DEPTH.with(|d| d.set(1));
+                        unsafe { f_pop(ui, &mut arranged as *mut FArrangedWidgetRaw as *mut c_void) };
+                        POPULATE_GEOM_DEPTH.with(|d| d.set(0));
+                        unsafe { f_dtor(&mut arranged.widget) };
+                    } else if !sp.ref_ctrl.is_null() {
+                        unsafe { f_dtor(&mut sp) };
+                    }
+                }
+            }
+        }
+    }
+    unsafe { orig(ui, widget, out_geom) }
 }
 
 // ---------------------------------------------------------------------------
@@ -1679,6 +1793,163 @@ unsafe extern "system" fn overlapping_actors_hook(
 }
 
 // ---------------------------------------------------------------------------
+// 13. 50 Hz idle gate on `FVoiceEngineSteam::Tick` (1.2% GT self time)
+// Calls `ISteamUser::GetAvailableVoice()` IPC into steamclient64.dll on every single
+// 150–200 FPS frame even though Steam voice frames are 20 ms (50 Hz). When the previous
+// poll reported no data (`AvailableVoiceResult` at `+0x28 != 0`), throttle to 20 ms.
+// ---------------------------------------------------------------------------
+static VOICE_STEAM_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static VOICE_LAST_NS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+unsafe extern "system" fn voice_steam_tick(this: usize, dt: f32) {
+    let orig: unsafe extern "system" fn(usize, f32) =
+        unsafe { core::mem::transmute(VOICE_STEAM_TICK_ORIG.load(Ordering::Relaxed)) };
+    if this != 0 {
+        let prev_res = unsafe { *((this + 0x28) as *const i32) };
+        // k_EVoiceResultOK == 0; non-zero (e.g. k_EVoiceResultNoData == 3) means idle.
+        if prev_res != 0 {
+            let now = mono_ns();
+            let last = VOICE_LAST_NS.with(|c| c.get());
+            if last != 0 && now.saturating_sub(last) < 20_000_000 {
+                count(C_VOICE_STEAM, false);
+                return;
+            }
+            VOICE_LAST_NS.with(|c| c.set(now));
+        } else {
+            VOICE_LAST_NS.with(|c| c.set(mono_ns()));
+        }
+    }
+    count(C_VOICE_STEAM, true);
+    unsafe { orig(this, dt) };
+}
+
+// ---------------------------------------------------------------------------
+// 14. Zero-copy `FHeightfieldDescription` borrow on Render Thread (5.2% active RT -> 0%)
+// `FHeightfieldLightingViewInfo::SetupVisibleHeightfields` already caches the visible
+// landscape `FHeightfieldDescription` inside `FSceneViewState` (+0x5F0), but on every
+// cache hit it calls `FHeightfieldDescription::operator=`, deep-copying all ~529
+// `TMap<FHeightfieldComponentTextures, TArray<FHeightfieldComponentDescription>>` entries
+// into `FViewInfo::HeightfieldLightingViewInfo` (+0x1B50), only to destroy all 529 entries
+// 2 ms later in `~FViewInfo()`.
+// Every consumer of `FHeightfieldLightingViewInfo` is `const`. On a cache hit, we swap the
+// 192-byte default-constructed empty `dst` with `src` (0 allocs, 0 hashes, ~20 ns) and swap
+// it right back at entry to `FViewInfo::~FViewInfo()`.
+// ---------------------------------------------------------------------------
+const SIZEOF_HF_DESC: usize = 192;
+const OFF_VIEW_INFO_HF: usize = 0x1B50;
+
+static SETUP_HF_ORIG: AtomicUsize = AtomicUsize::new(0);
+static HF_ASSIGN_ORIG: AtomicUsize = AtomicUsize::new(0);
+static VIEW_INFO_DTOR_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Copy)]
+struct BorrowedHf {
+    view: usize,
+    dst: usize,
+    src: usize,
+}
+
+struct HfBorrowState {
+    in_setup: Option<(usize, usize)>, // (hf_this, view)
+    borrowed: Vec<BorrowedHf>,
+}
+
+impl HfBorrowState {
+    const fn new() -> Self {
+        Self { in_setup: None, borrowed: Vec::new() }
+    }
+}
+
+thread_local! {
+    static HF_BORROW: std::cell::RefCell<HfBorrowState> = const { std::cell::RefCell::new(HfBorrowState::new()) };
+}
+
+unsafe extern "system" fn setup_visible_hf_hook(hf_this: usize, view: usize, rhi_cmd: usize) {
+    let orig: unsafe extern "system" fn(usize, usize, usize) =
+        unsafe { core::mem::transmute(SETUP_HF_ORIG.load(Ordering::Relaxed)) };
+    let prev = HF_BORROW.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let old = st.in_setup;
+        st.in_setup = Some((hf_this, view));
+        old
+    });
+    unsafe { orig(hf_this, view, rhi_cmd) };
+    HF_BORROW.with(|cell| {
+        cell.borrow_mut().in_setup = prev;
+    });
+}
+
+unsafe extern "system" fn hf_desc_assign_hook(dst: usize, src: usize) -> usize {
+    let orig: unsafe extern "system" fn(usize, usize) -> usize =
+        unsafe { core::mem::transmute(HF_ASSIGN_ORIG.load(Ordering::Relaxed)) };
+    if dst != 0 && src != 0 && dst != src {
+        enum Action {
+            Borrow(usize),
+            CopyFromActive(usize),
+            Fallback,
+        }
+        let action = HF_BORROW.with(|cell| {
+            let st = cell.borrow();
+            let Some((hf_this, view)) = st.in_setup else {
+                return Action::Fallback;
+            };
+            // Only intercept the cache-hit copy INTO `View.HeightfieldLightingViewInfo` (`dst == hf_this`),
+            // and only when `dst` is currently empty (`Elements.ArrayNum == 0` at `dst + 0x78`).
+            if dst != hf_this || view + OFF_VIEW_INFO_HF != dst {
+                return Action::Fallback;
+            }
+            let dst_num = unsafe { *((dst + 0x78) as *const i32) };
+            if dst_num != 0 {
+                return Action::Fallback;
+            }
+            if let Some(active) = st.borrowed.iter().find(|b| b.src == src) {
+                return Action::CopyFromActive(active.dst);
+            }
+            Action::Borrow(view)
+        });
+        match action {
+            Action::Borrow(view) => {
+                unsafe { core::ptr::swap_nonoverlapping(dst as *mut u8, src as *mut u8, SIZEOF_HF_DESC) };
+                HF_BORROW.with(|cell| {
+                    cell.borrow_mut().borrowed.push(BorrowedHf { view, dst, src });
+                });
+                count(C_HF_BORROW, false);
+                return dst;
+            }
+            Action::CopyFromActive(active_dst) => {
+                count(C_HF_BORROW, true);
+                return unsafe { orig(dst, active_dst) };
+            }
+            Action::Fallback => {}
+        }
+    }
+    count(C_HF_BORROW, true);
+    unsafe { orig(dst, src) }
+}
+
+unsafe extern "system" fn view_info_dtor_hook(view: usize) {
+    let orig: unsafe extern "system" fn(usize) =
+        unsafe { core::mem::transmute(VIEW_INFO_DTOR_ORIG.load(Ordering::Relaxed)) };
+    if view != 0 {
+        let restore = HF_BORROW.with(|cell| {
+            let mut st = cell.borrow_mut();
+            if let Some(pos) = st.borrowed.iter().position(|b| b.view == view) {
+                Some(st.borrowed.swap_remove(pos))
+            } else {
+                None
+            }
+        });
+        if let Some(b) = restore {
+            unsafe { core::ptr::swap_nonoverlapping(b.dst as *mut u8, b.src as *mut u8, SIZEOF_HF_DESC) };
+        }
+    }
+    unsafe { orig(view) };
+}
+
+// ---------------------------------------------------------------------------
 // Installation
 // ---------------------------------------------------------------------------
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -1752,12 +2023,13 @@ pub fn install() {
         }
     }
 
-    let extra_specs: [(&str, &str, &[u8], usize, &AtomicUsize); 5] = [
+    let extra_specs: [(&str, &str, &[u8], usize, &AtomicUsize); 6] = [
         ("Tick_SearchForPOIs movement gate", SYM_TICK_SEARCH_POIS, PROLOGUE_TICK_SEARCH_POIS, tick_search_for_pois as *const () as usize, &TICK_POI_ORIG),
         ("PaintingStreaming idle/movement gate", SYM_PAINTING_TICK, PROLOGUE_PAINTING_TICK, painting_streaming_tick as *const () as usize, &PAINTING_TICK_ORIG),
         ("PopulateWidgetGeometryCache gate", SYM_POPULATE_WIDGET_GEOM, PROLOGUE_POPULATE_WIDGET_GEOM, populate_widget_geom as *const () as usize, &POPULATE_GEOM_ORIG),
         ("TagFriendlyStructures movement/2s gate", SYM_TAG_FRIENDLY_STRUCTS, PROLOGUE_TAG_FRIENDLY_STRUCTS, tag_friendly_structures as *const () as usize, &TAG_FRIENDLY_ORIG),
         ("IsPointInVacuumBase spatial/100ms cache", SYM_IS_POINT_IN_VACUUM, PROLOGUE_IS_POINT_IN_VACUUM, is_point_in_vacuum_base as *const () as usize, &VACUUM_BASE_ORIG),
+        ("VoiceEngineSteam::Tick 50Hz idle gate", SYM_VOICE_STEAM_TICK, PROLOGUE_VOICE_STEAM_TICK, voice_steam_tick as *const () as usize, &VOICE_STEAM_TICK_ORIG),
     ];
     for (label, sym, prologue, hook, orig_slot) in extra_specs {
         if let Some(addr) = at(sym) {
@@ -1767,6 +2039,41 @@ pub fn install() {
                     crate::log(&format!("cpufix: {label} installed"));
                 }
                 Err(e) => crate::log(&format!("cpufix: {label} skipped ({e})")),
+            }
+        }
+    }
+
+    if let (Some(gwg_addr), Some(gcw_addr), Some(sp_dtor)) = (
+        at(SYM_GET_WIDGET_GEOM),
+        at(SYM_GET_CACHED_WIDGET),
+        at(SYM_SHARED_PTR_SWIDGET_DTOR),
+    ) {
+        GET_CACHED_WIDGET_ADDR.store(gcw_addr, Ordering::Relaxed);
+        SHARED_SWIDGET_DTOR_ADDR.store(sp_dtor, Ordering::Relaxed);
+        if let Ok(tramp) = unsafe { install_detour(gwg_addr, PROLOGUE_GET_WIDGET_GEOM, get_widget_geom_lazy as *const () as usize) } {
+            GET_WIDGET_GEOM_ORIG.store(tramp, Ordering::Release);
+            crate::log("cpufix: UPrimalUI::GetWidgetGeometry lazy on-demand rebuild installed");
+        }
+    }
+
+    if let (Some(shf_addr), Some(hfa_addr), Some(vid_addr)) = (
+        at(SYM_SETUP_VISIBLE_HF),
+        at(SYM_HF_DESC_ASSIGN),
+        at(SYM_VIEW_INFO_DTOR),
+    ) {
+        let ok1 = unsafe { std::slice::from_raw_parts(shf_addr as *const u8, PROLOGUE_SETUP_VISIBLE_HF.len()) == PROLOGUE_SETUP_VISIBLE_HF };
+        let ok2 = unsafe { std::slice::from_raw_parts(hfa_addr as *const u8, PROLOGUE_HF_DESC_ASSIGN.len()) == PROLOGUE_HF_DESC_ASSIGN };
+        let ok3 = unsafe { std::slice::from_raw_parts(vid_addr as *const u8, PROLOGUE_VIEW_INFO_DTOR.len()) == PROLOGUE_VIEW_INFO_DTOR };
+        if ok1 && ok2 && ok3 {
+            if let (Ok(t1), Ok(t2), Ok(t3)) = (
+                unsafe { install_detour(shf_addr, PROLOGUE_SETUP_VISIBLE_HF, setup_visible_hf_hook as *const () as usize) },
+                unsafe { install_detour(hfa_addr, PROLOGUE_HF_DESC_ASSIGN, hf_desc_assign_hook as *const () as usize) },
+                unsafe { install_detour(vid_addr, PROLOGUE_VIEW_INFO_DTOR, view_info_dtor_hook as *const () as usize) },
+            ) {
+                SETUP_HF_ORIG.store(t1, Ordering::Release);
+                HF_ASSIGN_ORIG.store(t2, Ordering::Release);
+                VIEW_INFO_DTOR_ORIG.store(t3, Ordering::Release);
+                crate::log("cpufix: FHeightfieldDescription zero-copy RenderThread borrow installed");
             }
         }
     }
