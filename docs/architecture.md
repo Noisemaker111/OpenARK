@@ -29,7 +29,40 @@ game patch regenerates them.
   `Init` the shader platform goes back to `SP_PCD3D_SM5` so the engine loads the shaders
   ARK shipped; each `RHICreate*Shader` gets the D3D11 bytecode converted to the Vulkan
   renderer's format (`dxbc::unreal::convert`: header + SPIR-V); each bind call has its
-  D3D register number rewritten to the Vulkan renderer's per-shader index.
+  D3D register number rewritten to the Vulkan renderer's per-shader index via a wait-free
+  open-addressing table.
+- **Automatic GPU instancing (`-vulkan`, disable with `-noarkinstancing`):** ARK draws
+  every base wall and foundation as its own single-instance draw call. For non-instanced
+  vertex declarations (`FVertexElement::bUseInstanceIndex == 0`, no `SV_InstanceID`, no
+  HS/DS/GS), `vulkan.rs` lazily builds a companion vertex shader (`dxbc::unreal::convert_instanced`)
+  that widens the 272-byte `Primitive` uniform buffer to 240 instances indexed by
+  `gl_InstanceIndex * 17 + reg`, captures 272-byte resource-free `Primitive` buffers at
+  `RHICreateUniformBuffer`, and batches consecutive identical `RHIDrawIndexedPrimitive`
+  calls into one instanced draw uploaded through `FVulkanResourceMultiBuffer::Lock`
+  (`FTempFrameAllocationBuffer`). Foliage, trees, and particles use per-instance vertex
+  streams (`bUseInstanceIndex != 0`) and stay on unmodified shaders.
+
+## Dedicated server fixes (`crates/arkfix`)
+
+`libarkfix.so` is preloaded into every Linux map server by `ark-panel`'s generated
+`start.sh` alongside `libjemalloc.so.2` (`-ansimalloc`, `dirty_decay_ms:0,muzzy_decay_ms:0`).
+Every patch verifies the target function's prologue bytes before hooking and can be toggled
+live via `arkfix_enabled` / `arkfix_mask` for A/B benchmarking:
+
+- **Lock-free `jemalloc5`:** patches `FMallocAnsi::IsInternallyThreadSafe` (`0x1b542f0`)
+  to return `true` so `-ansimalloc` + `libjemalloc.so.2` skips `FMallocThreadSafeProxy`'s
+  global mutex and returns freed map-load memory to the OS.
+- **Stasised next-tick timer parking:** hooks `FTimerManager::InternalSetTimerForNextTick`
+  and `FTimerManager::Tick` to park dynamic `rate == 0` Blueprint timer loops on stasised
+  actors (`AActor::bStasised`, `+0x88` bit `0x40`) and resume them on the exact unstasis tick.
+- **Direct game-thread ticks & zero-copy `StartFrame`:** replaces `FTickTaskManager::StartFrame`'s
+  per-tick `FastPath` `TSet` clones with reused scratch buffers and dispatches independent
+  game-thread ticks directly in `RunTickGroup`, skipping `TGraphTask`/`FGraphEvent` overhead.
+- **Engine hot paths:** caches `FUnixPlatformMisc::NumberOfCores`, indexes `GNames` in an
+  O(1) open-addressing table (`FName::InitInternal_FindOrAddNameEntry`), flattens
+  `UClass::FindFunctionByName`, uses the engine's built-in inline `FUnstasisRangeCheck`
+  during `DuringPhysxTick`, caches `syscall(SYS_gettid)` in TLS via the `syscall@plt` GOT
+  slot, and slows the unused headless `FRenderingThreadTickHeartbeat` loop to 250 ms.
 
 ## Shader translation (`crates/dxbc`)
 
