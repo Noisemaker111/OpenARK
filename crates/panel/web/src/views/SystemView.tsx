@@ -35,8 +35,22 @@ function SwitchRow({ label, note, checked, onChange }: { label: string; note?: s
   );
 }
 
+function activityTime(stamp: string): string {
+  const m = stamp.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/);
+  if (!m) return stamp;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  return d.toLocaleString("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings }: Props) {
   const owner = status.me.owner;
+  const activity = (logs?.activity ?? [])
+    .slice(-40)
+    .reverse()
+    .map((line) => {
+      const [time = "", who = "", , action = ""] = line.split("\t");
+      return { time: activityTime(time), who, action };
+    });
   const [newEmail, setNewEmail] = useState("");
   const [newRole, setNewRole] = useState<"friend" | "owner">("friend");
   const [sessionName, setSessionName] = useState(cfg.game.session_name);
@@ -239,10 +253,10 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings }: 
       <Card className="overflow-hidden">
         <CardHeader title="Activity" description="Everything people did in the panel, newest first." />
         <div className="max-h-72 divide-y divide-line overflow-y-auto text-xs">
-          {!logs || logs.audit.length === 0 ? (
+          {activity.length === 0 ? (
             <Empty>Nothing yet.</Empty>
           ) : (
-            logs.audit.slice(0, 40).map((a, i) => (
+            activity.map((a, i) => (
               <div key={i} className="flex items-baseline justify-between gap-3 px-4 py-2">
                 <div className="min-w-0 truncate">
                   <span className="font-medium text-fg">{a.who}</span> <span className="text-fg-2">{a.action}</span>

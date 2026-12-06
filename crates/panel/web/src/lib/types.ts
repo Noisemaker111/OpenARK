@@ -144,7 +144,8 @@ export interface BackupItem {
 }
 
 export interface LogsResp {
-  audit: Array<{ time: string; who: string; role: string; action: string }>;
+  /** Oldest first; each line is `YYYYMMDD-HHMMSS` (UTC), name, role, action, tab-separated. */
+  activity: string[];
   server: Array<{ map: string; lines: string[] }>;
 }
 
