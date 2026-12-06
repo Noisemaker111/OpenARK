@@ -68,6 +68,13 @@ pub fn install() {
         je.cast::<[u8; 2]>().write([0x90, 0x90]);
         flag.write(0);
     }
+    // The scene renderer asserts a GPU vendor (`ShouldPrepareDistanceFieldScene`) and
+    // picks vendor-specific paths by it; the null renderer never sets one. NVIDIA, as in
+    // the owner's PC (RTX 3070), so the paths match a real run there.
+    match s.rva("?GRHIVendorId@@3IA") {
+        Some(v) => unsafe { *((base + v as usize) as *mut u32) = 0x10de },
+        None => crate::log("headless: GRHIVendorId missing; the renderer will assert"),
+    }
     crate::hooks::install(d, c);
     guard_worldless_draw(s, base);
     crate::log("headless: RHIInit now creates the null renderer; GPU untouched");
