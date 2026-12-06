@@ -250,14 +250,18 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
         .unwrap_or(250)
     };
     let mut rows = vec![];
-    let (mut rhi_ns, mut draws) = (0u64, 0u64);
+    let (mut rhi_ns, mut draws, mut queries, mut rhi_calls) = (0u64, 0u64, 0u64, 0u64);
     for (t, table) in TABLES.iter().enumerate() {
         for s in table.iter() {
             let ns = b.nanos[t][s.index] - a.nanos[t][s.index];
             let calls = b.calls[t][s.index] - a.calls[t][s.index];
             rhi_ns += ns;
+            rhi_calls += calls;
             if t == 1 && s.name.starts_with("RHIDraw") {
                 draws += calls;
+            }
+            if s.name == "RHIGetRenderQueryResult" {
+                queries += calls;
             }
             rows.push((ns, calls, s.name));
         }
@@ -316,6 +320,8 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
         ("render_ms", format!("{:.2}", thread_ms[1])),
         ("gpu_ms", format!("{:.2}", thread_ms[2])),
         ("draws", format!("{:.0}", per_frame(draws))),
+        ("queries", format!("{:.0}", per_frame(queries))),
+        ("rhi_calls", format!("{:.0}", per_frame(rhi_calls))),
         ("mergeable", format!("{:.0}", per_frame(b.mergeable - a.mergeable))),
         ("inst_batches", format!("{:.1}", per_frame(inst_batches))),
         ("draws_saved", format!("{:.0}", per_frame(inst_saved))),

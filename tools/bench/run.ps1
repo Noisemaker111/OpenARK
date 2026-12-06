@@ -51,18 +51,21 @@ if (-not (Test-Path $scriptPath)) { throw "no script $Script (looked for $script
 
 if (-not $Force) {
     if (Get-Process ShooterGame, ShooterGameServer -ErrorAction SilentlyContinue) { throw "ARK or its server is already running" }
-    $busy = Get-Process | Where-Object { $_.ProcessName -match '-Win64-Shipping$|^Subnautica|^ROB' }
-    if ($busy) { throw "another game is running: $($busy.ProcessName -join ', ') (use -Force to run anyway)" }
-    # The PC's shared compute picker sees GPU jobs from every session, including model
-    # runs that hold VRAM between batches. Headless runs are gated too: other sessions'
-    # GPU guards still see ARK's window and the Steam overlay on the GPU.
-    $picker = Join-Path $env:USERPROFILE "4thwall\tools\compute.mjs"
-    if (Test-Path $picker) {
-        $pick = & node $picker pick local-gpu 2>&1
-        if ($LASTEXITCODE) { throw "the GPU is not free (use -Force to run anyway):`n$($pick -join "`n")" }
-    } else {
-        $util = & nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>$null
-        if ($util -and [int]$util -gt 20) { throw "GPU is $util% busy (use -Force to run anyway)" }
+    # `-Renderer headless` uses Unreal's null RHI (0% GPU, 0 MB VRAM), launches hidden with
+    # `-nosound`, runs at Idle priority pinned to the top 4 logical cores, and reports
+    # per-thread CPU cycles (`QueryThreadCycleTime`) + deterministic RHI counters, so it can
+    # safely run alongside games or busy GPUs without disturbing them or skewing metrics.
+    if ($Renderer -ne "headless" -and -not $Server) {
+        $busy = Get-Process | Where-Object { $_.ProcessName -match '-Win64-Shipping$|^Subnautica|^ROB' }
+        if ($busy) { throw "another game is running: $($busy.ProcessName -join ', ') (use -Force to run anyway)" }
+        $picker = Join-Path $env:USERPROFILE "4thwall\tools\compute.mjs"
+        if (Test-Path $picker) {
+            $pick = & node $picker pick local-gpu 2>&1
+            if ($LASTEXITCODE) { throw "the GPU is not free (use -Force to run anyway):`n$($pick -join "`n")" }
+        } else {
+            $util = & nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>$null
+            if ($util -and [int]$util -gt 20) { throw "GPU is $util% busy (use -Force to run anyway)" }
+        }
     }
 }
 if (-not $Server -and -not (Get-Process steam -ErrorAction SilentlyContinue)) { Write-Warning "Steam is not running; ARK needs it to start" }
@@ -147,14 +150,34 @@ try {
             # The engine's Vulkan renderer builds each pipeline the first time it draws
             # with it and keeps them in Saved/ on exit with this switch, so the second
             # Vulkan run is the one without first-use stalls.
-            $mode = switch ($r) { "vulkan" { "-vulkan -savevulkanpsocacheonexit" } "headless" { "-arkheadless -unattended" } default { "" } }
+            $mode = switch ($r) {
+                "vulkan" { "-vulkan -savevulkanpsocacheonexit" }
+                "headless" { "-arkheadless -unattended -nosound -ResX=320 -ResY=180 -windowed" }
+                default { "" }
+            }
             $launch = "$target -arkbench -nosplash -NoBattlEye $mode $Extra".Trim()
         }
         Write-Host "[$r] $exe $($launch -replace 'Password=\w+', 'Password=***')"
-        $p = Start-Process (Join-Path $bin $exe) -ArgumentList $launch -WorkingDirectory $bin -PassThru
-        # Headless numbers are CPU time per thread, which priority doesn't change, so it
-        # never takes CPU from whatever else the PC is doing.
-        if ($r -eq "headless") { $p.PriorityClass = "Idle" }
+        $startParams = @{
+            FilePath         = (Join-Path $bin $exe)
+            ArgumentList     = $launch
+            WorkingDirectory = $bin
+            PassThru         = $true
+        }
+        if ($r -eq "headless") { $startParams.WindowStyle = "Hidden" }
+        $p = Start-Process @startParams
+        # Headless runs at Idle priority pinned to the top 4 logical cores (leaving primary
+        # cores + 100% of the GPU for whatever else is running). Metrics are per-thread CPU
+        # cycles (`QueryThreadCycleTime`) + deterministic RHI counters, invariant to load.
+        if ($r -eq "headless") {
+            $p.PriorityClass = "Idle"
+            $nCores = [Environment]::ProcessorCount
+            if ($nCores -ge 8) {
+                $mask = 0L
+                for ($c = $nCores - 4; $c -lt $nCores; $c++) { $mask = $mask -bor (1L -shl $c) }
+                try { $p.ProcessorAffinity = [IntPtr]$mask } catch {}
+            }
+        }
         $log = Join-Path $bin $(if ($r -eq "server") { "ark-render-server.log" } else { "ark-render.log" })
         $shown = 0
         while (-not $p.WaitForExit(30000)) {
@@ -215,7 +238,7 @@ if (-not $rows) {
 } elseif ($Server) {
     $rows | Format-Table name, tick_hz, tick_ms_mean, tick_ms_p99, tick_ms_max, cpu_cores, ram_mb, private_mb -AutoSize
 } elseif ($Renderer -eq "headless") {
-    $rows | Format-Table name, renderer, cpu_fps, gt_cpu_ms, rt_cpu_ms, draws, tick_hz, cpu_cores, ram_mb -AutoSize
+    $rows | Format-Table name, renderer, gt_mcycles, rt_mcycles, gt_cpu_ms, rt_cpu_ms, cpu_fps, draws, queries, rhi_calls, ram_mb -AutoSize
 } else {
     $rows | Format-Table name, renderer, fps_median, ms_p95, ms_p99, game_ms, render_ms, gpu_ms, draws, inst_batches, draws_saved, cpu_cores -AutoSize
 }

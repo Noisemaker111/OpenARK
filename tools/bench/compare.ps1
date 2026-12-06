@@ -40,7 +40,7 @@ foreach ($side in @(@{ n = "A"; d = $A }, @{ n = "B"; d = $B })) {
         }
     }
 }
-$cols = "side", "round", "name", "cpu_fps", "gt_cpu_ms", "rt_cpu_ms", "fps_median", "game_ms", "render_ms", "gpu_ms", "draws", "tick_hz"
+$cols = "side", "round", "name", "cpu_fps", "gt_mcycles", "rt_mcycles", "gt_cpu_ms", "rt_cpu_ms", "fps_median", "game_ms", "render_ms", "gpu_ms", "draws", "queries", "tick_hz"
 $rows | Format-Table ($cols | Where-Object { $rows -and $rows[0].PSObject.Properties.Name -contains $_ }) -AutoSize | Out-Host
 foreach ($s in "A", "B") {
     $r = $rows | Where-Object side -eq $s
