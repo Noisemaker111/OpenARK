@@ -80,9 +80,41 @@ move waits for the next tick to be applied and for the tick after it to be repli
 | 120 | 110.6 | 5.7 ms | 9.1 ms | 73% |
 
 **Same game at any tick rate.** `same-game.sh` reads the world clock and the in-game day
-from the server's memory: per real second, world time advances 0.999–1.000 s and the day
-21.90–21.99 game seconds at 30, 60 and 120 ticks/s (noise under 0.4%). The game advances
-by elapsed time, not by ticks.
+from the server's memory: per real second, world time advances 1.0000–1.0002 s and the day
+21.76–21.99 game seconds at 30 and 120 ticks/s with `libarkfix.so` enabled. The game
+advances by elapsed time, not by ticks.
+
+## Measured busy-load and RAM wins (Dec 2026, VPS, 6 live maps)
+
+`crates/arkfix` (`libarkfix.so`, preloaded by `ark-panel`) plus modern `libjemalloc.so.2`
+(`-ansimalloc`, `dirty_decay_ms:0,muzzy_decay_ms:0`, with `FMallocAnsi::IsInternallyThreadSafe`
+patched to skip `FMallocThreadSafeProxy`'s global mutex) and `MemoryKSM=yes`:
+
+**Busy tick cost (30 fake players @ 120 Hz, alternating `fixes-ab.sh` on the same map):**
+
+| Map | Stock game thread / CPU | With `arkfix` + lock-free `jemalloc5` | Improvement |
+| --- | --- | --- | --- |
+| The Island | 5.44 ms / 66% (3.22–3.53 ms A/B on jemalloc5) | **1.91–2.05 ms / 33–36%** (p99 17–29 ms) | **~2.7× faster vs stock** (-41% A/B) |
+| Ragnarok | 5.45–5.85 ms / 75–77% (p99 48–127 ms) | **3.37–3.42 ms / 49–50%** (p99 25–28 ms) | **-40% game thread, -35% CPU** |
+| Extinction | 2.45–2.82 ms / 39–53% | **1.53–2.08 ms / 25–31%** (p99 9 ms) | **-31–46% game thread** |
+| Genesis Part 2 | 6.00–7.00 ms / 82–90% | **4.17–4.66 ms / 59–63%** | **-31–33% game thread** |
+
+**6-map cluster RAM (47 GiB VPS, all 6 maps loaded simultaneously):**
+
+| Map | Stock `FMallocBinned` (RSS + Swap) | Lock-free `jemalloc5` (PSS, 0 Swap) | Saved |
+| --- | --- | --- | --- |
+| The Island | 5,871 MB | 4,131 MB | -1,740 MB (-29.6%) |
+| Ragnarok | 6,423 MB | 4,618 MB | -1,805 MB (-28.1%) |
+| Aberration | 5,785 MB | 3,837 MB | -1,948 MB (-33.7%) |
+| Extinction | 5,361 MB | 3,385 MB | -1,976 MB (-36.9%) |
+| Genesis Part 1 | 7,617 MB | 5,997 MB | -1,620 MB (-21.3%) |
+| Genesis Part 2 | 14,067 MB | 12,934 MB | -1,133 MB (-8.1%) |
+| **All 6 maps** | **~45,124 MB (+2.5–8 GB swap)** | **34,902 MB PSS (0 MB swap, 11 GiB avail)** | **-10.2 GB (-22.7%)** |
+
+What moved the needle most (each measured in isolation with `arkfix_mask` + frame-pointer `perf`):
+- Parking non-looping `SetTimerForNextTick` (`rate == 0`) Blueprint busy loops on stasised actors (`AActor::bStasised` at `+0x88` bit `0x40`; cut `FTimerManager::Tick` from 75.5% of `UWorld::Tick` to <1.5%).
+- Modern `libjemalloc.so.2` (`-ansimalloc` + `FMallocAnsi::IsInternallyThreadSafe` patch): returns freed map-load pools to the OS instead of leaking via glibc `valloc()`/`brk()` and removes the global `FMallocThreadSafeProxy` mutex.
+- Direct game-thread tick dispatch (`FTickTaskLevel::QueueAllTicks` / `RunTickGroup`), zero-copy `StartFrame`, O(1) `FName` index, wait-free `UClass::FindFunctionByName`, inline `DuringPhysxTick`, cached `NumberOfCores`, and TLS-cached `SYS_gettid` via `syscall@plt` GOT.
 
 ## The Linux server build has no symbols
 

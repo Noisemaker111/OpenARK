@@ -19,12 +19,12 @@ game is ever committed here.
 
 | Piece | State |
 | --- | --- |
-| Shader translation (D3D11 bytecode to Vulkan SPIR-V) | All 271,200 shaders in the game translate. Checked on the GPU against D3D11: compute 93/93, global pixel 477/477, vertex 72/72, plus a 1-in-20 slice of every material shader (82.2M values identical). |
+| Shader translation (D3D11 bytecode to Vulkan SPIR-V) | All 271,200 shaders in the game translate. Checked on the GPU against D3D11: compute 93/93, global pixel 477/477, vertex 72/72, a 1-in-20 slice of every material shader (82.2M values identical), plus 4-instance GPU instancing `difftest` across a 1-in-30 slice of all material vertex shaders (1,511/1,511 passed, 19.3M identical values, 0 different). |
 | Converted shaders read by the game's own code | 287,641 of 287,641 (`enginecheck`). |
-| Vulkan renderer in the game (`-vulkan`) | Built and patched in, not yet run in the game. |
-| Benchmark that plays itself, client and server | Built and checked offline (`benchcheck`, `samplercheck`); not yet run in the game. |
-| Server resource cuts | Empty server measured on the VPS: 72% of a core by default, 5% with the server's own idle switch (about 14x less). Everything else in [docs/server.md](docs/server.md). |
-| Cluster and panel | Live on the VPS: all 12 maps in one cluster, each started on demand; The Island and Ragnarok tested together. See [docs/panel.md](docs/panel.md). |
+| Vulkan renderer in the game (`-vulkan`) | Built and patched in with wait-free bind remapping and automatic GPU instancing (up to 240 static meshes per draw; `-noarkinstancing` to disable); not yet run in the game. |
+| Benchmark that plays itself, client and server | Built and checked offline (`benchcheck`, `samplercheck`); live Linux server bench running on the VPS across all 6 maps. |
+| Server resource cuts | Live on the VPS (`crates/arkfix` + lock-free `jemalloc5`): empty server 72% -> 5% CPU (`-nitradotest2`); busy server (30 fake players @ 120 Hz) ~31–46% faster game thread across TheIsland (5.44 -> 1.91 ms), Ragnarok (5.65 -> 3.40 ms), Extinction (2.82 -> 1.53 ms), and Gen2 (6.50 -> 4.41 ms); 6-map cluster RAM cut from ~45.1 GB (+2.5–8 GB swap) to 34.9 GB PSS with 0 MB swap and 11 GB available. Details in [docs/server.md](docs/server.md). |
+| Cluster and panel | Live on the VPS: all 12 maps in one cluster, 6 maps running side by side with `MemoryKSM=yes` and lock-free `jemalloc5`. See [docs/panel.md](docs/panel.md). |
 
 No client fps numbers yet: those runs need the PC with no other game open.
 
@@ -87,6 +87,7 @@ Read from the shipped binaries (details and proof in [docs/findings.md](docs/fin
 | `crates/vkrhi` | Our own Vulkan core with D3D11 binding slots (fallback renderer). |
 | `crates/arkpdb` | Reads the PDBs; generates the renderer interface; `pdbscan` tool. |
 | `crates/panel` | The server website (`ark-panel`) and its setup script. |
+| `crates/arkfix` | Linux dedicated server `LD_PRELOAD` performance patches (`libarkfix.so`). |
 | `crates/arkrcon` | RCON client shared by the benchmark and the panel. |
 | `crates/difftest`, `crates/vkcheck` | Run translated shaders against D3D11 and the Vulkan driver. |
 | `tools/bench` | Benchmark runner and scripts. |
