@@ -533,7 +533,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
               </option>
             ))}
         </Select>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1">
           <Select aria-label="Preset" value={presetId} onChange={(e) => setPresetId(e.target.value)} className="min-w-0 flex-1 sm:max-w-xs">
             {cfg.templates.length > 0 && (
               <optgroup label="Your templates">
@@ -596,7 +596,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
             )
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <Segmented
             value={unit}
             onChange={setUnit}

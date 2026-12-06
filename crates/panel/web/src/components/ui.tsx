@@ -196,7 +196,7 @@ export function Tabs<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div role="tablist" className="flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-line px-2 [scrollbar-width:none]">
+    <div role="tablist" className="flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-line px-2 no-scrollbar">
       {tabs.map(([id, label]) => (
         <button
           key={id}
