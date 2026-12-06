@@ -69,7 +69,7 @@ try {
             # The engine's Vulkan renderer builds each pipeline the first time it draws
             # with it and keeps them in Saved/ on exit with this switch, so the second
             # Vulkan run is the one without first-use stalls.
-            $launch = "$Map`?listen -arkbench -nosplash $(if ($r -eq 'vulkan') { '-vulkan -savevulkanpsocacheonexit' }) $Extra".Trim()
+            $launch = "$Map`?listen -arkbench -nosplash -NoBattlEye $(if ($r -eq 'vulkan') { '-vulkan -savevulkanpsocacheonexit' }) $Extra".Trim()
         }
         Write-Host "[$r] $exe $($launch -replace 'Password=\w+', 'Password=***')"
         $p = Start-Process (Join-Path $bin $exe) -ArgumentList $launch -WorkingDirectory $bin -PassThru
@@ -109,6 +109,6 @@ if (-not $rows) {
 } elseif ($Server) {
     $rows | Format-Table name, tick_hz, tick_ms_mean, tick_ms_p99, tick_ms_max, cpu_cores, ram_mb, private_mb -AutoSize
 } else {
-    $rows | Format-Table name, renderer, fps_median, ms_p95, ms_p99, game_ms, render_ms, gpu_ms, draws, mergeable, cpu_cores -AutoSize
+    $rows | Format-Table name, renderer, fps_median, ms_p95, ms_p99, game_ms, render_ms, gpu_ms, draws, inst_batches, draws_saved, cpu_cores -AutoSize
 }
 Write-Host "results: $outRoot"

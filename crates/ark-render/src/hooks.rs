@@ -180,12 +180,15 @@ pub struct Snapshot {
     thread_ns: [u64; 3],
     bound: [u64; 3],
     mergeable: u64,
+    inst_batches: u64,
+    inst_saved: u64,
     calls: [Vec<u64>; 2],
     nanos: [Vec<u64>; 2],
 }
 
 pub fn snapshot() -> Snapshot {
     let table = |a: &[AtomicU64; MAX_SLOTS]| a.iter().map(|v| v.load(Relaxed)).collect::<Vec<_>>();
+    let (inst_batches, inst_saved) = crate::vulkan::instancing_stats();
     Snapshot {
         at_ns: now_ns(),
         frames: FRAMES.load(Relaxed),
@@ -193,6 +196,8 @@ pub fn snapshot() -> Snapshot {
         thread_ns: THREAD_NS.each_ref().map(|a| a.load(Relaxed)),
         bound: BOUND_BY.each_ref().map(|a| a.load(Relaxed)),
         mergeable: MERGEABLE.load(Relaxed),
+        inst_batches,
+        inst_saved,
         calls: [table(&STATS.calls[0]), table(&STATS.calls[1])],
         nanos: [table(&STATS.nanos[0]), table(&STATS.nanos[1])],
     }
@@ -206,6 +211,8 @@ fn zero() -> Snapshot {
         thread_ns: [0; 3],
         bound: [0; 3],
         mergeable: 0,
+        inst_batches: 0,
+        inst_saved: 0,
         calls: [vec![0; MAX_SLOTS], vec![0; MAX_SLOTS]],
         nanos: [vec![0; MAX_SLOTS], vec![0; MAX_SLOTS]],
     }
@@ -249,12 +256,13 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
     let wall_ms = (b.at_ns - a.at_ns) as f64 / 1e6;
     let per_frame = |v: u64| v as f64 / frames as f64;
     let thread_ms: [f64; 3] = std::array::from_fn(|i| per_frame(b.thread_ns[i] - a.thread_ns[i]) / 1e6);
-    let (inst_batches, inst_saved) = crate::vulkan::instancing_stats();
+    let inst_batches = b.inst_batches - a.inst_batches;
+    let inst_saved = b.inst_saved - a.inst_saved;
     let mut out = format!(
         "frames {frames}, over {:.0} s\nframe time: median {} ms, 95th {} ms, 99th {} ms (fps median {:.0})\n\
          renderer calls: {:.2} ms per frame of {:.2} ms per frame, {:.0} draws per frame\n\
          {:.0} draws per frame change only per-object constants since the draw before (what instancing could merge)\n\
-         auto-instancing (total): {inst_batches} batches, {inst_saved} draw calls saved\n",
+         auto-instancing: {:.1} batches/frame, {:.1} draws saved/frame ({inst_batches} batches, {inst_saved} draws saved)\n",
         wall_ms / 1000.0,
         pct(0.5),
         pct(0.95),
@@ -264,6 +272,8 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
         wall_ms / frames as f64,
         per_frame(draws),
         per_frame(b.mergeable - a.mergeable),
+        per_frame(inst_batches),
+        per_frame(inst_saved),
     );
     if matches!(ENGINE_TIMES.get(), Some(Some(_))) {
         out += "\nengine's own split (what `stat unit` shows), average ms and share of frames it was the slowest:\n";
@@ -287,6 +297,8 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
         ("gpu_ms", format!("{:.2}", thread_ms[2])),
         ("draws", format!("{:.0}", per_frame(draws))),
         ("mergeable", format!("{:.0}", per_frame(b.mergeable - a.mergeable))),
+        ("inst_batches", format!("{:.1}", per_frame(inst_batches))),
+        ("draws_saved", format!("{:.0}", per_frame(inst_saved))),
         ("rhi_ms", format!("{:.2}", per_frame(rhi_ns) / 1e6)),
     ];
     (out, fields)

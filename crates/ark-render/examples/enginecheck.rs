@@ -106,22 +106,9 @@ fn main() {
 
     // Shaders from the given files and folders, or the global shader cache.
     let sources: Vec<std::path::PathBuf> = if a.len() > 3 { a[3..].iter().map(Into::into).collect() } else { vec![game.join(r"Engine\GlobalShaderCache-PCD3D_SM5.bin")] };
-    let (mut n, mut ok) = (0, 0);
+    let (mut n, mut ok, mut inst_n, mut inst_ok) = (0, 0, 0, 0);
     let mut seen = std::collections::HashSet::new();
-    let all = dxbc::files(&sources).into_iter().filter_map(|f| std::fs::read(f).ok());
-    for d in all {
-    for code in dxbc::unreal::code_arrays(&d) {
-        if n >= max || !seen.insert(dxbc::hash(code)) {
-            continue;
-        }
-        n += 1;
-        let conv = match dxbc::unreal::convert(code, "enginecheck") {
-            Ok(c) => c,
-            Err(e) => {
-                println!("convert failed: {e}");
-                continue;
-            }
-        };
+    let check_one = |conv: &dxbc::unreal::Converted| -> bool {
         let bytes = Array { data: conv.code.as_ptr(), num: conv.code.len() as i32, max: conv.code.len() as i32 };
         // TMemoryReader is 128 bytes; FVulkanShaderHeader 208. Both zeroed first, as the
         // engine's constructors leave them, so empty arrays read as empty.
@@ -143,9 +130,7 @@ fn main() {
             && num(0xa0) == num(0x0)
             && num(0xb0) == num(0x10)
             && words == &conv.translated.words[..];
-        if good {
-            ok += 1;
-        } else if n - ok <= 5 {
+        if !good {
             println!(
                 "mismatch: error={error} read {offset} of {} bytes, real UBs {}, UBs {} / {} infos, globals {} / {} infos, spirv {} words (ours {})",
                 conv.code.len(),
@@ -158,7 +143,38 @@ fn main() {
                 conv.translated.words.len()
             );
         }
+        good
+    };
+    let all = dxbc::files(&sources).into_iter().filter_map(|f| std::fs::read(f).ok());
+    for d in all {
+    for code in dxbc::unreal::code_arrays(&d) {
+        if n >= max || !seen.insert(dxbc::hash(code)) {
+            continue;
+        }
+        n += 1;
+        let conv = match dxbc::unreal::convert(code, "enginecheck") {
+            Ok(c) => c,
+            Err(e) => {
+                println!("convert failed: {e}");
+                continue;
+            }
+        };
+        if check_one(&conv) {
+            ok += 1;
+        }
+        if conv.translated.stage == 1 {
+            if let Ok(iconv) = dxbc::unreal::convert_instanced(code, "enginecheck_inst") {
+                if iconv.remap.instanced_prim_d3d != dxbc::unreal::NONE {
+                    inst_n += 1;
+                    if check_one(&iconv) {
+                        inst_ok += 1;
+                    }
+                }
+            }
+        }
     }
     }
-    println!("{ok} of {n} converted shaders read back by the game's own code");
+    println!("{ok} of {n} converted shaders read back by the game's own code ({inst_ok} of {inst_n} instanced VS)");
+    assert_eq!(ok, n);
+    assert_eq!(inst_ok, inst_n);
 }
