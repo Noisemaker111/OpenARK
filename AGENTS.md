@@ -13,7 +13,8 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 (4.5-era core with 4.1x/4.2x backports), so stock source is a hint at most.
 
 - `pdbscan <pdb> find <text>`, `class <Name>`, `enum <Name>`, `vtable <exe> <symbol>`,
-  `disasm <exe> <symbol> [n]` answer most questions in seconds.
+  `disasm <exe> <symbol> [n]`, `xref <exe> <text>` (which function uses a string, e.g.
+  an error the game showed) answer most questions in seconds.
 - Layouts the DLL needs at runtime are generated from the PDB at build time
   (`crates/arkpdb/src/bindings.rs`), or looked up by name at load time. A game patch
   then changes nothing by hand.

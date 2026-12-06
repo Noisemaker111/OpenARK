@@ -62,7 +62,7 @@ function's prologue bytes before hooking and can be toggled live via `arkfix_ena
 
 - **Lock-free `jemalloc5` + `zswap` cold-page compression:** patches `FMallocAnsi::IsInternallyThreadSafe`
   (`0x1b542f0`) to skip `FMallocThreadSafeProxy`'s global mutex, returns freed map-load
-  buffers to the OS, and compresses cold load-time-only pages 3.38Ã— in RAM (`21.48 GB`
+  buffers to the OS, and compresses cold load-time-only pages 3.38× in RAM (`21.48 GB`
   physical RAM across all 6 maps vs `45.1 GB` stock).
 - **O(1) incremental persistent tick manager & direct dispatch:** replaces `FTickTaskManager::StartFrame`'s
   272-sublevel scans, `FillLevelList` rebuilds, `FastPath` copies, `TGraphTask`/`FGraphEvent`
@@ -115,4 +115,5 @@ stalls. Names come from the PDB at report time.
 
 `pdbscan` answers layout questions from the PDBs: `find`, `class` (fields with offsets,
 virtual methods with slots), `enum`, `vtable` (each slot and the method in it),
-`disasm` (with symbol names on every call and global), `modules`.
+`disasm` (with symbol names on every call and global, and the text of every string
+literal), `xref` (every function whose code uses a string containing some text), `modules`.
