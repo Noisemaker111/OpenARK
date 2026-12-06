@@ -57,6 +57,14 @@ pub const SYM_CREATE_PLAYER: &str = "?ServerRequestCreateNewPlayer@AShooterPlaye
 pub const SYM_RESPAWN_NAME: &str = "?SHOOTERGAME_ServerRequestRespawnAtPoint@@3VFName@@A";
 pub const SYM_CREATE_PLAYER_NAME: &str = "?SHOOTERGAME_ServerRequestCreateNewPlayer@@3VFName@@A";
 pub const SYM_FIND_FUNCTION: &str = "?FindFunction@UObject@@QEBAPEAVUFunction@@VFName@@@Z";
+pub const SYM_GET_VIEWPORT_CLIENT: &str = "?GetViewportClient@UShooterGameViewportClient@@SAPEAV1@PEAVUWorld@@@Z";
+pub const SYM_GET_UI_SCENE: &str = "?GetUISceneFromClass@UShooterGameViewportClient@@QEAAPEAVUPrimalUI@@V?$TSubclassOf@VUPrimalUI@@@@PEAVAShooterPlayerController@@@Z";
+pub const SYM_UI_SPAWN_CLASS: &str = "?StaticClass@UUI_Spawn@@SAPEAVUClass@@XZ";
+pub const SYM_UI_SPAWN_REMOVE: &str = "?RemoveFromViewport@UUI_Spawn@@UEAAXXZ";
+
+type GetViewportClient = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
+type GetUISceneFromClass = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> *mut c_void;
+type RemoveFromViewport = unsafe extern "system" fn(*mut c_void);
 
 /// Room for `FPrimalPlayerCharacterConfigStructReplicated` (184 bytes in the client
 /// PDB): the name set at the offset the PDB gives, the rest (colors, bone sliders,
@@ -105,6 +113,10 @@ struct Engine {
     net_mode: Option<GetNetMode>,
     map_name: Option<GetMapName>,
     malloc: Option<Malloc>,
+    get_viewport_client: Option<GetViewportClient>,
+    get_ui_scene: Option<GetUISceneFromClass>,
+    ui_spawn_class: Option<StaticClass>,
+    ui_spawn_remove: Option<RemoveFromViewport>,
 }
 
 /// Field offsets, read from the PDB of the exe we are in: the client, the server in the
@@ -435,6 +447,10 @@ pub fn install() {
                 malloc: at("?Malloc@FMemory@@SAPEAX_KI@Z").map(|a| std::mem::transmute::<usize, Malloc>(a)),
                 net_mode: at("?GetNetMode@AActor@@QEBA?AW4ENetMode@@XZ").map(|a| std::mem::transmute::<usize, GetNetMode>(a)),
                 map_name: at("?GetMapName@UWorld@@QEBA?BVFString@@XZ").map(|a| std::mem::transmute::<usize, GetMapName>(a)),
+                get_viewport_client: at(SYM_GET_VIEWPORT_CLIENT).map(|a| std::mem::transmute::<usize, GetViewportClient>(a)),
+                get_ui_scene: at(SYM_GET_UI_SCENE).map(|a| std::mem::transmute::<usize, GetUISceneFromClass>(a)),
+                ui_spawn_class: at(SYM_UI_SPAWN_CLASS).map(|a| std::mem::transmute::<usize, StaticClass>(a)),
+                ui_spawn_remove: at(SYM_UI_SPAWN_REMOVE).map(|a| std::mem::transmute::<usize, RemoveFromViewport>(a)),
             })
             .ok();
     }
@@ -706,9 +722,11 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
         fields.extend(f);
     }
     let fixes = crate::cpufix::report();
-    if !fixes.is_empty() {
+    let chunks = crate::chunkmerge::stats_summary();
+    if !fixes.is_empty() || !chunks.is_empty() {
         text += "\nour game-thread replacements during the recording:\n";
         text += &fixes;
+        text += &chunks;
     }
     if let Some((s, names)) = &r.sampler {
         let none = Counts::default();
@@ -1004,7 +1022,28 @@ fn step(e: &Engine, r: &mut Run) {
                 Step::WaitController => pc.is_some(),
                 Step::WaitPawn => pc.is_some_and(pawn),
                 Step::Spawn => match (pc, e.respawn) {
-                    (Some(pc), _) if pawn(pc) => true,
+                    (Some(pc), _) if pawn(pc) => {
+                        // Calling ServerRequestRespawnAtPoint directly bypasses UUI_Spawn's
+                        // button handler, leaving UUI_Spawn and its 3D PreviewCharacter
+                        // USceneCaptureComponent2D open in the background (~5.4% GT + ~17% RT).
+                        // Close it cleanly so benchmarks measure real gameplay.
+                        if let (Some(get_vc), Some(get_ui), Some(cls_fn), Some(rem)) =
+                            (e.get_viewport_client, e.get_ui_scene, e.ui_spawn_class, e.ui_spawn_remove)
+                        {
+                            unsafe {
+                                let vc = get_vc(std::ptr::null_mut());
+                                let cls = cls_fn();
+                                if !vc.is_null() && !cls.is_null() {
+                                    let ui = get_ui(vc, cls, pc);
+                                    if !ui.is_null() {
+                                        rem(ui);
+                                        crate::log("bench: closed lingering UUI_Spawn after spawn");
+                                    }
+                                }
+                            }
+                        }
+                        true
+                    }
                     (Some(pc), Some(respawn)) => {
                         if !has_function(e, pc, e.respawn_name) {
                             // Not the game's player controller yet; the next tick looks again.

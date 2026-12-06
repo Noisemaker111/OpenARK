@@ -15,6 +15,7 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHan
 mod bench;
 mod call_sites;
 mod bench_script;
+pub mod chunkmerge;
 mod cpufix;
 #[allow(dead_code, non_snake_case)]
 mod game {
@@ -229,6 +230,7 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
         if in_shootergame() {
             cpufix::install();
             tickfix::install();
+            chunkmerge::install();
         }
         if exe().is_some() {
             loadfix::install();

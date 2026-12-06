@@ -44,21 +44,41 @@ pub const PROLOGUE_GCREATE_MALLOC: &[u8] = &[
 const PAGE_SIZE: usize = 65536;
 const PAGE_MASK: usize = !(PAGE_SIZE - 1);
 const ARENA_SIZE: usize = 8usize << 30; // 8 GiB virtual reservation (0 physical RAM until committed)
-const MAX_SMALL: usize = 8192;
+const MAX_SMALL: usize = 16384;
 const MAX_CACHED_WARM_PAGES: usize = 256; // 16 MiB warm page cache -> zero per-frame VirtualFree
 
 const STATE_ACTIVE: u8 = 0;
 const STATE_FULL: u8 = 1;
 const STATE_QUEUED: u8 = 2;
 
-// 28 size classes from 16 B to 8 KiB.
-const NUM_CLASSES: usize = 28;
+// 30 size classes from 16 B to 16 KiB (keeps Slate's 8-16 KiB vertex/batch arrays lock-free).
+const NUM_CLASSES: usize = 30;
 const CLASS_SIZES: [usize; NUM_CLASSES] = [
     16, 32, 48, 64, 80, 96, 112, 128,
     160, 192, 224, 256, 320, 384, 448, 512,
     640, 768, 896, 1024, 1280, 1536, 2048, 2560,
-    3072, 4096, 6144, 8192,
+    3072, 4096, 6144, 8192, 12288, 16384,
 ];
+
+/// 1-instruction Win64 TEB `ClientId.UniqueThread` read (`gs:[0x48]`), replacing the
+/// `kernel32!GetCurrentThreadId` IAT call on every `free_impl`.
+#[inline(always)]
+fn fast_current_tid() -> u32 {
+    #[cfg(all(target_arch = "x86_64", target_os = "windows"))]
+    unsafe {
+        let tid: u32;
+        core::arch::asm!(
+            "mov {:e}, gs:[0x48]",
+            out(reg) tid,
+            options(nostack, nomem, preserves_flags, pure),
+        );
+        tid
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_os = "windows")))]
+    unsafe {
+        GetCurrentThreadId()
+    }
+}
 
 #[inline]
 fn size_to_class(size: usize) -> usize {
@@ -88,8 +108,12 @@ fn size_to_class(size: usize) -> usize {
         }
     } else if size <= 6144 {
         26
-    } else {
+    } else if size <= 8192 {
         27
+    } else if size <= 12288 {
+        28
+    } else {
+        29
     }
 }
 
@@ -532,7 +556,7 @@ fn free_impl(original: *mut c_void) {
     if is_slab_ptr(addr) {
         let page = (addr & PAGE_MASK) as *mut PageHeader;
         let owner = unsafe { (*page).owner_tid.load(Ordering::Relaxed) };
-        let cur_tid = unsafe { GetCurrentThreadId() };
+        let cur_tid = fast_current_tid();
         if owner == cur_tid && unsafe { (*page).state.load(Ordering::Relaxed) } == STATE_ACTIVE {
             if TLS_HEAP.try_with(|c| unsafe { (*c.get()).free_local_active(page, original as *mut u8) }).is_ok() {
                 return;
@@ -781,6 +805,13 @@ mod tests {
                 assert!(CLASS_SIZES[cls - 1] < sz, "sz={sz} prev {}", CLASS_SIZES[cls - 1]);
             }
         }
+    }
+
+    #[test]
+    fn fast_tid_matches_win32_and_size_classes_cover_16k() {
+        assert_eq!(fast_current_tid(), unsafe { GetCurrentThreadId() });
+        assert_eq!(CLASS_SIZES[size_to_class(12000)], 12288);
+        assert_eq!(CLASS_SIZES[size_to_class(16384)], 16384);
     }
 
     #[test]

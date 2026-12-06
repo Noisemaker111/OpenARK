@@ -39,6 +39,9 @@ pub const SYM_SET_TICK_ENABLE: &str = "?SetTickFunctionEnable@FTickFunction@@QEA
 pub const SYM_ADD_PREREQ: &str = "?AddPrerequisite@FTickFunction@@QEAAXPEAVUObject@@AEAU1@@Z";
 pub const SYM_REMOVE_PREREQ: &str = "?RemovePrerequisite@FTickFunction@@QEAAXPEAVUObject@@AEAU1@@Z";
 pub const SYM_ACTOR_TICK_VT: &str = "??_7FActorTickFunction@@6B@";
+pub const SYM_COMP_TICK_VT: &str = "??_7FActorComponentTickFunction@@6B@";
+pub const SYM_SKEL_MESH_CLASS: &str = "?StaticClass@USkeletalMeshComponent@@SAPEAVUClass@@XZ";
+pub const SYM_IS_A: &str = "?IsA@UObjectBaseUtility@@QEBA_NPEBVUClass@@@Z";
 
 // Exact RIP-independent Win64 prologues verified from ShooterGame.exe via `pdbscan disasm`:
 pub const PROLOGUE_ADD_TICK_FN: &[u8] = &[
@@ -89,6 +92,10 @@ static QUEUE_TICK_FN_ADDR: AtomicUsize = AtomicUsize::new(0);
 static QUEUE_NEWLY_ADDR: AtomicUsize = AtomicUsize::new(0);
 static GRAPH_EVENT_REL_ADDR: AtomicUsize = AtomicUsize::new(0);
 static VT_ACTOR_TICK_ADDR: AtomicUsize = AtomicUsize::new(0);
+static VT_COMP_TICK_ADDR: AtomicUsize = AtomicUsize::new(0);
+static SKEL_MESH_CLASS_FN: AtomicUsize = AtomicUsize::new(0);
+static SKEL_MESH_CLASS_PTR: AtomicUsize = AtomicUsize::new(0);
+static IS_A_FN: AtomicUsize = AtomicUsize::new(0);
 
 static START_FRAME_ORIG: AtomicUsize = AtomicUsize::new(0);
 static RUN_TICK_GROUP_ORIG: AtomicUsize = AtomicUsize::new(0);
@@ -342,7 +349,8 @@ impl DirectTickState {
             let can_direct = (fl & FLAG_RUN_ON_ANY_THREAD) == 0
                 && (*tf).prereq_num <= 0
                 && group_ok
-                && !self.depended_on.contains(addr);
+                && !self.depended_on.contains(addr)
+                && !is_parallel_skeletal_tick(tf);
             if can_direct {
                 let v = &mut self.cached_groups[tg as usize];
                 let idx = v.len() as u32;
@@ -454,6 +462,46 @@ unsafe fn is_dead_sublevel_world_settings(tf: *mut TickFunction, pws: usize, ws_
     target != 0 && target != pws && unsafe { *((target + 0x10) as *const usize) } == ws_cls
 }
 
+/// Returns true if `tf` is a `USkeletalMeshComponent` tick that can run UE4's built-in
+/// multi-core `ParallelAnimationEvaluation`. Those MUST keep a real `FGraphEvent`
+/// `CompletionHandle` (`[tf+0x20]`) so `USkeletalMeshComponent::RefreshBoneTransforms`
+/// dispatches bone evaluation to worker threads instead of falling back to serial GT.
+#[inline]
+unsafe fn is_parallel_skeletal_tick(tf: *mut TickFunction) -> bool {
+    let comp_vt = VT_COMP_TICK_ADDR.load(Ordering::Relaxed);
+    if comp_vt == 0 || unsafe { (*tf).vtable as usize } != comp_vt {
+        return false;
+    }
+    let mut skel_cls = SKEL_MESH_CLASS_PTR.load(Ordering::Relaxed);
+    if skel_cls == 0 {
+        let f_addr = SKEL_MESH_CLASS_FN.load(Ordering::Relaxed);
+        if f_addr == 0 {
+            return false;
+        }
+        let f: unsafe extern "system" fn() -> usize = unsafe { core::mem::transmute(f_addr) };
+        skel_cls = unsafe { f() };
+        if skel_cls == 0 {
+            return false;
+        }
+        SKEL_MESH_CLASS_PTR.store(skel_cls, Ordering::Relaxed);
+    }
+    let is_a_addr = IS_A_FN.load(Ordering::Relaxed);
+    if is_a_addr == 0 {
+        return false;
+    }
+    // FActorComponentTickFunction::Target is at +0x48 in ShooterGame.pdb.
+    let target = unsafe { *((tf as usize + 0x48) as *const usize) };
+    if target == 0 {
+        return false;
+    }
+    let is_a: unsafe extern "system" fn(usize, usize) -> u8 = unsafe { core::mem::transmute(is_a_addr) };
+    if unsafe { is_a(target, skel_cls) } == 0 {
+        return false;
+    }
+    // USkeletalMeshComponent::RefreshBoneTransforms (`02c91cfe`) checks `[rdi+0x8B4] & 0x800`.
+    (unsafe { *((target + 0x8b4) as *const u32) } & 0x800) != 0
+}
+
 fn rebuild_depended_on(st: &mut DirectTickState, ll_data: *const usize, ll_num: i32, sig: usize) {
     st.depended_on.clear();
     if !ll_data.is_null() && ll_num > 0 {
@@ -502,7 +550,9 @@ fn promote_same_group_chains(st: &mut DirectTickState) {
             let tg = (*tf).tick_group;
             groups_of[i] = tg;
             let group_ok = matches!(tg, 0 | 2 | 4 | 5 | 6 | 7 | 8);
-            eligible[i] = ((*tf).flags & FLAG_RUN_ON_ANY_THREAD) == 0 && group_ok;
+            eligible[i] = ((*tf).flags & FLAG_RUN_ON_ANY_THREAD) == 0
+                && group_ok
+                && !is_parallel_skeletal_tick(tf);
         }
     }
     loop {
@@ -1160,6 +1210,11 @@ pub fn install() {
     QUEUE_NEWLY_ADDR.store(queue_newly, Ordering::Relaxed);
     GRAPH_EVENT_REL_ADDR.store(ev_rel, Ordering::Relaxed);
     VT_ACTOR_TICK_ADDR.store(actor_vt, Ordering::Relaxed);
+    if let (Some(comp_vt), Some(skel_cls), Some(is_a)) = (at(SYM_COMP_TICK_VT), at(SYM_SKEL_MESH_CLASS), at(SYM_IS_A)) {
+        VT_COMP_TICK_ADDR.store(comp_vt, Ordering::Relaxed);
+        SKEL_MESH_CLASS_FN.store(skel_cls, Ordering::Relaxed);
+        IS_A_FN.store(is_a, Ordering::Relaxed);
+    }
 
     let detours: [(&str, usize, &[u8], usize, &AtomicUsize); 5] = [
         ("AddTickFunction", add_tf, PROLOGUE_ADD_TICK_FN, add_tick_function as *const () as usize, &ADD_TICK_FN_ORIG),

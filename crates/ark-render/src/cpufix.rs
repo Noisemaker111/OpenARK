@@ -46,6 +46,13 @@ pub const SYM_POPULATE_WIDGET_GEOM: &str =
 pub const SYM_TICK_WINDOW_AND_CHILDREN: &str =
     "?TickWindowAndChildren@FSlateApplication@@IEAAXV?$TSharedRef@VSWindow@@$0A@@@@Z";
 pub const SYM_SLATE_PREPASS: &str = "?SlatePrepass@SWidget@@QEAAXXZ";
+pub const SYM_TAG_FRIENDLY_STRUCTS: &str = "?TagFriendlyStructures@APrimalCharacter@@QEAAXXZ";
+pub const SYM_IS_POINT_IN_VACUUM: &str = "?IsPointInVacuumBase@ABiomeZoneVolume@@SA_NPEAVUWorld@@VFVector@@@Z";
+pub const SYM_DRAW_UI_HUD: &str = "?DrawUIHUD@AShooterHUD@@UEAAXPEAVUCanvas@@@Z";
+pub const SYM_OVERLAPPING_ACTORS: &str =
+    "?OverlappingActors@UVictoryCore@@SA_NPEAVUWorld@@AEAV?$TArray@UFOverlapResult@@V?$TSizedDefaultAllocator@$0CA@@@@@VFVector@@MHPEAVAActor@@VFName@@_N@Z";
+pub const SYM_FMEMORY_MALLOC: &str = "?Malloc@FMemory@@SAPEAX_KI@Z";
+pub const SYM_FMEMORY_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
 
 // Exact RIP-independent prologues verified via `pdbscan disasm` on ShooterGame.exe:
 // FindFunctionByName (15B): mov [rsp+8],rbx; mov [rsp+18h],r8d; mov [rsp+10h],rdx
@@ -89,6 +96,22 @@ pub const PROLOGUE_PAINTING_TICK: &[u8] = &[
 // UPrimalUI::PopulateWidgetGeometryCache (14B, /Od): mov [rsp+10h],rdx; mov [rsp+8],rcx; sub rsp,58h
 pub const PROLOGUE_POPULATE_WIDGET_GEOM: &[u8] = &[
     0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x58,
+];
+// APrimalCharacter::TagFriendlyStructures (14B, /Od): mov [rsp+8],rcx; push rsi; push rdi; sub rsp,168h
+pub const PROLOGUE_TAG_FRIENDLY_STRUCTS: &[u8] = &[
+    0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57, 0x48, 0x81, 0xec, 0x68, 0x01, 0x00, 0x00,
+];
+// ABiomeZoneVolume::IsPointInVacuumBase (17B, /Od): mov [rsp+10h],rdx; mov [rsp+8],rcx; sub rsp,128h
+pub const PROLOGUE_IS_POINT_IN_VACUUM: &[u8] = &[
+    0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0x28, 0x01, 0x00, 0x00,
+];
+// AShooterHUD::DrawUIHUD (17B, /Od): mov [rsp+10h],rdx; mov [rsp+8],rcx; push rsi; push rdi; mov eax,5968h
+pub const PROLOGUE_DRAW_UI_HUD: &[u8] = &[
+    0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57, 0xb8, 0x68, 0x59, 0x00, 0x00,
+];
+// UVictoryCore::OverlappingActors (17B): mov [rsp+18h],rbx; push rbp..r15; lea rbp,[rsp-40h]
+pub const PROLOGUE_OVERLAPPING_ACTORS: &[u8] = &[
+    0x48, 0x89, 0x5c, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0xc0,
 ];
 
 // ---------------------------------------------------------------------------
@@ -295,7 +318,7 @@ static FNAME_GETNAMES_ADDR: AtomicUsize = AtomicUsize::new(0);
 /// that mostly falls back costs its own overhead on top of the original.
 /// The third column counts fallbacks the replacement should have answered itself (for
 /// FName: the name was already in the table before the call).
-pub static COUNTS: [[AtomicU64; 3]; 7] = [const { [const { AtomicU64::new(0) }; 3] }; 7];
+pub static COUNTS: [[AtomicU64; 3]; 10] = [const { [const { AtomicU64::new(0) }; 3] }; 10];
 const C_FNAME_ANSI: usize = 0;
 const C_FNAME_WIDE: usize = 1;
 const C_FIND_FUNC: usize = 2;
@@ -303,7 +326,10 @@ const C_STASIS: usize = 3;
 const C_POI: usize = 4;
 const C_PAINTING: usize = 5;
 const C_UI_GEOM: usize = 6;
-pub const COUNT_NAMES: [&str; 7] = [
+const C_TAG_FRIENDLY: usize = 7;
+const C_VACUUM_BASE: usize = 8;
+const C_HUD_OVERLAP: usize = 9;
+pub const COUNT_NAMES: [&str; 10] = [
     "FName ANSI",
     "FName Wide",
     "FindFunctionByName",
@@ -311,6 +337,9 @@ pub const COUNT_NAMES: [&str; 7] = [
     "Tick_SearchForPOIs",
     "PaintingStreaming",
     "PopulateWidgetGeom",
+    "TagFriendlyStructures",
+    "IsPointInVacuumBase",
+    "DrawUIHUD OverlappingActors",
 ];
 
 #[inline]
@@ -1393,6 +1422,263 @@ unsafe extern "system" fn populate_widget_geom(ui: usize, arranged: *mut c_void)
 }
 
 // ---------------------------------------------------------------------------
+// 10. Movement/2s gate on `APrimalCharacter::TagFriendlyStructures` (9.5% GT in base-3000)
+// Runs a 480 m × 480 m × 480 m octree overlap (`24,000` UU half-extent) every single tick
+// just to refresh multi-day structure auto-decay timestamps. Re-runs immediately on >10 m
+// move or every 2.0 s while stationary.
+// ---------------------------------------------------------------------------
+static TAG_FRIENDLY_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static TAG_FRIENDLY_GATE: std::cell::RefCell<MoveGate> = const { std::cell::RefCell::new(MoveGate::new()) };
+}
+
+unsafe extern "system" fn tag_friendly_structures(character: usize) {
+    let orig: unsafe extern "system" fn(usize) =
+        unsafe { core::mem::transmute(TAG_FRIENDLY_ORIG.load(Ordering::Relaxed)) };
+    if character != 0 {
+        if let Some(loc) = unsafe { actor_location(character) } {
+            let now = mono_ns();
+            let skip = TAG_FRIENDLY_GATE.with(|g| g.borrow_mut().should_skip(character, loc, now, 2_000_000_000, 1000.0 * 1000.0));
+            count(C_TAG_FRIENDLY, !skip);
+            if skip {
+                return;
+            }
+            unsafe { orig(character) };
+            return;
+        }
+    }
+    count(C_TAG_FRIENDLY, true);
+    unsafe { orig(character) };
+}
+
+// ---------------------------------------------------------------------------
+// 11. Spatial/time cache on `ABiomeZoneVolume::IsPointInVacuumBase` (1.3% GT in base-3000)
+// Called every tick by `ADayCycleAmbientSound::UpdateDayCycleSounds` to test if the camera
+// is inside an underwater Tek vacuum compartment (300 UU PhysX sphere overlap against all
+// nearby base structures). Caches for 100 ms while point stays within 50 cm.
+// ---------------------------------------------------------------------------
+static VACUUM_BASE_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+struct VacuumCache {
+    gate: MoveGate,
+    result: u8,
+}
+
+thread_local! {
+    static VACUUM_CACHE: std::cell::RefCell<VacuumCache> = const {
+        std::cell::RefCell::new(VacuumCache { gate: MoveGate::new(), result: 0 })
+    };
+}
+
+unsafe extern "system" fn is_point_in_vacuum_base(world: usize, loc: *const FVector) -> u8 {
+    let orig: unsafe extern "system" fn(usize, *const FVector) -> u8 =
+        unsafe { core::mem::transmute(VACUUM_BASE_ORIG.load(Ordering::Relaxed)) };
+    if world != 0 && !loc.is_null() {
+        let pos = unsafe { *loc };
+        let now = mono_ns();
+        let hit = VACUUM_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.gate.should_skip(world, pos, now, 100_000_000, 50.0 * 50.0) {
+                Some(c.result)
+            } else {
+                None
+            }
+        });
+        if let Some(res) = hit {
+            count(C_VACUUM_BASE, false);
+            return res;
+        }
+        count(C_VACUUM_BASE, true);
+        let res = unsafe { orig(world, loc) };
+        VACUUM_CACHE.with(|c| c.borrow_mut().result = res);
+        return res;
+    }
+    count(C_VACUUM_BASE, true);
+    unsafe { orig(world, loc) }
+}
+
+// ---------------------------------------------------------------------------
+// 12. HUD-scoped 100 ms / 50 cm cache on `AShooterHUD::DrawUIHUD` -> `OverlappingActors`
+// `AShooterHUD::DrawUIHUD` burns 5.5% of the entire game thread in `base-3000` running a
+// PhysX `GeomOverlapMulti_PhysX` sphere query over every base structure at 150+ FPS just
+// to draw floating HUD labels. Because `FOverlapResult` (24 B) holds `TWeakObjectPtr`s,
+// reusing the query result for 100 ms within 50 cm ONLY while inside `DrawUIHUD` is 100%
+// GC/destruction-safe and never affects gameplay or AI callers.
+// ---------------------------------------------------------------------------
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct OverlapResult {
+    bytes: [u8; 24],
+}
+
+#[repr(C)]
+struct TArrayOverlap {
+    data: *mut OverlapResult,
+    num: i32,
+    max: i32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct HudOverlapKey {
+    world: usize,
+    radius_bits: u32,
+    channel: i32,
+    ignore: usize,
+    trace_tag: u64,
+    trace_complex: u8,
+}
+
+struct HudOverlapEntry {
+    key: HudOverlapKey,
+    x: f32,
+    y: f32,
+    z: f32,
+    last_ns: u64,
+    ret: u8,
+    results: Vec<OverlapResult>,
+}
+
+static DRAW_UI_HUD_ORIG: AtomicUsize = AtomicUsize::new(0);
+static OVERLAPPING_ACTORS_ORIG: AtomicUsize = AtomicUsize::new(0);
+static FMEM_MALLOC_ADDR: AtomicUsize = AtomicUsize::new(0);
+static FMEM_FREE_ADDR: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static IN_DRAW_UI_HUD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static HUD_OVERLAP_CACHE: std::cell::RefCell<Vec<HudOverlapEntry>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+unsafe extern "system" fn draw_ui_hud(hud: usize, canvas: usize) {
+    let orig: unsafe extern "system" fn(usize, usize) =
+        unsafe { core::mem::transmute(DRAW_UI_HUD_ORIG.load(Ordering::Relaxed)) };
+    IN_DRAW_UI_HUD.with(|d| d.set(d.get() + 1));
+    unsafe { orig(hud, canvas) };
+    IN_DRAW_UI_HUD.with(|d| d.set(d.get().saturating_sub(1)));
+}
+
+unsafe fn write_overlap_array(out: *mut TArrayOverlap, items: &[OverlapResult]) -> bool {
+    let n = items.len();
+    if n == 0 {
+        unsafe { (*out).num = 0 };
+        return true;
+    }
+    let cur_max = unsafe { (*out).max } as usize;
+    if n > cur_max {
+        let malloc_addr = FMEM_MALLOC_ADDR.load(Ordering::Relaxed);
+        let free_addr = FMEM_FREE_ADDR.load(Ordering::Relaxed);
+        if malloc_addr == 0 || free_addr == 0 {
+            return false;
+        }
+        let f_malloc: unsafe extern "system" fn(usize, u32) -> *mut c_void = unsafe { core::mem::transmute(malloc_addr) };
+        let f_free: unsafe extern "system" fn(*mut c_void) = unsafe { core::mem::transmute(free_addr) };
+        let new_buf = unsafe { f_malloc(n * core::mem::size_of::<OverlapResult>(), 8) } as *mut OverlapResult;
+        if new_buf.is_null() {
+            return false;
+        }
+        let old_buf = unsafe { (*out).data };
+        if !old_buf.is_null() {
+            unsafe { f_free(old_buf as *mut c_void) };
+        }
+        unsafe {
+            (*out).data = new_buf;
+            (*out).max = n as i32;
+        }
+    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(items.as_ptr(), (*out).data, n);
+        (*out).num = n as i32;
+    }
+    true
+}
+
+unsafe extern "system" fn overlapping_actors_hook(
+    world: usize,
+    out: *mut TArrayOverlap,
+    origin: *const FVector,
+    radius: f32,
+    channel: i32,
+    ignore: usize,
+    trace_tag: u64,
+    trace_complex: u8,
+) -> u8 {
+    let orig: unsafe extern "system" fn(usize, *mut TArrayOverlap, *const FVector, f32, i32, usize, u64, u8) -> u8 =
+        unsafe { core::mem::transmute(OVERLAPPING_ACTORS_ORIG.load(Ordering::Relaxed)) };
+    let in_hud = IN_DRAW_UI_HUD.with(|d| d.get()) > 0;
+    if !in_hud || world == 0 || out.is_null() || origin.is_null() {
+        return unsafe { orig(world, out, origin, radius, channel, ignore, trace_tag, trace_complex) };
+    }
+
+    let pos = unsafe { *origin };
+    let key = HudOverlapKey {
+        world,
+        radius_bits: radius.to_bits(),
+        channel,
+        ignore,
+        trace_tag,
+        trace_complex,
+    };
+    let now = mono_ns();
+    const REFRESH_NS: u64 = 100_000_000; // 10 Hz stationary refresh for HUD labels
+    const MAX_DIST_SQ: f32 = 50.0 * 50.0;
+
+    let hit = HUD_OVERLAP_CACHE.with(|cache| {
+        let cache = cache.borrow();
+        for e in cache.iter() {
+            if e.key == key && now.saturating_sub(e.last_ns) < REFRESH_NS {
+                let (dx, dy, dz) = (pos.x - e.x, pos.y - e.y, pos.z - e.z);
+                if dx * dx + dy * dy + dz * dz < MAX_DIST_SQ {
+                    if unsafe { write_overlap_array(out, &e.results) } {
+                        return Some(e.ret);
+                    }
+                }
+            }
+        }
+        None
+    });
+    if let Some(ret) = hit {
+        count(C_HUD_OVERLAP, false);
+        return ret;
+    }
+
+    count(C_HUD_OVERLAP, true);
+    let ret = unsafe { orig(world, out, origin, radius, channel, ignore, trace_tag, trace_complex) };
+    let num = unsafe { (*out).num };
+    let data = unsafe { (*out).data };
+    let slice = if num > 0 && !data.is_null() {
+        unsafe { core::slice::from_raw_parts(data, num as usize) }
+    } else {
+        &[]
+    };
+    HUD_OVERLAP_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(e) = cache.iter_mut().find(|e| e.key == key) {
+            e.x = pos.x;
+            e.y = pos.y;
+            e.z = pos.z;
+            e.last_ns = now;
+            e.ret = ret;
+            e.results.clear();
+            e.results.extend_from_slice(slice);
+        } else {
+            if cache.len() >= 16 {
+                cache.remove(0);
+            }
+            cache.push(HudOverlapEntry {
+                key,
+                x: pos.x,
+                y: pos.y,
+                z: pos.z,
+                last_ns: now,
+                ret,
+                results: slice.to_vec(),
+            });
+        }
+    });
+    ret
+}
+
+// ---------------------------------------------------------------------------
 // Installation
 // ---------------------------------------------------------------------------
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -1466,10 +1752,12 @@ pub fn install() {
         }
     }
 
-    let extra_specs: [(&str, &str, &[u8], usize, &AtomicUsize); 3] = [
+    let extra_specs: [(&str, &str, &[u8], usize, &AtomicUsize); 5] = [
         ("Tick_SearchForPOIs movement gate", SYM_TICK_SEARCH_POIS, PROLOGUE_TICK_SEARCH_POIS, tick_search_for_pois as *const () as usize, &TICK_POI_ORIG),
         ("PaintingStreaming idle/movement gate", SYM_PAINTING_TICK, PROLOGUE_PAINTING_TICK, painting_streaming_tick as *const () as usize, &PAINTING_TICK_ORIG),
         ("PopulateWidgetGeometryCache gate", SYM_POPULATE_WIDGET_GEOM, PROLOGUE_POPULATE_WIDGET_GEOM, populate_widget_geom as *const () as usize, &POPULATE_GEOM_ORIG),
+        ("TagFriendlyStructures movement/2s gate", SYM_TAG_FRIENDLY_STRUCTS, PROLOGUE_TAG_FRIENDLY_STRUCTS, tag_friendly_structures as *const () as usize, &TAG_FRIENDLY_ORIG),
+        ("IsPointInVacuumBase spatial/100ms cache", SYM_IS_POINT_IN_VACUUM, PROLOGUE_IS_POINT_IN_VACUUM, is_point_in_vacuum_base as *const () as usize, &VACUUM_BASE_ORIG),
     ];
     for (label, sym, prologue, hook, orig_slot) in extra_specs {
         if let Some(addr) = at(sym) {
@@ -1479,6 +1767,28 @@ pub fn install() {
                     crate::log(&format!("cpufix: {label} installed"));
                 }
                 Err(e) => crate::log(&format!("cpufix: {label} skipped ({e})")),
+            }
+        }
+    }
+
+    if let (Some(hud_addr), Some(ov_addr), Some(fmalloc), Some(ffree)) = (
+        at(SYM_DRAW_UI_HUD),
+        at(SYM_OVERLAPPING_ACTORS),
+        at(SYM_FMEMORY_MALLOC),
+        at(SYM_FMEMORY_FREE),
+    ) {
+        FMEM_MALLOC_ADDR.store(fmalloc, Ordering::Relaxed);
+        FMEM_FREE_ADDR.store(ffree, Ordering::Relaxed);
+        let hud_ok = unsafe { std::slice::from_raw_parts(hud_addr as *const u8, PROLOGUE_DRAW_UI_HUD.len()) == PROLOGUE_DRAW_UI_HUD };
+        let ov_ok = unsafe { std::slice::from_raw_parts(ov_addr as *const u8, PROLOGUE_OVERLAPPING_ACTORS.len()) == PROLOGUE_OVERLAPPING_ACTORS };
+        if hud_ok && ov_ok {
+            if let (Ok(t_hud), Ok(t_ov)) = (
+                unsafe { install_detour(hud_addr, PROLOGUE_DRAW_UI_HUD, draw_ui_hud as *const () as usize) },
+                unsafe { install_detour(ov_addr, PROLOGUE_OVERLAPPING_ACTORS, overlapping_actors_hook as *const () as usize) },
+            ) {
+                DRAW_UI_HUD_ORIG.store(t_hud, Ordering::Release);
+                OVERLAPPING_ACTORS_ORIG.store(t_ov, Ordering::Release);
+                crate::log("cpufix: DrawUIHUD OverlappingActors 100ms/50cm cache installed");
             }
         }
     }
