@@ -29,6 +29,10 @@ overlay), but its numbers carry no GPU or driver noise, so game-thread and
 render-thread changes show cleanly; its `cpu_fps` is the frame rate the CPU allows. GPU time and driver cost per draw still
 need a real D3D11 or Vulkan run.
 
+For a before/after, `tools\bench\ab.ps1 <script> -B "<switches>" [-A "<switches>"]
+[-Renderer headless|d3d11|vulkan] [-Rounds 2]` alternates the two sets of launch
+options (A, B, A, B) through `run.ps1` and prints every run and each side's mean.
+
 A fresh single-player save stops at character creation; the client scripts start with
 `spawn`, which presses the creation screen's Spawn (a default character) when there is
 no character yet. The first Vulkan run builds the engine's pipeline cache; compare the
