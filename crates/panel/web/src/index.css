@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+
+  body {
+    background-color: #090c10;
+    color: #e6edf3;
+    font-size: 14px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono {
+    font-family: var(--mono);
+  }
+
+  /* Crisp thin dark scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #232d39;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #334152;
+  }
+
+  /* Clean dark range slider */
+  input[type="range"] {
+    accent-color: #22d3ee;
+  }
+}
+
+/* Dino dossier sketches are black-ink PNGs — warm specimen-note backing keeps them crisp */
+.ico-dossier {
+  background: #cdd7e3;
+  border: 1px solid #3a4a5e;
+}
+
+/* Full-color item icons sit on deep obsidian slate */
+.ico-item {
+  background: #141b24;
+  border: 1px solid #232d39;
+}

@@ -2807,8 +2807,9 @@ fn maybe_apply_live_settings(gm: usize) {
         kv.push((k.to_ascii_lowercase(), None, v.to_string()));
     }
     // Derive AShooterGameMode::DifficultyValue / DifficultyValueMax + APrimalWorldSettings::OverrideDifficultyMax
-    if diff_offset.is_some() || override_diff.is_some() {
-        let max_d = override_diff.filter(|&x| x > 0.0).unwrap_or(4.0);
+    // Only touch DifficultyValueMax when OverrideOfficialDifficulty > 0 so maps whose native
+    // maxDifficulty is 5.0 (Ragnarok, Aberration, Extinction, Gen1/2) are never downgraded to 4.0.
+    if let Some(max_d) = override_diff.filter(|&x| x > 0.0) {
         let off = diff_offset.unwrap_or(1.0).clamp(0.01, 1.0);
         let val = (off * max_d).max(0.2);
         kv.push(("difficultyvaluemax".into(), None, format!("{max_d}")));

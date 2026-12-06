@@ -220,7 +220,7 @@ pub fn write_server_files(c: &Config, map: &str) -> Result<(), String> {
     let e = |e: std::io::Error| e.to_string();
     let dir = c.ini_dir(map);
     std::fs::create_dir_all(&dir).map_err(e)?;
-    for (name, text) in crate::config::ini_files(c) {
+    for (name, text) in crate::config::ini_files(c, map) {
         std::fs::write(dir.join(name), text).map_err(e)?;
     }
     std::fs::write(c.saved_dir().join("AllowedCheaterSteamIDs.txt"), c.admins.iter().map(|a| format!("{a}\n")).collect::<String>()).map_err(e)?;
@@ -324,7 +324,28 @@ pub async fn backup(c: &Config, reason: &str) -> Result<String, String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     run_logged(Path::new("tar"), &args, None).await?;
     job_log(format!("backed up to {name}"));
+    prune_backups(c);
     Ok(name)
+}
+
+/// Keeps disk usage bounded: retains the 10 newest automatic stop/restart/update backups
+/// while leaving manual and pre-restore backups intact (up to 25 total).
+fn prune_backups(c: &Config) {
+    let all = list_backups(c);
+    let mut auto_seen = 0usize;
+    for (idx, b) in all.iter().enumerate() {
+        let is_auto = b.name.contains("-stop-") || b.name.contains("-restart-") || b.name.ends_with("-restart.tar.gz") || b.name.ends_with("-stop-all.tar.gz") || b.name.ends_with("-update.tar.gz");
+        if is_auto {
+            auto_seen += 1;
+            if auto_seen > 10 {
+                let _ = std::fs::remove_file(c.backups_dir().join(&b.name));
+                continue;
+            }
+        }
+        if idx >= 25 {
+            let _ = std::fs::remove_file(c.backups_dir().join(&b.name));
+        }
+    }
 }
 
 /// Puts a backup's worlds and cluster folder back, keeping the current ones as another
@@ -381,10 +402,10 @@ pub struct LiveApplyReport {
 /// ARK's native `ForceUpdateDynamicConfig` over RCON, and waits briefly for `libarkfix.so` to
 /// confirm its live in-memory `UProperty` hot-reload receipt (`live-applied.json`).
 pub async fn apply_live_settings(c: &Config, restart_reasons: Vec<String>, difficulty_changed: bool) -> LiveApplyReport {
-    let kv = crate::config::live_settings_kv(c);
     let active_maps = running(c).await;
     let mut results = Vec::new();
     for map in active_maps {
+        let kv = crate::config::live_settings_kv(c, &map);
         let title = c.map_info(&map).map(|i| i.title).unwrap_or_else(|| map.clone());
         let _ = write_server_files(c, &map);
         let _ = write_start_script(c, &map);

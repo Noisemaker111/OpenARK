@@ -34,13 +34,15 @@ pub const DEFAULT_MAPS: [&str; 6] = ["TheIsland", "Ragnarok", "Aberration_P", "E
 /// configuration tables).
 pub const CATALOG: &str = include_str!("../static/settings.json");
 
-/// A catalog entry; the page also reads its `kind` and `default` to draw the input.
+/// A catalog entry; the page also reads its `kind`, `default`, `apply_mode`, and `inverse`.
 #[derive(Deserialize)]
 pub struct Setting {
     pub file: String,
     pub section: String,
     pub name: String,
     pub topic: String,
+    #[serde(default)]
+    pub apply_mode: String,
 }
 
 pub fn catalog() -> Vec<Setting> {
@@ -112,6 +114,12 @@ pub struct Config {
     /// Every catalog setting someone set, by `setting_key`; unset ones keep ARK's default.
     #[serde(default)]
     pub settings: BTreeMap<String, String>,
+    /// Per-map overrides layered on top of `settings` (e.g. Island-only spawn or difficulty tweaks).
+    #[serde(default)]
+    pub map_settings: BTreeMap<String, BTreeMap<String, String>>,
+    /// Per-map extra Workshop mod IDs layered after cluster-wide `mods`.
+    #[serde(default)]
+    pub map_mods: BTreeMap<String, Vec<String>>,
     /// Custom saved rate/setting templates created on the panel.
     #[serde(default)]
     pub templates: Vec<Template>,
@@ -313,8 +321,40 @@ impl Config {
         self.ark_dir.join("icons")
     }
 
+    pub fn maps_art_dir(&self) -> PathBuf {
+        self.ark_dir.join("maps-art")
+    }
+
     pub fn client_dll(&self) -> PathBuf {
         self.ark_dir.join("client/d3d11.dll")
+    }
+
+    /// Cluster-wide settings merged with any per-map overrides for `map`.
+    pub fn effective_settings(&self, map: &str) -> BTreeMap<String, String> {
+        let mut out = self.settings.clone();
+        if let Some(ov) = self.map_settings.get(map) {
+            for (k, v) in ov {
+                if v.trim().is_empty() {
+                    out.remove(k);
+                } else {
+                    out.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Cluster-wide mods merged with any per-map extra mods for `map`.
+    pub fn effective_mods(&self, map: &str) -> Vec<String> {
+        let mut out = self.mods.clone();
+        if let Some(extra) = self.map_mods.get(map) {
+            for id in extra {
+                if !out.contains(id) {
+                    out.push(id.clone());
+                }
+            }
+        }
+        out
     }
 
     /// The systemd user unit that runs one map (an instance of `ark-map@.service`).
@@ -401,10 +441,10 @@ pub fn check(c: &Config) -> Result<(), String> {
 /// (`server_settings_url`); the file keeps the message of the day and the owner's extra
 /// lines. Game.ini is never rewritten, so it holds the Game.ini settings and the mod list
 /// for the server's own installer.
-pub fn ini_files(c: &Config) -> Vec<(&'static str, String)> {
+pub fn ini_files(c: &Config, map: &str) -> Vec<(&'static str, String)> {
+    let eff = c.effective_settings(map);
     let lines = |file: &str, section: &str| -> Vec<String> {
-        c.settings
-            .iter()
+        eff.iter()
             .filter_map(|(k, v)| {
                 let mut p = k.splitn(3, '|');
                 (p.next() == Some(file) && p.next() == Some(section)).then(|| format!("{}={v}", p.next().unwrap_or("")))
@@ -431,7 +471,12 @@ pub fn ini_files(c: &Config) -> Vec<(&'static str, String)> {
         game += extra.trim_end();
         game.push('\n');
     }
-    let ids = c.all_mod_ids();
+    let mut ids = c.effective_mods(map);
+    for m in &c.custom_maps {
+        if !ids.contains(&m.mod_id) {
+            ids.push(m.mod_id.clone());
+        }
+    }
     if !ids.is_empty() {
         game += "\n[ModInstaller]\n";
         for id in ids {
@@ -444,8 +489,10 @@ pub fn ini_files(c: &Config) -> Vec<(&'static str, String)> {
 
 /// Settings written to `live-settings.kv` for `libarkfix.so` to hot-apply directly to
 /// `AShooterGameMode` and `APrimalWorldSettings` in memory without restarting the map.
-/// Includes explicit defaults for unset catalog scalars so resetting a setting also reverts live.
-pub fn live_settings_kv(c: &Config) -> String {
+/// Only writes verified hot-reloadable (`apply_mode != "restart"`) scalars so restart-only
+/// state (stacks, PvE/PvP, tame caps) is never mutated unsafely on a live map.
+pub fn live_settings_kv(c: &Config, map: &str) -> String {
+    let eff = c.effective_settings(map);
     let mut out = String::new();
     let cat: Vec<serde_json::Value> = serde_json::from_str(CATALOG).unwrap_or_default();
     let mut seen = std::collections::HashSet::new();
@@ -458,11 +505,25 @@ pub fn live_settings_kv(c: &Config) -> String {
         ) else {
             continue;
         };
-        if !matches!(kind, "number" | "int" | "bool") {
+        let mode = item.get("apply_mode").and_then(|v| v.as_str()).unwrap_or("restart");
+        if mode == "restart" || !matches!(kind, "number" | "int" | "bool") {
             continue;
         }
         let k = setting_key(file, section, name);
-        let val = c.settings.get(&k).map(String::as_str).or_else(|| {
+        let explicit = eff.get(&k).map(String::as_str);
+        // Never push OverrideOfficialDifficulty=0.0 when unset — preserves native map difficulty.
+        if name.eq_ignore_ascii_case("OverrideOfficialDifficulty") {
+            if let Some(v) = explicit.filter(|s| s.parse::<f32>().is_ok_and(|n| n > 0.0)) {
+                if seen.insert(name.to_ascii_lowercase()) {
+                    out.push_str(name);
+                    out.push('=');
+                    out.push_str(v);
+                    out.push('\n');
+                }
+            }
+            continue;
+        }
+        let val = explicit.or_else(|| {
             item.get("default").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
         });
         if let Some(v) = val {
@@ -512,29 +573,23 @@ pub fn dynamic_config_ini(c: &Config) -> String {
 }
 
 /// Whether a setting key genuinely cannot be hot-reloaded and requires a map restart.
+/// Derived directly from the PDB-verified `settings.json` catalog (`apply_mode == "restart"`).
 pub fn setting_needs_restart(key: &str) -> bool {
     let name = key.rsplit('|').next().unwrap_or(key);
-    matches!(
-        name,
-        "serverPVE"
-            | "ItemStackSizeMultiplier"
-            | "ActiveTotalConversion"
-            | "MaxTamedDinos"
-            | "MaxPersonalTamedDinos"
-            | "OverrideMaxExperiencePointsPlayer"
-            | "OverrideMaxExperiencePointsDino"
-            | "bAutoUnlockAllEngrams"
-            | "bOnlyAllowSpecifiedEngrams"
-            | "CustomDynamicConfigUrl"
-            | "CustomLiveTuningUrl"
-    )
+    catalog()
+        .iter()
+        .find(|s| s.name.eq_ignore_ascii_case(name))
+        .map(|s| s.apply_mode == "restart" || s.apply_mode.is_empty())
+        .unwrap_or(true)
 }
 
-/// Every [ServerSettings] setting and the mod list, as `?Key=Value` map URL options.
-fn server_settings_url(c: &Config) -> String {
+/// Every [ServerSettings] setting and the mod list for `map`, as `?Key=Value` map URL options.
+fn server_settings_url(c: &Config, map: &str) -> String {
+    let eff = c.effective_settings(map);
+    let mods = c.effective_mods(map);
     let mut url = String::new();
     let mut has_dyn_url = false;
-    for (k, v) in &c.settings {
+    for (k, v) in &eff {
         let mut p = k.splitn(3, '|');
         if p.next() == Some(GUS) && p.next() == Some(SERVER_SETTINGS) {
             let name = p.next().unwrap_or("");
@@ -547,8 +602,8 @@ fn server_settings_url(c: &Config) -> String {
     if !has_dyn_url {
         url += &format!("?CustomDynamicConfigUrl=http://{}/internal/dynamic-config", c.listen);
     }
-    if !c.mods.is_empty() {
-        url += &format!("?ActiveMods={}?GameModIds={}", c.mods.join(","), c.mods.join(","));
+    if !mods.is_empty() {
+        url += &format!("?ActiveMods={}?GameModIds={}", mods.join(","), mods.join(","));
     }
     url
 }
@@ -564,10 +619,10 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
     if !g.server_password.is_empty() {
         url += &format!("?ServerPassword={}", g.server_password);
     }
-    url += &server_settings_url(c);
+    url += &server_settings_url(c, &m.map);
     let cluster = format!("-clusterid={} -ClusterDirOverride={} -NoTransferFromFiltering", c.cluster_id, c.cluster_dir().display());
     let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-NoBattlEye".into(), "-UseDynamicConfig".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
-    if !c.all_mod_ids().is_empty() {
+    if !c.effective_mods(&m.map).is_empty() || !c.all_mod_ids().is_empty() {
         // The server downloads, installs and updates the mods itself with SteamCMD.
         args.push("-automanagedmods".into());
     }
@@ -591,10 +646,70 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
            export MALLOC_CONF=\"${{MALLOC_CONF:-dirty_decay_ms:0,muzzy_decay_ms:0}}\"\n\
            ALLOC_FLAG=\"-ansimalloc\"\n\
          fi\n\
+         # Line-buffer stdout/stderr so Saved/Logs/<map>.log streams live instead of buffering 8 KB.\n\
+         if [ -x /usr/bin/stdbuf ]; then\n\
+           exec /usr/bin/stdbuf -oL -eL ./ShooterGameServer '{url}' $ALLOC_FLAG {}\n\
+         fi\n\
          exec ./ShooterGameServer '{url}' $ALLOC_FLAG {}\n",
         c.server_exe().parent().unwrap().display(),
+        args.join(" "),
         args.join(" "),
         fix = c.ark_dir.join("bin/libarkfix.so").display(),
         live = c.live_settings_file(&m.map).display(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_config() -> Config {
+        Config {
+            listen: "127.0.0.1:8080".into(),
+            public_host: "example.com".into(),
+            ark_dir: PathBuf::from("/srv/ark"),
+            steamcmd: PathBuf::from("/srv/ark/steamcmd/steamcmd.sh"),
+            cluster_id: "ark-test".into(),
+            owner_password: String::new(),
+            friend_password: String::new(),
+            owner_emails: vec![],
+            friend_emails: vec![],
+            allow_password_login: Some(false),
+            friends_can_use_console: true,
+            game: Game::new("pw".into(), "admin".into()),
+            maps: vec!["TheIsland".into(), "Ragnarok".into()],
+            custom_maps: vec![],
+            mods: vec![],
+            admins: vec![],
+            settings: BTreeMap::new(),
+            map_settings: BTreeMap::new(),
+            map_mods: BTreeMap::new(),
+            templates: vec![],
+            extra_ini: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn ase_catalog_has_no_asa_ghosts_and_live_kv_excludes_restart_only() {
+        let cat = catalog();
+        assert!(!cat.iter().any(|s| s.name == "MaxTrainCars" || s.name == "bDisablePhotoMode" || s.name == "ArmadoggoDeathCooldown"));
+        assert!(setting_needs_restart("GameUserSettings.ini|ServerSettings|serverPVE"));
+        assert!(setting_needs_restart("GameUserSettings.ini|ServerSettings|ItemStackSizeMultiplier"));
+        assert!(!setting_needs_restart("GameUserSettings.ini|ServerSettings|XPMultiplier"));
+
+        let mut c = sample_config();
+        c.settings.insert(setting_key(GUS, SERVER_SETTINGS, "serverPVE"), "True".into());
+        c.settings.insert(setting_key(GUS, SERVER_SETTINGS, "ItemStackSizeMultiplier"), "5.0".into());
+        c.settings.insert(setting_key(GUS, SERVER_SETTINGS, "XPMultiplier"), "2.5".into());
+        c.map_settings.entry("TheIsland".into()).or_default().insert(setting_key(GUS, SERVER_SETTINGS, "OverrideOfficialDifficulty"), "6.0".into());
+
+        let rag_kv = live_settings_kv(&c, "Ragnarok");
+        assert!(!rag_kv.contains("serverPVE="));
+        assert!(!rag_kv.contains("ItemStackSizeMultiplier="));
+        assert!(!rag_kv.contains("OverrideOfficialDifficulty="));
+        assert!(rag_kv.contains("XPMultiplier=2.5"));
+
+        let isl_kv = live_settings_kv(&c, "TheIsland");
+        assert!(isl_kv.contains("OverrideOfficialDifficulty=6.0"));
+    }
 }
