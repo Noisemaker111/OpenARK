@@ -388,7 +388,7 @@ const fn make_bucket_layout(cap: usize) -> UniformBufferLayout {
         resources_num: 0,
         resources_max: 0,
         name: 0,
-        hash: 0x41524b00 ^ (cap as u32),
+        hash: (cap * PRIM_BYTES) as u32,
         computed_hash: 1,
         _pad: [0; 3],
     }
@@ -547,23 +547,31 @@ impl CtxBatcher {
         if count == 1 {
             let ub = self.ubs[0];
             if self.bound_vs_prim_ub != ub {
+                let t0 = crate::hooks::now_ns();
                 unsafe { set_vs_ub(ctx, vs, vk_slot, ub as *mut c_void) };
+                crate::hooks::record(CTX, VS_UB_SLOT.load(Relaxed), t0);
                 self.bound_vs_prim_ub = ub;
             }
+            let t0 = crate::hooks::now_ns();
             unsafe {
                 draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.first_instance, key.num_vtx, key.start_idx, key.num_prims, 1);
             }
+            crate::hooks::record(CTX, rhi::command_context::slot::RHIDrawIndexedPrimitive, t0);
             self.ubs.clear();
             self.data.clear();
             return;
         }
 
         if let Some(batch_ub) = self.upload_bucket_ub(ctx, count) {
+            let t0 = crate::hooks::now_ns();
+            unsafe { set_vs_ub(ctx, vs, vk_slot, batch_ub as *mut c_void) };
+            crate::hooks::record(CTX, VS_UB_SLOT.load(Relaxed), t0);
+            self.bound_vs_prim_ub = 0; // force re-bind next time (same UB pointer, new temp offset)
+            let t1 = crate::hooks::now_ns();
             unsafe {
-                set_vs_ub(ctx, vs, vk_slot, batch_ub as *mut c_void);
-                self.bound_vs_prim_ub = 0; // force re-bind next time (same UB pointer, new temp offset)
                 draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.first_instance, key.num_vtx, key.start_idx, key.num_prims, count as u32);
             }
+            crate::hooks::record(CTX, rhi::command_context::slot::RHIDrawIndexedPrimitive, t1);
             INSTANCED_BATCHES.fetch_add(1, Relaxed);
             INSTANCED_DRAWS_SAVED.fetch_add((count - 1) as u64, Relaxed);
         } else {
@@ -571,10 +579,14 @@ impl CtxBatcher {
             for &ub in &self.ubs {
                 unsafe {
                     if self.bound_vs_prim_ub != ub {
+                        let t0 = crate::hooks::now_ns();
                         set_vs_ub(ctx, vs, vk_slot, ub as *mut c_void);
+                        crate::hooks::record(CTX, VS_UB_SLOT.load(Relaxed), t0);
                         self.bound_vs_prim_ub = ub;
                     }
+                    let t1 = crate::hooks::now_ns();
                     draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.first_instance, key.num_vtx, key.start_idx, key.num_prims, 1);
+                    crate::hooks::record(CTX, rhi::command_context::slot::RHIDrawIndexedPrimitive, t1);
                 }
             }
         }
@@ -932,9 +944,11 @@ unsafe extern "system" fn set_bound_shader_state(this: *mut c_void, bss: *mut c_
     if unchanged {
         return;
     }
+    let t0 = crate::hooks::now_ns();
     let f: rhi::command_context::sig::RHISetBoundShaderState =
         unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetBoundShaderState)) };
     unsafe { f(this, bss) };
+    crate::hooks::record(CTX, rhi::command_context::slot::RHISetBoundShaderState, t0);
 }
 
 unsafe extern "system" fn set_stream_source(this: *mut c_void, stream_idx: u32, vb: *mut c_void, stride: u32, offset: u32) {
@@ -962,9 +976,11 @@ unsafe extern "system" fn set_stream_source(this: *mut c_void, stream_idx: u32, 
     if unchanged {
         return;
     }
+    let t0 = crate::hooks::now_ns();
     let f: rhi::command_context::sig::RHISetStreamSource =
         unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetStreamSource)) };
     unsafe { f(this, stream_idx, vb, stride, offset) };
+    crate::hooks::record(CTX, rhi::command_context::slot::RHISetStreamSource, t0);
 }
 
 unsafe extern "system" fn bind<const SLOT: usize>(this: *mut c_void, shader: *mut c_void, i: u32, res: *mut c_void) {
@@ -1025,8 +1041,10 @@ unsafe extern "system" fn bind<const SLOT: usize>(this: *mut c_void, shader: *mu
         }
     }
 
+    let t0 = crate::hooks::now_ns();
     let f: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut c_void) = unsafe { core::mem::transmute(crate::hooks::original(CTX, SLOT)) };
     unsafe { f(this, actual_shader, mapped, res) }
+    crate::hooks::record(CTX, SLOT, t0);
 }
 
 unsafe extern "system" fn set_vs_shader_parameter(
@@ -1048,9 +1066,12 @@ unsafe extern "system" fn set_vs_shader_parameter(
             .map(|b| b.cur_instanced_vs as *mut c_void)
             .unwrap_or(shader)
     });
+    let slot = VS_PARAM_SLOT.load(Relaxed);
+    let t0 = crate::hooks::now_ns();
     let f: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *const c_void) =
-        unsafe { core::mem::transmute(crate::hooks::original(CTX, VS_PARAM_SLOT.load(Relaxed))) };
+        unsafe { core::mem::transmute(crate::hooks::original(CTX, slot)) };
     unsafe { f(this, actual_shader, buf_idx, base_idx, num_bytes, new_val) };
+    crate::hooks::record(CTX, slot, t0);
 }
 
 unsafe extern "system" fn bind_uav_count(this: *mut c_void, shader: *mut c_void, i: u32, uav: *mut c_void, count: u32) {
@@ -1114,9 +1135,11 @@ unsafe extern "system" fn draw_indexed_primitive(
     if handled {
         return;
     }
+    let t0 = crate::hooks::now_ns();
     let f: rhi::command_context::sig::RHIDrawIndexedPrimitive =
         unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHIDrawIndexedPrimitive)) };
     unsafe { f(this, ib, prim_type, base_vtx, first_instance, num_vtx, start_idx, num_prims, num_instances) };
+    crate::hooks::record(CTX, rhi::command_context::slot::RHIDrawIndexedPrimitive, t0);
 }
 
 type Bind = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut c_void);
@@ -1124,3 +1147,57 @@ type Bind = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut c_void
 /// `bind::<N>` for the first 128 context slots (the bind methods sit at 7..72), so a
 /// slot's own number picks its original.
 const BINDERS: [Bind; 128] = seq_macro::seq!(N in 0..128 { [#(bind::<N>,)*] });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bucket_layouts_match_pdb_layout_and_hash() {
+        assert_eq!(std::mem::size_of::<UniformBufferLayout>(), 40);
+        for (i, &cap) in BUCKET_CAPS.iter().enumerate() {
+            let lay = &BUCKET_LAYOUTS[i];
+            let expected = (cap * PRIM_BYTES) as u32;
+            assert_eq!(lay.constant_buffer_size, expected);
+            assert_eq!(lay.resource_offset, 0);
+            assert_eq!(lay.resources_num, 0);
+            assert_eq!(lay.hash, expected);
+            assert_eq!(lay.computed_hash, 1);
+        }
+    }
+
+    #[test]
+    fn remap_and_bss_tables_roundtrip() {
+        let rt = RemapTable::new();
+        let mut r = Remap::default();
+        r.uniform_buffer[2] = 7;
+        rt.insert(0x1234_5670, r);
+        assert_eq!(rt.get(0x1234_5670).unwrap().uniform_buffer[2], 7);
+        assert!(rt.get(0x9999_0000).is_none());
+
+        let bt = BssTable::new();
+        let info = BssShaders { normal_vs: 0x100, instanced_vs: 0x200, ps: 0x300, prim_d3d: 2, prim_vk: 1 };
+        bt.insert(0xdead_beef_0010, info);
+        let got = bt.get(0xdead_beef_0010).unwrap();
+        assert_eq!((got.normal_vs, got.instanced_vs, got.prim_d3d, got.prim_vk), (0x100, 0x200, 2, 1));
+    }
+
+    #[test]
+    fn primitive_cache_insert_update_invalidate() {
+        let pc = PrimitiveCache::new();
+        let mut a = [0u8; PRIM_BYTES];
+        a[0] = 42;
+        a[PRIM_BYTES - 1] = 99;
+        pc.insert(0x4000_0010, a);
+        assert_eq!(pc.get(0x4000_0010).unwrap()[0], 42);
+        assert_eq!(pc.get(0x4000_0010).unwrap()[PRIM_BYTES - 1], 99);
+
+        let mut b = [0u8; PRIM_BYTES];
+        b[0] = 77;
+        pc.insert(0x4000_0010, b);
+        assert_eq!(pc.get(0x4000_0010).unwrap()[0], 77);
+
+        pc.invalidate(0x4000_0010);
+        assert!(pc.get(0x4000_0010).is_none());
+    }
+}

@@ -58,8 +58,17 @@ thread_local! {
 /// Frames between profile writes: about 10 s at 60 fps, 60 s at 10 fps.
 const WRITE_EVERY: u64 = 600;
 
-fn now_ns() -> u64 {
+pub fn now_ns() -> u64 {
     START.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
+/// Records timing for an RHI call overridden outside the generated wrappers (e.g. Vulkan
+/// shader-bind remapping and auto-instanced draws) so `draws` and `rhi_ms` stay apples-to-apples.
+#[inline]
+pub fn record(table: usize, slot: usize, t0: u64) {
+    let dt = now_ns().saturating_sub(t0);
+    STATS.calls[table][slot].fetch_add(1, Relaxed);
+    STATS.nanos[table][slot].fetch_add(dt, Relaxed);
 }
 
 pub fn install(d: Swapped, c: Swapped) {
