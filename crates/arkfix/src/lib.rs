@@ -2462,7 +2462,7 @@ struct Fix {
     original: &'static AtomicUsize,
 }
 
-fn fixes() -> [Fix; 17] {
+fn fixes() -> [Fix; 18] {
     [
         Fix {
             name: "NumberOfCores reads the CPU topology once instead of every tick",
