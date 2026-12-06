@@ -495,35 +495,46 @@ struct PassBucketState {
 }
 
 impl PassBucketState {
-    fn hash64(&self) -> u64 {
+    fn hash_parts(
+        blend: usize,
+        blend_factor_bits: [u32; 4],
+        ds: usize,
+        stencil_ref: u32,
+        raster: usize,
+        bss: usize,
+        streams: &[StreamState; 16],
+        binds: &[(usize, usize, u32, usize)],
+        loose: &[LooseParam],
+        draw_key: DrawKey,
+    ) -> u64 {
         let mut h: u64 = 0xcbf29ce484222325;
         let mut mix = |v: u64| {
             h ^= v;
             h = h.wrapping_mul(0x100000001b3);
         };
-        mix(self.blend as u64);
-        for &f in &self.blend_factor_bits {
+        mix(blend as u64);
+        for &f in &blend_factor_bits {
             mix(f as u64);
         }
-        mix(self.ds as u64);
-        mix(self.stencil_ref as u64);
-        mix(self.raster as u64);
-        mix(self.bss as u64);
-        mix(self.draw_key.ib as u64);
-        mix(((self.draw_key.prim_type as u64) << 32) | (self.draw_key.base_vtx as u32 as u64));
-        mix(((self.draw_key.num_vtx as u64) << 32) | (self.draw_key.start_idx as u64));
-        mix(self.draw_key.num_prims as u64);
-        for (i, s) in self.streams.iter().enumerate() {
+        mix(ds as u64);
+        mix(stencil_ref as u64);
+        mix(raster as u64);
+        mix(bss as u64);
+        mix(draw_key.ib as u64);
+        mix(((draw_key.prim_type as u64) << 32) | (draw_key.base_vtx as u32 as u64));
+        mix(((draw_key.num_vtx as u64) << 32) | (draw_key.start_idx as u64));
+        mix(draw_key.num_prims as u64);
+        for (i, s) in streams.iter().enumerate() {
             if s.vb != usize::MAX {
                 mix(((i as u64) << 48) ^ (s.vb as u64));
                 mix(((s.stride as u64) << 32) | (s.offset as u64));
             }
         }
-        for &(slot, sh, reg, res) in &self.binds {
+        for &(slot, sh, reg, res) in binds {
             mix(((slot as u64) << 32) | (reg as u64));
             mix((sh as u64) ^ (res as u64).rotate_left(17));
         }
-        for lp in &self.loose {
+        for lp in loose {
             mix(((lp.slot as u64) << 32) | (lp.buf_idx as u64));
             mix(((lp.base_idx as u64) << 32) ^ (lp.shader as u64));
             for &b in &lp.bytes {
@@ -531,6 +542,36 @@ impl PassBucketState {
             }
         }
         h
+    }
+
+    #[inline]
+    fn matches_parts(
+        &self,
+        blend: usize,
+        blend_factor_bits: [u32; 4],
+        ds: usize,
+        stencil_ref: u32,
+        raster: usize,
+        bss: usize,
+        instanced_vs: usize,
+        vs_prim_vk: u16,
+        streams: &[StreamState; 16],
+        binds: &[(usize, usize, u32, usize)],
+        loose: &[LooseParam],
+        draw_key: DrawKey,
+    ) -> bool {
+        self.bss == bss
+            && self.draw_key == draw_key
+            && self.blend == blend
+            && self.blend_factor_bits == blend_factor_bits
+            && self.ds == ds
+            && self.stencil_ref == stencil_ref
+            && self.raster == raster
+            && self.instanced_vs == instanced_vs
+            && self.vs_prim_vk == vs_prim_vk
+            && self.streams == *streams
+            && self.binds.as_slice() == binds
+            && self.loose.as_slice() == loose
     }
 }
 
@@ -572,6 +613,8 @@ struct CtxBatcher {
     /// Order-independent opaque-pass coalescing buckets (preserved in first-seen order).
     pass_buckets: Vec<PassBucket>,
     pass_index: HashMap<u64, Vec<usize>>,
+    /// Scratch buffer for zero-alloc bucket lookup on the render thread.
+    scratch_binds: Vec<(usize, usize, u32, usize)>,
     /// Pre-created `UniformBuffer_SingleDraw` buckets (8, 32, 128, 240 instances).
     bucket_ubs: [usize; 4],
 }
@@ -603,6 +646,7 @@ impl CtxBatcher {
             data: Vec::with_capacity(MAX_BATCH * PRIM_BYTES),
             pass_buckets: Vec::with_capacity(128),
             pass_index: HashMap::with_capacity(128),
+            scratch_binds: Vec::with_capacity(32),
             bucket_ubs: [0; 4],
         }
     }
@@ -625,42 +669,46 @@ impl CtxBatcher {
             lp.bytes.extend_from_slice(bytes);
         } else {
             self.cur_loose.push(LooseParam { slot, shader, buf_idx, base_idx, bytes: bytes.to_vec() });
+            self.cur_loose.sort_unstable_by_key(|p| (p.slot, p.shader, p.buf_idx, p.base_idx));
         }
     }
 
-    fn snapshot_pass_state(&self, draw_key: DrawKey) -> PassBucketState {
-        let mut binds: Vec<(usize, usize, u32, usize)> = self
-            .cur_binds
-            .iter()
-            .map(|(&(slot, sh, _), &(vk_reg, res))| (slot, sh, vk_reg, res))
-            .collect();
-        binds.sort_unstable();
-        let mut loose = self.cur_loose.clone();
-        loose.sort_unstable_by_key(|p| (p.slot, p.shader, p.buf_idx, p.base_idx));
-        PassBucketState {
-            blend: self.cur_blend,
-            blend_factor_bits: self.cur_blend_factor.map(f32::to_bits),
-            ds: self.cur_ds,
-            stencil_ref: self.cur_stencil_ref,
-            raster: self.cur_raster,
-            bss: self.cur_bss,
-            instanced_vs: self.cur_instanced_vs,
-            vs_prim_vk: self.vs_prim_vk,
-            streams: self.streams,
-            binds,
-            loose,
-            draw_key,
-        }
-    }
-
-    /// Coalesces one eligible opaque draw into the matching pass bucket (creating one if new).
-    /// Returns the bucket index.
+    /// Coalesces one eligible opaque draw into the matching pass bucket (creating one if new)
+    /// with zero heap allocations on bucket hits. Returns the bucket index.
     fn queue_pass_draw(&mut self, draw_key: DrawKey, ub: usize, bytes: [u8; PRIM_BYTES]) -> usize {
-        let state = self.snapshot_pass_state(draw_key);
-        let h = state.hash64();
+        self.scratch_binds.clear();
+        self.scratch_binds
+            .extend(self.cur_binds.iter().map(|(&(slot, sh, _), &(vk_reg, res))| (slot, sh, vk_reg, res)));
+        self.scratch_binds.sort_unstable();
+        let blend_bits = self.cur_blend_factor.map(f32::to_bits);
+        let h = PassBucketState::hash_parts(
+            self.cur_blend,
+            blend_bits,
+            self.cur_ds,
+            self.cur_stencil_ref,
+            self.cur_raster,
+            self.cur_bss,
+            &self.streams,
+            &self.scratch_binds,
+            &self.cur_loose,
+            draw_key,
+        );
         if let Some(indices) = self.pass_index.get(&h) {
             for &bi in indices {
-                if self.pass_buckets[bi].state == state {
+                if self.pass_buckets[bi].state.matches_parts(
+                    self.cur_blend,
+                    blend_bits,
+                    self.cur_ds,
+                    self.cur_stencil_ref,
+                    self.cur_raster,
+                    self.cur_bss,
+                    self.cur_instanced_vs,
+                    self.vs_prim_vk,
+                    &self.streams,
+                    &self.scratch_binds,
+                    &self.cur_loose,
+                    draw_key,
+                ) {
                     let b = &mut self.pass_buckets[bi];
                     b.ubs.push(ub);
                     b.data.extend_from_slice(&bytes);
@@ -668,6 +716,20 @@ impl CtxBatcher {
                 }
             }
         }
+        let state = PassBucketState {
+            blend: self.cur_blend,
+            blend_factor_bits: blend_bits,
+            ds: self.cur_ds,
+            stencil_ref: self.cur_stencil_ref,
+            raster: self.cur_raster,
+            bss: self.cur_bss,
+            instanced_vs: self.cur_instanced_vs,
+            vs_prim_vk: self.vs_prim_vk,
+            streams: self.streams,
+            binds: self.scratch_binds.clone(),
+            loose: self.cur_loose.clone(),
+            draw_key,
+        };
         let bi = self.pass_buckets.len();
         let mut ubs = Vec::with_capacity(8);
         ubs.push(ub);

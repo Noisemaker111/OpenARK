@@ -46,14 +46,17 @@ const CLIENT_VULKAN_NEEDED: [&str; 10] = [
 ];
 
 /// Client-only symbols and exact Windows x64 prologues verified by `cpufix::install`.
-const CLIENT_CPUFIX_NEEDED: [&str; 5] = [
+const CLIENT_CPUFIX_NEEDED: [&str; 8] = [
     "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
     "??$InitInternal_FindOrAddNameEntry@D@FName@@CA_NPEBDW4EFindName@@W4ENameCase@@AEAH@Z",
     "??$InitInternal_FindOrAddNameEntry@_W@FName@@CA_NPEB_WW4EFindName@@W4ENameCase@@AEAH@Z",
     "?GetNames@FName@@CAAEAV?$TStaticIndirectArrayThreadSafeRead@UFNameEntry@@$0EAAAAA@$0EAAA@@@XZ",
     "?GFrameCounter@@3_KA",
+    "?InternalSetTimerForNextTick@FTimerManager@@AEAAXAEBVFTimerUnifiedDelegate@@_N@Z",
+    "?Tick@FTimerManager@@QEAAXM@Z",
+    "?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ",
 ];
-const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 4] = [
+const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 6] = [
     (
         "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],
@@ -69,6 +72,14 @@ const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 4] = [
     (
         "?TickStasisForCharacter@AShooterPlayerController@@SAXPEAVUWorld@@PEAVAPrimalCharacter@@VFVector@@@Z",
         &[0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57],
+    ),
+    (
+        "?InternalSetTimerForNextTick@FTimerManager@@AEAAXAEBVFTimerUnifiedDelegate@@_N@Z",
+        &[0x40, 0x57, 0x41, 0x54, 0x41, 0x57, 0x48, 0x81, 0xec, 0x90, 0x00, 0x00, 0x00, 0x80, 0x3d, 0xfc, 0x46, 0xe1, 0x01, 0x00],
+    ),
+    (
+        "?Tick@FTimerManager@@QEAAXM@Z",
+        &[0x40, 0x53, 0x57, 0x41, 0x54, 0x48, 0x83, 0xec, 0x50, 0xf3, 0x0f, 0x10, 0x05, 0xc3, 0x98, 0xe9, 0x01],
     ),
 ];
 
