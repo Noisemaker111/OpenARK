@@ -622,7 +622,7 @@ impl FastPtrSet {
 
     #[inline]
     fn hash(k: usize) -> usize {
-        (k >> 4).wrapping_mul(0x9e3779b97f4a7c15) >> 48
+        (k >> 4).wrapping_mul(0x9e3779b97f4a7c15) >> 32
     }
 
     #[inline]
@@ -704,7 +704,7 @@ impl FastPtrMap {
 
     #[inline]
     fn hash(k: usize) -> usize {
-        (k >> 4).wrapping_mul(0x9e3779b97f4a7c15) >> 48
+        (k >> 4).wrapping_mul(0x9e3779b97f4a7c15) >> 32
     }
 
     #[inline]
@@ -787,6 +787,14 @@ struct TopoNode {
     in_head: u32,
 }
 
+#[derive(Clone, Copy)]
+struct ActiveTick {
+    tf: *mut TickFunction,
+    level: usize,
+    delta: f32,
+    tick_type: i32,
+}
+
 static REMOVED_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 struct DirectTickState {
@@ -799,6 +807,7 @@ struct DirectTickState {
     fast_scratch: Vec<*mut TickFunction>,
     fallback_scratch: Vec<*mut TickFunction>,
     // Topological direct-dispatch scratch (reused every frame, zero per-frame allocs).
+    active_ticks: Vec<ActiveTick>,
     node_map: FastPtrMap,
     nodes: Vec<TopoNode>,
     out_to: Vec<u32>,
@@ -820,13 +829,14 @@ impl DirectTickState {
             groups: Default::default(),
             fast_scratch: Vec::with_capacity(2048),
             fallback_scratch: Vec::with_capacity(256),
-            node_map: FastPtrMap::new(4096),
-            nodes: Vec::with_capacity(2048),
-            out_to: Vec::with_capacity(1024),
-            out_next: Vec::with_capacity(1024),
-            in_to: Vec::with_capacity(1024),
-            in_next: Vec::with_capacity(1024),
-            queue: Vec::with_capacity(2048),
+            active_ticks: Vec::with_capacity(4096),
+            node_map: FastPtrMap::new(1024),
+            nodes: Vec::with_capacity(512),
+            out_to: Vec::with_capacity(512),
+            out_next: Vec::with_capacity(512),
+            in_to: Vec::with_capacity(512),
+            in_next: Vec::with_capacity(512),
+            queue: Vec::with_capacity(512),
             topo_fallback: Vec::with_capacity(256),
         }
     }
@@ -987,6 +997,8 @@ extern "C" fn queue_all_ticks(level: usize) {
             for g in &mut st.groups {
                 g.clear();
             }
+            st.depended_on.clear();
+            st.active_ticks.clear();
             st.node_map.clear();
             st.nodes.clear();
             st.out_to.clear();
@@ -994,9 +1006,11 @@ extern "C" fn queue_all_ticks(level: usize) {
             st.in_to.clear();
             st.in_next.clear();
             st.queue.clear();
-            st.topo_fallback.clear();
+            let mut fb = std::mem::take(&mut st.topo_fallback);
+            fb.clear();
 
-            // Pass 1: collect all enabled tick functions across every level in LevelList.
+            // Pass 1: collect enabled ticks sequentially into active_ticks and mark only
+            // prerequisite targets in L1-resident depended_on (avoids hashing 95% independent ticks).
             let ll_data = unsafe { *((TICK_MANAGER_ADDR + 0x18) as *const *const usize) };
             let ll_num = unsafe { *((TICK_MANAGER_ADDR + 0x20) as *const i32) };
             if !ll_data.is_null() && ll_num > 0 {
@@ -1021,26 +1035,56 @@ extern "C" fn queue_all_ticks(level: usize) {
                                 (*tf).visited_frame = frame as i32;
                                 return;
                             }
-                            if st.node_map.get(tf as usize).is_some() {
-                                return;
+                            let pnum = (*tf).prereq_num;
+                            let pdata = (*tf).prereq_data;
+                            if pnum > 0 && !pdata.is_null() {
+                                for pi in 0..(pnum as usize) {
+                                    let target = *(pdata.add(pi * 16 + 8) as *const usize);
+                                    if target != 0 {
+                                        st.depended_on.insert(target);
+                                    }
+                                }
                             }
-                            let tg = (*tf).tick_group;
-                            let must_tg = ((*tf).flags_09 & 0x10) != 0 || !matches!(tg, 0 | 2 | 4 | 5);
-                            let idx = st.nodes.len() as u32;
-                            st.node_map.insert(tf as usize, idx);
-                            st.nodes.push(TopoNode {
-                                tf,
-                                level: lvl,
-                                delta,
-                                tick_type,
-                                actual_tg: tg,
-                                must_tg,
-                                indeg: 0,
-                                out_head: NO_EDGE,
-                                in_head: NO_EDGE,
-                            });
+                            st.active_ticks.push(ActiveTick { tf, level: lvl, delta, tick_type });
                         });
                     }
+                }
+            }
+
+            // Pass 1b: independent ticks (no prereqs and not depended on) go straight to
+            // direct dispatch or TaskGraph fallback without ever touching node_map/Kahn.
+            let active_len = st.active_ticks.len();
+            for ai in 0..active_len {
+                let item = unsafe { *st.active_ticks.get_unchecked(ai) };
+                let tf = item.tf;
+                let has_prereqs = unsafe { (*tf).prereq_num > 0 };
+                let tg = unsafe { (*tf).tick_group };
+                let must_tg = unsafe { ((*tf).flags_09 & 0x10) != 0 } || !matches!(tg, 0 | 2 | 4 | 5);
+                if !has_prereqs && !st.depended_on.contains(tf as usize) {
+                    if !must_tg {
+                        unsafe {
+                            (*tf).visited_frame = frame as i32;
+                            (*tf).queued_frame = frame as i32;
+                            (*tf).actual_tick_group = tg;
+                        }
+                        st.groups[tg as usize].push(DirectTick { func: tf, delta: item.delta, tick_type: item.tick_type });
+                    } else {
+                        fb.push((tf, item.level));
+                    }
+                } else {
+                    let idx = st.nodes.len() as u32;
+                    st.node_map.insert(tf as usize, idx);
+                    st.nodes.push(TopoNode {
+                        tf,
+                        level: item.level,
+                        delta: item.delta,
+                        tick_type: item.tick_type,
+                        actual_tg: tg,
+                        must_tg,
+                        indeg: 0,
+                        out_head: NO_EDGE,
+                        in_head: NO_EDGE,
+                    });
                 }
             }
 
@@ -1162,8 +1206,6 @@ extern "C" fn queue_all_ticks(level: usize) {
             }
 
             // Pass 5: queue all must_tg nodes (and any cycle nodes) through FTaskGraph.
-            let mut fb = std::mem::take(&mut st.topo_fallback);
-            fb.clear();
             for i in 0..n {
                 if st.nodes[i].must_tg || st.nodes[i].indeg != 0 {
                     fb.push((st.nodes[i].tf, st.nodes[i].level));
