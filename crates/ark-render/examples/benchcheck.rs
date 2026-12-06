@@ -307,6 +307,18 @@ fn main() {
                 let got = img.slot("??_7FTickTaskManager@@6B@", slot).unwrap_or_default();
                 check(got.contains(want), format!("{stem}: FTickTaskManager slot {slot}: {}", short(&got)));
             }
+            let slate_ok = (|| {
+                let twac = at("?TickWindowAndChildren@FSlateApplication@@IEAAXV?$TSharedRef@VSWindow@@$0A@@@@Z")?;
+                let prepass = at("?SlatePrepass@SWidget@@QEAAXXZ")?;
+                let code = img.bytes_at("?TickWindowAndChildren@FSlateApplication@@IEAAXV?$TSharedRef@VSWindow@@$0A@@@@Z", 0x200)?;
+                const TAIL: [u8; 12] = [0x48, 0x8b, 0x0e, 0x83, 0xb9, 0xf0, 0x02, 0x00, 0x00, 0x01, 0x75, 0x13];
+                (0..code.len().saturating_sub(20)).find(|&i| {
+                    code[i..i + 4] == [0x48, 0x8b, 0x0e, 0xe8]
+                        && code[i + 8..i + 20] == TAIL
+                        && (twac as usize + i + 8).wrapping_add_signed(i32::from_le_bytes(code[i + 4..i + 8].try_into().unwrap()) as isize) == prepass as usize
+                })
+            })();
+            check(slate_ok.is_some(), format!("{stem}: SlatePrepass reorder site in TickWindowAndChildren at +{slate_ok:x?}"));
         }
     }
     for f in &a[2..] {

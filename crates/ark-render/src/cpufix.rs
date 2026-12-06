@@ -43,6 +43,9 @@ pub const SYM_PAINTING_TICK: &str =
     "?TickComponent@UPaintingStreamingComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z";
 pub const SYM_POPULATE_WIDGET_GEOM: &str =
     "?PopulateWidgetGeometryCache@UPrimalUI@@QEAAXAEAVFArrangedWidget@@@Z";
+pub const SYM_TICK_WINDOW_AND_CHILDREN: &str =
+    "?TickWindowAndChildren@FSlateApplication@@IEAAXV?$TSharedRef@VSWindow@@$0A@@@@Z";
+pub const SYM_SLATE_PREPASS: &str = "?SlatePrepass@SWidget@@QEAAXXZ";
 
 // Exact RIP-independent prologues verified via `pdbscan disasm` on ShooterGame.exe:
 // FindFunctionByName (15B): mov [rsp+8],rbx; mov [rsp+18h],r8d; mov [rsp+10h],rdx
@@ -1477,6 +1480,46 @@ pub fn install() {
                 }
                 Err(e) => crate::log(&format!("cpufix: {label} skipped ({e})")),
             }
+        }
+    }
+
+    // 9. Fix UE4.5 Slate double-prepass bug in `FSlateApplication::TickWindowAndChildren`:
+    // Stock code calls `SWidget::SlatePrepass()` unconditionally (3.3% of GT) BEFORE checking
+    // `Window->SizingRule == ESizingRule::Autosized` (`[rcx+0x2F0] == 1`), throwing away the
+    // result on fixed/fullscreen windows because `DrawPrepass` runs `SlatePrepass` again
+    // immediately after `TickWidgetsRecursively`. Reordering those two adjacent statements
+    // in place (exact 20B -> 20B) matches Epic's later UE4 fix with zero trampoline overhead.
+    if let (Some(twac), Some(prepass)) = (at(SYM_TICK_WINDOW_AND_CHILDREN), at(SYM_SLATE_PREPASS)) {
+        const TAIL: [u8; 12] = [0x48, 0x8b, 0x0e, 0x83, 0xb9, 0xf0, 0x02, 0x00, 0x00, 0x01, 0x75, 0x13];
+        let code = unsafe { std::slice::from_raw_parts(twac as *const u8, 0x200) };
+        if let Some(off) = (0..code.len().saturating_sub(20)).find(|&i| {
+            if code[i..i + 4] != [0x48, 0x8b, 0x0e, 0xe8] || code[i + 8..i + 20] != TAIL {
+                return false;
+            }
+            let rel = i32::from_le_bytes(code[i + 4..i + 8].try_into().unwrap()) as isize;
+            (twac + i + 8).wrapping_add_signed(rel) == prepass
+        }) {
+            let site = twac + off;
+            let new_rel = (prepass as isize - (site + 12 + 5) as isize) as i32;
+            let mut patched = [0u8; 20];
+            patched[0..3].copy_from_slice(&[0x48, 0x8b, 0x0e]); // mov rcx, [rsi]
+            patched[3..10].copy_from_slice(&[0x83, 0xb9, 0xf0, 0x02, 0x00, 0x00, 0x01]); // cmp [rcx+2F0h], 1
+            patched[10..12].copy_from_slice(&[0x75, 0x1b]); // jne +0x1b (same target +0x27 from site)
+            patched[12] = 0xe8;
+            patched[13..17].copy_from_slice(&new_rel.to_le_bytes()); // call SlatePrepass
+            patched[17..20].copy_from_slice(&[0x48, 0x8b, 0x0e]); // mov rcx, [rsi]
+            let mut old = 0u32;
+            if unsafe { VirtualProtect(site as *const c_void, 20, PAGE_EXECUTE_READWRITE, &mut old) } != 0 {
+                unsafe {
+                    core::ptr::copy_nonoverlapping(patched.as_ptr(), site as *mut u8, 20);
+                    let mut _ign = 0u32;
+                    VirtualProtect(site as *const c_void, 20, old, &mut _ign);
+                    FlushInstructionCache(GetCurrentProcess(), site as *const c_void, 20);
+                }
+                crate::log("cpufix: TickWindowAndChildren SlatePrepass gated on SizingRule==Autosized");
+            }
+        } else {
+            crate::log("cpufix: TickWindowAndChildren SlatePrepass pattern not found; skipped");
         }
     }
 
