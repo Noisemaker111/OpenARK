@@ -62,8 +62,8 @@ const CLIENT_VULKAN_NEEDED: [&str; 13] = [
 ];
 
 /// Client-only symbols and exact Windows x64 prologues verified by `cpufix::install`,
-/// `mallocfix::install`, and `tickfix::install`.
-const CLIENT_CPUFIX_NEEDED: [&str; 25] = [
+/// `mallocfix::install`, `tickfix::install`, `chunkmerge::install`, and `bench.rs`.
+const CLIENT_CPUFIX_NEEDED: [&str; 69] = [
     "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
     "??$InitInternal_FindOrAddNameEntry@D@FName@@CA_NPEBDW4EFindName@@W4ENameCase@@AEAH@Z",
     "??$InitInternal_FindOrAddNameEntry@_W@FName@@CA_NPEB_WW4EFindName@@W4ENameCase@@AEAH@Z",
@@ -83,14 +83,60 @@ const CLIENT_CPUFIX_NEEDED: [&str; 25] = [
     "?QueueNewlySpawned@FTickTaskLevel@@QEAAHW4ETickingGroup@@@Z",
     "?Release@FGraphEvent@@QEAAIXZ",
     "??_7FActorTickFunction@@6B@",
+    "??_7FActorComponentTickFunction@@6B@",
+    "?StaticClass@USkeletalMeshComponent@@SAPEAVUClass@@XZ",
+    "?IsA@UObjectBaseUtility@@QEBA_NPEBVUClass@@@Z",
     "?AddTickFunction@FTickTaskLevel@@QEAAXPEAUFTickFunction@@@Z",
     "?RemoveTickFunction@FTickTaskLevel@@QEAAXPEAUFTickFunction@@@Z",
     "?SetTickFunctionEnable@FTickFunction@@QEAAX_N@Z",
     "?Tick_SearchForPOIs@AShooterPlayerController@@QEAAXM@Z",
     "?TickComponent@UPaintingStreamingComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z",
     "?PopulateWidgetGeometryCache@UPrimalUI@@QEAAXAEAVFArrangedWidget@@@Z",
+    "?GetViewportClient@UShooterGameViewportClient@@SAPEAV1@PEAVUWorld@@@Z",
+    "?GetUISceneFromClass@UShooterGameViewportClient@@QEAAPEAVUPrimalUI@@V?$TSubclassOf@VUPrimalUI@@@@PEAVAShooterPlayerController@@@Z",
+    "?StaticClass@UUI_Spawn@@SAPEAVUClass@@XZ",
+    "?RemoveFromViewport@UUI_Spawn@@UEAAXXZ",
+    // chunkmerge.rs
+    "?InitResources@FStaticMeshLODResources@@QEAAXPEAVUStaticMesh@@@Z",
+    "?CreateSceneProxy@UStaticMeshComponent@@UEAAPEAVFPrimitiveSceneProxy@@XZ",
+    "?DestroyRenderState_Concurrent@UPrimitiveComponent@@MEAAXXZ",
+    "?SendRenderTransform_Concurrent@UPrimitiveComponent@@MEAAXXZ",
+    "?CleanupWorld@UWorld@@QEAAX_N0PEAV1@@Z",
+    "?Tick@UWorld@@QEAAXW4ELevelTick@@M@Z",
+    "?Malloc@FMemory@@SAPEAX_KI@Z",
+    "?StaticConstructObject@@YAPEAVUObject@@PEAVUClass@@PEAV1@VFName@@W4EObjectFlags@@1_NPEAUFObjectInstancingGraph@@@Z",
+    "?GetTransientPackage@@YAPEAVUPackage@@XZ",
+    "?GetOwner@UActorComponent@@QEBAPEAVAActor@@XZ",
+    "?ShouldRender@USceneComponent@@QEBA_NXZ",
+    "?GetMaterial@UStaticMeshComponent@@UEBAPEAVUMaterialInterface@@H@Z",
+    "?SetStaticMesh@UStaticMeshComponent@@UEAA_NPEAVUStaticMesh@@@Z",
+    "?SetCollisionEnabled@UPrimitiveComponent@@UEAAXW4Type@ECollisionEnabled@@@Z",
+    "?SetCastShadow@UPrimitiveComponent@@QEAAX_N@Z",
+    "?SetMobility@USceneComponent@@UEAAXW4Type@EComponentMobility@@@Z",
+    "?RegisterComponentWithWorld@UActorComponent@@QEAAXPEAVUWorld@@@Z",
+    "?UnregisterComponent@UActorComponent@@QEAAXXZ",
+    "?MarkRenderStateDirty@UActorComponent@@QEAAXXZ",
+    "?StaticClass@UStaticMesh@@SAPEAVUClass@@XZ",
+    "?StaticClass@UStaticMeshComponent@@SAPEAVUClass@@XZ",
+    "?StaticClass@APrimalStructure@@SAPEAVUClass@@XZ",
+    "?StaticClass@APrimalStructureDoor@@SAPEAVUClass@@XZ",
+    "?StaticClass@APrimalStructureTurret@@SAPEAVUClass@@XZ",
+    "?StaticClass@APrimalStructurePlacer@@SAPEAVUClass@@XZ",
+    "??0FStaticMeshRenderData@@QEAA@XZ",
+    "??0FStaticMeshLODResources@@QEAA@XZ",
+    "?AllocateData@FPositionVertexBuffer@@AEAAX_N@Z",
+    "?AllocateData@FStaticMeshVertexBuffer@@AEAAX_N@Z",
+    "?InitFromColorArray@FColorVertexBuffer@@QEAAXPEBVFColor@@II@Z",
+    "?SetIndices@FRawStaticIndexBuffer@@QEAAXAEBV?$TArray@IV?$TSizedDefaultAllocator@$0CA@@@@@W4Type@EIndexBufferStride@@@Z",
+    "?InitResources@UStaticMesh@@UEAAXXZ",
+    "?ReleaseResources@UStaticMesh@@UEAAXXZ",
+    // base-3000 GT query gates
+    "?TagFriendlyStructures@APrimalCharacter@@QEAAXXZ",
+    "?IsPointInVacuumBase@ABiomeZoneVolume@@SA_NPEAVUWorld@@VFVector@@@Z",
+    "?DrawUIHUD@AShooterHUD@@UEAAXPEAVUCanvas@@@Z",
+    "?OverlappingActors@UVictoryCore@@SA_NPEAVUWorld@@AEAV?$TArray@UFOverlapResult@@V?$TSizedDefaultAllocator@$0CA@@@@@VFVector@@MHPEAVAActor@@VFName@@_N@Z",
 ];
-const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 16] = [
+const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 26] = [
     (
         "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],
@@ -154,6 +200,46 @@ const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 16] = [
     (
         "?PopulateWidgetGeometryCache@UPrimalUI@@QEAAXAEAVFArrangedWidget@@@Z",
         &[0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x58],
+    ),
+    (
+        "?InitResources@FStaticMeshLODResources@@QEAAXPEAVUStaticMesh@@@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x30],
+    ),
+    (
+        "?CreateSceneProxy@UStaticMeshComponent@@UEAAPEAVFPrimitiveSceneProxy@@XZ",
+        &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0x81, 0x98, 0x06, 0x00, 0x00, 0x48, 0x8b, 0xd9],
+    ),
+    (
+        "?DestroyRenderState_Concurrent@UPrimitiveComponent@@MEAAXXZ",
+        &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0xd9, 0x48, 0x8b, 0x89, 0xd0, 0x00, 0x00, 0x00],
+    ),
+    (
+        "?SendRenderTransform_Concurrent@UPrimitiveComponent@@MEAAXXZ",
+        &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0x01, 0x48, 0x8b, 0xd9, 0xff, 0x90, 0x98, 0x04, 0x00, 0x00],
+    ),
+    (
+        "?CleanupWorld@UWorld@@QEAAX_N0PEAV1@@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18],
+    ),
+    (
+        "?Tick@UWorld@@QEAAXW4ELevelTick@@M@Z",
+        &[0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57],
+    ),
+    (
+        "?TagFriendlyStructures@APrimalCharacter@@QEAAXXZ",
+        &[0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57, 0x48, 0x81, 0xec, 0x68, 0x01, 0x00, 0x00],
+    ),
+    (
+        "?IsPointInVacuumBase@ABiomeZoneVolume@@SA_NPEAVUWorld@@VFVector@@@Z",
+        &[0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0x28, 0x01, 0x00, 0x00],
+    ),
+    (
+        "?DrawUIHUD@AShooterHUD@@UEAAXPEAVUCanvas@@@Z",
+        &[0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57, 0xb8, 0x68, 0x59, 0x00, 0x00],
+    ),
+    (
+        "?OverlappingActors@UVictoryCore@@SA_NPEAVUWorld@@AEAV?$TArray@UFOverlapResult@@V?$TSizedDefaultAllocator@$0CA@@@@@VFVector@@MHPEAVAActor@@VFName@@_N@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0xc0],
     ),
 ];
 
