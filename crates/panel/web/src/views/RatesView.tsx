@@ -683,6 +683,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
               })}
             >
               <Slider label="Wild level cap" min={30} max={600} step={30} value={maxWild} onChange={setWildCap} className="min-w-0 flex-1" />
+              <span className="w-12 shrink-0" />
               <NumberField label="Wild level cap" value={maxWild} unit={null} int onChange={(n) => n !== null && setWildCap(n)} />
               <span className="w-7" />
             </ControlRow>
@@ -708,7 +709,8 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
                 onChange={(p) => setRaise(fromLogPos(p, raiseRange.min, raiseRange.max), Math.max(1, selBreed.cuddles))}
                 className="min-w-0 flex-1"
               />
-              <span className="w-24 shrink-0 text-right font-mono text-xs text-fg">{durMin(raiseMin)}</span>
+              <span className="w-12 shrink-0" />
+              <span className="w-24 shrink-0 pr-6 text-right font-mono text-xs text-fg">{durMin(raiseMin)}</span>
               <span className="w-7" />
             </ControlRow>
             <ControlRow
@@ -728,7 +730,8 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
                 onChange={(n) => setRaise(raiseMin, n)}
                 className="min-w-0 flex-1"
               />
-              <span className="w-24 shrink-0 text-right font-mono text-xs text-fg">
+              <span className="w-12 shrink-0" />
+              <span className="w-24 shrink-0 pr-6 text-right font-mono text-xs text-fg">
                 {selBreed.cuddles} cuddle{selBreed.cuddles === 1 ? "" : "s"}
               </span>
               <span className="w-7" />

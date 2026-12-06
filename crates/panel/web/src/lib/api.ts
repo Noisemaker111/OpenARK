@@ -39,9 +39,10 @@ export function durSec(s: number): string {
 export function durMin(min: number): string {
   if (!Number.isFinite(min) || min <= 0) return "< 1m";
   if (min < 1) return `${Math.max(1, Math.round(min * 60))}s`;
-  if (min < 60) return `${Math.round(min)}m`;
-  const h = Math.floor(min / 60);
-  const m = Math.round(min % 60);
+  const total = Math.round(min);
+  if (total < 60) return `${total}m`;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   if (h < 48) return m ? `${h}h ${m}m` : `${h}h`;
   const d = Math.floor(h / 24);
   const remH = h % 24;
