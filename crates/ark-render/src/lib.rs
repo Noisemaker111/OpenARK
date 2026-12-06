@@ -23,6 +23,7 @@ mod game {
 mod headless;
 mod hooks;
 mod loadfix;
+mod mallocfix;
 mod rhi_init;
 mod rhi_table;
 mod sampler;
@@ -31,6 +32,7 @@ mod rhi {
     include!(concat!(env!("OUT_DIR"), "/rhi.rs"));
 }
 mod symbols;
+mod tickfix;
 mod vulkan;
 
 fn system_d3d11() -> HMODULE {
@@ -215,6 +217,9 @@ static VULKAN: OnceLock<()> = OnceLock::new();
 #[unsafe(no_mangle)]
 pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
     if reason == windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH {
+        if in_shootergame() {
+            mallocfix::install();
+        }
         if headless::requested() {
             headless::install();
         } else if vulkan::requested() && in_shootergame() {
@@ -223,6 +228,7 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
         }
         if in_shootergame() {
             cpufix::install();
+            tickfix::install();
         }
         if exe().is_some() {
             loadfix::install();
