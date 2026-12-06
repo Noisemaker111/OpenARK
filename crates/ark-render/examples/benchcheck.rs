@@ -63,7 +63,7 @@ const CLIENT_VULKAN_NEEDED: [&str; 13] = [
 
 /// Client-only symbols and exact Windows x64 prologues verified by `cpufix::install`,
 /// `mallocfix::install`, `tickfix::install`, `chunkmerge::install`, and `bench.rs`.
-const CLIENT_CPUFIX_NEEDED: [&str; 76] = [
+const CLIENT_CPUFIX_NEEDED: [&str; 79] = [
     "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
     "??$InitInternal_FindOrAddNameEntry@D@FName@@CA_NPEBDW4EFindName@@W4ENameCase@@AEAH@Z",
     "??$InitInternal_FindOrAddNameEntry@_W@FName@@CA_NPEB_WW4EFindName@@W4ENameCase@@AEAH@Z",
@@ -143,8 +143,12 @@ const CLIENT_CPUFIX_NEEDED: [&str; 76] = [
     "?SetupVisibleHeightfields@FHeightfieldLightingViewInfo@@QEAAXAEBVFViewInfo@@AEAVFRHICommandListImmediate@@@Z",
     "??4FHeightfieldDescription@@QEAAAEAV0@AEBV0@@Z",
     "??1FViewInfo@@QEAA@XZ",
+    // UE4.12-style pruned SWidget::TickWidgetsRecursively
+    "?TickWidgetsRecursively@SWidget@@QEAAXAEBUFGeometry@@NM@Z",
+    "?Tick@SWidget@@UEAAXAEBUFGeometry@@NM@Z",
+    "?All@EVisibility@@2U1@B",
 ];
-const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 31] = [
+const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 32] = [
     (
         "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],
@@ -268,6 +272,10 @@ const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 31] = [
     (
         "??1FViewInfo@@QEAA@XZ",
         &[0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xec, 0x30],
+    ),
+    (
+        "?TickWidgetsRecursively@SWidget@@QEAAXAEBUFGeometry@@NM@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x70, 0x48, 0x8b, 0x01, 0x0f, 0x29, 0x74, 0x24, 0x60],
     ),
 ];
 
