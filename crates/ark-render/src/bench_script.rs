@@ -4,6 +4,9 @@
 //! wait-world             until a map is loaded and ticking (client and server)
 //! wait-controller        until the local player controller exists (client)
 //! wait-pawn              until it controls a pawn, i.e. the player is in the world (client)
+//! spawn                  like wait-pawn, but with no character yet (a fresh save stops
+//!                        at character creation) presses the creation screen's Spawn:
+//!                        a default character in the first spawn region (client)
 //! wait 10                seconds of real time
 //! cmd cheat SetTimeOfDay 12:00   a console command: typed by the local player on the
 //!                        client, sent over the server's own RCON on the dedicated server
@@ -24,6 +27,7 @@ pub enum Step {
     WaitWorld,
     WaitController,
     WaitPawn,
+    Spawn,
     Wait(f64),
     Cmd(String),
     Look { pitch: f32, yaw: f32 },
@@ -37,7 +41,7 @@ pub enum Step {
 impl Step {
     /// Steps that act through a local player, which a dedicated server doesn't have.
     pub fn needs_local_player(&self) -> bool {
-        matches!(self, Step::WaitController | Step::WaitPawn | Step::Look { .. } | Step::Where)
+        matches!(self, Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Look { .. } | Step::Where)
     }
 }
 
@@ -67,6 +71,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
             "wait-world" => steps.push(Step::WaitWorld),
             "wait-controller" => steps.push(Step::WaitController),
             "wait-pawn" => steps.push(Step::WaitPawn),
+            "spawn" => steps.push(Step::Spawn),
             "wait" => steps.push(Step::Wait(num(rest)?)),
             "cmd" if !rest.is_empty() => steps.push(Step::Cmd(rest.to_string())),
             "look" => {

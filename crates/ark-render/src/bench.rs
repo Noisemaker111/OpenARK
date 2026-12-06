@@ -32,6 +32,10 @@ type RequestExit = unsafe extern "system" fn(bool);
 /// character it wakes the world around the location. The FVector arrives by pointer.
 type TickStasis = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut [f32; 3]);
 type StaticClass = unsafe extern "system" fn() -> *mut c_void;
+/// `AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation(bed id, spawn
+/// region)`: what the character creation screen's Spawn button runs on the (listen)
+/// server. Bed 0 is none; it saves the default character and restarts the player.
+type RespawnAtPoint = unsafe extern "system" fn(*mut c_void, i32, i32);
 type GetAllActorsOfClass = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut TArray);
 
 #[repr(C)]
@@ -64,6 +68,7 @@ struct Engine {
     tick_stasis: Option<TickStasis>,
     dino_class: Option<StaticClass>,
     get_all: Option<GetAllActorsOfClass>,
+    respawn: Option<RespawnAtPoint>,
 }
 
 /// Field offsets, read from the PDB of the exe we are in: the client, the server in the
@@ -164,6 +169,8 @@ struct Run {
     /// Samples the game thread (and the render thread when there is one), started on
     /// the first tick so it knows which thread is the game thread.
     sampler: Option<(Sampler, Vec<&'static str>)>,
+    /// When `spawn` last pressed Spawn; pressed again if no pawn appears within 10 s.
+    spawn_pressed: Option<Instant>,
 }
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -242,6 +249,8 @@ pub fn install() {
                 dino_class: at("?StaticClass@APrimalDinoCharacter@@SAPEAVUClass@@XZ").map(|a| std::mem::transmute::<usize, StaticClass>(a)),
                 get_all: at("?GetAllActorsOfClass@UGameplayStatics@@SAXPEAVUObject@@V?$TSubclassOf@VAActor@@@@AEAV?$TArray@PEAVAActor@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z")
                     .map(|a| std::mem::transmute::<usize, GetAllActorsOfClass>(a)),
+                respawn: at("?ServerRequestRespawnAtPoint_Implementation@AShooterPlayerController@@UEAAXHH@Z")
+                    .map(|a| std::mem::transmute::<usize, RespawnAtPoint>(a)),
             })
             .ok();
     }
@@ -254,6 +263,7 @@ pub fn install() {
         waiting_logged: false,
         pending: None,
         sampler: None,
+        spawn_pressed: None,
     });
 }
 
@@ -509,6 +519,22 @@ fn step(e: &Engine, r: &mut Run) {
                 }
                 Step::WaitController => pc.is_some(),
                 Step::WaitPawn => pc.is_some_and(pawn),
+                Step::Spawn => match (pc, e.respawn) {
+                    (Some(pc), _) if pawn(pc) => true,
+                    (Some(pc), Some(respawn)) => {
+                        if r.spawn_pressed.is_none_or(|t| t.elapsed().as_secs() >= 10) {
+                            crate::log("bench: no character; pressing Spawn (default character, region 0)");
+                            unsafe { respawn(pc, 0, 0) };
+                            r.spawn_pressed = Some(Instant::now());
+                        }
+                        false
+                    }
+                    (Some(_), None) => {
+                        crate::log("bench: spawn: ServerRequestRespawnAtPoint not in the PDB; waiting for a pawn");
+                        pawn(pc.unwrap())
+                    }
+                    (None, _) => false,
+                },
                 Step::Wait(secs) => elapsed >= *secs,
                 Step::Cmd(c) if e.exe == Exe::Client => match pc {
                     Some(pc) => {
