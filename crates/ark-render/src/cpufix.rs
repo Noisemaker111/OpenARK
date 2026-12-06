@@ -452,10 +452,11 @@ impl OpenPtrIndex {
     }
 
     #[cold]
-    fn catch_up(&self, names: &NameEntryArray) {
-        let Ok(_g) = self.sync_lock.try_lock() else { return };
+    fn catch_up(&self, names: &NameEntryArray) -> bool {
+        let Ok(_g) = self.sync_lock.try_lock() else { return false };
         let target = names.num_elements.load(Ordering::Acquire);
         let mut i = self.synced.load(Ordering::Relaxed);
+        let mut complete = true;
         while i < target {
             let ci = (i as usize) >> 14;
             let ei = (i as usize) & 0x3fff;
@@ -464,63 +465,77 @@ impl OpenPtrIndex {
             }
             let chunk = names.chunks[ci];
             if chunk.is_null() {
+                complete = false;
                 break;
             }
             let entry = unsafe { *chunk.add(ei) };
             if entry.is_null() {
-                // Concurrent FName addition in flight: stop before this hole and retry next time.
-                break;
+                // Hardcoded EName gaps leave permanent NULL holes in FName::GetNames();
+                // only treat a NULL very close to the live tail as an in-flight addition.
+                if i + 32 >= target {
+                    complete = false;
+                    break;
+                }
+                i += 1;
+                continue;
             }
             self.insert_entry(entry);
             i += 1;
         }
         self.synced.store(i, Ordering::Release);
+        complete
     }
 
     #[inline]
-    fn find_ansi(&self, s: *const u8) -> Option<i32> {
-        let (h, _) = hash_ansi_ascii(s)?;
+    fn find_ansi(&self, s: *const u8) -> (Option<i32>, bool) {
+        let Some((h, _)) = hash_ansi_ascii(s) else { return (None, false) };
+        let mut complete = true;
         if let Some(names) = Self::names_array() {
             if names.num_elements.load(Ordering::Acquire) > self.synced.load(Ordering::Acquire) {
-                self.catch_up(names);
+                complete = self.catch_up(names);
             }
+        } else {
+            complete = false;
         }
         let mut idx = (h as usize) & self.mask;
         for _ in 0..64 {
             let cur = self.slots[idx].load(Ordering::Acquire);
             if cur == 0 {
-                return None;
+                return (None, complete);
             }
             let e = unsafe { &*(cur as *const FNameEntry) };
             if unsafe { eq_ansi_ci(e.ansi_ptr(), s) } {
-                return Some(e.index >> 1);
+                return (Some(e.index >> 1), true);
             }
             idx = (idx + 1) & self.mask;
         }
-        None
+        (None, false)
     }
 
     #[inline]
-    fn find_wide(&self, s: *const u16) -> Option<i32> {
-        let (h, _) = hash_wide_ascii(s)?;
+    fn find_wide(&self, s: *const u16) -> (Option<i32>, bool) {
+        let Some((h, _)) = hash_wide_ascii(s) else { return (None, false) };
+        let mut complete = true;
         if let Some(names) = Self::names_array() {
             if names.num_elements.load(Ordering::Acquire) > self.synced.load(Ordering::Acquire) {
-                self.catch_up(names);
+                complete = self.catch_up(names);
             }
+        } else {
+            complete = false;
         }
         let mut idx = (h as usize) & self.mask;
         for _ in 0..64 {
             let cur = self.slots[idx].load(Ordering::Acquire);
             if cur == 0 {
-                return None;
+                return (None, complete);
             }
             let e = unsafe { &*(cur as *const FNameEntry) };
             if unsafe { eq_wide_ci(e.wide_ptr(), s) } {
-                return Some(e.index >> 1);
+                return (Some(e.index >> 1), true);
             }
             idx = (idx + 1) & self.mask;
         }
-        None
+        (None, false)
     }
 }
 
@@ -533,10 +548,18 @@ unsafe extern "system" fn fname_find_or_add_ansi(
     // Fast path for normal Find (0) or Add (1) when caller didn't pre-supply an index.
     if !name.is_null() && !out_idx.is_null() && unsafe { *out_idx } < 0 && find_type != 2 {
         let idx = ANSI_INDEX.get_or_init(|| OpenPtrIndex::new(ANSI_SLOTS, false));
-        if let Some(found) = idx.find_ansi(name) {
-            unsafe { *out_idx = found };
-            count(C_FNAME_ANSI, false);
-            return true;
+        match idx.find_ansi(name) {
+            (Some(found), _) => {
+                unsafe { *out_idx = found };
+                count(C_FNAME_ANSI, false);
+                return true;
+            }
+            // FNAME_Find (0) on a fully-synced ASCII name that isn't in the table: return false directly.
+            (None, true) if find_type == 0 => {
+                count(C_FNAME_ANSI, false);
+                return false;
+            }
+            _ => {}
         }
     }
     count(C_FNAME_ANSI, true);
@@ -562,10 +585,17 @@ unsafe extern "system" fn fname_find_or_add_wide(
 ) -> bool {
     if !name.is_null() && !out_idx.is_null() && unsafe { *out_idx } < 0 && find_type != 2 {
         let idx = WIDE_INDEX.get_or_init(|| OpenPtrIndex::new(WIDE_SLOTS, true));
-        if let Some(found) = idx.find_wide(name) {
-            unsafe { *out_idx = found };
-            count(C_FNAME_WIDE, false);
-            return true;
+        match idx.find_wide(name) {
+            (Some(found), _) => {
+                unsafe { *out_idx = found };
+                count(C_FNAME_WIDE, false);
+                return true;
+            }
+            (None, true) if find_type == 0 => {
+                count(C_FNAME_WIDE, false);
+                return false;
+            }
+            _ => {}
         }
     }
     count(C_FNAME_WIDE, true);
@@ -581,8 +611,8 @@ unsafe extern "system" fn fname_find_or_add_wide(
 // so GC/map-reload pointer reuse can never return a stale UFunction*.
 static FIND_FUNC_ORIG: AtomicUsize = AtomicUsize::new(0);
 
-const FF_ARENA_CAP: usize = 1 << 14; // 16,384 entries
-const FF_TABLE_SLOTS: usize = 1 << 15; // 32,768 slots
+const FF_ARENA_CAP: usize = 1 << 16; // 65,536 entries
+const FF_TABLE_SLOTS: usize = 1 << 17; // 131,072 slots
 const FF_TABLE_MASK: usize = FF_TABLE_SLOTS - 1;
 const FF_MAX_PROBE: usize = 32;
 
@@ -703,9 +733,9 @@ unsafe extern "system" fn find_function_by_name(class: usize, fname: u64, includ
     }
     count(C_FIND_FUNC, true);
     let res = unsafe { orig(class, fname, include_super) };
-    if res != 0 {
-        tbl.insert(class, class_name, func_map_num, fname, res);
-    }
+    // Cache both hits and negative (null) lookups: optional Blueprint events miss on most
+    // classes and otherwise walk the full SuperStruct/Interfaces chain on every call.
+    tbl.insert(class, class_name, func_map_num, fname, res);
     res
 }
 

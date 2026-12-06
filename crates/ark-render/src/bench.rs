@@ -46,9 +46,17 @@ type Malloc = unsafe extern "system" fn(usize, u32) -> *mut c_void;
 type GetNetMode = unsafe extern "system" fn(*mut c_void) -> i32;
 /// `UWorld::GetMapName`, returning the FString through a hidden pointer.
 type GetMapName = unsafe extern "system" fn(*mut c_void, *mut FString) -> *mut FString;
+/// `UObject::FindFunction(FName)`: what an RPC stub calls before `ProcessEvent`, which
+/// crashes on the null it returns when the object's class lacks the function (a joined
+/// client's first controller, before the server's ShooterPlayerController arrives).
+type FindFunction = unsafe extern "system" fn(*const c_void, u64) -> *mut c_void;
 const NM_CLIENT: i32 = 3;
 pub const SYM_RESPAWN: &str = "?ServerRequestRespawnAtPoint@AShooterPlayerController@@QEAAXHH@Z";
 pub const SYM_CREATE_PLAYER: &str = "?ServerRequestCreateNewPlayer@AShooterPlayerState@@QEAAXUFPrimalPlayerCharacterConfigStructReplicated@@@Z";
+/// The FName globals those two stubs look their UFunction up by.
+pub const SYM_RESPAWN_NAME: &str = "?SHOOTERGAME_ServerRequestRespawnAtPoint@@3VFName@@A";
+pub const SYM_CREATE_PLAYER_NAME: &str = "?SHOOTERGAME_ServerRequestCreateNewPlayer@@3VFName@@A";
+pub const SYM_FIND_FUNCTION: &str = "?FindFunction@UObject@@QEBAPEAVUFunction@@VFName@@@Z";
 
 /// Room for `FPrimalPlayerCharacterConfigStructReplicated` (184 bytes in the client
 /// PDB): the name set at the offset the PDB gives, the rest (colors, bone sliders,
@@ -91,6 +99,9 @@ struct Engine {
     get_all: Option<GetAllActorsOfClass>,
     respawn: Option<RespawnAtPoint>,
     create_player: Option<CreateNewPlayer>,
+    find_function: Option<FindFunction>,
+    respawn_name: Option<usize>,
+    create_player_name: Option<usize>,
     net_mode: Option<GetNetMode>,
     map_name: Option<GetMapName>,
     malloc: Option<Malloc>,
@@ -212,7 +223,21 @@ struct Run {
     sampler: Option<(Sampler, Vec<&'static str>)>,
     /// When `spawn` last pressed Spawn; pressed again if no pawn appears within 10 s.
     spawn_pressed: Option<Instant>,
+    /// Character creation was confirmed (once per connection on a joined client).
+    player_created: bool,
+    /// A load in progress: when it began (seconds after launch) and when loading last
+    /// went quiet. It flickers within one load, so a load ends after a second of quiet.
+    load: Option<(f64, Option<Instant>)>,
+    /// When the last engine tick ran, and the game thread's samples as of about a
+    /// second before it: a long gap between ticks is the game frozen, and the samples
+    /// since then say where.
+    tick_at: Option<Instant>,
+    baseline: Option<(Instant, Counts)>,
     join_sent: Option<Instant>,
+    join_failures: u32,
+    /// Seconds from launch until the main menu, the game world, and the player's body
+    /// first appeared: how long ARK takes to become playable.
+    reached: [Option<f64>; 3],
     /// What the game is showing, as last logged; a change is progress.
     shown: Option<Shown>,
     /// The last progress (a step done or a change in `shown`) and the engine tick then.
@@ -224,6 +249,9 @@ struct Run {
 #[derive(Clone, PartialEq)]
 struct Shown {
     world: usize,
+    /// The local controller's address; with `world` it says when to read the map name
+    /// again (a new world can land at the old one's address).
+    pc: usize,
     map: String,
     mode: Option<i32>,
     loading: bool,
@@ -329,7 +357,15 @@ pub fn install() {
         return;
     };
     let path = crate::exe_dir().join("ark-bench.txt");
-    let steps = match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| bench_script::parse(&t)) {
+    // `-arkbenchwatch`: no script, only the watching (what the game shows, freezes and
+    // where they went, reported failures), for the server a `-Join` client plays on;
+    // the script next to the exe is the client's.
+    let steps = if crate::has_switch("-arkbenchwatch") {
+        Ok(Vec::new())
+    } else {
+        std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| bench_script::parse(&t))
+    };
+    let steps = match steps {
         Ok(s) => s,
         Err(e) => {
             crate::log(&format!("bench: {}: {e}", path.display()));
@@ -393,6 +429,9 @@ pub fn install() {
                     .map(|a| std::mem::transmute::<usize, RespawnAtPoint>(a)),
                 create_player: at(SYM_CREATE_PLAYER)
                     .map(|a| std::mem::transmute::<usize, CreateNewPlayer>(a)),
+                find_function: at(SYM_FIND_FUNCTION).map(|a| std::mem::transmute::<usize, FindFunction>(a)),
+                respawn_name: at(SYM_RESPAWN_NAME),
+                create_player_name: at(SYM_CREATE_PLAYER_NAME),
                 malloc: at("?Malloc@FMemory@@SAPEAX_KI@Z").map(|a| std::mem::transmute::<usize, Malloc>(a)),
                 net_mode: at("?GetNetMode@AActor@@QEBA?AW4ENetMode@@XZ").map(|a| std::mem::transmute::<usize, GetNetMode>(a)),
                 map_name: at("?GetMapName@UWorld@@QEBA?BVFString@@XZ").map(|a| std::mem::transmute::<usize, GetMapName>(a)),
@@ -409,7 +448,13 @@ pub fn install() {
         pending: None,
         sampler: None,
         spawn_pressed: None,
+        player_created: false,
+        load: None,
+        tick_at: None,
+        baseline: None,
         join_sent: None,
+        join_failures: 0,
+        reached: [None; 3],
         shown: None,
         progress: (Instant::now(), 0),
         ticks: 0,
@@ -646,6 +691,10 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
         ("headless", crate::headless::requested().to_string()),
         // `false` on a client that joined a server: it ran none of the server's game.
         ("hosting", (e.exe == Exe::Server || hosting()).to_string()),
+        // Seconds from launch to the main menu, into the game world, and into a body.
+        ("to_menu_s", r.reached[0].map_or("-".into(), |t| format!("{t:.1}"))),
+        ("to_world_s", r.reached[1].map_or("-".into(), |t| format!("{t:.1}"))),
+        ("to_body_s", r.reached[2].map_or("-".into(), |t| format!("{t:.1}"))),
         ("viewers", VIEWERS.lock().unwrap().len().to_string()),
         ("creatures", creature_locations(e).len().to_string()),
     ];
@@ -739,25 +788,25 @@ fn hosting() -> bool {
 
 /// A fresh save has no player data, and without it `PlayerCanRestart` refuses every
 /// spawn: confirm character creation first, as the creation screen does. A client that
-/// joined a server never sees the server's player data, so it confirms on the first
-/// press only.
-fn create_player_if_missing(e: &Engine, pc: *mut c_void, first: bool) {
-    let (Some(f), Some(create), Some(malloc)) = (fields(), e.create_player, e.malloc) else { return };
+/// joined a server never sees the server's player data, so it confirms once per
+/// connection (`done`). Returns whether it confirmed.
+fn create_player_if_missing(e: &Engine, pc: *mut c_void, done: bool) -> bool {
+    let (Some(f), Some(create), Some(malloc)) = (fields(), e.create_player, e.malloc) else { return false };
     let ps = unsafe { *((pc as *const u8).add(f.player_state) as *const *mut u8) };
-    if ps.is_null() || !unsafe { *(ps.add(f.my_player_data) as *const *const c_void) }.is_null() || (!first && !hosting()) {
-        return;
+    if ps.is_null() || !has_function(e, ps as *const c_void, e.create_player_name) || !unsafe { *(ps.add(f.my_player_data) as *const *const c_void) }.is_null() || (done && !hosting()) {
+        return false;
     }
     static NAME_AT: OnceLock<Option<usize>> = OnceLock::new();
     let Some(at) = *NAME_AT.get_or_init(|| {
         crate::symbols::field_offsets(&crate::pdb_path()?, &[("FPrimalPlayerCharacterConfigStructReplicated", "PlayerCharacterName")]).ok()?.first().copied()
     }) else {
         crate::log("bench: PlayerCharacterName not in the PDB");
-        return;
+        return false;
     };
     let name: Vec<u16> = "Bench\0".encode_utf16().collect();
     let data = unsafe { malloc(name.len() * 2, 0) } as *mut u16;
     if data.is_null() {
-        return;
+        return false;
     }
     unsafe { std::ptr::copy_nonoverlapping(name.as_ptr(), data, name.len()) };
     let mut cfg = CharacterConfig { bytes: [0; 512] };
@@ -767,14 +816,38 @@ fn create_player_if_missing(e: &Engine, pc: *mut c_void, first: bool) {
     cfg.bytes[at + 12..at + 16].copy_from_slice(&(name.len() as i32).to_le_bytes());
     crate::log("bench: no player data; confirming character creation as \"Bench\"");
     unsafe { create(ps as *mut c_void, &mut cfg) };
+    true
 }
 
-/// Runs every step that is due this tick; stops at the first that has to wait.
+/// Whether `obj`'s class has the RPC whose FName global is at `name`, so its stub
+/// won't hand `ProcessEvent` a null function.
+fn has_function(e: &Engine, obj: *const c_void, name: Option<usize>) -> bool {
+    let (Some(find), Some(name)) = (e.find_function, name) else { return false };
+    !unsafe { find(obj, *(name as *const u64)) }.is_null()
+}
+
+/// Seconds since the process started (its creation time, so DLL load and engine start
+/// count too).
+fn since_launch() -> f64 {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut created, mut a, mut b, mut c, mut now) = (z, z, z, z, z);
+    unsafe {
+        GetProcessTimes(GetCurrentProcess(), &mut created, &mut a, &mut b, &mut c);
+        GetSystemTimeAsFileTime(&mut now);
+    }
+    let v = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
+    v(now).saturating_sub(v(created)) as f64 / 1e7
+}
+
 /// What the game shows now. The map name is only read when the world changes.
 fn observe(e: &Engine, before: Option<&Shown>) -> Shown {
     let world = unsafe { *(e.world as *const *mut c_void) } as usize;
+    let pc = if e.exe == Exe::Client { any_controller(e) } else { None };
     let map = match (before, e.map_name) {
-        (Some(b), _) if b.world == world => b.map.clone(),
+        (Some(b), _) if b.world == world && b.pc == pc.map_or(0, |p| p as usize) => b.map.clone(),
         (_, Some(f)) if world != 0 => {
             let mut ret = FString { data: std::ptr::null_mut(), num: 0, max: 0 };
             unsafe { f(world as *mut c_void, &mut ret) };
@@ -786,9 +859,9 @@ fn observe(e: &Engine, before: Option<&Shown>) -> Shown {
         }
         _ => String::new(),
     };
-    let pc = if e.exe == Exe::Client { any_controller(e) } else { None };
     Shown {
         world,
+        pc: pc.map_or(0, |p| p as usize),
         map,
         mode: pc.and_then(|pc| e.net_mode.map(|f| unsafe { f(pc) })),
         loading: unsafe { *(e.async_loading as *const bool) },
@@ -809,30 +882,112 @@ fn fail(e: &Engine, r: &mut Run, why: &str) {
     unsafe { (e.exit)(false) };
 }
 
+/// Logs a freeze of the game thread (no engine tick for 2 s or more: a blocking load,
+/// a join handshake, a hitch) with where it spent that time. Outside recordings only,
+/// where copying the samples once a second costs nothing that is measured.
+fn frozen_check(r: &mut Run) {
+    let now = Instant::now();
+    let gap = r.tick_at.map(|t| now - t);
+    r.tick_at = Some(now);
+    let Some((s, _)) = &r.sampler else { return };
+    if let Some(gap) = gap.filter(|g| g.as_secs_f64() >= 2.0) {
+        let t = since_launch();
+        let place = match (&r.baseline, &r.recording) {
+            (Some((_, then)), None) => s.counts().first().map(|c| stuck_in(&c.since(then))).unwrap_or_default(),
+            _ => String::new(),
+        };
+        crate::log(&format!("bench: the game froze for {:.1} s (until {t:.1} s after launch){place}", gap.as_secs_f64()));
+    }
+    if r.recording.is_none() && r.baseline.as_ref().is_none_or(|(at, _)| at.elapsed().as_secs() >= 1) {
+        r.baseline = s.counts().into_iter().next().map(|c| (now, c));
+    } else if r.recording.is_some() {
+        r.baseline = None;
+    }
+}
+
+/// Where a stretch of game-thread samples went: the path the time took from the root
+/// while one callee held most of it, then the functions that held the most samples
+/// themselves.
+fn stuck_in(c: &Counts) -> String {
+    if c.samples == 0 {
+        return String::new();
+    }
+    let called: std::collections::HashSet<u32> = c.calls.keys().map(|k| k.1).collect();
+    let Some((mut f, _)) = c.inclusive.iter().filter(|(f, _)| !called.contains(f)).max_by_key(|(_, n)| **n).map(|(f, n)| (*f, *n)) else {
+        return String::new();
+    };
+    let mut path = vec![f];
+    while let Some((&(_, next), &n)) = c.calls.iter().filter(|((a, b), _)| *a == f && !path.contains(b)).max_by_key(|(_, n)| **n) {
+        if n * 2 < c.samples {
+            break;
+        }
+        path.push(next);
+        f = next;
+    }
+    let shown: Vec<String> = path.iter().rev().take(4).rev().map(|f| function_name(*f)).collect();
+    let mut own: Vec<(u32, u64)> = c.exclusive.iter().map(|(k, v)| (*k, *v)).collect();
+    own.sort_by(|a, b| b.1.cmp(&a.1));
+    let own: Vec<String> = own.iter().take(3).map(|(f, n)| format!("{} {:.0}%", function_name(*f), *n as f64 * 100.0 / c.samples as f64)).collect();
+    format!(", in {}; busiest: {}", shown.join(" > "), own.join(", "))
+}
+
 /// A step that only passes time; it can't stall.
 fn timed(s: &Step) -> bool {
     matches!(s, Step::Wait(_) | Step::Begin(_) | Step::End | Step::Quit)
 }
 
+/// Runs every step that is due this tick; stops at the first that has to wait.
 fn step(e: &Engine, r: &mut Run) {
     if r.sampler.is_none() {
         r.sampler = start_sampler();
     }
     r.ticks += 1;
+    frozen_check(r);
     let now = observe(e, r.shown.as_ref());
+    match (&mut r.load, now.loading) {
+        (None, true) => {
+            let t = since_launch();
+            crate::log(&format!("bench: loading starts ({t:.1} s after launch)"));
+            r.load = Some((t, None));
+        }
+        (Some((_, quiet)), true) => *quiet = None,
+        (Some((_, quiet @ None)), false) => *quiet = Some(Instant::now()),
+        (Some((began, Some(q))), false) if q.elapsed().as_secs_f64() >= 1.0 => {
+            let t = since_launch() - q.elapsed().as_secs_f64();
+            crate::log(&format!("bench: loading done after {:.1} s ({t:.1} s after launch)", t - *began));
+            r.load = None;
+        }
+        _ => {}
+    }
     if r.shown.as_ref() != Some(&now) {
         // Loading flickers within a load; the rest is what a step waits on.
+        let t = since_launch();
         if r.shown.as_ref().is_none_or(|b| Shown { loading: now.loading, ..b.clone() } != now) {
-            crate::log(&format!("bench: the game shows {now}"));
+            crate::log(&format!("bench: the game shows {now} ({t:.1} s after launch)"));
+        }
+        let in_game = matches!(now.mode, Some(2) | Some(3));
+        for (i, hit) in [now.controller && !now.loading, in_game && !now.loading, now.pawn].into_iter().enumerate() {
+            if hit && r.reached[i].is_none() {
+                r.reached[i] = Some(t);
+            }
         }
         r.shown = Some(now);
         r.progress = (Instant::now(), r.ticks);
     }
     if r.next < r.steps.len() {
         if let Some(why) = FAILURE.lock().unwrap().take() {
-            let at = redact(&format!("{:?}", r.steps[r.next]));
-            fail(e, r, &format!("the game reports {why} (at step {}: {at})", r.next + 1));
-            return;
+            // A join may fail before Steam has handed the client its login ticket
+            // (fetched in the background at startup); `join` tries again after each
+            // reported failure, three times in all.
+            if matches!(r.steps[r.next], Step::Join(_)) && r.join_failures < 2 {
+                r.join_failures += 1;
+                r.join_sent = None;
+                crate::log(&format!("bench: join attempt {} failed; trying again", r.join_failures));
+            } else {
+                let at = redact(&format!("{:?}", r.steps[r.next]));
+                fail(e, r, &format!("the game reports {why} (at step {}: {at})", r.next + 1));
+                return;
+            }
         }
     }
     while let Some(s) = r.steps.get(r.next).cloned() {
@@ -851,8 +1006,10 @@ fn step(e: &Engine, r: &mut Run) {
                 Step::Spawn => match (pc, e.respawn) {
                     (Some(pc), _) if pawn(pc) => true,
                     (Some(pc), Some(respawn)) => {
-                        if r.spawn_pressed.is_none_or(|t| t.elapsed().as_secs() >= 10) {
-                            create_player_if_missing(e, pc, r.spawn_pressed.is_none());
+                        if !has_function(e, pc, e.respawn_name) {
+                            // Not the game's player controller yet; the next tick looks again.
+                        } else if r.spawn_pressed.is_none_or(|t| t.elapsed().as_secs() >= 10) {
+                            r.player_created |= create_player_if_missing(e, pc, r.player_created);
                             crate::log("bench: no character; pressing Spawn (default character, region 0)");
                             unsafe { respawn(pc, -1, 0) };
                             r.spawn_pressed = Some(Instant::now());
@@ -878,6 +1035,7 @@ fn step(e: &Engine, r: &mut Run) {
                             let out = console(e, menu, &format!("open {address}"));
                             crate::log(&format!("bench: open -> {}", if out.is_empty() { "(no output)" } else { &out }));
                             r.join_sent = Some(Instant::now());
+                            r.player_created = false;
                         }
                         false
                     }

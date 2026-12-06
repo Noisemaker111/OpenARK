@@ -13,6 +13,7 @@ use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
 
 mod bench;
+mod call_sites;
 mod bench_script;
 mod cpufix;
 #[allow(dead_code, non_snake_case)]
@@ -21,6 +22,7 @@ mod game {
 }
 mod headless;
 mod hooks;
+mod loadfix;
 mod rhi_init;
 mod rhi_table;
 mod sampler;
@@ -221,6 +223,9 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
         }
         if in_shootergame() {
             cpufix::install();
+        }
+        if exe().is_some() {
+            loadfix::install();
         }
         if bench::requested() {
             bench::install();

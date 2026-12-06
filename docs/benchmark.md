@@ -31,7 +31,7 @@ render-thread changes show cleanly; its `cpu_fps` is the frame rate the CPU allo
 need a real D3D11 or Vulkan run.
 
 `-Join` measures the client as a player on a server runs it: `run.ps1` first starts a
-dedicated server from the same install (random name, idle priority; no join password, since the client's `open` passes none, and not bound to 127.0.0.1, since then it can't reach Steam to check the client's login), waits until its RCON answers, then starts the client with no
+dedicated server from the same install (random name, idle priority; no join password, since the client's `open` passes none, and `-UseOldAuthenticaionTiming`, the exe's own spelling, since `open` sends no Steam login ticket either and the server otherwise refuses with "Invalid authentication token"), waits until its RCON answers, then starts the client with no
 map (the client reads no server address from its command line, so it starts in the
 main menu) and puts `join 127.0.0.1:7777` and `cmd EnableCheats ...` before
 the script, so the client joins and the script's cheats run on that server as admin. A hosting client also runs the

@@ -140,7 +140,9 @@ fn guard_worldless_draw(s: &crate::symbols::Symbols, base: usize) {
     let draw = base + draw as usize;
     DRAW.get_or_init(|| unsafe { (std::mem::transmute::<usize, Draw>(draw), std::mem::transmute::<usize, GetWorld>(base + get_world as usize)) });
     let mut patched = 0;
-    for (name, rva) in s.iter().filter(|(n, _)| n.starts_with("??_7") && n.contains("ViewportClient@@")) {
+    for (name, rva) in s.iter().filter(|(n, _)| {
+        n.starts_with("??_7UGameViewportClient@@") || n.starts_with("??_7UShooterGameViewportClient@@")
+    }) {
         let vt = base + rva as usize;
         for i in 0..400 {
             let entry = (vt + i * 8) as *mut usize;
