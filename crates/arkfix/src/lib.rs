@@ -31,6 +31,7 @@ const BIT_DIRECT_TICK: u64 = 1 << 5;
 const BIT_FAST_STARTFRAME: u64 = 1 << 6;
 const BIT_STASIS_TIMERS: u64 = 1 << 7;
 const BIT_FAST_GETTID: u64 = 1 << 8;
+const BIT_CACHED_PREREQS: u64 = 1 << 9;
 
 #[inline]
 fn active(bit: u64) -> bool {
@@ -574,6 +575,9 @@ static QUEUE_ALL_TICKS_ORIG: AtomicUsize = AtomicUsize::new(0);
 static RUN_TICK_GROUP_ORIG: AtomicUsize = AtomicUsize::new(0);
 static END_FRAME_ORIG: AtomicUsize = AtomicUsize::new(0);
 static REMOVE_TICK_FN_ORIG: AtomicUsize = AtomicUsize::new(0);
+static ADD_TICK_FN_ORIG: AtomicUsize = AtomicUsize::new(0);
+static ADD_PREREQ_ORIG: AtomicUsize = AtomicUsize::new(0);
+static PREREQS_DIRTY: AtomicBool = AtomicBool::new(true);
 
 #[repr(C)]
 struct TickFunction {
@@ -687,10 +691,12 @@ struct DirectTickState {
     frame: u64,
     in_frame: bool,
     depended_on: FastPtrSet,
+    depended_ll_sig: usize,
     removed: Vec<usize>,
     groups: [Vec<DirectTick>; 6],
     fast_scratch: Vec<*mut TickFunction>,
-    fallback_scratch: Vec<*mut TickFunction>,
+    scan_scratch: Vec<*mut TickFunction>,
+    fallback_scratch: Vec<(*mut TickFunction, usize)>,
 }
 
 impl DirectTickState {
@@ -699,9 +705,11 @@ impl DirectTickState {
             frame: u64::MAX,
             in_frame: false,
             depended_on: FastPtrSet::new(1024),
+            depended_ll_sig: 0,
             removed: Vec::with_capacity(32),
             groups: Default::default(),
             fast_scratch: Vec::with_capacity(2048),
+            scan_scratch: Vec::with_capacity(4096),
             fallback_scratch: Vec::with_capacity(256),
         }
     }
@@ -711,9 +719,25 @@ thread_local! {
     static DIRECT_STATE: RefCell<DirectTickState> = RefCell::new(DirectTickState::new());
 }
 
-/// Fast bit-scan iteration over a `TSet<FTickFunction*>` at `tset_addr`.
 #[inline]
-unsafe fn for_each_tset_ptr(tset_addr: usize, mut f: impl FnMut(*mut TickFunction)) {
+unsafe fn prefetch_t0(p: *const u8) {
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        core::arch::x86_64::_mm_prefetch(p as *const i8, core::arch::x86_64::_MM_HINT_T0);
+    }
+}
+
+#[inline]
+unsafe fn tset_is_empty(tset_addr: usize) -> bool {
+    let data = unsafe { *(tset_addr as *const *const usize) };
+    let arr_num = unsafe { *((tset_addr + 8) as *const i32) };
+    let num_bits = unsafe { *((tset_addr + 0x28) as *const i32) };
+    data.is_null() || arr_num <= 0 || num_bits <= 0
+}
+
+/// Fast bit-scan collection of a `TSet<FTickFunction*>` at `tset_addr` into `out`.
+#[inline]
+unsafe fn collect_tset_ptrs(tset_addr: usize, out: &mut Vec<*mut TickFunction>) {
     let data = unsafe { *(tset_addr as *const *const usize) };
     let arr_num = unsafe { *((tset_addr + 8) as *const i32) };
     let num_bits = unsafe { *((tset_addr + 0x28) as *const i32) };
@@ -735,8 +759,97 @@ unsafe fn for_each_tset_ptr(tset_addr: usize, mut f: impl FnMut(*mut TickFunctio
                 // Each TSetElement<FTickFunction*> is 16 bytes (2 usizes), pointer at +0.
                 let ptr = unsafe { *data.add(idx * 2) } as *mut TickFunction;
                 if !ptr.is_null() {
-                    f(ptr);
+                    out.push(ptr);
                 }
+            }
+        }
+    }
+}
+
+#[inline]
+unsafe fn level_list_sig(ll_data: *const usize, ll_num: i32) -> usize {
+    let mut sig = (ll_num as usize).wrapping_mul(0x9e3779b97f4a7c15);
+    if !ll_data.is_null() && ll_num > 0 {
+        for li in 0..(ll_num as usize) {
+            sig ^= unsafe { *ll_data.add(li) }.rotate_left((li & 63) as u32);
+        }
+    }
+    sig
+}
+
+fn rebuild_depended_on(st: &mut DirectTickState, ll_data: *const usize, ll_num: i32, sig: usize) {
+    st.depended_on.clear();
+    if !ll_data.is_null() && ll_num > 0 {
+        for li in 0..(ll_num as usize) {
+            let lvl = unsafe { *ll_data.add(li) };
+            if lvl == 0 || unsafe { tset_is_empty(lvl + 0x08) } {
+                continue;
+            }
+            st.scan_scratch.clear();
+            unsafe { collect_tset_ptrs(lvl + 0x08, &mut st.scan_scratch) };
+            let n = st.scan_scratch.len();
+            for i in 0..n {
+                if i + 8 < n {
+                    unsafe { prefetch_t0(st.scan_scratch[i + 8] as *const u8) };
+                }
+                let tf = st.scan_scratch[i];
+                unsafe {
+                    let pnum = (*tf).prereq_num;
+                    let pdata = (*tf).prereq_data;
+                    if pnum > 0 && !pdata.is_null() {
+                        for pi in 0..(pnum as usize) {
+                            let target = *(pdata.add(pi * 16 + 8) as *const usize);
+                            if target != 0 {
+                                st.depended_on.insert(target);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    st.depended_ll_sig = sig;
+    PREREQS_DIRTY.store(false, Ordering::Relaxed);
+}
+
+#[inline]
+fn partition_level(st: &mut DirectTickState, level: usize, frame: u64, delta: f32, tick_type: i32, fallback: &mut Vec<(*mut TickFunction, usize)>) {
+    if unsafe { tset_is_empty(level + 0x08) } {
+        return;
+    }
+    st.scan_scratch.clear();
+    unsafe { collect_tset_ptrs(level + 0x08, &mut st.scan_scratch) };
+    let n = st.scan_scratch.len();
+    for i in 0..n {
+        if i + 8 < n {
+            unsafe { prefetch_t0(st.scan_scratch[i + 8] as *const u8) };
+        }
+        let tf = st.scan_scratch[i];
+        unsafe {
+            if (*tf).visited_frame as u64 == frame {
+                continue;
+            }
+            if ((*tf).flags_0a & 1) == 0 {
+                (*tf).visited_frame = frame as i32;
+                continue;
+            }
+            let parent = (*tf).enable_parent;
+            if !parent.is_null() && ((*parent).flags_0a & 1) == 0 {
+                (*tf).visited_frame = frame as i32;
+                continue;
+            }
+            let tg = (*tf).tick_group;
+            let can_direct = ((*tf).flags_09 & 0x10) == 0 // !bRunOnAnyThread
+                && (*tf).prereq_num <= 0
+                && matches!(tg, 0 | 2 | 4 | 5)
+                && !st.depended_on.contains(tf as usize);
+            if can_direct {
+                (*tf).visited_frame = frame as i32;
+                (*tf).queued_frame = frame as i32;
+                (*tf).actual_tick_group = tg;
+                st.groups[tg as usize].push(DirectTick { func: tf, delta, tick_type });
+            } else {
+                fallback.push((tf, level + 0x1e8));
             }
         }
     }
@@ -744,7 +857,7 @@ unsafe fn for_each_tset_ptr(tset_addr: usize, mut f: impl FnMut(*mut TickFunctio
 
 /// Replaces FTickTaskManager::StartFrame's two `TSet<FTickFunction*>` deep copies
 /// (FastPathTickFunctions +0x58 and FastPathTickAfterFunctions +0xa8, 240 malloc+copy+free/s)
-/// with a reused thread-local Vec + fast bit-scan iteration.
+/// with a reused thread-local Vec, single TLS borrow, empty-level skipping, and prefetching.
 extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) {
     let original: extern "C" fn(usize, usize, f32, i32) =
         unsafe { std::mem::transmute(START_FRAME_ORIG.load(Ordering::Relaxed)) };
@@ -771,12 +884,6 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
         return;
     }
     let frame = gframe_counter();
-    DIRECT_STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        st.in_frame = true;
-        st.removed.clear();
-    });
-    REMOVED_COUNT.store(0, Ordering::Relaxed);
     for li in 0..(ll_num as usize) {
         let lvl = unsafe { *ll_data.add(li) };
         unsafe {
@@ -787,25 +894,75 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
             *((lvl + 0x1f8) as *mut u8) = 1;
         }
     }
-    for li in 0..(ll_num as usize) {
-        let lvl = unsafe { *ll_data.add(li) };
-        queue_all_ticks(lvl);
+    if active(BIT_DIRECT_TICK) {
+        let queue_one: extern "C" fn(*mut TickFunction, usize) = unsafe { std::mem::transmute(QUEUE_TICK_FN_ADDR) };
+        let sig = unsafe { level_list_sig(ll_data, ll_num) };
+        let use_cached = active(BIT_CACHED_PREREQS);
+        let fallback = DIRECT_STATE.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.frame = frame;
+            st.in_frame = true;
+            st.removed.clear();
+            REMOVED_COUNT.store(0, Ordering::Relaxed);
+            for g in &mut st.groups {
+                g.clear();
+            }
+            if !use_cached || PREREQS_DIRTY.load(Ordering::Relaxed) || sig != st.depended_ll_sig {
+                rebuild_depended_on(&mut st, ll_data, ll_num, sig);
+            }
+            let mut fb = std::mem::take(&mut st.fallback_scratch);
+            fb.clear();
+            for li in 0..(ll_num as usize) {
+                let lvl = unsafe { *ll_data.add(li) };
+                if lvl != 0 {
+                    partition_level(&mut st, lvl, frame, delta, tick_type, &mut fb);
+                }
+            }
+            fb
+        });
+        for &(tf, ctx_ptr) in &fallback {
+            queue_one(tf, ctx_ptr);
+        }
+        DIRECT_STATE.with(|cell| {
+            cell.borrow_mut().fallback_scratch = fallback;
+        });
+    } else {
+        DIRECT_STATE.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.in_frame = true;
+            st.removed.clear();
+        });
+        REMOVED_COUNT.store(0, Ordering::Relaxed);
+        let orig_queue: extern "C" fn(usize) = unsafe { std::mem::transmute(QUEUE_ALL_TICKS_ORIG.load(Ordering::Relaxed)) };
+        for li in 0..(ll_num as usize) {
+            let lvl = unsafe { *ll_data.add(li) };
+            orig_queue(lvl);
+        }
     }
-    // Execute FastPathTickFunctions (+0x58) and FastPathTickAfterFunctions (+0xa8) per level
-    // without allocating/cloning a TSet twice per tick.
+    // Execute FastPathTickFunctions (+0x58) and FastPathTickAfterFunctions (+0xa8) per level,
+    // skipping empty streaming sublevels before borrowing TLS and prefetching ahead.
     for li in 0..(ll_num as usize) {
         let lvl = unsafe { *ll_data.add(li) };
+        if lvl == 0 {
+            continue;
+        }
         for set_off in [0x58usize, 0xa8usize] {
+            if unsafe { tset_is_empty(lvl + set_off) } {
+                continue;
+            }
             let batch = DIRECT_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 let mut v = std::mem::take(&mut st.fast_scratch);
                 v.clear();
-                unsafe {
-                    for_each_tset_ptr(lvl + set_off, |tf| v.push(tf));
-                }
+                unsafe { collect_tset_ptrs(lvl + set_off, &mut v) };
                 v
             });
-            for &tf in &batch {
+            let n = batch.len();
+            for i in 0..n {
+                if i + 8 < n {
+                    unsafe { prefetch_t0(batch[i + 8] as *const u8) };
+                }
+                let tf = batch[i];
                 if REMOVED_COUNT.load(Ordering::Relaxed) != 0
                     && DIRECT_STATE.with(|cell| cell.borrow().removed.contains(&(tf as usize)))
                 {
@@ -850,81 +1007,31 @@ extern "C" fn queue_all_ticks(level: usize) {
     let context_ptr = level + 0x1e8;
     let delta = unsafe { *(context_ptr as *const f32) };
     let tick_type = unsafe { *((context_ptr + 4) as *const i32) };
+    let use_cached = active(BIT_CACHED_PREREQS);
 
     DIRECT_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.frame != frame {
             st.frame = frame;
             st.in_frame = true;
-            st.depended_on.clear();
             st.removed.clear();
             REMOVED_COUNT.store(0, Ordering::Relaxed);
             for g in &mut st.groups {
                 g.clear();
             }
-            // Scan all levels in FTickTaskManager::LevelList once per frame to collect
-            // every FTickFunction* referenced as a prerequisite anywhere.
             let ll_data = unsafe { *((TICK_MANAGER_ADDR + 0x18) as *const *const usize) };
             let ll_num = unsafe { *((TICK_MANAGER_ADDR + 0x20) as *const i32) };
-            if !ll_data.is_null() && ll_num > 0 {
-                for li in 0..(ll_num as usize) {
-                    let lvl = unsafe { *ll_data.add(li) };
-                    if lvl == 0 {
-                        continue;
-                    }
-                    unsafe {
-                        for_each_tset_ptr(lvl + 0x08, |tf| {
-                            let pnum = (*tf).prereq_num;
-                            let pdata = (*tf).prereq_data;
-                            if pnum > 0 && !pdata.is_null() {
-                                for pi in 0..(pnum as usize) {
-                                    let target = *(pdata.add(pi * 16 + 8) as *const usize);
-                                    if target != 0 {
-                                        st.depended_on.insert(target);
-                                    }
-                                }
-                            }
-                        });
-                    }
-                }
+            let sig = unsafe { level_list_sig(ll_data, ll_num) };
+            if !use_cached || PREREQS_DIRTY.load(Ordering::Relaxed) || sig != st.depended_ll_sig {
+                rebuild_depended_on(&mut st, ll_data, ll_num, sig);
             }
         }
-
-        // Partition this level's AllEnabledTickFunctions: direct game-thread vs FTaskGraph.
         let mut fallback = std::mem::take(&mut st.fallback_scratch);
         fallback.clear();
-        unsafe {
-            for_each_tset_ptr(level + 0x08, |tf| {
-                if (*tf).visited_frame as u64 == frame {
-                    return;
-                }
-                if ((*tf).flags_0a & 1) == 0 {
-                    (*tf).visited_frame = frame as i32;
-                    return;
-                }
-                let parent = (*tf).enable_parent;
-                if !parent.is_null() && ((*parent).flags_0a & 1) == 0 {
-                    (*tf).visited_frame = frame as i32;
-                    return;
-                }
-                let tg = (*tf).tick_group;
-                let can_direct = ((*tf).flags_09 & 0x10) == 0 // !bRunOnAnyThread
-                    && (*tf).prereq_num <= 0
-                    && matches!(tg, 0 | 2 | 4 | 5)
-                    && !st.depended_on.contains(tf as usize);
-                if can_direct {
-                    (*tf).visited_frame = frame as i32;
-                    (*tf).queued_frame = frame as i32;
-                    (*tf).actual_tick_group = tg;
-                    st.groups[tg as usize].push(DirectTick { func: tf, delta, tick_type });
-                } else {
-                    fallback.push(tf);
-                }
-            });
-        }
+        partition_level(&mut st, level, frame, delta, tick_type, &mut fallback);
         drop(st);
-        for &tf in &fallback {
-            queue_one(tf, context_ptr);
+        for &(tf, ctx_ptr) in &fallback {
+            queue_one(tf, ctx_ptr);
         }
         cell.borrow_mut().fallback_scratch = fallback;
     });
@@ -937,7 +1044,12 @@ extern "C" fn run_tick_group(mgr: usize, group: i32, block: u8) {
             let mut st = cell.borrow_mut();
             std::mem::take(&mut st.groups[group as usize])
         });
-        for item in &batch {
+        let n = batch.len();
+        for i in 0..n {
+            if i + 8 < n {
+                unsafe { prefetch_t0(batch[i + 8].func as *const u8) };
+            }
+            let item = &batch[i];
             if REMOVED_COUNT.load(Ordering::Relaxed) != 0
                 && DIRECT_STATE.with(|cell| cell.borrow().removed.contains(&(item.func as usize)))
             {
@@ -992,6 +1104,9 @@ extern "C" fn end_frame(mgr: usize) {
 
 extern "C" fn remove_tick_function(level: usize, tf: usize) {
     let original: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(REMOVE_TICK_FN_ORIG.load(Ordering::Relaxed)) };
+    if tf != 0 && unsafe { (*(tf as *const TickFunction)).prereq_num > 0 } {
+        PREREQS_DIRTY.store(true, Ordering::Relaxed);
+    }
     DIRECT_STATE.with(|cell| {
         if let Ok(mut st) = cell.try_borrow_mut() {
             if st.in_frame {
@@ -1001,6 +1116,20 @@ extern "C" fn remove_tick_function(level: usize, tf: usize) {
         }
     });
     original(level, tf);
+}
+
+extern "C" fn add_tick_function(level: usize, tf: usize) {
+    let original: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(ADD_TICK_FN_ORIG.load(Ordering::Relaxed)) };
+    if tf != 0 && unsafe { (*(tf as *const TickFunction)).prereq_num > 0 } {
+        PREREQS_DIRTY.store(true, Ordering::Relaxed);
+    }
+    original(level, tf);
+}
+
+extern "C" fn add_prerequisite(this: usize, target_obj: usize, target_tf: usize) {
+    let original: extern "C" fn(usize, usize, usize) = unsafe { std::mem::transmute(ADD_PREREQ_ORIG.load(Ordering::Relaxed)) };
+    PREREQS_DIRTY.store(true, Ordering::Relaxed);
+    original(this, target_obj, target_tf);
 }
 
 // ---------------------------------------------------------------------------
@@ -1277,7 +1406,7 @@ struct Fix {
     original: &'static AtomicUsize,
 }
 
-fn fixes() -> [Fix; 11] {
+fn fixes() -> [Fix; 13] {
     [
         Fix {
             name: "NumberOfCores reads the CPU topology once instead of every tick",
@@ -1341,6 +1470,20 @@ fn fixes() -> [Fix; 11] {
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56]),
             replacement: remove_tick_function as *const () as usize,
             original: &REMOVE_TICK_FN_ORIG,
+        },
+        Fix {
+            name: "FTickTaskLevel::AddTickFunction marks prerequisite index dirty only when needed",
+            addr: 0x2960c80,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50]),
+            replacement: add_tick_function as *const () as usize,
+            original: &ADD_TICK_FN_ORIG,
+        },
+        Fix {
+            name: "FTickFunction::AddPrerequisite marks prerequisite index dirty",
+            addr: 0x2919df0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: add_prerequisite as *const () as usize,
+            original: &ADD_PREREQ_ORIG,
         },
         Fix {
             name: "FTimerManager::InternalSetTimerForNextTick parks stasised actors' next-tick busy loops",
