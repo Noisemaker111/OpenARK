@@ -3,7 +3,8 @@
 //   <map>.ctl    read every second:  "tickrate N" sets the busy tick rate live (the server's own
 //                NetServerMaxTickRate);  "idle 0|1"  sets the server's own empty-server
 //                switch (-nitradotest2) live;  "fixes 0|1" turns libarkfix's fixes off/on;
-//                "player x y z" lines are fake players.
+//                "player x y z" lines are fake players;  "stats 1" writes <map>.stats (off
+//                otherwise, so a cluster that isn't being benched doesn't grow the files).
 //   <map>.stats  one line appended every second:
 //                unix_time frames work_mean_us work_p99_us work_max_us gap_mean_us players idle tickrate cpu_mean_us
 //                (work = wall time of one world tick; cpu = game-thread CPU time; gap = start to start)
@@ -50,6 +51,7 @@ static double work[MAX_TICKS], gap_sum, cpu_sum;
 static int nwork;
 static void *last_world;
 static int want_tickrate, own_tickrate;  // want 0 = the server's own
+static int want_stats;
 
 static double now(void) {
     struct timespec t;
@@ -67,6 +69,7 @@ static void read_ctl(void) {
     struct stat st;
     if (stat(ctl_path, &st) != 0) {
         nplayers = 0;
+        want_stats = 0;
         return;
     }
     if (st.st_mtim.tv_sec == ctl_mtime.tv_sec && st.st_mtim.tv_nsec == ctl_mtime.tv_nsec) return;
@@ -76,12 +79,14 @@ static void read_ctl(void) {
     char line[256];
     int n = 0;
     want_tickrate = 0;
+    want_stats = 0;
     while (fgets(line, sizeof line, f)) {
         FVector v;
         int idle;
         if (n < MAX_PLAYERS && sscanf(line, "player %f %f %f", &v.x, &v.y, &v.z) == 3) players[n++] = v;
         else if (sscanf(line, "idle %d", &idle) == 1) *(volatile uint8_t *)IDLE_FLAG = idle ? 1 : 0;
         else if (sscanf(line, "tickrate %d", &idle) == 1) want_tickrate = idle;
+        else if (sscanf(line, "stats %d", &idle) == 1) want_stats = idle;
         else if (sscanf(line, "fixes %d", &idle) == 1) {
             // libarkfix's switch: off runs every fixed function's original.
             atomic_bool *on = dlsym(RTLD_DEFAULT, "arkfix_enabled");
@@ -114,7 +119,7 @@ static int cmp(const void *a, const void *b) {
 }
 
 static void write_stats(void) {
-    if (nwork == 0) return;
+    if (nwork == 0 || !want_stats) return;
     double sum = 0;
     for (int i = 0; i < nwork; i++) sum += work[i];
     qsort(work, nwork, sizeof work[0], cmp);

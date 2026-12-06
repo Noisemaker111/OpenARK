@@ -3,17 +3,16 @@
 # files): its stack each time it gives up the CPU, by count, under N fake players.
 #   bash tools/bench/offcpu.sh [players] [seconds] [map]   default 30, 10 s, TheIsland
 set -euo pipefail
+. "$(dirname "$0")/lib.sh"
 N="${1:-30}"; SECS="${2:-10}"; M="${3:-TheIsland}"
 SYM=/srv/ark/ShooterGameServer.map
-D=/srv/ark/bench
-pid=$(systemctl show -p MainPID --value "ark-map@$M")
-declare -A SCALE=([TheIsland]=8000 [Ragnarok]=13100 [Aberration_P]=8000 [Extinction]=6850 [Genesis]=10500 [Gen2]=14500)
-{ echo "idle 0"; awk -v n="$N" -v s="${SCALE[$M]:-8000}" 'BEGIN { srand(7); for (i = 0; i < n; i++) printf "player %.0f %.0f 0\n", (20 + rand() * 60 - 50) * s, (20 + rand() * 60 - 50) * s }'; } | sudo -u ark tee "$D/$M.ctl" >/dev/null
-sleep 15
+pid=$(map_pid "$M")
+trap 'reset_ctl "$M"' EXIT
+set_ctl "$M" "idle 0" "$(spots "$M" "$N")"
+settle "$M" 15   # the world wakes around the players
 out=$(mktemp -d)
 sudo perf record -q -e sched:sched_switch --call-graph fp -t "$pid" -o "$out/p" -- sleep "$SECS" 2>/dev/null
 sudo perf script -i "$out/p" -F ip,sym,dso 2>/dev/null > "$out/s"
-echo "idle $(tr '\0' ' ' < /proc/$pid/cmdline | grep -c nitradotest2)" | sudo -u ark tee "$D/$M.ctl" >/dev/null
 python3 - "$SYM" "$out/s" <<'EOF'
 import bisect, collections, sys
 starts, ends, names = [], [], []

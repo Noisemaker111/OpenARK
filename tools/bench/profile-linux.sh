@@ -5,19 +5,17 @@
 #   bash tools/bench/profile-linux.sh [players] [seconds] [map]   default 30, 20 s, TheIsland
 # Prints self time (the function's own code) and inclusive time (it and what it calls).
 set -euo pipefail
+. "$(dirname "$0")/lib.sh"
 N="${1:-30}"; SECS="${2:-20}"; M="${3:-TheIsland}"
 SYM=/srv/ark/ShooterGameServer.map
-D=/srv/ark/bench
-pid=$(systemctl show -p MainPID --value "ark-map@$M")
+pid=$(map_pid "$M")
+trap 'reset_ctl "$M"' EXIT
 [ "$pid" != 0 ] || { echo "$M isn't running"; exit 1; }
-declare -A SCALE=([TheIsland]=8000 [Ragnarok]=13100 [Aberration_P]=8000 [Extinction]=6850 [Genesis]=10500 [Gen2]=14500)
-{ echo "idle 0"; awk -v n="$N" -v s="${SCALE[$M]:-8000}" 'BEGIN { srand(7); for (i = 0; i < n; i++) printf "player %.0f %.0f 0\n", (20 + rand() * 60 - 50) * s, (20 + rand() * 60 - 50) * s }'; } | sudo -u ark tee "$D/$M.ctl" >/dev/null
-sleep 20
+set_ctl "$M" "idle 0" "$(spots "$M" "$N")"
+settle "$M" 20   # the world wakes around the players
 out=$(mktemp -d)
 sudo perf record -q -F 1999 -g --call-graph fp -e cpu-clock -t "$pid" -o "$out/perf.data" -- sleep "$SECS" 2>/dev/null
 sudo perf script -i "$out/perf.data" -F ip 2>/dev/null > "$out/stacks.txt"
-idle=$(tr '\0' ' ' < /proc/$pid/cmdline | grep -c nitradotest2 || true)
-echo "idle $idle" | sudo -u ark tee "$D/$M.ctl" >/dev/null
 tail -n "$SECS" "$D/$M.stats" | awk -v n="$N" '{ f += $2; w += $3 * $2 } END { printf "%s fake players: %.1f ticks/s, %.1f ms work per tick\n", n, f / NR, w / f / 1000 }'
 python3 - "$SYM" "$out/stacks.txt" <<'EOF'
 import bisect, collections, sys
