@@ -32,6 +32,7 @@ const BIT_FAST_STARTFRAME: u64 = 1 << 6;
 const BIT_STASIS_TIMERS: u64 = 1 << 7;
 const BIT_FAST_GETTID: u64 = 1 << 8;
 const BIT_CACHED_PREREQS: u64 = 1 << 9;
+const BIT_POSTPHYSICS_DIRECT: u64 = 1 << 10;
 
 #[inline]
 fn active(bit: u64) -> bool {
@@ -693,7 +694,7 @@ struct DirectTickState {
     depended_on: FastPtrSet,
     depended_ll_sig: usize,
     removed: Vec<usize>,
-    groups: [Vec<DirectTick>; 6],
+    groups: [Vec<DirectTick>; 9],
     fast_scratch: Vec<*mut TickFunction>,
     scan_scratch: Vec<*mut TickFunction>,
     fallback_scratch: Vec<(*mut TickFunction, usize)>,
@@ -839,9 +840,11 @@ fn partition_level(st: &mut DirectTickState, level: usize, frame: u64, delta: f3
                 continue;
             }
             let tg = (*tf).tick_group;
+            let group_ok = matches!(tg, 0 | 2 | 4 | 5)
+                || (active(BIT_POSTPHYSICS_DIRECT) && matches!(tg, 6 | 7 | 8));
             let can_direct = ((*tf).flags_09 & 0x10) == 0 // !bRunOnAnyThread
                 && (*tf).prereq_num <= 0
-                && matches!(tg, 0 | 2 | 4 | 5)
+                && group_ok
                 && !st.depended_on.contains(tf as usize);
             if can_direct {
                 (*tf).visited_frame = frame as i32;
@@ -1039,7 +1042,7 @@ extern "C" fn queue_all_ticks(level: usize) {
 
 extern "C" fn run_tick_group(mgr: usize, group: i32, block: u8) {
     let original: extern "C" fn(usize, i32, u8) = unsafe { std::mem::transmute(RUN_TICK_GROUP_ORIG.load(Ordering::Relaxed)) };
-    if (0..6).contains(&group) {
+    if (0..9).contains(&group) {
         let mut batch = DIRECT_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             std::mem::take(&mut st.groups[group as usize])
