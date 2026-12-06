@@ -1,12 +1,21 @@
-# The cluster panel
+# Game Servers Hub & ARK Cluster Panel
 
-A website for running an ARK: Survival Evolved cluster on a Linux box, so the owner
-and friends can manage it from a phone: `crates/panel` (one Rust binary, the page built
-in).
+A unified website for running all of the owner's game servers on a Linux box, so the owner
+and friends can manage ARK and any other game from one phone-friendly interface: `crates/panel`
+(one Rust binary, the React SPA built in), backed by open-source **Pelican Panel + Wings**
+(running headless on localhost) for Docker-managed game servers.
 
-Live: https://ark.77-216-152-253.sslip.io (the owner's Contabo VPS, Ubuntu 24.04,
-user `ark`, home `/srv/ark`). The name is the VPS address through sslip.io, which needs no domain;
-pointing a real domain at the VPS and putting it in the Caddyfile replaces it.
+Live: https://gameservers.noisemakerjon.com (the owner's Contabo VPS, Ubuntu 24.04,
+user `ark`, home `/srv/ark`, Pelican engine in `/srv/pelican/`). Legacy bookmarks
+(`ark.gameservers.noisemakerjon.com`, `ark.77-216-152-253.sslip.io`) redirect straight to
+`https://gameservers.noisemakerjon.com/ark`.
+
+## Unified multi-game hub (`/`)
+
+The home screen lists every game server in one place:
+- **ARK: Survival Evolved Cluster** (`/ark`): native `systemd` + `libarkfix.so` (5× faster server tick, live rate hot-reload, 118-creature Obelisk rates/breeding simulator, 2.16× Windows `d3d11.dll` speedup pack, How to join guide).
+- **Any other game server** (`/server/<id>`): Minecraft (Paper, Vanilla, Fabric, Modrinth), Palworld, Valheim, Terraria, tModLoader, Factorio, Satisfactory, Enshrouded, Project Zomboid, V Rising, Core Keeper, plus 1-click import from the **400+ official Pelican Eggs** catalog. Powered under the hood by **Pelican Panel** (`127.0.0.1:8090`, internal API via `/srv/ark/pelican-api.json`) and **Pelican Wings** (`127.0.0.1:8444`, proxied over TLS on `:8443` by Caddy for direct browser WebSocket console streaming, plus SFTP on `:2022`).
+- Credits **Pelican Panel (AGPL-3.0)**, **Pelican Wings & Pterodactyl (MIT)**, **Pelican Eggs**, **Beacon**, and **Project Obelisk / Purlovia** directly on the hub page.
 
 ## One cluster, every map
 
@@ -87,6 +96,9 @@ Regenerate the PDB-verified ASE catalog (`settings.json`) and Obelisk creature d
 | `server/ShooterGame/Saved/<map>/` | Each map's world, players, tribes, and its own `Config/LinuxServer` ini files (`-ConfigsUseAltDir`). |
 | `cluster/` | What players carry between maps. |
 | `panel.json` | Every setting, the cluster id, password hashes (mode 600). The one source of truth. |
+| `pelican-api.json` | Local Pelican headless API credentials (mode 600, `http://127.0.0.1:8090`). |
+| `/srv/pelican/` | Headless Pelican Panel + MariaDB + Redis compose stack (`127.0.0.1:8090`, private). |
+| `/etc/pelican/config.yml` | Pelican Wings daemon config (`127.0.0.1:8444`, proxied at `:8443`, SFTP `:2022`). |
 | `maps/<map>/start.sh` | Generated from `panel.json` at each start; don't edit. |
 | `backups/`, `audit.log` | Backups; who did what. |
 | `bin/ark`, `src/`, `repo.git` | The command and website, the checkout it was built from, the repo `git push ark` lands in. |
@@ -100,8 +112,7 @@ ARK rewrites `GameUserSettings.ini` as a map starts and keeps only keys it alrea
 knows, so the shared `[ServerSettings]` values and the mod list travel on the map's URL;
 `Game.ini` holds the Game.ini settings and `[ModInstaller]`.
 
-Firewall (ufw): 80 and 443 TCP for the website, 7777–7816 and 27015–27034 UDP for up to
-20 maps. RCON stays closed to the internet; only the panel on the box uses it.
+Firewall (ufw): 80 and 443 TCP for the website, 8443 TCP for Wings console WebSockets, 2022 TCP for Wings SFTP, 7777–7816 and 27015–27034 UDP for up to 20 ARK maps, plus allocated ports for other games (25565–25575 TCP/UDP Minecraft, 8211 UDP Palworld, 2456–2458 UDP Valheim, 34197 UDP Factorio, 7770–7772 TCP/UDP Terraria, 15777 UDP Satisfactory, 16261–16262 UDP Project Zomboid). RCON and Pelican's internal HTTP port (`8090`) stay closed to the internet.
 
 ## The ark command
 
