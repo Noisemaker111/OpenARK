@@ -56,7 +56,52 @@ pub fn install() {
     }
     unsafe { je.cast::<[u8; 2]>().write([0x90, 0x90]) };
     crate::hooks::install(d, c);
+    guard_worldless_draw(s, base);
     crate::log("headless: RHIInit now creates the null renderer; GPU untouched");
+}
+
+type Draw = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void);
+type GetWorld = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
+static DRAW: std::sync::OnceLock<(Draw, GetWorld)> = std::sync::OnceLock::new();
+
+/// On the null renderer `UShooterGameInstance::StartGameInstance` redraws the viewport
+/// before any world exists, and `UGameViewportClient::Draw` reads the world's scene
+/// without checking (crash at Draw+0x4c2, 2026-12-06). A frame with no world has nothing
+/// to draw, so it is skipped. The engine calls Draw through the client's
+/// FViewportClient table, so `this` is that sub-object, which the PDB's adjustor thunk
+/// for GetWorld takes as is.
+fn guard_worldless_draw(s: &crate::symbols::Symbols, base: usize) {
+    let (Some(draw), Some(get_world)) = (
+        s.rva("?Draw@UGameViewportClient@@UEAAXPEAVFViewport@@PEAVFCanvas@@@Z"),
+        s.rva("?GetWorld@UGameViewportClient@@WCI@EBAPEAVUWorld@@XZ"),
+    ) else {
+        crate::log("headless: viewport Draw symbols missing");
+        return;
+    };
+    let draw = base + draw as usize;
+    DRAW.get_or_init(|| unsafe { (std::mem::transmute::<usize, Draw>(draw), std::mem::transmute::<usize, GetWorld>(base + get_world as usize)) });
+    let mut patched = 0;
+    for (name, rva) in s.iter().filter(|(n, _)| n.starts_with("??_7") && n.contains("ViewportClient@@")) {
+        let vt = base + rva as usize;
+        for i in 0..400 {
+            let entry = (vt + i * 8) as *mut usize;
+            if unsafe { *entry } == draw && writable(entry as *mut u8, 8).is_some() {
+                unsafe { *entry = draw_with_world as Draw as usize };
+                patched += 1;
+                crate::log(&format!("headless: viewport Draw guarded in {name} slot {i}"));
+            }
+        }
+    }
+    if patched == 0 {
+        crate::log("headless: no viewport table holds UGameViewportClient::Draw");
+    }
+}
+
+unsafe extern "system" fn draw_with_world(this: *mut c_void, viewport: *mut c_void, canvas: *mut c_void) {
+    let (draw, get_world) = DRAW.get().expect("set before patching");
+    if !unsafe { get_world(this) }.is_null() {
+        unsafe { draw(this, viewport, canvas) };
+    }
 }
 
 fn writable(at: *mut u8, len: usize) -> Option<()> {
