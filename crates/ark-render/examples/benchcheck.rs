@@ -63,7 +63,7 @@ const CLIENT_VULKAN_NEEDED: [&str; 13] = [
 
 /// Client-only symbols and exact Windows x64 prologues verified by `cpufix::install`,
 /// `mallocfix::install`, `tickfix::install`, `chunkmerge::install`, and `bench.rs`.
-const CLIENT_CPUFIX_NEEDED: [&str; 69] = [
+const CLIENT_CPUFIX_NEEDED: [&str; 76] = [
     "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
     "??$InitInternal_FindOrAddNameEntry@D@FName@@CA_NPEBDW4EFindName@@W4ENameCase@@AEAH@Z",
     "??$InitInternal_FindOrAddNameEntry@_W@FName@@CA_NPEB_WW4EFindName@@W4ENameCase@@AEAH@Z",
@@ -135,8 +135,16 @@ const CLIENT_CPUFIX_NEEDED: [&str; 69] = [
     "?IsPointInVacuumBase@ABiomeZoneVolume@@SA_NPEAVUWorld@@VFVector@@@Z",
     "?DrawUIHUD@AShooterHUD@@UEAAXPEAVUCanvas@@@Z",
     "?OverlappingActors@UVictoryCore@@SA_NPEAVUWorld@@AEAV?$TArray@UFOverlapResult@@V?$TSizedDefaultAllocator@$0CA@@@@@VFVector@@MHPEAVAActor@@VFName@@_N@Z",
+    // lazy UI geom, voice throttle, and zero-copy RT heightfield borrow
+    "?GetWidgetGeometry@UPrimalUI@@QEAA_NPEAVUWidget@@AEAUFGeometry@@@Z",
+    "?GetCachedWidget@UWidget@@QEBA?AV?$TSharedPtr@VSWidget@@$0A@@@XZ",
+    "??1?$TSharedPtr@VSWidget@@$0A@@@QEAA@XZ",
+    "?Tick@FVoiceEngineSteam@@UEAAXM@Z",
+    "?SetupVisibleHeightfields@FHeightfieldLightingViewInfo@@QEAAXAEBVFViewInfo@@AEAVFRHICommandListImmediate@@@Z",
+    "??4FHeightfieldDescription@@QEAAAEAV0@AEBV0@@Z",
+    "??1FViewInfo@@QEAA@XZ",
 ];
-const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 26] = [
+const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 31] = [
     (
         "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],
@@ -240,6 +248,26 @@ const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 26] = [
     (
         "?OverlappingActors@UVictoryCore@@SA_NPEAVUWorld@@AEAV?$TArray@UFOverlapResult@@V?$TSizedDefaultAllocator@$0CA@@@@@VFVector@@MHPEAVAActor@@VFName@@_N@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0xc0],
+    ),
+    (
+        "?GetWidgetGeometry@UPrimalUI@@QEAA_NPEAVUWidget@@AEAUFGeometry@@@Z",
+        &[0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08],
+    ),
+    (
+        "?Tick@FVoiceEngineSteam@@UEAAXM@Z",
+        &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0xd9, 0x48, 0x8b, 0x49, 0x10, 0x45, 0x33, 0xc9],
+    ),
+    (
+        "?SetupVisibleHeightfields@FHeightfieldLightingViewInfo@@QEAAXAEBVFViewInfo@@AEAVFRHICommandListImmediate@@@Z",
+        &[0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55],
+    ),
+    (
+        "??4FHeightfieldDescription@@QEAAAEAV0@AEBV0@@Z",
+        &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x8b, 0x02, 0x48, 0x8b, 0xd9, 0x48, 0x83, 0xc2, 0x70],
+    ),
+    (
+        "??1FViewInfo@@QEAA@XZ",
+        &[0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xec, 0x30],
     ),
 ];
 
