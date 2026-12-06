@@ -63,6 +63,7 @@ export function RatesView({
   // Save custom template form
   const [showTplForm, setShowTplForm] = useState(false);
   const [tplName, setTplName] = useState("");
+  const [selectedPresetId, setSelectedPresetId] = useState(PRESETS[0].id);
 
   // Beacon-style reverse breeding tuner state
   const [targetRexMin, setTargetRexMin] = useState(180); // 3h default
@@ -527,79 +528,105 @@ export function RatesView({
         </div>
       )}
 
-      {/* Compact Researched Presets Strip (1-Click Apply + Source Links) */}
-      <div className="bg-[#10151c] border border-[#212b38] rounded-lg p-3">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <span className="text-xs font-mono uppercase tracking-wider text-[#6d7e93]">
-            Researched Presets ({PRESETS.length}) {cfg.templates.length > 0 ? `· ${cfg.templates.length} Custom` : ""}
-          </span>
-          <span className="text-[11px] font-mono text-[#5e6d80]">1-click applies live · instant undo</span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          {cfg.templates.map((t) => (
-            <div
-              key={t.id}
-              className="px-2.5 py-2 rounded-md border border-cyan-400/30 bg-[#131a23] flex items-center justify-between gap-2"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-cyan-200 truncate">{t.name}</div>
-                <div className="text-[11px] font-mono text-[#6d7e93]">Custom template</div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => applyPresetNow(t.settings, t.name)}
-                  className="px-2 py-1 rounded bg-cyan-400/15 text-cyan-300 text-[11px] font-medium hover:bg-cyan-400/25"
+      {/* Compact Single-Row Preset Bar (Zero Card Grid — Keeps Simulator & Sliders Above the Fold) */}
+      {(() => {
+        const activeCustom = cfg.templates.find((t) => `tpl:${t.id}` === selectedPresetId);
+        const activePreset = PRESETS.find((p) => p.id === selectedPresetId) || PRESETS[0];
+        return (
+          <div className="bg-[#10151c] border border-[#212b38] rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-[#6d7e93] shrink-0">Preset</span>
+              <select
+                value={selectedPresetId}
+                onChange={(e) => setSelectedPresetId(e.target.value)}
+                className="bg-[#0b0e12] border border-[#263242] rounded-md px-2.5 py-1.5 text-xs font-medium text-[#e6edf3] focus:border-cyan-400 focus:outline-none max-w-full sm:max-w-xs"
+              >
+                {cfg.templates.length > 0 && (
+                  <optgroup label="Your Custom Templates">
+                    {cfg.templates.map((t) => (
+                      <option key={t.id} value={`tpl:${t.id}`}>
+                        ★ {t.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label={`Researched Presets (${PRESETS.length})`}>
+                  {PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} — {p.tag}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+              {!activeCustom && (
+                <a
+                  href={activePreset.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-400 hover:underline shrink-0"
                 >
-                  Apply
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await post(`/api/templates/${t.id}/delete`);
-                    await onRefreshSettings();
-                    onToast("Deleted template");
-                  }}
-                  className="p-1 text-[#6d7e93] hover:text-red-400"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                  {activePreset.sourceLabel}
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
             </div>
-          ))}
-          {PRESETS.map((p) => (
-            <div
-              key={p.id}
-              className="px-2.5 py-2 rounded-md border border-[#1f2936] bg-[#0c1016] hover:border-[#2f3d4f] flex items-center justify-between gap-2 transition-colors"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-[#e6edf3] truncate">{p.name}</span>
-                  <a
-                    href={p.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={p.sourceLabel}
-                    className="text-[#5e6d80] hover:text-cyan-300 shrink-0"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-                <div className="text-[11px] font-mono text-[#7c8c9e] truncate">{p.tag}</div>
-              </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => applyPresetNow(p.values, p.name)}
-                className="px-2 py-1 rounded border border-[#263242] bg-[#141b24] text-[11px] font-medium text-[#cdd7e3] hover:border-cyan-400/60 hover:text-cyan-300 shrink-0"
+                onClick={() =>
+                  activeCustom
+                    ? applyPresetNow(activeCustom.settings, activeCustom.name)
+                    : applyPresetNow(activePreset.values, activePreset.name)
+                }
+                className="px-3 py-1.5 rounded-md bg-cyan-400 text-[#090c10] font-semibold text-xs hover:bg-cyan-300 disabled:opacity-50"
               >
-                Apply
+                Apply live
               </button>
+              {activeCustom && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await post(`/api/templates/${activeCustom.id}/delete`);
+                    setSelectedPresetId(PRESETS[0].id);
+                    await onRefreshSettings();
+                    onToast("Deleted template");
+                  }}
+                  className="p-1.5 rounded-md border border-red-500/30 text-red-400 hover:bg-red-500/10"
+                  title="Delete custom template"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <div className="hidden lg:flex items-center gap-1 pl-1.5 ml-1 border-l border-[#1f2936]">
+                {["duo-syntac", "high-180", "high-300", "weekend-5x"].map((id) => {
+                  const p = PRESETS.find((x) => x.id === id)!;
+                  const short = id === "duo-syntac" ? "Duo" : id === "high-180" ? "Lv 180" : id === "high-300" ? "Lv 300" : "5×";
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      disabled={saving}
+                      onClick={() => {
+                        setSelectedPresetId(id);
+                        applyPresetNow(p.values, p.name);
+                      }}
+                      className={`px-2 py-1 rounded text-[11px] font-mono border transition-colors ${
+                        selectedPresetId === id
+                          ? "border-cyan-400/50 bg-cyan-400/10 text-cyan-300"
+                          : "border-[#232d39] bg-[#0c1016] text-[#8b99ab] hover:text-[#e6edf3]"
+                      }`}
+                    >
+                      {short}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          ))}
-        </div>
-      </div>
+          </div>
+        );
+      })()}
 
       {/* Sticky Obelisk-Powered Live Outcome Simulator */}
       <div className="bg-[#10151c] border border-[#212b38] rounded-lg overflow-hidden">
