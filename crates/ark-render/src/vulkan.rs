@@ -266,6 +266,7 @@ static VS_RAW_BYTES: OnceLock<Mutex<HashMap<usize, (Box<[u8]>, u64)>>> = OnceLoc
 static INSTANCED_VS_CACHE: OnceLock<Mutex<HashMap<usize, Option<(usize, u16, u16)>>>> = OnceLock::new();
 static PLATFORM: OnceLock<(usize, usize)> = OnceLock::new();
 static INSTANCING_ENABLED: OnceLock<bool> = OnceLock::new();
+static PASS_BATCH_ENABLED: OnceLock<bool> = OnceLock::new();
 
 type MultiBufLock = unsafe extern "system" fn(*mut c_void, u8, i32, u32, u32) -> *mut c_void;
 type MultiBufUnlock = unsafe extern "system" fn(*mut c_void, u8);
@@ -295,6 +296,50 @@ fn instanced_vs_cache() -> &'static Mutex<HashMap<usize, Option<(usize, u16, u16
 }
 fn instancing_enabled() -> bool {
     *INSTANCING_ENABLED.get_or_init(|| !crate::has_switch("-noarkinstancing"))
+}
+fn pass_batch_enabled() -> bool {
+    *PASS_BATCH_ENABLED.get_or_init(|| instancing_enabled() && !crate::has_switch("-noarkpassbatch"))
+}
+
+/// Returns true if every color attachment in `FVulkanBlendState` has `blendEnable == 0`.
+/// Layout verified from ShooterGame.pdb: `BlendStates[8]` (`VkPipelineColorBlendAttachmentState`,
+/// 32 bytes each, `blendEnable: u32` at `+0x00`) sits at `+0x18`.
+unsafe fn blend_is_opaque(bs: *mut c_void) -> bool {
+    if bs.is_null() {
+        return false;
+    }
+    let base = bs as usize + 0x18;
+    for i in 0..8 {
+        if unsafe { *((base + i * 32) as *const u32) } != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Returns true if `FVulkanDepthStencilState` is order-independent for opaque geometry:
+/// depth test & depth write enabled, and either stencil test disabled or both faces use
+/// `VK_COMPARE_OP_ALWAYS (7)` (constant stencil mask writes like lighting channels).
+/// Layout verified from ShooterGame.pdb: `VkPipelineDepthStencilStateCreateInfo` sits at `+0x28`:
+/// `depthTestEnable` (+0x14), `depthWriteEnable` (+0x18), `stencilTestEnable` (+0x24),
+/// `front.compareOp` (+0x28+0x0c = +0x34), `back.compareOp` (+0x44+0x0c = +0x50).
+unsafe fn depth_stencil_is_order_independent(ds: *mut c_void) -> bool {
+    if ds.is_null() {
+        return false;
+    }
+    let ci = ds as usize + 0x28;
+    let depth_test = unsafe { *((ci + 0x14) as *const u32) };
+    let depth_write = unsafe { *((ci + 0x18) as *const u32) };
+    if depth_test == 0 || depth_write == 0 {
+        return false;
+    }
+    let stencil_test = unsafe { *((ci + 0x24) as *const u32) };
+    if stencil_test == 0 {
+        return true;
+    }
+    let front_cmp = unsafe { *((ci + 0x34) as *const u32) };
+    let back_cmp = unsafe { *((ci + 0x50) as *const u32) };
+    front_cmp == 7 && back_cmp == 7
 }
 
 /// Returns true if `FVulkanVertexDeclaration` contains any per-instance vertex element
@@ -403,14 +448,14 @@ static BUCKET_LAYOUTS: [UniformBufferLayout; 4] = [
     make_bucket_layout(BUCKET_CAPS[3]),
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Hash)]
 struct StreamState {
     vb: usize,
     stride: u32,
     offset: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct DrawKey {
     ib: usize,
     prim_type: u32,
@@ -421,7 +466,88 @@ struct DrawKey {
     num_prims: u32,
 }
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct LooseParam {
+    slot: usize,
+    shader: usize,
+    buf_idx: u32,
+    base_idx: u32,
+    bytes: Vec<u8>,
+}
+
+/// Complete GPU pipeline + resource state identifying one order-independent opaque draw bucket.
+#[derive(Clone, PartialEq, Eq)]
+struct PassBucketState {
+    blend: usize,
+    blend_factor_bits: [u32; 4],
+    ds: usize,
+    stencil_ref: u32,
+    raster: usize,
+    bss: usize,
+    instanced_vs: usize,
+    vs_prim_vk: u16,
+    streams: [StreamState; 16],
+    /// Sorted `(slot, fwd_shader, mapped_vk_reg, res)` bindings active for this BSS.
+    binds: Vec<(usize, usize, u32, usize)>,
+    /// Sorted loose `$Globals` parameters (`RHISetShaderParameter` for VS/PS).
+    loose: Vec<LooseParam>,
+    draw_key: DrawKey,
+}
+
+impl PassBucketState {
+    fn hash64(&self) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mut mix = |v: u64| {
+            h ^= v;
+            h = h.wrapping_mul(0x100000001b3);
+        };
+        mix(self.blend as u64);
+        for &f in &self.blend_factor_bits {
+            mix(f as u64);
+        }
+        mix(self.ds as u64);
+        mix(self.stencil_ref as u64);
+        mix(self.raster as u64);
+        mix(self.bss as u64);
+        mix(self.draw_key.ib as u64);
+        mix(((self.draw_key.prim_type as u64) << 32) | (self.draw_key.base_vtx as u32 as u64));
+        mix(((self.draw_key.num_vtx as u64) << 32) | (self.draw_key.start_idx as u64));
+        mix(self.draw_key.num_prims as u64);
+        for (i, s) in self.streams.iter().enumerate() {
+            if s.vb != usize::MAX {
+                mix(((i as u64) << 48) ^ (s.vb as u64));
+                mix(((s.stride as u64) << 32) | (s.offset as u64));
+            }
+        }
+        for &(slot, sh, reg, res) in &self.binds {
+            mix(((slot as u64) << 32) | (reg as u64));
+            mix((sh as u64) ^ (res as u64).rotate_left(17));
+        }
+        for lp in &self.loose {
+            mix(((lp.slot as u64) << 32) | (lp.buf_idx as u64));
+            mix(((lp.base_idx as u64) << 32) ^ (lp.shader as u64));
+            for &b in &lp.bytes {
+                mix(b as u64);
+            }
+        }
+        h
+    }
+}
+
+struct PassBucket {
+    state: PassBucketState,
+    ubs: Vec<usize>,
+    data: Vec<u8>,
+}
+
 struct CtxBatcher {
+    cur_blend: usize,
+    cur_blend_factor: [f32; 4],
+    blend_opaque: bool,
+    cur_ds: usize,
+    cur_stencil_ref: u32,
+    ds_order_independent: bool,
+    cur_raster: usize,
     cur_bss: usize,
     cur_normal_vs: usize,
     cur_instanced_vs: usize,
@@ -433,14 +559,19 @@ struct CtxBatcher {
     /// Last VS `Primitive` UB actually bound in the RHI (to avoid redundant binds).
     bound_vs_prim_ub: usize,
     streams: [StreamState; 16],
-    /// Tracks last bound resource per `(slot_index, shader, d3d_reg)` so redundant
-    /// identical re-binds between consecutive meshes don't break a batch.
-    last_binds: HashMap<(usize, usize, u32), usize>,
-    /// Active draw batch.
+    /// Current non-`Primitive` shader bindings for the active BSS:
+    /// `(slot_index, fwd_shader, d3d_reg) -> (mapped_vk_reg, res)`.
+    cur_binds: HashMap<(usize, usize, u32), (u32, usize)>,
+    /// Current loose `$Globals` shader parameters for the active BSS.
+    cur_loose: Vec<LooseParam>,
+    /// Active consecutive draw batch (used in translucent / non-order-independent passes).
     key: Option<DrawKey>,
     count: usize,
     ubs: Vec<usize>,
     data: Vec<u8>,
+    /// Order-independent opaque-pass coalescing buckets (preserved in first-seen order).
+    pass_buckets: Vec<PassBucket>,
+    pass_index: HashMap<u64, Vec<usize>>,
     /// Pre-created `UniformBuffer_SingleDraw` buckets (8, 32, 128, 240 instances).
     bucket_ubs: [usize; 4],
 }
@@ -448,6 +579,13 @@ struct CtxBatcher {
 impl CtxBatcher {
     fn new() -> Self {
         CtxBatcher {
+            cur_blend: 0,
+            cur_blend_factor: [1.0; 4],
+            blend_opaque: false,
+            cur_ds: 0,
+            cur_stencil_ref: 0,
+            ds_order_independent: false,
+            cur_raster: 0,
             cur_bss: 0,
             cur_normal_vs: 0,
             cur_instanced_vs: 0,
@@ -457,13 +595,87 @@ impl CtxBatcher {
             pending_vs_prim_ub: 0,
             bound_vs_prim_ub: 0,
             streams: [StreamState { vb: usize::MAX, stride: 0, offset: 0 }; 16],
-            last_binds: HashMap::with_capacity(64),
+            cur_binds: HashMap::with_capacity(64),
+            cur_loose: Vec::with_capacity(8),
             key: None,
             count: 0,
             ubs: Vec::with_capacity(MAX_BATCH),
             data: Vec::with_capacity(MAX_BATCH * PRIM_BYTES),
+            pass_buckets: Vec::with_capacity(128),
+            pass_index: HashMap::with_capacity(128),
             bucket_ubs: [0; 4],
         }
+    }
+
+    #[inline]
+    fn can_pass_coalesce(&self) -> bool {
+        self.blend_opaque && self.ds_order_independent && pass_batch_enabled()
+    }
+
+    #[inline]
+    fn has_deferred_work(&self) -> bool {
+        self.count > 0
+            || !self.pass_buckets.is_empty()
+            || (self.pending_vs_prim_ub != 0 && self.pending_vs_prim_ub != self.bound_vs_prim_ub)
+    }
+
+    fn record_loose_param(&mut self, slot: usize, shader: usize, buf_idx: u32, base_idx: u32, bytes: &[u8]) {
+        if let Some(lp) = self.cur_loose.iter_mut().find(|p| p.slot == slot && p.shader == shader && p.buf_idx == buf_idx && p.base_idx == base_idx) {
+            lp.bytes.clear();
+            lp.bytes.extend_from_slice(bytes);
+        } else {
+            self.cur_loose.push(LooseParam { slot, shader, buf_idx, base_idx, bytes: bytes.to_vec() });
+        }
+    }
+
+    fn snapshot_pass_state(&self, draw_key: DrawKey) -> PassBucketState {
+        let mut binds: Vec<(usize, usize, u32, usize)> = self
+            .cur_binds
+            .iter()
+            .map(|(&(slot, sh, _), &(vk_reg, res))| (slot, sh, vk_reg, res))
+            .collect();
+        binds.sort_unstable();
+        let mut loose = self.cur_loose.clone();
+        loose.sort_unstable_by_key(|p| (p.slot, p.shader, p.buf_idx, p.base_idx));
+        PassBucketState {
+            blend: self.cur_blend,
+            blend_factor_bits: self.cur_blend_factor.map(f32::to_bits),
+            ds: self.cur_ds,
+            stencil_ref: self.cur_stencil_ref,
+            raster: self.cur_raster,
+            bss: self.cur_bss,
+            instanced_vs: self.cur_instanced_vs,
+            vs_prim_vk: self.vs_prim_vk,
+            streams: self.streams,
+            binds,
+            loose,
+            draw_key,
+        }
+    }
+
+    /// Coalesces one eligible opaque draw into the matching pass bucket (creating one if new).
+    /// Returns the bucket index.
+    fn queue_pass_draw(&mut self, draw_key: DrawKey, ub: usize, bytes: [u8; PRIM_BYTES]) -> usize {
+        let state = self.snapshot_pass_state(draw_key);
+        let h = state.hash64();
+        if let Some(indices) = self.pass_index.get(&h) {
+            for &bi in indices {
+                if self.pass_buckets[bi].state == state {
+                    let b = &mut self.pass_buckets[bi];
+                    b.ubs.push(ub);
+                    b.data.extend_from_slice(&bytes);
+                    return bi;
+                }
+            }
+        }
+        let bi = self.pass_buckets.len();
+        let mut ubs = Vec::with_capacity(8);
+        ubs.push(ub);
+        let mut data = Vec::with_capacity(8 * PRIM_BYTES);
+        data.extend_from_slice(&bytes);
+        self.pass_buckets.push(PassBucket { state, ubs, data });
+        self.pass_index.entry(h).or_default().push(bi);
+        bi
     }
 
     fn ensure_bucket_ub(&mut self, ctx: *mut c_void, bucket: usize) -> Option<usize> {
@@ -497,7 +709,7 @@ impl CtxBatcher {
         }
     }
 
-    fn upload_bucket_ub(&mut self, ctx: *mut c_void, count: usize) -> Option<usize> {
+    fn upload_slice_ub(&mut self, ctx: *mut c_void, slice: &[u8], count: usize) -> Option<usize> {
         let bucket = BUCKET_CAPS.iter().position(|&c| count <= c)?;
         let ub = self.ensure_bucket_ub(ctx, bucket)?;
         let cap_bytes = BUCKET_CAPS[bucket] * PRIM_BYTES;
@@ -507,7 +719,7 @@ impl CtxBatcher {
         let const_data_ptr = unsafe { *((ub + 0x20) as *const *mut u8) };
         let const_data_num = unsafe { *((ub + 0x28) as *const i32) };
         if const_data_num as usize >= cap_bytes && !const_data_ptr.is_null() {
-            unsafe { std::ptr::copy_nonoverlapping(self.data.as_ptr(), const_data_ptr, copy_bytes) };
+            unsafe { std::ptr::copy_nonoverlapping(slice.as_ptr(), const_data_ptr, copy_bytes) };
             return Some(ub);
         }
         // FVulkanRealUniformBuffer: FVulkanResourceMultiBuffer base sits at +0x40.
@@ -519,10 +731,194 @@ impl CtxBatcher {
             return None;
         }
         unsafe {
-            std::ptr::copy_nonoverlapping(self.data.as_ptr(), mapped as *mut u8, copy_bytes);
+            std::ptr::copy_nonoverlapping(slice.as_ptr(), mapped as *mut u8, copy_bytes);
             unlock_fn(multi, 1);
         }
         Some(ub)
+    }
+
+    fn upload_bucket_ub(&mut self, ctx: *mut c_void, count: usize) -> Option<usize> {
+        let data_ptr = self.data.as_ptr();
+        let copy_bytes = count * PRIM_BYTES;
+        let slice = unsafe { std::slice::from_raw_parts(data_ptr, copy_bytes) };
+        self.upload_slice_ub(ctx, slice, count)
+    }
+
+    /// Flushes all order-independent opaque pass buckets in first-seen order (preserving
+    /// rough front-to-back Early-Z order), emitting one instanced draw per 240 instances.
+    fn flush_pass(&mut self, ctx: *mut c_void) {
+        if self.pass_buckets.is_empty() {
+            return;
+        }
+        let buckets = std::mem::take(&mut self.pass_buckets);
+        self.pass_index.clear();
+
+        let set_blend: rhi::command_context::sig::RHISetBlendState =
+            unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetBlendState)) };
+        let set_ds: rhi::command_context::sig::RHISetDepthStencilState =
+            unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetDepthStencilState)) };
+        let set_raster: rhi::command_context::sig::RHISetRasterizerState =
+            unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetRasterizerState)) };
+        let set_bss: rhi::command_context::sig::RHISetBoundShaderState =
+            unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetBoundShaderState)) };
+        let set_stream: rhi::command_context::sig::RHISetStreamSource =
+            unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetStreamSource)) };
+        let set_vs_ub: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut c_void) =
+            unsafe { core::mem::transmute(crate::hooks::original(CTX, VS_UB_SLOT.load(Relaxed))) };
+        let draw_fn: rhi::command_context::sig::RHIDrawIndexedPrimitive =
+            unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHIDrawIndexedPrimitive)) };
+
+        let mut last_blend = 0usize;
+        let mut last_blend_bits = [0u32; 4];
+        let mut last_ds = 0usize;
+        let mut last_stencil = 0u32;
+        let mut last_raster = 0usize;
+        let mut last_bss = 0usize;
+        let mut last_streams = [StreamState { vb: usize::MAX, stride: 0, offset: 0 }; 16];
+
+        for bucket in &buckets {
+            let st = &bucket.state;
+            if st.blend != 0 && (st.blend != last_blend || st.blend_factor_bits != last_blend_bits) {
+                let factor = st.blend_factor_bits.map(f32::from_bits);
+                let t0 = crate::hooks::now_ns();
+                unsafe { set_blend(ctx, st.blend as *mut c_void, factor.as_ptr() as *mut c_void) };
+                crate::hooks::record(CTX, rhi::command_context::slot::RHISetBlendState, t0);
+                last_blend = st.blend;
+                last_blend_bits = st.blend_factor_bits;
+            }
+            if st.ds != 0 && (st.ds != last_ds || st.stencil_ref != last_stencil) {
+                let t0 = crate::hooks::now_ns();
+                unsafe { set_ds(ctx, st.ds as *mut c_void, st.stencil_ref) };
+                crate::hooks::record(CTX, rhi::command_context::slot::RHISetDepthStencilState, t0);
+                last_ds = st.ds;
+                last_stencil = st.stencil_ref;
+            }
+            if st.raster != 0 && st.raster != last_raster {
+                let t0 = crate::hooks::now_ns();
+                unsafe { set_raster(ctx, st.raster as *mut c_void) };
+                crate::hooks::record(CTX, rhi::command_context::slot::RHISetRasterizerState, t0);
+                last_raster = st.raster;
+            }
+            if st.bss != 0 && st.bss != last_bss {
+                let t0 = crate::hooks::now_ns();
+                unsafe { set_bss(ctx, st.bss as *mut c_void) };
+                crate::hooks::record(CTX, rhi::command_context::slot::RHISetBoundShaderState, t0);
+                last_bss = st.bss;
+            }
+            for (si, &ss) in st.streams.iter().enumerate() {
+                if ss.vb != usize::MAX && ss != last_streams[si] {
+                    let t0 = crate::hooks::now_ns();
+                    unsafe { set_stream(ctx, si as u32, ss.vb as *mut c_void, ss.stride, ss.offset) };
+                    crate::hooks::record(CTX, rhi::command_context::slot::RHISetStreamSource, t0);
+                    last_streams[si] = ss;
+                }
+            }
+            for &(slot, fwd_shader, vk_reg, res) in &st.binds {
+                let t0 = crate::hooks::now_ns();
+                let f: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut c_void) =
+                    unsafe { core::mem::transmute(crate::hooks::original(CTX, slot)) };
+                unsafe { f(ctx, fwd_shader as *mut c_void, vk_reg, res as *mut c_void) };
+                crate::hooks::record(CTX, slot, t0);
+            }
+            for lp in &st.loose {
+                let t0 = crate::hooks::now_ns();
+                let f: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *const c_void) =
+                    unsafe { core::mem::transmute(crate::hooks::original(CTX, lp.slot)) };
+                unsafe { f(ctx, lp.shader as *mut c_void, lp.buf_idx, lp.base_idx, lp.bytes.len() as u32, lp.bytes.as_ptr() as *const c_void) };
+                crate::hooks::record(CTX, lp.slot, t0);
+            }
+
+            let vs = st.instanced_vs as *mut c_void;
+            let vk_slot = st.vs_prim_vk as u32;
+            let key = st.draw_key;
+            let total = bucket.ubs.len();
+            let mut off = 0usize;
+            while off < total {
+                let chunk = (total - off).min(MAX_BATCH);
+                if chunk == 1 {
+                    let ub = bucket.ubs[off];
+                    let t0 = crate::hooks::now_ns();
+                    unsafe { set_vs_ub(ctx, vs, vk_slot, ub as *mut c_void) };
+                    crate::hooks::record(CTX, VS_UB_SLOT.load(Relaxed), t0);
+                    let t1 = crate::hooks::now_ns();
+                    unsafe {
+                        draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.first_instance, key.num_vtx, key.start_idx, key.num_prims, 1);
+                    }
+                    crate::hooks::record(CTX, rhi::command_context::slot::RHIDrawIndexedPrimitive, t1);
+                } else {
+                    let byte_off = off * PRIM_BYTES;
+                    let byte_end = (off + chunk) * PRIM_BYTES;
+                    if let Some(batch_ub) = self.upload_slice_ub(ctx, &bucket.data[byte_off..byte_end], chunk) {
+                        let t0 = crate::hooks::now_ns();
+                        unsafe { set_vs_ub(ctx, vs, vk_slot, batch_ub as *mut c_void) };
+                        crate::hooks::record(CTX, VS_UB_SLOT.load(Relaxed), t0);
+                        let t1 = crate::hooks::now_ns();
+                        unsafe {
+                            draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.first_instance, key.num_vtx, key.start_idx, key.num_prims, chunk as u32);
+                        }
+                        crate::hooks::record(CTX, rhi::command_context::slot::RHIDrawIndexedPrimitive, t1);
+                        INSTANCED_BATCHES.fetch_add(1, Relaxed);
+                        INSTANCED_DRAWS_SAVED.fetch_add((chunk - 1) as u64, Relaxed);
+                    } else {
+                        for &ub in &bucket.ubs[off..off + chunk] {
+                            let t0 = crate::hooks::now_ns();
+                            unsafe { set_vs_ub(ctx, vs, vk_slot, ub as *mut c_void) };
+                            crate::hooks::record(CTX, VS_UB_SLOT.load(Relaxed), t0);
+                            let t1 = crate::hooks::now_ns();
+                            unsafe {
+                                draw_fn(ctx, key.ib as *mut c_void, key.prim_type, key.base_vtx, key.first_instance, key.num_vtx, key.start_idx, key.num_prims, 1);
+                            }
+                            crate::hooks::record(CTX, rhi::command_context::slot::RHIDrawIndexedPrimitive, t1);
+                        }
+                    }
+                }
+                off += chunk;
+            }
+        }
+        self.bound_vs_prim_ub = 0;
+    }
+
+    /// Re-applies the caller's latest deferred pipeline/resource state to the Vulkan RHI
+    /// after `flush_pass` so any subsequent unbatched draw sees exact live state.
+    fn sync_live_state_to_rhi(&mut self, ctx: *mut c_void) {
+        if self.cur_blend != 0 {
+            let f: rhi::command_context::sig::RHISetBlendState =
+                unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetBlendState)) };
+            unsafe { f(ctx, self.cur_blend as *mut c_void, self.cur_blend_factor.as_ptr() as *mut c_void) };
+        }
+        if self.cur_ds != 0 {
+            let f: rhi::command_context::sig::RHISetDepthStencilState =
+                unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetDepthStencilState)) };
+            unsafe { f(ctx, self.cur_ds as *mut c_void, self.cur_stencil_ref) };
+        }
+        if self.cur_raster != 0 {
+            let f: rhi::command_context::sig::RHISetRasterizerState =
+                unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetRasterizerState)) };
+            unsafe { f(ctx, self.cur_raster as *mut c_void) };
+        }
+        if self.cur_bss != 0 {
+            let f: rhi::command_context::sig::RHISetBoundShaderState =
+                unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetBoundShaderState)) };
+            unsafe { f(ctx, self.cur_bss as *mut c_void) };
+            let set_stream: rhi::command_context::sig::RHISetStreamSource =
+                unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetStreamSource)) };
+            for (si, &ss) in self.streams.iter().enumerate() {
+                if ss.vb != usize::MAX {
+                    unsafe { set_stream(ctx, si as u32, ss.vb as *mut c_void, ss.stride, ss.offset) };
+                }
+            }
+            for (&(slot, fwd_shader, _), &(vk_reg, res)) in &self.cur_binds {
+                let f: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut c_void) =
+                    unsafe { core::mem::transmute(crate::hooks::original(CTX, slot)) };
+                unsafe { f(ctx, fwd_shader as *mut c_void, vk_reg, res as *mut c_void) };
+            }
+            for lp in &self.cur_loose {
+                let f: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *const c_void) =
+                    unsafe { core::mem::transmute(crate::hooks::original(CTX, lp.slot)) };
+                unsafe { f(ctx, lp.shader as *mut c_void, lp.buf_idx, lp.base_idx, lp.bytes.len() as u32, lp.bytes.as_ptr() as *const c_void) };
+            }
+            self.flush_deferred_vs_ub(ctx);
+        }
     }
 
     fn flush(&mut self, ctx: *mut c_void) {
@@ -631,15 +1027,26 @@ pub fn flush_current_thread() {
         }
         tb.in_flush = true;
         for (&ctx_addr, b) in tb.by_ctx.iter_mut() {
-            if b.count > 0 {
-                b.flush(ctx_addr as *mut c_void);
+            let ctx = ctx_addr as *mut c_void;
+            let had_pass = !b.pass_buckets.is_empty();
+            if had_pass {
+                b.flush_pass(ctx);
             }
-            b.flush_deferred_vs_ub(ctx_addr as *mut c_void);
+            if b.count > 0 {
+                b.flush(ctx);
+            }
+            if had_pass {
+                b.sync_live_state_to_rhi(ctx);
+            } else {
+                b.flush_deferred_vs_ub(ctx);
+            }
             // Any non-tracked RHI call (e.g. SetRenderTargets, DrawPrimitiveUP, Clear)
             // may reset bindings or streams internally.
-            b.last_binds.clear();
+            b.cur_binds.clear();
+            b.cur_loose.clear();
             b.streams.fill(StreamState { vb: usize::MAX, stride: 0, offset: 0 });
             b.cur_bss = 0;
+            b.pending_vs_prim_ub = 0;
             b.bound_vs_prim_ub = 0;
         }
         tb.in_flush = false;
@@ -647,12 +1054,13 @@ pub fn flush_current_thread() {
 }
 
 fn recompute_has_pending(tb: &ThreadBatchers) {
-    let any = tb.by_ctx.values().any(|b| b.count > 0 || (b.pending_vs_prim_ub != 0 && b.pending_vs_prim_ub != b.bound_vs_prim_ub));
+    let any = tb.by_ctx.values().any(CtxBatcher::has_deferred_work);
     HAS_PENDING.with(|c| c.set(any));
 }
 
 static VS_UB_SLOT: AtomicUsize = AtomicUsize::new(0);
 static VS_PARAM_SLOT: AtomicUsize = AtomicUsize::new(0);
+static PS_PARAM_SLOT: AtomicUsize = AtomicUsize::new(0);
 
 // ---------------------------------------------------------------------------
 // Installation
@@ -746,6 +1154,9 @@ pub fn install() {
         } else if slot.name.starts_with("RHISetShaderParameter") && slot.signature.contains("FRHIVertexShader*") {
             VS_PARAM_SLOT.store(slot.index, Relaxed);
             continue;
+        } else if slot.name.starts_with("RHISetShaderParameter") && slot.signature.contains("FRHIPixelShader*") {
+            PS_PARAM_SLOT.store(slot.index, Relaxed);
+            continue;
         } else {
             continue;
         };
@@ -762,20 +1173,29 @@ pub fn install() {
         n += 1;
     }
     if instancing_enabled() && VS_UB_SLOT.load(Relaxed) != 0 {
+        ct[rhi::command_context::slot::RHISetBlendState] = set_blend_state as rhi::command_context::sig::RHISetBlendState as usize;
+        ct[rhi::command_context::slot::RHISetDepthStencilState] = set_depth_stencil_state as rhi::command_context::sig::RHISetDepthStencilState as usize;
+        ct[rhi::command_context::slot::RHISetRasterizerState] = set_rasterizer_state as rhi::command_context::sig::RHISetRasterizerState as usize;
         ct[rhi::command_context::slot::RHISetBoundShaderState] = set_bound_shader_state as rhi::command_context::sig::RHISetBoundShaderState as usize;
         ct[rhi::command_context::slot::RHISetStreamSource] = set_stream_source as rhi::command_context::sig::RHISetStreamSource as usize;
         ct[rhi::command_context::slot::RHIDrawIndexedPrimitive] = draw_indexed_primitive as rhi::command_context::sig::RHIDrawIndexedPrimitive as usize;
-        n += 3;
+        n += 6;
         let param_slot = VS_PARAM_SLOT.load(Relaxed);
         if param_slot != 0 {
             ct[param_slot] = set_vs_shader_parameter as unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *const c_void) as usize;
             n += 1;
         }
+        let ps_param_slot = PS_PARAM_SLOT.load(Relaxed);
+        if ps_param_slot != 0 {
+            ct[ps_param_slot] = set_ps_shader_parameter as unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *const c_void) as usize;
+            n += 1;
+        }
     }
     crate::log(&format!(
-        "vulkan: renderer methods patched ({n} slots changed, all {} timed, auto-instancing={}, multi-buf={})",
+        "vulkan: renderer methods patched ({n} slots changed, all {} timed, auto-instancing={}, pass-coalesce={}, multi-buf={})",
         rhi::dynamic_rhi::SLOTS + rhi::command_context::SLOTS,
         instancing_enabled() && VS_UB_SLOT.load(Relaxed) != 0,
+        pass_batch_enabled(),
         lock_pair.is_some(),
     ));
 }
@@ -912,6 +1332,114 @@ fn index(shader: *mut c_void, kind: Kind, i: u32) -> Option<u32> {
     v.copied().filter(|&x| x != NONE).map(u32::from)
 }
 
+unsafe extern "system" fn set_blend_state(this: *mut c_void, bs: *mut c_void, factor_ptr: *mut c_void) {
+    let opaque = unsafe { blend_is_opaque(bs) };
+    let factor = if factor_ptr.is_null() { [1.0; 4] } else { unsafe { *(factor_ptr as *const [f32; 4]) } };
+    let deferred = BATCHERS.with(|cell| {
+        let mut tb = cell.borrow_mut();
+        let b = tb.by_ctx.entry(this as usize).or_insert_with(CtxBatcher::new);
+        let unchanged = b.cur_blend == bs as usize && b.cur_blend_factor.map(f32::to_bits) == factor.map(f32::to_bits);
+        if b.count > 0 && unchanged {
+            return true;
+        }
+        if b.count > 0 {
+            b.flush(this);
+        }
+        if !opaque && !b.pass_buckets.is_empty() {
+            b.flush_pass(this);
+            b.cur_blend = bs as usize;
+            b.cur_blend_factor = factor;
+            b.blend_opaque = false;
+            b.sync_live_state_to_rhi(this);
+            recompute_has_pending(&tb);
+            return true; // sync_live_state_to_rhi already emitted set_blend_state
+        }
+        b.cur_blend = bs as usize;
+        b.cur_blend_factor = factor;
+        b.blend_opaque = opaque;
+        if !b.pass_buckets.is_empty() {
+            return true;
+        }
+        recompute_has_pending(&tb);
+        false
+    });
+    if deferred {
+        return;
+    }
+    let t0 = crate::hooks::now_ns();
+    let f: rhi::command_context::sig::RHISetBlendState =
+        unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetBlendState)) };
+    unsafe { f(this, bs, factor_ptr) };
+    crate::hooks::record(CTX, rhi::command_context::slot::RHISetBlendState, t0);
+}
+
+unsafe extern "system" fn set_depth_stencil_state(this: *mut c_void, ds: *mut c_void, stencil_ref: u32) {
+    let oi = unsafe { depth_stencil_is_order_independent(ds) };
+    let deferred = BATCHERS.with(|cell| {
+        let mut tb = cell.borrow_mut();
+        let b = tb.by_ctx.entry(this as usize).or_insert_with(CtxBatcher::new);
+        let unchanged = b.cur_ds == ds as usize && b.cur_stencil_ref == stencil_ref;
+        if b.count > 0 && unchanged {
+            return true;
+        }
+        if b.count > 0 {
+            b.flush(this);
+        }
+        if !oi && !b.pass_buckets.is_empty() {
+            b.flush_pass(this);
+            b.cur_ds = ds as usize;
+            b.cur_stencil_ref = stencil_ref;
+            b.ds_order_independent = false;
+            b.sync_live_state_to_rhi(this);
+            recompute_has_pending(&tb);
+            return true;
+        }
+        b.cur_ds = ds as usize;
+        b.cur_stencil_ref = stencil_ref;
+        b.ds_order_independent = oi;
+        if !b.pass_buckets.is_empty() {
+            return true;
+        }
+        recompute_has_pending(&tb);
+        false
+    });
+    if deferred {
+        return;
+    }
+    let t0 = crate::hooks::now_ns();
+    let f: rhi::command_context::sig::RHISetDepthStencilState =
+        unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetDepthStencilState)) };
+    unsafe { f(this, ds, stencil_ref) };
+    crate::hooks::record(CTX, rhi::command_context::slot::RHISetDepthStencilState, t0);
+}
+
+unsafe extern "system" fn set_rasterizer_state(this: *mut c_void, rs: *mut c_void) {
+    let deferred = BATCHERS.with(|cell| {
+        let mut tb = cell.borrow_mut();
+        let b = tb.by_ctx.entry(this as usize).or_insert_with(CtxBatcher::new);
+        if b.count > 0 && b.cur_raster == rs as usize {
+            return true;
+        }
+        if b.count > 0 {
+            b.flush(this);
+        }
+        b.cur_raster = rs as usize;
+        if !b.pass_buckets.is_empty() {
+            return true;
+        }
+        recompute_has_pending(&tb);
+        false
+    });
+    if deferred {
+        return;
+    }
+    let t0 = crate::hooks::now_ns();
+    let f: rhi::command_context::sig::RHISetRasterizerState =
+        unsafe { core::mem::transmute(crate::hooks::original(CTX, rhi::command_context::slot::RHISetRasterizerState)) };
+    unsafe { f(this, rs) };
+    crate::hooks::record(CTX, rhi::command_context::slot::RHISetRasterizerState, t0);
+}
+
 unsafe extern "system" fn set_bound_shader_state(this: *mut c_void, bss: *mut c_void) {
     let info = bss_map().get(bss as usize).unwrap_or(BssShaders {
         normal_vs: 0,
@@ -923,7 +1451,7 @@ unsafe extern "system" fn set_bound_shader_state(this: *mut c_void, bss: *mut c_
     let unchanged = BATCHERS.with(|cell| {
         let mut tb = cell.borrow_mut();
         let b = tb.by_ctx.entry(this as usize).or_insert_with(CtxBatcher::new);
-        if b.count > 0 && b.cur_bss == bss as usize && b.cur_bss != 0 {
+        if (b.count > 0 || !b.pass_buckets.is_empty()) && b.cur_bss == bss as usize && b.cur_bss != 0 {
             return true;
         }
         if b.count > 0 {
@@ -937,7 +1465,11 @@ unsafe extern "system" fn set_bound_shader_state(this: *mut c_void, bss: *mut c_
         b.vs_prim_vk = info.prim_vk;
         b.pending_vs_prim_ub = 0;
         b.bound_vs_prim_ub = 0;
-        b.last_binds.clear();
+        b.cur_binds.clear();
+        b.cur_loose.clear();
+        if !b.pass_buckets.is_empty() {
+            return true;
+        }
         recompute_has_pending(&tb);
         false
     });
@@ -967,6 +1499,9 @@ unsafe extern "system" fn set_stream_source(this: *mut c_void, stream_idx: u32, 
         }
         if idx < b.streams.len() {
             b.streams[idx] = next;
+        }
+        if !b.pass_buckets.is_empty() {
+            return true;
         }
         if flushed {
             recompute_has_pending(&tb);
@@ -1007,7 +1542,7 @@ unsafe extern "system" fn bind<const SLOT: usize>(this: *mut c_void, shader: *mu
             } else {
                 shader
             };
-            // Defer VS `Primitive` uniform buffer binds so consecutive draws can pack into one UB.
+            // Defer VS `Primitive` uniform buffer binds so draws pack into one UB.
             if kind == Kind::UniformBuffer
                 && shader as usize == b.cur_normal_vs
                 && b.cur_instanced_vs != 0
@@ -1018,18 +1553,22 @@ unsafe extern "system" fn bind<const SLOT: usize>(this: *mut c_void, shader: *mu
                 HAS_PENDING.with(|c| c.set(true));
                 return Action::Defer;
             }
-            // Skip redundant identical re-binds while a batch is open so shared View/Material
-            // re-binds between walls don't split the batch.
+            // In an active opaque pass, record the bind without touching Vulkan!
             let bkey = (SLOT, fwd_shader as usize, i);
+            if !b.pass_buckets.is_empty() {
+                b.cur_binds.insert(bkey, (mapped, res as usize));
+                return Action::Defer;
+            }
+            // Consecutive-only path: skip redundant identical re-binds while a batch is open.
             let mut flushed = false;
             if b.count > 0 {
-                if b.last_binds.get(&bkey) == Some(&(res as usize)) {
+                if b.cur_binds.get(&bkey).map(|&(_, r)| r) == Some(res as usize) {
                     return Action::Defer;
                 }
                 b.flush(this);
                 flushed = true;
             }
-            b.last_binds.insert(bkey, res as usize);
+            b.cur_binds.insert(bkey, (mapped, res as usize));
             if flushed {
                 recompute_has_pending(&tb);
             }
@@ -1047,6 +1586,66 @@ unsafe extern "system" fn bind<const SLOT: usize>(this: *mut c_void, shader: *mu
     crate::hooks::record(CTX, SLOT, t0);
 }
 
+unsafe fn set_loose_shader_parameter(
+    this: *mut c_void,
+    slot: usize,
+    shader: *mut c_void,
+    buf_idx: u32,
+    base_idx: u32,
+    num_bytes: u32,
+    new_val: *const c_void,
+    is_vs: bool,
+) {
+    let bytes = if new_val.is_null() || num_bytes == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(new_val as *const u8, num_bytes as usize) }
+    };
+    enum Action {
+        Defer,
+        Forward(*mut c_void),
+    }
+    let action = BATCHERS.with(|cell| {
+        let mut tb = cell.borrow_mut();
+        let b = tb.by_ctx.entry(this as usize).or_insert_with(CtxBatcher::new);
+        let actual_shader = if is_vs && shader as usize == b.cur_normal_vs && b.cur_instanced_vs != 0 {
+            b.cur_instanced_vs as *mut c_void
+        } else {
+            shader
+        };
+        if !b.pass_buckets.is_empty() {
+            b.record_loose_param(slot, actual_shader as usize, buf_idx, base_idx, bytes);
+            return Action::Defer;
+        }
+        let mut flushed = false;
+        if b.count > 0 {
+            // Skip flushing if exact same loose parameter value is already active.
+            let same = b.cur_loose.iter().any(|p| {
+                p.slot == slot && p.shader == actual_shader as usize && p.buf_idx == buf_idx && p.base_idx == base_idx && p.bytes == bytes
+            });
+            if same {
+                return Action::Defer;
+            }
+            b.flush(this);
+            flushed = true;
+        }
+        b.record_loose_param(slot, actual_shader as usize, buf_idx, base_idx, bytes);
+        if flushed {
+            recompute_has_pending(&tb);
+        }
+        Action::Forward(actual_shader)
+    });
+    let actual_shader = match action {
+        Action::Defer => return,
+        Action::Forward(s) => s,
+    };
+    let t0 = crate::hooks::now_ns();
+    let f: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *const c_void) =
+        unsafe { core::mem::transmute(crate::hooks::original(CTX, slot)) };
+    unsafe { f(this, actual_shader, buf_idx, base_idx, num_bytes, new_val) };
+    crate::hooks::record(CTX, slot, t0);
+}
+
 unsafe extern "system" fn set_vs_shader_parameter(
     this: *mut c_void,
     shader: *mut c_void,
@@ -1055,23 +1654,18 @@ unsafe extern "system" fn set_vs_shader_parameter(
     num_bytes: u32,
     new_val: *const c_void,
 ) {
-    if has_pending_batch() {
-        flush_current_thread();
-    }
-    let actual_shader = BATCHERS.with(|cell| {
-        let tb = cell.borrow();
-        tb.by_ctx
-            .get(&(this as usize))
-            .filter(|b| shader as usize == b.cur_normal_vs && b.cur_instanced_vs != 0)
-            .map(|b| b.cur_instanced_vs as *mut c_void)
-            .unwrap_or(shader)
-    });
-    let slot = VS_PARAM_SLOT.load(Relaxed);
-    let t0 = crate::hooks::now_ns();
-    let f: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *const c_void) =
-        unsafe { core::mem::transmute(crate::hooks::original(CTX, slot)) };
-    unsafe { f(this, actual_shader, buf_idx, base_idx, num_bytes, new_val) };
-    crate::hooks::record(CTX, slot, t0);
+    unsafe { set_loose_shader_parameter(this, VS_PARAM_SLOT.load(Relaxed), shader, buf_idx, base_idx, num_bytes, new_val, true) }
+}
+
+unsafe extern "system" fn set_ps_shader_parameter(
+    this: *mut c_void,
+    shader: *mut c_void,
+    buf_idx: u32,
+    base_idx: u32,
+    num_bytes: u32,
+    new_val: *const c_void,
+) {
+    unsafe { set_loose_shader_parameter(this, PS_PARAM_SLOT.load(Relaxed), shader, buf_idx, base_idx, num_bytes, new_val, false) }
 }
 
 unsafe extern "system" fn bind_uav_count(this: *mut c_void, shader: *mut c_void, i: u32, uav: *mut c_void, count: u32) {
@@ -1111,13 +1705,29 @@ unsafe extern "system" fn draw_indexed_primitive(
             None
         };
         let Some(bytes) = prim_bytes else {
+            let had_pass = !b.pass_buckets.is_empty();
+            if had_pass {
+                b.flush_pass(this);
+            }
             if b.count > 0 {
                 b.flush(this);
             }
-            b.flush_deferred_vs_ub(this);
+            if had_pass {
+                b.sync_live_state_to_rhi(this);
+            } else {
+                b.flush_deferred_vs_ub(this);
+            }
             recompute_has_pending(&tb);
             return false;
         };
+        if b.can_pass_coalesce() {
+            if b.count > 0 {
+                b.flush(this);
+            }
+            b.queue_pass_draw(key, b.pending_vs_prim_ub, bytes);
+            HAS_PENDING.with(|c| c.set(true));
+            return true;
+        }
         if b.count > 0 && (b.key != Some(key) || b.count >= MAX_BATCH) {
             b.flush(this);
         }
@@ -1199,5 +1809,85 @@ mod tests {
 
         pc.invalidate(0x4000_0010);
         assert!(pc.get(0x4000_0010).is_none());
+    }
+
+    #[test]
+    fn order_independent_opaque_pass_coalesces_interleaved_structures() {
+        // Simulate Unreal's front-to-back distance-sorted draw list interleaving walls,
+        // floors, and painted walls across an opaque pass.
+        let mut b = CtxBatcher::new();
+        b.blend_opaque = true;
+        b.ds_order_independent = true;
+        b.cur_blend = 0x1000;
+        b.cur_ds = 0x2000;
+        b.cur_raster = 0x3000;
+        b.cur_bss = 0x4000;
+        b.cur_instanced_vs = 0x5000;
+        b.vs_prim_vk = 1;
+
+        let wall_key = DrawKey { ib: 0xAA, prim_type: 0, base_vtx: 0, first_instance: 0, num_vtx: 24, start_idx: 0, num_prims: 12 };
+        let floor_key = DrawKey { ib: 0xBB, prim_type: 0, base_vtx: 0, first_instance: 0, num_vtx: 24, start_idx: 0, num_prims: 12 };
+
+        // Interleave 50 walls + 50 floors + 10 red-painted walls:
+        // Consecutive-only batching would emit 110 draws (0 saved);
+        // Order-independent pass coalescing collapses all 110 draws into 3 buckets!
+        for i in 0..50usize {
+            let mut w = [0u8; PRIM_BYTES];
+            w[0] = i as u8;
+            b.streams[0] = StreamState { vb: 0x111, stride: 32, offset: 0 };
+            b.cur_binds.clear();
+            b.cur_binds.insert((10, 0x5000, 0), (0, 0x9001));
+            b.cur_loose.clear();
+            b.queue_pass_draw(wall_key, 0x10000 + i, w);
+
+            let mut f = [0u8; PRIM_BYTES];
+            f[0] = (100 + i) as u8;
+            b.streams[0] = StreamState { vb: 0x222, stride: 32, offset: 0 };
+            b.cur_binds.clear();
+            b.cur_binds.insert((10, 0x5000, 0), (0, 0x9002));
+            b.cur_loose.clear();
+            b.queue_pass_draw(floor_key, 0x20000 + i, f);
+        }
+        for i in 0..10usize {
+            let mut p = [0u8; PRIM_BYTES];
+            p[0] = (200 + i) as u8;
+            b.streams[0] = StreamState { vb: 0x111, stride: 32, offset: 0 };
+            b.cur_binds.clear();
+            b.cur_binds.insert((10, 0x5000, 0), (0, 0x9001));
+            b.cur_loose.clear();
+            b.record_loose_param(71, 0x6000, 0, 0, &[255, 0, 0, 255]);
+            b.queue_pass_draw(wall_key, 0x30000 + i, p);
+        }
+
+        assert_eq!(b.pass_buckets.len(), 3);
+        assert_eq!(b.pass_buckets[0].ubs.len(), 50); // 50 walls -> 1 draw
+        assert_eq!(b.pass_buckets[1].ubs.len(), 50); // 50 floors -> 1 draw
+        assert_eq!(b.pass_buckets[2].ubs.len(), 10); // 10 painted walls -> 1 draw
+        assert_eq!(b.pass_buckets[0].data.len(), 50 * PRIM_BYTES);
+    }
+
+    #[test]
+    fn blend_and_depth_predicates_match_pdb_offsets() {
+        // Synthetic FVulkanBlendState (352 bytes): all blendEnable == 0 -> opaque.
+        let mut bs = vec![0u8; 352];
+        assert!(unsafe { blend_is_opaque(bs.as_mut_ptr() as *mut c_void) });
+        // Enable blending on attachment 2 (+0x18 + 2*32) -> translucent.
+        bs[0x18 + 64] = 1;
+        assert!(!unsafe { blend_is_opaque(bs.as_mut_ptr() as *mut c_void) });
+
+        // Synthetic FVulkanDepthStencilState (152 bytes): depthTest + depthWrite, no stencil -> order-independent.
+        let mut ds = vec![0u8; 152];
+        ds[0x28 + 0x14] = 1; // depthTestEnable
+        ds[0x28 + 0x18] = 1; // depthWriteEnable
+        assert!(unsafe { depth_stencil_is_order_independent(ds.as_mut_ptr() as *mut c_void) });
+        // Stencil enabled with EQUAL (2) -> NOT order-independent.
+        ds[0x28 + 0x24] = 1; // stencilTestEnable
+        ds[0x28 + 0x34] = 2; // front.compareOp
+        ds[0x28 + 0x50] = 2; // back.compareOp
+        assert!(!unsafe { depth_stencil_is_order_independent(ds.as_mut_ptr() as *mut c_void) });
+        // Stencil enabled with ALWAYS (7) on both faces -> order-independent constant mask write.
+        ds[0x28 + 0x34] = 7;
+        ds[0x28 + 0x50] = 7;
+        assert!(unsafe { depth_stencil_is_order_independent(ds.as_mut_ptr() as *mut c_void) });
     }
 }
