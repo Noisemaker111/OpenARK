@@ -483,14 +483,16 @@ fn check_pixel(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: 
 /// Vertex shaders: 64 vertices of noise through the shader as a point list; D3D11
 /// streams the outputs out, Vulkan captures them (translator test option), and every
 /// output component is compared.
-fn check_vertex(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: bool) -> Result<&'static str, String> {
+fn check_vertex(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops: bool, test_instanced: bool) -> Result<&'static str, String> {
     let sigs = sig::read(blob);
     let count = 64u32;
     let regs_in = sigs.inputs.iter().filter(|e| e.system_value == 0).map(|e| e.vertex_location() + 1).max().unwrap_or(0);
     let regs_out = sigs.outputs.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0);
+    let inst_slot = if test_instanced { t.instanced_primitive_slot } else { None };
+    let instances = if inst_slot.is_some() { 4u32 } else { 1u32 };
     check(c, has_loops, |c, small, mode| {
         let seed = dxbc::hash(blob) ^ small as u64;
-        let res = resources(t, small, seed, mode);
+        let mut vk_res = resources(t, small, seed, mode);
         let mut rng = Rng(seed.rotate_left(17) | 1);
         let mut vertices = vec![0u32; (count * regs_in * 4) as usize];
         for v in 0..count {
@@ -501,35 +503,60 @@ fn check_vertex(c: &mut Ctx, name: &str, blob: &[u8], t: &Translated, has_loops:
                 }
             }
         }
-        let (vk_out, cap, guard) = c.vk.run_vertex(t, &res, &vertices, regs_in, count, regs_out)?;
-        if guard > 0 {
-            return Ok(Attempt::Guard);
+        // When testing automatic GPU instancing, pack 4 distinct 272-byte Primitive buffers
+        // into the single Vulkan uniform buffer and compare each instance against its own D3D11 draw.
+        let mut per_inst_prim: Vec<Vec<u32>> = Vec::new();
+        let prim_res_idx = inst_slot.and_then(|s| vk_res.iter().position(|r| r.kind == BindingKind::UniformBuffer && r.slot == s));
+        if let Some(idx) = prim_res_idx {
+            let stride_words = (dxbc::spirv::PRIMITIVE_UB_VEC4S * 4) as usize;
+            let mut packed_ub = Vec::with_capacity(stride_words * instances as usize);
+            for inst in 0..instances {
+                let r_i = resources(t, small, seed ^ ((inst as u64 + 1) * 0x9e37_79b9_7f4a_7c15), mode);
+                let mut slice = r_i[idx].data.clone();
+                slice.resize(stride_words, 0);
+                packed_ub.extend_from_slice(&slice);
+                per_inst_prim.push(slice);
+            }
+            vk_res[idx].data = packed_ub;
         }
-        let (dx_out, streamed) = c.dx.run_vertex(blob, &res, &vertices, regs_in, count, &sigs.inputs, &sigs.outputs).map_err(|e| format!("d3d11 harness gap: {e}"))?;
-        let again = c.dx.run_vertex(blob, &res, &vertices, regs_in, count, &sigs.inputs, &sigs.outputs).ok();
-        // The captured registers, laid out the way stream output packs them.
-        let packed: Vec<u32> = (0..count)
-            .flat_map(|v| {
-                let cap = &cap;
-                sigs.outputs.iter().flat_map(move |e| {
-                    let lo = e.mask.trailing_zeros();
-                    (lo..lo + e.mask.count_ones()).map(move |k| cap.get(((v * regs_out + e.register) * 4 + k) as usize).copied().unwrap_or(0))
-                })
-            })
-            .collect();
-        // Which packed words belong to o0, for `--cut`.
-        let o0: Vec<bool> = (0..count).flat_map(|_| sigs.outputs.iter().flat_map(|e| std::iter::repeat_n(e.register == 0, e.mask.count_ones() as usize))).collect();
-        let keep = |w: &[u32]| -> Vec<u32> { if c.cut { w.iter().zip(&o0).filter(|x| *x.1).map(|x| *x.0).collect() } else { w.to_vec() } };
-        let (streamed, packed) = (keep(&streamed), keep(&packed));
-        let again_streamed = again.as_ref().map(|x| keep(&x.1));
         let mut tally = Tally::default();
-        let label = format!("{name} ({mode:?})");
+        let mut same = true;
         let ty = if sigs.outputs.iter().all(|e| e.component_type == 3) { Ty::F } else { Ty::U };
-        let mut same = compare_stable(&label, "outputs", &streamed, again_streamed.as_deref(), &packed, None, ty, &mut tally);
-        for (k, (a, b)) in vk_out.iter().zip(&dx_out).enumerate() {
-            if let (Some(a), Some(b)) = (a, b) {
-                let b2 = again.as_ref().and_then(|x| x.0.get(k)).and_then(|x| x.as_deref());
-                same &= compare_stable(&label, &format!("u{}", res[k].slot), b, b2, a, None, res[k].ty, &mut tally);
+        for inst in 0..instances {
+            let (vk_out, cap, guard) = c.vk.run_vertex(t, &vk_res, &vertices, regs_in, count, regs_out, inst)?;
+            if guard > 0 {
+                return Ok(Attempt::Guard);
+            }
+            let mut dx_res_owned;
+            let dx_res = if let Some(idx) = prim_res_idx {
+                dx_res_owned = vk_res.iter().map(|r| Resource { data: r.data.clone(), ..*r }).collect::<Vec<_>>();
+                dx_res_owned[idx].data = per_inst_prim[inst as usize].clone();
+                &dx_res_owned[..]
+            } else {
+                &vk_res[..]
+            };
+            let (dx_out, streamed) = c.dx.run_vertex(blob, dx_res, &vertices, regs_in, count, &sigs.inputs, &sigs.outputs).map_err(|e| format!("d3d11 harness gap: {e}"))?;
+            let again = if inst == 0 { c.dx.run_vertex(blob, dx_res, &vertices, regs_in, count, &sigs.inputs, &sigs.outputs).ok() } else { None };
+            let packed: Vec<u32> = (0..count)
+                .flat_map(|v| {
+                    let cap = &cap;
+                    sigs.outputs.iter().flat_map(move |e| {
+                        let lo = e.mask.trailing_zeros();
+                        (lo..lo + e.mask.count_ones()).map(move |k| cap.get(((v * regs_out + e.register) * 4 + k) as usize).copied().unwrap_or(0))
+                    })
+                })
+                .collect();
+            let o0: Vec<bool> = (0..count).flat_map(|_| sigs.outputs.iter().flat_map(|e| std::iter::repeat_n(e.register == 0, e.mask.count_ones() as usize))).collect();
+            let keep = |w: &[u32]| -> Vec<u32> { if c.cut { w.iter().zip(&o0).filter(|x| *x.1).map(|x| *x.0).collect() } else { w.to_vec() } };
+            let (streamed, packed) = (keep(&streamed), keep(&packed));
+            let again_streamed = again.as_ref().map(|x| keep(&x.1));
+            let label = format!("{name} ({mode:?} inst={inst})");
+            same &= compare_stable(&label, "outputs", &streamed, again_streamed.as_deref(), &packed, None, ty, &mut tally);
+            for (k, (a, b)) in vk_out.iter().zip(&dx_out).enumerate() {
+                if let (Some(a), Some(b)) = (a, b) {
+                    let b2 = again.as_ref().and_then(|x| x.0.get(k)).and_then(|x| x.as_deref());
+                    same &= compare_stable(&label, &format!("u{}", dx_res[k].slot), b, b2, a, None, dx_res[k].ty, &mut tally);
+                }
             }
         }
         Ok(Attempt::Compared { same, tally })
@@ -545,6 +572,7 @@ fn main() {
     let mut probe: Option<usize> = None;
     let mut stage: Option<usize> = None;
     let mut show_feeder = false;
+    let mut instanced = false;
     let mut cut: Option<(usize, u32)> = None;
     let mut sample = 1u64;
     let mut args = std::env::args().skip(1);
@@ -554,6 +582,7 @@ fn main() {
             "--only" => only = args.next(),
             "--stage" => stage = args.next().map(|s| match s.as_str() { "ps" => 0, "vs" => 1, _ => 5 }),
             "--feeder" => show_feeder = true,
+            "--instanced" => instanced = true,
             // `--sample 20`: only shaders whose hash is a multiple of 20, a fixed 1-in-20
             // slice of a big corpus (the whole game holds 271,200 shaders).
             "--sample" => sample = args.next().and_then(|v| v.parse().ok()).unwrap_or(1).max(1),
@@ -601,11 +630,23 @@ fn main() {
             eprintln!("> {name} stage {}", prog.stage);
         }
         let has_loops = prog.instructions().any(|i| i.opcode == 48);
-        let opts = dxbc::spirv::Options { loop_guard: Some(LOOP_BUDGET), probe: c.probe, capture: prog.stage == 1, ..Default::default() };
+        let opts = dxbc::spirv::Options {
+            loop_guard: Some(LOOP_BUDGET),
+            probe: c.probe,
+            capture: prog.stage == 1,
+            instance_primitive_ub: instanced && prog.stage == 1,
+            exclude_cb_mask: 1, // exclude cb0 ($Globals) in standalone raw-DXBC difftest
+            ..Default::default()
+        };
         let r = match dxbc::spirv::translate_with(blob, opts) {
             Err(e) => Err(format!("not translated: {}", e.0)),
             Ok(t) if prog.stage == 5 => check_compute(&mut c, &name, blob, &t, has_loops),
-            Ok(t) if prog.stage == 1 => check_vertex(&mut c, &name, blob, &t, has_loops),
+            Ok(t) if prog.stage == 1 => {
+                if instanced && t.instanced_primitive_slot.is_none() {
+                    return;
+                }
+                check_vertex(&mut c, &name, blob, &t, has_loops, instanced)
+            }
             Ok(t) => check_pixel(&mut c, &name, blob, &t, has_loops),
         };
         let r = match r {

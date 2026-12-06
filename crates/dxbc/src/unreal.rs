@@ -126,11 +126,13 @@ pub struct Remap {
     pub sampler: [u16; 16],
     pub uav: [u16; 8],
     pub uniform_buffer: [u16; 16],
+    /// D3D `cb#` register of a Vertex Shader's widened 17-vec4 `Primitive` UB (`NONE` if not instanced).
+    pub instanced_prim_d3d: u16,
 }
 
 impl Default for Remap {
     fn default() -> Self {
-        Remap { srv: [NONE; 128], sampler: [NONE; 16], uav: [NONE; 8], uniform_buffer: [NONE; 16] }
+        Remap { srv: [NONE; 128], sampler: [NONE; 16], uav: [NONE; 8], uniform_buffer: [NONE; 16], instanced_prim_d3d: NONE }
     }
 }
 
@@ -216,11 +218,29 @@ struct Ub {
 
 /// Converts one shader. `name` goes into the header's debug name.
 pub fn convert(d3d11: &[u8], name: &str) -> Result<Converted, String> {
+    convert_with(d3d11, name, false)
+}
+
+/// Converts a Vertex Shader with automatic GPU instancing: widens its first non-excluded
+/// `<= 17`-vec4 (`Primitive`) constant buffer to 240 instances indexed by `gl_InstanceIndex * 17 + reg`.
+pub fn convert_instanced(d3d11: &[u8], name: &str) -> Result<Converted, String> {
+    convert_with(d3d11, name, true)
+}
+
+fn convert_with(d3d11: &[u8], name: &str, instance_primitive_ub: bool) -> Result<Converted, String> {
     let code = parse_d3d11(d3d11).ok_or("not Unreal D3D11 shader code")?;
-    let opts = spirv::Options { flip_y: true, ..Default::default() };
+    let opts = spirv::Options {
+        flip_y: true,
+        instance_primitive_ub,
+        exclude_cb_mask: code.resource_table_bits | u32::from(code.needs_globals),
+        ..Default::default()
+    };
     let t = spirv::translate_with(code.dxbc, opts).map_err(|e| e.0)?;
     let offsets = decoration_offsets(&t.words);
-    let mut remap = Remap::default();
+    let mut remap = Remap {
+        instanced_prim_d3d: t.instanced_primitive_slot.map(|s| s as u16).unwrap_or(NONE),
+        ..Default::default()
+    };
 
     let mut globals: Vec<Global> = Vec::new();
     let mut packed: Option<(u32, u32, u32)> = None;

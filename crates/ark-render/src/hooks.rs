@@ -108,6 +108,9 @@ pub fn original(table: usize, slot: usize) -> usize {
 }
 
 pub fn enter(table: usize, slot: usize, a0: *mut core::ffi::c_void) -> u64 {
+    if table == 1 && crate::vulkan::has_pending_batch() {
+        crate::vulkan::flush_current_thread();
+    }
     if table == 0 && DUMP_SHADERS.get().copied().unwrap_or(false) && SHADER_SLOTS.get().is_some_and(|s| s[slot]) && !a0.is_null() {
         save_shader(a0);
     }
@@ -246,10 +249,12 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
     let wall_ms = (b.at_ns - a.at_ns) as f64 / 1e6;
     let per_frame = |v: u64| v as f64 / frames as f64;
     let thread_ms: [f64; 3] = std::array::from_fn(|i| per_frame(b.thread_ns[i] - a.thread_ns[i]) / 1e6);
+    let (inst_batches, inst_saved) = crate::vulkan::instancing_stats();
     let mut out = format!(
         "frames {frames}, over {:.0} s\nframe time: median {} ms, 95th {} ms, 99th {} ms (fps median {:.0})\n\
          renderer calls: {:.2} ms per frame of {:.2} ms per frame, {:.0} draws per frame\n\
-         {:.0} draws per frame change only per-object constants since the draw before (what instancing could merge)\n",
+         {:.0} draws per frame change only per-object constants since the draw before (what instancing could merge)\n\
+         auto-instancing (total): {inst_batches} batches, {inst_saved} draw calls saved\n",
         wall_ms / 1000.0,
         pct(0.5),
         pct(0.95),
