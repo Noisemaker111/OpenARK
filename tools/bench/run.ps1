@@ -38,11 +38,12 @@ if (-not $Force) {
     $busy = Get-Process | Where-Object { $_.ProcessName -match '-Win64-Shipping$|^Subnautica|^ROB' }
     if ($busy) { throw "another game is running: $($busy.ProcessName -join ', ') (use -Force to run anyway)" }
     $util = & nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>$null
-    if ($util -and [int]$util -gt 20) { throw "GPU is $util% busy (use -Force to run anyway)" }
-}
+    if ($util -and [int]$util -gt 20) { throw "GPU is $util% busy (use -Force to run anyway)" }}
 if (-not $Server -and -not (Get-Process steam -ErrorAction SilentlyContinue)) { Write-Warning "Steam is not running; ARK needs it to start" }
 
 if (-not $NoBuild) {
+    # rustup installs into ~/.cargo/bin, which shells started by agents don't always have on PATH.
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH" }
     Push-Location $repo
     try { cargo build --release -p ark-render; if ($LASTEXITCODE) { throw "build failed" } } finally { Pop-Location }
 }
