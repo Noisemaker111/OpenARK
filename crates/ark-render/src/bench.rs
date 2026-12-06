@@ -428,6 +428,7 @@ fn process_memory() -> (f64, f64) {
 
 fn begin(r: &Run, name: &str) -> Recording {
     TICK_US.lock().unwrap().clear();
+    let _ = crate::cpufix::report();
     RECORDING.store(1, Relaxed);
     Recording {
         name: name.to_string(),
@@ -489,6 +490,11 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
         text += "\n";
         text += &t;
         fields.extend(f);
+    }
+    let fixes = crate::cpufix::report();
+    if !fixes.is_empty() {
+        text += "\nour game-thread replacements during the recording:\n";
+        text += &fixes;
     }
     if let Some((s, names)) = &r.sampler {
         let none = Counts::default();

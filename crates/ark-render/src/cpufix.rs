@@ -10,7 +10,7 @@
 //! Disable with `-noarkcpufix` for clean A/B comparisons.
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
@@ -266,6 +266,23 @@ const ANSI_SLOTS: usize = 1 << 20; // 1M slots = 8 MB (handles up to 500k+ clien
 const WIDE_SLOTS: usize = 1 << 16; // 64K slots = 512 KB
 
 static FNAME_GETNAMES_ADDR: AtomicUsize = AtomicUsize::new(0);
+/// Per detour: calls, and calls that fell back to the game's original code. A detour
+/// that mostly falls back costs its own overhead on top of the original.
+pub static COUNTS: [[AtomicU64; 2]; 4] = [const { [const { AtomicU64::new(0) }; 2] }; 4];
+const C_FNAME_ANSI: usize = 0;
+const C_FNAME_WIDE: usize = 1;
+const C_FIND_FUNC: usize = 2;
+const C_STASIS: usize = 3;
+pub const COUNT_NAMES: [&str; 4] = ["FName ANSI", "FName Wide", "FindFunctionByName", "TickStasisForCharacter"];
+
+#[inline]
+fn count(which: usize, fell_back: bool) {
+    COUNTS[which][0].fetch_add(1, Ordering::Relaxed);
+    if fell_back {
+        COUNTS[which][1].fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 static FNAME_ANSI_ORIG: AtomicUsize = AtomicUsize::new(0);
 static FNAME_WIDE_ORIG: AtomicUsize = AtomicUsize::new(0);
 static GFRAME_COUNTER_ADDR: AtomicUsize = AtomicUsize::new(0);
@@ -516,9 +533,11 @@ unsafe extern "system" fn fname_find_or_add_ansi(
         let idx = ANSI_INDEX.get_or_init(|| OpenPtrIndex::new(ANSI_SLOTS, false));
         if let Some(found) = idx.find_ansi(name) {
             unsafe { *out_idx = found };
+            count(C_FNAME_ANSI, false);
             return true;
         }
     }
+    count(C_FNAME_ANSI, true);
     let orig: unsafe extern "system" fn(*const u8, i32, i32, *mut i32) -> bool =
         unsafe { core::mem::transmute(FNAME_ANSI_ORIG.load(Ordering::Relaxed)) };
     unsafe { orig(name, find_type, name_case, out_idx) }
@@ -534,9 +553,11 @@ unsafe extern "system" fn fname_find_or_add_wide(
         let idx = WIDE_INDEX.get_or_init(|| OpenPtrIndex::new(WIDE_SLOTS, true));
         if let Some(found) = idx.find_wide(name) {
             unsafe { *out_idx = found };
+            count(C_FNAME_WIDE, false);
             return true;
         }
     }
+    count(C_FNAME_WIDE, true);
     let orig: unsafe extern "system" fn(*const u16, i32, i32, *mut i32) -> bool =
         unsafe { core::mem::transmute(FNAME_WIDE_ORIG.load(Ordering::Relaxed)) };
     unsafe { orig(name, find_type, name_case, out_idx) }
@@ -659,14 +680,17 @@ unsafe extern "system" fn find_function_by_name(class: usize, fname: u64, includ
     let orig: unsafe extern "system" fn(usize, u64, i32) -> usize =
         unsafe { core::mem::transmute(FIND_FUNC_ORIG.load(Ordering::Relaxed)) };
     if class == 0 || include_super == 0 || gframe_counter() < 10 {
+        count(C_FIND_FUNC, true);
         return unsafe { orig(class, fname, include_super) };
     }
     let class_name = unsafe { *((class + 0x18) as *const u64) };
     let func_map_num = unsafe { *((class + 0x110) as *const i32) };
     let tbl = FUNC_TABLE.get_or_init(FuncDispatchTable::new);
     if let Some(f) = tbl.lookup(class, class_name, func_map_num, fname) {
+        count(C_FIND_FUNC, false);
         return f;
     }
+    count(C_FIND_FUNC, true);
     let res = unsafe { orig(class, fname, include_super) };
     if res != 0 {
         tbl.insert(class, class_name, func_map_num, fname, res);
@@ -797,6 +821,7 @@ unsafe extern "system" fn tick_stasis_for_character(world: usize, character: usi
         unsafe { *((root + 0x0f0) as *const FVector) }
     };
     let skip = STASIS_CACHE.with(|c| c.borrow_mut().should_skip(world, character, loc, world_time));
+    count(C_STASIS, !skip);
     if !skip {
         unsafe { orig(world, character, at_ptr) };
     }
@@ -1003,6 +1028,19 @@ unsafe extern "system" fn timer_manager_tick(mgr: usize, delta: f32) {
 // Installation
 // ---------------------------------------------------------------------------
 static INSTALLED: AtomicBool = AtomicBool::new(false);
+
+/// Calls and fallbacks per detour since the last call, for a recording's report.
+pub fn report() -> String {
+    let mut out = String::new();
+    for (i, name) in COUNT_NAMES.iter().enumerate() {
+        let calls = COUNTS[i][0].swap(0, Ordering::Relaxed);
+        let back = COUNTS[i][1].swap(0, Ordering::Relaxed);
+        if calls > 0 {
+            out += &format!("{name}: {calls} calls, {back} ({:.0}%) ran the original\n", back as f64 * 100.0 / calls as f64);
+        }
+    }
+    out
+}
 
 pub fn install() {
     if !crate::in_shootergame() || crate::has_switch("-noarkcpufix") {
