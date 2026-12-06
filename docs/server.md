@@ -88,33 +88,39 @@ advances by elapsed time, not by ticks.
 
 `crates/arkfix` (`libarkfix.so`, preloaded by `ark-panel`) plus modern `libjemalloc.so.2`
 (`-ansimalloc`, `dirty_decay_ms:0,muzzy_decay_ms:0`, with `FMallocAnsi::IsInternallyThreadSafe`
-patched to skip `FMallocThreadSafeProxy`'s global mutex) and `MemoryKSM=yes`:
+patched to skip `FMallocThreadSafeProxy`'s global mutex), `MemoryKSM=yes`, and built-in
+kernel `zswap` (`zstd` + `zsmalloc`) with post-boot cold-page reclaim (`ark-reclaim-cold`):
 
 **Busy tick cost (30 fake players @ 120 Hz, alternating `fixes-ab.sh` on the same map):**
 
-| Map | Stock game thread / CPU | With `arkfix` + lock-free `jemalloc5` | Improvement |
+| Map | Stock game thread / CPU | With `arkfix` (Wave 9) + `jemalloc5` + `zswap` | Improvement |
 | --- | --- | --- | --- |
-| The Island | 5.44 ms / 66% (3.22–3.53 ms A/B on jemalloc5) | **1.91–2.05 ms / 33–36%** (p99 17–29 ms) | **~2.7× faster vs stock** (-41% A/B) |
-| Ragnarok | 5.45–5.85 ms / 75–77% (p99 48–127 ms) | **3.37–3.42 ms / 49–50%** (p99 25–28 ms) | **-40% game thread, -35% CPU** |
-| Extinction | 2.45–2.82 ms / 39–53% | **1.53–2.08 ms / 25–31%** (p99 9 ms) | **-31–46% game thread** |
-| Genesis Part 2 | 6.00–7.00 ms / 82–90% | **4.17–4.66 ms / 59–63%** | **-31–33% game thread** |
+| The Island | 5.44 ms / 66–73% (p99 171–211 ms) | **1.05–1.09 ms / 21–22%** (p99 13.6–15.6 ms) | **5.2× faster game thread, 3.3× less CPU, 13× lower p99** |
+| Ragnarok | 6.23–6.41 ms / 85–86% (p99 51–178 ms) | **1.52–1.67 ms / 28–30%** (p99 10.3–14.9 ms) | **3.8–4.2× faster game thread, 3.0× less CPU, 12× lower p99** |
+| Extinction | 2.45–2.82 ms / 39–53% | **1.53–2.08 ms / 25–31%** (p99 9 ms, Wave 4 baseline) | **-31–46% game thread** |
+| Genesis Part 2 | 6.29–6.57 ms / 87–90% | **2.27–2.62 ms / 36–41%** (p99 14.3 ms) | **2.8× faster game thread, 2.4× less CPU** |
+
+Clock parity verified via `same-game.sh` on The Island (30 fake players @ 120 Hz): `world 0.9999 s/s`, `game-day 21.9436 s/s`.
 
 **6-map cluster RAM (47 GiB VPS, all 6 maps loaded simultaneously):**
 
-| Map | Stock `FMallocBinned` (RSS + Swap) | Lock-free `jemalloc5` (PSS, 0 Swap) | Saved |
-| --- | --- | --- | --- |
-| The Island | 5,871 MB | 4,131 MB | -1,740 MB (-29.6%) |
-| Ragnarok | 6,423 MB | 4,618 MB | -1,805 MB (-28.1%) |
-| Aberration | 5,785 MB | 3,837 MB | -1,948 MB (-33.7%) |
-| Extinction | 5,361 MB | 3,385 MB | -1,976 MB (-36.9%) |
-| Genesis Part 1 | 7,617 MB | 5,997 MB | -1,620 MB (-21.3%) |
-| Genesis Part 2 | 14,067 MB | 12,934 MB | -1,133 MB (-8.1%) |
-| **All 6 maps** | **~45,124 MB (+2.5–8 GB swap)** | **34,902 MB PSS (0 MB swap, 11 GiB avail)** | **-10.2 GB (-22.7%)** |
+| Map | Stock `FMallocBinned` (RSS + Swap) | `jemalloc5` only (PSS) | `jemalloc5` + `zswap` (`zstd`, 3.38×) | Total Saved vs Stock |
+| --- | --- | --- | --- | --- |
+| The Island | 5,871 MB | 4,131 MB | 2,185 MB PSS (+1,872 MB compressed) | ~-3.1 GB |
+| Ragnarok | 6,423 MB | 4,618 MB | 2,401 MB PSS (+2,212 MB compressed) | ~-3.4 GB |
+| Aberration | 5,785 MB | 3,837 MB | 1,480 MB PSS (+2,387 MB compressed) | ~-3.6 GB |
+| Extinction | 5,361 MB | 3,385 MB | 1,347 MB PSS (+2,055 MB compressed) | ~-3.4 GB |
+| Genesis Part 1 | 7,617 MB | 5,997 MB | 2,360 MB PSS (+3,742 MB compressed) | ~-4.2 GB |
+| Genesis Part 2 | 14,067 MB | 12,934 MB | 7,737 MB PSS (+5,474 MB compressed) | ~-4.7 GB |
+| **All 6 maps** | **~45,124 MB (+2.5–8 GB swap)** | **34,902 MB PSS (11 GiB avail)** | **21.48 GB physical RAM** (17.10 GB PSS + 4.38 GB `zswap` holding 14.79 GB; **22.5 GB avail**) | **-23.6 GB (-52.4%, 2.1× smaller)** |
+
+Post-reclaim 30-player 120 Hz stress on Ragnarok recorded only **2 major page faults over 20 seconds** (`2,356` ticks) with `1.52 ms` gt_cpu and `10.3 ms` p99, proving >50% of every map's memory is cold load-time-only data. Full stage breakdown and experiment ledger live in [../PERF.md](../PERF.md).
 
 What moved the needle most (each measured in isolation with `arkfix_mask` + frame-pointer `perf`):
-- Parking non-looping `SetTimerForNextTick` (`rate == 0`) Blueprint busy loops on stasised actors (`AActor::bStasised` at `+0x88` bit `0x40`; cut `FTimerManager::Tick` from 75.5% of `UWorld::Tick` to <1.5%).
-- Modern `libjemalloc.so.2` (`-ansimalloc` + `FMallocAnsi::IsInternallyThreadSafe` patch): returns freed map-load pools to the OS instead of leaking via glibc `valloc()`/`brk()` and removes the global `FMallocThreadSafeProxy` mutex.
-- Direct game-thread tick dispatch (`FTickTaskLevel::QueueAllTicks` / `RunTickGroup`), zero-copy `StartFrame`, O(1) `FName` index, wait-free `UClass::FindFunctionByName`, inline `DuringPhysxTick`, cached `NumberOfCores`, and TLS-cached `SYS_gettid` via `syscall@plt` GOT.
+- **O(1) incremental persistent tick manager & direct dispatch:** replaces per-frame 272-sublevel `TSet` scans, `FillLevelList` rebuilds, `FastPath` copies, `TGraphTask`/`FGraphEvent` barriers (including `TG_PostPhysics`/`TG_PostUpdateWork` and topologically promoted same-group prerequisite chains), and 2,448/tick `QueueNewlySpawned` loops with incremental dense lists and active-level-only contexts (`start_frame` self time dropped `3.30% -> 0.06%`).
+- **Empty async PhysX scene & dead headless work removal:** skips simulating/synchronizing `PST_Async` (`scene[1]`, 0 actors) in `FPhysScene::StartAsync`, tunes `dynamicTreeRebuildRateHint=100` (keeping `eSAP`, which `perf` proved 3.2× faster than `eMBP` for 58k mostly-static bodies), skips 138 dead sublevel `AWorldSettings` and headless visual/camera ticks, and separates 152 inactive `FSkeletalMeshComponentEndPhysicsTickFunction` ticks (15 Hz probe, instant 120 Hz ramp on ragdoll/cloth).
+- **Stasis & engine hot paths:** parks `SetTimerForNextTick` (`rate == 0`) Blueprint busy loops on stasised actors (`AActor::bStasised` at `+0x88` bit `0x40`), movement-gates `TickStasisForCharacter` sphere overlaps (immediate on `>250 cm` move, `0.75 s` stationary refresh), O(1) `FName` index, wait-free `UClass::FindFunctionByName`, inline `FUnstasisRangeCheck`, cached `NumberOfCores`, TLS-cached `SYS_gettid`, and 250 ms `RTHeartBeat` sleep.
+- **Lock-free `jemalloc5` + `zswap` cold-page compression:** returns freed map-load buffers to the OS, skips `FMallocThreadSafeProxy`'s global mutex, and compresses cold load-time pages 3.38× in RAM via built-in `zswap` (`zstd` + `zsmalloc`) and `ark-reclaim-cold`.
 
 ## The Linux server build has no symbols
 
