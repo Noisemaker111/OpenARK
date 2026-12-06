@@ -197,8 +197,13 @@ fn main() -> pdb::Result<()> {
                 msvc_demangler::demangle(n, msvc_demangler::DemangleFlags::llvm()).unwrap_or_else(|_| n.to_string())
             };
             let max: usize = args.get(5).and_then(|m| m.parse().ok()).unwrap_or(4);
-            let hits: Vec<(u32, String)> =
-                funcs.iter().filter(|(_, n)| n.contains(args[4].as_str())).map(|(r, n)| (*r, n.clone())).take(max).collect();
+            let hits: Vec<(u32, String)> = if let Some(hex) = args[4].strip_prefix("0x").or_else(|| args[4].strip_prefix("0X")) {
+                let rva = u32::from_str_radix(hex, 16).expect("valid hex rva");
+                let label = funcs.get(&rva).cloned().unwrap_or_else(|| format!("sub_{rva:08x}"));
+                vec![(rva, label)]
+            } else {
+                funcs.iter().filter(|(_, n)| n.contains(args[4].as_str())).map(|(r, n)| (*r, n.clone())).take(max).collect()
+            };
             for (rva, name) in hits {
                 let end = all.iter().find(|&&r| r > rva).copied().unwrap_or(rva + 0x1000).min(rva + 0x4000);
                 let Some(sec) = pe.sections().find(|s| {

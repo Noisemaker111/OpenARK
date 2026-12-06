@@ -34,6 +34,7 @@ mod rhi {
 }
 mod symbols;
 mod tickfix;
+pub mod visfix;
 mod vulkan;
 
 fn system_d3d11() -> HMODULE {
@@ -231,6 +232,7 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
             cpufix::install();
             tickfix::install();
             chunkmerge::install();
+            visfix::install();
         }
         if exe().is_some() {
             loadfix::install();
