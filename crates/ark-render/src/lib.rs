@@ -14,6 +14,7 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHan
 
 mod bench;
 mod bench_script;
+mod cpufix;
 #[allow(dead_code, non_snake_case)]
 mod game {
     include!(concat!(env!("OUT_DIR"), "/game.rs"));
@@ -211,6 +212,9 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
         if vulkan::requested() && in_shootergame() {
             VULKAN.set(()).ok();
             vulkan::install();
+        }
+        if in_shootergame() {
+            cpufix::install();
         }
         if bench::requested() {
             bench::install();

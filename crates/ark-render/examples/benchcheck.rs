@@ -45,6 +45,29 @@ const CLIENT_VULKAN_NEEDED: [&str; 10] = [
     "?SecondsPerCycle@FGenericPlatformTime@@1NA",
 ];
 
+/// Client-only symbols and exact Windows x64 prologues verified by `cpufix::install`.
+const CLIENT_CPUFIX_NEEDED: [&str; 5] = [
+    "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
+    "??$InitInternal_FindOrAddNameEntry@D@FName@@CA_NPEBDW4EFindName@@W4ENameCase@@AEAH@Z",
+    "??$InitInternal_FindOrAddNameEntry@_W@FName@@CA_NPEB_WW4EFindName@@W4ENameCase@@AEAH@Z",
+    "?GetNames@FName@@CAAEAV?$TStaticIndirectArrayThreadSafeRead@UFNameEntry@@$0EAAAAA@$0EAAA@@@XZ",
+    "?GFrameCounter@@3_KA",
+];
+const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 3] = [
+    (
+        "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],
+    ),
+    (
+        "??$InitInternal_FindOrAddNameEntry@D@FName@@CA_NPEBDW4EFindName@@W4ENameCase@@AEAH@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x18, 0x55, 0x56, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xec, 0x60],
+    ),
+    (
+        "??$InitInternal_FindOrAddNameEntry@_W@FName@@CA_NPEB_WW4EFindName@@W4ENameCase@@AEAH@Z",
+        &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18],
+    ),
+];
+
 struct Image {
     by_name: HashMap<String, u32>,
     by_rva: HashMap<u32, String>,
@@ -82,6 +105,17 @@ impl Image {
         let ptr = u64::from_le_bytes(sec.data().ok()?.get(off..off + 8)?.try_into().ok()?);
         self.by_rva.get(&(ptr.wrapping_sub(base) as u32)).cloned()
     }
+
+    /// Raw code bytes at `sym`, read from the exe file.
+    fn bytes_at(&self, sym: &str, len: usize) -> Option<Vec<u8>> {
+        use object::{Object, ObjectSection};
+        let pe = object::read::pe::PeFile64::parse(&*self.exe).ok()?;
+        let base = pe.relative_address_base();
+        let rva = *self.by_name.get(sym)? as u64;
+        let sec = pe.sections().find(|s| (s.address() - base..s.address() - base + s.size()).contains(&rva))?;
+        let off = (rva - (sec.address() - base)) as usize;
+        Some(sec.data().ok()?.get(off..off + len)?.to_vec())
+    }
 }
 
 fn short(name: &str) -> String {
@@ -113,6 +147,15 @@ fn main() {
             for (s, want) in [(game::slot::APlayerController_ConsoleCommand, "?ConsoleCommand@AShooterPlayerController@@"), (game::slot::AController_SetControlRotation, "SetControlRotation@")] {
                 let got = img.slot("??_7AShooterPlayerController@@6BAActor@@@", s).unwrap_or_default();
                 check(got.contains(want), format!("{stem}: AShooterPlayerController slot {s}: {}", short(&got)));
+            }
+            let cmissing: Vec<&str> = CLIENT_CPUFIX_NEEDED.iter().copied().filter(|n| !img.by_name.contains_key(*n)).collect();
+            check(
+                cmissing.is_empty(),
+                format!("{stem}: {} of {} cpufix symbols {cmissing:?}", CLIENT_CPUFIX_NEEDED.len() - cmissing.len(), CLIENT_CPUFIX_NEEDED.len()),
+            );
+            for (sym, want) in CLIENT_CPUFIX_PROLOGUES {
+                let got = img.bytes_at(sym, want.len());
+                check(got.as_deref() == Some(want), format!("{stem}: cpufix prologue ({}B) {}", want.len(), short(sym)));
             }
         }
     }
