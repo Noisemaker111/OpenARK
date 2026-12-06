@@ -36,6 +36,20 @@ type StaticClass = unsafe extern "system" fn() -> *mut c_void;
 /// region)`: what the character creation screen's Spawn button runs on the (listen)
 /// server. Bed 0 is none; it saves the default character and restarts the player.
 type RespawnAtPoint = unsafe extern "system" fn(*mut c_void, i32, i32);
+/// `AShooterPlayerState::ServerRequestCreateNewPlayer_Implementation(config)`: what
+/// character creation's confirm runs on the server; it makes the player data that
+/// `PlayerCanRestart` requires. The by-value struct arrives by pointer and the callee
+/// destroys it, so its name is allocated with the engine's own `FMemory::Malloc`.
+type CreateNewPlayer = unsafe extern "system" fn(*mut c_void, *mut CharacterConfig);
+type Malloc = unsafe extern "system" fn(usize, u32) -> *mut c_void;
+
+/// Room for `FPrimalPlayerCharacterConfigStructReplicated` (184 bytes in the client
+/// PDB): the name set at the offset the PDB gives, the rest (colors, bone sliders,
+/// region 0) zero, as a default character.
+#[repr(C, align(16))]
+pub struct CharacterConfig {
+    bytes: [u8; 512],
+}
 type GetAllActorsOfClass = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut TArray);
 
 #[repr(C)]
@@ -69,6 +83,8 @@ struct Engine {
     dino_class: Option<StaticClass>,
     get_all: Option<GetAllActorsOfClass>,
     respawn: Option<RespawnAtPoint>,
+    create_player: Option<CreateNewPlayer>,
+    malloc: Option<Malloc>,
 }
 
 /// Field offsets, read from the PDB of the exe we are in: the client, the server in the
@@ -78,17 +94,33 @@ struct Fields {
     control_rotation: usize,
     root_component: usize,
     relative_location: usize,
+    player_state: usize,
+    my_player_data: usize,
 }
 
 fn fields() -> Option<&'static Fields> {
     static F: OnceLock<Option<Fields>> = OnceLock::new();
     F.get_or_init(|| {
         let t = Instant::now();
-        let want = [("AController", "Pawn"), ("AController", "ControlRotation"), ("AActor", "RootComponent"), ("USceneComponent", "RelativeLocation")];
+        let want = [
+            ("AController", "Pawn"),
+            ("AController", "ControlRotation"),
+            ("AActor", "RootComponent"),
+            ("USceneComponent", "RelativeLocation"),
+            ("AController", "PlayerState"),
+            ("AShooterPlayerState", "MyPlayerData"),
+        ];
         match crate::symbols::field_offsets(&crate::pdb_path()?, &want) {
             Ok(v) => {
                 crate::log(&format!("bench: field offsets read in {:?}: {v:x?}", t.elapsed()));
-                Some(Fields { pawn: v[0], control_rotation: v[1], root_component: v[2], relative_location: v[3] })
+                Some(Fields {
+                    pawn: v[0],
+                    control_rotation: v[1],
+                    root_component: v[2],
+                    relative_location: v[3],
+                    player_state: v[4],
+                    my_player_data: v[5],
+                })
             }
             Err(e) => {
                 crate::log(&format!("bench: field offsets: {e}"));
@@ -251,6 +283,9 @@ pub fn install() {
                     .map(|a| std::mem::transmute::<usize, GetAllActorsOfClass>(a)),
                 respawn: at("?ServerRequestRespawnAtPoint_Implementation@AShooterPlayerController@@UEAAXHH@Z")
                     .map(|a| std::mem::transmute::<usize, RespawnAtPoint>(a)),
+                create_player: at("?ServerRequestCreateNewPlayer_Implementation@AShooterPlayerState@@UEAAXUFPrimalPlayerCharacterConfigStructReplicated@@@Z")
+                    .map(|a| std::mem::transmute::<usize, CreateNewPlayer>(a)),
+                malloc: at("?Malloc@FMemory@@SAPEAX_KI@Z").map(|a| std::mem::transmute::<usize, Malloc>(a)),
             })
             .ok();
     }
@@ -501,6 +536,36 @@ fn console(e: &Engine, pc: *mut c_void, cmd: &str) -> String {
     out
 }
 
+/// A fresh save has no player data, and without it `PlayerCanRestart` refuses every
+/// spawn: confirm character creation first, as the creation screen does.
+fn create_player_if_missing(e: &Engine, pc: *mut c_void) {
+    let (Some(f), Some(create), Some(malloc)) = (fields(), e.create_player, e.malloc) else { return };
+    let ps = unsafe { *((pc as *const u8).add(f.player_state) as *const *mut u8) };
+    if ps.is_null() || !unsafe { *(ps.add(f.my_player_data) as *const *const c_void) }.is_null() {
+        return;
+    }
+    static NAME_AT: OnceLock<Option<usize>> = OnceLock::new();
+    let Some(at) = *NAME_AT.get_or_init(|| {
+        crate::symbols::field_offsets(&crate::pdb_path()?, &[("FPrimalPlayerCharacterConfigStructReplicated", "PlayerCharacterName")]).ok()?.first().copied()
+    }) else {
+        crate::log("bench: PlayerCharacterName not in the PDB");
+        return;
+    };
+    let name: Vec<u16> = "Bench\0".encode_utf16().collect();
+    let data = unsafe { malloc(name.len() * 2, 0) } as *mut u16;
+    if data.is_null() {
+        return;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(name.as_ptr(), data, name.len()) };
+    let mut cfg = CharacterConfig { bytes: [0; 512] };
+    // FString: data, num, max.
+    cfg.bytes[at..at + 8].copy_from_slice(&(data as usize).to_le_bytes());
+    cfg.bytes[at + 8..at + 12].copy_from_slice(&(name.len() as i32).to_le_bytes());
+    cfg.bytes[at + 12..at + 16].copy_from_slice(&(name.len() as i32).to_le_bytes());
+    crate::log("bench: no player data; confirming character creation as \"Bench\"");
+    unsafe { create(ps as *mut c_void, &mut cfg) };
+}
+
 /// Runs every step that is due this tick; stops at the first that has to wait.
 fn step(e: &Engine, r: &mut Run) {
     if r.sampler.is_none() {
@@ -523,8 +588,9 @@ fn step(e: &Engine, r: &mut Run) {
                     (Some(pc), _) if pawn(pc) => true,
                     (Some(pc), Some(respawn)) => {
                         if r.spawn_pressed.is_none_or(|t| t.elapsed().as_secs() >= 10) {
+                            create_player_if_missing(e, pc);
                             crate::log("bench: no character; pressing Spawn (default character, region 0)");
-                            unsafe { respawn(pc, 0, 0) };
+                            unsafe { respawn(pc, -1, 0) };
                             r.spawn_pressed = Some(Instant::now());
                         }
                         false
