@@ -18,6 +18,7 @@ mod util;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -77,6 +78,8 @@ struct App {
     /// Failed sign-ins per address: (count, first failure). Ten wrong passwords lock
     /// that address out for ten minutes, so the password can't be guessed by brute force.
     failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+    /// Broadcast channel for real-time Server-Sent Events (`/api/events`).
+    events: tokio::sync::broadcast::Sender<&'static str>,
 }
 
 type Shared = Arc<App>;
@@ -133,7 +136,12 @@ impl App {
     fn save(&self, c: Config) -> Result<(), String> {
         c.save(&self.path)?;
         *self.cfg.write().unwrap() = c;
+        let _ = self.events.send("settings");
         Ok(())
+    }
+
+    fn notify(&self, kind: &'static str) {
+        let _ = self.events.send(kind);
     }
 
     fn audit(&self, s: &Session, action: &str) {
@@ -444,31 +452,49 @@ async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
         Err(r) => return r,
     };
     let c = app.cfg();
-    let mut maps = vec![];
-    for m in c.cluster_maps() {
-        let unit = c.unit(&m.map);
-        let active = server::is_active(&unit).await;
-        let stats = if active { server::unit_stats(&unit).await } else { None };
-        let (state, players) = if !active {
-            ("stopped", vec![])
-        } else {
-            match server::rcon(&c, &m.map, "ListPlayers").await {
-                Ok(r) => ("online", arkrcon::parse_players(&r)),
-                Err(_) => ("starting", vec![]),
-            }
-        };
-        let (port, query, _) = config::ports(&c.game, m.index);
-        maps.push(json!({
-            "map": m.map,
-            "title": m.title,
-            "custom": m.mod_id.is_some(),
-            "state": state,
-            "stats": stats,
-            "players": players.iter().map(|(n, id)| json!({ "name": n, "id": id })).collect::<Vec<_>>(),
-            "address": format!("{}:{port}", c.public_host),
-            "steam": format!("steam://connect/{}:{query}", c.public_host),
-        }));
+    let cluster = c.cluster_maps();
+    let mut set = tokio::task::JoinSet::new();
+    for (pos, m) in cluster.into_iter().enumerate() {
+        let c2 = c.clone();
+        set.spawn(async move {
+            let unit = c2.unit(&m.map);
+            let active = server::is_active(&unit).await;
+            let (stats, state, players) = if !active {
+                (None, "stopped", vec![])
+            } else {
+                let (st, rcon) = tokio::join!(
+                    server::unit_stats(&unit),
+                    server::rcon(&c2, &m.map, "ListPlayers"),
+                );
+                match rcon {
+                    Ok(r) => (st, "online", arkrcon::parse_players(&r)),
+                    Err(_) => (st, "starting", vec![]),
+                }
+            };
+            let (port, query, _) = config::ports(&c2.game, m.index);
+            (
+                pos,
+                json!({
+                    "map": m.map,
+                    "title": m.title,
+                    "custom": m.mod_id.is_some(),
+                    "state": state,
+                    "stats": stats,
+                    "players": players.iter().map(|(n, id)| json!({ "name": n, "id": id })).collect::<Vec<_>>(),
+                    "address": format!("{}:{query}", c2.public_host),
+                    "query_address": format!("{}:{query}", c2.public_host),
+                    "game_address": format!("{}:{port}", c2.public_host),
+                    "steam": format!("steam://connect/{}:{query}", c2.public_host),
+                }),
+            )
+        });
     }
+    let mut indexed = Vec::new();
+    while let Some(Ok(item)) = set.join_next().await {
+        indexed.push(item);
+    }
+    indexed.sort_by_key(|(pos, _)| *pos);
+    let maps: Vec<Value> = indexed.into_iter().map(|(_, v)| v).collect();
     let jobs = server::JOBS.lock().unwrap().clone();
     Json(json!({
         "me": { "name": s.name, "email": s.email, "picture": s.picture, "owner": s.role == Role::Owner, "console": s.role == Role::Owner || c.friends_can_use_console },
@@ -478,6 +504,53 @@ async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
         "jobs": jobs,
     }))
     .into_response()
+}
+
+/// Real-time Server-Sent Events stream (`/api/events`): pushes instant updates on every
+/// state/job/settings change plus a 6-second telemetry tick and 15-second keep-alive pings.
+async fn events_stream(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let mut rx = app.events.subscribe();
+    let (tx, mpsc_rx) = tokio::sync::mpsc::channel::<Event>(16);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(6));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        tick.tick().await; // skip immediate tick
+        loop {
+            let kind = tokio::select! {
+                _ = tx.closed() => break,
+                r = rx.recv() => match r {
+                    Ok(k) => k,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => "status",
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                },
+                _ = tick.tick() => "tick",
+            };
+            if tx.send(Event::default().event(kind).data("1")).await.is_err() {
+                break;
+            }
+        }
+    });
+    let mut res = Sse::new(MpscSseStream(mpsc_rx))
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("ping"))
+        .into_response();
+    res.headers_mut().insert("x-accel-buffering", header::HeaderValue::from_static("no"));
+    res
+}
+
+struct MpscSseStream(tokio::sync::mpsc::Receiver<Event>);
+
+impl futures_core::Stream for MpscSseStream {
+    type Item = Result<Event, std::convert::Infallible>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        self.0.poll_recv(cx).map(|opt| opt.map(Ok))
+    }
 }
 
 /// Starts a long job on its own task, for one map or (`map` None) the whole cluster; the
@@ -491,10 +564,13 @@ where
         Err(e) => return err(StatusCode::CONFLICT, e),
     };
     app.audit(s, name);
+    app.notify("status");
+    let app2 = app.clone();
     let c = app.cfg();
     tokio::spawn(server::JOB_ID.scope(id, async move {
         let r = f(c).await;
         server::end_job(id, &r);
+        app2.notify("status");
     }));
     Json(json!({ "ok": true, "job": id })).into_response()
 }
@@ -1495,6 +1571,7 @@ async fn main() {
                 sessions: Mutex::new(sessions),
                 oauth_states: Mutex::default(),
                 failures: Mutex::default(),
+                events: tokio::sync::broadcast::channel(64).0,
             });
             let routes = Router::new()
                 .route("/", get(page))
@@ -1508,6 +1585,7 @@ async fn main() {
                 .route("/api/auth/info", get(auth_info))
                 .route("/api/login", post(login))
                 .route("/api/logout", post(logout))
+                .route("/api/events", get(events_stream))
                 .route("/api/status", get(status))
                 .route("/api/map/{map}/{what}", post(map_action))
                 .route("/api/cluster/{what}", post(cluster_action))

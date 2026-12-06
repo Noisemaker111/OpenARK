@@ -23,6 +23,8 @@ export interface MapStatus {
   custom: boolean;
   state: "online" | "starting" | "stopped";
   address: string;
+  query_address?: string;
+  game_address?: string;
   steam: string;
   players: PlayerInfo[];
   stats?: MapStats | null;

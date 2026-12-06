@@ -81,7 +81,27 @@ systemctl enable ark-panel >/dev/null 2>&1
 
 echo "== https, firewall, shared memory"
 command -v caddy >/dev/null || { apt-get update -qq && apt-get install -y -qq caddy; }
-printf '%s {\n\tencode gzip\n\treverse_proxy 127.0.0.1:8080\n}\n' "$SITE" > /etc/caddy/Caddyfile
+cat > /etc/caddy/Caddyfile <<EOF
+$SITE {
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+	handle /api/events {
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+		}
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:8080
+	}
+}
+EOF
 systemctl reload caddy || systemctl restart caddy
 ufw allow 80/tcp comment 'ark website (certificates)' >/dev/null
 ufw allow 443/tcp comment 'ark website' >/dev/null
