@@ -53,7 +53,7 @@ const CLIENT_CPUFIX_NEEDED: [&str; 5] = [
     "?GetNames@FName@@CAAEAV?$TStaticIndirectArrayThreadSafeRead@UFNameEntry@@$0EAAAAA@$0EAAA@@@XZ",
     "?GFrameCounter@@3_KA",
 ];
-const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 3] = [
+const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 4] = [
     (
         "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],
@@ -65,6 +65,10 @@ const CLIENT_CPUFIX_PROLOGUES: [(&str, &[u8]); 3] = [
     (
         "??$InitInternal_FindOrAddNameEntry@_W@FName@@CA_NPEB_WW4EFindName@@W4ENameCase@@AEAH@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18],
+    ),
+    (
+        "?TickStasisForCharacter@AShooterPlayerController@@SAXPEAVUWorld@@PEAVAPrimalCharacter@@VFVector@@@Z",
+        &[0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57],
     ),
 ];
 

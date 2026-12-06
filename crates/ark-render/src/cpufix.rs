@@ -31,6 +31,8 @@ pub const SYM_FNAME_WIDE: &str =
 pub const SYM_FNAME_GETNAMES: &str =
     "?GetNames@FName@@CAAEAV?$TStaticIndirectArrayThreadSafeRead@UFNameEntry@@$0EAAAAA@$0EAAA@@@XZ";
 pub const SYM_GFRAME_COUNTER: &str = "?GFrameCounter@@3_KA";
+pub const SYM_TICK_STASIS: &str =
+    "?TickStasisForCharacter@AShooterPlayerController@@SAXPEAVUWorld@@PEAVAPrimalCharacter@@VFVector@@@Z";
 
 // Exact RIP-independent prologues verified via `pdbscan disasm` on ShooterGame.exe:
 // FindFunctionByName (15B): mov [rsp+8],rbx; mov [rsp+18h],r8d; mov [rsp+10h],rdx
@@ -44,6 +46,10 @@ pub const PROLOGUE_FNAME_ANSI: &[u8] = &[
 // FName Wide (15B): mov [rsp+8],rbx; mov [rsp+10h],rbp; mov [rsp+18h],rsi
 pub const PROLOGUE_FNAME_WIDE: &[u8] = &[
     0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18,
+];
+// TickStasisForCharacter (17B, compiled /Od): mov [rsp+18h],r8; mov [rsp+10h],rdx; mov [rsp+8],rcx; push rsi; push rdi
+pub const PROLOGUE_TICK_STASIS: &[u8] = &[
+    0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57,
 ];
 
 // ---------------------------------------------------------------------------
@@ -568,6 +574,134 @@ unsafe extern "system" fn find_function_by_name(class: usize, fname: u64, includ
 }
 
 // ---------------------------------------------------------------------------
+// 3. Movement-gated AShooterPlayerController::TickStasisForCharacter (/Od)
+// Compiled unoptimized (/Od, 12.8 KB) in ShooterGame.exe and runs a full-world
+// octree sphere overlap every frame in single-player/listen-server. Skips redundant
+// queries when the player moved <250 cm within 0.25 s (stasis timeout is seconds).
+// ---------------------------------------------------------------------------
+static TICK_STASIS_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct FVector {
+    x: f32,
+    y: f32,
+    z: f32,
+}
+
+#[derive(Clone, Copy)]
+struct StasisEntry {
+    character: usize,
+    x: f32,
+    y: f32,
+    z: f32,
+    last_time: f64,
+    valid: bool,
+}
+
+struct StasisCache {
+    world: usize,
+    entries: [StasisEntry; 64],
+    next_evict: usize,
+}
+
+impl StasisCache {
+    const fn new() -> Self {
+        Self {
+            world: 0,
+            entries: [StasisEntry { character: 0, x: 0.0, y: 0.0, z: 0.0, last_time: 0.0, valid: false }; 64],
+            next_evict: 0,
+        }
+    }
+
+    fn should_skip(&mut self, world: usize, character: usize, loc: FVector, world_time: f64) -> bool {
+        const MAX_DIST_SQ: f32 = 250.0 * 250.0;
+        const REFRESH_SECS: f64 = 0.25;
+        if self.world != world {
+            self.world = world;
+            for e in &mut self.entries {
+                e.valid = false;
+            }
+            self.next_evict = 0;
+        }
+        let mut match_idx: Option<usize> = None;
+        let mut free_idx: Option<usize> = None;
+        for (i, e) in self.entries.iter().enumerate() {
+            if !e.valid {
+                if free_idx.is_none() {
+                    free_idx = Some(i);
+                }
+                continue;
+            }
+            if character != 0 {
+                if e.character == character {
+                    match_idx = Some(i);
+                    break;
+                }
+            } else if e.character == 0 {
+                let (dx, dy, dz) = (loc.x - e.x, loc.y - e.y, loc.z - e.z);
+                if dx * dx + dy * dy + dz * dz < MAX_DIST_SQ {
+                    match_idx = Some(i);
+                    break;
+                }
+            }
+        }
+        if let Some(i) = match_idx {
+            let e = &mut self.entries[i];
+            let (dx, dy, dz) = (loc.x - e.x, loc.y - e.y, loc.z - e.z);
+            let dt = world_time - e.last_time;
+            if dt >= 0.0 && dt < REFRESH_SECS && (dx * dx + dy * dy + dz * dz) < MAX_DIST_SQ {
+                return true;
+            }
+            e.x = loc.x;
+            e.y = loc.y;
+            e.z = loc.z;
+            e.last_time = world_time;
+            return false;
+        }
+        let slot = free_idx.unwrap_or_else(|| {
+            let s = self.next_evict;
+            self.next_evict = (s + 1) & 63;
+            s
+        });
+        self.entries[slot] = StasisEntry { character, x: loc.x, y: loc.y, z: loc.z, last_time: world_time, valid: true };
+        false
+    }
+}
+
+thread_local! {
+    static STASIS_CACHE: std::cell::RefCell<StasisCache> = const { std::cell::RefCell::new(StasisCache::new()) };
+}
+
+// Win64 ABI passes 12-byte `FVector` by hidden pointer in R8 (`at_ptr`).
+unsafe extern "system" fn tick_stasis_for_character(world: usize, character: usize, at_ptr: *const FVector) {
+    let orig: unsafe extern "system" fn(usize, usize, *const FVector) =
+        unsafe { core::mem::transmute(TICK_STASIS_ORIG.load(Ordering::Relaxed)) };
+    if world == 0 || at_ptr.is_null() {
+        unsafe { orig(world, character, at_ptr) };
+        return;
+    }
+    // Offsets verified from ShooterGame.pdb + disassembly of 0112afa0:
+    // UWorld::TimeSeconds = +0xaf0, AActor::RootComponent = +0x250,
+    // USceneComponent custom-location flag bit 0 = +0x110, ComponentToWorld.Translation = +0x0f0.
+    let world_time = unsafe { *((world + 0xaf0) as *const f64) };
+    let loc = if character == 0 {
+        unsafe { *at_ptr }
+    } else {
+        let root = unsafe { *((character + 0x250) as *const usize) };
+        if root == 0 || (unsafe { *((root + 0x110) as *const u32) } & 1) != 0 {
+            unsafe { orig(world, character, at_ptr) };
+            return;
+        }
+        unsafe { *((root + 0x0f0) as *const FVector) }
+    };
+    let skip = STASIS_CACHE.with(|c| c.borrow_mut().should_skip(world, character, loc, world_time));
+    if !skip {
+        unsafe { orig(world, character, at_ptr) };
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Installation
 // ---------------------------------------------------------------------------
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -594,10 +728,11 @@ pub fn install() {
     FNAME_GETNAMES_ADDR.store(get_names, Ordering::Relaxed);
     GFRAME_COUNTER_ADDR.store(gframe, Ordering::Relaxed);
 
-    let specs: [(&str, &str, &[u8], usize, &AtomicUsize); 3] = [
+    let specs: [(&str, &str, &[u8], usize, &AtomicUsize); 4] = [
         ("FName ANSI index", SYM_FNAME_ANSI, PROLOGUE_FNAME_ANSI, fname_find_or_add_ansi as *const () as usize, &FNAME_ANSI_ORIG),
         ("FName Wide index", SYM_FNAME_WIDE, PROLOGUE_FNAME_WIDE, fname_find_or_add_wide as *const () as usize, &FNAME_WIDE_ORIG),
         ("UClass::FindFunctionByName cache", SYM_FIND_FUNCTION, PROLOGUE_FIND_FUNCTION, find_function_by_name as *const () as usize, &FIND_FUNC_ORIG),
+        ("TickStasisForCharacter movement gate", SYM_TICK_STASIS, PROLOGUE_TICK_STASIS, tick_stasis_for_character as *const () as usize, &TICK_STASIS_ORIG),
     ];
 
     let mut ok = 0usize;
@@ -617,7 +752,7 @@ pub fn install() {
             }
         }
     }
-    crate::log(&format!("cpufix: {ok}/3 game-thread patches active"));
+    crate::log(&format!("cpufix: {ok}/4 game-thread patches active"));
 }
 
 #[cfg(test)]
@@ -685,5 +820,16 @@ mod tests {
         let tramp = unsafe { install_detour(mem as usize, &code[..15], hook as *const () as usize) }.expect("detour");
         ORIG.store(tramp, Ordering::Release);
         assert_eq!(unsafe { f(3, 4) }, 117); // (3 + 4 + 10) + 100
+    }
+
+    #[test]
+    fn stasis_cache_skips_stationary_and_fires_on_move_or_timeout() {
+        let mut sc = StasisCache::new();
+        let p0 = FVector { x: 1000.0, y: 2000.0, z: 0.0 };
+        assert!(!sc.should_skip(0x1, 0xA, p0, 10.0)); // first call runs
+        assert!(sc.should_skip(0x1, 0xA, FVector { x: 1050.0, y: 2000.0, z: 0.0 }, 10.05)); // <250cm & <0.25s -> skip
+        assert!(!sc.should_skip(0x1, 0xA, FVector { x: 1400.0, y: 2000.0, z: 0.0 }, 10.06)); // moved >250cm -> runs immediately
+        assert!(sc.should_skip(0x1, 0xA, FVector { x: 1400.0, y: 2000.0, z: 0.0 }, 10.20)); // stationary <0.25s -> skip
+        assert!(!sc.should_skip(0x1, 0xA, FVector { x: 1400.0, y: 2000.0, z: 0.0 }, 10.35)); // >0.25s elapsed -> refreshes
     }
 }
