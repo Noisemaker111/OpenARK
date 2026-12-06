@@ -1,7 +1,8 @@
 //! `samplercheck`: runs the in-game sampling profiler on a thread of this process that
 //! spends its time in a known function, called from another known function, and checks
 //! the profile says so: the inner one tops the exclusive list, and both are on the
-//! stack in nearly every sample.
+//! stack in nearly every sample. The worker starts the sampler on itself, as the game
+//! thread does in `-arkbench` (a self-suspend there froze the client, 2026-12-06).
 use std::hint::black_box;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
@@ -39,19 +40,19 @@ fn function_start(addr: usize) -> u32 {
 }
 
 fn main() {
-    let worker = std::thread::spawn(|| {
-        TID.store(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }, Relaxed);
-        black_box(outer());
-    });
-    while TID.load(Relaxed) == 0 {
-        std::thread::yield_now();
-    }
     let base = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) } as u64;
     let size = unsafe {
         let pe = base + *((base + 0x3c) as *const u32) as u64;
         *((pe + 24 + 56) as *const u32) as u64
     };
-    let s = sampler::Sampler::start(&[TID.load(Relaxed)], base, base + size, 1).expect("start sampler");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let me = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+        TID.store(me, Relaxed);
+        tx.send(sampler::Sampler::start(&[me], base, base + size, 1).expect("start sampler")).unwrap();
+        black_box(outer());
+    });
+    let s = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("Sampler::start on its own thread returned");
     std::thread::sleep(std::time::Duration::from_millis(1500));
     let c = s.counts().remove(0);
     drop(s);

@@ -17,7 +17,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
 };
 use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
 use windows_sys::Win32::System::Threading::{
-    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, INFINITE, OpenThread, ResumeThread, SetWaitableTimer, Sleep,
+    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, GetCurrentThreadId, INFINITE, OpenThread, ResumeThread, SetWaitableTimer, Sleep,
     SuspendThread, THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME, TIMER_ALL_ACCESS, WaitForSingleObject,
 };
 
@@ -98,8 +98,18 @@ fn walk(t: &Target, base: u64, end: u64, out: &mut [u32; MAX_FRAMES]) -> Option<
     Some(n)
 }
 
-/// The top of the thread's stack, from the memory region its stack pointer is in.
-fn stack_top(handle: HANDLE) -> Option<u64> {
+/// The top of the thread's stack, from the memory region its stack pointer is in. The
+/// calling thread can't suspend itself to read its context (it never wakes up), so for
+/// it any local's address stands in for the stack pointer.
+fn stack_top(handle: HANDLE, id: u32) -> Option<u64> {
+    let mut m: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
+    if id == unsafe { GetCurrentThreadId() } {
+        let here = 0u8;
+        if unsafe { VirtualQuery(&here as *const u8 as *const _, &mut m, size_of::<MEMORY_BASIC_INFORMATION>()) } == 0 {
+            return None;
+        }
+        return Some(m.BaseAddress as u64 + m.RegionSize as u64);
+    }
     let mut ctx: Context = unsafe { zeroed() };
     ctx.0.ContextFlags = CONTEXT_FULL_AMD64;
     unsafe { SuspendThread(handle) };
@@ -108,7 +118,6 @@ fn stack_top(handle: HANDLE) -> Option<u64> {
     if !ok {
         return None;
     }
-    let mut m: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
     if unsafe { VirtualQuery(ctx.0.Rsp as *const _, &mut m, size_of::<MEMORY_BASIC_INFORMATION>()) } == 0 {
         return None;
     }
@@ -125,7 +134,7 @@ impl Sampler {
             if h.is_null() {
                 return None;
             }
-            targets.push(Target { handle: h, stack_top: stack_top(h)? });
+            targets.push(Target { handle: h, stack_top: stack_top(h, id)? });
         }
         let counts = Arc::new(Mutex::new(vec![Counts::default(); targets.len()]));
         let stop = Arc::new(AtomicBool::new(false));

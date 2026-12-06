@@ -77,7 +77,7 @@ try {
             # The engine's Vulkan renderer builds each pipeline the first time it draws
             # with it and keeps them in Saved/ on exit with this switch, so the second
             # Vulkan run is the one without first-use stalls.
-            $mode = switch ($r) { "vulkan" { "-vulkan -savevulkanpsocacheonexit" } "headless" { "-arkheadless" } default { "" } }
+            $mode = switch ($r) { "vulkan" { "-vulkan -savevulkanpsocacheonexit" } "headless" { "-arkheadless -unattended" } default { "" } }
             $launch = "$Map`?listen -arkbench -nosplash -NoBattlEye $mode $Extra".Trim()
         }
         Write-Host "[$r] $exe $($launch -replace 'Password=\w+', 'Password=***')"
