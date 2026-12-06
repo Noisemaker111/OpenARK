@@ -29,9 +29,10 @@ overlay), but its numbers carry no GPU or driver noise, so game-thread and
 render-thread changes show cleanly; its `cpu_fps` is the frame rate the CPU allows. GPU time and driver cost per draw still
 need a real D3D11 or Vulkan run.
 
-The client's first run on a fresh install stops at character creation (`waiting on step
-N: WaitPawn` in the log): create a character once and later runs go straight in. The
-first Vulkan run builds the engine's pipeline cache; compare the second.
+A fresh single-player save stops at character creation; the client scripts start with
+`spawn`, which presses the creation screen's Spawn (a default character) when there is
+no character yet. The first Vulkan run builds the engine's pipeline cache; compare the
+second.
 
 ## Scripts
 
@@ -50,6 +51,7 @@ script offline):
 | --- | --- |
 | `wait-world` | Until a map is loaded and ticking. Client and server. |
 | `wait-controller`, `wait-pawn` | Until the local player exists / is in the world. Client only (skipped on the server). |
+| `spawn` | `wait-pawn`, but with no character yet it presses character creation's Spawn (`ServerRequestRespawnAtPoint`, default character, first region). Client only. |
 | `wait <s>` | Real seconds. |
 | `cmd <command>` | A console command: typed by the local player on the client, sent over the server's own RCON as admin on the server. Every cheat and admin command works. |
 | `look <pitch> <yaw>`, `where` | Set the camera; log position and view. Client only. |
