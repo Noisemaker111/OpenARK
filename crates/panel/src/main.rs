@@ -238,12 +238,34 @@ struct OAuthCallback {
 fn auth_error_page(title: &str, msg: &str) -> Response {
     let html = format!(
         "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{title}</title>\
-         <style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3efe4;color:#1c2420;font:15px/1.5 system-ui,sans-serif;padding:20px}}\
-         main{{max-width:440px;background:#fbf9f3;border:1px solid #dcd5c4;border-radius:8px;padding:24px}}\
-         h1{{font:600 1.4rem Georgia,serif;margin:0 0 8px}}p{{color:#6b6f63;margin:0 0 18px}}a{{display:inline-block;padding:8px 14px;border-radius:6px;background:#2f5d46;color:#f3efe4;text-decoration:none}}</style></head>\
+         <style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0e12;color:#e6edf3;font:14px/1.5 system-ui,sans-serif;padding:20px}}\
+         main{{max-width:440px;background:#12171e;border:1px solid #232d39;border-radius:10px;padding:24px}}\
+         h1{{font:600 1.25rem system-ui,sans-serif;margin:0 0 8px}}p{{color:#8b98a8;margin:0 0 18px}}a{{display:inline-block;padding:8px 14px;border-radius:6px;background:#22d3ee;color:#0b0e12;font-weight:600;text-decoration:none}}</style></head>\
          <body><main><h1>{title}</h1><p>{msg}</p><a href='/'>Back to sign in</a></main></body></html>"
     );
     (StatusCode::FORBIDDEN, Html(html)).into_response()
+}
+
+/// Runs `curl -sS -m 15 --config -` piping config directives via stdin so secrets
+/// (`client_secret`, bearer tokens) never appear in `/proc/<pid>/cmdline`.
+async fn curl_stdin(config_lines: &str) -> Result<Vec<u8>, ()> {
+    use tokio::io::AsyncWriteExt;
+    let mut child = tokio::process::Command::new("curl")
+        .args(["-sS", "-m", "15", "--config", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|_| ())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(config_lines.as_bytes()).await;
+    }
+    let out = child.wait_with_output().await.map_err(|_| ())?;
+    if out.status.success() { Ok(out.stdout) } else { Err(()) }
+}
+
+fn curl_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"").replace(['\r', '\n'], "")
 }
 
 async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): Query<OAuthCallback>) -> Response {
@@ -269,39 +291,36 @@ async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): Quer
         return auth_error_page("Session expired", "That sign-in attempt timed out. Please try again.");
     };
 
-    let token_out = tokio::process::Command::new("curl")
-        .args([
-            "-sS", "-m", "15", "-X", "POST",
-            "https://oauth2.googleapis.com/token",
-            "--data-urlencode", &format!("code={code}"),
-            "--data-urlencode", &format!("client_id={}", g.client_id),
-            "--data-urlencode", &format!("client_secret={}", g.client_secret),
-            "--data-urlencode", &format!("redirect_uri={}", g.redirect_uri),
-            "--data-urlencode", &format!("code_verifier={verifier}"),
-            "--data-urlencode", "grant_type=authorization_code",
-        ])
-        .output()
-        .await;
-    let Ok(out) = token_out else {
+    let token_cfg = format!(
+        "request = \"POST\"\nurl = \"https://oauth2.googleapis.com/token\"\n\
+         data-urlencode = \"code={}\"\n\
+         data-urlencode = \"client_id={}\"\n\
+         data-urlencode = \"client_secret={}\"\n\
+         data-urlencode = \"redirect_uri={}\"\n\
+         data-urlencode = \"code_verifier={}\"\n\
+         data-urlencode = \"grant_type=authorization_code\"\n",
+        curl_escape(&code),
+        curl_escape(&g.client_id),
+        curl_escape(&g.client_secret),
+        curl_escape(&g.redirect_uri),
+        curl_escape(&verifier),
+    );
+    let Ok(out) = curl_stdin(&token_cfg).await else {
         return auth_error_page("Sign-in failed", "Could not reach Google to finish signing in.");
     };
-    let tv: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    let tv: Value = serde_json::from_slice(&out).unwrap_or(Value::Null);
     let Some(access_token) = tv["access_token"].as_str() else {
         return auth_error_page("Sign-in failed", "Google did not return an access token. Please try again.");
     };
 
-    let user_out = tokio::process::Command::new("curl")
-        .args([
-            "-sS", "-m", "15",
-            "-H", &format!("Authorization: Bearer {access_token}"),
-            "https://openidconnect.googleapis.com/v1/userinfo",
-        ])
-        .output()
-        .await;
-    let Ok(uout) = user_out else {
+    let user_cfg = format!(
+        "url = \"https://openidconnect.googleapis.com/v1/userinfo\"\nheader = \"Authorization: Bearer {}\"\n",
+        curl_escape(access_token),
+    );
+    let Ok(uout) = curl_stdin(&user_cfg).await else {
         return auth_error_page("Sign-in failed", "Could not load your Google profile.");
     };
-    let uv: Value = serde_json::from_slice(&uout.stdout).unwrap_or(Value::Null);
+    let uv: Value = serde_json::from_slice(&uout).unwrap_or(Value::Null);
     let email = uv["email"].as_str().unwrap_or("").trim().to_ascii_lowercase();
     let verified = uv["email_verified"].as_bool().unwrap_or(false);
     if email.is_empty() || !verified {
@@ -670,8 +689,10 @@ async fn get_settings(State(app): State<Shared>, h: HeaderMap) -> Response {
         "official_maps": config::MAPS.iter().map(|(m, t)| json!({ "map": m, "title": t, "installed": installed.contains(m), "on": c.maps.iter().any(|x| x == m) })).collect::<Vec<_>>(),
         "custom_maps": c.custom_maps,
         "mods": c.mods,
+        "map_mods": c.map_mods,
         "admins": c.admins,
         "settings": c.settings,
+        "map_settings": c.map_settings,
         "extra_ini": if owner { serde_json::to_value(&c.extra_ini).unwrap() } else { Value::Null },
         "catalog": serde_json::from_str::<Vec<Value>>(config::CATALOG).unwrap().into_iter().filter(|s| s["topic"] != "Panel").collect::<Vec<_>>(),
     }))
@@ -716,6 +737,46 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
                 Some(x) => {
                     c.settings.insert(k.clone(), x.to_string());
                 }
+            }
+        }
+    }
+    if let Some(new_maps) = v.get("map_settings").and_then(|s| s.as_object()) {
+        let known: std::collections::HashSet<String> = config::catalog().iter().filter(|x| x.topic != "Panel").map(|x| config::setting_key(&x.file, &x.section, &x.name)).collect();
+        for (map_name, map_val) in new_maps {
+            if c.map_info(map_name).is_none() {
+                continue;
+            }
+            let Some(obj) = map_val.as_object() else { continue };
+            let entry = c.map_settings.entry(map_name.clone()).or_default();
+            for (k, val) in obj {
+                if !known.contains(k) {
+                    return bad(format!("unknown setting {k}"));
+                }
+                match val.as_str().map(str::trim) {
+                    Some("") | None => {
+                        entry.remove(k);
+                    }
+                    Some(x) => {
+                        entry.insert(k.clone(), x.to_string());
+                    }
+                }
+            }
+            if entry.is_empty() {
+                c.map_settings.remove(map_name);
+            }
+        }
+    }
+    if let Some(new_mmods) = v.get("map_mods").and_then(|s| s.as_object()) {
+        for (map_name, val) in new_mmods {
+            if c.map_info(map_name).is_none() {
+                continue;
+            }
+            let Some(arr) = val.as_array() else { continue };
+            let ids: Vec<String> = arr.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect();
+            if ids.is_empty() {
+                c.map_mods.remove(map_name);
+            } else {
+                c.map_mods.insert(map_name.clone(), ids);
             }
         }
     }
@@ -769,7 +830,7 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
     if serde_json::to_value(&old.game).unwrap() != serde_json::to_value(&c.game).unwrap() {
         restart_reasons.push("server basics (name/password/ports/tick rate)".into());
     }
-    if old.mods != c.mods {
+    if old.mods != c.mods || old.map_mods != c.map_mods {
         restart_reasons.push("mods list".into());
     }
     if old.maps != c.maps || serde_json::to_value(&old.custom_maps).unwrap() != serde_json::to_value(&c.custom_maps).unwrap() {
@@ -786,6 +847,26 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
             }
             if config::setting_needs_restart(k) {
                 restart_reasons.push(name.to_string());
+            }
+        }
+    }
+    for m in old.map_settings.keys().chain(c.map_settings.keys()).collect::<std::collections::BTreeSet<_>>() {
+        let a = old.map_settings.get(m);
+        let b = c.map_settings.get(m);
+        if a != b {
+            let empty = std::collections::BTreeMap::new();
+            let am = a.unwrap_or(&empty);
+            let bm = b.unwrap_or(&empty);
+            for k in am.keys().chain(bm.keys()).collect::<std::collections::BTreeSet<_>>() {
+                if am.get(k) != bm.get(k) {
+                    let name = k.rsplit('|').next().unwrap_or(k);
+                    if name.eq_ignore_ascii_case("DifficultyOffset") || name.eq_ignore_ascii_case("OverrideOfficialDifficulty") {
+                        difficulty_changed = true;
+                    }
+                    if config::setting_needs_restart(k) {
+                        restart_reasons.push(format!("{m}:{name}"));
+                    }
+                }
             }
         }
     }
@@ -830,6 +911,8 @@ fn settings_changes(old: &Config, new: &Config) -> Vec<String> {
         ("maps", json!(old.maps), json!(new.maps)),
         ("custom maps", serde_json::to_value(&old.custom_maps).unwrap(), serde_json::to_value(&new.custom_maps).unwrap()),
         ("mods", json!(old.mods), json!(new.mods)),
+        ("map overrides", json!(old.map_settings), json!(new.map_settings)),
+        ("map mods", json!(old.map_mods), json!(new.map_mods)),
         ("in-game admins", json!(old.admins), json!(new.admins)),
         ("extra ini lines", json!(old.extra_ini), json!(new.extra_ini)),
         ("friends can use the console", json!(old.friends_can_use_console), json!(new.friends_can_use_console)),
@@ -1116,16 +1199,30 @@ async fn internal_dynamic_config(State(app): State<Shared>, h: HeaderMap) -> Res
 }
 
 async fn serve_icon(State(app): State<Shared>, UrlPath(file): UrlPath<String>) -> Response {
-    if !file.ends_with(".png")
-        || file.len() > 64
-        || !file[..file.len() - 4].chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    {
+    serve_asset_file(&app.cfg().icons_dir(), &file)
+}
+
+async fn serve_map_art(State(app): State<Shared>, UrlPath(file): UrlPath<String>) -> Response {
+    serve_asset_file(&app.cfg().maps_art_dir(), &file)
+}
+
+fn serve_asset_file(dir: &std::path::Path, file: &str) -> Response {
+    let (ext, mime) = if file.ends_with(".png") {
+        (4, "image/png")
+    } else if file.ends_with(".jpg") {
+        (4, "image/jpeg")
+    } else if file.ends_with(".webp") {
+        (5, "image/webp")
+    } else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if file.len() > 64 || !file[..file.len() - ext].chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let path = app.cfg().icons_dir().join(&file);
+    let path = dir.join(file);
     match std::fs::read(&path) {
         Ok(bytes) => (
-            [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=604800")],
+            [(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "public, max-age=604800")],
             bytes,
         )
             .into_response(),
@@ -1286,7 +1383,29 @@ WHAT IT DOES:\r\n\
 }
 
 async fn page() -> Response {
-    ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../static/index.html"))).into_response()
+    ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../static/dist/index.html"))).into_response()
+}
+
+async fn app_js() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        include_str!("../static/dist/assets/app.js"),
+    )
+        .into_response()
+}
+
+async fn app_css() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        include_str!("../static/dist/assets/app.css"),
+    )
+        .into_response()
 }
 
 /// The panel's settings file: `ARK_CONFIG`, or `/srv/ark/panel.json`.
@@ -1344,6 +1463,8 @@ async fn main() {
                 mods: vec![],
                 admins: vec![],
                 settings: Default::default(),
+                map_settings: Default::default(),
+                map_mods: Default::default(),
                 templates: vec![],
                 extra_ini: Default::default(),
             };
@@ -1377,7 +1498,10 @@ async fn main() {
             });
             let routes = Router::new()
                 .route("/", get(page))
+                .route("/assets/app.js", get(app_js))
+                .route("/assets/app.css", get(app_css))
                 .route("/icons/{file}", get(serve_icon))
+                .route("/maps-art/{file}", get(serve_map_art))
                 .route("/auth/google", get(google_start))
                 .route("/auth/google/callback", get(google_callback))
                 .route("/internal/dynamic-config", get(internal_dynamic_config))

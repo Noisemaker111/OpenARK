@@ -49,14 +49,15 @@ from one address lock it out for ten minutes. Sessions last 30 days.
 
 ## The page
 
-Sidebar on a computer, a tab bar at the bottom on a phone: **Play & setup**, **Maps**, **Rates & settings**, **Mods**, and under More **Players**, **Cluster & access**, **Backups**, **Activity & logs**.
+React + TypeScript + Tailwind v4 SPA (`crates/panel/web`, built via `bun run build` into `crates/panel/static/dist/` and embedded into the single `ark` binary). Compact dark left rail on desktop, 5-icon bar on mobile, plus `Ctrl+K` / `Cmd+K` quick jump across all maps, presets, RCON actions, and 310 PDB-verified ASE settings:
 
-- **Play & setup**: one-click Steam join links for online maps, current rules summary, a one-click Windows installer ZIP (`d3d11.dll` + `Install-ARK-Speedup.bat` + `Uninstall-ARK-Speedup.bat`) with plain-English explanation, and quick Gmail friend invites.
-- **Maps**: each map's state (Online, Loading with a timer, Stopping, Stopped), players, memory, CPU, and one Start or Stop button. Click a map for Save world, Restart, its Steam join link, an admin console for that map (with history) and its log.
-- **Rates & settings**: 14 researched community presets with clickable primary source links (Syntac-style Duo, High-Level Lv 180 & Lv 300, Phlinger Phoo, Weekend Warrior 5×, Story Ascension, Chill PvE 10×, Small Tribes, Fast PvP, Breeding Lab, Builder, Mega 25×, Hardcore, Official 1×), user-saved custom templates, a **Live in-game outcome** simulator with real ARK item/dino icons (mining hits & metal base cost, high-level dino caps/knockout darts/boss & crate scaling/Island spawn skew, taming times/narcotics, breeding & 100% imprint checker, day/night & weight), automated edge-case guardrails, and **instant live hot-reload** on running maps (`libarkfix.so` `UProperty` patcher + `-UseDynamicConfig`) with zero player kicks.
-- **Mods**: curated essential QoL mods with Workshop IDs and load-order notes, plus Workshop search, reorder, and Remove.
-- Confirmations only where someone else is affected: stopping or restarting a map
-  people are on, bans, restores, deleting a backup, updating.
+- **Cluster**: compact top quick-join strip (1-click Steam Join, copy join password, optional Windows `d3d11.dll` speedup pack drawer, Gmail friend invite) and Pyrodactyl-style operational map rows with real Steam ARK map artwork, live CPU/RAM/player telemetry, inline RCON console, server logs, and per-map overrides.
+- **Rates & Rules**: cluster-wide or per-map override scope, 14 researched community presets with primary source links and 1-click live apply + instant undo, custom templates, an **Obelisk-powered Live Outcome Simulator** covering 118 UE4-extracted ASE creatures with real ARK icons (mining hits & starter base cost, high-level dino caps/knockout darts/Island spawn skew/boss vs crate scaling, taming food/narcotics, breeding & 100% imprint checker), automated edge-case guardrails, and Beacon-style domain editors (**Rates & Harvest**, **Difficulty & Dinos**, **Breeding Tuner** reverse calculator, **Player & Dino Stats**, **World & Rules** with day/night bar, and **All Settings** search with exact PDB-derived `live` / `live + wipe` / `restart` tags).
+- **Mods**: active load-order list with reorder, typed **Custom Dino Levels (`2182894352`)** curve selector (`WantsHighLevels` / `WantsRagLevels`), curated ASE essentials, and Steam Workshop search.
+- **Players & Backups**: online players across maps (kick/ban/broadcast/unban) and world backups with automatic 10-backup retention pruning.
+- **Access & System**: Google Sign-In allowlist (owners/friends + legacy password toggle), 12 official maps with real artwork, server basics, SteamCMD update, and activity log.
+
+Regenerate the PDB-verified ASE catalog (`settings.json`) and Obelisk creature dataset (`creatures.json`) anytime with `bun run tools/gen-panel-data.ts`.
 
 ## What the buttons do
 
