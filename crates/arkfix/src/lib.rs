@@ -41,6 +41,7 @@ const BIT_FAST_RUNTICKGROUP: u64 = 1 << 15;
 const BIT_ACTIVE_LEVELS_ONLY: u64 = 1 << 16;
 const BIT_DIRECT_CHAINS: u64 = 1 << 17;
 const BIT_HEADLESS_VISUAL_SKIP: u64 = 1 << 18;
+const BIT_SKIP_EMPTY_ASYNC_PHYSX: u64 = 1 << 19;
 
 #[inline]
 fn active(bit: u64) -> bool {
@@ -743,6 +744,10 @@ struct DirectTickState {
     fallback_group_mask: u16,
     /// Cache of `UClass* -> bool` for pure visual/camera actors that do nothing on headless `-server`.
     visual_class_cache: HashMap<usize, bool>,
+    /// Separated `FSkeletalMeshComponentEndPhysicsTickFunction` (`0x449d840`) ticks (bucket 12).
+    /// Checked at 15 Hz when idle (zero ragdolls/cloth), immediately ramping to 120 Hz for 5 s if any activates.
+    cached_end_physx: Vec<*mut TickFunction>,
+    end_physx_hot_until: u64,
     fast_scratch: Vec<*mut TickFunction>,
     scan_scratch: Vec<*mut TickFunction>,
     fallback_scratch: Vec<(*mut TickFunction, usize)>,
@@ -778,6 +783,8 @@ impl DirectTickState {
             active_context_levels: Vec::with_capacity(16),
             fallback_group_mask: 0x3ff,
             visual_class_cache: HashMap::with_capacity(256),
+            cached_end_physx: Vec::with_capacity(256),
+            end_physx_hot_until: 0,
             fast_scratch: Vec::with_capacity(2048),
             scan_scratch: Vec::with_capacity(4096),
             fallback_scratch: Vec::with_capacity(256),
@@ -860,6 +867,16 @@ impl DirectTickState {
                     if idx < v.len() {
                         let moved = v[idx] as usize;
                         self.cached_loc.insert(moved, (11, idx_u32));
+                    }
+                }
+            }
+            12 => {
+                let v = &mut self.cached_end_physx;
+                if idx < v.len() {
+                    v.swap_remove(idx);
+                    if idx < v.len() {
+                        let moved = v[idx] as usize;
+                        self.cached_loc.insert(moved, (12, idx_u32));
                     }
                 }
             }
@@ -1113,6 +1130,7 @@ fn rebuild_persistent_ticks(
     st.cached_fallback.clear();
     st.cached_fast.clear();
     st.cached_fast_after.clear();
+    st.cached_end_physx.clear();
     st.cached_loc.clear();
     st.pending_adds.clear();
     st.pending_removes.clear();
@@ -1144,17 +1162,35 @@ fn rebuild_persistent_ticks(
             }
         }
         if !unsafe { tset_is_empty(lvl + 0x58) } {
-            let start = st.cached_fast.len();
-            unsafe { collect_tset_ptrs(lvl + 0x58, &mut st.cached_fast) };
-            for i in start..st.cached_fast.len() {
-                st.cached_loc.insert(st.cached_fast[i] as usize, (10, i as u32));
+            st.scan_scratch.clear();
+            unsafe { collect_tset_ptrs(lvl + 0x58, &mut st.scan_scratch) };
+            for i in 0..st.scan_scratch.len() {
+                let tf = st.scan_scratch[i];
+                if skip_vis && unsafe { (*tf).vtable as usize } == VT_SKELMESH_END_PHYSICS_TICK {
+                    let idx = st.cached_end_physx.len() as u32;
+                    st.cached_end_physx.push(tf);
+                    st.cached_loc.insert(tf as usize, (12, idx));
+                } else {
+                    let idx = st.cached_fast.len() as u32;
+                    st.cached_fast.push(tf);
+                    st.cached_loc.insert(tf as usize, (10, idx));
+                }
             }
         }
         if !unsafe { tset_is_empty(lvl + 0xa8) } {
-            let start = st.cached_fast_after.len();
-            unsafe { collect_tset_ptrs(lvl + 0xa8, &mut st.cached_fast_after) };
-            for i in start..st.cached_fast_after.len() {
-                st.cached_loc.insert(st.cached_fast_after[i] as usize, (11, i as u32));
+            st.scan_scratch.clear();
+            unsafe { collect_tset_ptrs(lvl + 0xa8, &mut st.scan_scratch) };
+            for i in 0..st.scan_scratch.len() {
+                let tf = st.scan_scratch[i];
+                if skip_vis && unsafe { (*tf).vtable as usize } == VT_SKELMESH_END_PHYSICS_TICK {
+                    let idx = st.cached_end_physx.len() as u32;
+                    st.cached_end_physx.push(tf);
+                    st.cached_loc.insert(tf as usize, (12, idx));
+                } else {
+                    let idx = st.cached_fast_after.len() as u32;
+                    st.cached_fast_after.push(tf);
+                    st.cached_loc.insert(tf as usize, (11, idx));
+                }
             }
         }
     }
@@ -1302,7 +1338,8 @@ fn promote_same_group_chains(st: &mut DirectTickState, post_direct: bool) {
 }
 
 #[inline]
-unsafe fn exec_fast_slice(batch: &[*mut TickFunction], frame: u64, delta: f32, tick_type: i32, skip_vis: bool) {
+unsafe fn exec_fast_slice(batch: &[*mut TickFunction], frame: u64, delta: f32, tick_type: i32, skip_vis: bool) -> bool {
+    let mut ran_any = false;
     let n = batch.len();
     for i in 0..n {
         if i + 8 < n {
@@ -1326,6 +1363,7 @@ unsafe fn exec_fast_slice(batch: &[*mut TickFunction], frame: u64, delta: f32, t
                     continue;
                 }
             }
+            ran_any = true;
             r.visited_frame = frame as i32;
             r.queued_frame = frame as i32;
             let prev_comp = r.completion;
@@ -1342,6 +1380,7 @@ unsafe fn exec_fast_slice(batch: &[*mut TickFunction], frame: u64, delta: f32, t
             }
         }
     }
+    ran_any
 }
 
 /// Replaces FTickTaskManager::StartFrame's two `TSet<FTickFunction*>` deep copies
@@ -1463,7 +1502,7 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
         } else {
             (0, 0)
         };
-        let (fallback, fast_a, fast_b) = DIRECT_STATE.with(|cell| {
+        let (fallback, fast_a, fast_b, end_physx) = DIRECT_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             st.frame = frame;
             st.in_frame = true;
@@ -1513,7 +1552,12 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
             let fb = std::mem::take(&mut st.cached_fallback);
             let fa = std::mem::take(&mut st.cached_fast);
             let fb_after = std::mem::take(&mut st.cached_fast_after);
-            (fb, fa, fb_after)
+            let ep = if !st.cached_end_physx.is_empty() && (frame <= st.end_physx_hot_until || (frame & 7) == 0) {
+                Some(std::mem::take(&mut st.cached_end_physx))
+            } else {
+                None
+            };
+            (fb, fa, fb_after, ep)
         });
         for &(tf, ctx_ptr) in &fallback {
             queue_one(tf, ctx_ptr);
@@ -1522,6 +1566,11 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
             exec_fast_slice(&fast_a, frame, delta, tick_type, skip_vis);
             exec_fast_slice(&fast_b, frame, delta, tick_type, skip_vis);
         }
+        let ep_ran = if let Some(ref ep_slice) = end_physx {
+            unsafe { exec_fast_slice(ep_slice, frame, delta, tick_type, true) }
+        } else {
+            false
+        };
         DIRECT_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             if st.cached_fallback.is_empty() {
@@ -1532,6 +1581,14 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
             }
             if st.cached_fast_after.is_empty() {
                 st.cached_fast_after = fast_b;
+            }
+            if let Some(ep_slice) = end_physx {
+                if st.cached_end_physx.is_empty() {
+                    st.cached_end_physx = ep_slice;
+                }
+            }
+            if ep_ran {
+                st.end_physx_hot_until = frame.saturating_add(600);
             }
         });
         return;
@@ -2058,7 +2115,7 @@ extern "C" fn tick_stasis_for_character(world: usize, character: usize, at: FVec
     };
 
     const MAX_DIST_SQ: f32 = 250.0 * 250.0; // 2.5 m inside a 150-250 m stasis sphere
-    const REFRESH_SECS: f64 = 0.25; // 4 Hz stationary refresh vs multi-second stasis grace period
+    const REFRESH_SECS: f64 = 0.75; // 1.33 Hz stationary refresh vs 10-15 s stasis grace period (immediate on >2.5 m move)
 
     let should_skip = STASIS_CACHE.with(|cell| {
         let mut sc = cell.borrow_mut();
@@ -2287,34 +2344,36 @@ extern "C" fn timer_manager_tick(mgr: usize, delta: f32) {
     let original: extern "C" fn(usize, f32) =
         unsafe { std::mem::transmute(TIMER_TICK_ORIG.load(Ordering::Relaxed)) };
     if PARKED_TIMER_COUNT.load(Ordering::Relaxed) != 0 {
-        let set_orig: extern "C" fn(usize, *const TimerUnifiedDelegate, u8) =
-            unsafe { std::mem::transmute(SET_NEXT_TICK_ORIG.load(Ordering::Relaxed)) };
         let enabled = active(BIT_STASIS_TIMERS);
-        let mut to_resume: Vec<(TimerUnifiedDelegate, u8)> = Vec::new();
-        {
-            let mut st = stasis_timers().lock().unwrap();
-            let mut i = 0;
-            while i < st.parked.len() {
-                if st.parked[i].mgr != mgr {
+        if !enabled || (gframe_counter() & 7) == 0 {
+            let set_orig: extern "C" fn(usize, *const TimerUnifiedDelegate, u8) =
+                unsafe { std::mem::transmute(SET_NEXT_TICK_ORIG.load(Ordering::Relaxed)) };
+            let mut to_resume: Vec<(TimerUnifiedDelegate, u8)> = Vec::new();
+            {
+                let mut st = stasis_timers().lock().unwrap();
+                let mut i = 0;
+                while i < st.parked.len() {
+                    if st.parked[i].mgr != mgr {
+                        i += 1;
+                        continue;
+                    }
+                    let obj = unsafe { weak_ptr_get(&st.parked[i].del.weak) };
+                    if obj == 0 {
+                        st.parked.swap_remove(i);
+                        continue;
+                    }
+                    if !enabled || !unsafe { actor_is_stasised(obj) } {
+                        let item = st.parked.swap_remove(i);
+                        to_resume.push((item.del, item.allow_dup));
+                        continue;
+                    }
                     i += 1;
-                    continue;
                 }
-                let obj = unsafe { weak_ptr_get(&st.parked[i].del.weak) };
-                if obj == 0 {
-                    st.parked.swap_remove(i);
-                    continue;
-                }
-                if !enabled || !unsafe { actor_is_stasised(obj) } {
-                    let item = st.parked.swap_remove(i);
-                    to_resume.push((item.del, item.allow_dup));
-                    continue;
-                }
-                i += 1;
+                PARKED_TIMER_COUNT.store(st.parked.len(), Ordering::Relaxed);
             }
-            PARKED_TIMER_COUNT.store(st.parked.len(), Ordering::Relaxed);
-        }
-        for (del, allow_dup) in to_resume {
-            set_orig(mgr, &del, allow_dup);
+            for (del, allow_dup) in to_resume {
+                set_orig(mgr, &del, allow_dup);
+            }
         }
     }
     original(mgr, delta);
@@ -2396,7 +2455,7 @@ struct Fix {
     original: &'static AtomicUsize,
 }
 
-fn fixes() -> [Fix; 16] {
+fn fixes() -> [Fix; 17] {
     [
         Fix {
             name: "NumberOfCores reads the CPU topology once instead of every tick",
@@ -2510,7 +2569,87 @@ fn fixes() -> [Fix; 16] {
             replacement: px_create_scene as *const () as usize,
             original: &PX_CREATE_SCENE_ORIG,
         },
+        Fix {
+            name: "FPhysScene::StartAsync skips simulating and synchronizing empty PST_Async PxScene",
+            addr: 0x2c76c20,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: phys_scene_start_async as *const () as usize,
+            original: &PHYS_START_ASYNC_ORIG,
+        },
     ]
+}
+
+// ---------------------------------------------------------------------------
+// 9b. Skip empty PST_Async PhysX scene (FPhysScene::StartAsync @ 0x2c76c20)
+// Every map creates two PxScenes (scene[0]=PST_Sync with 58k bodies, scene[1]=PST_Async
+// with 0 actors) and still calls StartAsync + TaskGraph dispatch + WaitUntilTasksComplete
+// 120x/s on the empty async scene. Checking NpScene::getNbActors(scene[1], 0x1f) == 0
+// skips all work when empty and clears PhysicsSceneCompletion[1] (+0x78) so
+// EndAsyncPhysics (0x2c77290) returns immediately without blocking.
+// ---------------------------------------------------------------------------
+static PHYS_START_ASYNC_ORIG: AtomicUsize = AtomicUsize::new(0);
+const GPHYSX_SCENE_MAP_DATA: usize = 0x59a6480;
+const GPHYSX_SCENE_MAP_INLINE_HASH: usize = 0x59a64b8;
+const GPHYSX_SCENE_MAP_SEC_HASH: usize = 0x59a64c0;
+const GPHYSX_SCENE_MAP_HASH_SIZE: usize = 0x59a64c8;
+const PX_SCENE_GET_NB_ACTORS_ADDR: usize = 0x3ade7c0;
+
+#[inline]
+unsafe fn lookup_px_scene(scene_idx: u32) -> usize {
+    let hash_size = unsafe { *(GPHYSX_SCENE_MAP_HASH_SIZE as *const i32) };
+    if hash_size <= 0 {
+        return 0;
+    }
+    let bucket = (scene_idx & (hash_size as u32 - 1)) as usize;
+    let sec = unsafe { *(GPHYSX_SCENE_MAP_SEC_HASH as *const *const i32) };
+    let hash_arr = if sec.is_null() { GPHYSX_SCENE_MAP_INLINE_HASH as *const i32 } else { sec };
+    let mut idx = unsafe { *hash_arr.add(bucket) };
+    if idx < 0 {
+        return 0;
+    }
+    let pairs = unsafe { *(GPHYSX_SCENE_MAP_DATA as *const *const u8) };
+    if pairs.is_null() {
+        return 0;
+    }
+    let mut steps = 0usize;
+    while idx >= 0 && steps < 64 {
+        let entry = unsafe { pairs.add((idx as usize) * 24) };
+        let key = unsafe { *(entry as *const u32) };
+        if key == scene_idx {
+            return unsafe { *(entry.add(8) as *const usize) };
+        }
+        idx = unsafe { *(entry.add(16) as *const i32) };
+        steps += 1;
+    }
+    0
+}
+
+extern "C" fn phys_scene_start_async(phys_scene: usize) {
+    let original: extern "C" fn(usize) = unsafe { std::mem::transmute(PHYS_START_ASYNC_ORIG.load(Ordering::Relaxed)) };
+    if active(BIT_SKIP_EMPTY_ASYNC_PHYSX) && phys_scene != 0 {
+        unsafe {
+            // bSceneRunning[1] (+0x2d) must be 0 so we never skip while a prior step is in flight.
+            if *((phys_scene + 0x2d) as *const u8) == 0 {
+                let scene_idx = *((phys_scene + 0x24) as *const u32);
+                let px_scene = lookup_px_scene(scene_idx);
+                if px_scene != 0 {
+                    let get_nb_actors: extern "C" fn(usize, *const u16) -> u32 =
+                        std::mem::transmute(PX_SCENE_GET_NB_ACTORS_ADDR);
+                    let all_types: u16 = 0x1f;
+                    if get_nb_actors(px_scene, &all_types) == 0 {
+                        let ev_ptr = (phys_scene + 0x78) as *mut usize;
+                        let ev = *ev_ptr;
+                        if ev != 0 {
+                            *ev_ptr = 0;
+                            release_graph_event(ev);
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    original(phys_scene);
 }
 
 // ---------------------------------------------------------------------------
