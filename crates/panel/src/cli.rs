@@ -19,14 +19,15 @@ ark dinos <map> [--all|--json]  wild dino census (species, levels, aggression, s
 ark say <message>            message everyone on every map
 ark run <map>|all <command>  admin command with real output (cluster maps & testmaps)
 ark logs <map>               follow a map or testmap's server log
-ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <ids>] [--livemods <so>] [--no-dinos] [--supervised] [--wait]
+ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <ids>] [--livemods <so>] [--no-dinos] [--supervised] [--prod-gate] [--wait]
 ark testmap down <name> [--purge]
 ark testmap list | status <name> [--json]
                              isolated test servers (own unit, ports, save, log, owner lock)
 ark stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--wait-client]
                              verify a change on a staging copy of <Map>'s save with a client connected
-ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <list>|all] [--canary <empty-map>]
-                             roll out a staging-passed change (empty map canary first, save populated maps)
+ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <list>|all] [--canary <empty-map>] | --testmap <name>
+                             roll out a staging-passed change (empty map canary first, save populated maps);
+                             --testmap targets a --prod-gate --supervised testmap standing in for a live map
 ark rollback web | <map>     roll back the website or restore a map to its last known-good state
 ark gate [status | log [N] | unblock <sha256> | reset-breaker <map>]
                              inspect staging passes, blocked hashes, and live-map change audit log

@@ -1157,10 +1157,117 @@ pub fn plan_canary_order(
 // CLI: ark promote <livemods|arkfix|mod|spawns> <artifact> ...
 // ---------------------------------------------------------------------------
 
+/// Where `ark promote` applies a change: a cluster map, or a `--prod-gate` testmap that
+/// stands in for one (own gate store in `<testmap>/gate`) so the full path can be proven
+/// without touching a map people play on.
+struct PromoteTarget {
+    /// Map name passes and known-good snapshots are keyed by.
+    key: String,
+    label: String,
+    map_dir: PathBuf,
+    gate_dir: PathBuf,
+    log_path: PathBuf,
+    livemods_dst: PathBuf,
+    arkfix_dst: PathBuf,
+    tm: Option<testmap::TestMapEntry>,
+}
+
+impl PromoteTarget {
+    fn cluster(c: &Config, map: &str) -> Self {
+        Self {
+            key: map.to_string(),
+            label: map.to_string(),
+            map_dir: c.map_dir(map),
+            gate_dir: c.gate_dir(),
+            log_path: c.server_log(map),
+            livemods_dst: c.map_livemods_so(map),
+            arkfix_dst: c.map_arkfix_so(map),
+            tm: None,
+        }
+    }
+
+    fn testmap(c: &Config, tm: testmap::TestMapEntry) -> Self {
+        Self {
+            key: tm.map.clone(),
+            label: format!("testmap:{}", tm.name),
+            map_dir: tm.state_dir.clone(),
+            gate_dir: tm.dir.join("gate"),
+            log_path: c.server_dir().join("ShooterGame/Saved/Logs").join(&tm.log_file),
+            livemods_dst: tm.livemods_so.clone(),
+            arkfix_dst: tm.arkfix_so.clone(),
+            tm: Some(tm),
+        }
+    }
+
+    fn active(&self, c: &Config) -> bool {
+        match &self.tm {
+            Some(tm) => testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)),
+            None => unit_active_sync(&c.unit(&self.key)),
+        }
+    }
+
+    /// The game server's pid (not the supervisor's), so a restart under the supervisor shows.
+    fn pid(&self, c: &Config) -> Option<u32> {
+        let from_file = std::fs::read_to_string(self.map_dir.join("child.pid"))
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .filter(|p| Path::new(&format!("/proc/{p}")).exists());
+        match &self.tm {
+            Some(tm) => from_file.or_else(|| testmap_pid_sync(&tm.unit)),
+            None => from_file.or_else(|| map_pid_sync(c, &self.key)),
+        }
+    }
+
+    fn rcon(&self, c: &Config, cmd: &str, timeout: Duration) -> Result<String, String> {
+        match &self.tm {
+            Some(tm) => arkrcon::command_at("127.0.0.1", tm.rcon_port, &tm.admin_password, cmd, timeout),
+            None => {
+                let info = c.map_info(&self.key).ok_or_else(|| format!("unknown cluster map '{}'", self.key))?;
+                let (_, _, rcon_port) = config::ports(&c.game, info.index);
+                arkrcon::command_at("127.0.0.1", rcon_port, &c.game.admin_password, cmd, timeout)
+            }
+        }
+    }
+
+    fn players(&self, c: &Config) -> Result<usize, String> {
+        self.rcon(c, "ListPlayers", Duration::from_secs(5)).map(|r| arkrcon::parse_players(&r).len())
+    }
+
+    fn save_if_players(&self, c: &Config) -> Result<SaveOutcome, String> {
+        if self.tm.is_none() {
+            return save_world_and_wait_sync(c, &self.key);
+        }
+        let players = self.players(c)?;
+        if players == 0 {
+            return Ok(SaveOutcome::Empty);
+        }
+        let t0 = Instant::now();
+        let reply = self
+            .rcon(c, "SaveWorld", Duration::from_secs(45))
+            .map_err(|e| format!("SaveWorld failed on {} with {players} player(s) online: {e}", self.label))?;
+        Ok(SaveOutcome::Saved { players, ms: t0.elapsed().as_millis() as u64, reply: reply.trim().to_string() })
+    }
+
+    fn record(&self, c: &Config, by: &str, kind: &str, what: &str, hash: &str, result: &str, detail: &str) {
+        let entry = LiveChangeEntry {
+            ts: crate::stamp(),
+            ts_unix: now_unix(),
+            who: by.to_string(),
+            map: self.label.clone(),
+            kind: kind.to_string(),
+            what: what.to_string(),
+            hash: hash.to_string(),
+            result: result.to_string(),
+            detail: detail.to_string(),
+        };
+        append_live_change(&c.ark_dir, &self.gate_dir, &entry);
+    }
+}
+
 pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
     if args.len() < 2 {
         return Err(
-            "usage:\n  ark promote livemods <path.so> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--by <who>]\n  ark promote arkfix <path.so> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--by <who>]\n  ark promote mod <workshop-id> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--by <who>]\n  ark promote spawns <mode-spec> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--by <who>]"
+            "usage:\n  ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--by <who>]\n  ark promote <livemods|arkfix|mod|spawns> <artifact> --testmap <prod-gate testmap> [--soak <secs>]   (proof on a stand-in live map)"
                 .into(),
         );
     }
@@ -1171,6 +1278,7 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
     }
     let mut maps_spec: Option<String> = None;
     let mut canary_opt: Option<String> = None;
+    let mut testmap_name: Option<String> = None;
     let mut soak_secs: u64 = 10;
     let mut by = default_actor();
 
@@ -1183,6 +1291,10 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             }
             "--canary" if i + 1 < args.len() => {
                 canary_opt = Some(resolve_cluster_map(c, args[i + 1])?);
+                i += 2;
+            }
+            "--testmap" if i + 1 < args.len() => {
+                testmap_name = Some(args[i + 1].to_string());
                 i += 2;
             }
             "--soak" if i + 1 < args.len() => {
@@ -1214,45 +1326,60 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
         _ => unreachable!(),
     };
 
-    // Resolve running target maps.
-    let target_maps: Vec<String> = match maps_spec.as_deref() {
-        None | Some("all") => c
-            .cluster_maps()
-            .into_iter()
-            .map(|m| m.map)
-            .filter(|m| unit_active_sync(&c.unit(m)))
-            .collect(),
-        Some(list) => {
-            let mut v = Vec::new();
-            for item in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                let m = resolve_cluster_map(c, item)?;
-                if !v.contains(&m) {
-                    v.push(m);
-                }
-            }
-            v
+    let targets: Vec<PromoteTarget> = if let Some(name) = &testmap_name {
+        if maps_spec.is_some() || canary_opt.is_some() {
+            return Err("--testmap cannot be combined with --maps or --canary".into());
         }
+        let tm = testmap::find(&c.ark_dir, name).ok_or_else(|| format!("no testmap called '{name}'"))?;
+        if !tm.prod_gate || !tm.supervised {
+            return Err(format!(
+                "testmap '{name}' must run with --prod-gate --supervised to stand in for a live map (ark testmap up {name} --from-save <Map> --prod-gate --supervised)"
+            ));
+        }
+        vec![PromoteTarget::testmap(c, tm)]
+    } else {
+        let names: Vec<String> = match maps_spec.as_deref() {
+            None | Some("all") => c.cluster_maps().into_iter().map(|m| m.map).filter(|m| unit_active_sync(&c.unit(m))).collect(),
+            Some(list) => {
+                let mut v = Vec::new();
+                for item in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                    let m = resolve_cluster_map(c, item)?;
+                    if !v.contains(&m) {
+                        v.push(m);
+                    }
+                }
+                v
+            }
+        };
+        names.iter().map(|m| PromoteTarget::cluster(c, m)).collect()
     };
-    if target_maps.is_empty() {
+    if targets.is_empty() {
         return Err("no running cluster maps matched".into());
     }
+    for t in &targets {
+        if !t.active(c) {
+            return Err(format!("{} is not running", t.label));
+        }
+    }
 
-    // 1. Staging gate check for EVERY target map before touching any map.
-    let gdir = c.gate_dir();
-    for map in &target_maps {
-        if let Err(e) = check_pass(&gdir, kind, map, &hash, mod_id_opt.as_deref()) {
-            record_live_change(c, &by, map, "gate_refused", &what_desc, &hash, "refused", &e);
+    // 1. Staging gate check for every target before touching any.
+    for t in &targets {
+        if let Err(e) = check_pass(&t.gate_dir, kind, &t.key, &hash, mod_id_opt.as_deref()) {
+            t.record(c, &by, "gate_refused", &what_desc, &hash, "refused", &e);
             return Err(e);
         }
     }
 
-    // 2. Partition into empty (canary first) vs populated maps.
-    let mut with_counts: Vec<(String, usize)> = Vec::new();
-    for map in &target_maps {
-        let count = list_players_sync(c, map).map(|p| p.len()).unwrap_or(0);
-        with_counts.push((map.clone(), count));
-    }
-    let (empty_maps, populated_maps) = plan_canary_order(&with_counts, canary_opt.as_deref())?;
+    // 2. Empty maps first (canary), then maps with players.
+    let with_counts: Vec<(String, usize)> = targets.iter().map(|t| (t.label.clone(), t.players(c).unwrap_or(0))).collect();
+    let canary_label = canary_opt.clone();
+    let (empty_maps, populated_maps) = if testmap_name.is_some() {
+        // A single stand-in has no other map to canary on; its staging pass is the canary.
+        let (e, p): (Vec<_>, Vec<_>) = with_counts.iter().partition(|(_, n)| *n == 0);
+        (e.into_iter().map(|(m, _)| m.clone()).collect(), p.into_iter().map(|(m, _)| m.clone()).collect())
+    } else {
+        plan_canary_order(&with_counts, canary_label.as_deref())?
+    };
     println!(
         "[promote] {} ({}) — canary/empty first: [{}], then populated: [{}]",
         what_desc,
@@ -1260,60 +1387,77 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
         empty_maps.join(", "),
         populated_maps.join(", ")
     );
-
-    let ordered: Vec<(String, bool)> = empty_maps
-        .into_iter()
-        .map(|m| (m, false))
-        .chain(populated_maps.into_iter().map(|m| (m, true)))
+    let ordered: Vec<(&PromoteTarget, bool)> = empty_maps
+        .iter()
+        .map(|l| (l, false))
+        .chain(populated_maps.iter().map(|l| (l, true)))
+        .filter_map(|(l, p)| targets.iter().find(|t| &t.label == l).map(|t| (t, p)))
         .collect();
 
-    for (idx, (map, has_players)) in ordered.iter().enumerate() {
+    for (idx, (t, has_players)) in ordered.iter().enumerate() {
         let is_canary = idx == 0 && !has_players;
-        seed_map_libraries(c, map)?;
-        let map_dir = c.map_dir(map);
+        if t.tm.is_none() {
+            seed_map_libraries(c, &t.key)?;
+        }
+        let map_dir = &t.map_dir;
 
-        // 3. Save-before-change for any map with players online.
-        let save_note = match save_world_and_wait_sync(c, map)? {
+        // 3. Save before change when players are on; a failed save aborts.
+        let save_note = match t.save_if_players(c)? {
             SaveOutcome::Empty => "empty map".to_string(),
             SaveOutcome::Saved { players, ms, reply } => {
-                println!("[promote] {map}: saved world ({players} player(s) online) in {ms} ms ({reply})");
+                println!("[promote] {}: saved world ({players} player(s) online) in {ms} ms ({reply})", t.label);
                 format!("saved world ({players} on, {ms}ms)")
             }
         };
 
-        // 4. Snapshot known-good & record pending-change for supervisor rollback.
-        snapshot_known_good(&gdir, &map_dir, map, &c.effective_mods(map), false)?;
-        let pc = PendingChange {
-            ts: now_unix(),
-            kind: kind.to_string(),
-            what: what_desc.clone(),
-            hash: hash.clone(),
-            mod_id: mod_id_opt.clone(),
-            by: by.clone(),
-            prev_good_dir: good_dir(&gdir, map).display().to_string(),
-        };
-        write_pending_change(&map_dir, &pc)?;
+        // 4. Known-good snapshot + pending change, which the supervisor rolls back on a crash.
+        snapshot_known_good(&t.gate_dir, map_dir, &t.key, &c.effective_mods(&t.key), false)?;
+        write_pending_change(
+            map_dir,
+            &PendingChange {
+                ts: now_unix(),
+                kind: kind.to_string(),
+                what: what_desc.clone(),
+                hash: hash.clone(),
+                mod_id: mod_id_opt.clone(),
+                by: by.clone(),
+                prev_good_dir: good_dir(&t.gate_dir, &t.key).display().to_string(),
+            },
+        )?;
 
-        let log_path = c.server_log(map);
-        let log_off = std::fs::metadata(&log_path).map(|m| m.len()).unwrap_or(0);
-        let pid_before = map_pid_sync(c, map);
+        let log_off = std::fs::metadata(&t.log_path).map(|m| m.len()).unwrap_or(0);
+        let pid_before = t.pid(c);
 
-        // 5. Apply the change to this map only.
+        // 5. Apply to this target only.
         match kind {
             "livemods" => {
-                atomic_copy(Path::new(artifact), &c.map_livemods_so(map))?;
+                atomic_copy(Path::new(artifact), &t.livemods_dst)?;
+                if t.tm.is_some() {
+                    let _ = atomic_copy(Path::new(artifact), &map_dir.join("liblivemods.so"));
+                }
             }
             "arkfix" => {
-                atomic_copy(Path::new(artifact), &c.map_arkfix_so(map))?;
-                println!("[promote] {map}: staged new libarkfix.so (takes effect on next handover)");
+                atomic_copy(Path::new(artifact), &t.arkfix_dst)?;
+                println!("[promote] {}: staged new libarkfix.so (takes effect on next handover)", t.label);
             }
-            "mod" => {
-                let mut list = c.effective_mods(map);
-                if !list.iter().any(|x| x == artifact) {
-                    list.push(artifact.to_string());
+            "mod" => match &t.tm {
+                Some(_) => {
+                    let path = map_dir.join("live-mods.txt");
+                    let mut list: Vec<String> =
+                        std::fs::read_to_string(&path).unwrap_or_default().lines().map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
+                    if !list.iter().any(|x| x == artifact) {
+                        list.push(artifact.to_string());
+                    }
+                    atomic_write(&path, &format!("{}\n", list.join("\n")))?;
                 }
-                crate::modinstall::write_live_mods(c, map, &list)?;
-            }
+                None => {
+                    let mut list = c.effective_mods(&t.key);
+                    if !list.iter().any(|x| x == artifact) {
+                        list.push(artifact.to_string());
+                    }
+                    crate::modinstall::write_live_mods(c, &t.key, &list)?;
+                }
+            },
             "spawns" => {
                 let norm = normalize_spawns_mode(artifact);
                 atomic_write(&map_dir.join("fast-spawns.mode"), &format!("{norm}\n"))?;
@@ -1321,68 +1465,68 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             _ => unreachable!(),
         }
 
-        // 6. Verify health (soak canary longer so a bad change never reaches populated maps).
+        // 6. Health: the canary soaks longer so a bad change never reaches maps with players.
         let wait_s = if is_canary { soak_secs.max(5) } else { 3 };
         let deadline = Instant::now() + Duration::from_secs(wait_s);
-        let mut healthy = true;
-        let mut fail_reason = String::new();
+        let mut fail_reason: Option<String> = None;
         while Instant::now() < deadline {
-            if !unit_active_sync(&c.unit(map)) {
-                healthy = false;
-                fail_reason = read_tail_crash_reason(&log_path);
+            if !t.active(c) {
+                fail_reason = Some(read_tail_crash_reason(&t.log_path));
                 break;
             }
             if kind != "arkfix" {
-                if let (Some(b), Some(a)) = (pid_before, map_pid_sync(c, map)) {
+                if let (Some(b), Some(a)) = (pid_before, t.pid(c)) {
                     if a != b {
-                        healthy = false;
-                        fail_reason = format!("server process restarted during rollout ({b} -> {a})");
+                        fail_reason = Some(format!("server process restarted during rollout ({b} -> {a})"));
                         break;
                     }
                 }
             }
-            let delta = read_log_from(&log_path, log_off);
-            let fatals = find_fatal_log_lines(&delta);
+            let fatals = find_fatal_log_lines(&read_log_from(&t.log_path, log_off));
             if !fatals.is_empty() {
-                healthy = false;
-                fail_reason = fatals.into_iter().take(2).collect::<Vec<_>>().join(" | ");
+                fail_reason = Some(fatals.into_iter().take(2).collect::<Vec<_>>().join(" | "));
                 break;
             }
             std::thread::sleep(Duration::from_millis(250));
         }
-        if healthy && list_players_sync(c, map).is_err() {
-            healthy = false;
-            fail_reason = "RCON stopped answering after live change".into();
+        if fail_reason.is_none() && t.players(c).is_err() {
+            fail_reason = Some("RCON stopped answering after live change".into());
         }
 
-        if !healthy {
-            let _ = block_artifact(&gdir, kind, &hash, map, &fail_reason, wait_s);
-            let _ = restore_known_good(&gdir, &map_dir, map);
-            clear_pending_change(&map_dir);
-            record_live_change(c, &by, map, kind, &what_desc, &hash, "rolled_back_and_blocked", &fail_reason);
+        if let Some(why) = fail_reason {
+            // The supervisor may already have rolled back and restarted; blocking twice is harmless.
+            let _ = block_artifact(&t.gate_dir, kind, &hash, &t.key, &why, wait_s);
+            if read_pending_change(map_dir).is_some() {
+                let _ = restore_known_good(&t.gate_dir, map_dir, &t.key);
+                if t.tm.is_some() {
+                    let good = good_dir(&t.gate_dir, &t.key);
+                    let _ = atomic_copy(&good.join("liblivemods.so"), &t.livemods_dst);
+                }
+                clear_pending_change(map_dir);
+            }
+            t.record(c, &by, kind, &what_desc, &hash, "rolled_back_and_blocked", &why);
             return Err(format!(
-                "PROMOTE HALTED on {} ({}): {} — rolled back & blocked hash {}. Populated maps untouched.",
-                map,
+                "PROMOTE HALTED on {} ({}): {why} — rolled back & blocked hash {}. Maps with players untouched.",
+                t.label,
                 if is_canary { "CANARY" } else { "map" },
-                fail_reason,
                 short_hash(&hash)
             ));
         }
 
         let res_tag = if is_canary { "canary_ok" } else if *has_players { "saved_and_applied" } else { "applied" };
-        record_live_change(c, &by, map, kind, &what_desc, &hash, res_tag, &save_note);
-        println!("[promote] {map}: {res_tag} ({save_note})");
+        t.record(c, &by, kind, &what_desc, &hash, res_tag, &save_note);
+        println!("[promote] {}: {res_tag} ({save_note})", t.label);
     }
 
-    // If promoting livemods/arkfix across the whole cluster, update bin/ default baseline too.
-    if maps_spec.is_none() || maps_spec.as_deref() == Some("all") {
+    // A cluster-wide library promote also becomes the default for maps started later.
+    if testmap_name.is_none() && (maps_spec.is_none() || maps_spec.as_deref() == Some("all")) {
         if kind == "livemods" {
             let _ = atomic_copy(Path::new(artifact), &c.ark_dir.join("bin/liblivemods.so"));
         } else if kind == "arkfix" {
             let _ = atomic_copy(Path::new(artifact), &c.ark_dir.join("bin/libarkfix.so"));
         }
     }
-    println!("[promote] complete: {} ({}) applied to {} map(s)", what_desc, short_hash(&hash), ordered.len());
+    println!("[promote] complete: {} ({}) applied to {} target(s)", what_desc, short_hash(&hash), ordered.len());
     Ok(())
 }
 
