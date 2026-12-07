@@ -10,7 +10,9 @@
  *     --connect <host:port?Pwd>   only prepend `join <url>` if warm client isn't already on that host:port
  *     --allow-quit                keep trailing `quit` lines (default strips `quit` so the shared client stays up)
  *     --wait                      wait for a starting warm client to become ready instead of failing immediately
+ *     --max-secs <secs>           refuse scripts estimated longer than this (default 60; 0 disables)
  *     --quiet-after <secs>        liveness timeout with zero diag events (default 60)
+ *     --cancel                    signal the active warm-client script to abort immediately (`ark-bench-cancel`)
  *     --out <dir>                 save events.jsonl / results here (default target/bench/<stamp>-<name>/warm)
  */
 import { spawnSync } from "node:child_process";
@@ -39,6 +41,48 @@ export interface PrepOptions {
  * - strips standalone `quit` lines unless `allowQuit` (so shared warm client stays alive)
  * - prepends `join <connect>` only when switching to a different server than `currentTarget`
  */
+export interface ScriptEstimate {
+  totalSecs: number;
+  breakdown: Array<{ line: string; secs: number }>;
+}
+
+/**
+ * Estimates scripted runtime in seconds BEFORE sending a script to the warm client, so
+ * accidental multi-minute loops are caught in 0 ms instead of burning minutes in-game.
+ */
+export function estimateScriptSeconds(body: string): ScriptEstimate {
+  let totalSecs = 0;
+  const breakdown: Array<{ line: string; secs: number }> = [];
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.split("#")[0].trim();
+    if (!line) continue;
+    const parts = line.split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    let secs = 0;
+    if (cmd === "wait") {
+      secs = Math.max(0, Number(parts[1]) || 0);
+    } else if (cmd === "measure") {
+      secs = Math.max(0, Number(parts[2]) || 0);
+    } else if (cmd === "fight") {
+      secs = Math.max(0, Number(parts[1]) || 0);
+    } else if (cmd === "attack") {
+      const count = Math.max(0, Number(parts[1]) || 0);
+      const hold = Math.max(0, Number(parts[3]) || 0.15);
+      secs = count * (hold + 0.65);
+    } else if (cmd === "shoot-reload") {
+      const count = Math.max(0, Number(parts[1]) || 0);
+      const hold = Math.max(0, Number(parts[3]) || 0.08);
+      const delay = Math.max(0, Number(parts[4]) || 0);
+      secs = count * (hold + delay + 0.55);
+    }
+    if (secs > 0) {
+      totalSecs += secs;
+      breakdown.push({ line, secs });
+    }
+  }
+  return { totalSecs, breakdown };
+}
+
 export function prepareWarmScript(raw: string, opts: PrepOptions = {}): { body: string; switchedTarget: boolean; strippedQuit: boolean } {
   let text = raw.replace(/\r\n/g, "\n");
   if (text.includes("{admin-password}")) {
@@ -133,6 +177,7 @@ if (import.meta.main) {
   const TARGET_PATH = join(PC_BIN, "ark-bench-target.json");
   const REQ_PATH = join(PC_BIN, "ark-bench-req.txt");
   const RES_PATH = join(PC_BIN, "ark-bench-res.json");
+  const CANCEL_PATH = join(PC_BIN, "ark-bench-cancel");
   const DIAG_PATH = join(PC_BIN, "ark-render-diag.jsonl");
   const RESULTS_TXT = join(PC_BIN, "ark-bench-results.txt");
 
@@ -143,20 +188,27 @@ if (import.meta.main) {
     process.exit(args.length === 0 ? 1 : 0);
   }
 
-  const VALUED = ["--quiet-after", "--admin-password", "--connect", "--out"];
+  const VALUED = ["--quiet-after", "--max-secs", "--admin-password", "--connect", "--out"];
   const opt = (n: string, d = "") => {
     const i = args.indexOf(n);
     return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
   };
   const flag = (n: string) => args.includes(n);
+  if (flag("--cancel")) {
+    writeFileSync(CANCEL_PATH, `${Date.now()}\n`);
+    console.log(`[warm-exec] wrote cancel signal (${CANCEL_PATH})`);
+    process.exit(0);
+  }
   const positional = args.filter((a, i) => !a.startsWith("--") && !VALUED.includes(args[i - 1]));
   const scriptArg = positional[0];
   if (!scriptArg) {
-    console.error("Usage: bun tools/bench/warm-exec.ts <script-file|-> [--admin-password <pw>] [--connect <url>] [--wait]");
+    console.error("Usage: bun tools/bench/warm-exec.ts <script-file|-> [--admin-password <pw>] [--connect <url>] [--wait] [--max-secs 60]");
     process.exit(1);
   }
 
   const quietAfter = Number(opt("--quiet-after", "60")) || 60;
+  const maxSecsRaw = opt("--max-secs", "60");
+  const maxSecs = maxSecsRaw === "0" ? 0 : Number(maxSecsRaw) || 60;
   const adminPassword = opt("--admin-password");
   const connect = opt("--connect");
   const allowQuit = flag("--allow-quit");
@@ -164,8 +216,33 @@ if (import.meta.main) {
   const rawBody = scriptArg === "-" ? readFileSync(0, "utf8") : readFileSync(resolve(scriptArg), "utf8");
   const scriptName = scriptArg === "-" ? "stdin" : basename(scriptArg, ".txt");
 
+  const est = estimateScriptSeconds(rawBody);
+  if (maxSecs > 0 && est.totalSecs > maxSecs) {
+    const top = [...est.breakdown]
+      .sort((a, b) => b.secs - a.secs)
+      .slice(0, 4)
+      .map((b) => `  ${b.secs.toFixed(1)}s  ${b.line}`)
+      .join("\n");
+    console.error(
+      `[warm-exec] refused: script estimated ${est.totalSecs.toFixed(1)}s > ${maxSecs}s budget.\n` +
+        `Shorten the script (or prove the logic in fast unit tests first) before running live, or pass --max-secs <n>.\n${top}`,
+    );
+    process.exit(2);
+  }
+
+  const startedAt = Date.now();
   const unlock = acquireExecLock(PC_BIN);
+  const queueMs = Date.now() - startedAt;
+  const onSigInt = () => {
+    try {
+      writeFileSync(CANCEL_PATH, `${Date.now()}\n`);
+    } catch {}
+    unlock();
+    process.exit(130);
+  };
+  process.on("SIGINT", onSigInt);
   try {
+    const readyT0 = Date.now();
     const readReadyStatus = () => {
       if (!existsSync(STATUS_PATH)) return null;
       try {
@@ -208,13 +285,18 @@ if (import.meta.main) {
     const outDir = join(outRoot, "warm");
     mkdirSync(outDir, { recursive: true });
 
+    const readyMs = Date.now() - readyT0;
+    const execT0 = Date.now();
+    rmSync(CANCEL_PATH, { force: true });
     let diagOffset = existsSync(DIAG_PATH) ? statSync(DIAG_PATH).size : 0;
     const resTxtOffset = existsSync(RESULTS_TXT) ? statSync(RESULTS_TXT).size : 0;
     const id = `exec-${process.pid}-${Date.now()}`;
     const tmp = `${REQ_PATH}.tmp`;
     writeFileSync(tmp, `#id=${id}\n${prep.body}`);
     renameSync(tmp, REQ_PATH);
-    console.log(`[warm-exec] sent request ${id} (${prep.body.trim().split("\n").length} lines)`);
+    console.log(
+      `[warm-exec] sent ${id} (${prep.body.trim().split("\n").length} lines, est=${est.totalSecs.toFixed(1)}s, queue=${(queueMs / 1000).toFixed(2)}s)`,
+    );
 
     const capturedEvents: string[] = [];
     let lastEventAt = Date.now();
@@ -275,8 +357,13 @@ if (import.meta.main) {
                 for (const l of newBytes.split("\n")) if (l.startsWith("result ")) console.log(l);
               }
             }
-            writeFileSync(join(outDir, "summary.json"), JSON.stringify({ renderer: "warm", id, ...res }, null, 2));
-            console.log(`[warm-exec] done ok=${res.ok} ms=${res.ms} ticks=${res.ticks}${res.error ? ` error=${res.error}` : ""}`);
+            const execMs = Date.now() - execT0;
+            const totalMs = Date.now() - startedAt;
+            const timing = { est_secs: Number(est.totalSecs.toFixed(1)), queue_ms: queueMs, ready_ms: readyMs, exec_ms: execMs, total_ms: totalMs };
+            writeFileSync(join(outDir, "summary.json"), JSON.stringify({ renderer: "warm", id, timing, ...res }, null, 2));
+            console.log(
+              `[warm-exec] done ok=${res.ok} exec=${(execMs / 1000).toFixed(2)}s est=${est.totalSecs.toFixed(1)}s queue=${(queueMs / 1000).toFixed(2)}s total=${(totalMs / 1000).toFixed(2)}s ticks=${res.ticks}${res.error ? ` error=${res.error}` : ""}`,
+            );
             console.log(`results: ${outRoot}`);
             process.exit(res.ok ? 0 : 1);
           }
@@ -299,6 +386,7 @@ if (import.meta.main) {
       Bun.sleepSync(50);
     }
   } finally {
+    process.off("SIGINT", onSigInt);
     unlock();
   }
 }

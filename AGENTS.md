@@ -35,6 +35,13 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
   installs the DLL, runs a script, and removes the DLL. Never leave the DLL in the game
   folder. The server run uses its own save folder (`-AltSaveDirectoryName=ArkBench`);
   never point a test at a real server's save.
+- **Fix and prove in code first — not by "seeing is believing."** The code made the bug
+  possible: read the code or disassembly, isolate the logic into pure functions, and prove
+  both the original bug and the fix in millisecond offline tests (`cargo test` / `bun test`)
+  BEFORE launching ARK or a server. Never iterate on bugs through multi-minute live runs.
+- **Optimize and time the test loop before running passes.** Check and budget every script's
+  duration before starting it; keep live sanity checks under 60 seconds (`warm-exec.ts`
+  enforces a 60 s default budget and prints per-phase timings).
 - **Every claim has proof at the smallest real scope**, and the PR says which:
   | Change | Proof |
   | --- | --- |
