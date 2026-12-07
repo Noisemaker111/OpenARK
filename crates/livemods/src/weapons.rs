@@ -23,6 +23,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const STATIC_FIND_OBJECT: usize = 0x1d4b6f0;
+const STATIC_LOAD_CLASS: usize = 0x1d4e950;
+const SPAWN_ACTOR: usize = 0x26f4d40;
+const DESTROY_ACTOR: usize = 0x26f5310;
 const GENGINE: usize = 0x59958f8;
 const OBJ_CLASS: usize = 0x10;
 const OBJ_NAME: usize = 0x18;
@@ -34,14 +37,9 @@ const FUNCTION_FUNC: usize = 0xa8;
 /// The Linux server is not position independent; its code sits below this.
 const EXE_END: usize = 0x0600_0000;
 
-/// Field offsets from ShooterGameServer.pdb, used only when reflection puts
-/// `CurrentAmmoInClip` where the PDB does (the layouts then match).
-const PDB_CLIP: usize = 0xac4;
-const PDB_STATE: usize = 0xab0;
-const PDB_FLAGS_A8C: usize = 0xa8c;
-const PDB_LAST_FIRE_TIME: usize = 0xab8;
-const PDB_AMMO_PER_CLIP: usize = 0x808;
-const PENDING_RELOAD_BIT: u32 = 1 << 6;
+/// `bPendingReload` is bit 6 of the bitfield byte that starts with the reflected
+/// `bDontActuallyConsumeItemAmmo` (bit 0).
+const PENDING_RELOAD_MASK: u8 = 1 << 6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -123,39 +121,60 @@ struct Log {
 
 static LOG: Mutex<Log> = Mutex::new(Log { dir: None, counts: Counts { fire_ok: 0, fire_dropped: 0, reload_ok: 0, reload_dropped: 0, corrections: 0, correction_failed: 0 } });
 
-fn layout_ok(weapon: usize) -> bool {
-    reflect::offset(weapon, "CurrentAmmoInClip") == Some(PDB_CLIP)
+/// Where one weapon class keeps the fields a snapshot reads.
+///
+/// The Linux build's layout differs from ShooterGameServer.pdb (AShooterWeapon fields sit
+/// 0x18-0x20 lower), so nothing here is a PDB offset. Reflected fields come from the
+/// engine; the three it doesn't reflect sit at fixed distances from reflected neighbours,
+/// the same in the PDB and in the Linux code (`CanFire`, `CanReload`, `HandleFiring`):
+/// `CurrentState` and `LastFireTime` at `CurrentAmmo` - 0x10 / - 0x8, `bPendingReload`
+/// in `bDontActuallyConsumeItemAmmo`'s byte.
+#[derive(Clone, Copy, Debug)]
+struct Layout {
+    clip: usize,
+    state: usize,
+    last_fire_time: usize,
+    flags: usize,
+    per_clip: usize,
 }
 
-fn snap(weapon: usize) -> Snap {
-    let rd_u32 = |off: usize| unsafe { *((weapon + off) as *const u32) };
+fn layout(weapon: usize) -> Option<Layout> {
+    let ammo = reflect::offset(weapon, "CurrentAmmo")?;
+    let clip = reflect::offset(weapon, "CurrentAmmoInClip")?;
+    let (flags, first_bit) = reflect::bool_spec(weapon, "bDontActuallyConsumeItemAmmo")?;
+    let config = reflect::offset(weapon, "WeaponConfig")?;
+    (clip == ammo + 4 && first_bit == 1 && ammo >= 0x10).then_some(Layout { clip, state: ammo - 0x10, last_fire_time: ammo - 0x8, flags, per_clip: config + 8 })
+}
+
+fn snap(weapon: usize, l: Layout) -> Snap {
+    let at = |off: usize| weapon + off;
     Snap {
-        clip: unsafe { *((weapon + PDB_CLIP) as *const i32) },
-        last_fire_time: unsafe { *((weapon + PDB_LAST_FIRE_TIME) as *const f64) },
-        state: rd_u32(PDB_STATE),
-        pending_reload: rd_u32(PDB_FLAGS_A8C) & PENDING_RELOAD_BIT != 0,
+        clip: unsafe { *(at(l.clip) as *const i32) },
+        last_fire_time: unsafe { *(at(l.last_fire_time) as *const f64) },
+        state: unsafe { *(at(l.state) as *const u32) },
+        pending_reload: unsafe { *(at(l.flags) as *const u8) } & PENDING_RELOAD_MASK != 0,
     }
 }
 
 fn wrapped(kind: Kind, orig: &AtomicUsize, this: usize, stack: usize, result: usize) {
     let f: extern "C" fn(usize, usize, usize) = unsafe { std::mem::transmute(orig.load(Ordering::Relaxed)) };
-    let watch = this != 0 && layout_ok(this) && reflect::get_bool(this, "bClientTriggersHandleFiring") == Some(true);
-    if !watch {
+    let l = if this != 0 && reflect::get_bool(this, "bClientTriggersHandleFiring") == Some(true) { layout(this) } else { None };
+    let Some(l) = l else {
         f(this, stack, result);
         return;
-    }
-    let before = snap(this);
+    };
+    let before = snap(this, l);
     f(this, stack, result);
-    let after = snap(this);
+    let after = snap(this, l);
     let drop = dropped(kind, before, after);
     let mut corrected = None;
     if drop {
         corrected = Some(players::call_on(this, &format!("ClientSetClipAmmo {} false", after.clip)));
     }
-    record(this, kind, drop, corrected, before, after);
+    record(this, l, kind, drop, corrected, before, after);
 }
 
-fn record(weapon: usize, kind: Kind, drop: bool, corrected: Option<bool>, before: Snap, after: Snap) {
+fn record(weapon: usize, l: Layout, kind: Kind, drop: bool, corrected: Option<bool>, before: Snap, after: Snap) {
     let Ok(mut g) = LOG.lock() else { return };
     let c = &mut g.counts;
     match (kind, drop) {
@@ -178,7 +197,7 @@ fn record(weapon: usize, kind: Kind, drop: bool, corrected: Option<bool>, before
     if drop {
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let current_ammo = reflect::get::<i32>(weapon, "CurrentAmmo").unwrap_or(-1);
-        let per_clip = unsafe { *((weapon + PDB_AMMO_PER_CLIP) as *const i32) };
+        let per_clip = unsafe { *((weapon + l.per_clip) as *const i32) };
         let line = format!(
             "{{\"t\":{unix:.3},\"kind\":\"{}\",\"weapon\":\"{}\",\"clip\":{},\"per_clip\":{per_clip},\"ammo\":{current_ammo},\"state\":{},\"pending_reload\":{},\"corrected\":{}}}\n",
             if kind == Kind::Fire { "fire" } else { "reload" },
@@ -259,6 +278,13 @@ static INSTALL_TRIES: Mutex<(bool, u32)> = Mutex::new((false, 0));
 
 /// Called every game-mode tick on the game thread; installs once.
 pub fn tick(dir: &Path) {
+    install(dir);
+    if INSTALL_TRIES.lock().is_ok_and(|g| g.0) {
+        self_test(dir);
+    }
+}
+
+fn install(dir: &Path) {
     let Ok(mut st) = INSTALL_TRIES.lock() else { return };
     let (done, n) = &mut *st;
     if *done || *n >= 8 * 1024 {
@@ -296,6 +322,83 @@ pub fn tick(dir: &Path) {
     }
     eprintln!("livemods: weapon sync on: {}", hooked.join(", "));
     *done = true;
+}
+
+#[repr(C)]
+struct SpawnParams {
+    name: [i32; 2],
+    template: usize,
+    owner: usize,
+    instigator: usize,
+    override_level: usize,
+    flags: u32,
+    extra_spawn_data: i32,
+    object_flags: u32,
+    _pad34: u32,
+    attach_comp: usize,
+    attach_bone: [i32; 2],
+}
+
+fn counts_line() -> String {
+    let Ok(g) = LOG.lock() else { return String::new() };
+    let c = &g.counts;
+    format!("fire_ok={} fire_dropped={} reload_ok={} reload_dropped={} corrections={} correction_failed={}", c.fire_ok, c.fire_dropped, c.reload_ok, c.reload_dropped, c.corrections, c.correction_failed)
+}
+
+/// Proof on a testmap without a player: `<map>/weapon-sync.selftest` spawns a crossbow,
+/// sends it a reload and a shot the server must refuse (no owner, no ammo), and writes what
+/// the hooks counted to `weapon-sync.selftest.res`.
+fn self_test(dir: &Path) {
+    let req = dir.join("weapon-sync.selftest");
+    if !req.exists() {
+        return;
+    }
+    let _ = std::fs::remove_file(&req);
+    // Each step reaches the disk before the next runs, so a crash names its step.
+    let res = dir.join("weapon-sync.selftest.res");
+    let _ = std::fs::write(&res, "");
+    let step = |line: String| {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&res) {
+            let _ = writeln!(f, "{line}");
+            let _ = f.sync_all();
+        }
+    };
+    step(format!("before: {}", counts_line()));
+    let world = reflect::game_world();
+    let base = root_uobject_class();
+    let load: extern "C" fn(usize, usize, *const u32, *const u32, u32, usize) -> usize = unsafe { std::mem::transmute(STATIC_LOAD_CLASS) };
+    let path = to_wide("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapCrossbow.WeapCrossbow_C");
+    step(format!("loading class (world {world:#x})"));
+    let cls = if base != 0 { load(base, 0, path.as_ptr(), std::ptr::null(), 0, 0) } else { 0 };
+    if world == 0 || cls == 0 {
+        step(format!("no world ({world:#x}) or class ({cls:#x})"));
+    } else {
+        let loc = [0f32, 0.0, 25000.0];
+        let rot = [0f32; 3];
+        let params = SpawnParams { name: [0, 0], template: 0, owner: 0, instigator: 0, override_level: 0, flags: 0x05, extra_spawn_data: 0, object_flags: 0x40, _pad34: 0, attach_comp: 0, attach_bone: [0, 0] };
+        let spawn: extern "C" fn(usize, usize, *const [f32; 3], *const [f32; 3], *const SpawnParams) -> usize = unsafe { std::mem::transmute(SPAWN_ACTOR) };
+        step(format!("spawning {cls:#x}"));
+        let w = spawn(world, cls, &loc, &rot, &params);
+        if w == 0 {
+            step("spawn failed".into());
+        } else {
+            let l = layout(w);
+            step(format!("spawned {} layout={l:?} client_triggers={:?}", reflect::class_name(w), reflect::get_bool(w, "bClientTriggersHandleFiring")));
+            if let Some(l) = l {
+                step(format!("snap {:?}", snap(w, l)));
+            }
+            // No pawn owns this crossbow, so the server refuses the reload: the wrapper must
+            // count a dropped reload and send the correction. (Firing an unowned weapon
+            // crashes inside the engine, so the self-test doesn't.)
+            step("calling ServerStartReload".into());
+            step(format!("ServerStartReload called={}", players::call_on(w, "ServerStartReload")));
+            step(format!("after reload: {}", counts_line()));
+            let destroy: extern "C" fn(usize, usize, bool, bool) -> bool = unsafe { std::mem::transmute(DESTROY_ACTOR) };
+            step(format!("destroyed={}", destroy(world, w, true, false)));
+        }
+    }
+    step("done".into());
 }
 
 #[cfg(test)]

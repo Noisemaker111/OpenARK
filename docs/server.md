@@ -143,6 +143,14 @@ exec thunks (`UFunction::Func`, a GCC member pointer at +0xA8/+0xB0) and, when o
 nothing, sends the game's own `ClientSetClipAmmo(clip, false)`. Counts go to
 `<map>/weapon-sync.json`, each drop to `weapon-sync.jsonl`.
 
+The Linux build's `AShooterWeapon` layout is not the PDB's (fields sit 0x18-0x20 lower:
+`CurrentAmmoInClip` 0xAA4, not 0xAC4), so the wrapper reads reflected fields by name and
+the unreflected `CurrentState`, `LastFireTime` and `bPendingReload` at fixed distances from
+reflected neighbours, checked against the Linux `CanFire`/`CanReload`/`HandleFiring` code.
+Server-side proof on a testmap: `touch <state>/weapon-sync.selftest` spawns an unowned
+crossbow and asks it to reload; `weapon-sync.selftest.res` must show `reload_dropped=1
+corrections=1` (firing an unowned weapon crashes in the engine itself, so it isn't tried).
+
 ## The Linux server build has no symbols
 
 The VPS runs the native Linux server (`ShooterGame/Binaries/Linux/ShooterGameServer`,
