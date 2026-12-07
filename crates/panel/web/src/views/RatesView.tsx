@@ -13,6 +13,7 @@ import {
   type SectionId,
   breedingStats,
   friendlyLabel,
+  harvestYields,
   knockoutStats,
   levelCost,
   ratesOf,
@@ -139,8 +140,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
   const { sp, xp, taming, dinoFood, hatch, mature, cuddleInt, imprintAmt } = rates;
   const spMature = sp ? SP.mature : 1;
   const spCuddle = sp ? SP.cuddle : 1;
-  const harvest = numByName("HarvestAmountMultiplier", 1);
-  const hHealth = numByName("HarvestHealthMultiplier", 1);
+  const harvest = rates.harvest;
   const optHarvest = boolByName("UseOptimizedHarvestingHealth", false);
   const overDiff = numByName("OverrideOfficialDifficulty", 0);
   const diffOff = numByName("DifficultyOffset", 1);
@@ -155,13 +155,12 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
   const nightMin = 10.5 / Math.max(0.05, dayCycle * numByName("NightTimeSpeedScale", 1));
   const hasCustomLevelsMod = cfg.mods.includes("2182894352");
 
-  const stonePickHits = Math.max(1, Math.round(5 * hHealth));
-  const stonePickFlint = Math.round(5 * harvest);
-  const stonePickStone = Math.round(2 * harvest);
-  const metalPickHits = Math.max(1, Math.round(8 * hHealth));
-  const metalPickNode = Math.round(7.5 * harvest * metalPickHits);
-  const ankyHits = Math.max(1, Math.round(3 * hHealth));
-  const ankyNode = Math.round(38 * harvest * ankyHits);
+  const yields = harvestYields(rates);
+  const stonePickHits = yields.rockHits;
+  const stonePickFlint = yields.flint;
+  const stonePickStone = yields.stone;
+  const metalPickNode = yields.pickMetal;
+  const ankyNode = yields.ankyMetal;
   const nodesPick = Math.max(1, Math.ceil(2800 / Math.max(1, metalPickNode)));
   const nodesAnky = Math.max(1, Math.ceil(2800 / Math.max(1, ankyNode)));
 
@@ -389,15 +388,14 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
     outcome = (
       <>
         <Outcome icon="stone_pick" title="Stone pick on a river rock" sub={`${stonePickHits} hits`}>
-          <Stat icon="flint">{stonePickFlint}/hit</Stat>
-          <Stat icon="stone">{stonePickStone}/hit</Stat>
-          <span className="text-muted">{stonePickFlint * stonePickHits} flint per rock</span>
+          <Stat icon="flint">{stonePickFlint} flint</Stat>
+          <Stat icon="stone">{stonePickStone} stone</Stat>
         </Outcome>
-        <Outcome icon="metal_pick" title="Metal pick on a rich metal node" sub={`${metalPickHits} swings`}>
+        <Outcome icon="metal_pick" title="Metal pick on a rich metal node" sub={`${yields.pickHits} swings`}>
           <Stat icon="metal">{metalPickNode} raw</Stat>
           <Stat icon="metal_ingot">{Math.floor(metalPickNode / 2)} ingots</Stat>
         </Outcome>
-        <Outcome icon="anky" title="Ankylosaurus on metal" sub={`${ankyHits} swings at 300% melee`}>
+        <Outcome icon="anky" title="Ankylosaurus on metal" sub={`${yields.ankyHits} swings at 300% melee`}>
           <Stat icon="metal">{ankyNode} raw</Stat>
           <Stat icon="metal_ingot">{Math.floor(ankyNode / 2)} ingots</Stat>
         </Outcome>
