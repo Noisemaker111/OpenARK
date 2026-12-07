@@ -334,6 +334,10 @@ impl Config {
         self.ark_dir.join("maps").join(map).join("live-applied.json")
     }
 
+    pub fn live_retro_file(&self, map: &str) -> PathBuf {
+        self.ark_dir.join("maps").join(map).join("live-retro.json")
+    }
+
     pub fn live_mods_file(&self, map: &str) -> PathBuf {
         self.ark_dir.join("maps").join(map).join("live-mods.txt")
     }
@@ -564,6 +568,20 @@ pub fn live_settings_kv(c: &Config, map: &str) -> String {
             }
         }
     }
+    // Also forward any explicit PerLevelStatsMultiplier_* index (0..11, Player/DinoTamed/DinoWild/Add/Affinity)
+    // even if that specific index isn't listed as a separate catalog row.
+    for (k, v) in &eff {
+        let name = k.rsplit('|').next().unwrap_or(k);
+        if name.to_ascii_lowercase().starts_with("perlevelstatsmultiplier_")
+            && !v.trim().is_empty()
+            && seen.insert(name.to_ascii_lowercase())
+        {
+            out.push_str(name);
+            out.push('=');
+            out.push_str(v.trim());
+            out.push('\n');
+        }
+    }
     out
 }
 
@@ -746,20 +764,22 @@ pub mod tests {
         let cat = catalog();
         assert!(!cat.iter().any(|s| s.name == "MaxTrainCars" || s.name == "bDisablePhotoMode" || s.name == "ArmadoggoDeathCooldown"));
         assert!(setting_needs_restart("GameUserSettings.ini|ServerSettings|serverPVE"));
-        assert!(setting_needs_restart("GameUserSettings.ini|ServerSettings|ItemStackSizeMultiplier"));
+        assert!(!setting_needs_restart("GameUserSettings.ini|ServerSettings|ItemStackSizeMultiplier"));
         assert!(!setting_needs_restart("GameUserSettings.ini|ServerSettings|XPMultiplier"));
 
         let mut c = sample_config();
         c.settings.insert(setting_key(GUS, SERVER_SETTINGS, "serverPVE"), "True".into());
         c.settings.insert(setting_key(GUS, SERVER_SETTINGS, "ItemStackSizeMultiplier"), "5.0".into());
         c.settings.insert(setting_key(GUS, SERVER_SETTINGS, "XPMultiplier"), "2.5".into());
+        c.settings.insert(setting_key(GAME_INI, GAME_MODE, "PerLevelStatsMultiplier_Player[2]"), "3.0".into());
         c.map_settings.entry("TheIsland".into()).or_default().insert(setting_key(GUS, SERVER_SETTINGS, "OverrideOfficialDifficulty"), "6.0".into());
 
         let rag_kv = live_settings_kv(&c, "Ragnarok");
         assert!(!rag_kv.contains("serverPVE="));
-        assert!(!rag_kv.contains("ItemStackSizeMultiplier="));
+        assert!(rag_kv.contains("ItemStackSizeMultiplier=5.0"));
         assert!(!rag_kv.contains("OverrideOfficialDifficulty="));
         assert!(rag_kv.contains("XPMultiplier=2.5"));
+        assert!(rag_kv.contains("PerLevelStatsMultiplier_Player[2]=3.0"));
 
         let isl_kv = live_settings_kv(&c, "TheIsland");
         assert!(isl_kv.contains("OverrideOfficialDifficulty=6.0"));
