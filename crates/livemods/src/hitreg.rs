@@ -47,23 +47,37 @@ pub struct Claim {
     pub seen_at: [f32; 3],
     pub local: [f32; 3],
     pub bone: String,
+    /// Where that bone was, relative to the creature, on the player's screen (newer DLLs).
+    pub bone_local: Option<[f32; 3]>,
 }
 
 /// A client's `arkmods hit ...`.
 pub fn parse(text: &str) -> Option<Claim> {
     let rest = text.trim().strip_prefix("arkmods hit ")?;
     let v: Vec<&str> = rest.split(' ').collect();
-    let [class, x, y, z, dx, dy, dz, bone] = v[..] else { return None };
+    let [class, x, y, z, dx, dy, dz, bone] = *v.get(..8)? else { return None };
     let f = |s: &str| s.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7);
     let ok = |s: &str| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
     (ok(class) && ok(bone)).then_some(())?;
-    Some(Claim { class: class.into(), seen_at: [f(x)?, f(y)?, f(z)?], local: [f(dx)?, f(dy)?, f(dz)?], bone: bone.into() })
+    let bone_local = match v[8..] {
+        [] => None,
+        [bx, by, bz] => Some([f(bx)?, f(by)?, f(bz)?]),
+        _ => return None,
+    };
+    Some(Claim { class: class.into(), seen_at: [f(x)?, f(y)?, f(z)?], local: [f(dx)?, f(dy)?, f(dz)?], bone: bone.into(), bone_local })
 }
 
 /// A point given relative to a creature (turned by its yaw, degrees) back in the world.
 pub fn to_world(at: [f32; 3], yaw_deg: f32, local: [f32; 3]) -> [f32; 3] {
     let (s, c) = yaw_deg.to_radians().sin_cos();
     [at[0] + local[0] * c - local[1] * s, at[1] + local[0] * s + local[1] * c, at[2] + local[2]]
+}
+
+/// A world point relative to a creature at `at`, turned into its frame by its yaw (degrees).
+pub fn to_local(at: [f32; 3], yaw_deg: f32, world: [f32; 3]) -> [f32; 3] {
+    let (s, c) = yaw_deg.to_radians().sin_cos();
+    let d = [world[0] - at[0], world[1] - at[1], world[2] - at[2]];
+    [d[0] * c + d[1] * s, -d[0] * s + d[1] * c, d[2]]
 }
 
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -215,6 +229,13 @@ mod live {
         pawn: usize,
         claim: Claim,
         by: String,
+        /// When the claim arrived (about when the server's copy of the arrow got there): how
+        /// far the creature is from where the player saw it, and how far the struck bone is
+        /// from where it was on the player's screen, relative to the creature (cm).
+        gap: (Option<f32>, Option<f32>),
+        /// More fields for its record line: the creature's speed and send rate, and what the
+        /// server's arrow struck when it was not this creature.
+        extra: String,
     }
 
     #[derive(Default)]
@@ -394,6 +415,22 @@ mod live {
             return;
         }
         let by = players::name(p);
+        let mut extra = String::new();
+        let gap = match find_target(&claim) {
+            Ok((t, at, yaw)) => {
+                let srv = bone_world(t, &claim.bone).map(|w| to_local(at, yaw, w));
+                let v = reflect::get::<usize>(t, "CharacterMovement").filter(|&m| m != 0).and_then(|m| reflect::get::<[f32; 3]>(m, "Velocity"));
+                // The creature's speed and how often it is sent: the bone gap grows with both,
+                // since the client draws a moving creature behind where the server has it.
+                extra = format!(
+                    ",\"speed\":{:.0},\"net_hz\":{:.1}",
+                    v.map_or(-1.0, |v| (v[0] * v[0] + v[1] * v[1]).sqrt()),
+                    reflect::get::<f32>(t, "NetUpdateFrequency").unwrap_or(-1.0)
+                );
+                (Some(dist(at, claim.seen_at)), claim.bone_local.zip(srv).map(|(seen, now)| dist(seen, now)))
+            }
+            Err(_) => (None, None),
+        };
         STATE.with(|s| {
             let mut st = s.borrow_mut();
             if !st.installed {
@@ -404,7 +441,7 @@ mod live {
                 *st.counts.entry("rate_limited").or_default() += 1;
                 return;
             }
-            st.claims.push_back(Pending { at: Instant::now(), pawn, claim, by });
+            st.claims.push_back(Pending { at: Instant::now(), pawn, claim, by, gap, extra });
         });
     }
 
@@ -550,7 +587,7 @@ mod live {
         Some((w, at))
     }
 
-    fn decide(c: Pending, picked: Option<Paired>) {
+    fn decide(mut c: Pending, picked: Option<Paired>) {
         let t0 = Instant::now();
         let target = find_target(&c.claim);
         let shooter = location(c.pawn).map(|l| l.0).unwrap_or([0.0; 3]);
@@ -564,6 +601,14 @@ mod live {
             (Ok(_), None) => Verdict::NoServerArrow,
             (Ok((t, at, yaw)), Some((arrow, actor, land, on_char, in_flight))) => {
                 point = to_world(at, yaw, c.claim.local);
+                if actor != 0 && actor != t {
+                    c.extra += &format!(
+                        ",\"struck\":\"{}\",\"struck_self\":{},\"struck_from_target_cm\":{:.0}",
+                        reflect::class_name(actor),
+                        actor == c.pawn,
+                        dist(land, at)
+                    );
+                }
                 let v = judge(shooter, point, Landing { point: land, on_target: actor == t, on_other_character: on_char && actor != t, in_flight });
                 if v == Verdict::Apply && !apply(arrow, t, point, shooter, &c.claim.bone) {
                     Verdict::NoServerArrow
@@ -574,6 +619,39 @@ mod live {
         };
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         record(&c, verdict, point, shooter, ms);
+    }
+
+    /// A bone's world position in the server's pose of `creature`
+    /// (`USceneComponent::GetSocketLocation`, which takes bone names on a skeletal mesh).
+    fn bone_world(creature: usize, bone: &str) -> Option<[f32; 3]> {
+        let mesh = reflect::get::<usize>(creature, "Mesh").filter(|&m| m != 0)?;
+        let name = std::ffi::CString::new(bone).ok().filter(|_| bone != "None")?;
+        let mut func = 0;
+        let mut cls = unsafe { *((mesh + OBJ_CLASS) as *const usize) };
+        for _ in 0..32 {
+            if cls == 0 || func != 0 {
+                break;
+            }
+            func = rpc::find_function(cls, "GetSocketLocation");
+            cls = unsafe { *((cls + STRUCT_SUPER) as *const usize) };
+        }
+        if func == 0 {
+            return None;
+        }
+        let (arg, ret) = (property(func, "InSocketName"), property(func, "ReturnValue"));
+        if arg == 0 || ret == 0 {
+            return None;
+        }
+        // u64s: the return vector is read in place, and a byte array may sit at an odd address.
+        let mut params = [0u64; 8];
+        let base = params.as_mut_ptr() as usize;
+        let off = |p: usize| unsafe { *((p + PROP_OFFSET) as *const i32) } as usize;
+        let init: extern "C" fn(*mut [i32; 2], *const std::ffi::c_char, i32, i32) = unsafe { std::mem::transmute(FNAME_INIT_ANSI) };
+        init((base + off(arg)) as *mut [i32; 2], name.as_ptr(), 0, 1);
+        let vt = unsafe { *(mesh as *const *const usize) };
+        let process: extern "C" fn(usize, usize, usize) = unsafe { std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT)) };
+        process(mesh, func, base);
+        Some(unsafe { *((base + off(ret)) as *const [f32; 3]) })
     }
 
     /// Hands the server's arrow a hit on `target` at `point` through `OnImpact`.
@@ -657,12 +735,15 @@ mod live {
             let _ = std::fs::write(dir.join("hitreg.json"), summary);
             let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
             let line = format!(
-                "{{\"t\":{unix:.3},\"by\":\"{}\",\"verdict\":\"{}\",\"class\":\"{}\",\"bone\":\"{}\",\"range_cm\":{:.0},\"ms\":{ms:.2}}}\n",
+                "{{\"t\":{unix:.3},\"by\":\"{}\",\"verdict\":\"{}\",\"class\":\"{}\",\"bone\":\"{}\",\"range_cm\":{:.0},\"moved_cm\":{},\"pose_cm\":{}{},\"ms\":{ms:.2}}}\n",
                 crate::pings::clean(&c.by),
                 v.key(),
                 c.claim.class,
                 c.claim.bone,
                 if point == [0.0; 3] { 0.0 } else { dist(shooter, point) },
+                c.gap.0.map_or("null".into(), |g| format!("{g:.0}")),
+                c.gap.1.map_or("null".into(), |g| format!("{g:.0}")),
+                c.extra,
             );
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("hitreg.jsonl")) {
                 let _ = f.write_all(line.as_bytes());
@@ -684,6 +765,21 @@ mod tests {
         assert!(parse("arkmods hit Raptor 1 2 3 4 5 6").is_none());
         assert!(parse("arkmods hit Rap\"tor 1 2 3 4 5 6 None").is_none());
         assert!(parse("arkmods hit Raptor 1 2 NaN 4 5 6 None").is_none());
+    }
+
+    #[test]
+    fn a_claim_may_carry_where_its_bone_was() {
+        let c = parse("arkmods hit Raptor_Character_BP_C 100 -200 30 40 0 12 Cnt_Head_JNT_SKL 80 -5 60").unwrap();
+        assert_eq!(c.bone_local, Some([80.0, -5.0, 60.0]));
+        assert!(parse("arkmods hit Raptor_Character_BP_C 100 -200 30 40 0 12 Cnt_Head_JNT_SKL 80 -5").is_none());
+    }
+
+    #[test]
+    fn to_local_undoes_to_world() {
+        let at = [500.0, -300.0, 20.0];
+        let w = to_world(at, 37.0, [120.0, -40.0, 55.0]);
+        let l = to_local(at, 37.0, w);
+        assert!((l[0] - 120.0).abs() < 1e-3 && (l[1] + 40.0).abs() < 1e-3 && (l[2] - 55.0).abs() < 1e-3);
     }
 
     #[test]

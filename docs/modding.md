@@ -66,7 +66,9 @@ between, or one far away, is elsewhere on the server, so the server's arrow miss
 affected the same way: its blood comes back from the server after the hit counts.
 
 - With the DLL (`crates/ark-render/src/hitreg.rs`), each own arrow that strikes a wild creature
-  sends `arkmods hit <class> <where the creature was> <the point relative to it> <bone>`.
+  sends `arkmods hit <class> <where the creature was> <the point relative to it> <bone>`, then,
+  for a named bone, where that bone was relative to the creature (so the server can measure how
+  far its own copy of the creature differs from the screen; older DLLs leave it off).
 - The server (`crates/livemods/src/hitreg.rs`) stays the judge. A claim counts only through one of
   that player's real arrows on the server (an arrow or bolt projectile they fired, landing within
   1.2 s of the claim; one arrow serves one claim), and is refused when that arrow struck the
@@ -96,6 +98,24 @@ Measured on a TheIsland testmap copy, arkfix on as on the live maps (2026-12-07)
   (early runs also counted dead ones here), 6 with no server arrow in time, 3 blocked short.
 - The 50 s `fight.txt` (three runs each) is too short to tell before from after: 24 of 33 before,
   18 of 24 after. It proves the path works, not the size of the gain.
+
+How far the server's creature is from the one on the screen, when a claim arrives (each
+`hitreg.jsonl` line: `moved_cm` for where it stands, `pose_cm` for the struck bone relative to
+the creature, with its `speed` and send rate `net_hz`; `struck` names what the server's arrow hit
+instead). Measured on ~100 hits, 2026-12-07:
+- Where it stands: 21 cm median, 1.4 m at p90 (running creatures).
+- Its pose: 84 cm median, 1.7 m at p90, about as large for creatures standing still (76 cm) as
+  for running ones (114 cm). The server never draws, so it never animates a creature
+  (`MeshComponentUpdateFlag` 2, "only when rendered", on every wild creature); forcing it to
+  animate creatures within 60 m of a player did not shrink the gap (82 cm), because the two
+  sides' animations still play out of step.
+- Raptors are sent 7 times a second, Parasaurs 9. Raising creatures near players to 30 shrank the
+  gap on running creatures from 1.3 m to 0.85 m and doubled the arrows the server counted on its
+  own (5 to 10 of ~22) in one small A/B. That cost was not measured and is paid on every player's
+  connection.
+- Every "struck another character" checked was another Raptor of the same pack.
+So closer syncing narrows the gap but cannot close it; the judge above is what makes the hits
+the player saw count.
 
 ## Measured loop speed (before vs after)
 
