@@ -385,29 +385,31 @@ function cmdArkForward(sub: string, args: string[]) {
   process.exit(r.status ?? 1);
 }
 
-const [sub, ...rest] = process.argv.slice(2);
-if (!sub || sub === "-h" || sub === "--help" || sub === "help") usage();
+if (import.meta.main) {
+  const [sub, ...rest] = process.argv.slice(2);
+  if (!sub || sub === "-h" || sub === "--help" || sub === "help") usage();
 
-switch (sub) {
-  case "exec":
-  case "run-script":
-    cmdExec(rest);
-    break;
-  case "cmd":
-    cmdRunOne(rest);
-    break;
-  case "build":
-    cmdBuild(rest);
-    break;
-  case "deploy":
-    cmdDeploy(rest);
-    break;
-  case "testmap":
-  case "wait":
-  case "run":
-    cmdArkForward(sub, rest);
-    break;
-  default:
-    console.error(`Unknown subcommand: ${sub}`);
-    usage();
+  switch (sub) {
+    case "exec":
+    case "run-script":
+      cmdExec(rest);
+      break;
+    case "cmd":
+      cmdRunOne(rest);
+      break;
+    case "build":
+      cmdBuild(rest);
+      break;
+    case "deploy":
+      cmdDeploy(rest);
+      break;
+    case "testmap":
+    case "wait":
+    case "run":
+      cmdArkForward(sub, rest);
+      break;
+    default:
+      console.error(`Unknown subcommand: ${sub}`);
+      usage();
+  }
 }
