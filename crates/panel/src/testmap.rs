@@ -447,10 +447,11 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
             )
         } else {
             format!(
-                "export ARKFIX_TESTMAP={}\nexport ARKFIX_MAP={}\nexport ARKFIX_GATE_DIR={}\n",
+                "export ARKFIX_TESTMAP={}\nexport ARKFIX_MAP={}\nexport ARKFIX_GATE_DIR={}\n{}",
                 shell_escape(name),
                 shell_escape(&map),
-                shell_escape(&dir.join("gate").display().to_string())
+                shell_escape(&dir.join("gate").display().to_string()),
+                if offpc_client { "export ARKFIX_OFFPC_CLIENT=1\n" } else { "" }
             )
         };
 

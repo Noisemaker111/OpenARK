@@ -3383,6 +3383,35 @@ unsafe fn install_ansi_threadsafe() -> Result<(), &'static str> {
     Ok(())
 }
 
+// The off-PC test client (tools/bench/winclient.sh) logs in through an emulated Steam,
+// whose auth ticket Steam rejects. AShooterGameSession::OnCheckAuthTokenComplete then
+// lists the connection in FailedAuthTokenClientConnections and the next session Tick
+// closes it (the client saw ConnectionLost ~8 s after spawning). On a testmap made with
+// `--offpc-client` only, the lists are emptied before each Tick, so nobody is dropped
+// for a failed ticket there; live maps never install this.
+static SESSION_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+const SESSION_TICK_ADDR: usize = 0xec4960; // AShooterGameSession::Tick (vtable slot 189 on Linux)
+const FAILED_AUTH_CONNECTIONS_NUM: usize = 0x4d0; // FailedAuthTokenClientConnections.ArrayNum
+const FAILED_AUTH_IDS_NUM: usize = 0x4e0; // FailedAuthTokenClientUniqueIDs.ArrayNum
+
+extern "C" fn session_tick_keep_failed_tickets(this: *mut u8, delta: f32) {
+    unsafe {
+        let n = this.add(FAILED_AUTH_CONNECTIONS_NUM) as *mut i32;
+        if *n > 0 {
+            eprintln!("arkfix: off-PC testmap keeps {} client(s) whose Steam ticket failed", *n);
+        }
+        *n = 0;
+        *(this.add(FAILED_AUTH_IDS_NUM) as *mut i32) = 0;
+        let orig: extern "C" fn(*mut u8, f32) = std::mem::transmute(SESSION_TICK_ORIG.load(Ordering::Relaxed));
+        orig(this, delta);
+    }
+}
+
+fn offpc_testmap() -> bool {
+    let set = |k: &str| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty());
+    set("ARKFIX_TESTMAP") && std::env::var("ARKFIX_OFFPC_CLIENT").as_deref() == Ok("1") && !set("ARKFIX_PROD")
+}
+
 fn is_server() -> bool {
     std::fs::read_link("/proc/self/exe").is_ok_and(|p| p.ends_with("ShooterGameServer"))
 }
@@ -3424,6 +3453,15 @@ extern "C" fn install() {
     match unsafe { install_fast_gettid() } {
         Ok(()) => eprintln!("arkfix: syscall(SYS_gettid) cached in TLS across all 53 engine call sites"),
         Err(e) => eprintln!("arkfix: skipped fast gettid: {e}"),
+    }
+    if offpc_testmap() {
+        match unsafe { hook(SESSION_TICK_ADDR, &Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]), session_tick_keep_failed_tickets as *const () as usize) } {
+            Ok(original) => {
+                SESSION_TICK_ORIG.store(original, Ordering::Relaxed);
+                eprintln!("arkfix: off-PC testmap: clients with a failed Steam ticket stay connected");
+            }
+            Err(e) => eprintln!("arkfix: skipped off-PC ticket hook: {e}"),
+        }
     }
     taps::install();
     save::install();
