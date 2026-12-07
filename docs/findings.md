@@ -158,6 +158,10 @@ game thread on CPU 7.5% -> 4.2% (3 rounds of 120 s), slow frames 104 -> 62 per 1
 the time spent in them 5.5 s -> 1.7 s, the buff tick's share of slow frames 58% -> 0; the
 slow frames left are the host's stops (futex wake and wait calls). Hitch counts alone don't
 show it: host stops swing them 28-204 per 3 minutes either way.
+Promoted 2026-12-07 in build 297c2874: Genesis and The Island handed over fine; Ragnarok's
+standby died (SIGSEGV) 4 s after its handover and rolled back. The same build on a Ragnarok
+copy ran 17 min under gdb, then a supervised handover, autosave and 600 s, with no crash, so
+the live crash is not reproduced; live maps are back on 1f219f89.
 
 **Admin commands run through RCON with a cheat manager.** `RCONClientConnection` holds a
 `UShooterCheatManager` and calls its `ProcessConsoleExec` (vtable +0x1F8), so every admin
