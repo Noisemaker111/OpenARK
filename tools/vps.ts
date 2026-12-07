@@ -1180,7 +1180,14 @@ ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json
       String(st.admin_password),
     ];
     if (dllPath) runArgs.push("--dll", resolve(dllPath));
-    else if (existsSync(join(REPO, "target", "vps", "d3d11.dll"))) runArgs.push("--dll", join(REPO, "target", "vps", "d3d11.dll"));
+    else {
+      // Only when it is the newest build: a VPS build left from hours ago (an old one-DLL
+      // layout) once stood in for this checkout's loader and payload, and a warm client
+      // came up on code that could not take requests.
+      const vpsDll = join(REPO, "target", "vps", "d3d11.dll");
+      const localDll = join(REPO, "target", "release", "d3d11.dll");
+      if (existsSync(vpsDll) && (!existsSync(localDll) || statSync(vpsDll).mtimeMs > statSync(localDll).mtimeMs)) runArgs.push("--dll", vpsDll);
+    }
     if (extra.length) runArgs.push("--extra", extra.join(" "));
     console.log(`[warm] launching PC headless warm client -> ${vpsHost}:${st.game_port} (testmap ${tmName})`);
     mkdirSync(join(REPO, "target", "bench"), { recursive: true });

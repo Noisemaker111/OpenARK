@@ -329,7 +329,10 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     const localPayload = join(repo, "target", "release", "ark_payload.dll");
     const signingKey = join(homedir(), ".ark-render", "signing-key.pem");
     if (existsSync(localPayload) && existsSync(signingKey) && statSync(dll).size < 1_500_000) {
-      const s = spawnSync(process.execPath, [join(repo, "tools", "publish-client-dll.ts"), "--sign-local", payloadDir, "--dll", localPayload], { cwd: repo, stdio: "inherit" });
+      // Signed as v1, the loader took the server's published payload instead (it runs the
+      // highest version), and a run proved the live code, not this build's.
+      const LOCAL_VERSION = "9000000000000";
+      const s = spawnSync(process.execPath, [join(repo, "tools", "publish-client-dll.ts"), "--sign-local", payloadDir, "--dll", localPayload, "--version", LOCAL_VERSION], { cwd: repo, stdio: "inherit" });
       if (s.status) die("failed to sign local ark_payload.dll");
     }
   }
