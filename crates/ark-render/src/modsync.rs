@@ -393,6 +393,7 @@ pub fn ready(server: &Server) -> bool {
         Progress::Ready { seconds } => {
             let n = install.mods.len();
             crate::log(&format!("modsync: all {n} server mods ready ({seconds:.1} s)"));
+            crate::loadfix::invalidate_file_index();
             crate::diag::event("modsync_ready", &format!("all {n} server mods ready in {seconds:.1} s"), &format!("\"seconds\":{seconds:.1}"));
             s.install = None;
             true

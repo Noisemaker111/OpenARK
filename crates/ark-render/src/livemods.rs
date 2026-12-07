@@ -205,6 +205,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
 }
 
 fn mount(wanted: &[u64]) -> Result<(), String> {
+    crate::loadfix::invalidate_file_index();
     let f = FNS.get().ok_or("not installed")?;
     let need = |n: &str| (f.at)(n).ok_or_else(|| format!("missing {n}"));
     let engine = unsafe { *(need(SYM_GENGINE)? as *const *mut c_void) };

@@ -37,6 +37,8 @@
 //! measure base-500 60    record 60 s under this name; same as `begin`, `wait`, `end`
 //! begin save             start recording; steps until `end` run inside it
 //! end                    stop recording and append the results
+//! serve                  stay alive in the world, publish `ark-bench-status.json`, and
+//!                        run mini-scripts written to `ark-bench-req.txt` (warm client)
 //! quit                   close the game or server
 //! ```
 //!
@@ -65,6 +67,7 @@ pub enum Step {
     Viewers(u32),
     Begin(String),
     End,
+    Serve,
     Quit,
 }
 
@@ -155,6 +158,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 }
                 steps.push(Step::End);
             }
+            "serve" => steps.push(Step::Serve),
             "quit" => steps.push(Step::Quit),
             _ => return Err(err("unknown step")),
         }
