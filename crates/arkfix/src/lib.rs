@@ -2593,7 +2593,7 @@ struct Fix {
     original: &'static AtomicUsize,
 }
 
-fn fixes() -> [Fix; 23] {
+fn fixes() -> [Fix; 24] {
     [
         Fix {
             name: "NumberOfCores reads the CPU topology once instead of every tick",
@@ -2755,6 +2755,13 @@ fn fixes() -> [Fix; 23] {
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53]),
             replacement: game_mode_begin_play as *const () as usize,
             original: &BEGIN_PLAY_ORIG,
+        },
+        Fix {
+            name: "UWorld::LoadFromFile supports split-save warm/delta handover",
+            addr: 0x2992ee0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56]),
+            replacement: world_load_from_file as *const () as usize,
+            original: &LOAD_FROM_FILE_ORIG,
         },
     ]
 }
@@ -3009,9 +3016,29 @@ fn maybe_apply_live_settings(gm: usize) {
 }
 
 static LOAD_WORLD_ORIG: AtomicUsize = AtomicUsize::new(0);
+static LOAD_FROM_FILE_ORIG: AtomicUsize = AtomicUsize::new(0);
 static ROUTE_ACTOR_INIT_ORIG: AtomicUsize = AtomicUsize::new(0);
 static BEGIN_PLAY_ORIG: AtomicUsize = AtomicUsize::new(0);
 static FIRST_TICK_LOGGED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn load_from_file_orig() -> usize {
+    LOAD_FROM_FILE_ORIG.load(Ordering::Relaxed)
+}
+
+pub(crate) fn route_actor_init_orig() -> usize {
+    ROUTE_ACTOR_INIT_ORIG.load(Ordering::Relaxed)
+}
+
+pub(crate) fn invalidate_tick_caches() {
+    TICKS_DIRTY.store(true, Ordering::Release);
+    PREREQS_DIRTY.store(true, Ordering::Release);
+    NEWLY_SPAWNED_DIRTY.store(true, Ordering::Release);
+}
+
+extern "C" fn world_load_from_file(world: usize, map_file: usize) -> bool {
+    let orig: extern "C" fn(usize, usize) -> bool = unsafe { std::mem::transmute(LOAD_FROM_FILE_ORIG.load(Ordering::Relaxed)) };
+    handover::on_load_from_file(world, map_file, orig)
+}
 
 extern "C" fn game_mode_load_world(gm: usize) -> bool {
     let timing = handover::boot_timing();

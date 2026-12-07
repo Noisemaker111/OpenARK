@@ -10,6 +10,7 @@
 //!
 //! People sign in with their name and one of two passwords: the owner's, or the one
 //! shared with friends. Everything anyone does is written to audit.log with their name.
+mod arksplit;
 mod bob;
 mod bob_kb;
 mod cli;
@@ -2376,6 +2377,30 @@ async fn main() {
             });
             let c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
             handover::supervise(&c, &map);
+        }
+        Some("split-save") => {
+            let a: Vec<String> = std::env::args().skip(2).collect();
+            let (Some(src), Some(warm), Some(delta)) = (a.first(), a.get(1), a.get(2)) else {
+                eprintln!("usage: ark split-save <src.ark> <warm.ark|-> <delta.ark|->");
+                std::process::exit(2);
+            };
+            let warm_opt = (warm != "-").then(|| std::path::Path::new(warm));
+            let delta_opt = (delta != "-").then(|| std::path::Path::new(delta));
+            let t0 = Instant::now();
+            match arksplit::split_save(std::path::Path::new(src), warm_opt, delta_opt) {
+                Ok(st) => println!(
+                    "split in {:.1} ms: total={} warm={} delta={} ({} bytes)",
+                    t0.elapsed().as_secs_f64() * 1000.0,
+                    st.total_objects,
+                    st.warm_objects,
+                    st.delta_objects,
+                    st.delta_bytes
+                ),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
         }
         Some("unpack-mod") => {
             // ark unpack-mod <id> <workshop download dir> <Content/Mods dir>: what a live
