@@ -27,11 +27,14 @@ subj=$(git --git-dir="$A/repo.git" log -1 --pretty=%s "$NEW_REV")
 stamp=$(date -u +%Y%m%d-%H%M%S)
 echo "deploying committed HEAD ${NEW_REF#refs/heads/} ($sha: $subj) in clean checkout"
 
-# Fresh isolated build directory from git archive (impossible to inherit dirty working-tree files).
-BUILD=$(mktemp -d "$A/build-XXXXXX")
-cleanup() { rm -rf "$BUILD"; }
-trap cleanup EXIT
-
+# Fresh build directory from git archive (impossible to inherit dirty working-tree files).
+# The path stays the same on every deploy: paths are compiled into the libraries, so a
+# random folder would give the same source a new hash and void its staging passes.
+exec 9>"$A/build.lock"
+flock 9
+BUILD="$A/build"
+rm -rf "$BUILD"
+mkdir -p "$BUILD"
 git --git-dir="$A/repo.git" archive "$NEW_REV" | tar -x -C "$BUILD"
 cd "$BUILD"
 
