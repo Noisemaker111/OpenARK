@@ -1,10 +1,11 @@
 //! Installs a Workshop mod into the server while its maps keep running, which the
 //! server's own `-automanagedmods` installer only does at start (it blocks the game
 //! thread on SteamCMD). SteamCMD downloads into the workshop folder; this unpacks the
-//! `LinuxNoEditor` tree into `Content/Mods/<id>/` (each `.z` is ARK's chunked zlib) and
-//! writes `Content/Mods/<id>.mod` last, the same bytes the server's installer writes
-//! (checked against its copy of Awesome SpyGlass: `ark mods unpack`). A running map
-//! with the livemods library picks the mod up once that file appears.
+//! `WindowsNoEditor` tree into `Content/Mods/<id>/` (the Linux `ShooterGameServer`
+//! binary only ever unpacks `WindowsNoEditor`, never `LinuxNoEditor`; each `.z` is
+//! ARK's chunked zlib) and writes `Content/Mods/<id>.mod` last, the same bytes the
+//! server's installer writes. A running map with the livemods library picks the mod up
+//! once that file appears.
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -94,8 +95,11 @@ pub fn mod_file(id: u64, info: &[u8], meta: Option<&[u8]>) -> Result<Vec<u8>, St
 }
 
 /// Unpacks the downloaded `workshop` folder of mod `id` into `mods_dir` (Content/Mods).
+/// Matches `ShooterGameServer`'s own `-automanagedmods`: unpacks `WindowsNoEditor` (the
+/// Linux server binary only references `WindowsNoEditor`; `LinuxNoEditor` material shader
+/// maps crash `LinkerLoad` on Linux dedicated servers).
 pub fn unpack(workshop: &Path, mods_dir: &Path, id: u64) -> Result<usize, String> {
-    let src = ["LinuxNoEditor", "WindowsNoEditor"].iter().map(|d| workshop.join(d)).find(|p| p.join("mod.info").exists()).ok_or("the download has no mod.info")?;
+    let src = ["WindowsNoEditor", "LinuxNoEditor"].iter().map(|d| workshop.join(d)).find(|p| p.join("mod.info").exists()).ok_or("the download has no mod.info")?;
     let e = |e: std::io::Error| e.to_string();
     let staging = mods_dir.join(format!(".{id}.unpacking"));
     let _ = std::fs::remove_dir_all(&staging);
@@ -110,7 +114,7 @@ pub fn unpack(workshop: &Path, mods_dir: &Path, id: u64) -> Result<usize, String
                 stack.push(path);
                 continue;
             }
-            if name.ends_with(".uncompressed_size") || (rel.as_os_str().is_empty() && (name == "mod.info" || name == "modmeta.info")) {
+            if name.ends_with(".uncompressed_size") {
                 continue;
             }
             let data = std::fs::read(entry.path()).map_err(e)?;
