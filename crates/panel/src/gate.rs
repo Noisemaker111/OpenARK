@@ -1053,6 +1053,12 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
             Ok(format!("spawns '{norm}' ({}) verified on {} with client connected", short_hash(&hash), tm.name))
         }
         "arkfix" => {
+            if !tm.arkfix_so.starts_with(&tm.dir) {
+                return Err(format!(
+                    "REFUSED: testmap '{tm_name}' loads the shared {} (made before testmaps had their own copy); staging would change it for every testmap. Recreate it: ark testmap down {tm_name} --purge && ark testmap up {tm_name} --from-save {map} --offpc-client --wait",
+                    tm.arkfix_so.display()
+                ));
+            }
             atomic_copy(Path::new(artifact), &tm.arkfix_so)?;
             let _ = Command::new("systemctl").args(["--user", "restart", &tm.unit]).stdin(Stdio::null()).status();
             wait::wait_ready(&target)?;
