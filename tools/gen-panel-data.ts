@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const OBELISK_ONLY = process.argv.includes("--obelisk-only");
+const SETTINGS_ONLY = process.argv.includes("--settings-only");
 
 if (!OBELISK_ONLY) {
 const ARK_DIRS = [
@@ -77,25 +78,24 @@ function existsInServerBinary(rawName: string): boolean {
 // Keys structurally unsafe to mutate mid-session or not reflected as hot-reloadable scalars.
 const RESTART_ONLY = new Set([
   "serverpve",
-  "itemstacksizemultiplier",
+  "serverhardcore",
   "activetotalconversion",
-  "maxtameddinos",
-  "maxpersonaltameddinos",
-  "overridemaxexperiencepointsplayer",
-  "overridemaxexperiencepointsdino",
-  "bautounlockallengrams",
   "bonlyallowspecifiedengrams",
   "customdynamicconfigurl",
   "customlivetuningurl",
-  "allowcavebuildingpve",
-  "bdisablestructureplacementcollision",
+]);
+
+// Scalar keys whose UProperty names on GameMode/GameState differ from the ini key name
+// and are expanded by crates/livemods/src/live_settings.rs.
+const LIVE_ALIASED_KEYS = new Set([
+  "allowthirdpersonplayer",
+  "showmapplayerlocation",
   "overridestructureplatformprevention",
   "maxstructuresinrange",
-  "showmapplayerlocation",
-  "allowthirdpersonplayer",
-  "servercrosshair",
-  "serverhardcore",
-  "busecorpselocator",
+  "newmaxstructuresinrange",
+  "globalvoicechat",
+  "dontalwaysnotifyplayerjoined",
+  "notributedownloads",
 ]);
 
 const DINO_WIPE_KEYS = new Set([
@@ -183,7 +183,7 @@ for (const s of rawSettings) {
 
   if (DINO_WIPE_KEYS.has(lower)) {
     apply_mode = "dino_wipe";
-  } else if (isScalar && !RESTART_ONLY.has(lower) && (inPdb || DYNAMIC_CONFIG_KEYS.has(lower))) {
+  } else if (isScalar && !RESTART_ONLY.has(lower) && (inPdb || DYNAMIC_CONFIG_KEYS.has(lower) || LIVE_ALIASED_KEYS.has(lower))) {
     apply_mode = "live";
   }
 
@@ -209,10 +209,11 @@ const counts = cleaned.reduce(
   },
   {} as Record<string, number>,
 );
-console.log(
-  `settings.json: kept ${cleaned.length} verified ASE keys (removed ${removed.length} ASA/ghost/dup keys). Modes:`,
-  counts,
-);
+  console.log(
+    `settings.json: kept ${cleaned.length} verified ASE keys (removed ${removed.length} ASA/ghost/dup keys). Modes:`,
+    counts,
+  );
+  if (SETTINGS_ONLY) process.exit(0);
 }
 
 // ---- 2. Generate creatures.json & recipes.json from Obelisk ASE UE4 dumps ----

@@ -10,6 +10,7 @@
 //! priority first); `live-mods.json` is the receipt: phase, who is still downloading,
 //! what is loaded and how long the server and each client stood still for it.
 
+pub mod live_settings;
 pub mod plan;
 pub mod sync;
 #[cfg(target_os = "linux")]
@@ -54,7 +55,9 @@ mod tick {
             return;
         }
         let Ok(d) = unsafe { CStr::from_ptr(dir) }.to_str() else { return };
-        crate::census::tick(Path::new(d));
+        let path = Path::new(d);
+        crate::census::tick(path);
+        crate::live_settings::tick(path, 0);
     }
 
     /// Called every game-mode tick with the map's folder and the game mode.
@@ -138,6 +141,7 @@ mod tick {
         }
         check_reconnect(st);
         crate::census::tick(&st.dir);
+        crate::live_settings::tick(&st.dir, gm);
         if st.sync.pending.is_some() {
             let ready = st.sync.pending.as_ref().is_some_and(|p| p.new.iter().all(|&id| installed(id)));
             for o in st.sync.step(ready, now) {

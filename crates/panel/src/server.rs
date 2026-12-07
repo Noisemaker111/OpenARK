@@ -441,7 +441,9 @@ pub async fn apply_live_settings(c: &Config, restart_reasons: Vec<String>, diffi
         let _ = write_server_files(c, &map);
         let _ = write_start_script(c, &map);
         let kv_path = c.live_settings_file(&map);
+        let retro_path = c.live_retro_file(&map);
         let applied_path = c.live_applied_file(&map);
+        let prev_retro = std::fs::read_to_string(&retro_path).ok();
         let prev_applied = std::fs::read_to_string(&applied_path).ok();
         if let Some(p) = kv_path.parent() {
             let _ = std::fs::create_dir_all(p);
@@ -451,18 +453,29 @@ pub async fn apply_live_settings(c: &Config, restart_reasons: Vec<String>, diffi
             let _ = std::fs::rename(&tmp, &kv_path);
         }
         let dyn_ok = rcon(c, &map, "ForceUpdateDynamicConfig").await.is_ok();
-        // Wait up to 1.4 s for libarkfix.so's 500 ms tick watcher to write live-applied.json
+        // Wait up to 2.0 s for liblivemods.so's live-settings pass to write live-retro.json
+        // (falling back to libarkfix.so's live-applied.json on maps without livemods).
         let mut live_count = 0usize;
         let mut hot_active = false;
-        for _ in 0..14 {
+        for _ in 0..20 {
             tokio::time::sleep(Duration::from_millis(100)).await;
+            if let Ok(cur) = std::fs::read_to_string(&retro_path) {
+                if prev_retro.as_deref() != Some(cur.as_str()) {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&cur) {
+                        live_count = v.get("count").and_then(|n| n.as_u64()).unwrap_or(0) as usize;
+                        hot_active = true;
+                    }
+                    break;
+                }
+            }
+        }
+        if !hot_active {
             if let Ok(cur) = std::fs::read_to_string(&applied_path) {
                 if prev_applied.as_deref() != Some(cur.as_str()) {
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&cur) {
                         live_count = v.get("count").and_then(|n| n.as_u64()).unwrap_or(0) as usize;
                         hot_active = true;
                     }
-                    break;
                 }
             }
         }
