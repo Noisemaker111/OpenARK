@@ -150,8 +150,6 @@ struct SpawnState {
     fast_enabled: bool,
     player_dist_cap: Option<f32>,
     last_mode_raw: Option<String>,
-    last_mode_check: Option<Instant>,
-    last_req_check: Option<Instant>,
     samples: VecDeque<ReplaceSample>,
     total_fast_calls: u64,
     total_fast_spawns: u64,
@@ -176,8 +174,6 @@ impl SpawnState {
             fast_enabled: true,
             player_dist_cap: Some(DEFAULT_PLAYER_DIST_CAP),
             last_mode_raw: None,
-            last_mode_check: None,
-            last_req_check: None,
             samples: VecDeque::with_capacity(MAX_SAMPLES),
             total_fast_calls: 0,
             total_fast_spawns: 0,
@@ -388,11 +384,7 @@ fn refresh_zones(st: &mut SpawnState, world: usize) {
     }
 }
 
-fn check_mode_file(st: &mut SpawnState, dir: &Path, now: Instant) {
-    if st.last_mode_check.is_some_and(|t| now.duration_since(t).as_millis() < 500) {
-        return;
-    }
-    st.last_mode_check = Some(now);
+fn check_mode_file(st: &mut SpawnState, dir: &Path) {
     let path = dir.join("fast-spawns.mode");
     let raw_opt = std::fs::read_to_string(&path).ok();
     if raw_opt == st.last_mode_raw {
@@ -812,7 +804,23 @@ fn write_diag(st: &mut SpawnState, world: usize, dir: &Path) {
     }
 }
 
-pub fn tick(dir: &Path) {
+/// Every game-mode tick while a kill test runs: it times a replacement to the millisecond.
+pub fn kill_test_step(dir: &Path) {
+    STATE.with(|cell| {
+        let Ok(mut st) = cell.try_borrow_mut() else { return };
+        if st.kill_test.as_ref().is_none_or(|kt| kt.done) {
+            return;
+        }
+        let world = reflect::game_world();
+        if world >= 0x10000 {
+            poll_kill_test(&mut st, world, dir);
+        }
+    });
+}
+
+/// Each livemods pass: the mode file and requests when they changed, then one look at
+/// every zone (replacement timing, and the refill when fast spawns are on).
+pub fn tick(dir: &Path, ch: &crate::watch::Changed) {
     let world = reflect::game_world();
     if world < 0x10000 {
         return;
@@ -823,7 +831,9 @@ pub fn tick(dir: &Path) {
         let mut guard = cell.borrow_mut();
         let st = &mut *guard;
 
-        check_mode_file(st, dir, now);
+        if ch.has("fast-spawns.mode") {
+            check_mode_file(st, dir);
+        }
 
         let Some((levels, lnum)) = world_levels(world) else { return };
         if st.levels_sig != (levels as usize, lnum as i32) || st.zones.is_empty() {
@@ -838,172 +848,170 @@ pub fn tick(dir: &Path) {
         let player_dist_cap = st.player_dist_cap;
         let enabled_spec = st.enabled_spec;
 
-        // 1. Zero-lock, zero-allocation pass over all cached zones (~5-15 us for 839 zones).
-        let scan_t0 = Instant::now();
-        st.under_buf.clear();
-        for idx in 0..st.zones.len() {
-            let zm = &mut st.zones[idx];
-            let z = zm.ptr;
-            sync_zone_params(zm, enabled_spec, fast_enabled, player_dist_cap);
+        // With fast spawns off the game refills zones itself and this look would only time
+        // replacements for a diagnostic, so it runs only while fast spawns are on (and once
+        // after, to put the zones' own settings back).
+        let scan = fast_enabled || st.zones.iter().any(|z| z.patched);
+        if scan {
+            // 1. Zero-lock, zero-allocation pass over all cached zones (~5-15 us for 839 zones).
+            let scan_t0 = Instant::now();
+            st.under_buf.clear();
+            for idx in 0..st.zones.len() {
+                let zm = &mut st.zones[idx];
+                let z = zm.ptr;
+                sync_zone_params(zm, enabled_spec, fast_enabled, player_dist_cap);
 
-            let enabled = unsafe { zone_is_enabled(z, enabled_spec) };
-            let manual = unsafe { *((z + ZM_USES_MANUAL_OFF) as *const u8) } != 0;
-            let desired = unsafe { *((z + ZM_USE_DESIRED_OFF) as *const i32) };
-            if !enabled || manual || desired <= 0 {
-                continue;
-            }
-
-            let (_, touching) = zone_weight_and_touching_fast(z);
-            let spawned = unsafe { *((z + ZM_NUM_SPAWNED_OFF) as *const i32) };
-
-            if touching < zm.prev_touching {
-                zm.fail_streak = 0;
-                zm.backoff_until = None;
-                if touching < desired && zm.deficit_since.is_none() {
-                    zm.deficit_since = Some((now, world_time, touching, desired));
+                let enabled = unsafe { zone_is_enabled(z, enabled_spec) };
+                let manual = unsafe { *((z + ZM_USES_MANUAL_OFF) as *const u8) } != 0;
+                let desired = unsafe { *((z + ZM_USE_DESIRED_OFF) as *const i32) };
+                if !enabled || manual || desired <= 0 {
+                    continue;
                 }
-            }
-            if spawned > zm.prev_spawned {
-                if let Some((t0, wt0, c_drop, des0)) = zm.deficit_since.take() {
-                    let sample = ReplaceSample {
-                        ts_unix: now_unix_s(),
-                        zone: zm.name.clone(),
-                        container: zm.container.clone(),
-                        fast_mode: fast_enabled,
-                        wall_ms: now.duration_since(t0).as_secs_f64() * 1000.0,
-                        world_dt_s: (world_time - wt0).max(0.0),
-                        count_at_drop: c_drop,
-                        count_after: touching,
-                        desired: des0,
-                        spawns_added: spawned - zm.prev_spawned,
-                        world_time,
-                    };
-                    if st.samples.len() >= MAX_SAMPLES {
-                        st.samples.pop_front();
+
+                let (_, touching) = zone_weight_and_touching_fast(z);
+                let spawned = unsafe { *((z + ZM_NUM_SPAWNED_OFF) as *const i32) };
+
+                if touching < zm.prev_touching {
+                    zm.fail_streak = 0;
+                    zm.backoff_until = None;
+                    if touching < desired && zm.deficit_since.is_none() {
+                        zm.deficit_since = Some((now, world_time, touching, desired));
                     }
-                    st.samples.push_back(sample);
                 }
-            }
-            if touching >= desired {
-                zm.deficit_since = None;
-            }
-
-            zm.prev_touching = touching;
-            zm.prev_spawned = spawned;
-
-            if fast_enabled && touching < desired {
-                let blocked = zm.backoff_until.is_some_and(|u| now < u);
-                if !blocked {
-                    st.under_buf.push(idx);
-                }
-            }
-        }
-        st.last_scan_us = scan_t0.elapsed().as_micros() as u64;
-
-        // 2. Drive immediate refill of under-count zones inside a strict per-tick CPU budget.
-        if fast_enabled && !st.under_buf.is_empty() && can_call_update_zone(st) {
-            let budget_us = if players_online_count(st, world) > 0 { BUSY_BUDGET_US } else { EMPTY_BUDGET_US };
-            let t_start = Instant::now();
-            let n = st.under_buf.len();
-            let start_idx = st.rr_cursor % n;
-            let mut visited = 0usize;
-            let mut rounds = 0usize;
-
-            while rounds < 8 && t_start.elapsed().as_micros() < budget_us {
-                let mut any_eligible = false;
-                let mut step = 0usize;
-                while step < n && t_start.elapsed().as_micros() < budget_us {
-                    let zi = st.under_buf[(start_idx + visited) % n];
-                    visited += 1;
-                    step += 1;
-
-                    let z = st.zones[zi].ptr;
-                    let (_, cur_t) = zone_weight_and_touching_fast(z);
-                    let des = unsafe { *((z + ZM_USE_DESIRED_OFF) as *const i32) };
-                    let blk = st.zones[zi].backoff_until.is_some_and(|u| Instant::now() < u);
-                    if cur_t >= des || blk {
-                        continue;
-                    }
-                    any_eligible = true;
-
-                    let before_spawned = unsafe { *((z + ZM_NUM_SPAWNED_OFF) as *const i32) };
-                    unsafe { call_update_zone(z) };
-                    let after_spawned = unsafe { *((z + ZM_NUM_SPAWNED_OFF) as *const i32) };
-                    let (_, after_touching) = zone_weight_and_touching_fast(z);
-                    st.total_fast_calls += 1;
-
-                    let zm = &mut st.zones[zi];
-                    if after_spawned > before_spawned {
-                        let added = (after_spawned - before_spawned) as u64;
-                        st.total_fast_spawns += added;
-                        zm.fail_streak = 0;
-                        zm.backoff_until = None;
-                        if let Some((t0, wt0, c_drop, des0)) = zm.deficit_since.take() {
-                            let sample = ReplaceSample {
-                                ts_unix: now_unix_s(),
-                                zone: zm.name.clone(),
-                                container: zm.container.clone(),
-                                fast_mode: true,
-                                wall_ms: Instant::now().duration_since(t0).as_secs_f64() * 1000.0,
-                                world_dt_s: (world_time - wt0).max(0.0),
-                                count_at_drop: c_drop,
-                                count_after: after_touching,
-                                desired: des0,
-                                spawns_added: after_spawned - before_spawned,
-                                world_time,
-                            };
-                            if st.samples.len() >= MAX_SAMPLES {
-                                st.samples.pop_front();
-                            }
-                            st.samples.push_back(sample);
-                        }
-                    } else {
-                        zm.fail_streak = zm.fail_streak.saturating_add(1);
-                        let secs = match zm.fail_streak {
-                            1 => 2,
-                            2 => 5,
-                            3 => 15,
-                            _ => 30,
+                if spawned > zm.prev_spawned {
+                    if let Some((t0, wt0, c_drop, des0)) = zm.deficit_since.take() {
+                        let sample = ReplaceSample {
+                            ts_unix: now_unix_s(),
+                            zone: zm.name.clone(),
+                            container: zm.container.clone(),
+                            fast_mode: fast_enabled,
+                            wall_ms: now.duration_since(t0).as_secs_f64() * 1000.0,
+                            world_dt_s: (world_time - wt0).max(0.0),
+                            count_at_drop: c_drop,
+                            count_after: touching,
+                            desired: des0,
+                            spawns_added: spawned - zm.prev_spawned,
+                            world_time,
                         };
-                        zm.backoff_until = Some(Instant::now() + Duration::from_secs(secs));
+                        if st.samples.len() >= MAX_SAMPLES {
+                            st.samples.pop_front();
+                        }
+                        st.samples.push_back(sample);
                     }
-                    zm.prev_touching = after_touching;
-                    zm.prev_spawned = after_spawned;
                 }
-                if !any_eligible {
-                    break;
+                if touching >= desired {
+                    zm.deficit_since = None;
                 }
-                rounds += 1;
+
+                zm.prev_touching = touching;
+                zm.prev_spawned = spawned;
+
+                if fast_enabled && touching < desired {
+                    let blocked = zm.backoff_until.is_some_and(|u| now < u);
+                    if !blocked {
+                        st.under_buf.push(idx);
+                    }
+                }
             }
-            st.rr_cursor = (start_idx + visited) % n.max(1);
-            let used_us = t_start.elapsed().as_micros() as u64;
-            if used_us > st.max_tick_us {
-                st.max_tick_us = used_us;
+            st.last_scan_us = scan_t0.elapsed().as_micros() as u64;
+
+            // 2. Drive immediate refill of under-count zones inside a strict per-tick CPU budget.
+            if fast_enabled && !st.under_buf.is_empty() && can_call_update_zone(st) {
+                let budget_us = if players_online_count(st, world) > 0 { BUSY_BUDGET_US } else { EMPTY_BUDGET_US };
+                let t_start = Instant::now();
+                let n = st.under_buf.len();
+                let start_idx = st.rr_cursor % n;
+                let mut visited = 0usize;
+                let mut rounds = 0usize;
+
+                while rounds < 8 && t_start.elapsed().as_micros() < budget_us {
+                    let mut any_eligible = false;
+                    let mut step = 0usize;
+                    while step < n && t_start.elapsed().as_micros() < budget_us {
+                        let zi = st.under_buf[(start_idx + visited) % n];
+                        visited += 1;
+                        step += 1;
+
+                        let z = st.zones[zi].ptr;
+                        let (_, cur_t) = zone_weight_and_touching_fast(z);
+                        let des = unsafe { *((z + ZM_USE_DESIRED_OFF) as *const i32) };
+                        let blk = st.zones[zi].backoff_until.is_some_and(|u| Instant::now() < u);
+                        if cur_t >= des || blk {
+                            continue;
+                        }
+                        any_eligible = true;
+
+                        let before_spawned = unsafe { *((z + ZM_NUM_SPAWNED_OFF) as *const i32) };
+                        unsafe { call_update_zone(z) };
+                        let after_spawned = unsafe { *((z + ZM_NUM_SPAWNED_OFF) as *const i32) };
+                        let (_, after_touching) = zone_weight_and_touching_fast(z);
+                        st.total_fast_calls += 1;
+
+                        let zm = &mut st.zones[zi];
+                        if after_spawned > before_spawned {
+                            let added = (after_spawned - before_spawned) as u64;
+                            st.total_fast_spawns += added;
+                            zm.fail_streak = 0;
+                            zm.backoff_until = None;
+                            if let Some((t0, wt0, c_drop, des0)) = zm.deficit_since.take() {
+                                let sample = ReplaceSample {
+                                    ts_unix: now_unix_s(),
+                                    zone: zm.name.clone(),
+                                    container: zm.container.clone(),
+                                    fast_mode: true,
+                                    wall_ms: Instant::now().duration_since(t0).as_secs_f64() * 1000.0,
+                                    world_dt_s: (world_time - wt0).max(0.0),
+                                    count_at_drop: c_drop,
+                                    count_after: after_touching,
+                                    desired: des0,
+                                    spawns_added: after_spawned - before_spawned,
+                                    world_time,
+                                };
+                                if st.samples.len() >= MAX_SAMPLES {
+                                    st.samples.pop_front();
+                                }
+                                st.samples.push_back(sample);
+                            }
+                        } else {
+                            zm.fail_streak = zm.fail_streak.saturating_add(1);
+                            let secs = match zm.fail_streak {
+                                1 => 2,
+                                2 => 5,
+                                3 => 15,
+                                _ => 30,
+                            };
+                            zm.backoff_until = Some(Instant::now() + Duration::from_secs(secs));
+                        }
+                        zm.prev_touching = after_touching;
+                        zm.prev_spawned = after_spawned;
+                    }
+                    if !any_eligible {
+                        break;
+                    }
+                    rounds += 1;
+                }
+                st.rr_cursor = (start_idx + visited) % n.max(1);
+                let used_us = t_start.elapsed().as_micros() as u64;
+                if used_us > st.max_tick_us {
+                    st.max_tick_us = used_us;
+                }
             }
         }
 
-        // 3. Poll active kill test (every tick for millisecond precision).
-        poll_kill_test(st, world, dir);
-
-        // 4. On-demand diagnostic & kill-test triggers (checked every 100 ms).
-        if st.last_req_check.is_none_or(|t| now.duration_since(t).as_millis() >= 100) {
-            st.last_req_check = Some(now);
-            let diag_req = dir.join("spawn-diag.req");
-            if diag_req.exists() {
-                let _ = std::fs::remove_file(&diag_req);
-                write_diag(st, world, dir);
-            }
-            let kill_req = dir.join("spawn-kill-test.req");
-            if let Ok(spec) = std::fs::read_to_string(&kill_req) {
-                let _ = std::fs::remove_file(&kill_req);
-                if crate::gate::is_prod_map(dir) {
-                    let msg = "REFUSED: live kill tests are disabled on production maps; run on a staging testmap (ark testmap up)";
-                    eprintln!("livemods/spawns: GATE {msg}");
-                    crate::gate::write_refusal(dir, "kill_test", "", msg);
-                    let _ = std::fs::write(dir.join("spawn-kill-test.json"), format!("{{\"error\":\"{msg}\"}}\n"));
-                } else {
-                    start_kill_test(st, world, &spec, dir);
-                }
+        // 3. On-demand diagnostic & kill-test triggers.
+        if ch.has("spawn-diag.req") && std::fs::remove_file(dir.join("spawn-diag.req")).is_ok() {
+            write_diag(st, world, dir);
+        }
+        let kill_req = dir.join("spawn-kill-test.req");
+        if let Some(spec) = ch.has("spawn-kill-test.req").then(|| std::fs::read_to_string(&kill_req).ok()).flatten() {
+            let _ = std::fs::remove_file(&kill_req);
+            if crate::gate::is_prod_map(dir) {
+                let msg = "REFUSED: live kill tests are disabled on production maps; run on a staging testmap (ark testmap up)";
+                eprintln!("livemods/spawns: GATE {msg}");
+                crate::gate::write_refusal(dir, "kill_test", "", msg);
+                let _ = std::fs::write(dir.join("spawn-kill-test.json"), format!("{{\"error\":\"{msg}\"}}\n"));
+            } else {
+                start_kill_test(st, world, &spec, dir);
             }
         }
     });

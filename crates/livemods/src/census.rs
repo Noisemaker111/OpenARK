@@ -29,7 +29,6 @@ const VOL_COUNT_WEIGHTS_OFF: usize = 0x4f8;
 const WILD_TEAM_MAX: i32 = 50_000;
 const WINDOW_SECS: u64 = 600;
 const SHORT_WINDOW_SECS: u64 = 300;
-const REQ_CHECK_MS: u128 = 100;
 const ZONE_DELTA_MS: u128 = 5_000;
 
 #[derive(Clone, Copy)]
@@ -73,6 +72,9 @@ struct StatusClassMeta {
 
 struct ZoneTrack {
     ptr: usize,
+    /// `LastIncreaseNPCTime` / `LastDecreaseNPCTime`, found once: a pass reads 800+ zones.
+    inc_off: Option<usize>,
+    dec_off: Option<usize>,
     last_inc: f64,
     last_dec: f64,
     prev_dinos: HashSet<u64>,
@@ -80,10 +82,31 @@ struct ZoneTrack {
     deaths: VecDeque<u64>,
 }
 
+impl ZoneTrack {
+    fn new(z: usize, last_inc: f64, last_dec: f64, prev_dinos: HashSet<u64>) -> Self {
+        ZoneTrack {
+            ptr: z,
+            inc_off: reflect::offset(z, "LastIncreaseNPCTime"),
+            dec_off: reflect::offset(z, "LastDecreaseNPCTime"),
+            last_inc,
+            last_dec,
+            prev_dinos,
+            spawns: VecDeque::new(),
+            deaths: VecDeque::new(),
+        }
+    }
+
+    /// When the game last ran this zone's spawn and despawn passes.
+    fn spawn_pass_times(&self) -> (f64, f64) {
+        let read = |off: Option<usize>| off.map_or(0.0, |o| unsafe { *((self.ptr + o) as *const f64) });
+        (read(self.inc_off), read(self.dec_off))
+    }
+}
+
 struct CensusState {
     started_unix_s: u64,
-    last_req_check: Option<Instant>,
     last_zone_check: Option<Instant>,
+    last_poll: Option<Instant>,
     levels_sig: (usize, i32),
     zones: HashMap<usize, ZoneTrack>,
     zone_order: Vec<usize>,
@@ -97,8 +120,8 @@ impl CensusState {
     fn new() -> Self {
         Self {
             started_unix_s: now_unix_s(),
-            last_req_check: None,
             last_zone_check: None,
+            last_poll: None,
             levels_sig: (0, -1),
             zones: HashMap::new(),
             zone_order: Vec::new(),
@@ -480,17 +503,7 @@ fn refresh_zone_cache(st: &mut CensusState, world: usize, record_events: bool) {
             for &k in &dinos {
                 st.seen_wild.insert(k);
             }
-            st.zones.insert(
-                z,
-                ZoneTrack {
-                    ptr: z,
-                    last_inc: inc,
-                    last_dec: dec,
-                    prev_dinos: dinos,
-                    spawns: VecDeque::new(),
-                    deaths: VecDeque::new(),
-                },
-            );
+            st.zones.insert(z, ZoneTrack::new(z, inc, dec, dinos));
         }
     }
 }
@@ -569,8 +582,7 @@ fn poll_zones(st: &mut CensusState, world: usize, force_all: bool) {
     let now = now_unix_s();
     for &z in &st.zone_order {
         let Some(tr) = st.zones.get_mut(&z) else { continue };
-        let inc = reflect::get::<f64>(tr.ptr, "LastIncreaseNPCTime").unwrap_or(0.0);
-        let dec = reflect::get::<f64>(tr.ptr, "LastDecreaseNPCTime").unwrap_or(0.0);
+        let (inc, dec) = tr.spawn_pass_times();
         let spawn_pass_changed = inc != tr.last_inc || dec != tr.last_dec;
         if force_all || spawn_pass_changed {
             tr.last_inc = inc;
@@ -581,18 +593,19 @@ fn poll_zones(st: &mut CensusState, world: usize, force_all: bool) {
     }
 }
 
-/// Called from `livemods_tick` and `livemods_tick_v2` on the game thread.
-pub fn tick(dir: &Path) {
-    probe::tick(dir);
+/// Every game-mode tick: advances a running dino probe (test maps only).
+pub fn probe_step(dir: &Path) {
+    probe::step(dir);
+}
+
+/// Each livemods pass: the probe's and the census's request files when they changed; once a
+/// second the zones' spawns and deaths, and every `ZONE_DELTA_MS` a full look at each zone.
+pub fn tick(dir: &Path, ch: &crate::watch::Changed) {
+    probe::requests(dir, ch);
     STATE.with(|cell| {
         let mut guard = cell.borrow_mut();
         let st = guard.get_or_insert_with(CensusState::new);
         let now = Instant::now();
-
-        if st.last_req_check.is_some_and(|t| now.duration_since(t).as_millis() < REQ_CHECK_MS) {
-            return;
-        }
-        st.last_req_check = Some(now);
 
         let world = reflect::game_world();
         if world == 0 {
@@ -605,18 +618,24 @@ pub fn tick(dir: &Path) {
                 st.initial_done = true;
                 st.last_zone_check = Some(now);
                 write_census(st, world, dir);
+                // A request from before the first census is answered by it.
+                let _ = std::fs::remove_file(dir.join("dino-census.req"));
             }
             return;
         }
 
         let req_path = dir.join("dino-census.req");
-        if req_path.exists() {
-            let _ = std::fs::remove_file(&req_path);
+        if ch.has("dino-census.req") && std::fs::remove_file(&req_path).is_ok() {
             st.last_zone_check = Some(now);
             write_census(st, world, dir);
             return;
         }
 
+        // Spawns and deaths are stamped in whole seconds: looking more often finds nothing new.
+        if st.last_poll.is_some_and(|t| now.duration_since(t).as_millis() < 1000) {
+            return;
+        }
+        st.last_poll = Some(now);
         let periodic = st.last_zone_check.is_none_or(|t| now.duration_since(t).as_millis() >= ZONE_DELTA_MS);
         if periodic {
             st.last_zone_check = Some(now);
@@ -907,17 +926,7 @@ fn write_census(st: &mut CensusState, world: usize, dir: &Path) {
             for &k in &cur_keys {
                 st.seen_wild.insert(k);
             }
-            st.zones.insert(
-                z,
-                ZoneTrack {
-                    ptr: z,
-                    last_inc,
-                    last_dec,
-                    prev_dinos: cur_keys,
-                    spawns: VecDeque::new(),
-                    deaths: VecDeque::new(),
-                },
-            );
+            st.zones.insert(z, ZoneTrack::new(z, last_inc, last_dec, cur_keys));
             (0, 0, 0, 0)
         };
 

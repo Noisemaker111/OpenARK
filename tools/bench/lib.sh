@@ -7,7 +7,13 @@ D=/srv/ark/bench
 # Map units per degree of latitude/longitude, to spread fake players over each map's land.
 declare -A SCALE=([TheIsland]=8000 [Ragnarok]=13100 [Aberration_P]=8000 [Extinction]=6850 [Genesis]=10500 [Gen2]=14500)
 
-map_pid() { systemctl show -p MainPID --value "ark-map@$1"; }
+# A testmap's bench name is test-<name> (ark testmap up sets ARK_BENCH to it).
+map_pid() {
+  case $1 in
+    test-*) pgrep -f "^./ShooterGameServer .*-log=TestMap_${1#test-}\.log" | head -1 ;;
+    *) systemctl show -p MainPID --value "ark-map@$1" ;;
+  esac
+}
 
 # N fake player lines spread over map M's land (same spots every run).
 spots() { # map n

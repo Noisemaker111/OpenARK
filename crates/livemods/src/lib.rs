@@ -16,6 +16,7 @@ pub mod payload_ver;
 pub mod pings;
 pub mod plan;
 pub mod sync;
+pub mod watch;
 #[cfg(target_os = "linux")]
 mod analytics;
 #[cfg(target_os = "linux")]
@@ -37,19 +38,30 @@ mod sampler;
 #[cfg(target_os = "linux")]
 mod weapons;
 
+/// Hooks whose classes load late retry every this many livemods passes (about 8.5 s at
+/// 10 passes a second), 8 times.
+#[cfg(target_os = "linux")]
+pub(crate) const RETRY_PASSES: u32 = 85;
+
 #[cfg(target_os = "linux")]
 mod tick {
     use crate::players::{self, Player};
     use crate::sync::{self, Out, Sync};
+    use crate::watch::{Changed, Watch};
     use crate::{mount, plan};
     use std::cell::{Cell, RefCell};
     use std::ffi::{CStr, c_char};
     use std::path::{Path, PathBuf};
-    use std::time::{Instant, UNIX_EPOCH};
+    use std::time::{Duration, Instant, UNIX_EPOCH};
+
+    /// How often the slow work runs: players joining, control files, census, pings.
+    /// Nothing in it needs the game's tick rate; a player can't tell 100 ms from 8 ms here.
+    const PASS: Duration = Duration::from_millis(100);
 
     struct State {
         dir: PathBuf,
-        last_check: Option<Instant>,
+        watch: Watch,
+        last_pass: Option<Instant>,
         mtime: (u64, u32),
         sync: Sync<Player>,
         on: Vec<Player>,
@@ -63,21 +75,6 @@ mod tick {
         static GAME_MODE: Cell<usize> = const { Cell::new(0) };
     }
 
-    /// 1-arg entry kept for maps running pre-v2 `libarkfix.so` so they still get live
-    /// dino census without restarting.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn livemods_tick(dir: *const c_char) {
-        if dir.is_null() {
-            return;
-        }
-        let Ok(d) = unsafe { CStr::from_ptr(dir) }.to_str() else { return };
-        let path = Path::new(d);
-        crate::census::tick(path);
-        crate::live_settings::tick(path, 0);
-        crate::spawns::tick(path);
-        crate::payload_ver::tick(path);
-    }
-
     /// Called every game-mode tick with the map's folder and the game mode.
     ///
     /// # Safety
@@ -89,9 +86,11 @@ mod tick {
             let mut s = s.borrow_mut();
             if s.is_none() {
                 let Ok(d) = unsafe { CStr::from_ptr(dir) }.to_str() else { return };
+                let dir = PathBuf::from(d);
                 *s = Some(State {
-                    dir: PathBuf::from(d),
-                    last_check: None,
+                    watch: Watch::new(&dir),
+                    dir,
+                    last_pass: None,
                     mtime: (0, 0),
                     sync: Sync::default(),
                     on: vec![],
@@ -165,8 +164,27 @@ mod tick {
         Path::new(&format!("../../Content/Mods/{id}.mod")).exists()
     }
 
+    /// Every tick does only what needs every tick (a running profiler, a hit waiting to be
+    /// settled, a mod install in progress, a probe walking species); the rest runs once per
+    /// `PASS`, and a module touches its control files only when the watch says they changed.
     fn tick(st: &mut State, gm: usize) {
+        crate::sampler::end_frame();
+        crate::hitreg::settle_if_waiting();
+        crate::census::probe_step(&st.dir);
+        crate::spawns::kill_test_step(&st.dir);
         let now = Instant::now();
+        if st.sync.pending.is_some() {
+            step_install(st, now);
+        }
+        if st.last_pass.is_some_and(|t| now.duration_since(t) < PASS) {
+            return;
+        }
+        st.last_pass = Some(now);
+        let ch = st.watch.drain();
+        pass(st, gm, now, &ch);
+    }
+
+    fn pass(st: &mut State, gm: usize, now: Instant, ch: &Changed) {
         crate::payload_ver::tick(&st.dir);
         let on = players::connected(gm);
         if on != st.on {
@@ -175,54 +193,58 @@ mod tick {
             send(&out);
             receipt(st);
         }
-        if st.last_check.is_none_or(|t| now.duration_since(t).as_millis() >= 50) {
-            st.last_check = Some(now);
+        if ch.has("live-mods.txt") {
             check_list(st, now);
+        }
+        if ch.has("live-mod-reload.req") {
             check_reload_req(st);
         }
-        check_reconnect(st);
-        crate::analytics::tick(&st.dir, gm);
+        if ch.has("live-reconnect.txt") {
+            check_reconnect(st);
+        }
+        crate::analytics::tick(&st.dir, gm, ch);
         crate::pings::tick(&st.sync.capable);
-        crate::census::tick(&st.dir);
-        crate::weapons::tick(&st.dir);
+        crate::census::tick(&st.dir, ch);
+        crate::weapons::tick(&st.dir, ch);
         crate::hitreg::tick(&st.dir);
-        crate::sampler::tick(&st.dir);
-        crate::live_settings::tick(&st.dir, gm);
-        crate::spawns::tick(&st.dir);
-        if st.sync.pending.is_some() {
-            let ready = st.sync.pending.as_ref().is_some_and(|p| p.new.iter().all(|&id| installed(id)));
-            for o in st.sync.step(ready, now) {
-                match o {
-                    Out::Send(..) => send(&[o]),
-                    Out::Mount(wanted) => {
-                        let active = mount::active_ids();
-                        let added: Vec<u64> = wanted.iter().copied().filter(|id| !active.contains(id)).collect();
-                        let mut refused: Option<String> = None;
-                        for id in &added {
-                            if let Err(why) = crate::gate::verify_mod_mount(&st.dir, *id) {
-                                eprintln!("livemods: GATE REFUSED mount of mod {id}: {why}");
-                                refused = Some(why);
-                                break;
-                            }
+        crate::sampler::tick(&st.dir, ch);
+        crate::live_settings::tick(&st.dir, gm, ch);
+        crate::spawns::tick(&st.dir, ch);
+    }
+
+    fn step_install(st: &mut State, now: Instant) {
+        let ready = st.sync.pending.as_ref().is_some_and(|p| p.new.iter().all(|&id| installed(id)));
+        for o in st.sync.step(ready, now) {
+            match o {
+                Out::Send(..) => send(&[o]),
+                Out::Mount(wanted) => {
+                    let active = mount::active_ids();
+                    let added: Vec<u64> = wanted.iter().copied().filter(|id| !active.contains(id)).collect();
+                    let mut refused: Option<String> = None;
+                    for id in &added {
+                        if let Err(why) = crate::gate::verify_mod_mount(&st.dir, *id) {
+                            eprintln!("livemods: GATE REFUSED mount of mod {id}: {why}");
+                            refused = Some(why);
+                            break;
                         }
-                        if let Some(why) = refused {
-                            st.gate_refusal = Some(why);
-                        } else {
-                            st.gate_refusal = None;
-                            match mount::mount(&wanted) {
-                                Ok(m) => {
-                                    eprintln!("livemods: mounted [{}] in {:.0} ms", sync::ids(&wanted), m.ms);
-                                    st.freeze_ms = Some(m.ms);
-                                }
-                                Err(e) => eprintln!("livemods: mount failed: {e}"),
-                            }
-                        }
-                        st.last.clear();
                     }
+                    if let Some(why) = refused {
+                        st.gate_refusal = Some(why);
+                    } else {
+                        st.gate_refusal = None;
+                        match mount::mount(&wanted) {
+                            Ok(m) => {
+                                eprintln!("livemods: mounted [{}] in {:.0} ms", sync::ids(&wanted), m.ms);
+                                st.freeze_ms = Some(m.ms);
+                            }
+                            Err(e) => eprintln!("livemods: mount failed: {e}"),
+                        }
+                    }
+                    st.last.clear();
                 }
             }
-            receipt(st);
         }
+        receipt(st);
     }
 
     /// Triggered by the panel right before a process handover: tells every connected

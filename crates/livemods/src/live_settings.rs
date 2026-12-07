@@ -162,7 +162,7 @@ mod runtime {
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::path::Path;
-    use std::time::{Instant, UNIX_EPOCH};
+    use std::time::UNIX_EPOCH;
 
     const GWARN_PTR_ADDR: usize = 0x59202c8;
 
@@ -597,7 +597,6 @@ mod runtime {
     }
 
     struct State {
-        last_check: Option<Instant>,
         last_mtime: (u64, u32),
         prev_raw: Option<BTreeMap<String, String>>,
         prev_eff: Option<BTreeMap<String, String>>,
@@ -609,7 +608,6 @@ mod runtime {
     impl State {
         fn new() -> Self {
             Self {
-                last_check: None,
                 last_mtime: (0, 0),
                 prev_raw: None,
                 prev_eff: None,
@@ -1015,19 +1013,17 @@ mod runtime {
         }
     }
 
-    pub fn tick(dir: &Path, gm_hint: usize) {
-        let now = Instant::now();
+    /// Each livemods pass: applies `live-settings.kv` when it changed, and writes a
+    /// snapshot when `live-diag.req` appears.
+    pub fn tick(dir: &Path, gm_hint: usize, ch: &crate::watch::Changed) {
+        if !ch.has("live-settings.kv") && !ch.has("live-diag.req") {
+            return;
+        }
         let kv_path = dir.join("live-settings.kv");
         let diag_req = dir.join("live-diag.req");
 
         let (kv_changed, mtime, force_diag) = STATE.with(|cell| {
             let mut st = cell.borrow_mut();
-            if let Some(t) = st.last_check {
-                if now.duration_since(t).as_millis() < 150 {
-                    return (false, (0, 0), false);
-                }
-            }
-            st.last_check = Some(now);
             let want_req = diag_req.exists();
             let mt = std::fs::metadata(&kv_path)
                 .ok()

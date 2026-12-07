@@ -89,6 +89,12 @@ follow those per-second lines as the server writes them and end if the map stops
 VPS copy lives in `~/bench` on the admin login: copy `tools/bench` there after a change
 (`bench.sh setup` rebuilds the library; a map picks it up at its next restart).
 
+`testmap-cost.sh <testmap> <map>` is the same row for one testmap (its bench name is
+`test-<name>`), plus where the game thread's time goes by library and by our own
+functions (`oursyms.mjs` names hot-swapped libraries, which perf can't). Compare
+library shares, not whole-tick ms: the VPS's other load moves a testmap's tick by
+±1.5 ms run to run.
+
 Per map, 30 fake players spread over the map: 5–22 ms of work per tick at the stock 30
 ticks/s, 20–60% of a core, worst ticks 0.4–0.7 s. Empty: stock 37–61% of a core, ours
 (idle mode) 5–8%. Six maps: 33 GB.

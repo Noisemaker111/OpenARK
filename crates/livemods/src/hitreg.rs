@@ -135,7 +135,7 @@ pub fn judge(shooter: [f32; 3], point: [f32; 3], landing: Landing) -> Verdict {
 }
 
 #[cfg(target_os = "linux")]
-pub use live::{client_command, tick};
+pub use live::{client_command, settle_if_waiting, tick};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -279,7 +279,7 @@ mod live {
         })
     }
 
-    /// Every game-mode tick: installs once, settles claims, forgets old landings.
+    /// Each livemods pass (10 a second): installs the hooks once the classes exist.
     pub fn tick(dir: &Path) {
         STATE.with(|s| {
             let mut st = s.borrow_mut();
@@ -290,12 +290,19 @@ mod live {
                 install(&mut st);
             }
         });
-        settle();
+    }
+
+    /// Every game-mode tick, while a claim or landing is waiting: settles claims and
+    /// forgets old landings. Nothing waiting costs one borrow.
+    pub fn settle_if_waiting() {
+        if STATE.with(|s| s.try_borrow().is_ok_and(|st| !st.claims.is_empty() || !st.landings.is_empty())) {
+            settle();
+        }
     }
 
     fn install(st: &mut State) {
         st.tries += 1;
-        if st.tries > 8 * 1024 || st.tries % 1024 != 1 {
+        if st.tries > 8 * crate::RETRY_PASSES || st.tries % crate::RETRY_PASSES != 1 {
             return;
         }
         if !prologues_match() {
