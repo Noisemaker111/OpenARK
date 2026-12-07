@@ -50,6 +50,7 @@ const BIT_DIRECT_CHAINS: u64 = 1 << 17;
 const BIT_HEADLESS_VISUAL_SKIP: u64 = 1 << 18;
 const BIT_SKIP_EMPTY_ASYNC_PHYSX: u64 = 1 << 19;
 const BIT_FORK_SAVE: u64 = 1 << 20;
+const BIT_FAR_BUFFS: u64 = 1 << 21;
 
 #[inline]
 fn host_mask() -> u64 {
@@ -2248,20 +2249,20 @@ thread_local! {
 extern "C" fn tick_stasis_for_character(world: usize, character: usize, at: FVector) {
     let original: extern "C" fn(usize, usize, FVector) =
         unsafe { std::mem::transmute(TICK_STASIS_ORIG.load(Ordering::Relaxed)) };
+    let root_loc = if character == 0 { None } else { actor_location(character) };
+    note_viewer(root_loc.unwrap_or(at));
     if !active(BIT_STASIS_THROTTLE) || world == 0 {
         original(world, character, at);
         return;
     }
     let world_time = unsafe { *((world + 0xad0) as *const f64) };
-    let loc = if character == 0 {
-        at
-    } else {
-        let root = unsafe { *((character + 0x248) as *const usize) };
-        if root == 0 || (unsafe { *((root + 0x100) as *const u8) } & 1) != 0 {
+    let loc = match (character, root_loc) {
+        (0, _) => at,
+        (_, Some(l)) => l,
+        _ => {
             original(world, character, at);
             return;
         }
-        unsafe { *((root + 0xe0) as *const FVector) }
     };
 
     const MAX_DIST_SQ: f32 = 250.0 * 250.0; // 2.5 m inside a 150-250 m stasis sphere
@@ -2326,6 +2327,85 @@ extern "C" fn tick_stasis_for_character(world: usize, character: usize, at: FVec
 
     if !should_skip {
         original(world, character, at);
+    }
+}
+
+/// Where an actor stands: its root component's world location, unless the component
+/// computes a custom one (then the caller falls back to what it already has).
+fn actor_location(actor: usize) -> Option<FVector> {
+    let root = unsafe { *((actor + 0x248) as *const usize) };
+    if root == 0 || (unsafe { *((root + 0x100) as *const u8) } & 1) != 0 {
+        return None;
+    }
+    Some(unsafe { *((root + 0xe0) as *const FVector) })
+}
+
+/// Every player's position, noted each frame by TickStasisForCharacter (the engine
+/// calls it per player per tick, dead or alive). An entry counts for VIEWER_FRAMES.
+struct Viewer {
+    at: FVector,
+    frame: u64,
+}
+const VIEWER_SLOTS: usize = 128;
+const VIEWER_FRAMES: u64 = 30;
+static VIEWERS: Mutex<([Viewer; VIEWER_SLOTS], usize)> =
+    Mutex::new(([const { Viewer { at: FVector { x: 0.0, y: 0.0, z: 0.0 }, frame: 0 } }; VIEWER_SLOTS], 0));
+
+fn note_viewer(at: FVector) {
+    let frame = gframe_counter();
+    let Ok(mut v) = VIEWERS.lock() else { return };
+    let i = v.1;
+    v.0[i] = Viewer { at, frame };
+    v.1 = (i + 1) % VIEWER_SLOTS;
+}
+
+fn viewer_within(at: FVector, dist: f32) -> bool {
+    let frame = gframe_counter();
+    let Ok(v) = VIEWERS.lock() else { return true };
+    v.0.iter().any(|e| {
+        e.frame != 0 && frame.wrapping_sub(e.frame) <= VIEWER_FRAMES && {
+            let (dx, dy, dz) = (at.x - e.at.x, at.y - e.at.y, at.z - e.at.z);
+            dx * dx + dy * dy + dz * dz < dist * dist
+        }
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 6c. APrimalBuff::Tick (0x9b48e0) skips buffs that belong to no one while no player is near
+// World hazards (Genesis' underwater cyclones, bubble and cyclone boxes, volcano
+// eruptions) are buffs with no instigator and no target, so the engine never stasises
+// them. On an empty Genesis 1 their ticks ran octree queries of up to 615 m that
+// returned 1,500 stasised creatures and walked them in Blueprint: 12.6 s of game thread
+// per 5 min, single ticks up to 200 ms. Far from every player such a buff only touches
+// stasised things, so it waits, like they do, until a player comes within
+// BUFF_NEAR_CM (the largest query measured, 615 m, plus the 250 m stasis sphere).
+// Buffs whose class has its own native Tick (missions, grapples, companions) always tick.
+// ---------------------------------------------------------------------------
+static BUFF_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+const BUFF_TICK_ADDR: usize = 0x9b48e0;
+const BUFF_TICK_VSLOT: usize = 189;
+const BUFF_INSTIGATOR_OFF: usize = 0x218;
+const BUFF_TARGET_INDEX_OFF: usize = 0x548;
+const BUFF_NEAR_CM: f32 = 100_000.0;
+
+extern "C" fn primal_buff_tick(buff: usize, dt: f32) {
+    let original: extern "C" fn(usize, f32) = unsafe { std::mem::transmute(BUFF_TICK_ORIG.load(Ordering::Relaxed)) };
+    if active(BIT_FAR_BUFFS) && ownerless_buff(buff) {
+        if let Some(at) = actor_location(buff) {
+            if !viewer_within(at, BUFF_NEAR_CM) {
+                return;
+            }
+        }
+    }
+    original(buff, dt);
+}
+
+fn ownerless_buff(buff: usize) -> bool {
+    unsafe {
+        let vtable = *(buff as *const usize);
+        *((buff + BUFF_INSTIGATOR_OFF) as *const usize) == 0
+            && *((buff + BUFF_TARGET_INDEX_OFF) as *const i32) < 0
+            && *((vtable + BUFF_TICK_VSLOT * 8) as *const usize) == BUFF_TICK_ADDR
     }
 }
 
@@ -2624,7 +2704,7 @@ struct Fix {
     original: &'static AtomicUsize,
 }
 
-fn fixes() -> [Fix; 25] {
+fn fixes() -> [Fix; 26] {
     [
         Fix {
             name: "AShooterGameMode::PreLogin closes a rejoining account's dead connection instead of refusing it",
@@ -2723,6 +2803,13 @@ fn fixes() -> [Fix; 25] {
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
             replacement: tick_stasis_for_character as *const () as usize,
             original: &TICK_STASIS_ORIG,
+        },
+        Fix {
+            name: "APrimalBuff::Tick skips buffs that belong to no one while no player is within 1 km",
+            addr: BUFF_TICK_ADDR,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: primal_buff_tick as *const () as usize,
+            original: &BUFF_TICK_ORIG,
         },
         Fix {
             name: "FTimerManager::InternalSetTimerForNextTick parks stasised actors' next-tick busy loops",
