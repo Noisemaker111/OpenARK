@@ -11,7 +11,7 @@
  *   bun tools/bench/net-ab.ts --testmap hitisland [--runs 1] [--pc] [--variant 'name:key=v;key=v' ...]
  *     default variants:
  *       stock:     off=1;log=1
- *       fast:      rate=1000000;near_hz=1000;log=1
+ *       fast:      rate=1000000;near_hz=1000;near_anim=0;log=1
  *       fast_anim: rate=1000000;near_hz=1000;near_anim=1;log=1
  *   Output: one summary line per variant, and target/bench/net-ab-<stamp>.json.
  */
@@ -40,7 +40,7 @@ for (let i = 0; i < args.length; i++) {
 if (!variants.length) {
   variants.push(
     { name: "stock", kv: "off=1\nlog=1" },
-    { name: "fast", kv: "rate=1000000\nnear_hz=1000\nlog=1" },
+    { name: "fast", kv: "rate=1000000\nnear_hz=1000\nnear_anim=0\nlog=1" },
     { name: "fast_anim", kv: "rate=1000000\nnear_hz=1000\nnear_anim=1\nlog=1" },
   );
 }
@@ -86,51 +86,17 @@ const rawFight = readFileSync(join(REPO, "tools", "bench", "fight.txt"), "utf8")
   .filter((l) => l.trim().toLowerCase() !== "quit")
   .join("\n") + "\n";
 
-async function runFight(vName: string, runIdx: number): Promise<{ status: number | null; note: string }> {
-  if (usePc) {
-    const out = join(REPO, "target", "bench", `net-ab-${vName}-${runIdx}`);
-    return await new Promise((done) => {
-      const p = spawn("bun", [join(REPO, "tools", "bench", "warm-exec.ts"), join(REPO, "tools", "bench", "fight.txt"), "--admin-password", ap, "--out", out]);
-      let o = "";
-      p.stdout.on("data", (d: Buffer) => (o += d));
-      p.stderr.on("data", (d: Buffer) => (o += d));
-      p.on("close", (status) => done({ status, note: o.split("\n").slice(-3).join(" ") }));
-    });
-  }
-  // Drive VPS Wine warm client via ark-bench-req.txt -> ark-bench-res.json.
-  const id = `netab-${vName}-${runIdx}-${Date.now()}`;
-  const reqBody = `#id=${id}\n${rawFight}`;
-  const remoteScript = `set -euo pipefail
-W=${JSON.stringify(vpsWin64)}
-rm -f "$W/ark-bench-cancel"
-cat > "$W/ark-bench-req.txt.tmp"
-mv "$W/ark-bench-req.txt.tmp" "$W/ark-bench-req.txt"
-for i in $(seq 1 360); do
-  if [ -f "$W/ark-bench-res.json" ]; then
-    got=$(jq -r '.id // ""' "$W/ark-bench-res.json" 2>/dev/null || true)
-    if [ "$got" = ${JSON.stringify(id)} ]; then
-      cat "$W/ark-bench-res.json"
-      exit 0
-    fi
-  fi
-  sleep 0.5
-done
-echo '{"ok":false,"error":"timeout waiting for ark-bench-res.json"}'
-exit 1
-`;
+async function runFightPc(vName: string, runIdx: number): Promise<{ status: number | null; note: string }> {
+  const out = join(REPO, "target", "bench", `net-ab-${vName}-${runIdx}`);
   return await new Promise((done) => {
-    const p = spawn("ssh", ["-o", "BatchMode=yes", "ark", `bash -s`]);
+    const p = spawn("bun", [join(REPO, "tools", "bench", "warm-exec.ts"), join(REPO, "tools", "bench", "fight.txt"), "--admin-password", ap, "--out", out]);
     let o = "";
     p.stdout.on("data", (d: Buffer) => (o += d));
     p.stderr.on("data", (d: Buffer) => (o += d));
-    p.stdin.write(remoteScript + "\n");
-    p.stdin.end();
-    // Wait: remoteScript reads stdin! Pass reqBody via python/heredoc instead.
-    p.on("close", (status) => done({ status, note: o.trim() }));
+    p.on("close", (status) => done({ status, note: o.split("\n").slice(-3).join(" ") }));
   });
 }
 
-// Clean heredoc version for VPS client execution (zero stdin collision).
 async function runFightVps(vName: string, runIdx: number): Promise<{ status: number | null; note: string }> {
   const id = `netab-${vName}-${runIdx}-${Date.now()}`;
   const reqB64 = Buffer.from(`#id=${id}\n${rawFight}`, "utf8").toString("base64");
@@ -184,7 +150,7 @@ for (let r = 0; r < runs; r++) {
     });
     const c0 = cpuTicks();
     const t0 = performance.now();
-    const w = usePc ? await runFight(v.name, r) : await runFightVps(v.name, r);
+    const w = usePc ? await runFightPc(v.name, r) : await runFightVps(v.name, r);
     const secs = (performance.now() - t0) / 1000;
     const c1 = cpuTicks();
     cap.kill();

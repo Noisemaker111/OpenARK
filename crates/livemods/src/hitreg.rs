@@ -182,7 +182,7 @@ pub fn held_hit(v: Verdict) -> HeldHit {
 }
 
 #[cfg(target_os = "linux")]
-pub use live::{client_command, settle_if_waiting, tick};
+pub use live::{bone_world, client_command, location_yaw, settle_if_waiting, tick};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -497,7 +497,7 @@ mod live {
                     if let Some(f) = reflect::get::<u8>(m, "MeshComponentUpdateFlag") {
                         extra += &format!(",\"mesh_flag\":{f}");
                     }
-                    let tf = unsafe { *((m + 0x39) as *const u16) };
+                    let tf = unsafe { crate::netrate::read_tick_flags(m) };
                     let tick_en = (tf & crate::netrate::TICK_BIT_ENABLED) != 0;
                     extra += &format!(",\"mesh_tick\":{tick_en}");
                 }
@@ -788,9 +788,13 @@ mod live {
         process_on_impact(a, func, params.as_mut_ptr() as usize);
     }
 
+    pub fn location_yaw(actor: usize) -> Option<([f32; 3], f32)> {
+        location(actor)
+    }
+
     /// A bone's world position in the server's pose of `creature`
     /// (`USceneComponent::GetSocketLocation`, which takes bone names on a skeletal mesh).
-    fn bone_world(creature: usize, bone: &str) -> Option<[f32; 3]> {
+    pub fn bone_world(creature: usize, bone: &str) -> Option<[f32; 3]> {
         let mesh = reflect::get::<usize>(creature, "Mesh").filter(|&m| m != 0)?;
         let name = std::ffi::CString::new(bone).ok().filter(|_| bone != "None")?;
         let mut func = 0;
