@@ -247,3 +247,82 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
     }
     Ok(steps)
 }
+
+impl Step {
+    /// Conservative scripted time estimate in seconds for live ETA reporting in `ark-bench-status.json`.
+    pub fn est_secs(&self) -> f64 {
+        match *self {
+            Step::Wait(s) => s.max(0.0),
+            Step::Fight { secs, .. } => secs.max(0.0),
+            Step::Attack { count, hold_s, .. } => count as f64 * (hold_s.max(0.0) as f64 + 0.65),
+            Step::ShootReload { count, hold_s, reload_delay_s, .. } => {
+                count as f64 * (hold_s.max(0.0) as f64 + reload_delay_s.max(0.0) as f64 + 0.55)
+            }
+            _ => 0.0,
+        }
+    }
+
+    pub fn short_label(&self) -> &'static str {
+        match self {
+            Step::WaitWorld => "wait-world",
+            Step::WaitMenu => "wait-menu",
+            Step::OpenBrowser => "open-browser",
+            Step::FindServer(_) => "find-server",
+            Step::ScrollList(_) => "scroll-list",
+            Step::WaitController => "wait-controller",
+            Step::WaitPawn => "wait-pawn",
+            Step::Spawn => "spawn",
+            Step::Join(_) => "join",
+            Step::Wait(_) => "wait",
+            Step::WaitEvent { .. } => "wait-event",
+            Step::Cmd(_) => "cmd",
+            Step::Look { .. } => "look",
+            Step::Where => "where",
+            Step::Ping => "ping",
+            Step::UseSlot(_) => "use-slot",
+            Step::Equip(_) => "equip",
+            Step::AttachAmmo { .. } => "attach-ammo",
+            Step::DropAll => "drop-all",
+            Step::Attack { .. } => "attack",
+            Step::Reload => "reload",
+            Step::WeaponState => "weapon-state",
+            Step::ShootReload { .. } => "shoot-reload",
+            Step::Fight { .. } => "fight",
+            Step::Viewers(_) => "viewers",
+            Step::Begin(_) => "begin",
+            Step::End => "end",
+            Step::Serve => "serve",
+            Step::Quit => "quit",
+        }
+    }
+}
+
+/// Remaining scripted seconds from `cur` until `Step::Serve` (or end of script),
+/// subtracting `cur_elapsed_s` already spent in `steps[cur]`.
+pub fn remaining_est_secs(steps: &[Step], cur: usize, cur_elapsed_s: f64) -> f64 {
+    if cur >= steps.len() {
+        return 0.0;
+    }
+    let end = steps[cur..].iter().position(|s| matches!(s, Step::Serve)).map_or(steps.len(), |i| cur + i);
+    if cur >= end {
+        return 0.0;
+    }
+    let first = (steps[cur].est_secs() - cur_elapsed_s.max(0.0)).max(0.0);
+    let rest: f64 = steps[cur + 1..end].iter().map(Step::est_secs).sum();
+    first + rest
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remaining_eta_includes_hidden_waits_and_stops_at_serve() {
+        let mut steps = parse("wait 12\nfight 20 900 0.6 Raptor\nwait 3\nfight 25 2200 0.6 Para_\n").unwrap();
+        steps.push(Step::Serve);
+        assert!((remaining_est_secs(&steps, 0, 0.0) - 60.0).abs() < 1e-6);
+        assert!((remaining_est_secs(&steps, 0, 5.0) - 55.0).abs() < 1e-6);
+        assert!((remaining_est_secs(&steps, 1, 10.0) - 38.0).abs() < 1e-6);
+        assert!((remaining_est_secs(&steps, 4, 0.0) - 0.0).abs() < 1e-6);
+    }
+}

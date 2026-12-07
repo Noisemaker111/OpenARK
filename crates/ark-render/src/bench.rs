@@ -3254,8 +3254,48 @@ fn observe(e: &Engine, before: Option<&Shown>) -> Shown {
     }
 }
 
+/// Clears any in-progress sub-step state and releases held combat inputs so the shared
+/// warm client returns cleanly to `Step::Serve` after a failure or cancel.
+fn reset_active_serve_step(e: &Engine, r: &mut Run) {
+    if let (Exe::Client, Some(pc), Some(stop)) = (e.exe, controller(e), e.stop_fire) {
+        unsafe { stop(pc) };
+    }
+    r.recording = None;
+    r.pending = None;
+    r.attack = None;
+    r.shoot_reload = None;
+    r.fight = None;
+    r.join_sent = None;
+    r.join_retry_after = None;
+    r.waiting_logged = false;
+}
+
+/// Aborts the active `warm-exec` request, writes its failure/cancel result, drops remaining
+/// spliced request steps, and parks the shared warm client back on `Step::Serve` without exiting.
+fn return_to_serve(e: &Engine, r: &mut Run, why: &str) -> bool {
+    let Some(serve_idx) = r.steps.iter().position(|s| matches!(s, Step::Serve)) else {
+        return false;
+    };
+    let Some((id, started, ticks0)) = r.serve_req.take() else {
+        return false;
+    };
+    write_serve_result(e, r, &id, false, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), Some(why));
+    reset_active_serve_step(e, r);
+    if r.next < serve_idx {
+        r.steps.drain(r.next..serve_idx);
+    } else {
+        r.next = serve_idx;
+    }
+    r.since = Instant::now();
+    r.progress = (Instant::now(), r.ticks);
+    write_serve_status(e, r);
+    r.serve_status_at = Some(Instant::now());
+    true
+}
+
 /// Ends the run: the reason goes to the log and the results (run.ts prints it and
-/// fails), and the game closes.
+/// fails), and the game closes — except in warm `serve` mode, where only the active
+/// request fails so the shared warm client stays alive for the next request.
 fn fail(e: &Engine, r: &mut Run, why: &str) {
     use std::io::Write;
     let safe = redact_secrets(why);
@@ -3263,6 +3303,9 @@ fn fail(e: &Engine, r: &mut Run, why: &str) {
     crate::diag::event("failed", &safe, "");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
         let _ = writeln!(f, "failed {safe}");
+    }
+    if return_to_serve(e, r, &safe) {
+        return;
     }
     if let Some((id, started, ticks0)) = r.serve_req.take() {
         write_serve_result(e, r, &id, false, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), Some(&safe));
@@ -3347,8 +3390,22 @@ fn write_serve_status(e: &Engine, r: &Run) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
+    let busy_fields = if let Some((ref id, started, _)) = r.serve_req {
+        let clean_id = id.replace('\\', "\\\\").replace('"', "'");
+        let serve_idx = r.steps[r.next..].iter().position(|s| matches!(s, Step::Serve)).map_or(r.steps.len(), |i| r.next + i);
+        let steps_left = serve_idx.saturating_sub(r.next);
+        let step_label = r.steps.get(r.next).map_or("done", Step::short_label);
+        let cur_elapsed = r.fight.as_ref().map_or_else(|| r.since.elapsed().as_secs_f64(), |f| f.started.elapsed().as_secs_f64());
+        let rem_s = bench_script::remaining_est_secs(&r.steps, r.next, cur_elapsed);
+        let elapsed_s = started.elapsed().as_secs_f64();
+        format!(
+            ",\"busy\":true,\"req_id\":\"{clean_id}\",\"step_label\":\"{step_label}\",\"steps_left\":{steps_left},\"elapsed_s\":{elapsed_s:.1},\"est_remaining_s\":{rem_s:.1}"
+        )
+    } else {
+        ",\"busy\":false".to_string()
+    };
     let body = format!(
-        "{{\"serving\":true,\"pid\":{},\"payload_version\":{},\"payload_tag\":\"{}\",\"map\":\"{map}\",\"mode\":{mode},\"connected\":{connected},\"in_body\":{in_body},\"loading\":{loading},\"ticks\":{},\"ts_ms\":{},\"unix_s\":{unix_s},\"pos\":{pos}}}\n",
+        "{{\"serving\":true,\"pid\":{},\"payload_version\":{},\"payload_tag\":\"{}\",\"map\":\"{map}\",\"mode\":{mode},\"connected\":{connected},\"in_body\":{in_body},\"loading\":{loading},\"ticks\":{},\"ts_ms\":{},\"unix_s\":{unix_s},\"pos\":{pos}{busy_fields}}}\n",
         unsafe { windows_sys::Win32::System::Threading::GetCurrentProcessId() },
         crate::host::payload_version(),
         crate::PAYLOAD_TAG,
@@ -3442,6 +3499,26 @@ fn step(e: &Engine, r: &mut Run) {
         }
         r.shown = Some(now);
         r.progress = (Instant::now(), r.ticks);
+    }
+    // Keep `ark-bench-status.json` live while a `warm-exec` request is running (so callers
+    // read exact step + remaining seconds instead of guessing), and honor `ark-bench-cancel`
+    // within 100 ms without closing the shared warm client.
+    if r.serve_req.is_some() {
+        if r.serve_status_at.is_none_or(|t| t.elapsed().as_millis() >= 500) {
+            write_serve_status(e, r);
+            r.serve_status_at = Some(Instant::now());
+        }
+        if r.serve_poll_at.is_none_or(|t| t.elapsed().as_millis() >= 100) {
+            r.serve_poll_at = Some(Instant::now());
+            let cancel_path = crate::exe_dir().join("ark-bench-cancel");
+            if cancel_path.exists() {
+                let _ = std::fs::remove_file(&cancel_path);
+                say("serve: request cancelled via ark-bench-cancel");
+                if return_to_serve(e, r, "cancelled") {
+                    return;
+                }
+            }
+        }
     }
     if r.next < r.steps.len() {
         if let Some(why) = crate::diag::take_last_failure() {
