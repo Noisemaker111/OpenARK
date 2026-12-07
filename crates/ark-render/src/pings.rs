@@ -16,6 +16,7 @@
 //! `UCanvas::DrawTextCentered` with the HUD's font.
 use crate::game::field::*;
 use core::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -76,6 +77,17 @@ struct State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State { pings: Vec::new(), mmb_down: false });
+static BENCH_TRIGGER: AtomicBool = AtomicBool::new(false);
+static LAST_DRAWN_ID: AtomicU32 = AtomicU32::new(0);
+static HUD_FRAMES_UNPROJECTED: AtomicU32 = AtomicU32::new(0);
+static BENCH_SENT_AT: Mutex<Option<Instant>> = Mutex::new(None);
+static PING_RECEIVED_AT: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
+
+/// Queues a single ping from a bench script (`ping` step), running the exact same
+/// `blocked` + `DoPingTrace` + server relay + HUD draw path as a real middle-mouse press.
+pub fn request_bench_ping() {
+    BENCH_TRIGGER.store(true, Relaxed);
+}
 
 /// Puts our draw after `AShooterHUD::DrawHUD`; runs in DllMain (patches memory only).
 pub fn install() {
@@ -141,17 +153,24 @@ unsafe extern "system" fn draw_hud_hook(hud: *mut c_void) {
     unsafe { (f.draw_hud)(hud) };
     if let Ok(st) = STATE.try_lock() {
         if !st.pings.is_empty() {
-            unsafe { draw(f, hud, &st.pings) };
+            let drew = unsafe { draw(f, hud, &st.pings) };
+            if !drew {
+                let newest = st.pings.last().map(|(p, _)| p.id).unwrap_or(0);
+                if newest != 0 && LAST_DRAWN_ID.load(Relaxed) != newest && HUD_FRAMES_UNPROJECTED.fetch_add(1, Relaxed) + 1 == 60 {
+                    crate::log("pings: ping received from server but never projected on HUD after 60 frames");
+                    crate::diag::event("ping_failed", "ping received from server but never projected on HUD", "");
+                }
+            }
         }
     }
 }
 
-unsafe fn draw(f: &Fns, hud: *mut c_void, pings: &[(Ping, Instant)]) {
+unsafe fn draw(f: &Fns, hud: *mut c_void, pings: &[(Ping, Instant)]) -> bool {
     let canvas: *mut c_void = unsafe { read(hud, AHUD_Canvas) };
     let pc: *mut c_void = unsafe { read(hud, AHUD_PlayerOwner) };
     let font: *mut c_void = unsafe { read(hud, AShooterHUD_NormalFont) };
     if canvas.is_null() || pc.is_null() || font.is_null() {
-        return;
+        return false;
     }
     let me = player_pos(pc);
     #[repr(C, align(16))]
@@ -160,6 +179,7 @@ unsafe fn draw(f: &Fns, hud: *mut c_void, pings: &[(Ping, Instant)]) {
     unsafe { (f.font_info)(info.0.as_mut_ptr()) };
     let color_at = unsafe { (canvas as *mut u8).add(UCanvas_DrawColor) as *mut u32 };
     let before = unsafe { *color_at };
+    let mut drew_any = false;
     for (p, got) in pings {
         if got.elapsed().as_secs_f32() > PING_SECS {
             continue;
@@ -168,14 +188,25 @@ unsafe fn draw(f: &Fns, hud: *mut c_void, pings: &[(Ping, Instant)]) {
         if !unsafe { (f.project)(pc, &p.pos, &mut at) } {
             continue;
         }
+        drew_any = true;
         let metres = me.map_or(0.0, |m| ((m[0] - p.pos[0]).powi(2) + (m[1] - p.pos[1]).powi(2) + (m[2] - p.pos[2]).powi(2)).sqrt() / 100.0);
-        let text = wide(&label(p, metres));
+        let label_text = label(p, metres);
+        let text = wide(&label_text);
         let s = FString { data: text.as_ptr(), num: text.len() as i32, max: text.len() as i32 };
         // FColor is B, G, R, A in memory: orange.
         unsafe { *color_at = 0xFF_FF_A0_30 };
         unsafe { (f.draw_text)(canvas, font, &s, at[0], at[1], 1.0, 1.0, true, true, info.0.as_ptr()) };
+        if LAST_DRAWN_ID.swap(p.id, Relaxed) != p.id {
+            HUD_FRAMES_UNPROJECTED.store(0, Relaxed);
+            if let Ok(mut rx) = PING_RECEIVED_AT.try_lock() {
+                *rx = None;
+            }
+            crate::log(&format!("pings: drew HUD label '{label_text}' at ({:.0}, {:.0})", at[0], at[1]));
+            crate::diag::event("ping_drawn", &label_text, &format!("\"id\":{},\"x\":{:.0},\"y\":{:.0}", p.id, at[0], at[1]));
+        }
     }
     unsafe { *color_at = before };
+    drew_any
 }
 
 /// A server message (`pinged` or `unping`); game thread.
@@ -188,6 +219,13 @@ pub fn on_message(verb: &str, arg: &str) {
                 return;
             };
             crate::diag::event("ping", &p.by, "");
+            if let Ok(mut s) = BENCH_SENT_AT.lock() {
+                *s = None;
+            }
+            HUD_FRAMES_UNPROJECTED.store(0, Relaxed);
+            if let Ok(mut rx) = PING_RECEIVED_AT.lock() {
+                *rx = Some((p.id, Instant::now()));
+            }
             st.pings.retain(|(q, _)| q.id != p.id);
             st.pings.push((p, Instant::now()));
         }
@@ -230,16 +268,37 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         let was = std::mem::replace(&mut st.mmb_down, down);
         down && !was
     };
-    if !pressed {
+    if let Ok(mut sent) = BENCH_SENT_AT.try_lock() {
+        if sent.is_some_and(|t| t.elapsed().as_secs() >= 10) {
+            *sent = None;
+            crate::log("pings: server did not relay ping within 10 s (ping relay not loaded on server?)");
+            crate::diag::event("ping_failed", "server did not relay ping within 10 s (ping relay not loaded on server?)", "");
+        }
+    }
+    if let Ok(mut rx) = PING_RECEIVED_AT.try_lock() {
+        if rx.is_some_and(|(id, t)| LAST_DRAWN_ID.load(Relaxed) != id && t.elapsed().as_secs() >= 10) {
+            *rx = None;
+            crate::log("pings: ping received from server but AShooterHUD::DrawHUD did not draw it within 10 s");
+            crate::diag::event("ping_failed", "ping received from server but HUD did not draw it within 10 s", "");
+        }
+    }
+    let bench_req = BENCH_TRIGGER.swap(false, Relaxed);
+    if !pressed && !bench_req {
         return;
     }
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
-    if pid != std::process::id() {
-        return;
+    if !bench_req {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+        if pid != std::process::id() {
+            return;
+        }
     }
     if let Some(why) = blocked(f, pc) {
         crate::log(&format!("pings: middle mouse ignored: {why}"));
+        if bench_req {
+            // Re-arm once while a spawn UI or cursor finishes closing.
+            BENCH_TRIGGER.store(true, Relaxed);
+        }
         return;
     }
     // FReplicatePingData (40 bytes) shares FPingData's first 24 (id, location, component),
@@ -258,12 +317,25 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
     };
     if let Some([x, y, z]) = pos.filter(|p| p.iter().all(|v| v.is_finite())) {
         crate::log(&format!("pings: ping at {x:.0} {y:.0} {z:.0} ({})", if hit { "where I look" } else { "where I stand" }));
+        if bench_req {
+            if let Ok(mut sent) = BENCH_SENT_AT.lock() {
+                *sent = Some(Instant::now());
+            }
+        }
         send(&format!("ping {x:.0} {y:.0} {z:.0}"));
     }
 }
 
 /// Leaving a server: its pings go.
 pub fn forget() {
+    LAST_DRAWN_ID.store(0, Relaxed);
+    HUD_FRAMES_UNPROJECTED.store(0, Relaxed);
+    if let Ok(mut s) = BENCH_SENT_AT.lock() {
+        *s = None;
+    }
+    if let Ok(mut rx) = PING_RECEIVED_AT.lock() {
+        *rx = None;
+    }
     if let Ok(mut st) = STATE.lock() {
         st.pings.clear();
     }

@@ -55,6 +55,16 @@ static DOWNLOAD: Mutex<Option<(usize, Install)>> = Mutex::new(None);
 /// The controller whose server has spoken our channel (its `ping` hello); pings only go to it.
 static SPEAKS: Mutex<usize> = Mutex::new(0);
 
+/// True once the joined server has greeted our channel (`arkmods ping` -> `hello`).
+pub fn speaks() -> bool {
+    SPEAKS.lock().map_or(false, |g| *g != 0)
+}
+
+/// True while a background live-mod download is active (its own stall watchdog governs it).
+pub fn downloading() -> bool {
+    DOWNLOAD.lock().map_or(false, |d| d.is_some())
+}
+
 /// Puts our function in `ClientRunLocalConsoleCommand_Implementation`'s vtable slot.
 pub fn install() {
     let at = move |n: &str| crate::symbols().and_then(|s| s.rva(n)).map(|r| crate::exe_base() + r as usize);

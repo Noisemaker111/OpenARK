@@ -406,7 +406,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     } else if (e.kind === "done") {
       milestones.done = t;
       say("script finished");
-    } else if (["steam_ticket", "steam_ticket_failed", "arkjoin_ipc", "arkjoin_ipc_received", "browser_found", "browser_pinned", "browser_step", "browser_stream", "bench_at_menu", "net_failure", "travel_failure", "exit_requested", "exception"].includes(e.kind)) {
+    } else if (["steam_ticket", "steam_ticket_failed", "arkjoin_ipc", "arkjoin_ipc_received", "browser_found", "browser_pinned", "browser_step", "browser_stream", "bench_at_menu", "net_failure", "travel_failure", "exit_requested", "exception", "ping", "ping_drawn", "ping_failed", "timeline_posted", "timeline_failed"].includes(e.kind)) {
       say(`${e.kind}: ${e.msg}`);
       if (e.kind === "browser_step" && /^find_sessions/.test(e.msg)) milestones.list_open ??= t;
       if (e.kind === "browser_pinned") milestones.ours_listed ??= t;

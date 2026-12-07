@@ -237,7 +237,11 @@ pub fn on_game_tick(engine: *mut c_void) {
     if crate::in_shootergame() {
         crate::report::upload_pending();
     }
-    if crate::in_shootergame() && sampler_period_ms().is_some() && !crate::bench::is_bench_mode() && !LIVE_SAMPLER_INIT.swap(true, Relaxed) {
+    if crate::in_shootergame()
+        && sampler_period_ms().is_some()
+        && (!crate::bench::is_bench_mode() || crate::has_switch("-arktimeline"))
+        && !LIVE_SAMPLER_INIT.swap(true, Relaxed)
+    {
         if let Some(s) = crate::symbols() {
             let base = crate::exe_base();
             let size = unsafe {

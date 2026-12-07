@@ -98,6 +98,58 @@ pub fn record(table: usize, slot: usize, t0: u64) {
     STATS.nanos[table][slot].fetch_add(dt, Relaxed);
 }
 
+fn engine_times() -> Option<&'static EngineTimes> {
+    ENGINE_TIMES
+        .get_or_init(|| {
+            let s = crate::symbols()?;
+            let at = |name: &str| s.rva(name).map(|r| crate::exe_base() + r as usize);
+            Some(EngineTimes {
+                cycles: [at("?GGameThreadTime@@3IA")?, at("?GRenderThreadTime@@3IA")?, at("?GGPUFrameTime@@3IA")?],
+                seconds_per_cycle: at("?SecondsPerCycle@FGenericPlatformTime@@1NA")?,
+            })
+        })
+        .as_ref()
+}
+
+fn record_frame_end(t1: u64, write_profile: bool) {
+    let prev = LAST_FRAME_NS.swap(t1, Relaxed);
+    let frame_ms = if prev != 0 { (t1 - prev) / 1_000_000 } else { 0 };
+    if prev != 0 {
+        FRAME_MS[(frame_ms as usize).min(250)].fetch_add(1, Relaxed);
+    }
+    let mut last_ns = [0u64; 3];
+    if let Some(e) = engine_times() {
+        let spc = unsafe { *(e.seconds_per_cycle as *const f64) };
+        let ns = e.cycles.map(|a| (unsafe { *(a as *const u32) } as f64 * spc * 1e9) as u64);
+        last_ns = ns;
+        for (acc, v) in THREAD_NS.iter().zip(ns) {
+            acc.fetch_add(v, Relaxed);
+        }
+        let slowest = (0..3).max_by_key(|&i| ns[i]).unwrap_or(0);
+        BOUND_BY[slowest].fetch_add(1, Relaxed);
+    }
+    let n_frames = FRAMES.fetch_add(1, Relaxed) + 1;
+    crate::diag::record_frame(
+        frame_ms,
+        last_ns[0] as f64 / 1e6,
+        last_ns[1] as f64 / 1e6,
+        last_ns[2] as f64 / 1e6,
+        n_frames,
+    );
+    if write_profile && (n_frames - 1) % WRITE_EVERY == WRITE_EVERY - 1 {
+        crate::diag::enqueue_profile_write();
+    }
+}
+
+/// Normal D3D11 play leaves the RHI vtables untouched (zero per-draw overhead); drive the
+/// per-frame counters and 10 s timeline heartbeats from `UGameEngine::Tick` instead.
+pub fn on_engine_tick() {
+    if ORIGINAL[1].get().is_some() {
+        return;
+    }
+    record_frame_end(now_ns(), false);
+}
+
 pub fn install(d: Swapped, c: Swapped) {
     START.get_or_init(Instant::now);
     DUMP_SHADERS.get_or_init(|| crate::has_switch("-arkdumpshaders"));
@@ -122,14 +174,7 @@ pub fn install(d: Swapped, c: Swapped) {
             })
             .collect()
     });
-    ENGINE_TIMES.get_or_init(|| {
-        let s = crate::symbols()?;
-        let at = |name: &str| s.rva(name).map(|r| crate::exe_base() + r as usize);
-        Some(EngineTimes {
-            cycles: [at("?GGameThreadTime@@3IA")?, at("?GRenderThreadTime@@3IA")?, at("?GGPUFrameTime@@3IA")?],
-            seconds_per_cycle: at("?SecondsPerCycle@FGenericPlatformTime@@1NA")?,
-        })
-    });
+    let _ = engine_times();
     for (i, (sw, wrappers)) in [(d, &rhi::dynamic_rhi::wrap::all()[..]), (c, &rhi::command_context::wrap::all()[..])]
         .into_iter()
         .enumerate()
@@ -170,33 +215,7 @@ pub fn leave(table: usize, slot: usize, t0: u64) {
         }
     }
     if table == 1 && END_FRAME_SLOT.get() == Some(&slot) {
-        let prev = LAST_FRAME_NS.swap(t1, Relaxed);
-        let frame_ms = if prev != 0 { (t1 - prev) / 1_000_000 } else { 0 };
-        if prev != 0 {
-            FRAME_MS[(frame_ms as usize).min(250)].fetch_add(1, Relaxed);
-        }
-        let mut last_ns = [0u64; 3];
-        if let Some(Some(e)) = ENGINE_TIMES.get() {
-            let spc = unsafe { *(e.seconds_per_cycle as *const f64) };
-            let ns = e.cycles.map(|a| (unsafe { *(a as *const u32) } as f64 * spc * 1e9) as u64);
-            last_ns = ns;
-            for (acc, v) in THREAD_NS.iter().zip(ns) {
-                acc.fetch_add(v, Relaxed);
-            }
-            let slowest = (0..3).max_by_key(|&i| ns[i]).unwrap_or(0);
-            BOUND_BY[slowest].fetch_add(1, Relaxed);
-        }
-        let n_frames = FRAMES.fetch_add(1, Relaxed) + 1;
-        crate::diag::record_frame(
-            frame_ms,
-            last_ns[0] as f64 / 1e6,
-            last_ns[1] as f64 / 1e6,
-            last_ns[2] as f64 / 1e6,
-            n_frames,
-        );
-        if (n_frames - 1) % WRITE_EVERY == WRITE_EVERY - 1 {
-            crate::diag::enqueue_profile_write();
-        }
+        record_frame_end(t1, true);
     }
 }
 

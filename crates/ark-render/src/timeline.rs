@@ -71,7 +71,11 @@ static STATE: Mutex<State> = Mutex::new(State { base: None, read: 0, hitches: 0,
 
 fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::in_shootergame() && !crate::bench::is_bench_mode() && crate::report::telemetry_url("client-timeline").is_some())
+    *ON.get_or_init(|| {
+        crate::in_shootergame()
+            && (!crate::bench::is_bench_mode() || crate::has_switch("-arktimeline"))
+            && crate::report::telemetry_url("client-timeline").is_some()
+    })
 }
 
 /// A map started or finished loading (`diag::update_context`).
@@ -174,7 +178,12 @@ fn uploader() -> &'static SyncSender<String> {
         let _ = std::thread::Builder::new().name("ark-render-timeline".into()).spawn(move || {
             let Some((url, token)) = crate::report::telemetry_url("client-timeline") else { return };
             for body in rx {
-                if !crate::report::post_json(&url, &token, body.as_bytes()) {
+                if crate::report::post_json(&url, &token, body.as_bytes()) {
+                    crate::log(&format!("timeline: posted {} B to {url}", body.len()));
+                    crate::diag::event("timeline_posted", &format!("{} B", body.len()), "");
+                } else {
+                    crate::log(&format!("timeline: post failed, queued {} B for next launch", body.len()));
+                    crate::diag::event("timeline_failed", "queued for next launch", "");
                     crate::report::queue_pending("timeline", &body);
                 }
             }
@@ -192,7 +201,10 @@ pub fn finalize() {
     if st.pending.is_empty() && st.loads.is_empty() {
         return;
     }
+    let n_buckets = st.pending.len();
+    let n_loads = st.loads.len();
     let player = PLACE.lock().map(|p| p.player.clone()).unwrap_or_default();
     let body = chunk(&mut st, &player);
     crate::report::queue_pending("timeline", &body);
+    crate::log(&format!("timeline: queued {n_buckets} bucket(s) and {n_loads} load(s) for next launch"));
 }

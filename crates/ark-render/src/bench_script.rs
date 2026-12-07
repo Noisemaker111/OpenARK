@@ -23,6 +23,7 @@
 //!                        client, sent over the server's own RCON on the dedicated server
 //! look -10 90            camera pitch and yaw in degrees (client)
 //! where                  log the player's position and view, to copy into a script (client)
+//! ping                   trigger a middle-mouse ping once the server channel is ready (client)
 //! use-slot 0             use hotbar slot 0..9, as pressing 1..0 does: equips a weapon (client)
 //! equip Bow              use the first inventory item whose name holds `Bow`, as double-clicking
 //!                        it does, until the weapon in hand is named for it too; `equip Fists`
@@ -61,6 +62,7 @@ pub enum Step {
     Cmd(String),
     Look { pitch: f32, yaw: f32 },
     Where,
+    Ping,
     UseSlot(u8),
     Equip(String),
     Attack { count: u32, range_cm: f32, hold_s: f32, target: String },
@@ -76,7 +78,7 @@ impl Step {
     pub fn needs_local_player(&self) -> bool {
         matches!(
             self,
-            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::UseSlot(_) | Step::Equip(_) | Step::Attack { .. }
+            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::Attack { .. }
         )
     }
 }
@@ -126,6 +128,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 steps.push(Step::Look { pitch: num(p)? as f32, yaw: num(y)? as f32 });
             }
             "where" => steps.push(Step::Where),
+            "ping" => steps.push(Step::Ping),
             "use-slot" => match rest.parse::<u8>() {
                 Ok(i) if i < 10 => steps.push(Step::UseSlot(i)),
                 _ => return Err(err("use-slot takes a hotbar slot 0..9")),

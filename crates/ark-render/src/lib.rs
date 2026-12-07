@@ -51,7 +51,7 @@ mod vulkan;
 /// `-arkjoin` leave `GDynamicRHI` untouched so zero per-draw wrapper overhead or table
 /// swaps sit in the D3D11 path.
 fn rhi_hooks_requested() -> bool {
-    bench::is_bench_mode() || has_switch("-arkdumpshaders") || has_switch("-arkprofile")
+    !has_switch("-noarkrhihooks") && (bench::is_bench_mode() || has_switch("-arkdumpshaders") || has_switch("-arkprofile"))
 }
 
 pub(crate) fn exe_dir() -> PathBuf {

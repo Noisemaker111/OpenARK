@@ -141,6 +141,19 @@ pub struct Server {
 type Slot = Arc<Mutex<Lookup>>;
 static LOOKUPS: Mutex<Vec<((String, u16), Slot)>> = Mutex::new(Vec::new());
 
+/// Drops any cached answer for `addr` (e.g. server handover: a new server process gets a
+/// new Steam ID, so the old server's answer must never be reused).
+pub fn forget(addr: &str, qport: u16) {
+    let resolved = resolve(addr);
+    let ip = resolved.split('?').next().and_then(|hp| hp.parse::<SocketAddrV4>().ok());
+    if let Ok(mut all) = LOOKUPS.lock() {
+        all.retain(|(k, _)| *k != (addr.to_string(), qport));
+    }
+    if let Ok(mut good) = LAST_GOOD.lock() {
+        good.retain(|(k, s)| *k != (addr.to_string(), qport) && ip.map_or(true, |g| s.game != g));
+    }
+}
+
 /// Asks `addr` again: a website click or a reconnect reads the server's current Steam ID
 /// and mods instead of an earlier lookup's (the ID changes when the server restarts).
 pub fn refresh(addr: &str, qport: u16) {
@@ -217,8 +230,12 @@ fn query(addr: &str, qport: u16) -> Lookup {
     };
     let q = SocketAddrV4::new(*game.ip(), qport);
     let (info, mods) = ask(q);
-    // No A2S_INFO, no Steam ID to sign a login ticket for: the join would only be refused.
-    let Some(info) = info else { return Lookup::Unreachable };
+    // No A2S_INFO or no Steam ID yet (e.g. a server right after handover): retry instead of
+    // opening with a missing/stale login ticket that the server refuses.
+    let Some(info) = info.filter(|i| i.owning_id.is_some()) else {
+        crate::log(&format!("modsync: {q} has no OWNINGID yet; retrying"));
+        return Lookup::Unreachable;
+    };
     let resolved = if game.port() == 0 {
         let Some(port) = info.game_port else {
             crate::log(&format!("modsync: {q} A2S_INFO gave no game port"));
@@ -323,10 +340,11 @@ fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<Vec<u64>>) {
     let mut info_req: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF, 0x54];
     info_req.extend_from_slice(b"Source Engine Query\0");
     let mut rules_req = [0xFF, 0xFF, 0xFF, 0xFF, b'V', 0xFF, 0xFF, 0xFF, 0xFF];
-    let (mut info, mut rules, mut sends) = (None, None, 0);
+    let (mut info, mut rules, mut sends) = (None::<A2sInfo>, None, 0);
     let mut buf = [0u8; 8192];
-    while (info.is_none() || rules.is_none()) && t0.elapsed() < GIVE_UP {
-        if info.is_none() {
+    let info_ready = |i: &Option<A2sInfo>| i.as_ref().is_some_and(|x| x.owning_id.is_some());
+    while (!info_ready(&info) || rules.is_none()) && t0.elapsed() < GIVE_UP {
+        if !info_ready(&info) {
             let _ = sock.send_to(&info_req, q);
         }
         if rules.is_none() {
@@ -334,7 +352,7 @@ fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<Vec<u64>>) {
         }
         sends += 1;
         let resend_at = Instant::now() + RESEND;
-        while info.is_none() || rules.is_none() {
+        while !info_ready(&info) || rules.is_none() {
             let left = resend_at.saturating_duration_since(Instant::now());
             if left.is_zero() || sock.set_read_timeout(Some(left)).is_err() {
                 break;
@@ -349,7 +367,7 @@ fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<Vec<u64>>) {
                     info_req.truncate(25);
                     info_req.extend_from_slice(&buf[5..9]);
                     rules_req[5..9].copy_from_slice(&buf[5..9]);
-                    if info.is_none() {
+                    if !info_ready(&info) {
                         let _ = sock.send_to(&info_req, q);
                     }
                     if rules.is_none() {
@@ -363,10 +381,11 @@ fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<Vec<u64>>) {
         }
     }
     let took = t0.elapsed().as_secs_f32();
-    if info.is_none() || rules.is_none() || sends > 1 {
+    if !info_ready(&info) || rules.is_none() || sends > 1 {
         crate::log(&format!(
-            "modsync: {q} answered info={} rules={} after {sends} sends ({took:.1} s)",
+            "modsync: {q} answered info={} owner={} rules={} after {sends} sends ({took:.1} s)",
             info.is_some(),
+            info.as_ref().and_then(|i| i.owning_id).is_some(),
             rules.is_some()
         ));
     }
