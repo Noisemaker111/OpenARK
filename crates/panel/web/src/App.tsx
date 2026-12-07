@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 import {
+  Activity,
   ArrowLeft,
   BookOpen,
   Diamond,
@@ -529,6 +530,14 @@ export function App() {
           )}
           {scope.kind === "ark" && (
             <>
+              <button
+                type="button"
+                onClick={() => switchArkTab("analytics")}
+                className={buttonClass(tab === "analytics" ? "secondary" : "ghost", "sm")}
+              >
+                <Activity className="w-3.5 h-3.5" />
+                Stats
+              </button>
               <button
                 type="button"
                 onClick={() => switchArkTab("dinos")}

@@ -140,11 +140,11 @@ function Calendar({ data, who }: { data: Resp; who: string }) {
     <Card className="overflow-hidden">
       <CardHeader
         title="When you play"
-        description={`${durSec(total * 60)} on in the last ${data.days} days, on ${playedDays} of them. Each square is one hour (Detroit time); darker means more of that hour online.`}
+        description={`${total ? `${durSec(total * 60)} on in the last ${data.days} days, on ${playedDays} of them.` : `Nobody was on in the last ${data.days} days.`} Each square is one hour (Detroit time); darker means more of that hour online.`}
       />
-      <div className="overflow-x-auto px-4 py-3">
-        <div className="min-w-[560px]">
-          <div className="mb-1 flex pl-16 text-[10px] text-subtle">
+      <div className="px-4 py-3">
+        <div>
+          <div className="mb-1 flex pl-11 text-[10px] text-subtle">
             {Array.from({ length: 24 }, (_, h) => (
               <div key={h} className="flex-1 text-center">
                 {h % 6 === 0 ? (h === 0 ? "12a" : h === 12 ? "12p" : h < 12 ? `${h}a` : `${h - 12}p`) : ""}
@@ -153,10 +153,10 @@ function Calendar({ data, who }: { data: Resp; who: string }) {
           </div>
           {days.map((d) => {
             const row = grid.get(d) || new Array(24).fill(0);
-            const label = new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+            const label = new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
             return (
               <div key={d} className="flex items-center gap-0">
-                <div className="w-16 shrink-0 text-[10px] text-subtle">{label}</div>
+                <div className="w-11 shrink-0 text-[10px] text-subtle">{label}</div>
                 {row.map((m, h) => (
                   <div key={h} className="flex-1 p-[1px]" title={`${label} ${h}:00 — ${Math.round(m)} min`}>
                     <div className="h-3 rounded-[2px] bg-line" style={m > 0 ? { background: `color-mix(in srgb, var(--color-accent) ${20 + (m / max) * 80}%, var(--color-line))` } : undefined} />
