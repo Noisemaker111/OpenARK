@@ -42,13 +42,75 @@ mod tick {
     use crate::sync::{self, Out, Sync};
     use crate::{mount, plan};
     use std::cell::{Cell, RefCell};
-    use std::ffi::{CStr, c_char};
+    use std::ffi::{CStr, CString, c_char, c_void};
     use std::path::{Path, PathBuf};
     use std::time::{Instant, UNIX_EPOCH};
 
+    const IN_NONBLOCK: i32 = 0o4000;
+    const IN_CLOEXEC: i32 = 0o2000000;
+    const IN_CLOSE_WRITE: u32 = 0x0000_0008;
+    const IN_MOVED_TO: u32 = 0x0000_0080;
+    const IN_CREATE: u32 = 0x0000_0100;
+
+    unsafe extern "C" {
+        fn inotify_init1(flags: i32) -> i32;
+        fn inotify_add_watch(fd: i32, pathname: *const c_char, mask: u32) -> i32;
+        fn read(fd: i32, buf: *mut c_void, count: usize) -> isize;
+        fn close(fd: i32) -> i32;
+    }
+
+    /// Non-blocking `inotify` watcher on the map's state directory so steady-state ticks
+    /// perform zero `open`/`stat` syscalls when no control file changed.
+    struct DirWatch {
+        fd: i32,
+        armed: bool,
+    }
+
+    impl DirWatch {
+        fn new(dir: &Path) -> Self {
+            let fd = unsafe { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
+            let mut armed = false;
+            if fd >= 0 {
+                if let Ok(c) = CString::new(dir.as_os_str().as_encoded_bytes()) {
+                    let wd = unsafe { inotify_add_watch(fd, c.as_ptr(), IN_MOVED_TO | IN_CLOSE_WRITE | IN_CREATE) };
+                    armed = wd >= 0;
+                }
+            }
+            Self { fd, armed }
+        }
+
+        fn drain_events(&self) -> bool {
+            if !self.armed || self.fd < 0 {
+                return true; // fallback if inotify unavailable
+            }
+            let mut buf = [0u8; 4096];
+            let mut any = false;
+            loop {
+                let n = unsafe { read(self.fd, buf.as_mut_ptr() as *mut c_void, buf.len()) };
+                if n > 0 {
+                    any = true;
+                } else {
+                    break;
+                }
+            }
+            any
+        }
+    }
+
+    impl Drop for DirWatch {
+        fn drop(&mut self) {
+            if self.fd >= 0 {
+                unsafe { close(self.fd) };
+            }
+        }
+    }
+
     struct State {
         dir: PathBuf,
-        last_check: Option<Instant>,
+        watch: DirWatch,
+        initialized: bool,
+        last_periodic: Option<Instant>,
+        last_fallback_fs: Option<Instant>,
         mtime: (u64, u32),
         sync: Sync<Player>,
         on: Vec<Player>,
@@ -88,9 +150,14 @@ mod tick {
             let mut s = s.borrow_mut();
             if s.is_none() {
                 let Ok(d) = unsafe { CStr::from_ptr(dir) }.to_str() else { return };
+                let dir = PathBuf::from(d);
+                let watch = DirWatch::new(&dir);
                 *s = Some(State {
-                    dir: PathBuf::from(d),
-                    last_check: None,
+                    dir,
+                    watch,
+                    initialized: false,
+                    last_periodic: None,
+                    last_fallback_fs: None,
                     mtime: (0, 0),
                     sync: Sync::default(),
                     on: vec![],
@@ -155,28 +222,58 @@ mod tick {
     }
 
     fn tick(st: &mut State, gm: usize) {
+        // Fast path for active per-frame hooks only (1 relaxed atomic / TLS check each).
+        crate::sampler::end_frame_if_active();
+        if crate::census::probe_is_active() {
+            crate::census::tick(&st.dir);
+        }
+
         let now = Instant::now();
-        crate::payload_ver::tick(&st.dir);
-        let on = players::connected(gm);
-        if on != st.on {
-            st.on = on.clone();
-            let out = st.sync.players_with_payload(&on, crate::payload_ver::current_wanted());
-            send(&out);
-            receipt(st);
+        let periodic_due = !st.initialized || st.last_periodic.is_none_or(|t| now.duration_since(t).as_millis() >= 100);
+        if !periodic_due && st.sync.pending.is_none() {
+            return;
         }
-        if st.last_check.is_none_or(|t| now.duration_since(t).as_millis() >= 50) {
-            st.last_check = Some(now);
-            check_list(st, now);
-            check_reload_req(st);
+
+        let fs_changed = if !st.initialized {
+            st.initialized = true;
+            st.last_fallback_fs = Some(now);
+            true
+        } else if periodic_due {
+            let ev = st.watch.drain_events();
+            let fallback = st.last_fallback_fs.is_none_or(|t| now.duration_since(t).as_secs() >= 5);
+            if ev || fallback {
+                st.last_fallback_fs = Some(now);
+            }
+            ev || fallback
+        } else {
+            false
+        };
+
+        if periodic_due {
+            st.last_periodic = Some(now);
+            crate::payload_ver::tick(&st.dir);
+            let on = players::connected(gm);
+            if on != st.on {
+                st.on = on.clone();
+                let out = st.sync.players_with_payload(&on, crate::payload_ver::current_wanted());
+                send(&out);
+                receipt(st);
+            }
+            crate::analytics::tick(&st.dir, gm);
+            crate::pings::tick(&st.sync.capable);
+            crate::spawns::tick(&st.dir);
+            if fs_changed {
+                check_list(st, now);
+                check_reload_req(st);
+                check_reconnect(st);
+                crate::census::tick(&st.dir);
+                crate::weapons::tick(&st.dir);
+                crate::sampler::tick(&st.dir);
+                crate::live_settings::tick(&st.dir, gm);
+            } else {
+                crate::census::tick_periodic(&st.dir);
+            }
         }
-        check_reconnect(st);
-        crate::analytics::tick(&st.dir, gm);
-        crate::pings::tick(&st.sync.capable);
-        crate::census::tick(&st.dir);
-        crate::weapons::tick(&st.dir);
-        crate::sampler::tick(&st.dir);
-        crate::live_settings::tick(&st.dir, gm);
-        crate::spawns::tick(&st.dir);
         if st.sync.pending.is_some() {
             let ready = st.sync.pending.as_ref().is_some_and(|p| p.new.iter().all(|&id| installed(id)));
             for o in st.sync.step(ready, now) {
@@ -389,6 +486,26 @@ mod tick {
         let tmp = st.dir.join("live-mods.json.tmp");
         if std::fs::write(&tmp, &body).is_ok() {
             let _ = std::fs::rename(&tmp, st.dir.join("live-mods.json"));
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::DirWatch;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        #[test]
+        fn dir_watch_fires_only_when_file_written() {
+            let ns = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+            let dir = std::env::temp_dir().join(format!("livemods-watch-test-{ns}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let w = DirWatch::new(&dir);
+            assert!(w.armed, "inotify should arm on temp dir");
+            assert!(!w.drain_events(), "no events before any write");
+            std::fs::write(dir.join("probe.req"), "1").unwrap();
+            assert!(w.drain_events(), "event must fire after file write");
+            assert!(!w.drain_events(), "second drain must be empty");
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 }

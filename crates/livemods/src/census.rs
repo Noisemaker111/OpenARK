@@ -581,9 +581,18 @@ fn poll_zones(st: &mut CensusState, world: usize, force_all: bool) {
     }
 }
 
-/// Called from `livemods_tick` and `livemods_tick_v2` on the game thread.
+pub fn probe_is_active() -> bool {
+    probe::is_active()
+}
+
+/// Called from `livemods_tick` and `livemods_tick_v2` when control files change or probe is active.
 pub fn tick(dir: &Path) {
     probe::tick(dir);
+    tick_periodic(dir);
+}
+
+/// Periodic census tick without filesystem probing of `probe::tick` when no files changed.
+pub fn tick_periodic(dir: &Path) {
     STATE.with(|cell| {
         let mut guard = cell.borrow_mut();
         let st = guard.get_or_insert_with(CensusState::new);
