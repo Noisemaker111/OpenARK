@@ -1,6 +1,7 @@
 import creaturesRaw from "../data/creatures.json";
 import type { CatalogItem, CreatureSpec } from "./types";
 import { roundRate } from "./rates";
+import { durMin } from "./api";
 
 export const CREATURES: CreatureSpec[] = creaturesRaw as CreatureSpec[];
 
@@ -497,6 +498,8 @@ export const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; names: stri
     label: "Harvest & XP",
     names: [
       "XPMultiplier",
+      "KillXPMultiplier",
+      "CraftXPMultiplier",
       "HarvestAmountMultiplier",
       "HarvestHealthMultiplier",
       "UseOptimizedHarvestingHealth",
@@ -598,19 +601,27 @@ export function sectionOf(keyOrName: string): SectionId {
   return SECTION_OF.get(keyOrName.slice(keyOrName.lastIndexOf("|") + 1).toLowerCase()) ?? "world";
 }
 
-/** The few numbers each card shows for a section, so presets compare at a glance. "wild" is the wild level cap. */
+/**
+ * The few numbers each card shows for a section, so presets compare at a glance. "wild" is the wild level cap;
+ * a name starting with "=" is a gameplay result from DERIVED.
+ */
 export const HEADLINES: Record<SectionId | "all", ReadonlyArray<readonly [label: string, name: string]>> = {
   all: [
     ["XP", "XPMultiplier"],
+    ["Lv 74 saddle", "=rexSaddle"],
     ["Harvest", "HarvestAmountMultiplier"],
     ["Taming", "TamingSpeedMultiplier"],
+    ["Rex tame", "=rexTame"],
     ["Mature", "BabyMatureSpeedMultiplier"],
+    ["Rex raise", "=rexRaise"],
     ["Hatch", "EggHatchSpeedMultiplier"],
     ["Cuddle", "BabyCuddleIntervalMultiplier"],
     ["Wild Lv", "wild"],
   ],
   harvest: [
     ["XP", "XPMultiplier"],
+    ["Lv 74 saddle", "=rexSaddle"],
+    ["Lv 62 saddle", "=argySaddle"],
     ["Harvest", "HarvestAmountMultiplier"],
     ["Node HP", "HarvestHealthMultiplier"],
     ["Stacks", "ItemStackSizeMultiplier"],
@@ -619,12 +630,16 @@ export const HEADLINES: Record<SectionId | "all", ReadonlyArray<readonly [label:
   ],
   taming: [
     ["Taming", "TamingSpeedMultiplier"],
+    ["Rex tame", "=rexTame"],
+    ["Argy tame", "=argyTame"],
+    ["Giga tame", "=gigaTame"],
     ["Dino food", "DinoCharacterFoodDrainMultiplier"],
     ["Passive", "PassiveTameIntervalMultiplier"],
     ["Torpor drain", "WildDinoTorporDrainMultiplier"],
   ],
   breeding: [
     ["Mature", "BabyMatureSpeedMultiplier"],
+    ["Rex raise", "=rexRaise"],
     ["Hatch", "EggHatchSpeedMultiplier"],
     ["Cuddle", "BabyCuddleIntervalMultiplier"],
     ["Imprint", "BabyImprintAmountMultiplier"],
@@ -656,6 +671,103 @@ export const HEADLINES: Record<SectionId | "all", ReadonlyArray<readonly [label:
 export function wildLevelCap(override: number, offset: number): number {
   const eff = override > 0 ? override : Math.max(0.2, offset * 4);
   return Math.max(30, Math.round(eff * 30));
+}
+
+/** What Singleplayer Settings quietly multiplies on top of the ini values. */
+export const SP = { xp: 2, taming: 2.5, hatch: 10, mature: 36.799, cuddle: 0.167 } as const;
+
+/** The multipliers the game actually runs with, Singleplayer Settings folded in. */
+export interface Rates {
+  sp: boolean;
+  xp: number;
+  killXp: number;
+  craftXp: number;
+  taming: number;
+  dinoFood: number;
+  hatch: number;
+  mature: number;
+  cuddleInt: number;
+  imprintAmt: number;
+  wild: number;
+}
+
+export function ratesOf(num: (name: string, def: number) => number, flag: (name: string, def: boolean) => boolean): Rates {
+  const sp = flag("bUseSingleplayerSettings", false);
+  const f = (k: keyof typeof SP) => (sp ? SP[k] : 1);
+  return {
+    sp,
+    xp: num("XPMultiplier", 1) * f("xp"),
+    killXp: num("KillXPMultiplier", 1),
+    craftXp: num("CraftXPMultiplier", 1),
+    taming: num("TamingSpeedMultiplier", 1) * f("taming"),
+    dinoFood: num("DinoCharacterFoodDrainMultiplier", 1),
+    hatch: num("EggHatchSpeedMultiplier", 1) * f("hatch"),
+    mature: num("BabyMatureSpeedMultiplier", 1) * f("mature"),
+    cuddleInt: num("BabyCuddleIntervalMultiplier", 1) * f("cuddle"),
+    imprintAmt: num("BabyImprintAmountMultiplier", 1),
+    wild: wildLevelCap(num("OverrideOfficialDifficulty", 0), num("DifficultyOffset", 1)),
+  };
+}
+
+// Survivor XP from ark.wiki.gg/wiki/Leveling: total XP to reach a level [multiplayer, Singleplayer Settings],
+// base crafting XP per item, and base kill XP at level 1 (it grows 10% of base per wild level).
+const LEVEL_XP = { 38: [7030, 7030], 62: [21078, 18970], 74: [85000, 29841], 105: [4098538, 307122] } as const;
+const CRAFT_XP = { narcotic: 8, raft: 375 };
+const KILL_XP = { rex: 120, alphaRaptor: 1060 };
+
+export type Milestone = keyof typeof LEVEL_XP;
+export const MILESTONES: ReadonlyArray<{ level: Milestone; unlock: string }> = [
+  { level: 38, unlock: "Pteranodon saddle" },
+  { level: 62, unlock: "Argentavis saddle" },
+  { level: 74, unlock: "Rex saddle" },
+  { level: 105, unlock: "Max level before bosses" },
+];
+
+/** How much real play a survivor level costs: crafts or wild kills at the wild level cap. */
+export function levelCost(r: Rates, level: Milestone) {
+  const xp = LEVEL_XP[level][r.sp ? 1 : 0];
+  const craft = Math.max(1e-6, r.xp * r.craftXp);
+  const kill = Math.max(1e-6, r.xp * r.killXp * (1 + 0.1 * (r.wild - 1)));
+  return {
+    xp,
+    narcotics: Math.ceil(xp / (CRAFT_XP.narcotic * craft)),
+    rafts: Math.ceil(xp / (CRAFT_XP.raft * craft)),
+    rexKills: Math.ceil(xp / (KILL_XP.rex * kill)),
+    alphaRaptorKills: Math.ceil(xp / (KILL_XP.alphaRaptor * kill)),
+  };
+}
+
+const byName = (n: string) => CREATURES.find((c) => c.name === n)!;
+
+/** Gameplay results the preset cards show next to the multipliers, so a card says how fast you level, tame and raise. */
+export const DERIVED: Record<string, { label?: (r: Rates) => string; value: (r: Rates) => number; fmt: (v: number) => string; what: string }> = {
+  "=rexSaddle": {
+    value: (r) => levelCost(r, 74).rexKills,
+    fmt: (v) => `${v.toLocaleString()} Rex kills`,
+    what: "Wild Rex kills at the level cap to reach level 74 (Rex saddle)",
+  },
+  "=argySaddle": {
+    value: (r) => levelCost(r, 62).rafts,
+    fmt: (v) => `${v.toLocaleString()} rafts`,
+    what: "Wooden rafts crafted to reach level 62 (Argentavis saddle)",
+  },
+  "=rexTame": tameHeadline("Rex"),
+  "=argyTame": tameHeadline("Argentavis", "Argy"),
+  "=gigaTame": tameHeadline("Giganotosaurus", "Giga"),
+  "=rexRaise": {
+    value: (r) => byName("Rex").matureMin / Math.max(0.01, r.mature),
+    fmt: durMin,
+    what: "Rex baby to adult",
+  },
+};
+
+function tameHeadline(name: string, short = name) {
+  return {
+    label: (r: Rates) => `${short} ${r.wild}`,
+    value: (r: Rates) => tamingStats(byName(name), r.wild, r.taming, r.dinoFood).kibbleMin,
+    fmt: durMin,
+    what: `${name} at the wild level cap, on kibble`,
+  };
 }
 
 export const CURATED_MODS = [
@@ -717,11 +829,11 @@ export function knockoutStats(c: CreatureSpec, wildLvl: number) {
 
 export function tamingStats(c: CreatureSpec, wildLvl: number, tamingMult: number, dinoFoodMult: number) {
   const aff = c.aff0 + c.affPL * wildLvl;
-  const eff = Math.max(0.1, tamingMult);
+  // Wildcard permanently baked 4× baseline taming into ASE 1× Official (matches Dododex: Lv150 Rex @ 1× = 17 kibble, ~54m).
+  const eff = Math.max(0.1, tamingMult) * 4;
   const foodRate = Math.max(0.01, c.foodPS * Math.max(0.1, dinoFoodMult));
-  // Standard ASE food affinity values (Kibble 400 / Prime or Crops 150 / Raw or Mejo 50)
   const kibbleCnt = Math.max(1, Math.ceil(aff / (400 * eff)));
-  const primeCnt = Math.max(1, Math.ceil(aff / (150 * eff)));
+  const primeCnt = Math.max(1, Math.ceil(aff / (187.5 * eff)));
   const rawCnt = Math.max(1, Math.ceil(aff / (50 * eff)));
   const kibbleMin = (kibbleCnt * 80) / (foodRate * 60);
   const primeMin = (primeCnt * 50) / (foodRate * 60);

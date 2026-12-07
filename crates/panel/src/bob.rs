@@ -389,15 +389,16 @@ fn special_tame_note(name: &str) -> Option<&'static str> {
 }
 
 fn calc_taming(c: &Creature, lvl: u32, rates: &LiveRates) -> (u32, f64, u32, f64, u32, u32) {
-    let eff = (rates.taming * rates.dino_food).max(0.05);
-    let aff = c.aff0 + c.aff_pl * lvl.saturating_sub(1) as f64;
+    // ASE 1x Official permanently includes 4x baseline taming speed (matches Dododex: Lv150 Rex @ 1x = 17 kibble, ~54m).
+    let eff = rates.taming.max(0.05) * 4.0;
+    let aff = c.aff0 + c.aff_pl * lvl as f64;
     let (kibble_aff, second_aff, kibble_food, second_food) = if c.diet == "herbivore" {
-        (400.0, 40.0, 80.0, 40.0) // Kibble vs Crops (Rockarrot/Longrass)
+        (400.0, 40.0, 80.0, 40.0)
     } else {
-        (400.0, 187.5, 80.0, 50.0) // Kibble vs Raw Mutton / Prime
+        (400.0, 187.5, 80.0, 50.0)
     };
-    let kibble_cnt = (aff / (kibble_aff * rates.taming.max(0.05))).ceil().max(1.0) as u32;
-    let second_cnt = (aff / (second_aff * rates.taming.max(0.05))).ceil().max(1.0) as u32;
+    let kibble_cnt = (aff / (kibble_aff * eff)).ceil().max(1.0) as u32;
+    let second_cnt = (aff / (second_aff * eff)).ceil().max(1.0) as u32;
     let food_ps = (c.food_ps * rates.dino_food.max(0.05)).max(0.02);
     let kibble_min = (kibble_cnt as f64 * kibble_food) / (food_ps * 60.0);
     let second_min = (second_cnt as f64 * second_food) / (food_ps * 60.0);
@@ -409,7 +410,6 @@ fn calc_taming(c: &Creature, lvl: u32, rates: &LiveRates) -> (u32, f64, u32, f64
         let need = (drain - torp * 0.75).max(0.0);
         (need / 40.0).ceil() as u32
     };
-    let _ = eff;
     (kibble_cnt, kibble_min, second_cnt, second_min, narc_for(kibble_min), narc_for(second_min))
 }
 
@@ -690,12 +690,20 @@ fn format_stats(c: &Creature, rates: &LiveRates) -> Vec<String> {
         .unwrap_or_default();
     let dmg = if c.base_dmg > 0.0 { format!(" | Bite {}", fmt_num(c.base_dmg)) } else { String::new() };
     let xp = if c.base_xp > 0.0 {
-        format!(" | Kill XP(Lv{}): ~{}", rates.max_wild, (c.base_xp * (1.0 + rates.max_wild as f64 * 0.3) * rates.xp).round() as u64)
+        // Official ASE applies 4x permanent baseline XP on top of raw UE4 death.baseXP (e.g. Rex 30*4 = 120), +10% per wild level.
+        let kill_xp = (c.base_xp * 4.0 * (1.0 + 0.1 * rates.max_wild.saturating_sub(1) as f64) * rates.xp).round() as u64;
+        format!(" | Kill XP(Lv{}): ~{kill_xp}", rates.max_wild)
     } else {
         String::new()
     };
+    let tags = match (c.flyer, c.rideable) {
+        (true, true) => ", flyer, rideable",
+        (true, false) => ", flyer",
+        (false, true) => ", rideable",
+        (false, false) => "",
+    };
     vec![format!(
-        "{} ({}, drag {:.0}): Base HP {} (+{}/lv) | Torpor {} (+{}/lv) | Weight {}{dmg}{sad_txt}{xp}",
+        "{} ({}{tags}, drag {:.0}): Base HP {} (+{}/lv) | Torpor {} (+{}/lv) | Weight {}{dmg}{sad_txt}{xp}",
         c.name,
         c.diet,
         c.drag_weight,
@@ -709,24 +717,26 @@ fn format_stats(c: &Creature, rates: &LiveRates) -> Vec<String> {
 
 fn format_xp(lvl_opt: Option<u32>, rates: &LiveRates) -> Vec<String> {
     let x = rates.xp.max(0.05);
+    let rex_xp = 120.0 * (1.0 + 0.1 * rates.max_wild.saturating_sub(1) as f64) * x;
     if let Some(lvl) = lvl_opt {
         let need = xp_for_level(lvl);
-        let narc = (need as f64 / (2.0 * x)).ceil() as u64;
-        let rafts = (need as f64 / (26.0 * x)).ceil() as u64;
-        let rexes = (need as f64 / (1350.0 * x)).ceil() as u64;
+        let narc = (need as f64 / (8.0 * x)).ceil() as u64;
+        let rafts = (need as f64 / (375.0 * x)).ceil() as u64;
+        let rexes = (need as f64 / rex_xp.max(1.0)).ceil() as u64;
         let note = XP_MILESTONES.iter().find(|&&(l, _, _)| l == lvl).map(|&(_, _, u)| format!(" ({u})")).unwrap_or_default();
         vec![format!(
-            "Lv{lvl}{note} = {} XP at {}x XP: ~{narc} Narcotics, ~{rafts} Rafts, or ~{rexes} Lv150 Rex kills (half w/ Explorer Note!).",
-            need,
-            fmt_num(x)
+            "Lv{lvl}{note} = {need} XP at {}x XP: ~{narc} Narcotics, ~{rafts} Rafts, or ~{rexes} Lv{} Rex kills (half w/ Explorer Note!).",
+            fmt_num(x),
+            rates.max_wild,
         )]
     } else {
-        let ptera_rafts = (4_500.0 / (26.0 * x)).ceil() as u64;
-        let argy_rex = (39_500.0 / (1350.0 * x)).ceil() as u64;
-        let rex_kills = (100_000.0 / (1350.0 * x)).ceil() as u64;
+        let ptera_rafts = (7_030.0 / (375.0 * x)).ceil() as u64;
+        let argy_rafts = (21_078.0 / (375.0 * x)).ceil() as u64;
+        let rex_kills = (85_000.0 / rex_xp.max(1.0)).ceil() as u64;
         vec![format!(
-            "XP ({}x): Lv38 Ptera = 4.5k (~{ptera_rafts} Rafts) | Lv62 Argy = 39.5k (~{argy_rex} Lv150 Rexes) | Lv74 Rex Saddle = 100k (~{rex_kills} Rexes). Ask '@bob xp 80' for any level!",
-            fmt_num(x)
+            "XP ({}x): Lv38 Ptera = 7,030 (~{ptera_rafts} Rafts) | Lv62 Argy = 21,078 (~{argy_rafts} Rafts) | Lv74 Rex Saddle = 85k (~{rex_kills} Lv{} Rexes). Ask '@bob xp 80' for any level!",
+            fmt_num(x),
+            rates.max_wild,
         )]
     }
 }
@@ -745,8 +755,9 @@ pub fn answer(cfg: &Config, map: &str, raw_question: &str) -> Vec<String> {
 
     // 1. Live server rates
     if low == "rates" || contains_phrase(&low, "server rates") || contains_phrase(&low, "multipliers") {
+        let sp_tag = if rates.singleplayer { " [SP ON]" } else { "" };
         return vec![format!(
-            "{map} live rates: Harvest {}x | XP {}x | Taming {}x | Hatch {}x | Mature {}x | Cuddle {}x | Max Wild Lv{} | Stacks {}x",
+            "{map} live rates{sp_tag}: Harvest {}x | XP {}x | Taming {}x | Hatch {}x | Mature {}x | Cuddle {}x | Max Wild Lv{} | Stacks {}x",
             fmt_num(rates.harvest),
             fmt_num(rates.xp),
             fmt_num(rates.taming),
@@ -792,13 +803,13 @@ pub fn answer(cfg: &Config, map: &str, raw_question: &str) -> Vec<String> {
     if let Some(b) = find_boss(q) {
         let mut out = Vec::new();
         if contains_phrase(&low, "alpha") {
-            out.push(format!("{} (Alpha): {}", b.name, b.alpha));
+            out.push(format!("{} [{}] (Alpha): {}", b.name, b.map, b.alpha));
         } else if contains_phrase(&low, "beta") {
-            out.push(format!("{} (Beta): {}", b.name, b.beta));
+            out.push(format!("{} [{}] (Beta): {}", b.name, b.map, b.beta));
         } else if contains_phrase(&low, "gamma") {
-            out.push(format!("{} (Gamma): {}", b.name, b.gamma));
+            out.push(format!("{} [{}] (Gamma): {}", b.name, b.map, b.gamma));
         } else {
-            out.push(format!("{} | Gamma: {} | Alpha: {}", b.name, b.gamma, b.alpha));
+            out.push(format!("{} [{}] | Gamma: {} | Alpha: {}", b.name, b.map, b.gamma, b.alpha));
         }
         out.push(format!("Army: {}", b.army));
         return out;
@@ -994,6 +1005,6 @@ mod tests {
         assert!(boss.contains("Broodmother") && boss.contains("Megatherium"), "got: {boss}");
 
         let xp = answer(&cfg, "TheIsland", "xp 74").join(" ");
-        assert!(xp.contains("Lv74") && xp.contains("100000"), "got: {xp}");
+        assert!(xp.contains("Lv74") && xp.contains("85000"), "got: {xp}");
     }
 }
