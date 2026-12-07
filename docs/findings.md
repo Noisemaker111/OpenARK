@@ -143,6 +143,19 @@ cumulative `allocstall`/`compact_stall`/refault counters since boot come from a 
 `llama-perplexity` run that streamed a model through the page cache (00:00-01:30, 350 MB/s
 page-in), not from the maps. KSM was costing 37% of a core for 117 MB net and is off.
 
+**Genesis' game-work hitches are world hazards ticking with nobody near (2026-12-07).**
+On a copy of Genesis 1's save with nobody on, 88% of slow-frame samples sat under
+`APrimalBuff::Tick`. Per class (bpftrace on the copy's own binary): `Buff_UnderwaterCyclone_C`
+took 12.6 s of game thread in 5 minutes, 446 ticks over 5 ms, the worst 202 ms. Its 28
+instances each run `UVictoryCore::ServerOctreeOverlapActors` (group 3, radius 160 or 615 m)
+that returns up to 1,500 actors, all stasised, then walk them in Blueprint. Every hazard
+seen (underwater cyclones, cyclone and bubble boxes, volcano eruptions) is a buff with no
+instigator and no target, so the engine never stasises it. arkfix now skips the tick of
+such a buff (base `APrimalBuff::Tick`, no native override) while no player was within
+1 km of it in the last 30 frames (`crates/arkfix/src/lib.rs`, 6c; bit 21). Hazards come
+and go on their own schedule (none in the 15:39 or 13:49 saves at boot), so the A/B
+alternates the bit in one process: `sudo tools/bench/arkfix-ab.sh <testmap> 21`.
+
 **Admin commands run through RCON with a cheat manager.** `RCONClientConnection` holds a
 `UShooterCheatManager` and calls its `ProcessConsoleExec` (vtable +0x1F8), so every admin
 command works over RCON; the benchmark uses that path on the server.
