@@ -652,7 +652,10 @@ function cmdArkForward(sub: string, args: string[]) {
 }
 
 if (import.meta.main) {
-  const [sub, ...rest] = process.argv.slice(2);
+  // Git Bash rewrites an argument that starts with / into a Windows path under its own
+  // install ("/srv/ark/x" arrives as "C:/Program Files/Git/srv/ark/x"); every path this
+  // tool passes on is a VPS path, so the prefix is taken back off.
+  const [sub, ...rest] = process.argv.slice(2).map((a) => a.replace(/^[A-Za-z]:[\\/]Program Files[\\/]Git(?=[\\/])/, ""));
   if (!sub || sub === "-h" || sub === "--help" || sub === "help") usage();
 
   switch (sub) {

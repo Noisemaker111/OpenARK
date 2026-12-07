@@ -18,19 +18,13 @@ ROOT=/srv/ark/winclient
 SRV=/srv/ark/server
 GAME=$ROOT/game
 UP=$ROOT/upload
+WORKSHOP=/srv/ark/Steam/steamapps/workshop/content/346110 # the server's SteamCMD downloads
 DLL=/srv/ark/dev-build-dll/target/x86_64-pc-windows-msvc/release/d3d11.dll # bun tools/vps.ts build dll
 # Wine with fsync (wine-staging-tkg, Kron4ek/Wine-Builds, unpacked here): the system's
 # Wine 9 sends every wait on an event through wineserver, and the engine's loader and task
 # threads wait constantly (3,700 server calls a second during a map load, 2026-12-07).
 # With WINEFSYNC=1 those waits are futexes in the kernel.
 if [ -x "$ROOT/wine/bin/wine" ]; then export PATH="$ROOT/wine/bin:$PATH" WINEFSYNC=1; fi
-
-link_children() { # link_children <from> <to>: a real folder <to> holding a symlink per entry of <from>
-  mkdir -p "$2"
-  for e in "$1"/*; do
-    [ -e "$2/$(basename "$e")" ] || ln -s "$e" "$2/$(basename "$e")"
-  done
-}
 
 setup() {
   [ -f "$UP/ShooterGame.exe" ] && [ -f "$UP/ShooterGame.pdb" ] || { echo "no client exe/PDB in $UP: run 'bun tools/vps.ts client-sync' from the PC" >&2; exit 1; }
@@ -54,15 +48,20 @@ setup() {
   ln -sfn "$UP/tree/ShooterGame/Config" "$GAME/ShooterGame/Config"
   for f in AssetRegistry.bin ShooterGame.uproject; do ln -sfn "$UP/tree/ShooterGame/$f" "$GAME/ShooterGame/$f"; done
 
-  # Content: everything from the server's, but Mods is our own folder so a client mod
-  # download never writes into the live server's Content/Mods.
-  mkdir -p "$GAME/ShooterGame/Content"
+  # Content: everything from the server's, but Mods is the client's own folder: the game
+  # installs mods there itself (as from Steam) from the Workshop items the server's
+  # SteamCMD already downloaded, which the emulator lists as subscribed
+  # (steam_settings/mods/<id>). Nothing is linked, so an install never writes into the
+  # live servers' Content/Mods.
+  mkdir -p "$GAME/ShooterGame/Content/Mods"
   for e in "$SRV"/ShooterGame/Content/*; do
     n=$(basename "$e")
     [ "$n" = Mods ] && continue
     [ -e "$GAME/ShooterGame/Content/$n" ] || ln -s "$e" "$GAME/ShooterGame/Content/$n"
   done
-  link_children "$SRV/ShooterGame/Content/Mods" "$GAME/ShooterGame/Content/Mods"
+  find "$GAME/ShooterGame/Content/Mods" -maxdepth 1 -type l -delete
+  mkdir -p "$S/steam_settings/mods"
+  for e in "$WORKSHOP"/*; do ln -sfn "$e" "$S/steam_settings/mods/$(basename "$e")"; done
 
   # Win64: the server's DLLs (the same files the client ships), the client's exe and PDB.
   W=$GAME/ShooterGame/Binaries/Win64
