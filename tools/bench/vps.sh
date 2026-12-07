@@ -41,14 +41,8 @@ start=$(date +%s)
     > "$OUT/wine.log" 2>&1
 ) &
 pid=$!
-shown=0
-while kill -0 $pid 2>/dev/null; do
-  sleep 15
-  if [ -f "$BIN/ark-render-server.log" ]; then
-    n=$(wc -l < "$BIN/ark-render-server.log")
-    if [ "$n" -gt "$shown" ]; then tail -n +"$((shown + 1))" "$BIN/ark-render-server.log" | grep '^bench:' | sed 's/^/[bench] /' || true; shown=$n; fi
-  fi
-done
+# Follow the DLL's log as it is written; tail exits when the server does.
+tail -n +1 -F --pid=$pid "$BIN/ark-render-server.log" 2>/dev/null | grep --line-buffered '^bench:' | sed -u 's/^/[bench] /' || true
 wait $pid || echo "[bench] server exited with $? (124 = timed out after ${TIMEOUT_MIN} min)"
 echo "[bench] took $(( $(date +%s) - start )) s"
 cp "$BIN/ark-bench-results.txt" "$BIN/ark-render-server.log" "$OUT/" 2>/dev/null || true
