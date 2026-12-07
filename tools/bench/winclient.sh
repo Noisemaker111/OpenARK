@@ -109,6 +109,17 @@ slot_ready() {
   fi
   rm -rf "$g"; cp -a "$GAME" "$g"
   rm -rf "$g/ShooterGame/Saved/Logs"; mkdir -p "$g/ShooterGame/Saved/Logs"
+  # The map load blocks for ~6 minutes, and the client's own connection then times out
+  # (300 s in DefaultEngine.ini) the moment the load ends: PendingConnectionFailure on
+  # every first join (2026-12-07). Off-PC testmaps wait as long on the server side.
+  local ini=$g/ShooterGame/Saved/Config/WindowsNoEditor/Engine.ini
+  mkdir -p "$(dirname "$ini")"
+  touch "$ini"
+  awk -v s='[/Script/OnlineSubsystemUtils.IpNetDriver]' -v k='InitialConnectTimeout=1800.0\nConnectionTimeout=1800.0' '
+    /^(InitialConnectTimeout|ConnectionTimeout)=/ { next }
+    { sub(/\r$/, ""); print } $0 == s { print k; done = 1 }
+    END { if (!done) print "\n" s "\n" k }' "$ini" > "$ini.tmp"
+  mv "$ini.tmp" "$ini"
 }
 
 # start <unit> <args...>: ShooterGame.exe under Wine in a systemd job, in the unit's slot

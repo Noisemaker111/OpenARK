@@ -45,8 +45,9 @@ pub struct TestMapEntry {
     pub mods: Vec<String>,
     #[serde(default)]
     pub no_dinos: bool,
-    /// Lets in the off-PC test client (tools/bench/winclient.sh), whose emulated Steam
-    /// login only passes the server's older ticket check (`-UseOldAuthenticaionTiming`).
+    /// Lets in the off-PC test client (tools/bench/winclient.sh): preloads crates/offpc,
+    /// which keeps it connected though its emulated Steam ticket fails, and waits 30 min
+    /// for its first join (`set_offpc_timeouts`).
     #[serde(default)]
     pub offpc_client: bool,
     /// When created with `--from-save <Map>`, records which production map's save was copied.
@@ -509,11 +510,10 @@ fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<()
             )
         } else {
             format!(
-                "export ARKFIX_TESTMAP={}\nexport ARKFIX_MAP={}\nexport ARKFIX_GATE_DIR={}\n{}",
+                "export ARKFIX_TESTMAP={}\nexport ARKFIX_MAP={}\nexport ARKFIX_GATE_DIR={}\n",
                 shell_escape(name),
                 shell_escape(&map),
-                shell_escape(&dir.join("gate").display().to_string()),
-                if offpc_client { "export ARKFIX_OFFPC_CLIENT=1\n" } else { "" }
+                shell_escape(&dir.join("gate").display().to_string())
             )
         };
 
@@ -522,7 +522,7 @@ fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<()
              set -e\n\
              cd {bin_dir}\n\
              rm -f {log_full}\n\
-             export LD_PRELOAD=\"/usr/lib/x86_64-linux-gnu/libjemalloc.so.2:{arkfix}\"\n\
+             export LD_PRELOAD=\"/usr/lib/x86_64-linux-gnu/libjemalloc.so.2:{arkfix}{offpc}\"\n\
              export MALLOC_CONF=\"dirty_decay_ms:0,muzzy_decay_ms:0\"\n\
              {gate_env}\
              export ARKFIX_LIVE_SETTINGS={kv}\n\
@@ -531,6 +531,8 @@ fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<()
             bin_dir = shell_escape(&c.server_dir().join("ShooterGame/Binaries/Linux").display().to_string()),
             log_full = shell_escape(&log_full.display().to_string()),
             arkfix = arkfix_so.display(),
+            // crates/offpc: keeps the Wine test client, whose Steam ticket fails, connected.
+            offpc = if offpc_client { format!(":{}", c.ark_dir.join("bin/liboffpc.so").display()) } else { String::new() },
             gate_env = gate_env,
             kv = shell_escape(&kv_path.display().to_string()),
             livemods = shell_escape(&livemods_so.display().to_string()),

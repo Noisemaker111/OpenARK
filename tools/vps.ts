@@ -6,7 +6,7 @@
  *   bun tools/vps.ts exec <script-file> [args...]        run a saved shell script on the VPS with safe args
  *   bun tools/vps.ts cmd <prog> [args...]                run one command on the VPS with every arg safely escaped
  *   bun tools/vps.ts build [target] [--fast|--release]   incremental sync + build on the VPS in ONE SSH session
- *       targets: livemods (default), arkfix, panel, modharness, all,
+ *       targets: livemods (default), arkfix, offpc, panel, modharness, all,
  *                dll (the client's d3d11.dll, cross-built for Windows; copied back to target/vps/)
  *       --workspace <dir>         remote build dir (default /srv/ark/dev-build)
  *       --install-to <path>       atomically install the built .so / binary to <path>
@@ -74,7 +74,7 @@ function usage(): never {
   console.log(`Usage:
   bun tools/vps.ts exec <script-file> [args...]
   bun tools/vps.ts cmd <program> [args...]
-  bun tools/vps.ts build [livemods|arkfix|panel|modharness|dll|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
+  bun tools/vps.ts build [livemods|arkfix|offpc|panel|modharness|dll|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
   bun tools/vps.ts deploy [--dry-run]
   bun tools/vps.ts stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--no-client] [--pc-client]
   bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
@@ -125,7 +125,9 @@ const WIN_ENV = [
 
 function targetSpec(name: string): TargetSpec {
   const basePaths = ["Cargo.lock"];
-  const arkfix = ["crates/arkfix/Cargo.toml", "crates/arkfix/src"];
+  const arkhook = ["crates/arkhook/Cargo.toml", "crates/arkhook/src"];
+  const arkfix = ["crates/arkfix/Cargo.toml", "crates/arkfix/src", ...arkhook];
+  const offpc = ["crates/offpc/Cargo.toml", "crates/offpc/src", ...arkhook];
   const livemods = ["crates/livemods/Cargo.toml", "crates/livemods/src"];
   const modharness = ["crates/modharness/Cargo.toml", "crates/modharness/src"];
   const panel = [
@@ -149,9 +151,17 @@ function targetSpec(name: string): TargetSpec {
     case "arkfix":
       return {
         packages: ["arkfix"],
-        members: ["crates/arkfix"],
+        members: ["crates/arkfix", "crates/arkhook"],
         paths: [...basePaths, ...arkfix],
         artifacts: [{ pkg: "arkfix", file: "libarkfix.so" }],
+        framePointers: true,
+      };
+    case "offpc":
+      return {
+        packages: ["offpc"],
+        members: ["crates/offpc", "crates/arkhook"],
+        paths: [...basePaths, ...offpc],
+        artifacts: [{ pkg: "offpc", file: "liboffpc.so" }],
         framePointers: true,
       };
     case "modharness":
@@ -186,10 +196,11 @@ function targetSpec(name: string): TargetSpec {
         framePointers: false,
       };
     case "all": {
-      const members = ["crates/arkfix", "crates/livemods", "crates/arkrcon", "crates/panel"];
-      const paths = [...basePaths, ...arkfix, ...livemods, ...panel];
+      const members = ["crates/arkfix", "crates/arkhook", "crates/offpc", "crates/livemods", "crates/arkrcon", "crates/panel"];
+      const paths = [...basePaths, ...arkfix, ...offpc, ...livemods, ...panel];
       const artifacts = [
         { pkg: "arkfix", file: "libarkfix.so" },
+        { pkg: "offpc", file: "liboffpc.so" },
         { pkg: "livemods", file: "liblivemods.so" },
         { pkg: "ark-panel", file: "ark" },
       ];

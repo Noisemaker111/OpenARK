@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 //! Replacing a function of the running server with ours, keeping a way to call the
 //! original. The server binary isn't position independent (it loads at 0x400000), so
 //! addresses come straight from symxfer's map; each hook first checks the function's
