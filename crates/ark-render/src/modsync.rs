@@ -141,17 +141,31 @@ pub struct Server {
 type Slot = Arc<Mutex<Lookup>>;
 static LOOKUPS: Mutex<Vec<((String, u16), Slot)>> = Mutex::new(Vec::new());
 
-/// Drops cached A2S lookup results so a fresh join/reconnect always reads current
-/// `OWNINGID`, game port, and mod list from the server.
-pub fn clear_cache() {
+/// Asks `addr` again: a website click or a reconnect reads the server's current Steam ID
+/// and mods instead of an earlier lookup's (the ID changes when the server restarts).
+pub fn refresh(addr: &str, qport: u16) {
     if let Ok(mut all) = LOOKUPS.lock() {
-        all.clear();
+        all.retain(|(k, _)| *k != (addr.to_string(), qport));
     }
+    let _ = lookup(addr, qport);
 }
 
 /// The last answer each server gave. A rejoin whose fresh query gets no reply (seen while
 /// the server list floods the network) uses it: the Steam ID only changes on a server restart.
 static LAST_GOOD: Mutex<Vec<((String, u16), Server)>> = Mutex::new(Vec::new());
+
+/// What `addr` answered last time, for a rejoin that shouldn't wait on a new answer.
+pub fn last_good(addr: &str, qport: u16) -> Option<Server> {
+    let key = (addr.to_string(), qport);
+    LAST_GOOD.lock().ok()?.iter().find(|(k, _)| *k == key).map(|(_, s)| s.clone())
+}
+
+/// The newest Steam ID the server at `game` gave, read when the engine asks for the join
+/// ticket (a round trip after `open`), so a join that started on an earlier answer signs
+/// for the ID the refresh just brought back.
+pub fn owner_of(game: SocketAddrV4) -> Option<u64> {
+    LAST_GOOD.lock().ok()?.iter().rev().find(|(_, s)| s.game == game).and_then(|(_, s)| s.owning_id)
+}
 
 /// The server at `addr` (`host:port[?options]`, or `host:0` to resolve the game port
 /// from A2S_INFO on `qport`), looked up once per address on a background thread;
@@ -202,8 +216,7 @@ fn query(addr: &str, qport: u16) -> Lookup {
         return Lookup::Unreachable;
     };
     let q = SocketAddrV4::new(*game.ip(), qport);
-    let info = a2s_info(q);
-    let mods = server_mods(q);
+    let (info, mods) = ask(q);
     let resolved = if game.port() == 0 {
         let Some(port) = info.as_ref().and_then(|i| i.game_port) else {
             crate::log(&format!("modsync: {q} A2S_INFO gave no game port"));
@@ -217,7 +230,8 @@ fn query(addr: &str, qport: u16) -> Lookup {
     } else {
         resolved
     };
-    let Some(mods) = mods else {
+    // Rules lost but the server answered: its mods from the last answer, if any.
+    let Some(mods) = mods.or_else(|| last_good(addr, qport).map(|s| s.mods)) else {
         if let Some(info) = info {
             crate::log(&format!("modsync: {q} sent no rules (A2S_INFO ok); joining without a mod check"));
             return Lookup::Ready(Server { resolved, game, mods: vec![], owning_id: info.owning_id });
@@ -301,35 +315,68 @@ pub fn parse_a2s_info(reply: &[u8]) -> Option<A2sInfo> {
     Some(A2sInfo { owning_id, game_port })
 }
 
-/// Queries A2S_INFO on `q` to get the server's Steam ID (`OWNINGID`) and game port.
-fn a2s_info(q: SocketAddrV4) -> Option<A2sInfo> {
-    // UDP replies get dropped while the server list floods the network with queries.
-    let t0 = std::time::Instant::now();
-    let r = (0..QUERY_TRIES).find_map(|_| a2s_info_once(q));
-    if r.is_none() {
-        crate::log(&format!("modsync: {q} A2S_INFO: no reply in {QUERY_TRIES} tries ({:.1} s)", t0.elapsed().as_secs_f32()));
+/// A2S_INFO (Steam ID, game port) and A2S_RULES (mods) from `q`, asked together over one
+/// socket and resent every `RESEND` until both answer or `GIVE_UP`. UDP replies get dropped
+/// while the server list floods the network; one socket keeps one route open, and asking
+/// both at once costs one round trip instead of two in a row.
+fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<Vec<u64>>) {
+    let t0 = Instant::now();
+    let Ok(sock) = UdpSocket::bind("0.0.0.0:0") else { return (None, None) };
+    let mut info_req: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF, 0x54];
+    info_req.extend_from_slice(b"Source Engine Query\0");
+    let mut rules_req = [0xFF, 0xFF, 0xFF, 0xFF, b'V', 0xFF, 0xFF, 0xFF, 0xFF];
+    let (mut info, mut rules, mut sends) = (None, None, 0);
+    let mut buf = [0u8; 8192];
+    while (info.is_none() || rules.is_none()) && t0.elapsed() < GIVE_UP {
+        if info.is_none() {
+            let _ = sock.send_to(&info_req, q);
+        }
+        if rules.is_none() {
+            let _ = sock.send_to(&rules_req, q);
+        }
+        sends += 1;
+        let resend_at = Instant::now() + RESEND;
+        while info.is_none() || rules.is_none() {
+            let left = resend_at.saturating_duration_since(Instant::now());
+            if left.is_zero() || sock.set_read_timeout(Some(left)).is_err() {
+                break;
+            }
+            let Ok((n, from)) = sock.recv_from(&mut buf) else { break };
+            if from != std::net::SocketAddr::V4(q) || n < 5 {
+                continue;
+            }
+            match buf[4] {
+                // A challenge: both requests go again with it, now.
+                0x41 if n >= 9 => {
+                    info_req.truncate(25);
+                    info_req.extend_from_slice(&buf[5..9]);
+                    rules_req[5..9].copy_from_slice(&buf[5..9]);
+                    if info.is_none() {
+                        let _ = sock.send_to(&info_req, q);
+                    }
+                    if rules.is_none() {
+                        let _ = sock.send_to(&rules_req, q);
+                    }
+                }
+                b'I' => info = parse_a2s_info(&buf[..n]),
+                b'E' => rules = Some(parse_rules(&buf[..n])),
+                _ => {}
+            }
+        }
     }
-    r
+    let took = t0.elapsed().as_secs_f32();
+    if info.is_none() || rules.is_none() || sends > 1 {
+        crate::log(&format!(
+            "modsync: {q} answered info={} rules={} after {sends} sends ({took:.1} s)",
+            info.is_some(),
+            rules.is_some()
+        ));
+    }
+    (info, rules)
 }
 
-const QUERY_TRIES: usize = 4;
-
-fn a2s_info_once(q: SocketAddrV4) -> Option<A2sInfo> {
-    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.set_read_timeout(Some(Duration::from_millis(1200))).ok()?;
-    let mut req: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF, 0x54];
-    req.extend_from_slice(b"Source Engine Query\0");
-    sock.send_to(&req, q).ok()?;
-    let mut buf = [0u8; 1500];
-    let (mut n, _) = sock.recv_from(&mut buf).ok()?;
-    if n >= 9 && buf[4] == 0x41 {
-        req.extend_from_slice(&buf[5..9]);
-        sock.send_to(&req, q).ok()?;
-        n = sock.recv_from(&mut buf).ok()?.0;
-    }
-    parse_a2s_info(&buf[..n])
-}
-
+const RESEND: Duration = Duration::from_millis(300);
+const GIVE_UP: Duration = Duration::from_secs(5);
 
 /// The mod ids in an A2S_RULES reply, in load order (`MOD0_s` first).
 pub fn parse_rules(reply: &[u8]) -> Vec<u64> {
@@ -349,29 +396,6 @@ pub fn parse_rules(reply: &[u8]) -> Vec<u64> {
         .collect();
     mods.sort();
     mods.into_iter().map(|(_, id)| id).collect()
-}
-
-/// The server's mods, from its Query Port (`None` when it doesn't answer).
-pub fn server_mods(server: SocketAddrV4) -> Option<Vec<u64>> {
-    (0..QUERY_TRIES).find_map(|_| server_mods_once(server))
-}
-
-fn server_mods_once(server: SocketAddrV4) -> Option<Vec<u64>> {
-    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.set_read_timeout(Some(Duration::from_millis(1200))).ok()?;
-    let mut buf = [0u8; 8192];
-    // The first request asks for a challenge; the reply to the second is the rules.
-    let mut req = [0xFF, 0xFF, 0xFF, 0xFF, b'V', 0xFF, 0xFF, 0xFF, 0xFF];
-    for _ in 0..3 {
-        sock.send_to(&req, server).ok()?;
-        let n = sock.recv_from(&mut buf).ok()?.0;
-        match buf.get(4) {
-            Some(0x41) if n >= 9 => req[5..9].copy_from_slice(&buf[5..9]),
-            Some(b'E') => return Some(parse_rules(&buf[..n])),
-            _ => return None,
-        }
-    }
-    None
 }
 
 fn vtable_fn(obj: *mut c_void, impls: &[usize]) -> Option<usize> {

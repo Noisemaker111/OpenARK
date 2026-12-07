@@ -443,6 +443,25 @@ static DEFERRED_UI_WIDGET: AtomicUsize = AtomicUsize::new(0);
 // the list here and `on_game_tick` adds the rows; the cursor in `UI_STATES` coalesces them.
 static GAME_TID: AtomicU32 = AtomicU32::new(0);
 static PENDING_UI: AtomicUsize = AtomicUsize::new(0);
+/// The server list on screen (between its AddToViewport and RemoveFromViewport).
+static LIVE_UI: AtomicUsize = AtomicUsize::new(0);
+
+/// Stops the server list's search before a join's `open`. Its thousands of server pings
+/// fill the router's table of open UDP routes, and a new route (the join's own connection,
+/// its Steam query) then gets no replies: a fresh socket to 8.8.8.8 lost replies like one
+/// to our server while the list streamed (2026-12-07, 13 of ~130 each), and a website
+/// rejoin timed out after 65 s. Game thread only.
+pub(crate) fn stop_search_for_join() {
+    let ui = LIVE_UI.load(Ordering::Acquire) as *mut c_void;
+    let Some(h) = HELPERS.get() else { return };
+    if ui.is_null() || !on_game_thread() {
+        return;
+    }
+    let cancel: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(h.ui_cancel_find) };
+    let t0 = Instant::now();
+    unsafe { cancel(ui) };
+    log_step("join_stops_search", t0.elapsed().as_micros() as u64, "");
+}
 
 fn on_game_thread() -> bool {
     let t = GAME_TID.load(Ordering::Relaxed);
@@ -2799,6 +2818,7 @@ unsafe extern "system" fn hook_ui_add_to_viewport(ui: *mut c_void) {
     if let Ok(mut g) = UI_STATES.lock() {
         g.get_or_insert_with(HashMap::new).remove(&(ui as usize));
     }
+    LIVE_UI.store(ui as usize, Ordering::Release);
     let orig = UI_ADD_TO_VIEWPORT_ORIG.load(Ordering::Acquire);
     if orig != 0 {
         let f: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(orig) };
@@ -2810,6 +2830,7 @@ unsafe extern "system" fn hook_ui_add_to_viewport(ui: *mut c_void) {
 unsafe extern "system" fn hook_ui_remove_from_viewport(ui: *mut c_void) {
     let _ = PENDING_UI.compare_exchange(ui as usize, 0, Ordering::AcqRel, Ordering::Relaxed);
     let _ = ACTIVE_UI.compare_exchange(ui as usize, 0, Ordering::AcqRel, Ordering::Relaxed);
+    let _ = LIVE_UI.compare_exchange(ui as usize, 0, Ordering::AcqRel, Ordering::Relaxed);
     flush_stream_stats("close_browser");
     if let Ok(mut g) = UI_STATES.lock() {
         if let Some(m) = g.as_mut() {
