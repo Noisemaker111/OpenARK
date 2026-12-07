@@ -93,7 +93,7 @@ export function HubHomeView({
   const arkPlayers = status.maps.reduce((a, m) => a + m.players.length, 0);
   const arkRamMb = status.maps.reduce((a, m) => a + (m.stats?.ram_mb || 0), 0);
   const primaryArk = status.maps.find((m) => m.state === "online") || status.maps[0];
-  const arkAddress = primaryArk?.query_address || primaryArk?.address || "gameservers.noisemakerjon.com:27015";
+  const arkAddress = primaryArk?.query_address || primaryArk?.address || "play.ark.noisemakerjon.com:27015";
   const arkState =
     arkRunning > 0
       ? { text: `${arkRunning}/${status.maps.length} maps online`, cls: "text-emerald-400" }
@@ -505,13 +505,33 @@ function NewServerModal({
                         />
                       </label>
                       <label className="space-y-1 block">
-                        <span className="text-xs text-muted">Game port</span>
+                        <span className="text-xs text-muted">Join address & port</span>
                         <Select value={port} onChange={(e) => setPort(e.target.value)}>
-                          {freePorts.map((p) => (
-                            <option key={p} value={String(p)}>
-                              gameservers.noisemakerjon.com:{p}
-                            </option>
-                          ))}
+                          {freePorts.map((p) => {
+                            const lower = selectedEgg.name.toLowerCase();
+                            const slug =
+                              lower.includes("minecraft") || lower.includes("paper") || lower.includes("fabric") || lower.includes("modrinth")
+                                ? "mc"
+                                : lower.includes("palworld")
+                                  ? "palworld"
+                                  : lower.includes("valheim")
+                                    ? "valheim"
+                                    : lower.includes("factorio")
+                                      ? "factorio"
+                                      : lower.includes("terraria") || lower.includes("tmodloader")
+                                        ? "terraria"
+                                        : lower.includes("satisfactory")
+                                          ? "satisfactory"
+                                          : lower.includes("zomboid")
+                                            ? "zomboid"
+                                            : lower.replace(/[^a-z0-9]/g, "").slice(0, 14) || "game";
+                            const addr = slug === "mc" && p === 25565 ? `${slug}.play.noisemakerjon.com` : `${slug}.play.noisemakerjon.com:${p}`;
+                            return (
+                              <option key={p} value={String(p)}>
+                                {addr}
+                              </option>
+                            );
+                          })}
                         </Select>
                       </label>
                     </div>

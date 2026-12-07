@@ -74,6 +74,13 @@ pub struct Template {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
+pub struct WhitelistEntry {
+    pub steam_id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Config {
     /// Where the panel listens; Caddy in front serves it over HTTPS.
     pub listen: String,
@@ -111,6 +118,12 @@ pub struct Config {
     /// Steam ids with in-game admin rights (AllowedCheaterSteamIDs.txt).
     #[serde(default)]
     pub admins: Vec<String>,
+    /// When true, ARK launches with `-exclusivejoin` and only `ark_whitelist` SteamID64s can connect.
+    #[serde(default)]
+    pub ark_whitelist_enabled: bool,
+    /// Allowed SteamID64 players for ARK (`PlayersExclusiveJoinList.txt`).
+    #[serde(default)]
+    pub ark_whitelist: Vec<WhitelistEntry>,
     /// Every catalog setting someone set, by `setting_key`; unset ones keep ARK's default.
     #[serde(default)]
     pub settings: BTreeMap<String, String>,
@@ -632,6 +645,9 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
     if g.low_tick_when_empty {
         args.push("-nitradotest2".into());
     }
+    if c.ark_whitelist_enabled {
+        args.push("-exclusivejoin".into());
+    }
     args.extend(g.extra_args.split_whitespace().map(String::from));
     format!(
         "#!/bin/sh\n# Written by ark-panel from panel.json; change settings in the panel, not here.\n\
@@ -681,6 +697,8 @@ mod tests {
             custom_maps: vec![],
             mods: vec![],
             admins: vec![],
+            ark_whitelist_enabled: false,
+            ark_whitelist: vec![],
             settings: BTreeMap::new(),
             map_settings: BTreeMap::new(),
             map_mods: BTreeMap::new(),

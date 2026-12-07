@@ -296,3 +296,31 @@ export interface HubFileEntry {
   mimetype: string;
   modified_at: string;
 }
+
+export interface ArkWhitelistEntry {
+  steam_id: string;
+  name: string;
+}
+
+export interface HubWhitelistResp {
+  owner: boolean;
+  google_enabled: boolean;
+  allow_password_login: boolean;
+  owner_emails: string[] | null;
+  friend_emails: string[] | null;
+  ark: {
+    enabled: boolean;
+    entries: ArkWhitelistEntry[];
+    admins: string[];
+    online_players: Array<{ name: string; id: string; map: string }>;
+  };
+}
+
+export interface GameWhitelistResp {
+  kind: "minecraft" | "valheim" | "factorio" | "generic";
+  label: string;
+  placeholder: string;
+  enabled: boolean;
+  entries: Array<{ id: string; name: string; meta?: string }>;
+  note: string;
+}

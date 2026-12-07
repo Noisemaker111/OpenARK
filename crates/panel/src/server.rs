@@ -228,6 +228,7 @@ pub fn write_server_files(c: &Config, map: &str) -> Result<(), String> {
         std::fs::write(dir.join(name), text).map_err(e)?;
     }
     std::fs::write(c.saved_dir().join("AllowedCheaterSteamIDs.txt"), c.admins.iter().map(|a| format!("{a}\n")).collect::<String>()).map_err(e)?;
+    write_ark_whitelist_files(c)?;
     // -automanagedmods runs SteamCMD from here; the panel's own SteamCMD serves.
     #[cfg(unix)]
     {
@@ -247,6 +248,29 @@ pub fn write_server_files(c: &Config, map: &str) -> Result<(), String> {
             std::os::unix::fs::symlink(&downloads, &expected).map_err(e)?;
         }
     }
+    Ok(())
+}
+
+/// Writes `PlayersExclusiveJoinList.txt` (and `PlayersJoinNoCheckList.txt`) next to
+/// `ShooterGameServer` so `-exclusivejoin` honors the panel's Steam whitelist.
+pub fn write_ark_whitelist_files(c: &Config) -> Result<(), String> {
+    let exe = c.server_exe();
+    let Some(bin_dir) = exe.parent() else {
+        return Ok(());
+    };
+    if !bin_dir.exists() {
+        return Ok(());
+    }
+    let body: String = c
+        .ark_whitelist
+        .iter()
+        .map(|e| e.steam_id.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("{s}\n"))
+        .collect();
+    let e = |err: std::io::Error| err.to_string();
+    std::fs::write(bin_dir.join("PlayersExclusiveJoinList.txt"), &body).map_err(e)?;
+    std::fs::write(bin_dir.join("PlayersJoinNoCheckList.txt"), &body).map_err(e)?;
     Ok(())
 }
 
