@@ -90,7 +90,7 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let game = std::path::PathBuf::from(&a[1]);
     let max: usize = a.get(2).and_then(|m| m.parse().ok()).unwrap_or(usize::MAX);
-    let bin = game.join(r"ShooterGame\Binaries\Win64");
+    let bin = game.join("ShooterGame").join("Binaries").join("Win64");
     let syms = publics(&bin.join("ShooterGame.pdb"), &[READER_CTOR, READ_HEADER, READ_U32S, GMALLOC]);
     assert_eq!(syms.len(), 4, "symbols: {syms:?}");
 

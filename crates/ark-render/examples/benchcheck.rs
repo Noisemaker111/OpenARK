@@ -367,7 +367,7 @@ fn short(name: &str) -> String {
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let bin = std::path::PathBuf::from(&a[1]).join(r"ShooterGame\Binaries\Win64");
+    let bin = std::path::PathBuf::from(&a[1]).join("ShooterGame").join("Binaries").join("Win64");
     let mut bad = 0;
     let mut check = |ok: bool, what: String| {
         bad += !ok as usize;
