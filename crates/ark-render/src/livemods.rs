@@ -1,0 +1,221 @@
+//! The client half of a live mod install (the server half is crates/livemods, which
+//! says the order): the server sends `arkmods ...` through the game's own
+//! `ClientRunLocalConsoleCommand` RPC; this takes those before the console sees them,
+//! downloads through Steam while the player keeps playing (modsync's `Install`), and
+//! answers through `ServerGlobalCommand`. On `mount` it makes the calls `UEngine::LoadMap`
+//! makes for the mod list (ConvertIdsToModInfos, ActiveMods, LoadGameMods,
+//! PostLoadedMods) without loading a map.
+use crate::modsync::{self, Install, Progress};
+use core::ffi::c_void;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::time::Instant;
+
+const SYM_RUN_LOCAL: &str = "?ClientRunLocalConsoleCommand_Implementation@AShooterPlayerController@@UEAAXAEBVFString@@_N@Z";
+const SYM_PC_VTABLE: &str = "??_7AShooterPlayerController@@6BAActor@@@";
+const SYM_GLOBAL_COMMAND: &str = "?ServerGlobalCommand@AShooterPlayerController@@QEAAXAEBVFString@@@Z";
+const SYM_CHEAT: &str = "?ServerCheat@ABasePlayerController@@QEAAXAEBVFString@@@Z";
+const SYM_GENGINE: &str = "?GEngine@@3PEAVUEngine@@EA";
+const SYM_ACTIVE_MODS: &str = "?ActiveMods@FPackageName@@0V?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@A";
+const SYM_ASSIGN: &str = "??4?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@QEAAAEAV0@AEBV0@@Z";
+const SYM_FREE_MODS: &str = "??1?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@QEAA@XZ";
+const SYM_LOAD_GAME_MODS: &str = "?LoadGameMods@UShooterEngine@@UEAA_NAEBV?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@_N@Z";
+const SYM_POST_LOADED_MODS: &str = "?PostLoadedMods@UShooterEngine@@UEAAXXZ";
+/// `IOnlineSubsystem::ConvertIdsToModInfos`, the slot client LoadMap calls (`[vtable+10h]`).
+const SLOT_CONVERT_IDS: usize = 2;
+
+type RunLocal = unsafe extern "system" fn(*mut c_void, *const FString, bool);
+type ServerRpc = unsafe extern "system" fn(*mut c_void, *const FString);
+
+#[repr(C)]
+pub struct FString {
+    data: *const u16,
+    num: i32,
+    max: i32,
+}
+
+#[repr(C)]
+struct TArray {
+    data: *mut u8,
+    num: i32,
+    max: i32,
+}
+
+struct Fns {
+    run_local: RunLocal,
+    global_command: Option<ServerRpc>,
+    cheat: Option<ServerRpc>,
+    at: Box<dyn Fn(&str) -> Option<usize> + Send + Sync>,
+}
+
+static FNS: OnceLock<Fns> = OnceLock::new();
+/// Commands taken from the RPC, run on the next game tick: (player controller, text).
+static INBOX: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
+static DOWNLOAD: Mutex<Option<(usize, Install)>> = Mutex::new(None);
+
+/// Puts our function in `ClientRunLocalConsoleCommand_Implementation`'s vtable slot.
+pub fn install() {
+    let at = move |n: &str| crate::symbols().and_then(|s| s.rva(n)).map(|r| crate::exe_base() + r as usize);
+    let (Some(run_local), Some(vt)) = (at(SYM_RUN_LOCAL), at(SYM_PC_VTABLE)) else {
+        crate::log("livemods: symbols missing");
+        return;
+    };
+    let Some(slot) = (0..1200).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == run_local) else {
+        crate::log("livemods: ClientRunLocalConsoleCommand_Implementation isn't in the player controller's vtable");
+        return;
+    };
+    let _ = FNS.set(Fns {
+        run_local: unsafe { std::mem::transmute::<usize, RunLocal>(run_local) },
+        global_command: at(SYM_GLOBAL_COMMAND).map(|a| unsafe { std::mem::transmute::<usize, ServerRpc>(a) }),
+        cheat: at(SYM_CHEAT).map(|a| unsafe { std::mem::transmute::<usize, ServerRpc>(a) }),
+        at: Box::new(at),
+    });
+    use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
+    let entry = (vt + slot * 8) as *mut usize;
+    let mut old = 0u32;
+    if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
+        unsafe { *entry = run_local_hook as RunLocal as usize };
+        unsafe { VirtualProtect(entry as *const c_void, 8, old, &mut old) };
+        crate::log(&format!("livemods: listening for the server's live mod installs (slot {slot})"));
+    }
+}
+
+fn text(s: *const FString) -> String {
+    let s = unsafe { &*s };
+    if s.data.is_null() || s.num <= 1 {
+        return String::new();
+    }
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(s.data, s.num as usize - 1) })
+}
+
+unsafe extern "system" fn run_local_hook(pc: *mut c_void, cmd: *const FString, write_to_log: bool) {
+    let t = text(cmd);
+    if let Some(rest) = t.strip_prefix("arkmods ") {
+        INBOX.lock().unwrap().push((pc as usize, rest.to_string()));
+        return;
+    }
+    let f = FNS.get().expect("hooked only after FNS is set");
+    unsafe { (f.run_local)(pc, cmd, write_to_log) };
+}
+
+/// Answers the server with `arkmods <text>` through the player controller's own RPC
+/// stub (`ServerGlobalCommand`, with `ServerCheat` fallback), which sends it the way
+/// the game sends any server call. The server's arkfix takes both before the game does.
+fn answer(pc: usize, text: &str) {
+    let Some(f) = FNS.get() else { return };
+    if let Some(why) = text.strip_prefix("failed") {
+        crate::diag::event("livemods_failed", why.trim(), "");
+    }
+    let msg: Vec<u16> = format!("arkmods {text}").encode_utf16().chain([0]).collect();
+    let arg = FString { data: msg.as_ptr(), num: msg.len() as i32, max: msg.len() as i32 };
+    let (name, stub) = match (f.global_command, f.cheat) {
+        (Some(s), _) => ("ServerGlobalCommand", s),
+        (None, Some(s)) => ("ServerCheat", s),
+        (None, None) => return,
+    };
+    unsafe { stub(pc as *mut c_void, &arg) };
+    crate::log(&format!("livemods: told the server '{text}' via {name}"));
+}
+
+fn ids(s: &str) -> Vec<u64> {
+    s.split(',').filter_map(|x| x.trim().parse().ok()).collect()
+}
+
+/// Game thread, every tick: runs what the server sent and follows the download.
+/// `live_pc` is the current joined player controller; stale pointers from an earlier
+/// connection are dropped instead of dereferenced.
+pub fn tick(live_pc: Option<*mut c_void>) {
+    let Some(cur_pc) = live_pc.map(|p| p as usize) else {
+        INBOX.lock().unwrap().clear();
+        *DOWNLOAD.lock().unwrap() = None;
+        return;
+    };
+    let inbox = std::mem::take(&mut *INBOX.lock().unwrap());
+    for (pc, cmd) in inbox {
+        if pc != cur_pc {
+            continue;
+        }
+        let (verb, arg) = cmd.split_once(' ').unwrap_or((&cmd, ""));
+        match verb {
+            "ping" => answer(pc, "hello"),
+            "get" => {
+                let mods = ids(arg);
+                crate::log(&format!("livemods: server is adding [{arg}]; downloading in the background"));
+                crate::diag::event("livemods_get", arg, "");
+                match Install::start(mods) {
+                    Ok(i) => *DOWNLOAD.lock().unwrap() = Some((pc, i)),
+                    Err(e) => answer(pc, &format!("failed {e}")),
+                }
+            }
+            "mount" => {
+                let t = Instant::now();
+                match mount(&ids(arg)) {
+                    Ok(()) => {
+                        let ms = t.elapsed().as_secs_f64() * 1000.0;
+                        crate::log(&format!("livemods: mounted [{arg}] in {ms:.0} ms"));
+                        crate::diag::event("livemods_mounted", arg, &format!("\"ms\":{ms:.1}"));
+                        answer(pc, &format!("mounted {ms:.1}"));
+                    }
+                    Err(e) => {
+                        crate::log(&format!("livemods: mount failed: {e}"));
+                        answer(pc, &format!("failed mount: {e}"));
+                    }
+                }
+            }
+            "reconnect" => {
+                let shown = arg.split('|').next().unwrap_or("");
+                crate::log(&format!("livemods: server handover; reconnecting to {shown}"));
+                crate::diag::event("livemods_reconnect", shown, "");
+                crate::bench::queue_reconnect(arg);
+            }
+            _ => crate::log(&format!("livemods: unknown server message '{cmd}'")),
+        }
+    }
+    let mut d = DOWNLOAD.lock().unwrap();
+    if let Some((pc, install)) = d.as_mut() {
+        if *pc != cur_pc {
+            *d = None;
+            return;
+        }
+        match install.poll() {
+            Progress::Waiting { .. } => {}
+            Progress::Ready { seconds } => {
+                crate::log(&format!("livemods: downloaded in {seconds:.1} s"));
+                answer(*pc, "have");
+                *d = None;
+            }
+            Progress::Failed(why) => {
+                answer(*pc, &format!("failed {why}"));
+                *d = None;
+            }
+        }
+    }
+}
+
+fn mount(wanted: &[u64]) -> Result<(), String> {
+    let f = FNS.get().ok_or("not installed")?;
+    let need = |n: &str| (f.at)(n).ok_or_else(|| format!("missing {n}"));
+    let engine = unsafe { *(need(SYM_GENGINE)? as *const *mut c_void) };
+    let active = need(SYM_ACTIVE_MODS)? as *mut TArray;
+    let assign: unsafe extern "system" fn(*mut TArray, *const TArray) -> *mut TArray = unsafe { std::mem::transmute(need(SYM_ASSIGN)?) };
+    let free_mods: unsafe extern "system" fn(*mut TArray) = unsafe { std::mem::transmute(need(SYM_FREE_MODS)?) };
+    let load: unsafe extern "system" fn(*mut c_void, *const TArray, bool) -> bool = unsafe { std::mem::transmute(need(SYM_LOAD_GAME_MODS)?) };
+    let post: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(need(SYM_POST_LOADED_MODS)?) };
+    let sub = modsync::subsystem().ok_or("no online subsystem")?;
+    let convert: unsafe extern "system" fn(*mut c_void, *const TArray, *mut TArray) =
+        unsafe { std::mem::transmute(*(*(sub as *const *const usize)).add(SLOT_CONVERT_IDS)) };
+    let ids = TArray { data: wanted.as_ptr() as *mut u8, num: wanted.len() as i32, max: wanted.len() as i32 };
+    let mut mods = TArray { data: std::ptr::null_mut(), num: 0, max: 0 };
+    unsafe { convert(sub, &ids, &mut mods) };
+    let got: Vec<u64> = (0..mods.num.max(0) as usize).map(|i| unsafe { *(mods.data.add(i * 0x30) as *const u64) }).collect();
+    let r = if got != wanted {
+        Err(format!("Steam lists only [{}] of [{}] as installed", crate::modsync::join(&got), crate::modsync::join(wanted)))
+    } else {
+        unsafe { assign(active, &mods) };
+        let ok = unsafe { load(engine, &mods, false) };
+        unsafe { post(engine) };
+        if ok { Ok(()) } else { Err("LoadGameMods found no PrimalGameData for a mod".into()) }
+    };
+    unsafe { free_mods(&mut mods) };
+    r
+}

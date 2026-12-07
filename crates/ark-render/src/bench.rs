@@ -627,8 +627,19 @@ pub fn install() {
 
 /// Checks `Win64\ark-join-now.txt` (written by `arkjoin://` when ARK is already open)
 /// and immediately triggers a direct Steam-ticket join/map-switch on the game thread.
+/// Pending join/reconnect request (`host:port|qport|password`), kept in memory so passwords
+/// never touch disk. Set either from `ark-join-now.txt` (website Join button) or from
+/// `livemods` (`arkmods reconnect` during a server handover).
+static PENDING_JOIN: Mutex<Option<String>> = Mutex::new(None);
+
+pub(crate) fn queue_reconnect(line: &str) {
+    if !line.trim().is_empty() {
+        *PENDING_JOIN.lock().unwrap() = Some(line.trim().to_string());
+    }
+}
+
 fn poll_ipc_join(e: &Engine) {
-    if e.exe != Exe::Client || is_bench_mode() {
+    if e.exe != Exe::Client {
         return;
     }
     let now = crate::diag::elapsed_ms();
@@ -636,17 +647,16 @@ fn poll_ipc_join(e: &Engine) {
     if now.saturating_sub(prev) < 250 || LAST_IPC_POLL_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_err() {
         return;
     }
-    // The request stays in memory (never rewritten to disk: it holds the password) until
-    // the server lookup and mod downloads let it go ahead.
-    static PENDING: Mutex<Option<String>> = Mutex::new(None);
-    let ipc = crate::exe_dir().join("ark-join-now.txt");
-    if let Ok(raw) = std::fs::read_to_string(&ipc) {
-        let _ = std::fs::remove_file(&ipc);
-        if !raw.trim().is_empty() {
-            *PENDING.lock().unwrap() = Some(raw.trim().to_string());
+    if !is_bench_mode() {
+        let ipc = crate::exe_dir().join("ark-join-now.txt");
+        if let Ok(raw) = std::fs::read_to_string(&ipc) {
+            let _ = std::fs::remove_file(&ipc);
+            if !raw.trim().is_empty() {
+                *PENDING_JOIN.lock().unwrap() = Some(raw.trim().to_string());
+            }
         }
     }
-    let Some(line) = PENDING.lock().unwrap().clone() else {
+    let Some(line) = PENDING_JOIN.lock().unwrap().clone() else {
         return;
     };
     let line = line.as_str();
@@ -702,7 +712,7 @@ fn poll_ipc_join(e: &Engine) {
             s.resolved
         }
     };
-    *PENDING.lock().unwrap() = None;
+    *PENDING_JOIN.lock().unwrap() = None;
     if !pw.is_empty() {
         let ok = set_local_player_password(e, pc, pw);
         crate::log(&format!("arkjoin: set PasswordToEnter ({} chars, ok={ok})", pw.len()));
@@ -749,6 +759,9 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     crate::diag::on_game_tick(this);
     poll_diag_context(e);
     poll_ipc_join(e);
+    if e.exe == Exe::Client {
+        crate::livemods::tick(controller(e));
+    }
     if !AUTOJOIN_DONE.load(Relaxed) {
         if let Ok(mut run) = RUN.try_lock() {
             let mut finish_autojoin = false;
@@ -1320,7 +1333,8 @@ fn stuck_in(c: &Counts) -> String {
 
 /// A step that only passes time; it can't stall.
 fn timed(s: &Step) -> bool {
-    matches!(s, Step::Wait(_) | Step::Begin(_) | Step::End | Step::Quit)
+    // A wait-event ends on its own fail kinds, so it never counts as stalled.
+    matches!(s, Step::Wait(_) | Step::WaitEvent { .. } | Step::Begin(_) | Step::End | Step::Quit)
 }
 
 /// Runs every step that is due this tick; stops at the first that has to wait.
@@ -1481,6 +1495,14 @@ fn step(e: &Engine, r: &mut Run) {
                     (None, None) => false,
                 },
                 Step::Wait(secs) => elapsed >= *secs,
+                Step::WaitEvent { ok, fail: bad_kinds } => {
+                    if let Some(bad) = bad_kinds.iter().find(|k| crate::diag::seen(k)) {
+                        fail(e, r, &format!("the game reported {bad} while waiting for {ok}"));
+                        return;
+                    } else {
+                        crate::diag::seen(ok)
+                    }
+                }
                 Step::Cmd(c) if e.exe == Exe::Client => match pc {
                     Some(pc) => {
                         let out = console(e, pc, c);

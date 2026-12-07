@@ -11,6 +11,9 @@
 //!                        `open <address>` in the console does, and wait until in its game
 //!                        (again every 30 s until then); later steps use that game's player
 //! wait 10                seconds of real time
+//! wait-event livemods_mounted livemods_failed
+//!                        until the DLL reports the first event kind; any later kind
+//!                        reported first fails the script (what a step waits on, not a clock)
 //! cmd cheat SetTimeOfDay 12:00   a console command: typed by the local player on the
 //!                        client, sent over the server's own RCON on the dedicated server
 //! look -10 90            camera pitch and yaw in degrees (client)
@@ -33,6 +36,8 @@ pub enum Step {
     Spawn,
     Join(String),
     Wait(f64),
+    /// Until an event of kind `ok` is reported; one of `fail` fails the script.
+    WaitEvent { ok: String, fail: Vec<String> },
     Cmd(String),
     Look { pitch: f32, yaw: f32 },
     Where,
@@ -78,6 +83,11 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
             "spawn" => steps.push(Step::Spawn),
             "join" if !rest.is_empty() => steps.push(Step::Join(rest.to_string())),
             "wait" => steps.push(Step::Wait(num(rest)?)),
+            "wait-event" if !rest.is_empty() => {
+                let mut kinds = rest.split_whitespace().map(str::to_string);
+                let ok = kinds.next().unwrap_or_default();
+                steps.push(Step::WaitEvent { ok, fail: kinds.collect() });
+            }
             "cmd" if !rest.is_empty() => steps.push(Step::Cmd(rest.to_string())),
             "look" => {
                 let v: Vec<&str> = rest.split_whitespace().collect();

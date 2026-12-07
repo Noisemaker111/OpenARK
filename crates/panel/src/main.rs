@@ -14,7 +14,9 @@ mod bob;
 mod bob_kb;
 mod cli;
 mod config;
+mod handover;
 mod http;
+mod modinstall;
 mod mods;
 mod pack;
 mod pelican;
@@ -628,10 +630,8 @@ async fn map_action(State(app): State<Shared>, h: HeaderMap, UrlPath((map, what)
             server::stop(&c, &map).await?;
             server::backup(&c, &format!("stop-{map}")).await.map(|_| ())
         }),
-        "restart" => spawn_job(&app, &s, &format!("restart {title}"), Some(&map.clone()), move |c| async move {
-            server::stop(&c, &map).await?;
-            server::backup(&c, &format!("restart-{map}")).await?;
-            server::start(&c, &map).await
+        "restart" => spawn_job(&app, &s, &format!("handover {title}"), Some(&map.clone()), move |c| async move {
+            handover::handover_map(&c, &map).await
         }),
         "save" => {
             app.audit(&s, &format!("save {title}"));
@@ -663,26 +663,22 @@ async fn cluster_action(State(app): State<Shared>, h: HeaderMap, UrlPath(what): 
             }
             server::backup(&c, "stop-all").await.map(|_| ())
         }),
-        "restart-running" => spawn_job(&app, &s, "restart the running maps", None, |c| async move {
+        "restart-running" => spawn_job(&app, &s, "handover the running maps", None, |c| async move {
             let was = server::running(&c).await;
             for m in &was {
-                server::stop(&c, m).await?;
-            }
-            server::backup(&c, "restart").await?;
-            for m in &was {
-                server::start(&c, m).await?;
+                handover::handover_map(&c, m).await?;
             }
             Ok(())
         }),
         "update" => spawn_job(&app, &s, "update", None, |c| async move {
             let was = server::running(&c).await;
             for m in &was {
-                server::stop(&c, m).await?;
+                let _ = server::rcon(&c, m, "SaveWorld").await;
             }
             server::backup(&c, "update").await?;
             server::update(&c).await?;
             for m in &was {
-                server::start(&c, m).await?;
+                handover::handover_map(&c, m).await?;
             }
             Ok(())
         }),
@@ -942,11 +938,32 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
     }
     let mut restart_reasons = Vec::new();
     let mut difficulty_changed = false;
+    let mut live_mod_maps: Vec<String> = Vec::new();
+    let mut live_mod_ids: Vec<u64> = Vec::new();
     if serde_json::to_value(&old.game).unwrap() != serde_json::to_value(&c.game).unwrap() {
         restart_reasons.push("server basics (name/password/ports/tick rate)".into());
     }
     if old.mods != c.mods || old.map_mods != c.map_mods {
-        restart_reasons.push("mods list".into());
+        for m in server::running(&c).await {
+            let (active, _started, receipt) = mods::active_mods(&c, &m).await;
+            let wanted = c.effective_mods(&m);
+            match mods::plan_ids(&active, &wanted) {
+                mods::ModPlan::Nothing => {}
+                mods::ModPlan::Add(new_ids) => {
+                    if receipt.is_some() {
+                        live_mod_maps.push(m);
+                        for id in new_ids {
+                            if !live_mod_ids.contains(&id) {
+                                live_mod_ids.push(id);
+                            }
+                        }
+                    } else {
+                        restart_reasons.push(format!("{m}: mods list (needs one handover to enable live mods)"));
+                    }
+                }
+                mods::ModPlan::NeedsRestart(why) => restart_reasons.push(format!("{m}: {why}")),
+            }
+        }
     }
     if old.maps != c.maps || serde_json::to_value(&old.custom_maps).unwrap() != serde_json::to_value(&c.custom_maps).unwrap() {
         restart_reasons.push("cluster map list".into());
@@ -990,16 +1007,39 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
     }
     app.audit(&s, &format!("changed {}", changes.join("; ")));
     let live = server::apply_live_settings(&c, restart_reasons, difficulty_changed).await;
+    if !live_mod_maps.is_empty() {
+        for m in &live_mod_maps {
+            let _ = modinstall::write_live_mods(&c, m, &c.effective_mods(m));
+        }
+        if !live_mod_ids.is_empty() {
+            let c_bg = c.clone();
+            let by = s.name.clone();
+            let ids = live_mod_ids.clone();
+            if let Ok(job_id) = server::begin_job("live mod install", &by, None) {
+                tokio::spawn(server::JOB_ID.scope(job_id, async move {
+                    let r = modinstall::ensure_installed(&c_bg, &ids).await;
+                    server::end_job(job_id, &r);
+                }));
+            } else {
+                // Another job holds the cluster lock; download anyway so live-mods.txt completes.
+                tokio::spawn(async move {
+                    let _ = modinstall::ensure_installed(&c_bg, &ids).await;
+                });
+            }
+        }
+    }
     let note = if live.maps.is_empty() {
         "Saved. Maps will use these settings when started.".to_string()
     } else if !live.restart_reasons.is_empty() {
-        format!("Saved. Restart running maps for: {}.", live.restart_reasons.join(", "))
+        format!("Saved. Switch over running maps for: {}.", live.restart_reasons.join(", "))
+    } else if !live_mod_maps.is_empty() {
+        format!("Installing mods live on {} running map(s) — no restart needed.", live_mod_maps.len())
     } else if live.maps.iter().any(|m| m.hot_reload_active) {
         format!("Applied live on {} running map(s) — no restart needed.", live.maps.len())
     } else if live.maps.iter().any(|m| m.dynamic_config_ok) {
-        "Saved and triggered live dynamic config. One restart activates full instant hot-reload for all remaining settings.".to_string()
+        "Saved and triggered live dynamic config. One handover activates full instant hot-reload for all remaining settings.".to_string()
     } else {
-        "Saved. Running maps will pick up changes after one restart (to load live hot-reload).".to_string()
+        "Saved. Running maps will pick up changes after one handover (to load live hot-reload).".to_string()
     };
     Json(json!({ "ok": true, "note": note, "live": live })).into_response()
 }
@@ -2328,6 +2368,31 @@ async fn main() {
             };
             c.save(&path).unwrap_or_else(|e| panic!("{e}"));
             println!("owner password: {owner}\nfriend password: {friend}\njoin password: {}", c.game.server_password);
+        }
+        Some("supervise") => {
+            let map = std::env::args().nth(2).unwrap_or_else(|| {
+                eprintln!("usage: ark supervise <map>");
+                std::process::exit(2);
+            });
+            let c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
+            handover::supervise(&c, &map);
+        }
+        Some("unpack-mod") => {
+            // ark unpack-mod <id> <workshop download dir> <Content/Mods dir>: what a live
+            // install does after SteamCMD; also how its output is checked against the
+            // server's own installer.
+            let a: Vec<String> = std::env::args().skip(2).collect();
+            let (Some(id), Some(src), Some(dst)) = (a.first().and_then(|s| s.parse().ok()), a.get(1), a.get(2)) else {
+                eprintln!("usage: ark unpack-mod <id> <workshop dir> <mods dir>");
+                std::process::exit(2);
+            };
+            match modinstall::unpack(std::path::Path::new(src), std::path::Path::new(dst), id) {
+                Ok(n) => println!("{n} files"),
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
         }
         Some("serve") => {
             let mut c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));

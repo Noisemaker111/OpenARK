@@ -164,7 +164,20 @@ pub(crate) fn json_escape(s: &str) -> String {
     out
 }
 
+/// Every event kind reported so far, for scripts that wait on one (`wait-event`).
+static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Whether an event of `kind` has been reported in this process.
+pub fn seen(kind: &str) -> bool {
+    SEEN.lock().map(|s| s.iter().any(|k| k == kind)).unwrap_or(false)
+}
+
 pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
+    if let Ok(mut s) = SEEN.lock() {
+        if !s.iter().any(|k| k == kind) {
+            s.push(kind.to_string());
+        }
+    }
     let ms = elapsed_ms();
     let tid = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
     let line = if extra_json_fields.is_empty() {

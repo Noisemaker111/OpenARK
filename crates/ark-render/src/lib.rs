@@ -25,6 +25,7 @@ mod game {
 }
 mod headless;
 mod hooks;
+mod livemods;
 mod loadfix;
 mod modsync;
 mod mallocfix;
@@ -253,6 +254,7 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
                 chunkmerge::install();
             }
             visfix::install();
+            livemods::install();
         }
         if exe().is_some() {
             loadfix::install();
