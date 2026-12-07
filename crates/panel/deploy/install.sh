@@ -61,6 +61,8 @@ Environment=ARK_CONFIG=$A/panel.json
 ExecStart=$A/bin/ark serve
 Restart=always
 RestartSec=3
+# A restart (deploy) waits for map jobs running in the website, e.g. a 6-minute handover.
+TimeoutStopSec=900
 
 [Install]
 WantedBy=multi-user.target

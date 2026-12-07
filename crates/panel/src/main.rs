@@ -2663,7 +2663,12 @@ async fn main() {
                 .with_state(app);
             let l = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("{listen}: {e}"));
             println!("ark panel on http://{listen}");
-            axum::serve(l, routes).await.unwrap();
+            let shutdown = async {
+                let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
+                term.recv().await;
+                server::jobs_finished().await;
+            };
+            axum::serve(l, routes).with_graceful_shutdown(shutdown).await.unwrap();
         }
         _ => {
             // Everything else is the command line; it talks to the running panel.
