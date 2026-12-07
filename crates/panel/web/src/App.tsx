@@ -34,6 +34,7 @@ import { PlayersBackupsView } from "./views/PlayersBackupsView";
 import { SystemView } from "./views/SystemView";
 import { GuideView } from "./views/GuideView";
 import { PerformanceView } from "./views/PerformanceView";
+import { AnalyticsView } from "./views/AnalyticsView";
 import { HubHomeView } from "./views/HubHomeView";
 import { HubAccessView } from "./views/HubAccessView";
 import { GameServerView, type GameServerTab } from "./views/GameServerView";
@@ -603,6 +604,8 @@ export function App() {
                   switchArkTab("rates");
                 }}
               />
+            ) : tab === "analytics" ? (
+              <AnalyticsView />
             ) : tab === "dinos" ? (
               <DinosView status={status} />
             ) : tab === "guide" ? (

@@ -96,5 +96,6 @@ cargo run --release -p difftest -- --sample 20 "<ARK dir>/ShooterGame/Content"  
 - `crates/dxbc/src/spirv.rs`: the translator; `unreal.rs`: Unreal's shader code formats.
 - `docs/findings.md`: what the binaries say about performance, with how each was found.
 - `docs/server.md`: the server plan. `docs/benchmark.md`: scripts and result fields.
-- `crates/panel`: the server website; `docs/panel.md` for roles, buttons and the box layout.
+- `crates/panel`: the server website; `docs/panel.md` for roles, buttons and the box layout;
+  `docs/analytics.md` for the player analytics (server taps, client timeline, the page).
   The Linux server build is stripped: PDB-based tools don't apply to it (docs/server.md).

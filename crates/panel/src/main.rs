@@ -10,6 +10,7 @@
 //!
 //! People sign in with their name and one of two passwords: the owner's, or the one
 //! shared with friends. Everything anyone does is written to audit.log with their name.
+mod analytics;
 mod arksplit;
 mod bob;
 mod bob_kb;
@@ -1667,6 +1668,39 @@ async fn upload_client_report(State(app): State<Shared>, h: HeaderMap, body: axu
     }
 }
 
+/// A batch of the client DLL's 10-second stretches (fps, what limited them, where the
+/// player was), posted during play; same token as the end-of-session report.
+async fn upload_client_timeline(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) -> Response {
+    let c = app.cfg();
+    let got = h.get("x-ark-report-token").and_then(|v| v.to_str().ok()).map(str::trim).unwrap_or("");
+    if got != pack::telemetry_token(&c) {
+        return err(StatusCode::UNAUTHORIZED, "invalid report token");
+    }
+    match analytics::store_timeline(&c, &body) {
+        Ok(sid) => Json(json!({ "ok": true, "session_id": sid })).into_response(),
+        Err(msg) => err(StatusCode::BAD_REQUEST, msg),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct AnalyticsQuery {
+    days: Option<u32>,
+    testmap: Option<String>,
+}
+
+async fn analytics_view(State(app): State<Shared>, h: HeaderMap, Query(q): Query<AnalyticsQuery>) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let c = app.cfg();
+    let testmap = q.testmap.filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+    let days = q.days.unwrap_or(30);
+    match tokio::task::spawn_blocking(move || analytics::build(&c, days, testmap.as_deref())).await {
+        Ok(v) => Json(v).into_response(),
+        Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "analytics failed"),
+    }
+}
+
 async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
     if let Err(r) = app.session(&h, false) {
         return r;
@@ -2615,6 +2649,8 @@ async fn main() {
                 .route("/api/client/pack.zip", get(client_pack_zip))
                 .route("/api/client/jonspatch.zip", get(client_pack_zip))
                 .route("/api/client-report", post(upload_client_report))
+                .route("/api/client-timeline", post(upload_client_timeline))
+                .route("/api/analytics", get(analytics_view))
                 .route("/api/backups", get(backups))
                 .route("/api/backups/{name}/{what}", post(backup_action))
                 .route("/api/logs", get(logs))
