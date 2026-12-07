@@ -13,7 +13,7 @@
  *       --testmap <name>          after building livemods, install into testmap <name>'s hot-reload .so
  *       --test                    also run cargo test for the target crate
  *   bun tools/vps.ts deploy [--dry-run]                  deploy ONLY committed HEAD from a clean tree (refuses dirty tree & checks "Users see:")
- *   bun tools/vps.ts stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--no-client] [--pc-client]
+ *   bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
  *                                                        verify a change on a staging copy of <Map>'s save with a real headless client connected
  *   bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
  *                                                        a bench script on the Windows client under Wine on the VPS (nothing runs on the PC)
@@ -76,7 +76,7 @@ function usage(): never {
   bun tools/vps.ts cmd <program> [args...]
   bun tools/vps.ts build [livemods|arkfix|offpc|panel|modharness|dll|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
   bun tools/vps.ts deploy [--dry-run]
-  bun tools/vps.ts stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--no-client] [--pc-client]
+  bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
   bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
   bun tools/vps.ts client-sync
   bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> [args...]
@@ -507,8 +507,18 @@ function cmdDeploy(args: string[]) {
 async function cmdStage(args: string[]) {
   const noClient = args.includes("--no-client");
   const pcClient = args.includes("--pc-client");
-  const forwardArgs = args.filter((a) => a !== "--no-client" && a !== "--pc-client");
-  if (forwardArgs.length < 2) usage();
+  const ceIdx = args.indexOf("--client-extra");
+  const clientExtra = ceIdx >= 0 ? (args[ceIdx + 1] || "").split(/\s+/).filter(Boolean) : [];
+  const rest = args.filter((a, i) => a !== "--no-client" && a !== "--pc-client" && (ceIdx < 0 || (i !== ceIdx && i !== ceIdx + 1)));
+  // <kind> <artifact> pairs, then the options for `ark stage`. Several changes are staged on
+  // one copy and one client, in order, arkfix last (it restarts the server).
+  const firstOpt = rest.findIndex((a) => a.startsWith("--"));
+  const positional = firstOpt < 0 ? rest : rest.slice(0, firstOpt);
+  const forwardArgs = firstOpt < 0 ? [] : rest.slice(firstOpt);
+  if (positional.length < 2 || positional.length % 2) usage();
+  const changes: [string, string][] = [];
+  for (let i = 0; i < positional.length; i += 2) changes.push([positional[i], positional[i + 1]]);
+  changes.sort((a, b) => Number(a[0] === "arkfix") - Number(b[0] === "arkfix"));
 
   const mapIdx = forwardArgs.indexOf("--map");
   if (mapIdx < 0 || !forwardArgs[mapIdx + 1]) {
@@ -553,7 +563,7 @@ async function cmdStage(args: string[]) {
     sshExec(`mkdir -p ${WINCLIENT}/scripts && cat > ${script}`, { input: clientScript });
     console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
     // -tt: when this side goes, the remote run() is hung up and stops its own client.
-    launch = () => spawn("ssh", ["-tt", "-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName].map(shQuote).join(" ")], { stdio: ["ignore", "inherit", "inherit"] });
+    launch = () => spawn("ssh", ["-tt", "-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName, ...clientExtra].map(shQuote).join(" ")], { stdio: ["ignore", "inherit", "inherit"] });
   }
 
   let staging = true;
@@ -585,12 +595,15 @@ async function cmdStage(args: string[]) {
     })();
   }
 
-  const stageCmd = ["/srv/ark/bin/ark", "stage", ...forwardArgs, "--testmap", tmName];
-  if (!noClient && !forwardArgs.includes("--wait-client")) {
-    stageCmd.push("--wait-client");
+  let code: number | null = 0;
+  for (const [kind, artifact] of changes) {
+    const stageCmd = ["/srv/ark/bin/ark", "stage", kind, artifact, ...forwardArgs, "--testmap", tmName];
+    if (!noClient && !forwardArgs.includes("--wait-client")) stageCmd.push("--wait-client");
+    console.log(`[stage] ${kind} ${artifact} on ${tmName}`);
+    const stage = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });
+    code = await new Promise<number | null>((res) => stage.on("exit", res));
+    if (code !== 0) break;
   }
-  const stage = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });
-  const code = await new Promise<number | null>((res) => stage.on("exit", res));
   if (!noClient) stopClient();
   await held.release();
   process.exit(code ?? 1);
