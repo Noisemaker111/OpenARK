@@ -19,6 +19,84 @@ export interface Preset {
 
 export const PRESETS: Preset[] = [
   {
+    id: "pve-3x",
+    name: "3× Balanced PvE",
+    tag: "3× All · 10× Breed · Lv 150",
+    sourceLabel: "Community 3× PvE",
+    sourceUrl: "https://ark.wiki.gg/wiki/Server_configuration",
+    values: {
+      [GUS + "DifficultyOffset"]: "1.0",
+      [GUS + "OverrideOfficialDifficulty"]: "5.0",
+      [GUS + "serverPVE"]: "True",
+      [GUS + "XPMultiplier"]: "3.0",
+      [GUS + "HarvestAmountMultiplier"]: "3.0",
+      [GUS + "HarvestHealthMultiplier"]: "1.0",
+      [GUS + "ItemStackSizeMultiplier"]: "3.0",
+      [GUS + "TamingSpeedMultiplier"]: "3.0",
+      [GUS + "AllowFlyerCarryPvE"]: "True",
+      [GUS + "AlwaysAllowStructurePickup"]: "True",
+      [GUS + "ShowFloatingDamageText"]: "True",
+      [GUS + "ShowMapPlayerLocation"]: "True",
+      [GUS + "ServerCrosshair"]: "True",
+      [GM + "GlobalSpoilingTimeMultiplier"]: "2.0",
+      [GUS + "DayTimeSpeedScale"]: "0.8",
+      [GUS + "NightTimeSpeedScale"]: "1.5",
+      [GUS + "AllowAnyoneBabyImprintCuddle"]: "True",
+      [GUS + "DisableStructureDecayPvE"]: "True",
+      [GUS + "DisableDinoDecayPvE"]: "True",
+      [GM + "bUseSingleplayerSettings"]: "False",
+      [GM + "bAllowUnlimitedRespecs"]: "True",
+      [GM + "EggHatchSpeedMultiplier"]: "10.0",
+      [GM + "BabyMatureSpeedMultiplier"]: "10.0",
+      [GM + "BabyCuddleIntervalMultiplier"]: "0.1",
+      [GM + "BabyImprintAmountMultiplier"]: "1.5",
+      [GM + "MatingIntervalMultiplier"]: "0.2",
+      [GM + "MatingSpeedMultiplier"]: "3.0",
+      [GM + "CropGrowthSpeedMultiplier"]: "3.0",
+      [GM + "SupplyCrateLootQualityMultiplier"]: "1.5",
+      [GM + "PerLevelStatsMultiplier_Player[7]"]: "2.0",
+      [GM + "PerLevelStatsMultiplier_DinoTamed[7]"]: "1.5",
+    },
+  },
+  {
+    id: "pve-3x-vanilla",
+    name: "3× Vanilla+ PvE",
+    tag: "2× XP · 3× Gather/Tame · 5× Breed",
+    sourceLabel: "ARK Wiki: Config",
+    sourceUrl: "https://ark.wiki.gg/wiki/Server_configuration",
+    values: {
+      [GUS + "DifficultyOffset"]: "1.0",
+      [GUS + "OverrideOfficialDifficulty"]: "5.0",
+      [GUS + "serverPVE"]: "True",
+      [GUS + "XPMultiplier"]: "2.0",
+      [GUS + "HarvestAmountMultiplier"]: "3.0",
+      [GUS + "HarvestHealthMultiplier"]: "1.0",
+      [GUS + "ItemStackSizeMultiplier"]: "2.0",
+      [GUS + "TamingSpeedMultiplier"]: "3.0",
+      [GUS + "AllowFlyerCarryPvE"]: "True",
+      [GUS + "AlwaysAllowStructurePickup"]: "True",
+      [GUS + "ShowFloatingDamageText"]: "True",
+      [GUS + "ShowMapPlayerLocation"]: "True",
+      [GUS + "ServerCrosshair"]: "True",
+      [GM + "GlobalSpoilingTimeMultiplier"]: "1.5",
+      [GUS + "AllowAnyoneBabyImprintCuddle"]: "True",
+      [GUS + "DisableStructureDecayPvE"]: "True",
+      [GUS + "DisableDinoDecayPvE"]: "True",
+      [GM + "bUseSingleplayerSettings"]: "False",
+      [GM + "bAllowUnlimitedRespecs"]: "True",
+      [GM + "EggHatchSpeedMultiplier"]: "5.0",
+      [GM + "BabyMatureSpeedMultiplier"]: "5.0",
+      [GM + "BabyCuddleIntervalMultiplier"]: "0.2",
+      [GM + "BabyImprintAmountMultiplier"]: "1.0",
+      [GM + "MatingIntervalMultiplier"]: "0.25",
+      [GM + "MatingSpeedMultiplier"]: "2.0",
+      [GM + "CropGrowthSpeedMultiplier"]: "2.0",
+      [GM + "SupplyCrateLootQualityMultiplier"]: "1.2",
+      [GM + "PerLevelStatsMultiplier_Player[7]"]: "1.5",
+      [GM + "PerLevelStatsMultiplier_DinoTamed[7]"]: "1.25",
+    },
+  },
+  {
     id: "duo-syntac",
     name: "Duo & Friends (Syntac)",
     tag: "2–4 PvE · Lv 150",
@@ -68,9 +146,9 @@ export const PRESETS: Preset[] = [
       [GUS + "OverrideOfficialDifficulty"]: "6.0",
       [GUS + "serverPVE"]: "True",
       [GUS + "XPMultiplier"]: "3.0",
-      [GUS + "HarvestAmountMultiplier"]: "4.0",
-      [GUS + "HarvestHealthMultiplier"]: "1.5",
-      [GUS + "TamingSpeedMultiplier"]: "8.0",
+      [GUS + "HarvestAmountMultiplier"]: "3.0",
+      [GUS + "HarvestHealthMultiplier"]: "1.0",
+      [GUS + "TamingSpeedMultiplier"]: "5.0",
       [GUS + "AllowFlyerCarryPvE"]: "True",
       [GUS + "AlwaysAllowStructurePickup"]: "True",
       [GUS + "ShowFloatingDamageText"]: "True",
@@ -174,7 +252,7 @@ export const PRESETS: Preset[] = [
       [GUS + "serverPVE"]: "True",
       [GUS + "XPMultiplier"]: "4.0",
       [GUS + "HarvestAmountMultiplier"]: "5.0",
-      [GUS + "HarvestHealthMultiplier"]: "1.5",
+      [GUS + "HarvestHealthMultiplier"]: "1.0",
       [GUS + "UseOptimizedHarvestingHealth"]: "True",
       [GUS + "TamingSpeedMultiplier"]: "10.0",
       [GUS + "AllowFlyerCarryPvE"]: "True",
@@ -212,9 +290,9 @@ export const PRESETS: Preset[] = [
       [GUS + "OverrideOfficialDifficulty"]: "5.0",
       [GUS + "serverPVE"]: "True",
       [GUS + "XPMultiplier"]: "3.0",
-      [GUS + "HarvestAmountMultiplier"]: "4.0",
-      [GUS + "HarvestHealthMultiplier"]: "1.5",
-      [GUS + "TamingSpeedMultiplier"]: "8.0",
+      [GUS + "HarvestAmountMultiplier"]: "3.0",
+      [GUS + "HarvestHealthMultiplier"]: "1.0",
+      [GUS + "TamingSpeedMultiplier"]: "5.0",
       [GUS + "AllowFlyerCarryPvE"]: "True",
       [GUS + "AlwaysAllowStructurePickup"]: "True",
       [GUS + "AllowCaveBuildingPvE"]: "False",
@@ -314,7 +392,7 @@ export const PRESETS: Preset[] = [
       [GUS + "serverPVE"]: "False",
       [GUS + "XPMultiplier"]: "5.0",
       [GUS + "HarvestAmountMultiplier"]: "5.0",
-      [GUS + "HarvestHealthMultiplier"]: "1.5",
+      [GUS + "HarvestHealthMultiplier"]: "1.0",
       [GUS + "UseOptimizedHarvestingHealth"]: "True",
       [GUS + "TamingSpeedMultiplier"]: "10.0",
       [GUS + "AlwaysAllowStructurePickup"]: "True",
@@ -745,27 +823,28 @@ export function levelCost(r: Rates, level: Milestone) {
 
 const byName = (n: string) => CREATURES.find((c) => c.name === n)!;
 
-/** Base hand-gather yield at 1×, with node-hit counts matching the in-game outcomes. */
-const BERRY_BUSH = 3;
+/** Base yields at 1× official ASE (derived from StoneHarvestComponent_LowHealth, MetalHarvestComponent_Rich & SeedHarvestComponent). */
+const BERRY_BUSH = 4;
 export function harvestYields(r: Rates) {
-  const rockHits = Math.max(1, Math.round(5 * r.harvestHealth));
-  const ankyHits = Math.max(1, Math.round(3 * r.harvestHealth));
-  const pickHits = Math.max(1, Math.round(8 * r.harvestHealth));
+  const rockHits = Math.max(1, Math.round(6 * r.harvestHealth));
+  const pickHits = Math.max(1, Math.round(14 * r.harvestHealth));
+  const ankyHits = Math.max(1, Math.round(4 * r.harvestHealth));
+  const nodeScale = r.harvest * r.harvestHealth;
   return {
     rockHits,
     pickHits,
     ankyHits,
     berries: Math.round(BERRY_BUSH * r.harvest),
-    stone: Math.round(2 * r.harvest * rockHits),
-    flint: Math.round(5 * r.harvest * rockHits),
-    ankyMetal: Math.round(38 * r.harvest * ankyHits),
-    pickMetal: Math.round(7.5 * r.harvest * pickHits),
+    stone: Math.round(4 * nodeScale),
+    flint: Math.round(11 * nodeScale),
+    pickMetal: Math.round(150 * nodeScale),
+    ankyMetal: Math.round(240 * nodeScale),
   };
 }
 
 /** Gameplay results the preset rows show next to the multipliers, so a row says what you actually get. */
 export const DERIVED: Record<string, { label?: (r: Rates) => string; value: (r: Rates) => number; fmt: (v: number) => string; what: string }> = {
-  "=berries": { value: (r) => harvestYields(r).berries, fmt: (v) => v.toLocaleString(), what: "Berries from one bush by hand (about 3 at 1×)" },
+  "=berries": { value: (r) => harvestYields(r).berries, fmt: (v) => v.toLocaleString(), what: "Berries from one bush by hand (about 4 at 1×)" },
   "=stoneRock": { value: (r) => harvestYields(r).stone, fmt: (v) => v.toLocaleString(), what: "Stone from one river rock with a stone pick" },
   "=flintRock": { value: (r) => harvestYields(r).flint, fmt: (v) => v.toLocaleString(), what: "Flint from one river rock with a stone pick" },
   "=ankyMetal": { value: (r) => harvestYields(r).ankyMetal, fmt: (v) => v.toLocaleString(), what: "Raw metal from one rich node with an Ankylosaurus at 300% melee" },
