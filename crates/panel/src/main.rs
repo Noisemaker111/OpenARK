@@ -1497,19 +1497,222 @@ fn serve_asset_file(dir: &std::path::Path, file: &str) -> Response {
     }
 }
 
+fn load_client_players(c: &Config) -> Vec<Value> {
+    let mut by_key: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+    // 1. Persisted client loader status reports (`POST /api/client/status`).
+    if let Ok(rd) = std::fs::read_dir(c.client_status_dir()) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let Ok(raw) = std::fs::read_to_string(&p) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(&raw) else { continue };
+            let machine = v["machine"].as_str().unwrap_or("").trim().to_string();
+            let player = v["player"].as_str().unwrap_or("").trim().to_string();
+            let key = if !player.is_empty() {
+                player.to_ascii_lowercase()
+            } else if !machine.is_empty() {
+                machine.to_ascii_lowercase()
+            } else {
+                continue;
+            };
+            by_key.insert(key, v);
+        }
+    }
+    // 2. Live connected players' reported payload versions from `live-mods.json`.
+    for m in c.cluster_maps() {
+        let Ok(raw) = std::fs::read_to_string(c.map_dir(&m.map).join("live-mods.json")) else { continue };
+        let Ok(v) = serde_json::from_str::<Value>(&raw) else { continue };
+        for pl in v["players"].as_array().into_iter().flatten() {
+            let name = pl["name"].as_str().unwrap_or("").trim();
+            if name.is_empty() {
+                continue;
+            }
+            let pv = pl["payload_version"].as_u64();
+            let key = name.to_ascii_lowercase();
+            let entry = by_key.entry(key).or_insert_with(|| {
+                json!({
+                    "player": name,
+                    "machine": "",
+                    "loader_version": 1,
+                    "payload_version": pv.unwrap_or(0),
+                    "event": "online",
+                    "detail": "",
+                    "updated_at": stamp(),
+                })
+            });
+            if let Some(obj) = entry.as_object_mut() {
+                obj.insert("player".into(), Value::String(name.to_string()));
+                obj.insert("online_map".into(), Value::String(m.title.clone()));
+                if let Some(ver) = pv {
+                    obj.insert("payload_version".into(), Value::Number(ver.into()));
+                }
+            }
+        }
+    }
+    let mut out: Vec<Value> = by_key.into_values().collect();
+    out.sort_by(|a, b| {
+        let oa = a.get("online_map").is_some();
+        let ob = b.get("online_map").is_some();
+        ob.cmp(&oa).then_with(|| {
+            b["updated_at"]
+                .as_str()
+                .unwrap_or("")
+                .cmp(a["updated_at"].as_str().unwrap_or(""))
+        })
+    });
+    out
+}
+
+fn store_client_status(dir: &std::path::Path, body: &[u8]) -> Result<String, (StatusCode, &'static str)> {
+    if body.len() > 16 * 1024 {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "status exceeds 16 KB limit"));
+    }
+    let mut v: Value = serde_json::from_slice(body).map_err(|_| (StatusCode::BAD_REQUEST, "invalid JSON status"))?;
+    let Some(obj) = v.as_object_mut() else {
+        return Err((StatusCode::BAD_REQUEST, "status must be a JSON object"));
+    };
+    let machine = obj
+        .get("machine")
+        .and_then(|s| s.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let slug: String = machine
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '-' | '_'))
+        .take(32)
+        .collect();
+    if slug.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "invalid machine name"));
+    }
+    // Preserve last known player name if this update (e.g. early boot) omitted it.
+    let dst = dir.join(format!("{slug}.json"));
+    if obj.get("player").and_then(|s| s.as_str()).unwrap_or("").trim().is_empty() {
+        if let Ok(prev) = std::fs::read_to_string(&dst).and_then(|s| serde_json::from_str::<Value>(&s).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))) {
+            if let Some(p) = prev.get("player").and_then(|s| s.as_str()).filter(|s| !s.is_empty()) {
+                obj.insert("player".into(), Value::String(p.to_string()));
+            }
+        }
+    }
+    obj.insert("updated_at".into(), Value::String(stamp()));
+    let ev = obj.get("event").and_then(|s| s.as_str()).unwrap_or("").to_string();
+    std::fs::create_dir_all(dir).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "could not create status dir"))?;
+    let tmp = dir.join(format!("{slug}.json.tmp"));
+    let bytes = serde_json::to_vec(&v).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "serialize failed"))?;
+    std::fs::write(&tmp, &bytes).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "write failed"))?;
+    let _ = std::fs::rename(&tmp, &dst);
+
+    // Log rollbacks & signature refusals to an append-only audit log for visibility.
+    if matches!(ev.as_str(), "rollback" | "refused" | "hotswap") {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("events.jsonl")) {
+            let _ = f.write_all(&bytes);
+            let _ = f.write_all(b"\n");
+        }
+    }
+    Ok(slug)
+}
+
+async fn client_payload_latest(State(app): State<Shared>) -> Response {
+    let path = app.cfg().client_payload_latest();
+    match std::fs::read(&path) {
+        Ok(bytes) => (
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => err(StatusCode::NOT_FOUND, "no signed client payload published yet"),
+    }
+}
+
+async fn client_payload_manifest(State(app): State<Shared>, UrlPath(ver): UrlPath<String>) -> Response {
+    if ver.is_empty() || ver.len() > 12 || !ver.bytes().all(|b| b.is_ascii_digit()) {
+        return err(StatusCode::BAD_REQUEST, "invalid payload version");
+    }
+    let path = app.cfg().client_payloads_dir().join(format!("v{ver}.json"));
+    match std::fs::read(&path) {
+        Ok(bytes) => (
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => err(StatusCode::NOT_FOUND, "payload manifest not found"),
+    }
+}
+
+async fn client_payload_dll(State(app): State<Shared>, UrlPath(ver): UrlPath<String>) -> Response {
+    if ver.is_empty() || ver.len() > 12 || !ver.bytes().all(|b| b.is_ascii_digit()) {
+        return err(StatusCode::BAD_REQUEST, "invalid payload version");
+    }
+    let path = app.cfg().client_payloads_dir().join(format!("v{ver}.dll"));
+    match std::fs::read(&path) {
+        Ok(bytes) => (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => err(StatusCode::NOT_FOUND, "payload DLL not found"),
+    }
+}
+
+async fn upload_client_status(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) -> Response {
+    let c = app.cfg();
+    let got = h.get("x-ark-report-token").and_then(|v| v.to_str().ok()).map(str::trim).unwrap_or("");
+    if got != pack::telemetry_token(&c) {
+        return err(StatusCode::UNAUTHORIZED, "invalid report token");
+    }
+    match store_client_status(&c.client_status_dir(), &body) {
+        Ok(machine) => Json(json!({ "ok": true, "machine": machine })).into_response(),
+        Err((code, msg)) => err(code, msg),
+    }
+}
+
 async fn client_info(State(app): State<Shared>, h: HeaderMap) -> Response {
     if let Err(r) = app.session(&h, false) {
         return r;
     }
-    let path = app.cfg().client_dll();
+    let c = app.cfg();
+    let path = c.client_dll();
+    let loader_version = std::fs::read_to_string(c.client_loader_meta())
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v["version"].as_u64())
+        .unwrap_or(1);
+    let payload = std::fs::read_to_string(c.client_payload_latest())
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .map(|v| {
+            json!({
+                "version": v["version"].as_u64().unwrap_or(0),
+                "sha256": v["sha256"].as_str().unwrap_or(""),
+                "size_mb": (v["size"].as_u64().unwrap_or(0) as f64) / 1048576.0,
+                "built_at": v["built_at"].as_u64().unwrap_or(0),
+                "note": v["note"].as_str().unwrap_or(""),
+            })
+        });
+    let players = load_client_players(&c);
     match std::fs::read(&path) {
         Ok(bytes) => Json(json!({
             "available": true,
+            "loader_version": loader_version,
             "size_mb": (bytes.len() as f64) / 1048576.0,
             "sha256": util::hex(&util::sha256(&bytes)),
+            "payload": payload,
+            "players": players,
         }))
         .into_response(),
-        Err(_) => Json(json!({ "available": false })).into_response(),
+        Err(_) => Json(json!({ "available": false, "payload": payload, "players": players })).into_response(),
     }
 }
 
@@ -2631,6 +2834,10 @@ async fn main() {
                 .route("/api/client/dll", get(client_dll))
                 .route("/api/client/pack.zip", get(client_pack_zip))
                 .route("/api/client/jonspatch.zip", get(client_pack_zip))
+                .route("/api/client/payload/latest", get(client_payload_latest))
+                .route("/api/client/payload/v/{ver}/manifest", get(client_payload_manifest))
+                .route("/api/client/payload/v/{ver}/dll", get(client_payload_dll))
+                .route("/api/client/status", post(upload_client_status))
                 .route("/api/client-report", post(upload_client_report))
                 .route("/api/client-timeline", post(upload_client_timeline))
                 .route("/api/analytics", get(analytics_view))
@@ -2663,9 +2870,15 @@ async fn main() {
                 .with_state(app);
             let l = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("{listen}: {e}"));
             println!("ark panel on http://{listen}");
+            #[cfg(unix)]
             let shutdown = async {
                 let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
                 term.recv().await;
+                server::jobs_finished().await;
+            };
+            #[cfg(not(unix))]
+            let shutdown = async {
+                let _ = tokio::signal::ctrl_c().await;
                 server::jobs_finished().await;
             };
             axum::serve(l, routes).with_graceful_shutdown(shutdown).await.unwrap();

@@ -1,9 +1,8 @@
 //! Shared UE4 FFI types, vtable/code patching primitives, and secret redaction.
 
-use std::ffi::c_void;
 use std::sync::OnceLock;
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
-use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualProtect};
+use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 /// Demangled public symbol name for an RVA in the current exe's PDB.
@@ -63,20 +62,20 @@ pub unsafe fn patch_bytes(dst: *mut u8, bytes: &[u8]) -> bool {
 }
 
 /// Replaces every vtable entry equal to `original` in `UShooterEngine` / `UGameEngine`
-/// with `replacement`, finding slots by address so client and server builds both work.
-pub fn patch_engine_vtables(at: &dyn Fn(&str) -> Option<usize>, original: usize, replacement: usize) -> usize {
+/// with `replacement`, routed through the loader's hook registry so hot-swaps swap the
+/// indirect stub target atomically.
+pub fn patch_engine_vtables(
+    at: &dyn Fn(&str) -> Option<usize>,
+    original: usize,
+    replacement: usize,
+    orig_slot: &std::sync::atomic::AtomicUsize,
+) -> usize {
     let mut patched = 0;
     for vt in ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"]
         .into_iter()
         .filter_map(at)
     {
-        let Some(i) = (0..512).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == original) else {
-            continue;
-        };
-        let entry = (vt + i * 8) as *mut usize;
-        let mut old = 0u32;
-        if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
-            unsafe { *entry = replacement };
+        if unsafe { crate::host::hook_vtable(vt, 512, original, replacement, orig_slot) }.is_ok() {
             patched += 1;
         }
     }

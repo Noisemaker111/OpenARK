@@ -237,27 +237,56 @@ export function ClusterView({
         </div>
 
         {showPack && clientInfo?.available && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs">
-            <div className="min-w-0 space-y-1">
-              <p className="text-fg-2">
-                JonsPatch (<span className="font-mono">d3d11.dll</span>, {clientInfo.size_mb?.toFixed(1)} MB): faster FPS, auto-installs mods,
-                no game files changed, launches without BattlEye. Run <span className="font-mono">Uninstall-JonsPatch.bat</span> to remove it.
-              </p>
-              {clientInfo.sha256 && <p className="truncate font-mono text-[11px] text-subtle">SHA-256 {clientInfo.sha256}</p>}
-              <label className="inline-flex cursor-pointer items-center gap-2 pt-1 text-fg-2">
-                <Switch checked={hasPack} onChange={toggleHasPack} label="JonsPatch installed on this PC" />
-                <span>JonsPatch installed on this PC (use 1-click Join)</span>
-              </label>
+          <div className="space-y-2.5 border-t border-line px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <p className="text-fg-2">
+                  One-time loader (<span className="font-mono">d3d11.dll</span> v{clientInfo.loader_version ?? 1},{" "}
+                  {clientInfo.size_mb?.toFixed(2)} MB): install once and never again. Signed updates
+                  {clientInfo.payload ? ` (current payload v${clientInfo.payload.version}${clientInfo.payload.note ? ` — ${clientInfo.payload.note}` : ""})` : ""}{" "}
+                  hot-load automatically over HTTPS when you launch or join.
+                </p>
+                {clientInfo.sha256 && <p className="truncate font-mono text-[11px] text-subtle">Loader SHA-256 {clientInfo.sha256}</p>}
+                <label className="inline-flex cursor-pointer items-center gap-2 pt-1 text-fg-2">
+                  <Switch checked={hasPack} onChange={toggleHasPack} label="JonsPatch installed on this PC" />
+                  <span>JonsPatch loader installed on this PC (use 1-click Join)</span>
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <LinkButton variant="primary" href="/api/client/jonspatch.zip" onClick={() => toggleHasPack(true)}>
+                  <Download className="h-3.5 w-3.5" />
+                  Download Loader (JonsPatch.zip)
+                </LinkButton>
+                <LinkButton variant="ghost" href="/api/client/dll" onClick={() => toggleHasPack(true)}>
+                  d3d11.dll only
+                </LinkButton>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <LinkButton variant="primary" href="/api/client/jonspatch.zip" onClick={() => toggleHasPack(true)}>
-                <Download className="h-3.5 w-3.5" />
-                Download JonsPatch.zip
-              </LinkButton>
-              <LinkButton variant="ghost" href="/api/client/dll" onClick={() => toggleHasPack(true)}>
-                DLL only
-              </LinkButton>
-            </div>
+            {clientInfo.players && clientInfo.players.length > 0 && (
+              <div className="border-t border-line pt-2 space-y-1">
+                <div className="text-[11px] font-medium text-subtle">Player payload versions</div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-fg-2">
+                  {clientInfo.players.map((p) => {
+                    const who = p.player || p.machine || "Unknown";
+                    const cur = clientInfo.payload?.version ?? 0;
+                    const state =
+                      p.event === "rollback"
+                        ? "rolled back"
+                        : p.event === "refused"
+                          ? "refused tampered"
+                          : cur > 0 && p.payload_version >= cur
+                            ? "current"
+                            : "behind";
+                    return (
+                      <span key={`${p.player}-${p.machine}`} className="font-mono">
+                        {who}: v{p.payload_version} ({state}
+                        {p.online_map ? `, on ${p.online_map}` : ""})
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

@@ -150,6 +150,8 @@ pub struct Server {
     pub game: SocketAddrV4,
     pub mods: Vec<u64>,
     pub owning_id: Option<u64>,
+    /// Payload version advertised by our server in A2S_RULES (`ARKPAYLOAD_i`), if any.
+    pub wanted_payload: Option<u64>,
 }
 
 type Slot = Arc<Mutex<Lookup>>;
@@ -243,7 +245,7 @@ fn query(addr: &str, qport: u16) -> Lookup {
         return Lookup::Unreachable;
     };
     let q = SocketAddrV4::new(*game.ip(), qport);
-    let (info, mods) = ask(q);
+    let (info, rules) = ask(q);
     // No A2S_INFO or no Steam ID yet (e.g. a server right after handover): retry instead of
     // opening with a missing/stale login ticket that the server refuses.
     let Some(info) = info.filter(|i| i.owning_id.is_some()) else {
@@ -264,12 +266,19 @@ fn query(addr: &str, qport: u16) -> Lookup {
         resolved
     };
     // Rules lost but the server answered: its mods from the last answer, if any.
-    let mods = mods.or_else(|| last_good(addr, qport).map(|s| s.mods)).unwrap_or_else(|| {
-        crate::log(&format!("modsync: {q} sent no rules; joining without a mod check"));
-        vec![]
-    });
+    let (mods, wanted_payload) = match rules {
+        Some(r) => (r.mods, r.wanted_payload),
+        None => {
+            let prev = last_good(addr, qport);
+            let m = prev.as_ref().map(|s| s.mods.clone()).unwrap_or_else(|| {
+                crate::log(&format!("modsync: {q} sent no rules; joining without a mod check"));
+                vec![]
+            });
+            (m, prev.and_then(|s| s.wanted_payload))
+        }
+    };
     let owning_id = info.owning_id;
-    Lookup::Ready(Server { resolved, game, mods, owning_id })
+    Lookup::Ready(Server { resolved, game, mods, owning_id, wanted_payload })
 }
 
 /// `addr` with its host name replaced by the IPv4 address, query options kept.
@@ -348,13 +357,13 @@ pub fn parse_a2s_info(reply: &[u8]) -> Option<A2sInfo> {
 /// socket and resent every `RESEND` until both answer or `GIVE_UP`. UDP replies get dropped
 /// while the server list floods the network; one socket keeps one route open, and asking
 /// both at once costs one round trip instead of two in a row.
-fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<Vec<u64>>) {
+fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<A2sRules>) {
     let t0 = Instant::now();
     let Ok(sock) = UdpSocket::bind("0.0.0.0:0") else { return (None, None) };
     let mut info_req: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF, 0x54];
     info_req.extend_from_slice(b"Source Engine Query\0");
     let mut rules_req = [0xFF, 0xFF, 0xFF, 0xFF, b'V', 0xFF, 0xFF, 0xFF, 0xFF];
-    let (mut info, mut rules, mut sends) = (None::<A2sInfo>, None, 0);
+    let (mut info, mut rules, mut sends) = (None::<A2sInfo>, None::<A2sRules>, 0);
     let mut buf = [0u8; 8192];
     let info_ready = |i: &Option<A2sInfo>| i.as_ref().is_some_and(|x| x.owning_id.is_some());
     while (!info_ready(&info) || rules.is_none()) && t0.elapsed() < GIVE_UP {
@@ -389,7 +398,7 @@ fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<Vec<u64>>) {
                     }
                 }
                 b'I' => info = parse_a2s_info(&buf[..n]),
-                b'E' => rules = Some(parse_rules(&buf[..n])),
+                b'E' => rules = Some(parse_rules_ext(&buf[..n])),
                 _ => {}
             }
         }
@@ -409,24 +418,49 @@ fn ask(q: SocketAddrV4) -> (Option<A2sInfo>, Option<Vec<u64>>) {
 const RESEND: Duration = Duration::from_millis(300);
 const GIVE_UP: Duration = Duration::from_secs(5);
 
-/// The mod ids in an A2S_RULES reply, in load order (`MOD0_s` first).
-pub fn parse_rules(reply: &[u8]) -> Vec<u64> {
-    // FF FF FF FF 'E' <u16 count> then NUL-terminated key/value pairs.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct A2sRules {
+    pub mods: Vec<u64>,
+    pub wanted_payload: Option<u64>,
+}
+
+/// Parses mod ids (in load order, `MOD0_s` first) and optional advertised client payload
+/// version (`ARKPAYLOAD_i`) from an A2S_RULES reply.
+pub fn parse_rules_ext(reply: &[u8]) -> A2sRules {
     if reply.len() < 7 || reply[4] != b'E' {
-        return vec![];
+        return A2sRules::default();
     }
     let parts: Vec<&[u8]> = reply[7..].split(|&b| b == 0).collect();
-    let mut mods: Vec<(usize, u64)> = parts
-        .chunks_exact(2)
-        .filter_map(|kv| {
-            let k = std::str::from_utf8(kv[0]).ok()?;
-            let n: usize = k.strip_prefix("MOD")?.strip_suffix("_s")?.parse().ok()?;
-            let v = std::str::from_utf8(kv[1]).ok()?;
-            Some((n, v.split(':').next()?.parse().ok()?))
-        })
-        .collect();
+    let mut mods: Vec<(usize, u64)> = Vec::new();
+    let mut wanted_payload = None;
+    for kv in parts.chunks_exact(2) {
+        let Ok(k) = std::str::from_utf8(kv[0]) else { continue };
+        let Ok(v) = std::str::from_utf8(kv[1]) else { continue };
+        if k.eq_ignore_ascii_case("ARKPAYLOAD_i") || k.eq_ignore_ascii_case("ARKPAYLOAD_s") {
+            if let Ok(ver) = v.trim().trim_start_matches('v').parse::<u64>() {
+                if ver > 0 {
+                    wanted_payload = Some(ver);
+                }
+            }
+            continue;
+        }
+        if let Some(n) = k.strip_prefix("MOD").and_then(|s| s.strip_suffix("_s")).and_then(|s| s.parse::<usize>().ok()) {
+            if let Some(id) = v.split(':').next().and_then(|s| s.parse::<u64>().ok()) {
+                mods.push((n, id));
+            }
+        }
+    }
     mods.sort();
-    mods.into_iter().map(|(_, id)| id).collect()
+    A2sRules {
+        mods: mods.into_iter().map(|(_, id)| id).collect(),
+        wanted_payload,
+    }
+}
+
+/// The mod ids in an A2S_RULES reply, in load order (`MOD0_s` first).
+#[cfg(test)]
+pub fn parse_rules(reply: &[u8]) -> Vec<u64> {
+    parse_rules_ext(reply).mods
 }
 
 fn vtable_fn(obj: *mut c_void, impls: &[usize]) -> Option<usize> {
@@ -489,13 +523,14 @@ mod tests {
         // The Island on the VPS, 2026-12-07, with one map mod, plus a second mod spliced
         // ahead of it in the reply to check ordering.
         let mut r = vec![0xFF, 0xFF, 0xFF, 0xFF, b'E', 4, 0];
-        for (k, v) in [("HASACTIVEMODS_i", "1"), ("MOD1_s", "1404697612:87CB9E1D490C5FA6D4F255B2952F8302"), ("MOD0_s", "731604991:00"), ("ModId_l", "0")] {
+        for (k, v) in [("HASACTIVEMODS_i", "1"), ("MOD1_s", "1404697612:87CB9E1D490C5FA6D4F255B2952F8302"), ("MOD0_s", "731604991:00"), ("ARKPAYLOAD_i", "2"), ("ModId_l", "0")] {
             r.extend_from_slice(k.as_bytes());
             r.push(0);
             r.extend_from_slice(v.as_bytes());
             r.push(0);
         }
         assert_eq!(super::parse_rules(&r), vec![731604991, 1404697612]);
+        assert_eq!(super::parse_rules_ext(&r).wanted_payload, Some(2));
         assert!(super::parse_rules(b"\xFF\xFF\xFF\xFFI").is_empty());
     }
 

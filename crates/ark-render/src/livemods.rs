@@ -72,23 +72,17 @@ pub fn install() {
         crate::log("livemods: symbols missing");
         return;
     };
-    let Some(slot) = (0..1200).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == run_local) else {
-        crate::log("livemods: ClientRunLocalConsoleCommand_Implementation isn't in the player controller's vtable");
-        return;
-    };
     let _ = FNS.set(Fns {
         run_local: unsafe { std::mem::transmute::<usize, RunLocal>(run_local) },
         global_command: at(SYM_GLOBAL_COMMAND).map(|a| unsafe { std::mem::transmute::<usize, ServerRpc>(a) }),
         cheat: at(SYM_CHEAT).map(|a| unsafe { std::mem::transmute::<usize, ServerRpc>(a) }),
         at: Box::new(at),
     });
-    use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
-    let entry = (vt + slot * 8) as *mut usize;
-    let mut old = 0u32;
-    if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
-        unsafe { *entry = run_local_hook as RunLocal as usize };
-        unsafe { VirtualProtect(entry as *const c_void, 8, old, &mut old) };
-        crate::log(&format!("livemods: listening for the server's live mod installs (slot {slot})"));
+    let orig_slot = std::sync::atomic::AtomicUsize::new(0);
+    if unsafe { crate::host::hook_vtable(vt, 1200, run_local, run_local_hook as RunLocal as usize, &orig_slot) }.is_ok() {
+        crate::log("livemods: listening for the server's live mod installs");
+    } else {
+        crate::log("livemods: ClientRunLocalConsoleCommand_Implementation isn't in the player controller's vtable");
     }
 }
 
@@ -137,6 +131,7 @@ fn ids(s: &str) -> Vec<u64> {
 /// `live_pc` is the current joined player controller; stale pointers from an earlier
 /// connection are dropped instead of dereferenced.
 pub fn tick(live_pc: Option<*mut c_void>) {
+    static HOTSWAP_ANNOUNCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let Some(cur_pc) = live_pc.map(|p| p as usize) else {
         INBOX.lock().unwrap().clear();
         *DOWNLOAD.lock().unwrap() = None;
@@ -145,6 +140,13 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         }
         return;
     };
+    if crate::host::is_hotswap() && !HOTSWAP_ANNOUNCED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        let my_ver = crate::host::payload_version();
+        if my_ver > 0 {
+            *SPEAKS.lock().unwrap() = cur_pc;
+            answer(cur_pc, &format!("hello v{my_ver}"));
+        }
+    }
     let inbox = std::mem::take(&mut *INBOX.lock().unwrap());
     for (pc, cmd) in inbox {
         if pc != cur_pc {
@@ -154,7 +156,27 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         match verb {
             "ping" => {
                 *SPEAKS.lock().unwrap() = pc;
-                answer(pc, "hello");
+                let my_ver = crate::host::payload_version();
+                if my_ver > 0 {
+                    answer(pc, &format!("hello v{my_ver}"));
+                } else {
+                    answer(pc, "hello");
+                }
+                if let Ok(wanted) = arg.trim().trim_start_matches('v').parse::<u64>() {
+                    if wanted > my_ver {
+                        crate::log(&format!("livemods: server wants payload v{wanted} (running v{my_ver}); requesting hot-swap"));
+                        crate::host::request_update(wanted);
+                    }
+                }
+            }
+            "payload" => {
+                if let Ok(wanted) = arg.trim().trim_start_matches('v').parse::<u64>() {
+                    let my_ver = crate::host::payload_version();
+                    if wanted > my_ver {
+                        crate::log(&format!("livemods: server advertised payload v{wanted} (running v{my_ver}); requesting hot-swap"));
+                        crate::host::request_update(wanted);
+                    }
+                }
             }
             "pinged" | "unping" => crate::pings::on_message(verb, arg),
             "get" => {

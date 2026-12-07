@@ -100,10 +100,6 @@ pub fn install() {
     }
     let a: Vec<usize> = got.into_iter().map(Option::unwrap).collect();
     let (vt, draw_hud) = (a[0], a[1]);
-    let Some(slot) = (0..1200).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == draw_hud) else {
-        crate::log("pings: AShooterHUD::DrawHUD isn't in its vtable");
-        return;
-    };
     let _ = FNS.set(unsafe {
         Fns {
             draw_hud: std::mem::transmute(draw_hud),
@@ -116,13 +112,11 @@ pub fn install() {
             is_a: std::mem::transmute(a[8]),
         }
     });
-    use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
-    let entry = (vt + slot * 8) as *mut usize;
-    let mut old = 0u32;
-    if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
-        unsafe { *entry = draw_hud_hook as unsafe extern "system" fn(*mut c_void) as usize };
-        unsafe { VirtualProtect(entry as *const c_void, 8, old, &mut old) };
-        crate::log(&format!("pings: drawing pings after AShooterHUD::DrawHUD (slot {slot})"));
+    let orig_slot = std::sync::atomic::AtomicUsize::new(0);
+    if unsafe { crate::host::hook_vtable(vt, 1200, draw_hud, draw_hud_hook as unsafe extern "system" fn(*mut c_void) as usize, &orig_slot) }.is_ok() {
+        crate::log("pings: drawing pings after AShooterHUD::DrawHUD");
+    } else {
+        crate::log("pings: AShooterHUD::DrawHUD isn't in its vtable");
     }
 }
 

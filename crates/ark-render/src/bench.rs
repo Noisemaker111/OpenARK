@@ -14,7 +14,7 @@
 use crate::bench_script::{self, Step};
 use crate::game::slot;
 use crate::sampler::{Counts, Sampler};
-use crate::ue::{FString, function_name, patch_engine_vtables, read_fstring, redact_secrets};
+use crate::ue::{FString, function_name, read_fstring, redact_secrets};
 use crate::Exe;
 use arkrcon as rcon;
 use core::ffi::c_void;
@@ -1671,26 +1671,26 @@ pub fn install() {
         say("symbols missing");
         return;
     };
-    if patch_engine_vtables(&at, tick, engine_tick as Tick as usize) == 0 {
+    let vts: Vec<usize> = ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"]
+        .into_iter()
+        .filter_map(at)
+        .collect();
+    let tick_orig_slot = std::sync::atomic::AtomicUsize::new(0);
+    if unsafe { crate::host::register_engine_tick(&vts, tick, engine_tick, &tick_orig_slot) }.is_err() {
         say("no engine vtable holds UGameEngine::Tick");
         return;
     }
     if exe == Exe::Client {
-        use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
         if let (Some(vt), Some(orig_tok), Some(b2h)) = (
             at("??_7FOnlineSessionSteam@@6B@"),
             at("?GetSessionConnectionToken@FOnlineSessionSteam@@UEAA?AVFString@@AEBVFUniqueNetId@@@Z"),
             at("?BytesToHex@@YA?AVFString@@PEBEH@Z"),
         ) {
-            if let Some(slot_i) = (0..256).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == orig_tok) {
-                let entry = (vt + slot_i * 8) as *mut usize;
-                let mut old = 0u32;
-                ORIG_GET_SESSION_TOKEN.get_or_init(|| unsafe { std::mem::transmute::<usize, GetSessionTokenFn>(orig_tok) });
-                BYTES_TO_HEX.get_or_init(|| unsafe { std::mem::transmute::<usize, BytesToHexFn>(b2h) });
-                if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
-                    unsafe { *entry = get_session_token_hook as GetSessionTokenFn as usize };
-                    crate::log(&format!("autojoin: hooked FOnlineSessionSteam::GetSessionConnectionToken (slot {slot_i})"));
-                }
+            ORIG_GET_SESSION_TOKEN.get_or_init(|| unsafe { std::mem::transmute::<usize, GetSessionTokenFn>(orig_tok) });
+            BYTES_TO_HEX.get_or_init(|| unsafe { std::mem::transmute::<usize, BytesToHexFn>(b2h) });
+            let slot = std::sync::atomic::AtomicUsize::new(0);
+            if unsafe { crate::host::hook_vtable(vt, 256, orig_tok, get_session_token_hook as GetSessionTokenFn as usize, &slot) }.is_ok() {
+                crate::log("autojoin: hooked FOnlineSessionSteam::GetSessionConnectionToken");
             }
         }
         if let (Some(vt), Some(get_size)) = (
@@ -1698,13 +1698,13 @@ pub fn install() {
             at("?GetCallbackSizeBytes@?$CCallback@VFOnlineAsyncTaskManagerSteam@@UGameServerChangeRequested_t@@$0A@@@MEAAHXZ"),
         ) {
             if unsafe { *((vt + 2 * 8) as *const usize) } == get_size {
-                let mut old = 0u32;
-                if unsafe { VirtualProtect(vt as *const c_void, 16, PAGE_READWRITE, &mut old) } != 0 {
-                    let hook = on_game_server_change_requested as SteamCallbackRunFn as usize;
-                    unsafe {
-                        *(vt as *mut usize) = hook;
-                        *((vt + 8) as *mut usize) = hook;
-                    }
+                let hook = on_game_server_change_requested as SteamCallbackRunFn as usize;
+                let s0 = std::sync::atomic::AtomicUsize::new(0);
+                let s1 = std::sync::atomic::AtomicUsize::new(0);
+                if unsafe {
+                    crate::host::hook_vtable_slot(vt, 0, hook, &s0).is_ok()
+                        && crate::host::hook_vtable_slot(vt, 1, hook, &s1).is_ok()
+                } {
                     crate::log("steamjoin: hooked CCallback<GameServerChangeRequested_t>::Run (slots 0, 1)");
                 }
             }
@@ -1714,16 +1714,10 @@ pub fn install() {
                 at("??_7FOnlineAsyncEventSteamInviteAccepted@@6B@"),
                 at("?Finalize@FOnlineAsyncEventSteamInviteAccepted@@UEAAXXZ"),
             ) {
-                if let Some(slot_i) = (0..16).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == orig_fin) {
-                    let entry = (vt + slot_i * 8) as *mut usize;
-                    let mut old = 0u32;
-                    ORIG_INVITE_FINALIZE.get_or_init(|| unsafe { std::mem::transmute::<usize, InviteFinalizeFn>(orig_fin) });
-                    if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
-                        unsafe { *entry = invite_finalize_hook as InviteFinalizeFn as usize };
-                        crate::log(&format!(
-                            "steamjoin: hooked FOnlineAsyncEventSteamInviteAccepted::Finalize (slot {slot_i}) for +connect"
-                        ));
-                    }
+                ORIG_INVITE_FINALIZE.get_or_init(|| unsafe { std::mem::transmute::<usize, InviteFinalizeFn>(orig_fin) });
+                let slot = std::sync::atomic::AtomicUsize::new(0);
+                if unsafe { crate::host::hook_vtable(vt, 16, orig_fin, invite_finalize_hook as InviteFinalizeFn as usize, &slot) }.is_ok() {
+                    crate::log("steamjoin: hooked FOnlineAsyncEventSteamInviteAccepted::Finalize for +connect");
                 }
             }
         }
@@ -1790,7 +1784,22 @@ pub fn install() {
     } else {
         say(&format!("{:?}, {} steps from {}, engine tick hooked", exe, steps.len(), path.display()));
     }
+    // Restore any in-flight join carried over across a mid-game payload hot-swap.
+    if crate::host::is_hotswap() {
+        if let Some(line) = crate::host::take_carryover_join() {
+            crate::log("arkjoin: restored in-flight join after payload hot-swap");
+            *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(line);
+            IPC_JOIN_PENDING.store(true, Release);
+        }
+    }
     if !steps.is_empty() || is_bench_mode() {
+        // On a mid-game hot-swap in serve mode, resume straight at `Step::Serve` so we
+        // don't replay initial menu/browser steps while completing a carried-over join.
+        let initial_next = if crate::host::is_hotswap() {
+            steps.iter().position(|s| matches!(s, Step::Serve)).unwrap_or(0)
+        } else {
+            0
+        };
         // DllMain runs on the main thread (we are a static import), which becomes the
         // game thread. The watch thread starts now so a start-up that never reaches the
         // first tick still reports where it is; it only runs once the loader lock is free.
@@ -1799,7 +1808,7 @@ pub fn install() {
         *RUN.lock().unwrap() = Some(Run {
             auto_join,
             steps,
-            next: 0,
+            next: initial_next,
             since: Instant::now(),
             recording: None,
             waiting_logged: false,
@@ -1859,6 +1868,7 @@ fn accept_ipc_join_line(trimmed: &str, source: &str) {
     if addr.is_empty() {
         return;
     }
+    JOIN_PAYLOAD_EPOCH.fetch_add(1, Release);
     crate::log(&format!(
         "arkjoin: received {source} join -> {addr} (qport {qport}, pw={pw_len} chars)"
     ));
@@ -1887,6 +1897,60 @@ fn accept_ipc_join_line(trimmed: &str, source: &str) {
     }
     *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(trimmed.to_string());
     IPC_JOIN_PENDING.store(true, Release);
+}
+
+/// Saves any in-flight join target into loader RAM before a between-frames hot-swap so
+/// the newly activated payload completes the join seamlessly.
+pub(crate) fn on_deactivate() {
+    if let Ok(mut g) = PENDING_JOIN.lock() {
+        if let Some(line) = g.take() {
+            crate::host::set_carryover_join(&line);
+        }
+    }
+    IPC_JOIN_PENDING.store(false, Release);
+}
+
+static JOIN_PAYLOAD_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// Checks if the server we are about to join wants a newer signed payload (either via
+/// A2S_RULES `ARKPAYLOAD_i` or because it is our cluster host `77.216.152.253`).
+/// Returns `false` while an update check/download/hot-swap is still in flight (bounded
+/// at 10 s so offline/failure never blocks joining).
+fn ensure_payload_for_join(s: &crate::modsync::Server) -> bool {
+    static CHECK: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+    let our_host = s.game.ip().octets() == [77, 216, 152, 253];
+    let wanted = s.wanted_payload.unwrap_or(0);
+    let cur = crate::host::payload_version();
+    if wanted == 0 && !our_host {
+        return true;
+    }
+    if !our_host && wanted > 0 && cur >= wanted {
+        return true;
+    }
+    // For our own cluster, always check latest (wanted=0) even if A2S_RULES was cached at `cur`,
+    // so a payload published while ARK stayed open hot-swaps right before `open`.
+    let req_ver = if wanted > cur { wanted } else { 0 };
+    let epoch = JOIN_PAYLOAD_EPOCH.load(Acquire);
+    let key = format!("{}|v{req_ver}|cur{cur}|e{epoch}", s.game);
+    let mut g = CHECK.lock().unwrap_or_else(|e| e.into_inner());
+    match g.as_ref() {
+        Some((k, t0)) if *k == key => {
+            let st = crate::host::poll_update();
+            if (st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING) && t0.elapsed() < Duration::from_secs(10) {
+                return false;
+            }
+            true
+        }
+        _ => {
+            crate::log(&format!(
+                "loader: checking signed payload before joining {} (running v{cur}, server wants v{req_ver})",
+                s.game
+            ));
+            let st = crate::host::request_update(req_ver);
+            *g = Some((key, Instant::now()));
+            !(st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING)
+        }
+    }
 }
 
 pub(crate) fn queue_reconnect(line: &str) {
@@ -1937,16 +2001,30 @@ fn ipc_join_watcher() {
     check_ipc_join_file();
     if handle.is_null() || handle == INVALID_HANDLE_VALUE {
         loop {
+            if crate::host::is_deactivated() {
+                return;
+            }
             std::thread::sleep(Duration::from_millis(100));
             check_ipc_join_file();
         }
     }
     loop {
+        if crate::host::is_deactivated() {
+            unsafe { FindCloseChangeNotification(handle) };
+            return;
+        }
         let wait = unsafe { WaitForSingleObject(handle, 150) };
+        if crate::host::is_deactivated() {
+            unsafe { FindCloseChangeNotification(handle) };
+            return;
+        }
         check_ipc_join_file();
         if wait == 0 && unsafe { FindNextChangeNotification(handle) } == 0 {
             unsafe { FindCloseChangeNotification(handle) };
             loop {
+                if crate::host::is_deactivated() {
+                    return;
+                }
                 std::thread::sleep(Duration::from_millis(100));
                 check_ipc_join_file();
             }
@@ -2019,6 +2097,9 @@ fn poll_ipc_join(e: &Engine) {
             return;
         }
         crate::modsync::Lookup::Ready(s) => {
+            if !ensure_payload_for_join(&s) {
+                return;
+            }
             if !crate::modsync::ready(&s) {
                 return;
             }
@@ -2572,6 +2653,9 @@ fn watch() {
     let mut startup: Option<(Sampler, Vec<Counts>)> = None;
     loop {
         std::thread::sleep(Duration::from_secs(5));
+        if crate::host::is_deactivated() {
+            return;
+        }
         let now = crate::diag::elapsed_ms();
         let started = LAST_TICK_MS.load(Relaxed) != 0;
         let quiet_ms = now.saturating_sub(LAST_TICK_MS.load(Relaxed));
@@ -2770,8 +2854,10 @@ fn write_serve_status(e: &Engine, r: &Run) {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let body = format!(
-        "{{\"serving\":true,\"pid\":{},\"map\":\"{map}\",\"mode\":{mode},\"connected\":{connected},\"in_body\":{in_body},\"loading\":{loading},\"ticks\":{},\"ts_ms\":{},\"unix_s\":{unix_s},\"pos\":{pos}}}\n",
+        "{{\"serving\":true,\"pid\":{},\"payload_version\":{},\"payload_tag\":\"{}\",\"map\":\"{map}\",\"mode\":{mode},\"connected\":{connected},\"in_body\":{in_body},\"loading\":{loading},\"ticks\":{},\"ts_ms\":{},\"unix_s\":{unix_s},\"pos\":{pos}}}\n",
         unsafe { windows_sys::Win32::System::Threading::GetCurrentProcessId() },
+        crate::host::payload_version(),
+        crate::PAYLOAD_TAG,
         r.ticks,
         crate::diag::elapsed_ms(),
     );
@@ -2794,7 +2880,9 @@ fn write_serve_result(e: &Engine, r: &Run, id: &str, ok: bool, ms: u64, ticks_de
         None => String::new(),
     };
     let body = format!(
-        "{{\"id\":\"{clean_id}\",\"ok\":{ok},\"ms\":{ms},\"ticks_delta\":{ticks_delta},\"ticks\":{},\"map\":\"{map}\",\"connected\":{connected},\"in_body\":{in_body},\"ts_ms\":{}{err_field}}}\n",
+        "{{\"id\":\"{clean_id}\",\"ok\":{ok},\"payload_version\":{},\"payload_tag\":\"{}\",\"ms\":{ms},\"ticks_delta\":{ticks_delta},\"ticks\":{},\"map\":\"{map}\",\"connected\":{connected},\"in_body\":{in_body},\"ts_ms\":{}{err_field}}}\n",
+        crate::host::payload_version(),
+        crate::PAYLOAD_TAG,
         r.ticks,
         crate::diag::elapsed_ms(),
     );
@@ -3088,7 +3176,8 @@ fn step(e: &Engine, r: &mut Run) {
                                 (clean_addr.clone(), false, None)
                             }
                             crate::modsync::Lookup::Ready(s) => {
-                                let ok = crate::modsync::ready(&s);
+                                let payload_ok = ensure_payload_for_join(&s);
+                                let ok = payload_ok && crate::modsync::ready(&s);
                                 (s.resolved.clone(), ok, s.owning_id.map(|o| (o, s.game)))
                             }
                         };

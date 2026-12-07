@@ -54,23 +54,19 @@ fn install_create_export() {
         return;
     };
     let [site] = unique[..] else {
+        if unique.is_empty() && crate::host::is_hotswap() {
+            crate::log("loadfix: CreateExport already patched");
+            return;
+        }
         crate::log(&format!("loadfix: {} AddUnique calls to GObjLoaded in CreateExport, expected 1; left as is", unique.len()));
         return;
     };
     let call = start + site.at;
     let rel = (emplace as isize - (call + 5) as isize) as i32;
-    use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
-    use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    let mut old = 0;
-    unsafe {
-        if VirtualProtect((call + 1) as *const c_void, 4, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
-            crate::log("loadfix: VirtualProtect failed");
-            return;
-        }
-        std::ptr::write_unaligned((call + 1) as *mut i32, rel);
-        VirtualProtect((call + 1) as *const c_void, 4, old, &mut old);
-        FlushInstructionCache(GetCurrentProcess(), (call + 1) as *const c_void, 4);
+    let expected = unsafe { std::slice::from_raw_parts((call + 1) as *const u8, 4) };
+    if unsafe { crate::host::patch_bytes_once(call + 1, expected, &rel.to_le_bytes()) }.is_err() {
+        crate::log("loadfix: patch_bytes_once failed on CreateExport");
+        return;
     }
     crate::log("loadfix: CreateExport adds to GObjLoaded without searching it");
 }
@@ -158,22 +154,9 @@ fn install_stristr() {
     }
     TOWUPPER.store(unsafe { *(iat_up as *const usize) }, Relaxed);
     WCSNICMP.store(unsafe { *(iat_cmp as *const usize) }, Relaxed);
-    use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
-    use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    let mut old = 0;
-    unsafe {
-        if VirtualProtect(f as *const c_void, 14, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
-            crate::log("loadfix: VirtualProtect failed on Stristr");
-            return;
-        }
-        let dst = f as *mut u8;
-        *dst = 0xFF;
-        *dst.add(1) = 0x25;
-        std::ptr::write_unaligned(dst.add(2) as *mut u32, 0);
-        std::ptr::write_unaligned(dst.add(6) as *mut u64, stristr as *const () as u64);
-        VirtualProtect(f as *const c_void, 14, old, &mut old);
-        FlushInstructionCache(GetCurrentProcess(), f as *const c_void, 14);
+    if unsafe { crate::host::hook_replace(f, &code[..14], stristr as *const () as usize) }.is_err() {
+        crate::log("loadfix: hook_replace failed on Stristr");
+        return;
     }
     crate::log("loadfix: Stristr folds ASCII itself instead of calling towupper per character");
 }
@@ -487,17 +470,11 @@ fn install_file_index() {
     let mut patched = 0usize;
     let mut patch = |sym: &str, hook: usize, keep: &dyn Fn(usize)| {
         let Some(f) = at(sym) else { return };
-        let Some(slot) = (0..64).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == f) else { return };
         keep(f);
-        let entry = (vt + slot * 8) as *mut usize;
-        use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
-        let mut old = 0u32;
-        if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } == 0 {
-            return;
+        let slot = AtomicUsize::new(0);
+        if unsafe { crate::host::hook_vtable(vt, 64, f, hook, &slot) }.is_ok() {
+            patched += 1;
         }
-        unsafe { *entry = hook };
-        unsafe { VirtualProtect(entry as *const c_void, 8, old, &mut old) };
-        patched += 1;
     };
 
     unsafe {

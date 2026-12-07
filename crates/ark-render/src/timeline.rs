@@ -53,6 +53,7 @@ pub fn set_place(at: Option<[f32; 3]>, player: Option<&str>) {
         }
         if let Some(n) = player.filter(|n| !n.is_empty() && *n != p.player) {
             p.player = n.to_string();
+            crate::host::report_player_name(n);
         }
     }
 }
@@ -178,6 +179,9 @@ fn uploader() -> &'static SyncSender<String> {
         let _ = std::thread::Builder::new().name("ark-render-timeline".into()).spawn(move || {
             let Some((url, token)) = crate::report::telemetry_url("client-timeline") else { return };
             for body in rx {
+                if crate::host::is_deactivated() {
+                    break;
+                }
                 if crate::report::post_json(&url, &token, body.as_bytes()) {
                     crate::log(&format!("timeline: posted {} B to {url}", body.len()));
                     crate::diag::event("timeline_posted", &format!("{} B", body.len()), "");

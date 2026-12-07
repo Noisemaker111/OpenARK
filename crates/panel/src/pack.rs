@@ -312,6 +312,8 @@ foreach ($l in ($libs | Select-Object -Unique)) {{\r\n\
       if ($f -eq 'd3d11.dll') {{ Write-Host \"Removed: $p\" -ForegroundColor Green; $removed++ }}\r\n\
     }}\r\n\
   }}\r\n\
+  $pdir = Join-Path $b 'ark-payload'\r\n\
+  if (Test-Path $pdir) {{ Remove-Item -Recurse -Force $pdir }}\r\n\
 }}\r\n\
 foreach ($scheme in @('jonspatch', 'arkjoin')) {{ Remove-Item -Recurse -Force \"HKCU:\\Software\\Classes\\$scheme\" -ErrorAction SilentlyContinue }}\r\n\
 $desk = [Environment]::GetFolderPath('Desktop')\r\n\
@@ -346,12 +348,13 @@ Steam link:     {steam_connect}\r\n\
 Join password:  {pw}\r\n\
 DLL SHA-256:    {sha}\r\n\
 \r\n\
-HOW TO INSTALL (10 seconds):\r\n\
+HOW TO INSTALL (10 seconds, one time only):\r\n\
 1. Right-click JonsPatch.zip -> Extract All.\r\n\
 2. Double-click Install-JonsPatch.bat.\r\n\
 3. Launch ARK using 'Play ARK (JonsPatch)' on your Desktop OR click Join on the website.\r\n\
 \r\n\
 WHAT IT DOES:\r\n\
+- One-time loader: installs d3d11.dll once; future performance fixes and updates are signed by Jon and hot-load automatically over HTTPS when you launch or join.\r\n\
 - Boosts FPS and removes long map-load freezes.\r\n\
 - Auto-downloads the server's Workshop mods before joining and hot-loads new mods live.\r\n\
 - Registers the website's 1-click Join button (jonspatch:// and arkjoin://).\r\n\

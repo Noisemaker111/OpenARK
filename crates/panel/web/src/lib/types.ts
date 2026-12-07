@@ -111,10 +111,32 @@ export interface SettingsResp {
   catalog: CatalogItem[];
 }
 
+export interface ClientPayloadInfo {
+  version: number;
+  sha256: string;
+  size_mb: number;
+  built_at: number;
+  note: string;
+}
+
+export interface ClientPlayerVersion {
+  player: string;
+  machine: string;
+  loader_version: number;
+  payload_version: number;
+  event: string;
+  detail: string;
+  updated_at: string;
+  online_map?: string;
+}
+
 export interface ClientInfo {
   available: boolean;
+  loader_version?: number;
   size_mb?: number;
   sha256?: string;
+  payload?: ClientPayloadInfo | null;
+  players?: ClientPlayerVersion[];
 }
 
 export interface LiveApplyReport {

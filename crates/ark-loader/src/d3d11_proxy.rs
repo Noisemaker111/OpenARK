@@ -1,9 +1,10 @@
 //! Full 51-export proxy for the system d3d11.dll loaded via GetSystemDirectoryW, with ABI-transparent x64 jump thunks.
 //!
 //! `D3D11CreateDevice` and `D3D11CreateDeviceAndSwapChain` live in `lib.rs` so they can
-//! notify `on_device()` before delegating. The other 49 exports of Windows `d3d11.dll`
-//! forward straight to the real system DLL through naked jump thunks that preserve every
-//! Win64 argument register and stack slot without calling `LoadLibraryW` inside `DllMain`.
+//! notify the active payload's `on_device` callback before delegating. The other 49 exports
+//! of Windows `d3d11.dll` forward straight to the real system DLL through naked jump thunks
+//! that preserve every Win64 argument register and stack slot without calling `LoadLibraryW`
+//! inside `DllMain`.
 use std::ffi::CString;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -76,10 +77,6 @@ extern "system" fn resolve_export(idx: u32) -> usize {
 #[unsafe(naked)]
 unsafe extern "C" fn resolve_and_jump() {
     core::arch::naked_asm!(
-        // Entry: eax = export index, rsp % 16 == 8 (caller's return address at [rsp]).
-        // Subtract 0x88 (136) so rsp is 16-byte aligned for movaps + Win64 call.
-        // Layout: [0x00..0x20] shadow space, [0x20..0x60] xmm0..xmm3,
-        // [0x60..0x80] rcx/rdx/r8/r9, [0x80..0x88] alignment pad.
         "sub rsp, 0x88",
         "movaps xmmword ptr [rsp + 0x20], xmm0",
         "movaps xmmword ptr [rsp + 0x30], xmm1",
@@ -104,7 +101,7 @@ unsafe extern "C" fn resolve_and_jump() {
         "jz 2f",
         "jmp rax",
         "2:",
-        "mov eax, 0x80004001", // E_NOTIMPL if a Windows version lacks an optional export
+        "mov eax, 0x80004001",
         "ret",
         resolve = sym resolve_export,
     );
@@ -139,8 +136,6 @@ macro_rules! define_forwarders {
     };
 }
 
-// All 49 exports of Windows System32\d3d11.dll other than D3D11CreateDevice and
-// D3D11CreateDeviceAndSwapChain (which live in lib.rs).
 define_forwarders! {
     0  => D3D11CreateDeviceForD3D12,
     1  => D3DKMTCloseAdapter,
@@ -227,14 +222,11 @@ mod tests {
 
     #[test]
     fn forwarder_thunk_resolves_and_matches_system_d3d11() {
-        // D3D11CoreGetLayeredDeviceSize(const D3D11_CREATE_DEVICE_LAYER *pLayers, UINT NumLayers) -> SIZE_T
-        // Pure CPU query inside System32\d3d11.dll; touches no GPU.
         type GetLayeredSize = unsafe extern "system" fn(*const core::ffi::c_void, u32) -> usize;
         let direct: GetLayeredSize = real("D3D11CoreGetLayeredDeviceSize");
         let via_thunk: GetLayeredSize =
             unsafe { core::mem::transmute(D3D11CoreGetLayeredDeviceSize as *const ()) };
         let expected = unsafe { direct(core::ptr::null(), 0) };
-        // First call exercises slow path (resolve_and_jump), second exercises fast path (cached slot).
         assert_eq!(unsafe { via_thunk(core::ptr::null(), 0) }, expected);
         assert_eq!(unsafe { via_thunk(core::ptr::null(), 0) }, expected);
         assert_ne!(SLOTS[19].load(Ordering::Acquire), 0);

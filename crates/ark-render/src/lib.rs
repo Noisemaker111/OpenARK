@@ -1,24 +1,22 @@
-//! d3d11.dll stand-in that loads inside ShooterGame.exe.
+//! Signed, hot-swappable client payload (`ark_payload.dll`) loaded by `d3d11.dll` (`ark-loader`).
 //!
-//! The game draws through `GDynamicRHI`, one object with two vtables (FDynamicRHI, 171
-//! slots, and IRHICommandContext, 266 slots). The Rust renderer replaces those tables.
-//! Addresses come from ShooterGame.pdb at startup, not hard-coded offsets, so a game
-//! patch moves nothing we depend on.
-use std::ffi::c_void;
+//! All detours, vtable hooks, and `UGameEngine::Tick` register through `LoaderHostV1` so
+//! newer signed payloads swap in between frames without restarting ARK. Addresses come
+//! from `ShooterGame.pdb` at load time, never hard-coded offsets.
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use windows_sys::Win32::Foundation::HMODULE;
+use ark_loader_abi::{LOADER_ABI_V1, LoaderHostV1, PayloadInfoV1};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
 
 mod bench;
+mod bench_script;
 mod browserfix;
 mod call_sites;
-mod bench_script;
 pub mod chunkmerge;
 mod cpufix;
-mod d3d11_proxy;
 mod diag;
 #[allow(dead_code, non_snake_case)]
 mod game {
@@ -26,26 +24,34 @@ mod game {
 }
 mod headless;
 mod hooks;
+pub(crate) mod host;
 mod livemods;
 mod loadfix;
-mod modsync;
-mod quietwindow;
 mod mallocfix;
+mod modsync;
 mod pings;
+mod quietwindow;
 mod report;
-mod rhi_init;
-mod rhi_table;
-mod sampler;
 #[allow(dead_code, non_snake_case, clippy::all)]
 mod rhi {
     include!(concat!(env!("OUT_DIR"), "/rhi.rs"));
 }
+mod rhi_init;
+mod rhi_table;
+mod sampler;
 mod symbols;
 mod tickfix;
 mod timeline;
 pub(crate) mod ue;
 pub mod visfix;
 mod vulkan;
+
+/// Build-time tag embedded in this payload (defaults to `"standard"`, overridable via
+/// `ARK_PAYLOAD_TAG` at compile time for visible hot-swap proof).
+pub const PAYLOAD_TAG: &str = match option_env!("ARK_PAYLOAD_TAG") {
+    Some(t) => t,
+    None => "standard",
+};
 
 /// Whether D3D11 RHI vtable wrappers are requested on this launch. Normal play and
 /// `-arkjoin` leave `GDynamicRHI` untouched so zero per-draw wrapper overhead or table
@@ -144,10 +150,11 @@ fn symbols() -> Option<&'static symbols::Symbols> {
     .as_ref()
 }
 
-/// The engine creates a throwaway device to test D3D11 support before it sets
-/// `GDynamicRHI`, then the real one from inside `FD3D11DynamicRHI::Init`. Only swaps
-/// D3D11 RHI vtables when profiling, benchmarking, or shader dumping asked for them.
-fn on_device() {
+static VULKAN: OnceLock<()> = OnceLock::new();
+
+/// Invoked by `d3d11.dll` inside `D3D11CreateDevice` / `D3D11CreateDeviceAndSwapChain`.
+/// Only swaps D3D11 RHI vtables when profiling, benchmarking, or shader dumping asked for them.
+unsafe extern "C" fn on_device() {
     static SWAPPED: OnceLock<()> = OnceLock::new();
     static DEVICE_LOCK: Mutex<()> = Mutex::new(());
     if SWAPPED.get().is_some() || VULKAN.get().is_some() || !in_shootergame() || !rhi_hooks_requested() {
@@ -200,63 +207,52 @@ fn on_device() {
     SWAPPED.set(()).ok();
 }
 
-type CreateDevice = unsafe extern "system" fn(
-    *mut c_void, i32, HMODULE, u32, *const i32, u32, u32, *mut *mut c_void, *mut i32, *mut *mut c_void,
-) -> i32;
-type CreateDeviceAndSwapChain = unsafe extern "system" fn(
-    *mut c_void, i32, HMODULE, u32, *const i32, u32, u32, *const c_void, *mut *mut c_void,
-    *mut *mut c_void, *mut i32, *mut *mut c_void,
-) -> i32;
-
+/// Entry point called by `d3d11.dll` (`ark-loader`) both at launch (before `WinMain`)
+/// and during a between-frames hot-swap (`is_hotswap == 1`).
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn D3D11CreateDevice(
-    adapter: *mut c_void, driver: i32, sw: HMODULE, flags: u32, levels: *const i32, n: u32, sdk: u32,
-    dev: *mut *mut c_void, got: *mut i32, ctx: *mut *mut c_void,
+pub unsafe extern "C" fn ark_payload_activate_v1(
+    host_ptr: *const LoaderHostV1,
+    is_hotswap: u32,
+    out_info: *mut PayloadInfoV1,
 ) -> i32 {
-    on_device();
-    unsafe { d3d11_proxy::real::<CreateDevice>("D3D11CreateDevice")(adapter, driver, sw, flags, levels, n, sdk, dev, got, ctx) }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn D3D11CreateDeviceAndSwapChain(
-    adapter: *mut c_void, driver: i32, sw: HMODULE, flags: u32, levels: *const i32, n: u32, sdk: u32,
-    desc: *const c_void, chain: *mut *mut c_void, dev: *mut *mut c_void, got: *mut i32, ctx: *mut *mut c_void,
-) -> i32 {
-    on_device();
-    unsafe {
-        d3d11_proxy::real::<CreateDeviceAndSwapChain>("D3D11CreateDeviceAndSwapChain")(
-            adapter, driver, sw, flags, levels, n, sdk, desc, chain, dev, got, ctx,
-        )
+    if host_ptr.is_null() {
+        return -1;
     }
-}
-
-static VULKAN: OnceLock<()> = OnceLock::new();
-
-/// With `-vulkan` the engine never creates a D3D11 device, so the Vulkan renderer's
-/// methods are patched as soon as the game loads this DLL, before the engine starts.
-#[unsafe(no_mangle)]
-pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
-    if reason == windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH {
-        diag::install();
-        // The allocator swap, tick-manager rewrite and chunk merger failed the 2026-12-07
-        // stability audit (target/audit, PR #1): races, stale tick lists, engine calls at
-        // forbidden times. They only run with -arkriskyfixes until rebuilt.
+    let abi = unsafe { (*host_ptr).abi_version };
+    if abi != LOADER_ABI_V1 {
+        return -2;
+    }
+    let hotswap = is_hotswap != 0;
+    let res = std::panic::catch_unwind(|| {
+        host::set_host(host_ptr, hotswap);
         let risky = has_switch("-arkriskyfixes");
-        if in_shootergame() && risky {
-            mallocfix::install();
+        let mut startup_skipped = 0u32;
+
+        if !hotswap {
+            host::register_on_device(Some(on_device));
+            if in_shootergame() && risky {
+                mallocfix::install();
+            }
+            if headless::requested() {
+                headless::install();
+            } else if vulkan::requested() && in_shootergame() {
+                VULKAN.set(()).ok();
+                vulkan::install();
+            }
+            if in_shootergame() && quietwindow::requested() {
+                quietwindow::install();
+            }
+        } else {
+            if headless::requested() || vulkan::requested() || quietwindow::requested() || risky {
+                startup_skipped += 1;
+                log("payload: hot-swap skipped process-start-only renderer/allocator init (applies on next launch)");
+            }
         }
-        if headless::requested() {
-            headless::install();
-        } else if vulkan::requested() && in_shootergame() {
-            VULKAN.set(()).ok();
-            vulkan::install();
-        }
-        if in_shootergame() && quietwindow::requested() {
-            quietwindow::install();
-        }
+
+        diag::install();
         if in_shootergame() {
             cpufix::install();
-            if risky {
+            if !hotswap && risky {
                 tickfix::install();
                 chunkmerge::install();
             }
@@ -271,6 +267,55 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
         if bench::requested() || in_shootergame() {
             bench::install();
         }
-    }
-    1
+
+        if !out_info.is_null() {
+            let mut info = PayloadInfoV1 {
+                abi_version: LOADER_ABI_V1,
+                hooks_installed: host::hooks_installed(),
+                startup_only_skipped: startup_skipped,
+                _pad: 0,
+                tag: [0; 64],
+            };
+            let tb = PAYLOAD_TAG.as_bytes();
+            let n = tb.len().min(info.tag.len() - 1);
+            info.tag[..n].copy_from_slice(&tb[..n]);
+            unsafe { *out_info = info };
+        }
+        log(&format!(
+            "payload: v{} (tag={PAYLOAD_TAG}, hotswap={hotswap}) activated with {} hooks",
+            host::payload_version(),
+            host::hooks_installed()
+        ));
+        0
+    });
+    res.unwrap_or(-3)
+}
+
+/// Self-check called by `d3d11.dll` immediately after `ark_payload_activate_v1`.
+/// Returning non-zero triggers automatic rollback to the previous good payload.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ark_payload_self_check_v1(_host: *const LoaderHostV1) -> i32 {
+    let res = std::panic::catch_unwind(|| {
+        if has_switch("-arkfailpayloadselfcheck") {
+            log("payload: self-check forced failure via -arkfailpayloadselfcheck");
+            return -99;
+        }
+        if in_shootergame() && host::hooks_installed() == 0 {
+            log("payload: self-check failed (0 hooks installed in ShooterGame)");
+            return -10;
+        }
+        0
+    });
+    res.unwrap_or(-4)
+}
+
+/// Called by `d3d11.dll` strictly between frames before `detach_all()` and activating
+/// the replacement payload generation.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ark_payload_deactivate_v1() {
+    let _ = std::panic::catch_unwind(|| {
+        host::mark_deactivated();
+        bench::on_deactivate();
+        log(&format!("payload: v{} deactivated for hot-swap", host::payload_version()));
+    });
 }

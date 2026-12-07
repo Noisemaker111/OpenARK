@@ -51,7 +51,7 @@ const opt = (n: string, d = "") => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
 const VALUED = ["--rejoin-after", "--crash-at", "--renderer", "--connect", "--query-port", "--admin-password", "--map", "--extra", "--quiet-after", "--dll"];
-const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--udp-probe", "--crash-rejoin", "--wait", "--no-build", "--force", "--cleanup"];
+const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--udp-probe", "--crash-rejoin", "--wait", "--no-build", "--force", "--cleanup", "--remote-payload", "--keep-payload"];
 if (flag("help") || args.includes("-h")) {
   // The usage is this file's own header comment.
   const head = readFileSync(import.meta.path, "utf8").split("*/")[0];
@@ -229,7 +229,7 @@ if (!flag("force")) {
 if ((localJoin || asServer) && SERVER_STATE.some(existsSync)) die(`a server's save or settings are already here (${SERVER_STATE.filter(existsSync).join(", ")}); a bench server would overwrite them`);
 
 if (!flag("no-build")) {
-  const b = spawnSync("cargo", ["build", "--release", "-p", "ark-render"], { cwd: repo, stdio: "inherit" });
+  const b = spawnSync("cargo", ["build", "--release", "-p", "ark-loader", "-p", "ark-render"], { cwd: repo, stdio: "inherit" });
   if (b.status) die("build failed");
 }
 const dll = opt("dll") ? resolve(opt("dll")) : join(repo, "target", "release", "d3d11.dll");
@@ -246,6 +246,7 @@ function cleanup() {
   cleaned = true;
   for (const c of children) if (c.exitCode === null) spawnSync("taskkill", ["/F", "/T", "/PID", String(c.pid)]);
   for (const f of MADE) rmSync(join(bin, f), { force: true });
+  if (!flag("keep-payload")) rmSync(join(bin, "ark-payload"), { recursive: true, force: true });
   if (localJoin || asServer) for (const d of SERVER_STATE) rmSync(d, { recursive: true, force: true });
   rmSync(RUNNING, { force: true });
 }
@@ -320,6 +321,18 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
   mkdirSync(dir, { recursive: true });
   for (const f of MADE) rmSync(join(bin, f), { force: true });
   copyFileSync(dll, join(bin, "d3d11.dll"));
+  const payloadDir = join(bin, "ark-payload");
+  if (flag("remote-payload")) {
+    if (!flag("keep-payload")) rmSync(payloadDir, { recursive: true, force: true });
+  } else if (!flag("keep-payload")) {
+    rmSync(payloadDir, { recursive: true, force: true });
+    const localPayload = join(repo, "target", "release", "ark_payload.dll");
+    const signingKey = join(homedir(), ".ark-render", "signing-key.pem");
+    if (existsSync(localPayload) && existsSync(signingKey) && statSync(dll).size < 1_500_000) {
+      const s = spawnSync(process.execPath, [join(repo, "tools", "publish-client-dll.ts"), "--sign-local", payloadDir, "--dll", localPayload], { cwd: repo, stdio: "inherit" });
+      if (s.status) die("failed to sign local ark_payload.dll");
+    }
+  }
   let script = readFileSync(scriptPath, "utf8");
   let exe: string;
   let launch: string[];
@@ -418,7 +431,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     } else if (e.kind === "done") {
       milestones.done = t;
       say("script finished");
-    } else if (["steam_ticket", "steam_ticket_failed", "arkjoin_ipc", "arkjoin_ipc_received", "browser_found", "browser_pinned", "browser_step", "browser_stream", "bench_at_menu", "net_failure", "travel_failure", "exit_requested", "exception", "ping", "ping_drawn", "ping_failed", "timeline_posted", "timeline_failed"].includes(e.kind)) {
+    } else if (["payload_loaded", "payload_hotswapped", "payload_refused", "payload_offline", "payload_rollback", "payload_none", "payload_boot", "steam_ticket", "steam_ticket_failed", "arkjoin_ipc", "arkjoin_ipc_received", "browser_found", "browser_pinned", "browser_step", "browser_stream", "bench_at_menu", "net_failure", "travel_failure", "exit_requested", "exception", "ping", "ping_drawn", "ping_failed", "timeline_posted", "timeline_failed"].includes(e.kind)) {
       say(`${e.kind}: ${e.msg}`);
       if (e.kind === "browser_step" && /^find_sessions/.test(e.msg)) milestones.list_open ??= t;
       if (e.kind === "browser_pinned") milestones.ours_listed ??= t;

@@ -17,7 +17,7 @@ use std::time::Instant;
 
 #[derive(Debug, PartialEq)]
 pub enum Reply {
-    Hello,
+    Hello(Option<u64>),
     Have,
     Failed(String),
     Mounted(f64),
@@ -28,7 +28,10 @@ pub fn parse_reply(text: &str) -> Option<Reply> {
     let rest = text.trim().strip_prefix("arkmods ")?;
     let (verb, arg) = rest.split_once(' ').unwrap_or((rest, ""));
     match verb {
-        "hello" => Some(Reply::Hello),
+        "hello" => {
+            let ver = arg.trim().trim_start_matches('v').parse::<u64>().ok().filter(|&v| v > 0);
+            Some(Reply::Hello(ver))
+        }
         "have" => Some(Reply::Have),
         "failed" => Some(Reply::Failed(arg.to_string())),
         "mounted" => arg.parse().ok().map(Reply::Mounted),
@@ -60,23 +63,41 @@ pub struct Sync<P> {
     pub pending: Option<Pending<P>>,
     /// Client mount times reported after the last mount.
     pub mounted: HashMap<P, f64>,
+    /// Signed client payload version reported by each connected player (`arkmods hello v<N>`).
+    pub payload_versions: HashMap<P, u64>,
 }
 
 impl<P: Copy + Eq + Hash> Default for Sync<P> {
     fn default() -> Self {
-        Sync { capable: HashSet::new(), pinged: HashSet::new(), pending: None, mounted: HashMap::new() }
+        Sync {
+            capable: HashSet::new(),
+            pinged: HashSet::new(),
+            pending: None,
+            mounted: HashMap::new(),
+            payload_versions: HashMap::new(),
+        }
     }
 }
 
 impl<P: Copy + Eq + Hash> Sync<P> {
     /// The players on now; pings the new ones and forgets those who left.
     pub fn players(&mut self, on: &[P]) -> Vec<Out<P>> {
+        self.players_with_payload(on, None)
+    }
+
+    /// Like `players`, including the server's desired payload version in the `ping` hello.
+    pub fn players_with_payload(&mut self, on: &[P], wanted_payload: Option<u64>) -> Vec<Out<P>> {
         self.capable.retain(|p| on.contains(p));
         self.pinged.retain(|p| on.contains(p));
+        self.payload_versions.retain(|p, _| on.contains(p));
         if let Some(pd) = self.pending.as_mut() {
             pd.answers.retain(|p, _| on.contains(p));
         }
-        on.iter().filter(|p| self.pinged.insert(**p)).map(|&p| Out::Send(p, "ping".into())).collect()
+        let msg = match wanted_payload {
+            Some(v) if v > 0 => format!("ping v{v}"),
+            _ => "ping".into(),
+        };
+        on.iter().filter(|p| self.pinged.insert(**p)).map(|&p| Out::Send(p, msg.clone())).collect()
     }
 
     /// The panel's list gained `new`; `wanted` is the whole list in order.
@@ -88,8 +109,11 @@ impl<P: Copy + Eq + Hash> Sync<P> {
 
     pub fn reply(&mut self, p: P, r: Reply) -> Vec<Out<P>> {
         match r {
-            Reply::Hello => {
+            Reply::Hello(ver) => {
                 self.capable.insert(p);
+                if let Some(v) = ver {
+                    self.payload_versions.insert(p, v);
+                }
                 match &self.pending {
                     Some(pd) if pd.mount_sent.is_none() => vec![Out::Send(p, format!("get {}", ids(&pd.new)))],
                     _ => vec![],
@@ -145,8 +169,9 @@ mod tests {
         let mut s = Sync::<u32>::default();
         assert_eq!(s.players(&[1, 2, 3]).len(), 3);
         assert!(s.players(&[1, 2, 3]).is_empty());
-        s.reply(1, Reply::Hello);
-        s.reply(2, Reply::Hello); // 3 has no DLL
+        s.reply(1, Reply::Hello(Some(2)));
+        s.reply(2, Reply::Hello(None)); // 3 has no DLL
+        assert_eq!(s.payload_versions.get(&1), Some(&2));
         let out = s.want(vec![7, 9], vec![9], t);
         assert_eq!(out.len(), 2);
         assert!(out.iter().all(|o| matches!(o, Out::Send(_, m) if m == "get 9")));
@@ -166,8 +191,8 @@ mod tests {
         let t = Instant::now();
         let mut s = Sync::<u32>::default();
         s.players(&[1, 2]);
-        s.reply(1, Reply::Hello);
-        s.reply(2, Reply::Hello);
+        s.reply(1, Reply::Hello(None));
+        s.reply(2, Reply::Hello(None));
         s.want(vec![9], vec![9], t);
         s.reply(1, Reply::Have);
         s.players(&[1]);
@@ -175,7 +200,9 @@ mod tests {
         let mut s = Sync::<u32>::default();
         s.want(vec![9], vec![9], t);
         s.players(&[4]);
-        assert_eq!(s.reply(4, Reply::Hello), vec![Out::Send(4, "get 9".into())]);
+        assert_eq!(s.reply(4, Reply::Hello(Some(3))), vec![Out::Send(4, "get 9".into())]);
+        assert_eq!(parse_reply("arkmods hello"), Some(Reply::Hello(None)));
+        assert_eq!(parse_reply("arkmods hello v4"), Some(Reply::Hello(Some(4))));
         assert!(s.step(true, t).is_empty());
         assert_eq!(parse_reply("arkmods mounted 812.5"), Some(Reply::Mounted(812.5)));
         assert_eq!(parse_reply("arkmods failed 9 Steam said no"), Some(Reply::Failed("9 Steam said no".into())));

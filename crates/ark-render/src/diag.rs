@@ -146,6 +146,9 @@ static F1_WAS_DOWN: AtomicBool = AtomicBool::new(false);
 
 #[inline]
 pub fn elapsed_ms() -> u64 {
+    if let Some(ms) = crate::host::elapsed_ms() {
+        return ms;
+    }
     BOOT.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
@@ -461,6 +464,9 @@ fn bg_sender() -> &'static std::sync::mpsc::SyncSender<BgTask> {
         let (tx, rx) = std::sync::mpsc::sync_channel::<BgTask>(64);
         let _ = std::thread::Builder::new().name("ark-render-diag".into()).spawn(move || {
             for task in rx {
+                if crate::host::is_deactivated() {
+                    break;
+                }
                 handle_bg_task(task);
             }
         });
@@ -586,9 +592,9 @@ type NetFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void
 type TravelFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, *const FString);
 type PreExitFn = unsafe extern "system" fn(*mut c_void);
 
-static ORIG_NET_FAIL: OnceLock<NetFailFn> = OnceLock::new();
-static ORIG_TRAVEL_FAIL: OnceLock<TravelFailFn> = OnceLock::new();
-static ORIG_PRE_EXIT: OnceLock<PreExitFn> = OnceLock::new();
+static ORIG_NET_FAIL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static ORIG_TRAVEL_FAIL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static ORIG_PRE_EXIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 const NET_FAIL_NAMES: [&str; 14] = [
     "NetDriverAlreadyExists", "NetDriverCreateFailure", "NetDriverListenFailure", "ConnectionLost",
@@ -621,7 +627,9 @@ unsafe extern "system" fn diag_net_failure(
 ) {
     let kname = NET_FAIL_NAMES.get(kind as usize).copied().unwrap_or("UnknownNetFailure");
     record_failure("net_failure", kind, kname, error);
-    if let Some(f) = ORIG_NET_FAIL.get() {
+    let orig = ORIG_NET_FAIL.load(std::sync::atomic::Ordering::Acquire);
+    if orig != 0 {
+        let f: NetFailFn = unsafe { std::mem::transmute(orig) };
         unsafe { f(this, world, driver, kind, error) };
     }
 }
@@ -634,14 +642,18 @@ unsafe extern "system" fn diag_travel_failure(
 ) {
     let kname = TRAVEL_FAIL_NAMES.get(kind as usize).copied().unwrap_or("UnknownTravelFailure");
     record_failure("travel_failure", kind, kname, error);
-    if let Some(f) = ORIG_TRAVEL_FAIL.get() {
+    let orig = ORIG_TRAVEL_FAIL.load(std::sync::atomic::Ordering::Acquire);
+    if orig != 0 {
+        let f: TravelFailFn = unsafe { std::mem::transmute(orig) };
         unsafe { f(this, world, kind, error) };
     }
 }
 
 unsafe extern "system" fn diag_pre_exit(this: *mut c_void) {
     crate::report::finalize("clean");
-    if let Some(f) = ORIG_PRE_EXIT.get() {
+    let orig = ORIG_PRE_EXIT.load(std::sync::atomic::Ordering::Acquire);
+    if orig != 0 {
+        let f: PreExitFn = unsafe { std::mem::transmute(orig) };
         unsafe { f(this) };
     }
 }
@@ -649,12 +661,15 @@ unsafe extern "system" fn diag_pre_exit(this: *mut c_void) {
 pub fn install() {
     BOOT.get_or_init(Instant::now);
     let redacted_cmd = redact_secrets(&crate::command_line());
+    let ver = crate::host::payload_version();
+    let hotswap = crate::host::is_hotswap();
     event(
-        "boot",
-        "ark-render d3d11.dll attached",
+        if hotswap { "payload_boot" } else { "boot" },
+        &format!("ark_payload v{ver} ({}) attached", crate::PAYLOAD_TAG),
         &format!(
-            "\"exe\":\"{:?}\",\"cmd\":\"{}\"",
+            "\"exe\":\"{:?}\",\"payload_version\":{ver},\"payload_tag\":\"{}\",\"hotswap\":{hotswap},\"cmd\":\"{}\"",
             crate::exe(),
+            json_escape(crate::PAYLOAD_TAG),
             json_escape(&redacted_cmd)
         ),
     );
@@ -666,27 +681,24 @@ pub fn install() {
             if let Some(f) = at("?HandleNetworkFailure@UShooterEngine@@UEAAXPEAVUWorld@@PEAVUNetDriver@@W4Type@ENetworkFailure@@AEBVFString@@@Z")
                 .or_else(|| at("?HandleNetworkFailure@UEngine@@UEAAXPEAVUWorld@@PEAVUNetDriver@@W4Type@ENetworkFailure@@AEBVFString@@@Z"))
             {
-                ORIG_NET_FAIL.get_or_init(|| unsafe { std::mem::transmute::<usize, NetFailFn>(f) });
-                if patch_engine_vtables(&at, f, diag_net_failure as NetFailFn as usize) > 0 {
+                if patch_engine_vtables(&at, f, diag_net_failure as NetFailFn as usize, &ORIG_NET_FAIL) > 0 {
                     hooked += 1;
                 }
             }
             if let Some(f) = at("?HandleTravelFailure@UEngine@@UEAAXPEAVUWorld@@W4Type@ETravelFailure@@AEBVFString@@@Z") {
-                ORIG_TRAVEL_FAIL.get_or_init(|| unsafe { std::mem::transmute::<usize, TravelFailFn>(f) });
-                if patch_engine_vtables(&at, f, diag_travel_failure as TravelFailFn as usize) > 0 {
+                if patch_engine_vtables(&at, f, diag_travel_failure as TravelFailFn as usize, &ORIG_TRAVEL_FAIL) > 0 {
                     hooked += 1;
                 }
             }
             if let Some(f) = at("?PreExit@UGameEngine@@UEAAXXZ").or_else(|| at("?PreExit@UEngine@@UEAAXXZ")) {
-                ORIG_PRE_EXIT.get_or_init(|| unsafe { std::mem::transmute::<usize, PreExitFn>(f) });
-                if patch_engine_vtables(&at, f, diag_pre_exit as PreExitFn as usize) > 0 {
+                if patch_engine_vtables(&at, f, diag_pre_exit as PreExitFn as usize, &ORIG_PRE_EXIT) > 0 {
                     hooked += 1;
                 }
             }
             if hooked > 0 {
                 crate::log(&format!("diag: engine failure & exit hooks active ({hooked}/3)"));
             }
-            if crate::bench::is_bench_mode() {
+            if crate::bench::is_bench_mode() && !hotswap {
                 if let Some(f) = at("?RequestExit@FWindowsPlatformMisc@@SAX_N@Z") {
                     for (slot, name) in [(&ERROR_HIST, "?GErrorHist@@3PA_WA"), (&ERROR_DESC, "?GErrorExceptionDescription@@3PA_WA")] {
                         slot.store(at(name).unwrap_or(0), Relaxed);

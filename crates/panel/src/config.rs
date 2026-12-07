@@ -417,6 +417,22 @@ impl Config {
         self.ark_dir.join("client/d3d11.dll")
     }
 
+    pub fn client_loader_meta(&self) -> PathBuf {
+        self.ark_dir.join("client/loader.json")
+    }
+
+    pub fn client_payloads_dir(&self) -> PathBuf {
+        self.ark_dir.join("client/payloads")
+    }
+
+    pub fn client_payload_latest(&self) -> PathBuf {
+        self.ark_dir.join("client/payload-latest.json")
+    }
+
+    pub fn client_status_dir(&self) -> PathBuf {
+        self.ark_dir.join("client-status")
+    }
+
     /// Cluster-wide settings merged with any per-map overrides for `map`.
     pub fn effective_settings(&self, map: &str) -> BTreeMap<String, String> {
         let mut out = self.settings.clone();
