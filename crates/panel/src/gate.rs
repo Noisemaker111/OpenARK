@@ -459,6 +459,16 @@ pub fn pending_change_path(map_dir: &Path) -> PathBuf {
     map_dir.join("pending-change.json")
 }
 
+/// Since when the running server has been running a pending change: livemods, mods and
+/// spawns take effect in the running process when applied, arkfix only in a process
+/// started after it. None while the running process predates an arkfix change.
+pub fn change_running_since(pc: &PendingChange, process_started: u64) -> Option<u64> {
+    if pc.kind == "arkfix" && process_started < pc.ts {
+        return None;
+    }
+    Some(pc.ts.max(process_started))
+}
+
 pub fn read_pending_change(map_dir: &Path) -> Option<PendingChange> {
     let raw = std::fs::read_to_string(pending_change_path(map_dir)).ok()?;
     serde_json::from_str(&raw).ok()
@@ -511,13 +521,11 @@ pub fn snapshot_known_good(
     fallback_mods: &[String],
     force: bool,
 ) -> Result<KnownGoodManifest, String> {
-    if !force {
-        if let Some(pc) = read_pending_change(map_dir) {
-            if now_unix().saturating_sub(pc.ts) <= crash_window_secs() {
-                if let Some(existing) = load_known_good_manifest(gate_dir, map) {
-                    return Ok(existing);
-                }
-            }
+    // An unproven change stays out of known-good until the supervisor sees it survive; its
+    // age alone proves nothing (a preloaded library may not have run yet).
+    if !force && read_pending_change(map_dir).is_some() {
+        if let Some(existing) = load_known_good_manifest(gate_dir, map) {
+            return Ok(existing);
         }
     }
     let dst = good_dir(gate_dir, map);
@@ -1466,7 +1474,17 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             }
             "arkfix" => {
                 atomic_copy(Path::new(artifact), &t.arkfix_dst)?;
-                println!("[promote] {}: staged new libarkfix.so (takes effect on next handover)", t.label);
+                // arkfix is preloaded, so only a new server process runs it: hand over now, so
+                // the soak below and the supervisor's crash window watch the change itself.
+                let ark = c.ark_dir.join("bin/ark");
+                let run = |args: &[&str]| Command::new(&ark).args(args).stdin(Stdio::null()).status().is_ok_and(|s| s.success());
+                if !run(&["restart", &t.key]) || !run(&["wait", &t.key, "ready"]) {
+                    let _ = restore_known_good(&t.gate_dir, map_dir, &t.key);
+                    clear_pending_change(map_dir);
+                    let _ = run(&["restart", &t.key]);
+                    return Err(format!("PROMOTE HALTED on {}: the server did not come back on the new libarkfix.so; restored known-good", t.label));
+                }
+                println!("[promote] {}: running the new libarkfix.so", t.label);
             }
             "mod" => match &t.tm {
                 Some(_) => {
@@ -1627,9 +1645,13 @@ pub fn rollback_map(c: &Config, map_arg: &str, by: &str) -> Result<(), String> {
     let map_dir = c.map_dir(&map);
     let gdir = c.gate_dir();
 
+    // A map that needs a rollback is often crashing, mid-boot or mid-handover, when RCON
+    // doesn't answer; that must not stop the rollback itself.
     if unit_active_sync(&c.unit(&map)) {
-        if let SaveOutcome::Saved { players, ms, .. } = save_world_and_wait_sync(c, &map)? {
-            println!("saved {map} ({players} player(s) online) in {ms} ms before rollback");
+        match save_world_and_wait_sync(c, &map) {
+            Ok(SaveOutcome::Saved { players, ms, .. }) => println!("saved {map} ({players} player(s) online) in {ms} ms before rollback"),
+            Ok(SaveOutcome::Empty) => {}
+            Err(e) => println!("no save before rollback ({e}); rolling back anyway"),
         }
     }
     if let Some(pc) = read_pending_change(&map_dir) {
@@ -1958,6 +1980,45 @@ mod tests {
         restore_known_good(&g, &mdir, "TheIsland").unwrap();
         assert_eq!(std::fs::read(mdir.join("liblivemods.so")).unwrap(), b"good-v1");
         assert_eq!(std::fs::read_to_string(mdir.join("live-mods.txt")).unwrap(), "1404697612\n");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_unrun_arkfix_never_becomes_known_good_by_age() {
+        // Wave 1, 2026-12-07: arkfix promoted at 14:36, first run by a restart at 14:45,
+        // crashed at 14:47. Counting from the promote, it "survived" at 14:46 and the
+        // crashing build became known-good.
+        let root = tmp_dir("unrun");
+        let g = root.join("gate");
+        let mdir = root.join("maps/Extinction");
+        std::fs::create_dir_all(&mdir).unwrap();
+        std::fs::write(mdir.join("libarkfix.so"), b"arkfix-good").unwrap();
+        snapshot_known_good(&g, &mdir, "Extinction", &[], true).unwrap();
+        let win = crash_window_secs();
+        let promoted = now_unix() - 2 * win;
+        let pc = PendingChange {
+            ts: promoted,
+            kind: "arkfix".into(),
+            what: "promote arkfix".into(),
+            hash: hash_bytes(b"arkfix-new"),
+            mod_id: None,
+            by: "test".into(),
+            prev_good_dir: String::new(),
+        };
+        write_pending_change(&mdir, &pc).unwrap();
+        std::fs::write(mdir.join("libarkfix.so"), b"arkfix-new").unwrap();
+
+        // The process running before the promote never loaded it: no clock runs at all.
+        assert_eq!(change_running_since(&pc, promoted - 100), None);
+        // A restart starts the clock, so a crash 2 minutes after it is still the change's.
+        let restarted = now_unix() - 120;
+        assert_eq!(change_running_since(&pc, restarted), Some(restarted));
+        // Restarts and handovers snapshot without force; old as it is, the change stays out.
+        let snap = snapshot_known_good(&g, &mdir, "Extinction", &[], false).unwrap();
+        assert_eq!(snap.arkfix_hash, hash_bytes(b"arkfix-good"));
+        // Hot-loaded kinds run from when they were applied.
+        let lm = PendingChange { kind: "livemods".into(), ..pc };
+        assert_eq!(change_running_since(&lm, promoted - 100), Some(promoted));
         let _ = std::fs::remove_dir_all(&root);
     }
 

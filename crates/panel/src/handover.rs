@@ -199,6 +199,8 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
         }
     };
     let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
+    // When the running server process started, so a pending change counts from when it ran.
+    let mut active_since = gate::now_unix();
     let mut standby: Option<Child> = None;
     let mut reaping: Vec<(Child, Instant)> = Vec::new();
     let mut recent_crashes: Vec<Instant> = Vec::new();
@@ -222,7 +224,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
         if last_good_check.elapsed() >= Duration::from_secs(5) {
             last_good_check = Instant::now();
             if let Some(pc) = gate::read_pending_change(map_dir) {
-                if gate::now_unix().saturating_sub(pc.ts) > crash_win {
+                if gate::change_running_since(&pc, active_since).is_some_and(|s| gate::now_unix().saturating_sub(s) > crash_win) {
                     if let Some(ref lm) = t.livemods_override {
                         if lm.exists() {
                             let _ = gate::atomic_copy(lm, &map_dir.join("liblivemods.so"));
@@ -270,11 +272,12 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             let pending = gate::read_pending_change(map_dir);
             let within_window = pending
                 .as_ref()
-                .is_some_and(|pc| gate::now_unix().saturating_sub(pc.ts) <= crash_win);
+                .and_then(|pc| gate::change_running_since(pc, active_since))
+                .is_some_and(|s| gate::now_unix().saturating_sub(s) <= crash_win);
 
             if within_window {
                 let pc = pending.unwrap();
-                let dt = gate::now_unix().saturating_sub(pc.ts);
+                let dt = gate::now_unix().saturating_sub(gate::change_running_since(&pc, active_since).unwrap_or(pc.ts));
                 eprintln!(
                     "ark supervise {map}: CRASH CONTAINMENT triggered {dt}s after {} ({}): {crash_reason}",
                     pc.what,
@@ -353,6 +356,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 match spawn_server(None) {
                     Ok(ch) => {
                         active = ch;
+                        active_since = gate::now_unix();
                         let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
                         eprintln!("ark supervise {map}: brought map back on last known-good (pid {})", active.id());
                         continue;
@@ -396,11 +400,12 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             }
 
             // Single unexpected crash outside a pending change: one guarded restart attempt.
-            eprintln!("ark supervise {map}: unexpected exit ({crash_reason}); restarting once on known-good");
+            eprintln!("ark supervise {map}: unexpected exit ({crash_reason}); restarting once");
             std::thread::sleep(Duration::from_secs(2));
             match spawn_server(None) {
                 Ok(ch) => {
                     active = ch;
+                    active_since = gate::now_unix();
                     let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
                     continue;
                 }
@@ -473,6 +478,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 unsafe { libc::kill(active.id() as libc::pid_t, libc::SIGUSR2) };
                 let _ = std::fs::write(hdir.join("go"), "go\n");
                 let old = std::mem::replace(&mut active, standby.take().expect("standby checked above"));
+                active_since = gate::now_unix();
                 reaping.push((old, Instant::now()));
                 let _ = std::fs::remove_file(hdir.join("standby.pid"));
                 let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
