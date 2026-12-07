@@ -152,6 +152,11 @@ level, including a map over 100% of a core, explains it. Guest idle is plain HLT
 (`cpuidle` driver none); `cpuidle_haltpoll` could trim the whole-box part (needs a reboot),
 not the per-vCPU stops, which only dedicated cores remove.
 
+**The VPS is in Berlin (ipinfo.io), 98-163 ms from the owner's PC in Detroit (avg 131 ms).**
+OVH Beauharnois and Vint Hill answer in 22-23 ms from the same PC. Hosting options with
+prices: `~/.claude/research/2026-12-07-ark-hosting.md` (bare metal OVH SYS-1 in
+Beauharnois, 6 cores at 4.5 GHz with 64 GB, $44 a month).
+
 **Genesis' game-work hitches are world hazards ticking with nobody near (2026-12-07).**
 On a copy of Genesis 1's save with nobody on, 88% of slow-frame samples sat under
 `APrimalBuff::Tick`. Per class (bpftrace on the copy's own binary): `Buff_UnderwaterCyclone_C`
