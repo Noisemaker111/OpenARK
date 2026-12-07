@@ -375,14 +375,21 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
         let state_dir = dir.join("state");
         std::fs::create_dir_all(&state_dir).map_err(|e| format!("mkdir {}: {e}", state_dir.display()))?;
 
-        let livemods_so = livemods_override.unwrap_or_else(|| dir.join("liblivemods.so"));
-        if !livemods_so.exists() {
-            let default_so = c.ark_dir.join("bin/liblivemods.so");
-            if default_so.exists() {
-                let _ = std::fs::copy(&default_so, &livemods_so);
+        // Each testmap loads its own copies, so `ark stage` swaps a library into this
+        // testmap only (an arkfix stage once wrote bin/libarkfix.so, which every other
+        // testmap loads and live maps fall back to).
+        let own_copy = |so: Option<PathBuf>, file: &str| {
+            let p = so.unwrap_or_else(|| dir.join(file));
+            if !p.exists() {
+                let default_so = c.ark_dir.join("bin").join(file);
+                if default_so.exists() {
+                    let _ = std::fs::copy(&default_so, &p);
+                }
             }
-        }
-        let arkfix_so = arkfix_override.unwrap_or_else(|| c.ark_dir.join("bin/libarkfix.so"));
+            p
+        };
+        let livemods_so = own_copy(livemods_override, "liblivemods.so");
+        let arkfix_so = own_copy(arkfix_override, "libarkfix.so");
 
         let save_dir_name = format!("TestMap_{name}");
         let log_file = format!("TestMap_{name}.log");

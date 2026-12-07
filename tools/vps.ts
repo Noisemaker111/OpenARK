@@ -472,7 +472,7 @@ function cmdDeploy(args: string[]) {
  * is up, connects a real GPU-free headless client to it (unless `--no-client`), runs
  * `ark stage ... --wait-client` on the VPS, and tears down the headless client cleanly.
  */
-function cmdStage(args: string[]) {
+async function cmdStage(args: string[]) {
   const noClient = args.includes("--no-client");
   const pcClient = args.includes("--pc-client");
   const forwardArgs = args.filter((a) => a !== "--no-client" && a !== "--pc-client");
@@ -506,40 +506,69 @@ function cmdStage(args: string[]) {
   }
 
   // The client is the VPS's own (tools/bench/winclient.sh), so staging runs nothing on the
-  // PC; `--pc-client` uses the PC's headless client through run.ts instead.
+  // PC; `--pc-client` uses the PC's headless client through run.ts instead. It stays in
+  // the world until staging ends and joins again whenever it is dropped: an arkfix stage
+  // restarts the server, then waits for a player again.
+  const clientScript = ["spawn", "wait 1800", "quit", ""].join("\n");
+  let launch: () => ReturnType<typeof spawn> = () => spawn("true");
+  let cleanup: () => void = () => {};
+  if (noClient) {
+    // --no-client: someone else's client is already in the world.
+  } else if (pcClient) {
+    const script = join(REPO, "target", `stage-client-${tmName}.txt`);
+    mkdirSync(join(REPO, "target"), { recursive: true });
+    writeFileSync(script, clientScript);
+    const host = process.env.ARK_VPS_IP || "77.216.152.253";
+    const connect = `${host}:${info.game_port}?Password=${info.server_password}`;
+    console.log(`[stage] connecting the PC's headless client to testmap:${tmName} (${host}:${info.game_port})...`);
+    launch = () => spawn("bun", [join(REPO, "tools", "bench", "run.ts"), script, "--renderer", "headless", "--no-build", "--connect", connect, "--query-port", String(info.query_port), "--wait"], { cwd: REPO, stdio: "inherit" });
+    cleanup = () => spawnSync("bun", [join(REPO, "tools", "bench", "run.ts"), "--cleanup"], { cwd: REPO, stdio: "ignore" });
+  } else {
+    syncWinclient();
+    const script = `${WINCLIENT}/scripts/stage-client.txt`;
+    sshExec(`mkdir -p ${WINCLIENT}/scripts && cat > ${script}`, { input: clientScript });
+    console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
+    launch = () => spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName].map(shQuote).join(" ")], { stdio: "inherit" });
+    cleanup = () => sshExec(`for u in $(systemctl --user list-units --plain --no-legend 'winclient-*' | awk '{print $1}'); do ${WINCLIENT}/winclient.sh stop "$u"; done`);
+  }
+
+  let staging = true;
   let clientProc: ReturnType<typeof spawn> | null = null;
   const stopClient = () => {
+    staging = false;
     if (clientProc && clientProc.exitCode === null) clientProc.kill();
-    if (pcClient) spawnSync("bun", [join(REPO, "tools", "bench", "run.ts"), "--cleanup"], { cwd: REPO, stdio: "ignore" });
+    cleanup();
   };
   process.on("SIGINT", () => {
     stopClient();
     process.exit(130);
   });
-
-  if (!noClient && pcClient) {
-    const script = join(REPO, "target", `stage-client-${tmName}.txt`);
-    mkdirSync(join(REPO, "target"), { recursive: true });
-    writeFileSync(script, ["spawn", "wait 120", "quit", ""].join("\n"));
-    const host = process.env.ARK_VPS_IP || "77.216.152.253";
-    console.log(`[stage] connecting the PC's headless client to testmap:${tmName} (${host}:${info.game_port})...`);
-    const connect = `${host}:${info.game_port}?Password=${info.server_password}`;
-    clientProc = spawn("bun", [join(REPO, "tools", "bench", "run.ts"), script, "--renderer", "headless", "--no-build", "--connect", connect, "--query-port", String(info.query_port), "--wait"], { cwd: REPO, stdio: "inherit" });
-  } else if (!noClient) {
-    syncWinclient();
-    const script = `${WINCLIENT}/scripts/stage-client.txt`;
-    sshExec(`mkdir -p ${WINCLIENT}/scripts && cat > ${script}`, { input: ["spawn", "wait 120", "quit", ""].join("\n") });
-    console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
-    clientProc = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName].map(shQuote).join(" ")], { stdio: "inherit" });
+  if (!noClient) {
+    (async () => {
+      while (staging) {
+        const started = Date.now();
+        clientProc = launch();
+        const proc = clientProc;
+        await new Promise((res) => proc.on("exit", res));
+        if (!staging) break;
+        // A client that dies at once (busy game folder, no testmap) would only die again.
+        if (Date.now() - started < 30_000) {
+          console.error("[stage] the client stopped within 30 s of starting; not starting it again");
+          break;
+        }
+        console.log("[stage] the client was dropped (server restart or lost connection); joining again...");
+      }
+    })();
   }
 
   const stageCmd = ["/srv/ark/bin/ark", "stage", ...forwardArgs, "--testmap", tmName];
   if (!noClient && !forwardArgs.includes("--wait-client")) {
     stageCmd.push("--wait-client");
   }
-  const r = sshExec(stageCmd.map(shQuote).join(" "));
+  const stage = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });
+  const code = await new Promise<number | null>((res) => stage.on("exit", res));
   if (!noClient) stopClient();
-  process.exit(r.status ?? 1);
+  process.exit(code ?? 1);
 }
 
 const WINCLIENT = "/srv/ark/winclient";
@@ -673,7 +702,7 @@ if (import.meta.main) {
       cmdDeploy(rest);
       break;
     case "stage":
-      cmdStage(rest);
+      await cmdStage(rest);
       break;
     case "client":
       cmdClient(rest);
