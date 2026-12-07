@@ -602,13 +602,12 @@ export function sectionOf(keyOrName: string): SectionId {
 }
 
 /**
- * The few numbers each card shows for a section, so presets compare at a glance. "wild" is the wild level cap;
+ * The few numbers each preset row shows for a section, so presets compare at a glance. "wild" is the wild level cap;
  * a name starting with "=" is a gameplay result from DERIVED.
  */
 export const HEADLINES: Record<SectionId | "all", ReadonlyArray<readonly [label: string, name: string]>> = {
   all: [
     ["XP", "XPMultiplier"],
-    ["Lv 74 saddle", "=rexSaddle"],
     ["Harvest", "HarvestAmountMultiplier"],
     ["Taming", "TamingSpeedMultiplier"],
     ["Rex tame", "=rexTame"],
@@ -620,8 +619,6 @@ export const HEADLINES: Record<SectionId | "all", ReadonlyArray<readonly [label:
   ],
   harvest: [
     ["XP", "XPMultiplier"],
-    ["Lv 74 saddle", "=rexSaddle"],
-    ["Lv 62 saddle", "=argySaddle"],
     ["Harvest", "HarvestAmountMultiplier"],
     ["Node HP", "HarvestHealthMultiplier"],
     ["Stacks", "ItemStackSizeMultiplier"],
@@ -739,18 +736,8 @@ export function levelCost(r: Rates, level: Milestone) {
 
 const byName = (n: string) => CREATURES.find((c) => c.name === n)!;
 
-/** Gameplay results the preset cards show next to the multipliers, so a card says how fast you level, tame and raise. */
+/** Gameplay results the preset rows show next to the multipliers, so a row says how fast you tame and raise. */
 export const DERIVED: Record<string, { label?: (r: Rates) => string; value: (r: Rates) => number; fmt: (v: number) => string; what: string }> = {
-  "=rexSaddle": {
-    value: (r) => levelCost(r, 74).rexKills,
-    fmt: (v) => `${v.toLocaleString()} Rex kills`,
-    what: "Wild Rex kills at the level cap to reach level 74 (Rex saddle)",
-  },
-  "=argySaddle": {
-    value: (r) => levelCost(r, 62).rafts,
-    fmt: (v) => `${v.toLocaleString()} rafts`,
-    what: "Wooden rafts crafted to reach level 62 (Argentavis saddle)",
-  },
   "=rexTame": tameHeadline("Rex"),
   "=argyTame": tameHeadline("Argentavis", "Argy"),
   "=gigaTame": tameHeadline("Giganotosaurus", "Giga"),

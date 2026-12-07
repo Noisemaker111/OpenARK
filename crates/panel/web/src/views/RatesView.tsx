@@ -605,7 +605,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
 
       <PresetCards
         cards={cards}
-        headlines={applyTo.length === SECTION_IDS.length ? HEADLINES.all : applyTo.flatMap((id) => HEADLINES[id]).slice(0, 8)}
+        headlines={applyTo.length === SECTION_IDS.length ? HEADLINES.all : applyTo.flatMap((id) => HEADLINES[id])}
         applyTo={applyTo}
         onApplyTo={setApplyTo}
         plan={planFor}
