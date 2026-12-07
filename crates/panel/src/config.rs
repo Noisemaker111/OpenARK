@@ -676,10 +676,10 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    fn sample_config() -> Config {
+    pub fn sample_config() -> Config {
         Config {
             listen: "127.0.0.1:8080".into(),
             public_host: "example.com".into(),

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { ClientInfo, LogsResp, MapStatus, SettingsResp, StatusResp } from "../lib/types";
 import { durSec, formatGb, post } from "../lib/api";
+import { steamLink as buildSteamLink } from "../lib/format";
 import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
 import { Button, Card, CardHeader, Input, LinkButton } from "../components/ui";
@@ -78,7 +79,7 @@ export function ClusterView({
 
   const primaryMap = online.find((m) => m.map === "TheIsland") || online[0] || status.maps[0];
   const pw = status.join.password || "";
-  const steamLink = (m: MapStatus) => (pw ? `${m.steam}/${encodeURIComponent(pw)}` : m.steam);
+  const steamLink = (m: MapStatus) => buildSteamLink(m, pw);
 
   const copyText = (key: string, val: string, label: string) => {
     navigator.clipboard.writeText(val).then(() => {

@@ -14,6 +14,7 @@
 use crate::bench_script::{self, Step};
 use crate::game::slot;
 use crate::sampler::{Counts, Sampler};
+use crate::ue::{FString, patch_engine_vtables, read_fstring, redact_secrets};
 use crate::Exe;
 use arkrcon as rcon;
 use core::ffi::c_void;
@@ -84,14 +85,6 @@ pub struct TArray {
 
 /// Locations of fake players; each engine tick wakes the world around every one.
 static VIEWERS: Mutex<Vec<[f32; 3]>> = Mutex::new(Vec::new());
-
-/// `FString`: a `TArray<TCHAR>` whose count includes the terminating zero.
-#[repr(C)]
-pub struct FString {
-    data: *mut u16,
-    num: i32,
-    max: i32,
-}
 
 struct Engine {
     exe: Exe,
@@ -437,41 +430,15 @@ pub fn requested() -> bool {
     crate::has_switch("-arkbench") || auto_join_url().is_some()
 }
 
-/// Points every entry equal to `original` in the engine's tables at `replacement`.
-/// Slots are found by address, not taken from the build: the client's and the server's
-/// tables are laid out apart.
-fn patch_engine_vtables(at: &dyn Fn(&str) -> Option<usize>, original: usize, replacement: usize) -> usize {
-    use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
-    let mut patched = 0;
-    for vt in ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"].into_iter().filter_map(at) {
-        let Some(i) = (0..512).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == original) else { continue };
-        let entry = (vt + i * 8) as *mut usize;
-        let mut old = 0;
-        if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
-            unsafe { *entry = replacement };
-            patched += 1;
-        }
-    }
-    patched
-}
-
-/// The engine's own reports that a connection or a map change failed (what the game
-/// shows as "Connection lost", "Failed to join", ...). The bench stops on the first one
-/// with the game's reason, instead of waiting on a step that can no longer happen.
-type NetworkFailure = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, i32, *const FString);
-type TravelFailure = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, *const FString);
 type GetSessionTokenFn = unsafe extern "system" fn(*mut c_void, *mut FString, *const c_void) -> *mut FString;
 type BytesToHexFn = unsafe extern "system" fn(*mut FString, *const u8, i32) -> *mut FString;
 type SteamUserFn = unsafe extern "C" fn() -> *mut c_void;
 type InitiateGameConnFn = unsafe extern "system" fn(*mut c_void, *mut u8, i32, u64, u32, u16, bool) -> i32;
 
-static NETWORK_FAILURE: OnceLock<NetworkFailure> = OnceLock::new();
-static TRAVEL_FAILURE: OnceLock<TravelFailure> = OnceLock::new();
 static ORIG_GET_SESSION_TOKEN: OnceLock<GetSessionTokenFn> = OnceLock::new();
 static BYTES_TO_HEX: OnceLock<BytesToHexFn> = OnceLock::new();
 /// `(server_steam_id, ipv4_host_order, game_port)` fetched via A2S_INFO for `-arkjoin`.
 static STEAM_JOIN_TARGET: Mutex<Option<(u64, u32, u16)>> = Mutex::new(None);
-static FAILURE: Mutex<Option<String>> = Mutex::new(None);
 
 /// Queries a Source/ARK server's Query Port via A2S_INFO (handling Steam's 0x41 challenge)
 /// and extracts `OWNINGID:<steam64>` so `ISteamUser::InitiateGameConnection` produces a real
@@ -565,41 +532,6 @@ unsafe extern "system" fn get_session_token_hook(
     );
     unsafe { bytes_to_hex(out, blob.as_ptr(), len) }
 }
-const NETWORK_FAILURES: [&str; 14] = [
-    "NetDriverAlreadyExists", "NetDriverCreateFailure", "NetDriverListenFailure", "ConnectionLost", "ConnectionTimeout", "FailureReceived",
-    "BuildIdMismatch", "OutdatedClient", "OutdatedServer", "PendingConnectionFailure", "TotalConversionIDMismatch", "ModMisMatch",
-    "ModDLCNotInstalled", "PGTerrainMismatch",
-];
-const TRAVEL_FAILURES: [&str; 12] = [
-    "NoLevel", "LoadMapFailure", "InvalidURL", "PackageMissing", "PackageVersion", "NoDownload", "TravelFailure", "CheatCommands",
-    "PendingNetGameCreateFailure", "CloudSaveFailure", "ServerTravelFailure", "ClientTravelFailure",
-];
-
-fn fstring(s: *const FString) -> String {
-    if s.is_null() || unsafe { (*s).data.is_null() } {
-        return String::new();
-    }
-    let n = unsafe { ((*s).num - 1).max(0) } as usize;
-    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts((*s).data, n) })
-}
-
-fn report_failure(what: String) {
-    crate::log(&format!("bench: the game reports {what}"));
-    crate::diag::event("net_failure", &what, "");
-    FAILURE.lock().unwrap().get_or_insert(what);
-}
-
-unsafe extern "system" fn on_network_failure(this: *mut c_void, world: *mut c_void, driver: *mut c_void, kind: i32, error: *const FString) {
-    let name = NETWORK_FAILURES.get(kind as usize).copied().unwrap_or("network failure");
-    report_failure(format!("{name}: {}", fstring(error)));
-    unsafe { NETWORK_FAILURE.get().expect("set before patching")(this, world, driver, kind, error) };
-}
-
-unsafe extern "system" fn on_travel_failure(this: *mut c_void, world: *mut c_void, kind: i32, error: *const FString) {
-    let name = TRAVEL_FAILURES.get(kind as usize).copied().unwrap_or("travel failure");
-    report_failure(format!("{name}: {}", fstring(error)));
-    unsafe { TRAVEL_FAILURE.get().expect("set before patching")(this, world, kind, error) };
-}
 
 pub fn install() {
     let Some(exe) = crate::exe() else {
@@ -649,19 +581,6 @@ pub fn install() {
     if patch_engine_vtables(&at, tick, engine_tick as Tick as usize) == 0 {
         crate::log("bench: no engine vtable holds UGameEngine::Tick");
         return;
-    }
-    let net = at("?HandleNetworkFailure@UShooterEngine@@UEAAXPEAVUWorld@@PEAVUNetDriver@@W4Type@ENetworkFailure@@AEBVFString@@@Z")
-        .or_else(|| at("?HandleNetworkFailure@UEngine@@UEAAXPEAVUWorld@@PEAVUNetDriver@@W4Type@ENetworkFailure@@AEBVFString@@@Z"));
-    let travel = at("?HandleTravelFailure@UEngine@@UEAAXPEAVUWorld@@W4Type@ETravelFailure@@AEBVFString@@@Z");
-    let hooked = net.is_some_and(|f| {
-        NETWORK_FAILURE.get_or_init(|| unsafe { std::mem::transmute::<usize, NetworkFailure>(f) });
-        patch_engine_vtables(&at, f, on_network_failure as NetworkFailure as usize) > 0
-    }) && travel.is_some_and(|f| {
-        TRAVEL_FAILURE.get_or_init(|| unsafe { std::mem::transmute::<usize, TravelFailure>(f) });
-        patch_engine_vtables(&at, f, on_travel_failure as TravelFailure as usize) > 0
-    });
-    if !hooked {
-        crate::log("bench: the engine's connection and travel failure handlers weren't found; failures will show only as a stuck step");
     }
     if auto_join {
         if let (Some(vt), Some(orig_tok), Some(b2h)) = (
@@ -1131,20 +1050,6 @@ fn console(e: &Engine, pc: *mut c_void, cmd: &str) -> String {
     out
 }
 
-/// A step as logged: passwords (`Password=...`, `EnableCheats ...`) hidden; the logs
-/// are copied into the results.
-fn redact(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(i) = ["Password=", "EnableCheats "].iter().filter_map(|k| rest.find(k).map(|i| i + k.len())).min() {
-        out += &rest[..i];
-        out += "***";
-        rest = &rest[i..];
-        rest = &rest[rest.find(|c: char| c == '?' || c == '"' || c.is_whitespace()).unwrap_or(rest.len())..];
-    }
-    out + rest
-}
-
 /// Whether this client hosts the game (`<map>?listen`) rather than joining a server.
 fn hosting() -> bool {
     crate::command_line().to_ascii_lowercase().contains("?listen")
@@ -1215,7 +1120,7 @@ fn observe(e: &Engine, before: Option<&Shown>) -> Shown {
         (_, Some(f)) if world != 0 => {
             let mut ret = FString { data: std::ptr::null_mut(), num: 0, max: 0 };
             unsafe { f(world as *mut c_void, &mut ret) };
-            let name = fstring(&ret);
+            let name = read_fstring(&ret);
             if !ret.data.is_null() {
                 unsafe { (e.free)(ret.data as *mut c_void) };
             }
@@ -1240,7 +1145,7 @@ fn fail(e: &Engine, r: &mut Run, why: &str) {
     use std::io::Write;
     crate::log(&format!("bench: FAILED: {why}"));
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
-        let _ = writeln!(f, "failed {}", redact(why));
+        let _ = writeln!(f, "failed {}", redact_secrets(why));
     }
     r.next = r.steps.len();
     unsafe { (e.exit)(false) };
@@ -1341,7 +1246,7 @@ fn step(e: &Engine, r: &mut Run) {
         r.progress = (Instant::now(), r.ticks);
     }
     if r.next < r.steps.len() {
-        if let Some(why) = FAILURE.lock().unwrap().take() {
+        if let Some(why) = crate::diag::take_last_failure() {
             // A join may fail before Steam has handed the client its login ticket
             // (fetched in the background at startup); `join` tries again after each
             // reported failure, three times in all.
@@ -1355,7 +1260,7 @@ fn step(e: &Engine, r: &mut Run) {
                 r.next = r.steps.len();
                 return;
             } else {
-                let at = redact(&format!("{:?}", r.steps[r.next]));
+                let at = redact_secrets(&format!("{:?}", r.steps[r.next]));
                 fail(e, r, &format!("the game reports {why} (at step {}: {at})", r.next + 1));
                 return;
             }
@@ -1441,7 +1346,7 @@ fn step(e: &Engine, r: &mut Run) {
                 Step::Cmd(c) if e.exe == Exe::Client => match pc {
                     Some(pc) => {
                         let out = console(e, pc, c);
-                        crate::log(&format!("bench: `{}` -> {}", redact(c), if out.is_empty() { "(no output)" } else { &out }));
+                        crate::log(&format!("bench: `{}` -> {}", redact_secrets(c), if out.is_empty() { "(no output)" } else { &out }));
                         true
                     }
                     None => false,
@@ -1527,13 +1432,13 @@ fn step(e: &Engine, r: &mut Run) {
         };
         if !done {
             if !r.waiting_logged {
-                crate::log(&format!("bench: waiting on step {}: {}", r.next + 1, redact(&format!("{s:?}"))));
+                crate::log(&format!("bench: waiting on step {}: {}", r.next + 1, redact_secrets(&format!("{s:?}"))));
                 r.waiting_logged = true;
             }
             let (since, at_tick) = r.progress;
             if !timed(&s) && since.elapsed().as_secs() >= STALL_SECS && r.ticks - at_tick >= STALL_TICKS {
                 let shows = r.shown.as_ref().map(|s| s.to_string()).unwrap_or_default();
-                let why = format!("step {} ({}) made no progress for {} s; the game shows {shows}", r.next + 1, redact(&format!("{s:?}")), since.elapsed().as_secs());
+                let why = format!("step {} ({}) made no progress for {} s; the game shows {shows}", r.next + 1, redact_secrets(&format!("{s:?}")), since.elapsed().as_secs());
                 fail(e, r, &why);
             }
             return;
@@ -1549,10 +1454,18 @@ fn step(e: &Engine, r: &mut Run) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn redact_hides_passwords() {
-        assert_eq!(super::redact(r#"Join("127.0.0.1:7777?Password=abc1")"#), r#"Join("127.0.0.1:7777?Password=***")"#);
-        assert_eq!(super::redact("EnableCheats xyz"), "EnableCheats ***");
-        assert_eq!(super::redact("a?ServerPassword=p?ServerAdminPassword=q?RCON=1"), "a?ServerPassword=***?ServerAdminPassword=***?RCON=1");
-        assert_eq!(super::redact("cheat God"), "cheat God");
+    fn split_join_password_extracts_pw_and_preserves_other_options() {
+        assert_eq!(
+            super::split_join_password("play.ark.noisemakerjon.com:7777?Password=secret"),
+            ("play.ark.noisemakerjon.com:7777".into(), Some("secret".into()))
+        );
+        assert_eq!(
+            super::split_join_password("1.2.3.4:7777?listen?ServerPassword=pw123?foo=bar"),
+            ("1.2.3.4:7777?listen?foo=bar".into(), Some("pw123".into()))
+        );
+        assert_eq!(
+            super::split_join_password("1.2.3.4:7777"),
+            ("1.2.3.4:7777".into(), None)
+        );
     }
 }

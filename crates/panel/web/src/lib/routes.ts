@@ -1,0 +1,67 @@
+import {
+  Archive,
+  BookOpen,
+  Boxes,
+  FolderOpen,
+  Server,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  Terminal,
+  Users,
+} from "lucide-react";
+import type { GameServerTab } from "../views/GameServerView";
+
+export type ArkTabId = "cluster" | "guide" | "rates" | "mods" | "players" | "system";
+export type Scope = { kind: "hub" } | { kind: "access" } | { kind: "ark" } | { kind: "server"; id: string };
+
+export const ARK_TABS: Array<{ id: ArkTabId; label: string; short: string; Icon: typeof Server; mobile?: boolean }> = [
+  { id: "cluster", label: "Cluster", short: "Maps", Icon: Server, mobile: true },
+  { id: "guide", label: "How to join", short: "Join", Icon: BookOpen, mobile: false },
+  { id: "rates", label: "Rates & Rules", short: "Rates", Icon: SlidersHorizontal, mobile: true },
+  { id: "mods", label: "Mods", short: "Mods", Icon: Boxes, mobile: true },
+  { id: "players", label: "Players & Backups", short: "Players", Icon: Users, mobile: true },
+  { id: "system", label: "Access & System", short: "System", Icon: Settings, mobile: true },
+];
+
+export const SERVER_TABS: Array<{ id: GameServerTab; label: string; short: string; Icon: typeof Terminal }> = [
+  { id: "console", label: "Console & Status", short: "Console", Icon: Terminal },
+  { id: "whitelist", label: "Whitelist", short: "Whitelist", Icon: ShieldCheck },
+  { id: "settings", label: "Settings", short: "Settings", Icon: SlidersHorizontal },
+  { id: "files", label: "Files", short: "Files", Icon: FolderOpen },
+  { id: "backups", label: "Backups", short: "Backups", Icon: Archive },
+];
+
+const ARK_HASH_ALIASES: Record<string, ArkTabId> = {
+  settings: "rates",
+  play: "guide",
+  maps: "cluster",
+  backups: "players",
+  activity: "system",
+};
+
+export function parseLocation(
+  path = window.location.pathname,
+  rawHash = window.location.hash,
+): { scope: Scope; arkTab: ArkTabId; serverTab: GameServerTab } {
+  const hash = rawHash.replace("#", "").split("/")[0];
+
+  if (path.startsWith("/access")) {
+    return { scope: { kind: "access" }, arkTab: "cluster", serverTab: "console" };
+  }
+
+  const srvMatch = path.match(/^\/server\/([A-Za-z0-9_-]+)/);
+  if (srvMatch) {
+    const serverTab = SERVER_TABS.some((t) => t.id === hash) ? (hash as GameServerTab) : "console";
+    return { scope: { kind: "server", id: srvMatch[1] }, arkTab: "cluster", serverTab };
+  }
+
+  const arkTab: ArkTabId = ARK_TABS.some((t) => t.id === hash)
+    ? (hash as ArkTabId)
+    : ARK_HASH_ALIASES[hash] ?? "cluster";
+
+  if (path.startsWith("/ark") || Boolean(hash)) {
+    return { scope: { kind: "ark" }, arkTab, serverTab: "console" };
+  }
+  return { scope: { kind: "hub" }, arkTab: "cluster", serverTab: "console" };
+}

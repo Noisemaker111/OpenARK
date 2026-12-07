@@ -1,21 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 import {
-  Archive,
   ArrowLeft,
   BookOpen,
-  Boxes,
   Diamond,
-  FolderOpen,
   LayoutGrid,
   LogOut,
   Search,
   Server,
-  Settings,
   ShieldCheck,
-  SlidersHorizontal,
-  Terminal,
-  Users,
 } from "lucide-react";
 import type {
   AuthInfo,
@@ -28,6 +21,7 @@ import type {
 } from "./lib/types";
 import { AuthRequiredError, api, post, putSettings } from "./lib/api";
 import { notify, track } from "./lib/notify";
+import { ARK_TABS, SERVER_TABS, parseLocation, type ArkTabId, type Scope } from "./lib/routes";
 import { Input, buttonClass } from "./components/ui";
 import { PRESETS } from "./lib/arkData";
 import { CommandPalette } from "./components/CommandPalette";
@@ -40,54 +34,6 @@ import { GuideView } from "./views/GuideView";
 import { HubHomeView } from "./views/HubHomeView";
 import { HubAccessView } from "./views/HubAccessView";
 import { GameServerView, type GameServerTab } from "./views/GameServerView";
-
-type ArkTabId = "cluster" | "guide" | "rates" | "mods" | "players" | "system";
-type Scope = { kind: "hub" } | { kind: "access" } | { kind: "ark" } | { kind: "server"; id: string };
-
-const ARK_TABS: Array<{ id: ArkTabId; label: string; short: string; Icon: typeof Server; mobile?: boolean }> = [
-  { id: "cluster", label: "Cluster", short: "Maps", Icon: Server, mobile: true },
-  { id: "guide", label: "How to join", short: "Join", Icon: BookOpen, mobile: false },
-  { id: "rates", label: "Rates & Rules", short: "Rates", Icon: SlidersHorizontal, mobile: true },
-  { id: "mods", label: "Mods", short: "Mods", Icon: Boxes, mobile: true },
-  { id: "players", label: "Players & Backups", short: "Players", Icon: Users, mobile: true },
-  { id: "system", label: "Access & System", short: "System", Icon: Settings, mobile: true },
-];
-
-const SERVER_TABS: Array<{ id: GameServerTab; label: string; short: string; Icon: typeof Terminal }> = [
-  { id: "console", label: "Console & Status", short: "Console", Icon: Terminal },
-  { id: "whitelist", label: "Whitelist", short: "Whitelist", Icon: ShieldCheck },
-  { id: "settings", label: "Settings", short: "Settings", Icon: SlidersHorizontal },
-  { id: "files", label: "Files", short: "Files", Icon: FolderOpen },
-  { id: "backups", label: "Backups", short: "Backups", Icon: Archive },
-];
-
-function parseLocation(): { scope: Scope; arkTab: ArkTabId; serverTab: GameServerTab } {
-  const path = window.location.pathname;
-  const hash = window.location.hash.replace("#", "").split("/")[0];
-
-  if (path.startsWith("/access")) {
-    return { scope: { kind: "access" }, arkTab: "cluster", serverTab: "console" };
-  }
-
-  const srvMatch = path.match(/^\/server\/([A-Za-z0-9_-]+)/);
-  if (srvMatch) {
-    const st = SERVER_TABS.some((t) => t.id === hash) ? (hash as GameServerTab) : "console";
-    return { scope: { kind: "server", id: srvMatch[1] }, arkTab: "cluster", serverTab: st };
-  }
-
-  let arkTab: ArkTabId = "cluster";
-  if (ARK_TABS.some((t) => t.id === hash)) arkTab = hash as ArkTabId;
-  else if (hash === "settings") arkTab = "rates";
-  else if (hash === "play") arkTab = "guide";
-  else if (hash === "maps") arkTab = "cluster";
-  else if (hash === "backups") arkTab = "players";
-  else if (hash === "activity") arkTab = "system";
-
-  if (path.startsWith("/ark") || Boolean(hash)) {
-    return { scope: { kind: "ark" }, arkTab, serverTab: "console" };
-  }
-  return { scope: { kind: "hub" }, arkTab: "cluster", serverTab: "console" };
-}
 
 export function App() {
   const initial = parseLocation();
@@ -352,6 +298,7 @@ export function App() {
   const activePelicanServer =
     scope.kind === "server" ? hub?.servers.find((s) => s.identifier === scope.id) || null : null;
 
+  const isTopScope = scope.kind === "hub" || scope.kind === "access";
   const brandTitle =
     scope.kind === "ark"
       ? status?.join.name || "ARK Cluster"
@@ -390,7 +337,7 @@ export function App() {
           </div>
         </button>
 
-        {scope.kind !== "hub" && scope.kind !== "access" && (
+        {!isTopScope && (
           <button
             type="button"
             onClick={goHub}
@@ -416,7 +363,7 @@ export function App() {
         )}
 
         <nav className="space-y-0.5 flex-1 overflow-y-auto">
-          {scope.kind === "hub" || scope.kind === "access" ? (
+          {isTopScope ? (
             <>
               <button
                 type="button"
@@ -566,7 +513,7 @@ export function App() {
           <span className="font-semibold text-sm text-fg truncate">{brandTitle}</span>
         </div>
         <div className="flex items-center gap-1">
-          {(scope.kind === "hub" || scope.kind === "access") && (
+          {isTopScope && (
             <button
               type="button"
               onClick={scope.kind === "access" ? goHub : goAccess}
@@ -671,6 +618,7 @@ export function App() {
                 logs={logs}
                 onRefresh={refreshStatus}
                 onRefreshSettings={refreshSettings}
+                onOpenAccess={goAccess}
               />
             ) : null}
           </>

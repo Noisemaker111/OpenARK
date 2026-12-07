@@ -12,6 +12,8 @@
 //! shared with friends. Everything anyone does is written to audit.log with their name.
 mod cli;
 mod config;
+mod http;
+mod pack;
 mod pelican;
 mod server;
 mod util;
@@ -262,28 +264,6 @@ fn auth_error_page(title: &str, msg: &str) -> Response {
     (StatusCode::FORBIDDEN, Html(html)).into_response()
 }
 
-/// Runs `curl -sS -m 15 --config -` piping config directives via stdin so secrets
-/// (`client_secret`, bearer tokens) never appear in `/proc/<pid>/cmdline`.
-async fn curl_stdin(config_lines: &str) -> Result<Vec<u8>, ()> {
-    use tokio::io::AsyncWriteExt;
-    let mut child = tokio::process::Command::new("curl")
-        .args(["-sS", "-m", "15", "--config", "-"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|_| ())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(config_lines.as_bytes()).await;
-    }
-    let out = child.wait_with_output().await.map_err(|_| ())?;
-    if out.status.success() { Ok(out.stdout) } else { Err(()) }
-}
-
-fn curl_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"").replace(['\r', '\n'], "")
-}
-
 async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): Query<OAuthCallback>) -> Response {
     let Some(g) = app.google.clone() else {
         return auth_error_page("Google sign-in unavailable", "Google sign-in is not configured on this server.");
@@ -315,13 +295,13 @@ async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): Quer
          data-urlencode = \"redirect_uri={}\"\n\
          data-urlencode = \"code_verifier={}\"\n\
          data-urlencode = \"grant_type=authorization_code\"\n",
-        curl_escape(&code),
-        curl_escape(&g.client_id),
-        curl_escape(&g.client_secret),
-        curl_escape(&g.redirect_uri),
-        curl_escape(&verifier),
+        http::curl_escape(&code),
+        http::curl_escape(&g.client_id),
+        http::curl_escape(&g.client_secret),
+        http::curl_escape(&g.redirect_uri),
+        http::curl_escape(&verifier),
     );
-    let Ok(out) = curl_stdin(&token_cfg).await else {
+    let Ok(out) = http::curl_stdin(&token_cfg, 15).await else {
         return auth_error_page("Sign-in failed", "Could not reach Google to finish signing in.");
     };
     let tv: Value = serde_json::from_slice(&out).unwrap_or(Value::Null);
@@ -331,9 +311,9 @@ async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): Quer
 
     let user_cfg = format!(
         "url = \"https://openidconnect.googleapis.com/v1/userinfo\"\nheader = \"Authorization: Bearer {}\"\n",
-        curl_escape(access_token),
+        http::curl_escape(access_token),
     );
-    let Ok(uout) = curl_stdin(&user_cfg).await else {
+    let Ok(uout) = http::curl_stdin(&user_cfg, 15).await else {
         return auth_error_page("Sign-in failed", "Could not load your Google profile.");
     };
     let uv: Value = serde_json::from_slice(&uout).unwrap_or(Value::Null);
@@ -1378,8 +1358,6 @@ async fn client_dll(State(app): State<Shared>, h: HeaderMap) -> Response {
     }
 }
 
-/// Generates a 1-click Windows ZIP containing `d3d11.dll`, `Install-ARK-Speedup.bat`,
-/// `Uninstall-ARK-Speedup.bat`, and `README.txt` pre-configured for this cluster.
 async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
     if let Err(r) = app.session(&h, false) {
         return r;
@@ -1388,108 +1366,7 @@ async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
     let Ok(dll_bytes) = std::fs::read(c.client_dll()) else {
         return err(StatusCode::NOT_FOUND, "client patch DLL is not uploaded yet");
     };
-    let sha = util::hex(&util::sha256(&dll_bytes));
-    let host = &c.public_host;
-    let game_port = c.game.port;
-    let query_port = c.game.query_port;
-    let pw = &c.game.server_password;
-    let name = &c.game.session_name;
-    let steam_connect = if pw.is_empty() {
-        format!("steam://connect/{host}:{query_port}")
-    } else {
-        format!("steam://connect/{host}:{query_port}/{pw}")
-    };
-    let shortcut_args = if pw.is_empty() {
-        format!("-NoBattlEye -nosplash -arkjoin={host}:{game_port} -arkqport={query_port}")
-    } else {
-        format!("-NoBattlEye -nosplash -arkjoin={host}:{game_port} -arkqport={query_port} -arkpw={pw}")
-    };
-
-    let install_bat = format!(
-        "@echo off\r\n\
-setlocal enabledelayedexpansion\r\n\
-title ARK Speedup Installer ({name})\r\n\
-echo ============================================================\r\n\
-echo   ARK: Survival Evolved Speedup Patch Installer\r\n\
-echo   Server: {name} ({host}:{query_port})\r\n\
-echo ============================================================\r\n\
-echo.\r\n\
-echo What this does:\r\n\
-echo  1. Finds your Steam ARK folder automatically.\r\n\
-echo  2. Copies d3d11.dll next to ShooterGame.exe (no game files overwritten).\r\n\
-echo  3. Creates a 1-click Desktop shortcut that launches ARK fast (No BattlEye)\r\n\
-echo     and connects straight into {name} automatically.\r\n\
-echo  * Uninstall anytime by double-clicking Uninstall-ARK-Speedup.bat.\r\n\
-echo.\r\n\
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
-  \"$src = Join-Path '%~dp0' 'd3d11.dll';\" ^\r\n\
-  \"if (-not (Test-Path $src)) {{ Write-Host 'ERROR: Extract the entire ZIP folder first!' -ForegroundColor Red; exit 1 }};\" ^\r\n\
-  \"$roots = @('C:\\Program Files (x86)\\Steam','C:\\Program Files\\Steam');\" ^\r\n\
-  \"try {{ $r = (Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -EA SilentlyContinue).SteamPath; if ($r) {{ $roots += ($r -replace '/','\\') }} }} catch {{}};\" ^\r\n\
-  \"$libs = @($roots);\" ^\r\n\
-  \"foreach ($r in $roots) {{ $vdf = Join-Path $r 'steamapps\\libraryfolders.vdf'; if (Test-Path $vdf) {{ [regex]::Matches((Get-Content $vdf -Raw), '\\\"path\\\"\\s+\\\"([^\\\"]+)\\\"') | ForEach-Object {{ $libs += ($_.Groups[1].Value -replace '\\\\\\\\','\\') }} }} }};\" ^\r\n\
-  \"'C','D','E','F','G','H' | ForEach-Object {{ $libs += $_ + ':\\SteamLibrary'; $libs += $_ + ':\\Steam' }};\" ^\r\n\
-  \"$bin = $null; foreach ($l in ($libs | Select-Object -Unique)) {{ $cand = Join-Path $l 'steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64'; if (Test-Path (Join-Path $cand 'ShooterGame.exe')) {{ $bin = $cand; break }} }};\" ^\r\n\
-  \"if (-not $bin) {{ $bin = Read-Host 'Could not auto-find ARK. Paste your ...\\ARK\\ShooterGame\\Binaries\\Win64 path' }};\" ^\r\n\
-  \"if (-not (Test-Path (Join-Path $bin 'ShooterGame.exe'))) {{ Write-Host 'ERROR: ShooterGame.exe not found in that folder.' -ForegroundColor Red; exit 1 }};\" ^\r\n\
-  \"Copy-Item -Force $src (Join-Path $bin 'd3d11.dll');\" ^\r\n\
-  \"$ws = New-Object -ComObject WScript.Shell; $desk = [Environment]::GetFolderPath('Desktop');\" ^\r\n\
-  \"$sc = $ws.CreateShortcut((Join-Path $desk 'Play ARK (Fast - {name}).lnk'));\" ^\r\n\
-  \"$sc.TargetPath = (Join-Path $bin 'ShooterGame.exe'); $sc.WorkingDirectory = $bin; $sc.Arguments = '{shortcut_args}'; $sc.Save();\" ^\r\n\
-  \"Write-Host ('Installed cleanly into: ' + $bin) -ForegroundColor Green;\" ^\r\n\
-  \"Write-Host 'Created Desktop shortcut: Play ARK (Fast - {name})' -ForegroundColor Green\"\r\n\
-if errorlevel 1 ( pause & exit /b 1 )\r\n\
-echo.\r\n\
-echo Ready! Double-click 'Play ARK (Fast - {name})' on your Desktop.\r\n\
-echo It launches ARK patched (No BattlEye) and joins {host}:{game_port} automatically.\r\n\
-echo (Keep Steam open in the background; do not also click steam://connect while it is running.)\r\n\
-echo.\r\n\
-pause\r\n"
-    );
-
-    let uninstall_bat = format!(
-        "@echo off\r\n\
-title Uninstall ARK Speedup Patch\r\n\
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
-  \"$roots = @('C:\\Program Files (x86)\\Steam','C:\\Program Files\\Steam');\" ^\r\n\
-  \"try {{ $r = (Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -EA SilentlyContinue).SteamPath; if ($r) {{ $roots += ($r -replace '/','\\') }} }} catch {{}};\" ^\r\n\
-  \"$libs = @($roots);\" ^\r\n\
-  \"foreach ($r in $roots) {{ $vdf = Join-Path $r 'steamapps\\libraryfolders.vdf'; if (Test-Path $vdf) {{ [regex]::Matches((Get-Content $vdf -Raw), '\\\"path\\\"\\s+\\\"([^\\\"]+)\\\"') | ForEach-Object {{ $libs += ($_.Groups[1].Value -replace '\\\\\\\\','\\') }} }} }};\" ^\r\n\
-  \"'C','D','E','F','G','H' | ForEach-Object {{ $libs += $_ + ':\\SteamLibrary'; $libs += $_ + ':\\Steam' }};\" ^\r\n\
-  \"$removed = 0; foreach ($l in ($libs | Select-Object -Unique)) {{ $dll = Join-Path $l 'steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64\\d3d11.dll'; if (Test-Path $dll) {{ Remove-Item -Force $dll; Write-Host ('Removed: ' + $dll) -ForegroundColor Green; $removed++ }} }};\" ^\r\n\
-  \"$lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Play ARK (Fast - {name}).lnk'; if (Test-Path $lnk) {{ Remove-Item -Force $lnk }};\" ^\r\n\
-  \"if ($removed -eq 0) {{ Write-Host 'No d3d11.dll found (already uninstalled).' -ForegroundColor Yellow }}\"\r\n\
-pause\r\n"
-    );
-
-    let readme = format!(
-        "ARK: Survival Evolved Speedup Patch ({name})\r\n\
-=============================================\r\n\
-\r\n\
-Server address: {host}:{query_port}\r\n\
-Steam link:     {steam_connect}\r\n\
-Join password:  {pw}\r\n\
-DLL SHA-256:    {sha}\r\n\
-\r\n\
-HOW TO INSTALL (10 seconds):\r\n\
-1. Extract this entire ZIP into a normal folder.\r\n\
-2. Double-click Install-ARK-Speedup.bat.\r\n\
-3. Launch ARK using the new Desktop shortcut (or Steam -> 'Play ARK (No BattlEye Anti-Cheat)').\r\n\
-\r\n\
-WHAT IT DOES:\r\n\
-- Merges metal/stone/wood base pieces into 32m chunks (2x+ faster FPS in bases).\r\n\
-- Replaces slow UE4 memory allocator, tick scheduler, and frustum/occlusion culling.\r\n\
-- Fixes ARK's long map-load freeze on first join.\r\n\
-- Zero game files are modified. Delete d3d11.dll (or run Uninstall-ARK-Speedup.bat) to revert.\r\n\
-- For private/unofficial No-BattlEye servers only (our server has BattlEye off).\r\n"
-    );
-
-    let zip = util::zip_store(&[
-        ("d3d11.dll", &dll_bytes),
-        ("Install-ARK-Speedup.bat", install_bat.as_bytes()),
-        ("Uninstall-ARK-Speedup.bat", uninstall_bat.as_bytes()),
-        ("README.txt", readme.as_bytes()),
-    ]);
+    let zip = pack::build_client_pack_zip(&c, &dll_bytes);
     (
         [
             (header::CONTENT_TYPE, "application/zip"),

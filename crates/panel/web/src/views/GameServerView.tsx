@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { GameWhitelistResp, HubFileEntry, HubServerDetail } from "../lib/types";
 import { api, del, durSec, formatGb, post, put } from "../lib/api";
+import { formatBytes } from "../lib/format";
 import { notify, track } from "../lib/notify";
 import { Button, Card, CardHeader, Empty, Input, Switch } from "../components/ui";
 
@@ -24,13 +25,6 @@ export type GameServerTab = "console" | "whitelist" | "settings" | "files" | "ba
 
 function stripAnsi(s: string): string {
   return s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, "");
-}
-
-function fmtBytes(b: number): string {
-  if (!b || b <= 0) return "0 MB";
-  const gb = b / (1024 * 1024 * 1024);
-  if (gb >= 1) return `${gb.toFixed(2)} GB`;
-  return `${Math.round(b / (1024 * 1024))} MB`;
 }
 
 export function GameServerView({
@@ -324,10 +318,10 @@ export function GameServerView({
               </button>
               <span>CPU {cpuPct.toFixed(0)}%</span>
               <span>
-                RAM {fmtBytes(ramBytes)} / {formatGb(detail.limits.memory)}
+                RAM {formatBytes(ramBytes, 2)} / {formatGb(detail.limits.memory)}
               </span>
               <span>
-                Disk {fmtBytes(diskBytes)} / {formatGb(detail.limits.disk)}
+                Disk {formatBytes(diskBytes, 2)} / {formatGb(detail.limits.disk)}
               </span>
               {uptimeMs > 0 && <span>Up {durSec(uptimeMs / 1000)}</span>}
             </div>
@@ -673,7 +667,7 @@ export function GameServerView({
                     <span className="truncate">{f.name}</span>
                   </span>
                   <span className="inline-flex items-center gap-2 text-xs text-subtle shrink-0">
-                    {f.is_file && <span>{fmtBytes(f.size)}</span>}
+                    {f.is_file && <span>{formatBytes(f.size, 2)}</span>}
                     <ChevronRight className="w-3.5 h-3.5" />
                   </span>
                 </button>
@@ -727,7 +721,7 @@ export function GameServerView({
                   <div className="min-w-0">
                     <div className="font-medium text-fg truncate">{b.name}</div>
                     <div className="text-subtle mt-0.5">
-                      {fmtBytes(b.bytes)} · {b.is_successful ? "Completed" : "In progress"}
+                      {formatBytes(b.bytes, 2)} · {b.is_successful ? "Completed" : "In progress"}
                     </div>
                   </div>
                   {owner && (

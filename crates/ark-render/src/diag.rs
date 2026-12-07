@@ -1,9 +1,8 @@
-//! Structured real-time diagnostics, hitch detection, network-error capture, and
-//! PDB-symbolized crash reporting for `d3d11.dll`.
+//! Structured diagnostics, hitch detection, network-error capture, and crash reporting.
 //!
-//! Writes machine-readable JSONL to `ark-render-diag.jsonl` (next to `ark-render.log`)
-//! so every patch activation, detour counter, frame hitch (>100 ms), connection/password
-//! rejection, and crash stack is immediately traceable to the exact function and offset.
+//! Writes JSONL events to `ark-render-diag.jsonl` (or `ark-render-server-diag.jsonl`)
+//! next to the exe, and captures UE4 network/travel failures once for both normal play
+//! and `-arkbench`/`-arkjoin`.
 
 use std::ffi::c_void;
 use std::io::Write;
@@ -14,13 +13,15 @@ use std::time::Instant;
 use windows_sys::Win32::System::Diagnostics::Debug::{
     EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS, SetUnhandledExceptionFilter,
 };
-use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
+
+use crate::ue::{FString, patch_engine_vtables, read_fstring, redact_secrets};
 
 static BOOT: OnceLock<Instant> = OnceLock::new();
 static DIAG_LOCK: Mutex<()> = Mutex::new(());
 static LAST_HITCH_MS: AtomicU64 = AtomicU64::new(0);
 static LAST_SNAPSHOT_MS: AtomicU64 = AtomicU64::new(0);
 static HITCH_COUNT: AtomicU64 = AtomicU64::new(0);
+static LAST_FAILURE: Mutex<Option<String>> = Mutex::new(None);
 
 #[inline]
 pub fn elapsed_ms() -> u64 {
@@ -43,7 +44,6 @@ fn json_escape(s: &str) -> String {
     out
 }
 
-/// Appends one structured JSONL event to `ark-render-diag.jsonl`.
 pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
     let ms = elapsed_ms();
     let tid = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
@@ -76,18 +76,23 @@ pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
     }
 }
 
-/// Records every frame's timing; emits an immediate `hitch` event if a frame takes >100 ms
-/// (after the first 15 s of initial boot) and a periodic 10 s telemetry summary.
+/// Emits a `hitch` event for >100 ms frames (after the first 15 s of boot) and a 10 s heartbeat.
 pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_frames: u64) {
     let now = elapsed_ms();
     if now > 15_000 && frame_ms >= 100 {
         let prev = LAST_HITCH_MS.load(Relaxed);
-        if now.saturating_sub(prev) >= 500 && LAST_HITCH_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_ok() {
+        if now.saturating_sub(prev) >= 500
+            && LAST_HITCH_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_ok()
+        {
             let n = HITCH_COUNT.fetch_add(1, Relaxed) + 1;
             let extra = format!(
                 "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{n}"
             );
-            event("hitch", &format!("frame hitch {frame_ms}ms (GT {gt_ms:.1}ms, RT {rt_ms:.1}ms, GPU {gpu_ms:.1}ms)"), &extra);
+            event(
+                "hitch",
+                &format!("frame hitch {frame_ms}ms (GT {gt_ms:.1}ms, RT {rt_ms:.1}ms, GPU {gpu_ms:.1}ms)"),
+                &extra,
+            );
             crate::log(&format!(
                 "diag: HITCH #{n} {frame_ms}ms (GT {gt_ms:.1}ms, RT {rt_ms:.1}ms, GPU {gpu_ms:.1}ms)"
             ));
@@ -105,30 +110,12 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
     }
 }
 
-// ---------------------------------------------------------------------------
-// Always-on network/travel failure hooks (active even without -arkbench/-arkjoin)
-// ---------------------------------------------------------------------------
-#[repr(C)]
-struct FStringRaw {
-    data: *mut u16,
-    num: i32,
-    max: i32,
+pub fn take_last_failure() -> Option<String> {
+    LAST_FAILURE.lock().ok().and_then(|mut g| g.take())
 }
 
-fn read_fstring(s: *const FStringRaw) -> String {
-    if s.is_null() {
-        return String::new();
-    }
-    let (data, num) = unsafe { ((*s).data, (*s).num) };
-    if data.is_null() || num <= 1 {
-        return String::new();
-    }
-    let n = (num - 1).min(512) as usize;
-    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(data, n) })
-}
-
-type NetFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, i32, *const FStringRaw);
-type TravelFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, *const FStringRaw);
+type NetFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, i32, *const FString);
+type TravelFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, *const FString);
 
 static ORIG_NET_FAIL: OnceLock<NetFailFn> = OnceLock::new();
 static ORIG_TRAVEL_FAIL: OnceLock<TravelFailFn> = OnceLock::new();
@@ -145,18 +132,24 @@ const TRAVEL_FAIL_NAMES: [&str; 12] = [
     "ServerTravelFailure", "ClientTravelFailure",
 ];
 
+fn record_failure(event_kind: &str, code: i32, kname: &str, error: *const FString) {
+    let summary = format!("{kname}: {}", read_fstring(error));
+    crate::log(&format!("diag: {} {summary}", event_kind.to_ascii_uppercase()));
+    event(event_kind, &summary, &format!("\"code\":{code},\"type\":\"{kname}\""));
+    if let Ok(mut g) = LAST_FAILURE.lock() {
+        g.get_or_insert(summary);
+    }
+}
+
 unsafe extern "system" fn diag_net_failure(
     this: *mut c_void,
     world: *mut c_void,
     driver: *mut c_void,
     kind: i32,
-    error: *const FStringRaw,
+    error: *const FString,
 ) {
     let kname = NET_FAIL_NAMES.get(kind as usize).copied().unwrap_or("UnknownNetFailure");
-    let msg = read_fstring(error);
-    let summary = format!("{kname}: {msg}");
-    crate::log(&format!("diag: NET_FAILURE {summary}"));
-    event("net_failure", &summary, &format!("\"code\":{kind},\"type\":\"{kname}\""));
+    record_failure("net_failure", kind, kname, error);
     if let Some(f) = ORIG_NET_FAIL.get() {
         unsafe { f(this, world, driver, kind, error) };
     }
@@ -166,35 +159,13 @@ unsafe extern "system" fn diag_travel_failure(
     this: *mut c_void,
     world: *mut c_void,
     kind: i32,
-    error: *const FStringRaw,
+    error: *const FString,
 ) {
     let kname = TRAVEL_FAIL_NAMES.get(kind as usize).copied().unwrap_or("UnknownTravelFailure");
-    let msg = read_fstring(error);
-    let summary = format!("{kname}: {msg}");
-    crate::log(&format!("diag: TRAVEL_FAILURE {summary}"));
-    event("travel_failure", &summary, &format!("\"code\":{kind},\"type\":\"{kname}\""));
+    record_failure("travel_failure", kind, kname, error);
     if let Some(f) = ORIG_TRAVEL_FAIL.get() {
         unsafe { f(this, world, kind, error) };
     }
-}
-
-fn patch_engine_vtable(at: &dyn Fn(&str) -> Option<usize>, original: usize, replacement: usize) -> usize {
-    let mut patched = 0;
-    for vt in ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"]
-        .into_iter()
-        .filter_map(at)
-    {
-        let Some(i) = (0..512).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == original) else {
-            continue;
-        };
-        let entry = (vt + i * 8) as *mut usize;
-        let mut old = 0u32;
-        if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
-            unsafe { *entry = replacement };
-            patched += 1;
-        }
-    }
-    patched
 }
 
 unsafe extern "system" fn crash_filter(info: *const EXCEPTION_POINTERS) -> i32 {
@@ -203,8 +174,7 @@ unsafe extern "system" fn crash_filter(info: *const EXCEPTION_POINTERS) -> i32 {
         if !rec.is_null() {
             let code = unsafe { (*rec).ExceptionCode as u32 };
             let addr = unsafe { (*rec).ExceptionAddress as usize };
-            let base = crate::exe_base();
-            let rva = addr.saturating_sub(base);
+            let rva = addr.saturating_sub(crate::exe_base());
             let msg = format!("UNHANDLED EXCEPTION 0x{code:08X} at 0x{addr:X} (exe+0x{rva:X})");
             crate::log(&format!("diag: {msg}"));
             event(
@@ -217,13 +187,9 @@ unsafe extern "system" fn crash_filter(info: *const EXCEPTION_POINTERS) -> i32 {
     EXCEPTION_CONTINUE_SEARCH
 }
 
-/// Installs process-wide diagnostics: boot timer, crash filter, and (when `bench` isn't
-/// already hooking them) always-on network & travel failure listeners.
 pub fn install() {
     BOOT.get_or_init(Instant::now);
-    // Start a fresh session marker in diag.jsonl
-    let cmd = crate::command_line();
-    let redacted_cmd = redact_cmd(&cmd);
+    let redacted_cmd = redact_secrets(&crate::command_line());
     event(
         "boot",
         "ark-render d3d11.dll attached",
@@ -236,9 +202,7 @@ pub fn install() {
     unsafe {
         SetUnhandledExceptionFilter(Some(crash_filter));
     }
-    // If bench/autojoin isn't active, hook HandleNetworkFailure & HandleTravelFailure here so
-    // normal launches still log every network/password/mod/travel error in full detail.
-    if !crate::bench::requested() && crate::in_shootergame() {
+    if crate::exe().is_some() {
         if let Some(s) = crate::symbols() {
             let base = crate::exe_base();
             let at = |name: &str| s.rva(name).map(|r| base + r as usize);
@@ -247,35 +211,19 @@ pub fn install() {
                 .or_else(|| at("?HandleNetworkFailure@UEngine@@UEAAXPEAVUWorld@@PEAVUNetDriver@@W4Type@ENetworkFailure@@AEBVFString@@@Z"))
             {
                 ORIG_NET_FAIL.get_or_init(|| unsafe { std::mem::transmute::<usize, NetFailFn>(f) });
-                if patch_engine_vtable(&at, f, diag_net_failure as NetFailFn as usize) > 0 {
+                if patch_engine_vtables(&at, f, diag_net_failure as NetFailFn as usize) > 0 {
                     hooked += 1;
                 }
             }
             if let Some(f) = at("?HandleTravelFailure@UEngine@@UEAAXPEAVUWorld@@W4Type@ETravelFailure@@AEBVFString@@@Z") {
                 ORIG_TRAVEL_FAIL.get_or_init(|| unsafe { std::mem::transmute::<usize, TravelFailFn>(f) });
-                if patch_engine_vtable(&at, f, diag_travel_failure as TravelFailFn as usize) > 0 {
+                if patch_engine_vtables(&at, f, diag_travel_failure as TravelFailFn as usize) > 0 {
                     hooked += 1;
                 }
             }
             if hooked > 0 {
-                crate::log(&format!("diag: always-on network/travel error logger active ({hooked}/2 hooks)"));
+                crate::log(&format!("diag: network/travel failure hooks active ({hooked}/2)"));
             }
         }
     }
-}
-
-fn redact_cmd(cmd: &str) -> String {
-    cmd.split_whitespace()
-        .map(|tok| {
-            let low = tok.to_ascii_lowercase();
-            if low.starts_with("-arkpw=") {
-                "-arkpw=***"
-            } else if low.contains("password=") {
-                "***"
-            } else {
-                tok
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }

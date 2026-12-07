@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Trash2, DownloadCloud, RefreshCw } from "lucide-react";
+import { ArrowRight, DownloadCloud, RefreshCw, ShieldCheck } from "lucide-react";
 import type { LogsResp, SettingsResp, StatusResp } from "../lib/types";
 import { api, post, putSettings } from "../lib/api";
 import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
-import { Button, Card, CardHeader, Empty, Input, Select, Switch } from "../components/ui";
+import { Button, Card, CardHeader, Empty, Input, Switch } from "../components/ui";
 
 interface Props {
   status: StatusResp;
@@ -12,6 +12,7 @@ interface Props {
   logs: LogsResp | null;
   onRefresh: () => Promise<void>;
   onRefreshSettings: () => Promise<void>;
+  onOpenAccess: () => void;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -42,7 +43,7 @@ function activityTime(stamp: string): string {
   return d.toLocaleString("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings }: Props) {
+export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, onOpenAccess }: Props) {
   const owner = status.me.owner;
   const activity = (logs?.activity ?? [])
     .slice(-40)
@@ -51,8 +52,6 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings }: 
       const [time = "", who = "", , action = ""] = line.split("\t");
       return { time: activityTime(time), who, action };
     });
-  const [newEmail, setNewEmail] = useState("");
-  const [newRole, setNewRole] = useState<"friend" | "owner">("friend");
   const [sessionName, setSessionName] = useState(cfg.game.session_name);
   const [serverPw, setServerPw] = useState(cfg.game.server_password);
   const [maxPlayers, setMaxPlayers] = useState(String(cfg.game.max_players));
@@ -81,17 +80,6 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings }: 
   }, [loadDiag]);
 
   const busyAll = status.jobs.some((j) => j.running);
-
-  const saveAccess = (patch: Record<string, unknown>, msg: string) =>
-    track(
-      "Saving access…",
-      async () => {
-        await post("/api/access", patch);
-        await onRefreshSettings();
-        return true;
-      },
-      msg,
-    );
 
   const toggleMap = (map: string, title: string, on: boolean) => {
     const cur = cfg.official_maps.filter((m) => m.on).map((m) => m.map);
@@ -131,68 +119,23 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings }: 
     );
   };
 
+  const approvedAccounts = (cfg.owner_emails?.length || 0) + (cfg.friend_emails?.length || 0);
+
   return (
     <div className="space-y-4">
-      {owner && (
-        <Card className="overflow-hidden">
-          <CardHeader title="Who can sign in" description="Google accounts on this list can open the panel." />
-          <div className="divide-y divide-line">
-            {(cfg.owner_emails || []).map((em) => (
-              <div key={em} className="flex h-11 items-center justify-between px-4 text-sm">
-                <span className="truncate text-fg">{em}</span>
-                <span className="text-xs text-muted">Owner</span>
-              </div>
-            ))}
-            {(cfg.friend_emails || []).map((em) => (
-              <div key={em} className="flex h-11 items-center justify-between px-4 text-sm">
-                <span className="truncate text-fg-2">{em}</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted">Friend</span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Remove ${em}`}
-                    className="hover:text-red-400"
-                    onClick={() => void saveAccess({ friend_emails: (cfg.friend_emails || []).filter((x) => x !== em) }, `Removed ${em}`)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const em = newEmail.trim().toLowerCase();
-              if (!em.includes("@")) return notify.err("Enter a Gmail address");
-              const ok =
-                newRole === "owner"
-                  ? await saveAccess({ owner_emails: [...new Set([...(cfg.owner_emails || []), em])] }, `${em} is now an owner`)
-                  : await saveAccess({ friend_emails: [...new Set([...(cfg.friend_emails || []), em])] }, `Approved ${em}`);
-              if (ok) setNewEmail("");
-            }}
-            className="flex flex-wrap gap-2 border-t border-line px-4 py-3"
-          >
-            <Input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="friend@gmail.com" className="min-w-[180px] flex-1" />
-            <Select value={newRole} onChange={(e) => setNewRole(e.target.value as "friend" | "owner")} className="w-28" aria-label="Role">
-              <option value="friend">Friend</option>
-              <option value="owner">Owner</option>
-            </Select>
-            <Button type="submit" variant="primary">
-              Approve
+      <Card>
+        <CardHeader
+          title="Website access & Steam whitelist"
+          description={`${approvedAccounts} approved Google ${approvedAccounts === 1 ? "account" : "accounts"} · managed in one place across all servers.`}
+          actions={
+            <Button variant="secondary" size="sm" onClick={onOpenAccess}>
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Manage access
+              <ArrowRight className="h-3.5 w-3.5" />
             </Button>
-          </form>
-          <div className="border-t border-line px-4 py-3">
-            <SwitchRow
-              label="Shared password sign-in"
-              note="The old name-and-password login, for people without Google."
-              checked={cfg.allow_password_login}
-              onChange={(v) => void saveAccess({ allow_password_login: v }, v ? "Password sign-in turned on" : "Password sign-in turned off")}
-            />
-          </div>
-        </Card>
-      )}
+          }
+        />
+      </Card>
 
       <Card className="overflow-hidden">
         <form onSubmit={saveBasics}>

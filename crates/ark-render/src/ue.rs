@@ -1,0 +1,107 @@
+//! Shared UE4 FFI types, vtable/code patching primitives, and secret redaction.
+
+use std::ffi::c_void;
+use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualProtect};
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+#[repr(C)]
+pub struct FString {
+    pub data: *mut u16,
+    pub num: i32,
+    pub max: i32,
+}
+
+pub fn read_fstring(s: *const FString) -> String {
+    if s.is_null() {
+        return String::new();
+    }
+    let (data, num) = unsafe { ((*s).data, (*s).num) };
+    if data.is_null() || num <= 1 {
+        return String::new();
+    }
+    let n = (num - 1).min(1024) as usize;
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(data, n) })
+}
+
+pub unsafe fn patch_bytes(dst: *mut u8, bytes: &[u8]) -> bool {
+    let mut old = 0u32;
+    if unsafe { VirtualProtect(dst.cast(), bytes.len(), PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
+        return false;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+        let mut _ign = 0u32;
+        VirtualProtect(dst.cast(), bytes.len(), old, &mut _ign);
+        FlushInstructionCache(GetCurrentProcess(), dst.cast(), bytes.len());
+    }
+    true
+}
+
+/// Replaces every vtable entry equal to `original` in `UShooterEngine` / `UGameEngine`
+/// with `replacement`, finding slots by address so client and server builds both work.
+pub fn patch_engine_vtables(at: &dyn Fn(&str) -> Option<usize>, original: usize, replacement: usize) -> usize {
+    let mut patched = 0;
+    for vt in ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"]
+        .into_iter()
+        .filter_map(at)
+    {
+        let Some(i) = (0..512).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == original) else {
+            continue;
+        };
+        let entry = (vt + i * 8) as *mut usize;
+        let mut old = 0u32;
+        if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
+            unsafe { *entry = replacement };
+            patched += 1;
+        }
+    }
+    patched
+}
+
+/// Masks passwords in command lines, ARK URLs, and admin commands before logging.
+pub fn redact_secrets(text: &str) -> String {
+    let mut out = text.to_string();
+    for marker in [
+        "-arkpw=",
+        "-ARKPW=",
+        "Password=",
+        "ServerPassword=",
+        "ServerAdminPassword=",
+        "EnableCheats ",
+    ] {
+        let mut start = 0;
+        while let Some(i) = out[start..].find(marker) {
+            let at = start + i + marker.len();
+            let end = out[at..]
+                .find(|c: char| matches!(c, '?' | '"' | ' ' | ')' | '\''))
+                .map_or(out.len(), |j| at + j);
+            out.replace_range(at..end, "***");
+            start = at + 3;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redact_secrets_hides_cli_url_and_cheat_passwords() {
+        assert_eq!(
+            redact_secrets(r#"Join("127.0.0.1:7777?Password=abc1")"#),
+            r#"Join("127.0.0.1:7777?Password=***")"#
+        );
+        assert_eq!(redact_secrets("EnableCheats xyz"), "EnableCheats ***");
+        assert_eq!(
+            redact_secrets("a?ServerPassword=p?ServerAdminPassword=q?RCON=1"),
+            "a?ServerPassword=***?ServerAdminPassword=***?RCON=1"
+        );
+        assert_eq!(
+            redact_secrets("ShooterGame.exe -NoBattlEye -arkpw=2y8sarc9 -nosplash"),
+            "ShooterGame.exe -NoBattlEye -arkpw=*** -nosplash"
+        );
+        assert_eq!(redact_secrets("cheat God"), "cheat God");
+    }
+}
