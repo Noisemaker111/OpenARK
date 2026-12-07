@@ -29,6 +29,7 @@ mod hooks;
 mod livemods;
 mod loadfix;
 mod modsync;
+mod quietwindow;
 mod mallocfix;
 mod report;
 mod rhi_init;
@@ -247,6 +248,9 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
         } else if vulkan::requested() && in_shootergame() {
             VULKAN.set(()).ok();
             vulkan::install();
+        }
+        if in_shootergame() && quietwindow::requested() {
+            quietwindow::install();
         }
         if in_shootergame() {
             cpufix::install();

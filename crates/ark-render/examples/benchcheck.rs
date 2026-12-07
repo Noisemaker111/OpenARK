@@ -515,6 +515,11 @@ fn main() {
             check(lmiss.is_empty(), format!("{stem}: {} of {} livemods symbols {lmiss:?}", livemod_syms.len() - lmiss.len(), livemod_syms.len()));
             let convert_slot = img.slot("??_7FOnlineSubsystemSteam@@6BIOnlineSubsystem@@@", 2).unwrap_or_default();
             check(convert_slot.contains("ConvertIdsToModInfos"), format!("{stem}: FOnlineSubsystemSteam slot 2: {}", short(&convert_slot)));
+            // steamjoin hooks in bench.rs: GameServerChangeRequested callback vtable & InviteAccepted::Finalize
+            let gscr_slot2 = img.slot("??_7?$CCallback@VFOnlineAsyncTaskManagerSteam@@UGameServerChangeRequested_t@@$0A@@@6B@", 2).unwrap_or_default();
+            check(gscr_slot2.contains("GetCallbackSizeBytes"), format!("{stem}: CCallback<GameServerChangeRequested_t> slot 2: {}", short(&gscr_slot2)));
+            let evia_slot2 = img.slot("??_7FOnlineAsyncEventSteamInviteAccepted@@6B@", 2).unwrap_or_default();
+            check(evia_slot2.contains("Finalize@FOnlineAsyncEventSteamInviteAccepted"), format!("{stem}: FOnlineAsyncEventSteamInviteAccepted slot 2: {}", short(&evia_slot2)));
             let vis_prologues: [(&str, u64, &[u8], &str); 4] = [
                 ("?IsDistanceCulled@FViewInfo@@QEAA_NMMMPEBVFPrimitiveSceneInfo@@@Z", 0xE0, &[0x4c, 0x8b, 0xdc, 0x53, 0x48, 0x83, 0xec, 0x70, 0x80, 0x3d, 0x75, 0xae, 0x27, 0x01, 0x00], "FrustumCull"),
                 ("??$?2VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@YAPEAX_KAEAV?$TArray@VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z", 0x13E0, &[0x4c, 0x8b, 0xdc, 0x55, 0x56, 0x49, 0x8d, 0xab, 0x88, 0xfe, 0xff, 0xff, 0x48, 0x81, 0xec, 0x68, 0x02, 0x00, 0x00], "FetchVisibilityForPrimitives_Range<false>"),
@@ -560,6 +565,87 @@ fn main() {
                 "?GSlateLoadingThreadId@@3IA",
             ].iter().all(|s| img.by_name.contains_key(*s));
             check(cvar_ok == 7 && gt_globals_ok, format!("{stem}: visfix CVar/TEB leaf getters ({cvar_ok}/7, globals={gt_globals_ok})"));
+            // browserfix.rs: server browser symbols, vtables, and exact x64 prologues
+            let browserfix_syms = [
+                "?OnFoundSession@AShooterGameSession@@IEAAXXZ",
+                "?FindSessions_Internal@UUI_ListSessions@@IEAAXXZ",
+                "?OnFoundSession@UUI_ListSessions@@IEAAXXZ",
+                "?RefreshSlotButtons@UUI_ListSessions@@QEAAXXZ",
+                "?RemoveAllSlots@UUI_ListSessions@@IEAAXXZ",
+                "?OnTextChanged@UUI_ListSessions@@QEAAXAEBVFText@@@Z",
+                "?OnTextCommitted@UUI_ListSessions@@QEAAXAEBVFText@@W4Type@ETextCommit@@@Z",
+                "?GetSessionResultFromData@UUI_ListSessions@@IEAA?AVFOnlineSessionSearchResult@@AEAUFShooterSessionData@@@Z",
+                "??_7UUI_ListSessions@@6B@",
+                "??_7UUI_ClusterServersListSessions@@6B@",
+                "?AddToViewport@UUI_ListSessions@@UEAAXXZ",
+                "?RemoveFromViewport@UUI_ListSessions@@UEAAXXZ",
+                "?SlotButtonSelected@UUI_ListSessions@@UEAAXPEAVUWidget@@@Z",
+                "??_7FOnlineSessionSteam@@6B@",
+                "?AddToFavoritesList@FOnlineSessionSteam@@UEAAXVFString@@0H@Z",
+                "?RemoveFromFavoritesList@FOnlineSessionSteam@@UEAAXVFString@@0H@Z",
+                "?IsFavoriteServer@FOnlineSessionSteam@@UEAA_NVFString@@0H@Z",
+                "__imp_SteamMatchmaking",
+                "?RefreshSearchingTextBlock@UUI_ListSessions@@IEAAXXZ",
+                "?CancelFindSessions@UUI_ListSessions@@IEAAXXZ",
+                "?GetSelectedSearchType@UUI_ListSessions@@IEAA?AW4Type@EListSessionStatus@@XZ",
+                "?GetSelectedSortType@UUI_ListSessions@@IEAA?AW4Type@EListSessionSort@@XZ",
+                "?GetSelectedGameModeType@UUI_ListSessions@@IEAA?AW4Type@EListSessionPVE@@XZ",
+                "?GetSearchResults@AShooterGameSession@@QEBAAEBV?$TArray@VFOnlineSessionSearchResult@@V?$TSizedDefaultAllocator@$0CA@@@@@XZ",
+                "??0FOnlineSessionSearchResult@@QEAA@AEBV0@@Z",
+                "?GetBuildUniqueId@@YAIXZ",
+                "?GEngine@@3PEAVUEngine@@EA",
+                "?GetGameUserSettings@UEngine@@QEAAPEAVUGameUserSettings@@XZ",
+                "?Get@IOnlineSubsystem@@SAPEAV1@AEBVFName@@@Z",
+                "??1?$TArray@VFString@@V?$TSizedDefaultAllocator@$0CA@@@@@QEAA@XZ",
+                "?SetIsEnabled@UWidget@@QEAAX_N@Z",
+                "?IsVisible@UWidget@@QEAA_NXZ",
+                "?HasKeyboardFocus@UWidget@@QEBA_NXZ",
+                "?IsChecked@UCheckBox@@QEBA_NXZ",
+                "?GetText@UEditableTextBox@@QEBA?AVFText@@XZ",
+                "?ToString@FText@@QEBAAEBVFString@@XZ",
+                "??1FText@@QEAA@XZ",
+                "?SetString@UTextBlock@@QEAAXAEBVFString@@@Z",
+                "?AddChild@UPanelWidget@@QEAAPEAVUPanelSlot@@PEAVUWidget@@@Z",
+                "?ClearChildren@UPanelWidget@@QEAAXXZ",
+                "?SetScrollOffset@UScrollBox@@QEAAXM@Z",
+                "?StaticClass@UDataListEntryButton_ListSession@@SAPEAVUClass@@XZ",
+                "?IsChildOf@UStruct@@QEBA_NPEBV1@@Z",
+                "??$CreateWidget@VUDataListEntryButton_ListSession@@@@YAPEAVUDataListEntryButton_ListSession@@PEAVUWorld@@PEAVUClass@@@Z",
+                "?InitializeMe@UDataListEntryButton_ListSession@@QEAAXXZ",
+                "?SetParentScrollBox@UDataListEntryButton_ListSession@@QEAAXPEAVUScrollBox@@@Z",
+                "?SetLastJoinedSession@UDataListEntryButton_ListSession@@QEAAX_N@Z",
+                "?SetShowBuildColumn@UDataListEntryButton_ListSession@@QEAAX_N@Z",
+                "?UpdateButton@UDataListEntryButton_ListSession@@QEAAXXZ",
+                "??4FShooterSessionData@@QEAAAEAU0@AEBU0@@Z",
+                "?DestructAndFreeItems@?$TIndirectArray@VFSlot@SScrollBox@@V?$TSizedDefaultAllocator@$0CA@@@@@AEAAXXZ",
+                "?Empty@?$TSet@VFString@@U?$DefaultKeyFuncs@VFString@@$0A@@@VFDefaultSetAllocator@@@@QEAAXH@Z",
+                "??$Emplace@AEBVFString@@@?$TSet@VFString@@U?$DefaultKeyFuncs@VFString@@$0A@@@VFDefaultSetAllocator@@@@QEAA?AVFSetElementId@@AEBVFString@@PEA_N@Z",
+                "??$__Internal_AddDynamic@VUAllClustersInventory@@@?$TBaseDynamicMulticastDelegate_ThreeParams@X_NAEBVFString@@_NUFWeakObjectPtr@@@@QEAAXPEAVUAllClustersInventory@@P81@EAAX_NAEBVFString@@1@Z2@Z",
+                "?Malloc@FMemory@@SAPEAX_KI@Z",
+                "?Free@FMemory@@SAXPEAX@Z",
+            ];
+            let bmiss: Vec<&str> = browserfix_syms.iter().copied().filter(|n| !img.by_name.contains_key(*n)).collect();
+            check(
+                bmiss.is_empty(),
+                format!("{stem}: {} of {} browserfix symbols {bmiss:?}", browserfix_syms.len() - bmiss.len(), browserfix_syms.len()),
+            );
+            let browser_prologues: [(&str, &[u8]); 8] = [
+                ("?OnFoundSession@AShooterGameSession@@IEAAXXZ", &[0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57, 0x48, 0x81, 0xec, 0x48, 0x0a, 0x00, 0x00]),
+                ("?FindSessions_Internal@UUI_ListSessions@@IEAAXXZ", &[0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0xe8, 0x01, 0x00, 0x00, 0x48, 0x8b, 0x84, 0x24, 0xf0, 0x01, 0x00, 0x00]),
+                ("?OnFoundSession@UUI_ListSessions@@IEAAXXZ", &[0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0x78, 0x06, 0x00, 0x00, 0x48, 0x8b, 0x8c, 0x24, 0x80, 0x06, 0x00, 0x00]),
+                ("?RefreshSlotButtons@UUI_ListSessions@@QEAAXXZ", &[0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57, 0x48, 0x81, 0xec, 0xd8, 0x07, 0x00, 0x00]),
+                ("?RemoveAllSlots@UUI_ListSessions@@IEAAXXZ", &[0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x58, 0xc7, 0x44, 0x24, 0x30, 0x00, 0x00, 0x00, 0x00]),
+                ("?OnTextChanged@UUI_ListSessions@@QEAAXAEBVFText@@@Z", &[0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0x28, 0x02, 0x00, 0x00]),
+                ("?OnTextCommitted@UUI_ListSessions@@QEAAXAEBVFText@@W4Type@ETextCommit@@@Z", &[0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x83, 0xec, 0x28]),
+                ("?GetSessionResultFromData@UUI_ListSessions@@IEAA?AVFOnlineSessionSearchResult@@AEAUFShooterSessionData@@@Z", &[0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08]),
+            ];
+            let mut bp_ok = 0usize;
+            for (sym, want) in browser_prologues {
+                if img.bytes_at(sym, want.len()).as_deref() == Some(want) {
+                    bp_ok += 1;
+                }
+            }
+            check(bp_ok == 8, format!("{stem}: browserfix x64 prologues ({bp_ok}/8)"));
         }
     }
     for f in &a[2..] {

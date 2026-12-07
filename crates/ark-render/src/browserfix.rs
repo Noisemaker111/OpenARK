@@ -39,7 +39,7 @@
 use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -353,9 +353,29 @@ struct UiWidgetState {
 static UI_STATES: Mutex<Option<HashMap<usize, UiWidgetState>>> = Mutex::new(None);
 
 // Re-entrancy coordination between incremental `AShooterGameSession::OnFoundSession`
-// and `UUI_ListSessions::OnFoundSession` (game thread only).
+// and `UUI_ListSessions::OnFoundSession`.
 static IN_INCREMENTAL_GS_FOUND: AtomicBool = AtomicBool::new(false);
 static DEFERRED_UI_WIDGET: AtomicUsize = AtomicUsize::new(0);
+
+// Steam's rules callback (`FPendingSearchResultSteam::RulesRefreshComplete`) fires
+// OnFoundSession on the online thread, but row widgets may only be built on the game
+// thread (`StaticFindObjectFastInternal` asserts `IsInGameThread`). Off-thread calls park
+// the list here and `on_game_tick` adds the rows; the cursor in `UI_STATES` coalesces them.
+static GAME_TID: AtomicU32 = AtomicU32::new(0);
+static PENDING_UI: AtomicUsize = AtomicUsize::new(0);
+
+fn on_game_thread() -> bool {
+    let t = GAME_TID.load(Ordering::Relaxed);
+    t != 0 && t == unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }
+}
+
+unsafe fn ui_on_found_dispatch(ui: *mut c_void) {
+    if on_game_thread() {
+        unsafe { ui_on_found_impl(ui) };
+    } else {
+        PENDING_UI.store(ui as usize, Ordering::Release);
+    }
+}
 
 // Aggregated streaming counters (flushed on Refresh/FindSessions/Close so we don't spam JSONL).
 #[derive(Default)]
@@ -1045,6 +1065,11 @@ fn trigger_favorites_refresh_async() {
 /// Called from `bench::engine_tick` on the client: kicks off a single background
 /// favorites read once Steam is up so the set is already warm before Join ARK opens.
 pub(crate) fn on_game_tick() {
+    GAME_TID.store(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }, Ordering::Relaxed);
+    let pending = PENDING_UI.swap(0, Ordering::AcqRel) as *mut c_void;
+    if !pending.is_null() && ENABLED.load(Ordering::Relaxed) {
+        unsafe { ui_on_found_impl(pending) };
+    }
     if !ENABLED.load(Ordering::Relaxed) || FAV_BOOT_WARMED.load(Ordering::Relaxed) {
         return;
     }
@@ -1759,7 +1784,7 @@ unsafe extern "system" fn hook_gs_on_found(gs: *mut c_void) {
         // Now run the deferred UI callback against the complete, consistent ThreadSafeSearchResults.
         let ui_ptr = DEFERRED_UI_WIDGET.swap(0, Ordering::AcqRel) as *mut c_void;
         if !ui_ptr.is_null() {
-            unsafe { ui_on_found_impl(ui_ptr) };
+            unsafe { ui_on_found_dispatch(ui_ptr) };
         }
         delta_n as u64
     };
@@ -1837,7 +1862,11 @@ unsafe extern "system" fn hook_ui_on_found(ui: *mut c_void) {
         DEFERRED_UI_WIDGET.store(ui as usize, Ordering::Release);
         return;
     }
-    unsafe { ui_on_found_impl(ui) };
+    if ENABLED.load(Ordering::Relaxed) {
+        unsafe { ui_on_found_dispatch(ui) };
+    } else {
+        unsafe { ui_on_found_impl(ui) };
+    }
 }
 
 unsafe fn ui_on_found_impl(ui: *mut c_void) {
@@ -2487,6 +2516,7 @@ unsafe extern "system" fn hook_ui_add_to_viewport(ui: *mut c_void) {
 }
 
 unsafe extern "system" fn hook_ui_remove_from_viewport(ui: *mut c_void) {
+    let _ = PENDING_UI.compare_exchange(ui as usize, 0, Ordering::AcqRel, Ordering::Relaxed);
     flush_stream_stats("close_browser");
     if let Ok(mut g) = UI_STATES.lock() {
         if let Some(m) = g.as_mut() {

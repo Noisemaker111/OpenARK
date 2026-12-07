@@ -149,20 +149,45 @@ pub fn clear_cache() {
     }
 }
 
+/// The last answer each server gave. A rejoin whose fresh query gets no reply (seen while
+/// the server list floods the network) uses it: the Steam ID only changes on a server restart.
+static LAST_GOOD: Mutex<Vec<((String, u16), Server)>> = Mutex::new(Vec::new());
+
 /// The server at `addr` (`host:port[?options]`, or `host:0` to resolve the game port
 /// from A2S_INFO on `qport`), looked up once per address on a background thread;
 /// `Pending` until it answers or gives up (a few seconds).
 pub fn lookup(addr: &str, qport: u16) -> Lookup {
     let key = (addr.to_string(), qport);
     let Ok(mut all) = LOOKUPS.lock() else { return Lookup::Unreachable };
-    if let Some((_, slot)) = all.iter().find(|(k, _)| *k == key) {
-        return slot.lock().map(|l| l.clone()).unwrap_or(Lookup::Unreachable);
+    if let Some(i) = all.iter().position(|(k, _)| *k == key) {
+        let found = all[i].1.lock().map(|l| l.clone()).unwrap_or(Lookup::Unreachable);
+        // A lost UDP reply must not stick: the next join attempt asks again.
+        if matches!(found, Lookup::Unreachable) {
+            all.remove(i);
+        }
+        return found;
     }
     let slot: Slot = Arc::new(Mutex::new(Lookup::Pending));
     all.push((key, slot.clone()));
     let addr = addr.to_string();
     std::thread::spawn(move || {
-        let found = query(&addr, qport);
+        let mut found = query(&addr, qport);
+        if let Ok(mut good) = LAST_GOOD.lock() {
+            let key = (addr.clone(), qport);
+            match &found {
+                Lookup::Ready(s) => {
+                    good.retain(|(k, _)| *k != key);
+                    good.push((key, s.clone()));
+                }
+                Lookup::Unreachable => {
+                    if let Some((_, s)) = good.iter().find(|(k, _)| *k == key) {
+                        crate::log(&format!("modsync: {addr} gave no answer; using its last answer (Steam ID {:?})", s.owning_id));
+                        found = Lookup::Ready(s.clone());
+                    }
+                }
+                Lookup::Pending => {}
+            }
+        }
         if let Ok(mut l) = slot.lock() {
             *l = found;
         }
@@ -278,8 +303,20 @@ pub fn parse_a2s_info(reply: &[u8]) -> Option<A2sInfo> {
 
 /// Queries A2S_INFO on `q` to get the server's Steam ID (`OWNINGID`) and game port.
 fn a2s_info(q: SocketAddrV4) -> Option<A2sInfo> {
+    // UDP replies get dropped while the server list floods the network with queries.
+    let t0 = std::time::Instant::now();
+    let r = (0..QUERY_TRIES).find_map(|_| a2s_info_once(q));
+    if r.is_none() {
+        crate::log(&format!("modsync: {q} A2S_INFO: no reply in {QUERY_TRIES} tries ({:.1} s)", t0.elapsed().as_secs_f32()));
+    }
+    r
+}
+
+const QUERY_TRIES: usize = 4;
+
+fn a2s_info_once(q: SocketAddrV4) -> Option<A2sInfo> {
     let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.set_read_timeout(Some(Duration::from_millis(2500))).ok()?;
+    sock.set_read_timeout(Some(Duration::from_millis(1200))).ok()?;
     let mut req: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF, 0x54];
     req.extend_from_slice(b"Source Engine Query\0");
     sock.send_to(&req, q).ok()?;
@@ -316,8 +353,12 @@ pub fn parse_rules(reply: &[u8]) -> Vec<u64> {
 
 /// The server's mods, from its Query Port (`None` when it doesn't answer).
 pub fn server_mods(server: SocketAddrV4) -> Option<Vec<u64>> {
+    (0..QUERY_TRIES).find_map(|_| server_mods_once(server))
+}
+
+fn server_mods_once(server: SocketAddrV4) -> Option<Vec<u64>> {
     let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.set_read_timeout(Some(Duration::from_millis(2500))).ok()?;
+    sock.set_read_timeout(Some(Duration::from_millis(1200))).ok()?;
     let mut buf = [0u8; 8192];
     // The first request asks for a challenge; the reply to the second is the rules.
     let mut req = [0xFF, 0xFF, 0xFF, 0xFF, b'V', 0xFF, 0xFF, 0xFF, 0xFF];

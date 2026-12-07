@@ -62,10 +62,14 @@ pub const SYM_GET_VIEWPORT_CLIENT: &str = "?GetViewportClient@UShooterGameViewpo
 pub const SYM_GET_UI_SCENE: &str = "?GetUISceneFromClass@UShooterGameViewportClient@@QEAAPEAVUPrimalUI@@V?$TSubclassOf@VUPrimalUI@@@@PEAVAShooterPlayerController@@@Z";
 pub const SYM_UI_SPAWN_CLASS: &str = "?StaticClass@UUI_Spawn@@SAPEAVUClass@@XZ";
 pub const SYM_UI_SPAWN_REMOVE: &str = "?RemoveFromViewport@UUI_Spawn@@UEAAXXZ";
+pub const SYM_UI_MAIN_MENU_CLASS: &str = "?StaticClass@UUI_MainMenu@@SAPEAVUClass@@XZ";
+pub const SYM_UI_MAIN_MENU_CLICKED: &str = "?ClickedButton@UUI_MainMenu@@UEAAXPEAVUWidget@@@Z";
+pub const SYM_UI_LIST_SESSIONS_CLASS: &str = "?StaticClass@UUI_ListSessions@@SAPEAVUClass@@XZ";
 
 type GetViewportClient = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
 type GetUISceneFromClass = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> *mut c_void;
 type RemoveFromViewport = unsafe extern "system" fn(*mut c_void);
+type ClickedButtonFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
 
 /// Room for `FPrimalPlayerCharacterConfigStructReplicated` (184 bytes in the client
 /// PDB): the name set at the offset the PDB gives, the rest (colors, bone sliders,
@@ -110,6 +114,9 @@ struct Engine {
     get_ui_scene: Option<GetUISceneFromClass>,
     ui_spawn_class: Option<StaticClass>,
     ui_spawn_remove: Option<RemoveFromViewport>,
+    ui_main_menu_class: Option<StaticClass>,
+    ui_main_menu_clicked: Option<ClickedButtonFn>,
+    ui_list_sessions_class: Option<StaticClass>,
 }
 
 /// Field offsets, read from the PDB of the exe we are in: the client, the server in the
@@ -328,6 +335,8 @@ struct Run {
     join_sent: Option<Instant>,
     join_retry_after: Option<Instant>,
     join_failures: u32,
+    /// When `find-server` first saw a matching row (gives other maps a moment to stream in).
+    browser_first_match: Option<Instant>,
     /// Seconds from launch until the main menu, the game world, and the player's body
     /// first appeared: how long ARK takes to become playable.
     reached: [Option<f64>; 3],
@@ -496,16 +505,7 @@ unsafe extern "system" fn on_game_server_change_requested(_this: *mut c_void, pv
         &format!("GameServerChangeRequested {host}:{qport}"),
         &format!("\"qport\":{qport},\"pw_len\":{}", pw.len()),
     );
-    crate::modsync::clear_cache();
-    if let Ok(mut run) = RUN.lock() {
-        if run.as_ref().is_some_and(|r| r.auto_join) {
-            *run = None;
-            AUTOJOIN_DONE.store(true, Relaxed);
-        }
-    }
-    if let Ok(mut pending) = PENDING_JOIN.lock() {
-        *pending = Some(format!("{host}:0|{qport}|{pw}"));
-    }
+    accept_ipc_join_line(&format!("{host}:0|{qport}|{pw}"), "steam_change");
 }
 
 /// Suppresses the one stock `FOnlineAsyncEventSteamInviteAccepted::Finalize` produced by
@@ -738,6 +738,9 @@ pub fn install() {
                 get_ui_scene: at(SYM_GET_UI_SCENE).map(|a| std::mem::transmute::<usize, GetUISceneFromClass>(a)),
                 ui_spawn_class: at(SYM_UI_SPAWN_CLASS).map(|a| std::mem::transmute::<usize, StaticClass>(a)),
                 ui_spawn_remove: at(SYM_UI_SPAWN_REMOVE).map(|a| std::mem::transmute::<usize, RemoveFromViewport>(a)),
+                ui_main_menu_class: at(SYM_UI_MAIN_MENU_CLASS).map(|a| std::mem::transmute::<usize, StaticClass>(a)),
+                ui_main_menu_clicked: at(SYM_UI_MAIN_MENU_CLICKED).map(|a| std::mem::transmute::<usize, ClickedButtonFn>(a)),
+                ui_list_sessions_class: at(SYM_UI_LIST_SESSIONS_CLASS).map(|a| std::mem::transmute::<usize, StaticClass>(a)),
             })
             .ok();
     }
@@ -769,6 +772,7 @@ pub fn install() {
             join_sent: None,
             join_retry_after: None,
             join_failures: 0,
+            browser_first_match: None,
             reached: [None; 3],
             shown: None,
             progress: (Instant::now(), 0),
@@ -833,8 +837,12 @@ pub(crate) fn queue_reconnect(line: &str) {
     accept_ipc_join_line(line.trim(), "reconnect");
 }
 
+fn ipc_join_disabled() -> bool {
+    is_bench_mode() && !crate::has_switch("-arkipc")
+}
+
 fn check_ipc_join_file() {
-    if is_bench_mode() {
+    if ipc_join_disabled() {
         return;
     }
     let ipc = crate::exe_dir().join("ark-join-now.txt");
@@ -891,7 +899,7 @@ fn ipc_join_watcher() {
 }
 
 fn ensure_ipc_watcher_started() {
-    if is_bench_mode() || IPC_WATCHER_STARTED.swap(true, AcqRel) {
+    if ipc_join_disabled() || IPC_WATCHER_STARTED.swap(true, AcqRel) {
         return;
     }
     if std::thread::Builder::new()
@@ -1666,6 +1674,137 @@ fn step(e: &Engine, r: &mut Run) {
             match &s {
                 Step::WaitWorld => {
                     !unsafe { *(e.world as *const *const c_void) }.is_null() && unsafe { *(e.async_loading as *const bool) } == false
+                }
+                Step::WaitMenu => {
+                    let loading = unsafe { *(e.async_loading as *const bool) };
+                    let at_menu = pc.is_none()
+                        && any_controller(e).is_some()
+                        && !loading
+                        && r.shown.as_ref().is_some_and(|s| s.map.eq_ignore_ascii_case("MainMenu"));
+                    if at_menu {
+                        say("at MainMenu");
+                        crate::diag::event("bench_at_menu", "at MainMenu", "");
+                    }
+                    at_menu
+                }
+                Step::OpenBrowser => {
+                    const OFF_LIST_SESSIONS_BTN: usize = 0x630;
+                    if let (Some(get_vc), Some(get_ui), Some(cls_fn), Some(clicked)) = (
+                        e.get_viewport_client,
+                        e.get_ui_scene,
+                        e.ui_main_menu_class,
+                        e.ui_main_menu_clicked,
+                    ) {
+                        unsafe {
+                            let world = *(e.world as *const *mut c_void);
+                            let vc = if world.is_null() { std::ptr::null_mut() } else { get_vc(world) };
+                            let cls = cls_fn();
+                            let menu = if !vc.is_null() && !cls.is_null() {
+                                let mut ui = get_ui(vc, cls, std::ptr::null_mut());
+                                if ui.is_null() {
+                                    if let Some(apc) = any_controller(e) {
+                                        ui = get_ui(vc, cls, apc);
+                                    }
+                                }
+                                ui
+                            } else {
+                                std::ptr::null_mut()
+                            };
+                            if !menu.is_null() {
+                                let btn = *((menu as *const u8).add(OFF_LIST_SESSIONS_BTN) as *const *mut c_void);
+                                if !btn.is_null() {
+                                    say("opening server browser via UUI_MainMenu::ClickedButton");
+                                    clicked(menu, btn);
+                                    true
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            }
+                        }
+                    } else {
+                        fail(e, r, "open-browser: missing UUI_MainMenu symbols");
+                        return;
+                    }
+                }
+                Step::FindServer(needle) => {
+                    const OFF_B_FIND_SESSIONS: usize = 0x71a;
+                    const OFF_ENTRY_WIDGETS: usize = 0x928;
+                    const OFF_GAME_NAME: usize = 0x5b8;
+                    const OFF_MAP_NAME: usize = 0x5e8;
+                    const OFF_NUM_PLAYERS: usize = 0x608;
+                    const OFF_MAX_PLAYERS: usize = 0x60c;
+                    const OFF_PING: usize = 0x620;
+                    const OFF_HAS_PW: usize = 0x628;
+                    if let (Some(get_vc), Some(get_ui), Some(cls_fn)) = (
+                        e.get_viewport_client,
+                        e.get_ui_scene,
+                        e.ui_list_sessions_class,
+                    ) {
+                        unsafe {
+                            let world = *(e.world as *const *mut c_void);
+                            let vc = if world.is_null() { std::ptr::null_mut() } else { get_vc(world) };
+                            let cls = cls_fn();
+                            let ui = if !vc.is_null() && !cls.is_null() {
+                                let mut u = get_ui(vc, cls, std::ptr::null_mut());
+                                if u.is_null() {
+                                    if let Some(apc) = any_controller(e) {
+                                        u = get_ui(vc, cls, apc);
+                                    }
+                                }
+                                u
+                            } else {
+                                std::ptr::null_mut()
+                            };
+                            if ui.is_null() {
+                                false
+                            } else {
+                                let searching = *((ui as *const u8).add(OFF_B_FIND_SESSIONS)) != 0;
+                                let arr = &*((ui as *const u8).add(OFF_ENTRY_WIDGETS) as *const TArray);
+                                let total = if arr.data.is_null() || arr.num <= 0 { 0usize } else { arr.num as usize };
+                                let needle_lc = needle.to_ascii_lowercase();
+                                let mut matches: Vec<String> = Vec::new();
+                                for i in 0..total {
+                                    let row = *arr.data.add(i) as *const u8;
+                                    if row.is_null() {
+                                        continue;
+                                    }
+                                    let name = read_fstring(&*(row.add(OFF_GAME_NAME) as *const FString));
+                                    if name.to_ascii_lowercase().contains(&needle_lc) {
+                                        let map = read_fstring(&*(row.add(OFF_MAP_NAME) as *const FString));
+                                        let np = *(row.add(OFF_NUM_PLAYERS) as *const u32);
+                                        let mp = *(row.add(OFF_MAX_PLAYERS) as *const u32);
+                                        let ping = *(row.add(OFF_PING) as *const u64);
+                                        let pw = *(row.add(OFF_HAS_PW)) != 0;
+                                        matches.push(format!("{name} [{map}] {np}/{mp} {ping}ms pw={pw}"));
+                                    }
+                                }
+                                if !matches.is_empty() {
+                                    let first = *r.browser_first_match.get_or_insert_with(Instant::now);
+                                    if !searching || first.elapsed().as_secs() >= 8 {
+                                        let joined = matches.join(" ; ");
+                                        say(&format!("browser found {} match(es) for '{needle}' out of {total} rows: {joined}", matches.len()));
+                                        crate::diag::event(
+                                            "browser_found",
+                                            &format!("{} matches in {} rows: {}", matches.len(), total, joined),
+                                            &format!("\"matches\":{},\"total_rows\":{},\"searching\":{searching}", matches.len(), total),
+                                        );
+                                        r.browser_first_match = None;
+                                        true
+                                    } else {
+                                        r.progress = (Instant::now(), r.ticks);
+                                        false
+                                    }
+                                } else {
+                                    false
+                                }
+                            }
+                        }
+                    } else {
+                        fail(e, r, "find-server: missing UUI_ListSessions symbols");
+                        return;
+                    }
                 }
                 Step::WaitController => pc.is_some(),
                 Step::WaitPawn => pc.is_some_and(pawn),
