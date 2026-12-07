@@ -89,6 +89,7 @@ const MADE = [
   "ark-bench.txt",
   "ark-bench-results.txt",
   "ark-bench-status.json",
+  "ark-bench-target.json",
   "ark-bench-req.txt",
   "ark-bench-res.json",
   "ark-render.log",
@@ -363,6 +364,12 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
   // stays out of the script file.
   if (script.includes("{admin-password}") && !adminPassword) die("this script needs --admin-password");
   writeFileSync(join(bin, "ark-bench.txt"), script.replaceAll("{admin-password}", adminPassword));
+  if (connect) {
+    writeFileSync(
+      join(bin, "ark-bench-target.json"),
+      JSON.stringify({ connect, host_port: connect.split("?")[0], query_port: queryPort, started_unix: Math.floor(Date.now() / 1000) }),
+    );
+  }
 
   console.log(`[${r}] ${exe} ${redact(launch.join(" "))}${connect ? `  (joins ${redact(connect)} from the main menu)` : ""}`);
   const started = Date.now();
