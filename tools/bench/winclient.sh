@@ -153,6 +153,14 @@ stop() { systemctl --user stop "$1" 2>/dev/null || true; WINEPREFIX=$(slot_dir "
 # (made with `--offpc-client`), with the DLL from the VPS build. Prints the game's steps
 # as they happen; results land in $ROOT/runs/<time>-<script>/ (path printed last).
 # Exit 1 when the script failed, the game quit early, or the game went silent.
+# keep <Win64> <out>: the run's results out of the slot, the DLL and script out of the game.
+keep() {
+  for f in "$1"/ark-render* "$1"/ark-bench-results.txt "$1"/ark-session-report*; do
+    if [ -e "$f" ]; then cp "$f" "$2/"; fi
+  done
+  rm -f "$1/d3d11.dll" "$1/ark-bench.txt"
+}
+
 run() {
   local script=$1 tm=$2; shift 2
   local st W lockfd
@@ -184,7 +192,7 @@ run() {
   start "$unit" -arkbench -arkoffpc "-arkqport=$(jq -r .query_port <<<"$st")" -nosplash -NoBattlEye -noepic \
     -arkheadless -unattended -nosound -ResX=320 -ResY=180 -windowed -arknosample "$@" >/dev/null
   # Whoever started this run leaving (ssh -tt hangs up) stops this client, and only it.
-  trap 'stop "$unit"; exit 130' HUP INT TERM
+  trap 'stop "$unit"; keep "$W" "$out"; exit 130' HUP INT TERM
   local t0=$SECONDS verdict="" line kind
   # The DLL writes a line at least every 5 s while the game lives; 90 s of silence is a hang.
   while :; do
@@ -201,10 +209,7 @@ run() {
     printf '[%5ds] %s: %s\n' $((SECONDS - t0)) "$kind" "$(jq -r .msg <<<"$line" | sed -E 's/(Password=)[^? ]+/\1***/g')"
   done < <(follow "$unit")
   stop "$unit"
-  for f in "$W"/ark-render* "$W"/ark-bench-results.txt "$W"/ark-session-report*; do
-    if [ -e "$f" ]; then cp "$f" "$out/"; fi
-  done
-  rm -f "$W/d3d11.dll" "$W/ark-bench.txt"
+  keep "$W" "$out"
   grep -h '^result ' "$out/ark-bench-results.txt" 2>/dev/null || true
   [ -n "$verdict" ] || verdict="the game exited before the script finished"
   echo "results: $out"

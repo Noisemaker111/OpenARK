@@ -114,8 +114,9 @@ from `/srv/ark/winclient/game` (`ARK_DIR`). `client` builds the DLL, puts
 no mods) unless `--testmap` names a running one, and runs `winclient.sh run`: the
 Windows client under Wine (`/srv/ark/winclient/prefix`, Wine's null display and sound
 drivers, so no X server) in a `systemd-run --user` job with 5 GB of RAM and no swap (it
-uses 2.3–3 GB in a world), so a runaway client is killed instead of pushing the live maps into swap. One client runs
-at a time. The script is joined to the testmap (`join` and `cmd EnableCheats` are put
+peaks at 3.4 GB in a modded The Island), so a runaway client is killed instead of pushing
+the live maps into swap. Up to 4 clients run at once, one per testmap, each in its own slot
+(`/srv/ark/winclient/slots/<n>`: its own Wine prefix and game folder). The script is joined to the testmap (`join` and `cmd EnableCheats` are put
 before it), the steps print as they happen, and the results come back to
 `target/bench/<time>-<script>/offpc/`. A run that goes 90 s without an event is a hang.
 
