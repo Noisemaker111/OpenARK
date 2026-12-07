@@ -3608,12 +3608,16 @@ extern "C" fn install() {
     if !is_server() {
         return;
     }
-    // If another libarkfix.so (gen 1) is already the LD_PRELOAD host in this process, we were
-    // dlopen()ed for hot-swap: stay inert here and wait for the host to call arkfix_activate_v1.
-    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_host_v1".as_ptr()) } as usize;
-    let mine = hotswap::arkfix_host_v1 as *const () as usize;
-    if sym != 0 && sym != mine {
-        return;
+    // If gen 1 is already the LD_PRELOAD host in this process, its arkfix_host_v1() already
+    // returns a non-null host table; stay inert here and wait for arkfix_activate_v1.
+    // (Never compare function-pointer addresses across DSOs: ELF GOT interposition can make
+    // a dlopen'd copy resolve its own symbol reference to gen 1's address.)
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_host_v1".as_ptr()) };
+    if !sym.is_null() {
+        let get_host: extern "C" fn() -> *const hotswap::ArkfixHostV1 = unsafe { std::mem::transmute(sym) };
+        if !get_host().is_null() {
+            return;
+        }
     }
     if let Some(m) = std::env::var("ARKFIX_MASK").ok().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
         arkfix_mask.store(m, Ordering::Relaxed);

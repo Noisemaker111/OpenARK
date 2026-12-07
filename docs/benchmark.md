@@ -138,8 +138,7 @@ What makes it work without a second copy of the game:
   `bin/liboffpc.so` (crates/offpc, never on a live map): it empties the failed-ticket list
   before `AShooterGameSession::Tick` closes those connections, and waits 30 minutes for a
   first join (the client sends nothing during its 6-minute load).
-- `bun tools/vps.ts stage` uses this client by default and `--pc-client` the PC's; either
-  joins again whenever it is dropped, since an arkfix stage restarts the server.
+- Prefer `bun tools/vps.ts warm up --map <Map>` (or `--pc` on an idle PC) + `bun tools/vps.ts prove <arkfix|livemods|mod>` over cold `vps.ts stage`: both server (`arkfix`/`livemods`/mods) and client stay warm in the world so each edit proves in ~3–5 s instead of reloading. `warm-up` defaults to `-onethread` under Wine so cold loads avoid `wineserver` contention.
 
 Its timings are Wine's on a shared 12-core VPS, not the PC's (a modded The Island takes
 6 minutes to load, against 64 s for the server): use it to prove behaviour

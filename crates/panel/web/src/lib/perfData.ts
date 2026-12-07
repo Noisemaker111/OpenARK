@@ -1,4 +1,4 @@
-// Measured before/after numbers the Performance page shows. Every row comes from PERF.md
+// Measured before/after numbers the Performance page shows. Every row comes from docs/PERF.md
 // (repo root) or docs/server.md, where each run, its command and its commit are listed;
 // change them there first, then here.
 

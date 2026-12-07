@@ -139,7 +139,7 @@ Clock parity verified via `same-game.sh` on The Island (30 fake players @ 120 Hz
 | Genesis Part 2 | 14,067 MB | 12,934 MB | 7,737 MB PSS (+5,474 MB compressed) | ~-4.7 GB |
 | **All 6 maps** | **~45,124 MB (+2.5–8 GB swap)** | **34,902 MB PSS (11 GiB avail)** | **21.48 GB physical RAM** (17.10 GB PSS + 4.38 GB `zswap` holding 14.79 GB; **22.5 GB avail**) | **-23.6 GB (-52.4%, 2.1× smaller)** |
 
-Post-reclaim 30-player 120 Hz stress on Ragnarok recorded only **2 major page faults over 20 seconds** (`2,356` ticks) with `1.52 ms` gt_cpu and `10.3 ms` p99, proving >50% of every map's memory is cold load-time-only data. Full stage breakdown and experiment ledger live in [../PERF.md](../PERF.md).
+Post-reclaim 30-player 120 Hz stress on Ragnarok recorded only **2 major page faults over 20 seconds** (`2,356` ticks) with `1.52 ms` gt_cpu and `10.3 ms` p99, proving >50% of every map's memory is cold load-time-only data. Full stage breakdown and experiment ledger live in [PERF.md](PERF.md).
 
 What moved the needle most (each measured in isolation with `arkfix_mask` + frame-pointer `perf`):
 - **O(1) incremental persistent tick manager & direct dispatch:** replaces per-frame 272-sublevel `TSet` scans, `FillLevelList` rebuilds, `FastPath` copies, `TGraphTask`/`FGraphEvent` barriers (including `TG_PostPhysics`/`TG_PostUpdateWork` and topologically promoted same-group prerequisite chains), and 2,448/tick `QueueNewlySpawned` loops with incremental dense lists and active-level-only contexts (`start_frame` self time dropped `3.30% -> 0.06%`).
@@ -187,22 +187,22 @@ map's save with a client connected. The checks live in the code every change run
 so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/gate.rs`,
 `crates/livemods/src/gate.rs`).
 
-1. `ark testmap hold stage-theisland --from-save TheIsland` copies the map's save,
-   mods and settings into an isolated testmap. The live save is `Saved/SavedArks/<Map>.ark`
-   (the cluster's `-AltSaveDirectoryName` moves only ini files); before 2026-12-07 this
-   copied the stale `Saved/<Map>/<Map>.ark` (The Island's had no tames or buildings), so
-   earlier staging passes ran on a near-empty world. `Config::map_save_file` is the one
-   place that finds a map's save. `bun tools/vps.ts stage <kind> <artifact>
-   --map TheIsland` does that and keeps a headless client in it: the VPS's own
-   (docs/benchmark.md, "Off the PC"), or the PC's with `--pc-client`. Each testmap
-   loads its own copies of liblivemods.so and libarkfix.so, so a stage changes only it.
-   The copy stops when the run ends.
+1. **Default proof path (`warm` + `prove`, ~3–5 s per edit):** run
+   `bun tools/vps.ts warm up --map TheIsland` (add `--pc` when the PC is idle for a faster
+   native client) once to start a copy of the map's live save (`Saved/SavedArks/<Map>.ark`,
+   found by `Config::map_save_file`) with a headless client in a body (`Step::Serve`), then
+   `bun tools/vps.ts prove <arkfix|livemods|mod> [path] --map TheIsland` on every edit, and
+   `bun tools/vps.ts warm down --map TheIsland` when done. Each testmap owns its own
+   `libarkfix.so` and `liblivemods.so`, and hot-swaps both between frames without restarting
+   the server or dropping the client (`vps.ts` reuses one persistent SSH connection). Cold
+   one-shot `bun tools/vps.ts stage` remains only for a fresh boot when needed.
 2. `ark stage <livemods|arkfix|mod|spawns> <artifact> --map TheIsland` applies it to that
-   copy, requires a connected player, soaks, checks the log for fatal errors and the
-   process for a restart, then records a pass in `/srv/ark/gate/passes/` keyed by the
-   artifact's SHA-256. A crash during staging blocks the hash. A library (livemods,
-   arkfix) is the same bytes on every map, so one pass, on the hardest map, covers all
-   six; mods and spawns pass per map.
+   copy (hot-swapping `arkfix` and `livemods`, or live-mounting/reloading data mods),
+   verifies the exact new SHA-256 loaded, real server ticks advancing, zero fatal log errors,
+   unchanged PID, and the warm client still in a body, then records a pass in
+   `/srv/ark/gate/passes/` keyed by the artifact's SHA-256. A crash during staging blocks
+   the hash. A library (livemods, arkfix) is the same bytes on every map, so one pass, on
+   the hardest map, covers all six; mods and spawns pass per map.
 3. `ark promote <kind> <artifact>` checks the pass for every target map, goes to empty
    maps first (canary; refused if every target has players), runs SaveWorld and waits
    on maps with players, snapshots the last known-good set (`gate/good/<map>/`), writes

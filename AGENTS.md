@@ -27,9 +27,10 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 - **Nothing from the game is committed:** no exes, PDBs, shaders, assets or dumps.
   `.gitignore` covers the usual files; check `git status` before committing.
 - **The PC is the owner's gaming machine.** Builds and in-game proofs run on the VPS:
-  `bun tools/vps.ts build dll`, and `bun tools/vps.ts client <script>` for the Windows
-  client under Wine joined to a testmap (docs/benchmark.md, "Off the PC"). Only GPU work
-  and speed numbers need the PC, and never while a game runs (`run.ts` refuses on its own).
+  `bun tools/vps.ts build dll`, and `bun tools/vps.ts warm up --map <Map>` once followed by
+  `bun tools/vps.ts prove <arkfix|livemods|mod>` (~3–5 s hot-swap against the warm pair;
+  `warm down` when done; docs/server.md, "Changing a live map"). Only GPU work and speed
+  numbers need the PC, and never while a game runs (`run.ts` refuses on its own).
 - **Launching ARK or its server is for proof, through `bun tools/bench/run.ts`,** which
   installs the DLL, runs a script, and removes the DLL. Never leave the DLL in the game
   folder. The server run uses its own save folder (`-AltSaveDirectoryName=ArkBench`);
@@ -95,6 +96,7 @@ cargo run --release -p difftest -- --sample 20 "<ARK dir>/ShooterGame/Content"  
 - `crates/dxbc/src/spirv.rs`: the translator; `unreal.rs`: Unreal's shader code formats.
 - `docs/findings.md`: what the binaries say about performance, with how each was found.
 - `docs/server.md`: the server plan. `docs/benchmark.md`: scripts and result fields.
+  `docs/PERF.md`: performance ledger and physics floors.
 - `crates/panel`: the server website; `docs/panel.md` for roles, buttons and the box layout;
   `docs/analytics.md` for the player analytics (server taps, client timeline, the page).
   The Linux server build is stripped: PDB-based tools don't apply to it (docs/server.md).
