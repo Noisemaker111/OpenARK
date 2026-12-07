@@ -11,6 +11,7 @@
  *   bun tools/mod/mod.ts inspect <file>        (inspect .uasset or .mod binary)
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
@@ -23,6 +24,7 @@ import {
   parseUasset,
   type PropValue,
 } from "./uasset";
+import { ModTestSession, parseTestArgs, runOnce } from "./test";
 
 export interface ModAssetManifest {
   /** Asset file name without `.uasset`, e.g. `PrimalItem_SuperSpyglass` (relative subpath allowed, e.g. `Items/SuperSpyglass`). */
@@ -284,20 +286,21 @@ function cmdBuild(args: string[]) {
   for (const f of res.files) console.log(`  ${f}`);
 }
 
-function cmdTest(args: string[]) {
+async function cmdTest(args: string[]) {
   const target = args[0];
   if (!target) usage();
   const t0 = performance.now();
-  if (existsSync(target) && existsSync(join(resolve(target), "mod.json"))) {
+  if (existsSync(join(resolve(target), "mod.json"))) {
     const res = buildMod(target);
     console.log(`[build ${res.ms} ms] mod ${res.id} (${res.files.length} files)`);
   }
-  const r = spawnSync("bun", [join(import.meta.dir, "test.ts"), ...args], { stdio: "inherit" });
-  const ms = Math.round(performance.now() - t0);
-  if (process.env.MOD_TIMING === "1") console.log(`[mod.ts] build+test wall: ${(ms / 1000).toFixed(2)}s`);
-  process.exit(r.status ?? 1);
+  const ok = await runOnce(target, parseTestArgs(args.slice(1)), undefined, t0);
+  process.exit(ok ? 0 : 1);
 }
 
+// One SSH session for the whole watch, so a save costs one round trip, not a handshake.
+// A save is acted on when mod.json's bytes change (editors fire several events per save,
+// and a half-written file fails to parse and is retried on the next event).
 function cmdWatch(args: string[]) {
   const dir = args[0];
   if (!dir) usage();
@@ -307,27 +310,64 @@ function cmdWatch(args: string[]) {
     console.error(`no mod.json found in ${fullDir}`);
     process.exit(1);
   }
-  const extra = args.slice(1);
-  const runOnce = () => {
-    const t0 = performance.now();
+  const opts = parseTestArgs(args.slice(1));
+  let session = new ModTestSession();
+  let lastHash = "";
+  let running = false;
+  let again = false;
+  let savedAt = 0;
+
+  const runIfChanged = async () => {
+    if (running) {
+      again = true;
+      return;
+    }
+    let text: string;
+    try {
+      text = readFileSync(manifestPath, "utf8");
+    } catch {
+      return;
+    }
+    const hash = createHash("sha256").update(text).digest("hex");
+    if (hash === lastHash) {
+      savedAt = 0;
+      return;
+    }
+    try {
+      JSON.parse(text.replace(/^\uFEFF/, ""));
+    } catch {
+      return;
+    }
+    lastHash = hash;
+    running = true;
+    const t0 = savedAt || performance.now();
+    savedAt = 0;
     try {
       const res = buildMod(fullDir);
-      console.log(`\n[watch] rebuilt mod ${res.id} in ${res.ms} ms; running warm test...`);
-      spawnSync("bun", [join(import.meta.dir, "test.ts"), fullDir, ...extra], { stdio: "inherit" });
+      console.log(`\n[watch] rebuilt mod ${res.id} in ${res.ms} ms`);
+      if (!session.alive) session = new ModTestSession();
+      await runOnce(fullDir, opts, session, t0);
       console.log(`[watch] save->result: ${((performance.now() - t0) / 1000).toFixed(2)}s (waiting for next save...)`);
     } catch (e) {
-      console.error(`[watch] build error: ${e}`);
+      console.error(`[watch] ${e instanceof Error ? e.message : e}`);
+    } finally {
+      running = false;
+    }
+    if (again) {
+      again = false;
+      await runIfChanged();
     }
   };
-  runOnce();
-  let pending: ReturnType<typeof setTimeout> | null = null;
+
+  void runIfChanged();
   watch(fullDir, (_ev, fname) => {
     if (fname !== "mod.json") return;
-    if (pending) clearTimeout(pending);
-    pending = setTimeout(() => {
-      pending = null;
-      runOnce();
-    }, 60);
+    savedAt ||= performance.now();
+    void runIfChanged();
+  });
+  process.on("SIGINT", () => {
+    session.close();
+    process.exit(0);
   });
 }
 
@@ -415,7 +455,7 @@ if (import.meta.main) {
       cmdBuild(rest);
       break;
     case "test":
-      cmdTest(rest);
+      await cmdTest(rest);
       break;
     case "watch":
       cmdWatch(rest);
