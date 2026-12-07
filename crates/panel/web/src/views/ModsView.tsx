@@ -1,10 +1,11 @@
+// The Mods page: add a mod by search or Workshop link, pick its maps with one tap each, see per map whether it is loaded.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ArrowUp, ArrowDown, ChevronDown, Plus, Trash2, Search, ExternalLink, RotateCw } from "lucide-react";
+import { ArrowUp, ArrowDown, Check, Clock, Loader2, Plus, Trash2, Search, ExternalLink, RotateCw, X } from "lucide-react";
 import type { ModsStatus, SettingsResp, StatusResp, WorkshopItem } from "../lib/types";
 import { api, extractWorkshopId, post, putSettings } from "../lib/api";
 import { CURATED_MODS, type ModOption } from "../lib/arkData";
 import { notify, track } from "../lib/notify";
-import { Button, Card, CardHeader, Empty, Input, Segmented, Switch } from "../components/ui";
+import { Button, Card, CardHeader, Empty, Input, Segmented } from "../components/ui";
 
 interface Props {
   cfg: SettingsResp;
@@ -19,27 +20,52 @@ const day = (secs: number | null | undefined) =>
 const list = (names: string[]) =>
   names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
+const short = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
+
+const LIVE_PHASE: Record<string, string> = {
+  "server downloading": "downloading to the server",
+  "players downloading": "players downloading",
+  mounting: "loading into the map",
+};
+
+// What the server says a map needs, in the owner's words.
+const restartWhy = (why: string) =>
+  why === "its mod list changed"
+    ? "Started before live mod loading, so one restart is needed; after it, new mods load without one."
+    : why.startsWith("mod ") && why.endsWith(" would be removed")
+      ? "A mod was taken off, and only a restart unloads it."
+      : why === "loaded mods would change order"
+        ? "The load order changed, which takes a restart."
+        : why === "live mod install failed"
+          ? "The live install failed; a restart loads the mod."
+          : `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
+
+type Cell = "on" | "loading" | "waiting" | "stopped" | "off";
+
 export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
   const [details, setDetails] = useState<Record<string, WorkshopItem>>({});
   const [server, setServer] = useState<ModsStatus | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<WorkshopItem[] | null>(null);
   const [searching, setSearching] = useState(false);
-  const [openScope, setOpenScope] = useState<string | null>(null);
+  // Each change is built from the saved settings, so the next tap waits until this save is back.
+  const [saving, setSaving] = useState(false);
 
-  const mapOnly = Object.entries(cfg.map_mods || {}).flatMap(([, ids]) => ids).filter((id, i, a) => !cfg.mods.includes(id) && a.indexOf(id) === i);
+  const maps = status.maps;
+  const mapMods = cfg.map_mods || {};
+  const mapOnly = Object.values(mapMods).flat().filter((id, i, a) => !cfg.mods.includes(id) && a.indexOf(id) === i);
   const installed = [...cfg.mods, ...mapOnly];
-  const titleOf = (m: string) => status.maps.find((x) => x.map === m)?.title || m;
+  const titleOf = (m: string) => maps.find((x) => x.map === m)?.title || m;
+  const shortTitle = (m: string) => titleOf(m).replace(" Part ", " ");
   const nameOf = (id: string) => details[id]?.title || CURATED_MODS.find((c) => c.id === id)?.name || id;
+  const mapsOf = (id: string) => (cfg.mods.includes(id) ? maps.map((m) => m.map) : maps.map((m) => m.map).filter((m) => mapMods[m]?.includes(id)));
 
   const refreshServer = useCallback(() => api<ModsStatus>("/api/mods/status").then(setServer).catch(() => {}), []);
   useEffect(() => {
     void refreshServer();
-  }, [refreshServer, installed.join(","), status.maps.map((m) => m.state).join(",")]);
+  }, [refreshServer, installed.join(","), maps.map((m) => m.state).join(",")]);
 
-  const liveInstalling = (server?.maps || []).filter((m) =>
-    m.live && ["server downloading", "players downloading", "mounting"].includes(m.live.phase),
-  );
+  const liveInstalling = (server?.maps || []).filter((m) => m.live && m.live.phase in LIVE_PHASE);
   useEffect(() => {
     if (!liveInstalling.length) return;
     const t = setInterval(() => void refreshServer(), 1500);
@@ -54,33 +80,49 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
       .catch(() => {});
   }, [installed.join(",")]);
 
-  const save = (mods: string[], map_mods: Record<string, string[]>, msg: string) =>
-    track(
+  // A mod on every map lives only in `mods`; `map_mods` holds the rest, never a copy of an every-map mod.
+  // The server merges `map_mods` per map and drops a map only when sent [], so every map is sent.
+  const save = (mods: string[], map_mods: Record<string, string[]>, msg: string) => {
+    const clean = Object.fromEntries(
+      [...new Set([...Object.keys(mapMods), ...Object.keys(map_mods)])].map((m) => {
+        const ids = map_mods[m] || [];
+        return [m, ids.filter((id, i) => !mods.includes(id) && ids.indexOf(id) === i)];
+      }),
+    );
+    setSaving(true);
+    return track(
       "Saving mods…",
       async () => {
-        await putSettings({ mods, map_mods });
+        await putSettings({ mods, map_mods: clean });
         await onRefreshSettings();
         await refreshServer();
       },
       msg,
-    );
+    ).finally(() => setSaving(false));
+  };
 
-  const withoutEverywhere = (id: string) =>
-    Object.fromEntries(Object.entries(cfg.map_mods || {}).map(([m, ids]) => [m, ids.filter((x) => x !== id)]).filter(([, ids]) => ids.length));
+  const without = (id: string) => Object.fromEntries(Object.entries(mapMods).map(([m, ids]) => [m, ids.filter((x) => x !== id)]));
 
-  const add = (id: string) => (installed.includes(id) ? undefined : save([...cfg.mods, id], cfg.map_mods || {}, `Added ${nameOf(id)} to every map`));
-  const remove = (id: string) => save(cfg.mods.filter((x) => x !== id), withoutEverywhere(id), `Removed ${nameOf(id)}`);
+  const add = (id: string) => (installed.includes(id) ? undefined : save([...cfg.mods, id], mapMods, `Added ${nameOf(id)} to every map`));
+  const remove = (id: string) => save(cfg.mods.filter((x) => x !== id), without(id), `Removed ${nameOf(id)}`);
   const move = (i: number, by: -1 | 1) => {
     const next = [...cfg.mods];
     [next[i], next[i + by]] = [next[i + by], next[i]];
-    void save(next, cfg.map_mods || {}, "Load order saved");
+    void save(next, mapMods, "Load order saved");
   };
-  const setScope = (id: string, everywhere: boolean, maps: string[]) => {
-    if (everywhere) return save(cfg.mods.includes(id) ? cfg.mods : [...cfg.mods, id], withoutEverywhere(id), `${nameOf(id)} is on every map`);
-    if (!maps.length) return notify.err("Pick at least one map, or remove the mod");
-    const mm = withoutEverywhere(id);
-    for (const m of maps) mm[m] = [...(mm[m] || []), id];
-    return save(cfg.mods.filter((x) => x !== id), mm, `${nameOf(id)} is on ${list(maps.map(titleOf))}`);
+  const toggleMap = (id: string, map: string) => {
+    const cur = mapsOf(id);
+    const next = cur.includes(map) ? cur.filter((m) => m !== map) : [...cur, map];
+    if (!next.length) return remove(id);
+    if (next.length === maps.length) return save(cfg.mods.includes(id) ? cfg.mods : [...cfg.mods, id], without(id), `${nameOf(id)} is on every map`);
+    const mm = without(id);
+    for (const m of next) mm[m] = [...(mm[m] || []), id];
+    const verb = cur.includes(map) ? `Took ${nameOf(id)} off ${titleOf(map)}` : `Added ${nameOf(id)} to ${titleOf(map)}`;
+    return save(
+      cfg.mods.filter((x) => x !== id),
+      mm,
+      verb,
+    );
   };
 
   const restartNeeded = (server?.maps || []).filter((m) => m.restart);
@@ -90,7 +132,7 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
       async () => {
         for (const m of restartNeeded) await post(`/api/map/${m.map}/restart`);
       },
-      { title: "Restarting", description: "Each map is back in one to three minutes, with its new mods." },
+      { title: "Restarting", description: "Each map is back in one to three minutes, with its mods." },
     );
 
   const optionValue = (o: ModOption) => {
@@ -114,15 +156,70 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
     );
   };
 
-  const serverLine = (id: string) => {
-    const s = server?.mods.find((m) => m.id === id);
-    const loadedOn = (server?.maps || []).filter((m) => m.loaded.includes(id)).map((m) => m.title);
-    const running = loadedOn.length ? `Running on ${list(loadedOn)}. ` : "";
-    if (!s) return "";
-    if (!s.server_copy) return `${running}Not on the server yet: it downloads when a map starts, which makes that start slower.`;
-    if (s.updated && s.updated > s.server_copy) return `${running}Steam has a newer version (${day(s.updated)}); the server gets it at the next start.`;
-    return `${running}Server has the latest version (${day(s.updated || s.server_copy)}).`;
+  const cell = (id: string, map: string): Cell => {
+    if (!mapsOf(id).includes(map)) return "off";
+    const s = server?.maps.find((m) => m.map === map);
+    if (!s || !s.running) return "stopped";
+    if (s.loaded.includes(id)) return "on";
+    if (s.live && s.live.phase in LIVE_PHASE && s.live.wanted.includes(id)) return "loading";
+    return "waiting";
   };
+
+  // One line per mod: the map buttons under it say which maps, this says how many and what they wait on.
+  const statusLine = (id: string): ReactNode => {
+    const wanted = mapsOf(id);
+    const cells = wanted.map((m) => [m, cell(id, m)] as const);
+    const of = (k: Cell) => cells.filter(([, c]) => c === k).map(([m]) => m);
+    const n = (k: string[]) => (k.length === 1 ? shortTitle(k[0]) : `${k.length} maps`);
+    const on = of("on"), loading = of("loading"), waiting = of("waiting");
+    const s = server?.mods.find((m) => m.id === id);
+    const parts: ReactNode[] = [];
+    if (!server) return <span className="text-subtle">Checking the maps…</span>;
+    if (loading.length) parts.push(<span key="l" className="text-amber-300">Loading live on {n(loading)}, no restart needed</span>);
+    if (waiting.length) parts.push(<span key="w" className="text-amber-300">Waiting for a restart on {n(waiting)}</span>);
+    if (!loading.length && !waiting.length)
+      parts.push(
+        on.length ? (
+          <span key="o" className="text-emerald-400">{on.length === maps.length ? "Running on every map" : `Running on ${n(on)}`}</span>
+        ) : (
+          <span key="o" className="text-muted">Loads when {wanted.length === 1 ? "its map starts" : "its maps start"}</span>
+        ),
+      );
+    if (s && !s.server_copy && !loading.length) parts.push(<span key="d" className="text-muted">not downloaded yet</span>);
+    else if (s?.updated && s.server_copy && s.updated > s.server_copy) parts.push(<span key="u" className="text-muted">Steam update from {day(s.updated)} loads at the next restart</span>);
+    return parts.flatMap((p, i) => (i ? [<span key={`s${i}`} className="text-subtle"> · </span>, p] : [p]));
+  };
+
+  const CELL: Record<Cell, { icon: ReactNode; cls: string; word: string }> = {
+    on: { icon: <Check className="h-3.5 w-3.5 text-emerald-400" />, cls: "text-fg-2", word: "running" },
+    loading: { icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, cls: "text-amber-300", word: "loading live" },
+    waiting: { icon: <Clock className="h-3.5 w-3.5" />, cls: "text-amber-300", word: "waiting for a restart" },
+    stopped: { icon: <Check className="h-3.5 w-3.5" />, cls: "text-fg-2", word: "on, map stopped" },
+    off: { icon: <X className="h-3.5 w-3.5" />, cls: "text-subtle", word: "off" },
+  };
+
+  const mapToggles = (id: string) => (
+    <div className="mt-1.5 flex flex-wrap gap-x-1 gap-y-0.5">
+      {maps.map((m) => {
+        const c = cell(id, m.map);
+        const v = CELL[c];
+        return (
+          <button
+            key={m.map}
+            type="button"
+            aria-pressed={c !== "off"}
+            title={`${m.title}: ${v.word}. Tap to ${c === "off" ? "add it here" : "take it off"}.`}
+            disabled={saving}
+            onClick={() => void toggleMap(id, m.map)}
+            className={`-ml-1 inline-flex h-7 items-center gap-1 rounded px-1.5 text-xs transition-colors hover:bg-hover disabled:opacity-50 ${v.cls}`}
+          >
+            {v.icon}
+            {shortTitle(m.map)}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   const runSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,67 +250,45 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
       <div className="h-10 w-10 shrink-0 rounded border border-line bg-surface-2" />
     );
 
-  const row = (id: string, lines: ReactNode, actions: ReactNode, below?: ReactNode) => (
-    <div key={id} className="px-4 py-2.5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          {thumb(id)}
-          <div className="min-w-0">
-            <a
-              href={`https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group inline-flex max-w-full items-center gap-1.5 text-sm text-fg hover:underline"
-            >
-              <span className="truncate">{nameOf(id)}</span>
-              <ExternalLink className="h-3 w-3 shrink-0 text-subtle group-hover:text-fg" />
-            </a>
-            {lines}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1 pl-[52px] sm:pl-0">{actions}</div>
-      </div>
-      {below}
-    </div>
+  const nameLink = (id: string) => (
+    <a
+      href={`https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group inline-flex max-w-full items-center gap-1.5 text-sm text-fg hover:underline"
+    >
+      <span className="truncate">{nameOf(id)}</span>
+      <ExternalLink className="h-3 w-3 shrink-0 text-subtle group-hover:text-fg" />
+    </a>
   );
 
-  const meta = (id: string) => (
-    <div className="mt-0.5 text-xs text-subtle">
-      {id}
-      {details[id]?.size_mb != null ? ` · ${details[id].size_mb} MB` : ""}
-      {details[id]?.subscribers ? ` · ${Number(details[id].subscribers).toLocaleString()} subscribers` : ""}
-    </div>
-  );
-
-  const scopeText = (id: string) => (cfg.mods.includes(id) ? "Every map" : list(Object.entries(cfg.map_mods || {}).filter(([, ids]) => ids.includes(id)).map(([m]) => titleOf(m))));
-
-  const scopeEditor = (id: string) => {
-    const everywhere = cfg.mods.includes(id);
-    const on = Object.entries(cfg.map_mods || {}).filter(([, ids]) => ids.includes(id)).map(([m]) => m);
+  // Search results and popular mods: picture, name, one line, Add on the right at every width.
+  const pickRow = (id: string, note?: string) => {
+    const d = details[id];
+    const facts = [d?.subscribers ? `${short(Number(d.subscribers))} subscribers` : "", d?.size_mb != null ? `${d.size_mb} MB` : ""].filter(Boolean).join(" · ");
     return (
-      <div className="mt-2 ml-[52px] grid gap-1.5 rounded border border-line bg-surface-2 p-3 sm:grid-cols-2">
-        <label className="flex items-center justify-between gap-3 text-xs text-fg sm:col-span-2">
-          Every map
-          <Switch checked={everywhere} onChange={(v) => void setScope(id, v, v ? [] : status.maps.map((m) => m.map))} label="Every map" />
-        </label>
-        {!everywhere &&
-          status.maps.map((m) => (
-            <label key={m.map} className="flex items-center justify-between gap-3 text-xs text-muted">
-              {m.title}
-              <Switch
-                checked={on.includes(m.map)}
-                onChange={(v) => void setScope(id, false, v ? [...on, m.map] : on.filter((x) => x !== m.map))}
-                label={m.title}
-              />
-            </label>
-          ))}
+      <div key={id} className="flex items-center gap-3 px-4 py-2.5">
+        {thumb(id)}
+        <div className="min-w-0 flex-1">
+          {nameLink(id)}
+          {note && <div className="text-xs text-muted">{note}</div>}
+          {facts && <div className="text-xs text-subtle">{facts}</div>}
+        </div>
+        {installed.includes(id) ? (
+          <span className="text-xs text-muted">Added</span>
+        ) : (
+          <Button size="sm" disabled={saving} onClick={() => void add(id)} aria-label={`Add ${nameOf(id)}`}>
+            <Plus className="h-3.5 w-3.5" />
+            Add
+          </Button>
+        )}
       </div>
     );
   };
 
   const optionsFor = (id: string) =>
     (CURATED_MODS.find((c) => c.id === id)?.options || []).map((o) => (
-      <div key={o.section} className="mt-2 ml-[52px] flex flex-wrap items-center justify-between gap-2">
+      <div key={o.section} className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="text-xs text-fg">{o.title}</div>
           <div className="text-xs text-subtle">{o.help}</div>
@@ -223,16 +298,44 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
     ));
 
   const totalMb = installed.reduce((n, id) => n + (details[id]?.size_mb || 0), 0);
+  const playersOn = status.maps.filter((m) => restartNeeded.some((r) => r.map === m.map)).reduce((a, m) => a + m.players.length, 0);
 
   return (
     <div className="space-y-4">
+      <form onSubmit={runSearch} className="flex gap-2">
+        <div className="relative flex-1">
+          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Add a mod: search, or paste a Workshop link" aria-label="Search the Workshop or paste a mod link" className="pl-8" />
+        </div>
+        <Button type="submit" variant="primary" disabled={searching} aria-label="Search the Workshop">
+          {searching ? "Searching…" : extractWorkshopId(query) && /^\d+$/.test(query.trim().replace(/https?:\/\/\S+id=/, "")) ? "Add" : "Search"}
+        </Button>
+      </form>
+
+      {results && (
+        <Card className="overflow-hidden">
+          <CardHeader
+            title={`Workshop results for “${query.trim() || "…"}”`}
+            actions={
+              <Button variant="ghost" size="sm" onClick={() => setResults(null)}>
+                Close
+              </Button>
+            }
+          />
+          {results.length === 0 ? <Empty>No Workshop mods found.</Empty> : <div className="divide-y divide-line">{results.map((it) => pickRow(it.id))}</div>}
+        </Card>
+      )}
+
       {liveInstalling.length > 0 && (
         <Card className="px-4 py-3 text-sm text-fg">
-          <div>Installing mods live on {list(liveInstalling.map((m) => m.title))} — no restart needed</div>
+          <div className="flex items-center gap-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-300" />
+            Loading mods live, no restart needed
+          </div>
           <div className="mt-1 space-y-0.5 text-xs text-muted">
             {liveInstalling.map((m) => (
               <div key={m.map}>
-                {m.title}: {m.live?.phase}
+                {m.title}: {LIVE_PHASE[m.live!.phase]}
                 {m.live?.players?.length ? ` (${m.live.players.map((p) => `${p.name}: ${p.status}`).join(", ")})` : ""}
               </div>
             ))}
@@ -243,18 +346,10 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
       {restartNeeded.length > 0 && (
         <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0 text-sm text-fg">
-            {list(restartNeeded.map((m) => m.title))} {restartNeeded.length === 1 ? "is" : "are"} running with old mods
-            <div className="text-xs text-muted">
-              {(() => {
-                const why = [...new Set(restartNeeded.map((m) => m.restart))].join("; ");
-                return why.charAt(0).toUpperCase() + why.slice(1);
-              })()}
-              . A restart loads the change
-              {(() => {
-                const n = status.maps.filter((m) => restartNeeded.some((r) => r.map === m.map)).reduce((a, m) => a + m.players.length, 0);
-                return n ? ` and drops the ${n} player${n === 1 ? "" : "s"} on ${restartNeeded.length === 1 ? "it" : "them"} for a few minutes` : "";
-              })()}
-              .
+            {list(restartNeeded.map((m) => m.title.replace(" Part ", " ")))} {restartNeeded.length === 1 ? "is" : "are"} missing mods
+            <div className="mt-0.5 text-xs text-muted">
+              {[...new Set(restartNeeded.map((m) => restartWhy(m.restart || "")))].join(" ")}
+              {playersOn ? ` ${playersOn} player${playersOn === 1 ? " is" : "s are"} on; they get a 5-second warning.` : " Nobody is on them now."}
             </div>
           </div>
           <Button variant="primary" onClick={() => void restartAll()}>
@@ -266,143 +361,76 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
 
       <Card className="overflow-hidden">
         <CardHeader
-          title="On the server"
+          title="Your mods"
           description={
             installed.length
-              ? `${installed.length} mod${installed.length === 1 ? "" : "s"}${totalMb ? `, ${totalMb.toLocaleString()} MB` : ""}. The top of the list wins when two mods change the same thing.`
+              ? `${installed.length} mod${installed.length === 1 ? "" : "s"}${totalMb ? `, ${totalMb.toLocaleString()} MB` : ""}. Tap a map to add or take a mod off it. Higher in the list wins when two mods change the same thing.`
               : undefined
           }
         />
         {installed.length === 0 ? (
-          <Empty>No mods. Search the Workshop below or add a popular one.</Empty>
+          <Empty>No mods yet. Search above or add a popular one below.</Empty>
         ) : (
           <div className="divide-y divide-line">
             {installed.map((id) => {
               const i = cfg.mods.indexOf(id);
-              return row(
-                id,
-                <>
-                  <div className="mt-0.5 text-xs text-muted">{serverLine(id)}</div>
-                  {meta(id)}
-                </>,
-                <>
-                  <Button variant="ghost" size="sm" onClick={() => setOpenScope(openScope === id ? null : id)}>
-                    {scopeText(id)}
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </Button>
-                  {i >= 0 && (
-                    <>
-                      <Button variant="ghost" size="icon" aria-label="Load earlier" disabled={i === 0} onClick={() => move(i, -1)}>
-                        <ArrowUp className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button variant="ghost" size="icon" aria-label="Load later" disabled={i === cfg.mods.length - 1} onClick={() => move(i, 1)}>
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </Button>
-                    </>
-                  )}
-                  <Button variant="ghost" size="icon" aria-label="Remove" className="hover:text-red-400" onClick={() => void remove(id)}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </>,
-                <>
-                  {openScope === id && scopeEditor(id)}
-                  {optionsFor(id)}
-                </>,
+              return (
+                <div key={id} className="px-4 py-3">
+                  <div className="flex items-start gap-3">
+                    {thumb(id)}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          {nameLink(id)}
+                          <div className="text-xs">{statusLine(id)}</div>
+                        </div>
+                        <div className="-mr-1.5 flex shrink-0 items-center">
+                          {i >= 0 && cfg.mods.length > 1 && (
+                            <>
+                              <Button variant="ghost" size="icon" aria-label={`Load ${nameOf(id)} earlier`} disabled={saving || i === 0} onClick={() => move(i, -1)}>
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button variant="ghost" size="icon" aria-label={`Load ${nameOf(id)} later`} disabled={saving || i === cfg.mods.length - 1} onClick={() => move(i, 1)}>
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          )}
+                          <Button variant="ghost" size="icon" aria-label={`Remove ${nameOf(id)}`} className="hover:text-red-400" disabled={saving} onClick={() => void remove(id)}>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                      {mapToggles(id)}
+                      {optionsFor(id)}
+                    </div>
+                  </div>
+                </div>
               );
             })}
           </div>
         )}
       </Card>
 
-      {installed.length > 0 && (
-        <Card className="overflow-hidden">
-          <CardHeader
-            title="Players get the same mods"
-            description="Every player needs the exact mods a map runs, or ARK won't let them in."
-          />
-          <div className="space-y-2 px-4 py-3 text-xs text-muted">
-            <p>
-              <span className="text-fg">With the speedup pack:</span> pressing Join (the website button or the desktop shortcut) asks the map for its mod list,
-              downloads anything missing or out of date through Steam, then connects. Nothing to do by hand.
-            </p>
-            <p>
-              <span className="text-fg">Without it:</span> joining from ARK's own server list downloads them too. Joining through Steam or the{" "}
-              <code className="text-fg">open</code> console command doesn't, so subscribe first:
-            </p>
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {installed.map((id) => (
-                <a
-                  key={id}
-                  href={`https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-fg hover:underline"
-                >
-                  {nameOf(id)}
-                  <ExternalLink className="h-3 w-3 text-subtle" />
-                </a>
-              ))}
-            </div>
-          </div>
-        </Card>
-      )}
-
-      <form onSubmit={runSearch} className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search the Steam Workshop, or paste a mod ID or link" className="pl-8" />
-        </div>
-        <Button type="submit" variant="primary" disabled={searching}>
-          {searching ? "Searching…" : "Search"}
-        </Button>
-      </form>
-
-      {results && (
-        <Card className="overflow-hidden">
-          <CardHeader
-            title="Workshop results"
-            actions={
-              <Button variant="ghost" size="sm" onClick={() => setResults(null)}>
-                Clear
-              </Button>
-            }
-          />
-          {results.length === 0 ? (
-            <Empty>No Workshop mods found.</Empty>
-          ) : (
-            <div className="divide-y divide-line">
-              {results.map((it) => row(it.id, meta(it.id), addButton(it.id)))}
-            </div>
-          )}
-        </Card>
-      )}
-
       <Card className="overflow-hidden">
         <CardHeader title="Popular for small servers" />
-        <div className="divide-y divide-line">
-          {CURATED_MODS.filter((m) => !installed.includes(m.id)).map((m) =>
-            row(
-              m.id,
-              <>
-                <div className="mt-0.5 text-xs text-muted">{m.note}</div>
-                {meta(m.id)}
-              </>,
-              addButton(m.id),
-            ),
-          )}
-        </div>
+        <div className="divide-y divide-line">{CURATED_MODS.filter((m) => !installed.includes(m.id)).map((m) => pickRow(m.id, m.note))}</div>
       </Card>
+
+      {installed.length > 0 && (
+        <p className="px-1 text-xs text-muted">
+          Players need the same mods. Join with the speedup pack, or from ARK's own server list, and they download by themselves. Joining through Steam
+          or the <code className="text-fg">open</code> command doesn't, so subscribe first:{" "}
+          {installed.map((id, i) => (
+            <span key={id}>
+              {i ? ", " : ""}
+              <a href={`https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`} target="_blank" rel="noopener noreferrer" className="text-fg hover:underline">
+                {nameOf(id)}
+              </a>
+            </span>
+          ))}
+          .
+        </p>
+      )}
     </div>
   );
-
-  function addButton(id: string) {
-    return installed.includes(id) ? (
-      <span className="text-xs text-muted">Added</span>
-    ) : (
-      <Button size="sm" onClick={() => void add(id)}>
-        <Plus className="h-3.5 w-3.5" />
-        Add
-      </Button>
-    );
-  }
 }
