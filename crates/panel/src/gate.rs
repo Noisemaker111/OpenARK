@@ -341,8 +341,28 @@ pub fn unblock_artifact(gate_dir: &Path, hash: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// The server libraries (livemods, arkfix) are the same bytes on every map, so one pass of
+/// a build, on any map's staging copy with a client, proves it for all of them; promote
+/// then goes to an empty map first and rolls back on a crash. Mods and spawn modes act on
+/// the map's own world, so theirs stay per map.
+pub fn pass_is_per_build(kind: &str) -> bool {
+    matches!(kind, "livemods" | "arkfix")
+}
+
 pub fn read_pass(gate_dir: &Path, kind: &str, map: &str, hash: &str) -> Option<PassRecord> {
-    let raw = std::fs::read_to_string(pass_file(gate_dir, kind, map, hash)).ok()?;
+    let own = pass_file(gate_dir, kind, map, hash);
+    let path = if own.exists() || !pass_is_per_build(kind) {
+        own
+    } else {
+        let suffix = format!("-{hash}.pass");
+        std::fs::read_dir(passes_dir(gate_dir))
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&format!("{kind}-")) && n.ends_with(&suffix)))
+            .min()?
+    };
+    let raw = std::fs::read_to_string(path).ok()?;
     let kv = parse_kv(&raw);
     Some(PassRecord {
         kind: kv.get("kind").cloned().unwrap_or_default(),
@@ -394,6 +414,14 @@ pub fn check_pass(
             pass.client_connected,
             pass.save_copied
         ));
+    }
+    if pass.map != map && !pass_file(gate_dir, kind, map, hash).exists() {
+        // The build's pass from another map, written under this map's name too: arkfix
+        // builds before this change look a livemods pass up by map before loading it.
+        let mut here = pass.clone();
+        here.map = map.to_string();
+        here.detail = format!("build passed on {} ({}): {}", pass.map, pass.testmap, pass.detail);
+        record_pass(gate_dir, &here)?;
     }
     if let Some(want_id) = expected_mod_id {
         if pass.mod_id.as_deref() != Some(want_id) {
@@ -1847,7 +1875,29 @@ mod tests {
         )
         .unwrap();
         assert!(check_pass(&g, "livemods", "TheIsland", &h, None).is_ok());
-        assert!(check_pass(&g, "livemods", "Ragnarok", &h, None).is_err());
+        // A library is the same bytes on every map: one pass covers them all, and the
+        // other map gets its own pass file (the live arkfix looks for that name).
+        assert!(check_pass(&g, "livemods", "Ragnarok", &h, None).is_ok());
+        assert!(pass_file(&g, "livemods", "Ragnarok", &h).exists());
+        // Mods and spawns stay per map.
+        record_pass(
+            &g,
+            &PassRecord {
+                kind: "spawns".into(),
+                map: "TheIsland".into(),
+                hash: h.clone(),
+                mod_id: None,
+                client_connected: true,
+                save_copied: true,
+                testmap: "stage-island".into(),
+                passed_at: 101,
+                by: "test".into(),
+                detail: "ok".into(),
+            },
+        )
+        .unwrap();
+        assert!(check_pass(&g, "spawns", "TheIsland", &h, None).is_ok());
+        assert!(check_pass(&g, "spawns", "Ragnarok", &h, None).is_err());
 
         // Blocking the hash overrides an earlier pass immediately.
         block_artifact(&g, "livemods", &h, "TheIsland", "Signal 11", 12).unwrap();

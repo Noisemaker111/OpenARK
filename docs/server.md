@@ -200,7 +200,9 @@ so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/ga
 2. `ark stage <livemods|arkfix|mod|spawns> <artifact> --map TheIsland` applies it to that
    copy, requires a connected player, soaks, checks the log for fatal errors and the
    process for a restart, then records a pass in `/srv/ark/gate/passes/` keyed by the
-   artifact's SHA-256. A crash during staging blocks the hash.
+   artifact's SHA-256. A crash during staging blocks the hash. A library (livemods,
+   arkfix) is the same bytes on every map, so one pass, on the hardest map, covers all
+   six; mods and spawns pass per map.
 3. `ark promote <kind> <artifact>` checks the pass for every target map, goes to empty
    maps first (canary; refused if every target has players), runs SaveWorld and waits
    on maps with players, snapshots the last known-good set (`gate/good/<map>/`), writes
