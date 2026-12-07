@@ -237,6 +237,8 @@ export interface HubEgg {
   startup: string;
   default_port: number;
   suggested_memory_mb: number;
+  play_slug: string;
+  play_domain: string;
   variables: HubEggVariable[];
 }
 

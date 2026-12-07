@@ -5,6 +5,7 @@
 //! (Minecraft, Palworld, Valheim, Terraria, Factorio, Satisfactory, etc.) live inside
 //! the exact same UI, login, and domain (`gameservers.noisemakerjon.com`) as ARK.
 
+use crate::http::http_call;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -27,77 +28,6 @@ impl PelicanConfig {
         let raw = std::fs::read_to_string(ark_dir.join("pelican-api.json")).ok()?;
         serde_json::from_str(&raw).ok()
     }
-}
-
-fn curl_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"").replace(['\r', '\n'], "")
-}
-
-/// Executes an HTTP request against local Pelican using `curl --config -` so API tokens
-/// never appear in `/proc/<pid>/cmdline`.
-async fn http_call(
-    method: &str,
-    url: &str,
-    token: Option<&str>,
-    content_type: Option<&str>,
-    body: Option<&[u8]>,
-    timeout_secs: u64,
-) -> Result<(u16, Vec<u8>), String> {
-    use tokio::io::AsyncWriteExt;
-
-    let mut cfg = format!(
-        "request = \"{}\"\nurl = \"{}\"\nheader = \"Accept: application/json\"\nwrite-out = \"\\n%{{http_code}}\"\n",
-        curl_escape(method),
-        curl_escape(url),
-    );
-    if let Some(t) = token {
-        cfg.push_str(&format!("header = \"Authorization: Bearer {}\"\n", curl_escape(t)));
-    }
-    if let Some(ct) = content_type {
-        cfg.push_str(&format!("header = \"Content-Type: {}\"\n", curl_escape(ct)));
-    }
-
-    // For large or binary/JSON payloads, write to a temp file in /tmp with 0600 or pass via --data-binary @-
-    // Since config itself uses stdin (`--config -`), write request body to a short-lived temp file when present.
-    let mut temp_path: Option<std::path::PathBuf> = None;
-    if let Some(b) = body {
-        let p = std::env::temp_dir().join(format!(
-            "pelican-body-{}-{}.tmp",
-            std::process::id(),
-            crate::random_token(8)
-        ));
-        tokio::fs::write(&p, b).await.map_err(|e| format!("temp body write: {e}"))?;
-        cfg.push_str(&format!("data-binary = \"@{}\"\n", curl_escape(&p.to_string_lossy())));
-        temp_path = Some(p);
-    }
-
-    let mut child = tokio::process::Command::new("curl")
-        .args(["-sS", "-m", &timeout_secs.to_string(), "--config", "-"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("spawn curl: {e}"))?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(cfg.as_bytes()).await;
-    }
-    let out = child.wait_with_output().await.map_err(|e| format!("curl wait: {e}"))?;
-    if let Some(p) = temp_path {
-        let _ = tokio::fs::remove_file(p).await;
-    }
-
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("Pelican engine unreachable: {}", err.trim()));
-    }
-
-    let raw = out.stdout;
-    let Some(nl) = raw.iter().rposition(|&b| b == b'\n') else {
-        return Err("invalid response from Pelican engine".into());
-    };
-    let status: u16 = String::from_utf8_lossy(&raw[nl + 1..]).trim().parse().unwrap_or(500);
-    Ok((status, raw[..nl].to_vec()))
 }
 
 fn extract_pelican_error(status: u16, body: &[u8]) -> String {
@@ -227,6 +157,8 @@ pub struct HubEgg {
     pub startup: String,
     pub default_port: u64,
     pub suggested_memory_mb: u64,
+    pub play_slug: String,
+    pub play_domain: String,
     pub variables: Vec<HubEggVariable>,
 }
 
@@ -268,10 +200,13 @@ pub fn play_slug_for_egg(egg_name: &str) -> String {
     }
 }
 
+pub fn play_domain(public_host: &str, egg_name: &str) -> String {
+    format!("{}.play.{}", play_slug_for_egg(egg_name), root_domain(public_host))
+}
+
 pub fn play_address(public_host: &str, egg_name: &str, port: u64) -> String {
-    let root = root_domain(public_host);
     let slug = play_slug_for_egg(egg_name);
-    let host = format!("{slug}.play.{root}");
+    let host = play_domain(public_host, egg_name);
     if port == 0 || (slug == "mc" && port == 25565) {
         host
     } else {
@@ -486,11 +421,15 @@ pub async fn list_eggs(cfg: &PelicanConfig) -> Result<Vec<HubEgg>, String> {
                 });
             }
         }
+        let play_slug = play_slug_for_egg(&name);
+        let play_domain = play_domain(&cfg.public_host, &name);
         out.push(HubEgg {
             id: a["id"].as_u64().unwrap_or(0),
             uuid: a["uuid"].as_str().unwrap_or("").into(),
             default_port: preferred_port_for_egg(&name),
             suggested_memory_mb: suggested_memory_for_egg(&name),
+            play_slug,
+            play_domain,
             name,
             description: a["description"].as_str().unwrap_or("").into(),
             author: a["author"].as_str().unwrap_or("").into(),

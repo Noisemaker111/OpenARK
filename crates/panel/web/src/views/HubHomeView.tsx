@@ -21,15 +21,9 @@ import type {
   StatusResp,
 } from "../lib/types";
 import { api, formatGb, post } from "../lib/api";
+import { formatBytes } from "../lib/format";
 import { notify, track } from "../lib/notify";
 import { Button, Card, CardHeader, Empty, Input, Select, Tabs } from "../components/ui";
-
-function formatBytes(b: number): string {
-  if (!b || b <= 0) return "0 MB";
-  const gb = b / (1024 * 1024 * 1024);
-  if (gb >= 1) return `${gb.toFixed(1)} GB`;
-  return `${Math.round(b / (1024 * 1024))} MB`;
-}
 
 function stateLabel(state: string, installing?: boolean): { text: string; cls: string } {
   if (installing || state === "installing") return { text: "Installing", cls: "text-amber-400" };
@@ -508,24 +502,10 @@ function NewServerModal({
                         <span className="text-xs text-muted">Join address & port</span>
                         <Select value={port} onChange={(e) => setPort(e.target.value)}>
                           {freePorts.map((p) => {
-                            const lower = selectedEgg.name.toLowerCase();
-                            const slug =
-                              lower.includes("minecraft") || lower.includes("paper") || lower.includes("fabric") || lower.includes("modrinth")
-                                ? "mc"
-                                : lower.includes("palworld")
-                                  ? "palworld"
-                                  : lower.includes("valheim")
-                                    ? "valheim"
-                                    : lower.includes("factorio")
-                                      ? "factorio"
-                                      : lower.includes("terraria") || lower.includes("tmodloader")
-                                        ? "terraria"
-                                        : lower.includes("satisfactory")
-                                          ? "satisfactory"
-                                          : lower.includes("zomboid")
-                                            ? "zomboid"
-                                            : lower.replace(/[^a-z0-9]/g, "").slice(0, 14) || "game";
-                            const addr = slug === "mc" && p === 25565 ? `${slug}.play.noisemakerjon.com` : `${slug}.play.noisemakerjon.com:${p}`;
+                            const addr =
+                              selectedEgg.play_slug === "mc" && p === 25565
+                                ? selectedEgg.play_domain
+                                : `${selectedEgg.play_domain}:${p}`;
                             return (
                               <option key={p} value={String(p)}>
                                 {addr}

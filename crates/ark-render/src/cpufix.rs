@@ -1477,35 +1477,6 @@ impl UiGeomCache {
         }
         None
     }
-
-    #[cfg(test)]
-    fn should_skip(&mut self, ui: usize, geom: [u8; 52], now_ns: u64) -> bool {
-        const REFRESH_NS: u64 = 250_000_000;
-        let mut free_idx = None;
-        for (i, e) in self.entries.iter_mut().enumerate() {
-            if !e.valid {
-                if free_idx.is_none() {
-                    free_idx = Some(i);
-                }
-                continue;
-            }
-            if e.ui == ui {
-                if e.geom == geom && now_ns.saturating_sub(e.last_ns) < REFRESH_NS {
-                    return true;
-                }
-                e.geom = geom;
-                e.last_ns = now_ns;
-                return false;
-            }
-        }
-        let slot = free_idx.unwrap_or_else(|| {
-            let s = self.next_evict;
-            self.next_evict = (s + 1) & 31;
-            s
-        });
-        self.entries[slot] = UiGeomEntry { ui, geom, last_ns: now_ns, valid: true };
-        false
-    }
 }
 
 thread_local! {
@@ -3188,12 +3159,11 @@ mod tests {
         let g1 = [1u8; 52];
         let mut g2 = [1u8; 52];
         g2[4] = 9;
-        assert!(!ugc.should_skip(0x2000, g1, 100_000_000));
-        assert!(ugc.should_skip(0x2000, g1, 200_000_000));
-        // Geometry change rebuilds immediately
-        assert!(!ugc.should_skip(0x2000, g2, 210_000_000));
-        // Stationary timeout >= 0.25 s rebuilds
-        assert!(!ugc.should_skip(0x2000, g2, 500_000_000));
+        assert_eq!(ugc.get(0x2000), None);
+        ugc.save(0x2000, g1, 100_000_000);
+        assert_eq!(ugc.get(0x2000), Some(g1));
+        ugc.save(0x2000, g2, 210_000_000);
+        assert_eq!(ugc.get(0x2000), Some(g2));
     }
 
     #[test]

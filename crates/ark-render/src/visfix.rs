@@ -43,9 +43,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualProtect,
+    MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+use crate::ue::patch_bytes;
 
 // ---------------------------------------------------------------------------
 // PDB-verified symbols and offsets (ShooterGame.exe)
@@ -850,20 +852,11 @@ unsafe extern "C" fn hook_fetch_vis_serial(params: *mut u8) {
 // Detour / patch installation helpers
 // ---------------------------------------------------------------------------
 unsafe fn write_jmp14(dst: *mut u8, target: usize) -> bool {
-    let mut old = 0u32;
-    if unsafe { VirtualProtect(dst.cast(), 14, PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
-        return false;
-    }
     let mut patch = [0u8; 14];
     patch[0] = 0xFF;
     patch[1] = 0x25;
     patch[6..14].copy_from_slice(&(target as u64).to_le_bytes());
-    unsafe {
-        std::ptr::copy_nonoverlapping(patch.as_ptr(), dst, 14);
-        VirtualProtect(dst.cast(), 14, old, &mut old);
-        FlushInstructionCache(GetCurrentProcess(), dst.cast(), 14);
-    }
-    true
+    unsafe { patch_bytes(dst, &patch) }
 }
 
 unsafe fn install_trampoline(target: *mut u8, expected: &[u8], hook: usize) -> Option<usize> {
@@ -893,19 +886,6 @@ unsafe fn install_trampoline(target: *mut u8, expected: &[u8], hook: usize) -> O
         return None;
     }
     Some(tramp as usize)
-}
-
-unsafe fn patch_bytes(dst: *mut u8, bytes: &[u8]) -> bool {
-    let mut old = 0u32;
-    if unsafe { VirtualProtect(dst.cast(), bytes.len(), PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
-        return false;
-    }
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
-        VirtualProtect(dst.cast(), bytes.len(), old, &mut old);
-        FlushInstructionCache(GetCurrentProcess(), dst.cast(), bytes.len());
-    }
-    true
 }
 
 /// Builds a leaf Win64 x86-64 `IsInGameThread` stub using TEB `gs:[0x48]` (38 bytes, 0 calls).

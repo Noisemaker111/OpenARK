@@ -35,6 +35,7 @@ mod rhi {
 }
 mod symbols;
 mod tickfix;
+pub(crate) mod ue;
 pub mod visfix;
 mod vulkan;
 

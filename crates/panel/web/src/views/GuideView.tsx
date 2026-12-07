@@ -12,6 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import type { ClientInfo, MapStatus, StatusResp } from "../lib/types";
+import { gameAddr, queryAddr, steamLink as buildSteamLink } from "../lib/format";
 import { notify } from "../lib/notify";
 import { Button, Card, CardHeader, LinkButton } from "../components/ui";
 import { MapThumb } from "../components/ArkIcon";
@@ -30,9 +31,7 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
   const online = status.maps.filter((m) => m.state === "online");
   const primary = online.find((m) => m.map === "TheIsland") || online[0] || status.maps[0];
   const pw = status.join.password || "";
-  const steamLink = (m: MapStatus) => (pw ? `${m.steam}/${encodeURIComponent(pw)}` : m.steam);
-  const queryAddr = (m: MapStatus) => m.query_address || m.address;
-  const gameAddr = (m: MapStatus) => m.game_address || m.address;
+  const steamLink = (m: MapStatus) => buildSteamLink(m, pw);
 
   const copy = (key: string, value: string, label: string) => {
     navigator.clipboard.writeText(value).then(() => {
