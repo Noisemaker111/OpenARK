@@ -35,11 +35,11 @@ Set `ARK_DIR` if the game is not in the default Steam folder.
 
 ```
 cargo build --release                      # target\release\d3d11.dll
-tools\bench\run.ps1 spawn-point            # client: 60 s at the spawn point, D3D11 then Vulkan
-tools\bench\run.ps1 base                   # client: fps as a base grows to 3,000 pieces
-tools\bench\run.ps1 base -Renderer headless  # client CPU only, null renderer (no GPU calls)
-tools\bench\run.ps1 base -Renderer headless -Join  # the same, joined to a local server as on the VPS
-tools\bench\run.ps1 server-idle -Server    # dedicated server with nobody on it
+bun tools/bench/run.ts spawn-point                      # client: 60 s at the spawn point, D3D11 then Vulkan
+bun tools/bench/run.ts base                             # client: fps as a base grows to 3,000 pieces
+bun tools/bench/run.ts base --renderer headless         # client CPU only, null renderer (no GPU calls)
+bun tools/bench/run.ts base --renderer headless --join  # the same, joined to a local server as on the VPS
+bun tools/bench/run.ts server-idle --server              # dedicated server with nobody on it
 ```
 
 Each run builds the DLL, installs it with a script, launches, waits for the script to

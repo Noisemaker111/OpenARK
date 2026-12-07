@@ -1,28 +1,36 @@
 # The benchmark
 
-A benchmark run is one command and needs nobody at the keyboard:
+A run of the game is one command and needs nobody at the keyboard:
 
 ```
-tools\bench\run.ps1 <script> [-Renderer both|d3d11|vulkan] [-Server] [-Extra "<switches>"] [-Map TheIsland]
+bun tools/bench/run.ts <script> [--renderer both|d3d11|vulkan|headless] [--server] [--join]
+    [--connect "host:7777?Password=x" --query-port 27015] [--extra "<switches>"] [--map TheIsland]
 ```
 
-`run.ps1` refuses to start while another game or ARK is running, or while the PC's
+`run.ts` refuses to start while another game or ARK is running, or while the PC's
 compute picker (`~/4thwall/tools/compute.mjs pick local-gpu`) reports another session's
-GPU job (`-Force` overrides),
-builds the DLL (`-NoBuild` skips), copies it and the script (`tools/bench/<script>.txt`,
-or any path) next to the exe as `d3d11.dll` and `ark-bench.txt`, and starts:
+GPU job (`--force` overrides), builds the DLL (`--no-build` skips), copies it and the
+script (`tools/bench/<script>.txt`, or any path) next to the exe as `d3d11.dll` and
+`ark-bench.txt`, and starts:
 
-- client: `ShooterGame.exe <Map>?listen -arkbench -nosplash [-vulkan -savevulkanpsocacheonexit] <Extra>`,
+- client: `ShooterGame.exe <Map>?listen -arkbench -nosplash [-vulkan -savevulkanpsocacheonexit] <extra>`,
   once per renderer;
-- server (`-Server`): `ShooterGameServer.exe <Map>?listen?SessionName=...?ServerPassword=<random>?ServerAdminPassword=<random>?RCONEnabled=True?RCONPort=32330 -server -log -NoBattlEye -AltSaveDirectoryName=ArkBench -arkbench <Extra>`.
+- client joining a running server (`--connect`): the same but from the main menu, with
+  `join <address>` put before the script (so a join password never sits in a script file)
+  and `-arkqport=<query port>`, which the DLL asks for the server's mods and Steam id;
+- server (`--server`): `ShooterGameServer.exe <Map>?listen?SessionName=...?ServerPassword=<random>?ServerAdminPassword=<random>?RCONEnabled=True?RCONPort=32330 -server -log -NoBattlEye -AltSaveDirectoryName=ArkBench -arkbench <extra>`.
 
-While it runs, the script's progress lines from `ark-render.log` (the server's:
-`ark-render-server.log`) are echoed. When the
-script quits the game (or after `-TimeoutMinutes`, default 20), the results, logs and
-the engine's own log are copied to `target\bench\<time>-<script>\<run>\`, the DLL and
-script are removed from the game folder, and a table of results is printed.
+While it runs, it follows `ark-render-diag.jsonl` as the game writes it and prints each
+step live: what the game shows, loads, mod downloads, the join, failures. The DLL also
+writes, from its own thread every 5 s, `alive` while the game ticks or `busy` with where
+the game thread is and how many MB the process has read while it doesn't, so a 2-minute
+map load shows as progress. The only "hung" verdict is silence: no event for
+`--quiet-after` seconds (default 60). There is no wall-clock limit. When the script quits, fails, or the game exits, the
+events, logs, the engine's own log and `summary.json` (milestone times: menu, mods ready,
+join sent, in game, in a body) go to `target\bench\<time>-<script>\<run>\`, everything
+the DLL made is removed from the game folder (also on Ctrl+C), and a table of results is printed.
 
-`-Renderer headless` runs the client on Unreal's own null renderer (`-arkheadless`, see
+`--renderer headless` runs the client on Unreal's own null renderer (`-arkheadless`, see
 `src/headless.rs`): the whole game, animation and every draw the renderer issues still
 run, but no GPU call reaches a GPU (0% GPU, 0 MB VRAM). It launches hidden with
 `-nosound -unattended`, runs at `Idle` priority pinned to the top 4 logical cores, and
@@ -33,7 +41,7 @@ OS thread CPU time (`gt_cpu_ms`, `rt_cpu_ms`), `cpu_fps`, and deterministic rend
 counters (`draws`, `queries`, `rhi_calls`). GPU time and driver cost per draw still need
 a real D3D11 or Vulkan run.
 
-`-Join` measures the client as a player on a server runs it: `run.ps1` first starts a
+`--join` measures the client as a player on a server runs it: `run.ts` first starts a
 dedicated server from the same install (random name, idle priority; no join password, since the client's `open` passes none, and `-UseOldAuthenticaionTiming`, the exe's own spelling, since `open` sends no Steam login ticket either and the server otherwise refuses with "Invalid authentication token"), waits until its RCON answers, then starts the client with no
 map (the client reads no server address from its command line, so it starts in the
 main menu) and puts `join 127.0.0.1:7777` and `cmd EnableCheats ...` before
@@ -43,12 +51,12 @@ the VPS never does; compare client changes with `-Join`. On a joining client eve
 waits for the controller of the joined game, not the main menu's.
 
 A Windows dedicated server saves into `Saved\SavedArks` and writes its settings to
-`Saved\Config\WindowsServer` whatever `-AltSaveDirectoryName` says, so `-Join` and
-`-Server` refuse to start when either exists (a real server's) and remove both after.
+`Saved\Config\WindowsServer` whatever `-AltSaveDirectoryName` says, so `--join` and
+`--server` refuse to start when either exists (a real server's) and remove both after.
 
 For a before/after, `tools\bench\ab.ps1 <script> -B "<switches>" [-A "<switches>"]
 [-Renderer headless|d3d11|vulkan] [-Rounds 2] [-Join]` alternates the two sets of launch
-options (A, B, A, B) through `run.ps1`, then runs `tools\bench\compare.ps1` on them:
+options (A, B, A, B) through `run.ts`, then runs `tools\bench\compare.ps1` on them:
 every run's row, each side's mean, and per recording the game-thread functions whose
 ms per frame moved most (share of the thread x `gt_cpu_ms`, only functions in both
 sides' top 30). `compare.ps1 -A <dirs> -B <dirs>` does the same for any runs already in
@@ -57,14 +65,14 @@ creatures wander), so compare means over rounds, not single runs.
 
 A run never sits in a dead state. The log says what the game shows each time it changes
 (`bench: the game shows TheIsland, joined to a server, in a body`), and the run stops
-itself with `failed <reason>` in the results, which `run.ps1` prints in red and exits 1
+itself with `failed <reason>` in the results, which `run.ts` prints in red and exits 1
 on (and `ab.ps1` stops on), when:
 - the game reports a failed connection or map change (the engine's own
   `HandleNetworkFailure` / `HandleTravelFailure`, with their reason text), or
 - a step that waits on the game (`spawn`, `join`, `wait-pawn`, ...) sees nothing change
-  for 2 minutes and 600 engine ticks (ticks too, so a map load that blocks the game
-  thread is not taken for a stall), or
-- the whole run passes `-TimeoutMinutes`.
+  for 2 minutes and 600 engine ticks while the game ticks; time the game thread is
+  frozen (a blocking load, a handshake) or loading doesn't count, or
+- the game goes silent (no event for `--quiet-after` seconds).
 
 A fresh single-player save stops at character creation; the client scripts start with
 `spawn`, which presses the creation screen's Spawn (a default character) when there is
@@ -75,7 +83,7 @@ second.
 
 | Script | What it measures |
 | --- | --- |
-| `quick` | All-in-one fast client check (one map load, 10 s windows): `empty`, `base-3000` (3,000 metal pieces), and `tames-300` (240 dodos + 60 rexes). Designed for `-Renderer headless` while gaming. |
+| `quick` | All-in-one fast client check (one map load, 10 s windows): `empty`, `base-3000` (3,000 metal pieces), and `tames-300` (240 dodos + 60 rexes). Designed for `--renderer headless` while gaming. |
 | `spawn-point` | 60 s where the player stands, at noon; logs the position (`where`) for pinning later scripts. |
 | `base` | Fps as a base grows: 0, 500, 1,500, 3,000 metal floors and walls spawned 30 m ahead. Cleans up. |
 | `tames` | Fps as tamed creatures pile up: 0, 50, 150, 300 dodos and rexes. Cleans up. |
@@ -100,7 +108,7 @@ script offline):
 ## What a recording holds
 
 Appended to `ark-bench-results.txt`, one block per recording, ending in a `result` line
-of `key=value` pairs that `run.ps1` turns into the table.
+of `key=value` pairs that `run.ts` turns into the table.
 
 | Field | Meaning |
 | --- | --- |
@@ -111,7 +119,7 @@ of `key=value` pairs that `run.ps1` turns into the table.
 | `gt_cpu_ms`, `rt_cpu_ms` | CPU time the game thread and the render thread used per engine tick (from the OS, so priority and other load don't change it). |
 | `gt_mcycles`, `rt_mcycles` | Exact CPU clock cycles (millions) executed by the game thread and render thread per tick (`QueryThreadCycleTime`; pauses during preemption and stays invariant under heavy GPU or background CPU load). |
 | `hosting` | `false` when the client joined a server (`-Join`), so no server work is in its numbers. |
-| `cpu_fps` | `1000 / max(gt_cpu_ms, rt_cpu_ms)`: the frame rate the CPU allows. With `-Renderer headless` this is the number to compare. |
+| `cpu_fps` | `1000 / max(gt_cpu_ms, rt_cpu_ms)`: the frame rate the CPU allows. With `--renderer headless` this is the number to compare. |
 | `ram_mb`, `private_mb` | Working set and committed private memory at the end. |
 | `renderer` | `d3d11`, `vulkan` or `null` (headless) (client only, as are the fields below). |
 | `fps_median`, `ms_p50`, `ms_p95`, `ms_p99` | Frame time from frame to frame at the renderer. |
