@@ -541,8 +541,8 @@ async function cmdStage(args: string[]) {
     const script = `${WINCLIENT}/scripts/stage-client.txt`;
     sshExec(`mkdir -p ${WINCLIENT}/scripts && cat > ${script}`, { input: clientScript });
     console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
-    launch = () => spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName].map(shQuote).join(" ")], { stdio: "inherit" });
-    cleanup = () => sshExec(`for u in $(systemctl --user list-units --plain --no-legend 'winclient-*' | awk '{print $1}'); do ${WINCLIENT}/winclient.sh stop "$u"; done`);
+    // -tt: when this side goes, the remote run() is hung up and stops its own client.
+    launch = () => spawn("ssh", ["-tt", "-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName].map(shQuote).join(" ")], { stdio: ["ignore", "inherit", "inherit"] });
   }
 
   let staging = true;

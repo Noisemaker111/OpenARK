@@ -9,10 +9,12 @@
 #   winclient.sh run <script.txt> <testmap> [switches]
 #                          the bench script joined to a testmap (see run() below);
 #                          from the PC: `bun tools/vps.ts client <script> [--testmap <name>]`
-#   winclient.sh start|follow|stop <unit>   the pieces run() uses, for by-hand runs
+#                          in a free slot (up to WINCLIENT_SLOTS=4 clients at once, each on
+#                          its own testmap)
+#   winclient.sh start|follow|stop <unit>   the pieces run() uses (unit winclient-<slot>-<x>)
 #
 # Nothing here writes into /srv/ark/server: Content, Mods and Win64 are real folders of
-# symlinks, so the client's own downloads, logs and saves land in winclient/game only.
+# symlinks, so the client's own downloads, logs and saves land in winclient/ only.
 set -euo pipefail
 ROOT=/srv/ark/winclient
 SRV=/srv/ark/server
@@ -75,29 +77,53 @@ setup() {
   echo "client game folder ready: $GAME"
 }
 
-# start <unit> <args...>: ShooterGame.exe under Wine in a systemd job. RAM is limited with
-# no swap so a runaway client is killed instead of pushing the live maps into swap
-# (2026-12-07: a stuck client put 11 GB in swap before this). Prints the unit name.
+base_prefix() {
+  [ ! -f "$ROOT/prefix/system.reg" ] || return 0
+  # No display and no sound card: Wine's null drivers, so no Xvfb runs at all.
+  export WINEPREFIX=$ROOT/prefix WINEDEBUG=-all
+  wineboot -i >/dev/null 2>&1
+  wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f >/dev/null 2>&1
+  wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d '' /f >/dev/null 2>&1
+  wineserver -w
+  unset WINEPREFIX
+}
+
+# Slots: each client has its own Wine prefix (its own wineserver; system files hard-linked
+# from the base prefix) and its own copy of the game folder (50 MB, nearly all symlinks),
+# so clients on different testmaps run at once without sharing a wineserver or files.
+SLOTS=${WINCLIENT_SLOTS:-4}
+slot_dir() { echo "$ROOT/slots/$1"; }
+slot_of() { local u=${1#winclient-}; echo "${u%%-*}"; } # unit winclient-<slot>-<time>
+
+# slot_ready <n>: the slot's prefix (made once) and a fresh game folder for this run.
+slot_ready() {
+  local d p g
+  d=$(slot_dir "$1"); p=$d/prefix; g=$d/game
+  base_prefix
+  if [ ! -f "$p/system.reg" ]; then
+    rm -rf "$p"; mkdir -p "$p"
+    cp -al "$ROOT/prefix/drive_c" "$p/drive_c"
+    rm -rf "$p/drive_c/users"; cp -a "$ROOT/prefix/drive_c/users" "$p/drive_c/users"
+    cp -a "$ROOT/prefix/dosdevices" "$ROOT"/prefix/*.reg "$p/"
+    cp -a "$ROOT/prefix/.update-timestamp" "$p/" 2>/dev/null || true
+  fi
+  rm -rf "$g"; cp -a "$GAME" "$g"
+  rm -rf "$g/ShooterGame/Saved/Logs"; mkdir -p "$g/ShooterGame/Saved/Logs"
+}
+
+# start <unit> <args...>: ShooterGame.exe under Wine in a systemd job, in the unit's slot
+# (unit winclient-<slot>-<anything>). RAM is limited with no swap so a runaway client is
+# killed instead of pushing the live maps into swap (2026-12-07: a stuck client put 11 GB
+# in swap before this). Prints the unit name.
 start() {
   local unit=$1; shift
-  if [ ! -d "$ROOT/prefix" ]; then
-    # No display and no sound card: Wine's null drivers, so no Xvfb runs at all.
-    export WINEPREFIX=$ROOT/prefix WINEDEBUG=-all
-    wineboot -i >/dev/null 2>&1
-    wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f >/dev/null 2>&1
-    wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d '' /f >/dev/null 2>&1
-    wineserver -w
-  fi
-  # One client at a time: every Wine process of the prefix shares one wineserver, and
-  # a finished run shuts it down (which would kill a second client mid-run).
-  local busy
-  busy=$(systemctl --user list-units --state=active,activating,deactivating --no-legend 'winclient-*' | awk '{print $1}')
-  [ -z "$busy" ] || { echo "a client is already running: $busy (winclient.sh stop $busy)" >&2; exit 1; }
-  WINEPREFIX=$ROOT/prefix wineserver -k 2>/dev/null || true
+  local d; d=$(slot_dir "$(slot_of "$unit")")
+  [ -d "$d/game" ] || slot_ready "$(slot_of "$unit")"
+  WINEPREFIX=$d/prefix wineserver -k 2>/dev/null || true
   systemd-run --user --quiet --unit="$unit" --collect \
     -p MemoryMax="${WINCLIENT_RAM:-5G}" -p MemorySwapMax=0 -p OOMScoreAdjust=1000 -p Nice=10 -p TimeoutStopSec=10 \
-    --working-directory="$GAME/ShooterGame/Binaries/Win64" \
-    -E WINEPREFIX="$ROOT/prefix" -E PATH -E WINEFSYNC="${WINEFSYNC:-0}" -E WINEDEBUG="${WINEDEBUG:--all}" -E "WINEDLLOVERRIDES=d3d11=n,b" \
+    --working-directory="$d/game/ShooterGame/Binaries/Win64" \
+    -E WINEPREFIX="$d/prefix" -E PATH -E WINEFSYNC="${WINEFSYNC:-0}" -E WINEDEBUG="${WINEDEBUG:--all}" -E "WINEDLLOVERRIDES=d3d11=n,b" \
     /bin/sh -c 'wine ShooterGame.exe "$@"; s=$?; wineserver -k; exit $s' sh "$@"
   echo "$unit"
 }
@@ -107,10 +133,10 @@ follow() {
   local pid
   pid=$(systemctl --user show -p MainPID --value "$1")
   [ "$pid" != 0 ] || { echo "$1 is not running" >&2; return 1; }
-  tail -n +1 -F --pid="$pid" "$GAME/ShooterGame/Binaries/Win64/ark-render-diag.jsonl" 2>/dev/null
+  tail -n +1 -F --pid="$pid" "$(slot_dir "$(slot_of "$1")")/game/ShooterGame/Binaries/Win64/ark-render-diag.jsonl" 2>/dev/null
 }
 
-stop() { systemctl --user stop "$1" 2>/dev/null || true; WINEPREFIX=$ROOT/prefix wineserver -k 2>/dev/null || true; }
+stop() { systemctl --user stop "$1" 2>/dev/null || true; WINEPREFIX=$(slot_dir "$(slot_of "$1")")/prefix wineserver -k 2>/dev/null || true; }
 
 # run <script.txt> <testmap> [switches...]: the bench script against a running testmap
 # (made with `--offpc-client`), with the DLL from the VPS build. Prints the game's steps
@@ -118,10 +144,23 @@ stop() { systemctl --user stop "$1" 2>/dev/null || true; WINEPREFIX=$ROOT/prefix
 # Exit 1 when the script failed, the game quit early, or the game went silent.
 run() {
   local script=$1 tm=$2; shift 2
-  local st W=$GAME/ShooterGame/Binaries/Win64
+  local st W lockfd
   st=$(ark testmap status "$tm" --json) || { echo "no testmap $tm (ark testmap up $tm --offpc-client --wait)" >&2; exit 1; }
   [ "$(jq -r .state <<<"$st")" = online ] || { echo "testmap $tm is $(jq -r .state <<<"$st"), not online" >&2; exit 1; }
   [ "$(jq -r .offpc_client <<<"$st")" = true ] || { echo "testmap $tm turns the off-PC client away: make it with --offpc-client" >&2; exit 1; }
+  # A free slot, held (flock) until this run ends. (-arknosample below: the 1 ms sampler
+  # doubles a load under Wine, and these runs prove behaviour, not speed.)
+  local slot="" n
+  mkdir -p "$ROOT/slots"
+  for n in $(seq 1 "$SLOTS"); do
+    exec {lockfd}>"$ROOT/slots/$n.lock"
+    # A client whose run() died (dropped ssh) may still be playing in a slot.
+    if flock -n "$lockfd" && [ -z "$(systemctl --user list-units --state=active,activating,deactivating --no-legend "winclient-$n-*")" ]; then slot=$n; break; fi
+    exec {lockfd}>&-
+  done
+  [ -n "$slot" ] || { echo "all $SLOTS client slots are busy (WINCLIENT_SLOTS raises it)" >&2; exit 1; }
+  slot_ready "$slot"
+  W=$(slot_dir "$slot")/game/ShooterGame/Binaries/Win64
   local out=$ROOT/runs/$(date +%Y-%m-%d-%H%M%S)-$(basename "$script" .txt)
   mkdir -p "$out"
   # Removed, never written through: Win64 is links to the server's files.
@@ -130,9 +169,11 @@ run() {
   { echo "join 127.0.0.1:$(jq -r .game_port <<<"$st")?Password=$(jq -r .server_password <<<"$st")"
     echo "cmd EnableCheats $(jq -r .admin_password <<<"$st")"
     cat "$script"; } > "$W/ark-bench.txt"
-  local unit=winclient-$(date +%s)
+  local unit=winclient-$slot-$(date +%s)
   start "$unit" -arkbench -arkoffpc "-arkqport=$(jq -r .query_port <<<"$st")" -nosplash -NoBattlEye -noepic \
-    -arkheadless -unattended -nosound -ResX=320 -ResY=180 -windowed "$@" >/dev/null
+    -arkheadless -unattended -nosound -ResX=320 -ResY=180 -windowed -arknosample "$@" >/dev/null
+  # Whoever started this run leaving (ssh -tt hangs up) stops this client, and only it.
+  trap 'stop "$unit"; exit 130' HUP INT TERM
   local t0=$SECONDS verdict="" line kind
   # The DLL writes a line at least every 5 s while the game lives; 90 s of silence is a hang.
   while :; do
