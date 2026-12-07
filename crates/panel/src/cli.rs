@@ -26,7 +26,7 @@ ark testmap list | status <name> [--json]
                              isolated test servers (own unit, ports, save, log, owner lock)
 ark stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--wait-client]
                              verify a change on a staging copy of <Map>'s save with a client connected
-ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <list>|all] [--canary <empty-map>] | --testmap <name>
+ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <list>|all] [--canary <empty-map>] [--empty-only] | --testmap <name>
                              roll out a staging-passed change (empty map canary first, save populated maps);
                              --testmap targets a --prod-gate --supervised testmap standing in for a live map
 ark rollback web | <map>     roll back the website or restore a map to its last known-good state
