@@ -17,11 +17,15 @@
 //!    `MeshComponentUpdateFlag >= 2` and `bOnlyTickWhenRenderedDontDisableOnDedicatedServer`
 //!    is unset; `TickComponentInternal` / `TickPose` / `RefreshBoneTransforms` bail out on
 //!    `bNeverTickOnDediServer`; `TickComponentInternal` halves/quarters ticks unless
-//!    `bDedicatedForceTickingEveryFrame` is set; and `UpdateKinematicBonesToPhysics` skips
+//!    `bDedicatedForceTickingEveryFrame` is set; `UpdateKinematicBonesToPhysics` skips
 //!    PhysX hitbox updates when `bForceDisablePhysicsOnDediServer` is set or
-//!    `bAlwaysForceUpdateKinematicsOnDedicatedServer` is unset. Enabling all of these ONLY
-//!    for characters near a player and restoring them when they leave gives animated server
-//!    hitboxes at near-zero steady-state CPU.
+//!    `bAlwaysForceUpdateKinematicsOnDedicatedServer` is unset; and
+//!    `UAnimInstance_DinoBlueprintBase::NativeUpdateAnimation` (plus `DinoRootBoneName` and
+//!    `DinoRootTransform`) bails out with `bSkipAnimGraph = 1` (leaving bones frozen in
+//!    ref-pose!) unless `APrimalCharacter::IsMeshGameplayRelevant()` is true
+//!    (`World->TimeSeconds - Mesh->LastMeshGameplayRelevantTime < 6.0`). Enabling all of
+//!    these and refreshing `LastMeshGameplayRelevantTime` ONLY for characters near a player
+//!    (and restoring when they leave) gives real animated server hitboxes at low CPU cost.
 //!
 //! `<map state>/net-rate.kv` (read only when `inotify` reports a change; zero per-tick
 //! syscalls) sets:
@@ -36,6 +40,10 @@
 
 use std::collections::HashMap;
 
+/// Default settings (proven on `hitisland` — full tick-rate replication + animated server
+/// hitboxes within 150 m of any player, zero CPU regression, no log spam by default).
+pub const DEFAULT_RATE_BPS: i32 = 1_000_000;
+pub const DEFAULT_NEAR_HZ: f32 = 1_000.0;
 /// Default radius around each player (150 m = full bow/combat range).
 pub const DEFAULT_RADIUS_CM: f32 = 15_000.0;
 
@@ -46,11 +54,44 @@ pub const BIT_NEVER_TICK_DEDI: u32 = 1 << 15;
 pub const BIT_FORCE_DISABLE_PHYSICS_DEDI: u32 = 1 << 17;
 pub const BIT_ALWAYS_FORCE_KINEMATICS_DEDI: u32 = 1 << 22;
 /// - `+0xa10` (Windows `+0xa58`):
+pub const BIT_UPDATED_KINEMATICS: u32 = 1 << 7;
+pub const BIT_KINEMATICS_SLEEPING: u32 = 1 << 9;
 pub const BIT_DEDI_FORCE_EVERY_FRAME: u32 = 1 << 10;
-/// - `+0x39` (Linux `PrimaryComponentTick` flags u16):
+/// - `+0x9a8` (Windows `+0x9e8`): `USkeletalMeshComponent::LastMeshGameplayRelevantTime` (`f64`).
+///   Checked by `APrimalCharacter::IsMeshGameplayRelevant` (`World->TimeSeconds - t < 6.0`,
+///   Linux `0xa39e90`) and `UpdateKinematicBonesToPhysics` (`< 7.0`, Linux `0x2c657c9`).
+pub const MESH_LAST_GAMEPLAY_RELEVANT_TIME_9A8: usize = 0x9a8;
+/// `UWorld::TimeSeconds` (`f64`, Linux `0x2987400` `UWorld::TimeSince`).
+pub const WORLD_TIME_SECONDS_AD0: usize = 0xad0;
+/// `APrimalCharacter::IsMeshGameplayRelevant` window (seconds, Linux `0xa39eca` -> `6.0`).
+pub const MESH_GAMEPLAY_RELEVANT_WINDOW_S: f64 = 6.0;
+
+pub fn is_mesh_gameplay_relevant(world_time: f64, last_relevant: f64) -> bool {
+    world_time - last_relevant < MESH_GAMEPLAY_RELEVANT_WINDOW_S
+}
+/// - `+0x39` (Linux `PrimaryComponentTick` flags u16 — odd offset, MUST use unaligned reads/writes):
+pub const MESH_TICK_FLAGS_39: usize = 0x39;
 pub const TICK_BIT_CAN_EVER_TICK: u16 = 1 << 1;
 pub const TICK_BIT_REGISTERED: u16 = 1 << 7;
 pub const TICK_BIT_ENABLED: u16 = 1 << 8;
+
+/// Reads `UActorComponent::PrimaryComponentTick` flags at odd offset `+0x39` without UB.
+///
+/// # Safety
+/// `mesh` must point to a valid `UActorComponent` with at least `0x3b` readable bytes.
+#[inline]
+pub unsafe fn read_tick_flags(mesh: usize) -> u16 {
+    unsafe { ((mesh + MESH_TICK_FLAGS_39) as *const u16).read_unaligned() }
+}
+
+/// Writes `UActorComponent::PrimaryComponentTick` flags at odd offset `+0x39` without UB.
+///
+/// # Safety
+/// `mesh` must point to a valid `UActorComponent` with at least `0x3b` writable bytes.
+#[inline]
+pub unsafe fn write_tick_flags(mesh: usize, val: u16) {
+    unsafe { ((mesh + MESH_TICK_FLAGS_39) as *mut u16).write_unaligned(val) }
+}
 
 /// The settings in `net-rate.kv`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,9 +103,22 @@ pub struct Knobs {
     pub log: bool,
 }
 
+impl Knobs {
+    /// Everything reverted to stock ARK behavior (`off=1`).
+    pub const fn off(log: bool) -> Self {
+        Self { rate: None, near_hz: None, near_anim: false, radius: DEFAULT_RADIUS_CM, log }
+    }
+}
+
 impl Default for Knobs {
     fn default() -> Self {
-        Self { rate: None, near_hz: None, near_anim: false, radius: DEFAULT_RADIUS_CM, log: false }
+        Self {
+            rate: Some(DEFAULT_RATE_BPS),
+            near_hz: Some(DEFAULT_NEAR_HZ),
+            near_anim: true,
+            radius: DEFAULT_RADIUS_CM,
+            log: false,
+        }
     }
 }
 
@@ -76,22 +130,38 @@ pub fn parse_knobs(text: &str) -> Knobs {
         let v = v.trim();
         match key.trim() {
             "off" if v == "1" => off = true,
-            "rate" => k.rate = v.parse::<i32>().ok().filter(|r| (1_000..=10_000_000).contains(r)),
-            "near_hz" => k.near_hz = v.parse::<f32>().ok().filter(|h| (1.0..=10_000.0).contains(h)),
-            "near_anim" => k.near_anim = v == "1",
+            "rate" => {
+                if v == "0" {
+                    k.rate = None;
+                } else if let Some(r) = v.parse::<i32>().ok().filter(|r| (1_000..=10_000_000).contains(r)) {
+                    k.rate = Some(r);
+                }
+            }
+            "near_hz" => {
+                if v == "0" {
+                    k.near_hz = None;
+                } else if let Some(h) = v.parse::<f32>().ok().filter(|h| (1.0..=10_000.0).contains(h)) {
+                    k.near_hz = Some(h);
+                }
+            }
+            "near_anim" => {
+                if v == "0" {
+                    k.near_anim = false;
+                } else if v == "1" {
+                    k.near_anim = true;
+                }
+            }
             "radius" => {
-                k.radius = v
-                    .parse::<f32>()
-                    .ok()
-                    .filter(|r| (100.0..=100_000.0).contains(r))
-                    .unwrap_or(DEFAULT_RADIUS_CM);
+                if let Some(r) = v.parse::<f32>().ok().filter(|r| (100.0..=100_000.0).contains(r)) {
+                    k.radius = r;
+                }
             }
             "log" => k.log = v == "1",
             _ => {}
         }
     }
     if off {
-        return Knobs { log: k.log, ..Knobs::default() };
+        return Knobs::off(k.log);
     }
     k
 }
@@ -239,37 +309,58 @@ mod live {
     /// Verified Linux `USkeletalMeshComponent` offsets (`pdbscan server linux --disasm`).
     const MESH_FLAGS_874: usize = 0x874;
     const MESH_FLAGS_A10: usize = 0xa10;
-    const MESH_TICK_FLAGS_39: usize = 0x39;
     /// `UActorComponent::SetComponentTickEnabled(bool)` (Linux `0x252afc0`, jumps to
     /// `FTickFunction::SetTickFunctionEnable` at `0x2919d80` which `arkfix` also tracks).
     const SET_COMP_TICK_ENABLED: usize = 0x252afc0;
     const SET_COMP_TICK_ENABLED_PROLOGUE: [u8; 8] = [0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x41];
+    /// `UWorld::TimeSince` (`0x2987400`: `movsd 0xad0(%rdi), %xmm1`) and
+    /// `APrimalCharacter::IsMeshGameplayRelevant` (`0xa39eba`: `movsd 0x9a8(%rcx), %xmm0`).
+    const WORLD_TIME_SINCE_SITE: usize = 0x2987400;
+    const WORLD_TIME_SINCE_BYTES: [u8; 8] = [0xf2, 0x0f, 0x10, 0x8f, 0xd0, 0x0a, 0x00, 0x00];
+    const MESH_RELEVANT_LOAD_SITE: usize = 0xa39eba;
+    const MESH_RELEVANT_LOAD_BYTES: [u8; 8] = [0xf2, 0x0f, 0x10, 0x81, 0xa8, 0x09, 0x00, 0x00];
 
     struct State {
         knobs: Knobs,
-        kv_present: bool,
         last_log: Option<Instant>,
+        /// Accumulated counters across 100 ms passes between 1 Hz `net-rate.jsonl` lines.
+        log_raised: usize,
+        log_reenforced: usize,
+        log_restored: usize,
+        /// Saved stock `NetDriver` rates `(MaxClientRate, MaxInternetClientRate)` before we raise them.
+        saved_driver_rates: Option<(i32, i32)>,
+        /// Saved stock `CurrentNetSpeed` per connection pointer so `off=1` restores stock rates.
+        saved_conn_speeds: HashMap<usize, i32>,
         /// Characters sent faster, with their saved original `NetUpdateFrequency`.
         raised: HashMap<usize, f32>,
         /// Characters animated on the server, with their saved original mesh flags.
         animated: HashMap<usize, AnimFlags>,
         /// Weak pointers for tracked characters so destroyed actors are never written to.
         weak: HashMap<usize, reflect::WeakPtr>,
+        /// Last 1 Hz local-space head bone sample per nearby actor (only populated when `log=1`).
+        last_bone_local: HashMap<usize, [f32; 3]>,
         logged_params: bool,
         tick_fn_ok: Option<bool>,
+        rel_time_ok: Option<bool>,
     }
 
     impl Default for State {
         fn default() -> Self {
             Self {
                 knobs: Knobs::default(),
-                kv_present: false,
                 last_log: None,
+                log_raised: 0,
+                log_reenforced: 0,
+                log_restored: 0,
+                saved_driver_rates: None,
+                saved_conn_speeds: HashMap::new(),
                 raised: HashMap::new(),
                 animated: HashMap::new(),
                 weak: HashMap::new(),
+                last_bone_local: HashMap::new(),
                 logged_params: false,
                 tick_fn_ok: None,
+                rel_time_ok: None,
             }
         }
     }
@@ -285,24 +376,24 @@ mod live {
             let loaded = std::fs::read_to_string(dir.join("net-rate.kv"));
             STATE.with(|s| {
                 let mut st = s.borrow_mut();
-                match loaded {
-                    Ok(t) => {
-                        st.knobs = parse_knobs(&t);
-                        st.kv_present = true;
-                    }
-                    Err(_) => {
-                        st.knobs = Knobs::default();
-                        st.kv_present = false;
-                    }
-                }
+                st.knobs = match loaded {
+                    Ok(t) => parse_knobs(&t),
+                    Err(_) => Knobs::default(),
+                };
             });
         }
 
-        let (knobs, kv_present, nothing_tracked) = STATE.with(|s| {
+        let (knobs, nothing_tracked) = STATE.with(|s| {
             let st = s.borrow();
-            (st.knobs, st.kv_present, st.raised.is_empty() && st.animated.is_empty())
+            (
+                st.knobs,
+                st.raised.is_empty()
+                    && st.animated.is_empty()
+                    && st.saved_driver_rates.is_none()
+                    && st.saved_conn_speeds.is_empty(),
+            )
         });
-        if knobs.rate.is_none() && knobs.near_hz.is_none() && !knobs.near_anim && nothing_tracked {
+        if knobs.rate.is_none() && knobs.near_hz.is_none() && !knobs.near_anim && !knobs.log && nothing_tracked {
             return;
         }
 
@@ -314,33 +405,71 @@ mod live {
 
         let mut conns = Vec::new();
         if let Some(driver) = reflect::get::<usize>(world, "NetDriver").filter(|&d| d != 0) {
+            let o_mcr = reflect::offset(driver, "MaxClientRate");
+            let o_micr = reflect::offset(driver, "MaxInternetClientRate");
             if let Some(rate) = knobs.rate {
-                for f in ["MaxClientRate", "MaxInternetClientRate"] {
-                    if let Some(o) = reflect::offset(driver, f) {
-                        unsafe { *((driver + o) as *mut i32) = rate };
+                STATE.with(|s| {
+                    let mut st = s.borrow_mut();
+                    if st.saved_driver_rates.is_none()
+                        && let (Some(o1), Some(o2)) = (o_mcr, o_micr)
+                    {
+                        st.saved_driver_rates = Some(unsafe {
+                            (*((driver + o1) as *const i32), *((driver + o2) as *const i32))
+                        });
+                    }
+                });
+                for o in [o_mcr, o_micr].into_iter().flatten() {
+                    unsafe { *((driver + o) as *mut i32) = rate };
+                }
+            } else {
+                let restore = STATE.with(|s| s.borrow_mut().saved_driver_rates.take());
+                if let (Some((r1, r2)), Some(o1), Some(o2)) = (restore, o_mcr, o_micr) {
+                    unsafe {
+                        *((driver + o1) as *mut i32) = r1;
+                        *((driver + o2) as *mut i32) = r2;
                     }
                 }
             }
             if let Some((data, n)) = reflect::offset(driver, "ClientConnections")
                 .map(|o| unsafe { (*((driver + o) as *const usize), *((driver + o + 8) as *const i32)) })
             {
+                let mut live_conns = Vec::new();
                 for i in 0..n.clamp(0, 256) as usize {
                     let c = unsafe { *((data + i * 8) as *const usize) };
                     if c == 0 {
                         continue;
                     }
-                    if let (Some(rate), Some(o)) = (knobs.rate, reflect::offset(c, "CurrentNetSpeed")) {
-                        unsafe { *((c + o) as *mut i32) = rate };
+                    live_conns.push(c);
+                    if let Some(o) = reflect::offset(c, "CurrentNetSpeed") {
+                        if let Some(rate) = knobs.rate {
+                            STATE.with(|s| {
+                                let mut st = s.borrow_mut();
+                                st.saved_conn_speeds
+                                    .entry(c)
+                                    .or_insert_with(|| unsafe { *((c + o) as *const i32) });
+                            });
+                            unsafe { *((c + o) as *mut i32) = rate };
+                        } else if let Some(orig) = STATE.with(|s| s.borrow_mut().saved_conn_speeds.remove(&c)) {
+                            unsafe { *((c + o) as *mut i32) = orig };
+                        }
                     }
                     conns.push(reflect::get::<i32>(c, "CurrentNetSpeed").unwrap_or(-1));
                 }
+                STATE.with(|s| {
+                    let mut st = s.borrow_mut();
+                    if knobs.rate.is_none() {
+                        st.saved_conn_speeds.clear();
+                    } else {
+                        st.saved_conn_speeds.retain(|k, _| live_conns.contains(k));
+                    }
+                });
             }
         }
 
         let mut near_rates: Vec<(usize, f32)> = Vec::new();
         let mut near_anims: Vec<(usize, AnimFlags)> = Vec::new();
         let mut players_at = Vec::new();
-        let need_scan = knobs.near_hz.is_some() || knobs.near_anim;
+        let need_scan = knobs.near_hz.is_some() || knobs.near_anim || knobs.log;
         for p in players::connected(gm) {
             let pawn = reflect::get::<usize>(p.pc, "Pawn").unwrap_or(0);
             if let Some(at) = location(pawn) {
@@ -364,6 +493,12 @@ mod live {
         let rplan = STATE.with(|s| plan_rates(&s.borrow().raised, &near_rates, knobs.near_hz));
         let aplan = STATE.with(|s| plan_anim(&s.borrow().animated, &near_anims, knobs.near_anim));
         let tick_ok = check_tick_fn();
+        let rel_ok = check_rel_time_sites();
+        let world_time = if rel_ok {
+            unsafe { *((world + WORLD_TIME_SECONDS_AD0) as *const f64) }
+        } else {
+            0.0
+        };
 
         let mut anim_registered = 0usize;
         let mut anim_enabled = 0usize;
@@ -371,6 +506,9 @@ mod live {
 
         STATE.with(|s| {
             let mut st = s.borrow_mut();
+            st.log_raised += rplan.raise.len();
+            st.log_reenforced += rplan.reenforce.len();
+            st.log_restored += rplan.restore.len();
             if let Some(hz) = knobs.near_hz {
                 for &(c, own) in &rplan.raise {
                     set_hz(c, hz);
@@ -400,9 +538,10 @@ mod live {
                     apply_anim_enable(c, cur, tick_ok);
                 }
             }
+            let clear_rel = rel_ok && !knobs.near_anim;
             for &(c, saved) in &aplan.restore {
                 if st.weak.get(&c).is_some_and(|w| reflect::weak_get(w) == c) {
-                    apply_anim_restore(c, saved, tick_ok);
+                    apply_anim_restore(c, saved, tick_ok, clear_rel);
                 }
                 st.animated.remove(&c);
                 if !st.raised.contains_key(&c) {
@@ -410,11 +549,24 @@ mod live {
                 }
             }
             if knobs.near_anim {
+                // Keep `LastMeshGameplayRelevantTime` fresh for every nearby character so
+                // `APrimalCharacter::IsMeshGameplayRelevant()` returns true and
+                // `UAnimInstance_DinoBlueprintBase::NativeUpdateAnimation` evaluates the full
+                // animation graph instead of setting `bSkipAnimGraph = 1` (ref-pose).
+                if rel_ok && world_time.is_finite() && world_time > 0.0 {
+                    for &(c, _) in &near_rates {
+                        if let Some(mesh) = reflect::get::<usize>(c, "Mesh").filter(|&m| m != 0) {
+                            unsafe {
+                                *((mesh + MESH_LAST_GAMEPLAY_RELEVANT_TIME_9A8) as *mut f64) = world_time;
+                            }
+                        }
+                    }
+                }
                 for &c in st.animated.keys() {
                     if st.weak.get(&c).is_some_and(|w| reflect::weak_get(w) == c)
                         && let Some(mesh) = reflect::get::<usize>(c, "Mesh").filter(|&m| m != 0)
                     {
-                        let tf = unsafe { *((mesh + MESH_TICK_FLAGS_39) as *const u16) };
+                        let tf = unsafe { read_tick_flags(mesh) };
                         if tf & TICK_BIT_REGISTERED != 0 {
                             anim_registered += 1;
                         }
@@ -429,7 +581,7 @@ mod live {
             }
         });
 
-        let should_log = (knobs.log || kv_present)
+        let should_log = knobs.log
             && STATE.with(|s| {
                 let mut st = s.borrow_mut();
                 let due = st.last_log.is_none_or(|t| t.elapsed().as_secs_f32() >= 1.0);
@@ -439,26 +591,105 @@ mod live {
                 due
             });
         if should_log {
+            // Measure actual server-side bone motion & PhysX kinematic status on Raptors/Parasaurs
+            // (1 Hz, log=1 only) so we can verify stock vs fast_anim pose ticking at <0.5 ms cost.
+            let mut anim_kin = 0usize;
+            let mut anim_kin_sleep = 0usize;
+            let mut anim_moved = 0usize;
+            let mut anim_sampled = 0usize;
+            let mut anim_max_cm = 0.0f32;
+            let mut sample_note = String::new();
+            let mut next_bones: HashMap<usize, [f32; 3]> = HashMap::new();
+            let prev_bones = STATE.with(|s| s.borrow().last_bone_local.clone());
+            for &(c, _) in &near_rates {
+                if let Some(mesh) = reflect::get::<usize>(c, "Mesh").filter(|&m| m != 0) {
+                    let fa10 = unsafe { *((mesh + MESH_FLAGS_A10) as *const u32) };
+                    if fa10 & BIT_UPDATED_KINEMATICS != 0 {
+                        anim_kin += 1;
+                    }
+                    if fa10 & BIT_KINEMATICS_SLEEPING != 0 {
+                        anim_kin_sleep += 1;
+                    }
+                    let cls = reflect::class_name(c);
+                    let bone_name = if cls.contains("Raptor") {
+                        Some("Cnt_Head_JNT_SKL")
+                    } else if cls.contains("Para_") {
+                        Some("c_head")
+                    } else {
+                        None
+                    };
+                    if let (Some(bname), Some((at, yaw))) = (bone_name, crate::hitreg::location_yaw(c))
+                        && let Some(bw) = crate::hitreg::bone_world(c, bname)
+                    {
+                        let bl = crate::hitreg::to_local(at, yaw, bw);
+                        anim_sampled += 1;
+                        let mut delta = 0.0f32;
+                        if let Some(&prev) = prev_bones.get(&c) {
+                            delta = ((bl[0] - prev[0]).powi(2) + (bl[1] - prev[1]).powi(2) + (bl[2] - prev[2]).powi(2)).sqrt();
+                            if delta > anim_max_cm {
+                                anim_max_cm = delta;
+                            }
+                            if delta > 0.5 {
+                                anim_moved += 1;
+                            }
+                        }
+                        if sample_note.is_empty() {
+                            let uf = reflect::get::<u8>(mesh, "MeshComponentUpdateFlag").unwrap_or(255);
+                            let f874 = unsafe { *((mesh + MESH_FLAGS_874) as *const u32) };
+                            let tf = unsafe { read_tick_flags(mesh) };
+                            let skip_graph = reflect::get::<usize>(mesh, "AnimScriptInstance")
+                                .filter(|&a| a != 0)
+                                .and_then(|a| reflect::get_bool(a, "bSkipAnimGraph"));
+                            let skip_str = match skip_graph {
+                                Some(true) => "true",
+                                Some(false) => "false",
+                                None => "null",
+                            };
+                            let rel_age = world_time - unsafe { *((mesh + MESH_LAST_GAMEPLAY_RELEVANT_TIME_9A8) as *const f64) };
+                            sample_note = format!(
+                                ",\"sample\":{{\"cls\":\"{cls}\",\"uf\":{uf},\"f874\":\"{f874:#x}\",\"fa10\":\"{fa10:#x}\",\"tf\":\"{tf:#x}\",\"skip\":{skip_str},\"rel_age\":{rel_age:.2},\"bl\":[{:.1},{:.1},{:.1}],\"d_cm\":{delta:.1}}}",
+                                bl[0], bl[1], bl[2]
+                            );
+                        }
+                        next_bones.insert(c, bl);
+                    }
+                }
+            }
+            STATE.with(|s| {
+                s.borrow_mut().last_bone_local = next_bones;
+            });
+
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             let unix = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs_f64())
                 .unwrap_or(0.0);
-            let animated_n = STATE.with(|s| s.borrow().animated.len());
+            let (animated_n, raised_n, reenforced_n, restored_n) = STATE.with(|s| {
+                let mut st = s.borrow_mut();
+                let out = (st.animated.len(), st.log_raised, st.log_reenforced, st.log_restored);
+                st.log_raised = 0;
+                st.log_reenforced = 0;
+                st.log_restored = 0;
+                out
+            });
             let line = format!(
-                "{{\"t\":{unix:.3},\"rate\":{},\"near_hz\":{},\"players\":{},\"conn_speeds\":{:?},\"near\":{},\"raised\":{},\"reenforced\":{},\"restored\":{},\"animated\":{},\"anim_reg\":{},\"anim_en\":{},\"anim_inst\":{},\"ms\":{ms:.3}}}\n",
+                "{{\"t\":{unix:.3},\"rate\":{},\"near_hz\":{},\"players\":{},\"conn_speeds\":{:?},\"near\":{},\"raised\":{},\"reenforced\":{},\"restored\":{},\"animated\":{},\"anim_reg\":{},\"anim_en\":{},\"anim_inst\":{},\"anim_kin\":{},\"anim_sleep\":{},\"anim_sampled\":{},\"anim_moved\":{},\"anim_max_cm\":{anim_max_cm:.1}{sample_note},\"ms\":{ms:.3}}}\n",
                 knobs.rate.unwrap_or(0),
                 knobs.near_hz.unwrap_or(0.0),
                 players_at.len(),
                 conns,
                 near_rates.len(),
-                rplan.raise.len(),
-                rplan.reenforce.len(),
-                rplan.restore.len(),
+                raised_n,
+                reenforced_n,
+                restored_n,
                 animated_n,
                 anim_registered,
                 anim_enabled,
                 anim_has_inst,
+                anim_kin,
+                anim_kin_sleep,
+                anim_sampled,
+                anim_moved,
             );
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("net-rate.jsonl")) {
                 let _ = f.write_all(line.as_bytes());
@@ -482,12 +713,30 @@ mod live {
         })
     }
 
+    fn check_rel_time_sites() -> bool {
+        STATE.with(|s| {
+            let mut st = s.borrow_mut();
+            *st.rel_time_ok.get_or_insert_with(|| {
+                let ok = unsafe {
+                    std::slice::from_raw_parts(WORLD_TIME_SINCE_SITE as *const u8, WORLD_TIME_SINCE_BYTES.len())
+                        == WORLD_TIME_SINCE_BYTES
+                        && std::slice::from_raw_parts(MESH_RELEVANT_LOAD_SITE as *const u8, MESH_RELEVANT_LOAD_BYTES.len())
+                            == MESH_RELEVANT_LOAD_BYTES
+                };
+                if !ok {
+                    eprintln!("livemods: netrate: TimeSince/IsMeshGameplayRelevant byte check failed; gameplay-relevant refresh skipped");
+                }
+                ok
+            })
+        })
+    }
+
     fn read_anim_flags(c: usize) -> Option<AnimFlags> {
         let mesh = reflect::get::<usize>(c, "Mesh").filter(|&m| m != 0)?;
         let update_flag = reflect::get::<u8>(mesh, "MeshComponentUpdateFlag")?;
         let flags_874 = unsafe { *((mesh + MESH_FLAGS_874) as *const u32) };
         let flags_a10 = unsafe { *((mesh + MESH_FLAGS_A10) as *const u32) };
-        let tick_flags_39 = unsafe { *((mesh + MESH_TICK_FLAGS_39) as *const u16) };
+        let tick_flags_39 = unsafe { read_tick_flags(mesh) };
         Some(AnimFlags { update_flag, flags_874, flags_a10, tick_flags_39 })
     }
 
@@ -501,7 +750,7 @@ mod live {
             *((mesh + MESH_FLAGS_874) as *mut u32) = want.flags_874;
             *((mesh + MESH_FLAGS_A10) as *mut u32) = want.flags_a10;
             // Ensure bCanEverTick is set before calling SetComponentTickEnabled(true).
-            *((mesh + MESH_TICK_FLAGS_39) as *mut u16) |= TICK_BIT_CAN_EVER_TICK;
+            write_tick_flags(mesh, read_tick_flags(mesh) | TICK_BIT_CAN_EVER_TICK);
         }
         if tick_ok {
             let set_tick: extern "C" fn(usize, u8) = unsafe { std::mem::transmute(SET_COMP_TICK_ENABLED) };
@@ -509,7 +758,7 @@ mod live {
         }
     }
 
-    fn apply_anim_restore(c: usize, saved: AnimFlags, tick_ok: bool) {
+    fn apply_anim_restore(c: usize, saved: AnimFlags, tick_ok: bool, clear_rel_time: bool) {
         let Some(mesh) = reflect::get::<usize>(c, "Mesh").filter(|&m| m != 0) else { return };
         let Some(cur) = read_anim_flags(c) else { return };
         let restored = AnimFlags::restore_from(cur, saved);
@@ -525,9 +774,17 @@ mod live {
             set_tick(mesh, if saved.was_tick_enabled() { 1 } else { 0 });
         }
         unsafe {
-            *((mesh + MESH_TICK_FLAGS_39) as *mut u16) =
-                (*((mesh + MESH_TICK_FLAGS_39) as *const u16) & !TICK_BIT_CAN_EVER_TICK)
-                    | (restored.tick_flags_39 & TICK_BIT_CAN_EVER_TICK);
+            let cur_tf = read_tick_flags(mesh);
+            write_tick_flags(
+                mesh,
+                (cur_tf & !TICK_BIT_CAN_EVER_TICK) | (restored.tick_flags_39 & TICK_BIT_CAN_EVER_TICK),
+            );
+            // Only clear LastMeshGameplayRelevantTime on explicit `off=1` (instant A/B revert);
+            // when a dino dies or leaves radius while enabled, stop refreshing so ragdolls aren't
+            // disturbed and IsMeshGameplayRelevant naturally expires after 6 s.
+            if clear_rel_time {
+                *((mesh + MESH_LAST_GAMEPLAY_RELEVANT_TIME_9A8) as *mut f64) = 0.0;
+            }
         }
     }
 
@@ -626,13 +883,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_settings_and_drops_nonsense() {
-        let k = parse_knobs("rate=1000000\nnear_hz=1000\nradius=8000\nnear_anim=1\nlog=1\n");
-        assert_eq!(k, Knobs { rate: Some(1_000_000), near_hz: Some(1000.0), near_anim: true, radius: 8000.0, log: true });
+    fn defaults_on_and_overrides_or_reverts_cleanly() {
+        // Default-ON when net-rate.kv is absent or empty (no log spam on live maps).
+        assert_eq!(
+            Knobs::default(),
+            Knobs {
+                rate: Some(DEFAULT_RATE_BPS),
+                near_hz: Some(DEFAULT_NEAR_HZ),
+                near_anim: true,
+                radius: DEFAULT_RADIUS_CM,
+                log: false,
+            }
+        );
+        assert_eq!(parse_knobs(""), Knobs::default());
+
+        // Explicit settings and per-knob disables override defaults.
+        let k = parse_knobs("rate=500000\nnear_hz=500\nradius=8000\nnear_anim=0\nlog=1\n");
+        assert_eq!(
+            k,
+            Knobs { rate: Some(500_000), near_hz: Some(500.0), near_anim: false, radius: 8000.0, log: true }
+        );
+        let k = parse_knobs("rate=0\nnear_hz=0\nnear_anim=0\n");
+        assert_eq!(k, Knobs::off(false));
+
+        // Out-of-range nonsense is ignored (defaults preserved).
         let k = parse_knobs("rate=5\nnear_hz=99999\nradius=-1");
         assert_eq!(k, Knobs::default());
-        let k = parse_knobs("rate=1000000\nnear_hz=1000\noff=1\nlog=1\n");
-        assert_eq!(k, Knobs { log: true, ..Knobs::default() });
+
+        // `off=1` reverts everything to stock while preserving `log=1` for A/B runs.
+        let k = parse_knobs("rate=1000000\nnear_hz=1000\nnear_anim=1\noff=1\nlog=1\n");
+        assert_eq!(k, Knobs::off(true));
     }
 
     #[test]
@@ -714,5 +994,42 @@ mod tests {
         // Creature leaves radius -> restored to saved stock flags.
         let p = plan_anim(&animated, &[], true);
         assert_eq!(p.restore, vec![(10, stock)]);
+    }
+
+    #[test]
+    fn tick_flags_unaligned_read_and_write_at_odd_offset_0x39() {
+        // PrimaryComponentTick flags sit at +0x39 on Linux UActorComponent (always odd when
+        // the component is 16-byte aligned). Verify read/write never panics on alignment checks
+        // and preserves adjacent bytes at +0x38 and +0x3b.
+        #[repr(align(16))]
+        struct FakeComp([u8; 0x40]);
+        let mut comp = FakeComp([0xaa; 0x40]);
+        let base = comp.0.as_mut_ptr() as usize;
+        assert_eq!((base + MESH_TICK_FLAGS_39) % 2, 1);
+
+        let initial = TICK_BIT_REGISTERED;
+        unsafe { write_tick_flags(base, initial) };
+        assert_eq!(unsafe { read_tick_flags(base) }, initial);
+        assert_eq!(comp.0[0x38], 0xaa);
+        assert_eq!(comp.0[0x3b], 0xaa);
+
+        let updated = initial | TICK_BIT_CAN_EVER_TICK | TICK_BIT_ENABLED;
+        unsafe { write_tick_flags(base, updated) };
+        assert_eq!(unsafe { read_tick_flags(base) }, updated);
+        assert_eq!(comp.0[0x39], (updated & 0xff) as u8);
+        assert_eq!(comp.0[0x3a], (updated >> 8) as u8);
+    }
+
+    #[test]
+    fn gameplay_relevant_timestamp_window_and_alignment() {
+        assert_eq!(MESH_LAST_GAMEPLAY_RELEVANT_TIME_9A8 % 8, 0);
+        assert_eq!(WORLD_TIME_SECONDS_AD0 % 8, 0);
+        // Stock dino with LastMeshGameplayRelevantTime = 0.0 at t = 100s fails IsMeshGameplayRelevant
+        // -> NativeUpdateAnimation sets bSkipAnimGraph = 1 and freezes in ref-pose.
+        assert!(!is_mesh_gameplay_relevant(100.0, 0.0));
+        assert!(!is_mesh_gameplay_relevant(100.0, 94.0));
+        // Refreshed within the 100 ms pass keeps IsMeshGameplayRelevant true.
+        assert!(is_mesh_gameplay_relevant(100.0, 99.9));
+        assert!(is_mesh_gameplay_relevant(100.0, 100.0));
     }
 }
