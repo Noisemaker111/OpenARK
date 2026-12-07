@@ -1,0 +1,109 @@
+# Mod Suite & Fast VPS Dev Loop
+
+This repo ships two connected workflows built from the shipped ARK: Survival Evolved binaries:
+1. **Fast VPS dev/test commands** (`ark wait`, `ark run`, `ark testmap`, `tools/vps.ts`) so server and mod changes are built, loaded into an already-running warm server, and verified in seconds with no sleep loops, no shell quoting layers, and no collisions between parallel work.
+2. **A mod creation, packaging, and test suite** (`tools/mod/mod.ts`, `tools/mod/uasset.ts`, `tools/mod/test.ts`, `crates/modharness`) that creates cooked data-only ARK mods in ~10 ms without the ARK Dev Kit, scripts the Dev Kit cooker when editor assets are needed, and tests mods live against a warm VPS test server in ~1.6–2.5 s.
+
+## Measured loop speed (before vs after)
+
+Measured from this Windows PC to the VPS (`dev-box`, 12-core EPYC, 98 ms ping RTT):
+
+| Stage | Before (baseline) | After | Speedup |
+| --- | --- | --- | --- |
+| Full server boot per test (`TheIsland`) | 129.77–145.65 s | 0 s (warm `modtest` + 45–145 ms live mount) | >1,000x |
+| `livemods` 1-file edit build on VPS | 2,679 ms (`--release`) | 434 ms (`--fast`) | 6.2x |
+| `arkfix` 1-file edit build on VPS | 2,186 ms (`--release`) | 480 ms (`--fast`) | 4.6x |
+| `modharness` 1-file edit build + hot-install | — | 346 ms compile / 1.89 s PC->VPS | — |
+| `ark-panel` 1-file edit build on VPS | 20,477 ms (`--release`) | 1,681 ms (`--fast`) | 12.2x |
+| SSH upload + build (`tar \| ssh` + separate SSH calls) | 3–5 SSH handshakes (5–10 s) + full mtime clobber | 1 SSH stream, deflated SHA-256 delta (~200 ms unpack) | ~5x |
+| Wild dino census inside test harness | 15,049.9 ms (unindexed property walk) | 25.6 ms (cached `UClass*` offsets) | 588x |
+| End-to-end warm mod test (Workshop mod `1404697612`) | ~135 s (full server restart + manual checks) | **1.60 s wall** (78.8 ms game thread) | **~84x** |
+| End-to-end custom mod edit -> rebuild -> live reload -> verify (`123456789`, no Dev Kit) | ~135 s (+ Dev Kit cook) | **1.84 s wall** (15.5 ms build, 63 ms upload, 0.5 ms unload, 42.8 ms mount, 124 ms game thread) | **~73x** |
+
+## Durable VPS workflow commands
+
+### On the VPS (`ark` CLI, `/srv/ark/bin/ark`, `crates/panel/src/cli.rs`)
+
+- **Event-driven waits (no sleeps, exits non-zero on crash):**
+  ```
+  ark wait <map|testmap> ready
+  ark wait <map|testmap> stopped
+  ark wait <map|testmap> players [--count N | --empty]
+  ```
+  Streams the unit's systemd journal and server log into one channel, prints startup/player milestones live, and fails immediately with the journal tail if the process exits or hits a fatal error.
+
+- **Admin commands with real output:**
+  ```
+  ark run <map|testmap|all> <command>
+  ```
+  Stock ARK `RCONClientConnection::ProcessRCONPacket` only invokes `UShooterCheatManager::ProcessConsoleExec` (never `StaticExec` / `UEngine::Exec`), and several cheat commands early-return when `bIsRCONCheatManager == 1` or write to `GLog` instead of `URCONServer::ClientMessage`, producing `"Server received, But no response!!"`. `ark run` now captures:
+  1. Direct RCON replies when present (`ListPlayers`, `SaveWorld`, etc.).
+  2. Server log lines flushed during the command (via `inotify`).
+  3. In-process game-thread execution (`rcon-exec.req`/`rcon-exec.res`) for `GetAllState`, `GetAll`, `ListDinos`, `GetAllNumbers`, `GetAllTamesNumber`, and any UE4 `StaticExec` command via a custom `FOutputDevice`.
+  4. Live dino-census fallback on cluster maps.
+
+- **Isolated named testmaps (own unit, ports, save, log, owner lock):**
+  ```
+  ark testmap up <name> [--owner <who>] [--map TheIsland] [--mods <id,id>] [--livemods <so>] [--no-dinos] [--wait]
+  ark testmap down <name> [--purge]
+  ark testmap list
+  ark testmap status <name> [--json]
+  ```
+  Allocates a guaranteed-free port triple starting at `7821/27042/32353` (never colliding with cluster maps or legacy units), runs as `ark-test-<name>.service` with `-AltSaveDirectoryName=TestMap_<name>`, and refuses to hijack an already-running testmap.
+
+### From the PC (`tools/vps.ts`, zero PowerShell/SSH quoting layers)
+
+```
+bun tools/vps.ts exec <script.sh> [args...]          # run a saved script file on the VPS with safe POSIX args
+bun tools/vps.ts cmd <program> [args...]             # run one remote command with every arg safely escaped
+bun tools/vps.ts build [livemods|arkfix|panel|modharness|all] [--fast|--release] [--testmap <name>] [--test]
+bun tools/vps.ts deploy [--dry-run]                  # deploys ONLY committed HEAD (git push ark HEAD:rust-renderer); excludes dirty files
+bun tools/vps.ts testmap <up|down|list|status> ...
+bun tools/vps.ts wait <map|testmap> ready|stopped|players
+bun tools/vps.ts run <map|testmap> <command...>
+```
+
+`crates/panel/deploy/post-receive` runs `git checkout -f <new>` and `git clean -fd -e target`, so uncommitted files in a shared working tree can never leak into a deploy.
+
+## Making & testing mods (`tools/mod/`)
+
+### What works without the ARK Dev Kit vs what needs the editor
+
+Verified from `ShooterGameServer.pdb`, `FSteamWorkshop::LoadInstalledMods`, `UShooterEngine::LoadGameMods`, and cooked Workshop mods (`1404697612` AwesomeSpyglass, `1967741708` LethalReusable):
+
+- **Works without the ARK Dev Kit (~10 ms build via `tools/mod/uasset.ts`):**
+  Every data-only Blueprint asset in ARK is a cooked 5-export UE4.5 (`ver=404`, `lic=10`, `PKG_FilterEditorOnly`) `.uasset` (`EntryPoint`, `ExecuteUbergraph_*`, `<Name>_C`, `Default__<Name>_C` CDO property stream, `<Name>` Blueprint). Our writer generates byte-exact `.uasset`, `mod.info`, `modmeta.info`, and `<id>.mod` files for:
+  - `UPrimalGameData` overrides (`ModName`, `ModDescription`, `AdditionalEngramBlueprintClasses`, `RemoveEngramBlueprintClasses`, `Remap_Items`, `Remap_NPC`, `Remap_NPCSpawnEntries`, `Remap_Engrams`, `Remap_SupplyCrates`, `AdditionalStructuresToPlace`, `AdditionalDefaultBuffs`, `AdditionalDinoEntries`, global multipliers).
+  - Custom item subclasses (any `UPrimalItem` CDO override: name, description, weight, stack size, durability, spoil time, rating).
+  - Custom engram entries (`/Script/ShooterGame.PrimalEngramEntry`: `BluePrintEntry`, level, points, hidden/auto-unlock flags).
+  - Custom spawn-table containers (`UNPCSpawnEntriesContainer` + `Remap_NPCSpawnEntries`).
+  - Local unpublished mod testing uses Wildcard's hardcoded local dev mod ID **`123456789`** (`0x75bcd15` in `FSteamWorkshop::LoadInstalledMods`), which bypasses Steam Workshop `UGC_GetItemInstallInfo` natively on both server and client.
+
+- **Needs the ARK Dev Kit editor (`bun tools/mod/mod.ts cook <dir>`):**
+  - `AActor` / `APrimalDinoCharacter` / `APrimalStructure` Blueprint subclasses with instanced `SimpleConstructionScript` component hierarchies (proven live: a 5-export Blueprint without `SimpleConstructionScript` crashes `UWorld::SpawnActor` with SIGSEGV).
+  - Custom Kismet Blueprint event graphs / custom `UFunction` VM bytecode.
+  - Custom 3D Static/Skeletal meshes with cooked PhysX collision & LODs.
+  - Custom textures (`UTexture2D` cooked DXT/BC mips) and materials (`UMaterial` HLSL->DXBC shader maps).
+  - Custom audio (`USoundWave`) and terrain/sublevel `.umap` maps.
+
+  When the ARK Dev Kit is installed (`ARK_DEVKIT_DIR` or standard Epic Games / Steam paths), `bun tools/mod/mod.ts cook <dir>` invokes `UE4Editor-Cmd.exe -run=cook -targetplatform=WindowsNoEditor+LinuxNoEditor` and packages `dist/<id>.mod` + `dist/<id>/`.
+
+### Commands
+
+```
+bun tools/mod/mod.ts new <dir> --id 123456789 --name "MyMod"   # scaffold mod.json with item, engram, dino, tests
+bun tools/mod/mod.ts build <dir>                               # compile cooked .uasset + .mod in ~10 ms
+bun tools/mod/mod.ts test <dir-or-id> [--testmap modtest]      # upload delta, live-mount/reload, inspect/spawn/census/log check
+bun tools/mod/mod.ts watch <dir> [--testmap modtest]           # auto rebuild + retest on every save of mod.json (~2 s)
+bun tools/mod/mod.ts cook <dir>                                # script ARK Dev Kit cook for editor-only assets
+bun tools/mod/mod.ts inspect <file.uasset|file.mod>            # inspect binary package tables
+```
+
+### Warm test server (`modtest`) & optional GPU-free client check
+
+- Keep one warm test server running on the VPS:
+  ```
+  bun tools/vps.ts testmap up modtest --owner mod-suite --livemods /srv/ark/testmaps/modtest/libmodharness.so --wait
+  ```
+  `libmodharness.so` (`crates/modharness`) hot-reloads within 0.5 s via `libarkfix.so` (`ARKFIX_LIVEMODS`), runs on the game thread, mounts/reloads mods via `LoadGameMods`, loads classes via `StaticLoadClass`, spawns and destroys real actors via `UWorld::SpawnActor` / `UWorld::DestroyActor`, reads properties and `MyCharacterStatusComponent` stats by UE4 reflection, and runs live wild dino census scans.
+- For client-only checks (UI widgets, materials, client-side live mount), pass `--client-headless` to `tools/mod/test.ts`, which joins `testmap:modtest` through `tools/bench/run.ts --renderer headless` (0% GPU, 0 MB VRAM, `FNullDynamicRHI`). Never launch the client on this PC while a game is running.
