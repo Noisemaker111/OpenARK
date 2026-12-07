@@ -115,7 +115,6 @@ function loadOpen(): boolean {
 
 export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, current, keyOf, item, unit, saving, onApply, onDelete }: Props) {
   const [open, setOpenState] = useState(loadOpen);
-  const [expanded, setExpanded] = useState<string | null>(null);
   const setOpen = (v: boolean) => {
     setOpenState(v);
     try {
@@ -156,8 +155,8 @@ export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, curren
   const nowRates = ratesFrom(nowRaw);
 
   return (
-    <section className="rounded-lg border border-line bg-surface">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+    <section className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
         <button type="button" onClick={() => setOpen(!open)} className="inline-flex items-center gap-1.5 text-sm font-semibold text-fg" aria-expanded={open}>
           <ChevronDown className={`h-4 w-4 text-subtle transition-transform ${open ? "" : "-rotate-90"}`} />
           Presets & templates
@@ -174,12 +173,11 @@ export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, curren
       </div>
 
       {open && (
-        <div className="space-y-2 border-t border-line p-2 sm:p-3">
+        <div className="divide-y divide-line border-y border-line">
           {[...cards.filter((c) => c.covers.some((s) => applyTo.includes(s))), ...cards.filter((c) => !c.covers.some((s) => applyTo.includes(s)))].map((card) => {
             const targets = applyTo.filter((s) => card.covers.includes(s));
             const changes = changesOf(plan(card), current, item);
             const bySection = SECTIONS.map((s) => [s.label, changes.filter((c) => sectionOf(c.key) === s.id).length] as const).filter(([, n]) => n > 0);
-            const isOpen = expanded === card.id;
             // Gameplay results as they would be after Apply: the card's values in the picked sections, yours elsewhere.
             const after = ratesFrom((n) => (targets.includes(sectionOf(n)) ? cardRaw(card, n) ?? nowRaw(n) : nowRaw(n)));
             const summary = changes.length
@@ -190,7 +188,7 @@ export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, curren
             return (
               <div
                 key={card.id}
-                className={`grid min-w-0 gap-x-4 gap-y-2 rounded-md border bg-surface-2 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] lg:items-start ${targets.length ? "border-line" : "border-line/60 opacity-70"}`}
+                className={`grid min-w-0 gap-x-4 gap-y-2 px-1 py-3 transition-colors hover:bg-surface-2/60 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.4fr)_auto] lg:items-start ${targets.length ? "" : "opacity-60"}`}
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -209,61 +207,78 @@ export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, curren
                     )}
                   </div>
                   <div className="break-words text-xs text-subtle">{card.tag}</div>
+                  {changes.length > 0 && <div className="break-words text-[11px] text-muted">{summary}</div>}
                 </div>
 
-                {targets.length > 0 ? (
-                  <div className="flex flex-wrap gap-x-5 gap-y-2 lg:border-l lg:border-line lg:pl-4">
-                    {headlines.map(([label, name]) => {
-                      let head = label;
-                      let shown: string;
-                      let nowShown: string;
-                      let dir = 0;
-                      let what = "";
-                      const d = DERIVED[name];
-                      if (d) {
-                        const v = d.value(after);
-                        const now = d.value(nowRates);
-                        head = d.label?.(after) ?? label;
-                        shown = d.fmt(v);
-                        nowShown = d.fmt(now);
-                        dir = shown === nowShown ? 0 : Math.sign(v - now);
-                        what = `${d.what}. `;
-                      } else if (name === "wild") {
-                        const v = wild((n) => cardRaw(card, n));
-                        const now = wild(nowRaw);
-                        shown = v === null ? "–" : String(v);
-                        nowShown = String(now);
-                        dir = v === null || now === null ? 0 : Math.sign(v - now);
-                      } else {
-                        const k = keyOf(name);
-                        if (!k) return null;
-                        const raw = cardRaw(card, name);
-                        shown = raw === null ? "–" : fmtSetting(item(k), raw, unit);
-                        const now = nowRaw(name);
-                        nowShown = fmtSetting(item(k), now, unit);
-                        if (raw !== null && !sameValue(raw, now)) {
-                          const a = Number(raw);
-                          const b = Number(now);
-                          dir = Number.isFinite(a) && Number.isFinite(b) ? Math.sign(a - b) : /^true$/i.test(raw) ? 1 : -1;
-                        }
-                      }
-                      return (
-                        <div key={name} className="min-w-0" title={`${what}${dir ? `Now ${nowShown}` : "Same as now"}`}>
-                          <div className="text-[11px] text-subtle">{head}</div>
-                          <div className={`inline-flex items-center gap-0.5 font-mono text-xs ${dir ? "text-fg" : "text-muted"}`}>
-                            {shown}
-                            {dir > 0 && <ArrowUp className="h-3 w-3 text-subtle" />}
-                            {dir < 0 && <ArrowDown className="h-3 w-3 text-subtle" />}
-                          </div>
+                <div className="min-w-0 lg:border-l lg:border-line lg:pl-4">
+                  {targets.length > 0 ? (
+                    <>
+                      <div className="flex flex-wrap gap-x-5 gap-y-2">
+                        {headlines.map(([label, name]) => {
+                          let head = label;
+                          let shown: string;
+                          let nowShown: string;
+                          let dir = 0;
+                          let what = "";
+                          const d = DERIVED[name];
+                          if (d) {
+                            const v = d.value(after);
+                            const now = d.value(nowRates);
+                            head = d.label?.(after) ?? label;
+                            shown = d.fmt(v);
+                            nowShown = d.fmt(now);
+                            dir = shown === nowShown ? 0 : Math.sign(v - now);
+                            what = `${d.what}. `;
+                          } else if (name === "wild") {
+                            const v = wild((n) => cardRaw(card, n));
+                            const now = wild(nowRaw);
+                            shown = v === null ? "–" : String(v);
+                            nowShown = String(now);
+                            dir = v === null || now === null ? 0 : Math.sign(v - now);
+                          } else {
+                            const k = keyOf(name);
+                            if (!k) return null;
+                            const raw = cardRaw(card, name);
+                            shown = raw === null ? "–" : fmtSetting(item(k), raw, unit);
+                            const now = nowRaw(name);
+                            nowShown = fmtSetting(item(k), now, unit);
+                            if (raw !== null && !sameValue(raw, now)) {
+                              const a = Number(raw);
+                              const b = Number(now);
+                              dir = Number.isFinite(a) && Number.isFinite(b) ? Math.sign(a - b) : /^true$/i.test(raw) ? 1 : -1;
+                            }
+                          }
+                          return (
+                            <div key={name} className="min-w-0" title={`${what}${dir ? `Now ${nowShown}` : "Same as now"}`}>
+                              <div className="text-[11px] text-subtle">{head}</div>
+                              <div className={`inline-flex items-center gap-0.5 font-mono text-xs ${dir ? "text-fg" : "text-muted"}`}>
+                                {shown}
+                                {dir > 0 && <ArrowUp className="h-3 w-3 text-subtle" />}
+                                {dir < 0 && <ArrowDown className="h-3 w-3 text-subtle" />}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {changes.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-line/60 pt-2">
+                          {changes.map((c) => (
+                            <span key={c.key} className="inline-flex flex-wrap items-baseline gap-x-1 text-[11px]">
+                              <span className="text-subtle">{c.label}</span>
+                              <span className="font-mono text-muted">{fmtSetting(item(c.key), c.from, unit)}</span>
+                              <span className="text-subtle">→</span>
+                              <span className="font-mono text-fg">{fmtSetting(item(c.key), c.to, unit)}</span>
+                            </span>
+                          ))}
                         </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="text-xs text-subtle lg:border-l lg:border-line lg:pl-4">Nothing for the picked sections</div>
-                )}
+                      )}
+                    </>
+                  ) : (
+                    <div className="text-xs text-subtle">Nothing for the picked sections</div>
+                  )}
+                </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {card.templateId && (
                     <Button variant="ghost" size="icon" title="Delete template" aria-label={`Delete ${card.name}`} onClick={() => onDelete(card)}>
                       <Trash2 className="h-3.5 w-3.5" />
@@ -278,39 +293,7 @@ export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, curren
                   >
                     {changes.length === 0 ? (targets.length ? "Matches" : "—") : targets.length === SECTION_IDS.length ? "Apply" : `Apply ${sectionsLabel(targets)}`}
                   </Button>
-                  {changes.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setExpanded(isOpen ? null : card.id)}
-                      aria-expanded={isOpen}
-                      aria-label={`${summary} for ${card.name}`}
-                      className="inline-flex max-w-full items-center gap-1 text-left text-xs text-muted hover:text-fg"
-                    >
-                      <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${isOpen ? "" : "-rotate-90"}`} />
-                      <span className="break-words">{summary}</span>
-                    </button>
-                  )}
                 </div>
-
-                {isOpen && (
-                  <div className="min-w-0 lg:col-span-3">
-                    <div className="divide-y divide-line/60 rounded border border-line bg-bg">
-                      {changes.map((c) => {
-                        const it = item(c.key);
-                        return (
-                          <div key={c.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-1.5 text-xs">
-                            <span className="min-w-0 break-words text-fg-2">{c.label}</span>
-                            <span className="shrink-0 font-mono">
-                              <span className="text-subtle">{fmtSetting(it, c.from, unit)}</span>
-                              <span className="text-subtle"> → </span>
-                              <span className="text-fg">{fmtSetting(it, c.to, unit)}</span>
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
               </div>
             );
           })}
