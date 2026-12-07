@@ -108,13 +108,13 @@ pub const GAME_FIELDS: [(&str, &str); 19] = [
     ("UGameViewportClient", "ViewportConsole"),
     ("USceneComponent", "ComponentToWorld"),
     ("APlayerState", "PlayerName"),
-    // Waypoints and pings (marks.rs): drawing on the HUD and adding to the in-game map.
+    // Pings (pings.rs): drawing on the HUD, and not pinging while riding or in a menu.
     ("AHUD", "Canvas"),
     ("AHUD", "PlayerOwner"),
     ("AShooterHUD", "NormalFont"),
     ("UCanvas", "DrawColor"),
-    ("AShooterPlayerController", "PrimalLocalProfile"),
-    ("UPrimalLocalProfile", "MapMarkers"),
+    ("APlayerController", "bShowMouseCursor"),
+    ("AShooterCharacter", "bIsRiding"),
 ];
 
 /// Vtable slots of the game classes the benchmark calls, named `Class_member`, and the
@@ -133,6 +133,10 @@ pub fn generate_game(t: &Types) -> Result<String, String> {
         let c = t.def(class).ok_or_else(|| format!("class {class} not in PDB"))?;
         let f = t.fields(c).into_iter().find(|f| f.name == name).ok_or_else(|| format!("no field {class}::{name}"))?;
         writeln!(o, "    pub const {class}_{name}: usize = {};", f.offset).unwrap();
+        // A bitfield also gets its mask within the 32-bit word at that offset.
+        if let Some(TypeData::Bitfield(b)) = t.get(f.ty) {
+            writeln!(o, "    pub const {class}_{name}_MASK: u32 = {:#x};", ((1u64 << b.length) - 1) << b.position).unwrap();
+        }
     }
     o += "}\n";
     Ok(o)

@@ -23,13 +23,14 @@ Measured on the VPS unless marked. "Loop" = save a change to seeing it work.
 | --- | --- | --- | --- | --- | --- |
 | Stack sizes, weights, item stats, engram costs/levels, spawn tables | A | minutes | **0.5 s** (`mod.ts watch`) | Anything a class default or PrimalGameData field says | Nothing left to cut: ~200 ms of it is the engine's own `LoadGameMods` |
 | Rates, auto engrams, taming/breeding/XP multipliers, spoil, decay | C (`live_settings.rs`, panel) | minutes | seconds, live on the map | Every value the server keeps in its settings objects | — |
-| Shared waypoints and pings (built; below) | C + D | ~1.5 h (mostly finding the game's functions) | server **2.9 s** build + hot reload, selftest 89 ms; client 18 s VPS build + game restart | Text markers on screen at any distance, waypoints in the game's own map markers, chat commands for players without the DLL | Client half reloads only with the game; no custom icon art without route B |
+| Map, minimap, waypoints, tribe tracking | **Workshop mod**: Better Map (ReworkedMinimap, 2863707757) | already made | install via the panel | Everything it lists | Check the Workshop before building any feature here |
+| Middle-mouse pings (built; below) | C + D | ~1.5 h (mostly finding the game's functions) | server **2.9 s** build + hot reload; client 18 s VPS build + game restart | A label with distance on every DLL player's screen at any range | Client half reloads only with the game; no icon art without route B |
 | Gameplay rules: what happens when a player fires, tames, crafts, builds, chats | C (wrap the RPC's exec thunk, `rpc.rs`) | ~1 h per rule | **2.9 s** hot reload | Any server decision: refuse, change, add, reply | Was a map restart (~58 s boot, no dinos) when each hook lived in arkfix; RPC wraps in livemods removed that |
 | Gameplay rules inside non-RPC functions (damage, decay, AI ticks) | C via arkfix taps (`taps.rs`) | ~1 h | **~58 s** (map restart: arkfix isn't hot-reloaded) | Same as above, any function | arkfix patches machine code at load; addresses from `pdbscan server linux` |
 | Server-run events, bosses, waves, loot drops | C (`SpawnActor` of existing classes, chat/HUD messages) | hours | 2.9 s | Any existing creature, item or structure, placed, scaled, recoloured, with stats set | New creatures/looks need B |
 | Creature variants (stats, size, colours, behaviour flags) | C at spawn (`spawns.rs`) or A (`Remap_NPC` data) | hours | 0.5–3 s | Existing meshes and animations only | A new actor subclass needs a `SimpleConstructionScript` only the editor writes (proven: without it `SpawnActor` crashes) |
-| HUD/UI additions (text, lines, boxes, existing textures) | D (`UCanvas` calls after `AShooterHUD::DrawHUD`, `marks.rs`) | hours | 18 s build + game restart | Anything `UCanvas` draws; menus and clickable widgets would need input handling we haven't built | DLL reload means a game restart; drawing fed from the server (C) changes in 3 s |
-| Minimap, fog of war, tame/death trackers, "where is my friend" | C + D (same pieces as waypoints) | ~hours each, not built | as waypoints | Server knows every position; the DLL draws them | Same as waypoints |
+| HUD/UI additions (text, lines, boxes, existing textures) | D (`UCanvas` calls after `AShooterHUD::DrawHUD`, `pings.rs`) | hours | 18 s build + game restart | Anything `UCanvas` draws; menus and clickable widgets would need input handling we haven't built | DLL reload means a game restart; drawing fed from the server (C) changes in 3 s |
+| Tame/death trackers, anything a map mod doesn't cover | C + D (same pieces as pings) | ~hours each, not built | as pings | Server knows every position; the DLL draws them | Same as pings |
 | Visual effects, post-processing, colour grading | D (we own the shader translator, `crates/dxbc`) | days, not built | 18 s + game restart | Any screen-space effect | No new materials without B |
 | New items, weapons, structures with their own look | B | days | Dev Kit cook (unmeasured) | Anything | The Dev Kit is ~500 GB ([ARK wiki, Modding](https://ark.wiki.gg/wiki/Modding)): doesn't fit the VPS (140 GB free) and can't run on the PC while it's being played on |
 | Map edits (terrain, caves) and whole new maps | B (POIs from existing structures/props: C) | weeks | Dev Kit cook (unmeasured) | Anything | As above, plus landscape authoring is hand work |
@@ -38,29 +39,22 @@ Not measured: a Dev Kit cook. Nothing in this repo can run one (size above); the
 numbers found are the ~500 GB install and, from a Dev Kit automation project's readme, 1–2 minutes
 to open one creature Blueprint the first time ([DevKitApi](https://lobehub.com/mcp/opall11-devkitapi)).
 
-## Waypoints and pings (C + D)
+## Middle-mouse pings (C + D)
 
-Chat commands work for every player, DLL or not (`crates/livemods/src/marks.rs`):
+Waypoints, the map and the minimap are the Workshop map mod's (Better Map, ReworkedMinimap
+2863707757: double-tap M); we don't build those. Ours is only the ping:
 
-- `/wp <name>`: a waypoint where you stand (same name again moves it); `/wp del <name>` or `/unwp <name>` removes it
-- `/wps`: lists them in chat with map coordinates
-- `/ping [label]`: a ping where you stand, gone after 30 s
+- With the DLL (`crates/ark-render/src/pings.rs`), a middle mouse press asks the game's own ping
+  trace (`AShooterPlayerController::DoPingTrace`) where the player looks and sends it to the server.
+- The server (`crates/livemods/src/pings.rs`) gives it an id and sends it to every DLL player, who
+  sees "<name> pinged  <distance> m" in orange at that spot for 30 s; a new ping from the same player
+  replaces the old one, and a player who joins gets the pings still showing.
+- Middle mouse is also the game's `FireAbilityC` (a ridden creature's third attack), `ToggleRtsMode`
+  and `SpectatorResetBaseSpeed` (DefaultInput.ini). The DLL only reads the key, never takes it, and
+  doesn't ping while riding, while the pawn isn't a survivor, or while the cursor shows (any menu,
+  including the map mod's overlay).
 
-With the DLL (`crates/ark-render/src/marks.rs`): **middle mouse** pings where you look (the game's own
-ping trace, `AShooterPlayerController::DoPingTrace`); every mark is drawn on screen with its distance,
-waypoints cyan, pings orange; waypoints are added to the game's own map markers (named `* <name>`,
-through `UPrimalLocalProfile::AddMapMarker`) and removed when the server removes them.
-
-The server keeps waypoints in `<map>/marks.tsv` (they survive restarts) and sends every DLL player
-`mark`/`unmark` messages, and the whole list when they join. Chat commands are caught in front of
-`ShooterPlayerController::ServerSendChatMessage`, so they never show in chat. Map coordinates come
-from the world settings (`(Y - LatitudeOrigin) / LatitudeScale`); maps that don't set them (The
-Island) use the game's built-in -400000 / 8000, read from ShooterGame.exe.
-
-Proof on a testmap: `touch <state>/marks.selftest`; `marks.selftest.res` shows the chat hook catching
-a `/wp` sent through the engine's own call, the coordinates (the world origin is 50, 50 on The
-Island), and a waypoint surviving a reload from disk. Not yet proven in game: the client half
-(drawing, map markers, middle-mouse ping). It waits on a client joining from off the PC.
+Not yet proven in game: it waits on a client joining from off the PC.
 
 ## Measured loop speed (before vs after)
 

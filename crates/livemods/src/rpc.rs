@@ -14,10 +14,6 @@ const STRUCT_CHILDREN: usize = 0x38;
 const FIELD_NEXT: usize = 0x28;
 /// `UFunction::Func`: a GCC pointer-to-member (address, this-adjust).
 const FUNCTION_FUNC: usize = 0xa8;
-/// `FFrame::Node` and `FFrame::Locals` (the same on Linux as in the PDB: FOutputDevice is
-/// a vtable pointer and two bools).
-const FRAME_NODE: usize = 0x10;
-const FRAME_LOCALS: usize = 0x28;
 /// The Linux server is not position independent; its code sits below this.
 const EXE_END: usize = 0x0600_0000;
 
@@ -87,8 +83,7 @@ fn native_orig(key: &str, current: usize) -> Option<usize> {
 pub enum Wrapped {
     /// The class isn't loaded yet; try again later.
     NoClass,
-    /// Hooked: the `UFunction*` (what `FFrame::Node` holds when it runs).
-    Ok(usize),
+    Ok,
     Failed(String),
 }
 
@@ -112,19 +107,11 @@ pub fn wrap(class: &str, func: &str, env_key: &str, wrapper: Thunk, orig: &Atomi
     };
     orig.store(o, Ordering::Relaxed);
     unsafe { *slot = wrapper as usize };
-    Wrapped::Ok(f)
+    Wrapped::Ok
 }
 
 /// Runs the engine's thunk recorded in `orig`.
 pub fn call_orig(orig: &AtomicUsize, this: usize, stack: usize, result: usize) {
     let f: Thunk = unsafe { std::mem::transmute(orig.load(Ordering::Relaxed)) };
     f(this, stack, result)
-}
-
-/// The call's parameter block, when `stack` is a frame running `function`.
-pub fn locals(stack: usize, function: usize) -> Option<usize> {
-    if stack == 0 || unsafe { *((stack + FRAME_NODE) as *const usize) } != function {
-        return None;
-    }
-    Some(unsafe { *((stack + FRAME_LOCALS) as *const usize) }).filter(|&l| l != 0)
 }
