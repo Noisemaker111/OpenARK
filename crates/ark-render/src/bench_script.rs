@@ -23,6 +23,15 @@
 //!                        client, sent over the server's own RCON on the dedicated server
 //! look -10 90            camera pitch and yaw in degrees (client)
 //! where                  log the player's position and view, to copy into a script (client)
+//! use-slot 0             use hotbar slot 0..9, as pressing 1..0 does: equips a weapon (client)
+//! equip Bow              use the first inventory item whose name holds `Bow`, as double-clicking
+//!                        it does, until the weapon in hand is named for it too; `equip Fists`
+//!                        puts away whatever is in hand (client)
+//! attack 20 60 [1.0] [Trike]
+//!                        20 times: stand 60 cm from the nearest wild creature's capsule (named
+//!                        with `Trike`, if given), face it, fire once (a melee swing or a shot;
+//!                        fire held 1.0 s, default 0.15, so a bow is drawn), then read its health as the
+//!                        server replicated it; logs how many attacks the server applied (client)
 //! viewers 20             keep the world awake around 20 fake players, spread over the
 //!                        places wild creatures are, every tick (0 stops them)
 //! measure base-500 60    record 60 s under this name; same as `begin`, `wait`, `end`
@@ -50,6 +59,9 @@ pub enum Step {
     Cmd(String),
     Look { pitch: f32, yaw: f32 },
     Where,
+    UseSlot(u8),
+    Equip(String),
+    Attack { count: u32, range_cm: f32, hold_s: f32, target: String },
     Viewers(u32),
     Begin(String),
     End,
@@ -61,7 +73,7 @@ impl Step {
     pub fn needs_local_player(&self) -> bool {
         matches!(
             self,
-            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where
+            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::UseSlot(_) | Step::Equip(_) | Step::Attack { .. }
         )
     }
 }
@@ -111,6 +123,22 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 steps.push(Step::Look { pitch: num(p)? as f32, yaw: num(y)? as f32 });
             }
             "where" => steps.push(Step::Where),
+            "use-slot" => match rest.parse::<u8>() {
+                Ok(i) if i < 10 => steps.push(Step::UseSlot(i)),
+                _ => return Err(err("use-slot takes a hotbar slot 0..9")),
+            },
+            "equip" if !rest.is_empty() => steps.push(Step::Equip(rest.to_string())),
+            "attack" => {
+                let v: Vec<&str> = rest.split_whitespace().collect();
+                let (n, range, hold, target) = match v[..] {
+                    [n, range] => (n, range, "0.15", ""),
+                    [n, range, hold] => (n, range, hold, ""),
+                    [n, range, hold, target] => (n, range, hold, target),
+                    _ => return Err(err("attack takes a count, a range in cm, and optionally seconds to hold fire and a target name")),
+                };
+                let count = n.parse::<u32>().map_err(|_| err("attack count must be a whole number"))?;
+                steps.push(Step::Attack { count, range_cm: num(range)? as f32, hold_s: num(hold)? as f32, target: target.to_string() });
+            }
             "viewers" => steps.push(Step::Viewers(rest.parse().map_err(|_| err("viewers takes a count"))?)),
             "measure" => {
                 let (name, secs) = rest.rsplit_once(char::is_whitespace).ok_or_else(|| err("measure takes a name and seconds"))?;

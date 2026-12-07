@@ -117,7 +117,7 @@ drivers, so no X server) in a `systemd-run --user` job with 5 GB of RAM and no s
 peaks at 3.4 GB in a modded The Island), so a runaway client is killed instead of pushing
 the live maps into swap. Up to 4 clients run at once, one per testmap, each in its own slot
 (`/srv/ark/winclient/slots/<n>`: its own Wine prefix and game folder). The script is joined to the testmap (`join` and `cmd EnableCheats` are put
-before it), the steps print as they happen, and the results come back to
+before it, and its `{admin-password}` is filled in), the steps print as they happen, and the results come back to
 `target/bench/<time>-<script>/offpc/`. A run that goes 90 s without an event is a hang.
 
 What makes it work without a second copy of the game:
@@ -156,6 +156,8 @@ Its timings are Wine's on a shared 12-core VPS, not the PC's (a modded The Islan
 | `server-idle` | An empty dedicated server for 120 s. |
 | `server-save` | A world save on the dedicated server, sent over RCON. |
 | `server-list` | The in-game server list (Join ARK) from the main menu: time until our server is listed (`ours_listed`, `server_found` milestones), then, 10 s later, scrolling to 400 rows (`browser_scrolled`; `list_paused`/`list_more` log lines say when Steam was asked), and its game-thread cost (`browser_stream` lines in the log). Run with `--menu --while-gaming --udp-probe`. |
+| `attack-melee`, `attack-bow` | Hit registration on a server: 20 punches (or bow shots from 6 m) at a wild level-30 Triceratops held still by `LeaveMeAlone`, and how many the server applied. Join a test map with `--connect`, `--query-port` and `--admin-password` (the script's `{admin-password}`); the result line is `result name=attack attempts= applied= damage=`. |
+| `attack-wild` | The same 20 punches at whatever wild creature the map itself spawned or loaded from its save, nearest first: run it on a testmap made `--from-save` a live map. |
 
 Format (parsed by `crates/ark-render/src/bench_script.rs`; `benchcheck` parses every
 script offline):
@@ -169,6 +171,9 @@ script offline):
 | `wait <s>` | Real seconds. |
 | `cmd <command>` | A console command: typed by the local player on the client, sent over the server's own RCON as admin on the server. Every cheat and admin command works. |
 | `look <pitch> <yaw>`, `where` | Set the camera; log position and view. Client only. |
+| `use-slot <0-9>` | Press hotbar key 1..0 (`AShooterPlayerController::OnUseItemSlot<N>`): equips what is there. Client only. |
+| `equip <name>` | Use the newest inventory item whose name contains `name` (`ServerRequestInventoryUseItem`) until the held weapon matches; `equip Fists` puts the held weapon away. Client only. |
+| `attack <n> <range cm> [hold s] [name]` | `n` rounds: `cheat SetPlayerPos` next to the nearest living wild creature whose name contains `name` (range from its capsule), face it, hold fire for `hold s` (default 0.15; a bow needs ~1), read its health as replicated 1.6 s later. Each round is an `attack_round` event with how far the target was at the press and how far it moved by the read (a punch reaches about 1.1 m from the player's centre); the step ends with `attack_result` and a `result name=attack` line. Fails if the teleport never lands (cheats off). Client only. |
 | `measure <name> <s>` | Record for that long. Same as `begin <name>`, `wait <s>`, `end`. |
 | `begin <name>` ... `end` | Record everything between, so commands can run inside a recording. |
 | `quit` | Close the game or server. |

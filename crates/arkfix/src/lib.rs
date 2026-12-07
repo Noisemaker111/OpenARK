@@ -22,7 +22,8 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize
 pub static arkfix_enabled: AtomicBool = AtomicBool::new(true);
 
 /// Per-fix bitmask (`mask <hex>` in the bench control file) so each fix can be measured
-/// in isolation on the same running map without restarting.
+/// in isolation on the same running map without restarting; `ARKFIX_MASK=<hex>` sets it
+/// at start (a testmap A/B without the bench helper preloaded).
 #[unsafe(no_mangle)]
 pub static arkfix_mask: AtomicU64 = AtomicU64::new(u64::MAX);
 
@@ -3491,6 +3492,10 @@ fn is_server() -> bool {
 extern "C" fn install() {
     if !is_server() {
         return;
+    }
+    if let Some(m) = std::env::var("ARKFIX_MASK").ok().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
+        arkfix_mask.store(m, Ordering::Relaxed);
+        eprintln!("arkfix: ARKFIX_MASK={m:x}");
     }
     handover::init();
     for f in fixes() {

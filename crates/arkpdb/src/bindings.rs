@@ -94,7 +94,7 @@ pub const GAME_VIRTUALS: [(&str, &str); 3] =
 
 /// Client fields the DLL reads in normal play, emitted as byte offsets so nothing parses
 /// the PDB's type stream on the game thread (that cost 0.7 s at the menu).
-pub const GAME_FIELDS: [(&str, &str); 19] = [
+pub const GAME_FIELDS: [(&str, &str); 33] = [
     ("AController", "Pawn"),
     ("AController", "ControlRotation"),
     ("AActor", "RootComponent"),
@@ -115,6 +115,21 @@ pub const GAME_FIELDS: [(&str, &str); 19] = [
     ("UCanvas", "DrawColor"),
     ("APlayerController", "bShowMouseCursor"),
     ("AShooterCharacter", "bIsRiding"),
+    // The bench's `attack` step: a creature's team, size and health as replicated.
+    ("AActor", "TargetingTeam"),
+    ("USceneComponent", "RelativeScale3D"),
+    ("ACharacter", "CapsuleComponent"),
+    ("UCapsuleComponent", "CapsuleRadius"),
+    ("UCapsuleComponent", "CapsuleHalfHeight"),
+    ("APrimalCharacter", "MyCharacterStatusComponent"),
+    ("APrimalCharacter", "ReplicatedCurrentHealth"),
+    ("UPrimalCharacterStatusComponent", "ReplicatedCurrentStatusValues"),
+    ("AShooterCharacter", "CurrentWeapon"),
+    ("AShooterWeapon", "CurrentAmmoInClip"),
+    ("APrimalCharacter", "MyInventoryComponent"),
+    ("UPrimalInventoryComponent", "InventoryItems"),
+    ("UPrimalItem", "ItemID"),
+    ("AShooterWeapon", "AssociatedPrimalItem"),
 ];
 
 /// Vtable slots of the game classes the benchmark calls, named `Class_member`, and the

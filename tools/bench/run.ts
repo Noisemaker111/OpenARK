@@ -10,6 +10,8 @@
  *   bun tools/bench/run.ts server-idle --server                 dedicated server, nobody connected
  *   bun tools/bench/run.ts join-only --renderer d3d11 --connect "host:7777?Password=x" --query-port 27015
  *                                                               joins a running server (the VPS) from the main menu
+ *   bun tools/bench/run.ts attack-melee --renderer headless --while-gaming --connect "host:7827?Password=x" --query-port 27045 --admin-password y
+ *                                                               joins a test map; the script's {admin-password} is that value
  *   bun tools/bench/run.ts --cleanup                            closes games a killed run left open, takes the DLL out
  *   options: --map TheIsland  --extra "<switches>"  --no-build  --force  --quiet-after <s>
  *            --while-gaming: runs next to the owner's game, hidden (-arkhidden: no window, never takes focus)
@@ -48,7 +50,7 @@ const opt = (n: string, d = "") => {
   const i = args.indexOf(`--${n}`);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
-const VALUED = ["--rejoin-after", "--crash-at", "--renderer", "--connect", "--query-port", "--map", "--extra", "--quiet-after", "--dll"];
+const VALUED = ["--rejoin-after", "--crash-at", "--renderer", "--connect", "--query-port", "--admin-password", "--map", "--extra", "--quiet-after", "--dll"];
 const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--udp-probe", "--crash-rejoin", "--wait", "--no-build", "--force", "--cleanup"];
 if (flag("help") || args.includes("-h")) {
   // The usage is this file's own header comment.
@@ -70,6 +72,7 @@ const menuOnly = flag("menu");
 const whileGaming = flag("while-gaming");
 const connect = opt("connect");
 const queryPort = opt("query-port", "27015");
+const adminPassword = opt("admin-password");
 const map = opt("map", "TheIsland");
 const extra = opt("extra");
 const quietAfter = Number(opt("quiet-after", "60"));
@@ -348,7 +351,10 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     const quiet = whileGaming ? ["-arkhidden", ...(mode.includes("-windowed") ? [] : ["-windowed", "-ResX=640", "-ResY=360"])] : [];
     launch = [...target, "-arkbench", "-nosplash", "-NoBattlEye", ...mode, ...quiet, ...extra.split(/\s+/).filter(Boolean)];
   }
-  writeFileSync(join(bin, "ark-bench.txt"), script);
+  // `{admin-password}` in a script is the server's, given with --admin-password, so it
+  // stays out of the script file.
+  if (script.includes("{admin-password}") && !adminPassword) die("this script needs --admin-password");
+  writeFileSync(join(bin, "ark-bench.txt"), script.replaceAll("{admin-password}", adminPassword));
 
   console.log(`[${r}] ${exe} ${redact(launch.join(" "))}${connect ? `  (joins ${redact(connect)} from the main menu)` : ""}`);
   const started = Date.now();
