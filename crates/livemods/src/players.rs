@@ -48,13 +48,18 @@ pub fn client_travel(p: Player, url: &str) -> bool {
 }
 
 fn call_exec(p: Player, cmd: &str) -> bool {
+    call_on(p.pc, cmd)
+}
+
+/// Runs `cmd` ("Function arg arg") as a call on `obj`; a client RPC goes to its owner.
+pub fn call_on(obj: usize, cmd: &str) -> bool {
     if unsafe { std::slice::from_raw_parts(CALL_BY_NAME as *const u8, CALL_BY_NAME_PROLOGUE.len()) } != CALL_BY_NAME_PROLOGUE {
         return false;
     }
     let call: extern "C" fn(usize, *const u32, usize, usize, bool) -> bool = unsafe { std::mem::transmute(CALL_BY_NAME) };
     let wide: Vec<u32> = cmd.chars().map(|c| c as u32).chain([0]).collect();
     let gwarn = unsafe { *(GWARN_PTR as *const usize) };
-    call(p.pc, wide.as_ptr(), gwarn, 0, true)
+    call(obj, wide.as_ptr(), gwarn, 0, true)
 }
 
 /// The text of an `FString` the game passed in (4-byte characters on Linux).
