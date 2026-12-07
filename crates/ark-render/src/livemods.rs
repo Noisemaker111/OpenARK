@@ -65,6 +65,27 @@ pub fn downloading() -> bool {
     DOWNLOAD.lock().map_or(false, |d| d.is_some())
 }
 
+/// Raises the joined server connection's send rate ceiling on the client side (stock
+/// `BaseEngine.ini` caps `ConfiguredInternetSpeed` and `CurrentNetSpeed` at 15,000 B/s),
+/// so client movement and weapon RPCs (`ServerMove`, `ServerFireProjectile`) never throttle.
+fn raise_client_netspeed(pc: usize) {
+    use crate::game::field::{
+        APlayerController_NetConnection, UPlayer_ConfiguredInternetSpeed, UPlayer_ConfiguredLanSpeed,
+        UPlayer_CurrentNetSpeed,
+    };
+    const WANT_SPEED: i32 = 1_000_000;
+    let conn = unsafe { *((pc + APlayerController_NetConnection) as *const usize) };
+    if conn < 0x10000 {
+        return;
+    }
+    for off in [UPlayer_CurrentNetSpeed, UPlayer_ConfiguredInternetSpeed, UPlayer_ConfiguredLanSpeed] {
+        let slot = (conn + off) as *mut i32;
+        if unsafe { *slot } < WANT_SPEED {
+            unsafe { *slot = WANT_SPEED };
+        }
+    }
+}
+
 /// Puts our function in `ClientRunLocalConsoleCommand_Implementation`'s vtable slot.
 pub fn install() {
     let at = move |n: &str| crate::symbols().and_then(|s| s.rva(n)).map(|r| crate::exe_base() + r as usize);
@@ -214,6 +235,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         }
     }
     if *SPEAKS.lock().unwrap() == cur_pc {
+        raise_client_netspeed(cur_pc);
         crate::pings::tick(cur_pc as *mut c_void, |t| answer(cur_pc, t));
         crate::hitreg::tick(|t| answer(cur_pc, t));
     }

@@ -12,6 +12,7 @@
 
 pub mod hitreg;
 pub mod live_settings;
+pub mod netrate;
 pub mod payload_ver;
 pub mod pings;
 pub mod plan;
@@ -207,6 +208,7 @@ mod tick {
         crate::census::tick(&st.dir, ch);
         crate::weapons::tick(&st.dir, ch);
         crate::hitreg::tick(&st.dir);
+        crate::netrate::tick(&st.dir, gm, ch);
         crate::sampler::tick(&st.dir, ch);
         crate::live_settings::tick(&st.dir, gm, ch);
         crate::spawns::tick(&st.dir, ch);

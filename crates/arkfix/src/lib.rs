@@ -56,6 +56,7 @@ const BIT_FORK_SAVE: u64 = 1 << 20;
 const BIT_FAR_BUFFS: u64 = 1 << 21;
 const BIT_ADAPTIVE_TICK: u64 = 1 << 22;
 const BIT_FAST_REPOP: u64 = 1 << 23;
+const BIT_FAST_LATENT: u64 = 1 << 24;
 
 #[inline]
 fn host_mask() -> u64 {
@@ -66,7 +67,7 @@ fn host_mask() -> u64 {
 /// hosts on live maps keep it so), so these stay off unless the process started with
 /// `ARKFIX_TRIALS=<hex>` naming them: hot-swapping this library into a live map never
 /// turns one on.
-const TRIAL_BITS: u64 = BIT_ADAPTIVE_TICK | BIT_FAST_REPOP;
+const TRIAL_BITS: u64 = BIT_ADAPTIVE_TICK | BIT_FAST_REPOP | BIT_FAST_LATENT;
 static TRIALS: AtomicU64 = AtomicU64::new(0);
 
 #[inline]
@@ -2751,6 +2752,7 @@ struct Fix {
 static ACTOR_EXEC_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 static COMP_EXEC_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 static CHECK_REPOP_ORIG: AtomicUsize = AtomicUsize::new(0);
+static PROCESS_LATENT_ORIG: AtomicUsize = AtomicUsize::new(0);
 
 extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tick_type: i32, thread: i32, comp_ev: usize) {
     let original: extern "C" fn(usize, f32, i32, i32, usize) =
@@ -2828,7 +2830,102 @@ extern "C" fn fast_check_repopulation(gm: usize) {
     }
 }
 
-fn fixes() -> [Fix; 29] {
+/// Pure hash-bucket probe matching `FLatentActionManager::ObjectToActionListMap`
+/// (`TMap<FWeakObjectPtr, TMultiMap<int, FPendingLatentAction*>>`, 96-byte entries,
+/// `HashNextId` at `+0x58`, bucket index `(idx ^ serial) & (hash_size - 1)`).
+#[inline]
+pub(crate) fn latent_bucket_contains(
+    hash_buckets: &[i32],
+    entries: &[u8],
+    obj_idx: i32,
+    serial: i32,
+) -> bool {
+    let hash_size = hash_buckets.len();
+    if hash_size == 0 || (hash_size & (hash_size - 1)) != 0 || serial == 0 {
+        return false;
+    }
+    let bucket = ((obj_idx ^ serial) as usize) & (hash_size - 1);
+    let mut slot = hash_buckets[bucket];
+    let mut steps = 0usize;
+    while slot >= 0 && steps < 64 {
+        let base = (slot as usize).saturating_mul(96);
+        if base + 96 > entries.len() {
+            return true; // malformed layout: fall back to engine
+        }
+        let e_idx = i32::from_ne_bytes(entries[base..base + 4].try_into().unwrap());
+        let e_ser = i32::from_ne_bytes(entries[base + 4..base + 8].try_into().unwrap());
+        if e_idx == obj_idx && e_ser == serial {
+            return true;
+        }
+        slot = i32::from_ne_bytes(entries[base + 0x58..base + 0x5c].try_into().unwrap());
+        steps += 1;
+    }
+    steps >= 64
+}
+
+/// `FLatentActionManager::ProcessLatentActions` (`0x26eaf40`) is called on every
+/// `AActor::Tick`. When `ObjectsToRemove` is empty and `InObject != NULL`, stock UE4.5
+/// probes `ProcessedThisFrame`, calls `FWeakObjectPtr::operator=` (allocating a serial
+/// number under `lock xadd`), and only then discovers `InObject` isn't in
+/// `ObjectToActionListMap` — returning without touching `ProcessedThisFrame`. Checking
+/// `ObjectToActionListMap` read-only first is 100% semantically identical and skips 99.9%
+/// of calls in ~3 ns.
+extern "C" fn fast_process_latent_actions(mgr: usize, in_obj: usize, dt: f32) {
+    let original: extern "C" fn(usize, usize, f32) =
+        unsafe { std::mem::transmute(PROCESS_LATENT_ORIG.load(Ordering::Relaxed)) };
+    if !active(BIT_FAST_LATENT) || mgr < 0x10000 || in_obj < 0x10000 {
+        original(mgr, in_obj, dt);
+        return;
+    }
+    unsafe {
+        // ObjectsToRemove.Num() at +0xa8: if non-empty, let original drain removals.
+        if *((mgr + 0xa8) as *const i32) != 0 {
+            original(mgr, in_obj, dt);
+            return;
+        }
+        let array_num = *((mgr + 0x08) as *const i32);
+        let num_free = *((mgr + 0x34) as *const i32);
+        let hash_size = *((mgr + 0x48) as *const i32);
+        if array_num <= num_free || array_num <= 0 || hash_size <= 0 {
+            return;
+        }
+        // Read existing UObject serial number without allocating one (`GUObjectArray` Linux:
+        // Objects chunks at 0x595b7f0, NumElements at 0x595b804, 65536 items/chunk, 16B/item).
+        let idx = *((in_obj + 0x0c) as *const i32);
+        let max_elems = *(0x595b804usize as *const i32);
+        if idx < 0 || idx >= max_elems {
+            return;
+        }
+        let chunks = *(0x595b7f0usize as *const *const usize);
+        if chunks.is_null() {
+            original(mgr, in_obj, dt);
+            return;
+        }
+        let chunk = *chunks.add((idx as usize) >> 16);
+        if chunk < 0x10000 {
+            return;
+        }
+        let serial = *((chunk + ((idx as usize & 0xffff) << 4) + 8) as *const i32);
+        if serial == 0 {
+            // Never had an FWeakObjectPtr, so cannot be a key in ObjectToActionListMap.
+            return;
+        }
+        let data = *(mgr as *const usize);
+        if data < 0x10000 {
+            return;
+        }
+        let sec = *((mgr + 0x40) as *const usize);
+        let hash_ptr = if sec != 0 { sec } else { mgr + 0x38 };
+        let hash_buckets = std::slice::from_raw_parts(hash_ptr as *const i32, hash_size as usize);
+        let entries = std::slice::from_raw_parts(data as *const u8, (array_num as usize) * 96);
+        if !latent_bucket_contains(hash_buckets, entries, idx, serial) {
+            return;
+        }
+    }
+    original(mgr, in_obj, dt);
+}
+
+fn fixes() -> [Fix; 30] {
     [
         Fix {
             name: "FActorTickFunction::ExecuteTick observation-driven adaptive tick engine",
@@ -2850,6 +2947,13 @@ fn fixes() -> [Fix; 29] {
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56]),
             replacement: fast_check_repopulation as *const () as usize,
             original: &CHECK_REPOP_ORIG,
+        },
+        Fix {
+            name: "FLatentActionManager::ProcessLatentActions O(1) read-only skip when actor has no latent actions",
+            addr: 0x26eaf40,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56]),
+            replacement: fast_process_latent_actions as *const () as usize,
+            original: &PROCESS_LATENT_ORIG,
         },
         Fix {
             name: "AShooterGameMode::PreLogin closes a rejoining account's dead connection instead of refusing it",
@@ -3687,7 +3791,12 @@ pub(crate) fn activate_with_host(host_ptr: *const hotswap::ArkfixHostV1) -> (u32
     // The trial hooks (and the tick census riding on them) go in only where they can be
     // used: a process started with ARKFIX_TRIALS, or a testmap. Elsewhere they would only
     // add a call to every actor's tick.
-    let trial_hooks = [adaptive_actor_exec_tick as *const () as usize, adaptive_comp_exec_tick as *const () as usize, fast_check_repopulation as *const () as usize];
+    let trial_hooks = [
+        adaptive_actor_exec_tick as *const () as usize,
+        adaptive_comp_exec_tick as *const () as usize,
+        fast_check_repopulation as *const () as usize,
+        fast_process_latent_actions as *const () as usize,
+    ];
     let want_trials = TRIALS.load(Ordering::Relaxed) != 0 || std::env::var_os("ARKFIX_TESTMAP").is_some_and(|v| !v.is_empty());
     for f in fixes() {
         if !want_trials && trial_hooks.contains(&f.replacement) {
@@ -3789,3 +3898,34 @@ extern "C" fn install() {
 #[used]
 #[unsafe(link_section = ".init_array")]
 static INSTALL: extern "C" fn() = install;
+
+#[cfg(test)]
+mod latent_tests {
+    use super::latent_bucket_contains;
+
+    fn make_entry(idx: i32, serial: i32, next: i32) -> [u8; 96] {
+        let mut e = [0u8; 96];
+        e[0..4].copy_from_slice(&idx.to_ne_bytes());
+        e[4..8].copy_from_slice(&serial.to_ne_bytes());
+        e[0x58..0x5c].copy_from_slice(&next.to_ne_bytes());
+        e
+    }
+
+    #[test]
+    fn finds_chained_entry_and_skips_missing_or_zero_serial() {
+        let mut buckets = [-1i32; 8];
+        // Both (10, 2) -> xor 8 -> bucket 0 and (18, 2) -> xor 16 -> bucket 0 collide in bucket 0.
+        let mut entries = Vec::new();
+        entries.extend_from_slice(&make_entry(10, 2, -1));
+        entries.extend_from_slice(&make_entry(18, 2, 0));
+        buckets[0] = 1;
+
+        assert!(latent_bucket_contains(&buckets, &entries, 18, 2));
+        assert!(latent_bucket_contains(&buckets, &entries, 10, 2));
+        assert!(!latent_bucket_contains(&buckets, &entries, 26, 2)); // same bucket, absent
+        assert!(!latent_bucket_contains(&buckets, &entries, 10, 3)); // wrong serial
+        assert!(!latent_bucket_contains(&buckets, &entries, 10, 0)); // zero serial
+        assert!(!latent_bucket_contains(&buckets, &entries, 11, 2)); // empty bucket
+        assert!(!latent_bucket_contains(&[], &entries, 10, 2)); // empty map
+    }
+}

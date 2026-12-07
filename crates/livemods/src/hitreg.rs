@@ -13,6 +13,8 @@
 //! - the server arrow struck that creature itself: the server already counted it;
 //! - it struck another character, or landed short of the creature (something on the
 //!   server stood in the way): refused;
+//! - it struck another wild creature: that hit was held (see below), so it goes to the
+//!   creature the player saw instead, through the same checks;
 //! - the creature is not where the client saw it within the lag allowance, or out of a
 //!   bow's range, or isn't a wild creature of the class the client named, or is already
 //!   dead (the server's own arrow may have killed it first): refused;
@@ -26,6 +28,13 @@
 //! for every tick near players, a sweep against that history for every arrow, and it
 //! still disagrees with the screen wherever the client's smoothing differs. This judges
 //! only hits a player saw, costs nothing per tick, and keeps every check on the server.
+//!
+//! A player who sends claims gets their arrows' hits on wild creatures held, not dealt, until
+//! that arrow's claim arrives (about when the server's arrow lands: both copies were fired
+//! half a round trip apart). Raptors charge in packs, and the server's arrow often strikes
+//! a packmate standing where the player saw open air; dealing that hit at once would leave
+//! the claim nothing to do but be refused. A held hit the claim doesn't take, or that no
+//! claim comes for within `PAIR_WINDOW_S`, is dealt as the server flew it.
 //!
 //! Every verdict is counted in `<map>/hitreg.json`; each claim is a line in `hitreg.jsonl`.
 
@@ -49,6 +58,9 @@ pub struct Claim {
     pub bone: String,
     /// Where that bone was, relative to the creature, on the player's screen (newer DLLs).
     pub bone_local: Option<[f32; 3]>,
+    /// Where the creature's mesh sat on its capsule on the player's screen (newer DLLs):
+    /// the client eases a moved creature's mesh toward where the server put it.
+    pub mesh_local: Option<[f32; 3]>,
 }
 
 /// A client's `arkmods hit ...`.
@@ -59,12 +71,13 @@ pub fn parse(text: &str) -> Option<Claim> {
     let f = |s: &str| s.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7);
     let ok = |s: &str| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
     (ok(class) && ok(bone)).then_some(())?;
-    let bone_local = match v[8..] {
-        [] => None,
-        [bx, by, bz] => Some([f(bx)?, f(by)?, f(bz)?]),
+    let (bone_local, mesh_local) = match v[8..] {
+        [] => (None, None),
+        [bx, by, bz] => (Some([f(bx)?, f(by)?, f(bz)?]), None),
+        [bx, by, bz, mx, my, mz] => (Some([f(bx)?, f(by)?, f(bz)?]), Some([f(mx)?, f(my)?, f(mz)?])),
         _ => return None,
     };
-    Some(Claim { class: class.into(), seen_at: [f(x)?, f(y)?, f(z)?], local: [f(dx)?, f(dy)?, f(dz)?], bone: bone.into(), bone_local })
+    Some(Claim { class: class.into(), seen_at: [f(x)?, f(y)?, f(z)?], local: [f(dx)?, f(dy)?, f(dz)?], bone: bone.into(), bone_local, mesh_local })
 }
 
 /// A point given relative to a creature (turned by its yaw, degrees) back in the world.
@@ -102,6 +115,8 @@ pub enum Verdict {
     Blocked,
     /// No server arrow of this player's landed near that time.
     NoServerArrow,
+    /// The server's arrow struck another wild creature; its held hit went to this one.
+    Redirected,
 }
 
 impl Verdict {
@@ -115,6 +130,7 @@ impl Verdict {
             Verdict::OtherCharacter => "other_character",
             Verdict::Blocked => "blocked",
             Verdict::NoServerArrow => "no_server_arrow",
+            Verdict::Redirected => "redirected",
         }
     }
 }
@@ -126,6 +142,8 @@ pub struct Landing {
     pub on_target: bool,
     pub on_other_character: bool,
     pub in_flight: bool,
+    /// It struck a wild creature and the server is holding that hit for this claim.
+    pub held: bool,
 }
 
 /// The verdict for a claimed hit at `point` on a creature found by the server, shot from
@@ -134,18 +152,33 @@ pub fn judge(shooter: [f32; 3], point: [f32; 3], landing: Landing) -> Verdict {
     if landing.on_target {
         return Verdict::ServerCounted;
     }
-    if landing.on_other_character {
+    // A held hit on another creature dealt nothing yet, so it can still go to this one.
+    if landing.on_other_character && !landing.held {
         return Verdict::OtherCharacter;
     }
     let reach = dist(shooter, point);
     if reach > MAX_RANGE_CM {
         return Verdict::TooFar;
     }
-    // An arrow still flying has struck nothing yet, so nothing stood in its way.
-    if !landing.in_flight && dist(shooter, landing.point) < reach - SHORT_ALLOWANCE_CM {
+    // An arrow still flying has struck nothing yet, so nothing stood in its way; one held
+    // on a creature struck that creature, which stands elsewhere on the player's screen.
+    if !landing.in_flight && !landing.held && dist(shooter, landing.point) < reach - SHORT_ALLOWANCE_CM {
         return Verdict::Blocked;
     }
     Verdict::Apply
+}
+
+/// What becomes of a held server hit once its claim is judged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldHit {
+    /// Dealt to the creature the player saw, instead of the one the server's arrow struck.
+    GoesToClaimed,
+    /// Dealt as the server flew it.
+    Stands,
+}
+
+pub fn held_hit(v: Verdict) -> HeldHit {
+    if v == Verdict::Apply { HeldHit::GoesToClaimed } else { HeldHit::Stands }
 }
 
 #[cfg(target_os = "linux")]
@@ -179,6 +212,7 @@ mod live {
     ];
     /// `FFrame::Node` and `FFrame::Locals` (ShooterGameServer.pdb; the same GCC layout).
     const FRAME_NODE: usize = 0x10;
+    const FRAME_CODE: usize = 0x20;
     const FRAME_LOCALS: usize = 0x28;
     const OBJ_CLASS: usize = 0x10;
     const OBJ_NAME: usize = 0x18;
@@ -222,6 +256,8 @@ mod live {
         point: [f32; 3],
         on_character: bool,
         used: bool,
+        /// `OnImpact`'s parameters, when this hit on a wild creature is held for a claim.
+        held: Option<Vec<u8>>,
     }
 
     struct Pending {
@@ -247,6 +283,8 @@ mod live {
         counts: BTreeMap<&'static str, u64>,
         /// Arrows still flying that a claim was paired with: their landing serves no other.
         taken: VecDeque<WeakPtr>,
+        /// Player controllers that have sent a claim: their arrows' hits are held for them.
+        claimers: std::collections::HashSet<usize>,
         tries: u32,
         installed: bool,
     }
@@ -381,17 +419,28 @@ mod live {
             }
             _ => None,
         };
-        rpc::call_orig(&ORIG_ON_IMPACT, this, stack, result);
-        let Some((l, hit)) = hit else { return };
         // Only an arrow or bolt a player shot can carry a claim (not a grenade or a turret's).
-        if !reflect::is_a(this, "PrimalProjectileArrow") {
+        let pawn = match hit {
+            Some(_) if reflect::is_a(this, "PrimalProjectileArrow") => reflect::get::<usize>(this, "Instigator").unwrap_or(0),
+            _ => 0,
+        };
+        let Some((l, hit)) = hit.filter(|_| pawn != 0 && reflect::is_a(pawn, "ShooterCharacter")) else {
+            rpc::call_orig(&ORIG_ON_IMPACT, this, stack, result);
             return;
-        }
-        let pawn = reflect::get::<usize>(this, "Instigator").unwrap_or(0);
-        if pawn == 0 || !reflect::is_a(pawn, "ShooterCharacter") {
-            return;
-        }
+        };
         let actor = reflect::weak_get(unsafe { &*((hit + l.actor) as *const WeakPtr) });
+        // Held only when called from native code (`ProcessEvent`): a script caller's bytecode
+        // must be stepped past the parameters by the thunk itself.
+        let from_native = unsafe { *((stack + FRAME_CODE) as *const usize) } == 0;
+        let pc = reflect::get::<usize>(pawn, "Controller").unwrap_or(0);
+        let hold = from_native
+            && unsafe { *((hit + l.from_rep.0 - l.hit) as *const u8) } & l.from_rep.1 == 0
+            && STATE.with(|s| s.borrow().claimers.contains(&pc))
+            && is_wild_alive(actor);
+        let held = hold.then(|| unsafe { std::slice::from_raw_parts((hit - l.hit) as *const u8, l.from_rep.0 + 1) }.to_vec());
+        if !hold {
+            rpc::call_orig(&ORIG_ON_IMPACT, this, stack, result);
+        }
         let point = unsafe { *((hit + l.impact_point) as *const [f32; 3]) };
         let mut arrow = WeakPtr { object_index: 0, serial_number: 0 };
         let assign: extern "C" fn(*mut WeakPtr, usize) = unsafe { std::mem::transmute(WEAK_ASSIGN) };
@@ -407,11 +456,16 @@ mod live {
                 point,
                 on_character: actor != 0 && reflect::is_a(actor, "PrimalCharacter"),
                 used,
+                held,
             });
-            if st.landings.len() > 256 {
-                st.landings.pop_front();
-            }
         });
+    }
+
+    fn is_wild_alive(actor: usize) -> bool {
+        actor != 0
+            && reflect::is_a(actor, "PrimalDinoCharacter")
+            && reflect::get::<i32>(actor, "TargetingTeam").is_some_and(|t| t < WILD_TEAM_MAX)
+            && reflect::get_bool(actor, "bIsDead") != Some(true)
     }
 
     /// A DLL player's `arkmods hit ...`.
@@ -434,6 +488,26 @@ mod live {
                     v.map_or(-1.0, |v| (v[0] * v[0] + v[1] * v[1]).sqrt()),
                     reflect::get::<f32>(t, "NetUpdateFrequency").unwrap_or(-1.0)
                 );
+                // The pose gap in two parts: where the mesh sits on the capsule (the client's
+                // easing), and the bone relative to the mesh (the animation itself), plus
+                // whether the server's skeletal mesh tick is actually enabled.
+                let mesh = reflect::get::<usize>(t, "Mesh").filter(|&m| m != 0);
+                let srv_mesh = mesh.and_then(|m| reflect::get::<[f32; 3]>(m, "RelativeLocation"));
+                if let Some(m) = mesh {
+                    if let Some(f) = reflect::get::<u8>(m, "MeshComponentUpdateFlag") {
+                        extra += &format!(",\"mesh_flag\":{f}");
+                    }
+                    let tf = unsafe { *((m + 0x39) as *const u16) };
+                    let tick_en = (tf & crate::netrate::TICK_BIT_ENABLED) != 0;
+                    extra += &format!(",\"mesh_tick\":{tick_en}");
+                }
+                if let (Some(cm), Some(sm)) = (claim.mesh_local, srv_mesh) {
+                    extra += &format!(",\"mesh_cm\":{:.0}", dist(cm, sm));
+                    if let (Some(cb), Some(sb)) = (claim.bone_local, srv) {
+                        let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+                        extra += &format!(",\"anim_cm\":{:.0}", dist(sub(cb, cm), sub(sb, sm)));
+                    }
+                }
                 (Some(dist(at, claim.seen_at)), claim.bone_local.zip(srv).map(|(seen, now)| dist(seen, now)))
             }
             Err(_) => (None, None),
@@ -443,6 +517,7 @@ mod live {
             if !st.installed {
                 return;
             }
+            st.claimers.insert(p.pc);
             // A bow shoots about once a second; more waiting claims than this are not arrows.
             if st.claims.iter().filter(|c| c.pawn == pawn).count() >= 8 {
                 *st.counts.entry("rate_limited").or_default() += 1;
@@ -452,9 +527,17 @@ mod live {
         });
     }
 
-    /// What a claim was paired with: the server arrow, what it struck, where, and whether
-    /// that was a character, or it is still flying.
-    type Paired = (WeakPtr, usize, [f32; 3], bool, bool);
+    /// What a claim was paired with.
+    struct Paired {
+        arrow: WeakPtr,
+        /// What it struck (0 when still flying).
+        actor: usize,
+        /// Where it landed, or where it is.
+        point: [f32; 3],
+        on_character: bool,
+        in_flight: bool,
+        held: Option<Vec<u8>>,
+    }
 
     /// Decides every claim whose server arrow is known (or that waited long enough).
     fn settle() {
@@ -481,7 +564,8 @@ mod live {
                     Some((i, on_char)) if on_char || age >= SETTLE_S => {
                         let l = &mut st.landings[i];
                         l.used = true;
-                        out.push((c, Some((l.arrow, l.actor, l.point, l.on_character, false))));
+                        let p = Paired { arrow: l.arrow, actor: l.actor, point: l.point, on_character: l.on_character, in_flight: false, held: l.held.take() };
+                        out.push((c, Some(p)));
                     }
                     None if age >= PAIR_WINDOW_S => out.push((c, None)),
                     _ => keep.push_back(c),
@@ -493,13 +577,37 @@ mod live {
         for (c, i) in decided {
             decide(c, i);
         }
-        STATE.with(|s| {
+        // Held hits no claim took in time are dealt as the server flew them.
+        let unclaimed: Vec<(WeakPtr, Vec<u8>)> = STATE.with(|s| {
             let mut st = s.borrow_mut();
             let now = Instant::now();
+            let mut out = Vec::new();
+            for l in st.landings.iter_mut() {
+                if now.duration_since(l.at).as_secs_f32() > PAIR_WINDOW_S
+                    && let Some(h) = l.held.take()
+                {
+                    out.push((l.arrow, h));
+                }
+            }
             while st.landings.front().is_some_and(|l| now.duration_since(l.at).as_secs_f32() > PAIR_WINDOW_S * 2.0) {
                 st.landings.pop_front();
             }
+            while st.landings.len() > 256 {
+                if let Some(l) = st.landings.pop_front()
+                    && let Some(h) = l.held
+                {
+                    out.push((l.arrow, h));
+                }
+            }
+            out
         });
+        let n = unclaimed.len() as u64;
+        for (arrow, h) in unclaimed {
+            release(arrow, &h);
+        }
+        if n > 0 {
+            STATE.with(|s| *s.borrow_mut().counts.entry("held_unclaimed").or_default() += n);
+        }
     }
 
     /// Calls `f` with every actor in the world's levels.
@@ -599,33 +707,85 @@ mod live {
         let target = find_target(&c.claim);
         let shooter = location(c.pawn).map(|l| l.0).unwrap_or([0.0; 3]);
         let mut point = [0.0; 3];
-        let picked = match (&target, picked) {
-            (Ok(_), None) => in_flight_arrow(c.pawn).map(|(arrow, at)| (arrow, 0, at, false, true)),
+        let mut picked = match (&target, picked) {
+            (Ok(_), None) => in_flight_arrow(c.pawn).map(|(arrow, at)| Paired { arrow, actor: 0, point: at, on_character: false, in_flight: true, held: None }),
             (_, p) => p,
         };
-        let verdict = match (target, picked) {
+        let held = picked.as_mut().and_then(|p| p.held.take().map(|h| (p.arrow, h)));
+        let verdict = match (target, &picked) {
             (Err(v), _) => v,
             (Ok(_), None) => Verdict::NoServerArrow,
-            (Ok((t, at, yaw)), Some((arrow, actor, land, on_char, in_flight))) => {
+            (Ok((t, at, yaw)), Some(p)) => {
                 point = to_world(at, yaw, c.claim.local);
-                if actor != 0 && actor != t {
+                if p.actor != 0 && p.actor != t {
                     c.extra += &format!(
                         ",\"struck\":\"{}\",\"struck_self\":{},\"struck_from_target_cm\":{:.0}",
-                        reflect::class_name(actor),
-                        actor == c.pawn,
-                        dist(land, at)
+                        reflect::class_name(p.actor),
+                        p.actor == c.pawn,
+                        dist(p.point, at)
                     );
                 }
-                let v = judge(shooter, point, Landing { point: land, on_target: actor == t, on_other_character: on_char && actor != t, in_flight });
-                if v == Verdict::Apply && !apply(arrow, t, point, shooter, &c.claim.bone) {
-                    Verdict::NoServerArrow
-                } else {
-                    v
+                let landing = Landing {
+                    point: p.point,
+                    on_target: p.actor == t,
+                    on_other_character: p.on_character && p.actor != t,
+                    in_flight: p.in_flight,
+                    held: held.is_some(),
+                };
+                let v = judge(shooter, point, landing);
+                match (v, &held) {
+                    (_, Some(_)) if held_hit(v) == HeldHit::GoesToClaimed => {
+                        if apply(p.arrow, t, point, shooter, &c.claim.bone) { Verdict::Redirected } else { Verdict::NoServerArrow }
+                    }
+                    (Verdict::Apply, None) if !apply(p.arrow, t, point, shooter, &c.claim.bone) => Verdict::NoServerArrow,
+                    _ => v,
                 }
             }
         };
+        if verdict != Verdict::Redirected
+            && let Some((arrow, h)) = held
+        {
+            release(arrow, &h);
+        }
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         record(&c, verdict, point, shooter, ms);
+    }
+
+    /// The most derived `OnImpact` (a blueprint may override the native one).
+    fn on_impact_func(a: usize) -> usize {
+        let mut cls = unsafe { *((a + OBJ_CLASS) as *const usize) };
+        for _ in 0..32 {
+            if cls == 0 {
+                break;
+            }
+            let func = rpc::find_function(cls, "OnImpact");
+            if func != 0 {
+                return func;
+            }
+            cls = unsafe { *((cls + STRUCT_SUPER) as *const usize) };
+        }
+        0
+    }
+
+    fn process_on_impact(a: usize, func: usize, params: usize) {
+        let vt = unsafe { *(a as *const *const usize) };
+        let process: extern "C" fn(usize, usize, usize) = unsafe { std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT)) };
+        APPLYING.with(|f| f.set(true));
+        process(a, func, params);
+        APPLYING.with(|f| f.set(false));
+    }
+
+    /// Deals a held hit as the server flew it.
+    fn release(arrow: WeakPtr, held: &[u8]) {
+        let a = reflect::weak_get(&arrow);
+        let func = if a != 0 { on_impact_func(a) } else { 0 };
+        if func == 0 {
+            return;
+        }
+        // u64s: the hit's vectors and pointers are read in place.
+        let mut params = vec![0u64; 0x80];
+        unsafe { std::ptr::copy_nonoverlapping(held.as_ptr(), params.as_mut_ptr() as *mut u8, held.len().min(0x400)) };
+        process_on_impact(a, func, params.as_mut_ptr() as usize);
     }
 
     /// A bone's world position in the server's pose of `creature`
@@ -669,19 +829,7 @@ mod live {
         if a == 0 || mesh == 0 {
             return false;
         }
-        // The most derived `OnImpact` (a blueprint may override the native one).
-        let mut func = 0;
-        let mut cls = unsafe { *((a + OBJ_CLASS) as *const usize) };
-        for _ in 0..32 {
-            if cls == 0 {
-                break;
-            }
-            func = rpc::find_function(cls, "OnImpact");
-            if func != 0 {
-                break;
-            }
-            cls = unsafe { *((cls + STRUCT_SUPER) as *const usize) };
-        }
+        let func = on_impact_func(a);
         if func == 0 {
             return false;
         }
@@ -690,7 +838,7 @@ mod live {
         let dir = [d[0] / n, d[1] / n, d[2] / n];
         let back = [-dir[0], -dir[1], -dir[2]];
         let _ = players::call_on(a, &format!("K2_SetActorLocation (X={:.1},Y={:.1},Z={:.1}) false", point[0], point[1], point[2]));
-        let mut params = vec![0u8; 0x400];
+        let mut params = vec![0u64; 0x80];
         let base = params.as_mut_ptr() as usize;
         let hit = base + l.hit;
         let put = |off: usize, v: [f32; 3]| unsafe { *((hit + off) as *mut [f32; 3]) = v };
@@ -722,11 +870,7 @@ mod live {
                 unsafe { *((a + off) as *mut u8) &= !mask };
             }
         }
-        let vt = unsafe { *(a as *const *const usize) };
-        let process: extern "C" fn(usize, usize, usize) = unsafe { std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT)) };
-        APPLYING.with(|f| f.set(true));
-        process(a, func, base);
-        APPLYING.with(|f| f.set(false));
+        process_on_impact(a, func, base);
         true
     }
 
@@ -779,6 +923,8 @@ mod tests {
         let c = parse("arkmods hit Raptor_Character_BP_C 100 -200 30 40 0 12 Cnt_Head_JNT_SKL 80 -5 60").unwrap();
         assert_eq!(c.bone_local, Some([80.0, -5.0, 60.0]));
         assert!(parse("arkmods hit Raptor_Character_BP_C 100 -200 30 40 0 12 Cnt_Head_JNT_SKL 80 -5").is_none());
+        let c = parse("arkmods hit Raptor_Character_BP_C 100 -200 30 40 0 12 Cnt_Head_JNT_SKL 80 -5 60 -30 0 -88").unwrap();
+        assert_eq!(c.mesh_local, Some([-30.0, 0.0, -88.0]));
     }
 
     #[test]
@@ -797,7 +943,7 @@ mod tests {
     }
 
     fn land(point: [f32; 3]) -> Landing {
-        Landing { point, on_target: false, on_other_character: false, in_flight: false }
+        Landing { point, on_target: false, on_other_character: false, in_flight: false, held: false }
     }
 
     #[test]
@@ -825,6 +971,32 @@ mod tests {
         let mut l = land([1000.0, 0.0, 0.0]);
         l.on_other_character = true;
         assert_eq!(judge([0.0; 3], [3000.0, 0.0, 0.0], l), Verdict::OtherCharacter);
+    }
+
+    #[test]
+    fn a_held_hit_on_a_packmate_goes_to_the_creature_the_player_saw() {
+        // The server's arrow struck a packmate 2 m in front of the Raptor the player hit.
+        let mut l = land([1000.0, 0.0, 0.0]);
+        l.on_other_character = true;
+        l.held = true;
+        let v = judge([0.0; 3], [1200.0, 0.0, 0.0], l);
+        assert_eq!(v, Verdict::Apply);
+        assert_eq!(held_hit(v), HeldHit::GoesToClaimed);
+    }
+
+    #[test]
+    fn a_held_hit_stands_when_the_claim_fails_or_the_server_hit_the_same_creature() {
+        let mut l = land([21_000.0, 0.0, 0.0]);
+        l.on_other_character = true;
+        l.held = true;
+        assert_eq!(held_hit(judge([0.0; 3], [20_000.0, 0.0, 0.0], l)), HeldHit::Stands);
+        let mut l = land([1200.0, 0.0, 0.0]);
+        l.on_target = true;
+        l.held = true;
+        assert_eq!(held_hit(judge([0.0; 3], [1200.0, 0.0, 0.0], l)), HeldHit::Stands);
+        for v in [Verdict::NoTarget, Verdict::Dead, Verdict::NoServerArrow, Verdict::Blocked] {
+            assert_eq!(held_hit(v), HeldHit::Stands);
+        }
     }
 
     #[test]
