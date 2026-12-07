@@ -1875,6 +1875,192 @@ async fn hub_server_backup_delete(
     }
 }
 
+async fn hub_whitelist_get(State(app): State<Shared>, h: HeaderMap) -> Response {
+    let s = match app.session(&h, false) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let c = app.cfg();
+    let owner = s.role == Role::Owner;
+    let live_maps = app.live_maps.read().unwrap().clone();
+    let mut online_players: Vec<Value> = Vec::new();
+    for m in &live_maps {
+        if let Some(arr) = m["players"].as_array() {
+            for p in arr {
+                online_players.push(json!({
+                    "name": p["name"],
+                    "id": p["id"],
+                    "map": m["title"],
+                }));
+            }
+        }
+    }
+    Json(json!({
+        "owner": owner,
+        "google_enabled": app.google.is_some(),
+        "allow_password_login": password_login_allowed(&app, &c),
+        "owner_emails": if owner { Some(&c.owner_emails) } else { None },
+        "friend_emails": if owner { Some(&c.friend_emails) } else { None },
+        "ark": {
+            "enabled": c.ark_whitelist_enabled,
+            "entries": c.ark_whitelist,
+            "admins": c.admins,
+            "online_players": online_players,
+        }
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct ArkWhitelistReq {
+    #[serde(default)]
+    enabled: Option<bool>,
+    #[serde(default)]
+    add: Option<String>,
+    #[serde(default)]
+    add_name: Option<String>,
+    #[serde(default)]
+    remove: Option<String>,
+}
+
+async fn hub_whitelist_ark_update(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Json(body): Json<ArkWhitelistReq>,
+) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if s.role != Role::Owner {
+        return err(StatusCode::FORBIDDEN, "Only the owner can change the ARK whitelist");
+    }
+    let mut c = app.cfg();
+    let mut rcon_cmds: Vec<String> = Vec::new();
+    let mut restart_needed = false;
+    let mut audit_msg = String::new();
+
+    if let Some(on) = body.enabled {
+        if c.ark_whitelist_enabled != on {
+            c.ark_whitelist_enabled = on;
+            restart_needed = true;
+            audit_msg = format!("ARK whitelist {}", if on { "enabled" } else { "disabled" });
+        }
+    }
+
+    if let Some(raw_add) = body.add.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
+        let (steam_id, resolved_name) = match pelican::resolve_steam_player(raw_add).await {
+            Ok(pair) => pair,
+            Err(e) => return err(StatusCode::BAD_REQUEST, e),
+        };
+        let label = body
+            .add_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(String::from)
+            .or_else(|| (!resolved_name.is_empty()).then_some(resolved_name))
+            .unwrap_or_else(|| steam_id.clone());
+        if let Some(existing) = c.ark_whitelist.iter_mut().find(|e| e.steam_id == steam_id) {
+            existing.name = label.clone();
+        } else {
+            c.ark_whitelist.push(config::WhitelistEntry { steam_id: steam_id.clone(), name: label.clone() });
+        }
+        rcon_cmds.push(format!("AllowPlayerToJoinNoCheck {steam_id}"));
+        audit_msg = format!("whitelist ARK player {label} ({steam_id})");
+    }
+
+    if let Some(rem) = body.remove.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
+        let before = c.ark_whitelist.len();
+        c.ark_whitelist.retain(|e| e.steam_id != rem);
+        if c.ark_whitelist.len() != before {
+            rcon_cmds.push(format!("DisallowPlayerToJoinNoCheck {rem}"));
+            audit_msg = format!("remove ARK whitelist {rem}");
+        }
+    }
+
+    if let Err(e) = app.save(c.clone()) {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+    let _ = server::write_ark_whitelist_files(&c);
+    for info in c.cluster_maps() {
+        let _ = server::write_start_script(&c, &info.map);
+    }
+
+    // Apply live via RCON on all currently running ARK maps
+    if !rcon_cmds.is_empty() {
+        let running = server::running(&c).await;
+        let mut handles = Vec::new();
+        for map in running {
+            let c2 = c.clone();
+            let cmds = rcon_cmds.clone();
+            handles.push(tokio::spawn(async move {
+                for cmd in cmds {
+                    let _ = server::rcon(&c2, &map, &cmd).await;
+                }
+            }));
+        }
+        for h in handles {
+            let _ = h.await;
+        }
+    }
+
+    if !audit_msg.is_empty() {
+        app.audit(&s, &audit_msg);
+    }
+
+    Json(json!({
+        "ok": true,
+        "enabled": c.ark_whitelist_enabled,
+        "entries": c.ark_whitelist,
+        "restart_needed": restart_needed,
+    }))
+    .into_response()
+}
+
+async fn hub_server_whitelist_get(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    match pelican::server_whitelist_get(pcfg, &id).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
+    }
+}
+
+async fn hub_server_whitelist_post(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Json(body): Json<pelican::GameWhitelistAction>,
+) -> Response {
+    let s = match app.session(&h, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if s.role != Role::Owner {
+        return err(StatusCode::FORBIDDEN, "Only the owner can edit game server whitelists");
+    }
+    let Some(pcfg) = app.pelican.as_ref() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "Game server engine is not configured");
+    };
+    let desc = format!("game server {id} whitelist {} {}", body.action, body.player.as_deref().unwrap_or(""));
+    match pelican::server_whitelist_action(pcfg, &id, body).await {
+        Ok(v) => {
+            app.audit(&s, desc.trim());
+            Json(v).into_response()
+        }
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
 async fn app_js() -> Response {
     (
         [
@@ -1951,6 +2137,8 @@ async fn main() {
                 custom_maps: vec![],
                 mods: vec![],
                 admins: vec![],
+                ark_whitelist_enabled: false,
+                ark_whitelist: vec![],
                 settings: Default::default(),
                 map_settings: Default::default(),
                 map_mods: Default::default(),
@@ -1996,6 +2184,7 @@ async fn main() {
             spawn_status_poller(app.clone());
             let routes = Router::new()
                 .route("/", get(page))
+                .route("/access", get(page))
                 .route("/ark", get(page))
                 .route("/server/{id}", get(page))
                 .route("/assets/app.js", get(app_js))
@@ -2044,6 +2233,9 @@ async fn main() {
                 .route("/api/hub/servers/{id}/files/write", post(hub_server_file_write))
                 .route("/api/hub/servers/{id}/backups", post(hub_server_backup_create))
                 .route("/api/hub/servers/{id}/backups/{backup_uuid}", delete(hub_server_backup_delete))
+                .route("/api/hub/whitelist", get(hub_whitelist_get))
+                .route("/api/hub/whitelist/ark", put(hub_whitelist_ark_update))
+                .route("/api/hub/servers/{id}/whitelist", get(hub_server_whitelist_get).post(hub_server_whitelist_post))
                 .with_state(app);
             let l = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("{listen}: {e}"));
             println!("ark panel on http://{listen}");

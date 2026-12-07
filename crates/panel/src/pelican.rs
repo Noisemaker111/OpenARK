@@ -230,6 +230,55 @@ pub struct HubEgg {
     pub variables: Vec<HubEggVariable>,
 }
 
+fn root_domain(host: &str) -> &str {
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() >= 2 {
+        let idx = host.len() - parts[parts.len() - 1].len() - parts[parts.len() - 2].len() - 1;
+        &host[idx..]
+    } else {
+        host
+    }
+}
+
+pub fn play_slug_for_egg(egg_name: &str) -> String {
+    let lower = egg_name.to_ascii_lowercase();
+    if lower.contains("minecraft") || lower.contains("paper") || lower.contains("fabric") || lower.contains("modrinth") || lower.contains("forge") || lower.contains("purpur") {
+        "mc".into()
+    } else if lower.contains("palworld") {
+        "palworld".into()
+    } else if lower.contains("valheim") {
+        "valheim".into()
+    } else if lower.contains("factorio") {
+        "factorio".into()
+    } else if lower.contains("terraria") || lower.contains("tmodloader") {
+        "terraria".into()
+    } else if lower.contains("satisfactory") {
+        "satisfactory".into()
+    } else if lower.contains("enshrouded") {
+        "enshrouded".into()
+    } else if lower.contains("zomboid") {
+        "zomboid".into()
+    } else if lower.contains("v rising") {
+        "vrising".into()
+    } else if lower.contains("core keeper") {
+        "corekeeper".into()
+    } else {
+        let clean: String = lower.chars().filter(|c| c.is_ascii_alphanumeric()).take(18).collect();
+        if clean.is_empty() { "game".into() } else { clean }
+    }
+}
+
+pub fn play_address(public_host: &str, egg_name: &str, port: u64) -> String {
+    let root = root_domain(public_host);
+    let slug = play_slug_for_egg(egg_name);
+    let host = format!("{slug}.play.{root}");
+    if port == 0 || (slug == "mc" && port == 25565) {
+        host
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
 fn preferred_port_for_egg(egg_name: &str) -> u64 {
     let lower = egg_name.to_ascii_lowercase();
     if lower.contains("minecraft") || lower.contains("paper") || lower.contains("fabric") || lower.contains("modrinth") || lower.contains("forge") || lower.contains("purpur") {
@@ -362,11 +411,7 @@ pub async fn fetch_overview(cfg: &PelicanConfig) -> Result<(Option<HubNodeSummar
                     .or_else(|| arr.first())
             });
             let port = default_alloc.and_then(|a| a["attributes"]["port"].as_u64()).unwrap_or(0);
-            let alias = default_alloc
-                .and_then(|a| a["attributes"]["ip_alias"].as_str())
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&cfg.public_host);
-            let address = if port > 0 { format!("{alias}:{port}") } else { alias.to_string() };
+            let address = play_address(&cfg.public_host, &egg_name, port);
             HubServerSummary {
                 internal_id,
                 identifier,
@@ -647,11 +692,18 @@ pub async fn server_detail(cfg: &PelicanConfig, id: &str) -> Result<Value, Strin
             .or_else(|| arr.first())
     });
     let port = default_alloc.and_then(|x| x["attributes"]["port"].as_u64()).unwrap_or(0);
-    let alias = default_alloc
-        .and_then(|x| x["attributes"]["ip_alias"].as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&cfg.public_host);
-    let address = if port > 0 { format!("{alias}:{port}") } else { alias.to_string() };
+    // Look up egg name from Application API so play_address uses the matching <game>.play.<domain>
+    let egg_name = if let Some(internal_id) = a["internal_id"].as_u64() {
+        let sp = format!("/api/application/servers/{internal_id}?include=egg");
+        app_json(cfg, "GET", &sp, None)
+            .await
+            .ok()
+            .and_then(|sv| sv["attributes"]["relationships"]["egg"]["attributes"]["name"].as_str().map(String::from))
+            .unwrap_or_else(|| "game".into())
+    } else {
+        "game".into()
+    };
+    let address = play_address(&cfg.public_host, &egg_name, port);
 
     let vars: Vec<Value> = startup
         .ok()
@@ -676,6 +728,7 @@ pub async fn server_detail(cfg: &PelicanConfig, id: &str) -> Result<Value, Strin
         "uuid": a["uuid"],
         "internal_id": a["internal_id"],
         "name": a["name"],
+        "egg_name": egg_name,
         "description": a["description"],
         "is_installing": a["is_installing"],
         "address": address,
@@ -774,6 +827,280 @@ pub async fn server_delete_backup(cfg: &PelicanConfig, id: &str, backup_uuid: &s
     let safe = sanitize_id(id)?;
     let buuid = sanitize_id(backup_uuid)?;
     client_json(cfg, "DELETE", &format!("/api/client/servers/{safe}/backups/{buuid}"), None).await
+}
+
+/// Resolves a SteamID64, `steamcommunity.com/profiles/<id>`, or `steamcommunity.com/id/<vanity>`
+/// into `(steam_id_64, display_name)`.
+pub async fn resolve_steam_player(raw_input: &str) -> Result<(String, String), String> {
+    let s = raw_input.trim();
+    if s.is_empty() {
+        return Err("Enter a SteamID64, Steam profile URL, or Steam vanity name.".into());
+    }
+    // 1. Direct 17-digit SteamID64 or /profiles/<17 digits>
+    if let Some(id) = extract_steam64(s) {
+        let name = fetch_steam_xml_name(&format!("https://steamcommunity.com/profiles/{id}/?xml=1"))
+            .await
+            .map(|(_, n)| n)
+            .unwrap_or_default();
+        return Ok((id, name));
+    }
+    // 2. Vanity URL or plain Steam vanity handle
+    let vanity = if let Some(pos) = s.to_ascii_lowercase().find("steamcommunity.com/id/") {
+        let rest = &s[pos + "steamcommunity.com/id/".len()..];
+        rest.split(['/', '?', '#']).next().unwrap_or("").trim()
+    } else if !s.contains(' ') && !s.contains('/') && s.len() <= 40 {
+        s
+    } else {
+        return Err("Could not parse Steam ID or profile URL.".into());
+    };
+    if vanity.is_empty() || !vanity.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return Err("Invalid Steam vanity name.".into());
+    }
+    let url = format!("https://steamcommunity.com/id/{vanity}/?xml=1");
+    fetch_steam_xml_name(&url)
+        .await
+        .ok_or_else(|| format!("Could not find Steam profile '{vanity}'. Try pasting their 17-digit SteamID64."))
+}
+
+fn extract_steam64(s: &str) -> Option<String> {
+    if s.len() == 17 && s.starts_with("7656") && s.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(s.to_string());
+    }
+    if let Some(pos) = s.to_ascii_lowercase().find("steamcommunity.com/profiles/") {
+        let rest = &s[pos + "steamcommunity.com/profiles/".len()..];
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.len() == 17 {
+            return Some(digits);
+        }
+    }
+    None
+}
+
+async fn fetch_steam_xml_name(url: &str) -> Option<(String, String)> {
+    let (status, out) = http_call("GET", url, None, None, None, 10).await.ok()?;
+    if status >= 400 {
+        return None;
+    }
+    let txt = String::from_utf8_lossy(&out);
+    let id = extract_xml_tag(&txt, "steamID64")?;
+    if id.len() != 17 || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let name = extract_xml_tag(&txt, "steamID").unwrap_or_default();
+    Some((id, name))
+}
+
+fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&close)? + start;
+    let inner = xml[start..end].trim();
+    let un = inner
+        .strip_prefix("<![CDATA[")
+        .and_then(|x| x.strip_suffix("]]>"))
+        .unwrap_or(inner)
+        .trim();
+    Some(un.to_string())
+}
+
+/// Detects the whitelist type for a Pelican server and reads its current entries.
+pub async fn server_whitelist_get(cfg: &PelicanConfig, id: &str) -> Result<Value, String> {
+    let safe = sanitize_id(id)?;
+    let detail = server_detail(cfg, safe).await?;
+    let egg = detail["egg_name"].as_str().unwrap_or("");
+    let slug = play_slug_for_egg(egg);
+
+    if slug == "mc" {
+        let props = server_read_file(cfg, safe, "/server.properties").await.unwrap_or_default();
+        let enabled = props
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("white-list="))
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+        let wl_raw = server_read_file(cfg, safe, "/whitelist.json").await.unwrap_or_else(|_| "[]".into());
+        let parsed: Vec<Value> = serde_json::from_str(&wl_raw).unwrap_or_default();
+        let entries: Vec<Value> = parsed
+            .into_iter()
+            .filter_map(|e| {
+                let name = e["name"].as_str()?.to_string();
+                let uuid = e["uuid"].as_str().unwrap_or("").to_string();
+                Some(json!({ "id": name, "name": name, "meta": uuid }))
+            })
+            .collect();
+        return Ok(json!({
+            "kind": "minecraft",
+            "label": "Minecraft username",
+            "placeholder": "Minecraft player username",
+            "enabled": enabled,
+            "entries": entries,
+            "note": "Uses whitelist on/off and whitelist add/remove live on the server.",
+        }));
+    }
+
+    if slug == "valheim" {
+        // Valheim saves permittedlist.txt under .config/unity3d/IronGate/Valheim/permittedlist.txt
+        let path = "/.config/unity3d/IronGate/Valheim/permittedlist.txt";
+        let raw = server_read_file(cfg, safe, path).await.unwrap_or_default();
+        let entries: Vec<Value> = raw
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
+            .map(|id| json!({ "id": id, "name": id }))
+            .collect();
+        return Ok(json!({
+            "kind": "valheim",
+            "label": "SteamID64 or Steam profile URL",
+            "placeholder": "76561198... or steamcommunity.com/id/...",
+            "enabled": !entries.is_empty(),
+            "entries": entries,
+            "note": "Valheim automatically enforces whitelist-only mode whenever permittedlist.txt has at least one SteamID64.",
+        }));
+    }
+
+    if slug == "factorio" {
+        let raw = server_read_file(cfg, safe, "/data/server-whitelist.json")
+            .await
+            .or_else(|_| Err(()))
+            .unwrap_or_else(|_| "[]".into());
+        let parsed: Vec<String> = serde_json::from_str(&raw).unwrap_or_default();
+        let entries: Vec<Value> = parsed.into_iter().map(|n| json!({ "id": n, "name": n })).collect();
+        return Ok(json!({
+            "kind": "factorio",
+            "label": "Factorio username",
+            "placeholder": "Factorio account username",
+            "enabled": !entries.is_empty(),
+            "entries": entries,
+            "note": "Stored in /data/server-whitelist.json.",
+        }));
+    }
+
+    Ok(json!({
+        "kind": "generic",
+        "label": "Player name or Steam ID",
+        "placeholder": "Player username or SteamID64",
+        "enabled": false,
+        "entries": [],
+        "note": format!("{egg} uses its server password (under Settings) or in-game console commands for access control."),
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct GameWhitelistAction {
+    pub action: String, // "toggle" | "add" | "remove"
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub player: Option<String>,
+}
+
+pub async fn server_whitelist_action(cfg: &PelicanConfig, id: &str, req: GameWhitelistAction) -> Result<Value, String> {
+    let safe = sanitize_id(id)?;
+    let detail = server_detail(cfg, safe).await?;
+    let egg = detail["egg_name"].as_str().unwrap_or("");
+    let slug = play_slug_for_egg(egg);
+
+    if slug == "mc" {
+        match req.action.as_str() {
+            "toggle" => {
+                let on = req.enabled.unwrap_or(false);
+                // Update server.properties + run live console command if running
+                if let Ok(props) = server_read_file(cfg, safe, "/server.properties").await {
+                    let mut found = false;
+                    let mut lines: Vec<String> = props
+                        .lines()
+                        .map(|l| {
+                            if l.trim().starts_with("white-list=") {
+                                found = true;
+                                format!("white-list={}", if on { "true" } else { "false" })
+                            } else {
+                                l.to_string()
+                            }
+                        })
+                        .collect();
+                    if !found {
+                        lines.push(format!("white-list={}", if on { "true" } else { "false" }));
+                    }
+                    let _ = server_write_file(cfg, safe, "/server.properties", &(lines.join("\n") + "\n")).await;
+                }
+                let _ = server_command(cfg, safe, if on { "whitelist on" } else { "whitelist off" }).await;
+            }
+            "add" => {
+                let name = req.player.unwrap_or_default().trim().to_string();
+                if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                    return Err("Enter a valid Minecraft username.".into());
+                }
+                server_command(cfg, safe, &format!("whitelist add {name}")).await?;
+            }
+            "remove" => {
+                let name = req.player.unwrap_or_default().trim().to_string();
+                if name.is_empty() {
+                    return Err("Missing username.".into());
+                }
+                server_command(cfg, safe, &format!("whitelist remove {name}")).await?;
+            }
+            _ => return Err("Unknown whitelist action.".into()),
+        }
+        return server_whitelist_get(cfg, safe).await;
+    }
+
+    if slug == "valheim" {
+        let path = "/.config/unity3d/IronGate/Valheim/permittedlist.txt";
+        let raw = server_read_file(cfg, safe, path).await.unwrap_or_default();
+        let mut ids: Vec<String> = raw
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
+            .map(String::from)
+            .collect();
+        match req.action.as_str() {
+            "add" => {
+                let (sid, _) = resolve_steam_player(&req.player.unwrap_or_default()).await?;
+                if !ids.contains(&sid) {
+                    ids.push(sid);
+                }
+            }
+            "remove" => {
+                let target = req.player.unwrap_or_default();
+                ids.retain(|x| x != target.trim());
+            }
+            "toggle" => {
+                if req.enabled == Some(false) {
+                    ids.clear();
+                }
+            }
+            _ => return Err("Unknown whitelist action.".into()),
+        }
+        let body = format!("// List permitted players ID ONE per line\n{}\n", ids.join("\n"));
+        server_write_file(cfg, safe, path, &body).await?;
+        return server_whitelist_get(cfg, safe).await;
+    }
+
+    if slug == "factorio" {
+        let path = "/data/server-whitelist.json";
+        let raw = server_read_file(cfg, safe, path).await.unwrap_or_else(|_| "[]".into());
+        let mut names: Vec<String> = serde_json::from_str(&raw).unwrap_or_default();
+        match req.action.as_str() {
+            "add" => {
+                let n = req.player.unwrap_or_default().trim().to_string();
+                if n.is_empty() {
+                    return Err("Enter a Factorio username.".into());
+                }
+                if !names.iter().any(|x| x.eq_ignore_ascii_case(&n)) {
+                    names.push(n);
+                }
+            }
+            "remove" => {
+                let target = req.player.unwrap_or_default();
+                names.retain(|x| !x.eq_ignore_ascii_case(target.trim()));
+            }
+            _ => return Err("Unknown whitelist action.".into()),
+        }
+        let body = serde_json::to_string_pretty(&names).unwrap_or_else(|_| "[]".into());
+        server_write_file(cfg, safe, path, &body).await?;
+        return server_whitelist_get(cfg, safe).await;
+    }
+
+    Err("This game does not have an automatic whitelist file; use Settings (server password) or the live Console.".into())
 }
 
 fn sanitize_id(s: &str) -> Result<&str, String> {

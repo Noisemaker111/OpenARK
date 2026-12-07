@@ -12,6 +12,7 @@ import {
   Search,
   Server,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Terminal,
   Users,
@@ -37,10 +38,11 @@ import { PlayersBackupsView } from "./views/PlayersBackupsView";
 import { SystemView } from "./views/SystemView";
 import { GuideView } from "./views/GuideView";
 import { HubHomeView } from "./views/HubHomeView";
+import { HubAccessView } from "./views/HubAccessView";
 import { GameServerView, type GameServerTab } from "./views/GameServerView";
 
 type ArkTabId = "cluster" | "guide" | "rates" | "mods" | "players" | "system";
-type Scope = { kind: "hub" } | { kind: "ark" } | { kind: "server"; id: string };
+type Scope = { kind: "hub" } | { kind: "access" } | { kind: "ark" } | { kind: "server"; id: string };
 
 const ARK_TABS: Array<{ id: ArkTabId; label: string; short: string; Icon: typeof Server; mobile?: boolean }> = [
   { id: "cluster", label: "Cluster", short: "Maps", Icon: Server, mobile: true },
@@ -53,6 +55,7 @@ const ARK_TABS: Array<{ id: ArkTabId; label: string; short: string; Icon: typeof
 
 const SERVER_TABS: Array<{ id: GameServerTab; label: string; short: string; Icon: typeof Terminal }> = [
   { id: "console", label: "Console & Status", short: "Console", Icon: Terminal },
+  { id: "whitelist", label: "Whitelist", short: "Whitelist", Icon: ShieldCheck },
   { id: "settings", label: "Settings", short: "Settings", Icon: SlidersHorizontal },
   { id: "files", label: "Files", short: "Files", Icon: FolderOpen },
   { id: "backups", label: "Backups", short: "Backups", Icon: Archive },
@@ -61,6 +64,10 @@ const SERVER_TABS: Array<{ id: GameServerTab; label: string; short: string; Icon
 function parseLocation(): { scope: Scope; arkTab: ArkTabId; serverTab: GameServerTab } {
   const path = window.location.pathname;
   const hash = window.location.hash.replace("#", "").split("/")[0];
+
+  if (path.startsWith("/access")) {
+    return { scope: { kind: "access" }, arkTab: "cluster", serverTab: "console" };
+  }
 
   const srvMatch = path.match(/^\/server\/([A-Za-z0-9_-]+)/);
   if (srvMatch) {
@@ -120,6 +127,11 @@ export function App() {
   const goHub = () => {
     setScope({ kind: "hub" });
     window.history.pushState(null, "", "/");
+  };
+
+  const goAccess = () => {
+    setScope({ kind: "access" });
+    window.history.pushState(null, "", "/access");
   };
 
   const goArk = (nextTab: ArkTabId = "cluster") => {
@@ -343,9 +355,11 @@ export function App() {
   const brandTitle =
     scope.kind === "ark"
       ? status?.join.name || "ARK Cluster"
-      : scope.kind === "server"
-        ? activePelicanServer?.name || "Game Server"
-        : "Game Servers";
+      : scope.kind === "access"
+        ? "Access & Whitelist"
+        : scope.kind === "server"
+          ? activePelicanServer?.name || "Game Server"
+          : "Game Servers";
 
   return (
     <div className="min-h-screen bg-bg text-fg flex flex-col md:flex-row">
@@ -376,7 +390,7 @@ export function App() {
           </div>
         </button>
 
-        {scope.kind !== "hub" && (
+        {scope.kind !== "hub" && scope.kind !== "access" && (
           <button
             type="button"
             onClick={goHub}
@@ -402,19 +416,35 @@ export function App() {
         )}
 
         <nav className="space-y-0.5 flex-1 overflow-y-auto">
-          {scope.kind === "hub" ? (
+          {scope.kind === "hub" || scope.kind === "access" ? (
             <>
               <button
                 type="button"
                 onClick={goHub}
-                aria-current="page"
-                className="w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] bg-hover text-fg font-medium"
+                aria-current={scope.kind === "hub" ? "page" : undefined}
+                className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] transition-colors ${
+                  scope.kind === "hub" ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-hover/60"
+                }`}
               >
                 <span className="inline-flex items-center gap-2">
-                  <LayoutGrid className="w-4 h-4 text-accent" />
+                  <LayoutGrid className={`w-4 h-4 ${scope.kind === "hub" ? "text-accent" : ""}`} />
                   All servers
                 </span>
                 <span className="text-xs text-subtle">{1 + (hub?.servers.length || 0)}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={goAccess}
+                aria-current={scope.kind === "access" ? "page" : undefined}
+                className={`w-full h-8 px-2.5 rounded-md flex items-center justify-between text-[13px] transition-colors ${
+                  scope.kind === "access" ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-hover/60"
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <ShieldCheck className={`w-4 h-4 ${scope.kind === "access" ? "text-accent" : ""}`} />
+                  Access & Whitelist
+                </span>
               </button>
 
               <div className="pt-3 pb-1 px-2.5 text-[11px] font-medium text-subtle">Quick jump</div>
@@ -536,6 +566,16 @@ export function App() {
           <span className="font-semibold text-sm text-fg truncate">{brandTitle}</span>
         </div>
         <div className="flex items-center gap-1">
+          {(scope.kind === "hub" || scope.kind === "access") && (
+            <button
+              type="button"
+              onClick={scope.kind === "access" ? goHub : goAccess}
+              className={buttonClass(scope.kind === "access" ? "secondary" : "ghost", "sm")}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Whitelist
+            </button>
+          )}
           {scope.kind === "ark" && (
             <>
               <button
@@ -569,6 +609,12 @@ export function App() {
             onRefreshHub={refreshHub}
             onOpenArk={() => goArk("cluster")}
             onOpenServer={(id) => goServer(id, "console")}
+          />
+        ) : scope.kind === "access" ? (
+          <HubAccessView
+            hub={hub}
+            onOpenServerWhitelist={(id) => goServer(id, "whitelist")}
+            onRefreshSettings={refreshSettings}
           />
         ) : scope.kind === "server" ? (
           <GameServerView
@@ -652,7 +698,7 @@ export function App() {
       )}
 
       {scope.kind === "server" && (
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-2 border-t border-line grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
           {SERVER_TABS.map(({ id, short, Icon }) => {
             const active = serverTab === id;
             return (

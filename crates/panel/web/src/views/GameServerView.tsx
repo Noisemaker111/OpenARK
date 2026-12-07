@@ -1,25 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Archive,
   Check,
+  ChevronRight,
   Copy,
   FileText,
   Folder,
   Play,
+  Plus,
   RotateCw,
   Save,
   Send,
   Skull,
   Square,
   Trash2,
-  Archive,
-  ChevronRight,
 } from "lucide-react";
-import type { HubFileEntry, HubServerDetail } from "../lib/types";
+import type { GameWhitelistResp, HubFileEntry, HubServerDetail } from "../lib/types";
 import { api, del, durSec, formatGb, post, put } from "../lib/api";
 import { notify, track } from "../lib/notify";
-import { Button, Card, CardHeader, Empty, Input } from "../components/ui";
+import { Button, Card, CardHeader, Empty, Input, Switch } from "../components/ui";
 
-export type GameServerTab = "console" | "settings" | "files" | "backups";
+export type GameServerTab = "console" | "whitelist" | "settings" | "files" | "backups";
 
 function stripAnsi(s: string): string {
   return s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, "");
@@ -68,6 +69,11 @@ export function GameServerView({
   // Backups & delete state
   const [backupName, setBackupName] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState("");
+
+  // Per-game whitelist state
+  const [wl, setWl] = useState<GameWhitelistResp | null>(null);
+  const [wlLoading, setWlLoading] = useState(false);
+  const [wlInput, setWlInput] = useState("");
 
   const logBoxRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -197,6 +203,22 @@ export function GameServerView({
   useEffect(() => {
     if (tab === "files") void loadFiles(dir);
   }, [tab, dir, loadFiles]);
+
+  const loadWhitelist = useCallback(async () => {
+    setWlLoading(true);
+    try {
+      const r = await api<GameWhitelistResp>(`/api/hub/servers/${identifier}/whitelist`);
+      setWl(r);
+    } catch (e) {
+      notify.err(e);
+    } finally {
+      setWlLoading(false);
+    }
+  }, [identifier]);
+
+  useEffect(() => {
+    if (tab === "whitelist") void loadWhitelist();
+  }, [tab, loadWhitelist]);
 
   if (loading || !detail) {
     return <Empty>Loading game server…</Empty>;
@@ -420,6 +442,120 @@ export function GameServerView({
             </Card>
           )}
         </>
+      )}
+
+      {tab === "whitelist" && (
+        <Card>
+          <CardHeader
+            title="Player whitelist"
+            description={wl?.note || "Control who can join this game server."}
+            actions={
+              owner &&
+              wl &&
+              wl.kind === "minecraft" && (
+                <div className="flex items-center gap-2 text-xs text-muted">
+                  <span>Whitelist only</span>
+                  <Switch
+                    checked={wl.enabled}
+                    label="Toggle Minecraft whitelist"
+                    onChange={(next) =>
+                      void track(
+                        next ? "Enabling whitelist…" : "Disabling whitelist…",
+                        async () => {
+                          const r = await post<GameWhitelistResp>(`/api/hub/servers/${identifier}/whitelist`, {
+                            action: "toggle",
+                            enabled: next,
+                          });
+                          setWl(r);
+                        },
+                        next ? "Whitelist enabled" : "Whitelist disabled",
+                      )
+                    }
+                  />
+                </div>
+              )
+            }
+          />
+          {wlLoading || !wl ? (
+            <Empty>Loading whitelist…</Empty>
+          ) : wl.kind === "generic" ? (
+            <Empty>{wl.note}</Empty>
+          ) : (
+            <div className="p-4 space-y-4">
+              {owner && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const p = wlInput.trim();
+                    if (!p) return;
+                    setWlInput("");
+                    void track(
+                      `Whitelisting ${p}…`,
+                      async () => {
+                        const r = await post<GameWhitelistResp>(`/api/hub/servers/${identifier}/whitelist`, {
+                          action: "add",
+                          player: p,
+                        });
+                        setWl(r);
+                      },
+                      `Whitelisted ${p}`,
+                    );
+                  }}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <Input
+                    value={wlInput}
+                    onChange={(e) => setWlInput(e.target.value)}
+                    placeholder={wl.placeholder}
+                    className="flex-1 min-w-[200px]"
+                    required
+                  />
+                  <Button type="submit" variant="primary">
+                    <Plus className="w-3.5 h-3.5" />
+                    Add player
+                  </Button>
+                </form>
+              )}
+
+              {wl.entries.length === 0 ? (
+                <Empty>No whitelisted players yet.</Empty>
+              ) : (
+                <div className="divide-y divide-line rounded-lg border border-line overflow-hidden">
+                  {wl.entries.map((entry) => (
+                    <div key={entry.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-medium text-fg">{entry.name}</span>
+                        {entry.meta && <span className="ml-2 font-mono text-[11px] text-subtle">{entry.meta}</span>}
+                      </div>
+                      {owner && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            void track(
+                              `Removing ${entry.name}…`,
+                              async () => {
+                                const r = await post<GameWhitelistResp>(`/api/hub/servers/${identifier}/whitelist`, {
+                                  action: "remove",
+                                  player: entry.id,
+                                });
+                                setWl(r);
+                              },
+                              `Removed ${entry.name}`,
+                            )
+                          }
+                          aria-label={`Remove ${entry.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
       )}
 
       {tab === "settings" && (
