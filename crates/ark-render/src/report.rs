@@ -668,6 +668,7 @@ fn post_json_winhttp(url: &str, token: &str, body: &[u8], timeout_ms: i32) -> bo
     type OpenReqFn = unsafe extern "system" fn(HInternet, *const u16, *const u16, *const u16, *const u16, *const *const u16, u32) -> HInternet;
     type SendReqFn = unsafe extern "system" fn(HInternet, *const u16, u32, *const c_void, u32, u32, usize) -> i32;
     type RecvRespFn = unsafe extern "system" fn(HInternet, *mut c_void) -> i32;
+    type QueryHeadersFn = unsafe extern "system" fn(HInternet, u32, *const u16, *mut c_void, *mut u32, *mut u32) -> i32;
     type CloseFn = unsafe extern "system" fn(HInternet) -> i32;
 
     let open = sym!("WinHttpOpen", OpenFn);
@@ -676,10 +677,13 @@ fn post_json_winhttp(url: &str, token: &str, body: &[u8], timeout_ms: i32) -> bo
     let open_req = sym!("WinHttpOpenRequest", OpenReqFn);
     let send_req = sym!("WinHttpSendRequest", SendReqFn);
     let recv_resp = sym!("WinHttpReceiveResponse", RecvRespFn);
+    let query_headers = sym!("WinHttpQueryHeaders", QueryHeadersFn);
     let close = sym!("WinHttpCloseHandle", CloseFn);
 
     const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
     const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
+    const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
+    const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
 
     let ua = wide("ark-render/1.0");
     let session = unsafe { open(ua.as_ptr(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, std::ptr::null(), std::ptr::null(), 0) };
@@ -708,7 +712,7 @@ fn post_json_winhttp(url: &str, token: &str, body: &[u8], timeout_ms: i32) -> bo
     }
 
     let headers = wide(&format!("Content-Type: application/json\r\nX-Ark-Report-Token: {token}\r\n"));
-    let ok = unsafe {
+    let sent = unsafe {
         send_req(
             req,
             headers.as_ptr(),
@@ -720,6 +724,26 @@ fn post_json_winhttp(url: &str, token: &str, body: &[u8], timeout_ms: i32) -> bo
         ) != 0
             && recv_resp(req, std::ptr::null_mut()) != 0
     };
+    let mut status = 0u32;
+    let mut status_len = std::mem::size_of::<u32>() as u32;
+    let ok = if sent
+        && unsafe {
+            query_headers(
+                req,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                std::ptr::null(),
+                (&mut status as *mut u32).cast(),
+                &mut status_len,
+                std::ptr::null_mut(),
+            ) != 0
+        } {
+        (200..300).contains(&status)
+    } else {
+        false
+    };
+    if !ok {
+        crate::log(&format!("telemetry: POST {url} failed (sent={sent}, status={status})"));
+    }
     unsafe {
         close(req);
         close(conn);
@@ -746,7 +770,8 @@ fn write(exit_reason: &str) {
 
 /// Writes the final session report on clean close (`UGameEngine::PreExit`).
 pub fn finalize(exit_reason: &str) {
-    if !crate::in_shootergame() || crate::bench::is_bench_mode() || FINALIZED.swap(true, Relaxed) {
+    let allow_bench = crate::has_switch("-arktimeline");
+    if !crate::in_shootergame() || (crate::bench::is_bench_mode() && !allow_bench) || FINALIZED.swap(true, Relaxed) {
         return;
     }
     crate::diag::flush_final_sample();
@@ -757,7 +782,7 @@ pub fn finalize(exit_reason: &str) {
 /// Posts reports earlier sessions queued, from a background thread, once per launch.
 pub fn upload_pending() {
     static STARTED: AtomicBool = AtomicBool::new(false);
-    if STARTED.swap(true, Relaxed) || crate::bench::is_bench_mode() {
+    if STARTED.swap(true, Relaxed) || (crate::bench::is_bench_mode() && !crate::has_switch("-arktimeline")) {
         return;
     }
     let (Some((url, token)), Some((timeline_url, _))) = (telemetry_url("client-report"), telemetry_url("client-timeline")) else { return };

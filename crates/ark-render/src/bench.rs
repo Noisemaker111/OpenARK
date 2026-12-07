@@ -1193,8 +1193,12 @@ fn accept_ipc_join_line(trimmed: &str, source: &str) {
         &format!("\"qport\":{qport}"),
     );
     IPC_QPORT.store(qport, Relaxed);
-    // A fresh A2S/OWNINGID lookup, off-frame; the join itself doesn't wait for it when
-    // this server answered before (see `poll_ipc_join`).
+    // A fresh A2S/OWNINGID lookup, off-frame; a handover reconnect must never reuse the
+    // old server process's Steam ID, whereas a website click starts on the last answer.
+    if source == "reconnect" {
+        *STEAM_JOIN_TARGET.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        crate::modsync::forget(addr, qport);
+    }
     crate::modsync::refresh(addr, qport);
     // A website join replaces a pending launch auto-join; a bench script keeps running so
     // its later steps (wait-pawn) see the join land.
@@ -1453,6 +1457,9 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
         }
     }
     unsafe { (e.tick)(this, dt, idle) };
+    if e.exe == Exe::Client {
+        crate::hooks::on_engine_tick();
+    }
     if RECORDING.load(Relaxed) != 0 {
         TICK_US.lock().unwrap().push(t.elapsed().as_micros().min(u32::MAX as u128) as u32);
     }
@@ -2066,9 +2073,10 @@ fn stuck_in(c: &Counts) -> String {
 }
 
 /// A step that only passes time; it can't stall.
+/// `WaitEvent` is intentionally NOT here: if the game sits idle without the event ever
+/// arriving, the stall guard fails the run instead of holding the test slot forever.
 fn timed(s: &Step) -> bool {
-    // A wait-event ends on its own fail kinds, so it never counts as stalled.
-    matches!(s, Step::Wait(_) | Step::WaitEvent { .. } | Step::Begin(_) | Step::End | Step::Serve | Step::Quit)
+    matches!(s, Step::Wait(_) | Step::Begin(_) | Step::End | Step::Serve | Step::Quit)
 }
 
 fn write_serve_status(e: &Engine, r: &Run) {
@@ -2437,9 +2445,11 @@ fn step(e: &Engine, r: &mut Run) {
                     if let Some(bad) = bad_kinds.iter().find(|k| crate::diag::seen(k)) {
                         fail(e, r, &format!("the game reported {bad} while waiting for {ok}"));
                         return;
-                    } else {
-                        crate::diag::seen(ok)
                     }
+                    if crate::livemods::downloading() {
+                        r.progress = (Instant::now(), r.ticks);
+                    }
+                    crate::diag::seen(ok)
                 }
                 Step::Cmd(c) if e.exe == Exe::Client => match pc {
                     Some(pc) => {
@@ -2493,6 +2503,14 @@ fn step(e: &Engine, r: &mut Run) {
                     }
                     (Some(_), None) => true,
                     (None, _) => false,
+                },
+                Step::Ping => match pc {
+                    Some(pc) if pawn(pc) && crate::livemods::speaks() => {
+                        say("triggering middle-mouse ping");
+                        crate::pings::request_bench_ping();
+                        true
+                    }
+                    _ => false,
                 },
                 Step::UseSlot(i) => match (pc, e.use_slot[*i as usize]) {
                     (Some(pc), Some(f)) => {
