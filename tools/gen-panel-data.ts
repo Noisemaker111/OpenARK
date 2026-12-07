@@ -383,7 +383,9 @@ for (const s of asb.species || []) {
     passive: Boolean(t?.nonViolent),
     aff0: t?.affinityNeeded0 ? Math.round(t.affinityNeeded0) : 0,
     affPL: t?.affinityIncreasePL ? +Number(t.affinityIncreasePL).toFixed(1) : 0,
-    foodPS: t?.foodConsumptionBase ? +(Number(t.foodConsumptionBase) * 100).toFixed(4) : 0.15,
+    foodPS: t?.foodConsumptionBase
+      ? +(Number(t.foodConsumptionBase) * (Number(t.foodConsumptionMult) || 100)).toFixed(4)
+      : 0.35,
     torporPS: t?.torporDepletionPS0 ? +(Number(t.torporDepletionPS0) * 10).toFixed(3) : 1.0,
     hatchMin: hatchSec > 0 ? Math.round(hatchSec / 60) : 0,
     gestation,

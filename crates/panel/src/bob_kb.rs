@@ -703,22 +703,22 @@ pub const ARTIFACTS: &[ArtifactDef] = &[
     ArtifactDef { name: "Crag", map: "Ragnarok", cave: "Desert Labyrinth / Jungle Dungeon", coords: "30.3, 37.6", tip: "Ragnarok holds all 10 Island/Scorched artifacts across Jungle, Ice, Lava Golem & Lifes Labyrinth." },
 ];
 
-/// Exact ARK: Survival Evolved player cumulative XP thresholds for iconic milestones.
+/// Exact ARK: Survival Evolved player cumulative XP thresholds (ark.wiki.gg/wiki/Leveling).
 pub const XP_MILESTONES: &[(u32, u64, &'static str)] = &[
     (10, 190, "Bow, Bolas, Mortar & Pestle"),
     (21, 900, "Tranq Arrows, Smithy, Wooden Raft"),
-    (38, 4_500, "Pteranodon Saddle, Crossbow"),
-    (48, 12_000, "Fabricator, Metal Tools, Generator"),
-    (62, 39_500, "Argentavis Saddle, Longneck Tranq Darts"),
-    (74, 100_000, "Rex Saddle, Industrial Grill"),
-    (80, 165_000, "Industrial Forge, Industrial Cooker"),
-    (82, 194_000, "Chemistry Bench"),
-    (96, 750_000, "Giganotosaurus Saddle, Shocking Tranq Darts"),
-    (100, 1_360_000, "Heavy Auto Turret, Tek tier"),
-    (105, 3_660_000, "Max pre-ascension level"),
+    (38, 7_030, "Pteranodon Saddle, Crossbow"),
+    (48, 12_500, "Fabricator, Metal Tools, Generator"),
+    (62, 21_078, "Argentavis Saddle, Longneck Tranq Darts"),
+    (74, 85_000, "Rex Saddle, Industrial Grill"),
+    (80, 189_720, "Industrial Forge, Industrial Cooker"),
+    (82, 250_000, "Chemistry Bench"),
+    (96, 1_195_000, "Giganotosaurus Saddle, Shocking Tranq Darts"),
+    (100, 1_966_000, "Heavy Auto Turret, Tek tier"),
+    (105, 4_098_538, "Max pre-ascension level"),
 ];
 
-/// Approximate total XP needed for any player level 1..=105 (interpolated cleanly between official ASE breakpoints).
+/// Approximate total XP needed for any player level 1..=105 (official ASE multiplayer curve).
 pub fn xp_for_level(level: u32) -> u64 {
     const TABLE: &[(u32, u64)] = &[
         (1, 0),
@@ -727,27 +727,27 @@ pub fn xp_for_level(level: u32) -> u64 {
         (15, 450),
         (20, 810),
         (25, 1_450),
-        (30, 2_310),
-        (35, 3_550),
-        (38, 4_500),
-        (40, 5_350),
-        (45, 9_000),
-        (50, 14_500),
-        (55, 23_000),
-        (60, 34_500),
-        (62, 39_500),
-        (65, 50_000),
-        (70, 75_000),
-        (74, 100_000),
-        (75, 108_000),
-        (80, 165_000),
-        (82, 194_000),
-        (85, 250_000),
-        (90, 410_000),
-        (95, 670_000),
-        (96, 750_000),
-        (100, 1_360_000),
-        (105, 3_660_000),
+        (30, 2_500),
+        (35, 4_900),
+        (38, 7_030),
+        (40, 8_100),
+        (45, 10_800),
+        (50, 13_600),
+        (55, 16_500),
+        (60, 19_600),
+        (62, 21_078),
+        (65, 29_500),
+        (70, 56_000),
+        (74, 85_000),
+        (75, 97_000),
+        (80, 189_720),
+        (82, 250_000),
+        (85, 365_000),
+        (90, 650_000),
+        (95, 1_070_000),
+        (96, 1_195_000),
+        (100, 1_966_000),
+        (105, 4_098_538),
     ];
     let lvl = level.clamp(1, 105);
     for w in TABLE.windows(2) {
@@ -760,5 +760,5 @@ pub fn xp_for_level(level: u32) -> u64 {
             return x0 + ((x1 - x0) as f64 * frac).round() as u64;
         }
     }
-    3_660_000
+    4_098_538
 }

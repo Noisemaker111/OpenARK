@@ -5,18 +5,21 @@ import { durMin, post, putSettings } from "../lib/api";
 import {
   CREATURES,
   HEADLINES,
+  MILESTONES,
   PRESETS,
   SECTIONS,
   SECTION_IDS,
+  SP,
   type SectionId,
   breedingStats,
   friendlyLabel,
   knockoutStats,
+  levelCost,
+  ratesOf,
   sectionOf,
   settingKey,
   solveRaise,
   tamingStats,
-  wildLevelCap,
 } from "../lib/arkData";
 import { type RateUnit, fromLogPos, iniNumber, toLogPos } from "../lib/rates";
 import { track } from "../lib/notify";
@@ -33,6 +36,15 @@ const TPL_NOTE = /^sections: ([a-z,]+)$/;
 
 const SORTED_CREATURES = [...CREATURES].sort((a, b) => a.name.localeCompare(b.name));
 const BREEDABLE = SORTED_CREATURES.filter((c) => c.matureMin > 0);
+// Early, mid and late tames, so the taming slider shows its effect across the game at once.
+const TAME_BENCH = (
+  [
+    ["Pteranodon", "Ptera"],
+    ["Argentavis", "Argy"],
+    ["Rex", "Rex"],
+    ["Giganotosaurus", "Giga"],
+  ] as const
+).flatMap(([name, short]) => CREATURES.filter((c) => c.name === name).map((c) => ({ c, short })));
 
 function loadUnit(): RateUnit {
   try {
@@ -123,23 +135,17 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
   };
 
   // What the current values mean in game
-  const sp = boolByName("bUseSingleplayerSettings", false);
-  const spMature = sp ? 36.799 : 1;
-  const spCuddle = sp ? 0.167 : 1;
+  const rates = ratesOf(numByName, boolByName);
+  const { sp, xp, taming, dinoFood, hatch, mature, cuddleInt, imprintAmt } = rates;
+  const spMature = sp ? SP.mature : 1;
+  const spCuddle = sp ? SP.cuddle : 1;
   const harvest = numByName("HarvestAmountMultiplier", 1);
   const hHealth = numByName("HarvestHealthMultiplier", 1);
   const optHarvest = boolByName("UseOptimizedHarvestingHealth", false);
-  const xp = numByName("XPMultiplier", 1) * (sp ? 2 : 1);
-  const taming = numByName("TamingSpeedMultiplier", 1) * (sp ? 2.5 : 1);
-  const dinoFood = numByName("DinoCharacterFoodDrainMultiplier", 1);
-  const hatch = numByName("EggHatchSpeedMultiplier", 1) * (sp ? 10 : 1);
-  const mature = numByName("BabyMatureSpeedMultiplier", 1) * spMature;
-  const cuddleInt = numByName("BabyCuddleIntervalMultiplier", 1) * spCuddle;
-  const imprintAmt = numByName("BabyImprintAmountMultiplier", 1);
   const overDiff = numByName("OverrideOfficialDifficulty", 0);
   const diffOff = numByName("DifficultyOffset", 1);
   const effDiff = overDiff > 0 ? overDiff : Math.max(0.2, diffOff * 4);
-  const maxWild = wildLevelCap(overDiff, diffOff);
+  const maxWild = rates.wild;
   const maxTek = Math.round(maxWild * 1.2);
   const perfectTame = maxWild + Math.floor(maxWild * 0.5) - (maxWild % 2 === 0 ? 1 : 0);
   const loot = numByName("SupplyCrateLootQualityMultiplier", 1);
@@ -379,6 +385,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
   let outcome: ReactNode = null;
   let outcomeActions: ReactNode = null;
   if (tab === "harvest") {
+    const [ptera, argy, rexLv, maxLv] = MILESTONES.map((m) => levelCost(rates, m.level));
     outcome = (
       <>
         <Outcome icon="stone_pick" title="Stone pick on a river rock" sub={`${stonePickHits} hits`}>
@@ -394,18 +401,38 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
           <Stat icon="metal">{ankyNode} raw</Stat>
           <Stat icon="metal_ingot">{Math.floor(ankyNode / 2)} ingots</Stat>
         </Outcome>
-        <Outcome icon="metal_wall" title="Small metal base (1,400 ingots)" sub={`Metal stacks to ${Math.round(300 * stackMult)} · XP ${+xp.toFixed(2)}×`}>
+        <Outcome icon="metal_wall" title="Small metal base (1,400 ingots)" sub={`Metal stacks to ${Math.round(300 * stackMult)}`}>
           <Stat icon="metal_pick">{nodesPick} nodes by hand</Stat>
           <Stat icon="anky">{nodesAnky} by Anky</Stat>
         </Outcome>
-
+        <Outcome
+          icon="argy"
+          title="Crafting to the Ptera and Argy saddles"
+          sub={`Level 38 (${ptera.xp.toLocaleString()} XP) and level 62 (${argy.xp.toLocaleString()} XP) · ${+xp.toFixed(2)}× XP`}
+        >
+          <Stat icon="wood">
+            {ptera.rafts.toLocaleString()} · {argy.rafts.toLocaleString()} rafts
+          </Stat>
+          <Stat icon="narcotic">
+            {ptera.narcotics.toLocaleString()} · {argy.narcotics.toLocaleString()} narcotics
+          </Stat>
+        </Outcome>
+        <Outcome icon="rex" title="Hunting to the Rex saddle" sub={`Level 74 (${rexLv.xp.toLocaleString()} XP) · wild level ${maxWild} kills`}>
+          <Stat icon="rex">{rexLv.rexKills.toLocaleString()} Rex</Stat>
+          <Stat icon="raptor">{rexLv.alphaRaptorKills.toLocaleString()} Alpha Raptors</Stat>
+          <span className="text-muted">Level 105: {maxLv.rexKills.toLocaleString()} Rex</span>
+        </Outcome>
       </>
     );
   } else if (tab === "taming") {
     outcomeActions = creaturePicker(SORTED_CREATURES, creature.name);
     outcome = (
       <>
-        <Outcome icon={creature.icon} title={`Taming a level ${maxWild} ${creature.name}`} sub={`${creature.diet} · ${+taming.toFixed(2)}× taming`}>
+        <Outcome
+          icon={creature.icon}
+          title={`Taming a level ${maxWild} ${creature.name}`}
+          sub={[creature.passive ? "Passive tame" : "Knockout tame", creature.diet !== "other" && creature.diet, `${+taming.toFixed(2)}× taming`].filter(Boolean).join(" · ")}
+        >
           <Stat icon="kibble">
             {tame.kibbleCnt} · {durMin(tame.kibbleMin)}
           </Stat>
@@ -429,6 +456,25 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
             </span>
           </Stat>
         </Outcome>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 px-4 py-2.5 text-xs sm:grid-cols-4">
+          {TAME_BENCH.map(({ c, short }) => {
+            const t = tamingStats(c, maxWild, taming, dinoFood);
+            return (
+              <div key={c.name} className="flex min-w-0 items-center gap-2" title={`${c.name}, level ${maxWild}`}>
+                <ArkIcon slug={c.icon} size="md" />
+                <div className="min-w-0">
+                  <div className="truncate font-medium text-fg">
+                    {short} {maxWild}
+                  </div>
+                  <div className="flex flex-wrap gap-x-2.5 font-mono text-fg-2">
+                    <Stat icon="kibble">{durMin(t.kibbleMin)}</Stat>
+                    <Stat icon="raw_prime_meat">{durMin(t.primeMin)}</Stat>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </>
     );
   } else if (tab === "dinos") {

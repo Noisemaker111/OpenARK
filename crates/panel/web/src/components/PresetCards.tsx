@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, Trash2 } from "lucide-react";
 import type { CatalogItem } from "../lib/types";
-import { SECTIONS, SECTION_IDS, type SectionId, friendlyLabel, sectionOf, wildLevelCap } from "../lib/arkData";
+import { DERIVED, type Rates, SECTIONS, SECTION_IDS, type SectionId, friendlyLabel, ratesOf, sectionOf, wildLevelCap } from "../lib/arkData";
 import { type RateUnit, isRate } from "../lib/rates";
 import { Button } from "./ui";
 
@@ -141,6 +141,19 @@ export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, curren
     if (o === null && d === null) return null;
     return wildLevelCap(Number(o || 0), Number(d || 1));
   };
+  const ratesFrom = (raw: (n: string) => string | null): Rates =>
+    ratesOf(
+      (n, d) => {
+        const r = raw(n);
+        const x = Number(r);
+        return r === null || r === "" || !Number.isFinite(x) ? d : x;
+      },
+      (n, d) => {
+        const r = raw(n);
+        return r === null || r === "" ? d : /^true$/i.test(r);
+      },
+    );
+  const nowRates = ratesFrom(nowRaw);
 
   return (
     <section className="rounded-lg border border-line bg-surface">
@@ -167,6 +180,8 @@ export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, curren
             const changes = changesOf(plan(card), current, item);
             const bySection = SECTIONS.map((s) => [s.label, changes.filter((c) => sectionOf(c.key) === s.id).length] as const).filter(([, n]) => n > 0);
             const isOpen = expanded === card.id;
+            // Gameplay results as they would be after Apply: the card's values in the picked sections, yours elsewhere.
+            const after = ratesFrom((n) => (targets.includes(sectionOf(n)) ? cardRaw(card, n) ?? nowRaw(n) : nowRaw(n)));
             return (
               <div key={card.id} className="flex min-w-0 flex-col gap-2 rounded-md border border-line bg-surface-2 px-3 py-2.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -208,12 +223,25 @@ export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, curren
                 {targets.length > 0 && (
                 <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                   {headlines.map(([label, name]) => {
+                    let head = label;
                     let shown: string;
+                    let nowShown: string;
                     let dir = 0;
-                    if (name === "wild") {
+                    let what = "";
+                    const d = DERIVED[name];
+                    if (d) {
+                      const v = d.value(after);
+                      const now = d.value(nowRates);
+                      head = d.label?.(after) ?? label;
+                      shown = d.fmt(v);
+                      nowShown = d.fmt(now);
+                      dir = shown === nowShown ? 0 : Math.sign(v - now);
+                      what = `${d.what}. `;
+                    } else if (name === "wild") {
                       const v = wild((n) => cardRaw(card, n));
-                      const now = wild((n) => nowRaw(n));
+                      const now = wild(nowRaw);
                       shown = v === null ? "–" : String(v);
+                      nowShown = String(now);
                       dir = v === null || now === null ? 0 : Math.sign(v - now);
                     } else {
                       const k = keyOf(name);
@@ -221,6 +249,7 @@ export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, curren
                       const raw = cardRaw(card, name);
                       shown = raw === null ? "–" : fmtSetting(item(k), raw, unit);
                       const now = nowRaw(name);
+                      nowShown = fmtSetting(item(k), now, unit);
                       if (raw !== null && !sameValue(raw, now)) {
                         const a = Number(raw);
                         const b = Number(now);
@@ -228,8 +257,8 @@ export function PresetCards({ cards, headlines, applyTo, onApplyTo, plan, curren
                       }
                     }
                     return (
-                      <div key={name} className="min-w-0" title={dir ? `Now ${name === "wild" ? wild(nowRaw) : fmtSetting(item(keyOf(name) ?? ""), nowRaw(name), unit)}` : "Same as now"}>
-                        <div className="text-[11px] text-subtle">{label}</div>
+                      <div key={name} className="min-w-0" title={`${what}${dir ? `Now ${nowShown}` : "Same as now"}`}>
+                        <div className="text-[11px] text-subtle">{head}</div>
                         <div className={`inline-flex items-center gap-0.5 font-mono text-xs ${dir ? "text-fg" : "text-muted"}`}>
                           {shown}
                           {dir > 0 && <ArrowUp className="h-3 w-3 text-subtle" />}
