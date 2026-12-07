@@ -1,5 +1,6 @@
-//! Builds the 1-click Windows speedup installer ZIP (`d3d11.dll` + install/uninstall scripts)
-//! pre-configured for this cluster's public join address and password.
+//! Builds the 1-click Windows JonsPatch installer ZIP (`d3d11.dll` + clean PowerShell
+//! installer/uninstaller + `jonspatch://` / `arkjoin://` URL handler) pre-configured for
+//! this cluster's public join address and password.
 
 use crate::config::{self, Config};
 use crate::util;
@@ -8,6 +9,10 @@ use crate::util;
 pub fn telemetry_token(c: &Config) -> String {
     let seed = format!("ark-telemetry:{}:{}", c.cluster_id, c.game.admin_password);
     util::hex(&util::sha256(seed.as_bytes()))[..32].to_string()
+}
+
+fn ps_single(s: &str) -> String {
+    s.replace('\'', "''")
 }
 
 pub fn build_client_pack_zip(c: &Config, dll_bytes: &[u8], panel_origin: &str) -> Vec<u8> {
@@ -40,11 +45,23 @@ pub fn build_client_pack_zip(c: &Config, dll_bytes: &[u8], panel_origin: &str) -
         format!("-NoBattlEye -nosplash -arkjoin={host}:{game_port} -arkqport={query_port} -arkpw={pw}")
     };
 
-    let arkjoin_handler_ps1 = "\
+    // URL protocol handler registered for both jonspatch:// and arkjoin://.
+    let join_handler_ps1 = "\
 param([string]$Uri)\r\n\
-$bin = Split-Path -Parent $MyInvocation.MyCommand.Path\r\n\
-if (-not $Uri) { exit 0 }\r\n\
-$raw = $Uri -replace '^arkjoin://', ''\r\n\
+$ErrorActionPreference = 'Stop'\r\n\
+$bin = $PSScriptRoot\r\n\
+$logFile = Join-Path $bin 'jonspatch-join.log'\r\n\
+function Log([string]$msg) {\r\n\
+  try {\r\n\
+    $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'\r\n\
+    Add-Content -Path $logFile -Value \"[$ts] $msg\" -Encoding UTF8\r\n\
+  } catch {}\r\n\
+}\r\n\
+if (-not $Uri) { Log 'invoked without URI'; exit 0 }\r\n\
+$clean = $Uri.Trim().Trim('\"')\r\n\
+$safeUri = $clean -replace '(pw=)[^&]+', '$1***'\r\n\
+Log \"join request: $safeUri\"\r\n\
+$raw = $clean -replace '^(jonspatch|arkjoin)://', ''\r\n\
 $parts = $raw.Split('?', 2)\r\n\
 $addr = $parts[0].TrimEnd('/')\r\n\
 $qport = '27015'; $pw = ''\r\n\
@@ -57,79 +74,242 @@ if ($parts.Length -gt 1) {\r\n\
     }\r\n\
   }\r\n\
 }\r\n\
-if (-not $addr) { exit 0 }\r\n\
-$running = Get-Process -Name ShooterGame -ErrorAction SilentlyContinue\r\n\
-if ($running) {\r\n\
-  Set-Content -Path (Join-Path $bin 'ark-join-now.txt') -Value \"$addr|$qport|$pw\" -Encoding ASCII\r\n\
+if (-not $addr) { Log 'missing server address'; exit 0 }\r\n\
+$hostOnly = ($addr -split ':')[0]\r\n\
+# Ensure Steam is running so Steamworks auth and Workshop downloads work.\r\n\
+if (-not (Get-Process -Name steam -ErrorAction SilentlyContinue)) {\r\n\
+  try {\r\n\
+    $steamExe = (Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -ErrorAction SilentlyContinue).SteamExe\r\n\
+    if ($steamExe) { $steamExe = $steamExe -replace '/', '\\' }\r\n\
+    if (-not $steamExe -or -not (Test-Path $steamExe)) { $steamExe = 'C:\\Program Files (x86)\\Steam\\steam.exe' }\r\n\
+    if (Test-Path $steamExe) { Log \"starting Steam: $steamExe\"; Start-Process -FilePath $steamExe -ArgumentList '-silent' }\r\n\
+  } catch {}\r\n\
+}\r\n\
+$running = @(Get-Process -Name ShooterGame -ErrorAction SilentlyContinue)\r\n\
+if ($running.Count -gt 0) {\r\n\
+  $dllPath = Join-Path $bin 'd3d11.dll'\r\n\
+  $hasDll = Test-Path $dllPath\r\n\
+  try {\r\n\
+    $mods = @($running[0].Modules | ForEach-Object { $_.FileName })\r\n\
+    if ($mods.Count -gt 0) { $hasDll = ($mods -contains $dllPath) }\r\n\
+  } catch {}\r\n\
+  if ($hasDll) {\r\n\
+    $tmp = Join-Path $bin 'ark-join-now.txt.tmp'\r\n\
+    $dst = Join-Path $bin 'ark-join-now.txt'\r\n\
+    Set-Content -Path $tmp -Value \"$addr|$qport|$pw\" -Encoding ASCII -NoNewline\r\n\
+    Move-Item -Force $tmp $dst\r\n\
+    Log \"wrote ark-join-now.txt for running ShooterGame ($addr, qport $qport)\"\r\n\
+    $h = ($running | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle\r\n\
+    if ($h -and $h -ne [IntPtr]::Zero) {\r\n\
+      try {\r\n\
+        Add-Type -Name JonsPatchWin -Namespace Win32 -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int n); [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h);'\r\n\
+        [Win32.JonsPatchWin]::ShowWindow($h, 9) | Out-Null\r\n\
+        [Win32.JonsPatchWin]::SetForegroundWindow($h) | Out-Null\r\n\
+      } catch {}\r\n\
+    }\r\n\
+    exit 0\r\n\
+  }\r\n\
+  $steamUri = if ($pw) { \"steam://connect/$hostOnly`:$qport/$([Uri]::EscapeDataString($pw))\" } else { \"steam://connect/$hostOnly`:$qport\" }\r\n\
+  Log \"ShooterGame running without JonsPatch DLL; falling back to Steam connect\"\r\n\
+  Start-Process $steamUri\r\n\
   exit 0\r\n\
 }\r\n\
-$args = @('-NoBattlEye', '-nosplash', \"-arkjoin=$addr\", \"-arkqport=$qport\")\r\n\
-if ($pw) { $args += \"-arkpw=$pw\" }\r\n\
-Start-Process -FilePath (Join-Path $bin 'ShooterGame.exe') -WorkingDirectory $bin -ArgumentList $args\r\n";
+$exe = Join-Path $bin 'ShooterGame.exe'\r\n\
+if (-not (Test-Path $exe)) { Log \"ShooterGame.exe not found at $exe\"; exit 1 }\r\n\
+$launchArgs = @('-NoBattlEye', '-nosplash', \"-arkjoin=$addr\", \"-arkqport=$qport\")\r\n\
+if ($pw) { $launchArgs += \"-arkpw=$pw\" }\r\n\
+Log \"launching ShooterGame.exe -> $addr (qport $qport)\"\r\n\
+Start-Process -FilePath $exe -WorkingDirectory $bin -ArgumentList $launchArgs\r\n";
 
-    let install_bat = format!(
-        "@echo off\r\n\
-setlocal enabledelayedexpansion\r\n\
-title ARK Speedup Installer ({name})\r\n\
-echo ============================================================\r\n\
-echo   ARK: Survival Evolved Speedup Patch Installer\r\n\
-echo   Server: {name} ({host}:{query_port})\r\n\
-echo ============================================================\r\n\
-echo.\r\n\
-echo What this does:\r\n\
-echo  1. Finds your Steam ARK folder automatically.\r\n\
-echo  2. Copies d3d11.dll next to ShooterGame.exe (no game files overwritten).\r\n\
-echo  3. Creates a 1-click Desktop shortcut and registers the website Join button.\r\n\
-echo  * Press F1 anytime in-game or on menus to open the console.\r\n\
-echo  * Uninstall anytime by double-clicking Uninstall-ARK-Speedup.bat.\r\n\
-echo.\r\n\
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
-  \"$src = Join-Path '%~dp0' 'd3d11.dll'; $hdl = Join-Path '%~dp0' 'arkjoin-handler.ps1'; $tel = Join-Path '%~dp0' 'ark-telemetry.txt';\" ^\r\n\
-  \"if (-not (Test-Path $src)) {{ Write-Host 'ERROR: Extract the entire ZIP folder first!' -ForegroundColor Red; exit 1 }};\" ^\r\n\
-  \"$roots = @('C:\\Program Files (x86)\\Steam','C:\\Program Files\\Steam');\" ^\r\n\
-  \"try {{ $r = (Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -EA SilentlyContinue).SteamPath; if ($r) {{ $roots += ($r -replace '/','\\') }} }} catch {{}};\" ^\r\n\
-  \"$libs = @($roots);\" ^\r\n\
-  \"foreach ($r in $roots) {{ $vdf = Join-Path $r 'steamapps\\libraryfolders.vdf'; if (Test-Path $vdf) {{ [regex]::Matches((Get-Content $vdf -Raw), '\\\"path\\\"\\s+\\\"([^\\\"]+)\\\"') | ForEach-Object {{ $libs += ($_.Groups[1].Value -replace '\\\\\\\\','\\') }} }} }};\" ^\r\n\
-  \"'C','D','E','F','G','H' | ForEach-Object {{ $libs += $_ + ':\\SteamLibrary'; $libs += $_ + ':\\Steam' }};\" ^\r\n\
-  \"$bin = $null; foreach ($l in ($libs | Select-Object -Unique)) {{ $cand = Join-Path $l 'steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64'; if (Test-Path (Join-Path $cand 'ShooterGame.exe')) {{ $bin = $cand; break }} }};\" ^\r\n\
-  \"if (-not $bin) {{ $bin = Read-Host 'Could not auto-find ARK. Paste your ...\\ARK\\ShooterGame\\Binaries\\Win64 path' }};\" ^\r\n\
-  \"if (-not (Test-Path (Join-Path $bin 'ShooterGame.exe'))) {{ Write-Host 'ERROR: ShooterGame.exe not found in that folder.' -ForegroundColor Red; exit 1 }};\" ^\r\n\
-  \"Copy-Item -Force $src (Join-Path $bin 'd3d11.dll');\" ^\r\n\
-  \"if (Test-Path $tel) {{ Copy-Item -Force $tel (Join-Path $bin 'ark-telemetry.txt') }};\" ^\r\n\
-  \"if (Test-Path $hdl) {{ Copy-Item -Force $hdl (Join-Path $bin 'arkjoin-handler.ps1');\" ^\r\n\
-  \"  $reg = 'HKCU:\\Software\\Classes\\arkjoin'; New-Item -Path ($reg + '\\shell\\open\\command') -Force | Out-Null;\" ^\r\n\
-  \"  Set-ItemProperty -Path $reg -Name '(default)' -Value 'URL:ARK Fast Join'; Set-ItemProperty -Path $reg -Name 'URL Protocol' -Value '';\" ^\r\n\
-  \"  Set-ItemProperty -Path ($reg + '\\shell\\open\\command') -Name '(default)' -Value ('powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + (Join-Path $bin 'arkjoin-handler.ps1') + '\" \"%1\"') }};\" ^\r\n\
-  \"$ws = New-Object -ComObject WScript.Shell; $desk = [Environment]::GetFolderPath('Desktop');\" ^\r\n\
-  \"$sc = $ws.CreateShortcut((Join-Path $desk 'Play ARK (Fast - {name}).lnk'));\" ^\r\n\
-  \"$sc.TargetPath = (Join-Path $bin 'ShooterGame.exe'); $sc.WorkingDirectory = $bin; $sc.Arguments = '{shortcut_args}'; $sc.Save();\" ^\r\n\
-  \"Write-Host ('Installed cleanly into: ' + $bin) -ForegroundColor Green;\" ^\r\n\
-  \"Write-Host 'Registered website 1-click Join button (arkjoin://) and Desktop shortcut.' -ForegroundColor Green\"\r\n\
-if errorlevel 1 ( pause & exit /b 1 )\r\n\
-echo.\r\n\
-echo Ready! Double-click 'Play ARK (Fast - {name})' on your Desktop OR click Join on the website.\r\n\
-echo.\r\n\
-pause\r\n"
+    let install_ps1 = format!(
+        "$ErrorActionPreference = 'Stop'\r\n\
+$here = $PSScriptRoot\r\n\
+$expectedSha = '{sha}'\r\n\
+$serverName = '{name_ps}'\r\n\
+$shortcutArgs = '{shortcut_ps}'\r\n\
+\r\n\
+Write-Host '============================================================' -ForegroundColor Cyan\r\n\
+Write-Host \"  JonsPatch Installer ($serverName)\" -ForegroundColor Cyan\r\n\
+Write-Host '============================================================' -ForegroundColor Cyan\r\n\
+Write-Host ''\r\n\
+\r\n\
+# Clear Mark-of-the-Web on extracted files so Windows never blocks the DLL or handler.\r\n\
+Get-ChildItem -Path $here -File -ErrorAction SilentlyContinue | ForEach-Object {{ try {{ Unblock-File -Path $_.FullName -ErrorAction SilentlyContinue }} catch {{}} }}\r\n\
+\r\n\
+$srcDll = Join-Path $here 'd3d11.dll'\r\n\
+$srcJoin = Join-Path $here 'jonspatch-join.ps1'\r\n\
+$srcTel = Join-Path $here 'ark-telemetry.txt'\r\n\
+if (-not (Test-Path $srcDll)) {{\r\n\
+  Write-Host 'ERROR: Extract the entire JonsPatch.zip folder first (right-click -> Extract All), then run Install-JonsPatch.bat!' -ForegroundColor Red\r\n\
+  exit 1\r\n\
+}}\r\n\
+\r\n\
+function Find-ArkBin {{\r\n\
+  $roots = New-Object System.Collections.Generic.List[string]\r\n\
+  foreach ($p in @('C:\\Program Files (x86)\\Steam', 'C:\\Program Files\\Steam')) {{ $roots.Add($p) }}\r\n\
+  foreach ($regPath in @('HKCU:\\Software\\Valve\\Steam', 'HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam', 'HKLM:\\SOFTWARE\\Valve\\Steam')) {{\r\n\
+    try {{\r\n\
+      $props = Get-ItemProperty $regPath -ErrorAction SilentlyContinue\r\n\
+      foreach ($k in @('SteamPath', 'InstallPath')) {{\r\n\
+        if ($props.$k) {{ $roots.Add(($props.$k -replace '/', '\\')) }}\r\n\
+      }}\r\n\
+    }} catch {{}}\r\n\
+  }}\r\n\
+  $libs = New-Object System.Collections.Generic.List[string]\r\n\
+  foreach ($r in ($roots | Select-Object -Unique)) {{\r\n\
+    if (-not $r) {{ continue }}\r\n\
+    $libs.Add($r)\r\n\
+    foreach ($rel in @('steamapps\\libraryfolders.vdf', 'config\\libraryfolders.vdf')) {{\r\n\
+      $vdf = Join-Path $r $rel\r\n\
+      if (Test-Path $vdf) {{\r\n\
+        $raw = Get-Content -Path $vdf -Raw -ErrorAction SilentlyContinue\r\n\
+        if ($raw) {{\r\n\
+          foreach ($m in [regex]::Matches($raw, '\"path\"\\s+\"([^\"]+)\"')) {{\r\n\
+            $libs.Add(($m.Groups[1].Value -replace '\\\\\\\\', '\\'))\r\n\
+          }}\r\n\
+        }}\r\n\
+      }}\r\n\
+    }}\r\n\
+  }}\r\n\
+  foreach ($drv in (Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {{\r\n\
+    $root = $drv.Root\r\n\
+    foreach ($sub in @('SteamLibrary', 'Steam', 'Games\\Steam', 'Games\\SteamLibrary', 'Program Files (x86)\\Steam', 'Program Files\\Steam')) {{\r\n\
+      $libs.Add((Join-Path $root $sub))\r\n\
+    }}\r\n\
+  }}\r\n\
+  foreach ($l in ($libs | Select-Object -Unique)) {{\r\n\
+    $cand = Join-Path $l 'steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64'\r\n\
+    if (Test-Path (Join-Path $cand 'ShooterGame.exe')) {{ return $cand }}\r\n\
+  }}\r\n\
+  return $null\r\n\
+}}\r\n\
+\r\n\
+$bin = Find-ArkBin\r\n\
+if (-not $bin) {{\r\n\
+  Write-Host 'Could not auto-find ARK in Steam libraries.' -ForegroundColor Yellow\r\n\
+  $bin = (Read-Host 'Paste your ...\\ARK\\ShooterGame\\Binaries\\Win64 folder path').Trim().Trim('\"')\r\n\
+}}\r\n\
+if (-not $bin -or -not (Test-Path (Join-Path $bin 'ShooterGame.exe'))) {{\r\n\
+  Write-Host \"ERROR: ShooterGame.exe not found in: $bin\" -ForegroundColor Red\r\n\
+  exit 1\r\n\
+}}\r\n\
+\r\n\
+while (Get-Process -Name ShooterGame -ErrorAction SilentlyContinue) {{\r\n\
+  Write-Host 'ARK (ShooterGame.exe) is currently running. Close ARK first so d3d11.dll can be updated cleanly.' -ForegroundColor Yellow\r\n\
+  Read-Host 'Press Enter once ARK is closed (or Ctrl+C to cancel)' | Out-Null\r\n\
+}}\r\n\
+\r\n\
+$dstDll = Join-Path $bin 'd3d11.dll'\r\n\
+Copy-Item -Force $srcDll $dstDll\r\n\
+try {{ Unblock-File -Path $dstDll -ErrorAction SilentlyContinue }} catch {{}}\r\n\
+$gotSha = (Get-FileHash -Path $dstDll -Algorithm SHA256).Hash.ToLower()\r\n\
+if ($gotSha -ne $expectedSha.ToLower()) {{\r\n\
+  Write-Host \"ERROR: d3d11.dll copy verification failed (got $gotSha, expected $expectedSha)\" -ForegroundColor Red\r\n\
+  exit 1\r\n\
+}}\r\n\
+\r\n\
+if (Test-Path $srcTel) {{\r\n\
+  Copy-Item -Force $srcTel (Join-Path $bin 'ark-telemetry.txt')\r\n\
+}}\r\n\
+if (Test-Path $srcJoin) {{\r\n\
+  $dstJoin = Join-Path $bin 'jonspatch-join.ps1'\r\n\
+  Copy-Item -Force $srcJoin $dstJoin\r\n\
+  try {{ Unblock-File -Path $dstJoin -ErrorAction SilentlyContinue }} catch {{}}\r\n\
+  $psExe = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'\r\n\
+  $cmdLine = '\"' + $psExe + '\" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + $dstJoin + '\" \"%1\"'\r\n\
+  foreach ($scheme in @('jonspatch', 'arkjoin')) {{\r\n\
+    $reg = \"HKCU:\\Software\\Classes\\$scheme\"\r\n\
+    New-Item -Path \"$reg\\shell\\open\\command\" -Force | Out-Null\r\n\
+    Set-ItemProperty -Path $reg -Name '(default)' -Value 'URL:JonsPatch ARK Join'\r\n\
+    Set-ItemProperty -Path $reg -Name 'URL Protocol' -Value ''\r\n\
+    Set-ItemProperty -Path \"$reg\\shell\\open\\command\" -Name '(default)' -Value $cmdLine\r\n\
+  }}\r\n\
+}}\r\n\
+\r\n\
+$ws = New-Object -ComObject WScript.Shell\r\n\
+$desk = [Environment]::GetFolderPath('Desktop')\r\n\
+$oldLnk = Join-Path $desk \"Play ARK (Fast - $serverName).lnk\"\r\n\
+if (Test-Path $oldLnk) {{ Remove-Item -Force $oldLnk -ErrorAction SilentlyContinue }}\r\n\
+$lnkPath = Join-Path $desk 'Play ARK (JonsPatch).lnk'\r\n\
+$sc = $ws.CreateShortcut($lnkPath)\r\n\
+$sc.TargetPath = Join-Path $bin 'ShooterGame.exe'\r\n\
+$sc.WorkingDirectory = $bin\r\n\
+$sc.Arguments = $shortcutArgs\r\n\
+$sc.Save()\r\n\
+\r\n\
+Write-Host ''\r\n\
+Write-Host \"Installed JonsPatch cleanly into: $bin\" -ForegroundColor Green\r\n\
+Write-Host 'Verified d3d11.dll SHA-256, registered website Join (jonspatch:// + arkjoin://), and created Desktop shortcut.' -ForegroundColor Green\r\n\
+Write-Host ''\r\n\
+Write-Host 'Ready! Double-click \"Play ARK (JonsPatch)\" on your Desktop OR click Join on the website.' -ForegroundColor Cyan\r\n",
+        sha = sha,
+        name_ps = ps_single(name),
+        shortcut_ps = ps_single(&shortcut_args),
     );
 
-    let uninstall_bat = format!(
-        "@echo off\r\n\
-title Uninstall ARK Speedup Patch\r\n\
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
-  \"$roots = @('C:\\Program Files (x86)\\Steam','C:\\Program Files\\Steam');\" ^\r\n\
-  \"try {{ $r = (Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -EA SilentlyContinue).SteamPath; if ($r) {{ $roots += ($r -replace '/','\\') }} }} catch {{}};\" ^\r\n\
-  \"$libs = @($roots);\" ^\r\n\
-  \"foreach ($r in $roots) {{ $vdf = Join-Path $r 'steamapps\\libraryfolders.vdf'; if (Test-Path $vdf) {{ [regex]::Matches((Get-Content $vdf -Raw), '\\\"path\\\"\\s+\\\"([^\\\"]+)\\\"') | ForEach-Object {{ $libs += ($_.Groups[1].Value -replace '\\\\\\\\','\\') }} }} }};\" ^\r\n\
-  \"'C','D','E','F','G','H' | ForEach-Object {{ $libs += $_ + ':\\SteamLibrary'; $libs += $_ + ':\\Steam' }};\" ^\r\n\
-  \"$removed = 0; foreach ($l in ($libs | Select-Object -Unique)) {{ $b = Join-Path $l 'steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64'; foreach ($f in @('d3d11.dll','arkjoin-handler.ps1','ark-join-now.txt','ark-telemetry.txt','ark-session-report.txt','ark-session-report.json')) {{ $p = Join-Path $b $f; if (Test-Path $p) {{ Remove-Item -Force $p; if ($f -eq 'd3d11.dll') {{ Write-Host ('Removed: ' + $p) -ForegroundColor Green; $removed++ }} }} }} }};\" ^\r\n\
-  \"Remove-Item -Recurse -Force -ErrorAction SilentlyContinue 'HKCU:\\Software\\Classes\\arkjoin';\" ^\r\n\
-  \"$lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Play ARK (Fast - {name}).lnk'; if (Test-Path $lnk) {{ Remove-Item -Force $lnk }};\" ^\r\n\
-  \"if ($removed -eq 0) {{ Write-Host 'No d3d11.dll found (already uninstalled).' -ForegroundColor Yellow }}\"\r\n\
-pause\r\n"
+    let uninstall_ps1 = format!(
+        "$ErrorActionPreference = 'SilentlyContinue'\r\n\
+$serverName = '{name_ps}'\r\n\
+$roots = New-Object System.Collections.Generic.List[string]\r\n\
+foreach ($p in @('C:\\Program Files (x86)\\Steam', 'C:\\Program Files\\Steam')) {{ $roots.Add($p) }}\r\n\
+foreach ($regPath in @('HKCU:\\Software\\Valve\\Steam', 'HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam', 'HKLM:\\SOFTWARE\\Valve\\Steam')) {{\r\n\
+  $props = Get-ItemProperty $regPath -ErrorAction SilentlyContinue\r\n\
+  foreach ($k in @('SteamPath', 'InstallPath')) {{ if ($props.$k) {{ $roots.Add(($props.$k -replace '/', '\\')) }} }}\r\n\
+}}\r\n\
+$libs = New-Object System.Collections.Generic.List[string]\r\n\
+foreach ($r in ($roots | Select-Object -Unique)) {{\r\n\
+  if (-not $r) {{ continue }}\r\n\
+  $libs.Add($r)\r\n\
+  foreach ($rel in @('steamapps\\libraryfolders.vdf', 'config\\libraryfolders.vdf')) {{\r\n\
+    $vdf = Join-Path $r $rel\r\n\
+    if (Test-Path $vdf) {{\r\n\
+      $raw = Get-Content -Path $vdf -Raw -ErrorAction SilentlyContinue\r\n\
+      if ($raw) {{ foreach ($m in [regex]::Matches($raw, '\"path\"\\s+\"([^\"]+)\"')) {{ $libs.Add(($m.Groups[1].Value -replace '\\\\\\\\', '\\')) }} }}\r\n\
+    }}\r\n\
+  }}\r\n\
+}}\r\n\
+foreach ($drv in (Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {{\r\n\
+  foreach ($sub in @('SteamLibrary', 'Steam', 'Games\\Steam', 'Games\\SteamLibrary', 'Program Files (x86)\\Steam', 'Program Files\\Steam')) {{\r\n\
+    $libs.Add((Join-Path $drv.Root $sub))\r\n\
+  }}\r\n\
+}}\r\n\
+$removed = 0\r\n\
+foreach ($l in ($libs | Select-Object -Unique)) {{\r\n\
+  $b = Join-Path $l 'steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64'\r\n\
+  foreach ($f in @('d3d11.dll','jonspatch-join.ps1','jonspatch-join.log','arkjoin-handler.ps1','ark-join-now.txt','ark-telemetry.txt','ark-session-report.txt','ark-session-report.json')) {{\r\n\
+    $p = Join-Path $b $f\r\n\
+    if (Test-Path $p) {{\r\n\
+      Remove-Item -Force $p\r\n\
+      if ($f -eq 'd3d11.dll') {{ Write-Host \"Removed: $p\" -ForegroundColor Green; $removed++ }}\r\n\
+    }}\r\n\
+  }}\r\n\
+}}\r\n\
+foreach ($scheme in @('jonspatch', 'arkjoin')) {{ Remove-Item -Recurse -Force \"HKCU:\\Software\\Classes\\$scheme\" -ErrorAction SilentlyContinue }}\r\n\
+$desk = [Environment]::GetFolderPath('Desktop')\r\n\
+foreach ($lnkName in @('Play ARK (JonsPatch).lnk', \"Play ARK (Fast - $serverName).lnk\")) {{\r\n\
+  $lnk = Join-Path $desk $lnkName\r\n\
+  if (Test-Path $lnk) {{ Remove-Item -Force $lnk }}\r\n\
+}}\r\n\
+if ($removed -eq 0) {{ Write-Host 'JonsPatch is already uninstalled (no d3d11.dll found).' -ForegroundColor Yellow }} else {{ Write-Host 'JonsPatch uninstalled cleanly.' -ForegroundColor Green }}\r\n",
+        name_ps = ps_single(name),
     );
+
+    let install_bat = "\
+@echo off\r\n\
+title JonsPatch Installer\r\n\
+\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"%~dp0Install-JonsPatch.ps1\"\r\n\
+echo.\r\n\
+pause\r\n";
+
+    let uninstall_bat = "\
+@echo off\r\n\
+title Uninstall JonsPatch\r\n\
+\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"%~dp0Uninstall-JonsPatch.ps1\"\r\n\
+echo.\r\n\
+pause\r\n";
 
     let readme = format!(
-        "ARK: Survival Evolved Speedup Patch ({name})\r\n\
+        "JonsPatch for ARK: Survival Evolved ({name})\r\n\
 =============================================\r\n\
 \r\n\
 Server address: {host}:{query_port}\r\n\
@@ -138,25 +318,26 @@ Join password:  {pw}\r\n\
 DLL SHA-256:    {sha}\r\n\
 \r\n\
 HOW TO INSTALL (10 seconds):\r\n\
-1. Extract this entire ZIP into a normal folder.\r\n\
-2. Double-click Install-ARK-Speedup.bat.\r\n\
-3. Launch ARK using the new Desktop shortcut (or Steam -> 'Play ARK (No BattlEye Anti-Cheat)').\r\n\
+1. Right-click JonsPatch.zip -> Extract All.\r\n\
+2. Double-click Install-JonsPatch.bat.\r\n\
+3. Launch ARK using 'Play ARK (JonsPatch)' on your Desktop OR click Join on the website.\r\n\
 \r\n\
 WHAT IT DOES:\r\n\
-- Merges metal/stone/wood base pieces into 32m chunks (2x+ faster FPS in bases).\r\n\
-- Replaces slow UE4 memory allocator, tick scheduler, and frustum/occlusion culling.\r\n\
-- Fixes ARK's long map-load freeze on first join.\r\n\
-- Zero game files are modified. Delete d3d11.dll (or run Uninstall-ARK-Speedup.bat) to revert.\r\n\
-- On close, writes ark-session-report.txt and sends anonymous FPS/function timings to the cluster panel.\r\n\
+- Boosts FPS and removes long map-load freezes.\r\n\
+- Auto-downloads the server's Workshop mods before joining and hot-loads new mods live.\r\n\
+- Registers the website's 1-click Join button (jonspatch:// and arkjoin://).\r\n\
+- Zero game files are modified. Double-click Uninstall-JonsPatch.bat (or delete d3d11.dll) to revert.\r\n\
 - For private/unofficial No-BattlEye servers only (our server has BattlEye off).\r\n"
     );
 
     util::zip_store(&[
         ("d3d11.dll", dll_bytes),
-        ("arkjoin-handler.ps1", arkjoin_handler_ps1.as_bytes()),
+        ("Install-JonsPatch.bat", install_bat.as_bytes()),
+        ("Install-JonsPatch.ps1", install_ps1.as_bytes()),
+        ("Uninstall-JonsPatch.bat", uninstall_bat.as_bytes()),
+        ("Uninstall-JonsPatch.ps1", uninstall_ps1.as_bytes()),
+        ("jonspatch-join.ps1", join_handler_ps1.as_bytes()),
         ("ark-telemetry.txt", telemetry_cfg.as_bytes()),
-        ("Install-ARK-Speedup.bat", install_bat.as_bytes()),
-        ("Uninstall-ARK-Speedup.bat", uninstall_bat.as_bytes()),
         ("README.txt", readme.as_bytes()),
     ])
 }
@@ -175,9 +356,11 @@ mod tests {
         assert!(text.contains("d3d11.dll"));
         assert!(text.contains("ark-telemetry.txt"));
         assert!(text.contains("https://gameservers.noisemakerjon.com/api/client-report"));
-        assert!(text.contains("Install-ARK-Speedup.bat"));
+        assert!(text.contains("Install-JonsPatch.bat"));
+        assert!(text.contains("Install-JonsPatch.ps1"));
+        assert!(text.contains("jonspatch-join.ps1"));
         assert!(text.contains("-arkjoin=play.ark.noisemakerjon.com:7777 -arkqport=27015 -arkpw=pw123"));
-        assert!(text.contains("Uninstall-ARK-Speedup.bat"));
+        assert!(text.contains("Uninstall-JonsPatch.bat"));
     }
 
     #[test]
@@ -191,5 +374,32 @@ mod tests {
         let text = String::from_utf8_lossy(&zip);
         assert!(text.contains(&format!("-arkjoin=play.ark.noisemakerjon.com:{want_game} -arkqport={want_query}")));
         assert!(text.contains(&format!("steam://connect/play.ark.noisemakerjon.com:{want_query}")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn generated_powershell_scripts_parse_cleanly_in_windows_powershell() {
+        let mut cfg = crate::config::tests::sample_config();
+        cfg.public_host = "play.ark.noisemakerjon.com".into();
+        cfg.game.session_name = "Jon's ARK (Test)".into();
+        cfg.game.server_password = "pw123".into();
+        let zip = build_client_pack_zip(&cfg, b"FAKE-DLL", "https://gameservers.noisemakerjon.com");
+        let tmp = std::env::temp_dir().join(format!("jonspatch-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let zip_path = tmp.join("JonsPatch.zip");
+        std::fs::write(&zip_path, &zip).unwrap();
+        let script = format!(
+            "Expand-Archive -Force '{}' '{}'; $errs = @(); Get-ChildItem '{}' -Filter *.ps1 | ForEach-Object {{ $t=$null; $e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e); if ($e.Count -gt 0) {{ $errs += ($_.Name + ': ' + ($e | Out-String)) }} }}; if ($errs.Count -gt 0) {{ Write-Error ($errs -join \"`n\"); exit 1 }}",
+            zip_path.display(),
+            tmp.display(),
+            tmp.display()
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script])
+            .output()
+            .expect("powershell");
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(out.status.success(), "PowerShell parse failed: {}", String::from_utf8_lossy(&out.stderr));
     }
 }

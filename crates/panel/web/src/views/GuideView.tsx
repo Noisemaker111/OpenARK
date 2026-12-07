@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import type { ClientInfo, MapStatus, StatusResp } from "../lib/types";
-import { arkJoinLink, gameAddr, queryAddr, steamLink as buildSteamLink } from "../lib/format";
+import { arkJoinLink, consoleConnectCmd, queryAddr, readHasSpeedupPack, steamLink as buildSteamLink } from "../lib/format";
 import { notify } from "../lib/notify";
 import { Button, Card, CardHeader, LinkButton } from "../components/ui";
 import { MapThumb } from "../components/ArkIcon";
@@ -31,8 +31,11 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
   const online = status.maps.filter((m) => m.state === "online");
   const primary = online.find((m) => m.map === "TheIsland") || online[0] || status.maps[0];
   const pw = status.join.password || "";
+  const hasPack = readHasSpeedupPack();
   const fastJoin = (m: MapStatus) => arkJoinLink(m, pw);
   const steamLink = (m: MapStatus) => buildSteamLink(m, pw);
+  const joinLink = (m: MapStatus) => (hasPack ? fastJoin(m) : steamLink(m));
+  const connectCmd = (m: MapStatus) => consoleConnectCmd(m, pw);
 
   const copy = (key: string, value: string, label: string) => {
     navigator.clipboard.writeText(value).then(() => {
@@ -52,9 +55,9 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
           actions={
             primary && primary.state === "online" ? (
               <div className="flex items-center gap-2">
-                <LinkButton href={fastJoin(primary)} variant="primary">
+                <LinkButton href={joinLink(primary)} variant="primary">
                   <Play className="h-3.5 w-3.5 fill-current" />
-                  Join {primary.title} (Fast)
+                  Join {primary.title}{hasPack ? " (Fast)" : ""}
                 </LinkButton>
                 <LinkButton href={steamLink(primary)}>
                   Join via Steam
@@ -107,13 +110,13 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
                 <div className="text-[11px] font-medium text-subtle">In-game console fallback (press Tab)</div>
                 <div className="flex items-center gap-1.5">
                   <code className="rounded bg-bg px-2 py-1 font-mono text-xs text-fg border border-line-strong truncate">
-                    open {gameAddr(primary)}
+                    {connectCmd(primary)}
                   </code>
                   <Button
                     size="icon"
                     variant="ghost"
                     aria-label="Copy console connect command"
-                    onClick={() => copy("cmd", `open ${gameAddr(primary)}`, "console command")}
+                    onClick={() => copy("cmd", connectCmd(primary), "console command")}
                   >
                     {copied === "cmd" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                   </Button>
@@ -124,8 +127,9 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
 
           <div className="px-4 py-3 text-xs text-muted space-y-1.5">
             <div>
-              <span className="font-medium text-fg-2">Option A (with Windows speedup patch — fastest):</span> Double-click the{" "}
-              <span className="text-fg">Play ARK (Fast)</span> Desktop shortcut created by the installer. It launches once without BattlEye and joins automatically (keep Steam open, and do not also click Join in Steam on top of it).
+              <span className="font-medium text-fg-2">Option A (with JonsPatch — fastest):</span> Double-click the{" "}
+              <span className="text-fg">Play ARK (JonsPatch)</span> Desktop shortcut created by the installer, or click{" "}
+              <span className="text-fg">Join</span> above. It launches once without BattlEye and joins automatically (keep Steam open).
             </div>
             <div>
               <span className="font-medium text-fg-2">Option B (Join in Steam):</span> Click <span className="text-fg">Join in Steam</span> above. If you installed the speedup patch, add <span className="font-mono text-fg-2">-NoBattlEye</span> to ARK&apos;s Steam Launch Options once so Steam does not launch BattlEye.
@@ -155,7 +159,7 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
                         <div className="font-mono text-[11px] text-subtle truncate">{queryAddr(m)}</div>
                       </div>
                     </div>
-                    <LinkButton href={steamLink(m)} size="sm" variant="secondary">
+                    <LinkButton href={joinLink(m)} size="sm" variant="secondary">
                       <ExternalLink className="h-3 w-3" />
                       Join
                     </LinkButton>
@@ -167,17 +171,17 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
         </div>
       </Card>
 
-      {/* 2. Optional Windows Client Speedup Patch */}
+      {/* 2. Optional Windows JonsPatch */}
       <Card>
         <CardHeader
-          title="2. Optional Windows client speedup patch"
-          description="Doubles CPU FPS inside large bases and removes map-load freezes. Zero game files are modified."
+          title="2. JonsPatch (Windows client patch)"
+          description="Boosts FPS, auto-installs mods, and removes map-load freezes. Zero game files are modified."
           actions={
             clientInfo?.available ? (
               <>
-                <LinkButton href="/api/client/pack.zip" variant="primary">
+                <LinkButton href="/api/client/jonspatch.zip" variant="primary">
                   <Download className="h-3.5 w-3.5" />
-                  Download 1-Click ZIP ({clientInfo.size_mb?.toFixed(1)} MB)
+                  Download JonsPatch.zip ({clientInfo.size_mb?.toFixed(1)} MB)
                 </LinkButton>
                 <LinkButton href="/api/client/dll" variant="secondary">
                   d3d11.dll only
@@ -216,9 +220,9 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
               <div className="space-y-0.5">
                 <div className="font-medium text-fg">Install with one click (or drop the file manually)</div>
                 <div className="text-muted">
-                  Extract <span className="font-mono text-fg-2">ARK-Speedup-Installer.zip</span> and double-click{" "}
-                  <span className="font-mono text-fg-2">Install-ARK-Speedup.bat</span>. It locates your Steam ARK install, copies{" "}
-                  <span className="font-mono text-fg-2">d3d11.dll</span> into the <span className="font-mono text-fg-2">Win64</span> folder above, and adds a Desktop shortcut. Or download{" "}
+                  Extract <span className="font-mono text-fg-2">JonsPatch.zip</span> and double-click{" "}
+                  <span className="font-mono text-fg-2">Install-JonsPatch.bat</span>. It locates your Steam ARK install, copies{" "}
+                  <span className="font-mono text-fg-2">d3d11.dll</span> into the <span className="font-mono text-fg-2">Win64</span> folder above, registers the website Join button, and adds a Desktop shortcut. Or download{" "}
                   <span className="font-mono text-fg-2">d3d11.dll</span> alone and paste it straight into that folder.
                 </div>
               </div>
@@ -241,7 +245,7 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
               <div className="space-y-0.5">
                 <div className="font-medium text-fg">Undo in 1 second before joining BattlEye servers</div>
                 <div className="text-muted">
-                  Run <span className="font-mono text-fg-2">Uninstall-ARK-Speedup.bat</span> or delete <span className="font-mono text-fg-2">d3d11.dll</span> from <span className="font-mono text-fg-2">Win64</span> to go back to 100% stock ARK.
+                  Run <span className="font-mono text-fg-2">Uninstall-JonsPatch.bat</span> or delete <span className="font-mono text-fg-2">d3d11.dll</span> from <span className="font-mono text-fg-2">Win64</span> to go back to 100% stock ARK.
                 </div>
               </div>
             </li>

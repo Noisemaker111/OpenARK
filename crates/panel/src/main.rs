@@ -1447,7 +1447,7 @@ async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
     (
         [
             (header::CONTENT_TYPE, "application/zip"),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"ARK-Speedup-Installer.zip\""),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"JonsPatch.zip\""),
             (header::CACHE_CONTROL, "no-store"),
         ],
         zip,
@@ -2461,6 +2461,7 @@ async fn main() {
                 .route("/api/client/info", get(client_info))
                 .route("/api/client/dll", get(client_dll))
                 .route("/api/client/pack.zip", get(client_pack_zip))
+                .route("/api/client/jonspatch.zip", get(client_pack_zip))
                 .route("/api/client-report", post(upload_client_report))
                 .route("/api/backups", get(backups))
                 .route("/api/backups/{name}/{what}", post(backup_action))
