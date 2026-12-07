@@ -4,12 +4,15 @@
 //! perf needs root on the VPS, and the Windows server under Wine (tools/bench/vps.sh)
 //! costs gigabytes, so the profiler lives in the server: `touch <map>/sampler.start`
 //! (optionally holding a function name; only samples under it are reported), do the thing,
-//! `touch <map>/sampler.stop`, read `<map>/sampler.txt`. A POSIX timer interrupts the game
+//! `touch <map>/sampler.stop`, read `<map>/sampler.txt`. `slow <ms>` in sampler.start keeps
+//! only frames (game-mode tick to game-mode tick) longer than that: each fast frame's
+//! samples are dropped when it ends, so a run can last as long as the hitches take to come.
+//! A POSIX timer interrupts the game
 //! thread every millisecond of wall time (so file writes and waits count too); the handler
 //! copies the return addresses by walking the frame-pointer chain (the Linux build keeps
 //! `push rbp; mov rbp,rsp`) inside the thread's own stack, with no allocation or locks.
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 const DEPTH: usize = 48;
@@ -31,6 +34,12 @@ struct Run {
     filter: String,
 }
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
+/// `slow <ms>` mode: the threshold (0 = off), where the current frame's samples start,
+/// when it started, and how long each kept frame took.
+static SLOW_NS: AtomicU64 = AtomicU64::new(0);
+static FRAME_FIRST: AtomicUsize = AtomicUsize::new(0);
+static FRAME_START_NS: AtomicU64 = AtomicU64::new(0);
+static SLOW_FRAMES: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 #[repr(C)]
 struct SigAction {
@@ -75,6 +84,13 @@ unsafe extern "C" {
     fn pthread_attr_destroy(attr: *mut [u64; 8]) -> i32;
     fn dladdr(addr: usize, info: *mut DlInfo) -> i32;
     fn __libc_current_sigrtmin() -> i32;
+    fn clock_gettime(clock: i32, ts: *mut [i64; 2]) -> i32;
+}
+
+fn now_ns() -> u64 {
+    let mut ts = [0i64; 2];
+    unsafe { clock_gettime(CLOCK_MONOTONIC, &mut ts) };
+    ts[0] as u64 * 1_000_000_000 + ts[1] as u64
 }
 
 const SA_SIGINFO: i32 = 4;
@@ -141,6 +157,13 @@ fn start(dir: &Path, filter: String) -> Result<(), String> {
         return Err("timer_create failed".into());
     }
     NEXT.store(0, Ordering::Relaxed);
+    let slow_ms = filter.strip_prefix("slow ").and_then(|v| v.trim().parse::<u64>().ok());
+    SLOW_NS.store(slow_ms.map_or(0, |ms| ms * 1_000_000), Ordering::Relaxed);
+    FRAME_FIRST.store(0, Ordering::Relaxed);
+    FRAME_START_NS.store(now_ns(), Ordering::Relaxed);
+    if let Ok(mut v) = SLOW_FRAMES.lock() {
+        v.clear();
+    }
     ON.store(true, Ordering::Relaxed);
     let spec = ITimerSpec { interval: [0, PERIOD_NS], value: [0, PERIOD_NS] };
     unsafe { timer_settime(timer, 0, &spec, std::ptr::null_mut()) };
@@ -203,11 +226,17 @@ fn stop(dir: &Path) {
                 names.entry(at).or_insert_with(|| name(&map, at)).clone()
             })
             .collect();
-        if run.filter.is_empty() || frames.iter().any(|f| f == &run.filter) {
+        let slow = SLOW_NS.load(Ordering::Relaxed) != 0;
+        if slow || run.filter.is_empty() || frames.iter().any(|f| f == &run.filter) {
             stacks.push(frames);
         }
     }
-    let _ = std::fs::write(dir.join("sampler.txt"), report(&stacks, n, secs, &run.filter));
+    let mut out = report(&stacks, n, secs, &run.filter);
+    if SLOW_NS.swap(0, Ordering::Relaxed) != 0 {
+        let ms: Vec<String> = SLOW_FRAMES.lock().map(|v| v.iter().map(|ns| format!("{:.0}", *ns as f64 / 1e6)).collect()).unwrap_or_default();
+        out = format!("{} slow frames (ms): {}\n{out}", ms.len(), ms.join(" "));
+    }
+    let _ = std::fs::write(dir.join("sampler.txt"), out);
 }
 
 /// Self time, time including callees, and the heaviest whole stacks.
@@ -246,8 +275,28 @@ pub fn report(stacks: &[Vec<String>], taken: usize, secs: f64, filter: &str) -> 
     )
 }
 
+/// Ends a frame in `slow` mode: a fast frame's samples are given back. The timer signal
+/// lands on this same thread, so at worst one sample taken in here is lost.
+fn end_frame() {
+    let slow = SLOW_NS.load(Ordering::Relaxed);
+    if slow == 0 || !ON.load(Ordering::Relaxed) {
+        return;
+    }
+    let now = now_ns();
+    let took = now - FRAME_START_NS.swap(now, Ordering::Relaxed);
+    if took > slow {
+        if let Ok(mut v) = SLOW_FRAMES.lock() {
+            v.push(took);
+        }
+        FRAME_FIRST.store(NEXT.load(Ordering::Relaxed).min(CAP), Ordering::Relaxed);
+    } else {
+        NEXT.store(FRAME_FIRST.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
+}
+
 /// Called every game-mode tick on the game thread.
 pub fn tick(dir: &Path) {
+    end_frame();
     let go = dir.join("sampler.start");
     if go.exists() {
         let filter = std::fs::read_to_string(&go).unwrap_or_default().trim().to_string();

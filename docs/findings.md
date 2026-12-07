@@ -111,6 +111,21 @@ the file 1.5-2 s later. The background save and a stock save two seconds after i
 the same objects in all 708 classes; the map restarted from the background save with all
 tames, players, items and structures and the same 27,644 wild dinos.
 
+**The 100-250 ms hitches with players on are the VPS host freezing the whole VM.** The
+live Island's diagnostics (2026-12-07, the only map with players that day): 568 hitches
+in 2.75 busy hours, one every ~18 s, median 140 ms, 504 of them with less than half the
+tick inside any tick group. A testmap with 30 fake players shows the same between its
+saves. Splitting each slow tick with bpftrace (sched_switch, a 997 Hz profile, do_swap_page):
+some are "running" 180-290 ms by the guest's scheduler yet get 1-2 profile samples (the
+CPU itself wasn't running), the rest sleep 100-120 ms in `physx::shdfnd::SyncImpl::wait`
+for PhysX workers that stopped the same way; no swap-in, no reclaim. `vmpause.c`
+(SCHED_FIFO sleepers, one per CPU) sees wakes 20-450 ms late on most of the 12 CPUs at the
+same millisecond, 19-40 times a minute, with no direct reclaim or compaction over 20 ms in
+the guest. From outside, TCP connects from the PC to port 443 stall in the same windows
+and all complete as the inside freeze ends (to the millisecond after the 0.56 s clock
+offset). The host reports no steal time (`/proc/stat` steal is 0), so this is the only
+view of it. Fix is hosting: dedicated CPUs, not anything in the server.
+
 **Admin commands run through RCON with a cheat manager.** `RCONClientConnection` holds a
 `UShooterCheatManager` and calls its `ProcessConsoleExec` (vtable +0x1F8), so every admin
 command works over RCON; the benchmark uses that path on the server.
