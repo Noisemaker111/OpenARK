@@ -467,7 +467,7 @@ pub fn seed_map_libraries(c: &Config, map: &str) -> Result<(), String> {
     }
     let gdir = c.gate_dir();
     if load_known_good_manifest(&gdir, map).is_none() {
-        let _ = snapshot_known_good(&gdir, &map_dir, map, &c.effective_mods(map), true);
+        let _ = snapshot_known_good(&gdir, &map_dir, map, &c.mods.clone(), true);
     }
     Ok(())
 }
@@ -1411,7 +1411,7 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
         };
 
         // 4. Known-good snapshot + pending change, which the supervisor rolls back on a crash.
-        snapshot_known_good(&t.gate_dir, map_dir, &t.key, &c.effective_mods(&t.key), false)?;
+        snapshot_known_good(&t.gate_dir, map_dir, &t.key, &c.mods.clone(), false)?;
         write_pending_change(
             map_dir,
             &PendingChange {
@@ -1451,7 +1451,7 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
                     atomic_write(&path, &format!("{}\n", list.join("\n")))?;
                 }
                 None => {
-                    let mut list = c.effective_mods(&t.key);
+                    let mut list = c.mods.clone();
                     if !list.iter().any(|x| x == artifact) {
                         list.push(artifact.to_string());
                     }

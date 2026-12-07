@@ -815,7 +815,6 @@ async fn get_settings(State(app): State<Shared>, h: HeaderMap) -> Response {
         "official_maps": config::MAPS.iter().map(|(m, t)| json!({ "map": m, "title": t, "installed": installed.contains(m), "on": c.maps.iter().any(|x| x == m) })).collect::<Vec<_>>(),
         "custom_maps": c.custom_maps,
         "mods": c.mods,
-        "map_mods": c.map_mods,
         "admins": c.admins,
         "settings": c.settings,
         "map_settings": c.map_settings,
@@ -892,20 +891,6 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
             }
         }
     }
-    if let Some(new_mmods) = v.get("map_mods").and_then(|s| s.as_object()) {
-        for (map_name, val) in new_mmods {
-            if c.map_info(map_name).is_none() {
-                continue;
-            }
-            let Some(arr) = val.as_array() else { continue };
-            let ids: Vec<String> = arr.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect();
-            if ids.is_empty() {
-                c.map_mods.remove(map_name);
-            } else {
-                c.map_mods.insert(map_name.clone(), ids);
-            }
-        }
-    }
     let list = |key: &str| -> Option<Vec<String>> { v.get(key)?.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_string())).filter(|s| !s.is_empty()).collect()) };
     if let Some(maps) = list("maps") {
         c.maps = maps;
@@ -958,10 +943,10 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
     if serde_json::to_value(&old.game).unwrap() != serde_json::to_value(&c.game).unwrap() {
         restart_reasons.push("server basics (name/password/ports/tick rate)".into());
     }
-    if old.mods != c.mods || old.map_mods != c.map_mods {
+    if old.mods != c.mods {
         for m in server::running(&c).await {
             let (active, _started, receipt) = mods::active_mods(&c, &m).await;
-            let wanted = c.effective_mods(&m);
+            let wanted = c.mods.clone();
             match mods::plan_ids(&active, &wanted) {
                 mods::ModPlan::Nothing => {}
                 mods::ModPlan::Add(new_ids) => {
@@ -1088,7 +1073,7 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
                     continue;
                 }
             }
-            let _ = gate::snapshot_known_good(&c.gate_dir(), &c.map_dir(m), m, &old.effective_mods(m), false);
+            let _ = gate::snapshot_known_good(&c.gate_dir(), &c.map_dir(m), m, &old.mods.clone(), false);
             let _ = gate::write_pending_change(
                 &c.map_dir(m),
                 &gate::PendingChange {
@@ -1101,7 +1086,7 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
                     prev_good_dir: gate::good_dir(&c.gate_dir(), m).display().to_string(),
                 },
             );
-            let _ = modinstall::write_live_mods(&c, m, &c.effective_mods(m));
+            let _ = modinstall::write_live_mods(&c, m, &c.mods.clone());
             let res_tag = if *has_players { "saved_and_applied" } else { "canary_ok" };
             gate::record_live_change(
                 &c,
@@ -1154,7 +1139,6 @@ fn settings_changes(old: &Config, new: &Config) -> Vec<String> {
         ("custom maps", serde_json::to_value(&old.custom_maps).unwrap(), serde_json::to_value(&new.custom_maps).unwrap()),
         ("mods", json!(old.mods), json!(new.mods)),
         ("map overrides", json!(old.map_settings), json!(new.map_settings)),
-        ("map mods", json!(old.map_mods), json!(new.map_mods)),
         ("in-game admins", json!(old.admins), json!(new.admins)),
         ("extra ini lines", json!(old.extra_ini), json!(new.extra_ini)),
         ("friends can use the console", json!(old.friends_can_use_console), json!(new.friends_can_use_console)),
@@ -2516,7 +2500,6 @@ async fn main() {
                 ark_whitelist: vec![],
                 settings: Default::default(),
                 map_settings: Default::default(),
-                map_mods: Default::default(),
                 templates: vec![],
                 extra_ini: Default::default(),
             };

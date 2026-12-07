@@ -1,6 +1,6 @@
-// The Mods page: add a mod by search or Workshop link, pick its maps with one tap each, see per map whether it is loaded.
+// The Mods page: add a mod by search or Workshop link; every mod runs on every map (one list, no per-map choice); see per map whether it is loaded.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ArrowUp, ArrowDown, Check, Clock, Loader2, Plus, Trash2, Search, ExternalLink, RotateCw, X } from "lucide-react";
+import { ArrowUp, ArrowDown, Loader2, Plus, Trash2, Search, ExternalLink, RotateCw } from "lucide-react";
 import type { ModsStatus, SettingsResp, StatusResp, WorkshopItem } from "../lib/types";
 import { api, extractWorkshopId, post, putSettings } from "../lib/api";
 import { CURATED_MODS, type ModOption } from "../lib/arkData";
@@ -40,7 +40,7 @@ const restartWhy = (why: string) =>
           ? "The live install failed; a restart loads the mod."
           : `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
 
-type Cell = "on" | "loading" | "waiting" | "stopped" | "off";
+type Cell = "on" | "loading" | "waiting" | "stopped";
 
 export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
   const [details, setDetails] = useState<Record<string, WorkshopItem>>({});
@@ -52,13 +52,10 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
   const [saving, setSaving] = useState(false);
 
   const maps = status.maps;
-  const mapMods = cfg.map_mods || {};
-  const mapOnly = Object.values(mapMods).flat().filter((id, i, a) => !cfg.mods.includes(id) && a.indexOf(id) === i);
-  const installed = [...cfg.mods, ...mapOnly];
+  const installed = cfg.mods;
   const titleOf = (m: string) => maps.find((x) => x.map === m)?.title || m;
   const shortTitle = (m: string) => titleOf(m).replace(" Part ", " ");
   const nameOf = (id: string) => details[id]?.title || CURATED_MODS.find((c) => c.id === id)?.name || id;
-  const mapsOf = (id: string) => (cfg.mods.includes(id) ? maps.map((m) => m.map) : maps.map((m) => m.map).filter((m) => mapMods[m]?.includes(id)));
 
   const refreshServer = useCallback(() => api<ModsStatus>("/api/mods/status").then(setServer).catch(() => {}), []);
   useEffect(() => {
@@ -80,20 +77,12 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
       .catch(() => {});
   }, [installed.join(",")]);
 
-  // A mod on every map lives only in `mods`; `map_mods` holds the rest, never a copy of an every-map mod.
-  // The server merges `map_mods` per map and drops a map only when sent [], so every map is sent.
-  const save = (mods: string[], map_mods: Record<string, string[]>, msg: string) => {
-    const clean = Object.fromEntries(
-      [...new Set([...Object.keys(mapMods), ...Object.keys(map_mods)])].map((m) => {
-        const ids = map_mods[m] || [];
-        return [m, ids.filter((id, i) => !mods.includes(id) && ids.indexOf(id) === i)];
-      }),
-    );
+  const save = (mods: string[], msg: string) => {
     setSaving(true);
     return track(
       "Saving mods…",
       async () => {
-        await putSettings({ mods, map_mods: clean });
+        await putSettings({ mods });
         await onRefreshSettings();
         await refreshServer();
       },
@@ -101,28 +90,12 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
     ).finally(() => setSaving(false));
   };
 
-  const without = (id: string) => Object.fromEntries(Object.entries(mapMods).map(([m, ids]) => [m, ids.filter((x) => x !== id)]));
-
-  const add = (id: string) => (installed.includes(id) ? undefined : save([...cfg.mods, id], mapMods, `Added ${nameOf(id)} to every map`));
-  const remove = (id: string) => save(cfg.mods.filter((x) => x !== id), without(id), `Removed ${nameOf(id)}`);
+  const add = (id: string) => (installed.includes(id) ? undefined : save([...cfg.mods, id], `Added ${nameOf(id)} to every map`));
+  const remove = (id: string) => save(cfg.mods.filter((x) => x !== id), `Removed ${nameOf(id)} from every map`);
   const move = (i: number, by: -1 | 1) => {
     const next = [...cfg.mods];
     [next[i], next[i + by]] = [next[i + by], next[i]];
-    void save(next, mapMods, "Load order saved");
-  };
-  const toggleMap = (id: string, map: string) => {
-    const cur = mapsOf(id);
-    const next = cur.includes(map) ? cur.filter((m) => m !== map) : [...cur, map];
-    if (!next.length) return remove(id);
-    if (next.length === maps.length) return save(cfg.mods.includes(id) ? cfg.mods : [...cfg.mods, id], without(id), `${nameOf(id)} is on every map`);
-    const mm = without(id);
-    for (const m of next) mm[m] = [...(mm[m] || []), id];
-    const verb = cur.includes(map) ? `Took ${nameOf(id)} off ${titleOf(map)}` : `Added ${nameOf(id)} to ${titleOf(map)}`;
-    return save(
-      cfg.mods.filter((x) => x !== id),
-      mm,
-      verb,
-    );
+    void save(next, "Load order saved");
   };
 
   const restartNeeded = (server?.maps || []).filter((m) => m.restart);
@@ -157,7 +130,6 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
   };
 
   const cell = (id: string, map: string): Cell => {
-    if (!mapsOf(id).includes(map)) return "off";
     const s = server?.maps.find((m) => m.map === map);
     if (!s || !s.running) return "stopped";
     if (s.loaded.includes(id)) return "on";
@@ -165,9 +137,9 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
     return "waiting";
   };
 
-  // One line per mod: the map buttons under it say which maps, this says how many and what they wait on.
+  // One line per mod: how many maps run it and what the rest wait on.
   const statusLine = (id: string): ReactNode => {
-    const wanted = mapsOf(id);
+    const wanted = maps.map((m) => m.map);
     const cells = wanted.map((m) => [m, cell(id, m)] as const);
     const of = (k: Cell) => cells.filter(([, c]) => c === k).map(([m]) => m);
     const n = (k: string[]) => (k.length === 1 ? shortTitle(k[0]) : `${k.length} maps`);
@@ -189,37 +161,6 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
     else if (s?.updated && s.server_copy && s.updated > s.server_copy) parts.push(<span key="u" className="text-muted">Steam update from {day(s.updated)} loads at the next restart</span>);
     return parts.flatMap((p, i) => (i ? [<span key={`s${i}`} className="text-subtle"> · </span>, p] : [p]));
   };
-
-  const CELL: Record<Cell, { icon: ReactNode; cls: string; word: string }> = {
-    on: { icon: <Check className="h-3.5 w-3.5 text-emerald-400" />, cls: "text-fg-2", word: "running" },
-    loading: { icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />, cls: "text-amber-300", word: "loading live" },
-    waiting: { icon: <Clock className="h-3.5 w-3.5" />, cls: "text-amber-300", word: "waiting for a restart" },
-    stopped: { icon: <Check className="h-3.5 w-3.5" />, cls: "text-fg-2", word: "on, map stopped" },
-    off: { icon: <X className="h-3.5 w-3.5" />, cls: "text-subtle", word: "off" },
-  };
-
-  const mapToggles = (id: string) => (
-    <div className="mt-1.5 flex flex-wrap gap-x-1 gap-y-0.5">
-      {maps.map((m) => {
-        const c = cell(id, m.map);
-        const v = CELL[c];
-        return (
-          <button
-            key={m.map}
-            type="button"
-            aria-pressed={c !== "off"}
-            title={`${m.title}: ${v.word}. Tap to ${c === "off" ? "add it here" : "take it off"}.`}
-            disabled={saving}
-            onClick={() => void toggleMap(id, m.map)}
-            className={`-ml-1 inline-flex h-7 items-center gap-1 rounded px-1.5 text-xs transition-colors hover:bg-hover disabled:opacity-50 ${v.cls}`}
-          >
-            {v.icon}
-            {shortTitle(m.map)}
-          </button>
-        );
-      })}
-    </div>
-  );
 
   const runSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -364,7 +305,7 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
           title="Your mods"
           description={
             installed.length
-              ? `${installed.length} mod${installed.length === 1 ? "" : "s"}${totalMb ? `, ${totalMb.toLocaleString()} MB` : ""}. Tap a map to add or take a mod off it. Higher in the list wins when two mods change the same thing.`
+              ? `${installed.length} mod${installed.length === 1 ? "" : "s"}${totalMb ? `, ${totalMb.toLocaleString()} MB` : ""}. Every mod runs on every map. Higher in the list wins when two mods change the same thing.`
               : undefined
           }
         />
@@ -372,8 +313,7 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
           <Empty>No mods yet. Search above or add a popular one below.</Empty>
         ) : (
           <div className="divide-y divide-line">
-            {installed.map((id) => {
-              const i = cfg.mods.indexOf(id);
+            {installed.map((id, i) => {
               return (
                 <div key={id} className="px-4 py-3">
                   <div className="flex items-start gap-3">
@@ -385,7 +325,7 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
                           <div className="text-xs">{statusLine(id)}</div>
                         </div>
                         <div className="-mr-1.5 flex shrink-0 items-center">
-                          {i >= 0 && cfg.mods.length > 1 && (
+                          {cfg.mods.length > 1 && (
                             <>
                               <Button variant="ghost" size="icon" aria-label={`Load ${nameOf(id)} earlier`} disabled={saving || i === 0} onClick={() => move(i, -1)}>
                                 <ArrowUp className="h-3.5 w-3.5" />
@@ -400,7 +340,6 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
                           </Button>
                         </div>
                       </div>
-                      {mapToggles(id)}
                       {optionsFor(id)}
                     </div>
                   </div>

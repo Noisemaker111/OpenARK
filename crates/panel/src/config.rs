@@ -112,7 +112,9 @@ pub struct Config {
     pub maps: Vec<String>,
     #[serde(default)]
     pub custom_maps: Vec<CustomMap>,
-    /// Steam Workshop mod ids, highest priority first.
+    /// Steam Workshop mod ids, highest priority first. Every map runs all of them: there
+    /// is no per-map list (a per-map list left The Island and the rest running different
+    /// mods; `load` folds an old `map_mods` into this one).
     #[serde(default)]
     pub mods: Vec<String>,
     /// Steam ids with in-game admin rights (AllowedCheaterSteamIDs.txt).
@@ -130,9 +132,6 @@ pub struct Config {
     /// Per-map overrides layered on top of `settings` (e.g. Island-only spawn or difficulty tweaks).
     #[serde(default)]
     pub map_settings: BTreeMap<String, BTreeMap<String, String>>,
-    /// Per-map extra Workshop mod IDs layered after cluster-wide `mods`.
-    #[serde(default)]
-    pub map_mods: BTreeMap<String, Vec<String>>,
     /// Custom saved rate/setting templates created on the panel.
     #[serde(default)]
     pub templates: Vec<Template>,
@@ -235,7 +234,7 @@ pub struct MapInfo {
 impl Config {
     pub fn load(path: &Path) -> Result<Config, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut c: Config = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut c = Self::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let g = &mut c.game;
         let legacy: [(&str, Option<String>); 7] = [
             ("serverPVE", g.pve.take().map(|b| if b { "True" } else { "False" }.into())),
@@ -252,6 +251,26 @@ impl Config {
             }
         }
         Ok(c)
+    }
+
+    /// Parses panel.json, folding a per-map mod list from before the single list into
+    /// `mods` (after the cluster's, maps in name order).
+    pub fn from_json(text: &str) -> Result<Config, String> {
+        let mut v: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if let Some(obj) = v.as_object_mut() {
+            if let Some(per_map) = obj.remove("map_mods") {
+                let mut mods: Vec<serde_json::Value> = obj.get("mods").and_then(|m| m.as_array()).cloned().unwrap_or_default();
+                for ids in per_map.as_object().into_iter().flat_map(|o| o.values()) {
+                    for id in ids.as_array().into_iter().flatten() {
+                        if !mods.contains(id) {
+                            mods.push(id.clone());
+                        }
+                    }
+                }
+                obj.insert("mods".into(), serde_json::Value::Array(mods));
+            }
+        }
+        serde_json::from_value(v).map_err(|e| e.to_string())
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -400,19 +419,6 @@ impl Config {
         out
     }
 
-    /// Cluster-wide mods merged with any per-map extra mods for `map`.
-    pub fn effective_mods(&self, map: &str) -> Vec<String> {
-        let mut out = self.mods.clone();
-        if let Some(extra) = self.map_mods.get(map) {
-            for id in extra {
-                if !out.contains(id) {
-                    out.push(id.clone());
-                }
-            }
-        }
-        out
-    }
-
     /// The systemd user unit that runs one map (an instance of `ark-map@.service`).
     pub fn unit(&self, map: &str) -> String {
         format!("ark-map@{map}.service")
@@ -527,7 +533,7 @@ pub fn ini_files(c: &Config, map: &str) -> Vec<(&'static str, String)> {
         game += extra.trim_end();
         game.push('\n');
     }
-    let mut ids = c.effective_mods(map);
+    let mut ids = c.mods.clone();
     for m in &c.custom_maps {
         if !ids.contains(&m.mod_id) {
             ids.push(m.mod_id.clone());
@@ -656,7 +662,7 @@ pub fn setting_needs_restart(key: &str) -> bool {
 /// Every [ServerSettings] setting and the mod list for `map`, as `?Key=Value` map URL options.
 fn server_settings_url(c: &Config, map: &str) -> String {
     let eff = c.effective_settings(map);
-    let mods = c.effective_mods(map);
+    let mods = c.mods.clone();
     let mut url = String::new();
     let mut has_dyn_url = false;
     for (k, v) in &eff {
@@ -710,7 +716,7 @@ pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
     url += &server_settings_url(c, &m.map);
     let cluster = format!("-clusterid={} -ClusterDirOverride={} -NoTransferFromFiltering", c.cluster_id, c.cluster_dir().display());
     let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-FORCELOGFLUSH".into(), "-NoBattlEye".into(), "-UseDynamicConfig".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
-    if !c.effective_mods(&m.map).is_empty() || !c.all_mod_ids().is_empty() {
+    if !c.mods.clone().is_empty() || !c.all_mod_ids().is_empty() {
         // The server downloads, installs and updates the mods itself with SteamCMD.
         args.push("-automanagedmods".into());
     }
@@ -767,6 +773,22 @@ pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
 pub mod tests {
     use super::*;
 
+    /// Jon 2026-12-07: "when i add a mod i want it for all". A per-map mod list (`map_mods`)
+    /// once left five maps running older mod lists than The Island; it must not come back.
+    #[test]
+    fn every_map_runs_the_one_mod_list() {
+        let mut v = serde_json::to_value(sample_config()).unwrap();
+        assert!(v.get("map_mods").is_none(), "panel.json grew a per-map mod list again: keep one `mods` list every map runs");
+        v["mods"] = serde_json::json!(["1404697612", "1967741708"]);
+        v["map_mods"] = serde_json::json!({ "TheIsland": ["1404697612", "2863707757"], "Ragnarok": ["1428596566"] });
+        let c = Config::from_json(&v.to_string()).unwrap();
+        assert_eq!(c.mods, ["1404697612", "1967741708", "1428596566", "2863707757"]);
+        assert!(serde_json::to_value(&c).unwrap().get("map_mods").is_none());
+        for m in ["TheIsland", "Ragnarok", "Gen2"] {
+            assert!(server_settings_url(&c, m).contains("?GameModIds=1404697612,1967741708,1428596566,2863707757"), "{m} doesn't run every mod");
+        }
+    }
+
     pub fn sample_config() -> Config {
         Config {
             listen: "127.0.0.1:8080".into(),
@@ -789,7 +811,6 @@ pub mod tests {
             ark_whitelist: vec![],
             settings: BTreeMap::new(),
             map_settings: BTreeMap::new(),
-            map_mods: BTreeMap::new(),
             templates: vec![],
             extra_ini: BTreeMap::new(),
         }
