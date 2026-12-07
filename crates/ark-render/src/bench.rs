@@ -823,7 +823,11 @@ fn accept_ipc_join_line(trimmed: &str, source: &str) {
     crate::modsync::clear_cache();
     // Kick off A2S/OWNINGID resolution immediately off-frame so it finishes in parallel.
     let _ = crate::modsync::lookup(addr, qport);
-    AUTOJOIN_DONE.store(true, Relaxed);
+    // A website join replaces a pending launch auto-join; a bench script keeps running so
+    // its later steps (wait-pawn) see the join land.
+    if !is_bench_mode() {
+        AUTOJOIN_DONE.store(true, Relaxed);
+    }
     if let Ok(mut run) = RUN.try_lock() {
         if run.as_ref().is_some_and(|r| r.auto_join) {
             *run = None;
