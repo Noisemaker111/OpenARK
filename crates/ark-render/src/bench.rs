@@ -379,6 +379,11 @@ struct Run {
     ticks: u64,
     /// The `attack` step in progress.
     attack: Option<Attack>,
+    /// Warm-client `serve` state: last status publish, last req poll, announced flag, and active request.
+    serve_status_at: Option<Instant>,
+    serve_poll_at: Option<Instant>,
+    serve_announced: bool,
+    serve_req: Option<(String, Instant, u64)>,
 }
 
 /// One `attack` step: each round stands next to the target, faces it, presses and
@@ -1137,6 +1142,10 @@ pub fn install() {
             progress: (Instant::now(), 0),
             ticks: 0,
             attack: None,
+            serve_status_at: None,
+            serve_poll_at: None,
+            serve_announced: false,
+            serve_req: None,
         });
     }
 }
@@ -1979,6 +1988,9 @@ fn fail(e: &Engine, r: &mut Run, why: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
         let _ = writeln!(f, "failed {safe}");
     }
+    if let Some((id, started, ticks0)) = r.serve_req.take() {
+        write_serve_result(e, r, &id, false, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), Some(&safe));
+    }
     r.next = r.steps.len();
     // Leave a joined server first, as `quit` does, or the next run's join is refused
     // until the server times this one out.
@@ -2040,7 +2052,59 @@ fn stuck_in(c: &Counts) -> String {
 /// A step that only passes time; it can't stall.
 fn timed(s: &Step) -> bool {
     // A wait-event ends on its own fail kinds, so it never counts as stalled.
-    matches!(s, Step::Wait(_) | Step::WaitEvent { .. } | Step::Begin(_) | Step::End | Step::Quit)
+    matches!(s, Step::Wait(_) | Step::WaitEvent { .. } | Step::Begin(_) | Step::End | Step::Serve | Step::Quit)
+}
+
+fn write_serve_status(e: &Engine, r: &Run) {
+    let shown = r.shown.as_ref();
+    let map = shown.map_or("", |s| s.map.as_str()).replace('\\', "\\\\").replace('"', "'");
+    let mode = shown.and_then(|s| s.mode).unwrap_or(-1);
+    let connected = mode == NM_CLIENT;
+    let in_body = shown.is_some_and(|s| s.pawn);
+    let loading = shown.is_some_and(|s| s.loading);
+    let pos = fields()
+        .and_then(|f| controller(e).and_then(|pc| place(f, pc)))
+        .map(|[x, y, z]| format!("[{x:.1},{y:.1},{z:.1}]"))
+        .unwrap_or_else(|| "null".into());
+    let unix_s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let body = format!(
+        "{{\"serving\":true,\"pid\":{},\"map\":\"{map}\",\"mode\":{mode},\"connected\":{connected},\"in_body\":{in_body},\"loading\":{loading},\"ticks\":{},\"ts_ms\":{},\"unix_s\":{unix_s},\"pos\":{pos}}}\n",
+        unsafe { windows_sys::Win32::System::Threading::GetCurrentProcessId() },
+        r.ticks,
+        crate::diag::elapsed_ms(),
+    );
+    let dir = crate::exe_dir();
+    let tmp = dir.join("ark-bench-status.json.tmp");
+    if std::fs::write(&tmp, &body).is_ok() {
+        let _ = std::fs::rename(&tmp, dir.join("ark-bench-status.json"));
+    }
+}
+
+fn write_serve_result(e: &Engine, r: &Run, id: &str, ok: bool, ms: u64, ticks_delta: u64, err: Option<&str>) {
+    let shown = r.shown.as_ref();
+    let map = shown.map_or("", |s| s.map.as_str()).replace('\\', "\\\\").replace('"', "'");
+    let mode = shown.and_then(|s| s.mode).unwrap_or(-1);
+    let connected = mode == NM_CLIENT;
+    let in_body = shown.is_some_and(|s| s.pawn);
+    let clean_id = id.replace('\\', "\\\\").replace('"', "'");
+    let err_field = match err {
+        Some(m) => format!(",\"error\":\"{}\"", m.replace('\\', "\\\\").replace('"', "'").replace(['\r', '\n'], " ")),
+        None => String::new(),
+    };
+    let body = format!(
+        "{{\"id\":\"{clean_id}\",\"ok\":{ok},\"ms\":{ms},\"ticks_delta\":{ticks_delta},\"ticks\":{},\"map\":\"{map}\",\"connected\":{connected},\"in_body\":{in_body},\"ts_ms\":{}{err_field}}}\n",
+        r.ticks,
+        crate::diag::elapsed_ms(),
+    );
+    let dir = crate::exe_dir();
+    let tmp = dir.join("ark-bench-res.json.tmp");
+    if std::fs::write(&tmp, &body).is_ok() {
+        let _ = std::fs::rename(&tmp, dir.join("ark-bench-res.json"));
+    }
+    let _ = e;
 }
 
 /// Runs every step that is due this tick; stops at the first that has to wait.
@@ -2476,6 +2540,67 @@ fn step(e: &Engine, r: &mut Run) {
                     }
                     true
                 }
+                Step::Serve => {
+                    if let Some((id, started, ticks0)) = r.serve_req.take() {
+                        write_serve_result(e, r, &id, true, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), None);
+                        write_serve_status(e, r);
+                        r.serve_status_at = Some(Instant::now());
+                    }
+                    if !r.serve_announced {
+                        r.serve_announced = true;
+                        write_serve_status(e, r);
+                        r.serve_status_at = Some(Instant::now());
+                        let shows = r.shown.as_ref().map(|s| s.to_string()).unwrap_or_default();
+                        say(&format!("warm client ready ({shows}); serving ark-bench-req.txt"));
+                        crate::diag::event("serve_ready", &shows, "");
+                    } else if r.serve_status_at.is_none_or(|t| t.elapsed().as_millis() >= 500) {
+                        write_serve_status(e, r);
+                        r.serve_status_at = Some(Instant::now());
+                    }
+                    if r.serve_poll_at.is_none_or(|t| t.elapsed().as_millis() >= 50) {
+                        r.serve_poll_at = Some(Instant::now());
+                        let req_path = crate::exe_dir().join("ark-bench-req.txt");
+                        if let Ok(raw) = std::fs::read_to_string(&req_path) {
+                            let _ = std::fs::remove_file(&req_path);
+                            let mut id = "req".to_string();
+                            let mut script_lines = Vec::new();
+                            for line in raw.lines() {
+                                let t = line.trim();
+                                if let Some(rest) = t.strip_prefix("#id=") {
+                                    if !rest.trim().is_empty() {
+                                        id = rest.trim().to_string();
+                                    }
+                                    continue;
+                                }
+                                script_lines.push(line);
+                            }
+                            let body = script_lines.join("\n");
+                            if body.trim().is_empty() {
+                                // Empty request = instant health ping.
+                                write_serve_result(e, r, &id, true, 0, 0, None);
+                                write_serve_status(e, r);
+                                r.serve_status_at = Some(Instant::now());
+                            } else {
+                                match bench_script::parse(&body) {
+                                    Ok(new_steps) => {
+                                        let n = new_steps.len();
+                                        r.serve_req = Some((id.clone(), Instant::now(), r.ticks));
+                                        r.steps.splice(r.next..r.next, new_steps);
+                                        r.since = Instant::now();
+                                        r.waiting_logged = false;
+                                        r.progress = (Instant::now(), r.ticks);
+                                        say(&format!("serve: running request '{id}' ({n} step(s))"));
+                                        continue;
+                                    }
+                                    Err(err) => {
+                                        write_serve_result(e, r, &id, false, 0, 0, Some(&err));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    false
+                }
                 Step::Quit => {
                     crate::log("bench: done, closing");
                     crate::diag::event("done", "script finished, closing", "");
@@ -2486,6 +2611,9 @@ fn step(e: &Engine, r: &mut Run) {
                         let _ = console(e, pc, "disconnect");
                     }
                     unsafe { (e.exit)(false) };
+                    if let Some((id, started, ticks0)) = r.serve_req.take() {
+                        write_serve_result(e, r, &id, true, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), None);
+                    }
                     r.next = r.steps.len();
                     return;
                 }
