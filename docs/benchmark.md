@@ -127,9 +127,10 @@ What makes it work without a second copy of the game:
   Jon's Steam login is never used. Its mods are the server's Workshop downloads, listed as
   subscribed in `steam_settings/mods/<id>`; the game installs them into the client's own
   `Content/Mods` (all 4 in 6 s). Steam rejects the emulator's ticket, so a testmap only
-  keeps that client when made with `ark testmap up <name> --offpc-client`: arkfix then
-  empties the failed-ticket list before `AShooterGameSession::Tick` closes those
-  connections (`ARKFIX_OFFPC_CLIENT`, never on a live map).
+  keeps that client when made with `ark testmap up <name> --offpc-client`, which preloads
+  `bin/liboffpc.so` (crates/offpc, never on a live map): it empties the failed-ticket list
+  before `AShooterGameSession::Tick` closes those connections, and waits 30 minutes for a
+  first join (the client sends nothing during its 6-minute load).
 - `bun tools/vps.ts stage` uses this client by default and `--pc-client` the PC's; either
   joins again whenever it is dropped, since an arkfix stage restarts the server.
 
