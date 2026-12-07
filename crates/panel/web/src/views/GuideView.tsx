@@ -119,10 +119,14 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
 
           <div className="px-4 py-3 text-xs text-muted space-y-1.5">
             <div>
-              <span className="font-medium text-fg-2">Option A (fastest):</span> Click <span className="text-fg">Join in Steam</span> above — Steam opens ARK and passes the password automatically.
+              <span className="font-medium text-fg-2">Option A (with Windows speedup patch — fastest):</span> Double-click the{" "}
+              <span className="text-fg">Play ARK (Fast)</span> Desktop shortcut created by the installer. It launches once without BattlEye and joins automatically (keep Steam open, and do not also click Join in Steam on top of it).
             </div>
             <div>
-              <span className="font-medium text-fg-2">Option B (Steam Favorites):</span> In Steam open{" "}
+              <span className="font-medium text-fg-2">Option B (Join in Steam):</span> Click <span className="text-fg">Join in Steam</span> above. If you installed the speedup patch, add <span className="font-mono text-fg-2">-NoBattlEye</span> to ARK&apos;s Steam Launch Options once so Steam does not launch BattlEye.
+            </div>
+            <div>
+              <span className="font-medium text-fg-2">Option C (Steam Favorites):</span> In Steam open{" "}
               <span className="font-mono text-fg-2">View → Game Servers → Favorites → Add Server</span>, paste the Query Port address above, then pick <span className="text-fg-2">Favorites</span> in ARK's server browser.
             </div>
             <div>
