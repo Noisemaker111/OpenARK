@@ -71,11 +71,21 @@ type GetUISceneFromClass = unsafe extern "system" fn(*mut c_void, *mut c_void, *
 type RemoveFromViewport = unsafe extern "system" fn(*mut c_void);
 type ClickedButtonFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
 type UseInventoryItem = unsafe extern "system" fn(*mut c_void, *mut c_void, u64);
+type UseInventoryItemWithItem = unsafe extern "system" fn(*mut c_void, *mut c_void, u64, u64, i32);
 type FNameToString = unsafe extern "system" fn(*const c_void, *mut FString);
 /// A player controller's input handler that takes no arguments.
 type PlayerInput = unsafe extern "system" fn(*mut c_void);
+type SetRunningFn = unsafe extern "system" fn(*mut c_void, bool);
+type MoveForwardFn = unsafe extern "system" fn(*mut c_void, f32);
+type AddMovementInputFn = unsafe extern "system" fn(*mut c_void, *const [f32; 3], f32, bool);
+type DropAllItemsFn = unsafe extern "system" fn(*mut c_void, *const FString, *const FString);
 pub const SYM_START_FIRE: &str = "?OnStartFire@AShooterPlayerController@@QEAAXXZ";
 pub const SYM_STOP_FIRE: &str = "?OnStopFire@AShooterPlayerController@@QEAAXXZ";
+pub const SYM_ON_RELOAD: &str = "?OnReload@AShooterCharacter@@QEAAXXZ";
+pub const SYM_SET_RUNNING: &str = "?SetRunning@APrimalCharacter@@UEAAX_N@Z";
+pub const SYM_MOVE_FORWARD: &str = "?MoveForward@APrimalCharacter@@UEAAXM@Z";
+pub const SYM_ADD_MOVEMENT: &str = "?AddMovementInput@APawn@@UEAAXVFVector@@M_N@Z";
+pub const SYM_DROP_ALL_ITEMS: &str = "?ServerRequestDropAllItems@AShooterPlayerController@@QEAAXAEBVFString@@0@Z";
 /// `OnUseItemSlot<N>`: MSVC spells template value 0 as `$0A@` and N>0 as `$0<N-1>@`.
 fn sym_use_slot(i: u8) -> String {
     let n = if i == 0 { "A".to_string() } else { (i - 1).to_string() };
@@ -132,6 +142,13 @@ struct Engine {
     /// and release, as the input binding calls them (client).
     start_fire: Option<PlayerInput>,
     stop_fire: Option<PlayerInput>,
+    /// `AShooterCharacter::OnReload`: the R key handler on the pawn (client).
+    on_reload: Option<PlayerInput>,
+    /// `APrimalCharacter::SetRunning(bool)`, `MoveForward(f32)` and `APawn::AddMovementInput`: kiting movement (client).
+    set_running: Option<SetRunningFn>,
+    move_forward: Option<MoveForwardFn>,
+    add_movement: Option<AddMovementInputFn>,
+    drop_all_items: Option<DropAllItemsFn>,
     /// `AShooterPlayerController::OnUseItemSlot<0..9>`: hotbar keys 1..0 (client).
     use_slot: [Option<PlayerInput>; 10],
     /// `FName::ToString(FString&)`, for naming what the `attack` step hits and holds.
@@ -139,6 +156,9 @@ struct Engine {
     /// `AShooterPlayerController::ServerRequestInventoryUseItem(inventory, FItemNetID)`:
     /// the RPC stub double-clicking an inventory item sends (the 8-byte id goes by value).
     use_item: Option<UseInventoryItem>,
+    /// `AShooterPlayerController::ServerRequestInventoryUseItemWithItem(inv, item1, item2, extra)`:
+    /// dragging an ammo item onto a weapon item in the player's inventory.
+    use_item_with_item: Option<UseInventoryItemWithItem>,
 }
 
 /// Field offsets, read from the PDB of the exe we are in: the client, the server in the
@@ -379,6 +399,8 @@ struct Run {
     ticks: u64,
     /// The `attack` step in progress.
     attack: Option<Attack>,
+    /// The `shoot-reload` step in progress.
+    shoot_reload: Option<ShootReloadState>,
     /// Warm-client `serve` state: last status publish, last req poll, announced flag, and active request.
     serve_status_at: Option<Instant>,
     serve_poll_at: Option<Instant>,
@@ -482,6 +504,614 @@ fn object_name(e: &Engine, obj: *const u8) -> String {
     name
 }
 
+/// Full client-side weapon state snapshot for diagnosing reload/clip desync.
+#[derive(Clone, Debug)]
+struct WeaponSnap {
+    name: String,
+    clip: i32,
+    ammo: i32,
+    state: u32,
+    pending_reload: bool,
+    client_already_reloaded: bool,
+    client_triggers: bool,
+    wants_auto_reload: bool,
+    auto_reload_timer: f32,
+    last_fire_time: f64,
+}
+
+fn read_weapon(e: &Engine, pc: *mut c_void) -> Option<WeaponSnap> {
+    use crate::game::field::*;
+    let f = fields()?;
+    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    if pawn.is_null() {
+        return None;
+    }
+    let w = unsafe { *(pawn.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
+    if w.is_null() {
+        return None;
+    }
+    Some(WeaponSnap {
+        name: object_name(e, w),
+        clip: unsafe { *(w.add(AShooterWeapon_CurrentAmmoInClip) as *const i32) },
+        ammo: unsafe { *(w.add(AShooterWeapon_CurrentAmmo) as *const i32) },
+        state: unsafe { *(w.add(AShooterWeapon_CurrentState) as *const u32) },
+        pending_reload: (unsafe { *(w.add(AShooterWeapon_bPendingReload) as *const u32) } & AShooterWeapon_bPendingReload_MASK) != 0,
+        client_already_reloaded: unsafe { *(w.add(AShooterWeapon_bClientAlreadyReloaded) as *const u8) } != 0,
+        client_triggers: (unsafe { *(w.add(AShooterWeapon_bClientTriggersHandleFiring) as *const u32) } & AShooterWeapon_bClientTriggersHandleFiring_MASK) != 0,
+        wants_auto_reload: (unsafe { *(w.add(AShooterWeapon_bWantsToAutoReload) as *const u8) } & (AShooterWeapon_bWantsToAutoReload_MASK as u8)) != 0,
+        auto_reload_timer: unsafe { *(w.add(AShooterWeapon_AutoReloadTimer) as *const f32) },
+        last_fire_time: unsafe { *(w.add(AShooterWeapon_LastFireTime) as *const f64) },
+    })
+}
+
+fn press_reload(e: &Engine, pc: *mut c_void) -> bool {
+    let (Some(f), Some(on_reload)) = (fields(), e.on_reload) else { return false };
+    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *mut c_void) };
+    if pawn.is_null() {
+        return false;
+    }
+    unsafe { on_reload(pawn) };
+    true
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SrPhase {
+    Place,
+    WaitReady,
+    KiteSprint,
+    KiteStop,
+    Fire,
+    HoldFire,
+    DelayReload,
+    WaitReload,
+    RecoverUnequip,
+    RecoverEquip,
+}
+
+struct ShootReloadState {
+    target: usize,
+    round: u32,
+    phase: SrPhase,
+    at: Instant,
+    round_started: Instant,
+    misplaced: u32,
+    clip_before: i32,
+    ammo_before: i32,
+    last_fire_before: f64,
+    last_run_before: f64,
+    kite_start_pos: [f32; 3],
+    health_before: f32,
+    saw_fired: bool,
+    saw_reloading: bool,
+    ever_already_reloaded: bool,
+    stuck_since: Option<Instant>,
+    stuck_logged: bool,
+    last_retry_r: Option<Instant>,
+    retry_r_count: u32,
+    recover_item_id: u64,
+    // Aggregate totals across all rounds.
+    fired_rounds: u32,
+    not_fired_rounds: u32,
+    hits: u32,
+    server_consumed: u32,
+    restored_no_reload: u32,
+    stuck_rounds: u32,
+    hard_stuck_rounds: u32,
+    stuck_durations_ms: Vec<u64>,
+    wait_after_anim_ms: Vec<u64>,
+    weapon_name: String,
+}
+
+/// Minimum time (ms) with clip=0, Idle, reload refused to count as a real stuck episode
+/// (filters out normal ~150-350 ms RTT while a legitimate server ReloadWeapon RPC is in flight).
+const REAL_STUCK_THRESHOLD_MS: u64 = 1000;
+
+/// One tick of `shoot-reload`: fires and reloads rapidly against a wild creature, recording
+/// every stuck episode (>=1 s clip=0, Idle, reload refused) and how long the client stays stuck.
+fn shoot_reload_tick(e: &Engine, r: &mut Run, pc: *mut c_void, count: u32, range_cm: f32, hold_s: f32, reload_delay_s: f32, only: &str, kite: bool) -> bool {
+    let (Some(start), Some(stop)) = (e.start_fire, e.stop_fire) else {
+        fail(e, r, "shoot-reload: OnStartFire/OnStopFire not in the PDB");
+        return false;
+    };
+    if e.on_reload.is_none() {
+        fail(e, r, "shoot-reload: AShooterCharacter::OnReload not in the PDB");
+        return false;
+    }
+    let Some(me) = player_location(pc) else { return false };
+    let pawn_ptr = fields().map(|f| unsafe { *((pc as *const u8).add(f.pawn) as *const *mut c_void) }).unwrap_or(std::ptr::null_mut());
+    if pawn_ptr.is_null() {
+        return false;
+    }
+    let w_opt = read_weapon(e, pc);
+    // While recovering from a hard-stuck weapon by unequipping and re-equipping, weapon may temporarily be Fists/none.
+    let recovering = r.shoot_reload.as_ref().is_some_and(|s| matches!(s.phase, SrPhase::RecoverUnequip | SrPhase::RecoverEquip));
+    if !recovering && w_opt.is_none() {
+        if r.since.elapsed().as_secs() >= 5 {
+            fail(e, r, "shoot-reload: no weapon equipped");
+        }
+        return false;
+    }
+    let a = r.shoot_reload.get_or_insert_with(|| {
+        let w = w_opt.as_ref().unwrap();
+        ShootReloadState {
+            target: 0,
+            round: 0,
+            phase: SrPhase::Place,
+            at: Instant::now(),
+            round_started: Instant::now(),
+            misplaced: 0,
+            clip_before: w.clip,
+            ammo_before: w.ammo,
+            last_fire_before: w.last_fire_time,
+            last_run_before: 0.0,
+            kite_start_pos: [0.0; 3],
+            health_before: 0.0,
+            saw_fired: false,
+            saw_reloading: false,
+            ever_already_reloaded: false,
+            stuck_since: None,
+            stuck_logged: false,
+            last_retry_r: None,
+            retry_r_count: 0,
+            recover_item_id: 0,
+            fired_rounds: 0,
+            not_fired_rounds: 0,
+            hits: 0,
+            server_consumed: 0,
+            restored_no_reload: 0,
+            stuck_rounds: 0,
+            hard_stuck_rounds: 0,
+            stuck_durations_ms: Vec::new(),
+            wait_after_anim_ms: Vec::new(),
+            weapon_name: w.name.clone(),
+        }
+    });
+    if !recovering {
+        if let Some(ref w) = w_opt {
+            a.weapon_name = w.name.clone();
+            // Remember the current weapon's AssociatedPrimalItem ID so we can unequip+re-equip after a hard stuck.
+            use crate::game::field::*;
+            let wp = unsafe { *((pawn_ptr as *const u8).add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
+            if !wp.is_null() {
+                let item = unsafe { *(wp.add(AShooterWeapon_AssociatedPrimalItem) as *const *const u8) };
+                if !item.is_null() {
+                    a.recover_item_id = unsafe { *(item.add(UPrimalItem_ItemID) as *const u64) };
+                }
+            }
+        }
+    }
+
+    if recovering {
+        let since = a.at.elapsed().as_secs_f64();
+        let held_name = w_opt.as_ref().map(|w| w.name.as_str()).unwrap_or("none");
+        match a.phase {
+            SrPhase::RecoverUnequip => {
+                if !held_name.eq_ignore_ascii_case(&a.weapon_name) || since >= 2.0 {
+                    // Now re-equip the weapon item!
+                    if let (Some(f), Some(use_item)) = (fields(), e.use_item) {
+                        let inv = unsafe { *((pawn_ptr as *const u8).add(crate::game::field::APrimalCharacter_MyInventoryComponent) as *const *mut c_void) };
+                        let _ = f;
+                        if !inv.is_null() && a.recover_item_id != 0 {
+                            unsafe { use_item(pc, inv, a.recover_item_id) };
+                        }
+                    }
+                    a.phase = SrPhase::RecoverEquip;
+                    a.at = Instant::now();
+                }
+            }
+            SrPhase::RecoverEquip => {
+                let back = w_opt.as_ref().is_some_and(|w| !w.name.to_ascii_lowercase().contains("fists") && w.name != "none" && w.state == 0);
+                if back || since >= 3.0 {
+                    a.phase = SrPhase::WaitReady;
+                    a.at = Instant::now();
+                    a.last_retry_r = None;
+                }
+            }
+            _ => {}
+        }
+        r.progress = (Instant::now(), r.ticks);
+        return false;
+    }
+
+    let w = w_opt.unwrap();
+
+    let all = creatures(e);
+    let alive = |t: usize| all.contains(&t) && creature(t as *const u8).is_some_and(|c| c.health > 0.0);
+    if a.target == 0 || !alive(a.target) {
+        let d2 = |p: [f32; 3]| (0..3).map(|i| (p[i] - me[i]) * (p[i] - me[i])).sum::<f32>();
+        let next = all
+            .iter()
+            .filter(|&&t| only.is_empty() || object_name(e, t as *const u8).to_ascii_lowercase().contains(&only.to_ascii_lowercase()))
+            .filter_map(|&t| creature(t as *const u8).filter(|c| c.team < WILD_TEAM_MAX && c.health > 0.0).map(|c| (t, d2(c.at))))
+            .min_by(|x, y| x.1.total_cmp(&y.1));
+        let Some((t, d)) = next else {
+            if r.since.elapsed().as_secs() >= 10 {
+                fail(e, r, &format!("shoot-reload: no living wild creature matching '{only}'"));
+            }
+            return false;
+        };
+        if a.target != 0 {
+            say(&format!("shoot-reload: target gone after round {}; switching ({:.0} m away)", a.round, d.sqrt() / 100.0));
+        }
+        a.target = t;
+        a.phase = SrPhase::Place;
+        a.at = Instant::now();
+    }
+    let Some(c) = creature(a.target as *const u8) else { return false };
+    let face = |pc: *mut c_void, me: [f32; 3]| {
+        let rot = look_at([me[0], me[1], me[2] + 60.0], c.at);
+        let f: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
+        unsafe { f(pc, &rot) };
+    };
+    let gap = ((me[0] - c.at[0]).powi(2) + (me[1] - c.at[1]).powi(2)).sqrt() - c.radius;
+    let since = a.at.elapsed().as_secs_f64();
+
+    let finish_round = |a: &mut ShootReloadState, w_now: &WeaponSnap, c_now: &Creature, raw_wait_ms: Option<u64>, hard_stuck: bool| -> bool {
+        let hit = c_now.health < a.health_before - 0.01;
+        let consumed = w_now.ammo < a.ammo_before;
+        a.round += 1;
+        if a.saw_fired {
+            a.fired_rounds += 1;
+        } else {
+            a.not_fired_rounds += 1;
+        }
+        if hit {
+            a.hits += 1;
+        }
+        if consumed {
+            a.server_consumed += 1;
+        }
+        if let Some(ms) = raw_wait_ms {
+            a.wait_after_anim_ms.push(ms);
+        }
+        let real_stuck = hard_stuck || raw_wait_ms.is_some_and(|ms| ms >= REAL_STUCK_THRESHOLD_MS);
+        let restored = a.saw_fired && !consumed && w_now.clip > 0 && !real_stuck;
+        if restored {
+            a.restored_no_reload += 1;
+        }
+        if real_stuck {
+            a.stuck_rounds += 1;
+            a.stuck_durations_ms.push(raw_wait_ms.unwrap_or(0));
+        }
+        if hard_stuck {
+            a.hard_stuck_rounds += 1;
+        }
+        let cycle_ms = a.round_started.elapsed().as_millis() as u64;
+        crate::diag::event(
+            "shoot_reload_round",
+            &format!(
+                "round {}/{count}: {} fired={} consumed={} hit={} real_stuck={} wait={}ms hard={} restored={} clip={}->{} ammo={}->{} state={} already_reloaded={} retries={} ({cycle_ms}ms)",
+                a.round, w_now.name, a.saw_fired, consumed, hit, real_stuck, raw_wait_ms.unwrap_or(0), hard_stuck, restored,
+                a.clip_before, w_now.clip, a.ammo_before, w_now.ammo, w_now.state, a.ever_already_reloaded, a.retry_r_count
+            ),
+            &format!(
+                "\"round\":{},\"weapon\":\"{}\",\"kite\":{kite},\"fired\":{},\"consumed\":{},\"hit\":{},\"stuck\":{},\"wait_ms\":{},\"stuck_ms\":{},\"hard_stuck\":{},\"restored\":{},\"clip_before\":{},\"clip_after\":{},\"ammo_before\":{},\"ammo\":{},\"already_reloaded\":{},\"retries\":{},\"cycle_ms\":{}",
+                a.round, w_now.name, a.saw_fired, consumed, hit, real_stuck, raw_wait_ms.unwrap_or(0), if real_stuck { raw_wait_ms.unwrap_or(0) } else { 0 }, hard_stuck, restored,
+                a.clip_before, w_now.clip, a.ammo_before, w_now.ammo, a.ever_already_reloaded, a.retry_r_count, cycle_ms
+            ),
+        );
+        if a.round >= count {
+            let mut durs = a.stuck_durations_ms.clone();
+            durs.sort_unstable();
+            let mean_ms = if durs.is_empty() { 0.0 } else { durs.iter().sum::<u64>() as f64 / durs.len() as f64 };
+            let p50_ms = durs.get(durs.len() / 2).copied().unwrap_or(0);
+            let max_ms = durs.last().copied().unwrap_or(0);
+            let mut waits = a.wait_after_anim_ms.clone();
+            waits.sort_unstable();
+            let wait_p50 = waits.get(waits.len() / 2).copied().unwrap_or(0);
+            let wait_max = waits.last().copied().unwrap_or(0);
+            let pct = if a.round > 0 { a.stuck_rounds as f64 * 100.0 / a.round as f64 } else { 0.0 };
+            say(&format!(
+                "shoot-reload: {} kite={kite} rounds={} fired={} consumed={} hits={} stuck={}/{} ({pct:.1}%) hard_stuck={} restored={} stuck_ms(mean={mean_ms:.0},p50={p50_ms},max={max_ms}) wait_ms(p50={wait_p50},max={wait_max})",
+                a.weapon_name, a.round, a.fired_rounds, a.server_consumed, a.hits, a.stuck_rounds, a.round, a.hard_stuck_rounds, a.restored_no_reload
+            ));
+            crate::diag::event(
+                "shoot_reload_result",
+                &format!("{} kite={kite} stuck {}/{} ({pct:.1}%) hard={} restored={} mean={mean_ms:.0}ms max={max_ms}ms", a.weapon_name, a.stuck_rounds, a.round, a.hard_stuck_rounds, a.restored_no_reload),
+                &format!(
+                    "\"weapon\":\"{}\",\"kite\":{kite},\"rounds\":{},\"fired\":{},\"consumed\":{},\"not_fired\":{},\"hits\":{},\"stuck\":{},\"stuck_pct\":{:.2},\"hard_stuck\":{},\"restored\":{},\"stuck_mean_ms\":{:.0},\"stuck_p50_ms\":{},\"stuck_max_ms\":{},\"wait_p50_ms\":{},\"wait_max_ms\":{}",
+                    a.weapon_name, a.round, a.fired_rounds, a.server_consumed, a.not_fired_rounds, a.hits, a.stuck_rounds, pct, a.hard_stuck_rounds, a.restored_no_reload, mean_ms, p50_ms, max_ms, wait_p50, wait_max
+                ),
+            );
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
+                let _ = writeln!(
+                    f,
+                    "result name=shoot_reload weapon={} kite={kite} rounds={} fired={} consumed={} hits={} stuck={} stuck_pct={:.2} hard_stuck={} restored={} stuck_mean_ms={:.0} stuck_p50_ms={} stuck_max_ms={} wait_p50_ms={} wait_max_ms={}\n",
+                    a.weapon_name, a.round, a.fired_rounds, a.server_consumed, a.hits, a.stuck_rounds, pct, a.hard_stuck_rounds, a.restored_no_reload, mean_ms, p50_ms, max_ms, wait_p50, wait_max
+                );
+            }
+            return true;
+        }
+        false
+    };
+
+    match a.phase {
+        SrPhase::Place => {
+            if gap > 45.0 + range_cm + 200.0 || a.round == 0 {
+                let (dx, dy) = (me[0] - c.at[0], me[1] - c.at[1]);
+                let flat = (dx * dx + dy * dy).sqrt().max(1.0);
+                let dist = c.radius + 45.0 + range_cm;
+                let spot = [c.at[0] + dx / flat * dist, c.at[1] + dy / flat * dist, c.at[2] - c.half_height + 100.0];
+                let _ = console(e, pc, &format!("cheat SetPlayerPos {:.0} {:.0} {:.0}", spot[0], spot[1], spot[2]));
+            }
+            a.phase = SrPhase::WaitReady;
+            a.at = Instant::now();
+            a.last_retry_r = None;
+        }
+        SrPhase::WaitReady => {
+            face(pc, me);
+            if gap > 45.0 + range_cm + 250.0 {
+                if since >= 1.5 {
+                    a.misplaced += 1;
+                    if a.misplaced >= 10 {
+                        r.shoot_reload = None;
+                        fail(e, r, &format!("shoot-reload: still {gap:.0} cm from target after 10 teleports"));
+                        return false;
+                    }
+                    a.phase = SrPhase::Place;
+                    a.at = Instant::now();
+                }
+                r.progress = (Instant::now(), r.ticks);
+                return false;
+            }
+            a.misplaced = 0;
+            if w.clip > 0 && w.state == 0 && !w.pending_reload {
+                a.phase = if kite { SrPhase::KiteSprint } else { SrPhase::Fire };
+                a.at = Instant::now();
+            } else if w.clip == 0 && w.state == 0 && !w.pending_reload {
+                if w.ammo <= 0 {
+                    let round_num = a.round + 1;
+                    r.shoot_reload = None;
+                    fail(e, r, &format!("shoot-reload: out of ammo before round {round_num}"));
+                    return false;
+                }
+                if a.last_retry_r.is_none_or(|t| t.elapsed().as_millis() >= 400) {
+                    press_reload(e, pc);
+                    a.last_retry_r = Some(Instant::now());
+                }
+                if since >= 8.0 {
+                    let round_num = a.round + 1;
+                    r.shoot_reload = None;
+                    fail(e, r, &format!("shoot-reload: weapon stayed empty before round {round_num} (state={} already_reloaded={})", w.state, w.client_already_reloaded));
+                    return false;
+                }
+            } else if since >= 8.0 {
+                let round_num = a.round + 1;
+                r.shoot_reload = None;
+                fail(e, r, &format!("shoot-reload: weapon never returned to Idle before round {round_num} (state={} pending={})", w.state, w.pending_reload));
+                return false;
+            }
+        }
+        SrPhase::KiteSprint => {
+            // Turn toward the strafe direction and sprint forward for 0.45 s: ARK's
+            // APrimalCharacter::IsRunning requires dot(velocity, look_forward) >= RunMinVelocityRotDot,
+            // so turning and sprinting forward via MoveForward(1.0) (then snapping back to shoot) is real player kiting.
+            if let (Some(set_run), Some(move_fwd)) = (e.set_running, e.move_forward) {
+                if since < 0.02 {
+                    a.kite_start_pos = me;
+                }
+                let (dx, dy) = (c.at[0] - me[0], c.at[1] - me[1]);
+                let flat = (dx * dx + dy * dy).sqrt().max(1.0);
+                let sign = if a.round % 2 == 0 { 1.0f32 } else { -1.0f32 };
+                let dir = [-dy / flat * sign, dx / flat * sign, 0.0];
+                let yaw = dir[1].atan2(dir[0]).to_degrees();
+                let rot = [0.0f32, yaw, 0.0];
+                let set_rot: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
+                unsafe {
+                    set_rot(pc, &rot);
+                    set_run(pawn_ptr, true);
+                    move_fwd(pawn_ptr, 1.0);
+                    if let Some(add_move) = e.add_movement {
+                        add_move(pawn_ptr, &dir, 1.0, false);
+                    }
+                }
+                if since >= 0.45 {
+                    unsafe { set_run(pawn_ptr, false) };
+                    a.last_run_before = unsafe { *((pawn_ptr as *const u8).add(crate::game::field::APrimalCharacter_LastRunningTime) as *const f64) };
+                    let moved = ((me[0] - a.kite_start_pos[0]).powi(2) + (me[1] - a.kite_start_pos[1]).powi(2)).sqrt();
+                    if a.round < 3 {
+                        say(&format!("shoot-reload: kite sprint r{} moved={moved:.0}cm last_run={:.2}", a.round + 1, a.last_run_before));
+                    }
+                    face(pc, me);
+                    a.phase = SrPhase::KiteStop;
+                    a.at = Instant::now();
+                }
+            } else {
+                a.phase = SrPhase::Fire;
+                a.at = Instant::now();
+            }
+        }
+        SrPhase::KiteStop => {
+            // Human stop-to-shoot timings right past the client's 0.25 s sprint cooldown:
+            // client CanFire passes locally, while server may still see LastRunningTime < 0.25 s.
+            face(pc, me);
+            const POST_SPRINT: [f64; 5] = [0.255, 0.27, 0.29, 0.34, 0.42];
+            let wait_s = POST_SPRINT[(a.round as usize) % POST_SPRINT.len()];
+            if since >= wait_s {
+                a.phase = SrPhase::Fire;
+                a.at = Instant::now();
+            }
+        }
+        SrPhase::Fire => {
+            face(pc, me);
+            a.round_started = Instant::now();
+            a.clip_before = w.clip;
+            a.ammo_before = w.ammo;
+            a.last_fire_before = w.last_fire_time;
+            a.health_before = c.health;
+            a.saw_fired = false;
+            a.saw_reloading = false;
+            a.ever_already_reloaded = w.client_already_reloaded;
+            a.stuck_since = None;
+            a.stuck_logged = false;
+            a.last_retry_r = None;
+            a.retry_r_count = 0;
+            unsafe { start(pc) };
+            a.phase = SrPhase::HoldFire;
+            a.at = Instant::now();
+        }
+        SrPhase::HoldFire => {
+            face(pc, me);
+            if w.clip < a.clip_before || (w.last_fire_time - a.last_fire_before).abs() > 1e-6 {
+                a.saw_fired = true;
+            }
+            if since >= hold_s as f64 {
+                unsafe { stop(pc) };
+                if let Some(w2) = read_weapon(e, pc) {
+                    if w2.clip < a.clip_before || (w2.last_fire_time - a.last_fire_before).abs() > 1e-6 {
+                        a.saw_fired = true;
+                    }
+                }
+                if reload_delay_s < 0.0 {
+                    a.phase = SrPhase::WaitReload;
+                    a.at = Instant::now();
+                } else if reload_delay_s <= 0.001 {
+                    press_reload(e, pc);
+                    a.phase = SrPhase::WaitReload;
+                    a.at = Instant::now();
+                } else {
+                    a.phase = SrPhase::DelayReload;
+                    a.at = Instant::now();
+                }
+            }
+        }
+        SrPhase::DelayReload => {
+            face(pc, me);
+            if w.clip < a.clip_before || (w.last_fire_time - a.last_fire_before).abs() > 1e-6 {
+                a.saw_fired = true;
+            }
+            if since >= reload_delay_s as f64 {
+                press_reload(e, pc);
+                a.phase = SrPhase::WaitReload;
+                a.at = Instant::now();
+            }
+        }
+        SrPhase::WaitReload => {
+            face(pc, me);
+            if w.clip < a.clip_before || (w.last_fire_time - a.last_fire_before).abs() > 1e-6 {
+                a.saw_fired = true;
+            }
+            if w.state == 2 || w.pending_reload {
+                a.saw_reloading = true;
+            }
+            if w.client_already_reloaded {
+                a.ever_already_reloaded = true;
+            }
+
+            // Round done once clip is loaded and weapon is back to Idle.
+            if w.clip > 0 && w.state == 0 && !w.pending_reload && (a.saw_fired || since >= 0.45) {
+                let raw_wait_ms = a.stuck_since.map(|t| t.elapsed().as_millis() as u64);
+                if let Some(ms) = raw_wait_ms {
+                    if ms >= REAL_STUCK_THRESHOLD_MS {
+                        crate::diag::event(
+                            "weapon_stuck_recovered",
+                            &format!("round {}: {} unstuck after {ms} ms (clip={} state={} retries={})", a.round + 1, w.name, w.clip, w.state, a.retry_r_count),
+                            &format!("\"round\":{},\"weapon\":\"{}\",\"stuck_ms\":{ms},\"clip\":{},\"retries\":{}", a.round + 1, w.name, w.clip, a.retry_r_count),
+                        );
+                    }
+                }
+                if finish_round(a, &w, &c, raw_wait_ms, false) {
+                    r.shoot_reload = None;
+                    return true;
+                }
+                a.phase = if gap > 45.0 + range_cm + 200.0 {
+                    SrPhase::Place
+                } else if kite {
+                    SrPhase::KiteSprint
+                } else {
+                    SrPhase::Fire
+                };
+                a.at = Instant::now();
+                r.progress = (Instant::now(), r.ticks);
+                return false;
+            }
+
+            // Detect stuck: empty clip, Idle (not reloading), and pressing Reload does not start a reload.
+            let reload_ended_empty = a.saw_reloading && w.clip == 0 && w.state == 0 && !w.pending_reload;
+            let never_started_empty = !a.saw_reloading
+                && w.clip == 0
+                && w.state == 0
+                && !w.pending_reload
+                && since >= 0.35
+                && (reload_delay_s >= 0.0 || !w.wants_auto_reload || w.auto_reload_timer <= 0.0);
+
+            if reload_ended_empty || never_started_empty {
+                if w.ammo <= 0 {
+                    let round_num = a.round + 1;
+                    r.shoot_reload = None;
+                    fail(e, r, &format!("shoot-reload: out of ammo during round {round_num}"));
+                    return false;
+                }
+                if a.last_retry_r.is_none_or(|t| t.elapsed().as_millis() >= 200) {
+                    press_reload(e, pc);
+                    a.retry_r_count += 1;
+                    a.last_retry_r = Some(Instant::now());
+                    if let Some(w2) = read_weapon(e, pc) {
+                        if w2.clip == 0 && w2.state == 0 && !w2.pending_reload && a.stuck_since.is_none() {
+                            a.stuck_since = Some(Instant::now());
+                        }
+                    }
+                }
+                if let Some(st) = a.stuck_since {
+                    let ms = st.elapsed().as_millis() as u64;
+                    // Log once when the wait crosses 1.0 s (real stuck episode, not normal RTT).
+                    if ms >= REAL_STUCK_THRESHOLD_MS && !a.stuck_logged {
+                        a.stuck_logged = true;
+                        crate::diag::event(
+                            "weapon_stuck",
+                            &format!(
+                                "round {}: {} STUCK >=1s (clip=0, state=0, reload refused; already_reloaded={} saw_reloading={} ammo={})",
+                                a.round + 1, w.name, w.client_already_reloaded, a.saw_reloading, w.ammo
+                            ),
+                            &format!(
+                                "\"round\":{},\"weapon\":\"{}\",\"already_reloaded\":{},\"saw_reloading\":{},\"ammo\":{}",
+                                a.round + 1, w.name, w.client_already_reloaded, a.saw_reloading, w.ammo
+                            ),
+                        );
+                    }
+                    if ms >= 6000 {
+                        crate::diag::event(
+                            "weapon_stuck_timeout",
+                            &format!("round {}: {} still stuck after {ms} ms (clip={} state={} already_reloaded={}); unequipping to recover", a.round + 1, w.name, w.clip, w.state, w.client_already_reloaded),
+                            &format!("\"round\":{},\"weapon\":\"{}\",\"stuck_ms\":{ms},\"already_reloaded\":{}", a.round + 1, w.name, w.client_already_reloaded),
+                        );
+                        if finish_round(a, &w, &c, Some(ms), true) {
+                            r.shoot_reload = None;
+                            return true;
+                        }
+                        // Unequip & re-equip the weapon to unstick before the next round (as a player must).
+                        put_away_weapon(e, pc);
+                        a.phase = SrPhase::RecoverUnequip;
+                        a.at = Instant::now();
+                        r.progress = (Instant::now(), r.ticks);
+                        return false;
+                    }
+                }
+            } else if since >= 8.0 {
+                let ms = a.stuck_since.map_or((since * 1000.0) as u64, |t| t.elapsed().as_millis() as u64);
+                crate::diag::event(
+                    "weapon_stuck_timeout",
+                    &format!("round {}: {} state={} hung for {ms} ms (clip={} pending={} already_reloaded={})", a.round + 1, w.name, w.state, w.clip, w.pending_reload, w.client_already_reloaded),
+                    &format!("\"round\":{},\"weapon\":\"{}\",\"stuck_ms\":{ms},\"state\":{},\"pending\":{},\"already_reloaded\":{}", a.round + 1, w.name, w.state, w.pending_reload, w.client_already_reloaded),
+                );
+                if finish_round(a, &w, &c, Some(ms), true) {
+                    r.shoot_reload = None;
+                    return true;
+                }
+                put_away_weapon(e, pc);
+                a.phase = SrPhase::RecoverUnequip;
+                a.at = Instant::now();
+                r.progress = (Instant::now(), r.ticks);
+                return false;
+            }
+        }
+        SrPhase::RecoverUnequip | SrPhase::RecoverEquip => {}
+    }
+    r.progress = (Instant::now(), r.ticks);
+    false
+}
+
 /// The player's weapon in hand and the ammo loaded in it.
 fn held_weapon(e: &Engine, pc: *mut c_void) -> (String, i32) {
     use crate::game::field::*;
@@ -522,6 +1152,43 @@ fn use_inventory_item(e: &Engine, pc: *mut c_void, name: &str) -> bool {
         }
     }
     false
+}
+
+/// Drags the newest inventory item matching `ammo_name` onto the newest item matching `weapon_name`.
+fn attach_inventory_ammo(e: &Engine, pc: *mut c_void, ammo_name: &str, weapon_name: &str) -> bool {
+    use crate::game::field::*;
+    let (Some(f), Some(use_with)) = (fields(), e.use_item_with_item) else { return false };
+    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    if pawn.is_null() {
+        return false;
+    }
+    let inv = unsafe { *(pawn.add(APrimalCharacter_MyInventoryComponent) as *const *mut u8) };
+    if inv.is_null() {
+        return false;
+    }
+    let items = unsafe { &*(inv.add(UPrimalInventoryComponent_InventoryItems) as *const TArray) };
+    let want_ammo = ammo_name.to_ascii_lowercase();
+    let want_weapon = weapon_name.to_ascii_lowercase();
+    let mut ammo_found: Option<(u64, String)> = None;
+    let mut weapon_found: Option<(u64, String)> = None;
+    for i in (0..items.num.max(0) as usize).rev() {
+        let item = unsafe { *items.data.add(i) } as *const u8;
+        let item_name = object_name(e, item);
+        let lower = item_name.to_ascii_lowercase();
+        let id = unsafe { *(item.add(UPrimalItem_ItemID) as *const u64) };
+        if ammo_found.is_none() && lower.contains(&want_ammo) {
+            ammo_found = Some((id, item_name));
+        } else if weapon_found.is_none() && lower.contains(&want_weapon) {
+            weapon_found = Some((id, item_name));
+        }
+        if ammo_found.is_some() && weapon_found.is_some() {
+            break;
+        }
+    }
+    let (Some((aid, aname)), Some((wid, wname))) = (ammo_found, weapon_found) else { return false };
+    say(&format!("attach-ammo: applying {aname} -> {wname}"));
+    unsafe { use_with(pc, inv as *mut c_void, aid, wid, 0) };
+    true
 }
 
 /// Uses the item behind the weapon in hand again, which puts it away (fists come out).
@@ -1100,8 +1767,15 @@ pub fn install() {
                 ui_list_sessions_class: at(SYM_UI_LIST_SESSIONS_CLASS).map(|a| std::mem::transmute::<usize, StaticClass>(a)),
                 start_fire: at(SYM_START_FIRE).map(|a| std::mem::transmute::<usize, PlayerInput>(a)),
                 stop_fire: at(SYM_STOP_FIRE).map(|a| std::mem::transmute::<usize, PlayerInput>(a)),
+                on_reload: at(SYM_ON_RELOAD).map(|a| std::mem::transmute::<usize, PlayerInput>(a)),
+                set_running: at(SYM_SET_RUNNING).map(|a| std::mem::transmute::<usize, SetRunningFn>(a)),
+                move_forward: at(SYM_MOVE_FORWARD).map(|a| std::mem::transmute::<usize, MoveForwardFn>(a)),
+                add_movement: at(SYM_ADD_MOVEMENT).map(|a| std::mem::transmute::<usize, AddMovementInputFn>(a)),
+                drop_all_items: at(SYM_DROP_ALL_ITEMS).map(|a| std::mem::transmute::<usize, DropAllItemsFn>(a)),
                 use_item: at("?ServerRequestInventoryUseItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z")
                     .map(|a| std::mem::transmute::<usize, UseInventoryItem>(a)),
+                use_item_with_item: at("?ServerRequestInventoryUseItemWithItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@1H@Z")
+                    .map(|a| std::mem::transmute::<usize, UseInventoryItemWithItem>(a)),
                 fname_to_string: at("?ToString@FName@@QEBAXAEAVFString@@@Z").map(|a| std::mem::transmute::<usize, FNameToString>(a)),
                 use_slot: std::array::from_fn(|i| at(&sym_use_slot(i as u8)).map(|a| std::mem::transmute::<usize, PlayerInput>(a))),
             })
@@ -1146,6 +1820,7 @@ pub fn install() {
             progress: (Instant::now(), 0),
             ticks: 0,
             attack: None,
+            shoot_reload: None,
             serve_status_at: None,
             serve_poll_at: None,
             serve_announced: false,
@@ -2526,19 +3201,21 @@ fn step(e: &Engine, r: &mut Run) {
                 },
                 Step::Equip(name) => match pc {
                     Some(pc) if pawn(pc) => {
+                        let (item_pat, weap_pat) = name.split_once(':').unwrap_or((name.as_str(), name.as_str()));
                         let (held, _) = held_weapon(e, pc);
-                        let want = name.to_ascii_lowercase();
+                        let want = weap_pat.to_ascii_lowercase();
                         if held.to_ascii_lowercase().contains(&want) {
                             say(&format!("equip: holding {held}"));
+                            r.spawn_pressed = None;
                             true
                         } else {
                             // Again every 6 s: the item may not have reached this client yet,
                             // and equipping plays an animation first.
                             if r.spawn_pressed.is_none_or(|t| t.elapsed().as_secs() >= 6) {
-                                if want == "fists" {
+                                if want == "fists" || want == "none" {
                                     put_away_weapon(e, pc);
                                 } else {
-                                    use_inventory_item(e, pc, name);
+                                    use_inventory_item(e, pc, item_pat);
                                 }
                                 r.spawn_pressed = Some(Instant::now());
                             }
@@ -2547,8 +3224,74 @@ fn step(e: &Engine, r: &mut Run) {
                     }
                     _ => false,
                 },
+                Step::AttachAmmo { ammo, weapon } => match pc {
+                    Some(pc) if pawn(pc) => {
+                        if attach_inventory_ammo(e, pc, ammo, weapon) {
+                            true
+                        } else {
+                            if elapsed >= 15.0 {
+                                fail(e, r, &format!("attach-ammo: could not find '{ammo}' and '{weapon}' in inventory"));
+                                return;
+                            }
+                            false
+                        }
+                    }
+                    _ => false,
+                },
+                Step::DropAll => match (pc, e.drop_all_items) {
+                    (Some(pc), Some(f)) if pawn(pc) => {
+                        let empty = FString { data: std::ptr::null_mut(), num: 0, max: 0 };
+                        unsafe { f(pc, &empty, &empty) };
+                        say("drop-all: dropped inventory items");
+                        true
+                    }
+                    (Some(_), None) => {
+                        fail(e, r, "drop-all: ServerRequestDropAllItems not in the PDB");
+                        return;
+                    }
+                    _ => false,
+                },
                 Step::Attack { count, range_cm, hold_s, target } => match pc {
                     Some(pc) if pawn(pc) => attack_tick(e, r, pc, *count, *range_cm, *hold_s, target),
+                    _ => false,
+                },
+                Step::Reload => match pc {
+                    Some(pc) if pawn(pc) => {
+                        if !press_reload(e, pc) {
+                            fail(e, r, "reload: OnReload not in the PDB");
+                            return;
+                        }
+                        say("pressed reload");
+                        true
+                    }
+                    _ => false,
+                },
+                Step::WeaponState => match pc {
+                    Some(pc) if pawn(pc) => {
+                        match read_weapon(e, pc) {
+                            Some(w) => {
+                                let msg = format!(
+                                    "{} clip={} ammo={} state={} pending={} already_reloaded={} client_triggers={} wants_auto={} auto_t={:.2} last_fire={:.2}",
+                                    w.name, w.clip, w.ammo, w.state, w.pending_reload, w.client_already_reloaded, w.client_triggers, w.wants_auto_reload, w.auto_reload_timer, w.last_fire_time
+                                );
+                                say(&format!("weapon-state: {msg}"));
+                                crate::diag::event(
+                                    "weapon_state",
+                                    &msg,
+                                    &format!(
+                                        "\"weapon\":\"{}\",\"clip\":{},\"ammo\":{},\"state\":{},\"pending_reload\":{},\"already_reloaded\":{},\"client_triggers\":{},\"wants_auto_reload\":{},\"auto_reload_timer\":{:.3}",
+                                        w.name, w.clip, w.ammo, w.state, w.pending_reload, w.client_already_reloaded, w.client_triggers, w.wants_auto_reload, w.auto_reload_timer
+                                    ),
+                                );
+                            }
+                            None => say("weapon-state: none"),
+                        }
+                        true
+                    }
+                    _ => false,
+                },
+                Step::ShootReload { count, range_cm, hold_s, reload_delay_s, target, kite } => match pc {
+                    Some(pc) if pawn(pc) => shoot_reload_tick(e, r, pc, *count, *range_cm, *hold_s, *reload_delay_s, target, *kite),
                     _ => false,
                 },
                 Step::Viewers(n) => {

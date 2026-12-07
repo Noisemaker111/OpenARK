@@ -26,13 +26,25 @@
 //! ping                   trigger a middle-mouse ping once the server channel is ready (client)
 //! use-slot 0             use hotbar slot 0..9, as pressing 1..0 does: equips a weapon (client)
 //! equip Bow              use the first inventory item whose name holds `Bow`, as double-clicking
-//!                        it does, until the weapon in hand is named for it too; `equip Fists`
-//!                        puts away whatever is in hand (client)
+//!                        it does, until the weapon in hand is named for it too (`item:weapon`
+//!                        matches item and spawned weapon separately); `equip Fists` puts away
+//!                        whatever is in hand (client)
+//! attach-ammo ArrowTranq WeaponCrossbow
+//!                        drag the first inventory item matching `ArrowTranq` onto `WeaponCrossbow`
+//!                        via `ServerRequestInventoryUseItemWithItem` (client)
 //! attack 20 60 [1.0] [Trike]
 //!                        20 times: stand 60 cm from the nearest wild creature's capsule (named
 //!                        with `Trike`, if given), face it, fire once (a melee swing or a shot;
 //!                        fire held 1.0 s, default 0.15, so a bow is drawn), then read its health as the
 //!                        server replicated it; logs how many attacks the server applied (client)
+//! drop-all               drop all items from the player's inventory so weight never accumulates (client)
+//! reload                 press Reload on the local pawn (`AShooterCharacter::OnReload`) (client)
+//! weapon-state           log the held weapon's clip, reserve ammo, state and reload flags (client)
+//! shoot-reload 50 400 0.08 0.05 [Trike] [kite]
+//!                        50 rapid shoot+reload cycles against the nearest wild creature at 400 cm
+//!                        (hold fire 0.08 s, press reload 0.05 s after release, or <0 for auto-reload;
+//!                        optional `kite` sprints briefly and stops before each shot, as players do
+//!                        while taming), measuring stuck episodes (>=1 s clip=0, reload refused) (client)
 //! viewers 20             keep the world awake around 20 fake players, spread over the
 //!                        places wild creatures are, every tick (0 stops them)
 //! measure base-500 60    record 60 s under this name; same as `begin`, `wait`, `end`
@@ -65,7 +77,12 @@ pub enum Step {
     Ping,
     UseSlot(u8),
     Equip(String),
+    AttachAmmo { ammo: String, weapon: String },
+    DropAll,
     Attack { count: u32, range_cm: f32, hold_s: f32, target: String },
+    Reload,
+    WeaponState,
+    ShootReload { count: u32, range_cm: f32, hold_s: f32, reload_delay_s: f32, target: String, kite: bool },
     Viewers(u32),
     Begin(String),
     End,
@@ -78,7 +95,7 @@ impl Step {
     pub fn needs_local_player(&self) -> bool {
         matches!(
             self,
-            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::Attack { .. }
+            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. }
         )
     }
 }
@@ -134,6 +151,11 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 _ => return Err(err("use-slot takes a hotbar slot 0..9")),
             },
             "equip" if !rest.is_empty() => steps.push(Step::Equip(rest.to_string())),
+            "attach-ammo" => {
+                let v: Vec<&str> = rest.split_whitespace().collect();
+                let [ammo, weapon] = v[..] else { return Err(err("attach-ammo takes an ammo name and a weapon name")) };
+                steps.push(Step::AttachAmmo { ammo: ammo.to_string(), weapon: weapon.to_string() });
+            }
             "attack" => {
                 let v: Vec<&str> = rest.split_whitespace().collect();
                 let (n, range, hold, target) = match v[..] {
@@ -144,6 +166,30 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                 };
                 let count = n.parse::<u32>().map_err(|_| err("attack count must be a whole number"))?;
                 steps.push(Step::Attack { count, range_cm: num(range)? as f32, hold_s: num(hold)? as f32, target: target.to_string() });
+            }
+            "drop-all" => steps.push(Step::DropAll),
+            "reload" => steps.push(Step::Reload),
+            "weapon-state" => steps.push(Step::WeaponState),
+            "shoot-reload" => {
+                let v: Vec<&str> = rest.split_whitespace().collect();
+                let (n, range, hold, delay, target, kite) = match v[..] {
+                    [n, range] => (n, range, "0.08", "0.05", "", false),
+                    [n, range, hold] => (n, range, hold, "0.05", "", false),
+                    [n, range, hold, delay] => (n, range, hold, delay, "", false),
+                    [n, range, hold, delay, target] if target.eq_ignore_ascii_case("kite") => (n, range, hold, delay, "", true),
+                    [n, range, hold, delay, target] => (n, range, hold, delay, target, false),
+                    [n, range, hold, delay, target, mode] if mode.eq_ignore_ascii_case("kite") => (n, range, hold, delay, target, true),
+                    _ => return Err(err("shoot-reload takes count, range_cm, optional hold_s, reload_delay_s (<0 = auto-reload), target name, and optional 'kite'")),
+                };
+                let count = n.parse::<u32>().map_err(|_| err("shoot-reload count must be a whole number"))?;
+                steps.push(Step::ShootReload {
+                    count,
+                    range_cm: num(range)? as f32,
+                    hold_s: num(hold)? as f32,
+                    reload_delay_s: num(delay)? as f32,
+                    target: target.to_string(),
+                    kite,
+                });
             }
             "viewers" => steps.push(Step::Viewers(rest.parse().map_err(|_| err("viewers takes a count"))?)),
             "measure" => {

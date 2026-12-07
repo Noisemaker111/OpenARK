@@ -168,6 +168,19 @@ Server-side proof on a testmap: `touch <state>/weapon-sync.selftest` spawns an u
 crossbow and asks it to reload; `weapon-sync.selftest.res` must show `reload_dropped=1
 corrections=1` (firing an unowned weapon crashes in the engine itself, so it isn't tried).
 
+Real-combat before/after proof (`tools/bench/crossbow-reload.txt` on a TheIsland testmap,
+PC headless client ~100 ms RTT, forward-kiting shoot+reload against a wild Bronto):
+- Before (old live `liblivemods.so` `3e8acae8...`): crossbow+tranq `3/50` (6.0%) hard-stuck
+  `6,001–6,005 ms` until weapon swap (plus `2/20` in 20-cycle smoke = `5/70`, 7.1% hard-stuck,
+  20 reload presses refused each); longneck+tranq dart `1/20` (5.0%, `1,131 ms`); bow+tranq
+  `0/20` (`bClientTriggersHandleFiring=false`).
+- After (`liblivemods.so` `b1a9d8e9cace404287afc07e5f2a0c9acede196517bd398509905917866abca3`,
+  hot-swapped into the same server): crossbow+tranq **`0/50` stuck (0.0%)** with `8/8` dropped
+  shots restored (`0 ms` wait after reload anim, `0` retries); longneck+tranq dart **`0/20`
+  stuck (0.0%)** with `3/3` dropped shots restored; bow+tranq `0/20`. Server `weapon-sync.json`
+  recorded `fire_ok=59, fire_dropped=10, reload_ok=61, reload_dropped=11, corrections=21,
+  correction_failed=0`.
+
 ## The Linux server build has no symbols
 
 The VPS runs the native Linux server (`ShooterGame/Binaries/Linux/ShooterGameServer`,
