@@ -34,10 +34,19 @@ pub fn build_client_pack_zip(c: &Config, dll_bytes: &[u8], panel_origin: &str) -
     let (game_port, query_port, _) = config::ports(&c.game, primary_index);
     let pw = &c.game.server_password;
     let name = &c.game.session_name;
+    let steam_host = std::net::ToSocketAddrs::to_socket_addrs(&(host.as_str(), query_port))
+        .ok()
+        .and_then(|mut it| {
+            it.find_map(|a| match a {
+                std::net::SocketAddr::V4(v4) => Some(v4.ip().to_string()),
+                _ => None,
+            })
+        })
+        .unwrap_or_else(|| host.clone());
     let steam_connect = if pw.is_empty() {
-        format!("steam://connect/{host}:{query_port}")
+        format!("steam://connect/{steam_host}:{query_port}")
     } else {
-        format!("steam://connect/{host}:{query_port}/{pw}")
+        format!("steam://connect/{steam_host}:{query_port}/{pw}")
     };
     let shortcut_args = if pw.is_empty() {
         format!("-NoBattlEye -nosplash -arkjoin={host}:{game_port} -arkqport={query_port}")
@@ -54,72 +63,92 @@ $logFile = Join-Path $bin 'jonspatch-join.log'\r\n\
 function Log([string]$msg) {\r\n\
   try {\r\n\
     $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'\r\n\
-    Add-Content -Path $logFile -Value \"[$ts] $msg\" -Encoding UTF8\r\n\
+    Add-Content -Path $logFile -Value \"[$ts] [pid=$PID] $msg\" -Encoding UTF8\r\n\
   } catch {}\r\n\
 }\r\n\
-if (-not $Uri) { Log 'invoked without URI'; exit 0 }\r\n\
-$clean = $Uri.Trim().Trim('\"')\r\n\
-$safeUri = $clean -replace '(pw=)[^&]+', '$1***'\r\n\
-Log \"join request: $safeUri\"\r\n\
-$raw = $clean -replace '^(jonspatch|arkjoin)://', ''\r\n\
-$parts = $raw.Split('?', 2)\r\n\
-$addr = $parts[0].TrimEnd('/')\r\n\
-$qport = '27015'; $pw = ''\r\n\
-if ($parts.Length -gt 1) {\r\n\
-  foreach ($kv in $parts[1].Split('&')) {\r\n\
-    $pair = $kv.Split('=', 2)\r\n\
-    if ($pair.Length -eq 2) {\r\n\
-      $k = $pair[0].ToLower(); $v = [Uri]::UnescapeDataString($pair[1])\r\n\
-      if ($k -eq 'qport') { $qport = $v } elseif ($k -eq 'pw') { $pw = $v }\r\n\
+function Resolve-IPv4([string]$name) {\r\n\
+  try {\r\n\
+    $ip = [System.Net.Dns]::GetHostAddresses($name) | Where-Object { $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } | Select-Object -First 1\r\n\
+    if ($ip) { return $ip.IPAddressToString }\r\n\
+  } catch {}\r\n\
+  return $name\r\n\
+}\r\n\
+try {\r\n\
+  if (-not $Uri) { Log 'invoked without URI'; exit 0 }\r\n\
+  $clean = $Uri.Trim().Trim('\"')\r\n\
+  $safeUri = $clean -replace '(pw=)[^&]+', '$1***'\r\n\
+  Log \"click: $safeUri (bin=$bin)\"\r\n\
+  $raw = $clean -replace '^(jonspatch|arkjoin)://', ''\r\n\
+  $parts = $raw.Split('?', 2)\r\n\
+  $addr = $parts[0].TrimEnd('/')\r\n\
+  $qport = '27015'; $pw = ''\r\n\
+  if ($parts.Length -gt 1) {\r\n\
+    foreach ($kv in $parts[1].Split('&')) {\r\n\
+      $pair = $kv.Split('=', 2)\r\n\
+      if ($pair.Length -eq 2) {\r\n\
+        $k = $pair[0].ToLower(); $v = [Uri]::UnescapeDataString($pair[1])\r\n\
+        if ($k -eq 'qport') { $qport = $v } elseif ($k -eq 'pw') { $pw = $v }\r\n\
+      }\r\n\
     }\r\n\
   }\r\n\
-}\r\n\
-if (-not $addr) { Log 'missing server address'; exit 0 }\r\n\
-$hostOnly = ($addr -split ':')[0]\r\n\
-# Ensure Steam is running so Steamworks auth and Workshop downloads work.\r\n\
-if (-not (Get-Process -Name steam -ErrorAction SilentlyContinue)) {\r\n\
-  try {\r\n\
-    $steamExe = (Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -ErrorAction SilentlyContinue).SteamExe\r\n\
-    if ($steamExe) { $steamExe = $steamExe -replace '/', '\\' }\r\n\
-    if (-not $steamExe -or -not (Test-Path $steamExe)) { $steamExe = 'C:\\Program Files (x86)\\Steam\\steam.exe' }\r\n\
-    if (Test-Path $steamExe) { Log \"starting Steam: $steamExe\"; Start-Process -FilePath $steamExe -ArgumentList '-silent' }\r\n\
-  } catch {}\r\n\
-}\r\n\
-$running = @(Get-Process -Name ShooterGame -ErrorAction SilentlyContinue)\r\n\
-if ($running.Count -gt 0) {\r\n\
+  if (-not $addr) { Log 'ERROR: missing server address in URI'; exit 1 }\r\n\
+  $hostOnly = ($addr -split ':')[0]\r\n\
   $dllPath = Join-Path $bin 'd3d11.dll'\r\n\
-  $hasDll = Test-Path $dllPath\r\n\
-  try {\r\n\
-    $mods = @($running[0].Modules | ForEach-Object { $_.FileName })\r\n\
-    if ($mods.Count -gt 0) { $hasDll = ($mods -contains $dllPath) }\r\n\
-  } catch {}\r\n\
-  if ($hasDll) {\r\n\
-    $tmp = Join-Path $bin 'ark-join-now.txt.tmp'\r\n\
-    $dst = Join-Path $bin 'ark-join-now.txt'\r\n\
-    Set-Content -Path $tmp -Value \"$addr|$qport|$pw\" -Encoding ASCII -NoNewline\r\n\
-    Move-Item -Force $tmp $dst\r\n\
-    Log \"wrote ark-join-now.txt for running ShooterGame ($addr, qport $qport)\"\r\n\
-    $h = ($running | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle\r\n\
-    if ($h -and $h -ne [IntPtr]::Zero) {\r\n\
-      try {\r\n\
-        Add-Type -Name JonsPatchWin -Namespace Win32 -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int n); [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h);'\r\n\
-        [Win32.JonsPatchWin]::ShowWindow($h, 9) | Out-Null\r\n\
-        [Win32.JonsPatchWin]::SetForegroundWindow($h) | Out-Null\r\n\
-      } catch {}\r\n\
+  # Ensure Steam is running so Steamworks auth and Workshop downloads work.\r\n\
+  if (-not (Get-Process -Name steam -ErrorAction SilentlyContinue)) {\r\n\
+    try {\r\n\
+      $steamExe = (Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -ErrorAction SilentlyContinue).SteamExe\r\n\
+      if ($steamExe) { $steamExe = $steamExe -replace '/', '\\' }\r\n\
+      if (-not $steamExe -or -not (Test-Path $steamExe)) { $steamExe = 'C:\\Program Files (x86)\\Steam\\steam.exe' }\r\n\
+      if (Test-Path $steamExe) { Log \"starting Steam: $steamExe\"; Start-Process -FilePath $steamExe -ArgumentList '-silent' }\r\n\
+    } catch { Log \"warn: failed starting Steam: $($_.Exception.Message)\" }\r\n\
+  }\r\n\
+  $running = @(Get-Process -Name ShooterGame -ErrorAction SilentlyContinue | Where-Object { $_ })\r\n\
+  if ($running.Count -gt 0) {\r\n\
+    $hasDll = Test-Path $dllPath\r\n\
+    try {\r\n\
+      $mods = @($running[0].Modules | ForEach-Object { $_.FileName })\r\n\
+      if ($mods.Count -gt 0) { $hasDll = ($mods -contains $dllPath) }\r\n\
+    } catch {}\r\n\
+    if ($hasDll) {\r\n\
+      $tmp = Join-Path $bin 'ark-join-now.txt.tmp'\r\n\
+      $dst = Join-Path $bin 'ark-join-now.txt'\r\n\
+      Set-Content -Path $tmp -Value \"$addr|$qport|$pw\" -Encoding ASCII -NoNewline\r\n\
+      Move-Item -Force $tmp $dst\r\n\
+      Log \"IPC: wrote ark-join-now.txt for running ShooterGame (pid=$($running[0].Id), target=$addr, qport=$qport, pw=$($pw.Length) chars)\"\r\n\
+      $h = ($running | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle\r\n\
+      if ($h -and $h -ne [IntPtr]::Zero) {\r\n\
+        try {\r\n\
+          Add-Type -Name JonsPatchWin -Namespace Win32 -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int n); [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h);'\r\n\
+          [Win32.JonsPatchWin]::ShowWindow($h, 9) | Out-Null\r\n\
+          [Win32.JonsPatchWin]::SetForegroundWindow($h) | Out-Null\r\n\
+        } catch {}\r\n\
+      }\r\n\
+      exit 0\r\n\
     }\r\n\
+    $steamHost = Resolve-IPv4 $hostOnly\r\n\
+    $steamUri = if ($pw) { \"steam://connect/$steamHost`:$qport/$([Uri]::EscapeDataString($pw))\" } else { \"steam://connect/$steamHost`:$qport\" }\r\n\
+    Log \"fallback: ShooterGame (pid=$($running[0].Id)) running without JonsPatch DLL -> steam://connect/$steamHost`:$qport (pw=$($pw.Length) chars)\"\r\n\
+    Start-Process $steamUri\r\n\
     exit 0\r\n\
   }\r\n\
-  $steamUri = if ($pw) { \"steam://connect/$hostOnly`:$qport/$([Uri]::EscapeDataString($pw))\" } else { \"steam://connect/$hostOnly`:$qport\" }\r\n\
-  Log \"ShooterGame running without JonsPatch DLL; falling back to Steam connect\"\r\n\
-  Start-Process $steamUri\r\n\
-  exit 0\r\n\
-}\r\n\
-$exe = Join-Path $bin 'ShooterGame.exe'\r\n\
-if (-not (Test-Path $exe)) { Log \"ShooterGame.exe not found at $exe\"; exit 1 }\r\n\
-$launchArgs = @('-NoBattlEye', '-nosplash', \"-arkjoin=$addr\", \"-arkqport=$qport\")\r\n\
-if ($pw) { $launchArgs += \"-arkpw=$pw\" }\r\n\
-Log \"launching ShooterGame.exe -> $addr (qport $qport)\"\r\n\
-Start-Process -FilePath $exe -WorkingDirectory $bin -ArgumentList $launchArgs\r\n";
+  if (-not (Test-Path $dllPath)) {\r\n\
+    $steamHost = Resolve-IPv4 $hostOnly\r\n\
+    $steamUri = if ($pw) { \"steam://connect/$steamHost`:$qport/$([Uri]::EscapeDataString($pw))\" } else { \"steam://connect/$steamHost`:$qport\" }\r\n\
+    Log \"fallback: d3d11.dll missing at $dllPath -> steam://connect/$steamHost`:$qport (pw=$($pw.Length) chars)\"\r\n\
+    Start-Process $steamUri\r\n\
+    exit 0\r\n\
+  }\r\n\
+  $exe = Join-Path $bin 'ShooterGame.exe'\r\n\
+  if (-not (Test-Path $exe)) { Log \"ERROR: ShooterGame.exe not found at $exe\"; exit 1 }\r\n\
+  $launchArgs = @('-NoBattlEye', '-nosplash', \"-arkjoin=$addr\", \"-arkqport=$qport\")\r\n\
+  if ($pw) { $launchArgs += \"-arkpw=$pw\" }\r\n\
+  $proc = Start-Process -FilePath $exe -WorkingDirectory $bin -ArgumentList $launchArgs -PassThru\r\n\
+  Log \"launched: ShooterGame.exe (pid=$($proc.Id)) -> $addr (qport=$qport, pw=$($pw.Length) chars)\"\r\n\
+} catch {\r\n\
+  Log \"ERROR (line $($_.InvocationInfo.ScriptLineNumber)): $($_.Exception.Message)\"\r\n\
+  exit 1\r\n\
+}\r\n";
 
     let install_ps1 = format!(
         "$ErrorActionPreference = 'Stop'\r\n\
@@ -373,7 +402,7 @@ mod tests {
         let zip = build_client_pack_zip(&cfg, b"FAKE-DLL", "https://gameservers.noisemakerjon.com");
         let text = String::from_utf8_lossy(&zip);
         assert!(text.contains(&format!("-arkjoin=play.ark.noisemakerjon.com:{want_game} -arkqport={want_query}")));
-        assert!(text.contains(&format!("steam://connect/play.ark.noisemakerjon.com:{want_query}")));
+        assert!(text.contains("steam://connect/") && text.contains(&format!(":{want_query}")));
     }
 
     #[cfg(windows)]
@@ -401,5 +430,99 @@ mod tests {
             .expect("powershell");
         let _ = std::fs::remove_dir_all(&tmp);
         assert!(out.status.success(), "PowerShell parse failed: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn join_handler_exercises_all_paths_and_logs_without_leaking_password() {
+        let mut cfg = crate::config::tests::sample_config();
+        cfg.public_host = "play.ark.noisemakerjon.com".into();
+        cfg.game.server_password = "secretpw".into();
+        let zip = build_client_pack_zip(&cfg, b"FAKE-DLL", "https://gameservers.noisemakerjon.com");
+        let tmp = std::env::temp_dir().join(format!("jonspatch-exec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let zip_path = tmp.join("JonsPatch.zip");
+        std::fs::write(&zip_path, &zip).unwrap();
+        std::fs::write(tmp.join("ShooterGame.exe"), b"fake").unwrap();
+
+        let harness = r#"
+param($ZipPath, $WorkDir)
+Expand-Archive -Force $ZipPath $WorkDir
+$handler = Join-Path $WorkDir 'jonspatch-join.ps1'
+$dll = Join-Path $WorkDir 'd3d11.dll'
+$runner = @'
+param($HandlerPath, $Mode, $Uri, $DllPresent)
+$bin = Split-Path -Parent $HandlerPath
+$dll = Join-Path $bin 'd3d11.dll'
+if ($DllPresent -eq '1') { Set-Content -Path $dll -Value 'fake' -Encoding ASCII } else { Remove-Item -Force $dll -ErrorAction SilentlyContinue }
+$global:captured = @()
+function Get-Process {
+  param([string]$Name, $ErrorAction)
+  if ($Name -eq 'steam') { return [pscustomobject]@{ Id = 100 } }
+  if ($Name -eq 'ShooterGame') {
+    if ($Mode -eq 'open_dll') {
+      return [pscustomobject]@{ Id = 4242; MainWindowHandle = [IntPtr]::Zero; Modules = @([pscustomobject]@{ FileName = $dll }) }
+    } elseif ($Mode -eq 'open_stock') {
+      return [pscustomobject]@{ Id = 4242; MainWindowHandle = [IntPtr]::Zero; Modules = @([pscustomobject]@{ FileName = 'C:\Windows\System32\d3d11.dll' }) }
+    }
+    return
+  }
+}
+function Start-Process {
+  param([string]$FilePath, [string]$WorkingDirectory, [string[]]$ArgumentList, [switch]$PassThru)
+  $global:captured += "START:$FilePath|$($ArgumentList -join ' ')"
+  if ($PassThru) { return [pscustomobject]@{ Id = 9999 } }
+}
+& $HandlerPath $Uri
+$ec = $LASTEXITCODE
+"CASE=$Mode|EC=$ec"
+$global:captured | ForEach-Object { $_ }
+$ipc = Join-Path $bin 'ark-join-now.txt'
+if (Test-Path $ipc) { "IPC=$(Get-Content $ipc -Raw)"; Remove-Item -Force $ipc }
+'@
+$runnerPath = Join-Path $WorkDir 'runner.ps1'
+Set-Content -Path $runnerPath -Value $runner -Encoding UTF8
+foreach ($c in @(
+  @('closed_dll',   'arkjoin://play.ark.noisemakerjon.com:7777?qport=27015&pw=secretpw', '1'),
+  @('closed_jp',    'jonspatch://play.ark.noisemakerjon.com:7777?qport=27015&pw=secretpw', '1'),
+  @('open_dll',     'arkjoin://play.ark.noisemakerjon.com:7777?qport=27015&pw=secretpw', '1'),
+  @('open_stock',   'arkjoin://play.ark.noisemakerjon.com:7777?qport=27015&pw=secretpw', '0'),
+  @('closed_nodll', 'arkjoin://play.ark.noisemakerjon.com:7777?qport=27015&pw=secretpw', '0'),
+  @('bad_uri',      'arkjoin://', '1')
+)) {
+  & powershell -NoProfile -ExecutionPolicy Bypass -File $runnerPath $handler $c[0] $c[1] $c[2]
+}
+"---LOG---"
+Get-Content (Join-Path $WorkDir 'jonspatch-join.log')
+"#;
+        let harness_path = tmp.join("harness.ps1");
+        std::fs::write(&harness_path, harness).unwrap();
+        let out = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                harness_path.to_str().unwrap(),
+                zip_path.to_str().unwrap(),
+                tmp.to_str().unwrap(),
+            ])
+            .output()
+            .expect("powershell");
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(out.status.success(), "harness failed:\nstdout:\n{stdout}\nstderr:\n{stderr}");
+        assert!(stdout.contains("-arkjoin=play.ark.noisemakerjon.com:7777 -arkqport=27015 -arkpw=secretpw"), "{stdout}");
+        assert!(stdout.contains("IPC=play.ark.noisemakerjon.com:7777|27015|secretpw"), "{stdout}");
+        assert!(stdout.contains("START:steam://connect/"), "{stdout}");
+        let log = stdout.split("---LOG---").nth(1).unwrap_or("");
+        assert!(!log.contains("secretpw"), "password leaked into jonspatch-join.log:\n{log}");
+        assert!(log.contains("launched: ShooterGame.exe"), "missing launched log:\n{log}");
+        assert!(log.contains("IPC: wrote ark-join-now.txt"), "missing IPC log:\n{log}");
+        assert!(log.contains("fallback: ShooterGame"), "missing open_stock fallback log:\n{log}");
+        assert!(log.contains("fallback: d3d11.dll missing"), "missing closed_nodll fallback log:\n{log}");
+        assert!(log.contains("ERROR: missing server address"), "missing bad_uri error log:\n{log}");
     }
 }

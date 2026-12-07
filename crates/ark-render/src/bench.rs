@@ -395,12 +395,128 @@ fn switch_value(prefix: &str) -> Option<String> {
     None
 }
 
-fn auto_join_url() -> Option<String> {
-    let addr = switch_value("-arkjoin=")?;
-    if let Some(pw) = switch_value("-arkpw=") {
-        Some(format!("{addr}?Password={pw}"))
+fn parse_plus_switch(cmd: &str, flag: &str) -> Option<String> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    for ch in cmd.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            c if c.is_whitespace() && !in_quotes => {
+                if !cur.is_empty() {
+                    tokens.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    for pair in tokens.windows(2) {
+        if pair[0].eq_ignore_ascii_case(flag) && !pair[1].is_empty() {
+            return Some(pair[1].clone());
+        }
+    }
+    None
+}
+
+fn parse_host_qport(raw: &str) -> Option<(String, u16)> {
+    let s = raw.trim().trim_end_matches('/');
+    if s.is_empty() {
+        return None;
+    }
+    if let Some((host, port_str)) = s.rsplit_once(':') {
+        let host = host.trim();
+        let port = port_str.trim().parse::<u16>().ok().filter(|&p| p > 0)?;
+        if host.is_empty() {
+            return None;
+        }
+        Some((host.to_string(), port))
     } else {
-        Some(addr)
+        Some((s.to_string(), 27015))
+    }
+}
+
+fn auto_join_url() -> Option<String> {
+    if let Some(addr) = switch_value("-arkjoin=") {
+        return if let Some(pw) = switch_value("-arkpw=") {
+            Some(format!("{addr}?Password={pw}"))
+        } else {
+            Some(addr)
+        };
+    }
+    let cmd = crate::command_line();
+    let connect = parse_plus_switch(&cmd, "+connect")?;
+    let (host, qport) = parse_host_qport(&connect)?;
+    IPC_QPORT.store(qport, Relaxed);
+    SUPPRESS_STARTUP_STEAM_CONNECT.store(true, Relaxed);
+    if let Some(pw) = parse_plus_switch(&cmd, "+password") {
+        Some(format!("{host}:0?Password={pw}"))
+    } else {
+        Some(format!("{host}:0"))
+    }
+}
+
+/// True when the DLL intercepted a `+connect` launch from `steam://connect/` so the
+/// game's own broken `CheckPendingSessionInvite` -> `Finalize` must be skipped once.
+static SUPPRESS_STARTUP_STEAM_CONNECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+type InviteFinalizeFn = unsafe extern "system" fn(*mut c_void);
+type SteamCallbackRunFn = unsafe extern "system" fn(*mut c_void, *const u8);
+
+static ORIG_INVITE_FINALIZE: OnceLock<InviteFinalizeFn> = OnceLock::new();
+
+fn c_str_field(buf: &[u8]) -> String {
+    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    String::from_utf8_lossy(&buf[..len]).trim().to_string()
+}
+
+/// Replaces `CCallback<FOnlineAsyncTaskManagerSteam, GameServerChangeRequested_t, false>::Run`
+/// (slots 0 & 1) so clicking `steam://connect/<ip>:<qport>/<pw>` while ARK is open bypasses
+/// ARK's broken `FOnlineAsyncTaskSteamFindServer` (512-byte heap overflow, DNS lockup,
+/// "Unable to query server info for invite.") and uses our direct A2S + modsync + Steam ticket join.
+unsafe extern "system" fn on_game_server_change_requested(_this: *mut c_void, pv_param: *const u8) {
+    if pv_param.is_null() {
+        return;
+    }
+    let raw = unsafe { std::slice::from_raw_parts(pv_param, 128) };
+    let server = c_str_field(&raw[0..64]);
+    let pw = c_str_field(&raw[64..128]);
+    let Some((host, qport)) = parse_host_qport(&server) else {
+        crate::log(&format!("steamjoin: ignoring empty/invalid GameServerChangeRequested '{server}'"));
+        return;
+    };
+    crate::log(&format!(
+        "steamjoin: GameServerChangeRequested -> {host}:{qport} (pw={} chars)",
+        pw.len()
+    ));
+    crate::diag::event(
+        "steamjoin",
+        &format!("GameServerChangeRequested {host}:{qport}"),
+        &format!("\"qport\":{qport},\"pw_len\":{}", pw.len()),
+    );
+    crate::modsync::clear_cache();
+    if let Ok(mut run) = RUN.lock() {
+        if run.as_ref().is_some_and(|r| r.auto_join) {
+            *run = None;
+            AUTOJOIN_DONE.store(true, Relaxed);
+        }
+    }
+    if let Ok(mut pending) = PENDING_JOIN.lock() {
+        *pending = Some(format!("{host}:0|{qport}|{pw}"));
+    }
+}
+
+/// Suppresses the one stock `FOnlineAsyncEventSteamInviteAccepted::Finalize` produced by
+/// `CheckPendingSessionInvite` when our DLL already took over `+connect` on startup.
+unsafe extern "system" fn invite_finalize_hook(this: *mut c_void) {
+    if SUPPRESS_STARTUP_STEAM_CONNECT.swap(false, Relaxed) {
+        crate::log("steamjoin: suppressed stock CheckPendingSessionInvite Finalize (handled by JonsPatch)");
+        return;
+    }
+    if let Some(orig) = ORIG_INVITE_FINALIZE.get() {
+        unsafe { orig(this) };
     }
 }
 
@@ -535,13 +651,13 @@ pub fn install() {
         return;
     }
     if exe == Exe::Client {
+        use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
         if let (Some(vt), Some(orig_tok), Some(b2h)) = (
             at("??_7FOnlineSessionSteam@@6B@"),
             at("?GetSessionConnectionToken@FOnlineSessionSteam@@UEAA?AVFString@@AEBVFUniqueNetId@@@Z"),
             at("?BytesToHex@@YA?AVFString@@PEBEH@Z"),
         ) {
             if let Some(slot_i) = (0..256).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == orig_tok) {
-                use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
                 let entry = (vt + slot_i * 8) as *mut usize;
                 let mut old = 0u32;
                 ORIG_GET_SESSION_TOKEN.get_or_init(|| unsafe { std::mem::transmute::<usize, GetSessionTokenFn>(orig_tok) });
@@ -549,6 +665,40 @@ pub fn install() {
                 if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
                     unsafe { *entry = get_session_token_hook as GetSessionTokenFn as usize };
                     crate::log(&format!("autojoin: hooked FOnlineSessionSteam::GetSessionConnectionToken (slot {slot_i})"));
+                }
+            }
+        }
+        if let (Some(vt), Some(get_size)) = (
+            at("??_7?$CCallback@VFOnlineAsyncTaskManagerSteam@@UGameServerChangeRequested_t@@$0A@@@6B@"),
+            at("?GetCallbackSizeBytes@?$CCallback@VFOnlineAsyncTaskManagerSteam@@UGameServerChangeRequested_t@@$0A@@@MEAAHXZ"),
+        ) {
+            if unsafe { *((vt + 2 * 8) as *const usize) } == get_size {
+                let mut old = 0u32;
+                if unsafe { VirtualProtect(vt as *const c_void, 16, PAGE_READWRITE, &mut old) } != 0 {
+                    let hook = on_game_server_change_requested as SteamCallbackRunFn as usize;
+                    unsafe {
+                        *(vt as *mut usize) = hook;
+                        *((vt + 8) as *mut usize) = hook;
+                    }
+                    crate::log("steamjoin: hooked CCallback<GameServerChangeRequested_t>::Run (slots 0, 1)");
+                }
+            }
+        }
+        if SUPPRESS_STARTUP_STEAM_CONNECT.load(Relaxed) {
+            if let (Some(vt), Some(orig_fin)) = (
+                at("??_7FOnlineAsyncEventSteamInviteAccepted@@6B@"),
+                at("?Finalize@FOnlineAsyncEventSteamInviteAccepted@@UEAAXXZ"),
+            ) {
+                if let Some(slot_i) = (0..16).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == orig_fin) {
+                    let entry = (vt + slot_i * 8) as *mut usize;
+                    let mut old = 0u32;
+                    ORIG_INVITE_FINALIZE.get_or_init(|| unsafe { std::mem::transmute::<usize, InviteFinalizeFn>(orig_fin) });
+                    if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
+                        unsafe { *entry = invite_finalize_hook as InviteFinalizeFn as usize };
+                        crate::log(&format!(
+                            "steamjoin: hooked FOnlineAsyncEventSteamInviteAccepted::Finalize (slot {slot_i}) for +connect"
+                        ));
+                    }
                 }
             }
         }
@@ -591,7 +741,8 @@ pub fn install() {
             .ok();
     }
     if auto_join && !steps.is_empty() {
-        crate::log("autojoin: armed (-arkjoin), engine tick hooked");
+        let how = if SUPPRESS_STARTUP_STEAM_CONNECT.load(Relaxed) { "+connect" } else { "-arkjoin" };
+        crate::log(&format!("autojoin: armed ({how}), engine tick hooked"));
     } else if auto_join {
         crate::log("diag: client engine tick hooked (live profiler, F1 console, arkjoin:// IPC ready)");
         AUTOJOIN_DONE.store(true, Relaxed);
@@ -651,8 +802,21 @@ fn poll_ipc_join(e: &Engine) {
         let ipc = crate::exe_dir().join("ark-join-now.txt");
         if let Ok(raw) = std::fs::read_to_string(&ipc) {
             let _ = std::fs::remove_file(&ipc);
-            if !raw.trim().is_empty() {
-                *PENDING_JOIN.lock().unwrap() = Some(raw.trim().to_string());
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                let mut p = trimmed.splitn(3, '|');
+                let a = p.next().unwrap_or("").trim();
+                let q = p.next().unwrap_or("27015").trim();
+                let pw_len = p.next().unwrap_or("").trim().len();
+                crate::log(&format!("arkjoin: received IPC join -> {a} (qport {q}, pw={pw_len} chars)"));
+                crate::modsync::clear_cache();
+                if let Ok(mut run) = RUN.lock() {
+                    if run.as_ref().is_some_and(|r| r.auto_join) {
+                        *run = None;
+                        AUTOJOIN_DONE.store(true, Relaxed);
+                    }
+                }
+                *PENDING_JOIN.lock().unwrap() = Some(trimmed.to_string());
             }
         }
     }
@@ -665,42 +829,25 @@ fn poll_ipc_join(e: &Engine) {
     let qport = parts.next().and_then(|s| s.trim().parse::<u16>().ok()).unwrap_or(27015);
     let pw = parts.next().unwrap_or("").trim();
     if addr.is_empty() {
+        *PENDING_JOIN.lock().unwrap() = None;
         return;
     }
     IPC_QPORT.store(qport, Relaxed);
-    let Some(pc) = any_controller(e) else {
-        // Not at menu yet; queue as normal auto-join step.
-        let url = if pw.is_empty() { addr.to_string() } else { format!("{addr}?Password={pw}") };
-        if let Ok(mut g) = RUN.lock() {
-            *g = Some(Run {
-                auto_join: true,
-                steps: vec![Step::Join(url)],
-                next: 0,
-                since: Instant::now(),
-                recording: None,
-                waiting_logged: false,
-                pending: None,
-                sampler: None,
-                spawn_pressed: None,
-                player_created: false,
-                load: None,
-                tick_at: None,
-                baseline: None,
-                join_sent: None,
-                join_retry_after: None,
-                join_failures: 0,
-                reached: [None; 3],
-                shown: None,
-                progress: (Instant::now(), 0),
-                ticks: 0,
-            });
-            AUTOJOIN_DONE.store(false, Relaxed);
-        }
+    let loading = unsafe { *(e.async_loading as *const bool) };
+    let Some(pc) = any_controller(e).filter(|_| !loading) else {
+        // Still booting or loading a map; keep PENDING_JOIN until a controller is ready.
         return;
     };
     let resolved = match crate::modsync::lookup(addr, qport) {
         crate::modsync::Lookup::Pending => return,
-        crate::modsync::Lookup::Unreachable => addr.to_string(),
+        crate::modsync::Lookup::Unreachable => {
+            if addr.ends_with(":0") || addr.contains(":0?") {
+                crate::log(&format!("steamjoin: {addr} (qport {qport}) unreachable via A2S; cannot resolve game port"));
+                *PENDING_JOIN.lock().unwrap() = None;
+                return;
+            }
+            addr.to_string()
+        }
         crate::modsync::Lookup::Ready(s) => {
             if !crate::modsync::ready(&s) {
                 return;
@@ -1465,7 +1612,18 @@ fn step(e: &Engine, r: &mut Run) {
                         // The server's mods first: an `open` without them only fails.
                         let (resolved, mods_ready, owner) = match crate::modsync::lookup(&clean_addr, qport) {
                             crate::modsync::Lookup::Pending => (clean_addr.clone(), false, None),
-                            crate::modsync::Lookup::Unreachable => (clean_addr.clone(), true, None),
+                            crate::modsync::Lookup::Unreachable => {
+                                if clean_addr.ends_with(":0") || clean_addr.contains(":0?") {
+                                    crate::log(&format!("steamjoin: {clean_addr} (qport {qport}) unreachable via A2S; stopping autojoin"));
+                                    if r.auto_join {
+                                        r.next = r.steps.len();
+                                    } else {
+                                        fail(e, r, &format!("A2S lookup failed for {clean_addr} (qport {qport})"));
+                                    }
+                                    return;
+                                }
+                                (clean_addr.clone(), true, None)
+                            }
                             crate::modsync::Lookup::Ready(s) => {
                                 let ok = crate::modsync::ready(&s);
                                 (s.resolved.clone(), ok, s.owning_id.map(|o| (o, s.game)))
@@ -1634,5 +1792,17 @@ mod tests {
             super::split_join_password("1.2.3.4:7777"),
             ("1.2.3.4:7777".into(), None)
         );
+    }
+
+    #[test]
+    fn parses_steam_plus_connect_and_password_args() {
+        let cmd = r#""C:\Program Files (x86)\Steam\steamapps\common\ARK\ShooterGame\Binaries\Win64\ShooterGame.exe" +connect 77.216.152.253:27015 +password 2y8sarc9"#;
+        assert_eq!(super::parse_plus_switch(cmd, "+connect").as_deref(), Some("77.216.152.253:27015"));
+        assert_eq!(super::parse_plus_switch(cmd, "+password").as_deref(), Some("2y8sarc9"));
+        assert_eq!(super::parse_host_qport("77.216.152.253:27015"), Some(("77.216.152.253".into(), 27015)));
+        assert_eq!(super::parse_host_qport("play.ark.noisemakerjon.com"), Some(("play.ark.noisemakerjon.com".into(), 27015)));
+        let quoted = r#"ShooterGame.exe +connect "77.216.152.253:27018" +password "my pass""#;
+        assert_eq!(super::parse_plus_switch(quoted, "+connect").as_deref(), Some("77.216.152.253:27018"));
+        assert_eq!(super::parse_plus_switch(quoted, "+password").as_deref(), Some("my pass"));
     }
 }
