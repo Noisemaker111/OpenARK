@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Rejects pushes to the VPS deploy repo if any commit touching user-visible UI or
+# gameplay settings omits a "Users see:" line in its commit message.
+set -euo pipefail
+
+ZERO="0000000000000000000000000000000000000000"
+USER_VISIBLE_RE='^(crates/panel/web/|crates/panel/static/dist/|crates/panel/static/settings\.json$|crates/panel/src/pack\.rs$|crates/panel/src/config\.rs$|crates/livemods/src/spawns\.rs$|crates/livemods/src/live_settings\.rs$|crates/ark-render/src/join\.rs$|crates/ark-render/src/modsync\.rs$)'
+
+while read -r old new ref; do
+  if [ "$new" = "$ZERO" ]; then
+    continue
+  fi
+  if [ "$old" = "$ZERO" ]; then
+    commits="$(git rev-list -n 20 "$new")"
+  else
+    commits="$(git rev-list "$old..$new")"
+  fi
+  for sha in $commits; do
+    touched="$(git diff-tree --no-commit-id --name-only -r "$sha" | grep -E "$USER_VISIBLE_RE" || true)"
+    if [ -n "$touched" ]; then
+      msg="$(git log -1 --format=%B "$sha")"
+      if ! printf '%s\n' "$msg" | grep -qiE '^Users see:[[:space:]]*[^[:space:]].{4,}'; then
+        short="$(git rev-parse --short "$sha")"
+        subj="$(git log -1 --format=%s "$sha")"
+        echo "REFUSED by pre-receive: commit $short (\"$subj\") touches user-visible UI or gameplay settings without a 'Users see:' line:" >&2
+        printf '%s\n' "$touched" | head -n 8 | sed 's/^/  - /' >&2
+        echo "Add a 'Users see: <what Jon & friends will notice>' line to the commit message and push again." >&2
+        exit 1
+      fi
+    fi
+  done
+done

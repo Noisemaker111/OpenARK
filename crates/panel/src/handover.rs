@@ -15,12 +15,110 @@
 //! with zero lost player data.
 use crate::arksplit;
 use crate::config::{Config, ports};
-use crate::server::{is_active, job_log, rcon, rcon_with_timeout, start, stop, write_server_files, write_start_script};
+use crate::gate;
+use crate::server::{is_active, job_log, rcon_with_timeout, start, stop, write_server_files, write_start_script};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
+struct SuperviseTarget {
+    map: String,
+    map_dir: PathBuf,
+    run_script: PathBuf,
+    hdir: PathBuf,
+    log_path: PathBuf,
+    gate_dir: PathBuf,
+    /// Optional separate path for liblivemods.so (testmaps place it in dir/liblivemods.so).
+    livemods_override: Option<PathBuf>,
+    arkfix_override: Option<PathBuf>,
+    /// Testmap url.txt path (used to strip a crashed mod on rollback).
+    testmap_url: Option<PathBuf>,
+    is_prod: bool,
+    config_path: Option<PathBuf>,
+}
+
+#[cfg(unix)]
 pub fn supervise(c: &Config, map: &str) -> ! {
+    let cfg_path = std::env::var_os("ARK_CONFIG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| c.ark_dir.join("panel.json"));
+    let _ = gate::seed_map_libraries(c, map);
+    let target = SuperviseTarget {
+        map: map.to_string(),
+        map_dir: c.map_dir(map),
+        run_script: c.run_server_script(map),
+        hdir: c.handover_dir(map),
+        log_path: c.server_log(map),
+        gate_dir: c.gate_dir(),
+        livemods_override: None,
+        arkfix_override: None,
+        testmap_url: None,
+        is_prod: true,
+        config_path: Some(cfg_path),
+    };
+    supervise_loop(c, target)
+}
+
+#[cfg(unix)]
+pub fn supervise_testmap(c: &Config, name: &str) -> ! {
+    let Some(tm) = crate::testmap::find(&c.ark_dir, name) else {
+        eprintln!("ark supervise --testmap {name}: testmap not registered");
+        std::process::exit(1);
+    };
+    let target = SuperviseTarget {
+        map: tm.map.clone(),
+        map_dir: tm.state_dir.clone(),
+        run_script: tm.dir.join("run-inner.sh"),
+        hdir: tm.dir.join("handover"),
+        log_path: c.server_dir().join("ShooterGame/Saved/Logs").join(&tm.log_file),
+        gate_dir: tm.dir.join("gate"),
+        livemods_override: Some(tm.livemods_so.clone()),
+        arkfix_override: Some(tm.arkfix_so.clone()),
+        testmap_url: Some(tm.dir.join("url.txt")),
+        is_prod: false,
+        config_path: None,
+    };
+    supervise_loop(c, target)
+}
+
+#[cfg(unix)]
+fn sync_testmap_libs_to_state(t: &SuperviseTarget) {
+    if let Some(ref lm) = t.livemods_override {
+        if lm.exists() && !t.map_dir.join("liblivemods.so").exists() {
+            let _ = gate::atomic_copy(lm, &t.map_dir.join("liblivemods.so"));
+        }
+    }
+    if let Some(ref af) = t.arkfix_override {
+        if af.exists() && !t.map_dir.join("libarkfix.so").exists() {
+            let _ = gate::atomic_copy(af, &t.map_dir.join("libarkfix.so"));
+        }
+    }
+}
+
+#[cfg(unix)]
+fn strip_mod_from_url_file(url_path: &Path, bad_mod: &str) {
+    let Ok(raw) = std::fs::read_to_string(url_path) else { return };
+    let mut parts: Vec<String> = Vec::new();
+    for seg in raw.trim().split('?') {
+        if let Some(ids) = seg.strip_prefix("ActiveMods=") {
+            let kept: Vec<&str> = ids.split(',').filter(|&id| !id.is_empty() && id != bad_mod).collect();
+            if !kept.is_empty() {
+                parts.push(format!("ActiveMods={}", kept.join(",")));
+            }
+        } else if let Some(ids) = seg.strip_prefix("GameModIds=") {
+            let kept: Vec<&str> = ids.split(',').filter(|&id| !id.is_empty() && id != bad_mod).collect();
+            if !kept.is_empty() {
+                parts.push(format!("GameModIds={}", kept.join(",")));
+            }
+        } else {
+            parts.push(seg.to_string());
+        }
+    }
+    let _ = std::fs::write(url_path, format!("{}\n", parts.join("?")));
+}
+
+#[cfg(unix)]
+fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
     use std::os::unix::process::CommandExt;
     use std::process::{Child, Command};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,19 +132,38 @@ pub fn supervise(c: &Config, map: &str) -> ! {
         libc::signal(libc::SIGTERM, on_sig as *const () as libc::sighandler_t);
     }
 
-    let map_dir = c.ark_dir.join("maps").join(map);
-    let _ = std::fs::create_dir_all(&map_dir);
+    let map = &t.map;
+    let map_dir = &t.map_dir;
+    let _ = std::fs::create_dir_all(map_dir);
+    let _ = std::fs::create_dir_all(&t.gate_dir);
+
+    // Circuit-breaker check: never enter a crash loop even across systemd restarts.
+    let breaker_path = map_dir.join("crash-breaker.json");
+    if breaker_path.exists() {
+        eprintln!(
+            "ark supervise {map}: CRASH-LOOP BREAKER TRIPPED ({}); refusing to start until cleared with 'ark gate reset-breaker {map}'",
+            breaker_path.display()
+        );
+        std::process::exit(0);
+    }
+
+    let _ = std::fs::remove_file(gate::stop_marker(map_dir));
+    sync_testmap_libs_to_state(&t);
+    if gate::load_known_good_manifest(&t.gate_dir, map).is_none() {
+        let _ = gate::snapshot_known_good(&t.gate_dir, map_dir, map, &c.effective_mods(map), true);
+    }
+
     let sup_pid = map_dir.join("supervisor.pid");
     let child_pid_file = map_dir.join("child.pid");
-    let run_script = c.run_server_script(map);
-    let hdir = c.handover_dir(map);
+    let run_script = &t.run_script;
+    let hdir = &t.hdir;
     let _ = std::fs::write(&sup_pid, format!("{}\n", std::process::id()));
 
     let spawn_server = |standby_spec: Option<(&str, Option<&str>, Option<&str>)>| -> Result<Child, String> {
         let mut cmd = Command::new("/bin/sh");
-        cmd.arg(&run_script);
+        cmd.arg(run_script);
         if let Some((mode, warm, delta)) = standby_spec {
-            cmd.env("ARKFIX_HANDOVER_DIR", &hdir);
+            cmd.env("ARKFIX_HANDOVER_DIR", hdir);
             cmd.env("ARKFIX_HANDOVER_AT", mode);
             if let Some(w) = warm {
                 cmd.env("ARKFIX_HANDOVER_WARM", w);
@@ -84,6 +201,10 @@ pub fn supervise(c: &Config, map: &str) -> ! {
     let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
     let mut standby: Option<Child> = None;
     let mut reaping: Vec<(Child, Instant)> = Vec::new();
+    let mut recent_crashes: Vec<Instant> = Vec::new();
+    let mut last_rollback_at: Option<Instant> = None;
+    let mut last_good_check = Instant::now();
+    let crash_win = gate::crash_window_secs();
 
     loop {
         reaping.retain_mut(|(ch, sent_at)| match ch.try_wait() {
@@ -96,6 +217,23 @@ pub fn supervise(c: &Config, map: &str) -> ! {
             }
             Err(_) => false,
         });
+
+        // Promote a pending change into known-good once it has survived past the crash window.
+        if last_good_check.elapsed() >= Duration::from_secs(5) {
+            last_good_check = Instant::now();
+            if let Some(pc) = gate::read_pending_change(map_dir) {
+                if gate::now_unix().saturating_sub(pc.ts) > crash_win {
+                    if let Some(ref lm) = t.livemods_override {
+                        if lm.exists() {
+                            let _ = gate::atomic_copy(lm, &map_dir.join("liblivemods.so"));
+                        }
+                    }
+                    gate::clear_pending_change(map_dir);
+                    let _ = gate::snapshot_known_good(&t.gate_dir, map_dir, map, &c.effective_mods(map), true);
+                    eprintln!("ark supervise {map}: live change {} survived {crash_win}s — promoted to known-good", gate::short_hash(&pc.hash));
+                }
+            }
+        }
 
         if STOP.load(Ordering::SeqCst) {
             if let Some(mut sb) = standby.take() {
@@ -118,9 +256,164 @@ pub fn supervise(c: &Config, map: &str) -> ! {
                 let _ = sb.kill();
                 let _ = sb.wait();
             }
-            let _ = std::fs::remove_file(&child_pid_file);
-            let _ = std::fs::remove_file(&sup_pid);
-            std::process::exit(status.code().unwrap_or(1));
+            if std::fs::remove_file(gate::stop_marker(map_dir)).is_ok() {
+                eprintln!("ark supervise {map}: server exited on request ({status})");
+                let _ = std::fs::remove_file(&child_pid_file);
+                let _ = std::fs::remove_file(&sup_pid);
+                std::process::exit(0);
+            }
+            let now = Instant::now();
+            recent_crashes.retain(|at| now.duration_since(*at) < Duration::from_secs(gate::CRASH_LOOP_WINDOW_SECS));
+            recent_crashes.push(now);
+
+            let crash_reason = format!("{} (exit {status})", gate::read_tail_crash_reason(&t.log_path));
+            let pending = gate::read_pending_change(map_dir);
+            let within_window = pending
+                .as_ref()
+                .is_some_and(|pc| gate::now_unix().saturating_sub(pc.ts) <= crash_win);
+
+            if within_window {
+                let pc = pending.unwrap();
+                let dt = gate::now_unix().saturating_sub(pc.ts);
+                eprintln!(
+                    "ark supervise {map}: CRASH CONTAINMENT triggered {dt}s after {} ({}): {crash_reason}",
+                    pc.what,
+                    gate::short_hash(&pc.hash)
+                );
+                // 1. Block the offending artifact hash so it cannot be re-applied until fixed.
+                let _ = gate::block_artifact(&t.gate_dir, &pc.kind, &pc.hash, map, &crash_reason, dt);
+
+                // 2. Restore last known-good library/mod/settings set.
+                let restored = gate::restore_known_good(&t.gate_dir, map_dir, map);
+                if let Some(ref lm_dst) = t.livemods_override {
+                    let good_lm = gate::good_dir(&t.gate_dir, map).join("liblivemods.so");
+                    if good_lm.exists() {
+                        let _ = gate::atomic_copy(&good_lm, lm_dst);
+                    }
+                }
+                if let Some(ref af_dst) = t.arkfix_override {
+                    let good_af = gate::good_dir(&t.gate_dir, map).join("libarkfix.so");
+                    if good_af.exists() {
+                        let _ = gate::atomic_copy(&good_af, af_dst);
+                    }
+                }
+
+                // 3. If the crashing change was a mod, remove it from boot args / panel.json so the respawn does not reload it.
+                if let Some(ref bad_mod) = pc.mod_id {
+                    if let Some(ref url_p) = t.testmap_url {
+                        strip_mod_from_url_file(url_p, bad_mod);
+                    }
+                    if t.is_prod {
+                        if let Some(ref cp) = t.config_path {
+                            if let Ok(mut live_cfg) = Config::load(cp) {
+                                live_cfg.mods.retain(|x| x != bad_mod);
+                                for list in live_cfg.map_mods.values_mut() {
+                                    list.retain(|x| x != bad_mod);
+                                }
+                                let _ = live_cfg.save(cp);
+                                let _ = write_server_files(&live_cfg, map);
+                                let _ = write_start_script(&live_cfg, map);
+                            }
+                        }
+                    }
+                }
+
+                gate::clear_pending_change(map_dir);
+
+                let (restored_lm, restored_mods) = match &restored {
+                    Ok(m) => (m.livemods_hash.clone(), m.mods.clone()),
+                    Err(_) => (String::new(), vec![]),
+                };
+                let rb_json = serde_json::json!({
+                    "ts": crate::stamp(),
+                    "ts_unix": gate::now_unix(),
+                    "map": map,
+                    "kind": pc.kind,
+                    "what": pc.what,
+                    "blocked_hash": pc.hash,
+                    "reason": crash_reason,
+                    "crash_uptime_s": dt,
+                    "restored_livemods_hash": restored_lm,
+                    "restored_mods": restored_mods,
+                });
+                let _ = std::fs::write(map_dir.join("last-rollback.json"), format!("{}\n", serde_json::to_string_pretty(&rb_json).unwrap_or_default()));
+
+                let entry = gate::LiveChangeEntry {
+                    ts: crate::stamp(),
+                    ts_unix: gate::now_unix(),
+                    who: "supervisor".into(),
+                    map: map.clone(),
+                    kind: "rollback".into(),
+                    what: format!("auto-rollback {} (blocked {})", pc.what, gate::short_hash(&pc.hash)),
+                    hash: pc.hash.clone(),
+                    result: "rolled_back_and_blocked".into(),
+                    detail: format!("crashed {dt}s after change: {crash_reason}"),
+                };
+                gate::append_live_change(&c.ark_dir, &t.gate_dir, &entry);
+                last_rollback_at = Some(now);
+
+                // Respawn cleanly on the restored known-good set!
+                match spawn_server(None) {
+                    Ok(ch) => {
+                        active = ch;
+                        let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
+                        eprintln!("ark supervise {map}: brought map back on last known-good (pid {})", active.id());
+                        continue;
+                    }
+                    Err(e) => {
+                        eprintln!("ark supervise {map}: respawn after rollback failed: {e}");
+                    }
+                }
+            }
+
+            // Crash-loop containment: if we crashed again shortly after a rollback, OR hit
+            // CRASH_LOOP_LIMIT crashes in 5 min, trip the circuit breaker and halt cleanly (exit 0).
+            let crashed_after_rollback = last_rollback_at.is_some_and(|at| now.duration_since(at) < Duration::from_secs(180));
+            if crashed_after_rollback || recent_crashes.len() >= gate::CRASH_LOOP_LIMIT {
+                let breaker = serde_json::json!({
+                    "ts": crate::stamp(),
+                    "ts_unix": gate::now_unix(),
+                    "map": map,
+                    "crashes_in_window": recent_crashes.len(),
+                    "crashed_after_rollback": crashed_after_rollback,
+                    "reason": crash_reason,
+                });
+                let _ = std::fs::write(&breaker_path, format!("{}\n", serde_json::to_string_pretty(&breaker).unwrap_or_default()));
+                let entry = gate::LiveChangeEntry {
+                    ts: crate::stamp(),
+                    ts_unix: gate::now_unix(),
+                    who: "supervisor".into(),
+                    map: map.clone(),
+                    kind: "crash_breaker".into(),
+                    what: "crash-loop circuit breaker tripped".into(),
+                    hash: String::new(),
+                    result: "crash_loop_halted".into(),
+                    detail: crash_reason.clone(),
+                };
+                gate::append_live_change(&c.ark_dir, &t.gate_dir, &entry);
+                eprintln!("ark supervise {map}: CRASH LOOP PREVENTED ({} crashes in {}s): {crash_reason}", recent_crashes.len(), gate::CRASH_LOOP_WINDOW_SECS);
+                let _ = std::fs::remove_file(&child_pid_file);
+                let _ = std::fs::remove_file(&sup_pid);
+                // Exit 0 so systemd Restart=on-failure does NOT loop.
+                std::process::exit(0);
+            }
+
+            // Single unexpected crash outside a pending change: one guarded restart attempt.
+            eprintln!("ark supervise {map}: unexpected exit ({crash_reason}); restarting once on known-good");
+            std::thread::sleep(Duration::from_secs(2));
+            match spawn_server(None) {
+                Ok(ch) => {
+                    active = ch;
+                    let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
+                    continue;
+                }
+                Err(e) => {
+                    eprintln!("ark supervise {map}: respawn failed: {e}");
+                    let _ = std::fs::remove_file(&child_pid_file);
+                    let _ = std::fs::remove_file(&sup_pid);
+                    std::process::exit(1);
+                }
+            }
         }
 
         if let Some(sb) = standby.as_mut() {
@@ -200,6 +493,12 @@ pub fn supervise(_c: &Config, _map: &str) -> ! {
     std::process::exit(1);
 }
 
+#[cfg(not(unix))]
+pub fn supervise_testmap(_c: &Config, _name: &str) -> ! {
+    eprintln!("ark supervise --testmap is only supported on Linux");
+    std::process::exit(1);
+}
+
 fn pid_alive(path: &Path) -> bool {
     let Ok(raw) = std::fs::read_to_string(path) else { return false };
     let Ok(pid) = raw.trim().parse::<u32>() else { return false };
@@ -246,6 +545,8 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     if !wanted_ids.is_empty() {
         crate::modinstall::ensure_installed(c, &wanted_ids).await?;
     }
+    gate::seed_map_libraries(c, map)?;
+    let _ = gate::snapshot_known_good(&c.gate_dir(), &c.map_dir(map), map, &c.effective_mods(map), false);
     write_server_files(c, map)?;
     write_start_script(c, map)?;
 
@@ -346,10 +647,18 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     // surprised and zero data is lost. Empty maps skip straight to switch-over.
     announce_handover(c, map, "Server update in 5 seconds - saving world (no data lost), reconnecting automatically.").await;
 
-    // Save the world while players are still connected.
-    match rcon(c, map, "SaveWorld").await {
-        Ok(r) => job_log(format!("{map}: SaveWorld: {r}")),
-        Err(e) => job_log(format!("{map}: SaveWorld skipped ({e})")),
+    // Save the world while players are still connected and wait for save completion.
+    match gate::save_world_and_wait(c, map).await {
+        Ok(gate::SaveOutcome::Saved { players, ms, reply }) => {
+            job_log(format!("{map}: SaveWorld completed ({players} player(s) online, {ms} ms): {reply}"));
+        }
+        Ok(gate::SaveOutcome::Empty) => {
+            job_log(format!("{map}: empty map (skipped SaveWorld)"));
+        }
+        Err(e) => {
+            let _ = std::fs::write(hdir.join("abort"), "abort\n");
+            return Err(format!("{map}: aborted handover because SaveWorld failed with players online: {e}"));
+        }
     }
 
     // In split-save mode, build the fresh delta.ark while the old server is still live.
@@ -408,7 +717,19 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     let live_deadline = Instant::now() + Duration::from_secs(90);
     while Instant::now() < live_deadline {
         if rcon_with_timeout(c, map, "ListPlayers", Duration::from_secs(2)).await.is_ok() {
-            job_log(format!("{map}: handover complete in {:.2} s (RCON live)", t_swap.elapsed().as_secs_f64()));
+            let elapsed = t_swap.elapsed().as_secs_f64();
+            job_log(format!("{map}: handover complete in {elapsed:.2} s (RCON live)"));
+            let h = gate::hash_file(&c.map_arkfix_so(map)).unwrap_or_default();
+            gate::record_live_change(
+                c,
+                &gate::default_actor(),
+                map,
+                "handover",
+                "background handover",
+                &h,
+                "applied",
+                &format!("RCON live in {elapsed:.2}s"),
+            );
             let _ = std::fs::remove_file(&warm_path);
             let _ = std::fs::remove_file(&delta_path);
             return Ok(());

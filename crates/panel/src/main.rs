@@ -16,6 +16,7 @@ mod bob_kb;
 mod cli;
 mod config;
 mod dinos;
+mod gate;
 mod handover;
 mod http;
 mod modinstall;
@@ -1015,42 +1016,102 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
             }
         }
     }
+    // Staging gate enforcement BEFORE saving panel.json or touching live maps when adding mods live.
+    if !live_mod_maps.is_empty() && !live_mod_ids.is_empty() {
+        let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
+        let gdir = c.gate_dir();
+        for &id in &live_mod_ids {
+            let id_s = id.to_string();
+            let mod_hash = match gate::hash_mod(&mods_dir, &id_s) {
+                Ok(h) => h,
+                Err(_) => {
+                    let msg = format!(
+                        "REFUSED: mod {id_s} is not installed and staged yet. Download and verify it on a staging copy with a client connected first: ark stage mod {id_s} --map {}",
+                        live_mod_maps[0]
+                    );
+                    gate::record_live_change(&c, &s.name, &live_mod_maps[0], "gate_refused", &format!("live mount mod {id_s}"), "", "refused", &msg);
+                    return err(StatusCode::CONFLICT, msg);
+                }
+            };
+            for m in &live_mod_maps {
+                if let Err(e) = gate::check_pass(&gdir, "mod", m, &mod_hash, Some(&id_s)) {
+                    gate::record_live_change(&c, &s.name, m, "gate_refused", &format!("live mount mod {id_s}"), &mod_hash, "refused", &e);
+                    return err(StatusCode::CONFLICT, e);
+                }
+            }
+        }
+        // Canary check: if any target map has players online, ensure an empty map goes first.
+        let mut with_counts: Vec<(String, usize)> = Vec::new();
+        for m in &live_mod_maps {
+            let cnt = server::rcon_with_timeout(&c, m, "ListPlayers", Duration::from_secs(3))
+                .await
+                .map(|r| arkrcon::parse_players(&r).len())
+                .unwrap_or(0);
+            with_counts.push((m.clone(), cnt));
+        }
+        if let Err(e) = gate::plan_canary_order(&with_counts, None) {
+            gate::record_live_change(&c, &s.name, &live_mod_maps[0], "gate_refused", "live mount canary check", "", "refused", &e);
+            return err(StatusCode::CONFLICT, e);
+        }
+    }
     if let Err(e) = app.save(c.clone()) {
         return err(StatusCode::INTERNAL_SERVER_ERROR, e);
     }
     app.audit(&s, &format!("changed {}", changes.join("; ")));
-    let live = server::apply_live_settings(&c, restart_reasons, difficulty_changed).await;
+    let live = server::apply_live_settings(&c, &s.name, restart_reasons, difficulty_changed).await;
     if !live_mod_maps.is_empty() {
+        let mut with_counts: Vec<(String, usize)> = Vec::new();
         for m in &live_mod_maps {
-            let _ = modinstall::write_live_mods(&c, m, &c.effective_mods(m));
+            let cnt = server::rcon_with_timeout(&c, m, "ListPlayers", Duration::from_secs(3))
+                .await
+                .map(|r| arkrcon::parse_players(&r).len())
+                .unwrap_or(0);
+            with_counts.push((m.clone(), cnt));
         }
-        if !live_mod_ids.is_empty() {
-            let c_bg = c.clone();
-            let by = s.name.clone();
-            let ids = live_mod_ids.clone();
-            let maps_done = live_mod_maps.clone();
-            let finish = move |c_done: Config, maps: Vec<String>| async move {
-                let r = modinstall::ensure_installed(&c_done, &ids).await;
-                if r.is_ok() {
-                    // Signal install completion by atomically refreshing live-mods.txt
-                    // so every running map mounts on the install-finished event.
-                    for m in &maps {
-                        let _ = modinstall::write_live_mods(&c_done, m, &c_done.effective_mods(m));
-                    }
+        let (empty_maps, pop_maps) = gate::plan_canary_order(&with_counts, None).unwrap_or((live_mod_maps.clone(), vec![]));
+        let ordered_maps: Vec<(String, bool)> = empty_maps
+            .into_iter()
+            .map(|m| (m, false))
+            .chain(pop_maps.into_iter().map(|m| (m, true)))
+            .collect();
+        let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
+        let first_mod_id = live_mod_ids.first().map(u64::to_string);
+        let first_hash = first_mod_id
+            .as_deref()
+            .and_then(|id| gate::hash_mod(&mods_dir, id).ok())
+            .unwrap_or_default();
+        for (m, has_players) in &ordered_maps {
+            if *has_players {
+                if let Err(e) = gate::save_world_and_wait(&c, m).await {
+                    gate::record_live_change(&c, &s.name, m, "mod", "live mount mod", &first_hash, "refused", &e);
+                    continue;
                 }
-                r
-            };
-            if let Ok(job_id) = server::begin_job("live mod install", &by, None) {
-                tokio::spawn(server::JOB_ID.scope(job_id, async move {
-                    let r = finish(c_bg, maps_done).await;
-                    server::end_job(job_id, &r);
-                }));
-            } else {
-                // Another job holds the cluster lock; download anyway so live-mods.txt completes.
-                tokio::spawn(async move {
-                    let _ = finish(c_bg, maps_done).await;
-                });
             }
+            let _ = gate::snapshot_known_good(&c.gate_dir(), &c.map_dir(m), m, &old.effective_mods(m), false);
+            let _ = gate::write_pending_change(
+                &c.map_dir(m),
+                &gate::PendingChange {
+                    ts: gate::now_unix(),
+                    kind: "mod".into(),
+                    what: format!("live mount mods {:?}", live_mod_ids),
+                    hash: first_hash.clone(),
+                    mod_id: first_mod_id.clone(),
+                    by: s.name.clone(),
+                    prev_good_dir: gate::good_dir(&c.gate_dir(), m).display().to_string(),
+                },
+            );
+            let _ = modinstall::write_live_mods(&c, m, &c.effective_mods(m));
+            let res_tag = if *has_players { "saved_and_applied" } else { "canary_ok" };
+            gate::record_live_change(
+                &c,
+                &s.name,
+                m,
+                "mod",
+                &format!("live mount mods {:?}", live_mod_ids),
+                &first_hash,
+                res_tag,
+                if *has_players { "saved before mount" } else { "empty map canary" },
+            );
         }
     }
     let note = if live.maps.is_empty() {
@@ -1253,7 +1314,19 @@ async fn logs(State(app): State<Shared>, h: HeaderMap) -> Response {
         let title = c.map_info(&m).map(|i| i.title).unwrap_or_else(|| m.clone());
         server.push(json!({ "map": title, "lines": server::tail(&c.server_log(&m), 60) }));
     }
-    Json(json!({ "server": server, "activity": server::tail(&c.audit_log(), 100) })).into_response()
+    Json(json!({
+        "server": server,
+        "activity": server::tail(&c.audit_log(), 100),
+        "live_changes": gate::read_live_changes(&c.gate_dir(), 100),
+    }))
+    .into_response()
+}
+
+async fn gate_status(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    Json(gate::gate_status_json(&app.cfg())).into_response()
 }
 
 #[derive(Deserialize)]
@@ -2417,12 +2490,19 @@ async fn main() {
             println!("owner password: {owner}\nfriend password: {friend}\njoin password: {}", c.game.server_password);
         }
         Some("supervise") => {
-            let map = std::env::args().nth(2).unwrap_or_else(|| {
+            let c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
+            if a.get(1).map(String::as_str) == Some("--testmap") {
+                let name = a.get(2).unwrap_or_else(|| {
+                    eprintln!("usage: ark supervise --testmap <name>");
+                    std::process::exit(2);
+                });
+                handover::supervise_testmap(&c, name);
+            }
+            let map = a.get(1).unwrap_or_else(|| {
                 eprintln!("usage: ark supervise <map>");
                 std::process::exit(2);
             });
-            let c = Config::load(&path).unwrap_or_else(|e| panic!("{e}"));
-            handover::supervise(&c, &map);
+            handover::supervise(&c, map);
         }
         Some("split-save") => {
             let a: Vec<String> = std::env::args().skip(2).collect();
@@ -2538,6 +2618,7 @@ async fn main() {
                 .route("/api/backups", get(backups))
                 .route("/api/backups/{name}/{what}", post(backup_action))
                 .route("/api/logs", get(logs))
+                .route("/api/gate", get(gate_status))
                 .route("/api/diagnostics", get(diagnostics))
                 .route("/api/bob", get(bob_ask))
                 .route("/api/passwords", post(passwords))

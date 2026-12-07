@@ -1,33 +1,145 @@
 #!/usr/bin/env bash
-# Runs on the box after `git push ark`: checks out what was pushed, builds the ark
-# command and website, installs it and restarts the website. Maps keep running.
+# Runs on the box after `git push ark`:
+# 1. Exports ONLY committed HEAD into a brand-new temporary clean checkout (never a shared working tree).
+# 2. Builds ark-panel, arkfix, and livemods.
+# 3. Keeps the previous website binary ready at /srv/ark/releases/ark.prev for one-command rollback
+#    (`ark rollback web`), health-checks the restarted website, and auto-rolls back if unhealthy.
+# 4. Stages newly built liblivemods.so & libarkfix.so under /srv/ark/gate/staging/ — NEVER hot-swaps
+#    running production maps without `ark stage` + `ark promote`.
 set -euo pipefail
 A=/srv/ark
+NEW_REV=""
+NEW_REF=""
+
 while read -r _old new ref; do
-  sha=$(git rev-parse --short "$new")
-  subj=$(git log -1 --pretty=%s "$new")
-  echo "deploying committed HEAD ${ref#refs/heads/} ($sha: $subj) — working tree files excluded"
-  mkdir -p "$A/src"
-  git --work-tree="$A/src" --git-dir="$A/repo.git" checkout -q -f "$new"
-  git --work-tree="$A/src" --git-dir="$A/repo.git" clean -q -fd -e target
+  NEW_REV="$new"
+  NEW_REF="$ref"
 done
-cd "$A/src"
+
+if [ -z "$NEW_REV" ]; then
+  echo "post-receive: no ref received"
+  exit 0
+fi
+
+sha=$(git --git-dir="$A/repo.git" rev-parse --short "$NEW_REV")
+full_sha=$(git --git-dir="$A/repo.git" rev-parse "$NEW_REV")
+subj=$(git --git-dir="$A/repo.git" log -1 --pretty=%s "$NEW_REV")
+stamp=$(date -u +%Y%m%d-%H%M%S)
+echo "deploying committed HEAD ${NEW_REF#refs/heads/} ($sha: $subj) in clean checkout"
+
+# Fresh isolated build directory from git archive (impossible to inherit dirty working-tree files).
+BUILD=$(mktemp -d "$A/build-XXXXXX")
+cleanup() { rm -rf "$BUILD"; }
+trap cleanup EXIT
+
+git --git-dir="$A/repo.git" archive "$NEW_REV" | tar -x -C "$BUILD"
+cd "$BUILD"
+
+# Keep both deploy hooks current.
 install -m 755 crates/panel/deploy/post-receive "$A/repo.git/hooks/post-receive"
+if [ -f crates/panel/deploy/pre-receive ]; then
+  install -m 755 crates/panel/deploy/pre-receive "$A/repo.git/hooks/pre-receive"
+fi
+
+# Reuse target dir for compilation speed while source is 100% clean from git archive.
+export CARGO_TARGET_DIR="$A/cargo-target"
+mkdir -p "$CARGO_TARGET_DIR" "$A/bin" "$A/releases" "$A/gate/staging/$sha"
+
 nice -n 10 ~/.cargo/bin/cargo build -q --release -p ark-panel
 RUSTFLAGS="-C force-frame-pointers=yes" nice -n 10 ~/.cargo/bin/cargo build -q --release -p arkfix -p livemods
-install -m 755 target/release/ark "$A/bin/ark.new"
+
+# Archive new website binary and preserve previous build for one-command rollback.
+NEW_ARK="$A/releases/ark-${sha}-${stamp}"
+install -m 755 "$CARGO_TARGET_DIR/release/ark" "$NEW_ARK"
+ark_hash=$(sha256sum "$NEW_ARK" | awk '{print $1}')
+
+if [ -x "$A/bin/ark" ]; then
+  cp -f "$A/bin/ark" "$A/releases/ark.prev.tmp"
+  chmod 755 "$A/releases/ark.prev.tmp"
+  mv "$A/releases/ark.prev.tmp" "$A/releases/ark.prev"
+  if [ -f "$A/releases/current.json" ]; then
+    cp -f "$A/releases/current.json" "$A/releases/prev.json"
+  fi
+fi
+
+install -m 755 "$NEW_ARK" "$A/bin/ark.new"
 mv "$A/bin/ark.new" "$A/bin/ark"
-# Maps pick up a new liblivemods.so within 0.5 s without restarting, and a new
-# libarkfix.so on the next background-prepared handover.
-install -m 755 target/release/libarkfix.so "$A/bin/libarkfix.so.new"
-mv "$A/bin/libarkfix.so.new" "$A/bin/libarkfix.so"
-install -m 755 target/release/liblivemods.so "$A/bin/liblivemods.so.new"
-mv "$A/bin/liblivemods.so.new" "$A/bin/liblivemods.so"
+
+# Stage newly built libraries ONLY — NEVER overwrite live maps' liblivemods.so or libarkfix.so!
+install -m 755 "$CARGO_TARGET_DIR/release/libarkfix.so" "$A/gate/staging/$sha/libarkfix.so"
+install -m 755 "$CARGO_TARGET_DIR/release/liblivemods.so" "$A/gate/staging/$sha/liblivemods.so"
+ln -sfn "$A/gate/staging/$sha/libarkfix.so" "$A/gate/staging/libarkfix.so"
+ln -sfn "$A/gate/staging/$sha/liblivemods.so" "$A/gate/staging/liblivemods.so"
+lm_hash=$(sha256sum "$A/gate/staging/$sha/liblivemods.so" | awk '{print $1}')
+af_hash=$(sha256sum "$A/gate/staging/$sha/libarkfix.so" | awk '{print $1}')
+
+# Seed baseline bin/*.so ONLY on a brand-new install where they do not exist yet.
+[ -f "$A/bin/libarkfix.so" ] || install -m 755 "$A/gate/staging/$sha/libarkfix.so" "$A/bin/libarkfix.so"
+[ -f "$A/bin/liblivemods.so" ] || install -m 755 "$A/gate/staging/$sha/liblivemods.so" "$A/bin/liblivemods.so"
+
 if [ ! -f "$A/panel.json" ]; then
   umask 077
   ARK_CONFIG="$A/panel.json" "$A/bin/ark" init "$A" "$(awk 'NR == 1 {print $1}' /etc/caddy/Caddyfile)" > "$A/first-passwords.txt"
   echo "first deploy: passwords are in $A/first-passwords.txt"
 fi
+
+# Restart website and verify HTTP health; automatically roll back to ark.prev on failure.
 systemctl restart ark-panel
-sleep 1
-systemctl is-active --quiet ark-panel && echo "website restarted" || { echo "the website didn't start:"; journalctl -u ark-panel -n 20 --no-pager; exit 1; }
+healthy=0
+for _ in $(seq 1 30); do
+  if systemctl is-active --quiet ark-panel && curl -sf --max-time 2 http://127.0.0.1:8080/api/auth/info >/dev/null 2>&1; then
+    healthy=1
+    break
+  fi
+  sleep 0.3
+done
+
+if [ "$healthy" -ne 1 ]; then
+  echo "ERROR: new website ($sha) failed health check; rolling back to previous build!" >&2
+  journalctl -u ark-panel -n 20 --no-pager >&2 || true
+  if [ -x "$A/releases/ark.prev" ]; then
+    install -m 755 "$A/releases/ark.prev" "$A/bin/ark.rb"
+    mv "$A/bin/ark.rb" "$A/bin/ark"
+    systemctl restart ark-panel || true
+    echo "rolled back ark-panel to previous build" >&2
+  fi
+  exit 1
+fi
+
+python3 - "$A/releases/current.json" "$sha" "$full_sha" "$subj" "$stamp" "$ark_hash" <<'PY'
+import json, sys
+path, sha, full_sha, subj, stamp, ark_hash = sys.argv[1:]
+with open(path + ".tmp", "w") as f:
+    json.dump({"sha": sha, "full_sha": full_sha, "subject": subj, "deployed_at": stamp, "sha256": ark_hash}, f, indent=2)
+    f.write("\n")
+import os
+os.replace(path + ".tmp", path)
+PY
+
+# Record deploy in live-changes.jsonl.
+python3 - "$A/gate/live-changes.jsonl" "$stamp" "$sha" "$subj" "$ark_hash" "$lm_hash" <<'PY'
+import json, sys, time
+path, stamp, sha, subj, ark_hash, lm_hash = sys.argv[1:]
+entry = {
+    "ts": stamp,
+    "ts_unix": int(time.time()),
+    "who": "git-deploy",
+    "map": "web",
+    "kind": "web_deploy",
+    "what": f"deploy {sha}: {subj}",
+    "hash": ark_hash,
+    "result": "applied",
+    "detail": f"website healthy (rollback ready); staged liblivemods.so={lm_hash[:12]} (live maps untouched)",
+}
+with open(path, "a") as f:
+    f.write(json.dumps(entry) + "\n")
+PY
+
+# Keep newest 5 timestamped website binaries in releases/.
+ls -1t "$A/releases"/ark-*-* 2>/dev/null | tail -n +6 | xargs -r rm -f || true
+
+echo "website restarted and healthy (rollback ready: ark rollback web)"
+echo "staged libraries (live maps UNTOUCHED):"
+echo "  liblivemods.so -> $A/gate/staging/liblivemods.so (sha256 ${lm_hash:0:12})"
+echo "  libarkfix.so   -> $A/gate/staging/libarkfix.so (sha256 ${af_hash:0:12})"
+echo "to roll out to live maps: ark stage livemods $A/gate/staging/liblivemods.so --map <Map> && ark promote livemods $A/gate/staging/liblivemods.so"

@@ -5,6 +5,7 @@
 //! and kept only when tools/bench/bench.sh measures the gain. A fix whose function's
 //! first bytes don't match (another server build) is skipped and logged.
 
+mod gate;
 mod handover;
 mod hook;
 
@@ -3115,20 +3116,36 @@ fn maybe_mount_live_mods(gm: usize) {
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| (d.as_secs(), d.subsec_nanos()));
             if let Some(mtime) = mtime.filter(|&m| m != LOADED.with(|l| l.get().0)) {
-                let copy = std::env::temp_dir().join(format!("arkfix-livemods-{}-{}-{}.so", std::process::id(), mtime.0, mtime.1));
-                let tick = std::fs::copy(&lib, &copy).ok().and_then(|_| unsafe {
-                    let path = std::ffi::CString::new(copy.as_os_str().as_encoded_bytes()).ok()?;
-                    let h = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
-                    if h.is_null() {
-                        return None;
+                let map_dir = live_settings_path().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+                match gate::verify_livemods_load(&lib, map_dir.as_deref()) {
+                    Err(why) => {
+                        eprintln!("arkfix: GATE REFUSED {}: {why}", lib.display());
+                        // Record mtime so we don't log every 500 ms for the same refused file;
+                        // the previously loaded known-good library stays active untouched.
+                        LOADED.with(|l| l.set((mtime, l.get().1)));
                     }
-                    let (t, c) = (libc::dlsym(h, c"livemods_tick_v2".as_ptr()), libc::dlsym(h, c"livemods_command_v2".as_ptr()));
-                    (!t.is_null() && !c.is_null()).then(|| LiveModsFns { tick: std::mem::transmute(t), command: std::mem::transmute(c) })
-                });
-                let _ = std::fs::remove_file(&copy);
-                eprintln!("arkfix: live mods library {} {}", lib.display(), if tick.is_some() { "loaded" } else { "failed to load" });
-                LOADED.with(|l| l.set((mtime, tick.or(l.get().1))));
-                LIVEMODS_COMMAND.store(LOADED.with(|l| l.get().1).map_or(0, |f| f.command as usize), Ordering::Release);
+                    Ok(hash) => {
+                        let copy = std::env::temp_dir().join(format!("arkfix-livemods-{}-{}-{}.so", std::process::id(), mtime.0, mtime.1));
+                        let tick = std::fs::copy(&lib, &copy).ok().and_then(|_| unsafe {
+                            let path = std::ffi::CString::new(copy.as_os_str().as_encoded_bytes()).ok()?;
+                            let h = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+                            if h.is_null() {
+                                return None;
+                            }
+                            let (t, c) = (libc::dlsym(h, c"livemods_tick_v2".as_ptr()), libc::dlsym(h, c"livemods_command_v2".as_ptr()));
+                            (!t.is_null() && !c.is_null()).then(|| LiveModsFns { tick: std::mem::transmute(t), command: std::mem::transmute(c) })
+                        });
+                        let _ = std::fs::remove_file(&copy);
+                        eprintln!(
+                            "arkfix: live mods library {} (sha256 {}) {}",
+                            lib.display(),
+                            &hash[..12],
+                            if tick.is_some() { "loaded" } else { "failed to load" }
+                        );
+                        LOADED.with(|l| l.set((mtime, tick.or(l.get().1))));
+                        LIVEMODS_COMMAND.store(LOADED.with(|l| l.get().1).map_or(0, |f| f.command as usize), Ordering::Release);
+                    }
+                }
             }
         }
     }

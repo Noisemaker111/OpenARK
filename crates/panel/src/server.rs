@@ -193,6 +193,8 @@ pub async fn stop(c: &Config, map: &str) -> Result<(), String> {
             return Ok(());
         }
     }
+    // The supervisor treats any other exit as a crash (rollback, restart, crash-loop breaker).
+    let _ = std::fs::write(crate::gate::stop_marker(&c.map_dir(map)), "stop\n");
     let _ = rcon(c, map, "DoExit").await;
     for _ in 0..60 {
         if !is_active(&unit).await {
@@ -211,6 +213,8 @@ pub async fn start(c: &Config, map: &str) -> Result<(), String> {
     if !c.server_exe().exists() {
         return Err("the server isn't installed yet; run Update first".into());
     }
+    let _ = std::fs::remove_file(c.map_dir(map).join("crash-breaker.json"));
+    crate::gate::seed_map_libraries(c, map)?;
     write_server_files(c, map)?;
     write_start_script(c, map)?;
     systemctl(&["start", &c.unit(map)]).await?;
@@ -280,6 +284,7 @@ pub fn write_start_script(c: &Config, map: &str) -> Result<(), String> {
     let run_path = c.run_server_script(map);
     std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(c.cluster_dir()).map_err(|e| e.to_string())?;
+    let _ = crate::gate::seed_map_libraries(c, map);
     std::fs::write(&run_path, crate::config::run_server_script(c, &info)).map_err(|e| e.to_string())?;
     std::fs::write(&path, crate::config::start_script(c, &info)).map_err(|e| e.to_string())?;
     #[cfg(unix)]
@@ -429,15 +434,51 @@ pub struct LiveApplyReport {
     pub difficulty_changed: bool,
 }
 
-/// Immediately writes updated ini files + `live-settings.kv` for every running map, triggers
-/// ARK's native `ForceUpdateDynamicConfig` over RCON, and waits briefly for `libarkfix.so` to
-/// confirm its live in-memory `UProperty` hot-reload receipt (`live-applied.json`).
-pub async fn apply_live_settings(c: &Config, restart_reasons: Vec<String>, difficulty_changed: bool) -> LiveApplyReport {
+/// Immediately writes updated ini files + `live-settings.kv` for every running map
+/// (empty maps first, saving populated maps before applying), triggers ARK's native
+/// `ForceUpdateDynamicConfig` over RCON, waits briefly for `liblivemods.so` / `libarkfix.so`
+/// to confirm its hot-reload receipt, and records every live-map change in the audit log.
+pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<String>, difficulty_changed: bool) -> LiveApplyReport {
     let active_maps = running(c).await;
-    let mut results = Vec::new();
+    // Order empty maps before populated maps (canary order).
+    let mut with_counts: Vec<(String, usize)> = Vec::with_capacity(active_maps.len());
     for map in active_maps {
+        let cnt = rcon_with_timeout(c, &map, "ListPlayers", Duration::from_secs(3))
+            .await
+            .map(|r| arkrcon::parse_players(&r).len())
+            .unwrap_or(0);
+        with_counts.push((map, cnt));
+    }
+    with_counts.sort_by_key(|(_, cnt)| *cnt > 0);
+
+    let mut results = Vec::new();
+    for (map, player_count) in with_counts {
         let kv = crate::config::live_settings_kv(c, &map);
+        let kv_hash = crate::gate::hash_bytes(kv.as_bytes());
         let title = c.map_info(&map).map(|i| i.title).unwrap_or_else(|| map.clone());
+
+        // Save before change when players are online; abort this map if SaveWorld fails.
+        let save_note = if player_count > 0 {
+            match crate::gate::save_world_and_wait(c, &map).await {
+                Ok(crate::gate::SaveOutcome::Saved { players, ms, .. }) => format!("saved ({players} on, {ms}ms)"),
+                Ok(crate::gate::SaveOutcome::Empty) => "empty".into(),
+                Err(e) => {
+                    crate::gate::record_live_change(c, by, &map, "live_settings", "apply live settings", &kv_hash, "refused", &e);
+                    results.push(MapLiveResult {
+                        map,
+                        title,
+                        live_applied: 0,
+                        dynamic_config_ok: false,
+                        hot_reload_active: false,
+                    });
+                    continue;
+                }
+            }
+        } else {
+            "empty".into()
+        };
+
+        let _ = crate::gate::snapshot_known_good(&c.gate_dir(), &c.map_dir(&map), &map, &c.effective_mods(&map), false);
         let _ = write_server_files(c, &map);
         let _ = write_start_script(c, &map);
         let kv_path = c.live_settings_file(&map);
@@ -479,6 +520,17 @@ pub async fn apply_live_settings(c: &Config, restart_reasons: Vec<String>, diffi
                 }
             }
         }
+        let res_tag = if player_count > 0 { "saved_and_applied" } else { "applied" };
+        crate::gate::record_live_change(
+            c,
+            by,
+            &map,
+            "live_settings",
+            "apply live settings",
+            &kv_hash,
+            res_tag,
+            &format!("{save_note}; live_applied={live_count}, hot_reload={hot_active}"),
+        );
         results.push(MapLiveResult {
             map,
             title,

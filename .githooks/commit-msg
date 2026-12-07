@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Rejects commits touching crates/panel/web or gameplay settings without a "Users see:" line.
+if command -v bun >/dev/null 2>&1; then
+  exec bun tools/check-users-see.ts --commit-msg "$1"
+fi
+exit 0

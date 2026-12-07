@@ -350,6 +350,29 @@ impl Config {
         self.ark_dir.join("maps").join(map).join("handover")
     }
 
+    pub fn map_dir(&self, map: &str) -> PathBuf {
+        self.ark_dir.join("maps").join(map)
+    }
+
+    pub fn map_livemods_so(&self, map: &str) -> PathBuf {
+        self.map_dir(map).join("liblivemods.so")
+    }
+
+    pub fn map_arkfix_so(&self, map: &str) -> PathBuf {
+        self.map_dir(map).join("libarkfix.so")
+    }
+
+    pub fn gate_dir(&self) -> PathBuf {
+        std::env::var_os("ARKFIX_GATE_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.ark_dir.join("gate"))
+    }
+
+    pub fn releases_dir(&self) -> PathBuf {
+        self.ark_dir.join("releases")
+    }
+
     pub fn icons_dir(&self) -> PathBuf {
         self.ark_dir.join("icons")
     }
@@ -704,9 +727,17 @@ pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
     format!(
         "#!/bin/sh\n# Written by ark-panel from panel.json; change settings in the panel, not here.\n\
          cd '{}' || exit 1\n\
-         # The server fixes (crates/arkfix), when installed.\n\
-         [ -f '{fix}' ] && export LD_PRELOAD=\"{fix}${{LD_PRELOAD:+:$LD_PRELOAD}}\"\n\
+         # Production safety gate + per-map isolated libraries (enables canary rollout & automatic rollback).\n\
+         export ARKFIX_PROD=1\n\
+         export ARKFIX_MAP='{map}'\n\
+         export ARKFIX_GATE_DIR='{gate}'\n\
          export ARKFIX_LIVE_SETTINGS='{live}'\n\
+         LIVEMODS_SO='{map_livemods}'\n\
+         [ -f \"$LIVEMODS_SO\" ] || LIVEMODS_SO='{bin_livemods}'\n\
+         export ARKFIX_LIVEMODS=\"$LIVEMODS_SO\"\n\
+         ARKFIX_SO='{map_arkfix}'\n\
+         [ -f \"$ARKFIX_SO\" ] || ARKFIX_SO='{bin_arkfix}'\n\
+         [ -f \"$ARKFIX_SO\" ] && export LD_PRELOAD=\"$ARKFIX_SO${{LD_PRELOAD:+:$LD_PRELOAD}}\"\n\
          # Modern jemalloc + -ansimalloc returns freed map-load buffers to the OS (~29% less RAM).\n\
          ALLOC_FLAG=\"\"\n\
          if [ -f /usr/lib/x86_64-linux-gnu/libjemalloc.so.2 ]; then\n\
@@ -722,8 +753,13 @@ pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
         c.server_exe().parent().unwrap().display(),
         args.join(" "),
         args.join(" "),
-        fix = c.ark_dir.join("bin/libarkfix.so").display(),
+        map = m.map,
+        gate = c.gate_dir().display(),
         live = c.live_settings_file(&m.map).display(),
+        map_livemods = c.map_livemods_so(&m.map).display(),
+        bin_livemods = c.ark_dir.join("bin/liblivemods.so").display(),
+        map_arkfix = c.map_arkfix_so(&m.map).display(),
+        bin_arkfix = c.ark_dir.join("bin/libarkfix.so").display(),
     )
 }
 

@@ -170,9 +170,39 @@ export interface BackupItem {
   size_mb: number;
 }
 
+export interface LiveChangeEntry {
+  ts: string;
+  ts_unix: number;
+  who: string;
+  map: string;
+  kind: string;
+  what: string;
+  hash: string;
+  result: string;
+  detail: string;
+}
+
+export interface GateBlockedEntry {
+  kind: string;
+  hash: string;
+  map: string;
+  reason: string;
+  blocked_at: number;
+  crash_uptime_s: number;
+}
+
+export interface GateStatusResp {
+  passes: Array<{ kind: string; map: string; hash: string; testmap: string; passed_at: number; by: string; detail: string }>;
+  blocked: GateBlockedEntry[];
+  live_changes: LiveChangeEntry[];
+  alerts: Array<{ map: string; title: string; refusal?: { kind?: string; hash?: string; reason?: string } | null; last_rollback?: { what?: string; reason?: string; blocked_hash?: string } | null; crash_breaker?: { reason?: string } | null }>;
+  web_release?: { current?: { sha?: string; subject?: string } | null; previous?: { sha?: string; subject?: string } | null; prev_available?: boolean };
+}
+
 export interface LogsResp {
   /** Oldest first; each line is `YYYYMMDD-HHMMSS` (UTC), name, role, action, tab-separated. */
   activity: string[];
+  live_changes?: LiveChangeEntry[];
   server: Array<{ map: string; lines: string[] }>;
 }
 
