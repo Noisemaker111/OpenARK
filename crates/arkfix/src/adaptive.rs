@@ -5,16 +5,18 @@
 //! - Players, controllers, game mode/state, world settings, day cycle, projectiles,
 //!   buffs, level script actors, and actors without a world position ALWAYS tick at
 //!   full rate (`stride = 1`, 120 Hz).
-//! - Any actor within `50 m` (`5,000 cm`) of ANY player/viewer ALWAYS ticks at full rate
-//!   (`stride = 1`, 120 Hz) — zero player-visible change up close.
+//! - Any actor within `150 m` of ANY player/viewer ALWAYS ticks at full rate (`stride = 1`,
+//!   120 Hz): the combat range livemods' netrate keeps at high replication rate with
+//!   animated server hitboxes, so a ranged shot meets the same pose the player sees.
 //! - Any actor marked `bPendingNetUpdate` immediately ticks at full rate (`stride = 1`).
-//! - Between `50 m` and `200 m`, tick rate smoothly steps down (`60 / 30 / 15 Hz`) based on
-//!   distance, velocity, acceleration, and movement mode, accumulating exact `DeltaSeconds`
+//! - Between `150 m` and `240 m` (ARK's stasis range), tick rate steps down (`60 / 30 / 15 Hz`)
+//!   by distance, velocity, acceleration, and movement mode, accumulating exact `DeltaSeconds`
 //!   so movement, timers, health/food/torpor, breeding, and cooldowns advance identically.
-//! - Beyond `200 m` (escaped-stasis actors such as hive queens, distant supply crates,
-//!   distant matinees, or world actors when nobody is near), actors continue running at
-//!   `5 Hz` (`stride = 24`, `dt <= 0.25 s`) so the world stays alive without burning 120 Hz
-//!   CPU for nobody.
+//! - Beyond `240 m` (escaped-stasis actors such as hive queens, distant supply crates, or
+//!   world actors when nobody is near), actors continue running at `5 Hz` (`stride = 24`,
+//!   `dt <= 0.25 s`) so the world stays alive without burning 120 Hz CPU for nobody.
+//! - Matinees stay at full rate: one with a manager steps by the manager's frame time, not
+//!   by an accumulated one, so a skipped frame would be lost time.
 //!
 //! Performance: uses flat power-of-two multiplicative-hash tables (1 `imul` cycle vs
 //! SipHash) and caches `stride` between executions so skipped ticks do zero viewer loops
@@ -38,10 +40,10 @@ pub const COMP_CACHED_OWNER_OFF: usize = 0xb8;
 pub const OBJ_OUTER_OFF: usize = 0x20;
 pub const WILD_TEAM_MAX: i32 = 50_000;
 
-/// Distance tiers (cm).
-pub const FULL_RATE_DIST_CM: f32 = 5_000.0; // 50 m: always full 120 Hz
-pub const MID_DIST_CM: f32 = 10_000.0;      // 100 m
-pub const FAR_DIST_CM: f32 = 20_000.0;      // 200 m
+/// Distance tiers (cm). Full rate matches `livemods::netrate::DEFAULT_RADIUS_CM` (150 m).
+pub const FULL_RATE_DIST_CM: f32 = 15_000.0;
+pub const MID_DIST_CM: f32 = 20_000.0;
+pub const FAR_DIST_CM: f32 = 24_000.0;
 
 /// Maximum accumulated `DeltaSeconds` passed in a single tick so physics/BP never overshoot.
 pub const MAX_ACCUM_DT: f32 = 0.20;
@@ -545,17 +547,17 @@ mod tests {
     #[test]
     fn close_or_net_dirty_always_full_rate() {
         assert_eq!(compute_stride(&obs(0.0, 0.0, 0.0, false, true, false)), 1);
-        assert_eq!(compute_stride(&obs(49.9, 0.0, 0.0, false, true, false)), 1);
+        assert_eq!(compute_stride(&obs(149.9, 0.0, 0.0, false, true, false)), 1);
         assert_eq!(compute_stride(&obs(500.0, 0.0, 0.0, true, true, false)), 1);
-        assert_eq!(compute_stride(&obs(80.0, 200.0, 0.0, false, true, true)), 1);
+        assert_eq!(compute_stride(&obs(170.0, 200.0, 0.0, false, true, true)), 1);
     }
 
     #[test]
     fn distance_and_motion_tiers_scale_smoothly() {
-        assert_eq!(compute_stride(&obs(75.0, 100.0, 0.0, false, true, false)), 2);
-        assert_eq!(compute_stride(&obs(75.0, 0.0, 0.0, false, true, false)), 4);
-        assert_eq!(compute_stride(&obs(150.0, 100.0, 0.0, false, true, false)), 4);
-        assert_eq!(compute_stride(&obs(150.0, 0.0, 0.0, false, true, false)), 8);
+        assert_eq!(compute_stride(&obs(175.0, 100.0, 0.0, false, true, false)), 2);
+        assert_eq!(compute_stride(&obs(175.0, 0.0, 0.0, false, true, false)), 4);
+        assert_eq!(compute_stride(&obs(220.0, 100.0, 0.0, false, true, false)), 4);
+        assert_eq!(compute_stride(&obs(220.0, 0.0, 0.0, false, true, false)), 8);
         assert_eq!(compute_stride(&obs(250.0, 0.0, 0.0, false, true, false)), 24);
         assert_eq!(compute_stride(&obs(f32::INFINITY, 0.0, 0.0, false, true, false)), 24);
     }
