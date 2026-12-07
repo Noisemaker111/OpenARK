@@ -226,6 +226,7 @@ struct Recording {
 }
 
 struct Run {
+    auto_join: bool,
     steps: Vec<Step>,
     next: usize,
     since: Instant,
@@ -300,9 +301,38 @@ static RUN: Mutex<Option<Run>> = Mutex::new(None);
 /// UGameEngine::Tick; the engine's frame-rate sleep happens outside it).
 static TICK_US: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static RECORDING: AtomicU64 = AtomicU64::new(0);
+static AUTOJOIN_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn switch_value(prefix: &str) -> Option<String> {
+    let cmd = crate::command_line();
+    let lower_prefix = prefix.to_ascii_lowercase();
+    for tok in cmd.split_whitespace() {
+        let clean = tok.trim_matches('"');
+        if clean.len() > lower_prefix.len() && clean[..lower_prefix.len()].eq_ignore_ascii_case(&lower_prefix) {
+            let v = clean[lower_prefix.len()..].trim();
+            if !v.is_empty() {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn auto_join_url() -> Option<String> {
+    let addr = switch_value("-arkjoin=")?;
+    if let Some(pw) = switch_value("-arkpw=") {
+        if addr.contains('?') {
+            Some(format!("{addr}?Password={pw}"))
+        } else {
+            Some(format!("{addr}?Password={pw}"))
+        }
+    } else {
+        Some(addr)
+    }
+}
 
 pub fn requested() -> bool {
-    crate::has_switch("-arkbench")
+    crate::has_switch("-arkbench") || auto_join_url().is_some()
 }
 
 /// Points every entry equal to `original` in the engine's tables at `replacement`.
@@ -371,11 +401,19 @@ pub fn install() {
         crate::log("bench: not inside ShooterGame.exe or ShooterGameServer.exe");
         return;
     };
+    let auto_join = !crate::has_switch("-arkbench") && !crate::has_switch("-arkbenchwatch");
     let path = crate::exe_dir().join("ark-bench.txt");
     // `-arkbenchwatch`: no script, only the watching (what the game shows, freezes and
     // where they went, reported failures), for the server a `-Join` client plays on;
     // the script next to the exe is the client's.
-    let steps = if crate::has_switch("-arkbenchwatch") {
+    // `-arkjoin=<host:port> [-arkpw=<pw>]`: one-shot auto-join from the main menu,
+    // no sampler, no result file, never quits the game.
+    let steps = if auto_join {
+        match auto_join_url() {
+            Some(url) => Ok(vec![Step::Join(url)]),
+            None => return,
+        }
+    } else if crate::has_switch("-arkbenchwatch") {
         Ok(Vec::new())
     } else {
         std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| bench_script::parse(&t))
@@ -457,8 +495,13 @@ pub fn install() {
             })
             .ok();
     }
-    crate::log(&format!("bench: {:?}, {} steps from {}, engine tick hooked", exe, steps.len(), path.display()));
+    if auto_join {
+        crate::log("autojoin: armed (-arkjoin), engine tick hooked");
+    } else {
+        crate::log(&format!("bench: {:?}, {} steps from {}, engine tick hooked", exe, steps.len(), path.display()));
+    }
     *RUN.lock().unwrap() = Some(Run {
+        auto_join,
         steps,
         next: 0,
         since: Instant::now(),
@@ -482,9 +525,20 @@ pub fn install() {
 
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     let e = ENGINE.get().expect("hooked only after ENGINE is set");
-    if let Ok(mut run) = RUN.try_lock() {
-        if let Some(r) = run.as_mut() {
-            step(e, r);
+    if !AUTOJOIN_DONE.load(Relaxed) {
+        if let Ok(mut run) = RUN.try_lock() {
+            let mut finish_autojoin = false;
+            if let Some(r) = run.as_mut() {
+                step(e, r);
+                if r.auto_join && r.next >= r.steps.len() {
+                    finish_autojoin = true;
+                }
+            }
+            if finish_autojoin {
+                *run = None;
+                AUTOJOIN_DONE.store(true, Relaxed);
+                crate::log("autojoin: finished; releasing tick hook");
+            }
         }
     }
     let t = Instant::now();
@@ -1023,11 +1077,13 @@ fn timed(s: &Step) -> bool {
 
 /// Runs every step that is due this tick; stops at the first that has to wait.
 fn step(e: &Engine, r: &mut Run) {
-    if r.sampler.is_none() {
+    if !r.auto_join && r.sampler.is_none() {
         r.sampler = start_sampler();
     }
     r.ticks += 1;
-    frozen_check(r);
+    if !r.auto_join {
+        frozen_check(r);
+    }
     let now = observe(e, r.shown.as_ref());
     match (&mut r.load, now.loading) {
         (None, true) => {
@@ -1068,6 +1124,10 @@ fn step(e: &Engine, r: &mut Run) {
                 r.join_failures += 1;
                 r.join_sent = None;
                 crate::log(&format!("bench: join attempt {} failed; trying again", r.join_failures));
+            } else if r.auto_join {
+                crate::log(&format!("autojoin: stopped after server reported {why}; staying in menu"));
+                r.next = r.steps.len();
+                return;
             } else {
                 let at = redact(&format!("{:?}", r.steps[r.next]));
                 fail(e, r, &format!("the game reports {why} (at step {}: {at})", r.next + 1));

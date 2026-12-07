@@ -1390,6 +1390,7 @@ async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
     };
     let sha = util::hex(&util::sha256(&dll_bytes));
     let host = &c.public_host;
+    let game_port = c.game.port;
     let query_port = c.game.query_port;
     let pw = &c.game.server_password;
     let name = &c.game.session_name;
@@ -1397,6 +1398,11 @@ async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
         format!("steam://connect/{host}:{query_port}")
     } else {
         format!("steam://connect/{host}:{query_port}/{pw}")
+    };
+    let shortcut_args = if pw.is_empty() {
+        format!("-NoBattlEye -nosplash -arkjoin={host}:{game_port}")
+    } else {
+        format!("-NoBattlEye -nosplash -arkjoin={host}:{game_port} -arkpw={pw}")
     };
 
     let install_bat = format!(
@@ -1411,7 +1417,8 @@ echo.\r\n\
 echo What this does:\r\n\
 echo  1. Finds your Steam ARK folder automatically.\r\n\
 echo  2. Copies d3d11.dll next to ShooterGame.exe (no game files overwritten).\r\n\
-echo  3. Creates a Desktop shortcut to launch ARK without BattlEye.\r\n\
+echo  3. Creates a 1-click Desktop shortcut that launches ARK fast (No BattlEye)\r\n\
+echo     and connects straight into {name} automatically.\r\n\
 echo  * Uninstall anytime by double-clicking Uninstall-ARK-Speedup.bat.\r\n\
 echo.\r\n\
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
@@ -1428,15 +1435,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
   \"Copy-Item -Force $src (Join-Path $bin 'd3d11.dll');\" ^\r\n\
   \"$ws = New-Object -ComObject WScript.Shell; $desk = [Environment]::GetFolderPath('Desktop');\" ^\r\n\
   \"$sc = $ws.CreateShortcut((Join-Path $desk 'Play ARK (Fast - {name}).lnk'));\" ^\r\n\
-  \"$sc.TargetPath = (Join-Path $bin 'ShooterGame.exe'); $sc.WorkingDirectory = $bin; $sc.Arguments = '-NoBattlEye'; $sc.Save();\" ^\r\n\
+  \"$sc.TargetPath = (Join-Path $bin 'ShooterGame.exe'); $sc.WorkingDirectory = $bin; $sc.Arguments = '{shortcut_args}'; $sc.Save();\" ^\r\n\
   \"Write-Host ('Installed cleanly into: ' + $bin) -ForegroundColor Green;\" ^\r\n\
   \"Write-Host 'Created Desktop shortcut: Play ARK (Fast - {name})' -ForegroundColor Green\"\r\n\
 if errorlevel 1 ( pause & exit /b 1 )\r\n\
 echo.\r\n\
-echo Ready! Next steps:\r\n\
-echo  - Launch ARK using the Desktop shortcut (or Steam 'No BattlEye' option).\r\n\
-echo  - Or connect directly: {steam_connect}\r\n\
-echo  - Join password: {pw}\r\n\
+echo Ready! Double-click 'Play ARK (Fast - {name})' on your Desktop.\r\n\
+echo It launches ARK patched (No BattlEye) and joins {host}:{game_port} automatically.\r\n\
+echo (Keep Steam open in the background; do not also click steam://connect while it is running.)\r\n\
 echo.\r\n\
 pause\r\n"
     );
