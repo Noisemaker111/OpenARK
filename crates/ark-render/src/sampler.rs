@@ -51,6 +51,19 @@ impl Counts {
             calls: diff(&self.calls, &earlier.calls),
         }
     }
+
+    pub fn add_assign(&mut self, other: &Counts) {
+        self.samples += other.samples;
+        for (&k, &v) in &other.inclusive {
+            *self.inclusive.entry(k).or_insert(0) += v;
+        }
+        for (&k, &v) in &other.exclusive {
+            *self.exclusive.entry(k).or_insert(0) += v;
+        }
+        for (&k, &v) in &other.calls {
+            *self.calls.entry(k).or_insert(0) += v;
+        }
+    }
 }
 
 pub struct Sampler {

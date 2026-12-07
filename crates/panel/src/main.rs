@@ -1387,7 +1387,15 @@ async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
     let Ok(dll_bytes) = std::fs::read(c.client_dll()) else {
         return err(StatusCode::NOT_FOUND, "client patch DLL is not uploaded yet");
     };
-    let zip = pack::build_client_pack_zip(&c, &dll_bytes);
+    let host_hdr = h
+        .get("x-forwarded-host")
+        .or_else(|| h.get(header::HOST))
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.starts_with("127.") && !s.starts_with("localhost"))
+        .unwrap_or("gameservers.noisemakerjon.com");
+    let origin = format!("https://{host_hdr}");
+    let zip = pack::build_client_pack_zip(&c, &dll_bytes, &origin);
     (
         [
             (header::CONTENT_TYPE, "application/zip"),
@@ -1397,6 +1405,98 @@ async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
         zip,
     )
         .into_response()
+}
+
+fn client_reports_dir(c: &Config) -> PathBuf {
+    c.ark_dir.join("client-reports")
+}
+
+fn store_client_report(dir: &std::path::Path, body: &[u8]) -> Result<String, (StatusCode, &'static str)> {
+    if body.len() > 256 * 1024 {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "report exceeds 256 KB limit"));
+    }
+    let mut v: Value = serde_json::from_slice(body).map_err(|_| (StatusCode::BAD_REQUEST, "invalid JSON report"))?;
+    let Some(obj) = v.as_object_mut() else {
+        return Err((StatusCode::BAD_REQUEST, "report must be a JSON object"));
+    };
+    let sid = obj
+        .get("session_id")
+        .and_then(|s| s.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if sid.len() < 4 || sid.len() > 40 || !sid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err((StatusCode::BAD_REQUEST, "invalid session_id"));
+    }
+    obj.insert("received_at".into(), Value::String(stamp()));
+    std::fs::create_dir_all(dir).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "could not create report dir"))?;
+    let dst = dir.join(format!("{sid}.json"));
+    let tmp = dir.join(format!("{sid}.json.tmp"));
+    let bytes = serde_json::to_vec(&v).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "serialize failed"))?;
+    std::fs::write(&tmp, bytes).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "write failed"))?;
+    let _ = std::fs::rename(&tmp, &dst);
+
+    // Keep at most 100 reports so disk stays tiny.
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        let mut files: Vec<(SystemTime, PathBuf)> = rd
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if p.extension().and_then(|s| s.to_str()) != Some("json") {
+                    return None;
+                }
+                let mt = e.metadata().ok()?.modified().ok()?;
+                Some((mt, p))
+            })
+            .collect();
+        if files.len() > 100 {
+            files.sort_by_key(|(mt, _)| *mt);
+            for (_, old) in files.iter().take(files.len() - 100) {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+    }
+    Ok(sid)
+}
+
+fn load_recent_client_reports(dir: &std::path::Path, limit: usize) -> Vec<Value> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(SystemTime, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if p.extension().and_then(|s| s.to_str()) != Some("json") {
+                return None;
+            }
+            let mt = e.metadata().ok()?.modified().ok()?;
+            Some((mt, p))
+        })
+        .collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files
+        .into_iter()
+        .take(limit)
+        .filter_map(|(_, p)| std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()))
+        .collect()
+}
+
+async fn upload_client_report(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) -> Response {
+    let c = app.cfg();
+    let expected = pack::telemetry_token(&c);
+    let got = h
+        .get("x-ark-report-token")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .unwrap_or("");
+    if got != expected {
+        return err(StatusCode::UNAUTHORIZED, "invalid report token");
+    }
+    match store_client_report(&client_reports_dir(&c), &body) {
+        Ok(sid) => Json(json!({ "ok": true, "session_id": sid })).into_response(),
+        Err((code, msg)) => err(code, msg),
+    }
 }
 
 async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
@@ -1490,6 +1590,7 @@ async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
             maps.push(v);
         }
     }
+    let client_reports = load_recent_client_reports(&client_reports_dir(&c), 20);
     Json(json!({
         "host": {
             "loadavg": loadavg,
@@ -1499,6 +1600,7 @@ async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
             "disk_free_gb": disk_free_gb,
         },
         "maps": maps,
+        "client_reports": client_reports,
     }))
     .into_response()
 }
@@ -2285,6 +2387,7 @@ async fn main() {
                 .route("/api/client/info", get(client_info))
                 .route("/api/client/dll", get(client_dll))
                 .route("/api/client/pack.zip", get(client_pack_zip))
+                .route("/api/client-report", post(upload_client_report))
                 .route("/api/backups", get(backups))
                 .route("/api/backups/{name}/{what}", post(backup_action))
                 .route("/api/logs", get(logs))
@@ -2344,6 +2447,24 @@ mod tests {
         assert_eq!(role_for_email(&cfg, "owner@example.com"), Some(Role::Friend));
         cfg.friend_emails.retain(|e| e != "friend@example.com");
         assert_eq!(role_for_email(&cfg, "friend@example.com"), None);
+    }
+
+    #[test]
+    fn store_client_report_validates_session_id_and_roundtrips() {
+        let dir = std::env::temp_dir().join(format!("ark-panel-reports-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(store_client_report(&dir, br#"{"session_id":"../evil"}"#).is_err());
+        assert!(store_client_report(&dir, br#"{"session_id":"abc"}"#).is_err());
+        let ok = store_client_report(
+            &dir,
+            br#"{"session_id":"67540001-deadbeef","machine":"JON-PC","gpu":"RTX 3070","exit_reason":"clean"}"#,
+        );
+        assert_eq!(ok.as_deref(), Ok("67540001-deadbeef"));
+        let loaded = load_recent_client_reports(&dir, 5);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0]["machine"], "JON-PC");
+        assert!(loaded[0]["received_at"].as_str().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

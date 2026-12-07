@@ -4,8 +4,21 @@
 use crate::config::{self, Config};
 use crate::util;
 
-pub fn build_client_pack_zip(c: &Config, dll_bytes: &[u8]) -> Vec<u8> {
+/// Stable per-cluster token authorizing automatic client performance report uploads.
+pub fn telemetry_token(c: &Config) -> String {
+    let seed = format!("ark-telemetry:{}:{}", c.cluster_id, c.game.admin_password);
+    util::hex(&util::sha256(seed.as_bytes()))[..32].to_string()
+}
+
+pub fn build_client_pack_zip(c: &Config, dll_bytes: &[u8], panel_origin: &str) -> Vec<u8> {
     let sha = util::hex(&util::sha256(dll_bytes));
+    let token = telemetry_token(c);
+    let telemetry_cfg = format!(
+        "# Auto-sends anonymous frame/function performance metrics on close (zero passwords).\r\n\
+         url={}/api/client-report\r\n\
+         token={token}\r\n",
+        panel_origin.trim_end_matches('/'),
+    );
     let host = &c.public_host;
     let maps = c.cluster_maps();
     let primary_index = maps
@@ -71,7 +84,7 @@ echo  * Press F1 anytime in-game or on menus to open the console.\r\n\
 echo  * Uninstall anytime by double-clicking Uninstall-ARK-Speedup.bat.\r\n\
 echo.\r\n\
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
-  \"$src = Join-Path '%~dp0' 'd3d11.dll'; $hdl = Join-Path '%~dp0' 'arkjoin-handler.ps1';\" ^\r\n\
+  \"$src = Join-Path '%~dp0' 'd3d11.dll'; $hdl = Join-Path '%~dp0' 'arkjoin-handler.ps1'; $tel = Join-Path '%~dp0' 'ark-telemetry.txt';\" ^\r\n\
   \"if (-not (Test-Path $src)) {{ Write-Host 'ERROR: Extract the entire ZIP folder first!' -ForegroundColor Red; exit 1 }};\" ^\r\n\
   \"$roots = @('C:\\Program Files (x86)\\Steam','C:\\Program Files\\Steam');\" ^\r\n\
   \"try {{ $r = (Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -EA SilentlyContinue).SteamPath; if ($r) {{ $roots += ($r -replace '/','\\') }} }} catch {{}};\" ^\r\n\
@@ -82,6 +95,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
   \"if (-not $bin) {{ $bin = Read-Host 'Could not auto-find ARK. Paste your ...\\ARK\\ShooterGame\\Binaries\\Win64 path' }};\" ^\r\n\
   \"if (-not (Test-Path (Join-Path $bin 'ShooterGame.exe'))) {{ Write-Host 'ERROR: ShooterGame.exe not found in that folder.' -ForegroundColor Red; exit 1 }};\" ^\r\n\
   \"Copy-Item -Force $src (Join-Path $bin 'd3d11.dll');\" ^\r\n\
+  \"if (Test-Path $tel) {{ Copy-Item -Force $tel (Join-Path $bin 'ark-telemetry.txt') }};\" ^\r\n\
   \"if (Test-Path $hdl) {{ Copy-Item -Force $hdl (Join-Path $bin 'arkjoin-handler.ps1');\" ^\r\n\
   \"  $reg = 'HKCU:\\Software\\Classes\\arkjoin'; New-Item -Path ($reg + '\\shell\\open\\command') -Force | Out-Null;\" ^\r\n\
   \"  Set-ItemProperty -Path $reg -Name '(default)' -Value 'URL:ARK Fast Join'; Set-ItemProperty -Path $reg -Name 'URL Protocol' -Value '';\" ^\r\n\
@@ -107,7 +121,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^\r\n\
   \"$libs = @($roots);\" ^\r\n\
   \"foreach ($r in $roots) {{ $vdf = Join-Path $r 'steamapps\\libraryfolders.vdf'; if (Test-Path $vdf) {{ [regex]::Matches((Get-Content $vdf -Raw), '\\\"path\\\"\\s+\\\"([^\\\"]+)\\\"') | ForEach-Object {{ $libs += ($_.Groups[1].Value -replace '\\\\\\\\','\\') }} }} }};\" ^\r\n\
   \"'C','D','E','F','G','H' | ForEach-Object {{ $libs += $_ + ':\\SteamLibrary'; $libs += $_ + ':\\Steam' }};\" ^\r\n\
-  \"$removed = 0; foreach ($l in ($libs | Select-Object -Unique)) {{ $b = Join-Path $l 'steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64'; foreach ($f in @('d3d11.dll','arkjoin-handler.ps1','ark-join-now.txt')) {{ $p = Join-Path $b $f; if (Test-Path $p) {{ Remove-Item -Force $p; if ($f -eq 'd3d11.dll') {{ Write-Host ('Removed: ' + $p) -ForegroundColor Green; $removed++ }} }} }} }};\" ^\r\n\
+  \"$removed = 0; foreach ($l in ($libs | Select-Object -Unique)) {{ $b = Join-Path $l 'steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64'; foreach ($f in @('d3d11.dll','arkjoin-handler.ps1','ark-join-now.txt','ark-telemetry.txt','ark-session-report.txt','ark-session-report.json')) {{ $p = Join-Path $b $f; if (Test-Path $p) {{ Remove-Item -Force $p; if ($f -eq 'd3d11.dll') {{ Write-Host ('Removed: ' + $p) -ForegroundColor Green; $removed++ }} }} }} }};\" ^\r\n\
   \"Remove-Item -Recurse -Force -ErrorAction SilentlyContinue 'HKCU:\\Software\\Classes\\arkjoin';\" ^\r\n\
   \"$lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Play ARK (Fast - {name}).lnk'; if (Test-Path $lnk) {{ Remove-Item -Force $lnk }};\" ^\r\n\
   \"if ($removed -eq 0) {{ Write-Host 'No d3d11.dll found (already uninstalled).' -ForegroundColor Yellow }}\"\r\n\
@@ -133,12 +147,14 @@ WHAT IT DOES:\r\n\
 - Replaces slow UE4 memory allocator, tick scheduler, and frustum/occlusion culling.\r\n\
 - Fixes ARK's long map-load freeze on first join.\r\n\
 - Zero game files are modified. Delete d3d11.dll (or run Uninstall-ARK-Speedup.bat) to revert.\r\n\
+- On close, writes ark-session-report.txt and sends anonymous FPS/function timings to the cluster panel.\r\n\
 - For private/unofficial No-BattlEye servers only (our server has BattlEye off).\r\n"
     );
 
     util::zip_store(&[
         ("d3d11.dll", dll_bytes),
         ("arkjoin-handler.ps1", arkjoin_handler_ps1.as_bytes()),
+        ("ark-telemetry.txt", telemetry_cfg.as_bytes()),
         ("Install-ARK-Speedup.bat", install_bat.as_bytes()),
         ("Uninstall-ARK-Speedup.bat", uninstall_bat.as_bytes()),
         ("README.txt", readme.as_bytes()),
@@ -154,9 +170,11 @@ mod tests {
         let mut cfg = crate::config::tests::sample_config();
         cfg.public_host = "play.ark.noisemakerjon.com".into();
         cfg.game.server_password = "pw123".into();
-        let zip = build_client_pack_zip(&cfg, b"FAKE-DLL");
+        let zip = build_client_pack_zip(&cfg, b"FAKE-DLL", "https://gameservers.noisemakerjon.com");
         let text = String::from_utf8_lossy(&zip);
         assert!(text.contains("d3d11.dll"));
+        assert!(text.contains("ark-telemetry.txt"));
+        assert!(text.contains("https://gameservers.noisemakerjon.com/api/client-report"));
         assert!(text.contains("Install-ARK-Speedup.bat"));
         assert!(text.contains("-arkjoin=play.ark.noisemakerjon.com:7777 -arkqport=27015 -arkpw=pw123"));
         assert!(text.contains("Uninstall-ARK-Speedup.bat"));
@@ -169,7 +187,7 @@ mod tests {
         cfg.maps = vec!["Ragnarok".into()];
         let (want_game, want_query, _) = config::ports(&cfg.game, cfg.cluster_maps()[0].index);
         assert_ne!(want_game, cfg.game.port);
-        let zip = build_client_pack_zip(&cfg, b"FAKE-DLL");
+        let zip = build_client_pack_zip(&cfg, b"FAKE-DLL", "https://gameservers.noisemakerjon.com");
         let text = String::from_utf8_lossy(&zip);
         assert!(text.contains(&format!("-arkjoin=play.ark.noisemakerjon.com:{want_game} -arkqport={want_query}")));
         assert!(text.contains(&format!("steam://connect/play.ark.noisemakerjon.com:{want_query}")));
