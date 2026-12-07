@@ -502,16 +502,6 @@ fn pid_alive(path: &Path) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
-fn map_save_path(c: &Config, map: &str) -> Option<PathBuf> {
-    let fname = format!("{map}.ark");
-    let candidates = [c.saved_dir().join("SavedArks").join(&fname), c.saved_dir().join(map).join(&fname)];
-    candidates
-        .into_iter()
-        .filter_map(|p| std::fs::metadata(&p).and_then(|m| m.modified()).ok().map(|t| (t, p)))
-        .max_by_key(|(t, _)| *t)
-        .map(|(_, p)| p)
-}
-
 async fn has_players_online(c: &Config, map: &str) -> bool {
     rcon_with_timeout(c, map, "ListPlayers", Duration::from_secs(5))
         .await
@@ -564,7 +554,7 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
 
     // Split-save warm-up: pre-load ~95% wild dinos in the background so switch-over loads
     // only the fresh ~1 MB player/tame/structure delta in <1 s with zero lost progress.
-    let save_file = map_save_path(c, map);
+    let save_file = c.map_save_file(map);
     let warm_path = hdir.join("warm.ark");
     let delta_path = hdir.join("delta.ark");
     let mut split_mode = false;
@@ -660,7 +650,7 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
 
     // In split-save mode, build the fresh delta.ark while the old server is still live.
     if split_mode {
-        let src = map_save_path(c, map).ok_or_else(|| format!("{map}: save file vanished after SaveWorld"))?;
+        let src = c.map_save_file(map).ok_or_else(|| format!("{map}: save file vanished after SaveWorld"))?;
         let delta_c = delta_path.clone();
         let t_sp = Instant::now();
         let st = tokio::task::spawn_blocking(move || arksplit::split_save(&src, None, Some(&delta_c)))

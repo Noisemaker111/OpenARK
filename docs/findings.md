@@ -100,6 +100,17 @@ about 16% is `memmove` (much of it `TMemoryWriter` growing its buffer); 1.3% `ma
 (The Island's diagnostics: 1.08-1.15 s ticks at each save). Trimming copies saves at most
 ~0.2 s; removing the freeze means serialising off the game thread.
 
+**A fork-based save costs the game thread ~35 ms per GB of the map's memory.** Measured
+2026-12-07 on a testmap of The Island's live save with 30 fake players (arkfix
+`save.rs`): stock autosaves 0.98-1.25 s; forked ones 140-230 ms, all of it `fork()`
+copying page tables (`copy_present_pte`, bpftrace: 140 of 141 ms in `copy_page_range`
+for 4.3 GB). Pushing half the memory into zswap first changed nothing (swap entries cost
+the same per page). jemalloc `thp:always` got only 190 MB of 4.4 GB into huge pages
+(`dirty_decay_ms:0` purges split them), so it doesn't shrink the copy. The child writes
+the file 1.5-2 s later. The background save and a stock save two seconds after it hold
+the same objects in all 708 classes; the map restarted from the background save with all
+tames, players, items and structures and the same 27,644 wild dinos.
+
 **Admin commands run through RCON with a cheat manager.** `RCONClientConnection` holds a
 `UShooterCheatManager` and calls its `ProcessConsoleExec` (vtable +0x1F8), so every admin
 command works over RCON; the benchmark uses that path on the server.

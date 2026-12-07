@@ -649,16 +649,10 @@ pub enum SaveOutcome {
 }
 
 fn save_file_stamp(c: &Config, map: &str) -> Option<(PathBuf, (u64, u32), u64)> {
-    let fname = format!("{map}.ark");
-    let candidates = [c.saved_dir().join(map).join(&fname), c.saved_dir().join("SavedArks").join(&fname)];
-    candidates
-        .into_iter()
-        .filter_map(|p| {
-            let meta = std::fs::metadata(&p).ok()?;
-            let dur = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-            Some((p, (dur.as_secs(), dur.subsec_nanos()), meta.len()))
-        })
-        .max_by_key(|(_, mt, _)| *mt)
+    let p = c.map_save_file(map)?;
+    let meta = std::fs::metadata(&p).ok()?;
+    let dur = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some((p, (dur.as_secs(), dur.subsec_nanos()), meta.len()))
 }
 
 pub fn list_players_sync(c: &Config, map: &str) -> Result<Vec<(String, String)>, String> {

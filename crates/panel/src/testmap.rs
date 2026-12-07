@@ -383,15 +383,12 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
         // When `--from-save <Map>` is set, copy that production map's save and config files
         // into the isolated `TestMap_<name>` save folder (read-only copy; prod save untouched).
         if let Some(ref src_map) = source_save_map {
-            let src_save_dir = c.saved_dir().join(src_map);
             let dst_save_dir = c.saved_dir().join(&save_dir_name);
             std::fs::create_dir_all(&dst_save_dir).map_err(|e| format!("mkdir {}: {e}", dst_save_dir.display()))?;
-            let main_ark = src_save_dir.join(format!("{src_map}.ark"));
-            if !main_ark.exists() {
-                return Err(format!("production save {} not found; cannot create staging copy", main_ark.display()));
-            }
-            let copied = copy_save_folder(&src_save_dir, &dst_save_dir, src_map)?;
-            println!("[testmap] copied {copied} save file(s) from {src_map} -> {save_dir_name}");
+            let main_ark = c.map_save_file(src_map).ok_or_else(|| format!("no save of {src_map} found; cannot create staging copy"))?;
+            let src_save_dir = main_ark.parent().ok_or("save has no folder")?;
+            let copied = copy_save_folder(src_save_dir, &c.saved_dir().join(src_map), &dst_save_dir, src_map)?;
+            println!("[testmap] copied {copied} save file(s) from {} -> {save_dir_name}", main_ark.display());
             // Mirror current live-settings.kv and fast-spawns.mode from the source map if present.
             let src_kv = c.live_settings_file(src_map);
             if src_kv.exists() {
@@ -696,7 +693,9 @@ fn status_one(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-fn copy_save_folder(src_dir: &Path, dst_dir: &Path, map_name: &str) -> Result<usize, String> {
+/// Copies a map's live save with the profiles and tribes beside it from `src_dir`, and its
+/// ini files from `cfg_dir` (the map's own folder under `Saved/`).
+fn copy_save_folder(src_dir: &Path, cfg_dir: &Path, dst_dir: &Path, map_name: &str) -> Result<usize, String> {
     let mut copied = 0usize;
     let main_ark = format!("{map_name}.ark");
     for entry in std::fs::read_dir(src_dir).map_err(|e| format!("readdir {}: {e}", src_dir.display()))? {
@@ -715,7 +714,7 @@ fn copy_save_folder(src_dir: &Path, dst_dir: &Path, map_name: &str) -> Result<us
             }
         }
     }
-    let src_cfg = src_dir.join("Config/LinuxServer");
+    let src_cfg = cfg_dir.join("Config/LinuxServer");
     if src_cfg.is_dir() {
         let dst_cfg = dst_dir.join("Config/LinuxServer");
         std::fs::create_dir_all(&dst_cfg).map_err(|e| format!("mkdir {}: {e}", dst_cfg.display()))?;

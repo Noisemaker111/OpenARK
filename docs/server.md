@@ -20,7 +20,13 @@ and memory it does today, for the same world, with nothing players can notice.
   every player; anything that opts out of stasis costs every tick.
 - **Replication:** already parallel per connected player (`ServerReplicateActorsParallel`).
 - **Saves:** `SaveWorld` serialises the whole world on the game thread: 1.16 s on The
-  Island (docs/findings.md). Profile any game-thread freeze on a testmap with
+  Island (docs/findings.md). arkfix now serialises autosaves in a forked copy of the
+  server (`crates/arkfix/src/save.rs`): the game thread pays only for `fork()` (140-230 ms
+  on The Island, ~35 ms per GB of the map's memory, swapped or not). Admin/RCON saves and
+  the save on shutdown stay as they were, because callers wait for those files. Each
+  background save writes `<map>/background-save.json`; a child that dies or blocks is
+  replaced by a stock save on the next tick. `ark save-census a.ark b.ark` compares two
+  saves class by class. Profile any game-thread freeze on a testmap with
   `touch <state>/sampler.start` (optionally holding a function name to keep only samples
   under it), do the thing, `touch <state>/sampler.stop`, read `<state>/sampler.txt`.
 - **Memory:** every structure and creature is a full actor with components;
@@ -174,7 +180,11 @@ so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/ga
 `crates/livemods/src/gate.rs`).
 
 1. `ark testmap up stage-theisland --from-save TheIsland --wait` copies the map's save,
-   mods and settings into an isolated testmap. `bun tools/vps.ts stage <kind> <artifact>
+   mods and settings into an isolated testmap. The live save is `Saved/SavedArks/<Map>.ark`
+   (the cluster's `-AltSaveDirectoryName` moves only ini files); before 2026-12-07 this
+   copied the stale `Saved/<Map>/<Map>.ark` (The Island's had no tames or buildings), so
+   earlier staging passes ran on a near-empty world. `Config::map_save_file` is the one
+   place that finds a map's save. `bun tools/vps.ts stage <kind> <artifact>
    --map TheIsland` does that and connects the headless client from the PC.
 2. `ark stage <livemods|arkfix|mod|spawns> <artifact> --map TheIsland` applies it to that
    copy, requires a connected player, soaks, checks the log for fatal errors and the

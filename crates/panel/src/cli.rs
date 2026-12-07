@@ -31,6 +31,9 @@ ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <list>|all] [--canar
 ark rollback web | <map>     roll back the website or restore a map to its last known-good state
 ark gate [status | log [N] | unblock <sha256> | reset-breaker <map>]
                              inspect staging passes, blocked hashes, and live-map change audit log
+ark save-census <a.ark> [<b.ark>]
+                             what a world save holds (creatures, tames, items, structures); with
+                             two saves, every class whose count differs
 ark backup                   back up every world now
 ark backups                  list backups
 ark update                   update the server files (running maps restart)
@@ -135,6 +138,36 @@ fn status(p: &Panel) -> Result<(), String> {
     Ok(())
 }
 
+fn save_census(files: &[&str]) -> Result<(), String> {
+    let cs = files.iter().map(|f| crate::arksplit::census(Path::new(f))).collect::<Result<Vec<_>, _>>()?;
+    let row = |label: &str, f: &dyn Fn(&crate::arksplit::Census) -> usize| {
+        let vals: Vec<String> = cs.iter().map(|c| format!("{:>9}", f(c))).collect();
+        println!("{label:<16}{}", vals.join(" "));
+    };
+    println!("{:<16}{}", "", files.iter().map(|f| format!("{:>9}", Path::new(f).file_name().and_then(|n| n.to_str()).unwrap_or(f).chars().take(9).collect::<String>())).collect::<Vec<_>>().join(" "));
+    row("objects", &|c| c.objects);
+    row("wild creatures", &|c| c.wild_creatures);
+    row("tamed creatures", &|c| c.tamed_creatures);
+    row("player pawns", &|c| c.player_pawns);
+    row("items", &|c| c.items);
+    row("owned other", &|c| c.owned_other);
+    if let [a, b] = &cs[..] {
+        let classes: std::collections::BTreeSet<&String> = a.by_class.keys().chain(b.by_class.keys()).collect();
+        let diffs: Vec<_> = classes
+            .into_iter()
+            .filter_map(|k| {
+                let (x, y) = (a.by_class.get(k).copied().unwrap_or(0), b.by_class.get(k).copied().unwrap_or(0));
+                (x != y).then_some((k, x, y))
+            })
+            .collect();
+        println!("{} of {} classes differ in count", diffs.len(), a.by_class.len().max(b.by_class.len()));
+        for (k, x, y) in diffs {
+            println!("  {k:<60} {x:>7} {y:>7}");
+        }
+    }
+    Ok(())
+}
+
 pub fn run(args: &[String], config: &Path) -> Result<(), String> {
     let c = crate::config::Config::load(config)?;
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -146,6 +179,7 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
         ["promote", ref rest @ ..] => return crate::gate::cmd_promote(&c, rest),
         ["rollback", ref rest @ ..] => return crate::gate::cmd_rollback(&c, rest),
         ["gate", ref rest @ ..] => return crate::gate::cmd_gate(&c, rest),
+        ["save-census", ref files @ ..] if (1..=2).contains(&files.len()) => return save_census(files),
         ["help"] | ["--help"] | ["-h"] => {
             println!("{HELP}");
             return Ok(());
