@@ -190,7 +190,9 @@ so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/ga
    copied the stale `Saved/<Map>/<Map>.ark` (The Island's had no tames or buildings), so
    earlier staging passes ran on a near-empty world. `Config::map_save_file` is the one
    place that finds a map's save. `bun tools/vps.ts stage <kind> <artifact>
-   --map TheIsland` does that and connects the headless client from the PC.
+   --map TheIsland` does that and keeps a headless client in it: the VPS's own
+   (docs/benchmark.md, "Off the PC"), or the PC's with `--pc-client`. Each testmap
+   loads its own copies of liblivemods.so and libarkfix.so, so a stage changes only it.
 2. `ark stage <livemods|arkfix|mod|spawns> <artifact> --map TheIsland` applies it to that
    copy, requires a connected player, soaks, checks the log for fatal errors and the
    process for a restart, then records a pass in `/srv/ark/gate/passes/` keyed by the

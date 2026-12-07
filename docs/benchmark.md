@@ -107,8 +107,8 @@ from `/srv/ark/winclient/game` (`ARK_DIR`). `client` builds the DLL, puts
 `tools/bench/winclient.sh` and the script on the VPS, starts testmap `offpc` (The Island,
 no mods) unless `--testmap` names a running one, and runs `winclient.sh run`: the
 Windows client under Wine (`/srv/ark/winclient/prefix`, Wine's null display and sound
-drivers, so no X server) in a `systemd-run --user` job with 8 GB of RAM and no swap, so
-a runaway client is killed instead of pushing the live maps into swap. One client runs
+drivers, so no X server) in a `systemd-run --user` job with 5 GB of RAM and no swap (it
+uses 2.3–3 GB in a world), so a runaway client is killed instead of pushing the live maps into swap. One client runs
 at a time. The script is joined to the testmap (`join` and `cmd EnableCheats` are put
 before it), the steps print as they happen, and the results come back to
 `target/bench/<time>-<script>/offpc/`. A run that goes 90 s without an event is a hang.
@@ -120,13 +120,21 @@ What makes it work without a second copy of the game:
   shader caches, copied once from the PC by `bun tools/vps.ts client-sync` (470 MB).
 - `-arkoffpc` (see `src/headless.rs`) makes the client live with those files: no
   seek-free loading (`GAllowSeekFreeLoading`; else it quits on the client-only
-  `SeekFreeContent` packages), no static-mesh drawing or mesh GPU buffers, no streamed
-  sounds, no Workshop subscription walk.
+  `SeekFreeContent` packages), no scene components, mesh GPU buffers, scene captures or
+  canvas tiles, no streamed sounds, no Workshop subscription walk. `-arknosample` turns
+  off the 1 ms sampler, which doubles a load under Wine.
 - Steam is the Goldberg emulator (`steam_api64.dll` in the client's folder only), so
-  Jon's Steam login is never used. A testmap only lets that client in when made with
-  `ark testmap up <name> --offpc-client` (`-UseOldAuthenticaionTiming`).
+  Jon's Steam login is never used. Its mods are the server's Workshop downloads, listed as
+  subscribed in `steam_settings/mods/<id>`; the game installs them into the client's own
+  `Content/Mods` (all 4 in 6 s). Steam rejects the emulator's ticket, so a testmap only
+  keeps that client when made with `ark testmap up <name> --offpc-client`: arkfix then
+  empties the failed-ticket list before `AShooterGameSession::Tick` closes those
+  connections (`ARKFIX_OFFPC_CLIENT`, never on a live map).
+- `bun tools/vps.ts stage` uses this client by default and `--pc-client` the PC's; either
+  joins again whenever it is dropped, since an arkfix stage restarts the server.
 
-Its timings are Wine's on a shared 12-core VPS, not the PC's: use it to prove behaviour
+Its timings are Wine's on a shared 12-core VPS, not the PC's (a modded The Island takes
+6 minutes to load, against 64 s for the server): use it to prove behaviour
 (joins, hits, rejoin, staging), and the PC's `run.ts` for speed numbers.
 
 ## Scripts
