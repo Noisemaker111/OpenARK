@@ -7,16 +7,17 @@
 use std::ffi::c_void;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use windows_sys::Win32::Foundation::HMODULE;
-use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
 
 mod bench;
 mod call_sites;
 mod bench_script;
 pub mod chunkmerge;
 mod cpufix;
+mod d3d11_proxy;
 mod diag;
 #[allow(dead_code, non_snake_case)]
 mod game {
@@ -41,18 +42,11 @@ pub(crate) mod ue;
 pub mod visfix;
 mod vulkan;
 
-fn system_d3d11() -> HMODULE {
-    static H: OnceLock<usize> = OnceLock::new();
-    *H.get_or_init(|| {
-        let path: Vec<u16> = "C:\\Windows\\System32\\d3d11.dll\0".encode_utf16().collect();
-        unsafe { LoadLibraryW(path.as_ptr()) as usize }
-    }) as HMODULE
-}
-
-fn real<T: Copy>(name: &str) -> T {
-    let c = std::ffi::CString::new(name).unwrap();
-    let p = unsafe { GetProcAddress(system_d3d11(), c.as_ptr() as *const u8) }.expect(name);
-    unsafe { std::mem::transmute_copy(&p) }
+/// Whether D3D11 RHI vtable wrappers are requested on this launch. Normal play and
+/// `-arkjoin` leave `GDynamicRHI` untouched so zero per-draw wrapper overhead or table
+/// swaps sit in the D3D11 path.
+fn rhi_hooks_requested() -> bool {
+    bench::is_bench_mode() || has_switch("-arkdumpshaders") || has_switch("-arkprofile")
 }
 
 pub(crate) fn exe_dir() -> PathBuf {
@@ -146,11 +140,16 @@ fn symbols() -> Option<&'static symbols::Symbols> {
 }
 
 /// The engine creates a throwaway device to test D3D11 support before it sets
-/// `GDynamicRHI`, then the real one from inside `FD3D11DynamicRHI::Init`. So this runs
-/// on every device call and swaps the tables the first time the RHI exists.
+/// `GDynamicRHI`, then the real one from inside `FD3D11DynamicRHI::Init`. Only swaps
+/// D3D11 RHI vtables when profiling, benchmarking, or shader dumping asked for them.
 fn on_device() {
     static SWAPPED: OnceLock<()> = OnceLock::new();
-    if SWAPPED.get().is_some() || VULKAN.get().is_some() || !in_shootergame() {
+    static DEVICE_LOCK: Mutex<()> = Mutex::new(());
+    if SWAPPED.get().is_some() || VULKAN.get().is_some() || !in_shootergame() || !rhi_hooks_requested() {
+        return;
+    }
+    let Ok(_guard) = DEVICE_LOCK.lock() else { return };
+    if SWAPPED.get().is_some() {
         return;
     }
     let Some(s) = symbols() else { return };
@@ -181,9 +180,13 @@ fn on_device() {
         SWAPPED.set(()).ok();
         return;
     }
-    let d = unsafe { rhi_table::swap(fields.byte_add(rhi::dynamic_rhi::VPTR_OFFSET), rhi::dynamic_rhi::SLOTS) };
-    let c = unsafe { rhi_table::swap(ctx_field, rhi::command_context::SLOTS) };
+    let (d, d_pub) = unsafe { rhi_table::prepare(fields.byte_add(rhi::dynamic_rhi::VPTR_OFFSET), rhi::dynamic_rhi::SLOTS) };
+    let (c, c_pub) = unsafe { rhi_table::prepare(ctx_field, rhi::command_context::SLOTS) };
     hooks::install(d, c);
+    unsafe {
+        d_pub.publish();
+        c_pub.publish();
+    }
     log(&format!(
         "swapped RHI tables: FDynamicRHI {} slots, IRHICommandContext {} slots",
         rhi::dynamic_rhi::SLOTS,
@@ -206,7 +209,7 @@ pub unsafe extern "system" fn D3D11CreateDevice(
     dev: *mut *mut c_void, got: *mut i32, ctx: *mut *mut c_void,
 ) -> i32 {
     on_device();
-    unsafe { real::<CreateDevice>("D3D11CreateDevice")(adapter, driver, sw, flags, levels, n, sdk, dev, got, ctx) }
+    unsafe { d3d11_proxy::real::<CreateDevice>("D3D11CreateDevice")(adapter, driver, sw, flags, levels, n, sdk, dev, got, ctx) }
 }
 
 #[unsafe(no_mangle)]
@@ -216,7 +219,7 @@ pub unsafe extern "system" fn D3D11CreateDeviceAndSwapChain(
 ) -> i32 {
     on_device();
     unsafe {
-        real::<CreateDeviceAndSwapChain>("D3D11CreateDeviceAndSwapChain")(
+        d3d11_proxy::real::<CreateDeviceAndSwapChain>("D3D11CreateDeviceAndSwapChain")(
             adapter, driver, sw, flags, levels, n, sdk, desc, chain, dev, got, ctx,
         )
     }
@@ -259,25 +262,4 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
         }
     }
     1
-}
-
-// The other two entry points DXVK also exports. Overlays (Steam, Discord) look them up
-// on whatever "d3d11.dll" is loaded, which in the game is this one.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn D3D11CoreCreateDevice(
-    factory: *mut c_void, adapter: *mut c_void, flags: u32, levels: *const i32, n: u32, dev: *mut *mut c_void,
-) -> i32 {
-    type F = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *const i32, u32, *mut *mut c_void) -> i32;
-    unsafe { real::<F>("D3D11CoreCreateDevice")(factory, adapter, flags, levels, n, dev) }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn D3D11On12CreateDevice(
-    d3d12: *mut c_void, flags: u32, levels: *const i32, n: u32, queues: *const *mut c_void, nq: u32, node: u32,
-    dev: *mut *mut c_void, ctx: *mut *mut c_void, got: *mut i32,
-) -> i32 {
-    type F = unsafe extern "system" fn(
-        *mut c_void, u32, *const i32, u32, *const *mut c_void, u32, u32, *mut *mut c_void, *mut *mut c_void, *mut i32,
-    ) -> i32;
-    unsafe { real::<F>("D3D11On12CreateDevice")(d3d12, flags, levels, n, queues, nq, node, dev, ctx, got) }
 }
