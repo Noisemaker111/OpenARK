@@ -5,11 +5,14 @@
 //! <fn>`; each prologue below is the function's whole frame setup, so another server build
 //! is refused instead of patched.
 
-use crate::hook::{Prologue, Regs, hook, hook_tap};
+use crate::hook::{Prologue, Regs};
+use crate::hotswap::{attach_hook, attach_hook_tap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// `livemods_tap_v1(kind, regs)` of the loaded livemods library, or 0.
-pub static LIVEMODS_TAP: AtomicUsize = AtomicUsize::new(0);
+#[inline]
+fn livemods_tap_fn() -> usize {
+    unsafe { (*crate::hotswap::host().livemods_tap).load(Ordering::Acquire) }
+}
 
 // Kinds shared with crates/livemods/src/analytics.rs.
 pub const TAP_DAMAGE: u32 = 1;
@@ -22,7 +25,7 @@ pub const TAP_PLACE: u32 = 7;
 pub const TAP_HARVEST: u32 = 8;
 
 extern "C" fn tap(regs: *const Regs, kind: u32) {
-    let f = LIVEMODS_TAP.load(Ordering::Acquire);
+    let f = livemods_tap_fn();
     if f != 0 {
         let f: unsafe extern "C" fn(u32, *const Regs) = unsafe { std::mem::transmute(f) };
         unsafe { f(kind, regs) };
@@ -36,7 +39,7 @@ static TAKE_DAMAGE_ORIG: AtomicUsize = AtomicUsize::new(0);
 extern "C" fn take_damage(this: usize, damage: f32, event: usize, instigator: usize, causer: usize) -> f32 {
     let orig: extern "C" fn(usize, f32, usize, usize, usize) -> f32 = unsafe { std::mem::transmute(TAKE_DAMAGE_ORIG.load(Ordering::Relaxed)) };
     let applied = orig(this, damage, event, instigator, causer);
-    if LIVEMODS_TAP.load(Ordering::Relaxed) != 0 {
+    if livemods_tap_fn() != 0 {
         let mut r: Regs = unsafe { std::mem::zeroed() };
         r.rdi = this;
         r.rsi = event;
@@ -83,19 +86,24 @@ fn taps() -> [Tap; 7] {
     ]
 }
 
-/// Installs every tap; runs once at load, before the server's first thread starts.
-pub fn install() {
-    match unsafe { hook(0xa03cd0, &frame!(0x48, 0x81, 0xec, 0x48, 0x05, 0, 0), take_damage as *const () as usize) } {
-        Ok(o) => {
-            TAKE_DAMAGE_ORIG.store(o, Ordering::Relaxed);
+/// Installs every tap through the host's hook table; returns count installed.
+pub fn install() -> u32 {
+    let mut count = 0u32;
+    match unsafe { attach_hook(0xa03cd0, &frame!(0x48, 0x81, 0xec, 0x48, 0x05, 0, 0), take_damage as *const () as usize, &TAKE_DAMAGE_ORIG) } {
+        Ok(()) => {
+            count += 1;
             eprintln!("arkfix: tap APrimalCharacter::TakeDamage");
         }
         Err(e) => eprintln!("arkfix: skipped tap APrimalCharacter::TakeDamage: {e}"),
     }
     for t in taps() {
-        match unsafe { hook_tap(t.addr, &t.prologue, t.kind, tap) } {
-            Ok(()) => eprintln!("arkfix: tap {}", t.name),
+        match unsafe { attach_hook_tap(t.addr, &t.prologue, t.kind, tap) } {
+            Ok(()) => {
+                count += 1;
+                eprintln!("arkfix: tap {}", t.name);
+            }
             Err(e) => eprintln!("arkfix: skipped tap {}: {e}", t.name),
         }
     }
+    count
 }

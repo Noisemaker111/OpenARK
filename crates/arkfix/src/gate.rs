@@ -178,11 +178,12 @@ fn kv_get<'a>(raw: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
-fn write_refusal(map_dir: Option<&Path>, hash: &str, reason: &str) {
+fn write_refusal(map_dir: Option<&Path>, kind: &str, hash: &str, reason: &str) {
     let Some(dir) = map_dir else { return };
     let clean = |s: &str| s.replace('\\', "\\\\").replace('"', "'").replace(['\r', '\n'], " ");
     let body = format!(
-        "{{\"kind\":\"livemods\",\"hash\":\"{}\",\"reason\":\"{}\"}}\n",
+        "{{\"kind\":\"{}\",\"hash\":\"{}\",\"reason\":\"{}\"}}\n",
+        clean(kind),
         clean(hash),
         clean(reason)
     );
@@ -192,12 +193,32 @@ fn write_refusal(map_dir: Option<&Path>, hash: &str, reason: &str) {
     }
 }
 
-/// Checks whether `lib_path` is allowed to be `dlopen()`ed into this server process.
-/// On testmaps (`ARKFIX_TESTMAP` set), returns `Ok(hash)` freely.
-/// On production maps, refuses blocked hashes and refuses any hash lacking either a
-/// recorded staging pass (`client_connected=true`, `save_copied=true`) or matching the
-/// map's `good/<map>/manifest.kv` known-good hash.
-pub fn verify_livemods_load(lib_path: &Path, map_dir: Option<&Path>) -> Result<String, String> {
+fn has_valid_build_pass(gdir: &Path, kind: &str, map: &str, hash: &str) -> bool {
+    let valid_pass = |p: &Path| {
+        std::fs::read_to_string(p)
+            .ok()
+            .is_some_and(|raw| kv_get(&raw, "client_connected") == Some("true") && kv_get(&raw, "save_copied") == Some("true"))
+    };
+    let own = gdir.join("passes").join(format!("{kind}-{map}-{hash}.pass"));
+    if valid_pass(&own) {
+        return true;
+    }
+    // Library builds (livemods, arkfix) are identical bytes across every map: a staging pass
+    // on any map's copy with a client covers all of them (matches crates/panel/src/gate.rs).
+    let prefix = format!("{kind}-");
+    let suffix = format!("-{hash}.pass");
+    std::fs::read_dir(gdir.join("passes")).ok().is_some_and(|rd| {
+        rd.flatten().any(|e| {
+            let p = e.path();
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(&suffix))
+                && valid_pass(&p)
+        })
+    })
+}
+
+fn verify_library_load(kind: &str, good_key: &str, lib_name: &str, lib_path: &Path, map_dir: Option<&Path>) -> Result<String, String> {
     let hash = sha256_file(lib_path)?;
     if !is_prod_map(map_dir) {
         return Ok(hash);
@@ -209,26 +230,33 @@ pub fn verify_livemods_load(lib_path: &Path, map_dir: Option<&Path>) -> Result<S
     let blk = gdir.join("blocked").join(format!("{hash}.block"));
     if let Ok(raw) = std::fs::read_to_string(&blk) {
         let why = kv_get(&raw, "reason").unwrap_or("crashed earlier");
-        let msg = format!("liblivemods.so ({short}) is BLOCKED: {why}");
-        write_refusal(map_dir, &hash, &msg);
+        let msg = format!("{lib_name} ({short}) is BLOCKED: {why}");
+        write_refusal(map_dir, kind, &hash, &msg);
         return Err(msg);
     }
 
-    let pass = gdir.join("passes").join(format!("livemods-{map}-{hash}.pass"));
-    let has_pass = std::fs::read_to_string(&pass)
-        .ok()
-        .is_some_and(|raw| kv_get(&raw, "client_connected") == Some("true") && kv_get(&raw, "save_copied") == Some("true"));
+    let has_pass = has_valid_build_pass(&gdir, kind, &map, &hash);
     let is_good = std::fs::read_to_string(gdir.join("good").join(&map).join("manifest.kv"))
         .ok()
-        .is_some_and(|raw| kv_get(&raw, "livemods_hash") == Some(hash.as_str()));
+        .is_some_and(|raw| kv_get(&raw, good_key) == Some(hash.as_str()));
 
     if !has_pass && !is_good {
         let msg = format!(
-            "liblivemods.so ({short}) has no staging pass on {map} save with client connected; run: ark stage livemods {} --map {map}",
+            "{lib_name} ({short}) has no staging pass on {map} save with client connected; run: ark stage {kind} {} --map {map}",
             lib_path.display()
         );
-        write_refusal(map_dir, &hash, &msg);
+        write_refusal(map_dir, kind, &hash, &msg);
         return Err(msg);
     }
     Ok(hash)
+}
+
+/// Checks whether `lib_path` (`liblivemods.so`) is allowed to be `dlopen()`ed into this server process.
+pub fn verify_livemods_load(lib_path: &Path, map_dir: Option<&Path>) -> Result<String, String> {
+    verify_library_load("livemods", "livemods_hash", "liblivemods.so", lib_path, map_dir)
+}
+
+/// Checks whether `lib_path` (`libarkfix.so`) is allowed to be hot-swapped into this server process.
+pub fn verify_arkfix_load(lib_path: &Path, map_dir: Option<&Path>) -> Result<String, String> {
+    verify_library_load("arkfix", "arkfix_hash", "libarkfix.so", lib_path, map_dir)
 }
