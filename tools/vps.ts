@@ -11,14 +11,20 @@
  *       --install-to <path>       atomically install the built .so / binary to <path>
  *       --testmap <name>          after building livemods, install into testmap <name>'s hot-reload .so
  *       --test                    also run cargo test for the target crate
- *   bun tools/vps.ts deploy [--dry-run]                  deploy ONLY committed HEAD via `git push ark HEAD:rust-renderer`
+ *   bun tools/vps.ts deploy [--dry-run]                  deploy ONLY committed HEAD from a clean tree (refuses dirty tree & checks "Users see:")
+ *   bun tools/vps.ts stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--no-client]
+ *                                                        verify a change on a staging copy of <Map>'s save with a real headless client connected
+ *   bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> [args...]
+ *                                                        canary-rollout a staging-passed change (empty map first, save populated maps)
+ *   bun tools/vps.ts rollback web|<map>                  one-command website or map rollback
+ *   bun tools/vps.ts gate [status|log|unblock|reset-breaker]
  *   bun tools/vps.ts testmap <subcmd> [args...]          manage isolated VPS testmaps (up|down|list|status|wait|run|logs|dinos)
  *   bun tools/vps.ts wait <map> <ready|stopped|players>  event-driven wait on a cluster map or testmap
  *   bun tools/vps.ts run <map> <rcon command...>         run an admin command and print its actual output
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 
@@ -45,6 +51,10 @@ function usage(): never {
   bun tools/vps.ts cmd <program> [args...]
   bun tools/vps.ts build [livemods|arkfix|panel|modharness|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
   bun tools/vps.ts deploy [--dry-run]
+  bun tools/vps.ts stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--no-client]
+  bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> [args...]
+  bun tools/vps.ts rollback <web|map>
+  bun tools/vps.ts gate [status|log|unblock|reset-breaker]
   bun tools/vps.ts testmap <up|down|list|status> [args...]
   bun tools/vps.ts wait <map-or-testmap> <ready|stopped|players>
   bun tools/vps.ts run <map-or-testmap> <command...>`);
@@ -254,6 +264,23 @@ function cmdBuild(args: string[]) {
     installTo = `/srv/ark/testmaps/${testmap}/${art}`;
   }
 
+  // Hard guard: never install a working-tree build straight into production bin/ or maps/ paths.
+  if (installTo) {
+    const normDst = installTo.replace(/\\/g, "/");
+    if (
+      normDst.startsWith("/srv/ark/bin/") ||
+      normDst === "/srv/ark/bin" ||
+      normDst.startsWith("/srv/ark/maps/") ||
+      normDst.startsWith("/usr/local/bin/")
+    ) {
+      console.error(
+        `REFUSED: cannot install a working-tree build to production path '${installTo}'.\n` +
+          `Install into a testmap (--testmap <name>), or commit cleanly and run: bun tools/vps.ts deploy + ark stage + ark promote.`
+      );
+      process.exit(1);
+    }
+  }
+
   const installCmd = installTo
     ? `
 t_inst0=$(date +%s%3N)
@@ -358,13 +385,33 @@ function cmdDeploy(args: string[]) {
   console.log(`[deploy] branch=${branch} committed HEAD=${sha} ("${subject}")`);
   if (status) {
     const dirtyLines = status.split("\n").filter(Boolean);
-    console.log(`[deploy] note: ${dirtyLines.length} uncommitted working-tree file(s) exist and will NOT be deployed:`);
-    for (const l of dirtyLines.slice(0, 12)) console.log(`  ${l}`);
-    if (dirtyLines.length > 12) console.log(`  ... and ${dirtyLines.length - 12} more`);
+    console.error(`[deploy] REFUSED: working tree has ${dirtyLines.length} uncommitted/untracked file(s):`);
+    for (const l of dirtyLines.slice(0, 12)) console.error(`  ${l}`);
+    if (dirtyLines.length > 12) console.error(`  ... and ${dirtyLines.length - 12} more`);
+    console.error(
+      "[deploy] Deploys must run from a clean committed checkout, never a dirty shared working tree.\n" +
+        "         Commit/clean your tree or deploy from a clean worktree: git worktree add --detach ../ark-deploy HEAD"
+    );
+    process.exit(1);
   }
+
+  // Enforce the "Users see:" rule on all commits being deployed (or HEAD).
+  const arkTip = git(["rev-parse", "--verify", "refs/remotes/ark/rust-renderer"]);
+  const checkArgs = [join(REPO, "tools", "check-users-see.ts")];
+  if (arkTip.status === 0 && arkTip.stdout.trim()) {
+    checkArgs.push("--range", `${arkTip.stdout.trim()}..HEAD`);
+  } else {
+    checkArgs.push("--commit", "HEAD");
+  }
+  const chk = spawnSync("bun", checkArgs, { cwd: REPO, stdio: "inherit" });
+  if (chk.status !== 0) {
+    console.error("[deploy] REFUSED: user-visible change check failed.");
+    process.exit(chk.status ?? 1);
+  }
+
   console.log("[deploy] deploying committed HEAD only (git push ark HEAD:rust-renderer)");
   if (dryRun) {
-    console.log("[deploy] --dry-run: skipped push");
+    console.log("[deploy] --dry-run: clean tree + Users-see check passed; skipped push");
     return;
   }
 
@@ -372,6 +419,89 @@ function cmdDeploy(args: string[]) {
   const ms = Math.round(performance.now() - t0);
   console.log(`[deploy] finished in ${(ms / 1000).toFixed(2)}s (exit ${push.status})`);
   process.exit(push.status ?? 1);
+}
+
+/**
+ * Full staging gate from the PC: ensures a staging testmap cloned from `--map <Map>`'s save
+ * is up, connects a real GPU-free headless client to it (unless `--no-client`), runs
+ * `ark stage ... --wait-client` on the VPS, and tears down the headless client cleanly.
+ */
+function cmdStage(args: string[]) {
+  const noClient = args.includes("--no-client");
+  const forwardArgs = args.filter((a) => a !== "--no-client");
+  if (forwardArgs.length < 2) usage();
+
+  const mapIdx = forwardArgs.indexOf("--map");
+  if (mapIdx < 0 || !forwardArgs[mapIdx + 1]) {
+    console.error("missing --map <Map> for 'bun tools/vps.ts stage'");
+    process.exit(1);
+  }
+  const mapArg = forwardArgs[mapIdx + 1];
+  const tmIdx = forwardArgs.indexOf("--testmap");
+  const tmName = tmIdx >= 0 && forwardArgs[tmIdx + 1] ? forwardArgs[tmIdx + 1] : `stage-${mapArg.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+
+  // Ensure staging testmap is running from a copy of that map's save.
+  let st = sshExec(["/srv/ark/bin/ark", "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
+  let info: any = null;
+  if (st.status === 0 && st.stdout) {
+    try {
+      info = JSON.parse(String(st.stdout).trim());
+    } catch {}
+  }
+  if (!info || info.state !== "online") {
+    console.log(`[stage] starting staging copy '${tmName}' from ${mapArg}'s save...`);
+    const up = sshExec(
+      ["/srv/ark/bin/ark", "testmap", "up", tmName, "--from-save", mapArg, "--wait"].map(shQuote).join(" ")
+    );
+    if (up.status !== 0) process.exit(up.status ?? 1);
+    st = sshExec(["/srv/ark/bin/ark", "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
+    info = JSON.parse(String(st.stdout || "{}").trim());
+  }
+
+  let clientProc: ReturnType<typeof spawn> | null = null;
+  const stopClient = () => {
+    if (clientProc && !clientProc.killed) {
+      try {
+        clientProc.kill();
+      } catch {}
+    }
+    spawnSync("bun", [join(REPO, "tools", "bench", "run.ts"), "--cleanup"], { cwd: REPO, stdio: "ignore" });
+  };
+  process.on("SIGINT", () => {
+    stopClient();
+    process.exit(130);
+  });
+
+  if (!noClient) {
+    const script = join(REPO, "target", `stage-client-${tmName}.txt`);
+    mkdirSync(join(REPO, "target"), { recursive: true });
+    writeFileSync(script, ["spawn", "wait 120", "quit", ""].join("\n"));
+    const host = process.env.ARK_VPS_IP || "77.216.152.253";
+    console.log(`[stage] connecting GPU-free headless client to testmap:${tmName} (${host}:${info.game_port})...`);
+    clientProc = spawn(
+      "bun",
+      [
+        join(REPO, "tools", "bench", "run.ts"),
+        script,
+        "--renderer",
+        "headless",
+        "--no-build",
+        "--connect",
+        `${host}:${info.game_port}?Password=${info.server_password}`,
+        "--query-port",
+        String(info.query_port),
+      ],
+      { cwd: REPO, stdio: "inherit" }
+    );
+  }
+
+  const stageCmd = ["/srv/ark/bin/ark", "stage", ...forwardArgs, "--testmap", tmName];
+  if (!noClient && !forwardArgs.includes("--wait-client")) {
+    stageCmd.push("--wait-client");
+  }
+  const r = sshExec(stageCmd.map(shQuote).join(" "));
+  if (!noClient) stopClient();
+  process.exit(r.status ?? 1);
 }
 
 function cmdArkForward(sub: string, args: string[]) {
@@ -403,6 +533,12 @@ if (import.meta.main) {
     case "deploy":
       cmdDeploy(rest);
       break;
+    case "stage":
+      cmdStage(rest);
+      break;
+    case "promote":
+    case "rollback":
+    case "gate":
     case "testmap":
     case "wait":
     case "run":

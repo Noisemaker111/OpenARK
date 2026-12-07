@@ -31,6 +31,7 @@ loginctl enable-linger ark
 echo "== deploy by git push"
 [ -d "$A/repo.git" ] || sudo -u ark git init -q --bare "$A/repo.git"
 install -o ark -g ark -m 755 "$HERE/post-receive" "$A/repo.git/hooks/post-receive"
+[ -f "$HERE/pre-receive" ] && install -o ark -g ark -m 755 "$HERE/pre-receive" "$A/repo.git/hooks/pre-receive"
 sudo -u ark bash -c 'command -v ~/.cargo/bin/cargo >/dev/null || curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal >/dev/null'
 ln -sfn "$A/bin/ark" /usr/local/bin/ark
 

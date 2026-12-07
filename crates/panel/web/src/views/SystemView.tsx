@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, DownloadCloud, RefreshCw, ShieldCheck } from "lucide-react";
-import type { LogsResp, SettingsResp, StatusResp } from "../lib/types";
+import type { GateStatusResp, LogsResp, SettingsResp, StatusResp } from "../lib/types";
 import { api, post, putSettings } from "../lib/api";
 import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
@@ -127,12 +127,14 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
   const [friendsConsole, setFriendsConsole] = useState(cfg.friends_can_use_console);
   const [confirmUpdate, setConfirmUpdate] = useState(false);
   const [diag, setDiag] = useState<DiagResp | null>(null);
+  const [gate, setGate] = useState<GateStatusResp | null>(null);
   const [diagMap, setDiagMap] = useState("TheIsland");
 
   const loadDiag = useCallback(async () => {
     try {
-      const r = await api<DiagResp>("/api/diagnostics");
+      const [r, g] = await Promise.all([api<DiagResp>("/api/diagnostics"), api<GateStatusResp>("/api/gate")]);
       setDiag(r);
+      setGate(g);
     } catch {}
   }, []);
 
@@ -270,6 +272,58 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
               <Switch checked={m.on} label={m.title} onChange={(v) => void toggleMap(m.map, m.title, v)} />
             </div>
           ))}
+        </div>
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Live map change audit & safety gate"
+          description={
+            gate
+              ? `${gate.passes.length} staging pass${gate.passes.length === 1 ? "" : "es"} · ${gate.blocked.length} blocked artifact${gate.blocked.length === 1 ? "" : "s"}${gate.web_release?.prev_available ? " · website rollback ready" : ""}`
+              : "Every change to a live map with actor, artifact hash, and result."
+          }
+          actions={
+            <Button size="sm" variant="secondary" onClick={() => void loadDiag()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+          }
+        />
+        {gate && gate.blocked.length > 0 && (
+          <div className="border-b border-line bg-surface-2 px-4 py-2.5 text-xs space-y-1">
+            <div className="font-medium text-warn">Blocked artifacts (refused on live maps until rebuilt &amp; re-staged)</div>
+            {gate.blocked.map((b) => (
+              <div key={b.hash} className="font-mono text-[11px] text-fg-2 truncate">
+                {b.hash.slice(0, 12)} · {b.kind} ({b.map}): {b.reason}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="max-h-80 divide-y divide-line overflow-y-auto text-xs">
+          {(gate?.live_changes ?? logs?.live_changes ?? []).length === 0 ? (
+            <Empty>No live map changes recorded yet.</Empty>
+          ) : (
+            (gate?.live_changes ?? logs?.live_changes ?? []).slice(0, 50).map((ch, i) => (
+              <div key={`${ch.ts}-${i}`} className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-2">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="truncate">
+                    <span className="font-medium text-fg">{ch.who}</span>{" "}
+                    <span className="text-subtle">on {ch.map}</span>{" "}
+                    <span className="text-fg-2">{ch.what}</span>
+                  </div>
+                  <div className="font-mono text-[11px] text-muted truncate">
+                    {ch.hash ? `sha256 ${ch.hash.slice(0, 12)} · ` : ""}
+                    <span className={ch.result.includes("refused") || ch.result.includes("blocked") || ch.result.includes("failed") ? "text-warn" : "text-fg-2"}>
+                      {ch.result}
+                    </span>
+                    {ch.detail ? ` — ${ch.detail}` : ""}
+                  </div>
+                </div>
+                <span className="shrink-0 text-subtle">{activityTime(ch.ts)}</span>
+              </div>
+            ))
+          )}
         </div>
       </Card>
 

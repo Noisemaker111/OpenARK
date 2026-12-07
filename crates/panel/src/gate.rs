@@ -1,0 +1,1785 @@
+//! Production safety gate for live ARK maps: content-hashed staging passes, artifact
+//! blocklist, known-good snapshots, save-before-change, canary rollout (empty maps first),
+//! one-command rollback (map or website), and structured live-change audit log.
+//!
+//! Directory layout under `<ark_dir>/gate/` (overridable with `ARKFIX_GATE_DIR`):
+//! - `passes/<kind>-<map>-<sha256>.pass`   verified staging passes (key=value, readable without JSON)
+//! - `blocked/<sha256>.block`              blocked artifact hashes after crash/failure
+//! - `good/<map>/`                         last known-good libraries, mods, settings, and `manifest.kv`
+//! - `staging/`                            freshly built libraries from `git push ark` (never auto-loaded)
+//! - `live-changes.jsonl`                  append-only audit log (who, what, map, hash, result, detail)
+use crate::config::{self, Config};
+use crate::testmap;
+use crate::util::{Sha256, hex};
+use crate::wait;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const DEFAULT_CRASH_WINDOW_SECS: u64 = 600; // 10 minutes
+#[cfg_attr(not(unix), allow(dead_code))]
+pub const CRASH_LOOP_WINDOW_SECS: u64 = 300; // 5 minutes
+#[cfg_attr(not(unix), allow(dead_code))]
+pub const CRASH_LOOP_LIMIT: usize = 2;
+
+pub fn crash_window_secs() -> u64 {
+    std::env::var("ARK_CRASH_WINDOW_SECS")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(DEFAULT_CRASH_WINDOW_SECS)
+}
+
+pub fn now_unix() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+pub fn default_actor() -> String {
+    std::env::var("ARK_OWNER")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| std::env::var("ARK_BY").ok().filter(|s| !s.trim().is_empty()))
+        .or_else(|| std::env::var("USER").ok().filter(|s| !s.trim().is_empty()))
+        .unwrap_or_else(|| "ark command".into())
+}
+
+pub fn short_hash(h: &str) -> &str {
+    h.get(..12).unwrap_or(h)
+}
+
+// ---------------------------------------------------------------------------
+// Content hashing (exact same algorithms as crates/arkfix and crates/livemods)
+// ---------------------------------------------------------------------------
+
+pub fn hash_bytes(data: &[u8]) -> String {
+    let mut s = Sha256::new();
+    s.update(data);
+    hex(&s.finish())
+}
+
+pub fn hash_file(path: &Path) -> Result<String, String> {
+    let mut f = std::fs::File::open(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let mut s = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| format!("read {}: {e}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        s.update(&buf[..n]);
+    }
+    Ok(hex(&s.finish()))
+}
+
+/// Deterministic content SHA-256 of an unpacked Workshop mod (`<mods_dir>/<id>.mod` +
+/// every file under `<mods_dir>/<id>/` in sorted relative-path order). Matches the exact
+/// hasher inside `crates/livemods/src/lib.rs`.
+pub fn hash_mod(mods_dir: &Path, mod_id: &str) -> Result<String, String> {
+    let dot_mod = mods_dir.join(format!("{mod_id}.mod"));
+    let dot_bytes = std::fs::read(&dot_mod).map_err(|e| format!("read {}: {e}", dot_mod.display()))?;
+    let mut s = Sha256::new();
+    s.update(b"ark-mod-v1\0");
+    s.update(mod_id.as_bytes());
+    s.update(b"\0modfile\0");
+    s.update(&(dot_bytes.len() as u64).to_le_bytes());
+    s.update(&dot_bytes);
+
+    let root = mods_dir.join(mod_id);
+    if !root.is_dir() {
+        return Err(format!("mod folder {} is missing", root.display()));
+    }
+    let mut rels: Vec<String> = Vec::new();
+    collect_mod_files(&root, &root, &mut rels)?;
+    rels.sort();
+    let mut buf = [0u8; 65536];
+    for rel in rels {
+        let full = root.join(&rel);
+        let mut f = std::fs::File::open(&full).map_err(|e| format!("read {}: {e}", full.display()))?;
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        s.update(b"file\0");
+        s.update(rel.as_bytes());
+        s.update(b"\0");
+        s.update(&len.to_le_bytes());
+        loop {
+            let n = f.read(&mut buf).map_err(|e| format!("read {}: {e}", full.display()))?;
+            if n == 0 {
+                break;
+            }
+            s.update(&buf[..n]);
+        }
+    }
+    Ok(hex(&s.finish()))
+}
+
+fn collect_mod_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
+    for entry in std::fs::read_dir(dir).map_err(|e| format!("readdir {}: {e}", dir.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".tmp") || name.ends_with(".uncompressed_size") {
+            continue;
+        }
+        let ft = entry.file_type().map_err(|e| e.to_string())?;
+        if ft.is_dir() {
+            collect_mod_files(root, &path, out)?;
+        } else if ft.is_file() {
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push(rel);
+        }
+    }
+    Ok(())
+}
+
+/// Deterministic content SHA-256 of `fast-spawns.mode` content (whitespace-normalized).
+/// Matches the exact hasher inside `crates/livemods/src/spawns.rs`.
+pub fn hash_spawns_mode(spec: &str) -> String {
+    let norm = normalize_spawns_mode(spec);
+    let mut s = Sha256::new();
+    s.update(b"ark-spawns-v1\0");
+    s.update(norm.as_bytes());
+    hex(&s.finish())
+}
+
+pub fn normalize_spawns_mode(spec: &str) -> String {
+    spec.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+// ---------------------------------------------------------------------------
+// Gate file paths & key=value records (readable by arkfix/livemods without serde)
+// ---------------------------------------------------------------------------
+
+pub fn passes_dir(gate_dir: &Path) -> PathBuf {
+    gate_dir.join("passes")
+}
+
+pub fn blocked_dir(gate_dir: &Path) -> PathBuf {
+    gate_dir.join("blocked")
+}
+
+pub fn good_dir(gate_dir: &Path, map: &str) -> PathBuf {
+    gate_dir.join("good").join(map)
+}
+
+#[allow(dead_code)]
+pub fn staging_dir(gate_dir: &Path) -> PathBuf {
+    gate_dir.join("staging")
+}
+
+pub fn live_changes_log(gate_dir: &Path) -> PathBuf {
+    gate_dir.join("live-changes.jsonl")
+}
+
+pub fn pass_file(gate_dir: &Path, kind: &str, map: &str, hash: &str) -> PathBuf {
+    passes_dir(gate_dir).join(format!("{kind}-{map}-{hash}.pass"))
+}
+
+pub fn block_file(gate_dir: &Path, hash: &str) -> PathBuf {
+    blocked_dir(gate_dir).join(format!("{hash}.block"))
+}
+
+fn parse_kv(raw: &str) -> BTreeMap<String, String> {
+    let mut m = BTreeMap::new();
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = t.split_once('=') {
+            m.insert(k.trim().to_string(), v.trim().to_string());
+        }
+    }
+    m
+}
+
+fn atomic_write(path: &Path, body: &str) -> Result<(), String> {
+    if let Some(p) = path.parent() {
+        std::fs::create_dir_all(p).map_err(|e| format!("mkdir {}: {e}", p.display()))?;
+    }
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    std::fs::write(&tmp, body).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("rename {}: {e}", path.display()))
+}
+
+pub fn atomic_copy(src: &Path, dst: &Path) -> Result<(), String> {
+    if let Some(p) = dst.parent() {
+        std::fs::create_dir_all(p).map_err(|e| format!("mkdir {}: {e}", p.display()))?;
+    }
+    let tmp = dst.with_extension(format!("tmp.{}", std::process::id()));
+    std::fs::copy(src, &tmp).map_err(|e| format!("copy {} -> {}: {e}", src.display(), tmp.display()))?;
+    std::fs::rename(&tmp, dst).map_err(|e| format!("rename {}: {e}", dst.display()))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PassRecord {
+    pub kind: String,
+    pub map: String,
+    pub hash: String,
+    pub mod_id: Option<String>,
+    pub client_connected: bool,
+    pub save_copied: bool,
+    pub testmap: String,
+    pub passed_at: u64,
+    pub by: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockRecord {
+    pub kind: String,
+    pub hash: String,
+    pub map: String,
+    pub reason: String,
+    pub blocked_at: u64,
+    pub crash_uptime_s: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PendingChange {
+    pub ts: u64,
+    pub kind: String,
+    pub what: String,
+    pub hash: String,
+    #[serde(default)]
+    pub mod_id: Option<String>,
+    pub by: String,
+    pub prev_good_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveChangeEntry {
+    pub ts: String,
+    pub ts_unix: u64,
+    pub who: String,
+    pub map: String,
+    pub kind: String,
+    pub what: String,
+    pub hash: String,
+    pub result: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct KnownGoodManifest {
+    pub map: String,
+    pub livemods_hash: String,
+    pub arkfix_hash: String,
+    pub spawns_hash: String,
+    pub mods: Vec<String>,
+    pub captured_at: u64,
+}
+
+pub fn record_pass(gate_dir: &Path, rec: &PassRecord) -> Result<PathBuf, String> {
+    let p = pass_file(gate_dir, &rec.kind, &rec.map, &rec.hash);
+    let clean = |s: &str| s.replace(['\r', '\n'], " ");
+    let body = format!(
+        "kind={}\nmap={}\nhash={}\nmod_id={}\nclient_connected={}\nsave_copied={}\ntestmap={}\npassed_at={}\nby={}\ndetail={}\n",
+        clean(&rec.kind),
+        clean(&rec.map),
+        clean(&rec.hash),
+        clean(rec.mod_id.as_deref().unwrap_or("")),
+        rec.client_connected,
+        rec.save_copied,
+        clean(&rec.testmap),
+        rec.passed_at,
+        clean(&rec.by),
+        clean(&rec.detail),
+    );
+    atomic_write(&p, &body)?;
+    Ok(p)
+}
+
+pub fn check_blocked(gate_dir: &Path, hash: &str) -> Option<BlockRecord> {
+    let raw = std::fs::read_to_string(block_file(gate_dir, hash)).ok()?;
+    let kv = parse_kv(&raw);
+    Some(BlockRecord {
+        kind: kv.get("kind").cloned().unwrap_or_default(),
+        hash: kv.get("hash").cloned().unwrap_or_else(|| hash.to_string()),
+        map: kv.get("map").cloned().unwrap_or_default(),
+        reason: kv.get("reason").cloned().unwrap_or_else(|| "blocked after crash".into()),
+        blocked_at: kv.get("blocked_at").and_then(|v| v.parse().ok()).unwrap_or(0),
+        crash_uptime_s: kv.get("crash_uptime_s").and_then(|v| v.parse().ok()).unwrap_or(0),
+    })
+}
+
+pub fn block_artifact(
+    gate_dir: &Path,
+    kind: &str,
+    hash: &str,
+    map: &str,
+    reason: &str,
+    crash_uptime_s: u64,
+) -> Result<PathBuf, String> {
+    let p = block_file(gate_dir, hash);
+    let clean = |s: &str| s.replace(['\r', '\n'], " ");
+    let body = format!(
+        "kind={}\nhash={}\nmap={}\nreason={}\nblocked_at={}\ncrash_uptime_s={}\n",
+        clean(kind),
+        clean(hash),
+        clean(map),
+        clean(reason),
+        now_unix(),
+        crash_uptime_s,
+    );
+    atomic_write(&p, &body)?;
+    Ok(p)
+}
+
+pub fn unblock_artifact(gate_dir: &Path, hash: &str) -> Result<bool, String> {
+    let p = block_file(gate_dir, hash);
+    if !p.exists() {
+        return Ok(false);
+    }
+    std::fs::remove_file(&p).map_err(|e| format!("remove {}: {e}", p.display()))?;
+    Ok(true)
+}
+
+pub fn read_pass(gate_dir: &Path, kind: &str, map: &str, hash: &str) -> Option<PassRecord> {
+    let raw = std::fs::read_to_string(pass_file(gate_dir, kind, map, hash)).ok()?;
+    let kv = parse_kv(&raw);
+    Some(PassRecord {
+        kind: kv.get("kind").cloned().unwrap_or_default(),
+        map: kv.get("map").cloned().unwrap_or_default(),
+        hash: kv.get("hash").cloned().unwrap_or_default(),
+        mod_id: kv.get("mod_id").filter(|s| !s.is_empty()).cloned(),
+        client_connected: kv.get("client_connected").is_some_and(|v| v == "true"),
+        save_copied: kv.get("save_copied").is_some_and(|v| v == "true"),
+        testmap: kv.get("testmap").cloned().unwrap_or_default(),
+        passed_at: kv.get("passed_at").and_then(|v| v.parse().ok()).unwrap_or(0),
+        by: kv.get("by").cloned().unwrap_or_default(),
+        detail: kv.get("detail").cloned().unwrap_or_default(),
+    })
+}
+
+/// Checks whether `(kind, map, hash)` is allowed onto a production map:
+/// 1. Never allowed if `hash` is in `blocked/`.
+/// 2. Must have a recorded pass in `passes/` with `client_connected=true` and `save_copied=true`.
+pub fn check_pass(
+    gate_dir: &Path,
+    kind: &str,
+    map: &str,
+    hash: &str,
+    expected_mod_id: Option<&str>,
+) -> Result<PassRecord, String> {
+    if let Some(blk) = check_blocked(gate_dir, hash) {
+        return Err(format!(
+            "REFUSED: {kind} artifact {} is BLOCKED (crashed {} after {}s: {}). Fix the issue and pass staging with a new build.",
+            short_hash(hash),
+            blk.map,
+            blk.crash_uptime_s,
+            blk.reason
+        ));
+    }
+    let Some(pass) = read_pass(gate_dir, kind, map, hash) else {
+        let hint = match (kind, expected_mod_id) {
+            ("mod", Some(id)) => format!("ark stage mod {id} --map {map}"),
+            _ => format!("ark stage {kind} <artifact> --map {map}"),
+        };
+        return Err(format!(
+            "REFUSED: {kind} artifact {} has no staging pass for {map} (must pass on a staging copy of {map}'s save with a client connected). Run: {hint}",
+            short_hash(hash)
+        ));
+    };
+    if !pass.client_connected || !pass.save_copied {
+        return Err(format!(
+            "REFUSED: staging pass for {kind} {} on {map} is incomplete (client_connected={}, save_copied={})",
+            short_hash(hash),
+            pass.client_connected,
+            pass.save_copied
+        ));
+    }
+    if let Some(want_id) = expected_mod_id {
+        if pass.mod_id.as_deref() != Some(want_id) {
+            return Err(format!(
+                "REFUSED: staging pass for mod {want_id} {} on {map} has mismatched mod_id {:?}",
+                short_hash(hash),
+                pass.mod_id
+            ));
+        }
+    }
+    Ok(pass)
+}
+
+// ---------------------------------------------------------------------------
+// Known-good snapshots, pending-change tracking & structured audit log
+// ---------------------------------------------------------------------------
+
+pub fn load_known_good_manifest(gate_dir: &Path, map: &str) -> Option<KnownGoodManifest> {
+    let raw = std::fs::read_to_string(good_dir(gate_dir, map).join("manifest.kv")).ok()?;
+    let kv = parse_kv(&raw);
+    Some(KnownGoodManifest {
+        map: kv.get("map").cloned().unwrap_or_else(|| map.to_string()),
+        livemods_hash: kv.get("livemods_hash").cloned().unwrap_or_default(),
+        arkfix_hash: kv.get("arkfix_hash").cloned().unwrap_or_default(),
+        spawns_hash: kv.get("spawns_hash").cloned().unwrap_or_default(),
+        mods: kv
+            .get("mods")
+            .map(|s| s.split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect())
+            .unwrap_or_default(),
+        captured_at: kv.get("captured_at").and_then(|v| v.parse().ok()).unwrap_or(0),
+    })
+}
+
+pub fn pending_change_path(map_dir: &Path) -> PathBuf {
+    map_dir.join("pending-change.json")
+}
+
+pub fn read_pending_change(map_dir: &Path) -> Option<PendingChange> {
+    let raw = std::fs::read_to_string(pending_change_path(map_dir)).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+pub fn write_pending_change(map_dir: &Path, pc: &PendingChange) -> Result<(), String> {
+    let body = serde_json::to_string_pretty(pc).map_err(|e| e.to_string())?;
+    atomic_write(&pending_change_path(map_dir), &format!("{body}\n"))
+}
+
+/// Written by `ark stop` before `DoExit` so the supervisor ends instead of restarting.
+pub fn stop_marker(map_dir: &Path) -> PathBuf {
+    map_dir.join("stop-requested")
+}
+
+pub fn clear_pending_change(map_dir: &Path) {
+    let _ = std::fs::remove_file(pending_change_path(map_dir));
+}
+
+/// Ensures per-map `liblivemods.so` and `libarkfix.so` exist in `maps/<map>/`, seeded
+/// from `/srv/ark/bin/` if absent, and seeds `gate/good/<map>/` if no known-good exists yet.
+pub fn seed_map_libraries(c: &Config, map: &str) -> Result<(), String> {
+    let map_dir = c.map_dir(map);
+    std::fs::create_dir_all(&map_dir).map_err(|e| e.to_string())?;
+    let bin_lm = c.ark_dir.join("bin/liblivemods.so");
+    let map_lm = c.map_livemods_so(map);
+    if !map_lm.exists() && bin_lm.exists() {
+        atomic_copy(&bin_lm, &map_lm)?;
+    }
+    let bin_af = c.ark_dir.join("bin/libarkfix.so");
+    let map_af = c.map_arkfix_so(map);
+    if !map_af.exists() && bin_af.exists() {
+        atomic_copy(&bin_af, &map_af)?;
+    }
+    let gdir = c.gate_dir();
+    if load_known_good_manifest(&gdir, map).is_none() {
+        let _ = snapshot_known_good(&gdir, &map_dir, map, &c.effective_mods(map), true);
+    }
+    Ok(())
+}
+
+/// Snapshots the map's current working libraries, mods list, spawn mode, and live settings
+/// into `gate/good/<map>/`. Skips overwriting known-good when an unconfirmed `pending-change.json`
+/// is still inside the crash window (unless `force` is true), so consecutive changes can never
+/// overwrite the last proven-healthy snapshot.
+pub fn snapshot_known_good(
+    gate_dir: &Path,
+    map_dir: &Path,
+    map: &str,
+    fallback_mods: &[String],
+    force: bool,
+) -> Result<KnownGoodManifest, String> {
+    if !force {
+        if let Some(pc) = read_pending_change(map_dir) {
+            if now_unix().saturating_sub(pc.ts) <= crash_window_secs() {
+                if let Some(existing) = load_known_good_manifest(gate_dir, map) {
+                    return Ok(existing);
+                }
+            }
+        }
+    }
+    let dst = good_dir(gate_dir, map);
+    std::fs::create_dir_all(&dst).map_err(|e| format!("mkdir {}: {e}", dst.display()))?;
+
+    let mut manifest = KnownGoodManifest {
+        map: map.to_string(),
+        captured_at: now_unix(),
+        ..Default::default()
+    };
+
+    let lm = map_dir.join("liblivemods.so");
+    if lm.exists() {
+        atomic_copy(&lm, &dst.join("liblivemods.so"))?;
+        manifest.livemods_hash = hash_file(&lm).unwrap_or_default();
+    }
+    let af = map_dir.join("libarkfix.so");
+    if af.exists() {
+        atomic_copy(&af, &dst.join("libarkfix.so"))?;
+        manifest.arkfix_hash = hash_file(&af).unwrap_or_default();
+    }
+    let live_mods_path = map_dir.join("live-mods.txt");
+    if let Ok(raw) = std::fs::read_to_string(&live_mods_path) {
+        atomic_write(&dst.join("live-mods.txt"), &raw)?;
+        manifest.mods = raw
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+            .map(String::from)
+            .collect();
+    } else {
+        manifest.mods = fallback_mods.to_vec();
+        let body = if fallback_mods.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", fallback_mods.join("\n"))
+        };
+        atomic_write(&dst.join("live-mods.txt"), &body)?;
+    }
+    let spawns_path = map_dir.join("fast-spawns.mode");
+    if let Ok(raw) = std::fs::read_to_string(&spawns_path) {
+        atomic_write(&dst.join("fast-spawns.mode"), &raw)?;
+        manifest.spawns_hash = hash_spawns_mode(&raw);
+    } else {
+        let _ = std::fs::remove_file(dst.join("fast-spawns.mode"));
+    }
+    let kv_path = map_dir.join("live-settings.kv");
+    if kv_path.exists() {
+        let _ = atomic_copy(&kv_path, &dst.join("live-settings.kv"));
+    }
+
+    let body = format!(
+        "map={}\nlivemods_hash={}\narkfix_hash={}\nspawns_hash={}\nmods={}\ncaptured_at={}\n",
+        manifest.map,
+        manifest.livemods_hash,
+        manifest.arkfix_hash,
+        manifest.spawns_hash,
+        manifest.mods.join(","),
+        manifest.captured_at,
+    );
+    atomic_write(&dst.join("manifest.kv"), &body)?;
+    Ok(manifest)
+}
+
+/// Restores `map_dir` from `gate/good/<map>/` (libraries, live-mods.txt, fast-spawns.mode,
+/// live-settings.kv) and returns the restored manifest.
+pub fn restore_known_good(gate_dir: &Path, map_dir: &Path, map: &str) -> Result<KnownGoodManifest, String> {
+    let src = good_dir(gate_dir, map);
+    let manifest = load_known_good_manifest(gate_dir, map)
+        .ok_or_else(|| format!("no known-good snapshot for {map} in {}", src.display()))?;
+    std::fs::create_dir_all(map_dir).map_err(|e| e.to_string())?;
+
+    if src.join("liblivemods.so").exists() {
+        atomic_copy(&src.join("liblivemods.so"), &map_dir.join("liblivemods.so"))?;
+    }
+    if src.join("libarkfix.so").exists() {
+        atomic_copy(&src.join("libarkfix.so"), &map_dir.join("libarkfix.so"))?;
+    }
+    if src.join("live-mods.txt").exists() {
+        atomic_copy(&src.join("live-mods.txt"), &map_dir.join("live-mods.txt"))?;
+    }
+    if src.join("fast-spawns.mode").exists() {
+        atomic_copy(&src.join("fast-spawns.mode"), &map_dir.join("fast-spawns.mode"))?;
+    } else {
+        let _ = std::fs::remove_file(map_dir.join("fast-spawns.mode"));
+    }
+    if src.join("live-settings.kv").exists() {
+        let _ = atomic_copy(&src.join("live-settings.kv"), &map_dir.join("live-settings.kv"));
+    }
+    Ok(manifest)
+}
+
+pub fn append_live_change(ark_dir: &Path, gate_dir: &Path, entry: &LiveChangeEntry) {
+    let _ = std::fs::create_dir_all(gate_dir);
+    let log_path = live_changes_log(gate_dir);
+    if let Ok(line) = serde_json::to_string(entry) {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+    // Mirror a concise line into audit.log so the existing Activity view sees it too.
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(ark_dir.join("audit.log")) {
+        let h = if entry.hash.is_empty() { String::new() } else { format!(" [{}]", short_hash(&entry.hash)) };
+        let _ = writeln!(
+            f,
+            "{}\t{}\tgate\t[{}] {}{h} -> {} ({})",
+            entry.ts, entry.who, entry.map, entry.what, entry.result, entry.detail
+        );
+    }
+}
+
+pub fn read_live_changes(gate_dir: &Path, limit: usize) -> Vec<LiveChangeEntry> {
+    let raw = std::fs::read_to_string(live_changes_log(gate_dir)).unwrap_or_default();
+    let mut entries: Vec<LiveChangeEntry> = raw
+        .lines()
+        .filter_map(|l| serde_json::from_str::<LiveChangeEntry>(l).ok())
+        .collect();
+    if entries.len() > limit {
+        entries.drain(..entries.len() - limit);
+    }
+    entries.reverse();
+    entries
+}
+
+pub fn record_live_change(
+    c: &Config,
+    who: &str,
+    map: &str,
+    kind: &str,
+    what: &str,
+    hash: &str,
+    result: &str,
+    detail: &str,
+) {
+    let entry = LiveChangeEntry {
+        ts: crate::stamp(),
+        ts_unix: now_unix(),
+        who: who.to_string(),
+        map: map.to_string(),
+        kind: kind.to_string(),
+        what: what.to_string(),
+        hash: hash.to_string(),
+        result: result.to_string(),
+        detail: detail.to_string(),
+    };
+    append_live_change(&c.ark_dir, &c.gate_dir(), &entry);
+}
+
+// ---------------------------------------------------------------------------
+// Save-before-change (blocks until SaveWorld completes when players are on)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub enum SaveOutcome {
+    Empty,
+    Saved { players: usize, ms: u64, reply: String },
+}
+
+fn save_file_stamp(c: &Config, map: &str) -> Option<(PathBuf, (u64, u32), u64)> {
+    let fname = format!("{map}.ark");
+    let candidates = [c.saved_dir().join(map).join(&fname), c.saved_dir().join("SavedArks").join(&fname)];
+    candidates
+        .into_iter()
+        .filter_map(|p| {
+            let meta = std::fs::metadata(&p).ok()?;
+            let dur = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+            Some((p, (dur.as_secs(), dur.subsec_nanos()), meta.len()))
+        })
+        .max_by_key(|(_, mt, _)| *mt)
+}
+
+pub fn list_players_sync(c: &Config, map: &str) -> Result<Vec<(String, String)>, String> {
+    let info = c.map_info(map).ok_or_else(|| format!("unknown cluster map '{map}'"))?;
+    let (_, _, rcon_port) = config::ports(&c.game, info.index);
+    let reply = arkrcon::command_at("127.0.0.1", rcon_port, &c.game.admin_password, "ListPlayers", Duration::from_secs(5))?;
+    Ok(arkrcon::parse_players(&reply))
+}
+
+/// If players are online on `map`, runs `SaveWorld` over RCON and waits for the save to
+/// complete on disk. Returns `Err` if players are online and `SaveWorld` fails (callers
+/// MUST abort the live change).
+pub fn save_world_and_wait_sync(c: &Config, map: &str) -> Result<SaveOutcome, String> {
+    let players = list_players_sync(c, map)?;
+    if players.is_empty() {
+        return Ok(SaveOutcome::Empty);
+    }
+    let before = save_file_stamp(c, map);
+    let info = c.map_info(map).ok_or_else(|| format!("unknown cluster map '{map}'"))?;
+    let (_, _, rcon_port) = config::ports(&c.game, info.index);
+    let t0 = Instant::now();
+    let reply = arkrcon::command_at("127.0.0.1", rcon_port, &c.game.admin_password, "SaveWorld", Duration::from_secs(45))
+        .map_err(|e| format!("SaveWorld failed on {map} with {} player(s) online: {e}", players.len()))?;
+    // Wait up to 3s for the save file's mtime/size to reflect the flush if it was already there.
+    if let Some((ref path, before_mt, _)) = before {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if let Ok(meta) = std::fs::metadata(path) {
+                let mt = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| (d.as_secs(), d.subsec_nanos()))
+                    .unwrap_or((0, 0));
+                if mt > before_mt {
+                    break;
+                }
+            }
+            if reply.to_ascii_lowercase().contains("saved") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    Ok(SaveOutcome::Saved {
+        players: players.len(),
+        ms: t0.elapsed().as_millis() as u64,
+        reply: reply.trim().to_string(),
+    })
+}
+
+pub async fn save_world_and_wait(c: &Config, map: &str) -> Result<SaveOutcome, String> {
+    let c2 = c.clone();
+    let map2 = map.to_string();
+    tokio::task::spawn_blocking(move || save_world_and_wait_sync(&c2, &map2))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+// ---------------------------------------------------------------------------
+// Fatal log detection & health checks
+// ---------------------------------------------------------------------------
+
+pub fn find_fatal_log_lines(text: &str) -> Vec<String> {
+    let mut hits = Vec::new();
+    for line in text.lines() {
+        let clean = line.trim();
+        if clean.is_empty() {
+            continue;
+        }
+        let low = clean.to_ascii_lowercase();
+        if low.contains("lowlevelfatalerror")
+            || low.contains("fatal error")
+            || low.contains("signal 11 caught")
+            || low.contains("assertion failed")
+            || low.contains("bad name index")
+            || low.contains("loglinker:warning")
+            || low.contains("mount failed")
+            || low.contains("gate refused")
+        {
+            hits.push(clean.to_string());
+        }
+    }
+    hits
+}
+
+fn read_log_from(path: &Path, offset: u64) -> String {
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let Ok(len) = f.metadata().map(|m| m.len()) else {
+        return String::new();
+    };
+    if len <= offset {
+        return String::new();
+    }
+    if f.seek(SeekFrom::Start(offset)).is_err() {
+        return String::new();
+    }
+    let mut s = String::new();
+    let _ = f.read_to_string(&mut s);
+    s
+}
+
+pub fn read_tail_crash_reason(log_path: &Path) -> String {
+    let raw = std::fs::read(log_path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let tail: Vec<&str> = raw.lines().rev().take(40).collect();
+    let joined: String = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+    let fatals = find_fatal_log_lines(&joined);
+    if !fatals.is_empty() {
+        fatals.into_iter().take(3).collect::<Vec<_>>().join(" | ")
+    } else {
+        raw.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unexpected server exit").trim().to_string()
+    }
+}
+
+fn resolve_cluster_map(c: &Config, name: &str) -> Result<String, String> {
+    let norm = |x: &str| x.to_lowercase().replace([' ', '_', '-'], "");
+    let want = norm(name);
+    let maps = c.cluster_maps();
+    if let Some(m) = maps.iter().find(|m| norm(&m.map) == want || norm(&m.title) == want) {
+        return Ok(m.map.clone());
+    }
+    let hits: Vec<_> = maps.iter().filter(|m| norm(&m.map).contains(&want) || norm(&m.title).contains(&want)).collect();
+    match hits[..] {
+        [one] => Ok(one.map.clone()),
+        [] => Err(format!("no cluster map called '{name}'")),
+        _ => Err(format!("'{name}' could be {}", hits.iter().map(|m| m.title.as_str()).collect::<Vec<_>>().join(" or "))),
+    }
+}
+
+fn unit_active_sync(unit: &str) -> bool {
+    Command::new("systemctl")
+        .args(["is-active", "--quiet", unit])
+        .stdin(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn map_pid_sync(c: &Config, map: &str) -> Option<u32> {
+    let cp = c.map_dir(map).join("child.pid");
+    if let Ok(raw) = std::fs::read_to_string(&cp) {
+        if let Ok(p) = raw.trim().parse::<u32>() {
+            if Path::new(&format!("/proc/{p}")).exists() {
+                return Some(p);
+            }
+        }
+    }
+    let out = Command::new("systemctl")
+        .args(["show", "-p", "MainPID", "--value", &c.unit(map)])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse::<u32>().ok().filter(|&p| p > 0)
+}
+
+fn testmap_pid_sync(unit: &str) -> Option<u32> {
+    let out = Command::new("systemctl")
+        .args(["--user", "show", "-p", "MainPID", "--value", unit])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse::<u32>().ok().filter(|&p| p > 0)
+}
+
+// ---------------------------------------------------------------------------
+// CLI: ark stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> ...
+// ---------------------------------------------------------------------------
+
+pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err(
+            "usage:\n  ark stage livemods <path.so> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--by <who>]\n  ark stage arkfix <path.so> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--by <who>]\n  ark stage mod <workshop-id> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--by <who>]\n  ark stage spawns <mode-spec> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--by <who>]"
+                .into(),
+        );
+    }
+    let kind = args[0];
+    let artifact = args[1];
+    if !matches!(kind, "livemods" | "arkfix" | "mod" | "spawns") {
+        return Err(format!("unknown stage kind '{kind}'; expected livemods, arkfix, mod, or spawns"));
+    }
+    let mut map_arg: Option<String> = None;
+    let mut testmap_name: Option<String> = None;
+    let mut wait_client = false;
+    let mut soak_secs: u64 = 6;
+    let mut by = default_actor();
+
+    let mut i = 2;
+    while i < args.len() {
+        match args[i] {
+            "--map" if i + 1 < args.len() => {
+                map_arg = Some(args[i + 1].to_string());
+                i += 2;
+            }
+            "--testmap" if i + 1 < args.len() => {
+                testmap_name = Some(args[i + 1].to_string());
+                i += 2;
+            }
+            "--wait-client" => {
+                wait_client = true;
+                i += 1;
+            }
+            "--soak" if i + 1 < args.len() => {
+                soak_secs = args[i + 1].parse().map_err(|_| "invalid --soak seconds")?;
+                i += 2;
+            }
+            "--by" if i + 1 < args.len() => {
+                by = args[i + 1].to_string();
+                i += 2;
+            }
+            other => return Err(format!("unknown option '{other}' for 'ark stage'")),
+        }
+    }
+
+    let map = resolve_cluster_map(c, map_arg.as_deref().ok_or("missing --map <Map>")?)?;
+    let tm_name = testmap_name.unwrap_or_else(|| format!("stage-{}", map.to_ascii_lowercase()));
+
+    let tm = testmap::find(&c.ark_dir, &tm_name).ok_or_else(|| {
+        format!(
+            "staging testmap '{tm_name}' is not running. Start a staging copy of {map}'s save first:\n  ark testmap up {tm_name} --from-save {map} --wait"
+        )
+    })?;
+    let unit_st = testmap::user_unit_state(&tm.unit);
+    if !testmap::is_unit_running_state(&unit_st) {
+        return Err(format!(
+            "staging testmap '{tm_name}' is {unit_st}. Start it first: ark testmap up {tm_name} --from-save {map} --wait"
+        ));
+    }
+    if tm.source_save_map.as_deref() != Some(map.as_str()) {
+        return Err(format!(
+            "REFUSED: staging testmap '{tm_name}' was NOT initialized from {map}'s save (source_save_map={:?}). Recreate with:\n  ark testmap down {tm_name} --purge && ark testmap up {tm_name} --from-save {map} --wait",
+            tm.source_save_map
+        ));
+    }
+
+    let target = wait::target_from_testmap(c, &tm);
+    let check_tm_players = || -> Result<Vec<(String, String)>, String> {
+        let r = arkrcon::command_at("127.0.0.1", tm.rcon_port, &tm.admin_password, "ListPlayers", Duration::from_secs(5))?;
+        Ok(arkrcon::parse_players(&r))
+    };
+
+    let mut players = check_tm_players().map_err(|e| format!("staging testmap '{tm_name}' RCON unavailable: {e}"))?;
+    if players.is_empty() {
+        if wait_client {
+            println!("[stage] waiting for a real client to connect to staging testmap '{tm_name}' (game port {}, query {})...", tm.game_port, tm.query_port);
+            wait::wait_players(&target, 1, false)?;
+            players = check_tm_players()?;
+        }
+    }
+    if players.is_empty() {
+        return Err(format!(
+            "REFUSED: staging gate requires a client connected to testmap '{tm_name}' (0 players connected on port {}). Connect a client (or pass --wait-client / run `bun tools/vps.ts stage ...` which connects the headless client automatically).",
+            tm.game_port
+        ));
+    }
+    println!(
+        "[stage] staging testmap '{}' verified: copy of {} save, {} client(s) connected ({})",
+        tm.name,
+        map,
+        players.len(),
+        players.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ")
+    );
+
+    // Compute artifact content hash.
+    let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
+    let (hash, mod_id_opt, what_desc) = match kind {
+        "livemods" => {
+            let p = Path::new(artifact);
+            let h = hash_file(p)?;
+            (h, None, format!("stage livemods {}", p.display()))
+        }
+        "arkfix" => {
+            let p = Path::new(artifact);
+            let h = hash_file(p)?;
+            (h, None, format!("stage arkfix {}", p.display()))
+        }
+        "mod" => {
+            if !config::valid_mod_id(artifact) {
+                return Err(format!("invalid mod id '{artifact}'"));
+            }
+            let h = hash_mod(&mods_dir, artifact)?;
+            (h, Some(artifact.to_string()), format!("stage mod {artifact}"))
+        }
+        "spawns" => {
+            let norm = normalize_spawns_mode(artifact);
+            let h = hash_spawns_mode(&norm);
+            (h, None, format!("stage spawns '{norm}'"))
+        }
+        _ => unreachable!(),
+    };
+
+    let gdir = c.gate_dir();
+    if let Some(blk) = check_blocked(&gdir, &hash) {
+        return Err(format!(
+            "REFUSED: {kind} artifact {} is already BLOCKED ({}). Fix the artifact so its content hash changes before re-staging.",
+            short_hash(&hash),
+            blk.reason
+        ));
+    }
+
+    let log_offset = std::fs::metadata(&target.log_path).map(|m| m.len()).unwrap_or(0);
+    let pid_before = testmap_pid_sync(&tm.unit);
+
+    // Apply the artifact to the staging testmap and verify it does not crash or error.
+    let apply_res: Result<String, String> = match kind {
+        "livemods" => {
+            let prev_receipt = std::fs::read_to_string(tm.state_dir.join("live-mods.json")).ok();
+            atomic_copy(Path::new(artifact), &tm.livemods_so)?;
+            println!("[stage] swapped {} into {} (hash {}); soaking {}s...", artifact, tm.livemods_so.display(), short_hash(&hash), soak_secs);
+            let deadline = Instant::now() + Duration::from_secs(soak_secs.max(3));
+            while Instant::now() < deadline {
+                if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                    let why = read_tail_crash_reason(&target.log_path);
+                    let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging: {why}"), 0);
+                    return Err(format!("STAGING CRASH: testmap '{tm_name}' died after loading livemods {} (blocked hash): {why}", short_hash(&hash)));
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            let _ = prev_receipt;
+            Ok(format!("livemods {} loaded & soaked {}s on {} with client connected", short_hash(&hash), soak_secs, tm.name))
+        }
+        "mod" => {
+            let live_mods_path = tm.state_dir.join("live-mods.txt");
+            let mut list: Vec<String> = std::fs::read_to_string(&live_mods_path)
+                .unwrap_or_default()
+                .lines()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect();
+            if !list.iter().any(|x| x == artifact) {
+                list.push(artifact.to_string());
+            }
+            atomic_write(&live_mods_path, &format!("{}\n", list.join("\n")))?;
+            println!("[stage] live-mounting mod {artifact} (hash {}) on staging testmap '{}'...", short_hash(&hash), tm.name);
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let mut mounted = false;
+            while Instant::now() < deadline {
+                if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                    let why = read_tail_crash_reason(&target.log_path);
+                    let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging mounting mod {artifact}: {why}"), 0);
+                    return Err(format!("STAGING CRASH: testmap '{tm_name}' crashed while live-mounting mod {artifact} (hash {} BLOCKED): {why}", short_hash(&hash)));
+                }
+                let delta = read_log_from(&target.log_path, log_offset);
+                let fatals = find_fatal_log_lines(&delta);
+                if !fatals.is_empty() {
+                    let why = fatals.into_iter().take(3).collect::<Vec<_>>().join(" | ");
+                    let _ = block_artifact(&gdir, kind, &hash, &map, &format!("staging fatal error mounting mod {artifact}: {why}"), 0);
+                    return Err(format!("STAGING FAILED: fatal log error mounting mod {artifact} (hash {} BLOCKED): {why}", short_hash(&hash)));
+                }
+                if let Ok(raw) = std::fs::read_to_string(tm.state_dir.join("live-mods.json")) {
+                    if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                        let phase = v["phase"].as_str().unwrap_or("");
+                        let has_mod = v["mods"].as_array().is_some_and(|a| a.iter().any(|x| x.as_str() == Some(artifact)));
+                        if has_mod && phase == "done" {
+                            mounted = true;
+                            break;
+                        }
+                        if matches!(phase, "failed" | "blocked" | "gate_refused") {
+                            let why = v["why"].as_str().unwrap_or("live mount failed");
+                            return Err(format!("STAGING FAILED: mod {artifact} live-mount phase={phase} ({why})"));
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            if !mounted {
+                return Err(format!("STAGING FAILED: timed out waiting for mod {artifact} to mount on '{tm_name}'"));
+            }
+            std::thread::sleep(Duration::from_secs(soak_secs.min(10)));
+            Ok(format!("mod {artifact} ({}) live-mounted cleanly on {} with client connected", short_hash(&hash), tm.name))
+        }
+        "spawns" => {
+            let norm = normalize_spawns_mode(artifact);
+            let mode_path = tm.state_dir.join("fast-spawns.mode");
+            atomic_write(&mode_path, &format!("{norm}\n"))?;
+            let diag_path = tm.state_dir.join("spawn-diag.json");
+            let prev_diag = std::fs::read_to_string(&diag_path).ok();
+            let _ = std::fs::write(tm.state_dir.join("spawn-diag.req"), "1\n");
+            let deadline = Instant::now() + Duration::from_secs(soak_secs.max(5));
+            let mut saw_diag = false;
+            while Instant::now() < deadline {
+                if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                    let why = read_tail_crash_reason(&target.log_path);
+                    let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging spawns '{norm}': {why}"), 0);
+                    return Err(format!("STAGING CRASH: testmap '{tm_name}' died after spawns change (hash {} BLOCKED): {why}", short_hash(&hash)));
+                }
+                if let Ok(cur) = std::fs::read_to_string(&diag_path) {
+                    if prev_diag.as_deref() != Some(cur.as_str()) {
+                        saw_diag = true;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            if !saw_diag {
+                return Err(format!("STAGING FAILED: testmap '{tm_name}' did not acknowledge spawns change (spawn-diag.json did not update)"));
+            }
+            Ok(format!("spawns '{norm}' ({}) verified on {} with client connected", short_hash(&hash), tm.name))
+        }
+        "arkfix" => {
+            atomic_copy(Path::new(artifact), &tm.arkfix_so)?;
+            let _ = Command::new("systemctl").args(["--user", "restart", &tm.unit]).stdin(Stdio::null()).status();
+            wait::wait_ready(&target)?;
+            if wait_client {
+                wait::wait_players(&target, 1, false)?;
+            }
+            std::thread::sleep(Duration::from_secs(soak_secs.max(3)));
+            Ok(format!("arkfix {} booted & soaked {}s on {} with client connected", short_hash(&hash), soak_secs, tm.name))
+        }
+        _ => unreachable!(),
+    };
+
+    let detail = match apply_res {
+        Ok(d) => d,
+        Err(e) => {
+            record_live_change(c, &by, &map, "stage_fail", &what_desc, &hash, "failed", &e);
+            return Err(e);
+        }
+    };
+
+    // Post-soak invariant checks: still alive, same PID (except arkfix restart), 0 fatal log errors, client still connected.
+    let delta = read_log_from(&target.log_path, log_offset);
+    let fatals = find_fatal_log_lines(&delta);
+    if !fatals.is_empty() {
+        let why = fatals.into_iter().take(3).collect::<Vec<_>>().join(" | ");
+        let _ = block_artifact(&gdir, kind, &hash, &map, &format!("staging log errors: {why}"), 0);
+        record_live_change(c, &by, &map, "stage_fail", &what_desc, &hash, "blocked", &why);
+        return Err(format!("STAGING FAILED (hash {} BLOCKED): fatal/linker errors in staging log: {why}", short_hash(&hash)));
+    }
+    if kind != "arkfix" {
+        let pid_after = testmap_pid_sync(&tm.unit);
+        if pid_before.is_some() && pid_after != pid_before {
+            let why = format!("staging PID changed ({pid_before:?} -> {pid_after:?})");
+            let _ = block_artifact(&gdir, kind, &hash, &map, &why, 0);
+            record_live_change(c, &by, &map, "stage_fail", &what_desc, &hash, "blocked", &why);
+            return Err(format!("STAGING FAILED (hash {} BLOCKED): {why}", short_hash(&hash)));
+        }
+    }
+    let players_after = check_tm_players().map_err(|e| format!("staging RCON died after applying change: {e}"))?;
+    if players_after.is_empty() {
+        let why = "connected client dropped during staging test";
+        record_live_change(c, &by, &map, "stage_fail", &what_desc, &hash, "failed", why);
+        return Err(format!("STAGING FAILED: {why}"));
+    }
+
+    let pass = PassRecord {
+        kind: kind.to_string(),
+        map: map.clone(),
+        hash: hash.clone(),
+        mod_id: mod_id_opt,
+        client_connected: true,
+        save_copied: true,
+        testmap: tm.name.clone(),
+        passed_at: now_unix(),
+        by: by.clone(),
+        detail: detail.clone(),
+    };
+    let path = record_pass(&gdir, &pass)?;
+    record_live_change(c, &by, &map, "stage_pass", &what_desc, &hash, "passed", &detail);
+    println!("[stage] PASS recorded: {} ({})", path.display(), short_hash(&hash));
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Canary ordering helper (pure & unit-tested)
+// ---------------------------------------------------------------------------
+
+/// Orders target maps so empty maps always come first (canary first), then populated maps.
+/// Refuses if populated maps are targeted with zero empty maps available to canary on.
+pub fn plan_canary_order(
+    targets: &[(String, usize)],
+    explicit_canary: Option<&str>,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let mut empty: Vec<String> = targets.iter().filter(|(_, p)| *p == 0).map(|(m, _)| m.clone()).collect();
+    let populated: Vec<String> = targets.iter().filter(|(_, p)| *p > 0).map(|(m, _)| m.clone()).collect();
+    if let Some(can) = explicit_canary {
+        if let Some(pos) = empty.iter().position(|m| m == can) {
+            let chosen = empty.remove(pos);
+            empty.insert(0, chosen);
+        } else if populated.iter().any(|m| m == can) {
+            return Err(format!("REFUSED: canary map '{can}' currently has players online; pick an empty map"));
+        } else {
+            return Err(format!("REFUSED: canary map '{can}' is not among the running target maps"));
+        }
+    }
+    if !populated.is_empty() && empty.is_empty() {
+        return Err(format!(
+            "REFUSED: canary required before touching populated map(s) [{}], but no empty running map is available. Start an empty map or wait for a map to empty.",
+            populated.join(", ")
+        ));
+    }
+    Ok((empty, populated))
+}
+
+// ---------------------------------------------------------------------------
+// CLI: ark promote <livemods|arkfix|mod|spawns> <artifact> ...
+// ---------------------------------------------------------------------------
+
+pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
+    if args.len() < 2 {
+        return Err(
+            "usage:\n  ark promote livemods <path.so> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--by <who>]\n  ark promote arkfix <path.so> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--by <who>]\n  ark promote mod <workshop-id> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--by <who>]\n  ark promote spawns <mode-spec> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--by <who>]"
+                .into(),
+        );
+    }
+    let kind = args[0];
+    let artifact = args[1];
+    if !matches!(kind, "livemods" | "arkfix" | "mod" | "spawns") {
+        return Err(format!("unknown promote kind '{kind}'; expected livemods, arkfix, mod, or spawns"));
+    }
+    let mut maps_spec: Option<String> = None;
+    let mut canary_opt: Option<String> = None;
+    let mut soak_secs: u64 = 10;
+    let mut by = default_actor();
+
+    let mut i = 2;
+    while i < args.len() {
+        match args[i] {
+            "--maps" if i + 1 < args.len() => {
+                maps_spec = Some(args[i + 1].to_string());
+                i += 2;
+            }
+            "--canary" if i + 1 < args.len() => {
+                canary_opt = Some(resolve_cluster_map(c, args[i + 1])?);
+                i += 2;
+            }
+            "--soak" if i + 1 < args.len() => {
+                soak_secs = args[i + 1].parse().map_err(|_| "invalid --soak seconds")?;
+                i += 2;
+            }
+            "--by" if i + 1 < args.len() => {
+                by = args[i + 1].to_string();
+                i += 2;
+            }
+            other => return Err(format!("unknown option '{other}' for 'ark promote'")),
+        }
+    }
+
+    let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
+    let (hash, mod_id_opt, what_desc) = match kind {
+        "livemods" => (hash_file(Path::new(artifact))?, None, format!("promote livemods {}", Path::new(artifact).display())),
+        "arkfix" => (hash_file(Path::new(artifact))?, None, format!("promote arkfix {}", Path::new(artifact).display())),
+        "mod" => {
+            if !config::valid_mod_id(artifact) {
+                return Err(format!("invalid mod id '{artifact}'"));
+            }
+            (hash_mod(&mods_dir, artifact)?, Some(artifact.to_string()), format!("promote mod {artifact}"))
+        }
+        "spawns" => {
+            let norm = normalize_spawns_mode(artifact);
+            (hash_spawns_mode(&norm), None, format!("promote spawns '{norm}'"))
+        }
+        _ => unreachable!(),
+    };
+
+    // Resolve running target maps.
+    let target_maps: Vec<String> = match maps_spec.as_deref() {
+        None | Some("all") => c
+            .cluster_maps()
+            .into_iter()
+            .map(|m| m.map)
+            .filter(|m| unit_active_sync(&c.unit(m)))
+            .collect(),
+        Some(list) => {
+            let mut v = Vec::new();
+            for item in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                let m = resolve_cluster_map(c, item)?;
+                if !v.contains(&m) {
+                    v.push(m);
+                }
+            }
+            v
+        }
+    };
+    if target_maps.is_empty() {
+        return Err("no running cluster maps matched".into());
+    }
+
+    // 1. Staging gate check for EVERY target map before touching any map.
+    let gdir = c.gate_dir();
+    for map in &target_maps {
+        if let Err(e) = check_pass(&gdir, kind, map, &hash, mod_id_opt.as_deref()) {
+            record_live_change(c, &by, map, "gate_refused", &what_desc, &hash, "refused", &e);
+            return Err(e);
+        }
+    }
+
+    // 2. Partition into empty (canary first) vs populated maps.
+    let mut with_counts: Vec<(String, usize)> = Vec::new();
+    for map in &target_maps {
+        let count = list_players_sync(c, map).map(|p| p.len()).unwrap_or(0);
+        with_counts.push((map.clone(), count));
+    }
+    let (empty_maps, populated_maps) = plan_canary_order(&with_counts, canary_opt.as_deref())?;
+    println!(
+        "[promote] {} ({}) — canary/empty first: [{}], then populated: [{}]",
+        what_desc,
+        short_hash(&hash),
+        empty_maps.join(", "),
+        populated_maps.join(", ")
+    );
+
+    let ordered: Vec<(String, bool)> = empty_maps
+        .into_iter()
+        .map(|m| (m, false))
+        .chain(populated_maps.into_iter().map(|m| (m, true)))
+        .collect();
+
+    for (idx, (map, has_players)) in ordered.iter().enumerate() {
+        let is_canary = idx == 0 && !has_players;
+        seed_map_libraries(c, map)?;
+        let map_dir = c.map_dir(map);
+
+        // 3. Save-before-change for any map with players online.
+        let save_note = match save_world_and_wait_sync(c, map)? {
+            SaveOutcome::Empty => "empty map".to_string(),
+            SaveOutcome::Saved { players, ms, reply } => {
+                println!("[promote] {map}: saved world ({players} player(s) online) in {ms} ms ({reply})");
+                format!("saved world ({players} on, {ms}ms)")
+            }
+        };
+
+        // 4. Snapshot known-good & record pending-change for supervisor rollback.
+        snapshot_known_good(&gdir, &map_dir, map, &c.effective_mods(map), false)?;
+        let pc = PendingChange {
+            ts: now_unix(),
+            kind: kind.to_string(),
+            what: what_desc.clone(),
+            hash: hash.clone(),
+            mod_id: mod_id_opt.clone(),
+            by: by.clone(),
+            prev_good_dir: good_dir(&gdir, map).display().to_string(),
+        };
+        write_pending_change(&map_dir, &pc)?;
+
+        let log_path = c.server_log(map);
+        let log_off = std::fs::metadata(&log_path).map(|m| m.len()).unwrap_or(0);
+        let pid_before = map_pid_sync(c, map);
+
+        // 5. Apply the change to this map only.
+        match kind {
+            "livemods" => {
+                atomic_copy(Path::new(artifact), &c.map_livemods_so(map))?;
+            }
+            "arkfix" => {
+                atomic_copy(Path::new(artifact), &c.map_arkfix_so(map))?;
+                println!("[promote] {map}: staged new libarkfix.so (takes effect on next handover)");
+            }
+            "mod" => {
+                let mut list = c.effective_mods(map);
+                if !list.iter().any(|x| x == artifact) {
+                    list.push(artifact.to_string());
+                }
+                crate::modinstall::write_live_mods(c, map, &list)?;
+            }
+            "spawns" => {
+                let norm = normalize_spawns_mode(artifact);
+                atomic_write(&map_dir.join("fast-spawns.mode"), &format!("{norm}\n"))?;
+            }
+            _ => unreachable!(),
+        }
+
+        // 6. Verify health (soak canary longer so a bad change never reaches populated maps).
+        let wait_s = if is_canary { soak_secs.max(5) } else { 3 };
+        let deadline = Instant::now() + Duration::from_secs(wait_s);
+        let mut healthy = true;
+        let mut fail_reason = String::new();
+        while Instant::now() < deadline {
+            if !unit_active_sync(&c.unit(map)) {
+                healthy = false;
+                fail_reason = read_tail_crash_reason(&log_path);
+                break;
+            }
+            if kind != "arkfix" {
+                if let (Some(b), Some(a)) = (pid_before, map_pid_sync(c, map)) {
+                    if a != b {
+                        healthy = false;
+                        fail_reason = format!("server process restarted during rollout ({b} -> {a})");
+                        break;
+                    }
+                }
+            }
+            let delta = read_log_from(&log_path, log_off);
+            let fatals = find_fatal_log_lines(&delta);
+            if !fatals.is_empty() {
+                healthy = false;
+                fail_reason = fatals.into_iter().take(2).collect::<Vec<_>>().join(" | ");
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        if healthy && list_players_sync(c, map).is_err() {
+            healthy = false;
+            fail_reason = "RCON stopped answering after live change".into();
+        }
+
+        if !healthy {
+            let _ = block_artifact(&gdir, kind, &hash, map, &fail_reason, wait_s);
+            let _ = restore_known_good(&gdir, &map_dir, map);
+            clear_pending_change(&map_dir);
+            record_live_change(c, &by, map, kind, &what_desc, &hash, "rolled_back_and_blocked", &fail_reason);
+            return Err(format!(
+                "PROMOTE HALTED on {} ({}): {} — rolled back & blocked hash {}. Populated maps untouched.",
+                map,
+                if is_canary { "CANARY" } else { "map" },
+                fail_reason,
+                short_hash(&hash)
+            ));
+        }
+
+        let res_tag = if is_canary { "canary_ok" } else if *has_players { "saved_and_applied" } else { "applied" };
+        record_live_change(c, &by, map, kind, &what_desc, &hash, res_tag, &save_note);
+        println!("[promote] {map}: {res_tag} ({save_note})");
+    }
+
+    // If promoting livemods/arkfix across the whole cluster, update bin/ default baseline too.
+    if maps_spec.is_none() || maps_spec.as_deref() == Some("all") {
+        if kind == "livemods" {
+            let _ = atomic_copy(Path::new(artifact), &c.ark_dir.join("bin/liblivemods.so"));
+        } else if kind == "arkfix" {
+            let _ = atomic_copy(Path::new(artifact), &c.ark_dir.join("bin/libarkfix.so"));
+        }
+    }
+    println!("[promote] complete: {} ({}) applied to {} map(s)", what_desc, short_hash(&hash), ordered.len());
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// CLI: ark rollback web | <map>
+// ---------------------------------------------------------------------------
+
+pub fn cmd_rollback(c: &Config, args: &[&str]) -> Result<(), String> {
+    let by = default_actor();
+    match args {
+        ["web"] => rollback_web(c, &by),
+        [map_arg] => rollback_map(c, map_arg, &by),
+        _ => Err("usage:\n  ark rollback web      roll back the website binary to the previous release\n  ark rollback <map>    restore a map to its last known-good library/mod set".into()),
+    }
+}
+
+pub fn rollback_web(c: &Config, by: &str) -> Result<(), String> {
+    let rel_dir = c.releases_dir();
+    let prev = rel_dir.join("ark.prev");
+    if !prev.exists() {
+        return Err(format!("no previous website build found at {}", prev.display()));
+    }
+    let bin = c.ark_dir.join("bin/ark");
+    let prev_hash = hash_file(&prev).unwrap_or_default();
+    let failed_backup = rel_dir.join("ark.rolled-back");
+    if bin.exists() {
+        let _ = atomic_copy(&bin, &failed_backup);
+    }
+    atomic_copy(&prev, &bin)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755));
+    }
+    let st = Command::new("systemctl").args(["restart", "ark-panel"]).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
+    if !st.success() {
+        return Err("systemctl restart ark-panel failed after rollback".into());
+    }
+    // Wait up to 8s for ark-panel health endpoint.
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut healthy = false;
+    while Instant::now() < deadline {
+        if Command::new("curl")
+            .args(["-sf", "--max-time", "2", &format!("http://{}/api/auth/info", c.listen)])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+        {
+            healthy = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    if !healthy {
+        return Err("ark-panel did not answer /api/auth/info after rollback".into());
+    }
+    // Swap prev.json -> current.json if present.
+    if rel_dir.join("prev.json").exists() {
+        let _ = atomic_copy(&rel_dir.join("prev.json"), &rel_dir.join("current.json"));
+    }
+    record_live_change(c, by, "web", "web_rollback", "rollback website to previous build", &prev_hash, "rolled_back", "ark-panel healthy");
+    println!("website rolled back to {} ({}) and ark-panel is healthy", prev.display(), short_hash(&prev_hash));
+    Ok(())
+}
+
+pub fn rollback_map(c: &Config, map_arg: &str, by: &str) -> Result<(), String> {
+    let map = resolve_cluster_map(c, map_arg)?;
+    let map_dir = c.map_dir(&map);
+    let gdir = c.gate_dir();
+
+    if unit_active_sync(&c.unit(&map)) {
+        if let SaveOutcome::Saved { players, ms, .. } = save_world_and_wait_sync(c, &map)? {
+            println!("saved {map} ({players} player(s) online) in {ms} ms before rollback");
+        }
+    }
+    if let Some(pc) = read_pending_change(&map_dir) {
+        let _ = block_artifact(&gdir, &pc.kind, &pc.hash, &map, "manually rolled back", now_unix().saturating_sub(pc.ts));
+    }
+    let manifest = restore_known_good(&gdir, &map_dir, &map)?;
+    clear_pending_change(&map_dir);
+    let _ = std::fs::remove_file(map_dir.join("crash-breaker.json"));
+    record_live_change(
+        c,
+        by,
+        &map,
+        "rollback",
+        &format!("restore known-good (livemods={}, mods=[{}])", short_hash(&manifest.livemods_hash), manifest.mods.join(",")),
+        &manifest.livemods_hash,
+        "rolled_back",
+        "manual rollback",
+    );
+    println!(
+        "restored {map} to known-good (livemods {}, mods [{}])",
+        short_hash(&manifest.livemods_hash),
+        manifest.mods.join(",")
+    );
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// CLI: ark gate status|log|unblock|reset-breaker
+// ---------------------------------------------------------------------------
+
+pub fn cmd_gate(c: &Config, args: &[&str]) -> Result<(), String> {
+    let gdir = c.gate_dir();
+    match args {
+        [] | ["status"] => {
+            let v = gate_status_json(c);
+            let passes = v["passes"].as_array().map(|a| a.len()).unwrap_or(0);
+            let blocked = v["blocked"].as_array().cloned().unwrap_or_default();
+            println!("Safety gate: {}", gdir.display());
+            println!("  Staging passes: {passes}");
+            println!("  Blocked hashes: {}", blocked.len());
+            for b in &blocked {
+                println!(
+                    "    BLOCKED {} ({}, {}): {}",
+                    short_hash(b["hash"].as_str().unwrap_or("")),
+                    b["kind"].as_str().unwrap_or(""),
+                    b["map"].as_str().unwrap_or(""),
+                    b["reason"].as_str().unwrap_or("")
+                );
+            }
+            if let Some(wr) = v["web_release"].as_object() {
+                let cur = wr.get("current").and_then(|x| x["sha"].as_str()).unwrap_or("unknown");
+                let prev = wr.get("prev_available").and_then(|x| x.as_bool()).unwrap_or(false);
+                println!("  Website build:  current={cur}  rollback_ready={prev}");
+            }
+            if let Some(changes) = v["live_changes"].as_array() {
+                println!("\nRecent live changes ({}):", changes.len().min(12));
+                for ch in changes.iter().take(12) {
+                    println!(
+                        "  {}  {:<12} {:<14} {:<12} {:<20} {}",
+                        ch["ts"].as_str().unwrap_or(""),
+                        ch["who"].as_str().unwrap_or(""),
+                        ch["map"].as_str().unwrap_or(""),
+                        short_hash(ch["hash"].as_str().unwrap_or("")),
+                        ch["result"].as_str().unwrap_or(""),
+                        ch["what"].as_str().unwrap_or("")
+                    );
+                }
+            }
+            Ok(())
+        }
+        ["log", rest @ ..] => {
+            let n = rest.first().and_then(|s| s.parse::<usize>().ok()).unwrap_or(30);
+            for ch in read_live_changes(&gdir, n) {
+                println!(
+                    "{}  {:<12} {:<14} {:<12} {:<22} {} ({})",
+                    ch.ts,
+                    ch.who,
+                    ch.map,
+                    short_hash(&ch.hash),
+                    ch.result,
+                    ch.what,
+                    ch.detail
+                );
+            }
+            Ok(())
+        }
+        ["unblock", hash] => {
+            let removed = unblock_artifact(&gdir, hash)?;
+            if removed {
+                record_live_change(c, &default_actor(), "cluster", "unblock", "unblocked artifact hash", hash, "unblocked", "manual owner unblock");
+                println!("unblocked {}", short_hash(hash));
+            } else {
+                println!("hash {} was not blocked", short_hash(hash));
+            }
+            Ok(())
+        }
+        ["reset-breaker", map_arg] => {
+            let map = resolve_cluster_map(c, map_arg)?;
+            let p = c.map_dir(&map).join("crash-breaker.json");
+            let _ = std::fs::remove_file(&p);
+            record_live_change(c, &default_actor(), &map, "reset_breaker", "cleared crash-loop circuit breaker", "", "cleared", "ready to start");
+            println!("cleared crash-loop breaker for {map}");
+            Ok(())
+        }
+        _ => Err("usage: ark gate [status | log [N] | unblock <sha256> | reset-breaker <map>]".into()),
+    }
+}
+
+pub fn gate_status_json(c: &Config) -> Value {
+    let gdir = c.gate_dir();
+    let mut passes: Vec<PassRecord> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(passes_dir(&gdir)) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|s| s.to_str()) == Some("pass") {
+                if let Ok(raw) = std::fs::read_to_string(&p) {
+                    let kv = parse_kv(&raw);
+                    passes.push(PassRecord {
+                        kind: kv.get("kind").cloned().unwrap_or_default(),
+                        map: kv.get("map").cloned().unwrap_or_default(),
+                        hash: kv.get("hash").cloned().unwrap_or_default(),
+                        mod_id: kv.get("mod_id").filter(|s| !s.is_empty()).cloned(),
+                        client_connected: kv.get("client_connected").is_some_and(|v| v == "true"),
+                        save_copied: kv.get("save_copied").is_some_and(|v| v == "true"),
+                        testmap: kv.get("testmap").cloned().unwrap_or_default(),
+                        passed_at: kv.get("passed_at").and_then(|v| v.parse().ok()).unwrap_or(0),
+                        by: kv.get("by").cloned().unwrap_or_default(),
+                        detail: kv.get("detail").cloned().unwrap_or_default(),
+                    });
+                }
+            }
+        }
+    }
+    passes.sort_by(|a, b| b.passed_at.cmp(&a.passed_at));
+
+    let mut blocked: Vec<BlockRecord> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(blocked_dir(&gdir)) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|s| s.to_str()) == Some("block") {
+                if let Ok(raw) = std::fs::read_to_string(&p) {
+                    let kv = parse_kv(&raw);
+                    blocked.push(BlockRecord {
+                        kind: kv.get("kind").cloned().unwrap_or_default(),
+                        hash: kv.get("hash").cloned().unwrap_or_default(),
+                        map: kv.get("map").cloned().unwrap_or_default(),
+                        reason: kv.get("reason").cloned().unwrap_or_default(),
+                        blocked_at: kv.get("blocked_at").and_then(|v| v.parse().ok()).unwrap_or(0),
+                        crash_uptime_s: kv.get("crash_uptime_s").and_then(|v| v.parse().ok()).unwrap_or(0),
+                    });
+                }
+            }
+        }
+    }
+    blocked.sort_by(|a, b| b.blocked_at.cmp(&a.blocked_at));
+
+    let mut map_alerts: Vec<Value> = Vec::new();
+    for m in c.cluster_maps() {
+        let mdir = c.map_dir(&m.map);
+        let refusal = std::fs::read_to_string(mdir.join("gate-refusal.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+        let rollback = std::fs::read_to_string(mdir.join("last-rollback.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+        let breaker = std::fs::read_to_string(mdir.join("crash-breaker.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+        if refusal.is_some() || rollback.is_some() || breaker.is_some() {
+            map_alerts.push(json!({
+                "map": m.map,
+                "title": m.title,
+                "refusal": refusal,
+                "last_rollback": rollback,
+                "crash_breaker": breaker,
+            }));
+        }
+    }
+
+    let rel_dir = c.releases_dir();
+    let cur_rel = std::fs::read_to_string(rel_dir.join("current.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let prev_rel = std::fs::read_to_string(rel_dir.join("prev.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+
+    json!({
+        "passes": passes,
+        "blocked": blocked,
+        "live_changes": read_live_changes(&gdir, 100),
+        "alerts": map_alerts,
+        "web_release": {
+            "current": cur_rel,
+            "previous": prev_rel,
+            "prev_available": rel_dir.join("ark.prev").exists(),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp_dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ark-gate-{tag}-{}-{}", std::process::id(), now_unix()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn staging_gate_requires_pass_and_respects_blocklist() {
+        let g = tmp_dir("pass-block");
+        let h = hash_bytes(b"fake-liblivemods-bytes");
+        // Refused without pass.
+        assert!(check_pass(&g, "livemods", "TheIsland", &h, None).is_err());
+
+        // Incomplete pass (no client connected) is refused.
+        record_pass(
+            &g,
+            &PassRecord {
+                kind: "livemods".into(),
+                map: "TheIsland".into(),
+                hash: h.clone(),
+                mod_id: None,
+                client_connected: false,
+                save_copied: true,
+                testmap: "stage-island".into(),
+                passed_at: 100,
+                by: "test".into(),
+                detail: "no client".into(),
+            },
+        )
+        .unwrap();
+        assert!(check_pass(&g, "livemods", "TheIsland", &h, None).is_err());
+
+        // Valid pass succeeds for TheIsland, still refused for Ragnarok.
+        record_pass(
+            &g,
+            &PassRecord {
+                kind: "livemods".into(),
+                map: "TheIsland".into(),
+                hash: h.clone(),
+                mod_id: None,
+                client_connected: true,
+                save_copied: true,
+                testmap: "stage-island".into(),
+                passed_at: 101,
+                by: "test".into(),
+                detail: "ok".into(),
+            },
+        )
+        .unwrap();
+        assert!(check_pass(&g, "livemods", "TheIsland", &h, None).is_ok());
+        assert!(check_pass(&g, "livemods", "Ragnarok", &h, None).is_err());
+
+        // Blocking the hash overrides an earlier pass immediately.
+        block_artifact(&g, "livemods", &h, "TheIsland", "Signal 11", 12).unwrap();
+        let err = check_pass(&g, "livemods", "TheIsland", &h, None).unwrap_err();
+        assert!(err.contains("BLOCKED"));
+        let _ = std::fs::remove_dir_all(&g);
+    }
+
+    #[test]
+    fn canary_planner_puts_empty_maps_first_and_blocks_populated_without_canary() {
+        let targets = vec![("TheIsland".into(), 2), ("Ragnarok".into(), 0), ("Extinction".into(), 0)];
+        let (empty, pop) = plan_canary_order(&targets, None).unwrap();
+        assert_eq!(empty, vec!["Ragnarok", "Extinction"]);
+        assert_eq!(pop, vec!["TheIsland"]);
+
+        let (empty2, _) = plan_canary_order(&targets, Some("Extinction")).unwrap();
+        assert_eq!(empty2, vec!["Extinction", "Ragnarok"]);
+
+        assert!(plan_canary_order(&targets, Some("TheIsland")).is_err());
+        assert!(plan_canary_order(&[("TheIsland".into(), 1)], None).is_err());
+    }
+
+    #[test]
+    fn known_good_snapshot_and_restore_roundtrips_without_clobbering_pending() {
+        let root = tmp_dir("good");
+        let g = root.join("gate");
+        let mdir = root.join("maps/TheIsland");
+        std::fs::create_dir_all(&mdir).unwrap();
+        std::fs::write(mdir.join("liblivemods.so"), b"good-v1").unwrap();
+        std::fs::write(mdir.join("live-mods.txt"), "1404697612\n").unwrap();
+
+        let snap = snapshot_known_good(&g, &mdir, "TheIsland", &[], true).unwrap();
+        assert_eq!(snap.livemods_hash, hash_bytes(b"good-v1"));
+        assert_eq!(snap.mods, vec!["1404697612"]);
+
+        // Simulate a pending change that mutates map_dir.
+        write_pending_change(
+            &mdir,
+            &PendingChange {
+                ts: now_unix(),
+                kind: "livemods".into(),
+                what: "v2".into(),
+                hash: hash_bytes(b"bad-v2"),
+                mod_id: None,
+                by: "agent".into(),
+                prev_good_dir: good_dir(&g, "TheIsland").display().to_string(),
+            },
+        )
+        .unwrap();
+        std::fs::write(mdir.join("liblivemods.so"), b"bad-v2").unwrap();
+        std::fs::write(mdir.join("live-mods.txt"), "1404697612\n2863707757\n").unwrap();
+
+        // Another snapshot call while pending is active MUST NOT clobber good-v1!
+        let snap2 = snapshot_known_good(&g, &mdir, "TheIsland", &[], false).unwrap();
+        assert_eq!(snap2.livemods_hash, hash_bytes(b"good-v1"));
+
+        // Restore brings back good-v1 and the original mod list.
+        restore_known_good(&g, &mdir, "TheIsland").unwrap();
+        assert_eq!(std::fs::read(mdir.join("liblivemods.so")).unwrap(), b"good-v1");
+        assert_eq!(std::fs::read_to_string(mdir.join("live-mods.txt")).unwrap(), "1404697612\n");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mod_hash_is_deterministic_and_changes_on_asset_edit() {
+        let root = tmp_dir("modhash");
+        std::fs::create_dir_all(root.join("999/Sub")).unwrap();
+        std::fs::write(root.join("999.mod"), b"mod-header").unwrap();
+        std::fs::write(root.join("999/mod.info"), b"info").unwrap();
+        std::fs::write(root.join("999/Sub/asset.uasset"), b"v1").unwrap();
+        let h1 = hash_mod(&root, "999").unwrap();
+        let h2 = hash_mod(&root, "999").unwrap();
+        assert_eq!(h1, h2);
+        std::fs::write(root.join("999/Sub/asset.uasset"), b"v2").unwrap();
+        let h3 = hash_mod(&root, "999").unwrap();
+        assert_ne!(h1, h3);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

@@ -149,6 +149,7 @@ struct SpawnState {
     rr_cursor: usize,
     fast_enabled: bool,
     player_dist_cap: Option<f32>,
+    last_mode_raw: Option<String>,
     last_mode_check: Option<Instant>,
     last_req_check: Option<Instant>,
     samples: VecDeque<ReplaceSample>,
@@ -174,6 +175,7 @@ impl SpawnState {
             rr_cursor: 0,
             fast_enabled: true,
             player_dist_cap: Some(DEFAULT_PLAYER_DIST_CAP),
+            last_mode_raw: None,
             last_mode_check: None,
             last_req_check: None,
             samples: VecDeque::with_capacity(MAX_SAMPLES),
@@ -392,8 +394,20 @@ fn check_mode_file(st: &mut SpawnState, dir: &Path, now: Instant) {
     }
     st.last_mode_check = Some(now);
     let path = dir.join("fast-spawns.mode");
-    let (want_on, want_pdist) = match std::fs::read_to_string(&path) {
-        Ok(raw) => {
+    let raw_opt = std::fs::read_to_string(&path).ok();
+    if raw_opt == st.last_mode_raw {
+        return;
+    }
+    if let Some(ref raw) = raw_opt {
+        if let Err(why) = crate::gate::verify_spawns_mode(dir, raw) {
+            eprintln!("livemods/spawns: GATE REFUSED fast-spawns.mode: {why}");
+            st.last_mode_raw = raw_opt;
+            return;
+        }
+    }
+    st.last_mode_raw = raw_opt.clone();
+    let (want_on, want_pdist) = match raw_opt {
+        Some(raw) => {
             let trimmed = raw.trim();
             let on = !trimmed.starts_with("off");
             let mut pdist: Option<f32> = if on { Some(DEFAULT_PLAYER_DIST_CAP) } else { None };
@@ -408,7 +422,7 @@ fn check_mode_file(st: &mut SpawnState, dir: &Path, now: Instant) {
             }
             (on, pdist)
         }
-        Err(_) => (true, Some(DEFAULT_PLAYER_DIST_CAP)),
+        None => (true, Some(DEFAULT_PLAYER_DIST_CAP)),
     };
     if want_on != st.fast_enabled || want_pdist != st.player_dist_cap {
         st.fast_enabled = want_on;
@@ -982,7 +996,14 @@ pub fn tick(dir: &Path) {
             let kill_req = dir.join("spawn-kill-test.req");
             if let Ok(spec) = std::fs::read_to_string(&kill_req) {
                 let _ = std::fs::remove_file(&kill_req);
-                start_kill_test(st, world, &spec, dir);
+                if crate::gate::is_prod_map(dir) {
+                    let msg = "REFUSED: live kill tests are disabled on production maps; run on a staging testmap (ark testmap up)";
+                    eprintln!("livemods/spawns: GATE {msg}");
+                    crate::gate::write_refusal(dir, "kill_test", "", msg);
+                    let _ = std::fs::write(dir.join("spawn-kill-test.json"), format!("{{\"error\":\"{msg}\"}}\n"));
+                } else {
+                    start_kill_test(st, world, &spec, dir);
+                }
             }
         }
     });

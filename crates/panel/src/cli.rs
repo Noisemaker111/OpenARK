@@ -19,10 +19,17 @@ ark dinos <map> [--all|--json]  wild dino census (species, levels, aggression, s
 ark say <message>            message everyone on every map
 ark run <map>|all <command>  admin command with real output (cluster maps & testmaps)
 ark logs <map>               follow a map or testmap's server log
-ark testmap up <name> [--owner <who>] [--map <Map>] [--mods <ids>] [--livemods <so>] [--no-dinos] [--wait]
+ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <ids>] [--livemods <so>] [--no-dinos] [--supervised] [--wait]
 ark testmap down <name> [--purge]
 ark testmap list | status <name> [--json]
                              isolated test servers (own unit, ports, save, log, owner lock)
+ark stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--wait-client]
+                             verify a change on a staging copy of <Map>'s save with a client connected
+ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <list>|all] [--canary <empty-map>]
+                             roll out a staging-passed change (empty map canary first, save populated maps)
+ark rollback web | <map>     roll back the website or restore a map to its last known-good state
+ark gate [status | log [N] | unblock <sha256> | reset-breaker <map>]
+                             inspect staging passes, blocked hashes, and live-map change audit log
 ark backup                   back up every world now
 ark backups                  list backups
 ark update                   update the server files (running maps restart)
@@ -129,9 +136,23 @@ fn status(p: &Panel) -> Result<(), String> {
 
 pub fn run(args: &[String], config: &Path) -> Result<(), String> {
     let c = crate::config::Config::load(config)?;
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    // Commands that operate directly on local state / systemd / RCON (work even if ark-panel is down).
+    match a[..] {
+        ["wait", ref rest @ ..] => return crate::wait::cmd_wait(&c, rest),
+        ["testmap", ref rest @ ..] => return crate::testmap::cmd(&c, rest),
+        ["stage", ref rest @ ..] => return crate::gate::cmd_stage(&c, rest),
+        ["promote", ref rest @ ..] => return crate::gate::cmd_promote(&c, rest),
+        ["rollback", ref rest @ ..] => return crate::gate::cmd_rollback(&c, rest),
+        ["gate", ref rest @ ..] => return crate::gate::cmd_gate(&c, rest),
+        ["help"] | ["--help"] | ["-h"] => {
+            println!("{HELP}");
+            return Ok(());
+        }
+        _ => {}
+    }
     let token = std::fs::read_to_string(c.ark_dir.join(".token")).map_err(|_| "no access token; run ark as the ark user (ssh ark)".to_string())?;
     let p = Panel { token: token.trim().to_string(), listen: c.listen.clone(), ark_dir: c.ark_dir.clone() };
-    let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a[..] {
         [] | ["status"] => status(&p),
         ["start", "all"] => p.post("/api/cluster/start-all", json!({})).and_then(|r| p.follow(r)),
@@ -162,8 +183,6 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
             }
             Ok(())
         }
-        ["wait", ref rest @ ..] => crate::wait::cmd_wait(&c, rest),
-        ["testmap", ref rest @ ..] => crate::testmap::cmd(&c, rest),
         ["dinos", ref rest @ ..] if !rest.is_empty() => print_dinos(&p, rest),
         ["say", ..] if a.len() > 1 => p.post("/api/broadcast", json!({ "text": a[1..].join(" ") })).map(|_| println!("sent")),
         ["run", name, ..] if a.len() > 2 => {

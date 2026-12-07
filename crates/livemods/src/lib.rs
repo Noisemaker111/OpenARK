@@ -16,6 +16,8 @@ pub mod sync;
 #[cfg(target_os = "linux")]
 mod census;
 #[cfg(target_os = "linux")]
+pub(crate) mod gate;
+#[cfg(target_os = "linux")]
 mod mount;
 #[cfg(target_os = "linux")]
 mod players;
@@ -42,6 +44,7 @@ mod tick {
         on: Vec<Player>,
         last: String,
         freeze_ms: Option<f64>,
+        gate_refusal: Option<String>,
     }
 
     thread_local! {
@@ -82,6 +85,7 @@ mod tick {
                     on: vec![],
                     last: String::new(),
                     freeze_ms: None,
+                    gate_refusal: None,
                 });
             }
             tick(s.as_mut().unwrap(), game_mode);
@@ -152,12 +156,27 @@ mod tick {
                 match o {
                     Out::Send(..) => send(&[o]),
                     Out::Mount(wanted) => {
-                        match mount::mount(&wanted) {
-                            Ok(m) => {
-                                eprintln!("livemods: mounted [{}] in {:.0} ms", sync::ids(&wanted), m.ms);
-                                st.freeze_ms = Some(m.ms);
+                        let active = mount::active_ids();
+                        let added: Vec<u64> = wanted.iter().copied().filter(|id| !active.contains(id)).collect();
+                        let mut refused: Option<String> = None;
+                        for id in &added {
+                            if let Err(why) = crate::gate::verify_mod_mount(&st.dir, *id) {
+                                eprintln!("livemods: GATE REFUSED mount of mod {id}: {why}");
+                                refused = Some(why);
+                                break;
                             }
-                            Err(e) => eprintln!("livemods: mount failed: {e}"),
+                        }
+                        if let Some(why) = refused {
+                            st.gate_refusal = Some(why);
+                        } else {
+                            st.gate_refusal = None;
+                            match mount::mount(&wanted) {
+                                Ok(m) => {
+                                    eprintln!("livemods: mounted [{}] in {:.0} ms", sync::ids(&wanted), m.ms);
+                                    st.freeze_ms = Some(m.ms);
+                                }
+                                Err(e) => eprintln!("livemods: mount failed: {e}"),
+                            }
                         }
                         st.last.clear();
                     }
@@ -218,6 +237,19 @@ mod tick {
                 if st.sync.pending.as_ref().is_some_and(|p| p.wanted == wanted) {
                     return;
                 }
+                // Check staging gate immediately for any already-installed mod before notifying players.
+                for &id in &new {
+                    if installed(id) {
+                        if let Err(why) = crate::gate::verify_mod_mount(&st.dir, id) {
+                            eprintln!("livemods: GATE REFUSED mod {id}: {why}");
+                            st.gate_refusal = Some(why);
+                            st.last.clear();
+                            receipt(st);
+                            return;
+                        }
+                    }
+                }
+                st.gate_refusal = None;
                 eprintln!("livemods: adding [{}]; {} players with the DLL start downloading", sync::ids(&new), st.sync.capable.len());
                 st.freeze_ms = None;
                 let out = st.sync.want(wanted, new, now);
@@ -235,13 +267,17 @@ mod tick {
         let q = |v: &[u64]| v.iter().map(|id| format!("\"{id}\"")).collect::<Vec<_>>().join(",");
         let active = mount::active_ids();
         let wanted = std::fs::read_to_string(st.dir.join("live-mods.txt")).map(|t| plan::parse(&t)).unwrap_or_default();
-        let (phase, restart) = match (&st.sync.pending, plan::plan(&active, &wanted)) {
-            (Some(p), _) if p.mount_sent.is_some() => ("mounting", None),
-            (Some(p), _) if !p.new.iter().all(|&id| installed(id)) => ("server downloading", None),
-            (Some(_), _) => ("players downloading", None),
-            (None, plan::Plan::NeedsRestart(why)) => ("needs restart", Some(why)),
-            (None, plan::Plan::Add(_)) => ("failed", None),
-            (None, plan::Plan::Nothing) => ("done", None),
+        let (phase, restart): (&str, Option<String>) = if let Some(ref why) = st.gate_refusal {
+            ("gate_refused", Some(why.replace('"', "'")))
+        } else {
+            match (&st.sync.pending, plan::plan(&active, &wanted)) {
+                (Some(p), _) if p.mount_sent.is_some() => ("mounting", None),
+                (Some(p), _) if !p.new.iter().all(|&id| installed(id)) => ("server downloading", None),
+                (Some(_), _) => ("players downloading", None),
+                (None, plan::Plan::NeedsRestart(why)) => ("needs restart", Some(why)),
+                (None, plan::Plan::Add(_)) => ("failed", None),
+                (None, plan::Plan::Nothing) => ("done", None),
+            }
         };
         let waiting = st.sync.waiting_on();
         let player = |p: &Player| {
