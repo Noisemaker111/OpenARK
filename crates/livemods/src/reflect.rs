@@ -17,8 +17,11 @@ const OBJ_NAME: usize = 0x18;
 const STRUCT_SUPER: usize = 0x30;
 const STRUCT_PROPERTY_LINK: usize = 0x60;
 const FIELD_NAME: usize = 0x18;
+const PROP_ELEM_SIZE: usize = 0x34;
 const PROP_OFFSET: usize = 0x4c;
 const PROP_LINK_NEXT: usize = 0x50;
+const ARRAY_INNER: usize = 0x70;
+const STRUCT_PROP_STRUCT: usize = 0x70;
 const BOOL_BYTE_OFFSET: usize = 0x71;
 const BOOL_BYTE_MASK: usize = 0x72;
 
@@ -235,4 +238,85 @@ pub fn get_fstring(obj: usize, field: &'static str) -> Option<String> {
 pub fn get_fname(obj: usize, field: &'static str) -> Option<String> {
     let idx: i32 = get(obj, field)?;
     name(idx)
+}
+
+/// For a `TArray<FStruct>` property on `obj`, returns `(array_offset, elem_size, inner_ustruct)`.
+pub fn struct_array_info(obj: usize, field: &'static str) -> Option<(usize, usize, usize)> {
+    if obj == 0 {
+        return None;
+    }
+    let class = unsafe { *((obj + OBJ_CLASS) as *const usize) };
+    if class == 0 {
+        return None;
+    }
+    let mut p = unsafe { *((class + STRUCT_PROPERTY_LINK) as *const usize) };
+    for _ in 0..8192 {
+        if p == 0 {
+            return None;
+        }
+        if name(unsafe { *((p + FIELD_NAME) as *const i32) }).as_deref() == Some(field) {
+            let off = unsafe { *((p + PROP_OFFSET) as *const i32) };
+            if off < 0 {
+                return None;
+            }
+            let inner = unsafe { *((p + ARRAY_INNER) as *const usize) };
+            if inner == 0 {
+                return None;
+            }
+            let elem_size = unsafe { *((inner + PROP_ELEM_SIZE) as *const i32) };
+            let ustruct = unsafe { *((inner + STRUCT_PROP_STRUCT) as *const usize) };
+            if elem_size <= 0 || ustruct == 0 {
+                return None;
+            }
+            return Some((off as usize, elem_size as usize, ustruct));
+        }
+        p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
+    }
+    None
+}
+
+/// Offset of `field` inside a `UScriptStruct`.
+pub fn struct_field_offset(ustruct: usize, field: &'static str) -> Option<usize> {
+    if ustruct == 0 {
+        return None;
+    }
+    let mut p = unsafe { *((ustruct + STRUCT_PROPERTY_LINK) as *const usize) };
+    for _ in 0..4096 {
+        if p == 0 {
+            return None;
+        }
+        if name(unsafe { *((p + FIELD_NAME) as *const i32) }).as_deref() == Some(field) {
+            let off = unsafe { *((p + PROP_OFFSET) as *const i32) };
+            return (off >= 0).then_some(off as usize);
+        }
+        p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
+    }
+    None
+}
+
+/// `(byte_offset, byte_mask)` of a `UBoolProperty` inside a `UScriptStruct`.
+pub fn struct_bool_spec(ustruct: usize, field: &'static str) -> Option<(usize, u8)> {
+    if ustruct == 0 {
+        return None;
+    }
+    let mut p = unsafe { *((ustruct + STRUCT_PROPERTY_LINK) as *const usize) };
+    for _ in 0..4096 {
+        if p == 0 {
+            return None;
+        }
+        if name(unsafe { *((p + FIELD_NAME) as *const i32) }).as_deref() == Some(field) {
+            let base = unsafe { *((p + PROP_OFFSET) as *const i32) };
+            if base < 0 {
+                return None;
+            }
+            let byte_off = unsafe { *((p + BOOL_BYTE_OFFSET) as *const u8) } as usize;
+            let byte_mask = unsafe { *((p + BOOL_BYTE_MASK) as *const u8) };
+            if byte_mask == 0 {
+                return None;
+            }
+            return Some((base as usize + byte_off, byte_mask));
+        }
+        p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
+    }
+    None
 }

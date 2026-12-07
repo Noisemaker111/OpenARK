@@ -206,7 +206,7 @@ export function DinosView({ status }: { status: StatusResp }) {
                   {data.aggressive_pct.toFixed(1)}%{" "}
                   <span className="font-normal text-muted">({data.aggressive_count.toLocaleString()})</span>
                 </div>
-                <div className="text-subtle">Carnivores or attack-on-sight</div>
+                <div className="text-subtle">Attack on sight (AI targeting)</div>
               </div>
 
               <div>
