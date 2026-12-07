@@ -109,6 +109,10 @@ struct App {
     /// answers in <1 ms and multiple open tabs never multiply RCON traffic.
     live_maps: RwLock<Vec<Value>>,
     poll_nudge: tokio::sync::Notify,
+    /// Signaled on SIGTERM/Ctrl+C (after in-flight jobs finish) so open `/api/events` SSE streams
+    /// close immediately and `axum::serve`'s graceful shutdown completes in milliseconds instead
+    /// of hanging until systemd's `TimeoutStopSec`.
+    shutdown: tokio::sync::watch::Sender<bool>,
 }
 
 type Shared = Arc<App>;
@@ -560,14 +564,19 @@ async fn events_stream(State(app): State<Shared>, h: HeaderMap) -> Response {
         return r;
     }
     let mut rx = app.events.subscribe();
+    let mut shutdown_rx = app.shutdown.subscribe();
     let (tx, mpsc_rx) = tokio::sync::mpsc::channel::<Event>(16);
     tokio::spawn(async move {
+        if *shutdown_rx.borrow() {
+            return;
+        }
         let mut tick = tokio::time::interval(Duration::from_secs(6));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tick.tick().await; // skip immediate tick
         loop {
             let kind = tokio::select! {
                 _ = tx.closed() => break,
+                _ = shutdown_rx.changed() => break,
                 r = rx.recv() => match r {
                     Ok(k) => k,
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => "status",
@@ -2798,9 +2807,11 @@ async fn main() {
                 events: tokio::sync::broadcast::channel(64).0,
                 live_maps: RwLock::new(Vec::new()),
                 poll_nudge: tokio::sync::Notify::new(),
+                shutdown: tokio::sync::watch::channel(false).0,
             });
             spawn_status_poller(app.clone());
             spawn_bob_chat_watcher(app.clone());
+            let shutdown_tx = app.shutdown.clone();
             let routes = Router::new()
                 .route("/", get(page))
                 .route("/access", get(page))
@@ -2872,15 +2883,17 @@ async fn main() {
             let l = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("{listen}: {e}"));
             println!("ark panel on http://{listen}");
             #[cfg(unix)]
-            let shutdown = async {
+            let shutdown = async move {
                 let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
                 term.recv().await;
                 server::jobs_finished().await;
+                let _ = shutdown_tx.send(true);
             };
             #[cfg(not(unix))]
-            let shutdown = async {
+            let shutdown = async move {
                 let _ = tokio::signal::ctrl_c().await;
                 server::jobs_finished().await;
+                let _ = shutdown_tx.send(true);
             };
             axum::serve(l, routes).with_graceful_shutdown(shutdown).await.unwrap();
         }
