@@ -11,7 +11,7 @@
 //! what is loaded and how long the server and each client stood still for it.
 
 pub mod live_settings;
-pub mod marks;
+pub mod pings;
 pub mod plan;
 pub mod sync;
 #[cfg(target_os = "linux")]
@@ -112,11 +112,11 @@ mod tick {
             return false;
         }
         eprintln!("livemods: command from {pc:#x}: {text}");
-        if text.starts_with("arkmods mark ") {
+        if text.starts_with("arkmods ping ") {
             STATE.with(|s| {
                 if let Some(st) = s.borrow().as_ref() {
                     if let Some(&p) = st.on.iter().find(|p| p.pc == pc) {
-                        crate::marks::client_command(p, &text, &st.sync.capable);
+                        crate::pings::client_command(p, &text);
                     }
                 }
             });
@@ -167,7 +167,7 @@ mod tick {
         }
         check_reconnect(st);
         crate::analytics::tick(&st.dir, gm);
-        crate::marks::tick(&st.dir, &st.on, &st.sync.capable);
+        crate::pings::tick(&st.sync.capable);
         crate::census::tick(&st.dir);
         crate::weapons::tick(&st.dir);
         crate::sampler::tick(&st.dir);

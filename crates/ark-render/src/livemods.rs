@@ -52,7 +52,7 @@ static FNS: OnceLock<Fns> = OnceLock::new();
 /// Commands taken from the RPC, run on the next game tick: (player controller, text).
 static INBOX: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
 static DOWNLOAD: Mutex<Option<(usize, Install)>> = Mutex::new(None);
-/// The controller whose server has spoken our channel (sent `ping`); marks only talk to it.
+/// The controller whose server has spoken our channel (its `ping` hello); pings only go to it.
 static SPEAKS: Mutex<usize> = Mutex::new(0);
 
 /// Puts our function in `ClientRunLocalConsoleCommand_Implementation`'s vtable slot.
@@ -131,7 +131,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         INBOX.lock().unwrap().clear();
         *DOWNLOAD.lock().unwrap() = None;
         if std::mem::take(&mut *SPEAKS.lock().unwrap()) != 0 {
-            crate::marks::forget();
+            crate::pings::forget();
         }
         return;
     };
@@ -146,7 +146,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
                 *SPEAKS.lock().unwrap() = pc;
                 answer(pc, "hello");
             }
-            "mark" | "unmark" | "marks-clear" | "marks-end" => crate::marks::on_message(pc as *mut c_void, verb, arg),
+            "pinged" | "unping" => crate::pings::on_message(verb, arg),
             "get" => {
                 let mods = ids(arg);
                 crate::log(&format!("livemods: server is adding [{arg}]; downloading in the background"));
@@ -181,7 +181,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         }
     }
     if *SPEAKS.lock().unwrap() == cur_pc {
-        crate::marks::tick(cur_pc as *mut c_void, |t| answer(cur_pc, t));
+        crate::pings::tick(cur_pc as *mut c_void, |t| answer(cur_pc, t));
     }
     let mut d = DOWNLOAD.lock().unwrap();
     if let Some((pc, install)) = d.as_mut() {

@@ -238,7 +238,7 @@ fn install(dir: &Path) {
                 return;
             }
             Wrapped::Failed(why) => eprintln!("livemods: weapon sync: {why}; not hooking"),
-            Wrapped::Ok(_) => hooked.push(format!("{}({:?})", h.func, h.kind)),
+            Wrapped::Ok => hooked.push(format!("{}({:?})", h.func, h.kind)),
         }
     }
     eprintln!("livemods: weapon sync on: {}", hooked.join(", "));
