@@ -25,9 +25,9 @@ and memory it does today, for the same world, with nothing players can notice.
 
 ## Levers, in the order to try them
 
-Every lever gets a before/after `run.ps1 -Server` measurement; keep only what helps.
+Every lever gets a before/after `run.ts --server` measurement; keep only what helps.
 
-1. **Measure first.** `tools\bench\run.ps1 server-idle -Server` records ticks per second,
+1. **Measure first.** `bun tools/bench/run.ts server-idle --server` records ticks per second,
    work per tick, CPU cores and memory with nobody on. `server-save` records what a
    save costs. `-profileserver` adds the server's own per-tick-group report.
 2. **Empty-server switch, free:** `-nitradotest2` drops an empty server to 3 ticks per
@@ -156,4 +156,7 @@ BattlEye on the server tolerates the DLL is untested; unofficial servers can run
 
 - No server run yet; every number above is from reading the binary.
 - Load with real players: the bench covers an empty server and saves; a loaded world
-  needs the owner's save or a session with players, then `run.ps1` against that world.
+  needs the owner's save or a session with players, then `run.ts` against that world.
+- A player who leaves can't rejoin for a while ("There is already a player with this
+  account connected"): the server keeps the old Steam session. Common on every ARK
+  server; the runner now disconnects before quitting so its own runs don't cause it.

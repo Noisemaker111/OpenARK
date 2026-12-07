@@ -120,12 +120,13 @@ pub fn ready(ip: Ipv4Addr, qport: u16) -> bool {
     }
     if ready == s.mods.len() {
         crate::log(&format!("modsync: all {} server mods ready ({:.1} s)", ready, s.started.elapsed().as_secs_f64()));
-        crate::diag::event("modsync_ready", &format!("{ready} mods"), &format!("\"seconds\":{:.1}", s.started.elapsed().as_secs_f64()));
+        crate::diag::event("modsync_ready", &format!("all {ready} server mods ready in {:.1} s", s.started.elapsed().as_secs_f64()), &format!("\"seconds\":{:.1}", s.started.elapsed().as_secs_f64()));
         s.done = true;
         return true;
     }
-    if bytes != s.progress.1 || ready != s.progress.2 {
+    if bytes / 1_048_576 != s.progress.1 / 1_048_576 || ready != s.progress.2 {
         crate::log(&format!("modsync: {ready}/{} mods ready, {} MB downloaded", s.mods.len(), bytes / 1_048_576));
+        crate::diag::event("modsync_progress", &format!("{ready}/{} ready, {} MB", s.mods.len(), bytes / 1_048_576), &format!("\"ready\":{ready},\"mb\":{}", bytes / 1_048_576));
         s.progress = (Instant::now(), bytes, ready);
     } else if s.progress.0.elapsed() >= STALL {
         crate::log(&format!("modsync: no progress for {} s ({ready}/{} ready); joining anyway", STALL.as_secs(), s.mods.len()));

@@ -31,7 +31,7 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
   refuses on its own; follow the same rule by hand. Builds and scans that can run during
   play go at idle priority on one core (`Start-Process ... -PassThru` then
   `PriorityClass = 'Idle'`, `cargo build -j 1`). No GPU work while a game runs.
-- **Launching ARK or its server is for proof, through `tools\bench\run.ps1`,** which
+- **Launching ARK or its server is for proof, through `bun tools/bench/run.ts`,** which
   installs the DLL, runs a script, and removes the DLL. Never leave the DLL in the game
   folder. The server run uses its own save folder (`-AltSaveDirectoryName=ArkBench`);
   never point a test at a real server's save.
@@ -42,7 +42,7 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
   | Converted shader format | `enginecheck` (the exe's own reader functions take it back) |
   | Benchmark hooks, slots, scripts | `benchcheck` (both exes, offline) |
   | Sampler | `samplercheck` |
-  | Anything about speed | a `run.ps1` result in game, before and after (client CPU changes: `-Renderer headless`) |
+  | Anything about speed | a `run.ts` result in game, before and after (client CPU changes: `--renderer headless`) |
   Unit tests are not proof of a speed change; a benchmark run is.
 - **Measure before fixing.** The frame (or server tick) is limited by one thing at a
   time; the benchmark says which (game thread, render thread, GPU, and the hottest

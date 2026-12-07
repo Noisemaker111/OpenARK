@@ -161,7 +161,7 @@ fn fields() -> Option<&'static Fields> {
                 })
             }
             Err(e) => {
-                crate::log(&format!("bench: field offsets: {e}"));
+                say(&format!("field offsets: {e}"));
                 None
             }
         }
@@ -556,7 +556,7 @@ unsafe extern "system" fn get_session_token_hook(
 
 pub fn install() {
     let Some(exe) = crate::exe() else {
-        crate::log("bench: not inside ShooterGame.exe or ShooterGameServer.exe");
+        say("not inside ShooterGame.exe or ShooterGameServer.exe");
         return;
     };
     let auto_join = !is_bench_mode();
@@ -574,7 +574,7 @@ pub fn install() {
     let steps = match steps {
         Ok(s) => s,
         Err(e) => {
-            crate::log(&format!("bench: {}: {e}", path.display()));
+            say(&format!("{}: {e}", path.display()));
             return;
         }
     };
@@ -589,11 +589,11 @@ pub fn install() {
         at("?Free@FMemory@@SAXPEAX@Z"),
         at("?RequestExit@FWindowsPlatformMisc@@SAX_N@Z"),
     ) else {
-        crate::log("bench: symbols missing");
+        say("symbols missing");
         return;
     };
     if patch_engine_vtables(&at, tick, engine_tick as Tick as usize) == 0 {
-        crate::log("bench: no engine vtable holds UGameEngine::Tick");
+        say("no engine vtable holds UGameEngine::Tick");
         return;
     }
     if exe == Exe::Client {
@@ -617,7 +617,7 @@ pub fn install() {
     }
     let rcon = rcon::from_command_line(&crate::command_line());
     if exe == Exe::Server && rcon.is_none() {
-        crate::log("bench: no ?RCONPort=...?ServerAdminPassword=... in the map URL; `cmd` steps will be skipped");
+        say("no ?RCONPort=...?ServerAdminPassword=... in the map URL; `cmd` steps will be skipped");
     }
     unsafe {
         ENGINE
@@ -658,9 +658,10 @@ pub fn install() {
         crate::log("diag: client engine tick hooked (live profiler, F1 console, arkjoin:// IPC ready)");
         AUTOJOIN_DONE.store(true, Relaxed);
     } else {
-        crate::log(&format!("bench: {:?}, {} steps from {}, engine tick hooked", exe, steps.len(), path.display()));
+        say(&format!("{:?}, {} steps from {}, engine tick hooked", exe, steps.len(), path.display()));
     }
     if !steps.is_empty() || is_bench_mode() {
+        WANT_WATCH.store(true, Relaxed);
         *RUN.lock().unwrap() = Some(Run {
             auto_join,
             steps,
@@ -796,6 +797,10 @@ fn poll_diag_context(e: &Engine) {
 
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     let e = ENGINE.get().expect("hooked only after ENGINE is set");
+    LAST_TICK_MS.store(crate::diag::elapsed_ms(), Relaxed);
+    if WANT_WATCH.swap(false, Relaxed) {
+        std::thread::spawn(watch);
+    }
     crate::diag::on_game_tick(this);
     poll_diag_context(e);
     poll_ipc_join(e);
@@ -848,7 +853,7 @@ fn start_sampler() -> Option<(Sampler, Vec<&'static str>)> {
         }
     }
     let sampler = Sampler::start(&ids, base as u64, base as u64 + size, 1)?;
-    crate::log(&format!("bench: sampling {}", names.join(" and ")));
+    say(&format!("sampling {}", names.join(" and ")));
     Some((sampler, names))
 }
 
@@ -1095,7 +1100,7 @@ fn end(e: &Engine, r: &Run, rec: Recording) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
         let _ = f.write_all(text.as_bytes());
     }
-    crate::log(&format!("bench: recorded {}", rec.name));
+    say(&format!("recorded {}", rec.name));
 }
 
 fn controller(e: &Engine) -> Option<*mut c_void> {
@@ -1136,7 +1141,7 @@ fn close_lingering_spawn_ui(e: &Engine, pc: *mut c_void) {
                 }
                 if !ui.is_null() {
                     rem(ui);
-                    crate::log("bench: closed lingering UUI_Spawn");
+                    say("closed lingering UUI_Spawn");
                 }
             }
         }
@@ -1185,7 +1190,7 @@ fn create_player_if_missing(e: &Engine, pc: *mut c_void, done: bool) -> bool {
     let Some(at) = *NAME_AT.get_or_init(|| {
         crate::symbols::field_offsets(&crate::pdb_path()?, &[("FPrimalPlayerCharacterConfigStructReplicated", "PlayerCharacterName")]).ok()?.first().copied()
     }) else {
-        crate::log("bench: PlayerCharacterName not in the PDB");
+        say("PlayerCharacterName not in the PDB");
         return false;
     };
     let name: Vec<u16> = "Bench\0".encode_utf16().collect();
@@ -1199,7 +1204,7 @@ fn create_player_if_missing(e: &Engine, pc: *mut c_void, done: bool) -> bool {
     cfg.bytes[at..at + 8].copy_from_slice(&(data as usize).to_le_bytes());
     cfg.bytes[at + 8..at + 12].copy_from_slice(&(name.len() as i32).to_le_bytes());
     cfg.bytes[at + 12..at + 16].copy_from_slice(&(name.len() as i32).to_le_bytes());
-    crate::log("bench: no player data; confirming character creation as \"Bench\"");
+    say("no player data; confirming character creation as \"Bench\"");
     unsafe { create(ps as *mut c_void, &mut cfg) };
     true
 }
@@ -1213,6 +1218,53 @@ fn has_function(e: &Engine, obj: *const c_void, name: Option<usize>) -> bool {
 
 /// Seconds since the process started (its creation time, so DLL load and engine start
 /// count too).
+/// A bench line: to `ark-render.log`, and as a `bench` event to the diag stream the
+/// runner (tools/bench/run.ts) follows live.
+fn say(msg: &str) {
+    crate::log(&format!("bench: {msg}"));
+    crate::diag::event("bench", msg, "");
+}
+
+/// When the engine last ticked (ms on the diag clock), for the watch thread.
+static LAST_TICK_MS: AtomicU64 = AtomicU64::new(0);
+/// Set by `install` for a scripted run; the first engine tick starts `watch` (not under
+/// the loader lock).
+static WANT_WATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Every 5 s, from its own thread: an `alive` event while the game ticks, or a `busy`
+/// event saying where the game thread is and how much the process has read from disk
+/// while it doesn't (a load, a join handshake). The runner's only liveness signal: no
+/// event at all for long means the game or this DLL is hung.
+fn watch() {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessIoCounters, IO_COUNTERS};
+    let mut last_alive = 0u64;
+    loop {
+        std::thread::sleep(Duration::from_secs(5));
+        let now = crate::diag::elapsed_ms();
+        let quiet_ms = now.saturating_sub(LAST_TICK_MS.load(Relaxed));
+        let mut io: IO_COUNTERS = unsafe { core::mem::zeroed() };
+        unsafe { GetProcessIoCounters(GetCurrentProcess(), &mut io) };
+        let read_mb = io.ReadTransferCount / 1_048_576;
+        if quiet_ms >= 5000 {
+            let place = RUN.try_lock().ok().and_then(|g| {
+                let r = g.as_ref()?;
+                let (s, _) = r.sampler.as_ref()?;
+                let (_, then) = r.baseline.as_ref()?;
+                s.counts().first().map(|c| stuck_in(&c.since(then)))
+            });
+            crate::diag::event(
+                "busy",
+                &format!("game thread busy for {:.0} s{}", quiet_ms as f64 / 1000.0, place.unwrap_or_default()),
+                &format!("\"busy_s\":{},\"read_mb\":{read_mb}", quiet_ms / 1000),
+            );
+        } else if now - last_alive >= 10_000 {
+            last_alive = now;
+            let shows = RUN.try_lock().ok().and_then(|g| g.as_ref().and_then(|r| r.shown.as_ref().map(|s| s.to_string()))).unwrap_or_default();
+            crate::diag::event("alive", &shows, &format!("\"read_mb\":{read_mb}"));
+        }
+    }
+}
+
 fn since_launch() -> f64 {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
@@ -1255,12 +1307,13 @@ fn observe(e: &Engine, before: Option<&Shown>) -> Shown {
     }
 }
 
-/// Ends the run: the reason goes to the log and the results (run.ps1 prints it and
+/// Ends the run: the reason goes to the log and the results (run.ts prints it and
 /// fails), and the game closes.
 fn fail(e: &Engine, r: &mut Run, why: &str) {
     use std::io::Write;
     let safe = redact_secrets(why);
     crate::log(&format!("bench: FAILED: {safe}"));
+    crate::diag::event("failed", &safe, "");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
         let _ = writeln!(f, "failed {safe}");
     }
@@ -1282,7 +1335,7 @@ fn frozen_check(r: &mut Run) {
             (Some((_, then)), None) => s.counts().first().map(|c| stuck_in(&c.since(then))).unwrap_or_default(),
             _ => String::new(),
         };
-        crate::log(&format!("bench: the game froze for {:.1} s (until {t:.1} s after launch){place}", gap.as_secs_f64()));
+        say(&format!("the game froze for {:.1} s (until {t:.1} s after launch){place}", gap.as_secs_f64()));
     }
     if r.recording.is_none() && r.baseline.as_ref().is_none_or(|(at, _)| at.elapsed().as_secs() >= 1) {
         r.baseline = s.counts().into_iter().next().map(|c| (now, c));
@@ -1328,21 +1381,36 @@ fn step(e: &Engine, r: &mut Run) {
         r.sampler = start_sampler();
     }
     r.ticks += 1;
-    if !r.auto_join {
+    // A frozen game thread is busy (a blocking load, a handshake), not stuck: that time
+    // doesn't count toward a step's stall, and neither does any time spent loading.
+    if let Some(gap) = r.tick_at.map(|t| t.elapsed()).filter(|g| g.as_secs_f64() >= 1.0) {
+        r.progress.0 += gap;
+        // Nor toward the 30 s before a join is sent again: a second `open` during the
+        // load that follows the first would restart it.
+        if let Some(sent) = r.join_sent.as_mut() {
+            *sent += gap;
+        }
+    }
+    if r.auto_join {
+        r.tick_at = Some(Instant::now());
+    } else {
         frozen_check(r);
     }
     let now = observe(e, r.shown.as_ref());
+    if now.loading {
+        r.progress = (Instant::now(), r.ticks);
+    }
     match (&mut r.load, now.loading) {
         (None, true) => {
             let t = since_launch();
-            crate::log(&format!("bench: loading starts ({t:.1} s after launch)"));
+            say(&format!("loading starts ({t:.1} s after launch)"));
             r.load = Some((t, None));
         }
         (Some((_, quiet)), true) => *quiet = None,
         (Some((_, quiet @ None)), false) => *quiet = Some(Instant::now()),
         (Some((began, Some(q))), false) if q.elapsed().as_secs_f64() >= 1.0 => {
             let t = since_launch() - q.elapsed().as_secs_f64();
-            crate::log(&format!("bench: loading done after {:.1} s ({t:.1} s after launch)", t - *began));
+            say(&format!("loading done after {:.1} s ({t:.1} s after launch)", t - *began));
             r.load = None;
         }
         _ => {}
@@ -1351,7 +1419,7 @@ fn step(e: &Engine, r: &mut Run) {
         // Loading flickers within a load; the rest is what a step waits on.
         let t = since_launch();
         if r.shown.as_ref().is_none_or(|b| Shown { loading: now.loading, ..b.clone() } != now) {
-            crate::log(&format!("bench: the game shows {now} ({t:.1} s after launch)"));
+            say(&format!("the game shows {now} ({t:.1} s after launch)"));
         }
         let in_game = matches!(now.mode, Some(2) | Some(3));
         for (i, hit) in [now.controller && !now.loading, in_game && !now.loading, now.pawn].into_iter().enumerate() {
@@ -1371,7 +1439,7 @@ fn step(e: &Engine, r: &mut Run) {
                 r.join_failures += 1;
                 r.join_sent = None;
                 r.join_retry_after = Some(Instant::now() + Duration::from_secs(4));
-                crate::log(&format!("bench: join attempt {} failed; retrying in 4 s", r.join_failures));
+                say(&format!("join attempt {} failed; retrying in 4 s", r.join_failures));
             } else if r.auto_join {
                 crate::log(&format!("autojoin: stopped after server reported {why}; staying in menu"));
                 r.next = r.steps.len();
@@ -1386,7 +1454,7 @@ fn step(e: &Engine, r: &mut Run) {
     while let Some(s) = r.steps.get(r.next).cloned() {
         let elapsed = r.since.elapsed().as_secs_f64();
         let done = if e.exe == Exe::Server && s.needs_local_player() {
-            crate::log(&format!("bench: {s:?} needs a local player; skipped on the dedicated server"));
+            say(&format!("{s:?} needs a local player; skipped on the dedicated server"));
             true
         } else {
             let pc = if e.exe == Exe::Client { controller(e) } else { None };
@@ -1406,14 +1474,14 @@ fn step(e: &Engine, r: &mut Run) {
                             // Not the game's player controller yet; the next tick looks again.
                         } else if r.spawn_pressed.is_none_or(|t| t.elapsed().as_secs() >= 10) {
                             r.player_created |= create_player_if_missing(e, pc, r.player_created);
-                            crate::log("bench: no character; pressing Spawn (default character, region 0)");
+                            say("no character; pressing Spawn (default character, region 0)");
                             unsafe { respawn(pc, -1, 0) };
                             r.spawn_pressed = Some(Instant::now());
                         }
                         false
                     }
                     (Some(_), None) => {
-                        crate::log("bench: spawn: ServerRequestRespawnAtPoint not in the PDB; waiting for a pawn");
+                        say("spawn: ServerRequestRespawnAtPoint not in the PDB; waiting for a pawn");
                         pawn(pc.unwrap())
                     }
                     (None, _) => false,
@@ -1454,10 +1522,10 @@ fn step(e: &Engine, r: &mut Run) {
                                 crate::diag::event("autojoin_password", "set PasswordToEnter on ULocalPlayer", &format!("\"ok\":{ok},\"len\":{}", p.len()));
                             }
                             let shown = resolved.split('?').next().unwrap_or("");
-                            crate::log(&format!("bench: joining {shown} (net mode {mode:?})"));
+                            say(&format!("joining {shown} (net mode {mode:?})"));
                             crate::diag::event("join", &format!("open {shown}"), "");
                             let out = console(e, menu, &format!("open {resolved}"));
-                            crate::log(&format!("bench: open -> {}", if out.is_empty() { "(no output)" } else { &out }));
+                            say(&format!("open -> {}", if out.is_empty() { "(no output)" } else { &out }));
                             r.join_sent = Some(Instant::now());
                             r.join_retry_after = None;
                             r.player_created = false;
@@ -1470,14 +1538,14 @@ fn step(e: &Engine, r: &mut Run) {
                 Step::Cmd(c) if e.exe == Exe::Client => match pc {
                     Some(pc) => {
                         let out = console(e, pc, c);
-                        crate::log(&format!("bench: `{}` -> {}", redact_secrets(c), if out.is_empty() { "(no output)" } else { &out }));
+                        say(&format!("`{}` -> {}", redact_secrets(c), if out.is_empty() { "(no output)" } else { &out }));
                         true
                     }
                     None => false,
                 },
                 Step::Cmd(c) => match (&e.rcon, &r.pending) {
                     (None, _) => {
-                        crate::log(&format!("bench: `{c}` skipped, no RCON on the command line"));
+                        say(&format!("`{c}` skipped, no RCON on the command line"));
                         true
                     }
                     (Some((port, pw)), None) => {
@@ -1489,7 +1557,7 @@ fn step(e: &Engine, r: &mut Run) {
                     }
                     (Some(_), Some(slot)) => match slot.lock().unwrap().take() {
                         Some(reply) => {
-                            crate::log(&format!("bench: RCON `{c}` -> {reply:?}"));
+                            say(&format!("RCON `{c}` -> {reply:?}"));
                             true
                         }
                         None => false,
@@ -1510,10 +1578,10 @@ fn step(e: &Engine, r: &mut Run) {
                         let pawn = read(pc as *const u8, f.pawn);
                         let root = if pawn.is_null() { std::ptr::null() } else { read(pawn, f.root_component) };
                         if root.is_null() {
-                            crate::log("bench: where: no pawn yet");
+                            say("where: no pawn yet");
                         } else {
                             let [x, y, z] = unsafe { *(root.add(f.relative_location) as *const [f32; 3]) };
-                            crate::log(&format!("bench: where: cmd cheat SetPlayerPos {x:.0} {y:.0} {z:.0} / look {:.1} {:.1}", view[0], view[1]));
+                            say(&format!("where: cmd cheat SetPlayerPos {x:.0} {y:.0} {z:.0} / look {:.1} {:.1}", view[0], view[1]));
                         }
                         true
                     }
@@ -1522,11 +1590,11 @@ fn step(e: &Engine, r: &mut Run) {
                 },
                 Step::Viewers(n) => {
                     if e.tick_stasis.is_none() {
-                        crate::log("bench: viewers: TickStasisForCharacter not in this exe's PDB");
+                        say("viewers: TickStasisForCharacter not in this exe's PDB");
                     } else {
                         let creatures = creature_locations(e);
                         let spots = spread(&creatures, *n as usize);
-                        crate::log(&format!("bench: {} fake players spread over {} creatures", spots.len(), creatures.len()));
+                        say(&format!("{} fake players spread over {} creatures", spots.len(), creatures.len()));
                         *VIEWERS.lock().unwrap() = spots;
                     }
                     true
@@ -1548,6 +1616,13 @@ fn step(e: &Engine, r: &mut Run) {
                 }
                 Step::Quit => {
                     crate::log("bench: done, closing");
+                    crate::diag::event("done", "script finished, closing", "");
+                    // Leave a joined server properly first: a client that just exits stays
+                    // "connected" there until it times out, and the next join is refused
+                    // ("There is already a player with this account connected").
+                    if let (Exe::Client, Some(pc)) = (e.exe, any_controller(e)) {
+                        let _ = console(e, pc, "disconnect");
+                    }
                     unsafe { (e.exit)(false) };
                     r.next = r.steps.len();
                     return;
@@ -1556,7 +1631,7 @@ fn step(e: &Engine, r: &mut Run) {
         };
         if !done {
             if !r.waiting_logged {
-                crate::log(&format!("bench: waiting on step {}: {}", r.next + 1, redact_secrets(&format!("{s:?}"))));
+                say(&format!("waiting on step {}: {}", r.next + 1, redact_secrets(&format!("{s:?}"))));
                 r.waiting_logged = true;
             }
             let (since, at_tick) = r.progress;
