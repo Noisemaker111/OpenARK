@@ -40,7 +40,7 @@ use std::cmp::Ordering as CmpOrdering;
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
@@ -76,6 +76,7 @@ pub const SYM_IMP_STEAM_MATCHMAKING: &str = "__imp_SteamMatchmaking";
 
 // Helper functions resolved from ShooterGame.pdb
 pub const SYM_REFRESH_SEARCHING_TEXT: &str = "?RefreshSearchingTextBlock@UUI_ListSessions@@IEAAXXZ";
+pub const SYM_UI_CANCEL_FIND: &str = "?CancelFindSessions@UUI_ListSessions@@IEAAXXZ";
 pub const SYM_GET_SEARCH_TYPE: &str =
     "?GetSelectedSearchType@UUI_ListSessions@@IEAA?AW4Type@EListSessionStatus@@XZ";
 pub const SYM_GET_SORT_TYPE: &str =
@@ -292,6 +293,7 @@ static IMP_STEAM_MATCHMAKING_ADDR: AtomicUsize = AtomicUsize::new(0);
 
 struct Helpers {
     refresh_searching_text: usize,
+    ui_cancel_find: usize,
     get_search_type: usize,
     get_sort_type: usize,
     get_gamemode_type: usize,
@@ -332,13 +334,10 @@ struct Helpers {
 
 static HELPERS: std::sync::OnceLock<Helpers> = std::sync::OnceLock::new();
 
-#[derive(Default)]
-struct FavCache {
-    loaded: bool,
-    fav_set: HashSet<(u32, u16, u16)>,
-}
-
-static FAV_CACHE: Mutex<Option<FavCache>> = Mutex::new(None);
+static FAV_CACHE: Mutex<Option<Arc<HashSet<(u32, u16, u16)>>>> = Mutex::new(None);
+static FAV_REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static FAV_BOOT_WARMED: AtomicBool = AtomicBool::new(false);
+static FAV_STAR_SYNC_NEEDED: AtomicBool = AtomicBool::new(false);
 
 /// Per-`AShooterGameSession` raw `SearchResults` watermark.
 static GS_RAW_CURSORS: Mutex<Option<HashMap<usize, i32>>> = Mutex::new(None);
@@ -946,8 +945,9 @@ pub(crate) fn filter_session_fields(
 
 // ---------------------------------------------------------------------------
 // Fix 1: O(1) Steam Favorites set (`FOnlineSessionSteam` vtable)
+// All `ISteamMatchmaking::GetFavoriteGame` IPC runs strictly OFF the game thread.
 // ---------------------------------------------------------------------------
-fn refresh_favorites_from_steam() {
+fn read_favorites_from_steam_bg() {
     let imp = IMP_STEAM_MATCHMAKING_ADDR.load(Ordering::Relaxed);
     if imp == 0 {
         return;
@@ -1006,35 +1006,80 @@ fn refresh_favorites_from_steam() {
         }
     }
     let fav_len = set.len();
+    let arc = Arc::new(set);
     if let Ok(mut g) = FAV_CACHE.lock() {
-        *g = Some(FavCache {
-            loaded: true,
-            fav_set: set,
-        });
+        *g = Some(arc);
     }
+    FAV_STAR_SYNC_NEEDED.store(true, Ordering::Release);
     log_step(
-        "fav_sync",
+        "fav_sync_bg",
         t0.elapsed().as_micros() as u64,
         &format!("steam_total={count} favorites={fav_len}"),
     );
 }
 
+/// Triggers ONE off-thread read of Steam's favorites/history list if one is not
+/// already running. Never blocks the game thread or calls `steamclient64` on it.
+fn trigger_favorites_refresh_async() {
+    if !ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    if IMP_STEAM_MATCHMAKING_ADDR.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    if FAV_REFRESH_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if std::thread::Builder::new()
+        .name("ark-fav-sync".into())
+        .spawn(|| {
+            read_favorites_from_steam_bg();
+            FAV_REFRESH_IN_FLIGHT.store(false, Ordering::Release);
+        })
+        .is_err()
+    {
+        FAV_REFRESH_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
+/// Called from `bench::engine_tick` on the client: kicks off a single background
+/// favorites read once Steam is up so the set is already warm before Join ARK opens.
+pub(crate) fn on_game_tick() {
+    if !ENABLED.load(Ordering::Relaxed) || FAV_BOOT_WARMED.load(Ordering::Relaxed) {
+        return;
+    }
+    let imp = IMP_STEAM_MATCHMAKING_ADDR.load(Ordering::Relaxed);
+    if imp == 0 {
+        return;
+    }
+    let get_mm_ptr = unsafe { *(imp as *const usize) };
+    if get_mm_ptr == 0 {
+        return;
+    }
+    let get_mm: unsafe extern "C" fn() -> *mut c_void = unsafe { std::mem::transmute(get_mm_ptr) };
+    if unsafe { get_mm() }.is_null() {
+        return;
+    }
+    if !FAV_BOOT_WARMED.swap(true, Ordering::AcqRel) {
+        trigger_favorites_refresh_async();
+    }
+}
+
+/// Non-blocking O(1) lookup against the off-thread favorites snapshot.
+/// Never calls into `steamclient64` on the game thread.
 fn is_favorite_fast(host: &str, port: &str, query_port: i32) -> bool {
     let Some((ip, conn_port)) = parse_host_port(host, port) else {
         return false;
     };
     let qp = query_port.clamp(0, u16::MAX as i32) as u16;
-    if let Ok(g) = FAV_CACHE.lock() {
-        if let Some(c) = g.as_ref().filter(|c| c.loaded) {
-            return c.fav_set.contains(&(ip, conn_port, qp));
+    let snap = FAV_CACHE.try_lock().ok().and_then(|g| g.clone());
+    match snap {
+        Some(set) => set.contains(&(ip, conn_port, qp)),
+        None => {
+            trigger_favorites_refresh_async();
+            false
         }
     }
-    refresh_favorites_from_steam();
-    FAV_CACHE
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|c| c.fav_set.contains(&(ip, conn_port, qp))))
-        .unwrap_or(false)
 }
 
 unsafe extern "system" fn hook_steam_add_fav(
@@ -1052,8 +1097,8 @@ unsafe extern "system" fn hook_steam_add_fav(
     }
     if let Some((ip, conn_port)) = parsed {
         if let Ok(mut g) = FAV_CACHE.lock() {
-            if let Some(c) = g.as_mut().filter(|c| c.loaded) {
-                c.fav_set.insert((ip, conn_port, query_port.clamp(0, u16::MAX as i32) as u16));
+            if let Some(arc) = g.as_mut() {
+                Arc::make_mut(arc).insert((ip, conn_port, query_port.clamp(0, u16::MAX as i32) as u16));
             }
         }
     }
@@ -1074,8 +1119,8 @@ unsafe extern "system" fn hook_steam_rem_fav(
     }
     if let Some((ip, conn_port)) = parsed {
         if let Ok(mut g) = FAV_CACHE.lock() {
-            if let Some(c) = g.as_mut().filter(|c| c.loaded) {
-                c.fav_set.remove(&(ip, conn_port, query_port.clamp(0, u16::MAX as i32) as u16));
+            if let Some(arc) = g.as_mut() {
+                Arc::make_mut(arc).remove(&(ip, conn_port, query_port.clamp(0, u16::MAX as i32) as u16));
             }
         }
     }
@@ -1651,7 +1696,10 @@ unsafe extern "system" fn hook_gs_on_found(gs: *mut c_void) {
         let ts_arr = unsafe { &mut *(gs.byte_add(GS_THREAD_SAFE_RESULTS_OFF) as *mut RawTArray) };
         let cs = unsafe { gs.byte_add(GS_SEARCH_RESULTS_CS_OFF) as *mut CRITICAL_SECTION };
 
-        // Move existing parsed ThreadSafeSearchResults aside so stock's Empty() doesn't free them.
+        // Move existing parsed ThreadSafeSearchResults aside under SearchResultsCS and HOLD the
+        // recursive Windows CRITICAL_SECTION across orig(gs) + merge so no other thread (e.g.
+        // Game Thread reading ThreadSafeSearchResults while Steam async thread parses) can ever
+        // observe a partial or empty array.
         unsafe { EnterCriticalSection(cs) };
         let mut saved_ts = *ts_arr;
         *ts_arr = RawTArray {
@@ -1659,7 +1707,6 @@ unsafe extern "system" fn hook_gs_on_found(gs: *mut c_void) {
             num: 0,
             max: 0,
         };
-        unsafe { LeaveCriticalSection(cs) };
 
         // Temporarily slice SearchResults to the newly arrived tail.
         search_results.data = unsafe { orig_data.byte_add(last_raw as usize * SEARCH_RESULT_SIZE) };
@@ -1677,7 +1724,6 @@ unsafe extern "system" fn hook_gs_on_found(gs: *mut c_void) {
         search_results.max = orig_max;
 
         // Merge newly parsed delta onto saved_ts (raw 192B move — zero FString copy!).
-        unsafe { EnterCriticalSection(cs) };
         let delta_ts = *ts_arr;
         let d_num = delta_ts.num.max(0) as usize;
         if d_num > 0 && !delta_ts.data.is_null() {
@@ -1814,6 +1860,20 @@ unsafe fn ui_on_found_impl(ui: *mut c_void) {
     let Some(h) = HELPERS.get() else {
         return;
     };
+    // If an off-frame website Join / reconnect arrived, immediately cancel the server search
+    // so the game thread returns straight to UGameEngine::Tick and executes `open`.
+    if crate::bench::has_pending_ipc_join() {
+        let cancel: unsafe extern "system" fn(*mut c_void) =
+            unsafe { std::mem::transmute(h.ui_cancel_find) };
+        unsafe { cancel(ui) };
+        log_step("ui_on_found_yield", t0.elapsed().as_micros() as u64, "pending_ipc_join");
+        return;
+    }
+    // If the off-thread Steam favorites snapshot finished after earlier rows were rendered,
+    // update only the rows whose favorite star changed (O(N) pure memory check, zero IPC).
+    if FAV_STAR_SYNC_NEEDED.swap(false, Ordering::AcqRel) {
+        unsafe { sync_existing_row_fav_stars(h, ui) };
+    }
     let gs = unsafe { ui_get_game_session(ui) };
     if gs.is_null() {
         return;
@@ -1944,6 +2004,14 @@ unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
     let Some(h) = HELPERS.get() else {
         return;
     };
+    if crate::bench::has_pending_ipc_join() {
+        let cancel: unsafe extern "system" fn(*mut c_void) =
+            unsafe { std::mem::transmute(h.ui_cancel_find) };
+        unsafe { cancel(ui) };
+        log_step("refresh_yield", t0.elapsed().as_micros() as u64, "pending_ipc_join");
+        return;
+    }
+    FAV_STAR_SYNC_NEEDED.store(false, Ordering::Relaxed);
     let gs = unsafe { ui_get_game_session(ui) };
     if gs.is_null() {
         return;
@@ -2366,12 +2434,46 @@ unsafe extern "system" fn hook_ui_get_session_result(
 }
 
 // ---------------------------------------------------------------------------
+// Sync favorite stars on existing rows once background Steam favorites load
+// ---------------------------------------------------------------------------
+unsafe fn sync_existing_row_fav_stars(h: &Helpers, ui: *mut c_void) {
+    let get_search: unsafe extern "system" fn(*mut c_void) -> i32 =
+        unsafe { std::mem::transmute(h.get_search_type) };
+    if unsafe { get_search(ui) } == 3 {
+        return;
+    }
+    let entries = unsafe { *(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray) };
+    let len = entries.num.max(0) as usize;
+    if entries.data.is_null() || len == 0 {
+        return;
+    }
+    let update_btn: unsafe extern "system" fn(*mut c_void) =
+        unsafe { std::mem::transmute(h.row_update_button) };
+    let rows = unsafe { std::slice::from_raw_parts(entries.data as *const *mut c_void, len) };
+    for &row in rows {
+        if row.is_null() {
+            continue;
+        }
+        let host_port = read_fstring(unsafe { row.byte_add(ROW_CACHED_SESSION + SD_HOST_ADDR_PORT) } as *const FString);
+        let qport = unsafe { *(row.byte_add(ROW_CACHED_SESSION + SD_QUERY_PORT) as *const i32) };
+        let want_fav = is_favorite_fast(&host_port, "", qport);
+        let cur_fav = unsafe { *(row.byte_add(ROW_IS_FAV) as *const u8) } != 0;
+        if cur_fav != want_fav {
+            unsafe {
+                *(row.byte_add(ROW_IS_FAV) as *mut u8) = want_fav as u8;
+                update_btn(row);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Lifecycle hooks (`AddToViewport`, `RemoveFromViewport`, `FindSessions_Internal`)
 // ---------------------------------------------------------------------------
 unsafe extern "system" fn hook_ui_add_to_viewport(ui: *mut c_void) {
     let t0 = Instant::now();
     if ENABLED.load(Ordering::Relaxed) {
-        refresh_favorites_from_steam();
+        trigger_favorites_refresh_async();
     }
     if let Ok(mut g) = UI_STATES.lock() {
         g.get_or_insert_with(HashMap::new).remove(&(ui as usize));
@@ -2401,6 +2503,10 @@ unsafe extern "system" fn hook_ui_remove_from_viewport(ui: *mut c_void) {
 unsafe extern "system" fn hook_ui_find_sessions(ui: *mut c_void) {
     let t0 = Instant::now();
     flush_stream_stats("new_search");
+    if ENABLED.load(Ordering::Relaxed) && crate::bench::has_pending_ipc_join() {
+        log_step("find_sessions_skipped", t0.elapsed().as_micros() as u64, "pending_ipc_join");
+        return;
+    }
     if !ui.is_null() {
         let gs = unsafe { ui_get_game_session(ui) };
         if !gs.is_null() {
@@ -2458,6 +2564,7 @@ pub fn install() {
     let helpers = (|| {
         Some(Helpers {
             refresh_searching_text: at(SYM_REFRESH_SEARCHING_TEXT)?,
+            ui_cancel_find: at(SYM_UI_CANCEL_FIND)?,
             get_search_type: at(SYM_GET_SEARCH_TYPE)?,
             get_sort_type: at(SYM_GET_SORT_TYPE)?,
             get_gamemode_type: at(SYM_GET_GAMEMODE_TYPE)?,
