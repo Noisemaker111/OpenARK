@@ -50,7 +50,7 @@ fn abi(t: &Types, i: TypeIndex) -> String {
         Some(TypeData::Primitive(p)) if p.indirection.is_some() => "*mut c_void".into(),
         Some(TypeData::Primitive(p)) => match p.kind {
             K::Void => "()",
-            K::Bool8 => "bool",
+            K::Bool8 => "u8",
             K::Char | K::RChar | K::I8 => "i8",
             K::UChar | K::U8 => "u8",
             K::Short | K::I16 => "i16",
