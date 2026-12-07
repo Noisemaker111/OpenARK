@@ -617,6 +617,8 @@ fn main() {
                 "?SetShowBuildColumn@UDataListEntryButton_ListSession@@QEAAX_N@Z",
                 "?UpdateButton@UDataListEntryButton_ListSession@@QEAAXXZ",
                 "??4FShooterSessionData@@QEAAAEAU0@AEBU0@@Z",
+                "??0FShooterSessionData@@QEAA@AEBU0@@Z",
+                "??1FShooterSessionData@@QEAA@XZ",
                 "?DestructAndFreeItems@?$TIndirectArray@VFSlot@SScrollBox@@V?$TSizedDefaultAllocator@$0CA@@@@@AEAAXXZ",
                 "?Empty@?$TSet@VFString@@U?$DefaultKeyFuncs@VFString@@$0A@@@VFDefaultSetAllocator@@@@QEAAXH@Z",
                 "??$Emplace@AEBVFString@@@?$TSet@VFString@@U?$DefaultKeyFuncs@VFString@@$0A@@@VFDefaultSetAllocator@@@@QEAA?AVFSetElementId@@AEBVFString@@PEA_N@Z",
@@ -646,6 +648,18 @@ fn main() {
                 }
             }
             check(bp_ok == 8, format!("{stem}: browserfix x64 prologues ({bp_ok}/8)"));
+            // browserfix fix 9 (our servers first): the hooks find Tick and CreateQuery by
+            // address among the first 16 slots of the server-list task's vtable.
+            let fs_vt = "??_7FOnlineAsyncTaskSteamFindServers@@6BFOnlineAsyncTaskSteam@@@";
+            let fs_slots: Vec<String> = (0..16).filter_map(|i| img.slot(fs_vt, i)).collect();
+            let fs_ok = [
+                "?Tick@FOnlineAsyncTaskSteamFindServerBase@@UEAAXXZ",
+                "?CreateQuery@FOnlineAsyncTaskSteamFindServerBase@@UEAAXPEAPEAUMatchMakingKeyValuePair_t@@AEAH@Z",
+            ]
+            .iter()
+            .all(|f| fs_slots.iter().any(|s| s == f))
+                && img.by_name.contains_key("?ParseSearchResult@FOnlineAsyncTaskSteamFindServerBase@@QEAAXPEAVgameserveritem_t@@@Z");
+            check(fs_ok, format!("{stem}: server-list task Tick/CreateQuery in its vtable, ParseSearchResult present"));
         }
     }
     for f in &a[2..] {

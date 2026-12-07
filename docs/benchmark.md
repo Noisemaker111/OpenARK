@@ -139,6 +139,7 @@ Its timings are Wine's on a shared 12-core VPS, not the PC's: use it to prove be
 | `tames` | Fps as tamed creatures pile up: 0, 50, 150, 300 dodos and rexes. Cleans up. |
 | `server-idle` | An empty dedicated server for 120 s. |
 | `server-save` | A world save on the dedicated server, sent over RCON. |
+| `server-list` | The in-game server list (Join ARK) from the main menu: time until our server is listed (`ours_listed`, `server_found` milestones) and its game-thread cost (`browser_stream` lines in the log). Run with `--menu --while-gaming --udp-probe`. |
 
 Format (parsed by `crates/ark-render/src/bench_script.rs`; `benchcheck` parses every
 script offline):
@@ -148,6 +149,7 @@ script offline):
 | `wait-world` | Until a map is loaded and ticking. Client and server. |
 | `wait-controller`, `wait-pawn` | Until the local player exists / is in the world. Client only (skipped on the server). |
 | `spawn` | `wait-pawn`, but with no character yet it presses character creation's Spawn (`ServerRequestRespawnAtPoint`, default character, first region). Client only. |
+| `wait-menu`, `open-browser`, `find-server <name>` | Until the main menu shows; open the server list; until a server whose name contains `<name>` is listed. Client only. |
 | `wait <s>` | Real seconds. |
 | `cmd <command>` | A console command: typed by the local player on the client, sent over the server's own RCON as admin on the server. Every cheat and admin command works. |
 | `look <pitch> <yaw>`, `where` | Set the camera; log position and view. Client only. |

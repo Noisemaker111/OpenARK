@@ -32,6 +32,13 @@
 //!    `SetSelected(false)` on rows where `IsSelected()` is true (at most one row).
 //! 8. `UUI_ListSessions::GetSessionResultFromData`: O(1) direct `SearchResults[EntryIndex]`
 //!    lookup with seamless fallback to stock scan.
+//! 9. Our servers first (`FOnlineAsyncTaskSteamFindServers` Tick/CreateQuery, vtable): next to
+//!    the stock internet query, a second one with the same filters plus `gameaddr=<our host>`
+//!    feeds the live task's own `ParseSearchResult`, so our host's servers are listed in about
+//!    a second instead of somewhere in the stream (or never, past MaxSearchResults). They sort
+//!    right after last-played and show without ticking Password Protected (all of ours have a
+//!    join password). `-arkpinhost=<ip>` names the host, `-arkpinhost=none` turns it off.
+//!    The `browser_pinned` diag event says how long after the search start they showed.
 //!
 //! Disable optimizations with `-noarkbrowserfix` for apples-to-apples A/B benchmarks
 //! (timing wrappers still record every step in `ark-render.log` and `ark-render-diag.jsonl`).
@@ -114,6 +121,8 @@ pub const SYM_ROW_SET_LAST_JOINED: &str = "?SetLastJoinedSession@UDataListEntryB
 pub const SYM_ROW_SET_SHOW_BUILD: &str = "?SetShowBuildColumn@UDataListEntryButton_ListSession@@QEAAX_N@Z";
 pub const SYM_ROW_UPDATE_BUTTON: &str = "?UpdateButton@UDataListEntryButton_ListSession@@QEAAXXZ";
 pub const SYM_SESSION_DATA_ASSIGN: &str = "??4FShooterSessionData@@QEAAAEAU0@AEBU0@@Z";
+pub const SYM_SESSION_DATA_COPY: &str = "??0FShooterSessionData@@QEAA@AEBU0@@Z";
+pub const SYM_SESSION_DATA_DTOR: &str = "??1FShooterSessionData@@QEAA@XZ";
 pub const SYM_SCROLLSLOT_DESTRUCT_FREE: &str =
     "?DestructAndFreeItems@?$TIndirectArray@VFSlot@SScrollBox@@V?$TSizedDefaultAllocator@$0CA@@@@@AEAAXXZ";
 pub const SYM_TSET_FSTRING_EMPTY: &str =
@@ -124,6 +133,14 @@ pub const SYM_ADD_DYNAMIC: &str =
     "??$__Internal_AddDynamic@VUAllClustersInventory@@@?$TBaseDynamicMulticastDelegate_ThreeParams@X_NAEBVFString@@_NUFWeakObjectPtr@@@@QEAAXPEAVUAllClustersInventory@@P81@EAAX_NAEBVFString@@1@Z2@Z";
 pub const SYM_FMEMORY_MALLOC: &str = "?Malloc@FMemory@@SAPEAX_KI@Z";
 pub const SYM_FMEMORY_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
+
+// Fix 9 (our servers first): the Steam server-list task of the Join ARK search.
+pub const SYM_VT_FIND_SERVERS: &str = "??_7FOnlineAsyncTaskSteamFindServers@@6BFOnlineAsyncTaskSteam@@@";
+pub const SYM_FS_TICK: &str = "?Tick@FOnlineAsyncTaskSteamFindServerBase@@UEAAXXZ";
+pub const SYM_FS_CREATE_QUERY: &str =
+    "?CreateQuery@FOnlineAsyncTaskSteamFindServerBase@@UEAAXPEAPEAUMatchMakingKeyValuePair_t@@AEAH@Z";
+pub const SYM_FS_PARSE_RESULT: &str =
+    "?ParseSearchResult@FOnlineAsyncTaskSteamFindServerBase@@QEAAXPEAVgameserveritem_t@@@Z";
 
 // Exact RIP-independent prologues verified via `pdbscan disasm` on ShooterGame.exe:
 pub const PROLOGUE_GS_ON_FOUND: &[u8] = &[
@@ -267,6 +284,29 @@ const OSS_VT_GET_OFFICIAL_IPS: usize = 0xd8;
 
 const STEAM_FAV_FLAG_FAVORITE: u32 = 1;
 
+// FOnlineAsyncTaskSteamFindServerBase (`pdbscan client summary ...::Tick`).
+const FS_SUBSYSTEM: usize = 0x10;
+const FS_IS_COMPLETE: usize = 0x18;
+const FS_MM_SERVERS: usize = 0x38;
+const FS_QUERY_FLAGS: usize = 0x40; // bHistory, bFavorites, bFriends, bLAN, bDirectJoin
+const FS_PENDING: usize = 0x50; // TIndirectArray<FPendingSearchResultSteam>
+const FS_SEARCH_SETTINGS: usize = 0x60; // TSharedPtr<FOnlineSessionSearch>
+const SEARCH_MAX_RESULTS: usize = 0x1c;
+const OSS_STEAM_APP_ID: usize = 0x11c;
+const GSI_DO_NOT_REFRESH: usize = 0x0d;
+const GSI_APP_ID: usize = 0x90;
+// ISteamMatchmakingServers (SteamMatchmakingServers002) slots, as the task's Tick calls them.
+const MMS_VT_REQUEST_INTERNET: usize = 0x00;
+const MMS_VT_RELEASE: usize = 0x30;
+const MMS_VT_DETAILS: usize = 0x38;
+const MMS_VT_CANCEL: usize = 0x40;
+const MM_KV_LEN: usize = 256;
+
+/// The owner's server host; `-arkpinhost=<ip>` names another, `-arkpinhost=none` turns it off.
+const PINNED_HOST_DEFAULT: &str = "77.216.152.253";
+/// Servers one internet search lists before Steam stops querying; `-arklistmax=<n>`, 0 = stock.
+const LIST_MAX_DEFAULT: i32 = 200;
+
 // ---------------------------------------------------------------------------
 // Global state & resolved addresses
 // ---------------------------------------------------------------------------
@@ -324,6 +364,8 @@ struct Helpers {
     row_set_show_build: usize,
     row_update_button: usize,
     session_data_assign: usize,
+    session_data_copy: usize,
+    session_data_dtor: usize,
     scrollslot_destruct_free: usize,
     tset_fstring_empty: usize,
     tset_fstring_emplace: usize,
@@ -390,6 +432,8 @@ struct StreamStats {
     ui_rows_added: u64,
     fav_calls: u64,
     fav_total_us: u64,
+    /// Where new row widgets spend game-thread time: [CreateWidget, AddChild, InitializeMe, fill, OnClicked bind].
+    row_phase_us: [u64; 5],
 }
 
 static STREAM_STATS: Mutex<StreamStats> = Mutex::new(StreamStats {
@@ -403,6 +447,7 @@ static STREAM_STATS: Mutex<StreamStats> = Mutex::new(StreamStats {
     ui_rows_added: 0,
     fav_calls: 0,
     fav_total_us: 0,
+    row_phase_us: [0; 5],
 });
 static LAST_STATS_LOG_MS: AtomicU64 = AtomicU64::new(0);
 
@@ -419,16 +464,17 @@ fn flush_stream_stats(reason: &str) {
     let ui_ms = s.ui_total_us as f64 / 1000.0;
     let ui_max_ms = s.ui_max_us as f64 / 1000.0;
     let fav_ms = s.fav_total_us as f64 / 1000.0;
+    let ph = s.row_phase_us.map(|u| u as f64 / 1000.0);
     crate::log(&format!(
-        "browserfix({reason}, fix={fix}): gs_found={} ({gs_ms:.2}ms, max {gs_max_ms:.2}ms, delta={}) ui_found={} ({ui_ms:.2}ms, max {ui_max_ms:.2}ms, added={}) is_fav={} ({fav_ms:.2}ms)",
-        s.gs_calls, s.gs_rows_delta, s.ui_calls, s.ui_rows_added, s.fav_calls
+        "browserfix({reason}, fix={fix}): gs_found={} ({gs_ms:.2}ms, max {gs_max_ms:.2}ms, delta={}) ui_found={} ({ui_ms:.2}ms, max {ui_max_ms:.2}ms, added={}) is_fav={} ({fav_ms:.2}ms) rows: create {:.1} add {:.1} init {:.1} fill {:.1} bind {:.1} ms",
+        s.gs_calls, s.gs_rows_delta, s.ui_calls, s.ui_rows_added, s.fav_calls, ph[0], ph[1], ph[2], ph[3], ph[4]
     ));
     crate::diag::event(
         "browser_stream",
         reason,
         &format!(
-            "\"fix\":{fix},\"gs_calls\":{},\"gs_total_ms\":{gs_ms:.3},\"gs_max_ms\":{gs_max_ms:.3},\"gs_delta\":{},\"ui_calls\":{},\"ui_total_ms\":{ui_ms:.3},\"ui_max_ms\":{ui_max_ms:.3},\"ui_added\":{},\"fav_calls\":{},\"fav_total_ms\":{fav_ms:.3}",
-            s.gs_calls, s.gs_rows_delta, s.ui_calls, s.ui_rows_added, s.fav_calls
+            "\"fix\":{fix},\"gs_calls\":{},\"gs_total_ms\":{gs_ms:.3},\"gs_max_ms\":{gs_max_ms:.3},\"gs_delta\":{},\"ui_calls\":{},\"ui_total_ms\":{ui_ms:.3},\"ui_max_ms\":{ui_max_ms:.3},\"ui_added\":{},\"fav_calls\":{},\"fav_total_ms\":{fav_ms:.3},\"row_ms\":[{:.3},{:.3},{:.3},{:.3},{:.3}]",
+            s.gs_calls, s.gs_rows_delta, s.ui_calls, s.ui_rows_added, s.fav_calls, ph[0], ph[1], ph[2], ph[3], ph[4]
         ),
     );
     *s = StreamStats::default();
@@ -607,6 +653,34 @@ impl OwnedUeFString {
 impl Drop for OwnedUeFString {
     fn drop(&mut self) {
         unsafe { free_fstring_in_place(&mut self.0) };
+    }
+}
+
+/// A copy of one `FShooterSessionData`, so row widgets are built after `SearchResultsCS` is
+/// released: building them takes ~1.5 ms a row, and while the game thread held the lock the
+/// online thread (Steam's callbacks, the next results) stood still for up to 0.7 s.
+struct OwnedSession(Box<[u64; SESSION_DATA_SIZE / 8]>);
+
+impl OwnedSession {
+    unsafe fn copy_of(h: &Helpers, src: *const c_void) -> Self {
+        let mut buf = Box::new([0u64; SESSION_DATA_SIZE / 8]);
+        let copy: unsafe extern "system" fn(*mut c_void, *const c_void) -> *mut c_void =
+            unsafe { std::mem::transmute(h.session_data_copy) };
+        unsafe { copy(buf.as_mut_ptr().cast(), src) };
+        Self(buf)
+    }
+
+    fn as_ptr(&self) -> *const c_void {
+        self.0.as_ptr().cast()
+    }
+}
+
+impl Drop for OwnedSession {
+    fn drop(&mut self) {
+        if let Some(h) = HELPERS.get() {
+            let dtor: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(h.session_data_dtor) };
+            unsafe { dtor(self.0.as_mut_ptr().cast()) };
+        }
     }
 }
 
@@ -823,6 +897,7 @@ pub(crate) struct RowSpec {
     pub tc_id: u64,
     pub is_fav: bool,
     pub is_last_played: bool,
+    pub is_pinned: bool,
     pub is_official_row: bool,
     pub has_password: bool,
     pub identifier: [u8; 16],
@@ -830,6 +905,7 @@ pub(crate) struct RowSpec {
 
 /// Exact comparator matching all 8 stock `SortList` comparators verified in `ShooterGame.exe`:
 /// - `is_last_played == true` is ALWAYS pinned first regardless of `sort_asc`.
+/// - then our own servers (`is_pinned`), then everything else.
 /// - `sort_type == 0` (Name): `sort_asc=true` -> ascending, `false` -> descending.
 /// - `sort_type == 1` (Players): non-TC (`tc_id == 0`) BEFORE TC (`tc_id != 0`), then
 ///   **`sort_asc=true` -> DESCENDING (fullest first)**, `false` -> ASCENDING (verified at
@@ -839,6 +915,11 @@ pub(crate) struct RowSpec {
 /// - `sort_type == 3` (Day): `sort_asc=true` -> natural ascending, `false` -> descending.
 pub(crate) fn compare_rows(a: &RowSpec, b: &RowSpec, sort_type: i32, sort_asc: bool) -> CmpOrdering {
     match (a.is_last_played, b.is_last_played) {
+        (true, false) => return CmpOrdering::Less,
+        (false, true) => return CmpOrdering::Greater,
+        _ => {}
+    }
+    match (a.is_pinned, b.is_pinned) {
         (true, false) => return CmpOrdering::Less,
         (false, true) => return CmpOrdering::Greater,
         _ => {}
@@ -889,10 +970,21 @@ pub(crate) struct FilterParams<'a> {
     pub show_hidden_servers: bool,
     pub official_ips: Option<&'a HashSet<String>>,
     pub last_joined_name: Option<&'a str>,
+    /// Our own server host: its servers are listed first and never hidden for having a password.
+    pub pinned_host: Option<&'a str>,
 }
 
-/// Evaluates whether one session passes all active browser filters and computes its
-/// parsed `(display_name, build_str, unique_id, is_last_played)`.
+/// What a session that passes the filters shows as.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Passed {
+    pub display_name: String,
+    pub build_str: String,
+    pub unique_id: String,
+    pub is_last_played: bool,
+    pub is_pinned: bool,
+}
+
+/// Evaluates whether one session passes all active browser filters and computes how it shows.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn filter_session_fields(
     params: &FilterParams<'_>,
@@ -906,7 +998,8 @@ pub(crate) fn filter_session_fields(
     has_password: bool,
     is_pve: bool,
     lobby_build_id: i32,
-) -> Option<(String, String, String, bool)> {
+) -> Option<Passed> {
+    let is_pinned = params.pinned_host.is_some_and(|h| h == host_addr);
     // 1. Official / Official Legacy flags
     if params.search_type == 0 && is_official_flag && is_legacy {
         return None;
@@ -930,8 +1023,9 @@ pub(crate) fn filter_session_fields(
     if major_build != 0 && params.client_build_id != 0 && major_build != params.client_build_id {
         return None;
     }
-    // 5. Password Protected checkbox (only active on Unofficial=1 and Unofficial PC=7)
-    if params.search_type == 1 || params.search_type == 7 {
+    // 5. Password Protected checkbox (only active on Unofficial=1 and Unofficial PC=7);
+    //    our own servers all have a join password and show either way.
+    if (params.search_type == 1 || params.search_type == 7) && !is_pinned {
         if params.show_protected && !has_password {
             return None;
         }
@@ -960,7 +1054,7 @@ pub(crate) fn filter_session_fields(
     let is_last_played = params
         .last_joined_name
         .is_some_and(|last| !last.is_empty() && display_name == last);
-    Some((display_name, build_str, unique_id, is_last_played))
+    Some(Passed { display_name, build_str, unique_id, is_last_played, is_pinned })
 }
 
 // ---------------------------------------------------------------------------
@@ -1521,10 +1615,12 @@ unsafe fn create_and_append_row_widget(
     let world = unsafe { ui_get_world(ui) };
     let create_widget: unsafe extern "system" fn(*mut c_void, *mut c_void) -> *mut c_void =
         unsafe { std::mem::transmute(h.create_row_widget) };
+    let t_create = Instant::now();
     let row = unsafe { create_widget(world, use_cls) };
     if row.is_null() {
         return std::ptr::null_mut();
     }
+    let t_add = Instant::now();
 
     let scrollbox = unsafe { *(ui.byte_add(UI_MY_SCROLLBOX) as *const *mut c_void) };
     if !scrollbox.is_null() {
@@ -1545,10 +1641,13 @@ unsafe fn create_and_append_row_widget(
         }
     }
 
+    let t_init = Instant::now();
     let init_me: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(h.row_init_me) };
     unsafe { init_me(row) };
 
+    let t_fill = Instant::now();
     unsafe { populate_row_widget(h, row, raw_sd, spec, show_build_col, true) };
+    let t_bind = Instant::now();
 
     // Bind Button->OnClicked dynamic delegate to &UUI_ListSessions::SlotButtonSelected
     let btn = unsafe { row_get_button(row) };
@@ -1560,6 +1659,15 @@ unsafe fn create_and_append_row_widget(
         // Non-null dummy method ptr satisfies __Internal_AddDynamic's assert; binding uses fn_name.
         let method_hint = UI_SLOT_SELECTED_ORIG.load(Ordering::Relaxed).max(1);
         unsafe { add_dyn(delegate_ptr, ui, method_hint, fn_name.as_ptr()) };
+    }
+    if let Ok(mut s) = STREAM_STATS.try_lock() {
+        let end = Instant::now();
+        for (i, (a, b)) in [(t_create, t_add), (t_add, t_init), (t_init, t_fill), (t_fill, t_bind), (t_bind, end)]
+            .into_iter()
+            .enumerate()
+        {
+            s.row_phase_us[i] += (b - a).as_micros() as u64;
+        }
     }
     row
 }
@@ -1620,7 +1728,7 @@ unsafe fn eval_raw_session(
     let is_pve = unsafe { *(raw_sd.byte_add(SD_PVE) as *const u8) } != 0;
     let lobby_build_id = unsafe { *(raw_sd.byte_add(SD_LOBBY_BUILD_ID) as *const i32) };
 
-    let (display_name, build_str, unique_id, is_last_played) = filter_session_fields(
+    let Passed { display_name, build_str, unique_id, is_last_played, is_pinned } = filter_session_fields(
         params,
         &raw_game_name,
         &map_name,
@@ -1660,6 +1768,7 @@ unsafe fn eval_raw_session(
         tc_id,
         is_fav,
         is_last_played,
+        is_pinned,
         is_official_row: params.search_type == 0,
         has_password,
         identifier,
@@ -1927,7 +2036,7 @@ unsafe fn ui_on_found_impl(ui: *mut c_void) {
     let cs = unsafe { gs.byte_add(GS_SEARCH_RESULTS_CS_OFF) as *mut CRITICAL_SECTION };
     let ts_arr = unsafe { gs.byte_add(GS_THREAD_SAFE_RESULTS_OFF) as *const RawTArray };
 
-    let mut to_add: Vec<RowSpec> = Vec::new();
+    let mut to_add: Vec<(RowSpec, OwnedSession)> = Vec::new();
     let total_num: i32;
     let params = FilterParams {
         search_type,
@@ -1939,6 +2048,7 @@ unsafe fn ui_on_found_impl(ui: *mut c_void) {
         show_hidden_servers: show_hidden,
         official_ips: official_ips.as_ref(),
         last_joined_name: last_joined.as_deref(),
+        pinned_host: pinned_host(),
     };
 
     unsafe { EnterCriticalSection(cs) };
@@ -1960,26 +2070,24 @@ unsafe fn ui_on_found_impl(ui: *mut c_void) {
             let raw_sd = unsafe { snap.data.byte_add(idx * SESSION_DATA_SIZE) };
             if let Some(spec) = unsafe { eval_raw_session(raw_sd, idx, &params) } {
                 if st.seen_keys.insert(spec.unique_id.clone()) {
-                    to_add.push(spec);
+                    to_add.push((spec, unsafe { OwnedSession::copy_of(h, raw_sd) }));
                 }
             }
         }
         st.consumed_count = total_num;
     }
+    unsafe { LeaveCriticalSection(cs) };
 
     let added = to_add.len() as u64;
-    if !to_add.is_empty() && !snap.data.is_null() {
+    if !to_add.is_empty() {
         let ips_set = unsafe { ui.byte_add(UI_ENTRY_WIDGET_IPS) };
         let emplace_ip: unsafe extern "system" fn(*mut c_void, *mut i32, *const FString, *mut bool) -> *mut i32 =
             unsafe { std::mem::transmute(h.tset_fstring_emplace) };
         let set_en: unsafe extern "system" fn(*mut c_void, bool) =
             unsafe { std::mem::transmute(h.widget_set_enabled) };
 
-        for spec in &to_add {
-            if spec.raw_idx >= total_num as usize {
-                continue;
-            }
-            let raw_sd = unsafe { snap.data.byte_add(spec.raw_idx * SESSION_DATA_SIZE) };
+        for (spec, sd) in &to_add {
+            let raw_sd = sd.as_ptr();
             let key_fs = unsafe { OwnedUeFString::from_str(&spec.unique_id) };
             let mut elem_id = 0i32;
             unsafe { emplace_ip(ips_set, &mut elem_id, key_fs.as_ptr(), std::ptr::null_mut()) };
@@ -1994,13 +2102,22 @@ unsafe fn ui_on_found_impl(ui: *mut c_void) {
             }
         }
     }
-    unsafe { LeaveCriticalSection(cs) };
+
+    let us = t0.elapsed().as_micros() as u64;
+    // Our servers go on top at once: rows are appended in arrival order while streaming,
+    // so the first of ours re-sorts the (still short) list instead of waiting for the end.
+    if to_add.iter().any(|(s, _)| s.is_pinned) {
+        let rows = unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num.max(0) } as usize;
+        if rows > to_add.iter().filter(|(s, _)| s.is_pinned).count() {
+            unsafe { hook_ui_refresh_slots(ui) };
+        }
+        note_pinned_listed(rows);
+    }
 
     let refresh_text: unsafe extern "system" fn(*mut c_void) =
         unsafe { std::mem::transmute(h.refresh_searching_text) };
     unsafe { refresh_text(ui) };
 
-    let us = t0.elapsed().as_micros() as u64;
     if let Ok(mut s) = STREAM_STATS.try_lock() {
         s.ui_calls += 1;
         s.ui_total_us += us;
@@ -2098,6 +2215,7 @@ unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
         show_hidden_servers: show_hidden,
         official_ips: official_ips.as_ref(),
         last_joined_name: last_joined.as_deref(),
+        pinned_host: pinned_host(),
     };
 
     // 3. Filter, dedupe, and sort directly from ThreadSafeSearchResults under CS.
@@ -2107,20 +2225,21 @@ unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
     unsafe { EnterCriticalSection(cs) };
     let snap = unsafe { *ts_arr };
     let total_num = snap.num.max(0) as usize;
-    let mut filtered: Vec<RowSpec> = Vec::with_capacity(total_num.min(4096));
+    let mut filtered: Vec<(RowSpec, OwnedSession)> = Vec::with_capacity(total_num.min(4096));
     let mut seen: HashSet<String> = HashSet::with_capacity(total_num.min(4096));
     if !snap.data.is_null() && total_num > 0 {
         for idx in 0..total_num {
             let raw_sd = unsafe { snap.data.byte_add(idx * SESSION_DATA_SIZE) };
             if let Some(spec) = unsafe { eval_raw_session(raw_sd, idx, &params) } {
                 if seen.insert(spec.unique_id.clone()) {
-                    filtered.push(spec);
+                    filtered.push((spec, unsafe { OwnedSession::copy_of(h, raw_sd) }));
                 }
             }
         }
     }
+    unsafe { LeaveCriticalSection(cs) };
 
-    filtered.sort_unstable_by(|a, b| compare_rows(a, b, sort_type, sort_asc));
+    filtered.sort_unstable_by(|a, b| compare_rows(&a.0, &b.0, sort_type, sort_asc));
 
     // 4. Sync EntryWidgetIPs (used by Tick_Implementation for "%d Servers").
     let ips_set = unsafe { ui.byte_add(UI_ENTRY_WIDGET_IPS) };
@@ -2129,7 +2248,7 @@ unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
     let emplace_ip: unsafe extern "system" fn(*mut c_void, *mut i32, *const FString, *mut bool) -> *mut i32 =
         unsafe { std::mem::transmute(h.tset_fstring_emplace) };
     unsafe { empty_set(ips_set, filtered.len() as i32) };
-    for spec in &filtered {
+    for (spec, _) in &filtered {
         let key_fs = unsafe { OwnedUeFString::from_str(&spec.unique_id) };
         let mut elem_id = 0i32;
         unsafe { emplace_ip(ips_set, &mut elem_id, key_fs.as_ptr(), std::ptr::null_mut()) };
@@ -2154,9 +2273,9 @@ unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
     let mut new_wait_idx: i32 = -1;
     let mut matched_sel_idx: Option<usize> = None;
 
-    if !snap.data.is_null() {
-        for (i, spec) in filtered.iter().enumerate() {
-            let raw_sd = unsafe { snap.data.byte_add(spec.raw_idx * SESSION_DATA_SIZE) };
+    {
+        for (i, (spec, sd)) in filtered.iter().enumerate() {
+            let raw_sd = sd.as_ptr();
             let row = if i < reuse_n {
                 let entries_now = unsafe { *(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray) };
                 let r = unsafe { *(entries_now.data as *const *mut c_void).add(i) };
@@ -2190,7 +2309,6 @@ unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
             }
         }
     }
-    unsafe { LeaveCriticalSection(cs) };
 
     if existing_len > want {
         unsafe { trim_scrollbox_tail(h, ui, want) };
@@ -2317,8 +2435,9 @@ unsafe extern "system" fn hook_ui_on_text_committed(ui: *mut c_void, text: *cons
                 }
             }
         }
-        unsafe { hook_ui_refresh_slots(ui) };
-        log_step("search_enter", t0.elapsed().as_micros() as u64, "instant");
+        // The list holds a bounded set, so Enter searches all servers by name again.
+        unsafe { hook_ui_find_sessions(ui) };
+        log_step("search_enter", t0.elapsed().as_micros() as u64, "new search by name");
     }
 }
 
@@ -2537,6 +2656,11 @@ unsafe extern "system" fn hook_ui_find_sessions(ui: *mut c_void) {
         log_step("find_sessions_skipped", t0.elapsed().as_micros() as u64, "pending_ipc_join");
         return;
     }
+    SEARCH_START_MS.store(crate::diag::elapsed_ms().max(1), Ordering::Release);
+    if let (false, Some(h)) = (ui.is_null(), HELPERS.get()) {
+        let editbox = unsafe { *(ui.byte_add(UI_FIND_TEXT_FIELD) as *const *mut c_void) };
+        *SEARCH_NAME.lock().unwrap_or_else(|e| e.into_inner()) = unsafe { read_editbox_text(h, editbox) };
+    }
     if !ui.is_null() {
         let gs = unsafe { ui_get_game_session(ui) };
         if !gs.is_null() {
@@ -2554,6 +2678,255 @@ unsafe extern "system" fn hook_ui_find_sessions(ui: *mut c_void) {
         unsafe { f(ui) };
     }
     log_step("find_sessions", t0.elapsed().as_micros() as u64, "");
+}
+
+// ---------------------------------------------------------------------------
+// Fix 9: our servers first. The stock search asks Steam's master for every ARK server on
+// the internet and they trickle in at ~80/s, capped at the search's MaxSearchResults, so
+// our host's servers can arrive minutes in or never. Next to it we ask the master for the
+// same filters plus `gameaddr=<our host>`, which answers in about a second, and feed each
+// answer to the live task's own `ParseSearchResult`, exactly as its `ServerResponded`
+// would: the rows then go through the game's rules query and the normal list path.
+// Everything here runs on the online thread (task Tick and Steam's server-list callbacks).
+// ---------------------------------------------------------------------------
+static FS_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+static FS_CREATE_QUERY_ORIG: AtomicUsize = AtomicUsize::new(0);
+static FS_PARSE_RESULT: AtomicUsize = AtomicUsize::new(0);
+static PINNED_HOST: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+/// Ms (diag clock) when the current Join ARK search started; 0 once our first row is shown.
+static SEARCH_START_MS: AtomicU64 = AtomicU64::new(0);
+/// Ms (diag clock) when the Steam query of the current search was sent.
+static SEARCH_QUERY_MS: AtomicU64 = AtomicU64::new(0);
+static LIST_MAX: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(LIST_MAX_DEFAULT);
+/// The search box text when the current search started; Steam's master narrows by it.
+static SEARCH_NAME: Mutex<String> = Mutex::new(String::new());
+/// The internet search task we bound, and its stock MaxSearchResults.
+static BOUNDED_TASK: Mutex<Option<(usize, i32)>> = Mutex::new(None);
+/// Our servers' rules queries still in the task's PendingSearchResults.
+static PIN_PENDING: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+unsafe fn fs_pending(task: usize) -> &'static [usize] {
+    let arr = unsafe { &*((task + FS_PENDING) as *const RawTArray) };
+    if arr.data.is_null() || arr.num <= 0 {
+        return &[];
+    }
+    unsafe { std::slice::from_raw_parts(arr.data as *const usize, arr.num as usize) }
+}
+
+/// Steam's `name_match` value for search box text: `*text*`, without the master's separators.
+pub(crate) fn name_match_value(text: &str) -> Option<String> {
+    let clean: String = text.trim().chars().filter(|&c| c != '\\' && c != '*' && !c.is_control()).collect();
+    (!clean.is_empty()).then(|| format!("*{}*", clean.chars().take(MM_KV_LEN - 3).collect::<String>()))
+}
+
+fn pinned_host() -> Option<&'static str> {
+    PINNED_HOST.get().and_then(|h| h.as_deref())
+}
+
+#[derive(Clone, Copy)]
+struct PinQuery {
+    task: usize,
+    mms: usize,
+    req: usize,
+    app_id: u32,
+    started_ms: u64,
+    answered: u32,
+    done: bool,
+}
+static PIN_QUERY: Mutex<Option<PinQuery>> = Mutex::new(None);
+
+type ListCallback = unsafe extern "system" fn(*const c_void, *mut c_void, i32);
+/// An `ISteamMatchmakingServerListResponse`: ServerResponded, ServerFailedToRespond, RefreshComplete.
+#[repr(C)]
+struct ListResponse {
+    vt: &'static [ListCallback; 3],
+}
+static PIN_RESPONSE_VT: [ListCallback; 3] = [pin_server_responded, pin_server_failed, pin_refresh_complete];
+static PIN_RESPONSE: ListResponse = ListResponse { vt: &PIN_RESPONSE_VT };
+
+unsafe fn mms_fn(mms: usize, slot: usize) -> usize {
+    unsafe { *((*(mms as *const usize)) as *const usize).byte_add(slot) }
+}
+
+unsafe extern "system" fn pin_server_responded(_this: *const c_void, req: *mut c_void, server: i32) {
+    let Some(q) = *PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()) else {
+        return;
+    };
+    let parse = FS_PARSE_RESULT.load(Ordering::Acquire);
+    if q.req != req as usize || q.done || parse == 0 || unsafe { *((q.task + FS_IS_COMPLETE) as *const u8) } != 0 {
+        return;
+    }
+    let details: unsafe extern "system" fn(usize, *mut c_void, i32) -> *const u8 =
+        unsafe { std::mem::transmute(mms_fn(q.mms, MMS_VT_DETAILS)) };
+    let item = unsafe { details(q.mms, req, server) };
+    // The same checks the stock ServerResponded makes before parsing.
+    if item.is_null()
+        || unsafe { *item.add(GSI_DO_NOT_REFRESH) } != 0
+        || unsafe { *(item.add(GSI_APP_ID) as *const u32) } != q.app_id
+    {
+        return;
+    }
+    let parse: unsafe extern "system" fn(usize, *const u8) = unsafe { std::mem::transmute(parse) };
+    let before = unsafe { fs_pending(q.task) }.len();
+    unsafe { parse(q.task, item) };
+    let after = unsafe { fs_pending(q.task) };
+    if after.len() > before {
+        PIN_PENDING.lock().unwrap_or_else(|e| e.into_inner()).push(after[after.len() - 1]);
+    }
+    if let Some(cur) = PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        cur.answered += 1;
+    }
+}
+
+unsafe extern "system" fn pin_server_failed(_this: *const c_void, _req: *mut c_void, _server: i32) {}
+
+unsafe extern "system" fn pin_refresh_complete(_this: *const c_void, req: *mut c_void, _response: i32) {
+    if let Some(q) = PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if q.req == req as usize {
+            q.done = true;
+            // Released from the task's next Tick, outside Steam's callback.
+        }
+    }
+}
+
+/// Cancels (if still running) and frees our host query.
+unsafe fn release_pin_query(q: &PinQuery) {
+    let release: unsafe extern "system" fn(usize, usize) = unsafe { std::mem::transmute(mms_fn(q.mms, MMS_VT_RELEASE)) };
+    if !q.done {
+        let cancel: unsafe extern "system" fn(usize, usize) = unsafe { std::mem::transmute(mms_fn(q.mms, MMS_VT_CANCEL)) };
+        unsafe { cancel(q.mms, q.req) };
+    }
+    unsafe { release(q.mms, q.req) };
+    let ms = crate::diag::elapsed_ms().saturating_sub(q.started_ms);
+    let state = if q.done { "answered" } else { "cancelled" };
+    log_step("pinned_query", ms * 1000, &format!("{state}: {} servers", q.answered));
+}
+
+unsafe extern "system" fn hook_fs_create_query(task: usize, out_filters: *mut *mut u8, out_num: *mut i32) {
+    let orig: unsafe extern "system" fn(usize, *mut *mut u8, *mut i32) =
+        unsafe { std::mem::transmute(FS_CREATE_QUERY_ORIG.load(Ordering::Acquire)) };
+    unsafe { orig(task, out_filters, out_num) };
+    // Only the internet list; history, favorites, friends, LAN and direct-join queries stay stock.
+    if !ENABLED.load(Ordering::Relaxed) || unsafe { *((task + FS_QUERY_FLAGS) as *const [u8; 5]) } != [0; 5] {
+        return;
+    }
+    let settings = unsafe { *((task + FS_SEARCH_SETTINGS) as *const usize) };
+    if settings != 0 && LIST_MAX.load(Ordering::Relaxed) > 0 {
+        let stock_max = unsafe { *((settings + SEARCH_MAX_RESULTS) as *const i32) };
+        *BOUNDED_TASK.lock().unwrap_or_else(|e| e.into_inner()) = Some((task, stock_max));
+    }
+    PIN_PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    SEARCH_QUERY_MS.store(crate::diag::elapsed_ms(), Ordering::Relaxed);
+    // A bounded search must still find any server by name: the master filters by the search box.
+    let name = name_match_value(&SEARCH_NAME.lock().unwrap_or_else(|e| e.into_inner()));
+    if let Some(name) = name.as_deref() {
+        let n = unsafe { (*out_num).max(0) } as usize;
+        let grown = unsafe { fmemory_malloc((n + 1) * 2 * MM_KV_LEN) } as *mut u8;
+        if !grown.is_null() {
+            unsafe {
+                std::ptr::write_bytes(grown, 0, 2 * MM_KV_LEN);
+                std::ptr::copy_nonoverlapping(b"name_match".as_ptr(), grown, 10);
+                std::ptr::copy_nonoverlapping(name.as_ptr(), grown.add(MM_KV_LEN), name.len());
+                let old = *out_filters;
+                if n > 0 && !old.is_null() {
+                    std::ptr::copy_nonoverlapping(old, grown.add(2 * MM_KV_LEN), n * 2 * MM_KV_LEN);
+                }
+                if !old.is_null() {
+                    fmemory_free(old.cast());
+                }
+                *out_filters = grown;
+                *out_num = (n + 1) as i32;
+            }
+            log_step("search_name", 0, &format!("name_match={name}"));
+        }
+    }
+    let Some(host) = pinned_host() else {
+        return;
+    };
+    if let Some(old) = PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        unsafe { release_pin_query(&old) };
+    }
+    let mms = unsafe { *((task + FS_MM_SERVERS) as *const usize) };
+    let oss = unsafe { *((task + FS_SUBSYSTEM) as *const usize) };
+    if mms == 0 || oss == 0 {
+        return;
+    }
+    let app_id = unsafe { *((oss + OSS_STEAM_APP_ID) as *const u32) };
+    let n = unsafe { (*out_num).max(0) } as usize;
+    let stock = unsafe { *out_filters };
+    // [gameaddr=<host>] + the stock filters: the same servers the stock search wants, ours only.
+    let mut filters = vec![0u8; (n + 1) * 2 * MM_KV_LEN];
+    filters[..8].copy_from_slice(b"gameaddr");
+    filters[MM_KV_LEN..MM_KV_LEN + host.len().min(MM_KV_LEN - 1)]
+        .copy_from_slice(&host.as_bytes()[..host.len().min(MM_KV_LEN - 1)]);
+    if n > 0 && !stock.is_null() {
+        unsafe { std::ptr::copy_nonoverlapping(stock, filters.as_mut_ptr().add(2 * MM_KV_LEN), n * 2 * MM_KV_LEN) };
+    }
+    let mut list = filters.as_mut_ptr();
+    let request: unsafe extern "system" fn(usize, u32, *mut *mut u8, u32, *const ListResponse) -> usize =
+        unsafe { std::mem::transmute(mms_fn(mms, MMS_VT_REQUEST_INTERNET)) };
+    let req = unsafe { request(mms, app_id, &mut list, (n + 1) as u32, &PIN_RESPONSE) };
+    if req != 0 {
+        *PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()) = Some(PinQuery {
+            task,
+            mms,
+            req,
+            app_id,
+            started_ms: crate::diag::elapsed_ms(),
+            answered: 0,
+            done: false,
+        });
+    }
+    log_step("pinned_query_start", 0, &format!("host={host} filters={} req={}", n + 1, req != 0));
+}
+
+unsafe extern "system" fn hook_fs_tick(task: usize) {
+    let orig: unsafe extern "system" fn(usize) = unsafe { std::mem::transmute(FS_TICK_ORIG.load(Ordering::Acquire)) };
+    let bound = *BOUNDED_TASK.lock().unwrap_or_else(|e| e.into_inner());
+    let settings = unsafe { *((task + FS_SEARCH_SETTINGS) as *const usize) };
+    if let Some((t, stock_max)) = bound.filter(|b| b.0 == task && settings != 0) {
+        // The task ends once MaxSearchResults servers are in (and then cancels Steam's
+        // queries), but never before our own servers have come through.
+        let ours_waiting = PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|q| q.task == t && !q.done) || {
+            let pending = unsafe { fs_pending(task) };
+            let mut ours = PIN_PENDING.lock().unwrap_or_else(|e| e.into_inner());
+            ours.retain(|p| pending.contains(p));
+            !ours.is_empty()
+        };
+        let max = if ours_waiting { stock_max } else { stock_max.min(LIST_MAX.load(Ordering::Relaxed)) };
+        unsafe { *((settings + SEARCH_MAX_RESULTS) as *mut i32) = max };
+    }
+    unsafe { orig(task) };
+    if bound.is_some_and(|b| b.0 == task) && unsafe { *((task + FS_IS_COMPLETE) as *const u8) } != 0 {
+        *BOUNDED_TASK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let found = if settings != 0 { unsafe { (*((settings + SEARCH_SETTINGS_RESULTS_OFF) as *const RawTArray)).num } } else { 0 };
+        let ms = crate::diag::elapsed_ms().saturating_sub(SEARCH_QUERY_MS.load(Ordering::Relaxed));
+        log_step("search_done", ms * 1000, &format!("servers={found}"));
+    }
+    let mut g = PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(q) = *g {
+        // Once the stock task is complete it is never ticked again and may be freed.
+        if q.task == task && (q.done || unsafe { *((task + FS_IS_COMPLETE) as *const u8) } != 0) {
+            *g = None;
+            drop(g);
+            unsafe { release_pin_query(&q) };
+        }
+    }
+}
+
+/// Logs once per search how long our first server took to reach the list.
+fn note_pinned_listed(rows: usize) {
+    let start = SEARCH_START_MS.swap(0, Ordering::AcqRel);
+    if start == 0 {
+        return;
+    }
+    let ms = crate::diag::elapsed_ms().saturating_sub(start);
+    crate::log(&format!("browserfix: our servers listed {ms} ms after the search started ({rows} rows)"));
+    crate::diag::event(
+        "browser_pinned",
+        &format!("our servers listed {ms} ms after the search started"),
+        &format!("\"ms\":{ms},\"rows\":{rows}"),
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -2625,6 +2998,8 @@ pub fn install() {
             row_set_show_build: at(SYM_ROW_SET_SHOW_BUILD)?,
             row_update_button: at(SYM_ROW_UPDATE_BUTTON)?,
             session_data_assign: at(SYM_SESSION_DATA_ASSIGN)?,
+            session_data_copy: at(SYM_SESSION_DATA_COPY)?,
+            session_data_dtor: at(SYM_SESSION_DATA_DTOR)?,
             scrollslot_destruct_free: at(SYM_SCROLLSLOT_DESTRUCT_FREE)?,
             tset_fstring_empty: at(SYM_TSET_FSTRING_EMPTY)?,
             tset_fstring_emplace: at(SYM_TSET_FSTRING_EMPLACE)?,
@@ -2640,6 +3015,27 @@ pub fn install() {
     let _ = HELPERS.set(helpers);
 
     let mut installed = 0usize;
+
+    let host = crate::bench::switch_value("-arkpinhost=").unwrap_or_else(|| PINNED_HOST_DEFAULT.to_string());
+    let _ = PINNED_HOST.set((!host.eq_ignore_ascii_case("none")).then_some(host));
+    if let Some(n) = crate::bench::switch_value("-arklistmax=").and_then(|v| v.parse::<i32>().ok()) {
+        LIST_MAX.store(n.max(0), Ordering::Relaxed);
+    }
+    if let (Some(vt), Some(tick), Some(cq), Some(parse)) =
+        (at(SYM_VT_FIND_SERVERS), at(SYM_FS_TICK), at(SYM_FS_CREATE_QUERY), at(SYM_FS_PARSE_RESULT))
+    {
+        FS_TICK_ORIG.store(tick, Ordering::Release);
+        FS_CREATE_QUERY_ORIG.store(cq, Ordering::Release);
+        FS_PARSE_RESULT.store(parse, Ordering::Release);
+        let ok1 = unsafe { patch_vtable_fn(vt, 16, tick, hook_fs_tick as *const () as usize) };
+        // The Tick hook frees our query when the task ends, so the query only starts with it.
+        let ok2 = ok1 && unsafe { patch_vtable_fn(vt, 16, cq, hook_fs_create_query as *const () as usize) };
+        if ok1 && ok2 {
+            installed += 2;
+        } else {
+            crate::log("browserfix: FindServers Tick/CreateQuery not in its vtable; our servers come in with the rest");
+        }
+    }
 
     // 1. Steam favorites vtable hooks (`FOnlineSessionSteam`)
     if let (Some(vt), Some(add_f), Some(rem_f), Some(is_f), Some(imp_mm)) = (
@@ -2734,6 +3130,13 @@ mod tests {
     }
 
     #[test]
+    fn search_text_becomes_a_steam_name_match() {
+        assert_eq!(name_match_value("  Noisemakerjon "), Some("*Noisemakerjon*".to_string()));
+        assert_eq!(name_match_value("a\\b*c"), Some("*abc*".to_string()));
+        assert_eq!(name_match_value("   "), None);
+    }
+
+    #[test]
     fn map_filter_matches_all_14_dlc_maps_and_passes_custom_mod_maps() {
         assert_eq!(classify_map_dlc("TheIsland"), Some(1));
         assert_eq!(classify_map_dlc("TheCenter"), Some(2));
@@ -2799,6 +3202,7 @@ mod tests {
             tc_id: tc,
             is_fav: false,
             is_last_played: last,
+            is_pinned: false,
             is_official_row: false,
             has_password: false,
             identifier: [idx as u8; 16],
@@ -2820,6 +3224,17 @@ mod tests {
                 let mut v = rows.to_vec();
                 v.sort_unstable_by(|a, b| compare_rows(a, b, sort_type, sort_asc));
                 assert_eq!(v[0].display_name, "LastPlayed", "type={sort_type} asc={sort_asc}");
+            }
+        }
+
+        // Our servers come right after last-played in every sort.
+        let mut with_ours = rows.to_vec();
+        with_ours[3].is_pinned = true;
+        for sort_type in 0..=3 {
+            for sort_asc in [true, false] {
+                let mut v = with_ours.clone();
+                v.sort_unstable_by(|a, b| compare_rows(a, b, sort_type, sort_asc));
+                assert_eq!(v[1].display_name, "TCServer", "type={sort_type} asc={sort_asc}");
             }
         }
 
@@ -2876,6 +3291,7 @@ mod tests {
             show_hidden_servers: false,
             official_ips: None,
             last_joined_name: Some("Noisemakerjon - TheIsland"),
+            pinned_host: None,
         };
         let res = filter_session_fields(
             &params,
@@ -2890,11 +3306,12 @@ mod tests {
             true,
             361,
         );
-        let (name, ver, uid, is_last) = res.expect("server should pass");
-        assert_eq!(name, "Noisemakerjon - TheIsland");
-        assert_eq!(ver, "361.8");
-        assert_eq!(uid, "1.2.3.4:7777");
-        assert!(is_last);
+        let p = res.expect("server should pass");
+        assert_eq!(p.display_name, "Noisemakerjon - TheIsland");
+        assert_eq!(p.build_str, "361.8");
+        assert_eq!(p.unique_id, "1.2.3.4:7777");
+        assert!(p.is_last_played);
+        assert!(!p.is_pinned);
 
         // Same server rejected when Show Password Protected is unchecked on Unofficial tab
         let mut p2 = params.clone();
@@ -2915,6 +3332,25 @@ mod tests {
             )
             .is_none()
         );
+
+        // Our own host's servers show with the checkbox unticked, and are marked to go on top.
+        let mut ours = p2.clone();
+        ours.pinned_host = Some("1.2.3.4");
+        let pinned = filter_session_fields(
+            &ours,
+            "Noisemakerjon - TheIsland - (v361.8)",
+            "TheIsland",
+            "1.2.3.4",
+            "1.2.3.4:7777",
+            "sess1",
+            false,
+            false,
+            true,
+            true,
+            361,
+        )
+        .expect("our server shows without ticking Password Protected");
+        assert!(pinned.is_pinned);
 
         // On Favorites tab (search_type=3), password checkbox does NOT filter out passworded servers
         let mut p3 = p2;
