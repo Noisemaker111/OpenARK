@@ -55,7 +55,7 @@ game patch regenerates them.
 
 `libarkfix.so` is preloaded into every Linux map server by `ark-panel`'s generated
 `start.sh` alongside `libjemalloc.so.2` (`-ansimalloc`, `dirty_decay_ms:0,muzzy_decay_ms:0`),
-backed by host `MemoryKSM=yes`, built-in kernel `zswap` (`zstd` + `zsmalloc`), and
+backed by built-in kernel `zswap` (`zstd` + `zsmalloc`), and
 post-boot cold-page reclaim (`ark-reclaim-cold`). Every patch verifies the target
 function's prologue bytes before hooking and can be toggled live via `arkfix_enabled` /
 `arkfix_mask` for A/B benchmarking:

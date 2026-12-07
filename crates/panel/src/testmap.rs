@@ -217,11 +217,12 @@ pub fn find(ark_dir: &Path, name: &str) -> Option<TestMapEntry> {
 pub fn cmd(c: &Config, args: &[&str]) -> Result<(), String> {
     match args {
         ["list"] | [] => list(c),
-        ["up", name, rest @ ..] => up(c, name, rest),
+        ["up", name, rest @ ..] => up(c, name, rest, None),
+        ["hold", name, rest @ ..] => hold(c, name, rest),
         ["down", name, rest @ ..] => down(c, name, rest),
         ["status", name, rest @ ..] => status_one(c, name, rest),
         _ => Err(
-            "usage:\n  ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <id,id>] [--livemods <so>] [--arkfix <so>] [--no-dinos] [--offpc-client] [--supervised] [--prod-gate] [--wait] [--force]\n  ark testmap down <name> [--purge] [--force]\n  ark testmap list\n  ark testmap status <name> [--json]"
+            "usage:\n  ark testmap hold <name> [up options]   up for as long as this command's input stays open\n  ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <id,id>] [--livemods <so>] [--arkfix <so>] [--no-dinos] [--offpc-client] [--supervised] [--prod-gate] [--wait] [--force]\n  ark testmap down <name> [--purge] [--force]\n  ark testmap list\n  ark testmap status <name> [--json]"
                 .into(),
         ),
     }
@@ -235,7 +236,64 @@ fn default_owner() -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
-fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
+/// `ark testmap hold <name> [up options]`: the testmap lives exactly as long as its user.
+/// Brings it up unless it is already running, then waits for this command's input to close,
+/// which happens when the ssh session, tool run or agent session that started it ends, and
+/// stops the testmap it started. The hold runs in its own systemd scope and the testmap's
+/// unit is bound to that scope, so a killed hold stops the testmap too. A testmap left up
+/// by plain `up` holds 2-4 GB until someone runs `down`.
+fn hold(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
+    use std::io::{Read, Write};
+    valid_name(name)?;
+    let scope = format!("ark-hold-{name}.scope");
+    if !opts.contains(&"--in-scope") {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let status = Command::new("systemd-run")
+            .args(["--user", "--scope", "--quiet", "--collect", &format!("--unit={scope}")])
+            .arg(exe)
+            .args(["testmap", "hold", name, "--in-scope"])
+            .args(opts)
+            .status()
+            .map_err(|e| format!("systemd-run failed: {e}"))?;
+        return if status.success() { Ok(()) } else { Err(format!("hold of testmap '{name}' failed (is it already held? systemctl --user status {scope})")) };
+    }
+    let mut up_opts: Vec<&str> = opts.iter().copied().filter(|o| *o != "--in-scope").collect();
+    let running = find(&c.ark_dir, name).is_some_and(|e| is_unit_running_state(&user_unit_state(&e.unit)));
+    if !running {
+        if !up_opts.contains(&"--wait") {
+            up_opts.push("--wait");
+        }
+        up(c, name, &up_opts, Some(&scope))?;
+    }
+    println!("holding testmap '{name}'{}: it stops when this command's input closes", if running { " (already running; left up after)" } else { "" });
+    let _ = std::io::stdout().flush();
+    #[cfg(unix)]
+    unsafe {
+        // A hangup or stop interrupts the read below instead of killing the hold before
+        // it has taken its testmap down.
+        extern "C" fn wake(_: libc::c_int) {}
+        let mut sa: libc::sigaction = std::mem::zeroed();
+        sa.sa_sigaction = wake as usize;
+        for sig in [libc::SIGHUP, libc::SIGTERM, libc::SIGINT] {
+            libc::sigaction(sig, &sa, std::ptr::null_mut());
+        }
+    }
+    let mut buf = [0u8; 4096];
+    let mut stdin = std::io::stdin().lock();
+    while matches!(stdin.read(&mut buf), Ok(n) if n > 0) {}
+    #[cfg(unix)]
+    unsafe {
+        // The session that held it is gone, and with it the terminal: printing must not fail.
+        let null = libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY);
+        if null >= 0 {
+            libc::dup2(null, 1);
+            libc::dup2(null, 2);
+        }
+    }
+    if running { Ok(()) } else { down(c, name, &[]) }
+}
+
+fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<(), String> {
     valid_name(name)?;
     let mut owner = default_owner();
     let mut map = "TheIsland".to_string();
@@ -540,6 +598,7 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
 
         // Write registry BEFORE launching systemd-run when supervised so `ark supervise --testmap`
         // finds its own entry on tick 0.
+        let bind: Vec<String> = bind_to.map(|u| vec![format!("--property=BindsTo={u}"), format!("--property=After={u}")]).unwrap_or_default();
         let out = Command::new("systemd-run")
             .args([
                 "--user",
@@ -548,6 +607,7 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
                 "--property=KillSignal=SIGINT",
                 "--property=TimeoutStopSec=30",
             ])
+            .args(&bind)
             .arg(&run_sh_path)
             .stdin(Stdio::null())
             .output()
@@ -676,7 +736,7 @@ fn list(c: &Config) -> Result<(), String> {
         let text = String::from_utf8_lossy(&out.stdout);
         let legacy: Vec<&str> = text
             .lines()
-            .filter(|l| !l.trim().is_empty() && !l.starts_with("ark-test-"))
+            .filter(|l| !l.trim().is_empty() && !l.starts_with("ark-test-") && !l.starts_with("ark-hold-"))
             .collect();
         if !legacy.is_empty() {
             println!("\nLegacy user units (not managed by testmap):");

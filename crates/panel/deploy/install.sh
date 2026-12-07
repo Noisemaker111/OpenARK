@@ -49,8 +49,6 @@ RestartSec=15
 LimitNOFILE=100000
 TimeoutStopSec=300
 KillSignal=SIGINT
-# Lets the kernel merge memory pages that are the same in several maps' servers.
-MemoryKSM=yes
 EOF
 cat > /etc/systemd/system/ark-panel.service <<EOF
 [Unit]
@@ -110,11 +108,10 @@ ufw allow 443/tcp comment 'ark website' >/dev/null
 # 12 official maps and 8 custom ones.
 ufw allow 7777:7816/udp comment 'ark cluster game' >/dev/null
 ufw allow 27015:27034/udp comment 'ark cluster query' >/dev/null
+# Same-page merging (KSM) is off: on 2026-12-07 ksmd took 37% of a core to save 117 MB
+# net across six maps (docs/server.md).
 printf '%s\n' \
-  'w /sys/kernel/mm/ksm/run - - - - 1' \
-  'w /sys/kernel/mm/ksm/pages_to_scan - - - - 1000' \
-  'w /sys/kernel/mm/ksm/sleep_millisecs - - - - 50' \
-  'w /sys/kernel/mm/ksm/use_zero_pages - - - - 1' \
+  'w /sys/kernel/mm/ksm/run - - - - 0' \
   'w /sys/module/zswap/parameters/zpool - - - - zsmalloc' \
   'w /sys/module/zswap/parameters/compressor - - - - zstd' \
   'w /sys/module/zswap/parameters/max_pool_percent - - - - 35' \
