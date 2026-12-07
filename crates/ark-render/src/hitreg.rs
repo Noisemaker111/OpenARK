@@ -11,7 +11,9 @@
 //! On our servers the player's game says what its own arrow struck: `arkmods hit <class>
 //! <x> <y> <z> <dx> <dy> <dz> <bone>`, the creature's class and position as this client
 //! saw it, the impact point relative to the creature (turned by its yaw) and the body
-//! part. The server decides whether it counts.
+//! part, then where that bone was relative to the creature (`<bx> <by> <bz>`, so the server
+//! can measure how far its own pose of the creature differs). The server decides whether
+//! it counts.
 use crate::game::field::*;
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -25,6 +27,7 @@ const SYM_DINO_CLASS: &str = "?StaticClass@APrimalDinoCharacter@@SAPEAVUClass@@X
 const SYM_IS_A: &str = "?IsA@UObjectBaseUtility@@QEBA_NPEBVUClass@@@Z";
 const SYM_NAME_TO_STRING: &str = "?ToString@FName@@QEBAXAEAVFString@@@Z";
 const SYM_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
+const SYM_BONE_LOCATION: &str = "?GetBoneLocation@USkinnedMeshComponent@@QEBA?AVFVector@@VFName@@H@Z";
 /// Teams below this are wild creatures (ARK's split: tribes and players are above).
 const WILD_TEAM_MAX: i32 = 50_000;
 
@@ -34,6 +37,8 @@ type StaticClass = unsafe extern "system" fn() -> *const c_void;
 type IsA = unsafe extern "system" fn(*const u8, *const c_void) -> bool;
 type NameToString = unsafe extern "system" fn(*const u8, *mut FString);
 type Free = unsafe extern "system" fn(*mut c_void);
+/// `GetBoneLocation(FName, EBoneSpaces)`: the vector comes back through the hidden pointer.
+type BoneLocation = unsafe extern "system" fn(*const u8, *mut [f32; 3], u64, i32) -> *mut [f32; 3];
 
 #[repr(C)]
 struct FString {
@@ -48,6 +53,7 @@ struct Fns {
     is_a: IsA,
     name_to_string: NameToString,
     free: Free,
+    bone_location: BoneLocation,
 }
 
 static FNS: OnceLock<Fns> = OnceLock::new();
@@ -57,7 +63,7 @@ static OUTBOX: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub fn install() {
     let at = |n: &str| crate::symbols().and_then(|s| s.rva(n)).map(|r| crate::exe_base() + r as usize);
-    let need = [SYM_ON_IMPACT, SYM_GET_ACTOR, SYM_DINO_CLASS, SYM_IS_A, SYM_NAME_TO_STRING, SYM_FREE];
+    let need = [SYM_ON_IMPACT, SYM_GET_ACTOR, SYM_DINO_CLASS, SYM_IS_A, SYM_NAME_TO_STRING, SYM_FREE, SYM_BONE_LOCATION];
     let got: Vec<Option<usize>> = need.iter().map(|n| at(n)).collect();
     if let Some(i) = got.iter().position(Option::is_none) {
         crate::log(&format!("hitreg: symbol missing: {}", need[i]));
@@ -71,6 +77,7 @@ pub fn install() {
             is_a: std::mem::transmute::<usize, IsA>(a[3]),
             name_to_string: std::mem::transmute::<usize, NameToString>(a[4]),
             free: std::mem::transmute::<usize, Free>(a[5]),
+            bone_location: std::mem::transmute::<usize, BoneLocation>(a[6]),
         }
     });
     match unsafe { crate::cpufix::install_detour(a[0], &ON_IMPACT_PROLOGUE, on_impact_hook as *const () as usize) } {
@@ -119,10 +126,19 @@ unsafe fn claim(f: &Fns, actor: *const u8, hit: *const u8) -> Option<String> {
     let class = unsafe { *(actor.add(0x10) as *const *const u8) };
     let class_name = name(f, unsafe { class.add(0x18) });
     let bone = name(f, unsafe { hit.add(0x78) });
-    Some(format!(
+    let mut line = format!(
         "hit {class_name} {:.0} {:.0} {:.0} {:.0} {:.0} {:.0} {}",
         at[0], at[1], at[2], local[0], local[1], local[2], if bone.is_empty() { "None" } else { &bone }
-    ))
+    );
+    let mesh = unsafe { *(actor.add(ACharacter_Mesh) as *const *const u8) };
+    if !bone.is_empty() && bone != "None" && !mesh.is_null() {
+        let mut b = [0f32; 3];
+        // EBoneSpaces::WorldSpace.
+        unsafe { (f.bone_location)(mesh, &mut b, *(hit.add(0x78) as *const u64), 0) };
+        let bl = to_local([b[0] - at[0], b[1] - at[1], b[2] - at[2]], yaw);
+        line += &format!(" {:.0} {:.0} {:.0}", bl[0], bl[1], bl[2]);
+    }
+    Some(line)
 }
 
 /// A point relative to a creature, turned into its own frame by its yaw (radians).
