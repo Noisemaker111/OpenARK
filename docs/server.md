@@ -30,10 +30,12 @@ and memory it does today, for the same world, with nothing players can notice.
   `touch <state>/sampler.start` (optionally holding a function name to keep only samples
   under it), do the thing, `touch <state>/sampler.stop`, read `<state>/sampler.txt`;
   `slow <ms>` in `sampler.start` keeps only frames longer than that.
-- **Host freezes:** the VPS host stops the whole VM (every CPU at once) for 20-450 ms
-  several times a minute; a tick that spans one is a 100+ ms hitch no tick group explains
-  (most of the live Island's player-time hitches). Nothing in the game causes or can fix
-  it. `bash tools/bench/vmpause.sh [s]` on the box counts them (docs/findings.md).
+- **Host freezes:** the VPS host stops single vCPUs (each ~70 times a minute, 20-660 ms)
+  and sometimes the whole VM; a tick that spans one is a 100+ ms hitch no tick group
+  explains (about two thirds of map hitches). Swap, reclaim and compaction don't cause them
+  (re-checked 2026-12-07). `bash tools/bench/vmpause.sh [s]` on the box (ssh vps) says what
+  every map hitch in that window was: its own vCPU stopped, page faults, game work or
+  blocked, and what the kernel did across each whole-box freeze (docs/findings.md).
 - **Memory:** every structure and creature is a full actor with components;
   `-structurememopts` exists to trim structures.
 
@@ -110,7 +112,8 @@ advances by elapsed time, not by ticks.
 
 `crates/arkfix` (`libarkfix.so`, preloaded by `ark-panel`) plus modern `libjemalloc.so.2`
 (`-ansimalloc`, `dirty_decay_ms:0,muzzy_decay_ms:0`, with `FMallocAnsi::IsInternallyThreadSafe`
-patched to skip `FMallocThreadSafeProxy`'s global mutex), `MemoryKSM=yes`, and built-in
+patched to skip `FMallocThreadSafeProxy`'s global mutex), `MemoryKSM=yes` (off since
+2026-12-07: 37% of a core for 117 MB), and built-in
 kernel `zswap` (`zstd` + `zsmalloc`) with post-boot cold-page reclaim (`ark-reclaim-cold`):
 
 **Busy tick cost (30 fake players @ 120 Hz, alternating `fixes-ab.sh` on the same map):**
@@ -184,7 +187,7 @@ map's save with a client connected. The checks live in the code every change run
 so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/gate.rs`,
 `crates/livemods/src/gate.rs`).
 
-1. `ark testmap up stage-theisland --from-save TheIsland --wait` copies the map's save,
+1. `ark testmap hold stage-theisland --from-save TheIsland` copies the map's save,
    mods and settings into an isolated testmap. The live save is `Saved/SavedArks/<Map>.ark`
    (the cluster's `-AltSaveDirectoryName` moves only ini files); before 2026-12-07 this
    copied the stale `Saved/<Map>/<Map>.ark` (The Island's had no tames or buildings), so
@@ -193,6 +196,7 @@ so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/ga
    --map TheIsland` does that and keeps a headless client in it: the VPS's own
    (docs/benchmark.md, "Off the PC"), or the PC's with `--pc-client`. Each testmap
    loads its own copies of liblivemods.so and libarkfix.so, so a stage changes only it.
+   The copy stops when the run ends.
 2. `ark stage <livemods|arkfix|mod|spawns> <artifact> --map TheIsland` applies it to that
    copy, requires a connected player, soaks, checks the log for fatal errors and the
    process for a restart, then records a pass in `/srv/ark/gate/passes/` keyed by the

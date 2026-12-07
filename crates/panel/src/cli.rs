@@ -19,6 +19,7 @@ ark dinos <map> [--all|--json]  wild dino census (species, levels, aggression, s
 ark say <message>            message everyone on every map
 ark run <map>|all <command>  admin command with real output (cluster maps & testmaps)
 ark logs <map>               follow a map or testmap's server log
+ark testmap hold <name> [up options]   up while this command's input stays open (ssh session, tool run)
 ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <ids>] [--livemods <so>] [--no-dinos] [--offpc-client] [--supervised] [--prod-gate] [--wait]
 ark testmap down <name> [--purge]
 ark testmap list | status <name> [--json]

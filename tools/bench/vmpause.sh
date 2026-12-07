@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# How often the host freezes the whole VPS, and for how long (vmpause.c says how).
+# What every map hitch on the box was made of (host vCPU stops, page faults, game work)
+# and what the kernel did across each whole-box freeze (vmpause.c says how).
 #   bash tools/bench/vmpause.sh [seconds]   default 60; run on the box (ssh vps)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

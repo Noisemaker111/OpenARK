@@ -2,7 +2,7 @@
 //!
 //! `ark-map@<map>.service` runs `start.sh` -> `ark supervise <map>`, which owns the
 //! active `ShooterGameServer` child process inside the unit's cgroup (preserving
-//! `MemoryKSM=yes`, cgroup stats, and `ark-reclaim-cold` without systemd unit flips).
+//! cgroup stats, and `ark-reclaim-cold` without systemd unit flips).
 //! When the panel requests a handover (for a mod removal/reorder, restart-only setting,
 //! new `libarkfix.so`, or server binary update), the supervisor spawns a standby
 //! `ShooterGameServer` in the background with `ARKFIX_HANDOVER_DIR` and a pre-split

@@ -126,6 +126,23 @@ and all complete as the inside freeze ends (to the millisecond after the 0.56 s 
 offset). The host reports no steal time (`/proc/stat` steal is 0), so this is the only
 view of it. Fix is hosting: dedicated CPUs, not anything in the server.
 
+**Re-checked 2026-12-07 against the memory explanation (swap, THP compaction, KSM): the
+host still explains it; memory does not.** The host stops single vCPUs far more often than
+the whole box: each of the 12 vCPUs is stopped 20-660 ms about 70 times a minute (5.3% of
+all CPU time), besides 13-17 whole-box freezes a minute. The kernel's `timerlat` tracer
+shows the timer interrupt itself arriving 20-205 ms late with thread latency equal to it,
+which a guest can only cause with interrupts off for that long. Across every whole-box
+freeze, allocation stalls, compaction, swap-in, swap-out and PSI memory moved no more than
+their average (`vmpause.c` prints them per freeze). Turning guest memory features off in
+interleaved 30 s windows (8 rounds each) changed nothing beyond the noise: late timer
+interrupts per window were 330 normal, 291 with KSM stopped, 451 with the balloon's
+free-page reporting unbound. Attribution of every >100 ms tick on the six live maps over
+5 minutes (`vmpause.sh`, idle maps): 43 their own vCPU stopped, 22 game work on the CPU
+(13 of them Genesis, 130-160 ms in PrePhysics), 2 major page faults, 0 blocked. The
+cumulative `allocstall`/`compact_stall`/refault counters since boot come from a Qwen4
+`llama-perplexity` run that streamed a model through the page cache (00:00-01:30, 350 MB/s
+page-in), not from the maps. KSM was costing 37% of a core for 117 MB net and is off.
+
 **Admin commands run through RCON with a cheat manager.** `RCONClientConnection` holds a
 `UShooterCheatManager` and calls its `ProcessConsoleExec` (vtable +0x1F8), so every admin
 command works over RCON; the benchmark uses that path on the server.

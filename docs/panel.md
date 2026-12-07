@@ -37,8 +37,8 @@ to travel to it.
 - Ports: map number i in `config::MAPS` gets game ports 7777+2i and 7778+2i, query port
   27015+i, RCON 32330+i (local only). The order of `MAPS` never changes; new maps go at
   the end.
-- Maps that run at the same time share memory: the units have `MemoryKSM=yes`, and
-  kernel same-page merging is on (`/etc/tmpfiles.d/ark-ksm.conf`).
+- Box-wide memory settings live in `deploy/install.sh` (`/etc/tmpfiles.d/ark-ksm.conf`:
+  zswap on, same-page merging off; `/etc/sysctl.d/99-ark.conf`), applied with sudo.
 
 ## Who can do what
 

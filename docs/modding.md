@@ -97,12 +97,18 @@ Measured from this Windows PC to the VPS (`dev-box`, 12-core EPYC, 98 ms ping RT
 
 - **Isolated named testmaps (own unit, ports, save, log, owner lock):**
   ```
+  ark testmap hold <name> [up options]   # up while this command's input is open
   ark testmap up <name> [--owner <who>] [--map TheIsland] [--mods <id,id>] [--livemods <so>] [--no-dinos] [--wait]
   ark testmap down <name> [--purge]
   ark testmap list
   ark testmap status <name> [--json]
   ```
-  Allocates a guaranteed-free port triple starting at `7821/27042/32353` (never colliding with cluster maps or legacy units), runs as `ark-test-<name>.service` with `-AltSaveDirectoryName=TestMap_<name>`, and refuses to hijack an already-running testmap.
+  Allocates a guaranteed-free port triple starting at `7821/27042/32353` (never colliding with cluster maps or legacy units), runs as `ark-test-<name>.service` with `-AltSaveDirectoryName=TestMap_<name>`, and refuses to hijack an already-running testmap. Each testmap holds 2-4 GB of the box's
+  RAM, so tie it to its user: `ark testmap hold` brings it up and stops it when its input
+  closes (the ssh session, tool run or agent session that started it ends; a killed hold
+  stops it too, through systemd `BindsTo`). From an agent session, keep
+  `ssh ark /srv/ark/bin/ark testmap hold <name> ...` running in the background for as long
+  as you test. `vps.ts client` and `vps.ts stage` hold theirs. Plain `up` lives until `down`.
 
 ### From the PC (`tools/vps.ts`, zero PowerShell/SSH quoting layers)
 
@@ -174,9 +180,9 @@ What the engine does that the loop depends on (from `ShooterGameServer.pdb`):
 
 ### Warm test server (`modtest`) & optional GPU-free client check
 
-- Keep one warm test server running on the VPS:
+- Keep one warm test server for your session (background command; stops when it ends):
   ```
-  bun tools/vps.ts testmap up modtest --owner mod-suite --livemods /srv/ark/testmaps/modtest/libmodharness.so --wait
+  ssh ark /srv/ark/bin/ark testmap hold modtest --owner mod-suite --livemods /srv/ark/testmaps/modtest/libmodharness.so
   ```
   `libmodharness.so` (`crates/modharness`) hot-reloads within 0.5 s via `libarkfix.so` (`ARKFIX_LIVEMODS`), runs on the game thread, mounts/reloads mods via `LoadGameMods`, loads classes via `StaticLoadClass`, spawns and destroys real actors via `UWorld::SpawnActor` / `UWorld::DestroyActor`, reads properties and `MyCharacterStatusComponent` stats by UE4 reflection, and runs live wild dino census scans.
 - For client-only checks (UI widgets, materials, client-side live mount), pass `--client-headless` to `tools/mod/test.ts`, which joins `testmap:modtest` through `tools/bench/run.ts --renderer headless` (0% GPU, 0 MB VRAM, `FNullDynamicRHI`). Never launch the client on this PC while a game is running.

@@ -49,6 +49,27 @@ export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; cap
   });
 }
 
+/**
+ * Keeps testmap `name` up for as long as this process runs (`ark testmap hold`): it stops
+ * when release() is called or this process ends any other way, because the ssh input
+ * closes. Resolves once the testmap is up.
+ */
+export function holdTestmap(name: string, upArgs: string[]): Promise<{ release: () => Promise<void> }> {
+  const p = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, ["/srv/ark/bin/ark", "testmap", "hold", name, ...upArgs].map(shQuote).join(" ")], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const exited = new Promise<void>((done) => p.on("exit", () => done()));
+  return new Promise((ok, fail) => {
+    let out = "";
+    p.stdout!.on("data", (d) => {
+      process.stdout.write(d);
+      out += d;
+      if (out.includes("holding testmap")) ok({ release: () => (p.stdin!.end(), exited) });
+    });
+    exited.then(() => fail(new Error(`ark testmap hold ${name} ended before the testmap was up`)));
+  });
+}
+
 function usage(): never {
   console.log(`Usage:
   bun tools/vps.ts exec <script-file> [args...]
@@ -487,23 +508,15 @@ async function cmdStage(args: string[]) {
   const tmIdx = forwardArgs.indexOf("--testmap");
   const tmName = tmIdx >= 0 && forwardArgs[tmIdx + 1] ? forwardArgs[tmIdx + 1] : `stage-${mapArg.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
 
-  // Ensure staging testmap is running from a copy of that map's save.
-  let st = sshExec(["/srv/ark/bin/ark", "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
-  let info: any = null;
-  if (st.status === 0 && st.stdout) {
-    try {
-      info = JSON.parse(String(st.stdout).trim());
-    } catch {}
-  }
-  if (!info || info.state !== "online") {
-    console.log(`[stage] starting staging copy '${tmName}' from ${mapArg}'s save...`);
-    const up = sshExec(
-      ["/srv/ark/bin/ark", "testmap", "up", tmName, "--from-save", mapArg, "--offpc-client", "--wait"].map(shQuote).join(" ")
-    );
-    if (up.status !== 0) process.exit(up.status ?? 1);
-    st = sshExec(["/srv/ark/bin/ark", "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
-    info = JSON.parse(String(st.stdout || "{}").trim());
-  }
+  // The staging copy of that map's save lives for this run only (an already running one is
+  // used and left as it was).
+  console.log(`[stage] holding staging copy '${tmName}' of ${mapArg}'s save...`);
+  const held = await holdTestmap(tmName, ["--from-save", mapArg, "--offpc-client"]).catch((e) => {
+    console.error(String(e));
+    process.exit(1);
+  });
+  const st = sshExec(["/srv/ark/bin/ark", "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
+  const info = JSON.parse(String(st.stdout || "{}").trim());
 
   // The client is the VPS's own (tools/bench/winclient.sh), so staging runs nothing on the
   // PC; `--pc-client` uses the PC's headless client through run.ts instead. It stays in
@@ -568,6 +581,7 @@ async function cmdStage(args: string[]) {
   const stage = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });
   const code = await new Promise<number | null>((res) => stage.on("exit", res));
   if (!noClient) stopClient();
+  await held.release();
   process.exit(code ?? 1);
 }
 
@@ -587,7 +601,7 @@ function syncWinclient() {
  * runs on the PC. Without --testmap it brings up testmap `offpc` (The Island, no mods) and
  * takes it down after unless --keep. Results come back to target/bench/<time>-<script>/offpc/.
  */
-function cmdClient(args: string[]) {
+async function cmdClient(args: string[]) {
   const valued = ["--testmap", "--extra"];
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   const scriptArg = args.find((a, i) => !a.startsWith("--") && !valued.includes(args[i - 1]));
@@ -609,20 +623,25 @@ function cmdClient(args: string[]) {
   if (up.status) process.exit(up.status ?? 1);
 
   const ark = (...a: string[]) => ["/srv/ark/bin/ark", ...a].map(shQuote).join(" ");
-  const st = sshExec(ark("testmap", "status", tm, "--json"), { capture: true });
-  let state = "";
-  try {
-    state = JSON.parse(String(st.stdout)).state;
-  } catch {}
-  const ours = !opt("--testmap") && state !== "online";
-  if (ours) {
-    console.log(`[client] starting testmap ${tm} (The Island, no mods, lets the off-PC client in)`);
-    const r = sshExec(ark("testmap", "up", tm, "--owner", "offpc-client", "--map", "TheIsland", "--mods", "", "--offpc-client", "--wait"));
-    if (r.status) process.exit(r.status ?? 1);
+  // Our own testmap lives for this run only (--keep: until `ark testmap down`).
+  let held: { release: () => Promise<void> } | null = null;
+  if (!opt("--testmap")) {
+    const upArgs = ["--owner", "offpc-client", "--map", "TheIsland", "--mods", "", "--offpc-client"];
+    if (args.includes("--keep")) {
+      const r = sshExec(ark("testmap", "status", tm, "--json"), { capture: true });
+      const online = r.status === 0 && String(r.stdout).includes('"online"');
+      if (!online && sshExec(ark("testmap", "up", tm, ...upArgs, "--wait")).status) process.exit(1);
+    } else {
+      console.log(`[client] holding testmap ${tm} (The Island, no mods, lets the off-PC client in)`);
+      held = await holdTestmap(tm, upArgs).catch((e) => {
+        console.error(String(e));
+        process.exit(1);
+      });
+    }
   }
   const extra = (opt("--extra") ?? "").split(/\s+/).filter(Boolean);
   const run = sshExec([`${WINCLIENT}/winclient.sh`, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
-  if (ours && !args.includes("--keep")) sshExec(ark("testmap", "down", tm));
+  await held?.release();
 
   // The run's folder is the last one made; copy it home.
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
