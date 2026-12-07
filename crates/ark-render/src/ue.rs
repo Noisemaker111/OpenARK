@@ -59,22 +59,26 @@ pub fn patch_engine_vtables(at: &dyn Fn(&str) -> Option<usize>, original: usize,
     patched
 }
 
-/// Masks passwords in command lines, ARK URLs, and admin commands before logging.
+/// Masks passwords in command lines, ARK URLs, and admin commands before logging
+/// (ASCII case-insensitive so mixed-case switches like `-ArkPw=` or `?password=` cannot leak).
 pub fn redact_secrets(text: &str) -> String {
     let mut out = text.to_string();
     for marker in [
         "-arkpw=",
-        "-ARKPW=",
-        "Password=",
-        "ServerPassword=",
-        "ServerAdminPassword=",
-        "EnableCheats ",
+        "serveradminpassword=",
+        "serverpassword=",
+        "password=",
+        "enablecheats ",
     ] {
         let mut start = 0;
-        while let Some(i) = out[start..].find(marker) {
+        while start < out.len() {
+            let hay_lower = out[start..].to_ascii_lowercase();
+            let Some(i) = hay_lower.find(marker) else {
+                break;
+            };
             let at = start + i + marker.len();
             let end = out[at..]
-                .find(|c: char| matches!(c, '?' | '"' | ' ' | ')' | '\''))
+                .find(|c: char| matches!(c, '?' | '"' | ' ' | ')' | '\'' | '\r' | '\n'))
                 .map_or(out.len(), |j| at + j);
             out.replace_range(at..end, "***");
             start = at + 3;
@@ -101,6 +105,10 @@ mod tests {
         assert_eq!(
             redact_secrets("ShooterGame.exe -NoBattlEye -arkpw=2y8sarc9 -nosplash"),
             "ShooterGame.exe -NoBattlEye -arkpw=*** -nosplash"
+        );
+        assert_eq!(
+            redact_secrets("-ArkPw=Secret123 ?pAsSwOrD=topsecret enablecheats adminpw"),
+            "-ArkPw=*** ?pAsSwOrD=*** enablecheats ***"
         );
         assert_eq!(redact_secrets("cheat God"), "cheat God");
     }

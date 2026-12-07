@@ -42,7 +42,7 @@ to travel to it.
 
 ## Who can do what
 
-People sign in with **Google Sign-In** (OAuth 2.0 + PKCE, configured via `/srv/ark/google-oauth.json`). Only Google accounts listed in `owner_emails` (Owner) or `friend_emails` (Friend) on **Cluster & access** can sign in; legacy shared-password login is disabled by default when Google Sign-In is active.
+People sign in with **Google Sign-In** (OAuth 2.0 + PKCE, configured via `/srv/ark/google-oauth.json`). Only Google accounts listed in `owner_emails` (Owner) or `friend_emails` (Friend) on **Access & Whitelist** (`/access`) can sign in, and removals or role changes apply immediately to active sessions; legacy shared-password login is disabled by default when Google Sign-In is active.
 
 | | Owner | Friends |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ Every screen uses the shared controls in `web/src/components/ui.tsx` (button, in
 - **Rates & Rules**: scope (every map or one map), a × / % switch for how multipliers read, and one tab bar of sections (**Harvest & XP**, **Taming**, **Breeding**, **Difficulty & dinos**, **Player & dino stats**, **World & rules**, plus **All settings**; the lists live in `SECTIONS` in `web/src/lib/arkData.ts`). Above it, the 14 researched presets and saved templates are cards showing their key numbers against the current values and what applying would change. A card applies only the sections picked under **Apply to** (the open tab by default, or any mix), so taming can come from one preset and breeding from another; **Save as template** saves every section or only the picked ones (the template's note records which). Each tab shows what its settings mean in game on top (mining, taming and knockouts, wild levels, raise times and imprinting, day/night length) for any of 118 creatures, then its setting rows. Goal rows sit inline with the settings and write them directly: wild level cap sets the difficulty; raise time and cuddles for 100% set the mature speed and cuddle interval. Multipliers take fine values (0.005, 1.25, 150%); only settings that need a map restart or a wild dino wipe say so, and the raw ini key shows in **All settings** and on hover.
 - **Mods**: load order with reorder, the **Custom Dino Levels (`2182894352`)** spawn curve (`WantsHighLevels` / `WantsRagLevels`), recommended mods, and Steam Workshop search.
 - **Players & Backups**: online players across maps (kick/ban/message/unban) and world backups, keeping the newest ten automatic ones.
-- **Access & System**: Google sign-in list (owners/friends, old password sign-in switch), server basics, which official maps are in the cluster, SteamCMD update, the activity log, and **Live server diagnostics** (`/api/diagnostics`: live VPS load/RAM/swap/disk, per-map RCON latency, and systemd journal showing active `libarkfix.so` patches and server events).
+- **Access & System**: shortcut to **Access & Whitelist** (`/access`), server basics, which official maps are in the cluster, SteamCMD update, the activity log, and **Live server diagnostics** (`/api/diagnostics`: live VPS load/RAM/swap/disk, per-map RCON latency, and systemd journal showing active `libarkfix.so` patches and server events).
 
 Regenerate the PDB-verified ASE catalog (`settings.json`) and Obelisk creature dataset (`creatures.json`) anytime with `bun run tools/gen-panel-data.ts`.
 

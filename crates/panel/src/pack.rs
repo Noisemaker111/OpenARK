@@ -1,14 +1,19 @@
 //! Builds the 1-click Windows speedup installer ZIP (`d3d11.dll` + install/uninstall scripts)
 //! pre-configured for this cluster's public join address and password.
 
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::util;
 
 pub fn build_client_pack_zip(c: &Config, dll_bytes: &[u8]) -> Vec<u8> {
     let sha = util::hex(&util::sha256(dll_bytes));
     let host = &c.public_host;
-    let game_port = c.game.port;
-    let query_port = c.game.query_port;
+    let maps = c.cluster_maps();
+    let primary_index = maps
+        .iter()
+        .find(|m| m.map == "TheIsland")
+        .or_else(|| maps.first())
+        .map_or(0, |m| m.index);
+    let (game_port, query_port, _) = config::ports(&c.game, primary_index);
     let pw = &c.game.server_password;
     let name = &c.game.session_name;
     let steam_connect = if pw.is_empty() {
@@ -124,5 +129,18 @@ mod tests {
         assert!(text.contains("Install-ARK-Speedup.bat"));
         assert!(text.contains("-arkjoin=play.ark.noisemakerjon.com:7777 -arkqport=27015 -arkpw=pw123"));
         assert!(text.contains("Uninstall-ARK-Speedup.bat"));
+    }
+
+    #[test]
+    fn client_pack_zip_uses_primary_enabled_map_ports_when_island_disabled() {
+        let mut cfg = crate::config::tests::sample_config();
+        cfg.public_host = "play.ark.noisemakerjon.com".into();
+        cfg.maps = vec!["Ragnarok".into()];
+        let (want_game, want_query, _) = config::ports(&cfg.game, cfg.cluster_maps()[0].index);
+        assert_ne!(want_game, cfg.game.port);
+        let zip = build_client_pack_zip(&cfg, b"FAKE-DLL");
+        let text = String::from_utf8_lossy(&zip);
+        assert!(text.contains(&format!("-arkjoin=play.ark.noisemakerjon.com:{want_game} -arkqport={want_query}")));
+        assert!(text.contains(&format!("steam://connect/play.ark.noisemakerjon.com:{want_query}")));
     }
 }

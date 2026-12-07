@@ -35,10 +35,20 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 enum Role {
     Owner,
     Friend,
+}
+
+fn role_for_email(c: &Config, email: &str) -> Option<Role> {
+    if c.owner_emails.iter().any(|e| e.eq_ignore_ascii_case(email)) {
+        Some(Role::Owner)
+    } else if c.friend_emails.iter().any(|e| e.eq_ignore_ascii_case(email)) {
+        Some(Role::Friend)
+    } else {
+        None
+    }
 }
 
 /// A signed-in browser. Kept in sessions.json so a website restart (every deploy)
@@ -173,10 +183,18 @@ impl App {
             return Err(err(StatusCode::FORBIDDEN, "missing X-Ark-Panel header"));
         }
         let token = session_token(h);
-        match self.sessions.lock().unwrap().get(&token) {
-            Some(s) if now_secs() < s.since + SESSION_SECS => Ok(s.clone()),
-            _ => Err(err(StatusCode::UNAUTHORIZED, "sign in first")),
+        let mut s = match self.sessions.lock().unwrap().get(&token) {
+            Some(s) if now_secs() < s.since + SESSION_SECS => s.clone(),
+            _ => return Err(err(StatusCode::UNAUTHORIZED, "sign in first")),
+        };
+        // Re-check Google accounts against the live access list so removals and demotions apply immediately.
+        if let Some(ref email) = s.email {
+            let Some(live_role) = role_for_email(&self.cfg(), email) else {
+                return Err(err(StatusCode::UNAUTHORIZED, "account access has been revoked"));
+            };
+            s.role = live_role;
         }
+        Ok(s)
     }
 
     /// Changes the signed-in browsers and writes them to sessions.json (mode 600).
@@ -326,14 +344,10 @@ async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): Quer
     let picture = uv["picture"].as_str().map(String::from);
 
     let c = app.cfg();
-    let role = if c.owner_emails.iter().any(|e| e.eq_ignore_ascii_case(&email)) {
-        Role::Owner
-    } else if c.friend_emails.iter().any(|e| e.eq_ignore_ascii_case(&email)) {
-        Role::Friend
-    } else {
+    let Some(role) = role_for_email(&c, &email) else {
         return auth_error_page(
             "Not on the access list",
-            &format!("Signed in as <b>{email}</b>, which isn't approved for this server yet. Ask the server owner to add your Gmail under Cluster &amp; Access."),
+            &format!("Signed in as <b>{email}</b>, which isn't approved for this server yet. Ask the server owner to add your Gmail under Access &amp; Whitelist."),
         );
     };
 
@@ -2232,6 +2246,26 @@ async fn main() {
                 std::process::exit(1);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn role_for_email_reflects_live_access_list_changes() {
+        let mut cfg = config::tests::sample_config();
+        cfg.owner_emails = vec!["owner@example.com".into()];
+        cfg.friend_emails = vec!["friend@example.com".into()];
+        assert_eq!(role_for_email(&cfg, "OWNER@example.com"), Some(Role::Owner));
+        assert_eq!(role_for_email(&cfg, "friend@example.com"), Some(Role::Friend));
+        // Demotion and removal take effect immediately.
+        cfg.owner_emails.clear();
+        cfg.friend_emails.push("owner@example.com".into());
+        assert_eq!(role_for_email(&cfg, "owner@example.com"), Some(Role::Friend));
+        cfg.friend_emails.retain(|e| e != "friend@example.com");
+        assert_eq!(role_for_email(&cfg, "friend@example.com"), None);
     }
 }
 

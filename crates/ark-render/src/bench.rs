@@ -1143,9 +1143,10 @@ fn observe(e: &Engine, before: Option<&Shown>) -> Shown {
 /// fails), and the game closes.
 fn fail(e: &Engine, r: &mut Run, why: &str) {
     use std::io::Write;
-    crate::log(&format!("bench: FAILED: {why}"));
+    let safe = redact_secrets(why);
+    crate::log(&format!("bench: FAILED: {safe}"));
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
-        let _ = writeln!(f, "failed {}", redact_secrets(why));
+        let _ = writeln!(f, "failed {safe}");
     }
     r.next = r.steps.len();
     unsafe { (e.exit)(false) };

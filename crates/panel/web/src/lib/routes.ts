@@ -32,13 +32,13 @@ export const SERVER_TABS: Array<{ id: GameServerTab; label: string; short: strin
   { id: "backups", label: "Backups", short: "Backups", Icon: Archive },
 ];
 
-const ARK_HASH_ALIASES: Record<string, ArkTabId> = {
-  settings: "rates",
-  play: "guide",
-  maps: "cluster",
-  backups: "players",
-  activity: "system",
-};
+const ARK_HASH_ALIASES = new Map<string, ArkTabId>([
+  ["settings", "rates"],
+  ["play", "guide"],
+  ["maps", "cluster"],
+  ["backups", "players"],
+  ["activity", "system"],
+]);
 
 export function parseLocation(
   path = window.location.pathname,
@@ -58,7 +58,7 @@ export function parseLocation(
 
   const arkTab: ArkTabId = ARK_TABS.some((t) => t.id === hash)
     ? (hash as ArkTabId)
-    : ARK_HASH_ALIASES[hash] ?? "cluster";
+    : ARK_HASH_ALIASES.get(hash) ?? "cluster";
 
   if (path.startsWith("/ark") || Boolean(hash)) {
     return { scope: { kind: "ark" }, arkTab, serverTab: "console" };
