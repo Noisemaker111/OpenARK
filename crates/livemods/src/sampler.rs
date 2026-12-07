@@ -294,7 +294,13 @@ fn end_frame() {
     }
 }
 
-/// Called every game-mode tick on the game thread.
+pub fn end_frame_if_active() {
+    if ON.load(Ordering::Relaxed) {
+        end_frame();
+    }
+}
+
+/// Called when control files change (or on init) on the game thread.
 pub fn tick(dir: &Path) {
     end_frame();
     let go = dir.join("sampler.start");

@@ -587,6 +587,10 @@ fn ask_game(world: usize, player: usize, entry: &SpeciesEntry, res: &mut ProbeRe
     }
 }
 
+pub fn is_active() -> bool {
+    RUN.with(|cell| cell.borrow().is_some())
+}
+
 pub fn tick(dir: &Path) {
     // It spawns a pawn and wakes every species: test maps only, never a map players use.
     if crate::gate::is_prod_map(dir) {
