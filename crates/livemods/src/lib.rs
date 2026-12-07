@@ -21,6 +21,8 @@ mod mount;
 mod players;
 #[cfg(target_os = "linux")]
 mod reflect;
+#[cfg(target_os = "linux")]
+mod spawns;
 
 #[cfg(target_os = "linux")]
 mod tick {
@@ -58,6 +60,7 @@ mod tick {
         let path = Path::new(d);
         crate::census::tick(path);
         crate::live_settings::tick(path, 0);
+        crate::spawns::tick(path);
     }
 
     /// Called every game-mode tick with the map's folder and the game mode.
@@ -142,6 +145,7 @@ mod tick {
         check_reconnect(st);
         crate::census::tick(&st.dir);
         crate::live_settings::tick(&st.dir, gm);
+        crate::spawns::tick(&st.dir);
         if st.sync.pending.is_some() {
             let ready = st.sync.pending.as_ref().is_some_and(|p| p.new.iter().all(|&id| installed(id)));
             for o in st.sync.step(ready, now) {
