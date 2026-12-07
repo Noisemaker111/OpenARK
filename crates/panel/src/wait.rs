@@ -506,7 +506,29 @@ pub fn wait_players(t: &Target, min_count: usize, want_empty: bool) -> Result<()
     #[cfg(target_os = "linux")]
     spawn_dir_watch_thread(&t.state_dir, "live-mods.json", tx.clone());
 
-    while let Ok(ev) = rx.recv() {
+    // Event-driven wakeup (0 ms on log/journal/file events) with a 2 s `recv_timeout`
+    // backstop: a client that joins at character creation triggers `says hello` before
+    // `ListPlayers` lists them, and spawning into a body 20 s later emits no journal/log
+    // line when `-servergamelog` is off.
+    loop {
+        let ev = match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(ev) => ev,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let secs = started.elapsed().as_secs_f64();
+                let st_now = unit_state(t);
+                if !testmap::is_unit_running_state(&st_now) {
+                    return Err(format!("{} stopped while waiting for players (state: {st_now})", t.title));
+                }
+                if let Ok(ps) = check_players(t) {
+                    if satisfied(&ps) {
+                        print_match(&ps, secs);
+                        return Ok(());
+                    }
+                }
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         let secs = started.elapsed().as_secs_f64();
         match ev {
             Ev::Journal(line) => {
