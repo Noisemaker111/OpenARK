@@ -5,7 +5,7 @@
  * and groups every hitch and spike by screen/map, bottleneck, and exact C++ caller chain.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 
 const CLIENT_DIAG =
   process.env.ARK_CLIENT_DIAG ||
@@ -116,14 +116,30 @@ function summarizeClient() {
 function summarizeServer() {
   console.log("\n=== VPS SERVER DIAGNOSTICS ===");
   try {
-    const out = execSync(
-      `ssh ark "for f in /srv/ark/maps/*/server-diag.jsonl; do [ -f \\"\\$f\\" ] || continue; echo MAP:\\$f; tail -n 3 \\"\\$f\\"; done"`,
-      { encoding: "utf8", timeout: 8000 },
+    const out = execFileSync(
+      "ssh",
+      ["ark", 'for f in /srv/ark/maps/*/server-diag.jsonl; do [ -f "$f" ] || continue; echo "MAP:$f"; tail -n 3 "$f"; done'],
+      { encoding: "utf8", timeout: 10000 },
     );
     if (!out.trim()) {
       console.log("(no server-diag.jsonl yet — maps pick it up after libarkfix.so rebuild & next map restart)");
-    } else {
-      console.log(out.trim());
+      return;
+    }
+    let curMap = "";
+    for (const line of out.split(/\r?\n/)) {
+      if (line.startsWith("MAP:")) {
+        const m = line.match(/\/maps\/([^/]+)\//);
+        curMap = m ? m[1] : line.slice(4);
+      } else if (line.trim().startsWith("{")) {
+        try {
+          const d = JSON.parse(line);
+          console.log(
+            `  ${curMap} [${d.kind} t=${d.t_s}s]: ${d.tick_hz} Hz | mean ${d.mean_ms}ms p95 ${d.p95_ms}ms max ${d.max_ms}ms | hottest ${d.hottest_phase} (Pre ${d.pre_phys_ms}, Phys ${d.during_phys_ms}, Post ${d.post_phys_ms}, Work ${d.post_work_ms}ms) | ${d.hitches} hitches`,
+          );
+        } catch {
+          console.log(`  ${curMap}: ${line}`);
+        }
+      }
     }
   } catch (e) {
     console.log(`(could not reach VPS: ${e instanceof Error ? e.message : e})`);
