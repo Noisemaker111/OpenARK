@@ -55,6 +55,13 @@ pub enum Progress {
     Failed(String),
 }
 
+fn local_mod_installed(id: u64) -> bool {
+    let Some(exe) = std::env::current_exe().ok() else { return false };
+    let Some(sg) = exe.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) else { return false };
+    let mods = sg.join("Content").join("Mods");
+    mods.join(format!("{id}.mod")).is_file() && mods.join(id.to_string()).join("mod.info").is_file()
+}
+
 impl Install {
     /// Asks Steam for every mod in `mods` (already installed ones come back ready).
     pub fn start(mods: Vec<u64>) -> Result<Install, String> {
@@ -67,6 +74,9 @@ impl Install {
         };
         let (subscribe, status): (Subscribe, Status) = unsafe { (std::mem::transmute(sub), std::mem::transmute(stat)) };
         for &id in &mods {
+            if local_mod_installed(id) {
+                continue;
+            }
             if !unsafe { subscribe(subsystem, id) } {
                 crate::log(&format!("modsync: SubscribeAndInstall({id}) refused"));
             }
@@ -78,6 +88,10 @@ impl Install {
     pub fn poll(&mut self) -> Progress {
         let (mut ready, mut bytes) = (0, 0u64);
         for &id in &self.mods {
+            if local_mod_installed(id) {
+                ready += 1;
+                continue;
+            }
             let (mut st, mut got, mut total) = (0i32, 0u64, 0u64);
             unsafe { (self.status)(self.subsystem, id, &mut st, &mut got, &mut total) };
             ready += (st == IS_READY) as usize;

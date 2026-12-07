@@ -182,9 +182,14 @@ for (;;) {
       writeFileSync(LOCK, String(process.pid), { flag: "wx" });
       break;
     } catch {
-      holder = Number(readFileSync(LOCK, "utf8").trim()) || 0;
+      try {
+        holder = Number(readFileSync(LOCK, "utf8").trim()) || 0;
+      } catch {
+        Bun.sleepSync(50);
+        continue;
+      }
       if (!holder || !alive(holder)) {
-        rmSync(LOCK, { force: true });
+        try { rmSync(LOCK, { force: true }); } catch {}
         continue;
       }
     }

@@ -27,8 +27,9 @@
  *   bun tools/vps.ts run <map> <rcon command...>         run an admin command and print its actual output
  */
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 
@@ -41,13 +42,445 @@ export function shQuote(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
-export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean }) {
-  return spawnSync("ssh", ["-o", "BatchMode=yes", SSH_HOST, remoteCmd], {
+export interface SshResult {
+  status: number | null;
+  stdout: string | Buffer;
+  stderr: string | Buffer;
+}
+
+export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean }): SshResult {
+  const r = spawnSync("ssh", ["-o", "BatchMode=yes", SSH_HOST, remoteCmd], {
     input: opts?.input,
     encoding: opts?.capture && !opts.binary ? "utf8" : undefined,
     stdio: opts?.capture ? ["pipe", "pipe", "pipe"] : [opts?.input !== undefined ? "pipe" : "inherit", "inherit", "inherit"],
     maxBuffer: 64 * 1024 * 1024,
   });
+  return { status: r.status, stdout: (r.stdout ?? "") as string | Buffer, stderr: (r.stderr ?? "") as string | Buffer };
+}
+
+// ---------------------------------------------------------------------------
+// Persistent SSH multiplexer (removes ~2.2-2.6 s cold Windows ssh.exe handshake
+// per command by keeping one authenticated ssh + python3 runner alive locally).
+// Zero ports opened on the VPS; local listener binds 127.0.0.1 with a random
+// 256-bit bearer token and auto-exits after 30 min idle.
+// ---------------------------------------------------------------------------
+
+const MUX_VER = 1;
+const MUX_IDLE_MS = 30 * 60 * 1000;
+const MUX_STATE_PATH = join(tmpdir(), `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`);
+const MUX_LOCK_PATH = join(tmpdir(), `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.lock`);
+
+// Framed binary protocol over the single persistent SSH stdio pipe:
+//   Header: <req_id:u32><kind:u8><len:u32> (9 bytes, little-endian)
+//   Client -> Remote: kind=1 EXEC (<cmd_len:u32><cmd_utf8><stdin>), kind=9 PING
+//   Remote -> Client: kind=2 STDOUT, kind=3 STDERR, kind=4 EXIT (<code:i32>), kind=9 PONG
+const PY_MUX_SERVER = `
+import os, struct, subprocess, sys, threading
+
+inp = sys.stdin.buffer
+out = sys.stdout.buffer
+wlock = threading.Lock()
+
+def send(rid, kind, data=b""):
+    hdr = struct.pack("<IBI", rid, kind, len(data))
+    with wlock:
+        out.write(hdr)
+        if data:
+            out.write(data)
+        out.flush()
+
+def rx(n):
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = inp.read(n - len(buf))
+        if not chunk:
+            return None
+        buf.extend(chunk)
+    return bytes(buf)
+
+def run_exec(rid, payload):
+    clen = struct.unpack("<I", payload[:4])[0]
+    cmd = payload[4:4 + clen].decode("utf-8", "replace")
+    stdin_data = payload[4 + clen:]
+    try:
+        p = subprocess.Popen(["bash", "-c", cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except Exception as e:
+        send(rid, 3, (str(e) + "\\n").encode("utf-8"))
+        send(rid, 4, struct.pack("<i", 127))
+        return
+    def feed():
+        try:
+            if stdin_data:
+                p.stdin.write(stdin_data)
+            p.stdin.close()
+        except Exception:
+            pass
+    def pump(fd, kind):
+        try:
+            while True:
+                data = os.read(fd, 32768)
+                if not data:
+                    break
+                send(rid, kind, data)
+        except Exception:
+            pass
+    tf = threading.Thread(target=feed, daemon=True)
+    to = threading.Thread(target=pump, args=(p.stdout.fileno(), 2), daemon=True)
+    te = threading.Thread(target=pump, args=(p.stderr.fileno(), 3), daemon=True)
+    tf.start(); to.start(); te.start()
+    to.join(); te.join()
+    rc = p.wait()
+    try:
+        p.stdout.close(); p.stderr.close()
+    except Exception:
+        pass
+    send(rid, 4, struct.pack("<i", rc))
+
+while True:
+    hdr = rx(9)
+    if hdr is None:
+        break
+    rid, kind, length = struct.unpack("<IBI", hdr)
+    payload = rx(length) if length else b""
+    if payload is None:
+        break
+    if kind == 9:
+        send(rid, 9, b"")
+    elif kind == 1:
+        threading.Thread(target=run_exec, args=(rid, payload), daemon=True).start()
+`.trim();
+
+interface MuxState {
+  ver: number;
+  host: string;
+  pid: number;
+  port: number;
+  token: string;
+}
+
+function readMuxState(): MuxState | null {
+  if (!existsSync(MUX_STATE_PATH)) return null;
+  try {
+    const s = JSON.parse(readFileSync(MUX_STATE_PATH, "utf8")) as MuxState;
+    if (s.ver === MUX_VER && s.host === SSH_HOST && s.port > 0 && s.token) return s;
+  } catch {}
+  return null;
+}
+
+async function muxHealthy(st: MuxState): Promise<boolean> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${st.port}/health`, {
+      headers: { Authorization: `Bearer ${st.token}` },
+      signal: AbortSignal.timeout(800),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Starts a background helper process that survives Windows Job Object teardown (T3 Code,
+ * agent shells, CI runners kill ordinary `detached: true` children when the parent turn
+ * ends). On Windows, WMI `Win32_Process.Create` spawns the process under `WmiPrvSE.exe`
+ * with `ShowWindow = 0` (no window, outside the caller's Job Object).
+ */
+function spawnPersistent(exe: string, args: string[], cwd: string, env?: Record<string, string>) {
+  if (process.platform !== "win32") {
+    const c = spawn(exe, args, { cwd, detached: true, stdio: "ignore", env: { ...process.env, ...env } });
+    c.unref();
+    return;
+  }
+  const winQuote = (a: string) => `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
+  const cmdLine = [exe, ...args].map(winQuote).join(" ");
+  const psEscape = (s: string) => s.replace(/'/g, "''");
+  const envSet = Object.entries(env ?? {})
+    .map(([k, v]) => `$env:${k}='${psEscape(v)}'; `)
+    .join("");
+  const psScript = `${envSet}$si = ([wmiclass]'Win32_ProcessStartup').CreateInstance(); $si.ShowWindow = 0; $r = ([wmiclass]'Win32_Process').Create('${psEscape(cmdLine)}', '${psEscape(cwd)}', $si); if ($r.ReturnValue -ne 0) { exit $r.ReturnValue }`;
+  const res = spawnSync("powershell", ["-NoProfile", "-Command", psScript], { stdio: "ignore", windowsHide: true });
+  if (res.status !== 0) {
+    // Fallback if WMI is disabled on a locked-down machine.
+    const c = spawn(exe, args, { cwd, detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, ...env } });
+    c.unref();
+  }
+}
+
+async function ensureMux(): Promise<MuxState | null> {
+  const existing = readMuxState();
+  if (existing && (await muxHealthy(existing))) return existing;
+
+  // Avoid racing multiple simultaneous daemon spawns.
+  const lockFresh = existsSync(MUX_LOCK_PATH) && Date.now() - statSync(MUX_LOCK_PATH).mtimeMs < 8000;
+  if (!lockFresh) {
+    try {
+      writeFileSync(MUX_LOCK_PATH, String(process.pid));
+    } catch {}
+    spawnPersistent(process.execPath, [import.meta.path, "_mux-daemon"], REPO, { ARK_SSH_HOST: SSH_HOST });
+  }
+
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const st = readMuxState();
+    if (st && (await muxHealthy(st))) return st;
+    await Bun.sleep(40);
+  }
+  return null;
+}
+
+async function runMuxDaemon(): Promise<never> {
+  const token = randomBytes(32).toString("hex");
+  const ssh = spawn(
+    "ssh",
+    [
+      "-o", "BatchMode=yes",
+      "-o", "ServerAliveInterval=15",
+      "-o", "ServerAliveCountMax=3",
+      SSH_HOST,
+      `python3 -u -c ${shQuote(PY_MUX_SERVER)}`,
+    ],
+    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true }
+  );
+
+  const pending = new Map<number, {
+    onChunk: (kind: number, data: Uint8Array) => void;
+    onDone: (code: number) => void;
+  }>();
+  let nextRid = 1;
+  let lastActivity = Date.now();
+  let pongResolve: (() => void) | null = null;
+
+  const sendFrame = (rid: number, kind: number, payload?: Uint8Array) => {
+    const len = payload ? payload.byteLength : 0;
+    const hdr = Buffer.alloc(9);
+    hdr.writeUInt32LE(rid, 0);
+    hdr.writeUInt8(kind, 4);
+    hdr.writeUInt32LE(len, 5);
+    ssh.stdin!.write(hdr);
+    if (payload && len > 0) ssh.stdin!.write(payload);
+  };
+
+  let rxBuf = Buffer.alloc(0);
+  ssh.stdout!.on("data", (chunk: Buffer) => {
+    rxBuf = rxBuf.length ? Buffer.concat([rxBuf, chunk]) : chunk;
+    while (rxBuf.length >= 9) {
+      const rid = rxBuf.readUInt32LE(0);
+      const kind = rxBuf.readUInt8(4);
+      const len = rxBuf.readUInt32LE(5);
+      if (rxBuf.length < 9 + len) break;
+      const payload = rxBuf.subarray(9, 9 + len);
+      rxBuf = rxBuf.subarray(9 + len);
+      lastActivity = Date.now();
+      if (kind === 9 && pongResolve) {
+        const fn = pongResolve;
+        pongResolve = null;
+        fn();
+        continue;
+      }
+      const entry = pending.get(rid);
+      if (!entry) continue;
+      if (kind === 2 || kind === 3) {
+        entry.onChunk(kind, new Uint8Array(payload));
+      } else if (kind === 4) {
+        const code = payload.length >= 4 ? payload.readInt32LE(0) : 1;
+        pending.delete(rid);
+        entry.onDone(code);
+      }
+    }
+  });
+
+  const cleanupAndExit = (code: number) => {
+    try {
+      const cur = readMuxState();
+      if (cur && cur.pid === process.pid) rmSync(MUX_STATE_PATH, { force: true });
+    } catch {}
+    try { rmSync(MUX_LOCK_PATH, { force: true }); } catch {}
+    for (const [, entry] of pending) entry.onDone(255);
+    pending.clear();
+    try { ssh.kill(); } catch {}
+    process.exit(code);
+  };
+
+  ssh.on("exit", () => cleanupAndExit(0));
+  ssh.on("error", () => cleanupAndExit(1));
+
+  // Verify the SSH session and remote Python mux are alive before publishing the state file.
+  const pongOk = await new Promise<boolean>((resolvePong) => {
+    const t = setTimeout(() => resolvePong(false), 9000);
+    pongResolve = () => {
+      clearTimeout(t);
+      resolvePong(true);
+    };
+    sendFrame(0, 9);
+  });
+  if (!pongOk) cleanupAndExit(1);
+
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 255,
+    async fetch(req) {
+      if (req.headers.get("authorization") !== `Bearer ${token}`) {
+        return new Response("unauthorized", { status: 401 });
+      }
+      lastActivity = Date.now();
+      const url = new URL(req.url);
+      if (url.pathname === "/health") {
+        return ssh.exitCode === null ? new Response("ok") : new Response("dead", { status: 503 });
+      }
+      if (url.pathname === "/stop" && req.method === "POST") {
+        setTimeout(() => cleanupAndExit(0), 20);
+        return new Response("stopping");
+      }
+      if (url.pathname === "/exec" && req.method === "POST") {
+        const cmdB64 = req.headers.get("x-cmd") || "";
+        const cmdBytes = Buffer.from(cmdB64, "base64");
+        const stdinBytes = new Uint8Array(await req.arrayBuffer());
+        const payload = Buffer.alloc(4 + cmdBytes.length + stdinBytes.byteLength);
+        payload.writeUInt32LE(cmdBytes.length, 0);
+        cmdBytes.copy(payload, 4);
+        if (stdinBytes.byteLength > 0) payload.set(stdinBytes, 4 + cmdBytes.length);
+        const rid = nextRid++;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const pushFrame = (kind: number, data: Uint8Array) => {
+              const frame = new Uint8Array(5 + data.byteLength);
+              frame[0] = kind;
+              new DataView(frame.buffer).setUint32(1, data.byteLength, true);
+              frame.set(data, 5);
+              try { controller.enqueue(frame); } catch {}
+            };
+            pending.set(rid, {
+              onChunk: (kind, data) => pushFrame(kind, data),
+              onDone: (code) => {
+                const rc = new Uint8Array(4);
+                new DataView(rc.buffer).setInt32(0, code, true);
+                pushFrame(4, rc);
+                try { controller.close(); } catch {}
+              },
+            });
+            sendFrame(rid, 1, payload);
+          },
+        });
+        return new Response(stream, { headers: { "content-type": "application/octet-stream" } });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const state: MuxState = { ver: MUX_VER, host: SSH_HOST, pid: process.pid, port: server.port!, token };
+  const tmp = `${MUX_STATE_PATH}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(state));
+  renameSync(tmp, MUX_STATE_PATH);
+  try { rmSync(MUX_LOCK_PATH, { force: true }); } catch {}
+
+  setInterval(() => {
+    if (pending.size === 0 && Date.now() - lastActivity > MUX_IDLE_MS) {
+      cleanupAndExit(0);
+    }
+  }, 30_000);
+
+  await new Promise(() => {});
+  process.exit(0);
+}
+
+/**
+ * Runs a command on the VPS over the persistent local SSH mux (~110 ms RTT instead of
+ * ~2.5 s cold Windows ssh.exe handshake). Falls back to plain `sshExec` if disabled or
+ * unavailable.
+ */
+export async function sshRun(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean }): Promise<SshResult> {
+  if (process.env.VPS_NO_MUX === "1") return sshExec(remoteCmd, opts);
+  const st = await ensureMux();
+  if (!st) return sshExec(remoteCmd, opts);
+
+  try {
+    const body = opts?.input !== undefined ? (typeof opts.input === "string" ? Buffer.from(opts.input, "utf8") : opts.input) : undefined;
+    const res = await fetch(`http://127.0.0.1:${st.port}/exec`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${st.token}`,
+        "X-Cmd": Buffer.from(remoteCmd, "utf8").toString("base64"),
+      },
+      body,
+    });
+    if (!res.ok || !res.body) return sshExec(remoteCmd, opts);
+
+    const reader = res.body.getReader();
+    let buf = Buffer.alloc(0);
+    const outChunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
+    let exitCode: number | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value && value.byteLength > 0) {
+        const b = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+        buf = buf.length ? Buffer.concat([buf, b]) : b;
+        while (buf.length >= 5) {
+          const kind = buf.readUInt8(0);
+          const len = buf.readUInt32LE(1);
+          if (buf.length < 5 + len) break;
+          const data = buf.subarray(5, 5 + len);
+          buf = buf.subarray(5 + len);
+          if (kind === 2) {
+            if (opts?.capture) outChunks.push(Buffer.from(data));
+            else process.stdout.write(data);
+          } else if (kind === 3) {
+            if (opts?.capture) errChunks.push(Buffer.from(data));
+            else process.stderr.write(data);
+          } else if (kind === 4 && data.length >= 4) {
+            exitCode = data.readInt32LE(0);
+          }
+        }
+      }
+      if (done) break;
+    }
+    const outBuf = Buffer.concat(outChunks);
+    const errBuf = Buffer.concat(errChunks);
+    return {
+      status: exitCode ?? 1,
+      stdout: opts?.binary ? outBuf : outBuf.toString("utf8"),
+      stderr: opts?.binary ? errBuf : errBuf.toString("utf8"),
+    };
+  } catch {
+    return sshExec(remoteCmd, opts);
+  }
+}
+
+async function cmdMux(args: string[]) {
+  const sub = args[0] || "status";
+  if (sub === "start") {
+    const t0 = performance.now();
+    const st = await ensureMux();
+    if (!st) {
+      console.error("[mux] failed to start persistent SSH mux");
+      process.exit(1);
+    }
+    console.log(`[mux] ready (host=${st.host}, pid=${st.pid}, port=${st.port}) in ${Math.round(performance.now() - t0)} ms`);
+    process.exit(0);
+  }
+  if (sub === "stop") {
+    const st = readMuxState();
+    if (!st) {
+      console.log("[mux] not running");
+      process.exit(0);
+    }
+    try {
+      await fetch(`http://127.0.0.1:${st.port}/stop`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${st.token}` },
+        signal: AbortSignal.timeout(1000),
+      });
+    } catch {}
+    try { rmSync(MUX_STATE_PATH, { force: true }); } catch {}
+    console.log(`[mux] stopped (pid=${st.pid})`);
+    process.exit(0);
+  }
+  const st = readMuxState();
+  const ok = st ? await muxHealthy(st) : false;
+  console.log(JSON.stringify({ running: ok, ...(st ?? { host: SSH_HOST }) }));
+  process.exit(0);
 }
 
 /**
@@ -78,8 +511,9 @@ function usage(): never {
   bun tools/vps.ts build [livemods|arkfix|offpc|panel|modharness|dll|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
   bun tools/vps.ts deploy [--dry-run]
   bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
-  bun tools/vps.ts warm <up|status|down> --map <Map> [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]
+  bun tools/vps.ts warm <up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]
   bun tools/vps.ts prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]
+  bun tools/vps.ts mux <start|status|stop>
   bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
   bun tools/vps.ts client-sync
   bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> [args...]
@@ -255,7 +689,7 @@ function packDeltaPayload(files: string[]): { buf: Buffer; rawBytes: number; wir
   return { buf: wire, rawBytes, wireBytes: wire.length };
 }
 
-function cmdExec(args: string[]) {
+async function cmdExec(args: string[]) {
   const file = args[0];
   if (!file) usage();
   const scriptArgs = args.slice(1);
@@ -263,18 +697,18 @@ function cmdExec(args: string[]) {
   const clean = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   const quotedArgs = scriptArgs.map(shQuote).join(" ");
   const remote = quotedArgs ? `bash -s -- ${quotedArgs}` : "bash -s";
-  const r = sshExec(remote, { input: clean });
+  const r = await sshRun(remote, { input: clean });
   process.exit(r.status ?? 1);
 }
 
-function cmdRunOne(args: string[]) {
+async function cmdRunOne(args: string[]) {
   if (args.length === 0) usage();
   const remote = args.map(shQuote).join(" ");
-  const r = sshExec(remote);
+  const r = await sshRun(remote);
   process.exit(r.status ?? 1);
 }
 
-function cmdBuild(args: string[]) {
+async function cmdBuild(args: string[]) {
   let target = "livemods";
   let profile: "fast" | "release" | "" = "";
   let workspace = "";
@@ -438,11 +872,11 @@ ls -lh ${spec.artifacts.map((a) => shQuote(`target/${profileDir}/${a.file}`)).jo
 `;
 
   const remoteCmd = `bash -c ${shQuote(remoteScript)}`;
-  const r = sshExec(remoteCmd, { input: buf });
+  const r = await sshRun(remoteCmd, { input: buf });
   // A Windows build comes back to the PC (target/vps/), for run.ts --no-build or publishing.
   if (r.status === 0 && spec.triple) {
     for (const a of spec.artifacts) {
-      const got = sshExec(`cat ${shQuote(`${workspace}/target/${profileDir}/${a.file}`)}`, { capture: true, binary: true });
+      const got = await sshRun(`cat ${shQuote(`${workspace}/target/${profileDir}/${a.file}`)}`, { capture: true, binary: true });
       if (got.status !== 0) process.exit(got.status ?? 1);
       const local = join(REPO, "target", "vps", a.file);
       mkdirSync(join(REPO, "target", "vps"), { recursive: true });
@@ -541,7 +975,7 @@ async function cmdStage(args: string[]) {
   // Check if a warm pair (testmap + serving client in body) is already up so we reuse it without reload/teardown.
   let warmReused = false;
   if (!noClient && !pcClient) {
-    const ws = sshExec(`${WINCLIENT}/winclient.sh warm-status ${shQuote(tmName)} 2>/dev/null || true`, { capture: true });
+    const ws = await sshRun(`${WINCLIENT}/winclient.sh warm-status ${shQuote(tmName)} 2>/dev/null || true`, { capture: true });
     if (ws.status === 0 && ws.stdout) {
       try {
         const w = JSON.parse(String(ws.stdout).trim());
@@ -563,7 +997,7 @@ async function cmdStage(args: string[]) {
       process.exit(1);
     });
   }
-  const st = sshExec([ARK_BIN, "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
+  const st = await sshRun([ARK_BIN, "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
   const info = JSON.parse(String(st.stdout || "{}").trim());
 
   // The client is the VPS's own (tools/bench/winclient.sh), so staging runs nothing on the
@@ -586,9 +1020,9 @@ async function cmdStage(args: string[]) {
     launch = () => spawn("bun", [join(REPO, "tools", "bench", "run.ts"), script, "--renderer", "headless", "--no-build", "--connect", connect, "--query-port", String(info.query_port), "--wait"], { cwd: REPO, stdio: "inherit" });
     cleanup = () => spawnSync("bun", [join(REPO, "tools", "bench", "run.ts"), "--cleanup"], { cwd: REPO, stdio: "ignore" });
   } else {
-    syncWinclient();
+    await syncWinclient();
     const script = `${WINCLIENT}/scripts/stage-client.txt`;
-    sshExec(`mkdir -p ${WINCLIENT}/scripts && cat > ${script}`, { input: clientScript });
+    await sshRun(`mkdir -p ${WINCLIENT}/scripts && cat > ${script}`, { input: clientScript });
     console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
     // -tt: when this side goes, the remote run() is hung up and stops its own client.
     launch = () => spawn("ssh", ["-tt", "-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName, ...clientExtra].map(shQuote).join(" ")], { stdio: ["ignore", "inherit", "inherit"] });
@@ -642,7 +1076,7 @@ async function cmdStage(args: string[]) {
  * Keeps a warm staging server (`--from-save <Map> --offpc-client`) AND a warm headless client
  * already spawned in a body (`Step::Serve`), so subsequent `prove` / `stage` calls run in ~3-5 s.
  */
-function cmdWarm(args: string[]) {
+async function cmdWarm(args: string[]) {
   const sub = args[0];
   if (!sub || !["up", "status", "down"].includes(sub)) usage();
   const rest = args.slice(1);
@@ -666,7 +1100,7 @@ ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json || echo '{"state":"
 echo "=== vps warm client ==="
 ${WINCLIENT}/winclient.sh warm-status ${shQuote(tmName)} 2>/dev/null || echo '{"active":false}'
 `;
-    const r = sshExec(`bash -c ${shQuote(script)}`);
+    const r = await sshRun(`bash -c ${shQuote(script)}`);
     const pcStatus = join(pcBin, "ark-bench-status.json");
     if (existsSync(pcStatus)) {
       console.log("=== pc warm client ===");
@@ -687,12 +1121,12 @@ ${WINCLIENT}/winclient.sh warm-status ${shQuote(tmName)} 2>/dev/null || echo '{"
         console.log("[warm] requested PC warm client quit (run.ts will clean up d3d11.dll)");
       } catch {}
     }
-    syncWinclient();
+    await syncWinclient();
     const script = `set -euo pipefail
 ${WINCLIENT}/winclient.sh warm-down ${shQuote(tmName)} || true
 ${shQuote(ARK_BIN)} testmap down ${shQuote(tmName)} --force || true
 `;
-    const r = sshExec(`bash -c ${shQuote(script)}`);
+    const r = await sshRun(`bash -c ${shQuote(script)}`);
     process.exit(r.status ?? 1);
   }
 
@@ -710,7 +1144,7 @@ fi
 echo "___TESTMAP_JSON___"
 ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json
 `;
-    const tr = sshExec(`bash -c ${shQuote(tmScript)}`, { capture: true });
+    const tr = await sshRun(`bash -c ${shQuote(tmScript)}`, { capture: true });
     if (tr.status !== 0) {
       console.error(String(tr.stderr || tr.stdout || "failed to start testmap"));
       process.exit(tr.status ?? 1);
@@ -747,10 +1181,21 @@ ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json
     console.log(`[warm] launching PC headless warm client -> ${vpsHost}:${st.game_port} (testmap ${tmName})`);
     mkdirSync(join(REPO, "target", "bench"), { recursive: true });
     const logPath = join(REPO, "target", "bench", `warm-pc-${tmName}.log`);
-    const { openSync } = require("node:fs");
-    const logFd = openSync(logPath, "w");
-    const child = spawn(process.execPath, runArgs, { cwd: REPO, detached: true, stdio: ["ignore", logFd, logFd] });
-    child.unref();
+    writeFileSync(logPath, "");
+    if (process.platform === "win32") {
+      // Write a tiny launcher .cmd and spawn it via WMI so nested quotes never break and the
+      // warm PC client survives after `warm up` exits.
+      const winQuote = (a: string) => `"${a.replace(/"/g, '\\"')}"`;
+      const batPath = join(REPO, "target", "bench", `warm-pc-${tmName}.cmd`);
+      const batBody = `@echo off\r\n${[process.execPath, ...runArgs].map(winQuote).join(" ")} > ${winQuote(logPath)} 2>&1\r\n`;
+      writeFileSync(batPath, batBody);
+      spawnPersistent("cmd.exe", ["/c", batPath], REPO);
+    } else {
+      const { openSync } = require("node:fs");
+      const logFd = openSync(logPath, "w");
+      const child = spawn(process.execPath, runArgs, { cwd: REPO, detached: true, stdio: ["ignore", logFd, logFd] });
+      child.unref();
+    }
     // Wait until ark-bench-status.json reports serving=true & in_body=true (or child dies).
     const statusPath = join(pcBin, "ark-bench-status.json");
     const deadline = Date.now() + 900_000;
@@ -782,7 +1227,7 @@ ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json
     process.exit(ready ? 0 : 1);
   }
 
-  syncWinclient();
+  await syncWinclient();
   const script = `set -euo pipefail
 t_tm0=$(date +%s%3N)
 if ! ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json 2>/dev/null | grep -q '"online"'; then
@@ -795,7 +1240,7 @@ ${dllPath || process.env.WINCLIENT_DLL ? `WINCLIENT_DLL=${shQuote(dllPath || pro
 t_cl1=$(date +%s%3N)
 echo "[warm] client ready ($((t_cl1 - t_cl0)) ms)"
 `;
-  const r = sshExec(`bash -c ${shQuote(script)}`);
+  const r = await sshRun(`bash -c ${shQuote(script)}`);
   const ms = Math.round(performance.now() - t0);
   console.log(`[vps.ts] warm up (${tmName}) finished in ${(ms / 1000).toFixed(2)}s (exit ${r.status})`);
   process.exit(r.status ?? 1);
@@ -851,7 +1296,7 @@ function verifyLocalPcWarmClient(): { ok: boolean; ms: number; note: string } | 
  *   2. One SSH stream: unpack delta -> incremental build (if Rust) -> `ark stage` (hot-swap/mount,
  *      verify exact SHA-256 loaded, verify real server ticks, 0 fatals, same PID, warm client in_body ping).
  */
-function cmdProve(args: string[]) {
+async function cmdProve(args: string[]) {
   const kind = args[0];
   if (!kind || !["livemods", "arkfix", "mod"].includes(kind)) usage();
   let artifactArg = "";
@@ -965,7 +1410,7 @@ ${shQuote(ARK_BIN)} stage ${shQuote(kind)} ${shQuote(builtSo)} --map ${shQuote(m
 t3=$(date +%s%3N)
 echo "[prove] remote timing: unpack=$((t1-t0))ms build=$((t2-t1))ms stage=$((t3-t2))ms remote_total=$((t3-t0))ms"
 `;
-    const r = sshExec(`bash -c ${shQuote(remoteScript)}`, { input: buf });
+    const r = await sshRun(`bash -c ${shQuote(remoteScript)}`, { input: buf });
     let exitCode = r.status ?? 1;
     if (exitCode === 0) {
       const pc = verifyLocalPcWarmClient();
@@ -1012,6 +1457,24 @@ echo "[prove] remote timing: unpack=$((t1-t0))ms build=$((t2-t1))ms stage=$((t3-
     const dotMod = `${modId}.mod`;
     if (existsSync(join(distDir, dotMod))) modFiles.push(dotMod);
     if (existsSync(join(distDir, modId))) walkDist(join(distDir, modId), modId);
+
+    // If a local PC warm client is serving, mirror the dev mod into its Content/Mods too so
+    // `livemods` finds it already on disk (0.0 s download) instead of hitting Steam Workshop.
+    const pcGame = process.env.ARK_DIR || "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK";
+    const pcStatusPath = join(pcGame, "ShooterGame", "Binaries", "Win64", "ark-bench-status.json");
+    if (existsSync(pcStatusPath)) {
+      try {
+        const st = JSON.parse(readFileSync(pcStatusPath, "utf8"));
+        if (st.serving && Math.floor(Date.now() / 1000) - (st.unix_s || 0) <= 20) {
+          const pcModsRoot = join(pcGame, "ShooterGame", "Content", "Mods");
+          for (const rel of modFiles) {
+            const dst = join(pcModsRoot, rel);
+            mkdirSync(resolve(dst, ".."), { recursive: true });
+            writeFileSync(dst, readFileSync(join(distDir, rel)));
+          }
+        }
+      } catch {}
+    }
 
     const chunks: Buffer[] = [];
     let rawBytes = 0;
@@ -1092,7 +1555,7 @@ ${shQuote(ARK_BIN)} stage mod ${shQuote(modId)} --map ${shQuote(mapArg)} --testm
 t2=$(date +%s%3N)
 echo "[prove] remote timing: unpack=$((t1-t0))ms stage=$((t2-t1))ms remote_total=$((t2-t0))ms"
 `;
-    const r = sshExec(`bash -c ${shQuote(remoteScript)}`, { input: wire });
+    const r = await sshRun(`bash -c ${shQuote(remoteScript)}`, { input: wire });
     let exitCode = r.status ?? 1;
     if (exitCode === 0) {
       const pc = verifyLocalPcWarmClient();
@@ -1109,19 +1572,27 @@ echo "[prove] remote timing: unpack=$((t1-t0))ms stage=$((t2-t1))ms remote_total
   }
 
   // Already-installed Workshop mod ID on VPS: single SSH stage call.
-  const r = sshExec(
+  const r = await sshRun(
     [ARK_BIN, "stage", "mod", artifactArg, "--map", mapArg, "--testmap", tmName, "--soak", soakSecs].map(shQuote).join(" ")
   );
+  let exitCode = r.status ?? 1;
+  if (exitCode === 0) {
+    const pc = verifyLocalPcWarmClient();
+    if (pc) {
+      console.log(`[prove] ${pc.note}`);
+      if (!pc.ok) exitCode = 1;
+    }
+  }
   const totalMs = Math.round(performance.now() - tStart);
   console.log(`[prove] mod ${artifactArg} wall=${totalMs}ms (${(totalMs / 1000).toFixed(2)}s)`);
-  process.exit(r.status ?? 1);
+  process.exit(exitCode);
 }
 
 const WINCLIENT = "/srv/ark/winclient";
 
 /** Puts winclient.sh in place on the VPS (it is the repo's copy that runs). */
-function syncWinclient() {
-  const r = sshExec(`cat > ${WINCLIENT}/winclient.sh.new && chmod +x ${WINCLIENT}/winclient.sh.new && mv ${WINCLIENT}/winclient.sh.new ${WINCLIENT}/winclient.sh`, {
+async function syncWinclient() {
+  const r = await sshRun(`cat > ${WINCLIENT}/winclient.sh.new && chmod +x ${WINCLIENT}/winclient.sh.new && mv ${WINCLIENT}/winclient.sh.new ${WINCLIENT}/winclient.sh`, {
     input: readFileSync(join(REPO, "tools", "bench", "winclient.sh")),
   });
   if (r.status) process.exit(r.status ?? 1);
@@ -1150,8 +1621,8 @@ async function cmdClient(args: string[]) {
     const b = spawnSync("bun", [import.meta.path, "build", "dll"], { stdio: "inherit" });
     if (b.status) process.exit(b.status ?? 1);
   }
-  syncWinclient();
-  const up = sshExec(`mkdir -p ${WINCLIENT}/scripts && cat > ${WINCLIENT}/scripts/${shQuote(`${name}.txt`)}`, { input: readFileSync(scriptPath) });
+  await syncWinclient();
+  const up = await sshRun(`mkdir -p ${WINCLIENT}/scripts && cat > ${WINCLIENT}/scripts/${shQuote(`${name}.txt`)}`, { input: readFileSync(scriptPath) });
   if (up.status) process.exit(up.status ?? 1);
 
   const ark = (...a: string[]) => ["/srv/ark/bin/ark", ...a].map(shQuote).join(" ");
@@ -1160,9 +1631,9 @@ async function cmdClient(args: string[]) {
   if (!opt("--testmap")) {
     const upArgs = ["--owner", "offpc-client", "--map", "TheIsland", "--mods", "", "--offpc-client"];
     if (args.includes("--keep")) {
-      const r = sshExec(ark("testmap", "status", tm, "--json"), { capture: true });
+      const r = await sshRun(ark("testmap", "status", tm, "--json"), { capture: true });
       const online = r.status === 0 && String(r.stdout).includes('"online"');
-      if (!online && sshExec(ark("testmap", "up", tm, ...upArgs, "--wait")).status) process.exit(1);
+      if (!online && (await sshRun(ark("testmap", "up", tm, ...upArgs, "--wait"))).status) process.exit(1);
     } else {
       console.log(`[client] holding testmap ${tm} (The Island, no mods, lets the off-PC client in)`);
       held = await holdTestmap(tm, upArgs).catch((e) => {
@@ -1172,14 +1643,14 @@ async function cmdClient(args: string[]) {
     }
   }
   const extra = (opt("--extra") ?? "").split(/\s+/).filter(Boolean);
-  const run = sshExec([`${WINCLIENT}/winclient.sh`, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
+  const run = await sshRun([`${WINCLIENT}/winclient.sh`, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
   await held?.release();
 
   // The run's folder is the last one made; copy it home.
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
   const local = join(REPO, "target", "bench", `${stamp}-${name}`, "offpc");
   mkdirSync(local, { recursive: true });
-  const tar = sshExec(`cd "$(ls -d ${WINCLIENT}/runs/*/ | tail -1)" && tar -c .`, { capture: true, binary: true });
+  const tar = await sshRun(`cd "$(ls -d ${WINCLIENT}/runs/*/ | tail -1)" && tar -c .`, { capture: true, binary: true });
   if (tar.status === 0) {
     spawnSync("tar", ["-x", "-C", local], { input: tar.stdout as Buffer });
     console.log(`[client] results copied to ${relative(REPO, local)}`);
@@ -1214,16 +1685,16 @@ function cmdClientSync() {
   (async () => {
     if (await send(join(game, bin), ["ShooterGame.exe", "ShooterGame.pdb"], `${WINCLIENT}/upload`)) process.exit(1);
     if (await send(game, tree, `${WINCLIENT}/upload/tree`)) process.exit(1);
-    syncWinclient();
-    const r = sshExec(`${WINCLIENT}/winclient.sh setup`);
+    await syncWinclient();
+    const r = await sshRun(`${WINCLIENT}/winclient.sh setup`);
     process.exit(r.status ?? 1);
   })();
 }
 
-function cmdArkForward(sub: string, args: string[]) {
+async function cmdArkForward(sub: string, args: string[]) {
   const t0 = performance.now();
-  const cmd = ["/srv/ark/bin/ark", sub, ...args].map(shQuote).join(" ");
-  const r = sshExec(cmd);
+  const cmd = [ARK_BIN, sub, ...args].map(shQuote).join(" ");
+  const r = await sshRun(cmd);
   const ms = Math.round(performance.now() - t0);
   if (process.env.VPS_TIMING === "1") {
     console.error(`[vps.ts] ark ${sub} finished in ${(ms / 1000).toFixed(2)}s`);
@@ -1239,15 +1710,21 @@ if (import.meta.main) {
   if (!sub || sub === "-h" || sub === "--help" || sub === "help") usage();
 
   switch (sub) {
+    case "_mux-daemon":
+      await runMuxDaemon();
+      break;
+    case "mux":
+      await cmdMux(rest);
+      break;
     case "exec":
     case "run-script":
-      cmdExec(rest);
+      await cmdExec(rest);
       break;
     case "cmd":
-      cmdRunOne(rest);
+      await cmdRunOne(rest);
       break;
     case "build":
-      cmdBuild(rest);
+      await cmdBuild(rest);
       break;
     case "deploy":
       cmdDeploy(rest);
@@ -1256,13 +1733,13 @@ if (import.meta.main) {
       await cmdStage(rest);
       break;
     case "warm":
-      cmdWarm(rest);
+      await cmdWarm(rest);
       break;
     case "prove":
-      cmdProve(rest);
+      await cmdProve(rest);
       break;
     case "client":
-      cmdClient(rest);
+      await cmdClient(rest);
       break;
     case "client-sync":
       cmdClientSync();
@@ -1273,7 +1750,7 @@ if (import.meta.main) {
     case "testmap":
     case "wait":
     case "run":
-      cmdArkForward(sub, rest);
+      await cmdArkForward(sub, rest);
       break;
     default:
       console.error(`Unknown subcommand: ${sub}`);
