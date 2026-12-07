@@ -51,6 +51,10 @@ pub struct TestMapEntry {
     /// When true, the testmap runs under `ark supervise --testmap <name>`.
     #[serde(default)]
     pub supervised: bool,
+    /// Runs with the production gate on (its own store in `<dir>/gate`), so it can stand in
+    /// for a live map in `ark promote --testmap` proofs.
+    #[serde(default)]
+    pub prod_gate: bool,
     pub created_unix: u64,
 }
 
@@ -506,6 +510,7 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
             no_dinos,
             source_save_map,
             supervised,
+            prod_gate,
             created_unix: now_unix(),
         };
         reg.maps.insert(name.to_string(), entry.clone());
@@ -768,6 +773,7 @@ mod tests {
                 no_dinos: false,
                 source_save_map: None,
                 supervised: false,
+                prod_gate: false,
                 created_unix: 0,
             },
         );
