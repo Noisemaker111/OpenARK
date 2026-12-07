@@ -207,6 +207,13 @@ so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/ga
    it. `ark stop` marks its exit (`stop-requested`) so a stop is not a crash.
 6. A change that survives the window becomes the new known-good.
 
+A map process started before the gate existed (a "legacy start", without `ARKFIX_PROD=1` in
+its environment) checks nothing: on 2026-12-07 The Island live-mounted Auto Engrams from a
+Mods-page save with no staging pass. `ark restart <map>` while it is empty upgrades it to
+supervised mode once ("upgrading from legacy start"). A mod with no pass still reaches an
+empty map the cold way: save it in the one mod list, then `ark restart <map>`; the new
+process starts with every mod on its command line (`GameModIds=` in the map's log).
+
 `git push ark` builds the pushed commit from `git archive` in `/srv/ark/build` (never a
 working tree), keeps the previous website as `releases/ark.prev` (`ark rollback web`),
 rolls back on its own if the new website fails its health check, and only stages new
