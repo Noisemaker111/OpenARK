@@ -318,14 +318,38 @@ fn switch_value(prefix: &str) -> Option<String> {
     None
 }
 
+fn resolve_host_port(addr: &str) -> String {
+    use std::net::{SocketAddr, ToSocketAddrs};
+    let (host_port, rest) = match addr.split_once('?') {
+        Some((hp, q)) => (hp, Some(q)),
+        None => (addr, None),
+    };
+    let resolved = host_port
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut it| it.find(|a| matches!(a, SocketAddr::V4(_))))
+        .map(|a| a.to_string());
+    match (resolved, rest) {
+        (Some(ip), Some(q)) => {
+            if ip != host_port {
+                crate::log(&format!("autojoin: resolved {host_port} -> {ip}"));
+            }
+            format!("{ip}?{q}")
+        }
+        (Some(ip), None) => {
+            if ip != host_port {
+                crate::log(&format!("autojoin: resolved {host_port} -> {ip}"));
+            }
+            ip
+        }
+        (None, _) => addr.to_string(),
+    }
+}
+
 fn auto_join_url() -> Option<String> {
     let addr = switch_value("-arkjoin=")?;
     if let Some(pw) = switch_value("-arkpw=") {
-        if addr.contains('?') {
-            Some(format!("{addr}?Password={pw}"))
-        } else {
-            Some(format!("{addr}?Password={pw}"))
-        }
+        Some(format!("{addr}?Password={pw}"))
     } else {
         Some(addr)
     }
@@ -1178,9 +1202,10 @@ fn step(e: &Engine, r: &mut Run) {
                         let mode = e.net_mode.map(|f| unsafe { f(menu) });
                         let loading = unsafe { *(e.async_loading as *const bool) };
                         if r.join_sent.is_none_or(|t| t.elapsed().as_secs() >= 30 && mode == Some(0) && !loading) {
-                            let shown = address.split('?').next().unwrap_or("");
+                            let resolved = resolve_host_port(address);
+                            let shown = resolved.split('?').next().unwrap_or("");
                             crate::log(&format!("bench: joining {shown} (net mode {mode:?})"));
-                            let out = console(e, menu, &format!("open {address}"));
+                            let out = console(e, menu, &format!("open {resolved}"));
                             crate::log(&format!("bench: open -> {}", if out.is_empty() { "(no output)" } else { &out }));
                             r.join_sent = Some(Instant::now());
                             r.player_created = false;
