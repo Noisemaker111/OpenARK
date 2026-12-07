@@ -114,6 +114,13 @@ fn is_wild_creature_class(c: &str) -> bool {
         || c.starts_with("NPCZoneManager")
 }
 
+/// Core level singletons that `UWorld::LoadFromFile` needs present during warm-up (for
+/// example, wild dinos spawning in Extinction's border/corrupt volumes query
+/// `World->GameState->IsTeamIDInvincible`), and that also refresh in-place from `delta`.
+fn is_world_singleton_class(c: &str) -> bool {
+    c.contains("GameState") || c.contains("GameMode") || c.contains("DayCycle") || c.contains("WorldSettings")
+}
+
 /// Splits `src` into `warm_out` (wild dinos) and/or `delta_out` (players, tames, structures,
 /// items, foliage, game state). Pass `None` for either output to skip serializing it.
 /// Returns `Err` if the save is not SaveVersion 9.
@@ -331,7 +338,24 @@ fn split_bytes_opts(data: &[u8], build_warm: bool, build_delta: bool) -> Result<
         }
     }
 
-    let warm_ids: Vec<usize> = (0..n_objs).filter(|&i| !is_delta[i]).collect();
+    let mut is_warm: Vec<bool> = (0..n_objs).map(|i| !is_delta[i]).collect();
+    // Also seed core world singletons (GameState/GameMode/DayCycle/WorldSettings) into warm
+    // with their connected components so World->GameState is initialized during warm-up,
+    // while keeping them in delta so switch-over refreshes their live state in-place.
+    let mut wstack: Vec<usize> = (0..n_objs).filter(|&i| !is_warm[i] && is_world_singleton_class(&objs[i].class_name)).collect();
+    for &i in &wstack {
+        is_warm[i] = true;
+    }
+    while let Some(u) = wstack.pop() {
+        for &v in &adj[u] {
+            if !is_warm[v] {
+                is_warm[v] = true;
+                wstack.push(v);
+            }
+        }
+    }
+
+    let warm_ids: Vec<usize> = (0..n_objs).filter(|&i| is_warm[i]).collect();
     let delta_ids: Vec<usize> = (0..n_objs).filter(|&i| is_delta[i]).collect();
 
     let prefix = &data[..objects_count_pos];
@@ -416,7 +440,7 @@ mod tests {
         // Names (1-based):
         // 1: None, 2: ObjectProperty, 3: IntProperty, 4: ArrayProperty
         // 5: Dodo_Character_BP_C, 6: DinoCharacterStatusComponent_BP_Dodo_C
-        // 7: PlayerPawnTest_Male_C, 8: StorageBox_Small_C
+        // 7: PlayerPawnTest_Male_C, 8: ShooterGameState
         // 9: MyCharacterStatusComponent, 10: TargetingTeam, 11: LinkedObjs
         let names = [
             "None",
@@ -426,18 +450,19 @@ mod tests {
             "Dodo_Character_BP_C",
             "DinoCharacterStatusComponent_BP_Dodo_C",
             "PlayerPawnTest_Male_C",
-            "StorageBox_Small_C",
+            "ShooterGameState",
             "MyCharacterStatusComponent",
             "TargetingTeam",
             "LinkedObjs",
         ];
 
-        // 5 objects:
+        // 6 objects:
         // 0: Wild Dodo -> refs obj 1 (its status component), TargetingTeam=2
         // 1: Wild Dodo status component
         // 2: Tamed Dodo -> refs obj 3 (its status component), TargetingTeam=50001
         // 3: Tamed Dodo status component
         // 4: PlayerPawnTest_Male_C -> ArrayProperty<ObjectProperty> refs obj 2
+        // 5: ShooterGameState (core world singleton -> included in BOTH warm and delta)
         let mut prop_blobs: Vec<Vec<u8>> = Vec::new();
         {
             // Obj 0: Wild Dodo
@@ -499,8 +524,14 @@ mod tests {
             push_fname(&mut b, 1);
             prop_blobs.push(b);
         }
+        {
+            // Obj 5: ShooterGameState
+            let mut b = Vec::new();
+            push_fname(&mut b, 1);
+            prop_blobs.push(b);
+        }
 
-        let classes = [5i32, 6, 5, 6, 7];
+        let classes = [5i32, 6, 5, 6, 7, 8];
         let mut out = Vec::new();
         out.extend_from_slice(&SAVE_V9.to_le_bytes());
         out.extend_from_slice(&0i32.to_le_bytes()); // +2 hib_off placeholder
@@ -549,16 +580,15 @@ mod tests {
     fn splits_wild_from_tamed_and_remaps_refs() {
         let save = build_synthetic_v9();
         let (warm, delta, stats) = split_bytes(&save).expect("split synthetic v9");
-        assert_eq!(stats.total_objects, 5);
-        assert_eq!(stats.warm_objects, 2); // wild dodo + its status component
-        assert_eq!(stats.delta_objects, 3); // tamed dodo + its status + player pawn
+        assert_eq!(stats.total_objects, 6);
+        assert_eq!(stats.warm_objects, 3); // wild dodo + status + ShooterGameState singleton
+        assert_eq!(stats.delta_objects, 4); // tamed dodo + status + player pawn + ShooterGameState
 
-        // Re-splitting warm and delta must succeed (proves valid v9 header offsets)
-        // and classify 100% of warm as warm and 100% of delta as delta.
+        // Re-splitting warm and delta must succeed (proves valid v9 header offsets).
         let (_, _, ws) = split_bytes(&warm).expect("re-parse warm");
-        assert_eq!((ws.total_objects, ws.warm_objects, ws.delta_objects), (2, 2, 0));
+        assert_eq!((ws.total_objects, ws.warm_objects, ws.delta_objects), (3, 3, 1));
         let (_, _, ds) = split_bytes(&delta).expect("re-parse delta");
-        assert_eq!((ds.total_objects, ds.warm_objects, ds.delta_objects), (3, 0, 3));
+        assert_eq!((ds.total_objects, ds.warm_objects, ds.delta_objects), (4, 1, 4));
 
         // Verify ObjectProperty remapping inside delta:
         // Tamed Dodo (old 2 -> new 0) must now point to status (old 3 -> new 1);
