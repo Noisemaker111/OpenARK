@@ -97,7 +97,11 @@ impl Panel {
         let mut shown = 0;
         loop {
             let s = self.get("/api/status")?;
-            let Some(job) = s["jobs"].as_array().and_then(|j| j.iter().find(|j| j["id"] == id)).cloned() else { return Ok(()) };
+            // A job that vanished never reported its end (the website restarted under it):
+            // that is not a success.
+            let Some(job) = s["jobs"].as_array().and_then(|j| j.iter().find(|j| j["id"] == id)).cloned() else {
+                return Err(format!("job {id} disappeared before it finished (website restarted?); check the map with `ark`"));
+            };
             let log = job["log"].as_array().cloned().unwrap_or_default();
             for l in log.iter().skip(shown) {
                 println!("  {}", l.as_str().unwrap_or(""));

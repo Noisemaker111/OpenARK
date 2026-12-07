@@ -143,6 +143,30 @@ pub fn end_job(id: u64, r: &Result<(), String>) {
         j.running = false;
         j.ok = Some(r.is_ok());
     }
+    JOB_DONE.notify_waiters();
+}
+
+/// Woken whenever a job ends.
+pub static JOB_DONE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+pub fn running_jobs() -> Vec<String> {
+    JOBS.lock().unwrap().iter().filter(|j| j.running).map(|j| j.name.clone()).collect()
+}
+
+/// Resolves once no job is running. Map jobs (handovers, restarts) run inside this process,
+/// so a website restart (a deploy) waits for them instead of leaving a map half handed over.
+pub async fn jobs_finished() {
+    loop {
+        let done = JOB_DONE.notified();
+        tokio::pin!(done);
+        done.as_mut().enable();
+        let running = running_jobs();
+        if running.is_empty() {
+            return;
+        }
+        println!("waiting for running job(s) before exit: {}", running.join(", "));
+        done.await;
+    }
 }
 /// Runs a command and streams its output lines into the job log.
 pub async fn run_logged(program: &Path, args: &[&str], cwd: Option<&Path>) -> Result<(), String> {
@@ -540,4 +564,20 @@ pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<Stri
         });
     }
     LiveApplyReport { maps: results, restart_reasons, difficulty_changed }
+}
+#[cfg(test)]
+mod job_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_website_restart_waits_for_a_running_map_job() {
+        // 2026-12-07: a deploy restarted the website in the middle of Ragnarok's handover;
+        // the job died with it and `ark restart` reported success.
+        let id = begin_job("handover Test", "test", Some("JobTestMap")).unwrap();
+        let wait = tokio::spawn(jobs_finished());
+        tokio::task::yield_now().await;
+        assert!(!wait.is_finished(), "shutdown must wait while a map job runs");
+        end_job(id, &Ok(()));
+        tokio::time::timeout(std::time::Duration::from_secs(5), wait).await.expect("shutdown proceeds once the job ends").unwrap();
+    }
 }
