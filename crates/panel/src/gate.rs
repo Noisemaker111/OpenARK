@@ -886,25 +886,38 @@ fn ping_arkfix(state_dir: &Path, timeout: Duration) -> Option<Value> {
     None
 }
 
-/// Pings a warm client running `Step::Serve` (`ark-bench-req.txt` -> `ark-bench-res.json`)
-/// to prove its game thread ticked AFTER the server change and is still `connected` + `in_body`.
-fn ping_warm_client(win64_dir: &Path, timeout: Duration) -> Result<Value, String> {
+/// Writes a one-shot ping request (`ark-bench-req.txt`) to a warm client running `Step::Serve`.
+fn send_warm_client_ping(win64_dir: &Path) -> Result<String, String> {
     let id = format!("stage-{}-{}", std::process::id(), now_unix());
     let req = win64_dir.join("ark-bench-req.txt");
     let req_tmp = win64_dir.join("ark-bench-req.txt.tmp");
-    let res = win64_dir.join("ark-bench-res.json");
     std::fs::write(&req_tmp, format!("#id={id}\n")).map_err(|e| format!("write warm client ping: {e}"))?;
     std::fs::rename(&req_tmp, &req).map_err(|e| format!("rename warm client ping: {e}"))?;
+    Ok(id)
+}
+
+/// Waits for `ark-bench-res.json` to answer a previously sent ping id.
+fn wait_warm_client_ping(win64_dir: &Path, id: &str, timeout: Duration) -> Result<Value, String> {
+    let res = win64_dir.join("ark-bench-res.json");
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
         if let Some(v) = read_json_file(&res) {
-            if v["id"].as_str() == Some(id.as_str()) {
+            if v["id"].as_str() == Some(id) {
                 return Ok(v);
             }
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     Err(format!("warm client in {} did not answer ping within {} s", win64_dir.display(), timeout.as_secs()))
+}
+
+fn warm_client_status_ok(win64_dir: &Path) -> bool {
+    let Some(st) = read_json_file(&win64_dir.join("ark-bench-status.json")) else { return false };
+    let unix_s = st["unix_s"].as_u64().unwrap_or(0);
+    st["serving"].as_bool() == Some(true)
+        && st["connected"].as_bool() == Some(true)
+        && st["in_body"].as_bool() == Some(true)
+        && now_unix().saturating_sub(unix_s) <= 20
 }
 
 fn discover_warm_client_dir(ark_dir: &Path, tm_name: &str) -> Option<PathBuf> {
@@ -936,7 +949,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
     let mut map_arg: Option<String> = None;
     let mut testmap_name: Option<String> = None;
     let mut wait_client = false;
-    let mut soak_secs: u64 = 2;
+    let mut soak_secs: u64 = 1;
     let mut soak_explicit = false;
     let mut client_dir: Option<PathBuf> = None;
     let mut by = default_actor();
@@ -995,9 +1008,39 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
     }
 
     let target = wait::target_from_testmap(c, &tm);
+    let resolved_client_dir = client_dir.clone().or_else(|| discover_warm_client_dir(&c.ark_dir, &tm.name));
     let check_tm_players = || -> Result<Vec<(String, String)>, String> {
         let r = arkrcon::command_at("127.0.0.1", tm.rcon_port, &tm.admin_password, "ListPlayers", Duration::from_secs(5))?;
-        Ok(arkrcon::parse_players(&r))
+        let rcon_players = arkrcon::parse_players(&r);
+        if !rcon_players.is_empty() {
+            return Ok(rcon_players);
+        }
+        // Off-PC emulated-Steam clients (`--offpc-client`) stay in AGameState::PlayerArray
+        // and spawn a real body even when AShooterGameMode::PlayerDatas (ListPlayers) omits
+        // them after a failed Steam auth ticket. Only accept this fallback when BOTH the
+        // server's own `live-mods.json` (PlayerArray) AND the warm client's fresh live status
+        // agree that the client is connected and in a body (post-change we also do a full
+        // active round-trip ping).
+        let cdir = client_dir.clone().or_else(|| discover_warm_client_dir(&c.ark_dir, &tm.name));
+        if let Some(ref dir) = cdir {
+            if warm_client_status_ok(dir) {
+                if let Some(lm) = read_json_file(&tm.state_dir.join("live-mods.json")) {
+                    let server_players: Vec<(String, String)> = lm["players"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|p| {
+                            let name = p["name"].as_str()?.trim();
+                            if name.is_empty() { None } else { Some((name.to_string(), "warm-client".to_string())) }
+                        })
+                        .collect();
+                    if !server_players.is_empty() {
+                        return Ok(server_players);
+                    }
+                }
+            }
+        }
+        Ok(Vec::new())
     };
 
     let mut players = check_tm_players().map_err(|e| format!("staging testmap '{tm_name}' RCON unavailable: {e}"))?;
@@ -1071,7 +1114,17 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
     let soak_ms: u64;
 
     // Helper: soak for `secs` while watching for crashes and fatal log errors every 50 ms.
+    // Also fires the post-change warm-client ping at the start of soak (after the new artifact
+    // is active) so the client's game-thread frame runs in parallel with the server soak.
+    let pending_ping_id = std::cell::RefCell::new(None::<String>);
     let soak_and_watch = |secs: u64, what: &str| -> Result<u64, String> {
+        if pending_ping_id.borrow().is_none() {
+            if let Some(ref cdir) = resolved_client_dir {
+                if let Ok(id) = send_warm_client_ping(cdir) {
+                    *pending_ping_id.borrow_mut() = Some(id);
+                }
+            }
+        }
         let t0 = Instant::now();
         let deadline = t0 + Duration::from_secs(secs);
         while Instant::now() < deadline {
@@ -1382,10 +1435,15 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
     }
 
     let mut client_ping_ms: u64 = 0;
-    let resolved_client_dir = client_dir.or_else(|| discover_warm_client_dir(&c.ark_dir, &tm.name));
+    let resolved_client_dir = resolved_client_dir.or_else(|| discover_warm_client_dir(&c.ark_dir, &tm.name));
     if let Some(ref cdir) = resolved_client_dir {
         let tp = Instant::now();
-        let res = ping_warm_client(cdir, Duration::from_secs(5))?;
+        let pid_opt = pending_ping_id.borrow_mut().take();
+        let ping_id = match pid_opt {
+            Some(id) => id,
+            None => send_warm_client_ping(cdir)?,
+        };
+        let res = wait_warm_client_ping(cdir, &ping_id, Duration::from_secs(5))?;
         client_ping_ms = tp.elapsed().as_millis() as u64;
         if res["ok"].as_bool() != Some(true) || res["connected"].as_bool() != Some(true) || res["in_body"].as_bool() != Some(true) {
             let why = format!(

@@ -269,8 +269,16 @@ warm_up() {
     echo "serve"
   } > "$W/ark-bench.txt"
   local unit=winclient-$slot-warm-$tm
+  local extra_args=("$@")
+  # Under Wine, -onethread cuts cold map load from ~699 s to ~414 s by stopping 28 threads
+  # from serializing on wineserver; opt out with -noonethread.
+  local has_thread_flag=0
+  for a in "${extra_args[@]}"; do
+    [[ "$a" == "-onethread" || "$a" == "-noonethread" ]] && has_thread_flag=1
+  done
+  if [ "$has_thread_flag" -eq 0 ]; then extra_args=(-onethread "${extra_args[@]}"); fi
   start "$unit" -arkbench -arkoffpc "-arkqport=$(jq -r .query_port <<<"$st")" -nosplash -NoBattlEye -noepic \
-    -arkheadless -unattended -nosound -ResX=320 -ResY=180 -windowed -arknosample "$@" >/dev/null
+    -arkheadless -unattended -nosound -ResX=320 -ResY=180 -windowed -arknosample "${extra_args[@]}" >/dev/null
   jq -n --arg unit "$unit" --arg slot "$slot" --arg win64 "$W" --arg tm "$tm" \
     '{unit:$unit,slot:($slot|tonumber),win64:$win64,testmap:$tm}' > "$meta.tmp"
   mv "$meta.tmp" "$meta"
