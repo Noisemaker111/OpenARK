@@ -27,12 +27,18 @@ export function hasUsersSeeLine(message: string): boolean {
   return /^Users see:\s*\S.{4,}/im.test(message);
 }
 
+/** A pushed commit cannot be amended, so a later commit may carry its line as
+ *  `Users see (<sha, 7+ hex>): ...`. Returns the sha prefixes such lines cover. */
+export function usersSeeFor(message: string): string[] {
+  return [...message.matchAll(/^Users see \(([0-9a-f]{7,40})\):\s*\S.{4,}/gim)].map((m) => m[1].toLowerCase());
+}
+
 function git(args: string[]): { ok: boolean; stdout: string; stderr: string } {
   const r = spawnSync("git", args, { cwd: REPO, encoding: "utf8" });
   return { ok: r.status === 0, stdout: (r.stdout || "").trim(), stderr: (r.stderr || "").trim() };
 }
 
-function checkCommit(sha: string): string | null {
+function checkCommit(sha: string, coveredLater: string[] = []): string | null {
   const filesRes = git(["diff-tree", "--no-commit-id", "--name-only", "-r", sha]);
   if (!filesRes.ok) return `failed to inspect commit ${sha}: ${filesRes.stderr}`;
   const touched = filesRes.stdout.split("\n").map((s) => s.trim()).filter(Boolean).filter(isUserVisiblePath);
@@ -40,6 +46,7 @@ function checkCommit(sha: string): string | null {
   const msgRes = git(["log", "-1", "--format=%B", sha]);
   if (!msgRes.ok) return `failed to read commit message for ${sha}: ${msgRes.stderr}`;
   if (hasUsersSeeLine(msgRes.stdout)) return null;
+  if (coveredLater.some((p) => sha.toLowerCase().startsWith(p))) return null;
   const short = sha.slice(0, 8);
   const subj = msgRes.stdout.split("\n")[0] || "(no subject)";
   return [
@@ -47,6 +54,7 @@ function checkCommit(sha: string): string | null {
     ...touched.slice(0, 8).map((f) => `  - ${f}`),
     touched.length > 8 ? `  ... and ${touched.length - 8} more` : "",
     `Add a plain line to the commit/PR body:  Users see: <what Jon & friends will notice>`,
+    `(already pushed? a later commit can carry:  Users see (${short}): <what they will notice>)`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -97,9 +105,10 @@ function main() {
     commits = [r.stdout];
   }
 
+  const covered = commits.flatMap((sha) => usersSeeFor(git(["log", "-1", "--format=%B", sha]).stdout));
   const failures: string[] = [];
   for (const sha of commits) {
-    const err = checkCommit(sha);
+    const err = checkCommit(sha, covered);
     if (err) failures.push(err);
   }
   if (failures.length > 0) {
