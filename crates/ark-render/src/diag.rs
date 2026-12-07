@@ -64,6 +64,7 @@ static GAME_CTX: Mutex<GameContext> = Mutex::new(GameContext {
 static PREV_RHI: Mutex<(u64, u64, u64, u64, u64)> = Mutex::new((0, 0, 0, 0, 0));
 
 pub fn update_context(map: &str, mode: &str, loading: bool, in_body: bool) {
+    crate::timeline::on_loading(map, loading);
     if let Ok(mut g) = GAME_CTX.try_lock() {
         g.map.clear();
         g.map.push_str(map);
@@ -209,13 +210,34 @@ pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
     }
 }
 
-/// Called from `UGameEngine::Tick` on the game thread: starts the 50 Hz profiler when
-/// `-arkprofile` asks for it and handles the `F1` console hotkey.
+/// How often the profiler samples the game and render threads: 50 Hz with `-arkprofile`;
+/// 10 Hz whenever the play-session timeline is sent (`ark-telemetry.txt`), so each slow
+/// stretch on the Analytics page names its hottest functions (`profile=0` in that file
+/// turns it off); otherwise not at all. Its cost is reported with every stretch
+/// (`prof_us_per_s`, time the two threads spent suspended).
+fn sampler_period_ms() -> Option<u32> {
+    static P: OnceLock<Option<u32>> = OnceLock::new();
+    *P.get_or_init(|| {
+        if crate::has_switch("-arkprofile") {
+            return Some(20);
+        }
+        let off = std::fs::read_to_string(crate::exe_dir().join("ark-telemetry.txt")).is_ok_and(|t| t.lines().any(|l| l.trim().replace(' ', "") == "profile=0"));
+        (crate::report::telemetry_url("client-timeline").is_some() && !off).then_some(100)
+    })
+}
+
+/// Time the profiler has held the sampled threads suspended so far.
+fn sampler_cost_ns() -> u64 {
+    LIVE_SAMPLER.try_lock().ok().and_then(|g| g.as_ref().map(|s| s.sampler.suspended_ns())).unwrap_or(0)
+}
+
+/// Called from `UGameEngine::Tick` on the game thread: starts the profiler when
+/// `sampler_period_ms` asks for it and handles the `F1` console hotkey.
 pub fn on_game_tick(engine: *mut c_void) {
     if crate::in_shootergame() {
         crate::report::upload_pending();
     }
-    if crate::in_shootergame() && crate::has_switch("-arkprofile") && !crate::bench::is_bench_mode() && !LIVE_SAMPLER_INIT.swap(true, Relaxed) {
+    if crate::in_shootergame() && sampler_period_ms().is_some() && !crate::bench::is_bench_mode() && !LIVE_SAMPLER_INIT.swap(true, Relaxed) {
         if let Some(s) = crate::symbols() {
             let base = crate::exe_base();
             let size = unsafe {
@@ -230,12 +252,13 @@ pub fn on_game_tick(engine: *mut c_void) {
                     ids.push(rt);
                 }
             }
-            if let Some(sampler) = Sampler::start(&ids, base as u64, base as u64 + size, 20) {
+            let period = sampler_period_ms().unwrap_or(20);
+            if let Some(sampler) = Sampler::start(&ids, base as u64, base as u64 + size, period) {
                 let prev = sampler.counts();
                 if let Ok(mut g) = LIVE_SAMPLER.lock() {
                     *g = Some(LiveSampler { sampler, prev });
                 }
-                crate::log(&format!("diag: live 50Hz PDB profiler active ({} thread(s))", ids.len()));
+                crate::log(&format!("diag: live {}Hz PDB profiler active ({} thread(s))", 1000 / period, ids.len()));
             }
         }
     }
@@ -497,6 +520,8 @@ fn handle_bg_task(task: BgTask) {
                 ctx.json,
             );
             event("heartbeat", "10s frame & thread telemetry", &extra);
+            let phase = crate::report::Phase::from_flags(ctx.loading, ctx.in_body).name();
+            crate::timeline::heartbeat(&ctx.map, phase, ctx.ram_mb, hitches, &gt_diff, &rt_diff, sampler_cost_ns());
             if !hot_txt.is_empty() {
                 crate::log(&format!("diag: spike GT {gt_ms:.1}ms RT {rt_ms:.1}ms{hot_txt}"));
             }

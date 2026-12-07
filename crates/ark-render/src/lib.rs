@@ -41,6 +41,7 @@ mod rhi {
 }
 mod symbols;
 mod tickfix;
+mod timeline;
 pub(crate) mod ue;
 pub mod visfix;
 mod vulkan;

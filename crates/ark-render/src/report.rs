@@ -267,6 +267,46 @@ fn read_telemetry_config() -> Option<(String, String, Option<String>)> {
     }
 }
 
+/// `(url, token)` for one of the panel's endpoints (`client-report`, `client-timeline`),
+/// from `ark-telemetry.txt`; None when telemetry isn't set up.
+pub(crate) fn telemetry_url(endpoint: &str) -> Option<(String, String)> {
+    static CFG: OnceLock<Option<(String, String)>> = OnceLock::new();
+    let (url, token) = CFG.get_or_init(|| read_telemetry_config().map(|(u, t, _)| (u, t))).clone()?;
+    let base = url.rsplit_once("/api/").map_or(url.as_str(), |(b, _)| b).trim_end_matches('/').to_string();
+    Some((format!("{base}/api/{endpoint}"), token))
+}
+
+/// The session's identity fields, as JSON members (no braces).
+pub(crate) fn machine_json() -> String {
+    let info = machine_info();
+    let renderer = if crate::headless::requested() {
+        "null"
+    } else if crate::vulkan::requested() {
+        "vulkan"
+    } else {
+        "d3d11"
+    };
+    format!(
+        "\"session_id\":\"{}\",\"machine\":\"{}\",\"gpu\":\"{}\",\"renderer\":\"{renderer}\"",
+        json_escape(&info.session_id),
+        json_escape(&info.machine),
+        json_escape(&info.gpu)
+    )
+}
+
+pub(crate) fn post_json(url: &str, token: &str, body: &[u8]) -> bool {
+    post_json_winhttp(url, token, body, 10_000)
+}
+
+/// Keeps `body` in `ark-reports/` for the next launch's `upload_pending`.
+pub(crate) fn queue_pending(kind: &str, body: &str) {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = crate::exe_dir().join("ark-reports");
+    let _ = std::fs::create_dir_all(&dir);
+    let n = N.fetch_add(1, Relaxed);
+    let _ = std::fs::write(dir.join(format!("pending-{kind}-{}-{n}.json", machine_info().session_id)), body);
+}
+
 fn machine_info() -> &'static MachineInfo {
     MACHINE.get_or_init(|| {
         let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -711,6 +751,7 @@ pub fn finalize(exit_reason: &str) {
     }
     crate::diag::flush_final_sample();
     write(exit_reason);
+    crate::timeline::finalize();
 }
 
 /// Posts reports earlier sessions queued, from a background thread, once per launch.
@@ -719,7 +760,7 @@ pub fn upload_pending() {
     if STARTED.swap(true, Relaxed) || crate::bench::is_bench_mode() {
         return;
     }
-    let Some((url, token, _)) = read_telemetry_config() else { return };
+    let (Some((url, token)), Some((timeline_url, _))) = (telemetry_url("client-report"), telemetry_url("client-timeline")) else { return };
     let rep_dir = crate::exe_dir().join("ark-reports");
     std::thread::spawn(move || {
         let Ok(dir) = std::fs::read_dir(&rep_dir) else { return };
@@ -727,7 +768,11 @@ pub fn upload_pending() {
             let name = e.file_name().to_string_lossy().into_owned();
             let Some(id) = name.strip_prefix("pending-") else { continue };
             let Ok(body) = std::fs::read(e.path()) else { continue };
-            if post_json_winhttp(&url, &token, &body, 10_000) {
+            if let Some(rest) = id.strip_prefix("timeline-") {
+                if post_json_winhttp(&timeline_url, &token, &body, 10_000) {
+                    let _ = std::fs::rename(e.path(), rep_dir.join(format!("sent-timeline-{rest}")));
+                }
+            } else if post_json_winhttp(&url, &token, &body, 10_000) {
                 let _ = std::fs::rename(e.path(), rep_dir.join(format!("session-{id}")));
             }
         }
