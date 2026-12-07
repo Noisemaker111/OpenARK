@@ -19,7 +19,10 @@ and memory it does today, for the same world, with nothing players can notice.
   support checks), Blueprint logic, buffs, crops. Stasis already freezes what is far from
   every player; anything that opts out of stasis costs every tick.
 - **Replication:** already parallel per connected player (`ServerReplicateActorsParallel`).
-- **Saves:** `SaveWorld` serialises the whole world; reported as a freeze on busy servers.
+- **Saves:** `SaveWorld` serialises the whole world on the game thread: 1.16 s on The
+  Island (docs/findings.md). Profile any game-thread freeze on a testmap with
+  `touch <state>/sampler.start` (optionally holding a function name to keep only samples
+  under it), do the thing, `touch <state>/sampler.stop`, read `<state>/sampler.txt`.
 - **Memory:** every structure and creature is a full actor with components;
   `-structurememopts` exists to trim structures.
 
