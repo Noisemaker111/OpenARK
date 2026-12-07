@@ -152,9 +152,12 @@ that returns up to 1,500 actors, all stasised, then walk them in Blueprint. Ever
 seen (underwater cyclones, cyclone and bubble boxes, volcano eruptions) is a buff with no
 instigator and no target, so the engine never stasises it. arkfix now skips the tick of
 such a buff (base `APrimalBuff::Tick`, no native override) while no player was within
-1 km of it in the last 30 frames (`crates/arkfix/src/lib.rs`, 6c; bit 21). Hazards come
-and go on their own schedule (none in the 15:39 or 13:49 saves at boot), so the A/B
-alternates the bit in one process: `sudo tools/bench/arkfix-ab.sh <testmap> 21`.
+1 km of it in the last 30 frames (`crates/arkfix/src/lib.rs`, 6c; bit 21). A/B in one
+process, the bit flipped every 2-3 minutes (`sudo tools/bench/arkfix-ab.sh <testmap> 21`):
+game thread on CPU 7.5% -> 4.2% (3 rounds of 120 s), slow frames 104 -> 62 per 140 s and
+the time spent in them 5.5 s -> 1.7 s, the buff tick's share of slow frames 58% -> 0; the
+slow frames left are the host's stops (futex wake and wait calls). Hitch counts alone don't
+show it: host stops swing them 28-204 per 3 minutes either way.
 
 **Admin commands run through RCON with a cheat manager.** `RCONClientConnection` holds a
 `UShooterCheatManager` and calls its `ProcessConsoleExec` (vtable +0x1F8), so every admin
