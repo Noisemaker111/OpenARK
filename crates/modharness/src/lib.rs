@@ -168,6 +168,7 @@ struct HarnessState {
     dir: PathBuf,
     announced: bool,
     reload_seq: u64,
+    cls_cache: HashMap<usize, CachedClass>,
 }
 
 thread_local! {
@@ -186,6 +187,7 @@ pub unsafe extern "C" fn livemods_tick_v2(dir: *const c_char, game_mode: usize) 
             dir: PathBuf::from(d),
             announced: false,
             reload_seq: 0,
+            cls_cache: HashMap::with_capacity(512),
         });
         if !st.announced {
             st.announced = true;
@@ -381,18 +383,6 @@ fn get_ptr(obj: usize, field: &str) -> Option<usize> {
     (p != 0).then_some(p)
 }
 
-fn get_i32(obj: usize, field: &str) -> Option<i32> {
-    let (_, _, off, _) = find_prop(obj, field)?;
-    Some(unsafe { *((obj + off) as *const i32) })
-}
-
-fn get_bool(obj: usize, field: &str) -> Option<bool> {
-    let (prop, _, off, _) = find_prop(obj, field)?;
-    let boff = unsafe { *((prop + BOOL_BYTE_OFFSET) as *const u8) } as usize;
-    let mask = unsafe { *((prop + BOOL_BYTE_MASK) as *const u8) };
-    Some((unsafe { *((obj + off + boff) as *const u8) } & mask) != 0)
-}
-
 fn game_world() -> usize {
     let engine = unsafe { *(GENGINE as *const usize) };
     if engine == 0 {
@@ -464,7 +454,58 @@ fn for_each_actor(world: usize, mut f: impl FnMut(usize)) {
     }
 }
 
-fn exec_command(cmd: &str, game_mode: usize) -> String {
+struct CachedClass {
+    class_name: String,
+    is_dino: bool,
+    is_structure: bool,
+    is_zone: bool,
+    pending_kill: Option<(usize, u8)>,
+    is_dead: Option<(usize, u8)>,
+    stasised: Option<(usize, u8)>,
+    team_off: Option<usize>,
+    status_off: Option<usize>,
+    zone_enabled: Option<(usize, u8)>,
+    zone_desired_off: Option<usize>,
+    zone_spawned_off: Option<usize>,
+}
+
+fn classify(cache: &mut HashMap<usize, CachedClass>, actor: usize) -> &CachedClass {
+    let cls = unsafe { *((actor + OBJ_CLASS) as *const usize) };
+    cache.entry(cls).or_insert_with(|| {
+        let bool_of = |f: &str| {
+            find_prop(actor, f).map(|(p, _, off, _)| {
+                let boff = unsafe { *((p + BOOL_BYTE_OFFSET) as *const u8) } as usize;
+                let mask = unsafe { *((p + BOOL_BYTE_MASK) as *const u8) };
+                (off + boff, mask)
+            })
+        };
+        let off_of = |f: &str| find_prop(actor, f).map(|(_, _, off, _)| off);
+        let is_dino = is_a(actor, "PrimalDinoCharacter");
+        let is_structure = !is_dino && is_a(actor, "PrimalStructure");
+        let is_zone = !is_dino && !is_structure && is_a(actor, "NPCZoneManager");
+        CachedClass {
+            class_name: class_name(actor),
+            is_dino,
+            is_structure,
+            is_zone,
+            pending_kill: bool_of("bPendingKillPending"),
+            is_dead: if is_dino { bool_of("bIsDead") } else { None },
+            stasised: if is_dino { bool_of("bStasised") } else { None },
+            team_off: if is_dino { off_of("TargetingTeam") } else { None },
+            status_off: if is_dino { off_of("MyCharacterStatusComponent") } else { None },
+            zone_enabled: if is_zone { bool_of("bEnabled") } else { None },
+            zone_desired_off: if is_zone { off_of("MinDesiredNumberOfNPC") } else { None },
+            zone_spawned_off: if is_zone { off_of("NumNPCSpawned") } else { None },
+        }
+    })
+}
+
+#[inline]
+fn read_bool_spec(obj: usize, spec: Option<(usize, u8)>) -> bool {
+    spec.is_some_and(|(o, m)| (unsafe { *((obj + o) as *const u8) } & m) != 0)
+}
+
+fn exec_command(cls_cache: &mut HashMap<usize, CachedClass>, cmd: &str, game_mode: usize) -> String {
     let world = game_world();
     let trimmed = cmd.trim();
     let mut parts = trimmed.split_whitespace();
@@ -495,20 +536,21 @@ fn exec_command(cmd: &str, game_mode: usize) -> String {
             let (mut wild, mut tamed, mut structs, mut actors) = (0u32, 0u32, 0u32, 0u32);
             for_each_actor(world, |a| {
                 actors += 1;
-                if get_bool(a, "bPendingKillPending").unwrap_or(false) {
+                let meta = classify(cls_cache, a);
+                if read_bool_spec(a, meta.pending_kill) {
                     return;
                 }
-                if is_a(a, "PrimalDinoCharacter") {
-                    if get_bool(a, "bIsDead").unwrap_or(false) {
+                if meta.is_dino {
+                    if read_bool_spec(a, meta.is_dead) {
                         return;
                     }
-                    let team = get_i32(a, "TargetingTeam").unwrap_or(0);
+                    let team = meta.team_off.map(|o| unsafe { *((a + o) as *const i32) }).unwrap_or(0);
                     if team >= WILD_TEAM_MAX {
                         tamed += 1;
                     } else {
                         wild += 1;
                     }
-                } else if is_a(a, "PrimalStructure") {
+                } else if meta.is_structure {
                     structs += 1;
                 }
             });
@@ -522,18 +564,15 @@ fn exec_command(cmd: &str, game_mode: usize) -> String {
             let filter = arg1.to_ascii_lowercase();
             let mut counts: HashMap<String, (u32, u32)> = HashMap::new();
             for_each_actor(world, |a| {
-                if !is_a(a, "PrimalDinoCharacter")
-                    || get_bool(a, "bPendingKillPending").unwrap_or(false)
-                    || get_bool(a, "bIsDead").unwrap_or(false)
-                {
+                let meta = classify(cls_cache, a);
+                if !meta.is_dino || read_bool_spec(a, meta.pending_kill) || read_bool_spec(a, meta.is_dead) {
                     return;
                 }
-                let cls = class_name(a);
-                if !filter.is_empty() && !cls.to_ascii_lowercase().contains(&filter) {
+                if !filter.is_empty() && !meta.class_name.to_ascii_lowercase().contains(&filter) {
                     return;
                 }
-                let team = get_i32(a, "TargetingTeam").unwrap_or(0);
-                let e = counts.entry(cls).or_insert((0, 0));
+                let team = meta.team_off.map(|o| unsafe { *((a + o) as *const i32) }).unwrap_or(0);
+                let e = counts.entry(meta.class_name.clone()).or_insert((0, 0));
                 if team >= WILD_TEAM_MAX {
                     e.1 += 1;
                 } else {
@@ -557,7 +596,8 @@ fn exec_command(cmd: &str, game_mode: usize) -> String {
             if filter.is_empty() {
                 let mut by_cls: HashMap<String, u32> = HashMap::new();
                 for_each_actor(world, |a| {
-                    *by_cls.entry(class_name(a)).or_insert(0) += 1;
+                    let meta = classify(cls_cache, a);
+                    *by_cls.entry(meta.class_name.clone()).or_insert(0) += 1;
                 });
                 let mut rows: Vec<_> = by_cls.into_iter().collect();
                 rows.sort_by(|a, b| b.1.cmp(&a.1));
@@ -569,30 +609,40 @@ fn exec_command(cmd: &str, game_mode: usize) -> String {
                     .join("\n");
             }
             let mut lines = Vec::new();
+            let mut status_lvl_off: HashMap<usize, Option<usize>> = HashMap::new();
             for_each_actor(world, |a| {
-                if lines.len() >= 100 || get_bool(a, "bPendingKillPending").unwrap_or(false) {
+                if lines.len() >= 100 {
                     return;
                 }
-                let cls = class_name(a);
-                if !cls.to_ascii_lowercase().contains(&filter) {
+                let meta = classify(cls_cache, a);
+                if read_bool_spec(a, meta.pending_kill) || !meta.class_name.to_ascii_lowercase().contains(&filter) {
                     return;
                 }
                 let nm = obj_name(a);
                 let mut extra = String::new();
-                if is_a(a, "PrimalDinoCharacter") {
-                    let team = get_i32(a, "TargetingTeam").unwrap_or(0);
-                    let lvl = get_ptr(a, "MyCharacterStatusComponent")
-                        .and_then(|sc| get_i32(sc, "BaseCharacterLevel"))
+                if meta.is_dino {
+                    let team = meta.team_off.map(|o| unsafe { *((a + o) as *const i32) }).unwrap_or(0);
+                    let lvl = meta
+                        .status_off
+                        .map(|o| unsafe { *((a + o) as *const usize) })
+                        .filter(|&sc| sc != 0)
+                        .and_then(|sc| {
+                            let scls = unsafe { *((sc + OBJ_CLASS) as *const usize) };
+                            let loff = *status_lvl_off
+                                .entry(scls)
+                                .or_insert_with(|| find_prop(sc, "BaseCharacterLevel").map(|(_, _, o, _)| o));
+                            loff.map(|o| unsafe { *((sc + o) as *const i32) })
+                        })
                         .unwrap_or(1);
-                    let st = get_bool(a, "bStasised").unwrap_or(false);
+                    let st = read_bool_spec(a, meta.stasised);
                     extra = format!(" team={team} lvl={lvl} stasised={st}");
-                } else if is_a(a, "NPCZoneManager") {
-                    let en = get_bool(a, "bEnabled").unwrap_or(true);
-                    let des = get_i32(a, "MinDesiredNumberOfNPC").unwrap_or(0);
-                    let sp = get_i32(a, "NumNPCSpawned").unwrap_or(0);
+                } else if meta.is_zone {
+                    let en = meta.zone_enabled.map_or(true, |s| read_bool_spec(a, Some(s)));
+                    let des = meta.zone_desired_off.map(|o| unsafe { *((a + o) as *const i32) }).unwrap_or(0);
+                    let sp = meta.zone_spawned_off.map(|o| unsafe { *((a + o) as *const i32) }).unwrap_or(0);
                     extra = format!(" enabled={en} desired={des} spawned={sp}");
                 }
-                lines.push(format!("{cls} {nm}{extra}"));
+                lines.push(format!("{} {nm}{extra}", meta.class_name));
             });
             if lines.is_empty() {
                 return format!("0 actors matching '{arg1}'");
@@ -606,8 +656,8 @@ fn exec_command(cmd: &str, game_mode: usize) -> String {
                 if lines.len() >= 60 {
                     return;
                 }
-                let cls = class_name(a);
-                if !cls.to_ascii_lowercase().contains(&filter) {
+                let meta = classify(cls_cache, a);
+                if !meta.class_name.to_ascii_lowercase().contains(&filter) {
                     return;
                 }
                 if let Some(val) = read_prop_string(a, arg2) {
@@ -651,7 +701,7 @@ fn handle_rcon_exec(st: &mut HarnessState, game_mode: usize) {
     let id = json_get_str(&raw, "id").unwrap_or_default();
     let cmd = json_get_str(&raw, "cmd").unwrap_or_default();
     let t0 = Instant::now();
-    let output = exec_command(&cmd, game_mode);
+    let output = exec_command(&mut st.cls_cache, &cmd, game_mode);
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let res = format!(
         "{{\"id\":\"{}\",\"ms\":{:.2},\"output\":\"{}\"}}\n",
@@ -893,8 +943,8 @@ fn handle_modtest(st: &mut HarnessState, game_mode: usize) {
                     })
                 }
             }
-            "census" => Ok(exec_command(&format!("listdinos {rest}"), game_mode)),
-            "exec" => Ok(exec_command(rest, game_mode)),
+            "census" => Ok(exec_command(&mut st.cls_cache, &format!("listdinos {rest}"), game_mode)),
+            "exec" => Ok(exec_command(&mut st.cls_cache, rest, game_mode)),
             other => Err(format!("unknown modtest op '{other}'")),
         };
         let ms = step_t0.elapsed().as_secs_f64() * 1000.0;
