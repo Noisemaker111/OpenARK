@@ -8,12 +8,14 @@
 //! `rpc` does for RPCs), so the server knows where each of that player's arrows landed. A
 //! claim is paired with the player's own arrow that landed closest in time (the claim
 //! arrives about when the server's copy of the same arrow lands: both were fired half a
-//! round trip apart and fly the same path), and then:
+//! round trip apart and fly the same path), or, when none landed, with their oldest arrow
+//! still flying (one that missed on the server flies on past the creature), and then:
 //! - the server arrow struck that creature itself: the server already counted it;
 //! - it struck another character, or landed short of the creature (something on the
 //!   server stood in the way): refused;
 //! - the creature is not where the client saw it within the lag allowance, or out of a
-//!   bow's range, or isn't a living wild creature of the class the client named: refused;
+//!   bow's range, or isn't a wild creature of the class the client named, or is already
+//!   dead (the server's own arrow may have killed it first): refused;
 //! - otherwise the same server arrow is handed the hit (`OnImpact` through `ProcessEvent`,
 //!   moved to the point first), so the game's own code applies the arrow's damage, its
 //!   body-part multiplier and the stuck arrow, once: `ImpactedActors` stops one arrow
@@ -74,8 +76,10 @@ pub enum Verdict {
     Apply,
     /// The server's own arrow struck the creature.
     ServerCounted,
-    /// No living wild creature of that class near where the client saw it.
+    /// No wild creature of that class near where the client saw it.
     NoTarget,
+    /// The creature is already dead on the server.
+    Dead,
     /// Farther from the shooter than a bow shoots.
     TooFar,
     /// The server arrow struck another character first.
@@ -92,6 +96,7 @@ impl Verdict {
             Verdict::Apply => "applied",
             Verdict::ServerCounted => "server_counted",
             Verdict::NoTarget => "no_target",
+            Verdict::Dead => "dead",
             Verdict::TooFar => "too_far",
             Verdict::OtherCharacter => "other_character",
             Verdict::Blocked => "blocked",
@@ -100,12 +105,13 @@ impl Verdict {
     }
 }
 
-/// Where the paired server arrow landed.
+/// Where the paired server arrow landed, or where it is if it is still flying.
 #[derive(Clone, Copy, Debug)]
 pub struct Landing {
     pub point: [f32; 3],
     pub on_target: bool,
     pub on_other_character: bool,
+    pub in_flight: bool,
 }
 
 /// The verdict for a claimed hit at `point` on a creature found by the server, shot from
@@ -121,7 +127,8 @@ pub fn judge(shooter: [f32; 3], point: [f32; 3], landing: Landing) -> Verdict {
     if reach > MAX_RANGE_CM {
         return Verdict::TooFar;
     }
-    if dist(shooter, landing.point) < reach - SHORT_ALLOWANCE_CM {
+    // An arrow still flying has struck nothing yet, so nothing stood in its way.
+    if !landing.in_flight && dist(shooter, landing.point) < reach - SHORT_ALLOWANCE_CM {
         return Verdict::Blocked;
     }
     Verdict::Apply
@@ -217,6 +224,8 @@ mod live {
         landings: VecDeque<ServerLanding>,
         claims: VecDeque<Pending>,
         counts: BTreeMap<&'static str, u64>,
+        /// Arrows still flying that a claim was paired with: their landing serves no other.
+        taken: VecDeque<WeakPtr>,
         tries: u32,
         installed: bool,
     }
@@ -242,19 +251,21 @@ mod live {
         0
     }
 
-    fn layout(func: usize) -> Option<Layout> {
-        let hit_prop = property(func, "Hit");
+    /// The layout, or the first part the engine's reflection doesn't have.
+    fn layout(func: usize) -> Result<Layout, &'static str> {
+        // `OnImpact(const FHitResult& HitResult, bool bFromReplication)`.
+        let hit_prop = property(func, "HitResult");
         if hit_prop == 0 {
-            return None;
+            return Err("HitResult");
         }
         let hit = unsafe { *((hit_prop + PROP_OFFSET) as *const i32) } as usize;
         let s = unsafe { *((hit_prop + STRUCT_PROP_STRUCT) as *const usize) };
-        let off = |f: &'static str| reflect::struct_field_offset(s, f);
-        Some(Layout {
+        let off = |f: &'static str| reflect::struct_field_offset(s, f).ok_or(f);
+        Ok(Layout {
             func,
             hit,
-            from_rep: reflect::struct_bool_spec(func, "bFromReplication")?,
-            blocking: reflect::struct_bool_spec(s, "bBlockingHit")?,
+            from_rep: reflect::struct_bool_spec(func, "bFromReplication").ok_or("bFromReplication")?,
+            blocking: reflect::struct_bool_spec(s, "bBlockingHit").ok_or("bBlockingHit")?,
             time: off("Time")?,
             location: off("Location")?,
             normal: off("Normal")?,
@@ -303,10 +314,13 @@ mod live {
             return;
         }
         let func = rpc::find_function(class, "OnImpact");
-        let Some(l) = (func != 0).then(|| layout(func)).flatten() else {
-            eprintln!("livemods: hitreg: OnImpact's parameters aren't as expected; off");
-            st.tries = u32::MAX;
-            return;
+        let l = match if func == 0 { Err("OnImpact") } else { layout(func) } {
+            Ok(l) => l,
+            Err(missing) => {
+                eprintln!("livemods: hitreg: no {missing} in OnImpact's reflection; off");
+                st.tries = u32::MAX;
+                return;
+            }
         };
         match rpc::wrap("ShooterProjectile", "OnImpact", "HITREG_OnImpact", w_on_impact, &ORIG_ON_IMPACT) {
             Wrapped::NoClass => {}
@@ -356,6 +370,7 @@ mod live {
         assign(&mut arrow, this);
         STATE.with(|s| {
             let mut st = s.borrow_mut();
+            let used = st.taken.contains(&arrow);
             st.landings.push_back(ServerLanding {
                 at: Instant::now(),
                 pawn,
@@ -363,7 +378,7 @@ mod live {
                 actor,
                 point,
                 on_character: actor != 0 && reflect::is_a(actor, "PrimalCharacter"),
-                used: false,
+                used,
             });
             if st.landings.len() > 256 {
                 st.landings.pop_front();
@@ -394,8 +409,8 @@ mod live {
     }
 
     /// What a claim was paired with: the server arrow, what it struck, where, and whether
-    /// that was a character.
-    type Paired = (WeakPtr, usize, [f32; 3], bool);
+    /// that was a character, or it is still flying.
+    type Paired = (WeakPtr, usize, [f32; 3], bool, bool);
 
     /// Decides every claim whose server arrow is known (or that waited long enough).
     fn settle() {
@@ -422,7 +437,7 @@ mod live {
                     Some((i, on_char)) if on_char || age >= SETTLE_S => {
                         let l = &mut st.landings[i];
                         l.used = true;
-                        out.push((c, Some((l.arrow, l.actor, l.point, l.on_character))));
+                        out.push((c, Some((l.arrow, l.actor, l.point, l.on_character, false))));
                     }
                     None if age >= PAIR_WINDOW_S => out.push((c, None)),
                     _ => keep.push_back(c),
@@ -443,23 +458,14 @@ mod live {
         });
     }
 
-    /// The living wild creature of `class` nearest to where the client saw it.
-    fn find_target(claim: &Claim) -> Option<(usize, [f32; 3], f32)> {
+    /// Calls `f` with every actor in the world's levels.
+    fn each_actor(mut f: impl FnMut(usize)) {
         let world = reflect::game_world();
         if world == 0 {
-            return None;
-        }
-        let want = std::ffi::CString::new(claim.class.as_str()).ok()?;
-        let init: extern "C" fn(*mut [i32; 2], *const std::ffi::c_char, i32, i32) = unsafe { std::mem::transmute(FNAME_INIT_ANSI) };
-        let mut name = [0i32; 2];
-        // FNAME_Find: a class nobody loaded has no name yet.
-        init(&mut name, want.as_ptr(), 0, 1);
-        if name[0] <= 0 {
-            return None;
+            return;
         }
         let levels = unsafe { *((world + WORLD_LEVELS) as *const *const usize) };
         let nlev = unsafe { *((world + WORLD_LEVELS + 8) as *const i32) }.max(0) as usize;
-        let mut best: Option<(usize, [f32; 3], f32, f32)> = None;
         for li in 0..nlev {
             let level = unsafe { *levels.add(li) };
             if level == 0 {
@@ -469,24 +475,79 @@ mod live {
             let n = unsafe { *((level + LEVEL_ACTORS + 8) as *const i32) }.max(0) as usize;
             for i in 0..n {
                 let a = unsafe { *actors.add(i) };
-                if a == 0 {
-                    continue;
-                }
-                let cls = unsafe { *((a + OBJ_CLASS) as *const usize) };
-                if cls == 0 || unsafe { *((cls + OBJ_NAME) as *const [i32; 2]) } != name {
-                    continue;
-                }
-                let Some((at, yaw)) = location(a) else { continue };
-                let d = dist(at, claim.seen_at);
-                if d <= LAG_ALLOWANCE_CM && best.is_none_or(|b| d < b.3) {
-                    best = Some((a, at, yaw, d));
+                if a != 0 {
+                    f(a);
                 }
             }
         }
-        let (a, at, yaw, _) = best?;
-        let wild = reflect::get::<i32>(a, "TargetingTeam").is_some_and(|t| t < WILD_TEAM_MAX);
-        let alive = reflect::get_bool(a, "bIsDead") != Some(true);
-        (wild && alive).then_some((a, at, yaw))
+    }
+
+    /// The wild creature of `class` nearest to where the client saw it, if alive.
+    fn find_target(claim: &Claim) -> Result<(usize, [f32; 3], f32), Verdict> {
+        let want = std::ffi::CString::new(claim.class.as_str()).map_err(|_| Verdict::NoTarget)?;
+        let init: extern "C" fn(*mut [i32; 2], *const std::ffi::c_char, i32, i32) = unsafe { std::mem::transmute(FNAME_INIT_ANSI) };
+        let mut name = [0i32; 2];
+        // FNAME_Find: a class nobody loaded has no name yet.
+        init(&mut name, want.as_ptr(), 0, 1);
+        if name[0] <= 0 {
+            return Err(Verdict::NoTarget);
+        }
+        let mut best: Option<(usize, [f32; 3], f32, f32)> = None;
+        each_actor(|a| {
+            let cls = unsafe { *((a + OBJ_CLASS) as *const usize) };
+            if cls == 0 || unsafe { *((cls + OBJ_NAME) as *const [i32; 2]) } != name {
+                return;
+            }
+            let Some((at, yaw)) = location(a) else { return };
+            let d = dist(at, claim.seen_at);
+            if d <= LAG_ALLOWANCE_CM && best.is_none_or(|b| d < b.3) {
+                best = Some((a, at, yaw, d));
+            }
+        });
+        let (a, at, yaw, _) = best.ok_or(Verdict::NoTarget)?;
+        if !reflect::get::<i32>(a, "TargetingTeam").is_some_and(|t| t < WILD_TEAM_MAX) {
+            return Err(Verdict::NoTarget);
+        }
+        if reflect::get_bool(a, "bIsDead") == Some(true) {
+            return Err(Verdict::Dead);
+        }
+        Ok((a, at, yaw))
+    }
+
+    /// The player's oldest arrow still flying that no claim took yet.
+    fn in_flight_arrow(pawn: usize) -> Option<(WeakPtr, [f32; 3])> {
+        let taken = STATE.with(|s| s.borrow().taken.clone());
+        let mut best: Option<(usize, f64)> = None;
+        each_actor(|a| {
+            if !reflect::is_a(a, "PrimalProjectileArrow")
+                || reflect::get::<usize>(a, "Instigator") != Some(pawn)
+                || reflect::get_bool(a, "bHasImpacted") != Some(false)
+            {
+                return;
+            }
+            let born = reflect::get::<f64>(a, "CreationTime").unwrap_or(f64::MAX);
+            if best.is_none_or(|b| born < b.1) {
+                let mut w = WeakPtr { object_index: 0, serial_number: 0 };
+                let assign: extern "C" fn(*mut WeakPtr, usize) = unsafe { std::mem::transmute(WEAK_ASSIGN) };
+                assign(&mut w, a);
+                if !taken.contains(&w) {
+                    best = Some((a, born));
+                }
+            }
+        });
+        let (a, _) = best?;
+        let mut w = WeakPtr { object_index: 0, serial_number: 0 };
+        let assign: extern "C" fn(*mut WeakPtr, usize) = unsafe { std::mem::transmute(WEAK_ASSIGN) };
+        assign(&mut w, a);
+        let at = location(a)?.0;
+        STATE.with(|s| {
+            let mut st = s.borrow_mut();
+            st.taken.push_back(w);
+            if st.taken.len() > 64 {
+                st.taken.pop_front();
+            }
+        });
+        Some((w, at))
     }
 
     fn decide(c: Pending, picked: Option<Paired>) {
@@ -494,12 +555,16 @@ mod live {
         let target = find_target(&c.claim);
         let shooter = location(c.pawn).map(|l| l.0).unwrap_or([0.0; 3]);
         let mut point = [0.0; 3];
+        let picked = match (&target, picked) {
+            (Ok(_), None) => in_flight_arrow(c.pawn).map(|(arrow, at)| (arrow, 0, at, false, true)),
+            (_, p) => p,
+        };
         let verdict = match (target, picked) {
-            (None, _) => Verdict::NoTarget,
-            (Some(_), None) => Verdict::NoServerArrow,
-            (Some((t, at, yaw)), Some((arrow, actor, land, on_char))) => {
+            (Err(v), _) => v,
+            (Ok(_), None) => Verdict::NoServerArrow,
+            (Ok((t, at, yaw)), Some((arrow, actor, land, on_char, in_flight))) => {
                 point = to_world(at, yaw, c.claim.local);
-                let v = judge(shooter, point, Landing { point: land, on_target: actor == t, on_other_character: on_char && actor != t });
+                let v = judge(shooter, point, Landing { point: land, on_target: actor == t, on_other_character: on_char && actor != t, in_flight });
                 if v == Verdict::Apply && !apply(arrow, t, point, shooter, &c.claim.bone) {
                     Verdict::NoServerArrow
                 } else {
@@ -564,6 +629,14 @@ mod live {
             init((hit + l.bone) as *mut [i32; 2], b.as_ptr(), 0, 1);
         }
         let _ = l.from_rep;
+        // The arrow already landed where the server flew it, and an arrow deals its damage
+        // only on its first impact (`OnImpact` returns early once `bHasImpacted`, and
+        // `Explode` once `bExploded`); this impact replaces that one.
+        for flag in ["bHasImpacted", "bExploded"] {
+            if let Some((off, mask)) = reflect::bool_spec(a, flag) {
+                unsafe { *((a + off) as *mut u8) &= !mask };
+            }
+        }
         let vt = unsafe { *(a as *const *const usize) };
         let process: extern "C" fn(usize, usize, usize) = unsafe { std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT)) };
         APPLYING.with(|f| f.set(true));
@@ -621,7 +694,14 @@ mod tests {
     }
 
     fn land(point: [f32; 3]) -> Landing {
-        Landing { point, on_target: false, on_other_character: false }
+        Landing { point, on_target: false, on_other_character: false, in_flight: false }
+    }
+
+    #[test]
+    fn a_server_arrow_still_flying_short_of_the_creature_is_not_blocked() {
+        let mut l = land([1500.0, 0.0, 0.0]);
+        l.in_flight = true;
+        assert_eq!(judge([0.0; 3], [3000.0, 0.0, 0.0], l), Verdict::Apply);
     }
 
     #[test]
