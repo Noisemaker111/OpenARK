@@ -223,7 +223,9 @@ pub enum CanaryEvent {
 
 pub fn canary_event(line: &str) -> Option<CanaryEvent> {
     let l = line.trim();
-    if l.starts_with("arkfix: background save of ") && l.contains(" done") {
+    // A forked save (arkfix since 98da0e0) reports to the journal; the game's own save
+    // (older arkfix) to the server log.
+    if (l.starts_with("arkfix: background save of ") && l.contains(" done")) || strip_ark_ts(l).starts_with("World Save Complete") {
         return Some(CanaryEvent::Autosave);
     }
     if ["Signal 11 caught", "CRASH CONTAINMENT", "unexpected exit", "CRASH LOOP PREVENTED"].iter().any(|k| l.contains(k)) {
@@ -233,12 +235,13 @@ pub fn canary_event(line: &str) -> Option<CanaryEvent> {
 }
 
 /// Follows a server that has just switched to new libraries until it has run `window` and
-/// written an autosave through the forked path. Fails on the first crash, or when no
+/// written an autosave (forked, or the game's own under an older arkfix). Fails on the first crash, or when no
 /// autosave comes within `autosave_limit`.
 pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration) -> Result<(), String> {
     let (tx, rx) = mpsc::channel();
-    let journal = spawn_journal(t, tx)?;
-    let _guard = ChildGuard(vec![journal]);
+    let journal = spawn_journal(t, tx.clone())?;
+    let log = spawn_log_tail(&t.log_path, None, false, tx)?;
+    let _guard = ChildGuard(vec![journal, log]);
     let t0 = Instant::now();
     let mut saved = false;
     loop {
@@ -248,10 +251,10 @@ pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration) -> R
         }
         let deadline = if saved { window } else { autosave_limit.max(window) };
         if el >= deadline {
-            return Err(format!("no autosave within {} s of the switch, so the forked save path is unproven", autosave_limit.as_secs()));
+            return Err(format!("no autosave within {} s of the switch, so saving on the new libraries is unproven", autosave_limit.as_secs()));
         }
         match rx.recv_timeout(deadline - el) {
-            Ok(Ev::Journal(line)) => match canary_event(&line) {
+            Ok(Ev::Journal(line) | Ev::Log(line)) => match canary_event(&line) {
                 Some(CanaryEvent::Autosave) => saved = true,
                 Some(CanaryEvent::Crash(why)) => return Err(why),
                 None => {}
@@ -832,6 +835,8 @@ mod tests {
             canary_event("arkfix: background save of ../../../ShooterGame/Saved/SavedArks/Ragnarok.ark done: game thread 354.4 ms (fork), written 2390 ms later, 37703614 bytes"),
             Some(CanaryEvent::Autosave)
         );
+        // The game's own save, as the server log writes it under arkfix d993 (wave 1b halt).
+        assert_eq!(canary_event("[2026.12.07-16.42.13:508][847]World Save Complete. Took 0.694710"), Some(CanaryEvent::Autosave));
         assert!(matches!(canary_event("Signal 11 caught."), Some(CanaryEvent::Crash(_))));
         assert!(matches!(
             canary_event("ark supervise Extinction: unexpected exit ([2026.12.07-14.50.03:607][  0]Sever Is not set to official) (exit signal: 11 (SIGSEGV) (core dumped))); restarting once"),
