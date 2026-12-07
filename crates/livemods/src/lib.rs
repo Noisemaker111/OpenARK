@@ -28,6 +28,8 @@ mod reflect;
 #[cfg(target_os = "linux")]
 mod spawns;
 #[cfg(target_os = "linux")]
+mod sampler;
+#[cfg(target_os = "linux")]
 mod weapons;
 
 #[cfg(target_os = "linux")]
@@ -154,6 +156,7 @@ mod tick {
         crate::analytics::tick(&st.dir, gm);
         crate::census::tick(&st.dir);
         crate::weapons::tick(&st.dir);
+        crate::sampler::tick(&st.dir);
         crate::live_settings::tick(&st.dir, gm);
         crate::spawns::tick(&st.dir);
         if st.sync.pending.is_some() {

@@ -89,6 +89,17 @@ in the disassembly of both functions.
 and scaling of the creature stasis range with player count
 (`GNPCNetworkStasisRange*`). Creatures or structures that opt out of stasis cost every tick.
 
+**A world save is a 1.16 s game-thread freeze, nearly all serialisation.** Measured
+2026-12-07 on a testmap from The Island's save (Linux server, three `SaveWorld`s, livemods'
+game-thread sampler, `crates/livemods/src/sampler.rs`): 3,483 samples at 1 ms, all under
+`AShooterGameMode::SaveWorld`. 87% is `WorldSerializedObject::SerializeHeaders` ->
+`UObject::Serialize` -> `UStruct::SerializeTaggedProperties` (tags, default comparisons);
+about 16% is `memmove` (much of it `TMemoryWriter` growing its buffer); 1.3% `madvise`
+(jemalloc with `dirty_decay_ms:0`). The live maps autosave every 15 min
+(`AutoSavePeriodMinutes`), so everyone on a map freezes ~1 s four times an hour
+(The Island's diagnostics: 1.08-1.15 s ticks at each save). Trimming copies saves at most
+~0.2 s; removing the freeze means serialising off the game thread.
+
 **Admin commands run through RCON with a cheat manager.** `RCONClientConnection` holds a
 `UShooterCheatManager` and calls its `ProcessConsoleExec` (vtable +0x1F8), so every admin
 command works over RCON; the benchmark uses that path on the server.
