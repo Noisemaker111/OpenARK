@@ -128,6 +128,8 @@ struct Fields {
     relative_location: usize,
     player_state: usize,
     my_player_data: usize,
+    player: Option<usize>,
+    password_to_enter: Option<usize>,
 }
 
 fn fields() -> Option<&'static Fields> {
@@ -144,7 +146,16 @@ fn fields() -> Option<&'static Fields> {
         ];
         match crate::symbols::field_offsets(&crate::pdb_path()?, &want) {
             Ok(v) => {
-                crate::log(&format!("bench: field offsets read in {:?}: {v:x?}", t.elapsed()));
+                // Client-only password fields (ULocalPlayer isn't instantiated on the dedicated server).
+                let pw_offs = crate::symbols::field_offsets(
+                    &crate::pdb_path()?,
+                    &[("APlayerController", "Player"), ("ULocalPlayer", "PasswordToEnter")],
+                )
+                .ok();
+                crate::log(&format!(
+                    "bench: field offsets read in {:?}: {v:x?}, pw={pw_offs:x?}",
+                    t.elapsed()
+                ));
                 Some(Fields {
                     pawn: v[0],
                     control_rotation: v[1],
@@ -152,6 +163,8 @@ fn fields() -> Option<&'static Fields> {
                     relative_location: v[3],
                     player_state: v[4],
                     my_player_data: v[5],
+                    player: pw_offs.as_ref().map(|p| p[0]),
+                    password_to_enter: pw_offs.as_ref().map(|p| p[1]),
                 })
             }
             Err(e) => {
@@ -161,6 +174,70 @@ fn fields() -> Option<&'static Fields> {
         }
     })
     .as_ref()
+}
+
+/// Writes `pw` into `ULocalPlayer::PasswordToEnter` (`FString`), which
+/// `ULocalPlayer::GetSessionConnectionToken()` appends as `|||<pw>` to the Steam login token
+/// checked by `AShooterGameSession::ApproveLogin`.
+fn set_local_player_password(e: &Engine, pc: *mut c_void, pw: &str) -> bool {
+    let (Some(f), Some(malloc)) = (fields(), e.malloc) else {
+        return false;
+    };
+    let (Some(player_off), Some(pw_off)) = (f.player, f.password_to_enter) else {
+        return false;
+    };
+    let lp = unsafe { *((pc as *const u8).add(player_off) as *const *mut u8) };
+    if lp.is_null() {
+        return false;
+    }
+    let fs = unsafe { &mut *(lp.add(pw_off) as *mut FString) };
+    if !fs.data.is_null() {
+        unsafe { (e.free)(fs.data as *mut c_void) };
+        fs.data = std::ptr::null_mut();
+        fs.num = 0;
+        fs.max = 0;
+    }
+    if pw.is_empty() {
+        return true;
+    }
+    let utf16: Vec<u16> = pw.encode_utf16().chain(std::iter::once(0)).collect();
+    let buf = unsafe { malloc(utf16.len() * 2, 0) } as *mut u16;
+    if buf.is_null() {
+        return false;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(utf16.as_ptr(), buf, utf16.len()) };
+    fs.data = buf;
+    fs.num = utf16.len() as i32;
+    fs.max = utf16.len() as i32;
+    true
+}
+
+/// Extracts optional `?Password=...` or `?ServerPassword=...` from a join target, returning
+/// `(clean_address, password)`.
+fn split_join_password(raw: &str) -> (String, Option<String>) {
+    let mut parts = raw.split('?');
+    let base = parts.next().unwrap_or("").to_string();
+    let mut keep = Vec::new();
+    let mut pw = None;
+    for opt in parts {
+        if let Some((k, v)) = opt.split_once('=') {
+            if k.eq_ignore_ascii_case("Password") || k.eq_ignore_ascii_case("ServerPassword") {
+                if !v.is_empty() {
+                    pw = Some(v.to_string());
+                }
+                continue;
+            }
+        }
+        if !opt.is_empty() {
+            keep.push(opt);
+        }
+    }
+    let clean = if keep.is_empty() {
+        base
+    } else {
+        format!("{base}?{}", keep.join("?"))
+    };
+    (clean, pw)
 }
 
 /// Where every wild or tamed creature is right now.
@@ -405,6 +482,7 @@ fn fstring(s: *const FString) -> String {
 
 fn report_failure(what: String) {
     crate::log(&format!("bench: the game reports {what}"));
+    crate::diag::event("net_failure", &what, "");
     FAILURE.lock().unwrap().get_or_insert(what);
 }
 
@@ -1202,9 +1280,16 @@ fn step(e: &Engine, r: &mut Run) {
                         let mode = e.net_mode.map(|f| unsafe { f(menu) });
                         let loading = unsafe { *(e.async_loading as *const bool) };
                         if r.join_sent.is_none_or(|t| t.elapsed().as_secs() >= 30 && mode == Some(0) && !loading) {
-                            let resolved = resolve_host_port(address);
+                            let (clean_addr, pw) = split_join_password(address);
+                            let resolved = resolve_host_port(&clean_addr);
+                            if let Some(ref p) = pw {
+                                let ok = set_local_player_password(e, menu, p);
+                                crate::log(&format!("autojoin: set ULocalPlayer::PasswordToEnter ({} chars, ok={ok})", p.len()));
+                                crate::diag::event("autojoin_password", "set PasswordToEnter on ULocalPlayer", &format!("\"ok\":{ok},\"len\":{}", p.len()));
+                            }
                             let shown = resolved.split('?').next().unwrap_or("");
                             crate::log(&format!("bench: joining {shown} (net mode {mode:?})"));
+                            crate::diag::event("join", &format!("open {shown}"), "");
                             let out = console(e, menu, &format!("open {resolved}"));
                             crate::log(&format!("bench: open -> {}", if out.is_empty() { "(no output)" } else { &out }));
                             r.join_sent = Some(Instant::now());

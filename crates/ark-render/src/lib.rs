@@ -17,6 +17,7 @@ mod call_sites;
 mod bench_script;
 pub mod chunkmerge;
 mod cpufix;
+mod diag;
 #[allow(dead_code, non_snake_case)]
 mod game {
     include!(concat!(env!("OUT_DIR"), "/game.rs"));
@@ -60,8 +61,9 @@ pub(crate) fn exe_dir() -> PathBuf {
 /// Each exe logs to its own file: a client and a local server can run from one folder.
 pub(crate) fn log(line: &str) {
     let name = if exe() == Some(Exe::Server) { "ark-render-server.log" } else { "ark-render.log" };
+    let ms = diag::elapsed_ms();
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(exe_dir().join(name)) {
-        let _ = writeln!(f, "{line}");
+        let _ = writeln!(f, "[+{ms:>7}ms] {line}");
     }
 }
 
@@ -219,6 +221,7 @@ static VULKAN: OnceLock<()> = OnceLock::new();
 #[unsafe(no_mangle)]
 pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
     if reason == windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH {
+        diag::install();
         if in_shootergame() {
             mallocfix::install();
         }

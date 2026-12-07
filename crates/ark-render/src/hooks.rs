@@ -144,19 +144,30 @@ pub fn leave(table: usize, slot: usize, t0: u64) {
     }
     if table == 1 && END_FRAME_SLOT.get() == Some(&slot) {
         let prev = LAST_FRAME_NS.swap(t1, Relaxed);
+        let frame_ms = if prev != 0 { (t1 - prev) / 1_000_000 } else { 0 };
         if prev != 0 {
-            FRAME_MS[(((t1 - prev) / 1_000_000) as usize).min(250)].fetch_add(1, Relaxed);
+            FRAME_MS[(frame_ms as usize).min(250)].fetch_add(1, Relaxed);
         }
+        let mut last_ns = [0u64; 3];
         if let Some(Some(e)) = ENGINE_TIMES.get() {
             let spc = unsafe { *(e.seconds_per_cycle as *const f64) };
             let ns = e.cycles.map(|a| (unsafe { *(a as *const u32) } as f64 * spc * 1e9) as u64);
+            last_ns = ns;
             for (acc, v) in THREAD_NS.iter().zip(ns) {
                 acc.fetch_add(v, Relaxed);
             }
             let slowest = (0..3).max_by_key(|&i| ns[i]).unwrap_or(0);
             BOUND_BY[slowest].fetch_add(1, Relaxed);
         }
-        if FRAMES.fetch_add(1, Relaxed) % WRITE_EVERY == WRITE_EVERY - 1 {
+        let n_frames = FRAMES.fetch_add(1, Relaxed) + 1;
+        crate::diag::record_frame(
+            frame_ms,
+            last_ns[0] as f64 / 1e6,
+            last_ns[1] as f64 / 1e6,
+            last_ns[2] as f64 / 1e6,
+            n_frames,
+        );
+        if (n_frames - 1) % WRITE_EVERY == WRITE_EVERY - 1 {
             write_profile();
         }
     }
