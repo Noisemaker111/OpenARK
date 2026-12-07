@@ -116,12 +116,86 @@ pub fn install() {
             _ => crate::log(&format!("headless: could not skip {name}")),
         }
     }
+    // The music player (loading-screen music, movies) runs XAudio2 on its own thread
+    // whatever -nosound says. Under Wine with no sound device that thread allocates until
+    // the process is killed (8 GB in 20 s, 2026-12-07). A headless client plays no sound:
+    // its `Init` says no, so the thread ends at once and the game goes on without it.
+    // Likewise the intro and loading movies (Media Foundation, into a texture on the
+    // render thread): nothing shows them, and under Wine, which has no decoder for them,
+    // the render thread asserts. The streamer's `Init` saying no means "no movie".
+    for name in ["?Init@FThreadedMusicPlayer@@UEAA_NXZ", "?Init@FMediaFoundationMovieStreamer@@UEAA_NAEBV?$TArray@VFString@@V?$TSizedDefaultAllocator@$0CA@@@@@M_N@Z"] {
+        match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
+            Some(f) if writable(f, 3).is_some() => unsafe { f.cast::<[u8; 3]>().write([0x31, 0xc0, 0xc3]) },
+            _ => crate::log(&format!("headless: could not turn off {name}")),
+        }
+    }
+    // `-arkoffpc`: the VPS client (tools/bench/winclient.sh). It runs on the Goldberg
+    // Steam emulator, whose workshop answers make `InstallSubscriptions` (Steam init, in
+    // PreInit) walk items without end and allocate until killed (8 GB in 60 s,
+    // 2026-12-07); its mods are the server's own files, linked in place. And it runs on
+    // the server's copy of the game files, which has no mesh vertex data, so the GPU
+    // buffers for meshes (which the null renderer never reads) are not built: their
+    // `InitRHI` asserts on the missing data (StaticMesh.cpp:205). Its streamed sounds have
+    // no audio data either, and nothing plays them: they are not handed to the audio
+    // streaming manager, whose `Initialize` reads the missing chunks (access violation in
+    // `FStreamingWaveData::Initialize` during the map load, 2026-12-07).
+    if crate::has_switch("-arkoffpc") {
+        for name in [
+            "?InstallSubscriptions@FSteamWorkshop@@QEAAXXZ",
+            "?AddStreamingSoundWave@FAudioStreamingManager@@UEAAXPEAVUSoundWave@@@Z",
+            "?InitRHI@FStaticMeshVertexBuffer@@UEAAXXZ",
+            "?InitRHI@FPositionVertexBuffer@@UEAAXXZ",
+            "?InitRHI@FColorVertexBuffer@@UEAAXXZ",
+            "?InitRHI@FRawStaticIndexBuffer@@UEAAXXZ",
+        ] {
+            match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
+                Some(f) if writable(f, 1).is_some() => unsafe { f.write(0xc3) },
+                _ => crate::log(&format!("headless: could not skip {name}")),
+            }
+        }
+        // Meshes from those files can't be drawn at all: building their GPU resources and
+        // vertex factories reads the missing data (asserts in `InitVertexFactory` and
+        // `FSkeletalMeshVertexBuffer::InitRHI`, 2026-12-07). So the off-PC client draws
+        // nothing: no component enters the scene (`ShouldComponentAddToScene` says no,
+        // as for a hidden one, so skinned meshes make no render object either) and mesh
+        // resources are never built. Collision, animation and gameplay are untouched,
+        // except what the engine skips for meshes it never renders.
+        // The viewport (world and HUD) isn't drawn either: the HUD's textures are missing
+        // too (`UCanvas::K2_DrawTexture` asserts in `AShooterHUD::DrawHUD`).
+        DRAW_NOTHING.store(true, std::sync::atomic::Ordering::Relaxed);
+        match s.rva("?ShouldComponentAddToScene@UPrimitiveComponent@@UEBA_NXZ").map(|r| (base + r as usize) as *mut u8) {
+            Some(f) if writable(f, 3).is_some() => unsafe { f.cast::<[u8; 3]>().write([0x31, 0xc0, 0xc3]) },
+            _ => crate::log("headless: could not turn off UPrimitiveComponent::ShouldComponentAddToScene"),
+        }
+        // Scene captures (map and camera render targets) would render the scene too.
+        for name in [
+            "?InitResources@FStaticMeshLODResources@@QEAAXPEAVUStaticMesh@@@Z",
+            "?InitResources@FSkeletalMeshResource@@QEAAX_N@Z",
+            "?UpdateSceneCaptureContents@FScene@@UEAAXPEAVUSceneCaptureComponent2D@@@Z",
+            "?UpdateSceneCaptureContents@FScene@@UEAAXPEAVUSceneCaptureComponentCube@@@Z",
+        ] {
+            match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
+                Some(f) if writable(f, 1).is_some() => unsafe { f.write(0xc3) },
+                _ => crate::log(&format!("headless: could not skip {name}")),
+            }
+        }
+        // The client loads cooked packages from SeekFreeContent first, and quits (via the
+        // BattlEye launcher) when a core one such as PrimalGameData_BP is missing there.
+        // The server's copy has no SeekFreeContent; with seek-free loading off the client
+        // reads Content like the server does, and a package the server lacks too
+        // (MESHBUNDLE, render meshes) is just not loaded, as on the server.
+        match s.rva("?GAllowSeekFreeLoading@@3_NA") {
+            Some(v) => unsafe { *((base + v as usize) as *mut u8) = 0 },
+            None => crate::log("headless: GAllowSeekFreeLoading missing"),
+        }
+    }
     crate::log("headless: RHIInit now creates the null renderer; GPU untouched");
 }
 
 type Draw = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void);
 type GetWorld = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
 static DRAW: std::sync::OnceLock<(Draw, GetWorld)> = std::sync::OnceLock::new();
+static DRAW_NOTHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// On the null renderer `UShooterGameInstance::StartGameInstance` redraws the viewport
 /// before any world exists, and `UGameViewportClient::Draw` reads the world's scene
@@ -160,7 +234,7 @@ fn guard_worldless_draw(s: &crate::symbols::Symbols, base: usize) {
 
 unsafe extern "system" fn draw_with_world(this: *mut c_void, viewport: *mut c_void, canvas: *mut c_void) {
     let (draw, get_world) = DRAW.get().expect("set before patching");
-    if !unsafe { get_world(this) }.is_null() {
+    if !DRAW_NOTHING.load(std::sync::atomic::Ordering::Relaxed) && !unsafe { get_world(this) }.is_null() {
         unsafe { draw(this, viewport, canvas) };
     }
 }

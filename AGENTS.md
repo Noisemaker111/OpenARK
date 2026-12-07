@@ -26,11 +26,10 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 
 - **Nothing from the game is committed:** no exes, PDBs, shaders, assets or dumps.
   `.gitignore` covers the usual files; check `git status` before committing.
-- **The PC is shared with the owner's gaming.** Before anything heavy (a full build, a
-  GPU test, launching ARK or its server), check for running games. The benchmark runner
-  refuses on its own; follow the same rule by hand. Builds and scans that can run during
-  play go at idle priority on one core (`Start-Process ... -PassThru` then
-  `PriorityClass = 'Idle'`, `cargo build -j 1`). No GPU work while a game runs.
+- **The PC is the owner's gaming machine.** Builds and in-game proofs run on the VPS:
+  `bun tools/vps.ts build dll`, and `bun tools/vps.ts client <script>` for the Windows
+  client under Wine joined to a testmap (docs/benchmark.md, "Off the PC"). Only GPU work
+  and speed numbers need the PC, and never while a game runs (`run.ts` refuses on its own).
 - **Launching ARK or its server is for proof, through `bun tools/bench/run.ts`,** which
   installs the DLL, runs a script, and removes the DLL. Never leave the DLL in the game
   folder. The server run uses its own save folder (`-AltSaveDirectoryName=ArkBench`);

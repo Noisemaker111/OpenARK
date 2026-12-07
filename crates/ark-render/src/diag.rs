@@ -682,6 +682,117 @@ pub fn install() {
             if hooked > 0 {
                 crate::log(&format!("diag: engine failure & exit hooks active ({hooked}/3)"));
             }
+            if crate::bench::is_bench_mode() {
+                if let Some(f) = at("?RequestExit@FWindowsPlatformMisc@@SAX_N@Z") {
+                    for (slot, name) in [(&ERROR_HIST, "?GErrorHist@@3PA_WA"), (&ERROR_DESC, "?GErrorExceptionDescription@@3PA_WA")] {
+                        slot.store(at(name).unwrap_or(0), Relaxed);
+                    }
+                    exit_probe(f);
+                }
+            }
         }
     }
+}
+
+/// Where the game was when it asked to quit. A shipping client logs nothing, so a run
+/// that ends during start-up (`PreInit` failing returns through `FEngineLoop::Exit`)
+/// otherwise leaves no reason. `RequestExit`'s first byte becomes a breakpoint; the
+/// first hit logs the caller, puts the byte back and continues. Bench runs only.
+static EXIT_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static EXIT_BYTE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// The engine's own record of a fatal error or crash (`GErrorHist`: the message and call
+/// stack; `GErrorExceptionDescription`: the exception), empty unless one happened.
+static ERROR_HIST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static ERROR_DESC: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn engine_text(at: usize) -> String {
+    if at == 0 {
+        return String::new();
+    }
+    let p = at as *const u16;
+    let len = (0..4096).take_while(|&i| unsafe { *p.add(i) } != 0).count();
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, len) }).trim().chars().take(600).collect()
+}
+
+fn exit_probe(f: usize) {
+    use windows_sys::Win32::System::Diagnostics::Debug::AddVectoredExceptionHandler;
+    use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
+    let mut old = 0;
+    if unsafe { VirtualProtect(f as *const c_void, 1, PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
+        return;
+    }
+    EXIT_BYTE.store(unsafe { *(f as *const u8) }, Relaxed);
+    EXIT_AT.store(f, Relaxed);
+    if unsafe { AddVectoredExceptionHandler(1, Some(on_exit_breakpoint)) }.is_null() {
+        return;
+    }
+    unsafe { (f as *mut u8).write_volatile(0xcc) };
+}
+
+unsafe extern "system" fn on_exit_breakpoint(info: *mut windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
+    const EXCEPTION_BREAKPOINT: i32 = 0x8000_0003u32 as i32;
+    let at = EXIT_AT.load(Relaxed);
+    let (rec, ctx) = unsafe { (&*(*info).ExceptionRecord, &mut *(*info).ContextRecord) };
+    // 1 is the engine's own fatal error (`FPlatformMisc::RaiseException(1)` after a
+    // fatal log line or failed check).
+    if (rec.ExceptionCode as u32 >= 0xC000_0000 && rec.ExceptionCode as u32 != 0xE06D_7363) || rec.ExceptionCode == 1 {
+        // A crash ends the game through its own handler, which in a shipping build logs
+        // nothing and then asks to quit from WinMain; so the fault itself is reported
+        // here, first chance, where it happens (the first few only: some are handled).
+        static SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if SEEN.fetch_add(1, Relaxed) < 3 {
+            let msg = format!("exception {:#x} in {}", rec.ExceptionCode as u32, stack_of(ctx));
+            event("exception", &msg, "");
+        }
+        return 0;
+    }
+    if at == 0 || rec.ExceptionCode != EXCEPTION_BREAKPOINT || rec.ExceptionAddress as usize != at {
+        return 0; // EXCEPTION_CONTINUE_SEARCH
+    }
+    unsafe { (at as *mut u8).write_volatile(EXIT_BYTE.load(Relaxed)) };
+    ctx.Rip = at as u64;
+    let ret = unsafe { *(ctx.Rsp as *const u64) } as usize;
+    let base = crate::exe_base();
+    let caller = ret.checked_sub(base).map_or_else(|| format!("{ret:#x}"), |r| function_name(r as u32));
+    let force = ctx.Rcx & 0xff != 0;
+    let (hist, desc) = (engine_text(ERROR_HIST.load(Relaxed)), engine_text(ERROR_DESC.load(Relaxed)));
+    let why = if hist.is_empty() && desc.is_empty() { String::new() } else { format!("; engine error: {desc} {hist}") };
+    event("exit_requested", &format!("the game asked to quit (force={force}) from {caller}{why}"), "");
+    -1 // EXCEPTION_CONTINUE_EXECUTION
+}
+
+/// The exe's functions on the stack of `ctx`, innermost first (up to 16), unwound with
+/// the exe's own tables on a copy of the context.
+fn stack_of(ctx: &windows_sys::Win32::System::Diagnostics::Debug::CONTEXT) -> String {
+    use windows_sys::Win32::System::Diagnostics::Debug::{RtlLookupFunctionEntry, RtlVirtualUnwind, UNW_FLAG_NHANDLER};
+    #[repr(C, align(16))]
+    struct Aligned(windows_sys::Win32::System::Diagnostics::Debug::CONTEXT);
+    let mut c = Aligned(unsafe { std::ptr::read(ctx) });
+    let base = crate::exe_base();
+    let mut out = vec![];
+    for _ in 0..64 {
+        let pc = c.0.Rip;
+        if pc == 0 || out.len() == 16 {
+            break;
+        }
+        if let Some(r) = (pc as usize).checked_sub(base).filter(|&r| r < 0x1000_0000) {
+            out.push(function_name(r as u32));
+        } else if out.is_empty() {
+            out.push(format!("{pc:#x}"));
+        }
+        let mut image = 0u64;
+        let f = unsafe { RtlLookupFunctionEntry(pc, &mut image, std::ptr::null_mut()) };
+        let rsp = c.0.Rsp;
+        if f.is_null() {
+            c.0.Rip = unsafe { *(c.0.Rsp as *const u64) };
+            c.0.Rsp += 8;
+        } else {
+            let (mut data, mut frame) = (std::ptr::null_mut(), 0u64);
+            unsafe { RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, pc, f, &mut c.0, &mut data, &mut frame, std::ptr::null_mut()) };
+        }
+        if c.0.Rsp <= rsp {
+            break;
+        }
+    }
+    out.join(" < ")
 }

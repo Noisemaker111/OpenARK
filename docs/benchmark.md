@@ -91,6 +91,44 @@ A fresh single-player save stops at character creation; the client scripts start
 no character yet. The first Vulkan run builds the engine's pipeline cache; compare the
 second.
 
+## Off the PC
+
+The owner games on the PC, so in-game proofs run on the VPS instead, with nothing
+started on the PC but `ssh`:
+
+```
+bun tools/vps.ts build dll                 # the DLL, cross-built on the VPS, copied back to target/vps/
+bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
+```
+
+`build dll` cross-compiles for `x86_64-pc-windows-msvc` with `rust-lld` and the MSVC
+libraries from `xwin splat` in `/srv/ark/xwin`; its build script reads the client PDB
+from `/srv/ark/winclient/game` (`ARK_DIR`). `client` builds the DLL, puts
+`tools/bench/winclient.sh` and the script on the VPS, starts testmap `offpc` (The Island,
+no mods) unless `--testmap` names a running one, and runs `winclient.sh run`: the
+Windows client under Wine (`/srv/ark/winclient/prefix`, Wine's null display and sound
+drivers, so no X server) in a `systemd-run --user` job with 8 GB of RAM and no swap, so
+a runaway client is killed instead of pushing the live maps into swap. One client runs
+at a time. The script is joined to the testmap (`join` and `cmd EnableCheats` are put
+before it), the steps print as they happen, and the results come back to
+`target/bench/<time>-<script>/offpc/`. A run that goes 90 s without an event is a hang.
+
+What makes it work without a second copy of the game:
+- The game files are the server install's (`/srv/ark/server`), which are the client's
+  minus mesh, texture and sound data; `winclient.sh setup` links them into
+  `/srv/ark/winclient/game` and adds the client exe, PDB, config folders and global
+  shader caches, copied once from the PC by `bun tools/vps.ts client-sync` (470 MB).
+- `-arkoffpc` (see `src/headless.rs`) makes the client live with those files: no
+  seek-free loading (`GAllowSeekFreeLoading`; else it quits on the client-only
+  `SeekFreeContent` packages), no static-mesh drawing or mesh GPU buffers, no streamed
+  sounds, no Workshop subscription walk.
+- Steam is the Goldberg emulator (`steam_api64.dll` in the client's folder only), so
+  Jon's Steam login is never used. A testmap only lets that client in when made with
+  `ark testmap up <name> --offpc-client` (`-UseOldAuthenticaionTiming`).
+
+Its timings are Wine's on a shared 12-core VPS, not the PC's: use it to prove behaviour
+(joins, hits, rejoin, staging), and the PC's `run.ts` for speed numbers.
+
 ## Scripts
 
 | Script | What it measures |

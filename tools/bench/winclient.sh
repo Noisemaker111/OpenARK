@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# The Windows ARK client on the VPS (Wine, headless): builds its game folder from the server install plus the client's own exe/PDB, and runs it.
+#
+#   winclient.sh setup     (re)build /srv/ark/winclient/game: the client exe, PDB and small
+#                          config folders from upload/ (copied once from the PC by
+#                          `bun tools/vps.ts client-sync`), everything else linked from the
+#                          server install, which has the same files minus textures/meshes.
+#   winclient.sh env       print the env a run needs (WINEPREFIX, ARK_DIR)
+#   winclient.sh run <script.txt> <testmap> [switches]
+#                          the bench script joined to a testmap (see run() below);
+#                          from the PC: `bun tools/vps.ts client <script> [--testmap <name>]`
+#   winclient.sh start|follow|stop <unit>   the pieces run() uses, for by-hand runs
+#
+# Nothing here writes into /srv/ark/server: Content, Mods and Win64 are real folders of
+# symlinks, so the client's own downloads, logs and saves land in winclient/game only.
+set -euo pipefail
+ROOT=/srv/ark/winclient
+SRV=/srv/ark/server
+GAME=$ROOT/game
+UP=$ROOT/upload
+DLL=/srv/ark/dev-build-dll/target/x86_64-pc-windows-msvc/release/d3d11.dll # bun tools/vps.ts build dll
+# Wine with fsync (wine-staging-tkg, Kron4ek/Wine-Builds, unpacked here): the system's
+# Wine 9 sends every wait on an event through wineserver, and the engine's loader and task
+# threads wait constantly (3,700 server calls a second during a map load, 2026-12-07).
+# With WINEFSYNC=1 those waits are futexes in the kernel.
+if [ -x "$ROOT/wine/bin/wine" ]; then export PATH="$ROOT/wine/bin:$PATH" WINEFSYNC=1; fi
+
+link_children() { # link_children <from> <to>: a real folder <to> holding a symlink per entry of <from>
+  mkdir -p "$2"
+  for e in "$1"/*; do
+    [ -e "$2/$(basename "$e")" ] || ln -s "$e" "$2/$(basename "$e")"
+  done
+}
+
+setup() {
+  [ -f "$UP/ShooterGame.exe" ] && [ -f "$UP/ShooterGame.pdb" ] || { echo "no client exe/PDB in $UP: run 'bun tools/vps.ts client-sync' from the PC" >&2; exit 1; }
+  mkdir -p "$GAME/Engine" "$GAME/ShooterGame/Binaries/Win64" "$GAME/ShooterGame/Saved"
+  # Engine binaries as a tree of symlinks, except Steam: no Steam client runs on the VPS,
+  # so steam_api64.dll is the Goldberg emulator (offline, its own Steam id).
+  [ -d "$GAME/Engine/Binaries" ] || cp -as "$SRV/Engine/Binaries" "$GAME/Engine/Binaries"
+  S=$GAME/Engine/Binaries/ThirdParty/Steamworks/Steamv132/Win64
+  rm -f "$S/steam_api64.dll"
+  cp "$ROOT/goldberg/release/steam_api64.dll" "$S/steam_api64.dll"
+  mkdir -p "$S/steam_settings"
+  echo 346110 > "$S/steam_appid.txt"
+  echo 346110 > "$GAME/ShooterGame/Binaries/Win64/steam_appid.txt"
+  echo arkbench > "$S/steam_settings/force_account_name.txt"
+  # The game is built on Steamworks 1.32: the emulator must hand out those interface
+  # versions, or calls land in the wrong slots (BIsSubscribed came back false and the
+  # game quit). The list is read from the original DLL the server ships.
+  strings -n 8 "$SRV/Engine/Binaries/ThirdParty/Steamworks/Steamv132/Win64/steam_api64.dll" |
+    grep -E '_INTERFACE_VERSION[_0-9]+$|^Steam[A-Za-z]+[0-9]{3}$' | sort -u > "$S/steam_interfaces.txt"
+  for d in Content Config Plugins GlobalShaderCache-PCD3D_SM4.bin GlobalShaderCache-PCD3D_SM5.bin; do ln -sfn "$UP/tree/Engine/$d" "$GAME/Engine/$d"; done
+  ln -sfn "$UP/tree/ShooterGame/Config" "$GAME/ShooterGame/Config"
+  for f in AssetRegistry.bin ShooterGame.uproject; do ln -sfn "$UP/tree/ShooterGame/$f" "$GAME/ShooterGame/$f"; done
+
+  # Content: everything from the server's, but Mods is our own folder so a client mod
+  # download never writes into the live server's Content/Mods.
+  mkdir -p "$GAME/ShooterGame/Content"
+  for e in "$SRV"/ShooterGame/Content/*; do
+    n=$(basename "$e")
+    [ "$n" = Mods ] && continue
+    [ -e "$GAME/ShooterGame/Content/$n" ] || ln -s "$e" "$GAME/ShooterGame/Content/$n"
+  done
+  link_children "$SRV/ShooterGame/Content/Mods" "$GAME/ShooterGame/Content/Mods"
+
+  # Win64: the server's DLLs (the same files the client ships), the client's exe and PDB.
+  W=$GAME/ShooterGame/Binaries/Win64
+  for e in "$SRV"/ShooterGame/Binaries/Win64/*; do
+    n=$(basename "$e")
+    case "$n" in ShooterGameServer.*) continue ;; esac
+    [ -e "$W/$n" ] || ln -s "$e" "$W/$n"
+  done
+  ln -sfn "$UP/ShooterGame.exe" "$W/ShooterGame.exe"
+  ln -sfn "$UP/ShooterGame.pdb" "$W/ShooterGame.pdb"
+  echo "client game folder ready: $GAME"
+}
+
+# start <unit> <args...>: ShooterGame.exe under Wine in a systemd job. RAM is limited with
+# no swap so a runaway client is killed instead of pushing the live maps into swap
+# (2026-12-07: a stuck client put 11 GB in swap before this). Prints the unit name.
+start() {
+  local unit=$1; shift
+  if [ ! -d "$ROOT/prefix" ]; then
+    # No display and no sound card: Wine's null drivers, so no Xvfb runs at all.
+    export WINEPREFIX=$ROOT/prefix WINEDEBUG=-all
+    wineboot -i >/dev/null 2>&1
+    wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f >/dev/null 2>&1
+    wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d '' /f >/dev/null 2>&1
+    wineserver -w
+  fi
+  # One client at a time: every Wine process of the prefix shares one wineserver, and
+  # a finished run shuts it down (which would kill a second client mid-run).
+  local busy
+  busy=$(systemctl --user list-units --state=active,activating,deactivating --no-legend 'winclient-*' | awk '{print $1}')
+  [ -z "$busy" ] || { echo "a client is already running: $busy (winclient.sh stop $busy)" >&2; exit 1; }
+  WINEPREFIX=$ROOT/prefix wineserver -k 2>/dev/null || true
+  systemd-run --user --quiet --unit="$unit" --collect \
+    -p MemoryMax="${WINCLIENT_RAM:-5G}" -p MemorySwapMax=0 -p OOMScoreAdjust=1000 -p Nice=10 -p TimeoutStopSec=10 \
+    --working-directory="$GAME/ShooterGame/Binaries/Win64" \
+    -E WINEPREFIX="$ROOT/prefix" -E PATH -E WINEFSYNC="${WINEFSYNC:-0}" -E WINEDEBUG="${WINEDEBUG:--all}" -E "WINEDLLOVERRIDES=d3d11=n,b" \
+    /bin/sh -c 'wine ShooterGame.exe "$@"; s=$?; wineserver -k; exit $s' sh "$@"
+  echo "$unit"
+}
+
+# follow <unit>: the DLL's events as the game writes them, until the game exits.
+follow() {
+  local pid
+  pid=$(systemctl --user show -p MainPID --value "$1")
+  [ "$pid" != 0 ] || { echo "$1 is not running" >&2; return 1; }
+  tail -n +1 -F --pid="$pid" "$GAME/ShooterGame/Binaries/Win64/ark-render-diag.jsonl" 2>/dev/null
+}
+
+stop() { systemctl --user stop "$1" 2>/dev/null || true; WINEPREFIX=$ROOT/prefix wineserver -k 2>/dev/null || true; }
+
+# run <script.txt> <testmap> [switches...]: the bench script against a running testmap
+# (made with `--offpc-client`), with the DLL from the VPS build. Prints the game's steps
+# as they happen; results land in $ROOT/runs/<time>-<script>/ (path printed last).
+# Exit 1 when the script failed, the game quit early, or the game went silent.
+run() {
+  local script=$1 tm=$2; shift 2
+  local st W=$GAME/ShooterGame/Binaries/Win64
+  st=$(ark testmap status "$tm" --json) || { echo "no testmap $tm (ark testmap up $tm --offpc-client --wait)" >&2; exit 1; }
+  [ "$(jq -r .state <<<"$st")" = online ] || { echo "testmap $tm is $(jq -r .state <<<"$st"), not online" >&2; exit 1; }
+  [ "$(jq -r .offpc_client <<<"$st")" = true ] || { echo "testmap $tm turns the off-PC client away: make it with --offpc-client" >&2; exit 1; }
+  local out=$ROOT/runs/$(date +%Y-%m-%d-%H%M%S)-$(basename "$script" .txt)
+  mkdir -p "$out"
+  # Removed, never written through: Win64 is links to the server's files.
+  rm -f "$W"/ark-render* "$W"/ark-bench* "$W"/ark-session-report* "$W/d3d11.dll"
+  cp "$DLL" "$W/d3d11.dll"
+  { echo "join 127.0.0.1:$(jq -r .game_port <<<"$st")?Password=$(jq -r .server_password <<<"$st")"
+    echo "cmd EnableCheats $(jq -r .admin_password <<<"$st")"
+    cat "$script"; } > "$W/ark-bench.txt"
+  local unit=winclient-$(date +%s)
+  start "$unit" -arkbench -arkoffpc "-arkqport=$(jq -r .query_port <<<"$st")" -nosplash -NoBattlEye -noepic \
+    -arkheadless -unattended -nosound -ResX=320 -ResY=180 -windowed "$@" >/dev/null
+  local t0=$SECONDS verdict="" line kind
+  # The DLL writes a line at least every 5 s while the game lives; 90 s of silence is a hang.
+  while :; do
+    local rc=0
+    IFS= read -r -t 90 line || rc=$?
+    if [ $rc -gt 128 ]; then verdict="no event from the game for 90 s: hung"; break; fi
+    [ $rc -eq 0 ] || break
+    kind=$(jq -r .kind <<<"$line" 2>/dev/null) || continue
+    case "$kind" in
+      alive|hitch|heartbeat|busy) continue ;;
+      failed) verdict=$(jq -r .msg <<<"$line") ;;
+      done) [ -n "$verdict" ] || verdict=ok ;;
+    esac
+    printf '[%5ds] %s: %s\n' $((SECONDS - t0)) "$kind" "$(jq -r .msg <<<"$line" | sed -E 's/(Password=)[^? ]+/\1***/g')"
+  done < <(follow "$unit")
+  stop "$unit"
+  for f in "$W"/ark-render* "$W"/ark-bench-results.txt "$W"/ark-session-report*; do
+    if [ -e "$f" ]; then cp "$f" "$out/"; fi
+  done
+  rm -f "$W/d3d11.dll" "$W/ark-bench.txt"
+  grep -h '^result ' "$out/ark-bench-results.txt" 2>/dev/null || true
+  [ -n "$verdict" ] || verdict="the game exited before the script finished"
+  echo "results: $out"
+  [ "$verdict" = ok ] || { echo "FAILED: $verdict"; exit 1; }
+}
+
+case "${1:-}" in
+  setup) setup ;;
+  env) echo "WINEPREFIX=$ROOT/prefix ARK_DIR=$GAME" ;;
+  start) shift; start "$@" ;;
+  run) shift; run "$@" ;;
+  follow) follow "$2" ;;
+  stop) stop "$2" ;;
+  *) sed -n '2,16p' "$0"; exit 1 ;;
+esac
