@@ -1,94 +1,35 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, BookmarkPlus, ExternalLink, RotateCcw, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, RotateCcw, Search } from "lucide-react";
 import type { CatalogItem, CreatureSpec, LiveApplyReport, SettingsResp } from "../lib/types";
 import { durMin, post, putSettings } from "../lib/api";
 import {
   CREATURES,
+  HEADLINES,
   PRESETS,
+  SECTIONS,
+  SECTION_IDS,
+  type SectionId,
   breedingStats,
   friendlyLabel,
   knockoutStats,
+  sectionOf,
   settingKey,
   solveRaise,
   tamingStats,
+  wildLevelCap,
 } from "../lib/arkData";
 import { type RateUnit, fromLogPos, iniNumber, toLogPos } from "../lib/rates";
 import { track } from "../lib/notify";
 import { ArkIcon } from "../components/ArkIcon";
+import { type PresetCardData, PresetCards, SectionToggles, sectionsLabel } from "../components/PresetCards";
 import { ControlRow, NumberField, SettingRow } from "../components/SettingRow";
 import { Button, Card, Input, Segmented, Select, Slider, Tabs, Empty } from "../components/ui";
 
-type DomainTab = "rates" | "dinos" | "breeding" | "stats" | "world" | "all";
+type DomainTab = SectionId | "all";
 
-const TAB_KEYS: Record<Exclude<DomainTab, "all">, string[]> = {
-  rates: [
-    "XPMultiplier",
-    "HarvestAmountMultiplier",
-    "HarvestHealthMultiplier",
-    "UseOptimizedHarvestingHealth",
-    "ClampResourceHarvestDamage",
-    "TamingSpeedMultiplier",
-    "DinoCharacterFoodDrainMultiplier",
-    "SupplyCrateLootQualityMultiplier",
-    "FishingLootQualityMultiplier",
-    "ItemStackSizeMultiplier",
-    "ResourcesRespawnPeriodMultiplier",
-    "CropGrowthSpeedMultiplier",
-  ],
-  dinos: [
-    "DinoCountMultiplier",
-    "DinoDamageMultiplier",
-    "DinoResistanceMultiplier",
-    "TamedDinoDamageMultiplier",
-    "TamedDinoResistanceMultiplier",
-    "AllowFlyerCarryPvE",
-    "MaxTamedDinos",
-    "EnableCryoSicknessPVE",
-    "OverrideOfficialDifficulty",
-    "DifficultyOffset",
-  ],
-  breeding: [
-    "BabyMatureSpeedMultiplier",
-    "EggHatchSpeedMultiplier",
-    "BabyCuddleIntervalMultiplier",
-    "BabyImprintAmountMultiplier",
-    "MatingIntervalMultiplier",
-    "MatingSpeedMultiplier",
-    "AllowAnyoneBabyImprintCuddle",
-    "BabyFoodConsumptionSpeedMultiplier",
-    "LayEggIntervalMultiplier",
-  ],
-  stats: [
-    "PerLevelStatsMultiplier_Player[7]",
-    "PerLevelStatsMultiplier_Player[0]",
-    "PerLevelStatsMultiplier_Player[1]",
-    "PerLevelStatsMultiplier_Player[8]",
-    "PerLevelStatsMultiplier_Player[9]",
-    "PerLevelStatsMultiplier_Player[10]",
-    "PerLevelStatsMultiplier_DinoTamed[7]",
-    "PerLevelStatsMultiplier_DinoTamed[1]",
-    "PlayerDamageMultiplier",
-    "PlayerResistanceMultiplier",
-    "bAllowUnlimitedRespecs",
-  ],
-  world: [
-    "serverPVE",
-    "AlwaysAllowStructurePickup",
-    "AllowCaveBuildingPvE",
-    "bDisableStructurePlacementCollision",
-    "DayCycleSpeedScale",
-    "DayTimeSpeedScale",
-    "NightTimeSpeedScale",
-    "GlobalSpoilingTimeMultiplier",
-    "DisableStructureDecayPvE",
-    "DisableDinoDecayPvE",
-    "ShowFloatingDamageText",
-    "ShowMapPlayerLocation",
-    "ServerCrosshair",
-    "CrossARKAllowForeignDinoDownloads",
-    "bUseSingleplayerSettings",
-  ],
-};
+const TAB_KEYS = Object.fromEntries(SECTIONS.map((sec) => [sec.id, sec.names])) as Record<SectionId, string[]>;
+const RESETTABLE = new Set(PRESETS.flatMap((p) => Object.keys(p.values)));
+const TPL_NOTE = /^sections: ([a-z,]+)$/;
 
 const SORTED_CREATURES = [...CREATURES].sort((a, b) => a.name.localeCompare(b.name));
 const BREEDABLE = SORTED_CREATURES.filter((c) => c.matureMin > 0);
@@ -111,7 +52,14 @@ interface Props {
 
 export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch = "", onRefreshSettings }: Props) {
   const [scope, setScope] = useState<string>(initialScope);
-  const [tab, setTab] = useState<DomainTab>(initialSearch ? "all" : "rates");
+  const [tab, setTabState] = useState<DomainTab>(initialSearch ? "all" : "harvest");
+  // Cards apply to the section on screen unless other sections are picked.
+  const [applyTo, setApplyTo] = useState<SectionId[]>(initialSearch ? SECTION_IDS : ["harvest"]);
+  const setTab = (t: DomainTab) => {
+    setTabState(t);
+    setApplyTo(t === "all" ? SECTION_IDS : [t]);
+  };
+  const [tplSections, setTplSections] = useState<SectionId[]>(SECTION_IDS);
   const [creatureName, setCreatureName] = useState("Rex");
   const [pending, setPending] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -121,7 +69,6 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
   const [filterMode, setFilterMode] = useState<"all" | "changed" | "restart">("all");
   const [showTplForm, setShowTplForm] = useState(false);
   const [tplName, setTplName] = useState("");
-  const [presetId, setPresetId] = useState(PRESETS[0].id);
 
   const setUnit = (u: RateUnit) => {
     setUnitState(u);
@@ -192,7 +139,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
   const overDiff = numByName("OverrideOfficialDifficulty", 0);
   const diffOff = numByName("DifficultyOffset", 1);
   const effDiff = overDiff > 0 ? overDiff : Math.max(0.2, diffOff * 4);
-  const maxWild = Math.max(30, Math.round(effDiff * 30));
+  const maxWild = wildLevelCap(overDiff, diffOff);
   const maxTek = Math.round(maxWild * 1.2);
   const perfectTame = maxWild + Math.floor(maxWild * 0.5) - (maxWild % 2 === 0 ? 1 : 0);
   const loot = numByName("SupplyCrateLootQualityMultiplier", 1);
@@ -311,38 +258,73 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
       },
     );
     if (r) {
-      setPending({});
+      // Edits in other sections stay unsaved instead of being thrown away.
+      setPending((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !(k in patch))));
       setUndoSnapshot(prev);
     }
     setSaving(false);
   };
 
-  const applyPreset = (values: Record<string, string>, name: string) => {
+  const cards = useMemo<PresetCardData[]>(
+    () => [
+      ...cfg.templates.map((t) => {
+        const m = TPL_NOTE.exec(t.note);
+        const covers = m ? SECTION_IDS.filter((id) => m[1].split(",").includes(id)) : SECTION_IDS;
+        return {
+          id: `tpl:${t.id}`,
+          name: t.name,
+          tag: `Your template · ${covers.length === SECTION_IDS.length ? "every section" : covers.map((id) => SECTIONS.find((s) => s.id === id)!.label).join(", ")}`,
+          values: t.settings,
+          covers,
+          templateId: t.id,
+        };
+      }),
+      ...PRESETS.map((p) => ({ id: p.id, name: p.name, tag: p.tag, sourceLabel: p.sourceLabel, sourceUrl: p.sourceUrl, values: p.values, covers: SECTION_IDS })),
+    ],
+    [cfg.templates],
+  );
+
+  // What a card writes for the picked sections. Presets clear what other presets set and they don't;
+  // a template restores its sections exactly, since it holds every set value in them (panel-only keys never saved).
+  const planFor = (card: PresetCardData): Record<string, string> => {
+    const targets = applyTo.filter((s) => card.covers.includes(s));
     const patch: Record<string, string> = {};
-    for (const k of new Set(PRESETS.flatMap((p) => Object.keys(p.values)))) {
-      if (catalogByKey.has(k) && !(k in values)) patch[k] = "";
-    }
-    for (const [k, v] of Object.entries(values)) if (catalogByKey.has(k)) patch[k] = v;
-    return commitPatch(patch, name);
+    const clear = card.templateId ? catalogByKey.keys() : RESETTABLE.values();
+    for (const k of clear) if (catalogByKey.get(k)?.topic !== "Panel" && catalogByKey.has(k) && targets.includes(sectionOf(k)) && !(k in card.values)) patch[k] = "";
+    for (const [k, v] of Object.entries(card.values)) if (catalogByKey.has(k) && targets.includes(sectionOf(k))) patch[k] = v;
+    return patch;
   };
+
+  const deleteTemplate = (card: PresetCardData) =>
+    track(
+      `Deleting ${card.name}…`,
+      async () => {
+        await post(`/api/templates/${card.templateId}/delete`);
+        await onRefreshSettings();
+        return true;
+      },
+      `Deleted template “${card.name}”`,
+    );
 
   const saveTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = tplName.trim();
-    if (!name) return;
+    if (!name || tplSections.length === 0) return;
     const settings: Record<string, string> = {};
     for (const c of cfg.catalog) {
-      const v = currentValue(settingKey(c));
-      if (v !== "") settings[settingKey(c)] = v;
+      const k = settingKey(c);
+      const v = currentValue(k);
+      if (v !== "" && tplSections.includes(sectionOf(k))) settings[k] = v;
     }
+    const whole = tplSections.length === SECTION_IDS.length;
     const ok = await track(
       "Saving template…",
       async () => {
-        await post("/api/templates", { name, note: "", settings });
+        await post("/api/templates", { name, note: whole ? "" : `sections: ${tplSections.join(",")}`, settings });
         await onRefreshSettings();
         return true;
       },
-      `Saved template “${name}”`,
+      `Saved template “${name}” (${sectionsLabel(tplSections)})`,
     );
     if (ok !== undefined) {
       setTplName("");
@@ -384,9 +366,6 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
     });
   }, [cfg.catalog, searchQ, filterMode, pending, scope]);
 
-  const customTpl = cfg.templates.find((t) => `tpl:${t.id}` === presetId);
-  const preset = PRESETS.find((p) => p.id === presetId);
-
   const creaturePicker = (list: CreatureSpec[], value: string) => (
     <Select value={value} onChange={(e) => setCreatureName(e.target.value)} className="w-44" aria-label="Creature">
       {list.map((c) => (
@@ -399,8 +378,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
 
   let outcome: ReactNode = null;
   let outcomeActions: ReactNode = null;
-  if (tab === "rates") {
-    outcomeActions = creaturePicker(SORTED_CREATURES, creature.name);
+  if (tab === "harvest") {
     outcome = (
       <>
         <Outcome icon="stone_pick" title="Stone pick on a river rock" sub={`${stonePickHits} hits`}>
@@ -420,6 +398,13 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
           <Stat icon="metal_pick">{nodesPick} nodes by hand</Stat>
           <Stat icon="anky">{nodesAnky} by Anky</Stat>
         </Outcome>
+
+      </>
+    );
+  } else if (tab === "taming") {
+    outcomeActions = creaturePicker(SORTED_CREATURES, creature.name);
+    outcome = (
+      <>
         <Outcome icon={creature.icon} title={`Taming a level ${maxWild} ${creature.name}`} sub={`${creature.diet} · ${+taming.toFixed(2)}× taming`}>
           <Stat icon="kibble">
             {tame.kibbleCnt} · {durMin(tame.kibbleMin)}
@@ -430,24 +415,6 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
           <Stat icon="narcotic">
             {tame.kibbleNarc}–{tame.rawNarc}
           </Stat>
-        </Outcome>
-      </>
-    );
-  } else if (tab === "dinos") {
-    outcomeActions = (
-      <>
-        {creaturePicker(SORTED_CREATURES, creature.name)}
-        <Button size="md" onClick={() => void wipeWild()}>
-          Wipe wild dinos
-        </Button>
-      </>
-    );
-    outcome = (
-      <>
-        <Outcome icon={creature.icon} title={`Levels at difficulty ${+effDiff.toFixed(2)}`} sub={`Steps of ${Math.max(1, Math.round(maxWild / 30))} levels`}>
-          <span>Wild {maxWild}</span>
-          <span className="text-muted">Tek {maxTek}</span>
-          <span className="text-muted">Tamed up to {perfectTame}</span>
         </Outcome>
         <Outcome
           icon={creature.icon}
@@ -462,6 +429,22 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
             </span>
           </Stat>
         </Outcome>
+      </>
+    );
+  } else if (tab === "dinos") {
+    outcomeActions = (
+      <Button size="md" onClick={() => void wipeWild()}>
+        Wipe wild dinos
+      </Button>
+    );
+    outcome = (
+      <>
+        <Outcome icon={creature.icon} title={`Levels at difficulty ${+effDiff.toFixed(2)}`} sub={`Steps of ${Math.max(1, Math.round(maxWild / 30))} levels`}>
+          <span>Wild {maxWild}</span>
+          <span className="text-muted">Tek {maxTek}</span>
+          <span className="text-muted">Tamed up to {perfectTame}</span>
+        </Outcome>
+
         <Outcome
           icon="beacon"
           title="Bosses and supply crates"
@@ -513,7 +496,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
 
   return (
     <div className="space-y-4">
-      {/* Scope, preset, display unit */}
+      {/* Scope, display unit, templates */}
       <div className="flex flex-wrap items-center gap-2">
         <Select
           aria-label="Scope"
@@ -533,69 +516,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
               </option>
             ))}
         </Select>
-        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1">
-          <Select aria-label="Preset" value={presetId} onChange={(e) => setPresetId(e.target.value)} className="min-w-0 flex-1 sm:max-w-xs">
-            {cfg.templates.length > 0 && (
-              <optgroup label="Your templates">
-                {cfg.templates.map((t) => (
-                  <option key={t.id} value={`tpl:${t.id}`}>
-                    {t.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <optgroup label="Presets">
-              {PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.tag})
-                </option>
-              ))}
-            </optgroup>
-          </Select>
-          <Button
-            variant="primary"
-            disabled={saving}
-            onClick={() => (customTpl ? applyPreset(customTpl.settings, customTpl.name) : preset && applyPreset(preset.values, preset.name))}
-          >
-            Apply
-          </Button>
-          {customTpl ? (
-            <Button
-              variant="danger"
-              size="icon"
-              className="h-8 w-8"
-              title="Delete template"
-              aria-label="Delete template"
-              onClick={async () => {
-                const ok = await track(
-                  "Deleting template…",
-                  async () => {
-                    await post(`/api/templates/${customTpl.id}/delete`);
-                    await onRefreshSettings();
-                    return true;
-                  },
-                  "Template deleted",
-                );
-                if (ok !== undefined) setPresetId(PRESETS[0].id);
-              }}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          ) : (
-            preset && (
-              <a
-                href={preset.sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`Source: ${preset.sourceLabel}`}
-                className="hidden shrink-0 items-center gap-1 text-xs text-muted hover:text-fg sm:inline-flex"
-              >
-                {preset.sourceLabel}
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            )
-          )}
-        </div>
+        <div className="hidden flex-1 sm:block" />
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <Segmented
             value={unit}
@@ -619,27 +540,50 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
       </div>
 
       {showTplForm && (
-        <form onSubmit={saveTemplate} className="flex items-center gap-2">
-          <Input autoFocus value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Template name, e.g. Our Island duo" />
-          <Button type="submit" variant="primary">
-            Save
-          </Button>
-          <Button variant="ghost" onClick={() => setShowTplForm(false)}>
-            Cancel
-          </Button>
+        <form onSubmit={saveTemplate} className="space-y-2 rounded-lg border border-line bg-surface px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted">Save</span>
+            <SectionToggles value={tplSections} onChange={setTplSections} />
+          </div>
+          <div className="flex items-center gap-2">
+            <Input autoFocus value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Template name, e.g. Our Island duo" />
+            <Button type="submit" variant="primary" disabled={!tplName.trim() || tplSections.length === 0}>
+              Save {tplSections.length === SECTION_IDS.length ? "template" : sectionsLabel(tplSections)}
+            </Button>
+            <Button variant="ghost" onClick={() => setShowTplForm(false)}>
+              Cancel
+            </Button>
+          </div>
         </form>
       )}
+
+      <PresetCards
+        cards={cards}
+        headlines={applyTo.length === SECTION_IDS.length ? HEADLINES.all : applyTo.flatMap((id) => HEADLINES[id]).slice(0, 8)}
+        applyTo={applyTo}
+        onApplyTo={setApplyTo}
+        plan={planFor}
+        current={currentValue}
+        keyOf={(name) => {
+          const it = catalogByName.get(name.toLowerCase());
+          return it ? settingKey(it) : undefined;
+        }}
+        item={(k) => catalogByKey.get(k)}
+        unit={unit}
+        saving={saving}
+        onApply={(card, patch) => {
+          const targets = applyTo.filter((s) => card.covers.includes(s));
+          void commitPatch(patch, targets.length === SECTION_IDS.length ? card.name : `${sectionsLabel(targets)} from ${card.name}`);
+        }}
+        onDelete={(card) => void deleteTemplate(card)}
+      />
 
       <Card className="overflow-hidden">
         <Tabs
           value={tab}
           onChange={setTab}
           tabs={[
-            ["rates", "Rates & harvest"],
-            ["dinos", "Difficulty & dinos"],
-            ["breeding", "Breeding"],
-            ["stats", "Player & dino stats"],
-            ["world", "World & rules"],
+            ...SECTIONS.map((sec) => [sec.id, sec.label] as const),
             ["all", `All settings`],
           ]}
         />
@@ -740,7 +684,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
           </div>
         )}
 
-        {(tab === "rates" || tab === "stats" || tab === "world") && <div className="divide-y divide-line">{rows(TAB_KEYS[tab])}</div>}
+        {(tab === "harvest" || tab === "taming" || tab === "stats" || tab === "world") && <div className="divide-y divide-line">{rows(TAB_KEYS[tab])}</div>}
 
         {tab === "all" && (
           <div>
