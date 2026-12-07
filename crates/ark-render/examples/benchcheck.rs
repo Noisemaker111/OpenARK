@@ -156,6 +156,13 @@ const CLIENT_CPUFIX_NEEDED: &[&str] = &[
     "?GUObjectArray@@3VFUObjectArray@@A",
     "?GetInterfaceAddress@UObjectBaseUtility@@QEAAPEAXPEAVUClass@@@Z",
     "?FindFloor@UCharacterMovementComponent@@MEBAXAEBVFVector@@AEAUFFindFloorResult@@_NPEBUFHitResult@@@Z",
+    // bench.rs `attack` and `use-slot`
+    "?OnStartFire@AShooterPlayerController@@QEAAXXZ",
+    "?OnStopFire@AShooterPlayerController@@QEAAXXZ",
+    "?ToString@FName@@QEBAXAEAVFString@@@Z",
+    "?ServerRequestInventoryUseItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z",
+    "??$OnUseItemSlot@$0A@@AShooterPlayerController@@QEAAXXZ",
+    "??$OnUseItemSlot@$08@AShooterPlayerController@@QEAAXXZ",
 ];
 const CLIENT_CPUFIX_PROLOGUES: &[(&str, &[u8])] = &[
     (

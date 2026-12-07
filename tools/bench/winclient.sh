@@ -187,7 +187,7 @@ run() {
   cp "$DLL" "$W/d3d11.dll"
   { echo "join 127.0.0.1:$(jq -r .game_port <<<"$st")?Password=$(jq -r .server_password <<<"$st")"
     echo "cmd EnableCheats $(jq -r .admin_password <<<"$st")"
-    cat "$script"; } > "$W/ark-bench.txt"
+    sed "s/{admin-password}/$(jq -r .admin_password <<<"$st")/g" "$script"; } > "$W/ark-bench.txt"
   local unit=winclient-$slot-$(date +%s)
   start "$unit" -arkbench -arkoffpc "-arkqport=$(jq -r .query_port <<<"$st")" -nosplash -NoBattlEye -noepic \
     -arkheadless -unattended -nosound -ResX=320 -ResY=180 -windowed -arknosample "$@" >/dev/null

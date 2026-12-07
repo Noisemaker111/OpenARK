@@ -1,0 +1,17 @@
+# Hit registration on a server with arrows: shoot the nearest wild creature 20 times from
+# 6 m and count how many shots the server applied. Same runner line as attack-melee.txt.
+spawn
+cmd EnableCheats {admin-password}
+# God mode set, not toggled: the character (and its god mode) persists between runs.
+cmd cheat SetGodMode true
+cmd cheat SetTimeOfDay 12:00
+# Creatures ignore the player, so the target stands still instead of charging.
+cmd cheat LeaveMeAlone
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.PrimalItem_WeaponBow'" 1 0 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone'" 100 0 0
+equip Bow
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Trike/Trike_Character_BP.Trike_Character_BP'" 800 0 0 30
+wait 3
+# Fire held 1 s: a bow shoots on release, after drawing.
+attack 20 600 1.0 Trike
+quit

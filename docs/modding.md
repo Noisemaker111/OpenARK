@@ -108,7 +108,7 @@ Measured from this Windows PC to the VPS (`dev-box`, 12-core EPYC, 98 ms ping RT
   closes (the ssh session, tool run or agent session that started it ends; a killed hold
   stops it too, through systemd `BindsTo`). From an agent session, keep
   `ssh ark /srv/ark/bin/ark testmap hold <name> ...` running in the background for as long
-  as you test. `vps.ts client` and `vps.ts stage` hold theirs. Plain `up` lives until `down`.
+  as you test. `vps.ts client` and `vps.ts stage` hold theirs. Plain `up` lives until `down`. The VPS firewall opens `7821-7860/udp` (game) and `27042-27061/udp` (query) for them, so a client on the PC can join one (`tools/bench/run.ts --connect <host>:<game port> --query-port <query port>`).
 
 ### From the PC (`tools/vps.ts`, zero PowerShell/SSH quoting layers)
 

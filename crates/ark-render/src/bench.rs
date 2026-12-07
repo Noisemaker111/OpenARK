@@ -70,6 +70,17 @@ type GetViewportClient = unsafe extern "system" fn(*mut c_void) -> *mut c_void;
 type GetUISceneFromClass = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> *mut c_void;
 type RemoveFromViewport = unsafe extern "system" fn(*mut c_void);
 type ClickedButtonFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
+type UseInventoryItem = unsafe extern "system" fn(*mut c_void, *mut c_void, u64);
+type FNameToString = unsafe extern "system" fn(*const c_void, *mut FString);
+/// A player controller's input handler that takes no arguments.
+type PlayerInput = unsafe extern "system" fn(*mut c_void);
+pub const SYM_START_FIRE: &str = "?OnStartFire@AShooterPlayerController@@QEAAXXZ";
+pub const SYM_STOP_FIRE: &str = "?OnStopFire@AShooterPlayerController@@QEAAXXZ";
+/// `OnUseItemSlot<N>`: MSVC spells template value 0 as `$0A@` and N>0 as `$0<N-1>@`.
+fn sym_use_slot(i: u8) -> String {
+    let n = if i == 0 { "A".to_string() } else { (i - 1).to_string() };
+    format!("??$OnUseItemSlot@$0{n}@@AShooterPlayerController@@QEAAXXZ")
+}
 
 /// Room for `FPrimalPlayerCharacterConfigStructReplicated` (184 bytes in the client
 /// PDB): the name set at the offset the PDB gives, the rest (colors, bone sliders,
@@ -117,6 +128,17 @@ struct Engine {
     ui_main_menu_class: Option<StaticClass>,
     ui_main_menu_clicked: Option<ClickedButtonFn>,
     ui_list_sessions_class: Option<StaticClass>,
+    /// `AShooterPlayerController::OnStartFire` / `OnStopFire`: the fire button's press
+    /// and release, as the input binding calls them (client).
+    start_fire: Option<PlayerInput>,
+    stop_fire: Option<PlayerInput>,
+    /// `AShooterPlayerController::OnUseItemSlot<0..9>`: hotbar keys 1..0 (client).
+    use_slot: [Option<PlayerInput>; 10],
+    /// `FName::ToString(FString&)`, for naming what the `attack` step hits and holds.
+    fname_to_string: Option<FNameToString>,
+    /// `AShooterPlayerController::ServerRequestInventoryUseItem(inventory, FItemNetID)`:
+    /// the RPC stub double-clicking an inventory item sends (the 8-byte id goes by value).
+    use_item: Option<UseInventoryItem>,
 }
 
 /// Field offsets, read from the PDB of the exe we are in: the client, the server in the
@@ -355,6 +377,322 @@ struct Run {
     /// The last progress (a step done or a change in `shown`) and the engine tick then.
     progress: (Instant, u64),
     ticks: u64,
+    /// The `attack` step in progress.
+    attack: Option<Attack>,
+}
+
+/// One `attack` step: each round stands next to the target, faces it, presses and
+/// releases fire, then reads the target's health as the server replicated it.
+struct Attack {
+    target: usize,
+    round: u32,
+    phase: AttackPhase,
+    at: Instant,
+    before: f32,
+    applied: u32,
+    damage: f32,
+    rounds_on_dead: u32,
+    misplaced: u32,
+    /// Distance to the target's capsule and where the target stood when fire was pressed:
+    /// a miss with the target close and still is the server's, one after it moved is aim.
+    press_gap: f32,
+    press_at: [f32; 3],
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum AttackPhase {
+    Place,
+    Press,
+    Release,
+    Read,
+}
+
+/// Teams below this are wild creatures (ARK's own split: tribes and players are above).
+const WILD_TEAM_MAX: i32 = 50_000;
+
+/// A creature's location, capsule radius and half height (scaled), team, and health as
+/// replicated to this client.
+struct Creature {
+    at: [f32; 3],
+    radius: f32,
+    half_height: f32,
+    team: i32,
+    health: f32,
+}
+
+fn creature(actor: *const u8) -> Option<Creature> {
+    use crate::game::field::*;
+    if actor.is_null() {
+        return None;
+    }
+    let rd = |p: *const u8, off: usize| unsafe { *(p.add(off) as *const *const u8) };
+    let root = rd(actor, AActor_RootComponent);
+    let capsule = rd(actor, ACharacter_CapsuleComponent);
+    let status = rd(actor, APrimalCharacter_MyCharacterStatusComponent);
+    if root.is_null() || capsule.is_null() {
+        return None;
+    }
+    let scale = unsafe { *(capsule.add(USceneComponent_RelativeScale3D) as *const [f32; 3]) };
+    // The status component's copy reaches every client; the character's own field is the
+    // fallback for a creature whose component hasn't replicated yet.
+    let replicated = if status.is_null() { 0.0 } else { unsafe { *(status.add(UPrimalCharacterStatusComponent_ReplicatedCurrentStatusValues) as *const f32) } };
+    let health = if replicated > 0.0 { replicated } else { unsafe { *(actor.add(APrimalCharacter_ReplicatedCurrentHealth) as *const f32) } };
+    Some(Creature {
+        at: unsafe { *(root.add(USceneComponent_RelativeLocation) as *const [f32; 3]) },
+        radius: unsafe { *(capsule.add(UCapsuleComponent_CapsuleRadius) as *const f32) } * scale[0].abs().max(0.01),
+        half_height: unsafe { *(capsule.add(UCapsuleComponent_CapsuleHalfHeight) as *const f32) } * scale[2].abs().max(0.01),
+        team: unsafe { *(actor.add(AActor_TargetingTeam) as *const i32) },
+        health,
+    })
+}
+
+/// Every creature in the world, as actor addresses (freed copy of the engine's list).
+fn creatures(e: &Engine) -> Vec<usize> {
+    let (Some(get_all), Some(class)) = (e.get_all, e.dino_class) else { return vec![] };
+    let world = unsafe { *(e.world as *const *mut c_void) };
+    if world.is_null() {
+        return vec![];
+    }
+    let mut arr = TArray { data: std::ptr::null_mut(), num: 0, max: 0 };
+    unsafe { get_all(world, class(), &mut arr) };
+    let out = (0..arr.num.max(0) as usize).map(|i| unsafe { *arr.data.add(i) } as usize).filter(|&a| a != 0).collect();
+    if !arr.data.is_null() {
+        unsafe { (e.free)(arr.data as *mut c_void) };
+    }
+    out
+}
+
+/// An object's name (`UObjectBase::Name` at +0x18, the same in every UE4 build).
+fn object_name(e: &Engine, obj: *const u8) -> String {
+    let Some(f) = e.fname_to_string else { return String::new() };
+    if obj.is_null() {
+        return "none".into();
+    }
+    let mut out = FString { data: std::ptr::null_mut(), num: 0, max: 0 };
+    unsafe { f(obj.add(0x18) as *const c_void, &mut out) };
+    let name = read_fstring(&out);
+    if !out.data.is_null() {
+        unsafe { (e.free)(out.data as *mut c_void) };
+    }
+    name
+}
+
+/// The player's weapon in hand and the ammo loaded in it.
+fn held_weapon(e: &Engine, pc: *mut c_void) -> (String, i32) {
+    use crate::game::field::*;
+    let Some(f) = fields() else { return (String::new(), 0) };
+    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    if pawn.is_null() {
+        return ("none".into(), 0);
+    }
+    let w = unsafe { *(pawn.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
+    let clip = if w.is_null() { 0 } else { unsafe { *(w.add(AShooterWeapon_CurrentAmmoInClip) as *const i32) } };
+    (object_name(e, w), clip)
+}
+
+/// Uses the newest item in the player's inventory whose name holds `name` (the one a
+/// script just gave, not an old broken one); false when there is none yet.
+fn use_inventory_item(e: &Engine, pc: *mut c_void, name: &str) -> bool {
+    use crate::game::field::*;
+    let (Some(f), Some(use_item)) = (fields(), e.use_item) else { return false };
+    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    if pawn.is_null() {
+        return false;
+    }
+    let inv = unsafe { *(pawn.add(APrimalCharacter_MyInventoryComponent) as *const *mut u8) };
+    if inv.is_null() {
+        return false;
+    }
+    let items = unsafe { &*(inv.add(UPrimalInventoryComponent_InventoryItems) as *const TArray) };
+    let want = name.to_ascii_lowercase();
+    for i in (0..items.num.max(0) as usize).rev() {
+        let item = unsafe { *items.data.add(i) } as *const u8;
+        let item_name = object_name(e, item);
+        if item_name.to_ascii_lowercase().contains(&want) {
+            // Order is the array's; the newest is not always last, so log which one.
+            let id = unsafe { *(item.add(UPrimalItem_ItemID) as *const u64) };
+            say(&format!("equip: using {item_name}"));
+            unsafe { use_item(pc, inv as *mut c_void, id) };
+            return true;
+        }
+    }
+    false
+}
+
+/// Uses the item behind the weapon in hand again, which puts it away (fists come out).
+fn put_away_weapon(e: &Engine, pc: *mut c_void) {
+    use crate::game::field::*;
+    let (Some(f), Some(use_item)) = (fields(), e.use_item) else { return };
+    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    if pawn.is_null() {
+        return;
+    }
+    let w = unsafe { *(pawn.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
+    let inv = unsafe { *(pawn.add(APrimalCharacter_MyInventoryComponent) as *const *mut c_void) };
+    let item = if w.is_null() { std::ptr::null() } else { unsafe { *(w.add(AShooterWeapon_AssociatedPrimalItem) as *const *const u8) } };
+    if item.is_null() || inv.is_null() {
+        return;
+    }
+    say(&format!("equip: putting away {}", object_name(e, w)));
+    unsafe { use_item(pc, inv, *(item.add(UPrimalItem_ItemID) as *const u64)) };
+}
+
+fn player_location(pc: *mut c_void) -> Option<[f32; 3]> {
+    let f = fields()?;
+    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    if pawn.is_null() {
+        return None;
+    }
+    let root = unsafe { *(pawn.add(f.root_component) as *const *const u8) };
+    (!root.is_null()).then(|| unsafe { *(root.add(f.relative_location) as *const [f32; 3]) })
+}
+
+/// Pitch and yaw (degrees) from `from` to `to`.
+fn look_at(from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
+    let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+    let flat = (dx * dx + dy * dy).sqrt();
+    [dz.atan2(flat).to_degrees(), dy.atan2(dx).to_degrees(), 0.0]
+}
+
+/// One tick of an `attack` step; true when every round is done.
+fn attack_tick(e: &Engine, r: &mut Run, pc: *mut c_void, count: u32, range_cm: f32, hold_s: f32, only: &str) -> bool {
+    let (Some(start), Some(stop)) = (e.start_fire, e.stop_fire) else {
+        say("attack: OnStartFire/OnStopFire not in the PDB");
+        return true;
+    };
+    let Some(me) = player_location(pc) else { return false };
+    let a = r.attack.get_or_insert_with(|| Attack {
+        target: 0,
+        round: 0,
+        phase: AttackPhase::Place,
+        at: Instant::now(),
+        before: 0.0,
+        applied: 0,
+        damage: 0.0,
+        rounds_on_dead: 0,
+        misplaced: 0,
+        press_gap: 0.0,
+        press_at: [0.0; 3],
+    });
+    let all = creatures(e);
+    // A target that died or left relevancy is replaced by the nearest living wild creature.
+    let alive = |t: usize| all.contains(&t) && creature(t as *const u8).is_some_and(|c| c.health > 0.0);
+    if a.target == 0 || !alive(a.target) {
+        let d2 = |p: [f32; 3]| (0..3).map(|i| (p[i] - me[i]) * (p[i] - me[i])).sum::<f32>();
+        let next = all
+            .iter()
+            .filter(|&&t| only.is_empty() || object_name(e, t as *const u8).to_ascii_lowercase().contains(&only.to_ascii_lowercase()))
+            .filter_map(|&t| creature(t as *const u8).filter(|c| c.team < WILD_TEAM_MAX && c.health > 0.0).map(|c| (t, d2(c.at))))
+            .min_by(|x, y| x.1.total_cmp(&y.1));
+        let Some((t, d)) = next else { return false };
+        if a.target != 0 {
+            say(&format!("attack: target gone after round {}; next nearest wild creature {:.0} m away", a.round, d.sqrt() / 100.0));
+        }
+        a.target = t;
+        a.phase = AttackPhase::Place;
+    }
+    let Some(c) = creature(a.target as *const u8) else { return false };
+    let face = |pc: *mut c_void, me: [f32; 3]| {
+        let rot = look_at([me[0], me[1], me[2] + 60.0], c.at);
+        let f: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
+        unsafe { f(pc, &rot) };
+    };
+    let since = a.at.elapsed().as_secs_f64();
+    match a.phase {
+        AttackPhase::Place => {
+            let (dx, dy) = (me[0] - c.at[0], me[1] - c.at[1]);
+            let flat = (dx * dx + dy * dy).sqrt().max(1.0);
+            let dist = c.radius + 45.0 + range_cm;
+            let spot = [c.at[0] + dx / flat * dist, c.at[1] + dy / flat * dist, c.at[2] - c.half_height + 100.0];
+            let _ = console(e, pc, &format!("cheat SetPlayerPos {:.0} {:.0} {:.0}", spot[0], spot[1], spot[2]));
+            a.phase = AttackPhase::Press;
+            a.at = Instant::now();
+        }
+        AttackPhase::Press => {
+            // Swing only once the teleport has landed next to the target; a target that
+            // moved off meanwhile gets the player placed again. The gap is from the player's
+            // centre (45 cm of it the player's own body); a punch reaches about 1.1 m of it.
+            let gap = ((me[0] - c.at[0]).powi(2) + (me[1] - c.at[1]).powi(2)).sqrt() - c.radius;
+            if gap > 45.0 + range_cm + 30.0 {
+                if since >= 1.5 {
+                    a.misplaced += 1;
+                    if a.misplaced >= 10 {
+                        r.attack = None;
+                        fail(e, r, &format!("attack: still {gap:.0} cm from the target after 10 teleports (are cheats on?)"));
+                        return false;
+                    }
+                    a.phase = AttackPhase::Place;
+                }
+                r.progress = (Instant::now(), r.ticks);
+                return false;
+            }
+            a.misplaced = 0;
+            face(pc, me);
+            a.before = c.health;
+            a.press_gap = gap;
+            a.press_at = c.at;
+            unsafe { start(pc) };
+            a.phase = AttackPhase::Release;
+            a.at = Instant::now();
+        }
+        AttackPhase::Release if since >= hold_s as f64 => {
+            face(pc, me);
+            unsafe { stop(pc) };
+            a.phase = AttackPhase::Read;
+            a.at = Instant::now();
+        }
+        AttackPhase::Read if since >= 1.6 => {
+            let after = c.health;
+            let hit = after < a.before - 0.01;
+            a.round += 1;
+            if hit {
+                a.applied += 1;
+                a.damage += a.before - after;
+            }
+            if after <= 0.0 {
+                a.rounds_on_dead += 1;
+            }
+            let moved = ((c.at[0] - a.press_at[0]).powi(2) + (c.at[1] - a.press_at[1]).powi(2)).sqrt();
+            let (weapon, clip) = held_weapon(e, pc);
+            let target = object_name(e, a.target as *const u8);
+            crate::diag::event(
+                "attack_round",
+                &format!(
+                    "round {}: {target} health {:.1} -> {:.1}{} ({weapon}, {clip} loaded; {:.0} cm away at the press, moved {moved:.0} cm by the read)",
+                    a.round,
+                    a.before,
+                    after,
+                    if hit { "" } else { " (not applied)" },
+                    a.press_gap
+                ),
+                &format!(
+                    "\"round\":{},\"before\":{:.2},\"after\":{:.2},\"applied\":{hit},\"press_gap_cm\":{:.0},\"moved_cm\":{moved:.0},\"team\":{}",
+                    a.round, a.before, after, a.press_gap, c.team
+                ),
+            );
+            if a.round >= count {
+                let (applied, damage) = (a.applied, a.damage);
+                say(&format!("attack: {applied} of {count} attacks applied by the server, {damage:.1} damage in all"));
+                crate::diag::event(
+                    "attack_result",
+                    &format!("{applied}/{count} applied"),
+                    &format!("\"attempts\":{count},\"applied\":{applied},\"damage\":{damage:.2}"),
+                );
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
+                    let _ = writeln!(f, "result name=attack attempts={count} applied={applied} damage={damage:.2}\n");
+                }
+                r.attack = None;
+                return true;
+            }
+            a.phase = AttackPhase::Place;
+            a.at = Instant::now();
+        }
+        _ => {}
+    }
+    // Every round is progress; a stall here is a broken step, not a slow fight.
+    r.progress = (Instant::now(), r.ticks);
+    false
 }
 
 /// What the game is showing, in the terms a step waits on.
@@ -751,6 +1089,12 @@ pub fn install() {
                 ui_main_menu_class: at(SYM_UI_MAIN_MENU_CLASS).map(|a| std::mem::transmute::<usize, StaticClass>(a)),
                 ui_main_menu_clicked: at(SYM_UI_MAIN_MENU_CLICKED).map(|a| std::mem::transmute::<usize, ClickedButtonFn>(a)),
                 ui_list_sessions_class: at(SYM_UI_LIST_SESSIONS_CLASS).map(|a| std::mem::transmute::<usize, StaticClass>(a)),
+                start_fire: at(SYM_START_FIRE).map(|a| std::mem::transmute::<usize, PlayerInput>(a)),
+                stop_fire: at(SYM_STOP_FIRE).map(|a| std::mem::transmute::<usize, PlayerInput>(a)),
+                use_item: at("?ServerRequestInventoryUseItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z")
+                    .map(|a| std::mem::transmute::<usize, UseInventoryItem>(a)),
+                fname_to_string: at("?ToString@FName@@QEBAXAEAVFString@@@Z").map(|a| std::mem::transmute::<usize, FNameToString>(a)),
+                use_slot: std::array::from_fn(|i| at(&sym_use_slot(i as u8)).map(|a| std::mem::transmute::<usize, PlayerInput>(a))),
             })
             .ok();
     }
@@ -792,6 +1136,7 @@ pub fn install() {
             shown: None,
             progress: (Instant::now(), 0),
             ticks: 0,
+            attack: None,
         });
     }
 }
@@ -1635,6 +1980,11 @@ fn fail(e: &Engine, r: &mut Run, why: &str) {
         let _ = writeln!(f, "failed {safe}");
     }
     r.next = r.steps.len();
+    // Leave a joined server first, as `quit` does, or the next run's join is refused
+    // until the server times this one out.
+    if let (Exe::Client, Some(pc)) = (e.exe, controller(e)) {
+        let _ = console(e, pc, "disconnect");
+    }
     unsafe { (e.exit)(false) };
 }
 
@@ -2060,6 +2410,45 @@ fn step(e: &Engine, r: &mut Run) {
                     }
                     (Some(_), None) => true,
                     (None, _) => false,
+                },
+                Step::UseSlot(i) => match (pc, e.use_slot[*i as usize]) {
+                    (Some(pc), Some(f)) => {
+                        unsafe { f(pc) };
+                        say(&format!("used hotbar slot {i}"));
+                        true
+                    }
+                    (Some(_), None) => {
+                        fail(e, r, &format!("use-slot: OnUseItemSlot<{i}> not in the PDB"));
+                        return;
+                    }
+                    (None, _) => false,
+                },
+                Step::Equip(name) => match pc {
+                    Some(pc) if pawn(pc) => {
+                        let (held, _) = held_weapon(e, pc);
+                        let want = name.to_ascii_lowercase();
+                        if held.to_ascii_lowercase().contains(&want) {
+                            say(&format!("equip: holding {held}"));
+                            true
+                        } else {
+                            // Again every 6 s: the item may not have reached this client yet,
+                            // and equipping plays an animation first.
+                            if r.spawn_pressed.is_none_or(|t| t.elapsed().as_secs() >= 6) {
+                                if want == "fists" {
+                                    put_away_weapon(e, pc);
+                                } else {
+                                    use_inventory_item(e, pc, name);
+                                }
+                                r.spawn_pressed = Some(Instant::now());
+                            }
+                            false
+                        }
+                    }
+                    _ => false,
+                },
+                Step::Attack { count, range_cm, hold_s, target } => match pc {
+                    Some(pc) if pawn(pc) => attack_tick(e, r, pc, *count, *range_cm, *hold_s, target),
+                    _ => false,
                 },
                 Step::Viewers(n) => {
                     if e.tick_stasis.is_none() {
