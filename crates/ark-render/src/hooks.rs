@@ -62,6 +62,33 @@ pub fn now_ns() -> u64 {
     START.get_or_init(Instant::now).elapsed().as_nanos() as u64
 }
 
+/// Fast atomic snapshot of key per-frame RHI counters: `(draws, resolves, queries, mergeable)`.
+pub fn quick_rhi_counts() -> (u64, u64, u64, u64) {
+    static SLOTS: OnceLock<(Vec<usize>, Option<usize>, Option<usize>)> = OnceLock::new();
+    let (draw_slots, resolve_slot, query_slot) = SLOTS.get_or_init(|| {
+        let mut draws = Vec::new();
+        let mut res = None;
+        let mut qry = None;
+        for (i, s) in rhi::command_context::TABLE.iter().enumerate() {
+            if s.name.starts_with("RHIDraw") {
+                draws.push(i);
+            } else if s.name == "RHICopyToResolveTarget" {
+                res = Some(i);
+            }
+        }
+        for (i, s) in rhi::dynamic_rhi::TABLE.iter().enumerate() {
+            if s.name == "RHIGetRenderQueryResult" {
+                qry = Some(i);
+            }
+        }
+        (draws, res, qry)
+    });
+    let draws: u64 = draw_slots.iter().map(|&s| STATS.calls[1][s].load(Relaxed)).sum();
+    let resolves = resolve_slot.map_or(0, |s| STATS.calls[1][s].load(Relaxed));
+    let queries = query_slot.map_or(0, |s| STATS.calls[0][s].load(Relaxed));
+    (draws, resolves, queries, MERGEABLE.load(Relaxed))
+}
+
 /// Records timing for an RHI call overridden outside the generated wrappers (e.g. Vulkan
 /// shader-bind remapping and auto-instanced draws) so `draws` and `rhi_ms` stay apples-to-apples.
 #[inline]

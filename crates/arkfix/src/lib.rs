@@ -1392,9 +1392,132 @@ unsafe fn exec_fast_slice(batch: &[*mut TickFunction], frame: u64, delta: f32, t
 
 /// Replaces FTickTaskManager::StartFrame's two `TSet<FTickFunction*>` deep copies
 /// (FastPathTickFunctions +0x58 and FastPathTickAfterFunctions +0xa8, 240 malloc+copy+free/s)
+// ---------------------------------------------------------------------------
+// Server tick-phase diagnostics (writes `<map>/server-diag.jsonl` every 30 s
+// and immediately on >100 ms server tick hitches).
+// ---------------------------------------------------------------------------
+struct ServerTickDiag {
+    boot: std::time::Instant,
+    window_start: std::time::Instant,
+    tick_start: Option<std::time::Instant>,
+    tick_us: Vec<u32>,
+    phase_ns: [u64; 5], // 0=PrePhysics, 1=DuringPhysics, 2=PostPhysics, 3=PostUpdateWork, 4=Other
+    cur_phase_ns: [u64; 5],
+    hitches: u64,
+    diag_path: Option<std::path::PathBuf>,
+    path_init: bool,
+}
+
+impl ServerTickDiag {
+    fn new() -> Self {
+        let now = std::time::Instant::now();
+        Self {
+            boot: now,
+            window_start: now,
+            tick_start: None,
+            tick_us: Vec::with_capacity(512),
+            phase_ns: [0; 5],
+            cur_phase_ns: [0; 5],
+            hitches: 0,
+            diag_path: None,
+            path_init: false,
+        }
+    }
+
+    fn path(&mut self) -> Option<&std::path::Path> {
+        if !self.path_init {
+            self.path_init = true;
+            self.diag_path = std::env::var("ARKFIX_LIVE_SETTINGS")
+                .ok()
+                .and_then(|p| std::path::Path::new(&p).parent().map(|d| d.join("server-diag.jsonl")));
+        }
+        self.diag_path.as_deref()
+    }
+
+    fn append_line(&mut self, line: &str) {
+        use std::io::Write;
+        if let Some(p) = self.path() {
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+                let _ = f.write_all(line.as_bytes());
+            }
+        }
+    }
+
+    fn on_start(&mut self) {
+        self.tick_start = Some(std::time::Instant::now());
+        self.cur_phase_ns = [0; 5];
+    }
+
+    fn on_group(&mut self, group: i32, dt_ns: u64) {
+        let idx = match group {
+            0 => 0, // TG_PrePhysics (AI, movement, timers)
+            2 => 1, // TG_DuringPhysics (PhysX, stasis)
+            4 => 2, // TG_PostPhysics
+            5 => 3, // TG_PostUpdateWork
+            _ => 4,
+        };
+        self.cur_phase_ns[idx] += dt_ns;
+        self.phase_ns[idx] += dt_ns;
+    }
+
+    fn on_end(&mut self) {
+        let Some(t0) = self.tick_start.take() else { return };
+        let dt_ns = t0.elapsed().as_nanos() as u64;
+        let dt_us = (dt_ns / 1_000).min(u32::MAX as u64) as u32;
+        self.tick_us.push(dt_us);
+        const PHASE_NAMES: [&str; 5] = ["PrePhysics", "DuringPhysics", "PostPhysics", "PostUpdateWork", "Other"];
+        if dt_ns >= 100_000_000 && self.boot.elapsed().as_secs() >= 20 {
+            self.hitches += 1;
+            let hottest = (0..5).max_by_key(|&i| self.cur_phase_ns[i]).unwrap_or(0);
+            let line = format!(
+                "{{\"t_s\":{},\"kind\":\"hitch\",\"tick_ms\":{:.2},\"hottest_phase\":\"{}\",\"pre_phys_ms\":{:.2},\"during_phys_ms\":{:.2},\"post_phys_ms\":{:.2},\"post_work_ms\":{:.2},\"hitches\":{}}}\n",
+                self.boot.elapsed().as_secs(),
+                dt_ns as f64 / 1e6,
+                PHASE_NAMES[hottest],
+                self.cur_phase_ns[0] as f64 / 1e6,
+                self.cur_phase_ns[1] as f64 / 1e6,
+                self.cur_phase_ns[2] as f64 / 1e6,
+                self.cur_phase_ns[3] as f64 / 1e6,
+                self.hitches,
+            );
+            self.append_line(&line);
+        }
+        let elapsed_s = self.window_start.elapsed().as_secs_f64();
+        if elapsed_s >= 30.0 && !self.tick_us.is_empty() {
+            let n = self.tick_us.len();
+            let hz = n as f64 / elapsed_s;
+            let mean_ms = self.tick_us.iter().map(|&u| u as f64).sum::<f64>() / (n as f64 * 1000.0);
+            self.tick_us.sort_unstable();
+            let p95_ms = self.tick_us[((n as f64 * 0.95) as usize).min(n - 1)] as f64 / 1000.0;
+            let max_ms = *self.tick_us.last().unwrap_or(&0) as f64 / 1000.0;
+            let hottest = (0..5).max_by_key(|&i| self.phase_ns[i]).unwrap_or(0);
+            let inv = 1.0 / (n as f64 * 1e6);
+            let line = format!(
+                "{{\"t_s\":{},\"kind\":\"heartbeat\",\"tick_hz\":{hz:.1},\"mean_ms\":{mean_ms:.2},\"p95_ms\":{p95_ms:.2},\"max_ms\":{max_ms:.2},\"hottest_phase\":\"{}\",\"pre_phys_ms\":{:.2},\"during_phys_ms\":{:.2},\"post_phys_ms\":{:.2},\"post_work_ms\":{:.2},\"hitches\":{}}}\n",
+                self.boot.elapsed().as_secs(),
+                PHASE_NAMES[hottest],
+                self.phase_ns[0] as f64 * inv,
+                self.phase_ns[1] as f64 * inv,
+                self.phase_ns[2] as f64 * inv,
+                self.phase_ns[3] as f64 * inv,
+                self.hitches,
+            );
+            self.append_line(&line);
+            self.tick_us.clear();
+            self.phase_ns = [0; 5];
+            self.window_start = std::time::Instant::now();
+        }
+    }
+}
+
+thread_local! {
+    static SERVER_DIAG: RefCell<ServerTickDiag> = RefCell::new(ServerTickDiag::new());
+}
+
 /// with persistent event-driven dense tick lists across all levels (S1) and skips 138 dead
 /// sublevel `AWorldSettings` ticks (S3).
 extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) {
+    SERVER_DIAG.with(|d| d.borrow_mut().on_start());
     let original: extern "C" fn(usize, usize, f32, i32) =
         unsafe { std::mem::transmute(START_FRAME_ORIG.load(Ordering::Relaxed)) };
     if !active(BIT_FAST_STARTFRAME) {
@@ -1748,6 +1871,12 @@ extern "C" fn queue_all_ticks(level: usize) {
 }
 
 extern "C" fn run_tick_group(mgr: usize, group: i32, block: u8) {
+    let tg_t0 = std::time::Instant::now();
+    run_tick_group_inner(mgr, group, block);
+    SERVER_DIAG.with(|d| d.borrow_mut().on_group(group, tg_t0.elapsed().as_nanos() as u64));
+}
+
+fn run_tick_group_inner(mgr: usize, group: i32, block: u8) {
     let original: extern "C" fn(usize, i32, u8) = unsafe { std::mem::transmute(RUN_TICK_GROUP_ORIG.load(Ordering::Relaxed)) };
     if (0..9).contains(&group) {
         let g = group as usize;
@@ -1943,6 +2072,7 @@ extern "C" fn end_frame(mgr: usize) {
     if !did_fast {
         original(mgr);
     }
+    SERVER_DIAG.with(|d| d.borrow_mut().on_end());
 }
 
 extern "C" fn remove_tick_function(level: usize, tf: usize) {

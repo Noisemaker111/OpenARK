@@ -6,6 +6,26 @@ import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
 import { Button, Card, CardHeader, Empty, Input, Switch } from "../components/ui";
 
+interface ServerTickSample {
+  kind?: string;
+  tick_hz?: number;
+  mean_ms?: number;
+  p95_ms?: number;
+  max_ms?: number;
+  tick_ms?: number;
+  hottest_phase?: string;
+  pre_phys_ms?: number;
+  during_phys_ms?: number;
+  post_phys_ms?: number;
+  post_work_ms?: number;
+  hitches?: number;
+}
+
+interface DiagResp {
+  host: { loadavg: string; mem_total_mb: number; mem_used_mb: number; swap_used_mb: number; disk_free_gb: number | null };
+  maps: Array<{ map: string; title: string; running: boolean; rcon_ms: number | null; tick?: ServerTickSample | null; journal: string[] }>;
+}
+
 interface Props {
   status: StatusResp;
   cfg: SettingsResp;
@@ -59,18 +79,12 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
   const [lowTick, setLowTick] = useState(cfg.game.low_tick_when_empty);
   const [friendsConsole, setFriendsConsole] = useState(cfg.friends_can_use_console);
   const [confirmUpdate, setConfirmUpdate] = useState(false);
-  const [diag, setDiag] = useState<{
-    host: { loadavg: string; mem_total_mb: number; mem_used_mb: number; swap_used_mb: number; disk_free_gb: number | null };
-    maps: Array<{ map: string; title: string; running: boolean; rcon_ms: number | null; journal: string[] }>;
-  } | null>(null);
+  const [diag, setDiag] = useState<DiagResp | null>(null);
   const [diagMap, setDiagMap] = useState("TheIsland");
 
   const loadDiag = useCallback(async () => {
     try {
-      const r = await api<{
-        host: { loadavg: string; mem_total_mb: number; mem_used_mb: number; swap_used_mb: number; disk_free_gb: number | null };
-        maps: Array<{ map: string; title: string; running: boolean; rcon_ms: number | null; journal: string[] }>;
-      }>("/api/diagnostics");
+      const r = await api<DiagResp>("/api/diagnostics");
       setDiag(r);
     } catch {}
   }, []);
@@ -262,9 +276,31 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
                 </Button>
               ))}
             </div>
-            <pre className="max-h-72 overflow-auto rounded-md border border-line bg-bg p-3 font-mono text-[11px] leading-relaxed text-fg-2 whitespace-pre-wrap break-words">
-              {(diag.maps.find((m) => m.map === diagMap)?.journal || []).join("\n") || "No recent service log lines."}
-            </pre>
+            {(() => {
+              const sel = diag.maps.find((m) => m.map === diagMap);
+              const t = sel?.tick;
+              return (
+                <>
+                  {t && (
+                    <div className="rounded-md border border-line bg-surface-2 px-3 py-2 font-mono text-xs text-fg-2 flex flex-wrap gap-x-4 gap-y-1">
+                      <span>{t.tick_hz != null ? `${t.tick_hz} Hz` : "hitch"}</span>
+                      {t.mean_ms != null && <span>mean {t.mean_ms}ms · p95 {t.p95_ms}ms · max {t.max_ms}ms</span>}
+                      {t.tick_ms != null && <span>hitch {t.tick_ms}ms</span>}
+                      {t.hottest_phase && <span>hottest: {t.hottest_phase}</span>}
+                      {t.pre_phys_ms != null && (
+                        <span className="text-muted">
+                          Pre {t.pre_phys_ms} · Phys {t.during_phys_ms} · Post {t.post_phys_ms} · Work {t.post_work_ms} ms
+                        </span>
+                      )}
+                      {t.hitches != null && <span>hitches: {t.hitches}</span>}
+                    </div>
+                  )}
+                  <pre className="max-h-72 overflow-auto rounded-md border border-line bg-bg p-3 font-mono text-[11px] leading-relaxed text-fg-2 whitespace-pre-wrap break-words">
+                    {(sel?.journal || []).join("\n") || "No recent service log lines."}
+                  </pre>
+                </>
+              );
+            })()}
           </div>
         )}
       </Card>

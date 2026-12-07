@@ -38,6 +38,80 @@ struct LiveSampler {
 static LIVE_SAMPLER: Mutex<Option<LiveSampler>> = Mutex::new(None);
 static LIVE_SAMPLER_INIT: AtomicBool = AtomicBool::new(false);
 
+#[derive(Clone, Default)]
+struct GameContext {
+    map: String,
+    mode: String,
+    loading: bool,
+    in_body: bool,
+}
+
+static GAME_CTX: Mutex<GameContext> = Mutex::new(GameContext {
+    map: String::new(),
+    mode: String::new(),
+    loading: false,
+    in_body: false,
+});
+
+static PREV_RHI: Mutex<(u64, u64, u64, u64, u64)> = Mutex::new((0, 0, 0, 0, 0));
+
+pub fn update_context(map: &str, mode: &str, loading: bool, in_body: bool) {
+    if let Ok(mut g) = GAME_CTX.try_lock() {
+        g.map.clear();
+        g.map.push_str(map);
+        g.mode.clear();
+        g.mode.push_str(mode);
+        g.loading = loading;
+        g.in_body = in_body;
+    }
+}
+
+fn process_ram_mb() -> u64 {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut m: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    m.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut m, m.cb) };
+    (m.WorkingSetSize as u64) / (1024 * 1024)
+}
+
+fn context_and_rhi_json(total_frames: u64, frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64) -> String {
+    let bottleneck = if frame_ms >= 100 && (frame_ms as f64) > gt_ms.max(rt_ms).max(gpu_ms) * 2.0 {
+        "stalled_io_or_wait"
+    } else if gpu_ms >= gt_ms && gpu_ms >= rt_ms {
+        "gpu"
+    } else if gt_ms >= rt_ms {
+        "game_thread"
+    } else {
+        "render_thread"
+    };
+    let (map, mode, loading, in_body) = GAME_CTX
+        .try_lock()
+        .map(|g| (g.map.clone(), g.mode.clone(), g.loading, g.in_body))
+        .unwrap_or_default();
+    let (d, r, q, m) = crate::hooks::quick_rhi_counts();
+    let (dpf, rpf, qpf, mpf) = PREV_RHI
+        .try_lock()
+        .map(|mut prev| {
+            let df = total_frames.saturating_sub(prev.0).max(1);
+            let res = (
+                d.saturating_sub(prev.1) / df,
+                r.saturating_sub(prev.2) / df,
+                q.saturating_sub(prev.3) / df,
+                m.saturating_sub(prev.4) / df,
+            );
+            *prev = (total_frames, d, r, q, m);
+            res
+        })
+        .unwrap_or((0, 0, 0, 0));
+    let ram_mb = process_ram_mb();
+    format!(
+        ",\"bottleneck\":\"{bottleneck}\",\"map\":\"{}\",\"mode\":\"{}\",\"loading\":{loading},\"in_body\":{in_body},\"ram_mb\":{ram_mb},\"draws_pf\":{dpf},\"resolves_pf\":{rpf},\"queries_pf\":{qpf},\"mergeable_pf\":{mpf}",
+        json_escape(&map),
+        json_escape(&mode),
+    )
+}
+
 type StartTypingFn = unsafe extern "system" fn(*mut c_void, *const FString);
 static CONSOLE_START_TYPING: OnceLock<Option<StartTypingFn>> = OnceLock::new();
 static CONSOLE_OFFSETS: OnceLock<Option<(usize, usize)>> = OnceLock::new();
@@ -182,6 +256,59 @@ fn top_k_names(c: &Counts, k: usize) -> Vec<String> {
         .collect()
 }
 
+/// Walks `Counts::calls` from the hottest top-level callers down through their dominant
+/// callees so each entry reads `OuterMenu > MiddleFunc > HotLeaf (48%)`.
+fn top_chains(c: &Counts, k: usize) -> Vec<String> {
+    if c.samples == 0 {
+        return Vec::new();
+    }
+    let mut called = std::collections::HashSet::new();
+    let mut children: std::collections::HashMap<u32, Vec<(u32, u64)>> = Default::default();
+    for (&(caller, callee), &n) in &c.calls {
+        called.insert(callee);
+        children.entry(caller).or_default().push((callee, n));
+    }
+    for v in children.values_mut() {
+        v.sort_by(|a, b| b.1.cmp(&a.1));
+    }
+    // Prefer callers that hold real inclusive time; walk down dominant callees up to 4 deep.
+    let mut roots: Vec<(u32, u64)> = c
+        .inclusive
+        .iter()
+        .filter(|(f, n)| !called.contains(f) && **n * 20 >= c.samples)
+        .map(|(&f, &n)| (f, n))
+        .collect();
+    if roots.is_empty() {
+        roots = c.exclusive.iter().map(|(&f, &n)| (f, n)).collect();
+    }
+    roots.sort_by(|a, b| b.1.cmp(&a.1));
+
+    let mut out = Vec::new();
+    for (root, n) in roots.into_iter().take(k) {
+        let mut path = vec![root];
+        let mut cur = root;
+        for _ in 0..4 {
+            let Some(&(next, cn)) = children
+                .get(&cur)
+                .and_then(|v| v.iter().find(|(id, _)| !path.contains(id)))
+            else {
+                break;
+            };
+            if cn * 3 < n {
+                break;
+            }
+            path.push(next);
+            cur = next;
+        }
+        // Keep the most specific 3 frames in the chain so the line stays crisp and actionable.
+        let start = path.len().saturating_sub(3);
+        let chain: Vec<String> = path[start..].iter().map(|&r| function_name(r)).collect();
+        let pct = (n as f64 * 100.0) / c.samples as f64;
+        out.push(format!("{} ({pct:.0}%)", chain.join(" > ")));
+    }
+    out
+}
+
 fn sample_hotspots_json(include_names: bool) -> (String, String) {
     let Ok(mut g) = LIVE_SAMPLER.try_lock() else {
         return (String::new(), String::new());
@@ -199,6 +326,8 @@ fn sample_hotspots_json(include_names: bool) -> (String, String) {
     let rt_diff = now.get(1).map(|c| c.since(prev.get(1).unwrap_or(&empty))).unwrap_or_default();
     let gt_top = top_k_names(&gt_diff, 5);
     let rt_top = top_k_names(&rt_diff, 5);
+    let gt_chains = top_chains(&gt_diff, 3);
+    let rt_chains = top_chains(&rt_diff, 3);
     if gt_top.is_empty() && rt_top.is_empty() {
         return (String::new(), String::new());
     }
@@ -206,13 +335,19 @@ fn sample_hotspots_json(include_names: bool) -> (String, String) {
         let items: Vec<String> = v.iter().map(|s| format!("\"{}\"", json_escape(s))).collect();
         format!("[{}]", items.join(","))
     };
-    let json = format!(",\"top_gt\":{},\"top_rt\":{}", fmt_arr(&gt_top), fmt_arr(&rt_top));
-    let summary = format!(" | GT top: {} | RT top: {}", gt_top.join(", "), rt_top.join(", "));
+    let json = format!(
+        ",\"top_gt\":{},\"top_rt\":{},\"gt_chains\":{},\"rt_chains\":{}",
+        fmt_arr(&gt_top),
+        fmt_arr(&rt_top),
+        fmt_arr(&gt_chains),
+        fmt_arr(&rt_chains),
+    );
+    let summary = format!(" | GT: {} | RT: {}", gt_chains.join("; "), rt_chains.join("; "));
     (json, summary)
 }
 
 /// Emits a `hitch` event for >100 ms frames (after the first 15 s of boot) and a 10 s heartbeat
-/// including PDB-symbolized top C++ functions whenever GT/RT spikes or a hitch fires.
+/// including context (map/menu/draws/RAM), bottleneck classification, and PDB caller chains.
 pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_frames: u64) {
     let now = elapsed_ms();
     if now > 15_000 && frame_ms >= 100 {
@@ -221,9 +356,10 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
             && LAST_HITCH_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_ok()
         {
             let n = HITCH_COUNT.fetch_add(1, Relaxed) + 1;
+            let ctx = context_and_rhi_json(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
             let (hot_json, hot_txt) = sample_hotspots_json(true);
             let extra = format!(
-                "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{n}{hot_json}"
+                "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{n}{ctx}{hot_json}"
             );
             event(
                 "hitch",
@@ -240,9 +376,10 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
         && LAST_SNAPSHOT_MS.compare_exchange(prev_snap, now, Relaxed, Relaxed).is_ok()
     {
         let hitches = HITCH_COUNT.load(Relaxed);
+        let ctx = context_and_rhi_json(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
         let (hot_json, hot_txt) = sample_hotspots_json(gt_ms >= 5.0 || rt_ms >= 5.0);
         let extra = format!(
-            "\"frames\":{total_frames},\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"hitches\":{hitches}{hot_json}"
+            "\"frames\":{total_frames},\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"hitches\":{hitches}{ctx}{hot_json}"
         );
         event("heartbeat", "10s frame & thread telemetry", &extra);
         if !hot_txt.is_empty() {
