@@ -909,9 +909,13 @@ unsafe extern "system" fn get_session_token_hook(
     }
     // Used once: a later join to another server must not get this server's ticket.
     let target = STEAM_JOIN_TARGET.lock().ok().and_then(|mut g| g.take());
-    let Some((server_steam_id, ipv4_host, game_port)) = target else {
+    let Some((known_id, ipv4_host, game_port)) = target else {
         return ret;
     };
+    // The join may have started on an earlier answer; a lookup that finished since knows
+    // the server's current ID.
+    let game = std::net::SocketAddrV4::new(ipv4_host.into(), game_port);
+    let server_steam_id = crate::modsync::owner_of(game).unwrap_or(known_id);
     let Some(bytes_to_hex) = BYTES_TO_HEX.get() else {
         return ret;
     };
@@ -1189,9 +1193,9 @@ fn accept_ipc_join_line(trimmed: &str, source: &str) {
         &format!("\"qport\":{qport}"),
     );
     IPC_QPORT.store(qport, Relaxed);
-    crate::modsync::clear_cache();
-    // Kick off A2S/OWNINGID resolution immediately off-frame so it finishes in parallel.
-    let _ = crate::modsync::lookup(addr, qport);
+    // A fresh A2S/OWNINGID lookup, off-frame; the join itself doesn't wait for it when
+    // this server answered before (see `poll_ipc_join`).
+    crate::modsync::refresh(addr, qport);
     // A website join replaces a pending launch auto-join; a bench script keeps running so
     // its later steps (wait-pawn) see the join land.
     if !is_bench_mode() {
@@ -1312,7 +1316,16 @@ fn poll_ipc_join(e: &Engine) {
         // Still booting or loading a map; keep PENDING_JOIN until a controller is ready.
         return;
     };
-    let resolved = match crate::modsync::lookup(addr, qport) {
+    let found = match crate::modsync::lookup(addr, qport) {
+        // A server that answered before joins on that answer at once; the ticket reads the
+        // fresh Steam ID when the engine asks for it.
+        crate::modsync::Lookup::Pending => match crate::modsync::last_good(addr, qport) {
+            Some(s) => crate::modsync::Lookup::Ready(s),
+            None => return,
+        },
+        other => other,
+    };
+    let resolved = match found {
         crate::modsync::Lookup::Pending => return,
         crate::modsync::Lookup::Unreachable => {
             if addr.ends_with(":0") || addr.contains(":0?") {
@@ -1342,6 +1355,7 @@ fn poll_ipc_join(e: &Engine) {
     }
     crate::log(&format!("arkjoin: switching to {resolved} (qport {qport})"));
     crate::diag::event("arkjoin_ipc", &format!("open {resolved}"), &format!("\"qport\":{qport}"));
+    crate::browserfix::stop_search_for_join();
     let _ = console(e, pc, &format!("open {resolved}"));
 }
 
@@ -2403,6 +2417,7 @@ fn step(e: &Engine, r: &mut Run) {
                             let shown = resolved.split('?').next().unwrap_or("");
                             say(&format!("joining {shown} (net mode {mode:?})"));
                             crate::diag::event("join", &format!("open {shown}"), "");
+                            crate::browserfix::stop_search_for_join();
                             let out = console(e, menu, &format!("open {resolved}"));
                             say(&format!("open -> {}", if out.is_empty() { "(no output)" } else { &out }));
                             r.join_sent = Some(Instant::now());
