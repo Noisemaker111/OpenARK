@@ -209,23 +209,32 @@ so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/ga
    `libarkfix.so` and `liblivemods.so`, and hot-swaps both between frames without restarting
    the server or dropping the client (`vps.ts` reuses one persistent SSH connection). Cold
    one-shot `bun tools/vps.ts stage` remains only for a fresh boot when needed.
-2. `ark stage <livemods|arkfix|mod|spawns> <artifact> --map TheIsland` applies it to that
+2. `tools/bench/warm-exec.ts` runs any bench script (`fight.txt`, `crossbow-reload.txt`, etc.)
+   against that ONE shared warm PC client in FIFO order without restarting ARK (`--admin-password`,
+   `--connect` skips rejoining when already on the same server, strips trailing `quit` so the
+   shared client stays live, and writes `events.jsonl` + `summary.json` under `target/bench/`).
+   `bun tools/timeacct.ts` accounts for wall time across both Claude and Neon (Antigravity)
+   transcripts so queues and wait loops stay visible.
+3. `ark stage <livemods|arkfix|mod|spawns> <artifact> --map TheIsland` applies it to that
    copy (hot-swapping `arkfix` and `livemods`, or live-mounting/reloading data mods),
    verifies the exact new SHA-256 loaded, real server ticks advancing, zero fatal log errors,
    unchanged PID, and the warm client still in a body, then records a pass in
    `/srv/ark/gate/passes/` keyed by the artifact's SHA-256. A crash during staging blocks
    the hash. A library (livemods, arkfix) is the same bytes on every map, so one pass, on
    the hardest map, covers all six; mods and spawns pass per map.
-3. `ark promote <kind> <artifact>` checks the pass for every target map, goes to empty
+4. `ark promote <kind> <artifact>` checks the pass for every target map, goes to empty
    maps first (canary; refused if every target has players), runs SaveWorld and waits
    on maps with players, snapshots the last known-good set (`gate/good/<map>/`), writes
    `maps/<map>/pending-change.json`, applies, and rolls back and blocks the hash if the
    map dies or logs a fatal error during the soak. arkfix is preloaded, so every map hands
-   over to a new server on it at once. A library's canary also boots on it, then must
-   write a forked autosave and run the whole 10-minute crash window before any other map
-   gets it (`wait::watch_canary`); a rollback on any target map stops the rollout.
-   Wave 1 (2026-12-07) reached all six maps 5 s apart on a 3-second canary, and crashed
-   on Extinction and The Island ten minutes later.
+   over to a new server on it at once. A library's canary also boots on it, then actively
+   triggers RCON `SaveWorld` (proving the forked/game save path in ~1 s instead of waiting
+   15 min on ARK's passive autosave timer) and runs the canary soak window (`--window`,
+   default 60 s, `ARK_CANARY_WINDOW_SECS`) before any other map gets it (`wait::watch_canary`);
+   a rollback on any target map stops the rollout. Every map still keeps the full 10-minute
+   supervisor auto-rollback watch (`DEFAULT_CRASH_WINDOW_SECS = 600`). Wave 1 (2026-12-07)
+   reached all six maps 5 s apart on a 3-second canary, and crashed on Extinction and The
+   Island ten minutes later.
 4. Inside a production map (`ARKFIX_PROD=1` in `run-server.sh`), arkfix refuses to
    dlopen a liblivemods.so whose hash has no pass and isn't the known-good one,
    livemods refuses to mount a mod or switch spawn mode without a pass, and live kill

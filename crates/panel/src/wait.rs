@@ -235,13 +235,28 @@ pub fn canary_event(line: &str) -> Option<CanaryEvent> {
 }
 
 /// Follows a server that has just switched to new libraries until it has run `window` and
-/// written an autosave (forked, or the game's own under an older arkfix). Fails on the first crash, or when no
-/// autosave comes within `autosave_limit`.
-pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration) -> Result<(), String> {
+/// written a world save (forked, or the game's own under an older arkfix). When `trigger_save`
+/// is true, actively issues RCON `SaveWorld` right after attaching the journal & log streams so
+/// the canary proves saving in ~1 s instead of waiting 15 min for ARK's passive autosave timer.
+/// Fails immediately on the first crash, or when no save completes within `autosave_limit`.
+pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration, trigger_save: bool) -> Result<(), String> {
     let (tx, rx) = mpsc::channel();
     let journal = spawn_journal(t, tx.clone())?;
     let log = spawn_log_tail(&t.log_path, None, false, tx)?;
     let _guard = ChildGuard(vec![journal, log]);
+    if trigger_save {
+        let port = t.rcon_port;
+        let pw = t.admin_password.clone();
+        std::thread::spawn(move || {
+            // Brief settle so journal/tail children open their streams before SaveWorld writes.
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = arkrcon::command_at("127.0.0.1", port, &pw, "SaveWorld", Duration::from_secs(45));
+        });
+    }
+    watch_canary_events(&rx, &t.title, window, autosave_limit)
+}
+
+fn watch_canary_events(rx: &mpsc::Receiver<Ev>, title: &str, window: Duration, autosave_limit: Duration) -> Result<(), String> {
     let t0 = Instant::now();
     let mut saved = false;
     loop {
@@ -259,9 +274,9 @@ pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration) -> R
                 Some(CanaryEvent::Crash(why)) => return Err(why),
                 None => {}
             },
-            Ok(Ev::JournalEof) => return Err(format!("{}: lost the server journal", t.title)),
+            Ok(Ev::JournalEof) => return Err(format!("{title}: lost the server journal")),
             Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("{}: journal follower stopped", t.title)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("{title}: journal follower stopped")),
         }
     }
 }
@@ -847,6 +862,22 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn watch_canary_events_passes_after_save_and_window_and_fails_immediately_on_crash() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Ev::Journal("arkfix: background save of TheIsland.ark done: game thread 120 ms".into())).unwrap();
+        assert!(watch_canary_events(&rx, "TheIsland", Duration::from_millis(20), Duration::from_secs(5)).is_ok());
+
+        let (tx2, rx2) = mpsc::channel();
+        tx2.send(Ev::Journal("Signal 11 caught.".into())).unwrap();
+        let err = watch_canary_events(&rx2, "Ragnarok", Duration::from_secs(60), Duration::from_secs(90)).unwrap_err();
+        assert!(err.contains("Signal 11"));
+
+        let (_tx3, rx3) = mpsc::channel::<Ev>();
+        let err3 = watch_canary_events(&rx3, "Extinction", Duration::from_millis(10), Duration::from_millis(30)).unwrap_err();
+        assert!(err3.contains("no autosave"));
+    }
 
     #[test]
     fn strips_ark_log_timestamp_and_bom() {

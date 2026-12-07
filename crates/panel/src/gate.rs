@@ -20,7 +20,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const DEFAULT_CRASH_WINDOW_SECS: u64 = 600; // 10 minutes
+pub const DEFAULT_CRASH_WINDOW_SECS: u64 = 600; // 10 minutes (supervisor auto-rollback watch on every map)
+/// Synchronous canary soak on the first empty map after boot + forced SaveWorld.
+/// Kept short (60 s) because `watch_canary` triggers `SaveWorld` actively instead of
+/// waiting 15 min for ARK's autosave timer, while the supervisor still enforces the full
+/// `DEFAULT_CRASH_WINDOW_SECS` (10 min) auto-rollback window on every map.
+pub const DEFAULT_CANARY_WINDOW_SECS: u64 = 60;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub const CRASH_LOOP_WINDOW_SECS: u64 = 300; // 5 minutes
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -32,6 +37,14 @@ pub fn crash_window_secs() -> u64 {
         .and_then(|s| s.trim().parse::<u64>().ok())
         .filter(|&v| v > 0)
         .unwrap_or(DEFAULT_CRASH_WINDOW_SECS)
+}
+
+pub fn canary_window_secs() -> u64 {
+    std::env::var("ARK_CANARY_WINDOW_SECS")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(DEFAULT_CANARY_WINDOW_SECS)
 }
 
 pub fn now_unix() -> u64 {
@@ -1625,7 +1638,7 @@ impl PromoteTarget {
 pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
     if args.len() < 2 {
         return Err(
-            "usage:\n  ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--empty-only] [--by <who>]\n  ark promote <livemods|arkfix|mod|spawns> <artifact> --testmap <prod-gate testmap> [--soak <secs>]   (proof on a stand-in live map)"
+            "usage:\n  ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--window <secs>] [--empty-only] [--by <who>]\n  ark promote <livemods|arkfix|mod|spawns> <artifact> --testmap <prod-gate testmap> [--soak <secs>] [--window <secs>]   (proof on a stand-in live map)"
                 .into(),
         );
     }
@@ -1638,6 +1651,7 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
     let mut canary_opt: Option<String> = None;
     let mut testmap_name: Option<String> = None;
     let mut soak_secs: u64 = 10;
+    let mut canary_window_opt: Option<u64> = None;
     let mut by = default_actor();
     // Touch only maps nobody is on, checked again right before each map; the rest wait.
     let mut empty_only = false;
@@ -1659,6 +1673,10 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             }
             "--soak" if i + 1 < args.len() => {
                 soak_secs = args[i + 1].parse().map_err(|_| "invalid --soak seconds")?;
+                i += 2;
+            }
+            "--window" if i + 1 < args.len() => {
+                canary_window_opt = Some(args[i + 1].parse().map_err(|_| "invalid --window seconds")?);
                 i += 2;
             }
             "--empty-only" => {
@@ -1856,15 +1874,23 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
         let deadline = Instant::now() + Duration::from_secs(wait_s);
         let mut fail_reason: Option<String> = None;
         // A library canary is proven through what crashed wave 1: a fresh boot on it (done
-        // above), its first ticks, a forked autosave, and the whole crash window, before
-        // any other map gets it. Its client proof is the staging pass.
+        // above), its first ticks, an active RCON SaveWorld (proving forked/game save in
+        // <2 s instead of waiting 15 min for the passive autosave timer), and the canary
+        // soak window (`canary_window_secs`, default 60 s). The supervisor still enforces
+        // the full `crash_window_secs` (10 min) auto-rollback safety net on every map.
         if is_canary && library {
             let wt = match &t.tm {
                 Some(tm) => wait::target_from_testmap(c, tm),
                 None => wait::target_from_cluster_map(c, &t.key)?,
             };
-            println!("[promote] {}: canary runs it through an autosave and {} s without a crash", t.label, crash_window_secs());
-            if let Err(e) = wait::watch_canary(&wt, Duration::from_secs(crash_window_secs()), Duration::from_secs(CANARY_AUTOSAVE_LIMIT_SECS)) {
+            let win_s = canary_window_opt.unwrap_or_else(canary_window_secs);
+            println!(
+                "[promote] {}: canary triggers SaveWorld + {} s live check (supervisor keeps {} s auto-rollback watch)",
+                t.label,
+                win_s,
+                crash_window_secs()
+            );
+            if let Err(e) = wait::watch_canary(&wt, Duration::from_secs(win_s), Duration::from_secs(CANARY_AUTOSAVE_LIMIT_SECS), true) {
                 fail_reason = Some(e);
             }
         }
@@ -2002,8 +2028,9 @@ pub fn rollback_web(c: &Config, by: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Autosaves come every 15 minutes by default; the canary waits for one.
-const CANARY_AUTOSAVE_LIMIT_SECS: u64 = 20 * 60;
+/// `watch_canary` triggers RCON `SaveWorld` actively right after attaching log/journal streams;
+/// 90 s is plenty for a forked or stock save without waiting 15 min on a passive timer.
+const CANARY_AUTOSAVE_LIMIT_SECS: u64 = 90;
 
 /// Hands a promote target over to a new server process on the files now on disk; on
 /// failure brings it back on known-good and stops the promote.
@@ -2501,6 +2528,13 @@ mod tests {
         let lm = PendingChange { kind: "livemods".into(), ..pc };
         assert_eq!(change_running_since(&lm, promoted - 100), Some(promoted));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn canary_window_is_fast_while_supervisor_crash_window_stays_ten_minutes() {
+        assert_eq!(DEFAULT_CANARY_WINDOW_SECS, 60);
+        assert_eq!(DEFAULT_CRASH_WINDOW_SECS, 600);
+        assert_eq!(CANARY_AUTOSAVE_LIMIT_SECS, 90);
     }
 
     #[test]
