@@ -49,13 +49,11 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
   functions). A change that doesn't move the limiting thread doesn't help.
 - **Fix by removing work**, not by caching or rationing it: fewer draws, cheaper ticks,
   less memory per object. No caps, queues or timers standing in for a faster design.
-- **The VPS server is ours to experiment on until the owner says players are coming.**
-  `ssh ark` logs in as the ark user (home `/srv/ark`; the box is shared, its rules are
-  in `/srv/README.md`). Until then, restart it, swap builds and migrate freely. Once
-  players are announced, restarts, restores and hand edits of `panel.json` go through
-  the panel or the `ark` command, and only when nobody is on. `git push ark` deploys the
-  panel. Long runs (bench, downloads) go in `systemd-run --user` jobs, not a held SSH
-  session.
+- **Live maps only take changes through `ark stage` then `ark promote`.** People play
+  on the VPS cluster (`ssh ark`, home `/srv/ark`, box rules in `/srv/README.md`), so
+  experiments go on `ark testmap` copies; the tools refuse everything else
+  (docs/server.md, "Changing a live map"). `git push ark` deploys the website from the
+  pushed commit only. Long runs go in `systemd-run --user` jobs, not a held SSH session.
 - **One goal, one PR.** Write the approach and the numbers in the PR description and
   keep it current.
 

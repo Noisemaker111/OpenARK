@@ -140,6 +140,57 @@ Windows server under Wine on the VPS (keeps the PDB and the DLL), or map the Lin
 build's functions from the Windows PDB by matching code. Switches and settings, which
 need no symbols, work on both.
 
+## Changing a live map (the safety gate)
+
+On 2026-12-07 a thread live-mounted an untested mod into The Island while people played
+and crashed it. Since then the tools refuse any change to a cluster map (TheIsland,
+Ragnarok, Aberration_P, Extinction, Genesis, Gen2) that has not passed on a copy of that
+map's save with a client connected. The checks live in the code every change runs through,
+so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/gate.rs`,
+`crates/livemods/src/gate.rs`).
+
+1. `ark testmap up stage-theisland --from-save TheIsland --wait` copies the map's save,
+   mods and settings into an isolated testmap. `bun tools/vps.ts stage <kind> <artifact>
+   --map TheIsland` does that and connects the headless client from the PC.
+2. `ark stage <livemods|arkfix|mod|spawns> <artifact> --map TheIsland` applies it to that
+   copy, requires a connected player, soaks, checks the log for fatal errors and the
+   process for a restart, then records a pass in `/srv/ark/gate/passes/` keyed by the
+   artifact's SHA-256. A crash during staging blocks the hash.
+3. `ark promote <kind> <artifact>` checks the pass for every target map, goes to empty
+   maps first (canary; refused if every target has players), runs SaveWorld and waits
+   on maps with players, snapshots the last known-good set (`gate/good/<map>/`), writes
+   `maps/<map>/pending-change.json`, applies, and rolls back and blocks the hash if the
+   map dies or logs a fatal error during the soak.
+4. Inside a production map (`ARKFIX_PROD=1` in `run-server.sh`), arkfix refuses to
+   dlopen a liblivemods.so whose hash has no pass and isn't the known-good one,
+   livemods refuses to mount a mod or switch spawn mode without a pass, and live kill
+   tests are off. Refusals go to `maps/<map>/gate-refusal.json`; the old code keeps running.
+5. `ark supervise` (every map's start.sh) watches the server. A crash within 10 minutes
+   of a pending change restores the known-good libraries, mod list and settings, blocks
+   the artifact, writes `last-rollback.json` and restarts. A second crash within 5
+   minutes (or one soon after a rollback) trips `crash-breaker.json` and leaves the map
+   down instead of looping; `ark start <map>` or `ark gate reset-breaker <map>` clears
+   it. `ark stop` marks its exit (`stop-requested`) so a stop is not a crash.
+6. A change that survives the window becomes the new known-good.
+
+`git push ark` builds the pushed commit from `git archive` in `/srv/ark/build` (never a
+working tree), keeps the previous website as `releases/ark.prev` (`ark rollback web`),
+rolls back on its own if the new website fails its health check, and only stages new
+libraries in `gate/staging/`; it never replaces a map's libraries. Its pre-receive hook
+refuses commits that touch the website or gameplay settings without a `Users see:` line
+(`tools/check-users-see.ts`, also `.githooks/commit-msg` with `git config core.hooksPath
+.githooks`).
+
+Every live change, refusal, rollback and deploy is a line in
+`/srv/ark/gate/live-changes.jsonl`, shown on the website's System page and by
+`ark gate log`. `ark gate status` lists passes and blocked hashes; `ark rollback <map>`
+restores a map's known-good set by hand.
+
+To prove the gate itself, a testmap made with `--prod-gate --supervised` runs with the
+production checks and supervisor against its own store (`testmaps/<name>/gate`), and
+`ark promote ... --testmap <name>` targets it; run `ark stage` with
+`ARKFIX_GATE_DIR=/srv/ark/testmaps/<name>/gate` so the pass lands in that store.
+
 ## Hosting with it
 
 The owner's server runs on the VPS through the web panel ([panel.md](panel.md)).
