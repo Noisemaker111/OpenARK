@@ -52,6 +52,8 @@ static FNS: OnceLock<Fns> = OnceLock::new();
 /// Commands taken from the RPC, run on the next game tick: (player controller, text).
 static INBOX: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
 static DOWNLOAD: Mutex<Option<(usize, Install)>> = Mutex::new(None);
+/// The controller whose server has spoken our channel (sent `ping`); marks only talk to it.
+static SPEAKS: Mutex<usize> = Mutex::new(0);
 
 /// Puts our function in `ClientRunLocalConsoleCommand_Implementation`'s vtable slot.
 pub fn install() {
@@ -128,6 +130,9 @@ pub fn tick(live_pc: Option<*mut c_void>) {
     let Some(cur_pc) = live_pc.map(|p| p as usize) else {
         INBOX.lock().unwrap().clear();
         *DOWNLOAD.lock().unwrap() = None;
+        if std::mem::take(&mut *SPEAKS.lock().unwrap()) != 0 {
+            crate::marks::forget();
+        }
         return;
     };
     let inbox = std::mem::take(&mut *INBOX.lock().unwrap());
@@ -137,7 +142,11 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         }
         let (verb, arg) = cmd.split_once(' ').unwrap_or((&cmd, ""));
         match verb {
-            "ping" => answer(pc, "hello"),
+            "ping" => {
+                *SPEAKS.lock().unwrap() = pc;
+                answer(pc, "hello");
+            }
+            "mark" | "unmark" | "marks-clear" | "marks-end" => crate::marks::on_message(pc as *mut c_void, verb, arg),
             "get" => {
                 let mods = ids(arg);
                 crate::log(&format!("livemods: server is adding [{arg}]; downloading in the background"));
@@ -170,6 +179,9 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             }
             _ => crate::log(&format!("livemods: unknown server message '{cmd}'")),
         }
+    }
+    if *SPEAKS.lock().unwrap() == cur_pc {
+        crate::marks::tick(cur_pc as *mut c_void, |t| answer(cur_pc, t));
     }
     let mut d = DOWNLOAD.lock().unwrap();
     if let Some((pc, install)) = d.as_mut() {

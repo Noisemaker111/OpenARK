@@ -7,7 +7,7 @@ const DEFAULT_GAME: &str = r"C:\Program Files (x86)\Steam\steamapps\common\ARK";
 fn main() {
     println!("cargo:rerun-if-env-changed=ARK_DIR");
     let game = std::env::var("ARK_DIR").unwrap_or_else(|_| DEFAULT_GAME.into());
-    let pdb_path = PathBuf::from(&game).join(r"ShooterGame\Binaries\Win64\ShooterGame.pdb");
+    let pdb_path = PathBuf::from(&game).join("ShooterGame").join("Binaries").join("Win64").join("ShooterGame.pdb");
     println!("cargo:rerun-if-changed={}", pdb_path.display());
     let file = std::fs::File::open(&pdb_path)
         .unwrap_or_else(|e| panic!("{}: {e}. Set ARK_DIR to the game folder.", pdb_path.display()));

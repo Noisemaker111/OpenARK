@@ -31,6 +31,7 @@ mod loadfix;
 mod modsync;
 mod quietwindow;
 mod mallocfix;
+mod marks;
 mod report;
 mod rhi_init;
 mod rhi_table;
@@ -262,6 +263,7 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
             visfix::install();
             browserfix::install();
             livemods::install();
+            marks::install();
         }
         if exe().is_some() {
             loadfix::install();

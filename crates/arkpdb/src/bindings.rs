@@ -94,7 +94,7 @@ pub const GAME_VIRTUALS: [(&str, &str); 3] =
 
 /// Client fields the DLL reads in normal play, emitted as byte offsets so nothing parses
 /// the PDB's type stream on the game thread (that cost 0.7 s at the menu).
-pub const GAME_FIELDS: [(&str, &str); 13] = [
+pub const GAME_FIELDS: [(&str, &str); 19] = [
     ("AController", "Pawn"),
     ("AController", "ControlRotation"),
     ("AActor", "RootComponent"),
@@ -108,6 +108,13 @@ pub const GAME_FIELDS: [(&str, &str); 13] = [
     ("UGameViewportClient", "ViewportConsole"),
     ("USceneComponent", "ComponentToWorld"),
     ("APlayerState", "PlayerName"),
+    // Waypoints and pings (marks.rs): drawing on the HUD and adding to the in-game map.
+    ("AHUD", "Canvas"),
+    ("AHUD", "PlayerOwner"),
+    ("AShooterHUD", "NormalFont"),
+    ("UCanvas", "DrawColor"),
+    ("AShooterPlayerController", "PrimalLocalProfile"),
+    ("UPrimalLocalProfile", "MapMarkers"),
 ];
 
 /// Vtable slots of the game classes the benchmark calls, named `Class_member`, and the
