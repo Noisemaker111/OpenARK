@@ -210,22 +210,24 @@ fn to_wide(s: &str) -> Vec<u32> {
 static INSTALL_TRIES: Mutex<(bool, u32)> = Mutex::new((false, 0));
 
 /// Called every game-mode tick on the game thread; installs once.
-pub fn tick(dir: &Path) {
-    install(dir);
-    if INSTALL_TRIES.lock().is_ok_and(|g| g.0) {
+pub fn tick(dir: &Path, ch: &crate::watch::Changed) {
+    // A request written before the hooks went in is picked up the pass they do.
+    let just_installed = install(dir);
+    if (just_installed || ch.has("weapon-sync.selftest")) && INSTALL_TRIES.lock().is_ok_and(|g| g.0) {
         self_test(dir);
     }
 }
 
-fn install(dir: &Path) {
-    let Ok(mut st) = INSTALL_TRIES.lock() else { return };
+/// True on the pass the hooks went in.
+fn install(dir: &Path) -> bool {
+    let Ok(mut st) = INSTALL_TRIES.lock() else { return false };
     let (done, n) = &mut *st;
-    if *done || *n >= 8 * 1024 {
-        return;
+    if *done || *n >= 8 * crate::RETRY_PASSES {
+        return false;
     }
     *n += 1;
-    if *n % 1024 != 1 {
-        return;
+    if *n % crate::RETRY_PASSES != 1 {
+        return false;
     }
     if let Ok(mut g) = LOG.lock() {
         g.dir = Some(dir.to_path_buf());
@@ -235,7 +237,7 @@ fn install(dir: &Path) {
         match rpc::wrap(h.class, h.func, &format!("WEAPONSYNC_{}", h.func), h.wrapper, h.orig) {
             Wrapped::NoClass => {
                 eprintln!("livemods: weapon sync: class {} not found yet", h.class);
-                return;
+                return false;
             }
             Wrapped::Failed(why) => eprintln!("livemods: weapon sync: {why}; not hooking"),
             Wrapped::Ok => hooked.push(format!("{}({:?})", h.func, h.kind)),
@@ -243,6 +245,7 @@ fn install(dir: &Path) {
     }
     eprintln!("livemods: weapon sync on: {}", hooked.join(", "));
     *done = true;
+    true
 }
 
 #[repr(C)]

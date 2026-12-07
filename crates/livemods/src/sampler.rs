@@ -276,8 +276,9 @@ pub fn report(stacks: &[Vec<String>], taken: usize, secs: f64, filter: &str) -> 
 }
 
 /// Ends a frame in `slow` mode: a fast frame's samples are given back. The timer signal
-/// lands on this same thread, so at worst one sample taken in here is lost.
-fn end_frame() {
+/// lands on this same thread, so at worst one sample taken in here is lost. Called every
+/// game-mode tick; off, it is one load.
+pub fn end_frame() {
     let slow = SLOW_NS.load(Ordering::Relaxed);
     if slow == 0 || !ON.load(Ordering::Relaxed) {
         return;
@@ -294,22 +295,21 @@ fn end_frame() {
     }
 }
 
-/// Called every game-mode tick on the game thread.
-pub fn tick(dir: &Path) {
-    end_frame();
-    let go = dir.join("sampler.start");
-    if go.exists() {
-        let filter = std::fs::read_to_string(&go).unwrap_or_default().trim().to_string();
-        let _ = std::fs::remove_file(&go);
-        if RUN.lock().is_ok_and(|g| g.is_none()) {
-            if let Err(e) = start(dir, filter) {
-                let _ = std::fs::write(dir.join("sampler.txt"), format!("not started: {e}\n"));
+/// Each livemods pass: `sampler.start` (its text: a function name to keep only stacks
+/// under it) starts a run, `sampler.stop` ends it and writes `sampler.txt`.
+pub fn tick(dir: &Path, ch: &crate::watch::Changed) {
+    if ch.has("sampler.start") {
+        let go = dir.join("sampler.start");
+        if let Ok(filter) = std::fs::read_to_string(&go) {
+            let _ = std::fs::remove_file(&go);
+            if RUN.lock().is_ok_and(|g| g.is_none()) {
+                if let Err(e) = start(dir, filter.trim().to_string()) {
+                    let _ = std::fs::write(dir.join("sampler.txt"), format!("not started: {e}\n"));
+                }
             }
         }
     }
-    let end = dir.join("sampler.stop");
-    if end.exists() {
-        let _ = std::fs::remove_file(&end);
+    if ch.has("sampler.stop") && std::fs::remove_file(dir.join("sampler.stop")).is_ok() {
         stop(dir);
     }
 }

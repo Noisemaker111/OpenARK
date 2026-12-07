@@ -347,7 +347,7 @@ fn minute(st: &mut State) {
 }
 
 /// Called every game-mode tick from the game thread.
-pub fn tick(dir: &Path, gm: usize) {
+pub fn tick(dir: &Path, gm: usize, ch: &crate::watch::Changed) {
     let t0 = Instant::now();
     STATE.with(|s| {
         let Ok(mut s) = s.try_borrow_mut() else { return };
@@ -363,11 +363,13 @@ pub fn tick(dir: &Path, gm: usize) {
             taps: 0,
             probe: false,
         });
+        if ch.has("analytics-probe") {
+            st.probe = st.dir.join("analytics-probe").exists();
+        }
         if st.last_poll.is_some_and(|t| t0.duration_since(t).as_millis() < 1000) {
             return;
         }
         st.last_poll = Some(t0);
-        st.probe = st.dir.join("analytics-probe").exists();
         poll(st, gm);
         if t0.duration_since(st.last_minute).as_secs() >= 60 {
             st.last_minute = t0;

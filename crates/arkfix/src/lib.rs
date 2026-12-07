@@ -5,6 +5,8 @@
 //! and kept only when tools/bench/bench.sh measures the gain. A fix whose function's
 //! first bytes don't match (another server build) is skipped and logged.
 
+mod adaptive;
+mod census;
 mod crashlog;
 mod gate;
 mod handover;
@@ -52,14 +54,26 @@ const BIT_HEADLESS_VISUAL_SKIP: u64 = 1 << 18;
 const BIT_SKIP_EMPTY_ASYNC_PHYSX: u64 = 1 << 19;
 const BIT_FORK_SAVE: u64 = 1 << 20;
 const BIT_FAR_BUFFS: u64 = 1 << 21;
+const BIT_ADAPTIVE_TICK: u64 = 1 << 22;
+const BIT_FAST_REPOP: u64 = 1 << 23;
 
 #[inline]
 fn host_mask() -> u64 {
     unsafe { (*hotswap::host().mask).load(Ordering::Relaxed) }
 }
 
+/// Fixes still being proven on a testmap. A host's mask starts with every bit set (and old
+/// hosts on live maps keep it so), so these stay off unless the process started with
+/// `ARKFIX_TRIALS=<hex>` naming them: hot-swapping this library into a live map never
+/// turns one on.
+const TRIAL_BITS: u64 = BIT_ADAPTIVE_TICK | BIT_FAST_REPOP;
+static TRIALS: AtomicU64 = AtomicU64::new(0);
+
 #[inline]
 fn active(bit: u64) -> bool {
+    if bit & TRIAL_BITS != 0 && TRIALS.load(Ordering::Relaxed) & bit == 0 {
+        return false;
+    }
     let h = hotswap::host();
     unsafe { (*h.enabled).load(Ordering::Relaxed) && ((*h.mask).load(Ordering::Relaxed) & bit) != 0 }
 }
@@ -616,9 +630,9 @@ static PREREQS_DIRTY: AtomicBool = AtomicBool::new(true);
 static TICKS_DIRTY: AtomicBool = AtomicBool::new(true);
 static NEWLY_SPAWNED_DIRTY: AtomicBool = AtomicBool::new(true);
 
-const VT_WORLD_SETTINGS_DURING_PHYSX: usize = 0x44d0e20;
-const VT_ACTOR_TICK_FUNCTION: usize = 0x4407380;
-const VT_SKELMESH_END_PHYSICS_TICK: usize = 0x449d840;
+pub(crate) const VT_WORLD_SETTINGS_DURING_PHYSX: usize = 0x44d0e20;
+pub(crate) const VT_ACTOR_TICK_FUNCTION: usize = 0x4407380;
+pub(crate) const VT_SKELMESH_END_PHYSICS_TICK: usize = 0x449d840;
 
 #[repr(C)]
 struct TickFunction {
@@ -1527,6 +1541,8 @@ impl ServerTickDiag {
 
 thread_local! {
     static SERVER_DIAG: RefCell<ServerTickDiag> = RefCell::new(ServerTickDiag::new());
+    static CENSUS: RefCell<census::CensusState> = RefCell::new(census::CensusState::new());
+    static ADAPTIVE: RefCell<adaptive::AdaptiveState> = RefCell::new(adaptive::AdaptiveState::new());
 }
 
 /// with persistent event-driven dense tick lists across all levels (S1) and skips 138 dead
@@ -2052,6 +2068,7 @@ fn finish_run_tick_group(mgr: usize, group: i32, block: u8, original: extern "C"
 }
 
 extern "C" fn end_frame(mgr: usize) {
+    let world = if mgr != 0 { unsafe { *((mgr + 0x10) as *const usize) } } else { 0 };
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(END_FRAME_ORIG.load(Ordering::Relaxed)) };
     let fast_end = active(BIT_DIRECT_TICK) && active(BIT_PERSISTENT_TICKS) && active(BIT_ACTIVE_LEVELS_ONLY);
     let mut did_fast = false;
@@ -2088,6 +2105,7 @@ extern "C" fn end_frame(mgr: usize) {
         original(mgr);
     }
     SERVER_DIAG.with(|d| d.borrow_mut().on_end());
+    CENSUS.with(|c| c.borrow_mut().on_frame_end(world));
 }
 
 extern "C" fn remove_tick_function(level: usize, tf: usize) {
@@ -2211,10 +2229,10 @@ static TICK_STASIS_ORIG: AtomicUsize = AtomicUsize::new(0);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct FVector {
-    x: f32,
-    y: f32,
-    z: f32,
+pub(crate) struct FVector {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) z: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -2333,7 +2351,7 @@ extern "C" fn tick_stasis_for_character(world: usize, character: usize, at: FVec
 
 /// Where an actor stands: its root component's world location, unless the component
 /// computes a custom one (then the caller falls back to what it already has).
-fn actor_location(actor: usize) -> Option<FVector> {
+pub(crate) fn actor_location(actor: usize) -> Option<FVector> {
     let root = unsafe { *((actor + 0x248) as *const usize) };
     if root == 0 || (unsafe { *((root + 0x100) as *const u8) } & 1) != 0 {
         return None;
@@ -2358,6 +2376,31 @@ fn note_viewer(at: FVector) {
     let i = v.1;
     v.0[i] = Viewer { at, frame };
     v.1 = (i + 1) % VIEWER_SLOTS;
+}
+
+pub(crate) fn active_viewer_positions() -> Vec<FVector> {
+    let frame = gframe_counter();
+    let Ok(v) = VIEWERS.lock() else { return Vec::new() };
+    v.0.iter()
+        .filter(|e| e.frame != 0 && frame.wrapping_sub(e.frame) <= VIEWER_FRAMES)
+        .map(|e| e.at)
+        .collect()
+}
+
+pub(crate) fn nearest_viewer_dist_cm(at: FVector) -> Option<f32> {
+    let frame = gframe_counter();
+    let Ok(v) = VIEWERS.lock() else { return None };
+    let mut best_sq = f32::INFINITY;
+    for e in v.0.iter() {
+        if e.frame != 0 && frame.wrapping_sub(e.frame) <= VIEWER_FRAMES {
+            let (dx, dy, dz) = (at.x - e.at.x, at.y - e.at.y, at.z - e.at.z);
+            let d2 = dx * dx + dy * dy + dz * dz;
+            if d2 < best_sq {
+                best_sq = d2;
+            }
+        }
+    }
+    if best_sq.is_finite() { Some(best_sq.sqrt()) } else { None }
 }
 
 fn viewer_within(at: FVector, dist: f32) -> bool {
@@ -2483,7 +2526,7 @@ impl StasisTimerState {
     }
 }
 
-fn fname_eq_ascii(name_idx: i32, target: &[u8]) -> bool {
+pub(crate) fn fname_eq_ascii(name_idx: i32, target: &[u8]) -> bool {
     if name_idx < 0 {
         return false;
     }
@@ -2705,8 +2748,109 @@ struct Fix {
     original: &'static AtomicUsize,
 }
 
-fn fixes() -> [Fix; 26] {
+static ACTOR_EXEC_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+static COMP_EXEC_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
+static CHECK_REPOP_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tick_type: i32, thread: i32, comp_ev: usize) {
+    let original: extern "C" fn(usize, f32, i32, i32, usize) =
+        unsafe { std::mem::transmute(ACTOR_EXEC_TICK_ORIG.load(Ordering::Relaxed)) };
+    if thread != 2 || tf < 0x10000 || (!active(BIT_ADAPTIVE_TICK) && !census::is_active()) {
+        original(tf, delta, tick_type, thread, comp_ev);
+        return;
+    }
+    let actor = unsafe { *((tf + 0x40) as *const usize) };
+    if actor < 0x10000 || (unsafe { *((actor + 9) as *const u8) } & 0x41) != 0 || unsafe { actor_is_stasised(actor) } {
+        return;
+    }
+    if active(BIT_ADAPTIVE_TICK) {
+        match ADAPTIVE.with(|a| unsafe { a.borrow_mut().eval_actor_tick(tf, actor, delta) }) {
+            adaptive::TickAction::Skip => return,
+            adaptive::TickAction::Run(eff_dt) => delta = eff_dt,
+        }
+    }
+    if !census::is_active() {
+        original(tf, delta, tick_type, thread, comp_ev);
+        return;
+    }
+    let grp = unsafe { *((tf + 8) as *const u8) };
+    let prep = CENSUS.with(|c| unsafe { c.borrow_mut().before_actor_tick(tf, actor, grp) });
+    original(tf, delta, tick_type, thread, comp_ev);
+    CENSUS.with(|c| unsafe { c.borrow_mut().after_tick(prep) });
+}
+
+extern "C" fn adaptive_comp_exec_tick(comp: usize, tick_type: i32, tf: usize, comp_ev: usize, mut delta: f32) {
+    let original: extern "C" fn(usize, i32, usize, usize, f32) =
+        unsafe { std::mem::transmute(COMP_EXEC_TICK_ORIG.load(Ordering::Relaxed)) };
+    if comp < 0x10000 || tf < 0x10000 || (!active(BIT_ADAPTIVE_TICK) && !census::is_active()) {
+        original(comp, tick_type, tf, comp_ev, delta);
+        return;
+    }
+    if active(BIT_ADAPTIVE_TICK) {
+        match ADAPTIVE.with(|a| unsafe { a.borrow_mut().eval_comp_tick(tf, comp, delta) }) {
+            adaptive::TickAction::Skip => return,
+            adaptive::TickAction::Run(eff_dt) => delta = eff_dt,
+        }
+    }
+    if !census::is_active() {
+        original(comp, tick_type, tf, comp_ev, delta);
+        return;
+    }
+    let grp = unsafe { *((tf + 8) as *const u8) };
+    let prep = CENSUS.with(|c| unsafe { c.borrow_mut().before_comp_tick(tf, comp, grp) });
+    original(comp, tick_type, tf, comp_ev, delta);
+    CENSUS.with(|c| unsafe { c.borrow_mut().after_tick(prep) });
+}
+
+/// `AShooterGameMode::CheckForRepopulation` (`0xe7adb0`) runs 50 octree overlap queries
+/// EVERY tick (6,000/s at 120 Hz) for harvested trees/rocks that regrow over 30–60 min.
+/// Running it at 10 Hz (500 nodes/s) removes ~92% of that octree work identically.
+extern "C" fn fast_check_repopulation(gm: usize) {
+    let original: extern "C" fn(usize) =
+        unsafe { std::mem::transmute(CHECK_REPOP_ORIG.load(Ordering::Relaxed)) };
+    if !active(BIT_FAST_REPOP) {
+        original(gm);
+        return;
+    }
+    thread_local! {
+        static LAST_REPOP: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+    }
+    let now = std::time::Instant::now();
+    let due = LAST_REPOP.with(|c| match c.get() {
+        Some(t) if now.duration_since(t).as_millis() < 100 => false,
+        _ => {
+            c.set(Some(now));
+            true
+        }
+    });
+    if due {
+        original(gm);
+    }
+}
+
+fn fixes() -> [Fix; 29] {
     [
+        Fix {
+            name: "FActorTickFunction::ExecuteTick observation-driven adaptive tick engine",
+            addr: 0x2516980,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56]),
+            replacement: adaptive_actor_exec_tick as *const () as usize,
+            original: &ACTOR_EXEC_TICK_ORIG,
+        },
+        Fix {
+            name: "FActorComponentTickFunction::ExecuteTickHelper observation-driven adaptive tick engine",
+            addr: 0x252abd0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: adaptive_comp_exec_tick as *const () as usize,
+            original: &COMP_EXEC_TICK_ORIG,
+        },
+        Fix {
+            name: "AShooterGameMode::CheckForRepopulation runs at 10 Hz (500 nodes/s) instead of 120 Hz",
+            addr: 0xe7adb0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56]),
+            replacement: fast_check_repopulation as *const () as usize,
+            original: &CHECK_REPOP_ORIG,
+        },
         Fix {
             name: "AShooterGameMode::PreLogin closes a rejoining account's dead connection instead of refusing it",
             addr: 0xe6b350,
@@ -2903,7 +3047,7 @@ fn fixes() -> [Fix; 26] {
 static GAME_MODE_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 const GWARN_PTR_ADDR: usize = 0x59202c8;
 
-fn fname_to_string(name_idx: i32) -> Option<String> {
+pub(crate) fn fname_to_string(name_idx: i32) -> Option<String> {
     if name_idx < 0 {
         return None;
     }
@@ -3623,6 +3767,10 @@ extern "C" fn install() {
     if let Some(m) = std::env::var("ARKFIX_MASK").ok().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
         arkfix_mask.store(m, Ordering::Relaxed);
         eprintln!("arkfix: ARKFIX_MASK={m:x}");
+    }
+    if let Some(t) = std::env::var("ARKFIX_TRIALS").ok().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
+        TRIALS.store(t & TRIAL_BITS, Ordering::Relaxed);
+        eprintln!("arkfix: ARKFIX_TRIALS={:x}", t & TRIAL_BITS);
     }
     crashlog::install();
     handover::init();

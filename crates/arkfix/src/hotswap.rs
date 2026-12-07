@@ -95,35 +95,53 @@ struct LiveModsFns {
     tap: usize,
 }
 
+/// How often the host looks at its inotify queue: a hot-swap or ping waits at most this
+/// long, and the game thread makes no system call on the frames in between.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// The host's inotify watch on the library and state folders. While every folder is
+/// watched, nothing is stat-ed until an event arrives; if inotify is missing or a watch
+/// failed, the host falls back to checking every 500 ms.
 struct WatchFd {
     fd: i32,
     watched_dirs: Vec<PathBuf>,
+    failed: bool,
+    last_read: Option<Instant>,
 }
 
 impl WatchFd {
     fn new() -> Self {
         let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-        Self { fd, watched_dirs: Vec::new() }
+        Self { fd, watched_dirs: Vec::new(), failed: fd < 0, last_read: None }
     }
 
     fn watch_dir(&mut self, dir: &Path) {
         if self.fd < 0 || self.watched_dirs.iter().any(|d| d == dir) {
             return;
         }
-        if let Ok(c) = CString::new(dir.as_os_str().as_encoded_bytes()) {
-            let mask = libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_CREATE;
-            let wd = unsafe { libc::inotify_add_watch(self.fd, c.as_ptr(), mask) };
-            if wd >= 0 {
-                self.watched_dirs.push(dir.to_path_buf());
-            }
+        let armed = CString::new(dir.as_os_str().as_encoded_bytes()).is_ok_and(|c| {
+            let mask = libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_CREATE | libc::IN_ATTRIB;
+            (unsafe { libc::inotify_add_watch(self.fd, c.as_ptr(), mask) }) >= 0
+        });
+        if armed {
+            self.watched_dirs.push(dir.to_path_buf());
+        } else {
+            self.failed = true;
         }
     }
 
-    /// Returns true if any filesystem event arrived since last drain.
-    fn drain_events(&self) -> bool {
-        if self.fd < 0 {
+    /// True when the folders can't be trusted to report changes: poll them instead.
+    fn needs_polling(&self) -> bool {
+        self.failed
+    }
+
+    /// Returns true if any filesystem event arrived since the last read, reading at most
+    /// once per `WATCH_EVERY`.
+    fn drain_events(&mut self, now: Instant) -> bool {
+        if self.fd < 0 || self.last_read.is_some_and(|t| now.duration_since(t) < WATCH_EVERY) {
             return false;
         }
+        self.last_read = Some(now);
         let mut buf = [0u8; 4096];
         let mut any = false;
         loop {
@@ -423,13 +441,13 @@ fn poll_host_events(ticks: u64) {
         }
     }
 
-    if rt.watcher.drain_events() {
+    let now = Instant::now();
+    if rt.watcher.drain_events(now) {
         rt.pending_arkfix_fs = true;
         rt.pending_livemods_fs = true;
     }
     let got_fs_event = std::mem::take(&mut rt.pending_arkfix_fs);
-    let now = Instant::now();
-    let periodic = now.duration_since(rt.last_arkfix_poll).as_millis() >= 500;
+    let periodic = rt.watcher.needs_polling() && now.duration_since(rt.last_arkfix_poll).as_millis() >= 500;
     if !got_fs_event && !periodic {
         return;
     }
@@ -570,12 +588,12 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
 
     if let Ok(mut rt) = host_rt().lock() {
         let now = Instant::now();
-        if rt.watcher.drain_events() {
+        if rt.watcher.drain_events(now) {
             rt.pending_arkfix_fs = true;
             rt.pending_livemods_fs = true;
         }
         let got_event = std::mem::take(&mut rt.pending_livemods_fs);
-        let periodic = now.duration_since(rt.last_livemods_poll).as_millis() >= 500 || rt.livemods_gen == 0;
+        let periodic = (rt.watcher.needs_polling() && now.duration_since(rt.last_livemods_poll).as_millis() >= 500) || rt.livemods_gen == 0;
         if got_event || periodic {
             rt.last_livemods_poll = now;
             if let Some(lib) = crate::livemods_path() {

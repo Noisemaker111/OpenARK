@@ -587,52 +587,79 @@ fn ask_game(world: usize, player: usize, entry: &SpeciesEntry, res: &mut ProbeRe
     }
 }
 
-pub fn tick(dir: &Path) {
+const REQUESTS: [&str; 3] = ["dino-probe.req", "dino-bpscan.req", "dino-bt.req"];
+
+/// Each livemods pass, when one of the probe's request files changed.
+pub fn requests(dir: &Path, ch: &crate::watch::Changed) {
+    if !REQUESTS.iter().any(|r| ch.has(r)) {
+        return;
+    }
     // It spawns a pawn and wakes every species: test maps only, never a map players use.
     if crate::gate::is_prod_map(dir) {
-        for req in ["dino-probe.req", "dino-bpscan.req", "dino-bt.req"] {
+        for req in REQUESTS {
             if std::fs::remove_file(dir.join(req)).is_ok() {
                 eprintln!("probe: refused {req} on a live map; run it on a testmap");
             }
         }
         return;
     }
-    bp_scan(dir);
-    bt_scan(dir);
+    if ch.has("dino-bpscan.req") {
+        bp_scan(dir);
+    }
+    if ch.has("dino-bt.req") {
+        bt_scan(dir);
+    }
+    if ch.has("dino-probe.req") {
+        RUN.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            if guard.is_none() {
+                *guard = start(dir);
+            }
+        });
+    }
+}
+
+/// `dino-probe.req` (optional text: class-name fragments, one per line) starts a run.
+fn start(dir: &Path) -> Option<ProbeRun> {
+    let world = reflect::game_world();
+    if world == 0 {
+        return None;
+    }
+    let req = dir.join("dino-probe.req");
+    let only = std::fs::read_to_string(&req).ok()?;
+    let _ = std::fs::remove_file(&req);
+    let only: Vec<String> = only.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    let mut queue = collect_specimens(world);
+    if !only.is_empty() {
+        queue.retain(|e| only.iter().any(|o| e.class_name.contains(o.as_str())));
+    }
+    if queue.is_empty() {
+        eprintln!("probe: no wild specimens found");
+        return None;
+    }
+    let stale = destroy_stand_ins(world);
+    if stale > 0 {
+        eprintln!("probe: destroyed {stale} stand-in(s) left from an earlier run");
+    }
+    let loc0 = actor_loc(queue[0].specimens[0].ptr).unwrap_or(FVector { x: 0.0, y: 0.0, z: 1000.0 });
+    let player = spawn_test_player(world, FVector { x: loc0.x + 400.0, y: loc0.y, z: loc0.z });
+    if player == 0 {
+        eprintln!("probe: failed to spawn test player");
+        return None;
+    }
+    eprintln!("probe: watching {} wild dino classes", queue.len());
+    Some(ProbeRun { player, queue, idx: 0, watch: None, results: Vec::new() })
+}
+
+/// Every game-mode tick: advances a running probe. None running costs one borrow.
+pub fn step(dir: &Path) {
     RUN.with(|cell| {
         let mut guard = cell.borrow_mut();
-        let world = reflect::game_world();
-        if world == 0 {
+        if guard.is_none() {
             return;
         }
-        if guard.is_none() {
-            let req = dir.join("dino-probe.req");
-            let Ok(only) = std::fs::read_to_string(&req) else {
-                return;
-            };
-            let _ = std::fs::remove_file(&req);
-            // Optional filter: one class-name fragment per line.
-            let only: Vec<String> = only.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
-            let mut queue = collect_specimens(world);
-            if !only.is_empty() {
-                queue.retain(|e| only.iter().any(|o| e.class_name.contains(o.as_str())));
-            }
-            if queue.is_empty() {
-                eprintln!("probe: no wild specimens found");
-                return;
-            }
-            let stale = destroy_stand_ins(world);
-            if stale > 0 {
-                eprintln!("probe: destroyed {stale} stand-in(s) left from an earlier run");
-            }
-            let loc0 = actor_loc(queue[0].specimens[0].ptr).unwrap_or(FVector { x: 0.0, y: 0.0, z: 1000.0 });
-            let player = spawn_test_player(world, FVector { x: loc0.x + 400.0, y: loc0.y, z: loc0.z });
-            if player == 0 {
-                eprintln!("probe: failed to spawn test player");
-                return;
-            }
-            eprintln!("probe: watching {} wild dino classes", queue.len());
-            *guard = Some(ProbeRun { player, queue, idx: 0, watch: None, results: Vec::new() });
+        let world = reflect::game_world();
+        if world == 0 {
             return;
         }
         let run = guard.as_mut().unwrap();
@@ -640,7 +667,8 @@ pub fn tick(dir: &Path) {
             write_results(dir, &run.results);
             destroy_actor(run.player);
             eprintln!("probe: finished {} classes -> dino-probe.tsv", run.results.len());
-            *guard = None;
+            // A request that came in during this run starts the next one.
+            *guard = start(dir);
             return;
         }
         let player = run.player;
