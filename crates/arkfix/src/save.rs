@@ -23,7 +23,8 @@
 //!
 //! Each background save writes `<map>/background-save.json`; `arkfix_mask` bit 20 turns
 //! it off for A/B runs.
-use crate::hook::{Prologue, hook};
+use crate::hook::Prologue;
+use crate::hotswap::attach_hook;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::time::Instant;
@@ -129,7 +130,7 @@ unsafe fn fstring(s: *const FString) -> String {
     chars.iter().map(|&c| char::from_u32(c).unwrap_or('?')).collect::<String>().replace('\\', "/")
 }
 
-pub fn install() {
+pub fn install() -> u32 {
     let hooks: [(&str, usize, &[u8], usize, &AtomicUsize); 4] = [
         ("AShooterGameMode::SaveWorld waits for a background save still being written", SAVE_WORLD, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56], save_world as *const () as usize, &SAVE_WORLD_ORIG),
         ("UShooterCheatManager::SaveWorld (admin/RCON) saves on the game thread as before", CHEAT_SAVE_WORLD, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53], cheat_save_world as *const () as usize, &CHEAT_SAVE_WORLD_ORIG),
@@ -138,11 +139,10 @@ pub fn install() {
     ];
     let mut originals = Vec::new();
     for (name, addr, prologue, replacement, orig) in hooks {
-        // SAFETY: each address is the named function in this server build; `hook` refuses
-        // a different build by its first bytes.
-        match unsafe { hook(addr, &Prologue(prologue), replacement) } {
-            Ok(o) => {
-                orig.store(o, Ordering::Relaxed);
+        // SAFETY: each address is the named function in this server build; `attach_hook`
+        // refuses a different build by its first bytes and routes through the host registry.
+        match unsafe { attach_hook(addr, &Prologue(prologue), replacement, orig) } {
+            Ok(()) => {
                 originals.push(name);
             }
             Err(e) => {
@@ -152,9 +152,16 @@ pub fn install() {
             }
         }
     }
+    let count = originals.len() as u32;
     for name in originals {
         eprintln!("arkfix: {name}");
     }
+    count
+}
+
+/// Finishes any in-flight forked save child before this `libarkfix.so` generation is swapped out.
+pub fn deactivate() {
+    finish_child(true);
 }
 
 static SAVE_TO_FILE_ENABLED: AtomicBool = AtomicBool::new(true);

@@ -8,10 +8,12 @@
 mod gate;
 mod handover;
 use arkhook as hook;
+mod hotswap;
 mod save;
 mod taps;
 
-use hook::{Prologue, hook, hook_rel32, hook_replace};
+use hook::Prologue;
+use hotswap::{attach_hook, attach_hook_rel32, attach_hook_replace};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -50,8 +52,14 @@ const BIT_SKIP_EMPTY_ASYNC_PHYSX: u64 = 1 << 19;
 const BIT_FORK_SAVE: u64 = 1 << 20;
 
 #[inline]
+fn host_mask() -> u64 {
+    unsafe { (*hotswap::host().mask).load(Ordering::Relaxed) }
+}
+
+#[inline]
 fn active(bit: u64) -> bool {
-    arkfix_enabled.load(Ordering::Relaxed) && (arkfix_mask.load(Ordering::Relaxed) & bit) != 0
+    let h = hotswap::host();
+    unsafe { (*h.enabled).load(Ordering::Relaxed) && ((*h.mask).load(Ordering::Relaxed) & bit) != 0 }
 }
 
 const GFRAME_COUNTER_ADDR: usize = 0x5938be8;
@@ -442,7 +450,6 @@ extern "C" fn rt_heartbeat_run(_this: usize) -> u32 {
 // the game thread on futexes 120 times per second (46% of all game-thread blocks).
 // ---------------------------------------------------------------------------
 static DURING_PHYSX_ORIG: AtomicUsize = AtomicUsize::new(0);
-static LIVE_WORLD_SETTINGS: AtomicUsize = AtomicUsize::new(0);
 
 extern "C" fn during_physx_execute_tick(this: usize, delta: f32, tick_type: i32, thread: i32, completion: usize) {
     let original: extern "C" fn(usize, f32, i32, i32, usize) =
@@ -450,7 +457,7 @@ extern "C" fn during_physx_execute_tick(this: usize, delta: f32, tick_type: i32,
     if this != 0 {
         let ws = unsafe { *((this + 0x40) as *const usize) };
         if ws != 0 {
-            LIVE_WORLD_SETTINGS.store(ws, Ordering::Relaxed);
+            unsafe { (*hotswap::host().live_world_settings).store(ws, Ordering::Relaxed) };
         }
     }
     IN_DURING_PHYSX_TICK.with(|c| c.set(true));
@@ -1619,7 +1626,7 @@ extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) 
     }
     if active(BIT_DIRECT_TICK) && active(BIT_PERSISTENT_TICKS) {
         let queue_one: extern "C" fn(*mut TickFunction, usize) = unsafe { std::mem::transmute(QUEUE_TICK_FN_ADDR) };
-        let mask_sig = (arkfix_mask.load(Ordering::Relaxed) as usize)
+        let mask_sig = (host_mask() as usize)
             & ((BIT_POSTPHYSICS_DIRECT
                 | BIT_SKIP_SUBLEVEL_WS
                 | BIT_PERSISTENT_TICKS
@@ -2522,13 +2529,33 @@ extern "C" fn timer_manager_tick(mgr: usize, delta: f32) {
     original(mgr, delta);
 }
 
+/// Flushes any parked next-tick timers back into the engine before a hot-swap so
+/// zero Blueprint timers are dropped between `libarkfix.so` generations.
+fn flush_parked_timers() {
+    let set_orig_addr = SET_NEXT_TICK_ORIG.load(Ordering::Relaxed);
+    if set_orig_addr == 0 || PARKED_TIMER_COUNT.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    let set_orig: extern "C" fn(usize, *const TimerUnifiedDelegate, u8) = unsafe { std::mem::transmute(set_orig_addr) };
+    let items: Vec<ParkedNextTick> = {
+        let mut st = stasis_timers().lock().unwrap();
+        PARKED_TIMER_COUNT.store(0, Ordering::Relaxed);
+        std::mem::take(&mut st.parked)
+    };
+    for item in items {
+        if item.mgr != 0 && unsafe { weak_ptr_get(&item.del.weak) } != 0 {
+            set_orig(item.mgr, &item.del, item.allow_dup);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 8. Zero-syscall SYS_gettid across all 53 syscall@plt sites (IsInGameThread, etc.)
 // UE4.5 Linux calls syscall(SYS_gettid) on every Blueprint ProcessEvent / TaskGraph
 // thread check (~5.4% of total game-thread CPU in kernel do_syscall_64).
 // ---------------------------------------------------------------------------
 const SYSCALL_PLT_ADDR: usize = 0x6471f0;
-const SYSCALL_GOT_ADDR: usize = 0x5824780;
+pub(crate) const SYSCALL_GOT_ADDR: usize = 0x5824780;
 
 #[unsafe(no_mangle)]
 static REAL_SYSCALL_PTR: AtomicUsize = AtomicUsize::new(0);
@@ -2573,17 +2600,16 @@ unsafe extern "C" {
     fn arkfix_syscall_trampoline();
 }
 
-unsafe fn install_fast_gettid() -> Result<(), &'static str> {
+unsafe fn install_fast_gettid(real: usize) -> Result<(), &'static str> {
     let plt = unsafe { std::slice::from_raw_parts(SYSCALL_PLT_ADDR as *const u8, 6) };
     if plt != [0xff, 0x25, 0x8a, 0xd5, 0x1d, 0x05] {
         return Err("syscall@plt bytes don't match this build");
     }
-    let real = unsafe { libc::dlsym(libc::RTLD_NEXT, c"syscall".as_ptr()) } as usize;
     if real == 0 {
-        return Err("dlsym(RTLD_NEXT, syscall) returned null");
+        return Err("real syscall address is null");
     }
     REAL_SYSCALL_PTR.store(real, Ordering::Release);
-    unsafe { *(SYSCALL_GOT_ADDR as *mut usize) = arkfix_syscall_trampoline as *const () as usize };
+    unsafe { (*(SYSCALL_GOT_ADDR as *const AtomicUsize)).store(arkfix_syscall_trampoline as *const () as usize, Ordering::Release) };
     Ok(())
 }
 
@@ -3002,7 +3028,7 @@ fn maybe_apply_live_settings(gm: usize) {
         kv.push(("overridedifficultymax".into(), None, format!("{max_d}")));
     }
     let mut applied = Vec::new();
-    let ws = LIVE_WORLD_SETTINGS.load(Ordering::Relaxed);
+    let ws = unsafe { (*hotswap::host().live_world_settings).load(Ordering::Relaxed) };
     unsafe {
         apply_uprops_on_object(gm, &kv, &mut applied);
         if ws != 0 {
@@ -3103,84 +3129,10 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
     if gm != 0 {
         save::tick(gm);
         maybe_apply_live_settings(gm);
-        maybe_mount_live_mods(gm);
+        unsafe { (hotswap::host().tick_livemods_fn)(gm) };
     }
 }
 
-/// Live mod installs live in their own library (crates/livemods), loaded from next to
-/// this one (or `ARKFIX_LIVEMODS`) and loaded again whenever its file changes, so that
-/// code changes without restarting the map. Each version is loaded from its own copy:
-/// a Rust library can't be unloaded, and the old copy stays mapped, unused.
-fn maybe_mount_live_mods(gm: usize) {
-    use std::time::{Instant, UNIX_EPOCH};
-    thread_local! {
-        static LAST_CHECK: Cell<Option<Instant>> = const { Cell::new(None) };
-        static LOADED: Cell<((u64, u32), Option<LiveModsFns>)> = const { Cell::new(((0, 0), None)) };
-        static DIR: RefCell<Option<std::ffi::CString>> = const { RefCell::new(None) };
-    }
-    let now = Instant::now();
-    if !LAST_CHECK.with(|c| c.get().is_some_and(|t| now.duration_since(t).as_millis() < 500)) {
-        LAST_CHECK.with(|c| c.set(Some(now)));
-        if let Some(lib) = livemods_path() {
-            let mtime = std::fs::metadata(&lib)
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| (d.as_secs(), d.subsec_nanos()));
-            if let Some(mtime) = mtime.filter(|&m| m != LOADED.with(|l| l.get().0)) {
-                let map_dir = live_settings_path().and_then(|p| p.parent().map(|d| d.to_path_buf()));
-                match gate::verify_livemods_load(&lib, map_dir.as_deref()) {
-                    Err(why) => {
-                        eprintln!("arkfix: GATE REFUSED {}: {why}", lib.display());
-                        // Record mtime so we don't log every 500 ms for the same refused file;
-                        // the previously loaded known-good library stays active untouched.
-                        LOADED.with(|l| l.set((mtime, l.get().1)));
-                    }
-                    Ok(hash) => {
-                        let copy = std::env::temp_dir().join(format!("arkfix-livemods-{}-{}-{}.so", std::process::id(), mtime.0, mtime.1));
-                        let tick = std::fs::copy(&lib, &copy).ok().and_then(|_| unsafe {
-                            let path = std::ffi::CString::new(copy.as_os_str().as_encoded_bytes()).ok()?;
-                            let h = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
-                            if h.is_null() {
-                                return None;
-                            }
-                            let (t, c) = (libc::dlsym(h, c"livemods_tick_v2".as_ptr()), libc::dlsym(h, c"livemods_command_v2".as_ptr()));
-                            let tap = libc::dlsym(h, c"livemods_tap_v1".as_ptr()) as usize;
-                            (!t.is_null() && !c.is_null()).then(|| LiveModsFns { tick: std::mem::transmute(t), command: std::mem::transmute(c), tap })
-                        });
-                        let _ = std::fs::remove_file(&copy);
-                        eprintln!(
-                            "arkfix: live mods library {} (sha256 {}) {}",
-                            lib.display(),
-                            &hash[..12],
-                            if tick.is_some() { "loaded" } else { "failed to load" }
-                        );
-                        LOADED.with(|l| l.set((mtime, tick.or(l.get().1))));
-                        LIVEMODS_COMMAND.store(LOADED.with(|l| l.get().1).map_or(0, |f| f.command as usize), Ordering::Release);
-                        taps::LIVEMODS_TAP.store(LOADED.with(|l| l.get().1).map_or(0, |f| f.tap), Ordering::Release);
-                    }
-                }
-            }
-        }
-    }
-    let Some(fns) = LOADED.with(|l| l.get().1) else { return };
-    if DIR.with(|d| d.borrow().is_none()) {
-        let Some(dir) = live_settings_path().and_then(|p| p.parent().map(|d| d.to_path_buf())) else { return };
-        let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
-        DIR.with(|d| *d.borrow_mut() = Some(c));
-    }
-    DIR.with(|d| unsafe { (fns.tick)(d.borrow().as_ref().unwrap().as_ptr(), gm) });
-}
-
-#[derive(Clone, Copy)]
-struct LiveModsFns {
-    tick: unsafe extern "C" fn(*const libc::c_char, usize),
-    command: unsafe extern "C" fn(usize, usize) -> bool,
-    /// `livemods_tap_v1`, 0 in a library without analytics.
-    tap: usize,
-}
-
-static LIVEMODS_COMMAND: AtomicUsize = AtomicUsize::new(0);
 static SERVER_GLOBAL_COMMAND_ORIG: AtomicUsize = AtomicUsize::new(0);
 static SERVER_CHEAT_ORIG: AtomicUsize = AtomicUsize::new(0);
 
@@ -3198,7 +3150,7 @@ extern "C" fn server_global_command(pc: usize, text: usize) {
 }
 
 fn to_livemods_or(orig: &AtomicUsize, pc: usize, text: usize) {
-    let cmd = LIVEMODS_COMMAND.load(Ordering::Acquire);
+    let cmd = unsafe { (*hotswap::host().livemods_command).load(Ordering::Acquire) };
     if cmd != 0 {
         let f: unsafe extern "C" fn(usize, usize) -> bool = unsafe { std::mem::transmute(cmd) };
         if unsafe { f(pc, text) } {
@@ -3209,7 +3161,7 @@ fn to_livemods_or(orig: &AtomicUsize, pc: usize, text: usize) {
     original(pc, text);
 }
 
-fn livemods_path() -> Option<std::path::PathBuf> {
+pub(crate) fn livemods_path() -> Option<std::path::PathBuf> {
     if let Some(p) = std::env::var_os("ARKFIX_LIVEMODS").filter(|p| !p.is_empty()) {
         return Some(p.into());
     }
@@ -3471,6 +3423,9 @@ unsafe fn install_ansi_threadsafe() -> Result<(), &'static str> {
     // Safe when libjemalloc2 / libmimalloc2 is preloaded; skips FMallocThreadSafeProxy mutex.
     let addr = 0x1b542f0usize;
     let cur = unsafe { std::slice::from_raw_parts(addr as *const u8, 3) };
+    if cur == [0xb0, 0x01, 0xc3] {
+        return Ok(());
+    }
     if cur != [0x31, 0xc0, 0xc3] {
         return Err("FMallocAnsi::IsInternallyThreadSafe bytes don't match");
     }
@@ -3489,19 +3444,13 @@ fn is_server() -> bool {
     std::fs::read_link("/proc/self/exe").is_ok_and(|p| p.ends_with("ShooterGameServer"))
 }
 
-extern "C" fn install() {
-    if !is_server() {
-        return;
-    }
-    if let Some(m) = std::env::var("ARKFIX_MASK").ok().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
-        arkfix_mask.store(m, Ordering::Relaxed);
-        eprintln!("arkfix: ARKFIX_MASK={m:x}");
-    }
-    handover::init();
+pub(crate) fn activate_with_host(host_ptr: *const hotswap::ArkfixHostV1) -> (u32, u32) {
+    hotswap::set_current_host(host_ptr);
+    let mut hooks_ok = 0u32;
     for f in fixes() {
-        match unsafe { hook(f.addr, &f.prologue, f.replacement) } {
-            Ok(original) => {
-                f.original.store(original, Ordering::Relaxed);
+        match unsafe { attach_hook(f.addr, &f.prologue, f.replacement, f.original) } {
+            Ok(()) => {
+                hooks_ok += 1;
                 eprintln!("arkfix: {}", f.name);
             }
             Err(e) => eprintln!("arkfix: skipped \"{}\": {e}", f.name),
@@ -3509,34 +3458,82 @@ extern "C" fn install() {
     }
     // UClass::FindFunctionByName: push r14; push rbx; test edx,edx; je +0x168
     match unsafe {
-        hook_rel32(
+        attach_hook_rel32(
             0x1cd57b0,
             &Prologue(&[0x41, 0x56, 0x53, 0x85, 0xd2, 0x0f, 0x84, 0x68, 0x01, 0x00, 0x00]),
             7,
             find_function_by_name as *const () as usize,
+            &FIND_FUNC_ORIG,
         )
     } {
-        Ok(original) => {
-            FIND_FUNC_ORIG.store(original, Ordering::Relaxed);
+        Ok(()) => {
+            hooks_ok += 1;
             eprintln!("arkfix: UClass::FindFunctionByName uses wait-free flattened dispatch table");
         }
         Err(e) => eprintln!("arkfix: skipped FindFunctionByName: {e}"),
     }
     // FRenderingThreadTickHeartbeat::Run: push rbp; mov rbp,rsp; jmp +0x2b
-    match unsafe { hook_replace(0x22b63c0, &[0x55, 0x48, 0x89, 0xe5, 0xeb, 0x2b], rt_heartbeat_run as *const () as usize) } {
-        Ok(()) => eprintln!("arkfix: RTHeartBeat sleeps 250 ms instead of spinning on headless server"),
+    match unsafe { attach_hook_replace(0x22b63c0, &[0x55, 0x48, 0x89, 0xe5, 0xeb, 0x2b], rt_heartbeat_run as *const () as usize) } {
+        Ok(()) => {
+            hooks_ok += 1;
+            eprintln!("arkfix: RTHeartBeat sleeps 250 ms instead of spinning on headless server");
+        }
         Err(e) => eprintln!("arkfix: skipped RTHeartBeat: {e}"),
     }
-    match unsafe { install_fast_gettid() } {
-        Ok(()) => eprintln!("arkfix: syscall(SYS_gettid) cached in TLS across all 53 engine call sites"),
+    match unsafe { install_fast_gettid((*host_ptr).real_syscall) } {
+        Ok(()) => {
+            hooks_ok += 1;
+            eprintln!("arkfix: syscall(SYS_gettid) cached in TLS across all 53 engine call sites");
+        }
         Err(e) => eprintln!("arkfix: skipped fast gettid: {e}"),
     }
-    taps::install();
-    save::install();
+    let taps_ok = taps::install();
+    hooks_ok += save::install();
     match unsafe { install_ansi_threadsafe() } {
         Ok(()) => eprintln!("arkfix: FMallocAnsi marked thread-safe (skips global FMallocThreadSafeProxy mutex)"),
         Err(e) => eprintln!("arkfix: skipped FMallocAnsi thread-safe patch: {e}"),
     }
+    (hooks_ok, taps_ok)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arkfix_activate_v1(host_ptr: *const hotswap::ArkfixHostV1, out_hooks: *mut u32, out_taps: *mut u32) -> i32 {
+    if host_ptr.is_null() || unsafe { (*host_ptr).abi_version } != hotswap::HOST_ABI_V1 {
+        return -1;
+    }
+    let (h, t) = activate_with_host(host_ptr);
+    if !out_hooks.is_null() {
+        unsafe { *out_hooks = h };
+    }
+    if !out_taps.is_null() {
+        unsafe { *out_taps = t };
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arkfix_deactivate_v1() {
+    flush_parked_timers();
+    save::deactivate();
+}
+
+extern "C" fn install() {
+    if !is_server() {
+        return;
+    }
+    // If another libarkfix.so (gen 1) is already the LD_PRELOAD host in this process, we were
+    // dlopen()ed for hot-swap: stay inert here and wait for the host to call arkfix_activate_v1.
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_host_v1".as_ptr()) } as usize;
+    let mine = hotswap::arkfix_host_v1 as *const () as usize;
+    if sym != 0 && sym != mine {
+        return;
+    }
+    if let Some(m) = std::env::var("ARKFIX_MASK").ok().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
+        arkfix_mask.store(m, Ordering::Relaxed);
+        eprintln!("arkfix: ARKFIX_MASK={m:x}");
+    }
+    handover::init();
+    hotswap::init_host_and_activate();
 }
 
 #[used]
