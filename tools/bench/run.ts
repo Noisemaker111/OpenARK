@@ -138,8 +138,7 @@ if (!flag("force")) {
 if ((localJoin || asServer) && SERVER_STATE.some(existsSync)) die(`a server's save or settings are already here (${SERVER_STATE.filter(existsSync).join(", ")}); a bench server would overwrite them`);
 
 if (!flag("no-build")) {
-  const cargo = existsSync(join(homedir(), ".cargo", "bin", "cargo.exe")) ? join(homedir(), ".cargo", "bin", "cargo.exe") : "cargo";
-  const b = spawnSync(cargo, ["build", "--release", "-p", "ark-render"], { cwd: repo, stdio: "inherit" });
+  const b = spawnSync("cargo", ["build", "--release", "-p", "ark-render"], { cwd: repo, stdio: "inherit" });
   if (b.status) die("build failed");
 }
 const dll = join(repo, "target", "release", "d3d11.dll");
