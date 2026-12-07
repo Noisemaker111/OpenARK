@@ -91,6 +91,65 @@ pub unsafe fn hook(addr: usize, prologue: &Prologue, replacement: usize) -> Resu
     Ok(original)
 }
 
+/// Every argument register at a tapped function's entry, as the tap stub saved them; the
+/// function's stack arguments start at `stack`.
+#[repr(C)]
+pub struct Regs {
+    pub xmm: [[f32; 4]; 8],
+    _pad: u64,
+    pub r9: usize,
+    pub r8: usize,
+    pub rcx: usize,
+    pub rdx: usize,
+    pub rsi: usize,
+    pub rdi: usize,
+    pub ret: usize,
+    pub stack: [usize; 4],
+}
+
+/// Runs `tap(regs, kind)` at the start of the function at `addr`, then the function
+/// itself with every argument register and the stack exactly as its caller left them, so
+/// the tap needs no knowledge of the function's signature to leave it unchanged.
+///
+/// # Safety
+/// As `hook`; `tap` must not unwind.
+pub unsafe fn hook_tap(addr: usize, prologue: &Prologue, kind: u32, tap: extern "C" fn(*const Regs, u32)) -> Result<(), String> {
+    let mut code: Vec<u8> = vec![0x57, 0x56, 0x52, 0x51, 0x41, 0x50, 0x41, 0x51]; // push rdi rsi rdx rcx r8 r9
+    code.extend([0x48, 0x81, 0xec, 0x88, 0, 0, 0]); // sub rsp, 0x88 (keeps the call 16-byte aligned)
+    for n in 0..8u8 {
+        code.extend([0xf3, 0x0f, 0x7f, 0x44 | (n << 3), 0x24, n * 16]); // movdqu [rsp+16n], xmmN
+    }
+    code.extend([0x48, 0x89, 0xe7]); // mov rdi, rsp
+    code.push(0xbe); // mov esi, kind
+    code.extend(kind.to_le_bytes());
+    let call_at = code.len();
+    code.extend([0xff, 0x15, 0, 0, 0, 0]); // call [rip+tap]
+    for n in 0..8u8 {
+        code.extend([0xf3, 0x0f, 0x6f, 0x44 | (n << 3), 0x24, n * 16]); // movdqu xmmN, [rsp+16n]
+    }
+    code.extend([0x48, 0x81, 0xc4, 0x88, 0, 0, 0]); // add rsp, 0x88
+    code.extend([0x41, 0x59, 0x41, 0x58, 0x59, 0x5a, 0x5e, 0x5f]); // pop r9 r8 rcx rdx rsi rdi
+    let jmp_at = code.len();
+    code.extend([0xff, 0x25, 0, 0, 0, 0]); // jmp [rip+original]
+    while code.len() % 8 != 0 {
+        code.push(0xcc);
+    }
+    let tap_slot = code.len();
+    code.extend((tap as usize).to_le_bytes());
+    let orig_slot = code.len();
+    code.extend(0usize.to_le_bytes());
+    code[call_at + 2..call_at + 6].copy_from_slice(&((tap_slot - (call_at + 6)) as i32).to_le_bytes());
+    code[jmp_at + 2..jmp_at + 6].copy_from_slice(&((orig_slot - (jmp_at + 6)) as i32).to_le_bytes());
+    let stub = near_alloc(code.len() + 8)?;
+    let stub = (stub + 7) & !7;
+    // SAFETY: freshly allocated executable memory, not yet reachable from any code.
+    unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), stub as *mut u8, code.len()) };
+    let original = unsafe { hook(addr, prologue, stub)? };
+    // SAFETY: an aligned 8-byte store; the stub's own jump reads it.
+    unsafe { ((stub + orig_slot) as *const std::sync::atomic::AtomicUsize).as_ref().unwrap().store(original, std::sync::atomic::Ordering::Release) };
+    Ok(())
+}
+
 /// Like `hook`, when the copied prologue contains one 32-bit PC-relative displacement
 /// (e.g. a `je rel32` at `rel_off..rel_off+4`) whose target must be relocated into the
 /// trampoline.

@@ -8,6 +8,7 @@
 mod gate;
 mod handover;
 mod hook;
+mod taps;
 
 use hook::{Prologue, hook, hook_rel32, hook_replace};
 use std::cell::{Cell, RefCell};
@@ -3133,7 +3134,8 @@ fn maybe_mount_live_mods(gm: usize) {
                                 return None;
                             }
                             let (t, c) = (libc::dlsym(h, c"livemods_tick_v2".as_ptr()), libc::dlsym(h, c"livemods_command_v2".as_ptr()));
-                            (!t.is_null() && !c.is_null()).then(|| LiveModsFns { tick: std::mem::transmute(t), command: std::mem::transmute(c) })
+                            let tap = libc::dlsym(h, c"livemods_tap_v1".as_ptr()) as usize;
+                            (!t.is_null() && !c.is_null()).then(|| LiveModsFns { tick: std::mem::transmute(t), command: std::mem::transmute(c), tap })
                         });
                         let _ = std::fs::remove_file(&copy);
                         eprintln!(
@@ -3144,6 +3146,7 @@ fn maybe_mount_live_mods(gm: usize) {
                         );
                         LOADED.with(|l| l.set((mtime, tick.or(l.get().1))));
                         LIVEMODS_COMMAND.store(LOADED.with(|l| l.get().1).map_or(0, |f| f.command as usize), Ordering::Release);
+                        taps::LIVEMODS_TAP.store(LOADED.with(|l| l.get().1).map_or(0, |f| f.tap), Ordering::Release);
                     }
                 }
             }
@@ -3162,6 +3165,8 @@ fn maybe_mount_live_mods(gm: usize) {
 struct LiveModsFns {
     tick: unsafe extern "C" fn(*const libc::c_char, usize),
     command: unsafe extern "C" fn(usize, usize) -> bool,
+    /// `livemods_tap_v1`, 0 in a library without analytics.
+    tap: usize,
 }
 
 static LIVEMODS_COMMAND: AtomicUsize = AtomicUsize::new(0);
@@ -3417,6 +3422,7 @@ extern "C" fn install() {
         Ok(()) => eprintln!("arkfix: syscall(SYS_gettid) cached in TLS across all 53 engine call sites"),
         Err(e) => eprintln!("arkfix: skipped fast gettid: {e}"),
     }
+    taps::install();
     match unsafe { install_ansi_threadsafe() } {
         Ok(()) => eprintln!("arkfix: FMallocAnsi marked thread-safe (skips global FMallocThreadSafeProxy mutex)"),
         Err(e) => eprintln!("arkfix: skipped FMallocAnsi thread-safe patch: {e}"),

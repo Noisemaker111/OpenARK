@@ -14,6 +14,8 @@ pub mod live_settings;
 pub mod plan;
 pub mod sync;
 #[cfg(target_os = "linux")]
+mod analytics;
+#[cfg(target_os = "linux")]
 mod census;
 #[cfg(target_os = "linux")]
 pub(crate) mod gate;
@@ -149,6 +151,7 @@ mod tick {
             check_list(st, now);
         }
         check_reconnect(st);
+        crate::analytics::tick(&st.dir, gm);
         crate::census::tick(&st.dir);
         crate::weapons::tick(&st.dir);
         crate::live_settings::tick(&st.dir, gm);
