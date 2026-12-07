@@ -565,6 +565,7 @@ export function App() {
           />
         ) : scope.kind === "server" ? (
           <GameServerView
+            key={scope.id}
             identifier={scope.id}
             tab={serverTab}
             owner={status.me.owner}

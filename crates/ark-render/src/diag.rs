@@ -133,7 +133,7 @@ const TRAVEL_FAIL_NAMES: [&str; 12] = [
 ];
 
 fn record_failure(event_kind: &str, code: i32, kname: &str, error: *const FString) {
-    let summary = format!("{kname}: {}", read_fstring(error));
+    let summary = redact_secrets(&format!("{kname}: {}", read_fstring(error)));
     crate::log(&format!("diag: {} {summary}", event_kind.to_ascii_uppercase()));
     event(event_kind, &summary, &format!("\"code\":{code},\"type\":\"{kname}\""));
     if let Ok(mut g) = LAST_FAILURE.lock() {
