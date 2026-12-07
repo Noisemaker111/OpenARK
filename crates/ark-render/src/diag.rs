@@ -390,16 +390,47 @@ fn format_hotspots(gt_diff: &Counts, rt_diff: &Counts, include_names: bool) -> (
     (json, summary, primary_chain)
 }
 
-/// Emits a `hitch` event for >100 ms frames (after the first 15 s of boot) and a 10 s heartbeat
-/// including context (map/menu/draws/RAM), bottleneck classification, and PDB caller chains.
-pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_frames: u64) {
-    let now = elapsed_ms();
-    if now > 15_000 && frame_ms >= 100 {
-        let prev = LAST_HITCH_MS.load(Relaxed);
-        if now.saturating_sub(prev) >= 500
-            && LAST_HITCH_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_ok()
-        {
-            let n = HITCH_COUNT.fetch_add(1, Relaxed) + 1;
+enum BgTask {
+    Hitch {
+        now: u64,
+        hitch_num: u64,
+        frame_ms: u64,
+        gt_ms: f64,
+        rt_ms: f64,
+        gpu_ms: f64,
+        total_frames: u64,
+    },
+    Heartbeat {
+        hitches: u64,
+        frame_ms: u64,
+        gt_ms: f64,
+        rt_ms: f64,
+        gpu_ms: f64,
+        total_frames: u64,
+    },
+    WriteProfile,
+}
+
+/// Bounded channel feeding a single background logger thread so `RHIEndFrame` on the RHI
+/// thread never blocks on disk I/O, PDB symbol sorting/demangling, or sampler locks.
+/// Spawned lazily on first telemetry/profile task (never inside `DllMain`).
+static BG_TX: OnceLock<std::sync::mpsc::SyncSender<BgTask>> = OnceLock::new();
+
+fn bg_sender() -> &'static std::sync::mpsc::SyncSender<BgTask> {
+    BG_TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<BgTask>(64);
+        let _ = std::thread::Builder::new().name("ark-render-diag".into()).spawn(move || {
+            for task in rx {
+                handle_bg_task(task);
+            }
+        });
+        tx
+    })
+}
+
+fn handle_bg_task(task: BgTask) {
+    match task {
+        BgTask::Hitch { now, hitch_num, frame_ms, gt_ms, rt_ms, gpu_ms, total_frames } => {
             let ctx = capture_context_and_rhi(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
             let (gt_diff, rt_diff) = take_sampler_diff();
             let (hot_json, hot_txt, primary_chain) = format_hotspots(&gt_diff, &rt_diff, true);
@@ -418,7 +449,7 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
                 &rt_diff,
             );
             let extra = format!(
-                "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{n}{}{hot_json}",
+                "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{hitch_num}{}{hot_json}",
                 ctx.json,
             );
             event(
@@ -427,8 +458,66 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
                 &extra,
             );
             crate::log(&format!(
-                "diag: HITCH #{n} {frame_ms}ms (GT {gt_ms:.1}ms, RT {rt_ms:.1}ms, GPU {gpu_ms:.1}ms){hot_txt}"
+                "diag: HITCH #{hitch_num} {frame_ms}ms (GT {gt_ms:.1}ms, RT {rt_ms:.1}ms, GPU {gpu_ms:.1}ms){hot_txt}"
             ));
+        }
+        BgTask::Heartbeat { hitches, frame_ms, gt_ms, rt_ms, gpu_ms, total_frames } => {
+            let ctx = capture_context_and_rhi(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
+            let (gt_diff, rt_diff) = take_sampler_diff();
+            let (hot_json, hot_txt, _) = format_hotspots(&gt_diff, &rt_diff, gt_ms >= 5.0 || rt_ms >= 5.0);
+            crate::report::record_heartbeat(
+                &ctx.map,
+                ctx.loading,
+                ctx.in_body,
+                frame_ms,
+                gt_ms,
+                rt_ms,
+                gpu_ms,
+                ctx.bottleneck,
+                ctx.ram_mb,
+                ctx.rhi,
+                &gt_diff,
+                &rt_diff,
+            );
+            let extra = format!(
+                "\"frames\":{total_frames},\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"hitches\":{hitches}{}{hot_json}",
+                ctx.json,
+            );
+            event("heartbeat", "10s frame & thread telemetry", &extra);
+            if !hot_txt.is_empty() {
+                crate::log(&format!("diag: spike GT {gt_ms:.1}ms RT {rt_ms:.1}ms{hot_txt}"));
+            }
+        }
+        BgTask::WriteProfile => {
+            crate::hooks::write_profile();
+        }
+    }
+}
+
+/// Queues a periodic `ark-render-profile.txt` write on the background thread (non-blocking).
+pub(crate) fn enqueue_profile_write() {
+    let _ = bg_sender().try_send(BgTask::WriteProfile);
+}
+
+/// Queues a `hitch` event for >100 ms frames (after the first 15 s of boot) and a 10 s heartbeat
+/// onto the background logger thread without touching disk or symbols on the RHI thread.
+pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_frames: u64) {
+    let now = elapsed_ms();
+    if now > 15_000 && frame_ms >= 100 {
+        let prev = LAST_HITCH_MS.load(Relaxed);
+        if now.saturating_sub(prev) >= 500
+            && LAST_HITCH_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_ok()
+        {
+            let hitch_num = HITCH_COUNT.fetch_add(1, Relaxed) + 1;
+            let _ = bg_sender().try_send(BgTask::Hitch {
+                now,
+                hitch_num,
+                frame_ms,
+                gt_ms,
+                rt_ms,
+                gpu_ms,
+                total_frames,
+            });
         }
     }
     let prev_snap = LAST_SNAPSHOT_MS.load(Relaxed);
@@ -436,31 +525,14 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
         && LAST_SNAPSHOT_MS.compare_exchange(prev_snap, now, Relaxed, Relaxed).is_ok()
     {
         let hitches = HITCH_COUNT.load(Relaxed);
-        let ctx = capture_context_and_rhi(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
-        let (gt_diff, rt_diff) = take_sampler_diff();
-        let (hot_json, hot_txt, _) = format_hotspots(&gt_diff, &rt_diff, gt_ms >= 5.0 || rt_ms >= 5.0);
-        crate::report::record_heartbeat(
-            &ctx.map,
-            ctx.loading,
-            ctx.in_body,
+        let _ = bg_sender().try_send(BgTask::Heartbeat {
+            hitches,
             frame_ms,
             gt_ms,
             rt_ms,
             gpu_ms,
-            ctx.bottleneck,
-            ctx.ram_mb,
-            ctx.rhi,
-            &gt_diff,
-            &rt_diff,
-        );
-        let extra = format!(
-            "\"frames\":{total_frames},\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"hitches\":{hitches}{}{hot_json}",
-            ctx.json,
-        );
-        event("heartbeat", "10s frame & thread telemetry", &extra);
-        if !hot_txt.is_empty() {
-            crate::log(&format!("diag: spike GT {gt_ms:.1}ms RT {rt_ms:.1}ms{hot_txt}"));
-        }
+            total_frames,
+        });
     }
 }
 

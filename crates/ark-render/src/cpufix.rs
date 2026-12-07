@@ -528,6 +528,11 @@ unsafe fn eq_wide_ci(mut a: *const u16, mut b: *const u16) -> bool {
     }
 }
 
+/// `EName::NAME_MaxHardcodedNameIndex` in `ShooterGame.pdb` is `501`.
+/// Permanent NULL holes only exist strictly below `502`; at or above `502` a NULL slot
+/// can only be an in-flight concurrent allocation.
+const MAX_HARDCODED_NAME_INDEX: i32 = 502;
+
 /// Pack `(tag24 << 40) | (entry_ptr_low40)`? No: pointers on Windows x64 can be >40 bits,
 /// so store `entry_ptr: AtomicUsize` directly (`0` = empty) in slots!
 struct OpenPtrIndex {
@@ -535,6 +540,7 @@ struct OpenPtrIndex {
     mask: usize,
     wide: bool,
     synced: AtomicI32,
+    overflowed: AtomicBool,
     sync_lock: Mutex<()>,
 }
 
@@ -549,6 +555,7 @@ impl OpenPtrIndex {
             mask: cap - 1,
             wide,
             synced: AtomicI32::new(0),
+            overflowed: AtomicBool::new(false),
             sync_lock: Mutex::new(()),
         }
     }
@@ -581,15 +588,19 @@ impl OpenPtrIndex {
         let mut idx = (h as usize) & self.mask;
         for _ in 0..64 {
             let cur = self.slots[idx].load(Ordering::Relaxed);
-            if cur == 0 {
-                let _ = self.slots[idx].compare_exchange(0, entry as usize, Ordering::Release, Ordering::Relaxed);
+            if cur == entry as usize {
                 return;
             }
-            if cur == entry as usize {
+            if cur == 0
+                && self.slots[idx]
+                    .compare_exchange(0, entry as usize, Ordering::Release, Ordering::Relaxed)
+                    .is_ok()
+            {
                 return;
             }
             idx = (idx + 1) & self.mask;
         }
+        self.overflowed.store(true, Ordering::Release);
     }
 
     #[cold]
@@ -602,6 +613,7 @@ impl OpenPtrIndex {
             let ci = (i as usize) >> 14;
             let ei = (i as usize) & 0x3fff;
             if ci >= 256 {
+                complete = false;
                 break;
             }
             let chunk = names.chunks[ci];
@@ -611,9 +623,7 @@ impl OpenPtrIndex {
             }
             let entry = unsafe { *chunk.add(ei) };
             if entry.is_null() {
-                // Hardcoded EName gaps leave permanent NULL holes in FName::GetNames();
-                // only treat a NULL very close to the live tail as an in-flight addition.
-                if i + 32 >= target {
+                if i >= MAX_HARDCODED_NAME_INDEX || i + 32 >= target {
                     complete = false;
                     break;
                 }
@@ -628,29 +638,42 @@ impl OpenPtrIndex {
     }
 
     #[inline]
-    fn find_ansi(&self, s: *const u8) -> (Option<i32>, bool) {
-        let Some((h, _)) = hash_ansi_ascii(s) else { return (None, false) };
+    fn find_ansi(&self, s: *const u8) -> (Option<i32>, bool, i32) {
+        self.find_ansi_in(s, Self::names_array())
+    }
+
+    #[inline]
+    fn find_ansi_in(&self, s: *const u8, names: Option<&NameEntryArray>) -> (Option<i32>, bool, i32) {
+        let Some((h, _)) = hash_ansi_ascii(s) else { return (None, false, 0) };
         let mut complete = true;
-        if let Some(names) = Self::names_array() {
-            if names.num_elements.load(Ordering::Acquire) > self.synced.load(Ordering::Acquire) {
+        let synced_before = if let Some(names) = names {
+            let cur_synced = self.synced.load(Ordering::Acquire);
+            if names.num_elements.load(Ordering::Acquire) > cur_synced {
                 complete = self.catch_up(names);
+                self.synced.load(Ordering::Acquire)
+            } else {
+                cur_synced
             }
         } else {
+            complete = false;
+            0
+        };
+        if self.overflowed.load(Ordering::Acquire) {
             complete = false;
         }
         let mut idx = (h as usize) & self.mask;
         for _ in 0..64 {
             let cur = self.slots[idx].load(Ordering::Acquire);
             if cur == 0 {
-                return (None, complete);
+                return (None, complete, synced_before);
             }
             let e = unsafe { &*(cur as *const FNameEntry) };
             if unsafe { eq_ansi_ci(e.ansi_ptr(), s) } {
-                return (Some(e.index >> 1), true);
+                return (Some(e.index >> 1), true, synced_before);
             }
             idx = (idx + 1) & self.mask;
         }
-        (None, false)
+        (None, false, synced_before)
     }
 
     #[inline]
@@ -662,6 +685,9 @@ impl OpenPtrIndex {
                 complete = self.catch_up(names);
             }
         } else {
+            complete = false;
+        }
+        if self.overflowed.load(Ordering::Acquire) {
             complete = false;
         }
         let mut idx = (h as usize) & self.mask;
@@ -686,33 +712,41 @@ unsafe extern "system" fn fname_find_or_add_ansi(
     name_case: i32,
     out_idx: *mut i32,
 ) -> bool {
+    let mut checked_synced: Option<i32> = None;
     // Fast path for normal Find (0) or Add (1) when caller didn't pre-supply an index.
     if !name.is_null() && !out_idx.is_null() && unsafe { *out_idx } < 0 && find_type != 2 {
         let idx = ANSI_INDEX.get_or_init(|| OpenPtrIndex::new(ANSI_SLOTS, false));
         match idx.find_ansi(name) {
-            (Some(found), _) => {
+            (Some(found), _, _) => {
                 unsafe { *out_idx = found };
                 count(C_FNAME_ANSI, false);
                 return true;
             }
             // FNAME_Find (0) on a fully-synced ASCII name that isn't in the table: return false directly.
-            (None, true) if find_type == 0 => {
+            (None, true, _) if find_type == 0 => {
                 count(C_FNAME_ANSI, false);
                 return false;
+            }
+            (None, true, synced) => {
+                checked_synced = Some(synced);
             }
             _ => {}
         }
     }
     count(C_FNAME_ANSI, true);
-    let before = ANSI_INDEX.get().map_or(0, |i| i.synced.load(Ordering::Relaxed));
     let orig: unsafe extern "system" fn(*const u8, i32, i32, *mut i32) -> bool =
         unsafe { core::mem::transmute(FNAME_ANSI_ORIG.load(Ordering::Relaxed)) };
     let r = unsafe { orig(name, find_type, name_case, out_idx) };
-    if r && !out_idx.is_null() && unsafe { *out_idx } < before {
-        let n = COUNTS[C_FNAME_ANSI][2].fetch_add(1, Ordering::Relaxed);
-        if n < 8 {
-            let text = unsafe { std::ffi::CStr::from_ptr(name as *const _) }.to_string_lossy();
-            crate::log(&format!("cpufix: FName ANSI index missed existing {text:?} (index {}, synced {before}, find {find_type})", unsafe { *out_idx }));
+    if let Some(before) = checked_synced {
+        if r && !out_idx.is_null() && unsafe { *out_idx } < before {
+            let n = COUNTS[C_FNAME_ANSI][2].fetch_add(1, Ordering::Relaxed);
+            if n < 8 {
+                let text = unsafe { std::ffi::CStr::from_ptr(name as *const _) }.to_string_lossy();
+                crate::log(&format!(
+                    "cpufix: FName ANSI index missed existing {text:?} (index {}, synced {before}, find {find_type})",
+                    unsafe { *out_idx }
+                ));
+            }
         }
     }
     r
@@ -3316,5 +3350,62 @@ mod tests {
             assert_eq!(weak_ptr_is_valid_impl(base, [-1i32, 77].as_ptr(), 0, 0), 0);
             assert_eq!(weak_ptr_is_valid_impl(base, [0i32, 0].as_ptr(), 0, 0), 0);
         }
+    }
+
+    #[test]
+    fn fname_index_handles_overflow_and_dynamic_null_holes() {
+        #[repr(C)]
+        struct FakeAnsiEntry {
+            header: FNameEntry,
+            text: [u8; 32],
+        }
+        fn make_entry(name_idx: i32, s: &str) -> Box<FakeAnsiEntry> {
+            let mut text = [0u8; 32];
+            text[..s.len()].copy_from_slice(s.as_bytes());
+            Box::new(FakeAnsiEntry {
+                header: FNameEntry { index: name_idx << 1, _pad: 0, hash_next: core::ptr::null() },
+                text,
+            })
+        }
+
+        // 1. Overflow disables negative caching (`complete` must become false).
+        let tiny = OpenPtrIndex::new(4, false);
+        let entries: Vec<Box<FakeAnsiEntry>> = (0..10).map(|i| make_entry(i, &format!("Name_{i}"))).collect();
+        for e in &entries {
+            tiny.insert_entry(&e.header);
+        }
+        assert!(tiny.overflowed.load(Ordering::Acquire));
+        let mut chunk0 = vec![core::ptr::null::<FNameEntry>(); 16384];
+        for (i, e) in entries.iter().enumerate() {
+            chunk0[i] = &e.header;
+        }
+        let mut chunks = [core::ptr::null::<*const FNameEntry>(); 256];
+        chunks[0] = chunk0.as_ptr();
+        let names = NameEntryArray { chunks, num_elements: AtomicI32::new(10), num_chunks: AtomicI32::new(1) };
+        tiny.synced.store(10, Ordering::Release);
+        let (hit, complete, _) = tiny.find_ansi_in(b"DefinitelyAbsent\0".as_ptr(), Some(&names));
+        assert_eq!(hit, None);
+        assert!(!complete, "overflowed index must never claim complete negative hit");
+
+        // 2. Hardcoded NULL hole (< 502) is skipped, but dynamic NULL hole (>= 502) stops sync.
+        let idx = OpenPtrIndex::new(1024, false);
+        let mut chunk = vec![core::ptr::null::<FNameEntry>(); 16384];
+        let e_low = make_entry(10, "LowName");
+        let e_mid = make_entry(501, "LastHardcoded");
+        let e_after = make_entry(505, "AfterHole");
+        chunk[10] = &e_low.header;
+        chunk[501] = &e_mid.header;
+        // chunk[502] left NULL even though num_elements is 600 (> 32 past 502).
+        chunk[505] = &e_after.header;
+        let mut chunks2 = [core::ptr::null::<*const FNameEntry>(); 256];
+        chunks2[0] = chunk.as_ptr();
+        let names2 = NameEntryArray { chunks: chunks2, num_elements: AtomicI32::new(600), num_chunks: AtomicI32::new(1) };
+        let (found_low, complete_low, synced) = idx.find_ansi_in(b"lowname\0".as_ptr(), Some(&names2));
+        assert_eq!(found_low, Some(10));
+        assert!(complete_low);
+        assert_eq!(synced, 502, "sync must stop at first NULL hole >= 502");
+        let (found_miss, complete_miss, _) = idx.find_ansi_in(b"AfterHole\0".as_ptr(), Some(&names2));
+        assert_eq!(found_miss, None);
+        assert!(!complete_miss, "unsynced dynamic NULL hole must report incomplete");
     }
 }
