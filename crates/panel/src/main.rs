@@ -15,6 +15,7 @@ mod bob;
 mod bob_kb;
 mod cli;
 mod config;
+mod dinos;
 mod handover;
 mod http;
 mod modinstall;
@@ -1131,6 +1132,28 @@ async fn mods_status(State(app): State<Shared>, h: HeaderMap) -> Response {
         return r;
     }
     Json(mods::status(&app.cfg()).await).into_response()
+}
+
+#[derive(Deserialize, Default)]
+struct DinosQuery {
+    #[serde(default)]
+    refresh: Option<u8>,
+}
+
+async fn map_dinos(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    UrlPath(map): UrlPath<String>,
+    Query(q): Query<DinosQuery>,
+) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let refresh = q.refresh.is_some_and(|v| v != 0);
+    match dinos::read_census(&app.cfg(), &map, refresh).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
 }
 
 async fn workshop_details(ids: Vec<String>) -> Result<Vec<Value>, String> {
@@ -2471,6 +2494,7 @@ async fn main() {
                 .route("/api/logout", post(logout))
                 .route("/api/events", get(events_stream))
                 .route("/api/status", get(status))
+                .route("/api/map/{map}/dinos", get(map_dinos))
                 .route("/api/map/{map}/{what}", post(map_action))
                 .route("/api/cluster/{what}", post(cluster_action))
                 .route("/api/console", post(console))

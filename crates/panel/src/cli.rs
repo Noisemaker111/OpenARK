@@ -13,6 +13,7 @@ ark stop <map>|all           save and stop a map (or every running map)
 ark restart <map>|running    restart a map (or every running one)
 ark save <map>               save a map's world now
 ark players                  who is on, per map
+ark dinos <map> [--all|--json]  wild dino census (species, levels, aggression, spawn zones)
 ark say <message>            message everyone on every map
 ark run <map>|all <command>  an admin command, e.g. ark run island DestroyWildDinos
 ark logs <map>               follow a map's server log
@@ -155,6 +156,7 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
             }
             Ok(())
         }
+        ["dinos", ref rest @ ..] if !rest.is_empty() => print_dinos(&p, rest),
         ["say", ..] if a.len() > 1 => p.post("/api/broadcast", json!({ "text": a[1..].join(" ") })).map(|_| println!("sent")),
         ["run", name, ..] if a.len() > 2 => {
             let map = if name == "all" { None } else { Some(p.map(name)?.0) };
@@ -187,4 +189,114 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
         }
         _ => Err(format!("unknown command\n\n{HELP}")),
     }
+}
+
+fn print_dinos(p: &Panel, args: &[&str]) -> Result<(), String> {
+    let mut as_json = false;
+    let mut show_all = false;
+    let mut name_parts: Vec<&str> = Vec::new();
+    for &arg in args {
+        match arg {
+            "--json" => as_json = true,
+            "--all" => show_all = true,
+            _ => name_parts.push(arg),
+        }
+    }
+    if name_parts.is_empty() {
+        return Err("usage: ark dinos <map> [--all|--json]".into());
+    }
+    let (map, title) = p.map(&name_parts.join(" "))?;
+    let d = p.get(&format!("/api/map/{map}/dinos?refresh=1"))?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&d).unwrap_or_default());
+        return Ok(());
+    }
+    let total = d["total_wild"].as_u64().unwrap_or(0);
+    let sp_count = d["species_count"].as_u64().unwrap_or(0);
+    let avg = d["avg_level"].as_f64().unwrap_or(0.0);
+    let min_l = d["min_level"].as_i64().unwrap_or(0);
+    let max_l = d["max_level"].as_i64().unwrap_or(0);
+    let hi = d["level_120_plus"].as_u64().unwrap_or(0);
+    let agg_n = d["aggressive_count"].as_u64().unwrap_or(0);
+    let agg_pct = d["aggressive_pct"].as_f64().unwrap_or(0.0);
+    let z_en = d["zones_enabled"].as_u64().unwrap_or(0);
+    let z_bn = d["zones_below_normal"].as_u64().unwrap_or(0);
+    let s5 = d["spawns_5m"].as_u64().unwrap_or(0);
+    let d5 = d["deaths_5m"].as_u64().unwrap_or(0);
+    let s10 = d["spawns_10m"].as_u64().unwrap_or(0);
+    let d10 = d["deaths_10m"].as_u64().unwrap_or(0);
+    let track_s = d["tracking_s"].as_u64().unwrap_or(0);
+    let scan_ms = d["scan_ms"].as_f64().unwrap_or(0.0);
+
+    println!("{title} — {total} wild dinos ({sp_count} species)  ·  scanned in {scan_ms:.1} ms");
+    println!("  Levels:     avg {avg:.1}  (min {min_l}, max {max_l}, {hi} at 120+)");
+    println!("  Aggressive: {agg_pct:.1}% ({agg_n} of {total})");
+    let win_label = if track_s < 60 {
+        format!("{track_s}s tracked")
+    } else {
+        format!("{}m tracked", track_s / 60)
+    };
+    println!(
+        "  Zones:      {z_en} active, {z_bn} below normal  ·  last 5m: +{s5} / -{d5}  ·  10m: +{s10} / -{d10} ({win_label})"
+    );
+
+    let species = d["species"].as_array().cloned().unwrap_or_default();
+    let limit = if show_all { species.len() } else { 30.min(species.len()) };
+    println!();
+    println!("  {:<26} {:>5}  {:>5}  {:>9}  {:>4}  {:>6}", "Species", "Count", "Avg", "Min-Max", "120+", "Aggro");
+    for s in species.iter().take(limit) {
+        let name = s["species"].as_str().unwrap_or("");
+        let cnt = s["count"].as_u64().unwrap_or(0);
+        let a = s["avg_level"].as_f64().unwrap_or(0.0);
+        let mn = s["min_level"].as_i64().unwrap_or(0);
+        let mx = s["max_level"].as_i64().unwrap_or(0);
+        let h = s["level_120_plus"].as_u64().unwrap_or(0);
+        let ap = s["aggressive_pct"].as_f64().unwrap_or(0.0);
+        let range = format!("{mn}-{mx}");
+        println!("  {:<26} {:>5}  {:>5.1}  {:>9}  {:>4}  {:>5.0}%", name, cnt, a, range, h, ap);
+    }
+    if species.len() > limit {
+        println!("  … {} more species (pass --all to show all)", species.len() - limit);
+    }
+
+    let zones = d["zones"].as_array().cloned().unwrap_or_default();
+    let notable: Vec<&Value> = if show_all {
+        zones.iter().filter(|z| z["enabled"] == true).collect()
+    } else {
+        zones
+            .iter()
+            .filter(|z| {
+                z["enabled"] == true
+                    && (z["below_normal"] == true
+                        || z["spawns_5m"].as_u64().unwrap_or(0) > 0
+                        || z["deaths_5m"].as_u64().unwrap_or(0) > 0)
+            })
+            .take(40)
+            .collect()
+    };
+    println!();
+    println!(
+        "  Spawn zones ({}):",
+        if show_all { "all active" } else { "below normal or with recent spawns/deaths" }
+    );
+    if notable.is_empty() {
+        println!("    none below normal and no spawns/deaths recorded yet");
+    } else {
+        println!("  {:<36} {:<20} {:>9}  {:>5}  {:>9}  {:>5}", "Zone", "Type", "Cur/Des", "Fill", "5m +/-", "Fails");
+        for z in notable {
+            let name = z["name"].as_str().unwrap_or("");
+            let ctr = z["container"].as_str().unwrap_or("");
+            let cur = z["current"].as_i64().unwrap_or(0);
+            let des = z["desired"].as_i64().unwrap_or(0);
+            let fill = z["fill_pct"].as_f64().unwrap_or(0.0);
+            let sp = z["spawns_5m"].as_u64().unwrap_or(0);
+            let dt = z["deaths_5m"].as_u64().unwrap_or(0);
+            let fail = z["num_spawn_failures"].as_i64().unwrap_or(0);
+            let cd = format!("{cur}/{des}");
+            let sd = format!("+{sp}/-{dt}");
+            let flag = if z["below_normal"] == true { " !" } else { "" };
+            println!("  {:<36} {:<20} {:>9}  {:>4.0}%  {:>9}  {:>5}{flag}", name, ctr, cd, fill, sd, fail);
+        }
+    }
+    Ok(())
 }

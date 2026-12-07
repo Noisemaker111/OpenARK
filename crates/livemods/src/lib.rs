@@ -13,6 +13,8 @@
 pub mod plan;
 pub mod sync;
 #[cfg(target_os = "linux")]
+mod census;
+#[cfg(target_os = "linux")]
 mod mount;
 #[cfg(target_os = "linux")]
 mod players;
@@ -44,10 +46,16 @@ mod tick {
         static GAME_MODE: Cell<usize> = const { Cell::new(0) };
     }
 
-    /// Safe 1-arg stub kept so maps still running an older `libarkfix.so` (pre-v2) never
-    /// segfault if a newer `liblivemods.so` is deployed while they run.
+    /// 1-arg entry kept for maps running pre-v2 `libarkfix.so` so they still get live
+    /// dino census without restarting.
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn livemods_tick(_dir: *const c_char) {}
+    pub unsafe extern "C" fn livemods_tick(dir: *const c_char) {
+        if dir.is_null() {
+            return;
+        }
+        let Ok(d) = unsafe { CStr::from_ptr(dir) }.to_str() else { return };
+        crate::census::tick(Path::new(d));
+    }
 
     /// Called every game-mode tick with the map's folder and the game mode.
     ///
@@ -129,6 +137,7 @@ mod tick {
             check_list(st, now);
         }
         check_reconnect(st);
+        crate::census::tick(&st.dir);
         if st.sync.pending.is_some() {
             let ready = st.sync.pending.as_ref().is_some_and(|p| p.new.iter().all(|&id| installed(id)));
             for o in st.sync.step(ready, now) {
