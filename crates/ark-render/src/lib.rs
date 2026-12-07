@@ -27,6 +27,7 @@ mod hooks;
 mod loadfix;
 mod modsync;
 mod mallocfix;
+mod report;
 mod rhi_init;
 mod rhi_table;
 mod sampler;

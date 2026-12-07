@@ -368,6 +368,90 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
     (out, fields)
 }
 
+pub struct SessionRhiSummary {
+    pub renderer: &'static str,
+    pub frames: u64,
+    pub ms_p50: usize,
+    pub ms_p95: usize,
+    pub ms_p99: usize,
+    pub fps_median: f64,
+    pub game_ms: f64,
+    pub render_ms: f64,
+    pub gpu_ms: f64,
+    pub bound_pct: [f64; 3],
+    pub draws_pf: f64,
+    pub mergeable_pf: f64,
+    pub queries_pf: f64,
+    pub rhi_ms: f64,
+    pub top_rhi: Vec<(String, f64, f64)>,
+}
+
+/// Full-session RHI summary (percentiles, thread split, draws, top 10 slowest RHI methods).
+pub fn session_rhi_summary() -> SessionRhiSummary {
+    let b = snapshot();
+    let frames = b.frames.max(1);
+    let n: u64 = b.hist.iter().sum();
+    let pct = |p: f64| {
+        let target = (n as f64 * p) as u64;
+        let mut acc = 0;
+        b.hist
+            .iter()
+            .position(|&c| {
+                acc += c;
+                acc > target
+            })
+            .unwrap_or(250)
+    };
+    let mut rows = vec![];
+    let (mut rhi_ns, mut draws, mut queries) = (0u64, 0u64, 0u64);
+    for (t, table) in TABLES.iter().enumerate() {
+        for s in table.iter() {
+            let ns = b.nanos[t][s.index];
+            let calls = b.calls[t][s.index];
+            rhi_ns += ns;
+            if t == 1 && s.name.starts_with("RHIDraw") {
+                draws += calls;
+            }
+            if s.name == "RHIGetRenderQueryResult" {
+                queries += calls;
+            }
+            if ns > 0 {
+                rows.push((ns, calls, s.name));
+            }
+        }
+    }
+    rows.sort_by(|x, y| y.0.cmp(&x.0));
+    let pf = |v: u64| v as f64 / frames as f64;
+    let p50 = pct(0.5);
+    SessionRhiSummary {
+        renderer: if crate::headless::requested() {
+            "null"
+        } else if crate::vulkan::requested() {
+            "vulkan"
+        } else {
+            "d3d11"
+        },
+        frames: b.frames,
+        ms_p50: p50,
+        ms_p95: pct(0.95),
+        ms_p99: pct(0.99),
+        fps_median: 1000.0 / p50.max(1) as f64,
+        game_ms: pf(b.thread_ns[0]) / 1e6,
+        render_ms: pf(b.thread_ns[1]) / 1e6,
+        gpu_ms: pf(b.thread_ns[2]) / 1e6,
+        bound_pct: std::array::from_fn(|i| pf(b.bound[i]) * 100.0),
+        draws_pf: pf(draws),
+        mergeable_pf: pf(b.mergeable),
+        queries_pf: pf(queries),
+        rhi_ms: pf(rhi_ns) / 1e6,
+        top_rhi: rows
+            .into_iter()
+            .take(10)
+            .map(|(ns, calls, name)| (name.to_string(), pf(calls), pf(ns) / 1e3))
+            .collect(),
+    }
+}
+
 fn write_profile() {
     let _ = std::fs::write(crate::exe_dir().join("ark-render-profile.txt"), report(&zero(), &snapshot()).0);
 }

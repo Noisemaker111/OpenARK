@@ -75,7 +75,17 @@ fn process_ram_mb() -> u64 {
     (m.WorkingSetSize as u64) / (1024 * 1024)
 }
 
-fn context_and_rhi_json(total_frames: u64, frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64) -> String {
+struct FrameContext {
+    bottleneck: &'static str,
+    map: String,
+    loading: bool,
+    in_body: bool,
+    ram_mb: u64,
+    rhi: (u64, u64, u64, u64),
+    json: String,
+}
+
+fn capture_context_and_rhi(total_frames: u64, frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64) -> FrameContext {
     let bottleneck = if frame_ms >= 100 && (frame_ms as f64) > gt_ms.max(rt_ms).max(gpu_ms) * 2.0 {
         "stalled_io_or_wait"
     } else if gpu_ms >= gt_ms && gpu_ms >= rt_ms {
@@ -105,11 +115,20 @@ fn context_and_rhi_json(total_frames: u64, frame_ms: u64, gt_ms: f64, rt_ms: f64
         })
         .unwrap_or((0, 0, 0, 0));
     let ram_mb = process_ram_mb();
-    format!(
+    let json = format!(
         ",\"bottleneck\":\"{bottleneck}\",\"map\":\"{}\",\"mode\":\"{}\",\"loading\":{loading},\"in_body\":{in_body},\"ram_mb\":{ram_mb},\"draws_pf\":{dpf},\"resolves_pf\":{rpf},\"queries_pf\":{qpf},\"mergeable_pf\":{mpf}",
         json_escape(&map),
         json_escape(&mode),
-    )
+    );
+    FrameContext {
+        bottleneck,
+        map,
+        loading,
+        in_body,
+        ram_mb,
+        rhi: (dpf, rpf, qpf, mpf),
+        json,
+    }
 }
 
 type StartTypingFn = unsafe extern "system" fn(*mut c_void, *const FString);
@@ -122,7 +141,7 @@ pub fn elapsed_ms() -> u64 {
     BOOT.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
-fn json_escape(s: &str) -> String {
+pub(crate) fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 4);
     for ch in s.chars() {
         match ch {
@@ -241,7 +260,7 @@ fn open_console(engine: *mut c_void) {
     crate::log("diag: opened console via F1 hotkey");
 }
 
-fn top_k_names(c: &Counts, k: usize) -> Vec<String> {
+pub(crate) fn top_k_names(c: &Counts, k: usize) -> Vec<String> {
     if c.samples == 0 {
         return Vec::new();
     }
@@ -258,7 +277,7 @@ fn top_k_names(c: &Counts, k: usize) -> Vec<String> {
 
 /// Walks `Counts::calls` from the hottest top-level callers down through their dominant
 /// callees so each entry reads `OuterMenu > MiddleFunc > HotLeaf (48%)`.
-fn top_chains(c: &Counts, k: usize) -> Vec<String> {
+pub(crate) fn top_chains(c: &Counts, k: usize) -> Vec<String> {
     if c.samples == 0 {
         return Vec::new();
     }
@@ -309,27 +328,43 @@ fn top_chains(c: &Counts, k: usize) -> Vec<String> {
     out
 }
 
-fn sample_hotspots_json(include_names: bool) -> (String, String) {
+fn take_sampler_diff() -> (Counts, Counts) {
     let Ok(mut g) = LIVE_SAMPLER.try_lock() else {
-        return (String::new(), String::new());
+        return (Counts::default(), Counts::default());
     };
     let Some(ls) = g.as_mut() else {
-        return (String::new(), String::new());
+        return (Counts::default(), Counts::default());
     };
     let now = ls.sampler.counts();
     let prev = std::mem::replace(&mut ls.prev, now.clone());
-    if !include_names {
-        return (String::new(), String::new());
-    }
     let empty = Counts::default();
     let gt_diff = now.first().map(|c| c.since(prev.first().unwrap_or(&empty))).unwrap_or_default();
     let rt_diff = now.get(1).map(|c| c.since(prev.get(1).unwrap_or(&empty))).unwrap_or_default();
-    let gt_top = top_k_names(&gt_diff, 5);
-    let rt_top = top_k_names(&rt_diff, 5);
-    let gt_chains = top_chains(&gt_diff, 3);
-    let rt_chains = top_chains(&rt_diff, 3);
+    (gt_diff, rt_diff)
+}
+
+pub(crate) fn flush_final_sample() {
+    let (gt_diff, rt_diff) = take_sampler_diff();
+    if gt_diff.samples == 0 && rt_diff.samples == 0 {
+        return;
+    }
+    let (map, loading, in_body) = GAME_CTX
+        .try_lock()
+        .map(|g| (g.map.clone(), g.loading, g.in_body))
+        .unwrap_or_default();
+    crate::report::record_heartbeat(&map, loading, in_body, 0, 0.0, 0.0, 0.0, "unknown", process_ram_mb(), (0, 0, 0, 0), &gt_diff, &rt_diff);
+}
+
+fn format_hotspots(gt_diff: &Counts, rt_diff: &Counts, include_names: bool) -> (String, String, String) {
+    if !include_names {
+        return (String::new(), String::new(), String::new());
+    }
+    let gt_top = top_k_names(gt_diff, 5);
+    let rt_top = top_k_names(rt_diff, 5);
+    let gt_chains = top_chains(gt_diff, 3);
+    let rt_chains = top_chains(rt_diff, 3);
     if gt_top.is_empty() && rt_top.is_empty() {
-        return (String::new(), String::new());
+        return (String::new(), String::new(), String::new());
     }
     let fmt_arr = |v: &[String]| -> String {
         let items: Vec<String> = v.iter().map(|s| format!("\"{}\"", json_escape(s))).collect();
@@ -343,7 +378,14 @@ fn sample_hotspots_json(include_names: bool) -> (String, String) {
         fmt_arr(&rt_chains),
     );
     let summary = format!(" | GT: {} | RT: {}", gt_chains.join("; "), rt_chains.join("; "));
-    (json, summary)
+    let primary_chain = gt_chains
+        .first()
+        .or_else(|| rt_chains.first())
+        .or_else(|| gt_top.first())
+        .or_else(|| rt_top.first())
+        .cloned()
+        .unwrap_or_default();
+    (json, summary, primary_chain)
 }
 
 /// Emits a `hitch` event for >100 ms frames (after the first 15 s of boot) and a 10 s heartbeat
@@ -356,10 +398,26 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
             && LAST_HITCH_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_ok()
         {
             let n = HITCH_COUNT.fetch_add(1, Relaxed) + 1;
-            let ctx = context_and_rhi_json(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
-            let (hot_json, hot_txt) = sample_hotspots_json(true);
+            let ctx = capture_context_and_rhi(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
+            let (gt_diff, rt_diff) = take_sampler_diff();
+            let (hot_json, hot_txt, primary_chain) = format_hotspots(&gt_diff, &rt_diff, true);
+            crate::report::record_hitch(
+                now,
+                frame_ms,
+                gt_ms,
+                rt_ms,
+                gpu_ms,
+                &ctx.map,
+                ctx.loading,
+                ctx.in_body,
+                ctx.bottleneck,
+                &primary_chain,
+                &gt_diff,
+                &rt_diff,
+            );
             let extra = format!(
-                "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{n}{ctx}{hot_json}"
+                "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{n}{}{hot_json}",
+                ctx.json,
             );
             event(
                 "hitch",
@@ -376,10 +434,26 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
         && LAST_SNAPSHOT_MS.compare_exchange(prev_snap, now, Relaxed, Relaxed).is_ok()
     {
         let hitches = HITCH_COUNT.load(Relaxed);
-        let ctx = context_and_rhi_json(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
-        let (hot_json, hot_txt) = sample_hotspots_json(gt_ms >= 5.0 || rt_ms >= 5.0);
+        let ctx = capture_context_and_rhi(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
+        let (gt_diff, rt_diff) = take_sampler_diff();
+        let (hot_json, hot_txt, _) = format_hotspots(&gt_diff, &rt_diff, gt_ms >= 5.0 || rt_ms >= 5.0);
+        crate::report::record_heartbeat(
+            &ctx.map,
+            ctx.loading,
+            ctx.in_body,
+            frame_ms,
+            gt_ms,
+            rt_ms,
+            gpu_ms,
+            ctx.bottleneck,
+            ctx.ram_mb,
+            ctx.rhi,
+            &gt_diff,
+            &rt_diff,
+        );
         let extra = format!(
-            "\"frames\":{total_frames},\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"hitches\":{hitches}{ctx}{hot_json}"
+            "\"frames\":{total_frames},\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"hitches\":{hitches}{}{hot_json}",
+            ctx.json,
         );
         event("heartbeat", "10s frame & thread telemetry", &extra);
         if !hot_txt.is_empty() {
@@ -394,9 +468,11 @@ pub fn take_last_failure() -> Option<String> {
 
 type NetFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, i32, *const FString);
 type TravelFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, *const FString);
+type PreExitFn = unsafe extern "system" fn(*mut c_void);
 
 static ORIG_NET_FAIL: OnceLock<NetFailFn> = OnceLock::new();
 static ORIG_TRAVEL_FAIL: OnceLock<TravelFailFn> = OnceLock::new();
+static ORIG_PRE_EXIT: OnceLock<PreExitFn> = OnceLock::new();
 
 const NET_FAIL_NAMES: [&str; 14] = [
     "NetDriverAlreadyExists", "NetDriverCreateFailure", "NetDriverListenFailure", "ConnectionLost",
@@ -413,6 +489,7 @@ const TRAVEL_FAIL_NAMES: [&str; 12] = [
 fn record_failure(event_kind: &str, code: i32, kname: &str, error: *const FString) {
     let summary = redact_secrets(&format!("{kname}: {}", read_fstring(error)));
     crate::log(&format!("diag: {} {summary}", event_kind.to_ascii_uppercase()));
+    crate::report::record_error(&format!("{event_kind}: {summary}"));
     event(event_kind, &summary, &format!("\"code\":{code},\"type\":\"{kname}\""));
     if let Ok(mut g) = LAST_FAILURE.lock() {
         g.get_or_insert(summary);
@@ -446,6 +523,13 @@ unsafe extern "system" fn diag_travel_failure(
     }
 }
 
+unsafe extern "system" fn diag_pre_exit(this: *mut c_void) {
+    crate::report::finalize_and_upload("clean");
+    if let Some(f) = ORIG_PRE_EXIT.get() {
+        unsafe { f(this) };
+    }
+}
+
 unsafe extern "system" fn crash_filter(info: *const EXCEPTION_POINTERS) -> i32 {
     if !info.is_null() {
         let rec = unsafe { (*info).ExceptionRecord };
@@ -453,13 +537,24 @@ unsafe extern "system" fn crash_filter(info: *const EXCEPTION_POINTERS) -> i32 {
             let code = unsafe { (*rec).ExceptionCode as u32 };
             let addr = unsafe { (*rec).ExceptionAddress as usize };
             let rva = addr.saturating_sub(crate::exe_base());
-            let msg = format!("UNHANDLED EXCEPTION 0x{code:08X} at 0x{addr:X} (exe+0x{rva:X})");
+            let sym = if rva > 0 && rva < 0x1000_0000 {
+                function_name(rva as u32)
+            } else {
+                String::new()
+            };
+            let msg = if sym.is_empty() {
+                format!("UNHANDLED EXCEPTION 0x{code:08X} at 0x{addr:X} (exe+0x{rva:X})")
+            } else {
+                format!("UNHANDLED EXCEPTION 0x{code:08X} at {sym} (exe+0x{rva:X})")
+            };
             crate::log(&format!("diag: {msg}"));
+            crate::report::record_error(&msg);
             event(
                 "crash",
                 &msg,
                 &format!("\"exception_code\":\"0x{code:08X}\",\"addr\":\"0x{addr:X}\",\"exe_rva\":\"0x{rva:X}\""),
             );
+            crate::report::finalize_and_upload("crash");
         }
     }
     EXCEPTION_CONTINUE_SEARCH
@@ -499,8 +594,14 @@ pub fn install() {
                     hooked += 1;
                 }
             }
+            if let Some(f) = at("?PreExit@UGameEngine@@UEAAXXZ").or_else(|| at("?PreExit@UEngine@@UEAAXXZ")) {
+                ORIG_PRE_EXIT.get_or_init(|| unsafe { std::mem::transmute::<usize, PreExitFn>(f) });
+                if patch_engine_vtables(&at, f, diag_pre_exit as PreExitFn as usize) > 0 {
+                    hooked += 1;
+                }
+            }
             if hooked > 0 {
-                crate::log(&format!("diag: network/travel failure hooks active ({hooked}/2)"));
+                crate::log(&format!("diag: engine failure & exit hooks active ({hooked}/3)"));
             }
         }
     }

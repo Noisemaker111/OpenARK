@@ -21,9 +21,56 @@ interface ServerTickSample {
   hitches?: number;
 }
 
+interface ClientPhaseSummary {
+  approx_s?: number;
+  p50_ms?: number;
+  p95_ms?: number;
+  max_ms?: number;
+  gt_ms?: number;
+  rt_ms?: number;
+  gpu_ms?: number;
+  bottleneck?: string;
+  draws_pf?: number;
+  mergeable_pf?: number;
+  gt_chains?: string[];
+  rt_chains?: string[];
+}
+
+interface ClientReport {
+  session_id: string;
+  received_at?: string;
+  machine?: string;
+  gpu?: string;
+  cpu_cores?: number;
+  total_ram_gb?: number;
+  peak_ram_mb?: number;
+  duration_s?: number;
+  exit_reason?: string;
+  renderer?: string;
+  maps?: string[];
+  overall?: {
+    frames?: number;
+    p50_ms?: number;
+    p95_ms?: number;
+    fps_median?: number;
+    gt_ms?: number;
+    rt_ms?: number;
+    gpu_ms?: number;
+    draws_pf?: number;
+    hitches?: number;
+  };
+  phases?: {
+    menu?: ClientPhaseSummary;
+    loading?: ClientPhaseSummary;
+    in_body?: ClientPhaseSummary;
+  };
+  errors?: string[];
+}
+
 interface DiagResp {
   host: { loadavg: string; mem_total_mb: number; mem_used_mb: number; swap_used_mb: number; disk_free_gb: number | null };
   maps: Array<{ map: string; title: string; running: boolean; rcon_ms: number | null; tick?: ServerTickSample | null; journal: string[] }>;
+  client_reports?: ClientReport[];
 }
 
 interface Props {
@@ -301,6 +348,87 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
                 </>
               );
             })()}
+          </div>
+        )}
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Client session reports"
+          description="Uploaded automatically when anyone using the speedup pack closes ARK (yours and friends' PCs)."
+          actions={
+            <Button size="sm" variant="secondary" onClick={() => void loadDiag()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+          }
+        />
+        {!diag?.client_reports || diag.client_reports.length === 0 ? (
+          <Empty>No client reports yet. Close ARK after installing the updated speedup pack to send one automatically.</Empty>
+        ) : (
+          <div className="divide-y divide-line">
+            {diag.client_reports.map((r) => {
+              const durMin = Math.floor((r.duration_s || 0) / 60);
+              const durSec = (r.duration_s || 0) % 60;
+              const phaseRows: Array<[string, ClientPhaseSummary | undefined]> = [
+                ["In-game", r.phases?.in_body],
+                ["Menu", r.phases?.menu],
+                ["Loading", r.phases?.loading],
+              ];
+              return (
+                <div key={r.session_id} className="space-y-2 px-4 py-3 text-xs">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-medium text-fg">{r.machine || "PC"}</span>{" "}
+                      <span className="text-fg-2">{r.gpu || "unknown GPU"}</span>{" "}
+                      <span className="text-subtle">
+                        · {r.cpu_cores || "?"}c · {r.total_ram_gb || "?"}GB · {durMin}m {durSec}s · {r.exit_reason || "?"}
+                        {r.maps && r.maps.length > 0 ? ` · ${r.maps.join(", ")}` : ""}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {r.received_at && <span className="text-subtle">{activityTime(r.received_at)}</span>}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(JSON.stringify(r, null, 2));
+                          notify.ok("Copied session report JSON");
+                        }}
+                      >
+                        Copy JSON
+                      </Button>
+                    </div>
+                  </div>
+                  {r.overall && (
+                    <div className="font-mono text-[11px] text-fg-2 flex flex-wrap gap-x-3 gap-y-0.5">
+                      <span>p50 {r.overall.p50_ms}ms ({Math.round(r.overall.fps_median || 0)} FPS)</span>
+                      <span>p95 {r.overall.p95_ms}ms</span>
+                      <span>GT {r.overall.gt_ms} · RT {r.overall.rt_ms} · GPU {r.overall.gpu_ms} ms</span>
+                      <span>{r.overall.draws_pf} draws/f</span>
+                      <span>{r.overall.hitches || 0} hitches</span>
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    {phaseRows.map(([label, p]) => {
+                      if (!p || !p.approx_s) return null;
+                      const topChain = p.gt_chains?.[0] || p.rt_chains?.[0] || "";
+                      return (
+                        <div key={label} className="rounded border border-line bg-surface-2 px-2.5 py-1.5 font-mono text-[11px] text-fg-2">
+                          <span className="font-medium text-fg">{label}</span>{" "}
+                          <span className="text-subtle">(~{p.approx_s}s, {p.bottleneck})</span>:{" "}
+                          p50 {p.p50_ms}ms / p95 {p.p95_ms}ms · GT {p.gt_ms} RT {p.rt_ms} GPU {p.gpu_ms}ms · {p.draws_pf} draws/f
+                          {topChain && <div className="mt-0.5 truncate text-muted">{topChain}</div>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {r.errors && r.errors.length > 0 && (
+                    <div className="font-mono text-[11px] text-warn">Errors: {r.errors.join(" | ")}</div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </Card>

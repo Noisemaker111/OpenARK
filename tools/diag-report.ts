@@ -1,120 +1,150 @@
 #!/usr/bin/env bun
 /**
- * One-command client + server performance & hitch report.
- * Reads local `ark-render-diag.jsonl` and VPS `/srv/ark/maps/<map>/server-diag.jsonl`
- * and groups every hitch and spike by screen/map, bottleneck, and exact C++ caller chain.
+ * One-command 100x telemetry report across ALL clients (local + friend uploads on VPS)
+ * and ALL VPS map servers. Shows Menu vs Loading vs In-Game bottlenecks, RHI draw counts,
+ * full C++ caller chains, worst hitches, and server tick phases in one view.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
-const CLIENT_DIAG =
-  process.env.ARK_CLIENT_DIAG ||
-  "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64\\ark-render-diag.jsonl";
+const WIN64_DIR =
+  process.env.ARK_WIN64_DIR ||
+  "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64";
 
-interface ClientEvent {
-  t_ms: number;
-  kind: string;
-  msg: string;
-  frame_ms?: number;
+interface PhaseReport {
+  approx_s?: number;
+  p50_ms?: number;
+  p95_ms?: number;
+  p99_ms?: number;
+  max_ms?: number;
   gt_ms?: number;
   rt_ms?: number;
   gpu_ms?: number;
   bottleneck?: string;
-  map?: string;
-  mode?: string;
-  loading?: boolean;
-  in_body?: boolean;
-  ram_mb?: number;
   draws_pf?: number;
+  mergeable_pf?: number;
   resolves_pf?: number;
   queries_pf?: number;
-  mergeable_pf?: number;
   gt_chains?: string[];
   rt_chains?: string[];
-  top_gt?: string[];
-  top_rt?: string[];
 }
 
-function summarizeClient() {
-  if (!existsSync(CLIENT_DIAG)) {
-    console.log(`Client diag not found at ${CLIENT_DIAG}`);
-    return;
-  }
-  const all = readFileSync(CLIENT_DIAG, "utf8")
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((l) => {
-      try {
-        return JSON.parse(l) as ClientEvent;
-      } catch {
-        return null;
-      }
-    })
-    .filter((x): x is ClientEvent => Boolean(x));
+interface SessionReport {
+  session_id: string;
+  received_at?: string;
+  machine?: string;
+  gpu?: string;
+  cpu_cores?: number;
+  total_ram_gb?: number;
+  peak_ram_mb?: number;
+  duration_s?: number;
+  exit_reason?: string;
+  renderer?: string;
+  maps?: string[];
+  overall?: {
+    frames?: number;
+    p50_ms?: number;
+    p95_ms?: number;
+    p99_ms?: number;
+    fps_median?: number;
+    gt_ms?: number;
+    rt_ms?: number;
+    gpu_ms?: number;
+    draws_pf?: number;
+    mergeable_pf?: number;
+    queries_pf?: number;
+    rhi_ms?: number;
+    hitches?: number;
+  };
+  phases?: {
+    menu?: PhaseReport;
+    loading?: PhaseReport;
+    in_body?: PhaseReport;
+  };
+  top_rhi?: Array<{ name: string; calls_pf: number; us_pf: number }>;
+  worst_hitches?: Array<{ t_ms: number; frame_ms: number; place: string; bottleneck: string; chain: string }>;
+  errors?: string[];
+}
 
-  // Take only the latest boot session.
-  let lastBoot = 0;
-  for (let i = all.length - 1; i >= 0; i--) {
-    if (all[i].kind === "boot") {
-      lastBoot = i;
-      break;
-    }
-  }
-  const evs = all.slice(lastBoot);
-  const hb = evs.filter((e) => e.kind === "heartbeat");
-  const hitches = evs.filter((e) => e.kind === "hitch");
-  const errors = evs.filter((e) => e.kind === "net_failure" || e.kind === "travel_failure" || e.kind === "crash");
-
-  console.log(`=== CLIENT LATEST SESSION (${evs.length} events: ${hb.length} heartbeats, ${hitches.length} hitches, ${errors.length} errors) ===`);
-  if (hb.length > 0) {
-    const avg = (k: keyof ClientEvent) =>
-      hb.reduce((a, e) => a + (Number(e[k]) || 0), 0) / hb.length;
-    const byBn = new Map<string, number>();
-    for (const e of hb) {
-      const b = e.bottleneck || "unknown";
-      byBn.set(b, (byBn.get(b) || 0) + 1);
-    }
-    const bnStr = [...byBn.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([k, v]) => `${k} ${Math.round((v * 100) / hb.length)}%`)
-      .join(", ");
+function printSession(r: SessionReport, source: string) {
+  const m = Math.floor((r.duration_s || 0) / 60);
+  const s = (r.duration_s || 0) % 60;
+  console.log(
+    `\n[${source}] ${r.machine || "PC"} | ${r.gpu || "?"} (${r.cpu_cores || "?"}c, ${r.total_ram_gb || "?"}GB, peak ${r.peak_ram_mb || 0}MB) | ${m}m${s}s (${r.exit_reason || "?"}) | maps: ${(r.maps || []).join(",") || "menu"} | id=${r.session_id}`,
+  );
+  if (r.overall) {
+    const o = r.overall;
     console.log(
-      `Steady avg: frame ${avg("frame_ms").toFixed(1)}ms | GT ${avg("gt_ms").toFixed(2)}ms | RT ${avg("rt_ms").toFixed(2)}ms | GPU ${avg("gpu_ms").toFixed(2)}ms | Bound by: ${bnStr}`,
+      `  Overall: ${o.frames}f | p50 ${o.p50_ms}ms (${Math.round(o.fps_median || 0)} FPS) p95 ${o.p95_ms}ms p99 ${o.p99_ms}ms | GT ${o.gt_ms} RT ${o.rt_ms} GPU ${o.gpu_ms}ms | ${o.draws_pf} draws (${o.mergeable_pf} mergeable), ${o.queries_pf} q, ${o.rhi_ms}ms RHI | ${o.hitches} hitches`,
     );
-    const last = hb[hb.length - 1];
-    if (last.draws_pf !== undefined) {
-      console.log(
-        `Latest RHI: ${last.draws_pf} draws/f (${last.mergeable_pf} mergeable), ${last.resolves_pf} resolves/f, ${last.queries_pf} queries/f, RAM ${last.ram_mb} MB`,
-      );
+  }
+  for (const [label, p] of [
+    ["IN_GAME", r.phases?.in_body],
+    ["MENU", r.phases?.menu],
+    ["LOADING", r.phases?.loading],
+  ] as const) {
+    if (!p || !p.approx_s) continue;
+    console.log(
+      `  ${label} (~${p.approx_s}s, bound by ${p.bottleneck}): p50/p95/max ${p.p50_ms}/${p.p95_ms}/${p.max_ms}ms | GT ${p.gt_ms} RT ${p.rt_ms} GPU ${p.gpu_ms}ms | ${p.draws_pf} draws (${p.mergeable_pf} mergeable), ${p.resolves_pf} res, ${p.queries_pf} q`,
+    );
+    for (const c of (p.gt_chains || []).slice(0, 4)) console.log(`    GT: ${c}`);
+    for (const c of (p.rt_chains || []).slice(0, 3)) console.log(`    RT: ${c}`);
+  }
+  if (r.top_rhi && r.top_rhi.length > 0) {
+    const top = r.top_rhi.slice(0, 4).map((x) => `${x.name} ${x.us_pf}us (${x.calls_pf}/f)`).join(" | ");
+    console.log(`  Top RHI: ${top}`);
+  }
+  if (r.worst_hitches && r.worst_hitches.length > 0) {
+    console.log("  Worst hitches:");
+    for (const h of r.worst_hitches.slice(0, 5)) {
+      console.log(`    [+${Math.round(h.t_ms / 1000)}s] ${h.frame_ms}ms (${h.place}, ${h.bottleneck}) ${h.chain}`);
     }
   }
+  if (r.errors && r.errors.length > 0) {
+    console.log(`  Errors: ${r.errors.join(" | ")}`);
+  }
+}
 
-  // Group hitches and spikes by (map/state + bottleneck + top caller chain)
-  const culprits = new Map<string, { count: number; maxMs: number; sample: string }>();
-  for (const e of [...hitches, ...hb.filter((x) => (x.gt_ms || 0) >= 5 || (x.rt_ms || 0) >= 5)]) {
-    const place = `${e.map || "?"}/${e.mode || "?"}${e.loading ? "/loading" : e.in_body ? "/in_body" : "/menu"}`;
-    const bn = e.bottleneck || "?";
-    const chain = (e.gt_chains?.[0] || e.rt_chains?.[0] || e.top_gt?.[0] || e.top_rt?.[0] || "no stack").replace(/\s*\(\d+%\)$/, "");
-    const key = `${place} | ${bn} | ${chain}`;
-    const prev = culprits.get(key) || { count: 0, maxMs: 0, sample: e.msg };
-    prev.count += 1;
-    prev.maxMs = Math.max(prev.maxMs, e.frame_ms || 0);
-    culprits.set(key, prev);
-  }
-  if (culprits.size > 0) {
-    console.log("\nTop bottlenecks & hitches (place | bottleneck | caller chain):");
-    for (const [k, v] of [...culprits.entries()].sort((a, b) => b[1].count - a[1].count || b[1].maxMs - a[1].maxMs).slice(0, 10)) {
-      console.log(`  x${v.count} (max ${v.maxMs}ms)  ${k}`);
+function summarizeClients() {
+  console.log("=== CLIENT SESSION REPORTS (LOCAL + FRIENDS ON VPS) ===");
+  const seen = new Set<string>();
+  const localPath = `${WIN64_DIR}\\ark-session-report.json`;
+  if (existsSync(localPath)) {
+    try {
+      const r = JSON.parse(readFileSync(localPath, "utf8")) as SessionReport;
+      seen.add(r.session_id);
+      printSession(r, "local");
+    } catch {
+      /* ignore partial file */
     }
   }
-  if (errors.length > 0) {
-    console.log("\nErrors / crashes:");
-    for (const e of errors) console.log(`  [+${e.t_ms}ms] ${e.kind}: ${e.msg}`);
+  try {
+    const out = execFileSync(
+      "ssh",
+      ["ark", 'ls -t /srv/ark/client-reports/*.json 2>/dev/null | head -n 10 | while read f; do cat "$f"; echo ""; done'],
+      { encoding: "utf8", timeout: 10000 },
+    );
+    for (const line of out.split(/\r?\n/)) {
+      if (!line.trim().startsWith("{")) continue;
+      try {
+        const r = JSON.parse(line) as SessionReport;
+        if (seen.has(r.session_id)) continue;
+        seen.add(r.session_id);
+        printSession(r, `vps ${r.received_at || ""}`.trim());
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch (e) {
+    console.log(`(could not fetch VPS client reports: ${e instanceof Error ? e.message : e})`);
+  }
+  if (seen.size === 0) {
+    console.log("(no session reports yet — play & close ARK with the new d3d11.dll to generate & upload automatically)");
   }
 }
 
 function summarizeServer() {
-  console.log("\n=== VPS SERVER DIAGNOSTICS ===");
+  console.log("\n=== VPS SERVER TICK-PHASE DIAGNOSTICS ===");
   try {
     const out = execFileSync(
       "ssh",
@@ -122,7 +152,7 @@ function summarizeServer() {
       { encoding: "utf8", timeout: 10000 },
     );
     if (!out.trim()) {
-      console.log("(no server-diag.jsonl yet — maps pick it up after libarkfix.so rebuild & next map restart)");
+      console.log("(no server-diag.jsonl yet)");
       return;
     }
     let curMap = "";
@@ -134,7 +164,7 @@ function summarizeServer() {
         try {
           const d = JSON.parse(line);
           console.log(
-            `  ${curMap} [${d.kind} t=${d.t_s}s]: ${d.tick_hz} Hz | mean ${d.mean_ms}ms p95 ${d.p95_ms}ms max ${d.max_ms}ms | hottest ${d.hottest_phase} (Pre ${d.pre_phys_ms}, Phys ${d.during_phys_ms}, Post ${d.post_phys_ms}, Work ${d.post_work_ms}ms) | ${d.hitches} hitches`,
+            `  ${curMap} [${d.kind} t=${d.t_s}s]: ${d.tick_hz ?? "-"} Hz | mean ${d.mean_ms ?? d.tick_ms}ms p95 ${d.p95_ms ?? "-"}ms max ${d.max_ms ?? "-"}ms | hottest ${d.hottest_phase} (Pre ${d.pre_phys_ms}, Phys ${d.during_phys_ms}, Post ${d.post_phys_ms}, Work ${d.post_work_ms}ms) | ${d.hitches ?? 1} hitches`,
           );
         } catch {
           console.log(`  ${curMap}: ${line}`);
@@ -146,5 +176,5 @@ function summarizeServer() {
   }
 }
 
-summarizeClient();
+summarizeClients();
 summarizeServer();
