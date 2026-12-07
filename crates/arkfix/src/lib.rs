@@ -3678,8 +3678,21 @@ fn is_server() -> bool {
 
 pub(crate) fn activate_with_host(host_ptr: *const hotswap::ArkfixHostV1) -> (u32, u32) {
     hotswap::set_current_host(host_ptr);
+    // Read here, not in the constructor: a hot-swapped copy's constructor stays inert.
+    if let Some(t) = std::env::var("ARKFIX_TRIALS").ok().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
+        TRIALS.store(t & TRIAL_BITS, Ordering::Relaxed);
+        eprintln!("arkfix: ARKFIX_TRIALS={:x}", t & TRIAL_BITS);
+    }
     let mut hooks_ok = 0u32;
+    // The trial hooks (and the tick census riding on them) go in only where they can be
+    // used: a process started with ARKFIX_TRIALS, or a testmap. Elsewhere they would only
+    // add a call to every actor's tick.
+    let trial_hooks = [adaptive_actor_exec_tick as *const () as usize, adaptive_comp_exec_tick as *const () as usize, fast_check_repopulation as *const () as usize];
+    let want_trials = TRIALS.load(Ordering::Relaxed) != 0 || std::env::var_os("ARKFIX_TESTMAP").is_some_and(|v| !v.is_empty());
     for f in fixes() {
+        if !want_trials && trial_hooks.contains(&f.replacement) {
+            continue;
+        }
         match unsafe { attach_hook(f.addr, &f.prologue, f.replacement, f.original) } {
             Ok(()) => {
                 hooks_ok += 1;
@@ -3767,10 +3780,6 @@ extern "C" fn install() {
     if let Some(m) = std::env::var("ARKFIX_MASK").ok().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
         arkfix_mask.store(m, Ordering::Relaxed);
         eprintln!("arkfix: ARKFIX_MASK={m:x}");
-    }
-    if let Some(t) = std::env::var("ARKFIX_TRIALS").ok().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
-        TRIALS.store(t & TRIAL_BITS, Ordering::Relaxed);
-        eprintln!("arkfix: ARKFIX_TRIALS={:x}", t & TRIAL_BITS);
     }
     crashlog::install();
     handover::init();
