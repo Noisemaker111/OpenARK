@@ -34,7 +34,13 @@ One run at a time holds the game folder through `Win64\ark-bench.lock` (created 
 holding the runner's pid). A second run refuses while that pid lives, or with `--wait` queues
 behind it; a lock whose run is gone is taken over, and leftover cleanup only runs under the
 lock. Two threads that both waited on the same ARK exit otherwise launch together and read
-each other's events. `--dll <path>` runs another build of the DLL (a before/after).
+each other's events. Waiting runs take turns in arrival order (a ticket each in
+`Win64\ark-bench.queue`); without it, threads looping runs kept winning the lock and one run
+waited 40 min. `--dll <path>` runs another build of the DLL (a before/after).
+
+`--crash-rejoin` (with `--connect`, script `rejoin`) kills the game the moment it is in a body, so the server
+is never told, then runs the script again under the same lock; `--rejoin-after <s>` starts
+that rejoin s seconds after the crash. `summary.json` of the rejoin has `crash_to_body`.
 
 `--udp-probe` sends, once a second, a request from a fresh UDP socket to 8.8.8.8 DNS and
 to the server's query port, and one from a kept socket, for the whole run; lost replies

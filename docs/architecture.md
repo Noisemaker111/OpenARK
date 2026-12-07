@@ -78,6 +78,8 @@ function's prologue bytes before hooking and can be toggled live via `arkfix_ena
   octree overlaps (`>250 cm` immediate / `0.75 s` stationary), indexes `GNames` in O(1),
   flattens `UClass::FindFunctionByName`, runs `DuringPhysxTick`'s inline `FUnstasisRangeCheck`,
   caches `NumberOfCores` and `syscall(SYS_gettid)` in TLS, and slows `RTHeartBeat` to 250 ms.
+- **Rejoin after a crash:** `AShooterGameMode::PreLogin` cleans up a rejoining account's
+  dead connection instead of refusing the login for 5 minutes (docs/server.md).
 
 ## Shader translation (`crates/dxbc`)
 

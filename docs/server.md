@@ -260,6 +260,20 @@ BattlEye on the server tolerates the DLL is untested; unofficial servers can run
 - No server run yet; every number above is from reading the binary.
 - Load with real players: the bench covers an empty server and saves; a loaded world
   needs the owner's save or a session with players, then `run.ts` against that world.
-- A player who leaves can't rejoin for a while ("There is already a player with this
-  account connected"): the server keeps the old Steam session. Common on every ARK
-  server; the runner now disconnects before quitting so its own runs don't cause it.
+
+## Rejoining after a crash
+
+A client killed while it is in a body is let back in by the stock server (its old
+connection is gone within 90 s, and a rejoin 10 s after the kill also passes). A client that
+dies while joining or loading the map is different: its half-open connection stays until
+`ConnectionTimeout` (300 s in ARK's own Engine.ini; stock Unreal is 60), and
+`AShooterGameMode::ExtraPreLoginChecksBeforeWelcomePlayer` refuses the same Steam account
+meanwhile ("PreLogin: There is already a player with this account connected!", then
+"Invalid Attempt, already authenticating." from `AShooterGameSession::ApproveLogin` on
+retries). `arkfix` hooks `PreLogin`: when an account logs in again, every other connection
+with its id gets the engine's own `UNetConnection::CleanUp` (what a timeout does), then the
+game's checks run and pass; each login logs `arkfix: rejoin: login on ...` with the count.
+Proof: `run.ts rejoin --connect ... --crash-rejoin --crash-at join_sent+20` (docs/benchmark.md):
+stock refused three times; with the hook, in a body 67.5 s after the crash, first try.
+The timeout stays at 300 s: clients stand still for long stretches (map load, live mod
+installs), and with the hook it no longer decides how long a crash locks anyone out.
