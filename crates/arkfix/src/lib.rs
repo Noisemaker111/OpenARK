@@ -2830,6 +2830,15 @@ extern "C" fn fast_check_repopulation(gm: usize) {
     }
 }
 
+/// `FWeakObjectPtr::operator==` (Linux `0xee9280`) is true for equal index+serial OR when
+/// both sides are invalid; `IsValid` (`0x1d56ae0`) fails on `RF_Unreachable` (`0x100`) or
+/// `RF_PendingKill` (`0x4000`). A lookup for such an object can match a stale key, which
+/// the read-only probe below does not model.
+#[inline]
+pub(crate) fn latent_lookup_may_match_stale(obj_flags: u32) -> bool {
+    obj_flags & 0x4100 != 0
+}
+
 /// Pure hash-bucket probe matching `FLatentActionManager::ObjectToActionListMap`
 /// (`TMap<FWeakObjectPtr, TMultiMap<int, FPendingLatentAction*>>`, 96-byte entries,
 /// `HashNextId` at `+0x58`, bucket index `(idx ^ serial) & (hash_size - 1)`).
@@ -2878,8 +2887,10 @@ extern "C" fn fast_process_latent_actions(mgr: usize, in_obj: usize, dt: f32) {
         return;
     }
     unsafe {
-        // ObjectsToRemove.Num() at +0xa8: if non-empty, let original drain removals.
-        if *((mgr + 0xa8) as *const i32) != 0 {
+        // ObjectsToRemove.Num() at +0xa8: if non-empty, let original drain removals. An
+        // unreachable or pending-kill InObject (ObjectFlags 0x100 | 0x4000) makes the engine's
+        // key compare (Linux 0xee9280) also match any stale key, so only the engine decides it.
+        if *((mgr + 0xa8) as *const i32) != 0 || latent_lookup_may_match_stale(*((in_obj + 8) as *const u32)) {
             original(mgr, in_obj, dt);
             return;
         }
@@ -3927,5 +3938,14 @@ mod latent_tests {
         assert!(!latent_bucket_contains(&buckets, &entries, 10, 0)); // zero serial
         assert!(!latent_bucket_contains(&buckets, &entries, 11, 2)); // empty bucket
         assert!(!latent_bucket_contains(&[], &entries, 10, 2)); // empty map
+    }
+
+    #[test]
+    fn dying_objects_go_to_the_engine() {
+        use super::latent_lookup_may_match_stale;
+        assert!(!latent_lookup_may_match_stale(0));
+        assert!(!latent_lookup_may_match_stale(0x1 | 0x40)); // RF_Public | RF_Transient
+        assert!(latent_lookup_may_match_stale(0x100)); // RF_Unreachable
+        assert!(latent_lookup_may_match_stale(0x4000)); // RF_PendingKill
     }
 }

@@ -22,11 +22,20 @@
 
 use crate::{FVector, active_viewer_positions, actor_location, fname_eq_ascii, gframe_counter};
 
-/// Verified Linux offsets (`UCharacterMovementComponent::CalcVelocity` `0x25767c0`).
+// Linux offsets, each read off the Linux server's own code (`pdbscan server linux ... --disasm`):
+// Velocity and Acceleration from `UCharacterMovementComponent::CalcVelocity` (`0x25767c0`;
+// Acceleration did not move with the -8 shift the fields before it took), MovementMode from
+// `IsFalling` (`0x2576710`), TargetingTeam from `AActor::ChangeActorTeam` (`0x2525b50`),
+// bPendingNetUpdate (`+0x88` bit 8) from `UNetDriver::ServerReplicateActors`'s clear, the
+// cached owner from `UActorComponent::GetOwner` (`0x2519f00`).
 pub const MOVE_VELOCITY_OFF: usize = 0xdc;
 pub const MOVE_MODE_OFF: usize = 0x178;
 pub const MOVE_ACCEL_OFF: usize = 0x2d4;
 pub const ACTOR_TEAM_OFF: usize = 0x210;
+pub const ACTOR_NET_DIRTY_BYTE: usize = 0x89;
+pub const COMP_HAS_CACHED_OWNER_OFF: usize = 0xb0;
+pub const COMP_CACHED_OWNER_OFF: usize = 0xb8;
+pub const OBJ_OUTER_OFF: usize = 0x20;
 pub const WILD_TEAM_MAX: i32 = 50_000;
 
 /// Distance tiers (cm).
@@ -41,6 +50,19 @@ pub const MAX_SINGLE_DT: f32 = 0.25;
 const CLASS_FULL_RATE: u8 = 1 << 0;
 const CLASS_MOVE_COMP: u8 = 1 << 1;
 const CLASS_CHAR_MOVE: u8 = 1 << 2;
+const CLASS_ACTOR: u8 = 1 << 3;
+
+/// The actor a component belongs to, as `UActorComponent::GetOwner` finds it: the cached
+/// owner once the engine has resolved it, else the Outer only when that Outer is an actor.
+/// A component whose Outer is something else (another component, a level, a package) has
+/// no actor to read a position from, so it is left at full rate rather than read as one.
+#[inline]
+pub fn component_owner(has_cached: bool, cached: usize, outer: usize, outer_is_actor: bool) -> Option<usize> {
+    if has_cached {
+        return (cached >= 0x10000).then_some(cached);
+    }
+    (outer >= 0x10000 && outer_is_actor).then_some(outer)
+}
 
 /// Input state describing how observable/active one tick target is right now.
 #[derive(Clone, Copy, Debug)]
@@ -404,6 +426,9 @@ impl AdaptiveState {
             {
                 flags |= CLASS_FULL_RATE;
             }
+            if fname_eq_ascii(name_idx, b"Actor") {
+                flags |= CLASS_ACTOR;
+            }
             if fname_eq_ascii(name_idx, b"MovementComponent") {
                 flags |= CLASS_MOVE_COMP;
             }
@@ -431,7 +456,7 @@ impl AdaptiveState {
         };
         self.refresh_viewers(frame);
         let dist_cm = self.nearest_viewer_xy_cm(at);
-        let net_dirty = (unsafe { *((actor + 0x89) as *const u8) } & 1) != 0;
+        let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
         let team = unsafe { *((actor + ACTOR_TEAM_OFF) as *const i32) };
         let obs = TickObs {
             dist_cm,
@@ -452,8 +477,14 @@ impl AdaptiveState {
         if self.accum.try_fast_skip(tf, delta, frame) {
             return TickAction::Skip;
         }
-        let actor = if comp >= 0x10000 { unsafe { *((comp + 0x20) as *const usize) } } else { 0 };
-        if actor < 0x10000 || (self.get_class_flags(actor) & CLASS_FULL_RATE) != 0 {
+        let has_cached = (unsafe { *((comp + COMP_HAS_CACHED_OWNER_OFF) as *const u8) } & 1) != 0;
+        let cached = unsafe { *((comp + COMP_CACHED_OWNER_OFF) as *const usize) };
+        let outer = unsafe { *((comp + OBJ_OUTER_OFF) as *const usize) };
+        let outer_is_actor = !has_cached && outer >= 0x10000 && (self.get_class_flags(outer) & CLASS_ACTOR) != 0;
+        let Some(actor) = component_owner(has_cached, cached, outer, outer_is_actor) else {
+            return TickAction::Run(delta);
+        };
+        if (self.get_class_flags(actor) & CLASS_FULL_RATE) != 0 {
             return TickAction::Run(delta);
         }
         let Some(at) = actor_location(actor) else {
@@ -461,7 +492,7 @@ impl AdaptiveState {
         };
         self.refresh_viewers(frame);
         let dist_cm = self.nearest_viewer_xy_cm(at);
-        let net_dirty = (unsafe { *((actor + 0x89) as *const u8) } & 1) != 0;
+        let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
         let team = unsafe { *((actor + ACTOR_TEAM_OFF) as *const i32) };
         let cflags = self.get_class_flags(comp);
         let (speed_sq, accel_sq, is_walking_or_idle) = if (cflags & CLASS_MOVE_COMP) != 0 {
@@ -560,6 +591,19 @@ mod tests {
         let _ = tbl.step(0x3000, 1.0 / 120.0, 24, 5000);
         assert!(tbl.find_slot(0x2000).is_none());
         assert_eq!(tbl.len, 1);
+    }
+
+    #[test]
+    fn component_owner_follows_get_owner_not_raw_outer() {
+        // The engine's own cached owner wins, even when the Outer is something else.
+        assert_eq!(component_owner(true, 0x7000_0000, 0x6000_0000, false), Some(0x7000_0000));
+        // Cached as "no owner": nothing to read a position from.
+        assert_eq!(component_owner(true, 0, 0x6000_0000, true), None);
+        // Not cached yet: the Outer only counts when it is an actor. Before this, a
+        // component outered to a non-actor had that object read as an AActor.
+        assert_eq!(component_owner(false, 0, 0x6000_0000, true), Some(0x6000_0000));
+        assert_eq!(component_owner(false, 0, 0x6000_0000, false), None);
+        assert_eq!(component_owner(false, 0, 0, true), None);
     }
 
     #[test]
