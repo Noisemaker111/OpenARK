@@ -1,4 +1,5 @@
-//! Structured diagnostics, hitch detection, network-error capture, and crash reporting.
+//! Structured diagnostics, hitch detection, live 50 Hz PDB function profiling,
+//! F1 console unlocker, network-error capture, and crash reporting.
 //!
 //! Writes JSONL events to `ark-render-diag.jsonl` (or `ark-render-server-diag.jsonl`)
 //! next to the exe, and captures UE4 network/travel failures once for both normal play
@@ -6,7 +7,7 @@
 
 use std::ffi::c_void;
 use std::io::Write;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -14,7 +15,13 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS, SetUnhandledExceptionFilter,
 };
 
-use crate::ue::{FString, patch_engine_vtables, read_fstring, redact_secrets};
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn GetAsyncKeyState(vkey: i32) -> i16;
+}
+
+use crate::sampler::{Counts, Sampler};
+use crate::ue::{FString, function_name, patch_engine_vtables, read_fstring, redact_secrets};
 
 static BOOT: OnceLock<Instant> = OnceLock::new();
 static DIAG_LOCK: Mutex<()> = Mutex::new(());
@@ -22,6 +29,19 @@ static LAST_HITCH_MS: AtomicU64 = AtomicU64::new(0);
 static LAST_SNAPSHOT_MS: AtomicU64 = AtomicU64::new(0);
 static HITCH_COUNT: AtomicU64 = AtomicU64::new(0);
 static LAST_FAILURE: Mutex<Option<String>> = Mutex::new(None);
+
+struct LiveSampler {
+    sampler: Sampler,
+    prev: Vec<Counts>,
+}
+
+static LIVE_SAMPLER: Mutex<Option<LiveSampler>> = Mutex::new(None);
+static LIVE_SAMPLER_INIT: AtomicBool = AtomicBool::new(false);
+
+type StartTypingFn = unsafe extern "system" fn(*mut c_void, *const FString);
+static CONSOLE_START_TYPING: OnceLock<Option<StartTypingFn>> = OnceLock::new();
+static CONSOLE_OFFSETS: OnceLock<Option<(usize, usize)>> = OnceLock::new();
+static F1_WAS_DOWN: AtomicBool = AtomicBool::new(false);
 
 #[inline]
 pub fn elapsed_ms() -> u64 {
@@ -76,7 +96,123 @@ pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
     }
 }
 
-/// Emits a `hitch` event for >100 ms frames (after the first 15 s of boot) and a 10 s heartbeat.
+/// Called from `UGameEngine::Tick` on the game thread: starts the lightweight 50 Hz
+/// live PDB profiler (when not in `-arkbench`) and handles the `F1` console hotkey.
+pub fn on_game_tick(engine: *mut c_void) {
+    if crate::in_shootergame() && !crate::bench::is_bench_mode() && !LIVE_SAMPLER_INIT.swap(true, Relaxed) {
+        if let Some(s) = crate::symbols() {
+            let base = crate::exe_base();
+            let size = unsafe {
+                let pe = base + *((base + 0x3c) as *const u32) as usize;
+                *((pe + 24 + 56) as *const u32) as u64
+            };
+            let gt = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+            let mut ids = vec![gt];
+            if let Some(r) = s.rva("?GRenderThreadId@@3IA") {
+                let rt = unsafe { *((base + r as usize) as *const u32) };
+                if rt != 0 && rt != gt {
+                    ids.push(rt);
+                }
+            }
+            if let Some(sampler) = Sampler::start(&ids, base as u64, base as u64 + size, 20) {
+                let prev = sampler.counts();
+                if let Ok(mut g) = LIVE_SAMPLER.lock() {
+                    *g = Some(LiveSampler { sampler, prev });
+                }
+                crate::log(&format!("diag: live 50Hz PDB profiler active ({} thread(s))", ids.len()));
+            }
+        }
+    }
+
+    // F1 (VK_F1 = 0x70) opens UConsole::StartTyping directly even when Slate menus swallow Tab.
+    if crate::in_shootergame() && !engine.is_null() {
+        let down = (unsafe { GetAsyncKeyState(0x70) } as u16 & 0x8000) != 0;
+        let was_down = F1_WAS_DOWN.swap(down, Relaxed);
+        if down && !was_down {
+            open_console(engine);
+        }
+    }
+}
+
+fn open_console(engine: *mut c_void) {
+    let start_typing = *CONSOLE_START_TYPING.get_or_init(|| {
+        let s = crate::symbols()?;
+        let base = crate::exe_base();
+        let addr = base + s.rva("?StartTyping@UConsole@@UEAAXAEBVFString@@@Z")? as usize;
+        Some(unsafe { std::mem::transmute::<usize, StartTypingFn>(addr) })
+    });
+    let offsets = *CONSOLE_OFFSETS.get_or_init(|| {
+        let pdb = crate::pdb_path()?;
+        let v = crate::symbols::field_offsets(
+            &pdb,
+            &[("UEngine", "GameViewport"), ("UGameViewportClient", "ViewportConsole")],
+        )
+        .ok()?;
+        Some((v[0], v[1]))
+    });
+    let (Some(start_fn), Some((gv_off, vc_off))) = (start_typing, offsets) else {
+        return;
+    };
+    let vp = unsafe { *((engine as *const u8).add(gv_off) as *const *mut u8) };
+    if vp.is_null() {
+        return;
+    }
+    let console = unsafe { *(vp.add(vc_off) as *const *mut c_void) };
+    if console.is_null() {
+        return;
+    }
+    let mut empty = [0u16; 1];
+    let arg = FString { data: empty.as_mut_ptr(), num: 1, max: 1 };
+    unsafe { start_fn(console, &arg) };
+    crate::log("diag: opened console via F1 hotkey");
+}
+
+fn top_k_names(c: &Counts, k: usize) -> Vec<String> {
+    if c.samples == 0 {
+        return Vec::new();
+    }
+    let mut rows: Vec<(u32, u64)> = c.exclusive.iter().map(|(&r, &n)| (r, n)).collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    rows.into_iter()
+        .take(k)
+        .map(|(rva, n)| {
+            let pct = (n as f64 * 100.0) / c.samples as f64;
+            format!("{} ({pct:.0}%)", function_name(rva))
+        })
+        .collect()
+}
+
+fn sample_hotspots_json(include_names: bool) -> (String, String) {
+    let Ok(mut g) = LIVE_SAMPLER.try_lock() else {
+        return (String::new(), String::new());
+    };
+    let Some(ls) = g.as_mut() else {
+        return (String::new(), String::new());
+    };
+    let now = ls.sampler.counts();
+    let prev = std::mem::replace(&mut ls.prev, now.clone());
+    if !include_names {
+        return (String::new(), String::new());
+    }
+    let empty = Counts::default();
+    let gt_diff = now.first().map(|c| c.since(prev.first().unwrap_or(&empty))).unwrap_or_default();
+    let rt_diff = now.get(1).map(|c| c.since(prev.get(1).unwrap_or(&empty))).unwrap_or_default();
+    let gt_top = top_k_names(&gt_diff, 5);
+    let rt_top = top_k_names(&rt_diff, 5);
+    if gt_top.is_empty() && rt_top.is_empty() {
+        return (String::new(), String::new());
+    }
+    let fmt_arr = |v: &[String]| -> String {
+        let items: Vec<String> = v.iter().map(|s| format!("\"{}\"", json_escape(s))).collect();
+        format!("[{}]", items.join(","))
+    };
+    let json = format!(",\"top_gt\":{},\"top_rt\":{}", fmt_arr(&gt_top), fmt_arr(&rt_top));
+    let summary = format!(" | GT top: {} | RT top: {}", gt_top.join(", "), rt_top.join(", "));
+    (json, summary)
+}
+
+/// Emits a `hitch` event for >100 ms frames (after the first 15 s of boot) and a 10 s heartbeat
+/// including PDB-symbolized top C++ functions whenever GT/RT spikes or a hitch fires.
 pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_frames: u64) {
     let now = elapsed_ms();
     if now > 15_000 && frame_ms >= 100 {
@@ -85,8 +221,9 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
             && LAST_HITCH_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_ok()
         {
             let n = HITCH_COUNT.fetch_add(1, Relaxed) + 1;
+            let (hot_json, hot_txt) = sample_hotspots_json(true);
             let extra = format!(
-                "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{n}"
+                "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{n}{hot_json}"
             );
             event(
                 "hitch",
@@ -94,7 +231,7 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
                 &extra,
             );
             crate::log(&format!(
-                "diag: HITCH #{n} {frame_ms}ms (GT {gt_ms:.1}ms, RT {rt_ms:.1}ms, GPU {gpu_ms:.1}ms)"
+                "diag: HITCH #{n} {frame_ms}ms (GT {gt_ms:.1}ms, RT {rt_ms:.1}ms, GPU {gpu_ms:.1}ms){hot_txt}"
             ));
         }
     }
@@ -103,10 +240,14 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
         && LAST_SNAPSHOT_MS.compare_exchange(prev_snap, now, Relaxed, Relaxed).is_ok()
     {
         let hitches = HITCH_COUNT.load(Relaxed);
+        let (hot_json, hot_txt) = sample_hotspots_json(gt_ms >= 5.0 || rt_ms >= 5.0);
         let extra = format!(
-            "\"frames\":{total_frames},\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"hitches\":{hitches}"
+            "\"frames\":{total_frames},\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"hitches\":{hitches}{hot_json}"
         );
         event("heartbeat", "10s frame & thread telemetry", &extra);
+        if !hot_txt.is_empty() {
+            crate::log(&format!("diag: spike GT {gt_ms:.1}ms RT {rt_ms:.1}ms{hot_txt}"));
+        }
     }
 }
 

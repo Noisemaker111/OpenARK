@@ -18,3 +18,11 @@ export function gameAddr(m: MapStatus): string {
 export function steamLink(m: MapStatus, password = ""): string {
   return password ? `${m.steam}/${encodeURIComponent(password)}` : m.steam;
 }
+
+/** 1-click handler registered by Install-ARK-Speedup.bat: launches patched ARK or switches maps live. */
+export function arkJoinLink(m: MapStatus, password = ""): string {
+  const g = gameAddr(m);
+  const qPort = queryAddr(m).split(":").pop() || "27015";
+  const qs = password ? `qport=${encodeURIComponent(qPort)}&pw=${encodeURIComponent(password)}` : `qport=${encodeURIComponent(qPort)}`;
+  return `arkjoin://${g}?${qs}`;
+}

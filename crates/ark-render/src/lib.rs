@@ -241,7 +241,7 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
         if exe().is_some() {
             loadfix::install();
         }
-        if bench::requested() {
+        if bench::requested() || in_shootergame() {
             bench::install();
         }
     }
