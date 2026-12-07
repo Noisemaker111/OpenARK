@@ -167,8 +167,10 @@ pub fn install() {
             Some(f) if writable(f, 3).is_some() => unsafe { f.cast::<[u8; 3]>().write([0x31, 0xc0, 0xc3]) },
             _ => crate::log("headless: could not turn off UPrimitiveComponent::ShouldComponentAddToScene"),
         }
-        // Scene captures (map and camera render targets) would render the scene too.
+        // Scene captures (map and camera render targets) and material tiles drawn on a
+        // canvas (`FCanvas` render targets) would render with scene textures too.
         for name in [
+            "?DrawTileMesh@FRendererModule@@UEAAXAEAVFRHICommandListImmediate@@AEBVFSceneView@@AEBUFMeshBatch@@_NAEBVFHitProxyId@@@Z",
             "?InitResources@FStaticMeshLODResources@@QEAAXPEAVUStaticMesh@@@Z",
             "?InitResources@FSkeletalMeshResource@@QEAAX_N@Z",
             "?UpdateSceneCaptureContents@FScene@@UEAAXPEAVUSceneCaptureComponent2D@@@Z",
