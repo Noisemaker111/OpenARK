@@ -1132,6 +1132,7 @@ mod runtime {
             }
 
             // 2. Determine which retroactive passes to run.
+            let gm_spoil_mult = unsafe { prop_get::<f32>(gm, "GlobalSpoilingTimeMultiplier", &mut st.prop_cache) };
             let prev_raw = st.prev_raw.as_ref();
             let prev_eff = st.prev_eff.as_ref();
             let is_first = prev_raw.is_none();
@@ -1151,7 +1152,7 @@ mod runtime {
             let global_spoil_mult = effective
                 .get("globalspoilingtimemultiplier")
                 .and_then(|s| s.parse::<f32>().ok())
-                .or_else(|| unsafe { prop_get::<f32>(gm, "GlobalSpoilingTimeMultiplier", &mut st.prop_cache) })
+                .or(gm_spoil_mult)
                 .unwrap_or(1.0)
                 .max(0.01);
             let spoil_ratio = eff_ratio(prev_eff, &effective, "globalspoilingtimemultiplier", 1.0).map(|(r, _)| r);
