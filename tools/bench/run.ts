@@ -16,6 +16,9 @@
  *            --dll <path>: run that build of the DLL instead of target/release/d3d11.dll (a before/after)
  *            --wait: queue behind another thread's run instead of refusing (the game folder holds a
  *                    lock, ark-bench.lock, while a run uses ARK; only one run at a time)
+ *            --crash-rejoin: with --connect, kill the game the moment it is in a body (a crash: the server
+ *                    is never told), then run the script again at once under the same lock;
+ *                    summary.json's crash_to_body is how long the player was locked out of a body
  *            --udp-probe: once a second, a fresh UDP socket to 8.8.8.8 DNS and to the --connect/VPS
  *                         server's query port, plus one kept socket; lost replies go in summary.json
  *                         (the server list's query flood used to break new UDP routes on this PC)
@@ -43,7 +46,7 @@ const opt = (n: string, d = "") => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
 const VALUED = ["--renderer", "--connect", "--query-port", "--map", "--extra", "--quiet-after", "--dll"];
-const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--udp-probe", "--wait", "--no-build", "--force", "--cleanup"];
+const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--udp-probe", "--crash-rejoin", "--wait", "--no-build", "--force", "--cleanup"];
 if (flag("help") || args.includes("-h")) {
   // The usage is this file's own header comment.
   const head = readFileSync(import.meta.path, "utf8").split("*/")[0];
@@ -145,21 +148,43 @@ const alive = (pid: number) => {
     return false;
   }
 };
+// Waiting runs take turns in arrival order (a ticket each in ark-bench.queue): when the
+// lock was a free-for-all, four threads' sweeps kept winning it and one run waited 40 min.
+const QUEUE = join(bin, "ark-bench.queue");
+mkdirSync(QUEUE, { recursive: true });
+const myTicket = `${String(Date.now()).padStart(15, "0")}-${process.pid}`;
+writeFileSync(join(QUEUE, myTicket), "");
+const dropTicket = () => rmSync(join(QUEUE, myTicket), { force: true });
+process.on("exit", dropTicket);
+const firstAhead = () =>
+  readdirSync(QUEUE)
+    .sort()
+    .find((n) => {
+      if (n >= myTicket) return false;
+      if (alive(Number(n.split("-")[1]))) return true;
+      rmSync(join(QUEUE, n), { force: true });
+      return false;
+    });
 for (;;) {
-  try {
-    writeFileSync(LOCK, String(process.pid), { flag: "wx" });
-    break;
-  } catch {
-    const holder = Number(readFileSync(LOCK, "utf8").trim()) || 0;
-    if (!holder || !alive(holder)) {
-      rmSync(LOCK, { force: true });
-      continue;
+  const ahead = firstAhead();
+  let holder = ahead ? Number(ahead.split("-")[1]) : 0;
+  if (!ahead) {
+    try {
+      writeFileSync(LOCK, String(process.pid), { flag: "wx" });
+      break;
+    } catch {
+      holder = Number(readFileSync(LOCK, "utf8").trim()) || 0;
+      if (!holder || !alive(holder)) {
+        rmSync(LOCK, { force: true });
+        continue;
+      }
     }
-    if (!flag("wait")) die(`another run (pid ${holder}) is using ARK; --wait queues behind it`);
-    console.log(`waiting for the run in pid ${holder} to finish`);
-    spawnSync("watch-run", ["wait", "--pid", String(holder), "--stall", "0", "--no-crash-check", "--quiet"], { stdio: "ignore", shell: true });
   }
+  if (!flag("wait")) die(`another run (pid ${holder}) is using ARK; --wait queues behind it`);
+  console.log(`waiting for the run in pid ${holder} to finish`);
+  spawnSync("watch-run", ["wait", "--pid", String(holder), "--stall", "0", "--no-crash-check", "--quiet"], { stdio: "ignore", shell: true });
 }
+dropTicket();
 const unlock = () => {
   try {
     if (readFileSync(LOCK, "utf8").trim() === String(process.pid)) unlinkSync(LOCK);
@@ -275,8 +300,8 @@ interface Outcome {
   milestones: Record<string, number>;
 }
 
-async function runOne(r: string): Promise<Outcome> {
-  const dir = join(outRoot, r);
+async function runOne(r: string, label = r, crashInBody = false): Promise<Outcome> {
+  const dir = join(outRoot, label);
   mkdirSync(dir, { recursive: true });
   for (const f of MADE) rmSync(join(bin, f), { force: true });
   copyFileSync(dll, join(bin, "d3d11.dll"));
@@ -352,7 +377,14 @@ async function runOne(r: string): Promise<Outcome> {
       if (/shows MainMenu/.test(e.msg)) milestones.menu ??= t;
       if (/^joining /.test(e.msg)) milestones.join_sent ??= t;
       if (/shows .*(joined|host)/.test(e.msg) && !/loading/.test(e.msg)) milestones.in_game ??= t;
-      if (/shows .*, in a body/.test(e.msg)) milestones.in_body ??= t;
+      if (/shows .*, in a body/.test(e.msg) && milestones.in_body === undefined) {
+        milestones.in_body = t;
+        if (crashInBody) {
+          spawnSync("taskkill", ["/F", "/T", "/PID", String(p.pid)]);
+          crashedAt = Date.now();
+          say("killed the game in a body (a crash: it never told the server)", "\x1b[33m");
+        }
+      }
     } else if (e.kind.startsWith("modsync")) {
       say(`mods: ${e.msg}`, e.kind === "modsync_failed" || e.kind === "modsync_stalled" ? "\x1b[33m" : "");
       if (e.kind === "modsync_start") milestones.mods_check ??= t;
@@ -418,12 +450,15 @@ async function runOne(r: string): Promise<Outcome> {
     const frames = readFileSync(join(logs, crash[0]), "utf16le").split(/\r?\n/).filter((l) => /\.(exe|dll)!/.test(l)).map((l) => l.split("(")[0].trim()).slice(0, 4);
     failed.push(`the game crashed: ${frames.join(" < ")}`);
     copyFileSync(join(logs, crash[0]), join(dir, crash[0]));
-  } else if (!failed.length && milestones.done === undefined) {
+  } else if (!failed.length && milestones.done === undefined && !crashInBody) {
     failed.push(`the game exited (code ${exit}) before the script finished`);
   }
   const udp = probe ? await probe.stop() : undefined;
   if (udp) console.log(`[${r}] udp probe: ${udp.sent} sent, lost ${JSON.stringify(udp.lost)}`);
-  writeFileSync(join(dir, "summary.json"), JSON.stringify({ renderer: r, exit, failed, milestones, udp_probe: udp }, null, 2));
+  if (crashInBody && milestones.in_body === undefined) failed.push("never got into a body to crash");
+  const crash_to_body = !crashInBody && crashedAt && milestones.in_body !== undefined ? (started + milestones.in_body * 1000 - crashedAt) / 1000 : undefined;
+  if (crash_to_body !== undefined) say(`in a body ${crash_to_body.toFixed(1)} s after the crash`);
+  writeFileSync(join(dir, "summary.json"), JSON.stringify({ renderer: r, exit, failed, milestones, crash_to_body, udp_probe: udp }, null, 2));
   return { failed, milestones };
 }
 
@@ -454,14 +489,20 @@ async function waitServer(host: ChildProcess, dir: string) {
 }
 
 // ---- run --------------------------------------------------------------------------
+let crashedAt = 0;
+const crashRejoin = flag("crash-rejoin");
+if (crashRejoin && !connect) die("--crash-rejoin needs --connect");
 const runs = asServer ? ["server"] : renderer === "both" ? ["d3d11", "vulkan"] : [renderer];
 const allFailed: string[] = [];
 try {
   for (const r of runs) {
-    const o = await runOne(r);
-    allFailed.push(...o.failed.map((x) => `${r}: ${x}`));
-    const ms = Object.entries(o.milestones).map(([k, v]) => `${k} ${v.toFixed(1)}s`).join(", ");
-    if (ms) console.log(`[${r}] milestones: ${ms}`);
+    for (const [label, crash] of crashRejoin ? ([[`${r}-crash`, true], [`${r}-rejoin`, false]] as const) : ([[r, false]] as const)) {
+      const o = await runOne(r, label, crash);
+      allFailed.push(...o.failed.map((x) => `${label}: ${x}`));
+      const ms = Object.entries(o.milestones).map(([k, v]) => `${k} ${v.toFixed(1)}s`).join(", ");
+      if (ms) console.log(`[${label}] milestones: ${ms}`);
+      if (o.failed.length) break;
+    }
   }
 } finally {
   cleanup();
