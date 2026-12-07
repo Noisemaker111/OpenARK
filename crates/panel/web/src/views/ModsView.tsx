@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ArrowUp, ArrowDown, Plus, Trash2, Search, ExternalLink, RotateCw } from "lucide-react";
+import { ArrowUp, ArrowDown, ChevronDown, Plus, Trash2, Search, ExternalLink, RotateCw } from "lucide-react";
 import type { ModsStatus, SettingsResp, StatusResp, WorkshopItem } from "../lib/types";
 import { api, extractWorkshopId, post, putSettings } from "../lib/api";
 import { CURATED_MODS, type ModOption } from "../lib/arkData";
@@ -146,7 +146,7 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
 
   const row = (id: string, lines: ReactNode, actions: ReactNode, below?: ReactNode) => (
     <div key={id} className="px-4 py-2.5">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div className="flex min-w-0 items-center gap-3">
           {thumb(id)}
           <div className="min-w-0">
@@ -162,7 +162,7 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
             {lines}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">{actions}</div>
+        <div className="flex shrink-0 items-center gap-1 pl-[52px] sm:pl-0">{actions}</div>
       </div>
       {below}
     </div>
@@ -222,7 +222,11 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
           <div className="min-w-0 text-sm text-fg">
             {list(restartNeeded.map((m) => m.title))} {restartNeeded.length === 1 ? "is" : "are"} running with old mods
             <div className="text-xs text-muted">
-              {[...new Set(restartNeeded.map((m) => m.restart))].join("; ")}. A restart loads the change
+              {(() => {
+                const why = [...new Set(restartNeeded.map((m) => m.restart))].join("; ");
+                return why.charAt(0).toUpperCase() + why.slice(1);
+              })()}
+              . A restart loads the change
               {(() => {
                 const n = status.maps.filter((m) => restartNeeded.some((r) => r.map === m.map)).reduce((a, m) => a + m.players.length, 0);
                 return n ? ` and drops the ${n} player${n === 1 ? "" : "s"} on ${restartNeeded.length === 1 ? "it" : "them"} for a few minutes` : "";
@@ -261,6 +265,7 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
                 <>
                   <Button variant="ghost" size="sm" onClick={() => setOpenScope(openScope === id ? null : id)}>
                     {scopeText(id)}
+                    <ChevronDown className="h-3.5 w-3.5" />
                   </Button>
                   {i >= 0 && (
                     <>
