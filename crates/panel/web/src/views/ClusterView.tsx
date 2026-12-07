@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { ClientInfo, LogsResp, MapStatus, SettingsResp, StatusResp } from "../lib/types";
 import { durSec, formatGb, post } from "../lib/api";
-import { arkJoinLink, readHasSpeedupPack, steamLink as buildSteamLink, writeHasSpeedupPack } from "../lib/format";
+import { arkJoinLink, readHasSpeedupPack, steamLink as buildSteamLink, steamQueryAddr, writeHasSpeedupPack } from "../lib/format";
 import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
 import { Button, Card, CardHeader, Input, LinkButton, Switch } from "../components/ui";
@@ -187,19 +187,39 @@ export function ClusterView({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {primaryMap && primaryMap.state === "online" && (
-              <>
-                <LinkButton
-                  variant="primary"
-                  href={joinLink(primaryMap)}
-                  title={hasPack ? "Launches patched ARK (No BattlEye) or switches maps if already running" : "Joins the server directly through Steam (install Client speedup for Fast Join)"}
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  Join {primaryMap.title}
-                </LinkButton>
-                <LinkButton href={steamLink(primaryMap)} title="Connect through Steam (works with or without the speedup pack)">
-                  Steam
-                </LinkButton>
-              </>
+              hasPack ? (
+                <>
+                  <LinkButton
+                    variant="primary"
+                    href={fastJoin(primaryMap)}
+                    title="Launches patched ARK (No BattlEye) or switches maps if already running"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    Join {primaryMap.title}
+                  </LinkButton>
+                  <LinkButton href={steamLink(primaryMap)} title="Connect through Steam (works with ARK closed or open)">
+                    Steam
+                  </LinkButton>
+                </>
+              ) : (
+                <>
+                  <LinkButton
+                    variant="primary"
+                    href={steamLink(primaryMap)}
+                    title="Connect through Steam without installing anything"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    Join via Steam
+                  </LinkButton>
+                  <Button
+                    onClick={() => copyText("primary-addr", steamQueryAddr(primaryMap), "Steam Favorites address")}
+                    title="Copy IPv4:QueryPort for Steam → View → Game Servers → Favorites"
+                  >
+                    {copiedKey === "primary-addr" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    Copy address
+                  </Button>
+                </>
+              )
             )}
             {clientInfo?.available && (
               <Button aria-expanded={showPack} onClick={() => setShowPack((v) => !v)}>
@@ -387,6 +407,9 @@ export function ClusterView({
                     <div className="flex flex-wrap items-center gap-1.5">
                       {m.state === "online" && (
                         <>
+                          <LinkButton size="sm" href={steamLink(m)} title="Connect through Steam">
+                            Steam
+                          </LinkButton>
                           <Button size="sm" onClick={() => void runMapAction(m, "save")}>
                             <Save className="h-3 w-3" />
                             Save world
@@ -412,9 +435,9 @@ export function ClusterView({
                           {needConfirmRestart ? `Restart with ${m.players.length} on` : "Restart"}
                         </Button>
                       )}
-                      <Button size="sm" onClick={() => copyText(m.map, m.address, m.address)} className="font-mono">
-                        <Copy className="h-3 w-3" />
-                        {m.address}
+                      <Button size="sm" onClick={() => copyText(m.map, steamQueryAddr(m), "Steam Favorites address")} className="font-mono">
+                        {copiedKey === m.map ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        {steamQueryAddr(m)}
                       </Button>
                       <Button size="sm" onClick={() => onJumpMapOverrides(m.map)}>
                         <SlidersHorizontal className="h-3 w-3" />

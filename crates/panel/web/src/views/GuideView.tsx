@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import type { ClientInfo, MapStatus, StatusResp } from "../lib/types";
-import { arkJoinLink, consoleConnectCmd, queryAddr, readHasSpeedupPack, steamLink as buildSteamLink } from "../lib/format";
+import { arkJoinLink, readHasSpeedupPack, steamLink as buildSteamLink, steamQueryAddr, writeHasSpeedupPack } from "../lib/format";
 import { notify } from "../lib/notify";
 import { Button, Card, CardHeader, LinkButton } from "../components/ui";
 import { MapThumb } from "../components/ArkIcon";
@@ -27,15 +27,18 @@ const WIN64_PATH = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK\\Shoo
 
 export function GuideView({ status, clientInfo, onJumpTab }: Props) {
   const [copied, setCopied] = useState<string | null>(null);
+  const [hasPack, setHasPack] = useState(() => readHasSpeedupPack());
 
   const online = status.maps.filter((m) => m.state === "online");
   const primary = online.find((m) => m.map === "TheIsland") || online[0] || status.maps[0];
   const pw = status.join.password || "";
-  const hasPack = readHasSpeedupPack();
   const fastJoin = (m: MapStatus) => arkJoinLink(m, pw);
   const steamLink = (m: MapStatus) => buildSteamLink(m, pw);
   const joinLink = (m: MapStatus) => (hasPack ? fastJoin(m) : steamLink(m));
-  const connectCmd = (m: MapStatus) => consoleConnectCmd(m, pw);
+  const markHasPack = () => {
+    setHasPack(true);
+    writeHasSpeedupPack(true);
+  };
 
   const copy = (key: string, value: string, label: string) => {
     navigator.clipboard.writeText(value).then(() => {
@@ -55,13 +58,28 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
           actions={
             primary && primary.state === "online" ? (
               <div className="flex items-center gap-2">
-                <LinkButton href={joinLink(primary)} variant="primary">
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  Join {primary.title}{hasPack ? " (Fast)" : ""}
-                </LinkButton>
-                <LinkButton href={steamLink(primary)}>
-                  Join via Steam
-                </LinkButton>
+                {hasPack ? (
+                  <>
+                    <LinkButton href={fastJoin(primary)} variant="primary">
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      Join {primary.title}
+                    </LinkButton>
+                    <LinkButton href={steamLink(primary)}>
+                      Join via Steam
+                    </LinkButton>
+                  </>
+                ) : (
+                  <>
+                    <LinkButton href={steamLink(primary)} variant="primary">
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      Join via Steam
+                    </LinkButton>
+                    <Button onClick={() => copy("qaddr", steamQueryAddr(primary), "Steam Favorites address")}>
+                      {copied === "qaddr" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      Copy address
+                    </Button>
+                  </>
+                )}
               </div>
             ) : undefined
           }
@@ -74,13 +92,13 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
                 <div className="text-[11px] font-medium text-subtle">Steam Favorites address (Query Port)</div>
                 <div className="flex items-center gap-1.5">
                   <code className="rounded bg-bg px-2 py-1 font-mono text-xs text-fg border border-line-strong">
-                    {queryAddr(primary)}
+                    {steamQueryAddr(primary)}
                   </code>
                   <Button
                     size="icon"
                     variant="ghost"
                     aria-label="Copy Steam Favorites address"
-                    onClick={() => copy("qaddr", queryAddr(primary), "Steam Favorites address")}
+                    onClick={() => copy("qaddr", steamQueryAddr(primary), "Steam Favorites address")}
                   >
                     {copied === "qaddr" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                   </Button>
@@ -107,18 +125,18 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
               </div>
 
               <div className="space-y-1">
-                <div className="text-[11px] font-medium text-subtle">In-game console fallback (press Tab)</div>
+                <div className="text-[11px] font-medium text-subtle">Direct Steam link</div>
                 <div className="flex items-center gap-1.5">
                   <code className="rounded bg-bg px-2 py-1 font-mono text-xs text-fg border border-line-strong truncate">
-                    {connectCmd(primary)}
+                    {steamLink(primary)}
                   </code>
                   <Button
                     size="icon"
                     variant="ghost"
-                    aria-label="Copy console connect command"
-                    onClick={() => copy("cmd", connectCmd(primary), "console command")}
+                    aria-label="Copy Steam link"
+                    onClick={() => copy("steam", steamLink(primary), "Steam link")}
                   >
-                    {copied === "cmd" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copied === "steam" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                   </Button>
                 </div>
               </div>
@@ -129,14 +147,14 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
             <div>
               <span className="font-medium text-fg-2">Option A (with JonsPatch — fastest):</span> Double-click the{" "}
               <span className="text-fg">Play ARK (JonsPatch)</span> Desktop shortcut created by the installer, or click{" "}
-              <span className="text-fg">Join</span> above. It launches once without BattlEye and joins automatically (keep Steam open).
+              <span className="text-fg">Join</span> above. Works with ARK closed or already open, auto-installs mods, and launches without BattlEye (keep Steam open).
             </div>
             <div>
-              <span className="font-medium text-fg-2">Option B (Join in Steam):</span> Click <span className="text-fg">Join in Steam</span> above. If you installed the speedup patch, add <span className="font-mono text-fg-2">-NoBattlEye</span> to ARK&apos;s Steam Launch Options once so Steam does not launch BattlEye.
+              <span className="font-medium text-fg-2">Option B (Join via Steam):</span> Click <span className="text-fg">Join via Steam</span> above. Works with ARK closed or open (with JonsPatch installed, it also auto-installs mods and switches maps cleanly). If you installed JonsPatch, add <span className="font-mono text-fg-2">-NoBattlEye</span> to ARK&apos;s Steam Launch Options once so Steam skips BattlEye.
             </div>
             <div>
-              <span className="font-medium text-fg-2">Option C (Steam Favorites):</span> In Steam open{" "}
-              <span className="font-mono text-fg-2">View → Game Servers → Favorites → Add Server</span>, paste the Query Port address above, then pick <span className="text-fg-2">Favorites</span> in ARK's server browser.
+              <span className="font-medium text-fg-2">Option C (Steam Favorites — always works in stock ARK):</span> In Steam open{" "}
+              <span className="font-mono text-fg-2">View → Game Servers → Favorites → Add Server</span>, paste the Query Port address above, then pick <span className="text-fg-2">Favorites</span> in ARK&apos;s server browser.
             </div>
             <div>
               <span className="font-medium text-fg-2">Traveling between maps:</span> Walk up to any Obelisk, Supply Drop, or Tek Transmitter in game to transfer your survivor and dinos to any other running map.
@@ -156,13 +174,20 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
                       <MapThumb map={m.map} title={m.title} />
                       <div className="min-w-0">
                         <div className="text-xs font-medium text-fg truncate">{m.title}</div>
-                        <div className="font-mono text-[11px] text-subtle truncate">{queryAddr(m)}</div>
+                        <div className="font-mono text-[11px] text-subtle truncate">{steamQueryAddr(m)}</div>
                       </div>
                     </div>
-                    <LinkButton href={joinLink(m)} size="sm" variant="secondary">
-                      <ExternalLink className="h-3 w-3" />
-                      Join
-                    </LinkButton>
+                    <div className="flex items-center gap-1.5">
+                      <LinkButton href={joinLink(m)} size="sm" variant="secondary">
+                        <ExternalLink className="h-3 w-3" />
+                        {hasPack ? "Join" : "Steam"}
+                      </LinkButton>
+                      {hasPack && (
+                        <LinkButton href={steamLink(m)} size="sm" variant="ghost">
+                          Steam
+                        </LinkButton>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -179,11 +204,11 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
           actions={
             clientInfo?.available ? (
               <>
-                <LinkButton href="/api/client/jonspatch.zip" variant="primary">
+                <LinkButton href="/api/client/jonspatch.zip" variant="primary" onClick={markHasPack}>
                   <Download className="h-3.5 w-3.5" />
                   Download JonsPatch.zip ({clientInfo.size_mb?.toFixed(1)} MB)
                 </LinkButton>
-                <LinkButton href="/api/client/dll" variant="secondary">
+                <LinkButton href="/api/client/dll" variant="secondary" onClick={markHasPack}>
                   d3d11.dll only
                 </LinkButton>
               </>

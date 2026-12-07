@@ -141,8 +141,17 @@ pub struct Server {
 type Slot = Arc<Mutex<Lookup>>;
 static LOOKUPS: Mutex<Vec<((String, u16), Slot)>> = Mutex::new(Vec::new());
 
-/// The server at `addr` (`host:port[?options]`), looked up once per address on a
-/// background thread; `Pending` until it answers or gives up (a few seconds).
+/// Drops cached A2S lookup results so a fresh join/reconnect always reads current
+/// `OWNINGID`, game port, and mod list from the server.
+pub fn clear_cache() {
+    if let Ok(mut all) = LOOKUPS.lock() {
+        all.clear();
+    }
+}
+
+/// The server at `addr` (`host:port[?options]`, or `host:0` to resolve the game port
+/// from A2S_INFO on `qport`), looked up once per address on a background thread;
+/// `Pending` until it answers or gives up (a few seconds).
 pub fn lookup(addr: &str, qport: u16) -> Lookup {
     let key = (addr.to_string(), qport);
     let Ok(mut all) = LOOKUPS.lock() else { return Lookup::Unreachable };
@@ -163,16 +172,35 @@ pub fn lookup(addr: &str, qport: u16) -> Lookup {
 
 fn query(addr: &str, qport: u16) -> Lookup {
     let resolved = resolve(addr);
-    let Some(game) = resolved.split('?').next().and_then(|hp| hp.parse::<SocketAddrV4>().ok()) else {
+    let Some(mut game) = resolved.split('?').next().and_then(|hp| hp.parse::<SocketAddrV4>().ok()) else {
         crate::log(&format!("modsync: can't resolve {}", addr.split('?').next().unwrap_or("")));
         return Lookup::Unreachable;
     };
     let q = SocketAddrV4::new(*game.ip(), qport);
-    let Some(mods) = server_mods(q) else {
+    let info = a2s_info(q);
+    let mods = server_mods(q);
+    let resolved = if game.port() == 0 {
+        let Some(port) = info.as_ref().and_then(|i| i.game_port) else {
+            crate::log(&format!("modsync: {q} A2S_INFO gave no game port"));
+            return Lookup::Unreachable;
+        };
+        game.set_port(port);
+        match resolved.split_once('?') {
+            Some((_, rest)) => format!("{game}?{rest}"),
+            None => game.to_string(),
+        }
+    } else {
+        resolved
+    };
+    let Some(mods) = mods else {
+        if let Some(info) = info {
+            crate::log(&format!("modsync: {q} sent no rules (A2S_INFO ok); joining without a mod check"));
+            return Lookup::Ready(Server { resolved, game, mods: vec![], owning_id: info.owning_id });
+        }
         crate::log(&format!("modsync: {q} sent no rules; joining without a mod check"));
         return Lookup::Unreachable;
     };
-    let owning_id = owning_id(q);
+    let owning_id = info.and_then(|i| i.owning_id);
     Lookup::Ready(Server { resolved, game, mods, owning_id })
 }
 
@@ -191,9 +219,65 @@ fn resolve(addr: &str) -> String {
     }
 }
 
-/// The server's Steam ID (`OWNINGID:` in its A2S_INFO reply), which a direct `open`
-/// needs to get a signed Steam ticket.
-fn owning_id(q: SocketAddrV4) -> Option<u64> {
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct A2sInfo {
+    pub owning_id: Option<u64>,
+    pub game_port: Option<u16>,
+}
+
+/// Parses an A2S_INFO reply (`FF FF FF FF 'I' ...`) for the server's Steam ID
+/// (`OWNINGID:` in EDF keywords) and game port (binary EDF `0x80` port, or `P2PPORT:` fallback).
+pub fn parse_a2s_info(reply: &[u8]) -> Option<A2sInfo> {
+    if reply.len() < 7 || reply[0..4] != [0xFF, 0xFF, 0xFF, 0xFF] || reply[4] != b'I' {
+        return None;
+    }
+    // Skip header (5), protocol (1), 4 NUL-terminated strings (name, map, folder, game),
+    // u16 appid (2), 7 fixed bytes (players, max, bots, type, env, vis, vac),
+    // and 1 NUL-terminated version string.
+    let mut i = 6usize;
+    for _ in 0..4 {
+        let nul = reply.get(i..)?.iter().position(|&b| b == 0)?;
+        i += nul + 1;
+    }
+    i = i.checked_add(2 + 7)?;
+    let nul = reply.get(i..)?.iter().position(|&b| b == 0)?;
+    i += nul + 1;
+
+    let mut game_port = None;
+    if let Some(&edf) = reply.get(i) {
+        i += 1;
+        if (edf & 0x80) != 0 && i + 2 <= reply.len() {
+            let p = u16::from_le_bytes([reply[i], reply[i + 1]]);
+            if p != 0 {
+                game_port = Some(p);
+            }
+        }
+    }
+
+    let text = String::from_utf8_lossy(reply);
+    let owning_id = text.find("OWNINGID:").and_then(|pos| {
+        text[pos + "OWNINGID:".len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse()
+            .ok()
+    });
+    if game_port.is_none() {
+        game_port = text.find("P2PPORT:").and_then(|pos| {
+            text[pos + "P2PPORT:".len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .ok()
+        });
+    }
+    Some(A2sInfo { owning_id, game_port })
+}
+
+/// Queries A2S_INFO on `q` to get the server's Steam ID (`OWNINGID`) and game port.
+fn a2s_info(q: SocketAddrV4) -> Option<A2sInfo> {
     let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
     sock.set_read_timeout(Some(Duration::from_millis(2500))).ok()?;
     let mut req: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF, 0x54];
@@ -206,9 +290,7 @@ fn owning_id(q: SocketAddrV4) -> Option<u64> {
         sock.send_to(&req, q).ok()?;
         n = sock.recv_from(&mut buf).ok()?.0;
     }
-    let text = String::from_utf8_lossy(&buf[..n]);
-    let at = text.find("OWNINGID:")? + "OWNINGID:".len();
-    text[at..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
+    parse_a2s_info(&buf[..n])
 }
 
 
@@ -318,5 +400,27 @@ mod tests {
         }
         assert_eq!(super::parse_rules(&r), vec![731604991, 1404697612]);
         assert!(super::parse_rules(b"\xFF\xFF\xFF\xFFI").is_empty());
+    }
+
+    #[test]
+    fn parses_game_port_and_owning_id_from_a2s_info() {
+        let mut r = vec![0xFF, 0xFF, 0xFF, 0xFF, b'I', 17];
+        for s in ["Noisemakerjon - The Island - (v361.7)", "TheIsland", "ark_survival_evolved", "ARK: Survival Evolved"] {
+            r.extend_from_slice(s.as_bytes());
+            r.push(0);
+        }
+        r.extend_from_slice(&0u16.to_le_bytes()); // appid
+        r.extend_from_slice(&[2, 10, 0, b'd', b'l', 1, 1]); // players..vac
+        r.extend_from_slice(b"1.0.0.0\0"); // version
+        r.push(0xB1); // EDF: port (0x80) | keywords (0x20) | steamid (0x10) | gameid (0x01)
+        r.extend_from_slice(&7777u16.to_le_bytes());
+        r.extend_from_slice(&90299072616937475u64.to_le_bytes());
+        r.extend_from_slice(b",OWNINGID:90299072616937475,P2PPORT:7777\0");
+        r.extend_from_slice(&346110u64.to_le_bytes());
+
+        let parsed = super::parse_a2s_info(&r).expect("valid a2s info");
+        assert_eq!(parsed.game_port, Some(7777));
+        assert_eq!(parsed.owning_id, Some(90299072616937475));
+        assert_eq!(super::parse_a2s_info(b"\xFF\xFF\xFF\xFFE"), None);
     }
 }
