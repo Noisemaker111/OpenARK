@@ -13,6 +13,7 @@ use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
 
 mod bench;
+mod browserfix;
 mod call_sites;
 mod bench_script;
 pub mod chunkmerge;
@@ -254,6 +255,7 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
                 chunkmerge::install();
             }
             visfix::install();
+            browserfix::install();
             livemods::install();
         }
         if exe().is_some() {
