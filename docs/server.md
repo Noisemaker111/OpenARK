@@ -130,6 +130,19 @@ What moved the needle most (each measured in isolation with `arkfix_mask` + fram
 - **Stasis & engine hot paths:** parks `SetTimerForNextTick` (`rate == 0`) Blueprint busy loops on stasised actors (`AActor::bStasised` at `+0x88` bit `0x40`), movement-gates `TickStasisForCharacter` sphere overlaps (immediate on `>250 cm` move, `0.75 s` stationary refresh), O(1) `FName` index, wait-free `UClass::FindFunctionByName`, inline `FUnstasisRangeCheck`, cached `NumberOfCores`, TLS-cached `SYS_gettid`, and 250 ms `RTHeartBeat` sleep.
 - **Lock-free `jemalloc5` + `zswap` cold-page compression:** returns freed map-load buffers to the OS, skips `FMallocThreadSafeProxy`'s global mutex, and compresses cold load-time pages 3.38× in RAM via built-in `zswap` (`zstd` + `zsmalloc`) and `ark-reclaim-cold`.
 
+## Gameplay fixes in the server libraries
+
+**Crossbow / longneck stuck empty** (`crates/livemods/src/weapons.rs`). Weapons with
+`bClientTriggersHandleFiring` fire and reload on the player's machine first. The server
+drops a shot or reload it won't allow (blocked muzzle, `CanFire` false, clip already full)
+without telling the player, so the player's game spends the arrow while the server keeps
+it; the next reload is refused as "full" and `bClientAlreadyReloaded` blocks retries until
+a timer at twice the reload time: "can't shoot, can't reload" for seconds, or until the
+weapon is put away (players have reported it since 2017). livemods wraps the five RPCs'
+exec thunks (`UFunction::Func`, a GCC member pointer at +0xA8/+0xB0) and, when one changed
+nothing, sends the game's own `ClientSetClipAmmo(clip, false)`. Counts go to
+`<map>/weapon-sync.json`, each drop to `weapon-sync.jsonl`.
+
 ## The Linux server build has no symbols
 
 The VPS runs the native Linux server (`ShooterGame/Binaries/Linux/ShooterGameServer`,
