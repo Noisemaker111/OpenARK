@@ -34,6 +34,8 @@ const SPAWN_ACTOR: usize = 0x26f4d40;
 const DESTROY_ACTOR: usize = 0x26f5310;
 const RESET_LOADERS: usize = 0x1cdf710;
 const UOBJECT_RENAME: usize = 0x1d0e920;
+/// `FName::FName(FName* out, const char*, EFindName, bool)`, as in crates/livemods/src/mount.rs.
+const FNAME_INIT_ANSI: usize = 0x1c89460;
 
 const SLOT_LOAD_GAME_MODS: usize = 0x238;
 const SLOT_POST_LOADED_MODS: usize = 0x240;
@@ -757,28 +759,31 @@ fn mount_mods(wanted: &[u64]) -> Result<f64, String> {
     let get: extern "C" fn(*mut SharedPtr, *const u64) = unsafe { std::mem::transmute(SUBSYSTEM_GET) };
     let set_mods: extern "C" fn(*const TArray<u8>) = unsafe { std::mem::transmute(SET_MODS) };
     let free: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
-    let none = 0u64;
+    // The default subsystem is the SteamEOSComposite wrapper, which hides FSteamWorkshop; ask
+    // for "Steam" by name (as crates/livemods/src/mount.rs does).
+    let fname_init: extern "C" fn(*mut u64, *const c_char, i32, i32) = unsafe { std::mem::transmute(FNAME_INIT_ANSI) };
+    let mut steam_name = 0u64;
+    fname_init(&mut steam_name, c"Steam".as_ptr(), 1, 1);
     let mut sub = SharedPtr { obj: 0, rc: std::ptr::null_mut() };
-    get(&mut sub, &none);
+    get(&mut sub, &steam_name);
     if sub.obj == 0 {
-        return Err("no online subsystem".into());
+        return Err("no Steam online subsystem".into());
     }
     let convert: extern "C" fn(usize, *const TArray<u64>, *mut TArray<u8>) =
         unsafe { std::mem::transmute(*((*(sub.obj as *const usize)) as *const usize).byte_add(SLOT_CONVERT_IDS)) };
-    // Always rescan Content/Mods/*.mod first so freshly packaged mods or updated .mod files are seen immediately.
-    if convert as usize == STEAM_CONVERT_IDS {
-        let workshop = unsafe { *((sub.obj + SUBSYSTEM_WORKSHOP) as *const usize) };
-        if workshop != 0 {
-            let rescan: extern "C" fn(usize) = unsafe { std::mem::transmute(LOAD_INSTALLED_MODS) };
-            rescan(workshop);
-        }
+    // Rescan Content/Mods/*.mod on every mount: LoadGameMods takes the PrimalGameData path from
+    // the metadata the last scan read, so without this a rebuilt or new mod loads stale data.
+    let workshop = unsafe { *((sub.obj + SUBSYSTEM_WORKSHOP) as *const usize) };
+    if convert as usize != STEAM_CONVERT_IDS || workshop == 0 {
+        release(&sub);
+        return Err(format!("cannot rescan mods: ConvertIdsToModInfos is {:#x}, expected Steam's {STEAM_CONVERT_IDS:#x}", convert as usize));
     }
+    let rescan: extern "C" fn(usize) = unsafe { std::mem::transmute(LOAD_INSTALLED_MODS) };
+    rescan(workshop);
     let ids = TArray { data: wanted.as_ptr() as *mut u64, num: wanted.len() as i32, max: wanted.len() as i32 };
     let mut mods: TArray<u8> = TArray { data: std::ptr::null_mut(), num: 0, max: 0 };
     convert(sub.obj, &ids, &mut mods);
-    if !sub.rc.is_null() {
-        unsafe { (*(sub.rc as *const std::sync::atomic::AtomicI32)).fetch_sub(1, std::sync::atomic::Ordering::AcqRel) };
-    }
+    release(&sub);
     let loaded: Vec<u64> = (0..mods.num.max(0) as usize)
         .map(|i| unsafe { *(mods.data.add(i * FMODINFO_SIZE) as *const u64) })
         .collect();
@@ -803,6 +808,12 @@ fn mount_mods(wanted: &[u64]) -> Result<f64, String> {
         free(mods.data as usize);
     }
     res
+}
+
+fn release(sub: &SharedPtr) {
+    if !sub.rc.is_null() {
+        unsafe { (*(sub.rc as *const std::sync::atomic::AtomicI32)).fetch_sub(1, std::sync::atomic::Ordering::AcqRel) };
+    }
 }
 
 fn handle_modtest(st: &mut HarnessState, game_mode: usize) {

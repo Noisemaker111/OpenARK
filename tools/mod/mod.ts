@@ -255,11 +255,6 @@ function cmdNew(args: string[]) {
       },
     ],
     tests: {
-      reload_packages: [
-        `/Game/Mods/${folder}/PrimalGameData_BP_${folder}`,
-        `/Game/Mods/${folder}/${itemName}`,
-        `/Game/Mods/${folder}/${engramName}`,
-      ],
       inspect: [
         { class: `/Game/Mods/${folder}/${itemName}.${itemName}_C`, props: ["DescriptiveNameBase", "BaseItemWeight", "MaxItemQuantity"] },
         { class: `/Game/Mods/${folder}/${engramName}.${engramName}_C`, props: ["RequiredCharacterLevel", "RequiredEngramPoints", "BluePrintEntry"] },

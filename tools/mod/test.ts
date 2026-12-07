@@ -21,8 +21,8 @@
  *   --client-headless              also run GPU-free headless client join check via tools/bench/run.ts
  *
  * Uploads mirror the built mod: files on the server under Mods/<id>/ that the build no longer
- * makes are removed, because the engine picks the mod's PrimalGameData by searching that folder
- * for `*PrimalGameData*` (UShooterEngine::LoadGameMods) and a stale one from an old build wins.
+ * makes are removed, because UShooterEngine::LoadGameMods falls back to the first
+ * `*PrimalGameData*` file in that folder, and a stale one from an old build would win.
  */
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -61,6 +61,16 @@ export interface TestOptions {
   clientHeadless: boolean;
 }
 
+/**
+ * Git Bash rewrites an argument like `/Game/Mods/X.X_C` into `C:/Program Files/Git/Game/Mods/X.X_C`
+ * before bun sees it; every UE asset path starts at `/Game/` or `/Script/`, so cut back to that.
+ */
+export function assetPath(arg: string): string {
+  if (arg.startsWith("/")) return arg;
+  const m = /\/(Game|Script)\//.exec(arg.replace(/\\/g, "/"));
+  return m ? arg.replace(/\\/g, "/").slice(m.index) : arg;
+}
+
 export function parseTestArgs(args: string[]): TestOptions {
   const o: TestOptions = {
     testmap: "modtest",
@@ -78,9 +88,9 @@ export function parseTestArgs(args: string[]): TestOptions {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--testmap" && i + 1 < args.length) o.testmap = args[++i];
-    else if (a === "--reload" && i + 1 < args.length) o.reloadPkgs.push(...args[++i].split(",").filter(Boolean));
+    else if (a === "--reload" && i + 1 < args.length) o.reloadPkgs.push(...args[++i].split(",").filter(Boolean).map(assetPath));
     else if ((a === "--inspect" || a === "--spawn") && i + 1 < args.length) {
-      const cls = args[++i];
+      const cls = assetPath(args[++i]);
       const props = listAfter(i) ?? [];
       if (props.length) i++;
       (a === "--inspect" ? o.inspects : o.spawns).push({ cls, props });
@@ -95,10 +105,6 @@ export function parseTestArgs(args: string[]): TestOptions {
     else throw new Error(`Unknown option: ${a}`);
   }
   return o;
-}
-
-function sanitizeFolder(name: string): string {
-  return name.replace(/[^A-Za-z0-9_]/g, "") || "CustomMod";
 }
 
 function collectRel(baseDir: string, cur: string, out: string[]) {
@@ -130,7 +136,7 @@ export function prepareTest(target: string, base: TestOptions): PreparedTest {
   let modId = target;
   let manifest: ModManifest | null = null;
   let uploadDir: string | null = null;
-  let folder: string | null = null;
+  let folder = "";
 
   if (existsSync(target) && statSync(target).isDirectory()) {
     const dir = resolve(target);
@@ -138,7 +144,7 @@ export function prepareTest(target: string, base: TestOptions): PreparedTest {
     if (existsSync(manifestPath)) {
       manifest = JSON.parse(readFileSync(manifestPath, "utf8").replace(/^﻿/, "")) as ModManifest;
       modId = String(manifest.id);
-      folder = sanitizeFolder(manifest.folder || manifest.name);
+      folder = (manifest.folder || manifest.name).replace(/[^A-Za-z0-9_]/g, "") || "CustomMod";
       reloadPkgs.push(...(manifest.tests?.reload_packages ?? []));
       for (const ins of manifest.tests?.inspect ?? []) inspects.push({ cls: ins.class, props: ins.props ?? [] });
       for (const sp of manifest.tests?.spawn ?? []) spawns.push({ cls: sp.class, props: sp.props ?? [] });
@@ -169,8 +175,12 @@ export function prepareTest(target: string, base: TestOptions): PreparedTest {
       chunks.push(h, pbuf, createHash("sha256").update(data).digest(), l, data);
       uploadFiles++;
       // Every package this build makes is reloaded, so an edit always shows without a list in mod.json.
-      if (folder && rel.endsWith(".uasset") && rel.startsWith(`${modId}/`)) {
-        reloadPkgs.push(`/Game/Mods/${folder}/${rel.slice(modId.length + 1, -".uasset".length)}`);
+      // A package can be loaded under both names: /Game/Mods/<id>/<file> (how LoadGameMods loads
+      // the PrimalGameData) and /Game/Mods/<folder>/<file> (how the mod's own references name it).
+      if (rel.endsWith(".uasset") && rel.startsWith(`${modId}/`)) {
+        const file = rel.slice(modId.length + 1, -".uasset".length);
+        reloadPkgs.push(`/Game/Mods/${modId}/${file}`);
+        if (folder) reloadPkgs.push(`/Game/Mods/${folder}/${file}`);
       }
     }
     chunks.push(Buffer.alloc(4, 0));
