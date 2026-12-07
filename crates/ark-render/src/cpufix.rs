@@ -2793,6 +2793,10 @@ pub fn install() {
     };
     FNAME_GETNAMES_ADDR.store(get_names, Ordering::Relaxed);
     GFRAME_COUNTER_ADDR.store(gframe, Ordering::Relaxed);
+    // The 2026-12-07 audit (target/audit, PR #1) found the caches and movement/time gates
+    // below can return stale results, free-after-use or skip real updates; they only run
+    // with -arkriskyfixes until each is removed or rebuilt without caching.
+    let risky = crate::has_switch("-arkriskyfixes");
 
     let specs: [(&str, &str, &[u8], usize, &AtomicUsize); 4] = [
         ("FName ANSI index", SYM_FNAME_ANSI, PROLOGUE_FNAME_ANSI, fname_find_or_add_ansi as *const () as usize, &FNAME_ANSI_ORIG),
@@ -2803,6 +2807,9 @@ pub fn install() {
 
     let mut ok = 0usize;
     for (label, sym, prologue, hook, orig_slot) in specs {
+        if !risky && label != "FName ANSI index" {
+            continue;
+        }
         let Some(addr) = at(sym) else {
             crate::log(&format!("cpufix: {label}: symbol not found"));
             continue;
@@ -2818,7 +2825,7 @@ pub fn install() {
             }
         }
     }
-    crate::log(&format!("cpufix: {ok}/4 core game-thread patches active"));
+    crate::log(&format!("cpufix: {ok} core game-thread patches active"));
 
     if let Some(ub_addr) = at(SYM_UPDATE_BUFFER) {
         match unsafe { install_detour(ub_addr, PROLOGUE_UPDATE_BUFFER, fast_update_buffer as *const () as usize) } {
@@ -2834,7 +2841,7 @@ pub fn install() {
         ("IsPointInVacuumBase spatial/100ms cache", SYM_IS_POINT_IN_VACUUM, PROLOGUE_IS_POINT_IN_VACUUM, is_point_in_vacuum_base as *const () as usize, &VACUUM_BASE_ORIG),
         ("VoiceEngineSteam::Tick 50Hz idle gate", SYM_VOICE_STEAM_TICK, PROLOGUE_VOICE_STEAM_TICK, voice_steam_tick as *const () as usize, &VOICE_STEAM_TICK_ORIG),
     ];
-    for (label, sym, prologue, hook, orig_slot) in extra_specs {
+    for (label, sym, prologue, hook, orig_slot) in extra_specs.into_iter().filter(|_| risky) {
         if let Some(addr) = at(sym) {
             match unsafe { install_detour(addr, prologue, hook) } {
                 Ok(tramp) => {
@@ -2848,7 +2855,7 @@ pub fn install() {
 
     // Slate/PrimalUI experimental hooks caused sluggish menu clicks & Esc on live GUI runs;
     // keep them opt-in via `-arkslatefix` until visually verified across all menus.
-    let enable_slate_fix = crate::has_switch("-arkslatefix");
+    let enable_slate_fix = risky && crate::has_switch("-arkslatefix");
     if enable_slate_fix {
         if let Some(addr) = at(SYM_POPULATE_WIDGET_GEOM) {
             if let Ok(tramp) = unsafe { install_detour(addr, PROLOGUE_POPULATE_WIDGET_GEOM, populate_widget_geom as *const () as usize) } {
@@ -2872,7 +2879,8 @@ pub fn install() {
         crate::log("cpufix: Slate/UI menu hooks disabled by default for crisp menu input (pass -arkslatefix to opt in)");
     }
 
-    if let (Some(shf_addr), Some(hfa_addr), Some(vid_addr)) = (
+    if let (true, Some(shf_addr), Some(hfa_addr), Some(vid_addr)) = (
+        risky,
         at(SYM_SETUP_VISIBLE_HF),
         at(SYM_HF_DESC_ASSIGN),
         at(SYM_VIEW_INFO_DTOR),
@@ -2910,7 +2918,8 @@ pub fn install() {
         }
     }
 
-    if let (Some(calc_aabb), Some(get_bone), Some(agg_aabb)) = (
+    if let (true, Some(calc_aabb), Some(get_bone), Some(agg_aabb)) = (
+        risky,
         at(SYM_PHYS_ASSET_CALC_AABB),
         at(SYM_SKINNED_GET_BONE_IDX),
         at(SYM_AGG_GEOM_CALC_AABB),
@@ -2937,21 +2946,22 @@ pub fn install() {
         }
     }
 
-    if let Some(iface_addr) = at(SYM_GET_INTERFACE_ADDR) {
+    if let Some(iface_addr) = at(SYM_GET_INTERFACE_ADDR).filter(|_| risky) {
         if let Ok(tramp) = unsafe { install_detour(iface_addr, PROLOGUE_GET_INTERFACE_ADDR, get_interface_addr_hook as *const () as usize) } {
             GET_INTERFACE_ORIG.store(tramp, Ordering::Release);
             crate::log("cpufix: UObjectBaseUtility::GetInterfaceAddress 256-slot cache installed");
         }
     }
 
-    if let Some(ff_addr) = at(SYM_FIND_FLOOR) {
+    if let Some(ff_addr) = at(SYM_FIND_FLOOR).filter(|_| risky) {
         if let Ok(tramp) = unsafe { install_detour(ff_addr, PROLOGUE_FIND_FLOOR, find_floor_hook as *const () as usize) } {
             FIND_FLOOR_ORIG.store(tramp, Ordering::Release);
             crate::log("cpufix: UCharacterMovementComponent::FindFloor stationary cache installed");
         }
     }
 
-    if let (Some(hud_addr), Some(ov_addr), Some(fmalloc), Some(ffree)) = (
+    if let (true, Some(hud_addr), Some(ov_addr), Some(fmalloc), Some(ffree)) = (
+        risky,
         at(SYM_DRAW_UI_HUD),
         at(SYM_OVERLAPPING_ACTORS),
         at(SYM_FMEMORY_MALLOC),
@@ -3017,7 +3027,7 @@ pub fn install() {
 
     if let Some(weak_get) = at(SYM_WEAK_PTR_GET) {
         WEAK_PTR_GET_ADDR.store(weak_get, Ordering::Relaxed);
-        if let (Some(set_addr), Some(tick_addr)) = (at(SYM_SET_NEXT_TICK), at(SYM_TIMER_TICK)) {
+        if let (true, Some(set_addr), Some(tick_addr)) = (risky, at(SYM_SET_NEXT_TICK), at(SYM_TIMER_TICK)) {
             let set_ok = unsafe { std::slice::from_raw_parts(set_addr as *const u8, PROLOGUE_SET_NEXT_TICK.len()) == PROLOGUE_SET_NEXT_TICK };
             let tick_ok = unsafe { std::slice::from_raw_parts(tick_addr as *const u8, PROLOGUE_TIMER_TICK.len()) == PROLOGUE_TIMER_TICK };
             if set_ok && tick_ok {

@@ -97,6 +97,11 @@ pub(crate) enum Exe {
 }
 
 pub(crate) fn exe() -> Option<Exe> {
+    static E: std::sync::OnceLock<Option<Exe>> = std::sync::OnceLock::new();
+    *E.get_or_init(exe_uncached)
+}
+
+fn exe_uncached() -> Option<Exe> {
     let mut buf = [0u16; 1024];
     let n = unsafe { GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
     let path = String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase();
@@ -225,7 +230,11 @@ static VULKAN: OnceLock<()> = OnceLock::new();
 pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
     if reason == windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH {
         diag::install();
-        if in_shootergame() {
+        // The allocator swap, tick-manager rewrite and chunk merger failed the 2026-12-07
+        // stability audit (target/audit, PR #1): races, stale tick lists, engine calls at
+        // forbidden times. They only run with -arkriskyfixes until rebuilt.
+        let risky = has_switch("-arkriskyfixes");
+        if in_shootergame() && risky {
             mallocfix::install();
         }
         if headless::requested() {
@@ -236,8 +245,10 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
         }
         if in_shootergame() {
             cpufix::install();
-            tickfix::install();
-            chunkmerge::install();
+            if risky {
+                tickfix::install();
+                chunkmerge::install();
+            }
             visfix::install();
         }
         if exe().is_some() {

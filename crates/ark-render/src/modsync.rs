@@ -8,9 +8,12 @@
 //! `GetModInstallStatus` until every mod reads `IS_Ready`. Both are virtual methods of
 //! `IOnlineSubsystem`; their slots are found by matching the PDB's function addresses
 //! in the live object's vtable, so a patch that moves them changes nothing here.
+//!
+//! Everything that touches the network (DNS, the rules and info queries) runs on a
+//! background thread through [`lookup`]; the game thread only reads its result.
 use core::ffi::c_void;
-use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
-use std::sync::Mutex;
+use std::net::{SocketAddrV4, UdpSocket};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 type GetSubsystem = unsafe extern "system" fn(*const u64) -> *mut c_void;
@@ -47,6 +50,98 @@ struct Sync {
 unsafe impl Send for Sync {}
 
 static STATE: Mutex<Option<Sync>> = Mutex::new(None);
+
+/// What a background lookup found out about a server before joining it.
+#[derive(Clone)]
+pub enum Lookup {
+    Pending,
+    /// The server answered on its Query Port.
+    Ready(Server),
+    /// No answer: join with the address as given and let the server say what's wrong.
+    Unreachable,
+}
+
+#[derive(Clone)]
+pub struct Server {
+    /// The join address with the host name resolved, query options kept.
+    pub resolved: String,
+    pub game: SocketAddrV4,
+    pub mods: Vec<u64>,
+    pub owning_id: Option<u64>,
+}
+
+type Slot = Arc<Mutex<Lookup>>;
+static LOOKUPS: Mutex<Vec<((String, u16), Slot)>> = Mutex::new(Vec::new());
+
+/// The server at `addr` (`host:port[?options]`), looked up once per address on a
+/// background thread; `Pending` until it answers or gives up (a few seconds).
+pub fn lookup(addr: &str, qport: u16) -> Lookup {
+    let key = (addr.to_string(), qport);
+    let Ok(mut all) = LOOKUPS.lock() else { return Lookup::Unreachable };
+    if let Some((_, slot)) = all.iter().find(|(k, _)| *k == key) {
+        return slot.lock().map(|l| l.clone()).unwrap_or(Lookup::Unreachable);
+    }
+    let slot: Slot = Arc::new(Mutex::new(Lookup::Pending));
+    all.push((key, slot.clone()));
+    let addr = addr.to_string();
+    std::thread::spawn(move || {
+        let found = query(&addr, qport);
+        if let Ok(mut l) = slot.lock() {
+            *l = found;
+        }
+    });
+    Lookup::Pending
+}
+
+fn query(addr: &str, qport: u16) -> Lookup {
+    let resolved = resolve(addr);
+    let Some(game) = resolved.split('?').next().and_then(|hp| hp.parse::<SocketAddrV4>().ok()) else {
+        crate::log(&format!("modsync: can't resolve {}", addr.split('?').next().unwrap_or("")));
+        return Lookup::Unreachable;
+    };
+    let q = SocketAddrV4::new(*game.ip(), qport);
+    let Some(mods) = server_mods(q) else {
+        crate::log(&format!("modsync: {q} sent no rules; joining without a mod check"));
+        return Lookup::Unreachable;
+    };
+    let owning_id = owning_id(q);
+    Lookup::Ready(Server { resolved, game, mods, owning_id })
+}
+
+/// `addr` with its host name replaced by the IPv4 address, query options kept.
+fn resolve(addr: &str) -> String {
+    use std::net::{SocketAddr, ToSocketAddrs};
+    let (host_port, rest) = match addr.split_once('?') {
+        Some((hp, q)) => (hp, Some(q)),
+        None => (addr, None),
+    };
+    let ip = host_port.to_socket_addrs().ok().and_then(|mut it| it.find(|a| matches!(a, SocketAddr::V4(_)))).map(|a| a.to_string());
+    match (ip, rest) {
+        (Some(ip), Some(q)) => format!("{ip}?{q}"),
+        (Some(ip), None) => ip,
+        (None, _) => addr.to_string(),
+    }
+}
+
+/// The server's Steam ID (`OWNINGID:` in its A2S_INFO reply), which a direct `open`
+/// needs to get a signed Steam ticket.
+fn owning_id(q: SocketAddrV4) -> Option<u64> {
+    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.set_read_timeout(Some(Duration::from_millis(2500))).ok()?;
+    let mut req: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF, 0x54];
+    req.extend_from_slice(b"Source Engine Query\0");
+    sock.send_to(&req, q).ok()?;
+    let mut buf = [0u8; 1500];
+    let (mut n, _) = sock.recv_from(&mut buf).ok()?;
+    if n >= 9 && buf[4] == 0x41 {
+        req.extend_from_slice(&buf[5..9]);
+        sock.send_to(&req, q).ok()?;
+        n = sock.recv_from(&mut buf).ok()?.0;
+    }
+    let text = String::from_utf8_lossy(&buf[..n]);
+    let at = text.find("OWNINGID:")? + "OWNINGID:".len();
+    text[at..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
+}
 
 /// The mod ids in an A2S_RULES reply, in load order (`MOD0_s` first).
 pub fn parse_rules(reply: &[u8]) -> Vec<u64> {
@@ -92,14 +187,13 @@ fn vtable_fn(obj: *mut c_void, impls: &[usize]) -> Option<usize> {
     (0..64).map(|i| unsafe { *vt.add(i) }).position(|f| impls.contains(&f)).map(|i| unsafe { *vt.add(i) })
 }
 
-/// True once the client has every mod the server at `ip:qport` runs, or when that can't
-/// be known or Steam stopped delivering (then the join goes ahead anyway). Called each
-/// game tick from the join until it says true; the first call starts the downloads.
-pub fn ready(ip: Ipv4Addr, qport: u16) -> bool {
-    let server = SocketAddrV4::new(ip, qport);
+/// True once the client has every mod `server` runs, or when Steam stopped delivering
+/// (then the join goes ahead anyway). Called each game tick from the join until it says
+/// true; the first call starts the downloads.
+pub fn ready(server: &Server) -> bool {
     let Ok(mut g) = STATE.lock() else { return true };
-    if g.as_ref().is_none_or(|s| s.server != server) {
-        *g = start(server);
+    if g.as_ref().is_none_or(|s| s.server != server.game) {
+        *g = start(server.game, &server.mods);
     }
     let Some(s) = g.as_mut() else { return true };
     if s.done {
@@ -137,11 +231,8 @@ pub fn ready(ip: Ipv4Addr, qport: u16) -> bool {
     false
 }
 
-fn start(server: SocketAddrV4) -> Option<Sync> {
-    let Some(mods) = server_mods(server) else {
-        crate::log(&format!("modsync: {server} sent no rules; joining without a mod check"));
-        return None;
-    };
+fn start(server: SocketAddrV4, mods: &[u64]) -> Option<Sync> {
+    let mods = mods.to_vec();
     let done = |subsystem, status| Some(Sync { server, mods: mods.clone(), subsystem, status, started: Instant::now(), progress: (Instant::now(), 0, 0), done: true });
     if mods.is_empty() {
         crate::log(&format!("modsync: {server} runs no mods"));

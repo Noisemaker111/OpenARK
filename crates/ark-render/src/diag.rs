@@ -1,5 +1,8 @@
-//! Structured diagnostics, hitch detection, live 50 Hz PDB function profiling,
-//! F1 console unlocker, network-error capture, and crash reporting.
+//! Structured diagnostics, hitch detection, F1 console unlocker and network-error
+//! capture. The 50 Hz sampling profiler (it suspends the game and render threads to walk
+//! their stacks) only runs with `-arkprofile`; normal play pays nothing for it. Crashes
+//! are left to the engine's and Windows' own handlers: a filter of ours would run inside
+//! a crashed process and could hang it instead of letting the dump be written.
 //!
 //! Writes JSONL events to `ark-render-diag.jsonl` (or `ark-render-server-diag.jsonl`)
 //! next to the exe, and captures UE4 network/travel failures once for both normal play
@@ -11,13 +14,18 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use windows_sys::Win32::System::Diagnostics::Debug::{
-    EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS, SetUnhandledExceptionFilter,
-};
-
 #[link(name = "user32")]
 unsafe extern "system" {
     fn GetAsyncKeyState(vkey: i32) -> i16;
+    fn GetForegroundWindow() -> *mut c_void;
+    fn GetWindowThreadProcessId(hwnd: *mut c_void, pid: *mut u32) -> u32;
+}
+
+/// True when the focused window is ARK's, so a key pressed in another app is ignored.
+fn ark_has_focus() -> bool {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+    pid == unsafe { windows_sys::Win32::System::Threading::GetCurrentProcessId() }
 }
 
 use crate::sampler::{Counts, Sampler};
@@ -133,7 +141,6 @@ fn capture_context_and_rhi(total_frames: u64, frame_ms: u64, gt_ms: f64, rt_ms: 
 
 type StartTypingFn = unsafe extern "system" fn(*mut c_void, *const FString);
 static CONSOLE_START_TYPING: OnceLock<Option<StartTypingFn>> = OnceLock::new();
-static CONSOLE_OFFSETS: OnceLock<Option<(usize, usize)>> = OnceLock::new();
 static F1_WAS_DOWN: AtomicBool = AtomicBool::new(false);
 
 #[inline]
@@ -189,10 +196,13 @@ pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
     }
 }
 
-/// Called from `UGameEngine::Tick` on the game thread: starts the lightweight 50 Hz
-/// live PDB profiler (when not in `-arkbench`) and handles the `F1` console hotkey.
+/// Called from `UGameEngine::Tick` on the game thread: starts the 50 Hz profiler when
+/// `-arkprofile` asks for it and handles the `F1` console hotkey.
 pub fn on_game_tick(engine: *mut c_void) {
-    if crate::in_shootergame() && !crate::bench::is_bench_mode() && !LIVE_SAMPLER_INIT.swap(true, Relaxed) {
+    if crate::in_shootergame() {
+        crate::report::upload_pending();
+    }
+    if crate::in_shootergame() && crate::has_switch("-arkprofile") && !crate::bench::is_bench_mode() && !LIVE_SAMPLER_INIT.swap(true, Relaxed) {
         if let Some(s) = crate::symbols() {
             let base = crate::exe_base();
             let size = unsafe {
@@ -219,7 +229,7 @@ pub fn on_game_tick(engine: *mut c_void) {
 
     // F1 (VK_F1 = 0x70) opens UConsole::StartTyping directly even when Slate menus swallow Tab.
     if crate::in_shootergame() && !engine.is_null() {
-        let down = (unsafe { GetAsyncKeyState(0x70) } as u16 & 0x8000) != 0;
+        let down = (unsafe { GetAsyncKeyState(0x70) } as u16 & 0x8000) != 0 && ark_has_focus();
         let was_down = F1_WAS_DOWN.swap(down, Relaxed);
         if down && !was_down {
             open_console(engine);
@@ -234,16 +244,8 @@ fn open_console(engine: *mut c_void) {
         let addr = base + s.rva("?StartTyping@UConsole@@UEAAXAEBVFString@@@Z")? as usize;
         Some(unsafe { std::mem::transmute::<usize, StartTypingFn>(addr) })
     });
-    let offsets = *CONSOLE_OFFSETS.get_or_init(|| {
-        let pdb = crate::pdb_path()?;
-        let v = crate::symbols::field_offsets(
-            &pdb,
-            &[("UEngine", "GameViewport"), ("UGameViewportClient", "ViewportConsole")],
-        )
-        .ok()?;
-        Some((v[0], v[1]))
-    });
-    let (Some(start_fn), Some((gv_off, vc_off))) = (start_typing, offsets) else {
+    let (gv_off, vc_off) = (crate::game::field::UEngine_GameViewport, crate::game::field::UGameViewportClient_ViewportConsole);
+    let Some(start_fn) = start_typing else {
         return;
     };
     let vp = unsafe { *((engine as *const u8).add(gv_off) as *const *mut u8) };
@@ -524,40 +526,10 @@ unsafe extern "system" fn diag_travel_failure(
 }
 
 unsafe extern "system" fn diag_pre_exit(this: *mut c_void) {
-    crate::report::finalize_and_upload("clean");
+    crate::report::finalize("clean");
     if let Some(f) = ORIG_PRE_EXIT.get() {
         unsafe { f(this) };
     }
-}
-
-unsafe extern "system" fn crash_filter(info: *const EXCEPTION_POINTERS) -> i32 {
-    if !info.is_null() {
-        let rec = unsafe { (*info).ExceptionRecord };
-        if !rec.is_null() {
-            let code = unsafe { (*rec).ExceptionCode as u32 };
-            let addr = unsafe { (*rec).ExceptionAddress as usize };
-            let rva = addr.saturating_sub(crate::exe_base());
-            let sym = if rva > 0 && rva < 0x1000_0000 {
-                function_name(rva as u32)
-            } else {
-                String::new()
-            };
-            let msg = if sym.is_empty() {
-                format!("UNHANDLED EXCEPTION 0x{code:08X} at 0x{addr:X} (exe+0x{rva:X})")
-            } else {
-                format!("UNHANDLED EXCEPTION 0x{code:08X} at {sym} (exe+0x{rva:X})")
-            };
-            crate::log(&format!("diag: {msg}"));
-            crate::report::record_error(&msg);
-            event(
-                "crash",
-                &msg,
-                &format!("\"exception_code\":\"0x{code:08X}\",\"addr\":\"0x{addr:X}\",\"exe_rva\":\"0x{rva:X}\""),
-            );
-            crate::report::finalize_and_upload("crash");
-        }
-    }
-    EXCEPTION_CONTINUE_SEARCH
 }
 
 pub fn install() {
@@ -572,9 +544,6 @@ pub fn install() {
             json_escape(&redacted_cmd)
         ),
     );
-    unsafe {
-        SetUnhandledExceptionFilter(Some(crash_filter));
-    }
     if crate::exe().is_some() {
         if let Some(s) = crate::symbols() {
             let base = crate::exe_base();

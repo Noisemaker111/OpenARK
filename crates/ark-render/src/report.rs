@@ -1,13 +1,13 @@
-//! End-of-session performance report writer and automatic HTTPS uploader.
+//! End-of-session performance report.
 //!
-//! Accumulates per-phase (`menu`, `loading`, `in_body`) frame/thread/RHI metrics and
-//! full-session 50 Hz PDB C++ caller chains, writes `ark-session-report.txt` and
-//! `ark-session-report.json` on clean exit (`UGameEngine::PreExit`), crash, and periodic
-//! checkpoints, and uploads the anonymized JSON snapshot to the cluster panel if
-//! `ark-telemetry.txt` is present next to `d3d11.dll`.
+//! Accumulates per-phase (`menu`, `loading`, `in_body`) frame/thread/RHI metrics (plus
+//! caller chains when `-arkprofile` runs the sampler) and writes `ark-session-report.txt`
+//! and `.json` when the game closes (`UGameEngine::PreExit`). Closing never waits on the
+//! network: the JSON is queued in `ark-reports/` and the next launch posts it to the
+//! cluster panel from a background thread, if `ark-telemetry.txt` is next to `d3d11.dll`.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -195,7 +195,6 @@ impl SessionState {
 
 static MACHINE: OnceLock<MachineInfo> = OnceLock::new();
 static SESSION: OnceLock<Mutex<SessionState>> = OnceLock::new();
-static LAST_CHECKPOINT_MS: AtomicU64 = AtomicU64::new(0);
 static FINALIZED: AtomicBool = AtomicBool::new(false);
 
 fn state() -> &'static Mutex<SessionState> {
@@ -313,19 +312,6 @@ pub fn record_heartbeat(
         }
         st.peak_ram_mb = st.peak_ram_mb.max(ram_mb);
         st.phases[phase as usize].record(frame_ms, gt_ms, rt_ms, gpu_ms, bottleneck, rhi, gt_diff, rt_diff);
-    }
-
-    // Periodic live checkpoint every 120 s (updates the same session_id on the VPS) so even
-    // a Task-Manager kill or power loss keeps almost the entire play session.
-    let now = crate::diag::elapsed_ms();
-    let prev = LAST_CHECKPOINT_MS.load(Relaxed);
-    if now >= 60_000
-        && now.saturating_sub(prev) >= 120_000
-        && LAST_CHECKPOINT_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_ok()
-    {
-        std::thread::spawn(|| {
-            write_and_upload("running", 4000);
-        });
     }
 }
 
@@ -702,42 +688,50 @@ fn post_json_winhttp(url: &str, token: &str, body: &[u8], timeout_ms: i32) -> bo
     ok
 }
 
-fn write_and_upload(exit_reason: &str, timeout_ms: i32) {
+/// Writes the session report next to the exe and queues its JSON for the next launch.
+fn write(exit_reason: &str) {
     let (txt, json) = build_reports(exit_reason);
     let dir = crate::exe_dir();
     let _ = std::fs::write(dir.join("ark-session-report.txt"), &txt);
     let _ = std::fs::write(dir.join("ark-session-report.json"), &json);
-    if exit_reason != "running" {
-        let rep_dir = dir.join("ark-reports");
-        let _ = std::fs::create_dir_all(&rep_dir);
-        let id = &machine_info().session_id;
-        let _ = std::fs::write(rep_dir.join(format!("session-{id}.txt")), &txt);
-        let _ = std::fs::write(rep_dir.join(format!("session-{id}.json")), &json);
+    let rep_dir = dir.join("ark-reports");
+    let _ = std::fs::create_dir_all(&rep_dir);
+    let id = &machine_info().session_id;
+    let _ = std::fs::write(rep_dir.join(format!("session-{id}.txt")), &txt);
+    if read_telemetry_config().is_some() {
+        let _ = std::fs::write(rep_dir.join(format!("pending-{id}.json")), &json);
     }
-    let uploaded = if let Some((url, token, _)) = read_telemetry_config() {
-        post_json_winhttp(&url, &token, json.as_bytes(), timeout_ms)
-    } else {
-        false
-    };
-    if exit_reason != "running" {
-        crate::log(&format!(
-            "diag: session report written to ark-session-report.txt (exit={exit_reason}, uploaded={uploaded})"
-        ));
-    }
+    crate::log(&format!("diag: session report written to ark-session-report.txt (exit={exit_reason})"));
 }
 
-/// Flushes the final session report on clean close (`UGameEngine::PreExit`) or crash.
-pub fn finalize_and_upload(exit_reason: &str) {
-    if !crate::in_shootergame() || crate::bench::is_bench_mode() {
+/// Writes the final session report on clean close (`UGameEngine::PreExit`).
+pub fn finalize(exit_reason: &str) {
+    if !crate::in_shootergame() || crate::bench::is_bench_mode() || FINALIZED.swap(true, Relaxed) {
         return;
     }
-    if FINALIZED.swap(true, Relaxed) {
-        return;
-    }
-    // Capture any remaining live sampler counts since the last 10 s heartbeat.
     crate::diag::flush_final_sample();
-    let timeout = if exit_reason == "crash" { 1500 } else { 2500 };
-    write_and_upload(exit_reason, timeout);
+    write(exit_reason);
+}
+
+/// Posts reports earlier sessions queued, from a background thread, once per launch.
+pub fn upload_pending() {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Relaxed) || crate::bench::is_bench_mode() {
+        return;
+    }
+    let Some((url, token, _)) = read_telemetry_config() else { return };
+    let rep_dir = crate::exe_dir().join("ark-reports");
+    std::thread::spawn(move || {
+        let Ok(dir) = std::fs::read_dir(&rep_dir) else { return };
+        for e in dir.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(id) = name.strip_prefix("pending-") else { continue };
+            let Ok(body) = std::fs::read(e.path()) else { continue };
+            if post_json_winhttp(&url, &token, &body, 10_000) {
+                let _ = std::fs::rename(e.path(), rep_dir.join(format!("session-{id}")));
+            }
+        }
+    });
 }
 
 #[cfg(test)]

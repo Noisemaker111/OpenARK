@@ -128,6 +128,21 @@ struct Fields {
 fn fields() -> Option<&'static Fields> {
     static F: OnceLock<Option<Fields>> = OnceLock::new();
     F.get_or_init(|| {
+        if crate::exe() != Some(crate::Exe::Server) {
+            // The client is the build this DLL was generated from: offsets are constants.
+            use crate::game::field::*;
+            return Some(Fields {
+                pawn: AController_Pawn,
+                control_rotation: AController_ControlRotation,
+                root_component: AActor_RootComponent,
+                relative_location: USceneComponent_RelativeLocation,
+                player_state: AController_PlayerState,
+                my_player_data: AShooterPlayerState_MyPlayerData,
+                player: Some(APlayerController_Player),
+                password_to_enter: Some(ULocalPlayer_PasswordToEnter),
+            });
+        }
+        // The server is another build; read its PDB once (bench runs only).
         let t = Instant::now();
         let want = [
             ("AController", "Pawn"),
@@ -139,16 +154,7 @@ fn fields() -> Option<&'static Fields> {
         ];
         match crate::symbols::field_offsets(&crate::pdb_path()?, &want) {
             Ok(v) => {
-                // Client-only password fields (ULocalPlayer isn't instantiated on the dedicated server).
-                let pw_offs = crate::symbols::field_offsets(
-                    &crate::pdb_path()?,
-                    &[("APlayerController", "Player"), ("ULocalPlayer", "PasswordToEnter")],
-                )
-                .ok();
-                crate::log(&format!(
-                    "bench: field offsets read in {:?}: {v:x?}, pw={pw_offs:x?}",
-                    t.elapsed()
-                ));
+                crate::log(&format!("bench: server field offsets read in {:?}: {v:x?}", t.elapsed()));
                 Some(Fields {
                     pawn: v[0],
                     control_rotation: v[1],
@@ -156,8 +162,8 @@ fn fields() -> Option<&'static Fields> {
                     relative_location: v[3],
                     player_state: v[4],
                     my_player_data: v[5],
-                    player: pw_offs.as_ref().map(|p| p[0]),
-                    password_to_enter: pw_offs.as_ref().map(|p| p[1]),
+                    player: None,
+                    password_to_enter: None,
                 })
             }
             Err(e) => {
@@ -389,47 +395,6 @@ fn switch_value(prefix: &str) -> Option<String> {
     None
 }
 
-/// `resolve_uncached`, remembered for the last address: a join waiting on mod downloads
-/// asks every tick, and DNS doesn't belong on the game thread that often.
-fn resolve_host_port(addr: &str) -> String {
-    static LAST: Mutex<Option<(String, String)>> = Mutex::new(None);
-    let mut g = LAST.lock().unwrap();
-    if let Some((_, r)) = g.as_ref().filter(|(a, _)| a == addr) {
-        return r.clone();
-    }
-    let r = resolve_uncached(addr);
-    *g = Some((addr.to_string(), r.clone()));
-    r
-}
-
-fn resolve_uncached(addr: &str) -> String {
-    use std::net::{SocketAddr, ToSocketAddrs};
-    let (host_port, rest) = match addr.split_once('?') {
-        Some((hp, q)) => (hp, Some(q)),
-        None => (addr, None),
-    };
-    let resolved = host_port
-        .to_socket_addrs()
-        .ok()
-        .and_then(|mut it| it.find(|a| matches!(a, SocketAddr::V4(_))))
-        .map(|a| a.to_string());
-    match (resolved, rest) {
-        (Some(ip), Some(q)) => {
-            if ip != host_port {
-                crate::log(&format!("autojoin: resolved {host_port} -> {ip}"));
-            }
-            format!("{ip}?{q}")
-        }
-        (Some(ip), None) => {
-            if ip != host_port {
-                crate::log(&format!("autojoin: resolved {host_port} -> {ip}"));
-            }
-            ip
-        }
-        (None, _) => addr.to_string(),
-    }
-}
-
 fn auto_join_url() -> Option<String> {
     let addr = switch_value("-arkjoin=")?;
     if let Some(pw) = switch_value("-arkpw=") {
@@ -461,34 +426,6 @@ static BYTES_TO_HEX: OnceLock<BytesToHexFn> = OnceLock::new();
 /// `(server_steam_id, ipv4_host_order, game_port)` fetched via A2S_INFO for `-arkjoin`.
 static STEAM_JOIN_TARGET: Mutex<Option<(u64, u32, u16)>> = Mutex::new(None);
 
-/// Queries a Source/ARK server's Query Port via A2S_INFO (handling Steam's 0x41 challenge)
-/// and extracts `OWNINGID:<steam64>` so `ISteamUser::InitiateGameConnection` produces a real
-/// cryptographically signed Steam session ticket for direct `open <ip>:<port>` joins.
-fn query_server_owning_id(ip: std::net::Ipv4Addr, query_port: u16) -> Option<u64> {
-    use std::net::{SocketAddrV4, UdpSocket};
-    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.set_read_timeout(Some(Duration::from_millis(2500))).ok()?;
-    let target = SocketAddrV4::new(ip, query_port);
-    let mut req: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF, 0x54];
-    req.extend_from_slice(b"Source Engine Query\0");
-    sock.send_to(&req, target).ok()?;
-    let mut buf = [0u8; 1500];
-    let (mut n, _) = sock.recv_from(&mut buf).ok()?;
-    if n >= 9 && buf[4] == 0x41 {
-        let mut req2 = req;
-        req2.extend_from_slice(&buf[5..9]);
-        sock.send_to(&req2, target).ok()?;
-        n = sock.recv_from(&mut buf).ok()?.0;
-    }
-    let text = String::from_utf8_lossy(&buf[..n]);
-    let idx = text.find("OWNINGID:")?;
-    let digits: String = text[idx + "OWNINGID:".len()..]
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
-    digits.parse::<u64>().ok()
-}
-
 unsafe extern "system" fn get_session_token_hook(
     this: *mut c_void,
     out: *mut FString,
@@ -500,7 +437,8 @@ unsafe extern "system" fn get_session_token_hook(
     if !ret.is_null() && unsafe { (*ret).num } > 1 {
         return ret;
     }
-    let target = STEAM_JOIN_TARGET.lock().ok().and_then(|g| *g);
+    // Used once: a later join to another server must not get this server's ticket.
+    let target = STEAM_JOIN_TARGET.lock().ok().and_then(|mut g| g.take());
     let Some((server_steam_id, ipv4_host, game_port)) = target else {
         return ret;
     };
@@ -698,15 +636,20 @@ fn poll_ipc_join(e: &Engine) {
     if now.saturating_sub(prev) < 250 || LAST_IPC_POLL_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_err() {
         return;
     }
+    // The request stays in memory (never rewritten to disk: it holds the password) until
+    // the server lookup and mod downloads let it go ahead.
+    static PENDING: Mutex<Option<String>> = Mutex::new(None);
     let ipc = crate::exe_dir().join("ark-join-now.txt");
-    let Ok(raw) = std::fs::read_to_string(&ipc) else {
+    if let Ok(raw) = std::fs::read_to_string(&ipc) {
+        let _ = std::fs::remove_file(&ipc);
+        if !raw.trim().is_empty() {
+            *PENDING.lock().unwrap() = Some(raw.trim().to_string());
+        }
+    }
+    let Some(line) = PENDING.lock().unwrap().clone() else {
         return;
     };
-    let _ = std::fs::remove_file(&ipc);
-    let line = raw.trim();
-    if line.is_empty() {
-        return;
-    }
+    let line = line.as_str();
     let mut parts = line.splitn(3, '|');
     let addr = parts.next().unwrap_or("").trim();
     let qport = parts.next().and_then(|s| s.trim().parse::<u16>().ok()).unwrap_or(27015);
@@ -745,19 +688,21 @@ fn poll_ipc_join(e: &Engine) {
         }
         return;
     };
-    let resolved = resolve_host_port(addr);
-    if let Ok(sa) = resolved.parse::<std::net::SocketAddrV4>() {
-        if !crate::modsync::ready(*sa.ip(), qport) {
-            // Downloads still running: read the request again next poll.
-            let _ = std::fs::write(&ipc, line);
-            return;
+    let resolved = match crate::modsync::lookup(addr, qport) {
+        crate::modsync::Lookup::Pending => return,
+        crate::modsync::Lookup::Unreachable => addr.to_string(),
+        crate::modsync::Lookup::Ready(s) => {
+            if !crate::modsync::ready(&s) {
+                return;
+            }
+            if let Some(oid) = s.owning_id {
+                *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, u32::from_be_bytes(s.game.ip().octets()), s.game.port()));
+                crate::log(&format!("arkjoin: {} -> OWNINGID={oid}", s.game));
+            }
+            s.resolved
         }
-        if let Some(oid) = query_server_owning_id(*sa.ip(), qport) {
-            let ip_u32 = u32::from_be_bytes(sa.ip().octets());
-            *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, ip_u32, sa.port()));
-            crate::log(&format!("arkjoin: A2S_INFO {}:{} -> OWNINGID={oid}", sa.ip(), qport));
-        }
-    }
+    };
+    *PENDING.lock().unwrap() = None;
     if !pw.is_empty() {
         let ok = set_local_player_password(e, pc, pw);
         crate::log(&format!("arkjoin: set PasswordToEnter ({} chars, ok={ok})", pw.len()));
@@ -1188,6 +1133,9 @@ fn create_player_if_missing(e: &Engine, pc: *mut c_void, done: bool) -> bool {
     }
     static NAME_AT: OnceLock<Option<usize>> = OnceLock::new();
     let Some(at) = *NAME_AT.get_or_init(|| {
+        if crate::exe() != Some(crate::Exe::Server) {
+            return Some(crate::game::field::FPrimalPlayerCharacterConfigStructReplicated_PlayerCharacterName);
+        }
         crate::symbols::field_offsets(&crate::pdb_path()?, &[("FPrimalPlayerCharacterConfigStructReplicated", "PlayerCharacterName")]).ok()?.first().copied()
     }) else {
         say("PlayerCharacterName not in the PDB");
@@ -1496,25 +1444,23 @@ fn step(e: &Engine, r: &mut Run) {
                         let backoff_ready = r.join_retry_after.is_none_or(|t| Instant::now() >= t);
                         let ready_to_open = backoff_ready && r.join_sent.is_none_or(|t| t.elapsed().as_secs() >= 30 && mode == Some(0) && !loading);
                         let (clean_addr, pw) = split_join_password(address);
-                        let resolved = resolve_host_port(&clean_addr);
-                        let target = resolved.split('?').next().and_then(|hp| hp.parse::<std::net::SocketAddrV4>().ok());
                         let qport = match IPC_QPORT.load(Relaxed) {
                             0 => switch_value("-arkqport=").and_then(|s| s.parse::<u16>().ok()).unwrap_or(27015),
                             q => q,
                         };
                         // The server's mods first: an `open` without them only fails.
-                        let mods_ready = target.is_none_or(|sa| crate::modsync::ready(*sa.ip(), qport));
+                        let (resolved, mods_ready, owner) = match crate::modsync::lookup(&clean_addr, qport) {
+                            crate::modsync::Lookup::Pending => (clean_addr.clone(), false, None),
+                            crate::modsync::Lookup::Unreachable => (clean_addr.clone(), true, None),
+                            crate::modsync::Lookup::Ready(s) => {
+                                let ok = crate::modsync::ready(&s);
+                                (s.resolved.clone(), ok, s.owning_id.map(|o| (o, s.game)))
+                            }
+                        };
                         if ready_to_open && mods_ready {
-                            if let Some(sa) = target {
-                                {
-                                    if let Some(oid) = query_server_owning_id(*sa.ip(), qport) {
-                                        let ip_u32 = u32::from_be_bytes(sa.ip().octets());
-                                        *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, ip_u32, sa.port()));
-                                        crate::log(&format!("autojoin: A2S_INFO {}:{} -> OWNINGID={oid}", sa.ip(), qport));
-                                    } else {
-                                        crate::log(&format!("autojoin: A2S_INFO {}:{} did not return OWNINGID", sa.ip(), qport));
-                                    }
-                                }
+                            if let Some((oid, game)) = owner {
+                                *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, u32::from_be_bytes(game.ip().octets()), game.port()));
+                                crate::log(&format!("autojoin: {game} -> OWNINGID={oid}"));
                             }
                             if let Some(ref p) = pw {
                                 let ok = set_local_player_password(e, menu, p);

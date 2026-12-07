@@ -160,3 +160,6 @@ Install the server itself with the page's Update button or `ark update`.
   4.5 GB and 5.6 GB, and both answer a Steam server query from the internet.
 - Two TheIsland servers with same-page merging shared 2.5 GB after three minutes
   (measured 2026-12-05; the one-off script is in git history).
+
+The d3d11.dll players download (Join pack and link) is `/srv/ark/client/d3d11.dll`; put a new
+build there with `bun tools/publish-client-dll.ts` only after a `run.ts` join passed with it.
