@@ -752,7 +752,7 @@ async function cmdBuild(args: string[]) {
   const workspaceToml = [
     "[workspace]",
     'resolver = "3"',
-    `members = [${wsMembers.map((m) => `"${m}"`).join(", ")}]`,
+    "members = [@MEMBERS@]",
     "",
     "[profile.release]",
     'debug = "line-tables-only"',
@@ -860,7 +860,13 @@ cd "$WS"
 t0=$(date +%s%3N)
 python3 -c ${shQuote(pyUnpack)} "$WS"
 
+# Only members whose sources are here: a fresh --workspace holds just this target's crates.
+MEMBERS=""
+for m in ${wsMembers.join(" ")}; do
+  if [ -f "$m/Cargo.toml" ]; then MEMBERS="$MEMBERS\${MEMBERS:+, }\\"$m\\""; fi
+done
 NEW_TOML=${shQuote(workspaceToml)}
+NEW_TOML="\${NEW_TOML/@MEMBERS@/$MEMBERS}"
 if [ ! -f Cargo.toml ] || [ "$(cat Cargo.toml)" != "$NEW_TOML" ]; then
   printf '%s' "$NEW_TOML" > Cargo.toml
 fi
@@ -1349,7 +1355,7 @@ async function cmdProve(args: string[]) {
     const workspaceToml = [
       "[workspace]",
       'resolver = "3"',
-      `members = [${linuxMembers.map((m) => `"${m}"`).join(", ")}]`,
+      "members = [@MEMBERS@]",
       "",
       "[profile.release]",
       'debug = "line-tables-only"',
@@ -1410,7 +1416,13 @@ mkdir -p "$WS"
 cd "$WS"
 t0=$(date +%s%3N)
 python3 -c ${shQuote(pyUnpack)} "$WS"
+# Only members whose sources are here: a fresh --workspace holds just this target's crates.
+MEMBERS=""
+for m in ${linuxMembers.join(" ")}; do
+  if [ -f "$m/Cargo.toml" ]; then MEMBERS="$MEMBERS\${MEMBERS:+, }\\"$m\\""; fi
+done
 NEW_TOML=${shQuote(workspaceToml)}
+NEW_TOML="\${NEW_TOML/@MEMBERS@/$MEMBERS}"
 if [ ! -f Cargo.toml ] || [ "$(cat Cargo.toml)" != "$NEW_TOML" ]; then
   printf '%s' "$NEW_TOML" > Cargo.toml
 fi
