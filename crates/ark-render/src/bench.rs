@@ -18,7 +18,7 @@ use crate::ue::{FString, function_name, patch_engine_vtables, read_fstring, reda
 use crate::Exe;
 use arkrcon as rcon;
 use core::ffi::c_void;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::{AcqRel, Acquire, Relaxed, Release}};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -530,7 +530,8 @@ pub fn requested() -> bool {
 
 /// Optional query port override from live `ark-join-now.txt` IPC.
 static IPC_QPORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
-static LAST_IPC_POLL_MS: AtomicU64 = AtomicU64::new(0);
+static IPC_JOIN_PENDING: AtomicBool = AtomicBool::new(false);
+static IPC_WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
 
 type GetSessionTokenFn = unsafe extern "system" fn(*mut c_void, *mut FString, *const c_void) -> *mut FString;
 type BytesToHexFn = unsafe extern "system" fn(*mut FString, *const u8, i32) -> *mut FString;
@@ -776,16 +777,129 @@ pub fn install() {
     }
 }
 
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn FindFirstChangeNotificationW(path_name: *const u16, watch_subtree: i32, notify_filter: u32) -> *mut c_void;
+    fn FindNextChangeNotification(change_handle: *mut c_void) -> i32;
+    fn FindCloseChangeNotification(change_handle: *mut c_void) -> i32;
+}
+
 /// Checks `Win64\ark-join-now.txt` (written by `arkjoin://` when ARK is already open)
-/// and immediately triggers a direct Steam-ticket join/map-switch on the game thread.
+/// from a dedicated off-frame background thread so a website Join click is picked up and
+/// its A2S/OWNINGID lookup starts immediately even if the game thread is busy in a menu.
 /// Pending join/reconnect request (`host:port|qport|password`), kept in memory so passwords
 /// never touch disk. Set either from `ark-join-now.txt` (website Join button) or from
 /// `livemods` (`arkmods reconnect` during a server handover).
 static PENDING_JOIN: Mutex<Option<String>> = Mutex::new(None);
 
+pub(crate) fn has_pending_ipc_join() -> bool {
+    IPC_JOIN_PENDING.load(Acquire)
+}
+
+fn accept_ipc_join_line(trimmed: &str, source: &str) {
+    if trimmed.is_empty() {
+        return;
+    }
+    let mut p = trimmed.splitn(3, '|');
+    let addr = p.next().unwrap_or("").trim();
+    let qport = p.next().and_then(|s| s.trim().parse::<u16>().ok()).unwrap_or(27015);
+    let pw_len = p.next().unwrap_or("").trim().len();
+    if addr.is_empty() {
+        return;
+    }
+    crate::log(&format!(
+        "arkjoin: received {source} join -> {addr} (qport {qport}, pw={pw_len} chars)"
+    ));
+    crate::diag::event(
+        "arkjoin_ipc_received",
+        &format!("{addr} ({source})"),
+        &format!("\"qport\":{qport}"),
+    );
+    IPC_QPORT.store(qport, Relaxed);
+    crate::modsync::clear_cache();
+    // Kick off A2S/OWNINGID resolution immediately off-frame so it finishes in parallel.
+    let _ = crate::modsync::lookup(addr, qport);
+    AUTOJOIN_DONE.store(true, Relaxed);
+    if let Ok(mut run) = RUN.try_lock() {
+        if run.as_ref().is_some_and(|r| r.auto_join) {
+            *run = None;
+        }
+    }
+    *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(trimmed.to_string());
+    IPC_JOIN_PENDING.store(true, Release);
+}
+
 pub(crate) fn queue_reconnect(line: &str) {
-    if !line.trim().is_empty() {
-        *PENDING_JOIN.lock().unwrap() = Some(line.trim().to_string());
+    accept_ipc_join_line(line.trim(), "reconnect");
+}
+
+fn check_ipc_join_file() {
+    if is_bench_mode() {
+        return;
+    }
+    let ipc = crate::exe_dir().join("ark-join-now.txt");
+    let Ok(mut raw) = std::fs::read_to_string(&ipc) else {
+        return;
+    };
+    if raw.trim().is_empty() {
+        std::thread::sleep(Duration::from_millis(25));
+        if let Ok(r2) = std::fs::read_to_string(&ipc) {
+            raw = r2;
+        }
+    }
+    let _ = std::fs::remove_file(&ipc);
+    accept_ipc_join_line(raw.trim(), "ipc_bg");
+}
+
+/// Off-frame watcher thread for `Win64\ark-join-now.txt`. Wakes immediately via
+/// `FindFirstChangeNotificationW` when a file is created/modified in `Win64`, with a
+/// 150 ms fallback wait, so website Join clicks never wait for the game thread's tick.
+fn ipc_join_watcher() {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+
+    const FILE_NOTIFY_CHANGE_FILE_NAME: u32 = 0x0000_0001;
+    const FILE_NOTIFY_CHANGE_LAST_WRITE: u32 = 0x0000_0010;
+
+    let dir = crate::exe_dir();
+    let dir_w: Vec<u16> = dir.as_os_str().to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+    let handle = unsafe {
+        FindFirstChangeNotificationW(
+            dir_w.as_ptr(),
+            0,
+            FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE,
+        )
+    };
+    check_ipc_join_file();
+    if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+        loop {
+            std::thread::sleep(Duration::from_millis(100));
+            check_ipc_join_file();
+        }
+    }
+    loop {
+        let wait = unsafe { WaitForSingleObject(handle, 150) };
+        check_ipc_join_file();
+        if wait == 0 && unsafe { FindNextChangeNotification(handle) } == 0 {
+            unsafe { FindCloseChangeNotification(handle) };
+            loop {
+                std::thread::sleep(Duration::from_millis(100));
+                check_ipc_join_file();
+            }
+        }
+    }
+}
+
+fn ensure_ipc_watcher_started() {
+    if is_bench_mode() || IPC_WATCHER_STARTED.swap(true, AcqRel) {
+        return;
+    }
+    if std::thread::Builder::new()
+        .name("ark-ipc-join".into())
+        .spawn(ipc_join_watcher)
+        .is_err()
+    {
+        IPC_WATCHER_STARTED.store(false, Release);
     }
 }
 
@@ -793,34 +907,12 @@ fn poll_ipc_join(e: &Engine) {
     if e.exe != Exe::Client {
         return;
     }
-    let now = crate::diag::elapsed_ms();
-    let prev = LAST_IPC_POLL_MS.load(Relaxed);
-    if now.saturating_sub(prev) < 250 || LAST_IPC_POLL_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_err() {
+    ensure_ipc_watcher_started();
+    if !IPC_JOIN_PENDING.load(Acquire) {
         return;
     }
-    if !is_bench_mode() {
-        let ipc = crate::exe_dir().join("ark-join-now.txt");
-        if let Ok(raw) = std::fs::read_to_string(&ipc) {
-            let _ = std::fs::remove_file(&ipc);
-            let trimmed = raw.trim();
-            if !trimmed.is_empty() {
-                let mut p = trimmed.splitn(3, '|');
-                let a = p.next().unwrap_or("").trim();
-                let q = p.next().unwrap_or("27015").trim();
-                let pw_len = p.next().unwrap_or("").trim().len();
-                crate::log(&format!("arkjoin: received IPC join -> {a} (qport {q}, pw={pw_len} chars)"));
-                crate::modsync::clear_cache();
-                if let Ok(mut run) = RUN.lock() {
-                    if run.as_ref().is_some_and(|r| r.auto_join) {
-                        *run = None;
-                        AUTOJOIN_DONE.store(true, Relaxed);
-                    }
-                }
-                *PENDING_JOIN.lock().unwrap() = Some(trimmed.to_string());
-            }
-        }
-    }
-    let Some(line) = PENDING_JOIN.lock().unwrap().clone() else {
+    let Some(line) = PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        IPC_JOIN_PENDING.store(false, Release);
         return;
     };
     let line = line.as_str();
@@ -829,7 +921,8 @@ fn poll_ipc_join(e: &Engine) {
     let qport = parts.next().and_then(|s| s.trim().parse::<u16>().ok()).unwrap_or(27015);
     let pw = parts.next().unwrap_or("").trim();
     if addr.is_empty() {
-        *PENDING_JOIN.lock().unwrap() = None;
+        *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        IPC_JOIN_PENDING.store(false, Release);
         return;
     }
     IPC_QPORT.store(qport, Relaxed);
@@ -843,7 +936,8 @@ fn poll_ipc_join(e: &Engine) {
         crate::modsync::Lookup::Unreachable => {
             if addr.ends_with(":0") || addr.contains(":0?") {
                 crate::log(&format!("steamjoin: {addr} (qport {qport}) unreachable via A2S; cannot resolve game port"));
-                *PENDING_JOIN.lock().unwrap() = None;
+                *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                IPC_JOIN_PENDING.store(false, Release);
                 return;
             }
             addr.to_string()
@@ -859,7 +953,8 @@ fn poll_ipc_join(e: &Engine) {
             s.resolved
         }
     };
-    *PENDING_JOIN.lock().unwrap() = None;
+    *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    IPC_JOIN_PENDING.store(false, Release);
     if !pw.is_empty() {
         let ok = set_local_player_password(e, pc, pw);
         crate::log(&format!("arkjoin: set PasswordToEnter ({} chars, ok={ok})", pw.len()));
@@ -907,6 +1002,7 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     poll_diag_context(e);
     poll_ipc_join(e);
     if e.exe == Exe::Client {
+        crate::browserfix::on_game_tick();
         crate::livemods::tick(controller(e));
     }
     if !AUTOJOIN_DONE.load(Relaxed) {
