@@ -19,6 +19,7 @@ Measured from this Windows PC to the VPS (`dev-box`, 12-core EPYC, 98 ms ping RT
 | Wild dino census inside test harness | 15,049.9 ms (unindexed property walk) | 25.6 ms (cached `UClass*` offsets) | 588x |
 | End-to-end warm mod test (Workshop mod `1404697612`) | ~135 s (full server restart + manual checks) | **1.60 s wall** (78.8 ms game thread) | **~84x** |
 | End-to-end custom mod edit -> rebuild -> live reload -> verify (`123456789`, no Dev Kit) | ~135 s (+ Dev Kit cook) | **1.84 s wall** (15.5 ms build, 63 ms upload, 0.5 ms unload, 42.8 ms mount, 124 ms game thread) | **~73x** |
+| Same, as a mod maker runs it: save `mod.json` under `mod.ts watch` -> PASS/FAIL (5 edits in a row, item stat + mod description each time) | 2.0-2.3 s, and a new mod silently tested the previous mod's game data | **0.51-0.56 s** (one SSH session per watch; ~250 ms game thread, of which ~200 ms is the engine's own `LoadGameMods`) | **~4x**, and correct |
 
 ## Durable VPS workflow commands
 
@@ -94,10 +95,30 @@ Verified from `ShooterGameServer.pdb`, `FSteamWorkshop::LoadInstalledMods`, `USh
 bun tools/mod/mod.ts new <dir> --id 123456789 --name "MyMod"   # scaffold mod.json with item, engram, dino, tests
 bun tools/mod/mod.ts build <dir>                               # compile cooked .uasset + .mod in ~10 ms
 bun tools/mod/mod.ts test <dir-or-id> [--testmap modtest]      # upload delta, live-mount/reload, inspect/spawn/census/log check
-bun tools/mod/mod.ts watch <dir> [--testmap modtest]           # auto rebuild + retest on every save of mod.json (~2 s)
+bun tools/mod/mod.ts watch <dir> [--testmap modtest]           # the edit loop: rebuild + retest on every save of mod.json (~0.5 s)
 bun tools/mod/mod.ts cook <dir>                                # script ARK Dev Kit cook for editor-only assets
 bun tools/mod/mod.ts inspect <file.uasset|file.mod>            # inspect binary package tables
 ```
+
+`watch` keeps one SSH session open for its whole run, so a save costs one round trip instead of
+a 1.6 s SSH handshake; one-shot `test` still pays the handshake (~2 s total). Every test
+rebuilds, uploads only changed files, removes files the build no longer makes, and reloads every
+package the build makes, so `mod.json` needs no reload list.
+
+What the engine does that the loop depends on (from `ShooterGameServer.pdb`):
+- `UShooterEngine::LoadGameMods` loads the PrimalGameData named in the mod's metadata, which
+  `FSteamWorkshop::LoadInstalledMods` reads from `<id>.mod` only when it scans. The default
+  online subsystem is the SteamEOSComposite wrapper, which hides the Workshop, so the harness asks
+  for the "Steam" subsystem by name and rescans on every mount; without that, a new or renamed mod
+  loads the game data from the server's boot scan, or none.
+- With no metadata it falls back to the first `*PrimalGameData*` file in `Mods/<id>/`, which is why
+  uploads remove stale files.
+- Mod packages are loaded as `/Game/Mods/<id>/<file>` and also under `/Game/Mods/<folder>/<file>`
+  when the mod's own references name them that way; the reload unloads both.
+- The first mounted mod becomes `PrimalGameDataOverride`; later mounts merge into it
+  (`UPrimalGameData::MergeModData`).
+- Git Bash rewrites `/Game/...` arguments to `C:/Program Files/Git/Game/...`; `test.ts` cuts them
+  back to the `/Game/` or `/Script/` root.
 
 ### Warm test server (`modtest`) & optional GPU-free client check
 
