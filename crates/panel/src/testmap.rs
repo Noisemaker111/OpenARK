@@ -273,7 +273,7 @@ fn hold(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
         // it has taken its testmap down.
         extern "C" fn wake(_: libc::c_int) {}
         let mut sa: libc::sigaction = std::mem::zeroed();
-        sa.sa_sigaction = wake as usize;
+        sa.sa_sigaction = wake as *const () as usize;
         for sig in [libc::SIGHUP, libc::SIGTERM, libc::SIGINT] {
             libc::sigaction(sig, &sa, std::ptr::null_mut());
         }
