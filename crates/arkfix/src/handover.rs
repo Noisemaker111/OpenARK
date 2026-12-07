@@ -12,13 +12,78 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 static STANDBY: AtomicBool = AtomicBool::new(false);
 static GATE_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
 static BOOT_START: OnceLock<Instant> = OnceLock::new();
+
+/// Lock-free table of fixed-port bound socket fds held by this server so our `SIGUSR2`
+/// handler can close them in <0.1 ms before `_exit(0)` (bypassing Linux's ~650 ms
+/// `exit_mmap` before `exit_files` during `SIGKILL`).
+const MAX_BOUND_FDS: usize = 16;
+static BOUND_FDS: [AtomicI32; MAX_BOUND_FDS] = [const { AtomicI32::new(-1) }; MAX_BOUND_FDS];
+
+fn track_bound_fd(fd: libc::c_int) {
+    if fd < 0 {
+        return;
+    }
+    for slot in &BOUND_FDS {
+        if slot.load(Ordering::Relaxed) == fd {
+            return;
+        }
+    }
+    for slot in &BOUND_FDS {
+        if slot.compare_exchange(-1, fd, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            return;
+        }
+    }
+}
+
+fn untrack_bound_fd(fd: libc::c_int) {
+    if fd < 0 {
+        return;
+    }
+    for slot in &BOUND_FDS {
+        let _ = slot.compare_exchange(fd, -1, Ordering::AcqRel, Ordering::Relaxed);
+    }
+}
+
+/// Async-signal-safe fast exit: closes all bound server sockets immediately in userspace
+/// so the standby server can bind the real ports within <0.5 ms, then exits immediately.
+extern "C" fn on_fast_handover_exit(_: libc::c_int) {
+    for slot in &BOUND_FDS {
+        let fd = slot.swap(-1, Ordering::AcqRel);
+        if fd >= 0 {
+            unsafe { libc::syscall(libc::SYS_close, fd) };
+        }
+    }
+    unsafe { libc::_exit(0) };
+}
+
+static CAPTURED_WORLD: AtomicUsize = AtomicUsize::new(0);
+static LOAD_WORLD_FLAGS: AtomicU32 = AtomicU32::new(0);
+static WARM_REDIRECTED: AtomicBool = AtomicBool::new(false);
+
+const WORLD_PERSISTENT_LEVEL_OFF: usize = 0xf8;
+const WORLD_FLAGS_OFF: usize = 0xbf0;
+const SORT_ACTOR_LIST_ADDR: usize = 0x26edea0;
+
+#[repr(C)]
+struct FString {
+    data: *const u32,
+    num: i32,
+    max: i32,
+}
+
+fn make_fstring(s: &str) -> (Vec<u32>, FString) {
+    let wide: Vec<u32> = s.chars().map(|c| c as u32).chain([0]).collect();
+    let num = wide.len() as i32;
+    let fs = FString { data: wide.as_ptr(), num, max: num };
+    (wide, fs)
+}
 
 #[derive(Clone)]
 struct StagedSocket {
@@ -76,6 +141,13 @@ pub fn gate_dir() -> Option<&'static PathBuf> {
 
 pub fn init() {
     let _ = BOOT_START.set(Instant::now());
+    unsafe {
+        let mut sa: libc::sigaction = std::mem::zeroed();
+        sa.sa_sigaction = on_fast_handover_exit as *const () as usize;
+        sa.sa_flags = 0;
+        libc::sigemptyset(&mut sa.sa_mask);
+        libc::sigaction(libc::SIGUSR2, &sa, std::ptr::null_mut());
+    }
     if let Some(dir) = gate_dir() {
         eprintln!("arkfix: handover standby active (gate {})", dir.display());
     }
@@ -100,7 +172,7 @@ fn is_standby() -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bind(fd: libc::c_int, addr: *const libc::sockaddr, addrlen: libc::socklen_t) -> libc::c_int {
     let orig = real_bind();
-    if !is_standby() || addr.is_null() || (addrlen as usize) < std::mem::size_of::<libc::sockaddr_in>() {
+    if addr.is_null() || (addrlen as usize) < std::mem::size_of::<libc::sockaddr_in>() {
         return unsafe { orig(fd, addr, addrlen) };
     }
     let family = unsafe { (*addr).sa_family } as libc::c_int;
@@ -111,6 +183,13 @@ pub unsafe extern "C" fn bind(fd: libc::c_int, addr: *const libc::sockaddr, addr
     let port = u16::from_be(sin.sin_port);
     if port == 0 {
         return unsafe { orig(fd, addr, addrlen) };
+    }
+    if !is_standby() {
+        let rc = unsafe { orig(fd, addr, addrlen) };
+        if rc == 0 {
+            track_bound_fd(fd);
+        }
+        return rc;
     }
     let mut sock_type: libc::c_int = 0;
     let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
@@ -175,6 +254,7 @@ pub unsafe extern "C" fn getsockname(fd: libc::c_int, addr: *mut libc::sockaddr,
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn close(fd: libc::c_int) -> libc::c_int {
     let orig = real_close();
+    untrack_bound_fd(fd);
     if STANDBY.load(Ordering::Acquire) {
         if let Ok(mut g) = STAGED.lock() {
             if let Some(m) = g.as_mut() {
@@ -246,7 +326,7 @@ fn activate_sockets() -> Result<(), String> {
                 unsafe { orig_close(fresh) };
                 return Err(format!("bind(port {port}) failed: {err}"));
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
         if !bound {
             unsafe { orig_close(fresh) };
@@ -268,6 +348,7 @@ fn activate_sockets() -> Result<(), String> {
             unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
         }
         unsafe { orig_close(fresh) };
+        track_bound_fd(fd);
         eprintln!("arkfix: handover activated fd={fd} on port {port}");
     }
     eprintln!("arkfix: handover sockets active in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
@@ -297,7 +378,7 @@ fn wait_at_gate(where_at: &str) {
             eprintln!("arkfix: handover aborted while waiting");
             std::process::exit(0);
         }
-        std::thread::sleep(Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(2));
     }
     let t0 = Instant::now();
     unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 0) };
@@ -306,7 +387,95 @@ fn wait_at_gate(where_at: &str) {
         let _ = std::fs::write(dir.join("error"), format!("{e}\n"));
         std::process::exit(1);
     }
+    if where_at == "first Tick" {
+        if let Err(e) = apply_delta_save() {
+            eprintln!("arkfix: handover delta load failed: {e}");
+            let _ = std::fs::write(dir.join("error"), format!("{e}\n"));
+            std::process::exit(1);
+        }
+    }
     eprintln!("arkfix: handover resumed at {where_at} after {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
+}
+
+/// Hook target for `UWorld::LoadFromFile(UWorld*, const FString&)`: captures the `UWorld*`
+/// and startup flags, and during split-save standby warm-up redirects to `ARKFIX_HANDOVER_WARM`
+/// (wild dinos only) so the fresh player/tame/structure delta can be loaded on `go` in <1 s.
+pub fn on_load_from_file(world: usize, map_file: usize, orig: extern "C" fn(usize, usize) -> bool) -> bool {
+    if world != 0 {
+        CAPTURED_WORLD.store(world, Ordering::Release);
+        let flags = unsafe { *((world + WORLD_FLAGS_OFF) as *const u32) };
+        LOAD_WORLD_FLAGS.store(flags, Ordering::Release);
+    }
+    if is_standby() && !WARM_REDIRECTED.swap(true, Ordering::AcqRel) {
+        if let Ok(warm) = std::env::var("ARKFIX_HANDOVER_WARM") {
+            if !warm.is_empty() && std::path::Path::new(&warm).exists() {
+                let t0 = Instant::now();
+                let (_buf, fs) = make_fstring(&warm);
+                let ok = orig(world, &fs as *const FString as usize);
+                eprintln!(
+                    "arkfix: handover warm LoadFromFile({warm}) -> {ok} ({:.1} ms)",
+                    t0.elapsed().as_secs_f64() * 1000.0
+                );
+                return ok;
+            }
+        }
+    }
+    orig(world, map_file)
+}
+
+fn apply_delta_save() -> Result<(), String> {
+    let Ok(delta) = std::env::var("ARKFIX_HANDOVER_DELTA") else { return Ok(()) };
+    if delta.is_empty() {
+        return Ok(());
+    }
+    if !std::path::Path::new(&delta).exists() {
+        return Err(format!("delta save missing at {delta}"));
+    }
+    let world = CAPTURED_WORLD.load(Ordering::Acquire);
+    if world == 0 {
+        return Err("UWorld pointer not captured during warm-up".into());
+    }
+    let load_orig_addr = crate::load_from_file_orig();
+    let route_orig_addr = crate::route_actor_init_orig();
+    if load_orig_addr == 0 || route_orig_addr == 0 {
+        return Err("LoadFromFile or RouteActorInitialize hook not active".into());
+    }
+    let load_fn: extern "C" fn(usize, usize) -> bool = unsafe { std::mem::transmute(load_orig_addr) };
+    let route_fn: extern "C" fn(usize) = unsafe { std::mem::transmute(route_orig_addr) };
+    let sort_fn: extern "C" fn(usize) = unsafe { std::mem::transmute(SORT_ACTOR_LIST_ADDR) };
+
+    let persistent_level = unsafe { *((world + WORLD_PERSISTENT_LEVEL_OFF) as *const usize) };
+    let flags_ptr = (world + WORLD_FLAGS_OFF) as *mut u32;
+    let live_flags = unsafe { *flags_ptr };
+    let warm_flags = LOAD_WORLD_FLAGS.load(Ordering::Acquire);
+
+    let t0 = Instant::now();
+    unsafe { *flags_ptr = warm_flags };
+    let (_buf, fs) = make_fstring(&delta);
+    let ok = load_fn(world, &fs as *const FString as usize);
+    let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let t1 = Instant::now();
+    if ok && persistent_level != 0 {
+        route_fn(persistent_level);
+    }
+    let init_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    unsafe { *flags_ptr = live_flags };
+
+    let t2 = Instant::now();
+    if ok && persistent_level != 0 {
+        sort_fn(persistent_level);
+    }
+    let sort_ms = t2.elapsed().as_secs_f64() * 1000.0;
+
+    crate::invalidate_tick_caches();
+    eprintln!(
+        "arkfix: handover delta applied ({delta}): load={load_ms:.1} ms, init={init_ms:.1} ms, sort={sort_ms:.1} ms, ok={ok}"
+    );
+    if !ok {
+        return Err(format!("UWorld::LoadFromFile({delta}) returned false"));
+    }
+    Ok(())
 }
 
 pub fn wait_at_load_world() {

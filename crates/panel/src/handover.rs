@@ -5,13 +5,18 @@
 //! `MemoryKSM=yes`, cgroup stats, and `ark-reclaim-cold` without systemd unit flips).
 //! When the panel requests a handover (for a mod removal/reorder, restart-only setting,
 //! new `libarkfix.so`, or server binary update), the supervisor spawns a standby
-//! `ShooterGameServer` in the background with `ARKFIX_HANDOVER_DIR`. Once the standby
-//! finishes warm-up and signals `ready`, the panel saves the world, tells connected
-//! players to auto-reconnect, and triggers `swap`: the supervisor stops the old child
-//! and signals `go` so the standby swaps sockets via `dup2` in <1 ms.
+//! `ShooterGameServer` in the background with `ARKFIX_HANDOVER_DIR` and a pre-split
+//! `warm.ark` (all wild dinos, ~95% of the save). Once the standby warms up and signals
+//! `ready`, the panel announces a 5-second warning when players are online, runs
+//! `SaveWorld`, splits the fresh ~1 MB `delta.ark` (players, tames, structures, items,
+//! world clock), tells players to auto-reconnect, and triggers `swap`: the supervisor
+//! sends `SIGUSR2` to close the old server's sockets in <0.1 ms and immediately signals
+//! `go`, so the standby swaps sockets via `dup2` (0.2 ms) and loads `delta.ark` in ~0.8 s
+//! with zero lost player data.
+use crate::arksplit;
 use crate::config::{Config, ports};
 use crate::server::{is_active, job_log, rcon, rcon_with_timeout, start, stop, write_server_files, write_start_script};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
@@ -37,12 +42,22 @@ pub fn supervise(c: &Config, map: &str) -> ! {
     let hdir = c.handover_dir(map);
     let _ = std::fs::write(&sup_pid, format!("{}\n", std::process::id()));
 
-    let spawn_server = |standby_mode: Option<&str>| -> Result<Child, String> {
+    let spawn_server = |standby_spec: Option<(&str, Option<&str>, Option<&str>)>| -> Result<Child, String> {
         let mut cmd = Command::new("/bin/sh");
         cmd.arg(&run_script);
-        if let Some(mode) = standby_mode {
+        if let Some((mode, warm, delta)) = standby_spec {
             cmd.env("ARKFIX_HANDOVER_DIR", &hdir);
             cmd.env("ARKFIX_HANDOVER_AT", mode);
+            if let Some(w) = warm {
+                cmd.env("ARKFIX_HANDOVER_WARM", w);
+            } else {
+                cmd.env_remove("ARKFIX_HANDOVER_WARM");
+            }
+            if let Some(d) = delta {
+                cmd.env("ARKFIX_HANDOVER_DELTA", d);
+            } else {
+                cmd.env_remove("ARKFIX_HANDOVER_DELTA");
+            }
             unsafe {
                 cmd.pre_exec(|| {
                     libc::setpriority(libc::PRIO_PROCESS, 0, 10);
@@ -52,6 +67,8 @@ pub fn supervise(c: &Config, map: &str) -> ! {
         } else {
             cmd.env_remove("ARKFIX_HANDOVER_DIR");
             cmd.env_remove("ARKFIX_HANDOVER_AT");
+            cmd.env_remove("ARKFIX_HANDOVER_WARM");
+            cmd.env_remove("ARKFIX_HANDOVER_DELTA");
         }
         cmd.spawn().map_err(|e| format!("spawn {}: {e}", run_script.display()))
     };
@@ -66,12 +83,28 @@ pub fn supervise(c: &Config, map: &str) -> ! {
     };
     let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
     let mut standby: Option<Child> = None;
+    let mut reaping: Vec<(Child, Instant)> = Vec::new();
 
     loop {
+        reaping.retain_mut(|(ch, sent_at)| match ch.try_wait() {
+            Ok(Some(_)) => false,
+            Ok(None) => {
+                if sent_at.elapsed() > Duration::from_secs(2) {
+                    let _ = ch.kill();
+                }
+                true
+            }
+            Err(_) => false,
+        });
+
         if STOP.load(Ordering::SeqCst) {
             if let Some(mut sb) = standby.take() {
                 let _ = sb.kill();
                 let _ = sb.wait();
+            }
+            for (mut old, _) in reaping.drain(..) {
+                let _ = old.kill();
+                let _ = old.wait();
             }
             unsafe { libc::kill(active.id() as libc::pid_t, libc::SIGINT) };
             let _ = active.wait();
@@ -107,8 +140,24 @@ pub fn supervise(c: &Config, map: &str) -> ! {
                 for f in ["ready", "go", "swap", "swapped", "error", "abort", "standby.pid"] {
                     let _ = std::fs::remove_file(hdir.join(f));
                 }
-                let mode = if raw.trim().eq_ignore_ascii_case("tick") { "tick" } else { "loadworld" };
-                match spawn_server(Some(mode)) {
+                let mut mode = "loadworld";
+                let mut warm: Option<String> = None;
+                let mut delta: Option<String> = None;
+                for (i, line) in raw.lines().enumerate() {
+                    let t = line.trim();
+                    if i == 0 {
+                        mode = if t.eq_ignore_ascii_case("tick") { "tick" } else { "loadworld" };
+                    } else if let Some(v) = t.strip_prefix("warm=") {
+                        if !v.is_empty() {
+                            warm = Some(v.to_string());
+                        }
+                    } else if let Some(v) = t.strip_prefix("delta=") {
+                        if !v.is_empty() {
+                            delta = Some(v.to_string());
+                        }
+                    }
+                }
+                match spawn_server(Some((mode, warm.as_deref(), delta.as_deref()))) {
                     Ok(sb) => {
                         let _ = std::fs::write(hdir.join("standby.pid"), format!("{}\n", sb.id()));
                         standby = Some(sb);
@@ -128,17 +177,20 @@ pub fn supervise(c: &Config, map: &str) -> ! {
                 let _ = std::fs::remove_file(hdir.join("standby.pid"));
             } else if hdir.join("swap").exists() {
                 let _ = std::fs::remove_file(hdir.join("swap"));
-                let _ = active.kill();
-                let _ = active.wait();
+                // SIGUSR2 triggers arkfix's async-signal-safe fast exit: closes all bound
+                // server sockets in <0.1 ms before _exit(0), so we signal `go` immediately
+                // and reap the old process's 6.8 GB exit_mmap asynchronously.
+                unsafe { libc::kill(active.id() as libc::pid_t, libc::SIGUSR2) };
                 let _ = std::fs::write(hdir.join("go"), "go\n");
-                active = standby.take().expect("standby checked above");
+                let old = std::mem::replace(&mut active, standby.take().expect("standby checked above"));
+                reaping.push((old, Instant::now()));
                 let _ = std::fs::remove_file(hdir.join("standby.pid"));
                 let _ = std::fs::write(&child_pid_file, format!("{}\n", active.id()));
                 let _ = std::fs::write(hdir.join("swapped"), format!("{}\n", active.id()));
             }
         }
 
-        std::thread::sleep(Duration::from_millis(25));
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -154,12 +206,25 @@ fn pid_alive(path: &Path) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
-async fn announce_handover(c: &Config, map: &str, msg: &str) {
-    let online = rcon_with_timeout(c, map, "ListPlayers", Duration::from_secs(5))
+fn map_save_path(c: &Config, map: &str) -> Option<PathBuf> {
+    let fname = format!("{map}.ark");
+    let candidates = [c.saved_dir().join("SavedArks").join(&fname), c.saved_dir().join(map).join(&fname)];
+    candidates
+        .into_iter()
+        .filter_map(|p| std::fs::metadata(&p).and_then(|m| m.modified()).ok().map(|t| (t, p)))
+        .max_by_key(|(t, _)| *t)
+        .map(|(_, p)| p)
+}
+
+async fn has_players_online(c: &Config, map: &str) -> bool {
+    rcon_with_timeout(c, map, "ListPlayers", Duration::from_secs(5))
         .await
         .map(|s| !s.contains("No Players Connected") && s.lines().any(|l| l.contains(". ")))
-        .unwrap_or(false);
-    if !online {
+        .unwrap_or(false)
+}
+
+async fn announce_handover(c: &Config, map: &str, msg: &str) {
+    if !has_players_online(c, map).await {
         return;
     }
     let _ = rcon_with_timeout(c, map, &format!("Broadcast {msg}"), Duration::from_secs(5)).await;
@@ -168,8 +233,8 @@ async fn announce_handover(c: &Config, map: &str, msg: &str) {
 }
 
 /// Switches a running map to a freshly prepared server process in the background,
-/// keeping players playing during warm-up and handing over cleanly after a 5 s in-game
-/// warning and `SaveWorld` (zero data lost). Empty maps skip the warning and switch in <1 s.
+/// keeping players playing during warm-up and handing over cleanly in ~1 second after a
+/// 5 s in-game warning and `SaveWorld` (zero data lost). Empty maps skip the warning.
 pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     if !is_active(&c.unit(map)).await {
         return start(c, map).await;
@@ -193,21 +258,52 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         return start(c, map).await;
     }
 
-    // Check online players: empty maps gate at first Tick (<1 s switch-over); maps with
-    // players gate at LoadWorld so zero seconds of gameplay progress are ever lost.
-    let players_online = rcon_with_timeout(c, map, "ListPlayers", Duration::from_secs(5))
-        .await
-        .map(|s| !s.contains("No Players Connected") && s.lines().any(|l| l.contains(". ")))
-        .unwrap_or(false);
-    let mode = if players_online { "loadworld" } else { "tick" };
-
     let hdir = c.handover_dir(map);
     std::fs::create_dir_all(&hdir).map_err(|e| e.to_string())?;
-    for f in ["ready", "go", "swap", "swapped", "error", "abort"] {
+    for f in ["ready", "go", "swap", "swapped", "error", "abort", "warm.ark", "delta.ark"] {
         let _ = std::fs::remove_file(hdir.join(f));
     }
-    std::fs::write(hdir.join("request"), format!("{mode}\n")).map_err(|e| e.to_string())?;
-    job_log(format!("{map}: preparing new server in background ({mode} gate); current map stays online"));
+
+    // Split-save warm-up: pre-load ~95% wild dinos in the background so switch-over loads
+    // only the fresh ~1 MB player/tame/structure delta in <1 s with zero lost progress.
+    let save_file = map_save_path(c, map);
+    let warm_path = hdir.join("warm.ark");
+    let delta_path = hdir.join("delta.ark");
+    let mut split_mode = false;
+    let mode = if let Some(ref src) = save_file {
+        let src_c = src.clone();
+        let warm_c = warm_path.clone();
+        match tokio::task::spawn_blocking(move || arksplit::split_save(&src_c, Some(&warm_c), None)).await {
+            Ok(Ok(st)) => {
+                split_mode = true;
+                job_log(format!(
+                    "{map}: split-save warm-up ({}/{} wild objects pre-loaded; delta will carry {} player/world objects)",
+                    st.warm_objects, st.total_objects, st.delta_objects
+                ));
+                "tick"
+            }
+            Ok(Err(e)) => {
+                job_log(format!("{map}: split-save unavailable ({e}); falling back to standard gate"));
+                if has_players_online(c, map).await { "loadworld" } else { "tick" }
+            }
+            Err(e) => {
+                job_log(format!("{map}: split-save task failed ({e}); falling back to standard gate"));
+                if has_players_online(c, map).await { "loadworld" } else { "tick" }
+            }
+        }
+    } else if has_players_online(c, map).await {
+        "loadworld"
+    } else {
+        "tick"
+    };
+
+    let req_body = if split_mode {
+        format!("tick\nwarm={}\ndelta={}\n", warm_path.display(), delta_path.display())
+    } else {
+        format!("{mode}\n")
+    };
+    std::fs::write(hdir.join("request"), req_body).map_err(|e| e.to_string())?;
+    job_log(format!("{map}: preparing new server in background ({} gate); current map stays online", if split_mode { "split-tick" } else { mode }));
 
     // Wait for standby to signal ready (fail fast if standby exits or reports error).
     let standby_pid = hdir.join("standby.pid");
@@ -234,26 +330,20 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     }
     job_log(format!("{map}: standby ready after {:.1} s; saving world and switching over", warm_start.elapsed().as_secs_f64()));
 
-    // If the map was empty when warm-up began (`tick` mode) but a player joined during
+    // Fallback safety: if split-save wasn't used on an empty map and a player joined during
     // warm-up, abort and re-run in `loadworld` mode so zero progress is ever lost.
-    if mode == "tick" {
-        let joined_during_warmup = rcon_with_timeout(c, map, "ListPlayers", Duration::from_secs(5))
-            .await
-            .map(|s| !s.contains("No Players Connected") && s.lines().any(|l| l.contains(". ")))
-            .unwrap_or(false);
-        if joined_during_warmup {
-            job_log(format!("{map}: a player joined during warm-up; switching to zero-loss loadworld handover"));
-            let _ = std::fs::write(hdir.join("abort"), "abort\n");
-            let abort_deadline = Instant::now() + Duration::from_secs(10);
-            while standby_pid.exists() && Instant::now() < abort_deadline {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            return Box::pin(handover_map(c, map)).await;
+    if !split_mode && mode == "tick" && has_players_online(c, map).await {
+        job_log(format!("{map}: a player joined during warm-up; switching to zero-loss handover"));
+        let _ = std::fs::write(hdir.join("abort"), "abort\n");
+        let abort_deadline = Instant::now() + Duration::from_secs(10);
+        while standby_pid.exists() && Instant::now() < abort_deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        return Box::pin(handover_map(c, map)).await;
     }
 
     // If players are online, announce a 5-second countdown before SaveWorld so nobody is
-    // surprised and zero data is lost. Empty maps skip straight to the <1 s switch-over.
+    // surprised and zero data is lost. Empty maps skip straight to switch-over.
     announce_handover(c, map, "Server update in 5 seconds - saving world (no data lost), reconnecting automatically.").await;
 
     // Save the world while players are still connected.
@@ -262,7 +352,23 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         Err(e) => job_log(format!("{map}: SaveWorld skipped ({e})")),
     }
 
-    // Re-check if players joined during warm-up and tell them to auto-reconnect.
+    // In split-save mode, build the fresh delta.ark while the old server is still live.
+    if split_mode {
+        let src = map_save_path(c, map).ok_or_else(|| format!("{map}: save file vanished after SaveWorld"))?;
+        let delta_c = delta_path.clone();
+        let t_sp = Instant::now();
+        let st = tokio::task::spawn_blocking(move || arksplit::split_save(&src, None, Some(&delta_c)))
+            .await
+            .map_err(|e| format!("{map}: delta split panicked: {e}"))??;
+        job_log(format!(
+            "{map}: fresh delta ready in {:.0} ms ({} objects, {} KB)",
+            t_sp.elapsed().as_secs_f64() * 1000.0,
+            st.delta_objects,
+            st.delta_bytes / 1024
+        ));
+    }
+
+    // Tell any connected players to auto-reconnect right before switch-over.
     if let Some(info) = c.map_info(map) {
         let (port, qport, _) = ports(&c.game, info.index);
         let host = if c.public_host.is_empty() { "play.ark.noisemakerjon.com" } else { &c.public_host };
@@ -295,7 +401,7 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         if Instant::now() > swap_deadline {
             return Err(format!("{map}: supervisor did not confirm swap within 10 s"));
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
     // Confirm the new process answers RCON.
@@ -303,12 +409,14 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     while Instant::now() < live_deadline {
         if rcon_with_timeout(c, map, "ListPlayers", Duration::from_secs(2)).await.is_ok() {
             job_log(format!("{map}: handover complete in {:.2} s (RCON live)", t_swap.elapsed().as_secs_f64()));
+            let _ = std::fs::remove_file(&warm_path);
+            let _ = std::fs::remove_file(&delta_path);
             return Ok(());
         }
         if let Ok(err) = std::fs::read_to_string(&error_file) {
             return Err(format!("{map} handover failed after swap: {}", err.trim()));
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
     Err(format!("{map}: new server did not answer RCON after handover"))
 }
