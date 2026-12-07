@@ -336,6 +336,8 @@ if (import.meta.main) {
       }
     }
 
+    let lastProgressAt = 0;
+    let lastProgressKey = "";
     while (true) {
       drainDiag();
       if (existsSync(RES_PATH)) {
@@ -373,6 +375,16 @@ if (import.meta.main) {
         try {
           const st = JSON.parse(readFileSync(STATUS_PATH, "utf8"));
           const age = Math.floor(Date.now() / 1000) - (st.unix_s || 0);
+          if (st.busy && st.req_id === id && typeof st.est_remaining_s === "number") {
+            const key = `${st.step_label}:${st.steps_left}`;
+            if (key !== lastProgressKey || Date.now() - lastProgressAt >= 5000) {
+              lastProgressKey = key;
+              lastProgressAt = Date.now();
+              process.stdout.write(
+                `[warm-exec] step=${st.step_label} left=${st.steps_left} elapsed=${st.elapsed_s}s eta=${st.est_remaining_s}s\n`,
+              );
+            }
+          }
           if (age > 25 && Date.now() - lastEventAt > 25_000) {
             console.error(`[warm-exec] warm client stopped updating status (age ${age}s)`);
             process.exit(1);
