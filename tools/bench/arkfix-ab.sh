@@ -11,7 +11,7 @@ P=$(for p in $(pgrep -x ShooterGameServ); do grep -qa "SessionName=TestMap $TM?"
 D=/srv/ark/testmaps/$TM/state/server-diag.jsonl
 ALL=0xffffffffffffffff
 OFF=$(printf '0x%x' $(( ALL & ~(1 << BIT) )))
-setmask() { gdb -q -batch -p "$P" -ex "set var arkfix_mask = $1" 2>&1 | grep -i error; }
+setmask() { gdb -q -batch -p "$P" -ex "set var *(unsigned long*)&arkfix_mask = $1" -ex "print/x *(unsigned long*)&arkfix_mask" 2>&1 | grep -q "= $1" || { echo "could not set arkfix_mask in $P"; exit 1; }; }
 for round in $(seq "$ROUNDS"); do
   for mode in off on; do
     [ $mode = on ] && setmask $ALL || setmask "$OFF"
