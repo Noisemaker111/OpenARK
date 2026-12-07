@@ -140,13 +140,65 @@ pub fn split_save(src: &Path, warm_out: Option<&Path>, delta_out: Option<&Path>)
     Ok(stats)
 }
 
+/// What a world save holds, by kind and by class, for checking one save against another.
+#[derive(Debug, Default, PartialEq)]
+pub struct Census {
+    pub objects: usize,
+    pub wild_creatures: usize,
+    pub tamed_creatures: usize,
+    pub player_pawns: usize,
+    pub items: usize,
+    /// Owned by a player or tribe and neither a creature nor an item: structures, mostly.
+    pub owned_other: usize,
+    pub by_class: std::collections::BTreeMap<String, usize>,
+}
+
+pub fn census(src: &Path) -> Result<Census, String> {
+    let data = std::fs::read(src).map_err(|e| format!("read {}: {e}", src.display()))?;
+    census_bytes(&data)
+}
+
+pub fn census_bytes(data: &[u8]) -> Result<Census, String> {
+    let p = parse(data)?;
+    let mut c = Census { objects: p.objs.len(), ..Census::default() };
+    for (o, &owned) in p.objs.iter().zip(&p.owned) {
+        *c.by_class.entry(o.class_name.clone()).or_default() += 1;
+        let creature = o.class_name.contains("_Character_");
+        if o.class_name.contains("PlayerPawn") {
+            c.player_pawns += 1;
+        } else if o.is_item != 0 {
+            c.items += 1;
+        } else if creature && owned {
+            c.tamed_creatures += 1;
+        } else if creature {
+            c.wild_creatures += 1;
+        } else if owned {
+            c.owned_other += 1;
+        }
+    }
+    Ok(c)
+}
+
 #[cfg(test)]
 pub fn split_bytes(data: &[u8]) -> Result<(Vec<u8>, Vec<u8>, SplitStats), String> {
     let (warm, delta, stats) = split_bytes_opts(data, true, true)?;
     Ok((warm.unwrap(), delta.unwrap(), stats))
 }
 
-fn split_bytes_opts(data: &[u8], build_warm: bool, build_delta: bool) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>, SplitStats), String> {
+/// One pass over a save: every object's header, and from its properties whether a player
+/// owns it and which other objects it references by index.
+struct Parsed {
+    objects_count_pos: usize,
+    hib_off: usize,
+    name_off: usize,
+    prop_off: usize,
+    objs: Vec<ObjMeta>,
+    owned: Vec<bool>,
+    adj: Vec<Vec<usize>>,
+    patch_sites: Vec<Vec<(usize, usize)>>,
+}
+
+fn parse(data: &[u8]) -> Result<Parsed, String> {
     let mut r = Reader::new(data, 0);
     let ver = r.u16()?;
     if ver != SAVE_V9 {
@@ -322,6 +374,13 @@ fn split_bytes_opts(data: &[u8], build_warm: bool, build_delta: bool) -> Result<
             }
         }
     }
+
+    Ok(Parsed { objects_count_pos, hib_off, name_off, prop_off, objs, owned, adj, patch_sites })
+}
+
+fn split_bytes_opts(data: &[u8], build_warm: bool, build_delta: bool) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>, SplitStats), String> {
+    let Parsed { objects_count_pos, hib_off, name_off, prop_off, objs, owned, adj, patch_sites } = parse(data)?;
+    let n_objs = objs.len();
 
     // Classify: anything not an untamed wild creature starts in DELTA; flood-fill
     // connected components so ZERO object-index refs cross between warm and delta.

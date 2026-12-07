@@ -8,6 +8,7 @@
 mod gate;
 mod handover;
 mod hook;
+mod save;
 mod taps;
 
 use hook::{Prologue, hook, hook_rel32, hook_replace};
@@ -45,6 +46,7 @@ const BIT_ACTIVE_LEVELS_ONLY: u64 = 1 << 16;
 const BIT_DIRECT_CHAINS: u64 = 1 << 17;
 const BIT_HEADLESS_VISUAL_SKIP: u64 = 1 << 18;
 const BIT_SKIP_EMPTY_ASYNC_PHYSX: u64 = 1 << 19;
+const BIT_FORK_SAVE: u64 = 1 << 20;
 
 #[inline]
 fn active(bit: u64) -> bool {
@@ -3091,6 +3093,7 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
         unsafe { std::mem::transmute(GAME_MODE_TICK_ORIG.load(Ordering::Relaxed)) };
     original(gm, delta);
     if gm != 0 {
+        save::tick(gm);
         maybe_apply_live_settings(gm);
         maybe_mount_live_mods(gm);
     }
@@ -3423,6 +3426,7 @@ extern "C" fn install() {
         Err(e) => eprintln!("arkfix: skipped fast gettid: {e}"),
     }
     taps::install();
+    save::install();
     match unsafe { install_ansi_threadsafe() } {
         Ok(()) => eprintln!("arkfix: FMallocAnsi marked thread-safe (skips global FMallocThreadSafeProxy mutex)"),
         Err(e) => eprintln!("arkfix: skipped FMallocAnsi thread-safe patch: {e}"),

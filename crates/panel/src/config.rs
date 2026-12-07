@@ -314,6 +314,19 @@ impl Config {
         self.server_dir().join("ShooterGame/Saved")
     }
 
+    /// The world save a running cluster map reads and writes. The cluster maps pass
+    /// `-AltSaveDirectoryName` on the command line, which moves only their ini files: their
+    /// saves (and every player's profile and tribe file) land in `Saved/SavedArks/`, while
+    /// `Saved/<map>/` can still hold an older save. The newer of the two is the live one.
+    pub fn map_save_file(&self, map: &str) -> Option<PathBuf> {
+        let fname = format!("{map}.ark");
+        [self.saved_dir().join("SavedArks").join(&fname), self.saved_dir().join(map).join(&fname)]
+            .into_iter()
+            .filter_map(|p| std::fs::metadata(&p).and_then(|m| m.modified()).ok().map(|t| (t, p)))
+            .max_by_key(|(t, _)| *t)
+            .map(|(_, p)| p)
+    }
+
     /// Each map reads and rewrites its own ini files (`-ConfigsUseAltDir` puts them next
     /// to its world), so a running map saving its settings can't undo a change made for
     /// another.
