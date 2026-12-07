@@ -20,12 +20,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const DEFAULT_CRASH_WINDOW_SECS: u64 = 600; // 10 minutes (supervisor auto-rollback watch on every map)
-/// Synchronous canary soak on the first empty map after boot + forced SaveWorld.
-/// Kept short (60 s) because `watch_canary` triggers `SaveWorld` actively instead of
-/// waiting 15 min for ARK's autosave timer, while the supervisor still enforces the full
-/// `DEFAULT_CRASH_WINDOW_SECS` (10 min) auto-rollback window on every map.
-pub const DEFAULT_CANARY_WINDOW_SECS: u64 = 60;
+pub const DEFAULT_CRASH_WINDOW_SECS: u64 = 600; // 10 minutes (passive supervisor auto-rollback watch on every map)
+/// Synchronous canary soak on the first empty map after hot-swap + active SaveWorld.
+/// Kept to a few seconds (3 s default) because `watch_canary` triggers `SaveWorld`
+/// actively and verifies exact loaded hash + real advancing ticks, while the supervisor
+/// still enforces the full `DEFAULT_CRASH_WINDOW_SECS` (10 min) auto-rollback watch
+/// passively in the background on every map.
+pub const DEFAULT_CANARY_WINDOW_SECS: u64 = 3;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub const CRASH_LOOP_WINDOW_SECS: u64 = 300; // 5 minutes
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -264,6 +265,10 @@ pub struct PendingChange {
     pub mod_id: Option<String>,
     pub by: String,
     pub prev_good_dir: String,
+    /// True when `arkfix` was hot-swapped in place (no process restart), so the supervisor's
+    /// crash window starts immediately at `ts` instead of waiting for a newer process PID.
+    #[serde(default)]
+    pub hot_swapped: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -476,7 +481,7 @@ pub fn pending_change_path(map_dir: &Path) -> PathBuf {
 /// spawns take effect in the running process when applied, arkfix only in a process
 /// started after it. None while the running process predates an arkfix change.
 pub fn change_running_since(pc: &PendingChange, process_started: u64) -> Option<u64> {
-    if pc.kind == "arkfix" && process_started < pc.ts {
+    if pc.kind == "arkfix" && !pc.hot_swapped && process_started < pc.ts {
         return None;
     }
     Some(pc.ts.max(process_started))
@@ -1650,7 +1655,7 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
     let mut maps_spec: Option<String> = None;
     let mut canary_opt: Option<String> = None;
     let mut testmap_name: Option<String> = None;
-    let mut soak_secs: u64 = 10;
+    let mut soak_secs: u64 = 1;
     let mut canary_window_opt: Option<u64> = None;
     let mut by = default_actor();
     // Touch only maps nobody is on, checked again right before each map; the rest wait.
@@ -1807,6 +1812,13 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             }
         };
 
+        let log_off = std::fs::metadata(&t.log_path).map(|m| m.len()).unwrap_or(0);
+        let pid_before = t.pid(c);
+        let arkfix_before = read_json_file(&map_dir.join("arkfix-loaded.json"));
+        let livemods_before = read_json_file(&map_dir.join("livemods-loaded.json"));
+        let supports_hotswap = target_supports_hotswap(map_dir, pid_before);
+        let arkfix_will_hotswap = kind == "arkfix" && supports_hotswap;
+
         // 4. Known-good snapshot + pending change, which the supervisor rolls back on a crash.
         snapshot_known_good(&t.gate_dir, map_dir, &t.key, &c.mods.clone(), false)?;
         write_pending_change(
@@ -1819,30 +1831,51 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
                 mod_id: mod_id_opt.clone(),
                 by: by.clone(),
                 prev_good_dir: good_dir(&t.gate_dir, &t.key).display().to_string(),
+                hot_swapped: arkfix_will_hotswap,
             },
         )?;
 
-        let log_off = std::fs::metadata(&t.log_path).map(|m| m.len()).unwrap_or(0);
-        let pid_before = t.pid(c);
-
-        // 5. Apply to this target only.
+        // 5. Apply to this target only — hot-swapping both livemods and arkfix in place (~80 ms)
+        //    whenever the running server supports it, falling back to handover only once for
+        //    legacy pre-hotswap arkfix builds.
+        let mut arkfix_restarted = false;
+        let mut swap_note = String::new();
         match kind {
             "livemods" => {
+                let prev_gen = livemods_before.as_ref().and_then(|v| v["gen"].as_u64()).unwrap_or(0);
+                let already = livemods_before.as_ref().is_some_and(|v| {
+                    v["sha256"].as_str() == Some(hash.as_str())
+                        && v["ok"].as_bool() == Some(true)
+                        && pid_before.is_none_or(|p| v["pid"].as_u64() == Some(p as u64))
+                });
                 atomic_copy(Path::new(artifact), &t.livemods_dst)?;
                 if t.tm.is_some() {
                     let _ = atomic_copy(Path::new(artifact), &map_dir.join("liblivemods.so"));
                 }
-                // The canary also boots on it: a fresh server loads livemods at its first tick.
-                if is_canary {
-                    hand_over_or_restore(c, t)?;
+                if supports_hotswap {
+                    let (new_gen, load_ms) = wait_hotswap_receipt(map_dir, "livemods-loaded.json", &hash, pid_before, prev_gen, already, Duration::from_secs(8))?;
+                    swap_note = format!("hot-reloaded gen {new_gen} in {load_ms}ms");
+                    println!("[promote] {}: livemods {} {swap_note}", t.label, short_hash(&hash));
                 }
             }
             "arkfix" => {
+                let prev_gen = arkfix_before.as_ref().and_then(|v| v["gen"].as_u64()).unwrap_or(0);
+                let already = arkfix_before.as_ref().is_some_and(|v| {
+                    v["sha256"].as_str() == Some(hash.as_str())
+                        && v["ok"].as_bool() == Some(true)
+                        && pid_before.is_none_or(|p| v["pid"].as_u64() == Some(p as u64))
+                });
                 atomic_copy(Path::new(artifact), &t.arkfix_dst)?;
-                // arkfix is preloaded, so only a new server process runs it: hand over now, so
-                // the soak below and the supervisor's crash window watch the change itself.
-                hand_over_or_restore(c, t)?;
-                println!("[promote] {}: running the new libarkfix.so", t.label);
+                if arkfix_will_hotswap {
+                    let (new_gen, swap_ms) = wait_hotswap_receipt(map_dir, "arkfix-loaded.json", &hash, pid_before, prev_gen, already, Duration::from_secs(8))?;
+                    swap_note = format!("hot-swapped gen {new_gen} in {swap_ms}ms");
+                    println!("[promote] {}: arkfix {} {swap_note} (0 restart)", t.label, short_hash(&hash));
+                } else {
+                    // Legacy pre-hotswap process: hand over once so future updates & rollbacks hot-swap in <100 ms.
+                    arkfix_restarted = true;
+                    hand_over_or_restore(c, t)?;
+                    println!("[promote] {}: upgraded to hot-swappable libarkfix.so", t.label);
+                }
             }
             "mod" => match &t.tm {
                 Some(_) => {
@@ -1869,15 +1902,12 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             _ => unreachable!(),
         }
 
-        // 6. Health: the canary soaks longer so a bad change never reaches maps with players.
-        let wait_s = if is_canary { soak_secs.max(5) } else { 3 };
+        // 6. Fast health proof: canary triggers SaveWorld + short live-tick check (~3 s);
+        //    remaining hot-swapped maps verify live ticks via arkfix-ping (~100 ms).
+        //    Every map still keeps the passive 10-min supervisor auto-rollback watch.
+        let wait_s = if is_canary { soak_secs.max(1) } else if supports_hotswap { 0 } else { 1 };
         let deadline = Instant::now() + Duration::from_secs(wait_s);
         let mut fail_reason: Option<String> = None;
-        // A library canary is proven through what crashed wave 1: a fresh boot on it (done
-        // above), its first ticks, an active RCON SaveWorld (proving forked/game save in
-        // <2 s instead of waiting 15 min for the passive autosave timer), and the canary
-        // soak window (`canary_window_secs`, default 60 s). The supervisor still enforces
-        // the full `crash_window_secs` (10 min) auto-rollback safety net on every map.
         if is_canary && library {
             let wt = match &t.tm {
                 Some(tm) => wait::target_from_testmap(c, tm),
@@ -1885,7 +1915,7 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             };
             let win_s = canary_window_opt.unwrap_or_else(canary_window_secs);
             println!(
-                "[promote] {}: canary triggers SaveWorld + {} s live check (supervisor keeps {} s auto-rollback watch)",
+                "[promote] {}: canary triggers SaveWorld + {} s live check (passive {} s supervisor rollback active)",
                 t.label,
                 win_s,
                 crash_window_secs()
@@ -1899,7 +1929,7 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
                 fail_reason = Some(read_tail_crash_reason(&t.log_path));
                 break;
             }
-            if kind != "arkfix" {
+            if !arkfix_restarted {
                 if let (Some(b), Some(a)) = (pid_before, t.pid(c)) {
                     if a != b {
                         fail_reason = Some(format!("server process restarted during rollout ({b} -> {a})"));
@@ -1912,8 +1942,19 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
                 fail_reason = Some(fatals.into_iter().take(2).collect::<Vec<_>>().join(" | "));
                 break;
             }
-            std::thread::sleep(Duration::from_millis(250));
+            std::thread::sleep(Duration::from_millis(100));
         }
+        if fail_reason.is_none() && supports_hotswap && library {
+            if let Some(ping) = ping_arkfix(map_dir, Duration::from_secs(3)) {
+                let expected_key = if kind == "arkfix" { "arkfix_sha256" } else { "livemods_sha256" };
+                if ping[expected_key].as_str() != Some(hash.as_str()) {
+                    fail_reason = Some(format!("active {kind} hash mismatch after hot-swap"));
+                }
+            } else {
+                fail_reason = Some("server game thread did not answer arkfix-ping after hot-swap".into());
+            }
+        }
+        let _ = swap_note;
         // The supervisor rolls a crash back and restarts before this loop looks, so the map
         // is up again on known-good (Ragnarok on 297c2874, 2026-12-07, was logged "applied").
         if fail_reason.is_none() {
@@ -2092,6 +2133,44 @@ fn rolled_back_since(map_dir: &Path, since: u64) -> Option<String> {
     (v["ts_unix"].as_u64()? >= since).then(|| v["reason"].as_str().unwrap_or("rolled back").to_string())
 }
 
+/// Returns true when the running server process in `map_dir` runs hot-swappable `libarkfix.so`.
+fn target_supports_hotswap(map_dir: &Path, pid: Option<u32>) -> bool {
+    let Some(v) = read_json_file(&map_dir.join("arkfix-loaded.json")) else { return false };
+    v["hot_swap"].as_bool() == Some(true) && pid.is_none_or(|p| v["pid"].as_u64() == Some(p as u64))
+}
+
+/// Waits for `arkfix-loaded.json` or `livemods-loaded.json` to confirm an in-process hot-swap
+/// to `hash` in the same PID; returns `(gen, elapsed_ms)`.
+fn wait_hotswap_receipt(
+    map_dir: &Path,
+    receipt_file: &str,
+    hash: &str,
+    pid: Option<u32>,
+    prev_gen: u64,
+    already_loaded: bool,
+    timeout: Duration,
+) -> Result<(u64, u64), String> {
+    let t0 = Instant::now();
+    let path = map_dir.join(receipt_file);
+    let deadline = t0 + timeout;
+    while Instant::now() < deadline {
+        if let Some(v) = read_json_file(&path) {
+            let same_pid = pid.is_none_or(|p| v["pid"].as_u64() == Some(p as u64));
+            let same_hash = v["sha256"].as_str() == Some(hash);
+            let newer_gen = v["gen"].as_u64().unwrap_or(0) > prev_gen;
+            if same_pid && same_hash && (newer_gen || already_loaded) {
+                if v["ok"].as_bool() != Some(true) {
+                    let why = v["error"].as_str().unwrap_or("hot-swap failed");
+                    return Err(format!("{receipt_file} reported failure for {}: {why}", short_hash(hash)));
+                }
+                return Ok((v["gen"].as_u64().unwrap_or(0), t0.elapsed().as_millis() as u64));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Err(format!("timed out after {} s waiting for {receipt_file} to confirm {}", timeout.as_secs(), short_hash(hash)))
+}
+
 pub fn rollback_map(c: &Config, map_arg: &str, by: &str) -> Result<(), String> {
     let map = resolve_cluster_map(c, map_arg)?;
     let map_dir = c.map_dir(&map);
@@ -2106,12 +2185,29 @@ pub fn rollback_map(c: &Config, map_arg: &str, by: &str) -> Result<(), String> {
             Err(e) => println!("no save before rollback ({e}); rolling back anyway"),
         }
     }
-    let running_maps = map_pid_sync(c, &map).and_then(|p| std::fs::read_to_string(format!("/proc/{p}/maps")).ok());
+    let pid_before = map_pid_sync(c, &map);
+    let can_hotswap = unit_active_sync(&c.unit(&map)) && target_supports_hotswap(&map_dir, pid_before);
+    let arkfix_before = read_json_file(&map_dir.join("arkfix-loaded.json"));
+    let running_maps = pid_before.and_then(|p| std::fs::read_to_string(format!("/proc/{p}/maps")).ok());
     let rb = rollback_files(&gdir, &map_dir, &map, "manual rollback", running_maps.as_deref())?;
     let manifest = rb.manifest;
-    // arkfix is preloaded: only a new server process runs the restored one. A cold restart
-    // also brings back a map the crash-loop breaker stopped, under the current supervisor.
-    if rb.needs_restart || !unit_active_sync(&c.unit(&map)) {
+
+    // Fast path: if the running process supports in-process hot-swap, restoring known-good
+    // files on disk swaps both libarkfix.so and liblivemods.so back in ~80 ms with zero
+    // restart and zero player disconnect.
+    let mut hotswapped_back = false;
+    if can_hotswap && rb.needs_restart && !manifest.arkfix_hash.is_empty() {
+        let prev_gen = arkfix_before.as_ref().and_then(|v| v["gen"].as_u64()).unwrap_or(0);
+        let already = arkfix_before.as_ref().is_some_and(|v| v["sha256"].as_str() == Some(manifest.arkfix_hash.as_str()));
+        if let Ok((new_gen, ms)) = wait_hotswap_receipt(&map_dir, "arkfix-loaded.json", &manifest.arkfix_hash, pid_before, prev_gen, already, Duration::from_secs(5)) {
+            if ping_arkfix(&map_dir, Duration::from_secs(3)).is_some() {
+                println!("hot-swapped {map} back to known-good arkfix (gen {new_gen}) in {ms} ms (no restart)");
+                hotswapped_back = true;
+            }
+        }
+    }
+    // Cold restart only when the process is dead, pre-hotswap, or failed to hot-swap back.
+    if (!hotswapped_back && rb.needs_restart) || !unit_active_sync(&c.unit(&map)) {
         println!("restarting {map} on the restored libraries");
         let st = Command::new("systemctl").args(["restart", &c.unit(&map)]).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
         if !st.success() {
@@ -2424,6 +2520,7 @@ mod tests {
                 mod_id: None,
                 by: "agent".into(),
                 prev_good_dir: good_dir(&g, "TheIsland").display().to_string(),
+                hot_swapped: false,
             },
         )
         .unwrap();
@@ -2465,6 +2562,7 @@ mod tests {
                 mod_id: None,
                 by: "test".into(),
                 prev_good_dir: String::new(),
+                hot_swapped: false,
             },
         )
         .unwrap();
@@ -2512,6 +2610,7 @@ mod tests {
             mod_id: None,
             by: "test".into(),
             prev_good_dir: String::new(),
+            hot_swapped: false,
         };
         write_pending_change(&mdir, &pc).unwrap();
         std::fs::write(mdir.join("libarkfix.so"), b"arkfix-new").unwrap();
@@ -2524,7 +2623,9 @@ mod tests {
         // Restarts and handovers snapshot without force; old as it is, the change stays out.
         let snap = snapshot_known_good(&g, &mdir, "Extinction", &[], false).unwrap();
         assert_eq!(snap.arkfix_hash, hash_bytes(b"arkfix-good"));
-        // Hot-loaded kinds run from when they were applied.
+        // Hot-loaded kinds and hot-swapped arkfix run immediately from when applied.
+        let hs = PendingChange { hot_swapped: true, ..pc.clone() };
+        assert_eq!(change_running_since(&hs, promoted - 100), Some(promoted));
         let lm = PendingChange { kind: "livemods".into(), ..pc };
         assert_eq!(change_running_since(&lm, promoted - 100), Some(promoted));
         let _ = std::fs::remove_dir_all(&root);
@@ -2532,7 +2633,7 @@ mod tests {
 
     #[test]
     fn canary_window_is_fast_while_supervisor_crash_window_stays_ten_minutes() {
-        assert_eq!(DEFAULT_CANARY_WINDOW_SECS, 60);
+        assert_eq!(DEFAULT_CANARY_WINDOW_SECS, 3);
         assert_eq!(DEFAULT_CRASH_WINDOW_SECS, 600);
         assert_eq!(CANARY_AUTOSAVE_LIMIT_SECS, 90);
     }

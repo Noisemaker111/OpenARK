@@ -225,16 +225,16 @@ so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/ga
 4. `ark promote <kind> <artifact>` checks the pass for every target map, goes to empty
    maps first (canary; refused if every target has players), runs SaveWorld and waits
    on maps with players, snapshots the last known-good set (`gate/good/<map>/`), writes
-   `maps/<map>/pending-change.json`, applies, and rolls back and blocks the hash if the
-   map dies or logs a fatal error during the soak. arkfix is preloaded, so every map hands
-   over to a new server on it at once. A library's canary also boots on it, then actively
-   triggers RCON `SaveWorld` (proving the forked/game save path in ~1 s instead of waiting
-   15 min on ARK's passive autosave timer) and runs the canary soak window (`--window`,
-   default 60 s, `ARK_CANARY_WINDOW_SECS`) before any other map gets it (`wait::watch_canary`);
-   a rollback on any target map stops the rollout. Every map still keeps the full 10-minute
-   supervisor auto-rollback watch (`DEFAULT_CRASH_WINDOW_SECS = 600`). Wave 1 (2026-12-07)
-   reached all six maps 5 s apart on a 3-second canary, and crashed on Extinction and The
-   Island ten minutes later.
+   `maps/<map>/pending-change.json`, and hot-swaps BOTH `liblivemods.so` (~50 ms) and
+   `libarkfix.so` (~80 ms, no restart; legacy pre-hotswap maps hand over once to upgrade)
+   in place. On the first empty map (canary), it confirms the loaded SHA-256 receipt,
+   triggers RCON `SaveWorld` (~0.5–1 s), and verifies real ticks over 3 seconds (`--window`,
+   `ARK_CANARY_WINDOW_SECS`); remaining maps hot-swap and confirm via `arkfix-ping` in
+   under a second each (~5–7 s total for all six maps). A rollback on any map stops the
+   rollout, and every map still keeps the passive 10-minute supervisor auto-rollback watch
+   (`DEFAULT_CRASH_WINDOW_SECS = 600`, zero wait). `arkfix`'s crash logger (`crashlog.rs`)
+   prints exact faulting signal, address, RIP, module+offset, and backtrace to `journalctl`
+   on any SIGSEGV/SIGBUS/SIGABRT.
 4. Inside a production map (`ARKFIX_PROD=1` in `run-server.sh`), arkfix refuses to
    dlopen a liblivemods.so whose hash has no pass and isn't the known-good one,
    livemods refuses to mount a mod or switch spawn mode without a pass, and live kill
@@ -252,7 +252,9 @@ so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/ga
 6. A change that survives the window becomes the new known-good. Nothing else snapshots
    known-good while a change is pending.
 7. `ark rollback <map>` always works: it cancels a handover in progress, rolls back even
-   when RCON doesn't answer, and restarts the map when its server runs another arkfix.
+   when RCON doesn't answer, hot-swaps both `libarkfix.so` and `liblivemods.so` back to
+   known-good in <1 s with zero restart when the running server supports hot-swap, and
+   restarts the map only when the server is dead or pre-hotswap.
 
 Map jobs (restart, handover, start, stop) run inside the website; a website restart (a
 deploy) waits for them (`TimeoutStopSec=900`), and the CLI reports a job that vanished

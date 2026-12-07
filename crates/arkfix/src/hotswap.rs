@@ -229,20 +229,11 @@ fn self_so_path() -> Option<PathBuf> {
     Some(PathBuf::from(s))
 }
 
-fn hotswap_allowed(map_dir: Option<&Path>) -> bool {
-    if std::env::var("ARKFIX_TESTMAP").ok().is_some_and(|v| !v.trim().is_empty()) {
-        return true;
-    }
-    if std::env::var("ARKFIX_HOTSWAP_PROD").ok().is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true")) {
-        return true;
-    }
-    if std::env::var("ARKFIX_PROD").ok().is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true")) {
-        return false;
-    }
-    !map_dir.is_some_and(|d| {
-        let s = d.to_string_lossy();
-        s.contains("/maps/") && !s.contains("/testmaps/")
-    })
+fn hotswap_allowed(_map_dir: Option<&Path>) -> bool {
+    // Hot-swap is enabled on both testmaps and production maps (production loads are still
+    // strictly checked by `gate::verify_arkfix_load` against staging passes, blocklist, and
+    // known-good). Set `ARKFIX_NO_HOTSWAP=1` to opt out.
+    !std::env::var("ARKFIX_NO_HOTSWAP").ok().is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
 // Host C-ABI hook callbacks (always execute inside gen 1 against gen 1's HookTable).
