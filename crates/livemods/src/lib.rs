@@ -215,6 +215,9 @@ mod tick {
         let wanted = plan::parse(&text);
         match plan::plan(&mount::active_ids(), &wanted) {
             plan::Plan::Add(new) => {
+                if st.sync.pending.as_ref().is_some_and(|p| p.wanted == wanted) {
+                    return;
+                }
                 eprintln!("livemods: adding [{}]; {} players with the DLL start downloading", sync::ids(&new), st.sync.capable.len());
                 st.freeze_ms = None;
                 let out = st.sync.want(wanted, new, now);

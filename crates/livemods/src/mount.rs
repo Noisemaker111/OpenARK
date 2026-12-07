@@ -37,13 +37,17 @@ const SLOT_CONVERT_IDS: usize = 0x18;
 const STEAM_CONVERT_IDS: usize = 0x351b6b0;
 const SUBSYSTEM_WORKSHOP: usize = 0x108;
 const LOAD_INSTALLED_MODS: usize = 0x3527b30;
+/// `FName::FName(FName* out, const char* str, EFindName, bool bSplitName)`: used to look up
+/// the `"Steam"` online subsystem directly when `DefaultPlatformService=SteamEOSComposite`.
+const FNAME_INIT_ANSI: usize = 0x1c89460;
 
-const PROLOGUES: [(usize, &[u8]); 5] = [
+const PROLOGUES: [(usize, &[u8]); 6] = [
     (LOAD_INSTALLED_MODS, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53]),
     (SUBSYSTEM_GET, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x49, 0x89, 0xf6]),
     (SET_MODS, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53]),
     (FMEMORY_FREE, &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb]),
     (LOAD_GAME_MODS, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55]),
+    (FNAME_INIT_ANSI, &[0x89, 0xd0, 0x31, 0xd2, 0x41, 0xb8, 0x01, 0x00, 0x00, 0x00]),
 ];
 
 #[repr(C)]
@@ -89,11 +93,19 @@ pub fn mount(wanted: &[u64]) -> Result<Mounted, String> {
     }
     let started = Instant::now();
     let get: extern "C" fn(*mut SharedPtr, *const u64) = unsafe { std::mem::transmute(SUBSYSTEM_GET) };
+    let fname_init: extern "C" fn(*mut u64, *const std::ffi::c_char, i32, i32) = unsafe { std::mem::transmute(FNAME_INIT_ANSI) };
     let set_mods: extern "C" fn(*const TArray<u8>) = unsafe { std::mem::transmute(SET_MODS) };
     let free: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
-    let none = 0u64; // NAME_None: the default subsystem.
+    // Ask for the "Steam" subsystem directly: DefaultPlatformService is SteamEOSComposite,
+    // whose wrapper vtable hides FOnlineSubsystemSteam::ConvertIdsToModInfos + FSteamWorkshop.
+    let mut steam_name = 0u64;
+    fname_init(&mut steam_name, c"Steam".as_ptr(), 1, 1);
     let mut sub = SharedPtr { obj: 0, rc: std::ptr::null_mut() };
-    get(&mut sub, &none);
+    get(&mut sub, &steam_name);
+    if sub.obj == 0 {
+        let none = 0u64;
+        get(&mut sub, &none);
+    }
     if sub.obj == 0 {
         return Err("no online subsystem".into());
     }
@@ -102,14 +114,18 @@ pub fn mount(wanted: &[u64]) -> Result<Mounted, String> {
     let convert: extern "C" fn(usize, *const TArray<u64>, *mut TArray<u8>) =
         unsafe { std::mem::transmute(*((*(sub.obj as *const usize)) as *const usize).byte_add(SLOT_CONVERT_IDS)) };
     convert(sub.obj, &ids, &mut mods);
-    if mods.num as usize != wanted.len() && convert as usize == STEAM_CONVERT_IDS {
-        // A mod installed after the map started: rescan, as the server does at start.
-        let workshop = unsafe { *((sub.obj + SUBSYSTEM_WORKSHOP) as *const usize) };
-        if workshop != 0 {
-            let rescan: extern "C" fn(usize) = unsafe { std::mem::transmute(LOAD_INSTALLED_MODS) };
-            rescan(workshop);
-            free_mods(&mut mods, free);
-            convert(sub.obj, &ids, &mut mods);
+    if mods.num as usize != wanted.len() {
+        if convert as usize == STEAM_CONVERT_IDS {
+            // A mod installed after the map started: rescan, as the server does at start.
+            let workshop = unsafe { *((sub.obj + SUBSYSTEM_WORKSHOP) as *const usize) };
+            if workshop != 0 {
+                let rescan: extern "C" fn(usize) = unsafe { std::mem::transmute(LOAD_INSTALLED_MODS) };
+                rescan(workshop);
+                free_mods(&mut mods, free);
+                convert(sub.obj, &ids, &mut mods);
+            }
+        } else {
+            eprintln!("livemods: ConvertIdsToModInfos is {:#x} (expected Steam {:#x}); cannot rescan workshop", convert as usize, STEAM_CONVERT_IDS);
         }
     }
     release(&sub);
