@@ -133,6 +133,9 @@ pub fn valid_name(name: &str) -> Result<(), String> {
     if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
         return Err("testmap name may contain only ASCII letters, digits, '-' and '_'".into());
     }
+    if name.starts_with('-') {
+        return Err(format!("'{name}' looks like a switch, not a name: ark testmap up <name> [--owner ...] [--map ...] [--livemods <so>] [--no-dinos] [--wait]"));
+    }
     let low = name.to_ascii_lowercase();
     if matches!(low.as_str(), "all" | "running" | "list" | "up" | "down" | "status") {
         return Err(format!("'{name}' is a reserved word; pick a descriptive testmap name"));
@@ -741,6 +744,7 @@ mod tests {
         assert!(valid_name("spawns-2").is_ok());
         assert!(valid_name("bad name").is_err());
         assert!(valid_name("all").is_err());
+        assert!(valid_name("--help").is_err(), "a mistyped switch once started a testmap called --help");
         assert!(valid_name("TheIsland").is_err());
         assert!(valid_name("ragnarok").is_err());
     }

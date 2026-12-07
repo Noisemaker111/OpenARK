@@ -11,6 +11,7 @@
 //! what is loaded and how long the server and each client stood still for it.
 
 pub mod live_settings;
+pub mod marks;
 pub mod plan;
 pub mod sync;
 #[cfg(target_os = "linux")]
@@ -25,6 +26,8 @@ mod mount;
 mod players;
 #[cfg(target_os = "linux")]
 mod reflect;
+#[cfg(target_os = "linux")]
+mod rpc;
 #[cfg(target_os = "linux")]
 mod spawns;
 #[cfg(target_os = "linux")]
@@ -109,6 +112,16 @@ mod tick {
             return false;
         }
         eprintln!("livemods: command from {pc:#x}: {text}");
+        if text.starts_with("arkmods mark ") {
+            STATE.with(|s| {
+                if let Some(st) = s.borrow().as_ref() {
+                    if let Some(&p) = st.on.iter().find(|p| p.pc == pc) {
+                        crate::marks::client_command(p, &text, &st.sync.capable);
+                    }
+                }
+            });
+            return true;
+        }
         let Some(r) = sync::parse_reply(&text) else { return true };
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -154,6 +167,7 @@ mod tick {
         }
         check_reconnect(st);
         crate::analytics::tick(&st.dir, gm);
+        crate::marks::tick(&st.dir, &st.on, &st.sync.capable);
         crate::census::tick(&st.dir);
         crate::weapons::tick(&st.dir);
         crate::sampler::tick(&st.dir);

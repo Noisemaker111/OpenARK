@@ -16,26 +16,16 @@
 //! nothing on the server, sends the existing `ClientSetClipAmmo(clip, false)` RPC with the
 //! server's clip. Every outcome is counted in `<map>/weapon-sync.json`; each drop is a line
 //! in `weapon-sync.jsonl`.
+use crate::rpc::{self, Wrapped};
 use crate::{players, reflect};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 
-const STATIC_FIND_OBJECT: usize = 0x1d4b6f0;
 const STATIC_LOAD_CLASS: usize = 0x1d4e950;
 const SPAWN_ACTOR: usize = 0x26f4d40;
 const DESTROY_ACTOR: usize = 0x26f5310;
-const GENGINE: usize = 0x59958f8;
-const OBJ_CLASS: usize = 0x10;
-const OBJ_NAME: usize = 0x18;
-const STRUCT_SUPER: usize = 0x30;
-const STRUCT_CHILDREN: usize = 0x38;
-const FIELD_NEXT: usize = 0x28;
-/// `UFunction::Func`: a GCC pointer-to-member (address, this-adjust).
-const FUNCTION_FUNC: usize = 0xa8;
-/// The Linux server is not position independent; its code sits below this.
-const EXE_END: usize = 0x0600_0000;
 
 /// `bPendingReload` is bit 6 of the bitfield byte that starts with the reflected
 /// `bDontActuallyConsumeItemAmmo` (bit 0).
@@ -157,14 +147,13 @@ fn snap(weapon: usize, l: Layout) -> Snap {
 }
 
 fn wrapped(kind: Kind, orig: &AtomicUsize, this: usize, stack: usize, result: usize) {
-    let f: extern "C" fn(usize, usize, usize) = unsafe { std::mem::transmute(orig.load(Ordering::Relaxed)) };
     let l = if this != 0 && reflect::get_bool(this, "bClientTriggersHandleFiring") == Some(true) { layout(this) } else { None };
     let Some(l) = l else {
-        f(this, stack, result);
+        rpc::call_orig(orig, this, stack, result);
         return;
     };
     let before = snap(this, l);
-    f(this, stack, result);
+    rpc::call_orig(orig, this, stack, result);
     let after = snap(this, l);
     let drop = dropped(kind, before, after);
     let mut corrected = None;
@@ -217,62 +206,6 @@ fn to_wide(s: &str) -> Vec<u32> {
     s.chars().map(|c| c as u32).chain([0]).collect()
 }
 
-fn root_uobject_class() -> usize {
-    let engine = unsafe { *(GENGINE as *const usize) };
-    if engine == 0 {
-        return 0;
-    }
-    let mut cur = unsafe { *((engine + OBJ_CLASS) as *const usize) };
-    for _ in 0..32 {
-        let up = unsafe { *((cur + STRUCT_SUPER) as *const usize) };
-        if up == 0 {
-            return cur;
-        }
-        cur = up;
-    }
-    cur
-}
-
-fn find_class(name: &str) -> usize {
-    let base = root_uobject_class();
-    if base == 0 {
-        return 0;
-    }
-    let find: extern "C" fn(usize, usize, *const u32, bool) -> usize = unsafe { std::mem::transmute(STATIC_FIND_OBJECT) };
-    let path = to_wide(&format!("/Script/ShooterGame.{name}"));
-    find(base, 0, path.as_ptr(), false)
-}
-
-fn find_function(class: usize, name: &str) -> usize {
-    let mut f = unsafe { *((class + STRUCT_CHILDREN) as *const usize) };
-    for _ in 0..4096 {
-        if f == 0 {
-            return 0;
-        }
-        if reflect::name(unsafe { *((f + OBJ_NAME) as *const i32) }).as_deref() == Some(name) && reflect::class_name(f) == "Function" {
-            return f;
-        }
-        f = unsafe { *((f + FIELD_NEXT) as *const usize) };
-    }
-    0
-}
-
-/// The native exec thunk a hook wraps. Each hot-reloaded copy of this library hooks again,
-/// so the first copy records the engine's own thunk in the process environment and later
-/// copies chain to it instead of to an older copy's wrapper.
-fn native_orig(hook: &Hook, current: usize) -> Option<usize> {
-    let key = format!("LIVEMODS_WEAPONSYNC_{}", hook.func);
-    if let Ok(v) = std::env::var(&key) {
-        return usize::from_str_radix(v.trim_start_matches("0x"), 16).ok();
-    }
-    if current == 0 || current >= EXE_END || current & 1 != 0 {
-        return None;
-    }
-    // SAFETY: game thread, before the first hook is written; nothing else sets this key.
-    unsafe { std::env::set_var(&key, format!("{current:#x}")) };
-    Some(current)
-}
-
 /// Ticks seen while not installed; a missing class is retried every 1024 ticks, 8 times.
 static INSTALL_TRIES: Mutex<(bool, u32)> = Mutex::new((false, 0));
 
@@ -299,26 +232,14 @@ fn install(dir: &Path) {
     }
     let mut hooked = Vec::new();
     for h in HOOKS {
-        let class = find_class(h.class);
-        if class == 0 {
-            eprintln!("livemods: weapon sync: class {} not found yet", h.class);
-            return;
+        match rpc::wrap(h.class, h.func, &format!("WEAPONSYNC_{}", h.func), h.wrapper, h.orig) {
+            Wrapped::NoClass => {
+                eprintln!("livemods: weapon sync: class {} not found yet", h.class);
+                return;
+            }
+            Wrapped::Failed(why) => eprintln!("livemods: weapon sync: {why}; not hooking"),
+            Wrapped::Ok(_) => hooked.push(format!("{}({:?})", h.func, h.kind)),
         }
-        let func = find_function(class, h.func);
-        if func == 0 {
-            eprintln!("livemods: weapon sync: {}::{} not found; not hooking", h.class, h.func);
-            continue;
-        }
-        let slot = (func + FUNCTION_FUNC) as *mut usize;
-        let adj = unsafe { *((func + FUNCTION_FUNC + 8) as *const usize) };
-        let current = unsafe { *slot };
-        let Some(orig) = native_orig(h, current).filter(|_| adj == 0) else {
-            eprintln!("livemods: weapon sync: {}::{} exec {current:#x}/{adj:#x} unexpected; not hooking", h.class, h.func);
-            continue;
-        };
-        h.orig.store(orig, Ordering::Relaxed);
-        unsafe { *slot = h.wrapper as usize };
-        hooked.push(format!("{}({:?})", h.func, h.kind));
     }
     eprintln!("livemods: weapon sync on: {}", hooked.join(", "));
     *done = true;
@@ -366,7 +287,7 @@ fn self_test(dir: &Path) {
     };
     step(format!("before: {}", counts_line()));
     let world = reflect::game_world();
-    let base = root_uobject_class();
+    let base = rpc::root_uobject_class();
     let load: extern "C" fn(usize, usize, *const u32, *const u32, u32, usize) -> usize = unsafe { std::mem::transmute(STATIC_LOAD_CLASS) };
     let path = to_wide("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapCrossbow.WeapCrossbow_C");
     step(format!("loading class (world {world:#x})"));
