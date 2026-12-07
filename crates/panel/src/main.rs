@@ -1501,6 +1501,104 @@ WHAT IT DOES:\r\n\
         .into_response()
 }
 
+async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let c = app.cfg();
+    // VPS memory, load, and disk summary (best-effort on Linux)
+    let loadavg = std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .map(|s| s.split_whitespace().take(3).collect::<Vec<_>>().join(" "))
+        .unwrap_or_default();
+    let mut mem_total_mb = 0u64;
+    let mut mem_avail_mb = 0u64;
+    let mut swap_used_mb = 0u64;
+    if let Ok(mi) = std::fs::read_to_string("/proc/meminfo") {
+        let mut swap_total = 0u64;
+        let mut swap_free = 0u64;
+        for line in mi.lines() {
+            let kb = |l: &str| l.split_whitespace().nth(1).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            if line.starts_with("MemTotal:") {
+                mem_total_mb = kb(line) / 1024;
+            } else if line.starts_with("MemAvailable:") {
+                mem_avail_mb = kb(line) / 1024;
+            } else if line.starts_with("SwapTotal:") {
+                swap_total = kb(line) / 1024;
+            } else if line.starts_with("SwapFree:") {
+                swap_free = kb(line) / 1024;
+            }
+        }
+        swap_used_mb = swap_total.saturating_sub(swap_free);
+    }
+    let disk_free_gb = tokio::process::Command::new("df")
+        .args(["-BG", "--output=avail", "/"])
+        .output()
+        .await
+        .ok()
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .nth(1)
+                .and_then(|l| l.trim().trim_end_matches('G').parse::<u64>().ok())
+        });
+
+    let running = server::running(&c).await;
+    let mut handles = Vec::new();
+    for info in c.cluster_maps() {
+        let c2 = c.clone();
+        let is_up = running.iter().any(|m| m == &info.map);
+        handles.push(tokio::spawn(async move {
+            let unit = c2.unit(&info.map);
+            let rcon_ms = if is_up {
+                let t0 = Instant::now();
+                match server::rcon(&c2, &info.map, "ListPlayers").await {
+                    Ok(_) => Some(t0.elapsed().as_millis() as u64),
+                    Err(_) => None,
+                }
+            } else {
+                None
+            };
+            let jlog = tokio::process::Command::new("journalctl")
+                .args(["-u", &unit, "-n", "25", "--no-pager", "-o", "short-iso"])
+                .output()
+                .await
+                .ok()
+                .map(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .lines()
+                        .map(String::from)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            json!({
+                "map": info.map,
+                "title": info.title,
+                "running": is_up,
+                "rcon_ms": rcon_ms,
+                "journal": jlog,
+            })
+        }));
+    }
+    let mut maps = Vec::new();
+    for h in handles {
+        if let Ok(v) = h.await {
+            maps.push(v);
+        }
+    }
+    Json(json!({
+        "host": {
+            "loadavg": loadavg,
+            "mem_total_mb": mem_total_mb,
+            "mem_used_mb": mem_total_mb.saturating_sub(mem_avail_mb),
+            "swap_used_mb": swap_used_mb,
+            "disk_free_gb": disk_free_gb,
+        },
+        "maps": maps,
+    }))
+    .into_response()
+}
+
 async fn page() -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../static/dist/index.html"))).into_response()
 }
@@ -2222,6 +2320,7 @@ async fn main() {
                 .route("/api/backups", get(backups))
                 .route("/api/backups/{name}/{what}", post(backup_action))
                 .route("/api/logs", get(logs))
+                .route("/api/diagnostics", get(diagnostics))
                 .route("/api/passwords", post(passwords))
                 .route("/api/hub/overview", get(hub_overview))
                 .route("/api/hub/eggs", get(hub_eggs))

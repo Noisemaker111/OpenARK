@@ -2856,10 +2856,9 @@ pub fn install() {
         }
     }
 
-    let extra_specs: [(&str, &str, &[u8], usize, &AtomicUsize); 6] = [
+    let extra_specs: [(&str, &str, &[u8], usize, &AtomicUsize); 5] = [
         ("Tick_SearchForPOIs movement gate", SYM_TICK_SEARCH_POIS, PROLOGUE_TICK_SEARCH_POIS, tick_search_for_pois as *const () as usize, &TICK_POI_ORIG),
         ("PaintingStreaming idle/movement gate", SYM_PAINTING_TICK, PROLOGUE_PAINTING_TICK, painting_streaming_tick as *const () as usize, &PAINTING_TICK_ORIG),
-        ("PopulateWidgetGeometryCache gate", SYM_POPULATE_WIDGET_GEOM, PROLOGUE_POPULATE_WIDGET_GEOM, populate_widget_geom as *const () as usize, &POPULATE_GEOM_ORIG),
         ("TagFriendlyStructures movement/2s gate", SYM_TAG_FRIENDLY_STRUCTS, PROLOGUE_TAG_FRIENDLY_STRUCTS, tag_friendly_structures as *const () as usize, &TAG_FRIENDLY_ORIG),
         ("IsPointInVacuumBase spatial/100ms cache", SYM_IS_POINT_IN_VACUUM, PROLOGUE_IS_POINT_IN_VACUUM, is_point_in_vacuum_base as *const () as usize, &VACUUM_BASE_ORIG),
         ("VoiceEngineSteam::Tick 50Hz idle gate", SYM_VOICE_STEAM_TICK, PROLOGUE_VOICE_STEAM_TICK, voice_steam_tick as *const () as usize, &VOICE_STEAM_TICK_ORIG),
@@ -2876,17 +2875,30 @@ pub fn install() {
         }
     }
 
-    if let (Some(gwg_addr), Some(gcw_addr), Some(sp_dtor)) = (
-        at(SYM_GET_WIDGET_GEOM),
-        at(SYM_GET_CACHED_WIDGET),
-        at(SYM_SHARED_PTR_SWIDGET_DTOR),
-    ) {
-        GET_CACHED_WIDGET_ADDR.store(gcw_addr, Ordering::Relaxed);
-        SHARED_SWIDGET_DTOR_ADDR.store(sp_dtor, Ordering::Relaxed);
-        if let Ok(tramp) = unsafe { install_detour(gwg_addr, PROLOGUE_GET_WIDGET_GEOM, get_widget_geom_lazy as *const () as usize) } {
-            GET_WIDGET_GEOM_ORIG.store(tramp, Ordering::Release);
-            crate::log("cpufix: UPrimalUI::GetWidgetGeometry lazy on-demand rebuild installed");
+    // Slate/PrimalUI experimental hooks caused sluggish menu clicks & Esc on live GUI runs;
+    // keep them opt-in via `-arkslatefix` until visually verified across all menus.
+    let enable_slate_fix = crate::has_switch("-arkslatefix");
+    if enable_slate_fix {
+        if let Some(addr) = at(SYM_POPULATE_WIDGET_GEOM) {
+            if let Ok(tramp) = unsafe { install_detour(addr, PROLOGUE_POPULATE_WIDGET_GEOM, populate_widget_geom as *const () as usize) } {
+                POPULATE_GEOM_ORIG.store(tramp, Ordering::Release);
+                crate::log("cpufix: PopulateWidgetGeometryCache gate installed (-arkslatefix)");
+            }
         }
+        if let (Some(gwg_addr), Some(gcw_addr), Some(sp_dtor)) = (
+            at(SYM_GET_WIDGET_GEOM),
+            at(SYM_GET_CACHED_WIDGET),
+            at(SYM_SHARED_PTR_SWIDGET_DTOR),
+        ) {
+            GET_CACHED_WIDGET_ADDR.store(gcw_addr, Ordering::Relaxed);
+            SHARED_SWIDGET_DTOR_ADDR.store(sp_dtor, Ordering::Relaxed);
+            if let Ok(tramp) = unsafe { install_detour(gwg_addr, PROLOGUE_GET_WIDGET_GEOM, get_widget_geom_lazy as *const () as usize) } {
+                GET_WIDGET_GEOM_ORIG.store(tramp, Ordering::Release);
+                crate::log("cpufix: UPrimalUI::GetWidgetGeometry lazy on-demand rebuild installed (-arkslatefix)");
+            }
+        }
+    } else {
+        crate::log("cpufix: Slate/UI menu hooks disabled by default for crisp menu input (pass -arkslatefix to opt in)");
     }
 
     if let (Some(shf_addr), Some(hfa_addr), Some(vid_addr)) = (
@@ -2911,17 +2923,19 @@ pub fn install() {
         }
     }
 
-    if let (Some(twr_addr), Some(empty_tick), Some(evis_all), Some(sp_dtor)) = (
-        at(SYM_TICK_WIDGETS_REC),
-        at(SYM_SWIDGET_TICK),
-        at(SYM_EVISIBILITY_ALL),
-        at(SYM_SHARED_PTR_SWIDGET_DTOR),
-    ) {
-        SWIDGET_EMPTY_TICK_ADDR.store(empty_tick, Ordering::Relaxed);
-        EVISIBILITY_ALL_ADDR.store(evis_all, Ordering::Relaxed);
-        SHARED_SWIDGET_DTOR_ADDR.store(sp_dtor, Ordering::Relaxed);
-        if unsafe { install_detour(twr_addr, PROLOGUE_TICK_WIDGETS_REC, tick_widgets_recursively_fast as *const () as usize) }.is_ok() {
-            crate::log("cpufix: SWidget::TickWidgetsRecursively subtree-pruned zero-alloc rewrite installed");
+    if enable_slate_fix {
+        if let (Some(twr_addr), Some(empty_tick), Some(evis_all), Some(sp_dtor)) = (
+            at(SYM_TICK_WIDGETS_REC),
+            at(SYM_SWIDGET_TICK),
+            at(SYM_EVISIBILITY_ALL),
+            at(SYM_SHARED_PTR_SWIDGET_DTOR),
+        ) {
+            SWIDGET_EMPTY_TICK_ADDR.store(empty_tick, Ordering::Relaxed);
+            EVISIBILITY_ALL_ADDR.store(evis_all, Ordering::Relaxed);
+            SHARED_SWIDGET_DTOR_ADDR.store(sp_dtor, Ordering::Relaxed);
+            if unsafe { install_detour(twr_addr, PROLOGUE_TICK_WIDGETS_REC, tick_widgets_recursively_fast as *const () as usize) }.is_ok() {
+                crate::log("cpufix: SWidget::TickWidgetsRecursively subtree-pruned zero-alloc rewrite installed (-arkslatefix)");
+            }
         }
     }
 
@@ -2994,7 +3008,8 @@ pub fn install() {
     // result on fixed/fullscreen windows because `DrawPrepass` runs `SlatePrepass` again
     // immediately after `TickWidgetsRecursively`. Reordering those two adjacent statements
     // in place (exact 20B -> 20B) matches Epic's later UE4 fix with zero trampoline overhead.
-    if let (Some(twac), Some(prepass)) = (at(SYM_TICK_WINDOW_AND_CHILDREN), at(SYM_SLATE_PREPASS)) {
+    if enable_slate_fix {
+        if let (Some(twac), Some(prepass)) = (at(SYM_TICK_WINDOW_AND_CHILDREN), at(SYM_SLATE_PREPASS)) {
         const TAIL: [u8; 12] = [0x48, 0x8b, 0x0e, 0x83, 0xb9, 0xf0, 0x02, 0x00, 0x00, 0x01, 0x75, 0x13];
         let code = unsafe { std::slice::from_raw_parts(twac as *const u8, 0x200) };
         if let Some(off) = (0..code.len().saturating_sub(20)).find(|&i| {
@@ -3023,8 +3038,9 @@ pub fn install() {
                 }
                 crate::log("cpufix: TickWindowAndChildren SlatePrepass gated on SizingRule==Autosized");
             }
-        } else {
-            crate::log("cpufix: TickWindowAndChildren SlatePrepass pattern not found; skipped");
+            } else {
+                crate::log("cpufix: TickWindowAndChildren SlatePrepass pattern not found; skipped");
+            }
         }
     }
 

@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
-import { Trash2, DownloadCloud } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Trash2, DownloadCloud, RefreshCw } from "lucide-react";
 import type { LogsResp, SettingsResp, StatusResp } from "../lib/types";
-import { post, putSettings } from "../lib/api";
+import { api, post, putSettings } from "../lib/api";
 import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
 import { Button, Card, CardHeader, Empty, Input, Select, Switch } from "../components/ui";
@@ -60,6 +60,25 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings }: 
   const [lowTick, setLowTick] = useState(cfg.game.low_tick_when_empty);
   const [friendsConsole, setFriendsConsole] = useState(cfg.friends_can_use_console);
   const [confirmUpdate, setConfirmUpdate] = useState(false);
+  const [diag, setDiag] = useState<{
+    host: { loadavg: string; mem_total_mb: number; mem_used_mb: number; swap_used_mb: number; disk_free_gb: number | null };
+    maps: Array<{ map: string; title: string; running: boolean; rcon_ms: number | null; journal: string[] }>;
+  } | null>(null);
+  const [diagMap, setDiagMap] = useState("TheIsland");
+
+  const loadDiag = useCallback(async () => {
+    try {
+      const r = await api<{
+        host: { loadavg: string; mem_total_mb: number; mem_used_mb: number; swap_used_mb: number; disk_free_gb: number | null };
+        maps: Array<{ map: string; title: string; running: boolean; rcon_ms: number | null; journal: string[] }>;
+      }>("/api/diagnostics");
+      setDiag(r);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    void loadDiag();
+  }, [loadDiag]);
 
   const busyAll = status.jobs.some((j) => j.running);
 
@@ -266,6 +285,45 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings }: 
             ))
           )}
         </div>
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Live server diagnostics"
+          description={
+            diag
+              ? `Load ${diag.host.loadavg || "-"} · RAM ${(diag.host.mem_used_mb / 1024).toFixed(1)}/${(diag.host.mem_total_mb / 1024).toFixed(0)} GB · Swap ${(diag.host.swap_used_mb / 1024).toFixed(1)} GB${diag.host.disk_free_gb != null ? ` · Disk ${diag.host.disk_free_gb} GB free` : ""}`
+              : "Live systemd journal, arkfix patch telemetry, and RCON latency."
+          }
+          actions={
+            <Button size="sm" variant="secondary" onClick={() => void loadDiag()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+          }
+        />
+        {!diag ? (
+          <Empty>Loading server diagnostics…</Empty>
+        ) : (
+          <div className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {diag.maps.map((m) => (
+                <Button
+                  key={m.map}
+                  size="sm"
+                  variant={diagMap === m.map ? "primary" : "secondary"}
+                  onClick={() => setDiagMap(m.map)}
+                >
+                  {m.title}
+                  {m.rcon_ms != null ? ` · ${m.rcon_ms}ms` : m.running ? " · starting" : " · off"}
+                </Button>
+              ))}
+            </div>
+            <pre className="max-h-72 overflow-auto rounded-md border border-line bg-bg p-3 font-mono text-[11px] leading-relaxed text-fg-2 whitespace-pre-wrap break-words">
+              {(diag.maps.find((m) => m.map === diagMap)?.journal || []).join("\n") || "No recent service log lines."}
+            </pre>
+          </div>
+        )}
       </Card>
     </div>
   );
