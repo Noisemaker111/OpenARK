@@ -6,6 +6,9 @@
 //! actor class, component/tick kind, unique instances, CPU cycles, distance to nearest
 //! viewer, and whether the tick moved, rotated, changed velocity, or set `bPendingNetUpdate`.
 //! Writes `<state_dir>/tick-census.json` and `<state_dir>/tick-census.txt` when done.
+//! `<frames> wake` first keeps every actor within 240 m of a viewer out of stasis (the load
+//! 30 real players make); `<frames> wake hold` does only that, recording nothing, so an A/B
+//! (`tools/bench/trial-ab.sh`) measures that load without the census's own per-tick cost.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -114,6 +117,7 @@ struct BucketStats {
 pub struct CensusState {
     active: bool,
     wake_mode: bool,
+    record: bool,
     wake_warmup: u32,
     wake_actors: Vec<usize>,
     target_frames: u32,
@@ -135,6 +139,7 @@ impl CensusState {
         Self {
             active: false,
             wake_mode: false,
+            record: true,
             wake_warmup: 0,
             wake_actors: Vec::new(),
             target_frames: 0,
@@ -173,8 +178,8 @@ impl CensusState {
                 self.start_instant = Instant::now();
                 self.start_tsc = rdtsc();
                 self.active = true;
-                CENSUS_ACTIVE.store(true, Ordering::Release);
-                eprintln!("arkfix: tick-census active after wake (awake={} actors)", self.wake_actors.len());
+                CENSUS_ACTIVE.store(self.record, Ordering::Release);
+                eprintln!("arkfix: tick-census active after wake (awake={} actors, record={})", self.wake_actors.len(), self.record);
             }
             return;
         }
@@ -184,7 +189,11 @@ impl CensusState {
             }
             self.frames_done += 1;
             if self.frames_done >= self.target_frames {
-                self.finish_and_write();
+                if self.record {
+                    self.finish_and_write();
+                } else {
+                    self.active = false;
+                }
                 self.wake_actors.clear();
             }
             return;
@@ -200,6 +209,7 @@ impl CensusState {
         let parts: Vec<&str> = body.split_whitespace().collect();
         let frames: u32 = parts.first().and_then(|s| s.parse().ok()).filter(|&n| n > 0 && n <= 12000).unwrap_or(120);
         let wake = parts.iter().any(|&p| p == "wake");
+        self.record = !(wake && parts.iter().any(|&p| p == "hold"));
         self.buckets.clear();
         self.total_tick_cycles = 0;
         self.total_ticks = 0;

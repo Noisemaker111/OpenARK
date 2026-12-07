@@ -7,7 +7,11 @@ change leaves the game's own clocks running at the same speed.
 import struct, subprocess, sys
 
 m = sys.argv[1]
-pid = int(subprocess.check_output(["systemctl", "show", "-p", "MainPID", "--value", f"ark-map@{m}"]).strip())
+# A testmap's bench name is test-<name> (lib.sh's map_pid finds it the same way).
+if m.startswith("test-"):
+    pid = int(subprocess.check_output(["pgrep", "-f", f"^./ShooterGameServer .*-log=TestMap_{m[5:]}\\.log"]).split()[0])
+else:
+    pid = int(subprocess.check_output(["systemctl", "show", "-p", "MainPID", "--value", f"ark-map@{m}"]).strip())
 world = int(open(f"/srv/ark/bench/{m}.world").read().strip(), 16)
 mem = open(f"/proc/{pid}/mem", "rb")
 
