@@ -154,9 +154,22 @@ fn pid_alive(path: &Path) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
+async fn announce_handover(c: &Config, map: &str, msg: &str) {
+    let online = rcon_with_timeout(c, map, "ListPlayers", Duration::from_secs(5))
+        .await
+        .map(|s| !s.contains("No Players Connected") && s.lines().any(|l| l.contains(". ")))
+        .unwrap_or(false);
+    if !online {
+        return;
+    }
+    let _ = rcon_with_timeout(c, map, &format!("Broadcast {msg}"), Duration::from_secs(5)).await;
+    job_log(format!("{map}: announced update to online players (5 s countdown before SaveWorld)"));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+}
+
 /// Switches a running map to a freshly prepared server process in the background,
-/// keeping players playing during warm-up and handing over cleanly after `SaveWorld`.
-/// Falls back to a normal supervised start when the map isn't running or predates supervision.
+/// keeping players playing during warm-up and handing over cleanly after a 5 s in-game
+/// warning and `SaveWorld` (zero data lost). Empty maps skip the warning and switch in <1 s.
 pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     if !is_active(&c.unit(map)).await {
         return start(c, map).await;
@@ -174,6 +187,7 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     let sup_pid = c.ark_dir.join("maps").join(map).join("supervisor.pid");
     if !pid_alive(&sup_pid) {
         job_log(format!("{map}: upgrading from legacy start to supervised mode (one-time restart)"));
+        announce_handover(c, map, "Server update in 5 seconds - saving world (no data lost), back up shortly.").await;
         stop(c, map).await?;
         crate::server::backup(c, &format!("restart-{map}")).await?;
         return start(c, map).await;
@@ -237,6 +251,10 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
             return Box::pin(handover_map(c, map)).await;
         }
     }
+
+    // If players are online, announce a 5-second countdown before SaveWorld so nobody is
+    // surprised and zero data is lost. Empty maps skip straight to the <1 s switch-over.
+    announce_handover(c, map, "Server update in 5 seconds - saving world (no data lost), reconnecting automatically.").await;
 
     // Save the world while players are still connected.
     match rcon(c, map, "SaveWorld").await {

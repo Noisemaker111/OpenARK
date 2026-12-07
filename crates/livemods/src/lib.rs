@@ -44,12 +44,17 @@ mod tick {
         static GAME_MODE: Cell<usize> = const { Cell::new(0) };
     }
 
+    /// Safe 1-arg stub kept so maps still running an older `libarkfix.so` (pre-v2) never
+    /// segfault if a newer `liblivemods.so` is deployed while they run.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn livemods_tick(_dir: *const c_char) {}
+
     /// Called every game-mode tick with the map's folder and the game mode.
     ///
     /// # Safety
     /// `dir` is a NUL-terminated path; the caller is the game thread.
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn livemods_tick(dir: *const c_char, game_mode: usize) {
+    pub unsafe extern "C" fn livemods_tick_v2(dir: *const c_char, game_mode: usize) {
         GAME_MODE.set(game_mode);
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -74,7 +79,7 @@ mod tick {
     /// # Safety
     /// `text` is the RPC's `FString`; the caller is the game thread.
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn livemods_command(pc: usize, text: *const u8) -> bool {
+    pub unsafe extern "C" fn livemods_command_v2(pc: usize, text: *const u8) -> bool {
         let text = players::fstring(text);
         if !text.starts_with("arkmods ") {
             return false;

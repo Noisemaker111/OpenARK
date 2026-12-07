@@ -3095,7 +3095,7 @@ fn maybe_mount_live_mods(gm: usize) {
                     if h.is_null() {
                         return None;
                     }
-                    let (t, c) = (libc::dlsym(h, c"livemods_tick".as_ptr()), libc::dlsym(h, c"livemods_command".as_ptr()));
+                    let (t, c) = (libc::dlsym(h, c"livemods_tick_v2".as_ptr()), libc::dlsym(h, c"livemods_command_v2".as_ptr()));
                     (!t.is_null() && !c.is_null()).then(|| LiveModsFns { tick: std::mem::transmute(t), command: std::mem::transmute(c) })
                 });
                 let _ = std::fs::remove_file(&copy);
