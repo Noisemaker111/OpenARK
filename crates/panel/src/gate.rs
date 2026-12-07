@@ -1625,7 +1625,7 @@ impl PromoteTarget {
 pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
     if args.len() < 2 {
         return Err(
-            "usage:\n  ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--by <who>]\n  ark promote <livemods|arkfix|mod|spawns> <artifact> --testmap <prod-gate testmap> [--soak <secs>]   (proof on a stand-in live map)"
+            "usage:\n  ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--empty-only] [--by <who>]\n  ark promote <livemods|arkfix|mod|spawns> <artifact> --testmap <prod-gate testmap> [--soak <secs>]   (proof on a stand-in live map)"
                 .into(),
         );
     }
@@ -1639,6 +1639,8 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
     let mut testmap_name: Option<String> = None;
     let mut soak_secs: u64 = 10;
     let mut by = default_actor();
+    // Touch only maps nobody is on, checked again right before each map; the rest wait.
+    let mut empty_only = false;
 
     let mut i = 2;
     while i < args.len() {
@@ -1658,6 +1660,10 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             "--soak" if i + 1 < args.len() => {
                 soak_secs = args[i + 1].parse().map_err(|_| "invalid --soak seconds")?;
                 i += 2;
+            }
+            "--empty-only" => {
+                empty_only = true;
+                i += 1;
             }
             "--by" if i + 1 < args.len() => {
                 by = args[i + 1].to_string();
@@ -1754,12 +1760,21 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
 
     let started = now_unix();
     let library = matches!(kind, "livemods" | "arkfix");
-    for (idx, (t, has_players)) in ordered.iter().enumerate() {
-        let is_canary = idx == 0 && !has_players;
+    let mut skipped: Vec<String> = Vec::new();
+    let mut applied = 0usize;
+    for (t, has_players) in ordered.iter() {
         // A rollback anywhere in the rollout (by the supervisor or by hand) stops it here.
         if let Some((m, why)) = targets.iter().find_map(|x| rolled_back_since(&x.map_dir, started).map(|w| (x.label.clone(), w))) {
             return Err(format!("PROMOTE HALTED before {}: {m} rolled back during this rollout ({why})", t.label));
         }
+        if empty_only && t.players(c).map_or(true, |n| n > 0) {
+            println!("[promote] {}: skipped, players on (--empty-only); promote it again once empty", t.label);
+            skipped.push(t.label.clone());
+            continue;
+        }
+        // The first map changed is the canary, so a skipped map never leaves the rollout without one.
+        let is_canary = applied == 0 && !has_players;
+        applied += 1;
         if t.tm.is_none() {
             seed_map_libraries(c, &t.key)?;
         }
@@ -1903,6 +1918,10 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
     }
 
     // A cluster-wide library promote also becomes the default for maps started later.
+    if !skipped.is_empty() {
+        println!("[promote] complete on {applied} map(s); waiting for players to leave: {}", skipped.join(", "));
+        return Ok(());
+    }
     if testmap_name.is_none() && (maps_spec.is_none() || maps_spec.as_deref() == Some("all")) {
         if kind == "livemods" {
             let _ = atomic_copy(Path::new(artifact), &c.ark_dir.join("bin/liblivemods.so"));
