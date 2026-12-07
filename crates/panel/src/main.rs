@@ -1084,6 +1084,7 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
                     mod_id: first_mod_id.clone(),
                     by: s.name.clone(),
                     prev_good_dir: gate::good_dir(&c.gate_dir(), m).display().to_string(),
+                    hot_swapped: false,
                 },
             );
             let _ = modinstall::write_live_mods(&c, m, &c.mods.clone());

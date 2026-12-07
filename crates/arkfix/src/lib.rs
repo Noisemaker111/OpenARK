@@ -5,6 +5,7 @@
 //! and kept only when tools/bench/bench.sh measures the gain. A fix whose function's
 //! first bytes don't match (another server build) is skipped and logged.
 
+mod crashlog;
 mod gate;
 mod handover;
 use arkhook as hook;
@@ -3623,6 +3624,7 @@ extern "C" fn install() {
         arkfix_mask.store(m, Ordering::Relaxed);
         eprintln!("arkfix: ARKFIX_MASK={m:x}");
     }
+    crashlog::install();
     handover::init();
     hotswap::init_host_and_activate();
 }
