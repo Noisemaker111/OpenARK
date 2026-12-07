@@ -2667,6 +2667,12 @@ async fn main() {
         }
         _ => {
             // Everything else is the command line; it talks to the running panel.
+            // `ark restart X | tail -2` closes stdout early: exit quietly like other Unix
+            // tools instead of panicking in println! (Rust ignores SIGPIPE by default).
+            #[cfg(unix)]
+            unsafe {
+                libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+            }
             let args = a.clone();
             let r = tokio::task::spawn_blocking(move || cli::run(&args, &path)).await.unwrap();
             if let Err(e) = r {
