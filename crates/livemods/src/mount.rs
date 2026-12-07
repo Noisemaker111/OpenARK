@@ -113,6 +113,16 @@ pub fn mount(wanted: &[u64]) -> Result<Mounted, String> {
     let mut mods: TArray<u8> = TArray { data: std::ptr::null_mut(), num: 0, max: 0 };
     let convert: extern "C" fn(usize, *const TArray<u64>, *mut TArray<u8>) =
         unsafe { std::mem::transmute(*((*(sub.obj as *const usize)) as *const usize).byte_add(SLOT_CONVERT_IDS)) };
+    // Always rescan installed `.mod` files on testmaps (or when a new mod isn't cached yet)
+    // so an edited local dev mod's updated metadata is picked up immediately.
+    let on_testmap = std::env::var("ARKFIX_TESTMAP").ok().is_some_and(|v| !v.trim().is_empty());
+    if on_testmap && convert as usize == STEAM_CONVERT_IDS {
+        let workshop = unsafe { *((sub.obj + SUBSYSTEM_WORKSHOP) as *const usize) };
+        if workshop != 0 {
+            let rescan: extern "C" fn(usize) = unsafe { std::mem::transmute(LOAD_INSTALLED_MODS) };
+            rescan(workshop);
+        }
+    }
     convert(sub.obj, &ids, &mut mods);
     if mods.num as usize != wanted.len() {
         if convert as usize == STEAM_CONVERT_IDS {

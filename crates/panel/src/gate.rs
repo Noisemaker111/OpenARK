@@ -858,13 +858,76 @@ fn testmap_pid_sync(unit: &str) -> Option<u32> {
 // CLI: ark stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> ...
 // ---------------------------------------------------------------------------
 
+fn read_json_file(path: &Path) -> Option<Value> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<Value>(&raw).ok()
+}
+
+/// Sends a one-shot game-thread ping (`arkfix-ping.req`) to a running server with our
+/// hot-swap `libarkfix.so` and waits for `arkfix-ping.res` (answered on the next tick).
+fn ping_arkfix(state_dir: &Path, timeout: Duration) -> Option<Value> {
+    let req = state_dir.join("arkfix-ping.req");
+    let res = state_dir.join("arkfix-ping.res");
+    let prev = std::fs::read_to_string(&res).ok();
+    let _ = std::fs::write(&req, format!("{}\n", now_unix()));
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if !req.exists() {
+            if let Ok(cur) = std::fs::read_to_string(&res) {
+                if prev.as_deref() != Some(cur.as_str()) {
+                    if let Ok(v) = serde_json::from_str::<Value>(&cur) {
+                        return Some(v);
+                    }
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    None
+}
+
+/// Pings a warm client running `Step::Serve` (`ark-bench-req.txt` -> `ark-bench-res.json`)
+/// to prove its game thread ticked AFTER the server change and is still `connected` + `in_body`.
+fn ping_warm_client(win64_dir: &Path, timeout: Duration) -> Result<Value, String> {
+    let id = format!("stage-{}-{}", std::process::id(), now_unix());
+    let req = win64_dir.join("ark-bench-req.txt");
+    let req_tmp = win64_dir.join("ark-bench-req.txt.tmp");
+    let res = win64_dir.join("ark-bench-res.json");
+    std::fs::write(&req_tmp, format!("#id={id}\n")).map_err(|e| format!("write warm client ping: {e}"))?;
+    std::fs::rename(&req_tmp, &req).map_err(|e| format!("rename warm client ping: {e}"))?;
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if let Some(v) = read_json_file(&res) {
+            if v["id"].as_str() == Some(id.as_str()) {
+                return Ok(v);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Err(format!("warm client in {} did not answer ping within {} s", win64_dir.display(), timeout.as_secs()))
+}
+
+fn discover_warm_client_dir(ark_dir: &Path, tm_name: &str) -> Option<PathBuf> {
+    let meta = ark_dir.join("winclient/warm").join(format!("{tm_name}.json"));
+    let v = read_json_file(&meta)?;
+    let dir = PathBuf::from(v["win64"].as_str()?);
+    let st = read_json_file(&dir.join("ark-bench-status.json"))?;
+    let unix_s = st["unix_s"].as_u64().unwrap_or(0);
+    if st["serving"].as_bool() == Some(true) && now_unix().saturating_sub(unix_s) <= 20 {
+        Some(dir)
+    } else {
+        None
+    }
+}
+
 pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
     if args.len() < 2 {
         return Err(
-            "usage:\n  ark stage livemods <path.so> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--by <who>]\n  ark stage arkfix <path.so> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--by <who>]\n  ark stage mod <workshop-id> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--by <who>]\n  ark stage spawns <mode-spec> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--by <who>]"
+            "usage:\n  ark stage livemods <path.so> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]\n  ark stage arkfix <path.so> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]\n  ark stage mod <workshop-id> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]\n  ark stage spawns <mode-spec> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]"
                 .into(),
         );
     }
+    let t_stage_start = Instant::now();
     let kind = args[0];
     let artifact = args[1];
     if !matches!(kind, "livemods" | "arkfix" | "mod" | "spawns") {
@@ -873,7 +936,9 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
     let mut map_arg: Option<String> = None;
     let mut testmap_name: Option<String> = None;
     let mut wait_client = false;
-    let mut soak_secs: u64 = 6;
+    let mut soak_secs: u64 = 2;
+    let mut soak_explicit = false;
+    let mut client_dir: Option<PathBuf> = None;
     let mut by = default_actor();
 
     let mut i = 2;
@@ -893,6 +958,11 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
             }
             "--soak" if i + 1 < args.len() => {
                 soak_secs = args[i + 1].parse().map_err(|_| "invalid --soak seconds")?;
+                soak_explicit = true;
+                i += 2;
+            }
+            "--client-dir" if i + 1 < args.len() => {
+                client_dir = Some(PathBuf::from(args[i + 1]));
                 i += 2;
             }
             "--by" if i + 1 < args.len() => {
@@ -991,26 +1061,99 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
 
     let log_offset = std::fs::metadata(&target.log_path).map(|m| m.len()).unwrap_or(0);
     let pid_before = testmap_pid_sync(&tm.unit);
+    let arkfix_receipt_before = read_json_file(&tm.state_dir.join("arkfix-loaded.json"));
+    let supports_hotswap = arkfix_receipt_before.as_ref().is_some_and(|v| {
+        v["hot_swap"].as_bool() == Some(true)
+            && pid_before.is_none_or(|p| v["pid"].as_u64() == Some(p as u64))
+    });
+    let mut arkfix_restarted = false;
+    let mut load_ms: u64 = 0;
+    let soak_ms: u64;
+
+    // Helper: soak for `secs` while watching for crashes and fatal log errors every 50 ms.
+    let soak_and_watch = |secs: u64, what: &str| -> Result<u64, String> {
+        let t0 = Instant::now();
+        let deadline = t0 + Duration::from_secs(secs);
+        while Instant::now() < deadline {
+            if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                let why = read_tail_crash_reason(&target.log_path);
+                let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging {what}: {why}"), 0);
+                return Err(format!("STAGING CRASH: testmap '{tm_name}' died after {what} (hash {} BLOCKED): {why}", short_hash(&hash)));
+            }
+            let delta = read_log_from(&target.log_path, log_offset);
+            let fatals = find_fatal_log_lines(&delta);
+            if !fatals.is_empty() {
+                let why = fatals.into_iter().take(3).collect::<Vec<_>>().join(" | ");
+                let _ = block_artifact(&gdir, kind, &hash, &map, &format!("staging fatal error {what}: {why}"), 0);
+                return Err(format!("STAGING FAILED: fatal log error after {what} (hash {} BLOCKED): {why}", short_hash(&hash)));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Ok(t0.elapsed().as_millis() as u64)
+    };
 
     // Apply the artifact to the staging testmap and verify it does not crash or error.
     let apply_res: Result<String, String> = match kind {
         "livemods" => {
-            let prev_receipt = std::fs::read_to_string(tm.state_dir.join("live-mods.json")).ok();
+            let t_load0 = Instant::now();
+            let lm_receipt_path = tm.state_dir.join("livemods-loaded.json");
+            let prev_gen = read_json_file(&lm_receipt_path).and_then(|v| v["gen"].as_u64()).unwrap_or(0);
+            let already_loaded = read_json_file(&lm_receipt_path).is_some_and(|v| {
+                v["sha256"].as_str() == Some(hash.as_str())
+                    && v["ok"].as_bool() == Some(true)
+                    && pid_before.is_none_or(|p| v["pid"].as_u64() == Some(p as u64))
+            });
             atomic_copy(Path::new(artifact), &tm.livemods_so)?;
-            println!("[stage] swapped {} into {} (hash {}); soaking {}s...", artifact, tm.livemods_so.display(), short_hash(&hash), soak_secs);
-            let deadline = Instant::now() + Duration::from_secs(soak_secs.max(3));
-            while Instant::now() < deadline {
-                if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
-                    let why = read_tail_crash_reason(&target.log_path);
-                    let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging: {why}"), 0);
-                    return Err(format!("STAGING CRASH: testmap '{tm_name}' died after loading livemods {} (blocked hash): {why}", short_hash(&hash)));
+            let mut loaded_ticks: Option<u64> = None;
+            if supports_hotswap {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while Instant::now() < deadline {
+                    if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                        let why = read_tail_crash_reason(&target.log_path);
+                        let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging livemods: {why}"), 0);
+                        return Err(format!("STAGING CRASH: testmap '{tm_name}' died loading livemods {} (blocked): {why}", short_hash(&hash)));
+                    }
+                    if let Some(v) = read_json_file(&lm_receipt_path) {
+                        let same_pid = pid_before.is_none_or(|p| v["pid"].as_u64() == Some(p as u64));
+                        let same_hash = v["sha256"].as_str() == Some(hash.as_str());
+                        let newer_gen = v["gen"].as_u64().unwrap_or(0) > prev_gen;
+                        if same_pid && same_hash && (newer_gen || already_loaded) {
+                            if v["ok"].as_bool() != Some(true) {
+                                let why = v["error"].as_str().unwrap_or("dlopen failed");
+                                return Err(format!("STAGING FAILED: livemods {} failed to load: {why}", short_hash(&hash)));
+                            }
+                            loaded_ticks = v["ticks"].as_u64();
+                            break;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
                 }
-                std::thread::sleep(Duration::from_millis(250));
+                if loaded_ticks.is_none() {
+                    return Err(format!("STAGING FAILED: server did not confirm loading livemods {} within 10 s", short_hash(&hash)));
+                }
             }
-            let _ = prev_receipt;
-            Ok(format!("livemods {} loaded & soaked {}s on {} with client connected", short_hash(&hash), soak_secs, tm.name))
+            load_ms = t_load0.elapsed().as_millis() as u64;
+            let wait_s = if supports_hotswap { soak_secs.max(1) } else if soak_explicit { soak_secs } else { 6 };
+            println!("[stage] livemods {} active in {} ms; verifying {}s of live ticks...", short_hash(&hash), load_ms, wait_s);
+            soak_ms = soak_and_watch(wait_s, "livemods load")?;
+            let tick_note = if let Some(t0) = loaded_ticks {
+                let ping = ping_arkfix(&tm.state_dir, Duration::from_secs(3))
+                    .ok_or_else(|| "STAGING FAILED: server game thread stopped answering ping after livemods load".to_string())?;
+                if ping["livemods_sha256"].as_str() != Some(hash.as_str()) {
+                    return Err(format!("STAGING FAILED: active livemods hash mismatch after soak"));
+                }
+                let t1 = ping["ticks"].as_u64().unwrap_or(0);
+                if t1 <= t0 {
+                    return Err(format!("STAGING FAILED: server tick counter did not advance after livemods load ({t0} -> {t1})"));
+                }
+                format!(", {} ticks verified", t1 - t0)
+            } else {
+                String::new()
+            };
+            Ok(format!("livemods {} loaded ({load_ms}ms) & soaked {wait_s}s{tick_note} on {} with client connected", short_hash(&hash), tm.name))
         }
         "mod" => {
+            let t_load0 = Instant::now();
             let live_mods_path = tm.state_dir.join("live-mods.txt");
             let mut list: Vec<String> = std::fs::read_to_string(&live_mods_path)
                 .unwrap_or_default()
@@ -1019,11 +1162,19 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
                 .filter(|s| !s.is_empty())
                 .map(String::from)
                 .collect();
-            if !list.iter().any(|x| x == artifact) {
+            let already_listed = list.iter().any(|x| x == artifact);
+            if !already_listed {
                 list.push(artifact.to_string());
             }
             atomic_write(&live_mods_path, &format!("{}\n", list.join("\n")))?;
-            println!("[stage] live-mounting mod {artifact} (hash {}) on staging testmap '{}'...", short_hash(&hash), tm.name);
+            let reload_id = if already_listed {
+                let rid = format!("r-{}-{}", std::process::id(), now_unix());
+                let _ = atomic_write(&tm.state_dir.join("live-mod-reload.req"), &format!("{rid}\n"));
+                Some(rid)
+            } else {
+                None
+            };
+            println!("[stage] live-{} mod {artifact} (hash {}) on staging testmap '{}'...", if already_listed { "reloading" } else { "mounting" }, short_hash(&hash), tm.name);
             let deadline = Instant::now() + Duration::from_secs(60);
             let mut mounted = false;
             while Instant::now() < deadline {
@@ -1039,27 +1190,53 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
                     let _ = block_artifact(&gdir, kind, &hash, &map, &format!("staging fatal error mounting mod {artifact}: {why}"), 0);
                     return Err(format!("STAGING FAILED: fatal log error mounting mod {artifact} (hash {} BLOCKED): {why}", short_hash(&hash)));
                 }
-                if let Ok(raw) = std::fs::read_to_string(tm.state_dir.join("live-mods.json")) {
-                    if let Ok(v) = serde_json::from_str::<Value>(&raw) {
-                        let phase = v["phase"].as_str().unwrap_or("");
-                        let has_mod = v["mods"].as_array().is_some_and(|a| a.iter().any(|x| x.as_str() == Some(artifact)));
-                        if has_mod && phase == "done" {
-                            mounted = true;
-                            break;
-                        }
-                        if matches!(phase, "failed" | "blocked" | "gate_refused") {
-                            let why = v["why"].as_str().unwrap_or("live mount failed");
-                            return Err(format!("STAGING FAILED: mod {artifact} live-mount phase={phase} ({why})"));
+                if let Some(ref rid) = reload_id {
+                    if let Some(rv) = read_json_file(&tm.state_dir.join("live-mod-reload.res")) {
+                        if rv["id"].as_str() == Some(rid.as_str()) {
+                            if rv["ok"].as_bool() == Some(true) {
+                                mounted = true;
+                                break;
+                            }
+                            let why = rv["error"].as_str().unwrap_or("live mod reload failed");
+                            return Err(format!("STAGING FAILED: mod {artifact} reload failed ({why})"));
                         }
                     }
+                } else if let Some(v) = read_json_file(&tm.state_dir.join("live-mods.json")) {
+                    let phase = v["phase"].as_str().unwrap_or("");
+                    let has_mod = v["mods"].as_array().is_some_and(|a| a.iter().any(|x| x.as_str() == Some(artifact)));
+                    if has_mod && phase == "done" {
+                        mounted = true;
+                        break;
+                    }
+                    if matches!(phase, "failed" | "blocked" | "gate_refused") {
+                        let why = v["why"].as_str().unwrap_or("live mount failed");
+                        return Err(format!("STAGING FAILED: mod {artifact} live-mount phase={phase} ({why})"));
+                    }
                 }
-                std::thread::sleep(Duration::from_millis(250));
+                std::thread::sleep(Duration::from_millis(25));
             }
             if !mounted {
                 return Err(format!("STAGING FAILED: timed out waiting for mod {artifact} to mount on '{tm_name}'"));
             }
-            std::thread::sleep(Duration::from_secs(soak_secs.min(10)));
-            Ok(format!("mod {artifact} ({}) live-mounted cleanly on {} with client connected", short_hash(&hash), tm.name))
+            load_ms = t_load0.elapsed().as_millis() as u64;
+            let pre_ticks = if supports_hotswap {
+                ping_arkfix(&tm.state_dir, Duration::from_secs(2)).and_then(|v| v["ticks"].as_u64())
+            } else {
+                None
+            };
+            soak_ms = soak_and_watch(soak_secs.min(10).max(1), &format!("mod {artifact}"))?;
+            let tick_note = if let Some(t0) = pre_ticks {
+                let ping = ping_arkfix(&tm.state_dir, Duration::from_secs(3))
+                    .ok_or_else(|| "STAGING FAILED: server stopped answering ping after mod mount".to_string())?;
+                let t1 = ping["ticks"].as_u64().unwrap_or(0);
+                if t1 <= t0 {
+                    return Err(format!("STAGING FAILED: server tick counter did not advance after mod mount ({t0} -> {t1})"));
+                }
+                format!(", {} ticks verified", t1 - t0)
+            } else {
+                String::new()
+            };
+            Ok(format!("mod {artifact} ({}) live-mounted ({load_ms}ms{tick_note}) cleanly on {} with client connected", short_hash(&hash), tm.name))
         }
         "spawns" => {
             let norm = normalize_spawns_mode(artifact);
@@ -1068,7 +1245,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
             let diag_path = tm.state_dir.join("spawn-diag.json");
             let prev_diag = std::fs::read_to_string(&diag_path).ok();
             let _ = std::fs::write(tm.state_dir.join("spawn-diag.req"), "1\n");
-            let deadline = Instant::now() + Duration::from_secs(soak_secs.max(5));
+            let deadline = Instant::now() + Duration::from_secs(soak_secs.max(3));
             let mut saw_diag = false;
             while Instant::now() < deadline {
                 if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
@@ -1079,13 +1256,15 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
                 if let Ok(cur) = std::fs::read_to_string(&diag_path) {
                     if prev_diag.as_deref() != Some(cur.as_str()) {
                         saw_diag = true;
+                        break;
                     }
                 }
-                std::thread::sleep(Duration::from_millis(250));
+                std::thread::sleep(Duration::from_millis(50));
             }
             if !saw_diag {
                 return Err(format!("STAGING FAILED: testmap '{tm_name}' did not acknowledge spawns change (spawn-diag.json did not update)"));
             }
+            soak_ms = soak_and_watch(soak_secs.max(1), "spawns change")?;
             Ok(format!("spawns '{norm}' ({}) verified on {} with client connected", short_hash(&hash), tm.name))
         }
         "arkfix" => {
@@ -1095,14 +1274,76 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
                     tm.arkfix_so.display()
                 ));
             }
-            atomic_copy(Path::new(artifact), &tm.arkfix_so)?;
-            let _ = Command::new("systemctl").args(["--user", "restart", &tm.unit]).stdin(Stdio::null()).status();
-            wait::wait_ready(&target)?;
-            if wait_client {
-                wait::wait_players(&target, 1, false)?;
+            if supports_hotswap {
+                let t_load0 = Instant::now();
+                let receipt_path = tm.state_dir.join("arkfix-loaded.json");
+                let prev_gen = arkfix_receipt_before.as_ref().and_then(|v| v["gen"].as_u64()).unwrap_or(0);
+                let already_loaded = arkfix_receipt_before.as_ref().is_some_and(|v| v["sha256"].as_str() == Some(hash.as_str()));
+                atomic_copy(Path::new(artifact), &tm.arkfix_so)?;
+                let mut loaded: Option<(u64, u64, f64)> = None;
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while Instant::now() < deadline {
+                    if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                        let why = read_tail_crash_reason(&target.log_path);
+                        let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging arkfix hot-swap: {why}"), 0);
+                        return Err(format!("STAGING CRASH: testmap '{tm_name}' crashed hot-swapping arkfix {} (blocked): {why}", short_hash(&hash)));
+                    }
+                    if let Some(v) = read_json_file(&receipt_path) {
+                        let same_pid = pid_before.is_none_or(|p| v["pid"].as_u64() == Some(p as u64));
+                        let same_hash = v["sha256"].as_str() == Some(hash.as_str());
+                        let newer_gen = v["gen"].as_u64().unwrap_or(0) > prev_gen;
+                        if same_pid && same_hash && (newer_gen || already_loaded) {
+                            if v["ok"].as_bool() != Some(true) {
+                                let why = v["error"].as_str().unwrap_or("arkfix hot-swap failed");
+                                return Err(format!("STAGING FAILED: arkfix {} hot-swap failed: {why}", short_hash(&hash)));
+                            }
+                            loaded = Some((
+                                v["gen"].as_u64().unwrap_or(0),
+                                v["ticks"].as_u64().unwrap_or(0),
+                                v["swap_ms"].as_f64().unwrap_or(0.0),
+                            ));
+                            break;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                let Some((new_gen, loaded_ticks, swap_ms)) = loaded else {
+                    return Err(format!("STAGING FAILED: server did not confirm hot-swap of arkfix {} within 10 s", short_hash(&hash)));
+                };
+                load_ms = t_load0.elapsed().as_millis() as u64;
+                let wait_s = soak_secs.max(1);
+                println!(
+                    "[stage] hot-swapped arkfix {} -> gen {new_gen} ({swap_ms:.1} ms in-proc, {load_ms} ms wall, zero restart); verifying {wait_s}s of live ticks...",
+                    short_hash(&hash)
+                );
+                soak_ms = soak_and_watch(wait_s, "arkfix hot-swap")?;
+                let ping = ping_arkfix(&tm.state_dir, Duration::from_secs(3))
+                    .ok_or_else(|| "STAGING FAILED: server game thread stopped answering ping after arkfix hot-swap".to_string())?;
+                if ping["arkfix_sha256"].as_str() != Some(hash.as_str()) {
+                    return Err("STAGING FAILED: active arkfix hash mismatch after soak".into());
+                }
+                let t1 = ping["ticks"].as_u64().unwrap_or(0);
+                if t1 <= loaded_ticks {
+                    return Err(format!("STAGING FAILED: server tick counter did not advance after arkfix hot-swap ({loaded_ticks} -> {t1})"));
+                }
+                Ok(format!(
+                    "arkfix {} hot-swapped to gen {new_gen} ({swap_ms:.1}ms, 0 restart, {} ticks verified) on {} with client connected",
+                    short_hash(&hash),
+                    t1 - loaded_ticks,
+                    tm.name
+                ))
+            } else {
+                // Fallback for testmaps booted with an older pre-hotswap libarkfix.so.
+                arkfix_restarted = true;
+                atomic_copy(Path::new(artifact), &tm.arkfix_so)?;
+                let _ = Command::new("systemctl").args(["--user", "restart", &tm.unit]).stdin(Stdio::null()).status();
+                wait::wait_ready(&target)?;
+                if wait_client {
+                    wait::wait_players(&target, 1, false)?;
+                }
+                soak_ms = soak_and_watch(soak_secs.max(3), "arkfix restart")?;
+                Ok(format!("arkfix {} booted & soaked {}s on {} with client connected", short_hash(&hash), soak_secs, tm.name))
             }
-            std::thread::sleep(Duration::from_secs(soak_secs.max(3)));
-            Ok(format!("arkfix {} booted & soaked {}s on {} with client connected", short_hash(&hash), soak_secs, tm.name))
         }
         _ => unreachable!(),
     };
@@ -1115,7 +1356,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
         }
     };
 
-    // Post-soak invariant checks: still alive, same PID (except arkfix restart), 0 fatal log errors, client still connected.
+    // Post-soak invariant checks: still alive, same PID (even for hot-swapped arkfix!), 0 fatal log errors, client still connected & in body.
     let delta = read_log_from(&target.log_path, log_offset);
     let fatals = find_fatal_log_lines(&delta);
     if !fatals.is_empty() {
@@ -1124,7 +1365,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
         record_live_change(c, &by, &map, "stage_fail", &what_desc, &hash, "blocked", &why);
         return Err(format!("STAGING FAILED (hash {} BLOCKED): fatal/linker errors in staging log: {why}", short_hash(&hash)));
     }
-    if kind != "arkfix" {
+    if !arkfix_restarted {
         let pid_after = testmap_pid_sync(&tm.unit);
         if pid_before.is_some() && pid_after != pid_before {
             let why = format!("staging PID changed ({pid_before:?} -> {pid_after:?})");
@@ -1138,6 +1379,27 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
         let why = "connected client dropped during staging test";
         record_live_change(c, &by, &map, "stage_fail", &what_desc, &hash, "failed", why);
         return Err(format!("STAGING FAILED: {why}"));
+    }
+
+    let mut client_ping_ms: u64 = 0;
+    let resolved_client_dir = client_dir.or_else(|| discover_warm_client_dir(&c.ark_dir, &tm.name));
+    if let Some(ref cdir) = resolved_client_dir {
+        let tp = Instant::now();
+        let res = ping_warm_client(cdir, Duration::from_secs(5))?;
+        client_ping_ms = tp.elapsed().as_millis() as u64;
+        if res["ok"].as_bool() != Some(true) || res["connected"].as_bool() != Some(true) || res["in_body"].as_bool() != Some(true) {
+            let why = format!(
+                "warm client unhealthy after change (connected={}, in_body={}, map={})",
+                res["connected"], res["in_body"], res["map"]
+            );
+            record_live_change(c, &by, &map, "stage_fail", &what_desc, &hash, "failed", &why);
+            return Err(format!("STAGING FAILED: {why}"));
+        }
+        println!(
+            "[stage] warm client confirmed in_body=true on {} (tick {}, ping {client_ping_ms} ms)",
+            res["map"].as_str().unwrap_or(&map),
+            res["ticks"].as_u64().unwrap_or(0)
+        );
     }
 
     let pass = PassRecord {
@@ -1154,6 +1416,8 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
     };
     let path = record_pass(&gdir, &pass)?;
     record_live_change(c, &by, &map, "stage_pass", &what_desc, &hash, "passed", &detail);
+    let total_ms = t_stage_start.elapsed().as_millis() as u64;
+    println!("[stage] timing: load={load_ms}ms soak={soak_ms}ms client_ping={client_ping_ms}ms total={total_ms}ms");
     println!("[stage] PASS recorded: {} ({})", path.display(), short_hash(&hash));
     Ok(())
 }
