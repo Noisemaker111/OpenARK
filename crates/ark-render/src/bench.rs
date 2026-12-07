@@ -19,7 +19,7 @@ use arkrcon as rcon;
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 type Tick = unsafe extern "system" fn(*mut c_void, f32, bool);
 type GetPlayerController = unsafe extern "system" fn(*mut c_void, i32) -> *mut c_void;
@@ -327,6 +327,7 @@ struct Run {
     tick_at: Option<Instant>,
     baseline: Option<(Instant, Counts)>,
     join_sent: Option<Instant>,
+    join_retry_after: Option<Instant>,
     join_failures: u32,
     /// Seconds from launch until the main menu, the game world, and the player's body
     /// first appeared: how long ARK takes to become playable.
@@ -459,9 +460,111 @@ fn patch_engine_vtables(at: &dyn Fn(&str) -> Option<usize>, original: usize, rep
 /// with the game's reason, instead of waiting on a step that can no longer happen.
 type NetworkFailure = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, i32, *const FString);
 type TravelFailure = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, *const FString);
+type GetSessionTokenFn = unsafe extern "system" fn(*mut c_void, *mut FString, *const c_void) -> *mut FString;
+type BytesToHexFn = unsafe extern "system" fn(*mut FString, *const u8, i32) -> *mut FString;
+type SteamUserFn = unsafe extern "C" fn() -> *mut c_void;
+type InitiateGameConnFn = unsafe extern "system" fn(*mut c_void, *mut u8, i32, u64, u32, u16, bool) -> i32;
+
 static NETWORK_FAILURE: OnceLock<NetworkFailure> = OnceLock::new();
 static TRAVEL_FAILURE: OnceLock<TravelFailure> = OnceLock::new();
+static ORIG_GET_SESSION_TOKEN: OnceLock<GetSessionTokenFn> = OnceLock::new();
+static BYTES_TO_HEX: OnceLock<BytesToHexFn> = OnceLock::new();
+/// `(server_steam_id, ipv4_host_order, game_port)` fetched via A2S_INFO for `-arkjoin`.
+static STEAM_JOIN_TARGET: Mutex<Option<(u64, u32, u16)>> = Mutex::new(None);
 static FAILURE: Mutex<Option<String>> = Mutex::new(None);
+
+/// Queries a Source/ARK server's Query Port via A2S_INFO (handling Steam's 0x41 challenge)
+/// and extracts `OWNINGID:<steam64>` so `ISteamUser::InitiateGameConnection` produces a real
+/// cryptographically signed Steam session ticket for direct `open <ip>:<port>` joins.
+fn query_server_owning_id(ip: std::net::Ipv4Addr, query_port: u16) -> Option<u64> {
+    use std::net::{SocketAddrV4, UdpSocket};
+    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.set_read_timeout(Some(Duration::from_millis(2500))).ok()?;
+    let target = SocketAddrV4::new(ip, query_port);
+    let mut req: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF, 0x54];
+    req.extend_from_slice(b"Source Engine Query\0");
+    sock.send_to(&req, target).ok()?;
+    let mut buf = [0u8; 1500];
+    let (mut n, _) = sock.recv_from(&mut buf).ok()?;
+    if n >= 9 && buf[4] == 0x41 {
+        let mut req2 = req;
+        req2.extend_from_slice(&buf[5..9]);
+        sock.send_to(&req2, target).ok()?;
+        n = sock.recv_from(&mut buf).ok()?.0;
+    }
+    let text = String::from_utf8_lossy(&buf[..n]);
+    let idx = text.find("OWNINGID:")?;
+    let digits: String = text[idx + "OWNINGID:".len()..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse::<u64>().ok()
+}
+
+unsafe extern "system" fn get_session_token_hook(
+    this: *mut c_void,
+    out: *mut FString,
+    uid: *const c_void,
+) -> *mut FString {
+    let orig = ORIG_GET_SESSION_TOKEN.get().expect("set before patching");
+    let ret = unsafe { orig(this, out, uid) };
+    // Normal server-browser joins already return a populated Steam ticket; leave untouched.
+    if !ret.is_null() && unsafe { (*ret).num } > 1 {
+        return ret;
+    }
+    let target = STEAM_JOIN_TARGET.lock().ok().and_then(|g| *g);
+    let Some((server_steam_id, ipv4_host, game_port)) = target else {
+        return ret;
+    };
+    let Some(bytes_to_hex) = BYTES_TO_HEX.get() else {
+        return ret;
+    };
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+    let steam_mod = unsafe { GetModuleHandleA(b"steam_api64.dll\0".as_ptr()) };
+    if steam_mod.is_null() {
+        crate::log("autojoin: steam_api64.dll not loaded; cannot sign Steam ticket");
+        return ret;
+    }
+    let Some(steam_user_ptr) = (unsafe { GetProcAddress(steam_mod, b"SteamUser\0".as_ptr()) }) else {
+        crate::log("autojoin: SteamUser export missing");
+        return ret;
+    };
+    let steam_user_fn: SteamUserFn = unsafe { std::mem::transmute(steam_user_ptr) };
+    let user = unsafe { steam_user_fn() };
+    if user.is_null() {
+        crate::log("autojoin: SteamUser() returned null (is Steam running?)");
+        return ret;
+    }
+    // ISteamUser::InitiateGameConnection is vtable slot 3 (+0x18), verified at ShooterGame+0x03a87cf7.
+    let vtbl = unsafe { *(user as *const *const usize) };
+    let init_conn: InitiateGameConnFn = unsafe { std::mem::transmute(*vtbl.add(3)) };
+    let mut blob = [0u8; 2048];
+    let len = unsafe {
+        init_conn(
+            user,
+            blob.as_mut_ptr(),
+            blob.len() as i32,
+            server_steam_id,
+            ipv4_host,
+            game_port,
+            false,
+        )
+    };
+    if len <= 0 || len as usize > blob.len() {
+        crate::log(&format!("autojoin: InitiateGameConnection returned {len} bytes"));
+        crate::diag::event("steam_ticket_failed", &format!("InitiateGameConnection={len}"), "");
+        return ret;
+    }
+    crate::log(&format!(
+        "autojoin: signed Steam auth ticket ({len} bytes) for server {server_steam_id}"
+    ));
+    crate::diag::event(
+        "steam_ticket",
+        "signed Steam auth ticket via InitiateGameConnection",
+        &format!("\"bytes\":{len},\"server_steam_id\":\"{server_steam_id}\""),
+    );
+    unsafe { bytes_to_hex(out, blob.as_ptr(), len) }
+}
 const NETWORK_FAILURES: [&str; 14] = [
     "NetDriverAlreadyExists", "NetDriverCreateFailure", "NetDriverListenFailure", "ConnectionLost", "ConnectionTimeout", "FailureReceived",
     "BuildIdMismatch", "OutdatedClient", "OutdatedServer", "PendingConnectionFailure", "TotalConversionIDMismatch", "ModMisMatch",
@@ -560,6 +663,25 @@ pub fn install() {
     if !hooked {
         crate::log("bench: the engine's connection and travel failure handlers weren't found; failures will show only as a stuck step");
     }
+    if auto_join {
+        if let (Some(vt), Some(orig_tok), Some(b2h)) = (
+            at("??_7FOnlineSessionSteam@@6B@"),
+            at("?GetSessionConnectionToken@FOnlineSessionSteam@@UEAA?AVFString@@AEBVFUniqueNetId@@@Z"),
+            at("?BytesToHex@@YA?AVFString@@PEBEH@Z"),
+        ) {
+            if let Some(slot_i) = (0..256).find(|&i| unsafe { *((vt + i * 8) as *const usize) } == orig_tok) {
+                use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
+                let entry = (vt + slot_i * 8) as *mut usize;
+                let mut old = 0u32;
+                ORIG_GET_SESSION_TOKEN.get_or_init(|| unsafe { std::mem::transmute::<usize, GetSessionTokenFn>(orig_tok) });
+                BYTES_TO_HEX.get_or_init(|| unsafe { std::mem::transmute::<usize, BytesToHexFn>(b2h) });
+                if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } != 0 {
+                    unsafe { *entry = get_session_token_hook as GetSessionTokenFn as usize };
+                    crate::log(&format!("autojoin: hooked FOnlineSessionSteam::GetSessionConnectionToken (slot {slot_i})"));
+                }
+            }
+        }
+    }
     let rcon = rcon::from_command_line(&crate::command_line());
     if exe == Exe::Server && rcon.is_none() {
         crate::log("bench: no ?RCONPort=...?ServerAdminPassword=... in the map URL; `cmd` steps will be skipped");
@@ -617,6 +739,7 @@ pub fn install() {
         tick_at: None,
         baseline: None,
         join_sent: None,
+        join_retry_after: None,
         join_failures: 0,
         reached: [None; 3],
         shown: None,
@@ -1225,7 +1348,8 @@ fn step(e: &Engine, r: &mut Run) {
             if matches!(r.steps[r.next], Step::Join(_)) && r.join_failures < 2 {
                 r.join_failures += 1;
                 r.join_sent = None;
-                crate::log(&format!("bench: join attempt {} failed; trying again", r.join_failures));
+                r.join_retry_after = Some(Instant::now() + Duration::from_secs(4));
+                crate::log(&format!("bench: join attempt {} failed; retrying in 4 s", r.join_failures));
             } else if r.auto_join {
                 crate::log(&format!("autojoin: stopped after server reported {why}; staying in menu"));
                 r.next = r.steps.len();
@@ -1279,9 +1403,22 @@ fn step(e: &Engine, r: &mut Run) {
                         // second `open` would cancel a join in progress.
                         let mode = e.net_mode.map(|f| unsafe { f(menu) });
                         let loading = unsafe { *(e.async_loading as *const bool) };
-                        if r.join_sent.is_none_or(|t| t.elapsed().as_secs() >= 30 && mode == Some(0) && !loading) {
+                        let backoff_ready = r.join_retry_after.is_none_or(|t| Instant::now() >= t);
+                        if backoff_ready && r.join_sent.is_none_or(|t| t.elapsed().as_secs() >= 30 && mode == Some(0) && !loading) {
                             let (clean_addr, pw) = split_join_password(address);
                             let resolved = resolve_host_port(&clean_addr);
+                            if let Some(hp) = resolved.split('?').next() {
+                                if let Ok(sa) = hp.parse::<std::net::SocketAddrV4>() {
+                                    let qport = switch_value("-arkqport=").and_then(|s| s.parse::<u16>().ok()).unwrap_or(27015);
+                                    if let Some(oid) = query_server_owning_id(*sa.ip(), qport) {
+                                        let ip_u32 = u32::from_be_bytes(sa.ip().octets());
+                                        *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, ip_u32, sa.port()));
+                                        crate::log(&format!("autojoin: A2S_INFO {}:{} -> OWNINGID={oid}", sa.ip(), qport));
+                                    } else {
+                                        crate::log(&format!("autojoin: A2S_INFO {}:{} did not return OWNINGID", sa.ip(), qport));
+                                    }
+                                }
+                            }
                             if let Some(ref p) = pw {
                                 let ok = set_local_player_password(e, menu, p);
                                 crate::log(&format!("autojoin: set ULocalPlayer::PasswordToEnter ({} chars, ok={ok})", p.len()));
@@ -1293,6 +1430,7 @@ fn step(e: &Engine, r: &mut Run) {
                             let out = console(e, menu, &format!("open {resolved}"));
                             crate::log(&format!("bench: open -> {}", if out.is_empty() { "(no output)" } else { &out }));
                             r.join_sent = Some(Instant::now());
+                            r.join_retry_after = None;
                             r.player_created = false;
                         }
                         false

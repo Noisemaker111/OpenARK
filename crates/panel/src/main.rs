@@ -1400,9 +1400,9 @@ async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
         format!("steam://connect/{host}:{query_port}/{pw}")
     };
     let shortcut_args = if pw.is_empty() {
-        format!("-NoBattlEye -nosplash -arkjoin={host}:{game_port}")
+        format!("-NoBattlEye -nosplash -arkjoin={host}:{game_port} -arkqport={query_port}")
     } else {
-        format!("-NoBattlEye -nosplash -arkjoin={host}:{game_port} -arkpw={pw}")
+        format!("-NoBattlEye -nosplash -arkjoin={host}:{game_port} -arkqport={query_port} -arkpw={pw}")
     };
 
     let install_bat = format!(
