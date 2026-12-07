@@ -10,6 +10,8 @@
 //!
 //! People sign in with their name and one of two passwords: the owner's, or the one
 //! shared with friends. Everything anyone does is written to audit.log with their name.
+mod bob;
+mod bob_kb;
 mod cli;
 mod config;
 mod http;
@@ -2056,6 +2058,69 @@ async fn hub_server_whitelist_post(
     }
 }
 
+#[derive(Deserialize)]
+struct BobQuery {
+    q: String,
+    #[serde(default)]
+    map: String,
+}
+
+async fn bob_ask(State(app): State<Shared>, h: HeaderMap, Query(q): Query<BobQuery>) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    let c = app.cfg();
+    let map = if q.map.is_empty() { "TheIsland" } else { q.map.as_str() };
+    let lines = bob::answer(&c, map, &q.q);
+    Json(json!({ "map": map, "query": q.q, "lines": lines })).into_response()
+}
+
+/// Watches in-game chat (`GetChat` over localhost RCON) on any map with >=1 player online
+/// and replies to `@bob <question>` in <0.5 s with zero LLM calls and live server rates.
+fn spawn_bob_chat_watcher(app: Shared) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_millis(400));
+        loop {
+            tick.tick().await;
+            let active_maps: Vec<String> = {
+                let guard = app.live_maps.read().unwrap();
+                guard
+                    .iter()
+                    .filter(|m| {
+                        m["state"].as_str() == Some("online")
+                            && m["players"].as_array().is_some_and(|p| !p.is_empty())
+                    })
+                    .filter_map(|m| m["map"].as_str().map(String::from))
+                    .collect()
+            };
+            if active_maps.is_empty() {
+                continue;
+            }
+            let c = app.cfg();
+            let mut tasks = Vec::with_capacity(active_maps.len());
+            for map in active_maps {
+                let c2 = c.clone();
+                tasks.push(tokio::spawn(async move {
+                    let Ok(raw) = server::rcon(&c2, &map, "GetChat").await else {
+                        return;
+                    };
+                    for line in raw.lines() {
+                        if let Some((_who, question)) = bob::parse_chat_trigger(line) {
+                            let reply_lines = bob::format_chat_lines(bob::answer(&c2, &map, &question));
+                            for out in reply_lines {
+                                let _ = server::rcon(&c2, &map, &format!("ServerChat {out}")).await;
+                            }
+                        }
+                    }
+                }));
+            }
+            for t in tasks {
+                let _ = t.await;
+            }
+        }
+    });
+}
+
 async fn app_js() -> Response {
     (
         [
@@ -2177,6 +2242,7 @@ async fn main() {
                 poll_nudge: tokio::sync::Notify::new(),
             });
             spawn_status_poller(app.clone());
+            spawn_bob_chat_watcher(app.clone());
             let routes = Router::new()
                 .route("/", get(page))
                 .route("/access", get(page))
@@ -2212,6 +2278,7 @@ async fn main() {
                 .route("/api/backups/{name}/{what}", post(backup_action))
                 .route("/api/logs", get(logs))
                 .route("/api/diagnostics", get(diagnostics))
+                .route("/api/bob", get(bob_ask))
                 .route("/api/passwords", post(passwords))
                 .route("/api/hub/overview", get(hub_overview))
                 .route("/api/hub/eggs", get(hub_eggs))

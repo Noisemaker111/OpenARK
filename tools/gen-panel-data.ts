@@ -12,6 +12,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
+const OBELISK_ONLY = process.argv.includes("--obelisk-only");
+
+if (!OBELISK_ONLY) {
 const ARK_DIRS = [
   process.env.ARK_DIR,
   "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK",
@@ -210,22 +213,27 @@ console.log(
   `settings.json: kept ${cleaned.length} verified ASE keys (removed ${removed.length} ASA/ghost/dup keys). Modes:`,
   counts,
 );
+}
 
-// ---- 2. Generate creatures.json from Obelisk ASE UE4 dumps ----
-console.log("Fetching Obelisk ASE species data...");
-const [asbRes, wikiRes] = await Promise.all([
+// ---- 2. Generate creatures.json & recipes.json from Obelisk ASE UE4 dumps ----
+console.log("Fetching Obelisk ASE species, engrams, and items data...");
+const [asbRes, wikiRes, engramsRes, itemsRes] = await Promise.all([
   fetch("https://raw.githubusercontent.com/arkutils/Obelisk/master/data/asb/values.json"),
   fetch("https://raw.githubusercontent.com/arkutils/Obelisk/master/data/wiki/species.json"),
+  fetch("https://raw.githubusercontent.com/arkutils/Obelisk/master/data/wiki/engrams.json"),
+  fetch("https://raw.githubusercontent.com/arkutils/Obelisk/master/data/wiki/items.json"),
 ]);
 const asb = (await asbRes.json()) as { species: Array<any> };
 const wiki = (await wikiRes.json()) as { species: Array<any> };
+const engramsData = (await engramsRes.json()) as { engrams: Array<any> };
+const itemsData = (await itemsRes.json()) as { items: Array<any> };
 
+const normBp = (bp: string) => bp.toLowerCase().replace(/_c$/, "");
 const wikiByBp = new Map<string, any>();
 for (const w of wiki.species || []) {
-  if (w.bp) wikiByBp.set(String(w.bp).toLowerCase(), w);
+  if (w.bp) wikiByBp.set(normBp(String(w.bp)), w);
 }
 
-// Known local icon slugs available in /srv/ark/icons/
 const ICON_SLUGS: Record<string, string> = {
   rex: "rex",
   giganotosaurus: "giga",
@@ -249,6 +257,9 @@ const HEADSHOT_MULT: Record<string, number> = {
   triceratops: 0.15,
   doedicurus: 1.0,
   carbonemys: 1.0,
+  "snow owl": 2.5,
+  tapejara: 2.5,
+  griffin: 2.5,
 };
 
 const PRIORITY_NAMES = [
@@ -262,6 +273,9 @@ const PRIORITY_NAMES = [
   "Raptor",
   "Quetzal",
   "Fire Wyvern",
+  "Lightning Wyvern",
+  "Poison Wyvern",
+  "Ice Wyvern",
   "Baryonyx",
   "Thylacoleo",
   "Yutyrannus",
@@ -280,18 +294,36 @@ const PRIORITY_NAMES = [
   "Shadowmane",
   "Maewing",
   "Carcharodontosaurus",
+  "Griffin",
+  "Desmodus",
+  "Rhyniognatha",
+  "Sinomacrops",
+  "Velonasaur",
+  "Karkinos",
+  "Ravager",
+  "Bloodstalker",
+  "Ferox",
+  "Magmasaur",
+  "Deinonychus",
+  "Mantis",
+  "Basilisk",
+  "Gacha",
+  "Gasbags",
+  "Andrewsarchus",
+  "Fjordhawk",
 ];
+
+const BAD_VARIANT = /Alpha|Brute|Corrupted|Summoned|Mission|VR|Malfunctioned|Enraged|Boss|Mega|Untameable|Aberrant|GenesisX|Genesis2R|Ghost|Skeletal|Zombie|Chalk|Bone|Event|Minion|Swarm|Hunt|Gauntlet/i;
+const BAD_NAME = /^(Alpha|Brute|Corrupted|Enraged|Malfunctioned|VR|Summoned|Mission|Beta|Gamma|Mega|Dodowyvern|DodoRex|Aberrant |X-|R-|Skeletal |Ghost |Zombie |Bunny |Party |Super |Chalk |Tek Stryder Rig)/i;
 
 const seenNames = new Set<string>();
 const creatures: Array<Record<string, unknown>> = [];
 
 for (const s of asb.species || []) {
   const name = String(s.name || "").trim();
-  if (!name) continue;
-  // Keep clean base species (skip Alpha, Boss, Corrupted, VR, Summoned, Mission, Brute, Malfunctioned, Aberrant/X-/R- dupes except Fire Wyvern)
+  if (!name || BAD_NAME.test(name)) continue;
   const variants: string[] = Array.isArray(s.variants) ? s.variants : [];
-  if (variants.length > 0 && name !== "Fire Wyvern") continue;
-  if (/^(Alpha|Brute|Corrupted|Enraged|Malfunctioned|VR|Summoned|Mission|Beta|Gamma|Mega|Dodowyvern|DodoRex)/i.test(name)) continue;
+  if (variants.some((v) => BAD_VARIANT.test(v))) continue;
   if (seenNames.has(name.toLowerCase())) continue;
 
   const stats = s.fullStatsRaw;
@@ -299,7 +331,6 @@ for (const s of asb.species || []) {
   const t = s.taming;
   const b = s.breeding;
   if (!t && !b) continue;
-  // Skip completely untameable wild-only critters without breeding
   if ((!t || (!t.violent && !t.nonViolent && !(t.affinityNeeded0 > 0))) && !b) continue;
 
   const hpBase = Number(stats[0][0]) || 0;
@@ -309,40 +340,58 @@ for (const s of asb.species || []) {
   const weightBase = Array.isArray(stats[7]) ? Number(stats[7][0]) || 0 : 0;
   if (hpBase <= 0 || torporBase <= 0) continue;
 
-  const w = s.blueprintPath ? wikiByBp.get(String(s.blueprintPath).toLowerCase()) : null;
+  const w = s.blueprintPath ? wikiByBp.get(normBp(String(s.blueprintPath))) : null;
   const flags: string[] = Array.isArray(w?.flags) ? w.flags : [];
-  const diet = flags.includes("isCarnivore")
-    ? "carnivore"
-    : flags.includes("isHerbivore")
-      ? "herbivore"
-      : "other";
-  const flyer = flags.includes("isFlyer") || /wyvern|argentavis|pteranodon|quetzal|griffin|tapejara|snow owl|pelagornis|moth/i.test(name);
+  const team = String(w?.targetingTeamName || "");
+  const diet =
+    flags.includes("isCarnivore") || /^Carnivores/i.test(team)
+      ? "carnivore"
+      : flags.includes("isHerbivore") || /^Herbivores/i.test(team)
+        ? "herbivore"
+        : "other";
+  const flyer =
+    flags.includes("isFlyer") ||
+    flags.includes("isFlyerDino") ||
+    /wyvern|argentavis|pteranodon|quetzal|griffin|tapejara|snow owl|pelagornis|lymantria|desmodus|rhyniognatha|astrocetus|astrodelphis|voidwyrm|tropeognathus|sinomacrops/i.test(name);
 
   seenNames.add(name.toLowerCase());
   const hatchSec = b ? (Number(b.incubationTime) || Number(b.gestationTime) || 0) : 0;
+  const gestation = Boolean(b && Number(b.gestationTime) > 0 && !(Number(b.incubationTime) > 0));
   const matureSec = b ? Number(b.maturationTime) || 0 : 0;
   const matingSec = b ? Number(b.matingCooldownMin) || 0 : 0;
+  const traps: string[] = Array.isArray(s.immobilizedBy) ? s.immobilizedBy.map(String) : [];
+  const baseDmg = Number(w?.attack?.defaultDmg) || 0;
+  const baseXP = Number(w?.death?.baseXP) || 0;
+  const dragWeight = Number(w?.dragWeight) || 0;
 
   creatures.push({
     name,
     icon: ICON_SLUGS[name.toLowerCase()] || (flyer ? "argy" : "rex"),
     diet,
     flyer,
+    rideable: flags.includes("allowRiding"),
+    dragWeight,
+    baseDmg,
+    baseXP,
     hp: Math.round(hpBase),
     hpWild: +(hpBase * hpWildFrac).toFixed(1),
     torpor: Math.round(torporBase),
     torporWild: +(torporBase * torporWildFrac).toFixed(2),
     weight: Math.round(weightBase),
     headMult: HEADSHOT_MULT[name.toLowerCase()] ?? 1.0,
-    violent: Boolean(t?.violent),
+    violent: Boolean(t?.violent) || (flags.includes("canBeTorpid") && flags.includes("isTameable") && !t?.nonViolent),
     passive: Boolean(t?.nonViolent),
     aff0: t?.affinityNeeded0 ? Math.round(t.affinityNeeded0) : 0,
     affPL: t?.affinityIncreasePL ? +Number(t.affinityIncreasePL).toFixed(1) : 0,
     foodPS: t?.foodConsumptionBase ? +(Number(t.foodConsumptionBase) * 100).toFixed(4) : 0.15,
     torporPS: t?.torporDepletionPS0 ? +(Number(t.torporDepletionPS0) * 10).toFixed(3) : 1.0,
     hatchMin: hatchSec > 0 ? Math.round(hatchSec / 60) : 0,
+    gestation,
     matureMin: matureSec > 0 ? Math.round(matureSec / 60) : 0,
     matingMin: matingSec > 0 ? Math.round(matingSec / 60) : 0,
+    eggTempMin: b && Number.isFinite(Number(b.eggTempMin)) ? Math.round(Number(b.eggTempMin)) : null,
+    eggTempMax: b && Number.isFinite(Number(b.eggTempMax)) ? Math.round(Number(b.eggTempMax)) : null,
+    traps,
   });
 }
 
@@ -359,3 +408,58 @@ const outPath = resolve(ROOT, "crates/panel/web/src/data/creatures.json");
 mkdirSync(dirname(outPath), { recursive: true });
 writeFileSync(outPath, JSON.stringify(creatures) + "\n");
 console.log(`creatures.json: wrote ${creatures.length} verified ASE species (${(readFileSync(outPath).length / 1024).toFixed(1)} KB)`);
+
+// ---- 3. Generate recipes.json (engrams + crafting recipes from Obelisk) ----
+const classToName = new Map<string, string>();
+for (const it of itemsData.items || []) {
+  if (!it.bp || !it.name) continue;
+  const cls = String(it.bp).split(".").pop() || "";
+  if (cls && !classToName.has(cls)) classToName.set(cls, String(it.name));
+}
+const engramByItem = new Map<string, { level: number; ep: number }>();
+for (const eg of engramsData.engrams || []) {
+  const ibp = String(eg.itemBlueprintPath || "").toLowerCase();
+  if (!ibp) continue;
+  const level = Number(eg.requirements?.characterLevel) || 0;
+  const ep = Number(eg.requirements?.engramPoints) || 0;
+  if (!engramByItem.has(ibp) || level > 0) engramByItem.set(ibp, { level, ep });
+}
+
+const cleanClassName = (cls: string): string => {
+  if (classToName.has(cls)) return classToName.get(cls)!;
+  return cls
+    .replace(/^PrimalItem(Resource|Consumable|Armor|Weapon|Ammo|Structure|Artifact|Trophy)?_/, "")
+    .replace(/_C$/, "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/_/g, " ")
+    .trim();
+};
+
+const seenRecipes = new Set<string>();
+const recipes: Array<Record<string, unknown>> = [];
+for (const it of itemsData.items || []) {
+  const name = String(it.name || "").trim();
+  const recipe = it.crafting?.recipe;
+  if (!name || !Array.isArray(recipe) || recipe.length === 0) continue;
+  if (/^(Skin|Chibi|Admin |Test |Mission |Genesis )/i.test(name)) continue;
+  const key = name.toLowerCase();
+  if (seenRecipes.has(key)) continue;
+  seenRecipes.add(key);
+
+  const eg = it.bp ? engramByItem.get(String(it.bp).toLowerCase()) : undefined;
+  const ingredients = recipe.map((r: any) => [
+    Math.max(1, Math.round(Number(r.qty) || 1)),
+    cleanClassName(String(r.type || "")),
+  ]);
+  recipes.push({
+    name,
+    level: eg?.level ?? 0,
+    ep: eg?.ep ?? 0,
+    xp: +(Number(it.crafting?.xp) || 0).toFixed(2),
+    recipe: ingredients,
+  });
+}
+recipes.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+const recPath = resolve(ROOT, "crates/panel/static/recipes.json");
+writeFileSync(recPath, JSON.stringify(recipes) + "\n");
+console.log(`recipes.json: wrote ${recipes.length} verified ASE crafting recipes (${(readFileSync(recPath).length / 1024).toFixed(1)} KB)`);
