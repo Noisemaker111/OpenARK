@@ -6,7 +6,8 @@
  *   bun tools/vps.ts exec <script-file> [args...]        run a saved shell script on the VPS with safe args
  *   bun tools/vps.ts cmd <prog> [args...]                run one command on the VPS with every arg safely escaped
  *   bun tools/vps.ts build [target] [--fast|--release]   incremental sync + build on the VPS in ONE SSH session
- *       targets: livemods (default), arkfix, panel, modharness, all
+ *       targets: livemods (default), arkfix, panel, modharness, all,
+ *                dll (the client's d3d11.dll, cross-built for Windows; copied back to target/vps/)
  *       --workspace <dir>         remote build dir (default /srv/ark/dev-build)
  *       --install-to <path>       atomically install the built .so / binary to <path>
  *       --testmap <name>          after building livemods, install into testmap <name>'s hot-reload .so
@@ -36,10 +37,10 @@ export function shQuote(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
-export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean }) {
+export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean }) {
   return spawnSync("ssh", ["-o", "BatchMode=yes", SSH_HOST, remoteCmd], {
     input: opts?.input,
-    encoding: opts?.capture ? "utf8" : undefined,
+    encoding: opts?.capture && !opts.binary ? "utf8" : undefined,
     stdio: opts?.capture ? ["pipe", "pipe", "pipe"] : [opts?.input !== undefined ? "pipe" : "inherit", "inherit", "inherit"],
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -49,7 +50,7 @@ function usage(): never {
   console.log(`Usage:
   bun tools/vps.ts exec <script-file> [args...]
   bun tools/vps.ts cmd <program> [args...]
-  bun tools/vps.ts build [livemods|arkfix|panel|modharness|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
+  bun tools/vps.ts build [livemods|arkfix|panel|modharness|dll|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
   bun tools/vps.ts deploy [--dry-run]
   bun tools/vps.ts stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--no-client]
   bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> [args...]
@@ -83,7 +84,18 @@ interface TargetSpec {
   paths: string[];
   artifacts: Array<{ pkg: string; file: string }>;
   framePointers: boolean;
+  /** Cross-compile for this target (the client DLL: Windows, linked by rust-lld against xwin's MSVC libs). */
+  triple?: string;
+  env?: string;
 }
+
+/** MSVC import libraries on the VPS, from `xwin splat` (see docs/benchmark.md, "Off the PC"). */
+const XWIN = "/srv/ark/xwin";
+const WIN_ENV = [
+  "ARK_DIR=/srv/ark/winclient/game",
+  "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld",
+  `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS='-Lnative=${XWIN}/crt/lib/x86_64 -Lnative=${XWIN}/sdk/lib/um/x86_64 -Lnative=${XWIN}/sdk/lib/ucrt/x86_64'`,
+].join(" ");
 
 function targetSpec(name: string): TargetSpec {
   const basePaths = ["Cargo.lock"];
@@ -124,6 +136,20 @@ function targetSpec(name: string): TargetSpec {
         artifacts: [{ pkg: "modharness", file: "libmodharness.so" }],
         framePointers: true,
       };
+    case "dll":
+    case "ark-render":
+      return {
+        packages: ["ark-render"],
+        members: ["crates/ark-render", "crates/arkpdb", "crates/arkrcon", "crates/dxbc"],
+        paths: [
+          ...basePaths,
+          ...["ark-render", "arkpdb", "arkrcon", "dxbc"].flatMap((c) => [`crates/${c}/Cargo.toml`, `crates/${c}/build.rs`, `crates/${c}/src`, `crates/${c}/examples`, `crates/${c}/tests`]),
+        ],
+        artifacts: [{ pkg: "ark-render", file: "d3d11.dll" }],
+        framePointers: false,
+        triple: "x86_64-pc-windows-msvc",
+        env: WIN_ENV,
+      };
     case "panel":
     case "ark-panel":
       return {
@@ -155,7 +181,7 @@ function targetSpec(name: string): TargetSpec {
       };
     }
     default:
-      console.error(`Unknown build target '${name}'. Expected: livemods, arkfix, panel, modharness, all`);
+      console.error(`Unknown build target '${name}'. Expected: livemods, arkfix, panel, modharness, dll, all`);
       process.exit(1);
   }
 }
@@ -210,8 +236,8 @@ function cmdRunOne(args: string[]) {
 
 function cmdBuild(args: string[]) {
   let target = "livemods";
-  let profile: "fast" | "release" = "fast";
-  let workspace = "/srv/ark/dev-build";
+  let profile: "fast" | "release" | "" = "";
+  let workspace = "";
   let installTo = "";
   let testmap = "";
   let runTests = false;
@@ -233,6 +259,10 @@ function cmdBuild(args: string[]) {
 
   const tStart = performance.now();
   const spec = targetSpec(target);
+  // The DLL goes into the game, so it is always a release build, in its own workspace so
+  // the Linux targets' workspace manifest isn't rewritten (which would rebuild them).
+  profile ||= spec.triple ? "release" : "fast";
+  workspace ||= spec.triple ? "/srv/ark/dev-build-dll" : "/srv/ark/dev-build";
   const files: string[] = [];
   for (const p of spec.paths) collectFiles(p, files);
   const { buf, rawBytes, wireBytes } = packDeltaPayload(files);
@@ -255,9 +285,9 @@ function cmdBuild(args: string[]) {
   ].join("\n");
 
   const pkgFlags = spec.packages.map((p) => `-p ${shQuote(p)}`).join(" ");
-  const profileDir = profile === "release" ? "release" : "fast";
-  const profileFlag = profile === "release" ? "--release" : "--profile fast";
-  const rustflags = spec.framePointers ? 'RUSTFLAGS="-C force-frame-pointers=yes"' : "";
+  const profileDir = (spec.triple ? `${spec.triple}/` : "") + (profile === "release" ? "release" : "fast");
+  const profileFlag = (profile === "release" ? "--release" : "--profile fast") + (spec.triple ? ` --target ${spec.triple}` : "");
+  const rustflags = spec.env ?? (spec.framePointers ? 'RUSTFLAGS="-C force-frame-pointers=yes"' : "");
 
   if (!installTo && testmap) {
     const art = spec.artifacts[0]?.file ?? "liblivemods.so";
@@ -295,7 +325,7 @@ echo "[vps] installed ${spec.artifacts[0].file} -> ${installTo} ($((t_inst1 - t_
   const testCmd = runTests
     ? `
 t_tst0=$(date +%s%3N)
-${rustflags} cargo test ${profileFlag} ${pkgFlags}
+${rustflags} nice -n 19 cargo test ${profileFlag} ${pkgFlags}
 t_tst1=$(date +%s%3N)
 echo "[vps] cargo test: $((t_tst1 - t_tst0)) ms"
 `
@@ -354,7 +384,7 @@ t1=$(date +%s%3N)
 echo "[vps] unpack: $((t1 - t0)) ms"
 
 t2=$(date +%s%3N)
-${rustflags} cargo build ${profileFlag} ${pkgFlags}
+${rustflags} nice -n 19 cargo build ${profileFlag} ${pkgFlags}
 t3=$(date +%s%3N)
 echo "[vps] build (${profileFlag} ${spec.packages.join(",")}): $((t3 - t2)) ms"
 ${testCmd}${installCmd}
@@ -363,6 +393,17 @@ ls -lh ${spec.artifacts.map((a) => shQuote(`target/${profileDir}/${a.file}`)).jo
 
   const remoteCmd = `bash -c ${shQuote(remoteScript)}`;
   const r = sshExec(remoteCmd, { input: buf });
+  // A Windows build comes back to the PC (target/vps/), for run.ts --no-build or publishing.
+  if (r.status === 0 && spec.triple) {
+    for (const a of spec.artifacts) {
+      const got = sshExec(`cat ${shQuote(`${workspace}/target/${profileDir}/${a.file}`)}`, { capture: true, binary: true });
+      if (got.status !== 0) process.exit(got.status ?? 1);
+      const local = join(REPO, "target", "vps", a.file);
+      mkdirSync(join(REPO, "target", "vps"), { recursive: true });
+      writeFileSync(local, got.stdout as Buffer);
+      console.log(`[vps.ts] ${a.file} -> ${relative(REPO, local)} sha256 ${createHash("sha256").update(got.stdout as Buffer).digest("hex")}`);
+    }
+  }
   const tEnd = performance.now();
   const totalMs = Math.round(tEnd - tStart);
   const packMs = Math.round(tPack - tStart);
