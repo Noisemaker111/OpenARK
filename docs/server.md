@@ -207,18 +207,36 @@ so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/ga
    maps first (canary; refused if every target has players), runs SaveWorld and waits
    on maps with players, snapshots the last known-good set (`gate/good/<map>/`), writes
    `maps/<map>/pending-change.json`, applies, and rolls back and blocks the hash if the
-   map dies or logs a fatal error during the soak.
+   map dies or logs a fatal error during the soak. arkfix is preloaded, so every map hands
+   over to a new server on it at once. A library's canary also boots on it, then must
+   write a forked autosave and run the whole 10-minute crash window before any other map
+   gets it (`wait::watch_canary`); a rollback on any target map stops the rollout.
+   Wave 1 (2026-12-07) reached all six maps 5 s apart on a 3-second canary, and crashed
+   on Extinction and The Island ten minutes later.
 4. Inside a production map (`ARKFIX_PROD=1` in `run-server.sh`), arkfix refuses to
    dlopen a liblivemods.so whose hash has no pass and isn't the known-good one,
    livemods refuses to mount a mod or switch spawn mode without a pass, and live kill
    tests are off. Refusals go to `maps/<map>/gate-refusal.json`; the old code keeps running.
 5. `ark supervise` (every map's start.sh) watches the server. A crash within 10 minutes
-   of a pending change restores the known-good libraries, mod list and settings, blocks
-   the artifact, writes `last-rollback.json` and restarts. A second crash within 5
+   of the server first running a pending change (for arkfix: of a process started after
+   the promote) restores the known-good libraries, mod list and settings, blocks the
+   artifact, writes `last-rollback.json` and restarts. Counting from the promote instead
+   let an arkfix that had not run yet become known-good on 2026-12-07. A supervisor keeps
+   the code it started with: after a gate fix, cold-restart the maps (`ark stop`, `ark
+   start`) to run it. A second crash within 5
    minutes (or one soon after a rollback) trips `crash-breaker.json` and leaves the map
    down instead of looping; `ark start <map>` or `ark gate reset-breaker <map>` clears
    it. `ark stop` marks its exit (`stop-requested`) so a stop is not a crash.
-6. A change that survives the window becomes the new known-good.
+6. A change that survives the window becomes the new known-good. Nothing else snapshots
+   known-good while a change is pending.
+7. `ark rollback <map>` always works: it cancels a handover in progress, rolls back even
+   when RCON doesn't answer, and restarts the map when its server runs another arkfix.
+
+Map jobs (restart, handover, start, stop) run inside the website; a website restart (a
+deploy) waits for them (`TimeoutStopSec=900`), and the CLI reports a job that vanished
+as a failure. ark's user services can't read the system journal (its user manager
+started before ark joined `systemd-journal`): wrap long jobs as
+`systemd-run --user ... sg systemd-journal -c "<cmd>"`.
 
 A map process started before the gate existed (a "legacy start", without `ARKFIX_PROD=1` in
 its environment) checks nothing: on 2026-12-07 The Island live-mounted Auto Engrams from a
