@@ -478,7 +478,7 @@ pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<Stri
             "empty".into()
         };
 
-        let _ = crate::gate::snapshot_known_good(&c.gate_dir(), &c.map_dir(&map), &map, &c.effective_mods(&map), false);
+        let _ = crate::gate::snapshot_known_good(&c.gate_dir(), &c.map_dir(&map), &map, &c.mods.clone(), false);
         let _ = write_server_files(c, &map);
         let _ = write_start_script(c, &map);
         let kv_path = c.live_settings_file(&map);

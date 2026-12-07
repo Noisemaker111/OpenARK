@@ -314,7 +314,7 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
             .ok_or_else(|| format!("--from-save '{raw_src}' did not match any cluster map"))?;
         map = found.map.clone();
         if !mods_explicit {
-            mods = c.effective_mods(&map);
+            mods = c.mods.clone();
         }
         Some(found.map)
     } else {

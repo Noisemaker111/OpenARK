@@ -150,7 +150,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
     let _ = std::fs::remove_file(gate::stop_marker(map_dir));
     sync_testmap_libs_to_state(&t);
     if gate::load_known_good_manifest(&t.gate_dir, map).is_none() {
-        let _ = gate::snapshot_known_good(&t.gate_dir, map_dir, map, &c.effective_mods(map), true);
+        let _ = gate::snapshot_known_good(&t.gate_dir, map_dir, map, &c.mods.clone(), true);
     }
 
     let sup_pid = map_dir.join("supervisor.pid");
@@ -229,7 +229,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                         }
                     }
                     gate::clear_pending_change(map_dir);
-                    let _ = gate::snapshot_known_good(&t.gate_dir, map_dir, map, &c.effective_mods(map), true);
+                    let _ = gate::snapshot_known_good(&t.gate_dir, map_dir, map, &c.mods.clone(), true);
                     eprintln!("ark supervise {map}: live change {} survived {crash_win}s — promoted to known-good", gate::short_hash(&pc.hash));
                 }
             }
@@ -307,9 +307,6 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                         if let Some(ref cp) = t.config_path {
                             if let Ok(mut live_cfg) = Config::load(cp) {
                                 live_cfg.mods.retain(|x| x != bad_mod);
-                                for list in live_cfg.map_mods.values_mut() {
-                                    list.retain(|x| x != bad_mod);
-                                }
                                 let _ = live_cfg.save(cp);
                                 let _ = write_server_files(&live_cfg, map);
                                 let _ = write_start_script(&live_cfg, map);
@@ -541,12 +538,12 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
 
     // Download any missing mods in the background before spawning standby so the standby
     // never blocks on SteamCMD.
-    let wanted_ids: Vec<u64> = c.effective_mods(map).iter().filter_map(|s| s.parse().ok()).collect();
+    let wanted_ids: Vec<u64> = c.mods.clone().iter().filter_map(|s| s.parse().ok()).collect();
     if !wanted_ids.is_empty() {
         crate::modinstall::ensure_installed(c, &wanted_ids).await?;
     }
     gate::seed_map_libraries(c, map)?;
-    let _ = gate::snapshot_known_good(&c.gate_dir(), &c.map_dir(map), map, &c.effective_mods(map), false);
+    let _ = gate::snapshot_known_good(&c.gate_dir(), &c.map_dir(map), map, &c.mods.clone(), false);
     write_server_files(c, map)?;
     write_start_script(c, map)?;
 

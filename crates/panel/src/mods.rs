@@ -87,21 +87,14 @@ pub async fn active_mods(c: &Config, map: &str) -> (Vec<String>, Option<u64>, Op
 
 pub async fn status(c: &Config) -> Value {
     let running = crate::server::running(c).await;
-    let mut ids: Vec<String> = c.mods.clone();
-    for list in c.map_mods.values() {
-        for id in list {
-            if !ids.contains(id) {
-                ids.push(id.clone());
-            }
-        }
-    }
+    let ids: Vec<String> = c.mods.clone();
     let workshop = crate::workshop_details(ids.clone()).await.unwrap_or_default();
     let updated = |id: &str| workshop.iter().find(|w| w["id"].as_str() == Some(id)).and_then(|w| w["updated"].as_u64());
     let server_copy = |id: &str| mtime(&c.server_dir().join(format!("ShooterGame/Content/Mods/{id}.mod")));
 
     let mut maps: Vec<Value> = vec![];
     for m in c.cluster_maps() {
-        let wanted = c.effective_mods(&m.map);
+        let wanted = c.mods.clone();
         let is_running = running.contains(&m.map);
         let (loaded, started, live) = if is_running { active_mods(c, &m.map).await } else { (vec![], None, None) };
         let live_phase = live.as_ref().and_then(|r| r.get("phase").and_then(|p| p.as_str())).unwrap_or("");
@@ -128,12 +121,8 @@ pub async fn status(c: &Config) -> Value {
     let mods: Vec<Value> = ids
         .iter()
         .map(|id| {
-            let every = c.mods.contains(id);
-            let only: Vec<&String> = c.map_mods.iter().filter(|(_, l)| l.contains(id)).map(|(m, _)| m).collect();
             json!({
                 "id": id,
-                "every_map": every,
-                "maps": if every { vec![] } else { only },
                 "server_copy": server_copy(id),
                 "updated": updated(id),
             })

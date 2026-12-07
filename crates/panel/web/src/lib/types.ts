@@ -104,7 +104,6 @@ export interface SettingsResp {
   official_maps: OfficialMap[];
   custom_maps: CustomMap[];
   mods: string[];
-  map_mods: Record<string, string[]>;
   admins: string[];
   settings: Record<string, string>;
   map_settings: Record<string, Record<string, string>>;
@@ -152,7 +151,7 @@ export interface LiveModReceipt {
 
 /** `/api/mods/status`: the server's side of every mod in the settings. */
 export interface ModsStatus {
-  mods: Array<{ id: string; every_map: boolean; maps: string[]; server_copy: number | null; updated: number | null }>;
+  mods: Array<{ id: string; server_copy: number | null; updated: number | null }>;
   maps: Array<{
     map: string;
     title: string;
