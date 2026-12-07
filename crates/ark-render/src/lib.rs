@@ -25,6 +25,7 @@ mod game {
 mod headless;
 mod hooks;
 mod loadfix;
+mod modsync;
 mod mallocfix;
 mod rhi_init;
 mod rhi_table;
