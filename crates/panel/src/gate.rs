@@ -1430,8 +1430,14 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
         .filter_map(|(l, p)| targets.iter().find(|t| &t.label == l).map(|t| (t, p)))
         .collect();
 
+    let started = now_unix();
+    let library = matches!(kind, "livemods" | "arkfix");
     for (idx, (t, has_players)) in ordered.iter().enumerate() {
         let is_canary = idx == 0 && !has_players;
+        // A rollback anywhere in the rollout (by the supervisor or by hand) stops it here.
+        if let Some((m, why)) = targets.iter().find_map(|x| rolled_back_since(&x.map_dir, started).map(|w| (x.label.clone(), w))) {
+            return Err(format!("PROMOTE HALTED before {}: {m} rolled back during this rollout ({why})", t.label));
+        }
         if t.tm.is_none() {
             seed_map_libraries(c, &t.key)?;
         }
@@ -1471,19 +1477,16 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
                 if t.tm.is_some() {
                     let _ = atomic_copy(Path::new(artifact), &map_dir.join("liblivemods.so"));
                 }
+                // The canary also boots on it: a fresh server loads livemods at its first tick.
+                if is_canary {
+                    hand_over_or_restore(c, t)?;
+                }
             }
             "arkfix" => {
                 atomic_copy(Path::new(artifact), &t.arkfix_dst)?;
                 // arkfix is preloaded, so only a new server process runs it: hand over now, so
                 // the soak below and the supervisor's crash window watch the change itself.
-                let ark = c.ark_dir.join("bin/ark");
-                let run = |args: &[&str]| Command::new(&ark).args(args).stdin(Stdio::null()).status().is_ok_and(|s| s.success());
-                if !run(&["restart", &t.key]) || !run(&["wait", &t.key, "ready"]) {
-                    let _ = restore_known_good(&t.gate_dir, map_dir, &t.key);
-                    clear_pending_change(map_dir);
-                    let _ = run(&["restart", &t.key]);
-                    return Err(format!("PROMOTE HALTED on {}: the server did not come back on the new libarkfix.so; restored known-good", t.label));
-                }
+                hand_over_or_restore(c, t)?;
                 println!("[promote] {}: running the new libarkfix.so", t.label);
             }
             "mod" => match &t.tm {
@@ -1515,7 +1518,20 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
         let wait_s = if is_canary { soak_secs.max(5) } else { 3 };
         let deadline = Instant::now() + Duration::from_secs(wait_s);
         let mut fail_reason: Option<String> = None;
-        while Instant::now() < deadline {
+        // A library canary is proven through what crashed wave 1: a fresh boot on it (done
+        // above), its first ticks, a forked autosave, and the whole crash window, before
+        // any other map gets it. Its client proof is the staging pass.
+        if is_canary && library {
+            let wt = match &t.tm {
+                Some(tm) => wait::target_from_testmap(c, tm),
+                None => wait::target_from_cluster_map(c, &t.key)?,
+            };
+            println!("[promote] {}: canary runs it through an autosave and {} s without a crash", t.label, crash_window_secs());
+            if let Err(e) = wait::watch_canary(&wt, Duration::from_secs(crash_window_secs()), Duration::from_secs(CANARY_AUTOSAVE_LIMIT_SECS)) {
+                fail_reason = Some(e);
+            }
+        }
+        while fail_reason.is_none() && Instant::now() < deadline {
             if !t.active(c) {
                 fail_reason = Some(read_tail_crash_reason(&t.log_path));
                 break;
@@ -1640,6 +1656,69 @@ pub fn rollback_web(c: &Config, by: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Autosaves come every 15 minutes by default; the canary waits for one.
+const CANARY_AUTOSAVE_LIMIT_SECS: u64 = 20 * 60;
+
+/// Hands a promote target over to a new server process on the files now on disk; on
+/// failure brings it back on known-good and stops the promote.
+fn hand_over_or_restore(c: &Config, t: &PromoteTarget) -> Result<(), String> {
+    let ark = c.ark_dir.join("bin/ark");
+    let run = |args: &[&str]| Command::new(&ark).args(args).stdin(Stdio::null()).status().is_ok_and(|s| s.success());
+    if run(&["restart", &t.key]) && run(&["wait", &t.key, "ready"]) {
+        return Ok(());
+    }
+    let _ = restore_known_good(&t.gate_dir, &t.map_dir, &t.key);
+    clear_pending_change(&t.map_dir);
+    let _ = run(&["restart", &t.key]);
+    Err(format!("PROMOTE HALTED on {}: the server did not come back on the new files; restored known-good", t.label))
+}
+
+pub struct RolledBack {
+    pub manifest: KnownGoodManifest,
+    /// The running server runs another arkfix than the restored one.
+    pub needs_restart: bool,
+}
+
+/// The file side of a rollback, which nothing may block: cancels a handover in progress (it
+/// would bring up a server on the libraries being rolled back), blocks the pending change,
+/// restores known-good, and leaves `last-rollback.json`, which stops a running promote.
+/// `running_maps` is the server's /proc/<pid>/maps, to tell whether it runs the arkfix on disk.
+pub fn rollback_files(gate_dir: &Path, map_dir: &Path, map: &str, why: &str, running_maps: Option<&str>) -> Result<RolledBack, String> {
+    let hdir = map_dir.join("handover");
+    if hdir.join("standby.pid").exists() || hdir.join("request").exists() {
+        let _ = std::fs::remove_file(hdir.join("request"));
+        atomic_write(&hdir.join("abort"), "abort\n")?;
+    }
+    let arkfix = map_dir.join("libarkfix.so");
+    let disk_before = hash_file(&arkfix).unwrap_or_default();
+    let running_replaced = running_maps.is_some_and(|m| m.lines().any(|l| l.contains(&*arkfix.to_string_lossy()) && l.ends_with("(deleted)")));
+    let pending = read_pending_change(map_dir);
+    if let Some(pc) = &pending {
+        let _ = block_artifact(gate_dir, &pc.kind, &pc.hash, map, why, now_unix().saturating_sub(pc.ts));
+    }
+    let manifest = restore_known_good(gate_dir, map_dir, map)?;
+    clear_pending_change(map_dir);
+    let _ = std::fs::remove_file(map_dir.join("crash-breaker.json"));
+    let note = json!({
+        "ts_unix": now_unix(),
+        "map": map,
+        "reason": why,
+        "blocked_hash": pending.as_ref().map(|p| p.hash.clone()).unwrap_or_default(),
+        "restored_livemods_hash": manifest.livemods_hash,
+        "restored_arkfix_hash": manifest.arkfix_hash,
+    });
+    atomic_write(&map_dir.join("last-rollback.json"), &format!("{note:#}\n"))?;
+    let needs_restart = running_replaced || (!manifest.arkfix_hash.is_empty() && disk_before != manifest.arkfix_hash);
+    Ok(RolledBack { manifest, needs_restart })
+}
+
+/// A rollback on any target map since the promote began, which stops the rollout.
+fn rolled_back_since(map_dir: &Path, since: u64) -> Option<String> {
+    let raw = std::fs::read_to_string(map_dir.join("last-rollback.json")).ok()?;
+    let v: Value = serde_json::from_str(&raw).ok()?;
+    (v["ts_unix"].as_u64()? >= since).then(|| v["reason"].as_str().unwrap_or("rolled back").to_string())
+}
+
 pub fn rollback_map(c: &Config, map_arg: &str, by: &str) -> Result<(), String> {
     let map = resolve_cluster_map(c, map_arg)?;
     let map_dir = c.map_dir(&map);
@@ -1654,12 +1733,18 @@ pub fn rollback_map(c: &Config, map_arg: &str, by: &str) -> Result<(), String> {
             Err(e) => println!("no save before rollback ({e}); rolling back anyway"),
         }
     }
-    if let Some(pc) = read_pending_change(&map_dir) {
-        let _ = block_artifact(&gdir, &pc.kind, &pc.hash, &map, "manually rolled back", now_unix().saturating_sub(pc.ts));
+    let running_maps = map_pid_sync(c, &map).and_then(|p| std::fs::read_to_string(format!("/proc/{p}/maps")).ok());
+    let rb = rollback_files(&gdir, &map_dir, &map, "manual rollback", running_maps.as_deref())?;
+    let manifest = rb.manifest;
+    // arkfix is preloaded: only a new server process runs the restored one. A cold restart
+    // also brings back a map the crash-loop breaker stopped, under the current supervisor.
+    if rb.needs_restart || !unit_active_sync(&c.unit(&map)) {
+        println!("restarting {map} on the restored libraries");
+        let st = Command::new("systemctl").args(["restart", &c.unit(&map)]).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
+        if !st.success() {
+            return Err(format!("restored {map}'s files, but systemctl restart {} failed", c.unit(&map)));
+        }
     }
-    let manifest = restore_known_good(&gdir, &map_dir, &map)?;
-    clear_pending_change(&map_dir);
-    let _ = std::fs::remove_file(map_dir.join("crash-breaker.json"));
     record_live_change(
         c,
         by,
@@ -1980,6 +2065,56 @@ mod tests {
         restore_known_good(&g, &mdir, "TheIsland").unwrap();
         assert_eq!(std::fs::read(mdir.join("liblivemods.so")).unwrap(), b"good-v1");
         assert_eq!(std::fs::read_to_string(mdir.join("live-mods.txt")).unwrap(), "1404697612\n");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rollback_during_a_handover_succeeds_and_stops_the_rollout() {
+        // Wave 1, 2026-12-07: `ark rollback` failed with EAGAIN while a handover ran.
+        let root = tmp_dir("rbhandover");
+        let g = root.join("gate");
+        let mdir = root.join("maps/Extinction");
+        std::fs::create_dir_all(mdir.join("handover")).unwrap();
+        std::fs::write(mdir.join("libarkfix.so"), b"arkfix-good").unwrap();
+        std::fs::write(mdir.join("liblivemods.so"), b"livemods-good").unwrap();
+        snapshot_known_good(&g, &mdir, "Extinction", &[], true).unwrap();
+        let started = now_unix();
+        assert_eq!(rolled_back_since(&mdir, started), None);
+
+        // A promote put new libraries down and a standby is booting on them.
+        write_pending_change(
+            &mdir,
+            &PendingChange {
+                ts: started,
+                kind: "arkfix".into(),
+                what: "promote arkfix".into(),
+                hash: hash_bytes(b"arkfix-bad"),
+                mod_id: None,
+                by: "test".into(),
+                prev_good_dir: String::new(),
+            },
+        )
+        .unwrap();
+        std::fs::write(mdir.join("libarkfix.so"), b"arkfix-bad").unwrap();
+        std::fs::write(mdir.join("liblivemods.so"), b"livemods-bad").unwrap();
+        std::fs::write(mdir.join("handover/standby.pid"), "4242\n").unwrap();
+        std::fs::write(mdir.join("handover/ready"), "").unwrap();
+        // The running server maps the arkfix that was on disk when it started.
+        let maps = format!("7f00-7f01 r-xp 0 08:01 1 {} (deleted)\n", mdir.join("libarkfix.so").display());
+
+        let rb = rollback_files(&g, &mdir, "Extinction", "manual rollback", Some(&maps)).unwrap();
+        assert!(mdir.join("handover/abort").exists(), "the standby on the bad files is cancelled");
+        assert_eq!(std::fs::read(mdir.join("libarkfix.so")).unwrap(), b"arkfix-good");
+        assert_eq!(std::fs::read(mdir.join("liblivemods.so")).unwrap(), b"livemods-good");
+        assert!(read_pending_change(&mdir).is_none());
+        assert!(check_blocked(&g, &hash_bytes(b"arkfix-bad")).is_some());
+        assert!(rb.needs_restart, "the running server still runs the bad arkfix");
+        assert!(rolled_back_since(&mdir, started).is_some(), "a running promote sees the rollback and stops");
+
+        // Rolling back a map already on known-good, running it, needs no restart.
+        let clean = format!("7f00-7f01 r-xp 0 08:01 1 {}\n", mdir.join("libarkfix.so").display());
+        let rb2 = rollback_files(&g, &mdir, "Extinction", "manual rollback", Some(&clean)).unwrap();
+        assert!(!rb2.needs_restart);
         let _ = std::fs::remove_dir_all(&root);
     }
 

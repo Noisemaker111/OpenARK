@@ -214,6 +214,55 @@ fn spawn_pid_watch(pid: u32, tx: mpsc::Sender<Ev>) -> Option<Child> {
     Some(child)
 }
 
+/// What a server journal line means to a canary: its forked autosave finished, or it crashed.
+#[derive(Debug, PartialEq)]
+pub enum CanaryEvent {
+    Autosave,
+    Crash(String),
+}
+
+pub fn canary_event(line: &str) -> Option<CanaryEvent> {
+    let l = line.trim();
+    if l.starts_with("arkfix: background save of ") && l.contains(" done") {
+        return Some(CanaryEvent::Autosave);
+    }
+    if ["Signal 11 caught", "CRASH CONTAINMENT", "unexpected exit", "CRASH LOOP PREVENTED"].iter().any(|k| l.contains(k)) {
+        return Some(CanaryEvent::Crash(l.to_string()));
+    }
+    None
+}
+
+/// Follows a server that has just switched to new libraries until it has run `window` and
+/// written an autosave through the forked path. Fails on the first crash, or when no
+/// autosave comes within `autosave_limit`.
+pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration) -> Result<(), String> {
+    let (tx, rx) = mpsc::channel();
+    let journal = spawn_journal(t, tx)?;
+    let _guard = ChildGuard(vec![journal]);
+    let t0 = Instant::now();
+    let mut saved = false;
+    loop {
+        let el = t0.elapsed();
+        if saved && el >= window {
+            return Ok(());
+        }
+        let deadline = if saved { window } else { autosave_limit.max(window) };
+        if el >= deadline {
+            return Err(format!("no autosave within {} s of the switch, so the forked save path is unproven", autosave_limit.as_secs()));
+        }
+        match rx.recv_timeout(deadline - el) {
+            Ok(Ev::Journal(line)) => match canary_event(&line) {
+                Some(CanaryEvent::Autosave) => saved = true,
+                Some(CanaryEvent::Crash(why)) => return Err(why),
+                None => {}
+            },
+            Ok(Ev::JournalEof) => return Err(format!("{}: lost the server journal", t.title)),
+            Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("{}: journal follower stopped", t.title)),
+        }
+    }
+}
+
 /// CLI entrypoint: `ark wait <map|testmap> ready|stopped|players [--count N | --empty]`.
 pub fn cmd_wait(c: &Config, args: &[&str]) -> Result<(), String> {
     if args.len() < 2 {
@@ -761,6 +810,23 @@ fn spawn_dir_watch_thread(dir: &Path, target_name: &'static str, tx: mpsc::Sende
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn canary_reads_autosave_and_crash_lines() {
+        use super::{CanaryEvent, canary_event};
+        // Real lines from the 2026-12-07 wave 1 servers.
+        assert_eq!(
+            canary_event("arkfix: background save of ../../../ShooterGame/Saved/SavedArks/Ragnarok.ark done: game thread 354.4 ms (fork), written 2390 ms later, 37703614 bytes"),
+            Some(CanaryEvent::Autosave)
+        );
+        assert!(matches!(canary_event("Signal 11 caught."), Some(CanaryEvent::Crash(_))));
+        assert!(matches!(
+            canary_event("ark supervise Extinction: unexpected exit ([2026.12.07-14.50.03:607][  0]Sever Is not set to official) (exit signal: 11 (SIGSEGV) (core dumped))); restarting once"),
+            Some(CanaryEvent::Crash(_))
+        ));
+        assert_eq!(canary_event("arkfix: UWorld::SaveToFile serialises autosaves in a forked copy of the server"), None);
+        assert_eq!(canary_event("livemods/spawns: ANPCZoneManager layout verification: true"), None);
+    }
+
     use super::*;
 
     #[test]
