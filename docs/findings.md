@@ -143,6 +143,15 @@ cumulative `allocstall`/`compact_stall`/refault counters since boot come from a 
 `llama-perplexity` run that streamed a model through the page cache (00:00-01:30, 350 MB/s
 page-in), not from the maps. KSM was costing 37% of a core for 117 MB net and is off.
 
+**Our own load does not cause the stops (2026-12-07 21:50Z).** Guest at ~4 of 12 cores
+busy, 20 s `vmpause` windows alternating with six extra `nice 19` busy loops: single-vCPU
+stops 11.1% / 12.8% of CPU time without them, 10.0% / 10.7% with them; whole-box freezes
+9-16 without, 1-3 with (busy vCPUs don't halt, so the host has none to wake late). The
+host takes vCPUs away for its own reasons (other tenants on shared cores); no guest load
+level, including a map over 100% of a core, explains it. Guest idle is plain HLT
+(`cpuidle` driver none); `cpuidle_haltpoll` could trim the whole-box part (needs a reboot),
+not the per-vCPU stops, which only dedicated cores remove.
+
 **Genesis' game-work hitches are world hazards ticking with nobody near (2026-12-07).**
 On a copy of Genesis 1's save with nobody on, 88% of slow-frame samples sat under
 `APrimalBuff::Tick`. Per class (bpftrace on the copy's own binary): `Buff_UnderwaterCyclone_C`
