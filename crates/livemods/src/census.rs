@@ -6,6 +6,8 @@
 //! by checking only the cached zone managers' `OverlappedDinos` lists when a zone's spawn-pass
 //! timestamp advances or at most every 5 seconds.
 use crate::reflect::{self, WeakPtr};
+#[path = "probe.rs"]
+mod probe;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -15,6 +17,7 @@ const WORLD_GAME_STATE_OFF: usize = 0x128;
 const WORLD_LEVELS_OFF: usize = 0x270;
 const LEVEL_ACTORS_OFF: usize = 0x88;
 const CLASS_CDO_OFF: usize = 0xf8;
+const WORLD_GAME_MODE_OFF: usize = 0x250;
 
 // Verified from ANPCZoneManager::Report (0x972ef2..0x973110) on Linux ShooterGameServer;
 // these three fields are native C++ members on ANPCZoneVolume (not reflected UPROPERTYs).
@@ -47,6 +50,8 @@ struct DinoClassMeta {
     class_name: String,
     carnivore: bool,
     attack_on_sight: bool,
+    /// False when the species decides in Blueprint and no test map has measured it.
+    verified: bool,
     pending_kill: Option<BoolSpec>,
     is_dead: Option<BoolSpec>,
     team_off: Option<usize>,
@@ -165,12 +170,21 @@ fn classify_actor(cache: &mut HashMap<usize, ActorKind>, actor: usize) -> &Actor
             let stops_outside_reach = atk.max_range > 0.0
                 && ai.attack_dest_offset > atk.max_range
                 && ai.flying_stop_offset > atk.max_range;
-            let attack_on_sight = ai.can_acquire_on_sight && atk.wild_real_dmg_attacks > 0 && !stops_outside_reach;
+            let measured = measured_player_desire(&class_name);
+            // Without a measurement, a natively-decided desire is positive for players on
+            // every measured species with an attack tree; a Blueprint one can go either way.
+            let wants_players = measured.or((!ai.bp_desire).then_some(true));
+            let attack_on_sight = ai.sight_targets
+                && ai.attack_tree
+                && atk.wild_real_dmg_attacks > 0
+                && !stops_outside_reach
+                && wants_players.unwrap_or(true);
             ActorKind::Dino(DinoClassMeta {
                 species,
                 class_name,
                 carnivore,
                 attack_on_sight,
+                verified: wants_players.is_some(),
                 pending_kill: bool_spec(actor, "bPendingKillPending"),
                 is_dead: bool_spec(actor, "bIsDead"),
                 team_off: reflect::offset(actor, "TargetingTeam"),
@@ -188,14 +202,36 @@ fn classify_actor(cache: &mut HashMap<usize, ActorKind>, actor: usize) -> &Actor
     })
 }
 
+/// Whether each species' AI wants a nearby player as a target: the game's own
+/// `GetTargetingDesire` (team rules and Blueprint overrides included), which a live map
+/// can't be asked without a player standing there. Measured on a test map by the probe
+/// (probe.rs) standing a player beside each species; regenerate with
+/// `bun tools/livemod/dino-behaviour.ts`.
+const PLAYER_DESIRE: &str = include_str!("dino_player_desire.tsv");
+
+fn measured_player_desire(class_name: &str) -> Option<bool> {
+    PLAYER_DESIRE.lines().find_map(|l| {
+        let mut f = l.split('\t');
+        (f.next()? == class_name).then(|| f.next() == Some("wants_players"))
+    })
+}
+
 struct AiInfo {
-    can_acquire_on_sight: bool,
+    sight_targets: bool,
+    bp_desire: bool,
+    attack_tree: bool,
     attack_dest_offset: f32,
     flying_stop_offset: f32,
 }
 
-/// Inspects `Controller` or `AIControllerClass->ClassDefaultObject` using ARK's own AI
-/// targeting properties (`bUseOverlapTargetCheck`, `HasEnemyTree`, `bUseAggro`, etc.).
+/// What the dino's AI does with a player nearby who hasn't touched it, from the same
+/// data the game's AI reads (live `Controller`, else `AIControllerClass`'s defaults):
+/// - its behaviour tree's FindTarget service (`APrimalDinoAIController::FindTarget`) only
+///   picks a target it wasn't hit by when `bUseOverlapTargetCheck` (or the game mode's
+///   `AIForceOverlapCheck`) is on, `bNotAllowedToFindTargets` is off and
+///   `bOnlyOverlapTargetCorpsesUnlessHasTarget` (corpse eaters) is off;
+/// - with a target it runs `HasEnemyTree`; only a tree with an attack task attacks
+///   (flee trees, like most fish and herbivores, run away from it instead).
 fn inspect_ai(actor: usize) -> AiInfo {
     let ctrl = reflect::get::<usize>(actor, "Controller")
         .filter(|&c| c != 0)
@@ -209,38 +245,72 @@ fn inspect_ai(actor: usize) -> AiInfo {
         });
     let Some(ai) = ctrl else {
         return AiInfo {
-            can_acquire_on_sight: false,
+            sight_targets: false,
+            bp_desire: false,
+            attack_tree: false,
             attack_dest_offset: 0.0,
             flying_stop_offset: 0.0,
         };
     };
+    let flag = |f: &'static str| reflect::get_bool(ai, f).unwrap_or(false);
     let range = reflect::get::<f32>(ai, "NaturalTargetingRange").unwrap_or(0.0);
-    let use_overlap = reflect::get_bool(ai, "bUseOverlapTargetCheck").unwrap_or(false);
-    let blocked = reflect::get_bool(ai, "bNotAllowedToFindTargets").unwrap_or(false);
-    let corpse_only = reflect::get_bool(ai, "bOnlyOverlapTargetCorpsesUnlessHasTarget").unwrap_or(false);
-    let use_aggro = reflect::get_bool(ai, "bUseAggro").unwrap_or(false);
-    let aggro_to_players_off = reflect::get_bool(ai, "AggroToPlayers") == Some(false)
-        || reflect::get_bool(ai, "AggroTowardsPlayers") == Some(false);
-    let has_enemy_ptr = reflect::get::<usize>(ai, "HasEnemyTree").unwrap_or(0);
-    let has_enemy_tree = if has_enemy_ptr != 0 { reflect::obj_name(has_enemy_ptr) } else { String::new() };
-    let force_players = reflect::get_bool(ai, "bForceOnlyTargetingPlayers").unwrap_or(false)
-        || reflect::get_bool(ai, "bForceOnlyTargetingPlayerOrTamed").unwrap_or(false);
-    let tree_l = has_enemy_tree.to_ascii_lowercase();
-    let is_flee = tree_l.is_empty() || tree_l.contains("flee") || tree_l.contains("passive") || tree_l.contains("runaway");
-    let can_acquire_on_sight = use_overlap
+    let sight_targets = (flag("bUseOverlapTargetCheck") || game_mode_forces_overlap())
         && range > 0.0
-        && !blocked
-        && !corpse_only
-        && !aggro_to_players_off
-        && !is_flee
-        && (force_players || use_aggro);
-    let attack_dest_offset = reflect::get::<f32>(ai, "AttackDestinationOffset").unwrap_or(0.0);
-    let flying_stop_offset = reflect::get::<f32>(ai, "FlyingReachedDestinationThresholdOffset").unwrap_or(0.0);
+        && !flag("bNotAllowedToFindTargets")
+        && !flag("bOnlyOverlapTargetCorpsesUnlessHasTarget");
+    let tree = reflect::get::<usize>(ai, "HasEnemyTree").unwrap_or(0);
     AiInfo {
-        can_acquire_on_sight,
-        attack_dest_offset,
-        flying_stop_offset,
+        sight_targets,
+        bp_desire: flag("bUseBPTargetingDesire"),
+        attack_tree: tree_attacks(tree, 0),
+        attack_dest_offset: reflect::get::<f32>(ai, "AttackDestinationOffset").unwrap_or(0.0),
+        flying_stop_offset: reflect::get::<f32>(ai, "FlyingReachedDestinationThresholdOffset").unwrap_or(0.0),
     }
+}
+
+fn game_mode_forces_overlap() -> bool {
+    let world = reflect::game_world();
+    if world == 0 {
+        return false;
+    }
+    let gm = unsafe { *((world + WORLD_GAME_MODE_OFF) as *const usize) };
+    gm != 0 && reflect::get_bool(gm, "AIForceOverlapCheck").unwrap_or(false)
+}
+
+// UBehaviorTree::RootNode, UBTCompositeNode::Children, sizeof(FBTCompositeChild) from the
+// PDB; the probe's tree dump (`dino-bt.req`) reads the Linux server with them.
+const BT_ROOT: usize = 0x28;
+const BTCOMP_CHILDREN: usize = 0x50;
+const BTCHILD_SIZE: usize = 0x30;
+
+/// True when the tree (or a tree it runs) has the attack task.
+fn tree_attacks(tree: usize, depth: u32) -> bool {
+    fn node_attacks(node: usize, depth: u32) -> bool {
+        if node == 0 || depth > 32 {
+            return false;
+        }
+        let (data, num) = unsafe { read_tarray(node + BTCOMP_CHILDREN) };
+        (0..num.min(64)).any(|i| {
+            let child = data as usize + i * BTCHILD_SIZE;
+            let comp = unsafe { *(child as *const usize) };
+            let task = unsafe { *((child + 8) as *const usize) };
+            if comp != 0 {
+                return node_attacks(comp, depth + 1);
+            }
+            if task == 0 {
+                return false;
+            }
+            if reflect::is_a(task, "BTTask_AttackTarget") {
+                return true;
+            }
+            reflect::is_a(task, "BTTask_RunBehavior")
+                && tree_attacks(reflect::get::<usize>(task, "BehaviorAsset").unwrap_or(0), depth + 1)
+        })
+    }
+    if tree == 0 || depth > 8 {
+        return false;
+    }
+    node_attacks(unsafe { *((tree + BT_ROOT) as *const usize) }, depth)
 }
 
 struct AttackSummary {
@@ -307,22 +377,8 @@ struct TeamDef {
 }
 
 impl TeamDef {
-    fn is_exclusion(self) -> bool { (self.flags & 0x01) != 0 }
+    /// `FNamedTeamDefinition::bIsCarnivore` (bit 3 of the flags at +0x08, from the PDB).
     fn is_carnivore(self) -> bool { (self.flags & 0x08) != 0 }
-    fn target_players_only(self) -> bool { (self.flags & 0x10) != 0 }
-    fn force_target_players(self) -> bool { (self.flags & 0x20) != 0 }
-    fn ignored_by_all(self) -> bool { (self.flags & 0x40) != 0 }
-
-    /// True when ARK's `FNamedTeamDefinition` marks this team as hostile to players on sight.
-    fn hostile_to_players(self) -> bool {
-        if self.target_players_only() || self.force_target_players() {
-            return true;
-        }
-        if self.ignored_by_all() {
-            return false;
-        }
-        self.is_carnivore() || self.is_exclusion()
-    }
 }
 
 fn read_team_defs() -> Vec<TeamDef> {
@@ -527,6 +583,7 @@ fn poll_zones(st: &mut CensusState, world: usize, force_all: bool) {
 
 /// Called from `livemods_tick` and `livemods_tick_v2` on the game thread.
 pub fn tick(dir: &Path) {
+    probe::tick(dir);
     STATE.with(|cell| {
         let mut guard = cell.borrow_mut();
         let st = guard.get_or_insert_with(CensusState::new);
@@ -579,11 +636,13 @@ struct SpeciesAgg {
     min_level: i32,
     max_level: i32,
     level_120_plus: u32,
+    verified: bool,
 }
 
 impl SpeciesAgg {
-    fn new(species: String, class_name: String) -> Self {
+    fn new(species: String, class_name: String, verified: bool) -> Self {
         Self {
+            verified,
             species,
             class_name,
             count: 0,
@@ -729,8 +788,7 @@ fn write_census(st: &mut CensusState, world: usize, dir: &Path) {
                     let level_val = dino_level(&mut st.status_cache, actor, meta.status_off);
                     let td = (team >= 0).then(|| team_defs.get(team as usize).copied()).flatten();
                     let carn = meta.carnivore || td.is_some_and(TeamDef::is_carnivore);
-                    let team_hostile = td.is_some_and(TeamDef::hostile_to_players);
-                    let aos = meta.attack_on_sight && team_hostile;
+                    let aos = meta.attack_on_sight;
                     total_wild += 1;
                     if carn {
                         total_carnivore += 1;
@@ -751,7 +809,7 @@ fn write_census(st: &mut CensusState, world: usize, dir: &Path) {
                     }
                     by_class
                         .entry(cls)
-                        .or_insert_with(|| SpeciesAgg::new(meta.species.clone(), meta.class_name.clone()))
+                        .or_insert_with(|| SpeciesAgg::new(meta.species.clone(), meta.class_name.clone(), meta.verified))
                         .record(level_val, carn, aos);
                 }
             }
@@ -763,7 +821,8 @@ fn write_census(st: &mut CensusState, world: usize, dir: &Path) {
     for agg in by_class.into_values() {
         let entry = by_species
             .entry(agg.species.clone())
-            .or_insert_with(|| SpeciesAgg::new(agg.species.clone(), agg.class_name.clone()));
+            .or_insert_with(|| SpeciesAgg::new(agg.species.clone(), agg.class_name.clone(), true));
+        entry.verified &= agg.verified;
         entry.count += agg.count;
         entry.aggressive += agg.aggressive;
         entry.carnivore += agg.carnivore;
@@ -952,7 +1011,7 @@ fn write_census(st: &mut CensusState, world: usize, dir: &Path) {
         let pct = if s.count > 0 { (s.aggressive as f64 / s.count as f64) * 100.0 } else { 0.0 };
         let comma = if i + 1 < species_list.len() { "," } else { "" };
         out.push_str(&format!(
-            "    {{\"species\":{},\"class_name\":{},\"count\":{},\"avg_level\":{avg:.1},\"min_level\":{},\"max_level\":{},\"level_120_plus\":{},\"aggressive\":{},\"aggressive_pct\":{pct:.1},\"carnivore\":{},\"attack_on_sight\":{}}}{comma}\n",
+            "    {{\"species\":{},\"class_name\":{},\"count\":{},\"avg_level\":{avg:.1},\"min_level\":{},\"max_level\":{},\"level_120_plus\":{},\"aggressive\":{},\"aggressive_pct\":{pct:.1},\"carnivore\":{},\"attack_on_sight\":{},\"aggression_verified\":{}}}{comma}\n",
             jstr(&s.species),
             jstr(&s.class_name),
             s.count,
@@ -962,6 +1021,7 @@ fn write_census(st: &mut CensusState, world: usize, dir: &Path) {
             s.aggressive,
             s.carnivore,
             s.attack_on_sight,
+            s.verified,
         ));
     }
     out.push_str("  ],\n");
