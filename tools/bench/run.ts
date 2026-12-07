@@ -12,6 +12,7 @@
  *                                                               joins a running server (the VPS) from the main menu
  *   bun tools/bench/run.ts --cleanup                            closes games a killed run left open, takes the DLL out
  *   options: --map TheIsland  --extra "<switches>"  --no-build  --force  --quiet-after <s>
+ *            --while-gaming: runs next to the owner's game, hidden (-arkhidden: no window, never takes focus)
  *
  * Watching: the DLL writes every step to ark-render-diag.jsonl (bench lines, mod
  * downloads, joins) plus, from its own thread every 5 s, `alive` while the game ticks or
@@ -36,14 +37,14 @@ const opt = (n: string, d = "") => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
 const VALUED = ["--renderer", "--connect", "--query-port", "--map", "--extra", "--quiet-after"];
-const KNOWN = [...VALUED, "--server", "--join", "--no-build", "--force", "--cleanup"];
+const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--no-build", "--force", "--cleanup"];
 if (flag("help") || args.includes("-h")) {
   // The usage is this file's own header comment.
   const head = readFileSync(import.meta.path, "utf8").split("*/")[0];
   console.log(head.split("\n").filter((l) => l.startsWith(" *")).map((l) => l.slice(3)).join("\n"));
   process.exit(0);
 }
-const unknown = args.filter((a) => a.startsWith("-") && !KNOWN.includes(a));
+const unknown = args.filter((a, i) => a.startsWith("-") && !KNOWN.includes(a) && !VALUED.includes(args[i - 1]));
 if (unknown.length) {
   console.error(`unknown option ${unknown.join(" ")}; see --help`);
   process.exit(1);
@@ -53,6 +54,8 @@ const scriptArg = positional[0] || "spawn-point";
 const renderer = opt("renderer", "both") as "both" | "d3d11" | "vulkan" | "headless";
 const asServer = flag("server");
 const localJoin = flag("join");
+const menuOnly = flag("menu");
+const whileGaming = flag("while-gaming");
 const connect = opt("connect");
 const queryPort = opt("query-port", "27015");
 const map = opt("map", "TheIsland");
@@ -122,13 +125,13 @@ function trackPid(pid: number | undefined) {
 // ---- refusals ---------------------------------------------------------------------
 if (!flag("force")) {
   if (running("ShooterGame") || running("ShooterGameServer")) die("ARK or its server is already running");
-  if (renderer !== "headless" && !asServer) {
+  if (renderer !== "headless" && !asServer && !whileGaming) {
     const other = ps(`Get-Process | Where-Object { $_.ProcessName -match '-Win64-Shipping$|^Subnautica|^ROB' } | ForEach-Object ProcessName`).stdout.trim();
-    if (other) die(`another game is running: ${other} (--force to run anyway)`);
+    if (other) die(`another game is running: ${other} (--while-gaming or --force to run anyway)`);
     const picker = join(homedir(), "4thwall", "tools", "compute.mjs");
     if (existsSync(picker)) {
       const r = spawnSync("node", [picker, "pick", "local-gpu"], { encoding: "utf8" });
-      if (r.status) die(`the GPU is not free (--force to run anyway):\n${r.stdout}${r.stderr}`);
+      if (r.status) die(`the GPU is not free (--while-gaming or --force to run anyway):\n${r.stdout}${r.stderr}`);
     }
   }
 }
@@ -227,6 +230,9 @@ async function runOne(r: string): Promise<Outcome> {
       target = [];
       script = `join 127.0.0.1:7777\ncmd EnableCheats ${adminPw}\n${script}`;
     }
+    if (menuOnly) {
+      target = [`-arkqport=${queryPort}`];
+    }
     if (connect) {
       // Main menu first; the join is the script's first step, so the password stays
       // out of the script file.
@@ -234,7 +240,9 @@ async function runOne(r: string): Promise<Outcome> {
       script = `join ${connect}\n${script}`;
     }
     const mode = { vulkan: ["-vulkan", "-savevulkanpsocacheonexit"], headless: ["-arkheadless", "-unattended", "-nosound", "-ResX=320", "-ResY=180", "-windowed"], d3d11: [], both: [] }[r] || [];
-    launch = [...target, "-arkbench", "-nosplash", "-NoBattlEye", ...mode, ...extra.split(/\s+/).filter(Boolean)];
+    // While the owner plays, the test game stays hidden: no window, no focus, small and windowed.
+    const quiet = whileGaming ? ["-arkhidden", ...(mode.includes("-windowed") ? [] : ["-windowed", "-ResX=640", "-ResY=360"])] : [];
+    launch = [...target, "-arkbench", "-nosplash", "-NoBattlEye", ...mode, ...quiet, ...extra.split(/\s+/).filter(Boolean)];
   }
   writeFileSync(join(bin, "ark-bench.txt"), script);
 
@@ -284,7 +292,7 @@ async function runOne(r: string): Promise<Outcome> {
     } else if (e.kind === "done") {
       milestones.done = t;
       say("script finished");
-    } else if (["steam_ticket", "steam_ticket_failed", "arkjoin_ipc", "net_failure", "travel_failure"].includes(e.kind)) {
+    } else if (["steam_ticket", "steam_ticket_failed", "arkjoin_ipc", "arkjoin_ipc_received", "browser_found", "browser_step", "browser_stream", "bench_at_menu", "net_failure", "travel_failure"].includes(e.kind)) {
       say(`${e.kind}: ${e.msg}`);
     } else if (e.kind === "alive" && Date.now() - lastPrinted >= 30000) {
       say(`still running: ${e.msg}`, "\x1b[2m");

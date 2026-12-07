@@ -2,6 +2,9 @@
 //!
 //! ```text
 //! wait-world             until a map is loaded and ticking (client and server)
+//! wait-menu              until back on MainMenu, not loading (client)
+//! open-browser           open the in-game server list via UUI_MainMenu (client)
+//! find-server <needle>   wait until a server whose name contains needle is listed (client)
 //! wait-controller        until the local player controller exists (client)
 //! wait-pawn              until it controls a pawn, i.e. the player is in the world (client)
 //! spawn                  like wait-pawn, but with no character yet (a fresh save stops
@@ -31,6 +34,9 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
     WaitWorld,
+    WaitMenu,
+    OpenBrowser,
+    FindServer(String),
     WaitController,
     WaitPawn,
     Spawn,
@@ -50,7 +56,10 @@ pub enum Step {
 impl Step {
     /// Steps that act through a local player, which a dedicated server doesn't have.
     pub fn needs_local_player(&self) -> bool {
-        matches!(self, Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where)
+        matches!(
+            self,
+            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where
+        )
     }
 }
 
@@ -78,6 +87,9 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
         };
         match word {
             "wait-world" => steps.push(Step::WaitWorld),
+            "wait-menu" => steps.push(Step::WaitMenu),
+            "open-browser" => steps.push(Step::OpenBrowser),
+            "find-server" if !rest.is_empty() => steps.push(Step::FindServer(rest.to_string())),
             "wait-controller" => steps.push(Step::WaitController),
             "wait-pawn" => steps.push(Step::WaitPawn),
             "spawn" => steps.push(Step::Spawn),
