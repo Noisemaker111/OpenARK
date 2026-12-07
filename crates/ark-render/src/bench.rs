@@ -345,6 +345,8 @@ struct Run {
     join_failures: u32,
     /// When `find-server` first saw a matching row (gives other maps a moment to stream in).
     browser_first_match: Option<Instant>,
+    /// Rows `scroll-list` has seen built so far.
+    browser_rows: usize,
     /// Seconds from launch until the main menu, the game world, and the player's body
     /// first appeared: how long ARK takes to become playable.
     reached: [Option<f64>; 3],
@@ -785,6 +787,7 @@ pub fn install() {
             join_retry_after: None,
             join_failures: 0,
             browser_first_match: None,
+            browser_rows: 0,
             reached: [None; 3],
             shown: None,
             progress: (Instant::now(), 0),
@@ -1366,6 +1369,26 @@ fn controller(e: &Engine) -> Option<*mut c_void> {
 }
 
 /// The local player's controller in whatever world is loaded, the main menu's included.
+/// The open Join ARK list (null while it isn't open); None without its symbols.
+fn list_sessions_ui(e: &Engine) -> Option<*mut c_void> {
+    let (get_vc, get_ui, cls_fn) = (e.get_viewport_client?, e.get_ui_scene?, e.ui_list_sessions_class?);
+    unsafe {
+        let world = *(e.world as *const *mut c_void);
+        let vc = if world.is_null() { std::ptr::null_mut() } else { get_vc(world) };
+        let cls = cls_fn();
+        if vc.is_null() || cls.is_null() {
+            return Some(std::ptr::null_mut());
+        }
+        let mut u = get_ui(vc, cls, std::ptr::null_mut());
+        if u.is_null() {
+            if let Some(apc) = any_controller(e) {
+                u = get_ui(vc, cls, apc);
+            }
+        }
+        Some(u)
+    }
+}
+
 fn any_controller(e: &Engine) -> Option<*mut c_void> {
     let world = unsafe { *(e.world as *const *mut c_void) };
     if world.is_null() {
@@ -1819,26 +1842,8 @@ fn step(e: &Engine, r: &mut Run) {
                     const OFF_MAX_PLAYERS: usize = 0x60c;
                     const OFF_PING: usize = 0x620;
                     const OFF_HAS_PW: usize = 0x628;
-                    if let (Some(get_vc), Some(get_ui), Some(cls_fn)) = (
-                        e.get_viewport_client,
-                        e.get_ui_scene,
-                        e.ui_list_sessions_class,
-                    ) {
+                    if let Some(ui) = list_sessions_ui(e) {
                         unsafe {
-                            let world = *(e.world as *const *mut c_void);
-                            let vc = if world.is_null() { std::ptr::null_mut() } else { get_vc(world) };
-                            let cls = cls_fn();
-                            let ui = if !vc.is_null() && !cls.is_null() {
-                                let mut u = get_ui(vc, cls, std::ptr::null_mut());
-                                if u.is_null() {
-                                    if let Some(apc) = any_controller(e) {
-                                        u = get_ui(vc, cls, apc);
-                                    }
-                                }
-                                u
-                            } else {
-                                std::ptr::null_mut()
-                            };
                             if ui.is_null() {
                                 false
                             } else {
@@ -1888,6 +1893,31 @@ fn step(e: &Engine, r: &mut Run) {
                         return;
                     }
                 }
+                Step::ScrollList(rows) => match list_sessions_ui(e) {
+                    Some(ui) if !ui.is_null() => {
+                        let (built, listed) = unsafe { crate::browserfix::scroll_list_to_end(ui) };
+                        if built > r.browser_rows {
+                            r.browser_rows = built;
+                            r.progress = (Instant::now(), r.ticks);
+                        }
+                        let done = built >= *rows;
+                        if done {
+                            say(&format!("scrolled the server list to {built} rows ({listed} servers listed)"));
+                            crate::diag::event(
+                                "browser_scrolled",
+                                &format!("{built} rows built, {listed} servers listed"),
+                                &format!("\"rows\":{built},\"listed\":{listed}"),
+                            );
+                            r.browser_rows = 0;
+                        }
+                        done
+                    }
+                    Some(_) => false,
+                    None => {
+                        fail(e, r, "scroll-list: missing UUI_ListSessions symbols");
+                        return;
+                    }
+                },
                 Step::WaitController => pc.is_some(),
                 Step::WaitPawn => pc.is_some_and(pawn),
                 Step::Spawn => match (pc, e.respawn) {

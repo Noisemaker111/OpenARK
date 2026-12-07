@@ -608,6 +608,9 @@ fn main() {
                 "?AddChild@UPanelWidget@@QEAAPEAVUPanelSlot@@PEAVUWidget@@@Z",
                 "?ClearChildren@UPanelWidget@@QEAAXXZ",
                 "?SetScrollOffset@UScrollBox@@QEAAXM@Z",
+                "?GetScrollOffset@UScrollBox@@QEAAMXZ",
+                "?GetScrollMax@UScrollBox@@QEAAMXZ",
+                "?GetScrollContentSize@UScrollBox@@QEAA?AUFVector2D@@XZ",
                 "?StaticClass@UDataListEntryButton_ListSession@@SAPEAVUClass@@XZ",
                 "?IsChildOf@UStruct@@QEBA_NPEBV1@@Z",
                 "??$CreateWidget@VUDataListEntryButton_ListSession@@@@YAPEAVUDataListEntryButton_ListSession@@PEAVUWorld@@PEAVUClass@@@Z",
@@ -660,6 +663,17 @@ fn main() {
             .all(|f| fs_slots.iter().any(|s| s == f))
                 && img.by_name.contains_key("?ParseSearchResult@FOnlineAsyncTaskSteamFindServerBase@@QEAAXPEAVgameserveritem_t@@@Z");
             check(fs_ok, format!("{stem}: server-list task Tick/CreateQuery in its vtable, ParseSearchResult present"));
+            // fix 10 (servers asked as the list scrolls): Steam's per-server answers, found by
+            // address in the task's ISteamMatchmakingServerListResponse table.
+            let resp_vt = "??_7FOnlineAsyncTaskSteamFindServers@@6BISteamMatchmakingServerListResponse@@@";
+            let resp_slots: Vec<String> = (0..3).filter_map(|i| img.slot(resp_vt, i)).collect();
+            let resp_ok = [
+                "?ServerResponded@FOnlineAsyncTaskSteamFindServerBase@@UEAAXPEAXH@Z",
+                "?ServerFailedToRespond@FOnlineAsyncTaskSteamFindServerBase@@UEAAXPEAXH@Z",
+            ]
+            .iter()
+            .all(|f| resp_slots.iter().any(|s| s == f));
+            check(resp_ok, format!("{stem}: server-list answers (ServerResponded/FailedToRespond) in their vtable"));
         }
     }
     for f in &a[2..] {
