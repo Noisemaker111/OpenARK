@@ -868,8 +868,35 @@ function tameHeadline(name: string, short = name) {
   };
 }
 
-export const CURATED_MODS = [
-  { id: "2182894352", name: "Custom Dino Levels", note: "Fixes The Island's ~2.5% high-level skew to Ragnarok/high-level odds. Supports WantsHighLevels / WantsRagLevels." },
+/** A mod's own setting, written as one `[section]` of an ini file's extra lines. */
+export interface ModOption {
+  title: string;
+  help: string;
+  file: "GameUserSettings.ini" | "Game.ini";
+  section: string;
+  /** [value, label, the section's lines ("" leaves the section out)] */
+  choices: Array<[string, string, string]>;
+}
+
+export const CURATED_MODS: Array<{ id: string; name: string; note: string; options?: ModOption[] }> = [
+  {
+    id: "2182894352",
+    name: "Custom Dino Levels",
+    note: "Fixes The Island's ~2.5% high-level skew to Ragnarok/high-level odds. Supports WantsHighLevels / WantsRagLevels.",
+    options: [
+      {
+        title: "Spawn curve",
+        help: "How often high-level wild dinos spawn",
+        file: "GameUserSettings.ini",
+        section: "CustomLevelDistrib",
+        choices: [
+          ["high", "High levels", "WantsHighLevels=True"],
+          ["rag", "Ragnarok", "WantsRagLevels=True"],
+          ["off", "Mod default", ""],
+        ],
+      },
+    ],
+  },
   { id: "731604991", name: "Structures Plus (S+)", note: "Clean snapping, resource pull, pickup gun, quieter generators. Place near top." },
   { id: "1609138312", name: "Dino Storage v2", note: "Soul Traps with zero cryo sickness and lag-free dino storage terminals." },
   { id: "1404697612", name: "Awesome SpyGlass!", note: "Wild stat points, torpor, and taming food directly on screen." },

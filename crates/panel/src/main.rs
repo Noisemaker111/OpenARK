@@ -15,6 +15,7 @@ mod bob_kb;
 mod cli;
 mod config;
 mod http;
+mod mods;
 mod pack;
 mod pelican;
 mod server;
@@ -1082,6 +1083,13 @@ async fn workshop_search(State(app): State<Shared>, h: HeaderMap, axum::extract:
         Ok(items) => Json(json!({ "items": items })).into_response(),
         Err(e) => err(StatusCode::BAD_GATEWAY, e),
     }
+}
+
+async fn mods_status(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(r) = app.session(&h, false) {
+        return r;
+    }
+    Json(mods::status(&app.cfg()).await).into_response()
 }
 
 async fn workshop_details(ids: Vec<String>) -> Result<Vec<Value>, String> {
@@ -2380,6 +2388,7 @@ async fn main() {
                 .route("/api/player/{what}", post(player))
                 .route("/api/workshop", post(workshop))
                 .route("/api/workshop/search", get(workshop_search))
+                .route("/api/mods/status", get(mods_status))
                 .route("/api/settings", get(get_settings).put(put_settings))
                 .route("/api/access", post(update_access))
                 .route("/api/templates", post(save_template))
