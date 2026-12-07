@@ -389,7 +389,20 @@ fn switch_value(prefix: &str) -> Option<String> {
     None
 }
 
+/// `resolve_uncached`, remembered for the last address: a join waiting on mod downloads
+/// asks every tick, and DNS doesn't belong on the game thread that often.
 fn resolve_host_port(addr: &str) -> String {
+    static LAST: Mutex<Option<(String, String)>> = Mutex::new(None);
+    let mut g = LAST.lock().unwrap();
+    if let Some((_, r)) = g.as_ref().filter(|(a, _)| a == addr) {
+        return r.clone();
+    }
+    let r = resolve_uncached(addr);
+    *g = Some((addr.to_string(), r.clone()));
+    r
+}
+
+fn resolve_uncached(addr: &str) -> String {
     use std::net::{SocketAddr, ToSocketAddrs};
     let (host_port, rest) = match addr.split_once('?') {
         Some((hp, q)) => (hp, Some(q)),
@@ -733,6 +746,11 @@ fn poll_ipc_join(e: &Engine) {
     };
     let resolved = resolve_host_port(addr);
     if let Ok(sa) = resolved.parse::<std::net::SocketAddrV4>() {
+        if !crate::modsync::ready(*sa.ip(), qport) {
+            // Downloads still running: read the request again next poll.
+            let _ = std::fs::write(&ipc, line);
+            return;
+        }
         if let Some(oid) = query_server_owning_id(*sa.ip(), qport) {
             let ip_u32 = u32::from_be_bytes(sa.ip().octets());
             *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, ip_u32, sa.port()));
@@ -1408,17 +1426,19 @@ fn step(e: &Engine, r: &mut Run) {
                         let mode = e.net_mode.map(|f| unsafe { f(menu) });
                         let loading = unsafe { *(e.async_loading as *const bool) };
                         let backoff_ready = r.join_retry_after.is_none_or(|t| Instant::now() >= t);
-                        if backoff_ready && r.join_sent.is_none_or(|t| t.elapsed().as_secs() >= 30 && mode == Some(0) && !loading) {
-                            let (clean_addr, pw) = split_join_password(address);
-                            let resolved = resolve_host_port(&clean_addr);
-                            if let Some(hp) = resolved.split('?').next() {
-                                if let Ok(sa) = hp.parse::<std::net::SocketAddrV4>() {
-                                    let ipc_q = IPC_QPORT.load(Relaxed);
-                                    let qport = if ipc_q != 0 {
-                                        ipc_q
-                                    } else {
-                                        switch_value("-arkqport=").and_then(|s| s.parse::<u16>().ok()).unwrap_or(27015)
-                                    };
+                        let ready_to_open = backoff_ready && r.join_sent.is_none_or(|t| t.elapsed().as_secs() >= 30 && mode == Some(0) && !loading);
+                        let (clean_addr, pw) = split_join_password(address);
+                        let resolved = resolve_host_port(&clean_addr);
+                        let target = resolved.split('?').next().and_then(|hp| hp.parse::<std::net::SocketAddrV4>().ok());
+                        let qport = match IPC_QPORT.load(Relaxed) {
+                            0 => switch_value("-arkqport=").and_then(|s| s.parse::<u16>().ok()).unwrap_or(27015),
+                            q => q,
+                        };
+                        // The server's mods first: an `open` without them only fails.
+                        let mods_ready = target.is_none_or(|sa| crate::modsync::ready(*sa.ip(), qport));
+                        if ready_to_open && mods_ready {
+                            if let Some(sa) = target {
+                                {
                                     if let Some(oid) = query_server_owning_id(*sa.ip(), qport) {
                                         let ip_u32 = u32::from_be_bytes(sa.ip().octets());
                                         *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, ip_u32, sa.port()));

@@ -408,6 +408,14 @@ fn main() {
                 cmissing.is_empty(),
                 format!("{stem}: {} of {} cpufix symbols {cmissing:?}", CLIENT_CPUFIX_NEEDED.len() - cmissing.len(), CLIENT_CPUFIX_NEEDED.len()),
             );
+            // modsync.rs: the default online subsystem and, in each subsystem's vtable,
+            // the two Workshop methods it finds there by address.
+            check(img.by_name.contains_key("?Get@IOnlineSubsystem@@SAPEAV1@AEBVFName@@@Z"), format!("{stem}: modsync IOnlineSubsystem::Get"));
+            for vt in ["??_7FSteamEOSCompositeSubsystem@@6BIOnlineSubsystem@@@", "??_7FOnlineSubsystemSteam@@6BIOnlineSubsystem@@@"] {
+                let names: Vec<String> = (0..64).filter_map(|i| img.slot(vt, i)).collect();
+                let has = |m: &str| names.iter().any(|n| n.contains(m));
+                check(has("?SubscribeAndInstall@") && has("?GetModInstallStatus@"), format!("{stem}: modsync {vt} holds SubscribeAndInstall + GetModInstallStatus"));
+            }
             // `-arkheadless`: the branch it patches, and the null renderer's tables it wraps
             // are as long as the D3D11 ones the wrappers were generated from.
             let at = |n: &str| img.by_name.get(n).copied();
