@@ -41,16 +41,17 @@ const PACK_KEY = "ark_speedup_pack_installed";
 
 export function readHasSpeedupPack(): boolean {
   try {
-    return window.localStorage.getItem(PACK_KEY) === "1";
+    // Default on: stock ARK's own steam://connect fails ("Unable to query server info for
+    // invite"), so the pack's Join is the one that works; friends without it switch it off.
+    return window.localStorage.getItem(PACK_KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 
 export function writeHasSpeedupPack(v: boolean): void {
   try {
-    if (v) window.localStorage.setItem(PACK_KEY, "1");
-    else window.localStorage.removeItem(PACK_KEY);
+    window.localStorage.setItem(PACK_KEY, v ? "1" : "0");
   } catch {
     // ignore storage errors in private browsing
   }
