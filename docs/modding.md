@@ -73,7 +73,8 @@ affected the same way: its blood comes back from the server after the hit counts
   creature itself (already counted), struck another character, landed short of the creature
   (something stood in the way), when no living wild creature of that class is within 10 m of where
   the client saw it, or beyond 150 m. More than 8 waiting claims per player are dropped. A claim
-  that passes is handed to that same server arrow's `OnImpact`, so the game's own code applies its
+  that passes is handed to that same server arrow's `OnImpact` (its first-impact flags cleared, as it already
+  landed where the server flew it), so the game's own code applies its
   damage, body-part multiplier and stuck arrow once. Verdicts are counted in
   `<testmap state>/hitreg.json`, one line per claim in `hitreg.jsonl`.
 - Rewinding creatures to the shooter's fire time (lag compensation) was the other way: it keeps
@@ -81,8 +82,20 @@ affected the same way: its blood comes back from the server after the hit counts
   history, and still disagrees with the screen wherever the client's smoothing differs. Judging
   only hits a player saw costs nothing per tick and keeps every check on the server.
 
-Proof: `tools/bench/fight.txt` (a Raptor that runs at the player and bites, shot at its head up
-close, and a Parasaur shot at its head and body from 15-40 m), before and after, on a testmap.
+Proof: `tools/bench/fight.txt` (charging Raptors shot at the head up close, fleeing Parasaurs
+from 15-40 m; under 60 s on the warm client), before and after, on a testmap.
+
+Measured on a TheIsland testmap copy, arkfix on as on the live maps (2026-12-07):
+- Long fights (charging Raptor's head up close, then Parasaurs from 15-40 m, 6.5 min a run): the
+  server counted 10 of 25 arrows the player saw strike before (5 of 18 head shots), 26 of 33 after
+  (two runs).
+- Every claim the judge saw on the testmap (125, short checks included): 54 the server's own arrow
+  had already counted, 24 it had missed and were applied (31% of the hits a player saw that had a
+  server arrow), 21 refused because the server's arrow struck another character (Raptors charge in
+  a pack), 10 on a creature already dead, 7 with no such creature near where the client saw it
+  (early runs also counted dead ones here), 6 with no server arrow in time, 3 blocked short.
+- The 50 s `fight.txt` (three runs each) is too short to tell before from after: 24 of 33 before,
+  18 of 24 after. It proves the path works, not the size of the gain.
 
 ## Measured loop speed (before vs after)
 

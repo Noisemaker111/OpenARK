@@ -583,16 +583,6 @@ fn fight_tick(e: &Engine, r: &mut Run, pc: *mut c_void, secs: f64, reach_cm: f32
             .filter(|&&t| only.is_empty() || object_name(e, t as *const u8).to_ascii_lowercase().contains(&only.to_ascii_lowercase()))
             .filter_map(|&t| creature(t as *const u8).filter(|c| c.team < WILD_TEAM_MAX && c.health > 0.0).map(|c| (t, d2(c.at), c.health)))
             .min_by(|x, y| x.1.total_cmp(&y.1));
-        let Some((t, _, health)) = next else { return false };
-        if f.target != 0 {
-            say(&format!("fight: target gone after {} shots; next is {}", f.shots, object_name(e, t as *const u8)));
-        }
-        f.target = t;
-        f.last_health = health;
-        FIGHT_TARGET.store(t, Relaxed);
-        if let Ok(mut log) = OWN_IMPACT_LOG.lock() {
-            log.clear();
-        }
         // The arrow that killed the old target shows as its last health drop; the others
         // still in flight can't be judged either way and are left out.
         let killed = f.target != 0 && creature(f.target as *const u8).is_some_and(|c| c.health < f.last_health);
@@ -602,120 +592,142 @@ fn fight_tick(e: &Engine, r: &mut Run, pc: *mut c_void, secs: f64, reach_cm: f32
         f.pending.clear();
         f.seen = None;
         f.vel = [0.0; 3];
-        f.head_bone = if head { head_bone(e, t as *const u8) } else { None };
+        if let Some((t, _, health)) = next {
+            if f.target != 0 {
+                say(&format!("fight: target gone after {} shots; next is {}", f.shots, object_name(e, t as *const u8)));
+            }
+            f.target = t;
+            f.last_health = health;
+            f.head_bone = if head { head_bone(e, t as *const u8) } else { None };
+        } else if f.target != 0 {
+            // Every target is dead (arrows that count kill them fast): the step ends on time.
+            say(&format!("fight: no target left after {} shots", f.shots));
+            f.target = 0;
+        }
+        FIGHT_TARGET.store(f.target, Relaxed);
+        if let Ok(mut log) = OWN_IMPACT_LOG.lock() {
+            log.clear();
+        }
     }
-    let Some(c) = creature(f.target as *const u8) else { return false };
-    let impacts = OWN_IMPACT_LOG.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
-    for i in impacts {
-        if let Some(&(at, from, pitch)) = f.launches.iter().rev().find(|l| l.0 < i.at) {
-            let t = (i.at - at).as_secs_f32();
-            let x = ((i.point[0] - from[0]).powi(2) + (i.point[1] - from[1]).powi(2)).sqrt();
-            let v = x / t / pitch.cos();
-            let g = 2.0 * (from[2] + v * pitch.sin() * t - i.point[2]) / (t * t);
-            if x > 500.0 && (0.1..5.0).contains(&t) && (500.0..20000.0).contains(&v) && (50.0..5000.0).contains(&g) {
-                f.flight = [f.flight[0] + v, f.flight[1] + g, f.flight[2] + 1.0];
+    'combat: {
+        let Some(c) = (f.target != 0).then(|| creature(f.target as *const u8)).flatten() else {
+            if f.holding.take().is_some() {
+                unsafe { stop(pc) };
+            }
+            break 'combat;
+        };
+        let impacts = OWN_IMPACT_LOG.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
+        for i in impacts {
+            if let Some(&(at, from, pitch)) = f.launches.iter().rev().find(|l| l.0 < i.at) {
+                let t = (i.at - at).as_secs_f32();
+                let x = ((i.point[0] - from[0]).powi(2) + (i.point[1] - from[1]).powi(2)).sqrt();
+                let v = x / t / pitch.cos();
+                let g = 2.0 * (from[2] + v * pitch.sin() * t - i.point[2]) / (t * t);
+                if x > 500.0 && (0.1..5.0).contains(&t) && (500.0..20000.0).contains(&v) && (50.0..5000.0).contains(&g) {
+                    f.flight = [f.flight[0] + v, f.flight[1] + g, f.flight[2] + 1.0];
+                }
+            }
+            let what = if i.actor == 0 { "nothing".to_string() } else { object_name(e, i.actor as *const u8).trim_end_matches(|c: char| c.is_ascii_digit()).to_string() };
+            *f.struck.entry(what).or_default() += 1;
+            if !i.on_target {
+                continue;
+            }
+            let bone = fname_string(e, &i.bone);
+            let dist = (0..3).map(|k| (i.point[k] - me[k]).powi(2)).sum::<f32>().sqrt();
+            f.pending.push_back((i.at, bone, dist));
+        }
+        if c.health < f.last_health - 0.01 {
+            f.applied += 1;
+            f.damage += f.last_health - c.health;
+            // The server's verdict reaches this client about one round trip after the client's
+            // own arrow struck; the oldest struck arrow is the one it answers.
+            if let Some((_, bone, dist)) = f.pending.pop_front() {
+                f.arrows.push((bone, dist, true));
             }
         }
-        let what = if i.actor == 0 { "nothing".to_string() } else { object_name(e, i.actor as *const u8).trim_end_matches(|c: char| c.is_ascii_digit()).to_string() };
-        *f.struck.entry(what).or_default() += 1;
-        if !i.on_target {
-            continue;
+        f.last_health = c.health;
+        while f.pending.front().is_some_and(|p| p.0.elapsed().as_secs_f32() > 2.0) {
+            let (_, bone, dist) = f.pending.pop_front().unwrap();
+            f.arrows.push((bone, dist, false));
         }
-        let bone = fname_string(e, &i.bone);
-        let dist = (0..3).map(|k| (i.point[k] - me[k]).powi(2)).sum::<f32>().sqrt();
-        f.pending.push_back((i.at, bone, dist));
-    }
-    if c.health < f.last_health - 0.01 {
-        f.applied += 1;
-        f.damage += f.last_health - c.health;
-        // The server's verdict reaches this client about one round trip after the client's
-        // own arrow struck; the oldest struck arrow is the one it answers.
-        if let Some((_, bone, dist)) = f.pending.pop_front() {
-            f.arrows.push((bone, dist, true));
+        let gap = ((me[0] - c.at[0]).powi(2) + (me[1] - c.at[1]).powi(2)).sqrt() - c.radius;
+        // A target that ran off is followed by one teleport, as a player would run after it; a
+        // far-shot fight steps back out once the creature has closed in.
+        let ran_off = gap > reach_cm.max(1500.0) && f.last_fire.is_none_or(|t| t.elapsed().as_secs_f64() > 3.0);
+        let too_close = from_cm > 0.0 && gap < from_cm * 0.5 && f.last_fire.is_none_or(|t| t.elapsed().as_secs_f64() > 1.0);
+        if (ran_off || too_close) && f.holding.is_none() {
+            let (dx, dy) = (me[0] - c.at[0], me[1] - c.at[1]);
+            let flat = (dx * dx + dy * dy).sqrt().max(1.0);
+            let dist = c.radius + 45.0 + if from_cm > 0.0 { (from_cm + reach_cm) * 0.5 } else { reach_cm * 0.5 };
+            let _ = console(e, pc, &format!("cheat SetPlayerPos {:.0} {:.0} {:.0}", c.at[0] + dx / flat * dist, c.at[1] + dy / flat * dist, c.at[2] - c.half_height + 100.0));
+            f.teleports += 1;
+            f.last_fire = Some(Instant::now());
         }
-    }
-    f.last_health = c.health;
-    while f.pending.front().is_some_and(|p| p.0.elapsed().as_secs_f32() > 2.0) {
-        let (_, bone, dist) = f.pending.pop_front().unwrap();
-        f.arrows.push((bone, dist, false));
-    }
-    let gap = ((me[0] - c.at[0]).powi(2) + (me[1] - c.at[1]).powi(2)).sqrt() - c.radius;
-    // A target that ran off is followed by one teleport, as a player would run after it; a
-    // far-shot fight steps back out once the creature has closed in.
-    let ran_off = gap > reach_cm.max(1500.0) && f.last_fire.is_none_or(|t| t.elapsed().as_secs_f64() > 3.0);
-    let too_close = from_cm > 0.0 && gap < from_cm * 0.5 && f.last_fire.is_none_or(|t| t.elapsed().as_secs_f64() > 1.0);
-    if (ran_off || too_close) && f.holding.is_none() {
-        let (dx, dy) = (me[0] - c.at[0], me[1] - c.at[1]);
-        let flat = (dx * dx + dy * dy).sqrt().max(1.0);
-        let dist = c.radius + 45.0 + if from_cm > 0.0 { (from_cm + reach_cm) * 0.5 } else { reach_cm * 0.5 };
-        let _ = console(e, pc, &format!("cheat SetPlayerPos {:.0} {:.0} {:.0}", c.at[0] + dx / flat * dist, c.at[1] + dy / flat * dist, c.at[2] - c.half_height + 100.0));
-        f.teleports += 1;
-        f.last_fire = Some(Instant::now());
-    }
-    let now = Instant::now();
-    if let Some((t, p)) = f.seen {
-        let dt = (now - t).as_secs_f32();
-        if dt >= 0.05 {
-            for k in 0..3 {
-                f.vel[k] = 0.7 * f.vel[k] + 0.3 * (c.at[k] - p[k]) / dt;
+        let now = Instant::now();
+        if let Some((t, p)) = f.seen {
+            let dt = (now - t).as_secs_f32();
+            if dt >= 0.05 {
+                for ((v, now_at), was_at) in f.vel.iter_mut().zip(c.at).zip(p) {
+                    *v = 0.7 * *v + 0.3 * (now_at - was_at) / dt;
+                }
+                f.seen = Some((now, c.at));
             }
+        } else {
             f.seen = Some((now, c.at));
         }
-    } else {
-        f.seen = Some((now, c.at));
-    }
-    let mut aim = f.head_bone.and_then(|b| bone_location(e, f.target as *const u8, b)).unwrap_or(c.at);
-    let eye = [me[0], me[1], me[2] + 60.0];
-    let speed = if f.flight[2] >= 1.0 { f.flight[0] / f.flight[2] } else { 3000.0 };
-    let flight_s = ((aim[0] - eye[0]).powi(2) + (aim[1] - eye[1]).powi(2)).sqrt() / speed;
-    for k in 0..2 {
-        aim[k] += f.vel[k] * flight_s;
-    }
-    let mut rot = look_at(eye, aim);
-    if f.flight[2] >= 1.0 {
-        let (v, g) = (f.flight[0] / f.flight[2], f.flight[1] / f.flight[2]);
-        let x = ((aim[0] - eye[0]).powi(2) + (aim[1] - eye[1]).powi(2)).sqrt().max(1.0);
-        let y = aim[2] - eye[2];
-        let d = v.powi(4) - g * (g * x * x + 2.0 * y * v * v);
-        // The low arc through the aim point; out of reach, the farthest one (45 degrees).
-        rot[0] = if d >= 0.0 { ((v * v - d.sqrt()) / (g * x)).atan().to_degrees() } else { 45.0 };
-    }
-    f.pitch = rot[0].to_radians();
-    let set_rot: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
-    unsafe { set_rot(pc, &rot) };
-    match f.holding {
-        Some(t) if t.elapsed().as_secs_f64() >= hold_s as f64 => {
-            unsafe { stop(pc) };
-            f.holding = None;
-            f.last_fire = Some(Instant::now());
-            f.launches.push_back((Instant::now(), [me[0], me[1], me[2] + 60.0], f.pitch));
-            if f.launches.len() > 4 {
-                f.launches.pop_front();
+        let mut aim = f.head_bone.and_then(|b| bone_location(e, f.target as *const u8, b)).unwrap_or(c.at);
+        let eye = [me[0], me[1], me[2] + 60.0];
+        let speed = if f.flight[2] >= 1.0 { f.flight[0] / f.flight[2] } else { 3000.0 };
+        let flight_s = ((aim[0] - eye[0]).powi(2) + (aim[1] - eye[1]).powi(2)).sqrt() / speed;
+        for (a, v) in aim.iter_mut().zip(f.vel).take(2) {
+            *a += v * flight_s;
+        }
+        let mut rot = look_at(eye, aim);
+        if f.flight[2] >= 1.0 {
+            let (v, g) = (f.flight[0] / f.flight[2], f.flight[1] / f.flight[2]);
+            let x = ((aim[0] - eye[0]).powi(2) + (aim[1] - eye[1]).powi(2)).sqrt().max(1.0);
+            let y = aim[2] - eye[2];
+            let d = v.powi(4) - g * (g * x * x + 2.0 * y * v * v);
+            // The low arc through the aim point; out of reach, the farthest one (45 degrees).
+            rot[0] = if d >= 0.0 { ((v * v - d.sqrt()) / (g * x)).atan().to_degrees() } else { 45.0 };
+        }
+        f.pitch = rot[0].to_radians();
+        let set_rot: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
+        unsafe { set_rot(pc, &rot) };
+        match f.holding {
+            Some(t) if t.elapsed().as_secs_f64() >= hold_s as f64 => {
+                unsafe { stop(pc) };
+                f.holding = None;
+                f.last_fire = Some(Instant::now());
+                f.launches.push_back((Instant::now(), [me[0], me[1], me[2] + 60.0], f.pitch));
+                if f.launches.len() > 4 {
+                    f.launches.pop_front();
+                }
             }
-        }
-        Some(_) => {}
-        None if !f.kind.is_empty() && weapon_kind(&held_weapon(e, pc).0) != f.kind => {
-            if f.reloaded.is_none_or(|t| t.elapsed().as_secs_f64() >= 3.0) {
-                use_inventory_item(e, pc, &f.kind);
-                f.reloaded = Some(Instant::now());
+            Some(_) => {}
+            None if !f.kind.is_empty() && weapon_kind(&held_weapon(e, pc).0) != f.kind => {
+                if f.reloaded.is_none_or(|t| t.elapsed().as_secs_f64() >= 3.0) {
+                    use_inventory_item(e, pc, &f.kind);
+                    f.reloaded = Some(Instant::now());
+                }
             }
-        }
-        // An empty bow fires nothing and the game doesn't always reload it on its own (a
-        // weapon equipped before its arrows reached this client), so reload as R does.
-        None if held_weapon(e, pc).1 == 0 && current_weapon(pc).is_some_and(|w| unsafe { *((w as *const u8).add(crate::game::field::AShooterWeapon_CurrentAmmo) as *const i32) } > 0) => {
-            if let (Some(reload), Some(w)) = (e.start_reload, current_weapon(pc))
-                && f.reloaded.is_none_or(|t| t.elapsed().as_secs_f64() >= 3.0)
-            {
-                unsafe { reload(w, false) };
-                f.reloaded = Some(Instant::now());
+            // An empty bow fires nothing and the game doesn't always reload it on its own (a
+            // weapon equipped before its arrows reached this client), so reload as R does.
+            None if held_weapon(e, pc).1 == 0 && current_weapon(pc).is_some_and(|w| unsafe { *((w as *const u8).add(crate::game::field::AShooterWeapon_CurrentAmmo) as *const i32) } > 0) => {
+                if let (Some(reload), Some(w)) = (e.start_reload, current_weapon(pc))
+                    && f.reloaded.is_none_or(|t| t.elapsed().as_secs_f64() >= 3.0)
+                {
+                    unsafe { reload(w, false) };
+                    f.reloaded = Some(Instant::now());
+                }
             }
+            None if gap <= reach_cm && gap >= from_cm && f.last_fire.is_none_or(|t| t.elapsed().as_secs_f64() >= 0.9) => {
+                unsafe { start(pc) };
+                f.holding = Some(Instant::now());
+                f.shots += 1;
+            }
+            None => {}
         }
-        None if gap <= reach_cm && gap >= from_cm && f.last_fire.is_none_or(|t| t.elapsed().as_secs_f64() >= 0.9) => {
-            unsafe { start(pc) };
-            f.holding = Some(Instant::now());
-            f.shots += 1;
-        }
-        None => {}
     }
     r.progress = (Instant::now(), r.ticks);
     if f.started.elapsed().as_secs_f64() < secs || f.holding.is_some() || !f.pending.is_empty() {
