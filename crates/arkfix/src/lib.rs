@@ -2978,7 +2978,64 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
     original(gm, delta);
     if gm != 0 {
         maybe_apply_live_settings(gm);
+        maybe_mount_live_mods();
     }
+}
+
+/// Live mod installs live in their own library (crates/livemods), loaded from next to
+/// this one (or `ARKFIX_LIVEMODS`) and loaded again whenever its file changes, so that
+/// code changes without restarting the map. Each version is loaded from its own copy:
+/// a Rust library can't be unloaded, and the old copy stays mapped, unused.
+fn maybe_mount_live_mods() {
+    use std::time::{Instant, UNIX_EPOCH};
+    type Tick = unsafe extern "C" fn(*const libc::c_char);
+    thread_local! {
+        static LAST_CHECK: Cell<Option<Instant>> = const { Cell::new(None) };
+        static LOADED: Cell<((u64, u32), Option<Tick>)> = const { Cell::new(((0, 0), None)) };
+        static DIR: RefCell<Option<std::ffi::CString>> = const { RefCell::new(None) };
+    }
+    let now = Instant::now();
+    if !LAST_CHECK.with(|c| c.get().is_some_and(|t| now.duration_since(t).as_millis() < 500)) {
+        LAST_CHECK.with(|c| c.set(Some(now)));
+        if let Some(lib) = livemods_path() {
+            let mtime = std::fs::metadata(&lib)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| (d.as_secs(), d.subsec_nanos()));
+            if let Some(mtime) = mtime.filter(|&m| m != LOADED.with(|l| l.get().0)) {
+                let copy = std::env::temp_dir().join(format!("arkfix-livemods-{}-{}-{}.so", std::process::id(), mtime.0, mtime.1));
+                let tick = std::fs::copy(&lib, &copy).ok().and_then(|_| unsafe {
+                    let path = std::ffi::CString::new(copy.as_os_str().as_encoded_bytes()).ok()?;
+                    let h = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+                    let f = if h.is_null() { std::ptr::null_mut() } else { libc::dlsym(h, c"livemods_tick".as_ptr()) };
+                    (!f.is_null()).then(|| std::mem::transmute::<*mut libc::c_void, Tick>(f))
+                });
+                let _ = std::fs::remove_file(&copy);
+                eprintln!("arkfix: live mods library {} {}", lib.display(), if tick.is_some() { "loaded" } else { "failed to load" });
+                LOADED.with(|l| l.set((mtime, tick.or(l.get().1))));
+            }
+        }
+    }
+    let Some(tick) = LOADED.with(|l| l.get().1) else { return };
+    if DIR.with(|d| d.borrow().is_none()) {
+        let Some(dir) = live_settings_path().and_then(|p| p.parent().map(|d| d.to_path_buf())) else { return };
+        let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
+        DIR.with(|d| *d.borrow_mut() = Some(c));
+    }
+    DIR.with(|d| unsafe { tick(d.borrow().as_ref().unwrap().as_ptr()) });
+}
+
+fn livemods_path() -> Option<std::path::PathBuf> {
+    if let Some(p) = std::env::var_os("ARKFIX_LIVEMODS").filter(|p| !p.is_empty()) {
+        return Some(p.into());
+    }
+    let mut info: libc::Dl_info = unsafe { std::mem::zeroed() };
+    if unsafe { libc::dladdr(livemods_path as *const libc::c_void, &mut info) } == 0 || info.dli_fname.is_null() {
+        return None;
+    }
+    let me = std::path::PathBuf::from(unsafe { std::ffi::CStr::from_ptr(info.dli_fname) }.to_str().ok()?);
+    Some(me.with_file_name("liblivemods.so"))
 }
 
 // ---------------------------------------------------------------------------
