@@ -23,7 +23,7 @@
  * logs and summary.json (milestone times). Exit code 1 on any failure.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { basename, join, resolve } from "node:path";
 import { homedir } from "node:os";
