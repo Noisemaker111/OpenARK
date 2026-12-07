@@ -5,6 +5,8 @@
 //! wait-menu              until back on MainMenu, not loading (client)
 //! open-browser           open the in-game server list via UUI_MainMenu (client)
 //! find-server <needle>   wait until a server whose name contains needle is listed (client)
+//! scroll-list 200        keep scrolling the open server list to its end, as a player
+//!                        dragging the scrollbar, until 200 rows are on it (client)
 //! wait-controller        until the local player controller exists (client)
 //! wait-pawn              until it controls a pawn, i.e. the player is in the world (client)
 //! spawn                  like wait-pawn, but with no character yet (a fresh save stops
@@ -37,6 +39,7 @@ pub enum Step {
     WaitMenu,
     OpenBrowser,
     FindServer(String),
+    ScrollList(usize),
     WaitController,
     WaitPawn,
     Spawn,
@@ -58,7 +61,7 @@ impl Step {
     pub fn needs_local_player(&self) -> bool {
         matches!(
             self,
-            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where
+            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where
         )
     }
 }
@@ -90,6 +93,7 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
             "wait-menu" => steps.push(Step::WaitMenu),
             "open-browser" => steps.push(Step::OpenBrowser),
             "find-server" if !rest.is_empty() => steps.push(Step::FindServer(rest.to_string())),
+            "scroll-list" => steps.push(Step::ScrollList(rest.parse().map_err(|_| err("scroll-list takes a row count"))?)),
             "wait-controller" => steps.push(Step::WaitController),
             "wait-pawn" => steps.push(Step::WaitPawn),
             "spawn" => steps.push(Step::Spawn),

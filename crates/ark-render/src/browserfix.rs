@@ -39,6 +39,11 @@
 //!    right after last-played and show without ticking Password Protected (all of ours have a
 //!    join password). `-arkpinhost=<ip>` names the host, `-arkpinhost=none` turns it off.
 //!    The `browser_pinned` diag event says how long after the search start they showed.
+//! 10. Servers asked as the list scrolls (`FOnlineAsyncTaskSteamFindServers` Tick and its
+//!    ServerResponded/ServerFailedToRespond, vtable): row widgets are built only down to a
+//!    screen below what the player sees, and Steam's query pauses once that many servers are
+//!    in, instead of pinging all ~5,000 at once; scrolling builds the next screen and asks the
+//!    next servers on the master's list. Same servers in the end, fetched as they are wanted.
 //!
 //! Disable optimizations with `-noarkbrowserfix` for apples-to-apples A/B benchmarks
 //! (timing wrappers still record every step in `ark-render.log` and `ark-render-diag.jsonl`).
@@ -110,6 +115,9 @@ pub const SYM_TEXTBLOCK_SET_STRING: &str = "?SetString@UTextBlock@@QEAAXAEBVFStr
 pub const SYM_PANEL_ADD_CHILD: &str = "?AddChild@UPanelWidget@@QEAAPEAVUPanelSlot@@PEAVUWidget@@@Z";
 pub const SYM_PANEL_CLEAR_CHILDREN: &str = "?ClearChildren@UPanelWidget@@QEAAXXZ";
 pub const SYM_SCROLLBOX_SET_OFFSET: &str = "?SetScrollOffset@UScrollBox@@QEAAXM@Z";
+pub const SYM_SCROLLBOX_GET_OFFSET: &str = "?GetScrollOffset@UScrollBox@@QEAAMXZ";
+pub const SYM_SCROLLBOX_GET_MAX: &str = "?GetScrollMax@UScrollBox@@QEAAMXZ";
+pub const SYM_SCROLLBOX_CONTENT_SIZE: &str = "?GetScrollContentSize@UScrollBox@@QEAA?AUFVector2D@@XZ";
 pub const SYM_ROW_STATIC_CLASS: &str = "?StaticClass@UDataListEntryButton_ListSession@@SAPEAVUClass@@XZ";
 pub const SYM_USTR_IS_CHILD_OF: &str = "?IsChildOf@UStruct@@QEBA_NPEBV1@@Z";
 pub const SYM_CREATE_ROW_WIDGET: &str =
@@ -141,6 +149,10 @@ pub const SYM_FS_CREATE_QUERY: &str =
     "?CreateQuery@FOnlineAsyncTaskSteamFindServerBase@@UEAAXPEAPEAUMatchMakingKeyValuePair_t@@AEAH@Z";
 pub const SYM_FS_PARSE_RESULT: &str =
     "?ParseSearchResult@FOnlineAsyncTaskSteamFindServerBase@@QEAAXPEAVgameserveritem_t@@@Z";
+/// The task's `ISteamMatchmakingServerListResponse` (at task + 0x28): Steam's answers per server.
+pub const SYM_VT_FS_RESPONSE: &str = "??_7FOnlineAsyncTaskSteamFindServers@@6BISteamMatchmakingServerListResponse@@@";
+pub const SYM_FS_SERVER_RESPONDED: &str = "?ServerResponded@FOnlineAsyncTaskSteamFindServerBase@@UEAAXPEAXH@Z";
+pub const SYM_FS_SERVER_FAILED: &str = "?ServerFailedToRespond@FOnlineAsyncTaskSteamFindServerBase@@UEAAXPEAXH@Z";
 
 // Exact RIP-independent prologues verified via `pdbscan disasm` on ShooterGame.exe:
 pub const PROLOGUE_GS_ON_FOUND: &[u8] = &[
@@ -287,11 +299,14 @@ const STEAM_FAV_FLAG_FAVORITE: u32 = 1;
 // FOnlineAsyncTaskSteamFindServerBase (`pdbscan client summary ...::Tick`).
 const FS_SUBSYSTEM: usize = 0x10;
 const FS_IS_COMPLETE: usize = 0x18;
+const FS_RESPONSE: usize = 0x28; // ISteamMatchmakingServerListResponse base
+const FS_REFRESH_DONE: usize = 0x31; // bServerRefreshComplete: Steam has asked every server
+const FS_ELAPSED: usize = 0x4c; // ElapsedTime, s; the search gives up at 240 s without answers
 const FS_MM_SERVERS: usize = 0x38;
 const FS_QUERY_FLAGS: usize = 0x40; // bHistory, bFavorites, bFriends, bLAN, bDirectJoin
 const FS_PENDING: usize = 0x50; // TIndirectArray<FPendingSearchResultSteam>
 const FS_SEARCH_SETTINGS: usize = 0x60; // TSharedPtr<FOnlineSessionSearch>
-const SEARCH_MAX_RESULTS: usize = 0x1c;
+const FS_REQUEST: usize = 0x70; // HServerListRequest
 const OSS_STEAM_APP_ID: usize = 0x11c;
 const GSI_DO_NOT_REFRESH: usize = 0x0d;
 const GSI_APP_ID: usize = 0x90;
@@ -300,12 +315,14 @@ const MMS_VT_REQUEST_INTERNET: usize = 0x00;
 const MMS_VT_RELEASE: usize = 0x30;
 const MMS_VT_DETAILS: usize = 0x38;
 const MMS_VT_CANCEL: usize = 0x40;
+const MMS_VT_COUNT: usize = 0x58;
+const MMS_VT_REFRESH_SERVER: usize = 0x60;
 const MM_KV_LEN: usize = 256;
 
 /// The owner's server host; `-arkpinhost=<ip>` names another, `-arkpinhost=none` turns it off.
 const PINNED_HOST_DEFAULT: &str = "77.216.152.253";
-/// Servers one internet search lists before Steam stops querying; `-arklistmax=<n>`, 0 = stock.
-const LIST_MAX_DEFAULT: i32 = 200;
+/// Rows to a screen until the list has been laid out once and the real number is known.
+const FIRST_SCREEN_ROWS: usize = 20;
 
 // ---------------------------------------------------------------------------
 // Global state & resolved addresses
@@ -355,6 +372,9 @@ struct Helpers {
     panel_add_child: usize,
     panel_clear_children: usize,
     scrollbox_set_offset: usize,
+    scrollbox_get_offset: usize,
+    scrollbox_get_max: usize,
+    scrollbox_content_size: usize,
     row_static_class: usize,
     ustr_is_child_of: usize,
     create_row_widget: usize,
@@ -390,6 +410,24 @@ struct UiWidgetState {
     consumed_count: i32,
     seen_keys: HashSet<String>,
     last_search_type: i32,
+    /// Listed servers whose row widget is not built yet: rows are built only down to a
+    /// screen below what the player sees (~1.5 ms each), the rest as they scroll.
+    unbuilt: std::collections::VecDeque<(RowSpec, OwnedSession)>,
+    /// Rows to keep built; 0 = two screens.
+    target: usize,
+    /// Rows a screen holds, measured from the laid-out list; 0 = not measured yet.
+    screen_rows: usize,
+    /// Content height when rows were last added; more wait until the layout has taken them in.
+    grown_at: Option<f32>,
+}
+
+impl UiWidgetState {
+    fn screen(&self) -> usize {
+        if self.screen_rows == 0 { FIRST_SCREEN_ROWS } else { self.screen_rows }
+    }
+    fn target(&self) -> usize {
+        if self.target == 0 { 2 * self.screen() } else { self.target }
+    }
 }
 
 static UI_STATES: Mutex<Option<HashMap<usize, UiWidgetState>>> = Mutex::new(None);
@@ -1163,6 +1201,16 @@ pub(crate) fn on_game_tick() {
     let pending = PENDING_UI.swap(0, Ordering::AcqRel) as *mut c_void;
     if !pending.is_null() && ENABLED.load(Ordering::Relaxed) {
         unsafe { ui_on_found_impl(pending) };
+    }
+    let active = ACTIVE_UI.load(Ordering::Relaxed) as *mut c_void;
+    if let (false, true, Some(h)) = (active.is_null(), ENABLED.load(Ordering::Relaxed), HELPERS.get()) {
+        // The Steam search paused with a screen to spare: sort what is in, as the end of a
+        // stock search does.
+        let paused = LIST_PAUSES.load(Ordering::Acquire);
+        if LIST_PAUSES_SORTED.swap(paused, Ordering::AcqRel) != paused {
+            unsafe { hook_ui_refresh_slots(active) };
+        }
+        unsafe { grow_rows(h, active) };
     }
     if !ENABLED.load(Ordering::Relaxed) || FAV_BOOT_WARMED.load(Ordering::Relaxed) {
         return;
@@ -1958,6 +2006,9 @@ unsafe extern "system" fn hook_ui_remove_all(ui: *mut c_void) {
         if let Some(st) = g.get_or_insert_with(HashMap::new).get_mut(&(ui as usize)) {
             st.consumed_count = 0;
             st.seen_keys.clear();
+            st.unbuilt.clear();
+            st.target = 0;
+            st.grown_at = None;
         }
     }
     log_step("remove_all", t0.elapsed().as_micros() as u64, &format!("rows={had}"));
@@ -1976,6 +2027,107 @@ unsafe extern "system" fn hook_ui_on_found(ui: *mut c_void) {
     } else {
         unsafe { ui_on_found_impl(ui) };
     }
+}
+
+/// Builds row widgets at the end of the list, in order.
+unsafe fn build_rows(h: &Helpers, ui: *mut c_void, rows: &[(RowSpec, OwnedSession)], show_build_col: bool) {
+    let set_en: unsafe extern "system" fn(*mut c_void, bool) = unsafe { std::mem::transmute(h.widget_set_enabled) };
+    for (spec, sd) in rows {
+        let row = unsafe { create_and_append_row_widget(h, ui, sd.as_ptr(), spec, show_build_col) };
+        if !row.is_null() && spec.is_last_played {
+            let cur_n = unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num };
+            unsafe { *(ui.byte_add(UI_LAST_PLAYED_IDX) as *mut i32) = cur_n - 1 };
+            let last_btn = unsafe { *(ui.byte_add(UI_JOIN_LAST_PLAYED_BTN) as *const *mut c_void) };
+            if !last_btn.is_null() {
+                unsafe { set_en(last_btn, true) };
+            }
+        }
+    }
+}
+
+/// Tells the Steam search (fix 10) how many servers the list shows and wants.
+unsafe fn publish_list_need(ui: *mut c_void, gs: *mut c_void) {
+    if ACTIVE_UI.load(Ordering::Relaxed) != ui as usize {
+        return;
+    }
+    let raw = GS_RAW_CURSORS
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(|m| m.get(&(gs as usize)).copied()))
+        .unwrap_or(0)
+        .max(0) as usize;
+    let g = UI_STATES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(st) = g.as_ref().and_then(|m| m.get(&(ui as usize))) {
+        LIST_SEEN.store(raw, Ordering::Relaxed);
+        LIST_SHOWN.store(st.seen_keys.len(), Ordering::Relaxed);
+        LIST_WANT.store(st.target() + st.screen(), Ordering::Relaxed);
+    }
+}
+
+/// As the player scrolls toward the last built row, builds the next screen of rows.
+unsafe fn grow_rows(h: &Helpers, ui: *mut c_void) {
+    let sb = unsafe { *(ui.byte_add(UI_MY_SCROLLBOX) as *const *mut c_void) };
+    if sb.is_null() {
+        return;
+    }
+    let get_off: unsafe extern "system" fn(*mut c_void) -> f32 = unsafe { std::mem::transmute(h.scrollbox_get_offset) };
+    let get_max: unsafe extern "system" fn(*mut c_void) -> f32 = unsafe { std::mem::transmute(h.scrollbox_get_max) };
+    let content: unsafe extern "system" fn(*mut c_void, *mut [f32; 2]) -> *mut [f32; 2] =
+        unsafe { std::mem::transmute(h.scrollbox_content_size) };
+    let built = unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num.max(0) } as usize;
+    let to_build: Vec<_> = {
+        let mut g = UI_STATES.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(st) = g.as_mut().and_then(|m| m.get_mut(&(ui as usize))) else {
+            return;
+        };
+        if st.unbuilt.is_empty() {
+            return;
+        }
+        let mut size = [0f32; 2];
+        unsafe { content(sb, &mut size) };
+        let (content_h, max, off) = (size[1], unsafe { get_max(sb) }, unsafe { get_off(sb) });
+        if st.grown_at == Some(content_h) {
+            return;
+        }
+        if max > 0.0 && built > 0 {
+            let viewport = content_h - max;
+            st.screen_rows = ((viewport * built as f32 / content_h).ceil() as usize).max(1);
+            if max - off >= viewport {
+                return;
+            }
+        }
+        let n = st.screen().min(st.unbuilt.len());
+        st.target = built + n;
+        st.grown_at = Some(content_h);
+        st.unbuilt.drain(..n).collect()
+    };
+    let t0 = Instant::now();
+    let show_build_col = unsafe { *(ui.byte_add(UI_SHOW_BUILD_COL) as *const u8) } != 0;
+    unsafe { build_rows(h, ui, &to_build, show_build_col) };
+    let gs = unsafe { ui_get_game_session(ui) };
+    unsafe { publish_list_need(ui, gs) };
+    log_step("rows_on_scroll", t0.elapsed().as_micros() as u64, &format!("built={} rows={}", to_build.len(), built + to_build.len()));
+}
+
+/// Bench `scroll-list`: scrolls the list to its end as a player dragging the scrollbar
+/// would, and returns the rows built and the servers listed.
+pub(crate) unsafe fn scroll_list_to_end(ui: *mut c_void) -> (usize, usize) {
+    let Some(h) = HELPERS.get() else {
+        return (0, 0);
+    };
+    let sb = unsafe { *(ui.byte_add(UI_MY_SCROLLBOX) as *const *mut c_void) };
+    if !sb.is_null() {
+        let get_max: unsafe extern "system" fn(*mut c_void) -> f32 = unsafe { std::mem::transmute(h.scrollbox_get_max) };
+        let set_off: unsafe extern "system" fn(*mut c_void, f32) = unsafe { std::mem::transmute(h.scrollbox_set_offset) };
+        unsafe { set_off(sb, get_max(sb)) };
+    }
+    let built = unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num.max(0) } as usize;
+    let listed = UI_STATES
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(|m| m.get(&(ui as usize)).map(|st| st.seen_keys.len())))
+        .unwrap_or(0);
+    (built, listed)
 }
 
 unsafe fn ui_on_found_impl(ui: *mut c_void) {
@@ -2079,39 +2231,41 @@ unsafe fn ui_on_found_impl(ui: *mut c_void) {
     unsafe { LeaveCriticalSection(cs) };
 
     let added = to_add.len() as u64;
+    let pinned = to_add.iter().filter(|(s, _)| s.is_pinned).count();
+    let on_top = to_add.iter().filter(|(s, _)| s.is_pinned || s.is_last_played).count();
     if !to_add.is_empty() {
+        // Every listed server counts ("%d Servers"), built or not.
         let ips_set = unsafe { ui.byte_add(UI_ENTRY_WIDGET_IPS) };
         let emplace_ip: unsafe extern "system" fn(*mut c_void, *mut i32, *const FString, *mut bool) -> *mut i32 =
             unsafe { std::mem::transmute(h.tset_fstring_emplace) };
-        let set_en: unsafe extern "system" fn(*mut c_void, bool) =
-            unsafe { std::mem::transmute(h.widget_set_enabled) };
-
-        for (spec, sd) in &to_add {
-            let raw_sd = sd.as_ptr();
+        for (spec, _) in &to_add {
             let key_fs = unsafe { OwnedUeFString::from_str(&spec.unique_id) };
             let mut elem_id = 0i32;
             unsafe { emplace_ip(ips_set, &mut elem_id, key_fs.as_ptr(), std::ptr::null_mut()) };
-            let row = unsafe { create_and_append_row_widget(h, ui, raw_sd, spec, show_build_col) };
-            if !row.is_null() && spec.is_last_played {
-                let cur_n = unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num };
-                unsafe { *(ui.byte_add(UI_LAST_PLAYED_IDX) as *mut i32) = cur_n - 1 };
-                let last_btn = unsafe { *(ui.byte_add(UI_JOIN_LAST_PLAYED_BTN) as *const *mut c_void) };
-                if !last_btn.is_null() {
-                    unsafe { set_en(last_btn, true) };
-                }
-            }
         }
+        let built = unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num.max(0) } as usize;
+        let to_build: Vec<_> = {
+            let mut g = UI_STATES.lock().unwrap_or_else(|e| e.into_inner());
+            let st = g.get_or_insert_with(HashMap::new).entry(ui as usize).or_default();
+            st.unbuilt.extend(to_add);
+            let n = st.target().saturating_sub(built).min(st.unbuilt.len());
+            st.unbuilt.drain(..n).collect()
+        };
+        unsafe { build_rows(h, ui, &to_build, show_build_col) };
     }
+    unsafe { publish_list_need(ui, gs) };
 
     let us = t0.elapsed().as_micros() as u64;
-    // Our servers go on top at once: rows are appended in arrival order while streaming,
-    // so the first of ours re-sorts the (still short) list instead of waiting for the end.
-    if to_add.iter().any(|(s, _)| s.is_pinned) {
+    // Our servers (and the last played) go on top at once: rows are appended in arrival
+    // order while streaming, so the first of ours re-sorts the list instead of waiting.
+    if on_top > 0 {
         let rows = unsafe { (*(ui.byte_add(UI_ENTRY_WIDGETS) as *const RawTArray)).num.max(0) } as usize;
-        if rows > to_add.iter().filter(|(s, _)| s.is_pinned).count() {
+        if rows != on_top {
             unsafe { hook_ui_refresh_slots(ui) };
         }
-        note_pinned_listed(rows);
+        if pinned > 0 {
+            note_pinned_listed(rows);
+        }
     }
 
     let refresh_text: unsafe extern "system" fn(*mut c_void) =
@@ -2263,7 +2417,23 @@ unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
         unsafe { set_en(last_btn, false) };
     }
 
-    // 6. Reuse existing EntryWidgets[0..min(have, want)] in-place; create only delta; trim tail in O(K).
+    // 6. Build rows down to the target (and the rows the player picked); the rest wait for
+    //    a scroll. Reuse existing EntryWidgets[0..min(have, want)] in place; trim tail in O(K).
+    let target = UI_STATES
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(|m| m.get(&(ui as usize)).map(UiWidgetState::target)))
+        .unwrap_or(2 * FIRST_SCREEN_ROWS);
+    let picked = filtered
+        .iter()
+        .rposition(|(spec, _)| {
+            selected_uid.as_deref() == Some(spec.unique_id.as_str())
+                || password_guid.is_some_and(|g| g == spec.identifier)
+                || waiting_guid.is_some_and(|g| g == spec.identifier)
+        })
+        .map_or(0, |i| i + 1);
+    let unbuilt = filtered.split_off(target.max(picked).min(filtered.len()));
+    let listed = filtered.len() + unbuilt.len();
     let want = filtered.len();
     let reuse_n = existing_len.min(want);
     let mut updated_rows = 0usize;
@@ -2350,7 +2520,10 @@ unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
         st.consumed_count = total_num as i32;
         st.seen_keys = seen;
         st.last_search_type = search_type;
+        st.target = st.target().max(want);
+        st.unbuilt = unbuilt.into();
     }
+    unsafe { publish_list_need(ui, gs) };
 
     let refresh_text: unsafe extern "system" fn(*mut c_void) =
         unsafe { std::mem::transmute(h.refresh_searching_text) };
@@ -2361,7 +2534,7 @@ unsafe extern "system" fn hook_ui_refresh_slots(ui: *mut c_void) {
         "refresh",
         t0.elapsed().as_micros() as u64,
         &format!(
-            "total={total_num} rows={final_len} reused_skip={skipped_rows} reused_upd={updated_rows} created={created_rows} trimmed={}",
+            "total={total_num} listed={listed} rows={final_len} reused_skip={skipped_rows} reused_upd={updated_rows} created={created_rows} trimmed={}",
             existing_len.saturating_sub(want)
         ),
     );
@@ -2435,7 +2608,7 @@ unsafe extern "system" fn hook_ui_on_text_committed(ui: *mut c_void, text: *cons
                 }
             }
         }
-        // The list holds a bounded set, so Enter searches all servers by name again.
+        // Servers are asked as the list scrolls, so Enter asks Steam for that name directly.
         unsafe { hook_ui_find_sessions(ui) };
         log_step("search_enter", t0.elapsed().as_micros() as u64, "new search by name");
     }
@@ -2636,6 +2809,7 @@ unsafe extern "system" fn hook_ui_add_to_viewport(ui: *mut c_void) {
 
 unsafe extern "system" fn hook_ui_remove_from_viewport(ui: *mut c_void) {
     let _ = PENDING_UI.compare_exchange(ui as usize, 0, Ordering::AcqRel, Ordering::Relaxed);
+    let _ = ACTIVE_UI.compare_exchange(ui as usize, 0, Ordering::AcqRel, Ordering::Relaxed);
     flush_stream_stats("close_browser");
     if let Ok(mut g) = UI_STATES.lock() {
         if let Some(m) = g.as_mut() {
@@ -2657,6 +2831,10 @@ unsafe extern "system" fn hook_ui_find_sessions(ui: *mut c_void) {
         return;
     }
     SEARCH_START_MS.store(crate::diag::elapsed_ms().max(1), Ordering::Release);
+    ACTIVE_UI.store(ui as usize, Ordering::Release);
+    LIST_SEEN.store(0, Ordering::Relaxed);
+    LIST_SHOWN.store(0, Ordering::Relaxed);
+    LIST_WANT.store(3 * FIRST_SCREEN_ROWS, Ordering::Relaxed);
     if let (false, Some(h)) = (ui.is_null(), HELPERS.get()) {
         let editbox = unsafe { *(ui.byte_add(UI_FIND_TEXT_FIELD) as *const *mut c_void) };
         *SEARCH_NAME.lock().unwrap_or_else(|e| e.into_inner()) = unsafe { read_editbox_text(h, editbox) };
@@ -2697,11 +2875,8 @@ static PINNED_HOST: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::n
 static SEARCH_START_MS: AtomicU64 = AtomicU64::new(0);
 /// Ms (diag clock) when the Steam query of the current search was sent.
 static SEARCH_QUERY_MS: AtomicU64 = AtomicU64::new(0);
-static LIST_MAX: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(LIST_MAX_DEFAULT);
 /// The search box text when the current search started; Steam's master narrows by it.
 static SEARCH_NAME: Mutex<String> = Mutex::new(String::new());
-/// The internet search task we bound, and its stock MaxSearchResults.
-static BOUNDED_TASK: Mutex<Option<(usize, i32)>> = Mutex::new(None);
 /// Our servers' rules queries still in the task's PendingSearchResults.
 static PIN_PENDING: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
@@ -2810,14 +2985,17 @@ unsafe extern "system" fn hook_fs_create_query(task: usize, out_filters: *mut *m
     if !ENABLED.load(Ordering::Relaxed) || unsafe { *((task + FS_QUERY_FLAGS) as *const [u8; 5]) } != [0; 5] {
         return;
     }
-    let settings = unsafe { *((task + FS_SEARCH_SETTINGS) as *const usize) };
-    if settings != 0 && LIST_MAX.load(Ordering::Relaxed) > 0 {
-        let stock_max = unsafe { *((settings + SEARCH_MAX_RESULTS) as *const i32) };
-        *BOUNDED_TASK.lock().unwrap_or_else(|e| e.into_inner()) = Some((task, stock_max));
-    }
+    // Fed on demand only when a list is open to say what it shows.
+    let fed = FS_RESPONDED_ORIG.load(Ordering::Acquire) != 0 && ACTIVE_UI.load(Ordering::Relaxed) != 0;
+    *FEED.lock().unwrap_or_else(|e| e.into_inner()) = fed.then(|| Feed {
+        task,
+        mms: unsafe { *((task + FS_MM_SERVERS) as *const usize) },
+        ..Feed::default()
+    });
     PIN_PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SEARCH_QUERY_MS.store(crate::diag::elapsed_ms(), Ordering::Relaxed);
-    // A bounded search must still find any server by name: the master filters by the search box.
+    // Enter in the search box asks the master for that name, so a server far down the
+    // unqueried part of the list is found without scrolling to it.
     let name = name_match_value(&SEARCH_NAME.lock().unwrap_or_else(|e| e.into_inner()));
     if let Some(name) = name.as_deref() {
         let n = unsafe { (*out_num).max(0) } as usize;
@@ -2880,33 +3058,214 @@ unsafe extern "system" fn hook_fs_create_query(task: usize, out_filters: *mut *m
     log_step("pinned_query_start", 0, &format!("host={host} filters={} req={}", n + 1, req != 0));
 }
 
+// ---------------------------------------------------------------------------
+// Fix 10: ask Steam only about the servers the list shows. Stock, the master's whole list
+// (~5,000 ARK servers) is pinged at once and every answer becomes a row. Here the query is
+// paused (`CancelQuery`, the request and its list kept) once a screen more than the player
+// sees is in, and `RefreshServer` asks the next unasked servers on that same list as they
+// scroll, so the list ends up with the same servers, fetched as they are wanted. The search
+// ends, as stock, once every server on the master's list has been asked.
+// ---------------------------------------------------------------------------
+/// The list the player has open (set by its search, cleared when it closes).
+static ACTIVE_UI: AtomicUsize = AtomicUsize::new(0);
+/// Raw search results the list has taken in, servers it lists, and servers it wants
+/// (built rows and a screen more); written on the game thread, read by the search.
+static LIST_SEEN: AtomicUsize = AtomicUsize::new(0);
+static LIST_SHOWN: AtomicUsize = AtomicUsize::new(0);
+static LIST_WANT: AtomicUsize = AtomicUsize::new(3 * FIRST_SCREEN_ROWS);
+/// Times the search paused; the game thread sorts the list once per pause.
+static LIST_PAUSES: AtomicU32 = AtomicU32::new(0);
+static LIST_PAUSES_SORTED: AtomicU32 = AtomicU32::new(0);
+static FS_RESPONDED_ORIG: AtomicUsize = AtomicUsize::new(0);
+static FS_FAILED_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+/// The internet search being fed on demand.
+#[derive(Default)]
+struct Feed {
+    task: usize,
+    mms: usize,
+    req: usize,
+    paused: bool,
+    /// Every server on the master's list has been asked.
+    exhausted: bool,
+    /// Servers (by list index) that answered or failed to.
+    answered: Vec<bool>,
+    in_flight: HashSet<i32>,
+    answered_n: usize,
+    /// First list index not yet looked at for asking.
+    cursor: usize,
+    asked: usize,
+}
+static FEED: Mutex<Option<Feed>> = Mutex::new(None);
+
+/// Servers the list will show once what is in flight lands: `raw` results (and `pending`
+/// rules queries) at the rate results have been shown, `asking` servers at the rate asked
+/// servers have been (dead servers included, which take ~2 s to time out).
+pub(crate) fn expected_shown(shown: usize, seen: usize, raw: usize, pending: usize, asking: usize, answered: usize) -> f64 {
+    shown as f64
+        + (raw.saturating_sub(seen) + pending) as f64 * pass_rate(shown, seen)
+        + asking as f64 * pass_rate(shown, answered)
+}
+
+/// Share of results the list shows (filters, duplicates); never 0, so asking goes on.
+pub(crate) fn pass_rate(shown: usize, seen: usize) -> f64 {
+    (shown as f64 + 1.0) / (seen as f64 + 1.0)
+}
+
+fn note_answer(iface: usize, req: usize, server: i32) {
+    let mut g = FEED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(f) = g.as_mut().filter(|f| f.task + FS_RESPONSE == iface && (f.req == 0 || f.req == req)) {
+        let i = server.max(0) as usize;
+        if f.answered.len() <= i {
+            f.answered.resize(i + 1, false);
+        }
+        if !f.answered[i] {
+            f.answered[i] = true;
+            f.answered_n += 1;
+        }
+        f.in_flight.remove(&server);
+    }
+}
+
+unsafe extern "system" fn hook_fs_responded(iface: usize, req: usize, server: i32) {
+    note_answer(iface, req, server);
+    let orig: unsafe extern "system" fn(usize, usize, i32) = unsafe { std::mem::transmute(FS_RESPONDED_ORIG.load(Ordering::Acquire)) };
+    unsafe { orig(iface, req, server) };
+}
+
+unsafe extern "system" fn hook_fs_failed(iface: usize, req: usize, server: i32) {
+    note_answer(iface, req, server);
+    let orig: unsafe extern "system" fn(usize, usize, i32) = unsafe { std::mem::transmute(FS_FAILED_ORIG.load(Ordering::Acquire)) };
+    unsafe { orig(iface, req, server) };
+}
+
+enum FeedStep {
+    Wait,
+    Pause { mms: usize, req: usize },
+    Ask { mms: usize, req: usize, servers: Vec<i32> },
+}
+
+/// What the fed search does after this Tick. Steam is called by the caller, outside the lock.
+unsafe fn feed_step(f: &mut Feed, task: usize, ours_waiting: bool) -> FeedStep {
+    if f.req == 0 {
+        f.req = unsafe { *((task + FS_REQUEST) as *const usize) };
+    }
+    let settings = unsafe { *((task + FS_SEARCH_SETTINGS) as *const usize) };
+    if f.req == 0 || f.mms == 0 || settings == 0 || f.exhausted {
+        return FeedStep::Wait;
+    }
+    let raw = unsafe { (*((settings + SEARCH_SETTINGS_RESULTS_OFF) as *const RawTArray)).num.max(0) } as usize;
+    let (shown, seen, want) =
+        (LIST_SHOWN.load(Ordering::Relaxed), LIST_SEEN.load(Ordering::Relaxed), LIST_WANT.load(Ordering::Relaxed));
+    let pending = unsafe { fs_pending(task) }.len();
+    let expect = expected_shown(shown, seen, raw, pending, f.in_flight.len(), f.answered_n);
+    if !f.paused {
+        // Steam finished on its own (a short list, or a name search): nothing to pause.
+        let stock_done = unsafe { *((task + FS_REFRESH_DONE) as *const u8) } != 0;
+        if ours_waiting || stock_done || expect < want as f64 {
+            return FeedStep::Wait;
+        }
+        f.paused = true;
+        return FeedStep::Pause { mms: f.mms, req: f.req };
+    }
+    // Servers still being asked count for what they are likely to add, so a scroll never
+    // waits on the dead ones timing out.
+    if expect >= want as f64 {
+        return FeedStep::Wait;
+    }
+    let count: unsafe extern "system" fn(usize, usize) -> i32 = unsafe { std::mem::transmute(mms_fn(f.mms, MMS_VT_COUNT)) };
+    let listed = unsafe { count(f.mms, f.req) }.max(0) as usize;
+    let need = ((want as f64 - expect) / pass_rate(shown, f.answered_n)).ceil() as usize;
+    let mut servers = Vec::with_capacity(need.min(listed));
+    while servers.len() < need && f.cursor < listed {
+        let i = f.cursor;
+        f.cursor += 1;
+        if !f.answered.get(i).copied().unwrap_or(false) {
+            servers.push(i as i32);
+        }
+    }
+    if servers.is_empty() {
+        if !f.in_flight.is_empty() {
+            return FeedStep::Wait;
+        }
+        f.exhausted = true;
+        log_step("list_all_asked", 0, &format!("listed={listed} asked_on_scroll={}", f.asked));
+        return FeedStep::Wait;
+    }
+    f.asked += servers.len();
+    f.in_flight.extend(servers.iter().copied());
+    FeedStep::Ask { mms: f.mms, req: f.req, servers }
+}
+
 unsafe extern "system" fn hook_fs_tick(task: usize) {
     let orig: unsafe extern "system" fn(usize) = unsafe { std::mem::transmute(FS_TICK_ORIG.load(Ordering::Acquire)) };
-    let bound = *BOUNDED_TASK.lock().unwrap_or_else(|e| e.into_inner());
-    let settings = unsafe { *((task + FS_SEARCH_SETTINGS) as *const usize) };
-    if let Some((t, stock_max)) = bound.filter(|b| b.0 == task && settings != 0) {
-        // The task ends once MaxSearchResults servers are in (and then cancels Steam's
-        // queries), but never before our own servers have come through.
-        let ours_waiting = PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|q| q.task == t && !q.done) || {
+    if let Some(f) = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|f| f.task == task && f.paused) {
+        // A paused search is waiting for the player, not for Steam: it must not time out,
+        // and the RefreshComplete that cancelling sends must not end it while servers are unasked.
+        unsafe {
+            *((task + FS_ELAPSED) as *mut f32) = 0.0;
+            *((task + FS_REFRESH_DONE) as *mut u8) = (f.exhausted && f.in_flight.is_empty()) as u8;
+        }
+    }
+    unsafe { orig(task) };
+    let complete = unsafe { *((task + FS_IS_COMPLETE) as *const u8) } != 0;
+    // The task ends once complete (and then cancels Steam's queries); never pause it before
+    // our own servers have come through.
+    let ours_waiting = !complete
+        && (PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|q| q.task == task && !q.done) || {
             let pending = unsafe { fs_pending(task) };
             let mut ours = PIN_PENDING.lock().unwrap_or_else(|e| e.into_inner());
             ours.retain(|p| pending.contains(p));
             !ours.is_empty()
-        };
-        let max = if ours_waiting { stock_max } else { stock_max.min(LIST_MAX.load(Ordering::Relaxed)) };
-        unsafe { *((settings + SEARCH_MAX_RESULTS) as *mut i32) = max };
-    }
-    unsafe { orig(task) };
-    if bound.is_some_and(|b| b.0 == task) && unsafe { *((task + FS_IS_COMPLETE) as *const u8) } != 0 {
-        *BOUNDED_TASK.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        let found = if settings != 0 { unsafe { (*((settings + SEARCH_SETTINGS_RESULTS_OFF) as *const RawTArray)).num } } else { 0 };
-        let ms = crate::diag::elapsed_ms().saturating_sub(SEARCH_QUERY_MS.load(Ordering::Relaxed));
-        log_step("search_done", ms * 1000, &format!("servers={found}"));
+        });
+    let step = {
+        let mut g = FEED.lock().unwrap_or_else(|e| e.into_inner());
+        match g.as_mut().filter(|f| f.task == task) {
+            Some(f) if complete => {
+                let settings = unsafe { *((task + FS_SEARCH_SETTINGS) as *const usize) };
+                let found = if settings != 0 { unsafe { (*((settings + SEARCH_SETTINGS_RESULTS_OFF) as *const RawTArray)).num } } else { 0 };
+                let ms = crate::diag::elapsed_ms().saturating_sub(SEARCH_QUERY_MS.load(Ordering::Relaxed));
+                log_step("search_done", ms * 1000, &format!("servers={found} paused={} asked_on_scroll={}", f.paused, f.asked));
+                *g = None;
+                FeedStep::Wait
+            }
+            Some(f) => unsafe { feed_step(f, task, ours_waiting) },
+            None => FeedStep::Wait,
+        }
+    };
+    match step {
+        FeedStep::Wait => {}
+        FeedStep::Pause { mms, req } => {
+            let cancel: unsafe extern "system" fn(usize, usize) = unsafe { std::mem::transmute(mms_fn(mms, MMS_VT_CANCEL)) };
+            let count: unsafe extern "system" fn(usize, usize) -> i32 = unsafe { std::mem::transmute(mms_fn(mms, MMS_VT_COUNT)) };
+            unsafe { cancel(mms, req) };
+            let listed = unsafe { count(mms, req) };
+            let answered = FEED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |f| f.answered_n);
+            let ms = crate::diag::elapsed_ms().saturating_sub(SEARCH_QUERY_MS.load(Ordering::Relaxed));
+            log_step(
+                "list_paused",
+                ms * 1000,
+                &format!(
+                    "listed={listed} answered={answered} shown={} wanted={}",
+                    LIST_SHOWN.load(Ordering::Relaxed),
+                    LIST_WANT.load(Ordering::Relaxed)
+                ),
+            );
+            LIST_PAUSES.fetch_add(1, Ordering::AcqRel);
+        }
+        FeedStep::Ask { mms, req, servers } => {
+            let refresh: unsafe extern "system" fn(usize, usize, i32) =
+                unsafe { std::mem::transmute(mms_fn(mms, MMS_VT_REFRESH_SERVER)) };
+            for &i in &servers {
+                unsafe { refresh(mms, req, i) };
+            }
+            log_step("list_more", 0, &format!("asked={} first={}", servers.len(), servers[0]));
+        }
     }
     let mut g = PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(q) = *g {
         // Once the stock task is complete it is never ticked again and may be freed.
-        if q.task == task && (q.done || unsafe { *((task + FS_IS_COMPLETE) as *const u8) } != 0) {
+        if q.task == task && (q.done || complete) {
             *g = None;
             drop(g);
             unsafe { release_pin_query(&q) };
@@ -2989,6 +3348,9 @@ pub fn install() {
             panel_add_child: at(SYM_PANEL_ADD_CHILD)?,
             panel_clear_children: at(SYM_PANEL_CLEAR_CHILDREN)?,
             scrollbox_set_offset: at(SYM_SCROLLBOX_SET_OFFSET)?,
+            scrollbox_get_offset: at(SYM_SCROLLBOX_GET_OFFSET)?,
+            scrollbox_get_max: at(SYM_SCROLLBOX_GET_MAX)?,
+            scrollbox_content_size: at(SYM_SCROLLBOX_CONTENT_SIZE)?,
             row_static_class: at(SYM_ROW_STATIC_CLASS)?,
             ustr_is_child_of: at(SYM_USTR_IS_CHILD_OF)?,
             create_row_widget: at(SYM_CREATE_ROW_WIDGET)?,
@@ -3018,9 +3380,6 @@ pub fn install() {
 
     let host = crate::bench::switch_value("-arkpinhost=").unwrap_or_else(|| PINNED_HOST_DEFAULT.to_string());
     let _ = PINNED_HOST.set((!host.eq_ignore_ascii_case("none")).then_some(host));
-    if let Some(n) = crate::bench::switch_value("-arklistmax=").and_then(|v| v.parse::<i32>().ok()) {
-        LIST_MAX.store(n.max(0), Ordering::Relaxed);
-    }
     if let (Some(vt), Some(tick), Some(cq), Some(parse)) =
         (at(SYM_VT_FIND_SERVERS), at(SYM_FS_TICK), at(SYM_FS_CREATE_QUERY), at(SYM_FS_PARSE_RESULT))
     {
@@ -3034,6 +3393,20 @@ pub fn install() {
             installed += 2;
         } else {
             crate::log("browserfix: FindServers Tick/CreateQuery not in its vtable; our servers come in with the rest");
+        }
+        // Fix 10 follows each server's answer; without both hooks the search stays stock.
+        if let (true, Some(rvt), Some(resp), Some(fail)) =
+            (ok1 && ok2, at(SYM_VT_FS_RESPONSE), at(SYM_FS_SERVER_RESPONDED), at(SYM_FS_SERVER_FAILED))
+        {
+            FS_FAILED_ORIG.store(fail, Ordering::Release);
+            let ok3 = unsafe { patch_vtable_fn(rvt, 3, fail, hook_fs_failed as *const () as usize) };
+            let ok4 = ok3 && unsafe { patch_vtable_fn(rvt, 3, resp, hook_fs_responded as *const () as usize) };
+            if ok4 {
+                FS_RESPONDED_ORIG.store(resp, Ordering::Release);
+                installed += 2;
+            } else {
+                crate::log("browserfix: FindServers answers not in their vtable; Steam asks every server at once");
+            }
         }
     }
 
@@ -3134,6 +3507,18 @@ mod tests {
         assert_eq!(name_match_value("  Noisemakerjon "), Some("*Noisemakerjon*".to_string()));
         assert_eq!(name_match_value("a\\b*c"), Some("*abc*".to_string()));
         assert_eq!(name_match_value("   "), None);
+    }
+
+    #[test]
+    fn search_asks_for_what_the_list_will_show() {
+        // Half of what came in was listed: 100 more raw results should list about 50.
+        assert!((expected_shown(100, 200, 300, 0, 0, 0) - (100.0 + 100.0 * 101.0 / 201.0)).abs() < 1e-9);
+        // Nothing taken in yet: every result counts.
+        assert_eq!(expected_shown(0, 0, 60, 0, 0, 0), 60.0);
+        // Servers being asked count at the rate asked servers were shown (a third here).
+        assert!((expected_shown(99, 99, 99, 0, 30, 299) - (99.0 + 30.0 * 100.0 / 300.0)).abs() < 1e-9);
+        // Filters that hide everything still leave a rate above zero, so asking goes on.
+        assert!(pass_rate(0, 5000) > 0.0);
     }
 
     #[test]
