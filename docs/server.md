@@ -28,7 +28,12 @@ and memory it does today, for the same world, with nothing players can notice.
   replaced by a stock save on the next tick. `ark save-census a.ark b.ark` compares two
   saves class by class. Profile any game-thread freeze on a testmap with
   `touch <state>/sampler.start` (optionally holding a function name to keep only samples
-  under it), do the thing, `touch <state>/sampler.stop`, read `<state>/sampler.txt`.
+  under it), do the thing, `touch <state>/sampler.stop`, read `<state>/sampler.txt`;
+  `slow <ms>` in `sampler.start` keeps only frames longer than that.
+- **Host freezes:** the VPS host stops the whole VM (every CPU at once) for 20-450 ms
+  several times a minute; a tick that spans one is a 100+ ms hitch no tick group explains
+  (most of the live Island's player-time hitches). Nothing in the game causes or can fix
+  it. `bash tools/bench/vmpause.sh [s]` on the box counts them (docs/findings.md).
 - **Memory:** every structure and creature is a full actor with components;
   `-structurememopts` exists to trim structures.
 
