@@ -15,10 +15,10 @@ import {
 } from "lucide-react";
 import type { ClientInfo, LogsResp, MapStatus, SettingsResp, StatusResp } from "../lib/types";
 import { durSec, formatGb, post } from "../lib/api";
-import { arkJoinLink, steamLink as buildSteamLink } from "../lib/format";
+import { arkJoinLink, readHasSpeedupPack, steamLink as buildSteamLink, writeHasSpeedupPack } from "../lib/format";
 import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
-import { Button, Card, CardHeader, Input, LinkButton } from "../components/ui";
+import { Button, Card, CardHeader, Input, LinkButton, Switch } from "../components/ui";
 
 interface Props {
   status: StatusResp;
@@ -62,6 +62,7 @@ export function ClusterView({
   setExpandedMap,
 }: Props) {
   const [showPack, setShowPack] = useState(false);
+  const [hasPack, setHasPack] = useState(() => readHasSpeedupPack());
   const [showInvite, setShowInvite] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -81,6 +82,11 @@ export function ClusterView({
   const pw = status.join.password || "";
   const fastJoin = (m: MapStatus) => arkJoinLink(m, pw);
   const steamLink = (m: MapStatus) => buildSteamLink(m, pw);
+  const joinLink = (m: MapStatus) => (hasPack ? fastJoin(m) : steamLink(m));
+  const toggleHasPack = (v: boolean) => {
+    setHasPack(v);
+    writeHasSpeedupPack(v);
+  };
 
   const copyText = (key: string, val: string, label: string) => {
     navigator.clipboard.writeText(val).then(() => {
@@ -182,11 +188,15 @@ export function ClusterView({
           <div className="flex flex-wrap items-center gap-2">
             {primaryMap && primaryMap.state === "online" && (
               <>
-                <LinkButton variant="primary" href={fastJoin(primaryMap)} title="Launches patched ARK (No BattlEye) or switches maps if already running">
+                <LinkButton
+                  variant="primary"
+                  href={joinLink(primaryMap)}
+                  title={hasPack ? "Launches patched ARK (No BattlEye) or switches maps if already running" : "Joins the server directly through Steam (install Client speedup for Fast Join)"}
+                >
                   <Play className="h-3.5 w-3.5 fill-current" />
                   Join {primaryMap.title}
                 </LinkButton>
-                <LinkButton href={steamLink(primaryMap)} title="Stock Steam connect link (unpatched clients)">
+                <LinkButton href={steamLink(primaryMap)} title="Connect through Steam (works with or without the speedup pack)">
                   Steam
                 </LinkButton>
               </>
@@ -194,7 +204,7 @@ export function ClusterView({
             {clientInfo?.available && (
               <Button aria-expanded={showPack} onClick={() => setShowPack((v) => !v)}>
                 <Download className="h-3.5 w-3.5" />
-                Client speedup
+                JonsPatch
               </Button>
             )}
             {status.me.owner && (
@@ -210,17 +220,21 @@ export function ClusterView({
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs">
             <div className="min-w-0 space-y-1">
               <p className="text-fg-2">
-                Optional Windows patch (<span className="font-mono">d3d11.dll</span>, {clientInfo.size_mb?.toFixed(1)} MB): about 2× base FPS,
-                no game files changed, launches without BattlEye. Run <span className="font-mono">Uninstall-ARK-Speedup.bat</span> to remove it.
+                JonsPatch (<span className="font-mono">d3d11.dll</span>, {clientInfo.size_mb?.toFixed(1)} MB): faster FPS, auto-installs mods,
+                no game files changed, launches without BattlEye. Run <span className="font-mono">Uninstall-JonsPatch.bat</span> to remove it.
               </p>
               {clientInfo.sha256 && <p className="truncate font-mono text-[11px] text-subtle">SHA-256 {clientInfo.sha256}</p>}
+              <label className="inline-flex cursor-pointer items-center gap-2 pt-1 text-fg-2">
+                <Switch checked={hasPack} onChange={toggleHasPack} label="JonsPatch installed on this PC" />
+                <span>JonsPatch installed on this PC (use 1-click Join)</span>
+              </label>
             </div>
             <div className="flex items-center gap-2">
-              <LinkButton variant="primary" href="/api/client/pack.zip">
+              <LinkButton variant="primary" href="/api/client/jonspatch.zip" onClick={() => toggleHasPack(true)}>
                 <Download className="h-3.5 w-3.5" />
-                Download ZIP
+                Download JonsPatch.zip
               </LinkButton>
-              <LinkButton variant="ghost" href="/api/client/dll">
+              <LinkButton variant="ghost" href="/api/client/dll" onClick={() => toggleHasPack(true)}>
                 DLL only
               </LinkButton>
             </div>
@@ -340,7 +354,12 @@ export function ClusterView({
 
                   <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                     {m.state === "online" && (
-                      <LinkButton size="sm" href={fastJoin(m)} title="1-click patched join / live map switch" className="hidden sm:inline-flex">
+                      <LinkButton
+                        size="sm"
+                        href={joinLink(m)}
+                        title={hasPack ? "1-click patched join / live map switch" : "Connect through Steam"}
+                        className="hidden sm:inline-flex"
+                      >
                         Join
                       </LinkButton>
                     )}

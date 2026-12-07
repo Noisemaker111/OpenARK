@@ -19,10 +19,33 @@ export function steamLink(m: MapStatus, password = ""): string {
   return password ? `${m.steam}/${encodeURIComponent(password)}` : m.steam;
 }
 
-/** 1-click handler registered by Install-ARK-Speedup.bat: launches patched ARK or switches maps live. */
+/** 1-click handler registered by Install-JonsPatch.bat: launches patched ARK or switches maps live. */
 export function arkJoinLink(m: MapStatus, password = ""): string {
   const g = gameAddr(m);
   const qPort = queryAddr(m).split(":").pop() || "27015";
   const qs = password ? `qport=${encodeURIComponent(qPort)}&pw=${encodeURIComponent(password)}` : `qport=${encodeURIComponent(qPort)}`;
-  return `arkjoin://${g}?${qs}`;
+  return `jonspatch://${g}?${qs}`;
+}
+
+export function consoleConnectCmd(m: MapStatus, password = ""): string {
+  return password ? `open ${gameAddr(m)}?Password=${password}` : `open ${gameAddr(m)}`;
+}
+
+const PACK_KEY = "ark_speedup_pack_installed";
+
+export function readHasSpeedupPack(): boolean {
+  try {
+    return window.localStorage.getItem(PACK_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeHasSpeedupPack(v: boolean): void {
+  try {
+    if (v) window.localStorage.setItem(PACK_KEY, "1");
+    else window.localStorage.removeItem(PACK_KEY);
+  } catch {
+    // ignore storage errors in private browsing
+  }
 }
