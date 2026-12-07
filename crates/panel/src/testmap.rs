@@ -474,6 +474,10 @@ fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<()
             }
         }
 
+        if offpc_client {
+            set_offpc_timeouts(&c.saved_dir().join(&save_dir_name).join("Config/LinuxServer/Engine.ini"))?;
+        }
+
         let mut url = format!(
             "{map}?listen?SessionName=TestMap {name}?MaxPlayers=10?Port={game_port}?QueryPort={query_port}?RCONEnabled=True?RCONPort={rcon_port}?ServerAdminPassword={admin_password}?ServerPassword={server_password}?AltSaveDirectoryName={save_dir_name}"
         );
@@ -777,6 +781,40 @@ fn status_one(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
 
 /// Copies a map's live save with the profiles and tribes beside it from `src_dir`, and its
 /// ini files from `cfg_dir` (the map's own folder under `Saved/`).
+/// The off-PC client loads a map for about 6 minutes under Wine without sending a packet,
+/// and the server drops a connection silent for `ConnectionTimeout` (300 s in the game's
+/// DefaultEngine.ini): its first join always failed (PendingConnectionFailure, 2026-12-07).
+/// An off-PC testmap waits 30 minutes instead.
+fn set_offpc_timeouts(engine_ini: &Path) -> Result<(), String> {
+    const SECTION: &str = "[/Script/OnlineSubsystemUtils.IpNetDriver]";
+    const KEYS: [&str; 2] = ["InitialConnectTimeout=1800.0", "ConnectionTimeout=1800.0"];
+    let old = std::fs::read_to_string(engine_ini).unwrap_or_default();
+    let mut out: Vec<String> = Vec::new();
+    let mut placed = false;
+    for line in old.lines() {
+        let key = line.split('=').next().unwrap_or("").trim();
+        if key == "InitialConnectTimeout" || key == "ConnectionTimeout" {
+            continue;
+        }
+        out.push(line.to_string());
+        if line.trim() == SECTION {
+            out.extend(KEYS.iter().map(|k| k.to_string()));
+            placed = true;
+        }
+    }
+    if !placed {
+        if out.last().is_some_and(|l| !l.trim().is_empty()) {
+            out.push(String::new());
+        }
+        out.push(SECTION.to_string());
+        out.extend(KEYS.iter().map(|k| k.to_string()));
+    }
+    if let Some(d) = engine_ini.parent() {
+        std::fs::create_dir_all(d).map_err(|e| format!("mkdir {}: {e}", d.display()))?;
+    }
+    std::fs::write(engine_ini, out.join("\n") + "\n").map_err(|e| format!("write {}: {e}", engine_ini.display()))
+}
+
 fn copy_save_folder(src_dir: &Path, cfg_dir: &Path, dst_dir: &Path, map_name: &str) -> Result<usize, String> {
     let mut copied = 0usize;
     let main_ark = format!("{map_name}.ark");
@@ -818,6 +856,21 @@ fn shell_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offpc_timeouts_replace_old_values_in_the_net_driver_section() {
+        let dir = std::env::temp_dir().join(format!("offpc-ini-{}", std::process::id()));
+        let ini = dir.join("Config/LinuxServer/Engine.ini");
+        set_offpc_timeouts(&ini).unwrap();
+        let fresh = std::fs::read_to_string(&ini).unwrap();
+        assert!(fresh.contains("[/Script/OnlineSubsystemUtils.IpNetDriver]\nInitialConnectTimeout=1800.0\nConnectionTimeout=1800.0\n"), "{fresh}");
+        std::fs::write(&ini, "[/Script/OnlineSubsystemUtils.IpNetDriver]\nNetServerMaxTickRate=120\nConnectionTimeout=300.0\n\n[Core.System]\nPaths=x\n").unwrap();
+        set_offpc_timeouts(&ini).unwrap();
+        let s = std::fs::read_to_string(&ini).unwrap();
+        assert_eq!(s.matches("ConnectionTimeout=1800.0").count(), 1, "{s}");
+        assert!(!s.contains("=300.0") && s.contains("NetServerMaxTickRate=120") && s.contains("[Core.System]\nPaths=x"), "{s}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn validates_names_and_rejects_cluster_collisions() {
