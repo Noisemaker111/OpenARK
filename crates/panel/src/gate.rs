@@ -1757,8 +1757,14 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
         }
     }
 
-    // 2. Empty maps first (canary), then maps with players.
-    let with_counts: Vec<(String, usize)> = targets.iter().map(|t| (t.label.clone(), t.players(c).unwrap_or(0))).collect();
+    // 2. Empty maps first (canary), then maps with players (probe all maps in parallel).
+    let with_counts: Vec<(String, usize)> = std::thread::scope(|s| {
+        let handles: Vec<_> = targets
+            .iter()
+            .map(|t| s.spawn(move || (t.label.clone(), t.players(c).unwrap_or(0))))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
     let canary_label = canary_opt.clone();
     let (empty_maps, populated_maps) = if testmap_name.is_some() {
         // A single stand-in has no other map to canary on; its staging pass is the canary.
@@ -1783,34 +1789,31 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
 
     let started = now_unix();
     let library = matches!(kind, "livemods" | "arkfix");
-    let mut skipped: Vec<String> = Vec::new();
-    let mut applied = 0usize;
-    for (t, has_players) in ordered.iter() {
+    let apply_one = |t: &PromoteTarget, has_players: bool, is_canary: bool| -> Result<Option<String>, String> {
         // A rollback anywhere in the rollout (by the supervisor or by hand) stops it here.
         if let Some((m, why)) = targets.iter().find_map(|x| rolled_back_since(&x.map_dir, started).map(|w| (x.label.clone(), w))) {
             return Err(format!("PROMOTE HALTED before {}: {m} rolled back during this rollout ({why})", t.label));
         }
-        if empty_only && t.players(c).map_or(true, |n| n > 0) {
-            println!("[promote] {}: skipped, players on (--empty-only); promote it again once empty", t.label);
-            skipped.push(t.label.clone());
-            continue;
-        }
-        // The first map changed is the canary, so a skipped map never leaves the rollout without one.
-        let is_canary = applied == 0 && !has_players;
-        applied += 1;
+        let save_note = if empty_only {
+            if t.players(c).map_or(true, |n| n > 0) {
+                println!("[promote] {}: skipped, players on (--empty-only); promote it again once empty", t.label);
+                return Ok(Some(t.label.clone()));
+            }
+            "empty map".to_string()
+        } else {
+            // 3. Save before change when players are on; a failed save aborts.
+            match t.save_if_players(c)? {
+                SaveOutcome::Empty => "empty map".to_string(),
+                SaveOutcome::Saved { players, ms, reply } => {
+                    println!("[promote] {}: saved world ({players} player(s) online) in {ms} ms ({reply})", t.label);
+                    format!("saved world ({players} on, {ms}ms)")
+                }
+            }
+        };
         if t.tm.is_none() {
             seed_map_libraries(c, &t.key)?;
         }
         let map_dir = &t.map_dir;
-
-        // 3. Save before change when players are on; a failed save aborts.
-        let save_note = match t.save_if_players(c)? {
-            SaveOutcome::Empty => "empty map".to_string(),
-            SaveOutcome::Saved { players, ms, reply } => {
-                println!("[promote] {}: saved world ({players} player(s) online) in {ms} ms ({reply})", t.label);
-                format!("saved world ({players} on, {ms}ms)")
-            }
-        };
 
         let log_off = std::fs::metadata(&t.log_path).map(|m| m.len()).unwrap_or(0);
         let pid_before = t.pid(c);
@@ -1984,9 +1987,64 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             ));
         }
 
-        let res_tag = if is_canary { "canary_ok" } else if *has_players { "saved_and_applied" } else { "applied" };
+        let res_tag = if is_canary { "canary_ok" } else if has_players { "saved_and_applied" } else { "applied" };
         t.record(c, &by, kind, &what_desc, &hash, res_tag, &save_note);
         println!("[promote] {}: {res_tag} ({save_note})", t.label);
+        Ok(None)
+    };
+
+    // Run maps until the canary succeeds, then apply remaining maps in parallel unless
+    // legacy pre-hotswap arkfix needs sequential standby handovers (avoiding 5x boot RAM).
+    let mut skipped: Vec<String> = Vec::new();
+    let mut applied = 0usize;
+    let mut rest_idx = ordered.len();
+    for (idx, (t, has_players)) in ordered.iter().enumerate() {
+        let is_canary = applied == 0 && !*has_players;
+        if let Some(skip_label) = apply_one(t, *has_players, is_canary)? {
+            skipped.push(skip_label);
+            continue;
+        }
+        applied += 1;
+        if is_canary {
+            rest_idx = idx + 1;
+            break;
+        }
+    }
+    let remaining = &ordered[rest_idx..];
+    if !remaining.is_empty() {
+        let can_parallel = kind != "arkfix"
+            || remaining.iter().all(|(t, _)| target_supports_hotswap(&t.map_dir, t.pid(c)));
+        if can_parallel && remaining.len() > 1 {
+            let results: Vec<Result<Option<String>, String>> = std::thread::scope(|s| {
+                let handles: Vec<_> = remaining
+                    .iter()
+                    .map(|&(t, has_players)| s.spawn(move || apply_one(t, has_players, false)))
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            let mut first_err: Option<String> = None;
+            for r in results {
+                match r {
+                    Ok(Some(skip_label)) => skipped.push(skip_label),
+                    Ok(None) => applied += 1,
+                    Err(e) => {
+                        if first_err.is_none() {
+                            first_err = Some(e);
+                        }
+                    }
+                }
+            }
+            if let Some(e) = first_err {
+                return Err(e);
+            }
+        } else {
+            for &(t, has_players) in remaining {
+                match apply_one(t, has_players, false)? {
+                    Some(skip_label) => skipped.push(skip_label),
+                    None => applied += 1,
+                }
+            }
+        }
     }
 
     // A cluster-wide library promote also becomes the default for maps started later.
