@@ -38,16 +38,84 @@ const STATUS_IMPLS: [&str; 3] = [
 ];
 pub const SYM_GET_SUBSYSTEM: &str = "?Get@IOnlineSubsystem@@SAPEAV1@AEBVFName@@@Z";
 
-struct Sync {
-    server: SocketAddrV4,
-    mods: Vec<u64>,
+/// Steam downloading and installing a set of mods through the game's own Workshop code,
+/// polled from the game thread.
+pub struct Install {
+    pub mods: Vec<u64>,
     subsystem: *mut c_void,
     status: Status,
     started: Instant,
     progress: (Instant, u64, usize),
-    done: bool,
 }
-unsafe impl Send for Sync {}
+unsafe impl Send for Install {}
+
+pub enum Progress {
+    Waiting { ready: usize, bytes: u64 },
+    Ready { seconds: f64 },
+    Failed(String),
+}
+
+impl Install {
+    /// Asks Steam for every mod in `mods` (already installed ones come back ready).
+    pub fn start(mods: Vec<u64>) -> Result<Install, String> {
+        let subsystem = subsystem().ok_or("no online subsystem")?;
+        let syms = crate::symbols().ok_or("no symbols")?;
+        let base = crate::exe_base();
+        let addrs = |names: &[&str]| names.iter().filter_map(|n| syms.rva(n)).map(|r| base + r as usize).collect::<Vec<_>>();
+        let (Some(sub), Some(stat)) = (vtable_fn(subsystem, &addrs(&SUBSCRIBE_IMPLS)), vtable_fn(subsystem, &addrs(&STATUS_IMPLS))) else {
+            return Err("SubscribeAndInstall/GetModInstallStatus not in the subsystem's vtable".into());
+        };
+        let (subscribe, status): (Subscribe, Status) = unsafe { (std::mem::transmute(sub), std::mem::transmute(stat)) };
+        for &id in &mods {
+            if !unsafe { subscribe(subsystem, id) } {
+                crate::log(&format!("modsync: SubscribeAndInstall({id}) refused"));
+            }
+        }
+        let now = Instant::now();
+        Ok(Install { mods, subsystem, status, started: now, progress: (now, 0, 0) })
+    }
+
+    pub fn poll(&mut self) -> Progress {
+        let (mut ready, mut bytes) = (0, 0u64);
+        for &id in &self.mods {
+            let (mut st, mut got, mut total) = (0i32, 0u64, 0u64);
+            unsafe { (self.status)(self.subsystem, id, &mut st, &mut got, &mut total) };
+            ready += (st == IS_READY) as usize;
+            bytes += got;
+            if st == IS_FAILED {
+                return Progress::Failed(format!("Steam failed to install mod {id}"));
+            }
+        }
+        if ready == self.mods.len() {
+            return Progress::Ready { seconds: self.started.elapsed().as_secs_f64() };
+        }
+        if bytes != self.progress.1 || ready != self.progress.2 {
+            self.progress = (Instant::now(), bytes, ready);
+        } else if self.progress.0.elapsed() >= STALL {
+            return Progress::Failed(format!("no download progress for {} s ({ready}/{} ready)", STALL.as_secs(), self.mods.len()));
+        }
+        Progress::Waiting { ready, bytes }
+    }
+}
+
+pub fn join(ids: &[u64]) -> String {
+    ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",")
+}
+
+/// The default online subsystem (Steam, or Steam+EOS).
+pub fn subsystem() -> Option<*mut c_void> {
+    let syms = crate::symbols()?;
+    let get: GetSubsystem = unsafe { std::mem::transmute(crate::exe_base() + syms.rva(SYM_GET_SUBSYSTEM)? as usize) };
+    let none = 0u64; // NAME_None: the default subsystem.
+    let s = unsafe { get(&none) };
+    (!s.is_null()).then_some(s)
+}
+
+struct Sync {
+    server: SocketAddrV4,
+    install: Option<Install>,
+    last_logged: (u64, usize),
+}
 
 static STATE: Mutex<Option<Sync>> = Mutex::new(None);
 
@@ -143,6 +211,7 @@ fn owning_id(q: SocketAddrV4) -> Option<u64> {
     text[at..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
 }
 
+
 /// The mod ids in an A2S_RULES reply, in load order (`MOD0_s` first).
 pub fn parse_rules(reply: &[u8]) -> Vec<u64> {
     // FF FF FF FF 'E' <u16 count> then NUL-terminated key/value pairs.
@@ -193,82 +262,45 @@ fn vtable_fn(obj: *mut c_void, impls: &[usize]) -> Option<usize> {
 pub fn ready(server: &Server) -> bool {
     let Ok(mut g) = STATE.lock() else { return true };
     if g.as_ref().is_none_or(|s| s.server != server.game) {
-        *g = start(server.game, &server.mods);
+        *g = Some(Sync { server: server.game, install: start(server), last_logged: (u64::MAX, 0) });
     }
-    let Some(s) = g.as_mut() else { return true };
-    if s.done {
-        return true;
-    }
-    let (mut ready, mut bytes) = (0, 0u64);
-    for &id in &s.mods {
-        let (mut st, mut got, mut total) = (0i32, 0u64, 0u64);
-        unsafe { (s.status)(s.subsystem, id, &mut st, &mut got, &mut total) };
-        ready += (st == IS_READY) as usize;
-        bytes += got;
-        if st == IS_FAILED {
-            crate::log(&format!("modsync: Steam failed to install mod {id}; joining anyway"));
-            crate::diag::event("modsync_failed", &format!("mod {id}"), "");
-            s.done = true;
-            return true;
+    let s = g.as_mut().unwrap();
+    let Some(install) = s.install.as_mut() else { return true };
+    match install.poll() {
+        Progress::Ready { seconds } => {
+            let n = install.mods.len();
+            crate::log(&format!("modsync: all {n} server mods ready ({seconds:.1} s)"));
+            crate::diag::event("modsync_ready", &format!("all {n} server mods ready in {seconds:.1} s"), &format!("\"seconds\":{seconds:.1}"));
+            s.install = None;
+            true
+        }
+        Progress::Failed(why) => {
+            crate::log(&format!("modsync: {why}; joining anyway"));
+            crate::diag::event("modsync_failed", &why, "");
+            s.install = None;
+            true
+        }
+        Progress::Waiting { ready, bytes } => {
+            let mb = bytes / 1_048_576;
+            if (mb, ready) != s.last_logged {
+                crate::log(&format!("modsync: {ready}/{} mods ready, {mb} MB downloaded", install.mods.len()));
+                crate::diag::event("modsync_progress", &format!("{ready}/{} ready, {mb} MB", install.mods.len()), &format!("\"ready\":{ready},\"mb\":{mb}"));
+                s.last_logged = (mb, ready);
+            }
+            false
         }
     }
-    if ready == s.mods.len() {
-        crate::log(&format!("modsync: all {} server mods ready ({:.1} s)", ready, s.started.elapsed().as_secs_f64()));
-        crate::diag::event("modsync_ready", &format!("all {ready} server mods ready in {:.1} s", s.started.elapsed().as_secs_f64()), &format!("\"seconds\":{:.1}", s.started.elapsed().as_secs_f64()));
-        s.done = true;
-        return true;
-    }
-    if bytes / 1_048_576 != s.progress.1 / 1_048_576 || ready != s.progress.2 {
-        crate::log(&format!("modsync: {ready}/{} mods ready, {} MB downloaded", s.mods.len(), bytes / 1_048_576));
-        crate::diag::event("modsync_progress", &format!("{ready}/{} ready, {} MB", s.mods.len(), bytes / 1_048_576), &format!("\"ready\":{ready},\"mb\":{}", bytes / 1_048_576));
-        s.progress = (Instant::now(), bytes, ready);
-    } else if s.progress.0.elapsed() >= STALL {
-        crate::log(&format!("modsync: no progress for {} s ({ready}/{} ready); joining anyway", STALL.as_secs(), s.mods.len()));
-        crate::diag::event("modsync_stalled", &format!("{ready}/{}", s.mods.len()), "");
-        s.done = true;
-        return true;
-    }
-    false
 }
 
-fn start(server: SocketAddrV4, mods: &[u64]) -> Option<Sync> {
-    let mods = mods.to_vec();
-    let done = |subsystem, status| Some(Sync { server, mods: mods.clone(), subsystem, status, started: Instant::now(), progress: (Instant::now(), 0, 0), done: true });
-    if mods.is_empty() {
-        crate::log(&format!("modsync: {server} runs no mods"));
-        return done(core::ptr::null_mut(), noop_status);
-    }
-    let syms = crate::symbols()?;
-    let base = crate::exe_base();
-    let addrs = |names: &[&str]| names.iter().filter_map(|n| syms.rva(n)).map(|r| base + r as usize).collect::<Vec<_>>();
-    let get: GetSubsystem = unsafe { std::mem::transmute(base + syms.rva(SYM_GET_SUBSYSTEM)? as usize) };
-    let none = 0u64; // NAME_None: the default subsystem.
-    let subsystem = unsafe { get(&none) };
-    if subsystem.is_null() {
-        crate::log("modsync: no online subsystem; joining without a mod check");
+fn start(server: &Server) -> Option<Install> {
+    if server.mods.is_empty() {
+        crate::log(&format!("modsync: {} runs no mods", server.game));
         return None;
     }
-    let (Some(sub), Some(stat)) = (vtable_fn(subsystem, &addrs(&SUBSCRIBE_IMPLS)), vtable_fn(subsystem, &addrs(&STATUS_IMPLS))) else {
-        crate::log("modsync: SubscribeAndInstall/GetModInstallStatus not in the subsystem's vtable");
-        return None;
-    };
-    let (subscribe, status): (Subscribe, Status) = unsafe { (std::mem::transmute(sub), std::mem::transmute(stat)) };
-    let list: Vec<String> = mods.iter().map(u64::to_string).collect();
-    crate::log(&format!("modsync: {server} runs {} mods [{}]; making sure they are installed", mods.len(), list.join(",")));
-    crate::diag::event("modsync_start", &list.join(","), "");
-    for &id in &mods {
-        let ok = unsafe { subscribe(subsystem, id) };
-        if !ok {
-            crate::log(&format!("modsync: SubscribeAndInstall({id}) refused"));
-        }
-    }
-    let mut s = done(subsystem, status)?;
-    s.done = false;
-    Some(s)
-}
-
-unsafe extern "system" fn noop_status(_: *mut c_void, _: u64, st: *mut i32, _: *mut u64, _: *mut u64) {
-    unsafe { *st = IS_READY };
+    let list = join(&server.mods);
+    crate::log(&format!("modsync: {} runs {} mods [{list}]; making sure they are installed", server.game, server.mods.len()));
+    crate::diag::event("modsync_start", &list, "");
+    Install::start(server.mods.clone()).map_err(|e| crate::log(&format!("modsync: {e}; joining without a mod check"))).ok()
 }
 
 #[cfg(test)]

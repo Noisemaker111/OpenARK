@@ -1,80 +1,255 @@
 //! Live mod installs for the Linux ARK server: a Workshop mod added in the panel goes
-//! into a running map without a restart. arkfix loads this library and calls
-//! `livemods_tick` from `AShooterGameMode::Tick` (the game thread); it reloads the
+//! into a running map, and into every connected player's game, without a restart.
+//! arkfix loads this library, calls `livemods_tick` from `AShooterGameMode::Tick` (the
+//! game thread) and `livemods_command` for each `ServerGlobalCommand`; it reloads the
 //! library when the file changes, so a change here needs a build and a copy, not a map
 //! restart (`tools/livemod/dev.sh`).
 //!
 //! The map's folder (the one holding `live-settings.kv`) is the interface:
 //! `live-mods.txt` is the wanted list (panel-written, one Workshop id per line, highest
-//! priority first); `live-mods.json` is the receipt: what is loaded, what was added and
-//! how long the game thread stood still for it.
+//! priority first); `live-mods.json` is the receipt: phase, who is still downloading,
+//! what is loaded and how long the server and each client stood still for it.
 
 pub mod plan;
+pub mod sync;
 #[cfg(target_os = "linux")]
 mod mount;
+#[cfg(target_os = "linux")]
+mod players;
+#[cfg(target_os = "linux")]
+mod reflect;
 
 #[cfg(target_os = "linux")]
 mod tick {
+    use crate::players::{self, Player};
+    use crate::sync::{self, Out, Sync};
     use crate::{mount, plan};
     use std::cell::{Cell, RefCell};
     use std::ffi::{CStr, c_char};
     use std::path::{Path, PathBuf};
     use std::time::{Instant, UNIX_EPOCH};
 
-    thread_local! {
-        static LAST_CHECK: Cell<Option<Instant>> = const { Cell::new(None) };
-        static LAST_MTIME: Cell<(u64, u32)> = const { Cell::new((0, 0)) };
-        static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    struct State {
+        dir: PathBuf,
+        last_check: Option<Instant>,
+        mtime: (u64, u32),
+        sync: Sync<Player>,
+        on: Vec<Player>,
+        last: String,
+        freeze_ms: Option<f64>,
     }
 
-    /// Called every game-mode tick with the map's folder; acts at most every 500 ms.
+    thread_local! {
+        static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+        static GAME_MODE: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Called every game-mode tick with the map's folder and the game mode.
     ///
     /// # Safety
     /// `dir` is a NUL-terminated path; the caller is the game thread.
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn livemods_tick(dir: *const c_char) {
-        let now = Instant::now();
-        if LAST_CHECK.with(|c| c.get().is_some_and(|t| now.duration_since(t).as_millis() < 500)) {
-            return;
-        }
-        LAST_CHECK.with(|c| c.set(Some(now)));
-        if DIR.with(|d| d.borrow().is_none()) {
-            let Ok(s) = unsafe { CStr::from_ptr(dir) }.to_str() else { return };
-            DIR.with(|d| *d.borrow_mut() = Some(PathBuf::from(s)));
-        }
-        let dir = DIR.with(|d| d.borrow().clone().unwrap());
-        check(&dir);
+    pub unsafe extern "C" fn livemods_tick(dir: *const c_char, game_mode: usize) {
+        GAME_MODE.set(game_mode);
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            if s.is_none() {
+                let Ok(d) = unsafe { CStr::from_ptr(dir) }.to_str() else { return };
+                *s = Some(State {
+                    dir: PathBuf::from(d),
+                    last_check: None,
+                    mtime: (0, 0),
+                    sync: Sync::default(),
+                    on: vec![],
+                    last: String::new(),
+                    freeze_ms: None,
+                });
+            }
+            tick(s.as_mut().unwrap(), game_mode);
+        });
     }
 
-    fn check(dir: &Path) {
-        let path = dir.join("live-mods.txt");
+    /// A client's `ServerGlobalCommand`; true when it was ours (the game never sees it).
+    ///
+    /// # Safety
+    /// `text` is the RPC's `FString`; the caller is the game thread.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn livemods_command(pc: usize, text: *const u8) -> bool {
+        let text = players::fstring(text);
+        if !text.starts_with("arkmods ") {
+            return false;
+        }
+        eprintln!("livemods: command from {pc:#x}: {text}");
+        let Some(r) = sync::parse_reply(&text) else { return true };
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            let Some(st) = s.as_mut() else { return };
+            let Some(&p) = st.on.iter().find(|p| p.pc == pc) else {
+                eprintln!("livemods: {pc:#x} isn't a connected player's controller ({:?})", st.on);
+                return;
+            };
+            eprintln!("livemods: {} says {}", players::name(p), &text[8..]);
+            let out = st.sync.reply(p, r);
+            send(&out);
+            receipt(st);
+        });
+        true
+    }
+
+    fn send(out: &[Out<Player>]) {
+        for o in out {
+            if let Out::Send(p, text) = o {
+                if !players::send(*p, text) {
+                    eprintln!("livemods: couldn't send '{text}' to {}", players::name(*p));
+                }
+            }
+        }
+    }
+
+    fn installed(id: u64) -> bool {
+        Path::new(&format!("../../Content/Mods/{id}.mod")).exists()
+    }
+
+    fn tick(st: &mut State, gm: usize) {
+        let now = Instant::now();
+        let on = players::connected(gm);
+        if on != st.on {
+            st.on = on.clone();
+            let out = st.sync.players(&on);
+            send(&out);
+            receipt(st);
+        }
+        if st.last_check.is_none_or(|t| now.duration_since(t).as_millis() >= 500) {
+            st.last_check = Some(now);
+            check_list(st, now);
+        }
+        check_reconnect(st);
+        if st.sync.pending.is_some() {
+            let ready = st.sync.pending.as_ref().is_some_and(|p| p.new.iter().all(|&id| installed(id)));
+            for o in st.sync.step(ready, now) {
+                match o {
+                    Out::Send(..) => send(&[o]),
+                    Out::Mount(wanted) => {
+                        match mount::mount(&wanted) {
+                            Ok(m) => {
+                                eprintln!("livemods: mounted [{}] in {:.0} ms", sync::ids(&wanted), m.ms);
+                                st.freeze_ms = Some(m.ms);
+                            }
+                            Err(e) => eprintln!("livemods: mount failed: {e}"),
+                        }
+                        st.last.clear();
+                    }
+                }
+            }
+            receipt(st);
+        }
+    }
+
+    /// Triggered by the panel right before a process handover: tells every connected
+    /// player to reconnect automatically (`arkmods reconnect` for DLL clients, native
+    /// `ClientTravel` for vanilla clients) and writes `live-reconnect.done`.
+    fn check_reconnect(st: &mut State) {
+        let req = st.dir.join("live-reconnect.txt");
+        let Ok(raw) = std::fs::read_to_string(&req) else { return };
+        let _ = std::fs::remove_file(&req);
+        let line = raw.trim();
+        if line.is_empty() {
+            return;
+        }
+        let mut parts = line.splitn(3, '|');
+        let addr = parts.next().unwrap_or("").trim();
+        let _qport = parts.next().unwrap_or("").trim();
+        let pw = parts.next().unwrap_or("").trim();
+        let travel_url = if pw.is_empty() { addr.to_string() } else { format!("{addr}?Password={pw}") };
+        let mut sent = 0usize;
+        for &p in &st.on {
+            let ok = if st.sync.capable.contains(&p) {
+                players::send(p, &format!("reconnect {line}"))
+            } else {
+                players::client_travel(p, &travel_url)
+            };
+            if ok {
+                sent += 1;
+            }
+            eprintln!("livemods: handover reconnect -> {} (dll={}, ok={ok})", players::name(p), st.sync.capable.contains(&p));
+        }
+        let done = st.dir.join("live-reconnect.done");
+        let tmp = st.dir.join("live-reconnect.done.tmp");
+        if std::fs::write(&tmp, format!("{sent}\n")).is_ok() {
+            let _ = std::fs::rename(&tmp, &done);
+        }
+    }
+
+    fn check_list(st: &mut State, now: Instant) {
+        let path = st.dir.join("live-mods.txt");
         let Ok(meta) = std::fs::metadata(&path) else { return };
         let dur = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).unwrap_or_default();
         let mtime = (dur.as_secs(), dur.subsec_nanos());
-        if LAST_MTIME.with(|m| m.replace(mtime)) == mtime {
+        if st.mtime == mtime {
             return;
         }
+        st.mtime = mtime;
         let Ok(text) = std::fs::read_to_string(&path) else { return };
         let wanted = plan::parse(&text);
+        match plan::plan(&mount::active_ids(), &wanted) {
+            plan::Plan::Add(new) => {
+                eprintln!("livemods: adding [{}]; {} players with the DLL start downloading", sync::ids(&new), st.sync.capable.len());
+                st.freeze_ms = None;
+                let out = st.sync.want(wanted, new, now);
+                send(&out);
+            }
+            plan::Plan::NeedsRestart(why) => eprintln!("livemods: needs a restart: {why}"),
+            plan::Plan::Nothing => {}
+        }
+        st.last.clear();
+        receipt(st);
+    }
+
+    /// Rewrites `live-mods.json` when what it says changed.
+    fn receipt(st: &mut State) {
+        let q = |v: &[u64]| v.iter().map(|id| format!("\"{id}\"")).collect::<Vec<_>>().join(",");
         let active = mount::active_ids();
-        let list = |v: &[u64]| v.iter().map(|id| format!("\"{id}\"")).collect::<Vec<_>>().join(",");
-        let body = match plan::plan(&active, &wanted) {
-            plan::Plan::Nothing => format!("\"ok\":true,\"added\":[],\"mods\":[{}]", list(&active)),
-            plan::Plan::NeedsRestart(why) => format!("\"ok\":false,\"restart\":true,\"why\":\"{why}\",\"mods\":[{}]", list(&active)),
-            plan::Plan::Add(new) => match mount::mount(&wanted) {
-                Ok(m) => {
-                    eprintln!("livemods: mounted [{}] in {:.0} ms", list(&new), m.ms);
-                    format!("\"ok\":true,\"added\":[{}],\"mods\":[{}],\"freeze_ms\":{:.1}", list(&new), list(&m.loaded), m.ms)
-                }
-                Err(e) => {
-                    eprintln!("livemods: mount failed: {e}");
-                    format!("\"ok\":false,\"why\":\"{}\",\"mods\":[{}]", e.replace('"', "'"), list(&mount::active_ids()))
-                }
-            },
+        let wanted = std::fs::read_to_string(st.dir.join("live-mods.txt")).map(|t| plan::parse(&t)).unwrap_or_default();
+        let (phase, restart) = match (&st.sync.pending, plan::plan(&active, &wanted)) {
+            (Some(p), _) if p.mount_sent.is_some() => ("mounting", None),
+            (Some(p), _) if !p.new.iter().all(|&id| installed(id)) => ("server downloading", None),
+            (Some(_), _) => ("players downloading", None),
+            (None, plan::Plan::NeedsRestart(why)) => ("needs restart", Some(why)),
+            (None, plan::Plan::Add(_)) => ("failed", None),
+            (None, plan::Plan::Nothing) => ("done", None),
         };
-        let tmp = dir.join("live-mods.json.tmp");
-        if std::fs::write(&tmp, format!("{{\"mtime_s\":{},\"mtime_ns\":{},{body}}}\n", mtime.0, mtime.1)).is_ok() {
-            let _ = std::fs::rename(&tmp, dir.join("live-mods.json"));
+        let waiting = st.sync.waiting_on();
+        let player = |p: &Player| {
+            let status = if waiting.contains(p) {
+                "downloading".to_string()
+            } else if let Some(ms) = st.sync.mounted.get(p) {
+                format!("mounted in {ms:.0} ms")
+            } else if let Some(Err(why)) = st.sync.pending.as_ref().and_then(|pd| pd.answers.get(p)) {
+                format!("failed: {why}")
+            } else if st.sync.capable.contains(p) {
+                "ready".into()
+            } else {
+                "no DLL".into()
+            };
+            format!("{{\"name\":\"{}\",\"status\":\"{}\"}}", players::name(*p).replace('"', "'"), status.replace('"', "'"))
+        };
+        let body = format!(
+            "{{\"mtime_s\":{},\"mtime_ns\":{},\"phase\":\"{phase}\",{}\"mods\":[{}],\"wanted\":[{}],\"freeze_ms\":{},\"players\":[{}]}}\n",
+            st.mtime.0,
+            st.mtime.1,
+            restart.map(|w| format!("\"why\":\"{w}\",")).unwrap_or_default(),
+            q(&active),
+            q(&wanted),
+            st.freeze_ms.map(|m| format!("{m:.1}")).unwrap_or("null".into()),
+            st.on.iter().map(player).collect::<Vec<_>>().join(",")
+        );
+        if body == st.last {
+            return;
+        }
+        st.last = body.clone();
+        let tmp = st.dir.join("live-mods.json.tmp");
+        if std::fs::write(&tmp, &body).is_ok() {
+            let _ = std::fs::rename(&tmp, st.dir.join("live-mods.json"));
         }
     }
 }

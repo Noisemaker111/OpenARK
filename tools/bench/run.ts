@@ -10,6 +10,7 @@
  *   bun tools/bench/run.ts server-idle --server                 dedicated server, nobody connected
  *   bun tools/bench/run.ts join-only --renderer d3d11 --connect "host:7777?Password=x" --query-port 27015
  *                                                               joins a running server (the VPS) from the main menu
+ *   bun tools/bench/run.ts --cleanup                            closes games a killed run left open, takes the DLL out
  *   options: --map TheIsland  --extra "<switches>"  --no-build  --force  --quiet-after <s>
  *
  * Watching: the DLL writes every step to ark-render-diag.jsonl (bench lines, mod
@@ -35,7 +36,7 @@ const opt = (n: string, d = "") => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
 const VALUED = ["--renderer", "--connect", "--query-port", "--map", "--extra", "--quiet-after"];
-const KNOWN = [...VALUED, "--server", "--join", "--no-build", "--force"];
+const KNOWN = [...VALUED, "--server", "--join", "--no-build", "--force", "--cleanup"];
 if (flag("help") || args.includes("-h")) {
   // The usage is this file's own header comment.
   const head = readFileSync(import.meta.path, "utf8").split("*/")[0];
@@ -91,6 +92,33 @@ const redact = (s: string) => s.replace(/(Password=)[^?\s&"']+/gi, "$1***");
 const ps = (cmd: string) => spawnSync("powershell", ["-NoProfile", "-Command", cmd], { encoding: "utf8" });
 const running = (name: string) => (ps(`(Get-Process ${name} -ErrorAction SilentlyContinue).Id`).stdout || "").trim();
 
+// ---- a run that was killed before it could clean up ---------------------------------
+// Each run lists the games it started here; a run killed outright (no signal handler
+// runs) leaves the list behind, and the next run, or `--cleanup`, finishes its cleanup.
+const RUNNING = join(repo, "target", "bench", "running.json");
+function reap() {
+  if (existsSync(RUNNING)) {
+    for (const pid of JSON.parse(readFileSync(RUNNING, "utf8")) as number[]) {
+      if (ps(`(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).ProcessName`).stdout.trim().startsWith("ShooterGame")) spawnSync("taskkill", ["/F", "/T", "/PID", String(pid)]);
+    }
+    rmSync(RUNNING, { force: true });
+    for (const f of MADE) rmSync(join(bin, f), { force: true });
+    return true;
+  }
+  return false;
+}
+if (flag("cleanup")) {
+  console.log(reap() ? "closed the games an earlier run started and took the DLL out" : "nothing left over from an earlier run");
+  process.exit(0);
+}
+if (reap()) console.log("an earlier run was killed before cleaning up; closed its games and took the DLL out");
+function trackPid(pid: number | undefined) {
+  if (!pid) return;
+  const list: number[] = existsSync(RUNNING) ? JSON.parse(readFileSync(RUNNING, "utf8")) : [];
+  mkdirSync(join(repo, "target", "bench"), { recursive: true });
+  writeFileSync(RUNNING, JSON.stringify([...list, pid]));
+}
+
 // ---- refusals ---------------------------------------------------------------------
 if (!flag("force")) {
   if (running("ShooterGame") || running("ShooterGameServer")) die("ARK or its server is already running");
@@ -125,6 +153,7 @@ function cleanup() {
   for (const c of children) if (c.exitCode === null) spawnSync("taskkill", ["/F", "/T", "/PID", String(c.pid)]);
   for (const f of MADE) rmSync(join(bin, f), { force: true });
   if (localJoin || asServer) for (const d of SERVER_STATE) rmSync(d, { recursive: true, force: true });
+  rmSync(RUNNING, { force: true });
 }
 process.on("exit", cleanup);
 for (const sig of ["SIGINT", "SIGTERM", "SIGBREAK"] as const) process.on(sig, () => (console.log(`\n${sig}: closing the game and taking the DLL out`), cleanup(), process.exit(130)));
@@ -191,6 +220,7 @@ async function runOne(r: string): Promise<Outcome> {
       const adminPw = secret();
       console.log(`[${r}] starting a local server for the client to join`);
       host = spawn(join(bin, "ShooterGameServer.exe"), [`${map}?listen?SessionName=arkbench-${secret()}?ServerAdminPassword=${adminPw}?RCONEnabled=True?RCONPort=32330?MaxPlayers=10`, "-server", "-NoBattlEye", "-UseOldAuthenticaionTiming", `-AltSaveDirectoryName=ArkBench-${stamp}`, "-arkbench", "-arkbenchwatch"], { cwd: bin, detached: false, stdio: "ignore" });
+      trackPid(host.pid);
       children.push(host);
       ps(`(Get-Process -Id ${host.pid}).PriorityClass = 'Idle'`);
       await waitServer(host, dir);
@@ -211,6 +241,7 @@ async function runOne(r: string): Promise<Outcome> {
   console.log(`[${r}] ${exe} ${redact(launch.join(" "))}${connect ? `  (joins ${redact(connect)} from the main menu)` : ""}`);
   const started = Date.now();
   const p = spawn(join(bin, exe), launch, { cwd: bin, stdio: "ignore" });
+  trackPid(p.pid);
   children.push(p);
   if (r === "headless") {
     ps(`$p = Get-Process -Id ${p.pid}; $p.PriorityClass = 'Idle'; $n = [Environment]::ProcessorCount; if ($n -ge 8) { $m = 0L; for ($c = $n - 4; $c -lt $n; $c++) { $m = $m -bor (1L -shl $c) }; $p.ProcessorAffinity = [IntPtr]$m }`);

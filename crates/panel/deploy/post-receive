@@ -10,13 +10,16 @@ while read -r _old new ref; do
 done
 cd "$A/src"
 install -m 755 crates/panel/deploy/post-receive "$A/repo.git/hooks/post-receive"
-~/.cargo/bin/cargo build -q --release -p ark-panel
-RUSTFLAGS="-C force-frame-pointers=yes" ~/.cargo/bin/cargo build -q --release -p arkfix
+nice -n 10 ~/.cargo/bin/cargo build -q --release -p ark-panel
+RUSTFLAGS="-C force-frame-pointers=yes" nice -n 10 ~/.cargo/bin/cargo build -q --release -p arkfix -p livemods
 install -m 755 target/release/ark "$A/bin/ark.new"
 mv "$A/bin/ark.new" "$A/bin/ark"
-# The server fixes; maps load the new one the next time they start.
+# Maps pick up a new liblivemods.so within 0.5 s without restarting, and a new
+# libarkfix.so on the next background-prepared handover.
 install -m 755 target/release/libarkfix.so "$A/bin/libarkfix.so.new"
 mv "$A/bin/libarkfix.so.new" "$A/bin/libarkfix.so"
+install -m 755 target/release/liblivemods.so "$A/bin/liblivemods.so.new"
+mv "$A/bin/liblivemods.so.new" "$A/bin/liblivemods.so"
 if [ ! -f "$A/panel.json" ]; then
   umask 077
   ARK_CONFIG="$A/panel.json" "$A/bin/ark" init "$A" "$(awk 'NR == 1 {print $1}' /etc/caddy/Caddyfile)" > "$A/first-passwords.txt"

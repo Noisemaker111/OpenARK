@@ -498,6 +498,23 @@ fn main() {
             ];
             let vmiss: Vec<&str> = visfix_syms.iter().copied().filter(|n| !img.by_name.contains_key(*n)).collect();
             check(vmiss.is_empty(), format!("{stem}: {} of {} visfix symbols {vmiss:?}", visfix_syms.len() - vmiss.len(), visfix_syms.len()));
+            // livemods.rs: client-side live mod install RPCs and LoadGameMods symbols
+            let livemod_syms = [
+                "?ClientRunLocalConsoleCommand_Implementation@AShooterPlayerController@@UEAAXAEBVFString@@_N@Z",
+                "??_7AShooterPlayerController@@6BAActor@@@",
+                "?ServerGlobalCommand@AShooterPlayerController@@QEAAXAEBVFString@@@Z",
+                "?ServerCheat@ABasePlayerController@@QEAAXAEBVFString@@@Z",
+                "?GEngine@@3PEAVUEngine@@EA",
+                "?ActiveMods@FPackageName@@0V?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@A",
+                "??4?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@QEAAAEAV0@AEBV0@@Z",
+                "??1?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@QEAA@XZ",
+                "?LoadGameMods@UShooterEngine@@UEAA_NAEBV?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@_N@Z",
+                "?PostLoadedMods@UShooterEngine@@UEAAXXZ",
+            ];
+            let lmiss: Vec<&str> = livemod_syms.iter().copied().filter(|n| !img.by_name.contains_key(*n)).collect();
+            check(lmiss.is_empty(), format!("{stem}: {} of {} livemods symbols {lmiss:?}", livemod_syms.len() - lmiss.len(), livemod_syms.len()));
+            let convert_slot = img.slot("??_7FOnlineSubsystemSteam@@6BIOnlineSubsystem@@@", 2).unwrap_or_default();
+            check(convert_slot.contains("ConvertIdsToModInfos"), format!("{stem}: FOnlineSubsystemSteam slot 2: {}", short(&convert_slot)));
             let vis_prologues: [(&str, u64, &[u8], &str); 4] = [
                 ("?IsDistanceCulled@FViewInfo@@QEAA_NMMMPEBVFPrimitiveSceneInfo@@@Z", 0xE0, &[0x4c, 0x8b, 0xdc, 0x53, 0x48, 0x83, 0xec, 0x70, 0x80, 0x3d, 0x75, 0xae, 0x27, 0x01, 0x00], "FrustumCull"),
                 ("??$?2VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@YAPEAX_KAEAV?$TArray@VFViewInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z", 0x13E0, &[0x4c, 0x8b, 0xdc, 0x55, 0x56, 0x49, 0x8d, 0xab, 0x88, 0xfe, 0xff, 0xff, 0x48, 0x81, 0xec, 0x68, 0x02, 0x00, 0x00], "FetchVisibilityForPrimitives_Range<false>"),

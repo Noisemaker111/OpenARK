@@ -31,8 +31,15 @@ const LOAD_GAME_MODS: usize = 0xe015a0;
 const SLOT_LOAD_GAME_MODS: usize = 0x238;
 const SLOT_POST_LOADED_MODS: usize = 0x240;
 const SLOT_CONVERT_IDS: usize = 0x18;
+/// `FOnlineSubsystemSteam::ConvertIdsToModInfos`, which asks the subsystem's
+/// `TSharedPtr<FSteamWorkshop>` at +0x108; `FSteamWorkshop::LoadInstalledMods` rescans
+/// `Content/Mods/*.mod` (what the server does once at start).
+const STEAM_CONVERT_IDS: usize = 0x351b6b0;
+const SUBSYSTEM_WORKSHOP: usize = 0x108;
+const LOAD_INSTALLED_MODS: usize = 0x3527b30;
 
-const PROLOGUES: [(usize, &[u8]); 4] = [
+const PROLOGUES: [(usize, &[u8]); 5] = [
+    (LOAD_INSTALLED_MODS, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53]),
     (SUBSYSTEM_GET, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x49, 0x89, 0xf6]),
     (SET_MODS, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53]),
     (FMEMORY_FREE, &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb]),
@@ -65,7 +72,6 @@ pub fn active_ids() -> Vec<u64> {
 
 pub struct Mounted {
     pub ms: f64,
-    pub loaded: Vec<u64>,
 }
 
 /// Loads `wanted` (every mod, in order) into the running map. Game thread only.
@@ -96,6 +102,16 @@ pub fn mount(wanted: &[u64]) -> Result<Mounted, String> {
     let convert: extern "C" fn(usize, *const TArray<u64>, *mut TArray<u8>) =
         unsafe { std::mem::transmute(*((*(sub.obj as *const usize)) as *const usize).byte_add(SLOT_CONVERT_IDS)) };
     convert(sub.obj, &ids, &mut mods);
+    if mods.num as usize != wanted.len() && convert as usize == STEAM_CONVERT_IDS {
+        // A mod installed after the map started: rescan, as the server does at start.
+        let workshop = unsafe { *((sub.obj + SUBSYSTEM_WORKSHOP) as *const usize) };
+        if workshop != 0 {
+            let rescan: extern "C" fn(usize) = unsafe { std::mem::transmute(LOAD_INSTALLED_MODS) };
+            rescan(workshop);
+            free_mods(&mut mods, free);
+            convert(sub.obj, &ids, &mut mods);
+        }
+    }
     release(&sub);
     let loaded: Vec<u64> = (0..mods.num.max(0) as usize).map(|i| unsafe { *(mods.data.add(i * FMODINFO_SIZE) as *const u64) }).collect();
     let result = if loaded != wanted {
@@ -107,8 +123,13 @@ pub fn mount(wanted: &[u64]) -> Result<Mounted, String> {
         let post: extern "C" fn(usize) = unsafe { std::mem::transmute(*((evt + SLOT_POST_LOADED_MODS) as *const usize)) };
         let ok = load(engine, &mods, false);
         post(engine);
-        if ok { Ok(Mounted { ms: started.elapsed().as_secs_f64() * 1000.0, loaded }) } else { Err("LoadGameMods found no PrimalGameData for a mod".into()) }
+        if ok { Ok(Mounted { ms: started.elapsed().as_secs_f64() * 1000.0 }) } else { Err("LoadGameMods found no PrimalGameData for a mod".into()) }
     };
+    free_mods(&mut mods, free);
+    result
+}
+
+fn free_mods(mods: &mut TArray<u8>, free: extern "C" fn(usize)) {
     for i in 0..mods.num.max(0) as usize {
         let title = unsafe { *(mods.data.add(i * FMODINFO_SIZE + 8) as *const usize) };
         if title != 0 {
@@ -118,7 +139,7 @@ pub fn mount(wanted: &[u64]) -> Result<Mounted, String> {
     if !mods.data.is_null() {
         free(mods.data as usize);
     }
-    result
+    *mods = TArray { data: std::ptr::null_mut(), num: 0, max: 0 };
 }
 
 /// Drops the reference `IOnlineSubsystem::Get` handed out; the module keeps its own, so

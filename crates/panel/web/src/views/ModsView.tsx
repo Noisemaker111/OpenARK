@@ -37,6 +37,15 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
     void refreshServer();
   }, [refreshServer, installed.join(","), status.maps.map((m) => m.state).join(",")]);
 
+  const liveInstalling = (server?.maps || []).filter((m) =>
+    m.live && ["server downloading", "players downloading", "mounting"].includes(m.live.phase),
+  );
+  useEffect(() => {
+    if (!liveInstalling.length) return;
+    const t = setInterval(() => void refreshServer(), 1500);
+    return () => clearInterval(t);
+  }, [liveInstalling.length, refreshServer]);
+
   useEffect(() => {
     const ids = [...new Set([...installed, ...CURATED_MODS.map((m) => m.id)])].filter((id) => !details[id]);
     if (!ids.length) return;
@@ -217,6 +226,20 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
 
   return (
     <div className="space-y-4">
+      {liveInstalling.length > 0 && (
+        <Card className="px-4 py-3 text-sm text-fg">
+          <div>Installing mods live on {list(liveInstalling.map((m) => m.title))} — no restart needed</div>
+          <div className="mt-1 space-y-0.5 text-xs text-muted">
+            {liveInstalling.map((m) => (
+              <div key={m.map}>
+                {m.title}: {m.live?.phase}
+                {m.live?.players?.length ? ` (${m.live.players.map((p) => `${p.name}: ${p.status}`).join(", ")})` : ""}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {restartNeeded.length > 0 && (
         <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0 text-sm text-fg">

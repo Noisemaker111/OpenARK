@@ -322,12 +322,28 @@ impl Config {
         self.ark_dir.join("maps").join(map).join("start.sh")
     }
 
+    pub fn run_server_script(&self, map: &str) -> PathBuf {
+        self.ark_dir.join("maps").join(map).join("run-server.sh")
+    }
+
     pub fn live_settings_file(&self, map: &str) -> PathBuf {
         self.ark_dir.join("maps").join(map).join("live-settings.kv")
     }
 
     pub fn live_applied_file(&self, map: &str) -> PathBuf {
         self.ark_dir.join("maps").join(map).join("live-applied.json")
+    }
+
+    pub fn live_mods_file(&self, map: &str) -> PathBuf {
+        self.ark_dir.join("maps").join(map).join("live-mods.txt")
+    }
+
+    pub fn live_mods_receipt(&self, map: &str) -> PathBuf {
+        self.ark_dir.join("maps").join(map).join("live-mods.json")
+    }
+
+    pub fn handover_dir(&self, map: &str) -> PathBuf {
+        self.ark_dir.join("maps").join(map).join("handover")
     }
 
     pub fn icons_dir(&self) -> PathBuf {
@@ -620,9 +636,27 @@ fn server_settings_url(c: &Config, map: &str) -> String {
     }
     url
 }
-/// The script one map's systemd unit runs: that map with the cluster's settings. The ini
-/// files hold the shared settings; the URL holds what differs per map.
+/// The script one map's systemd unit runs (`start.sh`): delegates to `ark supervise <map>`
+/// so background-prepared handovers swap the server process inside the same unit & cgroup.
 pub fn start_script(c: &Config, m: &MapInfo) -> String {
+    let ark_bin = c.ark_dir.join("bin/ark");
+    let run_sh = c.run_server_script(&m.map);
+    format!(
+        "#!/bin/sh\n# Written by ark-panel from panel.json; change settings in the panel, not here.\n\
+         if [ -x '{ark}' ]; then\n\
+           export ARK_CONFIG='{cfg}'\n\
+           exec '{ark}' supervise '{map}'\n\
+         fi\n\
+         exec '{run}'\n",
+        ark = ark_bin.display(),
+        cfg = c.ark_dir.join("panel.json").display(),
+        map = m.map,
+        run = run_sh.display(),
+    )
+}
+
+/// The inner script `ark supervise <map>` spawns for both live and standby server processes.
+pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
     let g = &c.game;
     let (port, query, rcon) = ports(g, m.index);
     let mut url = format!(

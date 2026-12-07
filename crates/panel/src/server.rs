@@ -277,12 +277,15 @@ pub fn write_ark_whitelist_files(c: &Config) -> Result<(), String> {
 pub fn write_start_script(c: &Config, map: &str) -> Result<(), String> {
     let info = c.map_info(map).ok_or("that map isn't in the cluster")?;
     let path = c.start_script(map);
+    let run_path = c.run_server_script(map);
     std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(c.cluster_dir()).map_err(|e| e.to_string())?;
+    std::fs::write(&run_path, crate::config::run_server_script(c, &info)).map_err(|e| e.to_string())?;
     std::fs::write(&path, crate::config::start_script(c, &info)).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&run_path, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
     }
     Ok(())

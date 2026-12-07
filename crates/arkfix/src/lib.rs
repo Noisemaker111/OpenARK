@@ -5,6 +5,7 @@
 //! and kept only when tools/bench/bench.sh measures the gain. A fix whose function's
 //! first bytes don't match (another server build) is skipped and logged.
 
+mod handover;
 mod hook;
 
 use hook::{Prologue, hook, hook_rel32, hook_replace};
@@ -2592,7 +2593,7 @@ struct Fix {
     original: &'static AtomicUsize,
 }
 
-fn fixes() -> [Fix; 18] {
+fn fixes() -> [Fix; 23] {
     [
         Fix {
             name: "NumberOfCores reads the CPU topology once instead of every tick",
@@ -2719,6 +2720,41 @@ fn fixes() -> [Fix; 18] {
             prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55]),
             replacement: game_mode_tick as *const () as usize,
             original: &GAME_MODE_TICK_ORIG,
+        },
+        Fix {
+            name: "AShooterPlayerController::ServerGlobalCommand hands live mod answers to livemods",
+            addr: 0xf7d1b0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: server_global_command as *const () as usize,
+            original: &SERVER_GLOBAL_COMMAND_ORIG,
+        },
+        Fix {
+            name: "ABasePlayerController::ServerCheat hands live mod answers to livemods",
+            addr: 0x84bc10,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56]),
+            replacement: server_cheat as *const () as usize,
+            original: &SERVER_CHEAT_ORIG,
+        },
+        Fix {
+            name: "AShooterGameMode::LoadWorld supports background standby handover gate",
+            addr: 0xe688a0,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55]),
+            replacement: game_mode_load_world as *const () as usize,
+            original: &LOAD_WORLD_ORIG,
+        },
+        Fix {
+            name: "ULevel::RouteActorInitialize reports handover boot timing",
+            addr: 0x26f2070,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55]),
+            replacement: level_route_actor_init as *const () as usize,
+            original: &ROUTE_ACTOR_INIT_ORIG,
+        },
+        Fix {
+            name: "AShooterGameMode::BeginPlay reports handover boot timing",
+            addr: 0xe85280,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53]),
+            replacement: game_mode_begin_play as *const () as usize,
+            original: &BEGIN_PLAY_ORIG,
         },
     ]
 }
@@ -2972,13 +3008,62 @@ fn maybe_apply_live_settings(gm: usize) {
     eprintln!("arkfix: live-applied {} settings from {}", applied.len(), path.display());
 }
 
+static LOAD_WORLD_ORIG: AtomicUsize = AtomicUsize::new(0);
+static ROUTE_ACTOR_INIT_ORIG: AtomicUsize = AtomicUsize::new(0);
+static BEGIN_PLAY_ORIG: AtomicUsize = AtomicUsize::new(0);
+static FIRST_TICK_LOGGED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn game_mode_load_world(gm: usize) -> bool {
+    let timing = handover::boot_timing();
+    if timing {
+        eprintln!("arkfix: boot +{:.0} ms: LoadWorld enter", handover::since_boot_ms());
+    }
+    handover::wait_at_load_world();
+    let t0 = std::time::Instant::now();
+    let original: extern "C" fn(usize) -> bool = unsafe { std::mem::transmute(LOAD_WORLD_ORIG.load(Ordering::Relaxed)) };
+    let ok = original(gm);
+    if timing {
+        eprintln!("arkfix: boot +{:.0} ms: LoadWorld exit ({:.1} ms, ok={ok})", handover::since_boot_ms(), t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    ok
+}
+
+extern "C" fn level_route_actor_init(level: usize) {
+    let timing = handover::boot_timing();
+    let t0 = std::time::Instant::now();
+    let original: extern "C" fn(usize) = unsafe { std::mem::transmute(ROUTE_ACTOR_INIT_ORIG.load(Ordering::Relaxed)) };
+    original(level);
+    if timing {
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        if ms >= 50.0 {
+            eprintln!("arkfix: boot +{:.0} ms: RouteActorInitialize ({ms:.1} ms)", handover::since_boot_ms());
+        }
+    }
+}
+
+extern "C" fn game_mode_begin_play(gm: usize) {
+    let timing = handover::boot_timing();
+    let t0 = std::time::Instant::now();
+    let original: extern "C" fn(usize) = unsafe { std::mem::transmute(BEGIN_PLAY_ORIG.load(Ordering::Relaxed)) };
+    original(gm);
+    if timing {
+        eprintln!("arkfix: boot +{:.0} ms: GameMode::BeginPlay ({:.1} ms)", handover::since_boot_ms(), t0.elapsed().as_secs_f64() * 1000.0);
+    }
+}
+
 extern "C" fn game_mode_tick(gm: usize, delta: f32) {
+    if !FIRST_TICK_LOGGED.swap(true, Ordering::Relaxed) {
+        handover::wait_at_first_tick();
+        if handover::boot_timing() {
+            eprintln!("arkfix: boot +{:.0} ms: first GameMode::Tick (live)", handover::since_boot_ms());
+        }
+    }
     let original: extern "C" fn(usize, f32) =
         unsafe { std::mem::transmute(GAME_MODE_TICK_ORIG.load(Ordering::Relaxed)) };
     original(gm, delta);
     if gm != 0 {
         maybe_apply_live_settings(gm);
-        maybe_mount_live_mods();
+        maybe_mount_live_mods(gm);
     }
 }
 
@@ -2986,12 +3071,11 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
 /// this one (or `ARKFIX_LIVEMODS`) and loaded again whenever its file changes, so that
 /// code changes without restarting the map. Each version is loaded from its own copy:
 /// a Rust library can't be unloaded, and the old copy stays mapped, unused.
-fn maybe_mount_live_mods() {
+fn maybe_mount_live_mods(gm: usize) {
     use std::time::{Instant, UNIX_EPOCH};
-    type Tick = unsafe extern "C" fn(*const libc::c_char);
     thread_local! {
         static LAST_CHECK: Cell<Option<Instant>> = const { Cell::new(None) };
-        static LOADED: Cell<((u64, u32), Option<Tick>)> = const { Cell::new(((0, 0), None)) };
+        static LOADED: Cell<((u64, u32), Option<LiveModsFns>)> = const { Cell::new(((0, 0), None)) };
         static DIR: RefCell<Option<std::ffi::CString>> = const { RefCell::new(None) };
     }
     let now = Instant::now();
@@ -3008,22 +3092,61 @@ fn maybe_mount_live_mods() {
                 let tick = std::fs::copy(&lib, &copy).ok().and_then(|_| unsafe {
                     let path = std::ffi::CString::new(copy.as_os_str().as_encoded_bytes()).ok()?;
                     let h = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
-                    let f = if h.is_null() { std::ptr::null_mut() } else { libc::dlsym(h, c"livemods_tick".as_ptr()) };
-                    (!f.is_null()).then(|| std::mem::transmute::<*mut libc::c_void, Tick>(f))
+                    if h.is_null() {
+                        return None;
+                    }
+                    let (t, c) = (libc::dlsym(h, c"livemods_tick".as_ptr()), libc::dlsym(h, c"livemods_command".as_ptr()));
+                    (!t.is_null() && !c.is_null()).then(|| LiveModsFns { tick: std::mem::transmute(t), command: std::mem::transmute(c) })
                 });
                 let _ = std::fs::remove_file(&copy);
                 eprintln!("arkfix: live mods library {} {}", lib.display(), if tick.is_some() { "loaded" } else { "failed to load" });
                 LOADED.with(|l| l.set((mtime, tick.or(l.get().1))));
+                LIVEMODS_COMMAND.store(LOADED.with(|l| l.get().1).map_or(0, |f| f.command as usize), Ordering::Release);
             }
         }
     }
-    let Some(tick) = LOADED.with(|l| l.get().1) else { return };
+    let Some(fns) = LOADED.with(|l| l.get().1) else { return };
     if DIR.with(|d| d.borrow().is_none()) {
         let Some(dir) = live_settings_path().and_then(|p| p.parent().map(|d| d.to_path_buf())) else { return };
         let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
         DIR.with(|d| *d.borrow_mut() = Some(c));
     }
-    DIR.with(|d| unsafe { tick(d.borrow().as_ref().unwrap().as_ptr()) });
+    DIR.with(|d| unsafe { (fns.tick)(d.borrow().as_ref().unwrap().as_ptr(), gm) });
+}
+
+#[derive(Clone, Copy)]
+struct LiveModsFns {
+    tick: unsafe extern "C" fn(*const libc::c_char, usize),
+    command: unsafe extern "C" fn(usize, usize) -> bool,
+}
+
+static LIVEMODS_COMMAND: AtomicUsize = AtomicUsize::new(0);
+static SERVER_GLOBAL_COMMAND_ORIG: AtomicUsize = AtomicUsize::new(0);
+static SERVER_CHEAT_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+extern "C" fn server_cheat(pc: usize, text: usize) {
+    eprintln!("arkfix: ServerCheat from {pc:#x}");
+    to_livemods_or(&SERVER_CHEAT_ORIG, pc, text)
+}
+
+/// `AShooterPlayerController::ServerGlobalCommand_Implementation(const FString&)`: the
+/// DLL's answers to live mod installs (`arkmods ...`) go to the livemods library and
+/// stop here; everything else runs as before.
+extern "C" fn server_global_command(pc: usize, text: usize) {
+    eprintln!("arkfix: ServerGlobalCommand from {pc:#x}");
+    to_livemods_or(&SERVER_GLOBAL_COMMAND_ORIG, pc, text)
+}
+
+fn to_livemods_or(orig: &AtomicUsize, pc: usize, text: usize) {
+    let cmd = LIVEMODS_COMMAND.load(Ordering::Acquire);
+    if cmd != 0 {
+        let f: unsafe extern "C" fn(usize, usize) -> bool = unsafe { std::mem::transmute(cmd) };
+        if unsafe { f(pc, text) } {
+            return;
+        }
+    }
+    let original: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(orig.load(Ordering::Relaxed)) };
+    original(pc, text);
 }
 
 fn livemods_path() -> Option<std::path::PathBuf> {
@@ -3216,6 +3339,7 @@ extern "C" fn install() {
     if !is_server() {
         return;
     }
+    handover::init();
     for f in fixes() {
         match unsafe { hook(f.addr, &f.prologue, f.replacement) } {
             Ok(original) => {

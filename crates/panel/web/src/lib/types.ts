@@ -141,10 +141,28 @@ export interface WorkshopItem {
   updated?: number;
 }
 
+export interface LiveModReceipt {
+  phase: string;
+  why?: string;
+  mods: string[];
+  wanted: string[];
+  freeze_ms: number | null;
+  players: Array<{ name: string; status: string }>;
+}
+
 /** `/api/mods/status`: the server's side of every mod in the settings. */
 export interface ModsStatus {
   mods: Array<{ id: string; every_map: boolean; maps: string[]; server_copy: number | null; updated: number | null }>;
-  maps: Array<{ map: string; title: string; running: boolean; started: number | null; loaded: string[]; wanted: string[]; restart: string | null }>;
+  maps: Array<{
+    map: string;
+    title: string;
+    running: boolean;
+    started: number | null;
+    loaded: string[];
+    wanted: string[];
+    restart: string | null;
+    live?: LiveModReceipt | null;
+  }>;
 }
 
 export interface BackupItem {
