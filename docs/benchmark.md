@@ -30,6 +30,18 @@ events, logs, the engine's own log and `summary.json` (milestone times: menu, mo
 join sent, in game, in a body) go to `target\bench\<time>-<script>\<run>\`, everything
 the DLL made is removed from the game folder (also on Ctrl+C), and a table of results is printed.
 
+One run at a time holds the game folder through `Win64\ark-bench.lock` (created atomically,
+holding the runner's pid). A second run refuses while that pid lives, or with `--wait` queues
+behind it; a lock whose run is gone is taken over, and leftover cleanup only runs under the
+lock. Two threads that both waited on the same ARK exit otherwise launch together and read
+each other's events. `--dll <path>` runs another build of the DLL (a before/after).
+
+`--udp-probe` sends, once a second, a request from a fresh UDP socket to 8.8.8.8 DNS and
+to the server's query port, and one from a kept socket, for the whole run; lost replies
+print live and go in `summary.json` (`udp_probe`). A new UDP route that loses replies
+while an old one doesn't means the PC's router is flooded (the stock server list pinged
+every ARK server on the internet and broke new routes, website rejoins included).
+
 `--renderer headless` runs the client on Unreal's own null renderer (`-arkheadless`, see
 `src/headless.rs`): the whole game, animation and every draw the renderer issues still
 run, but no GPU call reaches a GPU (0% GPU, 0 MB VRAM). It launches hidden with

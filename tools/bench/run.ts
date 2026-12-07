@@ -13,6 +13,12 @@
  *   bun tools/bench/run.ts --cleanup                            closes games a killed run left open, takes the DLL out
  *   options: --map TheIsland  --extra "<switches>"  --no-build  --force  --quiet-after <s>
  *            --while-gaming: runs next to the owner's game, hidden (-arkhidden: no window, never takes focus)
+ *            --dll <path>: run that build of the DLL instead of target/release/d3d11.dll (a before/after)
+ *            --wait: queue behind another thread's run instead of refusing (the game folder holds a
+ *                    lock, ark-bench.lock, while a run uses ARK; only one run at a time)
+ *            --udp-probe: once a second, a fresh UDP socket to 8.8.8.8 DNS and to the --connect/VPS
+ *                         server's query port, plus one kept socket; lost replies go in summary.json
+ *                         (the server list's query flood used to break new UDP routes on this PC)
  *
  * Watching: the DLL writes every step to ark-render-diag.jsonl (bench lines, mod
  * downloads, joins) plus, from its own thread every 5 s, `alive` while the game ticks or
@@ -25,7 +31,7 @@
  * logs and summary.json (milestone times). Exit code 1 on any failure.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, unlinkSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { basename, join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -36,8 +42,8 @@ const opt = (n: string, d = "") => {
   const i = args.indexOf(`--${n}`);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
-const VALUED = ["--renderer", "--connect", "--query-port", "--map", "--extra", "--quiet-after"];
-const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--no-build", "--force", "--cleanup"];
+const VALUED = ["--renderer", "--connect", "--query-port", "--map", "--extra", "--quiet-after", "--dll"];
+const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--udp-probe", "--wait", "--no-build", "--force", "--cleanup"];
 if (flag("help") || args.includes("-h")) {
   // The usage is this file's own header comment.
   const head = readFileSync(import.meta.path, "utf8").split("*/")[0];
@@ -105,7 +111,12 @@ function reap() {
       if (ps(`(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).ProcessName`).stdout.trim().startsWith("ShooterGame")) spawnSync("taskkill", ["/F", "/T", "/PID", String(pid)]);
     }
     rmSync(RUNNING, { force: true });
-    for (const f of MADE) rmSync(join(bin, f), { force: true });
+    // Another worktree's game may be running from the same folder: its files stay.
+    if (!running("ShooterGame") && !running("ShooterGameServer")) for (const f of MADE) {
+        try {
+          rmSync(join(bin, f), { force: true });
+        } catch {}
+      }
     return true;
   }
   return false;
@@ -114,7 +125,6 @@ if (flag("cleanup")) {
   console.log(reap() ? "closed the games an earlier run started and took the DLL out" : "nothing left over from an earlier run");
   process.exit(0);
 }
-if (reap()) console.log("an earlier run was killed before cleaning up; closed its games and took the DLL out");
 function trackPid(pid: number | undefined) {
   if (!pid) return;
   const list: number[] = existsSync(RUNNING) ? JSON.parse(readFileSync(RUNNING, "utf8")) : [];
@@ -122,9 +132,50 @@ function trackPid(pid: number | undefined) {
   writeFileSync(RUNNING, JSON.stringify([...list, pid]));
 }
 
+// ---- one run at a time --------------------------------------------------------------
+// Runs from several worktrees share the game folder (the DLL, the script, the logs): two
+// that both saw "ARK not running" used to launch together and overwrite each other's
+// script. The lock is created atomically; a lock whose run is gone is taken over.
+const LOCK = join(bin, "ark-bench.lock");
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+for (;;) {
+  try {
+    writeFileSync(LOCK, String(process.pid), { flag: "wx" });
+    break;
+  } catch {
+    const holder = Number(readFileSync(LOCK, "utf8").trim()) || 0;
+    if (!holder || !alive(holder)) {
+      rmSync(LOCK, { force: true });
+      continue;
+    }
+    if (!flag("wait")) die(`another run (pid ${holder}) is using ARK; --wait queues behind it`);
+    console.log(`waiting for the run in pid ${holder} to finish`);
+    spawnSync("watch-run", ["wait", "--pid", String(holder), "--stall", "0", "--no-crash-check", "--quiet"], { stdio: "ignore", shell: true });
+  }
+}
+const unlock = () => {
+  try {
+    if (readFileSync(LOCK, "utf8").trim() === String(process.pid)) unlinkSync(LOCK);
+  } catch {}
+};
+process.on("exit", unlock);
+if (reap()) console.log("an earlier run was killed before cleaning up; closed its games and took the DLL out");
+
 // ---- refusals ---------------------------------------------------------------------
 if (!flag("force")) {
-  if (running("ShooterGame") || running("ShooterGameServer")) die("ARK or its server is already running");
+  // A run from a run.ts without the lock (or ARK started by hand) shows only as a process.
+  for (let pid = running("ShooterGame") || running("ShooterGameServer"); pid; pid = running("ShooterGame") || running("ShooterGameServer")) {
+    if (!flag("wait")) die("ARK or its server is already running");
+    console.log(`waiting for ARK (pid ${pid}) to exit`);
+    spawnSync("watch-run", ["wait", "--pid", pid.split(/\s+/)[0], "--stall", "0", "--no-crash-check", "--quiet"], { stdio: "ignore", shell: true });
+  }
   if (renderer !== "headless" && !asServer && !whileGaming) {
     const other = ps(`Get-Process | Where-Object { $_.ProcessName -match '-Win64-Shipping$|^Subnautica|^ROB' } | ForEach-Object ProcessName`).stdout.trim();
     if (other) die(`another game is running: ${other} (--while-gaming or --force to run anyway)`);
@@ -141,7 +192,8 @@ if (!flag("no-build")) {
   const b = spawnSync("cargo", ["build", "--release", "-p", "ark-render"], { cwd: repo, stdio: "inherit" });
   if (b.status) die("build failed");
 }
-const dll = join(repo, "target", "release", "d3d11.dll");
+const dll = opt("dll") ? resolve(opt("dll")) : join(repo, "target", "release", "d3d11.dll");
+if (!existsSync(dll)) die(`no DLL at ${dll}`);
 const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
 const outRoot = join(repo, "target", "bench", `${stamp}-${basename(scriptPath, ".txt")}`);
 mkdirSync(outRoot, { recursive: true });
@@ -191,6 +243,31 @@ function follow(path: string, on: (e: Ev) => void) {
   };
   const w = watch(bin, (_, f) => f === basename(path) && read());
   return { read, close: () => w.close() };
+}
+
+/** tools/bench/udp-probe.ts in its own process from game start; times are seconds since launch. */
+function startProbe(say: (m: string, c?: string) => void) {
+  const host = (connect.split(":")[0] || "77.216.152.253").trim();
+  const child = spawn(process.execPath, [join(import.meta.dir, "udp-probe.ts"), "0", host, queryPort], { stdio: ["pipe", "pipe", "inherit"] });
+  let out = "";
+  child.stdout!.on("data", (d: Buffer) => {
+    out += d.toString();
+    for (const l of d.toString().split("\n")) if (/lost a reply/.test(l)) say(l.trim(), "\x1b[33m");
+  });
+  return {
+    stop: () =>
+      new Promise<{ sent: number; lost: Record<string, number>; lostAt: { t: number; probe: string }[] } | undefined>((done) => {
+        child.on("exit", () => {
+          const last = out.trim().split("\n").pop() || "";
+          try {
+            done(JSON.parse(last));
+          } catch {
+            done(undefined);
+          }
+        });
+        child.stdin!.end();
+      }),
+  };
 }
 
 interface Outcome {
@@ -263,6 +340,7 @@ async function runOne(r: string): Promise<Outcome> {
     console.log(`${color}[${r} ${since().toFixed(1).padStart(6)}s] ${msg}\x1b[0m`);
     lastPrinted = Date.now();
   };
+  const probe = flag("udp-probe") ? startProbe(say) : undefined;
   const diagFile = join(bin, r === "server" ? "ark-render-server-diag.jsonl" : "ark-render-diag.jsonl");
   const f = follow(diagFile, (e) => {
     events.push(e);
@@ -291,8 +369,11 @@ async function runOne(r: string): Promise<Outcome> {
     } else if (e.kind === "done") {
       milestones.done = t;
       say("script finished");
-    } else if (["steam_ticket", "steam_ticket_failed", "arkjoin_ipc", "arkjoin_ipc_received", "browser_found", "browser_step", "browser_stream", "bench_at_menu", "net_failure", "travel_failure"].includes(e.kind)) {
+    } else if (["steam_ticket", "steam_ticket_failed", "arkjoin_ipc", "arkjoin_ipc_received", "browser_found", "browser_pinned", "browser_step", "browser_stream", "bench_at_menu", "net_failure", "travel_failure"].includes(e.kind)) {
       say(`${e.kind}: ${e.msg}`);
+      if (e.kind === "browser_step" && /^find_sessions/.test(e.msg)) milestones.list_open ??= t;
+      if (e.kind === "browser_pinned") milestones.ours_listed ??= t;
+      if (e.kind === "browser_found") milestones.server_found ??= t;
     } else if (e.kind === "alive" && Date.now() - lastPrinted >= 30000) {
       say(`still running: ${e.msg}`, "\x1b[2m");
     }
@@ -340,7 +421,9 @@ async function runOne(r: string): Promise<Outcome> {
   } else if (!failed.length && milestones.done === undefined) {
     failed.push(`the game exited (code ${exit}) before the script finished`);
   }
-  writeFileSync(join(dir, "summary.json"), JSON.stringify({ renderer: r, exit, failed, milestones }, null, 2));
+  const udp = probe ? await probe.stop() : undefined;
+  if (udp) console.log(`[${r}] udp probe: ${udp.sent} sent, lost ${JSON.stringify(udp.lost)}`);
+  writeFileSync(join(dir, "summary.json"), JSON.stringify({ renderer: r, exit, failed, milestones, udp_probe: udp }, null, 2));
   return { failed, milestones };
 }
 
