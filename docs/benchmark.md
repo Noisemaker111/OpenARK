@@ -157,6 +157,7 @@ Its timings are Wine's on a shared 12-core VPS, not the PC's (a modded The Islan
 | `server-list` | The in-game server list (Join ARK) from the main menu: time until our server is listed (`ours_listed`, `server_found` milestones), then, 10 s later, scrolling to 400 rows (`browser_scrolled`; `list_paused`/`list_more` log lines say when Steam was asked), and its game-thread cost (`browser_stream` lines in the log). Run with `--menu --while-gaming --udp-probe`. |
 | `attack-melee`, `attack-bow` | Hit registration on a server: 20 punches (or bow shots from 6 m) at a wild level-30 Triceratops held still by `LeaveMeAlone`, and how many the server applied. Join a test map with `--connect`, `--query-port` and `--admin-password` (the script's `{admin-password}`); the result line is `result name=attack attempts= applied= damage=`. |
 | `attack-wild` | The same 20 punches at whatever wild creature the map itself spawned or loaded from its save, nearest first: run it on a testmap made `--from-save` a live map. |
+| `crossbow-reload` | Kiting shoot+reload reliability against a wild Bronto: 50 crossbow + tranq arrow cycles, 20 longneck + tranq dart cycles, and 20 bow + tranq arrow cycles; measures stuck episodes (`clip=0`, `Idle`, reload refused for `>=1 s`) and how long the client stays locked. |
 
 Format (parsed by `crates/ark-render/src/bench_script.rs`; `benchcheck` parses every
 script offline):
@@ -171,7 +172,11 @@ script offline):
 | `cmd <command>` | A console command: typed by the local player on the client, sent over the server's own RCON as admin on the server. Every cheat and admin command works. |
 | `look <pitch> <yaw>`, `where` | Set the camera; log position and view. Client only. |
 | `use-slot <0-9>` | Press hotbar key 1..0 (`AShooterPlayerController::OnUseItemSlot<N>`): equips what is there. Client only. |
-| `equip <name>` | Use the newest inventory item whose name contains `name` (`ServerRequestInventoryUseItem`) until the held weapon matches; `equip Fists` puts the held weapon away. Client only. |
+| `equip <name>` | Use the newest inventory item whose name contains `name` (`ServerRequestInventoryUseItem`) until the held weapon matches (`item:weapon` matches item and spawned weapon separately); `equip Fists` puts the held weapon away. Client only. |
+| `attach-ammo <ammo> <weapon>` | Drag the newest inventory item matching `ammo` onto `weapon` (`ServerRequestInventoryUseItemWithItem`). Client only. |
+| `drop-all` | Drop all items from the player's inventory (`ServerRequestDropAllItems`) so weight never accumulates across runs. Client only. |
+| `reload`, `weapon-state` | Press Reload on the local pawn (`AShooterCharacter::OnReload`); log the held weapon's clip, reserve ammo, state and reload flags. Client only. |
+| `shoot-reload <n> <range cm> [hold s] [delay s] [name] [kite]` | `n` rapid shoot+reload cycles against the nearest living wild creature matching `name` (`delay < 0` tests auto-reload; optional `kite` turns, sprints forward via `SetRunning`/`MoveForward`, stops, and shoots right past the client's 0.25 s sprint cooldown). Logs every `shoot_reload_round`, `weapon_stuck` (`>=1 s` empty & reload refused), and `shoot_reload_result`; unsticks hard-stuck weapons after 6 s via weapon swap so later rounds run independently. Client only. |
 | `attack <n> <range cm> [hold s] [name]` | `n` rounds: `cheat SetPlayerPos` next to the nearest living wild creature whose name contains `name` (range from its capsule), face it, hold fire for `hold s` (default 0.15; a bow needs ~1), read its health as replicated 1.6 s later. Each round is an `attack_round` event with how far the target was at the press and how far it moved by the read (a punch reaches about 1.1 m from the player's centre); the step ends with `attack_result` and a `result name=attack` line. Fails if the teleport never lands (cheats off). Client only. |
 | `measure <name> <s>` | Record for that long. Same as `begin <name>`, `wait <s>`, `end`. |
 | `begin <name>` ... `end` | Record everything between, so commands can run inside a recording. |

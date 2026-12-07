@@ -94,7 +94,7 @@ pub const GAME_VIRTUALS: [(&str, &str); 3] =
 
 /// Client fields the DLL reads in normal play, emitted as byte offsets so nothing parses
 /// the PDB's type stream on the game thread (that cost 0.7 s at the menu).
-pub const GAME_FIELDS: [(&str, &str); 33] = [
+pub const GAME_FIELDS: [(&str, &str); 42] = [
     ("AController", "Pawn"),
     ("AController", "ControlRotation"),
     ("AActor", "RootComponent"),
@@ -123,9 +123,18 @@ pub const GAME_FIELDS: [(&str, &str); 33] = [
     ("UCapsuleComponent", "CapsuleHalfHeight"),
     ("APrimalCharacter", "MyCharacterStatusComponent"),
     ("APrimalCharacter", "ReplicatedCurrentHealth"),
+    ("APrimalCharacter", "LastRunningTime"),
     ("UPrimalCharacterStatusComponent", "ReplicatedCurrentStatusValues"),
     ("AShooterCharacter", "CurrentWeapon"),
     ("AShooterWeapon", "CurrentAmmoInClip"),
+    ("AShooterWeapon", "CurrentAmmo"),
+    ("AShooterWeapon", "CurrentState"),
+    ("AShooterWeapon", "bPendingReload"),
+    ("AShooterWeapon", "bClientAlreadyReloaded"),
+    ("AShooterWeapon", "bClientTriggersHandleFiring"),
+    ("AShooterWeapon", "bWantsToAutoReload"),
+    ("AShooterWeapon", "AutoReloadTimer"),
+    ("AShooterWeapon", "LastFireTime"),
     ("APrimalCharacter", "MyInventoryComponent"),
     ("UPrimalInventoryComponent", "InventoryItems"),
     ("UPrimalItem", "ItemID"),

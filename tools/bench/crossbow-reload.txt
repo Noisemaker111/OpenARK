@@ -1,0 +1,50 @@
+# Reproduce and measure the crossbow / longneck / bow "can't shoot, can't reload" stuck bug
+# in realistic kiting combat against a wild creature. Runs finite cycles and quits immediately.
+spawn
+cmd EnableCheats {admin-password}
+cmd cheat SetGodMode true
+cmd cheat SetInfiniteStats true
+cmd cheat SetTimeOfDay 12:00
+cmd cheat LeaveMeAlone
+drop-all
+wait 1
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponCrossbow.PrimalItem_WeaponCrossbow'" 1 0 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowTranq.PrimalItemAmmo_ArrowTranq'" 100 0 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponOneShotRifle.PrimalItem_WeaponOneShotRifle'" 1 0 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_TranqDart.PrimalItemAmmo_TranqDart'" 40 0 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.PrimalItem_WeaponBow'" 1 0 0
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Sauropod/Sauropod_Character_BP.Sauropod_Character_BP'" 800 0 0 150
+wait 2
+
+# 1. Crossbow + Tranq Arrows: 50 kiting shoot+reload cycles
+attach-ammo ArrowTranq WeaponCrossbow
+wait 1
+equip WeaponCrossbow:WeapCrossbow
+wait 1
+weapon-state
+shoot-reload 50 500 0.08 0.02 Sauropod kite
+weapon-state
+
+# 2. Longneck Rifle + Tranq Darts: 20 kiting shoot+reload cycles
+equip Fists
+wait 1
+attach-ammo TranqDart WeaponOneShotRifle
+wait 1
+equip WeaponOneShotRifle:WeapOneShotRifle
+wait 1
+weapon-state
+shoot-reload 20 500 0.08 0.02 Sauropod kite
+weapon-state
+
+# 3. Bow + Tranq Arrows: 20 kiting shoot+reload cycles
+equip Fists
+wait 1
+attach-ammo ArrowTranq WeaponBow
+wait 1
+equip WeaponBow:WeapBow
+wait 1
+weapon-state
+shoot-reload 20 500 0.70 0.02 Sauropod kite
+weapon-state
+
+quit

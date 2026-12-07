@@ -156,11 +156,17 @@ const CLIENT_CPUFIX_NEEDED: &[&str] = &[
     "?GUObjectArray@@3VFUObjectArray@@A",
     "?GetInterfaceAddress@UObjectBaseUtility@@QEAAPEAXPEAVUClass@@@Z",
     "?FindFloor@UCharacterMovementComponent@@MEBAXAEBVFVector@@AEAUFFindFloorResult@@_NPEBUFHitResult@@@Z",
-    // bench.rs `attack` and `use-slot`
+    // bench.rs `attack`, `use-slot`, `reload`, and `shoot-reload`
     "?OnStartFire@AShooterPlayerController@@QEAAXXZ",
     "?OnStopFire@AShooterPlayerController@@QEAAXXZ",
+    "?OnReload@AShooterCharacter@@QEAAXXZ",
+    "?SetRunning@APrimalCharacter@@UEAAX_N@Z",
+    "?MoveForward@APrimalCharacter@@UEAAXM@Z",
+    "?AddMovementInput@APawn@@UEAAXVFVector@@M_N@Z",
+    "?ServerRequestDropAllItems@AShooterPlayerController@@QEAAXAEBVFString@@0@Z",
     "?ToString@FName@@QEBAXAEAVFString@@@Z",
     "?ServerRequestInventoryUseItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z",
+    "?ServerRequestInventoryUseItemWithItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@1H@Z",
     "??$OnUseItemSlot@$0A@@AShooterPlayerController@@QEAAXXZ",
     "??$OnUseItemSlot@$08@AShooterPlayerController@@QEAAXXZ",
 ];
