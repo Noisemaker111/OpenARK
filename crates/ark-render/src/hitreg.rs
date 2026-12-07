@@ -11,8 +11,9 @@
 //! On our servers the player's game says what its own arrow struck: `arkmods hit <class>
 //! <x> <y> <z> <dx> <dy> <dz> <bone>`, the creature's class and position as this client
 //! saw it, the impact point relative to the creature (turned by its yaw) and the body
-//! part, then where that bone was relative to the creature (`<bx> <by> <bz>`, so the server
-//! can measure how far its own pose of the creature differs). The server decides whether
+//! part, then where that bone was relative to the creature (`<bx> <by> <bz>`) and where its
+//! mesh sat on it (`<mx> <my> <mz>`), so the server can measure how far its own copy of the
+//! creature differs, and why. The server decides whether
 //! it counts.
 use crate::game::field::*;
 use core::ffi::c_void;
@@ -136,7 +137,10 @@ unsafe fn claim(f: &Fns, actor: *const u8, hit: *const u8) -> Option<String> {
         // EBoneSpaces::WorldSpace.
         unsafe { (f.bone_location)(mesh, &mut b, *(hit.add(0x78) as *const u64), 0) };
         let bl = to_local([b[0] - at[0], b[1] - at[1], b[2] - at[2]], yaw);
-        line += &format!(" {:.0} {:.0} {:.0}", bl[0], bl[1], bl[2]);
+        // Then where the mesh sits on the creature: a creature the server moved is drawn
+        // easing toward it (`Mesh` offset from its capsule), apart from how it is posed.
+        let m = unsafe { *(mesh.add(USceneComponent_RelativeLocation) as *const [f32; 3]) };
+        line += &format!(" {:.0} {:.0} {:.0} {:.0} {:.0} {:.0}", bl[0], bl[1], bl[2], m[0], m[1], m[2]);
     }
     Some(line)
 }

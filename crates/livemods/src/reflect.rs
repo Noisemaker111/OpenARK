@@ -70,6 +70,14 @@ pub fn weak_get(wp: &WeakPtr) -> usize {
     f(wp)
 }
 
+/// A weak pointer to `obj` (`FWeakObjectPtr::operator=(const UObject*)`).
+pub fn weak_of(obj: usize) -> WeakPtr {
+    let mut w = WeakPtr { object_index: 0, serial_number: 0 };
+    let assign: extern "C" fn(*mut WeakPtr, usize) = unsafe { std::mem::transmute(0x1d56970usize) };
+    assign(&mut w, obj);
+    w
+}
+
 /// An FName's text (the global name table: 256 chunks of 16384 entries).
 pub fn name(index: i32) -> Option<String> {
     if index < 0 {

@@ -8,7 +8,7 @@ feed it, and each one is cheap enough not to show in a tick or a frame.
 
 `crates/arkfix/src/taps.rs` taps eight of the server's own functions. Each tap saves the
 argument registers, calls `livemods_tap_v1` in the loaded livemods library, and runs the
-function unchanged (`hook_tap` in `crates/arkfix/src/hook.rs`); TakeDamage is tapped after
+function unchanged (`hook_tap` in `crates/arkhook/src/lib.rs`); TakeDamage is tapped after
 the call so the damage is what was applied. With no livemods loaded a tap does nothing.
 
 | Function (Linux address) | Becomes |
