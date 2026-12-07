@@ -1,6 +1,6 @@
 //! Reads class layouts and virtual method signatures from the PDB's type stream.
 use pdb::{FallibleIterator, TypeData, TypeIndex};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub struct Types<'s> {
     finder: pdb::TypeFinder<'s>,
@@ -19,6 +19,18 @@ pub struct Field {
     pub offset: u64,
     pub name: String,
     pub ty: TypeIndex,
+}
+
+#[derive(Clone, Debug)]
+pub struct InheritedField {
+    pub owner: String,
+    pub offset: u64,
+    pub size: u64,
+    pub name: String,
+    pub ty_name: String,
+    pub ty: TypeIndex,
+    /// (bit_position, bit_length) if this member is a bitfield.
+    pub bitfield: Option<(u8, u8)>,
 }
 
 impl<'s> Types<'s> {
@@ -94,6 +106,7 @@ impl<'s> Types<'s> {
             TypeData::Enumeration(e) => self.size(e.underlying_type),
             TypeData::Pointer(_) => Some(8),
             TypeData::Modifier(m) => self.size(m.underlying_type),
+            TypeData::Bitfield(b) => self.size(b.underlying_type),
             TypeData::Primitive(p) => {
                 use pdb::PrimitiveKind as K;
                 if p.indirection.is_some() {
@@ -108,6 +121,30 @@ impl<'s> Types<'s> {
                 })
             }
             TypeData::Array(a) => a.dimensions.last().map(|&d| d as u64),
+            _ => None,
+        }
+    }
+
+    pub fn bitfield_info(&self, i: TypeIndex) -> Option<(u8, u8)> {
+        match self.get(self.resolve(i))? {
+            TypeData::Bitfield(b) => Some((b.position, b.length)),
+            _ => None,
+        }
+    }
+
+    /// If `i` is a pointer or reference to a class/struct, returns that class's name.
+    pub fn pointee_class(&self, i: TypeIndex) -> Option<String> {
+        match self.get(i)? {
+            TypeData::Pointer(p) => self.bare_class_name(p.underlying_type),
+            TypeData::Modifier(m) => self.pointee_class(m.underlying_type),
+            _ => None,
+        }
+    }
+
+    fn bare_class_name(&self, i: TypeIndex) -> Option<String> {
+        match self.get(self.resolve(i))? {
+            TypeData::Class(c) => Some(c.name.to_string().into_owned()),
+            TypeData::Modifier(m) => self.bare_class_name(m.underlying_type),
             _ => None,
         }
     }
@@ -128,6 +165,7 @@ impl<'s> Types<'s> {
             Some(TypeData::Modifier(m)) => {
                 format!("{}{}", if m.constant { "const " } else { "" }, self.name(m.underlying_type))
             }
+            Some(TypeData::Bitfield(b)) => format!("{}:{}@bit{}", self.name(b.underlying_type), b.length, b.position),
             Some(TypeData::Array(a)) => format!("{}[{:?}]", self.name(a.element_type), a.dimensions),
             Some(TypeData::Procedure(_)) | Some(TypeData::MemberFunction(_)) => "fn".into(),
             Some(other) => format!("{other:?}").chars().take(40).collect(),
@@ -174,6 +212,118 @@ impl<'s> Types<'s> {
                 _ => None,
             })
             .collect()
+    }
+
+    /// All fields of `class` including inherited base-class fields, sorted by offset.
+    pub fn all_fields(&self, class: TypeIndex) -> Vec<InheritedField> {
+        let mut out = Vec::new();
+        let mut visited = HashSet::new();
+        self.collect_fields(self.resolve(class), 0, &mut visited, &mut out);
+        out.sort_by_key(|f| (f.offset, f.bitfield.map(|b| b.0).unwrap_or(0)));
+        out
+    }
+
+    fn collect_fields(&self, class: TypeIndex, base_off: u64, visited: &mut HashSet<(TypeIndex, u64)>, out: &mut Vec<InheritedField>) {
+        if !visited.insert((class, base_off)) {
+            return;
+        }
+        let owner = self.name(class);
+        for (boff, base_ty) in self.bases(class) {
+            self.collect_fields(base_ty, base_off + boff as u64, visited, out);
+        }
+        for f in self.fields(class) {
+            let size = self.size(f.ty).unwrap_or(0);
+            let bitfield = self.bitfield_info(f.ty);
+            out.push(InheritedField {
+                owner: owner.clone(),
+                offset: base_off + f.offset,
+                size,
+                name: f.name,
+                ty_name: self.name(f.ty),
+                ty: f.ty,
+                bitfield,
+            });
+        }
+    }
+
+    /// All virtual methods across `class` and its primary base chain, keyed by vtable slot.
+    pub fn all_virtuals(&self, class: TypeIndex) -> HashMap<u32, String> {
+        let mut out = HashMap::new();
+        let mut visited = HashSet::new();
+        self.collect_virtuals(self.resolve(class), &mut visited, &mut out);
+        out
+    }
+
+    fn collect_virtuals(&self, class: TypeIndex, visited: &mut HashSet<TypeIndex>, out: &mut HashMap<u32, String>) {
+        if !visited.insert(class) {
+            return;
+        }
+        for (boff, base_ty) in self.bases(class) {
+            if boff == 0 {
+                self.collect_virtuals(base_ty, visited, out);
+            }
+        }
+        let cname = self.name(class);
+        for m in self.introduced_virtuals(class) {
+            out.insert(m.slot, format!("{cname}::{}", m.name));
+        }
+    }
+
+    /// Returns `base_name` plus every class in the PDB that inherits from it (directly or transitively).
+    pub fn derived_classes(&self, base_name: &str) -> HashSet<String> {
+        let mut children: HashMap<String, Vec<String>> = HashMap::new();
+        for (cname, &idx) in &self.defs {
+            for (_, bidx) in self.bases(idx) {
+                let bname = self.name(bidx);
+                children.entry(bname).or_default().push(cname.clone());
+            }
+        }
+        let mut result = HashSet::new();
+        let mut stack = vec![base_name.to_string()];
+        while let Some(cur) = stack.pop() {
+            if result.insert(cur.clone()) {
+                if let Some(subs) = children.get(&cur) {
+                    for s in subs {
+                        stack.push(s.clone());
+                    }
+                }
+            }
+        }
+        result
+    }
+
+    /// Searches direct fields of all defined classes whose name contains `needle` (case-insensitive).
+    pub fn search_fields(&self, needle: &str) -> Vec<(String, Field, Option<(u8, u8)>, u64)> {
+        let nl = needle.to_ascii_lowercase();
+        let mut out = Vec::new();
+        for (cname, &idx) in &self.defs {
+            if !matches!(self.get(idx), Some(TypeData::Class(_))) {
+                continue;
+            }
+            for f in self.fields(idx) {
+                if f.name.to_ascii_lowercase().contains(&nl) {
+                    let bf = self.bitfield_info(f.ty);
+                    let sz = self.size(f.ty).unwrap_or(0);
+                    out.push((cname.clone(), f, bf, sz));
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.offset.cmp(&b.1.offset)));
+        out
+    }
+
+    /// Lookup a class definition, trying exact match then UE prefix fallback (A/U/F/S/I).
+    pub fn find_class(&self, name: &str) -> Option<(String, TypeIndex)> {
+        if let Some(idx) = self.def(name) {
+            return Some((name.to_string(), idx));
+        }
+        for prefix in ["A", "U", "F", "S", "I"] {
+            let cand = format!("{prefix}{name}");
+            if let Some(idx) = self.def(&cand) {
+                return Some((cand, idx));
+            }
+        }
+        None
     }
 
     /// Virtual methods this class introduces (overrides reuse the base's slot).

@@ -12,9 +12,9 @@ function address and file format this project depends on is read from those file
 the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes versions
 (4.5-era core with 4.1x/4.2x backports), so stock source is a hint at most.
 
-- `pdbscan <pdb> find <text>`, `class <Name>`, `enum <Name>`, `vtable <exe> <symbol>`,
-  `disasm <exe> <symbol> [n]`, `xref <exe> <text>` (which function uses a string, e.g.
-  an error the game showed) answer most questions in seconds.
+- `pdbscan <pdb|client|server>` (`target/release/pdbscan.exe`, auto-indexed under `target/pdbscan-index/`)
+  answers questions in <1s: `field <Class::Field>`, `calls`/`callers`/`cg <fn>`, `ini <key>`,
+  `summary <fn>`, `linux <fn|0xaddr> [--disasm]`, `find`, `class`, `enum`, `vtable`, `xref`, `disasm`.
 - Layouts the DLL needs at runtime are generated from the PDB at build time
   (`crates/arkpdb/src/bindings.rs`), or looked up by name at load time. A game patch
   then changes nothing by hand.
