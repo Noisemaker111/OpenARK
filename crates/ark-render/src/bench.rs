@@ -397,7 +397,7 @@ static TICK_US: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static RECORDING: AtomicU64 = AtomicU64::new(0);
 static AUTOJOIN_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn switch_value(prefix: &str) -> Option<String> {
+pub(crate) fn switch_value(prefix: &str) -> Option<String> {
     let cmd = crate::command_line();
     let lower_prefix = prefix.to_ascii_lowercase();
     for tok in cmd.split_whitespace() {
