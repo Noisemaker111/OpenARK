@@ -358,9 +358,17 @@ pub fn wait_ready(t: &Target) -> Result<(), String> {
                     return Err(format!("{} crashed during startup: {clean}", t.title));
                 }
                 if clean.contains("Full Startup:") || clean.contains("has successfully started!") {
-                    if arkrcon::command_at("127.0.0.1", t.rcon_port, &t.admin_password, "ListPlayers", Duration::from_secs(5)).is_ok() {
-                        println!("[wait {}] {} ready (RCON port {} answering)", fmt_t(), t.title, t.rcon_port);
-                        return Ok(());
+                    // RCON opens a few seconds after these lines and logs nothing when it does,
+                    // so ask it until it answers (each try waits up to 5 s on the socket).
+                    for _ in 0..24 {
+                        if arkrcon::command_at("127.0.0.1", t.rcon_port, &t.admin_password, "ListPlayers", Duration::from_secs(5)).is_ok() {
+                            println!("[wait {}] {} ready (RCON port {} answering)", fmt_t(), t.title, t.rcon_port);
+                            return Ok(());
+                        }
+                        if !testmap::is_unit_running_state(&unit_state(t)) {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_secs(1));
                     }
                 }
             }
@@ -371,7 +379,9 @@ pub fn wait_ready(t: &Target) -> Result<(), String> {
                     return Err(format!("{} process exited (unit state: {st_now})\n{tail}", t.title));
                 }
             }
-            Ev::JournalEof => return Err(format!("lost journal stream for {}", t.unit)),
+            // A session without the systemd-journal group (a user service started before
+            // ark joined it) cannot read the journal; the server log and pid still tell.
+            Ev::JournalEof => println!("[wait] {}: journal not readable here; following the server log and process", t.unit),
             Ev::FileChanged => {}
         }
     }
@@ -419,7 +429,9 @@ pub fn wait_stopped(t: &Target) -> Result<(), String> {
                 println!("[wait {:.1}s] {} stopped ({now})", started.elapsed().as_secs_f64(), t.title);
                 return Ok(());
             }
-            Ev::JournalEof => return Err(format!("lost journal stream for {}", t.unit)),
+            // A session without the systemd-journal group (a user service started before
+            // ark joined it) cannot read the journal; the server log and pid still tell.
+            Ev::JournalEof => println!("[wait] {}: journal not readable here; following the server log and process", t.unit),
             _ => {}
         }
     }
@@ -514,7 +526,9 @@ pub fn wait_players(t: &Target, min_count: usize, want_empty: bool) -> Result<()
                 }
             }
             Ev::PidExited | Ev::LogEof => return Err(format!("{} exited while waiting for players", t.title)),
-            Ev::JournalEof => return Err(format!("lost journal stream for {}", t.unit)),
+            // A session without the systemd-journal group (a user service started before
+            // ark joined it) cannot read the journal; the server log and pid still tell.
+            Ev::JournalEof => println!("[wait] {}: journal not readable here; following the server log and process", t.unit),
         }
     }
     Err(format!("event stream ended while waiting for players on {}", t.title))
