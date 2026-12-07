@@ -45,6 +45,13 @@
 //!                        (hold fire 0.08 s, press reload 0.05 s after release, or <0 for auto-reload;
 //!                        optional `kite` sprints briefly and stops before each shot, as players do
 //!                        while taming), measuring stuck episodes (>=1 s clip=0, reload refused) (client)
+//! fight 60 110 [0.15] [Raptor] [head] [from=2000]
+//!                        a real fight for 60 s: face the nearest wild creature (named with
+//!                        `Raptor`, if given; its head with `head`) every frame and fire whenever
+//!                        it is within 110 cm of the player's centre as the client sees it (and
+//!                        at least 2000 cm with `from=`, stepping back when it comes closer);
+//!                        each arrow the client saw strike it is logged with the body part and
+//!                        distance and whether the server applied it (client)
 //! viewers 20             keep the world awake around 20 fake players, spread over the
 //!                        places wild creatures are, every tick (0 stops them)
 //! measure base-500 60    record 60 s under this name; same as `begin`, `wait`, `end`
@@ -83,6 +90,7 @@ pub enum Step {
     Reload,
     WeaponState,
     ShootReload { count: u32, range_cm: f32, hold_s: f32, reload_delay_s: f32, target: String, kite: bool },
+    Fight { secs: f64, reach_cm: f32, hold_s: f32, target: String, head: bool, from_cm: f32 },
     Viewers(u32),
     Begin(String),
     End,
@@ -95,7 +103,7 @@ impl Step {
     pub fn needs_local_player(&self) -> bool {
         matches!(
             self,
-            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. }
+            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. } | Step::Fight { .. }
         )
     }
 }
@@ -190,6 +198,25 @@ pub fn parse(text: &str) -> Result<Vec<Step>, String> {
                     target: target.to_string(),
                     kite,
                 });
+            }
+            "fight" => {
+                let v: Vec<&str> = rest.split_whitespace().collect();
+                let [secs, reach, more @ ..] = &v[..] else {
+                    return Err(err("fight takes seconds, a reach in cm, then optionally seconds to hold fire, a target name, `head` and `from=<cm>`"));
+                };
+                let (mut hold_s, mut target, mut head, mut from_cm) = (0.15, String::new(), false, 0.0);
+                for t in more {
+                    if *t == "head" {
+                        head = true;
+                    } else if let Some(cm) = t.strip_prefix("from=") {
+                        from_cm = num(cm)? as f32;
+                    } else if let Ok(h) = t.parse::<f64>() {
+                        hold_s = h as f32;
+                    } else {
+                        target = t.to_string();
+                    }
+                }
+                steps.push(Step::Fight { secs: num(secs)?, reach_cm: num(reach)? as f32, hold_s, target, head, from_cm });
             }
             "viewers" => steps.push(Step::Viewers(rest.parse().map_err(|_| err("viewers takes a count"))?)),
             "measure" => {

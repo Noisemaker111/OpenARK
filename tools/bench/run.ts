@@ -428,6 +428,9 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     } else if (e.kind === "failed") {
       failed.push(e.msg);
       say(`FAILED: ${e.msg}`, "\x1b[31m");
+      // The game can't run a script it couldn't read (a lockless run's cleanup deleted it
+      // once, and the game sat in the menu for 30 min), so it is closed now.
+      if (/^no script: /.test(e.msg)) spawnSync("taskkill", ["/F", "/T", "/PID", String(p.pid)]);
     } else if (e.kind === "done") {
       milestones.done = t;
       say("script finished");

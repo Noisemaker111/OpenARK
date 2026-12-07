@@ -1,0 +1,32 @@
+# Hit registration in a real fight, as players hunt: a wild Raptor that runs at the player
+# and bites, shot at its head up close (90 s); a wild Parasaur that grazes, then flees once
+# hit, shot at its head and at its body from 15-40 m (150 s each). Every arrow the client saw
+# strike it is logged with the body part and distance and whether the server applied it
+# (`result name=fight ... struck_applied=`). Same runner line as attack-melee.txt, on a testmap.
+spawn
+cmd EnableCheats {admin-password}
+cmd cheat SetGodMode true
+cmd cheat SetTimeOfDay 12:00
+# Quality 100: a plain bow wears out in about 45 shots and the fight goes on with fists.
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.PrimalItem_WeaponBow'" 1 100 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone'" 300 0 0
+equip Bow
+# Inland ground (landed at z -14336): from the beach of spawn-point.txt the chase ran into
+# the sea, where the player swims and arrows fall short.
+cmd cheat SetPlayerPos -40000 160000 -2000
+wait 12
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP.Raptor_Character_BP'" 1000 0 0 30
+wait 3
+# Fire held 1 s: a bow shoots on release, after drawing.
+fight 90 1500 1.0 Raptor head
+cmd cheat SetPlayerPos -40000 160000 -2000
+wait 12
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Para/Para_Character_BP.Para_Character_BP'" 3000 0 0 30
+wait 3
+fight 150 4000 1.0 Para_ head from=1500
+cmd cheat SetPlayerPos -40000 160000 -2000
+wait 12
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Para/Para_Character_BP.Para_Character_BP'" 3000 0 0 30
+wait 3
+fight 150 4000 1.0 Para_ from=1500
+quit

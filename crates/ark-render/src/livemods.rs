@@ -137,6 +137,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         *DOWNLOAD.lock().unwrap() = None;
         if std::mem::take(&mut *SPEAKS.lock().unwrap()) != 0 {
             crate::pings::forget();
+            crate::hitreg::forget();
         }
         return;
     };
@@ -214,6 +215,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
     }
     if *SPEAKS.lock().unwrap() == cur_pc {
         crate::pings::tick(cur_pc as *mut c_void, |t| answer(cur_pc, t));
+        crate::hitreg::tick(|t| answer(cur_pc, t));
     }
     let mut d = DOWNLOAD.lock().unwrap();
     if let Some((pc, install)) = d.as_mut() {

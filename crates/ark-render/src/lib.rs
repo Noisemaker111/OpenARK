@@ -23,6 +23,7 @@ mod game {
     include!(concat!(env!("OUT_DIR"), "/game.rs"));
 }
 mod headless;
+mod hitreg;
 mod hooks;
 pub(crate) mod host;
 mod livemods;
@@ -260,6 +261,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             browserfix::install();
             livemods::install();
             pings::install();
+            hitreg::install();
         }
         if exe().is_some() {
             loadfix::install();

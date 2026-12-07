@@ -56,6 +56,34 @@ Waypoints, the map and the minimap are the Workshop map mod's (Better Map, Rewor
 
 Not yet proven in game: it waits on a client joining from off the PC.
 
+## Arrow hits the player saw (C + D)
+
+Blood without damage on a wild creature: a bow or crossbow arrow is flown twice. The player's
+game flies its own copy (`bSpawnProjectileOnClient`) and plays the blood where that copy strikes;
+the server flies its own arrow half a round trip later against its own copy of the creature, with
+no lag compensation, and only that arrow does damage. A creature that moved or turned its head in
+between, or one far away, is elsewhere on the server, so the server's arrow misses. Melee is not
+affected the same way: its blood comes back from the server after the hit counts.
+
+- With the DLL (`crates/ark-render/src/hitreg.rs`), each own arrow that strikes a wild creature
+  sends `arkmods hit <class> <where the creature was> <the point relative to it> <bone>`.
+- The server (`crates/livemods/src/hitreg.rs`) stays the judge. A claim counts only through one of
+  that player's real arrows on the server (an arrow or bolt projectile they fired, landing within
+  1.2 s of the claim; one arrow serves one claim), and is refused when that arrow struck the
+  creature itself (already counted), struck another character, landed short of the creature
+  (something stood in the way), when no living wild creature of that class is within 10 m of where
+  the client saw it, or beyond 150 m. More than 8 waiting claims per player are dropped. A claim
+  that passes is handed to that same server arrow's `OnImpact`, so the game's own code applies its
+  damage, body-part multiplier and stuck arrow once. Verdicts are counted in
+  `<testmap state>/hitreg.json`, one line per claim in `hitreg.jsonl`.
+- Rewinding creatures to the shooter's fire time (lag compensation) was the other way: it keeps
+  every creature's position and pose near players every tick and sweeps each arrow through that
+  history, and still disagrees with the screen wherever the client's smoothing differs. Judging
+  only hits a player saw costs nothing per tick and keeps every check on the server.
+
+Proof: `tools/bench/fight.txt` (a Raptor that runs at the player and bites, shot at its head up
+close, and a Parasaur shot at its head and body from 15-40 m), before and after, on a testmap.
+
 ## Measured loop speed (before vs after)
 
 Measured from this Windows PC to the VPS (`dev-box`, 12-core EPYC, 98 ms ping RTT):

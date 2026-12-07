@@ -10,6 +10,7 @@
 //! priority first); `live-mods.json` is the receipt: phase, who is still downloading,
 //! what is loaded and how long the server and each client stood still for it.
 
+pub mod hitreg;
 pub mod live_settings;
 pub mod payload_ver;
 pub mod pings;
@@ -114,6 +115,16 @@ mod tick {
             return false;
         }
         eprintln!("livemods: command from {pc:#x}: {text}");
+        if text.starts_with("arkmods hit ") {
+            STATE.with(|s| {
+                if let Some(st) = s.borrow().as_ref()
+                    && let Some(&p) = st.on.iter().find(|p| p.pc == pc)
+                {
+                    crate::hitreg::client_command(p, &text);
+                }
+            });
+            return true;
+        }
         if text.starts_with("arkmods ping ") {
             STATE.with(|s| {
                 if let Some(st) = s.borrow().as_ref() {
@@ -174,6 +185,7 @@ mod tick {
         crate::pings::tick(&st.sync.capable);
         crate::census::tick(&st.dir);
         crate::weapons::tick(&st.dir);
+        crate::hitreg::tick(&st.dir);
         crate::sampler::tick(&st.dir);
         crate::live_settings::tick(&st.dir, gm);
         crate::spawns::tick(&st.dir);

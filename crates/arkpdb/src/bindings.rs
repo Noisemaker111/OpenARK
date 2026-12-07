@@ -94,11 +94,12 @@ pub const GAME_VIRTUALS: [(&str, &str); 3] =
 
 /// Client fields the DLL reads in normal play, emitted as byte offsets so nothing parses
 /// the PDB's type stream on the game thread (that cost 0.7 s at the menu).
-pub const GAME_FIELDS: [(&str, &str); 42] = [
+pub const GAME_FIELDS: [(&str, &str); 52] = [
     ("AController", "Pawn"),
     ("AController", "ControlRotation"),
     ("AActor", "RootComponent"),
     ("USceneComponent", "RelativeLocation"),
+    ("USceneComponent", "RelativeRotation"),
     ("AController", "PlayerState"),
     ("AShooterPlayerState", "MyPlayerData"),
     ("APlayerController", "Player"),
@@ -117,6 +118,9 @@ pub const GAME_FIELDS: [(&str, &str); 42] = [
     ("AShooterCharacter", "bIsRiding"),
     // The bench's `attack` step: a creature's team, size and health as replicated.
     ("AActor", "TargetingTeam"),
+    ("AActor", "Role"),
+    ("ACharacter", "Mesh"),
+    ("USkinnedMeshComponent", "SpaceBases"),
     ("USceneComponent", "RelativeScale3D"),
     ("ACharacter", "CapsuleComponent"),
     ("UCapsuleComponent", "CapsuleRadius"),
@@ -135,6 +139,12 @@ pub const GAME_FIELDS: [(&str, &str); 42] = [
     ("AShooterWeapon", "bWantsToAutoReload"),
     ("AShooterWeapon", "AutoReloadTimer"),
     ("AShooterWeapon", "LastFireTime"),
+    ("AShooterWeapon", "bIsEquipped"),
+    ("ACharacter", "CharacterMovement"),
+    ("AShooterWeapon", "bIsInMeleeSwing"),
+    ("AShooterWeapon", "bBPDoClientCheckCanFire"),
+    ("AShooterWeapon", "bCanFire"),
+    ("UCharacterMovementComponent", "MovementMode"),
     ("APrimalCharacter", "MyInventoryComponent"),
     ("UPrimalInventoryComponent", "InventoryItems"),
     ("UPrimalItem", "ItemID"),
