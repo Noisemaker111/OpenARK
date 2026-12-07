@@ -246,7 +246,10 @@ fn damage_type(event: usize) -> String {
     if event == 0 {
         return String::new();
     }
-    let class = unsafe { *((event + 8) as *const usize) };
+    // `pdbscan server field FDamageEvent::DamageTypeClass`: +0x18, after Impulse (+8),
+    // OriginalDamage (+0xc) and InstanceBodyIndex (+0x10). Reading +8 took those two floats
+    // as a class pointer and crashed wave 1 on deaths with no killer (2026-12-07).
+    let class = unsafe { *((event + 0x18) as *const usize) };
     if class == 0 {
         return String::new();
     }
