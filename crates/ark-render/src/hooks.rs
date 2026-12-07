@@ -195,7 +195,7 @@ pub fn leave(table: usize, slot: usize, t0: u64) {
             n_frames,
         );
         if (n_frames - 1) % WRITE_EVERY == WRITE_EVERY - 1 {
-            write_profile();
+            crate::diag::enqueue_profile_write();
         }
     }
 }
@@ -279,6 +279,9 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
     let hist: Vec<u64> = b.hist.iter().zip(&a.hist).map(|(y, x)| y - x).collect();
     let n: u64 = hist.iter().sum();
     let pct = |p: f64| {
+        if n == 0 {
+            return 0;
+        }
         let target = (n as f64 * p) as u64;
         let mut acc = 0;
         hist.iter().position(|&c| {
@@ -392,6 +395,9 @@ pub fn session_rhi_summary() -> SessionRhiSummary {
     let frames = b.frames.max(1);
     let n: u64 = b.hist.iter().sum();
     let pct = |p: f64| {
+        if n == 0 {
+            return 0;
+        }
         let target = (n as f64 * p) as u64;
         let mut acc = 0;
         b.hist
@@ -435,7 +441,7 @@ pub fn session_rhi_summary() -> SessionRhiSummary {
         ms_p50: p50,
         ms_p95: pct(0.95),
         ms_p99: pct(0.99),
-        fps_median: 1000.0 / p50.max(1) as f64,
+        fps_median: if p50 > 0 { 1000.0 / p50 as f64 } else { 0.0 },
         game_ms: pf(b.thread_ns[0]) / 1e6,
         render_ms: pf(b.thread_ns[1]) / 1e6,
         gpu_ms: pf(b.thread_ns[2]) / 1e6,
@@ -452,6 +458,6 @@ pub fn session_rhi_summary() -> SessionRhiSummary {
     }
 }
 
-fn write_profile() {
+pub(crate) fn write_profile() {
     let _ = std::fs::write(crate::exe_dir().join("ark-render-profile.txt"), report(&zero(), &snapshot()).0);
 }
