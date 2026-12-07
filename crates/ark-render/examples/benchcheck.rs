@@ -167,10 +167,20 @@ const CLIENT_CPUFIX_NEEDED: &[&str] = &[
     "?ToString@FName@@QEBAXAEAVFString@@@Z",
     "?ServerRequestInventoryUseItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z",
     "?ServerRequestInventoryUseItemWithItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@1H@Z",
+    "?OnImpact_Implementation@AShooterProjectile@@UEAAXAEBUFHitResult@@_N@Z",
+    "?ClientSpawnMeleeEffects_Implementation@AShooterWeapon@@UEAAXVFVector@@0@Z",
+    "?GetActor@FHitResult@@QEBAPEAVAActor@@XZ",
+    "?GetBoneName@USkinnedMeshComponent@@QEBA?AVFName@@H@Z",
+    "?IsBroken@UPrimalItem@@QEBA_NXZ",
+    "?StartReload@AShooterWeapon@@UEAAX_N@Z",
+    "?GetBoneLocation@USkinnedMeshComponent@@QEBA?AVFVector@@VFName@@H@Z",
     "??$OnUseItemSlot@$0A@@AShooterPlayerController@@QEAAXXZ",
     "??$OnUseItemSlot@$08@AShooterPlayerController@@QEAAXXZ",
 ];
 const CLIENT_CPUFIX_PROLOGUES: &[(&str, &[u8])] = &[
+    // hitreg.rs arrow impacts, bench.rs `fight` melee hit effects
+    ("?OnImpact_Implementation@AShooterProjectile@@UEAAXAEBUFHitResult@@_N@Z", &[0x44, 0x88, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56]),
+    ("?ClientSpawnMeleeEffects_Implementation@AShooterWeapon@@UEAAXVFVector@@0@Z", &[0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56]),
     (
         "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],

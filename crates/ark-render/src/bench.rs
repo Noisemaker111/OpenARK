@@ -18,7 +18,7 @@ use crate::ue::{FString, function_name, read_fstring, redact_secrets};
 use crate::Exe;
 use arkrcon as rcon;
 use core::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::{AcqRel, Acquire, Relaxed, Release}};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::{AcqRel, Acquire, Relaxed, Release}};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -79,6 +79,7 @@ type SetRunningFn = unsafe extern "system" fn(*mut c_void, bool);
 type MoveForwardFn = unsafe extern "system" fn(*mut c_void, f32);
 type AddMovementInputFn = unsafe extern "system" fn(*mut c_void, *const [f32; 3], f32, bool);
 type DropAllItemsFn = unsafe extern "system" fn(*mut c_void, *const FString, *const FString);
+pub const SYM_MELEE_FX: &str = "?ClientSpawnMeleeEffects_Implementation@AShooterWeapon@@UEAAXVFVector@@0@Z";
 pub const SYM_START_FIRE: &str = "?OnStartFire@AShooterPlayerController@@QEAAXXZ";
 pub const SYM_STOP_FIRE: &str = "?OnStopFire@AShooterPlayerController@@QEAAXXZ";
 pub const SYM_ON_RELOAD: &str = "?OnReload@AShooterCharacter@@QEAAXXZ";
@@ -159,6 +160,12 @@ struct Engine {
     /// `AShooterPlayerController::ServerRequestInventoryUseItemWithItem(inv, item1, item2, extra)`:
     /// dragging an ammo item onto a weapon item in the player's inventory.
     use_item_with_item: Option<UseInventoryItemWithItem>,
+    /// The client's hit effects the `fight` step counts, and `FHitResult::GetActor`.
+    bone_name: Option<GetBoneName>,
+    item_broken: Option<unsafe extern "system" fn(*const u8) -> bool>,
+    start_reload: Option<unsafe extern "system" fn(*mut c_void, bool)>,
+    bone_location: Option<GetBoneLocation>,
+    melee_fx: Option<usize>,
 }
 
 /// Field offsets, read from the PDB of the exe we are in: the client, the server in the
@@ -406,6 +413,391 @@ struct Run {
     serve_poll_at: Option<Instant>,
     serve_announced: bool,
     serve_req: Option<(String, Instant, u64)>,
+    /// The `fight` step in progress.
+    fight: Option<Fight>,
+}
+
+/// One `fight` step: a fight as a player has it, measured from both ends.
+struct Fight {
+    target: usize,
+    started: Instant,
+    last_health: f32,
+    /// Server-applied hits (the target's replicated health dropped) and their damage.
+    applied: u32,
+    damage: f32,
+    shots: u32,
+    holding: Option<Instant>,
+    last_fire: Option<Instant>,
+    teleports: u32,
+    /// Hit-effect counters when the step began (the hooks count for the whole run).
+    base: [u32; 3],
+    /// Own arrows that struck the target and wait for the server's health drop: when, the
+    /// body part's name, and how far from the player.
+    pending: std::collections::VecDeque<(Instant, String, f32)>,
+    /// Each struck arrow's body part, distance in cm, and whether the server applied it.
+    arrows: Vec<(String, f32, bool)>,
+    /// The target's head bone (`FName`), for `head`.
+    head_bone: Option<u64>,
+    /// Recent releases (when, from where, pitch in radians), to time each arrow's flight.
+    launches: std::collections::VecDeque<(Instant, [f32; 3], f32)>,
+    /// The arrows' launch speed and fall (cm/s, cm/s^2) as measured from their own flights,
+    /// summed with a count, so far shots are aimed above the target as a player does.
+    flight: [f32; 3],
+    /// The pitch set this tick, for the next release.
+    pitch: f32,
+    /// When an empty weapon was last told to reload.
+    reloaded: Option<Instant>,
+    /// What the player's own arrows struck, by name, with counts.
+    struck: std::collections::BTreeMap<String, u32>,
+    /// The target's last seen position and its smoothed velocity (cm/s), to lead it as a
+    /// player does: a Raptor runs several metres while an arrow flies 30 m.
+    seen: Option<(Instant, [f32; 3])>,
+    vel: [f32; 3],
+    /// The weapon held at the start ("Bow" of `WeapBow_C_0`), taken out again when it
+    /// breaks mid-fight.
+    kind: String,
+}
+
+/// An own arrow striking the fight's target, as the hook saw it: the hit's bone `FName`
+/// and impact point (names are read on the bench tick, which has the engine).
+struct OwnImpact {
+    at: Instant,
+    bone: [u8; 8],
+    point: [f32; 3],
+    on_target: bool,
+    actor: usize,
+}
+static OWN_IMPACT_LOG: Mutex<Vec<OwnImpact>> = Mutex::new(Vec::new());
+
+/// The creature the `fight` step is hitting, for the hit-effect hooks to match against.
+static FIGHT_TARGET: AtomicUsize = AtomicUsize::new(0);
+/// Client-side counts: our own arrows striking the target (the blood and stuck arrow the
+/// player sees, simulated on this machine), the server's projectiles striking it as
+/// replicated here, and melee hit effects the server sent (`ClientSpawnMeleeEffects`).
+static OWN_IMPACTS: AtomicU32 = AtomicU32::new(0);
+static SERVER_IMPACTS: AtomicU32 = AtomicU32::new(0);
+static MELEE_FX: AtomicU32 = AtomicU32::new(0);
+/// Every projectile impact this game simulated: the server's copies, then the player's own.
+static SEEN_IMPACTS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+static MELEE_FX_ORIG: AtomicUsize = AtomicUsize::new(0);
+static HIT_HOOKS: OnceLock<bool> = OnceLock::new();
+
+/// `USkinnedMeshComponent::GetBoneName(int32)` and `GetBoneLocation(FName, EBoneSpaces)`;
+/// both return through a hidden pointer, and an `FName` goes by value in a register.
+type GetBoneName = unsafe extern "system" fn(*const u8, *mut [u8; 8], i32) -> *mut [u8; 8];
+type GetBoneLocation = unsafe extern "system" fn(*const u8, *mut [f32; 3], u64, i32) -> *mut [f32; 3];
+type MeleeFx = unsafe extern "system" fn(*mut u8, *const c_void, *const c_void);
+
+/// Every projectile impact the game simulates, from `hitreg`'s hook: `own` for the
+/// player's own arrows, otherwise the server's copies.
+pub fn note_impact(hit: *const u8, actor: usize, own: bool) {
+    SEEN_IMPACTS[own as usize].fetch_add(1, Relaxed);
+    let target = FIGHT_TARGET.load(Relaxed);
+    if target == 0 {
+        return;
+    }
+    if actor == target {
+        if own { &OWN_IMPACTS } else { &SERVER_IMPACTS }.fetch_add(1, Relaxed);
+    }
+    if own {
+        // FHitResult: ImpactPoint at +0x20, BoneName at +0x78 (ShooterGame.pdb).
+        let point = unsafe { *(hit.add(0x20) as *const [f32; 3]) };
+        let bone = unsafe { *(hit.add(0x78) as *const [u8; 8]) };
+        if let Ok(mut log) = OWN_IMPACT_LOG.lock() {
+            log.push(OwnImpact { at: Instant::now(), bone, point, on_target: actor == target, actor });
+        }
+    }
+}
+
+unsafe extern "system" fn melee_fx_hook(this: *mut u8, a: *const c_void, b: *const c_void) {
+    MELEE_FX.fetch_add(1, Relaxed);
+    unsafe { std::mem::transmute::<usize, MeleeFx>(MELEE_FX_ORIG.load(Relaxed))(this, a, b) }
+}
+
+/// Hooks the client's melee hit effect once
+/// (`AShooterWeapon::ClientSpawnMeleeEffects_Implementation`); projectile impacts come
+/// from `hitreg`'s hook. The prologue is this build's.
+fn install_hit_hooks(e: &Engine) -> bool {
+    *HIT_HOOKS.get_or_init(|| {
+        const MELEE_FX_PROLOGUE: [u8; 16] = [0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56];
+        let Some(fx) = e.melee_fx else {
+            say("fight: ClientSpawnMeleeEffects not in the PDB");
+            return false;
+        };
+        match unsafe { crate::cpufix::install_detour(fx, &MELEE_FX_PROLOGUE, melee_fx_hook as *const () as usize) } {
+            Ok(t) => {
+                MELEE_FX_ORIG.store(t, Relaxed);
+                true
+            }
+            Err(err) => {
+                say(&format!("fight: hook at {fx:#x} not installed ({err})"));
+                false
+            }
+        }
+    })
+}
+
+fn fight_counts() -> [u32; 3] {
+    [OWN_IMPACTS.load(Relaxed), SERVER_IMPACTS.load(Relaxed), MELEE_FX.load(Relaxed)]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fight_tick(e: &Engine, r: &mut Run, pc: *mut c_void, secs: f64, reach_cm: f32, hold_s: f32, only: &str, head: bool, from_cm: f32) -> bool {
+    let (Some(start), Some(stop)) = (e.start_fire, e.stop_fire) else {
+        say("fight: OnStartFire/OnStopFire not in the PDB");
+        return true;
+    };
+    if !install_hit_hooks(e) {
+        return true;
+    }
+    let Some(me) = player_location(pc) else { return false };
+    let f = r.fight.get_or_insert_with(|| Fight {
+        target: 0,
+        started: Instant::now(),
+        last_health: 0.0,
+        applied: 0,
+        damage: 0.0,
+        shots: 0,
+        holding: None,
+        last_fire: None,
+        teleports: 0,
+        base: fight_counts(),
+        pending: Default::default(),
+        arrows: Vec::new(),
+        head_bone: None,
+        launches: Default::default(),
+        flight: [0.0; 3],
+        pitch: 0.0,
+        reloaded: None,
+        struck: Default::default(),
+        seen: None,
+        vel: [0.0; 3],
+        kind: weapon_kind(&held_weapon(e, pc).0),
+    });
+    let all = creatures(e);
+    let alive = |t: usize| all.contains(&t) && creature(t as *const u8).is_some_and(|c| c.health > 0.0);
+    if f.target == 0 || !alive(f.target) {
+        let d2 = |p: [f32; 3]| (0..3).map(|i| (p[i] - me[i]) * (p[i] - me[i])).sum::<f32>();
+        let next = all
+            .iter()
+            .filter(|&&t| only.is_empty() || object_name(e, t as *const u8).to_ascii_lowercase().contains(&only.to_ascii_lowercase()))
+            .filter_map(|&t| creature(t as *const u8).filter(|c| c.team < WILD_TEAM_MAX && c.health > 0.0).map(|c| (t, d2(c.at), c.health)))
+            .min_by(|x, y| x.1.total_cmp(&y.1));
+        let Some((t, _, health)) = next else { return false };
+        if f.target != 0 {
+            say(&format!("fight: target gone after {} shots; next is {}", f.shots, object_name(e, t as *const u8)));
+        }
+        f.target = t;
+        f.last_health = health;
+        FIGHT_TARGET.store(t, Relaxed);
+        if let Ok(mut log) = OWN_IMPACT_LOG.lock() {
+            log.clear();
+        }
+        // The arrow that killed the old target shows as its last health drop; the others
+        // still in flight can't be judged either way and are left out.
+        let killed = f.target != 0 && creature(f.target as *const u8).is_some_and(|c| c.health < f.last_health);
+        if let Some((_, bone, dist)) = f.pending.pop_front().filter(|_| killed) {
+            f.arrows.push((bone, dist, true));
+        }
+        f.pending.clear();
+        f.seen = None;
+        f.vel = [0.0; 3];
+        f.head_bone = if head { head_bone(e, t as *const u8) } else { None };
+    }
+    let Some(c) = creature(f.target as *const u8) else { return false };
+    let impacts = OWN_IMPACT_LOG.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
+    for i in impacts {
+        if let Some(&(at, from, pitch)) = f.launches.iter().rev().find(|l| l.0 < i.at) {
+            let t = (i.at - at).as_secs_f32();
+            let x = ((i.point[0] - from[0]).powi(2) + (i.point[1] - from[1]).powi(2)).sqrt();
+            let v = x / t / pitch.cos();
+            let g = 2.0 * (from[2] + v * pitch.sin() * t - i.point[2]) / (t * t);
+            if x > 500.0 && (0.1..5.0).contains(&t) && (500.0..20000.0).contains(&v) && (50.0..5000.0).contains(&g) {
+                f.flight = [f.flight[0] + v, f.flight[1] + g, f.flight[2] + 1.0];
+            }
+        }
+        let what = if i.actor == 0 { "nothing".to_string() } else { object_name(e, i.actor as *const u8).trim_end_matches(|c: char| c.is_ascii_digit()).to_string() };
+        *f.struck.entry(what).or_default() += 1;
+        if !i.on_target {
+            continue;
+        }
+        let bone = fname_string(e, &i.bone);
+        let dist = (0..3).map(|k| (i.point[k] - me[k]).powi(2)).sum::<f32>().sqrt();
+        f.pending.push_back((i.at, bone, dist));
+    }
+    if c.health < f.last_health - 0.01 {
+        f.applied += 1;
+        f.damage += f.last_health - c.health;
+        // The server's verdict reaches this client about one round trip after the client's
+        // own arrow struck; the oldest struck arrow is the one it answers.
+        if let Some((_, bone, dist)) = f.pending.pop_front() {
+            f.arrows.push((bone, dist, true));
+        }
+    }
+    f.last_health = c.health;
+    while f.pending.front().is_some_and(|p| p.0.elapsed().as_secs_f32() > 2.0) {
+        let (_, bone, dist) = f.pending.pop_front().unwrap();
+        f.arrows.push((bone, dist, false));
+    }
+    let gap = ((me[0] - c.at[0]).powi(2) + (me[1] - c.at[1]).powi(2)).sqrt() - c.radius;
+    // A target that ran off is followed by one teleport, as a player would run after it; a
+    // far-shot fight steps back out once the creature has closed in.
+    let ran_off = gap > reach_cm.max(1500.0) && f.last_fire.is_none_or(|t| t.elapsed().as_secs_f64() > 3.0);
+    let too_close = from_cm > 0.0 && gap < from_cm * 0.5 && f.last_fire.is_none_or(|t| t.elapsed().as_secs_f64() > 1.0);
+    if (ran_off || too_close) && f.holding.is_none() {
+        let (dx, dy) = (me[0] - c.at[0], me[1] - c.at[1]);
+        let flat = (dx * dx + dy * dy).sqrt().max(1.0);
+        let dist = c.radius + 45.0 + if from_cm > 0.0 { (from_cm + reach_cm) * 0.5 } else { reach_cm * 0.5 };
+        let _ = console(e, pc, &format!("cheat SetPlayerPos {:.0} {:.0} {:.0}", c.at[0] + dx / flat * dist, c.at[1] + dy / flat * dist, c.at[2] - c.half_height + 100.0));
+        f.teleports += 1;
+        f.last_fire = Some(Instant::now());
+    }
+    let now = Instant::now();
+    if let Some((t, p)) = f.seen {
+        let dt = (now - t).as_secs_f32();
+        if dt >= 0.05 {
+            for k in 0..3 {
+                f.vel[k] = 0.7 * f.vel[k] + 0.3 * (c.at[k] - p[k]) / dt;
+            }
+            f.seen = Some((now, c.at));
+        }
+    } else {
+        f.seen = Some((now, c.at));
+    }
+    let mut aim = f.head_bone.and_then(|b| bone_location(e, f.target as *const u8, b)).unwrap_or(c.at);
+    let eye = [me[0], me[1], me[2] + 60.0];
+    let speed = if f.flight[2] >= 1.0 { f.flight[0] / f.flight[2] } else { 3000.0 };
+    let flight_s = ((aim[0] - eye[0]).powi(2) + (aim[1] - eye[1]).powi(2)).sqrt() / speed;
+    for k in 0..2 {
+        aim[k] += f.vel[k] * flight_s;
+    }
+    let mut rot = look_at(eye, aim);
+    if f.flight[2] >= 1.0 {
+        let (v, g) = (f.flight[0] / f.flight[2], f.flight[1] / f.flight[2]);
+        let x = ((aim[0] - eye[0]).powi(2) + (aim[1] - eye[1]).powi(2)).sqrt().max(1.0);
+        let y = aim[2] - eye[2];
+        let d = v.powi(4) - g * (g * x * x + 2.0 * y * v * v);
+        // The low arc through the aim point; out of reach, the farthest one (45 degrees).
+        rot[0] = if d >= 0.0 { ((v * v - d.sqrt()) / (g * x)).atan().to_degrees() } else { 45.0 };
+    }
+    f.pitch = rot[0].to_radians();
+    let set_rot: SetControlRotation = unsafe { std::mem::transmute(virtual_fn(pc, slot::AController_SetControlRotation)) };
+    unsafe { set_rot(pc, &rot) };
+    match f.holding {
+        Some(t) if t.elapsed().as_secs_f64() >= hold_s as f64 => {
+            unsafe { stop(pc) };
+            f.holding = None;
+            f.last_fire = Some(Instant::now());
+            f.launches.push_back((Instant::now(), [me[0], me[1], me[2] + 60.0], f.pitch));
+            if f.launches.len() > 4 {
+                f.launches.pop_front();
+            }
+        }
+        Some(_) => {}
+        None if !f.kind.is_empty() && weapon_kind(&held_weapon(e, pc).0) != f.kind => {
+            if f.reloaded.is_none_or(|t| t.elapsed().as_secs_f64() >= 3.0) {
+                use_inventory_item(e, pc, &f.kind);
+                f.reloaded = Some(Instant::now());
+            }
+        }
+        // An empty bow fires nothing and the game doesn't always reload it on its own (a
+        // weapon equipped before its arrows reached this client), so reload as R does.
+        None if held_weapon(e, pc).1 == 0 && current_weapon(pc).is_some_and(|w| unsafe { *((w as *const u8).add(crate::game::field::AShooterWeapon_CurrentAmmo) as *const i32) } > 0) => {
+            if let (Some(reload), Some(w)) = (e.start_reload, current_weapon(pc))
+                && f.reloaded.is_none_or(|t| t.elapsed().as_secs_f64() >= 3.0)
+            {
+                unsafe { reload(w, false) };
+                f.reloaded = Some(Instant::now());
+            }
+        }
+        None if gap <= reach_cm && gap >= from_cm && f.last_fire.is_none_or(|t| t.elapsed().as_secs_f64() >= 0.9) => {
+            unsafe { start(pc) };
+            f.holding = Some(Instant::now());
+            f.shots += 1;
+        }
+        None => {}
+    }
+    r.progress = (Instant::now(), r.ticks);
+    if f.started.elapsed().as_secs_f64() < secs || f.holding.is_some() || !f.pending.is_empty() {
+        return false;
+    }
+    let kept = |part: &dyn Fn(&(String, f32, bool)) -> bool| {
+        let all: Vec<_> = f.arrows.iter().filter(|a| part(a)).collect();
+        format!("{}/{}", all.iter().filter(|a| a.2).count(), all.len())
+    };
+    let is_head = |a: &(String, f32, bool)| a.0.to_ascii_lowercase().contains("head") || a.0.to_ascii_lowercase().contains("neck") || a.0.to_ascii_lowercase().contains("jaw");
+    let mut parts: Vec<String> = f.arrows.iter().map(|a| a.0.clone()).collect();
+    parts.sort();
+    parts.dedup();
+    let by_part: Vec<String> = parts.iter().map(|p| format!("{p} {}", kept(&|a| &a.0 == p))).collect();
+    if !f.arrows.is_empty() {
+        say(&format!(
+            "fight: struck arrows the server applied: all {}, head/neck {}, body {}; under 15 m {}, 15-30 m {}, over 30 m {}; by part: {}; arrows flew at {:.0} cm/s and fell {:.0} cm/s^2 ({} measured)",
+            kept(&|_| true),
+            kept(&is_head),
+            kept(&|a| !is_head(a)),
+            kept(&|a| a.1 < 1500.0),
+            kept(&|a| (1500.0..3000.0).contains(&a.1)),
+            kept(&|a| a.1 >= 3000.0),
+            by_part.join(", "),
+            f.flight[0] / f.flight[2].max(1.0),
+            f.flight[1] / f.flight[2].max(1.0),
+            f.flight[2]
+        ));
+    }
+    let (held, clip) = held_weapon(e, pc);
+    let ammo = current_weapon(pc).map_or(0, |w| unsafe { *((w as *const u8).add(crate::game::field::AShooterWeapon_CurrentAmmo) as *const i32) });
+    let (state, equipped) = current_weapon(pc).map_or((-1, false), |w| {
+        use crate::game::field::*;
+        let w = w as *const u8;
+        let flags = unsafe { *(w.add(AShooterWeapon_bIsEquipped) as *const u32) };
+        (unsafe { *(w.add(AShooterWeapon_CurrentState) as *const i32) }, flags & AShooterWeapon_bIsEquipped_MASK != 0)
+    });
+    let cursor = unsafe { *((pc as *const u8).add(crate::game::field::APlayerController_bShowMouseCursor) as *const u32) } & crate::game::field::APlayerController_bShowMouseCursor_MASK != 0;
+    let mode = movement_mode(pc);
+    let gates = current_weapon(pc).map_or(String::new(), |w| {
+        use crate::game::field::*;
+        let w = w as *const u8;
+        let bit = |o: usize, m: u32| unsafe { *(w.add(o) as *const u32) } & m != 0;
+        format!(
+            "in melee swing {}, blueprint check {}, can fire {}",
+            bit(AShooterWeapon_bIsInMeleeSwing, AShooterWeapon_bIsInMeleeSwing_MASK),
+            unsafe { *w.add(AShooterWeapon_bBPDoClientCheckCanFire) } != 0,
+            bit(AShooterWeapon_bCanFire, AShooterWeapon_bCanFire_MASK)
+        )
+    });
+    say(&format!(
+        "fight: holding {held} (state {state}, equipped {equipped}, cursor {cursor}, {gates}, movement mode {mode} at {me:?}) with {clip} loaded and {ammo} more; own arrows struck {:?}; impacts this game simulated in the whole run: {} of the player's own arrows, {} of the server's",
+        f.struck,
+        SEEN_IMPACTS[1].load(Relaxed),
+        SEEN_IMPACTS[0].load(Relaxed)
+    ));
+    let now = fight_counts();
+    let [own, server, melee] = [now[0] - f.base[0], now[1] - f.base[1], now[2] - f.base[2]];
+    let (shots, applied, damage, teleports) = (f.shots, f.applied, f.damage, f.teleports);
+    let target = object_name(e, f.target as *const u8);
+    say(&format!(
+        "fight: {shots} shots at {target}; the client showed {own} own-arrow hits, {server} server-arrow hits, {melee} melee hit effects; the server applied {applied} hits, {damage:.1} damage ({teleports} teleports)"
+    ));
+    crate::diag::event(
+        "fight_result",
+        &format!("{applied} applied of {shots} shots; client blood {own} arrows / {melee} melee"),
+        &format!("\"shots\":{shots},\"own_arrow_hits\":{own},\"server_arrow_hits\":{server},\"melee_fx\":{melee},\"applied\":{applied},\"damage\":{damage:.2},\"teleports\":{teleports}"),
+    );
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(crate::exe_dir().join("ark-bench-results.txt")) {
+        let struck = f.arrows.len();
+        let kept = f.arrows.iter().filter(|a| a.2).count();
+        let head_struck = f.arrows.iter().filter(|a| is_head(a)).count();
+        let head_kept = f.arrows.iter().filter(|a| is_head(a) && a.2).count();
+        let _ = writeln!(
+            file,
+            "result name=fight shots={shots} own_arrow_hits={own} server_arrow_hits={server} melee_fx={melee} applied={applied} damage={damage:.2} struck={struck} struck_applied={kept} head_struck={head_struck} head_applied={head_kept}\n"
+        );
+    }
+    FIGHT_TARGET.store(0, Relaxed);
+    r.fight = None;
+    true
 }
 
 /// One `attack` step: each round stands next to the target, faces it, presses and
@@ -487,6 +879,55 @@ fn creatures(e: &Engine) -> Vec<usize> {
         unsafe { (e.free)(arr.data as *mut c_void) };
     }
     out
+}
+
+fn creature_mesh(actor: *const u8) -> *const u8 {
+    unsafe { *(actor.add(crate::game::field::ACharacter_Mesh) as *const *const u8) }
+}
+
+/// The first bone of a creature's skeleton whose name holds "head", as an `FName`.
+fn head_bone(e: &Engine, actor: *const u8) -> Option<u64> {
+    let get_name = e.bone_name?;
+    let mesh = creature_mesh(actor);
+    if mesh.is_null() {
+        return None;
+    }
+    let bones = unsafe { &*(mesh.add(crate::game::field::USkinnedMeshComponent_SpaceBases) as *const TArray) };
+    for i in 0..bones.num.max(0) {
+        let mut name = [0u8; 8];
+        unsafe { get_name(mesh, &mut name, i) };
+        let text = fname_string(e, &name);
+        if text.to_ascii_lowercase().contains("head") {
+            say(&format!("fight: aiming at bone {text} ({} bones)", bones.num));
+            return Some(u64::from_le_bytes(name));
+        }
+    }
+    say("fight: no head bone; aiming at the body");
+    None
+}
+
+fn bone_location(e: &Engine, actor: *const u8, bone: u64) -> Option<[f32; 3]> {
+    let get = e.bone_location?;
+    let mesh = creature_mesh(actor);
+    if mesh.is_null() {
+        return None;
+    }
+    let mut at = [0f32; 3];
+    // EBoneSpaces::WorldSpace
+    unsafe { get(mesh, &mut at, bone, 0) };
+    Some(at)
+}
+
+/// An `FName`'s text.
+fn fname_string(e: &Engine, name: &[u8; 8]) -> String {
+    let Some(f) = e.fname_to_string else { return String::new() };
+    let mut out = FString { data: std::ptr::null_mut(), num: 0, max: 0 };
+    unsafe { f(name.as_ptr() as *const c_void, &mut out) };
+    let text = read_fstring(&out);
+    if !out.data.is_null() {
+        unsafe { (e.free)(out.data as *mut c_void) };
+    }
+    text
 }
 
 /// An object's name (`UObjectBase::Name` at +0x18, the same in every UE4 build).
@@ -1112,6 +1553,28 @@ fn shoot_reload_tick(e: &Engine, r: &mut Run, pc: *mut c_void, count: u32, range
     false
 }
 
+/// The player's `EMovementMode` (3 is swimming, where a bow doesn't fire); -1 without a body.
+fn movement_mode(pc: *mut c_void) -> i32 {
+    use crate::game::field::*;
+    let Some(f) = fields() else { return -1 };
+    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    if pawn.is_null() {
+        return -1;
+    }
+    let cm = unsafe { *(pawn.add(ACharacter_CharacterMovement) as *const *const u8) };
+    if cm.is_null() { -1 } else { unsafe { *cm.add(UCharacterMovementComponent_MovementMode) as i32 } }
+}
+
+fn current_weapon(pc: *mut c_void) -> Option<*mut c_void> {
+    let f = fields()?;
+    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    if pawn.is_null() {
+        return None;
+    }
+    let w = unsafe { *(pawn.add(crate::game::field::AShooterCharacter_CurrentWeapon) as *const *mut c_void) };
+    (!w.is_null()).then_some(w)
+}
+
 /// The player's weapon in hand and the ammo loaded in it.
 fn held_weapon(e: &Engine, pc: *mut c_void) -> (String, i32) {
     use crate::game::field::*;
@@ -1122,11 +1585,21 @@ fn held_weapon(e: &Engine, pc: *mut c_void) -> (String, i32) {
     }
     let w = unsafe { *(pawn.add(AShooterCharacter_CurrentWeapon) as *const *const u8) };
     let clip = if w.is_null() { 0 } else { unsafe { *(w.add(AShooterWeapon_CurrentAmmoInClip) as *const i32) } };
+    let item = if w.is_null() { std::ptr::null() } else { unsafe { *(w.add(AShooterWeapon_AssociatedPrimalItem) as *const *const u8) } };
+    // A broken weapon in hand fires nothing; name it so `equip` takes another.
+    if !item.is_null() && e.item_broken.is_some_and(|broken| unsafe { broken(item) }) {
+        return (format!("broken {}", object_name(e, w)), clip);
+    }
     (object_name(e, w), clip)
 }
 
-/// Uses the newest item in the player's inventory whose name holds `name` (the one a
-/// script just gave, not an old broken one); false when there is none yet.
+/// "Bow" for `WeapBow_C_0`; empty for a broken weapon or none.
+fn weapon_kind(held: &str) -> String {
+    held.strip_prefix("Weap").and_then(|s| s.split("_C_").next()).unwrap_or("").to_string()
+}
+
+/// Uses an item in the player's inventory whose name holds `name` and that isn't broken
+/// (a saved character keeps the worn-out ones of earlier runs); false when there is none yet.
 fn use_inventory_item(e: &Engine, pc: *mut c_void, name: &str) -> bool {
     use crate::game::field::*;
     let (Some(f), Some(use_item)) = (fields(), e.use_item) else { return false };
@@ -1143,7 +1616,7 @@ fn use_inventory_item(e: &Engine, pc: *mut c_void, name: &str) -> bool {
     for i in (0..items.num.max(0) as usize).rev() {
         let item = unsafe { *items.data.add(i) } as *const u8;
         let item_name = object_name(e, item);
-        if item_name.to_ascii_lowercase().contains(&want) {
+        if item_name.to_ascii_lowercase().contains(&want) && !e.item_broken.is_some_and(|broken| unsafe { broken(item) }) {
             // Order is the array's; the newest is not always last, so log which one.
             let id = unsafe { *(item.add(UPrimalItem_ItemID) as *const u64) };
             say(&format!("equip: using {item_name}"));
@@ -1653,7 +2126,10 @@ pub fn install() {
     let steps = match steps {
         Ok(s) => s,
         Err(e) => {
-            say(&format!("{}: {e}", path.display()));
+            let why = format!("no script: {}: {e}", path.display());
+            say(&why);
+            // run.ts closes the game on this; otherwise it sits in the menu until killed.
+            crate::diag::event("failed", &why, "");
             return;
         }
     };
@@ -1772,6 +2248,11 @@ pub fn install() {
                     .map(|a| std::mem::transmute::<usize, UseInventoryItemWithItem>(a)),
                 fname_to_string: at("?ToString@FName@@QEBAXAEAVFString@@@Z").map(|a| std::mem::transmute::<usize, FNameToString>(a)),
                 use_slot: std::array::from_fn(|i| at(&sym_use_slot(i as u8)).map(|a| std::mem::transmute::<usize, PlayerInput>(a))),
+                start_reload: at("?StartReload@AShooterWeapon@@UEAAX_N@Z").map(|a| std::mem::transmute::<usize, unsafe extern "system" fn(*mut c_void, bool)>(a)),
+                item_broken: at("?IsBroken@UPrimalItem@@QEBA_NXZ").map(|a| std::mem::transmute::<usize, unsafe extern "system" fn(*const u8) -> bool>(a)),
+                bone_name: at("?GetBoneName@USkinnedMeshComponent@@QEBA?AVFName@@H@Z").map(|a| std::mem::transmute::<usize, GetBoneName>(a)),
+                bone_location: at("?GetBoneLocation@USkinnedMeshComponent@@QEBA?AVFVector@@VFName@@H@Z").map(|a| std::mem::transmute::<usize, GetBoneLocation>(a)),
+                melee_fx: at(SYM_MELEE_FX),
             })
             .ok();
     }
@@ -1834,6 +2315,7 @@ pub fn install() {
             serve_poll_at: None,
             serve_announced: false,
             serve_req: None,
+            fight: None,
         });
     }
 }
@@ -3293,7 +3775,7 @@ fn step(e: &Engine, r: &mut Run) {
                         let (item_pat, weap_pat) = name.split_once(':').unwrap_or((name.as_str(), name.as_str()));
                         let (held, _) = held_weapon(e, pc);
                         let want = weap_pat.to_ascii_lowercase();
-                        if held.to_ascii_lowercase().contains(&want) {
+                        if !held.starts_with("broken ") && held.to_ascii_lowercase().contains(&want) {
                             say(&format!("equip: holding {held}"));
                             r.spawn_pressed = None;
                             true
@@ -3381,6 +3863,10 @@ fn step(e: &Engine, r: &mut Run) {
                 },
                 Step::ShootReload { count, range_cm, hold_s, reload_delay_s, target, kite } => match pc {
                     Some(pc) if pawn(pc) => shoot_reload_tick(e, r, pc, *count, *range_cm, *hold_s, *reload_delay_s, target, *kite),
+                    _ => false,
+                },
+                Step::Fight { secs, reach_cm, hold_s, target, head, from_cm } => match pc {
+                    Some(pc) if pawn(pc) => fight_tick(e, r, pc, *secs, *reach_cm, *hold_s, target, *head, *from_cm),
                     _ => false,
                 },
                 Step::Viewers(n) => {

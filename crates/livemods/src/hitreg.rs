@@ -1,0 +1,651 @@
+//! Arrow hits the player saw: the server's judge (the client half is
+//! crates/ark-render/src/hitreg.rs, which says why arrows miss on the server).
+//!
+//! A player's game sends `arkmods hit <class> <x> <y> <z> <dx> <dy> <dz> <bone>` when its
+//! own arrow strikes a wild creature. The server never takes that on trust: a claim only
+//! counts through one of the player's real arrows on the server. Every server projectile
+//! impact passes through `AShooterProjectile::OnImpact` (its exec thunk is wrapped, as
+//! `rpc` does for RPCs), so the server knows where each of that player's arrows landed. A
+//! claim is paired with the player's own arrow that landed closest in time (the claim
+//! arrives about when the server's copy of the same arrow lands: both were fired half a
+//! round trip apart and fly the same path), and then:
+//! - the server arrow struck that creature itself: the server already counted it;
+//! - it struck another character, or landed short of the creature (something on the
+//!   server stood in the way): refused;
+//! - the creature is not where the client saw it within the lag allowance, or out of a
+//!   bow's range, or isn't a living wild creature of the class the client named: refused;
+//! - otherwise the same server arrow is handed the hit (`OnImpact` through `ProcessEvent`,
+//!   moved to the point first), so the game's own code applies the arrow's damage, its
+//!   body-part multiplier and the stuck arrow, once: `ImpactedActors` stops one arrow
+//!   from striking one creature twice, and each server arrow serves one claim at most.
+//!
+//! The other way was rewinding creatures to the shooter's fire time on the server
+//! (lag compensation). It needs every creature's position (and pose, for head shots) kept
+//! for every tick near players, a sweep against that history for every arrow, and it
+//! still disagrees with the screen wherever the client's smoothing differs. This judges
+//! only hits a player saw, costs nothing per tick, and keeps every check on the server.
+//!
+//! Every verdict is counted in `<map>/hitreg.json`; each claim is a line in `hitreg.jsonl`.
+
+/// Furthest a claimed hit may be from the shooter (a full-draw bow arrow's useful range).
+pub const MAX_RANGE_CM: f32 = 15_000.0;
+/// How far the creature may have moved between the client's view and the server's now.
+pub const LAG_ALLOWANCE_CM: f32 = 1_000.0;
+/// How much shorter than the claimed hit the server arrow may land (uneven ground).
+pub const SHORT_ALLOWANCE_CM: f32 = 300.0;
+/// How far apart in time a claim and the server's copy of the same arrow may land.
+pub const PAIR_WINDOW_S: f32 = 1.2;
+/// A claim waits this long for a server arrow that struck the creature itself before it
+/// takes one that landed elsewhere.
+pub const SETTLE_S: f32 = 0.3;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Claim {
+    pub class: String,
+    pub seen_at: [f32; 3],
+    pub local: [f32; 3],
+    pub bone: String,
+}
+
+/// A client's `arkmods hit ...`.
+pub fn parse(text: &str) -> Option<Claim> {
+    let rest = text.trim().strip_prefix("arkmods hit ")?;
+    let v: Vec<&str> = rest.split(' ').collect();
+    let [class, x, y, z, dx, dy, dz, bone] = v[..] else { return None };
+    let f = |s: &str| s.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7);
+    let ok = |s: &str| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    (ok(class) && ok(bone)).then_some(())?;
+    Some(Claim { class: class.into(), seen_at: [f(x)?, f(y)?, f(z)?], local: [f(dx)?, f(dy)?, f(dz)?], bone: bone.into() })
+}
+
+/// A point given relative to a creature (turned by its yaw, degrees) back in the world.
+pub fn to_world(at: [f32; 3], yaw_deg: f32, local: [f32; 3]) -> [f32; 3] {
+    let (s, c) = yaw_deg.to_radians().sin_cos();
+    [at[0] + local[0] * c - local[1] * s, at[1] + local[0] * s + local[1] * c, at[2] + local[2]]
+}
+
+fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Handed to the server arrow.
+    Apply,
+    /// The server's own arrow struck the creature.
+    ServerCounted,
+    /// No living wild creature of that class near where the client saw it.
+    NoTarget,
+    /// Farther from the shooter than a bow shoots.
+    TooFar,
+    /// The server arrow struck another character first.
+    OtherCharacter,
+    /// The server arrow landed short: something stood between shooter and creature.
+    Blocked,
+    /// No server arrow of this player's landed near that time.
+    NoServerArrow,
+}
+
+impl Verdict {
+    pub fn key(self) -> &'static str {
+        match self {
+            Verdict::Apply => "applied",
+            Verdict::ServerCounted => "server_counted",
+            Verdict::NoTarget => "no_target",
+            Verdict::TooFar => "too_far",
+            Verdict::OtherCharacter => "other_character",
+            Verdict::Blocked => "blocked",
+            Verdict::NoServerArrow => "no_server_arrow",
+        }
+    }
+}
+
+/// Where the paired server arrow landed.
+#[derive(Clone, Copy, Debug)]
+pub struct Landing {
+    pub point: [f32; 3],
+    pub on_target: bool,
+    pub on_other_character: bool,
+}
+
+/// The verdict for a claimed hit at `point` on a creature found by the server, shot from
+/// `shooter`, given where the paired server arrow landed.
+pub fn judge(shooter: [f32; 3], point: [f32; 3], landing: Landing) -> Verdict {
+    if landing.on_target {
+        return Verdict::ServerCounted;
+    }
+    if landing.on_other_character {
+        return Verdict::OtherCharacter;
+    }
+    let reach = dist(shooter, point);
+    if reach > MAX_RANGE_CM {
+        return Verdict::TooFar;
+    }
+    if dist(shooter, landing.point) < reach - SHORT_ALLOWANCE_CM {
+        return Verdict::Blocked;
+    }
+    Verdict::Apply
+}
+
+#[cfg(target_os = "linux")]
+pub use live::{client_command, tick};
+
+#[cfg(target_os = "linux")]
+mod live {
+    use super::*;
+    use crate::reflect::{self, WeakPtr};
+    use crate::rpc::{self, Wrapped};
+    use crate::players::{self, Player};
+    use std::cell::{Cell, RefCell};
+    use std::collections::{BTreeMap, VecDeque};
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Instant;
+
+    /// `UObject::ProcessEvent`, slot 61 of every Itanium vtable here (Windows 60, plus the
+    /// second destructor); checked against the class object's own table before use.
+    const PROCESS_EVENT: usize = 0x1d34e20;
+    const SLOT_PROCESS_EVENT: usize = 61;
+    /// `FWeakObjectPtr::operator=(const UObject*)`.
+    const WEAK_ASSIGN: usize = 0x1d56970;
+    /// `FName::FName(FName* out, const char*, EFindName, bool bSplitName)`.
+    const FNAME_INIT_ANSI: usize = 0x1c89460;
+    const PROLOGUES: [(usize, &[u8]); 3] = [
+        (PROCESS_EVENT, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xa0, 0x00]),
+        (WEAK_ASSIGN, &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x49, 0x89, 0xfe, 0x48, 0x85, 0xf6]),
+        (FNAME_INIT_ANSI, &[0x89, 0xd0, 0x31, 0xd2, 0x41, 0xb8, 0x01, 0x00, 0x00, 0x00]),
+    ];
+    /// `FFrame::Node` and `FFrame::Locals` (ShooterGameServer.pdb; the same GCC layout).
+    const FRAME_NODE: usize = 0x10;
+    const FRAME_LOCALS: usize = 0x28;
+    const OBJ_CLASS: usize = 0x10;
+    const OBJ_NAME: usize = 0x18;
+    const STRUCT_SUPER: usize = 0x30;
+    const STRUCT_PROPERTY_LINK: usize = 0x60;
+    const FIELD_NAME: usize = 0x18;
+    const PROP_OFFSET: usize = 0x4c;
+    const PROP_LINK_NEXT: usize = 0x50;
+    const STRUCT_PROP_STRUCT: usize = 0x70;
+    const WORLD_LEVELS: usize = 0x270;
+    const LEVEL_ACTORS: usize = 0x88;
+    const WILD_TEAM_MAX: i32 = 50_000;
+
+    static ORIG_ON_IMPACT: AtomicUsize = AtomicUsize::new(0);
+
+    /// Where the parts of `OnImpact`'s parameters and of an `FHitResult` are, from the
+    /// engine's reflection.
+    #[derive(Clone, Copy, Debug)]
+    struct Layout {
+        func: usize,
+        hit: usize,
+        from_rep: (usize, u8),
+        blocking: (usize, u8),
+        time: usize,
+        location: usize,
+        normal: usize,
+        impact_point: usize,
+        impact_normal: usize,
+        trace_start: usize,
+        trace_end: usize,
+        actor: usize,
+        component: usize,
+        bone: usize,
+    }
+
+    struct ServerLanding {
+        at: Instant,
+        pawn: usize,
+        arrow: WeakPtr,
+        actor: usize,
+        point: [f32; 3],
+        on_character: bool,
+        used: bool,
+    }
+
+    struct Pending {
+        at: Instant,
+        pawn: usize,
+        claim: Claim,
+        by: String,
+    }
+
+    #[derive(Default)]
+    struct State {
+        dir: Option<PathBuf>,
+        layout: Option<Layout>,
+        landings: VecDeque<ServerLanding>,
+        claims: VecDeque<Pending>,
+        counts: BTreeMap<&'static str, u64>,
+        tries: u32,
+        installed: bool,
+    }
+
+    thread_local! {
+        static STATE: RefCell<State> = RefCell::new(State::default());
+        /// Set while this module hands a hit to an arrow, so its own call isn't a landing.
+        static APPLYING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    fn prologues_match() -> bool {
+        PROLOGUES.iter().all(|(a, p)| unsafe { std::slice::from_raw_parts(*a as *const u8, p.len()) } == *p)
+    }
+
+    fn property(ustruct: usize, field: &str) -> usize {
+        let mut p = unsafe { *((ustruct + STRUCT_PROPERTY_LINK) as *const usize) };
+        for _ in 0..4096 {
+            if p == 0 || reflect::name(unsafe { *((p + FIELD_NAME) as *const i32) }).as_deref() == Some(field) {
+                return p;
+            }
+            p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
+        }
+        0
+    }
+
+    fn layout(func: usize) -> Option<Layout> {
+        let hit_prop = property(func, "Hit");
+        if hit_prop == 0 {
+            return None;
+        }
+        let hit = unsafe { *((hit_prop + PROP_OFFSET) as *const i32) } as usize;
+        let s = unsafe { *((hit_prop + STRUCT_PROP_STRUCT) as *const usize) };
+        let off = |f: &'static str| reflect::struct_field_offset(s, f);
+        Some(Layout {
+            func,
+            hit,
+            from_rep: reflect::struct_bool_spec(func, "bFromReplication")?,
+            blocking: reflect::struct_bool_spec(s, "bBlockingHit")?,
+            time: off("Time")?,
+            location: off("Location")?,
+            normal: off("Normal")?,
+            impact_point: off("ImpactPoint")?,
+            impact_normal: off("ImpactNormal")?,
+            trace_start: off("TraceStart")?,
+            trace_end: off("TraceEnd")?,
+            actor: off("Actor")?,
+            component: off("Component")?,
+            bone: off("BoneName")?,
+        })
+    }
+
+    /// Every game-mode tick: installs once, settles claims, forgets old landings.
+    pub fn tick(dir: &Path) {
+        STATE.with(|s| {
+            let mut st = s.borrow_mut();
+            if st.dir.is_none() {
+                st.dir = Some(dir.to_path_buf());
+            }
+            if !st.installed {
+                install(&mut st);
+            }
+        });
+        settle();
+    }
+
+    fn install(st: &mut State) {
+        st.tries += 1;
+        if st.tries > 8 * 1024 || st.tries % 1024 != 1 {
+            return;
+        }
+        if !prologues_match() {
+            eprintln!("livemods: hitreg: a function's prologue differs in this build; off");
+            st.tries = u32::MAX;
+            return;
+        }
+        let class = rpc::find_class("ShooterProjectile");
+        if class == 0 {
+            return;
+        }
+        let vt = unsafe { *(class as *const *const usize) };
+        if unsafe { *vt.add(SLOT_PROCESS_EVENT) } != PROCESS_EVENT {
+            eprintln!("livemods: hitreg: ProcessEvent isn't slot {SLOT_PROCESS_EVENT}; off");
+            st.tries = u32::MAX;
+            return;
+        }
+        let func = rpc::find_function(class, "OnImpact");
+        let Some(l) = (func != 0).then(|| layout(func)).flatten() else {
+            eprintln!("livemods: hitreg: OnImpact's parameters aren't as expected; off");
+            st.tries = u32::MAX;
+            return;
+        };
+        match rpc::wrap("ShooterProjectile", "OnImpact", "HITREG_OnImpact", w_on_impact, &ORIG_ON_IMPACT) {
+            Wrapped::NoClass => {}
+            Wrapped::Failed(why) => {
+                eprintln!("livemods: hitreg: {why}; off");
+                st.tries = u32::MAX;
+            }
+            Wrapped::Ok => {
+                eprintln!("livemods: hitreg on: players' own arrow hits are judged here ({l:?})");
+                st.layout = Some(l);
+                st.installed = true;
+            }
+        }
+    }
+
+    fn location(actor: usize) -> Option<([f32; 3], f32)> {
+        let root = reflect::get::<usize>(actor, "RootComponent").filter(|&r| r != 0)?;
+        let at = reflect::get::<[f32; 3]>(root, "RelativeLocation")?;
+        let rot = reflect::get::<[f32; 3]>(root, "RelativeRotation")?;
+        Some((at, rot[1]))
+    }
+
+    extern "C" fn w_on_impact(this: usize, stack: usize, result: usize) {
+        let l = STATE.with(|s| s.borrow().layout);
+        let applying = APPLYING.with(|a| a.get());
+        let hit = match l {
+            Some(l) if !applying && stack != 0 && unsafe { *((stack + FRAME_NODE) as *const usize) } == l.func => {
+                let locals = unsafe { *((stack + FRAME_LOCALS) as *const usize) };
+                (locals != 0).then_some((l, locals + l.hit))
+            }
+            _ => None,
+        };
+        rpc::call_orig(&ORIG_ON_IMPACT, this, stack, result);
+        let Some((l, hit)) = hit else { return };
+        // Only an arrow or bolt a player shot can carry a claim (not a grenade or a turret's).
+        if !reflect::is_a(this, "PrimalProjectileArrow") {
+            return;
+        }
+        let pawn = reflect::get::<usize>(this, "Instigator").unwrap_or(0);
+        if pawn == 0 || !reflect::is_a(pawn, "ShooterCharacter") {
+            return;
+        }
+        let actor = reflect::weak_get(unsafe { &*((hit + l.actor) as *const WeakPtr) });
+        let point = unsafe { *((hit + l.impact_point) as *const [f32; 3]) };
+        let mut arrow = WeakPtr { object_index: 0, serial_number: 0 };
+        let assign: extern "C" fn(*mut WeakPtr, usize) = unsafe { std::mem::transmute(WEAK_ASSIGN) };
+        assign(&mut arrow, this);
+        STATE.with(|s| {
+            let mut st = s.borrow_mut();
+            st.landings.push_back(ServerLanding {
+                at: Instant::now(),
+                pawn,
+                arrow,
+                actor,
+                point,
+                on_character: actor != 0 && reflect::is_a(actor, "PrimalCharacter"),
+                used: false,
+            });
+            if st.landings.len() > 256 {
+                st.landings.pop_front();
+            }
+        });
+    }
+
+    /// A DLL player's `arkmods hit ...`.
+    pub fn client_command(p: Player, text: &str) {
+        let Some(claim) = parse(text) else { return };
+        let pawn = reflect::get::<usize>(p.pc, "Pawn").unwrap_or(0);
+        if pawn == 0 {
+            return;
+        }
+        let by = players::name(p);
+        STATE.with(|s| {
+            let mut st = s.borrow_mut();
+            if !st.installed {
+                return;
+            }
+            // A bow shoots about once a second; more waiting claims than this are not arrows.
+            if st.claims.iter().filter(|c| c.pawn == pawn).count() >= 8 {
+                *st.counts.entry("rate_limited").or_default() += 1;
+                return;
+            }
+            st.claims.push_back(Pending { at: Instant::now(), pawn, claim, by });
+        });
+    }
+
+    /// What a claim was paired with: the server arrow, what it struck, where, and whether
+    /// that was a character.
+    type Paired = (WeakPtr, usize, [f32; 3], bool);
+
+    /// Decides every claim whose server arrow is known (or that waited long enough).
+    fn settle() {
+        let decided: Vec<(Pending, Option<Paired>)> = STATE.with(|s| {
+            let mut st = s.borrow_mut();
+            let now = Instant::now();
+            let mut out = Vec::new();
+            let mut keep = VecDeque::new();
+            while let Some(c) = st.claims.pop_front() {
+                let age = now.duration_since(c.at).as_secs_f32();
+                let near = |l: &ServerLanding| !l.used && l.pawn == c.pawn && (l.at.max(c.at) - l.at.min(c.at)).as_secs_f32() <= PAIR_WINDOW_S;
+                let pick = st
+                    .landings
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| near(l))
+                    .min_by(|a, b| {
+                        let d = |l: &ServerLanding| (l.at.max(c.at) - l.at.min(c.at)).as_secs_f32();
+                        // A landing on a character first (it may be on this creature), then the closest in time.
+                        (!a.1.on_character, d(a.1)).partial_cmp(&(!b.1.on_character, d(b.1))).unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .map(|(i, l)| (i, l.on_character));
+                match pick {
+                    Some((i, on_char)) if on_char || age >= SETTLE_S => {
+                        let l = &mut st.landings[i];
+                        l.used = true;
+                        out.push((c, Some((l.arrow, l.actor, l.point, l.on_character))));
+                    }
+                    None if age >= PAIR_WINDOW_S => out.push((c, None)),
+                    _ => keep.push_back(c),
+                }
+            }
+            st.claims = keep;
+            out
+        });
+        for (c, i) in decided {
+            decide(c, i);
+        }
+        STATE.with(|s| {
+            let mut st = s.borrow_mut();
+            let now = Instant::now();
+            while st.landings.front().is_some_and(|l| now.duration_since(l.at).as_secs_f32() > PAIR_WINDOW_S * 2.0) {
+                st.landings.pop_front();
+            }
+        });
+    }
+
+    /// The living wild creature of `class` nearest to where the client saw it.
+    fn find_target(claim: &Claim) -> Option<(usize, [f32; 3], f32)> {
+        let world = reflect::game_world();
+        if world == 0 {
+            return None;
+        }
+        let want = std::ffi::CString::new(claim.class.as_str()).ok()?;
+        let init: extern "C" fn(*mut [i32; 2], *const std::ffi::c_char, i32, i32) = unsafe { std::mem::transmute(FNAME_INIT_ANSI) };
+        let mut name = [0i32; 2];
+        // FNAME_Find: a class nobody loaded has no name yet.
+        init(&mut name, want.as_ptr(), 0, 1);
+        if name[0] <= 0 {
+            return None;
+        }
+        let levels = unsafe { *((world + WORLD_LEVELS) as *const *const usize) };
+        let nlev = unsafe { *((world + WORLD_LEVELS + 8) as *const i32) }.max(0) as usize;
+        let mut best: Option<(usize, [f32; 3], f32, f32)> = None;
+        for li in 0..nlev {
+            let level = unsafe { *levels.add(li) };
+            if level == 0 {
+                continue;
+            }
+            let actors = unsafe { *((level + LEVEL_ACTORS) as *const *const usize) };
+            let n = unsafe { *((level + LEVEL_ACTORS + 8) as *const i32) }.max(0) as usize;
+            for i in 0..n {
+                let a = unsafe { *actors.add(i) };
+                if a == 0 {
+                    continue;
+                }
+                let cls = unsafe { *((a + OBJ_CLASS) as *const usize) };
+                if cls == 0 || unsafe { *((cls + OBJ_NAME) as *const [i32; 2]) } != name {
+                    continue;
+                }
+                let Some((at, yaw)) = location(a) else { continue };
+                let d = dist(at, claim.seen_at);
+                if d <= LAG_ALLOWANCE_CM && best.is_none_or(|b| d < b.3) {
+                    best = Some((a, at, yaw, d));
+                }
+            }
+        }
+        let (a, at, yaw, _) = best?;
+        let wild = reflect::get::<i32>(a, "TargetingTeam").is_some_and(|t| t < WILD_TEAM_MAX);
+        let alive = reflect::get_bool(a, "bIsDead") != Some(true);
+        (wild && alive).then_some((a, at, yaw))
+    }
+
+    fn decide(c: Pending, picked: Option<Paired>) {
+        let t0 = Instant::now();
+        let target = find_target(&c.claim);
+        let shooter = location(c.pawn).map(|l| l.0).unwrap_or([0.0; 3]);
+        let mut point = [0.0; 3];
+        let verdict = match (target, picked) {
+            (None, _) => Verdict::NoTarget,
+            (Some(_), None) => Verdict::NoServerArrow,
+            (Some((t, at, yaw)), Some((arrow, actor, land, on_char))) => {
+                point = to_world(at, yaw, c.claim.local);
+                let v = judge(shooter, point, Landing { point: land, on_target: actor == t, on_other_character: on_char && actor != t });
+                if v == Verdict::Apply && !apply(arrow, t, point, shooter, &c.claim.bone) {
+                    Verdict::NoServerArrow
+                } else {
+                    v
+                }
+            }
+        };
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        record(&c, verdict, point, shooter, ms);
+    }
+
+    /// Hands the server's arrow a hit on `target` at `point` through `OnImpact`.
+    fn apply(arrow: WeakPtr, target: usize, point: [f32; 3], shooter: [f32; 3], bone: &str) -> bool {
+        let Some(l) = STATE.with(|s| s.borrow().layout) else { return false };
+        let a = reflect::weak_get(&arrow);
+        let mesh = reflect::get::<usize>(target, "Mesh").unwrap_or(0);
+        if a == 0 || mesh == 0 {
+            return false;
+        }
+        // The most derived `OnImpact` (a blueprint may override the native one).
+        let mut func = 0;
+        let mut cls = unsafe { *((a + OBJ_CLASS) as *const usize) };
+        for _ in 0..32 {
+            if cls == 0 {
+                break;
+            }
+            func = rpc::find_function(cls, "OnImpact");
+            if func != 0 {
+                break;
+            }
+            cls = unsafe { *((cls + STRUCT_SUPER) as *const usize) };
+        }
+        if func == 0 {
+            return false;
+        }
+        let d = [point[0] - shooter[0], point[1] - shooter[1], point[2] - shooter[2]];
+        let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1.0);
+        let dir = [d[0] / n, d[1] / n, d[2] / n];
+        let back = [-dir[0], -dir[1], -dir[2]];
+        let _ = players::call_on(a, &format!("K2_SetActorLocation (X={:.1},Y={:.1},Z={:.1}) false", point[0], point[1], point[2]));
+        let mut params = vec![0u8; 0x400];
+        let base = params.as_mut_ptr() as usize;
+        let hit = base + l.hit;
+        let put = |off: usize, v: [f32; 3]| unsafe { *((hit + off) as *mut [f32; 3]) = v };
+        unsafe {
+            *((hit + l.blocking.0) as *mut u8) |= l.blocking.1;
+            *((hit + l.time) as *mut f32) = 0.5;
+        }
+        put(l.location, point);
+        put(l.impact_point, point);
+        put(l.normal, back);
+        put(l.impact_normal, back);
+        put(l.trace_start, [point[0] - dir[0] * 100.0, point[1] - dir[1] * 100.0, point[2] - dir[2] * 100.0]);
+        put(l.trace_end, [point[0] + dir[0] * 100.0, point[1] + dir[1] * 100.0, point[2] + dir[2] * 100.0]);
+        let assign: extern "C" fn(*mut WeakPtr, usize) = unsafe { std::mem::transmute(WEAK_ASSIGN) };
+        assign((hit + l.actor) as *mut WeakPtr, target);
+        assign((hit + l.component) as *mut WeakPtr, mesh);
+        if bone != "None"
+            && let Ok(b) = std::ffi::CString::new(bone)
+        {
+            let init: extern "C" fn(*mut [i32; 2], *const std::ffi::c_char, i32, i32) = unsafe { std::mem::transmute(FNAME_INIT_ANSI) };
+            init((hit + l.bone) as *mut [i32; 2], b.as_ptr(), 0, 1);
+        }
+        let _ = l.from_rep;
+        let vt = unsafe { *(a as *const *const usize) };
+        let process: extern "C" fn(usize, usize, usize) = unsafe { std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT)) };
+        APPLYING.with(|f| f.set(true));
+        process(a, func, base);
+        APPLYING.with(|f| f.set(false));
+        true
+    }
+
+    fn record(c: &Pending, v: Verdict, point: [f32; 3], shooter: [f32; 3], ms: f64) {
+        STATE.with(|s| {
+            let mut st = s.borrow_mut();
+            *st.counts.entry(v.key()).or_default() += 1;
+            let Some(dir) = st.dir.clone() else { return };
+            let summary = format!(
+                "{{{}}}\n",
+                st.counts.iter().map(|(k, n)| format!("\"{k}\":{n}")).collect::<Vec<_>>().join(",")
+            );
+            let _ = std::fs::write(dir.join("hitreg.json"), summary);
+            let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            let line = format!(
+                "{{\"t\":{unix:.3},\"by\":\"{}\",\"verdict\":\"{}\",\"class\":\"{}\",\"bone\":\"{}\",\"range_cm\":{:.0},\"ms\":{ms:.2}}}\n",
+                crate::pings::clean(&c.by),
+                v.key(),
+                c.claim.class,
+                c.claim.bone,
+                if point == [0.0; 3] { 0.0 } else { dist(shooter, point) },
+            );
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("hitreg.jsonl")) {
+                let _ = f.write_all(line.as_bytes());
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_a_claim_and_refuses_junk() {
+        let c = parse("arkmods hit Raptor_Character_BP_C 100 -200 30.5 40 0 12 Cnt_Head_JNT_SKL").unwrap();
+        assert_eq!(c.class, "Raptor_Character_BP_C");
+        assert_eq!(c.seen_at, [100.0, -200.0, 30.5]);
+        assert_eq!(c.bone, "Cnt_Head_JNT_SKL");
+        assert!(parse("arkmods hit Raptor 1 2 3 4 5 6").is_none());
+        assert!(parse("arkmods hit Rap\"tor 1 2 3 4 5 6 None").is_none());
+        assert!(parse("arkmods hit Raptor 1 2 NaN 4 5 6 None").is_none());
+    }
+
+    #[test]
+    fn local_point_turns_with_the_creature() {
+        // A creature at (100, 0, 0) facing +Y: 50 cm ahead of it is (100, 50, 0).
+        let p = to_world([100.0, 0.0, 0.0], 90.0, [50.0, 0.0, 0.0]);
+        assert!((p[0] - 100.0).abs() < 1e-3 && (p[1] - 50.0).abs() < 1e-3);
+    }
+
+    fn land(point: [f32; 3]) -> Landing {
+        Landing { point, on_target: false, on_other_character: false }
+    }
+
+    #[test]
+    fn a_server_arrow_that_flew_past_lets_the_hit_count() {
+        assert_eq!(judge([0.0; 3], [3000.0, 0.0, 0.0], land([3600.0, 200.0, -100.0])), Verdict::Apply);
+    }
+
+    #[test]
+    fn a_server_arrow_that_landed_short_was_blocked() {
+        assert_eq!(judge([0.0; 3], [3000.0, 0.0, 0.0], land([1500.0, 0.0, 0.0])), Verdict::Blocked);
+    }
+
+    #[test]
+    fn the_servers_own_hit_and_other_targets_are_never_doubled() {
+        let mut l = land([3000.0, 0.0, 0.0]);
+        l.on_target = true;
+        assert_eq!(judge([0.0; 3], [3000.0, 0.0, 0.0], l), Verdict::ServerCounted);
+        let mut l = land([1000.0, 0.0, 0.0]);
+        l.on_other_character = true;
+        assert_eq!(judge([0.0; 3], [3000.0, 0.0, 0.0], l), Verdict::OtherCharacter);
+    }
+
+    #[test]
+    fn out_of_bow_range_is_refused() {
+        assert_eq!(judge([0.0; 3], [20_000.0, 0.0, 0.0], land([21_000.0, 0.0, 0.0])), Verdict::TooFar);
+    }
+}
