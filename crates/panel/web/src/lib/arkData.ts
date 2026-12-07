@@ -608,7 +608,10 @@ export function sectionOf(keyOrName: string): SectionId {
 export const HEADLINES: Record<SectionId | "all", ReadonlyArray<readonly [label: string, name: string]>> = {
   all: [
     ["XP", "XPMultiplier"],
-    ["Harvest", "HarvestAmountMultiplier"],
+    ["Berries", "=berries"],
+    ["Stone/rock", "=stoneRock"],
+    ["Flint/rock", "=flintRock"],
+    ["Anky metal", "=ankyMetal"],
     ["Taming", "TamingSpeedMultiplier"],
     ["Rex tame", "=rexTame"],
     ["Mature", "BabyMatureSpeedMultiplier"],
@@ -619,10 +622,12 @@ export const HEADLINES: Record<SectionId | "all", ReadonlyArray<readonly [label:
   ],
   harvest: [
     ["XP", "XPMultiplier"],
-    ["Harvest", "HarvestAmountMultiplier"],
-    ["Node HP", "HarvestHealthMultiplier"],
+    ["Berries", "=berries"],
+    ["Stone/rock", "=stoneRock"],
+    ["Flint/rock", "=flintRock"],
+    ["Anky metal", "=ankyMetal"],
+    ["Pick metal", "=pickMetal"],
     ["Stacks", "ItemStackSizeMultiplier"],
-    ["Crops", "CropGrowthSpeedMultiplier"],
     ["Loot", "SupplyCrateLootQualityMultiplier"],
   ],
   taming: [
@@ -681,6 +686,8 @@ export interface Rates {
   craftXp: number;
   taming: number;
   dinoFood: number;
+  harvest: number;
+  harvestHealth: number;
   hatch: number;
   mature: number;
   cuddleInt: number;
@@ -698,6 +705,8 @@ export function ratesOf(num: (name: string, def: number) => number, flag: (name:
     craftXp: num("CraftXPMultiplier", 1),
     taming: num("TamingSpeedMultiplier", 1) * f("taming"),
     dinoFood: num("DinoCharacterFoodDrainMultiplier", 1),
+    harvest: num("HarvestAmountMultiplier", 1),
+    harvestHealth: num("HarvestHealthMultiplier", 1),
     hatch: num("EggHatchSpeedMultiplier", 1) * f("hatch"),
     mature: num("BabyMatureSpeedMultiplier", 1) * f("mature"),
     cuddleInt: num("BabyCuddleIntervalMultiplier", 1) * f("cuddle"),
@@ -736,8 +745,31 @@ export function levelCost(r: Rates, level: Milestone) {
 
 const byName = (n: string) => CREATURES.find((c) => c.name === n)!;
 
-/** Gameplay results the preset rows show next to the multipliers, so a row says how fast you tame and raise. */
+/** Base hand-gather yield at 1×, with node-hit counts matching the in-game outcomes. */
+const BERRY_BUSH = 3;
+export function harvestYields(r: Rates) {
+  const rockHits = Math.max(1, Math.round(5 * r.harvestHealth));
+  const ankyHits = Math.max(1, Math.round(3 * r.harvestHealth));
+  const pickHits = Math.max(1, Math.round(8 * r.harvestHealth));
+  return {
+    rockHits,
+    pickHits,
+    ankyHits,
+    berries: Math.round(BERRY_BUSH * r.harvest),
+    stone: Math.round(2 * r.harvest * rockHits),
+    flint: Math.round(5 * r.harvest * rockHits),
+    ankyMetal: Math.round(38 * r.harvest * ankyHits),
+    pickMetal: Math.round(7.5 * r.harvest * pickHits),
+  };
+}
+
+/** Gameplay results the preset rows show next to the multipliers, so a row says what you actually get. */
 export const DERIVED: Record<string, { label?: (r: Rates) => string; value: (r: Rates) => number; fmt: (v: number) => string; what: string }> = {
+  "=berries": { value: (r) => harvestYields(r).berries, fmt: (v) => v.toLocaleString(), what: "Berries from one bush by hand (about 3 at 1×)" },
+  "=stoneRock": { value: (r) => harvestYields(r).stone, fmt: (v) => v.toLocaleString(), what: "Stone from one river rock with a stone pick" },
+  "=flintRock": { value: (r) => harvestYields(r).flint, fmt: (v) => v.toLocaleString(), what: "Flint from one river rock with a stone pick" },
+  "=ankyMetal": { value: (r) => harvestYields(r).ankyMetal, fmt: (v) => v.toLocaleString(), what: "Raw metal from one rich node with an Ankylosaurus at 300% melee" },
+  "=pickMetal": { value: (r) => harvestYields(r).pickMetal, fmt: (v) => v.toLocaleString(), what: "Raw metal from one rich node with a metal pick" },
   "=rexTame": tameHeadline("Rex"),
   "=argyTame": tameHeadline("Argentavis", "Argy"),
   "=gigaTame": tameHeadline("Giganotosaurus", "Giga"),
