@@ -45,6 +45,10 @@ pub struct TestMapEntry {
     pub mods: Vec<String>,
     #[serde(default)]
     pub no_dinos: bool,
+    /// Lets in the off-PC test client (tools/bench/winclient.sh), whose emulated Steam
+    /// login only passes the server's older ticket check (`-UseOldAuthenticaionTiming`).
+    #[serde(default)]
+    pub offpc_client: bool,
     /// When created with `--from-save <Map>`, records which production map's save was copied.
     #[serde(default)]
     pub source_save_map: Option<String>,
@@ -217,7 +221,7 @@ pub fn cmd(c: &Config, args: &[&str]) -> Result<(), String> {
         ["down", name, rest @ ..] => down(c, name, rest),
         ["status", name, rest @ ..] => status_one(c, name, rest),
         _ => Err(
-            "usage:\n  ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <id,id>] [--livemods <so>] [--arkfix <so>] [--no-dinos] [--supervised] [--prod-gate] [--wait] [--force]\n  ark testmap down <name> [--purge] [--force]\n  ark testmap list\n  ark testmap status <name> [--json]"
+            "usage:\n  ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <id,id>] [--livemods <so>] [--arkfix <so>] [--no-dinos] [--offpc-client] [--supervised] [--prod-gate] [--wait] [--force]\n  ark testmap down <name> [--purge] [--force]\n  ark testmap list\n  ark testmap status <name> [--json]"
                 .into(),
         ),
     }
@@ -241,6 +245,7 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
     let mut livemods_override: Option<PathBuf> = None;
     let mut arkfix_override: Option<PathBuf> = None;
     let mut no_dinos = false;
+    let mut offpc_client = false;
     let mut supervised = false;
     let mut prod_gate = false;
     let mut do_wait = false;
@@ -281,6 +286,10 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
             }
             "--no-dinos" => {
                 no_dinos = true;
+                i += 1;
+            }
+            "--offpc-client" => {
+                offpc_client = true;
                 i += 1;
             }
             "--supervised" => {
@@ -416,7 +425,11 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
         }
         let _ = std::fs::write(state_dir.join("live-mods.txt"), if mods.is_empty() { String::new() } else { format!("{}\n", mods.join("\n")) });
 
-        let extra_flags = if no_dinos { " -NoDinos" } else { "" };
+        let extra_flags = format!(
+            "{}{}",
+            if no_dinos { " -NoDinos" } else { "" },
+            if offpc_client { " -UseOldAuthenticaionTiming" } else { "" }
+        );
         let automods = if mods.is_empty() { "" } else { " -automanagedmods" };
         let log_full = c.server_dir().join("ShooterGame/Saved/Logs").join(&log_file);
         let gate_env = if prod_gate {
@@ -508,6 +521,7 @@ fn up(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
             server_password,
             mods,
             no_dinos,
+            offpc_client,
             source_save_map,
             supervised,
             prod_gate,
@@ -774,6 +788,7 @@ mod tests {
                 server_password: "pw".into(),
                 mods: vec![],
                 no_dinos: false,
+                offpc_client: false,
                 source_save_map: None,
                 supervised: false,
                 prod_gate: false,

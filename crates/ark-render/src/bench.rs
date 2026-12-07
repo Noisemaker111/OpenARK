@@ -762,7 +762,11 @@ pub fn install() {
         say(&format!("{:?}, {} steps from {}, engine tick hooked", exe, steps.len(), path.display()));
     }
     if !steps.is_empty() || is_bench_mode() {
-        WANT_WATCH.store(true, Relaxed);
+        // DllMain runs on the main thread (we are a static import), which becomes the
+        // game thread. The watch thread starts now so a start-up that never reaches the
+        // first tick still reports where it is; it only runs once the loader lock is free.
+        STARTUP_THREAD.store(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }, Relaxed);
+        std::thread::spawn(watch);
         *RUN.lock().unwrap() = Some(Run {
             auto_join,
             steps,
@@ -1042,9 +1046,6 @@ fn player_name(f: &Fields, pc: *mut c_void) -> Option<String> {
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     let e = ENGINE.get().expect("hooked only after ENGINE is set");
     LAST_TICK_MS.store(crate::diag::elapsed_ms(), Relaxed);
-    if WANT_WATCH.swap(false, Relaxed) {
-        std::thread::spawn(watch);
-    }
     crate::diag::on_game_tick(this);
     poll_diag_context(e);
     poll_ipc_join(e);
@@ -1085,6 +1086,9 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
 }
 
 fn start_sampler() -> Option<(Sampler, Vec<&'static str>)> {
+    if crate::has_switch("-arknosample") {
+        return None;
+    }
     let s = crate::symbols()?;
     let base = crate::exe_base();
     let size = unsafe {
@@ -1478,24 +1482,63 @@ fn say(msg: &str) {
 
 /// When the engine last ticked (ms on the diag clock), for the watch thread.
 static LAST_TICK_MS: AtomicU64 = AtomicU64::new(0);
-/// Set by `install` for a scripted run; the first engine tick starts `watch` (not under
-/// the loader lock).
-static WANT_WATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The main thread, sampled by `watch` until the engine's first tick.
+static STARTUP_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Every 5 s, from its own thread: an `alive` event while the game ticks, or a `busy`
 /// event saying where the game thread is and how much the process has read from disk
 /// while it doesn't (a load, a join handshake). The runner's only liveness signal: no
 /// event at all for long means the game or this DLL is hung.
 fn watch() {
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessIoCounters, IO_COUNTERS};
     let mut last_alive = 0u64;
+    // Before the first tick: the main thread's own samples since the last report.
+    let mut startup: Option<(Sampler, Vec<Counts>)> = None;
     loop {
         std::thread::sleep(Duration::from_secs(5));
         let now = crate::diag::elapsed_ms();
+        let started = LAST_TICK_MS.load(Relaxed) != 0;
         let quiet_ms = now.saturating_sub(LAST_TICK_MS.load(Relaxed));
         let mut io: IO_COUNTERS = unsafe { core::mem::zeroed() };
         unsafe { GetProcessIoCounters(GetCurrentProcess(), &mut io) };
         let read_mb = io.ReadTransferCount / 1_048_576;
+        let mut mem: PROCESS_MEMORY_COUNTERS = unsafe { core::mem::zeroed() };
+        unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut mem, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) };
+        let mem_mb = mem.PagefileUsage / 1_048_576;
+        if !started {
+            // The main thread, and the render thread once the engine has started it.
+            let render = crate::symbols()
+                .and_then(|s| s.rva("?GRenderThreadId@@3IA"))
+                .map(|r| unsafe { *((crate::exe_base() + r as usize) as *const u32) })
+                .unwrap_or(0);
+            let ids: Vec<u32> = [STARTUP_THREAD.load(Relaxed), render].into_iter().filter(|&id| id != 0).collect();
+            if !crate::has_switch("-arknosample") && startup.as_ref().is_none_or(|(_, then)| then.len() != ids.len()) {
+                let base = crate::exe_base() as u64;
+                let size = unsafe { *((base as usize + *((base as usize + 0x3c) as *const u32) as usize + 24 + 56) as *const u32) } as u64;
+                startup = Sampler::start(&ids, base, base + size, 10).map(|s| (s, vec![Counts::default(); ids.len()]));
+            }
+            let place = startup.as_mut().map(|(s, then)| {
+                let now = s.counts();
+                let shown: Vec<String> = now
+                    .iter()
+                    .zip(then.iter())
+                    .map(|(n, t)| stuck_in(&n.since(t)))
+                    .enumerate()
+                    .filter(|(_, x)| !x.is_empty())
+                    .map(|(i, x)| if i == 0 { x } else { format!("; render thread{}", x) })
+                    .collect();
+                *then = now;
+                shown.concat()
+            });
+            crate::diag::event(
+                "busy",
+                &format!("starting up for {:.0} s, {mem_mb} MB committed{}", now as f64 / 1000.0, place.unwrap_or_default()),
+                &format!("\"busy_s\":{},\"read_mb\":{read_mb},\"mem_mb\":{mem_mb}", now / 1000),
+            );
+            continue;
+        }
+        startup = None;
         if quiet_ms >= 5000 {
             let place = RUN.try_lock().ok().and_then(|g| {
                 let r = g.as_ref()?;
@@ -1506,7 +1549,7 @@ fn watch() {
             crate::diag::event(
                 "busy",
                 &format!("game thread busy for {:.0} s{}", quiet_ms as f64 / 1000.0, place.unwrap_or_default()),
-                &format!("\"busy_s\":{},\"read_mb\":{read_mb}", quiet_ms / 1000),
+                &format!("\"busy_s\":{},\"read_mb\":{read_mb},\"mem_mb\":{mem_mb}", quiet_ms / 1000),
             );
         } else if now - last_alive >= 10_000 {
             last_alive = now;

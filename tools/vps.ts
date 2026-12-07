@@ -13,8 +13,11 @@
  *       --testmap <name>          after building livemods, install into testmap <name>'s hot-reload .so
  *       --test                    also run cargo test for the target crate
  *   bun tools/vps.ts deploy [--dry-run]                  deploy ONLY committed HEAD from a clean tree (refuses dirty tree & checks "Users see:")
- *   bun tools/vps.ts stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--no-client]
+ *   bun tools/vps.ts stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--no-client] [--pc-client]
  *                                                        verify a change on a staging copy of <Map>'s save with a real headless client connected
+ *   bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
+ *                                                        a bench script on the Windows client under Wine on the VPS (nothing runs on the PC)
+ *   bun tools/vps.ts client-sync                         one-time copy of the client exe/PDB/config files the VPS client needs
  *   bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> [args...]
  *                                                        canary-rollout a staging-passed change (empty map first, save populated maps)
  *   bun tools/vps.ts rollback web|<map>                  one-command website or map rollback
@@ -52,7 +55,9 @@ function usage(): never {
   bun tools/vps.ts cmd <program> [args...]
   bun tools/vps.ts build [livemods|arkfix|panel|modharness|dll|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
   bun tools/vps.ts deploy [--dry-run]
-  bun tools/vps.ts stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--no-client]
+  bun tools/vps.ts stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--no-client] [--pc-client]
+  bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
+  bun tools/vps.ts client-sync
   bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> [args...]
   bun tools/vps.ts rollback <web|map>
   bun tools/vps.ts gate [status|log|unblock|reset-breaker]
@@ -469,7 +474,8 @@ function cmdDeploy(args: string[]) {
  */
 function cmdStage(args: string[]) {
   const noClient = args.includes("--no-client");
-  const forwardArgs = args.filter((a) => a !== "--no-client");
+  const pcClient = args.includes("--pc-client");
+  const forwardArgs = args.filter((a) => a !== "--no-client" && a !== "--pc-client");
   if (forwardArgs.length < 2) usage();
 
   const mapIdx = forwardArgs.indexOf("--map");
@@ -492,48 +498,39 @@ function cmdStage(args: string[]) {
   if (!info || info.state !== "online") {
     console.log(`[stage] starting staging copy '${tmName}' from ${mapArg}'s save...`);
     const up = sshExec(
-      ["/srv/ark/bin/ark", "testmap", "up", tmName, "--from-save", mapArg, "--wait"].map(shQuote).join(" ")
+      ["/srv/ark/bin/ark", "testmap", "up", tmName, "--from-save", mapArg, "--offpc-client", "--wait"].map(shQuote).join(" ")
     );
     if (up.status !== 0) process.exit(up.status ?? 1);
     st = sshExec(["/srv/ark/bin/ark", "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
     info = JSON.parse(String(st.stdout || "{}").trim());
   }
 
+  // The client is the VPS's own (tools/bench/winclient.sh), so staging runs nothing on the
+  // PC; `--pc-client` uses the PC's headless client through run.ts instead.
   let clientProc: ReturnType<typeof spawn> | null = null;
   const stopClient = () => {
-    if (clientProc && !clientProc.killed) {
-      try {
-        clientProc.kill();
-      } catch {}
-    }
-    spawnSync("bun", [join(REPO, "tools", "bench", "run.ts"), "--cleanup"], { cwd: REPO, stdio: "ignore" });
+    if (clientProc && clientProc.exitCode === null) clientProc.kill();
+    if (pcClient) spawnSync("bun", [join(REPO, "tools", "bench", "run.ts"), "--cleanup"], { cwd: REPO, stdio: "ignore" });
   };
   process.on("SIGINT", () => {
     stopClient();
     process.exit(130);
   });
 
-  if (!noClient) {
+  if (!noClient && pcClient) {
     const script = join(REPO, "target", `stage-client-${tmName}.txt`);
     mkdirSync(join(REPO, "target"), { recursive: true });
     writeFileSync(script, ["spawn", "wait 120", "quit", ""].join("\n"));
     const host = process.env.ARK_VPS_IP || "77.216.152.253";
-    console.log(`[stage] connecting GPU-free headless client to testmap:${tmName} (${host}:${info.game_port})...`);
-    clientProc = spawn(
-      "bun",
-      [
-        join(REPO, "tools", "bench", "run.ts"),
-        script,
-        "--renderer",
-        "headless",
-        "--no-build",
-        "--connect",
-        `${host}:${info.game_port}?Password=${info.server_password}`,
-        "--query-port",
-        String(info.query_port),
-      ],
-      { cwd: REPO, stdio: "inherit" }
-    );
+    console.log(`[stage] connecting the PC's headless client to testmap:${tmName} (${host}:${info.game_port})...`);
+    const connect = `${host}:${info.game_port}?Password=${info.server_password}`;
+    clientProc = spawn("bun", [join(REPO, "tools", "bench", "run.ts"), script, "--renderer", "headless", "--no-build", "--connect", connect, "--query-port", String(info.query_port), "--wait"], { cwd: REPO, stdio: "inherit" });
+  } else if (!noClient) {
+    syncWinclient();
+    const script = `${WINCLIENT}/scripts/stage-client.txt`;
+    sshExec(`mkdir -p ${WINCLIENT}/scripts && cat > ${script}`, { input: ["spawn", "wait 120", "quit", ""].join("\n") });
+    console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
+    clientProc = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName].map(shQuote).join(" ")], { stdio: "inherit" });
   }
 
   const stageCmd = ["/srv/ark/bin/ark", "stage", ...forwardArgs, "--testmap", tmName];
@@ -543,6 +540,104 @@ function cmdStage(args: string[]) {
   const r = sshExec(stageCmd.map(shQuote).join(" "));
   if (!noClient) stopClient();
   process.exit(r.status ?? 1);
+}
+
+const WINCLIENT = "/srv/ark/winclient";
+
+/** Puts winclient.sh in place on the VPS (it is the repo's copy that runs). */
+function syncWinclient() {
+  const r = sshExec(`cat > ${WINCLIENT}/winclient.sh.new && chmod +x ${WINCLIENT}/winclient.sh.new && mv ${WINCLIENT}/winclient.sh.new ${WINCLIENT}/winclient.sh`, {
+    input: readFileSync(join(REPO, "tools", "bench", "winclient.sh")),
+  });
+  if (r.status) process.exit(r.status ?? 1);
+}
+
+/**
+ * `client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]`: a bench
+ * script on the Windows client under Wine on the VPS, joined to a testmap there. Nothing
+ * runs on the PC. Without --testmap it brings up testmap `offpc` (The Island, no mods) and
+ * takes it down after unless --keep. Results come back to target/bench/<time>-<script>/offpc/.
+ */
+function cmdClient(args: string[]) {
+  const valued = ["--testmap", "--extra"];
+  const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
+  const scriptArg = args.find((a, i) => !a.startsWith("--") && !valued.includes(args[i - 1]));
+  if (!scriptArg) usage();
+  const scriptPath = existsSync(scriptArg) ? resolve(scriptArg) : join(REPO, "tools", "bench", `${scriptArg}.txt`);
+  if (!existsSync(scriptPath)) {
+    console.error(`no script ${scriptArg} (looked for ${scriptPath})`);
+    process.exit(1);
+  }
+  const name = scriptPath.replace(/\\/g, "/").split("/").pop()!.replace(/\.txt$/, "");
+  const tm = opt("--testmap") ?? "offpc";
+
+  if (!args.includes("--no-build")) {
+    const b = spawnSync("bun", [import.meta.path, "build", "dll"], { stdio: "inherit" });
+    if (b.status) process.exit(b.status ?? 1);
+  }
+  syncWinclient();
+  const up = sshExec(`mkdir -p ${WINCLIENT}/scripts && cat > ${WINCLIENT}/scripts/${shQuote(`${name}.txt`)}`, { input: readFileSync(scriptPath) });
+  if (up.status) process.exit(up.status ?? 1);
+
+  const ark = (...a: string[]) => ["/srv/ark/bin/ark", ...a].map(shQuote).join(" ");
+  const st = sshExec(ark("testmap", "status", tm, "--json"), { capture: true });
+  let state = "";
+  try {
+    state = JSON.parse(String(st.stdout)).state;
+  } catch {}
+  const ours = !opt("--testmap") && state !== "online";
+  if (ours) {
+    console.log(`[client] starting testmap ${tm} (The Island, no mods, lets the off-PC client in)`);
+    const r = sshExec(ark("testmap", "up", tm, "--owner", "offpc-client", "--map", "TheIsland", "--mods", "", "--offpc-client", "--wait"));
+    if (r.status) process.exit(r.status ?? 1);
+  }
+  const extra = (opt("--extra") ?? "").split(/\s+/).filter(Boolean);
+  const run = sshExec([`${WINCLIENT}/winclient.sh`, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
+  if (ours && !args.includes("--keep")) sshExec(ark("testmap", "down", tm));
+
+  // The run's folder is the last one made; copy it home.
+  const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
+  const local = join(REPO, "target", "bench", `${stamp}-${name}`, "offpc");
+  mkdirSync(local, { recursive: true });
+  const tar = sshExec(`cd "$(ls -d ${WINCLIENT}/runs/*/ | tail -1)" && tar -c .`, { capture: true, binary: true });
+  if (tar.status === 0) {
+    spawnSync("tar", ["-x", "-C", local], { input: tar.stdout as Buffer });
+    console.log(`[client] results copied to ${relative(REPO, local)}`);
+  }
+  process.exit(run.status ?? 1);
+}
+
+/**
+ * `client-sync`: the one-time copy of what the VPS client needs from the owner's install
+ * that the server install lacks: the client exe and PDB, and the small Engine/ShooterGame
+ * config, plugin and shader-cache files (about 470 MB). Run again after a game update.
+ */
+function cmdClientSync() {
+  const game = process.env.ARK_DIR || "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK";
+  const bin = join("ShooterGame", "Binaries", "Win64");
+  const tree = [
+    "Engine/Content",
+    "Engine/Config",
+    "Engine/Plugins",
+    "Engine/GlobalShaderCache-PCD3D_SM4.bin",
+    "Engine/GlobalShaderCache-PCD3D_SM5.bin",
+    "ShooterGame/Config",
+    "ShooterGame/AssetRegistry.bin",
+    "ShooterGame/ShooterGame.uproject",
+  ];
+  const send = (dir: string, paths: string[], dest: string) => {
+    const t = spawn("tar", ["-c", "-C", dir, ...paths], { stdio: ["ignore", "pipe", "inherit"] });
+    const s = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, `mkdir -p ${dest} && tar -x -C ${dest}`], { stdio: ["pipe", "inherit", "inherit"] });
+    t.stdout.pipe(s.stdin);
+    return new Promise<number>((done) => s.on("exit", (c) => done(c ?? 1)));
+  };
+  (async () => {
+    if (await send(join(game, bin), ["ShooterGame.exe", "ShooterGame.pdb"], `${WINCLIENT}/upload`)) process.exit(1);
+    if (await send(game, tree, `${WINCLIENT}/upload/tree`)) process.exit(1);
+    syncWinclient();
+    const r = sshExec(`${WINCLIENT}/winclient.sh setup`);
+    process.exit(r.status ?? 1);
+  })();
 }
 
 function cmdArkForward(sub: string, args: string[]) {
@@ -576,6 +671,12 @@ if (import.meta.main) {
       break;
     case "stage":
       cmdStage(rest);
+      break;
+    case "client":
+      cmdClient(rest);
+      break;
+    case "client-sync":
+      cmdClientSync();
       break;
     case "promote":
     case "rollback":
