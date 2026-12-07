@@ -52,6 +52,25 @@ renderer, and delete the file to go back. Single-player and servers without Batt
 only: BattlEye may kick or ban for an extra DLL. Logs land next to the exe
 (`ark-render.log`, `ark-render-profile.txt`).
 
+## Fast VPS workflow & mod suite
+
+For server/panel/mod iteration without 130 s restarts or PowerShell/SSH quoting bugs ([docs/modding.md](docs/modding.md)):
+
+```
+bun tools/vps.ts build [livemods|arkfix|panel|modharness] --fast [--testmap <name>]
+bun tools/vps.ts exec <script.sh> [args...]        # run a saved script on the VPS, no quoting layers
+bun tools/vps.ts deploy                            # deploy committed HEAD only (never dirty files)
+bun tools/vps.ts testmap up <name> --owner <you> --wait
+bun tools/vps.ts wait <map|testmap> ready|stopped|players
+bun tools/vps.ts run <map|testmap> <command>       # real output (log delta + StaticExec/reflection)
+
+bun tools/mod/mod.ts new <dir> --id 123456789 --name "MyMod"
+bun tools/mod/mod.ts build <dir>                   # cooked data-only .uasset + .mod (~10 ms, no Dev Kit)
+bun tools/mod/mod.ts test <dir-or-id>              # live-mount on warm testmap + reflect/spawn/census (~1.6 s)
+bun tools/mod/mod.ts watch <dir>                   # rebuild + retest on every save
+bun tools/mod/mod.ts cook <dir>                    # script ARK Dev Kit cook for meshes/textures/graphs
+```
+
 ## Why ARK is slow
 
 Read from the shipped binaries (details and proof in [docs/findings.md](docs/findings.md)):
@@ -90,9 +109,12 @@ Read from the shipped binaries (details and proof in [docs/findings.md](docs/fin
 | `crates/arkpdb` | Reads the PDBs; generates the renderer interface; `pdbscan` tool. |
 | `crates/panel` | The server website (`ark-panel`) and its setup script. |
 | `crates/arkfix` | Linux dedicated server `LD_PRELOAD` performance patches (`libarkfix.so`). |
+| `crates/modharness` | Hot-reloading in-process test & reflection harness for warm VPS testmaps (`libmodharness.so`). |
 | `crates/arkrcon` | RCON client shared by the benchmark and the panel. |
 | `crates/difftest`, `crates/vkcheck` | Run translated shaders against D3D11 and the Vulkan driver. |
 | `tools/bench` | Benchmark runner and scripts. |
-| `docs/` | Findings, server plan, architecture, benchmark. |
+| `tools/vps.ts` | Zero-quoting VPS runner: `exec`, incremental `--fast` `build`, HEAD-only `deploy`, `testmap`/`wait`/`run`. |
+| `tools/mod` | Mod suite: `mod.ts` (`new`/`build`/`test`/`watch`/`cook`/`inspect`), cooked `.uasset`/`.mod` writer (`uasset.ts`), warm test runner (`test.ts`). |
+| `docs/` | Findings, server plan, architecture, benchmark, modding & fast VPS loop (`docs/modding.md`). |
 
 Agents working here: read [AGENTS.md](AGENTS.md) first.

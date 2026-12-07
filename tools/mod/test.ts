@@ -99,7 +99,7 @@ if (existsSync(targetArg) && statSync(targetArg).isDirectory()) {
   const dir = resolve(targetArg);
   const manifestPath = join(dir, "mod.json");
   if (existsSync(manifestPath)) {
-    manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as ModManifest;
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8").replace(/^\uFEFF/, "")) as ModManifest;
     modId = String(manifest.id);
     if (manifest.tests?.reload_packages) reloadPkgs.push(...manifest.tests.reload_packages);
     for (const ins of manifest.tests?.inspect ?? []) inspects.push({ cls: ins.class, props: ins.props ?? [] });
@@ -239,6 +239,9 @@ with open(req_tmp, "w") as f:
     f.write(req_body)
 os.replace(req_tmp, req_dst)
 
+ready_info = json.load(open(ready_file))
+srv_pid = int(ready_info.get("pid", 0))
+
 res_obj = None
 deadline = time.monotonic() + 30.0
 while time.monotonic() < deadline:
@@ -250,8 +253,17 @@ while time.monotonic() < deadline:
                 break
         except Exception:
             pass
+    if srv_pid > 0:
+        try:
+            os.kill(srv_pid, 0)
+        except ProcessLookupError:
+            os.close(ifd)
+            import subprocess
+            j = subprocess.run(["journalctl", "--user", "-u", entry["unit"], "-n", "12", "--no-pager", "-o", "cat"], capture_output=True, text=True).stdout.strip()
+            print(json.dumps({"error": f"testmap '{testmap}' (pid {srv_pid}) crashed while running test:\\n{j}"}))
+            sys.exit(1)
     rem = max(0.01, deadline - time.monotonic())
-    rlist, _, _ = select.select([ifd], [], [], min(rem, 1.0))
+    rlist, _, _ = select.select([ifd], [], [], min(rem, 0.25))
     if rlist:
         try: os.read(ifd, 4096)
         except OSError: pass

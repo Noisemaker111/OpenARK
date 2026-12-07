@@ -825,6 +825,7 @@ fn handle_modtest(st: &mut HarnessState, game_mode: usize) {
             req_id = rest.trim().to_string();
             continue;
         }
+        eprintln!("modharness: running {op} {rest}");
         let step_t0 = Instant::now();
         let outcome: Result<String, String> = match op {
             "mount" => {
@@ -835,9 +836,9 @@ fn handle_modtest(st: &mut HarnessState, game_mode: usize) {
                 mount_mods(&ids).map(|ms| format!("mounted [{}] in {ms:.1} ms", ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",")))
             }
             "unload" => {
-                st.reload_seq += 1;
                 let mut count = 0usize;
                 for pkg in rest.split_whitespace() {
+                    st.reload_seq += 1;
                     if unload_package_if_loaded(pkg, st.reload_seq) {
                         count += 1;
                     }
