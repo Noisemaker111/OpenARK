@@ -14,7 +14,7 @@
 use crate::bench_script::{self, Step};
 use crate::game::slot;
 use crate::sampler::{Counts, Sampler};
-use crate::ue::{FString, patch_engine_vtables, read_fstring, redact_secrets};
+use crate::ue::{FString, function_name, patch_engine_vtables, read_fstring, redact_secrets};
 use crate::Exe;
 use arkrcon as rcon;
 use core::ffi::c_void;
@@ -426,9 +426,17 @@ fn auto_join_url() -> Option<String> {
     }
 }
 
-pub fn requested() -> bool {
-    crate::has_switch("-arkbench") || auto_join_url().is_some()
+pub fn is_bench_mode() -> bool {
+    crate::has_switch("-arkbench") || crate::has_switch("-arkbenchwatch")
 }
+
+pub fn requested() -> bool {
+    is_bench_mode() || auto_join_url().is_some()
+}
+
+/// Optional query port override from live `ark-join-now.txt` IPC.
+static IPC_QPORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+static LAST_IPC_POLL_MS: AtomicU64 = AtomicU64::new(0);
 
 type GetSessionTokenFn = unsafe extern "system" fn(*mut c_void, *mut FString, *const c_void) -> *mut FString;
 type BytesToHexFn = unsafe extern "system" fn(*mut FString, *const u8, i32) -> *mut FString;
@@ -538,17 +546,12 @@ pub fn install() {
         crate::log("bench: not inside ShooterGame.exe or ShooterGameServer.exe");
         return;
     };
-    let auto_join = !crate::has_switch("-arkbench") && !crate::has_switch("-arkbenchwatch");
+    let auto_join = !is_bench_mode();
     let path = crate::exe_dir().join("ark-bench.txt");
-    // `-arkbenchwatch`: no script, only the watching (what the game shows, freezes and
-    // where they went, reported failures), for the server a `-Join` client plays on;
-    // the script next to the exe is the client's.
-    // `-arkjoin=<host:port> [-arkpw=<pw>]`: one-shot auto-join from the main menu,
-    // no sampler, no result file, never quits the game.
     let steps = if auto_join {
         match auto_join_url() {
             Some(url) => Ok(vec![Step::Join(url)]),
-            None => return,
+            None => Ok(Vec::new()),
         }
     } else if crate::has_switch("-arkbenchwatch") {
         Ok(Vec::new())
@@ -576,13 +579,11 @@ pub fn install() {
         crate::log("bench: symbols missing");
         return;
     };
-    // The engine object is a UShooterEngine or a plain UGameEngine, and both inherit
-    // this Tick.
     if patch_engine_vtables(&at, tick, engine_tick as Tick as usize) == 0 {
         crate::log("bench: no engine vtable holds UGameEngine::Tick");
         return;
     }
-    if auto_join {
+    if exe == Exe::Client {
         if let (Some(vt), Some(orig_tok), Some(b2h)) = (
             at("??_7FOnlineSessionSteam@@6B@"),
             at("?GetSessionConnectionToken@FOnlineSessionSteam@@UEAA?AVFString@@AEBVFUniqueNetId@@@Z"),
@@ -638,37 +639,119 @@ pub fn install() {
             })
             .ok();
     }
-    if auto_join {
+    if auto_join && !steps.is_empty() {
         crate::log("autojoin: armed (-arkjoin), engine tick hooked");
+    } else if auto_join {
+        crate::log("diag: client engine tick hooked (live profiler, F1 console, arkjoin:// IPC ready)");
+        AUTOJOIN_DONE.store(true, Relaxed);
     } else {
         crate::log(&format!("bench: {:?}, {} steps from {}, engine tick hooked", exe, steps.len(), path.display()));
     }
-    *RUN.lock().unwrap() = Some(Run {
-        auto_join,
-        steps,
-        next: 0,
-        since: Instant::now(),
-        recording: None,
-        waiting_logged: false,
-        pending: None,
-        sampler: None,
-        spawn_pressed: None,
-        player_created: false,
-        load: None,
-        tick_at: None,
-        baseline: None,
-        join_sent: None,
-        join_retry_after: None,
-        join_failures: 0,
-        reached: [None; 3],
-        shown: None,
-        progress: (Instant::now(), 0),
-        ticks: 0,
-    });
+    if !steps.is_empty() || is_bench_mode() {
+        *RUN.lock().unwrap() = Some(Run {
+            auto_join,
+            steps,
+            next: 0,
+            since: Instant::now(),
+            recording: None,
+            waiting_logged: false,
+            pending: None,
+            sampler: None,
+            spawn_pressed: None,
+            player_created: false,
+            load: None,
+            tick_at: None,
+            baseline: None,
+            join_sent: None,
+            join_retry_after: None,
+            join_failures: 0,
+            reached: [None; 3],
+            shown: None,
+            progress: (Instant::now(), 0),
+            ticks: 0,
+        });
+    }
+}
+
+/// Checks `Win64\ark-join-now.txt` (written by `arkjoin://` when ARK is already open)
+/// and immediately triggers a direct Steam-ticket join/map-switch on the game thread.
+fn poll_ipc_join(e: &Engine) {
+    if e.exe != Exe::Client || is_bench_mode() {
+        return;
+    }
+    let now = crate::diag::elapsed_ms();
+    let prev = LAST_IPC_POLL_MS.load(Relaxed);
+    if now.saturating_sub(prev) < 250 || LAST_IPC_POLL_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_err() {
+        return;
+    }
+    let ipc = crate::exe_dir().join("ark-join-now.txt");
+    let Ok(raw) = std::fs::read_to_string(&ipc) else {
+        return;
+    };
+    let _ = std::fs::remove_file(&ipc);
+    let line = raw.trim();
+    if line.is_empty() {
+        return;
+    }
+    let mut parts = line.splitn(3, '|');
+    let addr = parts.next().unwrap_or("").trim();
+    let qport = parts.next().and_then(|s| s.trim().parse::<u16>().ok()).unwrap_or(27015);
+    let pw = parts.next().unwrap_or("").trim();
+    if addr.is_empty() {
+        return;
+    }
+    IPC_QPORT.store(qport, Relaxed);
+    let Some(pc) = any_controller(e) else {
+        // Not at menu yet; queue as normal auto-join step.
+        let url = if pw.is_empty() { addr.to_string() } else { format!("{addr}?Password={pw}") };
+        if let Ok(mut g) = RUN.lock() {
+            *g = Some(Run {
+                auto_join: true,
+                steps: vec![Step::Join(url)],
+                next: 0,
+                since: Instant::now(),
+                recording: None,
+                waiting_logged: false,
+                pending: None,
+                sampler: None,
+                spawn_pressed: None,
+                player_created: false,
+                load: None,
+                tick_at: None,
+                baseline: None,
+                join_sent: None,
+                join_retry_after: None,
+                join_failures: 0,
+                reached: [None; 3],
+                shown: None,
+                progress: (Instant::now(), 0),
+                ticks: 0,
+            });
+            AUTOJOIN_DONE.store(false, Relaxed);
+        }
+        return;
+    };
+    let resolved = resolve_host_port(addr);
+    if let Ok(sa) = resolved.parse::<std::net::SocketAddrV4>() {
+        if let Some(oid) = query_server_owning_id(*sa.ip(), qport) {
+            let ip_u32 = u32::from_be_bytes(sa.ip().octets());
+            *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, ip_u32, sa.port()));
+            crate::log(&format!("arkjoin: A2S_INFO {}:{} -> OWNINGID={oid}", sa.ip(), qport));
+        }
+    }
+    if !pw.is_empty() {
+        let ok = set_local_player_password(e, pc, pw);
+        crate::log(&format!("arkjoin: set PasswordToEnter ({} chars, ok={ok})", pw.len()));
+    }
+    crate::log(&format!("arkjoin: switching to {resolved} (qport {qport})"));
+    crate::diag::event("arkjoin_ipc", &format!("open {resolved}"), &format!("\"qport\":{qport}"));
+    let _ = console(e, pc, &format!("open {resolved}"));
 }
 
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     let e = ENGINE.get().expect("hooked only after ENGINE is set");
+    crate::diag::on_game_tick(this);
+    poll_ipc_join(e);
     if !AUTOJOIN_DONE.load(Relaxed) {
         if let Ok(mut run) = RUN.try_lock() {
             let mut finish_autojoin = false;
@@ -681,7 +764,7 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
             if finish_autojoin {
                 *run = None;
                 AUTOJOIN_DONE.store(true, Relaxed);
-                crate::log("autojoin: finished; releasing tick hook");
+                crate::log("autojoin: finished");
             }
         }
     }
@@ -720,20 +803,6 @@ fn start_sampler() -> Option<(Sampler, Vec<&'static str>)> {
     let sampler = Sampler::start(&ids, base as u64, base as u64 + size, 1)?;
     crate::log(&format!("bench: sampling {}", names.join(" and ")));
     Some((sampler, names))
-}
-
-/// Function name for an RVA in the exe, from the PDB's public symbols.
-fn function_name(rva: u32) -> String {
-    static BY_RVA: OnceLock<Vec<(u32, &'static str)>> = OnceLock::new();
-    let table = BY_RVA.get_or_init(|| {
-        let mut v: Vec<(u32, &'static str)> = crate::symbols().map(|s| s.iter().map(|(n, r)| (r, n)).collect()).unwrap_or_default();
-        v.sort_unstable();
-        v
-    });
-    let i = table.partition_point(|(r, _)| *r <= rva);
-    let Some((start, name)) = i.checked_sub(1).map(|i| table[i]) else { return format!("{rva:#x}") };
-    let pretty = msvc_demangler::demangle(name, msvc_demangler::DemangleFlags::NAME_ONLY).unwrap_or_else(|_| name.to_string());
-    if start == rva { pretty } else { format!("{pretty}+{:#x}", rva - start) }
 }
 
 fn hot_functions(names: &[&str], counts: &[Counts]) -> String {
@@ -1315,7 +1384,12 @@ fn step(e: &Engine, r: &mut Run) {
                             let resolved = resolve_host_port(&clean_addr);
                             if let Some(hp) = resolved.split('?').next() {
                                 if let Ok(sa) = hp.parse::<std::net::SocketAddrV4>() {
-                                    let qport = switch_value("-arkqport=").and_then(|s| s.parse::<u16>().ok()).unwrap_or(27015);
+                                    let ipc_q = IPC_QPORT.load(Relaxed);
+                                    let qport = if ipc_q != 0 {
+                                        ipc_q
+                                    } else {
+                                        switch_value("-arkqport=").and_then(|s| s.parse::<u16>().ok()).unwrap_or(27015)
+                                    };
                                     if let Some(oid) = query_server_owning_id(*sa.ip(), qport) {
                                         let ip_u32 = u32::from_be_bytes(sa.ip().octets());
                                         *STEAM_JOIN_TARGET.lock().unwrap() = Some((oid, ip_u32, sa.port()));

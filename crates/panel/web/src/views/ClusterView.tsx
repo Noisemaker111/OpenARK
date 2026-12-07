@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { ClientInfo, LogsResp, MapStatus, SettingsResp, StatusResp } from "../lib/types";
 import { durSec, formatGb, post } from "../lib/api";
-import { steamLink as buildSteamLink } from "../lib/format";
+import { arkJoinLink, steamLink as buildSteamLink } from "../lib/format";
 import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
 import { Button, Card, CardHeader, Input, LinkButton } from "../components/ui";
@@ -79,6 +79,7 @@ export function ClusterView({
 
   const primaryMap = online.find((m) => m.map === "TheIsland") || online[0] || status.maps[0];
   const pw = status.join.password || "";
+  const fastJoin = (m: MapStatus) => arkJoinLink(m, pw);
   const steamLink = (m: MapStatus) => buildSteamLink(m, pw);
 
   const copyText = (key: string, val: string, label: string) => {
@@ -180,10 +181,15 @@ export function ClusterView({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {primaryMap && primaryMap.state === "online" && (
-              <LinkButton variant="primary" href={steamLink(primaryMap)}>
-                <Play className="h-3.5 w-3.5 fill-current" />
-                Join {primaryMap.title}
-              </LinkButton>
+              <>
+                <LinkButton variant="primary" href={fastJoin(primaryMap)} title="Launches patched ARK (No BattlEye) or switches maps if already running">
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  Join {primaryMap.title}
+                </LinkButton>
+                <LinkButton href={steamLink(primaryMap)} title="Stock Steam connect link (unpatched clients)">
+                  Steam
+                </LinkButton>
+              </>
             )}
             {clientInfo?.available && (
               <Button aria-expanded={showPack} onClick={() => setShowPack((v) => !v)}>
@@ -334,7 +340,7 @@ export function ClusterView({
 
                   <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                     {m.state === "online" && (
-                      <LinkButton size="sm" href={steamLink(m)} className="hidden sm:inline-flex">
+                      <LinkButton size="sm" href={fastJoin(m)} title="1-click patched join / live map switch" className="hidden sm:inline-flex">
                         Join
                       </LinkButton>
                     )}

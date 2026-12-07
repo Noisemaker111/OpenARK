@@ -471,6 +471,11 @@ async fn collect_maps_status(c: &Config) -> Vec<Value> {
                 }
             };
             let (port, query, _) = config::ports(&c2.game, m.index);
+            // Steam's `steam://connect/` handler often fails on DNS hostnames; resolve IPv4 when available.
+            let steam_host = std::net::ToSocketAddrs::to_socket_addrs(&(c2.public_host.as_str(), query))
+                .ok()
+                .and_then(|mut it| it.find_map(|a| match a { std::net::SocketAddr::V4(v4) => Some(v4.ip().to_string()), _ => None }))
+                .unwrap_or_else(|| c2.public_host.clone());
             (
                 pos,
                 json!({
@@ -483,7 +488,7 @@ async fn collect_maps_status(c: &Config) -> Vec<Value> {
                     "address": format!("{}:{query}", c2.public_host),
                     "query_address": format!("{}:{query}", c2.public_host),
                     "game_address": format!("{}:{port}", c2.public_host),
-                    "steam": format!("steam://connect/{}:{query}", c2.public_host),
+                    "steam": format!("steam://connect/{steam_host}:{query}"),
                 }),
             )
         });

@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import type { ClientInfo, MapStatus, StatusResp } from "../lib/types";
-import { gameAddr, queryAddr, steamLink as buildSteamLink } from "../lib/format";
+import { arkJoinLink, gameAddr, queryAddr, steamLink as buildSteamLink } from "../lib/format";
 import { notify } from "../lib/notify";
 import { Button, Card, CardHeader, LinkButton } from "../components/ui";
 import { MapThumb } from "../components/ArkIcon";
@@ -31,6 +31,7 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
   const online = status.maps.filter((m) => m.state === "online");
   const primary = online.find((m) => m.map === "TheIsland") || online[0] || status.maps[0];
   const pw = status.join.password || "";
+  const fastJoin = (m: MapStatus) => arkJoinLink(m, pw);
   const steamLink = (m: MapStatus) => buildSteamLink(m, pw);
 
   const copy = (key: string, value: string, label: string) => {
@@ -50,10 +51,15 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
           description="Stock Steam ARK joins with no mods or files required. Pick any online map below."
           actions={
             primary && primary.state === "online" ? (
-              <LinkButton href={steamLink(primary)} variant="primary">
-                <Play className="h-3.5 w-3.5 fill-current" />
-                Join {primary.title} in Steam
-              </LinkButton>
+              <div className="flex items-center gap-2">
+                <LinkButton href={fastJoin(primary)} variant="primary">
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  Join {primary.title} (Fast)
+                </LinkButton>
+                <LinkButton href={steamLink(primary)}>
+                  Join via Steam
+                </LinkButton>
+              </div>
             ) : undefined
           }
         />

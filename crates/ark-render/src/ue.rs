@@ -1,9 +1,33 @@
 //! Shared UE4 FFI types, vtable/code patching primitives, and secret redaction.
 
 use std::ffi::c_void;
+use std::sync::OnceLock;
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualProtect};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+/// Demangled public symbol name for an RVA in the current exe's PDB.
+pub fn function_name(rva: u32) -> String {
+    static BY_RVA: OnceLock<Vec<(u32, &'static str)>> = OnceLock::new();
+    let table = BY_RVA.get_or_init(|| {
+        let mut v: Vec<(u32, &'static str)> = crate::symbols()
+            .map(|s| s.iter().map(|(n, r)| (r, n)).collect())
+            .unwrap_or_default();
+        v.sort_unstable();
+        v
+    });
+    let i = table.partition_point(|(r, _)| *r <= rva);
+    let Some((start, name)) = i.checked_sub(1).map(|i| table[i]) else {
+        return format!("{rva:#x}");
+    };
+    let pretty = msvc_demangler::demangle(name, msvc_demangler::DemangleFlags::NAME_ONLY)
+        .unwrap_or_else(|_| name.to_string());
+    if start == rva {
+        pretty
+    } else {
+        format!("{pretty}+{:#x}", rva - start)
+    }
+}
 
 #[repr(C)]
 pub struct FString {
