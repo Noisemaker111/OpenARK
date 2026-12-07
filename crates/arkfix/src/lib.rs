@@ -2597,8 +2597,15 @@ struct Fix {
     original: &'static AtomicUsize,
 }
 
-fn fixes() -> [Fix; 24] {
+fn fixes() -> [Fix; 25] {
     [
+        Fix {
+            name: "AShooterGameMode::PreLogin closes a rejoining account's dead connection instead of refusing it",
+            addr: 0xe6b350,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            replacement: pre_login as *const () as usize,
+            original: &PRE_LOGIN_ORIG,
+        },
         Fix {
             name: "NumberOfCores reads the CPU topology once instead of every tick",
             addr: 0x1b7c5a0,
@@ -3211,6 +3218,100 @@ fn livemods_path() -> Option<std::path::PathBuf> {
     }
     let me = std::path::PathBuf::from(unsafe { std::ffi::CStr::from_ptr(info.dli_fname) }.to_str().ok()?);
     Some(me.with_file_name("liblivemods.so"))
+}
+
+// ---------------------------------------------------------------------------
+// Rejoin after a crash (AShooterGameMode::PreLogin @ 0xe6b350)
+// PreLogin and ExtraPreLoginChecksBeforeWelcomePlayer refuse a login whose Steam id
+// already has a connection ("There is already a player with this account connected!").
+// A client that dies while joining or loading the map (measured: killed 20 s after the
+// join) leaves its half-open connection until ConnectionTimeout (300 s in ARK's config),
+// so the player is locked out for five minutes. Steam lets an account run the game in one
+// place only, so when it logs in
+// again its old connection is dead: run the engine's own UNetConnection::CleanUp on it
+// (what the net driver does when a connection times out: Battleye disconnect, channels
+// closed, PlayerController destroyed, GameMode::Logout, body left asleep), then let the
+// game's checks run on the new login, which now pass.
+// ---------------------------------------------------------------------------
+static PRE_LOGIN_ORIG: AtomicUsize = AtomicUsize::new(0);
+/// `UNetConnection::CleanUp`'s slot in the Linux vtable (Windows slot 87; two
+/// destructor slots come before it on Linux), and the two functions that may sit there:
+/// `UNetConnection::CleanUp` and `USteamNetConnection::CleanUp` (`pdbscan server linux`).
+const CLEANUP_SLOT: usize = 89;
+const CLEANUP_FNS: [usize; 2] = [0x272e5a0, 0x3524cf0];
+
+/// `AShooterGameMode::PreLogin(Options, Address, UniqueId, ?, ErrorMessage, Connection)`.
+extern "C" fn pre_login(gm: usize, options: usize, address: usize, unique_id: usize, arg4: usize, error: usize, conn: usize) {
+    unsafe { drop_earlier_connections(unique_id, conn) };
+    let original: extern "C" fn(usize, usize, usize, usize, usize, usize, usize) =
+        unsafe { std::mem::transmute(PRE_LOGIN_ORIG.load(Ordering::Relaxed)) };
+    original(gm, options, address, unique_id, arg4, error, conn);
+}
+
+/// Cleans up every other connection of the net driver whose player id equals
+/// `unique_id`, a `TSharedPtr<FUniqueNetId>` inside the logging-in `conn` (the engine
+/// passes `&Connection->PlayerId`, which also gives the Linux offset of that field).
+unsafe fn drop_earlier_connections(unique_id: usize, conn: usize) {
+    if conn == 0 || unique_id <= conn || unique_id - conn > 0x1000 {
+        return;
+    }
+    let id_at = unique_id - conn;
+    let id = unsafe { *(unique_id as *const usize) };
+    if id == 0 {
+        return;
+    }
+    let Some(driver) = uprop_offset(conn, b"Driver").map(|o| unsafe { *((conn + o) as *const usize) }).filter(|&d| d != 0) else {
+        eprintln!("arkfix: rejoin: no UNetConnection::Driver property");
+        return;
+    };
+    let Some(list) = uprop_offset(driver, b"ClientConnections") else {
+        eprintln!("arkfix: rejoin: no UNetDriver::ClientConnections property");
+        return;
+    };
+    let data = unsafe { *((driver + list) as *const *const usize) };
+    let num = unsafe { *((driver + list + 8) as *const i32) }.max(0) as usize;
+    // IOnlinePlatformData::Compare, the first virtual (what operator== calls).
+    let compare: extern "C" fn(usize, usize) -> u8 = unsafe { std::mem::transmute(**(id as *const *const usize)) };
+    // CleanUp removes the connection from ClientConnections, so pick them out first.
+    let earlier: Vec<usize> = (0..num)
+        .map(|i| unsafe { *data.add(i) })
+        .filter(|&c| c != 0 && c != conn)
+        .filter(|&c| {
+            let other = unsafe { *((c + id_at) as *const usize) };
+            other != 0 && compare(id, other) != 0
+        })
+        .collect();
+    let own = (0..num).map(|i| unsafe { *data.add(i) }).filter(|&c| {
+        let other = if c == 0 { 0 } else { unsafe { *((c + id_at) as *const usize) } };
+        other != 0 && compare(id, other) != 0
+    });
+    eprintln!("arkfix: rejoin: login on {conn:#x}; {num} connections, {} with this account ({} earlier)", own.count(), earlier.len());
+    for c in earlier {
+        let cleanup = unsafe { *(*(c as *const *const usize)).add(CLEANUP_SLOT) };
+        if !CLEANUP_FNS.contains(&cleanup) {
+            eprintln!("arkfix: rejoin: left connection {c:#x} alone, unexpected CleanUp {cleanup:#x} (another server build)");
+            continue;
+        }
+        eprintln!("arkfix: rejoin: account logged in again; closing its earlier connection {c:#x}");
+        let cleanup: extern "C" fn(usize) = unsafe { std::mem::transmute(cleanup) };
+        cleanup(c);
+    }
+}
+
+/// Offset of a reflected property (inherited ones included) on a UObject, by name.
+fn uprop_offset(obj: usize, name: &[u8]) -> Option<usize> {
+    let cls = unsafe { *((obj + 0x10) as *const usize) };
+    if cls == 0 {
+        return None;
+    }
+    let mut prop = unsafe { *((cls + 0x60) as *const usize) }; // UStruct::PropertyLink
+    while prop != 0 {
+        if fname_eq_ascii(unsafe { *((prop + 0x18) as *const i32) }, name) {
+            return usize::try_from(unsafe { *((prop + 0x4c) as *const i32) }).ok();
+        }
+        prop = unsafe { *((prop + 0x50) as *const usize) }; // UProperty::PropertyLinkNext
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------

@@ -18,7 +18,10 @@
  *                    lock, ark-bench.lock, while a run uses ARK; only one run at a time)
  *            --crash-rejoin: with --connect, kill the game the moment it is in a body (a crash: the server
  *                    is never told), then run the script again at once under the same lock;
- *                    summary.json's crash_to_body is how long the player was locked out of a body
+ *                    summary.json's crash_to_body is how long the player was locked out of a body;
+ *                    --crash-at <milestone>[+s] crashes there instead (join_sent+20: mid map load);
+ *                    --rejoin-after <s> starts the rejoin that long after the crash (a player
+ *                    restarting the game takes a minute or two)
  *            --udp-probe: once a second, a fresh UDP socket to 8.8.8.8 DNS and to the --connect/VPS
  *                         server's query port, plus one kept socket; lost replies go in summary.json
  *                         (the server list's query flood used to break new UDP routes on this PC)
@@ -45,7 +48,7 @@ const opt = (n: string, d = "") => {
   const i = args.indexOf(`--${n}`);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
-const VALUED = ["--renderer", "--connect", "--query-port", "--map", "--extra", "--quiet-after", "--dll"];
+const VALUED = ["--rejoin-after", "--crash-at", "--renderer", "--connect", "--query-port", "--map", "--extra", "--quiet-after", "--dll"];
 const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--udp-probe", "--crash-rejoin", "--wait", "--no-build", "--force", "--cleanup"];
 if (flag("help") || args.includes("-h")) {
   // The usage is this file's own header comment.
@@ -377,14 +380,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
       if (/shows MainMenu/.test(e.msg)) milestones.menu ??= t;
       if (/^joining /.test(e.msg)) milestones.join_sent ??= t;
       if (/shows .*(joined|host)/.test(e.msg) && !/loading/.test(e.msg)) milestones.in_game ??= t;
-      if (/shows .*, in a body/.test(e.msg) && milestones.in_body === undefined) {
-        milestones.in_body = t;
-        if (crashInBody) {
-          spawnSync("taskkill", ["/F", "/T", "/PID", String(p.pid)]);
-          crashedAt = Date.now();
-          say("killed the game in a body (a crash: it never told the server)", "\x1b[33m");
-        }
-      }
+      if (/shows .*, in a body/.test(e.msg)) milestones.in_body ??= t;
     } else if (e.kind.startsWith("modsync")) {
       say(`mods: ${e.msg}`, e.kind === "modsync_failed" || e.kind === "modsync_stalled" ? "\x1b[33m" : "");
       if (e.kind === "modsync_start") milestones.mods_check ??= t;
@@ -408,6 +404,12 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
       if (e.kind === "browser_found") milestones.server_found ??= t;
     } else if (e.kind === "alive" && Date.now() - lastPrinted >= 30000) {
       say(`still running: ${e.msg}`, "\x1b[2m");
+    }
+    const at = milestones[crashAt];
+    if (crashInBody && !crashedAt && at !== undefined && t >= at + crashDelay) {
+      spawnSync("taskkill", ["/F", "/T", "/PID", String(p.pid)]);
+      crashedAt = Date.now();
+      say(`killed the game ${crashDelay} s after ${crashAt} (a crash: it never told the server)`, "\x1b[33m");
     }
   });
 
@@ -455,7 +457,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
   }
   const udp = probe ? await probe.stop() : undefined;
   if (udp) console.log(`[${r}] udp probe: ${udp.sent} sent, lost ${JSON.stringify(udp.lost)}`);
-  if (crashInBody && milestones.in_body === undefined) failed.push("never got into a body to crash");
+  if (crashInBody && !crashedAt) failed.push(`never reached ${crashAt} to crash`);
   const crash_to_body = !crashInBody && crashedAt && milestones.in_body !== undefined ? (started + milestones.in_body * 1000 - crashedAt) / 1000 : undefined;
   if (crash_to_body !== undefined) say(`in a body ${crash_to_body.toFixed(1)} s after the crash`);
   writeFileSync(join(dir, "summary.json"), JSON.stringify({ renderer: r, exit, failed, milestones, crash_to_body, udp_probe: udp }, null, 2));
@@ -490,6 +492,7 @@ async function waitServer(host: ChildProcess, dir: string) {
 
 // ---- run --------------------------------------------------------------------------
 let crashedAt = 0;
+const [crashAt, crashDelay] = ((s) => [s.split("+")[0], Number(s.split("+")[1] || 0)] as const)(opt("crash-at", "in_body"));
 const crashRejoin = flag("crash-rejoin");
 if (crashRejoin && !connect) die("--crash-rejoin needs --connect");
 const runs = asServer ? ["server"] : renderer === "both" ? ["d3d11", "vulkan"] : [renderer];
@@ -497,6 +500,11 @@ const allFailed: string[] = [];
 try {
   for (const r of runs) {
     for (const [label, crash] of crashRejoin ? ([[`${r}-crash`, true], [`${r}-rejoin`, false]] as const) : ([[r, false]] as const)) {
+      const gap = Number(opt("rejoin-after", "0")) * 1000 - (Date.now() - crashedAt);
+      if (!crash && gap > 0) {
+        console.log(`[${label}] rejoining ${(gap / 1000).toFixed(0)} s from now, ${opt("rejoin-after")} s after the crash`);
+        await new Promise((ok) => setTimeout(ok, gap));
+      }
       const o = await runOne(r, label, crash);
       allFailed.push(...o.failed.map((x) => `${label}: ${x}`));
       const ms = Object.entries(o.milestones).map(([k, v]) => `${k} ${v.toFixed(1)}s`).join(", ");
