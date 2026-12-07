@@ -9,6 +9,8 @@ export interface Compare {
   ours: number;
   /** Lower is better for times, memory and CPU; higher for frames per second. */
   higherBetter?: boolean;
+  /** What the gain is called, e.g. "shorter" for a hitch; "faster" or "less" otherwise. */
+  word?: string;
   how: string;
 }
 
@@ -16,8 +18,8 @@ export const SERVER_COMPARE: Compare[] = [
   { what: "The Island, work per tick", unit: "ms", stock: 5.44, ours: 1.05, how: "30 players' worth of load, 120 ticks/s, same map alternating stock and ours (fixes-ab.sh)" },
   { what: "Ragnarok, work per tick", unit: "ms", stock: 6.32, ours: 1.6, how: "30 players' worth of load, 120 ticks/s" },
   { what: "Genesis Part 2, work per tick", unit: "ms", stock: 6.43, ours: 2.45, how: "30 players' worth of load, 120 ticks/s" },
-  { what: "The Island, worst tick (1 in 100)", unit: "ms", stock: 171, ours: 13.6, how: "The hitch players feel as rubber-banding" },
-  { what: "Ragnarok, worst tick (1 in 100)", unit: "ms", stock: 178, ours: 10.3, how: "The hitch players feel as rubber-banding" },
+  { what: "The Island, worst tick (1 in 100)", unit: "ms", stock: 171, ours: 13.6, word: "shorter", how: "The hitch players feel as rubber-banding" },
+  { what: "Ragnarok, worst tick (1 in 100)", unit: "ms", stock: 178, ours: 10.3, word: "shorter", how: "The hitch players feel as rubber-banding" },
   { what: "All 6 maps running, memory", unit: "GB", stock: 45.1, ours: 21.5, how: "Every map loaded at once on the 47 GB VPS" },
   { what: "One empty map, CPU", unit: "% of a core", stock: 72, ours: 5, how: "Nobody connected; the map sleeps at 3 ticks/s until someone joins" },
 ];
@@ -38,7 +40,7 @@ export const CLIENT_COMPARE: Compare[] = [
 ];
 
 export const CLIENT_CHANGES: Array<[string, string]> = [
-  ["Bases draw as chunks", "Every wall and foundation used to be its own draw. Nearby pieces are merged into chunks: a 3,000-piece base went from 2,903 draws to 16."],
+  ["Bases draw as chunks", "Every wall and foundation used to be its own draw. Nearby pieces are merged into chunks: 2,903 base pieces became 16 chunks, the frame's draws fell by a third and its visibility checks by more than half."],
   ["Faster frame bookkeeping", "Its own memory allocator, a ticking list that isn't rebuilt each frame, and UI widgets that only update when something changed."],
   ["Faster visibility checks", "Working out what's on screen runs on several cores at once and fixes a hash bug that made foliage checks slow down quadratically."],
   ["Gets you in", "Join from the website in one click, the server's mods download before connecting, and F1 opens the console."],
