@@ -1028,15 +1028,27 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
             let c_bg = c.clone();
             let by = s.name.clone();
             let ids = live_mod_ids.clone();
+            let maps_done = live_mod_maps.clone();
+            let finish = move |c_done: Config, maps: Vec<String>| async move {
+                let r = modinstall::ensure_installed(&c_done, &ids).await;
+                if r.is_ok() {
+                    // Signal install completion by atomically refreshing live-mods.txt
+                    // so every running map mounts on the install-finished event.
+                    for m in &maps {
+                        let _ = modinstall::write_live_mods(&c_done, m, &c_done.effective_mods(m));
+                    }
+                }
+                r
+            };
             if let Ok(job_id) = server::begin_job("live mod install", &by, None) {
                 tokio::spawn(server::JOB_ID.scope(job_id, async move {
-                    let r = modinstall::ensure_installed(&c_bg, &ids).await;
+                    let r = finish(c_bg, maps_done).await;
                     server::end_job(job_id, &r);
                 }));
             } else {
                 // Another job holds the cluster lock; download anyway so live-mods.txt completes.
                 tokio::spawn(async move {
-                    let _ = modinstall::ensure_installed(&c_bg, &ids).await;
+                    let _ = finish(c_bg, maps_done).await;
                 });
             }
         }
