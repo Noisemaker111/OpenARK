@@ -217,8 +217,10 @@ fn query(addr: &str, qport: u16) -> Lookup {
     };
     let q = SocketAddrV4::new(*game.ip(), qport);
     let (info, mods) = ask(q);
+    // No A2S_INFO, no Steam ID to sign a login ticket for: the join would only be refused.
+    let Some(info) = info else { return Lookup::Unreachable };
     let resolved = if game.port() == 0 {
-        let Some(port) = info.as_ref().and_then(|i| i.game_port) else {
+        let Some(port) = info.game_port else {
             crate::log(&format!("modsync: {q} A2S_INFO gave no game port"));
             return Lookup::Unreachable;
         };
@@ -231,15 +233,11 @@ fn query(addr: &str, qport: u16) -> Lookup {
         resolved
     };
     // Rules lost but the server answered: its mods from the last answer, if any.
-    let Some(mods) = mods.or_else(|| last_good(addr, qport).map(|s| s.mods)) else {
-        if let Some(info) = info {
-            crate::log(&format!("modsync: {q} sent no rules (A2S_INFO ok); joining without a mod check"));
-            return Lookup::Ready(Server { resolved, game, mods: vec![], owning_id: info.owning_id });
-        }
+    let mods = mods.or_else(|| last_good(addr, qport).map(|s| s.mods)).unwrap_or_else(|| {
         crate::log(&format!("modsync: {q} sent no rules; joining without a mod check"));
-        return Lookup::Unreachable;
-    };
-    let owning_id = info.and_then(|i| i.owning_id);
+        vec![]
+    });
+    let owning_id = info.owning_id;
     Lookup::Ready(Server { resolved, game, mods, owning_id })
 }
 

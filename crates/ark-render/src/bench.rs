@@ -1316,6 +1316,7 @@ fn poll_ipc_join(e: &Engine) {
         // Still booting or loading a map; keep PENDING_JOIN until a controller is ready.
         return;
     };
+    crate::browserfix::stop_search_for_join();
     let found = match crate::modsync::lookup(addr, qport) {
         // A server that answered before joins on that answer at once; the ticket reads the
         // fresh Steam ID when the engine asks for it.
@@ -1334,7 +1335,9 @@ fn poll_ipc_join(e: &Engine) {
                 IPC_JOIN_PENDING.store(false, Release);
                 return;
             }
-            addr.to_string()
+            // No Steam ID means no login ticket, and the server refuses that join outright;
+            // the next tick asks again.
+            return;
         }
         crate::modsync::Lookup::Ready(s) => {
             if !crate::modsync::ready(&s) {
@@ -1355,7 +1358,6 @@ fn poll_ipc_join(e: &Engine) {
     }
     crate::log(&format!("arkjoin: switching to {resolved} (qport {qport})"));
     crate::diag::event("arkjoin_ipc", &format!("open {resolved}"), &format!("\"qport\":{qport}"));
-    crate::browserfix::stop_search_for_join();
     let _ = console(e, pc, &format!("open {resolved}"));
 }
 
@@ -2384,6 +2386,7 @@ fn step(e: &Engine, r: &mut Run) {
                             0 => switch_value("-arkqport=").and_then(|s| s.parse::<u16>().ok()).unwrap_or(27015),
                             q => q,
                         };
+                        crate::browserfix::stop_search_for_join();
                         // The server's mods first: an `open` without them only fails.
                         let (resolved, mods_ready, owner) = match crate::modsync::lookup(&clean_addr, qport) {
                             crate::modsync::Lookup::Pending => (clean_addr.clone(), false, None),
@@ -2397,7 +2400,9 @@ fn step(e: &Engine, r: &mut Run) {
                                     }
                                     return;
                                 }
-                                (clean_addr.clone(), true, None)
+                                // No Steam ID, no login ticket: the server refuses the join
+                                // ("Invalid authentication token"). Ask again next tick.
+                                (clean_addr.clone(), false, None)
                             }
                             crate::modsync::Lookup::Ready(s) => {
                                 let ok = crate::modsync::ready(&s);
@@ -2417,7 +2422,6 @@ fn step(e: &Engine, r: &mut Run) {
                             let shown = resolved.split('?').next().unwrap_or("");
                             say(&format!("joining {shown} (net mode {mode:?})"));
                             crate::diag::event("join", &format!("open {shown}"), "");
-                            crate::browserfix::stop_search_for_join();
                             let out = console(e, menu, &format!("open {resolved}"));
                             say(&format!("open -> {}", if out.is_empty() { "(no output)" } else { &out }));
                             r.join_sent = Some(Instant::now());

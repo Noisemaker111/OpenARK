@@ -445,8 +445,11 @@ static GAME_TID: AtomicU32 = AtomicU32::new(0);
 static PENDING_UI: AtomicUsize = AtomicUsize::new(0);
 /// The server list on screen (between its AddToViewport and RemoveFromViewport).
 static LIVE_UI: AtomicUsize = AtomicUsize::new(0);
+/// A search started since the last join stopped one.
+static SEARCHING: AtomicBool = AtomicBool::new(false);
 
-/// Stops the server list's search before a join's `open`. Its thousands of server pings
+/// Stops the server list's search as soon as a join starts, before it asks the server
+/// anything. Its thousands of server pings
 /// fill the router's table of open UDP routes, and a new route (the join's own connection,
 /// its Steam query) then gets no replies: a fresh socket to 8.8.8.8 lost replies like one
 /// to our server while the list streamed (2026-12-07, 13 of ~130 each), and a website
@@ -454,7 +457,7 @@ static LIVE_UI: AtomicUsize = AtomicUsize::new(0);
 pub(crate) fn stop_search_for_join() {
     let ui = LIVE_UI.load(Ordering::Acquire) as *mut c_void;
     let Some(h) = HELPERS.get() else { return };
-    if ui.is_null() || !on_game_thread() {
+    if ui.is_null() || !on_game_thread() || !SEARCHING.swap(false, Ordering::AcqRel) {
         return;
     }
     let cancel: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(h.ui_cancel_find) };
@@ -2875,6 +2878,7 @@ unsafe extern "system" fn hook_ui_find_sessions(ui: *mut c_void) {
     if orig != 0 {
         let f: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(orig) };
         unsafe { f(ui) };
+        SEARCHING.store(true, Ordering::Release);
     }
     log_step("find_sessions", t0.elapsed().as_micros() as u64, "");
 }
