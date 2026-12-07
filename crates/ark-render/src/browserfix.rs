@@ -55,7 +55,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
 use windows_sys::Win32::System::Threading::{EnterCriticalSection, LeaveCriticalSection, CRITICAL_SECTION};
 
 use crate::ue::{FString, read_fstring};
@@ -3317,20 +3316,8 @@ fn note_pinned_listed(rows: usize) {
 // Vtable patching helper (matches by exact function address, no hardcoded slot)
 // ---------------------------------------------------------------------------
 unsafe fn patch_vtable_fn(vt_addr: usize, max_slots: usize, original: usize, replacement: usize) -> bool {
-    let Some(slot) = (0..max_slots).find(|&i| unsafe { *((vt_addr + i * 8) as *const usize) } == original) else {
-        return false;
-    };
-    let entry = (vt_addr + slot * 8) as *mut usize;
-    let mut old = 0u32;
-    if unsafe { VirtualProtect(entry as *const c_void, 8, PAGE_READWRITE, &mut old) } == 0 {
-        return false;
-    }
-    unsafe {
-        *entry = replacement;
-        let mut _ign = 0u32;
-        VirtualProtect(entry as *const c_void, 8, old, &mut _ign);
-    }
-    true
+    let slot = AtomicUsize::new(0);
+    unsafe { crate::host::hook_vtable(vt_addr, max_slots, original, replacement, &slot) }.is_ok()
 }
 
 // ---------------------------------------------------------------------------

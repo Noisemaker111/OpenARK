@@ -41,13 +41,16 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
+#[cfg(test)]
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+#[cfg(test)]
 use windows_sys::Win32::System::Memory::{
     MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc,
 };
+#[cfg(test)]
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-use crate::ue::patch_bytes;
+// Patching and detours are owned by `ark-loader::hook_registry` (`crate::host`).
 
 // ---------------------------------------------------------------------------
 // PDB-verified symbols and offsets (ShooterGame.exe)
@@ -851,41 +854,8 @@ unsafe extern "C" fn hook_fetch_vis_serial(params: *mut u8) {
 // ---------------------------------------------------------------------------
 // Detour / patch installation helpers
 // ---------------------------------------------------------------------------
-unsafe fn write_jmp14(dst: *mut u8, target: usize) -> bool {
-    let mut patch = [0u8; 14];
-    patch[0] = 0xFF;
-    patch[1] = 0x25;
-    patch[6..14].copy_from_slice(&(target as u64).to_le_bytes());
-    unsafe { patch_bytes(dst, &patch) }
-}
-
-unsafe fn install_trampoline(target: *mut u8, expected: &[u8], hook: usize) -> Option<usize> {
-    if expected.len() < 14 {
-        return None;
-    }
-    let actual = unsafe { std::slice::from_raw_parts(target, expected.len()) };
-    if actual != expected {
-        return None;
-    }
-    let tramp = unsafe { VirtualAlloc(std::ptr::null(), 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) }
-        as *mut u8;
-    if tramp.is_null() {
-        return None;
-    }
-    unsafe {
-        std::ptr::copy_nonoverlapping(expected.as_ptr(), tramp, expected.len());
-        let jmp_back = tramp.add(expected.len());
-        *jmp_back = 0xFF;
-        *jmp_back.add(1) = 0x25;
-        std::ptr::write_bytes(jmp_back.add(2), 0, 4);
-        let ret_addr = (target as usize + expected.len()) as u64;
-        std::ptr::copy_nonoverlapping(ret_addr.to_le_bytes().as_ptr(), jmp_back.add(6), 8);
-        FlushInstructionCache(GetCurrentProcess(), tramp.cast(), 64);
-    }
-    if !unsafe { write_jmp14(target, hook) } {
-        return None;
-    }
-    Some(tramp as usize)
+unsafe fn install_trampoline(target: *mut u8, expected: &[u8], hook: usize, orig_slot: &AtomicUsize) -> Option<usize> {
+    unsafe { crate::host::hook_detour(target as usize, expected, hook, orig_slot) }.ok()
 }
 
 /// Builds a leaf Win64 x86-64 `IsInGameThread` stub using TEB `gs:[0x48]` (38 bytes, 0 calls).
@@ -977,25 +947,25 @@ pub fn install() {
     let at = |name: &str| syms.rva(name).map(|r| base + r as usize);
 
     // 1. Atomic patch of all 5 FPrimitiveOcclusionHistoryKeyFuncs::GetKeyHash sites.
-    let mut resolved_sites: Vec<(*mut u8, &'static [u8])> = Vec::with_capacity(OCC_HASH_SITES.len());
+    let mut resolved_sites: Vec<(usize, &'static [u8], &'static [u8])> = Vec::with_capacity(OCC_HASH_SITES.len());
     let mut all_ok = true;
     for &(sym, off, expected, replacement) in &OCC_HASH_SITES {
         let Some(sym_addr) = at(sym) else {
             all_ok = false;
             break;
         };
-        let addr = (sym_addr + off) as *mut u8;
-        let actual = unsafe { std::slice::from_raw_parts(addr, expected.len()) };
-        if actual != expected {
+        let addr = sym_addr + off;
+        let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, expected.len()) };
+        if actual != expected && actual != replacement {
             all_ok = false;
             break;
         }
-        resolved_sites.push((addr, replacement));
+        resolved_sites.push((addr, expected, replacement));
     }
     if all_ok && resolved_sites.len() == OCC_HASH_SITES.len() {
         let mut patched = 0usize;
-        for (addr, replacement) in resolved_sites {
-            if unsafe { patch_bytes(addr, replacement) } {
+        for (addr, expected, replacement) in resolved_sites {
+            if unsafe { crate::host::patch_bytes_once(addr, expected, replacement) }.is_ok() {
                 patched += 1;
             }
         }
@@ -1011,10 +981,16 @@ pub fn install() {
     let mut fetch_ok = false;
     if let Some(op_new) = at(SYM_OPERATOR_NEW_FVIEWINFO) {
         let target = (op_new + OFF_FETCH_VIS_SERIAL_FROM_OP_NEW) as *mut u8;
-        if let Some(tramp) = unsafe {
-            install_trampoline(target, PROLOGUE_FETCH_VIS_SERIAL, hook_fetch_vis_serial as *const () as usize)
-        } {
-            ORIG_FETCH_VIS_SERIAL.store(tramp, Ordering::Relaxed);
+        if unsafe {
+            install_trampoline(
+                target,
+                PROLOGUE_FETCH_VIS_SERIAL,
+                hook_fetch_vis_serial as *const () as usize,
+                &ORIG_FETCH_VIS_SERIAL,
+            )
+        }
+        .is_some()
+        {
             fetch_ok = true;
             crate::log("visfix: hooked FetchVisibilityForPrimitives_Range<false> (zero-word skip)");
         } else {
@@ -1047,12 +1023,13 @@ pub fn install() {
         let frustum_actual =
             unsafe { std::slice::from_raw_parts(frustum_target, PROLOGUE_FRUSTUM_CULL.len()) };
         if frustum_actual == PROLOGUE_FRUSTUM_CULL {
-            if let (Some(ctor_tramp), Some(dtor_tramp)) = (
+            if let (Some(_), Some(_)) = (
                 unsafe {
                     install_trampoline(
                         gc_ctor as *mut u8,
                         PROLOGUE_GROUND_CLUTTER_CTOR,
                         hook_ground_clutter_ctor as *const () as usize,
+                        &ORIG_GROUND_CLUTTER_CTOR,
                     )
                 },
                 unsafe {
@@ -1060,6 +1037,7 @@ pub fn install() {
                         gc_dtor as *mut u8,
                         PROLOGUE_GROUND_CLUTTER_DTOR,
                         hook_ground_clutter_dtor as *const () as usize,
+                        &ORIG_GROUND_CLUTTER_DTOR,
                     )
                 },
             ) {
@@ -1068,10 +1046,16 @@ pub fn install() {
                 SHOULD_USE_THREADING.store(use_thr, Ordering::Relaxed);
                 DEFAULT_IS_DETAIL.store(def_detail, Ordering::Relaxed);
                 DEFAULT_IS_VIEW_DEP.store(def_view_dep, Ordering::Relaxed);
-                ORIG_GROUND_CLUTTER_CTOR.store(ctor_tramp, Ordering::Relaxed);
-                ORIG_GROUND_CLUTTER_DTOR.store(dtor_tramp, Ordering::Relaxed);
 
-                if unsafe { write_jmp14(frustum_target, hook_frustum_cull as *const () as usize) } {
+                if unsafe {
+                    crate::host::hook_replace(
+                        frustum_target as usize,
+                        PROLOGUE_FRUSTUM_CULL,
+                        hook_frustum_cull as *const () as usize,
+                    )
+                }
+                .is_ok()
+                {
                     frustum_ok = true;
                     crate::log("visfix: installed fused SSE2 parallel FrustumCull + GroundClutter tracker");
                 }
@@ -1094,8 +1078,7 @@ pub fn install() {
     ];
     for (sym, expected, replacement) in direct_leaf_patches {
         if let Some(addr) = at(sym) {
-            let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, expected.len()) };
-            if actual == expected && unsafe { patch_bytes(addr as *mut u8, replacement) } {
+            if unsafe { crate::host::patch_bytes_once(addr, &expected[..replacement.len()], replacement) }.is_ok() {
                 cvar_patched += 1;
             }
         }
@@ -1106,32 +1089,35 @@ pub fn install() {
         at(SYM_G_SLATE_THREAD_ID),
     ) {
         if let Some(addr) = at(SYM_IS_IN_GAME_THREAD) {
-            let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, PROLOGUE_IS_IN_GAME_THREAD.len()) };
-            if actual == PROLOGUE_IS_IN_GAME_THREAD {
-                if let Some(stub) = build_is_in_game_thread_stub(addr, init_a, gt_a, slate_a) {
-                    if unsafe { patch_bytes(addr as *mut u8, &stub) } {
-                        cvar_patched += 1;
-                    }
+            if let Some(stub) = build_is_in_game_thread_stub(addr, init_a, gt_a, slate_a) {
+                let exp = &PROLOGUE_IS_IN_GAME_THREAD;
+                let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, exp.len()) };
+                let cur_stub = unsafe { std::slice::from_raw_parts(addr as *const u8, stub.len()) };
+                if cur_stub == &stub[..] || actual == *exp {
+                    let _ = unsafe { crate::host::patch_bytes_once(addr, std::slice::from_raw_parts(addr as *const u8, stub.len()), &stub) };
+                    cvar_patched += 1;
                 }
             }
         }
         if let Some(addr) = at(SYM_CVAR_FLOAT_SHADOW_IDX) {
-            let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, PROLOGUE_CVAR_FLOAT_SHADOW_IDX.len()) };
-            if actual == PROLOGUE_CVAR_FLOAT_SHADOW_IDX {
-                if let Some(stub) = build_get_shadow_index_stub(addr, init_a, gt_a, slate_a) {
-                    if unsafe { patch_bytes(addr as *mut u8, &stub) } {
-                        cvar_patched += 1;
-                    }
+            if let Some(stub) = build_get_shadow_index_stub(addr, init_a, gt_a, slate_a) {
+                let exp = &PROLOGUE_CVAR_FLOAT_SHADOW_IDX;
+                let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, exp.len()) };
+                let cur_stub = unsafe { std::slice::from_raw_parts(addr as *const u8, stub.len()) };
+                if cur_stub == &stub[..] || actual == *exp {
+                    let _ = unsafe { crate::host::patch_bytes_once(addr, std::slice::from_raw_parts(addr as *const u8, stub.len()), &stub) };
+                    cvar_patched += 1;
                 }
             }
         }
         if let Some(addr) = at(SYM_CVAR_INT_ANY) {
-            let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, PROLOGUE_CVAR_INT_ANY.len()) };
-            if actual == PROLOGUE_CVAR_INT_ANY {
-                if let Some(stub) = build_cvar_int_any_stub(addr, init_a, gt_a, slate_a) {
-                    if unsafe { patch_bytes(addr as *mut u8, &stub) } {
-                        cvar_patched += 1;
-                    }
+            if let Some(stub) = build_cvar_int_any_stub(addr, init_a, gt_a, slate_a) {
+                let exp = &PROLOGUE_CVAR_INT_ANY;
+                let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, exp.len()) };
+                let cur_stub = unsafe { std::slice::from_raw_parts(addr as *const u8, stub.len()) };
+                if cur_stub == &stub[..] || actual == *exp {
+                    let _ = unsafe { crate::host::patch_bytes_once(addr, std::slice::from_raw_parts(addr as *const u8, stub.len()), &stub) };
+                    cvar_patched += 1;
                 }
             }
         }

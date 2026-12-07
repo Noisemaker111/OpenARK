@@ -199,14 +199,14 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
       {/* 2. Optional Windows JonsPatch */}
       <Card>
         <CardHeader
-          title="2. JonsPatch (Windows client patch)"
-          description="Boosts FPS, auto-installs mods, and removes map-load freezes. Zero game files are modified."
+          title="2. JonsPatch Loader (one-time Windows install)"
+          description="Install the small signed-update loader once. Performance fixes and improvements hot-load automatically when you launch or join — zero game files modified."
           actions={
             clientInfo?.available ? (
               <>
                 <LinkButton href="/api/client/jonspatch.zip" variant="primary" onClick={markHasPack}>
                   <Download className="h-3.5 w-3.5" />
-                  Download JonsPatch.zip ({clientInfo.size_mb?.toFixed(1)} MB)
+                  Download Loader ({clientInfo.size_mb?.toFixed(2)} MB)
                 </LinkButton>
                 <LinkButton href="/api/client/dll" variant="secondary" onClick={markHasPack}>
                   d3d11.dll only
@@ -217,6 +217,58 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
         />
 
         <div className="divide-y divide-line text-xs">
+          {clientInfo?.payload && (
+            <div className="px-4 py-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-fg-2">
+                  Current signed payload:{" "}
+                  <span className="font-mono text-fg">v{clientInfo.payload.version}</span>
+                  {clientInfo.payload.size_mb > 0 && (
+                    <span className="text-muted"> ({clientInfo.payload.size_mb.toFixed(1)} MB)</span>
+                  )}
+                  {clientInfo.payload.note && (
+                    <span className="text-muted"> — {clientInfo.payload.note}</span>
+                  )}
+                </div>
+                <span className="font-mono text-[11px] text-subtle">
+                  Loader v{clientInfo.loader_version ?? 1} · Ed25519 verified
+                </span>
+              </div>
+              {clientInfo.players && clientInfo.players.length > 0 && (
+                <div className="space-y-1 border-t border-line pt-2">
+                  <div className="text-[11px] font-medium text-subtle">Players and versions</div>
+                  <div className="divide-y divide-line rounded border border-line bg-bg/50">
+                    {clientInfo.players.map((p) => {
+                      const who = p.player || p.machine || "Unknown";
+                      const cur = clientInfo.payload?.version ?? 0;
+                      const statusText =
+                        p.event === "rollback"
+                          ? `rolled back (${p.detail || "auto-recovered"})`
+                          : p.event === "refused"
+                            ? `refused bad update`
+                            : cur > 0 && p.payload_version >= cur
+                              ? "up to date"
+                              : "updates on next launch/join";
+                      return (
+                        <div key={`${p.player}-${p.machine}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+                          <div className="text-fg">
+                            {who}
+                            {p.machine && p.player && p.machine !== p.player && (
+                              <span className="text-subtle"> ({p.machine})</span>
+                            )}
+                            {p.online_map && <span className="text-muted"> · playing {p.online_map}</span>}
+                          </div>
+                          <div className="font-mono text-[11px] text-fg-2">
+                            v{p.payload_version} · {statusText}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <div className="px-4 py-3 space-y-1.5">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-subtle">
               <FolderOpen className="h-3.5 w-3.5" />

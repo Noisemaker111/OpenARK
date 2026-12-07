@@ -612,13 +612,17 @@ function targetSpec(name: string): TargetSpec {
     case "dll":
     case "ark-render":
       return {
-        packages: ["ark-render"],
-        members: ["crates/ark-render", "crates/arkpdb", "crates/arkrcon", "crates/dxbc"],
+        packages: ["ark-loader", "ark-render"],
+        members: ["crates/ark-loader-abi", "crates/ark-loader", "crates/ark-render", "crates/arkpdb", "crates/arkrcon", "crates/dxbc"],
         paths: [
           ...basePaths,
-          ...["ark-render", "arkpdb", "arkrcon", "dxbc"].flatMap((c) => [`crates/${c}/Cargo.toml`, `crates/${c}/build.rs`, `crates/${c}/src`, `crates/${c}/examples`, `crates/${c}/tests`]),
+          "crates/ark-loader/signing-pubkey.txt",
+          ...["ark-loader-abi", "ark-loader", "ark-render", "arkpdb", "arkrcon", "dxbc"].flatMap((c) => [`crates/${c}/Cargo.toml`, `crates/${c}/build.rs`, `crates/${c}/src`, `crates/${c}/examples`, `crates/${c}/tests`]),
         ],
-        artifacts: [{ pkg: "ark-render", file: "d3d11.dll" }],
+        artifacts: [
+          { pkg: "ark-loader", file: "d3d11.dll" },
+          { pkg: "ark-render", file: "ark_payload.dll" },
+        ],
         framePointers: false,
         triple: "x86_64-pc-windows-msvc",
         env: WIN_ENV,

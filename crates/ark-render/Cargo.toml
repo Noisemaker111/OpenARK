@@ -3,14 +3,14 @@ name = "ark-render"
 version = "0.1.0"
 edition = "2024"
 
-# Built as d3d11.dll and dropped next to ShooterGame.exe. Windows loads a DLL from the
-# exe's folder before System32, so this is how the Rust side gets into the game
-# without editing the exe (the same door DXVK uses).
+# Signed hot-swappable client payload (`ark_payload.dll`) loaded by `d3d11.dll` (`ark-loader`).
+# Carries all renderer, load, CPU, server-browser, join, ping, live-mod, and telemetry code.
 [lib]
-name = "d3d11"
-crate-type = ["cdylib"]
+name = "ark_payload"
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+ark-loader-abi = { path = "../ark-loader-abi" }
 arkpdb = { path = "../arkpdb" }
 arkrcon = { path = "../arkrcon" }
 dxbc = { path = "../dxbc" }
@@ -32,6 +32,7 @@ windows-sys = { version = "0.59", features = [
 msvc-demangler = "0.10"
 
 [dev-dependencies]
+ark-loader = { path = "../ark-loader" }
 object = { version = "0.36", default-features = false, features = ["read_core", "pe", "std"] }
 
 [build-dependencies]

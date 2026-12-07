@@ -11,6 +11,7 @@
 //! what is loaded and how long the server and each client stood still for it.
 
 pub mod live_settings;
+pub mod payload_ver;
 pub mod pings;
 pub mod plan;
 pub mod sync;
@@ -73,6 +74,7 @@ mod tick {
         crate::census::tick(path);
         crate::live_settings::tick(path, 0);
         crate::spawns::tick(path);
+        crate::payload_ver::tick(path);
     }
 
     /// Called every game-mode tick with the map's folder and the game mode.
@@ -154,10 +156,11 @@ mod tick {
 
     fn tick(st: &mut State, gm: usize) {
         let now = Instant::now();
+        crate::payload_ver::tick(&st.dir);
         let on = players::connected(gm);
         if on != st.on {
             st.on = on.clone();
-            let out = st.sync.players(&on);
+            let out = st.sync.players_with_payload(&on, crate::payload_ver::current_wanted());
             send(&out);
             receipt(st);
         }
@@ -358,7 +361,16 @@ mod tick {
             } else {
                 "no DLL".into()
             };
-            format!("{{\"name\":\"{}\",\"status\":\"{}\"}}", players::name(*p).replace('"', "'"), status.replace('"', "'"))
+            let pv = st.sync.payload_versions.get(p).copied();
+            let pv_field = match pv {
+                Some(v) => format!(",\"payload_version\":{v}"),
+                None => String::new(),
+            };
+            format!(
+                "{{\"name\":\"{}\",\"status\":\"{}\"{pv_field}}}",
+                players::name(*p).replace('"', "'"),
+                status.replace('"', "'")
+            )
         };
         let body = format!(
             "{{\"mtime_s\":{},\"mtime_ns\":{},\"phase\":\"{phase}\",{}\"mods\":[{}],\"wanted\":[{}],\"freeze_ms\":{},\"players\":[{}]}}\n",

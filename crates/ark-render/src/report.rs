@@ -287,10 +287,12 @@ pub(crate) fn machine_json() -> String {
         "d3d11"
     };
     format!(
-        "\"session_id\":\"{}\",\"machine\":\"{}\",\"gpu\":\"{}\",\"renderer\":\"{renderer}\"",
+        "\"session_id\":\"{}\",\"machine\":\"{}\",\"gpu\":\"{}\",\"renderer\":\"{renderer}\",\"loader_version\":{},\"payload_version\":{}",
         json_escape(&info.session_id),
         json_escape(&info.machine),
-        json_escape(&info.gpu)
+        json_escape(&info.gpu),
+        crate::host::loader_version(),
+        crate::host::payload_version(),
     )
 }
 
@@ -569,20 +571,26 @@ fn build_reports(exit_reason: &str) -> (String, String) {
 
     let json = format!(
         "{{\"session_id\":\"{}\",\"machine\":\"{}\",\"gpu\":\"{}\",\"cpu_cores\":{},\"total_ram_gb\":{},\"peak_ram_mb\":{},\
-         \"duration_s\":{dur_s},\"exit_reason\":\"{}\",\"renderer\":\"{}\",\"maps\":{},\
-         \"overall\":{{\"frames\":{},\"p50_ms\":{},\"p95_ms\":{},\"p99_ms\":{},\"fps_median\":{:.1},\
-         \"gt_ms\":{:.2},\"rt_ms\":{:.2},\"gpu_ms\":{:.2},\"bound_gt_pct\":{:.0},\"bound_rt_pct\":{:.0},\"bound_gpu_pct\":{:.0},\
-         \"draws_pf\":{:.0},\"mergeable_pf\":{:.0},\"queries_pf\":{:.0},\"rhi_ms\":{:.2},\"hitches\":{}}},\
-         \"phases\":{phases_json},\"top_rhi\":{top_rhi_json},\"worst_hitches\":{hitches_json},\"errors\":{}}}",
+         \"loader_version\":{},\"payload_version\":{},\
+         \"duration_s\":{dur_s},\"exit_reason\":\"{}\",\"renderer\":\"{}\",\"maps\":{},",
         json_escape(&info.session_id),
         json_escape(&info.machine),
         json_escape(&info.gpu),
         info.cpu_cores,
         info.total_ram_gb,
         st.peak_ram_mb,
+        crate::host::loader_version(),
+        crate::host::payload_version(),
         json_escape(exit_reason),
         json_escape(rhi.renderer),
         fmt_str_array(&st.maps),
+    );
+    let json = format!(
+        "{json}\
+         \"overall\":{{\"frames\":{},\"p50_ms\":{},\"p95_ms\":{},\"p99_ms\":{},\"fps_median\":{:.1},\
+         \"gt_ms\":{:.2},\"rt_ms\":{:.2},\"gpu_ms\":{:.2},\"bound_gt_pct\":{:.0},\"bound_rt_pct\":{:.0},\"bound_gpu_pct\":{:.0},\
+         \"draws_pf\":{:.0},\"mergeable_pf\":{:.0},\"queries_pf\":{:.0},\"rhi_ms\":{:.2},\"hitches\":{}}},\
+         \"phases\":{phases_json},\"top_rhi\":{top_rhi_json},\"worst_hitches\":{hitches_json},\"errors\":{}}}",
         rhi.frames,
         rhi.ms_p50,
         rhi.ms_p95,

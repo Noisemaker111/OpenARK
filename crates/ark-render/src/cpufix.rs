@@ -13,10 +13,13 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+#[cfg(test)]
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+#[cfg(test)]
 use windows_sys::Win32::System::Memory::{
-    MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc, VirtualProtect,
+    MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc,
 };
+#[cfg(test)]
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 // ---------------------------------------------------------------------------
@@ -178,75 +181,10 @@ pub const PROLOGUE_FIND_FLOOR: &[u8] = &[
     0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x57, 0x41, 0x54,
 ];
 
-// ---------------------------------------------------------------------------
-// Minimal x64 absolute detour trampoline (`ff 25 00 00 00 00 <u64>`, 14 bytes)
-// ---------------------------------------------------------------------------
-struct TrampolinePool {
-    base: *mut u8,
-    used: usize,
-    cap: usize,
-}
-unsafe impl Send for TrampolinePool {}
+// Detours and trampoline allocation live in `ark-loader::hook_registry` (`crate::host`).
 
-static TRAMP_POOL: OnceLock<Mutex<TrampolinePool>> = OnceLock::new();
-static NEAR_POOL: OnceLock<Mutex<TrampolinePool>> = OnceLock::new();
-
-fn alloc_trampoline(size: usize) -> Option<*mut u8> {
-    let aligned = (size + 15) & !15;
-    let pool = TRAMP_POOL.get_or_init(|| {
-        let p = unsafe { VirtualAlloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) };
-        Mutex::new(TrampolinePool { base: p as *mut u8, used: 0, cap: if p.is_null() { 0 } else { 4096 } })
-    });
-    let mut g = pool.lock().unwrap();
-    if g.base.is_null() || g.used + aligned > g.cap {
-        return None;
-    }
-    let ptr = unsafe { g.base.add(g.used) };
-    g.used += aligned;
-    Some(ptr)
-}
-
-/// Allocates executable trampoline memory within +/-1.5 GB of `anchor` so RIP-relative
-/// `disp32` instructions copied from `anchor` can be cleanly relocated.
-fn alloc_trampoline_near(anchor: usize, size: usize) -> Option<*mut u8> {
-    let aligned = (size + 15) & !15;
-    let pool = NEAR_POOL.get_or_init(|| Mutex::new(TrampolinePool { base: std::ptr::null_mut(), used: 0, cap: 0 }));
-    let mut g = pool.lock().unwrap();
-    let in_range = |p: usize| (p as isize).wrapping_sub(anchor as isize).unsigned_abs() < 0x5000_0000;
-    if g.base.is_null() || g.used + aligned > g.cap || !in_range(g.base as usize) {
-        let mut found = std::ptr::null_mut();
-        let base_aligned = anchor & !0xffffusize;
-        // Probe +/- 1.25 GB in 1 MB steps for a free 64 KB RWX region.
-        for step in 1usize..1280 {
-            let delta = step * 0x10_0000;
-            for cand in [base_aligned.wrapping_add(delta), base_aligned.wrapping_sub(delta)] {
-                if cand < 0x1000_0000 || !in_range(cand) {
-                    continue;
-                }
-                let p = unsafe { VirtualAlloc(cand as *const c_void, 65536, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) };
-                if !p.is_null() && in_range(p as usize) {
-                    found = p as *mut u8;
-                    break;
-                }
-            }
-            if !found.is_null() {
-                break;
-            }
-        }
-        if found.is_null() {
-            return None;
-        }
-        g.base = found;
-        g.used = 0;
-        g.cap = 65536;
-    }
-    let ptr = unsafe { g.base.add(g.used) };
-    g.used += aligned;
-    Some(ptr)
-}
-
-/// Like `install_detour`, but also relocates one RIP-relative `disp32` operand at
-/// `rip_disp_off..rip_disp_off+4` (whose instruction ends at `rip_insn_end`) in the trampoline.
+/// Like `install_detour`, routing through the loader's atomic hook registry so hot-swaps
+/// reuse the trampoline and flip the stub target atomically.
 unsafe fn install_detour_rip(
     target: usize,
     expected_prologue: &[u8],
@@ -254,88 +192,15 @@ unsafe fn install_detour_rip(
     rip_insn_end: usize,
     replacement: usize,
 ) -> Result<usize, &'static str> {
-    let n = expected_prologue.len();
-    if n < 14 || rip_disp_off + 4 > rip_insn_end || rip_insn_end > n {
-        return Err("invalid RIP-relative prologue bounds");
-    }
-    let cur = unsafe { std::slice::from_raw_parts(target as *const u8, n) };
-    if cur != expected_prologue {
-        return Err("prologue bytes do not match this build");
-    }
-    let old_disp = i32::from_le_bytes(cur[rip_disp_off..rip_disp_off + 4].try_into().unwrap());
-    let abs_target = (target + rip_insn_end).wrapping_add_signed(old_disp as isize);
-
-    let tramp = alloc_trampoline_near(abs_target, n + 14).ok_or("near VirtualAlloc failed")?;
-    let new_disp = i32::try_from((abs_target as isize) - ((tramp as usize + rip_insn_end) as isize))
-        .map_err(|_| "relocated RIP disp32 out of range")?;
-
-    unsafe {
-        std::ptr::copy_nonoverlapping(cur.as_ptr(), tramp, n);
-        std::ptr::copy_nonoverlapping(new_disp.to_le_bytes().as_ptr(), tramp.add(rip_disp_off), 4);
-        write_abs_jmp(tramp.add(n), target + n);
-        FlushInstructionCache(GetCurrentProcess(), tramp as *const c_void, n + 14);
-    }
-
-    let mut old = 0u32;
-    if unsafe { VirtualProtect(target as *const c_void, n, PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
-        return Err("VirtualProtect failed");
-    }
-    unsafe {
-        write_abs_jmp(target as *mut u8, replacement);
-        for i in 14..n {
-            *((target + i) as *mut u8) = 0x90;
-        }
-        let mut _ignored = 0u32;
-        VirtualProtect(target as *const c_void, n, old, &mut _ignored);
-        FlushInstructionCache(GetCurrentProcess(), target as *const c_void, n);
-    }
-    Ok(tramp as usize)
+    let slot = AtomicUsize::new(0);
+    unsafe { crate::host::hook_detour_rip(target, expected_prologue, rip_disp_off, rip_insn_end, replacement, &slot) }
 }
 
-#[inline]
-unsafe fn write_abs_jmp(dst: *mut u8, target: usize) {
-    // jmp qword ptr [rip+0]; dq target (14 bytes, touches no registers)
-    unsafe {
-        *dst = 0xff;
-        *dst.add(1) = 0x25;
-        *(dst.add(2) as *mut u32) = 0;
-        *(dst.add(6) as *mut u64) = target as u64;
-    }
-}
-
-/// Verifies `expected_prologue` (must be >= 14 RIP-independent bytes) at `target`,
-/// builds an executable trampoline executing the original bytes and jumping back, then
-/// patches `target` to jump to `replacement`. Returns the trampoline address.
+/// Verifies `expected_prologue` (>= 14 RIP-independent bytes) at `target` and routes the
+/// detour through the loader's atomic hook registry for hot-swap safety.
 pub(crate) unsafe fn install_detour(target: usize, expected_prologue: &[u8], replacement: usize) -> Result<usize, &'static str> {
-    let n = expected_prologue.len();
-    if n < 14 {
-        return Err("prologue shorter than 14 bytes");
-    }
-    let cur = unsafe { std::slice::from_raw_parts(target as *const u8, n) };
-    if cur != expected_prologue {
-        return Err("prologue bytes do not match this build");
-    }
-    let tramp = alloc_trampoline(n + 14).ok_or("VirtualAlloc for trampoline failed")?;
-    unsafe {
-        std::ptr::copy_nonoverlapping(cur.as_ptr(), tramp, n);
-        write_abs_jmp(tramp.add(n), target + n);
-        FlushInstructionCache(GetCurrentProcess(), tramp as *const c_void, n + 14);
-    }
-
-    let mut old = 0u32;
-    if unsafe { VirtualProtect(target as *const c_void, n, PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
-        return Err("VirtualProtect failed");
-    }
-    unsafe {
-        write_abs_jmp(target as *mut u8, replacement);
-        for i in 14..n {
-            *((target + i) as *mut u8) = 0x90;
-        }
-        let mut _ignored = 0u32;
-        VirtualProtect(target as *const c_void, n, old, &mut _ignored);
-        FlushInstructionCache(GetCurrentProcess(), target as *const c_void, n);
-    }
-    Ok(tramp as usize)
+    let slot = AtomicUsize::new(0);
+    unsafe { crate::host::hook_detour(target, expected_prologue, replacement, &slot) }
 }
 
 // ---------------------------------------------------------------------------
@@ -3043,14 +2908,8 @@ pub fn install() {
             patched[12] = 0xe8;
             patched[13..17].copy_from_slice(&new_rel.to_le_bytes()); // call SlatePrepass
             patched[17..20].copy_from_slice(&[0x48, 0x8b, 0x0e]); // mov rcx, [rsi]
-            let mut old = 0u32;
-            if unsafe { VirtualProtect(site as *const c_void, 20, PAGE_EXECUTE_READWRITE, &mut old) } != 0 {
-                unsafe {
-                    core::ptr::copy_nonoverlapping(patched.as_ptr(), site as *mut u8, 20);
-                    let mut _ign = 0u32;
-                    VirtualProtect(site as *const c_void, 20, old, &mut _ign);
-                    FlushInstructionCache(GetCurrentProcess(), site as *const c_void, 20);
-                }
+            let expected = unsafe { std::slice::from_raw_parts(site as *const u8, 20) };
+            if unsafe { crate::host::patch_bytes_once(site, expected, &patched) }.is_ok() {
                 crate::log("cpufix: TickWindowAndChildren SlatePrepass gated on SizingRule==Autosized");
             }
             } else {
