@@ -73,12 +73,12 @@ pub struct Recipe {
     pub recipe: Vec<(u32, String)>,
 }
 
-fn creatures() -> &'static [Creature] {
+pub(crate) fn creatures() -> &'static [Creature] {
     static C: OnceLock<Vec<Creature>> = OnceLock::new();
     C.get_or_init(|| serde_json::from_str(CREATURES_JSON).expect("embedded creatures.json"))
 }
 
-fn recipes() -> &'static [Recipe] {
+pub(crate) fn recipes() -> &'static [Recipe] {
     static R: OnceLock<Vec<Recipe>> = OnceLock::new();
     R.get_or_init(|| serde_json::from_str(RECIPES_JSON).expect("embedded recipes.json"))
 }
