@@ -423,6 +423,11 @@ impl AdaptiveState {
                 || fname_eq_ascii(name_idx, b"PrimalProjectile")
                 || fname_eq_ascii(name_idx, b"PrimalBuff")
                 || fname_eq_ascii(name_idx, b"LevelScriptActor")
+                // A Matinee with a manager only queues itself on the frames it ticks and
+                // the manager steps it by that one frame's time (AMatineeActor::Tick), so a
+                // skipped frame is time lost: the day cycle ran 5.8x slow on arch2.
+                || fname_eq_ascii(name_idx, b"MatineeActor")
+                || fname_eq_ascii(name_idx, b"MatineeActorManager")
             {
                 flags |= CLASS_FULL_RATE;
             }
