@@ -488,6 +488,176 @@ export const PRESETS: Preset[] = [
   },
 ];
 
+/** The editor's sections; presets and templates apply and save by these, so any part can come from any card. */
+export type SectionId = "harvest" | "taming" | "breeding" | "dinos" | "stats" | "world";
+
+export const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; names: string[] }> = [
+  {
+    id: "harvest",
+    label: "Harvest & XP",
+    names: [
+      "XPMultiplier",
+      "HarvestAmountMultiplier",
+      "HarvestHealthMultiplier",
+      "UseOptimizedHarvestingHealth",
+      "ClampResourceHarvestDamage",
+      "SupplyCrateLootQualityMultiplier",
+      "FishingLootQualityMultiplier",
+      "ItemStackSizeMultiplier",
+      "ResourcesRespawnPeriodMultiplier",
+      "CropGrowthSpeedMultiplier",
+    ],
+  },
+  {
+    id: "taming",
+    label: "Taming",
+    names: [
+      "TamingSpeedMultiplier",
+      "DinoCharacterFoodDrainMultiplier",
+      "PassiveTameIntervalMultiplier",
+      "WildDinoCharacterFoodDrainMultiplier",
+      "WildDinoTorporDrainMultiplier",
+    ],
+  },
+  {
+    id: "breeding",
+    label: "Breeding",
+    names: [
+      "BabyMatureSpeedMultiplier",
+      "EggHatchSpeedMultiplier",
+      "BabyCuddleIntervalMultiplier",
+      "BabyImprintAmountMultiplier",
+      "MatingIntervalMultiplier",
+      "MatingSpeedMultiplier",
+      "AllowAnyoneBabyImprintCuddle",
+      "BabyFoodConsumptionSpeedMultiplier",
+      "LayEggIntervalMultiplier",
+    ],
+  },
+  {
+    id: "dinos",
+    label: "Difficulty & dinos",
+    names: [
+      "DinoCountMultiplier",
+      "DinoDamageMultiplier",
+      "DinoResistanceMultiplier",
+      "TamedDinoDamageMultiplier",
+      "TamedDinoResistanceMultiplier",
+      "AllowFlyerCarryPvE",
+      "MaxTamedDinos",
+      "EnableCryoSicknessPVE",
+      "OverrideOfficialDifficulty",
+      "DifficultyOffset",
+    ],
+  },
+  {
+    id: "stats",
+    label: "Player & dino stats",
+    names: [
+      "PerLevelStatsMultiplier_Player[7]",
+      "PerLevelStatsMultiplier_Player[0]",
+      "PerLevelStatsMultiplier_Player[1]",
+      "PerLevelStatsMultiplier_Player[8]",
+      "PerLevelStatsMultiplier_Player[9]",
+      "PerLevelStatsMultiplier_Player[10]",
+      "PerLevelStatsMultiplier_DinoTamed[7]",
+      "PerLevelStatsMultiplier_DinoTamed[1]",
+      "PlayerDamageMultiplier",
+      "PlayerResistanceMultiplier",
+      "bAllowUnlimitedRespecs",
+    ],
+  },
+  {
+    id: "world",
+    label: "World & rules",
+    names: [
+      "serverPVE",
+      "AlwaysAllowStructurePickup",
+      "AllowCaveBuildingPvE",
+      "bDisableStructurePlacementCollision",
+      "DayCycleSpeedScale",
+      "DayTimeSpeedScale",
+      "NightTimeSpeedScale",
+      "GlobalSpoilingTimeMultiplier",
+      "DisableStructureDecayPvE",
+      "DisableDinoDecayPvE",
+      "ShowFloatingDamageText",
+      "ShowMapPlayerLocation",
+      "ServerCrosshair",
+      "CrossARKAllowForeignDinoDownloads",
+      "bUseSingleplayerSettings",
+    ],
+  },
+];
+
+export const SECTION_IDS: SectionId[] = SECTIONS.map((s) => s.id);
+const SECTION_OF = new Map(SECTIONS.flatMap((s) => s.names.map((n) => [n.toLowerCase(), s.id] as const)));
+
+/** Section a setting belongs to, by its name or full key; anything unlisted is a world rule. */
+export function sectionOf(keyOrName: string): SectionId {
+  return SECTION_OF.get(keyOrName.slice(keyOrName.lastIndexOf("|") + 1).toLowerCase()) ?? "world";
+}
+
+/** The few numbers each card shows for a section, so presets compare at a glance. "wild" is the wild level cap. */
+export const HEADLINES: Record<SectionId | "all", ReadonlyArray<readonly [label: string, name: string]>> = {
+  all: [
+    ["XP", "XPMultiplier"],
+    ["Harvest", "HarvestAmountMultiplier"],
+    ["Taming", "TamingSpeedMultiplier"],
+    ["Mature", "BabyMatureSpeedMultiplier"],
+    ["Hatch", "EggHatchSpeedMultiplier"],
+    ["Cuddle", "BabyCuddleIntervalMultiplier"],
+    ["Wild Lv", "wild"],
+  ],
+  harvest: [
+    ["XP", "XPMultiplier"],
+    ["Harvest", "HarvestAmountMultiplier"],
+    ["Node HP", "HarvestHealthMultiplier"],
+    ["Stacks", "ItemStackSizeMultiplier"],
+    ["Crops", "CropGrowthSpeedMultiplier"],
+    ["Loot", "SupplyCrateLootQualityMultiplier"],
+  ],
+  taming: [
+    ["Taming", "TamingSpeedMultiplier"],
+    ["Dino food", "DinoCharacterFoodDrainMultiplier"],
+    ["Passive", "PassiveTameIntervalMultiplier"],
+    ["Torpor drain", "WildDinoTorporDrainMultiplier"],
+  ],
+  breeding: [
+    ["Mature", "BabyMatureSpeedMultiplier"],
+    ["Hatch", "EggHatchSpeedMultiplier"],
+    ["Cuddle", "BabyCuddleIntervalMultiplier"],
+    ["Imprint", "BabyImprintAmountMultiplier"],
+    ["Mating", "MatingIntervalMultiplier"],
+  ],
+  dinos: [
+    ["Wild Lv", "wild"],
+    ["Dino dmg", "DinoDamageMultiplier"],
+    ["Dino count", "DinoCountMultiplier"],
+    ["Flyer carry", "AllowFlyerCarryPvE"],
+    ["Cryo sick", "EnableCryoSicknessPVE"],
+  ],
+  stats: [
+    ["Weight/lv", "PerLevelStatsMultiplier_Player[7]"],
+    ["Dino wt/lv", "PerLevelStatsMultiplier_DinoTamed[7]"],
+    ["Player dmg", "PlayerDamageMultiplier"],
+    ["Respecs", "bAllowUnlimitedRespecs"],
+  ],
+  world: [
+    ["PvE", "serverPVE"],
+    ["Spoil", "GlobalSpoilingTimeMultiplier"],
+    ["Day", "DayTimeSpeedScale"],
+    ["Night", "NightTimeSpeedScale"],
+    ["Pickup", "AlwaysAllowStructurePickup"],
+  ],
+};
+
+/** Wild level cap the game uses for these difficulty values (The Island scale). */
+export function wildLevelCap(override: number, offset: number): number {
+  const eff = override > 0 ? override : Math.max(0.2, offset * 4);
+  return Math.max(30, Math.round(eff * 30));
+}
+
 export const CURATED_MODS = [
   { id: "2182894352", name: "Custom Dino Levels", note: "Fixes The Island's ~2.5% high-level skew to Ragnarok/high-level odds. Supports WantsHighLevels / WantsRagLevels." },
   { id: "731604991", name: "Structures Plus (S+)", note: "Clean snapping, resource pull, pickup gun, quieter generators. Place near top." },
