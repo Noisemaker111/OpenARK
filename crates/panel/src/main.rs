@@ -1469,11 +1469,17 @@ async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
+            let server_diag = c2
+                .live_settings_file(&info.map)
+                .parent()
+                .and_then(|d| std::fs::read_to_string(d.join("server-diag.jsonl")).ok())
+                .and_then(|raw| raw.lines().rev().find(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str::<Value>(l).ok()));
             json!({
                 "map": info.map,
                 "title": info.title,
                 "running": is_up,
                 "rcon_ms": rcon_ms,
+                "tick": server_diag,
                 "journal": jlog,
             })
         }));

@@ -748,9 +748,38 @@ fn poll_ipc_join(e: &Engine) {
     let _ = console(e, pc, &format!("open {resolved}"));
 }
 
+static LAST_CTX_POLL_MS: AtomicU64 = AtomicU64::new(0);
+static LAST_CTX_SHOWN: Mutex<Option<Shown>> = Mutex::new(None);
+
+fn poll_diag_context(e: &Engine) {
+    if e.exe != Exe::Client {
+        return;
+    }
+    let now = crate::diag::elapsed_ms();
+    let prev = LAST_CTX_POLL_MS.load(Relaxed);
+    if now.saturating_sub(prev) < 500 || LAST_CTX_POLL_MS.compare_exchange(prev, now, Relaxed, Relaxed).is_err() {
+        return;
+    }
+    if let Ok(mut guard) = LAST_CTX_SHOWN.try_lock() {
+        let cur = observe(e, guard.as_ref());
+        if guard.as_ref() != Some(&cur) {
+            let mode = match cur.mode {
+                Some(0) => "menu_or_sp",
+                Some(1) => "server",
+                Some(2) => "host",
+                Some(3) => "joined",
+                _ => "boot",
+            };
+            crate::diag::update_context(&cur.map, mode, cur.loading, cur.pawn);
+            *guard = Some(cur);
+        }
+    }
+}
+
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     let e = ENGINE.get().expect("hooked only after ENGINE is set");
     crate::diag::on_game_tick(this);
+    poll_diag_context(e);
     poll_ipc_join(e);
     if !AUTOJOIN_DONE.load(Relaxed) {
         if let Ok(mut run) = RUN.try_lock() {
