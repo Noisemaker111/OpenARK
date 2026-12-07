@@ -6,6 +6,7 @@ import {
   Diamond,
   LayoutGrid,
   LogOut,
+  PawPrint,
   Search,
   Server,
   ShieldCheck,
@@ -26,6 +27,7 @@ import { Input, buttonClass } from "./components/ui";
 import { PRESETS } from "./lib/arkData";
 import { CommandPalette } from "./components/CommandPalette";
 import { ClusterView } from "./views/ClusterView";
+import { DinosView } from "./views/DinosView";
 import { RatesView } from "./views/RatesView";
 import { ModsView } from "./views/ModsView";
 import { PlayersBackupsView } from "./views/PlayersBackupsView";
@@ -528,11 +530,19 @@ export function App() {
             <>
               <button
                 type="button"
+                onClick={() => switchArkTab("dinos")}
+                className={buttonClass(tab === "dinos" ? "secondary" : "ghost", "sm")}
+              >
+                <PawPrint className="w-3.5 h-3.5" />
+                Dinos
+              </button>
+              <button
+                type="button"
                 onClick={() => switchArkTab("guide")}
                 className={buttonClass(tab === "guide" ? "secondary" : "ghost", "sm")}
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                How to join
+                Join
               </button>
               <button
                 type="button"
@@ -593,6 +603,8 @@ export function App() {
                   switchArkTab("rates");
                 }}
               />
+            ) : tab === "dinos" ? (
+              <DinosView status={status} />
             ) : tab === "guide" ? (
               <GuideView status={status} clientInfo={clientInfo} onJumpTab={(t) => switchArkTab(t)} />
             ) : tab === "performance" ? (

@@ -4,6 +4,7 @@ import {
   Boxes,
   FolderOpen,
   Gauge,
+  PawPrint,
   Server,
   Settings,
   ShieldCheck,
@@ -13,11 +14,12 @@ import {
 } from "lucide-react";
 import type { GameServerTab } from "../views/GameServerView";
 
-export type ArkTabId = "cluster" | "guide" | "performance" | "rates" | "mods" | "players" | "system";
+export type ArkTabId = "cluster" | "dinos" | "guide" | "performance" | "rates" | "mods" | "players" | "system";
 export type Scope = { kind: "hub" } | { kind: "access" } | { kind: "ark" } | { kind: "server"; id: string };
 
 export const ARK_TABS: Array<{ id: ArkTabId; label: string; short: string; Icon: typeof Server; mobile?: boolean }> = [
   { id: "cluster", label: "Cluster", short: "Maps", Icon: Server, mobile: true },
+  { id: "dinos", label: "Wild Dinos", short: "Dinos", Icon: PawPrint, mobile: false },
   { id: "guide", label: "How to join", short: "Join", Icon: BookOpen, mobile: false },
   { id: "performance", label: "Performance", short: "Speed", Icon: Gauge, mobile: false },
   { id: "rates", label: "Rates & Rules", short: "Rates", Icon: SlidersHorizontal, mobile: true },
@@ -40,6 +42,7 @@ const ARK_HASH_ALIASES = new Map<string, ArkTabId>([
   ["maps", "cluster"],
   ["backups", "players"],
   ["activity", "system"],
+  ["census", "dinos"],
 ]);
 
 export function parseLocation(

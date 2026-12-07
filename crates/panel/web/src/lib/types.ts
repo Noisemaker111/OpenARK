@@ -351,3 +351,71 @@ export interface GameWhitelistResp {
   entries: Array<{ id: string; name: string; meta?: string }>;
   note: string;
 }
+
+export interface DinoSpeciesRow {
+  species: string;
+  class_name: string;
+  count: number;
+  avg_level: number;
+  min_level: number;
+  max_level: number;
+  level_120_plus: number;
+  aggressive: number;
+  aggressive_pct: number;
+  carnivore: number;
+  attack_on_sight: number;
+}
+
+export interface DinoZoneRow {
+  name: string;
+  container: string;
+  enabled: boolean;
+  current: number;
+  current_weight: number;
+  live_dinos: number;
+  desired: number;
+  min_desired: number;
+  max_npc: number;
+  fill_pct: number;
+  below_normal: boolean;
+  spawns_5m: number;
+  deaths_5m: number;
+  spawns_10m: number;
+  deaths_10m: number;
+  num_spawned_total: number;
+  num_spawn_failures: number;
+  last_increase_ago_s: number | null;
+  last_decrease_ago_s: number | null;
+}
+
+export interface DinoCensusResp {
+  map: string;
+  title: string;
+  stale?: boolean;
+  generated_at: number;
+  tracking_since: number;
+  tracking_s: number;
+  scan_ms: number;
+  total_actors: number;
+  total_wild: number;
+  total_tamed: number;
+  species_count: number;
+  avg_level: number;
+  min_level: number;
+  max_level: number;
+  level_120_plus: number;
+  aggressive_count: number;
+  aggressive_pct: number;
+  carnivore_count: number;
+  carnivore_pct: number;
+  attack_on_sight_count: number;
+  zones_total: number;
+  zones_enabled: number;
+  zones_below_normal: number;
+  spawns_5m: number;
+  deaths_5m: number;
+  spawns_10m: number;
+  deaths_10m: number;
+  species: DinoSpeciesRow[];
+  zones: DinoZoneRow[];
+}
