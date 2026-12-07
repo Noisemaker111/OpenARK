@@ -1888,6 +1888,11 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             }
             std::thread::sleep(Duration::from_millis(250));
         }
+        // The supervisor rolls a crash back and restarts before this loop looks, so the map
+        // is up again on known-good (Ragnarok on 297c2874, 2026-12-07, was logged "applied").
+        if fail_reason.is_none() {
+            fail_reason = rolled_back_since(map_dir, started).map(|w| format!("crashed and was rolled back by its supervisor: {w}"));
+        }
         if fail_reason.is_none() && t.players(c).is_err() {
             fail_reason = Some("RCON stopped answering after live change".into());
         }
