@@ -4,9 +4,12 @@
 set -euo pipefail
 A=/srv/ark
 while read -r _old new ref; do
-  echo "deploying ${ref#refs/heads/} ($(git rev-parse --short "$new"))"
+  sha=$(git rev-parse --short "$new")
+  subj=$(git log -1 --pretty=%s "$new")
+  echo "deploying committed HEAD ${ref#refs/heads/} ($sha: $subj) — working tree files excluded"
   mkdir -p "$A/src"
   git --work-tree="$A/src" --git-dir="$A/repo.git" checkout -q -f "$new"
+  git --work-tree="$A/src" --git-dir="$A/repo.git" clean -q -fd -e target
 done
 cd "$A/src"
 install -m 755 crates/panel/deploy/post-receive "$A/repo.git/hooks/post-receive"

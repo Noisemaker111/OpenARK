@@ -23,7 +23,9 @@ mod mods;
 mod pack;
 mod pelican;
 mod server;
+mod testmap;
 mod util;
+mod wait;
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use axum::extract::{Path as UrlPath, Query, State};
@@ -715,7 +717,16 @@ async fn on_maps(c: &Config, map: Option<&str>, cmd: &str) -> Result<Vec<Value>,
     }
     let mut out = vec![];
     for m in targets {
-        let r = server::rcon(c, &m, cmd).await;
+        let r = match wait::target_from_cluster_map(c, &m) {
+            Ok(target) => {
+                let cmd_owned = cmd.to_string();
+                tokio::task::spawn_blocking(move || wait::run_with_output(&target, &cmd_owned))
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|res| res)
+            }
+            Err(e) => Err(e),
+        };
         let title = c.map_info(&m).map(|i| i.title).unwrap_or(m);
         out.push(json!({ "map": title, "reply": r.unwrap_or_else(|e| format!("({e})")) }));
     }

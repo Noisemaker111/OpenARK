@@ -12,18 +12,24 @@ ark start <map>|all          start a map (or every map in the cluster)
 ark stop <map>|all           save and stop a map (or every running map)
 ark restart <map>|running    restart a map (or every running one)
 ark save <map>               save a map's world now
+ark wait <map> ready|stopped|players [--count N|--empty]
+                             wait on log/journal events (no sleeps; exits non-zero on crash)
 ark players                  who is on, per map
 ark dinos <map> [--all|--json]  wild dino census (species, levels, aggression, spawn zones)
 ark say <message>            message everyone on every map
-ark run <map>|all <command>  an admin command, e.g. ark run island DestroyWildDinos
-ark logs <map>               follow a map's server log
+ark run <map>|all <command>  admin command with real output (cluster maps & testmaps)
+ark logs <map>               follow a map or testmap's server log
+ark testmap up <name> [--owner <who>] [--map <Map>] [--mods <ids>] [--livemods <so>] [--no-dinos] [--wait]
+ark testmap down <name> [--purge]
+ark testmap list | status <name> [--json]
+                             isolated test servers (own unit, ports, save, log, owner lock)
 ark backup                   back up every world now
 ark backups                  list backups
 ark update                   update the server files (running maps restart)
 ark password owner|friend <new>
 ark serve                    run the website (the ark-panel service does this)
 
-Maps can be named loosely: island, ragnarok, aberration, extinction, genesis, gen2...";
+Maps can be named loosely (island, ragnarok, aberration, extinction, genesis, gen2...) or by testmap name.";
 
 fn call(token: &str, listen: &str, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
     let mut s = TcpStream::connect(listen).map_err(|e| format!("the panel isn't answering on {listen} ({e}); is ark-panel running?"))?;
@@ -156,11 +162,20 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
             }
             Ok(())
         }
+        ["wait", ref rest @ ..] => crate::wait::cmd_wait(&c, rest),
+        ["testmap", ref rest @ ..] => crate::testmap::cmd(&c, rest),
         ["dinos", ref rest @ ..] if !rest.is_empty() => print_dinos(&p, rest),
         ["say", ..] if a.len() > 1 => p.post("/api/broadcast", json!({ "text": a[1..].join(" ") })).map(|_| println!("sent")),
         ["run", name, ..] if a.len() > 2 => {
+            let cmd_text = a[2..].join(" ");
+            if let Some(tm) = crate::testmap::find(&c.ark_dir, name) {
+                let target = crate::wait::target_from_testmap(&c, &tm);
+                let reply = crate::wait::run_with_output(&target, &cmd_text)?;
+                println!("[{}] {}", target.title, reply);
+                return Ok(());
+            }
             let map = if name == "all" { None } else { Some(p.map(name)?.0) };
-            let r = p.post("/api/console", json!({ "text": a[2..].join(" "), "map": map }))?;
+            let r = p.post("/api/console", json!({ "text": cmd_text, "map": map }))?;
             for x in r["replies"].as_array().into_iter().flatten() {
                 println!("[{}] {}", x["map"].as_str().unwrap_or(""), x["reply"].as_str().unwrap_or(""));
             }
@@ -168,8 +183,12 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
         }
         ["logs", ref name @ ..] if !name.is_empty() => {
             let name = &name.join(" ");
-            let (map, _) = p.map(name)?;
-            let log = p.ark_dir.join("server/ShooterGame/Saved/Logs").join(format!("{map}.log"));
+            let log = if let Some(tm) = crate::testmap::find(&c.ark_dir, name) {
+                c.server_dir().join("ShooterGame/Saved/Logs").join(&tm.log_file)
+            } else {
+                let (map, _) = p.map(name)?;
+                p.ark_dir.join("server/ShooterGame/Saved/Logs").join(format!("{map}.log"))
+            };
             let status = std::process::Command::new("tail").args(["-n", "40", "-F"]).arg(&log).status().map_err(|e| e.to_string())?;
             if status.success() { Ok(()) } else { Err(format!("tail exited with {status}")) }
         }
