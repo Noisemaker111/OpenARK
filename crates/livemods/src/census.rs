@@ -160,7 +160,12 @@ fn classify_actor(cache: &mut HashMap<usize, ActorKind>, actor: usize) -> &Actor
                     .unwrap_or_else(|| class_name.clone())
             };
             let carnivore = reflect::get_bool(actor, "bIsCarnivore").unwrap_or(false);
-            let attack_on_sight = class_attack_on_sight(actor);
+            let ai = inspect_ai(actor);
+            let atk = inspect_wild_attacks(actor);
+            let stops_outside_reach = atk.max_range > 0.0
+                && ai.attack_dest_offset > atk.max_range
+                && ai.flying_stop_offset > atk.max_range;
+            let attack_on_sight = ai.can_acquire_on_sight && atk.wild_real_dmg_attacks > 0 && !stops_outside_reach;
             ActorKind::Dino(DinoClassMeta {
                 species,
                 class_name,
@@ -183,9 +188,15 @@ fn classify_actor(cache: &mut HashMap<usize, ActorKind>, actor: usize) -> &Actor
     })
 }
 
-/// Inspects `Controller` or `AIControllerClass->ClassDefaultObject` to determine whether
-/// wild creatures of this class actively attack targets on sight (rather than fleeing).
-fn class_attack_on_sight(actor: usize) -> bool {
+struct AiInfo {
+    can_acquire_on_sight: bool,
+    attack_dest_offset: f32,
+    flying_stop_offset: f32,
+}
+
+/// Inspects `Controller` or `AIControllerClass->ClassDefaultObject` using ARK's own AI
+/// targeting properties (`bUseOverlapTargetCheck`, `HasEnemyTree`, `bUseAggro`, etc.).
+fn inspect_ai(actor: usize) -> AiInfo {
     let ctrl = reflect::get::<usize>(actor, "Controller")
         .filter(|&c| c != 0)
         .or_else(|| {
@@ -196,18 +207,98 @@ fn class_attack_on_sight(actor: usize) -> bool {
             let cdo = unsafe { *((ai_cls + CLASS_CDO_OFF) as *const usize) };
             (cdo != 0).then_some(cdo)
         });
-    let Some(ai) = ctrl else { return false };
+    let Some(ai) = ctrl else {
+        return AiInfo {
+            can_acquire_on_sight: false,
+            attack_dest_offset: 0.0,
+            flying_stop_offset: 0.0,
+        };
+    };
     let range = reflect::get::<f32>(ai, "NaturalTargetingRange").unwrap_or(0.0);
+    let use_overlap = reflect::get_bool(ai, "bUseOverlapTargetCheck").unwrap_or(false);
     let blocked = reflect::get_bool(ai, "bNotAllowedToFindTargets").unwrap_or(false);
     let corpse_only = reflect::get_bool(ai, "bOnlyOverlapTargetCorpsesUnlessHasTarget").unwrap_or(false);
     let use_aggro = reflect::get_bool(ai, "bUseAggro").unwrap_or(false);
+    let aggro_to_players_off = reflect::get_bool(ai, "AggroToPlayers") == Some(false)
+        || reflect::get_bool(ai, "AggroTowardsPlayers") == Some(false);
     let has_enemy_ptr = reflect::get::<usize>(ai, "HasEnemyTree").unwrap_or(0);
     let has_enemy_tree = if has_enemy_ptr != 0 { reflect::obj_name(has_enemy_ptr) } else { String::new() };
     let force_players = reflect::get_bool(ai, "bForceOnlyTargetingPlayers").unwrap_or(false)
         || reflect::get_bool(ai, "bForceOnlyTargetingPlayerOrTamed").unwrap_or(false);
     let tree_l = has_enemy_tree.to_ascii_lowercase();
     let is_flee = tree_l.is_empty() || tree_l.contains("flee") || tree_l.contains("passive") || tree_l.contains("runaway");
-    range > 0.0 && !blocked && !corpse_only && !is_flee && (force_players || use_aggro)
+    let can_acquire_on_sight = use_overlap
+        && range > 0.0
+        && !blocked
+        && !corpse_only
+        && !aggro_to_players_off
+        && !is_flee
+        && (force_players || use_aggro);
+    let attack_dest_offset = reflect::get::<f32>(ai, "AttackDestinationOffset").unwrap_or(0.0);
+    let flying_stop_offset = reflect::get::<f32>(ai, "FlyingReachedDestinationThresholdOffset").unwrap_or(0.0);
+    AiInfo {
+        can_acquire_on_sight,
+        attack_dest_offset,
+        flying_stop_offset,
+    }
+}
+
+struct AttackSummary {
+    wild_real_dmg_attacks: u32,
+    max_range: f32,
+}
+
+/// Reflects `APrimalDinoCharacter::AttackInfos` (`TArray<FDinoAttackInfo>`) and each
+/// attack's `MeleeDamageType` CDO to check whether wild instances have any AI-usable attack
+/// that actually deals damage (excludes impulse-only nudges like Diplodocus and attacks
+/// disabled for wild/AI use via `bSkipUntamed`/`bSkipAI`).
+fn inspect_wild_attacks(actor: usize) -> AttackSummary {
+    let Some((arr_off, elem_size, ustruct)) = reflect::struct_array_info(actor, "AttackInfos") else {
+        return AttackSummary { wild_real_dmg_attacks: 0, max_range: 0.0 };
+    };
+    let (data, num) = unsafe { read_tarray(actor + arr_off) };
+    if data.is_null() || num == 0 {
+        return AttackSummary { wild_real_dmg_attacks: 0, max_range: 0.0 };
+    }
+    let skip_untamed = reflect::struct_bool_spec(ustruct, "bSkipUntamed");
+    let skip_ai = reflect::struct_bool_spec(ustruct, "bSkipAI");
+    let range_off = reflect::struct_field_offset(ustruct, "AttackRange");
+    let dmg_off = reflect::struct_field_offset(ustruct, "MeleeDamageAmount");
+    let proj_off = reflect::struct_field_offset(ustruct, "ProjectileClass");
+    let state_off = reflect::struct_field_offset(ustruct, "AttackStateTypeClass");
+    let dt_off = reflect::struct_field_offset(ustruct, "MeleeDamageType");
+
+    let mut wild_real_dmg_attacks = 0u32;
+    let mut max_range = 0.0f32;
+
+    for i in 0..num.min(64) {
+        let base = unsafe { data.add(i * elem_size) as usize };
+        if skip_untamed.is_some_and(|(o, m)| (unsafe { *((base + o) as *const u8) } & m) != 0)
+            || skip_ai.is_some_and(|(o, m)| (unsafe { *((base + o) as *const u8) } & m) != 0)
+        {
+            continue;
+        }
+        let r = range_off.map(|o| unsafe { *((base + o) as *const f32) }).unwrap_or(0.0);
+        if r.is_finite() && r > max_range {
+            max_range = r;
+        }
+        let dmg = dmg_off.map(|o| unsafe { *((base + o) as *const i32) }).unwrap_or(0);
+        let proj = proj_off.map(|o| unsafe { *((base + o) as *const usize) }).unwrap_or(0);
+        let state = state_off.map(|o| unsafe { *((base + o) as *const usize) }).unwrap_or(0);
+        let dt_non_damaging = dt_off
+            .map(|o| unsafe { *((base + o) as *const usize) })
+            .filter(|&p| p != 0)
+            .map(|cls| unsafe { *((cls + CLASS_CDO_OFF) as *const usize) })
+            .filter(|&cdo| cdo != 0)
+            .is_some_and(|cdo| {
+                reflect::get_bool(cdo, "bDontActuallyDealDamage").unwrap_or(false)
+                    || reflect::get_bool(cdo, "bDamageImpulseOnly").unwrap_or(false)
+            });
+        if !dt_non_damaging && (dmg > 0 || proj != 0 || state != 0) {
+            wild_real_dmg_attacks += 1;
+        }
+    }
+    AttackSummary { wild_real_dmg_attacks, max_range }
 }
 
 #[derive(Clone, Copy)]
@@ -513,8 +604,6 @@ impl SpeciesAgg {
         }
         if attack_on_sight {
             self.attack_on_sight += 1;
-        }
-        if carnivore || attack_on_sight {
             self.aggressive += 1;
         }
         self.level_sum += level.max(0) as u64;
@@ -648,8 +737,6 @@ fn write_census(st: &mut CensusState, world: usize, dir: &Path) {
                     }
                     if aos {
                         total_aos += 1;
-                    }
-                    if carn || aos {
                         total_aggressive += 1;
                     }
                     total_level_sum += level_val.max(0) as u64;
