@@ -69,6 +69,8 @@ impl Counts {
 pub struct Sampler {
     counts: Arc<Mutex<Vec<Counts>>>,
     stop: Arc<AtomicBool>,
+    /// Total time the sampled threads spent suspended: the profiler's whole cost to them.
+    suspended_ns: Arc<AtomicU64>,
 }
 
 #[repr(C, align(16))]
@@ -177,6 +179,8 @@ impl Sampler {
             });
         }
         let (c, s) = (counts.clone(), stop.clone());
+        let suspended_ns = Arc::new(AtomicU64::new(0));
+        let held = suspended_ns.clone();
         std::thread::spawn(move || {
             let mut frames = [0u32; MAX_FRAMES];
             // A high-resolution timer keeps the period whatever the system timer
@@ -197,12 +201,14 @@ impl Sampler {
                 for (i, t) in targets.iter().enumerate() {
                     suspended.store(i as u64, Relaxed);
                     walking.store(now_ms(), Relaxed);
+                    let t0 = Instant::now();
                     if unsafe { SuspendThread(t.handle) } == u32::MAX {
                         walking.store(0, Relaxed);
                         continue;
                     }
                     let n = walk(t, base, end, &mut frames);
                     unsafe { ResumeThread(t.handle) };
+                    held.fetch_add(t0.elapsed().as_nanos() as u64, Relaxed);
                     walking.store(0, Relaxed);
                     let Some(n) = n else { continue };
                     let mut all = c.lock().unwrap();
@@ -236,7 +242,11 @@ impl Sampler {
                 unsafe { CloseHandle(timer) };
             }
         });
-        Some(Sampler { counts, stop })
+        Some(Sampler { counts, stop, suspended_ns })
+    }
+
+    pub fn suspended_ns(&self) -> u64 {
+        self.suspended_ns.load(Relaxed)
     }
 
     pub fn counts(&self) -> Vec<Counts> {

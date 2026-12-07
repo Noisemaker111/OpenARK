@@ -461,3 +461,60 @@ pub fn session_rhi_summary() -> SessionRhiSummary {
 pub(crate) fn write_profile() {
     let _ = std::fs::write(crate::exe_dir().join("ark-render-profile.txt"), report(&zero(), &snapshot()).0);
 }
+
+/// Frame counters at the start of a stretch of play (`window`).
+pub struct WindowBase {
+    at_ns: u64,
+    frames: u64,
+    hist: [u64; 251],
+    thread_ns: [u64; 3],
+    bound: [u64; 3],
+}
+
+/// How the frames went since `base`: (seconds, frames, p50/p95/p99/max frame ms, average
+/// game/render/GPU ms per frame, frames bound by each of the three).
+pub struct Window {
+    pub secs: f64,
+    pub frames: u64,
+    pub pct: [u64; 4],
+    pub thread_ms: [f64; 3],
+    pub bound: [u64; 3],
+}
+
+fn window_base() -> WindowBase {
+    WindowBase {
+        at_ns: now_ns(),
+        frames: FRAMES.load(Relaxed),
+        hist: std::array::from_fn(|i| FRAME_MS[i].load(Relaxed)),
+        thread_ns: THREAD_NS.each_ref().map(|a| a.load(Relaxed)),
+        bound: BOUND_BY.each_ref().map(|a| a.load(Relaxed)),
+    }
+}
+
+/// The stretch since the last call (None the first time), from the same counters the
+/// profile uses; reads atomics only, so any thread may call it.
+pub fn window(prev: &mut Option<WindowBase>) -> Option<Window> {
+    let now = window_base();
+    let Some(p) = prev.replace(now) else { return None };
+    let now = prev.as_ref().unwrap();
+    let hist: [u64; 251] = std::array::from_fn(|i| now.hist[i] - p.hist[i]);
+    let n: u64 = hist.iter().sum();
+    let at = |q: f64| {
+        let target = (n as f64 * q) as u64;
+        let mut acc = 0;
+        hist.iter().position(|&c| {
+            acc += c;
+            acc > target
+        }).unwrap_or(250) as u64
+    };
+    let max = hist.iter().rposition(|&c| c > 0).unwrap_or(0) as u64;
+    let frames = now.frames - p.frames;
+    let per = |i: usize| if frames == 0 { 0.0 } else { (now.thread_ns[i] - p.thread_ns[i]) as f64 / frames as f64 / 1e6 };
+    Some(Window {
+        secs: (now.at_ns - p.at_ns) as f64 / 1e9,
+        frames,
+        pct: if n == 0 { [0; 4] } else { [at(0.5), at(0.95), at(0.99), max] },
+        thread_ms: [per(0), per(1), per(2)],
+        bound: std::array::from_fn(|i| now.bound[i] - p.bound[i]),
+    })
+}

@@ -130,6 +130,10 @@ struct Fields {
     my_player_data: usize,
     player: Option<usize>,
     password_to_enter: Option<usize>,
+    /// `USceneComponent::ComponentToWorld` and `APlayerState::PlayerName`, client only:
+    /// where the player stands and who they are, for the play-session timeline.
+    component_to_world: Option<usize>,
+    player_name: Option<usize>,
 }
 
 fn fields() -> Option<&'static Fields> {
@@ -147,6 +151,8 @@ fn fields() -> Option<&'static Fields> {
                 my_player_data: AShooterPlayerState_MyPlayerData,
                 player: Some(APlayerController_Player),
                 password_to_enter: Some(ULocalPlayer_PasswordToEnter),
+                component_to_world: Some(USceneComponent_ComponentToWorld),
+                player_name: Some(APlayerState_PlayerName),
             });
         }
         // The server is another build; read its PDB once (bench runs only).
@@ -171,6 +177,8 @@ fn fields() -> Option<&'static Fields> {
                     my_player_data: v[5],
                     player: None,
                     password_to_enter: None,
+                    component_to_world: None,
+                    player_name: None,
                 })
             }
             Err(e) => {
@@ -1002,6 +1010,33 @@ fn poll_diag_context(e: &Engine) {
             *guard = Some(cur);
         }
     }
+    if let (Some(f), Some(pc)) = (fields(), any_controller(e)) {
+        crate::timeline::set_place(place(f, pc), player_name(f, pc).as_deref());
+    }
+}
+
+/// Where the local player's body is in the world (its root component's transform).
+fn place(f: &Fields, pc: *mut c_void) -> Option<[f32; 3]> {
+    let ctw = f.component_to_world?;
+    let pawn = unsafe { *((pc as *const u8).add(f.pawn) as *const *const u8) };
+    if pawn.is_null() {
+        return None;
+    }
+    let root = unsafe { *(pawn.add(f.root_component) as *const *const u8) };
+    if root.is_null() {
+        return None;
+    }
+    // FTransform: Rotation, then Translation (each 16 bytes, vectorised).
+    Some(unsafe { *(root.add(ctw + 16) as *const [f32; 3]) })
+}
+
+fn player_name(f: &Fields, pc: *mut c_void) -> Option<String> {
+    let off = f.player_name?;
+    let ps = unsafe { *((pc as *const u8).add(f.player_state) as *const *const u8) };
+    if ps.is_null() {
+        return None;
+    }
+    Some(read_fstring(unsafe { &*(ps.add(off) as *const FString) }))
 }
 
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
