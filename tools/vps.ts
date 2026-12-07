@@ -34,6 +34,7 @@ import { deflateSync } from "node:zlib";
 
 const REPO = resolve(import.meta.dir, "..");
 const SSH_HOST = process.env.ARK_SSH_HOST || "ark";
+const ARK_BIN = process.env.ARK_BIN || "/srv/ark/bin/ark";
 
 /** POSIX single-quote escaping: immune to $, `, ", \, (, ), |, ;, spaces, newlines. */
 export function shQuote(arg: string): string {
@@ -77,6 +78,8 @@ function usage(): never {
   bun tools/vps.ts build [livemods|arkfix|offpc|panel|modharness|dll|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
   bun tools/vps.ts deploy [--dry-run]
   bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
+  bun tools/vps.ts warm <up|status|down> --map <Map> [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]
+  bun tools/vps.ts prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]
   bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
   bun tools/vps.ts client-sync
   bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> [args...]
@@ -529,25 +532,44 @@ async function cmdStage(args: string[]) {
   const tmIdx = forwardArgs.indexOf("--testmap");
   const tmName = tmIdx >= 0 && forwardArgs[tmIdx + 1] ? forwardArgs[tmIdx + 1] : `stage-${mapArg.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
 
-  // The staging copy of that map's save lives for this run only (an already running one is
-  // used and left as it was).
-  console.log(`[stage] holding staging copy '${tmName}' of ${mapArg}'s save...`);
-  const held = await holdTestmap(tmName, ["--from-save", mapArg, "--offpc-client"]).catch((e) => {
-    console.error(String(e));
-    process.exit(1);
-  });
-  const st = sshExec(["/srv/ark/bin/ark", "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
+  // Check if a warm pair (testmap + serving client in body) is already up so we reuse it without reload/teardown.
+  let warmReused = false;
+  if (!noClient && !pcClient) {
+    const ws = sshExec(`${WINCLIENT}/winclient.sh warm-status ${shQuote(tmName)} 2>/dev/null || true`, { capture: true });
+    if (ws.status === 0 && ws.stdout) {
+      try {
+        const w = JSON.parse(String(ws.stdout).trim());
+        if (w.active && w.status?.serving && w.status?.in_body) {
+          warmReused = true;
+          console.log(`[stage] reusing warm client on '${tmName}' (in_body=true on ${w.status.map}, tick ${w.status.ticks})`);
+        }
+      } catch {}
+    }
+  }
+
+  let held: { release: () => Promise<void> } | null = null;
+  if (!warmReused) {
+    // The staging copy of that map's save lives for this run only (an already running one is
+    // used and left as it was).
+    console.log(`[stage] holding staging copy '${tmName}' of ${mapArg}'s save...`);
+    held = await holdTestmap(tmName, ["--from-save", mapArg, "--offpc-client"]).catch((e) => {
+      console.error(String(e));
+      process.exit(1);
+    });
+  }
+  const st = sshExec([ARK_BIN, "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
   const info = JSON.parse(String(st.stdout || "{}").trim());
 
   // The client is the VPS's own (tools/bench/winclient.sh), so staging runs nothing on the
   // PC; `--pc-client` uses the PC's headless client through run.ts instead. It stays in
   // the world until staging ends and joins again whenever it is dropped: an arkfix stage
-  // restarts the server, then waits for a player again.
+  // on an older testmap restarts the server, then waits for a player again.
   const clientScript = ["spawn", "wait 1800", "quit", ""].join("\n");
   let launch: () => ReturnType<typeof spawn> = () => spawn("true");
   let cleanup: () => void = () => {};
-  if (noClient) {
-    // --no-client: someone else's client is already in the world.
+  const needClient = !noClient && !warmReused;
+  if (!needClient) {
+    // --no-client or warm client already in the world.
   } else if (pcClient) {
     const script = join(REPO, "target", `stage-client-${tmName}.txt`);
     mkdirSync(join(REPO, "target"), { recursive: true });
@@ -577,7 +599,7 @@ async function cmdStage(args: string[]) {
     stopClient();
     process.exit(130);
   });
-  if (!noClient) {
+  if (needClient) {
     (async () => {
       while (staging) {
         const started = Date.now();
@@ -597,16 +619,315 @@ async function cmdStage(args: string[]) {
 
   let code: number | null = 0;
   for (const [kind, artifact] of changes) {
-    const stageCmd = ["/srv/ark/bin/ark", "stage", kind, artifact, ...forwardArgs, "--testmap", tmName];
-    if (!noClient && !forwardArgs.includes("--wait-client")) stageCmd.push("--wait-client");
+    const stageCmd = [ARK_BIN, "stage", kind, artifact, ...forwardArgs, "--testmap", tmName];
+    if (needClient && !forwardArgs.includes("--wait-client")) stageCmd.push("--wait-client");
     console.log(`[stage] ${kind} ${artifact} on ${tmName}`);
     const stage = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });
     code = await new Promise<number | null>((res) => stage.on("exit", res));
     if (code !== 0) break;
   }
-  if (!noClient) stopClient();
-  await held.release();
+  if (needClient) stopClient();
+  if (held) await held.release();
   process.exit(code ?? 1);
+}
+
+/**
+ * `warm <up|status|down> --map <Map> [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]`
+ * Keeps a warm staging server (`--from-save <Map> --offpc-client`) AND a warm headless client
+ * already spawned in a body (`Step::Serve`), so subsequent `prove` / `stage` calls run in ~3-5 s.
+ */
+function cmdWarm(args: string[]) {
+  const sub = args[0];
+  if (!sub || !["up", "status", "down"].includes(sub)) usage();
+  const rest = args.slice(1);
+  const opt = (n: string) => {
+    const i = rest.indexOf(n);
+    return i >= 0 && i + 1 < rest.length ? rest[i + 1] : undefined;
+  };
+  const mapArg = opt("--map") ?? "TheIsland";
+  const tmName = opt("--testmap") ?? `stage-${mapArg.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+  const arkfixSo = opt("--arkfix");
+  const livemodsSo = opt("--livemods");
+  const extra = (opt("--extra") ?? "").split(/\s+/).filter(Boolean);
+
+  if (sub === "status") {
+    const script = `set -euo pipefail
+echo "=== testmap ==="
+${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json || echo '{"state":"down"}'
+echo "=== warm client ==="
+${WINCLIENT}/winclient.sh warm-status ${shQuote(tmName)} 2>/dev/null || echo '{"active":false}'
+`;
+    const r = sshExec(`bash -c ${shQuote(script)}`);
+    process.exit(r.status ?? 1);
+  }
+
+  if (sub === "down") {
+    syncWinclient();
+    const script = `set -euo pipefail
+${WINCLIENT}/winclient.sh warm-down ${shQuote(tmName)} || true
+${shQuote(ARK_BIN)} testmap down ${shQuote(tmName)} --force || true
+`;
+    const r = sshExec(`bash -c ${shQuote(script)}`);
+    process.exit(r.status ?? 1);
+  }
+
+  // warm up: ensure testmap is running with hot-swappable arkfix, then bring up warm client.
+  const t0 = performance.now();
+  syncWinclient();
+  const upFlags = ["--from-save", mapArg, "--offpc-client", "--wait"];
+  if (arkfixSo) upFlags.push("--arkfix", arkfixSo);
+  if (livemodsSo) upFlags.push("--livemods", livemodsSo);
+  const script = `set -euo pipefail
+t_tm0=$(date +%s%3N)
+if ! ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json 2>/dev/null | grep -q '"online"'; then
+  ${shQuote(ARK_BIN)} testmap up ${shQuote(tmName)} ${upFlags.map(shQuote).join(" ")}
+fi
+t_tm1=$(date +%s%3N)
+echo "[warm] testmap ${tmName} online ($((t_tm1 - t_tm0)) ms)"
+t_cl0=$(date +%s%3N)
+${WINCLIENT}/winclient.sh warm-up ${shQuote(tmName)} ${extra.map(shQuote).join(" ")}
+t_cl1=$(date +%s%3N)
+echo "[warm] client ready ($((t_cl1 - t_cl0)) ms)"
+`;
+  const r = sshExec(`bash -c ${shQuote(script)}`);
+  const ms = Math.round(performance.now() - t0);
+  console.log(`[vps.ts] warm up (${tmName}) finished in ${(ms / 1000).toFixed(2)}s (exit ${r.status})`);
+  process.exit(r.status ?? 1);
+}
+
+/**
+ * `prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]`
+ * Single-SSH end-to-end proof against an already-running warm pair:
+ *   1. Pack changed files locally (or build cooked data mod in ~10 ms).
+ *   2. One SSH stream: unpack delta -> incremental build (if Rust) -> `ark stage` (hot-swap/mount,
+ *      verify exact SHA-256 loaded, verify real server ticks, 0 fatals, same PID, warm client in_body ping).
+ */
+function cmdProve(args: string[]) {
+  const kind = args[0];
+  if (!kind || !["livemods", "arkfix", "mod"].includes(kind)) usage();
+  let artifactArg = "";
+  let mapArg = "TheIsland";
+  let testmapName = "";
+  let profile: "fast" | "release" = "fast";
+  let soakSecs = "2";
+  let workspace = "/srv/ark/dev-build";
+
+  for (let i = 1; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--map" && i + 1 < args.length) mapArg = args[++i];
+    else if (a === "--testmap" && i + 1 < args.length) testmapName = args[++i];
+    else if (a === "--fast") profile = "fast";
+    else if (a === "--release") profile = "release";
+    else if (a === "--soak" && i + 1 < args.length) soakSecs = args[++i];
+    else if (a === "--workspace" && i + 1 < args.length) workspace = args[++i];
+    else if (!a.startsWith("-") && !artifactArg) artifactArg = a;
+    else {
+      console.error(`Unknown option for prove: ${a}`);
+      usage();
+    }
+  }
+  const tmName = testmapName || `stage-${mapArg.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+  const tStart = performance.now();
+
+  if (kind === "livemods" || kind === "arkfix") {
+    const spec = targetSpec(kind);
+    const files: string[] = [];
+    for (const p of spec.paths) collectFiles(p, files);
+    const { buf, rawBytes, wireBytes } = packDeltaPayload(files);
+    const packMs = Math.round(performance.now() - tStart);
+
+    const workspaceToml = [
+      "[workspace]",
+      'resolver = "3"',
+      `members = [${spec.members.map((m) => `"${m}"`).join(", ")}]`,
+      "",
+      "[profile.release]",
+      'debug = "line-tables-only"',
+      "",
+      "[profile.fast]",
+      'inherits = "dev"',
+      "debug = 0",
+      "opt-level = 0",
+      "incremental = true",
+      "",
+    ].join("\n");
+
+    const pkgFlags = spec.packages.map((p) => `-p ${shQuote(p)}`).join(" ");
+    const profileDir = profile === "release" ? "release" : "fast";
+    const profileFlag = profile === "release" ? "--release" : "--profile fast";
+    const rustflags = spec.framePointers ? 'RUSTFLAGS="-C force-frame-pointers=yes"' : "";
+    const builtSo = `${workspace}/target/${profileDir}/${spec.artifacts[0].file}`;
+
+    const pyUnpack = [
+      "import hashlib, io, os, struct, sys, zlib",
+      "ws = sys.argv[1]",
+      "raw = zlib.decompress(sys.stdin.buffer.read())",
+      "inp = io.BytesIO(raw)",
+      "written = skipped = bytes_written = 0",
+      "def rx(n):",
+      "  b = inp.read(n)",
+      "  if len(b) != n: raise EOFError('eof')",
+      "  return b",
+      "while True:",
+      "  plen = struct.unpack('<I', rx(4))[0]",
+      "  if plen == 0: break",
+      "  rel = rx(plen).decode('utf-8')",
+      "  dig = rx(32)",
+      "  dlen = struct.unpack('<I', rx(4))[0]",
+      "  data = rx(dlen)",
+      "  dst = os.path.join(ws, rel)",
+      "  if rel == 'Cargo.lock' and os.path.isfile(dst):",
+      "    skipped += 1; continue",
+      "  if os.path.isfile(dst):",
+      "    with open(dst, 'rb') as f:",
+      "      if hashlib.sha256(f.read()).digest() == dig:",
+      "        skipped += 1; continue",
+      "  os.makedirs(os.path.dirname(dst), exist_ok=True)",
+      "  tmp = dst + '.tmp'",
+      "  with open(tmp, 'wb') as f: f.write(data)",
+      "  os.replace(tmp, dst)",
+      "  written += 1; bytes_written += dlen",
+      "print(f'[prove] sync: {written} changed ({bytes_written} B), {skipped} unchanged', flush=True)",
+    ].join("\n");
+
+    const remoteScript = `set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+WS=${shQuote(workspace)}
+mkdir -p "$WS"
+cd "$WS"
+t0=$(date +%s%3N)
+python3 -c ${shQuote(pyUnpack)} "$WS"
+NEW_TOML=${shQuote(workspaceToml)}
+if [ ! -f Cargo.toml ] || [ "$(cat Cargo.toml)" != "$NEW_TOML" ]; then
+  printf '%s' "$NEW_TOML" > Cargo.toml
+fi
+t1=$(date +%s%3N)
+${rustflags} nice -n 19 cargo build ${profileFlag} ${pkgFlags}
+t2=$(date +%s%3N)
+${shQuote(ARK_BIN)} stage ${shQuote(kind)} ${shQuote(builtSo)} --map ${shQuote(mapArg)} --testmap ${shQuote(tmName)} --soak ${shQuote(soakSecs)}
+t3=$(date +%s%3N)
+echo "[prove] remote timing: unpack=$((t1-t0))ms build=$((t2-t1))ms stage=$((t3-t2))ms remote_total=$((t3-t0))ms"
+`;
+    const r = sshExec(`bash -c ${shQuote(remoteScript)}`, { input: buf });
+    const totalMs = Math.round(performance.now() - tStart);
+    console.log(
+      `[prove] ${kind} (${profile}) pack=${packMs}ms wire=${(wireBytes / 1024).toFixed(1)}KB (raw ${(rawBytes / 1024).toFixed(1)}KB) wall=${totalMs}ms (${(totalMs / 1000).toFixed(2)}s)`
+    );
+    process.exit(r.status ?? 1);
+  }
+
+  // kind === "mod": local mod dir (compile .uasset/.mod in ~10 ms + delta upload + stage) OR Workshop ID.
+  if (!artifactArg) {
+    console.error("prove mod requires <mod-dir-or-workshop-id>");
+    process.exit(1);
+  }
+  const maybeDir = resolve(artifactArg);
+  if (existsSync(join(maybeDir, "mod.json"))) {
+    const manifest = JSON.parse(readFileSync(join(maybeDir, "mod.json"), "utf8"));
+    const modId = String(manifest.id || "");
+    if (!/^\d+$/.test(modId)) {
+      console.error(`invalid mod id '${modId}' in ${join(maybeDir, "mod.json")}`);
+      process.exit(1);
+    }
+    const tBuild0 = performance.now();
+    const b = spawnSync("bun", [join(REPO, "tools", "mod", "mod.ts"), "build", maybeDir], { cwd: REPO, stdio: "inherit" });
+    if (b.status !== 0) process.exit(b.status ?? 1);
+    const modBuildMs = Math.round(performance.now() - tBuild0);
+
+    const distDir = join(maybeDir, "dist");
+    const modFiles: string[] = [];
+    const walkDist = (abs: string, rel: string) => {
+      for (const e of readdirSync(abs, { withFileTypes: true })) {
+        const p = join(abs, e.name);
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) walkDist(p, r);
+        else if (e.isFile()) modFiles.push(r);
+      }
+    };
+    const dotMod = `${modId}.mod`;
+    if (existsSync(join(distDir, dotMod))) modFiles.push(dotMod);
+    if (existsSync(join(distDir, modId))) walkDist(join(distDir, modId), modId);
+
+    const chunks: Buffer[] = [];
+    let rawBytes = 0;
+    for (const rel of modFiles) {
+      const data = readFileSync(join(distDir, rel));
+      const pathBuf = Buffer.from(rel, "utf8");
+      const hash = createHash("sha256").update(data).digest();
+      const hdr = Buffer.alloc(4);
+      hdr.writeUInt32LE(pathBuf.length, 0);
+      const lenBuf = Buffer.alloc(4);
+      lenBuf.writeUInt32LE(data.length, 0);
+      chunks.push(hdr, pathBuf, hash, lenBuf, data);
+      rawBytes += data.length;
+    }
+    chunks.push(Buffer.alloc(4, 0));
+    const wire = deflateSync(Buffer.concat(chunks), { level: 1 });
+    const packMs = Math.round(performance.now() - tBuild0);
+
+    const pyModUnpack = [
+      "import hashlib, io, os, struct, sys, zlib",
+      "root, mod_id = sys.argv[1], sys.argv[2]",
+      "raw = zlib.decompress(sys.stdin.buffer.read())",
+      "inp = io.BytesIO(raw)",
+      "keep = set()",
+      "written = skipped = 0",
+      "def rx(n):",
+      "  b = inp.read(n)",
+      "  if len(b) != n: raise EOFError('eof')",
+      "  return b",
+      "while True:",
+      "  plen = struct.unpack('<I', rx(4))[0]",
+      "  if plen == 0: break",
+      "  rel = rx(plen).decode('utf-8')",
+      "  dig = rx(32)",
+      "  dlen = struct.unpack('<I', rx(4))[0]",
+      "  data = rx(dlen)",
+      "  keep.add(rel)",
+      "  dst = os.path.join(root, rel)",
+      "  if os.path.isfile(dst):",
+      "    with open(dst, 'rb') as f:",
+      "      if hashlib.sha256(f.read()).digest() == dig:",
+      "        skipped += 1; continue",
+      "  os.makedirs(os.path.dirname(dst), exist_ok=True)",
+      "  tmp = dst + '.tmp'",
+      "  with open(tmp, 'wb') as f: f.write(data)",
+      "  os.replace(tmp, dst)",
+      "  written += 1",
+      "mdir = os.path.join(root, mod_id)",
+      "if os.path.isdir(mdir):",
+      "  for dp, _, fns in os.walk(mdir):",
+      "    for fn in fns:",
+      "      full = os.path.join(dp, fn)",
+      "      rel = os.path.relpath(full, root).replace('\\\\', '/')",
+      "      if rel not in keep: os.remove(full)",
+      "print(f'[prove] mod {mod_id} sync: {written} changed, {skipped} unchanged', flush=True)",
+    ].join("\n");
+
+    const modsRoot = "/srv/ark/server/ShooterGame/Content/Mods";
+    const remoteScript = `set -euo pipefail
+t0=$(date +%s%3N)
+python3 -c ${shQuote(pyModUnpack)} ${shQuote(modsRoot)} ${shQuote(modId)}
+t1=$(date +%s%3N)
+${shQuote(ARK_BIN)} stage mod ${shQuote(modId)} --map ${shQuote(mapArg)} --testmap ${shQuote(tmName)} --soak ${shQuote(soakSecs)}
+t2=$(date +%s%3N)
+echo "[prove] remote timing: unpack=$((t1-t0))ms stage=$((t2-t1))ms remote_total=$((t2-t0))ms"
+`;
+    const r = sshExec(`bash -c ${shQuote(remoteScript)}`, { input: wire });
+    const totalMs = Math.round(performance.now() - tStart);
+    console.log(
+      `[prove] mod ${modId} build=${modBuildMs}ms pack=${packMs}ms wire=${(wire.length / 1024).toFixed(1)}KB (raw ${(rawBytes / 1024).toFixed(1)}KB) wall=${totalMs}ms (${(totalMs / 1000).toFixed(2)}s)`
+    );
+    process.exit(r.status ?? 1);
+  }
+
+  // Already-installed Workshop mod ID on VPS: single SSH stage call.
+  const r = sshExec(
+    [ARK_BIN, "stage", "mod", artifactArg, "--map", mapArg, "--testmap", tmName, "--soak", soakSecs].map(shQuote).join(" ")
+  );
+  const totalMs = Math.round(performance.now() - tStart);
+  console.log(`[prove] mod ${artifactArg} wall=${totalMs}ms (${(totalMs / 1000).toFixed(2)}s)`);
+  process.exit(r.status ?? 1);
 }
 
 const WINCLIENT = "/srv/ark/winclient";
@@ -746,6 +1067,12 @@ if (import.meta.main) {
       break;
     case "stage":
       await cmdStage(rest);
+      break;
+    case "warm":
+      cmdWarm(rest);
+      break;
+    case "prove":
+      cmdProve(rest);
       break;
     case "client":
       cmdClient(rest);

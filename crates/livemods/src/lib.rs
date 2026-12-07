@@ -161,9 +161,10 @@ mod tick {
             send(&out);
             receipt(st);
         }
-        if st.last_check.is_none_or(|t| now.duration_since(t).as_millis() >= 500) {
+        if st.last_check.is_none_or(|t| now.duration_since(t).as_millis() >= 50) {
             st.last_check = Some(now);
             check_list(st, now);
+            check_reload_req(st);
         }
         check_reconnect(st);
         crate::analytics::tick(&st.dir, gm);
@@ -242,6 +243,48 @@ mod tick {
         if std::fs::write(&tmp, format!("{sent}\n")).is_ok() {
             let _ = std::fs::rename(&tmp, &done);
         }
+    }
+
+    /// On testmaps, `<state_dir>/live-mod-reload.req` asks livemods to rescan and re-mount
+    /// already-active mods (e.g. after editing a cooked data mod like 123456789) and updates
+    /// `live-mods.json` with `reload_id` so `ark stage mod` sees the real reload finish.
+    fn check_reload_req(st: &mut State) {
+        if std::env::var("ARKFIX_TESTMAP").ok().is_none_or(|v| v.trim().is_empty()) {
+            return;
+        }
+        let req = st.dir.join("live-mod-reload.req");
+        let Ok(raw) = std::fs::read_to_string(&req) else { return };
+        let _ = std::fs::remove_file(&req);
+        let id = raw.trim().to_string();
+        if id.is_empty() {
+            return;
+        }
+        let wanted = std::fs::read_to_string(st.dir.join("live-mods.txt"))
+            .map(|t| plan::parse(&t))
+            .unwrap_or_default();
+        if wanted.is_empty() {
+            return;
+        }
+        match mount::mount(&wanted) {
+            Ok(m) => {
+                eprintln!("livemods: reloaded [{}] (req {id}) in {:.0} ms", sync::ids(&wanted), m.ms);
+                st.freeze_ms = Some(m.ms);
+                let _ = std::fs::write(
+                    st.dir.join("live-mod-reload.res"),
+                    format!("{{\"id\":\"{id}\",\"ok\":true,\"ms\":{:.1}}}\n", m.ms),
+                );
+            }
+            Err(e) => {
+                eprintln!("livemods: reload failed (req {id}): {e}");
+                let clean = e.replace('"', "'");
+                let _ = std::fs::write(
+                    st.dir.join("live-mod-reload.res"),
+                    format!("{{\"id\":\"{id}\",\"ok\":false,\"error\":\"{clean}\"}}\n"),
+                );
+            }
+        }
+        st.last.clear();
+        receipt(st);
     }
 
     fn check_list(st: &mut State, now: Instant) {

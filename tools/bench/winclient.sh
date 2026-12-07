@@ -21,7 +21,7 @@ SRV=/srv/ark/server
 GAME=$ROOT/game
 UP=$ROOT/upload
 WORKSHOP=/srv/ark/Steam/steamapps/workshop/content/346110 # the server's SteamCMD downloads
-DLL=/srv/ark/dev-build-dll/target/x86_64-pc-windows-msvc/release/d3d11.dll # bun tools/vps.ts build dll
+DLL=${WINCLIENT_DLL:-/srv/ark/dev-build-dll/target/x86_64-pc-windows-msvc/release/d3d11.dll} # bun tools/vps.ts build dll
 # Wine with fsync (wine-staging-tkg, Kron4ek/Wine-Builds, unpacked here): the system's
 # Wine 9 sends every wait on an event through wineserver, and the engine's loader and task
 # threads wait constantly (3,700 server calls a second during a map load, 2026-12-07).
@@ -216,11 +216,140 @@ run() {
   [ "$verdict" = ok ] || { echo "FAILED: $verdict"; exit 1; }
 }
 
+warm_meta() { echo "$ROOT/warm/$1.json"; }
+
+# warm-up <testmap> [switches...]: keep one headless Wine client in a body on <testmap>
+# running `Step::Serve` (`ark-bench-status.json` + `ark-bench-req.txt`) so subsequent
+# proofs take seconds instead of reloading the map. Returns as soon as `serve_ready` fires.
+warm_up() {
+  local tm=$1; shift
+  local meta; meta=$(warm_meta "$tm")
+  mkdir -p "$ROOT/warm" "$ROOT/slots"
+  if [ -f "$meta" ]; then
+    local old_unit old_w
+    old_unit=$(jq -r .unit "$meta" 2>/dev/null || true)
+    old_w=$(jq -r .win64 "$meta" 2>/dev/null || true)
+    if [ -n "$old_unit" ] && systemctl --user is-active --quiet "$old_unit" 2>/dev/null && [ -f "$old_w/ark-bench-status.json" ]; then
+      local serving in_body unix_s now_s
+      serving=$(jq -r '.serving // false' "$old_w/ark-bench-status.json" 2>/dev/null || echo false)
+      in_body=$(jq -r '.in_body // false' "$old_w/ark-bench-status.json" 2>/dev/null || echo false)
+      unix_s=$(jq -r '.unix_s // 0' "$old_w/ark-bench-status.json" 2>/dev/null || echo 0)
+      now_s=$(date +%s)
+      if [ "$serving" = true ] && [ "$in_body" = true ] && [ $((now_s - unix_s)) -le 20 ]; then
+        echo "[warm] client already in a body on $tm ($old_unit, $old_w)"
+        cat "$old_w/ark-bench-status.json"
+        return 0
+      fi
+    fi
+    [ -n "$old_unit" ] && stop "$old_unit"
+    rm -f "$meta"
+  fi
+
+  local st W slot="" n lockfd
+  st=$(ark testmap status "$tm" --json) || { echo "no testmap $tm (ark testmap up $tm --offpc-client --wait)" >&2; exit 1; }
+  [ "$(jq -r .state <<<"$st")" = online ] || { echo "testmap $tm is $(jq -r .state <<<"$st"), not online" >&2; exit 1; }
+  [ "$(jq -r .offpc_client <<<"$st")" = true ] || { echo "testmap $tm turns the off-PC client away: make it with --offpc-client" >&2; exit 1; }
+
+  for n in $(seq 1 "$SLOTS"); do
+    if [ -z "$(systemctl --user list-units --state=active,activating,deactivating --no-legend "winclient-$n-*")" ]; then
+      exec {lockfd}>"$ROOT/slots/$n.lock"
+      if flock -n "$lockfd"; then slot=$n; break; fi
+      exec {lockfd}>&-
+    fi
+  done
+  [ -n "$slot" ] || { echo "all $SLOTS client slots are busy (WINCLIENT_SLOTS raises it)" >&2; exit 1; }
+  slot_ready "$slot"
+  W=$(slot_dir "$slot")/game/ShooterGame/Binaries/Win64
+  rm -f "$W"/ark-render* "$W"/ark-bench* "$W"/ark-session-report* "$W/d3d11.dll"
+  cp "$DLL" "$W/d3d11.dll"
+  {
+    echo "join 127.0.0.1:$(jq -r .game_port <<<"$st")?Password=$(jq -r .server_password <<<"$st")"
+    echo "cmd EnableCheats $(jq -r .admin_password <<<"$st")"
+    echo "spawn"
+    echo "serve"
+  } > "$W/ark-bench.txt"
+  local unit=winclient-$slot-warm-$tm
+  start "$unit" -arkbench -arkoffpc "-arkqport=$(jq -r .query_port <<<"$st")" -nosplash -NoBattlEye -noepic \
+    -arkheadless -unattended -nosound -ResX=320 -ResY=180 -windowed -arknosample "$@" >/dev/null
+  jq -n --arg unit "$unit" --arg slot "$slot" --arg win64 "$W" --arg tm "$tm" \
+    '{unit:$unit,slot:($slot|tonumber),win64:$win64,testmap:$tm}' > "$meta.tmp"
+  mv "$meta.tmp" "$meta"
+
+  local t0=$SECONDS verdict="" line kind
+  while :; do
+    local rc=0
+    IFS= read -r -t 90 line || rc=$?
+    if [ $rc -gt 128 ]; then verdict="no event from the game for 90 s: hung"; break; fi
+    [ $rc -eq 0 ] || break
+    kind=$(jq -r .kind <<<"$line" 2>/dev/null) || continue
+    case "$kind" in
+      alive|hitch|heartbeat|busy) continue ;;
+      failed) verdict=$(jq -r .msg <<<"$line"); break ;;
+      bench)
+        local bmsg; bmsg=$(jq -r .msg <<<"$line")
+        if [[ "$bmsg" == *"unknown step"* ]]; then verdict="$bmsg"; break; fi
+        ;;
+      serve_ready) verdict=ok; printf '[%5ds] %s: %s\n' $((SECONDS - t0)) "$kind" "$(jq -r .msg <<<"$line")"; break ;;
+    esac
+    printf '[%5ds] %s: %s\n' $((SECONDS - t0)) "$kind" "$(jq -r .msg <<<"$line" | sed -E 's/(Password=)[^? ]+/\1***/g')"
+  done < <(follow "$unit")
+  if [ "$verdict" != ok ]; then
+    stop "$unit"
+    rm -f "$meta" "$W/d3d11.dll" "$W/ark-bench.txt"
+    echo "FAILED starting warm client on $tm: ${verdict:-exited early}" >&2
+    exit 1
+  fi
+  echo "[warm] warm client ready on $tm in $((SECONDS - t0)) s (unit $unit, dir $W)"
+}
+
+warm_status() {
+  local tm=$1 meta
+  meta=$(warm_meta "$tm")
+  if [ ! -f "$meta" ]; then
+    echo '{"active":false}'
+    return 0
+  fi
+  local unit w active=false status='null'
+  unit=$(jq -r .unit "$meta")
+  w=$(jq -r .win64 "$meta")
+  if systemctl --user is-active --quiet "$unit" 2>/dev/null; then active=true; fi
+  if [ -f "$w/ark-bench-status.json" ]; then status=$(cat "$w/ark-bench-status.json"); fi
+  jq -n --argjson active "$active" --arg unit "$unit" --arg win64 "$w" --arg tm "$tm" --argjson status "$status" \
+    '{active:$active,unit:$unit,win64:$win64,testmap:$tm,status:$status}'
+}
+
+warm_down() {
+  local tm=$1 meta
+  meta=$(warm_meta "$tm")
+  if [ ! -f "$meta" ]; then
+    echo "[warm] no warm client recorded for $tm"
+    return 0
+  fi
+  local unit w
+  unit=$(jq -r .unit "$meta")
+  w=$(jq -r .win64 "$meta")
+  if systemctl --user is-active --quiet "$unit" 2>/dev/null && [ -d "$w" ]; then
+    printf '#id=shutdown\nquit\n' > "$w/ark-bench-req.txt.tmp"
+    mv "$w/ark-bench-req.txt.tmp" "$w/ark-bench-req.txt"
+    local i
+    for i in $(seq 1 25); do
+      systemctl --user is-active --quiet "$unit" 2>/dev/null || break
+      sleep 0.2
+    done
+  fi
+  stop "$unit"
+  rm -f "$w/d3d11.dll" "$w/ark-bench.txt" "$w/ark-bench-req.txt" "$w/ark-bench-status.json" "$meta"
+  echo "[warm] stopped warm client on $tm ($unit)"
+}
+
 case "${1:-}" in
   setup) setup ;;
   env) echo "WINEPREFIX=$ROOT/prefix ARK_DIR=$GAME" ;;
   start) shift; start "$@" ;;
   run) shift; run "$@" ;;
+  warm-up) shift; warm_up "$@" ;;
+  warm-status) shift; warm_status "$@" ;;
+  warm-down) shift; warm_down "$@" ;;
   follow) follow "$2" ;;
   stop) stop "$2" ;;
   *) sed -n '2,16p' "$0"; exit 1 ;;
