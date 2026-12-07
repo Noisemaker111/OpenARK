@@ -31,6 +31,7 @@ import { ModsView } from "./views/ModsView";
 import { PlayersBackupsView } from "./views/PlayersBackupsView";
 import { SystemView } from "./views/SystemView";
 import { GuideView } from "./views/GuideView";
+import { PerformanceView } from "./views/PerformanceView";
 import { HubHomeView } from "./views/HubHomeView";
 import { HubAccessView } from "./views/HubAccessView";
 import { GameServerView, type GameServerTab } from "./views/GameServerView";
@@ -594,6 +595,8 @@ export function App() {
               />
             ) : tab === "guide" ? (
               <GuideView status={status} clientInfo={clientInfo} onJumpTab={(t) => switchArkTab(t)} />
+            ) : tab === "performance" ? (
+              <PerformanceView status={status} />
             ) : tab === "rates" && cfg ? (
               <RatesView
                 key={`${ratesScope}:${ratesSearch}`}
@@ -604,7 +607,7 @@ export function App() {
                 onRefreshSettings={refreshSettings}
               />
             ) : tab === "mods" && cfg ? (
-              <ModsView cfg={cfg} owner={status.me.owner} onRefreshSettings={refreshSettings} />
+              <ModsView cfg={cfg} status={status} owner={status.me.owner} onRefreshSettings={refreshSettings} />
             ) : tab === "players" ? (
               <PlayersBackupsView
                 status={status}

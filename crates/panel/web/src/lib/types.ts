@@ -138,6 +138,13 @@ export interface WorkshopItem {
   size_mb?: number;
   subscribers?: number;
   app?: string | number;
+  updated?: number;
+}
+
+/** `/api/mods/status`: the server's side of every mod in the settings. */
+export interface ModsStatus {
+  mods: Array<{ id: string; every_map: boolean; maps: string[]; server_copy: number | null; updated: number | null }>;
+  maps: Array<{ map: string; title: string; running: boolean; started: number | null; loaded: string[]; wanted: string[]; restart: string | null }>;
 }
 
 export interface BackupItem {
