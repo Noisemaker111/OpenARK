@@ -109,6 +109,19 @@ static TELEMETRY_SKIPPED: AtomicBool = AtomicBool::new(false);
 static BOOT_CLEANUP_DONE: AtomicBool = AtomicBool::new(false);
 static POST_STASIS_TRIM_DONE: AtomicBool = AtomicBool::new(false);
 static BOOT_DONE_INSTANT: OnceLock<Instant> = OnceLock::new();
+/// Exported by gen 1 so hot-swapped generations never re-run one-time boot cleanup / GC.
+#[unsafe(no_mangle)]
+pub static arkfix_ram_boot_done: AtomicBool = AtomicBool::new(false);
+
+fn shared_ram_boot_done() -> &'static AtomicBool {
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_ram_boot_done".as_ptr()) };
+    if !sym.is_null() {
+        unsafe { &*(sym as *const AtomicBool) }
+    } else {
+        &arkfix_ram_boot_done
+    }
+}
+
 /// Exported by gen 1 so hot-swapped generations share the exact last-seen `SaveWorld` timestamp.
 #[unsafe(no_mangle)]
 pub static arkfix_last_save_time_bits: AtomicU64 = AtomicU64::new(0);
@@ -475,6 +488,12 @@ pub(crate) fn on_boot_complete() {
     if BOOT_CLEANUP_DONE.swap(true, Ordering::AcqRel) {
         return;
     }
+    if shared_ram_boot_done().swap(true, Ordering::AcqRel) {
+        // Hot-swapped generation into an already-booted server: skip boot sweep/GC so we don't
+        // fault cold pages back out of zswap or stall the game thread; keep SaveWorld reclaim active.
+        POST_STASIS_TRIM_DONE.store(true, Ordering::Release);
+        return;
+    }
     let _ = BOOT_DONE_INSTANT.set(Instant::now());
     let hot_arena = if active(BIT_RAM_OPT) { cold::switch_thread_to_hot_arena() } else { None };
     if cas_enabled() {
@@ -616,14 +635,14 @@ pub(crate) fn on_tick(gm: usize) {
                 slot.store(bits, Ordering::Release);
                 if POST_STASIS_TRIM_DONE.load(Ordering::Relaxed) {
                     eprintln!("arkfix: ram/cold detected SaveWorld completion (t={save_t:.1}s); scheduling zero-drift re-reclaim");
-                    cold::notify_reclaim_needed(cold::ReclaimReason::SaveWorld, 3, 8);
+                    cold::notify_reclaim_needed(cold::ReclaimReason::SaveWorld, 3, 5);
                 }
             }
         } else if save_t > 0.0 && bits != slot.load(Ordering::Acquire) {
             slot.store(bits, Ordering::Release);
             if POST_STASIS_TRIM_DONE.load(Ordering::Relaxed) {
                 eprintln!("arkfix: ram/cold detected SaveWorld completion (t={save_t:.1}s); scheduling zero-drift re-reclaim");
-                cold::notify_reclaim_needed(cold::ReclaimReason::SaveWorld, 3, 8);
+                cold::notify_reclaim_needed(cold::ReclaimReason::SaveWorld, 3, 5);
             }
         }
     }
