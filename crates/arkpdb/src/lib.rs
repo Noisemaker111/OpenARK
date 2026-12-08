@@ -6,5 +6,6 @@ pub mod linux_index;
 pub mod matcher;
 pub mod query;
 pub mod scan;
+pub mod sdk;
 pub mod types;
 pub mod win_index;
