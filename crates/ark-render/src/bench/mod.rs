@@ -799,7 +799,9 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     poll_ipc_join(e);
     if e.exe == Exe::Client {
         crate::browserfix::on_game_tick();
-        crate::livemods::tick(controller(e));
+        let pc = controller(e);
+        crate::livemods::tick(pc);
+        crate::map::tick_local(pc);
     }
     if !AUTOJOIN_DONE.load(Relaxed) {
         if let Ok(mut run) = RUN.try_lock() {
