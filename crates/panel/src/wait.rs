@@ -21,6 +21,7 @@ pub struct Target {
     pub unit: String,
     pub user_unit: bool,
     pub log_path: PathBuf,
+    pub save_paths: Vec<PathBuf>,
     pub state_dir: PathBuf,
     pub rcon_port: u16,
     pub admin_password: String,
@@ -32,6 +33,7 @@ pub fn target_from_testmap(c: &Config, e: &TestMapEntry) -> Target {
         unit: e.unit.clone(),
         user_unit: true,
         log_path: c.server_dir().join("ShooterGame/Saved/Logs").join(&e.log_file),
+        save_paths: vec![c.saved_dir().join(&e.save_dir_name).join(format!("{}.ark", e.map))],
         state_dir: e.state_dir.clone(),
         rcon_port: e.rcon_port,
         admin_password: e.admin_password.clone(),
@@ -41,11 +43,16 @@ pub fn target_from_testmap(c: &Config, e: &TestMapEntry) -> Target {
 pub fn target_from_cluster_map(c: &Config, map: &str) -> Result<Target, String> {
     let info = c.map_info(map).ok_or_else(|| format!("no map called '{map}'"))?;
     let (_, _, rcon_port) = config::ports(&c.game, info.index);
+    let fname = format!("{}.ark", info.map);
     Ok(Target {
         title: info.title,
         unit: c.unit(&info.map),
         user_unit: false,
         log_path: c.server_dir().join("ShooterGame/Saved/Logs").join(format!("{}.log", info.map)),
+        save_paths: vec![
+            c.saved_dir().join("SavedArks").join(&fname),
+            c.saved_dir().join(&info.map).join(&fname),
+        ],
         state_dir: c.ark_dir.join("maps").join(&info.map),
         rcon_port,
         admin_password: c.game.admin_password.clone(),
@@ -108,6 +115,106 @@ fn unit_main_pid(t: &Target) -> Option<u32> {
         .filter(|&p| p > 0)
 }
 
+/// Returns the running game server's PID (`child.pid` under `ark supervise`, else `MainPID`).
+fn target_child_pid(t: &Target) -> Option<u32> {
+    if let Ok(raw) = std::fs::read_to_string(t.state_dir.join("child.pid")) {
+        if let Ok(p) = raw.trim().parse::<u32>() {
+            if p > 0 && Path::new(&format!("/proc/{p}")).exists() {
+                return Some(p);
+            }
+        }
+    }
+    unit_main_pid(t)
+}
+
+fn rotated_log_index(base_stem: &str, base_ext: &str, file_name: &str) -> Option<u64> {
+    let rest = file_name.strip_prefix(base_stem)?.strip_prefix('_')?;
+    let digits = rest.strip_suffix(base_ext)?.strip_suffix('.')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<u64>().ok()
+}
+
+/// Returns `base_log` plus Unreal Engine's rotated sibling log paths (`<stem>_2.log`, and
+/// any existing `<stem>_<N>.log` in the same folder). When a handover standby boots while
+/// the old server still holds `<Map>.log` open, UE opens `<Map>_2.log` (or `_3.log`, ...).
+pub fn log_sibling_paths(base_log: &Path) -> Vec<PathBuf> {
+    let mut out = vec![base_log.to_path_buf()];
+    let (Some(parent), Some(stem), Some(ext)) = (
+        base_log.parent(),
+        base_log.file_stem().and_then(|s| s.to_str()),
+        base_log.extension().and_then(|s| s.to_str()),
+    ) else {
+        return out;
+    };
+    let mut indexed: Vec<(u64, PathBuf)> = vec![(2, parent.join(format!("{stem}_2.{ext}")))];
+    if let Ok(rd) = std::fs::read_dir(parent) {
+        for entry in rd.flatten() {
+            if let Some(name) = entry.file_name().to_str() {
+                if let Some(n) = rotated_log_index(stem, ext, name) {
+                    if !indexed.iter().any(|(k, _)| *k == n) {
+                        indexed.push((n, entry.path()));
+                    }
+                }
+            }
+        }
+    }
+    indexed.sort_by_key(|(n, _)| *n);
+    for (_, p) in indexed {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn open_log_from_proc(pid: u32, siblings: &[PathBuf]) -> Option<PathBuf> {
+    let fd_dir = PathBuf::from(format!("/proc/{pid}/fd"));
+    let rd = std::fs::read_dir(fd_dir).ok()?;
+    let canon_parent = siblings.first().and_then(|p| p.parent()).and_then(|d| std::fs::canonicalize(d).ok());
+    for entry in rd.flatten() {
+        let Ok(target) = std::fs::read_link(entry.path()) else { continue };
+        if let Some(hit) = siblings.iter().find(|s| **s == target) {
+            return Some(hit.clone());
+        }
+        if let (Some(cp), Some(tp), Some(tname)) = (&canon_parent, target.parent(), target.file_name()) {
+            if std::fs::canonicalize(tp).ok().as_ref() == Some(cp) {
+                if let Some(hit) = siblings.iter().find(|s| s.file_name() == Some(tname)) {
+                    return Some(hit.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Resolves the log file the running server is actively writing to: checks `/proc/<pid>/fd`
+/// first on Linux, then falls back to the newest existing file among `log_sibling_paths`.
+pub fn resolve_active_log_path(base_log: &Path, child_pid: Option<u32>) -> PathBuf {
+    let siblings = log_sibling_paths(base_log);
+    #[cfg(target_os = "linux")]
+    if let Some(pid) = child_pid {
+        if let Some(open) = open_log_from_proc(pid, &siblings) {
+            return open;
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = child_pid;
+
+    siblings
+        .into_iter()
+        .enumerate()
+        .filter_map(|(idx, p)| {
+            let mt = std::fs::metadata(&p).ok()?.modified().ok()?;
+            Some((mt, idx, p))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
+        .map(|(_, _, p)| p)
+        .unwrap_or_else(|| base_log.to_path_buf())
+}
+
 fn recent_journal_tail(t: &Target, n: usize) -> String {
     let mut cmd = Command::new("journalctl");
     if t.user_unit {
@@ -163,13 +270,13 @@ fn spawn_journal(t: &Target, tx: mpsc::Sender<Ev>) -> Result<Child, String> {
     Ok(child)
 }
 
-fn spawn_log_tail(log_path: &Path, pid: Option<u32>, from_start: bool, tx: mpsc::Sender<Ev>) -> Result<Child, String> {
+fn spawn_log_tail(log_paths: &[PathBuf], pid: Option<u32>, from_start: bool, tx: mpsc::Sender<Ev>) -> Result<Child, String> {
     let mut cmd = Command::new("tail");
     if let Some(p) = pid {
         cmd.arg(format!("--pid={p}"));
     }
-    cmd.args(["-n", if from_start { "+1" } else { "0" }, "-F"])
-        .arg(log_path)
+    cmd.args(["-q", "-n", if from_start { "+1" } else { "0" }, "-F"])
+        .args(log_paths)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -234,25 +341,107 @@ pub fn canary_event(line: &str) -> Option<CanaryEvent> {
     None
 }
 
+fn file_mtime_and_len(path: &Path) -> Option<((u64, u32), u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let dur = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(((dur.as_secs(), dur.subsec_nanos()), meta.len()))
+}
+
+/// Captures each candidate `.ark` save path's pre-save mtime (newest existing file first).
+pub fn snapshot_save_files(paths: &[PathBuf]) -> Vec<(PathBuf, Option<(u64, u32)>)> {
+    let mut out: Vec<(PathBuf, Option<(u64, u32)>)> = paths
+        .iter()
+        .map(|p| (p.clone(), file_mtime_and_len(p).map(|(mt, _)| mt)))
+        .collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out
+}
+
+/// True only when at least one candidate `.ark` save file has size > 0 and an mtime strictly
+/// newer than its pre-save snapshot (or was newly created with size > 0).
+pub fn save_file_advanced(before: &[(PathBuf, Option<(u64, u32)>)]) -> bool {
+    before.iter().any(|(path, prev_mt)| {
+        let Some((now_mt, len)) = file_mtime_and_len(path) else { return false };
+        if len == 0 {
+            return false;
+        }
+        match prev_mt {
+            Some(prev) => now_mt > *prev,
+            None => true,
+        }
+    })
+}
+
+/// True when ARK's RCON reply to `SaveWorld` confirmed the world was saved.
+pub fn rcon_save_succeeded(reply: &str) -> bool {
+    reply.to_ascii_lowercase().contains("world saved")
+}
+
+fn wait_save_file_advanced(before: &[(PathBuf, Option<(u64, u32)>)], timeout: Duration) -> bool {
+    if before.is_empty() {
+        return false;
+    }
+    if save_file_advanced(before) {
+        return true;
+    }
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        #[cfg(target_os = "linux")]
+        {
+            let rem = deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(250));
+            let watch_target = before.iter().find(|(p, _)| p.parent().is_some_and(Path::is_dir));
+            let t_wait = Instant::now();
+            if let Some((p, _)) = watch_target {
+                let _ = wait_file_modified(p, rem);
+            }
+            if save_file_advanced(before) {
+                return true;
+            }
+            if t_wait.elapsed() < Duration::from_millis(10) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if save_file_advanced(before) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Follows a server that has just switched to new libraries until it has run `window` and
 /// written a world save (forked, or the game's own under an older arkfix). When `trigger_save`
 /// is true, actively issues RCON `SaveWorld` right after attaching the journal & log streams so
 /// the canary proves saving in ~1 s instead of waiting 15 min for ARK's passive autosave timer.
+/// Tails both `<Map>.log` and UE's rotated handover siblings (`<Map>_2.log`, ...) and also
+/// verifies RCON `World Saved` + `.ark` disk mtime advancement so log rotation never false-fails
+/// and a hung/failed save never false-passes.
 /// Fails immediately on the first crash, or when no save completes within `autosave_limit`.
 pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration, trigger_save: bool) -> Result<(), String> {
+    let save_before = snapshot_save_files(&t.save_paths);
+    let log_paths = log_sibling_paths(&t.log_path);
     let (tx, rx) = mpsc::channel();
     let journal = spawn_journal(t, tx.clone())?;
-    let log = spawn_log_tail(&t.log_path, None, false, tx)?;
+    let log = spawn_log_tail(&log_paths, None, false, tx.clone())?;
     let _guard = ChildGuard(vec![journal, log]);
     if trigger_save {
         let port = t.rcon_port;
         let pw = t.admin_password.clone();
+        let tx_save = tx.clone();
         std::thread::spawn(move || {
             // Brief settle so journal/tail children open their streams before SaveWorld writes.
             std::thread::sleep(Duration::from_millis(200));
-            let _ = arkrcon::command_at("127.0.0.1", port, &pw, "SaveWorld", Duration::from_secs(45));
+            if let Ok(reply) = arkrcon::command_at("127.0.0.1", port, &pw, "SaveWorld", Duration::from_secs(45)) {
+                if rcon_save_succeeded(&reply) && wait_save_file_advanced(&save_before, Duration::from_secs(5)) {
+                    let _ = tx_save.send(Ev::Log("World Save Complete (RCON + disk)".into()));
+                }
+            }
         });
     }
+    drop(tx);
     watch_canary_events(&rx, &t.title, window, autosave_limit)
 }
 
@@ -328,16 +517,17 @@ pub fn wait_ready(t: &Target) -> Result<(), String> {
     }
 
     let pid = unit_main_pid(t);
+    let active_log = resolve_active_log_path(&t.log_path, target_child_pid(t));
     let (tx, rx) = mpsc::channel();
     let mut guards = ChildGuard(Vec::new());
     guards.0.push(spawn_journal(t, tx.clone())?);
-    guards.0.push(spawn_log_tail(&t.log_path, pid, true, tx.clone())?);
+    guards.0.push(spawn_log_tail(&[active_log.clone()], pid, true, tx.clone())?);
     if let Some(p) = pid {
         if let Some(w) = spawn_pid_watch(p, tx.clone()) {
             guards.0.push(w);
         }
     }
-    println!("[wait 0.0s] following {} ({}, log {})", t.title, t.unit, t.log_path.display());
+    println!("[wait 0.0s] following {} ({}, log {})", t.title, t.unit, active_log.display());
 
     let fmt_t = || format!("{:.1}s", started.elapsed().as_secs_f64());
 
@@ -494,10 +684,11 @@ pub fn wait_players(t: &Target, min_count: usize, want_empty: bool) -> Result<()
     }
 
     let pid = unit_main_pid(t);
+    let log_paths = log_sibling_paths(&t.log_path);
     let (tx, rx) = mpsc::channel();
     let mut guards = ChildGuard(Vec::new());
     guards.0.push(spawn_journal(t, tx.clone())?);
-    guards.0.push(spawn_log_tail(&t.log_path, pid, false, tx.clone())?);
+    guards.0.push(spawn_log_tail(&log_paths, pid, false, tx.clone())?);
     if let Some(p) = pid {
         if let Some(w) = spawn_pid_watch(p, tx.clone()) {
             guards.0.push(w);
@@ -599,19 +790,20 @@ fn is_no_response(reply: &str) -> bool {
 ///    `liblivemods.so`) for `GetAllState`, `GetAll`, `ListDinos`, `GetAllNumbers`, `Obj List`, etc.
 /// 4. Live dino census fallback (`dino-census.req` -> `dino-census.json`) on cluster maps.
 pub fn run_with_output(t: &Target, cmd: &str) -> Result<String, String> {
-    let log_pos = std::fs::metadata(&t.log_path).map(|m| m.len()).unwrap_or(0);
+    let active_log = resolve_active_log_path(&t.log_path, target_child_pid(t));
+    let log_pos = std::fs::metadata(&active_log).map(|m| m.len()).unwrap_or(0);
     let rcon_reply = arkrcon::command_at("127.0.0.1", t.rcon_port, &t.admin_password, cmd, Duration::from_secs(30))?;
     if !is_no_response(&rcon_reply) {
         return Ok(rcon_reply);
     }
 
     // Check log delta immediately, then wait up to 200 ms via inotify for a flush.
-    if let Some(delta) = read_log_delta(&t.log_path, log_pos) {
+    if let Some(delta) = read_log_delta(&active_log, log_pos) {
         return Ok(delta);
     }
     #[cfg(target_os = "linux")]
-    if wait_file_modified(&t.log_path, Duration::from_millis(200)) {
-        if let Some(delta) = read_log_delta(&t.log_path, log_pos) {
+    if wait_file_modified(&active_log, Duration::from_millis(200)) {
+        if let Some(delta) = read_log_delta(&active_log, log_pos) {
             return Ok(delta);
         }
     }
@@ -891,6 +1083,11 @@ mod tests {
         tx.send(Ev::Journal("arkfix: background save of TheIsland.ark done: game thread 120 ms".into())).unwrap();
         assert!(watch_canary_events(&rx, "TheIsland", Duration::from_millis(20), Duration::from_secs(5)).is_ok());
 
+        // Verified RCON + disk mtime save event passes after `window` too.
+        let (tx_rcon, rx_rcon) = mpsc::channel();
+        tx_rcon.send(Ev::Log("World Save Complete (RCON + disk)".into())).unwrap();
+        assert!(watch_canary_events(&rx_rcon, "TheIsland", Duration::from_millis(20), Duration::from_secs(5)).is_ok());
+
         let (tx2, rx2) = mpsc::channel();
         tx2.send(Ev::Journal("Signal 11 caught.".into())).unwrap();
         let err = watch_canary_events(&rx2, "Ragnarok", Duration::from_secs(60), Duration::from_secs(90)).unwrap_err();
@@ -899,6 +1096,72 @@ mod tests {
         let (_tx3, rx3) = mpsc::channel::<Ev>();
         let err3 = watch_canary_events(&rx3, "Extinction", Duration::from_millis(10), Duration::from_millis(30)).unwrap_err();
         assert!(err3.contains("no autosave"));
+    }
+
+    #[test]
+    fn discovers_ue_rotated_log_siblings_and_picks_newest_active_log() {
+        let dir = std::env::temp_dir().join(format!("ark-wait-siblings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = dir.join("TheIsland.log");
+        let rot2 = dir.join("TheIsland_2.log");
+        let rot3 = dir.join("TheIsland_3.log");
+        let backup = dir.join("TheIsland-backup-2026.12.07.log");
+        let unrelated = dir.join("TheIsland_extra.log");
+
+        // Even before `_2.log` exists on disk, sibling discovery includes it for `tail -F`.
+        assert_eq!(log_sibling_paths(&base), vec![base.clone(), rot2.clone()]);
+
+        std::fs::write(&base, "old server log\n").unwrap();
+        std::fs::write(&backup, "backup\n").unwrap();
+        std::fs::write(&unrelated, "unrelated\n").unwrap();
+        // Ensure a distinct mtime so `_2.log` is strictly newer than `.log`.
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(&rot2, "[2026.12.07-16.42.13:508][847]World Save Complete. Took 1.466769\n").unwrap();
+        std::fs::write(&rot3, "older or later\n").unwrap();
+        // Make rot2 strictly newest by rewriting it after rot3.
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(&rot2, "[2026.12.07-16.42.14:000][848]World Save Complete. Took 1.466769\n").unwrap();
+
+        assert_eq!(log_sibling_paths(&base), vec![base.clone(), rot2.clone(), rot3.clone()]);
+        assert_eq!(resolve_active_log_path(&base, None), rot2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_file_verification_requires_rcon_reply_and_disk_mtime_advance() {
+        assert!(rcon_save_succeeded("World Saved\n"));
+        assert!(rcon_save_succeeded("world saved"));
+        assert!(!rcon_save_succeeded("Server received, But no response!!"));
+        assert!(!rcon_save_succeeded(""));
+
+        let dir = std::env::temp_dir().join(format!("ark-wait-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let save = dir.join("TheIsland.ark");
+        std::fs::write(&save, b"initial-world-bytes").unwrap();
+
+        let snap = snapshot_save_files(&[save.clone()]);
+        // Unchanged mtime must NOT pass (a hung/broken save never false-passes).
+        assert!(!save_file_advanced(&snap));
+
+        // Truncated 0-byte file must NOT pass even with a newer mtime.
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(&save, b"").unwrap();
+        assert!(!save_file_advanced(&snap));
+
+        // Real non-empty write with newer mtime passes.
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(&save, b"fresh-world-bytes").unwrap();
+        assert!(save_file_advanced(&snap));
+
+        // Newly created non-empty save file also passes.
+        let fresh = dir.join("Ragnarok.ark");
+        let snap_new = snapshot_save_files(&[fresh.clone()]);
+        assert!(!save_file_advanced(&snap_new));
+        std::fs::write(&fresh, b"new-map-save").unwrap();
+        assert!(save_file_advanced(&snap_new));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
