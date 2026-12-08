@@ -9,6 +9,17 @@ pub const GLOBAL_PAYLOAD_NAME: &str = "payload-latest.json";
 pub const GLOBAL_PAYLOAD_MANIFEST: &str = "/srv/ark/client/payload-latest.json";
 pub const SERVER_SYMBOL_MAP: &str = "/srv/ark/ShooterGameServer.map";
 
+// Atomic release directory and filenames.
+pub const RELEASES_DIR: &str = "/srv/ark/releases";
+pub const RELEASE_BUILD_DIR: &str = "/srv/ark/release-build";
+pub const RELEASE_TARGET_DIR: &str = "/srv/ark/release-target";
+pub const RELEASE_STATE_JSON: &str = "state.json";
+pub const RELEASE_MANIFEST_JSON: &str = "manifest.json";
+pub const RELEASE_ROLLBACK_JSON: &str = "rollback.json";
+pub const RELEASE_LIVE_JSON: &str = "live.json";
+pub const RELEASE_TIMINGS_JSONL: &str = "timings.jsonl";
+pub const RELEASE_EVENTS_JSONL: &str = "events.jsonl";
+
 // Shared map-state IPC filenames.
 pub const CHILD_PID: &str = "child.pid";
 pub const MAP_ATLAS_JSON: &str = "map-atlas.json";
@@ -105,6 +116,35 @@ pub fn block_file(gate_dir: &Path, hash: &str) -> PathBuf {
 
 pub fn good_manifest_file(gate_dir: &Path, map: &str) -> PathBuf {
     good_dir(gate_dir, map).join("manifest.kv")
+}
+
+// Atomic release layout builders (shared with crates/panel).
+pub fn release_dir(releases_dir: &Path, sha: &str) -> PathBuf {
+    releases_dir.join(sha)
+}
+
+pub fn release_manifest_file(releases_dir: &Path, sha: &str) -> PathBuf {
+    release_dir(releases_dir, sha).join(RELEASE_MANIFEST_JSON)
+}
+
+pub fn release_state_file(releases_dir: &Path, sha: &str) -> PathBuf {
+    release_dir(releases_dir, sha).join(RELEASE_STATE_JSON)
+}
+
+pub fn release_rollback_file(releases_dir: &Path, sha: &str) -> PathBuf {
+    release_dir(releases_dir, sha).join(RELEASE_ROLLBACK_JSON)
+}
+
+pub fn release_live_file(releases_dir: &Path) -> PathBuf {
+    releases_dir.join(RELEASE_LIVE_JSON)
+}
+
+pub fn release_timings_file(releases_dir: &Path, sha: &str) -> PathBuf {
+    release_dir(releases_dir, sha).join(RELEASE_TIMINGS_JSONL)
+}
+
+pub fn release_events_file(releases_dir: &Path, sha: &str) -> PathBuf {
+    release_dir(releases_dir, sha).join(RELEASE_EVENTS_JSONL)
 }
 
 pub fn is_testmap_env() -> bool {

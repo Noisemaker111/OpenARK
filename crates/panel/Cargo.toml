@@ -10,8 +10,9 @@ name = "ark"
 path = "src/main.rs"
 
 [dependencies]
-ark-contracts = { path = "../ark-contracts" }
+ark-contracts = { path = "../ark-contracts", features = ["serde"] }
 ark-metrics = { path = "../ark-metrics" }
+ed25519-dalek = { version = "2", default-features = false }
 flate2 = "1"
 argon2 = "0.5"
 arkrcon = { path = "../arkrcon" }
@@ -21,6 +22,9 @@ rand = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "net", "time", "signal", "io-util"] }
+
+[dev-dependencies]
+ed25519-dalek = { version = "2", features = ["rand_core"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

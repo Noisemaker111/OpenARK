@@ -7,6 +7,7 @@
 mod provision;
 mod registry;
 
+pub use provision::cmd_staging;
 pub use registry::{
     TestMapEntry, find, is_unit_running_state, load_registry, user_unit_state, valid_name,
 };
