@@ -408,12 +408,28 @@ pub const RECAST_NAV_SERIALIZE: usize = 0x29de5e0;
 pub const RECAST_NAV_SERIALIZE_PROLOGUE: &[u8] = &[
     0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x78,
 ];
+pub const DT_ALLOC_FUNC_PTR: usize = 0x5829cf8;
 pub const DT_FREE_FUNC_PTR: usize = 0x5829d00;
 pub const ISM_CREATE_ALL_INSTANCE_BODIES: usize = 0x2698930;
 pub const ISM_CREATE_ALL_INSTANCE_BODIES_PROLOGUE: &[u8] = &[
     0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x49, 0x89, 0xff,
 ];
 pub const GOBJ_LINKER_ARRAY: usize = 0x595dfd8;
+/// Verified Linux Wave 6 RAM sites:
+/// - `UWorld::SpawnActor` dead write-only debug `TArray<FString>` leak (`0x598e6d8`, 0 readers in binary!):
+///   branch at `0x26f4f89` (`je 0x26f5021`, 6 bytes `0f 84 92 00 00 00`) skips `IsA`+`GetFullName`+`Printf`+append.
+/// - `FUObjectHashTables` global tables (`HashObject` `0x1d484f0..0x1d48974`):
+///   `Hash` (`0x595e110`, 32 B), `HashOuter` (`0x595e160`, 24 B), `ObjectOuterMap` (`0x595e1b0`, 32 B),
+///   `ClassToObjectListMap` (`0x595e200`, 96 B), `ClassToChildListMap` (`0x595e250`, 96 B).
+pub const SPAWN_ACTOR_DEBUG_LOG_ARRAY: usize = 0x598e6d8;
+pub const SPAWN_ACTOR_DEBUG_LOG_BRANCH: usize = 0x26f4f89;
+pub const SPAWN_ACTOR_DEBUG_LOG_BRANCH_ORIG: [u8; 6] = [0x0f, 0x84, 0x92, 0x00, 0x00, 0x00];
+pub const SPAWN_ACTOR_DEBUG_LOG_BRANCH_SKIP: [u8; 6] = [0xe9, 0x93, 0x00, 0x00, 0x00, 0x90];
+pub const UOBJ_HASH_TABLES_HASH: usize = 0x595e110;
+pub const UOBJ_HASH_TABLES_HASH_OUTER: usize = 0x595e160;
+pub const UOBJ_HASH_TABLES_OBJECT_OUTER: usize = 0x595e1b0;
+pub const UOBJ_HASH_TABLES_CLASS_TO_OBJ: usize = 0x595e200;
+pub const UOBJ_HASH_TABLES_CLASS_TO_CHILD: usize = 0x595e250;
 
 // Verified Linux Wave 10+ CPU optimization hook sites (v361.7, objdump-verified).
 /// `physx::Ext::DefaultCpuDispatcher::submitTask(PxBaseTask&)` — inline 0-thread path when `mRunProfiled` (+0x3d) == 0.

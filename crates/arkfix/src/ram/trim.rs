@@ -17,7 +17,10 @@ use ark_server_abi::offsets::{
     ACTOR_STASIS_BIT, ACTOR_STASIS_OFF, ACTOR_TEAM, CLASS_CDO, COLLECT_GARBAGE as COLLECT_GARBAGE_ADDR,
     DINO_STASIS as DINO_STASIS_ADDR, DINO_STASIS_PROLOGUE, FMEMORY_FREE, FMEMORY_REALLOC as FMEMORY_REALLOC_ADDR,
     GOBJ_LINKER_ARRAY, GUOBJECT_CHUNKS, GUOBJECT_NUM, INVALID_OBJ_FLAGS, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME, OBJ_OUTER,
-    SET_ANIM_INSTANCE_CLASS as SET_ANIM_INSTANCE_CLASS_ADDR, STRUCT_SUPER, WILD_TEAM_MAX,
+    SET_ANIM_INSTANCE_CLASS as SET_ANIM_INSTANCE_CLASS_ADDR, SPAWN_ACTOR_DEBUG_LOG_ARRAY,
+    SPAWN_ACTOR_DEBUG_LOG_BRANCH, SPAWN_ACTOR_DEBUG_LOG_BRANCH_ORIG, SPAWN_ACTOR_DEBUG_LOG_BRANCH_SKIP, STRUCT_SUPER,
+    UOBJ_HASH_TABLES_CLASS_TO_CHILD, UOBJ_HASH_TABLES_CLASS_TO_OBJ, UOBJ_HASH_TABLES_HASH,
+    UOBJ_HASH_TABLES_HASH_OUTER, UOBJ_HASH_TABLES_OBJECT_OUTER, WILD_TEAM_MAX,
 };
 use ark_server_abi::reflect::fname_eq_ascii;
 use std::collections::HashMap;
@@ -53,6 +56,9 @@ static STAT_OVERLAP_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
 static STAT_MAT_EXPR_FREED: AtomicU64 = AtomicU64::new(0);
 static STAT_LINKER_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
 static STAT_ZONE_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
+static STAT_HASH_TABLES_FREED: AtomicU64 = AtomicU64::new(0);
+static STAT_SPAWN_LOG_FREED: AtomicU64 = AtomicU64::new(0);
+static SPAWN_LOG_PATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[inline]
 unsafe fn set_anim_instance_class(mesh: usize, new_class: usize) {
@@ -125,6 +131,7 @@ extern "C" fn hook_dino_stasis(dino: usize) {
 }
 
 pub fn activate() -> u32 {
+    let mut ok = 0u32;
     match unsafe {
         attach_hook(
             DINO_STASIS_ADDR,
@@ -135,13 +142,95 @@ pub fn activate() -> u32 {
     } {
         Ok(()) => {
             eprintln!("arkfix: APrimalDinoCharacter::Stasis releases wild dino AnimInstance on stasis");
-            1
+            ok += 1;
         }
         Err(e) => {
             eprintln!("arkfix: skipped APrimalDinoCharacter::Stasis anim release: {e}");
-            0
         }
     }
+    if active(BIT_RAM_OPT) {
+        match unsafe { patch_spawn_actor_debug_log(true) } {
+            Ok(()) => {
+                eprintln!("arkfix: UWorld::SpawnActor skipped dead write-only debug FString leak (0x598e6d8)");
+                ok += 1;
+            }
+            Err(e) => eprintln!("arkfix: skipped UWorld::SpawnActor debug log patch: {e}"),
+        }
+    }
+    ok
+}
+
+pub fn deactivate() {
+    if SPAWN_LOG_PATCHED.load(Ordering::Acquire) {
+        let _ = unsafe { patch_spawn_actor_debug_log(false) };
+    }
+}
+
+/// Patches `UWorld::SpawnActor` (`0x26f4f89`: `je 0x26f5021` -> `jmp 0x26f5021; nop`) to stop
+/// appending `GetFullName()` to the dead write-only global `TArray<FString>` at `0x598e6d8`
+/// (`58.3 MB` Gen2 / `38.8 MB` TheIsland leak, 0 readers anywhere in `ShooterGameServer`).
+unsafe fn patch_spawn_actor_debug_log(enable: bool) -> Result<(), &'static str> {
+    let addr = SPAWN_ACTOR_DEBUG_LOG_BRANCH;
+    let cur = unsafe { std::slice::from_raw_parts(addr as *const u8, 6) };
+    let (expected, target) = if enable {
+        (&SPAWN_ACTOR_DEBUG_LOG_BRANCH_ORIG, &SPAWN_ACTOR_DEBUG_LOG_BRANCH_SKIP)
+    } else {
+        (&SPAWN_ACTOR_DEBUG_LOG_BRANCH_SKIP, &SPAWN_ACTOR_DEBUG_LOG_BRANCH_ORIG)
+    };
+    if cur == target {
+        SPAWN_LOG_PATCHED.store(enable, Ordering::Release);
+        return Ok(());
+    }
+    if cur != expected {
+        return Err("SpawnActor debug log branch bytes do not match");
+    }
+    let page = addr & !4095;
+    let end = (addr + 6 + 4095) & !4095;
+    let len = end - page;
+    unsafe {
+        if libc::mprotect(page as *mut std::ffi::c_void, len, libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC)
+            != 0
+        {
+            return Err("mprotect RWX failed");
+        }
+        std::ptr::copy_nonoverlapping(target.as_ptr(), addr as *mut u8, 6);
+        libc::mprotect(page as *mut std::ffi::c_void, len, libc::PROT_READ | libc::PROT_EXEC);
+    }
+    SPAWN_LOG_PATCHED.store(enable, Ordering::Release);
+    Ok(())
+}
+
+/// Drains and frees any existing leaked `FString`s in `0x598e6d8` (e.g. after hot-swapping into an
+/// already-booted server where `UWorld::SpawnActor` already accumulated entries).
+pub unsafe fn drain_spawn_actor_debug_log() -> u64 {
+    let data = unsafe { *(SPAWN_ACTOR_DEBUG_LOG_ARRAY as *const usize) };
+    let num = unsafe { *((SPAWN_ACTOR_DEBUG_LOG_ARRAY + 8) as *const i32) };
+    let max = unsafe { *((SPAWN_ACTOR_DEBUG_LOG_ARRAY + 12) as *const i32) };
+    if data < 0x10000 || num < 0 || max <= 0 || max > 50_000_000 {
+        return 0;
+    }
+    let free_fn: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+    let mut freed = 0u64;
+    for i in 0..(num as usize) {
+        let elem = data + i * 16;
+        let s_data = unsafe { *(elem as *const usize) };
+        let s_max = unsafe { *((elem + 12) as *const i32) };
+        if s_data >= 0x10000 && !cas::is_cas_ptr(s_data) && s_max > 0 && s_max <= 65536 {
+            free_fn(s_data);
+            freed += (s_max as u64) * 4;
+        }
+    }
+    if !cas::is_cas_ptr(data) {
+        free_fn(data);
+        freed += (max as u64) * 16;
+    }
+    unsafe {
+        *(SPAWN_ACTOR_DEBUG_LOG_ARRAY as *mut usize) = 0;
+        *((SPAWN_ACTOR_DEBUG_LOG_ARRAY + 8) as *mut i32) = 0;
+        *((SPAWN_ACTOR_DEBUG_LOG_ARRAY + 12) as *mut i32) = 0;
+    }
+    STAT_SPAWN_LOG_FREED.fetch_add(freed, Ordering::Relaxed);
+    freed
 }
 
 fn class_is_a(cls: usize, target: &[u8], cache: &mut HashMap<usize, bool>) -> bool {
@@ -543,4 +632,203 @@ pub fn wave5_trim_stats() -> (u64, u64) {
         STAT_LINKER_SLACK_FREED.load(Ordering::Relaxed),
         STAT_ZONE_SLACK_FREED.load(Ordering::Relaxed),
     )
+}
+
+pub fn wave6_trim_stats() -> (u64, u64, bool) {
+    (
+        STAT_HASH_TABLES_FREED.load(Ordering::Relaxed),
+        STAT_SPAWN_LOG_FREED.load(Ordering::Relaxed),
+        SPAWN_LOG_PATCHED.load(Ordering::Relaxed),
+    )
+}
+
+/// Pure UE4 `TBitArray` (`FDefaultBitArrayAllocator`, 4 inline `u32` words at `+0x00`, secondary ptr
+/// at `+0x10`, `NumBits` at `+0x18`, `MaxBits` at `+0x1c`) bit lookup inside a `TSet` (`+0x10`).
+#[inline]
+pub unsafe fn tset_slot_allocated(tset_addr: usize, idx: usize) -> bool {
+    let num_bits = unsafe { *((tset_addr + 0x28) as *const i32) };
+    if idx >= num_bits.max(0) as usize {
+        return false;
+    }
+    let sec_ptr = unsafe { *((tset_addr + 0x20) as *const usize) };
+    let words = if sec_ptr >= 0x10000 {
+        sec_ptr as *const u32
+    } else {
+        (tset_addr + 0x10) as *const u32
+    };
+    let word = unsafe { *words.add(idx >> 5) };
+    (word & (1u32 << (idx & 31))) != 0
+}
+
+/// Losslessly shrinks a UE4 `TSet` / `TMap` (`size = 0x50`):
+/// - If `Num == NumFreeIndices` (0 live entries, e.g. GC-emptied `ClassToObjectListMap` bucket):
+///   frees `Elements.Data`, `AllocationFlags.SecondaryData`, and `SecondaryHash` cleanly.
+/// - Otherwise if `Elements.Max > Elements.Num`: reallocates `Elements.Data` from `Max -> Num`
+///   without altering a single index, free-list link, allocation flag, or hash bucket.
+unsafe fn shrink_tset_lossless(
+    tset_addr: usize,
+    elem_stride: usize,
+    min_slack_bytes: u64,
+    allow_empty_reset: bool,
+    realloc_fn: extern "C" fn(usize, usize, u32) -> usize,
+    free_fn: extern "C" fn(usize),
+) -> u64 {
+    if tset_addr < 0x10000 || elem_stride == 0 {
+        return 0;
+    }
+    let data = unsafe { *(tset_addr as *const usize) };
+    let num = unsafe { *((tset_addr + 0x08) as *const i32) };
+    let max = unsafe { *((tset_addr + 0x0c) as *const i32) };
+    let num_free = unsafe { *((tset_addr + 0x34) as *const i32) };
+    if num < 0 || max < num || max > 30_000_000 || num_free < 0 || num_free > num {
+        return 0;
+    }
+    let mut freed = 0u64;
+    if allow_empty_reset && num == num_free && (max > 0 || unsafe { *((tset_addr + 0x40) as *const usize) } >= 0x10000) {
+        if data >= 0x10000 && !cas::is_cas_ptr(data) {
+            free_fn(data);
+            freed += (max as u64) * (elem_stride as u64);
+        }
+        let sec_bits = unsafe { *((tset_addr + 0x20) as *const usize) };
+        let max_bits = unsafe { *((tset_addr + 0x2c) as *const i32) };
+        if sec_bits >= 0x10000 && !cas::is_cas_ptr(sec_bits) && max_bits > 0 && max_bits <= 60_000_000 {
+            free_fn(sec_bits);
+            freed += ((max_bits as u64 + 31) / 32) * 4;
+        }
+        let sec_hash = unsafe { *((tset_addr + 0x40) as *const usize) };
+        let hash_sz = unsafe { *((tset_addr + 0x48) as *const i32) };
+        if sec_hash >= 0x10000 && !cas::is_cas_ptr(sec_hash) && hash_sz > 0 && hash_sz <= 60_000_000 {
+            free_fn(sec_hash);
+            freed += (hash_sz as u64) * 4;
+        }
+        unsafe {
+            *(tset_addr as *mut usize) = 0;
+            *((tset_addr + 0x08) as *mut i32) = 0;
+            *((tset_addr + 0x0c) as *mut i32) = 0;
+            *((tset_addr + 0x10) as *mut [u32; 4]) = [0; 4];
+            *((tset_addr + 0x20) as *mut usize) = 0;
+            *((tset_addr + 0x28) as *mut i32) = 0;
+            *((tset_addr + 0x2c) as *mut i32) = 128;
+            *((tset_addr + 0x30) as *mut i32) = -1;
+            *((tset_addr + 0x34) as *mut i32) = 0;
+            *((tset_addr + 0x38) as *mut i32) = -1;
+            *((tset_addr + 0x40) as *mut usize) = 0;
+            *((tset_addr + 0x48) as *mut i32) = 0;
+        }
+        return freed;
+    }
+    if data >= 0x10000 && !cas::is_cas_ptr(data) && max > num && num > 0 {
+        let slack = (max - num) as u64 * (elem_stride as u64);
+        if slack >= min_slack_bytes {
+            let new_ptr = realloc_fn(data, (num as usize) * elem_stride, 0);
+            if new_ptr >= 0x10000 {
+                unsafe {
+                    *(tset_addr as *mut usize) = new_ptr;
+                    *((tset_addr + 0x0c) as *mut i32) = num;
+                }
+                freed += slack;
+            }
+        }
+    }
+    freed
+}
+
+/// Losslessly shrinks `FUObjectHashTables` (`Hash`, `HashOuter`, `ObjectOuterMap`,
+/// `ClassToObjectListMap`, `ClassToChildListMap`) and all ~395k inner `TSet<UObjectBase*>`s
+/// (`Elements.Max -> Elements.Num` + reset GC-emptied inner sets).
+/// Runs strictly on the game thread after boot / GC.
+pub unsafe fn shrink_uobject_hash_tables() -> (u64, u64) {
+    let realloc_fn: extern "C" fn(usize, usize, u32) -> usize = unsafe { std::mem::transmute(FMEMORY_REALLOC_ADDR) };
+    let free_fn: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+    let mut inner_shrunk = 0u64;
+    let mut freed = 0u64;
+
+    // 1. Shrink outer maps' Elements slack (`Max -> Num`).
+    for &(addr, stride) in &[
+        (UOBJ_HASH_TABLES_HASH, 32usize),
+        (UOBJ_HASH_TABLES_HASH_OUTER, 24usize),
+        (UOBJ_HASH_TABLES_OBJECT_OUTER, 32usize),
+        (UOBJ_HASH_TABLES_CLASS_TO_OBJ, 96usize),
+        (UOBJ_HASH_TABLES_CLASS_TO_CHILD, 96usize),
+    ] {
+        freed += unsafe { shrink_tset_lossless(addr, stride, 4096, false, realloc_fn, free_fn) };
+    }
+
+    // 2. Shrink inner `FHashBucket` `TSet<UObjectBase*>`s in `Hash` and `ObjectOuterMap` (stride 32 B, bucket at +8).
+    for &map_addr in &[UOBJ_HASH_TABLES_HASH, UOBJ_HASH_TABLES_OBJECT_OUTER] {
+        let data = unsafe { *(map_addr as *const usize) };
+        let num = unsafe { *((map_addr + 0x08) as *const i32) };
+        if data >= 0x10000 && num > 0 && num <= 20_000_000 {
+            for i in 0..(num as usize) {
+                if !unsafe { tset_slot_allocated(map_addr, i) } {
+                    continue;
+                }
+                let bucket = data + i * 32 + 8;
+                let p0 = unsafe { *(bucket as *const usize) };
+                let p1 = unsafe { *((bucket + 8) as *const usize) };
+                // Verified in `HashObject` (0x1d485cd..0x1d48679): p0 == 0 && p1 != 0 means p1 is `*mut TSet<UObjectBase*>`.
+                if p0 == 0 && p1 >= 0x10000 {
+                    let b = unsafe { shrink_tset_lossless(p1, 16, 32, true, realloc_fn, free_fn) };
+                    if b > 0 {
+                        inner_shrunk += 1;
+                        freed += b;
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Shrink inner `TSet<UObjectBase*>`s in `ClassToObjectListMap` and `ClassToChildListMap` (stride 96 B, TSet at +8).
+    for &map_addr in &[UOBJ_HASH_TABLES_CLASS_TO_OBJ, UOBJ_HASH_TABLES_CLASS_TO_CHILD] {
+        let data = unsafe { *(map_addr as *const usize) };
+        let num = unsafe { *((map_addr + 0x08) as *const i32) };
+        if data >= 0x10000 && num > 0 && num <= 5_000_000 {
+            for i in 0..(num as usize) {
+                if !unsafe { tset_slot_allocated(map_addr, i) } {
+                    continue;
+                }
+                let inner_tset = data + i * 96 + 8;
+                let b = unsafe { shrink_tset_lossless(inner_tset, 16, 32, true, realloc_fn, free_fn) };
+                if b > 0 {
+                    inner_shrunk += 1;
+                    freed += b;
+                }
+            }
+        }
+    }
+
+    STAT_HASH_TABLES_FREED.fetch_add(freed, Ordering::Relaxed);
+    (inner_shrunk, freed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tset_slot_allocated_reads_inline_and_secondary_bitarrays() {
+        let mut tset = [0u8; 0x50];
+        let base = tset.as_mut_ptr() as usize;
+        unsafe {
+            // Inline mode: bits 0, 5, 33 set; NumBits = 64
+            *((base + 0x10) as *mut u32) = (1 << 0) | (1 << 5);
+            *((base + 0x14) as *mut u32) = 1 << 1;
+            *((base + 0x20) as *mut usize) = 0;
+            *((base + 0x28) as *mut i32) = 64;
+            assert!(tset_slot_allocated(base, 0));
+            assert!(!tset_slot_allocated(base, 1));
+            assert!(tset_slot_allocated(base, 5));
+            assert!(tset_slot_allocated(base, 33));
+            assert!(!tset_slot_allocated(base, 64));
+
+            // Secondary heap mode: 256 bits with bit 200 set
+            let mut heap_bits = [0u32; 8];
+            heap_bits[200 >> 5] = 1u32 << (200 & 31);
+            *((base + 0x20) as *mut usize) = heap_bits.as_ptr() as usize;
+            *((base + 0x28) as *mut i32) = 256;
+            assert!(!tset_slot_allocated(base, 0));
+            assert!(tset_slot_allocated(base, 200));
+            assert!(!tset_slot_allocated(base, 201));
+        }
+    }
 }

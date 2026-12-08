@@ -10,8 +10,8 @@ use crate::{BIT_RAM_OPT, active};
 use ark_contracts::kv::{atomic_write_logged, json_escape};
 use ark_contracts::paths::{LIVEMODS_LOADED_JSON, resolve_state_dir};
 use ark_server_abi::offsets::{
-    ANIM_SEQ_SERIALIZE as ANIM_SEQ_SERIALIZE_ADDR, ANIM_SEQ_SERIALIZE_PROLOGUE, DT_FREE_FUNC_PTR, FMEMORY_FREE,
-    GAMEMODE_LAST_SAVE_TIME, GOBJ_LINKER_ARRAY, GUOBJECT_CHUNKS, GUOBJECT_NUM,
+    ANIM_SEQ_SERIALIZE as ANIM_SEQ_SERIALIZE_ADDR, ANIM_SEQ_SERIALIZE_PROLOGUE, DT_ALLOC_FUNC_PTR, DT_FREE_FUNC_PTR,
+    FMEMORY_FREE, GAMEMODE_LAST_SAVE_TIME, GOBJ_LINKER_ARRAY, GUOBJECT_CHUNKS, GUOBJECT_NUM,
     HISM_SERIALIZE_TREE as HISM_SERIALIZE_TREE_ADDR, HISM_SERIALIZE_TREE_PROLOGUE,
     ISM_CREATE_ALL_INSTANCE_BODIES as ISM_CREATE_BODIES_ADDR,
     ISM_CREATE_ALL_INSTANCE_BODIES_PROLOGUE as ISM_CREATE_BODIES_PROLOGUE, ISM_SERIALIZE as ISM_SERIALIZE_ADDR,
@@ -75,6 +75,9 @@ const DT_MESH_TILE_SIZE: usize = 0xb0;
 const DT_TILE_DATA_OFF: usize = 0x58;
 const DT_TILE_DATA_SIZE_OFF: usize = 0x60;
 const DT_TILE_FLAGS_OFF: usize = 0x64;
+const DT_TILE_DYN_LINKS_O_OFF: usize = 0x80; // dtChunkArray<dtLink> (data +0, size +8, cap +12, stride 16 B)
+const DT_TILE_DYN_LINKS_C_OFF: usize = 0x98; // dtChunkArray<dtClusterLink> (data +0, size +8, cap +12, stride 16 B)
+const DT_LINK_STRIDE: usize = 16;
 const DT_TILE_FREE_DATA: i32 = 1;
 /// All 12 interior pointer fields inside `dtMeshTile` (`0xB0` B) pointing into `tile->data`.
 const DT_TILE_INTERIOR_PTR_OFFS: [usize; 12] = [
@@ -146,6 +149,7 @@ static OFFLOAD_ISM_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_SCRIPT_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_NAVMESH_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_NAVMESH_TILES: AtomicU64 = AtomicU64::new(0);
+static NAVMESH_LINKS_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
 static ISM_RESP_FREED_BYTES: AtomicU64 = AtomicU64::new(0);
 static TELEMETRY_SKIPPED: AtomicBool = AtomicBool::new(false);
 static IS_GEN1: AtomicBool = AtomicBool::new(false);
@@ -343,14 +347,21 @@ extern "C" fn hook_recast_nav_serialize(this: usize, ar: usize) {
     if tiles_base < 0x10000 || max_tiles <= 0 || max_tiles > 4_000_000 {
         return;
     }
+    let dt_alloc_addr = unsafe { *(DT_ALLOC_FUNC_PTR as *const usize) };
     let dt_free_addr = unsafe { *(DT_FREE_FUNC_PTR as *const usize) };
     if dt_free_addr < 0x10000 {
         return;
     }
     let dt_free: extern "C" fn(usize) = unsafe { std::mem::transmute(dt_free_addr) };
+    let dt_alloc_opt: Option<extern "C" fn(usize, i32) -> usize> = if dt_alloc_addr >= 0x10000 {
+        Some(unsafe { std::mem::transmute(dt_alloc_addr) })
+    } else {
+        None
+    };
 
     let mut tile_meta: Vec<(usize, usize, usize)> = Vec::new();
     let mut slices: Vec<&[u8]> = Vec::new();
+    let mut links_freed = 0u64;
     for idx in 0..(max_tiles as usize) {
         let t = tiles_base + idx * DT_MESH_TILE_SIZE;
         let data = unsafe { *((t + DT_TILE_DATA_OFF) as *const usize) };
@@ -366,6 +377,40 @@ extern "C" fn hook_recast_nav_serialize(this: usize, ar: usize) {
             tile_meta.push((t, data, sz));
             slices.push(unsafe { std::slice::from_raw_parts(data as *const u8, sz) });
         }
+        // Wave 6: shrink over-allocated 32-element (512 B) `dtChunkArray` dynamicLinksO/C chunks to exact `size`.
+        if let Some(dt_alloc) = dt_alloc_opt {
+            for arr_off in [DT_TILE_DYN_LINKS_O_OFF, DT_TILE_DYN_LINKS_C_OFF] {
+                let l_data = unsafe { *((t + arr_off) as *const usize) };
+                let l_size = unsafe { *((t + arr_off + 8) as *const i32) };
+                let l_cap = unsafe { *((t + arr_off + 12) as *const i32) };
+                if l_data >= 0x10000 && !cas::is_cas_ptr(l_data) && l_size >= 0 && l_cap > l_size && l_cap <= 1_000_000 {
+                    let slack = (l_cap - l_size) as u64 * (DT_LINK_STRIDE as u64);
+                    if l_size == 0 {
+                        dt_free(l_data);
+                        unsafe {
+                            *((t + arr_off) as *mut usize) = 0;
+                            *((t + arr_off + 12) as *mut i32) = 0;
+                        }
+                        links_freed += slack;
+                    } else if slack >= 64 {
+                        let new_bytes = (l_size as usize) * DT_LINK_STRIDE;
+                        let new_p = dt_alloc(new_bytes, 0);
+                        if new_p >= 0x10000 {
+                            unsafe {
+                                std::ptr::copy_nonoverlapping(l_data as *const u8, new_p as *mut u8, new_bytes);
+                                dt_free(l_data);
+                                *((t + arr_off) as *mut usize) = new_p;
+                                *((t + arr_off + 12) as *mut i32) = l_size;
+                            }
+                            links_freed += slack;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if links_freed > 0 {
+        NAVMESH_LINKS_SLACK_FREED.fetch_add(links_freed, Ordering::Relaxed);
     }
     if slices.is_empty() {
         return;
@@ -391,9 +436,10 @@ extern "C" fn hook_recast_nav_serialize(this: usize, ar: usize) {
         OFFLOAD_NAVMESH_TILES.fetch_add(moved_tiles, Ordering::Relaxed);
         cas::drop_cold_pages_global();
         eprintln!(
-            "arkfix: ram/navmesh offloaded {} Detour tiles ({:.1} MB) to ArkCas in {:.0} ms",
+            "arkfix: ram/navmesh offloaded {} Detour tiles ({:.1} MB) to ArkCas + shrank {:.1} MB link chunks in {:.0} ms",
             moved_tiles,
             mb(moved_bytes),
+            mb(links_freed),
             t0.elapsed().as_secs_f64() * 1000.0,
         );
     }
@@ -674,6 +720,7 @@ pub(crate) fn activate() -> u32 {
 
 pub(crate) fn deactivate() {
     cold::shutdown();
+    trim::deactivate();
     if let Some(m) = RAM_RT.get()
         && let Ok(mut rt) = m.try_lock()
     {
@@ -708,11 +755,14 @@ pub(crate) fn on_boot_complete() {
     let mut mat_freed = 0u64;
     let mut linker_freed = 0u64;
     let mut zone_freed = 0u64;
+    let mut hash_freed = 0u64;
+    let mut spawn_log_freed = 0u64;
     if active(BIT_RAM_OPT) {
         let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
         ov_freed = ov_b;
         let (_mat_c, mat_b) = unsafe { trim::trim_material_expression_editor_buffers() };
         mat_freed = mat_b;
+        spawn_log_freed = unsafe { trim::drain_spawn_actor_debug_log() };
         linker_freed = unsafe { trim::shrink_gobj_linker_array() };
         let (_zc, zb) = unsafe { trim::shrink_npc_zone_floor_arrays() };
         zone_freed = zb;
@@ -720,11 +770,13 @@ pub(crate) fn on_boot_complete() {
         if anims_cleared == 0 {
             unsafe { trim::collect_garbage_full() };
         }
+        let (_hc, hb) = unsafe { trim::shrink_uobject_hash_tables() };
+        hash_freed = hb;
         purge_jemalloc_arenas();
     }
     let cs = cas::stats();
     eprintln!(
-        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
+        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M hash_slack={:.1}M spawn_log_freed={:.1}M cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
         malloc_opt::is_cas_free_safe(),
         hot_arena,
         TELEMETRY_SKIPPED.load(Ordering::Relaxed),
@@ -732,8 +784,11 @@ pub(crate) fn on_boot_complete() {
         mb(ov_freed),
         mb(mat_freed),
         mb(ISM_RESP_FREED_BYTES.load(Ordering::Relaxed)),
+        mb(NAVMESH_LINKS_SLACK_FREED.load(Ordering::Relaxed)),
         mb(linker_freed),
         mb(zone_freed),
+        mb(hash_freed),
+        mb(spawn_log_freed),
         mb(OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HF_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_TRIMESH_BYTES.load(Ordering::Relaxed)),
@@ -873,11 +928,13 @@ pub(crate) fn on_tick(gm: usize) {
         if anims == 0 && total_trimmed > 0 {
             unsafe { trim::collect_garbage_full() };
         }
+        let (_hc, hb) = unsafe { trim::shrink_uobject_hash_tables() };
         cas::drop_cold_pages_global();
         purge_jemalloc_arenas();
         eprintln!(
-            "arkfix: ram post-stasis trim: anims_trimmed={anims} (total={total_trimmed}) ov_slack_freed={:.1}M; scheduling cold reclaim (+5s clear, +15s observe)",
+            "arkfix: ram post-stasis trim: anims_trimmed={anims} (total={total_trimmed}) ov_slack_freed={:.1}M hash_slack_freed={:.1}M; scheduling cold reclaim (+5s clear, +15s observe)",
             mb(ov_b),
+            mb(hb),
         );
         cold::schedule_post_boot_reclaim(5, 15);
     }
@@ -1409,15 +1466,20 @@ fn run_audit(dir: &PathBuf, args: &str) {
         cs.entries,
     );
     let (linker_freed, zone_freed) = trim::wave5_trim_stats();
+    let (hash_freed, spawn_log_freed, spawn_log_patched) = trim::wave6_trim_stats();
     let _ = writeln!(
         txt,
-        "wave2_5: anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} save_runs={} swap_skips={} base_rss={:.1}M out={:.1}M hot={:.1}M swp={:.1}M)",
+        "wave2_6: anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M hash_slack={:.1}M spawn_log(patched={} freed={:.1}M) | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} save_runs={} swap_skips={} base_rss={:.1}M out={:.1}M hot={:.1}M swp={:.1}M)",
         stasis_cleared,
         mb(ov_freed),
         mb(trim::mat_expr_freed_bytes()),
         mb(ISM_RESP_FREED_BYTES.load(Ordering::Relaxed)),
+        mb(NAVMESH_LINKS_SLACK_FREED.load(Ordering::Relaxed)),
         mb(linker_freed),
         mb(zone_freed),
+        mb(hash_freed),
+        spawn_log_patched,
+        mb(spawn_log_freed),
         insp.skel_with_anim,
         insp.skel_total,
         insp.wild_dino_stasised_with_anim,
