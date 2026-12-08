@@ -91,9 +91,13 @@ pub const ACTOR_STASIS_OFF: usize = 0x88;
 pub const ACTOR_STASIS_BIT: u8 = 0x40;
 /// `AActor::bPendingNetUpdate` (+0x89 bit 0 on Linux).
 pub const ACTOR_NET_DIRTY_BYTE: usize = 0x89;
+/// `AActor::Owner` (+0x90, verified in `AActor::SetOwner` 0x2519467).
+pub const ACTOR_OWNER: usize = 0x90;
 pub const ACTOR_STASIS_CHECK_COMPONENT: usize = 0x150;
 pub const ACTOR_LAST_UNSTASIS_FRAME: usize = 0x1b8;
 pub const ACTOR_TEAM: usize = 0x210;
+/// `AActor::Instigator` (+0x218, verified in `APrimalBuff::Tick` 0x9b4ac5).
+pub const ACTOR_INSTIGATOR: usize = 0x218;
 pub const ACTOR_ROOT_COMPONENT: usize = 0x248;
 /// Verified Linux `AActor::OwnedComponents` `TArray<UActorComponent*>` (from `AActor::GetComponentsByClass` 0x251ef20: Data +0x430, Num +0x438).
 pub const ACTOR_OWNED_COMPONENTS: usize = 0x430;

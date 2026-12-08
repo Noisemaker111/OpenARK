@@ -91,6 +91,7 @@ pub(crate) const BIT_WAVE20_OPT: u64 = 1 << 41;
 pub(crate) const BIT_WAVE21_OPT: u64 = 1 << 42;
 pub(crate) const BIT_WAVE22_OPT: u64 = 1 << 43;
 pub(crate) const BIT_WAVE23_OPT: u64 = 1 << 44;
+pub(crate) const BIT_WAVE25_OPT: u64 = 1 << 45;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -410,8 +411,8 @@ fn fixes() -> Vec<Fix> {
         },
         Fix {
             name: "FTimerManager::Tick resumes parked next-tick timers on exact unstasis tick",
-            addr: 0x2921250,
-            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            addr: 0x2921310,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54]),
             replacement: stasis_timers::timer_manager_tick as *const () as usize,
             original: &stasis_timers::TIMER_TICK_ORIG,
         },
