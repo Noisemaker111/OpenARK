@@ -230,6 +230,10 @@ mod tick {
         crate::dino_collision::deactivate();
         crate::wild_levels::deactivate();
         crate::telemetry::deactivate();
+        crate::payload_ver::deactivate();
+        STATE.with(|s| {
+            *s.borrow_mut() = None;
+        });
     }
 
     /// Entry point called by `arkfix` for `ServerGlobalCommand` / `ServerCheat` (game thread).

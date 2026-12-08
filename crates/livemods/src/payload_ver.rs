@@ -31,6 +31,15 @@ pub fn current_wanted() -> Option<u64> {
     (v > 0).then_some(v)
 }
 
+/// Drops the thread-local `/srv/ark/client` inotify watcher before a `liblivemods.so` hot-swap
+/// so old generations never leak inotify instances against Linux's `max_user_instances` limit.
+pub fn deactivate() {
+    #[cfg(target_os = "linux")]
+    GLOBAL_WATCH.with(|w| {
+        *w.borrow_mut() = None;
+    });
+}
+
 /// Plain-English activity pill label emitted when broadcasting a new client payload version.
 pub fn format_update_label(version: u64) -> String {
     format!("Updating game patch to v{version}...")
