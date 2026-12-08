@@ -1095,11 +1095,12 @@ fn run_audit(dir: &PathBuf, args: &str) {
                 let st = cold::reclaim_cold_pages(false);
                 let _ = write!(
                     action_log,
-                    "cold_reclaim(out={:.1}M hot={:.1}M swp={:.1}M calls={} ms={:.0}) ",
+                    "cold_reclaim(out={:.1}M hot={:.1}M swp={:.1}M calls={} swap_stopped={} ms={:.0}) ",
                     mb(st.paged_out_bytes),
                     mb(st.hot_dirty_bytes),
                     mb(st.already_swapped_bytes),
                     st.madvise_calls,
+                    st.stopped_swap_pressure,
                     st.elapsed_ms,
                 );
             }
@@ -1170,7 +1171,7 @@ fn run_audit(dir: &PathBuf, args: &str) {
     );
     let _ = writeln!(
         txt,
-        "wave2_4: anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} save_runs={} base_rss={:.1}M out={:.1}M hot={:.1}M swp={:.1}M)",
+        "wave2_4: anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} save_runs={} swap_skips={} base_rss={:.1}M out={:.1}M hot={:.1}M swp={:.1}M)",
         stasis_cleared,
         mb(ov_freed),
         mb(trim::mat_expr_freed_bytes()),
@@ -1185,6 +1186,7 @@ fn run_audit(dir: &PathBuf, args: &str) {
         mb(insp.overlap_slack_bytes),
         cr_runs,
         cr_save_runs,
+        cold::swap_pressure_skips(),
         mb(cr_base_rss),
         mb(cr_out),
         mb(cr_hot),

@@ -44,6 +44,13 @@ const DRIFT_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 pub const DRIFT_THRESHOLD_BYTES: u64 = 96 * 1024 * 1024;
 pub const DRIFT_MIN_COOLDOWN_S: u64 = 60;
 pub const DRIFT_HYSTERESIS_MIN_PAGED_OUT: u64 = 32 * 1024 * 1024;
+/// Default safe free-swap floor (2 GiB): stop calling `MADV_PAGEOUT` before saturating the swapfile
+/// or forcing zswap writeback onto slow disk swap. Override via `ARKFIX_SWAP_FLOOR_MB`.
+pub const DEFAULT_SWAP_FREE_FLOOR_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Stop paging out before zswap hits its `accept_threshold_percent` (90%) and spills to disk swap.
+pub const ZSWAP_POOL_CEILING_PCT: u64 = 85;
+/// Re-check `/proc/meminfo` every 16 MiB of `MADV_PAGEOUT` calls during a pass.
+const SWAP_CHECK_STRIDE_BYTES: usize = 16 * 1024 * 1024;
 
 static RECLAIM_RUNNING: AtomicBool = AtomicBool::new(false);
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -53,6 +60,7 @@ static LAST_SWAPPED_BYTES: AtomicU64 = AtomicU64::new(0);
 static TOTAL_RECLAIM_RUNS: AtomicU64 = AtomicU64::new(0);
 static SAVE_RECLAIM_RUNS: AtomicU64 = AtomicU64::new(0);
 static LAST_BASELINE_RSS_BYTES: AtomicU64 = AtomicU64::new(0);
+static SWAP_PRESSURE_SKIPS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReclaimReason {
@@ -84,6 +92,134 @@ pub struct ColdReclaimStats {
     pub madvise_errors: u64,
     pub last_errno: i32,
     pub elapsed_ms: f64,
+    pub stopped_swap_pressure: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SwapMemInfo {
+    pub mem_total_bytes: u64,
+    pub swap_total_bytes: u64,
+    pub swap_free_bytes: u64,
+    pub zswap_bytes: u64,
+    pub zswapped_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwapHeadroom {
+    Ok,
+    NoSwap,
+    SwapFreeLow { free_bytes: u64, floor_bytes: u64 },
+    ZswapPoolHigh { zswap_bytes: u64, ceiling_bytes: u64 },
+}
+
+impl SwapHeadroom {
+    pub fn is_ok(self) -> bool {
+        matches!(self, Self::Ok)
+    }
+}
+
+/// Parses `MemTotal`, `SwapTotal`, `SwapFree`, `Zswap`, and `Zswapped` from `/proc/meminfo` (in bytes).
+pub fn parse_meminfo_swap(text: &str) -> SwapMemInfo {
+    let mut info = SwapMemInfo::default();
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(key) = parts.next() else { continue };
+        let Some(kb) = parts.next().and_then(|v| v.parse::<u64>().ok()) else { continue };
+        let bytes = kb.saturating_mul(1024);
+        match key {
+            "MemTotal:" => info.mem_total_bytes = bytes,
+            "SwapTotal:" => info.swap_total_bytes = bytes,
+            "SwapFree:" => info.swap_free_bytes = bytes,
+            "Zswap:" => info.zswap_bytes = bytes,
+            "Zswapped:" => info.zswapped_bytes = bytes,
+            _ => {}
+        }
+    }
+    info
+}
+
+/// Pure swap-headroom check: returns `SwapHeadroom::Ok` only when swap exists, `SwapFree >= floor_bytes`,
+/// and (when `zswap_max_pool_pct` is configured) compressed `Zswap` stays below 85% of the zswap pool cap
+/// so `MADV_PAGEOUT` never stalls on full swap or spills cold pages onto slow disk swap.
+pub fn check_swap_headroom_info(
+    info: SwapMemInfo,
+    floor_bytes: u64,
+    zswap_max_pool_pct: Option<u64>,
+) -> SwapHeadroom {
+    if info.swap_total_bytes == 0 {
+        return SwapHeadroom::NoSwap;
+    }
+    if info.swap_free_bytes < floor_bytes {
+        return SwapHeadroom::SwapFreeLow {
+            free_bytes: info.swap_free_bytes,
+            floor_bytes,
+        };
+    }
+    if let Some(max_pct) = zswap_max_pool_pct
+        && max_pct > 0
+        && info.mem_total_bytes > 0
+    {
+        let pool_max = info.mem_total_bytes / 100 * max_pct;
+        let ceiling = pool_max / 100 * ZSWAP_POOL_CEILING_PCT;
+        if ceiling > 0 && info.zswap_bytes >= ceiling {
+            return SwapHeadroom::ZswapPoolHigh {
+                zswap_bytes: info.zswap_bytes,
+                ceiling_bytes: ceiling,
+            };
+        }
+    }
+    SwapHeadroom::Ok
+}
+
+fn configured_swap_floor_bytes() -> u64 {
+    std::env::var("ARKFIX_SWAP_FLOOR_MB")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(|mb| mb.saturating_mul(1024 * 1024))
+        .unwrap_or(DEFAULT_SWAP_FREE_FLOOR_BYTES)
+}
+
+fn read_zswap_max_pool_pct() -> Option<u64> {
+    let enabled = std::fs::read_to_string("/sys/module/zswap/parameters/enabled").ok()?;
+    if !enabled.trim().eq_ignore_ascii_case("Y") && enabled.trim() != "1" {
+        return None;
+    }
+    std::fs::read_to_string("/sys/module/zswap/parameters/max_pool_percent")
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()
+}
+
+pub fn check_system_swap_headroom() -> (SwapHeadroom, SwapMemInfo) {
+    let Ok(raw) = std::fs::read_to_string("/proc/meminfo") else {
+        return (SwapHeadroom::Ok, SwapMemInfo::default());
+    };
+    let info = parse_meminfo_swap(&raw);
+    let floor = configured_swap_floor_bytes();
+    let zswap_pct = read_zswap_max_pool_pct();
+    (check_swap_headroom_info(info, floor, zswap_pct), info)
+}
+
+fn format_headroom_block(hr: SwapHeadroom, info: SwapMemInfo) -> String {
+    let mib = |b: u64| b as f64 / 1_048_576.0;
+    match hr {
+        SwapHeadroom::Ok => "ok".into(),
+        SwapHeadroom::NoSwap => "no swap configured (SwapTotal=0)".into(),
+        SwapHeadroom::SwapFreeLow { free_bytes, floor_bytes } => format!(
+            "SwapFree {:.1} MiB < floor {:.0} MiB (zswap={:.0} MiB holding {:.0} MiB)",
+            mib(free_bytes),
+            mib(floor_bytes),
+            mib(info.zswap_bytes),
+            mib(info.zswapped_bytes),
+        ),
+        SwapHeadroom::ZswapPoolHigh { zswap_bytes, ceiling_bytes } => format!(
+            "Zswap {:.0} MiB >= ceiling {:.0} MiB (SwapFree={:.0} MiB)",
+            mib(zswap_bytes),
+            mib(ceiling_bytes),
+            mib(info.swap_free_bytes),
+        ),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,7 +402,17 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
     // 32,768 pages (128 MiB of VA) per pagemap read = 256 KiB buffer.
     let mut pm_buf = vec![0u8; 32_768 * 8];
     let mut burst_bytes: usize = 0;
+    let mut swap_check_bytes: usize = 0;
     let mut skip_cursor: usize = 0;
+
+    // Fast pre-check before touching pagemap or issuing any MADV_PAGEOUT.
+    let (hr0, _) = check_system_swap_headroom();
+    if !hr0.is_ok() {
+        st.stopped_swap_pressure = true;
+        SWAP_PRESSURE_SKIPS.fetch_add(1, Ordering::Relaxed);
+        st.elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        return st;
+    }
 
     'outer: for vma in vmas {
         let mut addr = vma.start;
@@ -285,7 +431,13 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
             let mut run_end: usize = 0;
             let mut run_cold_pages: usize = 0;
 
-            let flush_run = |rs: usize, re: usize, cold_p: usize, st: &mut ColdReclaimStats, burst: &mut usize| -> bool {
+            let flush_run = |rs: usize,
+                             re: usize,
+                             cold_p: usize,
+                             st: &mut ColdReclaimStats,
+                             burst: &mut usize,
+                             swap_checked: &mut usize|
+             -> bool {
                 if cold_p == 0 || re <= rs {
                     return true;
                 }
@@ -294,6 +446,15 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
                 while rem > 0 {
                     if STOP_REQUESTED.load(Ordering::Acquire) {
                         return false;
+                    }
+                    if *swap_checked >= SWAP_CHECK_STRIDE_BYTES {
+                        *swap_checked = 0;
+                        let (hr, _) = check_system_swap_headroom();
+                        if !hr.is_ok() {
+                            st.stopped_swap_pressure = true;
+                            SWAP_PRESSURE_SKIPS.fetch_add(1, Ordering::Relaxed);
+                            return false;
+                        }
                     }
                     let step = rem.min(batch_limit);
                     let rc = unsafe { libc::madvise(cur as *mut c_void, step, MADV_PAGEOUT) };
@@ -305,6 +466,7 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
                     }
                     cur += step;
                     rem -= step;
+                    *swap_checked += step.min(cold_p * PAGE_SIZE);
                     if paced {
                         *burst += step.min(cold_p * PAGE_SIZE);
                         if *burst >= batch_limit {
@@ -336,7 +498,7 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
                         st.hot_ws_skipped_bytes += PAGE_SIZE as u64;
                     }
                     if run_cold_pages > 0 {
-                        if !flush_run(run_start, run_end, run_cold_pages, &mut st, &mut burst_bytes) {
+                        if !flush_run(run_start, run_end, run_cold_pages, &mut st, &mut burst_bytes, &mut swap_check_bytes) {
                             break 'outer;
                         }
                         run_cold_pages = 0;
@@ -347,7 +509,7 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
                         && (paddr.saturating_sub(run_end) > MAX_HOLE_BYTES
                             || (run_cold_pages * PAGE_SIZE) >= batch_limit)
                     {
-                        if !flush_run(run_start, run_end, run_cold_pages, &mut st, &mut burst_bytes) {
+                        if !flush_run(run_start, run_end, run_cold_pages, &mut st, &mut burst_bytes, &mut swap_check_bytes) {
                             break 'outer;
                         }
                         run_cold_pages = 0;
@@ -359,7 +521,9 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
                     run_cold_pages += 1;
                 }
             }
-            if run_cold_pages > 0 && !flush_run(run_start, run_end, run_cold_pages, &mut st, &mut burst_bytes) {
+            if run_cold_pages > 0
+                && !flush_run(run_start, run_end, run_cold_pages, &mut st, &mut burst_bytes, &mut swap_check_bytes)
+            {
                 break 'outer;
             }
             addr += batch_pages * PAGE_SIZE;
@@ -384,12 +548,14 @@ fn reclaim_cold_pages_internal(
     let mut st = reclaim_cold_pages_once(batch_limit, paced, skip_pages);
     let rss_after_p1 = read_self_rss_bytes().unwrap_or(0);
     if allow_second_pass
+        && !st.stopped_swap_pressure
         && !STOP_REQUESTED.load(Ordering::Acquire)
         && st.paged_out_bytes >= 64 * 1024 * 1024
         && rss_after_p1 > 280 * 1024 * 1024
     {
         // Quick second pass catches any cold folios skipped on pass 1 (e.g. per-CPU LRU batch / active list).
         let st2 = reclaim_cold_pages_once(batch_limit, paced, skip_pages);
+        st.stopped_swap_pressure |= st2.stopped_swap_pressure;
         if st2.paged_out_bytes > 0 {
             st.paged_out_bytes = st.paged_out_bytes.saturating_add(st2.paged_out_bytes);
             st.madvise_calls = st.madvise_calls.saturating_add(st2.madvise_calls);
@@ -435,6 +601,8 @@ struct WorkerState {
     pending: Option<PendingReclaim>,
     baseline_rss_bytes: u64,
     last_reclaim_done: Option<Instant>,
+    post_boot_deferred: bool,
+    swap_pressured: bool,
 }
 
 struct Worker {
@@ -459,6 +627,8 @@ fn worker() -> &'static Worker {
             pending: None,
             baseline_rss_bytes: 0,
             last_reclaim_done: None,
+            post_boot_deferred: false,
+            swap_pressured: false,
         }),
         cv: Condvar::new(),
         handle: Mutex::new(None),
@@ -537,26 +707,67 @@ fn worker_loop() {
                 if g.stop {
                     return;
                 }
-                if g.pending.is_none()
-                    && g.baseline_rss_bytes > 0
-                    && let Some(last) = g.last_reclaim_done
-                    && let Some(cur_rss) = read_self_rss_bytes()
-                    && should_trigger_drift_reclaim(cur_rss, g.baseline_rss_bytes, last.elapsed().as_secs())
-                {
-                    g.event_seq = g.event_seq.wrapping_add(1);
-                    break PendingReclaim {
-                        reason: ReclaimReason::RssDrift,
-                        clear_at: Instant::now(),
-                        observe_secs: 8,
-                        seq: g.event_seq,
-                    };
+                if g.pending.is_none() {
+                    let (hr, _) = check_system_swap_headroom();
+                    if hr.is_ok() {
+                        if g.swap_pressured {
+                            g.swap_pressured = false;
+                            eprintln!("arkfix: ram/cold swap headroom recovered; resuming cold reclaim checks");
+                        }
+                        if g.post_boot_deferred {
+                            g.post_boot_deferred = false;
+                            g.event_seq = g.event_seq.wrapping_add(1);
+                            break PendingReclaim {
+                                reason: ReclaimReason::PostBoot,
+                                clear_at: Instant::now(),
+                                observe_secs: 15,
+                                seq: g.event_seq,
+                            };
+                        }
+                        if g.baseline_rss_bytes > 0
+                            && let Some(last) = g.last_reclaim_done
+                            && let Some(cur_rss) = read_self_rss_bytes()
+                            && should_trigger_drift_reclaim(cur_rss, g.baseline_rss_bytes, last.elapsed().as_secs())
+                        {
+                            g.event_seq = g.event_seq.wrapping_add(1);
+                            break PendingReclaim {
+                                reason: ReclaimReason::RssDrift,
+                                clear_at: Instant::now(),
+                                observe_secs: 8,
+                                seq: g.event_seq,
+                            };
+                        }
+                    }
                 }
             }
         };
 
-        // Return freed jemalloc buffers and clean ArkCas page-cache PTEs before marking soft-dirty.
+        // Return freed jemalloc buffers and clean ArkCas page-cache PTEs even when swap is full:
+        // these free DRAM directly without touching swap!
         super::purge_jemalloc_arenas();
         cas::drop_cold_pages_global();
+
+        // Swap-headroom guard: avoid clear_refs PTE walks, pagemap scans, or MADV_PAGEOUT when swap
+        // is near-full or zswap is nearing its pool cap (prevents CPU spin & slow disk-swap spill).
+        let (hr_pre, info_pre) = check_system_swap_headroom();
+        if !hr_pre.is_ok() {
+            SWAP_PRESSURE_SKIPS.fetch_add(1, Ordering::Relaxed);
+            let mut g = w.state.lock().unwrap_or_else(|e| e.into_inner());
+            let first_log = !g.swap_pressured || job.reason != ReclaimReason::RssDrift;
+            g.swap_pressured = true;
+            if job.reason == ReclaimReason::PostBoot {
+                g.post_boot_deferred = true;
+            }
+            g.last_reclaim_done = Some(Instant::now());
+            if first_log {
+                eprintln!(
+                    "arkfix: ram/cold {} deferred (swap guard: {}); purged jemalloc/CAS cleanly, backing off",
+                    job.reason.as_str(),
+                    format_headroom_block(hr_pre, info_pre),
+                );
+            }
+            continue;
+        }
 
         if !clear_soft_dirty() {
             eprintln!("arkfix: ram/cold clear_refs failed ({}); skipping pass", job.reason.as_str());
@@ -604,13 +815,19 @@ fn worker_loop() {
         {
             let mut g = w.state.lock().unwrap_or_else(|e| e.into_inner());
             g.last_reclaim_done = Some(Instant::now());
-            if rss_after > 0 {
+            if st.stopped_swap_pressure {
+                g.swap_pressured = true;
+                if is_boot {
+                    g.post_boot_deferred = true;
+                }
+            } else if rss_after > 0 {
+                g.swap_pressured = false;
                 g.baseline_rss_bytes = next_baseline_rss(job.reason, g.baseline_rss_bytes, rss_after, st.paged_out_bytes);
                 LAST_BASELINE_RSS_BYTES.store(g.baseline_rss_bytes, Ordering::Relaxed);
             }
         }
         eprintln!(
-            "arkfix: ram/cold {} reclaim: rss {:.1}->{:.1} MB paged_out={:.1} MB hot_dirty={:.1} MB hot_ws_kept={:.1} MB already_swapped={:.1} MB ({} madvise calls, {} errs={}, {:.0} ms)",
+            "arkfix: ram/cold {} reclaim: rss {:.1}->{:.1} MB paged_out={:.1} MB hot_dirty={:.1} MB hot_ws_kept={:.1} MB already_swapped={:.1} MB ({} madvise calls, {} errs={}, swap_stopped={}, {:.0} ms)",
             job.reason.as_str(),
             rss_before as f64 / 1_048_576.0,
             rss_after as f64 / 1_048_576.0,
@@ -621,12 +838,13 @@ fn worker_loop() {
             st.madvise_calls,
             st.madvise_errors,
             st.last_errno,
+            st.stopped_swap_pressure,
             st.elapsed_ms,
         );
         // After PostBoot reclaim, wait 8 s for the live game thread to fault back its true
         // read-hot working set, then snapshot those resident pages so SaveWorld re-reclaims
         // never evict read-hot pages or cause game-thread major-fault spikes.
-        if is_boot {
+        if is_boot && !st.stopped_swap_pressure {
             let snap_at = Instant::now() + Duration::from_secs(HOT_WS_SNAPSHOT_DELAY_S);
             let interrupted = {
                 let mut g = w.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -735,6 +953,10 @@ pub fn save_reclaim_stats() -> (u64, u64) {
     )
 }
 
+pub fn swap_pressure_skips() -> u64 {
+    SWAP_PRESSURE_SKIPS.load(Ordering::Relaxed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -785,6 +1007,58 @@ mod tests {
         assert!(!is_page_in_sorted(&ws, &mut cursor, 0x5000));
         assert!(is_page_in_sorted(&ws, &mut cursor, 0x9000));
         assert!(!is_page_in_sorted(&ws, &mut cursor, 0xa000));
+    }
+
+    #[test]
+    fn swap_headroom_guard_blocks_full_swap_and_high_zswap_pool() {
+        let full_swap = "\
+MemTotal:       49330576 kB
+MemFree:        28397480 kB
+MemAvailable:   29490704 kB
+SwapCached:      2847620 kB
+SwapTotal:      33554424 kB
+SwapFree:             24 kB
+Zswap:           5876700 kB
+Zswapped:       23507188 kB
+";
+        let info = parse_meminfo_swap(full_swap);
+        assert_eq!(info.mem_total_bytes, 49_330_576 * 1024);
+        assert_eq!(info.swap_total_bytes, 33_554_424 * 1024);
+        assert_eq!(info.swap_free_bytes, 24 * 1024);
+        assert_eq!(info.zswap_bytes, 5_876_700 * 1024);
+        assert_eq!(info.zswapped_bytes, 23_507_188 * 1024);
+        assert!(matches!(
+            check_swap_headroom_info(info, DEFAULT_SWAP_FREE_FLOOR_BYTES, Some(35)),
+            SwapHeadroom::SwapFreeLow { .. }
+        ));
+
+        // Healthy swap (10 GiB free) + healthy zswap (5.6 GiB / 16.4 GiB cap -> 34%) -> Ok
+        let healthy = SwapMemInfo {
+            swap_free_bytes: 10 * 1024 * 1024 * 1024,
+            ..info
+        };
+        assert_eq!(
+            check_swap_headroom_info(healthy, DEFAULT_SWAP_FREE_FLOOR_BYTES, Some(35)),
+            SwapHeadroom::Ok
+        );
+
+        // Healthy SwapFree, but Zswap >= 85% of 35% of 47 GiB (~14.0 GiB) -> ZswapPoolHigh
+        let zswap_high = SwapMemInfo {
+            swap_free_bytes: 10 * 1024 * 1024 * 1024,
+            zswap_bytes: 15 * 1024 * 1024 * 1024,
+            ..info
+        };
+        assert!(matches!(
+            check_swap_headroom_info(zswap_high, DEFAULT_SWAP_FREE_FLOOR_BYTES, Some(35)),
+            SwapHeadroom::ZswapPoolHigh { .. }
+        ));
+
+        // No swap at all -> NoSwap
+        let no_swap = SwapMemInfo { swap_total_bytes: 0, swap_free_bytes: 0, ..info };
+        assert_eq!(
+            check_swap_headroom_info(no_swap, DEFAULT_SWAP_FREE_FLOOR_BYTES, Some(35)),
+            SwapHeadroom::NoSwap
+        );
     }
 
     #[test]
