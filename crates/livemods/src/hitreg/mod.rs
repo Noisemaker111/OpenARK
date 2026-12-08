@@ -4,10 +4,11 @@ mod apply;
 mod judge;
 
 pub use judge::{
-    ApplyOutcome, ArrowDamageSnap, Claim, HeldHit, KEEP_ALIVE_MIN_S, LAG_ALLOWANCE_CM, Landing, MAX_RANGE_CM,
-    PAIR_WINDOW_S, PRE_CLAIM_GROUND_WINDOW_S, PRE_CLAIM_INSTANT_S, SETTLE_S, SHORT_ALLOWANCE_CM, Verdict,
-    choose_apply_path, clamp_keep_alive, held_hit, is_pairable_landing, judge, parse, resolve_applied_verdict,
-    should_settle_landing, to_local, to_world, unpaired_verdict,
+    ApplyOutcome, ArrowDamageSnap, Claim, HELD_RELEASE_S, HeldHit, IN_FLIGHT_SETTLE_S, KEEP_ALIVE_MIN_S,
+    LAG_ALLOWANCE_CM, Landing, MAX_RANGE_CM, PAIR_WINDOW_S, PRE_CLAIM_GROUND_WINDOW_S, PRE_CLAIM_INSTANT_S,
+    SETTLE_S, SHORT_ALLOWANCE_CM, Verdict, choose_apply_path, clamp_keep_alive, held_hit, is_pairable_landing,
+    judge, parse, resolve_applied_verdict, should_release_held, should_settle_in_flight, should_settle_landing,
+    to_local, to_world, unpaired_verdict,
 };
 
 #[cfg(target_os = "linux")]
@@ -20,9 +21,10 @@ mod live {
         snapshot_arrow_damage, write_record,
     };
     use super::judge::{
-        ApplyOutcome, ArrowDamageSnap, Claim, HeldHit, LAG_ALLOWANCE_CM, Landing, MAX_RANGE_CM, PAIR_WINDOW_S,
-        PRE_CLAIM_INSTANT_S, SETTLE_S, Verdict, dist, held_hit, is_pairable_landing, judge, parse,
-        resolve_applied_verdict, should_settle_landing, to_local, to_world, unpaired_verdict,
+        ApplyOutcome, ArrowDamageSnap, Claim, HeldHit, IN_FLIGHT_SETTLE_S, LAG_ALLOWANCE_CM, Landing, MAX_RANGE_CM,
+        PAIR_WINDOW_S, PRE_CLAIM_INSTANT_S, SETTLE_S, Verdict, dist, held_hit, is_pairable_landing, judge, parse,
+        resolve_applied_verdict, should_release_held, should_settle_in_flight, should_settle_landing, to_local,
+        to_world, unpaired_verdict,
     };
     use crate::players::{self, Player};
     use crate::rpc::{self, RetryInstall, Wrapped};
@@ -453,7 +455,13 @@ mod live {
                             keep.push_back(c);
                         }
                     }
-                    None if age >= PAIR_WINDOW_S => out.push((c, None)),
+                    None if age >= PAIR_WINDOW_S
+                        || (age >= IN_FLIGHT_SETTLE_S
+                            && !c.claim.is_boneless()
+                            && should_settle_in_flight(age, has_other_in_flight_arrow(c.pawn, &st.taken))) =>
+                    {
+                        out.push((c, None));
+                    }
                     _ => keep.push_back(c),
                 }
             }
@@ -468,7 +476,7 @@ mod live {
             let now = Instant::now();
             let mut out = Vec::new();
             for l in st.landings.iter_mut() {
-                if now.duration_since(l.at).as_secs_f32() > PAIR_WINDOW_S
+                if should_release_held(now.duration_since(l.at).as_secs_f32())
                     && let Some(h) = l.held.take()
                 {
                     out.push((l.arrow, h));
