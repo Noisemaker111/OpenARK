@@ -83,6 +83,7 @@ const APRIMAL_CHAR_B_IS_DEAD_MASK: u8 = 0x20;
 const APRIMAL_CHAR_REP_TORPOR_OFF: usize = 0x0954;
 const APRIMAL_CHAR_REP_MAX_TORPOR_OFF: usize = 0x0958;
 /// `APrimalDinoCharacter::bIsCarnivore` (`+0x14f0` bit 8, verified in `FDetermineBitMask_APrimalDinoCharacter_bIsCarnivore`).
+#[allow(dead_code)]
 const DINO_B_IS_CARNIVORE_OFF: usize = 0x14f0;
 const DINO_B_IS_CARNIVORE_MASK: u32 = 1 << 8;
 /// `APrimalDinoCharacter::bUsesGender` (`+0x14f0` bit 10, verified in `FDetermineBitMask_APrimalDinoCharacter_bUsesGender` & `GetDinoDescriptiveName`).
@@ -92,6 +93,7 @@ const DINO_B_USES_GENDER_MASK: u32 = 1 << 10;
 const DINO_B_IS_FEMALE_OFF: usize = 0x14e4;
 const DINO_B_IS_FEMALE_MASK: u32 = 1 << 21;
 /// `APrimalDinoCharacter::bCanBeTamed` (`+0x14e4` bit 23, verified in `FDetermineBitMask_APrimalDinoCharacter_bCanBeTamed` & `CanTame`).
+#[allow(dead_code)]
 const DINO_B_CAN_BE_TAMED_OFF: usize = 0x14e4;
 const DINO_B_CAN_BE_TAMED_MASK: u32 = 1 << 23;
 /// `APrimalDinoCharacter::bPreventSleepingTame` (`+0x14f8` bit 9, verified in `FDetermineBitMask_APrimalDinoCharacter_bPreventSleepingTame` & `CanTame`).
@@ -183,6 +185,7 @@ impl CreatureKind {
     }
 
     /// Short uppercase status badge displayed next to the creature label.
+    #[allow(dead_code)]
     pub fn status_label(self) -> &'static str {
         match self {
             Self::Tamed => "TRIBE",
@@ -568,6 +571,7 @@ pub fn clean_species_name(raw: &str) -> String {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DinoStatusInput<'a> {
     pub targeting_team: i32,
+    #[allow(dead_code)]
     pub taming_team_id: i32,
     pub local_tribe_id: i32,
     pub is_allied: bool,

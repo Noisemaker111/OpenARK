@@ -121,6 +121,7 @@ impl WaypointDisplay {
     }
 
     #[inline]
+    #[allow(dead_code)]
     pub fn set(&mut self, flag: u8, on: bool) {
         if on {
             self.0 |= flag;
