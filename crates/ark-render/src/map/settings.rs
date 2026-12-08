@@ -63,10 +63,12 @@ pub struct LayerFilter {
     pub beds: bool,
     pub pings: bool,
     pub waypoints: bool,
+    pub death_bags: bool,
     pub drawings: bool,
     pub obelisks: bool,
     pub caves: bool,
     pub spawns: bool,
+    pub resources: bool,
     pub show_regions: bool,
     pub show_grid: bool,
 }
@@ -81,10 +83,12 @@ impl LayerFilter {
             beds: false,
             pings: true,
             waypoints: true,
+            death_bags: true,
             drawings: true,
             obelisks: true,
             caves: false,
             spawns: false,
+            resources: true,
             show_regions: false,
             show_grid: false,
         }
@@ -99,27 +103,31 @@ impl LayerFilter {
             beds: true,
             pings: true,
             waypoints: true,
+            death_bags: true,
             drawings: true,
             obelisks: true,
             caves: true,
             spawns: true,
+            resources: true,
             show_regions: true,
             show_grid: true,
         }
     }
 
-    pub fn layer_names() -> [&'static str; 12] {
+    pub fn layer_names() -> [&'static str; 14] {
         [
-            "Players",
+            "Friends / Players",
             "Tribe",
             "Tames",
             "Beds",
             "Pings",
             "Waypoints",
+            "Death Bags",
             "Drawings",
             "Obelisks",
             "Caves",
-            "Spawns",
+            "Dino Spawns",
+            "Resources",
             "Regions",
             "Grid",
         ]
@@ -133,12 +141,14 @@ impl LayerFilter {
             3 => self.beds,
             4 => self.pings,
             5 => self.waypoints,
-            6 => self.drawings,
-            7 => self.obelisks,
-            8 => self.caves,
-            9 => self.spawns,
-            10 => self.show_regions,
-            11 => self.show_grid,
+            6 => self.death_bags,
+            7 => self.drawings,
+            8 => self.obelisks,
+            9 => self.caves,
+            10 => self.spawns,
+            11 => self.resources,
+            12 => self.show_regions,
+            13 => self.show_grid,
             _ => false,
         }
     }
@@ -151,12 +161,14 @@ impl LayerFilter {
             3 => self.beds = !self.beds,
             4 => self.pings = !self.pings,
             5 => self.waypoints = !self.waypoints,
-            6 => self.drawings = !self.drawings,
-            7 => self.obelisks = !self.obelisks,
-            8 => self.caves = !self.caves,
-            9 => self.spawns = !self.spawns,
-            10 => self.show_regions = !self.show_regions,
-            11 => self.show_grid = !self.show_grid,
+            6 => self.death_bags = !self.death_bags,
+            7 => self.drawings = !self.drawings,
+            8 => self.obelisks = !self.obelisks,
+            9 => self.caves = !self.caves,
+            10 => self.spawns = !self.spawns,
+            11 => self.resources = !self.resources,
+            12 => self.show_regions = !self.show_regions,
+            13 => self.show_grid = !self.show_grid,
             _ => {}
         }
     }
@@ -200,6 +212,8 @@ pub struct MinimapSettings {
     pub heading_up: bool,
     pub imagery: MapImageryMode,
     pub margin_px: f32,
+    pub show_edge_pins: bool,
+    pub show_player_names: bool,
 }
 
 impl Default for MinimapSettings {
@@ -216,6 +230,8 @@ impl Default for MinimapSettings {
             heading_up: false,
             imagery: MapImageryMode::Terrain,
             margin_px: 14.0,
+            show_edge_pins: true,
+            show_player_names: true,
         }
     }
 }
@@ -439,6 +455,8 @@ impl MapSettings {
                 "  \"minimap_heading_up\": {},\n",
                 "  \"minimap_imagery\": \"{}\",\n",
                 "  \"minimap_margin_px\": {:.1},\n",
+                "  \"minimap_show_edge_pins\": {},\n",
+                "  \"minimap_show_player_names\": {},\n",
                 "  \"fullmap_enabled\": {},\n",
                 "  \"fullmap_screen_fraction\": {:.2},\n",
                 "  \"fullmap_opacity\": {:.2},\n",
@@ -478,6 +496,8 @@ impl MapSettings {
             self.minimap.heading_up,
             mm_img,
             self.minimap.margin_px,
+            self.minimap.show_edge_pins,
+            self.minimap.show_player_names,
             self.fullmap.enabled,
             self.fullmap.screen_fraction,
             self.fullmap.opacity,
@@ -553,6 +573,8 @@ impl MapSettings {
             s.minimap.imagery = if v == "stylized" { MapImageryMode::Stylized } else { MapImageryMode::Terrain };
         }
         if let Some(v) = find_f32(raw, "minimap_margin_px") { s.minimap.margin_px = v.clamp(4.0, 80.0); }
+        if let Some(v) = find_bool(raw, "minimap_show_edge_pins") { s.minimap.show_edge_pins = v; }
+        if let Some(v) = find_bool(raw, "minimap_show_player_names") { s.minimap.show_player_names = v; }
 
         if let Some(v) = find_bool(raw, "fullmap_enabled") { s.fullmap.enabled = v; }
         if let Some(v) = find_f32(raw, "fullmap_screen_fraction") { s.fullmap.screen_fraction = v.clamp(0.45, 0.92); }
@@ -631,12 +653,27 @@ impl MapSettings {
                         self.minimap.y_frac = n.clamp(0.0, 1.0);
                     }
                 }
+            } else if key.eq_ignore_ascii_case("minimap_zoom") {
+                if let Ok(n) = val.parse::<f32>() {
+                    if n.is_finite() {
+                        self.minimap.zoom = n.clamp(1.0, 12.0);
+                    }
+                }
+            } else if key.eq_ignore_ascii_case("minimap_show_edge_pins") {
+                if let Some(b) = parse_ini_bool(val) {
+                    self.minimap.show_edge_pins = b;
+                }
+            } else if key.eq_ignore_ascii_case("minimap_show_player_names") {
+                if let Some(b) = parse_ini_bool(val) {
+                    self.minimap.show_player_names = b;
+                }
             }
         }
     }
 
-    /// Merges the minimap layout keys (`minimap_shape`, `minimap_size`, `minimap_x`, `minimap_y`)
-    /// into an existing `ark-map-settings.ini` string, preserving comments and user keys like `map_ui`.
+    /// Merges the minimap layout & display keys (`minimap_shape`, `minimap_size`, `minimap_x`,
+    /// `minimap_y`, `minimap_zoom`, `minimap_show_edge_pins`, `minimap_show_player_names`) into an
+    /// existing `ark-map-settings.ini` string, preserving comments and user keys like `map_ui`.
     pub fn merge_into_ini(&self, existing: Option<&str>) -> String {
         let shape_str = match self.minimap.shape {
             MinimapShape::Square => "square",
@@ -646,8 +683,11 @@ impl MapSettings {
         let shape_line = format!("minimap_shape = {shape_str}");
         let x_line = format!("minimap_x = {:.4}", self.minimap.x_frac.clamp(0.0, 1.0));
         let y_line = format!("minimap_y = {:.4}", self.minimap.y_frac.clamp(0.0, 1.0));
+        let zoom_line = format!("minimap_zoom = {:.2}", self.minimap.zoom.clamp(1.0, 12.0));
+        let edge_line = format!("minimap_show_edge_pins = {}", self.minimap.show_edge_pins);
+        let names_line = format!("minimap_show_player_names = {}", self.minimap.show_player_names);
 
-        let mut seen = [false; 4];
+        let mut seen = [false; 7];
         let mut out_lines: Vec<String> = Vec::new();
         if let Some(raw) = existing {
             for line in raw.lines() {
@@ -683,6 +723,24 @@ impl MapSettings {
                                 seen[3] = true;
                             }
                             continue;
+                        } else if key.eq_ignore_ascii_case("minimap_zoom") {
+                            if !seen[4] {
+                                out_lines.push(zoom_line.clone());
+                                seen[4] = true;
+                            }
+                            continue;
+                        } else if key.eq_ignore_ascii_case("minimap_show_edge_pins") {
+                            if !seen[5] {
+                                out_lines.push(edge_line.clone());
+                                seen[5] = true;
+                            }
+                            continue;
+                        } else if key.eq_ignore_ascii_case("minimap_show_player_names") {
+                            if !seen[6] {
+                                out_lines.push(names_line.clone());
+                                seen[6] = true;
+                            }
+                            continue;
                         }
                     }
                 }
@@ -700,6 +758,15 @@ impl MapSettings {
         }
         if !seen[3] {
             out_lines.push(y_line);
+        }
+        if !seen[4] {
+            out_lines.push(zoom_line);
+        }
+        if !seen[5] {
+            out_lines.push(edge_line);
+        }
+        if !seen[6] {
+            out_lines.push(names_line);
         }
         let mut out = out_lines.join("\n");
         if !out.ends_with('\n') {
@@ -769,19 +836,31 @@ fn atomic_replace_file(tmp: &Path, dst: &Path) -> std::io::Result<()> {
     }
 }
 
+fn parse_ini_bool(val: &str) -> Option<bool> {
+    if val.eq_ignore_ascii_case("true") || val == "1" || val.eq_ignore_ascii_case("on") || val.eq_ignore_ascii_case("yes") {
+        Some(true)
+    } else if val.eq_ignore_ascii_case("false") || val == "0" || val.eq_ignore_ascii_case("off") || val.eq_ignore_ascii_case("no") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 fn layer_to_json(l: &LayerFilter) -> String {
     format!(
-        "{{\"players\":{},\"tribe\":{},\"tames\":{},\"beds\":{},\"pings\":{},\"waypoints\":{},\"drawings\":{},\"obelisks\":{},\"caves\":{},\"spawns\":{},\"show_regions\":{},\"show_grid\":{}}}",
+        "{{\"players\":{},\"tribe\":{},\"tames\":{},\"beds\":{},\"pings\":{},\"waypoints\":{},\"death_bags\":{},\"drawings\":{},\"obelisks\":{},\"caves\":{},\"spawns\":{},\"resources\":{},\"show_regions\":{},\"show_grid\":{}}}",
         l.players,
         l.tribe,
         l.tames,
         l.beds,
         l.pings,
         l.waypoints,
+        l.death_bags,
         l.drawings,
         l.obelisks,
         l.caves,
         l.spawns,
+        l.resources,
         l.show_regions,
         l.show_grid,
     )
@@ -794,10 +873,12 @@ fn layer_from_json(obj: &str, mut d: LayerFilter) -> LayerFilter {
     if let Some(v) = find_bool(obj, "beds") { d.beds = v; }
     if let Some(v) = find_bool(obj, "pings") { d.pings = v; }
     if let Some(v) = find_bool(obj, "waypoints") { d.waypoints = v; }
+    if let Some(v) = find_bool(obj, "death_bags") { d.death_bags = v; }
     if let Some(v) = find_bool(obj, "drawings") { d.drawings = v; }
     if let Some(v) = find_bool(obj, "obelisks") { d.obelisks = v; }
     if let Some(v) = find_bool(obj, "caves") { d.caves = v; }
     if let Some(v) = find_bool(obj, "spawns") { d.spawns = v; }
+    if let Some(v) = find_bool(obj, "resources") { d.resources = v; }
     if let Some(v) = find_bool(obj, "show_regions").or_else(|| find_bool(obj, "regions")) {
         d.show_regions = v;
     }
@@ -972,20 +1053,27 @@ mod tests {
         s.ping.duration_s = 35;
         s.ping.scale = 1.25;
         s.minimap.size_px = 230.0;
+        s.minimap.zoom = 4.5;
         s.minimap.shape = MinimapShape::Circle;
         s.minimap.heading_up = true;
         s.minimap.imagery = MapImageryMode::Stylized;
+        s.minimap.show_edge_pins = false;
+        s.minimap.show_player_names = false;
         s.fullmap.opacity = 0.72;
         s.fullmap.open_interactive = false;
         s.widgets.use_fahrenheit = true;
         // Independent minimap vs full-map filters!
         s.minimap_layers.caves = false;
         s.minimap_layers.tames = false;
+        s.minimap_layers.death_bags = false;
+        s.minimap_layers.resources = false;
         s.minimap_layers.show_regions = true;
         s.minimap_layers.show_grid = true;
         s.fullmap_layers.caves = true;
         s.fullmap_layers.tames = true;
+        s.fullmap_layers.death_bags = true;
         s.fullmap_layers.spawns = true;
+        s.fullmap_layers.resources = true;
         s.fullmap_layers.show_regions = false;
         s.fullmap_layers.show_grid = false;
         s.minimap_layers.spawns = false;
@@ -997,6 +1085,9 @@ mod tests {
         s.save_to(&path).unwrap();
         let loaded = MapSettings::load_from(&path);
         assert_eq!(loaded, s);
+        assert!(!loaded.minimap.show_edge_pins && !loaded.minimap.show_player_names);
+        assert!(!loaded.minimap_layers.death_bags && loaded.fullmap_layers.death_bags);
+        assert!(!loaded.minimap_layers.resources && loaded.fullmap_layers.resources);
         assert!(!loaded.minimap_layers.caves && loaded.fullmap_layers.caves);
         assert!(!loaded.minimap_layers.spawns && loaded.fullmap_layers.spawns);
         assert!(loaded.minimap_layers.show_regions && !loaded.fullmap_layers.show_regions);
@@ -1006,22 +1097,45 @@ mod tests {
 
     #[test]
     fn layer_filter_defaults_keep_minimap_clean_and_fullmap_complete() {
+        assert_eq!(LayerFilter::layer_names().len(), 14);
         let mm = LayerFilter::default_minimap();
         let fm = LayerFilter::default_fullmap();
-        assert!(mm.pings && mm.waypoints && mm.tribe && !mm.caves && !mm.tames && !mm.spawns);
+        assert!(mm.pings && mm.waypoints && mm.death_bags && mm.resources && mm.tribe && !mm.caves && !mm.tames && !mm.spawns);
         assert!(!mm.show_regions && !mm.show_grid);
-        assert!(fm.pings && fm.waypoints && fm.tribe && fm.caves && fm.tames && fm.spawns && fm.beds);
+        assert!(fm.pings && fm.waypoints && fm.death_bags && fm.resources && fm.tribe && fm.caves && fm.tames && fm.spawns && fm.beds);
         assert!(fm.show_regions && fm.show_grid);
 
         let def = MapSettings::default();
         assert_eq!(def.fullmap.imagery, MapImageryMode::Terrain);
         assert_eq!(def.minimap.imagery, MapImageryMode::Terrain);
+        assert!(def.minimap.show_edge_pins && def.minimap.show_player_names);
 
         let mut toggled = LayerFilter::default_fullmap();
-        assert!(toggled.get(10) && toggled.get(11));
-        toggled.toggle(10);
+        assert!(toggled.get(6) && toggled.get(11) && toggled.get(12) && toggled.get(13));
+        toggled.toggle(6);
         toggled.toggle(11);
-        assert!(!toggled.show_regions && !toggled.show_grid);
+        toggled.toggle(12);
+        toggled.toggle(13);
+        assert!(!toggled.death_bags && !toggled.resources && !toggled.show_regions && !toggled.show_grid);
+    }
+
+    #[test]
+    fn legacy_settings_json_without_new_fields_defaults_to_enabled() {
+        let legacy = r#"{
+            "version": 1,
+            "minimap_enabled": true,
+            "minimap_zoom": 2.5,
+            "minimap_layers": {"players": true, "tribe": true, "waypoints": false},
+            "fullmap_layers": {"players": true, "spawns": false}
+        }"#;
+        let loaded = MapSettings::from_json(legacy);
+        assert!(loaded.minimap.show_edge_pins, "missing minimap_show_edge_pins must default true");
+        assert!(loaded.minimap.show_player_names, "missing minimap_show_player_names must default true");
+        assert!((loaded.minimap.zoom - 2.5).abs() < 1e-3);
+        assert!(loaded.minimap_layers.death_bags && loaded.minimap_layers.resources);
+        assert!(!loaded.minimap_layers.waypoints);
+        assert!(loaded.fullmap_layers.death_bags && loaded.fullmap_layers.resources);
+        assert!(!loaded.fullmap_layers.spawns);
     }
 
     #[test]
@@ -1039,6 +1153,9 @@ mod tests {
         s.minimap.size_px = 312.5;
         s.minimap.x_frac = 0.2750;
         s.minimap.y_frac = 0.6125;
+        s.minimap.zoom = 5.5;
+        s.minimap.show_edge_pins = false;
+        s.minimap.show_player_names = false;
         s.save_to(&json_path).unwrap();
         s.save_ini_to(&ini_path).unwrap();
 
@@ -1049,13 +1166,19 @@ mod tests {
         assert!(raw_ini.contains("minimap_size = 312.5"));
         assert!(raw_ini.contains("minimap_x = 0.2750"));
         assert!(raw_ini.contains("minimap_y = 0.6125"));
+        assert!(raw_ini.contains("minimap_zoom = 5.50"));
+        assert!(raw_ini.contains("minimap_show_edge_pins = false"));
+        assert!(raw_ini.contains("minimap_show_player_names = false"));
 
-        // Reload via INI only (no JSON) to prove INI round-trips all 4 minimap fields cleanly.
+        // Reload via INI only (no JSON) to prove INI round-trips all minimap fields cleanly.
         let loaded = MapSettings::load_with_ini(&dir.join("missing.json"), &ini_path);
         assert_eq!(loaded.minimap.shape, MinimapShape::Circle);
         assert!((loaded.minimap.size_px - 312.5).abs() < 0.05);
         assert!((loaded.minimap.x_frac - 0.2750).abs() < 1e-3);
         assert!((loaded.minimap.y_frac - 0.6125).abs() < 1e-3);
+        assert!((loaded.minimap.zoom - 5.5).abs() < 1e-2);
+        assert!(!loaded.minimap.show_edge_pins);
+        assert!(!loaded.minimap.show_player_names);
 
         // Size & position clamping in INI parser
         let mut clamped = MapSettings::default();
