@@ -744,7 +744,6 @@ pub(crate) fn on_boot_complete() {
         return;
     }
     let _ = BOOT_DONE_INSTANT.set(Instant::now());
-    let hot_arena = if active(BIT_RAM_OPT) { cold::switch_thread_to_hot_arena() } else { None };
     if cas_enabled() {
         let script_moved = unsafe { offload_all_struct_scripts() };
         OFFLOAD_SCRIPT_BYTES.fetch_add(script_moved, Ordering::Relaxed);
@@ -774,6 +773,9 @@ pub(crate) fn on_boot_complete() {
         hash_freed = hb;
         purge_jemalloc_arenas();
     }
+    // Switch game thread to the dedicated hot arena AFTER all boot trims/GC finish so cold boot
+    // buffers stay strictly inside the cold boot arena and never pollute hot working-set pages.
+    let hot_arena = if active(BIT_RAM_OPT) { cold::switch_thread_to_hot_arena() } else { None };
     let cs = cas::stats();
     eprintln!(
         "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M hash_slack={:.1}M spawn_log_freed={:.1}M cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
