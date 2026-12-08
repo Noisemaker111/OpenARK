@@ -121,6 +121,45 @@ fn is_world_singleton_class(c: &str) -> bool {
     c.contains("GameState") || c.contains("GameMode") || c.contains("DayCycle") || c.contains("WorldSettings")
 }
 
+/// Which objects go to `warm` and which to `delta` (an object can be in both: the world
+/// singletons and everything they reference).
+fn classify(objs: &[ObjMeta], owned: &[bool], adj: &[Vec<usize>]) -> (Vec<bool>, Vec<bool>) {
+    let n_objs = objs.len();
+    // Classify: anything not an untamed wild creature starts in DELTA; flood-fill
+    // connected components so ZERO object-index refs cross between warm and delta.
+    let mut is_delta: Vec<bool> = (0..n_objs)
+        .map(|i| !is_wild_creature_class(&objs[i].class_name) || objs[i].is_item != 0 || owned[i])
+        .collect();
+    let mut stack: Vec<usize> = (0..n_objs).filter(|&i| is_delta[i]).collect();
+    while let Some(u) = stack.pop() {
+        for &v in &adj[u] {
+            if !is_delta[v] {
+                is_delta[v] = true;
+                stack.push(v);
+            }
+        }
+    }
+
+    let mut is_warm: Vec<bool> = (0..n_objs).map(|i| !is_delta[i]).collect();
+    // Also seed core world singletons (GameState/GameMode/DayCycle/WorldSettings) into warm
+    // with their connected components so World->GameState is initialized during warm-up,
+    // while keeping them in delta so switch-over refreshes their live state in-place.
+    let mut wstack: Vec<usize> = (0..n_objs).filter(|&i| !is_warm[i] && is_world_singleton_class(&objs[i].class_name)).collect();
+    for &i in &wstack {
+        is_warm[i] = true;
+    }
+    while let Some(u) = wstack.pop() {
+        for &v in &adj[u] {
+            if !is_warm[v] {
+                is_warm[v] = true;
+                wstack.push(v);
+            }
+        }
+    }
+
+    (is_warm, is_delta)
+}
+
 /// Splits `src` into `warm_out` (wild dinos) and/or `delta_out` (players, tames, structures,
 /// items, foliage, game state). Pass `None` for either output to skip serializing it.
 /// Returns `Err` if the save is not SaveVersion 9.
@@ -180,6 +219,21 @@ pub fn census_bytes(data: &[u8]) -> Result<Census, String> {
         }
     }
     Ok(c)
+}
+
+/// Classes of the objects a split puts in BOTH files. Loading `delta` into the warmed
+/// server destroys the live copy of each such actor and spawns it again.
+#[cfg(test)]
+pub fn overlap_classes(data: &[u8]) -> std::collections::BTreeMap<String, usize> {
+    let p = parse(data).expect("parse save");
+    let (is_warm, is_delta) = classify(&p.objs, &p.owned, &p.adj);
+    let mut out = std::collections::BTreeMap::new();
+    for (i, o) in p.objs.iter().enumerate() {
+        if is_warm[i] && is_delta[i] {
+            *out.entry(o.class_name.clone()).or_default() += 1;
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -385,38 +439,7 @@ fn split_bytes_opts(data: &[u8], build_warm: bool, build_delta: bool) -> Result<
     let Parsed { objects_count_pos, hib_off, name_off, prop_off, objs, owned, adj, patch_sites } = parse(data)?;
     let n_objs = objs.len();
 
-    // Classify: anything not an untamed wild creature starts in DELTA; flood-fill
-    // connected components so ZERO object-index refs cross between warm and delta.
-    let mut is_delta: Vec<bool> = (0..n_objs)
-        .map(|i| !is_wild_creature_class(&objs[i].class_name) || objs[i].is_item != 0 || owned[i])
-        .collect();
-    let mut stack: Vec<usize> = (0..n_objs).filter(|&i| is_delta[i]).collect();
-    while let Some(u) = stack.pop() {
-        for &v in &adj[u] {
-            if !is_delta[v] {
-                is_delta[v] = true;
-                stack.push(v);
-            }
-        }
-    }
-
-    let mut is_warm: Vec<bool> = (0..n_objs).map(|i| !is_delta[i]).collect();
-    // Also seed core world singletons (GameState/GameMode/DayCycle/WorldSettings) into warm
-    // with their connected components so World->GameState is initialized during warm-up,
-    // while keeping them in delta so switch-over refreshes their live state in-place.
-    let mut wstack: Vec<usize> = (0..n_objs).filter(|&i| !is_warm[i] && is_world_singleton_class(&objs[i].class_name)).collect();
-    for &i in &wstack {
-        is_warm[i] = true;
-    }
-    while let Some(u) = wstack.pop() {
-        for &v in &adj[u] {
-            if !is_warm[v] {
-                is_warm[v] = true;
-                wstack.push(v);
-            }
-        }
-    }
-
+    let (is_warm, is_delta) = classify(&objs, &owned, &adj);
     let warm_ids: Vec<usize> = (0..n_objs).filter(|&i| is_warm[i]).collect();
     let delta_ids: Vec<usize> = (0..n_objs).filter(|&i| is_delta[i]).collect();
 
@@ -636,6 +659,17 @@ mod tests {
         out[10..14].copy_from_slice(&name_off.to_le_bytes());
         out[14..18].copy_from_slice(&prop_off.to_le_bytes());
         out
+    }
+
+    /// `ARKSPLIT_SAVE=<path.ark> cargo test -p ark-panel overlap_of_real_save -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn overlap_of_real_save() {
+        let path = std::env::var("ARKSPLIT_SAVE").expect("ARKSPLIT_SAVE");
+        let data = std::fs::read(&path).unwrap();
+        for (class, n) in overlap_classes(&data) {
+            println!("{n:6}  {class}");
+        }
     }
 
     #[test]

@@ -1075,6 +1075,13 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
             .as_deref()
             .and_then(|id| gate::hash_mod(&mods_dir, id).ok())
             .unwrap_or_default();
+        // The other mods mounted with it: a crash blocks and strips them too.
+        let other_mods: Vec<gate::ChangePart> = live_mod_ids
+            .iter()
+            .skip(1)
+            .map(|id| gate::ChangePart { kind: "mod".into(), hash: gate::hash_mod(&mods_dir, &id.to_string()).unwrap_or_default(), mod_id: Some(id.to_string()) })
+            .filter(|p| !p.hash.is_empty())
+            .collect();
         for (m, has_players) in &ordered_maps {
             if *has_players {
                 if let Err(e) = gate::save_world_and_wait(&c, m).await {
@@ -1094,6 +1101,7 @@ async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json<Val
                     by: s.name.clone(),
                     prev_good_dir: gate::good_dir(&c.gate_dir(), m).display().to_string(),
                     hot_swapped: false,
+                    also: other_mods.clone(),
                 },
             );
             let _ = modinstall::write_live_mods(&c, m, &c.mods.clone());

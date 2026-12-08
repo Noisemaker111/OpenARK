@@ -176,6 +176,19 @@ Promoted 2026-12-07 in build 297c2874: Genesis and The Island handed over fine; 
 standby died (SIGSEGV) 4 s after its handover and rolled back. The same build on a Ragnarok
 copy ran 17 min under gdb, then a supervised handover, autosave and 600 s, with no crash, so
 the live crash is not reproduced; live maps are back on 1f219f89.
+It crashed the same way on 2026-12-08 (`addr=0x350 rip=0x299f5a7`, 4 s after the delta
+handover): `AWorldSettings::Tick` sweeps one of its six `UnstasisSet`s (raw `AActor*`, not GC
+references) each tick and reads `Actor->StasisCheckComponent->OctreeFlags` with no check. Stock
+code only adds actors whose `StasisCheckComponent` is set and removes them in
+`Stasis`/`Destroyed`/`UninitializeComponents`. The delta load breaks that: `UWorld::LoadFromFile`
+destroys any live actor a save object names (Linux 0x2994065..0x29940da, `FindObjectByPath` then
+`DestroyActor`), on a world that already began play and with `bActorsInitialized` cleared, which
+stock ARK only does before any actor is in the set. The split puts DayCycle, both
+`ShooterGameState`s and `TestGameMode_C` in both files on Ragnarok and Genesis alike. A stale entry
+then points at an actor the GC freed (jemalloc's `dirty_decay_ms:0` hands the page back zeroed) or
+whose `StasisCheckComponent` it nulled. `crates/arkfix/src/unstasis.rs` now checks each entry
+against `GUObjectArray` and skips dead ones, logging the first 20 with their class, so the next
+handover names the actor. No core was kept (apport drops non-package crashes).
 
 **Admin commands run through RCON with a cheat manager.** `RCONClientConnection` holds a
 `UShooterCheatManager` and calls its `ProcessConsoleExec` (vtable +0x1F8), so every admin

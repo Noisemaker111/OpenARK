@@ -1,14 +1,16 @@
 #!/usr/bin/env bun
-// Run saved scripts, fast incremental VPS builds, HEAD-only deploys, one-command ship (deploy, stage, promote all, client publish), and isolated testmaps without PowerShell/SSH quoting bugs.
+// Run saved scripts, one-call Linux crate tests (vps.ts test), fast incremental VPS builds, HEAD-only deploys, one-command ship (deploy, stage, promote all, client publish), and isolated testmaps without PowerShell/SSH quoting bugs.
 /**
  * Zero-quoting VPS workflow tool for ark-render.
  *
  *   bun tools/vps.ts exec <script-file> [args...]        run a saved shell script on the VPS with safe args
- *   bun tools/vps.ts cmd <prog> [args...]                run one command on the VPS with every arg safely escaped
+ *   bun tools/vps.ts cmd <prog> [args...]                run one command on the VPS with every arg safely escaped (cargo on PATH)
+ *   bun tools/vps.ts test [arkfix livemods panel ...]    sync + cargo test every Linux crate in ONE call; one summary line per crate
  *   bun tools/vps.ts build [target] [--fast|--release]   incremental sync + build on the VPS in ONE SSH session
  *       targets: livemods (default), arkfix, offpc, panel, modharness, all,
  *                dll (the client's d3d11.dll, cross-built for Windows; copied back to target/vps/)
- *       --workspace <dir>         remote build dir (default /srv/ark/dev-build)
+ *       --workspace <dir>         remote build dir (default /srv/ark/dev-build for the main checkout,
+ *                                 /srv/ark/dev-build-wt-<hash> for any other worktree, pruned after 24 h idle)
  *       --install-to <path>       atomically install the built .so / binary to <path>
  *       --testmap <name>          after building livemods, install into testmap <name>'s hot-reload .so
  *       --test                    also run cargo test for the target crate
@@ -51,8 +53,13 @@ export interface SshResult {
   stderr: string | Buffer;
 }
 
+/** Every remote command finds `cargo`, `rustc` and friends without an `export PATH` of its own. */
+export function withCargoPath(remoteCmd: string): string {
+  return `export PATH="$HOME/.cargo/bin:$PATH"; ${remoteCmd}`;
+}
+
 export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean }): SshResult {
-  const r = spawnSync("ssh", ["-o", "BatchMode=yes", SSH_HOST, remoteCmd], {
+  const r = spawnSync("ssh", ["-o", "BatchMode=yes", SSH_HOST, withCargoPath(remoteCmd)], {
     input: opts?.input,
     encoding: opts?.capture && !opts.binary ? "utf8" : undefined,
     stdio: opts?.capture ? ["pipe", "pipe", "pipe"] : [opts?.input !== undefined ? "pipe" : "inherit", "inherit", "inherit"],
@@ -392,7 +399,10 @@ async function runMuxDaemon(): Promise<never> {
  * ~2.5 s cold Windows ssh.exe handshake). Falls back to plain `sshExec` if disabled or
  * unavailable.
  */
-export async function sshRun(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean }): Promise<SshResult> {
+export async function sshRun(
+  remoteCmd: string,
+  opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean; onOutput?: (chunk: Buffer) => void },
+): Promise<SshResult> {
   if (process.env.VPS_NO_MUX === "1") return sshExec(remoteCmd, opts);
   const st = await ensureMux();
   if (!st) return sshExec(remoteCmd, opts);
@@ -403,7 +413,7 @@ export async function sshRun(remoteCmd: string, opts?: { input?: string | Buffer
       method: "POST",
       headers: {
         Authorization: `Bearer ${st.token}`,
-        "X-Cmd": Buffer.from(remoteCmd, "utf8").toString("base64"),
+        "X-Cmd": Buffer.from(withCargoPath(remoteCmd), "utf8").toString("base64"),
       },
       body,
     });
@@ -427,6 +437,7 @@ export async function sshRun(remoteCmd: string, opts?: { input?: string | Buffer
           const data = buf.subarray(5, 5 + len);
           buf = buf.subarray(5 + len);
           if (kind === 2) {
+            opts?.onOutput?.(Buffer.from(data));
             if (opts?.capture) outChunks.push(Buffer.from(data));
             else process.stdout.write(data);
           } else if (kind === 3) {
@@ -512,6 +523,7 @@ function usage(): never {
   bun tools/vps.ts exec <script-file> [args...]
   bun tools/vps.ts cmd <program> [args...]
   bun tools/vps.ts build [livemods|arkfix|offpc|panel|modharness|dll|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
+  bun tools/vps.ts test [arkfix|livemods|panel|offpc|modharness ...] [--workspace <dir>]
   bun tools/vps.ts deploy [--dry-run]
   bun tools/vps.ts ship [--dry-run [--offline]] [--skip-client] [--keep-warm] [--maps <list>|all] [--stage-map <Map>] [--note "..."]
   bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] | all --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
@@ -697,6 +709,150 @@ function packDeltaPayload(files: string[]): { buf: Buffer; rawBytes: number; wir
   return { buf: wire, rawBytes, wireBytes: wire.length };
 }
 
+// ---------------------------------------------------------------------------
+// Remote workspaces: one per checkout, synced by content hash, pruned when idle.
+// ---------------------------------------------------------------------------
+
+/** Linux crates every Linux workspace lists, so switching targets never rewrites the manifest. */
+function linuxMembers(): string[] {
+  const m = ["crates/arkfix", "crates/arkhook", "crates/offpc", "crates/livemods", "crates/arkrcon", "crates/panel"];
+  if (existsSync(join(REPO, "crates/modharness/Cargo.toml"))) m.push("crates/modharness");
+  return m;
+}
+
+const WORKSPACE_TOML = [
+  "[workspace]",
+  'resolver = "3"',
+  "members = [@MEMBERS@]",
+  "",
+  "[profile.release]",
+  'debug = "line-tables-only"',
+  "",
+  "[profile.fast]",
+  'inherits = "dev"',
+  "debug = 0",
+  "opt-level = 0",
+  "incremental = true",
+  "",
+].join("\n");
+
+/** The main checkout keeps the shared workspace; every other worktree gets its own. */
+export const MAIN_WORKSPACE = "/srv/ark/dev-build";
+export const WORKTREE_PREFIX = "/srv/ark/dev-build-wt-";
+/** A worktree workspace nobody built in for this long is deleted by the next run. */
+export const WORKSPACE_IDLE_HOURS = 24;
+
+function normPath(p: string): string {
+  return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
+/**
+ * The VPS workspace for a checkout: the main checkout builds in `/srv/ark/dev-build`
+ * (`-dll` for the client DLL), any other worktree in `/srv/ark/dev-build-wt-<hash>` keyed
+ * by its path, so parallel threads never overwrite each other's sources or artifacts.
+ */
+export function devWorkspace(repo: string, mainRepo: string, flavor: "" | "dll" = ""): string {
+  const suffix = flavor ? `-${flavor}` : "";
+  if (normPath(repo) === normPath(mainRepo)) return `${MAIN_WORKSPACE}${suffix}`;
+  const h = createHash("sha256").update(normPath(repo)).digest("hex").slice(0, 8);
+  return `${WORKTREE_PREFIX}${h}${suffix}`;
+}
+
+function mainCheckout(): string {
+  const r = spawnSync("git", ["-C", REPO, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" });
+  const common = r.status === 0 ? r.stdout.trim() : "";
+  return common ? resolve(common, "..") : REPO;
+}
+
+function defaultWorkspace(flavor: "" | "dll" = ""): string {
+  return devWorkspace(REPO, mainCheckout(), flavor);
+}
+
+function pyUnpack(label: string): string {
+  return [
+    "import hashlib, io, os, struct, sys, zlib",
+    "ws = sys.argv[1]",
+    "raw = zlib.decompress(sys.stdin.buffer.read())",
+    "inp = io.BytesIO(raw)",
+    "written = skipped = bytes_written = 0",
+    "def rx(n):",
+    "  b = inp.read(n)",
+    "  if len(b) != n: raise EOFError('eof')",
+    "  return b",
+    "while True:",
+    "  plen = struct.unpack('<I', rx(4))[0]",
+    "  if plen == 0: break",
+    "  rel = rx(plen).decode('utf-8')",
+    "  dig = rx(32)",
+    "  dlen = struct.unpack('<I', rx(4))[0]",
+    "  data = rx(dlen)",
+    "  dst = os.path.join(ws, rel)",
+    "  if rel == 'Cargo.lock' and os.path.isfile(dst):",
+    "    skipped += 1",
+    "    continue",
+    "  if os.path.isfile(dst):",
+    "    with open(dst, 'rb') as f:",
+    "      if hashlib.sha256(f.read()).digest() == dig:",
+    "        skipped += 1",
+    "        continue",
+    "  os.makedirs(os.path.dirname(dst), exist_ok=True)",
+    "  tmp = dst + '.tmp'",
+    "  with open(tmp, 'wb') as f: f.write(data)",
+    "  os.replace(tmp, dst)",
+    "  written += 1",
+    "  bytes_written += dlen",
+    `print(f'[${label}] sync: {written} changed ({bytes_written} B), {skipped} unchanged', flush=True)`,
+  ].join("\n");
+}
+
+/**
+ * Bash that enters `workspace`, prunes idle worktree workspaces, seeds a new one's target/
+ * from the main workspace (registry crates then don't rebuild), unpacks the delta payload
+ * from stdin and writes the manifest only when it changed. Leaves `$t_sync` (ms) set.
+ */
+export function syncPrelude(workspace: string, members: string[], label: string): string {
+  const seedFrom = workspace.endsWith("-dll") ? `${MAIN_WORKSPACE}-dll` : MAIN_WORKSPACE;
+  return `set -euo pipefail
+WS=${shQuote(workspace)}
+t_sync0=$(date +%s%3N)
+for d in ${WORKTREE_PREFIX}*; do
+  [ -d "$d" ] && [ "$d" != "$WS" ] || continue
+  stamp="$d/.last-used"; [ -e "$stamp" ] || stamp="$d"
+  if [ -n "$(find "$stamp" -maxdepth 0 -mmin +${WORKSPACE_IDLE_HOURS * 60})" ]; then rm -rf "$d"; echo "[${label}] pruned idle workspace $d"; fi
+done
+if [ ! -d "$WS/target" ] && [ "$WS" != ${shQuote(seedFrom)} ] && [ -d ${shQuote(`${seedFrom}/target`)} ]; then
+  mkdir -p "$WS"
+  cp -a ${shQuote(`${seedFrom}/target`)} "$WS/target"
+  echo "[${label}] new workspace $WS, target/ seeded from ${seedFrom} in $(( $(date +%s%3N) - t_sync0 )) ms"
+fi
+mkdir -p "$WS"
+cd "$WS"
+touch .last-used
+python3 -c ${shQuote(pyUnpack(label))} "$WS"
+# Only members whose sources are here: a fresh workspace holds just the crates synced into it.
+MEMBERS=""
+for m in ${members.join(" ")}; do
+  if [ -f "$m/Cargo.toml" ]; then MEMBERS="$MEMBERS\${MEMBERS:+, }\\"$m\\""; fi
+done
+NEW_TOML=${shQuote(WORKSPACE_TOML)}
+NEW_TOML="\${NEW_TOML/@MEMBERS@/$MEMBERS}"
+if [ ! -f Cargo.toml ] || [ "$(cat Cargo.toml)" != "$NEW_TOML" ]; then
+  printf '%s' "$NEW_TOML" > Cargo.toml
+fi
+t_sync=$(( $(date +%s%3N) - t_sync0 ))
+`;
+}
+
+/** Compiler flags for a build: frame pointers, and lld for a fast Linux build. */
+function cargoEnv(spec: TargetSpec, profile: "fast" | "release"): string {
+  if (spec.env) return spec.env;
+  const useLld = !spec.triple && profile === "fast";
+  const lld = useLld ? " -C link-arg=-B$LLD_DIR -C link-arg=-fuse-ld=lld" : "";
+  const lldDir = useLld ? 'LLD_DIR="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld"; ' : "";
+  const flags = spec.framePointers ? `-C force-frame-pointers=yes${lld}` : lld.trim();
+  return flags ? `${lldDir}RUSTFLAGS="${flags}"` : lldDir;
+}
+
 async function cmdExec(args: string[]) {
   const file = args[0];
   if (!file) usage();
@@ -744,38 +900,18 @@ async function cmdBuild(args: string[]) {
   // The DLL goes into the game, so it is always a release build, in its own workspace so
   // the Linux targets' workspace manifest isn't rewritten (which would rebuild them).
   profile ||= spec.triple ? "release" : "fast";
-  workspace ||= spec.triple ? "/srv/ark/dev-build-dll" : "/srv/ark/dev-build";
+  workspace ||= defaultWorkspace(spec.triple ? "dll" : "");
   const files: string[] = [];
   for (const p of spec.paths) collectFiles(p, files);
   const { buf, rawBytes, wireBytes } = packDeltaPayload(files);
   const tPack = performance.now();
 
-  const linuxMembers = ["crates/arkfix", "crates/arkhook", "crates/offpc", "crates/livemods", "crates/arkrcon", "crates/panel"];
-  if (existsSync(join(REPO, "crates/modharness/Cargo.toml"))) linuxMembers.push("crates/modharness");
-  const wsMembers = spec.triple ? spec.members : linuxMembers;
-  const workspaceToml = [
-    "[workspace]",
-    'resolver = "3"',
-    "members = [@MEMBERS@]",
-    "",
-    "[profile.release]",
-    'debug = "line-tables-only"',
-    "",
-    "[profile.fast]",
-    'inherits = "dev"',
-    "debug = 0",
-    "opt-level = 0",
-    "incremental = true",
-    "",
-  ].join("\n");
+  const wsMembers = spec.triple ? spec.members : linuxMembers();
 
   const pkgFlags = spec.packages.map((p) => `-p ${shQuote(p)}`).join(" ");
   const profileDir = (spec.triple ? `${spec.triple}/` : "") + (profile === "release" ? "release" : "fast");
   const profileFlag = (profile === "release" ? "--release" : "--profile fast") + (spec.triple ? ` --target ${spec.triple}` : "");
-  const useLld = !spec.triple && profile === "fast";
-  const lldSnippet = useLld ? 'LLD_DIR="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld"; ' : "";
-  const lldFlags = useLld ? ' -C link-arg=-B$LLD_DIR -C link-arg=-fuse-ld=lld' : "";
-  const rustflags = spec.env ?? (spec.framePointers ? `RUSTFLAGS="-C force-frame-pointers=yes${lldFlags}"` : (useLld ? `RUSTFLAGS="${lldFlags.trim()}"` : ""));
+  const env = cargoEnv(spec, profile);
 
   if (!installTo && testmap) {
     const art = spec.artifacts[0]?.file ?? "liblivemods.so";
@@ -813,72 +949,17 @@ echo "[vps] installed ${spec.artifacts[0].file} -> ${installTo} ($((t_inst1 - t_
   const testCmd = runTests
     ? `
 t_tst0=$(date +%s%3N)
-${lldSnippet}${rustflags} nice -n 5 cargo test ${profileFlag} ${pkgFlags}
+${env} nice -n 5 cargo test ${profileFlag} ${pkgFlags}
 t_tst1=$(date +%s%3N)
 echo "[vps] cargo test: $((t_tst1 - t_tst0)) ms"
 `
     : "";
 
-  const pyUnpack = [
-    "import hashlib, io, os, struct, sys, zlib",
-    "ws = sys.argv[1]",
-    "raw = zlib.decompress(sys.stdin.buffer.read())",
-    "inp = io.BytesIO(raw)",
-    "written = skipped = bytes_written = 0",
-    "def rx(n):",
-    "  b = inp.read(n)",
-    "  if len(b) != n: raise EOFError('eof')",
-    "  return b",
-    "while True:",
-    "  plen = struct.unpack('<I', rx(4))[0]",
-    "  if plen == 0: break",
-    "  rel = rx(plen).decode('utf-8')",
-    "  dig = rx(32)",
-    "  dlen = struct.unpack('<I', rx(4))[0]",
-    "  data = rx(dlen)",
-    "  dst = os.path.join(ws, rel)",
-    "  if rel == 'Cargo.lock' and os.path.isfile(dst):",
-    "    skipped += 1",
-    "    continue",
-    "  if os.path.isfile(dst):",
-    "    with open(dst, 'rb') as f:",
-    "      if hashlib.sha256(f.read()).digest() == dig:",
-    "        skipped += 1",
-    "        continue",
-    "  os.makedirs(os.path.dirname(dst), exist_ok=True)",
-    "  tmp = dst + '.tmp'",
-    "  with open(tmp, 'wb') as f: f.write(data)",
-    "  os.replace(tmp, dst)",
-    "  written += 1",
-    "  bytes_written += dlen",
-    "print(f'[vps] sync: {written} changed ({bytes_written} B), {skipped} unchanged', flush=True)",
-  ].join("\n");
-
   // Single SSH session: unpack changed files only, update Cargo.toml only if changed, build, optional test & atomic install.
-  const remoteScript = `set -euo pipefail
-export PATH="$HOME/.cargo/bin:$PATH"
-WS=${shQuote(workspace)}
-mkdir -p "$WS"
-cd "$WS"
-
-t0=$(date +%s%3N)
-python3 -c ${shQuote(pyUnpack)} "$WS"
-
-# Only members whose sources are here: a fresh --workspace holds just this target's crates.
-MEMBERS=""
-for m in ${wsMembers.join(" ")}; do
-  if [ -f "$m/Cargo.toml" ]; then MEMBERS="$MEMBERS\${MEMBERS:+, }\\"$m\\""; fi
-done
-NEW_TOML=${shQuote(workspaceToml)}
-NEW_TOML="\${NEW_TOML/@MEMBERS@/$MEMBERS}"
-if [ ! -f Cargo.toml ] || [ "$(cat Cargo.toml)" != "$NEW_TOML" ]; then
-  printf '%s' "$NEW_TOML" > Cargo.toml
-fi
-t1=$(date +%s%3N)
-echo "[vps] unpack: $((t1 - t0)) ms"
+  const remoteScript = `${syncPrelude(workspace, wsMembers, "vps")}echo "[vps] unpack: $t_sync ms"
 
 t2=$(date +%s%3N)
-${lldSnippet}${rustflags} nice -n 5 cargo build ${profileFlag} ${pkgFlags}
+${env} nice -n 5 cargo build ${profileFlag} ${pkgFlags}
 t3=$(date +%s%3N)
 echo "[vps] build (${profileFlag} ${spec.packages.join(",")}): $((t3 - t2)) ms"
 ${testCmd}${installCmd}
@@ -905,6 +986,132 @@ ls -lh ${spec.artifacts.map((a) => shQuote(`target/${profileDir}/${a.file}`)).jo
     `[vps.ts] target=${target} profile=${profile} files=${files.length} (raw ${(rawBytes / 1024).toFixed(1)} KB -> wire ${(wireBytes / 1024).toFixed(1)} KB) pack=${packMs}ms total=${totalMs}ms (${(totalMs / 1000).toFixed(2)}s)`
   );
   process.exit(r.status ?? 1);
+}
+
+/** Linux crates `bun tools/vps.ts test` runs when given none. */
+export const DEFAULT_TEST_TARGETS = ["arkfix", "livemods", "panel"];
+
+export interface CrateTests {
+  crate: string;
+  passed: number;
+  failed: number;
+  ignored: number;
+}
+
+export interface TestSummary {
+  crates: CrateTests[];
+  /** `path::to::test` of every failed test. */
+  failures: string[];
+}
+
+/**
+ * Per-package totals from `cargo test` output. Each test binary's results go to the package
+ * its `Running` line names (`deps/livemods-<hash>`, or a binary in `bins`: `ark` is
+ * `ark-panel`); an integration-test binary (named after its file) and `Doc-tests <crate>`
+ * count for the package before it.
+ */
+export function summarizeCargoTest(output: string, packages: string[], bins: Record<string, string> = {}): TestSummary {
+  const byBin = new Map([...packages.map((p): [string, string] => [p.replace(/-/g, "_"), p]), ...Object.entries(bins)]);
+  const crates = new Map<string, CrateTests>();
+  const failures: string[] = [];
+  let current = "";
+  for (const line of output.split(/\r?\n/)) {
+    const run = line.match(/^\s*Running .*\((?:.*[\\/])?([A-Za-z0-9_]+)-[0-9a-f]+(?:\.exe)?\)\s*$/);
+    const doc = line.match(/^\s*Doc-tests (\S+)\s*$/);
+    if (run || doc) {
+      const name = run ? run[1] : doc![1];
+      current = byBin.get(name) ?? (current || name);
+      continue;
+    }
+    const res = line.match(/^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored/);
+    if (res && current) {
+      const c = crates.get(current) ?? { crate: current, passed: 0, failed: 0, ignored: 0 };
+      c.passed += Number(res[1]);
+      c.failed += Number(res[2]);
+      c.ignored += Number(res[3]);
+      crates.set(current, c);
+      continue;
+    }
+    const fail = line.match(/^test (\S+) \.\.\. FAILED$/);
+    if (fail) failures.push(`${current}: ${fail[1]}`);
+  }
+  const order = (c: string) => (packages.indexOf(c) < 0 ? packages.length : packages.indexOf(c));
+  return { crates: [...crates.values()].sort((a, b) => order(a.crate) - order(b.crate)), failures };
+}
+
+/** One line per crate (`arkfix: 41 passed`), then each failed test. */
+export function formatTestSummary(s: TestSummary): string {
+  const lines = s.crates.map((c) => {
+    const parts = [`${c.passed} passed`];
+    if (c.failed) parts.push(`${c.failed} FAILED`);
+    if (c.ignored) parts.push(`${c.ignored} ignored`);
+    return `${c.crate}: ${parts.join(", ")}`;
+  });
+  for (const f of s.failures) lines.push(`  FAILED ${f}`);
+  return lines.join("\n");
+}
+
+/** Cargo's progress lines worth showing live while the tests build and run. */
+export function isProgressLine(line: string): boolean {
+  return /^\[vps\]/.test(line) || /^\s*Finished /.test(line) || /^error(\[E\d+\])?:/.test(line);
+}
+
+async function cmdTest(args: string[]) {
+  const targets: string[] = [];
+  let workspace = "";
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--workspace" && i + 1 < args.length) workspace = args[++i];
+    else if (!a.startsWith("-")) targets.push(a);
+    else {
+      console.error(`Unknown option for test: ${a}`);
+      usage();
+    }
+  }
+  if (targets.length === 0) targets.push(...DEFAULT_TEST_TARGETS);
+  const specs = targets.map((t) => targetSpec(t));
+  if (specs.some((s) => s.triple)) {
+    console.error("test runs the Linux crates; the client DLL's tests run on the PC (cargo test -p ark-render)");
+    process.exit(1);
+  }
+  workspace ||= defaultWorkspace();
+  const packages = [...new Set(specs.flatMap((s) => s.packages))];
+  const tStart = performance.now();
+  const files: string[] = [];
+  for (const p of new Set(specs.flatMap((s) => s.paths))) collectFiles(p, files);
+  const { buf, wireBytes } = packDeltaPayload(files);
+
+  const env = cargoEnv({ ...specs[0], framePointers: true }, "fast");
+  const remoteScript = `${syncPrelude(workspace, linuxMembers(), "vps")}echo "[vps] ${workspace}: sync ${(wireBytes / 1024).toFixed(0)} KB in $t_sync ms"
+t0=$(date +%s%3N)
+set +e
+${env} nice -n 5 cargo test --profile fast --no-fail-fast ${packages.map((p) => `-p ${shQuote(p)}`).join(" ")} 2>&1
+rc=$?
+echo "[vps] cargo test (${packages.join(", ")}): $(( $(date +%s%3N) - t0 )) ms, exit $rc"
+exit $rc
+`;
+  let pending = "";
+  const r = await sshRun(`bash -c ${shQuote(remoteScript)}`, {
+    input: buf,
+    capture: true,
+    onOutput: (chunk) => {
+      pending += chunk.toString("utf8");
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const l of lines) if (isProgressLine(l)) console.log(l.trimEnd());
+    },
+  });
+  const out = String(r.stdout) + String(r.stderr);
+  const bins = Object.fromEntries(specs.flatMap((s) => s.artifacts).filter((a) => !a.file.startsWith("lib")).map((a) => [a.file, a.pkg]));
+  const summary = summarizeCargoTest(out, packages, bins);
+  const missing = packages.filter((p) => !summary.crates.some((c) => c.crate === p));
+  if (r.status !== 0 || missing.length) {
+    console.log(out);
+    if (missing.length) console.log(`[vps.ts] no test results for: ${missing.join(", ")}`);
+  }
+  console.log(formatTestSummary(summary));
+  console.log(`[vps.ts] test ${r.status === 0 ? "ok" : "FAILED"} in ${((performance.now() - tStart) / 1000).toFixed(1)} s`);
+  process.exit(r.status === 0 && !missing.length ? 0 : 1);
 }
 
 function cmdDeploy(args: string[]) {
@@ -1321,7 +1528,7 @@ async function cmdProve(args: string[]) {
   let testmapName = "";
   let profile: "fast" | "release" = "fast";
   let soakSecs = "1";
-  let workspace = "/srv/ark/dev-build";
+  let workspace = "";
 
   for (let i = 1; i < args.length; i++) {
     const a = args[i];
@@ -1338,100 +1545,30 @@ async function cmdProve(args: string[]) {
     }
   }
   const tmName = testmapName || `stage-${mapArg.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+  workspace ||= defaultWorkspace();
   const tStart = performance.now();
 
   if (kind === "livemods" || kind === "arkfix") {
     const spec = targetSpec(kind);
     const files: string[] = [];
-    for (const p of spec.paths) {
-      if (p === "Cargo.lock") continue; // already synced in dev-build; saves 240 KB pack + hash every prove
-      collectFiles(p, files);
-    }
+    // Cargo.lock goes too: a new worktree workspace has none (the unpacker keeps an existing one).
+    for (const p of spec.paths) collectFiles(p, files);
     const { buf, rawBytes, wireBytes } = packDeltaPayload(files);
     const packMs = Math.round(performance.now() - tStart);
-
-    const linuxMembers = ["crates/arkfix", "crates/arkhook", "crates/offpc", "crates/livemods", "crates/arkrcon", "crates/panel"];
-    if (existsSync(join(REPO, "crates/modharness/Cargo.toml"))) linuxMembers.push("crates/modharness");
-    const workspaceToml = [
-      "[workspace]",
-      'resolver = "3"',
-      "members = [@MEMBERS@]",
-      "",
-      "[profile.release]",
-      'debug = "line-tables-only"',
-      "",
-      "[profile.fast]",
-      'inherits = "dev"',
-      "debug = 0",
-      "opt-level = 0",
-      "incremental = true",
-      "",
-    ].join("\n");
 
     const pkgFlags = spec.packages.map((p) => `-p ${shQuote(p)}`).join(" ");
     const profileDir = profile === "release" ? "release" : "fast";
     const profileFlag = profile === "release" ? "--release" : "--profile fast";
-    const useLld = profile === "fast";
-    const lldSnippet = useLld ? 'LLD_DIR="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld"\n' : "";
-    const lldFlags = useLld ? ' -C link-arg=-B$LLD_DIR -C link-arg=-fuse-ld=lld' : "";
-    const rustflags = spec.framePointers ? `RUSTFLAGS="-C force-frame-pointers=yes${lldFlags}"` : (useLld ? `RUSTFLAGS="${lldFlags.trim()}"` : "");
+    const env = cargoEnv(spec, profile);
     const builtSo = `${workspace}/target/${profileDir}/${spec.artifacts[0].file}`;
 
-    const pyUnpack = [
-      "import hashlib, io, os, struct, sys, zlib",
-      "ws = sys.argv[1]",
-      "raw = zlib.decompress(sys.stdin.buffer.read())",
-      "inp = io.BytesIO(raw)",
-      "written = skipped = bytes_written = 0",
-      "def rx(n):",
-      "  b = inp.read(n)",
-      "  if len(b) != n: raise EOFError('eof')",
-      "  return b",
-      "while True:",
-      "  plen = struct.unpack('<I', rx(4))[0]",
-      "  if plen == 0: break",
-      "  rel = rx(plen).decode('utf-8')",
-      "  dig = rx(32)",
-      "  dlen = struct.unpack('<I', rx(4))[0]",
-      "  data = rx(dlen)",
-      "  dst = os.path.join(ws, rel)",
-      "  if rel == 'Cargo.lock' and os.path.isfile(dst):",
-      "    skipped += 1; continue",
-      "  if os.path.isfile(dst):",
-      "    with open(dst, 'rb') as f:",
-      "      if hashlib.sha256(f.read()).digest() == dig:",
-      "        skipped += 1; continue",
-      "  os.makedirs(os.path.dirname(dst), exist_ok=True)",
-      "  tmp = dst + '.tmp'",
-      "  with open(tmp, 'wb') as f: f.write(data)",
-      "  os.replace(tmp, dst)",
-      "  written += 1; bytes_written += dlen",
-      "print(f'[prove] sync: {written} changed ({bytes_written} B), {skipped} unchanged', flush=True)",
-    ].join("\n");
-
-    const remoteScript = `set -euo pipefail
-export PATH="$HOME/.cargo/bin:$PATH"
-WS=${shQuote(workspace)}
-mkdir -p "$WS"
-cd "$WS"
-t0=$(date +%s%3N)
-python3 -c ${shQuote(pyUnpack)} "$WS"
-# Only members whose sources are here: a fresh --workspace holds just this target's crates.
-MEMBERS=""
-for m in ${linuxMembers.join(" ")}; do
-  if [ -f "$m/Cargo.toml" ]; then MEMBERS="$MEMBERS\${MEMBERS:+, }\\"$m\\""; fi
-done
-NEW_TOML=${shQuote(workspaceToml)}
-NEW_TOML="\${NEW_TOML/@MEMBERS@/$MEMBERS}"
-if [ ! -f Cargo.toml ] || [ "$(cat Cargo.toml)" != "$NEW_TOML" ]; then
-  printf '%s' "$NEW_TOML" > Cargo.toml
-fi
+    const remoteScript = `${syncPrelude(workspace, linuxMembers(), "prove")}t0=$(date +%s%3N)
 t1=$(date +%s%3N)
-${lldSnippet}${rustflags} nice -n 0 cargo build ${profileFlag} ${pkgFlags}
+${env} nice -n 0 cargo build ${profileFlag} ${pkgFlags}
 t2=$(date +%s%3N)
 ${shQuote(ARK_BIN)} stage ${shQuote(kind)} ${shQuote(builtSo)} --map ${shQuote(mapArg)} --testmap ${shQuote(tmName)} --soak ${shQuote(soakSecs)}
 t3=$(date +%s%3N)
-echo "[prove] remote timing: unpack=$((t1-t0))ms build=$((t2-t1))ms stage=$((t3-t2))ms remote_total=$((t3-t0))ms"
+echo "[prove] remote timing: unpack=\${t_sync}ms build=$((t2-t1))ms stage=$((t3-t2))ms remote_total=$((t3-t0+t_sync))ms"
 `;
     const r = await sshRun(`bash -c ${shQuote(remoteScript)}`, { input: buf });
     let exitCode = r.status ?? 1;
@@ -2025,6 +2162,9 @@ if (import.meta.main) {
       break;
     case "build":
       await cmdBuild(rest);
+      break;
+    case "test":
+      await cmdTest(rest);
       break;
     case "deploy":
       cmdDeploy(rest);
