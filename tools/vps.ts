@@ -1205,6 +1205,13 @@ async function cmdStage(args: string[]) {
   }
 
   let held: { release: () => Promise<void> } | null = null;
+  let winclientSynced = false;
+  if (!noClient && !pcClient && !warmReused) {
+    await syncWinclient();
+    winclientSynced = true;
+    const pf = await sshRun(`${WINCLIENT}/winclient.sh preflight ${shQuote(mapArg)} ${shQuote(tmName)}`);
+    if (pf.status !== 0) process.exit(pf.status ?? 2);
+  }
   if (!warmReused) {
     // The staging copy of that map's save lives for this run only (an already running one is
     // used and left as it was).
@@ -1237,12 +1244,12 @@ async function cmdStage(args: string[]) {
     launch = () => spawn("bun", [join(REPO, "tools", "bench", "run.ts"), script, "--renderer", "headless", "--no-build", "--connect", connect, "--query-port", String(info.query_port), "--wait"], { cwd: REPO, stdio: "inherit" });
     cleanup = () => spawnSync("bun", [join(REPO, "tools", "bench", "run.ts"), "--cleanup"], { cwd: REPO, stdio: "ignore" });
   } else {
-    await syncWinclient();
+    if (!winclientSynced) await syncWinclient();
     const script = `${WINCLIENT}/scripts/stage-client.txt`;
     await sshRun(`mkdir -p ${WINCLIENT}/scripts && cat > ${script}`, { input: clientScript });
     console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
     // -tt: when this side goes, the remote run() is hung up and stops its own client.
-    launch = () => spawn("ssh", ["-tt", "-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName, ...clientExtra].map(shQuote).join(" ")], { stdio: ["ignore", "inherit", "inherit"] });
+    launch = () => spawn("ssh", ["-tt", "-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName, ...clientExtra].map(shQuote).join(" ")], { stdio: ["ignore", "pipe", "pipe"] });
   }
 
   let staging = true;
@@ -1260,13 +1267,24 @@ async function cmdStage(args: string[]) {
     (async () => {
       while (staging) {
         const started = Date.now();
+        let tailOutput = "";
         clientProc = launch();
         const proc = clientProc;
-        await new Promise((res) => proc.on("exit", res));
+        const tee = (src: NodeJS.ReadableStream | null, dst: NodeJS.WriteStream) => {
+          src?.on("data", (d: Buffer) => {
+            dst.write(d);
+            tailOutput = (tailOutput + d.toString("utf8")).slice(-8192);
+          });
+        };
+        tee(proc.stdout, process.stdout);
+        tee(proc.stderr, process.stderr);
+        const exitCode = await new Promise<number | null>((res) => proc.on("exit", (c) => res(c)));
         if (!staging) break;
-        // A client that dies at once (busy game folder, no testmap) would only die again.
-        if (Date.now() - started < 30_000) {
-          console.error("[stage] the client stopped within 30 s of starting; not starting it again");
+        if (!shouldRetryClientLaunch({ exitCode, elapsedMs: Date.now() - started, output: tailOutput })) {
+          const why = isNonRetryableClientFailure(exitCode, tailOutput)
+            ? "non-retryable/deterministic failure"
+            : "stopped within 30 s of starting";
+          console.error(`[stage] client exited (${exitCode}, ${why}); not starting it again`);
           break;
         }
         console.log("[stage] the client was dropped (server restart or lost connection); joining again...");
@@ -1301,7 +1319,7 @@ async function cmdWarm(args: string[]) {
     const i = rest.indexOf(n);
     return i >= 0 && i + 1 < rest.length ? rest[i + 1] : undefined;
   };
-  const usePc = rest.includes("--pc");
+  const usePc = rest.includes("--pc") || rest.includes("--pc-client");
   const mapArg = opt("--map") ?? "TheIsland";
   const tmName = opt("--testmap") ?? `stage-${mapArg.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
   const arkfixSo = opt("--arkfix");
@@ -1452,7 +1470,12 @@ ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json
   }
 
   await syncWinclient();
+  const dllEnv = dllPath || process.env.WINCLIENT_DLL ? `WINCLIENT_DLL=${shQuote(dllPath || process.env.WINCLIENT_DLL!)} ` : "";
   const script = `set -euo pipefail
+t_pf0=$(date +%s%3N)
+${dllEnv}${WINCLIENT}/winclient.sh preflight ${shQuote(mapArg)} ${shQuote(tmName)}
+t_pf1=$(date +%s%3N)
+echo "[warm] preflight passed ($((t_pf1 - t_pf0)) ms)"
 t_tm0=$(date +%s%3N)
 if ! ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json 2>/dev/null | grep -q '"online"'; then
   ${shQuote(ARK_BIN)} testmap up ${shQuote(tmName)} ${upFlags.map(shQuote).join(" ")}
@@ -1460,7 +1483,7 @@ fi
 t_tm1=$(date +%s%3N)
 echo "[warm] testmap ${tmName} online ($((t_tm1 - t_tm0)) ms)"
 t_cl0=$(date +%s%3N)
-${dllPath || process.env.WINCLIENT_DLL ? `WINCLIENT_DLL=${shQuote(dllPath || process.env.WINCLIENT_DLL!)} ` : ""}${WINCLIENT}/winclient.sh warm-up ${shQuote(tmName)} ${extra.map(shQuote).join(" ")}
+${dllEnv}${WINCLIENT}/winclient.sh warm-up ${shQuote(tmName)} ${extra.map(shQuote).join(" ")}
 t_cl1=$(date +%s%3N)
 echo "[warm] client ready ($((t_cl1 - t_cl0)) ms)"
 `;
@@ -1750,10 +1773,379 @@ echo "[prove] remote timing: unpack=$((t1-t0))ms stage=$((t2-t1))ms remote_total
 
 const WINCLIENT = "/srv/ark/winclient";
 
+// ---------------------------------------------------------------------------
+// VPS Wine client preflight map resolver & phase-progress watchdog helpers
+// (mirroring tools/bench/winclient.sh so every branch is unit-tested offline).
+// ---------------------------------------------------------------------------
+
+export interface MapPreflightResult {
+  ok: boolean;
+  map: string;
+  matchedPath: string | null;
+  installedMaps: string[];
+  reason?: string;
+}
+
+const IGNORED_MAP_DIRS = /^(TestMaps|PGARK|.*_sharedassets)$/i;
+const IGNORED_UMAP_STEMS = /^(Staging|Grid|Perimeter|Obelisks|MasterIBL|Landscape|Persistent|RiversAndLakes|BossArena|MainMenu|ShooterEntry)/i;
+
+function umapFilesIn(dir: string, maxDepth: number): string[] {
+  const found: string[] = [];
+  const walk = (cur: string, depth: number) => {
+    let entries;
+    try {
+      entries = readdirSync(cur, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const full = join(cur, e.name);
+      let isDir = e.isDirectory();
+      let isFile = e.isFile();
+      if (e.isSymbolicLink()) {
+        try {
+          const st = statSync(full);
+          isDir = st.isDirectory();
+          isFile = st.isFile();
+        } catch {
+          continue;
+        }
+      }
+      if (isFile && e.name.toLowerCase().endsWith(".umap")) found.push(full);
+      else if (isDir && depth < maxDepth) walk(full, depth + 1);
+    }
+  };
+  walk(dir, 1);
+  return found;
+}
+
+function mapSearchRoots(gameDir: string): Array<{ dir: string; isMods: boolean }> {
+  return [
+    { dir: join(gameDir, "ShooterGame", "Content", "Maps"), isMods: false },
+    { dir: join(gameDir, "ShooterGame", "Content", "Mods"), isMods: true },
+    { dir: join(gameDir, "ShooterGame", "SeekFreeContent", "Maps"), isMods: false },
+  ];
+}
+
+/** Dynamically lists playable maps installed under a client game folder (no hardcoded map list). */
+export function listInstalledMaps(gameDir: string): string[] {
+  const maps = new Set<string>();
+  for (const { dir: root, isMods } of mapSearchRoots(gameDir)) {
+    if (!existsSync(root)) continue;
+    let entries;
+    try {
+      entries = readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      const sub = join(root, e.name);
+      let isDir = e.isDirectory();
+      if (e.isSymbolicLink()) {
+        try {
+          isDir = statSync(sub).isDirectory();
+        } catch {
+          continue;
+        }
+      }
+      if (!isDir || IGNORED_MAP_DIRS.test(e.name)) continue;
+      const umaps = umapFilesIn(sub, 1).map((p) => p.replace(/\\/g, "/").split("/").pop()!);
+      if (umaps.length === 0) continue;
+      if (isMods && /^\d+$/.test(e.name) && umaps.length <= 1) continue;
+      const base = e.name.replace(/(SubMaps|Official)$/i, "");
+      const exactRe = new RegExp(`^(${e.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(_P)?\\.umap$`, "i");
+      const exact = umaps.find((u) => exactRe.test(u));
+      if (exact) {
+        maps.add(exact.slice(0, -5));
+        continue;
+      }
+      const cand = umaps
+        .filter((u) => !u.includes("_") && !IGNORED_UMAP_STEMS.test(u))
+        .sort()[0];
+      maps.add(cand ? cand.slice(0, -5) : base);
+    }
+  }
+  return [...maps].sort((a, b) => a.localeCompare(b));
+}
+
+/** Checks dynamically whether `mapName` has its map files installed under `gameDir`. */
+export function checkInstalledMap(gameDir: string, mapName: string): MapPreflightResult {
+  const req = mapName.trim().replace(/\.umap$/i, "");
+  const installedMaps = listInstalledMaps(gameDir);
+  if (!req || /^(mainmenu|shooterentry)$/i.test(req)) {
+    return {
+      ok: false,
+      map: mapName,
+      matchedPath: null,
+      installedMaps,
+      reason: `PREFLIGHT_FAIL: map '${mapName}' is not a playable map (installed: ${installedMaps.join(", ") || "none"})`,
+    };
+  }
+  const low = req.toLowerCase();
+  const stem = low.endsWith("_p") ? req.slice(0, -2) : req;
+  const stemLow = stem.toLowerCase();
+  const wantFiles = new Set([`${low}.umap`, `${stemLow}_p.umap`]);
+
+  for (const { dir: root } of mapSearchRoots(gameDir)) {
+    if (!existsSync(root)) continue;
+    for (const file of umapFilesIn(root, 3)) {
+      const fname = file.replace(/\\/g, "/").split("/").pop()!.toLowerCase();
+      if (wantFiles.has(fname)) {
+        return { ok: true, map: req, matchedPath: relative(gameDir, file).replace(/\\/g, "/"), installedMaps };
+      }
+    }
+    let entries;
+    try {
+      entries = readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      const sub = join(root, e.name);
+      let isDir = e.isDirectory();
+      if (e.isSymbolicLink()) {
+        try {
+          isDir = statSync(sub).isDirectory();
+        } catch {
+          continue;
+        }
+      }
+      if (!isDir || /^(TestMaps|.*_sharedassets)$/i.test(e.name)) continue;
+      const nameLow = e.name.toLowerCase();
+      const baseLow = e.name.replace(/(SubMaps|Official)$/i, "").toLowerCase();
+      if (nameLow === low || nameLow === stemLow || baseLow === low || baseLow === stemLow) {
+        const hit = umapFilesIn(sub, 2)[0];
+        if (hit) {
+          return { ok: true, map: req, matchedPath: relative(gameDir, hit).replace(/\\/g, "/"), installedMaps };
+        }
+      }
+    }
+  }
+
+  const listText = installedMaps.length ? installedMaps.join(", ") : "(none found)";
+  return {
+    ok: false,
+    map: req,
+    matchedPath: null,
+    installedMaps,
+    reason: `PREFLIGHT_FAIL: map '${req}' is not installed on VPS client (installed: ${listText})`,
+  };
+}
+
+export const DETERMINISTIC_FAILURE_RE =
+  /TravelFailure|PendingConnectionFailure|Failed to load package|Missing map|Invalid authentication token|There is already a player|ConnectionTimeout|ModDLCNotInstalled|PackageMissing|LoadMapFailure|Bad password|Invalid password|Wrong password|Password mismatch/i;
+
+const NET_FAILURE_DETERMINISTIC_RE =
+  /TravelFailure|PendingConnectionFailure|Failed to load package|Missing map|Invalid authentication token|There is already a player|ConnectionTimeout|ModDLCNotInstalled|PackageMissing|LoadMapFailure|Bad password|Invalid password|Wrong password|Password mismatch|BuildIdMismatch|OutdatedClient|OutdatedServer|TotalConversionIDMismatch|ModMisMatch|PGTerrainMismatch|FailureReceived|NetDriver/i;
+
+export type ClientPhase = "boot" | "menu" | "join_sent" | "map_loading" | "in_world" | "ready";
+
+export interface WatchdogBudgets {
+  bootS?: number;
+  menuS?: number;
+  joinS?: number;
+  loadS?: number;
+  silenceS?: number;
+  runS?: number;
+}
+
+export interface WatchdogEvent {
+  kind: string;
+  msg?: string;
+  type?: string;
+}
+
+export interface WatchdogDecision {
+  state: "running" | "ok" | "failed";
+  phase: ClientPhase;
+  deterministic?: boolean;
+  reason?: string;
+}
+
+export interface ClientWatchdog {
+  step(event: WatchdogEvent, nowS: number): WatchdogDecision;
+  tick(nowS: number): WatchdogDecision;
+  phase(): ClientPhase;
+  nextDeadlineS(): number;
+}
+
+/**
+ * Phase-progress watchdog matching `tools/bench/winclient.sh`'s `watch_client`:
+ * wall-clock phase deadlines that `alive|hitch|heartbeat|busy` events NEVER reset,
+ * plus immediate (<1 s) detection of deterministic failures and bounce-back to MainMenu.
+ */
+export function createClientWatchdog(mode: "warm" | "run", startS = 0, budgets: WatchdogBudgets = {}): ClientWatchdog {
+  const bootS = budgets.bootS ?? 60;
+  const menuS = budgets.menuS ?? 60;
+  const joinS = budgets.joinS ?? 60;
+  const loadS = budgets.loadS ?? 600;
+  const silenceS = budgets.silenceS ?? 90;
+  const runS = budgets.runS ?? 0;
+
+  let phase: ClientPhase = "boot";
+  let phaseStartS = startS;
+  let phaseBudgetS = bootS;
+  let phaseDeadlineS = startS + bootS;
+  let joinSentS: number | null = null;
+  let lastEventS = startS;
+  let terminal: WatchdogDecision | null = null;
+
+  const fail = (reason: string, deterministic = false): WatchdogDecision => {
+    terminal = { state: "failed", phase, deterministic, reason };
+    return terminal;
+  };
+
+  const checkDeadlines = (nowS: number): WatchdogDecision | null => {
+    if (terminal) return terminal;
+    if (phase !== "in_world" && phase !== "ready" && nowS >= phaseDeadlineS) {
+      if (phase === "map_loading" && joinSentS !== null) {
+        return fail(`phase 'map_loading' timed out after ${nowS - joinSentS} s from join_sent (budget ${loadS} s)`, false);
+      }
+      return fail(`phase '${phase}' timed out after ${nowS - phaseStartS} s (budget ${phaseBudgetS} s)`, false);
+    }
+    if (phase === "in_world" && runS > 0 && nowS - startS >= runS) {
+      return fail(`run exceeded WINCLIENT_RUN_BUDGET_S (${runS} s)`, false);
+    }
+    if (nowS - lastEventS >= silenceS) {
+      return fail(`no event from the game for ${nowS - lastEventS} s (phase '${phase}'): hung`, false);
+    }
+    return null;
+  };
+
+  return {
+    phase: () => phase,
+    nextDeadlineS: () => {
+      const sil = lastEventS + silenceS;
+      if (phase === "in_world") return runS > 0 ? Math.min(sil, startS + runS) : sil;
+      return Math.min(sil, phaseDeadlineS);
+    },
+    tick(nowS: number): WatchdogDecision {
+      return checkDeadlines(nowS) ?? { state: "running", phase };
+    },
+    step(event: WatchdogEvent, nowS: number): WatchdogDecision {
+      const timedOut = checkDeadlines(nowS);
+      if (timedOut) return timedOut;
+
+      lastEventS = nowS;
+      const kind = event.kind || "";
+      const msg = event.msg || "";
+      const errText = event.type ? `${event.type}: ${msg}` : msg;
+
+      if (kind === "travel_failure") return fail(`DETERMINISTIC_FAIL: travel_failure: ${msg}`, true);
+      if (kind === "net_failure") {
+        const det = NET_FAILURE_DETERMINISTIC_RE.test(errText);
+        return fail(`${det ? "DETERMINISTIC_FAIL: " : ""}net_failure: ${msg}`, det);
+      }
+      if (kind === "failed") {
+        const det = DETERMINISTIC_FAILURE_RE.test(errText) || /unknown step/i.test(msg);
+        return fail(`${det ? "DETERMINISTIC_FAIL: " : ""}${msg}`, det);
+      }
+      if (kind === "exception") return fail(`exception: ${msg}`, false);
+      if (DETERMINISTIC_FAILURE_RE.test(errText)) return fail(`DETERMINISTIC_FAIL: ${kind}: ${msg}`, true);
+      if (kind === "bench" && msg.includes("unknown step")) return fail(`DETERMINISTIC_FAIL: ${msg}`, true);
+
+      const isHeartbeat = kind === "alive" || kind === "hitch" || kind === "heartbeat" || kind === "busy";
+      if (joinSentS !== null && !isHeartbeat && (kind === "bench_at_menu" || /MainMenu/i.test(msg))) {
+        return fail(`DETERMINISTIC_FAIL: bounced back to MainMenu after join_sent (${msg})`, true);
+      }
+
+      if (mode === "warm" && kind === "serve_ready") {
+        phase = "ready";
+        terminal = { state: "ok", phase };
+        return terminal;
+      }
+      if (mode === "run" && kind === "done") {
+        phase = "ready";
+        terminal = { state: "ok", phase };
+        return terminal;
+      }
+
+      if (kind === "alive" || kind === "hitch" || kind === "heartbeat") {
+        return { state: "running", phase };
+      }
+      if (kind === "busy") {
+        if (phase === "join_sent" && /game thread busy/i.test(msg) && joinSentS !== null) {
+          phase = "map_loading";
+          phaseStartS = nowS;
+          phaseBudgetS = loadS;
+          phaseDeadlineS = joinSentS + loadS;
+        }
+        return { state: "running", phase };
+      }
+
+      if (phase === "boot") {
+        if (kind === "join" || (kind === "bench" && /^joining /i.test(msg))) {
+          phase = "join_sent";
+          phaseStartS = nowS;
+          joinSentS = nowS;
+          phaseBudgetS = joinS;
+          phaseDeadlineS = nowS + joinS;
+        } else if (kind === "bench_at_menu" || (kind === "bench" && /the game shows |at MainMenu|waiting on step 1: Join/i.test(msg))) {
+          phase = "menu";
+          phaseStartS = nowS;
+          phaseBudgetS = menuS;
+          phaseDeadlineS = nowS + menuS;
+        }
+      } else if (phase === "menu") {
+        if (kind === "join" || (kind === "bench" && /^joining /i.test(msg))) {
+          phase = "join_sent";
+          phaseStartS = nowS;
+          joinSentS = nowS;
+          phaseBudgetS = joinS;
+          phaseDeadlineS = nowS + joinS;
+        }
+      } else if (phase === "join_sent") {
+        if (kind === "bench") {
+          if (/the game shows /i.test(msg) && !/the game shows (MainMenu|no map)/i.test(msg)) {
+            if (mode === "run" && /joined to a server/i.test(msg)) {
+              phase = "in_world";
+              phaseStartS = nowS;
+            } else if (joinSentS !== null) {
+              phase = "map_loading";
+              phaseStartS = nowS;
+              phaseBudgetS = loadS;
+              phaseDeadlineS = joinSentS + loadS;
+            }
+          } else if (/loading starts/i.test(msg) && joinSentS !== null) {
+            phase = "map_loading";
+            phaseStartS = nowS;
+            phaseBudgetS = loadS;
+            phaseDeadlineS = joinSentS + loadS;
+          }
+        }
+      } else if (phase === "map_loading") {
+        if (mode === "run" && kind === "bench" && /the game shows /i.test(msg) && !/the game shows (MainMenu|no map)/i.test(msg)) {
+          phase = "in_world";
+          phaseStartS = nowS;
+        }
+      }
+
+      return { state: "running", phase };
+    },
+  };
+}
+
+/** True when a client exit code or output indicates a preflight or deterministic failure that must never be retried. */
+export function isNonRetryableClientFailure(exitCode: number | null, output = ""): boolean {
+  if (exitCode === 2) return true;
+  return (
+    /PREFLIGHT_FAIL:|DETERMINISTIC_FAIL:|bounced back to MainMenu/i.test(output) ||
+    DETERMINISTIC_FAILURE_RE.test(output)
+  );
+}
+
+/** Whether a dropped client in a staging loop should be relaunched (never on preflight/deterministic failure or fast crash). */
+export function shouldRetryClientLaunch(params: { exitCode: number | null; elapsedMs: number; output?: string }): boolean {
+  if (isNonRetryableClientFailure(params.exitCode, params.output ?? "")) return false;
+  if (params.elapsedMs < 30_000) return false;
+  return true;
+}
+
 /** Puts winclient.sh in place on the VPS (it is the repo's copy that runs). */
 async function syncWinclient() {
+  const clean = readFileSync(join(REPO, "tools", "bench", "winclient.sh"), "utf8").replace(/\r\n/g, "\n");
   const r = await sshRun(`cat > ${WINCLIENT}/winclient.sh.new && chmod +x ${WINCLIENT}/winclient.sh.new && mv ${WINCLIENT}/winclient.sh.new ${WINCLIENT}/winclient.sh`, {
-    input: readFileSync(join(REPO, "tools", "bench", "winclient.sh")),
+    input: clean,
   });
   if (r.status) process.exit(r.status ?? 1);
 }
@@ -1789,6 +2181,8 @@ async function cmdClient(args: string[]) {
   // Our own testmap lives for this run only (--keep: until `ark testmap down`).
   let held: { release: () => Promise<void> } | null = null;
   if (!opt("--testmap")) {
+    const pf = await sshRun(`${WINCLIENT}/winclient.sh preflight TheIsland ${shQuote(tm)}`);
+    if (pf.status !== 0) process.exit(pf.status ?? 2);
     const upArgs = ["--owner", "offpc-client", "--map", "TheIsland", "--mods", "", "--offpc-client"];
     if (args.includes("--keep")) {
       const r = await sshRun(ark("testmap", "status", tm, "--json"), { capture: true });
