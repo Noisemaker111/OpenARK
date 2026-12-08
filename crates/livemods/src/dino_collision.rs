@@ -119,7 +119,7 @@ mod runtime {
         needs_player_channel_ignore, parse_enabled, should_ignore_player_collision,
     };
     use ark_server_abi::offsets::{
-        BIT_USES_SKEL_CUSTOM_IGNORE, BODY_INST_BODY_SETUP, BODY_INST_COLLISION_RESPONSES,
+        ACTOR_TEAM, BIT_USES_SKEL_CUSTOM_IGNORE, BODY_INST_BODY_SETUP, BODY_INST_COLLISION_RESPONSES,
         BODY_SETUP_FLAGS_1F0, DEAD_FLAGS, ECC_PLAYER_PAWN, ECR_IGNORE, FMEMORY_REALLOC,
         FMEMORY_REALLOC_PROLOGUE, GET_SKEL_CUSTOM_IGNORES, GET_SKEL_CUSTOM_IGNORES_PROLOGUE,
         GUOBJECT_CHUNKS, GUOBJECT_NUM, OBJ_CLASS, OBJ_FLAGS, PGD_SKEL_CUSTOM_IGNORES,
@@ -534,13 +534,23 @@ mod runtime {
                 }
 
                 // 3. Lightweight 30 s tamed-only fallback (catches ForceTame/GiveToMe/unpodding;
-                //    skips 99.9% of wild dinos in 2 memory loads with zero reflection).
+                //    fast-rejects wild/non-tribe actors via direct `ACTOR_TEAM` load before any
+                //    `is_valid_uobj` or HashMap lookup, avoiding 133k-actor hitches on Gen2).
                 let due_fallback = st
                     .last_tamed_fallback
                     .is_none_or(|t| now.duration_since(t) >= TAMED_FALLBACK_INTERVAL);
                 if due_fallback {
                     st.last_tamed_fallback = Some(now);
+                    let team_off = st.offsets.map(|o| o.team_off).unwrap_or(ACTOR_TEAM);
                     for_each_actor(world, |actor| {
+                        let flags = unsafe { *((actor + OBJ_FLAGS) as *const u32) };
+                        if (flags & (DESTROYED_FLAGS | RF_CLASS_DEFAULT_OBJECT)) != 0 {
+                            return;
+                        }
+                        let team = unsafe { *((actor + team_off) as *const i32) };
+                        if team < WILD_TEAM_MAX {
+                            return;
+                        }
                         let (s, r, t) = unsafe { patch_dino(&mut st, actor, true) };
                         setups_n += s;
                         refresh_n += r;

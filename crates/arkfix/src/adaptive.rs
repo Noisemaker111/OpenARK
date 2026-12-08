@@ -1,14 +1,14 @@
 //! Observation-driven continuous adaptive tick engine (`BIT_ADAPTIVE_TICK`) preserving exact DeltaSeconds.
 use crate::{
     BIT_ADAPTIVE_LEVEL_BP, BIT_ADAPTIVE_MATINEE, BIT_STATIONARY_DINO_ACTOR, BIT_STATIONARY_MOVE, BIT_WAVE18_OPT,
-    BIT_WAVE20_OPT, BIT_WAVE21_OPT, active_gt_fast,
+    BIT_WAVE20_OPT, BIT_WAVE21_OPT, BIT_WAVE25_OPT, active_gt_fast,
 };
 use ark_server_abi::hash::{FastPtrMap, fast_hash};
 use ark_server_abi::offsets::{
-    ACTOR_NET_DIRTY_BYTE, ACTOR_TEAM, CHAR_MOVEMENT_COMP, COMBAT_RADIUS_CM, COMP_CACHED_OWNER,
-    COMP_HAS_CACHED_OWNER, CONTROLLER_PAWN, MATINEE_ACTOR_MANAGER_PTR, MOVE_ACCEL, MOVE_MODE, MOVE_PENDING_FORCE,
-    MOVE_PENDING_IMPULSE, MOVE_PENDING_LAUNCH, MOVE_VELOCITY, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, STRUCT_SUPER,
-    WILD_TEAM_MAX,
+    ACTOR_INSTIGATOR, ACTOR_NET_DIRTY_BYTE, ACTOR_OWNER, ACTOR_STASIS_BIT, ACTOR_STASIS_OFF, ACTOR_TEAM,
+    CHAR_MOVEMENT_COMP, COMBAT_RADIUS_CM, COMP_CACHED_OWNER, COMP_HAS_CACHED_OWNER, CONTROLLER_PAWN,
+    MATINEE_ACTOR_MANAGER_PTR, MOVE_ACCEL, MOVE_MODE, MOVE_PENDING_FORCE, MOVE_PENDING_IMPULSE,
+    MOVE_PENDING_LAUNCH, MOVE_VELOCITY, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, STRUCT_SUPER, WILD_TEAM_MAX,
 };
 use ark_server_abi::reflect::fname_eq_ascii;
 use ark_server_abi::ue::{FVector, gframe_counter, is_canonical_ptr};
@@ -193,34 +193,64 @@ pub fn compute_wild_skel_stride(dist_cm: f32) -> u16 {
     }
 }
 
-/// Wave 21: wild dino `APrimalBuff` stride (e.g. `Buff_PurloviaBury_C`).
-/// <50 m: 60 Hz (2x stock), 50-150 m: stock 30 Hz, 150-200 m: 15 Hz, >200 m: 5 Hz.
+/// Wave 25: `accum_dt` cap per stride so stasised wild buffs (`stride=120`) and far ambient
+/// wild actors (`stride=60`) actually achieve 1-2 Hz instead of being clamped to 5 Hz by `0.20 s`.
+#[inline(always)]
+pub fn accum_cap_for_stride(stride: u16) -> f32 {
+    if stride >= 60 { 1.0 } else { MAX_ACCUM_DT }
+}
+
+/// Wave 21/25: wild dino `APrimalBuff` stride (e.g. `Buff_PurloviaBury_C`, `Buff_TekStrider_*`,
+/// `Buff_RestingDino_LionfishLion_C`). When the host dino is in stasis (Wave 25), paces to 1 Hz;
+/// otherwise <50 m: 60 Hz (2x stock), 50-150 m: stock 30 Hz, 150-200 m: 15 Hz, >200 m: 5 Hz.
 #[inline]
-pub fn compute_wild_buff_stride(dist_cm: f32) -> u16 {
+pub fn compute_wild_buff_stride_with_stasis(dist_cm: f32, host_stasised: bool, wave25: bool) -> u16 {
+    if wave25 && host_stasised && dist_cm >= FULL_RATE_DIST_CM {
+        return 120;
+    }
     if dist_cm < 5_000.0 {
         2
     } else if dist_cm < FULL_RATE_DIST_CM {
         4
     } else if dist_cm < MID_DIST_CM {
         8
+    } else if wave25 && dist_cm >= FAR_DIST_CM {
+        60
     } else {
         24
     }
 }
 
-/// Wave 21: non-character ambient wild actor stride (`SupplyCrate`, environmental BPs, far boss arenas).
-/// <50 m: full 120 Hz (instant interaction), 50-150 m: stock 30 Hz, 150-200 m: 15 Hz, >200 m: 5 Hz.
+/// Wave 21: wild dino `APrimalBuff` stride (kept for existing unit tests).
+#[cfg(test)]
 #[inline]
-pub fn compute_ambient_actor_stride(dist_cm: f32) -> u16 {
+pub fn compute_wild_buff_stride(dist_cm: f32) -> u16 {
+    compute_wild_buff_stride_with_stasis(dist_cm, false, false)
+}
+
+/// Wave 21/25: non-character ambient wild actor stride (`SupplyCrate`, `DroppedItem_Mutagen_C`,
+/// `MissionSpline_*`, environmental BPs, far boss arenas).
+/// <50 m: full 120 Hz, 50-150 m: stock 30 Hz, 150-200 m: 15 Hz, 200-240 m: 5 Hz, >=240 m: 2 Hz (Wave 25).
+#[inline]
+pub fn compute_ambient_actor_stride_w25(dist_cm: f32, wave25: bool) -> u16 {
     if dist_cm < 5_000.0 {
         1
     } else if dist_cm < FULL_RATE_DIST_CM {
         4
     } else if dist_cm < MID_DIST_CM {
         8
+    } else if wave25 && dist_cm >= FAR_DIST_CM {
+        60
     } else {
         24
     }
+}
+
+/// Wave 21: non-character ambient wild actor stride (kept for existing unit tests).
+#[cfg(test)]
+#[inline]
+pub fn compute_ambient_actor_stride(dist_cm: f32) -> u16 {
+    compute_ambient_actor_stride_w25(dist_cm, false)
 }
 
 #[inline]
@@ -414,7 +444,7 @@ impl AccumTable {
         if cs > 1 && !s.recheck_live() {
             let next_skipped = s.skipped.saturating_add(1);
             let next_dt = s.accum_dt + delta;
-            if (next_skipped as u16) < cs && next_dt < MAX_ACCUM_DT {
+            if (next_skipped as u16) < cs && next_dt < accum_cap_for_stride(cs) {
                 s.skipped = next_skipped;
                 s.accum_dt = next_dt;
                 s.last_frame_lo = frame as u16;
@@ -544,7 +574,7 @@ impl FastMeta {
             if cs > 1 && (sf & FLAG_RECHECK_LIVE) == 0 {
                 let ns = self.skipped.saturating_add(1);
                 let nd = self.accum_dt + delta;
-                if (ns as u16) < cs && nd < MAX_ACCUM_DT {
+                if (ns as u16) < cs && nd < accum_cap_for_stride(cs) {
                     self.skipped = ns;
                     self.accum_dt = nd;
                     return true;
@@ -578,7 +608,7 @@ impl FastMeta {
         let next_skipped = base_skip.saturating_add(1);
         let s_byte = (stride.min(STRIDE_MASK as u16)) as u8;
         self.stride_flags = s_byte | if recheck_live { FLAG_RECHECK_LIVE } else { 0 };
-        if (next_skipped as u16) >= stride || next_dt >= MAX_ACCUM_DT {
+        if (next_skipped as u16) >= stride || next_dt >= accum_cap_for_stride(stride) {
             self.accum_dt = 0.0;
             self.skipped = 0;
             TickAction::Run(next_dt.min(MAX_SINGLE_DT))
@@ -779,6 +809,21 @@ impl AdaptiveState {
         flags
     }
 
+    /// Resolves a buff's host actor (`Owner` +0x90, fallback `Instigator` +0x218) and whether that
+    /// host is currently in stasis (`bInStasis` bit 0x40 at +0x88).
+    #[inline]
+    unsafe fn buff_host_and_stasis(buff: usize) -> (usize, bool) {
+        let owner = unsafe { *((buff + ACTOR_OWNER) as *const usize) };
+        let host = if is_canonical_ptr(owner) {
+            owner
+        } else {
+            let inst = unsafe { *((buff + ACTOR_INSTIGATOR) as *const usize) };
+            if is_canonical_ptr(inst) { inst } else { 0 }
+        };
+        let stasised = host != 0 && (unsafe { *((host + ACTOR_STASIS_OFF) as *const u8) } & ACTOR_STASIS_BIT) != 0;
+        (host, stasised)
+    }
+
     /// Resolves `(location, is_player_team)` for an `AAIController` via its possessed `Pawn` (+0x490).
     #[inline]
     unsafe fn ai_ctrl_loc_and_team(&self, ai_ctrl: usize) -> Option<(FVector, bool)> {
@@ -830,6 +875,7 @@ impl AdaptiveState {
         }
         let wave18 = active_gt_fast(BIT_WAVE18_OPT);
         let wave21 = active_gt_fast(BIT_WAVE21_OPT);
+        let wave25 = active_gt_fast(BIT_WAVE25_OPT);
         if (aflags & CLASS_BUFF) != 0 && !wave18 {
             return self.step_slot(inline, tf, delta, 1, frame, false, hint);
         }
@@ -870,14 +916,30 @@ impl AdaptiveState {
                 return self.step_slot(inline, tf, delta, stride, frame, false, hint);
             }
         }
-        let Some(at) = actor_root_location(actor) else {
+        let (buff_host, buff_host_stasised) = if (aflags & CLASS_BUFF) != 0 && wave25 {
+            unsafe { Self::buff_host_and_stasis(actor) }
+        } else {
+            (0, false)
+        };
+        let at_opt = actor_root_location(actor).or_else(|| {
+            if buff_host != 0 {
+                actor_root_location(buff_host)
+            } else {
+                None
+            }
+        });
+        let Some(at) = at_opt else {
+            if wave25 && (aflags & CLASS_BUFF) != 0 && buff_host_stasised {
+                return self.step_slot(inline, tf, delta, 120, frame, false, hint);
+            }
             return self.step_slot(inline, tf, delta, 1, frame, false, hint);
         };
         self.refresh_viewers(frame);
         let dist_cm = self.nearest_viewer_dist_cm(at, wave21);
         let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
         let team = unsafe { *((actor + ACTOR_TEAM) as *const i32) };
-        let is_player_team = team >= WILD_TEAM_MAX;
+        let is_player_team = team >= WILD_TEAM_MAX
+            || (buff_host != 0 && unsafe { *((buff_host + ACTOR_TEAM) as *const i32) } >= WILD_TEAM_MAX);
         if (aflags & CLASS_BUFF) != 0 {
             if is_player_team {
                 if dist_cm < MID_DIST_CM {
@@ -886,7 +948,7 @@ impl AdaptiveState {
                 return self.step_slot(inline, tf, delta, 24, frame, false, hint);
             }
             let stride = if wave21 {
-                compute_wild_buff_stride(dist_cm)
+                compute_wild_buff_stride_with_stasis(dist_cm, buff_host_stasised, wave25)
             } else if dist_cm < FULL_RATE_DIST_CM {
                 1
             } else if dist_cm < MID_DIST_CM {
@@ -926,7 +988,7 @@ impl AdaptiveState {
             return self.step_slot(inline, tf, delta, stride, frame, false, hint);
         }
         if wave21 && !is_player_team && (aflags & CLASS_CHARACTER) == 0 {
-            let mut stride = compute_ambient_actor_stride(dist_cm);
+            let mut stride = compute_ambient_actor_stride_w25(dist_cm, wave25);
             if net_dirty && dist_cm < FULL_RATE_DIST_CM {
                 stride = stride.min(4);
             }
@@ -973,6 +1035,7 @@ impl AdaptiveState {
         }
         let wave18 = active_gt_fast(BIT_WAVE18_OPT);
         let wave21 = active_gt_fast(BIT_WAVE21_OPT);
+        let wave25 = active_gt_fast(BIT_WAVE25_OPT);
         if (owner_flags & CLASS_BUFF) != 0 && !wave18 {
             return self.step_slot(inline, tf, delta, 1, frame, false, hint);
         }
@@ -991,15 +1054,35 @@ impl AdaptiveState {
             };
             return self.step_slot(inline, tf, delta, stride, frame, false, hint);
         }
-        let Some(at) = actor_root_location(actor) else {
+        let (buff_host, buff_host_stasised) = if (owner_flags & CLASS_BUFF) != 0 && wave25 {
+            unsafe { Self::buff_host_and_stasis(actor) }
+        } else {
+            (0, false)
+        };
+        let at_opt = actor_root_location(actor).or_else(|| {
+            if buff_host != 0 {
+                actor_root_location(buff_host)
+            } else {
+                None
+            }
+        });
+        let Some(at) = at_opt else {
+            if wave25 && (owner_flags & CLASS_BUFF) != 0 && buff_host_stasised {
+                return self.step_slot(inline, tf, delta, 120, frame, false, hint);
+            }
             return self.step_slot(inline, tf, delta, 1, frame, false, hint);
         };
         self.refresh_viewers(frame);
         let dist_cm = self.nearest_viewer_dist_cm(at, wave21);
         let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
         let team = unsafe { *((actor + ACTOR_TEAM) as *const i32) };
-        let is_player_team = team >= WILD_TEAM_MAX;
+        let is_player_team = team >= WILD_TEAM_MAX
+            || (buff_host != 0 && unsafe { *((buff_host + ACTOR_TEAM) as *const i32) } >= WILD_TEAM_MAX);
         let cflags = self.get_class_flags(comp);
+        if wave25 && (owner_flags & CLASS_BUFF) != 0 && !is_player_team && (cflags & CLASS_SKEL_MESH) != 0 {
+            let stride = compute_wild_buff_stride_with_stasis(dist_cm, buff_host_stasised, true);
+            return self.step_slot(inline, tf, delta, stride, frame, false, hint);
+        }
         if (cflags & CLASS_CHAR_MOVE) != 0 {
             if self.actor_char_move.get(actor) != Some(comp) {
                 self.actor_char_move.insert(actor, comp);
@@ -1310,5 +1393,37 @@ mod tests {
         }
         assert!((fm_int - 601.0 * dt).abs() < 1e-3, "fm_int={fm_int}");
         assert!((90..=100).contains(&fm_runs), "expected ~94 runs, got {fm_runs}");
+    }
+
+    #[test]
+    fn wave25_stasised_buff_and_far_ambient_strides() {
+        // Stasised wild buff >=150 m paces to 1 Hz (stride 120) with 1.0 s accum cap.
+        assert_eq!(compute_wild_buff_stride_with_stasis(25_000.0, true, true), 120);
+        assert_eq!(compute_wild_buff_stride_with_stasis(16_000.0, true, true), 120);
+        // Within 150 m (even if flag lags) stays at full combat/mid rate.
+        assert_eq!(compute_wild_buff_stride_with_stasis(4_000.0, true, true), 2);
+        assert_eq!(compute_wild_buff_stride_with_stasis(10_000.0, true, true), 4);
+        // Far (>=240 m) non-stasised wild buff & ambient actor pace to 2 Hz (stride 60).
+        assert_eq!(compute_wild_buff_stride_with_stasis(25_000.0, false, true), 60);
+        assert_eq!(compute_ambient_actor_stride_w25(25_000.0, true), 60);
+        assert_eq!(compute_ambient_actor_stride_w25(4_999.0, true), 1);
+        assert_eq!(compute_ambient_actor_stride_w25(10_000.0, true), 4);
+        assert_eq!(accum_cap_for_stride(24), MAX_ACCUM_DT);
+        assert_eq!(accum_cap_for_stride(60), 1.0);
+        assert_eq!(accum_cap_for_stride(120), 1.0);
+
+        // Verify FastMeta actually reaches ~1 Hz at stride 120 (not clamped to 5 Hz by 0.20s).
+        let dt = 1.0 / 120.0;
+        let mut fm = FastMeta::default();
+        let mut runs = 0u32;
+        for _ in 0..1200 {
+            if fm.try_fast_skip(0xaa00, dt) {
+                continue;
+            }
+            if let TickAction::Run(_) = fm.step(0xaa00, dt, 120, false) {
+                runs += 1;
+            }
+        }
+        assert!((9..=11).contains(&runs), "expected ~10 runs (1 Hz) over 10s, got {runs}");
     }
 }
