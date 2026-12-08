@@ -167,6 +167,19 @@ pub fn classify_skin_category(c: &CosmeticCandidate, target_hint: Option<&str>) 
             return "armor";
         }
     }
+    if lower.contains("sword")
+        || lower.contains("spear")
+        || lower.contains("pike")
+        || lower.contains("club")
+        || lower.contains("torch")
+        || lower.contains("weapon")
+        || lower.contains("flaregun")
+        || lower.contains("rocketlauncher")
+        || lower.contains("fireworks")
+        || lower.contains("sparkler")
+    {
+        return "weapon";
+    }
     match c.equip_type {
         EQUIP_TYPE_HAT => "hat",
         EQUIP_TYPE_SHIRT | EQUIP_TYPE_PANTS | EQUIP_TYPE_BOOTS | EQUIP_TYPE_GLOVES | EQUIP_TYPE_SHIELD => "armor",
@@ -177,18 +190,6 @@ pub fn classify_skin_category(c: &CosmeticCandidate, target_hint: Option<&str>) 
                 "hat"
             } else if lower.contains("saddle") || lower.contains("dino") {
                 "saddle"
-            } else if lower.contains("sword")
-                || lower.contains("spear")
-                || lower.contains("pike")
-                || lower.contains("club")
-                || lower.contains("torch")
-                || lower.contains("weapon")
-                || lower.contains("flaregun")
-                || lower.contains("rocketlauncher")
-                || lower.contains("fireworks")
-                || lower.contains("sparkler")
-            {
-                "weapon"
             } else {
                 "other"
             }

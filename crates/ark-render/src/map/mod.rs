@@ -1232,9 +1232,10 @@ pub fn on_message(verb: &str, arg: &str) {
                 rt.has_server_sync = true;
                 let incoming_wps = std::mem::take(&mut rt.sync_buf_wps);
                 let incoming_strokes = std::mem::take(&mut rt.sync_buf_strokes);
+                let rt_ref = &mut *rt;
                 reconcile_server_snapshot(
-                    &mut rt.waypoints,
-                    &mut rt.strokes,
+                    &mut rt_ref.waypoints,
+                    &mut rt_ref.strokes,
                     incoming_wps,
                     incoming_strokes,
                 );
