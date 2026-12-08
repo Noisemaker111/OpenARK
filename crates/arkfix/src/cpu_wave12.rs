@@ -2,7 +2,7 @@
 //! 25 ms idle poll cadence for background `OnlineAsyncTaskManager` / `FMessageBus` threads.
 use crate::gt_cell::GtConstCell;
 use crate::tick_exec::release_graph_event;
-use crate::{BIT_IDLE_EVENT_POLL, BIT_PHYSX_30HZ, active, active_gt_fast};
+use crate::{BIT_IDLE_EVENT_POLL, BIT_PHYSX_30HZ, BIT_WAVE18_OPT, active, active_gt_fast};
 use ark_server_abi::offsets::{
     PHYS_SCENE_COMPLETION_END, PHYS_SCENE_FRAME_TIME, PHYS_SCENE_MAX_DELTA, PHYS_SCENE_RUNNING_SYNC,
 };
@@ -23,6 +23,7 @@ pub const PHYSX_SYNC_MAX_SINGLE_DT: f32 = 0.060;
 /// `Trigger()` still wakes these threads in <0.01 ms on real work; only empty-queue polling slows
 /// from ~1,000 Hz to 40 Hz.
 pub const BACKGROUND_POLL_WAIT_MS: u32 = 25;
+pub const BACKGROUND_POLL_WAIT_WAVE18_MS: u32 = 100;
 
 #[derive(Default)]
 pub struct PhysSyncAccum {
@@ -164,7 +165,11 @@ pub(crate) extern "C" fn fevent_wait(event: usize, mut wait_ms: u32, ignore_idle
             d
         });
         if kind == 2 {
-            wait_ms = BACKGROUND_POLL_WAIT_MS;
+            wait_ms = if active(BIT_WAVE18_OPT) {
+                BACKGROUND_POLL_WAIT_WAVE18_MS
+            } else {
+                BACKGROUND_POLL_WAIT_MS
+            };
         }
     }
     let original: extern "C" fn(usize, u32, u8) -> u8 =

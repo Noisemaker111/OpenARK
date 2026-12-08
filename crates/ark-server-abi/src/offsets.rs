@@ -408,6 +408,7 @@ pub const PROCESS_LATENT_ACTIONS: usize = 0x26eaf40;
 pub const PROCESS_LATENT_ACTIONS_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
 pub const LATENT_ACTIONS_NUM: usize = 0x08;
 pub const LATENT_ACTIONS_ALLOC_INLINE: usize = 0x10;
+pub const LATENT_ACTIONS_ALLOC_SEC: usize = 0x20;
 pub const LATENT_ACTIONS_ALLOC_NUM_BITS: usize = 0x28;
 pub const LATENT_ACTIONS_NUM_FREE: usize = 0x34;
 pub const LATENT_ACTIONS_INLINE_HASH: usize = 0x38;
@@ -484,6 +485,12 @@ pub const SHOOTER_GAME_STATE_TICK_PROLOGUE: &[u8] = &[
 ];
 pub const GAME_STATE_SERVER_FRAMERATE: usize = 0x578;
 pub const CONTROLLER_PAWN: usize = 0x490;
+
+/// `ADayCycleManager::Tick(float DeltaSeconds)` (0x8aca40, verified prologue 15 B).
+pub const DAY_CYCLE_MANAGER_TICK: usize = 0x8aca40;
+pub const DAY_CYCLE_MANAGER_TICK_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x20,
+];
 
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///

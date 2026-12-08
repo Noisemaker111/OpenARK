@@ -82,6 +82,7 @@ pub(crate) const BIT_THROTTLE_WORLD_LOOPS: u64 = 1 << 35;
 pub(crate) const BIT_RAM_OPT: u64 = 1 << 36;
 pub(crate) const BIT_GT_FAST_PATH: u64 = 1 << 37;
 pub(crate) const BIT_WORLD_TICK_OPT: u64 = 1 << 38;
+pub(crate) const BIT_WAVE18_OPT: u64 = 1 << 39;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -586,6 +587,13 @@ fn fixes() -> Vec<Fix> {
             prologue: Prologue(ark_server_abi::offsets::PROCESS_LEVEL_STREAMING_VOLUMES_PROLOGUE),
             replacement: cpu_wave17::fast_process_streaming_volumes as *const () as usize,
             original: &cpu_wave17::STREAMING_VOLUMES_ORIG,
+        },
+        Fix {
+            name: "ADayCycleManager::Tick runs at stock 30 Hz with exact accumulated dt",
+            addr: ark_server_abi::offsets::DAY_CYCLE_MANAGER_TICK,
+            prologue: Prologue(ark_server_abi::offsets::DAY_CYCLE_MANAGER_TICK_PROLOGUE),
+            replacement: cpu_wave17::fast_day_cycle_tick as *const () as usize,
+            original: &cpu_wave17::DAY_CYCLE_TICK_ORIG,
         },
     ]
 }
