@@ -1,13 +1,19 @@
 //! Reads ShooterGame.pdb / ShooterGameServer.pdb + exe + Linux ELF to answer binary questions in seconds.
 //! Run with no arguments for the list of commands.
-use arkpdb::{linux_index, query, types, win_index};
+use arkpdb::{linux_index, query, sdk, types, win_index};
 use pdb::{FallibleIterator, PDB};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "pdbscan <pdb|client|server> <command> [args...]
-  index [exe] [--rebuild] [--linux]             build/verify persistent hash-keyed index
+  index [exe] [--rebuild] [--linux]             build/verify persistent hash-keyed index (+ SDK type index)
+  sdk dump [--class <Filter>] [--json] [--out <file>] [--direct] [--rebuild]
+                                                dump complete class layout(s) (fields, inheritance, vtable) from SDK index
+  sdk diff <ClassName> [--other <pdb>] [--json] [--all] [--rebuild]
+                                                compare client vs server PDB layouts side-by-side
+  sdk search-field <pattern> [--class <Filter>] [--json] [--limit N] [--all] [--rebuild]
+                                                instant cross-class field search across all indexed classes
   find <text>                                   symbols (RVA + mangled + demangled) matching text
   class <Name>                                  class fields with offsets, sizes, virtuals
   enum <Name>                                   enum values
@@ -25,29 +31,36 @@ const USAGE: &str = "pdbscan <pdb|client|server> <command> [args...]
   modules                                       object files grouped by engine module
   gen                                           (build use) generated bindings";
 
-fn default_ark_dir() -> PathBuf {
+fn resolve_named_pdb(pdb_filename: &str, prefer_dir: &str) -> PathBuf {
+    let mut dirs: Vec<PathBuf> = Vec::new();
     if let Ok(d) = std::env::var("ARK_DIR") {
         if !d.is_empty() {
-            return PathBuf::from(d);
+            dirs.push(PathBuf::from(d));
         }
     }
     for cand in [
+        prefer_dir,
+        "/srv/ark/winclient/game",
+        "/srv/ark/server",
         r"C:\Program Files (x86)\Steam\steamapps\common\ARK",
         r"D:\SteamLibrary\steamapps\common\ARK",
         r"E:\SteamLibrary\steamapps\common\ARK",
     ] {
-        let p = PathBuf::from(cand);
+        dirs.push(PathBuf::from(cand));
+    }
+    for dir in &dirs {
+        let p = dir.join("ShooterGame").join("Binaries").join("Win64").join(pdb_filename);
         if p.exists() {
             return p;
         }
     }
-    PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\ARK")
+    dirs[0].join("ShooterGame").join("Binaries").join("Win64").join(pdb_filename)
 }
 
 fn resolve_pdb_arg(arg: &str) -> PathBuf {
     match arg {
-        "client" => default_ark_dir().join(r"ShooterGame\Binaries\Win64\ShooterGame.pdb"),
-        "server" => default_ark_dir().join(r"ShooterGame\Binaries\Win64\ShooterGameServer.pdb"),
+        "client" => resolve_named_pdb("ShooterGame.pdb", "/srv/ark/winclient/game"),
+        "server" => resolve_named_pdb("ShooterGameServer.pdb", "/srv/ark/server"),
         other => PathBuf::from(other),
     }
 }
@@ -77,8 +90,17 @@ fn string_at(pe: &object::read::pe::PeFile64, base: u64, rva: u32) -> Option<Str
     arkpdb::scan::read_text_unit(b, 1, 3, 200).map(|s| format!("\"{s}\""))
 }
 
-fn load_types_from_pdb(pdb_path: &Path) -> pdb::Result<pdb::PDB<'static, File>> {
-    PDB::open(File::open(pdb_path)?)
+fn load_types_from_pdb(pdb_path: &Path) -> pdb::Result<(pdb::PDB<'static, File>, Option<Vec<u8>>)> {
+    let mut pdb = PDB::open(File::open(pdb_path)?)?;
+    let raw_tpi = types::read_raw_tpi(&mut pdb);
+    Ok((pdb, raw_tpi))
+}
+
+fn build_types<'s>(info: &'s pdb::TypeInformation<'_>, raw_tpi: Option<Vec<u8>>) -> pdb::Result<types::Types<'s>> {
+    match raw_tpi {
+        Some(bytes) => types::Types::with_raw_tpi(info, bytes),
+        None => types::Types::new(info),
+    }
 }
 
 fn main() -> pdb::Result<()> {
@@ -92,6 +114,9 @@ fn main() -> pdb::Result<()> {
     let rest = &args[3..];
 
     match cmd {
+        "sdk" => {
+            sdk::cmd_sdk(&pdb_path, rest, resolve_pdb_arg);
+        }
         "index" => {
             let (exe_path, flags) = split_optional_exe(&pdb_path, rest);
             let rebuild = flags.iter().any(|a| a == "--rebuild" || a == "--refresh");
@@ -107,6 +132,17 @@ fn main() -> pdb::Result<()> {
                 widx.field_buckets.len(),
                 widx.vtables.len(),
                 win_index::hex_short(&widx.exe_hash)
+            );
+            let sidx = sdk::load_or_build(&pdb_path, rebuild).unwrap_or_else(|e| {
+                eprintln!("sdk index failed: {e}");
+                std::process::exit(1);
+            });
+            println!(
+                "sdk index ready: {} classes, {} fields, {} virtuals (fp {})",
+                sidx.classes.len(),
+                sidx.fields.len(),
+                sidx.virtuals.len(),
+                win_index::hex_short(&sidx.pdb_fp)
             );
             if want_linux {
                 let map_p = linux_index::ensure_map(None, rebuild).expect("linux map");
@@ -142,9 +178,9 @@ fn main() -> pdb::Result<()> {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
             });
-            let mut pdb = load_types_from_pdb(&pdb_path)?;
+            let (mut pdb, raw_tpi) = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
-            let t = types::Types::new(&info)?;
+            let t = build_types(&info, raw_tpi)?;
             query::cmd_field(&widx, &t, &exe_path, pos[0], pos.get(1).copied(), show_all);
         }
         "calls" | "callers" | "cg" => {
@@ -198,9 +234,9 @@ fn main() -> pdb::Result<()> {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
             });
-            let mut pdb = load_types_from_pdb(&pdb_path)?;
+            let (mut pdb, raw_tpi) = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
-            let t = types::Types::new(&info)?;
+            let t = build_types(&info, raw_tpi)?;
             query::cmd_ini(&widx, &t, q, show_all);
         }
         "summary" => {
@@ -236,9 +272,9 @@ fn main() -> pdb::Result<()> {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
             });
-            let mut pdb = load_types_from_pdb(&pdb_path)?;
+            let (mut pdb, raw_tpi) = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
-            let t = types::Types::new(&info)?;
+            let t = build_types(&info, raw_tpi)?;
             query::cmd_summary(&widx, &t, &exe_path, q, &extra_classes, show_all);
         }
         "linux" => {
@@ -444,9 +480,9 @@ fn main() -> pdb::Result<()> {
                 eprintln!("{USAGE}");
                 std::process::exit(2);
             }
-            let mut pdb = PDB::open(File::open(&pdb_path)?)?;
+            let (mut pdb, raw_tpi) = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
-            let t = types::Types::new(&info)?;
+            let t = build_types(&info, raw_tpi)?;
             let Some(c) = t.def(&rest[0]) else {
                 eprintln!("no class {}", rest[0]);
                 return Ok(());
@@ -483,9 +519,9 @@ fn main() -> pdb::Result<()> {
             }
         }
         "gen" => {
-            let mut pdb = PDB::open(File::open(&pdb_path)?)?;
+            let (mut pdb, raw_tpi) = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
-            let t = types::Types::new(&info)?;
+            let t = build_types(&info, raw_tpi)?;
             match arkpdb::bindings::generate(&t) {
                 Ok(s) => print!("{s}"),
                 Err(e) => eprintln!("{e}"),
