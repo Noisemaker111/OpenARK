@@ -1,6 +1,7 @@
 //! Server RAM audit, jemalloc stats/profile trigger, and Wave 1–3 root memory reduction (`crates/arkfix/src/ram`).
 pub mod cas;
 pub mod cold;
+pub mod foliage;
 pub mod malloc_opt;
 pub mod trim;
 
@@ -715,6 +716,7 @@ pub(crate) fn activate() -> u32 {
         }
     }
     ok += trim::activate();
+    ok += foliage::activate();
     ok
 }
 
@@ -777,8 +779,9 @@ pub(crate) fn on_boot_complete() {
     // buffers stay strictly inside the cold boot arena and never pollute hot working-set pages.
     let hot_arena = if active(BIT_RAM_OPT) { cold::switch_thread_to_hot_arena() } else { None };
     let cs = cas::stats();
+    let fs = foliage::stats();
     eprintln!(
-        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M hash_slack={:.1}M spawn_log_freed={:.1}M cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
+        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M hash_slack={:.1}M spawn_log_freed={:.1}M foliage(lazy_isms={} octree_isms={} deferred={} mat={} grid={}) cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
         malloc_opt::is_cas_free_safe(),
         hot_arena,
         TELEMETRY_SKIPPED.load(Ordering::Relaxed),
@@ -791,6 +794,11 @@ pub(crate) fn on_boot_complete() {
         mb(zone_freed),
         mb(hash_freed),
         mb(spawn_log_freed),
+        fs.lazy_isms,
+        fs.octree_isms,
+        fs.deferred_instances,
+        fs.materialized_instances,
+        fs.grid_cells,
         mb(OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HF_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_TRIMESH_BYTES.load(Ordering::Relaxed)),
@@ -1147,6 +1155,14 @@ struct SubsystemSummary {
     ism_attached: u64,
     linker_arr_num: i32,
     linker_arr_max: i32,
+    psc_total: u64,
+    psc_unregistered: u64,
+    psc_replicated: u64,
+    psc_cdo_arch: u64,
+    psc_shallow_bytes: u64,
+    audio_total: u64,
+    audio_unregistered: u64,
+    audio_shallow_bytes: u64,
 }
 
 unsafe fn walk_fname_pool() -> (u64, u64, u64) {
@@ -1246,6 +1262,8 @@ unsafe fn walk_uobjects() -> (SubsystemSummary, Vec<ClassMem>) {
                             "Class" | "BlueprintGeneratedClass" | "Function" | "ScriptStruct" | "Struct" => 4,
                             "InstancedStaticMeshComponent" | "HierarchicalInstancedStaticMeshComponent"
                             | "FoliageInstancedStaticMeshComponent" => 5,
+                            "ParticleSystemComponent" => 6,
+                            "AudioComponent" => 7,
                             _ => 0,
                         };
                         class_kind.insert(cls, kind);
@@ -1315,6 +1333,27 @@ unsafe fn walk_uobjects() -> (SubsystemSummary, Vec<ClassMem>) {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        6 => {
+                            sum.psc_total += 1;
+                            sum.psc_shallow_bytes += sz;
+                            if (flags & 0x30) != 0 {
+                                sum.psc_cdo_arch += 1;
+                            } else {
+                                if (unsafe { *((obj + 0xa0) as *const u8) } & 1) == 0 {
+                                    sum.psc_unregistered += 1;
+                                }
+                                if (unsafe { *((obj + 0xc0) as *const u8) } & 4) != 0 {
+                                    sum.psc_replicated += 1;
+                                }
+                            }
+                        }
+                        7 => {
+                            sum.audio_total += 1;
+                            sum.audio_shallow_bytes += sz;
+                            if (flags & 0x30) == 0 && (unsafe { *((obj + 0xa0) as *const u8) } & 1) == 0 {
+                                sum.audio_unregistered += 1;
                             }
                         }
                         _ => {}
@@ -1399,6 +1438,10 @@ fn run_audit(dir: &PathBuf, args: &str) {
                     st.stopped_swap_pressure,
                     st.elapsed_ms,
                 );
+            }
+            "foliage_check" => {
+                let (checked, mismatches) = unsafe { foliage::self_check_spatial_index(256) };
+                let _ = write!(action_log, "foliage_check(checked={checked} mismatches={mismatches}) ");
             }
             _ => {}
         }
@@ -1499,9 +1542,10 @@ fn run_audit(dir: &PathBuf, args: &str) {
         mb(cr_hot),
         mb(cr_swp),
     );
+    let fs = foliage::stats();
     let _ = writeln!(
         txt,
-        "wave6_probe: ism(comps={} inst={} bodies={} nocoll={} resp_left={:.1}M attached={}) | linker_arr={}/{} ({:.1}M)",
+        "wave6_probe: ism(comps={} inst={} bodies={} nocoll={} resp_left={:.1}M attached={}) | linker_arr={}/{} ({:.1}M) | wave7_foliage(lazy_isms={} octree_isms={} deferred={} mat={} queries={} hits={} cluster={} linear={} grid_cells={} freed={}) | wave7_visual(psc={}/unreg={}/repl={}/cdo={} {:.1}M | audio={}/unreg={} {:.1}M)",
         sum.ism_comps,
         sum.ism_instances,
         sum.ism_bodies,
@@ -1511,6 +1555,24 @@ fn run_audit(dir: &PathBuf, args: &str) {
         sum.linker_arr_num,
         sum.linker_arr_max,
         mb((sum.linker_arr_max.max(0) as u64) * 16),
+        fs.lazy_isms,
+        fs.octree_isms,
+        fs.deferred_instances,
+        fs.materialized_instances,
+        fs.octree_queries,
+        fs.octree_hits,
+        fs.cluster_traversals,
+        fs.linear_scans,
+        fs.grid_cells,
+        fs.cleanup_freed,
+        sum.psc_total,
+        sum.psc_unregistered,
+        sum.psc_replicated,
+        sum.psc_cdo_arch,
+        mb(sum.psc_shallow_bytes),
+        sum.audio_total,
+        sum.audio_unregistered,
+        mb(sum.audio_shallow_bytes),
     );
     let _ = writeln!(
         txt,
