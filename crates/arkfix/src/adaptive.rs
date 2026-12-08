@@ -1,17 +1,27 @@
 //! Observation-driven continuous adaptive tick engine (`BIT_ADAPTIVE_TICK`) preserving exact DeltaSeconds.
-use crate::stasis::active_viewer_positions;
+use crate::{
+    BIT_ADAPTIVE_LEVEL_BP, BIT_ADAPTIVE_MATINEE, BIT_STATIONARY_DINO_ACTOR, BIT_STATIONARY_MOVE, active_gt_fast,
+};
 use ark_server_abi::hash::{FastPtrMap, fast_hash};
 use ark_server_abi::offsets::{
-    ACTOR_NET_DIRTY_BYTE, ACTOR_TEAM, COMBAT_RADIUS_CM, COMP_CACHED_OWNER, COMP_HAS_CACHED_OWNER, MOVE_ACCEL, MOVE_MODE,
-    MOVE_VELOCITY, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, STRUCT_SUPER, WILD_TEAM_MAX,
+    ACTOR_NET_DIRTY_BYTE, ACTOR_TEAM, CHAR_MOVEMENT_COMP, COMBAT_RADIUS_CM, COMP_CACHED_OWNER,
+    COMP_HAS_CACHED_OWNER, MATINEE_ACTOR_MANAGER_PTR, MOVE_ACCEL, MOVE_MODE, MOVE_PENDING_FORCE,
+    MOVE_PENDING_IMPULSE, MOVE_PENDING_LAUNCH, MOVE_VELOCITY, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, STRUCT_SUPER,
+    WILD_TEAM_MAX,
 };
 use ark_server_abi::reflect::fname_eq_ascii;
-use ark_server_abi::ue::{FVector, gframe_counter};
+use ark_server_abi::ue::{FVector, gframe_counter, is_canonical_ptr};
 use ark_server_abi::world::actor_root_location;
 
 pub const FULL_RATE_DIST_CM: f32 = COMBAT_RADIUS_CM;
 pub const MID_DIST_CM: f32 = 20_000.0;
 pub const FAR_DIST_CM: f32 = 24_000.0;
+/// Within 15 m of a player, wild stationary movement still runs at full 120 Hz.
+pub const STATIONARY_WILD_NEAR_CM: f32 = 1_500.0;
+/// Within 30 m of a player, tamed/player-team stationary movement still runs at full 120 Hz.
+pub const STATIONARY_TAME_NEAR_CM: f32 = 3_000.0;
+/// Within 50 m of a player, stationary wild dino Actor::Tick still runs at full 120 Hz.
+pub const STATIONARY_ACTOR_NEAR_CM: f32 = 5_000.0;
 
 pub const MAX_ACCUM_DT: f32 = 0.20;
 pub const MAX_SINGLE_DT: f32 = 0.25;
@@ -20,6 +30,12 @@ const CLASS_FULL_RATE: u8 = 1 << 0;
 const CLASS_MOVE_COMP: u8 = 1 << 1;
 const CLASS_CHAR_MOVE: u8 = 1 << 2;
 const CLASS_ACTOR: u8 = 1 << 3;
+const CLASS_MATINEE: u8 = 1 << 4;
+const CLASS_LEVEL_BP: u8 = 1 << 5;
+const CLASS_CHARACTER: u8 = 1 << 6;
+
+/// Stride for empty/distant sublevel `LevelScriptActor` Blueprints (120 Hz -> 15 Hz with exact dt).
+pub const LEVEL_BP_STRIDE: u16 = 8;
 
 /// Resolves the actor a component belongs to, matching `UActorComponent::GetOwner` (0x2519f00).
 #[inline]
@@ -58,6 +74,69 @@ pub fn compute_stride(obs: &TickObs) -> u16 {
     24
 }
 
+#[inline]
+pub fn compute_stationary_move_stride(dist_cm: f32, is_player_team: bool) -> u16 {
+    let near = if is_player_team { STATIONARY_TAME_NEAR_CM } else { STATIONARY_WILD_NEAR_CM };
+    if dist_cm < near {
+        return 1;
+    }
+    if dist_cm < FULL_RATE_DIST_CM {
+        return 8; // 15 Hz with per-frame 0-latency live wake check
+    }
+    if dist_cm < MID_DIST_CM {
+        return 12;
+    }
+    if dist_cm < FAR_DIST_CM {
+        return 16;
+    }
+    24
+}
+
+#[inline]
+pub fn compute_stationary_actor_stride(dist_cm: f32, is_player_team: bool) -> u16 {
+    if is_player_team || dist_cm < STATIONARY_ACTOR_NEAR_CM {
+        return 1;
+    }
+    if dist_cm < FULL_RATE_DIST_CM {
+        return 8; // 15 Hz with per-frame 0-latency live wake check
+    }
+    if dist_cm < MID_DIST_CM {
+        return 12;
+    }
+    if dist_cm < FAR_DIST_CM {
+        return 16;
+    }
+    24
+}
+
+#[inline]
+fn vec3_sq(v: [f32; 3]) -> f32 {
+    v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
+}
+
+#[inline]
+pub fn is_char_move_provably_stationary(
+    vel: [f32; 3],
+    accel: [f32; 3],
+    pending_force: [f32; 3],
+    pending_impulse: [f32; 3],
+    pending_launch: [f32; 3],
+    mode: u8,
+    net_dirty: bool,
+) -> bool {
+    // EMovementMode (verified from ShooterGameServer.pdb & IsFalling 0x2576710):
+    // 0=None, 1=Walking, 2=Falling, 3=Swimming, 4=Flying, 5=Custom.
+    // Only MOVE_Falling (2) accelerates under gravity when vel==0 & accel==0.
+    // Swimming/hovering dinos often have ~0.1-0.5 cm/s buoyancy jitter -> <5 cm/s (sq < 25.0) is idle.
+    !net_dirty
+        && mode != 2
+        && vec3_sq(vel) < 25.0
+        && vec3_sq(accel) < 0.25
+        && vec3_sq(pending_force) == 0.0
+        && vec3_sq(pending_impulse) == 0.0
+        && vec3_sq(pending_launch) == 0.0
+}
+
 #[derive(Clone, Copy, Default)]
 struct AccumSlot {
     tf: usize,
@@ -65,6 +144,9 @@ struct AccumSlot {
     skipped: u16,
     cached_stride: u16,
     last_frame: u64,
+    /// When true, `try_fast_skip` refuses to blind-skip so live movement/combat state is
+    /// re-verified every frame (0-frame wakeup latency inside combat radius).
+    recheck_live: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -122,7 +204,7 @@ impl AccumTable {
                 return idx;
             }
             if cur == 0 {
-                self.slots[idx] = AccumSlot { tf, accum_dt: 0.0, skipped: 0, cached_stride: 1, last_frame: 0 };
+                self.slots[idx] = AccumSlot { tf, accum_dt: 0.0, skipped: 0, cached_stride: 1, last_frame: 0, recheck_live: false };
                 self.len += 1;
                 return idx;
             }
@@ -174,7 +256,7 @@ impl AccumTable {
     pub fn try_fast_skip(&mut self, tf: usize, delta: f32, frame: u64) -> bool {
         if let Some(idx) = self.find_slot(tf) {
             let s = &mut self.slots[idx];
-            if s.cached_stride > 1 {
+            if s.cached_stride > 1 && !s.recheck_live {
                 let next_skipped = s.skipped.saturating_add(1);
                 let next_dt = s.accum_dt + delta;
                 if next_skipped < s.cached_stride && next_dt < MAX_ACCUM_DT {
@@ -191,6 +273,11 @@ impl AccumTable {
 
     #[inline]
     pub fn step(&mut self, tf: usize, delta: f32, stride: u16, frame: u64) -> TickAction {
+        self.step_with_recheck(tf, delta, stride, frame, false)
+    }
+
+    #[inline]
+    pub fn step_with_recheck(&mut self, tf: usize, delta: f32, stride: u16, frame: u64, recheck_live: bool) -> TickAction {
         if frame.wrapping_sub(self.last_sweep_frame) >= 4096 {
             self.sweep(frame);
         }
@@ -202,6 +289,7 @@ impl AccumTable {
                 s.accum_dt = 0.0;
                 s.skipped = 0;
                 s.cached_stride = 1;
+                s.recheck_live = false;
                 s.last_frame = frame;
                 return TickAction::Run(total);
             }
@@ -210,6 +298,7 @@ impl AccumTable {
         let idx = self.get_or_insert_slot(tf);
         let s = &mut self.slots[idx];
         s.last_frame = frame;
+        s.recheck_live = recheck_live;
         let next_dt = s.accum_dt + delta;
         let next_skipped = s.skipped.saturating_add(1);
         let phase_hit = ((frame.wrapping_add((tf >> 4) as u64)) % (stride as u64)) == 0;
@@ -236,6 +325,9 @@ pub struct AdaptiveState {
     cached_frame: u64,
     viewers: Vec<FVector>,
     class_flags: FastPtrMap<u8>,
+    /// Maps `ACharacter*` -> its `UCharacterMovementComponent*` (observed in `eval_comp_tick`)
+    /// so `eval_actor_tick` can verify live stationary state in O(1) with zero extra offsets.
+    actor_char_move: FastPtrMap<usize>,
     pub accum: AccumTable,
 }
 
@@ -245,6 +337,7 @@ impl AdaptiveState {
             cached_frame: u64::MAX,
             viewers: Vec::with_capacity(64),
             class_flags: FastPtrMap::new(1024),
+            actor_char_move: FastPtrMap::new(2048),
             accum: AccumTable::new(),
         }
     }
@@ -253,7 +346,7 @@ impl AdaptiveState {
     fn refresh_viewers(&mut self, frame: u64) {
         if self.cached_frame != frame {
             self.cached_frame = frame;
-            self.viewers = active_viewer_positions();
+            crate::stasis::fill_active_viewer_positions(&mut self.viewers);
         }
     }
 
@@ -309,15 +402,22 @@ impl AdaptiveState {
                 || fname_eq_ascii(name_idx, b"ShooterProjectile")
                 || fname_eq_ascii(name_idx, b"PrimalProjectile")
                 || fname_eq_ascii(name_idx, b"PrimalBuff")
-                || fname_eq_ascii(name_idx, b"LevelScriptActor")
-                // MatineeActorManager steps Matinee by one frame's time per tick, so skipping loses time.
-                || fname_eq_ascii(name_idx, b"MatineeActor")
+                // MatineeActorManager is handled by exact-time `cpu_matinee::matinee_manager_tick`.
                 || fname_eq_ascii(name_idx, b"MatineeActorManager")
             {
                 flags |= CLASS_FULL_RATE;
             }
+            if fname_eq_ascii(name_idx, b"LevelScriptActor") {
+                flags |= CLASS_LEVEL_BP;
+            }
+            if fname_eq_ascii(name_idx, b"MatineeActor") {
+                flags |= CLASS_MATINEE;
+            }
             if fname_eq_ascii(name_idx, b"Actor") {
                 flags |= CLASS_ACTOR;
+            }
+            if fname_eq_ascii(name_idx, b"Character") {
+                flags |= CLASS_CHARACTER;
             }
             if fname_eq_ascii(name_idx, b"MovementComponent") {
                 flags |= CLASS_MOVE_COMP;
@@ -332,13 +432,53 @@ impl AdaptiveState {
     }
 
     #[inline]
+    unsafe fn char_move_is_stationary(&self, comp: usize, actor: usize, net_dirty: bool) -> bool {
+        if net_dirty || comp < 0x10000 {
+            return false;
+        }
+        // Verify comp still belongs to `actor` and is not pending-kill before reading movement fields.
+        if (unsafe { *((comp + 9) as *const u8) } & 0x41) != 0 {
+            return false;
+        }
+        let has_cached = (unsafe { *((comp + COMP_HAS_CACHED_OWNER) as *const u8) } & 1) != 0;
+        let owner = if has_cached {
+            unsafe { *((comp + COMP_CACHED_OWNER) as *const usize) }
+        } else {
+            unsafe { *((comp + OBJ_OUTER) as *const usize) }
+        };
+        if owner != actor {
+            return false;
+        }
+        let mode = unsafe { *((comp + MOVE_MODE) as *const u8) };
+        let vel = unsafe { *((comp + MOVE_VELOCITY) as *const [f32; 3]) };
+        let force = unsafe { *((comp + MOVE_PENDING_FORCE) as *const [f32; 3]) };
+        let impulse = unsafe { *((comp + MOVE_PENDING_IMPULSE) as *const [f32; 3]) };
+        let accel = unsafe { *((comp + MOVE_ACCEL) as *const [f32; 3]) };
+        let launch = unsafe { *((comp + MOVE_PENDING_LAUNCH) as *const [f32; 3]) };
+        is_char_move_provably_stationary(vel, accel, force, impulse, launch, mode, net_dirty)
+    }
+
+    #[inline]
     pub unsafe fn eval_actor_tick(&mut self, tf: usize, actor: usize, delta: f32) -> TickAction {
         let frame = gframe_counter();
         if self.accum.try_fast_skip(tf, delta, frame) {
             return TickAction::Skip;
         }
-        if (self.get_class_flags(actor) & CLASS_FULL_RATE) != 0 {
+        let aflags = self.get_class_flags(actor);
+        if (aflags & CLASS_FULL_RATE) != 0 {
             return TickAction::Run(delta);
+        }
+        if (aflags & CLASS_LEVEL_BP) != 0 {
+            let stride = if active_gt_fast(BIT_ADAPTIVE_LEVEL_BP) { LEVEL_BP_STRIDE } else { 1 };
+            return self.accum.step(tf, delta, stride, frame);
+        }
+        if (aflags & CLASS_MATINEE) != 0 {
+            // Managed Matinees (`MatineeActorManager != null`) only push themselves onto the
+            // manager's tick list (5 ns); `cpu_matinee` accumulates & steps the manager cleanly.
+            // Unmanaged Matinees (e.g. 25 distant `MatineeActor1_Blueprint_C`s) take `delta` directly.
+            if !active_gt_fast(BIT_ADAPTIVE_MATINEE) || unsafe { *((actor + MATINEE_ACTOR_MANAGER_PTR) as *const usize) } != 0 {
+                return self.accum.step(tf, delta, 1, frame);
+            }
         }
         let Some(at) = actor_root_location(actor) else {
             return TickAction::Run(delta);
@@ -347,13 +487,38 @@ impl AdaptiveState {
         let dist_cm = self.nearest_viewer_xy_cm(at);
         let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
         let team = unsafe { *((actor + ACTOR_TEAM) as *const i32) };
+        let is_player_team = team >= WILD_TEAM_MAX;
+        if !is_player_team
+            && !net_dirty
+            && active_gt_fast(BIT_STATIONARY_DINO_ACTOR)
+        {
+            let mc = self.actor_char_move.get(actor).or_else(|| {
+                if (aflags & CLASS_CHARACTER) == 0 {
+                    return None;
+                }
+                let p = unsafe { *((actor + CHAR_MOVEMENT_COMP) as *const usize) };
+                if is_canonical_ptr(p) && (self.get_class_flags(p) & CLASS_CHAR_MOVE) != 0 {
+                    self.actor_char_move.insert(actor, p);
+                    Some(p)
+                } else {
+                    None
+                }
+            });
+            if let Some(mc) = mc
+                && unsafe { self.char_move_is_stationary(mc, actor, net_dirty) }
+            {
+                let stride = compute_stationary_actor_stride(dist_cm, is_player_team);
+                let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
+                return self.accum.step_with_recheck(tf, delta, stride, frame, recheck_live);
+            }
+        }
         let obs = TickObs {
             dist_cm,
             speed_sq: 0.0,
             accel_sq: 0.0,
             net_dirty,
             is_walking_or_idle: true,
-            is_player_team: team >= WILD_TEAM_MAX,
+            is_player_team,
         };
         let stride = compute_stride(&obs);
         self.accum.step(tf, delta, stride, frame)
@@ -382,28 +547,50 @@ impl AdaptiveState {
         let dist_cm = self.nearest_viewer_xy_cm(at);
         let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
         let team = unsafe { *((actor + ACTOR_TEAM) as *const i32) };
+        let is_player_team = team >= WILD_TEAM_MAX;
         let cflags = self.get_class_flags(comp);
-        let (speed_sq, accel_sq, is_walking_or_idle) = if (cflags & CLASS_MOVE_COMP) != 0 {
-            let v = unsafe { *((comp + MOVE_VELOCITY) as *const [f32; 3]) };
-            let sp2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
-            if (cflags & CLASS_CHAR_MOVE) != 0 {
-                let a = unsafe { *((comp + MOVE_ACCEL) as *const [f32; 3]) };
-                let ac2 = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
-                let mode = unsafe { *((comp + MOVE_MODE) as *const u8) };
-                (sp2, ac2, mode <= 1)
-            } else {
-                (sp2, 0.0, true)
+        if (cflags & CLASS_CHAR_MOVE) != 0 {
+            if self.actor_char_move.get(actor) != Some(comp) {
+                self.actor_char_move.insert(actor, comp);
             }
+            let vel = unsafe { *((comp + MOVE_VELOCITY) as *const [f32; 3]) };
+            let force = unsafe { *((comp + MOVE_PENDING_FORCE) as *const [f32; 3]) };
+            let impulse = unsafe { *((comp + MOVE_PENDING_IMPULSE) as *const [f32; 3]) };
+            let accel = unsafe { *((comp + MOVE_ACCEL) as *const [f32; 3]) };
+            let launch = unsafe { *((comp + MOVE_PENDING_LAUNCH) as *const [f32; 3]) };
+            let mode = unsafe { *((comp + MOVE_MODE) as *const u8) };
+            let sp2 = vec3_sq(vel);
+            let ac2 = vec3_sq(accel);
+            if active_gt_fast(BIT_STATIONARY_MOVE)
+                && is_char_move_provably_stationary(vel, accel, force, impulse, launch, mode, net_dirty)
+            {
+                let stride = compute_stationary_move_stride(dist_cm, is_player_team);
+                let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
+                return self.accum.step_with_recheck(tf, delta, stride, frame, recheck_live);
+            }
+            let obs = TickObs {
+                dist_cm,
+                speed_sq: sp2,
+                accel_sq: ac2,
+                net_dirty,
+                is_walking_or_idle: mode != 2,
+                is_player_team,
+            };
+            let stride = compute_stride(&obs);
+            return self.accum.step(tf, delta, stride, frame);
+        }
+        let speed_sq = if (cflags & CLASS_MOVE_COMP) != 0 {
+            vec3_sq(unsafe { *((comp + MOVE_VELOCITY) as *const [f32; 3]) })
         } else {
-            (0.0, 0.0, true)
+            0.0
         };
         let obs = TickObs {
             dist_cm,
             speed_sq,
-            accel_sq,
+            accel_sq: 0.0,
             net_dirty,
-            is_walking_or_idle,
-            is_player_team: team >= WILD_TEAM_MAX,
+            is_walking_or_idle: true,
+            is_player_team,
         };
         let stride = compute_stride(&obs);
         self.accum.step(tf, delta, stride, frame)
@@ -496,5 +683,36 @@ mod tests {
         assert_eq!(component_owner(false, 0, 0x6000_0000, true), Some(0x6000_0000));
         assert_eq!(component_owner(false, 0, 0x6000_0000, false), None);
         assert_eq!(component_owner(false, 0, 0, true), None);
+    }
+
+    #[test]
+    fn stationary_move_recheck_wakes_immediately_on_force_impulse_launch_or_accel() {
+        let z = [0.0f32; 3];
+        // Walking(1), Swimming(3) with <5 cm/s buoyancy jitter, Flying(4) hovering are stationary.
+        assert!(is_char_move_provably_stationary(z, z, z, z, z, 1, false));
+        assert!(is_char_move_provably_stationary([0.3, -0.2, 0.0], z, z, z, z, 3, false));
+        assert!(is_char_move_provably_stationary(z, z, z, z, z, 4, false));
+        // Falling(2), moving >=5 cm/s, accelerating, forces/impulses/launches, or net_dirty wake immediately.
+        assert!(!is_char_move_provably_stationary(z, z, z, z, z, 2, false)); // falling
+        assert!(!is_char_move_provably_stationary([6.0, 0.0, 0.0], z, z, z, z, 1, false));
+        assert!(!is_char_move_provably_stationary(z, [1.0, 0.0, 0.0], z, z, z, 1, false));
+        assert!(!is_char_move_provably_stationary(z, z, [0.0, 0.0, 10.0], z, z, 1, false));
+        assert!(!is_char_move_provably_stationary(z, z, z, [50.0, 0.0, 0.0], z, 1, false));
+        assert!(!is_char_move_provably_stationary(z, z, z, z, [0.0, 0.0, 300.0], 1, false));
+        assert!(!is_char_move_provably_stationary(z, z, z, z, z, 1, true));  // net_dirty
+
+        // Near player (<15 m wild, <30 m tame) stays full 120 Hz; beyond uses stride 8 with recheck_live.
+        assert_eq!(compute_stationary_move_stride(1_499.0, false), 1);
+        assert_eq!(compute_stationary_move_stride(1_500.0, false), 8);
+        assert_eq!(compute_stationary_move_stride(2_999.0, true), 1);
+        assert_eq!(compute_stationary_move_stride(3_000.0, true), 8);
+
+        // recheck_live slot must NEVER be blind-skipped by try_fast_skip!
+        let mut tbl = AccumTable::new();
+        let dt = 1.0 / 120.0;
+        assert_eq!(tbl.step_with_recheck(0x4000, dt, 8, 1, true), TickAction::Skip);
+        assert!(!tbl.try_fast_skip(0x4000, dt, 2), "recheck_live slot must not blind-skip");
+        // Instant wake on frame 2 flushes accumulated dt exactly (2 * dt)!
+        assert_eq!(tbl.step_with_recheck(0x4000, dt, 1, 2, false), TickAction::Run(2.0 * dt));
     }
 }

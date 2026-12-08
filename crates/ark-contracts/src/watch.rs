@@ -60,6 +60,7 @@ pub use os::DirWatch;
 #[cfg(target_os = "linux")]
 mod os {
     use super::{Changed, parse_events};
+    use std::collections::HashMap;
     use std::ffi::{CString, c_void};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
@@ -68,13 +69,23 @@ mod os {
         libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE | libc::IN_DELETE | libc::IN_ATTRIB;
     const POLL_MASK: u32 =
         libc::IN_MODIFY | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_CREATE | libc::IN_DELETE;
+    /// Fallback metadata-diff poll interval when `inotify` is unavailable (`max_user_instances`
+    /// exhausted). `fstat(dir_fd)` already catches creates/renames/deletes immediately; this
+    /// interval only bounds rare in-place overwrites without rename.
+    const FALLBACK_POLL_INTERVAL: Duration = Duration::from_millis(2000);
+
+    type EntrySig = (i64, i64, u64); // (mtime_sec, mtime_nsec, size)
+    type DirSig = (i64, i64, i64); // (mtime_sec, mtime_nsec, st_size)
 
     pub struct DirWatch {
         fd: i32,
         watched_dirs: Vec<PathBuf>,
+        dir_fds: Vec<(i32, DirSig)>,
         failed: bool,
         first: bool,
         last_read: Option<Instant>,
+        fallback_last: Option<Instant>,
+        fallback_snap: HashMap<String, EntrySig>,
     }
 
     impl DirWatch {
@@ -109,9 +120,12 @@ mod os {
             Self {
                 fd,
                 watched_dirs: Vec::new(),
+                dir_fds: Vec::new(),
                 failed: fd < 0,
                 first: true,
                 last_read: None,
+                fallback_last: None,
+                fallback_snap: HashMap::new(),
             }
         }
 
@@ -120,14 +134,18 @@ mod os {
         }
 
         fn watch_dir_mask(&mut self, dir: &Path, mask: u32) {
-            if self.fd < 0 || self.watched_dirs.iter().any(|d| d == dir) {
+            if self.watched_dirs.iter().any(|d| d == dir) {
+                return;
+            }
+            if self.fd < 0 {
+                self.watched_dirs.push(dir.to_path_buf());
+                self.failed = true;
                 return;
             }
             let armed = CString::new(dir.as_os_str().as_encoded_bytes())
                 .is_ok_and(|c| (unsafe { libc::inotify_add_watch(self.fd, c.as_ptr(), mask) }) >= 0);
-            if armed {
-                self.watched_dirs.push(dir.to_path_buf());
-            } else {
+            self.watched_dirs.push(dir.to_path_buf());
+            if !armed {
                 self.failed = true;
             }
         }
@@ -160,11 +178,21 @@ mod os {
         }
 
         /// Non-blocking drain of pending events. Returns `Changed::everything()` on the first
-        /// call or if inotify failed.
+        /// call. When inotify is unavailable (`failed`), polls directory metadata every 500 ms and
+        /// returns only the exact filenames whose `(mtime, size)` changed, appeared, or disappeared.
         pub fn drain(&mut self) -> Changed {
-            if self.fd < 0 || self.failed || std::mem::take(&mut self.first) {
+            if std::mem::take(&mut self.first) {
                 self.discard();
+                if self.fd < 0 || self.failed {
+                    self.ensure_dir_fds();
+                    self.refresh_dir_sigs();
+                    self.fallback_snap = self.snapshot_dirs();
+                    self.fallback_last = Some(Instant::now());
+                }
                 return Changed::everything();
+            }
+            if self.fd < 0 || self.failed {
+                return self.drain_fallback(Instant::now(), FALLBACK_POLL_INTERVAL);
             }
             let mut out = Changed::default();
             let mut buf = [0u8; 4096];
@@ -176,6 +204,127 @@ mod os {
                 parse_events(&buf[..n as usize], &mut out);
             }
             out
+        }
+
+        fn fstat_dir(fd: i32) -> DirSig {
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            if fd >= 0 && unsafe { libc::fstat(fd, &mut st) } == 0 {
+                (st.st_mtime, st.st_mtime_nsec, st.st_size)
+            } else {
+                (0, 0, 0)
+            }
+        }
+
+        fn ensure_dir_fds(&mut self) {
+            while self.dir_fds.len() < self.watched_dirs.len() {
+                let dir = &self.watched_dirs[self.dir_fds.len()];
+                let dfd = CString::new(dir.as_os_str().as_encoded_bytes())
+                    .ok()
+                    .map_or(-1, |c| unsafe {
+                        libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC)
+                    });
+                self.dir_fds.push((dfd, Self::fstat_dir(dfd)));
+            }
+        }
+
+        fn refresh_dir_sigs(&mut self) -> bool {
+            self.ensure_dir_fds();
+            let mut changed = false;
+            for (dfd, sig) in &mut self.dir_fds {
+                if *dfd < 0 {
+                    changed = true;
+                    continue;
+                }
+                let cur = Self::fstat_dir(*dfd);
+                if cur != *sig {
+                    *sig = cur;
+                    changed = true;
+                }
+            }
+            changed
+        }
+
+        /// Stack-buffered `getdents64` + `fstatat` directory snapshot avoiding glibc `opendir`/
+        /// `closedir` 32 KB `malloc`/`free` churn (which triggered jemalloc `madvise` IPI TLB
+        /// shootdowns across all cores under polling fallback).
+        fn snapshot_dirs(&mut self) -> HashMap<String, EntrySig> {
+            self.ensure_dir_fds();
+            let mut map = HashMap::new();
+            let mut buf = [0u8; 4096];
+            for &(dfd, _) in &self.dir_fds {
+                if dfd < 0 {
+                    continue;
+                }
+                unsafe { libc::lseek(dfd, 0, libc::SEEK_SET) };
+                loop {
+                    let n = unsafe { libc::syscall(libc::SYS_getdents64, dfd, buf.as_mut_ptr(), buf.len()) };
+                    if n <= 0 {
+                        break;
+                    }
+                    let mut pos = 0usize;
+                    let limit = n as usize;
+                    while pos + 19 <= limit {
+                        let reclen = u16::from_ne_bytes([buf[pos + 16], buf[pos + 17]]) as usize;
+                        if reclen < 19 || pos + reclen > limit {
+                            break;
+                        }
+                        let raw_name = &buf[pos + 19..pos + reclen];
+                        let nul = raw_name.iter().position(|&b| b == 0).unwrap_or(raw_name.len());
+                        let name_bytes = &raw_name[..nul];
+                        if !name_bytes.is_empty() && name_bytes != b"." && name_bytes != b".." {
+                            if let Ok(name) = std::str::from_utf8(name_bytes) {
+                                let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                                // `raw_name` is NUL-terminated by the kernel `linux_dirent64` ABI.
+                                if unsafe {
+                                    libc::fstatat(dfd, raw_name.as_ptr() as *const libc::c_char, &mut st, 0)
+                                } == 0
+                                {
+                                    map.insert(
+                                        name.to_string(),
+                                        (st.st_mtime, st.st_mtime_nsec, st.st_size.max(0) as u64),
+                                    );
+                                }
+                            }
+                        }
+                        pos += reclen;
+                    }
+                }
+            }
+            map
+        }
+
+        pub(super) fn drain_fallback(&mut self, now: Instant, min_interval: Duration) -> Changed {
+            if self.watched_dirs.is_empty() {
+                return Changed::default();
+            }
+            let dir_changed = self.refresh_dir_sigs();
+            if !dir_changed && self.fallback_last.is_some_and(|t| now.duration_since(t) < min_interval) {
+                return Changed::default();
+            }
+            self.fallback_last = Some(now);
+            let cur = self.snapshot_dirs();
+            let mut out = Changed::default();
+            for (name, sig) in &cur {
+                if self.fallback_snap.get(name) != Some(sig) {
+                    out.add(name);
+                }
+            }
+            for name in self.fallback_snap.keys() {
+                if !cur.contains_key(name) {
+                    out.add(name);
+                }
+            }
+            self.fallback_snap = cur;
+            out
+        }
+
+        #[cfg(test)]
+        pub(super) fn force_fallback_for_test(&mut self) {
+            if self.fd >= 0 {
+                unsafe { libc::close(self.fd) };
+                self.fd = -1;
+            }
+            self.failed = true;
         }
 
         /// Throttled boolean event drain (at most once per `min_interval`), avoiding syscalls on
@@ -228,6 +377,11 @@ mod os {
         fn drop(&mut self) {
             if self.fd >= 0 {
                 unsafe { libc::close(self.fd) };
+            }
+            for &(dfd, _) in &self.dir_fds {
+                if dfd >= 0 {
+                    unsafe { libc::close(dfd) };
+                }
             }
         }
     }
@@ -299,11 +453,48 @@ mod tests {
         let tmp = dir.join("live-mods.txt.tmp");
         std::fs::write(&tmp, "1").unwrap();
         std::fs::rename(&tmp, dir.join("live-mods.txt")).unwrap();
-        let c = w.drain();
+        let c = if w.needs_polling() {
+            w.drain_fallback(std::time::Instant::now(), std::time::Duration::ZERO)
+        } else {
+            w.drain()
+        };
         assert!(c.has("probe.req") && c.has("live-mods.txt") && !c.all);
         std::fs::remove_file(dir.join("probe.req")).unwrap();
-        assert!(w.drain().has("probe.req"));
+        let c_del = if w.needs_polling() {
+            w.drain_fallback(std::time::Instant::now(), std::time::Duration::ZERO)
+        } else {
+            w.drain()
+        };
+        assert!(c_del.has("probe.req"));
         assert!(!w.drain().any());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fallback_diff_reports_only_changed_names_and_stays_quiet() {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("ark-contracts-watch-fb-{}-{ns}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("seed.kv"), "a=1").unwrap();
+        let mut w = DirWatch::new(&dir);
+        w.force_fallback_for_test();
+        assert!(w.drain().all);
+        // Within poll interval, drain returns empty with zero rescans.
+        assert!(!w.drain().any());
+        // Create + modify after interval -> only changed names reported, not `all`.
+        std::fs::write(dir.join("handover-save.req"), "id1").unwrap();
+        let c = w.drain_fallback(std::time::Instant::now(), std::time::Duration::ZERO);
+        assert!(c.has("handover-save.req") && !c.has("seed.kv") && !c.all);
+        // Quiet after snapshot update.
+        assert!(!w.drain_fallback(std::time::Instant::now(), std::time::Duration::ZERO).any());
+        // Delete reported.
+        std::fs::remove_file(dir.join("handover-save.req")).unwrap();
+        let c2 = w.drain_fallback(std::time::Instant::now(), std::time::Duration::ZERO);
+        assert!(c2.has("handover-save.req") && !c2.all);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -97,6 +97,8 @@ pub const ACTOR_TEAM: usize = 0x210;
 pub const ACTOR_ROOT_COMPONENT: usize = 0x248;
 /// Verified Linux `AActor::OwnedComponents` `TArray<UActorComponent*>` (from `AActor::GetComponentsByClass` 0x251ef20: Data +0x430, Num +0x438).
 pub const ACTOR_OWNED_COMPONENTS: usize = 0x430;
+/// Verified Linux `ACharacter::CharacterMovement` (`TSubobjectPtr<UCharacterMovementComponent>`, from `ACharacter::DoJump` 0x2563fb0: `[rbx+0x500]`).
+pub const CHAR_MOVEMENT_COMP: usize = 0x500;
 
 pub const SCENE_COMP_QUAT: usize = 0xd0;
 pub const SCENE_COMP_LOC: usize = 0xe0;
@@ -106,10 +108,14 @@ pub const SCENE_COMP_CUSTOM_LOC_BYTE: usize = 0x100;
 pub const COMP_HAS_CACHED_OWNER: usize = 0xb0;
 pub const COMP_CACHED_OWNER: usize = 0xb8;
 
-/// `UCharacterMovementComponent` offsets (`CalcVelocity` 0x25767c0, `IsFalling` 0x2576710).
+/// `UCharacterMovementComponent` offsets (`CalcVelocity` 0x25767c0, `IsFalling` 0x2576710,
+/// `ApplyAccumulatedForces` 0x2594f10, `HandlePendingLaunch` 0x256c2e0).
 pub const MOVE_VELOCITY: usize = 0xdc;
 pub const MOVE_MODE: usize = 0x178;
+pub const MOVE_PENDING_FORCE: usize = 0x2bc;
+pub const MOVE_PENDING_IMPULSE: usize = 0x2c8;
 pub const MOVE_ACCEL: usize = 0x2d4;
+pub const MOVE_PENDING_LAUNCH: usize = 0x438;
 
 /// `USkeletalMeshComponent` Linux bitfields and tick flags.
 pub const MESH_TICK_FLAGS_39: usize = 0x39;
@@ -384,6 +390,77 @@ pub const ISM_SERIALIZE: usize = 0x2699490;
 pub const ISM_SERIALIZE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50];
 pub const TELEMETRY_STARTUP: usize = 0x3e09a80;
 pub const TELEMETRY_STARTUP_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+
+// Verified Linux Wave 10+ CPU optimization hook sites (v361.7, objdump-verified).
+/// `physx::Ext::DefaultCpuDispatcher::submitTask(PxBaseTask&)` — inline 0-thread path when `mRunProfiled` (+0x3d) == 0.
+pub const PX_DISPATCHER_SUBMIT_TASK: usize = 0x3b36af0;
+pub const PX_DISPATCHER_SUBMIT_TASK_PROLOGUE: &[u8] = &[0x55, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50];
+pub const PX_DISPATCHER_RUN_PROFILED: usize = 0x3d;
+pub const PX_TASK_VSLOT_RUN: usize = 0x10;
+pub const PX_TASK_VSLOT_RELEASE: usize = 0x38;
+
+/// `FFrameEndSync::Sync(bool)` — headless server render-thread frame fence (`FEngineLoop::Tick`).
+pub const FRAME_END_SYNC: usize = 0x294d5f0;
+pub const FRAME_END_SYNC_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+
+/// `FLatentActionManager::ProcessLatentActions(UObject*, float)` — exact O(1) hash probe skipping `FWeakObjectPtr::operator=`.
+pub const PROCESS_LATENT_ACTIONS: usize = 0x26eaf40;
+pub const PROCESS_LATENT_ACTIONS_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+pub const LATENT_ACTIONS_INLINE_HASH: usize = 0x38;
+pub const LATENT_ACTIONS_SEC_HASH: usize = 0x40;
+pub const LATENT_ACTIONS_HASH_SIZE: usize = 0x48;
+pub const LATENT_DEAD_OBJECTS_NUM: usize = 0xa8;
+pub const LATENT_PAIR_STRIDE: usize = 0x60;
+pub const LATENT_PAIR_NEXT_ID: usize = 0x58;
+
+/// `AMatineeActorManager::Tick` (0x26b3be0) and `AMatineeActor::MatineeActorManager` (+0x4e8, verified from `AMatineeActor::Tick` 0x269f810).
+pub const MATINEE_MANAGER_TICK: usize = 0x26b3be0;
+pub const MATINEE_MANAGER_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+pub const MATINEE_MANAGER_LIST_DATA: usize = 0x470;
+pub const MATINEE_MANAGER_LIST_NUM: usize = 0x478;
+pub const MATINEE_ACTOR_MANAGER_PTR: usize = 0x4e8;
+
+// Verified Linux Wave 12 hook sites (v361.7, objdump-verified).
+/// `FPhysScene::TickPhysScene(uint32 SceneType, FGraphEventRef& InOutCompletionEvent)` (0x2c79ab0).
+pub const PHYS_TICK_SCENE: usize = 0x2c79ab0;
+pub const PHYS_TICK_SCENE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+/// `FPhysScene::EndFrame()` (0x2c76b90), called from `UWorld::FinishPhysicsSim` (0x2c76b80).
+pub const PHYS_END_FRAME: usize = 0x2c76b90;
+pub const PHYS_END_FRAME_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb];
+pub const PHYS_SCENE_RUNNING_SYNC: usize = 0x2c;
+pub const PHYS_SCENE_FRAME_TIME: usize = 0x58;
+pub const PHYS_SCENE_MAX_DELTA: usize = 0x5c;
+pub const PHYS_SCENE_COMPLETION_END: usize = 0xa0;
+
+/// `FEventPThread::Wait(uint32 WaitTimeMs, bool bIgnoreThreadIdleStats)` (0x1b10d40).
+pub const FEVENT_WAIT: usize = 0x1b10d40;
+pub const FEVENT_WAIT_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+
+// Verified Linux Wave 14 hook sites (v361.7, objdump-verified).
+/// `URCONServer::Tick(AShooterGameMode*)` (0xd2f450): `[this+0x48]` = `ActiveConnections.Num`.
+pub const RCON_SERVER_TICK: usize = 0xd2f450;
+pub const RCON_SERVER_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+pub const RCON_ACTIVE_CONNS_NUM: usize = 0x48;
+
+/// `APrimalCharacter::TagFriendlyStructures()` (0xa39f10), called once/tick from `AShooterGameMode::Tick`.
+pub const TAG_FRIENDLY_STRUCTURES: usize = 0xa39f10;
+pub const TAG_FRIENDLY_STRUCTURES_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+
+/// `AActor::ThrottledTick()` (0x2d1d520), called once/tick from `AShooterGameState::Tick`.
+pub const ACTOR_THROTTLED_TICK: usize = 0x2d1d520;
+pub const ACTOR_THROTTLED_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53];
+
+/// `AActor::PerformanceThrottledTick()` (0x2d1cc00), called `max(1, 10.0/dt)` times/tick from
+/// `AShooterGameState::Tick` (16x over-ticked at 120 Hz vs stock 30 Hz).
+pub const ACTOR_PERF_THROTTLED_TICK: usize = 0x2d1cc00;
+pub const ACTOR_PERF_THROTTLED_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53];
+/// `FName` global slot read by `AActor::PerformanceThrottledTick` (0x2d1cc14) for `FindFunctionChecked`.
+pub const NAME_PERF_THROTTLED_TICK_SLOT: usize = 0x59a71c0;
+/// `UObject::FindFunctionChecked(FName)` (0x1d34e10).
+pub const UOBJECT_FIND_FUNCTION_CHECKED: usize = 0x1d34e10;
+/// `UFunction::FunctionFlags` offset (+0x90, verified from `UObject::ProcessEvent` 0x1d34e53 `test [r12+91h], 4` = `FUNC_Native 0x400`).
+pub const UFUNCTION_FLAGS: usize = 0x90;
+pub const FUNC_NATIVE: u32 = 0x0000_0400;
 
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
