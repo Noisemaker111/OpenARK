@@ -1,5 +1,6 @@
 //! Cross-platform Windows-to-Linux function lookup and disassembly query.
 use crate::filter::DisasmFilter;
+use crate::linux_bin_index::ReflectAnnotator;
 use crate::linux_index::{ensure_elf, ensure_map, load_or_build_linux, LinuxMap};
 use crate::matcher::{disasm_linux_func_filtered, format_const, match_win_to_linux};
 use crate::outln;
@@ -12,6 +13,7 @@ pub fn cmd_linux(
     map_override: Option<&Path>,
     elf_override: Option<&Path>,
     disasm_filter: Option<&DisasmFilter>,
+    annotator: Option<&ReflectAnnotator>,
     refresh: bool,
 ) {
     let map_path = ensure_map(map_override, refresh).unwrap_or_else(|e| {
@@ -81,7 +83,10 @@ pub fn cmd_linux(
                 }
                 if let Some(df) = disasm_filter {
                     match disasm_linux_func_filtered(&elf_path, &lidx, &lmap, lf.addr, df) {
-                        Ok(d) => outln!("\n{d}"),
+                        Ok(d) => {
+                            let d = annotator.map_or(d.clone(), |ann| ann.annotate_disasm(&d, None));
+                            outln!("\n{d}");
+                        }
                         Err(e) => eprintln!("disasm error: {e}"),
                     }
                 }
@@ -180,9 +185,13 @@ pub fn cmd_linux(
 
         if let Some(df) = disasm_filter {
             if let Some(best) = cands.first() {
+                let class_hint = wf.pretty.split("::").next().filter(|_| wf.pretty.contains("::"));
                 outln!("\n--- Linux disasm of top match {:#x} ---", best.addr);
                 match disasm_linux_func_filtered(&elf_path, &lidx, &lmap, best.addr, df) {
-                    Ok(d) => outln!("{d}"),
+                    Ok(d) => {
+                        let d = annotator.map_or(d.clone(), |ann| ann.annotate_disasm(&d, class_hint));
+                        outln!("{d}");
+                    }
                     Err(e) => eprintln!("disasm error: {e}"),
                 }
             }

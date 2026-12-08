@@ -3,6 +3,7 @@
 pub mod bindings;
 pub mod codec;
 pub mod filter;
+pub mod linux_bin_index;
 pub mod linux_index;
 pub mod matcher;
 pub mod out;
