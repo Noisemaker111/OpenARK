@@ -11,6 +11,7 @@ mod cpu_wave14;
 mod crashlog;
 mod find_func;
 mod fname;
+mod gt_cell;
 mod handover;
 use arkhook as hook;
 mod hotswap;
@@ -78,6 +79,7 @@ pub(crate) const BIT_ADAPTIVE_LEVEL_BP: u64 = 1 << 33;
 pub(crate) const BIT_THROTTLE_RCON: u64 = 1 << 34;
 pub(crate) const BIT_THROTTLE_WORLD_LOOPS: u64 = 1 << 35;
 pub(crate) const BIT_RAM_OPT: u64 = 1 << 36;
+pub(crate) const BIT_GT_FAST_PATH: u64 = 1 << 37;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -101,11 +103,6 @@ pub(crate) fn refresh_gt_frame_mask() -> u64 {
 #[inline(always)]
 pub(crate) fn active_gt_fast(bit: u64) -> bool {
     (GT_FRAME_MASK.load(Ordering::Relaxed) & bit) != 0
-}
-
-#[inline]
-pub(crate) fn host_mask() -> u64 {
-    unsafe { (*hotswap::host().mask).load(Ordering::Relaxed) }
 }
 
 #[inline]
@@ -565,6 +562,7 @@ fn fixes() -> Vec<Fix> {
 
 pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
     hotswap::set_current_host(host_ptr);
+    refresh_gt_frame_mask();
     let mut hooks_ok = 0u32;
     for f in fixes() {
         match unsafe { attach_hook(f.addr, &f.prologue, f.replacement, f.original) } {

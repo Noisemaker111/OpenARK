@@ -1,9 +1,9 @@
 //! Exact-time adaptive `AMatineeActorManager::Tick` (0x26b3be0) preserving 1.000x world & day clocks.
-use crate::{BIT_ADAPTIVE_MATINEE, active};
+use crate::gt_cell::GtLazyCell;
+use crate::{BIT_ADAPTIVE_MATINEE, active_gt_fast};
 use ark_server_abi::offsets::{COMBAT_RADIUS_CM, MATINEE_MANAGER_LIST_DATA, MATINEE_MANAGER_LIST_NUM};
 use ark_server_abi::ue::FVector;
 use ark_server_abi::world::actor_root_location;
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(crate) static MATINEE_MANAGER_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
@@ -44,10 +44,7 @@ impl MatineeAccum {
     }
 }
 
-thread_local! {
-    static MATINEE_MGR_ACCUM: RefCell<(MatineeAccum, Vec<FVector>)> =
-        RefCell::new((MatineeAccum::default(), Vec::with_capacity(32)));
-}
+static MATINEE_MGR_ACCUM: GtLazyCell<(MatineeAccum, Vec<FVector>)> = GtLazyCell::new();
 
 #[inline]
 unsafe fn any_managed_matinee_near_viewer(mgr: usize, viewers: &[FVector]) -> bool {
@@ -88,17 +85,15 @@ pub(crate) extern "C" fn matinee_manager_tick(mgr: usize, delta: f32) {
         original(mgr, delta);
         return;
     }
-    let enabled = active(BIT_ADAPTIVE_MATINEE);
-    let eff = MATINEE_MGR_ACCUM.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let near = if enabled {
-            crate::stasis::fill_active_viewer_positions(&mut st.1);
-            unsafe { any_managed_matinee_near_viewer(mgr, &st.1) }
-        } else {
-            false
-        };
-        st.0.step(delta, enabled, near)
-    });
+    let enabled = active_gt_fast(BIT_ADAPTIVE_MATINEE);
+    let st = unsafe { MATINEE_MGR_ACCUM.get_or_init(|| (MatineeAccum::default(), Vec::with_capacity(32))) };
+    let near = if enabled {
+        crate::stasis::fill_active_viewer_positions(&mut st.1);
+        unsafe { any_managed_matinee_near_viewer(mgr, &st.1) }
+    } else {
+        false
+    };
+    let eff = st.0.step(delta, enabled, near);
     match eff {
         Some(dt) => original(mgr, dt),
         None => unsafe {

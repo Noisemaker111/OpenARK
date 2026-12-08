@@ -1,11 +1,12 @@
 //! Wave 12 CPU optimizations: decoupled 30 Hz rigid-body `FPhysScene::TickPhysScene` and
 //! 25 ms idle poll cadence for background `OnlineAsyncTaskManager` / `FMessageBus` threads.
+use crate::gt_cell::GtConstCell;
 use crate::tick_exec::release_graph_event;
 use crate::{BIT_IDLE_EVENT_POLL, BIT_PHYSX_30HZ, active, active_gt_fast};
 use ark_server_abi::offsets::{
     PHYS_SCENE_COMPLETION_END, PHYS_SCENE_FRAME_TIME, PHYS_SCENE_MAX_DELTA, PHYS_SCENE_RUNNING_SYNC,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(crate) static PHYS_TICK_SCENE_ORIG: AtomicUsize = AtomicUsize::new(0);
@@ -62,8 +63,13 @@ impl PhysSyncAccum {
     }
 }
 
+static PHYS_SYNC_ACCUM: GtConstCell<PhysSyncAccum> = GtConstCell::new(PhysSyncAccum {
+    accum_dt: 0.0,
+    skipped: 0,
+    skipped_this_frame: false,
+});
+
 thread_local! {
-    static PHYS_SYNC_ACCUM: RefCell<PhysSyncAccum> = RefCell::new(PhysSyncAccum::default());
     // 0 = unknown, 1 = normal thread, 2 = background polling thread (OnlineA-skSteam / FMessag-.Router)
     static THREAD_POLL_KIND: Cell<u8> = const { Cell::new(0) };
 }
@@ -84,7 +90,7 @@ pub(crate) extern "C" fn phys_tick_scene(phys_scene: usize, scene_type: u32, com
         let enabled = active_gt_fast(BIT_PHYSX_30HZ);
         let dt = *((phys_scene + PHYS_SCENE_FRAME_TIME) as *const f32);
         let max_dt = *((phys_scene + PHYS_SCENE_MAX_DELTA) as *const f32);
-        let eff = PHYS_SYNC_ACCUM.with(|c| c.borrow_mut().step(dt, max_dt, enabled));
+        let eff = PHYS_SYNC_ACCUM.get_mut().step(dt, max_dt, enabled);
         match eff {
             Some(eff_dt) => {
                 *((phys_scene + PHYS_SCENE_FRAME_TIME) as *mut f32) = eff_dt;
@@ -108,12 +114,12 @@ pub(crate) extern "C" fn phys_tick_scene(phys_scene: usize, scene_type: u32, com
 pub(crate) extern "C" fn phys_end_frame(phys_scene: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(PHYS_END_FRAME_ORIG.load(Ordering::Relaxed)) };
     if phys_scene >= 0x10000 {
-        let skipped = PHYS_SYNC_ACCUM.with(|c| {
-            let mut st = c.borrow_mut();
+        let skipped = unsafe {
+            let st = PHYS_SYNC_ACCUM.get_mut();
             let s = st.skipped_this_frame;
             st.skipped_this_frame = false;
             s
-        });
+        };
         if skipped && unsafe { *((phys_scene + PHYS_SCENE_RUNNING_SYNC) as *const u8) } == 0 {
             unsafe {
                 let ev_ptr = (phys_scene + PHYS_SCENE_COMPLETION_END) as *mut usize;

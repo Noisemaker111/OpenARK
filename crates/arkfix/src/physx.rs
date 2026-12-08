@@ -1,5 +1,5 @@
 //! PhysX scene tuning: skips empty PST_Async ticks and sets dynamic AABB rebuildHint=100.
-use crate::{BIT_SKIP_EMPTY_ASYNC_PHYSX, active, tick_exec::release_graph_event};
+use crate::{BIT_SKIP_EMPTY_ASYNC_PHYSX, active_gt_fast, tick_exec::release_graph_event};
 use ark_server_abi::offsets::{
     GPHYSX_SCENE_MAP_DATA, GPHYSX_SCENE_MAP_HASH_SIZE, GPHYSX_SCENE_MAP_INLINE_HASH, GPHYSX_SCENE_MAP_SEC_HASH,
 };
@@ -44,7 +44,7 @@ unsafe fn lookup_px_scene(scene_idx: u32) -> usize {
 /// `PhysicsSceneCompletion[1]` (+0x78) so `EndAsyncPhysics` returns immediately.
 pub(crate) extern "C" fn phys_scene_start_async(phys_scene: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(PHYS_START_ASYNC_ORIG.load(Ordering::Relaxed)) };
-    if active(BIT_SKIP_EMPTY_ASYNC_PHYSX) && phys_scene != 0 {
+    if active_gt_fast(BIT_SKIP_EMPTY_ASYNC_PHYSX) && phys_scene != 0 {
         unsafe {
             // bSceneRunning[1] (+0x2d) must be 0 so we never skip while a prior step is in flight.
             if *((phys_scene + 0x2d) as *const u8) == 0 {
