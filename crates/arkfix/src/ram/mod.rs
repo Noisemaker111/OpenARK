@@ -1563,11 +1563,13 @@ fn run_audit(dir: &PathBuf, args: &str) {
     let (w7_psc_del, w7_aud_del, w7_mc_freed, w7_snap_freed, w7_cdo_freed) = trim::wave7b_trim_stats();
     let _ = writeln!(
         txt,
-        "wave8_ism_physx: isms={} (pure={} mixed={}) deferred={} solid={} detached_mat={} bvh_nodes={} grid_cells={} queries(ray={}/{} ov={}/{} sw={}/{}) prefilter_skips={} | px_scene(static={} dynamic={})",
+        "wave8_ism_physx: isms={} (pure={} mixed={} empty={}) deferred={} empty_skipped={} solid={} detached_mat={} bvh_nodes={} grid_cells={} queries(ray={}/{} ov={}/{} sw={}/{}) prefilter_skips={} | px_scene(static={} dynamic={})",
         ip.isms_registered,
         ip.isms_pure,
         ip.isms_mixed,
+        ip.isms_empty,
         ip.deferred_bodies,
+        ip.empty_bodies_skipped,
         ip.solid_bodies,
         ip.detached_materialized,
         ip.bvh_nodes,
@@ -1834,6 +1836,15 @@ unsafe fn run_wave7b_probe() -> String {
     // ISM body collision breakdown
     let mut ism_body_coll = [0u64; 4];
     let mut ism_body_harv_coll = [0u64; 4];
+    let mut qo_isms = 0u64;
+    let mut qo_mob2 = 0u64;
+    let mut qo_tick_reg = 0u64;
+    let mut qo_cur_att_gt0 = 0u64;
+    let mut qo_has_actor = 0u64;
+    let mut qo_null_actor = 0u64;
+    let mut qo_agg_isms = 0u64;
+    let mut qo_falling = 0u64;
+    let mut qo_comp_coll = [0u64; 4];
 
     // Non-ISM PrimitiveComponent ResponseArray
     let mut non_ism_resp_comps = 0u64;
@@ -2014,6 +2025,13 @@ unsafe fn run_wave7b_probe() -> String {
                             let has_harv = unsafe { *((obj + 0x740) as *const usize) } >= 0x10000
                                 || foliage::stats().lazy_isms > 0 && unsafe { *((obj + ISM_PER_INSTANCE_DATA + 8) as *const i32) } > 0 && unsafe { *((obj + ISM_INSTANCE_ATTACHED + 8) as *const i32) } == 0;
                             if bd_data >= 0x10000 && bd_num > 0 && bd_num <= 2_000_000 {
+                                let mob = unsafe { *((obj + 0x102) as *const u8) };
+                                let tick_reg = (unsafe { *((obj + 0x39) as *const u8) } & 0x80) != 0;
+                                let cur_att = unsafe { *((obj + 0x7e8) as *const i32) };
+                                let agg_num = unsafe { *((obj + 0x7b0) as *const i32) };
+                                let falling = (unsafe { *((obj + 0x760) as *const u8) } & 0x02) != 0;
+                                let comp_ce = unsafe { *((obj + ark_server_abi::offsets::PRIM_COMP_BODY_INSTANCE + BODY_INST_COLLISION_ENABLED) as *const u8) }.min(3) as usize;
+                                let mut had_qo = false;
                                 for k in 0..(bd_num as usize) {
                                     let bi = unsafe { *((bd_data + k * 8) as *const usize) };
                                     if bi >= 0x10000 {
@@ -2022,7 +2040,21 @@ unsafe fn run_wave7b_probe() -> String {
                                         if has_harv {
                                             ism_body_harv_coll[ce] += 1;
                                         }
+                                        if ce == 1 {
+                                            had_qo = true;
+                                            if mob == 2 { qo_mob2 += 1; }
+                                            if tick_reg { qo_tick_reg += 1; }
+                                            if cur_att > 0 { qo_cur_att_gt0 += 1; }
+                                            if falling { qo_falling += 1; }
+                                            qo_comp_coll[comp_ce] += 1;
+                                            let ra = unsafe { *((bi + ark_server_abi::offsets::FBODY_INSTANCE_RIGID_ACTOR_SYNC) as *const usize) };
+                                            if ra >= 0x10000 { qo_has_actor += 1; } else { qo_null_actor += 1; }
+                                        }
                                     }
+                                }
+                                if had_qo {
+                                    qo_isms += 1;
+                                    if agg_num > 0 { qo_agg_isms += 1; }
                                 }
                             }
                         } else if class_is(cls, "PrimitiveComponent", &mut is_prim_cache) {
@@ -2173,6 +2205,22 @@ unsafe fn run_wave7b_probe() -> String {
         ism_body_harv_coll[1],
         ism_body_harv_coll[2],
         ism_body_harv_coll[3],
+    );
+    let _ = writeln!(
+        out,
+        "Remaining QueryOnly ISM bodies: isms={} mob2={} tick_reg={} cur_att>0={} agg_isms={} falling={} has_actor={} null_actor={} comp_ce=[{},{},{},{}]",
+        qo_isms,
+        qo_mob2,
+        qo_tick_reg,
+        qo_cur_att_gt0,
+        qo_agg_isms,
+        qo_falling,
+        qo_has_actor,
+        qo_null_actor,
+        qo_comp_coll[0],
+        qo_comp_coll[1],
+        qo_comp_coll[2],
+        qo_comp_coll[3],
     );
     let _ = writeln!(
         out,

@@ -1354,7 +1354,9 @@ struct SharedIsmPhysxState {
     stat_isms_registered: AtomicU64,
     stat_isms_pure: AtomicU64,
     stat_isms_mixed: AtomicU64,
+    stat_isms_empty: AtomicU64,
     stat_deferred_bodies: AtomicU64,
+    stat_empty_bodies_skipped: AtomicU64,
     stat_solid_bodies: AtomicU64,
     stat_detached_materialized: AtomicU64,
     stat_raycast_queries: AtomicU64,
@@ -1375,7 +1377,9 @@ pub struct IsmPhysxStats {
     pub isms_registered: u64,
     pub isms_pure: u64,
     pub isms_mixed: u64,
+    pub isms_empty: u64,
     pub deferred_bodies: u64,
+    pub empty_bodies_skipped: u64,
     pub solid_bodies: u64,
     pub detached_materialized: u64,
     pub raycast_queries: u64,
@@ -1419,7 +1423,9 @@ fn shared_state() -> &'static SharedIsmPhysxState {
         stat_isms_registered: AtomicU64::new(0),
         stat_isms_pure: AtomicU64::new(0),
         stat_isms_mixed: AtomicU64::new(0),
+        stat_isms_empty: AtomicU64::new(0),
         stat_deferred_bodies: AtomicU64::new(0),
+        stat_empty_bodies_skipped: AtomicU64::new(0),
         stat_solid_bodies: AtomicU64::new(0),
         stat_detached_materialized: AtomicU64::new(0),
         stat_raycast_queries: AtomicU64::new(0),
@@ -1466,7 +1472,9 @@ pub fn stats() -> IsmPhysxStats {
         isms_registered: st.stat_isms_registered.load(Ordering::Relaxed),
         isms_pure: st.stat_isms_pure.load(Ordering::Relaxed),
         isms_mixed: st.stat_isms_mixed.load(Ordering::Relaxed),
+        isms_empty: st.stat_isms_empty.load(Ordering::Relaxed),
         deferred_bodies: st.stat_deferred_bodies.load(Ordering::Relaxed),
+        empty_bodies_skipped: st.stat_empty_bodies_skipped.load(Ordering::Relaxed),
         solid_bodies: st.stat_solid_bodies.load(Ordering::Relaxed),
         detached_materialized: st.stat_detached_materialized.load(Ordering::Relaxed),
         raycast_queries: st.stat_raycast_queries.load(Ordering::Relaxed),
@@ -1783,18 +1791,26 @@ unsafe fn px_postfilter(filter_call: usize, query_data: &PxFilterData, hit_ptr: 
     f(filter_call, query_data, hit_ptr)
 }
 
+enum ProtoBuildResult {
+    Ok(usize, usize, Vec<usize>),
+    /// `InitBody` created no `PxRigidActor` / 0 collision shapes for this `BodySetup` + scale.
+    NoShapes,
+    /// Allocation failure or >64 shapes (fall back to native).
+    Unsupported,
+}
+
 /// Builds a detached `FBodyInstance` + `NpRigidStatic` + `NpShape`s (NOT inserted into `PxScene`)
 /// at the given `UeTransform` and `QueryOnly` collision enabled.
-unsafe fn build_detached_proto_body(
+unsafe fn build_detached_proto_body_detailed(
     ism: usize,
     body_setup: usize,
     phys_scene: usize,
     tf: &UeTransform,
     instance_idx: i32,
-) -> Option<(usize, usize, Vec<usize>)> {
+) -> ProtoBuildResult {
     let body = unsafe { cpp_new(FBODY_INSTANCE_SIZE) };
     if body < 0x10000 {
-        return None;
+        return ProtoBuildResult::Unsupported;
     }
     let ctor: extern "C" fn(usize) = unsafe { std::mem::transmute(FBODY_INSTANCE_CTOR) };
     let copy_props: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(FBODY_INSTANCE_COPY_PROPS) };
@@ -1820,24 +1836,41 @@ unsafe fn build_detached_proto_body(
     let actor = unsafe { *((body + FBODY_INSTANCE_RIGID_ACTOR_SYNC) as *const usize) };
     if actor < 0x10000 {
         unsafe { destroy_body_instance(body) };
-        return None;
+        return ProtoBuildResult::NoShapes;
     }
     let get_nb: extern "C" fn(usize) -> u32 = unsafe { std::mem::transmute(PHYSX_RIGID_STATIC_GET_NB_SHAPES) };
     let get_shapes: extern "C" fn(usize, *mut usize, u32, u32) -> u32 =
         unsafe { std::mem::transmute(PHYSX_RIGID_STATIC_GET_SHAPES) };
     let nb = get_nb(actor) as usize;
-    if nb == 0 || nb > 64 {
+    if nb == 0 {
         unsafe { destroy_body_instance(body) };
-        return None;
+        return ProtoBuildResult::NoShapes;
+    }
+    if nb > 64 {
+        unsafe { destroy_body_instance(body) };
+        return ProtoBuildResult::Unsupported;
     }
     let mut shapes = vec![0usize; nb];
     let got = get_shapes(actor, shapes.as_mut_ptr(), nb as u32, 0) as usize;
     shapes.truncate(got);
     if shapes.is_empty() {
         unsafe { destroy_body_instance(body) };
-        return None;
+        return ProtoBuildResult::NoShapes;
     }
-    Some((body, actor, shapes))
+    ProtoBuildResult::Ok(body, actor, shapes)
+}
+
+unsafe fn build_detached_proto_body(
+    ism: usize,
+    body_setup: usize,
+    phys_scene: usize,
+    tf: &UeTransform,
+    instance_idx: i32,
+) -> Option<(usize, usize, Vec<usize>)> {
+    match unsafe { build_detached_proto_body_detailed(ism, body_setup, phys_scene, tf, instance_idx) } {
+        ProtoBuildResult::Ok(b, a, s) => Some((b, a, s)),
+        _ => None,
+    }
 }
 
 unsafe fn extract_proto_shapes(shapes: &[usize], body_setup_flags_79: u8) -> Option<Vec<ProtoShape>> {
@@ -2051,11 +2084,13 @@ unsafe fn unregister_ism(ism: usize) {
         let entry = g.entries[id as usize].take();
         g.free_ids.push(id);
         if let Some(ref e) = entry {
-            grid_remove_entry(&mut g.grid, e.px_scene, id, e.grid_bounds);
-            if let Some(cnt) = g.scene_counts.get_mut(&e.px_scene) {
-                *cnt = cnt.saturating_sub(1);
-                if *cnt == 0 {
-                    g.scene_counts.remove(&e.px_scene);
+            if !e.proto_shapes.is_empty() {
+                grid_remove_entry(&mut g.grid, e.px_scene, id, e.grid_bounds);
+                if let Some(cnt) = g.scene_counts.get_mut(&e.px_scene) {
+                    *cnt = cnt.saturating_sub(1);
+                    if *cnt == 0 {
+                        g.scene_counts.remove(&e.px_scene);
+                    }
                 }
             }
         }
@@ -2130,6 +2165,67 @@ extern "C" fn hook_npscene_add_actor(scene: usize, actor: usize, bvh: usize) {
     let orig: extern "C" fn(usize, usize, usize) =
         unsafe { std::mem::transmute(NPSCENE_ADD_ACTOR_ORIG.load(Ordering::Relaxed)) };
     orig(scene, actor, bvh);
+}
+
+/// Registers an ISM whose `BodySetup` produces zero PhysX actors/shapes across all `num` instances
+/// (e.g., `(bs_flags_79 & 0x20) == 0` with all positive scales, or `InitBody` producing 0 shapes).
+/// Leaves `InstanceBodies` empty (0 B) instead of allocating `num * 344 B` dead `FBodyInstance`
+/// shells with `RigidActorSync == NULL`. Not inserted into the 2D query grid (0 query overhead),
+/// yet registered in `ism_to_id` so `with_empty_bodies_guard` protects all ISM/HISM lifecycle hooks.
+unsafe fn register_zero_shape_ism(
+    ism: usize,
+    px_scene: usize,
+    phys_scene: usize,
+    body_setup: usize,
+    bs_flags_79: u8,
+    num: i32,
+) {
+    unsafe {
+        let old_data = *((ism + ISM_INSTANCE_BODIES) as *const usize);
+        if old_data >= 0x10000 {
+            let _ = ue_realloc(old_data, 0, 0);
+        }
+        *((ism + ISM_INSTANCE_BODIES) as *mut usize) = 0;
+        *((ism + ISM_INSTANCE_BODIES + 8) as *mut i32) = 0;
+        *((ism + ISM_INSTANCE_BODIES + 12) as *mut i32) = 0;
+    }
+    let entry = Arc::new(IsmPhysxEntry {
+        ism,
+        px_scene,
+        phys_scene,
+        body_setup,
+        body_setup_flags_79: bs_flags_79,
+        num_instances: num,
+        all_query_only: false,
+        query_only_bits: Vec::new(),
+        world_min: [0.0; 3],
+        world_max: [0.0; 3],
+        grid_bounds: (0, -1, 0, -1),
+        proto_body: 0,
+        proto_actor: 0,
+        proto_shapes: Vec::new(),
+        neg_proto_body: 0,
+        neg_mesh_ptrs: Vec::new(),
+        mesh_local_min: [0.0; 3],
+        mesh_local_max: [0.0; 3],
+        cluster_pad: 0.0,
+        accel: AccelMode::SmallList(Vec::new()),
+    });
+    let st = shared_state();
+    if let Ok(mut g) = st.inner.write() {
+        let id = if let Some(fid) = g.free_ids.pop() {
+            g.entries[fid as usize] = Some(entry);
+            fid
+        } else {
+            let id = g.entries.len() as u32;
+            g.entries.push(Some(entry));
+            id
+        };
+        g.ism_to_id.insert(ism, id);
+    }
+    st.stat_isms_registered.fetch_add(1, Ordering::Relaxed);
+    st.stat_isms_empty.fetch_add(1, Ordering::Relaxed);
+    st.stat_empty_bodies_skipped.fetch_add(num.max(0) as u64, Ordering::Relaxed);
 }
 
 /// Replaces `UInstancedStaticMeshComponent::CreateAllInstanceBodies` (`0x2698930`):
@@ -2215,6 +2311,14 @@ extern "C" fn hook_ism_create_all_instance_bodies(ism: usize) {
         }
     }
 
+    if query_only_indices.is_empty() && solid_indices.is_empty() {
+        // Every instance failed `is_valid_body_scale` (e.g. BodySetup has no cooked collision for its
+        // scale sign) -> native InitBody exits early with RigidActorSync==NULL for all `num` instances.
+        // Skip allocating `num * 344 B` dead FBodyInstance shells!
+        unsafe { register_zero_shape_ism(ism, px_scene, phys_scene, body_setup, bs_flags_79, num) };
+        return;
+    }
+
     if query_only_indices.is_empty() {
         // 100% solid ISM -> run native CreateAllInstanceBodies untouched!
         orig(ism);
@@ -2225,14 +2329,39 @@ extern "C" fn hook_ism_create_all_instance_bodies(ism: usize) {
 
     // Build ONE detached prototype FBodyInstance + PxShape(s) at Scale3D = (1, 1, 1).
     let pos_tf = UeTransform::identity_with_scale([1.0, 1.0, 1.0]);
-    let Some((proto_body, proto_actor, proto_shape_ptrs)) =
-        (unsafe { build_detached_proto_body(ism, body_setup, phys_scene, &pos_tf, 0) })
-    else {
-        // Mesh has no collision shapes (or >64 shapes) -> fall back to native cleanly.
-        orig(ism);
-        unsafe { free_all_ism_response_arrays(ism) };
-        return;
-    };
+    let (proto_body, proto_actor, proto_shape_ptrs) =
+        match unsafe { build_detached_proto_body_detailed(ism, body_setup, phys_scene, &pos_tf, 0) } {
+            ProtoBuildResult::Ok(b, a, s) => (b, a, s),
+            ProtoBuildResult::NoShapes => {
+                // Confirm mirrored scale also has no shapes if any negative-determinant instance exists.
+                let neg_also_empty = if any_neg_det {
+                    let neg_tf = UeTransform::identity_with_scale([-1.0, 1.0, 1.0]);
+                    match unsafe { build_detached_proto_body_detailed(ism, body_setup, phys_scene, &neg_tf, 0) } {
+                        ProtoBuildResult::NoShapes => true,
+                        ProtoBuildResult::Ok(nb, _, _) => {
+                            unsafe { destroy_body_instance(nb) };
+                            false
+                        }
+                        ProtoBuildResult::Unsupported => false,
+                    }
+                } else {
+                    true
+                };
+                if neg_also_empty {
+                    unsafe { register_zero_shape_ism(ism, px_scene, phys_scene, body_setup, bs_flags_79, num) };
+                    return;
+                }
+                orig(ism);
+                unsafe { free_all_ism_response_arrays(ism) };
+                return;
+            }
+            ProtoBuildResult::Unsupported => {
+                // >64 shapes or alloc failure -> fall back to native cleanly.
+                orig(ism);
+                unsafe { free_all_ism_response_arrays(ism) };
+                return;
+            }
+        };
     let Some(proto_shapes) = (unsafe { extract_proto_shapes(&proto_shape_ptrs, bs_flags_79) }) else {
         unsafe { destroy_body_instance(proto_body) };
         orig(ism);
@@ -3757,7 +3886,11 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
     let st = shared_state();
     let entries: Vec<Arc<IsmPhysxEntry>> = {
         let Ok(g) = st.inner.read() else { return rep };
-        g.entries.iter().filter_map(|o| o.clone()).collect()
+        g.entries
+            .iter()
+            .filter_map(|o| o.clone())
+            .filter(|e| !e.proto_shapes.is_empty())
+            .collect()
     };
     if entries.is_empty() {
         return rep;
@@ -4633,5 +4766,17 @@ mod tests {
         let s2 = shared_state() as *const SharedIsmPhysxState as usize;
         assert_eq!(s1, s2);
         assert_eq!(unsafe { (*(s1 as *const SharedIsmPhysxState)).magic }, STATE_MAGIC);
+    }
+
+    #[test]
+    fn zero_shape_body_setup_scale_gate_matches_init_body() {
+        // Positive scale requires bit 0x20; negative determinant requires bit 0x40 (`0x2c53ffe..0x2c54015`).
+        assert!(!is_valid_body_scale([1.0, 1.0, 1.0], 0x00));
+        assert!(!is_valid_body_scale([1.0, 1.0, 1.0], 0x40));
+        assert!(is_valid_body_scale([1.0, 1.0, 1.0], 0x20));
+        assert!(!is_valid_body_scale([-1.0, 1.0, 1.0], 0x20));
+        assert!(is_valid_body_scale([-1.0, 1.0, 1.0], 0x40));
+        assert!(!is_valid_body_scale([0.0, 0.0, 0.0], 0x60));
+        assert!(!is_valid_body_scale([f32::NAN, 1.0, 1.0], 0x60));
     }
 }
