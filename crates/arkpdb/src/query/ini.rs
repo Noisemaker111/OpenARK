@@ -1,5 +1,6 @@
 //! Config/INI key and property reference query.
 use super::{format_rw, func_class};
+use crate::outln;
 use crate::types::Types;
 use crate::win_index::{WinIndex, RW_WRITE};
 
@@ -53,29 +54,29 @@ pub fn cmd_ini(idx: &WinIndex, types: &Types, query: &str, show_all: bool) {
     });
     runtime_refs.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1 && a.3 == b.3);
 
-    println!("ini/property lookup for {query:?}: {matched_lits} string literals");
+    outln!("ini/property lookup for {query:?}: {matched_lits} string literals");
 
     if !runtime_refs.is_empty() {
-        println!("\n[string xrefs in runtime code]");
+        outln!("\n[string xrefs in runtime code]");
         let lim = if show_all { 200 } else { 35 };
         for (lit, fname, frva, foff, tag) in runtime_refs.iter().take(lim) {
-            println!("  [{tag:7}] {:08x}+{foff:#x}  {fname}  <-  {lit}", frva);
+            outln!("  [{tag:7}] {:08x}+{foff:#x}  {fname}  <-  {lit}", frva);
         }
         if runtime_refs.len() > lim {
-            println!("  ... (+{} more; pass --all)", runtime_refs.len() - lim);
+            outln!("  ... (+{} more; pass --all)", runtime_refs.len() - lim);
         }
     }
 
     if !prop_refs.is_empty() {
         prop_refs.sort();
         prop_refs.dedup();
-        println!("\n[UProperty / reflection registration ({})]", prop_refs.len());
+        outln!("\n[UProperty / reflection registration ({})]", prop_refs.len());
         let lim = if show_all { 60 } else { 10 };
         for (lit, fname, frva) in prop_refs.iter().take(lim) {
-            println!("  {:08x}  {fname}  ({lit})", frva);
+            outln!("  {:08x}  {fname}  ({lit})", frva);
         }
         if prop_refs.len() > lim {
-            println!("  ... (+{} more; pass --all)", prop_refs.len() - lim);
+            outln!("  ... (+{} more; pass --all)", prop_refs.len() - lim);
         }
     }
 
@@ -104,13 +105,13 @@ pub fn cmd_ini(idx: &WinIndex, types: &Types, query: &str, show_all: bool) {
     });
 
     if !fields.is_empty() {
-        println!("\n[matching struct fields ({})]", fields.len());
+        outln!("\n[matching struct fields ({})]", fields.len());
         let lim = if show_all { 25 } else { 8 };
         for (cname, f, bf, sz) in fields.iter().take(lim) {
             let bf_s = bf
                 .map(|(p, l)| format!(" bit {p}..{}", p + l - 1))
                 .unwrap_or_default();
-            println!(
+            outln!(
                 "  {cname}::{}  +{:#06x}  {}  ({sz} bytes){bf_s}",
                 f.name,
                 f.offset,
@@ -151,7 +152,7 @@ pub fn cmd_ini(idx: &WinIndex, types: &Types, query: &str, show_all: bool) {
                     .then(idx.funcs[a.2].pretty.cmp(&idx.funcs[b.2].pretty))
             });
             for (_, flags, fid) in top.iter().take(6) {
-                println!(
+                outln!(
                     "      {} {:08x}  {}",
                     format_rw(*flags),
                     idx.funcs[*fid].rva,
@@ -159,11 +160,11 @@ pub fn cmd_ini(idx: &WinIndex, types: &Types, query: &str, show_all: bool) {
                 );
             }
             if top.len() > 6 {
-                println!("      ... (+{} more; run `field {cname}::{}`)", top.len() - 6, f.name);
+                outln!("      ... (+{} more; run `field {cname}::{}`)", top.len() - 6, f.name);
             }
         }
         if fields.len() > lim {
-            println!("  ... (+{} more fields; pass --all)", fields.len() - lim);
+            outln!("  ... (+{} more fields; pass --all)", fields.len() - lim);
         }
     }
 }

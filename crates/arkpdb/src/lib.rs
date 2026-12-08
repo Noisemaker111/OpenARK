@@ -2,8 +2,10 @@
 //! persistent Win64/Linux binary indexes, and fast reverse-engineering queries.
 pub mod bindings;
 pub mod codec;
+pub mod filter;
 pub mod linux_index;
 pub mod matcher;
+pub mod out;
 pub mod query;
 pub mod scan;
 pub mod sdk;

@@ -1,6 +1,7 @@
 //! Reads ShooterGame.pdb / ShooterGameServer.pdb + exe + Linux ELF to answer binary questions in seconds.
 //! Run with no arguments for the list of commands.
-use arkpdb::{linux_index, query, sdk, types, win_index};
+use arkpdb::filter::{DisasmFilter, LineSpec};
+use arkpdb::{linux_index, out, outln, query, sdk, types, win_index};
 use pdb::{FallibleIterator, PDB};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -15,19 +16,21 @@ const USAGE: &str = "pdbscan <pdb|client|server> <command> [args...]
   sdk search-field <pattern> [--class <Filter>] [--json] [--limit N] [--all] [--rebuild]
                                                 instant cross-class field search across all indexed classes
   find <text>                                   symbols (RVA + mangled + demangled) matching text
-  class <Name>                                  class fields with offsets, sizes, virtuals
+  class <Name> [--match <pat>] [--lines <N|a:b>] class fields with offsets, sizes, virtuals
   enum <Name>                                   enum values
-  vtable [exe] <vtable symbol>                  each slot of a vtable and the method in it
+  vtable [exe] <ClassName|mangled> [--lines <N|a:b>] [--match <pat>]
+                                                each slot of a vtable (supports plain class names & multiple inheritance)
   field [exe] <Class::Field|Class+0xOff> [--all]  who reads/writes a class field, ranked by class
   calls [exe] <fn> [--depth N] [--all]          what function F calls (callees)
   callers [exe] <fn> [--depth N] [--all]        who calls function F (+ vtable slots)
   cg [exe] <fn> [--depth N] [--all]             call graph both ways (callers + callees)
   ini [exe] <key> [--all]                       where a config/ini string or property is read & stored
   summary [exe] <fn> [--class A,B] [--all]      readable summary: fields by name, calls, strings, consts, branches
-  linux [exe] <fn|0xaddr> [--disasm [N]] [--map P] [--elf P] [--refresh]
+  linux [exe] <fn|0xaddr> [--disasm [N]] [--lines <N|a:b>] [--match <pat>] [--context N] [--map P] [--elf P] [--refresh]
                                                 locate Windows fn in stripped Linux server (map + strings/calls/vtables/consts)
   xref [exe] <text>                             every function referencing a string containing text
-  disasm [exe] <symbol|0xRVA> [n]               disassembly of up to n functions with calls/strings/floats named
+  disasm [exe] <symbol|0xRVA> [n] [--lines <N|a:b>] [--match <pat>] [--context N]
+                                                disassembly of up to n functions with calls/strings/floats named
   modules                                       object files grouped by engine module
   gen                                           (build use) generated bindings";
 
@@ -103,6 +106,53 @@ fn build_types<'s>(info: &'s pdb::TypeInformation<'_>, raw_tpi: Option<Vec<u8>>)
     }
 }
 
+fn parse_filter_flag(args: &[String], i: &mut usize, filter: &mut DisasmFilter) -> Result<bool, String> {
+    let a = args[*i].as_str();
+    if let Some(val) = a.strip_prefix("--lines=") {
+        filter.lines = Some(LineSpec::parse(val)?);
+        return Ok(true);
+    }
+    if let Some(val) = a.strip_prefix("--match=") {
+        filter.pattern = Some(val.to_string());
+        return Ok(true);
+    }
+    if let Some(val) = a.strip_prefix("--context=") {
+        filter.context = val
+            .parse::<usize>()
+            .map_err(|_| format!("invalid --context value {val:?}"))?;
+        return Ok(true);
+    }
+    match a {
+        "--lines" | "-n" => {
+            *i += 1;
+            let val = args
+                .get(*i)
+                .ok_or_else(|| "missing value for --lines".to_string())?;
+            filter.lines = Some(LineSpec::parse(val)?);
+            Ok(true)
+        }
+        "--match" | "-m" => {
+            *i += 1;
+            let val = args
+                .get(*i)
+                .ok_or_else(|| "missing value for --match".to_string())?;
+            filter.pattern = Some(val.clone());
+            Ok(true)
+        }
+        "--context" | "-C" => {
+            *i += 1;
+            let val = args
+                .get(*i)
+                .ok_or_else(|| "missing value for --context".to_string())?;
+            filter.context = val
+                .parse::<usize>()
+                .map_err(|_| format!("invalid --context value {val:?}"))?;
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
 fn main() -> pdb::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
@@ -125,7 +175,7 @@ fn main() -> pdb::Result<()> {
                 eprintln!("index failed: {e}");
                 std::process::exit(1);
             });
-            println!(
+            outln!(
                 "win index ready: {} funcs, {} strings, {} field offsets, {} vtables (hash {})",
                 widx.funcs.len(),
                 widx.literals.len(),
@@ -137,7 +187,7 @@ fn main() -> pdb::Result<()> {
                 eprintln!("sdk index failed: {e}");
                 std::process::exit(1);
             });
-            println!(
+            outln!(
                 "sdk index ready: {} classes, {} fields, {} virtuals (fp {})",
                 sidx.classes.len(),
                 sidx.fields.len(),
@@ -149,7 +199,7 @@ fn main() -> pdb::Result<()> {
                 let lmap = linux_index::LinuxMap::load(&map_p).expect("parse map");
                 let elf_p = linux_index::ensure_elf(None, rebuild).expect("linux elf");
                 let lidx = linux_index::load_or_build_linux(&elf_p, rebuild).expect("linux index");
-                println!(
+                outln!(
                     "linux index ready: {} funcs, {} strings, {} vtables, {} map entries (hash {})",
                     lidx.funcs.len(),
                     lidx.literals.len(),
@@ -281,11 +331,24 @@ fn main() -> pdb::Result<()> {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
             let mut map_ov: Option<PathBuf> = None;
             let mut elf_ov: Option<PathBuf> = None;
-            let mut disasm_lines: Option<usize> = None;
+            let mut want_disasm = false;
+            let mut disasm_pos_lines: Option<usize> = None;
+            let mut filter = DisasmFilter::default();
             let mut refresh = false;
             let mut query: Option<&str> = None;
             let mut i = 0;
             while i < rem.len() {
+                match parse_filter_flag(rem, &mut i, &mut filter) {
+                    Ok(true) => {
+                        i += 1;
+                        continue;
+                    }
+                    Err(e) => {
+                        eprintln!("{e}");
+                        std::process::exit(2);
+                    }
+                    Ok(false) => {}
+                }
                 match rem[i].as_str() {
                     "--map" => {
                         i += 1;
@@ -301,24 +364,35 @@ fn main() -> pdb::Result<()> {
                     }
                     "--refresh" => refresh = true,
                     "--disasm" => {
-                        let n = rem
-                            .get(i + 1)
-                            .and_then(|s| s.parse::<usize>().ok())
-                            .map(|v| {
-                                i += 1;
-                                v
-                            })
-                            .unwrap_or(120);
-                        disasm_lines = Some(n);
+                        want_disasm = true;
+                        if let Some(v) = rem.get(i + 1).and_then(|s| s.parse::<usize>().ok()) {
+                            i += 1;
+                            disasm_pos_lines = Some(v);
+                        }
                     }
-                    s if query.is_none() => query = Some(s),
-                    _ => {}
+                    s if !s.starts_with('-') && query.is_none() => query = Some(s),
+                    other => {
+                        eprintln!("unknown option {other:?}\nusage: pdbscan <pdb|server> linux [exe] <fn|0xaddr> [--disasm [N]] [--lines <N|a:b>] [--match <pat>] [--context N] [--map P] [--elf P] [--refresh]");
+                        std::process::exit(2);
+                    }
                 }
                 i += 1;
             }
             let Some(q) = query else {
-                eprintln!("usage: pdbscan <pdb|server> linux [exe] <fn|0xaddr> [--disasm [N]] [--map P] [--elf P] [--refresh]");
+                eprintln!("usage: pdbscan <pdb|server> linux [exe] <fn|0xaddr> [--disasm [N]] [--lines <N|a:b>] [--match <pat>] [--context N] [--map P] [--elf P] [--refresh]");
                 std::process::exit(2);
+            };
+            let disasm_filter = if want_disasm {
+                if filter.lines.is_none() {
+                    if let Some(n) = disasm_pos_lines {
+                        filter.lines = Some(LineSpec::Count(n));
+                    } else if filter.pattern.is_none() {
+                        filter.lines = Some(LineSpec::Count(120));
+                    }
+                }
+                Some(filter)
+            } else {
+                None
             };
             let widx = win_index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
                 eprintln!("index error: {e}");
@@ -329,7 +403,7 @@ fn main() -> pdb::Result<()> {
                 q,
                 map_ov.as_deref(),
                 elf_ov.as_deref(),
-                disasm_lines,
+                disasm_filter.as_ref(),
                 refresh,
             );
         }
@@ -349,7 +423,7 @@ fn main() -> pdb::Result<()> {
                 *by_dir.entry(key).or_default() += 1;
             }
             for (k, v) in by_dir {
-                println!("{v:6} {k}");
+                outln!("{v:6} {k}");
             }
         }
         "find" => {
@@ -384,7 +458,7 @@ fn main() -> pdb::Result<()> {
                             || f.pretty.contains(needle.as_str())
                             || f.pretty.to_ascii_lowercase().contains(&nl)
                         {
-                            println!("{:08x} {}  ; {}", f.rva, f.mangled, f.pretty);
+                            outln!("{:08x} {}  ; {}", f.rva, f.mangled, f.pretty);
                             count += 1;
                         }
                     }
@@ -403,106 +477,180 @@ fn main() -> pdb::Result<()> {
                     let n = p.name.to_string();
                     if n.contains(needle.as_str()) {
                         let rva = p.offset.to_rva(&map).map(|r| r.0).unwrap_or(0);
-                        println!("{rva:08x} {n}");
+                        outln!("{rva:08x} {n}");
                     }
                 }
             }
         }
         "vtable" => {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
-            if rem.is_empty() {
-                eprintln!("{USAGE}");
-                std::process::exit(2);
+            let mut target_sym: Option<&str> = None;
+            let mut filter = DisasmFilter::default();
+            let mut i = 0;
+            while i < rem.len() {
+                match parse_filter_flag(rem, &mut i, &mut filter) {
+                    Ok(true) => {
+                        i += 1;
+                        continue;
+                    }
+                    Err(e) => {
+                        eprintln!("{e}");
+                        std::process::exit(2);
+                    }
+                    Ok(false) => {}
+                }
+                if !rem[i].starts_with('-') && target_sym.is_none() {
+                    target_sym = Some(rem[i].as_str());
+                } else {
+                    eprintln!("unknown option {:?}\nusage: pdbscan <pdb|client|server> vtable [exe] <ClassName|mangled> [--lines <N|a:b>] [--match <pat>]", rem[i]);
+                    std::process::exit(2);
+                }
+                i += 1;
             }
-            let target_sym = &rem[0];
-            let mut pdb = PDB::open(File::open(&pdb_path)?)?;
-            let exe = std::fs::read(&exe_path).expect("read exe");
-            let pe = object::read::pe::PeFile64::parse(&*exe).expect("parse pe");
-            use object::{Object, ObjectSection};
-            let base = pe.relative_address_base();
-            let map = pdb.address_map()?;
-            let mut names: std::collections::HashMap<u32, String> = Default::default();
-            let mut vt_rva = None;
-            let mut vt_rvas: Vec<u32> = Vec::new();
-            let syms = pdb.global_symbols()?;
-            let mut it = syms.iter();
-            while let Some(s) = it.next()? {
-                if let Ok(pdb::SymbolData::Public(p)) = s.parse() {
-                    let rva = p.offset.to_rva(&map).map(|r| r.0).unwrap_or(0);
-                    let n = p.name.to_string().to_string();
-                    if n.starts_with("??_7") {
-                        vt_rvas.push(rva);
-                        if &n == target_sym {
-                            vt_rva = Some(rva);
+            let Some(target_sym) = target_sym else {
+                eprintln!("usage: pdbscan <pdb|client|server> vtable [exe] <ClassName|mangled> [--lines <N|a:b>] [--match <pat>]");
+                std::process::exit(2);
+            };
+            let res = win_index::query_vtables_fast(&pdb_path, &exe_path, target_sym).unwrap_or_else(|e| {
+                eprintln!("vtable query failed: {e}");
+                std::process::exit(1);
+            });
+            match res {
+                win_index::FastVtableResult::Matched(vts) => {
+                    for (vi, vt) in vts.iter().enumerate() {
+                        if vi > 0 {
+                            outln!();
+                        }
+                        let dem_vt = win_index::demangle_full(&vt.name);
+                        outln!(
+                            "{dem_vt}  ({}, rva {:08x}, {} slots)",
+                            vt.name,
+                            vt.rva,
+                            vt.slot_mangled.len()
+                        );
+                        if filter.is_empty() {
+                            for (slot, mangled) in vt.slot_mangled.iter().enumerate() {
+                                let pretty = win_index::demangle_full(mangled);
+                                outln!("{slot:4} {pretty}");
+                            }
+                        } else {
+                            let all_lines: Vec<String> = vt
+                                .slot_mangled
+                                .iter()
+                                .enumerate()
+                                .map(|(slot, mangled)| {
+                                    format!("{slot:4} {}", win_index::demangle_full(mangled))
+                                })
+                                .collect();
+                            let applied = filter.apply(&all_lines);
+                            for line in &applied.lines {
+                                outln!("{line}");
+                            }
+                            if filter.pattern.is_some() && applied.total_matches == 0 {
+                                outln!(
+                                    "  (no slots matched {:?} out of {} slots)",
+                                    filter.pattern.as_deref().unwrap_or(""),
+                                    applied.total_lines
+                                );
+                            } else if applied.truncated {
+                                outln!("  ... (truncated at {} lines)", applied.lines.len());
+                            }
                         }
                     }
-                    if p.function {
-                        names.entry(rva).or_insert(n);
+                }
+                win_index::FastVtableResult::Ambiguous(cands) => {
+                    outln!("Multiple classes match {target_sym:?} ({} vtables):", cands.len());
+                    for v in cands.iter().take(30) {
+                        outln!(
+                            "  {}  ({}, rva {:08x}, {} slots)",
+                            v.class_name,
+                            v.name,
+                            v.rva,
+                            v.slots_len
+                        );
+                    }
+                    if cands.len() > 30 {
+                        outln!("  ... (+{} more; pass a more specific class name)", cands.len() - 30);
                     }
                 }
-            }
-            let vt = vt_rva.expect("vtable symbol not found") as u64;
-            vt_rvas.sort_unstable();
-            vt_rvas.dedup();
-            let next_vt = vt_rvas
-                .iter()
-                .copied()
-                .find(|&r| (r as u64) > vt)
-                .map(|r| r as u64)
-                .unwrap_or(u64::MAX);
-            let read_u64 = |rva: u64| -> Option<u64> {
-                for sec in pe.sections() {
-                    let (a, sz) = (sec.address() - base, sec.size());
-                    if rva >= a && rva + 8 <= a + sz {
-                        let d = sec.data().ok()?;
-                        let o = (rva - a) as usize;
-                        return Some(u64::from_le_bytes(d[o..o + 8].try_into().ok()?));
+                win_index::FastVtableResult::NotFound(sugg) => {
+                    if sugg.is_empty() {
+                        eprintln!("vtable {target_sym:?} not found");
+                    } else {
+                        eprintln!(
+                            "vtable {target_sym:?} not found (did you mean: {}?)",
+                            sugg.join(", ")
+                        );
                     }
+                    std::process::exit(1);
                 }
-                None
-            };
-            for slot in 0.. {
-                let cur = vt + slot * 8;
-                if cur >= next_vt {
-                    break;
-                }
-                let Some(ptr) = read_u64(cur) else { break };
-                let Some(name) = names.get(&(ptr.wrapping_sub(base) as u32)) else {
-                    break;
-                };
-                let pretty = msvc_demangler::demangle(name, msvc_demangler::DemangleFlags::llvm())
-                    .unwrap_or_else(|_| name.clone());
-                println!("{slot:4} {pretty}");
             }
         }
         "class" => {
-            if rest.is_empty() {
+            let mut class_name: Option<&str> = None;
+            let mut filter = DisasmFilter::default();
+            let mut i = 0;
+            while i < rest.len() {
+                match parse_filter_flag(rest, &mut i, &mut filter) {
+                    Ok(true) => {
+                        i += 1;
+                        continue;
+                    }
+                    Err(e) => {
+                        eprintln!("{e}");
+                        std::process::exit(2);
+                    }
+                    Ok(false) => {}
+                }
+                if !rest[i].starts_with('-') && class_name.is_none() {
+                    class_name = Some(rest[i].as_str());
+                } else {
+                    eprintln!("unknown option {:?}\n{USAGE}", rest[i]);
+                    std::process::exit(2);
+                }
+                i += 1;
+            }
+            let Some(class_name) = class_name else {
                 eprintln!("{USAGE}");
                 std::process::exit(2);
-            }
+            };
             let (mut pdb, raw_tpi) = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
             let t = build_types(&info, raw_tpi)?;
-            let Some(c) = t.def(&rest[0]) else {
-                eprintln!("no class {}", rest[0]);
+            let Some(c) = t.def(class_name) else {
+                eprintln!("no class {class_name}");
                 return Ok(());
             };
-            println!("{} size={:?}", rest[0], t.size(c));
+            outln!("{class_name} size={:?}", t.size(c));
+            let mut body: Vec<String> = Vec::new();
             for (off, b) in t.bases(c) {
-                println!("  base +{off:#x} {}", t.name(b));
+                body.push(format!("  base +{off:#x} {}", t.name(b)));
             }
             for f in t.fields(c) {
-                println!(
+                body.push(format!(
                     "  +{:#06x} {} {}  ({:?} bytes)",
                     f.offset,
                     t.name(f.ty),
                     f.name,
                     t.size(f.ty)
-                );
+                ));
             }
             for m in t.introduced_virtuals(c) {
                 let a: Vec<String> = m.args.iter().map(|&a| t.name(a)).collect();
-                println!("  [{:3}] {} {}({})", m.slot, t.name(m.ret), m.name, a.join(", "));
+                body.push(format!("  [{:3}] {} {}({})", m.slot, t.name(m.ret), m.name, a.join(", ")));
+            }
+            if filter.is_empty() {
+                for line in &body {
+                    outln!("{line}");
+                }
+            } else {
+                let applied = filter.apply(&body);
+                for line in &applied.lines {
+                    outln!("{line}");
+                }
+                if applied.truncated {
+                    outln!("  ... (truncated at {} lines)", applied.lines.len());
+                }
             }
         }
         "enum" => {
@@ -514,7 +662,7 @@ fn main() -> pdb::Result<()> {
             let info = pdb.type_information()?;
             let t = types::Types::new(&info)?;
             match t.def(&rest[0]) {
-                Some(e) => t.enumerators(e).iter().for_each(|(n, v)| println!("{v:6} {n}")),
+                Some(e) => t.enumerators(e).iter().for_each(|(n, v)| outln!("{v:6} {n}")),
                 None => eprintln!("no enum {}", rest[0]),
             }
         }
@@ -523,19 +671,55 @@ fn main() -> pdb::Result<()> {
             let info = pdb.type_information()?;
             let t = build_types(&info, raw_tpi)?;
             match arkpdb::bindings::generate(&t) {
-                Ok(s) => print!("{s}"),
+                Ok(s) => out!("{s}"),
                 Err(e) => eprintln!("{e}"),
             }
         }
         "disasm" => {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
-            if rem.is_empty() {
-                eprintln!("{USAGE}");
-                std::process::exit(2);
+            let mut target: Option<&str> = None;
+            let mut max: usize = 4;
+            let mut max_set = false;
+            let mut filter = DisasmFilter::default();
+            let mut i = 0;
+            while i < rem.len() {
+                match parse_filter_flag(rem, &mut i, &mut filter) {
+                    Ok(true) => {
+                        i += 1;
+                        continue;
+                    }
+                    Err(e) => {
+                        eprintln!("{e}");
+                        std::process::exit(2);
+                    }
+                    Ok(false) => {}
+                }
+                let a = rem[i].as_str();
+                if a.starts_with('-') {
+                    eprintln!("unknown option {a:?}\nusage: pdbscan <pdb|client|server> disasm [exe] <symbol|0xRVA> [n] [--lines <N|a:b>] [--match <pat>] [--context N]");
+                    std::process::exit(2);
+                } else if target.is_none() {
+                    target = Some(a);
+                } else if !max_set {
+                    if let Ok(m) = a.parse::<usize>() {
+                        max = m;
+                        max_set = true;
+                    } else {
+                        eprintln!("unexpected argument {a:?}");
+                        std::process::exit(2);
+                    }
+                } else {
+                    eprintln!("unexpected argument {a:?}");
+                    std::process::exit(2);
+                }
+                i += 1;
             }
+            let Some(target) = target else {
+                eprintln!("usage: pdbscan <pdb|client|server> disasm [exe] <symbol|0xRVA> [n] [--lines <N|a:b>] [--match <pat>] [--context N]");
+                std::process::exit(2);
+            };
             use iced_x86::{Decoder, DecoderOptions, Formatter, Instruction, IntelFormatter};
             use object::{Object, ObjectSection};
-            let max: usize = rem.get(1).and_then(|m| m.parse().ok()).unwrap_or(4);
             let widx = win_index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
@@ -544,11 +728,12 @@ fn main() -> pdb::Result<()> {
             let pe = object::read::pe::PeFile64::parse(&*exe).expect("parse pe");
             let base = pe.relative_address_base();
 
-            let hits = widx.resolve_funcs(&rem[0], max);
+            let hits = widx.resolve_funcs(target, max);
             if hits.is_empty() {
-                eprintln!("no function matches {:?}", rem[0]);
+                eprintln!("no function matches {target:?}");
                 return Ok(());
             }
+            let decode_cap = filter.decode_limit();
             for fid in hits {
                 let f = &widx.funcs[fid];
                 let rva = f.rva;
@@ -559,24 +744,32 @@ fn main() -> pdb::Result<()> {
                 let d = sec.data().expect("section");
                 let off = (rva - (sec.address() - base) as u32) as usize;
                 let len = (f.size as usize).min(d.len().saturating_sub(off));
-                println!("\n{rva:08x} {}  (size {:#x})", win_index::demangle_full(&f.mangled), f.size);
+                outln!("\n{rva:08x} {}  (size {:#x})", win_index::demangle_full(&f.mangled), f.size);
                 let mut dec = Decoder::with_ip(64, &d[off..off + len], base + rva as u64, DecoderOptions::NONE);
                 let mut fmt = IntelFormatter::new();
                 let mut text = String::new();
                 let mut ins = Instruction::default();
+                let mut decoded_lines: Vec<String> = Vec::new();
+                let mut stopped_early = false;
                 while dec.can_decode() {
+                    if let Some(cap) = decode_cap {
+                        if decoded_lines.len() >= cap {
+                            stopped_early = true;
+                            break;
+                        }
+                    }
                     dec.decode_out(&mut ins);
                     text.clear();
                     fmt.format(&ins, &mut text);
                     let mut note = String::new();
-                    let target = if ins.is_call_near() || ins.is_jmp_near() {
+                    let target_addr = if ins.is_call_near() || ins.is_jmp_near() {
                         Some(ins.near_branch_target())
                     } else if ins.is_ip_rel_memory_operand() {
                         Some(ins.ip_rel_memory_address())
                     } else {
                         None
                     };
-                    if let Some(t) = target {
+                    if let Some(t) = target_addr {
                         let tr = t.wrapping_sub(base) as u32;
                         if let Some(s) = ins.is_ip_rel_memory_operand().then(|| string_at(&pe, base, tr)).flatten() {
                             note = format!("  ; {s}");
@@ -597,9 +790,29 @@ fn main() -> pdb::Result<()> {
                             }
                         }
                     }
-                    println!("  {:08x} {text}{note}", ins.ip().wrapping_sub(base));
+                    let line = format!("  {:08x} {text}{note}", ins.ip().wrapping_sub(base));
+                    if filter.is_empty() {
+                        outln!("{line}");
+                    } else {
+                        decoded_lines.push(line);
+                    }
                     if ins.mnemonic() == iced_x86::Mnemonic::Int3 {
                         break;
+                    }
+                }
+                if !filter.is_empty() {
+                    let applied = filter.apply(&decoded_lines);
+                    for line in &applied.lines {
+                        outln!("{line}");
+                    }
+                    if filter.pattern.is_some() && applied.total_matches == 0 {
+                        outln!(
+                            "  (no instructions matched {:?} out of {} decoded)",
+                            filter.pattern.as_deref().unwrap_or(""),
+                            applied.total_lines
+                        );
+                    } else if stopped_early || applied.truncated {
+                        outln!("  ... (truncated at {} lines)", applied.lines.len());
                     }
                 }
             }
@@ -620,15 +833,15 @@ fn main() -> pdb::Result<()> {
                 if lit.text.contains(needle) {
                     matched += 1;
                     let prefix = if lit.is_wide { "L" } else { "" };
-                    println!("{:08x} {prefix}{:?}", lit.rva, lit.text);
+                    outln!("{:08x} {prefix}{:?}", lit.rva, lit.text);
                     for &(fid, ins_rva) in widx.lit_xrefs(lid) {
                         let f = &widx.funcs[fid as usize];
-                        println!("  {ins_rva:08x} {}+{:#x}", f.pretty, ins_rva.saturating_sub(f.rva));
+                        outln!("  {ins_rva:08x} {}+{:#x}", f.pretty, ins_rva.saturating_sub(f.rva));
                     }
                 }
             }
             if matched == 0 {
-                println!("no string contains {needle:?}");
+                outln!("no string contains {needle:?}");
             }
         }
         other => {

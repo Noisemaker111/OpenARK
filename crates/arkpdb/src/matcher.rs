@@ -415,6 +415,18 @@ pub fn disasm_linux_func(
     addr: u64,
     max_insns: usize,
 ) -> io::Result<String> {
+    let filter = crate::filter::DisasmFilter::count(max_insns);
+    disasm_linux_func_filtered(elf_path, lidx, lmap, addr, &filter)
+}
+
+/// Disassemble a Linux function from the cached ELF and apply `--lines` / `--match` / `--context`.
+pub fn disasm_linux_func_filtered(
+    elf_path: &Path,
+    lidx: &LinuxIndex,
+    lmap: &LinuxMap,
+    addr: u64,
+    filter: &crate::filter::DisasmFilter,
+) -> io::Result<String> {
     let bytes = std::fs::read(elf_path)?;
     let elf = object::File::parse(&*bytes)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("parse ELF: {e}")))?;
@@ -452,9 +464,16 @@ pub fn disasm_linux_func(
     let mut fmt = IntelFormatter::new();
     let mut ins = Instruction::default();
     let mut text = String::new();
-    for n in 0..max_insns {
-        if !dec.can_decode() {
-            break;
+    let mut decoded_lines: Vec<String> = Vec::new();
+    let decode_cap = filter.decode_limit();
+    let mut stopped_early = false;
+
+    while dec.can_decode() {
+        if let Some(cap) = decode_cap {
+            if decoded_lines.len() >= cap {
+                stopped_early = true;
+                break;
+            }
         }
         dec.decode_out(&mut ins);
         text.clear();
@@ -504,10 +523,26 @@ pub fn disasm_linux_func(
                 }
             }
         }
-        let _ = writeln!(out, "  {:x} {text}{note}", ins.ip());
-        if n + 1 == max_insns && dec.can_decode() {
-            let _ = writeln!(out, "  ... (truncated at {max_insns} instructions)");
-        }
+        decoded_lines.push(format!("  {:x} {text}{note}", ins.ip()));
+    }
+
+    let filtered = filter.apply(&decoded_lines);
+    for line in &filtered.lines {
+        let _ = writeln!(out, "{line}");
+    }
+    if filter.pattern.is_some() && filtered.total_matches == 0 {
+        let _ = writeln!(
+            out,
+            "  (no instructions matched {:?} out of {} decoded)",
+            filter.pattern.as_deref().unwrap_or(""),
+            filtered.total_lines
+        );
+    } else if stopped_early || filtered.truncated {
+        let _ = writeln!(
+            out,
+            "  ... (truncated at {} lines)",
+            filtered.lines.len()
+        );
     }
     Ok(out)
 }
