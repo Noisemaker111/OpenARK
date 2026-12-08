@@ -353,7 +353,7 @@ pub fn snapshot_resident_anon_pages() -> Vec<usize> {
     let Ok(pm) = File::open("/proc/self/pagemap") else {
         return Vec::new();
     };
-    let mut vmas = parse_anon_vmas(&maps_raw, cas::cas_base_ptr(), cas::CAS_RESERVE_LEN);
+    let mut vmas = parse_anon_vmas(&maps_raw, cas::cas_base_ptr(), cas::cas_reserve_len());
     vmas.sort_unstable_by_key(|v| v.start);
     let mut pm_buf = vec![0u8; 32_768 * 8];
     let mut pages = Vec::with_capacity(96 * 1024);
@@ -397,7 +397,7 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
         Ok(f) => f,
         Err(_) => return st,
     };
-    let mut vmas = parse_anon_vmas(&maps_raw, cas::cas_base_ptr(), cas::CAS_RESERVE_LEN);
+    let mut vmas = parse_anon_vmas(&maps_raw, cas::cas_base_ptr(), cas::cas_reserve_len());
     vmas.sort_unstable_by_key(|v| v.start);
     // 32,768 pages (128 MiB of VA) per pagemap read = 256 KiB buffer.
     let mut pm_buf = vec![0u8; 32_768 * 8];

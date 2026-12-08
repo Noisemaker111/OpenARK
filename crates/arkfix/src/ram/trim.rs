@@ -16,7 +16,7 @@ use crate::{BIT_RAM_OPT, active};
 use ark_server_abi::offsets::{
     ACTOR_STASIS_BIT, ACTOR_STASIS_OFF, ACTOR_TEAM, CLASS_CDO, COLLECT_GARBAGE as COLLECT_GARBAGE_ADDR,
     DINO_STASIS as DINO_STASIS_ADDR, DINO_STASIS_PROLOGUE, FMEMORY_FREE, FMEMORY_REALLOC as FMEMORY_REALLOC_ADDR,
-    GUOBJECT_CHUNKS, GUOBJECT_NUM, INVALID_OBJ_FLAGS, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME, OBJ_OUTER,
+    GOBJ_LINKER_ARRAY, GUOBJECT_CHUNKS, GUOBJECT_NUM, INVALID_OBJ_FLAGS, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME, OBJ_OUTER,
     SET_ANIM_INSTANCE_CLASS as SET_ANIM_INSTANCE_CLASS_ADDR, STRUCT_SUPER, WILD_TEAM_MAX,
 };
 use ark_server_abi::reflect::fname_eq_ascii;
@@ -39,10 +39,20 @@ const MAT_EXPR_DESC_OFF: usize = 0x40;
 const MAT_EXPR_OUTPUTS_OFF: usize = 0x68;
 const MAT_EXPR_OUTPUT_STRIDE: usize = 0x28;
 
+/// Verified Linux `ANPCZoneManager` offsets (`0x970630..0x97084e`):
+/// - `+0x480`: `TArray<FLinkedZoneSpawnVolumeEntry> LinkedZoneSpawnVolumeEntries` (stride `0x30`, inner floor array at `+0x08`)
+/// - `+0x490`: `TArray<AActor*> DefaultZoneSpawnVolumeFloors` (stride `8`)
+const NPC_ZONE_ENTRIES_OFF: usize = 0x480;
+const NPC_ZONE_ENTRY_STRIDE: usize = 0x30;
+const NPC_ZONE_ENTRY_FLOORS_OFF: usize = 0x08;
+const NPC_ZONE_DEFAULT_FLOORS_OFF: usize = 0x490;
+
 static DINO_STASIS_ORIG: AtomicUsize = AtomicUsize::new(0);
 static STAT_STASIS_ANIMS_CLEARED: AtomicU64 = AtomicU64::new(0);
 static STAT_OVERLAP_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
 static STAT_MAT_EXPR_FREED: AtomicU64 = AtomicU64::new(0);
+static STAT_LINKER_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
+static STAT_ZONE_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
 
 #[inline]
 unsafe fn set_anim_instance_class(mesh: usize, new_class: usize) {
@@ -424,4 +434,113 @@ pub fn stats() -> (u64, u64) {
 
 pub fn mat_expr_freed_bytes() -> u64 {
     STAT_MAT_EXPR_FREED.load(Ordering::Relaxed)
+}
+
+/// Shrinks `GObjLinkerArray` (`0x595dfd8`, `TArray<FObjectLinkerInfo>`, stride 16 B) capacity `Max -> Num`.
+/// Zero behavior change: preserves every slot `[0..Num]` verbatim while returning power-of-2 growth slack.
+pub unsafe fn shrink_gobj_linker_array() -> u64 {
+    let data = unsafe { *(GOBJ_LINKER_ARRAY as *const usize) };
+    let num = unsafe { *((GOBJ_LINKER_ARRAY + 8) as *const i32) };
+    let max = unsafe { *((GOBJ_LINKER_ARRAY + 12) as *const i32) };
+    if data < 0x10000 || cas::is_cas_ptr(data) || num <= 0 || max <= num || max > 30_000_000 {
+        return 0;
+    }
+    let slack = (max - num) as u64 * 16;
+    if slack < 64 * 1024 {
+        return 0;
+    }
+    let realloc_fn: extern "C" fn(usize, usize, u32) -> usize = unsafe { std::mem::transmute(FMEMORY_REALLOC_ADDR) };
+    let new_bytes = (num as usize) * 16;
+    let new_ptr = realloc_fn(data, new_bytes, 0);
+    if new_ptr >= 0x10000 {
+        unsafe {
+            *(GOBJ_LINKER_ARRAY as *mut usize) = new_ptr;
+            *((GOBJ_LINKER_ARRAY + 12) as *mut i32) = num;
+        }
+        STAT_LINKER_SLACK_FREED.fetch_add(slack, Ordering::Relaxed);
+        return slack;
+    }
+    0
+}
+
+/// Shrinks `ANPCZoneManager::DefaultZoneSpawnVolumeFloors` (`+0x490`) and each
+/// `LinkedZoneSpawnVolumeEntries[i].ZoneSpawnVolumeFloors` (`+0x08`) capacity `Max -> Num`.
+/// Preserves every floor pointer verbatim while returning power-of-2 `Add()` slack.
+pub unsafe fn shrink_npc_zone_floor_arrays() -> (u64, u64) {
+    let total_num = unsafe { *(GUOBJECT_NUM as *const i32) };
+    let chunks_ptr = unsafe { *(GUOBJECT_CHUNKS as *const *const *const usize) };
+    if chunks_ptr.is_null() || total_num <= 0 {
+        return (0, 0);
+    }
+    let realloc_fn: extern "C" fn(usize, usize, u32) -> usize = unsafe { std::mem::transmute(FMEMORY_REALLOC_ADDR) };
+    let free_fn: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+    let mut is_zone: HashMap<usize, bool> = HashMap::with_capacity(64);
+    let mut shrunk = 0u64;
+    let mut freed = 0u64;
+
+    let shrink_ptr_tarray = |arr_addr: usize, shrunk: &mut u64, freed: &mut u64| {
+        let data = unsafe { *(arr_addr as *const usize) };
+        let num = unsafe { *((arr_addr + 8) as *const i32) };
+        let max = unsafe { *((arr_addr + 12) as *const i32) };
+        if data < 0x10000 || cas::is_cas_ptr(data) || num < 0 || max <= num || max > 1_000_000 {
+            return;
+        }
+        let slack = (max - num) as u64 * 8;
+        if num == 0 {
+            free_fn(data);
+            unsafe {
+                *(arr_addr as *mut usize) = 0;
+                *((arr_addr + 12) as *mut i32) = 0;
+            }
+            *shrunk += 1;
+            *freed += slack;
+        } else if slack >= 256 {
+            let new_ptr = realloc_fn(data, (num as usize) * 8, 0);
+            if new_ptr >= 0x10000 {
+                unsafe {
+                    *(arr_addr as *mut usize) = new_ptr;
+                    *((arr_addr + 12) as *mut i32) = num;
+                }
+                *shrunk += 1;
+                *freed += slack;
+            }
+        }
+    };
+
+    let mut i = 0i32;
+    while i < total_num {
+        let ci = (i as usize) >> 16;
+        let ei = (i as usize) & 0xffff;
+        let chunk = unsafe { *chunks_ptr.add(ci) };
+        if !chunk.is_null() {
+            let obj = unsafe { *chunk.add(ei * 2) };
+            if obj >= 0x10000 {
+                let flags = unsafe { *((obj + OBJ_FLAGS) as *const u32) };
+                if (flags & INVALID_OBJ_FLAGS) == 0 {
+                    let cls = unsafe { *((obj + OBJ_CLASS) as *const usize) };
+                    if cls >= 0x10000 && class_is_a(cls, b"NPCZoneManager", &mut is_zone) {
+                        shrink_ptr_tarray(obj + NPC_ZONE_DEFAULT_FLOORS_OFF, &mut shrunk, &mut freed);
+                        let ent_data = unsafe { *((obj + NPC_ZONE_ENTRIES_OFF) as *const usize) };
+                        let ent_num = unsafe { *((obj + NPC_ZONE_ENTRIES_OFF + 8) as *const i32) };
+                        if ent_data >= 0x10000 && ent_num > 0 && ent_num <= 100_000 {
+                            for k in 0..(ent_num as usize) {
+                                let entry = ent_data + k * NPC_ZONE_ENTRY_STRIDE;
+                                shrink_ptr_tarray(entry + NPC_ZONE_ENTRY_FLOORS_OFF, &mut shrunk, &mut freed);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    STAT_ZONE_SLACK_FREED.fetch_add(freed, Ordering::Relaxed);
+    (shrunk, freed)
+}
+
+pub fn wave5_trim_stats() -> (u64, u64) {
+    (
+        STAT_LINKER_SLACK_FREED.load(Ordering::Relaxed),
+        STAT_ZONE_SLACK_FREED.load(Ordering::Relaxed),
+    )
 }
