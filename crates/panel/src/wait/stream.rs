@@ -154,7 +154,10 @@ pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration, trig
     let log = spawn_log_tail(&log_paths, pid, false, tx.clone())?;
     let _guard = ChildGuard(vec![journal, log]);
     if let Some(p) = pid {
-        spawn_pid_watch(p, tx.clone());
+        let tx_pid = tx.clone();
+        spawn_pid_watch(p, move || {
+            let _ = tx_pid.send(Ev::PidExited);
+        });
     }
     if trigger_save {
         let port = t.rcon_port;
