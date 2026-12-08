@@ -557,11 +557,10 @@ impl CanvasCtx {
                         let uv_b = tex.ark_tex().map_or(0.25, ark_ui::ArkUiTex::uv_border);
                         let tris = nine_slice_tris(*x, *y, *w, *h, *border_px, uv_b, *tint);
                         push_tris(&mut batch, &mut batch_key, *tex, *blend, &tris);
-                    } else {
-                        // Exact decoded ARK color fallback when texture asset isn't loaded yet.
-                        let (fill, border) = tex
-                            .ark_tex()
-                            .map_or((palette::ARK_INNER_DARK, palette::ARK_RIM), ark_ui::ArkUiTex::fallback_colors);
+                    } else if let Some(ark_tex) = tex.ark_tex().filter(|t| t.is_panel_frame()) {
+                        // Exact decoded ARK color fallback ONLY for panel/button/slot frames —
+                        // non-panel icons NEVER draw a solid blue/teal square box!
+                        let (fill, border) = ark_tex.fallback_colors();
                         let fcol = fill.with_alpha((fill.a * tint.a).clamp(0.0, 1.0));
                         if fcol.a > 0.005 {
                             let q = quad_tris(*x, *y, *w, *h, 0.0, 0.0, 1.0, 1.0, fcol);

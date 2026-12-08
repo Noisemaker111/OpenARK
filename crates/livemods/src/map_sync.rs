@@ -156,9 +156,12 @@ fn parse_points(raw: &str) -> Option<Vec<[f32; 2]>> {
     (pts.len() >= 2).then_some(pts)
 }
 
-/// Parses one of the four shared map commands:
+/// Parses one of the four shared map commands (accepting BOTH the client pipe-delimited wire
+/// format and the legacy space-delimited format):
+/// - `arkmods mapwp <id>|<scope>|<owner_steam>|<tribe_id>|<icon>|<rrggbb>|<x>|<y>|<z>|<show3d>|<label>`
 /// - `arkmods mapwp <id> <scope:tribe|friends|all> <x> <y> <z> <color> <icon> <label...>`
 /// - `arkmods mapwp_del <id>`
+/// - `arkmods mapdraw <id>|<scope>|<owner_steam>|<tribe_id>|<rrggbb>|<thickness>|<u0,v0;u1,v1;...>`
 /// - `arkmods mapdraw <id> <scope:tribe|friends|all> <color> <thickness> <x1,y1;x2,y2;...>`
 /// - `arkmods mapdraw_del <id>`
 pub fn parse_command(text: &str) -> Option<ClientCmd> {
@@ -167,6 +170,21 @@ pub fn parse_command(text: &str) -> Option<ClientCmd> {
     let args = args.trim();
     match verb {
         "mapwp" => {
+            if args.contains('|') {
+                let f: Vec<&str> = args.split('|').collect();
+                if f.len() < 11 {
+                    return None;
+                }
+                let id = clean_token(f[0], 48)?;
+                let scope = Scope::parse(f[1])?;
+                let icon = clean_token(f[4], 32)?.to_ascii_lowercase();
+                let color = clean_color(f[5])?;
+                let x = parse_coord(f[6].trim())?;
+                let y = parse_coord(f[7].trim())?;
+                let z = parse_coord(f[8].trim())?;
+                let label = clean_text(f[10], 64);
+                return Some(ClientCmd::UpsertWaypoint { id, scope, x, y, z, color, icon, label });
+            }
             let mut it = args.splitn(8, ' ');
             let id = clean_token(it.next()?, 48)?;
             let scope = Scope::parse(it.next()?)?;
@@ -185,6 +203,23 @@ pub fn parse_command(text: &str) -> Option<ClientCmd> {
             Some(ClientCmd::DeleteWaypoint { id: clean_token(args, 48)? })
         }
         "mapdraw" => {
+            if args.contains('|') {
+                let f: Vec<&str> = args.split('|').collect();
+                if f.len() < 7 {
+                    return None;
+                }
+                let id = clean_token(f[0], 48)?;
+                let scope = Scope::parse(f[1])?;
+                let color = clean_color(f[4])?;
+                let thickness = f[5]
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|t| t.is_finite() && *t > 0.0)?
+                    .clamp(MIN_THICKNESS, MAX_THICKNESS);
+                let points = parse_points(f[6].trim())?;
+                return Some(ClientCmd::UpsertDrawing { id, scope, color, thickness, points });
+            }
             let parts: Vec<&str> = args.split_whitespace().collect();
             if parts.len() != 5 {
                 return None;
@@ -1060,5 +1095,41 @@ mod tests {
         // Corrupt JSON recovers cleanly to an empty store without panicking.
         assert_eq!(MapSharedStore::from_json("{not valid json"), MapSharedStore::default());
         assert_eq!(MapSharedStore::from_json(""), MapSharedStore::default());
+    }
+
+    #[test]
+    fn parses_client_pipe_delimited_mapwp_and_mapdraw_commands() {
+        let wp_cmd = parse_command(
+            "arkmods mapwp wp_00001_1|tribe|76561198000000001|100001|metal|FFB020|12000|-34000|520|1|Metal Peak",
+        )
+        .expect("pipe-delimited mapwp");
+        assert_eq!(
+            wp_cmd,
+            ClientCmd::UpsertWaypoint {
+                id: "wp_00001_1".into(),
+                scope: Scope::Tribe,
+                x: 12000.0,
+                y: -34000.0,
+                z: 520.0,
+                color: "ffb020".into(),
+                icon: "metal".into(),
+                label: "Metal Peak".into(),
+            }
+        );
+
+        let draw_cmd = parse_command(
+            "arkmods mapdraw drw_00001_2|friends|76561198000000001|100001|3DA66B|3.5|1000,2000;1500,2400;2100,2900",
+        )
+        .expect("pipe-delimited mapdraw");
+        assert_eq!(
+            draw_cmd,
+            ClientCmd::UpsertDrawing {
+                id: "drw_00001_2".into(),
+                scope: Scope::Friends,
+                color: "3da66b".into(),
+                thickness: 3.5,
+                points: vec![[1000.0, 2000.0], [1500.0, 2400.0], [2100.0, 2900.0]],
+            }
+        );
     }
 }

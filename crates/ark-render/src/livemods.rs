@@ -128,10 +128,12 @@ fn is_map_ui_verb(verb: &str) -> bool {
     matches!(
         verb,
         "mapwp"
+            | "mapwp_sync"
             | "wp_set"
             | "mapwp_del"
             | "wp_del"
             | "mapdraw"
+            | "mapdraw_sync"
             | "draw_add"
             | "mapdraw_del"
             | "draw_del"
@@ -141,6 +143,9 @@ fn is_map_ui_verb(verb: &str) -> bool {
             | "death_wp_clear"
             | "mapbeds"
             | "beds"
+            | "bedwake_res"
+            | "suicide_res"
+            | "maptp_res"
             | "mapplayers"
             | "plist"
             | "mapmeta"
@@ -187,6 +192,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
     let Some(cur_pc) = live_pc.map(|p| p as usize) else {
         INBOX.lock().unwrap().clear();
         *DOWNLOAD.lock().unwrap() = None;
+        crate::hitreg::set_local_pawn(0);
         if std::mem::take(&mut *SPEAKS.lock().unwrap()) != 0 {
             crate::pings::forget();
             crate::map::forget();
@@ -194,6 +200,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         }
         return;
     };
+    crate::hitreg::set_local_pawn(crate::ue::pawn_of(cur_pc as *mut c_void) as usize);
     if announce {
         *SPEAKS.lock().unwrap() = cur_pc;
         answer(cur_pc, &format!("hello v{my_ver}"));
@@ -347,7 +354,21 @@ mod tests {
 
     #[test]
     fn forwards_mapmeta_and_mapplayers_verbs_to_map_ui() {
-        for v in ["mapmeta", "mapplayers", "plist", "map_policy", "death_wp", "death_wp_clear", "inspect_res"] {
+        for v in [
+            "mapmeta",
+            "mapplayers",
+            "plist",
+            "map_policy",
+            "mapwp_sync",
+            "mapdraw_sync",
+            "bedwake_res",
+            "suicide_res",
+            "maptp_res",
+            "death_wp",
+            "death_wp_clear",
+            "inspect_res",
+            "inspect_part",
+        ] {
             assert!(is_map_ui_verb(v), "expected '{v}' to forward to map::on_message");
         }
         assert!(!is_map_ui_verb("ping"));

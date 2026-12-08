@@ -32,9 +32,11 @@ const LOCAL_PROXIMITY_MATCH_UU: f32 = 600.0;
 const LOCAL_HOLD_S: f64 = 0.25;
 
 /// Clean soft ARK tribe green (readable through terrain/sky without harsh neon glare).
-const FRIEND_TRIBE_COLOR: Color = Color::hex(0x6EDB83, 1.0);
-/// Clean soft ARK sky-cyan for non-tribe friends under `ServerPlayerVisibility::All` or allies.
-const FRIEND_SKY_COLOR: Color = Color::hex(0x88D8EE, 1.0);
+pub const FRIEND_TRIBE_COLOR: Color = Color::hex(0x6EDB83, 1.0);
+/// Clean soft ARK sky-blue for Steam friends & allied tribes.
+pub const FRIEND_SKY_COLOR: Color = Color::hex(0x88D8EE, 1.0);
+/// Muted neutral stone-white for other non-tribe, non-friend players under `All`.
+pub const FRIEND_OTHER_COLOR: Color = Color::hex(0xD4D8DF, 1.0);
 /// Subtle muted stone tint for genuinely dead/respawning friends.
 const FRIEND_DEAD_COLOR: Color = Color::hex(0xB8B2A8, 1.0);
 
@@ -667,6 +669,22 @@ impl FriendEspTracker {
         vp: &[[f32; 4]; 4],
         client_mode: ClientPlayerMode,
     ) {
+        self.draw_with_friends(list, local_steam_id, local_tribe_id, cam_loc, vp, client_mode, &|_| false);
+    }
+
+    /// Draws smoothed & locally-fused through-rocks/ground friend blips with live Steam Friends
+    /// highlighting (tribe green, Steam friend/ally sky-blue, other players muted neutral).
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_with_friends(
+        &self,
+        list: &mut DrawList,
+        local_steam_id: u64,
+        local_tribe_id: i32,
+        cam_loc: [f32; 3],
+        vp: &[[f32; 4]; 4],
+        client_mode: ClientPlayerMode,
+        is_friend: &dyn Fn(u64) -> bool,
+    ) {
         if !show_friendly_esp(self.server_policy, client_mode) {
             return;
         }
@@ -681,6 +699,7 @@ impl FriendEspTracker {
                 cam_loc,
                 vp,
                 self.server_policy,
+                is_friend,
             );
         }
     }
@@ -888,11 +907,14 @@ fn draw_one_friend(
     cam_loc: [f32; 3],
     vp: &[[f32; 4]; 4],
     server_policy: ServerPlayerVisibility,
+    is_friend: &dyn Fn(u64) -> bool,
 ) {
     if local_steam_id != 0 && p.steam_id == local_steam_id {
         return;
     }
-    if server_policy == ServerPlayerVisibility::Tribe && !p.is_friendly(local_tribe_id) {
+    let is_tribe = p.is_tribe || (local_tribe_id >= WILD_TEAM_MAX && p.tribe_id == local_tribe_id);
+    let is_steam_friend = p.steam_id != 0 && is_friend(p.steam_id);
+    if server_policy == ServerPlayerVisibility::Tribe && !is_tribe && !p.is_ally {
         return;
     }
     // Skip unspawned origin entries with no valid location yet.
@@ -928,10 +950,12 @@ fn draw_one_friend(
     let alpha = if p.alive { style.alpha } else { style.alpha * 0.58 };
     let base_col = if !p.alive {
         FRIEND_DEAD_COLOR
-    } else if p.is_tribe {
+    } else if is_tribe {
         FRIEND_TRIBE_COLOR
-    } else {
+    } else if is_steam_friend || p.is_ally {
         FRIEND_SKY_COLOR
+    } else {
+        FRIEND_OTHER_COLOR
     };
     let marker_col = base_col.with_alpha(alpha);
     let out_col = palette::OUTLINE_DARK.with_alpha(alpha * 0.85);
@@ -965,6 +989,7 @@ fn draw_one_friend(
 
 /// Projects and draws distance-scaled through-walls friendly overhead ESP into `DrawList`.
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 pub fn draw_friendly_esp(
     list: &mut DrawList,
     players: &[LivePlayerEntry],
@@ -975,11 +1000,37 @@ pub fn draw_friendly_esp(
     server_policy: ServerPlayerVisibility,
     client_mode: ClientPlayerMode,
 ) {
+    draw_friendly_esp_with_friends(
+        list,
+        players,
+        local_steam_id,
+        local_tribe_id,
+        cam_loc,
+        vp,
+        server_policy,
+        client_mode,
+        &|_| false,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
+pub fn draw_friendly_esp_with_friends(
+    list: &mut DrawList,
+    players: &[LivePlayerEntry],
+    local_steam_id: u64,
+    local_tribe_id: i32,
+    cam_loc: [f32; 3],
+    vp: &[[f32; 4]; 4],
+    server_policy: ServerPlayerVisibility,
+    client_mode: ClientPlayerMode,
+    is_friend: &dyn Fn(u64) -> bool,
+) {
     if !show_friendly_esp(server_policy, client_mode) {
         return;
     }
     for p in players {
-        draw_one_friend(list, p, None, local_steam_id, local_tribe_id, cam_loc, vp, server_policy);
+        draw_one_friend(list, p, None, local_steam_id, local_tribe_id, cam_loc, vp, server_policy, is_friend);
     }
 }
 

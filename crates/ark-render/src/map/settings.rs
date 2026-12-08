@@ -724,7 +724,7 @@ impl MapSettings {
         }
         let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
         std::fs::write(&tmp, self.to_json())?;
-        std::fs::rename(&tmp, path)
+        atomic_replace_file(&tmp, path)
     }
 
     /// Atomically persists minimap shape, size, and normalized position to `ark-map-settings.ini`,
@@ -737,7 +737,35 @@ impl MapSettings {
         let merged = self.merge_into_ini(existing.as_deref());
         let tmp = path.with_extension(format!("ini.tmp.{}", std::process::id()));
         std::fs::write(&tmp, merged)?;
-        std::fs::rename(&tmp, path)
+        atomic_replace_file(&tmp, path)
+    }
+}
+
+/// Replaces `dst` with `tmp` atomically on Windows (using `MoveFileExW` with
+/// `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` so overwriting an existing file never
+/// fails with `AlreadyExists` / transient sharing error).
+fn atomic_replace_file(tmp: &Path, dst: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+        const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn MoveFileExW(src: *const u16, dst: *const u16, flags: u32) -> i32;
+        }
+        let src_w: Vec<u16> = tmp.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let dst_w: Vec<u16> = dst.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        if unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) } != 0 {
+            return Ok(());
+        }
+        let err = std::io::Error::last_os_error();
+        let _ = std::fs::remove_file(tmp);
+        return Err(err);
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::rename(tmp, dst)
     }
 }
 
@@ -911,19 +939,24 @@ pub fn set_in_memory(cfg: MapSettings) {
 /// `ark-map-settings.ini`.
 pub fn save_all(cfg: MapSettings) {
     if let Ok(mut g) = store().lock() {
-        *g = cfg;
-        let _ = g.save_to(&settings_path());
-        let _ = g.save_ini_to(&settings_ini_path());
+        *g = cfg.clone();
     }
+    let _ = cfg.save_to(&settings_path());
+    let _ = cfg.save_ini_to(&settings_ini_path());
 }
 
 /// Mutates settings in memory and persists atomically to `<exe_dir>/ark-map-settings.json`
 /// and `<exe_dir>/ark-map-settings.ini`.
 pub fn update(f: impl FnOnce(&mut MapSettings)) {
-    if let Ok(mut g) = store().lock() {
+    let snap = if let Ok(mut g) = store().lock() {
         f(&mut g);
-        let _ = g.save_to(&settings_path());
-        let _ = g.save_ini_to(&settings_ini_path());
+        Some(g.clone())
+    } else {
+        None
+    };
+    if let Some(cfg) = snap {
+        let _ = cfg.save_to(&settings_path());
+        let _ = cfg.save_ini_to(&settings_ini_path());
     }
 }
 
@@ -959,6 +992,8 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("ark-map-settings-test-{}", std::process::id()));
         let path = dir.join("ark-map-settings.json");
+        s.save_to(&path).unwrap();
+        // Second save overwrites existing file atomically on Windows too.
         s.save_to(&path).unwrap();
         let loaded = MapSettings::load_from(&path);
         assert_eq!(loaded, s);
