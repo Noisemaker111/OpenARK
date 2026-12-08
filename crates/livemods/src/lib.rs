@@ -11,6 +11,7 @@ pub mod netrate;
 pub mod payload_ver;
 pub mod pings;
 pub mod plan;
+pub mod sdk_dump;
 pub mod spawns;
 pub mod sync;
 pub mod telemetry;
@@ -276,6 +277,7 @@ mod tick {
         crate::sampler::tick(&st.dir, ch);
         crate::live_settings::tick(&st.dir, gm, ch);
         crate::wild_levels::tick(&st.dir, ch);
+        crate::sdk_dump::tick(&st.dir, ch);
         crate::spawns::tick(&st.dir, ch);
         crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch);
     }
