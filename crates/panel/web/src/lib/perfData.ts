@@ -61,6 +61,18 @@ export interface ClientGpuBaselineRow {
 // Chronological log of every shipped performance & smoothness update (newest first).
 export const PERF_UPDATES: PerfUpdate[] = [
   {
+    id: "server-ram-wave-7",
+    date: "2026-12-08",
+    area: "server",
+    scope: "Server RAM · Wave 7 (Lazy Foliage + Visuals)",
+    title: "Cut Gen2 uncompressed RAM by 7.86 GB total (-57.3%) via lazy foliage",
+    headline: "Gen2 13,730 → 5,869 MB RSS (-57%) · Island 2,537 MB (-57%)",
+    detail:
+      "Deferred 6.68M Gen2 / 950k Island foliage harvesting entries and octree nodes into a hot-swap-persistent 2D spatial index (materializing on touch/save; 256/256 spatial parity, -1,316 MB Gen2 / -190 MB Island). Destroyed 68,018 dead server ParticleSystem & Audio components, deduped ANPCZoneManager floor lists & CDO dino arrays, and freed non-CDO SnapshotPoses & editor MenuCategories (-282 MB more on Gen2; 4,001 MB ArkCas @ 99.52% dedup).",
+    outcome: "hosting_economics",
+    commit: "9120880",
+  },
+  {
     id: "server-cpu-waves-21-25",
     date: "2026-12-08",
     area: "server",
@@ -292,7 +304,7 @@ export const ECONOMICS_COMPARE: Compare[] = [
     unit: "MiB",
     stock: 5871,
     ours: 638,
-    how: "Waves 1–6 on live The Island save + mods: 638 MiB settled idle (~515–580 MiB without bench harness); Gen2 uncompressed cut -46% (13,730 → 7,418 MB)",
+    how: "Waves 1–7 on live The Island save + mods: 638 MiB settled idle (~515–580 MiB without bench harness); uncompressed Island cut -56.8% (2,537 MB) and Gen2 cut -57.3% (13,730 → 5,869 MB RSS)",
   },
   {
     what: "Active 30-player map CPU (all threads)",
@@ -319,9 +331,9 @@ export const ECONOMICS_WINS: WinRow[] = [
   },
   {
     what: "Cross-server shared asset cache (ArkCas)",
-    before: "1,185 MB duplicated per map",
-    after: "17.5 MB added on map #2 (98.52% dedup)",
-    outcome: "Animations, heightfields, PhysX meshes/RTrees/convex hulls, foliage tables, and scripts share one backing file across every server on the box.",
+    before: "4,001 MB Gen2 / 1,192 MB Island duplicated per map",
+    after: "19.3 MB added on map #2 (99.52% dedup)",
+    outcome: "Baked NavMesh tiles, animations, heightfields, PhysX meshes/RTrees/convex hulls, foliage tables, and scripts share one backing file across every server on the box.",
   },
   {
     what: "Cold server boot (The Island, 4 mods)",
@@ -525,9 +537,9 @@ export const DAY30_COMPARE: Compare[] = [
 export const DAY30_WINS: WinRow[] = [
   {
     what: "Uncompressed server memory before zswap",
-    before: "4,262 MiB PSS (5,871 MiB stock)",
-    after: "2,524 MiB PSS (-41%, 2.3× vs stock)",
-    outcome: "Frees 129.9 MB of empty overlap slack and stasised wild-dino anims (restored automatically on unstasis) before cold-page compression even runs.",
+    before: "5,871 MiB Island · 13,730 MB Gen2 stock",
+    after: "2,470 MiB Island (-58%) · 5,802 MB Gen2 (-58%)",
+    outcome: "Lazy foliage harvesting, 68k dead server particle/audio components destroyed, zone/CDO array dedup, stasised dino anim trims, and 4 GB ArkCas sharing cut uncompressed heap more than in half before zswap even runs.",
   },
   {
     what: "Live-mod layer CPU & file-watch hygiene",
