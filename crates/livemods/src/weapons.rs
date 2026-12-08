@@ -1,34 +1,19 @@
-//! Weapon clip sync: the server tells a player's game its real clip whenever it drops one
-//! of that player's shots or reloads, so a crossbow or longneck can't get stuck empty.
-//!
-//! Weapons with `bClientTriggersHandleFiring` (crossbow, longneck, bows' arrows) fire and
-//! reload on the player's machine first, then ask the server. The server drops a shot it
-//! won't allow (`ServerFireProjectile*` / `ServerNotifyShot*`: blocked muzzle, `CanFire`
-//! false, empty clip) and a reload it won't allow (`ServerStartReload`: clip already full,
-//! wrong state) without telling the player. The player's game has then spent the arrow
-//! (clip 0) while the server still holds it (clip 1); its reload is refused as "already
-//! full", and `bClientAlreadyReloaded` blocks every retry until a 2x-reload-time timer:
-//! "can't shoot, can't reload" for seconds, or until the weapon is put away. Read from
-//! ShooterGame.pdb: `AShooterWeapon::StartReload`, `CanReload`, `Tick`,
-//! `AShooterWeapon_Projectile::ServerFireProjectile_Implementation`, `ClientSetClipAmmo_Implementation`.
-//!
-//! The fix wraps those RPCs' native exec thunks (`UFunction::Func`) and, when one changed
-//! nothing on the server, sends the existing `ClientSetClipAmmo(clip, false)` RPC with the
-//! server's clip. Every outcome is counted in `<map>/weapon-sync.json`; each drop is a line
-//! in `weapon-sync.jsonl`.
-use crate::rpc::{self, Wrapped};
-use crate::{players, reflect};
+//! Weapon clip sync: sends `ClientSetClipAmmo` whenever the server drops a client-predicted shot or reload.
+use crate::players;
+use crate::rpc::{self, RetryInstall, Wrapped};
+use ark_contracts::kv::atomic_write_logged;
+use ark_contracts::paths::{WEAPON_SYNC_JSON, WEAPON_SYNC_JSONL, WEAPON_SYNC_SELFTEST, WEAPON_SYNC_SELFTEST_RES};
+use ark_server_abi::offsets::{DESTROY_ACTOR, SPAWN_ACTOR};
+use ark_server_abi::reflect;
+use ark_server_abi::ue::FActorSpawnParameters;
+use ark_server_abi::watch::Changed;
+use ark_server_abi::world::{game_world, load_class};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 
-const STATIC_LOAD_CLASS: usize = 0x1d4e950;
-const SPAWN_ACTOR: usize = 0x26f4d40;
-const DESTROY_ACTOR: usize = 0x26f5310;
-
-/// `bPendingReload` is bit 6 of the bitfield byte that starts with the reflected
-/// `bDontActuallyConsumeItemAmmo` (bit 0).
+/// `bPendingReload` is bit 6 of the bitfield byte starting at `bDontActuallyConsumeItemAmmo`.
 const PENDING_RELOAD_MASK: u8 = 1 << 6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -75,7 +60,6 @@ const HOOKS: &[Hook] = &[
     Hook { class: "ShooterWeapon", func: "ServerStartReload", kind: Kind::Reload, wrapper: w_start_reload, orig: &ORIG_START_RELOAD },
 ];
 
-/// What the server held before and after one RPC.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Snap {
     pub clip: i32,
@@ -84,12 +68,9 @@ pub struct Snap {
     pub pending_reload: bool,
 }
 
-/// True when the RPC changed nothing the player's game predicted: the server dropped it.
 pub fn dropped(kind: Kind, before: Snap, after: Snap) -> bool {
     match kind {
         Kind::Fire => after.clip == before.clip && after.last_fire_time == before.last_fire_time,
-        // Reloading (2) or a pending reload means the server took it; an instant reload
-        // (bIgnoreReloadState) shows as a changed clip.
         Kind::Reload => !after.pending_reload && after.state != 2 && after.clip == before.clip,
     }
 }
@@ -109,16 +90,11 @@ struct Log {
     counts: Counts,
 }
 
-static LOG: Mutex<Log> = Mutex::new(Log { dir: None, counts: Counts { fire_ok: 0, fire_dropped: 0, reload_ok: 0, reload_dropped: 0, corrections: 0, correction_failed: 0 } });
+static LOG: Mutex<Log> = Mutex::new(Log {
+    dir: None,
+    counts: Counts { fire_ok: 0, fire_dropped: 0, reload_ok: 0, reload_dropped: 0, corrections: 0, correction_failed: 0 },
+});
 
-/// Where one weapon class keeps the fields a snapshot reads.
-///
-/// The Linux build's layout differs from ShooterGameServer.pdb (AShooterWeapon fields sit
-/// 0x18-0x20 lower), so nothing here is a PDB offset. Reflected fields come from the
-/// engine; the three it doesn't reflect sit at fixed distances from reflected neighbours,
-/// the same in the PDB and in the Linux code (`CanFire`, `CanReload`, `HandleFiring`):
-/// `CurrentState` and `LastFireTime` at `CurrentAmmo` - 0x10 / - 0x8, `bPendingReload`
-/// in `bDontActuallyConsumeItemAmmo`'s byte.
 #[derive(Clone, Copy, Debug)]
 struct Layout {
     clip: usize,
@@ -133,7 +109,14 @@ fn layout(weapon: usize) -> Option<Layout> {
     let clip = reflect::offset(weapon, "CurrentAmmoInClip")?;
     let (flags, first_bit) = reflect::bool_spec(weapon, "bDontActuallyConsumeItemAmmo")?;
     let config = reflect::offset(weapon, "WeaponConfig")?;
-    (clip == ammo + 4 && first_bit == 1 && ammo >= 0x10).then_some(Layout { clip, state: ammo - 0x10, last_fire_time: ammo - 0x8, flags, per_clip: config + 8 })
+    // `CurrentState` and `LastFireTime` sit at fixed offsets before `CurrentAmmo` on Linux.
+    (clip == ammo + 4 && first_bit == 1 && ammo >= 0x10).then_some(Layout {
+        clip,
+        state: ammo - 0x10,
+        last_fire_time: ammo - 0x8,
+        flags,
+        per_clip: config + 8,
+    })
 }
 
 fn snap(weapon: usize, l: Layout) -> Snap {
@@ -164,7 +147,7 @@ fn wrapped(kind: Kind, orig: &AtomicUsize, this: usize, stack: usize, result: us
 }
 
 fn record(weapon: usize, l: Layout, kind: Kind, drop: bool, corrected: Option<bool>, before: Snap, after: Snap) {
-    let Ok(mut g) = LOG.lock() else { return };
+    let mut g = LOG.lock().unwrap_or_else(|e| e.into_inner());
     let c = &mut g.counts;
     match (kind, drop) {
         (Kind::Fire, false) => c.fire_ok += 1,
@@ -182,9 +165,12 @@ fn record(weapon: usize, l: Layout, kind: Kind, drop: bool, corrected: Option<bo
         c.fire_ok, c.fire_dropped, c.reload_ok, c.reload_dropped, c.corrections, c.correction_failed
     );
     let Some(dir) = g.dir.clone() else { return };
-    let _ = std::fs::write(dir.join("weapon-sync.json"), summary);
+    atomic_write_logged("livemods", &dir.join(WEAPON_SYNC_JSON), &summary);
     if drop {
-        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
         let current_ammo = reflect::get::<i32>(weapon, "CurrentAmmo").unwrap_or(-1);
         let per_clip = unsafe { *((weapon + l.per_clip) as *const i32) };
         let line = format!(
@@ -196,112 +182,74 @@ fn record(weapon: usize, l: Layout, kind: Kind, drop: bool, corrected: Option<bo
             before.pending_reload,
             corrected == Some(true),
         );
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("weapon-sync.jsonl")) {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(WEAPON_SYNC_JSONL)) {
             let _ = f.write_all(line.as_bytes());
         }
     }
 }
 
-fn to_wide(s: &str) -> Vec<u32> {
-    s.chars().map(|c| c as u32).chain([0]).collect()
-}
+static INSTALL: Mutex<RetryInstall> = Mutex::new(RetryInstall::new());
 
-/// Ticks seen while not installed; a missing class is retried every 1024 ticks, 8 times.
-static INSTALL_TRIES: Mutex<(bool, u32)> = Mutex::new((false, 0));
-
-/// Called every game-mode tick on the game thread; installs once.
-pub fn tick(dir: &Path, ch: &crate::watch::Changed) {
-    // A request written before the hooks went in is picked up the pass they do.
-    let just_installed = install(dir);
-    if (just_installed || ch.has("weapon-sync.selftest")) && INSTALL_TRIES.lock().is_ok_and(|g| g.0) {
+pub fn tick(dir: &Path, ch: &Changed) {
+    let mut inst = INSTALL.lock().unwrap_or_else(|e| e.into_inner());
+    let just_installed = inst.try_step(|| {
+        LOG.lock().unwrap_or_else(|e| e.into_inner()).dir = Some(dir.to_path_buf());
+        let mut hooked = Vec::new();
+        for h in HOOKS {
+            match rpc::wrap(h.class, h.func, &format!("WEAPONSYNC_{}", h.func), h.wrapper, h.orig) {
+                Wrapped::NoClass => {
+                    eprintln!("livemods: weapon sync: class {} not found yet", h.class);
+                    return false;
+                }
+                Wrapped::Failed(why) => eprintln!("livemods: weapon sync: {why}; not hooking"),
+                Wrapped::Ok => hooked.push(format!("{}({:?})", h.func, h.kind)),
+            }
+        }
+        eprintln!("livemods: weapon sync on: {}", hooked.join(", "));
+        true
+    });
+    let ready = inst.done;
+    drop(inst);
+    if (just_installed || ch.has(WEAPON_SYNC_SELFTEST)) && ready {
         self_test(dir);
     }
 }
 
-/// True on the pass the hooks went in.
-fn install(dir: &Path) -> bool {
-    let Ok(mut st) = INSTALL_TRIES.lock() else { return false };
-    let (done, n) = &mut *st;
-    if *done || *n >= 8 * crate::RETRY_PASSES {
-        return false;
-    }
-    *n += 1;
-    if *n % crate::RETRY_PASSES != 1 {
-        return false;
-    }
-    if let Ok(mut g) = LOG.lock() {
-        g.dir = Some(dir.to_path_buf());
-    }
-    let mut hooked = Vec::new();
-    for h in HOOKS {
-        match rpc::wrap(h.class, h.func, &format!("WEAPONSYNC_{}", h.func), h.wrapper, h.orig) {
-            Wrapped::NoClass => {
-                eprintln!("livemods: weapon sync: class {} not found yet", h.class);
-                return false;
-            }
-            Wrapped::Failed(why) => eprintln!("livemods: weapon sync: {why}; not hooking"),
-            Wrapped::Ok => hooked.push(format!("{}({:?})", h.func, h.kind)),
-        }
-    }
-    eprintln!("livemods: weapon sync on: {}", hooked.join(", "));
-    *done = true;
-    true
-}
-
-#[repr(C)]
-struct SpawnParams {
-    name: [i32; 2],
-    template: usize,
-    owner: usize,
-    instigator: usize,
-    override_level: usize,
-    flags: u32,
-    extra_spawn_data: i32,
-    object_flags: u32,
-    _pad34: u32,
-    attach_comp: usize,
-    attach_bone: [i32; 2],
-}
-
 fn counts_line() -> String {
-    let Ok(g) = LOG.lock() else { return String::new() };
+    let g = LOG.lock().unwrap_or_else(|e| e.into_inner());
     let c = &g.counts;
-    format!("fire_ok={} fire_dropped={} reload_ok={} reload_dropped={} corrections={} correction_failed={}", c.fire_ok, c.fire_dropped, c.reload_ok, c.reload_dropped, c.corrections, c.correction_failed)
+    format!(
+        "fire_ok={} fire_dropped={} reload_ok={} reload_dropped={} corrections={} correction_failed={}",
+        c.fire_ok, c.fire_dropped, c.reload_ok, c.reload_dropped, c.corrections, c.correction_failed
+    )
 }
 
-/// Proof on a testmap without a player: `<map>/weapon-sync.selftest` spawns a crossbow,
-/// sends it a reload and a shot the server must refuse (no owner, no ammo), and writes what
-/// the hooks counted to `weapon-sync.selftest.res`.
 fn self_test(dir: &Path) {
-    let req = dir.join("weapon-sync.selftest");
+    let req = dir.join(WEAPON_SYNC_SELFTEST);
     if !req.exists() {
         return;
     }
     let _ = std::fs::remove_file(&req);
-    // Each step reaches the disk before the next runs, so a crash names its step.
-    let res = dir.join("weapon-sync.selftest.res");
+    let res = dir.join(WEAPON_SYNC_SELFTEST_RES);
     let _ = std::fs::write(&res, "");
     let step = |line: String| {
-        use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&res) {
             let _ = writeln!(f, "{line}");
             let _ = f.sync_all();
         }
     };
     step(format!("before: {}", counts_line()));
-    let world = reflect::game_world();
-    let base = rpc::root_uobject_class();
-    let load: extern "C" fn(usize, usize, *const u32, *const u32, u32, usize) -> usize = unsafe { std::mem::transmute(STATIC_LOAD_CLASS) };
-    let path = to_wide("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapCrossbow.WeapCrossbow_C");
+    let world = game_world();
     step(format!("loading class (world {world:#x})"));
-    let cls = if base != 0 { load(base, 0, path.as_ptr(), std::ptr::null(), 0, 0) } else { 0 };
+    let cls = load_class("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapCrossbow.WeapCrossbow_C").unwrap_or(0);
     if world == 0 || cls == 0 {
         step(format!("no world ({world:#x}) or class ({cls:#x})"));
     } else {
         let loc = [0f32, 0.0, 25000.0];
         let rot = [0f32; 3];
-        let params = SpawnParams { name: [0, 0], template: 0, owner: 0, instigator: 0, override_level: 0, flags: 0x05, extra_spawn_data: 0, object_flags: 0x40, _pad34: 0, attach_comp: 0, attach_bone: [0, 0] };
-        let spawn: extern "C" fn(usize, usize, *const [f32; 3], *const [f32; 3], *const SpawnParams) -> usize = unsafe { std::mem::transmute(SPAWN_ACTOR) };
+        let params = FActorSpawnParameters::no_fail(0x40);
+        let spawn: extern "C" fn(usize, usize, *const [f32; 3], *const [f32; 3], *const FActorSpawnParameters) -> usize =
+            unsafe { std::mem::transmute(SPAWN_ACTOR) };
         step(format!("spawning {cls:#x}"));
         let w = spawn(world, cls, &loc, &rot, &params);
         if w == 0 {
@@ -312,9 +260,6 @@ fn self_test(dir: &Path) {
             if let Some(l) = l {
                 step(format!("snap {:?}", snap(w, l)));
             }
-            // No pawn owns this crossbow, so the server refuses the reload: the wrapper must
-            // count a dropped reload and send the correction. (Firing an unowned weapon
-            // crashes inside the engine, so the self-test doesn't.)
             step("calling ServerStartReload".into());
             step(format!("ServerStartReload called={}", players::call_on(w, "ServerStartReload")));
             step(format!("after reload: {}", counts_line()));
@@ -336,7 +281,6 @@ mod tests {
     #[test]
     fn shot_the_server_took_is_not_dropped() {
         assert!(!dropped(Kind::Fire, s(1, 10.0, 0, false), s(0, 12.0, 0, false)));
-        // infinite-ammo weapons fire without spending: the fire time still moves
         assert!(!dropped(Kind::Fire, s(1, 10.0, 0, false), s(1, 12.0, 0, false)));
     }
 
@@ -349,7 +293,6 @@ mod tests {
     fn reload_outcomes() {
         assert!(!dropped(Kind::Reload, s(0, 0.0, 0, false), s(0, 0.0, 2, true)));
         assert!(dropped(Kind::Reload, s(1, 0.0, 0, false), s(1, 0.0, 0, false)));
-        // instant reload (bIgnoreReloadState) fills the clip with no reloading state
         assert!(!dropped(Kind::Reload, s(0, 0.0, 0, false), s(1, 0.0, 0, false)));
     }
 }

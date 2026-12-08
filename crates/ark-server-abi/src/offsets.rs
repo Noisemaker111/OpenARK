@@ -1,0 +1,263 @@
+//! Verified Linux ShooterGameServer (v361.7) binary addresses, prologues, vtable slots, and UE4 struct field offsets.
+
+/// Linux ShooterGameServer is non-PIE (loaded at 0x400000); executable text ends below this address.
+pub const EXE_END: usize = 0x0600_0000;
+
+/// Wild creatures belong to teams < 50_000; players and tribes start at 50_000.
+pub const WILD_TEAM_MAX: i32 = 50_000;
+
+/// Full-rate combat/hitbox radius around each player (150 m). Shared by arkfix adaptive tick,
+/// livemods netrate replication/animation, and livemods arrow hitreg.
+pub const COMBAT_RADIUS_CM: f32 = 15_000.0;
+
+// ---------------------------------------------------------------------------
+// Global engine pointers and counters (Linux ShooterGameServer v361.7)
+// ---------------------------------------------------------------------------
+pub const GENGINE: usize = 0x59958f8;
+pub const GWARN: usize = 0x59202c8;
+pub const NAMES_PTR: usize = 0x5956f30;
+pub const GFRAME_COUNTER: usize = 0x5938be8;
+pub const GUNSTASIS_FRAME_COUNTER: usize = 0x58257e0;
+pub const GUOBJECT_CHUNKS: usize = 0x595b7f0;
+pub const GUOBJECT_NUM: usize = 0x595b804;
+pub const ACTIVE_MODS: usize = 0x5957488;
+pub const TICK_MANAGER: usize = 0x5996c08;
+pub const HEARTBEAT_RUN_FLAG: usize = 0x597b624;
+pub const EXIT_SAVE_PENDING: usize = 0x5938b27;
+pub const REQUESTING_EXIT: usize = 0x5938b26;
+pub const SYSCALL_PLT: usize = 0x6471f0;
+pub const SYSCALL_GOT: usize = 0x5824780;
+
+pub const GPHYSX_SCENE_MAP_DATA: usize = 0x59a6480;
+pub const GPHYSX_SCENE_MAP_INLINE_HASH: usize = 0x59a64b8;
+pub const GPHYSX_SCENE_MAP_SEC_HASH: usize = 0x59a64c0;
+pub const GPHYSX_SCENE_MAP_HASH_SIZE: usize = 0x59a64c8;
+
+// ---------------------------------------------------------------------------
+// UE4 UObject / UStruct / UClass / UProperty / FFrame offsets
+// ---------------------------------------------------------------------------
+pub const OBJ_FLAGS: usize = 0x08;
+pub const OBJ_INDEX: usize = 0x0c;
+pub const OBJ_CLASS: usize = 0x10;
+pub const OBJ_NAME: usize = 0x18;
+pub const OBJ_OUTER: usize = 0x20;
+
+/// `RF_Unreachable | RF_PendingKill` — the bits `FWeakObjectPtr::Get` (0x1d56c00) rejects.
+pub const DEAD_FLAGS: u32 = 0x100 | 0x4000;
+/// `RF_ClassDefaultObject | RF_Unreachable | RF_PendingKill | RF_BeginDestroyed | RF_FinishDestroyed`.
+pub const INVALID_OBJ_FLAGS: u32 = 0x1c110;
+
+pub const FIELD_NAME: usize = 0x18;
+pub const FIELD_NEXT: usize = 0x28;
+pub const STRUCT_SUPER: usize = 0x30;
+pub const STRUCT_CHILDREN: usize = 0x38;
+pub const STRUCT_SCRIPT: usize = 0x48;
+pub const STRUCT_PROPERTY_LINK: usize = 0x60;
+pub const CLASS_CDO: usize = 0xf8;
+/// `UFunction::Func` (GCC pointer-to-member: address + this-adjust).
+pub const FUNCTION_FUNC: usize = 0xa8;
+
+pub const PROP_ARRAY_DIM: usize = 0x30;
+pub const PROP_ELEM_SIZE: usize = 0x34;
+pub const PROP_OFFSET: usize = 0x4c;
+pub const PROP_LINK_NEXT: usize = 0x50;
+pub const ARRAY_INNER: usize = 0x70;
+pub const STRUCT_PROP_STRUCT: usize = 0x70;
+pub const BOOL_BYTE_OFFSET: usize = 0x71;
+pub const BOOL_BYTE_MASK: usize = 0x72;
+/// `UProperty::ImportText_Internal` vtable offset (verified from Linux `UObject::LoadConfig`).
+pub const PROP_IMPORT_TEXT_VTABLE: usize = 0x278;
+
+/// `FFrame::Node`, `FFrame::Code`, `FFrame::Locals`.
+pub const FRAME_NODE: usize = 0x10;
+pub const FRAME_CODE: usize = 0x20;
+pub const FRAME_LOCALS: usize = 0x28;
+
+// ---------------------------------------------------------------------------
+// UWorld / ULevel / AActor / Component / Movement / Mesh / Zone / BT offsets
+// ---------------------------------------------------------------------------
+pub const WORLD_PERSISTENT_LEVEL: usize = 0xf8;
+pub const WORLD_GAME_STATE: usize = 0x128;
+pub const WORLD_AUTH_GAME_MODE: usize = 0x250;
+pub const WORLD_LEVELS: usize = 0x270;
+pub const WORLD_TIME_SECONDS: usize = 0xad0;
+pub const WORLD_LOADED_AT_TIME: usize = 0xad8;
+pub const WORLD_FLAGS: usize = 0xbf0;
+pub const LEVEL_ACTORS: usize = 0x88;
+
+pub const ACTOR_STASIS_OFF: usize = 0x88;
+pub const ACTOR_STASIS_BIT: u8 = 0x40;
+/// `AActor::bPendingNetUpdate` (+0x89 bit 0 on Linux).
+pub const ACTOR_NET_DIRTY_BYTE: usize = 0x89;
+pub const ACTOR_STASIS_CHECK_COMPONENT: usize = 0x150;
+pub const ACTOR_LAST_UNSTASIS_FRAME: usize = 0x1b8;
+pub const ACTOR_TEAM: usize = 0x210;
+pub const ACTOR_ROOT_COMPONENT: usize = 0x248;
+
+pub const SCENE_COMP_QUAT: usize = 0xd0;
+pub const SCENE_COMP_LOC: usize = 0xe0;
+pub const SCENE_COMP_CUSTOM_LOC_BYTE: usize = 0x100;
+
+/// `UActorComponent::GetOwner` (0x2519f00) cached owner flags and pointer.
+pub const COMP_HAS_CACHED_OWNER: usize = 0xb0;
+pub const COMP_CACHED_OWNER: usize = 0xb8;
+
+/// `UCharacterMovementComponent` offsets (`CalcVelocity` 0x25767c0, `IsFalling` 0x2576710).
+pub const MOVE_VELOCITY: usize = 0xdc;
+pub const MOVE_MODE: usize = 0x178;
+pub const MOVE_ACCEL: usize = 0x2d4;
+
+/// `USkeletalMeshComponent` Linux bitfields and tick flags.
+pub const MESH_TICK_FLAGS_39: usize = 0x39;
+pub const TICK_BIT_CAN_EVER_TICK: u16 = 1 << 1;
+pub const TICK_BIT_REGISTERED: u16 = 1 << 7;
+pub const TICK_BIT_ENABLED: u16 = 1 << 8;
+
+pub const MESH_FLAGS_874: usize = 0x874;
+pub const BIT_ONLY_TICK_DONT_DISABLE_DEDI: u32 = 1 << 12;
+pub const BIT_NEVER_TICK_DEDI: u32 = 1 << 15;
+pub const BIT_FORCE_DISABLE_PHYSICS_DEDI: u32 = 1 << 17;
+pub const BIT_ALWAYS_FORCE_KINEMATICS_DEDI: u32 = 1 << 22;
+
+pub const MESH_FLAGS_A10: usize = 0xa10;
+pub const BIT_UPDATED_KINEMATICS: u32 = 1 << 7;
+pub const BIT_KINEMATICS_SLEEPING: u32 = 1 << 9;
+pub const BIT_DEDI_FORCE_EVERY_FRAME: u32 = 1 << 10;
+
+/// `USkeletalMeshComponent::LastMeshGameplayRelevantTime` (`f64`, checked against `World->TimeSeconds < 6.0`).
+pub const MESH_LAST_GAMEPLAY_RELEVANT_TIME_9A8: usize = 0x9a8;
+pub const MESH_GAMEPLAY_RELEVANT_WINDOW_S: f64 = 6.0;
+
+/// Verified `UWorld::TimeSince` and `USkeletalMeshComponent::LastMeshGameplayRelevantTime` load sites.
+pub const WORLD_TIME_SINCE_SITE: usize = 0x2987400;
+pub const WORLD_TIME_SINCE_BYTES: &[u8] = &[0xf2, 0x0f, 0x10, 0x8f, 0xd0, 0x0a, 0x00, 0x00];
+pub const MESH_RELEVANT_LOAD_SITE: usize = 0xa39eba;
+pub const MESH_RELEVANT_LOAD_BYTES: &[u8] = &[0xf2, 0x0f, 0x10, 0x81, 0xa8, 0x09, 0x00, 0x00];
+
+/// `UPrimalItem::ItemID` (`+0x254`) and `ANPCZoneManager::UseDesiredNumberOfNPC` offset from `DesiredNumberOfNPC`.
+pub const PRIMAL_ITEM_ID: usize = 0x254;
+pub const ZONE_USE_DESIRED_DELTA: usize = 0xb4;
+
+/// Native `ANPCZoneVolume` fields (`ANPCZoneManager::Report` 0x972ef2..0x973110).
+pub const VOL_HIBERNATED_WEIGHTS: usize = 0x4e0;
+pub const VOL_OVERLAPPED_DINOS: usize = 0x4e8;
+pub const VOL_COUNT_WEIGHTS: usize = 0x4f8;
+
+/// `UBehaviorTree` / `UBTNode` / `UBTCompositeNode` / `FBTCompositeChild` layout.
+pub const BT_ROOT: usize = 0x28;
+pub const BTNODE_NAME: usize = 0x28;
+pub const BTCOMP_CHILDREN: usize = 0x50;
+pub const BTCOMP_SERVICES: usize = 0x60;
+pub const BTCHILD_SIZE: usize = 0x30;
+
+// ---------------------------------------------------------------------------
+// Verified Linux function addresses, prologues, and vtable slots
+// ---------------------------------------------------------------------------
+pub const CALL_BY_NAME: usize = 0x1d33bc0;
+pub const CALL_BY_NAME_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53];
+
+pub const FNAME_INIT_ANSI: usize = 0x1c89460;
+pub const FNAME_INIT_ANSI_PROLOGUE: &[u8] = &[0x89, 0xd0, 0x31, 0xd2, 0x41, 0xb8, 0x01, 0x00, 0x00, 0x00];
+
+pub const FMEMORY_FREE: usize = 0x1af8e30;
+pub const FMEMORY_FREE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb];
+
+pub const WEAK_PTR_GET: usize = 0x1d56c00;
+pub const WEAK_PTR_GET_PROLOGUE: &[u8] = &[0x8b, 0x4f, 0x04, 0x31, 0xc0, 0x85, 0xc9, 0x74, 0x60];
+
+pub const WEAK_PTR_ASSIGN: usize = 0x1d56970;
+pub const WEAK_PTR_ASSIGN_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x49, 0x89, 0xfe, 0x48, 0x85, 0xf6];
+
+pub const GET_GAME_WORLD: usize = 0x2630050;
+pub const GET_GAME_WORLD_PROLOGUE: &[u8] = &[0x8b, 0x8f, 0x28, 0x09, 0x00, 0x00, 0x31, 0xd2, 0xeb, 0x09];
+
+pub const PROCESS_EVENT: usize = 0x1d34e20;
+pub const PROCESS_EVENT_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xa0, 0x00];
+/// Itanium vtable slot for `UObject::ProcessEvent` (Windows slot 60 + second destructor).
+pub const SLOT_PROCESS_EVENT: usize = 61;
+
+pub const STATIC_FIND_OBJECT: usize = 0x1d4b6f0;
+pub const STATIC_LOAD_CLASS: usize = 0x1d4e950;
+pub const STATIC_EXEC: usize = 0x1d155d0;
+pub const RESET_LOADERS: usize = 0x1cdf710;
+pub const UOBJECT_RENAME: usize = 0x1d0e920;
+
+pub const SPAWN_ACTOR: usize = 0x26f4d40;
+pub const DESTROY_ACTOR: usize = 0x26f5310;
+pub const ACTOR_DESTROY: usize = 0x2521550;
+pub const ACTOR_DESTROY_SLOT: usize = 163;
+pub const TELEPORT_TO: usize = 0x25172a0;
+pub const SET_ACTOR_TICK_ENABLED: usize = 0x2517ff0;
+pub const SET_COMP_TICK_ENABLED: usize = 0x252afc0;
+pub const SET_COMP_TICK_ENABLED_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x41];
+pub const UPDATE_PHYSICS_VOLUME: usize = 0x27ded30;
+pub const VSLOT_ACTOR_UNSTASIS: usize = 0x368;
+pub const DINO_UNSTASIS: usize = 0xa9a710;
+pub const GET_TARGETING_DESIRE: usize = 0xa71ca0;
+pub const FIND_TARGET: usize = 0xa741f0;
+pub const SORT_ACTOR_LIST: usize = 0x26edea0;
+
+pub const RESCALE_ALL_STATS: usize = 0xa5df10;
+pub const RESCALE_ALL_STATS_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb];
+pub const RECALC_SPOILING_TIME: usize = 0xb82350;
+pub const RECALC_SPOILING_TIME_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x48, 0x83, 0xec, 0x18];
+pub const GET_MAX_ITEM_QUANTITY: usize = 0xb781c0;
+pub const GET_MAX_ITEM_QUANTITY_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53];
+pub const SERVER_SPLIT_ITEM_STACK: usize = 0xb5e3b0;
+pub const SERVER_SPLIT_ITEM_STACK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53];
+
+pub const UPDATE_ZONE: usize = 0x970e30;
+pub const UPDATE_ZONE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x50];
+pub const APPLY_DAMAGE: usize = 0x263a100;
+pub const APPLY_DAMAGE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x58];
+
+// Live-mod mounting addresses & vtable slots (`UEngine::LoadMap` sequence).
+pub const FMODINFO_SIZE: usize = 0x30;
+pub const SUBSYSTEM_GET: usize = 0x827230;
+pub const SUBSYSTEM_GET_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x49, 0x89, 0xf6];
+pub const SET_MODS: usize = 0x1caeeb0;
+pub const SET_MODS_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53];
+pub const LOAD_GAME_MODS: usize = 0xe015a0;
+pub const LOAD_GAME_MODS_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55];
+pub const STEAM_CONVERT_IDS: usize = 0x351b6b0;
+pub const LOAD_INSTALLED_MODS: usize = 0x3527b30;
+pub const LOAD_INSTALLED_MODS_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53];
+pub const SUBSYSTEM_WORKSHOP: usize = 0x108;
+pub const SLOT_LOAD_GAME_MODS: usize = 0x238;
+pub const SLOT_POST_LOADED_MODS: usize = 0x240;
+pub const SLOT_CONVERT_IDS: usize = 0x18;
+
+// Server tick manager & session addresses shared across arkfix / offpc.
+pub const END_FRAME_ADDR: usize = 0x296f410;
+pub const END_FRAME_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56];
+pub const SESSION_TICK_ADDR: usize = 0xec4960;
+pub const SESSION_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57];
+pub const FAILED_AUTH_CONNECTIONS_NUM: usize = 0x4d0;
+pub const FAILED_AUTH_IDS_NUM: usize = 0x4e0;
+
+/// Checks whether the live server binary bytes at `addr` match `expected`.
+///
+/// # Safety
+/// `addr` must point to mapped executable memory of at least `expected.len()` bytes.
+#[inline]
+pub unsafe fn prologue_ok(addr: usize, expected: &[u8]) -> bool {
+    unsafe { std::slice::from_raw_parts(addr as *const u8, expected.len()) == expected }
+}
+
+/// Reads `UActorComponent::PrimaryComponentTick` flags at odd offset `+0x39` without UB.
+///
+/// # Safety
+/// `mesh` must point to a valid `UActorComponent` with at least `0x3b` readable bytes.
+#[inline]
+pub unsafe fn read_tick_flags(mesh: usize) -> u16 {
+    unsafe { ((mesh + MESH_TICK_FLAGS_39) as *const u16).read_unaligned() }
+}
+
+/// Writes `UActorComponent::PrimaryComponentTick` flags at odd offset `+0x39` without UB.
+///
+/// # Safety
+/// `mesh` must point to a valid `UActorComponent` with at least `0x3b` writable bytes.
+#[inline]
+pub unsafe fn write_tick_flags(mesh: usize, val: u16) {
+    unsafe { ((mesh + MESH_TICK_FLAGS_39) as *mut u16).write_unaligned(val) }
+}

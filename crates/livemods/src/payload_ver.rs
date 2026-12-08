@@ -1,14 +1,9 @@
-//! Advertises the expected client payload version in Steam `A2S_RULES` (`ARKPAYLOAD_i`)
-//! via `ISteamGameServer::SetKeyValue` (slot 20 / `+0xA0`, verified in `ShooterGameServer`),
-//! and notifies `livemods` immediately when the published version changes so already-connected
-//! players hot-swap in-game without waiting for the 5 s Steam refresh.
-//!
-//! Reads `<state_dir>/wanted-payload.txt` if present (per-testmap override), otherwise
-//! reads `"version"` from `/srv/ark/client/payload-latest.json`. Watches both directories
-//! with inotify (zero polling when quiet) and re-applies `SetKeyValue` every 5 s so
-//! periodic `UpdatePublishedSettings` (`ClearAllKeyValues`) refreshes keep `ARKPAYLOAD_i`
-//! advertised.
-
+//! Advertises expected client payload version in Steam A2S_RULES (`ARKPAYLOAD_i`) and detects manifest updates.
+use ark_contracts::paths::WANTED_PAYLOAD_TXT;
+#[cfg(target_os = "linux")]
+use ark_contracts::paths::{GLOBAL_PAYLOAD_DIR, GLOBAL_PAYLOAD_MANIFEST, GLOBAL_PAYLOAD_NAME};
+#[cfg(target_os = "linux")]
+use ark_server_abi::watch::{Changed, DirWatch};
 #[cfg(target_os = "linux")]
 use std::ffi::{CString, c_char, c_void};
 use std::path::Path;
@@ -17,15 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
-const GLOBAL_MANIFEST: &str = "/srv/ark/client/payload-latest.json";
-#[cfg(target_os = "linux")]
-const GLOBAL_MANIFEST_DIR: &str = "/srv/ark/client";
-#[cfg(target_os = "linux")]
-const GLOBAL_MANIFEST_NAME: &str = "payload-latest.json";
-#[cfg(target_os = "linux")]
-const OVERRIDE_NAME: &str = "wanted-payload.txt";
-#[cfg(target_os = "linux")]
-const SET_KEY_VALUE_SLOT: usize = 0xA0 / 8; // slot 20 on ISteamGameServer012 (Linux & Win64)
+const SET_KEY_VALUE_SLOT: usize = 0xA0 / 8; // ISteamGameServer012::SetKeyValue slot 20
 #[cfg(target_os = "linux")]
 const REFRESH_EVERY: Duration = Duration::from_secs(5);
 
@@ -34,7 +21,7 @@ static LAST_ADVERTISED: AtomicU64 = AtomicU64::new(0);
 #[cfg(target_os = "linux")]
 thread_local! {
     static LAST_STEAM_REFRESH: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
-    static GLOBAL_WATCH: std::cell::RefCell<Option<crate::watch::Watch>> = const { std::cell::RefCell::new(None) };
+    static GLOBAL_WATCH: std::cell::RefCell<Option<DirWatch>> = const { std::cell::RefCell::new(None) };
 }
 
 pub fn current_wanted() -> Option<u64> {
@@ -43,12 +30,11 @@ pub fn current_wanted() -> Option<u64> {
 }
 
 pub fn read_wanted_version_from(state_dir: &Path, global_manifest: &Path) -> Option<u64> {
-    if let Ok(raw) = std::fs::read_to_string(state_dir.join("wanted-payload.txt")) {
-        if let Ok(v) = raw.trim().trim_start_matches('v').parse::<u64>() {
-            if v > 0 {
-                return Some(v);
-            }
-        }
+    if let Ok(raw) = std::fs::read_to_string(state_dir.join(WANTED_PAYLOAD_TXT))
+        && let Ok(v) = raw.trim().trim_start_matches('v').parse::<u64>()
+        && v > 0
+    {
+        return Some(v);
     }
     let raw = std::fs::read_to_string(global_manifest).ok()?;
     parse_version_field(&raw)
@@ -56,7 +42,7 @@ pub fn read_wanted_version_from(state_dir: &Path, global_manifest: &Path) -> Opt
 
 #[cfg(target_os = "linux")]
 fn read_wanted_version(state_dir: &Path) -> Option<u64> {
-    read_wanted_version_from(state_dir, Path::new(GLOBAL_MANIFEST))
+    read_wanted_version_from(state_dir, Path::new(GLOBAL_PAYLOAD_MANIFEST))
 }
 
 pub fn parse_version_field(json: &str) -> Option<u64> {
@@ -73,16 +59,11 @@ pub fn parse_version_field(json: &str) -> Option<u64> {
 }
 
 #[cfg(target_os = "linux")]
-unsafe extern "C" {
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-}
-
-#[cfg(target_os = "linux")]
 unsafe fn set_steam_key_value(key: &str, val: &str) -> bool {
     type SteamGameServerFn = unsafe extern "C" fn() -> *mut c_void;
     type SetKeyValueFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char);
 
-    let sym = unsafe { dlsym(std::ptr::null_mut(), c"SteamGameServer".as_ptr()) };
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"SteamGameServer".as_ptr()) };
     if sym.is_null() {
         return false;
     }
@@ -105,18 +86,14 @@ unsafe fn set_steam_key_value(key: &str, val: &str) -> bool {
     true
 }
 
-/// Checks inotify watches for immediate changes to `<state_dir>/wanted-payload.txt` or
-/// `/srv/ark/client/payload-latest.json` (zero disk I/O when quiet), and refreshes
-/// `ISteamGameServer::SetKeyValue("ARKPAYLOAD_i", ...)` every 5 s.
-/// Returns `true` whenever `current_wanted()` changed on this tick.
 #[cfg(target_os = "linux")]
-pub fn tick(state_dir: &Path, ch: &crate::watch::Changed) -> bool {
+pub fn tick(state_dir: &Path, ch: &Changed) -> bool {
     let global_changed = GLOBAL_WATCH.with(|w| {
         let mut w = w.borrow_mut();
-        let watch = w.get_or_insert_with(|| crate::watch::Watch::new(Path::new(GLOBAL_MANIFEST_DIR)));
-        watch.drain().has(GLOBAL_MANIFEST_NAME)
+        let watch = w.get_or_insert_with(|| DirWatch::new(Path::new(GLOBAL_PAYLOAD_DIR)));
+        watch.drain().has(GLOBAL_PAYLOAD_NAME)
     });
-    let file_changed = ch.has(OVERRIDE_NAME) || global_changed;
+    let file_changed = ch.has(WANTED_PAYLOAD_TXT) || global_changed;
 
     let now = Instant::now();
     let refresh_due = LAST_STEAM_REFRESH.with(|c| c.get().is_none_or(|t| now.duration_since(t) >= REFRESH_EVERY));
@@ -173,7 +150,7 @@ mod tests {
         std::fs::write(&manifest, r#"{"version": 6, "sha256": "deadbeef"}"#).unwrap();
         assert_eq!(read_wanted_version_from(&state_dir, &manifest), Some(6));
 
-        let override_path = state_dir.join("wanted-payload.txt");
+        let override_path = state_dir.join(WANTED_PAYLOAD_TXT);
         std::fs::write(&override_path, "v7\n").unwrap();
         assert_eq!(read_wanted_version_from(&state_dir, &manifest), Some(7));
 
