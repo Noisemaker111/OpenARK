@@ -10,7 +10,8 @@ use crate::tick_lists::{
 use crate::{
     BIT_ACTIVE_LEVELS_ONLY, BIT_ADAPTIVE_TICK, BIT_CACHED_PREREQS, BIT_DIRECT_CHAINS, BIT_DIRECT_TICK,
     BIT_FAST_RUNTICKGROUP, BIT_FAST_STARTFRAME, BIT_GT_FAST_PATH, BIT_HEADLESS_VISUAL_SKIP, BIT_INCREMENTAL_TICKS,
-    BIT_PERSISTENT_TICKS, BIT_POSTPHYSICS_DIRECT, BIT_SKIP_SUBLEVEL_WS, active_gt_fast, adaptive, census,
+    BIT_PERSISTENT_TICKS, BIT_POSTPHYSICS_DIRECT, BIT_SKIP_SUBLEVEL_WS, BIT_WORLD_TICK_OPT, active_gt_fast, adaptive,
+    census,
 };
 use ark_server_abi::offsets::{TICK_MANAGER, WORLD_LEVELS};
 use ark_server_abi::ue::gframe_counter;
@@ -374,7 +375,8 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
                 | BIT_INCREMENTAL_TICKS
                 | BIT_ACTIVE_LEVELS_ONLY
                 | BIT_DIRECT_CHAINS
-                | BIT_HEADLESS_VISUAL_SKIP) as usize);
+                | BIT_HEADLESS_VISUAL_SKIP
+                | BIT_WORLD_TICK_OPT) as usize);
         let raw_ll_sig = cached_sig_ready.unwrap_or_else(|| unsafe { level_list_sig(ll_data, ll_num) });
         let sig = raw_ll_sig ^ mask_sig.wrapping_mul(0x517cc1b727220a95);
         let use_cached_prereqs = (mask & BIT_CACHED_PREREQS) != 0;

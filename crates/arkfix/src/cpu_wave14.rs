@@ -2,7 +2,7 @@
 //! lock-free, TLS-free stock-30Hz rate normalization for high-tick-rate world maintenance loops
 //! (`BIT_THROTTLE_WORLD_LOOPS`).
 use crate::gt_cell::GtLazyCell;
-use crate::{BIT_THROTTLE_RCON, BIT_THROTTLE_WORLD_LOOPS, active_gt_fast};
+use crate::{BIT_THROTTLE_RCON, BIT_THROTTLE_WORLD_LOOPS, BIT_WORLD_TICK_OPT, active_gt_fast};
 use ark_server_abi::hash::FastPtrMap;
 use ark_server_abi::offsets::{
     FUNC_NATIVE, NAME_PERF_THROTTLED_TICK_SLOT, OBJ_CLASS, RCON_ACTIVE_CONNS_NUM, STRUCT_SCRIPT,
@@ -120,7 +120,7 @@ pub(crate) extern "C" fn fast_tag_friendly_structures(ch: usize) {
 
 pub(crate) extern "C" fn fast_throttled_tick(actor: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(THROTTLED_TICK_ORIG.load(Ordering::Relaxed)) };
-    if active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) {
+    if active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) && !active_gt_fast(BIT_WORLD_TICK_OPT) {
         let stride = STOCK_STRIDE_CACHE.load(Ordering::Relaxed);
         if stride > 1 && (next_seq(&THROTTLED_TICK_SEQ) % stride) != 0 {
             return;
@@ -152,11 +152,13 @@ unsafe fn class_has_perf_throttled_impl(actor: usize, cls: usize) -> bool {
 pub(crate) extern "C" fn fast_perf_throttled_tick(actor: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(PERF_THROTTLED_TICK_ORIG.load(Ordering::Relaxed)) };
     if actor >= 0x10000 && active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) {
-        // Check precomputed stride FIRST using a plain static counter so 15/16 calls return in
-        // ~2 ns with zero TLS lookups (`__tls_get_addr`) and zero map probes.
-        let stride = PERF_STRIDE_CACHE.load(Ordering::Relaxed);
-        if stride > 1 && (next_seq(&PERF_THROTTLED_SEQ) % stride) != 0 {
-            return;
+        // When Wave 17 (`BIT_WORLD_TICK_OPT`) already normalizes `AShooterGameState::Tick` to stock
+        // 30 Hz, the caller loop runs at exact stock 9,000/s — don't double-throttle real impls.
+        if !active_gt_fast(BIT_WORLD_TICK_OPT) {
+            let stride = PERF_STRIDE_CACHE.load(Ordering::Relaxed);
+            if stride > 1 && (next_seq(&PERF_THROTTLED_SEQ) % stride) != 0 {
+                return;
+            }
         }
         let cls = unsafe { *((actor + OBJ_CLASS) as *const usize) };
         if cls >= 0x10000 && !unsafe { class_has_perf_throttled_impl(actor, cls) } {
