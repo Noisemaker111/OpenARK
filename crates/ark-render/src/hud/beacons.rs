@@ -1,13 +1,13 @@
 //! Death waypoint lifecycle (`ClientNotifyPlayerDeath_Implementation`, `LastDeathLocation`, death bag tracking),
-//! per-waypoint display flags, vertical additive sky light beams, through-walls world markers, and HUD guiding arrows.
+//! per-waypoint display flags, restrained atmospheric sky light wisps, through-walls world markers, and quiet optional guiding chevrons.
 
 use crate::game::field::*;
 use crate::hud::ark_ui::ArkUiTex;
-use crate::hud::canvas::{FontKind, MarkerShape, palette, parse_hex_color};
-use crate::hud::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle};
+use crate::hud::canvas::{Color, FontKind, MarkerShape, palette, parse_hex_color};
+use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::map::protocol::{ShareScope, Waypoint, WaypointIcon};
 use crate::pings::{format_distance, forward_from_rotator};
-use crate::ue::{actor_location, read, sym};
+use crate::ue::{actor_location, player_location, read, sym};
 use core::ffi::c_void;
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::sync::{Mutex, OnceLock};
@@ -15,8 +15,27 @@ use std::sync::{Mutex, OnceLock};
 const SYM_PC_VTABLE: &str = "??_7AShooterPlayerController@@6BAActor@@@";
 const SYM_CLIENT_NOTIFY_DEATH: &str =
     "?ClientNotifyPlayerDeath_Implementation@AShooterPlayerController@@UEAAXPEAVAPawn@@@Z";
+const SYM_GET_VIEW_POINT: &str =
+    "?GetPlayerViewPoint@AShooterPlayerController@@UEBAXAEAVFVector@@AEAVFRotator@@@Z";
 
 pub const DEATH_WAYPOINT_ID: &str = "death_skull";
+
+/// Restrained atmospheric death accent (muted warm bone-rose, never neon red).
+const DEATH_ATMOSPHERIC_HEX: &str = "D88A7E";
+const DEATH_ATMOSPHERIC_COLOR: Color = Color::hex(0xD88A7E, 0.92);
+/// Muted warm slate-gold fallback for custom waypoints.
+const WAYPOINT_FALLBACK_COLOR: Color = Color::hex(0xC2B28F, 0.90);
+/// Understated off-white label color for world markers.
+const WORLD_LABEL_OFFWHITE: Color = Color::rgba(235.0 / 255.0, 232.0 / 255.0, 224.0 / 255.0, 0.90);
+
+/// Natural atmospheric sky-wisp height in Unreal units (~55 m, grounded instead of slicing the whole sky).
+pub const BEAM_SKY_HEIGHT_UU: f32 = 5_500.0;
+/// Distance (m) inside which the sky wisp is completely transparent so looting is unobstructed.
+pub const BEAM_HIDE_DIST_M: f32 = 12.0;
+/// Distance (m) at which the sky wisp reaches full subtle atmospheric opacity.
+pub const BEAM_FULL_DIST_M: f32 = 45.0;
+/// Distance (m) inside which the 3D world marker icon fades completely away.
+pub const MARKER_HIDE_DIST_M: f32 = 6.0;
 
 /// Independent per-waypoint display modes shared by Death Skull, Custom, Tribe, and Tracked waypoints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,11 +47,12 @@ impl WaypointDisplay {
     pub const LIGHT_BEAM: u8 = 1 << 2;
     pub const GUIDING_ARROW: u8 = 1 << 3;
 
-    pub const DEATH_DEFAULT: Self =
-        Self(Self::MAP_ICON | Self::WORLD_MARKER | Self::LIGHT_BEAM | Self::GUIDING_ARROW);
+    /// Clean skull pin + subtle atmospheric sky wisp (no giant edge-ring arrow clutter by default).
+    pub const DEATH_DEFAULT: Self = Self(Self::MAP_ICON | Self::WORLD_MARKER | Self::LIGHT_BEAM);
+    /// Map-only by default so placing map notes stays clutter-free in the 3D world.
     pub const CUSTOM_DEFAULT: Self = Self(Self::MAP_ICON);
-    pub const TRACKED_DEFAULT: Self =
-        Self(Self::MAP_ICON | Self::WORLD_MARKER | Self::LIGHT_BEAM | Self::GUIDING_ARROW);
+    /// Subtle world pin without gaudy beams or edge arrows unless manually toggled on.
+    pub const TRACKED_DEFAULT: Self = Self(Self::MAP_ICON | Self::WORLD_MARKER);
 
     #[cfg_attr(not(test), allow(dead_code))]
     #[inline]
@@ -198,9 +218,9 @@ impl DeathWaypointState {
             owner_name: "Death".into(),
             tribe_id,
             scope: ShareScope::Private,
-            name: "Death Bag".into(),
+            name: "Death".into(),
             icon: WaypointIcon::Skull,
-            color_hex: "DC5858".into(),
+            color_hex: DEATH_ATMOSPHERIC_HEX.into(),
             world: rec.world,
             show_3d: rec.display.contains(WaypointDisplay::WORLD_MARKER),
             show_minimap: rec.display.contains(WaypointDisplay::MAP_ICON),
@@ -320,6 +340,54 @@ pub fn forget() {
     }
 }
 
+/// Reads the live camera world location via `AShooterPlayerController::GetPlayerViewPoint`
+/// (accurate in 3rd-person, orbit, and dino-mounted views), falling back to `player_location(pc)`.
+///
+/// # Safety
+/// Must be called on the Game Thread with a valid `AShooterPlayerController*`.
+#[allow(dead_code)]
+pub unsafe fn camera_world_location(pc: *mut c_void) -> Option<[f32; 3]> {
+    type GetViewPointFn = unsafe extern "system" fn(*const c_void, *mut [f32; 3], *mut [f32; 3]);
+    static VIEW_FN: OnceLock<Option<GetViewPointFn>> = OnceLock::new();
+    if (pc as usize) < 0x10000 {
+        return None;
+    }
+    if let Some(get_vp) = *VIEW_FN.get_or_init(|| {
+        sym(SYM_GET_VIEW_POINT).map(|a| unsafe { std::mem::transmute::<usize, GetViewPointFn>(a) })
+    }) {
+        let mut loc = [0.0f32; 3];
+        let mut rot = [0.0f32; 3];
+        unsafe { get_vp(pc, &mut loc, &mut rot) };
+        if loc.iter().all(|v| v.is_finite()) && (loc[0] != 0.0 || loc[1] != 0.0 || loc[2] != 0.0) {
+            return Some(loc);
+        }
+    }
+    player_location(pc)
+}
+
+/// Gently desaturates a waypoint hex color so world markers and sky wisps stay atmospheric
+/// and ARK-native instead of glaring neon.
+pub fn atmospheric_waypoint_color(hex: &str, is_death: bool) -> Color {
+    if is_death {
+        return DEATH_ATMOSPHERIC_COLOR;
+    }
+    let raw = parse_hex_color(hex, 0.90).unwrap_or(WAYPOINT_FALLBACK_COLOR);
+    let luma = (0.299 * raw.r + 0.587 * raw.g + 0.114 * raw.b).clamp(0.28, 0.86);
+    let desat = 0.30;
+    Color::rgba(
+        (raw.r * (1.0 - desat) + luma * desat).clamp(0.0, 0.92),
+        (raw.g * (1.0 - desat) + luma * desat).clamp(0.0, 0.92),
+        (raw.b * (1.0 - desat) + luma * desat).clamp(0.0, 0.92),
+        raw.a,
+    )
+}
+
+#[inline]
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 // ---------------------------------------------------------------------------
 // Pure Sky Light Beam & HUD Guiding Arrow Math (offline unit-testable)
 // ---------------------------------------------------------------------------
@@ -352,8 +420,9 @@ fn clip_to_screen(c: [f32; 4], clip_x: f32, clip_y: f32) -> [f32; 2] {
     [(ndc_x * 0.5 + 0.5) * clip_x, (0.5 - ndc_y * 0.5) * clip_y]
 }
 
-/// Projects a vertical world sky pillar `(x, y, z) .. (x, y, z + 22000 uu)` cleanly through
-/// `ViewProjectionMatrix`, clipping segments crossing `w <= 1.0` in clip space so beams never invert.
+/// Projects a restrained, atmospheric vertical light wisp `(x, y, z) .. (x, y, z + 5500 uu)`
+/// through `ViewProjectionMatrix`, clipping segments crossing `w <= 1.0` in clip space so wisps
+/// never invert, fading smoothly below 45 m and disappearing completely inside 12 m.
 pub fn project_sky_beam(
     world: [f32; 3],
     cam_loc: [f32; 3],
@@ -365,7 +434,22 @@ pub fn project_sky_beam(
     if clip_x < 64.0 || clip_y < 64.0 || !world.iter().all(|v| v.is_finite()) {
         return None;
     }
-    let heights = [0.0f32, 300.0, 1200.0, 3500.0, 9000.0, 22000.0];
+    let dist_m = ((cam_loc[0] - world[0]).powi(2)
+        + (cam_loc[1] - world[1]).powi(2)
+        + (cam_loc[2] - world[2]).powi(2))
+    .sqrt()
+        / 100.0;
+
+    // Completely transparent inside 12 m so looting your death bag is peaceful and unobstructed.
+    if dist_m <= BEAM_HIDE_DIST_M {
+        return None;
+    }
+    let near_fade = smoothstep(BEAM_HIDE_DIST_M, BEAM_FULL_DIST_M, dist_m);
+    if near_fade <= 0.002 {
+        return None;
+    }
+
+    let heights = [0.0f32, 250.0, 900.0, 2100.0, 3700.0, BEAM_SKY_HEIGHT_UU];
     let mut visible_pts: Vec<[f32; 2]> = Vec::with_capacity(heights.len());
 
     let mut prev_clip = transform_clip([world[0], world[1], world[2] + heights[0]], vp);
@@ -404,36 +488,28 @@ pub fn project_sky_beam(
     if !base[0].is_finite() || !base[1].is_finite() || !top[0].is_finite() || !top[1].is_finite() {
         return None;
     }
-    // Reject beams completely outside the horizontal viewport with wide margin.
+    // Reject wisps completely outside the horizontal viewport with modest margin.
     let min_x = base[0].min(top[0]);
     let max_x = base[0].max(top[0]);
-    if max_x < -120.0 || min_x > clip_x + 120.0 {
+    if max_x < -48.0 || min_x > clip_x + 48.0 {
         return None;
     }
 
-    let dist_m = ((cam_loc[0] - world[0]).powi(2)
-        + (cam_loc[1] - world[1]).powi(2)
-        + (cam_loc[2] - world[2]).powi(2))
-    .sqrt()
-        / 100.0;
-
-    let near_fade = if dist_m < 8.0 {
-        0.15 + 0.85 * ((dist_m - 2.0) / 6.0).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    let half_px = (12.0 * (80.0 / dist_m.max(12.0))).clamp(2.5, 28.0);
-    let pulse = 1.0 + 0.12 * (time_s * 1.8 * TAU).sin();
+    // Razor-thin hairline taper (outer aura 3.8..7.3 px total; core 1.0..1.9 px tapering to ~0.4 px).
+    let base_half_w = (2.65 * (95.0 / dist_m.max(BEAM_FULL_DIST_M)).powf(0.32)).clamp(1.65, 3.15);
+    let top_half_w = (base_half_w * 0.22).clamp(0.35, 0.70);
+    // Zero strobe: barely-perceptible slow breath (<= 3%).
+    let breath = 1.0 + 0.03 * (time_s * 0.35 * TAU).sin();
 
     Some(ProjectedBeam {
         base_x: base[0],
         base_y: base[1],
         top_x: top[0],
         top_y: top[1],
-        base_half_w: half_px * 1.15,
-        top_half_w: half_px * 0.55,
-        glow_alpha: (0.38 * near_fade).clamp(0.0, 0.8),
-        core_alpha: (0.65 * near_fade * pulse).clamp(0.0, 0.95),
+        base_half_w,
+        top_half_w,
+        glow_alpha: (0.17 * near_fade * breath).clamp(0.0, 0.22),
+        core_alpha: (0.38 * near_fade * breath).clamp(0.0, 0.45),
     })
 }
 
@@ -543,7 +619,7 @@ pub fn draw_world_waypoints(
             continue;
         }
 
-        let col = parse_hex_color(&wp.color_hex, 0.96).unwrap_or(palette::ACCENT_AMBER);
+        let col = atmospheric_waypoint_color(&wp.color_hex, wp.is_death);
         let dist_m = ((cam_loc[0] - wp.world[0]).powi(2)
             + (cam_loc[1] - wp.world[1]).powi(2)
             + (cam_loc[2] - wp.world[2]).powi(2))
@@ -551,7 +627,7 @@ pub fn draw_world_waypoints(
             / 100.0;
         let dist_lbl = format_distance(dist_m);
 
-        // 1. Vertical additive sky light beam
+        // 1. Subtle atmospheric vertical light wisp (fades below 45 m, gone inside 12 m)
         if show_beam {
             if let Some(beam) = project_sky_beam(wp.world, cam_loc, vp, list.clip_x, list.clip_y, time_s) {
                 list.draw_beam(
@@ -568,113 +644,119 @@ pub fn draw_world_waypoints(
             }
         }
 
-        // 2. Through-walls ARK world marker (real SkullIcon / POI icon + subtle additive halo + pure shadowed HUD text, ZERO dark pill box!)
-        if show_world {
-            let clip = transform_clip(wp.world, vp);
-            if clip[3] > 1.0 {
-                let [sx, sy] = clip_to_screen(clip, list.clip_x, list.clip_y);
-                if sx >= -40.0 && sx <= list.clip_x + 40.0 && sy >= -40.0 && sy <= list.clip_y + 40.0 {
-                    let icon_sz = if wp.is_death { 24.0 } else { 20.0 };
-                    // Soft ARK additive halo (`T_CircleGlow`)
-                    list.draw_ui_icon_blend(
-                        sx - icon_sz * 0.9,
-                        sy - icon_sz * 0.9,
-                        icon_sz * 1.8,
-                        icon_sz * 1.8,
-                        col.with_alpha(0.32),
-                        ArkUiTex::CircleGlow,
-                        BlendMode::Additive,
-                    );
-                    if wp.is_death {
-                        list.draw_ui_icon(
-                            sx - icon_sz * 0.5,
-                            sy - icon_sz * 0.5,
-                            icon_sz,
-                            icon_sz,
-                            col,
-                            ArkUiTex::SkullIcon,
-                        );
-                    } else {
-                        list.draw_ui_icon(
-                            sx - icon_sz * 0.5,
-                            sy - icon_sz * 0.5,
-                            icon_sz,
-                            icon_sz,
-                            col,
-                            ArkUiTex::PoiLocation,
-                        );
-                    }
-                    // Subtle crisp fallback vector core when textures are absent in non-textured contexts
-                    if crate::hud::ark_ui::resolve_ui_tex(if wp.is_death { ArkUiTex::SkullIcon } else { ArkUiTex::PoiLocation }) == 0 && cfg!(not(test)) {
-                        let shape = if wp.is_death { MarkerShape::Skull } else { wp.icon.shape() };
-                        list.draw_marker_shape(sx, sy, if wp.is_death { 8.5 } else { 6.5 }, shape, col, palette::OUTLINE_DARK);
-                    }
+        // 2. Clean, restrained ARK-native world marker (NO additive CircleGlow blob, NO dark pill box!)
+        if show_world && dist_m >= MARKER_HIDE_DIST_M {
+            let marker_fade = smoothstep(MARKER_HIDE_DIST_M, 18.0, dist_m);
+            let far_t = smoothstep(40.0, 420.0, dist_m);
+            if marker_fade > 0.02 {
+                let clip = transform_clip(wp.world, vp);
+                if clip[3] > 1.0 {
+                    let [sx, sy] = clip_to_screen(clip, list.clip_x, list.clip_y);
+                    if sx >= -36.0 && sx <= list.clip_x + 36.0 && sy >= -36.0 && sy <= list.clip_y + 36.0 {
+                        let icon_sz = if wp.is_death {
+                            (18.0 - 3.5 * far_t).clamp(13.5, 18.0)
+                        } else {
+                            (16.0 - 3.0 * far_t).clamp(12.5, 16.0)
+                        };
+                        let icon_tex = if wp.is_death { ArkUiTex::SkullIcon } else { ArkUiTex::PoiLocation };
+                        let shadow_col = Color::hex(0x00080D, 0.55 * marker_fade);
+                        let icon_col = col.with_alpha(0.92 * marker_fade);
 
-                    let label = if wp.name.is_empty() {
-                        dist_lbl.clone()
-                    } else {
-                        format!("{}  {}", wp.name, dist_lbl)
-                    };
-                    let label_col = if wp.is_death { palette::DEATH_SKULL } else { palette::ARK_UI_TEXT };
-                    list.draw_styled_text(
-                        sx,
-                        sy - icon_sz * 0.5 - 11.0,
-                        &label,
-                        TextStyle::UiSemiBold,
-                        FontKind::Small,
-                        0.82,
-                        label_col,
-                        TextAlign::Center,
-                        true,
-                    );
+                        // Subtle dark drop-shadow for contrast against sky/snow (replaces gaudy neon halo).
+                        list.draw_ui_icon(
+                            sx - icon_sz * 0.5 + 1.0,
+                            sy - icon_sz * 0.5 + 1.2,
+                            icon_sz,
+                            icon_sz,
+                            shadow_col,
+                            icon_tex,
+                        );
+                        list.draw_ui_icon(
+                            sx - icon_sz * 0.5,
+                            sy - icon_sz * 0.5,
+                            icon_sz,
+                            icon_sz,
+                            icon_col,
+                            icon_tex,
+                        );
+                        // Crisp compact vector fallback when cooked textures are absent.
+                        if crate::hud::ark_ui::resolve_ui_tex(icon_tex) == 0 && cfg!(not(test)) {
+                            let shape = if wp.is_death { MarkerShape::Skull } else { wp.icon.shape() };
+                            let r = if wp.is_death { 6.5 - 1.2 * far_t } else { 5.5 - 1.0 * far_t };
+                            list.draw_marker_shape(
+                                sx,
+                                sy,
+                                r,
+                                shape,
+                                icon_col,
+                                palette::OUTLINE_DARK.with_alpha(0.85 * marker_fade),
+                            );
+                        }
+
+                        let label = if wp.name.is_empty() {
+                            dist_lbl.clone()
+                        } else {
+                            format!("{}  {}", wp.name, dist_lbl)
+                        };
+                        let font_scale = (0.78 - 0.08 * far_t).clamp(0.68, 0.78);
+                        list.draw_styled_text(
+                            sx,
+                            sy - icon_sz * 0.5 - 9.0,
+                            &label,
+                            TextStyle::UiSemiBold,
+                            FontKind::Small,
+                            font_scale,
+                            WORLD_LABEL_OFFWHITE.with_alpha(0.90 * marker_fade),
+                            TextAlign::Center,
+                            true,
+                        );
+                    }
                 }
             }
         }
 
-        // 3. HUD Guiding Arrow on elliptical ring (real ARK POI PointerArrow + pure shadowed text, ZERO dark box!)
-        if show_arrow {
+        // 3. Quiet optional edge chevron (OFF by default; distance-only when manually enabled)
+        if show_arrow && dist_m >= MARKER_HIDE_DIST_M {
             if let Some(arrow) =
                 compute_guiding_arrow(wp.world, cam_loc, cam_pitch_deg, cam_yaw_deg, vp, list.clip_x, list.clip_y)
             {
+                let arrow_col = col.with_alpha(0.78);
+                let out_col = palette::OUTLINE_DARK.with_alpha(0.72);
                 match arrow {
                     GuidingArrow::OnScreen { x, y } => {
                         if !show_world {
-                            list.draw_chevron(x, y - 16.0, FRAC_PI_2, 7.0, col, palette::OUTLINE_DARK);
+                            list.draw_chevron(x, y - 12.0, FRAC_PI_2, 5.5, arrow_col, out_col);
                         }
                     }
                     GuidingArrow::EdgeRing { x, y, angle_rad, .. } => {
+                        let sz = 11.5;
                         list.draw_textured_rect(
-                            x - 13.0,
-                            y - 13.0,
-                            26.0,
-                            26.0,
+                            x - sz * 0.5,
+                            y - sz * 0.5,
+                            sz,
+                            sz,
                             0.5,
                             0.5,
                             0.5,
                             0.5,
                             angle_rad + FRAC_PI_2,
-                            col,
+                            arrow_col,
                             crate::hud::ark_ui::tex_ref(ArkUiTex::PoiArrow),
                         );
                         if crate::hud::ark_ui::resolve_ui_tex(ArkUiTex::PoiArrow) == 0 && cfg!(not(test)) {
-                            list.draw_chevron(x, y, angle_rad, 10.0, col, palette::OUTLINE_DARK);
+                            list.draw_chevron(x, y, angle_rad, 5.5, arrow_col, out_col);
                         }
                         let (st, ct) = angle_rad.sin_cos();
-                        let lx = (x - ct * 42.0).clamp(58.0, list.clip_x - 58.0);
-                        let ly = (y - st * 26.0).clamp(24.0, list.clip_y - 24.0);
-                        let tag = if wp.name.is_empty() {
-                            dist_lbl.clone()
-                        } else {
-                            format!("{}  {}", wp.name, dist_lbl)
-                        };
+                        let lx = (x - ct * 24.0).clamp(38.0, list.clip_x - 38.0);
+                        let ly = (y - st * 18.0).clamp(18.0, list.clip_y - 18.0);
                         list.draw_styled_text(
                             lx,
                             ly,
-                            &tag,
+                            &dist_lbl,
                             TextStyle::UiSemiBold,
                             FontKind::Small,
-                            0.78,
-                            palette::ARK_UI_TEXT,
+                            0.70,
+                            WORLD_LABEL_OFFWHITE.with_alpha(0.82),
                             TextAlign::Center,
                             true,
                         );
@@ -686,7 +768,7 @@ pub fn draw_world_waypoints(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Builds a simple pinhole UE4-style ViewProjectionMatrix (+X forward, +Y right, +Z up)
@@ -719,8 +801,17 @@ mod tests {
         assert!(wp.display.contains(WaypointDisplay::MAP_ICON));
         assert!(wp.display.contains(WaypointDisplay::WORLD_MARKER));
         assert!(wp.display.contains(WaypointDisplay::LIGHT_BEAM));
-        assert!(wp.display.contains(WaypointDisplay::GUIDING_ARROW));
+        assert!(!wp.display.contains(WaypointDisplay::GUIDING_ARROW));
         assert_eq!(WaypointDisplay::from_bits(wp.display.bits()), WaypointDisplay::DEATH_DEFAULT);
+
+        // Restrained defaults for custom & tracked waypoints.
+        assert_eq!(WaypointDisplay::CUSTOM_DEFAULT, WaypointDisplay(WaypointDisplay::MAP_ICON));
+        assert_eq!(
+            WaypointDisplay::TRACKED_DEFAULT,
+            WaypointDisplay(WaypointDisplay::MAP_ICON | WaypointDisplay::WORLD_MARKER)
+        );
+        assert!(!WaypointDisplay::TRACKED_DEFAULT.contains(WaypointDisplay::LIGHT_BEAM));
+        assert!(!WaypointDisplay::TRACKED_DEFAULT.contains(WaypointDisplay::GUIDING_ARROW));
 
         // Bag still alive -> stays active; bag looted/destroyed -> auto-clears!
         assert!(!st.on_bag_status(true));
@@ -737,22 +828,55 @@ mod tests {
     }
 
     #[test]
-    fn sky_beam_projects_vertically_and_fades_close_up() {
+    fn sky_beam_is_hairline_atmospheric_no_strobe_and_fades_out_inside_12m() {
+        use crate::hud::draw_cmd::{BEAM_OUTER_WIDTH_MULT, DrawCmd, TextureRef};
+
         let cam = [0.0, 0.0, 200.0];
         let vp = mock_vp(cam, 90.0, 16.0 / 9.0);
 
         let far = project_sky_beam([12000.0, 2000.0, 0.0], cam, &vp, 1920.0, 1080.0, 0.0).unwrap();
-        // Top of beam is higher on screen (smaller Y) than base.
+        // Top of wisp is higher on screen (smaller Y) than base and tapers cleanly.
         assert!(far.top_y < far.base_y);
         assert!(far.base_half_w > far.top_half_w);
-        assert!(far.glow_alpha > 0.3);
+        // Hairline width bounds: outer aura strictly <= 8 px total, core stays narrow.
+        let full_outer_px = far.base_half_w * BEAM_OUTER_WIDTH_MULT * 2.0;
+        assert!(full_outer_px <= 8.0 && full_outer_px >= 3.0, "outer width {full_outer_px} out of range");
+        assert!(far.glow_alpha >= 0.10 && far.glow_alpha <= 0.22, "glow_alpha {}", far.glow_alpha);
+        assert!(far.core_alpha >= 0.28 && far.core_alpha <= 0.45, "core_alpha {}", far.core_alpha);
 
-        // Close beam (< 8m) fades smoothly so it never blinds the player while looting.
-        let close = project_sky_beam([300.0, 0.0, 0.0], cam, &vp, 1920.0, 1080.0, 0.0).unwrap();
-        assert!(close.glow_alpha < far.glow_alpha * 0.6);
+        // Zero strobe: variation across time stays <= 4%.
+        let mut min_core = f32::INFINITY;
+        let mut max_core = 0.0f32;
+        for step in 0..40 {
+            let b = project_sky_beam([12000.0, 2000.0, 0.0], cam, &vp, 1920.0, 1080.0, step as f32 * 0.1).unwrap();
+            min_core = min_core.min(b.core_alpha);
+            max_core = max_core.max(b.core_alpha);
+        }
+        let rel_swing = (max_core - min_core) / ((max_core + min_core) * 0.5);
+        assert!(rel_swing <= 0.07, "beam flickered too strongly: {rel_swing}");
 
-        // Behind camera -> None
+        // Mid-close (25 m): smoothly dimmed compared to 120 m.
+        let mid = project_sky_beam([2500.0, 0.0, 0.0], cam, &vp, 1920.0, 1080.0, 0.0).unwrap();
+        assert!(mid.glow_alpha < far.glow_alpha * 0.55);
+
+        // Inside 12 m: completely transparent (returns None) so looting is unobstructed.
+        assert!(project_sky_beam([1100.0, 0.0, 0.0], cam, &vp, 1920.0, 1080.0, 0.0).is_none());
+        assert!(project_sky_beam([300.0, 0.0, 0.0], cam, &vp, 1920.0, 1080.0, 0.0).is_none());
+
+        // Behind camera -> None.
         assert!(project_sky_beam([-5000.0, 0.0, 0.0], cam, &vp, 1920.0, 1080.0, 0.0).is_none());
+
+        // World waypoint renderer emits ZERO CircleGlow neon halos!
+        let mut st = DeathWaypointState::default();
+        st.on_death(DEATH_WAYPOINT_ID.into(), [12000.0, 2000.0, 0.0], 10.0, 1, 0);
+        let wp = st.as_waypoint(1, 50001).unwrap();
+        let mut list = DrawList::new(1920.0, 1080.0);
+        draw_world_waypoints(&mut list, &[wp], cam, 0.0, 0.0, &vp, 0.0);
+        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Beam { .. })));
+        assert!(!list.cmds.iter().any(|c| matches!(
+            c,
+            DrawCmd::TexturedQuad { tex: TextureRef::ArkUi { tex: ArkUiTex::CircleGlow, .. }, .. }
+        )));
     }
 
     #[test]
