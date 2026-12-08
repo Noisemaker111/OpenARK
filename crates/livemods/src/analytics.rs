@@ -344,6 +344,9 @@ pub fn tick(dir: &Path, gm: usize, ch: &Changed) {
 pub unsafe extern "C" fn livemods_tap_v1(kind: u32, regs: *const Regs) {
     let t0 = Instant::now();
     let r = unsafe { &*regs };
+    if kind == TAP_DAMAGE || kind == TAP_DIE {
+        crate::vigil::on_tap(kind, r);
+    }
     STATE.with(|s| {
         let Ok(mut s) = s.try_borrow_mut() else { return };
         let Some(st) = s.as_mut() else { return };

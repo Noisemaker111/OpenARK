@@ -351,6 +351,9 @@ mod live {
             true
         });
         if queued {
+            if !boneless {
+                crate::vigil::on_hitreg_claim(p, "PrimalProjectileArrow");
+            }
             settle();
         }
     }
