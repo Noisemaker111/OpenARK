@@ -8,7 +8,7 @@
 use crate::rhi;
 use crate::rhi_table::Swapped;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 
 const TABLES: [&[rhi::Slot]; 2] = [&rhi::dynamic_rhi::TABLE, &rhi::command_context::TABLE];
@@ -32,6 +32,93 @@ static FRAMES: AtomicU64 = AtomicU64::new(0);
 static LAST_FRAME_NS: AtomicU64 = AtomicU64::new(0);
 /// Frame-time histogram in 1 ms buckets up to 250 ms (last bucket: slower).
 static FRAME_MS: [AtomicU64; 251] = [const { AtomicU64::new(0) }; 251];
+/// Lock-free ring buffer of recent per-frame durations in microseconds for 1%/0.1% low FPS,
+/// p99.9, and >2x median stutter calculations on the diag thread.
+const FRAME_RING_LEN: usize = 4096;
+static FRAME_RING: [AtomicU32; FRAME_RING_LEN] = [const { AtomicU32::new(0) }; FRAME_RING_LEN];
+static FRAME_RING_POS: AtomicU64 = AtomicU64::new(0);
+static HITCHES_33MS: AtomicU64 = AtomicU64::new(0);
+static HITCHES_100MS: AtomicU64 = AtomicU64::new(0);
+static FREEZES_500MS: AtomicU64 = AtomicU64::new(0);
+
+/// Frame-pacing metrics computed per 10 s stretch and per session.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FramePacing {
+    pub one_pct_low_fps: f64,
+    pub point_one_pct_low_fps: f64,
+    pub p99_9_ms: f64,
+    pub stutter_frames: u64,
+    pub hitches_33ms: u64,
+    pub hitches_100ms: u64,
+    pub freezes_500ms: u64,
+}
+
+/// Pure frame-pacing math from a slice of frame durations in microseconds.
+pub fn compute_frame_pacing(
+    frame_us: &[u32],
+    hitches_33ms: u64,
+    hitches_100ms: u64,
+    freezes_500ms: u64,
+) -> FramePacing {
+    if frame_us.is_empty() {
+        return FramePacing {
+            hitches_33ms,
+            hitches_100ms,
+            freezes_500ms,
+            ..Default::default()
+        };
+    }
+    let mut s: Vec<u32> = frame_us.iter().copied().filter(|&v| v > 0).collect();
+    if s.is_empty() {
+        return FramePacing {
+            hitches_33ms,
+            hitches_100ms,
+            freezes_500ms,
+            ..Default::default()
+        };
+    }
+    s.sort_unstable();
+    let n = s.len();
+    let median_us = s[n / 2] as u64;
+    let p99_9_idx = ((n as f64) * 0.999) as usize;
+    let p99_9_ms = s[p99_9_idx.min(n - 1)] as f64 / 1000.0;
+
+    let k1 = ((n as f64) * 0.01).ceil().max(1.0) as usize;
+    let slow_1_sum: u64 = s[n.saturating_sub(k1)..].iter().map(|&v| v as u64).sum();
+    let slow_1_avg_ms = (slow_1_sum as f64 / k1 as f64) / 1000.0;
+    let one_pct_low_fps = if slow_1_avg_ms > 0.0 { 1000.0 / slow_1_avg_ms } else { 0.0 };
+
+    let k01 = ((n as f64) * 0.001).ceil().max(1.0) as usize;
+    let slow_01_sum: u64 = s[n.saturating_sub(k01)..].iter().map(|&v| v as u64).sum();
+    let slow_01_avg_ms = (slow_01_sum as f64 / k01 as f64) / 1000.0;
+    let point_one_pct_low_fps = if slow_01_avg_ms > 0.0 { 1000.0 / slow_01_avg_ms } else { 0.0 };
+
+    let stutter_frames = if median_us > 0 {
+        s.iter().filter(|&&us| (us as u64) > median_us * 2).count() as u64
+    } else {
+        0
+    };
+
+    FramePacing {
+        one_pct_low_fps,
+        point_one_pct_low_fps,
+        p99_9_ms,
+        stutter_frames,
+        hitches_33ms,
+        hitches_100ms,
+        freezes_500ms,
+    }
+}
+
+fn read_ring_slice(start_pos: u64, end_pos: u64) -> Vec<u32> {
+    let count = end_pos.saturating_sub(start_pos).min(FRAME_RING_LEN as u64) as usize;
+    let from = end_pos.saturating_sub(count as u64);
+    let mut out = Vec::with_capacity(count);
+    for pos in from..end_pos {
+        out.push(FRAME_RING[(pos as usize) & (FRAME_RING_LEN - 1)].load(Relaxed));
+    }
+    out
+}
 
 /// The engine's own `stat unit` numbers (game thread, render thread, GPU, in CPU
 /// cycles of the last frame), read each frame so the profile says which one sets the
@@ -113,9 +200,22 @@ fn engine_times() -> Option<&'static EngineTimes> {
 
 fn record_frame_end(t1: u64, write_profile: bool) {
     let prev = LAST_FRAME_NS.swap(t1, Relaxed);
-    let frame_ms = if prev != 0 { (t1 - prev) / 1_000_000 } else { 0 };
+    let frame_us = if prev != 0 { (t1.saturating_sub(prev)) / 1_000 } else { 0 };
+    let frame_ms = frame_us / 1_000;
     if prev != 0 {
         FRAME_MS[(frame_ms as usize).min(250)].fetch_add(1, Relaxed);
+        let pos = FRAME_RING_POS.fetch_add(1, Relaxed);
+        FRAME_RING[(pos as usize) & (FRAME_RING_LEN - 1)]
+            .store(frame_us.min(u32::MAX as u64) as u32, Relaxed);
+        if frame_us >= 33_000 {
+            HITCHES_33MS.fetch_add(1, Relaxed);
+            if frame_us >= 100_000 {
+                HITCHES_100MS.fetch_add(1, Relaxed);
+                if frame_us >= 500_000 {
+                    FREEZES_500MS.fetch_add(1, Relaxed);
+                }
+            }
+        }
     }
     let mut last_ns = [0u64; 3];
     if let Some(e) = engine_times() {
@@ -398,6 +498,7 @@ pub struct SessionRhiSummary {
     pub mergeable_pf: f64,
     pub queries_pf: f64,
     pub rhi_ms: f64,
+    pub pacing: FramePacing,
     pub top_rhi: Vec<(String, f64, f64)>,
 }
 
@@ -427,6 +528,14 @@ pub fn session_rhi_summary() -> SessionRhiSummary {
     rows.sort_by(|x, y| y.0.cmp(&x.0));
     let pf = |v: u64| v as f64 / frames as f64;
     let p50 = pct(0.5);
+    let ring_end = FRAME_RING_POS.load(Relaxed);
+    let ring_samples = read_ring_slice(0, ring_end);
+    let pacing = compute_frame_pacing(
+        &ring_samples,
+        HITCHES_33MS.load(Relaxed),
+        HITCHES_100MS.load(Relaxed),
+        FREEZES_500MS.load(Relaxed),
+    );
     SessionRhiSummary {
         renderer: crate::ue::renderer_name(),
         frames: b.frames,
@@ -442,6 +551,7 @@ pub fn session_rhi_summary() -> SessionRhiSummary {
         mergeable_pf: pf(b.mergeable),
         queries_pf: pf(queries),
         rhi_ms: pf(rhi_ns) / 1e6,
+        pacing,
         top_rhi: rows
             .into_iter()
             .take(10)
@@ -461,16 +571,21 @@ pub struct WindowBase {
     hist: [u64; 251],
     thread_ns: [u64; 3],
     bound: [u64; 3],
+    ring_pos: u64,
+    hitches_33ms: u64,
+    hitches_100ms: u64,
+    freezes_500ms: u64,
 }
 
 /// How the frames went since `base`: (seconds, frames, p50/p95/p99/max frame ms, average
-/// game/render/GPU ms per frame, frames bound by each of the three).
+/// game/render/GPU ms per frame, frames bound by each of the three, and Wave 1B pacing).
 pub struct Window {
     pub secs: f64,
     pub frames: u64,
     pub pct: [u64; 4],
     pub thread_ms: [f64; 3],
     pub bound: [u64; 3],
+    pub pacing: FramePacing,
 }
 
 fn window_base() -> WindowBase {
@@ -480,6 +595,10 @@ fn window_base() -> WindowBase {
         hist: std::array::from_fn(|i| FRAME_MS[i].load(Relaxed)),
         thread_ns: THREAD_NS.each_ref().map(|a| a.load(Relaxed)),
         bound: BOUND_BY.each_ref().map(|a| a.load(Relaxed)),
+        ring_pos: FRAME_RING_POS.load(Relaxed),
+        hitches_33ms: HITCHES_33MS.load(Relaxed),
+        hitches_100ms: HITCHES_100MS.load(Relaxed),
+        freezes_500ms: FREEZES_500MS.load(Relaxed),
     }
 }
 
@@ -494,6 +613,13 @@ pub fn window(prev: &mut Option<WindowBase>) -> Option<Window> {
     let max = hist.iter().rposition(|&c| c > 0).unwrap_or(0) as u64;
     let frames = now.frames - p.frames;
     let per = |i: usize| if frames == 0 { 0.0 } else { (now.thread_ns[i] - p.thread_ns[i]) as f64 / frames as f64 / 1e6 };
+    let samples = read_ring_slice(p.ring_pos, now.ring_pos);
+    let pacing = compute_frame_pacing(
+        &samples,
+        now.hitches_33ms.saturating_sub(p.hitches_33ms),
+        now.hitches_100ms.saturating_sub(p.hitches_100ms),
+        now.freezes_500ms.saturating_sub(p.freezes_500ms),
+    );
     Some(Window {
         secs: (now.at_ns - p.at_ns) as f64 / 1e9,
         frames,
@@ -504,5 +630,37 @@ pub fn window(prev: &mut Option<WindowBase>) -> Option<Window> {
         },
         thread_ms: [per(0), per(1), per(2)],
         bound: std::array::from_fn(|i| now.bound[i] - p.bound[i]),
+        pacing,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compute_frame_pacing_calculates_1pct_01pct_lows_p999_and_stutters() {
+        // 990 smooth 10 ms frames + 9 hitches at 50 ms + 1 freeze at 600 ms = 1000 frames.
+        let mut samples = vec![10_000u32; 990];
+        samples.extend(std::iter::repeat(50_000u32).take(9));
+        samples.push(600_000u32);
+
+        let p = compute_frame_pacing(&samples, 10, 1, 1);
+        // Slowest 1% (10 frames) = 9*50ms + 1*600ms = 1050ms -> avg 105ms -> ~9.52 FPS
+        assert!((p.one_pct_low_fps - (1000.0 / 105.0)).abs() < 0.05, "1% low: {}", p.one_pct_low_fps);
+        // Slowest 0.1% (1 frame) = 600ms -> ~1.67 FPS
+        assert!((p.point_one_pct_low_fps - (1000.0 / 600.0)).abs() < 0.05, "0.1% low: {}", p.point_one_pct_low_fps);
+        assert!((p.p99_9_ms - 600.0).abs() < 0.1, "p99.9: {}", p.p99_9_ms);
+        // Stutter (> 2x median 10ms = >20ms): all 10 slow frames.
+        assert_eq!(p.stutter_frames, 10);
+        assert_eq!(p.hitches_33ms, 10);
+        assert_eq!(p.hitches_100ms, 1);
+        assert_eq!(p.freezes_500ms, 1);
+
+        // Empty slice returns clean zeros without NaN/div-by-zero.
+        let empty = compute_frame_pacing(&[], 0, 0, 0);
+        assert_eq!(empty.one_pct_low_fps, 0.0);
+        assert_eq!(empty.point_one_pct_low_fps, 0.0);
+        assert_eq!(empty.stutter_frames, 0);
+    }
 }

@@ -490,6 +490,7 @@ unsafe extern "system" fn get_session_token_hook(
     out: *mut FString,
     uid: *const c_void,
 ) -> *mut FString {
+    crate::join_overlay::on_signing_steam_ticket();
     let orig = ORIG_GET_SESSION_TOKEN.get().expect("set before patching");
     let ret = unsafe { orig(this, out, uid) };
     // Normal server-browser joins already return a populated Steam ticket; leave untouched.
@@ -794,6 +795,10 @@ static PENDING_JOIN: Mutex<Option<String>> = Mutex::new(None);
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     let e = ENGINE.get().expect("hooked only after ENGINE is set");
     LAST_TICK_MS.store(crate::diag::elapsed_ms(), Relaxed);
+    crate::focusfix::record_game_thread();
+    if e.exe == Exe::Client {
+        crate::join_overlay::ensure_window_thread();
+    }
     crate::diag::on_game_tick(this);
     poll_diag_context(e);
     poll_ipc_join(e);
@@ -1124,10 +1129,14 @@ fn step(e: &Engine, r: &mut Run) {
                         crate::browserfix::stop_search_for_join();
                         // The server's mods first: an `open` without them only fails.
                         let (resolved, mods_ready, owner) = match crate::modsync::lookup(&clean_addr, qport) {
-                            crate::modsync::Lookup::Pending => (clean_addr.clone(), false, None),
+                            crate::modsync::Lookup::Pending => {
+                                crate::join_overlay::on_querying_server(&clean_addr);
+                                (clean_addr.clone(), false, None)
+                            }
                             crate::modsync::Lookup::Unreachable => {
                                 if clean_addr.ends_with(":0") || clean_addr.contains(":0?") {
                                     crate::log(&format!("steamjoin: {clean_addr} (qport {qport}) unreachable via A2S; stopping autojoin"));
+                                    crate::join_overlay::on_join_failed("Server unreachable via A2S");
                                     if r.auto_join {
                                         r.next = r.steps.len();
                                     } else {
@@ -1156,6 +1165,7 @@ fn step(e: &Engine, r: &mut Run) {
                                 crate::diag::event("autojoin_password", "set PasswordToEnter on ULocalPlayer", &format!("\"ok\":{ok},\"len\":{}", p.len()));
                             }
                             let shown = resolved.split('?').next().unwrap_or("");
+                            crate::join_overlay::on_connecting(shown);
                             say(&format!("joining {shown} (net mode {mode:?})"));
                             crate::diag::event("join", &format!("open {shown}"), "");
                             let out = console(e, menu, &format!("open {resolved}"));
@@ -1379,7 +1389,7 @@ fn step(e: &Engine, r: &mut Run) {
                 }
                 Step::Serve => {
                     if let Some((id, started, ticks0)) = r.serve_req.take() {
-                        write_serve_result(e, r, &id, true, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), None);
+                        write_serve_result(r, &id, true, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), None);
                         write_serve_status(e, r);
                         r.serve_status_at = Some(Instant::now());
                     }
@@ -1414,7 +1424,7 @@ fn step(e: &Engine, r: &mut Run) {
                             let body = script_lines.join("\n");
                             if body.trim().is_empty() {
                                 // Empty request = instant health ping.
-                                write_serve_result(e, r, &id, true, 0, 0, None);
+                                write_serve_result(r, &id, true, 0, 0, None);
                                 write_serve_status(e, r);
                                 r.serve_status_at = Some(Instant::now());
                             } else {
@@ -1430,7 +1440,7 @@ fn step(e: &Engine, r: &mut Run) {
                                         continue;
                                     }
                                     Err(err) => {
-                                        write_serve_result(e, r, &id, false, 0, 0, Some(&err));
+                                        write_serve_result(r, &id, false, 0, 0, Some(&err));
                                     }
                                 }
                             }
@@ -1449,7 +1459,7 @@ fn step(e: &Engine, r: &mut Run) {
                     }
                     unsafe { (e.exit)(false) };
                     if let Some((id, started, ticks0)) = r.serve_req.take() {
-                        write_serve_result(e, r, &id, true, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), None);
+                        write_serve_result(r, &id, true, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), None);
                     }
                     r.next = r.steps.len();
                     return;

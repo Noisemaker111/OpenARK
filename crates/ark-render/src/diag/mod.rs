@@ -296,7 +296,8 @@ pub(crate) fn top_chains(c: &Counts, k: usize) -> Vec<String> {
     for v in children.values_mut() {
         v.sort_by(|a, b| b.1.cmp(&a.1));
     }
-    // Prefer callers that hold real inclusive time; walk down dominant callees up to 4 deep.
+    // Prefer callers that hold real inclusive time; walk down dominant callees up to 32 deep
+    // so chains reach the true leaf past `FEngineLoop::Tick`.
     let mut roots: Vec<(u32, u64)> = c
         .inclusive
         .iter()
@@ -312,7 +313,7 @@ pub(crate) fn top_chains(c: &Counts, k: usize) -> Vec<String> {
     for (root, n) in roots.into_iter().take(k) {
         let mut path = vec![root];
         let mut cur = root;
-        for _ in 0..4 {
+        for _ in 0..32 {
             let Some(&(next, cn)) = children
                 .get(&cur)
                 .and_then(|v| v.iter().find(|(id, _)| !path.contains(id)))
@@ -383,7 +384,12 @@ fn format_hotspots(gt_diff: &Counts, rt_diff: &Counts, include_names: bool) -> (
         fmt_arr(&gt_chains),
         fmt_arr(&rt_chains),
     );
-    let summary = format!(" | GT: {} | RT: {}", gt_chains.join("; "), rt_chains.join("; "));
+    let leaves = if gt_top.is_empty() {
+        String::new()
+    } else {
+        format!(" | GT leaves: {}", gt_top.iter().take(3).cloned().collect::<Vec<_>>().join(", "))
+    };
+    let summary = format!(" | GT: {}{leaves} | RT: {}", gt_chains.join("; "), rt_chains.join("; "));
     let primary_chain = gt_chains
         .first()
         .or_else(|| rt_chains.first())
@@ -604,5 +610,44 @@ pub fn install() {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn top_chains_walks_past_four_hops_to_true_leaf_and_format_hotspots_includes_leaves() {
+        let mut c = Counts {
+            samples: 100,
+            exclusive: Default::default(),
+            inclusive: Default::default(),
+            calls: Default::default(),
+        };
+        // Build a 10-deep call chain: 0x1000 -> 0x2000 -> ... -> 0xa000 (true leaf).
+        let frames: Vec<u32> = (1..=10).map(|i| i * 0x1000).collect();
+        for &rva in &frames {
+            c.inclusive.insert(rva, 100);
+        }
+        for pair in frames.windows(2) {
+            c.calls.insert((pair[0], pair[1]), 100);
+        }
+        c.exclusive.insert(0xa000, 95);
+        c.exclusive.insert(0x9000, 5);
+
+        let chains = top_chains(&c, 3);
+        assert_eq!(chains.len(), 1);
+        // Must traverse past 4 hops and report the deepest 3 frames ending at 0xa000.
+        assert!(
+            chains[0].contains("0x8000") && chains[0].contains("0x9000") && chains[0].contains("0xa000"),
+            "expected deepest 3 frames of 10-hop chain, got: {}",
+            chains[0]
+        );
+
+        let empty = Counts::default();
+        let (_json, txt, _primary) = format_hotspots(&c, &empty, true);
+        assert!(txt.contains("GT leaves:"), "expected GT leaves in text summary: {txt}");
+        assert!(txt.contains("0xa000 (95%)"), "expected top_gt leaf in text summary: {txt}");
     }
 }

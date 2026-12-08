@@ -1,14 +1,19 @@
-//! FWindowsPlatformFile read-only asset directory index, OpenRead fast-miss hook, and mutation invalidation.
+//! FWindowsPlatformFile read-only asset directory index, fast-miss hooks (`OpenRead`/`FileSize`/`GetTimeStamp`),
+//! low-priority background cold-asset pre-warmer pool, and mutation invalidation.
 //!
-//! Indexes read-only game asset folders (`\shootergame\seekfreecontent\`, `\shootergame\content\`,
-//! `\engine\content\`) via one `FindFirstFileW` per directory so missing-file probes in
-//! `FileExists`, `DirectoryExists`, and `OpenRead` resolve in ~40 ns without calling `CreateFileW`
-//! (eliminating multi-ten-second menu & map-load stalls). Any write, delete, rename, mkdir, or
-//! live-mod mount invalidates the index.
+//! Indexes read-only game asset folders (`\shootergame\content\`, `\shootergame\seekfreecontent\`,
+//! `\engine\content\`, `\engine\seekfreecontent\`, `\shootergame\plugins\`, `\engine\plugins\`)
+//! via one `FindFirstFileW` per directory so missing-file probes in `FileExists`, `DirectoryExists`,
+//! `FileSize`, `GetTimeStamp`, and `OpenRead` resolve in ~40 ns without calling `CreateFileW`.
+//! Existing `.uasset`/`.umap`/`.sm4` files are pre-opened asynchronously on a bounded 6–8 thread
+//! below-normal-priority pool so Windows Defender / NTFS metadata warms ahead of serial UE4 loads.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
-use std::sync::{OnceLock, RwLock};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
+use std::thread::JoinHandle;
 
 use crate::ue::wide_ptr_to_string;
 
@@ -16,9 +21,15 @@ type PathBoolFn = unsafe extern "system" fn(*mut c_void, *const u16) -> bool;
 type MoveFileFn = unsafe extern "system" fn(*mut c_void, *const u16, *const u16) -> bool;
 type OpenReadFn = unsafe extern "system" fn(*mut c_void, *const u16) -> *mut c_void;
 type OpenWriteFn = unsafe extern "system" fn(*mut c_void, *const u16, bool, bool) -> *mut c_void;
+type FileSizeFn = unsafe extern "system" fn(*mut c_void, *const u16) -> i64;
+/// MSVC x64 `virtual FDateTime FWindowsPlatformFile::GetTimeStamp(const TCHAR*)`:
+/// 8-byte `FDateTime` is returned via hidden `sret` pointer in `RDX` (`out`), returning `out` in `RAX`.
+type GetTimeStampFn = unsafe extern "system" fn(*mut c_void, *mut i64, *const u16) -> *mut i64;
 
 static ORIG_FILE_EXISTS: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_DIR_EXISTS: OnceLock<PathBoolFn> = OnceLock::new();
+static ORIG_FILE_SIZE: OnceLock<FileSizeFn> = OnceLock::new();
+static ORIG_GET_TIMESTAMP: OnceLock<GetTimeStampFn> = OnceLock::new();
 static ORIG_OPEN_READ: OnceLock<OpenReadFn> = OnceLock::new();
 static ORIG_DELETE_FILE: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_MOVE_FILE: OnceLock<MoveFileFn> = OnceLock::new();
@@ -27,6 +38,35 @@ static ORIG_CREATE_DIR: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_DELETE_DIR: OnceLock<PathBoolFn> = OnceLock::new();
 
 static BASE_DIR_LOWER: OnceLock<String> = OnceLock::new();
+
+static OPEN_READ_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
+static FILE_SIZE_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
+static TIMESTAMP_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
+static PREWARM_ENQUEUED: AtomicU64 = AtomicU64::new(0);
+static PREWARM_COMPLETED: AtomicU64 = AtomicU64::new(0);
+static ASSETS_OPENED: AtomicU64 = AtomicU64::new(0);
+
+/// Snapshot of read-only file-index and cold-asset pre-warmer counters for telemetry and UI.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FileIndexStats {
+    pub open_read_fast_misses: u64,
+    pub file_size_fast_misses: u64,
+    pub timestamp_fast_misses: u64,
+    pub prewarm_enqueued: u64,
+    pub prewarm_completed: u64,
+    pub assets_opened: u64,
+}
+
+pub fn stats() -> FileIndexStats {
+    FileIndexStats {
+        open_read_fast_misses: OPEN_READ_FAST_MISSES.load(Relaxed),
+        file_size_fast_misses: FILE_SIZE_FAST_MISSES.load(Relaxed),
+        timestamp_fast_misses: TIMESTAMP_FAST_MISSES.load(Relaxed),
+        prewarm_enqueued: PREWARM_ENQUEUED.load(Relaxed),
+        prewarm_completed: PREWARM_COMPLETED.load(Relaxed),
+        assets_opened: ASSETS_OPENED.load(Relaxed),
+    }
+}
 
 enum DirEntry {
     Missing,
@@ -100,12 +140,29 @@ pub(crate) fn normalize_path(raw: &str, base_dir: &str) -> Option<String> {
 }
 
 /// Only index read-only game asset trees (`\shootergame\content\`, `\shootergame\seekfreecontent\`,
-/// `\engine\content\`) — never `\saved\`, `\config\`, or `\binaries\`.
+/// `\engine\content\`, `\engine\seekfreecontent\`, `\shootergame\plugins\`, `\engine\plugins\`) —
+/// never `\saved\`, `\config\`, or `\binaries\`.
 pub(crate) fn is_indexable_asset_path(norm_lower: &str) -> bool {
     norm_lower.contains(r"\shootergame\content\")
+        || norm_lower.ends_with(r"\shootergame\content")
         || norm_lower.contains(r"\shootergame\seekfreecontent\")
         || norm_lower.ends_with(r"\shootergame\seekfreecontent")
         || norm_lower.contains(r"\engine\content\")
+        || norm_lower.ends_with(r"\engine\content")
+        || norm_lower.contains(r"\engine\seekfreecontent\")
+        || norm_lower.ends_with(r"\engine\seekfreecontent")
+        || norm_lower.contains(r"\shootergame\plugins\")
+        || norm_lower.ends_with(r"\shootergame\plugins")
+        || norm_lower.contains(r"\engine\plugins\")
+        || norm_lower.ends_with(r"\engine\plugins")
+}
+
+/// True for cold read-only asset files whose first `CreateFileW` triggers slow AV/NTFS scans.
+pub(crate) fn is_prewarmable_asset(norm_lower: &str) -> bool {
+    is_indexable_asset_path(norm_lower)
+        && (norm_lower.ends_with(".uasset")
+            || norm_lower.ends_with(".umap")
+            || norm_lower.ends_with(".sm4"))
 }
 
 /// Returns `(parent_dir, leaf_name)` for a normalized path.
@@ -117,10 +174,9 @@ pub(crate) fn split_parent_leaf(norm: &str) -> Option<(&str, &str)> {
     Some((&norm[..idx], &norm[idx + 1..]))
 }
 
-/// Pure fast-miss decision for `FWindowsPlatformFile::OpenRead`: returns `true` only when
-/// `raw_path` resolves inside a read-only asset folder and the directory index proves the
-/// file does not exist (`Some(false)`), allowing `OpenRead` to return `null_mut()` without
-/// invoking `CreateFileW`.
+/// Pure fast-miss decision for `OpenRead`, `FileSize`, and `GetTimeStamp`: returns `true` only
+/// when `raw_path` resolves inside a read-only asset folder and the directory index proves the
+/// file does not exist (`Some(false)`).
 pub(crate) fn should_fast_miss_open_read(
     raw_path: &str,
     base_dir: &str,
@@ -133,6 +189,330 @@ pub(crate) fn should_fast_miss_open_read(
         return false;
     }
     lookup(&norm) == Some(false)
+}
+
+// ---------------------------------------------------------------------------
+// Bounded, deduplicating cold-asset pre-warmer queue + 6–8 worker thread pool
+// ---------------------------------------------------------------------------
+
+const DEFAULT_PREWARM_QUEUE_CAP: usize = 16_384;
+const DEFAULT_PREWARM_SEEN_CAP: usize = 131_072;
+
+pub(crate) struct PrewarmQueue {
+    queue: VecDeque<String>,
+    seen: HashSet<String>,
+    max_queue: usize,
+    max_seen: usize,
+    shutdown: bool,
+}
+
+impl PrewarmQueue {
+    pub(crate) fn new(max_queue: usize, max_seen: usize) -> Self {
+        Self {
+            queue: VecDeque::with_capacity(max_queue.min(4096)),
+            seen: HashSet::with_capacity(max_seen.min(8192)),
+            max_queue,
+            max_seen,
+            shutdown: false,
+        }
+    }
+
+    pub(crate) fn push(&mut self, norm_lower: String) -> bool {
+        if self.shutdown
+            || !is_prewarmable_asset(&norm_lower)
+            || self.queue.len() >= self.max_queue
+            || self.seen.len() >= self.max_seen
+        {
+            return false;
+        }
+        if !self.seen.insert(norm_lower.clone()) {
+            return false;
+        }
+        self.queue.push_back(norm_lower);
+        true
+    }
+
+    pub(crate) fn pop(&mut self) -> Option<String> {
+        self.queue.pop_front()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    pub(crate) fn mark_shutdown(&mut self) {
+        self.shutdown = true;
+        self.queue.clear();
+    }
+}
+
+struct PrewarmPool {
+    shared: Arc<(Mutex<PrewarmQueue>, Condvar)>,
+    workers: Mutex<Vec<JoinHandle<()>>>,
+    started: AtomicBool,
+    deactivated: AtomicBool,
+    menu_triggered: AtomicBool,
+}
+
+static PREWARM_POOL: OnceLock<PrewarmPool> = OnceLock::new();
+
+fn pool() -> &'static PrewarmPool {
+    PREWARM_POOL.get_or_init(|| PrewarmPool {
+        shared: Arc::new((
+            Mutex::new(PrewarmQueue::new(DEFAULT_PREWARM_QUEUE_CAP, DEFAULT_PREWARM_SEEN_CAP)),
+            Condvar::new(),
+        )),
+        workers: Mutex::new(Vec::new()),
+        started: AtomicBool::new(false),
+        deactivated: AtomicBool::new(false),
+        menu_triggered: AtomicBool::new(false),
+    })
+}
+
+fn ensure_pool_started() {
+    if crate::has_switch("-noarkprewarm") || !crate::in_shootergame() {
+        return;
+    }
+    let p = pool();
+    if p.deactivated.load(Relaxed) || crate::host::is_deactivated() {
+        return;
+    }
+    // Never spawn threads before the game thread has started ticking (avoids DllMain loader lock).
+    if crate::focusfix::game_thread_id() == 0 {
+        return;
+    }
+    if p.started.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    let n_workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(6)
+        .clamp(6, 8);
+    let mut handles = Vec::with_capacity(n_workers);
+    for idx in 0..n_workers {
+        let shared = Arc::clone(&p.shared);
+        let name = format!("ark-prewarm-{idx}");
+        if let Ok(h) = std::thread::Builder::new().name(name).spawn(move || {
+            prewarm_worker(shared);
+        }) {
+            handles.push(h);
+        }
+    }
+    let count = handles.len();
+    if let Ok(mut w) = p.workers.lock() {
+        w.extend(handles);
+    }
+    crate::log(&format!("loadfix: cold-asset pre-warmer pool started ({count} workers)"));
+}
+
+fn enqueue_prewarm(paths: impl IntoIterator<Item = String>) {
+    if crate::has_switch("-noarkprewarm") || !crate::in_shootergame() {
+        return;
+    }
+    let p = pool();
+    if p.deactivated.load(Relaxed) || crate::host::is_deactivated() {
+        return;
+    }
+    ensure_pool_started();
+    let (lock, cvar) = &*p.shared;
+    let mut added = 0u64;
+    if let Ok(mut q) = lock.lock() {
+        for path in paths {
+            if q.push(path) {
+                added += 1;
+            }
+        }
+    }
+    if added > 0 {
+        PREWARM_ENQUEUED.fetch_add(added, Relaxed);
+        if added == 1 {
+            cvar.notify_one();
+        } else {
+            cvar.notify_all();
+        }
+    }
+}
+
+fn prewarm_worker(shared: Arc<(Mutex<PrewarmQueue>, Condvar)>) {
+    const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+    unsafe {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+    let (lock, cvar) = &*shared;
+    loop {
+        let next = {
+            let Ok(mut q) = lock.lock() else { return };
+            while q.queue.is_empty() && !q.shutdown && !crate::host::is_deactivated() {
+                let Ok(guard) = cvar.wait(q) else { return };
+                q = guard;
+            }
+            if q.shutdown || crate::host::is_deactivated() {
+                return;
+            }
+            q.pop()
+        };
+        if let Some(path) = next {
+            if prewarm_touch_file(&path) {
+                PREWARM_COMPLETED.fetch_add(1, Relaxed);
+            }
+        }
+    }
+}
+
+fn prewarm_touch_file(norm_path: &str) -> bool {
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const FILE_SHARE_READ: u32 = 0x0000_0001;
+    const FILE_SHARE_WRITE: u32 = 0x0000_0002;
+    const FILE_SHARE_DELETE: u32 = 0x0000_0004;
+    const OPEN_EXISTING: u32 = 3;
+    const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+    const INVALID_HANDLE: *mut c_void = -1isize as *mut c_void;
+
+    let wide: Vec<u16> = norm_path.encode_utf16().chain(std::iter::once(0)).collect();
+    let h = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            std::ptr::null_mut(),
+        )
+    };
+    if h.is_null() || h == INVALID_HANDLE {
+        return false;
+    }
+    unsafe { CloseHandle(h) };
+    true
+}
+
+/// Kicks off an early low-priority background pre-warm of `ShooterGame/Content/Mods` and
+/// `ShooterGame/Content/PrimalEarth/CoreBlueprints` once the client reaches MainMenu,
+/// warming cold `.uasset`/`.umap`/`.sm4` files before the user clicks Join.
+pub fn trigger_menu_prewarm() {
+    if crate::has_switch("-noarkprewarm") || !crate::in_shootergame() {
+        return;
+    }
+    let p = pool();
+    if p.deactivated.load(Relaxed) || crate::host::is_deactivated() {
+        return;
+    }
+    if p.menu_triggered.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    let Some(sg_dir) = crate::exe_dir().parent().and_then(Path::parent).map(Path::to_path_buf) else {
+        return;
+    };
+    let roots: Vec<PathBuf> = [
+        sg_dir.join("Content").join("Mods"),
+        sg_dir.join("Content").join("PrimalEarth").join("CoreBlueprints"),
+    ]
+    .into_iter()
+    .filter(|d| d.is_dir())
+    .collect();
+    if roots.is_empty() {
+        return;
+    }
+    ensure_pool_started();
+    let shared = Arc::clone(&p.shared);
+    if let Ok(h) = std::thread::Builder::new()
+        .name("ark-prewarm-walk".into())
+        .spawn(move || {
+            const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+            unsafe {
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            }
+            walk_and_enqueue_roots(&roots, &shared);
+        })
+    {
+        if let Ok(mut w) = p.workers.lock() {
+            w.push(h);
+        }
+    }
+}
+
+fn walk_and_enqueue_roots(roots: &[PathBuf], shared: &Arc<(Mutex<PrewarmQueue>, Condvar)>) {
+    let mut stack: Vec<PathBuf> = roots.to_vec();
+    let mut batch: Vec<String> = Vec::with_capacity(128);
+    let mut total_enqueued = 0u64;
+    let is_stopped = || {
+        crate::host::is_deactivated()
+            || shared.0.lock().map(|q| q.shutdown).unwrap_or(true)
+    };
+    while let Some(dir) = stack.pop() {
+        if is_stopped() {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            if is_stopped() {
+                return;
+            }
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() {
+                stack.push(path);
+            } else if ft.is_file() {
+                let s = path.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+                if is_prewarmable_asset(&s) {
+                    batch.push(s);
+                    if batch.len() >= 128 {
+                        total_enqueued += flush_batch(&mut batch, shared);
+                    }
+                }
+            }
+        }
+    }
+    if !batch.is_empty() && !is_stopped() {
+        total_enqueued += flush_batch(&mut batch, shared);
+    }
+    if total_enqueued > 0 {
+        crate::log(&format!(
+            "loadfix: MainMenu pre-warmer queued {total_enqueued} cold asset files"
+        ));
+    }
+}
+
+fn flush_batch(batch: &mut Vec<String>, shared: &Arc<(Mutex<PrewarmQueue>, Condvar)>) -> u64 {
+    let (lock, cvar) = &**shared;
+    let mut added = 0u64;
+    if let Ok(mut q) = lock.lock() {
+        for p in batch.drain(..) {
+            if q.push(p) {
+                added += 1;
+            }
+        }
+    } else {
+        batch.clear();
+    }
+    if added > 0 {
+        PREWARM_ENQUEUED.fetch_add(added, Relaxed);
+        cvar.notify_all();
+    }
+    added
+}
+
+/// Signals and joins all background cold-asset pre-warmer worker threads for hot-swap safety.
+pub fn on_deactivate() {
+    let Some(p) = PREWARM_POOL.get() else {
+        return;
+    };
+    p.deactivated.store(true, std::sync::atomic::Ordering::Release);
+    let (lock, cvar) = &*p.shared;
+    if let Ok(mut q) = lock.lock() {
+        q.mark_shutdown();
+    }
+    cvar.notify_all();
+    let handles: Vec<JoinHandle<()>> = p
+        .workers
+        .lock()
+        .map(|mut w| std::mem::take(&mut *w))
+        .unwrap_or_default();
+    for h in handles {
+        let _ = h.join();
+    }
 }
 
 #[repr(C)]
@@ -154,6 +534,18 @@ unsafe extern "system" {
     fn FindFirstFileW(file_name: *const u16, find_file_data: *mut Win32FindDataW) -> *mut c_void;
     fn FindNextFileW(find_file: *mut c_void, find_file_data: *mut Win32FindDataW) -> i32;
     fn FindClose(find_file: *mut c_void) -> i32;
+    fn CreateFileW(
+        file_name: *const u16,
+        desired_access: u32,
+        share_mode: u32,
+        security_attributes: *const c_void,
+        creation_disposition: u32,
+        flags_and_attributes: u32,
+        template_file: *mut c_void,
+    ) -> *mut c_void;
+    fn CloseHandle(handle: *mut c_void) -> i32;
+    fn GetCurrentThread() -> *mut c_void;
+    fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32;
 }
 
 fn scan_dir(dir: &str) -> DirEntry {
@@ -212,31 +604,43 @@ fn lookup_indexed(norm: &str, want_dir: bool) -> Option<bool> {
             cur = anc;
         }
     }
-    // Check `...\shootergame\seekfreecontent` root once so all 100k+ missing SeekFree lookups
-    // short-circuit in ~40 ns without scanning every nonexistent child path.
-    if let Some(sf_pos) = parent.find(r"\shootergame\seekfreecontent") {
-        let sf_root = &parent[..sf_pos + r"\shootergame\seekfreecontent".len()];
-        let need_root = map_lock.read().ok().is_some_and(|m| !m.contains_key(sf_root));
-        if need_root {
-            let root_entry = scan_dir(sf_root);
-            let is_missing = matches!(root_entry, DirEntry::Missing);
-            if let Ok(mut map) = map_lock.write() {
-                map.entry(sf_root.to_string()).or_insert(root_entry);
-            }
-            if is_missing {
-                return Some(false);
+    // Check `...\seekfreecontent` roots once so missing SeekFree lookups short-circuit in ~40 ns.
+    for root_suffix in [r"\shootergame\seekfreecontent", r"\engine\seekfreecontent"] {
+        if let Some(sf_pos) = parent.find(root_suffix) {
+            let sf_root = &parent[..sf_pos + root_suffix.len()];
+            let need_root = map_lock.read().ok().is_some_and(|m| !m.contains_key(sf_root));
+            if need_root {
+                let root_entry = scan_dir(sf_root);
+                let is_missing = matches!(root_entry, DirEntry::Missing);
+                if let Ok(mut map) = map_lock.write() {
+                    map.entry(sf_root.to_string()).or_insert(root_entry);
+                }
+                if is_missing {
+                    return Some(false);
+                }
             }
         }
     }
     let entry = scan_dir(parent);
+    let mut to_prewarm: Vec<String> = Vec::new();
     let ans = match &entry {
         DirEntry::Missing => false,
         DirEntry::Present { files, dirs } => {
+            if is_indexable_asset_path(parent) {
+                for f in files {
+                    if f.ends_with(".uasset") || f.ends_with(".umap") || f.ends_with(".sm4") {
+                        to_prewarm.push(format!("{parent}\\{f}"));
+                    }
+                }
+            }
             if want_dir { dirs.contains(leaf) } else { files.contains(leaf) }
         }
     };
     if let Ok(mut map) = map_lock.write() {
         map.insert(parent.to_string(), entry);
+    }
+    if !to_prewarm.is_empty() {
+        enqueue_prewarm(to_prewarm);
     }
     Some(ans)
 }
@@ -246,6 +650,9 @@ unsafe extern "system" fn file_exists_hook(this: *mut c_void, path: *const u16) 
         if let Some(norm) = normalize_path(&raw, base) {
             if is_indexable_asset_path(&norm) {
                 if let Some(ans) = lookup_indexed(&norm, false) {
+                    if ans && is_prewarmable_asset(&norm) {
+                        enqueue_prewarm(std::iter::once(norm));
+                    }
                     return ans;
                 }
             }
@@ -267,10 +674,44 @@ unsafe extern "system" fn dir_exists_hook(this: *mut c_void, path: *const u16) -
     unsafe { ORIG_DIR_EXISTS.get().unwrap()(this, path) }
 }
 
-unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) -> *mut c_void {
+unsafe extern "system" fn file_size_hook(this: *mut c_void, path: *const u16) -> i64 {
     if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
         if should_fast_miss_open_read(&raw, base, |norm| lookup_indexed(norm, false)) {
-            return std::ptr::null_mut();
+            FILE_SIZE_FAST_MISSES.fetch_add(1, Relaxed);
+            return -1;
+        }
+    }
+    unsafe { ORIG_FILE_SIZE.get().unwrap()(this, path) }
+}
+
+unsafe extern "system" fn get_timestamp_hook(
+    this: *mut c_void,
+    out: *mut i64,
+    path: *const u16,
+) -> *mut i64 {
+    if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
+        if should_fast_miss_open_read(&raw, base, |norm| lookup_indexed(norm, false)) {
+            TIMESTAMP_FAST_MISSES.fetch_add(1, Relaxed);
+            if !out.is_null() {
+                unsafe { *out = 0 };
+            }
+            return out;
+        }
+    }
+    unsafe { ORIG_GET_TIMESTAMP.get().unwrap()(this, out, path) }
+}
+
+unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) -> *mut c_void {
+    crate::focusfix::pump_dwm_heartbeat_if_stalled();
+    if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
+        if let Some(norm) = normalize_path(&raw, base) {
+            if is_indexable_asset_path(&norm) {
+                if lookup_indexed(&norm, false) == Some(false) {
+                    OPEN_READ_FAST_MISSES.fetch_add(1, Relaxed);
+                    return std::ptr::null_mut();
+                }
+                ASSETS_OPENED.fetch_add(1, Relaxed);
+            }
         }
     }
     unsafe { ORIG_OPEN_READ.get().unwrap()(this, path) }
@@ -337,6 +778,12 @@ pub(super) fn install() {
         patch("?DirectoryExists@FWindowsPlatformFile@@UEAA_NPEB_W@Z", dir_exists_hook as PathBoolFn as usize, &|f| {
             let _ = ORIG_DIR_EXISTS.set(std::mem::transmute::<usize, PathBoolFn>(f));
         });
+        patch("?FileSize@FWindowsPlatformFile@@UEAA_JPEB_W@Z", file_size_hook as FileSizeFn as usize, &|f| {
+            let _ = ORIG_FILE_SIZE.set(std::mem::transmute::<usize, FileSizeFn>(f));
+        });
+        patch("?GetTimeStamp@FWindowsPlatformFile@@UEAA?AUFDateTime@@PEB_W@Z", get_timestamp_hook as GetTimeStampFn as usize, &|f| {
+            let _ = ORIG_GET_TIMESTAMP.set(std::mem::transmute::<usize, GetTimeStampFn>(f));
+        });
         patch("?OpenRead@FWindowsPlatformFile@@UEAAPEAVIFileHandle@@PEB_W@Z", open_read_hook as OpenReadFn as usize, &|f| {
             let _ = ORIG_OPEN_READ.set(std::mem::transmute::<usize, OpenReadFn>(f));
         });
@@ -371,8 +818,21 @@ mod tests {
         assert_eq!(norm, r"z:\srv\ark\winclient\slots\1\game\shootergame\seekfreecontent\maps\theisland.umap");
         assert!(is_indexable_asset_path(&norm));
 
+        let engine_sf = normalize_path("../../../Engine/SeekFreeContent/Shaders/Base.sm4", base).unwrap();
+        assert!(is_indexable_asset_path(&engine_sf));
+        assert!(is_prewarmable_asset(&engine_sf));
+
+        let sg_plugin = normalize_path("../../../ShooterGame/Plugins/ModA/Content/Mesh.uasset", base).unwrap();
+        assert!(is_indexable_asset_path(&sg_plugin));
+        assert!(is_prewarmable_asset(&sg_plugin));
+
+        let eng_plugin = normalize_path("../../../Engine/Plugins/TrueSky/Content/Cloud.uasset", base).unwrap();
+        assert!(is_indexable_asset_path(&eng_plugin));
+        assert!(is_prewarmable_asset(&eng_plugin));
+
         let saved = normalize_path("../../../ShooterGame/Saved/Logs/ShooterGame.log", base).unwrap();
         assert!(!is_indexable_asset_path(&saved));
+        assert!(!is_prewarmable_asset(&saved));
 
         let (p, l) = split_parent_leaf(&norm).unwrap();
         assert_eq!(p, r"z:\srv\ark\winclient\slots\1\game\shootergame\seekfreecontent\maps");
@@ -383,9 +843,12 @@ mod tests {
     fn open_read_fast_miss_skips_only_definitely_missing_indexed_assets() {
         let base = r"c:\steam\ark\shootergame\binaries\win64";
 
-        // Missing asset in SeekFreeContent or Content -> fast-miss (skip CreateFileW).
+        // Missing asset in SeekFreeContent, Content, or Plugins -> fast-miss (skip CreateFileW).
         assert!(should_fast_miss_open_read("../../../ShooterGame/SeekFreeContent/Mods/123/Missing.uasset", base, |_| Some(false)));
         assert!(should_fast_miss_open_read("../../../ShooterGame/Content/PrimalEarth/Missing.uasset", base, |_| Some(false)));
+        assert!(should_fast_miss_open_read("../../../Engine/SeekFreeContent/Missing.uasset", base, |_| Some(false)));
+        assert!(should_fast_miss_open_read("../../../ShooterGame/Plugins/Foo/Missing.uasset", base, |_| Some(false)));
+        assert!(should_fast_miss_open_read("../../../Engine/Plugins/Bar/Missing.uasset", base, |_| Some(false)));
 
         // Present or uncertain asset -> never fast-miss, fall through to CreateFileW.
         assert!(!should_fast_miss_open_read("../../../ShooterGame/Content/PrimalEarth/Exists.uasset", base, |_| Some(true)));
@@ -402,5 +865,44 @@ mod tests {
             Some(false)
         }));
         assert!(!called);
+    }
+
+    #[test]
+    fn prewarm_queue_filters_dedups_bounds_and_shuts_down() {
+        let mut q = PrewarmQueue::new(2, 3);
+        let a = r"c:\ark\shootergame\content\mods\123\a.uasset".to_string();
+        let b = r"c:\ark\shootergame\content\mods\123\b.umap".to_string();
+        let c = r"c:\ark\engine\plugins\p\c.sm4".to_string();
+        let txt = r"c:\ark\shootergame\content\mods\123\readme.txt".to_string();
+        let saved = r"c:\ark\shootergame\saved\save.uasset".to_string();
+
+        // Rejects non-asset extensions and non-asset folders.
+        assert!(!q.push(txt));
+        assert!(!q.push(saved));
+        assert_eq!(q.len(), 0);
+
+        // Enqueues valid assets and deduplicates repeats.
+        assert!(q.push(a.clone()));
+        assert!(!q.push(a.clone()));
+        assert!(q.push(b.clone()));
+        assert_eq!(q.len(), 2);
+
+        // Bounded queue rejects third item while full.
+        assert!(!q.push(c.clone()));
+        assert_eq!(q.pop().as_deref(), Some(a.as_str()));
+
+        // Once space frees up, c is accepted; a is still deduplicated by `seen`.
+        assert!(!q.push(a));
+        assert!(q.push(c.clone()));
+        assert_eq!(q.pop().as_deref(), Some(b.as_str()));
+        assert_eq!(q.pop().as_deref(), Some(c.as_str()));
+
+        // `seen` cap (3) reached -> rejects new distinct items.
+        assert!(!q.push(r"c:\ark\shootergame\content\d.uasset".into()));
+
+        // Shutdown clears queue and rejects further pushes.
+        q.mark_shutdown();
+        assert_eq!(q.len(), 0);
+        assert!(!q.push(r"c:\ark\shootergame\content\e.uasset".into()));
     }
 }
