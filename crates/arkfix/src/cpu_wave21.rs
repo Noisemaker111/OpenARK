@@ -60,9 +60,11 @@ pub(crate) extern "C" fn fast_world_remove_actor(world: usize, actor: usize, b_s
     let original: extern "C" fn(usize, usize, u8) =
         unsafe { std::mem::transmute(WORLD_REMOVE_ACTOR_ORIG.load(Ordering::Relaxed)) };
     if !active_gt_fast(BIT_WAVE21_OPT) || world < 0x10000 || actor < 0x10000 {
+        crate::cpu_wave23::note_actor_removed(actor);
         original(world, actor, b_should_modify);
         return;
     }
+    crate::cpu_wave23::note_actor_removed(actor);
     unsafe {
         if *(GUNDO_PTR as *const usize) != 0 {
             original(world, actor, b_should_modify);
