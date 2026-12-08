@@ -105,6 +105,7 @@ pub unsafe extern "C" fn arkfix_rpc_orig_v1(key: *const c_char, current: usize) 
 struct LiveModsFns {
     tick: unsafe extern "C" fn(*const c_char, usize),
     command: unsafe extern "C" fn(usize, usize) -> bool,
+    deactivate: Option<unsafe extern "C" fn()>,
     tap: usize,
 }
 
@@ -684,6 +685,7 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
                                 }
                                 let t = unsafe { libc::dlsym(h, c"livemods_tick_v2".as_ptr()) };
                                 let c = unsafe { libc::dlsym(h, c"livemods_command_v2".as_ptr()) };
+                                let d = unsafe { libc::dlsym(h, c"livemods_deactivate_v1".as_ptr()) };
                                 let tap = unsafe { libc::dlsym(h, c"livemods_tap_v1".as_ptr()) } as usize;
                                 if t.is_null() || c.is_null() {
                                     return Err("missing livemods_tick_v2 or livemods_command_v2".into());
@@ -691,6 +693,7 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
                                 Ok(LiveModsFns {
                                     tick: unsafe { std::mem::transmute(t) },
                                     command: unsafe { std::mem::transmute(c) },
+                                    deactivate: (!d.is_null()).then(|| unsafe { std::mem::transmute(d) }),
                                     tap,
                                 })
                             })();
@@ -698,6 +701,9 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
                             rt.livemods_mtime = mtime;
                             match loaded {
                                 Ok(fns) => {
+                                    if let Some(prev) = rt.livemods_fns.and_then(|f| f.deactivate) {
+                                        unsafe { prev() };
+                                    }
                                     rt.livemods_gen += 1;
                                     rt.livemods_sha256 = hash.clone();
                                     rt.livemods_fns = Some(fns);

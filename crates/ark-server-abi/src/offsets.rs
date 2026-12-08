@@ -316,6 +316,28 @@ pub const SESSION_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57];
 pub const FAILED_AUTH_CONNECTIONS_NUM: usize = 0x4d0;
 pub const FAILED_AUTH_IDS_NUM: usize = 0x4e0;
 
+// Verified Linux Wave 10+ CPU optimization hook sites (v361.7, objdump-verified).
+/// `physx::Ext::DefaultCpuDispatcher::submitTask(PxBaseTask&)` — inline 0-thread path when `mRunProfiled` (+0x3d) == 0.
+pub const PX_DISPATCHER_SUBMIT_TASK: usize = 0x3b36af0;
+pub const PX_DISPATCHER_SUBMIT_TASK_PROLOGUE: &[u8] = &[0x55, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50];
+pub const PX_DISPATCHER_RUN_PROFILED: usize = 0x3d;
+pub const PX_TASK_VSLOT_RUN: usize = 0x10;
+pub const PX_TASK_VSLOT_RELEASE: usize = 0x38;
+
+/// `FFrameEndSync::Sync(bool)` — headless server render-thread frame fence (`FEngineLoop::Tick`).
+pub const FRAME_END_SYNC: usize = 0x294d5f0;
+pub const FRAME_END_SYNC_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+
+/// `FLatentActionManager::ProcessLatentActions(UObject*, float)` — exact O(1) hash probe skipping `FWeakObjectPtr::operator=`.
+pub const PROCESS_LATENT_ACTIONS: usize = 0x26eaf40;
+pub const PROCESS_LATENT_ACTIONS_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+pub const LATENT_ACTIONS_INLINE_HASH: usize = 0x38;
+pub const LATENT_ACTIONS_SEC_HASH: usize = 0x40;
+pub const LATENT_ACTIONS_HASH_SIZE: usize = 0x48;
+pub const LATENT_DEAD_OBJECTS_NUM: usize = 0xa8;
+pub const LATENT_PAIR_STRIDE: usize = 0x60;
+pub const LATENT_PAIR_NEXT_ID: usize = 0x58;
+
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
 /// # Safety
