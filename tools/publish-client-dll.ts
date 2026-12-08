@@ -142,7 +142,7 @@ async function main() {
   if (flag("loader")) {
     const dll = resolveDllPath(opt("dll"), "d3d11.dll", noBuild);
     if (!noBuild) {
-      const code = await runBuild(["dll"]);
+      const code = await runBuild(["dll", "--release"]);
       if (code !== 0) process.exit(code);
     }
     if (!existsSync(dll)) die(`no loader DLL at ${dll}`);
@@ -200,7 +200,7 @@ async function main() {
   const tag = opt("tag");
   const dll = resolveDllPath(opt("dll"), "ark_payload.dll", noBuild);
   if (!noBuild) {
-    const code = await runBuild(["dll"], tag ? { ARK_PAYLOAD_TAG: tag } : undefined);
+    const code = await runBuild(["dll", "--release"], tag ? { ARK_PAYLOAD_TAG: tag } : undefined);
     if (code !== 0) process.exit(code);
   }
   if (!existsSync(dll)) die(`no payload DLL at ${dll}`);

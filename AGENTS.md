@@ -72,8 +72,11 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 ## Build and checks
 
 ```
-bun tools/vps.ts test                                   # every Linux crate's tests on the VPS, one call
-bun tools/vps.ts build dll                              # cross-build Windows d3d11.dll + ark_payload.dll on VPS
+bun tools/vps.ts test [<crate|dll>...]                  # Linux crates or Windows crates via Wine (auto-discovered from Cargo.toml)
+bun tools/vps.ts check dll                              # ~5 s fast Windows type-check without linking
+bun tools/vps.ts build dll [--release]                  # fast inner-loop DLL build (--release adds LTO/shrink for publish/ship)
+bun tools/vps.ts web check                              # worktree-safe web tsc + UI check (0 ms NTFS node_modules junction)
+bun tools/vps.ts sh [--dll] | sync | pull | prune       # CRLF-safe remote shell, delta sync, binary pull, stale-worktree prune
 bun test tools/vps.test.ts                              # local Bun unit tests (pure TS, no cargo/GPU)
 bun tools/vps.ts ship [--dry-run]                       # unified build, stage, promote & client publish
 ```
