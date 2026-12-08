@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|warm|prove|ship|info|client|deploy|cmd|exec|mux>`.
+// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|ship|info|client|deploy|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
@@ -23,6 +23,7 @@ import {
   isProgressLine,
   linuxMembers,
   MAIN_WORKSPACE,
+  remoteArtifactPath,
   resolveBuildCargoArgs,
   summarizeCargoTest,
   syncPrelude,
@@ -34,11 +35,16 @@ import {
   CLIENT_PATHS,
   cmdShip,
   formatTimings,
+  parsePreflightSnapshot,
+  parsePrepareJson,
   parsePromotePlan,
+  parseReleaseStatusJson,
   payloadGitSha,
   planShip,
+  selectShipMode,
   SHIP_DLL_BUILD_ARGS,
   stagingNeeds,
+  VPS_PREFLIGHT_SCRIPT,
 } from "./vps/ship.ts";
 import {
   cmdClient,
@@ -74,11 +80,16 @@ export {
   isNonRetryableClientFailure,
   isProgressLine,
   linuxMembers,
+  parsePreflightSnapshot,
+  parsePrepareJson,
   parsePromotePlan,
+  parseReleaseStatusJson,
   payloadGitSha,
   planShip,
+  remoteArtifactPath,
   resolveBuildCargoArgs,
   resolvePdbscanPath,
+  selectShipMode,
   shQuote,
   shouldRetryClientLaunch,
   sshExec,
@@ -89,6 +100,7 @@ export {
   summarizeCargoTest,
   syncPrelude,
   targetSpec,
+  VPS_PREFLIGHT_SCRIPT,
   withCargoPath,
 };
 
@@ -103,11 +115,14 @@ function usage(): never {
   bun tools/vps.ts prune [--hours <N>] [--all] [--dry-run]
   bun tools/vps.ts web <check|build|dev|install>
   bun tools/vps.ts context <words...>
-  bun tools/vps.ts build [<crate|dll|all>] [--fast|--release|--shrink] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
+  bun tools/vps.ts build [<crate|ark-payload|dll|all>] [--fast|--release|--shrink] [--payload-only] [--no-download] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
   bun tools/vps.ts check [<crate|dll>...] [--workspace <dir>] [--release] [--no-tests]
   bun tools/vps.ts test [<crate|dll>...] [--workspace <dir>] [--release] [--win] [-- <cargo-test-args...>]
   bun tools/vps.ts deploy [--dry-run]
-  bun tools/vps.ts ship [--dry-run [--offline]] [--skip-client] [--keep-warm] [--maps <list>|all] [--stage-map <Map>] [--note "..."]
+  bun tools/vps.ts ship [--dry-run [--offline]] [--skip-client] [--with-client] [--client-mode <swarm|warm|none>] [--keep-warm] [--maps <list>|all] [--stage-map <Map>] [--note "..."]
+  bun tools/vps.ts ship rollback [--to <sha>] [--from <sha>] [--dry-run]
+  bun tools/vps.ts release <prepare|start|execute|status|watch|rollback> [args...]
+  bun tools/vps.ts staging <up|status|refresh> [--map <Map>] [--json]
   bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] | all --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
   bun tools/vps.ts warm <up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]
   bun tools/vps.ts prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]
@@ -226,6 +241,8 @@ if (import.meta.main) {
       await cmdClientSync();
       break;
     case "promote":
+    case "release":
+    case "staging":
     case "rollback":
     case "gate":
     case "testmap":
