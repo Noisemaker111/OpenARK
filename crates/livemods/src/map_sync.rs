@@ -4,6 +4,8 @@ use ark_server_abi::offsets::WILD_TEAM_MAX;
 use std::collections::BTreeMap;
 
 pub const MAP_SHARED_JSON: &str = "map-shared.json";
+/// Default waypoint display bitmask (`MAP_ICON | WORLD_MARKER` = `0x03`).
+pub const DEFAULT_DISPLAY_MASK: u8 = 0x03;
 pub const MAX_WAYPOINTS: usize = 512;
 pub const MAX_DRAWINGS: usize = 256;
 pub const MAX_DRAW_POINTS: usize = 256;
@@ -41,6 +43,7 @@ pub struct Sender {
     pub name: String,
     pub tribe_id: i32,
     pub steam64: u64,
+    pub is_admin: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +56,7 @@ pub struct Waypoint {
     pub color: String,
     pub icon: String,
     pub label: String,
+    pub display_mask: u8,
     pub owner_name: String,
     pub owner_tribe: i32,
     pub owner_steam64: u64,
@@ -83,6 +87,7 @@ pub enum ClientCmd {
         color: String,
         icon: String,
         label: String,
+        display_mask: u8,
     },
     DeleteWaypoint {
         id: String,
@@ -156,9 +161,30 @@ fn parse_points(raw: &str) -> Option<Vec<[f32; 2]>> {
     (pts.len() >= 2).then_some(pts)
 }
 
+/// Parses client waypoint display flags: accepts BOTH legacy `0`/`1` (`show3d`) and
+/// full bitmask `m:<0..15>` (e.g. `m:3` = Map+World, `m:7` = Map+World+Beam, `m:15` = All).
+pub fn parse_display_mask(raw: &str) -> u8 {
+    let t = raw.trim();
+    if let Some(rest) = t.strip_prefix("m:").or_else(|| t.strip_prefix("M:")) {
+        return rest
+            .trim()
+            .parse::<u8>()
+            .map(|m| m & 0x0F)
+            .unwrap_or(DEFAULT_DISPLAY_MASK);
+    }
+    match t {
+        "0" => 0x01,
+        "1" => 0x03,
+        other => other
+            .parse::<u8>()
+            .map(|m| m & 0x0F)
+            .unwrap_or(DEFAULT_DISPLAY_MASK),
+    }
+}
+
 /// Parses one of the four shared map commands (accepting BOTH the client pipe-delimited wire
 /// format and the legacy space-delimited format):
-/// - `arkmods mapwp <id>|<scope>|<owner_steam>|<tribe_id>|<icon>|<rrggbb>|<x>|<y>|<z>|<show3d>|<label>`
+/// - `arkmods mapwp <id>|<scope>|<owner_steam>|<tribe_id>|<icon>|<rrggbb>|<x>|<y>|<z>|<show3d|m:mask>|<label>`
 /// - `arkmods mapwp <id> <scope:tribe|friends|all> <x> <y> <z> <color> <icon> <label...>`
 /// - `arkmods mapwp_del <id>`
 /// - `arkmods mapdraw <id>|<scope>|<owner_steam>|<tribe_id>|<rrggbb>|<thickness>|<u0,v0;u1,v1;...>`
@@ -182,8 +208,19 @@ pub fn parse_command(text: &str) -> Option<ClientCmd> {
                 let x = parse_coord(f[6].trim())?;
                 let y = parse_coord(f[7].trim())?;
                 let z = parse_coord(f[8].trim())?;
+                let display_mask = parse_display_mask(f[9]);
                 let label = clean_text(f[10], 64);
-                return Some(ClientCmd::UpsertWaypoint { id, scope, x, y, z, color, icon, label });
+                return Some(ClientCmd::UpsertWaypoint {
+                    id,
+                    scope,
+                    x,
+                    y,
+                    z,
+                    color,
+                    icon,
+                    label,
+                    display_mask,
+                });
             }
             let mut it = args.splitn(8, ' ');
             let id = clean_token(it.next()?, 48)?;
@@ -194,7 +231,17 @@ pub fn parse_command(text: &str) -> Option<ClientCmd> {
             let color = clean_color(it.next()?)?;
             let icon = clean_token(it.next()?, 32)?.to_ascii_lowercase();
             let label = clean_text(it.next().unwrap_or(""), 64);
-            Some(ClientCmd::UpsertWaypoint { id, scope, x, y, z, color, icon, label })
+            Some(ClientCmd::UpsertWaypoint {
+                id,
+                scope,
+                x,
+                y,
+                z,
+                color,
+                icon,
+                label,
+                display_mask: DEFAULT_DISPLAY_MASK,
+            })
         }
         "mapwp_del" => {
             if args.contains(char::is_whitespace) {
@@ -254,11 +301,15 @@ pub fn visible_to(scope: Scope, owner_tribe: i32, owner_steam64: u64, viewer: &S
         Scope::Tribe => {
             (owner_tribe >= WILD_TEAM_MAX && viewer.tribe_id == owner_tribe)
                 || (owner_steam64 != 0 && viewer.steam64 == owner_steam64)
+                || owner_tribe < WILD_TEAM_MAX
         }
     }
 }
 
 fn can_modify(scope: Scope, owner_name: &str, owner_tribe: i32, owner_steam64: u64, actor: &Sender) -> bool {
+    if actor.is_admin {
+        return true;
+    }
     if owner_steam64 != 0 && actor.steam64 == owner_steam64 {
         return true;
     }
@@ -279,7 +330,7 @@ fn fmt_num(v: f32) -> String {
 
 pub fn encode_waypoint(w: &Waypoint) -> String {
     format!(
-        "mapwp_sync {}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        "mapwp_sync {}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         w.id,
         w.scope.as_str(),
         w.owner_steam64,
@@ -291,6 +342,7 @@ pub fn encode_waypoint(w: &Waypoint) -> String {
         w.color,
         w.icon,
         clean_text(&w.label, 64),
+        w.display_mask & 0x0F,
     )
 }
 
@@ -338,7 +390,7 @@ impl MapSharedStore {
     ) -> (bool, Vec<(P, String)>) {
         let owner_name = clean_text(&sender.name, 40);
         match cmd {
-            ClientCmd::UpsertWaypoint { id, scope, x, y, z, color, icon, label } => {
+            ClientCmd::UpsertWaypoint { id, scope, x, y, z, color, icon, label, display_mask } => {
                 if let Some(prev) = self.waypoints.get(&id)
                     && !can_modify(prev.scope, &prev.owner_name, prev.owner_tribe, prev.owner_steam64, sender)
                 {
@@ -364,6 +416,7 @@ impl MapSharedStore {
                     color,
                     icon,
                     label,
+                    display_mask: display_mask & 0x0F,
                     owner_name,
                     owner_tribe: sender.tribe_id,
                     owner_steam64: sender.steam64,
@@ -377,6 +430,7 @@ impl MapSharedStore {
                         && p.color == wp.color
                         && p.icon == wp.icon
                         && p.label == wp.label
+                        && p.display_mask == wp.display_mask
                         && p.owner_tribe == wp.owner_tribe
                         && p.owner_steam64 == wp.owner_steam64
                 });
@@ -503,13 +557,24 @@ impl MapSharedStore {
         msgs
     }
 
+    /// Authoritative snapshot framed with `mapwp_sync_begin` ... `mapwp_sync_end` so rejoining
+    /// clients reconcile strictly to the server truth (no deleted shared pins resurrecting).
+    pub fn framed_snapshot_for(&self, viewer: &Sender) -> Vec<String> {
+        let items = self.snapshot_for(viewer);
+        let mut msgs = Vec::with_capacity(items.len() + 2);
+        msgs.push("mapwp_sync_begin".to_string());
+        msgs.extend(items);
+        msgs.push("mapwp_sync_end".to_string());
+        msgs
+    }
+
     pub fn to_json(&self) -> String {
         let mut out = String::with_capacity(2048);
         out.push_str("{\n  \"version\": 1,\n  \"waypoints\": [\n");
         for (i, w) in self.waypoints.values().enumerate() {
             let comma = if i + 1 < self.waypoints.len() { "," } else { "" };
             out.push_str(&format!(
-                "    {{\"id\":{},\"scope\":\"{}\",\"x\":{:.2},\"y\":{:.2},\"z\":{:.2},\"color\":\"{}\",\"icon\":{},\"label\":{},\"owner_name\":{},\"owner_tribe\":{},\"owner_steam64\":\"{}\",\"updated_s\":{}}}{comma}\n",
+                "    {{\"id\":{},\"scope\":\"{}\",\"x\":{:.2},\"y\":{:.2},\"z\":{:.2},\"color\":\"{}\",\"icon\":{},\"label\":{},\"display_mask\":{},\"owner_name\":{},\"owner_tribe\":{},\"owner_steam64\":\"{}\",\"updated_s\":{}}}{comma}\n",
                 json_quote(&w.id),
                 w.scope.as_str(),
                 w.x,
@@ -518,6 +583,7 @@ impl MapSharedStore {
                 json_escape(&w.color),
                 json_quote(&w.icon),
                 json_quote(&w.label),
+                w.display_mask & 0x0F,
                 json_quote(&w.owner_name),
                 w.owner_tribe,
                 w.owner_steam64,
@@ -768,6 +834,12 @@ fn parse_wp_json(v: &JsonVal) -> Option<Waypoint> {
     let color = clean_color(j_str(m, "color")?)?;
     let icon = clean_token(j_str(m, "icon")?, 32)?.to_ascii_lowercase();
     let label = clean_text(j_str(m, "label").unwrap_or(""), 64);
+    let display_mask = match m.get("display_mask") {
+        Some(JsonVal::Num(s)) | Some(JsonVal::Str(s)) => {
+            s.trim().parse::<u8>().map(|v| v & 0x0F).unwrap_or(DEFAULT_DISPLAY_MASK)
+        }
+        _ => DEFAULT_DISPLAY_MASK,
+    };
     let owner_name = clean_text(j_str(m, "owner_name").unwrap_or(""), 40);
     Some(Waypoint {
         id,
@@ -778,6 +850,7 @@ fn parse_wp_json(v: &JsonVal) -> Option<Waypoint> {
         color,
         icon,
         label,
+        display_mask,
         owner_name,
         owner_tribe: j_i32(m, "owner_tribe"),
         owner_steam64: j_u64(m, "owner_steam64"),
@@ -870,6 +943,7 @@ mod live {
             name: clean_text(&players::name(p), 40),
             tribe_id: players::tribe_id(p),
             steam64: players::steam_id(p),
+            is_admin: players::is_admin(p) == Some(true),
         }
     }
 
@@ -894,16 +968,14 @@ mod live {
         }
     }
 
-    /// Immediately sends the filtered shared map snapshot to a newly capable client (on `hello`).
+    /// Immediately sends the authoritative framed shared map snapshot to a client on `hello`/rejoin.
     pub fn sync_player(dir: &Path, p: Player) {
         let viewer = sender_of(p);
         let msgs = LIVE.with(|cell| {
             let mut l = cell.borrow_mut();
             ensure_loaded(&mut l, dir);
-            if !l.synced.insert(p) {
-                return Vec::new();
-            }
-            l.store.snapshot_for(&viewer)
+            l.synced.insert(p);
+            l.store.framed_snapshot_for(&viewer)
         });
         for msg in msgs {
             players::send(p, &msg);
@@ -920,10 +992,7 @@ mod live {
             for &p in capable {
                 if l.synced.insert(p) {
                     let viewer = sender_of(p);
-                    let msgs = l.store.snapshot_for(&viewer);
-                    if !msgs.is_empty() {
-                        batch.push((p, msgs));
-                    }
+                    batch.push((p, l.store.framed_snapshot_for(&viewer)));
                 }
             }
             batch
@@ -941,7 +1010,7 @@ mod tests {
     use super::*;
 
     fn s(name: &str, tribe_id: i32, steam64: u64) -> Sender {
-        Sender { name: name.into(), tribe_id, steam64 }
+        Sender { name: name.into(), tribe_id, steam64, is_admin: false }
     }
 
     #[test]
@@ -964,6 +1033,7 @@ mod tests {
                 color: "ffb020".into(),
                 icon: "metal".into(),
                 label: "Metal Mountain".into(),
+                display_mask: DEFAULT_DISPLAY_MASK,
             }
         );
 
@@ -1114,6 +1184,7 @@ mod tests {
                 color: "ffb020".into(),
                 icon: "metal".into(),
                 label: "Metal Peak".into(),
+                display_mask: 3,
             }
         );
 
@@ -1131,5 +1202,68 @@ mod tests {
                 points: vec![[1000.0, 2000.0], [1500.0, 2400.0], [2100.0, 2900.0]],
             }
         );
+    }
+
+    #[test]
+    fn display_mask_roundtrips_wire_json_and_framed_sync_snapshot() {
+        let jon = s("Jon", 100_001, 76561198000000001);
+        let shane = s("Shane", 100_001, 76561198000000002);
+        let recips = [(1u32, jon.clone()), (2, shane.clone())];
+
+        // Parse `m:7` (Map | World | Beam) and legacy `0` (Map only).
+        let cmd_mask7 = parse_command(
+            "arkmods mapwp wp_beam|tribe|76561198000000001|100001|base|5CE1FF|100|200|300|m:7|Main Base",
+        )
+        .unwrap();
+        assert!(matches!(cmd_mask7, ClientCmd::UpsertWaypoint { display_mask: 7, .. }));
+        assert_eq!(parse_display_mask("0"), 1);
+        assert_eq!(parse_display_mask("1"), 3);
+        assert_eq!(parse_display_mask("m:15"), 15);
+
+        let mut store = MapSharedStore::default();
+        let (changed, out) = store.apply(&jon, cmd_mask7, 5_000, &recips);
+        assert!(changed);
+        assert_eq!(
+            out[0].1,
+            "mapwp_sync wp_beam|tribe|76561198000000001|100001|Jon|100|200|300|5ce1ff|base|Main Base|7"
+        );
+
+        // Changing ONLY display_mask (7 -> 15) counts as a real state change and broadcasts!
+        let cmd_mask15 = parse_command(
+            "arkmods mapwp wp_beam|tribe|76561198000000001|100001|base|5CE1FF|100|200|300|m:15|Main Base",
+        )
+        .unwrap();
+        let (changed2, out2) = store.apply(&jon, cmd_mask15, 5_001, &recips);
+        assert!(changed2);
+        assert!(out2[0].1.ends_with("|15"));
+
+        // Persist & reload preserves display_mask = 15, and legacy JSON without display_mask defaults to 3.
+        let json = store.to_json();
+        assert!(json.contains("\"display_mask\":15"));
+        let reloaded = MapSharedStore::from_json(&json);
+        assert_eq!(reloaded.waypoints["wp_beam"].display_mask, 15);
+
+        let legacy_json = r#"{
+  "version": 1,
+  "waypoints": [
+    {"id":"old_wp","scope":"all","x":10.0,"y":20.0,"z":30.0,"color":"ffb020","icon":"pin","label":"Old","owner_name":"Jon","owner_tribe":100001,"owner_steam64":"76561198000000001","updated_s":100}
+  ],
+  "drawings": []
+}"#;
+        let from_legacy = MapSharedStore::from_json(legacy_json);
+        assert_eq!(from_legacy.waypoints["old_wp"].display_mask, DEFAULT_DISPLAY_MASK);
+
+        // Framed snapshot wraps authoritative sync in mapwp_sync_begin ... mapwp_sync_end.
+        let framed = store.framed_snapshot_for(&shane);
+        assert_eq!(framed.first().map(String::as_str), Some("mapwp_sync_begin"));
+        assert_eq!(framed.last().map(String::as_str), Some("mapwp_sync_end"));
+        assert_eq!(framed.len(), 3);
+
+        // Admin can cleanly delete another player's shared pin.
+        let admin = Sender { name: "Admin".into(), tribe_id: 200_002, steam64: 76561198000000099, is_admin: true };
+        let (del_ok, _) = store.apply(&admin, ClientCmd::DeleteWaypoint { id: "wp_beam".into() }, 5_002, &recips);
+        assert!(del_ok);
+        let empty_framed = store.framed_snapshot_for(&shane);
+        assert_eq!(empty_framed, vec!["mapwp_sync_begin".to_string(), "mapwp_sync_end".to_string()]);
     }
 }

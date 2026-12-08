@@ -36,6 +36,44 @@ mod weapons;
 #[cfg(target_os = "linux")]
 pub(crate) const RETRY_PASSES: u32 = 85;
 
+/// Formats a sanitized `server_activity <kind>|<state>|<ttl_ms>|<label>` wire payload.
+pub fn format_activity_cmd(kind: &str, state: &str, ttl_ms: u32, label: &str) -> String {
+    let k = match kind.trim().to_ascii_lowercase().as_str() {
+        "mod" | "mods" => "mod",
+        "settings" | "setting" => "settings",
+        "payload" | "patch" => "payload",
+        "save" => "save",
+        _ => "server",
+    };
+    let s = match state.trim().to_ascii_lowercase().as_str() {
+        "active" => "active",
+        "warn" | "warning" | "error" => "warn",
+        _ => "done",
+    };
+    let default_ttl = match s {
+        "active" => 30_000,
+        "warn" => 6_000,
+        _ => 4_000,
+    };
+    let ttl = if ttl_ms == 0 {
+        default_ttl
+    } else {
+        ttl_ms.clamp(1_000, 120_000)
+    };
+    let clean: String = label
+        .chars()
+        .filter(|c| !matches!(c, '|' | '"' | '\\' | '\t' | '\n' | '\r') && !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(64)
+        .collect();
+    format!("server_activity {k}|{s}|{ttl}|{clean}")
+}
+
+#[cfg(target_os = "linux")]
+pub use tick::{broadcast_activity, broadcast_activity_to};
+
 #[cfg(target_os = "linux")]
 mod tick {
     use crate::plan;
@@ -44,17 +82,56 @@ mod tick {
     use ark_contracts::gate;
     use ark_contracts::kv::{atomic_write_logged, file_mtime, json_clean};
     use ark_contracts::paths::{
-        DEFAULT_MODS_REL_DIR, LIVE_MOD_RELOAD_REQ, LIVE_MOD_RELOAD_RES, LIVE_MODS_JSON, LIVE_MODS_TXT,
-        LIVE_RECONNECT_DONE, LIVE_RECONNECT_TXT, is_testmap_env,
+        DEFAULT_MODS_REL_DIR, LIVE_APPLIED_JSON, LIVE_MOD_RELOAD_REQ, LIVE_MOD_RELOAD_RES, LIVE_MODS_JSON,
+        LIVE_MODS_TXT, LIVE_RECONNECT_DONE, LIVE_RECONNECT_TXT, LIVE_SETTINGS_KV, is_testmap_env,
     };
     use ark_server_abi::watch::{Changed, DirWatch};
     use ark_server_abi::world::{active_mod_ids, mount_mods, update_published_session};
     use std::cell::RefCell;
+    use std::collections::HashSet;
     use std::ffi::{CStr, c_char};
     use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
     const PASS: Duration = Duration::from_millis(100);
+
+    /// Lock-safe snapshot of currently connected `arkmods`-capable players so `broadcast_activity`
+    /// can be called from any module without re-entrantly borrowing `STATE`'s `RefCell`.
+    static CAPABLE_CACHE: Mutex<Vec<Player>> = Mutex::new(Vec::new());
+
+    fn sync_capable_cache(capable: &HashSet<Player>) {
+        if let Ok(mut g) = CAPABLE_CACHE.lock() {
+            g.clear();
+            g.extend(capable.iter().copied());
+        }
+    }
+
+    /// Broadcasts a `server_activity` notice to an explicit set of connected DLL clients.
+    pub fn broadcast_activity_to(capable: &HashSet<Player>, kind: &str, state: &str, ttl_ms: u32, label: &str) {
+        if capable.is_empty() || label.trim().is_empty() {
+            return;
+        }
+        let cmd = crate::format_activity_cmd(kind, state, ttl_ms, label);
+        for &p in capable {
+            let _ = players::send(p, &cmd);
+        }
+    }
+
+    /// Broadcasts a `server_activity` notice to all currently connected `arkmods`-capable clients.
+    pub fn broadcast_activity(kind: &str, state: &str, ttl_ms: u32, label: &str) {
+        if label.trim().is_empty() {
+            return;
+        }
+        let targets: Vec<Player> = CAPABLE_CACHE.lock().map_or_else(|_| Vec::new(), |g| g.clone());
+        if targets.is_empty() {
+            return;
+        }
+        let cmd = crate::format_activity_cmd(kind, state, ttl_ms, label);
+        for p in targets {
+            let _ = players::send(p, &cmd);
+        }
+    }
 
     struct State {
         dir: PathBuf,
@@ -69,6 +146,9 @@ mod tick {
         gate_refusal: Option<String>,
         disabled_mods: Vec<(u64, String)>,
         disable_error: Option<String>,
+        first_pass_done: bool,
+        hotswap_boot: bool,
+        hotswap_announced: bool,
     }
 
     thread_local! {
@@ -96,6 +176,9 @@ mod tick {
                     gate_refusal: None,
                     disabled_mods: vec![],
                     disable_error: None,
+                    first_pass_done: false,
+                    hotswap_boot: false,
+                    hotswap_announced: false,
                 });
             }
             let st = s.as_mut().unwrap();
@@ -213,13 +296,21 @@ mod tick {
                         .is_some_and(|&p| players::is_admin(p) == Some(true))
             });
             if allowed {
-                let _ = crate::item_remap::convert_world_items("command");
+                let stats = crate::item_remap::convert_world_items("command");
+                if stats.items_converted > 0 {
+                    broadcast_activity(
+                        "mod",
+                        "done",
+                        4_500,
+                        &format!("Converted {} items to stack mod", stats.items_converted),
+                    );
+                }
             } else {
                 eprintln!("livemods: ignored convert_stacks from non-admin {pc:#x}");
             }
             return true;
         }
-        if crate::skin_wardrobe::parse_wardrobe_command(&text).is_some() {
+        if let Some(wcmd) = crate::skin_wardrobe::parse_wardrobe_command(&text) {
             let ctx = STATE.with(|s| {
                 let b = s.borrow();
                 let st = b.as_ref()?;
@@ -227,7 +318,17 @@ mod tick {
                 Some((st.gm, p))
             });
             if let Some((gm, p)) = ctx {
-                crate::skin_wardrobe::client_command(gm, p, &text);
+                if crate::skin_wardrobe::client_command(gm, p, &text)
+                    && matches!(wcmd, crate::skin_wardrobe::WardrobeCommand::StripSkins)
+                {
+                    let cmd = crate::format_activity_cmd(
+                        "settings",
+                        "done",
+                        4_500,
+                        "Moved skins to Cooking Pot / Smithy",
+                    );
+                    let _ = players::send(p, &cmd);
+                }
             }
             return true;
         }
@@ -261,21 +362,29 @@ mod tick {
             };
             eprintln!("livemods: {} says {}", players::name(p), &text[8..]);
             let out = st.sync.reply(p, r);
+            sync_capable_cache(&st.sync.capable);
             send(&out);
+            let show_hotswap_live = is_hello && st.hotswap_boot && !st.hotswap_announced;
+            if show_hotswap_live {
+                st.hotswap_announced = true;
+            }
             let disabled_cmds: Vec<String> = if is_hello {
                 st.disabled_mods.iter().map(|(_, cmd)| cmd.clone()).collect()
             } else {
                 Vec::new()
             };
             receipt(st);
-            is_hello.then(|| (st.dir.clone(), st.gm, p, st.on.clone(), disabled_cmds))
+            is_hello.then(|| (st.dir.clone(), st.gm, p, st.on.clone(), disabled_cmds, show_hotswap_live))
         });
-        if let Some((dir, gm, p, on, disabled_cmds)) = hello_sync {
+        if let Some((dir, gm, p, on, disabled_cmds, show_hotswap_live)) = hello_sync {
             crate::map_sync::sync_player(&dir, p);
             crate::map_social::sync_player(&dir, gm, p, &on);
             crate::map_beds::sync_player(gm, p);
             for cmd in disabled_cmds {
                 let _ = players::send(p, &cmd);
+            }
+            if show_hotswap_live {
+                broadcast_activity("server", "done", 3_500, "Server patch live (0s disconnect)");
             }
         }
         true
@@ -317,21 +426,29 @@ mod tick {
         let payload_changed = crate::payload_ver::tick(&st.dir, ch);
         let wanted_payload = crate::payload_ver::current_wanted();
         let on = players::connected(gm);
+        if !st.first_pass_done {
+            st.first_pass_done = true;
+            if !on.is_empty() {
+                st.hotswap_boot = true;
+            }
+        }
         players::sync_allowed_admins(gm, &on);
         if on != st.on {
             st.on = on.clone();
             let out = st.sync.players_with_payload(&on, wanted_payload);
+            sync_capable_cache(&st.sync.capable);
             send(&out);
             receipt(st);
         } else if payload_changed {
             let out = st.sync.set_wanted_payload(wanted_payload);
             if !out.is_empty() {
+                let ver = wanted_payload.unwrap_or(0);
                 eprintln!(
-                    "livemods: broadcasting payload v{} to {} connected player(s)",
-                    wanted_payload.unwrap_or(0),
+                    "livemods: broadcasting payload v{ver} to {} connected player(s)",
                     out.len()
                 );
                 send(&out);
+                crate::payload_ver::broadcast_update_activity(ver);
             }
         }
         if ch.has(LIVE_MODS_TXT) {
@@ -358,7 +475,17 @@ mod tick {
         crate::hitreg::tick(&st.dir);
         crate::netrate::tick(&st.dir, gm, ch);
         crate::sampler::tick(&st.dir, ch);
+        let settings_before = if ch.has(LIVE_SETTINGS_KV) {
+            file_mtime(&st.dir.join(LIVE_APPLIED_JSON))
+        } else {
+            None
+        };
         crate::live_settings::tick(&st.dir, gm, ch);
+        if ch.has(LIVE_SETTINGS_KV)
+            && file_mtime(&st.dir.join(LIVE_APPLIED_JSON)) != settings_before
+        {
+            broadcast_activity_to(&st.sync.capable, "settings", "done", 3_500, "Server settings updated");
+        }
         crate::skin_wardrobe::tick(&st.dir, gm);
         crate::item_remap::tick(now);
         crate::wild_levels::tick(&st.dir, ch);
@@ -385,8 +512,26 @@ mod tick {
                     }
                     if let Some(why) = refused {
                         st.gate_refusal = Some(why);
+                        let label = if added.is_empty() {
+                            "Mod update refused".to_string()
+                        } else {
+                            format!("Mod {} update failed", sync::ids(&added))
+                        };
+                        broadcast_activity_to(&st.sync.capable, "mod", "warn", 6_000, &label);
                     } else {
                         st.gate_refusal = None;
+                        let ids_label = if added.is_empty() {
+                            sync::ids(&wanted)
+                        } else {
+                            sync::ids(&added)
+                        };
+                        broadcast_activity_to(
+                            &st.sync.capable,
+                            "mod",
+                            "active",
+                            30_000,
+                            &format!("Installing mod {ids_label}..."),
+                        );
                         match mount_mods(&wanted, false) {
                             Ok(ms) => {
                                 eprintln!("livemods: mounted [{}] in {:.0} ms", sync::ids(&wanted), ms);
@@ -395,9 +540,34 @@ mod tick {
                                     eprintln!("livemods: post-mount UpdatePublishedSession skipped ({why})");
                                 }
                                 let _ = crate::payload_ver::force_refresh();
-                                let _ = crate::item_remap::convert_world_items("post_mount");
+                                broadcast_activity_to(
+                                    &st.sync.capable,
+                                    "mod",
+                                    "done",
+                                    4_500,
+                                    &format!("Mod {ids_label} live"),
+                                );
+                                let stats = crate::item_remap::convert_world_items("post_mount");
+                                if stats.items_converted > 0 {
+                                    broadcast_activity_to(
+                                        &st.sync.capable,
+                                        "mod",
+                                        "done",
+                                        4_500,
+                                        &format!("Converted {} items to stack mod", stats.items_converted),
+                                    );
+                                }
                             }
-                            Err(e) => eprintln!("livemods: mount failed: {e}"),
+                            Err(e) => {
+                                eprintln!("livemods: mount failed: {e}");
+                                broadcast_activity_to(
+                                    &st.sync.capable,
+                                    "mod",
+                                    "warn",
+                                    6_000,
+                                    &format!("Mod {ids_label} update failed"),
+                                );
+                            }
                         }
                     }
                     st.last.clear();
@@ -420,6 +590,7 @@ mod tick {
         let _qport = parts.next().unwrap_or("").trim();
         let pw = parts.next().unwrap_or("").trim();
         let travel_url = if pw.is_empty() { addr.to_string() } else { format!("{addr}?Password={pw}") };
+        broadcast_activity_to(&st.sync.capable, "server", "active", 15_000, "Switching server cleanly...");
         let mut sent = 0usize;
         for &p in &st.on {
             let ok = if st.sync.capable.contains(&p) {
@@ -575,6 +746,13 @@ mod tick {
                 st.disable_error = None;
                 st.gate_refusal = None;
                 eprintln!("livemods: adding [{}]; {} players with the DLL start downloading", sync::ids(&new), st.sync.capable.len());
+                broadcast_activity_to(
+                    &st.sync.capable,
+                    "mod",
+                    "active",
+                    30_000,
+                    &format!("Installing mod {}...", sync::ids(&new)),
+                );
                 st.freeze_ms = None;
                 let out = st.sync.want(wanted, new, now);
                 send(&out);
@@ -644,5 +822,26 @@ mod tick {
         }
         st.last = body.clone();
         atomic_write_logged("livemods", &st.dir.join(LIVE_MODS_JSON), &body);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_and_sanitizes_server_activity_commands() {
+        assert_eq!(
+            format_activity_cmd("mod", "active", 30_000, "Installing Ultra Stacks..."),
+            "server_activity mod|active|30000|Installing Ultra Stacks..."
+        );
+        assert_eq!(
+            format_activity_cmd("settings", "done", 0, "Server | \"settings\" updated\n"),
+            "server_activity settings|done|4000|Server  settings updated"
+        );
+        assert_eq!(
+            format_activity_cmd("unknown", "warn", 500, "Brief notice"),
+            "server_activity server|warn|1000|Brief notice"
+        );
     }
 }

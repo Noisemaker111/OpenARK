@@ -677,6 +677,17 @@ mod live {
             return Err("no active UWorld yet".into());
         }
         let matcher = ModPrefixMatcher::from_mods_dir(mods_dir, mod_id);
+        let display_name = matcher
+            .primary_folder()
+            .map(String::from)
+            .unwrap_or_else(|| format!("mod {mod_id}"));
+        crate::broadcast_activity_to(
+            capable,
+            "mod",
+            "active",
+            10_000,
+            &format!("Removing {display_name}..."),
+        );
         let mut class_cache: HashMap<usize, bool> = HashMap::new();
         let mut report = DisableReport {
             mod_id,
@@ -781,6 +792,13 @@ mod live {
                 eprintln!("livemods: mod_disable {mod_id}: couldn't send '{wire_cmd}' to {}", players::name(p));
             }
         }
+        crate::broadcast_activity_to(
+            capable,
+            "mod",
+            "done",
+            4_000,
+            &format!("Mod {mod_id} removed"),
+        );
 
         report.elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
         eprintln!("livemods: {}", report.summary());

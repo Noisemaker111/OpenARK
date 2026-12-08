@@ -1,5 +1,6 @@
 //! Unified `AShooterHUD::DrawHUD` owner rendering update toasts, 3D pings, compact minimap, HUD widgets, and transparent full map.
 
+pub mod activity;
 pub mod ark_ui;
 pub mod beacons;
 pub mod canvas;

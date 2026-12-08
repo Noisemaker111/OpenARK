@@ -254,11 +254,30 @@ fn sanitize_field(s: &str) -> String {
         .collect()
 }
 
+/// Parses a waypoint display mask field (`m:<0..15>`, numeric `0..15`, or legacy `show3d` `0`/`1`).
+pub fn parse_display_mask_field(raw: &str, default_mask: u8) -> WaypointDisplay {
+    let t = raw.trim();
+    if let Some(rest) = t.strip_prefix("m:").or_else(|| t.strip_prefix("M:")) {
+        if let Ok(m) = rest.trim().parse::<u8>() {
+            return WaypointDisplay::from_bits(m);
+        }
+        return WaypointDisplay::from_bits(default_mask);
+    }
+    match t {
+        "0" => WaypointDisplay(WaypointDisplay::MAP_ICON),
+        "1" => WaypointDisplay(WaypointDisplay::MAP_ICON | WaypointDisplay::WORLD_MARKER),
+        other => other
+            .parse::<u8>()
+            .map(WaypointDisplay::from_bits)
+            .unwrap_or_else(|_| WaypointDisplay::from_bits(default_mask)),
+    }
+}
+
 /// Encodes a waypoint for `ServerGlobalCommand("arkmods mapwp ...")`.
-/// Wire format: `mapwp <id>|<scope>|<owner_steam>|<tribe_id>|<icon>|<rrggbb>|<x>|<y>|<z>|<show3d>|<name>`
+/// Wire format: `mapwp <id>|<scope>|<owner_steam>|<tribe_id>|<icon>|<rrggbb>|<x>|<y>|<z>|m:<mask>|<name>`
 pub fn encode_waypoint_cmd(wp: &Waypoint) -> String {
     format!(
-        "mapwp {}|{}|{}|{}|{}|{}|{:.0}|{:.0}|{:.0}|{}|{}",
+        "mapwp {}|{}|{}|{}|{}|{}|{:.0}|{:.0}|{:.0}|m:{}|{}",
         sanitize_field(&wp.id),
         wp.scope.wire(),
         wp.owner_steam_id,
@@ -268,7 +287,7 @@ pub fn encode_waypoint_cmd(wp: &Waypoint) -> String {
         wp.world[0],
         wp.world[1],
         wp.world[2],
-        if wp.show_3d { 1 } else { 0 },
+        wp.display.bits() & 0x0F,
         sanitize_field(&wp.name),
     )
 }
@@ -308,7 +327,10 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
             let color_hex = normalize_hex(f[8]);
             let icon = WaypointIcon::parse(f[9]);
             let name = f[10].trim().to_string();
-            let display = WaypointDisplay::CUSTOM_DEFAULT;
+            let display = f
+                .get(11)
+                .map(|s| parse_display_mask_field(s, WaypointDisplay::CUSTOM_DEFAULT.bits()))
+                .unwrap_or(WaypointDisplay::CUSTOM_DEFAULT);
             return Some(Waypoint {
                 id,
                 owner_steam_id,
@@ -319,8 +341,8 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
                 icon,
                 color_hex,
                 world,
-                show_3d: false,
-                show_minimap: true,
+                show_3d: display.contains(WaypointDisplay::WORLD_MARKER),
+                show_minimap: display.contains(WaypointDisplay::MAP_ICON),
                 display,
                 is_death: icon == WaypointIcon::Skull,
             });
@@ -328,13 +350,9 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
         let icon = WaypointIcon::parse(f[4]);
         let color_hex = normalize_hex(f[5]);
         let world = [f[6].trim().parse().ok()?, f[7].trim().parse().ok()?, f[8].trim().parse().ok()?];
-        let show_3d = f[9].trim() != "0";
+        let display = parse_display_mask_field(f[9], WaypointDisplay::CUSTOM_DEFAULT.bits());
         let name = f[10].trim().to_string();
         let owner_name = f.get(11).map(|s| s.trim().to_string()).unwrap_or_default();
-        let mut display = WaypointDisplay::CUSTOM_DEFAULT;
-        if show_3d {
-            display.set(WaypointDisplay::WORLD_MARKER, true);
-        }
         return Some(Waypoint {
             id,
             owner_steam_id,
@@ -345,8 +363,8 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
             icon,
             color_hex,
             world,
-            show_3d,
-            show_minimap: true,
+            show_3d: display.contains(WaypointDisplay::WORLD_MARKER),
+            show_minimap: display.contains(WaypointDisplay::MAP_ICON),
             display,
             is_death: icon == WaypointIcon::Skull,
         });
@@ -359,13 +377,9 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
     let icon = WaypointIcon::parse(f[4]);
     let color_hex = normalize_hex(f[5]);
     let world = [f[6].trim().parse().ok()?, f[7].trim().parse().ok()?, f[8].trim().parse().ok()?];
-    let show_3d = f[9].trim() != "0";
+    let display = parse_display_mask_field(f[9], WaypointDisplay::CUSTOM_DEFAULT.bits());
     let name = f[10].trim().to_string();
     let tribe_id = f.get(11).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-    let mut display = WaypointDisplay::CUSTOM_DEFAULT;
-    if show_3d {
-        display.set(WaypointDisplay::WORLD_MARKER, true);
-    }
     Some(Waypoint {
         id,
         owner_steam_id,
@@ -376,8 +390,8 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
         icon,
         color_hex,
         world,
-        show_3d,
-        show_minimap: true,
+        show_3d: display.contains(WaypointDisplay::WORLD_MARKER),
+        show_minimap: display.contains(WaypointDisplay::MAP_ICON),
         display,
         is_death: icon == WaypointIcon::Skull,
     })
@@ -866,5 +880,58 @@ mod tests {
         assert_eq!(lw[0].name, "Home Base");
         assert_eq!(ls[0].points, vec![[100, 200], [500, 600]]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn display_mask_survives_client_encode_and_server_echo_without_resetting_world_beam_arrow() {
+        let all_flags = WaypointDisplay(
+            WaypointDisplay::MAP_ICON
+                | WaypointDisplay::WORLD_MARKER
+                | WaypointDisplay::LIGHT_BEAM
+                | WaypointDisplay::GUIDING_ARROW,
+        );
+        let wp = Waypoint {
+            id: "wp_full".into(),
+            owner_steam_id: 76561198000000001,
+            owner_name: "Jon".into(),
+            tribe_id: 100_001,
+            scope: ShareScope::Everyone,
+            name: "Obsidian Peak".into(),
+            icon: WaypointIcon::Crystal,
+            color_hex: "5CE1FF".into(),
+            world: [1000.0, -2000.0, 300.0],
+            show_3d: true,
+            show_minimap: true,
+            display: all_flags,
+            is_death: false,
+        };
+        let wire = encode_waypoint_cmd(&wp);
+        assert!(wire.contains("|m:15|"), "wire={wire}");
+        let round = decode_waypoint_msg(wire.strip_prefix("mapwp ").unwrap()).unwrap();
+        assert_eq!(round.display, all_flags);
+        assert!(round.show_3d && round.show_minimap);
+
+        // Server `mapwp_sync` echo with 12th field `display_mask = 7` preserves Map+World+Beam!
+        let srv_echo = decode_waypoint_msg(
+            "wp_full|all|76561198000000001|100001|Jon|1000|-2000|300|5ce1ff|crystal|Obsidian Peak|7",
+        )
+        .unwrap();
+        assert_eq!(
+            srv_echo.display,
+            WaypointDisplay(
+                WaypointDisplay::MAP_ICON | WaypointDisplay::WORLD_MARKER | WaypointDisplay::LIGHT_BEAM
+            )
+        );
+        assert!(srv_echo.show_3d);
+        assert!(srv_echo.show_minimap);
+
+        // Legacy 11-field `mapwp_sync` without display_mask defaults to MAP_ICON | WORLD_MARKER (3).
+        let legacy_echo = decode_waypoint_msg(
+            "wp_legacy|tribe|76561198000000001|100001|Jon|100|-200|300|ffb020|base|Old Base",
+        )
+        .unwrap();
+        assert_eq!(legacy_echo.display, WaypointDisplay::CUSTOM_DEFAULT);
+        assert!(legacy_echo.show_3d);
+        assert!(legacy_echo.show_minimap);
     }
 }

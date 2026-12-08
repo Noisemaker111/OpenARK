@@ -20,6 +20,12 @@ pub struct CreatureMeta {
     pub dino_id2: u32,
     pub label: String,
     pub kind: String,
+    /// Optional trailing taming metadata (`M` | `F` | `-`), preserved verbatim over the wire.
+    pub sex: Option<String>,
+    /// Optional max torpor (rounded integer), preserved verbatim over the wire.
+    pub max_torpor: Option<u32>,
+    /// Optional knockout-tameable flag (`1` / `0`), preserved verbatim over the wire.
+    pub tameable: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,8 +100,16 @@ pub fn normalize_creature_status(raw: &str) -> &'static str {
     }
 }
 
+fn parse_creature_sex(raw: &str) -> String {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "M" | "MALE" => "M".to_string(),
+        "F" | "FEMALE" => "F".to_string(),
+        _ => "-".to_string(),
+    }
+}
+
 fn parse_creature_suffix(raw: &str) -> Option<CreatureMeta> {
-    let mut parts = raw.trim().splitn(5, ':');
+    let mut parts = raw.trim().splitn(8, ':');
     let dino_id1 = parts.next()?.trim().parse::<u32>().ok()?;
     let dino_id2 = parts.next()?.trim().parse::<u32>().ok()?;
     let kind = normalize_creature_status(parts.next()?).to_string();
@@ -107,7 +121,14 @@ fn parse_creature_suffix(raw: &str) -> Option<CreatureMeta> {
     } else {
         name
     };
-    Some(CreatureMeta { dino_id1, dino_id2, label, kind })
+    let sex = parts.next().map(parse_creature_sex);
+    let max_torpor = parts.next().and_then(|s| s.trim().parse::<u32>().ok());
+    let tameable = parts.next().and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "t" | "yes" => Some(true),
+        "0" | "false" | "f" | "no" => Some(false),
+        _ => None,
+    });
+    Some(CreatureMeta { dino_id1, dino_id2, label, kind, sex, max_torpor, tameable })
 }
 
 /// Parses `arkmods ping <x> <y> <z> [color] [dur_s|style] [style|dur_s] [dino=<id1>:<id2>:<kind>:<level>:<name>]`.
@@ -180,7 +201,15 @@ pub fn encode(p: &Ping) -> String {
     let style = p.style.as_deref().unwrap_or(DEFAULT_PING_STYLE);
     let ext = format!("{base}|{color}|{dur_s}|{}|{style}", p.steam64);
     if let Some(c) = &p.creature {
-        format!("{ext}|dino={}:{}|{}|{}", c.dino_id1, c.dino_id2, c.label, c.kind)
+        let base_c = format!("{ext}|dino={}:{}|{}|{}", c.dino_id1, c.dino_id2, c.label, c.kind);
+        if c.sex.is_some() || c.max_torpor.is_some() || c.tameable.is_some() {
+            let sex = c.sex.as_deref().unwrap_or("-");
+            let torp = c.max_torpor.unwrap_or(0);
+            let tame = if c.tameable.unwrap_or(false) { 1 } else { 0 };
+            format!("{base_c}|{sex}|{torp}|{tame}")
+        } else {
+            base_c
+        }
     } else {
         ext
     }
@@ -566,6 +595,9 @@ mod tests {
                 dino_id2: 333444,
                 label: "Lv 145 Dire Bear".into(),
                 kind: "passive".into(),
+                sex: None,
+                max_torpor: None,
+                tameable: None,
             })
         );
 
@@ -643,5 +675,57 @@ mod tests {
                 "encoded={encoded}"
             );
         }
+    }
+
+    #[test]
+    fn preserves_optional_trailing_sex_max_torpor_and_tameable_wire_fields() {
+        let cmd = "arkmods ping 500 -600 120 e84d4d 20 dino=444:555:hostile:145:Rex:F:14560:1";
+        let cp = parse_client_full(cmd).expect("parse extended creature ping");
+        let meta = cp.creature.clone().expect("creature meta");
+        assert_eq!(meta.dino_id1, 444);
+        assert_eq!(meta.dino_id2, 555);
+        assert_eq!(meta.label, "Lv 145 Rex");
+        assert_eq!(meta.kind, "hostile");
+        assert_eq!(meta.sex.as_deref(), Some("F"));
+        assert_eq!(meta.max_torpor, Some(14560));
+        assert_eq!(meta.tameable, Some(true));
+
+        let mut b = Board::default();
+        let (id, _) = b.add_with_creature(
+            cp.pos,
+            "Shane",
+            76561198000000002,
+            cp.color,
+            cp.style,
+            cp.dur_s,
+            cp.creature,
+            0,
+            5_000,
+        );
+        let p = b.pings.iter().find(|q| q.id == id).unwrap();
+        assert_eq!(
+            encode(p),
+            "pinged 1|500|-600|120|Shane|e84d4d|20|76561198000000002|creature|dino=444:555|Lv 145 Rex|hostile|F|14560|1"
+        );
+
+        // Genderless untameable creature (`-`, `0`, `0`) also preserves verbatim.
+        let alpha_cmd = "arkmods ping 10 20 30 ff7a26 20 dino=777:888:alpha:120:Alpha Rex:-:0:0";
+        let cp2 = parse_client_full(alpha_cmd).expect("parse untameable alpha ping");
+        let (id2, _) = b.add_with_creature(
+            cp2.pos,
+            "Jon",
+            76561198000000001,
+            cp2.color,
+            cp2.style,
+            cp2.dur_s,
+            cp2.creature,
+            0,
+            6_000,
+        );
+        let p2 = b.pings.iter().find(|q| q.id == id2).unwrap();
+        assert_eq!(
+            encode(p2),
+            "pinged 2|10|20|30|Jon|ff7a26|20|76561198000000001|creature|dino=777:888|Lv 120 Alpha Rex|alpha|-|0|0"
+        );
     }
 }
