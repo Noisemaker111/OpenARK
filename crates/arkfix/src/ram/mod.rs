@@ -1,6 +1,7 @@
 //! Server RAM audit, jemalloc stats/profile trigger, and Wave 1–3 root memory reduction (`crates/arkfix/src/ram`).
 pub mod cas;
 pub mod cold;
+pub mod foliage;
 pub mod malloc_opt;
 pub mod trim;
 
@@ -10,18 +11,20 @@ use crate::{BIT_RAM_OPT, active};
 use ark_contracts::kv::{atomic_write_logged, json_escape};
 use ark_contracts::paths::{LIVEMODS_LOADED_JSON, resolve_state_dir};
 use ark_server_abi::offsets::{
-    ANIM_SEQ_SERIALIZE as ANIM_SEQ_SERIALIZE_ADDR, ANIM_SEQ_SERIALIZE_PROLOGUE, DT_ALLOC_FUNC_PTR, DT_FREE_FUNC_PTR,
-    FMEMORY_FREE, GAMEMODE_LAST_SAVE_TIME, GOBJ_LINKER_ARRAY, GUOBJECT_CHUNKS, GUOBJECT_NUM,
-    HISM_SERIALIZE_TREE as HISM_SERIALIZE_TREE_ADDR, HISM_SERIALIZE_TREE_PROLOGUE,
+    ACTOR_ROOT_COMPONENT, ANIM_SEQ_SERIALIZE as ANIM_SEQ_SERIALIZE_ADDR, ANIM_SEQ_SERIALIZE_PROLOGUE,
+    ANIM_TRACK_TO_SKEL_MAP_OFF, ARRAY_INNER, BOOL_BYTE_MASK, BOOL_BYTE_OFFSET, CLASS_CDO, DT_ALLOC_FUNC_PTR,
+    DT_FREE_FUNC_PTR, FMEMORY_FREE, GAMEMODE_LAST_SAVE_TIME, GOBJ_LINKER_ARRAY, GUOBJECT_CHUNKS, GUOBJECT_NUM,
+    HISM_SERIALIZE_TREE as HISM_SERIALIZE_TREE_ADDR, HISM_SERIALIZE_TREE_PROLOGUE, INVALID_OBJ_FLAGS,
     ISM_CREATE_ALL_INSTANCE_BODIES as ISM_CREATE_BODIES_ADDR,
     ISM_CREATE_ALL_INSTANCE_BODIES_PROLOGUE as ISM_CREATE_BODIES_PROLOGUE, ISM_SERIALIZE as ISM_SERIALIZE_ADDR,
-    ISM_SERIALIZE_PROLOGUE, NAMES_PTR, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME,
+    ISM_SERIALIZE_PROLOGUE, NAMES_PTR, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME, OBJ_OUTER,
     PHYSX_CONVEX_MESH_LOAD as CONVEX_LOAD_ADDR, PHYSX_CONVEX_MESH_LOAD_PROLOGUE as CONVEX_LOAD_PROLOGUE,
     PHYSX_CREATE_TRIANGLE_MESH as CREATE_TM_ADDR, PHYSX_CREATE_TRIANGLE_MESH_PROLOGUE as CREATE_TM_PROLOGUE,
     PHYSX_HF_LOAD as HF_LOAD_ADDR, PHYSX_HF_LOAD_PROLOGUE as HF_LOAD_PROLOGUE,
-    PHYSX_RTREE_LOAD as RTREE_LOAD_ADDR, PHYSX_RTREE_LOAD_PROLOGUE as RTREE_LOAD_PROLOGUE,
-    RECAST_NAV_SERIALIZE as RECAST_NAV_SERIALIZE_ADDR, RECAST_NAV_SERIALIZE_PROLOGUE, RF_PENDING_KILL, STRUCT_SCRIPT,
-    TELEMETRY_STARTUP as TELEMETRY_STARTUP_ADDR, TELEMETRY_STARTUP_PROLOGUE,
+    PHYSX_RTREE_LOAD as RTREE_LOAD_ADDR, PHYSX_RTREE_LOAD_PROLOGUE as RTREE_LOAD_PROLOGUE, PROP_ELEM_SIZE,
+    PROP_LINK_NEXT, PROP_OFFSET, RECAST_NAV_SERIALIZE as RECAST_NAV_SERIALIZE_ADDR, RECAST_NAV_SERIALIZE_PROLOGUE,
+    RF_PENDING_KILL, STRUCT_PROPERTY_LINK, STRUCT_SCRIPT, STRUCT_SUPER, TELEMETRY_STARTUP as TELEMETRY_STARTUP_ADDR,
+    TELEMETRY_STARTUP_PROLOGUE,
 };
 use ark_server_abi::reflect::name as fname_name;
 use ark_server_abi::watch::DirWatch;
@@ -235,8 +238,9 @@ extern "C" fn hook_anim_seq_serialize(this: usize, ar: usize) {
     }
     let b1 = unsafe { offload_tarray_to_cas(this + ANIM_COMPRESSED_BYTES, 1, 512) };
     let b2 = unsafe { offload_tarray_to_cas(this + ANIM_COMPRESSED_TRACK_OFFSETS, 4, 512) };
-    if b1 + b2 > 0 {
-        OFFLOAD_ANIM_BYTES.fetch_add(b1 + b2, Ordering::Relaxed);
+    let b3 = unsafe { offload_tarray_to_cas(this + ANIM_TRACK_TO_SKEL_MAP_OFF, 8, 256) };
+    if b1 + b2 + b3 > 0 {
+        OFFLOAD_ANIM_BYTES.fetch_add(b1 + b2 + b3, Ordering::Relaxed);
     }
 }
 
@@ -715,6 +719,7 @@ pub(crate) fn activate() -> u32 {
         }
     }
     ok += trim::activate();
+    ok += foliage::activate();
     ok
 }
 
@@ -756,6 +761,10 @@ pub(crate) fn on_boot_complete() {
     let mut zone_freed = 0u64;
     let mut hash_freed = 0u64;
     let mut spawn_log_freed = 0u64;
+    let mut psc_destroyed = 0u64;
+    let mut audio_destroyed = 0u64;
+    let mut snap_freed = 0u64;
+    let mut cdo_arr_freed = 0u64;
     if active(BIT_RAM_OPT) {
         let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
         ov_freed = ov_b;
@@ -765,8 +774,15 @@ pub(crate) fn on_boot_complete() {
         linker_freed = unsafe { trim::shrink_gobj_linker_array() };
         let (_zc, zb) = unsafe { trim::shrink_npc_zone_floor_arrays() };
         zone_freed = zb;
+        let (_sc, sb) = unsafe { trim::trim_non_cdo_snapshot_poses() };
+        snap_freed = sb;
+        let (_cc, cb) = unsafe { trim::dedup_cdo_identical_dino_arrays() };
+        cdo_arr_freed = cb;
+        let (pn, an) = unsafe { trim::destroy_dead_headless_visual_components() };
+        psc_destroyed = pn;
+        audio_destroyed = an;
         anims_cleared = unsafe { trim::trim_all_stasised_wild_dino_anims() };
-        if anims_cleared == 0 {
+        if anims_cleared == 0 || psc_destroyed + audio_destroyed > 0 {
             unsafe { trim::collect_garbage_full() };
         }
         let (_hc, hb) = unsafe { trim::shrink_uobject_hash_tables() };
@@ -777,8 +793,9 @@ pub(crate) fn on_boot_complete() {
     // buffers stay strictly inside the cold boot arena and never pollute hot working-set pages.
     let hot_arena = if active(BIT_RAM_OPT) { cold::switch_thread_to_hot_arena() } else { None };
     let cs = cas::stats();
+    let fs = foliage::stats();
     eprintln!(
-        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M hash_slack={:.1}M spawn_log_freed={:.1}M cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
+        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_freed={:.1}M hash_slack={:.1}M spawn_log_freed={:.1}M wave7b(psc_del={} audio_del={} snap_freed={:.1}M cdo_arr_freed={:.1}M) foliage(lazy_isms={} octree_isms={} deferred={} mat={} grid={}) cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
         malloc_opt::is_cas_free_safe(),
         hot_arena,
         TELEMETRY_SKIPPED.load(Ordering::Relaxed),
@@ -791,6 +808,15 @@ pub(crate) fn on_boot_complete() {
         mb(zone_freed),
         mb(hash_freed),
         mb(spawn_log_freed),
+        psc_destroyed,
+        audio_destroyed,
+        mb(snap_freed),
+        mb(cdo_arr_freed),
+        fs.lazy_isms,
+        fs.octree_isms,
+        fs.deferred_instances,
+        fs.materialized_instances,
+        fs.grid_cells,
         mb(OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HF_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_TRIMESH_BYTES.load(Ordering::Relaxed)),
@@ -925,9 +951,10 @@ pub(crate) fn on_tick(gm: usize) {
         && !POST_STASIS_TRIM_DONE.swap(true, Ordering::AcqRel)
     {
         let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
+        let (pn, an) = unsafe { trim::destroy_dead_headless_visual_components() };
         let anims = unsafe { trim::trim_all_stasised_wild_dino_anims() };
         let (total_trimmed, _) = trim::stats();
-        if anims == 0 && total_trimmed > 0 {
+        if (anims == 0 && total_trimmed > 0) || pn + an > 0 {
             unsafe { trim::collect_garbage_full() };
         }
         let (_hc, hb) = unsafe { trim::shrink_uobject_hash_tables() };
@@ -1147,6 +1174,14 @@ struct SubsystemSummary {
     ism_attached: u64,
     linker_arr_num: i32,
     linker_arr_max: i32,
+    psc_total: u64,
+    psc_unregistered: u64,
+    psc_replicated: u64,
+    psc_cdo_arch: u64,
+    psc_shallow_bytes: u64,
+    audio_total: u64,
+    audio_unregistered: u64,
+    audio_shallow_bytes: u64,
 }
 
 unsafe fn walk_fname_pool() -> (u64, u64, u64) {
@@ -1246,6 +1281,8 @@ unsafe fn walk_uobjects() -> (SubsystemSummary, Vec<ClassMem>) {
                             "Class" | "BlueprintGeneratedClass" | "Function" | "ScriptStruct" | "Struct" => 4,
                             "InstancedStaticMeshComponent" | "HierarchicalInstancedStaticMeshComponent"
                             | "FoliageInstancedStaticMeshComponent" => 5,
+                            "ParticleSystemComponent" => 6,
+                            "AudioComponent" => 7,
                             _ => 0,
                         };
                         class_kind.insert(cls, kind);
@@ -1317,6 +1354,27 @@ unsafe fn walk_uobjects() -> (SubsystemSummary, Vec<ClassMem>) {
                                 }
                             }
                         }
+                        6 => {
+                            sum.psc_total += 1;
+                            sum.psc_shallow_bytes += sz;
+                            if (flags & 0x30) != 0 {
+                                sum.psc_cdo_arch += 1;
+                            } else {
+                                if (unsafe { *((obj + 0xa0) as *const u8) } & 1) == 0 {
+                                    sum.psc_unregistered += 1;
+                                }
+                                if (unsafe { *((obj + 0xc0) as *const u8) } & 4) != 0 {
+                                    sum.psc_replicated += 1;
+                                }
+                            }
+                        }
+                        7 => {
+                            sum.audio_total += 1;
+                            sum.audio_shallow_bytes += sz;
+                            if (flags & 0x30) == 0 && (unsafe { *((obj + 0xa0) as *const u8) } & 1) == 0 {
+                                sum.audio_unregistered += 1;
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -1361,6 +1419,7 @@ fn run_audit(dir: &PathBuf, args: &str) {
         return;
     }
     let mut action_log = String::new();
+    let mut extra_sections = String::new();
     for tok in args.split_whitespace() {
         match tok {
             "trim_anims" => {
@@ -1399,6 +1458,15 @@ fn run_audit(dir: &PathBuf, args: &str) {
                     st.stopped_swap_pressure,
                     st.elapsed_ms,
                 );
+            }
+            "foliage_check" => {
+                let (checked, mismatches) = unsafe { foliage::self_check_spatial_index(256) };
+                let _ = write!(action_log, "foliage_check(checked={checked} mismatches={mismatches}) ");
+            }
+            "wave7b_probe" => {
+                let report = unsafe { run_wave7b_probe() };
+                extra_sections.push_str(&report);
+                action_log.push_str("wave7b_probe=ok ");
             }
             _ => {}
         }
@@ -1499,9 +1567,12 @@ fn run_audit(dir: &PathBuf, args: &str) {
         mb(cr_hot),
         mb(cr_swp),
     );
+    let fs = foliage::stats();
+    let (ld_calls, ld_hits, ld_uniq, ld_saved) = cas::local_dedup_stats();
+    let (w7_psc_del, w7_aud_del, w7_mc_freed, w7_snap_freed, w7_cdo_freed) = trim::wave7b_trim_stats();
     let _ = writeln!(
         txt,
-        "wave6_probe: ism(comps={} inst={} bodies={} nocoll={} resp_left={:.1}M attached={}) | linker_arr={}/{} ({:.1}M)",
+        "wave6_probe: ism(comps={} inst={} bodies={} nocoll={} resp_left={:.1}M attached={}) | linker_arr={}/{} ({:.1}M) | wave7_foliage(lazy_isms={} octree_isms={} deferred={} mat={} queries={} hits={} cluster={} linear={} grid_cells={} freed={}) | wave7_dedup(zone_freed={:.1}M calls={} hits={} uniq={:.1}M saved={:.1}M) | wave7b(psc_del={} audio_del={} menu_cat={:.1}M snap={:.1}M cdo_arr={:.1}M) | wave7_visual(psc={}/unreg={}/repl={}/cdo={} {:.1}M | audio={}/unreg={} {:.1}M)",
         sum.ism_comps,
         sum.ism_instances,
         sum.ism_bodies,
@@ -1511,6 +1582,34 @@ fn run_audit(dir: &PathBuf, args: &str) {
         sum.linker_arr_num,
         sum.linker_arr_max,
         mb((sum.linker_arr_max.max(0) as u64) * 16),
+        fs.lazy_isms,
+        fs.octree_isms,
+        fs.deferred_instances,
+        fs.materialized_instances,
+        fs.octree_queries,
+        fs.octree_hits,
+        fs.cluster_traversals,
+        fs.linear_scans,
+        fs.grid_cells,
+        fs.cleanup_freed,
+        mb(trim::zone_dedup_freed_bytes()),
+        ld_calls,
+        ld_hits,
+        mb(ld_uniq),
+        mb(ld_saved),
+        w7_psc_del,
+        w7_aud_del,
+        mb(w7_mc_freed),
+        mb(w7_snap_freed),
+        mb(w7_cdo_freed),
+        sum.psc_total,
+        sum.psc_unregistered,
+        sum.psc_replicated,
+        sum.psc_cdo_arch,
+        mb(sum.psc_shallow_bytes),
+        sum.audio_total,
+        sum.audio_unregistered,
+        mb(sum.audio_shallow_bytes),
     );
     let _ = writeln!(
         txt,
@@ -1545,6 +1644,9 @@ fn run_audit(dir: &PathBuf, args: &str) {
     let _ = writeln!(txt, "{:<48} {:>9} {:>8} {:>10}", "class", "count", "size_B", "shallow_MB");
     for c in classes.iter().take(40) {
         let _ = writeln!(txt, "{:<48} {:>9} {:>8} {:>10.2}", c.name, c.count, c.prop_size, mb(c.shallow_bytes));
+    }
+    if !extra_sections.is_empty() {
+        txt.push_str(&extra_sections);
     }
 
     let mut json = String::with_capacity(16384);
@@ -1612,6 +1714,515 @@ fn run_audit(dir: &PathBuf, args: &str) {
     atomic_write_logged("arkfix", &dir.join(RAM_AUDIT_TXT), &txt);
     atomic_write_logged("arkfix", &dir.join(RAM_AUDIT_JSON), &json);
     eprintln!("arkfix: ram-audit wrote {} (jeprof={})", dir.join(RAM_AUDIT_TXT).display(), je.prof_dumped);
+}
+
+unsafe fn find_prop_by_name(cls: usize, target: &str) -> Option<(usize, usize, u8, u8)> {
+    let mut cur = cls;
+    let mut depth = 0;
+    while cur >= 0x10000 && depth < 32 {
+        let mut p = unsafe { *((cur + STRUCT_PROPERTY_LINK) as *const usize) };
+        let mut steps = 0;
+        while p >= 0x10000 && steps < 4096 {
+            if let Some(n) = fname_name(unsafe { *((p + OBJ_NAME) as *const i32) })
+                && n == target
+            {
+                let off = unsafe { *((p + PROP_OFFSET) as *const i32) };
+                if off >= 0 {
+                    let b_off = unsafe { *((p + BOOL_BYTE_OFFSET) as *const u8) };
+                    let b_mask = unsafe { *((p + BOOL_BYTE_MASK) as *const u8) };
+                    return Some((p, off as usize, b_off, b_mask));
+                }
+            }
+            p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
+            steps += 1;
+        }
+        cur = unsafe { *((cur + STRUCT_SUPER) as *const usize) };
+        depth += 1;
+    }
+    None
+}
+
+/// Read-only Wave 7B X-ray: inspects UParticleSystemComponent & UAudioComponent ownership/safety,
+/// AStaticMeshActor NoCollision static props, ISM InstanceBodies collision types, non-ISM
+/// ResponseArray totals, and top 30 (UClass, UArrayProperty) heap/CDO-identical/slack bytes.
+unsafe fn run_wave7b_probe() -> String {
+    let t0 = Instant::now();
+    let total_num = unsafe { *(GUOBJECT_NUM as *const i32) };
+    let chunks_ptr = unsafe { *(GUOBJECT_CHUNKS as *const *const *const usize) };
+    if chunks_ptr.is_null() || total_num <= 0 {
+        return "\n=== wave7b_probe: empty GUObjectArray ===\n".to_string();
+    }
+
+    let mut out = String::with_capacity(16384);
+    let mut cls_name_cache: HashMap<usize, String> = HashMap::with_capacity(4096);
+    let mut is_psc_cache: HashMap<usize, bool> = HashMap::new();
+    let mut is_audio_cache: HashMap<usize, bool> = HashMap::new();
+    let mut is_sma_cache: HashMap<usize, bool> = HashMap::new();
+    let mut is_prim_cache: HashMap<usize, bool> = HashMap::new();
+    let mut is_ism_cache: HashMap<usize, bool> = HashMap::new();
+
+    let class_name = |cls: usize, cache: &mut HashMap<usize, String>| -> String {
+        if let Some(s) = cache.get(&cls) {
+            return s.clone();
+        }
+        let s = fname_name(unsafe { *((cls + OBJ_NAME) as *const i32) }).unwrap_or_else(|| format!("cls_{cls:#x}"));
+        cache.insert(cls, s.clone());
+        s
+    };
+    let class_is = |cls: usize, target: &str, cache: &mut HashMap<usize, bool>| -> bool {
+        if let Some(&v) = cache.get(&cls) {
+            return v;
+        }
+        let mut cur = cls;
+        let mut hit = false;
+        let mut d = 0;
+        while cur >= 0x10000 && d < 32 {
+            if let Some(n) = fname_name(unsafe { *((cur + OBJ_NAME) as *const i32) })
+                && n == target
+            {
+                hit = true;
+                break;
+            }
+            cur = unsafe { *((cur + STRUCT_SUPER) as *const usize) };
+            d += 1;
+        }
+        cache.insert(cls, hit);
+        hit
+    };
+
+    // Dynamically resolve AttachChildren, bReplicates, BodyInstance once from the first matching classes.
+    let mut attach_children_off: Option<usize> = None;
+    let mut actor_replicates: Option<(usize, u8, u8)> = None;
+    let mut prim_body_inst_off: Option<usize> = None;
+    let mut sma_mesh_comp_off: Option<usize> = None;
+
+    // PSC & Audio stats
+    let mut psc_live = 0u64;
+    let mut psc_preserve = 0u64;
+    let mut psc_has_children = 0u64;
+    let mut psc_is_root = 0u64;
+    let mut psc_owner_replicates = 0u64;
+    let mut psc_safe_destroy = 0u64;
+    let mut psc_safe_bytes = 0u64;
+    let mut psc_owners: HashMap<String, (u64, u64)> = HashMap::new();
+
+    let mut audio_live = 0u64;
+    let mut audio_has_children = 0u64;
+    let mut audio_is_root = 0u64;
+    let mut audio_safe_destroy = 0u64;
+    let mut audio_owners: HashMap<String, u64> = HashMap::new();
+
+    // StaticMeshActor stats
+    let mut sma_total = 0u64;
+    let mut sma_non_repl = 0u64;
+    let mut sma_nocoll = 0u64;
+    let mut sma_nocoll_nochild = 0u64;
+    let mut sma_nocoll_bytes = 0u64;
+
+    // ISM body collision breakdown
+    let mut ism_body_coll = [0u64; 4];
+    let mut ism_body_harv_coll = [0u64; 4];
+
+    // Non-ISM PrimitiveComponent ResponseArray
+    let mut non_ism_resp_comps = 0u64;
+    let mut non_ism_resp_bytes = 0u64;
+
+    // UArrayProperty descriptors per UClass: (prop_name, arr_off, elem_size, inner_is_simple)
+    struct ArrPropDesc {
+        name: String,
+        off: usize,
+        elem_size: usize,
+    }
+    let mut arr_props_by_cls: HashMap<usize, Vec<ArrPropDesc>> = HashMap::with_capacity(4096);
+    // (cls_name, prop_name) -> (count_nonempty, total_max_bytes, total_num_bytes, cdo_identical_bytes, slack_bytes)
+    let mut arr_totals: HashMap<(String, String), (u64, u64, u64, u64, u64)> = HashMap::with_capacity(4096);
+
+    let mut i = 0i32;
+    while i < total_num {
+        let ci = (i as usize) >> 16;
+        let ei = (i as usize) & 0xffff;
+        let chunk = unsafe { *chunks_ptr.add(ci) };
+        if !chunk.is_null() {
+            let obj = unsafe { *chunk.add(ei * 2) };
+            if obj >= 0x10000 {
+                let flags = unsafe { *((obj + OBJ_FLAGS) as *const u32) };
+                if (flags & (INVALID_OBJ_FLAGS | 0x20)) == 0 {
+                    let cls = unsafe { *((obj + OBJ_CLASS) as *const usize) };
+                    if cls >= 0x10000 {
+                        let prop_sz = unsafe { *((cls + STRUCT_PROPERTIES_SIZE) as *const i32) }.max(0) as u64;
+
+                        // 1. ParticleSystemComponent
+                        if class_is(cls, "ParticleSystemComponent", &mut is_psc_cache) {
+                            if attach_children_off.is_none()
+                                && let Some((_, off, _, _)) = unsafe { find_prop_by_name(cls, "AttachChildren") }
+                            {
+                                attach_children_off = Some(off);
+                            }
+                            psc_live += 1;
+                            let preserve = (unsafe { *((obj + 0x679) as *const u8) } & 0x04) != 0;
+                            if preserve {
+                                psc_preserve += 1;
+                            }
+                            let n_children = attach_children_off
+                                .map(|off| unsafe { *((obj + off + 8) as *const i32) })
+                                .unwrap_or(0);
+                            if n_children > 0 {
+                                psc_has_children += 1;
+                            }
+                            let outer = unsafe { *((obj + OBJ_OUTER) as *const usize) };
+                            let mut is_root = false;
+                            let mut owner_repl = false;
+                            let outer_cls_name = if outer >= 0x10000 {
+                                let ocls = unsafe { *((outer + OBJ_CLASS) as *const usize) };
+                                if ocls >= 0x10000 {
+                                    if actor_replicates.is_none()
+                                        && let Some((_, off, bo, bm)) = unsafe { find_prop_by_name(ocls, "bReplicates") }
+                                    {
+                                        actor_replicates = Some((off, bo, bm));
+                                    }
+                                    if unsafe { *((outer + ACTOR_ROOT_COMPONENT) as *const usize) } == obj {
+                                        is_root = true;
+                                    }
+                                    if let Some((off, bo, bm)) = actor_replicates {
+                                        owner_repl = (unsafe { *((outer + off + bo as usize) as *const u8) } & bm) != 0;
+                                    }
+                                    class_name(ocls, &mut cls_name_cache)
+                                } else {
+                                    "<no-cls>".to_string()
+                                }
+                            } else {
+                                "<null>".to_string()
+                            };
+                            if is_root {
+                                psc_is_root += 1;
+                            }
+                            if owner_repl {
+                                psc_owner_replicates += 1;
+                            }
+                            let comp_repl = (unsafe { *((obj + 0xa0) as *const u8) } & 0x08) != 0;
+                            if !preserve && !comp_repl && n_children == 0 {
+                                psc_safe_destroy += 1;
+                                psc_safe_bytes += prop_sz;
+                            }
+                            let e = psc_owners.entry(outer_cls_name).or_insert((0, 0));
+                            e.0 += 1;
+                            e.1 += prop_sz;
+                        } else if class_is(cls, "AudioComponent", &mut is_audio_cache) {
+                            if attach_children_off.is_none()
+                                && let Some((_, off, _, _)) = unsafe { find_prop_by_name(cls, "AttachChildren") }
+                            {
+                                attach_children_off = Some(off);
+                            }
+                            audio_live += 1;
+                            let n_children = attach_children_off
+                                .map(|off| unsafe { *((obj + off + 8) as *const i32) })
+                                .unwrap_or(0);
+                            if n_children > 0 {
+                                audio_has_children += 1;
+                            }
+                            let outer = unsafe { *((obj + OBJ_OUTER) as *const usize) };
+                            let mut is_root = false;
+                            let outer_cls_name = if outer >= 0x10000 {
+                                let ocls = unsafe { *((outer + OBJ_CLASS) as *const usize) };
+                                if ocls >= 0x10000 {
+                                    if unsafe { *((outer + ACTOR_ROOT_COMPONENT) as *const usize) } == obj {
+                                        is_root = true;
+                                    }
+                                    class_name(ocls, &mut cls_name_cache)
+                                } else {
+                                    "<no-cls>".to_string()
+                                }
+                            } else {
+                                "<null>".to_string()
+                            };
+                            if is_root {
+                                audio_is_root += 1;
+                            }
+                            if n_children == 0 {
+                                audio_safe_destroy += 1;
+                            }
+                            *audio_owners.entry(outer_cls_name).or_insert(0) += 1;
+                        }
+
+                        // 2. StaticMeshActor
+                        if class_is(cls, "StaticMeshActor", &mut is_sma_cache) {
+                            sma_total += 1;
+                            if actor_replicates.is_none()
+                                && let Some((_, off, bo, bm)) = unsafe { find_prop_by_name(cls, "bReplicates") }
+                            {
+                                actor_replicates = Some((off, bo, bm));
+                            }
+                            if sma_mesh_comp_off.is_none()
+                                && let Some((_, off, _, _)) = unsafe { find_prop_by_name(cls, "StaticMeshComponent") }
+                            {
+                                sma_mesh_comp_off = Some(off);
+                            }
+                            let repl = actor_replicates
+                                .map(|(off, bo, bm)| (unsafe { *((obj + off + bo as usize) as *const u8) } & bm) != 0)
+                                .unwrap_or(true);
+                            if !repl {
+                                sma_non_repl += 1;
+                                let smc = sma_mesh_comp_off
+                                    .map(|off| unsafe { *((obj + off) as *const usize) })
+                                    .unwrap_or(0);
+                                if smc >= 0x10000 {
+                                    let smc_cls = unsafe { *((smc + OBJ_CLASS) as *const usize) };
+                                    if prim_body_inst_off.is_none()
+                                        && smc_cls >= 0x10000
+                                        && let Some((_, off, _, _)) = unsafe { find_prop_by_name(smc_cls, "BodyInstance") }
+                                    {
+                                        prim_body_inst_off = Some(off);
+                                    }
+                                    if let Some(bi_off) = prim_body_inst_off {
+                                        let coll = unsafe { *((smc + bi_off + BODY_INST_COLLISION_ENABLED) as *const u8) };
+                                        if coll == 0 {
+                                            sma_nocoll += 1;
+                                            let n_ch = attach_children_off
+                                                .map(|off| unsafe { *((smc + off + 8) as *const i32) })
+                                                .unwrap_or(0);
+                                            if n_ch == 0 {
+                                                sma_nocoll_nochild += 1;
+                                                let smc_sz = if smc_cls >= 0x10000 {
+                                                    unsafe { *((smc_cls + STRUCT_PROPERTIES_SIZE) as *const i32) }.max(0) as u64
+                                                } else {
+                                                    0
+                                                };
+                                                sma_nocoll_bytes += prop_sz + smc_sz;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3. ISM InstanceBodies breakdown & non-ISM PrimitiveComponent ResponseArray
+                        if class_is(cls, "InstancedStaticMeshComponent", &mut is_ism_cache) {
+                            let bd_data = unsafe { *((obj + ISM_INSTANCE_BODIES) as *const usize) };
+                            let bd_num = unsafe { *((obj + ISM_INSTANCE_BODIES + 8) as *const i32) };
+                            let has_harv = unsafe { *((obj + 0x740) as *const usize) } >= 0x10000
+                                || foliage::stats().lazy_isms > 0 && unsafe { *((obj + ISM_PER_INSTANCE_DATA + 8) as *const i32) } > 0 && unsafe { *((obj + ISM_INSTANCE_ATTACHED + 8) as *const i32) } == 0;
+                            if bd_data >= 0x10000 && bd_num > 0 && bd_num <= 2_000_000 {
+                                for k in 0..(bd_num as usize) {
+                                    let bi = unsafe { *((bd_data + k * 8) as *const usize) };
+                                    if bi >= 0x10000 {
+                                        let ce = unsafe { *((bi + BODY_INST_COLLISION_ENABLED) as *const u8) }.min(3) as usize;
+                                        ism_body_coll[ce] += 1;
+                                        if has_harv {
+                                            ism_body_harv_coll[ce] += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        } else if class_is(cls, "PrimitiveComponent", &mut is_prim_cache) {
+                            if prim_body_inst_off.is_none()
+                                && let Some((_, off, _, _)) = unsafe { find_prop_by_name(cls, "BodyInstance") }
+                            {
+                                prim_body_inst_off = Some(off);
+                            }
+                            if let Some(bi_off) = prim_body_inst_off {
+                                let r_data = unsafe { *((obj + bi_off + BODY_INST_RESPONSE_ARRAY) as *const usize) };
+                                let r_max = unsafe { *((obj + bi_off + BODY_INST_RESPONSE_ARRAY + 12) as *const i32) };
+                                if r_data >= 0x10000 && !cas::is_cas_ptr(r_data) && r_max > 0 && r_max <= 1024 {
+                                    non_ism_resp_comps += 1;
+                                    non_ism_resp_bytes += (r_max as u64) * (FRESPONSE_CHANNEL_SIZE as u64);
+                                }
+                            }
+                        }
+
+                        // 4. UArrayProperty heap & CDO-identical census
+                        let descs = arr_props_by_cls.entry(cls).or_insert_with(|| {
+                            let mut v = Vec::new();
+                            let mut p = unsafe { *((cls + STRUCT_PROPERTY_LINK) as *const usize) };
+                            let mut steps = 0;
+                            while p >= 0x10000 && steps < 4096 {
+                                let pcls = unsafe { *((p + OBJ_CLASS) as *const usize) };
+                                if pcls >= 0x10000
+                                    && let Some(pn) = fname_name(unsafe { *((pcls + OBJ_NAME) as *const i32) })
+                                    && pn == "ArrayProperty"
+                                {
+                                    let off = unsafe { *((p + PROP_OFFSET) as *const i32) };
+                                    let inner = unsafe { *((p + ARRAY_INNER) as *const usize) };
+                                    let esz = if inner >= 0x10000 {
+                                        unsafe { *((inner + PROP_ELEM_SIZE) as *const i32) }
+                                    } else {
+                                        0
+                                    };
+                                    if off >= 0 && esz > 0 && esz <= 4096 {
+                                        let name = fname_name(unsafe { *((p + OBJ_NAME) as *const i32) })
+                                            .unwrap_or_else(|| format!("arr_{off:#x}"));
+                                        v.push(ArrPropDesc {
+                                            name,
+                                            off: off as usize,
+                                            elem_size: esz as usize,
+                                        });
+                                    }
+                                }
+                                p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
+                                steps += 1;
+                            }
+                            v
+                        });
+
+                        if !descs.is_empty() {
+                            let cdo = unsafe { *((cls + CLASS_CDO) as *const usize) };
+                            let cname = class_name(cls, &mut cls_name_cache);
+                            for d in descs.iter() {
+                                let data = unsafe { *((obj + d.off) as *const usize) };
+                                let num = unsafe { *((obj + d.off + 8) as *const i32) };
+                                let max = unsafe { *((obj + d.off + 12) as *const i32) };
+                                if data < 0x10000 || cas::is_cas_ptr(data) || num < 0 || max <= 0 || max < num {
+                                    continue;
+                                }
+                                let max_bytes = (max as u64) * (d.elem_size as u64);
+                                let num_bytes = (num as u64) * (d.elem_size as u64);
+                                if max_bytes > 64 * 1024 * 1024 {
+                                    continue;
+                                }
+                                let slack = max_bytes - num_bytes;
+                                let mut cdo_same = 0u64;
+                                if cdo >= 0x10000 && cdo != obj && num > 0 {
+                                    let cdo_data = unsafe { *((cdo + d.off) as *const usize) };
+                                    let cdo_num = unsafe { *((cdo + d.off + 8) as *const i32) };
+                                    if cdo_data >= 0x10000 && cdo_num == num {
+                                        let a = unsafe { std::slice::from_raw_parts(data as *const u8, num_bytes as usize) };
+                                        let b = unsafe { std::slice::from_raw_parts(cdo_data as *const u8, num_bytes as usize) };
+                                        if a == b {
+                                            cdo_same = max_bytes;
+                                        }
+                                    }
+                                }
+                                let ent = arr_totals
+                                    .entry((cname.clone(), d.name.clone()))
+                                    .or_insert((0, 0, 0, 0, 0));
+                                ent.0 += 1;
+                                ent.1 += max_bytes;
+                                ent.2 += num_bytes;
+                                ent.3 += cdo_same;
+                                ent.4 += slack;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+
+    let _ = writeln!(out, "\n=== wave7b_probe ({:.1} ms) ===", t0.elapsed().as_secs_f64() * 1000.0);
+    let _ = writeln!(
+        out,
+        "PSC: live={} preserve={} has_children={} is_root={} owner_repl={} safe_destroy={} ({:.1}M shallow) | attach_off={:?} repl={:?}",
+        psc_live,
+        psc_preserve,
+        psc_has_children,
+        psc_is_root,
+        psc_owner_replicates,
+        psc_safe_destroy,
+        mb(psc_safe_bytes),
+        attach_children_off,
+        actor_replicates,
+    );
+    let mut psc_v: Vec<_> = psc_owners.into_iter().collect();
+    psc_v.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+    let _ = writeln!(out, "PSC Top 15 Outer classes:");
+    for (k, (cnt, bytes)) in psc_v.iter().take(15) {
+        let _ = writeln!(out, "  {:<48} {:>7}  {:>7.2} MB", k, cnt, mb(*bytes));
+    }
+    let _ = writeln!(
+        out,
+        "Audio: live={} has_children={} is_root={} safe_destroy={}",
+        audio_live, audio_has_children, audio_is_root, audio_safe_destroy,
+    );
+    let mut aud_v: Vec<_> = audio_owners.into_iter().collect();
+    aud_v.sort_by(|a, b| b.1.cmp(&a.1));
+    let _ = writeln!(out, "Audio Top 10 Outer classes:");
+    for (k, cnt) in aud_v.iter().take(10) {
+        let _ = writeln!(out, "  {:<48} {:>7}", k, cnt);
+    }
+    let _ = writeln!(
+        out,
+        "StaticMeshActor: total={} non_repl={} nocoll={} nocoll_nochild={} ({:.1}M combined shallow) | bi_off={:?} smc_off={:?}",
+        sma_total,
+        sma_non_repl,
+        sma_nocoll,
+        sma_nocoll_nochild,
+        mb(sma_nocoll_bytes),
+        prim_body_inst_off,
+        sma_mesh_comp_off,
+    );
+    let _ = writeln!(
+        out,
+        "ISM InstanceBodies by CollisionEnabled: NoColl={} QueryOnly={} PhysOnly={} QueryAndPhys={} | harv_like: [{},{},{},{}]",
+        ism_body_coll[0],
+        ism_body_coll[1],
+        ism_body_coll[2],
+        ism_body_coll[3],
+        ism_body_harv_coll[0],
+        ism_body_harv_coll[1],
+        ism_body_harv_coll[2],
+        ism_body_harv_coll[3],
+    );
+    let _ = writeln!(
+        out,
+        "Non-ISM PrimitiveComponent ResponseArray: comps={} ({:.2} MB)",
+        non_ism_resp_comps,
+        mb(non_ism_resp_bytes),
+    );
+
+    // Aggregate by prop_name across all classes AND top 30 (class, prop)
+    let mut by_prop: HashMap<String, (u64, u64, u64, u64, u64)> = HashMap::new();
+    let mut total_arr_max = 0u64;
+    let mut total_arr_cdo = 0u64;
+    let mut total_arr_slack = 0u64;
+    for ((_, pname), &(cnt, max_b, num_b, cdo_b, sl_b)) in &arr_totals {
+        total_arr_max += max_b;
+        total_arr_cdo += cdo_b;
+        total_arr_slack += sl_b;
+        let e = by_prop.entry(pname.clone()).or_insert((0, 0, 0, 0, 0));
+        e.0 += cnt;
+        e.1 += max_b;
+        e.2 += num_b;
+        e.3 += cdo_b;
+        e.4 += sl_b;
+    }
+    let _ = writeln!(
+        out,
+        "UArrayProperty Totals (non-CAS): max={:.1} MB  cdo_identical={:.1} MB  slack={:.1} MB",
+        mb(total_arr_max),
+        mb(total_arr_cdo),
+        mb(total_arr_slack),
+    );
+    let mut prop_v: Vec<_> = by_prop.into_iter().collect();
+    prop_v.sort_by(|a, b| b.1.1.cmp(&a.1.1));
+    let _ = writeln!(out, "Top 30 UArrayProperty names (across all classes):");
+    let _ = writeln!(out, "  {:<44} {:>8} {:>8} {:>8} {:>8}", "property", "count", "max_MB", "cdo_MB", "slack_MB");
+    for (pname, (cnt, max_b, _, cdo_b, sl_b)) in prop_v.iter().take(30) {
+        let _ = writeln!(
+            out,
+            "  {:<44} {:>8} {:>8.2} {:>8.2} {:>8.2}",
+            pname,
+            cnt,
+            mb(*max_b),
+            mb(*cdo_b),
+            mb(*sl_b),
+        );
+    }
+    let mut cls_prop_v: Vec<_> = arr_totals.into_iter().collect();
+    cls_prop_v.sort_by(|a, b| b.1.1.cmp(&a.1.1));
+    let _ = writeln!(out, "Top 20 (UClass, UArrayProperty) pairs:");
+    for ((cname, pname), (cnt, max_b, _, cdo_b, sl_b)) in cls_prop_v.iter().take(20) {
+        let _ = writeln!(
+            out,
+            "  {:<36} {:<28} {:>7} {:>7.2}M cdo={:>6.2}M sl={:>5.2}M",
+            cname,
+            pname,
+            cnt,
+            mb(*max_b),
+            mb(*cdo_b),
+            mb(*sl_b),
+        );
+    }
+    out
 }
 
 #[cfg(test)]

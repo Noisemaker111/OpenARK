@@ -16,6 +16,12 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 pub const CAS_RESERVE_LEN: usize = 16 * 1024 * 1024 * 1024; // 16 GiB virtual reservation (0 bytes RSS)
+/// Top 256 MiB of the 16 GiB CAS window is reserved for process-local anonymous CoW dedup pools
+/// (arrays containing process-specific heap pointers such as `ANPCZoneManager` floor lists).
+/// Shares the exact same `is_cas_ptr(ptr)` + 16-byte `[CAS_MAGIC, len]` inline header ABI so
+/// `fast_ansi_free` (no-op) and `fast_ansi_realloc` (CoW to jemalloc) work with zero hot-path overhead.
+pub const LOCAL_DEDUP_RESERVE_LEN: usize = 256 * 1024 * 1024;
+pub const CAS_FILE_LIMIT: usize = CAS_RESERVE_LEN - LOCAL_DEDUP_RESERVE_LEN;
 const LEGACY_CAS_RESERVE_LEN: usize = 4 * 1024 * 1024 * 1024;
 const CAS_CHUNK_SIZE: usize = 64 * 1024 * 1024; // map growth granularity (64 MiB)
 const CAS_PAGE_SIZE: usize = 4096;
@@ -328,7 +334,7 @@ impl CasStore {
             };
             let hdr_off = data_off - CAS_HEADER_LEN as u64;
             let end_off = data_off + bytes.len() as u64;
-            if end_off as usize > CAS_RESERVE_LEN {
+            if end_off as usize > CAS_FILE_LIMIT {
                 return Err(std::io::Error::new(std::io::ErrorKind::OutOfMemory, "ArkCas full"));
             }
 
@@ -463,7 +469,7 @@ impl CasStore {
                 let hdr_off = data_off - CAS_HEADER_LEN as u64;
                 let end_off = data_off + bytes.len() as u64;
                 let padded_end = (end_off + 15) & !15;
-                if padded_end as usize > CAS_RESERVE_LEN {
+                if padded_end as usize > CAS_FILE_LIMIT {
                     // Stop storing further misses cleanly instead of aborting already-stored items.
                     break;
                 }
@@ -679,6 +685,163 @@ pub fn stats() -> CasStats {
     st
 }
 
+// ---------------------------------------------------------------------------
+// Process-local anonymous CoW dedup pool (top 256 MiB of 16 GiB CAS window)
+// ---------------------------------------------------------------------------
+
+const LOCAL_DEDUP_CHUNK: usize = 4 * 1024 * 1024; // 4 MiB map growth granularity
+
+struct LocalDedupPool {
+    base: usize,
+    limit: usize,
+    mapped: usize,
+    cursor: usize,
+    /// Maps 128-bit content hash -> list of payload offsets (verified by exact byte equality).
+    index: HashMap<ContentKey, Vec<usize>>,
+    calls: u64,
+    hits: u64,
+    unique_bytes: u64,
+    saved_bytes: u64,
+}
+
+impl LocalDedupPool {
+    fn new(base: usize, limit: usize) -> Self {
+        Self {
+            base,
+            limit,
+            mapped: 0,
+            cursor: 0,
+            index: HashMap::with_capacity(2048),
+            calls: 0,
+            hits: 0,
+            unique_bytes: 0,
+            saved_bytes: 0,
+        }
+    }
+
+    fn ensure_mapped(&mut self, needed: usize) -> bool {
+        if needed > self.limit {
+            return false;
+        }
+        if needed <= self.mapped {
+            return true;
+        }
+        let target = ((needed + LOCAL_DEDUP_CHUNK - 1) / LOCAL_DEDUP_CHUNK)
+            .saturating_mul(LOCAL_DEDUP_CHUNK)
+            .min(self.limit);
+        let add = target - self.mapped;
+        let ptr = unsafe {
+            libc::mmap(
+                (self.base + self.mapped) as *mut libc::c_void,
+                add,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED,
+                -1,
+                0,
+            )
+        };
+        if ptr == libc::MAP_FAILED || (ptr as usize) != self.base + self.mapped {
+            return false;
+        }
+        self.mapped = target;
+        true
+    }
+
+    fn store(&mut self, bytes: &[u8]) -> Option<*mut u8> {
+        if bytes.is_empty() {
+            return None;
+        }
+        self.calls += 1;
+        let key = hash_bytes(bytes);
+        if let Some(offsets) = self.index.get(&key) {
+            for &off in offsets {
+                let existing = unsafe { std::slice::from_raw_parts((self.base + off) as *const u8, bytes.len()) };
+                if existing == bytes {
+                    self.hits += 1;
+                    self.saved_bytes += bytes.len() as u64;
+                    return Some((self.base + off) as *mut u8);
+                }
+            }
+        }
+        let data_off = (self.cursor + CAS_HEADER_LEN + 15) & !15;
+        let hdr_off = data_off - CAS_HEADER_LEN;
+        let end_off = (data_off + bytes.len() + 15) & !15;
+        if !self.ensure_mapped(end_off) {
+            return None;
+        }
+        unsafe {
+            *((self.base + hdr_off) as *mut u64) = CAS_MAGIC;
+            *((self.base + hdr_off + 8) as *mut u64) = bytes.len() as u64;
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), (self.base + data_off) as *mut u8, bytes.len());
+        }
+        self.cursor = end_off;
+        self.unique_bytes += bytes.len() as u64;
+        self.index.entry(key).or_default().push(data_off);
+        Some((self.base + data_off) as *mut u8)
+    }
+}
+
+/// Gen-1 exported pointer to `Mutex<LocalDedupPool>` so hot-swaps reuse the exact same pool.
+#[unsafe(no_mangle)]
+pub static arkfix_local_dedup_state: AtomicUsize = AtomicUsize::new(0);
+
+fn local_dedup_mutex() -> Option<&'static Mutex<LocalDedupPool>> {
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_local_dedup_state".as_ptr()) };
+    let slot = if !sym.is_null() {
+        unsafe { &*(sym as *const AtomicUsize) }
+    } else {
+        &arkfix_local_dedup_state
+    };
+    let cur = slot.load(Ordering::Acquire);
+    if cur != 0 {
+        return Some(unsafe { &*(cur as *const Mutex<LocalDedupPool>) });
+    }
+    if !init_global() {
+        return None;
+    }
+    let base = cas_base_ptr();
+    let reserve = cas_reserve_len();
+    if base == 0 || reserve < CAS_RESERVE_LEN {
+        return None;
+    }
+    let pool_base = base + CAS_FILE_LIMIT;
+    let boxed = Box::into_raw(Box::new(Mutex::new(LocalDedupPool::new(pool_base, LOCAL_DEDUP_RESERVE_LEN)))) as usize;
+    match slot.compare_exchange(0, boxed, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => Some(unsafe { &*(boxed as *const Mutex<LocalDedupPool>) }),
+        Err(existing) => {
+            unsafe { drop(Box::from_raw(boxed as *mut Mutex<LocalDedupPool>)) };
+            Some(unsafe { &*(existing as *const Mutex<LocalDedupPool>) })
+        }
+    }
+}
+
+/// Interns `bytes` into the process-local anonymous CoW dedup pool (inside the 16 GiB `ArkCas`
+/// window, so `is_cas_ptr(ptr)` is true, `Free` is a no-op, and `Realloc` copies-on-write to jemalloc).
+pub fn store_local_dedup(bytes: &[u8]) -> Option<*mut u8> {
+    let lock = local_dedup_mutex()?;
+    let mut g = lock.lock().ok()?;
+    g.store(bytes)
+}
+
+/// Returns `(calls, hits, unique_bytes, saved_bytes)` for the process-local dedup pool.
+pub fn local_dedup_stats() -> (u64, u64, u64, u64) {
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_local_dedup_state".as_ptr()) };
+    let ptr = if !sym.is_null() {
+        unsafe { (*(sym as *const AtomicUsize)).load(Ordering::Acquire) }
+    } else {
+        arkfix_local_dedup_state.load(Ordering::Acquire)
+    };
+    if ptr == 0 {
+        return (0, 0, 0, 0);
+    }
+    let lock = unsafe { &*(ptr as *const Mutex<LocalDedupPool>) };
+    if let Ok(g) = lock.lock() {
+        (g.calls, g.hits, g.unique_bytes, g.saved_bytes)
+    } else {
+        (0, 0, 0, 0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -762,5 +925,41 @@ mod tests {
         assert_eq!(ptrs2[1].unwrap() as usize - s2.base(), p1 as usize - s1.base());
         assert_eq!(ptrs2[2].unwrap() as usize - s2.base(), p3 as usize - s1.base());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_dedup_pool_deduplicates_aligns_and_reads_header() {
+        let reserve = 16 * 1024 * 1024;
+        let base = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                reserve,
+                libc::PROT_NONE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                -1,
+                0,
+            )
+        };
+        assert_ne!(base, libc::MAP_FAILED);
+        let mut pool = LocalDedupPool::new(base as usize, reserve);
+        let a: Vec<u8> = (0..4096u32).flat_map(|i| (i as u64 | 0x7f00_0000_0000).to_le_bytes()).collect();
+        let b: Vec<u8> = (0..1024u32).flat_map(|i| ((i + 7) as u64).to_le_bytes()).collect();
+
+        let p1 = pool.store(&a).expect("store a1");
+        let p2 = pool.store(&a).expect("store a2");
+        let p3 = pool.store(&b).expect("store b");
+        assert_eq!(p1, p2, "identical byte slice must return identical pointer");
+        assert_ne!(p1, p3, "distinct slice must return distinct pointer");
+        assert_eq!((p1 as usize) & 15, 0, "must be 16-byte aligned");
+        assert_eq!((p3 as usize) & 15, 0, "must be 16-byte aligned");
+        assert_eq!(unsafe { *((p1 as usize - 16) as *const u64) }, CAS_MAGIC);
+        assert_eq!(unsafe { *((p1 as usize - 8) as *const u64) } as usize, a.len());
+        assert_eq!(unsafe { std::slice::from_raw_parts(p1, a.len()) }, a.as_slice());
+        assert_eq!(unsafe { std::slice::from_raw_parts(p3, b.len()) }, b.as_slice());
+        assert_eq!(pool.calls, 3);
+        assert_eq!(pool.hits, 1);
+        assert_eq!(pool.saved_bytes as usize, a.len());
+        assert_eq!(pool.unique_bytes as usize, a.len() + b.len());
+        unsafe { libc::munmap(base, reserve) };
     }
 }
