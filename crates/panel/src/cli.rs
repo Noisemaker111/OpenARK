@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const PANEL_CALL_READ_TIMEOUT: Duration = Duration::from_secs(30);
@@ -49,6 +49,8 @@ ark promote all [--livemods <so>] [--arkfix <so>] [--maps <list>|all] [--dry-run
 ark rollback web | <map>     roll back the website or restore a map to its last known-good state
 ark gate [status | log [N] | unblock <sha256> | reset-breaker <map>]
                              inspect staging passes, blocked hashes, and live-map change audit log
+ark vigil <command> [args...]
+                             Vigil read-only anti-cheat admin CLI (status, players, inspect, label, watch...)
 ark save-census <a.ark> [<b.ark>]
                              what a world save holds (creatures, tames, items, structures); with
                              two saves, every class whose count differs
@@ -263,6 +265,41 @@ fn run_async<F: std::future::Future<Output = Result<String, String>>>(fut: F) ->
     }
 }
 
+/// Resolves the `vigilctl` binary path and argument vector for `ark vigil <subcommand...>`.
+/// Automatically supplies `--config <ark_dir>/vigil/vigil.json` unless already specified by the caller.
+pub fn build_vigilctl_command(ark_dir: &Path, args: &[&str]) -> (PathBuf, Vec<String>) {
+    let bin = ark_dir.join("vigil/bin/vigilctl");
+    let cfg = ark_dir.join("vigil/vigil.json");
+    let has_config = args.iter().any(|&a| a == "--config" || a.starts_with("--config="));
+    let mut argv = Vec::with_capacity(args.len() + 2);
+    if !has_config {
+        argv.push("--config".to_string());
+        argv.push(cfg.to_string_lossy().into_owned());
+    }
+    if args.is_empty() {
+        argv.push("--help".to_string());
+    } else {
+        argv.extend(args.iter().map(|s| (*s).to_string()));
+    }
+    (bin, argv)
+}
+
+fn cmd_vigil(ark_dir: &Path, args: &[&str]) -> Result<(), String> {
+    let (bin, argv) = build_vigilctl_command(ark_dir, args);
+    if !bin.exists() {
+        return Err(format!("vigilctl not found at {}; is Vigil deployed?", bin.display()));
+    }
+    let status = std::process::Command::new(&bin)
+        .args(&argv)
+        .status()
+        .map_err(|e| format!("failed to launch {}: {e}", bin.display()))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("vigilctl exited with {status}"))
+    }
+}
+
 fn cmd_restore_map(c: &crate::config::Config, rest: &[&str]) -> Result<(), String> {
     let (map_arg, which) = match rest {
         [map] => (*map, "latest"),
@@ -327,6 +364,7 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
         ["release", ref rest @ ..] => return crate::gate::cmd_release(&c, rest),
         ["rollback", ref rest @ ..] => return crate::gate::cmd_rollback(&c, rest),
         ["gate", ref rest @ ..] => return crate::gate::cmd_gate(&c, rest),
+        ["vigil", ref rest @ ..] => return cmd_vigil(&c.ark_dir, rest),
         ["restore-map", ref rest @ ..] => return cmd_restore_map(&c, rest),
         ["save-census", ref files @ ..] if (1..=2).contains(&files.len()) => return save_census(files),
         ["help"] | ["--help"] | ["-h"] => {
@@ -668,5 +706,25 @@ mod tests {
             stop.store(true, Ordering::Relaxed);
             h.join().unwrap();
         }
+    }
+
+    #[test]
+    fn builds_vigilctl_command_with_default_and_explicit_config() {
+        let root = Path::new("/srv/ark");
+        let (bin, argv) = build_vigilctl_command(root, &["status"]);
+        assert_eq!(bin, PathBuf::from("/srv/ark/vigil/bin/vigilctl"));
+        assert_eq!(argv, vec!["--config", "/srv/ark/vigil/vigil.json", "status"]);
+
+        let (_, argv_help) = build_vigilctl_command(root, &[]);
+        assert_eq!(argv_help, vec!["--config", "/srv/ark/vigil/vigil.json", "--help"]);
+
+        let (_, argv_players) = build_vigilctl_command(root, &["players", "--server", "ark/TheIsland", "--json"]);
+        assert_eq!(
+            argv_players,
+            vec!["--config", "/srv/ark/vigil/vigil.json", "players", "--server", "ark/TheIsland", "--json"]
+        );
+
+        let (_, argv_custom) = build_vigilctl_command(root, &["--config", "/tmp/other.json", "status"]);
+        assert_eq!(argv_custom, vec!["--config", "/tmp/other.json", "status"]);
     }
 }

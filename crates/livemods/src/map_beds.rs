@@ -463,6 +463,7 @@ mod live {
         match action {
             BedWakeAction::RespawnAtPoint { bed_id } => {
                 if call_respawn_at_point(p.pc, bed_id) {
+                    crate::vigil::on_teleport(p);
                     eprintln!("livemods: map_beds: respawn {} at bed {bed_id}", players::name(p));
                     players::send(p, &format!("bedwake_res ok|{bed_id}|respawn"));
                 } else {
@@ -471,6 +472,7 @@ mod live {
             }
             BedWakeAction::VanillaFastTravel { from_bed_id, dest_bed_id } => {
                 if call_fast_travel_to_point(p.pc, from_bed_id, dest_bed_id) {
+                    crate::vigil::on_teleport(p);
                     eprintln!(
                         "livemods: map_beds: fast-travel {} from bed {from_bed_id} -> {dest_bed_id}",
                         players::name(p)
@@ -490,6 +492,7 @@ mod live {
                 let loc = FVector { x: dest[0], y: dest[1], z: dest[2] };
                 let rot = FRotator { pitch: 0.0, yaw, roll: 0.0 };
                 if f(survivor, &loc, &rot, false, true) {
+                    crate::vigil::on_teleport(p);
                     if cooldown_time > 0.0
                         && let Some(&(bed_ptr, _)) = all.iter().find(|(_, b)| b.bed_id == bed_id)
                         && unsafe { is_valid_uobj(bed_ptr) }
