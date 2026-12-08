@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, DownloadCloud, RefreshCw, ShieldCheck } from "lucide-react";
-import type { GateStatusResp, LogsResp, SettingsResp, StatusResp } from "../lib/types";
+import type { ClientInfo, GateStatusResp, LogsResp, MapRuntimeStatus, SettingsResp, StatusResp } from "../lib/types";
 import { api, post, putSettings } from "../lib/api";
 import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
@@ -67,15 +67,26 @@ interface ClientReport {
   errors?: string[];
 }
 
+interface DiagMapEntry {
+  map: string;
+  title: string;
+  running: boolean;
+  rcon_ms: number | null;
+  tick?: ServerTickSample | null;
+  runtime?: MapRuntimeStatus | null;
+  journal: string[];
+}
+
 interface DiagResp {
   host: { loadavg: string; mem_total_mb: number; mem_used_mb: number; swap_used_mb: number; disk_free_gb: number | null };
-  maps: Array<{ map: string; title: string; running: boolean; rcon_ms: number | null; tick?: ServerTickSample | null; journal: string[] }>;
+  maps: DiagMapEntry[];
   client_reports?: ClientReport[];
 }
 
 interface Props {
   status: StatusResp;
   cfg: SettingsResp;
+  clientInfo?: ClientInfo | null;
   logs: LogsResp | null;
   onRefresh: () => Promise<void>;
   onRefreshSettings: () => Promise<void>;
@@ -103,14 +114,52 @@ function SwitchRow({ label, note, checked, onChange }: { label: string; note?: s
   );
 }
 
-function activityTime(stamp: string): string {
-  const m = stamp.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/);
-  if (!m) return stamp;
-  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
-  return d.toLocaleString("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const DETROIT_FMT: Intl.DateTimeFormatOptions = {
+  timeZone: "America/Detroit",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+};
+
+function activityTime(stamp?: string, tsUnix?: number): string {
+  if (stamp) {
+    const m = stamp.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/);
+    if (m) {
+      const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+      return d.toLocaleString("en-US", DETROIT_FMT);
+    }
+  }
+  if (tsUnix && tsUnix > 0) {
+    return new Date(tsUnix * 1000).toLocaleString("en-US", DETROIT_FMT);
+  }
+  return stamp || "";
 }
 
-export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, onOpenAccess }: Props) {
+function shortHash(h?: string | null, len = 8): string {
+  if (!h) return "";
+  return h.slice(0, len);
+}
+
+function formatRolloutStatus(result: string): { label: string; cls: string } {
+  const low = result.trim().toLowerCase();
+  if (low === "rolled_back" || low === "rollback" || low.includes("rollback")) {
+    return { label: "rolled back", cls: "text-amber-300" };
+  }
+  if (low.includes("refused") || low.includes("blocked") || low.includes("failed") || low.includes("error")) {
+    return { label: low.replaceAll("_", " "), cls: "text-red-400" };
+  }
+  if (low === "canary_ok" || low === "passed" || low === "staged" || low === "pass") {
+    return { label: "passed", cls: "text-emerald-400" };
+  }
+  if (low === "saved_and_applied" || low === "applied" || low === "promoted" || low === "hot_swapped" || low === "ok") {
+    return { label: "applied", cls: "text-emerald-400" };
+  }
+  return { label: low.replaceAll("_", " ") || "recorded", cls: "text-fg-2" };
+}
+
+export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefreshSettings, onOpenAccess }: Props) {
   const owner = status.me.owner;
   const activity = (logs?.activity ?? [])
     .slice(-40)
@@ -183,6 +232,11 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
   };
 
   const approvedAccounts = (cfg.owner_emails?.length || 0) + (cfg.friend_emails?.length || 0);
+  const runtimeMaps = diag?.maps ?? [];
+  const runningMaps = runtimeMaps.filter((m) => m.running);
+  const hotSwapReadyCount = runningMaps.filter((m) => m.runtime?.arkfix?.hot_swap && m.runtime?.arkfix?.ok).length;
+  const alertByMap = new Map((gate?.alerts ?? []).map((a) => [a.map, a]));
+  const liveChanges = gate?.live_changes ?? logs?.live_changes ?? [];
 
   return (
     <div className="space-y-4">
@@ -198,6 +252,182 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
             </Button>
           }
         />
+      </Card>
+
+      {/* Live map engine & hot-swap runtime health */}
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Live engine & hot-swap status"
+          description={
+            diag
+              ? `${runningMaps.length} of ${runtimeMaps.length} running · ${hotSwapReadyCount} hot-swap ready${clientInfo?.payload ? ` · client payload v${clientInfo.payload.version}` : ""}`
+              : "Per-map arkfix engine, livemods runtime, hot-swap generation, and last known-good snapshot."
+          }
+          actions={
+            <Button size="sm" variant="secondary" onClick={() => void loadDiag()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+          }
+        />
+        {!diag ? (
+          <Empty>Loading live runtime status…</Empty>
+        ) : runtimeMaps.length === 0 ? (
+          <Empty>No maps configured in the cluster.</Empty>
+        ) : (
+          <div className="divide-y divide-line text-xs">
+            {runtimeMaps.map((m) => {
+              const rt = m.runtime;
+              const af = rt?.arkfix;
+              const lm = rt?.livemods;
+              const kg = rt?.known_good;
+              const pending = rt?.pending;
+              const alert = alertByMap.get(m.map);
+
+              const afStatus = !m.running
+                ? { text: "stopped", cls: "text-subtle" }
+                : !af
+                  ? { text: "legacy (restart to upgrade)", cls: "text-amber-300" }
+                  : !af.ok
+                    ? { text: `failed (${af.error || "swap error"})`, cls: "text-red-400" }
+                    : af.hot_swap
+                      ? {
+                          text: `gen ${af.gen} · hot-swap ready${af.hot_swapped && af.swap_ms ? ` (${Math.round(af.swap_ms)} ms)` : ""}`,
+                          cls: "text-emerald-400",
+                        }
+                      : { text: `gen ${af.gen} · no hot-swap`, cls: "text-amber-300" };
+
+              const lmStatus = !m.running
+                ? { text: "stopped", cls: "text-subtle" }
+                : !lm
+                  ? { text: "not loaded", cls: "text-subtle" }
+                  : !lm.ok
+                    ? { text: `failed (${lm.error || "load error"})`, cls: "text-red-400" }
+                    : {
+                        text: `gen ${lm.gen}${lm.load_ms ? ` (${Math.round(lm.load_ms)} ms)` : ""}`,
+                        cls: "text-fg-2",
+                      };
+
+              const matchesKnownGood =
+                Boolean(kg) &&
+                (!kg?.arkfix_hash || !af?.sha256 || kg.arkfix_hash === af.sha256) &&
+                (!kg?.livemods_hash || !lm?.sha256 || kg.livemods_hash === lm.sha256);
+
+              return (
+                <div key={m.map} className="px-4 py-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <MapThumb map={m.map} title={m.title} dim={!m.running} />
+                      <span className="font-medium text-sm text-fg truncate">{m.title}</span>
+                      <span className={m.running ? (m.rcon_ms != null ? "text-emerald-400" : "text-amber-300") : "text-subtle"}>
+                        {m.running ? (m.rcon_ms != null ? `Online · ${m.rcon_ms} ms` : "Starting") : "Stopped"}
+                      </span>
+                    </div>
+                    {pending && (
+                      <span className="font-mono text-[11px] text-amber-300">
+                        watching {pending.kind} {shortHash(pending.hash)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-1 sm:grid-cols-3 font-mono text-[11px] text-muted">
+                    <div className="truncate">
+                      <span className="text-subtle">arkfix </span>
+                      {af?.sha256 && <span className="text-fg-2">{shortHash(af.sha256)} · </span>}
+                      <span className={afStatus.cls}>{afStatus.text}</span>
+                    </div>
+                    <div className="truncate">
+                      <span className="text-subtle">livemods </span>
+                      {lm?.sha256 && <span className="text-fg-2">{shortHash(lm.sha256)} · </span>}
+                      <span className={lmStatus.cls}>{lmStatus.text}</span>
+                    </div>
+                    <div className="truncate">
+                      <span className="text-subtle">known-good </span>
+                      {kg ? (
+                        <span className="text-fg-2">
+                          {matchesKnownGood && m.running
+                            ? "matches live"
+                            : `${shortHash(kg.arkfix_hash) || "-"} / ${shortHash(kg.livemods_hash) || "-"}`}
+                          {kg.captured_at ? ` · ${activityTime(undefined, kg.captured_at)}` : ""}
+                        </span>
+                      ) : (
+                        <span className="text-subtle">none yet</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {alert && (
+                    <div className="font-mono text-[11px] text-amber-300 truncate">
+                      {alert.crash_breaker
+                        ? `Crash breaker tripped: ${alert.crash_breaker.reason || "stopped after repeated crashes"}`
+                        : alert.refusal
+                          ? `Gate refused ${alert.refusal.kind || "change"} ${shortHash(alert.refusal.hash)}: ${alert.refusal.reason || ""}`
+                          : alert.last_rollback
+                            ? `Last rollback: ${alert.last_rollback.reason || alert.last_rollback.what || "restored known-good"}`
+                            : null}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* Recent rollout & safety gate history */}
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Rollout & gate history"
+          description={
+            gate
+              ? `${gate.passes.length} staging pass${gate.passes.length === 1 ? "" : "es"} · ${gate.blocked.length} blocked artifact${gate.blocked.length === 1 ? "" : "s"}${gate.web_release?.prev_available ? " · website rollback ready" : ""}`
+              : "Recent live-map promotions, staging passes, refusals, and rollbacks (Detroit time)."
+          }
+          actions={
+            <Button size="sm" variant="secondary" onClick={() => void loadDiag()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+          }
+        />
+        {gate && gate.blocked.length > 0 && (
+          <div className="border-b border-line bg-surface-2 px-4 py-2.5 text-xs space-y-1">
+            <div className="font-medium text-amber-300">Blocked artifacts (refused on live maps until rebuilt &amp; re-staged)</div>
+            {gate.blocked.map((b) => (
+              <div key={b.hash} className="font-mono text-[11px] text-fg-2 truncate">
+                {shortHash(b.hash, 12)} · {b.kind} ({b.map}): {b.reason}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="max-h-80 divide-y divide-line overflow-y-auto text-xs">
+          {liveChanges.length === 0 ? (
+            <Empty>No live map rollouts recorded yet.</Empty>
+          ) : (
+            liveChanges.slice(0, 50).map((ch, i) => {
+              const st = formatRolloutStatus(ch.result);
+              return (
+                <div key={`${ch.ts}-${i}`} className="flex flex-col gap-1 px-4 py-2.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="truncate">
+                      <span className="font-medium text-fg">{ch.map}</span>{" "}
+                      <span className="text-fg-2">{ch.what}</span>
+                      {ch.hash ? <span className="font-mono text-[11px] text-subtle"> · {shortHash(ch.hash, 8)}</span> : null}
+                    </div>
+                    <div className="text-[11px] text-muted truncate">
+                      {ch.who}
+                      {ch.detail ? ` — ${ch.detail}` : ""}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-baseline gap-2.5 text-[11px]">
+                    <span className={`font-medium ${st.cls}`}>{st.label}</span>
+                    <span className="text-subtle">{activityTime(ch.ts, ch.ts_unix)}</span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </Card>
 
       <Card className="overflow-hidden">
@@ -276,58 +506,6 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
       </Card>
 
       <Card className="overflow-hidden">
-        <CardHeader
-          title="Live map change audit & safety gate"
-          description={
-            gate
-              ? `${gate.passes.length} staging pass${gate.passes.length === 1 ? "" : "es"} · ${gate.blocked.length} blocked artifact${gate.blocked.length === 1 ? "" : "s"}${gate.web_release?.prev_available ? " · website rollback ready" : ""}`
-              : "Every change to a live map with actor, artifact hash, and result."
-          }
-          actions={
-            <Button size="sm" variant="secondary" onClick={() => void loadDiag()}>
-              <RefreshCw className="h-3.5 w-3.5" />
-              Refresh
-            </Button>
-          }
-        />
-        {gate && gate.blocked.length > 0 && (
-          <div className="border-b border-line bg-surface-2 px-4 py-2.5 text-xs space-y-1">
-            <div className="font-medium text-warn">Blocked artifacts (refused on live maps until rebuilt &amp; re-staged)</div>
-            {gate.blocked.map((b) => (
-              <div key={b.hash} className="font-mono text-[11px] text-fg-2 truncate">
-                {b.hash.slice(0, 12)} · {b.kind} ({b.map}): {b.reason}
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="max-h-80 divide-y divide-line overflow-y-auto text-xs">
-          {(gate?.live_changes ?? logs?.live_changes ?? []).length === 0 ? (
-            <Empty>No live map changes recorded yet.</Empty>
-          ) : (
-            (gate?.live_changes ?? logs?.live_changes ?? []).slice(0, 50).map((ch, i) => (
-              <div key={`${ch.ts}-${i}`} className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-2">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="truncate">
-                    <span className="font-medium text-fg">{ch.who}</span>{" "}
-                    <span className="text-subtle">on {ch.map}</span>{" "}
-                    <span className="text-fg-2">{ch.what}</span>
-                  </div>
-                  <div className="font-mono text-[11px] text-muted truncate">
-                    {ch.hash ? `sha256 ${ch.hash.slice(0, 12)} · ` : ""}
-                    <span className={ch.result.includes("refused") || ch.result.includes("blocked") || ch.result.includes("failed") ? "text-warn" : "text-fg-2"}>
-                      {ch.result}
-                    </span>
-                    {ch.detail ? ` — ${ch.detail}` : ""}
-                  </div>
-                </div>
-                <span className="shrink-0 text-subtle">{activityTime(ch.ts)}</span>
-              </div>
-            ))
-          )}
-        </div>
-      </Card>
-
-      <Card className="overflow-hidden">
         <CardHeader title="Activity" description="Everything people did in the panel, newest first." />
         <div className="max-h-72 divide-y divide-line overflow-y-auto text-xs">
           {activity.length === 0 ? (
@@ -385,7 +563,11 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
                   {t && (
                     <div className="rounded-md border border-line bg-surface-2 px-3 py-2 font-mono text-xs text-fg-2 flex flex-wrap gap-x-4 gap-y-1">
                       <span>{t.tick_hz != null ? `${t.tick_hz} Hz` : "hitch"}</span>
-                      {t.mean_ms != null && <span>mean {t.mean_ms}ms · p95 {t.p95_ms}ms · max {t.max_ms}ms</span>}
+                      {t.mean_ms != null && (
+                        <span>
+                          mean {t.mean_ms}ms · p95 {t.p95_ms}ms · max {t.max_ms}ms
+                        </span>
+                      )}
                       {t.tick_ms != null && <span>hitch {t.tick_ms}ms</span>}
                       {t.hottest_phase && <span>hottest: {t.hottest_phase}</span>}
                       {t.pre_phys_ms != null && (
@@ -409,7 +591,7 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
       <Card className="overflow-hidden">
         <CardHeader
           title="Client session reports"
-          description="Uploaded automatically when anyone using the speedup pack closes ARK (yours and friends' PCs)."
+          description="Uploaded automatically when anyone using JonsPatch closes ARK (yours and friends' PCs)."
           actions={
             <Button size="sm" variant="secondary" onClick={() => void loadDiag()}>
               <RefreshCw className="h-3.5 w-3.5" />
@@ -418,7 +600,7 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
           }
         />
         {!diag?.client_reports || diag.client_reports.length === 0 ? (
-          <Empty>No client reports yet. Close ARK after installing the updated speedup pack to send one automatically.</Empty>
+          <Empty>No client reports yet. Close ARK after installing JonsPatch to send one automatically.</Empty>
         ) : (
           <div className="divide-y divide-line">
             {diag.client_reports.map((r) => {
@@ -456,9 +638,13 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
                   </div>
                   {r.overall && (
                     <div className="font-mono text-[11px] text-fg-2 flex flex-wrap gap-x-3 gap-y-0.5">
-                      <span>p50 {r.overall.p50_ms}ms ({Math.round(r.overall.fps_median || 0)} FPS)</span>
+                      <span>
+                        p50 {r.overall.p50_ms}ms ({Math.round(r.overall.fps_median || 0)} FPS)
+                      </span>
                       <span>p95 {r.overall.p95_ms}ms</span>
-                      <span>GT {r.overall.gt_ms} · RT {r.overall.rt_ms} · GPU {r.overall.gpu_ms} ms</span>
+                      <span>
+                        GT {r.overall.gt_ms} · RT {r.overall.rt_ms} · GPU {r.overall.gpu_ms} ms
+                      </span>
                       <span>{r.overall.draws_pf} draws/f</span>
                       <span>{r.overall.hitches || 0} hitches</span>
                     </div>
@@ -470,15 +656,17 @@ export function SystemView({ status, cfg, logs, onRefresh, onRefreshSettings, on
                       return (
                         <div key={label} className="rounded border border-line bg-surface-2 px-2.5 py-1.5 font-mono text-[11px] text-fg-2">
                           <span className="font-medium text-fg">{label}</span>{" "}
-                          <span className="text-subtle">(~{p.approx_s}s, {p.bottleneck})</span>:{" "}
-                          p50 {p.p50_ms}ms / p95 {p.p95_ms}ms · GT {p.gt_ms} RT {p.rt_ms} GPU {p.gpu_ms}ms · {p.draws_pf} draws/f
+                          <span className="text-subtle">
+                            (~{p.approx_s}s, {p.bottleneck})
+                          </span>
+                          : p50 {p.p50_ms}ms / p95 {p.p95_ms}ms · GT {p.gt_ms} RT {p.rt_ms} GPU {p.gpu_ms}ms · {p.draws_pf} draws/f
                           {topChain && <div className="mt-0.5 truncate text-muted">{topChain}</div>}
                         </div>
                       );
                     })}
                   </div>
                   {r.errors && r.errors.length > 0 && (
-                    <div className="font-mono text-[11px] text-warn">Errors: {r.errors.join(" | ")}</div>
+                    <div className="font-mono text-[11px] text-red-400">Errors: {r.errors.join(" | ")}</div>
                   )}
                 </div>
               );
