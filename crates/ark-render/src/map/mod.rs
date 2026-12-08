@@ -168,6 +168,7 @@ pub enum InputDecision {
 }
 
 impl InputDecision {
+    #[allow(dead_code)]
     pub fn is_consumed(&self) -> bool {
         matches!(self, Self::Consume(_))
     }
@@ -375,6 +376,7 @@ fn should_consume_keydown(wparam: usize, interactive: bool, text_focused: bool, 
 /// Stateless summary of our selective routing policy (movement keys `WASD`/`Space`/`Shift`/`C`
 /// ALWAYS pass through; mouse, `*DBLCLK`, `Escape`, and ARK UI menu keys `I`/`F`/`Enter`/`E`/`L`/`O`
 /// are consumed while interactive & focused).
+#[allow(dead_code)]
 pub fn should_consume_window_message(
     msg: u32,
     wparam: usize,

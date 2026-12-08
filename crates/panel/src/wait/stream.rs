@@ -148,10 +148,14 @@ pub fn wait_save_file_advanced(before: &[(PathBuf, Option<(u64, u32)>)], timeout
 pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration, trigger_save: bool) -> Result<(), String> {
     let save_before = snapshot_save_files(&t.save_paths);
     let log_paths = log_sibling_paths(&t.log_path);
+    let pid = unit_main_pid(t);
     let (tx, rx) = mpsc::channel();
     let journal = spawn_journal(t, tx.clone())?;
-    let log = spawn_log_tail(&log_paths, None, false, tx.clone())?;
+    let log = spawn_log_tail(&log_paths, pid, false, tx.clone())?;
     let _guard = ChildGuard(vec![journal, log]);
+    if let Some(p) = pid {
+        spawn_pid_watch(p, tx.clone());
+    }
     if trigger_save {
         let port = t.rcon_port;
         let pw = t.admin_password.clone();
@@ -171,6 +175,8 @@ pub fn watch_canary(t: &Target, window: Duration, autosave_limit: Duration, trig
 fn watch_canary_events(rx: &mpsc::Receiver<Ev>, title: &str, window: Duration, autosave_limit: Duration) -> Result<(), String> {
     let t0 = Instant::now();
     let mut saved = false;
+    let mut journal_alive = true;
+    let mut log_alive = true;
     loop {
         let el = t0.elapsed();
         if saved && el >= window {
@@ -186,9 +192,24 @@ fn watch_canary_events(rx: &mpsc::Receiver<Ev>, title: &str, window: Duration, a
                 Some(CanaryEvent::Crash(why)) => return Err(why),
                 None => {}
             },
-            Ok(Ev::JournalEof) => return Err(format!("{title}: lost the server journal")),
+            Ok(Ev::PidExited) => return Err(format!("{title}: server process exited during canary check")),
+            Ok(Ev::JournalEof) => {
+                // Inside `systemd-run --user` units without the `systemd-journal` group, journalctl
+                // exits immediately with EOF while the server PID and log file tail remain healthy.
+                // Keep watching via log tail + pidfd unless both streams are gone.
+                journal_alive = false;
+                if !log_alive {
+                    return Err(format!("{title}: lost both server journal and log stream"));
+                }
+            }
+            Ok(Ev::LogEof) => {
+                log_alive = false;
+                if !journal_alive {
+                    return Err(format!("{title}: lost both server journal and log stream"));
+                }
+            }
             Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("{title}: journal follower stopped")),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(format!("{title}: log/journal followers stopped")),
         }
     }
 }
@@ -514,6 +535,19 @@ mod tests {
         let (_tx3, rx3) = mpsc::channel::<Ev>();
         let err3 = watch_canary_events(&rx3, "Extinction", Duration::from_millis(10), Duration::from_millis(30)).unwrap_err();
         assert!(err3.contains("no autosave"));
+
+        // Inside `systemd-run --user` without systemd-journal group, JournalEof must NOT false-fail
+        // when the log stream + RCON save + live PID succeed.
+        let (tx4, rx4) = mpsc::channel();
+        tx4.send(Ev::JournalEof).unwrap();
+        tx4.send(Ev::Log("World Save Complete (RCON + disk)".into())).unwrap();
+        assert!(watch_canary_events(&rx4, "Ragnarok", Duration::from_millis(20), Duration::from_secs(5)).is_ok());
+
+        // Real server process exit fails immediately.
+        let (tx5, rx5) = mpsc::channel();
+        tx5.send(Ev::PidExited).unwrap();
+        let err5 = watch_canary_events(&rx5, "Ragnarok", Duration::from_secs(60), Duration::from_secs(90)).unwrap_err();
+        assert!(err5.contains("exited"));
     }
 
     #[test]

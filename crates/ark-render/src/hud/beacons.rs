@@ -95,6 +95,7 @@ impl WaypointDisplay {
     /// Map-only by default so placing map notes stays clutter-free in the 3D world.
     pub const CUSTOM_DEFAULT: Self = Self(Self::MAP_ICON);
     /// Subtle world pin without gaudy beams or edge arrows unless manually toggled on.
+    #[allow(dead_code)]
     pub const TRACKED_DEFAULT: Self = Self(Self::MAP_ICON | Self::WORLD_MARKER);
 
     #[allow(dead_code)]
