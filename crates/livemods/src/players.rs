@@ -107,6 +107,84 @@ pub fn is_admin(p: Player) -> Option<bool> {
     reflect::get_bool(p.pc, "bCheatEnabled")
 }
 
+/// Parses Steam64 IDs from `AllowedCheaterSteamIDs.txt` (one ID per line, ignores blanks/comments).
+pub fn parse_allowed_cheaters(raw: &str) -> Vec<u64> {
+    raw.lines()
+        .filter_map(|line| {
+            let trimmed = line.split('#').next().unwrap_or("").trim();
+            trimmed.parse::<u64>().ok().filter(|&id| id > 0)
+        })
+        .collect()
+}
+
+/// Live-grants official ARK admin (`bCheatEnabled` + `bIsAdmin` + `ClientNotifyAdmin`) to any
+/// connected player whose Steam64 is listed in `AllowedCheaterSteamIDs.txt` — no relog or
+/// `enablecheats` password required. Cached by file mtime so steady-state cost is a single `stat`.
+pub fn sync_allowed_admins(on: &[Player]) {
+    use std::cell::RefCell;
+    use std::path::Path;
+    use std::time::SystemTime;
+
+    if on.is_empty() {
+        return;
+    }
+    struct AdminCache {
+        mtime: Option<SystemTime>,
+        len: u64,
+        ids: Vec<u64>,
+    }
+    thread_local! {
+        static CACHE: RefCell<AdminCache> = const { RefCell::new(AdminCache { mtime: None, len: 0, ids: Vec::new() }) };
+    }
+    const CANDIDATES: &[&str] = &[
+        "../../Saved/AllowedCheaterSteamIDs.txt",
+        "/srv/ark/server/ShooterGame/Saved/AllowedCheaterSteamIDs.txt",
+    ];
+    let path = CANDIDATES.iter().map(Path::new).find(|p| p.exists());
+    let Some(path) = path else {
+        return;
+    };
+    let Ok(meta) = std::fs::metadata(path) else {
+        return;
+    };
+    let mtime = meta.modified().ok();
+    let len = meta.len();
+
+    let ids: Vec<u64> = CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        if cache.mtime != mtime || cache.len != len {
+            cache.mtime = mtime;
+            cache.len = len;
+            cache.ids = std::fs::read_to_string(path)
+                .map(|s| parse_allowed_cheaters(&s))
+                .unwrap_or_default();
+        }
+        cache.ids.clone()
+    });
+    if ids.is_empty() {
+        return;
+    }
+    for &p in on {
+        let sid = steam_id(p);
+        if sid == 0 || !ids.contains(&sid) {
+            continue;
+        }
+        if is_admin(p) == Some(true) && reflect::get_bool(p.pc, "bIsAdmin") == Some(true) {
+            continue;
+        }
+        if !unsafe { is_valid_uobj(p.pc) } {
+            continue;
+        }
+        let ok_cheat = reflect::set_bool(p.pc, "bCheatEnabled", true);
+        let ok_admin = reflect::set_bool(p.pc, "bIsAdmin", true);
+        let ok_rpc = call_on(p.pc, "ClientNotifyAdmin");
+        eprintln!(
+            "livemods: auto-granted live admin to {} ({sid}) [bCheatEnabled={ok_cheat}, bIsAdmin={ok_admin}, ClientNotifyAdmin={ok_rpc}]",
+            name(p)
+        );
+    }
+}
+
 /// Resolves `(survivor_shooter_character, ridden_dino)` for a player controller without ever
 /// returning a dino/mount as the survivor pointer.
 pub fn resolve_survivor(pc: usize) -> (usize, usize) {
