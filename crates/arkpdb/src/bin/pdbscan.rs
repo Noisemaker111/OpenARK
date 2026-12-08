@@ -1,7 +1,7 @@
 //! Reads ShooterGame.pdb / ShooterGameServer.pdb + exe + Linux ELF to answer binary questions in seconds.
 //! Run with no arguments for the list of commands.
 use arkpdb::filter::{DisasmFilter, LineSpec};
-use arkpdb::{linux_index, out, outln, query, sdk, types, win_index};
+use arkpdb::{linux_bin_index, linux_index, out, outln, query, sdk, types, win_index};
 use pdb::{FallibleIterator, PDB};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -26,8 +26,10 @@ const USAGE: &str = "pdbscan <pdb|client|server> <command> [args...]
   cg [exe] <fn> [--depth N] [--all]             call graph both ways (callers + callees)
   ini [exe] <key> [--all]                       where a config/ini string or property is read & stored
   summary [exe] <fn> [--class A,B] [--all]      readable summary: fields by name, calls, strings, consts, branches
-  linux [exe] <fn|0xaddr> [--disasm [N]] [--lines <N|a:b>] [--match <pat>] [--context N] [--map P] [--elf P] [--refresh]
-                                                locate Windows fn in stripped Linux server (map + strings/calls/vtables/consts)
+  linux [exe] <fn|0xaddr> [--disasm [N]] [--annotate] [--sdk P] [--lines <N|a:b>] [--match <pat>] [--context N] [--map P] [--elf P] [--refresh]
+                                                locate Windows fn in stripped Linux server (map + strings/calls/vtables/consts; --annotate names [reg+0xXX] fields)
+  linux-index [--out <file>] [--map P] [--elf P] [--with-win|--no-win] [--refresh]
+                                                dump all mapped Linux functions (addr, size, 16B prologue hex, strings, optional Win RVA) as JSON
   xref [exe] <text>                             every function referencing a string containing text
   disasm [exe] <symbol|0xRVA> [n] [--lines <N|a:b>] [--match <pat>] [--context N]
                                                 disassembly of up to n functions with calls/strings/floats named
@@ -166,6 +168,9 @@ fn main() -> pdb::Result<()> {
     match cmd {
         "sdk" => {
             sdk::cmd_sdk(&pdb_path, rest, resolve_pdb_arg);
+        }
+        "linux-index" => {
+            linux_bin_index::cmd_linux_index(&pdb_path, rest);
         }
         "index" => {
             let (exe_path, flags) = split_optional_exe(&pdb_path, rest);
@@ -331,7 +336,9 @@ fn main() -> pdb::Result<()> {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
             let mut map_ov: Option<PathBuf> = None;
             let mut elf_ov: Option<PathBuf> = None;
+            let mut sdk_ov: Option<PathBuf> = None;
             let mut want_disasm = false;
+            let mut want_annotate = false;
             let mut disasm_pos_lines: Option<usize> = None;
             let mut filter = DisasmFilter::default();
             let mut refresh = false;
@@ -362,6 +369,14 @@ fn main() -> pdb::Result<()> {
                             elf_ov = Some(PathBuf::from(p));
                         }
                     }
+                    "--sdk" => {
+                        i += 1;
+                        if let Some(p) = rem.get(i) {
+                            sdk_ov = Some(PathBuf::from(p));
+                            want_annotate = true;
+                        }
+                    }
+                    "--annotate" => want_annotate = true,
                     "--refresh" => refresh = true,
                     "--disasm" => {
                         want_disasm = true;
@@ -372,14 +387,14 @@ fn main() -> pdb::Result<()> {
                     }
                     s if !s.starts_with('-') && query.is_none() => query = Some(s),
                     other => {
-                        eprintln!("unknown option {other:?}\nusage: pdbscan <pdb|server> linux [exe] <fn|0xaddr> [--disasm [N]] [--lines <N|a:b>] [--match <pat>] [--context N] [--map P] [--elf P] [--refresh]");
+                        eprintln!("unknown option {other:?}\nusage: pdbscan <pdb|server> linux [exe] <fn|0xaddr> [--disasm [N]] [--annotate] [--sdk P] [--lines <N|a:b>] [--match <pat>] [--context N] [--map P] [--elf P] [--refresh]");
                         std::process::exit(2);
                     }
                 }
                 i += 1;
             }
             let Some(q) = query else {
-                eprintln!("usage: pdbscan <pdb|server> linux [exe] <fn|0xaddr> [--disasm [N]] [--lines <N|a:b>] [--match <pat>] [--context N] [--map P] [--elf P] [--refresh]");
+                eprintln!("usage: pdbscan <pdb|server> linux [exe] <fn|0xaddr> [--disasm [N]] [--annotate] [--sdk P] [--lines <N|a:b>] [--match <pat>] [--context N] [--map P] [--elf P] [--refresh]");
                 std::process::exit(2);
             };
             let disasm_filter = if want_disasm {
@@ -394,6 +409,15 @@ fn main() -> pdb::Result<()> {
             } else {
                 None
             };
+            let annotator = if want_annotate {
+                let loaded = linux_bin_index::ReflectAnnotator::load_default(sdk_ov.as_deref());
+                if loaded.is_none() {
+                    eprintln!("[pdbscan] --annotate: linux-reflect-sdk.json not found (run `bun tools/ark-sdk.ts dump-linux`)");
+                }
+                loaded
+            } else {
+                None
+            };
             let widx = win_index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
@@ -404,6 +428,7 @@ fn main() -> pdb::Result<()> {
                 map_ov.as_deref(),
                 elf_ov.as_deref(),
                 disasm_filter.as_ref(),
+                annotator.as_ref(),
                 refresh,
             );
         }
