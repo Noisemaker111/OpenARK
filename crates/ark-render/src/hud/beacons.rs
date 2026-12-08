@@ -78,7 +78,7 @@ pub const BEAM_HIDE_DIST_M: f32 = 12.0;
 /// Distance (m) at which the sky wisp reaches full subtle atmospheric opacity.
 pub const BEAM_FULL_DIST_M: f32 = 45.0;
 /// Distance (m) inside which the 3D world marker icon fades completely away.
-pub const MARKER_HIDE_DIST_M: f32 = 6.0;
+pub const MARKER_HIDE_DIST_M: f32 = 1.5;
 
 /// Independent per-waypoint display modes shared by Death Skull, Custom, Tribe, and Tracked waypoints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -760,6 +760,52 @@ pub fn compute_guiding_arrow(
     })
 }
 
+/// Projects a 3D world waypoint to screen coordinates, falling back to eye-level along the
+/// same horizontal `(x, y)` bearing if a 2D-map or mid-air waypoint sits above/below the screen.
+pub fn project_world_waypoint_screen(
+    world: [f32; 3],
+    cam_loc: [f32; 3],
+    vp: &[[f32; 4]; 4],
+    clip_x: f32,
+    clip_y: f32,
+) -> Option<[f32; 2]> {
+    let clip = transform_clip(world, vp);
+    if clip[3].is_finite() && clip[3] > 1.0 {
+        let [sx, sy] = clip_to_screen(clip, clip_x, clip_y);
+        if sx.is_finite()
+            && sy.is_finite()
+            && sx >= -36.0
+            && sx <= clip_x + 36.0
+            && sy >= -36.0
+            && sy <= clip_y + 36.0
+        {
+            return Some([sx, sy]);
+        }
+    }
+    // Altitude-mismatch fallback (e.g., waypoint placed on 2D full map or while flying on a bird):
+    // if the horizontal (x, y) location is in front of the camera on screen, anchor cleanly on-screen.
+    let hdist_sq = (world[0] - cam_loc[0]).powi(2) + (world[1] - cam_loc[1]).powi(2);
+    if hdist_sq < 150.0 * 150.0 {
+        return None;
+    }
+    let eye_clip = transform_clip([world[0], world[1], cam_loc[2]], vp);
+    if !eye_clip[3].is_finite() || eye_clip[3] <= 1.0 {
+        return None;
+    }
+    let [ex, ey] = clip_to_screen(eye_clip, clip_x, clip_y);
+    if !ex.is_finite() || !ey.is_finite() || ex < 12.0 || ex > clip_x - 12.0 {
+        return None;
+    }
+    let sy = if world[2] > cam_loc[2] + 800.0 {
+        ey.clamp(42.0, (clip_y * 0.42).max(42.0))
+    } else if world[2] < cam_loc[2] - 800.0 {
+        ey.clamp((clip_y * 0.58).min(clip_y - 42.0), clip_y - 42.0)
+    } else {
+        ey.clamp(42.0, clip_y - 42.0)
+    };
+    Some([ex, sy])
+}
+
 /// Renders all world-space waypoint overlays (`LIGHT_BEAM`, `WORLD_MARKER`, `GUIDING_ARROW`) into `DrawList`.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_world_waypoints(
@@ -809,82 +855,81 @@ pub fn draw_world_waypoints(
             }
         }
 
-        // 2. Clean, restrained ARK-native world marker (NO additive CircleGlow blob, NO dark pill box!)
+        // 2. Clean, unmistakable ARK-native world marker (visible down to 1.5 m & altitude-safe!)
         if show_world && dist_m >= MARKER_HIDE_DIST_M {
-            let marker_fade = smoothstep(MARKER_HIDE_DIST_M, 18.0, dist_m);
+            let marker_fade = smoothstep(MARKER_HIDE_DIST_M, 5.0, dist_m);
             let far_t = smoothstep(40.0, 420.0, dist_m);
             if marker_fade > 0.02 {
-                let clip = transform_clip(wp.world, vp);
-                if clip[3] > 1.0 {
-                    let [sx, sy] = clip_to_screen(clip, list.clip_x, list.clip_y);
-                    if sx >= -36.0 && sx <= list.clip_x + 36.0 && sy >= -36.0 && sy <= list.clip_y + 36.0 {
-                        let icon_sz = if wp.is_death {
-                            (18.0 - 3.5 * far_t).clamp(13.5, 18.0)
-                        } else {
-                            (16.0 - 3.0 * far_t).clamp(12.5, 16.0)
-                        };
-                        let icon_col = col.with_alpha(0.94 * marker_fade);
-                        if wp.is_death {
-                            let shadow_col = Color::hex(0x00080D, 0.55 * marker_fade);
-                            list.draw_ui_icon(
-                                sx - icon_sz * 0.5 + 1.0,
-                                sy - icon_sz * 0.5 + 1.2,
-                                icon_sz,
-                                icon_sz,
-                                shadow_col,
-                                ArkUiTex::SkullIcon,
-                            );
-                            list.draw_ui_icon(
-                                sx - icon_sz * 0.5,
-                                sy - icon_sz * 0.5,
-                                icon_sz,
-                                icon_sz,
-                                icon_col,
-                                ArkUiTex::SkullIcon,
-                            );
-                            if crate::hud::ark_ui::resolve_ui_tex(ArkUiTex::SkullIcon) == 0 && cfg!(not(test)) {
-                                let r = 6.5 - 1.2 * far_t;
-                                list.draw_marker_shape(
-                                    sx,
-                                    sy,
-                                    r,
-                                    MarkerShape::Skull,
-                                    icon_col,
-                                    palette::OUTLINE_DARK.with_alpha(0.85 * marker_fade),
-                                );
-                            }
-                        } else {
-                            // Custom waypoints render their exact `wp.icon.shape()` + `wp.color_hex`
-                            // so Full Map, Minimap, and 3D World match 100% identically!
-                            let r = (6.8 - 1.3 * far_t).clamp(5.2, 6.8);
+                if let Some([sx, sy]) =
+                    project_world_waypoint_screen(wp.world, cam_loc, vp, list.clip_x, list.clip_y)
+                {
+                    let icon_sz = if wp.is_death {
+                        (18.0 - 3.5 * far_t).clamp(13.5, 18.0)
+                    } else {
+                        (18.0 - 3.0 * far_t).clamp(14.0, 18.0)
+                    };
+                    let icon_col = col.with_alpha(0.96 * marker_fade);
+                    if wp.is_death {
+                        let shadow_col = Color::hex(0x00080D, 0.55 * marker_fade);
+                        list.draw_ui_icon(
+                            sx - icon_sz * 0.5 + 1.0,
+                            sy - icon_sz * 0.5 + 1.2,
+                            icon_sz,
+                            icon_sz,
+                            shadow_col,
+                            ArkUiTex::SkullIcon,
+                        );
+                        list.draw_ui_icon(
+                            sx - icon_sz * 0.5,
+                            sy - icon_sz * 0.5,
+                            icon_sz,
+                            icon_sz,
+                            icon_col,
+                            ArkUiTex::SkullIcon,
+                        );
+                        if crate::hud::ark_ui::resolve_ui_tex(ArkUiTex::SkullIcon) == 0 && cfg!(not(test)) {
+                            let r = 6.5 - 1.2 * far_t;
                             list.draw_marker_shape(
                                 sx,
                                 sy,
                                 r,
-                                wp.icon.shape(),
+                                MarkerShape::Skull,
                                 icon_col,
-                                palette::OUTLINE_DARK.with_alpha(0.88 * marker_fade),
+                                palette::OUTLINE_DARK.with_alpha(0.85 * marker_fade),
                             );
                         }
-
-                        let label = if wp.name.is_empty() {
-                            dist_lbl.clone()
-                        } else {
-                            format!("{}  {}", wp.name, dist_lbl)
-                        };
-                        let font_scale = (0.78 - 0.08 * far_t).clamp(0.68, 0.78);
-                        list.draw_styled_text(
+                    } else {
+                        // Custom waypoints render their exact `wp.icon.shape()` + `wp.color_hex`
+                        // with a crisp dark backdrop halo so they pop cleanly over sky, trees, and water!
+                        let r = (8.2 - 1.4 * far_t).clamp(6.4, 8.2);
+                        list.fill_circle(sx, sy, r + 3.0, 16, Color::hex(0x000D14, 0.58 * marker_fade));
+                        list.draw_marker_shape(
                             sx,
-                            sy - icon_sz * 0.5 - 9.0,
-                            &label,
-                            TextStyle::UiSemiBold,
-                            FontKind::Small,
-                            font_scale,
-                            WORLD_LABEL_OFFWHITE.with_alpha(0.90 * marker_fade),
-                            TextAlign::Center,
-                            true,
+                            sy,
+                            r,
+                            wp.icon.shape(),
+                            icon_col,
+                            palette::OUTLINE_DARK.with_alpha(0.92 * marker_fade),
                         );
                     }
+
+                    let label = if wp.name.is_empty() {
+                        dist_lbl.clone()
+                    } else {
+                        format!("{}  {}", wp.name, dist_lbl)
+                    };
+                    let font_scale = (0.88 - 0.08 * far_t).clamp(0.76, 0.88);
+                    list.draw_styled_text(
+                        sx,
+                        sy - icon_sz * 0.5 - 10.0,
+                        &label,
+                        TextStyle::UiSemiBold,
+                        FontKind::Small,
+                        font_scale,
+                        WORLD_LABEL_OFFWHITE.with_alpha(0.95 * marker_fade),
+                        TextAlign::Center,
+                        true,
+                    );
                 }
             }
         }
@@ -1174,5 +1219,57 @@ pub(crate) mod tests {
             c,
             DrawCmd::Text { text, .. } if text.contains("Metal Peak") && text.contains("80 m")
         )));
+    }
+
+    #[test]
+    fn altitude_mismatched_and_close_waypoints_remain_visible_in_3d_world() {
+        use crate::hud::draw_cmd::DrawCmd;
+
+        let cam = [0.0, 0.0, -13_800.0];
+        let vp = mock_vp(cam, 90.0, 16.0 / 9.0);
+
+        // 1. Waypoint placed 40 m up in the air (e.g. while flying or on 2D map) 25 m ahead horizontally:
+        // raw projection is well above the top of the screen, yet eye-level fallback keeps it visible!
+        let high_wp = Waypoint {
+            id: "wp_spino".into(),
+            owner_steam_id: 1,
+            owner_name: "Jon".into(),
+            tribe_id: 50001,
+            scope: ShareScope::Everyone,
+            name: "spino".into(),
+            icon: WaypointIcon::Pin,
+            color_hex: "FFB020".into(),
+            world: [2_500.0, 0.0, -9_800.0],
+            show_3d: true,
+            show_minimap: true,
+            display: WaypointDisplay::CUSTOM_DEFAULT,
+            is_death: false,
+        };
+        let mut list = DrawList::new(1920.0, 1080.0);
+        draw_world_waypoints(&mut list, &[high_wp], cam, 0.0, 0.0, &vp, 0.0);
+        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("spino"))));
+
+        // 2. Waypoint placed 4 m right in front of the player draws immediately (no longer hidden under 6 m).
+        let close_wp = Waypoint {
+            id: "wp_close".into(),
+            owner_steam_id: 1,
+            owner_name: "Jon".into(),
+            tribe_id: 50001,
+            scope: ShareScope::Everyone,
+            name: "RightHere".into(),
+            icon: WaypointIcon::Pin,
+            color_hex: "FFB020".into(),
+            world: [400.0, 0.0, -13_800.0],
+            show_3d: true,
+            show_minimap: true,
+            display: WaypointDisplay::CUSTOM_DEFAULT,
+            is_death: false,
+        };
+        let mut close_list = DrawList::new(1920.0, 1080.0);
+        draw_world_waypoints(&mut close_list, &[close_wp], cam, 0.0, 0.0, &vp, 0.0);
+        assert!(close_list
+            .cmds
+            .iter()
+            .any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("RightHere"))));
     }
 }
