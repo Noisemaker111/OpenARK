@@ -69,7 +69,7 @@ affected the same way: its blood comes back from the server after the hit counts
   sends `arkmods hit <class> <where the creature was> <the point relative to it> <bone>`, then,
   for a named bone, where that bone was relative to the creature (so the server can measure how
   far its own copy of the creature differs from the screen; older DLLs leave it off).
-- The server (`crates/livemods/src/hitreg.rs`) stays the judge. A claim counts only through one of
+- The server (`crates/livemods/src/hitreg/mod.rs`) stays the judge. A claim counts only through one of
   that player's real arrows on the server (an arrow or bolt projectile they fired, landing within
   1.2 s of the claim; one arrow serves one claim), and is refused when that arrow struck the
   creature itself (already counted), struck another character, landed short of the creature

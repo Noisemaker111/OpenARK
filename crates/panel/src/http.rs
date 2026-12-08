@@ -55,7 +55,7 @@ pub async fn http_call(
         let p = std::env::temp_dir().join(format!(
             "ark-panel-body-{}-{}.tmp",
             std::process::id(),
-            crate::random_token(8)
+            crate::util::random_token(8)
         ));
         tokio::fs::write(&p, b).await.map_err(|e| format!("temp body write: {e}"))?;
         cfg.push_str(&format!("data-binary = \"@{}\"\n", curl_escape(&p.to_string_lossy())));

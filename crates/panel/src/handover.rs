@@ -190,6 +190,8 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
         cmd.spawn().map_err(|e| format!("spawn {}: {e}", run_script.display()))
     };
 
+    let _ = std::fs::create_dir_all(hdir);
+    let hdir_watch = crate::wait::DirWatch::open(hdir);
     let mut active = match spawn_server(None) {
         Ok(ch) => ch,
         Err(e) => {
@@ -321,12 +323,12 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
 
                 gate::clear_pending_change(map_dir);
 
-                let (restored_lm, restored_mods) = match &restored {
-                    Ok(m) => (m.livemods_hash.clone(), m.mods.clone()),
-                    Err(_) => (String::new(), vec![]),
+                let (restored_lm, restored_af, restored_mods) = match &restored {
+                    Ok(m) => (m.livemods_hash.clone(), m.arkfix_hash.clone(), m.mods.clone()),
+                    Err(_) => (String::new(), String::new(), vec![]),
                 };
                 let rb_json = serde_json::json!({
-                    "ts": crate::stamp(),
+                    "ts": crate::util::stamp(),
                     "ts_unix": gate::now_unix(),
                     "map": map,
                     "kind": pc.kind,
@@ -336,12 +338,16 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                     "reason": crash_reason,
                     "crash_uptime_s": dt,
                     "restored_livemods_hash": restored_lm,
+                    "restored_arkfix_hash": restored_af,
                     "restored_mods": restored_mods,
                 });
-                let _ = std::fs::write(map_dir.join("last-rollback.json"), format!("{}\n", serde_json::to_string_pretty(&rb_json).unwrap_or_default()));
+                let _ = ark_contracts::kv::atomic_write(
+                    &map_dir.join("last-rollback.json"),
+                    &format!("{}\n", serde_json::to_string_pretty(&rb_json).unwrap_or_default()),
+                );
 
                 let entry = gate::LiveChangeEntry {
-                    ts: crate::stamp(),
+                    ts: crate::util::stamp(),
                     ts_unix: gate::now_unix(),
                     who: "supervisor".into(),
                     map: map.clone(),
@@ -374,16 +380,19 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             let crashed_after_rollback = last_rollback_at.is_some_and(|at| now.duration_since(at) < Duration::from_secs(180));
             if crashed_after_rollback || recent_crashes.len() >= gate::CRASH_LOOP_LIMIT {
                 let breaker = serde_json::json!({
-                    "ts": crate::stamp(),
+                    "ts": crate::util::stamp(),
                     "ts_unix": gate::now_unix(),
                     "map": map,
                     "crashes_in_window": recent_crashes.len(),
                     "crashed_after_rollback": crashed_after_rollback,
                     "reason": crash_reason,
                 });
-                let _ = std::fs::write(&breaker_path, format!("{}\n", serde_json::to_string_pretty(&breaker).unwrap_or_default()));
+                let _ = ark_contracts::kv::atomic_write(
+                    &breaker_path,
+                    &format!("{}\n", serde_json::to_string_pretty(&breaker).unwrap_or_default()),
+                );
                 let entry = gate::LiveChangeEntry {
-                    ts: crate::stamp(),
+                    ts: crate::util::stamp(),
                     ts_unix: gate::now_unix(),
                     who: "supervisor".into(),
                     map: map.clone(),
@@ -488,7 +497,13 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             }
         }
 
-        std::thread::sleep(Duration::from_millis(10));
+        // Block on inotify events for handover/ (waking immediately on request/swap/abort,
+        // and periodically at 200 ms to reap children / check pending-change survival).
+        if let Some(ref w) = hdir_watch {
+            let _ = w.poll_names(Duration::from_millis(200));
+        } else {
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 }
 
@@ -601,29 +616,43 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     std::fs::write(hdir.join("request"), req_body).map_err(|e| e.to_string())?;
     job_log(format!("{map}: preparing new server in background ({} gate); current map stays online", if split_mode { "split-tick" } else { mode }));
 
-    // Wait for standby to signal ready (fail fast if standby exits or reports error).
+    // Wait for standby to signal ready via inotify (fail fast if standby exits or reports error).
     let standby_pid = hdir.join("standby.pid");
     let ready_file = hdir.join("ready");
     let error_file = hdir.join("error");
-    let mut saw_pid = false;
     let warm_start = Instant::now();
-    loop {
-        if let Ok(err) = std::fs::read_to_string(&error_file) {
-            return Err(format!("{map} standby failed: {}", err.trim()));
-        }
-        if ready_file.exists() {
-            break;
-        }
-        if standby_pid.exists() {
-            saw_pid = true;
-            if !pid_alive(&standby_pid) {
-                return Err(format!("{map} standby exited before reaching ready"));
+    let hdir_w = hdir.clone();
+    let map_owned = map.to_string();
+    let spid_w = standby_pid.clone();
+    let ready_w = ready_file.clone();
+    let err_w = error_file.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let watch = crate::wait::DirWatch::open(&hdir_w);
+        let mut saw_pid = false;
+        loop {
+            if let Ok(err) = std::fs::read_to_string(&err_w) {
+                return Err(format!("{map_owned} standby failed: {}", err.trim()));
             }
-        } else if saw_pid || warm_start.elapsed() > Duration::from_secs(15) {
-            return Err(format!("{map} supervisor did not start standby"));
+            if ready_w.exists() {
+                return Ok(());
+            }
+            if spid_w.exists() {
+                saw_pid = true;
+                if !pid_alive(&spid_w) {
+                    return Err(format!("{map_owned} standby exited before reaching ready"));
+                }
+            } else if saw_pid || warm_start.elapsed() > Duration::from_secs(15) {
+                return Err(format!("{map_owned} supervisor did not start standby"));
+            }
+            if let Some(ref w) = watch {
+                let _ = w.poll_names(Duration::from_millis(250));
+            } else {
+                std::thread::sleep(Duration::from_millis(200));
+            }
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     job_log(format!("{map}: standby ready after {:.1} s; saving world and switching over", warm_start.elapsed().as_secs_f64()));
 
     // Fallback safety: if split-save wasn't used on an empty map and a player joined during
@@ -631,10 +660,14 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     if !split_mode && mode == "tick" && has_players_online(c, map).await {
         job_log(format!("{map}: a player joined during warm-up; switching to zero-loss handover"));
         let _ = std::fs::write(hdir.join("abort"), "abort\n");
-        let abort_deadline = Instant::now() + Duration::from_secs(10);
-        while standby_pid.exists() && Instant::now() < abort_deadline {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        let hd = hdir.clone();
+        let sp = standby_pid.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::wait::wait_until_in_dir(&hd, &["standby.pid"], Duration::from_secs(10), || {
+                (!sp.exists()).then_some(())
+            })
+        })
+        .await;
         return Box::pin(handover_map(c, map)).await;
     }
 
@@ -683,11 +716,17 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         let req_path = map_dir.join("live-reconnect.txt");
         let tmp = map_dir.join("live-reconnect.txt.tmp");
         if std::fs::write(&tmp, &line).is_ok() && std::fs::rename(&tmp, &req_path).is_ok() {
-            let deadline = Instant::now() + Duration::from_secs(1);
-            while Instant::now() < deadline && !done_path.exists() {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-            if done_path.exists() {
+            let md = map_dir.clone();
+            let dp = done_path.clone();
+            let got_done = tokio::task::spawn_blocking(move || {
+                crate::wait::wait_until_in_dir(&md, &[ark_contracts::paths::LIVE_RECONNECT_DONE], Duration::from_secs(1), || {
+                    dp.exists().then_some(())
+                })
+                .is_some()
+            })
+            .await
+            .unwrap_or(false);
+            if got_done {
                 // Give NetDriver::TickFlush ~150 ms to flush the reliable RPC packets over UDP.
                 tokio::time::sleep(Duration::from_millis(150)).await;
                 let _ = std::fs::remove_file(&done_path);
@@ -700,12 +739,15 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     let t_swap = Instant::now();
     std::fs::write(hdir.join("swap"), "swap\n").map_err(|e| e.to_string())?;
     let swapped_file = hdir.join("swapped");
-    let swap_deadline = Instant::now() + Duration::from_secs(10);
-    while !swapped_file.exists() {
-        if Instant::now() > swap_deadline {
-            return Err(format!("{map}: supervisor did not confirm swap within 10 s"));
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    let hd = hdir.clone();
+    let sf = swapped_file.clone();
+    let swapped = tokio::task::spawn_blocking(move || {
+        crate::wait::wait_until_in_dir(&hd, &["swapped"], Duration::from_secs(10), || sf.exists().then_some(())).is_some()
+    })
+    .await
+    .unwrap_or(false);
+    if !swapped {
+        return Err(format!("{map}: supervisor did not confirm swap within 10 s"));
     }
 
     // Confirm the new process answers RCON.

@@ -158,7 +158,7 @@ Post-reclaim 30-player 120 Hz stress on Ragnarok recorded only **2 major page fa
 What moved the needle most (each measured in isolation with `arkfix_mask` + frame-pointer `perf` / `trial-ab.sh`):
 - **O(1) incremental persistent tick manager & direct dispatch:** replaces per-frame 272-sublevel `TSet` scans, `FillLevelList` rebuilds, `FastPath` copies, `TGraphTask`/`FGraphEvent` barriers (including `TG_PostPhysics`/`TG_PostUpdateWork` and topologically promoted same-group prerequisite chains), and 2,448/tick `QueueNewlySpawned` loops with incremental dense lists and active-level-only contexts (`start_frame` self time dropped `3.30% -> 0.06%`).
 - **Observation-driven adaptive tick & 10 Hz repopulation (`crates/arkfix/src/adaptive.rs`, `BIT_ADAPTIVE_TICK` + `BIT_FAST_REPOP`, on by default; [PERF.md](PERF.md) #28):** keeps players, singletons, clocks, Matinees (so day/night clocks stay exact at `10.80` vs `10.81` game-s/s, world `0.99–1.00 s/s`), `bPendingNetUpdate`, and everything within **150 m** (matching combat range) at full **120 Hz**; steps `150–240 m` down to `60/30/15 Hz` with exact accumulated `DeltaSeconds`; runs escaped-stasis actors beyond `240 m` at `5 Hz`; and rate-limits `AShooterGameMode::CheckForRepopulation` from `120 Hz` to `10 Hz` (`0.59 M` insn / `1.04 ms` saved per tick). Together they cut **~40% of game-thread instructions per tick** (`0.78 M` vs `1.30 M` at 30p@120Hz TheIsland, `-0.54 ms` gt_cpu; **~44%** with active dinos, `~1.4 M` insn saved) and drop worst-second p99 spikes from **67–442 ms to 25–93 ms**.
-- **Zero-poll `inotify` in `livemods` & `arkfix` host (`crates/livemods/src/watch.rs`, `crates/arkfix/src/hotswap.rs`; [PERF.md](PERF.md) #27):** replaces per-tick `stat`/`open` polling of control files with one `inotify` watch per folder, cutting `liblivemods` game-thread share from `11.5–13.4%` to `2.1–3.0%` (`~0.53 -> ~0.11 ms/tick`).
+- **Zero-poll `inotify` in `livemods` & `arkfix` host (`crates/ark-server-abi/src/watch.rs`, `crates/arkfix/src/hotswap.rs`; [PERF.md](PERF.md) #27):** replaces per-tick `stat`/`open` polling of control files with one `inotify` watch per folder, cutting `liblivemods` game-thread share from `11.5–13.4%` to `2.1–3.0%` (`~0.53 -> ~0.11 ms/tick`).
 - **Empty async PhysX scene & dead headless work removal:** skips simulating/synchronizing `PST_Async` (`scene[1]`, 0 actors) in `FPhysScene::StartAsync`, tunes `dynamicTreeRebuildRateHint=100` (keeping `eSAP`, which `perf` proved 3.2× faster than `eMBP` for 58k mostly-static bodies), skips 138 dead sublevel `AWorldSettings` and headless visual/camera ticks, and separates 152 inactive `FSkeletalMeshComponentEndPhysicsTickFunction` ticks (15 Hz probe, instant 120 Hz ramp on ragdoll/cloth).
 - **Stasis & engine hot paths:** parks `SetTimerForNextTick` (`rate == 0`) Blueprint busy loops on stasised actors (`AActor::bStasised` at `+0x88` bit `0x40`), movement-gates `TickStasisForCharacter` sphere overlaps (immediate on `>250 cm` move, `0.75 s` stationary refresh), O(1) `FName` index, wait-free `UClass::FindFunctionByName`, inline `FUnstasisRangeCheck`, cached `NumberOfCores`, TLS-cached `SYS_gettid`, and 250 ms `RTHeartBeat` sleep.
 - **Lock-free `jemalloc5` + `zswap` cold-page compression:** returns freed map-load buffers to the OS, skips `FMallocThreadSafeProxy`'s global mutex, and compresses cold load-time pages 3.38× in RAM via built-in `zswap` (`zstd` + `zsmalloc`) and `ark-reclaim-cold`.
@@ -197,7 +197,7 @@ PC headless client ~100 ms RTT, forward-kiting shoot+reload against a wild Bront
   recorded `fire_ok=59, fire_dropped=10, reload_ok=61, reload_dropped=11, corrections=21,
   correction_failed=0`.
 
-**High-rate sync & animated dedicated-server hitboxes** (`crates/livemods/src/netrate.rs`,
+**High-rate sync & animated dedicated-server hitboxes** (`crates/livemods/src/netrate/mod.rs`,
 on by default). Stock ARK caps client net speed at `15–60 KB/s`, replicates creatures at
 `7–9 Hz` (with `AIStateMelee` resetting `NetUpdateFrequency` back to `7 Hz`), and leaves
 dedicated-server skeletal meshes frozen in ref-pose (`UAnimInstance_DinoBlueprintBase::NativeUpdateAnimation`
@@ -215,7 +215,7 @@ stock). Live A/B overrides go in `<state>/net-rate.kv` (`off=1`, `rate=`, `near_
 `near_anim=`, `radius=`, `log=`).
 
 **Client-assisted arrow hit judge & packmate hit hold** (`crates/ark-render/src/hitreg.rs` +
-`crates/livemods/src/hitreg.rs`). A client's arrow flies locally and shows blood, while the
+`crates/livemods/src/hitreg/mod.rs`). A client's arrow flies locally and shows blood, while the
 server's copy flies half an RTT later with no lag compensation. The client hooks
 `AShooterProjectile::OnImpact` and sends `arkmods hit ...` for own arrow hits on wild
 creatures; the server pairs each claim with one of that player's own real server arrows
@@ -252,8 +252,7 @@ On 2026-12-07 a thread live-mounted an untested mod into The Island while people
 and crashed it. Since then the tools refuse any change to a cluster map (TheIsland,
 Ragnarok, Aberration_P, Extinction, Genesis, Gen2) that has not passed on a copy of that
 map's save with a client connected. The checks live in the code every change runs through,
-so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/gate.rs`,
-`crates/livemods/src/gate.rs`).
+so a hand edit is refused too (`crates/panel/src/gate/mod.rs`, `crates/ark-contracts/src/gate.rs`).
 
 ### Default 1-command rollout (`bun tools/vps.ts ship`)
 
@@ -379,7 +378,7 @@ stock refused three times; with the hook, in a body 67.5 s after the crash, firs
 The timeout stays at 300 s: clients stand still for long stretches (map load, live mod
 installs), and with the hook it no longer decides how long a crash locks anyone out.
 
-Paired client-side join and server-browser fixes (`crates/ark-render/src/browserfix.rs`,
+Paired client-side join and server-browser fixes (`crates/ark-render/src/browserfix/mod.rs`,
 `modsync.rs`, `livemods.rs`):
 - **0.6 s our-server listing:** a parallel pinned query (`gameaddr=<our host>`,
   `-arkpinhost=`) lists our cluster maps in `0.61–0.63 s` (vs never in 60 s stock) and shows
