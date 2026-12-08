@@ -10,8 +10,8 @@ use crate::tick_lists::{
 use crate::{
     BIT_ACTIVE_LEVELS_ONLY, BIT_ADAPTIVE_TICK, BIT_CACHED_PREREQS, BIT_DIRECT_CHAINS, BIT_DIRECT_TICK,
     BIT_FAST_RUNTICKGROUP, BIT_FAST_STARTFRAME, BIT_GT_FAST_PATH, BIT_HEADLESS_VISUAL_SKIP, BIT_INCREMENTAL_TICKS,
-    BIT_PERSISTENT_TICKS, BIT_POSTPHYSICS_DIRECT, BIT_SKIP_SUBLEVEL_WS, BIT_WORLD_TICK_OPT, active_gt_fast, adaptive,
-    census,
+    BIT_PERSISTENT_TICKS, BIT_POSTPHYSICS_DIRECT, BIT_SKIP_SUBLEVEL_WS, BIT_WAVE20_OPT, BIT_WORLD_TICK_OPT,
+    active_gt_fast, adaptive, census,
 };
 use ark_server_abi::offsets::{TICK_MANAGER, WORLD_LEVELS};
 use ark_server_abi::ue::gframe_counter;
@@ -156,6 +156,7 @@ unsafe fn exec_batch_prefiltered(
     }
     if crate::active_gt_fast(BIT_ADAPTIVE_TICK) && !census::is_active() {
         let fuse_hint = crate::active_gt_fast(BIT_GT_FAST_PATH);
+        let skip_disabled = crate::active_gt_fast(BIT_WAVE20_OPT);
         let reused = !DUE_BUSY.swap(true, Ordering::Relaxed);
         let mut local_due;
         let due: &mut Vec<(*mut TickFunction, i32)> = if reused {
@@ -167,11 +168,17 @@ unsafe fn exec_batch_prefiltered(
         due.clear();
         with_adaptive(|ad| {
             for i in 0..n {
-                if i + 8 < n {
+                let tf = batch[i];
+                if !skip_disabled && i + 8 < n {
                     unsafe { prefetch_t0(batch[i + 8] as *const u8) };
                 }
-                let tf = batch[i];
                 if let Some(hint) = ad.accum.try_fast_skip_or_hint(tf as usize, delta, frame) {
+                    if skip_disabled {
+                        let tfr = unsafe { &*tf };
+                        if (tfr.flags_0a & 1) == 0 || (tfr.flags_09 & 0x80) == 0 {
+                            continue;
+                        }
+                    }
                     due.push((tf, hint));
                 }
             }
