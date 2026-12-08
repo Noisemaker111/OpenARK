@@ -211,15 +211,57 @@ pub async fn client_payload_manifest(State(app): State<Shared>, h: HeaderMap, Ur
     }
 }
 
+/// Serves a client DLL, streaming pre-compressed `<path>.gz` bytes verbatim when the caller accepts
+/// gzip (0 ms CPU, level-9 compression) and falling back cleanly to raw or on-the-fly gzip.
+pub fn serve_dll_with_precompressed_gz(
+    h: &HeaderMap,
+    raw_path: &Path,
+    content_disposition: Option<&'static str>,
+    not_found_msg: &'static str,
+) -> Response {
+    if crate::routes::accepts_gzip(h) {
+        let mut gz_os = raw_path.as_os_str().to_os_string();
+        gz_os.push(".gz");
+        let gz_path = PathBuf::from(gz_os);
+        if let Ok(gz_bytes) = std::fs::read(&gz_path)
+            && !gz_bytes.is_empty()
+        {
+            let mut res = (
+                [
+                    (header::CONTENT_TYPE, "application/octet-stream"),
+                    (header::CACHE_CONTROL, "no-store"),
+                    (header::CONTENT_ENCODING, "gzip"),
+                    (header::VARY, "Accept-Encoding"),
+                ],
+                gz_bytes,
+            )
+                .into_response();
+            if let Some(cd) = content_disposition {
+                res.headers_mut()
+                    .insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_static(cd));
+            }
+            return res;
+        }
+    }
+    match std::fs::read(raw_path) {
+        Ok(bytes) => {
+            let mut res = crate::routes::gzip_response(h, "application/octet-stream", "no-store", bytes);
+            if let Some(cd) = content_disposition {
+                res.headers_mut()
+                    .insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_static(cd));
+            }
+            res
+        }
+        Err(_) => err(StatusCode::NOT_FOUND, not_found_msg),
+    }
+}
+
 pub async fn client_payload_dll(State(app): State<Shared>, h: HeaderMap, UrlPath(ver): UrlPath<String>) -> Response {
     if ver.is_empty() || ver.len() > 12 || !ver.bytes().all(|b| b.is_ascii_digit()) {
         return err(StatusCode::BAD_REQUEST, "invalid payload version");
     }
     let path = app.cfg().client_payloads_dir().join(format!("v{ver}.dll"));
-    match std::fs::read(&path) {
-        Ok(bytes) => crate::routes::gzip_response(&h, "application/octet-stream", "no-store", bytes),
-        Err(_) => err(StatusCode::NOT_FOUND, "payload DLL not found"),
-    }
+    serve_dll_with_precompressed_gz(&h, &path, None, "payload DLL not found")
 }
 
 pub async fn upload_client_status(State(app): State<Shared>, h: HeaderMap, body: axum::body::Bytes) -> Response {
@@ -271,18 +313,12 @@ pub async fn client_dll(State(app): State<Shared>, h: HeaderMap) -> Response {
         return r;
     }
     let path = app.cfg().client_dll();
-    match std::fs::read(&path) {
-        Ok(bytes) => (
-            [
-                (header::CONTENT_TYPE, "application/octet-stream"),
-                (header::CONTENT_DISPOSITION, "attachment; filename=\"d3d11.dll\""),
-                (header::CACHE_CONTROL, "no-store"),
-            ],
-            bytes,
-        )
-            .into_response(),
-        Err(_) => err(StatusCode::NOT_FOUND, "client patch DLL is not uploaded yet"),
-    }
+    serve_dll_with_precompressed_gz(
+        &h,
+        &path,
+        Some("attachment; filename=\"d3d11.dll\""),
+        "client patch DLL is not uploaded yet",
+    )
 }
 
 pub async fn client_pack_zip(State(app): State<Shared>, h: HeaderMap) -> Response {
@@ -373,6 +409,58 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0]["machine"], "JON-PC");
         assert!(loaded[0]["received_at"].as_str().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn precompressed_dll_gz_is_served_verbatim_with_gzip_headers_and_falls_back_cleanly() {
+        let dir = std::env::temp_dir().join(format!("ark-panel-gz-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let dll = dir.join("v9.dll");
+        let gz = dir.join("v9.dll.gz");
+        let raw_bytes = vec![0x5Au8; 4096];
+        let pre_gz_sentinel = b"\x1f\x8b\x08\x00PRECOMPRESSED-LEVEL9-SENTINEL".to_vec();
+        std::fs::write(&dll, &raw_bytes).unwrap();
+        std::fs::write(&gz, &pre_gz_sentinel).unwrap();
+
+        // 1. Accept-Encoding: gzip -> serves pre-compressed .dll.gz bytes verbatim (0 ms CPU).
+        let mut h_gz = HeaderMap::new();
+        h_gz.insert(header::ACCEPT_ENCODING, header::HeaderValue::from_static("gzip, deflate"));
+        let res = serve_dll_with_precompressed_gz(&h_gz, &dll, None, "missing");
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers().get(header::CONTENT_ENCODING).and_then(|v| v.to_str().ok()), Some("gzip"));
+        assert_eq!(res.headers().get(header::VARY).and_then(|v| v.to_str().ok()), Some("Accept-Encoding"));
+        assert_eq!(
+            res.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            Some("application/octet-stream")
+        );
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(body.as_ref(), pre_gz_sentinel.as_slice());
+
+        // 2. Without Accept-Encoding: gzip -> serves raw .dll bytes with no Content-Encoding.
+        let h_plain = HeaderMap::new();
+        let res_plain = serve_dll_with_precompressed_gz(&h_plain, &dll, Some("attachment; filename=\"d3d11.dll\""), "missing");
+        assert_eq!(res_plain.status(), StatusCode::OK);
+        assert!(res_plain.headers().get(header::CONTENT_ENCODING).is_none());
+        assert_eq!(res_plain.headers().get(header::VARY).and_then(|v| v.to_str().ok()), Some("Accept-Encoding"));
+        assert_eq!(
+            res_plain.headers().get(header::CONTENT_DISPOSITION).and_then(|v| v.to_str().ok()),
+            Some("attachment; filename=\"d3d11.dll\"")
+        );
+        let body_plain = axum::body::to_bytes(res_plain.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(body_plain.as_ref(), raw_bytes.as_slice());
+
+        // 3. When .dll.gz is absent -> falls back to on-the-fly gzip cleanly.
+        std::fs::remove_file(&gz).unwrap();
+        let res_fb = serve_dll_with_precompressed_gz(&h_gz, &dll, None, "missing");
+        assert_eq!(res_fb.status(), StatusCode::OK);
+        assert_eq!(res_fb.headers().get(header::CONTENT_ENCODING).and_then(|v| v.to_str().ok()), Some("gzip"));
+        let body_fb = axum::body::to_bytes(res_fb.into_body(), usize::MAX).await.unwrap();
+        assert_ne!(body_fb.as_ref(), pre_gz_sentinel.as_slice());
+        assert!(body_fb.len() < raw_bytes.len());
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

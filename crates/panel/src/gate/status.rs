@@ -135,12 +135,14 @@ pub fn gate_status_json(c: &Config) -> Value {
     let rel_dir = c.releases_dir();
     let cur_rel = read_json_file(&rel_dir.join("current.json"));
     let prev_rel = read_json_file(&rel_dir.join("prev.json"));
+    let live_rel = super::release::load_live_release(&rel_dir);
 
     json!({
         "passes": passes,
         "blocked": blocked,
         "live_changes": read_live_changes(&gdir, 100),
         "alerts": map_alerts,
+        "live_release": live_rel,
         "web_release": {
             "current": cur_rel,
             "previous": prev_rel,
