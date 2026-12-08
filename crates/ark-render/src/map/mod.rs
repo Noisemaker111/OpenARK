@@ -4,6 +4,7 @@
 pub mod atlas;
 pub mod coords;
 pub mod protocol;
+pub mod regions;
 pub mod settings;
 pub mod tiles;
 pub mod ui;

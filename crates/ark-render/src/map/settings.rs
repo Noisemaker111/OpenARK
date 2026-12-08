@@ -67,6 +67,8 @@ pub struct LayerFilter {
     pub obelisks: bool,
     pub caves: bool,
     pub spawns: bool,
+    pub show_regions: bool,
+    pub show_grid: bool,
 }
 
 impl LayerFilter {
@@ -83,6 +85,8 @@ impl LayerFilter {
             obelisks: true,
             caves: false,
             spawns: false,
+            show_regions: false,
+            show_grid: false,
         }
     }
 
@@ -99,10 +103,12 @@ impl LayerFilter {
             obelisks: true,
             caves: true,
             spawns: true,
+            show_regions: true,
+            show_grid: true,
         }
     }
 
-    pub fn layer_names() -> [&'static str; 10] {
+    pub fn layer_names() -> [&'static str; 12] {
         [
             "Players",
             "Tribe",
@@ -114,6 +120,8 @@ impl LayerFilter {
             "Obelisks",
             "Caves",
             "Spawns",
+            "Regions",
+            "Grid",
         ]
     }
 
@@ -129,6 +137,8 @@ impl LayerFilter {
             7 => self.obelisks,
             8 => self.caves,
             9 => self.spawns,
+            10 => self.show_regions,
+            11 => self.show_grid,
             _ => false,
         }
     }
@@ -145,6 +155,8 @@ impl LayerFilter {
             7 => self.obelisks = !self.obelisks,
             8 => self.caves = !self.caves,
             9 => self.spawns = !self.spawns,
+            10 => self.show_regions = !self.show_regions,
+            11 => self.show_grid = !self.show_grid,
             _ => {}
         }
     }
@@ -202,7 +214,7 @@ impl Default for MinimapSettings {
             x_frac: 1.0,
             y_frac: 0.0,
             heading_up: false,
-            imagery: MapImageryMode::Stylized,
+            imagery: MapImageryMode::Terrain,
             margin_px: 14.0,
         }
     }
@@ -292,7 +304,7 @@ impl Default for FullMapSettings {
             screen_fraction: 0.68,
             opacity: 0.84,
             open_interactive: true,
-            imagery: MapImageryMode::Stylized,
+            imagery: MapImageryMode::Terrain,
             zoom_in_vk: VK_OEM_6,     // ']'
             zoom_out_vk: VK_OEM_4,    // '['
             alt_zoom_in_vk: VK_OEM_PLUS,  // '='
@@ -538,7 +550,7 @@ impl MapSettings {
         }
         if let Some(v) = find_bool(raw, "minimap_heading_up") { s.minimap.heading_up = v; }
         if let Some(v) = find_str(raw, "minimap_imagery") {
-            s.minimap.imagery = if v == "terrain" { MapImageryMode::Terrain } else { MapImageryMode::Stylized };
+            s.minimap.imagery = if v == "stylized" { MapImageryMode::Stylized } else { MapImageryMode::Terrain };
         }
         if let Some(v) = find_f32(raw, "minimap_margin_px") { s.minimap.margin_px = v.clamp(4.0, 80.0); }
 
@@ -547,7 +559,7 @@ impl MapSettings {
         if let Some(v) = find_f32(raw, "fullmap_opacity") { s.fullmap.opacity = v.clamp(0.25, 1.0); }
         if let Some(v) = find_bool(raw, "fullmap_open_interactive") { s.fullmap.open_interactive = v; }
         if let Some(v) = find_str(raw, "fullmap_imagery") {
-            s.fullmap.imagery = if v == "terrain" { MapImageryMode::Terrain } else { MapImageryMode::Stylized };
+            s.fullmap.imagery = if v == "stylized" { MapImageryMode::Stylized } else { MapImageryMode::Terrain };
         }
         if let Some(v) = find_i32(raw, "fullmap_zoom_in_vk") { s.fullmap.zoom_in_vk = v; }
         if let Some(v) = find_i32(raw, "fullmap_zoom_out_vk") { s.fullmap.zoom_out_vk = v; }
@@ -731,8 +743,19 @@ impl MapSettings {
 
 fn layer_to_json(l: &LayerFilter) -> String {
     format!(
-        "{{\"players\":{},\"tribe\":{},\"tames\":{},\"beds\":{},\"pings\":{},\"waypoints\":{},\"drawings\":{},\"obelisks\":{},\"caves\":{},\"spawns\":{}}}",
-        l.players, l.tribe, l.tames, l.beds, l.pings, l.waypoints, l.drawings, l.obelisks, l.caves, l.spawns
+        "{{\"players\":{},\"tribe\":{},\"tames\":{},\"beds\":{},\"pings\":{},\"waypoints\":{},\"drawings\":{},\"obelisks\":{},\"caves\":{},\"spawns\":{},\"show_regions\":{},\"show_grid\":{}}}",
+        l.players,
+        l.tribe,
+        l.tames,
+        l.beds,
+        l.pings,
+        l.waypoints,
+        l.drawings,
+        l.obelisks,
+        l.caves,
+        l.spawns,
+        l.show_regions,
+        l.show_grid,
     )
 }
 
@@ -747,6 +770,12 @@ fn layer_from_json(obj: &str, mut d: LayerFilter) -> LayerFilter {
     if let Some(v) = find_bool(obj, "obelisks") { d.obelisks = v; }
     if let Some(v) = find_bool(obj, "caves") { d.caves = v; }
     if let Some(v) = find_bool(obj, "spawns") { d.spawns = v; }
+    if let Some(v) = find_bool(obj, "show_regions").or_else(|| find_bool(obj, "regions")) {
+        d.show_regions = v;
+    }
+    if let Some(v) = find_bool(obj, "show_grid").or_else(|| find_bool(obj, "grid")) {
+        d.show_grid = v;
+    }
     d
 }
 
@@ -912,16 +941,20 @@ mod tests {
         s.minimap.size_px = 230.0;
         s.minimap.shape = MinimapShape::Circle;
         s.minimap.heading_up = true;
-        s.minimap.imagery = MapImageryMode::Terrain;
+        s.minimap.imagery = MapImageryMode::Stylized;
         s.fullmap.opacity = 0.72;
         s.fullmap.open_interactive = false;
         s.widgets.use_fahrenheit = true;
         // Independent minimap vs full-map filters!
         s.minimap_layers.caves = false;
         s.minimap_layers.tames = false;
+        s.minimap_layers.show_regions = true;
+        s.minimap_layers.show_grid = true;
         s.fullmap_layers.caves = true;
         s.fullmap_layers.tames = true;
         s.fullmap_layers.spawns = true;
+        s.fullmap_layers.show_regions = false;
+        s.fullmap_layers.show_grid = false;
         s.minimap_layers.spawns = false;
 
         let dir = std::env::temp_dir().join(format!("ark-map-settings-test-{}", std::process::id()));
@@ -931,6 +964,8 @@ mod tests {
         assert_eq!(loaded, s);
         assert!(!loaded.minimap_layers.caves && loaded.fullmap_layers.caves);
         assert!(!loaded.minimap_layers.spawns && loaded.fullmap_layers.spawns);
+        assert!(loaded.minimap_layers.show_regions && !loaded.fullmap_layers.show_regions);
+        assert!(loaded.minimap_layers.show_grid && !loaded.fullmap_layers.show_grid);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -939,7 +974,19 @@ mod tests {
         let mm = LayerFilter::default_minimap();
         let fm = LayerFilter::default_fullmap();
         assert!(mm.pings && mm.waypoints && mm.tribe && !mm.caves && !mm.tames && !mm.spawns);
+        assert!(!mm.show_regions && !mm.show_grid);
         assert!(fm.pings && fm.waypoints && fm.tribe && fm.caves && fm.tames && fm.spawns && fm.beds);
+        assert!(fm.show_regions && fm.show_grid);
+
+        let def = MapSettings::default();
+        assert_eq!(def.fullmap.imagery, MapImageryMode::Terrain);
+        assert_eq!(def.minimap.imagery, MapImageryMode::Terrain);
+
+        let mut toggled = LayerFilter::default_fullmap();
+        assert!(toggled.get(10) && toggled.get(11));
+        toggled.toggle(10);
+        toggled.toggle(11);
+        assert!(!toggled.show_regions && !toggled.show_grid);
     }
 
     #[test]

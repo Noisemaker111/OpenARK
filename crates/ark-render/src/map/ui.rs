@@ -24,6 +24,7 @@ use crate::map::protocol::{
     encode_draw_del_cmd, encode_waypoint_cmd, encode_waypoint_del_cmd, should_display_shared,
     simplify_stroke,
 };
+use crate::map::regions;
 use crate::map::settings::{
     self, LayerFilter, MINIMAP_MAX_SIZE, MINIMAP_MIN_SIZE, MapImageryMode, MapSettings,
     MinimapAnchor, MinimapShape, clamp_minimap_pos_to_fracs, minimap_bounds_for_viewport,
@@ -1502,8 +1503,29 @@ impl MapUiState {
 
         let layers = cfg.minimap_layers;
 
+        if layers.show_grid && (forced_tex.is_some() || tile.is_some_and(|t| t.tex_res >= 0x10000)) {
+            draw_minimap_gps_grid(ctx, rect, snap, pu, pv, uv_half, cfg.minimap.heading_up, snap.player_yaw_deg, alpha);
+        }
+
         if layers.spawns || self.pin_spawns_to_minimap {
             self.draw_spawn_overlays_minimap(ctx, snap, atlas, rect, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up);
+        }
+
+        if layers.show_regions {
+            let placed = regions::layout_minimap_regions(
+                &snap.map_name,
+                snap.gps,
+                pu,
+                pv,
+                cfg.minimap.zoom,
+                cfg.minimap.heading_up,
+                snap.player_yaw_deg,
+                rect.cx,
+                rect.cy,
+                rect.half_size,
+                rect.circular,
+            );
+            regions::draw_region_labels(ctx, &placed);
         }
 
         if layers.drawings {
@@ -1879,14 +1901,33 @@ impl MapUiState {
             }
         }
 
-        draw_fullmap_gps_ticks(ctx, vp, snap);
+        let layers = cfg.fullmap_layers;
+
+        if layers.show_grid {
+            draw_fullmap_gps_ticks(ctx, vp, snap);
+        }
         // Subtle ARK `BaseBorderNormal` framing the official map canvas
         ctx.draw_nine_slice(map_x, map_y, map_w, map_h, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.72), tex_ref(ArkUiTex::BaseBorderNormal));
 
-        let layers = cfg.fullmap_layers;
-
         if layers.spawns {
             self.draw_spawn_overlays_fullmap(ctx, snap, atlas, vp);
+        }
+
+        // Dynamic toggleable Region & Landmark Labels (horizontal, crisp shadowed ARK typography,
+        // drawn beneath interactive beds/players/waypoints so clickable pins stay unobstructed)
+        if layers.show_regions {
+            let placed = regions::layout_fullmap_regions(
+                &snap.map_name,
+                snap.gps,
+                vp.x,
+                vp.y,
+                vp.w,
+                vp.h,
+                vp.center_u,
+                vp.center_v,
+                vp.zoom,
+            );
+            regions::draw_region_labels(ctx, &placed);
         }
 
         // Drawings
@@ -2061,7 +2102,19 @@ impl MapUiState {
         } else {
             "Click bed: wake up  |  Right-click player: actions  |  Right-click map: waypoint  |  WASD: walk"
         };
-        ctx.draw_text(map_x + 8.0, map_y + map_h - 17.0, hint, FontKind::Small, 0.70, palette::TEXT_MUTED);
+        regions::draw_outlined_label(
+            ctx,
+            map_x + map_w - 8.0,
+            map_y + 10.0,
+            hint,
+            TextStyle::HudShadowed,
+            FontKind::Small,
+            0.66,
+            Color::hex(0xD8F6FF, 0.80),
+            Color::hex(0x000000, 0.75),
+            TextAlign::Right,
+            true,
+        );
 
         // Optional bottom sub-bar (Draw controls or selected Waypoint editor with Map/World/Beam/Arrow toggles)
         if sub_bar_h > 0.0 {
@@ -2486,9 +2539,10 @@ impl MapUiState {
 }
 
 fn remap_tile_uv(u: f32, v: f32, uv_half: f32, meta: TileMeta) -> (f32, f32, f32, f32) {
+    let [tu, tv] = tiles::map_gps_uv_to_tile_uv(u, v, meta);
     let su = meta.uv_max[0] - meta.uv_min[0];
     let sv = meta.uv_max[1] - meta.uv_min[1];
-    (meta.uv_min[0] + u * su, meta.uv_min[1] + v * sv, uv_half * su, uv_half * sv)
+    (tu, tv, uv_half * su, uv_half * sv)
 }
 
 fn entity_visible(ent: &MapEntityPin, layers: LayerFilter) -> bool {
@@ -2572,26 +2626,165 @@ fn draw_minimap_vector_grid(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn draw_minimap_gps_grid(
+    ctx: &mut DrawList,
+    rect: MinimapRect,
+    snap: &WorldHudSnapshot,
+    pu: f32,
+    pv: f32,
+    uv_half: f32,
+    heading_up: bool,
+    yaw_deg: f32,
+    alpha: f32,
+) {
+    let grid_col = Color::hex(0xE0F7FF, (alpha * 0.22).clamp(0.08, 0.28));
+    let zoom = (0.5 / uv_half.max(1e-4)).max(1.0);
+    for g in (10..=90).step_by(10) {
+        let gf = g as f32;
+        let [gu, gv] = snap.gps.lat_lon_to_uv(gf, gf);
+        let mut pts_v = Vec::new();
+        for s in 0..=10 {
+            let vv = (pv - uv_half) + (2.0 * uv_half) * (s as f32 / 10.0);
+            if let Some(p) = project_to_minimap(gu, vv, pu, pv, zoom, heading_up, yaw_deg, rect) {
+                pts_v.push(p);
+            }
+        }
+        if pts_v.len() >= 2 {
+            ctx.draw_polyline(&pts_v, 1.0, grid_col);
+        }
+        let mut pts_h = Vec::new();
+        for s in 0..=10 {
+            let uu = (pu - uv_half) + (2.0 * uv_half) * (s as f32 / 10.0);
+            if let Some(p) = project_to_minimap(uu, gv, pu, pv, zoom, heading_up, yaw_deg, rect) {
+                pts_h.push(p);
+            }
+        }
+        if pts_h.len() >= 2 {
+            ctx.draw_polyline(&pts_h, 1.0, grid_col);
+        }
+    }
+}
+
 fn draw_fullmap_vector_grid(ctx: &mut DrawList, vp: FullMapViewport) {
     ctx.fill_rect(vp.x, vp.y, vp.w, vp.h, palette::MAP_FALLBACK_BG);
 }
 
 fn draw_fullmap_gps_ticks(ctx: &mut DrawList, vp: FullMapViewport, snap: &WorldHudSnapshot) {
-    let grid_col = palette::GRID_LINE;
-    for g in (10..=90).step_by(10) {
+    let major_line = Color::hex(0xE0F7FF, 0.24);
+    let center_line = Color::hex(0xE0F7FF, 0.36);
+    let major_tick = Color::hex(0xD8F6FF, 0.85);
+    let minor_tick = Color::hex(0xB8F2FF, 0.45);
+    let label_fg = Color::hex(0xD8F6FF, 0.94);
+    let label_out = Color::hex(0x000000, 0.82);
+
+    // Subtle 5-degree intermediate edge ticks along left & bottom axes
+    for g in (15..=85).step_by(10) {
         let gf = g as f32;
-        let (wx, wy) = snap.gps.lat_lon_to_world(gf, gf);
-        let [u, v] = snap.gps.world_to_uv(wx, wy);
+        let [u, v] = snap.gps.lat_lon_to_uv(gf, gf);
         let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
-        if sx > vp.x + 12.0 && sx < vp.x + vp.w - 12.0 {
-            ctx.draw_line(sx, vp.y, sx, vp.y + vp.h, 1.0, grid_col);
-            ctx.draw_text(sx + 2.0, vp.y + 3.0, &format!("{g}"), FontKind::Small, 0.68, palette::TEXT_MUTED);
+        if sx > vp.x + 28.0 && sx < vp.x + vp.w - 8.0 {
+            ctx.draw_line(sx, vp.y + vp.h - 3.5, sx, vp.y + vp.h, 1.0, minor_tick);
         }
-        if sy > vp.y + 12.0 && sy < vp.y + vp.h - 12.0 {
-            ctx.draw_line(vp.x, sy, vp.x + vp.w, sy, 1.0, grid_col);
-            ctx.draw_text(vp.x + 3.0, sy + 2.0, &format!("{g}"), FontKind::Small, 0.68, palette::TEXT_MUTED);
+        if sy > vp.y + 18.0 && sy < vp.y + vp.h - 20.0 {
+            ctx.draw_line(vp.x, sy, vp.x + 3.5, sy, 1.0, minor_tick);
         }
     }
+
+    // Crisp 10..90 grid lines + left Lat & bottom Lon axis numerals
+    for g in (10..=90).step_by(10) {
+        let gf = g as f32;
+        let [u, v] = snap.gps.lat_lon_to_uv(gf, gf);
+        let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
+        let is_center = g == 50;
+        let col = if is_center { center_line } else { major_line };
+        let thick = if is_center { 1.2 } else { 1.0 };
+
+        if sx > vp.x + 1.0 && sx < vp.x + vp.w - 1.0 {
+            ctx.draw_line(sx, vp.y, sx, vp.y + vp.h, thick, col);
+            ctx.draw_line(sx, vp.y + vp.h - 6.0, sx, vp.y + vp.h, 1.2, major_tick);
+            if sx > vp.x + 42.0 && sx < vp.x + vp.w - 14.0 {
+                regions::draw_outlined_label(
+                    ctx,
+                    sx,
+                    vp.y + vp.h - 12.0,
+                    &format!("{g}"),
+                    TextStyle::StatValue,
+                    FontKind::Small,
+                    0.70,
+                    label_fg,
+                    label_out,
+                    TextAlign::Center,
+                    true,
+                );
+            }
+        }
+        if sy > vp.y + 1.0 && sy < vp.y + vp.h - 1.0 {
+            ctx.draw_line(vp.x, sy, vp.x + vp.w, sy, thick, col);
+            ctx.draw_line(vp.x, sy, vp.x + 6.0, sy, 1.2, major_tick);
+            if sy > vp.y + 24.0 && sy < vp.y + vp.h - 24.0 {
+                regions::draw_outlined_label(
+                    ctx,
+                    vp.x + 9.0,
+                    sy,
+                    &format!("{g}"),
+                    TextStyle::StatValue,
+                    FontKind::Small,
+                    0.70,
+                    label_fg,
+                    label_out,
+                    TextAlign::Left,
+                    true,
+                );
+            }
+        }
+    }
+
+    // Corner `Lat` (top-left with cyan down-triangle) and `Lon` (bottom-left with cyan right-triangle)
+    let tri_col = Color::hex(0x52E8FF, 0.95);
+    let corner_tris = vec![
+        // Downward Lat triangle at top-left
+        solid_tri(
+            [vp.x + 7.0, vp.y + 7.0],
+            [vp.x + 15.0, vp.y + 7.0],
+            [vp.x + 11.0, vp.y + 14.0],
+            tri_col,
+        ),
+        // Rightward Lon triangle at bottom-left
+        solid_tri(
+            [vp.x + 31.0, vp.y + vp.h - 16.0],
+            [vp.x + 31.0, vp.y + vp.h - 8.0],
+            [vp.x + 38.0, vp.y + vp.h - 12.0],
+            tri_col,
+        ),
+    ];
+    ctx.draw_fcanvas_tris(corner_tris, TextureRef::White, BlendMode::Translucent);
+    regions::draw_outlined_label(
+        ctx,
+        vp.x + 18.0,
+        vp.y + 10.5,
+        "Lat",
+        TextStyle::UiSemiBold,
+        FontKind::Small,
+        0.68,
+        Color::hex(0xE8FAFF, 0.95),
+        label_out,
+        TextAlign::Left,
+        true,
+    );
+    regions::draw_outlined_label(
+        ctx,
+        vp.x + 7.0,
+        vp.y + vp.h - 12.0,
+        "Lon",
+        TextStyle::UiSemiBold,
+        FontKind::Small,
+        0.68,
+        Color::hex(0xE8FAFF, 0.95),
+        label_out,
+        TextAlign::Left,
+        true,
+    );
 }
 
 fn draw_custom_cursor(ctx: &mut DrawList, x: f32, y: f32) {
@@ -3043,5 +3236,54 @@ mod tests {
         assert!((cfg.minimap.size_px - 210.0).abs() < 1e-3);
         assert!((cfg.minimap.x_frac - 1.0).abs() < 1e-5 && (cfg.minimap.y_frac - 0.0).abs() < 1e-5);
         assert!(reset_acts.contains(&UiAction::SaveMinimapSettings));
+    }
+
+    #[test]
+    fn fullmap_and_minimap_toggle_region_labels_and_gps_grid_cleanly() {
+        use crate::hud::draw_cmd::DrawCmd;
+
+        let mut ui = MapUiState::default();
+        ui.full_open = true;
+        let mut cfg = MapSettings::default();
+        let snap = WorldHudSnapshot {
+            map_name: "TheIsland".into(),
+            lat: 63.0,
+            lon: 40.5,
+            ..Default::default()
+        };
+        let atlas = builtin_fallback_atlas("TheIsland");
+        let extras = MapDrawExtras::default();
+
+        // Default full map: show_regions = true, show_grid = true -> emits Island regions + Lat/Lon + 10..90 ticks
+        let mut list_on = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list_on, &snap, &cfg, &atlas, &[], &[], &[], &[], &extras, &|_| false);
+        assert!(list_on.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Whitesky Peak")));
+        assert!(list_on.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Redwood Forests")));
+        assert!(list_on.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Lat")));
+        assert!(list_on.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Lon")));
+        assert!(list_on.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "50")));
+
+        // Toggle both layers OFF on full map -> neither regions nor Lat/Lon grid ticks appear
+        cfg.fullmap_layers.show_regions = false;
+        cfg.fullmap_layers.show_grid = false;
+        let mut list_off = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list_off, &snap, &cfg, &atlas, &[], &[], &[], &[], &extras, &|_| false);
+        assert!(!list_off.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Whitesky Peak")));
+        assert!(!list_off.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Lat")));
+        assert!(!list_off.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Lon")));
+
+        // Minimap defaults show_regions = false; toggling ON displays local region around player
+        ui.full_open = false;
+        let mut mm_snap = snap.clone();
+        let (rx, ry) = mm_snap.gps.lat_lon_to_world(63.0, 40.5);
+        mm_snap.player_pos = [rx, ry, 100.0];
+        let mut mm_off = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut mm_off, &mm_snap, &cfg, &atlas, &[], &[], &[], &[], &extras, &|_| false);
+        assert!(!mm_off.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Redwood Forests")));
+
+        cfg.minimap_layers.show_regions = true;
+        let mut mm_on = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut mm_on, &mm_snap, &cfg, &atlas, &[], &[], &[], &[], &extras, &|_| false);
+        assert!(mm_on.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Redwood Forests")));
     }
 }
