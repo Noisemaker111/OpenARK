@@ -317,6 +317,7 @@ pub unsafe extern "C" fn ark_payload_self_check_v1(_host: *const LoaderHostV1) -
 pub unsafe extern "C" fn ark_payload_deactivate_v1() {
     let _ = std::panic::catch_unwind(|| {
         host::mark_deactivated();
+        diag::on_deactivate();
         bench::on_deactivate();
         log(&format!("payload: v{} deactivated for hot-swap", host::payload_version()));
     });

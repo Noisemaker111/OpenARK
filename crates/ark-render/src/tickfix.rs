@@ -1224,8 +1224,8 @@ pub fn install() {
         ("RemovePrerequisite", rem_pr, PROLOGUE_REMOVE_PREREQ, remove_prerequisite as *const () as usize, &REMOVE_PREREQ_ORIG),
     ];
     for (name, addr, want, hook, slot) in detours {
-        match unsafe { install_detour(addr, want, hook) } {
-            Ok(tramp) => slot.store(tramp, Ordering::Release),
+        match unsafe { install_detour(addr, want, hook, slot) } {
+            Ok(_) => {}
             Err(e) => {
                 crate::log(&format!("tickfix: {name} detour failed ({e}); aborting vtable hook"));
                 return;
