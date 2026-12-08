@@ -4,7 +4,7 @@
 //! - Idle-10Hz `AShooterGameSession::Tick` (0xec4960) with instant 120 Hz wakeup on failed auth / session broadcast
 //! - 15 Hz `UWorld::ProcessLevelStreamingVolumes` (0x26fd530) for normal per-tick calls
 use crate::gt_cell::GtConstCell;
-use crate::{BIT_WORLD_TICK_OPT, active_gt_fast};
+use crate::{BIT_WAVE18_OPT, BIT_WORLD_TICK_OPT, active_gt_fast};
 use ark_server_abi::offsets::{
     FAILED_AUTH_CONNECTIONS_NUM, FAILED_AUTH_IDS_NUM, GAME_STATE_SERVER_FRAMERATE, SESSION_PENDING_BROADCAST,
 };
@@ -15,6 +15,7 @@ pub(crate) static WORLD_SETTINGS_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 pub(crate) static GAME_STATE_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 pub(crate) static GAME_SESSION_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 pub(crate) static STREAMING_VOLUMES_ORIG: AtomicUsize = AtomicUsize::new(0);
+pub(crate) static DAY_CYCLE_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 
 /// Stock-30Hz cadence for `AWorldSettings::Tick` (4x fewer stasis-timeout sweeps at 120 Hz, exact dt).
 pub const WORLD_SETTINGS_STRIDE: u16 = 4;
@@ -69,6 +70,7 @@ impl WorldSettingsAccum {
 
 static WS_ACCUM: GtConstCell<WorldSettingsAccum> = GtConstCell::new(WorldSettingsAccum::new());
 static GS_ACCUM: GtConstCell<WorldSettingsAccum> = GtConstCell::new(WorldSettingsAccum::new());
+static DC_ACCUM: GtConstCell<WorldSettingsAccum> = GtConstCell::new(WorldSettingsAccum::new());
 
 /// Hook for `AWorldSettings::Tick(float DeltaSeconds)` (0x299f020).
 pub(crate) extern "C" fn fast_world_settings_tick(ws: usize, delta: f32) {
@@ -139,6 +141,22 @@ pub(crate) extern "C" fn fast_process_streaming_volumes(world: usize, override_v
         return;
     }
     original(world, override_view_loc);
+}
+
+/// Hook for `ADayCycleManager::Tick(float DeltaSeconds)` (0x8aca40): stock-30Hz exact-time
+/// integration conserving 100% of `DeltaSeconds` while cutting `UVictoryCore::FormatAsTime` 4x.
+pub(crate) extern "C" fn fast_day_cycle_tick(dc: usize, delta: f32) {
+    let original: extern "C" fn(usize, f32) =
+        unsafe { std::mem::transmute(DAY_CYCLE_TICK_ORIG.load(Ordering::Relaxed)) };
+    if dc < 0x10000 {
+        original(dc, delta);
+        return;
+    }
+    let enabled = active_gt_fast(BIT_WAVE18_OPT);
+    let eff = unsafe { DC_ACCUM.get_mut().step(dc, delta, enabled) };
+    if let Some(dt) = eff {
+        original(dc, dt);
+    }
 }
 
 #[cfg(test)]

@@ -1,11 +1,12 @@
 //! Observation-driven continuous adaptive tick engine (`BIT_ADAPTIVE_TICK`) preserving exact DeltaSeconds.
 use crate::{
-    BIT_ADAPTIVE_LEVEL_BP, BIT_ADAPTIVE_MATINEE, BIT_STATIONARY_DINO_ACTOR, BIT_STATIONARY_MOVE, active_gt_fast,
+    BIT_ADAPTIVE_LEVEL_BP, BIT_ADAPTIVE_MATINEE, BIT_STATIONARY_DINO_ACTOR, BIT_STATIONARY_MOVE, BIT_WAVE18_OPT,
+    active_gt_fast,
 };
 use ark_server_abi::hash::{FastPtrMap, fast_hash};
 use ark_server_abi::offsets::{
     ACTOR_NET_DIRTY_BYTE, ACTOR_TEAM, CHAR_MOVEMENT_COMP, COMBAT_RADIUS_CM, COMP_CACHED_OWNER,
-    COMP_HAS_CACHED_OWNER, MATINEE_ACTOR_MANAGER_PTR, MOVE_ACCEL, MOVE_MODE, MOVE_PENDING_FORCE,
+    COMP_HAS_CACHED_OWNER, CONTROLLER_PAWN, MATINEE_ACTOR_MANAGER_PTR, MOVE_ACCEL, MOVE_MODE, MOVE_PENDING_FORCE,
     MOVE_PENDING_IMPULSE, MOVE_PENDING_LAUNCH, MOVE_VELOCITY, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, STRUCT_SUPER,
     WILD_TEAM_MAX,
 };
@@ -26,13 +27,15 @@ pub const STATIONARY_ACTOR_NEAR_CM: f32 = 5_000.0;
 pub const MAX_ACCUM_DT: f32 = 0.20;
 pub const MAX_SINGLE_DT: f32 = 0.25;
 
-const CLASS_FULL_RATE: u8 = 1 << 0;
-const CLASS_MOVE_COMP: u8 = 1 << 1;
-const CLASS_CHAR_MOVE: u8 = 1 << 2;
-const CLASS_ACTOR: u8 = 1 << 3;
-const CLASS_MATINEE: u8 = 1 << 4;
-const CLASS_LEVEL_BP: u8 = 1 << 5;
-const CLASS_CHARACTER: u8 = 1 << 6;
+const CLASS_FULL_RATE: u16 = 1 << 0;
+const CLASS_MOVE_COMP: u16 = 1 << 1;
+const CLASS_CHAR_MOVE: u16 = 1 << 2;
+const CLASS_ACTOR: u16 = 1 << 3;
+const CLASS_MATINEE: u16 = 1 << 4;
+const CLASS_LEVEL_BP: u16 = 1 << 5;
+const CLASS_CHARACTER: u16 = 1 << 6;
+const CLASS_BUFF: u16 = 1 << 7;
+const CLASS_AI_CTRL: u16 = 1 << 8;
 
 /// Stride for empty/distant sublevel `LevelScriptActor` Blueprints (120 Hz -> 15 Hz with exact dt).
 pub const LEVEL_BP_STRIDE: u16 = 8;
@@ -107,6 +110,67 @@ pub fn compute_stationary_actor_stride(dist_cm: f32, is_player_team: bool) -> u1
         return 16;
     }
     24
+}
+
+/// Wave 18: ambient unmanaged `MatineeActor` stride (15 Hz near, 5 Hz far; exact accumulated dt).
+#[inline]
+pub fn compute_unmanaged_matinee_stride(dist_cm: f32) -> u16 {
+    if dist_cm < FULL_RATE_DIST_CM { 8 } else { 24 }
+}
+
+/// Wave 18: wild dino `AAIController` / `UBehaviorTreeComponent` stride. Stock ARK runs all AI at
+/// 30 Hz; we run <30 m at 60 Hz (2x stock), 30-150 m at stock 30 Hz, 150-200 m at 10 Hz, >200 m at 5 Hz.
+#[inline]
+pub fn compute_wild_ai_stride(dist_cm: f32) -> u16 {
+    if dist_cm < 3_000.0 {
+        2
+    } else if dist_cm < FULL_RATE_DIST_CM {
+        4
+    } else if dist_cm < MID_DIST_CM {
+        12
+    } else {
+        24
+    }
+}
+
+/// Wave 18: wild dino `Actor::Tick` (hunger/torpor/status timers, not movement) stride.
+/// <30 m: 120 Hz, 30-60 m: 60 Hz (2x stock), 60-150 m: stock 30 Hz, 150-200 m: 10 Hz, >200 m: 5 Hz.
+#[inline]
+pub fn compute_wild_actor_stride(dist_cm: f32) -> u16 {
+    if dist_cm < 3_000.0 {
+        1
+    } else if dist_cm < 6_000.0 {
+        2
+    } else if dist_cm < FULL_RATE_DIST_CM {
+        4
+    } else if dist_cm < MID_DIST_CM {
+        12
+    } else {
+        24
+    }
+}
+
+/// Wave 18: wild dino `ShooterCharacterMovement` stride.
+/// <50 m: full 120 Hz; 50-150 m: 60 Hz (2x stock, halves PhysX sweeps); 150-200 m: 20 Hz (exact
+/// 0.05s `MaxSimulationTimeStep` -> zero wasted substeps); >=200 m: 10 Hz moving / 5 Hz idle.
+/// Distant buried/stationary dinos (`buried_idle_far`: >=150 m, vel~0, accel~0 even if `MOVE_Falling`)
+/// step at 5 Hz (fixes buried Purlovia 60 Hz falling-sweep burn).
+#[inline]
+pub fn compute_wild_move_stride(dist_cm: f32, active_motion: bool, buried_idle_far: bool) -> u16 {
+    if buried_idle_far && dist_cm >= FULL_RATE_DIST_CM {
+        return 24;
+    }
+    if dist_cm < 5_000.0 {
+        1
+    } else if dist_cm < FULL_RATE_DIST_CM {
+        2
+    } else if dist_cm < MID_DIST_CM {
+        if active_motion { 6 } else { 12 }
+    } else if active_motion {
+        12
+    } else {
+        24
+    }
 }
 
 #[inline]
@@ -386,7 +450,7 @@ impl AccumTable {
 pub struct AdaptiveState {
     cached_frame: u64,
     viewers: Vec<FVector>,
-    class_flags: FastPtrMap<u8>,
+    class_flags: FastPtrMap<u16>,
     /// Maps `ACharacter*` -> its `UCharacterMovementComponent*` (observed in `eval_comp_tick`)
     /// so `eval_actor_tick` can verify live stationary state in O(1) with zero extra offsets.
     actor_char_move: FastPtrMap<usize>,
@@ -452,7 +516,7 @@ impl AdaptiveState {
     }
 
     #[inline]
-    fn get_class_flags(&mut self, obj: usize) -> u8 {
+    fn get_class_flags(&mut self, obj: usize) -> u16 {
         if obj < 0x10000 {
             return CLASS_FULL_RATE;
         }
@@ -467,9 +531,9 @@ impl AdaptiveState {
     }
 
     #[cold]
-    fn compute_class_flags(&mut self, cls: usize) -> u8 {
+    fn compute_class_flags(&mut self, cls: usize) -> u16 {
         let mut cur = cls;
-        let mut flags = 0u8;
+        let mut flags = 0u16;
         for _ in 0..32 {
             if cur < 0x10000 {
                 break;
@@ -485,11 +549,16 @@ impl AdaptiveState {
                 || fname_eq_ascii(name_idx, b"GameSession")
                 || fname_eq_ascii(name_idx, b"ShooterProjectile")
                 || fname_eq_ascii(name_idx, b"PrimalProjectile")
-                || fname_eq_ascii(name_idx, b"PrimalBuff")
                 // MatineeActorManager is handled by exact-time `cpu_matinee::matinee_manager_tick`.
                 || fname_eq_ascii(name_idx, b"MatineeActorManager")
             {
                 flags |= CLASS_FULL_RATE;
+            }
+            if fname_eq_ascii(name_idx, b"PrimalBuff") {
+                flags |= CLASS_BUFF;
+            }
+            if fname_eq_ascii(name_idx, b"AIController") {
+                flags |= CLASS_AI_CTRL;
             }
             if fname_eq_ascii(name_idx, b"LevelScriptActor") {
                 flags |= CLASS_LEVEL_BP;
@@ -513,6 +582,16 @@ impl AdaptiveState {
         }
         self.class_flags.insert(cls, flags);
         flags
+    }
+
+    /// Resolves `(location, is_player_team)` for an `AAIController` via its possessed `Pawn` (+0x490).
+    #[inline]
+    unsafe fn ai_ctrl_loc_and_team(&self, ai_ctrl: usize) -> Option<(FVector, bool)> {
+        let pawn = unsafe { *((ai_ctrl + CONTROLLER_PAWN) as *const usize) };
+        let target = if is_canonical_ptr(pawn) { pawn } else { ai_ctrl };
+        let at = actor_root_location(target)?;
+        let team = unsafe { *((target + ACTOR_TEAM) as *const i32) };
+        Some((at, team >= WILD_TEAM_MAX))
     }
 
     #[inline]
@@ -553,16 +632,45 @@ impl AdaptiveState {
         if (aflags & CLASS_FULL_RATE) != 0 {
             return TickAction::Run(delta);
         }
+        let wave18 = active_gt_fast(BIT_WAVE18_OPT);
+        if (aflags & CLASS_BUFF) != 0 && !wave18 {
+            return TickAction::Run(delta);
+        }
         if (aflags & CLASS_LEVEL_BP) != 0 {
             let stride = if active_gt_fast(BIT_ADAPTIVE_LEVEL_BP) { LEVEL_BP_STRIDE } else { 1 };
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
+        }
+        if (aflags & CLASS_AI_CTRL) != 0 && wave18 {
+            let Some((at, is_player_team)) = (unsafe { self.ai_ctrl_loc_and_team(actor) }) else {
+                return self.accum.step_with_hint(tf, delta, 4, frame, false, hint);
+            };
+            self.refresh_viewers(frame);
+            let dist_cm = self.nearest_viewer_xy_cm(at);
+            let stride = if !is_player_team {
+                compute_wild_ai_stride(dist_cm)
+            } else if dist_cm < FULL_RATE_DIST_CM {
+                1
+            } else {
+                compute_wild_ai_stride(dist_cm)
+            };
             return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
         }
         if (aflags & CLASS_MATINEE) != 0 {
             // Managed Matinees (`MatineeActorManager != null`) only push themselves onto the
             // manager's tick list (5 ns); `cpu_matinee` accumulates & steps the manager cleanly.
-            // Unmanaged Matinees (e.g. 25 distant `MatineeActor1_Blueprint_C`s) take `delta` directly.
+            // Unmanaged Matinees (e.g. distant `MatineeActor1_Blueprint_C`s) take `delta` directly.
             if !active_gt_fast(BIT_ADAPTIVE_MATINEE) || unsafe { *((actor + MATINEE_ACTOR_MANAGER_PTR) as *const usize) } != 0 {
                 return self.accum.step_with_hint(tf, delta, 1, frame, false, hint);
+            }
+            if wave18 {
+                let dist_cm = if let Some(at) = actor_root_location(actor) {
+                    self.refresh_viewers(frame);
+                    self.nearest_viewer_xy_cm(at)
+                } else {
+                    f32::INFINITY
+                };
+                let stride = compute_unmanaged_matinee_stride(dist_cm);
+                return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
             }
         }
         let Some(at) = actor_root_location(actor) else {
@@ -573,6 +681,13 @@ impl AdaptiveState {
         let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
         let team = unsafe { *((actor + ACTOR_TEAM) as *const i32) };
         let is_player_team = team >= WILD_TEAM_MAX;
+        if (aflags & CLASS_BUFF) != 0 {
+            if dist_cm < FULL_RATE_DIST_CM || (is_player_team && dist_cm < MID_DIST_CM) {
+                return self.accum.step_with_hint(tf, delta, 1, frame, false, hint);
+            }
+            let stride = if dist_cm < MID_DIST_CM { 8 } else { 24 };
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
+        }
         if !is_player_team
             && !net_dirty
             && active_gt_fast(BIT_STATIONARY_DINO_ACTOR)
@@ -593,19 +708,27 @@ impl AdaptiveState {
                 && unsafe { self.char_move_is_stationary(mc, actor, net_dirty) }
             {
                 let stride = compute_stationary_actor_stride(dist_cm, is_player_team);
-                let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
+                let recheck_limit = if wave18 { STATIONARY_ACTOR_NEAR_CM } else { FULL_RATE_DIST_CM };
+                let recheck_live = dist_cm < recheck_limit && stride > 1;
                 return self.accum.step_with_hint(tf, delta, stride, frame, recheck_live, hint);
             }
+        }
+        if wave18 && !is_player_team && (aflags & CLASS_CHARACTER) != 0 {
+            let stride = compute_wild_actor_stride(dist_cm);
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
         }
         let obs = TickObs {
             dist_cm,
             speed_sq: 0.0,
             accel_sq: 0.0,
-            net_dirty,
+            net_dirty: if wave18 && !is_player_team && dist_cm >= FULL_RATE_DIST_CM { false } else { net_dirty },
             is_walking_or_idle: true,
             is_player_team,
         };
-        let stride = compute_stride(&obs);
+        let mut stride = compute_stride(&obs);
+        if wave18 && net_dirty && !is_player_team && dist_cm >= FULL_RATE_DIST_CM {
+            stride = stride.min(4);
+        }
         self.accum.step_with_hint(tf, delta, stride, frame, false, hint)
     }
 
@@ -623,8 +746,28 @@ impl AdaptiveState {
         let Some(actor) = component_owner(has_cached, cached, outer, outer_is_actor) else {
             return TickAction::Run(delta);
         };
-        if (self.get_class_flags(actor) & CLASS_FULL_RATE) != 0 {
+        let owner_flags = self.get_class_flags(actor);
+        if (owner_flags & CLASS_FULL_RATE) != 0 {
             return TickAction::Run(delta);
+        }
+        let wave18 = active_gt_fast(BIT_WAVE18_OPT);
+        if (owner_flags & CLASS_BUFF) != 0 && !wave18 {
+            return TickAction::Run(delta);
+        }
+        if (owner_flags & CLASS_AI_CTRL) != 0 && wave18 {
+            let Some((at, is_player_team)) = (unsafe { self.ai_ctrl_loc_and_team(actor) }) else {
+                return self.accum.step_with_hint(tf, delta, 4, frame, false, hint);
+            };
+            self.refresh_viewers(frame);
+            let dist_cm = self.nearest_viewer_xy_cm(at);
+            let stride = if !is_player_team {
+                compute_wild_ai_stride(dist_cm)
+            } else if dist_cm < FULL_RATE_DIST_CM {
+                1
+            } else {
+                compute_wild_ai_stride(dist_cm)
+            };
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
         }
         let Some(at) = actor_root_location(actor) else {
             return TickAction::Run(delta);
@@ -651,8 +794,19 @@ impl AdaptiveState {
                 && is_char_move_provably_stationary(vel, accel, force, impulse, launch, mode, net_dirty)
             {
                 let stride = compute_stationary_move_stride(dist_cm, is_player_team);
-                let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
+                let recheck_limit = if wave18 && !is_player_team { 5_000.0 } else { FULL_RATE_DIST_CM };
+                let recheck_live = dist_cm < recheck_limit && stride > 1;
                 return self.accum.step_with_hint(tf, delta, stride, frame, recheck_live, hint);
+            }
+            if wave18 && !is_player_team {
+                let buried_idle_far = sp2 < 25.0
+                    && ac2 < 0.25
+                    && vec3_sq(force) == 0.0
+                    && vec3_sq(impulse) == 0.0
+                    && vec3_sq(launch) == 0.0;
+                let active_motion = sp2 > 25.0 || ac2 > 1.0 || mode == 2;
+                let stride = compute_wild_move_stride(dist_cm, active_motion, buried_idle_far);
+                return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
             }
             let obs = TickObs {
                 dist_cm,
@@ -674,11 +828,14 @@ impl AdaptiveState {
             dist_cm,
             speed_sq,
             accel_sq: 0.0,
-            net_dirty,
+            net_dirty: if wave18 && !is_player_team && dist_cm >= FULL_RATE_DIST_CM { false } else { net_dirty },
             is_walking_or_idle: true,
             is_player_team,
         };
-        let stride = compute_stride(&obs);
+        let mut stride = compute_stride(&obs);
+        if wave18 && net_dirty && !is_player_team && dist_cm >= FULL_RATE_DIST_CM {
+            stride = stride.min(4);
+        }
         self.accum.step_with_hint(tf, delta, stride, frame, false, hint)
     }
 }
@@ -820,5 +977,33 @@ mod tests {
             integrated += d;
         }
         assert!((integrated - 601.0 * dt).abs() < 1e-3);
+    }
+
+    #[test]
+    fn wave18_wild_ai_actor_move_and_matinee_strides_preserve_combat_and_cut_distant_work() {
+        // Wild AI: <30 m -> 60 Hz (2x stock), 30-150 m -> stock 30 Hz, >200 m -> 5 Hz.
+        assert_eq!(compute_wild_ai_stride(2_999.0), 2);
+        assert_eq!(compute_wild_ai_stride(3_000.0), 4);
+        assert_eq!(compute_wild_ai_stride(14_999.0), 4);
+        assert_eq!(compute_wild_ai_stride(17_500.0), 12);
+        assert_eq!(compute_wild_ai_stride(25_000.0), 24);
+
+        // Wild Actor::Tick: <30 m -> 120 Hz, 30-60 m -> 60 Hz, 60-150 m -> stock 30 Hz.
+        assert_eq!(compute_wild_actor_stride(2_500.0), 1);
+        assert_eq!(compute_wild_actor_stride(4_500.0), 2);
+        assert_eq!(compute_wild_actor_stride(10_000.0), 4);
+        assert_eq!(compute_wild_actor_stride(25_000.0), 24);
+
+        // Wild CharacterMovement: <50 m full 120 Hz; 50-150 m 60 Hz; distant buried Purlovia 5 Hz!
+        assert_eq!(compute_wild_move_stride(4_999.0, true, false), 1);
+        assert_eq!(compute_wild_move_stride(5_000.0, true, false), 2);
+        assert_eq!(compute_wild_move_stride(16_000.0, true, false), 6);
+        assert_eq!(compute_wild_move_stride(16_000.0, true, true), 24);
+        assert_eq!(compute_wild_move_stride(25_000.0, true, false), 12);
+        assert_eq!(compute_wild_move_stride(25_000.0, false, false), 24);
+
+        // Ambient unmanaged MatineeActor: 15 Hz near, 5 Hz far.
+        assert_eq!(compute_unmanaged_matinee_stride(5_000.0), 8);
+        assert_eq!(compute_unmanaged_matinee_stride(16_000.0), 24);
     }
 }
