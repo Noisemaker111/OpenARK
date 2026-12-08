@@ -6,9 +6,15 @@ use ark_contracts::paths::{BACKGROUND_SAVE_JSON, resolve_state_dir};
 use ark_contracts::receipts::BackgroundSaveReceipt;
 use ark_server_abi::offsets::{EXIT_SAVE_PENDING, REQUESTING_EXIT};
 use ark_server_abi::ue::FString;
+use ark_server_abi::watch::DirWatch;
+use std::cell::RefCell;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+pub const HANDOVER_SAVE_REQ: &str = "handover-save.req";
+pub const HANDOVER_SAVE_DONE: &str = "handover-save.done";
 
 const SAVE_WORLD: usize = 0xe64830;
 const CHEAT_SAVE_WORLD: usize = 0xd91710;
@@ -61,10 +67,22 @@ struct Child {
     fork_ms: f64,
     game_mode: usize,
     file: String,
+    handover_req: Option<String>,
 }
 
 static CHILD: Mutex<Option<Child>> = Mutex::new(None);
 static REDO: AtomicUsize = AtomicUsize::new(0);
+static PENDING_HANDOVER_REQ: Mutex<Option<String>> = Mutex::new(None);
+
+struct HandoverSaveWatcher {
+    dir: PathBuf,
+    watch: DirWatch,
+    last_poll: Instant,
+}
+
+thread_local! {
+    static HANDOVER_SAVE_WATCH: RefCell<Option<HandoverSaveWatcher>> = const { RefCell::new(None) };
+}
 
 #[repr(C)]
 struct ByteArray {
@@ -190,7 +208,9 @@ extern "C" fn save_to_file(
     }
     let fork_ms = t0.elapsed().as_secs_f64() * 1e3;
     let name = unsafe { fstring_slash(file) };
-    *CHILD.lock().unwrap_or_else(|e| e.into_inner()) = Some(Child { pid, started: t0, fork_ms, game_mode, file: name });
+    let handover_req = PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()).take();
+    *CHILD.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(Child { pid, started: t0, fork_ms, game_mode, file: name, handover_req });
     unsafe { *ret = [0, 0] };
     ret
 }
@@ -344,10 +364,14 @@ unsafe fn write_save(info: &WriteFileTaskInfo, file: &str, temp: &str) -> Exit {
     Exit::Ok
 }
 
-pub fn tick(_gm: usize) {
+pub fn tick(gm: usize) {
+    if gm != 0 {
+        GAME_MODE.store(gm, Ordering::Relaxed);
+    }
     finish_child(false);
     let redo = REDO.swap(0, Ordering::Relaxed);
     if redo != 0 {
+        let t0 = Instant::now();
         SYNC.fetch_add(1, Ordering::Relaxed);
         unsafe {
             let vt = *(redo as *const usize);
@@ -355,7 +379,82 @@ pub fn tick(_gm: usize) {
             f(redo, 0);
         }
         SYNC.fetch_sub(1, Ordering::Relaxed);
+        if let Some(req_id) = PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let ms = t0.elapsed().as_secs_f64() * 1e3;
+            write_handover_save_done(&req_id, true, "sync_fallback", ms, ms, 0, "ok");
+        }
     }
+    poll_handover_save_req(gm);
+}
+
+fn poll_handover_save_req(gm: usize) {
+    if gm == 0 {
+        return;
+    }
+    let req_id = HANDOVER_SAVE_WATCH.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let now = Instant::now();
+        let w = match slot.as_mut() {
+            Some(w) => w,
+            None => {
+                let dir = resolve_state_dir()?;
+                let watch = DirWatch::new(&dir);
+                *slot = Some(HandoverSaveWatcher { dir, watch, last_poll: now });
+                slot.as_mut().unwrap()
+            }
+        };
+        if now.duration_since(w.last_poll) < Duration::from_millis(25) {
+            return None;
+        }
+        w.last_poll = now;
+        let ch = w.watch.drain();
+        if !ch.has(HANDOVER_SAVE_REQ) {
+            return None;
+        }
+        let req_path = w.dir.join(HANDOVER_SAVE_REQ);
+        let raw = std::fs::read_to_string(&req_path).ok()?;
+        let _ = std::fs::remove_file(&req_path);
+        let id = raw.trim().to_string();
+        (!id.is_empty()).then_some(id)
+    });
+    let Some(req_id) = req_id else { return };
+
+    finish_child(true);
+    *PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()) = Some(req_id);
+    let t0 = Instant::now();
+    unsafe {
+        let vt = *(gm as *const usize);
+        let f: extern "C" fn(usize, u8) = std::mem::transmute(*((vt + SAVE_WORLD_VSLOT) as *const usize));
+        f(gm, 0);
+    }
+    if let Some(remaining_id) = PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let ms = t0.elapsed().as_secs_f64() * 1e3;
+        write_handover_save_done(&remaining_id, true, "sync", ms, ms, 0, "ok");
+    }
+}
+
+pub(crate) fn format_handover_save_done(
+    id: &str,
+    ok: bool,
+    mode: &str,
+    fork_ms: f64,
+    total_ms: f64,
+    bytes: u64,
+    reason: &str,
+) -> String {
+    let clean = |s: &str| s.replace(['\r', '\n'], " ");
+    format!(
+        "id={}\nok={ok}\nmode={}\nfork_ms={fork_ms:.1}\ntotal_ms={total_ms:.1}\nbytes={bytes}\nreason={}\n",
+        clean(id),
+        clean(mode),
+        clean(reason),
+    )
+}
+
+fn write_handover_save_done(id: &str, ok: bool, mode: &str, fork_ms: f64, total_ms: f64, bytes: u64, reason: &str) {
+    let Some(dir) = resolve_state_dir() else { return };
+    let body = format_handover_save_done(id, ok, mode, fork_ms, total_ms, bytes, reason);
+    atomic_write_logged("arkfix", &dir.join(HANDOVER_SAVE_DONE), &body);
 }
 
 fn finish_child(block: bool) {
@@ -416,6 +515,15 @@ fn finish_child(block: bool) {
         }
     }
     write_receipt(&c, ok, &why, total_ms, bytes);
+    if let Some(req_id) = c.handover_req {
+        if ok {
+            write_handover_save_done(&req_id, true, "fork", c.fork_ms, total_ms, bytes, "ok");
+        } else if c.game_mode != 0 {
+            *PENDING_HANDOVER_REQ.lock().unwrap_or_else(|e| e.into_inner()) = Some(req_id);
+        } else {
+            write_handover_save_done(&req_id, false, "fork", c.fork_ms, total_ms, bytes, &why);
+        }
+    }
 }
 
 /// Pure parser for `/proc/<pid>/stat` and `/proc/<pid>/syscall`: a single-threaded forked
@@ -466,5 +574,17 @@ mod tests {
         assert_eq!(parse_ascii_fd(b"."), None);
         assert_eq!(parse_ascii_fd(b".."), None);
         assert_eq!(parse_ascii_fd(b""), None);
+    }
+
+    #[test]
+    fn formats_handover_save_done_receipt_cleanly() {
+        let s = format_handover_save_done("hs-100-99", true, "fork", 14.3, 1180.5, 34_500_000, "ok");
+        assert!(s.contains("id=hs-100-99\n"));
+        assert!(s.contains("ok=true\n"));
+        assert!(s.contains("mode=fork\n"));
+        assert!(s.contains("fork_ms=14.3\n"));
+        assert!(s.contains("total_ms=1180.5\n"));
+        assert!(s.contains("bytes=34500000\n"));
+        assert!(s.contains("reason=ok\n"));
     }
 }

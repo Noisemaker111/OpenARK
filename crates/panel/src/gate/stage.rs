@@ -1294,6 +1294,334 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// Finds a running resident staging testmap (preferring `stage-theisland`, then any target map's
+/// `stage-<map>`, then any running `stage-*` testmap initialized from a cluster save).
+fn find_running_staging_testmap(
+    c: &Config,
+    target_maps: &[String],
+) -> Result<(testmap::TestMapEntry, String), String> {
+    let mut candidates: Vec<&str> = Vec::new();
+    if target_maps.iter().any(|m| m == "TheIsland") {
+        candidates.push("TheIsland");
+    }
+    for m in target_maps {
+        if !candidates.contains(&m.as_str()) {
+            candidates.push(m.as_str());
+        }
+    }
+    if !candidates.contains(&"TheIsland") {
+        candidates.push("TheIsland");
+    }
+
+    for map in candidates {
+        let tm_name = resolve_stage_testmap_name(&c.ark_dir, map, None);
+        if let Some(tm) = testmap::find(&c.ark_dir, &tm_name)
+            && testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit))
+            && tm.source_save_map.as_deref() == Some(map)
+        {
+            return Ok((tm, map.to_string()));
+        }
+    }
+
+    let reg = testmap::load_registry(&c.ark_dir);
+    for tm in reg.maps.values() {
+        if tm.name.starts_with("stage-")
+            && testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit))
+            && let Some(src_map) = tm.source_save_map.clone()
+        {
+            return Ok((tm.clone(), src_map));
+        }
+    }
+
+    let hint_map = target_maps.first().map(String::as_str).unwrap_or("TheIsland");
+    Err(format!(
+        "no resident staging testmap (e.g. stage-theisland) is running. Start it with: ark staging up --map {hint_map}"
+    ))
+}
+
+/// Programmatic one-click mod staging used by the panel (`PUT /api/settings`):
+/// verifies an unpacked Workshop mod on the resident staging testmap (`stage-theisland` or any
+/// running `stage-*` copy) with a connected warm client or `arkswarm` UDP bots (~2-4 s),
+/// fails closed (and blocks known crashers) on any crash/fatal/handshake failure, and records
+/// valid `PassRecord`s for the staging map and every requested `target_maps`.
+pub fn stage_mod_live(
+    c: &Config,
+    mod_id: &str,
+    target_maps: &[String],
+    by: &str,
+) -> Result<PassRecord, String> {
+    if !config::valid_mod_id(mod_id) {
+        return Err(format!("invalid mod id '{mod_id}'"));
+    }
+    let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
+    let hash = hash_mod(&mods_dir, mod_id)?;
+    let gdir = c.gate_dir();
+    if let Some(blk) = check_blocked(&gdir, &hash) {
+        return Err(format!(
+            "REFUSED: mod {mod_id} ({}) is already BLOCKED (crashed {} after {}s: {}). Fix the mod before re-staging.",
+            short_hash(&hash),
+            blk.map,
+            blk.crash_uptime_s,
+            blk.reason
+        ));
+    }
+
+    let (tm, stage_map) = find_running_staging_testmap(c, target_maps)?;
+    let target = wait::target_from_testmap(c, &tm);
+    let resolved_client_dir = discover_warm_client_dir(&c.ark_dir, &tm.name);
+    let warm_players = check_warm_or_rcon_players(c, &tm, None).unwrap_or_default();
+    let swarm_bin = find_arkswarm_bin(&c.ark_dir);
+    let resolved_mode = if !warm_players.is_empty() {
+        ResolvedClientMode::Warm
+    } else if swarm_bin.is_some() {
+        ResolvedClientMode::Swarm
+    } else {
+        return Err(format!(
+            "auto-staging mod {mod_id} requires either a warm client connected to '{}' or arkswarm (/srv/ark/bin/arkswarm)",
+            tm.name
+        ));
+    };
+
+    let t_stage_start = Instant::now();
+    let log_offset = std::fs::metadata(&target.log_path).map(|m| m.len()).unwrap_or(0);
+    let pid_before = testmap_pid_sync(&tm.unit);
+    let supports_hotswap = target_supports_hotswap(&tm.state_dir, pid_before);
+    let what_desc = format!("auto-stage mod {mod_id}");
+
+    // Mount or reload the mod on the resident staging testmap.
+    let t_load0 = Instant::now();
+    let live_mods_path = tm.state_dir.join(LIVE_MODS_TXT);
+    let mut list: Vec<String> = std::fs::read_to_string(&live_mods_path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    let already_listed = list.iter().any(|x| x == mod_id);
+    if !already_listed {
+        list.push(mod_id.to_string());
+    }
+    atomic_write(&live_mods_path, &format!("{}\n", list.join("\n")))?;
+    let reload_id = if already_listed {
+        let rid = format!("r-{}-{}", std::process::id(), now_unix());
+        let _ = atomic_write(&tm.state_dir.join(LIVE_MOD_RELOAD_REQ), &format!("{rid}\n"));
+        Some(rid)
+    } else {
+        None
+    };
+
+    let watch_files = if reload_id.is_some() { [LIVE_MOD_RELOAD_RES] } else { [LIVE_MODS_JSON] };
+    let mount_res = wait_until_in_dir(&tm.state_dir, &watch_files, Duration::from_secs(60), || {
+        if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+            let why = read_tail_crash_reason(&target.log_path);
+            let _ = block_artifact(&gdir, "mod", &hash, &stage_map, &format!("crashed auto-staging mod {mod_id}: {why}"), 0);
+            return Some(Err(format!(
+                "STAGING CRASH: '{}' died mounting mod {mod_id} (hash {} BLOCKED): {why}",
+                tm.name,
+                short_hash(&hash)
+            )));
+        }
+        let delta = read_log_from(&target.log_path, log_offset);
+        let fatals = find_fatal_log_lines(&delta);
+        if !fatals.is_empty() {
+            let why = fatals.into_iter().take(3).collect::<Vec<_>>().join(" | ");
+            let _ = block_artifact(&gdir, "mod", &hash, &stage_map, &format!("fatal error auto-staging mod {mod_id}: {why}"), 0);
+            return Some(Err(format!(
+                "STAGING FAILED: fatal log error mounting mod {mod_id} (hash {} BLOCKED): {why}",
+                short_hash(&hash)
+            )));
+        }
+        if let Some(ref rid) = reload_id {
+            if let Some(rv) = read_json_file(&tm.state_dir.join(LIVE_MOD_RELOAD_RES))
+                && rv["id"].as_str() == Some(rid.as_str())
+            {
+                return if rv["ok"].as_bool() == Some(true) {
+                    Some(Ok(()))
+                } else {
+                    let why = rv["error"].as_str().unwrap_or("live mod reload failed");
+                    Some(Err(format!("STAGING FAILED: mod {mod_id} reload failed ({why})")))
+                };
+            }
+        } else if let Some(v) = read_json_file(&tm.state_dir.join(LIVE_MODS_JSON)) {
+            let phase = v["phase"].as_str().unwrap_or("");
+            let has_mod = v["mods"].as_array().is_some_and(|a| a.iter().any(|x| x.as_str() == Some(mod_id)));
+            if has_mod && phase == "done" {
+                return Some(Ok(()));
+            }
+            if matches!(phase, "failed" | "blocked" | "gate_refused") {
+                let why = v["why"].as_str().unwrap_or("live mount failed");
+                return Some(Err(format!("STAGING FAILED: mod {mod_id} live-mount phase={phase} ({why})")));
+            }
+        }
+        None
+    });
+    match mount_res {
+        Some(Ok(())) => {}
+        Some(Err(e)) => {
+            record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "failed", &e);
+            return Err(e);
+        }
+        None => {
+            let e = format!("STAGING FAILED: timed out waiting for mod {mod_id} to mount on '{}'", tm.name);
+            record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "failed", &e);
+            return Err(e);
+        }
+    }
+    let load_ms = t_load0.elapsed().as_millis() as u64;
+
+    let soak_secs: u64 = 2;
+    let swarm_session = if matches!(resolved_mode, ResolvedClientMode::Swarm) {
+        let bin = swarm_bin.as_ref().ok_or("arkswarm binary disappeared")?;
+        Some(SwarmSession::start(bin, &tm, &stage_map, SWARM_STAGE_BOTS, soak_secs)?)
+    } else {
+        None
+    };
+
+    let pre_ticks = if supports_hotswap {
+        ping_arkfix(&tm.state_dir, Duration::from_secs(2)).and_then(|v| v["ticks"].as_u64())
+    } else {
+        None
+    };
+    let pending_ping_id = if matches!(resolved_mode, ResolvedClientMode::Warm) {
+        resolved_client_dir.as_ref().and_then(|d| send_warm_client_ping(d).ok())
+    } else {
+        None
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(soak_secs);
+    let log_watch = target.log_path.parent().and_then(DirWatch::open);
+    while Instant::now() < deadline {
+        if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+            let why = read_tail_crash_reason(&target.log_path);
+            let _ = block_artifact(&gdir, "mod", &hash, &stage_map, &format!("crashed during mod {mod_id} soak: {why}"), 0);
+            let e = format!("STAGING CRASH: '{}' died during mod {mod_id} soak (hash {} BLOCKED): {why}", tm.name, short_hash(&hash));
+            record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "blocked", &e);
+            return Err(e);
+        }
+        let delta = read_log_from(&target.log_path, log_offset);
+        let fatals = find_fatal_log_lines(&delta);
+        if !fatals.is_empty() {
+            let why = fatals.into_iter().take(3).collect::<Vec<_>>().join(" | ");
+            let _ = block_artifact(&gdir, "mod", &hash, &stage_map, &format!("fatal error during mod {mod_id} soak: {why}"), 0);
+            let e = format!("STAGING FAILED: fatal log error during mod {mod_id} soak (hash {} BLOCKED): {why}", short_hash(&hash));
+            record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "blocked", &e);
+            return Err(e);
+        }
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if rem.is_zero() {
+            break;
+        }
+        if let Some(ref w) = log_watch {
+            let _ = w.poll_names(rem.min(Duration::from_millis(250)));
+        } else {
+            std::thread::sleep(rem.min(Duration::from_millis(50)));
+        }
+    }
+
+    if let Some(t0) = pre_ticks {
+        let ping = ping_arkfix(&tm.state_dir, Duration::from_secs(3))
+            .ok_or_else(|| "STAGING FAILED: server stopped answering ping after mod mount".to_string())?;
+        let t1 = ping["ticks"].as_u64().unwrap_or(0);
+        if t1 <= t0 {
+            let e = format!("STAGING FAILED: server tick counter did not advance after mod mount ({t0} -> {t1})");
+            record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "failed", &e);
+            return Err(e);
+        }
+    }
+
+    let delta = read_log_from(&target.log_path, log_offset);
+    let fatals = find_fatal_log_lines(&delta);
+    if !fatals.is_empty() {
+        let why = fatals.into_iter().take(3).collect::<Vec<_>>().join(" | ");
+        let _ = block_artifact(&gdir, "mod", &hash, &stage_map, &format!("staging log errors: {why}"), 0);
+        record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "blocked", &why);
+        return Err(format!("STAGING FAILED (hash {} BLOCKED): fatal/linker errors in staging log: {why}", short_hash(&hash)));
+    }
+    let pid_after = testmap_pid_sync(&tm.unit);
+    if pid_before.is_some() && pid_after != pid_before {
+        let why = format!("staging PID changed ({pid_before:?} -> {pid_after:?})");
+        let _ = block_artifact(&gdir, "mod", &hash, &stage_map, &why, 0);
+        record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "blocked", &why);
+        return Err(format!("STAGING FAILED (hash {} BLOCKED): {why}", short_hash(&hash)));
+    }
+
+    let client_note = match resolved_mode {
+        ResolvedClientMode::Swarm => {
+            let summary = match swarm_session.unwrap().finish() {
+                Ok(s) => s,
+                Err(why) => {
+                    record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "failed", &why);
+                    return Err(format!("STAGING FAILED: {why}"));
+                }
+            };
+            format!(
+                "arkswarm {}/{} bots ({} repl bunches, {} actor ch)",
+                summary.sustained_in_world, SWARM_STAGE_BOTS, summary.replication_bunches, summary.peak_open_actor_channels
+            )
+        }
+        ResolvedClientMode::Warm => {
+            let players_after = check_warm_or_rcon_players(c, &tm, None)
+                .map_err(|e| format!("staging RCON died after mod mount: {e}"))?;
+            if players_after.is_empty() {
+                let why = "connected client dropped during auto-staging";
+                record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "failed", why);
+                return Err(format!("STAGING FAILED: {why}"));
+            }
+            if let Some(ref cdir) = resolved_client_dir {
+                let ping_id = match pending_ping_id {
+                    Some(id) => id,
+                    None => send_warm_client_ping(cdir)?,
+                };
+                let res = wait_warm_client_ping(cdir, &ping_id, Duration::from_secs(5))?;
+                if res["ok"].as_bool() != Some(true)
+                    || res["connected"].as_bool() != Some(true)
+                    || res["in_body"].as_bool() != Some(true)
+                {
+                    let why = format!(
+                        "warm client unhealthy after mod mount (connected={}, in_body={})",
+                        res["connected"], res["in_body"]
+                    );
+                    record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "failed", &why);
+                    return Err(format!("STAGING FAILED: {why}"));
+                }
+            }
+            "warm client in_body=true".to_string()
+        }
+        ResolvedClientMode::None => unreachable!(),
+    };
+
+    let total_ms = t_stage_start.elapsed().as_millis() as u64;
+    let detail = format!(
+        "auto-staged mod {mod_id} ({}) on {} ({load_ms}ms mount, {total_ms}ms total, {client_note})",
+        short_hash(&hash),
+        tm.name
+    );
+    let primary_pass = PassRecord {
+        kind: "mod".into(),
+        map: stage_map.clone(),
+        hash: hash.clone(),
+        mod_id: Some(mod_id.to_string()),
+        client_connected: true,
+        save_copied: true,
+        testmap: tm.name.clone(),
+        passed_at: now_unix(),
+        by: by.to_string(),
+        detail: detail.clone(),
+        client_kind: resolved_mode.as_client_kind().to_string(),
+    };
+    record_pass(&gdir, &primary_pass)?;
+    for m in target_maps {
+        if m != &stage_map {
+            let mut per_map = primary_pass.clone();
+            per_map.map = m.clone();
+            record_pass(&gdir, &per_map)?;
+        }
+    }
+    record_live_change(c, by, &stage_map, "stage_pass", &what_desc, &hash, "passed", &detail);
+    Ok(primary_pass)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
