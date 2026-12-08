@@ -65,6 +65,9 @@ pub struct CensusState {
     pub initial_done: bool,
     pub loaded_at: Instant,
     pub req_seen_during_defer: bool,
+    pub last_total_actors: Option<u32>,
+    pub last_total_wild: Option<u32>,
+    pub last_total_tamed: Option<u32>,
 }
 
 impl CensusState {
@@ -82,6 +85,9 @@ impl CensusState {
             initial_done: false,
             loaded_at: Instant::now(),
             req_seen_during_defer: false,
+            last_total_actors: None,
+            last_total_wild: None,
+            last_total_tamed: None,
         }
     }
 }
@@ -546,6 +552,10 @@ pub fn write_census(st: &mut CensusState, world: usize, dir: &Path) {
         ));
     }
     out.push_str("  ]\n}\n");
+
+    st.last_total_actors = Some(total_actors);
+    st.last_total_wild = Some(total_wild);
+    st.last_total_tamed = Some(total_tamed);
 
     atomic_write_logged("livemods", &dir.join(DINO_CENSUS_JSON), &out);
     eprintln!(

@@ -188,6 +188,23 @@ fn record(weapon: usize, l: Layout, kind: Kind, drop: bool, corrected: Option<bo
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WeaponSyncTelemetry {
+    pub fire_dropped: u64,
+    pub reload_dropped: u64,
+    pub corrections: u64,
+}
+
+/// O(1) snapshot of weapon clip sync counters for live server telemetry.
+pub fn telemetry_snapshot() -> WeaponSyncTelemetry {
+    let g = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    WeaponSyncTelemetry {
+        fire_dropped: g.counts.fire_dropped,
+        reload_dropped: g.counts.reload_dropped,
+        corrections: g.counts.corrections,
+    }
+}
+
 static INSTALL: Mutex<RetryInstall> = Mutex::new(RetryInstall::new());
 
 pub fn tick(dir: &Path, ch: &Changed) {
