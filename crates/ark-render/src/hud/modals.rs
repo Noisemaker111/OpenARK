@@ -3,8 +3,12 @@
 //! fallback), and right-click live-player context menu.
 
 use crate::game::field::*;
-use crate::hud::canvas::{Color, FontKind, MarkerShape, palette};
-use crate::hud::draw_cmd::DrawList;
+use crate::hud::ark_ui::{
+    ArkBtnState, ArkUiTex, draw_ark_box, draw_ark_button, draw_ark_divider, draw_ark_header_centered,
+    draw_ark_panel, draw_ark_tooltip_frame, tex_ref,
+};
+use crate::hud::canvas::{Color, FontKind, palette};
+use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::hud::esp::LivePlayerEntry;
 use crate::map::coords::GpsConfig;
 use crate::ue::{FString, TArray, read, read_fstring};
@@ -95,74 +99,91 @@ pub fn draw_suicide_modal(
     if !state.open {
         return None;
     }
-    // Subtle dark backdrop scrim
-    list.fill_rect(0.0, 0.0, list.clip_x, list.clip_y, Color::hex(0x05080D, 0.52));
+    // Authentic `ConfirmationDialogGeneric` scrim
+    list.fill_rect(0.0, 0.0, list.clip_x, list.clip_y, Color::hex(0x00080D, 0.52));
 
-    let w = 410.0;
-    let h = 152.0;
+    let w = 456.0;
+    let h = 210.0;
     let x = ((list.clip_x - w) * 0.5).floor();
     let y = ((list.clip_y - h) * 0.5).floor();
 
-    list.fill_rect(x, y, w, h, palette::BG_PANEL.with_alpha(0.97));
-    list.stroke_rect(x, y, w, h, 1.0, palette::BORDER);
-    // Clean 2 px top danger bar (no neon glow)
-    list.fill_rect(x, y, w, 2.0, palette::DANGER);
+    // Real ARK translucent cyan-teal glass frame (`Big_Background` + `BorderBg` + `PanelBorderHighlight`)
+    draw_ark_panel(list, x, y, w, h, 0.92, true);
 
-    // Small crisp skull emblem + headline
-    list.draw_marker_shape(x + 28.0, y + 36.0, 10.0, MarkerShape::Skull, palette::DEATH_SKULL, palette::OUTLINE_DARK);
-    list.draw_text(x + 48.0, y + 26.0, SUICIDE_HEADLINE, FontKind::Normal, 0.92, palette::TEXT_PRIMARY);
-    list.draw_text(x + 48.0, y + 52.0, SUICIDE_SUBTITLE, FontKind::Small, 0.80, palette::TEXT_MUTED);
+    // Centered uppercase `GoBoldRegular30` dialog header over `PanelTabTextGlow` + `SplittingLine`
+    draw_ark_header_centered(list, x + w * 0.5, y + 25.0, "CONFIRM SUICIDE", 0.95);
+    draw_ark_divider(list, x + 22.0, y + 46.0, w - 44.0);
 
-    // Progress dots (4 subtle squares showing remaining clicks cleanly)
-    let remaining = state.clicks_left.clamp(1, 4);
-    let clicked = 4 - remaining;
-    for i in 0..4u8 {
-        let sx = x + 48.0 + i as f32 * 16.0;
-        let sy = y + 78.0;
-        let col = if i < clicked { palette::DANGER } else { palette::BORDER };
-        list.fill_rect(sx, sy, 10.0, 4.0, col);
-    }
-
-    let btn_y = y + h - 42.0;
-    let btn_h = 28.0;
-    let cancel_btn = ModalRect { x: x + w - 216.0, y: btn_y, w: 88.0, h: btn_h };
-    let confirm_btn = ModalRect { x: x + w - 120.0, y: btn_y, w: 104.0, h: btn_h };
-
-    let cancel_bg = if cancel_btn.contains(cursor[0], cursor[1]) {
-        palette::BG_HOVER
-    } else {
-        palette::BG_SURFACE
-    };
-    list.fill_rect(cancel_btn.x, cancel_btn.y, cancel_btn.w, cancel_btn.h, cancel_bg);
-    list.stroke_rect(cancel_btn.x, cancel_btn.y, cancel_btn.w, cancel_btn.h, 1.0, palette::BORDER);
-    list.draw_text_centered(
-        cancel_btn.x + cancel_btn.w * 0.5,
-        cancel_btn.y + cancel_btn.h * 0.5,
-        "Cancel",
-        FontKind::Small,
-        0.84,
-        palette::TEXT_PRIMARY,
+    // Real ARK `SkullIcon` emblem + prompt copy
+    list.draw_ui_icon(x + 24.0, y + 62.0, 42.0, 42.0, palette::DEATH_SKULL, ArkUiTex::SkullIcon);
+    list.draw_styled_text(
+        x + 78.0,
+        y + 71.0,
+        SUICIDE_HEADLINE,
+        TextStyle::UiSemiBold,
+        FontKind::Normal,
+        0.90,
+        palette::ARK_UI_TEXT,
+        TextAlign::Left,
         true,
+    );
+    list.draw_styled_text(
+        x + 78.0,
+        y + 94.0,
+        SUICIDE_SUBTITLE,
+        TextStyle::HudShadowed,
+        FontKind::Small,
+        0.78,
+        palette::ARK_MUTED_TEXT,
+        TextAlign::Left,
         true,
     );
 
-    let confirm_bg = if confirm_btn.contains(cursor[0], cursor[1]) {
-        palette::DANGER_HOVER
+    // 4 ARK confirmation pip segments (`BaseBorderNormal` boxes)
+    let remaining = state.clicks_left.clamp(1, 4);
+    let clicked = 4 - remaining;
+    for i in 0..4u8 {
+        let sx = x + 78.0 + i as f32 * 26.0;
+        let sy = y + 114.0;
+        draw_ark_box(list, sx, sy, 20.0, 8.0, i < clicked);
+        if i < clicked {
+            list.fill_rect(sx + 2.0, sy + 2.0, 16.0, 4.0, palette::ARK_DANGER_HOVER_RIM);
+        } else {
+            list.fill_rect(sx + 2.0, sy + 2.0, 16.0, 4.0, palette::ARK_RIM.with_alpha(0.35));
+        }
+    }
+
+    draw_ark_divider(list, x + 22.0, y + h - 56.0, w - 44.0);
+
+    // Bottom centered ARK buttons: `CANCEL` (`StatsButtonNormal`) and `YEAH (4..1)` (`StatsButton*_Danger`)
+    let btn_y = y + h - 44.0;
+    let btn_h = 30.0;
+    let cancel_btn = ModalRect { x: x + w * 0.5 - 126.0, y: btn_y, w: 112.0, h: btn_h };
+    let confirm_btn = ModalRect { x: x + w * 0.5 + 14.0, y: btn_y, w: 124.0, h: btn_h };
+
+    let cancel_st = if cancel_btn.contains(cursor[0], cursor[1]) {
+        ArkBtnState::Hover
     } else {
-        palette::DANGER_BG
+        ArkBtnState::Normal
     };
-    let confirm_lbl = state.confirm_label();
-    list.fill_rect(confirm_btn.x, confirm_btn.y, confirm_btn.w, confirm_btn.h, confirm_bg);
-    list.stroke_rect(confirm_btn.x, confirm_btn.y, confirm_btn.w, confirm_btn.h, 1.0, palette::DANGER);
-    list.draw_text_centered(
-        confirm_btn.x + confirm_btn.w * 0.5,
-        confirm_btn.y + confirm_btn.h * 0.5,
+    draw_ark_button(list, cancel_btn.x, cancel_btn.y, cancel_btn.w, cancel_btn.h, "CANCEL", cancel_st, false, 0.82);
+
+    let confirm_st = if confirm_btn.contains(cursor[0], cursor[1]) {
+        ArkBtnState::Hover
+    } else {
+        ArkBtnState::Normal
+    };
+    let confirm_lbl = state.confirm_label().to_ascii_uppercase();
+    draw_ark_button(
+        list,
+        confirm_btn.x,
+        confirm_btn.y,
+        confirm_btn.w,
+        confirm_btn.h,
         &confirm_lbl,
-        FontKind::Small,
-        0.84,
-        palette::TEXT_PRIMARY,
+        confirm_st,
         true,
-        true,
+        0.82,
     );
 
     Some(SuicideModalHit {
@@ -372,16 +393,16 @@ pub fn draw_bed_wake_modal(
 ) -> Option<BedWakeModalHit> {
     let bed = state.target.as_ref()?;
 
-    list.fill_rect(0.0, 0.0, list.clip_x, list.clip_y, Color::hex(0x05080D, 0.48));
+    list.fill_rect(0.0, 0.0, list.clip_x, list.clip_y, Color::hex(0x00080D, 0.48));
 
-    let w = 380.0;
-    let h = 148.0;
+    let w = 432.0;
+    let h = 204.0;
     let x = ((list.clip_x - w) * 0.5).floor();
     let y = ((list.clip_y - h) * 0.5).floor();
 
-    list.fill_rect(x, y, w, h, palette::BG_PANEL.with_alpha(0.97));
-    list.stroke_rect(x, y, w, h, 1.0, palette::BORDER);
-    list.fill_rect(x, y, w, 2.0, palette::BED);
+    draw_ark_panel(list, x, y, w, h, 0.92, true);
+    draw_ark_header_centered(list, x + w * 0.5, y + 25.0, "FAST TRAVEL", 0.95);
+    draw_ark_divider(list, x + 22.0, y + 46.0, w - 44.0);
 
     let title = format!("Wake up at {}?", bed.name);
     let (lat, lon) = gps.world_to_lat_lon(bed.world[0], bed.world[1]);
@@ -389,60 +410,75 @@ pub fn draw_bed_wake_modal(
     let status = bed.cooldown_label();
     let ready = bed.is_ready();
 
-    list.draw_marker_shape(x + 28.0, y + 36.0, 9.0, MarkerShape::Bed, palette::BED, palette::OUTLINE_DARK);
-    list.draw_text(x + 48.0, y + 25.0, &title, FontKind::Normal, 0.90, palette::TEXT_PRIMARY);
-    list.draw_text(
-        x + 48.0,
-        y + 50.0,
-        &format!("{kind_lbl}   {lat:04.1}, {lon:04.1}"),
+    // Real ARK bed icon (`IconBedSelected` when ready, `IconBedUnavailable` when on cooldown)
+    let bed_tex = if ready { ArkUiTex::IconBedSelected } else { ArkUiTex::IconBedUnavailable };
+    list.draw_ui_icon(x + 24.0, y + 62.0, 42.0, 42.0, Color::rgba(1.0, 1.0, 1.0, 1.0), bed_tex);
+    list.draw_styled_text(
+        x + 78.0,
+        y + 70.0,
+        &title,
+        TextStyle::UiSemiBold,
+        FontKind::Normal,
+        0.92,
+        palette::ARK_UI_TEXT,
+        TextAlign::Left,
+        true,
+    );
+    list.draw_styled_text(
+        x + 78.0,
+        y + 92.0,
+        &format!("{kind_lbl}  •  {lat:04.1}, {lon:04.1}"),
+        TextStyle::HudShadowed,
         FontKind::Small,
         0.78,
-        palette::TEXT_MUTED,
+        palette::ARK_MUTED_TEXT,
+        TextAlign::Left,
+        true,
     );
-    let status_col = if ready { palette::TRIBE } else { palette::DANGER };
-    list.draw_text(x + 48.0, y + 70.0, &status, FontKind::Small, 0.80, status_col);
-
-    let btn_y = y + h - 42.0;
-    let btn_h = 28.0;
-    let cancel_btn = ModalRect { x: x + w - 208.0, y: btn_y, w: 86.0, h: btn_h };
-    let confirm_btn = ModalRect { x: x + w - 114.0, y: btn_y, w: 98.0, h: btn_h };
-
-    let cancel_bg = if cancel_btn.contains(cursor[0], cursor[1]) {
-        palette::BG_HOVER
-    } else {
-        palette::BG_SURFACE
-    };
-    list.fill_rect(cancel_btn.x, cancel_btn.y, cancel_btn.w, cancel_btn.h, cancel_bg);
-    list.stroke_rect(cancel_btn.x, cancel_btn.y, cancel_btn.w, cancel_btn.h, 1.0, palette::BORDER);
-    list.draw_text_centered(
-        cancel_btn.x + cancel_btn.w * 0.5,
-        cancel_btn.y + cancel_btn.h * 0.5,
-        "Cancel",
+    let status_col = if ready { palette::ARK_STATUS_GOOD } else { palette::DANGER };
+    list.draw_styled_text(
+        x + 78.0,
+        y + 114.0,
+        &status,
+        TextStyle::UiSemiBold,
         FontKind::Small,
         0.82,
-        palette::TEXT_PRIMARY,
-        true,
+        status_col,
+        TextAlign::Left,
         true,
     );
 
-    let (confirm_bg, confirm_border, confirm_fg) = if !ready {
-        (palette::BG_SURFACE.with_alpha(0.65), palette::BORDER, palette::TEXT_MUTED)
-    } else if confirm_btn.contains(cursor[0], cursor[1]) {
-        (palette::BG_ACTIVE, palette::ACCENT_AMBER, palette::TEXT_PRIMARY)
+    draw_ark_divider(list, x + 22.0, y + h - 56.0, w - 44.0);
+
+    let btn_y = y + h - 44.0;
+    let btn_h = 30.0;
+    let cancel_btn = ModalRect { x: x + w * 0.5 - 122.0, y: btn_y, w: 108.0, h: btn_h };
+    let confirm_btn = ModalRect { x: x + w * 0.5 + 14.0, y: btn_y, w: 122.0, h: btn_h };
+
+    let cancel_st = if cancel_btn.contains(cursor[0], cursor[1]) {
+        ArkBtnState::Hover
     } else {
-        (palette::BG_HOVER, palette::BED, palette::TEXT_PRIMARY)
+        ArkBtnState::Normal
     };
-    list.fill_rect(confirm_btn.x, confirm_btn.y, confirm_btn.w, confirm_btn.h, confirm_bg);
-    list.stroke_rect(confirm_btn.x, confirm_btn.y, confirm_btn.w, confirm_btn.h, 1.0, confirm_border);
-    list.draw_text_centered(
-        confirm_btn.x + confirm_btn.w * 0.5,
-        confirm_btn.y + confirm_btn.h * 0.5,
-        if ready { "Wake Up" } else { "On Cooldown" },
-        FontKind::Small,
+    draw_ark_button(list, cancel_btn.x, cancel_btn.y, cancel_btn.w, cancel_btn.h, "CANCEL", cancel_st, false, 0.82);
+
+    let confirm_st = if !ready {
+        ArkBtnState::Disabled
+    } else if confirm_btn.contains(cursor[0], cursor[1]) {
+        ArkBtnState::Hover
+    } else {
+        ArkBtnState::Normal
+    };
+    draw_ark_button(
+        list,
+        confirm_btn.x,
+        confirm_btn.y,
+        confirm_btn.w,
+        confirm_btn.h,
+        if ready { "WAKE UP" } else { "ON COOLDOWN" },
+        confirm_st,
+        false,
         0.80,
-        confirm_fg,
-        true,
-        true,
     );
 
     Some(BedWakeModalHit {
@@ -524,42 +560,71 @@ pub fn draw_player_context_menu(
     }
     let player = menu.target.as_ref()?;
     let items = menu.items(is_admin, is_following);
-    let w = 186.0;
-    let header_h = 26.0;
-    let row_h = 24.0;
-    let h = header_h + items.len() as f32 * row_h + 6.0;
+    let w = 212.0;
+    let header_h = 30.0;
+    let row_h = 26.0;
+    let h = header_h + items.len() as f32 * row_h + 10.0;
     let x = menu.anchor[0].clamp(8.0, (list.clip_x - w - 8.0).max(8.0));
     let y = menu.anchor[1].clamp(8.0, (list.clip_y - h - 8.0).max(8.0));
 
-    list.fill_rect(x, y, w, h, palette::BG_PANEL.with_alpha(0.97));
-    list.stroke_rect(x, y, w, h, 1.0, palette::BORDER);
+    // Authentic ARK `ToolTipBg` + `BaseBorderNormal` translucent glass popup
+    draw_ark_tooltip_frame(list, x, y, w, h);
 
-    // Header strip with player name + tribe accent dot
-    list.fill_rect(x, y, w, header_h, palette::BG_SURFACE);
-    list.draw_line(x, y + header_h, x + w, y + header_h, 1.0, palette::BORDER);
+    // Header strip with tribe/ally indicator + `SplittingLine`
     let dot_col = if player.is_tribe { palette::TRIBE } else { palette::ALLY };
-    list.fill_circle(x + 12.0, y + header_h * 0.5, 3.5, 10, dot_col);
+    list.fill_circle(x + 14.0, y + header_h * 0.5, 4.0, 12, dot_col);
     let hdr = if player.tribe.is_empty() {
-        player.name.clone()
+        player.name.to_ascii_uppercase()
     } else {
-        format!("{} [{}]", player.name, player.tribe)
+        format!("{} [{}]", player.name.to_ascii_uppercase(), player.tribe)
     };
-    list.draw_text(x + 22.0, y + 6.0, &hdr, FontKind::Small, 0.80, palette::TEXT_PRIMARY);
+    list.draw_styled_text(
+        x + 25.0,
+        y + header_h * 0.5,
+        &hdr,
+        TextStyle::HeaderGoBold,
+        FontKind::Small,
+        0.78,
+        palette::ARK_HEADER_TEXT,
+        TextAlign::Left,
+        true,
+    );
+    draw_ark_divider(list, x + 8.0, y + header_h, w - 16.0);
 
     let mut rows = Vec::with_capacity(items.len());
     for (i, (act, label)) in items.into_iter().enumerate() {
-        let ry = y + header_h + 3.0 + i as f32 * row_h;
-        let rect = ModalRect { x: x + 3.0, y: ry, w: w - 6.0, h: row_h - 2.0 };
+        let ry = y + header_h + 5.0 + i as f32 * row_h;
+        let rect = ModalRect { x: x + 5.0, y: ry, w: w - 10.0, h: row_h - 2.0 };
         let hovered = rect.contains(cursor[0], cursor[1]);
         if hovered {
-            list.fill_rect(rect.x, rect.y, rect.w, rect.h, palette::BG_HOVER);
+            list.draw_nine_slice(
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                4.0,
+                Color::rgba(1.0, 1.0, 1.0, 0.95),
+                tex_ref(ArkUiTex::StatsBtnHover),
+            );
         }
         let fg = if act == PlayerMenuAction::AdminTeleport {
-            palette::ACCENT_AMBER
+            Color::hex(0xFFD166, 1.0)
+        } else if hovered {
+            Color::hex(0xE6FBFF, 1.0)
         } else {
-            palette::TEXT_PRIMARY
+            palette::ARK_UI_TEXT
         };
-        list.draw_text(rect.x + 8.0, rect.y + 4.0, label, FontKind::Small, 0.78, fg);
+        list.draw_styled_text(
+            rect.x + 10.0,
+            rect.y + rect.h * 0.5,
+            label,
+            TextStyle::UiSemiBold,
+            FontKind::Small,
+            0.78,
+            fg,
+            TextAlign::Left,
+            true,
+        );
         rows.push((rect, act));
     }
 

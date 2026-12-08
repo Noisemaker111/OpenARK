@@ -235,7 +235,7 @@ impl Default for WidgetSettings {
             show_biome: true,
             show_temp: true,
             use_fahrenheit: false,
-            show_quick_buttons: true,
+            show_quick_buttons: false,
         }
     }
 }
