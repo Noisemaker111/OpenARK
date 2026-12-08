@@ -8,10 +8,13 @@ pub mod settings;
 use crate::auth;
 use crate::state::{Shared, events_stream};
 use axum::extract::{Path as UrlPath, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::Router;
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use std::io::Write;
 use std::path::Path;
 
 pub fn router(app: Shared) -> Router {
@@ -62,6 +65,9 @@ pub fn router(app: Shared) -> Router {
         .route("/api/logs", get(diagnostics::logs))
         .route("/api/gate", get(diagnostics::gate_status))
         .route("/api/diagnostics", get(diagnostics::diagnostics))
+        .route("/api/telemetry", get(diagnostics::telemetry))
+        .route("/api/metrics/catalog", get(diagnostics::metrics_catalog))
+        .route("/api/metrics/compare", get(diagnostics::metrics_compare))
         .route("/api/bob", get(diagnostics::bob_ask))
         .route("/api/passwords", post(auth::passwords))
         .route("/api/hub/overview", get(pelican::hub_overview))
@@ -86,30 +92,83 @@ pub fn router(app: Shared) -> Router {
         .with_state(app)
 }
 
+/// Returns true when the HTTP `Accept-Encoding` header explicitly permits `gzip`.
+pub fn accepts_gzip(h: &HeaderMap) -> bool {
+    h.get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|s| {
+            s.split(',').any(|part| {
+                let mut segs = part.split(';');
+                let enc = segs.next().map(str::trim).unwrap_or("");
+                if !enc.eq_ignore_ascii_case("gzip") {
+                    return false;
+                }
+                !segs.any(|p| p.trim().eq_ignore_ascii_case("q=0"))
+            })
+        })
+}
+
+/// Compresses `bytes` with gzip when the client accepts it and the payload is >= 1 KiB.
+pub fn gzip_response(
+    h: &HeaderMap,
+    content_type: &'static str,
+    cache_control: &'static str,
+    bytes: Vec<u8>,
+) -> Response {
+    if accepts_gzip(h) && bytes.len() >= 1024 {
+        let mut enc = GzEncoder::new(Vec::with_capacity(bytes.len() / 2), Compression::fast());
+        if enc.write_all(&bytes).is_ok()
+            && let Ok(compressed) = enc.finish()
+        {
+            return (
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (header::CACHE_CONTROL, cache_control),
+                    (header::CONTENT_ENCODING, "gzip"),
+                    (header::VARY, "Accept-Encoding"),
+                ],
+                compressed,
+            )
+                .into_response();
+        }
+    }
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, cache_control),
+            (header::VARY, "Accept-Encoding"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+/// Serializes `value` as JSON and serves it gzipped when accepted by the caller.
+pub fn gzip_json(h: &HeaderMap, cache_control: &'static str, value: &serde_json::Value) -> Response {
+    let bytes = serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec());
+    gzip_response(h, "application/json", cache_control, bytes)
+}
+
 async fn page() -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Html(include_str!("../../static/dist/index.html"))).into_response()
 }
 
-async fn app_js() -> Response {
-    (
-        [
-            (header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-cache"),
-        ],
-        include_str!("../../static/dist/assets/app.js"),
+async fn app_js(h: HeaderMap) -> Response {
+    gzip_response(
+        &h,
+        "application/javascript; charset=utf-8",
+        "no-cache",
+        include_bytes!("../../static/dist/assets/app.js").to_vec(),
     )
-        .into_response()
 }
 
-async fn app_css() -> Response {
-    (
-        [
-            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-cache"),
-        ],
-        include_str!("../../static/dist/assets/app.css"),
+async fn app_css(h: HeaderMap) -> Response {
+    gzip_response(
+        &h,
+        "text/css; charset=utf-8",
+        "no-cache",
+        include_bytes!("../../static/dist/assets/app.css").to_vec(),
     )
-        .into_response()
 }
 
 async fn serve_icon(State(app): State<Shared>, UrlPath(file): UrlPath<String>) -> Response {
@@ -170,5 +229,24 @@ mod tests {
         assert_eq!(sanitize_asset_filename(".hidden.png"), None);
         assert_eq!(sanitize_asset_filename("sub/tile.png"), None);
         assert_eq!(sanitize_asset_filename("script.sh"), None);
+    }
+
+    #[test]
+    fn gzip_negotiation_compresses_only_when_accepted() {
+        let mut h = HeaderMap::new();
+        assert!(!accepts_gzip(&h));
+        h.insert(header::ACCEPT_ENCODING, header::HeaderValue::from_static("br, gzip, deflate"));
+        assert!(accepts_gzip(&h));
+
+        let payload = "ark-telemetry-payload-".repeat(120).into_bytes();
+        let res = gzip_response(&h, "application/json", "no-store", payload.clone());
+        assert_eq!(res.headers().get(header::CONTENT_ENCODING).and_then(|v| v.to_str().ok()), Some("gzip"));
+        assert_eq!(res.headers().get(header::VARY).and_then(|v| v.to_str().ok()), Some("Accept-Encoding"));
+
+        let mut h_no = HeaderMap::new();
+        h_no.insert(header::ACCEPT_ENCODING, header::HeaderValue::from_static("gzip;q=0"));
+        assert!(!accepts_gzip(&h_no));
+        let plain = gzip_response(&h_no, "application/json", "no-store", payload);
+        assert!(plain.headers().get(header::CONTENT_ENCODING).is_none());
     }
 }
