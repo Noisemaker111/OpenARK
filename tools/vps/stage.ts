@@ -2,14 +2,13 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { DETERMINISTIC_FAILURE_RE } from "../bench/winclient.ts";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
-import { resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT } from "../lib/env.ts";
+import { resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT, WINCLIENT_TS } from "../lib/env.ts";
 import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, sshRun } from "../lib/ssh.ts";
 import { runBuild } from "./build.ts";
 
-/** Deterministic failure patterns matching `tools/bench/winclient.sh`'s `DETERMINISTIC_FAILURE_RE`. */
-export const DETERMINISTIC_FAILURE_RE =
-  /TravelFailure|PendingConnectionFailure|Failed to load package|Missing map|Invalid authentication token|There is already a player|ConnectionTimeout|ModDLCNotInstalled|PackageMissing|LoadMapFailure|Bad password|Invalid password|Wrong password|Password mismatch/i;
+export { DETERMINISTIC_FAILURE_RE };
 
 /** True when a client exit code or output indicates a preflight or deterministic failure that must never be retried. */
 export function isNonRetryableClientFailure(exitCode: number | null, output = ""): boolean {
@@ -27,11 +26,19 @@ export function shouldRetryClientLaunch(params: { exitCode: number | null; elaps
   return true;
 }
 
-/** Syncs `tools/bench/winclient.sh` onto the VPS (the repo's copy is the single runtime source of truth). */
+/** Syncs `tools/bench/winclient.ts` (and the 2-line `winclient.sh` shim) onto the VPS. */
 export async function syncWinclient(): Promise<number> {
-  const clean = readFileSync(join(REPO, "tools", "bench", "winclient.sh"), "utf8").replace(/\r\n/g, "\n");
+  const clean = readFileSync(join(REPO, "tools", "bench", "winclient.ts"), "utf8").replace(/\r\n/g, "\n");
+  const shim = '#!/usr/bin/env bash\n# Compatibility shim forwarding to the typed Bun runtime (tools/bench/winclient.ts).\nexec bun "$(dirname "$0")/winclient.ts" "$@"\n';
   const r = await sshRun(
-    `cat > ${WINCLIENT}/winclient.sh.new && chmod +x ${WINCLIENT}/winclient.sh.new && mv ${WINCLIENT}/winclient.sh.new ${WINCLIENT}/winclient.sh`,
+    [
+      `cat > ${WINCLIENT}/winclient.ts.new`,
+      `chmod +x ${WINCLIENT}/winclient.ts.new`,
+      `mv ${WINCLIENT}/winclient.ts.new ${WINCLIENT_TS}`,
+      `printf '%s' ${shQuote(shim)} > ${WINCLIENT}/winclient.sh.new`,
+      `chmod +x ${WINCLIENT}/winclient.sh.new`,
+      `mv ${WINCLIENT}/winclient.sh.new ${WINCLIENT}/winclient.sh`,
+    ].join(" && "),
     { input: clean },
   );
   return r.status ?? 1;
@@ -138,7 +145,7 @@ export async function runStage(args: string[]): Promise<number> {
     const sc = await syncWinclient();
     if (sc !== 0) return sc;
     winclientSynced = true;
-    const pf = await sshRun(`${WINCLIENT}/winclient.sh preflight ${shQuote(mapArg)} ${shQuote(tmName)}`);
+    const pf = await sshRun(`bun ${shQuote(WINCLIENT_TS)} preflight ${shQuote(mapArg)} ${shQuote(tmName)}`);
     if (pf.status !== 0) return pf.status ?? 2;
   }
   if (!warmReused) {
@@ -181,7 +188,7 @@ export async function runStage(args: string[]): Promise<number> {
     console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
     // -tt: when this side goes, the remote run() is hung up and stops its own client.
     launch = () =>
-      spawn("ssh", ["-tt", "-o", "BatchMode=yes", SSH_HOST, [`${WINCLIENT}/winclient.sh`, "run", script, tmName, ...clientExtra].map(shQuote).join(" ")], {
+      spawn("ssh", ["-tt", "-o", "BatchMode=yes", SSH_HOST, ["bun", WINCLIENT_TS, "run", script, tmName, ...clientExtra].map(shQuote).join(" ")], {
         stdio: ["ignore", "pipe", "pipe"],
       });
   }
@@ -278,7 +285,7 @@ export async function cmdClient(args: string[]) {
   const ark = (...a: string[]) => [ARK_BIN, ...a].map(shQuote).join(" ");
   let held: { release: () => Promise<void> } | null = null;
   if (!opt("--testmap")) {
-    const pf = await sshRun(`${WINCLIENT}/winclient.sh preflight TheIsland ${shQuote(tm)}`);
+    const pf = await sshRun(`bun ${shQuote(WINCLIENT_TS)} preflight TheIsland ${shQuote(tm)}`);
     if (pf.status !== 0) process.exit(pf.status ?? 2);
     const upArgs = ["--owner", "offpc-client", "--map", "TheIsland", "--mods", "", "--offpc-client"];
     if (args.includes("--keep")) {
@@ -294,7 +301,7 @@ export async function cmdClient(args: string[]) {
     }
   }
   const extra = (opt("--extra") ?? "").split(/\s+/).filter(Boolean);
-  const run = await sshRun([`${WINCLIENT}/winclient.sh`, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
+  const run = await sshRun(["bun", WINCLIENT_TS, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
   await held?.release();
 
   const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
@@ -331,6 +338,6 @@ export async function cmdClientSync() {
   if (await send(game, tree, `${WINCLIENT}/upload/tree`)) process.exit(1);
   const sc = await syncWinclient();
   if (sc) process.exit(sc);
-  const r = await sshRun(`${WINCLIENT}/winclient.sh setup`);
+  const r = await sshRun(`bun ${shQuote(WINCLIENT_TS)} setup`);
   process.exit(r.status ?? 1);
 }

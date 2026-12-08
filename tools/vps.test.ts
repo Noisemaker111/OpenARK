@@ -1,11 +1,21 @@
-// Offline tests for `tools/vps.ts`, `tools/lib/*`, `tools/vps/*`, and the real `tools/bench/winclient.sh` bash preflight & watchdog.
+// Offline tests for `tools/vps.ts`, `tools/lib/*`, `tools/vps/*`, and the real `tools/bench/winclient.ts` preflight & watchdog.
 import { describe, expect, test } from "bun:test";
-import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import {
+  classifyFailure,
+  createPhaseWatchdog,
+  extractLastClientError,
+  findInstalledMap,
+  listInstalledMaps,
+  parseDiagLine,
+  parseMemAvailableMb,
+  patchEngineIniTimeouts,
+  runPreflightChecks,
+} from "./bench/winclient.ts";
 import { pingPcWarmClient, waitPcWarmReady } from "./lib/bench-ipc.ts";
-import { resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
+import { resolvePdbscanPath, stageTestmapName, STAGING_ARKFIX_SO } from "./lib/env.ts";
 import {
   defaultTestTargets,
   devWorkspace,
@@ -24,57 +34,10 @@ import {
   targetSpec,
   withCargoPath,
 } from "./vps.ts";
+import { buildWarmTestmapUpSnippet, hasArkfixHotSwapSymbol } from "./vps/warm.ts";
 
-const REPO = resolve(import.meta.dir, "..");
-const WINCLIENT_SH = join(REPO, "tools", "bench", "winclient.sh");
 const HEAD = "4f69639aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const LIVE = "671146fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-
-function findBash(): string {
-  if (process.platform !== "win32") return "bash";
-  for (const p of ["C:\\Program Files\\Git\\bin\\bash.exe", "C:\\Program Files\\Git\\usr\\bin\\bash.exe"]) {
-    if (existsSync(p)) return p;
-  }
-  return "bash";
-}
-
-function toBashPath(p: string): string {
-  const norm = p.replace(/\\/g, "/");
-  const m = norm.match(/^([A-Za-z]):\/(.*)$/);
-  return m ? `/${m[1].toLowerCase()}/${m[2]}` : norm;
-}
-
-function runBash(script: string, opts?: { input?: string; env?: Record<string, string> }) {
-  return spawnSync(findBash(), ["-c", script], {
-    input: opts?.input,
-    encoding: "utf8",
-    env: { ...process.env, ...opts?.env },
-  });
-}
-
-function runBashUntilExit(
-  script: string,
-  opts: { env?: Record<string, string>; onStart: (stdin: NodeJS.WritableStream) => () => void },
-): Promise<{ status: number | null; stdout: string; stderr: string }> {
-  return new Promise((resolveDone) => {
-    const p = spawn(findBash(), ["-c", script], {
-      stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, ...opts.env },
-    });
-    let stdout = "";
-    let stderr = "";
-    p.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
-    p.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
-    const stopFeed = opts.onStart(p.stdin);
-    p.on("exit", (status) => {
-      stopFeed();
-      try {
-        p.stdin.end();
-      } catch {}
-      resolveDone({ status, stdout, stderr });
-    });
-  });
-}
 
 describe("ship plan", () => {
   test("deploys only when HEAD is not live, builds the client only when client crates changed", () => {
@@ -323,7 +286,7 @@ describe("test summary", () => {
   });
 });
 
-describe("real winclient.sh map preflight (bash)", () => {
+describe("real winclient.ts preflight & map discovery", () => {
   function makeFixtureGameDir(): string {
     const root = mkdtempSync(join(tmpdir(), "ark-winclient-map-test-"));
     const touch = (...parts: string[]) => {
@@ -352,14 +315,12 @@ describe("real winclient.sh map preflight (bash)", () => {
   test("lists installed maps, finds installed maps, and rejects missing maps with PREFLIGHT_FAIL", () => {
     const dir = makeFixtureGameDir();
     try {
-      const sh = toBashPath(WINCLIENT_SH);
-      const game = toBashPath(dir);
-      const dll = toBashPath(join(dir, "d3d11.dll"));
-      writeFileSync(join(dir, "d3d11.dll"), "stub");
+      const dll = join(dir, "d3d11.dll");
+      const meminfo = join(dir, "meminfo");
+      writeFileSync(dll, "stub");
+      writeFileSync(meminfo, "MemTotal:       65536000 kB\nMemAvailable:   16384000 kB\n");
 
-      const listRes = runBash(`WINCLIENT_SOURCE_ONLY=1 WINCLIENT_GAME="${game}" source "${sh}" && list_installed_maps`);
-      expect(listRes.status).toBe(0);
-      expect(listRes.stdout.trim().split(/\r?\n/)).toEqual([
+      expect(listInstalledMaps(dir)).toEqual([
         "Aberration_P",
         "Extinction",
         "Gen2",
@@ -368,22 +329,134 @@ describe("real winclient.sh map preflight (bash)", () => {
         "TheIsland",
       ]);
 
-      const checkRes = runBash(
-        `WINCLIENT_SOURCE_ONLY=1 WINCLIENT_GAME="${game}" source "${sh}" && ` +
-          `for m in TheIsland Aberration_P Aberration Gen2 Genesis2 ScorchedEarth_P Extinction Genesis; do find_installed_map "$m" >/dev/null || exit 1; done && ` +
-          `! find_installed_map Ragnarok && ! find_installed_map MainMenu`,
-      );
-      expect(checkRes.status).toBe(0);
+      for (const m of ["TheIsland", "Aberration_P", "Aberration", "Gen2", "Genesis2", "ScorchedEarth_P", "Extinction", "Genesis"]) {
+        expect(findInstalledMap(m, dir)).not.toBeNull();
+      }
+      expect(findInstalledMap("Ragnarok", dir)).toBeNull();
+      expect(findInstalledMap("MainMenu", dir)).toBeNull();
+      expect(findInstalledMap("ShooterEntry", dir)).toBeNull();
 
-      const pfFail = runBash(
-        `WINCLIENT_SOURCE_ONLY=1 WINCLIENT_GAME="${game}" WINCLIENT_DLL="${dll}" source "${sh}" && preflight Ragnarok`,
-      );
-      expect(pfFail.status).toBe(2);
-      expect(pfFail.stderr).toContain("PREFLIGHT_FAIL");
-      expect(pfFail.stderr).toContain("Ragnarok");
-      expect(pfFail.stderr).toContain("TheIsland");
-      expect(pfFail.stderr).not.toContain("AwesomeSpyglass");
-      expect(pfFail.stderr).not.toContain("MainMenu");
+      const pfFail = runPreflightChecks({
+        map: "Ragnarok",
+        gameDir: dir,
+        dllPath: dll,
+        slots: 4,
+        minAvailMb: 4096,
+        meminfoPath: meminfo,
+        findFreeSlot: () => 1,
+      });
+      expect(pfFail.ok).toBe(false);
+      if (!pfFail.ok) {
+        expect(pfFail.exitCode).toBe(2);
+        expect(pfFail.error).toContain("PREFLIGHT_FAIL");
+        expect(pfFail.error).toContain("Ragnarok");
+        expect(pfFail.error).toContain("TheIsland");
+        expect(pfFail.error).not.toContain("AwesomeSpyglass");
+        expect(pfFail.error).not.toContain("MainMenu");
+      }
+
+      const pfOk = runPreflightChecks({
+        map: "TheIsland",
+        gameDir: dir,
+        dllPath: dll,
+        slots: 4,
+        minAvailMb: 4096,
+        meminfoPath: meminfo,
+        findFreeSlot: () => 2,
+      });
+      expect(pfOk.ok).toBe(true);
+      if (pfOk.ok) {
+        expect(pfOk.freeSlot).toBe(2);
+        expect(pfOk.availRamMb).toBe(16000);
+        expect(pfOk.summary).toContain("free_slot=2");
+        expect(pfOk.summary).toContain("avail_ram=16000MiB");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("enforces DLL presence, free RAM budget, slot availability, and warm reuse bypass", () => {
+    const dir = makeFixtureGameDir();
+    try {
+      const dll = join(dir, "d3d11.dll");
+      const lowMem = join(dir, "meminfo-low");
+      const okMem = join(dir, "meminfo-ok");
+      writeFileSync(lowMem, "MemAvailable:    2048000 kB\n");
+      writeFileSync(okMem, "MemAvailable:    8192000 kB\n");
+
+      expect(parseMemAvailableMb("MemTotal: 100 kB\nMemAvailable: 5242880 kB\n")).toBe(5120);
+
+      // Missing DLL
+      const noDll = runPreflightChecks({
+        map: "TheIsland",
+        gameDir: dir,
+        dllPath: dll,
+        slots: 4,
+        minAvailMb: 4096,
+        meminfoPath: okMem,
+        findFreeSlot: () => 1,
+      });
+      expect(noDll.ok).toBe(false);
+      if (!noDll.ok) expect(noDll.error).toContain("client DLL missing or empty");
+
+      // Empty DLL
+      writeFileSync(dll, "");
+      const emptyDll = runPreflightChecks({
+        map: "TheIsland",
+        gameDir: dir,
+        dllPath: dll,
+        slots: 4,
+        minAvailMb: 4096,
+        meminfoPath: okMem,
+        findFreeSlot: () => 1,
+      });
+      expect(emptyDll.ok).toBe(false);
+
+      // Valid DLL, low RAM
+      writeFileSync(dll, "valid-dll-bytes");
+      const ramFail = runPreflightChecks({
+        map: "TheIsland",
+        gameDir: dir,
+        dllPath: dll,
+        slots: 4,
+        minAvailMb: 4096,
+        meminfoPath: lowMem,
+        findFreeSlot: () => 1,
+      });
+      expect(ramFail.ok).toBe(false);
+      if (!ramFail.ok) {
+        expect(ramFail.exitCode).toBe(2);
+        expect(ramFail.error).toContain("insufficient free RAM");
+      }
+
+      // All slots busy
+      const busyFail = runPreflightChecks({
+        map: "TheIsland",
+        gameDir: dir,
+        dllPath: dll,
+        slots: 4,
+        minAvailMb: 4096,
+        meminfoPath: okMem,
+        findFreeSlot: () => null,
+      });
+      expect(busyFail.ok).toBe(false);
+      if (!busyFail.ok) expect(busyFail.error).toContain("all 4 client slots are busy");
+
+      // Warm reuse succeeds even when no free slot and low RAM
+      const warmOk = runPreflightChecks({
+        map: "TheIsland",
+        testmap: "stage-theisland",
+        gameDir: dir,
+        dllPath: dll,
+        slots: 4,
+        minAvailMb: 4096,
+        meminfoPath: lowMem,
+        isWarmHealthy: (tm) => tm === "stage-theisland",
+        findFreeSlot: () => null,
+      });
+      expect(warmOk.ok).toBe(true);
+      if (warmOk.ok) expect(warmOk.warmReuse).toBe("stage-theisland");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -392,8 +465,6 @@ describe("real winclient.sh map preflight (bash)", () => {
   test("dynamically detects DLC mod maps and SeekFree maps when added", () => {
     const dir = makeFixtureGameDir();
     try {
-      const sh = toBashPath(WINCLIENT_SH);
-      const game = toBashPath(dir);
       mkdirSync(join(dir, "ShooterGame", "Content", "Mods", "Ragnarok"), { recursive: true });
       writeFileSync(join(dir, "ShooterGame", "Content", "Mods", "Ragnarok", "Ragnarok.umap"), "");
       mkdirSync(join(dir, "ShooterGame", "Content", "Mods", "987654321"), { recursive: true });
@@ -402,32 +473,66 @@ describe("real winclient.sh map preflight (bash)", () => {
       mkdirSync(join(dir, "ShooterGame", "SeekFreeContent", "Maps", "SeekMap"), { recursive: true });
       writeFileSync(join(dir, "ShooterGame", "SeekFreeContent", "Maps", "SeekMap", "SeekMap.umap"), "");
 
-      const r = runBash(
-        `WINCLIENT_SOURCE_ONLY=1 WINCLIENT_GAME="${game}" source "${sh}" && ` +
-          `find_installed_map Ragnarok >/dev/null && find_installed_map CustomIsland >/dev/null && find_installed_map SeekMap >/dev/null && list_installed_maps`,
-      );
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain("Ragnarok");
-      expect(r.stdout).toContain("SeekMap");
+      expect(findInstalledMap("Ragnarok", dir)).not.toBeNull();
+      expect(findInstalledMap("CustomIsland", dir)).not.toBeNull();
+      expect(findInstalledMap("SeekMap", dir)).not.toBeNull();
+      const maps = listInstalledMaps(dir);
+      expect(maps).toContain("Ragnarok");
+      expect(maps).toContain("CustomIsland");
+      expect(maps).toContain("SeekMap");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("patchEngineIniTimeouts updates existing section or appends cleanly", () => {
+    const fresh = patchEngineIniTimeouts("");
+    expect(fresh).toContain("[/Script/OnlineSubsystemUtils.IpNetDriver]\nInitialConnectTimeout=1800.0\nConnectionTimeout=1800.0");
+
+    const updated = patchEngineIniTimeouts(
+      "[/Script/OnlineSubsystemUtils.IpNetDriver]\r\nInitialConnectTimeout=300.0\r\nMaxClientRate=100000\r\n",
+    );
+    expect(updated).toContain("InitialConnectTimeout=1800.0");
+    expect(updated).not.toContain("300.0");
+    expect(updated).toContain("MaxClientRate=100000");
+  });
 });
 
-describe("real winclient.sh phase-progress watchdog (bash)", () => {
-  const sh = toBashPath(WINCLIENT_SH);
-
-  function watchCase(mode: "warm" | "run", events: Array<{ kind: string; msg: string }>, env?: Record<string, string>) {
-    const input = events.map((e) => JSON.stringify(e)).join("\n") + "\n";
-    return runBash(
-      `WINCLIENT_SOURCE_ONLY=1 source "${sh}"; watch_client ${mode} /tmp 0; printf 'VERDICT=%s\\nCODE=%s\\n' "$WATCH_VERDICT" "$WATCH_EXIT_CODE"`,
-      { input, env },
-    );
+describe("real winclient.ts phase-progress watchdog", () => {
+  function runFeed(
+    mode: "warm" | "run",
+    events: Array<{ kind: string; msg: string; tMs?: number }>,
+    budgets?: { bootS?: number; menuS?: number; joinS?: number; loadS?: number; silenceS?: number; runS?: number },
+  ) {
+    const wd = createPhaseWatchdog({ mode, startMs: 0, budgets });
+    let lastOutcome = wd.checkDeadlines(0);
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      lastOutcome = wd.onLine(JSON.stringify({ kind: ev.kind, msg: ev.msg }), ev.tMs ?? i * 100);
+      if (lastOutcome.done) return lastOutcome;
+    }
+    return wd.onEof();
   }
 
+  test("parseDiagLine redacts passwords and classifyFailure separates deterministic vs transient", () => {
+    const ev = parseDiagLine(JSON.stringify({ kind: "join", msg: "open 127.0.0.1:7821?Password=supersecret\tnow" }));
+    expect(ev?.kind).toBe("join");
+    expect(ev?.safeMsg).toBe("open 127.0.0.1:7821?Password=*** now");
+    expect(parseDiagLine("not json")).toBeNull();
+    expect(parseDiagLine("{}")).toBeNull();
+
+    expect(classifyFailure("travel_failure", "Missing map")).toMatchObject({ deterministic: true, exitCode: 2 });
+    expect(classifyFailure("net_failure", "BuildIdMismatch")).toMatchObject({ deterministic: true, exitCode: 2 });
+    expect(classifyFailure("net_failure", "ConnectionLost")).toMatchObject({ deterministic: false, exitCode: 1 });
+    expect(classifyFailure("alive", "MainMenu, standalone", { joinSent: true })).toBeNull();
+    expect(classifyFailure("bench", "the game shows MainMenu", { joinSent: true })).toMatchObject({
+      deterministic: true,
+      exitCode: 2,
+    });
+  });
+
   test("healthy warm-up progresses boot -> menu -> join_sent -> map_loading -> serve_ready", () => {
-    const r = watchCase("warm", [
+    const res = runFeed("warm", [
       { kind: "boot", msg: "ark_payload attached" },
       { kind: "bench", msg: "the game shows MainMenu, standalone, no body" },
       { kind: "join", msg: "open 127.0.0.1:7821" },
@@ -437,54 +542,87 @@ describe("real winclient.sh phase-progress watchdog (bash)", () => {
       { kind: "bench", msg: "the game shows TheIsland, joined to a server, in a body" },
       { kind: "serve_ready", msg: "TheIsland, joined to a server, in a body" },
     ]);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("VERDICT=ok");
-    expect(r.stdout).toContain("CODE=0");
+    expect(res.ok).toBe(true);
+    expect(res.verdict).toBe("ok");
+    expect(res.exitCode).toBe(0);
   });
 
   test("fails immediately with exit 2 on bounce back to MainMenu or deterministic errors", () => {
-    const bounce = watchCase("warm", [
+    const bounce = runFeed("warm", [
       { kind: "bench", msg: "the game shows MainMenu, standalone, no body" },
       { kind: "join", msg: "open 127.0.0.1:7821" },
       { kind: "bench", msg: "the game shows MainMenu, standalone, no body" },
     ]);
-    expect(bounce.stdout).toContain("DETERMINISTIC_FAIL: bounced back to MainMenu");
-    expect(bounce.stdout).toContain("CODE=2");
+    expect(bounce.verdict).toContain("DETERMINISTIC_FAIL: bounced back to MainMenu");
+    expect(bounce.exitCode).toBe(2);
 
-    const travel = watchCase("run", [
+    const travel = runFeed("run", [
       { kind: "join", msg: "open 127.0.0.1:7821" },
       { kind: "travel_failure", msg: "PackageMissing: Failed to load package /Game/Mods/Ragnarok/Ragnarok" },
     ]);
-    expect(travel.stdout).toContain("DETERMINISTIC_FAIL: travel_failure");
-    expect(travel.stdout).toContain("CODE=2");
+    expect(travel.verdict).toContain("DETERMINISTIC_FAIL: travel_failure");
+    expect(travel.exitCode).toBe(2);
 
     // Transient ConnectionLost is exit 1 (retryable after >=30 s), not exit 2.
-    const drop = watchCase("run", [
+    const drop = runFeed("run", [
       { kind: "join", msg: "open 127.0.0.1:7821" },
       { kind: "net_failure", msg: "ConnectionLost: Your connection to the host has been lost." },
     ]);
-    expect(drop.stdout).toContain("VERDICT=net_failure: ConnectionLost");
-    expect(drop.stdout).toContain("CODE=1");
+    expect(drop.verdict).toBe("net_failure: ConnectionLost: Your connection to the host has been lost.");
+    expect(drop.exitCode).toBe(1);
   });
 
-  test("continuous hitch spam NEVER resets phase wall-clock deadlines", async () => {
-    const r = await runBashUntilExit(
-      `WINCLIENT_SOURCE_ONLY=1 source "${sh}"; watch_client warm /tmp 0; printf 'VERDICT=%s\\nCODE=%s\\n' "$WATCH_VERDICT" "$WATCH_EXIT_CODE"`,
-      {
-        env: { WINCLIENT_JOIN_BUDGET_S: "1" },
-        onStart: (stdin) => {
-          stdin.write(JSON.stringify({ kind: "join", msg: "open 127.0.0.1:7821" }) + "\n");
-          const iv = setInterval(() => {
-            if (!stdin.destroyed) {
-              stdin.write(JSON.stringify({ kind: "hitch", msg: "frame hitch 2000ms" }) + "\n");
-            }
-          }, 250);
-          return () => clearInterval(iv);
-        },
-      },
-    );
-    expect(r.stdout).toContain("phase 'join_sent' timed out");
-    expect(r.stdout).toContain("CODE=1");
+  test("continuous hitch/busy spam NEVER resets phase wall-clock deadlines", () => {
+    // join_sent deadline (60 s) fires despite continuous hitch spam every 5 s.
+    const wd = createPhaseWatchdog({ mode: "warm", startMs: 0, budgets: { joinS: 60 } });
+    expect(wd.onLine(JSON.stringify({ kind: "join", msg: "open 127.0.0.1:7821" }), 1_000).done).toBe(false);
+    for (let t = 5_000; t < 61_000; t += 5_000) {
+      expect(wd.onLine(JSON.stringify({ kind: "hitch", msg: "frame hitch 2000ms" }), t).done).toBe(false);
+    }
+    const expired = wd.onLine(JSON.stringify({ kind: "hitch", msg: "frame hitch 2000ms" }), 61_000);
+    expect(expired.done).toBe(true);
+    if (expired.done) {
+      expect(expired.exitCode).toBe(1);
+      expect(expired.verdict).toContain("phase 'join_sent' timed out");
+    }
+
+    // map_loading deadline stays anchored to join_t + loadS even with repeated `busy` lines.
+    const wdLoad = createPhaseWatchdog({ mode: "warm", startMs: 0, budgets: { joinS: 60, loadS: 600 } });
+    wdLoad.onLine(JSON.stringify({ kind: "join", msg: "open 127.0.0.1:7821" }), 10_000);
+    const started = wdLoad.onLine(JSON.stringify({ kind: "busy", msg: "game thread busy for 6 s" }), 20_000);
+    expect(started.done).toBe(false);
+    expect(started.phase).toBe("map_loading");
+    for (let t = 50_000; t < 610_000; t += 30_000) {
+      expect(wdLoad.onLine(JSON.stringify({ kind: "busy", msg: `game thread busy for ${t / 1000} s` }), t).done).toBe(false);
+    }
+    const loadTimeout = wdLoad.onLine(JSON.stringify({ kind: "busy", msg: "game thread busy for 600 s" }), 610_000);
+    expect(loadTimeout.done).toBe(true);
+    if (loadTimeout.done) {
+      expect(loadTimeout.exitCode).toBe(1);
+      expect(loadTimeout.verdict).toContain("phase 'map_loading' timed out after 600 s from join_sent");
+    }
+  });
+
+  test("enforces silence timeout and extracts early-exit error hints", () => {
+    const wd = createPhaseWatchdog({ mode: "warm", startMs: 0, budgets: { bootS: 120, silenceS: 90 } });
+    expect(wd.checkDeadlines(89_999).done).toBe(false);
+    const hung = wd.checkDeadlines(90_000);
+    expect(hung.done).toBe(true);
+    if (hung.done) {
+      expect(hung.exitCode).toBe(1);
+      expect(hung.verdict).toContain("no event from the game for 90 s");
+    }
+
+    const dir = mkdtempSync(join(tmpdir(), "ark-winclient-err-"));
+    try {
+      writeFileSync(join(dir, "ark-render-diag.jsonl"), JSON.stringify({ kind: "travel_failure", msg: "Missing map" }) + "\n");
+      expect(extractLastClientError(dir)).toBe("travel_failure: Missing map");
+      const eof = createPhaseWatchdog({ mode: "run", startMs: 0 }).onEof(dir);
+      expect(eof.exitCode).toBe(2);
+      expect(eof.verdict).toContain("DETERMINISTIC_FAIL:");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("retry wrapper never retries PREFLIGHT_FAIL or deterministic failures", () => {
@@ -499,5 +637,31 @@ describe("real winclient.sh phase-progress watchdog (bash)", () => {
     expect(shouldRetryClientLaunch({ exitCode: 1, elapsedMs: 120_000, output: "DETERMINISTIC_FAIL: bounced back to MainMenu" })).toBe(false);
     expect(shouldRetryClientLaunch({ exitCode: 1, elapsedMs: 5_000, output: "net_failure: ConnectionLost" })).toBe(false);
     expect(shouldRetryClientLaunch({ exitCode: 1, elapsedMs: 180_000, output: "net_failure: ConnectionLost: host lost" })).toBe(true);
+  });
+});
+
+describe("warm up staging hot-swap --arkfix auto-selection", () => {
+  test("detects hot-swap symbol arkfix_activate_v1 in binary payloads", () => {
+    expect(hasArkfixHotSwapSymbol(Buffer.from("\0arkfix_activate_v1\0"))).toBe(true);
+    expect(hasArkfixHotSwapSymbol(Buffer.from("\0arkfix_legacy_init\0"))).toBe(false);
+  });
+
+  test("auto-selects /srv/ark/gate/staging/libarkfix.so when --arkfix is omitted", () => {
+    const snippet = buildWarmTestmapUpSnippet({ tmName: "stage-theisland", mapArg: "TheIsland" });
+    expect(snippet).toContain(STAGING_ARKFIX_SO);
+    expect(snippet).toContain("arkfix_activate_v1");
+    expect(snippet).toContain(`auto_arkfix=(--arkfix '${STAGING_ARKFIX_SO}')`);
+    expect(snippet).toContain("testmap up 'stage-theisland'");
+    expect(snippet).toContain('${auto_arkfix[@]+"${auto_arkfix[@]}"}');
+  });
+
+  test("honors explicit --arkfix override without auto-staging probe", () => {
+    const snippet = buildWarmTestmapUpSnippet({
+      tmName: "stage-theisland",
+      mapArg: "TheIsland",
+      arkfixSo: "/tmp/custom-arkfix.so",
+    });
+    expect(snippet).toContain("'--arkfix' '/tmp/custom-arkfix.so'");
+    expect(snippet).not.toContain("auto_arkfix");
   });
 });

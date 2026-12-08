@@ -3,10 +3,55 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BENCH_FILES, pingPcWarmClient, readPcWarmStatus, requestPcWarmQuit, waitPcWarmReady } from "../lib/bench-ipc.ts";
-import { arkWin64Dir, resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT } from "../lib/env.ts";
+import { arkWin64Dir, resolveArkDir, resolveVpsIp, stageTestmapName, STAGING_ARKFIX_SO, WINCLIENT_TS } from "../lib/env.ts";
 import { ARK_BIN, packDeltaFiles, REPO, shQuote, spawnPersistent, sshRun, winQuote } from "../lib/ssh.ts";
 import { cargoEnv, collectFiles, defaultWorkspace, linuxMembers, syncPrelude, targetSpec } from "./build.ts";
 import { syncWinclient } from "./stage.ts";
+
+export const ARKFIX_HOTSWAP_SYMBOL = "arkfix_activate_v1";
+
+/** Returns true when a compiled `libarkfix.so` binary exports the in-process hot-swap entry symbol. */
+export function hasArkfixHotSwapSymbol(bytes: Uint8Array | string): boolean {
+  if (typeof bytes === "string") return bytes.includes(ARKFIX_HOTSWAP_SYMBOL);
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(ARKFIX_HOTSWAP_SYMBOL);
+}
+
+export interface WarmTestmapUpOptions {
+  arkBin?: string;
+  tmName: string;
+  mapArg: string;
+  arkfixSo?: string;
+  livemodsSo?: string;
+  stagingArkfixSo?: string;
+}
+
+/**
+ * Builds the remote shell block that brings up `tmName` if not already online.
+ * When `--arkfix` is not explicitly specified, automatically passes `--arkfix /srv/ark/gate/staging/libarkfix.so`
+ * if that staged library exists and supports hot-swap (`arkfix_activate_v1`), so fresh staging testmaps
+ * always boot on a hot-swap-capable host and `ark stage arkfix` swaps in ~1.4 s with zero restart.
+ */
+export function buildWarmTestmapUpSnippet(opts: WarmTestmapUpOptions): string {
+  const arkBin = opts.arkBin ?? ARK_BIN;
+  const stagingSo = opts.stagingArkfixSo ?? STAGING_ARKFIX_SO;
+  const upFlags = ["--from-save", opts.mapArg, "--offpc-client", "--wait"];
+  if (opts.arkfixSo) upFlags.push("--arkfix", opts.arkfixSo);
+  if (opts.livemodsSo) upFlags.push("--livemods", opts.livemodsSo);
+
+  const autoBlock = opts.arkfixSo
+    ? ""
+    : `  auto_arkfix=()
+  if [ -r ${shQuote(stagingSo)} ] && { if command -v nm >/dev/null 2>&1; then nm -D ${shQuote(stagingSo)} 2>/dev/null | grep -qw ${ARKFIX_HOTSWAP_SYMBOL}; else grep -qa ${ARKFIX_HOTSWAP_SYMBOL} ${shQuote(stagingSo)} 2>/dev/null; fi; }; then
+    echo "[warm] booting fresh testmap with hot-swap-capable ${stagingSo}"
+    auto_arkfix=(--arkfix ${shQuote(stagingSo)})
+  fi
+`;
+  const extraRef = opts.arkfixSo ? "" : ' ${auto_arkfix[@]+"${auto_arkfix[@]}"}';
+
+  return `if ! ${shQuote(arkBin)} testmap status ${shQuote(opts.tmName)} --json 2>/dev/null | grep -q '"online"'; then
+${autoBlock}  ${shQuote(arkBin)} testmap up ${shQuote(opts.tmName)} ${upFlags.map(shQuote).join(" ")}${extraRef}
+fi`;
+}
 
 /** Runs `vps.ts warm <up|status|down>` in-process and returns its exit code. */
 export async function runWarm(args: string[]): Promise<number> {
@@ -34,7 +79,7 @@ export async function runWarm(args: string[]): Promise<number> {
 echo "=== testmap ==="
 ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json || echo '{"state":"down"}'
 echo "=== vps warm client ==="
-${WINCLIENT}/winclient.sh warm-status ${shQuote(tmName)} 2>/dev/null || echo '{"active":false}'
+bun ${shQuote(WINCLIENT_TS)} warm-status ${shQuote(tmName)} 2>/dev/null || echo '{"active":false}'
 `;
     const r = await sshRun(`bash -c ${shQuote(script)}`);
     const pcStatus = join(pcBin, BENCH_FILES.status);
@@ -55,7 +100,7 @@ ${WINCLIENT}/winclient.sh warm-status ${shQuote(tmName)} 2>/dev/null || echo '{"
     const sc = await syncWinclient();
     if (sc) return sc;
     const script = `set -euo pipefail
-${WINCLIENT}/winclient.sh warm-down ${shQuote(tmName)} || true
+bun ${shQuote(WINCLIENT_TS)} warm-down ${shQuote(tmName)} || true
 ${shQuote(ARK_BIN)} testmap down ${shQuote(tmName)} --force || true
 `;
     const r = await sshRun(`bash -c ${shQuote(script)}`);
@@ -63,15 +108,16 @@ ${shQuote(ARK_BIN)} testmap down ${shQuote(tmName)} --force || true
   }
 
   const t0 = performance.now();
-  const upFlags = ["--from-save", mapArg, "--offpc-client", "--wait"];
-  if (arkfixSo) upFlags.push("--arkfix", arkfixSo);
-  if (livemodsSo) upFlags.push("--livemods", livemodsSo);
+  const testmapUpSnippet = buildWarmTestmapUpSnippet({
+    tmName,
+    mapArg,
+    arkfixSo,
+    livemodsSo,
+  });
 
   if (usePc) {
     const tmScript = `set -euo pipefail
-if ! ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json 2>/dev/null | grep -q '"online"'; then
-  ${shQuote(ARK_BIN)} testmap up ${shQuote(tmName)} ${upFlags.map(shQuote).join(" ")}
-fi
+${testmapUpSnippet}
 echo "___TESTMAP_JSON___"
 ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json
 `;
@@ -144,17 +190,15 @@ ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json
   const dllEnv = dllPath || process.env.WINCLIENT_DLL ? `WINCLIENT_DLL=${shQuote(dllPath || process.env.WINCLIENT_DLL!)} ` : "";
   const script = `set -euo pipefail
 t_pf0=$(date +%s%3N)
-${dllEnv}${WINCLIENT}/winclient.sh preflight ${shQuote(mapArg)} ${shQuote(tmName)}
+${dllEnv}bun ${shQuote(WINCLIENT_TS)} preflight ${shQuote(mapArg)} ${shQuote(tmName)}
 t_pf1=$(date +%s%3N)
 echo "[warm] preflight passed ($((t_pf1 - t_pf0)) ms)"
 t_tm0=$(date +%s%3N)
-if ! ${shQuote(ARK_BIN)} testmap status ${shQuote(tmName)} --json 2>/dev/null | grep -q '"online"'; then
-  ${shQuote(ARK_BIN)} testmap up ${shQuote(tmName)} ${upFlags.map(shQuote).join(" ")}
-fi
+${testmapUpSnippet}
 t_tm1=$(date +%s%3N)
 echo "[warm] testmap ${tmName} online ($((t_tm1 - t_tm0)) ms)"
 t_cl0=$(date +%s%3N)
-${dllEnv}${WINCLIENT}/winclient.sh warm-up ${shQuote(tmName)} ${extra.map(shQuote).join(" ")}
+${dllEnv}bun ${shQuote(WINCLIENT_TS)} warm-up ${shQuote(tmName)} ${extra.map(shQuote).join(" ")}
 t_cl1=$(date +%s%3N)
 echo "[warm] client ready ($((t_cl1 - t_cl0)) ms)"
 `;
