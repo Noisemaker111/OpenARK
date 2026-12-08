@@ -22,6 +22,14 @@ const SYM_ASSIGN: &str = "??4?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@
 const SYM_FREE_MODS: &str = "??1?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@QEAA@XZ";
 const SYM_LOAD_GAME_MODS: &str = "?LoadGameMods@UShooterEngine@@UEAA_NAEBV?$TArray@VFModInfo@@V?$TSizedDefaultAllocator@$0CA@@@@@_N@Z";
 const SYM_POST_LOADED_MODS: &str = "?PostLoadedMods@UShooterEngine@@UEAAXXZ";
+const SYM_LOAD_INSTALLED_MODS: &str = "?LoadInstalledMods@FSteamWorkshop@@AEAAXXZ";
+const SYM_SUBSCRIBE_COMPOSITE: &str = "?SubscribeAndInstall@FSteamEOSCompositeSubsystem@@UEAA_N_K@Z";
+const SYM_SUBSCRIBE_STEAM: &str = "?SubscribeAndInstall@FOnlineSubsystemSteam@@UEAA_N_K@Z";
+/// Verified `ShooterGame.pdb` offsets:
+/// - `FSteamEOSCompositeSubsystem::Steam` (`TSharedPtr<FOnlineSubsystemImpl, 1>`, ptr at +0) = `+0x0108`
+/// - `FOnlineSubsystemSteam::SteamWorkshop` (`TSharedPtr<FSteamWorkshop, 1>`, ptr at +0) = `+0x0108`
+const OFF_COMPOSITE_STEAM: usize = 0x0108;
+const OFF_STEAM_WORKSHOP: usize = 0x0108;
 /// `IOnlineSubsystem::ConvertIdsToModInfos`, the slot client LoadMap calls (`[vtable+10h]`).
 const SLOT_CONVERT_IDS: usize = 2;
 
@@ -250,22 +258,54 @@ pub fn tick(live_pc: Option<*mut c_void>) {
                 let mods = ids(arg);
                 crate::log(&format!("livemods: server is adding [{arg}]; downloading in the background"));
                 crate::diag::event("livemods_get", arg, "");
+                crate::hud::activity::push_local(
+                    crate::hud::activity::ActivityKind::Mod,
+                    crate::hud::activity::ActivityState::Active,
+                    30_000,
+                    &format!("Downloading mod {}...", arg.trim()),
+                );
                 match Install::start(mods) {
                     Ok(i) => *DOWNLOAD.lock().unwrap() = Some((pc, i)),
-                    Err(e) => answer(pc, &format!("failed {e}")),
+                    Err(e) => {
+                        crate::hud::activity::push_local(
+                            crate::hud::activity::ActivityKind::Mod,
+                            crate::hud::activity::ActivityState::Warn,
+                            6_000,
+                            "Mod download failed",
+                        );
+                        answer(pc, &format!("failed {e}"));
+                    }
                 }
             }
             "mount" => {
+                crate::hud::activity::push_local(
+                    crate::hud::activity::ActivityKind::Mod,
+                    crate::hud::activity::ActivityState::Active,
+                    15_000,
+                    "Mounting live mod...",
+                );
                 let t = Instant::now();
                 match mount(&ids(arg)) {
                     Ok(()) => {
                         let ms = t.elapsed().as_secs_f64() * 1000.0;
                         crate::log(&format!("livemods: mounted [{arg}] in {ms:.0} ms"));
                         crate::diag::event("livemods_mounted", arg, &format!("\"ms\":{ms:.1}"));
+                        crate::hud::activity::push_local(
+                            crate::hud::activity::ActivityKind::Mod,
+                            crate::hud::activity::ActivityState::Done,
+                            4_000,
+                            &format!("Live mod mounted ({ms:.0} ms)"),
+                        );
                         answer(pc, &format!("mounted {ms:.1}"));
                     }
                     Err(e) => {
                         crate::log(&format!("livemods: mount failed: {e}"));
+                        crate::hud::activity::push_local(
+                            crate::hud::activity::ActivityKind::Mod,
+                            crate::hud::activity::ActivityState::Warn,
+                            6_000,
+                            "Live mod mount failed",
+                        );
                         answer(pc, &format!("failed mount: {e}"));
                     }
                 }
@@ -300,15 +340,93 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             Progress::Waiting { .. } => {}
             Progress::Ready { seconds } => {
                 crate::log(&format!("livemods: downloaded in {seconds:.1} s"));
+                crate::hud::activity::push_local(
+                    crate::hud::activity::ActivityKind::Mod,
+                    crate::hud::activity::ActivityState::Active,
+                    15_000,
+                    "Mod ready — waiting for server...",
+                );
                 answer(*pc, "have");
                 *d = None;
             }
             Progress::Failed(why) => {
+                crate::hud::activity::push_local(
+                    crate::hud::activity::ActivityKind::Mod,
+                    crate::hud::activity::ActivityState::Warn,
+                    6_000,
+                    "Mod download failed",
+                );
                 answer(*pc, &format!("failed {why}"));
                 *d = None;
             }
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SubsystemKind {
+    Composite,
+    Steam,
+    Unknown,
+}
+
+fn classify_subsystem_vtable(
+    vtable_entries: &[usize],
+    composite_fn: Option<usize>,
+    steam_fn: Option<usize>,
+) -> SubsystemKind {
+    if composite_fn.is_some_and(|f| vtable_entries.contains(&f)) {
+        SubsystemKind::Composite
+    } else if steam_fn.is_some_and(|f| vtable_entries.contains(&f)) {
+        SubsystemKind::Steam
+    } else {
+        SubsystemKind::Unknown
+    }
+}
+
+/// Refreshes `FSteamWorkshop`'s in-memory installed-mod table from `Content/Mods/*.mod` on
+/// disk so `ConvertIdsToModInfos` immediately sees mods unpacked in-game by `modsync`.
+pub(crate) fn refresh_steam_workshop(sub: *mut c_void) {
+    if (sub as usize) < 0x10000 {
+        return;
+    }
+    let Some(load_addr) = sym(SYM_LOAD_INSTALLED_MODS) else {
+        crate::log("livemods: FSteamWorkshop::LoadInstalledMods symbol missing");
+        return;
+    };
+    let vt = unsafe { *(sub as *const *const usize) };
+    if (vt as usize) < 0x10000 {
+        return;
+    }
+    let entries = unsafe { std::slice::from_raw_parts(vt, 64) };
+    let workshop = match classify_subsystem_vtable(
+        entries,
+        sym(SYM_SUBSCRIBE_COMPOSITE),
+        sym(SYM_SUBSCRIBE_STEAM),
+    ) {
+        SubsystemKind::Composite => {
+            let steam_sub = unsafe { *((sub as *const u8).add(OFF_COMPOSITE_STEAM) as *const *mut c_void) };
+            if (steam_sub as usize) < 0x10000 {
+                crate::log("livemods: FSteamEOSCompositeSubsystem::Steam is null");
+                return;
+            }
+            unsafe { *((steam_sub as *const u8).add(OFF_STEAM_WORKSHOP) as *const *mut c_void) }
+        }
+        SubsystemKind::Steam => {
+            unsafe { *((sub as *const u8).add(OFF_STEAM_WORKSHOP) as *const *mut c_void) }
+        }
+        SubsystemKind::Unknown => {
+            crate::log("livemods: unrecognized online subsystem vtable; skipping FSteamWorkshop refresh");
+            return;
+        }
+    };
+    if (workshop as usize) < 0x10000 {
+        crate::log("livemods: FSteamWorkshop pointer is null");
+        return;
+    }
+    let load_installed: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(load_addr) };
+    unsafe { load_installed(workshop) };
+    crate::log("livemods: refreshed FSteamWorkshop installed mods from disk");
 }
 
 fn mount(wanted: &[u64]) -> Result<(), String> {
@@ -321,6 +439,7 @@ fn mount(wanted: &[u64]) -> Result<(), String> {
     let load: unsafe extern "system" fn(*mut c_void, *const TArray, bool) -> bool = unsafe { std::mem::transmute(need(SYM_LOAD_GAME_MODS)?) };
     let post: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(need(SYM_POST_LOADED_MODS)?) };
     let sub = modsync::subsystem().ok_or("no online subsystem")?;
+    refresh_steam_workshop(sub);
     let convert: unsafe extern "system" fn(*mut c_void, *const TArray, *mut TArray) =
         unsafe { std::mem::transmute(*(*(sub as *const *const usize)).add(SLOT_CONVERT_IDS)) };
     let ids = TArray { data: wanted.as_ptr() as *mut u8, num: wanted.len() as i32, max: wanted.len() as i32 };
@@ -382,5 +501,24 @@ mod tests {
         }
         assert!(!is_map_ui_verb("ping"));
         assert!(!is_map_ui_verb("unknown_verb"));
+    }
+
+    #[test]
+    fn classifies_composite_and_steam_subsystems_from_vtable_slots() {
+        let vt_comp = [0x1000, 0x2000, 0xDEAD_BEEF, 0x3000];
+        let vt_steam = [0x1000, 0xCAFE_BABE, 0x3000];
+        let vt_eos = [0x1000, 0x2000, 0x3000];
+        assert_eq!(
+            classify_subsystem_vtable(&vt_comp, Some(0xDEAD_BEEF), Some(0xCAFE_BABE)),
+            SubsystemKind::Composite
+        );
+        assert_eq!(
+            classify_subsystem_vtable(&vt_steam, Some(0xDEAD_BEEF), Some(0xCAFE_BABE)),
+            SubsystemKind::Steam
+        );
+        assert_eq!(
+            classify_subsystem_vtable(&vt_eos, Some(0xDEAD_BEEF), Some(0xCAFE_BABE)),
+            SubsystemKind::Unknown
+        );
     }
 }

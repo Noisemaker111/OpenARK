@@ -374,7 +374,224 @@ pub fn list_backups(c: &Config) -> Vec<Backup> {
 
 /// A backup name is one we made: `saves-<time>-<reason>.tar.gz` with no path parts.
 pub fn valid_backup_name(name: &str) -> bool {
-    name.starts_with("saves-") && name.ends_with(".tar.gz") && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
+    name.starts_with("saves-")
+        && name.ends_with(".tar.gz")
+        && !name.contains("..")
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
+}
+
+/// True for safety backups (`pre-mod`, `pre-restore`, `before-restore`, `manual`) that
+/// automatic pruning preserves separately from routine stop/restart/update snapshots.
+pub fn is_protected_backup_reason(name: &str) -> bool {
+    name.contains("-pre-mod-")
+        || name.ends_with("-pre-mod.tar.gz")
+        || name.contains("-pre-restore-")
+        || name.ends_with("-pre-restore.tar.gz")
+        || name.contains("-before-restore-")
+        || name.ends_with("-before-restore.tar.gz")
+        || name.contains("-manual-")
+        || name.ends_with("-manual.tar.gz")
+}
+
+/// Picks the newest valid backup filename dedicated to `map` (`saves-*-<map>.tar.gz`).
+pub fn find_latest_map_backup(names: &[String], map: &str) -> Option<String> {
+    let suffix = format!("-{map}.tar.gz");
+    names
+        .iter()
+        .filter(|n| valid_backup_name(n) && n.ends_with(&suffix))
+        .max()
+        .cloned()
+}
+
+/// Selects only the entries belonging to `map` from a `tar -tzf` listing.
+/// Returns `(extract_into_ark_dir, entries)`.
+fn select_map_restore_entries(entries: &[String], map: &str) -> (bool, Vec<String>) {
+    let maps_saved = format!("maps/{map}/SavedArks");
+    let maps_saved_slash = format!("{maps_saved}/");
+    let maps_live_mods = format!("maps/{map}/{}", ark_contracts::paths::LIVE_MODS_TXT);
+    let srv_map_prefix = format!("server/ShooterGame/Saved/{map}/");
+    let srv_shared_ark = format!("server/ShooterGame/Saved/SavedArks/{map}.ark");
+    let srv_shared_prefix = "server/ShooterGame/Saved/SavedArks/";
+
+    let mut ark_dir_entries = Vec::new();
+    let mut has_map_specific = false;
+    for raw in entries {
+        let clean = raw.strip_prefix("./").unwrap_or(raw);
+        let map_specific = clean == maps_saved
+            || clean.starts_with(&maps_saved_slash)
+            || clean == maps_live_mods
+            || clean.starts_with(&srv_map_prefix)
+            || clean == srv_shared_ark;
+        let shared_player_or_tribe = clean.starts_with(srv_shared_prefix)
+            && (clean.ends_with(".arkprofile")
+                || clean.ends_with(".arktribe")
+                || clean.ends_with(".tribebak"));
+        if map_specific {
+            has_map_specific = true;
+            ark_dir_entries.push(raw.clone());
+        } else if shared_player_or_tribe {
+            ark_dir_entries.push(raw.clone());
+        }
+    }
+    if has_map_specific {
+        return (true, ark_dir_entries);
+    }
+
+    // Legacy full-cluster backup archives rooted at `Saved/`.
+    let saved_map_prefix = format!("{map}/");
+    let saved_dir_entries: Vec<String> = entries
+        .iter()
+        .filter(|raw| raw.strip_prefix("./").unwrap_or(raw).starts_with(&saved_map_prefix))
+        .cloned()
+        .collect();
+    (false, saved_dir_entries)
+}
+
+fn collect_map_backup_rel_paths(c: &Config, map: &str) -> Vec<String> {
+    let mut rel_paths = Vec::new();
+    if let Some(save_file) = c.map_save_file(map)
+        && let Some(src_dir) = save_file.parent()
+        && let Ok(rel_dir) = src_dir.strip_prefix(&c.ark_dir)
+    {
+        let rel_dir_s = rel_dir.to_string_lossy().replace('\\', "/");
+        let main_ark = format!("{map}.ark");
+        if let Ok(rd) = std::fs::read_dir(src_dir) {
+            let mut names: Vec<String> = rd
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| {
+                    *n == main_ark
+                        || n.ends_with(".arkprofile")
+                        || n.ends_with(".arktribe")
+                        || n.ends_with(".tribebak")
+                })
+                .collect();
+            names.sort();
+            for n in names {
+                rel_paths.push(format!("{rel_dir_s}/{n}"));
+            }
+        }
+    }
+    if c.map_dir(map).join("SavedArks").is_dir() {
+        rel_paths.push(format!("maps/{map}/SavedArks"));
+    }
+    if c.live_mods_file(map).is_file() {
+        rel_paths.push(format!("maps/{map}/{}", ark_contracts::paths::LIVE_MODS_TXT));
+    }
+    rel_paths
+}
+
+async fn tar_list_entries(archive: &Path) -> Result<Vec<String>, String> {
+    let out = Command::new("tar")
+        .args(["-tzf"])
+        .arg(archive)
+        .stdin(Stdio::null())
+        .output()
+        .await
+        .map_err(|e| format!("tar -tzf {}: {e}", archive.display()))?;
+    if !out.status.success() {
+        return Err(format!(
+            "tar -tzf {} failed: {}",
+            archive.display(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect())
+}
+
+/// Fast (<1 s) single-map save backup: archives ONLY `map`'s live `.ark` + `.arkprofile` +
+/// `.arktribe` + `.tribebak` (plus `maps/<map>/SavedArks` if present) and `maps/<map>/live-mods.txt`
+/// into `backups/saves-<YYYYmmdd-HHMMSS>-<reason>-<map>.tar.gz`.
+pub async fn backup_map_fast(c: &Config, map: &str, reason: &str) -> Result<String, String> {
+    if c.map_info(map).is_none() {
+        return Err(format!("unknown cluster map '{map}'"));
+    }
+    let rel_paths = collect_map_backup_rel_paths(c, map);
+    if rel_paths.is_empty() {
+        job_log(format!("{map}: no saved world yet; nothing to back up"));
+        return Ok(String::new());
+    }
+    std::fs::create_dir_all(c.backups_dir()).map_err(|e| e.to_string())?;
+    let name = format!("saves-{}-{reason}-{map}.tar.gz", crate::util::stamp());
+    let out = c.backups_dir().join(&name).display().to_string();
+    let mut args: Vec<String> = vec!["-czf".into(), out, "-C".into(), c.ark_dir.display().to_string()];
+    args.extend(rel_paths);
+    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    run_logged(Path::new("tar"), &arg_refs, None).await?;
+    job_log(format!("{map}: backed up to {name}"));
+    prune_backups(c);
+    Ok(name)
+}
+
+/// Fast single-map restore (~15 s, never touches any other map on the cluster):
+/// resolves `name` (`"latest"` picks the newest backup for `map`), stops ONLY `map` if running,
+/// takes a `pre-restore` safety backup of `map`, extracts ONLY `map`'s save files and
+/// `live-mods.txt`, and starts ONLY `map`.
+pub async fn restore_map_fast(c: &Config, map: &str, name: &str) -> Result<String, String> {
+    let map = c.resolve_map(map)?.map;
+    let backup_name = if name.is_empty() || name.eq_ignore_ascii_case("latest") {
+        let all_names: Vec<String> = list_backups(c).into_iter().map(|b| b.name).collect();
+        if let Some(found) = find_latest_map_backup(&all_names, &map) {
+            found
+        } else {
+            let mut matched = None;
+            for cand in &all_names {
+                if !valid_backup_name(cand) {
+                    continue;
+                }
+                if let Ok(entries) = tar_list_entries(&c.backups_dir().join(cand)).await
+                    && !select_map_restore_entries(&entries, &map).1.is_empty()
+                {
+                    matched = Some(cand.clone());
+                    break;
+                }
+            }
+            matched.ok_or_else(|| format!("no backup found containing saves for {map}"))?
+        }
+    } else {
+        let file = c.backups_dir().join(name);
+        if !valid_backup_name(name) || !file.is_file() {
+            return Err(format!("no such backup '{name}'"));
+        }
+        name.to_string()
+    };
+
+    let file = c.backups_dir().join(&backup_name);
+    let entries = tar_list_entries(&file).await?;
+    let (extract_into_ark_dir, selected) = select_map_restore_entries(&entries, &map);
+    if selected.is_empty() {
+        return Err(format!("backup {backup_name} does not contain save files for {map}"));
+    }
+
+    if is_active(&c.unit(&map)).await {
+        stop(c, &map).await?;
+    }
+    let _ = backup_map_fast(c, &map, "pre-restore").await;
+
+    let extract_root = if extract_into_ark_dir {
+        c.ark_dir.clone()
+    } else {
+        c.saved_dir()
+    };
+    std::fs::create_dir_all(&extract_root).map_err(|e| e.to_string())?;
+    let mut args: Vec<String> = vec![
+        "-xzf".into(),
+        file.display().to_string(),
+        "-C".into(),
+        extract_root.display().to_string(),
+    ];
+    args.extend(selected);
+    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    run_logged(Path::new("tar"), &arg_refs, None).await?;
+    job_log(format!("{map}: restored from {backup_name}"));
+    start(c, &map).await?;
+    Ok(backup_name)
 }
 
 /// Every map's save folder, in or out of the cluster now (a map taken out keeps its world).
@@ -412,23 +629,45 @@ pub async fn backup(c: &Config, reason: &str) -> Result<String, String> {
     Ok(name)
 }
 
-/// Keeps disk usage bounded: retains the 10 newest automatic stop/restart/update backups
-/// while leaving manual and pre-restore backups intact (up to 25 total).
-fn prune_backups(c: &Config) {
-    let all = list_backups(c);
+fn backups_to_prune(sorted_newest_first: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
     let mut auto_seen = 0usize;
-    for (idx, b) in all.iter().enumerate() {
-        let is_auto = b.name.contains("-stop-") || b.name.contains("-restart-") || b.name.ends_with("-restart.tar.gz") || b.name.ends_with("-stop-all.tar.gz") || b.name.ends_with("-update.tar.gz");
+    let mut protected_seen = 0usize;
+    let mut other_seen = 0usize;
+    for name in sorted_newest_first {
+        if is_protected_backup_reason(name) {
+            protected_seen += 1;
+            if protected_seen > 25 {
+                out.push(name.clone());
+            }
+            continue;
+        }
+        let is_auto = name.contains("-stop-")
+            || name.contains("-restart-")
+            || name.ends_with("-restart.tar.gz")
+            || name.ends_with("-stop-all.tar.gz")
+            || name.ends_with("-update.tar.gz");
         if is_auto {
             auto_seen += 1;
             if auto_seen > 10 {
-                let _ = std::fs::remove_file(c.backups_dir().join(&b.name));
+                out.push(name.clone());
                 continue;
             }
         }
-        if idx >= 25 {
-            let _ = std::fs::remove_file(c.backups_dir().join(&b.name));
+        other_seen += 1;
+        if other_seen > 25 {
+            out.push(name.clone());
         }
+    }
+    out
+}
+
+/// Keeps disk usage bounded: retains the 10 newest automatic stop/restart/update backups
+/// while preserving manual, pre-mod, and pre-restore backups separately (up to 25 each).
+fn prune_backups(c: &Config) {
+    let names: Vec<String> = list_backups(c).into_iter().map(|b| b.name).collect();
+    for name in backups_to_prune(&names) {
+        let _ = std::fs::remove_file(c.backups_dir().join(name));
     }
 }
 
@@ -601,5 +840,76 @@ mod job_tests {
         assert!(!wait.is_finished(), "shutdown must wait while a map job runs");
         end_job(id, &Ok(()));
         tokio::time::timeout(std::time::Duration::from_secs(5), wait).await.expect("shutdown proceeds once the job ends").unwrap();
+    }
+
+    #[test]
+    fn finds_latest_map_backup_and_preserves_pre_mod_backups_during_prune() {
+        let names = vec![
+            "saves-20261208-031500-pre-mod-Ragnarok.tar.gz".to_string(),
+            "saves-20261208-031400-pre-mod-TheIsland.tar.gz".to_string(),
+            "saves-20261208-020000-pre-restore-TheIsland.tar.gz".to_string(),
+            "saves-20261207-230000-restart-TheIsland.tar.gz".to_string(),
+            "saves-20261208-032000-manual.tar.gz".to_string(),
+        ];
+        assert_eq!(
+            find_latest_map_backup(&names, "TheIsland"),
+            Some("saves-20261208-031400-pre-mod-TheIsland.tar.gz".to_string())
+        );
+        assert_eq!(
+            find_latest_map_backup(&names, "Ragnarok"),
+            Some("saves-20261208-031500-pre-mod-Ragnarok.tar.gz".to_string())
+        );
+        assert_eq!(find_latest_map_backup(&names, "Gen2"), None);
+
+        assert!(is_protected_backup_reason("saves-20261208-031400-pre-mod-TheIsland.tar.gz"));
+        assert!(is_protected_backup_reason("saves-20261208-031400-pre-restore-TheIsland.tar.gz"));
+        assert!(is_protected_backup_reason("saves-20261208-031400-before-restore.tar.gz"));
+        assert!(is_protected_backup_reason("saves-20261208-031400-manual.tar.gz"));
+        assert!(!is_protected_backup_reason("saves-20261208-031400-restart-TheIsland.tar.gz"));
+        assert!(!is_protected_backup_reason("saves-20261208-031400-stop-TheIsland.tar.gz"));
+
+        // 30 routine restart backups must NEVER evict a pre-mod backup.
+        let mut all = Vec::new();
+        for i in (1..=30).rev() {
+            all.push(format!("saves-20261208-{i:06}-restart-TheIsland.tar.gz"));
+        }
+        all.push("saves-20261201-010000-pre-mod-TheIsland.tar.gz".to_string());
+        let pruned = backups_to_prune(&all);
+        assert_eq!(pruned.len(), 20, "only the 20 oldest auto restarts should be pruned");
+        assert!(
+            !pruned.iter().any(|n| n.contains("-pre-mod-")),
+            "pre-mod backup must survive auto-backup pruning"
+        );
+    }
+
+    #[test]
+    fn select_map_restore_entries_isolates_target_map_files_only() {
+        let entries = vec![
+            "server/ShooterGame/Saved/SavedArks/TheIsland.ark".to_string(),
+            "server/ShooterGame/Saved/SavedArks/Ragnarok.ark".to_string(),
+            "server/ShooterGame/Saved/SavedArks/76561198000000001.arkprofile".to_string(),
+            "server/ShooterGame/Saved/SavedArks/123456.arktribe".to_string(),
+            "maps/TheIsland/live-mods.txt".to_string(),
+            "maps/Ragnarok/live-mods.txt".to_string(),
+        ];
+        let (is_ark_dir, picked) = select_map_restore_entries(&entries, "TheIsland");
+        assert!(is_ark_dir);
+        assert_eq!(
+            picked,
+            vec![
+                "server/ShooterGame/Saved/SavedArks/TheIsland.ark",
+                "server/ShooterGame/Saved/SavedArks/76561198000000001.arkprofile",
+                "server/ShooterGame/Saved/SavedArks/123456.arktribe",
+                "maps/TheIsland/live-mods.txt",
+            ]
+        );
+
+        // A Ragnarok-only backup with shared profiles must NOT falsely match TheIsland.
+        let rag_only = vec![
+            "server/ShooterGame/Saved/SavedArks/Ragnarok.ark".to_string(),
+            "server/ShooterGame/Saved/SavedArks/76561198000000001.arkprofile".to_string(),
+            "maps/Ragnarok/live-mods.txt".to_string(),
+        ];
+        assert!(select_map_restore_entries(&rag_only, "TheIsland").1.is_empty());
     }
 }

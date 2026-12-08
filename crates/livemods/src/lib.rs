@@ -71,6 +71,39 @@ pub fn format_activity_cmd(kind: &str, state: &str, ttl_ms: u32, label: &str) ->
     format!("server_activity {k}|{s}|{ttl}|{clean}")
 }
 
+/// Maximum time to wait for connected DLL clients to ack `mounted` before running
+/// `item_remap::convert_world_items("post_mount")` (aborts immediately on any mount failure).
+pub const POST_MOUNT_REMAP_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PostMountRemapDecision {
+    Wait,
+    Run,
+    Abort,
+}
+
+/// Fail-closed gate for `item_remap::convert_world_items("post_mount")`:
+/// never converts world stacks into mod classes if ANY connected capable client reported a
+/// mount failure (which would render those stacks invisible on that client).
+pub fn decide_post_mount_remap(
+    capable_count: usize,
+    mounted_count: usize,
+    mount_failed_count: usize,
+    elapsed_s: f64,
+) -> PostMountRemapDecision {
+    if mount_failed_count > 0 {
+        return PostMountRemapDecision::Abort;
+    }
+    if capable_count == 0 || mounted_count >= capable_count {
+        return PostMountRemapDecision::Run;
+    }
+    if elapsed_s >= POST_MOUNT_REMAP_WAIT.as_secs_f64() {
+        PostMountRemapDecision::Run
+    } else {
+        PostMountRemapDecision::Wait
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub use tick::{broadcast_activity, broadcast_activity_to};
 
@@ -149,6 +182,7 @@ mod tick {
         first_pass_done: bool,
         hotswap_boot: bool,
         hotswap_announced: bool,
+        pending_remap: Option<(Instant, Vec<u64>)>,
     }
 
     thread_local! {
@@ -179,6 +213,7 @@ mod tick {
                     first_pass_done: false,
                     hotswap_boot: false,
                     hotswap_announced: false,
+                    pending_remap: None,
                 });
             }
             let st = s.as_mut().unwrap();
@@ -414,6 +449,9 @@ mod tick {
         if st.sync.pending.is_some() {
             step_install(st, now);
         }
+        if st.pending_remap.is_some() {
+            step_pending_remap(st, now);
+        }
         if st.last_pass.is_some_and(|t| now.duration_since(t) < PASS) {
             return;
         }
@@ -494,11 +532,92 @@ mod tick {
         crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch);
     }
 
+    fn run_post_mount_remap(st: &State) {
+        let stats = crate::item_remap::convert_world_items("post_mount");
+        if stats.items_converted > 0 {
+            broadcast_activity_to(
+                &st.sync.capable,
+                "mod",
+                "done",
+                4_500,
+                &format!("Converted {} items to stack mod", stats.items_converted),
+            );
+        }
+    }
+
+    fn step_pending_remap(st: &mut State, now: Instant) {
+        let Some((since, ref wanted)) = st.pending_remap else { return };
+        let (mounted, capable, failed) = st.sync.client_mount_status();
+        let elapsed_s = now.duration_since(since).as_secs_f64();
+        match crate::decide_post_mount_remap(capable, mounted, failed.len(), elapsed_s) {
+            crate::PostMountRemapDecision::Wait => {}
+            crate::PostMountRemapDecision::Run => {
+                let wanted_s = sync::ids(wanted);
+                st.pending_remap = None;
+                eprintln!(
+                    "livemods: running post_mount item remap for [{wanted_s}] ({mounted}/{capable} clients mounted in {elapsed_s:.2} s)"
+                );
+                run_post_mount_remap(st);
+            }
+            crate::PostMountRemapDecision::Abort => {
+                let wanted_s = sync::ids(wanted);
+                let summary = failed
+                    .iter()
+                    .map(|(p, why)| format!("{}: {why}", players::name(*p)))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                st.pending_remap = None;
+                eprintln!(
+                    "livemods: REFUSED post_mount item remap for [{wanted_s}] — client mount failed: {summary}"
+                );
+                broadcast_activity_to(
+                    &st.sync.capable,
+                    "mod",
+                    "warn",
+                    8_000,
+                    "Skipped item conversion — a player failed to mount the mod",
+                );
+            }
+        }
+    }
+
     fn step_install(st: &mut State, now: Instant) {
         let ready = st.sync.pending.as_ref().is_some_and(|p| p.new.iter().all(|&id| installed(id)));
         for o in st.sync.step(ready, now) {
             match o {
                 Out::Send(..) => send(&[o]),
+                Out::Abort { wanted, new, failed } => {
+                    let summary = failed
+                        .iter()
+                        .map(|(p, why)| format!("{}: {why}", players::name(*p)))
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    eprintln!(
+                        "livemods: ABORTED live mount of [{}] (wanted [{}]) — client download failed: {summary}",
+                        sync::ids(&new),
+                        sync::ids(&wanted)
+                    );
+                    let active = active_mod_ids();
+                    let path = st.dir.join(LIVE_MODS_TXT);
+                    let mut body = active.iter().map(u64::to_string).collect::<Vec<_>>().join("\n");
+                    if !body.is_empty() {
+                        body.push('\n');
+                    }
+                    atomic_write_logged("livemods", &path, &body);
+                    if let Some(mt) = file_mtime(&path) {
+                        st.mtime = mt;
+                    }
+                    st.pending_remap = None;
+                    st.gate_refusal = Some(format!("aborted: client download failed ({summary})"));
+                    broadcast_activity_to(
+                        &st.sync.capable,
+                        "mod",
+                        "warn",
+                        8_000,
+                        "Mod install aborted: client download failed",
+                    );
+                    st.last.clear();
+                }
                 Out::Mount(wanted) => {
                     let active = active_mod_ids();
                     let added: Vec<u64> = wanted.iter().copied().filter(|id| !active.contains(id)).collect();
@@ -547,15 +666,11 @@ mod tick {
                                     4_500,
                                     &format!("Mod {ids_label} live"),
                                 );
-                                let stats = crate::item_remap::convert_world_items("post_mount");
-                                if stats.items_converted > 0 {
-                                    broadcast_activity_to(
-                                        &st.sync.capable,
-                                        "mod",
-                                        "done",
-                                        4_500,
-                                        &format!("Converted {} items to stack mod", stats.items_converted),
-                                    );
+                                if st.sync.capable.is_empty() {
+                                    run_post_mount_remap(st);
+                                } else {
+                                    st.pending_remap = Some((now, wanted));
+                                    step_pending_remap(st, now);
                                 }
                             }
                             Err(e) => {
@@ -718,6 +833,7 @@ mod tick {
         let mut action = plan::plan(&active_mod_ids(), &wanted);
         if let plan::Plan::Disable(removed) = action {
             st.sync.pending = None;
+            st.pending_remap = None;
             st.gate_refusal = None;
             eprintln!("livemods: live-disabling [{}] (0 s disconnect)", sync::ids(&removed));
             disable_mod_ids(st, gm, &removed, false);
@@ -745,6 +861,7 @@ mod tick {
                 }
                 st.disable_error = None;
                 st.gate_refusal = None;
+                st.pending_remap = None;
                 eprintln!("livemods: adding [{}]; {} players with the DLL start downloading", sync::ids(&new), st.sync.capable.len());
                 broadcast_activity_to(
                     &st.sync.capable,
@@ -788,6 +905,8 @@ mod tick {
         let player = |p: &Player| {
             let status = if waiting.contains(p) {
                 "downloading".to_string()
+            } else if let Some(why) = st.sync.mount_failed.get(p) {
+                format!("failed: {why}")
             } else if let Some(ms) = st.sync.mounted.get(p) {
                 format!("mounted in {ms:.0} ms")
             } else if let Some(Err(why)) = st.sync.pending.as_ref().and_then(|pd| pd.answers.get(p)) {
@@ -843,5 +962,22 @@ mod tests {
             format_activity_cmd("unknown", "warn", 500, "Brief notice"),
             "server_activity server|warn|1000|Brief notice"
         );
+    }
+
+    #[test]
+    fn post_mount_remap_gate_waits_runs_on_ack_and_aborts_on_any_client_mount_failure() {
+        // 0 DLL players -> run immediately.
+        assert_eq!(decide_post_mount_remap(0, 0, 0, 0.0), PostMountRemapDecision::Run);
+        // 2 players online, 1 mounted, 0 failed, <4 s -> wait.
+        assert_eq!(decide_post_mount_remap(2, 1, 0, 0.5), PostMountRemapDecision::Wait);
+        assert_eq!(decide_post_mount_remap(2, 1, 0, 3.9), PostMountRemapDecision::Wait);
+        // All 2 players mounted -> run immediately.
+        assert_eq!(decide_post_mount_remap(2, 2, 0, 0.2), PostMountRemapDecision::Run);
+        // 4 s elapsed with zero mount failures -> run.
+        assert_eq!(decide_post_mount_remap(2, 1, 0, 4.0), PostMountRemapDecision::Run);
+        // ANY client mount failure -> abort immediately, even if elapsed >= 4 s or others mounted.
+        assert_eq!(decide_post_mount_remap(2, 1, 1, 0.1), PostMountRemapDecision::Abort);
+        assert_eq!(decide_post_mount_remap(2, 1, 1, 10.0), PostMountRemapDecision::Abort);
+        assert_eq!(decide_post_mount_remap(1, 0, 1, 0.0), PostMountRemapDecision::Abort);
     }
 }

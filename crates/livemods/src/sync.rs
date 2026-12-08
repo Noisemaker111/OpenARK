@@ -34,6 +34,11 @@ pub fn ids(v: &[u64]) -> String {
 pub enum Out<P> {
     Send(P, String),
     Mount(Vec<u64>),
+    Abort {
+        wanted: Vec<u64>,
+        new: Vec<u64>,
+        failed: Vec<(P, String)>,
+    },
 }
 
 pub struct Pending<P> {
@@ -48,6 +53,7 @@ pub struct Sync<P> {
     pinged: HashSet<P>,
     pub pending: Option<Pending<P>>,
     pub mounted: HashMap<P, f64>,
+    pub mount_failed: HashMap<P, String>,
     pub payload_versions: HashMap<P, u64>,
     pub wanted_payload: Option<u64>,
     payload_notified: HashMap<P, u64>,
@@ -60,6 +66,7 @@ impl<P: Copy + Eq + Hash> Default for Sync<P> {
             pinged: HashSet::new(),
             pending: None,
             mounted: HashMap::new(),
+            mount_failed: HashMap::new(),
             payload_versions: HashMap::new(),
             wanted_payload: None,
             payload_notified: HashMap::new(),
@@ -104,6 +111,8 @@ impl<P: Copy + Eq + Hash> Sync<P> {
     pub fn players_with_payload(&mut self, on: &[P], wanted_payload: Option<u64>) -> Vec<Out<P>> {
         self.capable.retain(|p| on.contains(p));
         self.pinged.retain(|p| on.contains(p));
+        self.mounted.retain(|p, _| on.contains(p));
+        self.mount_failed.retain(|p, _| on.contains(p));
         self.payload_versions.retain(|p, _| on.contains(p));
         self.payload_notified.retain(|p, _| on.contains(p));
         if let Some(pd) = self.pending.as_mut() {
@@ -148,13 +157,26 @@ impl<P: Copy + Eq + Hash> Sync<P> {
                 }
                 out
             }
-            Reply::Have | Reply::Failed(_) => {
+            Reply::Have => {
                 if let Some(pd) = self.pending.as_mut() {
-                    pd.answers.insert(p, if let Reply::Failed(why) = r { Err(why) } else { Ok(()) });
+                    pd.answers.insert(p, Ok(()));
+                }
+                vec![]
+            }
+            Reply::Failed(why) => {
+                let is_mount_fail = why.starts_with("mount:")
+                    && (self.pending.is_none()
+                        || self.pending.as_ref().is_some_and(|pd| pd.mount_sent.is_some()));
+                if is_mount_fail {
+                    self.mounted.remove(&p);
+                    self.mount_failed.insert(p, why);
+                } else if let Some(pd) = self.pending.as_mut() {
+                    pd.answers.insert(p, Err(why));
                 }
                 vec![]
             }
             Reply::Mounted(ms) => {
+                self.mount_failed.remove(&p);
                 self.mounted.insert(p, ms);
                 vec![]
             }
@@ -166,8 +188,20 @@ impl<P: Copy + Eq + Hash> Sync<P> {
         self.capable.iter().copied().filter(|p| !pd.answers.contains_key(p)).collect()
     }
 
+    /// Returns `(mounted_count, total_capable, mount_failures)` across connected capable players.
+    pub fn client_mount_status(&self) -> (usize, usize, Vec<(P, String)>) {
+        let total = self.capable.len();
+        let mounted = self.capable.iter().filter(|p| self.mounted.contains_key(p)).count();
+        let failed: Vec<(P, String)> = self
+            .capable
+            .iter()
+            .filter_map(|p| self.mount_failed.get(p).map(|why| (*p, why.clone())))
+            .collect();
+        (mounted, total, failed)
+    }
+
     pub fn step(&mut self, server_ready: bool, now: Instant) -> Vec<Out<P>> {
-        let waiting = self.waiting_on().is_empty();
+        let waiting_empty = self.waiting_on().is_empty();
         let capable: Vec<P> = self.capable.iter().copied().collect();
         let Some(pd) = self.pending.as_mut() else { return vec![] };
         if pd.mount_sent.is_some() {
@@ -175,11 +209,28 @@ impl<P: Copy + Eq + Hash> Sync<P> {
             self.pending = None;
             return vec![Out::Mount(wanted)];
         }
-        if !(server_ready && waiting) {
+        if !waiting_empty {
+            return vec![];
+        }
+        let failed: Vec<(P, String)> = capable
+            .iter()
+            .filter_map(|p| match pd.answers.get(p) {
+                Some(Err(why)) => Some((*p, why.clone())),
+                _ => None,
+            })
+            .collect();
+        if !failed.is_empty() {
+            let wanted = std::mem::take(&mut pd.wanted);
+            let new = std::mem::take(&mut pd.new);
+            self.pending = None;
+            return vec![Out::Abort { wanted, new, failed }];
+        }
+        if !server_ready {
             return vec![];
         }
         pd.mount_sent = Some(now);
         self.mounted.clear();
+        self.mount_failed.clear();
         let msg = format!("mount {}", ids(&pd.wanted));
         capable.into_iter().map(|p| Out::Send(p, msg.clone())).collect()
     }
@@ -203,13 +254,69 @@ mod tests {
         assert!(out.iter().all(|o| matches!(o, Out::Send(_, m) if m == "get 9")));
         s.reply(1, Reply::Have);
         assert!(s.step(true, t).is_empty(), "client 2 still downloading");
-        s.reply(2, Reply::Failed("no space".into()));
+        s.reply(2, Reply::Have);
         assert!(s.step(false, t).is_empty(), "server still downloading");
         let out = s.step(true, t);
         assert_eq!(out.len(), 2);
         assert!(out.iter().all(|o| matches!(o, Out::Send(_, m) if m == "mount 7,9")));
         assert_eq!(s.step(true, t), vec![Out::Mount(vec![7, 9])]);
         assert!(s.pending.is_none());
+    }
+
+    #[test]
+    fn any_client_download_failure_aborts_live_mount_fail_closed() {
+        let t = Instant::now();
+        let mut s = Sync::<u32>::default();
+        s.players_with_payload(&[1, 2], None);
+        s.reply(1, Reply::Hello(Some(5)));
+        s.reply(2, Reply::Hello(Some(5)));
+        s.want(vec![7, 9], vec![9], t);
+
+        s.reply(1, Reply::Have);
+        assert!(s.step(true, t).is_empty(), "still waiting on client 2");
+
+        s.reply(2, Reply::Failed("no download progress for 180 s (0/1 ready)".into()));
+        // Aborts immediately even if server_ready is false, never sends `mount` or `Out::Mount`.
+        let out = s.step(false, t);
+        assert_eq!(
+            out,
+            vec![Out::Abort {
+                wanted: vec![7, 9],
+                new: vec![9],
+                failed: vec![(2, "no download progress for 180 s (0/1 ready)".into())],
+            }]
+        );
+        assert!(s.pending.is_none(), "pending cleared after abort");
+        assert!(s.step(true, t).is_empty(), "no subsequent mount after abort");
+    }
+
+    #[test]
+    fn client_mount_status_tracks_mounted_and_mount_failures() {
+        let t = Instant::now();
+        let mut s = Sync::<u32>::default();
+        s.players_with_payload(&[1, 2], None);
+        s.reply(1, Reply::Hello(Some(5)));
+        s.reply(2, Reply::Hello(Some(5)));
+        s.want(vec![7, 9], vec![9], t);
+        s.reply(1, Reply::Have);
+        s.reply(2, Reply::Have);
+        let _ = s.step(true, t); // sends `mount`
+        assert_eq!(s.step(true, t), vec![Out::Mount(vec![7, 9])]);
+        assert!(s.pending.is_none());
+
+        s.reply(1, Reply::Mounted(45.2));
+        s.reply(2, Reply::Failed("mount: Steam lists only [7] of [7,9] as installed".into()));
+        let (mounted, total, failed) = s.client_mount_status();
+        assert_eq!(mounted, 1);
+        assert_eq!(total, 2);
+        assert_eq!(
+            failed,
+            vec![(2, "mount: Steam lists only [7] of [7,9] as installed".into())]
+        );
+
+        // Disconnecting player 2 prunes its mount_failed entry.
+        s.players_with_payload(&[1], None);
+        assert_eq!(s.client_mount_status(), (1, 1, vec![]));
     }
 
     #[test]
@@ -254,7 +361,7 @@ mod tests {
         let mut out = s.set_wanted_payload(Some(7));
         out.sort_by_key(|o| match o {
             Out::Send(p, _) => *p,
-            Out::Mount(_) => u32::MAX,
+            Out::Mount(_) | Out::Abort { .. } => u32::MAX,
         });
         assert_eq!(out, vec![Out::Send(1, "payload v7".into()), Out::Send(4, "payload v7".into())]);
         assert!(s.set_wanted_payload(Some(7)).is_empty());
@@ -267,7 +374,7 @@ mod tests {
         let mut out = s.set_wanted_payload(Some(8));
         out.sort_by_key(|o| match o {
             Out::Send(p, _) => *p,
-            Out::Mount(_) => u32::MAX,
+            Out::Mount(_) | Out::Abort { .. } => u32::MAX,
         });
         assert_eq!(
             out,

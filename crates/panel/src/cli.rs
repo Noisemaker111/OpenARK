@@ -54,6 +54,8 @@ ark save-census <a.ark> [<b.ark>]
                              two saves, every class whose count differs
 ark backup                   back up every world now
 ark backups                  list backups
+ark restore-map <map> [latest|<backup.tar.gz>]
+                             fast 1-map save restore (~15 s, other maps untouched)
 ark update                   update the server files (running maps restart)
 ark password owner|friend <new>
 ark serve                    run the website (the ark-panel service does this)
@@ -251,6 +253,29 @@ fn status(p: &Panel) -> Result<(), String> {
     Ok(())
 }
 
+fn run_async<F: std::future::Future<Output = Result<String, String>>>(fut: F) -> Result<String, String> {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.block_on(fut)
+    } else {
+        tokio::runtime::Runtime::new()
+            .map_err(|e| format!("failed to create async runtime: {e}"))?
+            .block_on(fut)
+    }
+}
+
+fn cmd_restore_map(c: &crate::config::Config, rest: &[&str]) -> Result<(), String> {
+    let (map_arg, which) = match rest {
+        [map] => (*map, "latest"),
+        [map, backup] => (*map, *backup),
+        _ => return Err("usage: ark restore-map <map> [latest|<backup.tar.gz>]".into()),
+    };
+    let info = c.resolve_map(map_arg)?;
+    println!("restoring {} from {which} (other maps untouched)...", info.title);
+    let restored = run_async(crate::server::restore_map_fast(c, &info.map, which))?;
+    println!("restored {} from {restored} and started {}", info.title, info.map);
+    Ok(())
+}
+
 fn save_census(files: &[&str]) -> Result<(), String> {
     let cs = files.iter().map(|f| crate::arksplit::census(Path::new(f))).collect::<Result<Vec<_>, _>>()?;
     let row = |label: &str, f: &dyn Fn(&crate::arksplit::Census) -> usize| {
@@ -302,6 +327,7 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
         ["release", ref rest @ ..] => return crate::gate::cmd_release(&c, rest),
         ["rollback", ref rest @ ..] => return crate::gate::cmd_rollback(&c, rest),
         ["gate", ref rest @ ..] => return crate::gate::cmd_gate(&c, rest),
+        ["restore-map", ref rest @ ..] => return cmd_restore_map(&c, rest),
         ["save-census", ref files @ ..] if (1..=2).contains(&files.len()) => return save_census(files),
         ["help"] | ["--help"] | ["-h"] => {
             println!("{HELP}");
