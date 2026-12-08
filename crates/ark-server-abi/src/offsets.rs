@@ -106,10 +106,14 @@ pub const SCENE_COMP_CUSTOM_LOC_BYTE: usize = 0x100;
 pub const COMP_HAS_CACHED_OWNER: usize = 0xb0;
 pub const COMP_CACHED_OWNER: usize = 0xb8;
 
-/// `UCharacterMovementComponent` offsets (`CalcVelocity` 0x25767c0, `IsFalling` 0x2576710).
+/// `UCharacterMovementComponent` offsets (`CalcVelocity` 0x25767c0, `IsFalling` 0x2576710,
+/// `ApplyAccumulatedForces` 0x2594f10, `HandlePendingLaunch` 0x256c2e0).
 pub const MOVE_VELOCITY: usize = 0xdc;
 pub const MOVE_MODE: usize = 0x178;
+pub const MOVE_PENDING_FORCE: usize = 0x2bc;
+pub const MOVE_PENDING_IMPULSE: usize = 0x2c8;
 pub const MOVE_ACCEL: usize = 0x2d4;
+pub const MOVE_PENDING_LAUNCH: usize = 0x438;
 
 /// `USkeletalMeshComponent` Linux bitfields and tick flags.
 pub const MESH_TICK_FLAGS_39: usize = 0x39;
@@ -337,6 +341,13 @@ pub const LATENT_ACTIONS_HASH_SIZE: usize = 0x48;
 pub const LATENT_DEAD_OBJECTS_NUM: usize = 0xa8;
 pub const LATENT_PAIR_STRIDE: usize = 0x60;
 pub const LATENT_PAIR_NEXT_ID: usize = 0x58;
+
+/// `AMatineeActorManager::Tick` (0x26b3be0) and `AMatineeActor::MatineeActorManager` (+0x4e8, verified from `AMatineeActor::Tick` 0x269f810).
+pub const MATINEE_MANAGER_TICK: usize = 0x26b3be0;
+pub const MATINEE_MANAGER_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+pub const MATINEE_MANAGER_LIST_DATA: usize = 0x470;
+pub const MATINEE_MANAGER_LIST_NUM: usize = 0x478;
+pub const MATINEE_ACTOR_MANAGER_PTR: usize = 0x4e8;
 
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
