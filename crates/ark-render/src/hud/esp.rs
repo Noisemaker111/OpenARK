@@ -38,7 +38,7 @@ pub const FRIEND_SKY_COLOR: Color = Color::hex(0x88D8EE, 1.0);
 /// Muted neutral stone-white for other non-tribe, non-friend players under `All`.
 pub const FRIEND_OTHER_COLOR: Color = Color::hex(0xD4D8DF, 1.0);
 /// Subtle muted stone tint for genuinely dead/respawning friends.
-const FRIEND_DEAD_COLOR: Color = Color::hex(0xB8B2A8, 1.0);
+pub const FRIEND_DEAD_COLOR: Color = Color::hex(0xB8B2A8, 1.0);
 
 /// Authoritative server player visibility policy (`mapmeta` / `map_policy`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +70,9 @@ pub fn decode_mapmeta_msg(arg: &str) -> Option<MapMeta> {
     decode_mapmeta(arg)
 }
 
-/// Client-side display preference (can narrow server policy, never expand it).
+/// Client-side 3D overhead ESP display preference (can narrow server policy, never expand it).
+/// Map and minimap friend visibility are controlled independently via `minimap_layers` and
+/// `fullmap_layers`, so toggling this never hides friends on the map or minimap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClientPlayerMode {
     Off,
@@ -79,19 +81,23 @@ pub enum ClientPlayerMode {
 }
 
 impl ClientPlayerMode {
+    /// Toggles 3D overhead friend tags (`MapAndEsp` <-> `MapOnly`) without ever entering
+    /// legacy `Off` (which previously hid friends on the map & minimap).
     pub fn next(self) -> Self {
         match self {
-            Self::Off => Self::MapOnly,
-            Self::MapOnly => Self::MapAndEsp,
-            Self::MapAndEsp => Self::Off,
+            Self::MapAndEsp => Self::MapOnly,
+            Self::MapOnly | Self::Off => Self::MapAndEsp,
         }
+    }
+
+    pub fn esp_enabled(self) -> bool {
+        self == Self::MapAndEsp
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Off => "Off",
-            Self::MapOnly => "Map",
-            Self::MapAndEsp => "Map + ESP",
+            Self::MapAndEsp => "On",
+            Self::MapOnly | Self::Off => "Off",
         }
     }
 
@@ -184,8 +190,8 @@ pub struct EspStyle {
 }
 
 /// Smoothstep distance-scaling curve: clear through rocks/terrain at mid & long range
-/// (staying readable even across the island), smoothly shrinking up close (< 4 m) so
-/// side-by-side combat and building stay unobstructed.
+/// (staying readable even across the island), while keeping close-range wingman birds
+/// (>= 1.2 m) clearly labeled and visible without flickering off.
 pub fn friendly_esp_style(dist_m: f32) -> EspStyle {
     let d = dist_m.max(0.0);
     let smooth = |a: f32, b: f32, x: f32| -> f32 {
@@ -196,24 +202,26 @@ pub fn friendly_esp_style(dist_m: f32) -> EspStyle {
     let far_t = smooth(40.0, 250.0, d);
     let ultra_t = smooth(600.0, 1800.0, d);
 
-    let dot_radius_px = 2.2 + 2.3 * near_t + 3.0 * far_t - 2.0 * ultra_t;
+    let dot_radius_px = 3.2 + 1.8 * near_t + 2.5 * far_t - 2.0 * ultra_t;
     let font_scale = 0.58 + 0.24 * near_t + 0.26 * far_t - 0.18 * ultra_t;
-    let alpha = 0.42 + 0.54 * near_t - 0.18 * ultra_t;
+    let alpha = 0.72 + 0.24 * near_t - 0.18 * ultra_t;
 
     EspStyle {
         dot_radius_px,
         font_scale,
         alpha,
-        show_name: d >= 3.5,
+        show_name: d >= 1.2,
         show_distance: d >= 10.0,
         vertical_offset_uu: 38.0 + 18.0 * far_t,
     }
 }
 
-/// Authoritative policy gate for map pins.
+/// Authoritative policy gate for map/minimap pins.
+/// Independent per-map `layers.players` / `layers.tribe` checkboxes control whether friends
+/// appear on the minimap or full map; `ClientPlayerMode` only toggles 3D overhead ESP.
 #[inline]
-pub fn show_players_on_map(server: ServerPlayerVisibility, client: ClientPlayerMode) -> bool {
-    server != ServerPlayerVisibility::Off && client != ClientPlayerMode::Off
+pub fn show_players_on_map(server: ServerPlayerVisibility, _client: ClientPlayerMode) -> bool {
+    server != ServerPlayerVisibility::Off
 }
 
 /// Authoritative policy gate for through-walls overhead ESP.
@@ -310,9 +318,15 @@ struct TrackedFriend {
     local_updated_this_frame: bool,
 }
 
+#[inline]
+fn is_near_origin(p: [f32; 3]) -> bool {
+    p[0].abs() < 1.0 && p[1].abs() < 1.0 && p[2].abs() < 1.0
+}
+
 /// Pure mounted-vs-on-foot head anchor calculation (offline unit-testable).
-/// Ensures a friend riding a giant dino (Rex, Giga, Wyvern, Bronto) always has their overhead
-/// blip floating cleanly above the rider/mount instead of buried inside the dino mesh.
+/// Ensures a friend riding a bird or giant dino always has their overhead blip anchored cleanly
+/// above the rider/mount without falling back to local-relative `(0, 0, 0)` or floating so high
+/// that steep pitch clips it off-screen.
 #[allow(dead_code)]
 pub fn compute_mounted_head_position(
     survivor_loc: Option<[f32; 3]>,
@@ -322,25 +336,27 @@ pub fn compute_mounted_head_position(
 ) -> Option<([f32; 3], f32)> {
     let sh = if survivor_half_h.is_finite() { survivor_half_h.clamp(40.0, 220.0) } else { 96.0 };
     let dh = if dino_half_h.is_finite() { dino_half_h.clamp(40.0, 1200.0) } else { 140.0 };
-    match (survivor_loc, dino_loc) {
-        (Some(sl), Some(dl)) if sl.iter().all(|v| v.is_finite()) && dl.iter().all(|v| v.is_finite()) => {
+    let valid_sl = survivor_loc.filter(|p| p.iter().all(|v| v.is_finite()));
+    let valid_dl = dino_loc.filter(|p| p.iter().all(|v| v.is_finite()) && !is_near_origin(*p));
+    match (valid_sl, valid_dl) {
+        (Some(sl), Some(dl)) => {
+            if is_near_origin(sl) {
+                let z_off = (dh * 0.8 + 68.0).clamp(115.0, 420.0);
+                return Some((dl, z_off));
+            }
             let hdist = ((sl[0] - dl[0]).powi(2) + (sl[1] - dl[1]).powi(2)).sqrt();
             if hdist <= 2_500.0 {
-                let top_z = (sl[2] + sh + 24.0).max(dl[2] + dh + 28.0);
-                let z_off = (top_z - sl[2]).clamp(95.0, 560.0);
+                let top_z = (sl[2] + sh + 24.0).max(dl[2] + dh * 0.8 + 36.0);
+                let z_off = (top_z - sl[2]).clamp(95.0, 420.0);
                 Some((sl, z_off))
             } else {
-                let z_off = (dh + 68.0).clamp(130.0, 560.0);
+                let z_off = (dh * 0.8 + 68.0).clamp(115.0, 420.0);
                 Some((dl, z_off))
             }
         }
-        (Some(sl), None) if sl.iter().all(|v| v.is_finite()) => {
-            Some((sl, (sh + 24.0).clamp(95.0, 220.0)))
-        }
-        (None, Some(dl)) if dl.iter().all(|v| v.is_finite()) => {
-            Some((dl, (dh + 68.0).clamp(130.0, 560.0)))
-        }
-        _ => None,
+        (Some(sl), None) => Some((sl, (sh + 24.0).clamp(95.0, 220.0))),
+        (None, Some(dl)) => Some((dl, (dh * 0.8 + 68.0).clamp(115.0, 420.0))),
+        (None, None) => None,
     }
 }
 
@@ -596,7 +612,7 @@ impl FriendEspTracker {
                     if local_tribe_id >= WILD_TEAM_MAX && s.tribe_id == local_tribe_id {
                         tr.entry.is_tribe = true;
                     }
-                    tr.local_head_z_offset = Some(s.head_z_offset_uu.clamp(95.0, 560.0));
+                    tr.local_head_z_offset = Some(s.head_z_offset_uu.clamp(95.0, 420.0));
                     tr.local_bound_until_s = self.clock_s + LOCAL_HOLD_S;
                     tr.local_updated_this_frame = true;
                     matched += 1;
@@ -810,16 +826,16 @@ mod local_scan {
         }
     }
 
-    unsafe fn actor_yaw_deg(actor: *const c_void) -> f32 {
+    unsafe fn actor_yaw_deg(actor: *const c_void) -> Option<f32> {
         if (actor as usize) < 0x10000 {
-            return 0.0;
+            return None;
         }
         let root: *const c_void = unsafe { read(actor, AActor_RootComponent) };
         if (root as usize) < 0x10000 {
-            return 0.0;
+            return None;
         }
         let rot: [f32; 3] = unsafe { read(root, USceneComponent_RelativeRotation) };
-        if rot[1].is_finite() { rot[1] } else { 0.0 }
+        rot[1].is_finite().then_some(rot[1])
     }
 
     pub(super) unsafe fn read_local_replicated_pawns(pc: *mut c_void) -> Vec<LocalPawnSample> {
@@ -867,11 +883,10 @@ mod local_scan {
                 else {
                     continue;
                 };
-                let yaw_deg = if let Some(d) = dino {
-                    unsafe { actor_yaw_deg(d) }
-                } else {
-                    unsafe { actor_yaw_deg(actor) }
-                };
+                let yaw_deg = dino
+                    .and_then(|d| unsafe { actor_yaw_deg(d) })
+                    .or_else(|| unsafe { actor_yaw_deg(actor) })
+                    .unwrap_or(0.0);
                 let linked_player_id: u64 = unsafe { read(actor, AShooterCharacter_LinkedPlayerDataID) };
                 let tribe_id: i32 = unsafe { read(actor, AActor_TargetingTeam) };
                 let name = unsafe { read_fstring_safe(actor, AShooterCharacter_PlayerName) };
@@ -898,6 +913,55 @@ mod local_scan {
 // ---------------------------------------------------------------------------
 // Clean Always-Visible Through-Rocks/Ground Overhead Friend Renderer
 // ---------------------------------------------------------------------------
+
+#[inline]
+fn project_world_point(world: [f32; 3], vp: &[[f32; 4]; 4], clip_x: f32, clip_y: f32) -> Option<[f32; 2]> {
+    let cx = world[0] * vp[0][0] + world[1] * vp[1][0] + world[2] * vp[2][0] + vp[3][0];
+    let cy = world[0] * vp[0][1] + world[1] * vp[1][1] + world[2] * vp[2][1] + vp[3][1];
+    let cw = world[0] * vp[0][3] + world[1] * vp[1][3] + world[2] * vp[2][3] + vp[3][3];
+    if !cw.is_finite() || cw <= 1.0 {
+        return None;
+    }
+    let sx = ((cx / cw) * 0.5 + 0.5) * clip_x;
+    let sy = (0.5 - (cy / cw) * 0.5) * clip_y;
+    if !sx.is_finite() || !sy.is_finite() {
+        return None;
+    }
+    Some([sx, sy])
+}
+
+/// Projects a friend's overhead anchor to screen coordinates, falling back along the rider/mount
+/// vertical axis (`head -> mid -> body`) whenever steep camera pitch or flying directly above or
+/// beside a bird clips the elevated head anchor off-screen while the rider/bird is still visible.
+pub fn project_friend_anchor(
+    body_world: [f32; 3],
+    head_z_offset: f32,
+    vp: &[[f32; 4]; 4],
+    clip_x: f32,
+    clip_y: f32,
+) -> Option<[f32; 2]> {
+    if !clip_x.is_finite() || !clip_y.is_finite() || clip_x <= 1.0 || clip_y <= 1.0 {
+        return None;
+    }
+    let z_off = if head_z_offset.is_finite() { head_z_offset.max(0.0) } else { 0.0 };
+    let head = [body_world[0], body_world[1], body_world[2] + z_off];
+    if let Some([sx, sy]) = project_world_point(head, vp, clip_x, clip_y) {
+        if sx >= -24.0 && sx <= clip_x + 24.0 && sy >= -24.0 && sy <= clip_y + 24.0 {
+            return Some([sx, sy]);
+        }
+    }
+    let max_x = (clip_x - 16.0).max(16.0);
+    let max_y = (clip_y - 16.0).max(22.0);
+    for frac in [0.5_f32, 0.0_f32] {
+        let pt = [body_world[0], body_world[1], body_world[2] + z_off * frac];
+        if let Some([sx, sy]) = project_world_point(pt, vp, clip_x, clip_y) {
+            if sx >= 0.0 && sx <= clip_x && sy >= 0.0 && sy <= clip_y {
+                return Some([sx.clamp(16.0, max_x), sy.clamp(22.0, max_y)]);
+            }
+        }
+    }
+    None
+}
 
 #[allow(clippy::too_many_arguments)]
 fn draw_one_friend(
@@ -928,26 +992,16 @@ fn draw_one_friend(
 
     let dist_m = vec_dist(cam_loc, p.world) / 100.0;
     let style = friendly_esp_style(dist_m);
-    let head_z = match local_head_z_offset {
-        Some(local_z) => p.world[2] + local_z + (style.vertical_offset_uu - 38.0).max(0.0),
+    let head_z_offset = match local_head_z_offset {
+        Some(local_z) => local_z + (style.vertical_offset_uu - 38.0).max(0.0),
         None => {
             let base_head = if p.riding { 185.0 } else { 110.0 };
-            p.world[2] + base_head + style.vertical_offset_uu
+            base_head + style.vertical_offset_uu
         }
     };
-    let head = [p.world[0], p.world[1], head_z];
-
-    let cx = head[0] * vp[0][0] + head[1] * vp[1][0] + head[2] * vp[2][0] + vp[3][0];
-    let cy = head[0] * vp[0][1] + head[1] * vp[1][1] + head[2] * vp[2][1] + vp[3][1];
-    let cw = head[0] * vp[0][3] + head[1] * vp[1][3] + head[2] * vp[2][3] + vp[3][3];
-    if !cw.is_finite() || cw <= 1.0 {
+    let Some([sx, sy]) = project_friend_anchor(p.world, head_z_offset, vp, list.clip_x, list.clip_y) else {
         return;
-    }
-    let sx = ((cx / cw) * 0.5 + 0.5) * list.clip_x;
-    let sy = (0.5 - (cy / cw) * 0.5) * list.clip_y;
-    if sx < -40.0 || sx > list.clip_x + 40.0 || sy < -40.0 || sy > list.clip_y + 40.0 {
-        return;
-    }
+    };
 
     let alpha = if p.alive { style.alpha } else { style.alpha * 0.58 };
     let base_col = if !p.alive {
@@ -973,7 +1027,7 @@ fn draw_one_friend(
             (false, true) => format!("{} (Dead)  {}", p.name, format_distance(dist_m)),
             (false, false) => format!("{} (Dead)", p.name),
         };
-        let text_y = sy - marker_sz - 10.0 * style.font_scale;
+        let text_y = (sy - marker_sz - 10.0 * style.font_scale).max(8.0);
         // Pure shadowed ARK HUD text matching native tribe nameplates (always visible through rocks & ground).
         list.draw_styled_text(
             sx,
@@ -1045,17 +1099,24 @@ mod tests {
 
     #[test]
     fn smoothstep_friendly_esp_scales_large_afar_and_tiny_up_close() {
+        let s1 = friendly_esp_style(1.0);
         let s3 = friendly_esp_style(3.0);
         let s15 = friendly_esp_style(15.0);
         let s100 = friendly_esp_style(100.0);
         let s350 = friendly_esp_style(350.0);
         let s2000 = friendly_esp_style(2000.0);
 
-        // Up close (< 3.5 m): tiny subtle dot, name hidden, low alpha.
-        assert!(!s3.show_name);
+        // Point-blank (< 1.2 m): name hidden, dot stays clearly visible.
+        assert!(!s1.show_name);
+        assert!(!s1.show_distance);
+        assert!((s1.dot_radius_px - 3.2).abs() < 0.05);
+        assert!((s1.alpha - 0.72).abs() < 0.02);
+
+        // Close-range wingman birds (2-4 m): nameplate stays visible and dot stays readable!
+        assert!(s3.show_name);
         assert!(!s3.show_distance);
-        assert!(s3.dot_radius_px < 2.6);
-        assert!(s3.alpha < 0.5);
+        assert!(s3.dot_radius_px >= 3.2 && s3.dot_radius_px < 3.6);
+        assert!(s3.alpha >= 0.72 && s3.alpha < 0.80);
 
         // 15 m: name + distance appear, still compact.
         assert!(s15.show_name);
@@ -1080,9 +1141,21 @@ mod tests {
     fn server_policy_gates_client_visibility_and_decodes_canonical_and_legacy_formats() {
         assert!(!show_players_on_map(ServerPlayerVisibility::Off, ClientPlayerMode::MapAndEsp));
         assert!(!show_friendly_esp(ServerPlayerVisibility::Off, ClientPlayerMode::MapAndEsp));
+        // Map/minimap pins are gated ONLY by server policy + per-map layers, NEVER killed by client ESP mode.
+        assert!(show_players_on_map(ServerPlayerVisibility::Tribe, ClientPlayerMode::Off));
         assert!(show_players_on_map(ServerPlayerVisibility::Tribe, ClientPlayerMode::MapOnly));
+        assert!(show_players_on_map(ServerPlayerVisibility::Tribe, ClientPlayerMode::MapAndEsp));
+        assert!(!show_friendly_esp(ServerPlayerVisibility::Tribe, ClientPlayerMode::Off));
         assert!(!show_friendly_esp(ServerPlayerVisibility::Tribe, ClientPlayerMode::MapOnly));
         assert!(show_friendly_esp(ServerPlayerVisibility::Tribe, ClientPlayerMode::MapAndEsp));
+
+        // Toggling ClientPlayerMode cycles cleanly between MapAndEsp <-> MapOnly and never enters Off.
+        assert_eq!(ClientPlayerMode::MapAndEsp.next(), ClientPlayerMode::MapOnly);
+        assert_eq!(ClientPlayerMode::MapOnly.next(), ClientPlayerMode::MapAndEsp);
+        assert_eq!(ClientPlayerMode::Off.next(), ClientPlayerMode::MapAndEsp);
+        assert_eq!(ClientPlayerMode::parse("off"), ClientPlayerMode::Off);
+        assert_eq!(ClientPlayerMode::parse("map"), ClientPlayerMode::MapOnly);
+        assert_eq!(ClientPlayerMode::parse("esp"), ClientPlayerMode::MapAndEsp);
 
         // Canonical server `mapplayers <seq>/<total> steam64|pid|tribe|x|y|z|yaw|hp|flags|name`
         let p0 = decode_players_msg(
@@ -1179,7 +1252,10 @@ mod tests {
             340.0,
         )
         .unwrap();
-        assert!(mount_head_z >= 260.0, "giant dino clearance must sit above dino top, got {mount_head_z}");
+        assert!(
+            mount_head_z >= 200.0 && mount_head_z <= 420.0,
+            "giant dino clearance must sit cleanly above rider/mount without floating too high, got {mount_head_z}"
+        );
         let fused = tracker.apply_local_pawns(
             &[LocalPawnSample {
                 linked_player_id: 201,
@@ -1205,5 +1281,70 @@ mod tests {
         assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("Sismeel") && text.contains("51 m"))));
         // Verify ZERO dark webpage box rects behind friend nameplates.
         assert!(!list.cmds.iter().any(|c| matches!(c, DrawCmd::Rect { .. })));
+    }
+
+    #[test]
+    fn bird_steep_angle_projection_falls_back_to_visible_body_and_origin_survivor_uses_dino() {
+        // 1. Friend mounted on a bird flying just ahead and high above camera (3 m forward, 1.5 m up):
+        // With 90 deg HFOV & 16:9 aspect (fy = 16/9), `head = z + 223` projects far above top edge
+        // (sy < -40), while the rider/bird body is still cleanly visible inside the screen!
+        let cam = [0.0, 0.0, 0.0];
+        let vp = mock_vp(cam, 90.0, 16.0 / 9.0);
+        let body = [300.0, 0.0, 140.0];
+        let head_z_off = 223.0;
+        let head_raw = project_world_point([body[0], body[1], body[2] + head_z_off], &vp, 1920.0, 1080.0).unwrap();
+        assert!(head_raw[1] < -40.0, "test precondition: elevated head must clip above screen, got y={}", head_raw[1]);
+
+        let anchored = project_friend_anchor(body, head_z_off, &vp, 1920.0, 1080.0)
+            .expect("body/mid fallback must keep steep-angle bird rider visible");
+        assert!(anchored[0] >= 16.0 && anchored[0] <= 1904.0);
+        assert!(anchored[1] >= 22.0 && anchored[1] <= 1064.0);
+
+        // Drawing the mounted friend at this close steep bird angle emits BOTH diamond pip AND nameplate!
+        let bird_friend = LivePlayerEntry {
+            steam_id: 76561198000000002,
+            pid: 42,
+            name: "Shane".into(),
+            tribe: "Ours".into(),
+            tribe_id: 50001,
+            world: body,
+            yaw_deg: 0.0,
+            hp_pct: 100.0,
+            alive: true,
+            riding: true,
+            has_shoulder_pet: false,
+            is_tribe: true,
+            is_ally: false,
+            from_local_pawn: true,
+        };
+        let mut list = DrawList::new(1920.0, 1080.0);
+        draw_friendly_esp(
+            &mut list,
+            &[bird_friend],
+            76561198000000001,
+            50001,
+            cam,
+            &vp,
+            ServerPlayerVisibility::Tribe,
+            ClientPlayerMode::MapAndEsp,
+        );
+        assert!(
+            list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Shane")),
+            "close-range steep-angle bird rider nameplate must render cleanly"
+        );
+
+        // Friend completely behind camera still returns None.
+        assert!(project_friend_anchor([-300.0, 0.0, 140.0], head_z_off, &vp, 1920.0, 1080.0).is_none());
+
+        // 2. Attached rider reporting near-origin (0,0,0) falls back cleanly to valid world-space dino_loc.
+        let (pos, z_off) = compute_mounted_head_position(
+            Some([0.0, 0.0, 0.0]),
+            96.0,
+            Some([12_000.0, -4_500.0, 1_800.0]),
+            90.0,
+        )
+        .unwrap();
+        assert_eq!(pos, [12_000.0, -4_500.0, 1_800.0]);
+        assert!(z_off >= 115.0 && z_off <= 420.0);
     }
 }

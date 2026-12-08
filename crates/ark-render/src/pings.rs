@@ -629,6 +629,7 @@ pub fn classify_creature_status(input: DinoStatusInput<'_>) -> CreatureKind {
 }
 
 /// Convenience wrapper classifying a dino from `TargetingTeam` + species text alone.
+#[allow(dead_code)]
 pub fn classify_creature_kind(targeting_team: i32, descriptive: &str, class_name: &str) -> CreatureKind {
     classify_creature_status(DinoStatusInput {
         targeting_team,
@@ -1141,9 +1142,34 @@ static STATE: Mutex<State> = Mutex::new(State {
 });
 static BENCH_TRIGGER: AtomicBool = AtomicBool::new(false);
 static LAST_DRAWN_ID: AtomicU32 = AtomicU32::new(0);
+static LOGGED_DRAWN_IDS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 static HUD_FRAMES_UNPROJECTED: AtomicU32 = AtomicU32::new(0);
 static BENCH_SENT_AT: Mutex<Option<Instant>> = Mutex::new(None);
 static PING_RECEIVED_AT: Mutex<Option<(u32, Instant)>> = Mutex::new(None);
+
+const MAX_LOGGED_DRAWN_IDS: usize = 64;
+
+/// Records `id` in the bounded ring of already-logged drawn pings and returns `true`
+/// ONLY the first time `id` is seen, preventing multi-ping per-frame log/telemetry spam.
+fn mark_ping_logged_once(seen: &mut Vec<u64>, id: u64) -> bool {
+    if seen.contains(&id) {
+        return false;
+    }
+    if seen.len() >= MAX_LOGGED_DRAWN_IDS {
+        seen.remove(0);
+    }
+    seen.push(id);
+    true
+}
+
+fn ping_was_logged_drawn(id: u32) -> bool {
+    if LAST_DRAWN_ID.load(Relaxed) == id {
+        return true;
+    }
+    LOGGED_DRAWN_IDS
+        .try_lock()
+        .is_ok_and(|seen| seen.contains(&u64::from(id)))
+}
 
 /// Queues a single ping from a bench script (`ping` step).
 pub fn request_bench_ping() {
@@ -1966,14 +1992,15 @@ pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
     let drawn = draw_render_pings_to_list(&mut list, &pings, &vp, me, &cfg);
     ctx.submit_draw_list(&list);
 
-    for (p, x, y, dist_text) in &drawn {
-        record_drawn_if_new(p, *x, *y, dist_text);
-    }
-
-    if drawn.is_empty() {
+    if !drawn.is_empty() {
+        HUD_FRAMES_UNPROJECTED.store(0, Relaxed);
+        for (p, x, y, dist_text) in &drawn {
+            record_drawn_if_new(p, *x, *y, dist_text);
+        }
+    } else {
         let newest = pings.last().map(|ap| ap.active.ping.id).unwrap_or(0);
         if newest != 0
-            && LAST_DRAWN_ID.load(Relaxed) != newest
+            && !ping_was_logged_drawn(newest)
             && HUD_FRAMES_UNPROJECTED.fetch_add(1, Relaxed) + 1 == 60
         {
             crate::log("pings: ping received from server but never projected on HUD after 60 frames");
@@ -1983,7 +2010,11 @@ pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
 }
 
 fn record_drawn_if_new(p: &Ping, x: f32, y: f32, dist: &str) {
-    if LAST_DRAWN_ID.swap(p.id, Relaxed) != p.id {
+    LAST_DRAWN_ID.store(p.id, Relaxed);
+    let is_new = LOGGED_DRAWN_IDS
+        .try_lock()
+        .is_ok_and(|mut seen| mark_ping_logged_once(&mut seen, u64::from(p.id)));
+    if is_new {
         HUD_FRAMES_UNPROJECTED.store(0, Relaxed);
         if let Ok(mut rx) = PING_RECEIVED_AT.try_lock() {
             *rx = None;
@@ -2532,7 +2563,7 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         }
     }
     if let Ok(mut rx) = PING_RECEIVED_AT.try_lock() {
-        if rx.is_some_and(|(id, t)| LAST_DRAWN_ID.load(Relaxed) != id && t.elapsed().as_secs() >= 10) {
+        if rx.is_some_and(|(id, t)| !ping_was_logged_drawn(id) && t.elapsed().as_secs() >= 10) {
             *rx = None;
             crate::log("pings: ping received from server but AShooterHUD::DrawHUD did not draw it within 10 s");
             crate::diag::event("ping_failed", "ping received from server but HUD did not draw it within 10 s", "");
@@ -2630,6 +2661,9 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
 /// disconnecting from a server or deactivating for hot-swap.
 pub fn forget() {
     LAST_DRAWN_ID.store(0, Relaxed);
+    if let Ok(mut seen) = LOGGED_DRAWN_IDS.lock() {
+        seen.clear();
+    }
     HUD_FRAMES_UNPROJECTED.store(0, Relaxed);
     if let Ok(mut s) = BENCH_SENT_AT.lock() {
         *s = None;
@@ -3220,5 +3254,32 @@ mod tests {
         let (ax, ay) = layout_taming_card(near_right, 220.0, 44.0, 1920.0, 1080.0);
         assert!(ax + 220.0 <= 1908.5);
         assert!(ay + 44.0 <= near_right.cy - near_right.half_h);
+    }
+
+    #[test]
+    fn multi_ping_draw_logs_each_ping_exactly_once_and_bounds_seen_ring() {
+        let mut seen = Vec::new();
+        let mut logged = 0usize;
+        // Two simultaneous active pings rendered across 100 frames must log exactly once each (2 total, not 200!).
+        for _frame in 0..100 {
+            if mark_ping_logged_once(&mut seen, 10) {
+                logged += 1;
+            }
+            if mark_ping_logged_once(&mut seen, 11) {
+                logged += 1;
+            }
+        }
+        assert_eq!(logged, 2);
+        assert_eq!(seen, vec![10, 11]);
+
+        // Ring stays bounded at MAX_LOGGED_DRAWN_IDS (64) and evicts oldest IDs cleanly.
+        let mut ring = Vec::new();
+        for id in 0..80u64 {
+            assert!(mark_ping_logged_once(&mut ring, id));
+        }
+        assert_eq!(ring.len(), MAX_LOGGED_DRAWN_IDS);
+        assert!(!mark_ping_logged_once(&mut ring, 79));
+        assert!(!ring.contains(&0));
+        assert!(ring.contains(&79));
     }
 }

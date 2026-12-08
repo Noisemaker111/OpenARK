@@ -10,7 +10,7 @@ use crate::hud::beacons::{DEATH_WAYPOINT_ID, WaypointDisplay};
 use crate::hud::canvas::{Color, FontKind, MarkerShape, palette, solid_tri};
 use crate::hud::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};
 use crate::hud::esp::{
-    ClientPlayerMode, FRIEND_OTHER_COLOR, FRIEND_SKY_COLOR, FRIEND_TRIBE_COLOR, LivePlayerEntry,
+    FRIEND_DEAD_COLOR, FRIEND_OTHER_COLOR, FRIEND_SKY_COLOR, FRIEND_TRIBE_COLOR, LivePlayerEntry,
     ServerPlayerVisibility, show_players_on_map,
 };
 use crate::hud::inspect::{InspectPanelHit, InspectPanelState, InspectViewMode, draw_inspect_panel};
@@ -1312,7 +1312,9 @@ impl MapUiState {
         snap: &WorldHudSnapshot,
         live_players: &[LivePlayerEntry],
     ) -> Option<LivePlayerEntry> {
-        if !show_players_on_map(self.last_server_policy, cfg.player_overlay_mode) {
+        if !show_players_on_map(self.last_server_policy, cfg.player_overlay_mode)
+            || !(cfg.fullmap_layers.players || cfg.fullmap_layers.tribe)
+        {
             return None;
         }
         let mut best: Option<(f32, LivePlayerEntry)> = None;
@@ -2623,7 +2625,7 @@ impl MapUiState {
 
         // Right-aligned toolbar buttons (computed first so the left title never overlaps them)
         let mut bx = px + total_w - 6.0;
-        let players_lbl = format!("Players: {}", cfg.player_overlay_mode.label());
+        let esp_lbl = format!("ESP: {}", cfg.player_overlay_mode.label());
         if self.interactive {
             let buttons: [(&str, HitId, bool, f32); 7] = [
                 ("Close", HitId::TopClose, false, 42.0),
@@ -2631,7 +2633,7 @@ impl MapUiState {
                 ("Settings", HitId::TopSettings, self.settings_open, 56.0),
                 ("Spawns", HitId::TopSpawns, self.spawns_open, 52.0),
                 ("Draw", HitId::TopDraw, self.draw_mode, 40.0),
-                (&players_lbl, HitId::TopPlayersMode, cfg.player_overlay_mode != ClientPlayerMode::Off, 86.0),
+                (&esp_lbl, HitId::TopPlayersMode, cfg.player_overlay_mode.esp_enabled(), 62.0),
                 (
                     if cfg.fullmap.imagery == MapImageryMode::Terrain { "Terrain" } else { "Map" },
                     HitId::TopTerrain,
@@ -3290,7 +3292,15 @@ impl MapUiState {
                 self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Custom M Map", cfg.fullmap.enabled, HitId::SetFullmapToggle);
                 self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Map Opacity", &format!("{:.0}%", cfg.fullmap.opacity * 100.0), HitId::SetFullmapOpacityMinus, HitId::SetFullmapOpacityPlus);
                 self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Open Cursor", cfg.fullmap.open_interactive, HitId::SetFullmapInteractiveDefault);
-                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Players/ESP", cfg.player_overlay_mode.label(), HitId::SetPlayerOverlayMode);
+                self.draw_toggle_row(
+                    ctx,
+                    x + pad,
+                    &mut cy,
+                    iw,
+                    "3D Friend Tags",
+                    cfg.player_overlay_mode.esp_enabled(),
+                    HitId::SetPlayerOverlayMode,
+                );
             }
             SettingsTab::Layers => {
                 ctx.draw_text(x + pad, cy, "Layer", FontKind::Small, 0.74, palette::TEXT_MUTED);
@@ -3519,6 +3529,7 @@ impl MapUiState {
 
 /// Shared per-player visibility & color predicate used identically by minimap, full map,
 /// condensed glance map, and right-click picking.
+/// - Dead/respawning friends with valid coordinates -> muted stone (`FRIEND_DEAD_COLOR`)
 /// - Tribe members -> `layers.tribe`, soft tribe green (`FRIEND_TRIBE_COLOR`)
 /// - Allied tribe -> `layers.tribe || layers.players`, soft sky-blue (`FRIEND_SKY_COLOR`)
 /// - Steam Friends -> `layers.players`, soft sky-blue (`FRIEND_SKY_COLOR`)
@@ -3530,7 +3541,10 @@ pub fn live_player_color_and_visible(
     layers: LayerFilter,
     is_friend: &dyn Fn(u64) -> bool,
 ) -> Option<Color> {
-    if !p.alive || (snap.steam_id != 0 && p.steam_id == snap.steam_id) {
+    if snap.steam_id != 0 && p.steam_id == snap.steam_id {
+        return None;
+    }
+    if !p.world.iter().all(|v| v.is_finite()) || (!p.alive && p.world == [0.0, 0.0, 0.0]) {
         return None;
     }
     let is_tribe = p.is_tribe || (snap.tribe_id >= 50_000 && p.tribe_id == snap.tribe_id);
@@ -3549,7 +3563,9 @@ pub fn live_player_color_and_visible(
     if !layer_on {
         return None;
     }
-    if is_tribe {
+    if !p.alive {
+        Some(FRIEND_DEAD_COLOR)
+    } else if is_tribe {
         Some(FRIEND_TRIBE_COLOR)
     } else if is_steam_fr || is_ally {
         Some(FRIEND_SKY_COLOR)
@@ -4566,6 +4582,98 @@ mod tests {
         assert!(live_player_color_and_visible(&tribe_mate, &snap, ServerPlayerVisibility::All, tribe_only, &is_fr).is_some());
         assert!(live_player_color_and_visible(&steam_friend, &snap, ServerPlayerVisibility::All, tribe_only, &is_fr).is_none());
         assert!(live_player_color_and_visible(&stranger, &snap, ServerPlayerVisibility::All, tribe_only, &is_fr).is_none());
+
+        // Dead tribe friend with valid coordinates stays visible in muted stone instead of vanishing;
+        // unspawned `(0,0,0)` dead entries and non-finite coordinates are skipped.
+        let dead_valid = LivePlayerEntry {
+            alive: false,
+            world: [1200.0, -800.0, 150.0],
+            ..tribe_mate.clone()
+        };
+        assert_eq!(
+            live_player_color_and_visible(&dead_valid, &snap, ServerPlayerVisibility::Tribe, all_on, &is_fr),
+            Some(FRIEND_DEAD_COLOR)
+        );
+        let dead_origin = LivePlayerEntry { alive: false, world: [0.0, 0.0, 0.0], ..tribe_mate.clone() };
+        assert!(live_player_color_and_visible(&dead_origin, &snap, ServerPlayerVisibility::Tribe, all_on, &is_fr).is_none());
+        let nan_pos = LivePlayerEntry { world: [f32::NAN, 0.0, 0.0], ..tribe_mate };
+        assert!(live_player_color_and_visible(&nan_pos, &snap, ServerPlayerVisibility::Tribe, all_on, &is_fr).is_none());
+    }
+
+    #[test]
+    fn toggling_esp_top_bar_never_hides_map_or_minimap_friends_or_blocks_right_click() {
+        use crate::hud::draw_cmd::DrawCmd;
+        use crate::hud::esp::ClientPlayerMode;
+
+        let mut ui = MapUiState::default();
+        ui.full_open = true;
+        ui.interactive = true;
+        let mut cfg = MapSettings::default();
+        let snap = WorldHudSnapshot { steam_id: 76561198000000001, tribe_id: 50001, ..Default::default() };
+        let atlas = builtin_fallback_atlas("TheIsland");
+        let players = vec![LivePlayerEntry {
+            steam_id: 76561198000000002,
+            pid: 99,
+            name: "Shane".into(),
+            tribe: "Ours".into(),
+            tribe_id: 50001,
+            world: [40_000.0, 0.0, 150.0],
+            yaw_deg: 0.0,
+            hp_pct: 100.0,
+            alive: true,
+            riding: true,
+            has_shoulder_pet: false,
+            is_tribe: true,
+            is_ally: false,
+            from_local_pawn: false,
+        }];
+        let extras = MapDrawExtras {
+            live_players: &players,
+            server_policy: ServerPlayerVisibility::Tribe,
+            ..Default::default()
+        };
+        let mut wps = Vec::new();
+        let mut strokes = Vec::new();
+
+        // Click top bar ESP toggle once: switches cleanly to MapOnly (NEVER Off!).
+        let mut acts = Vec::new();
+        ui.apply_hit(HitId::TopPlayersMode, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut acts);
+        assert_eq!(cfg.player_overlay_mode, ClientPlayerMode::MapOnly);
+
+        // Full map and minimap STILL draw Shane, and right-clicking Shane still opens player menu!
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Shane")));
+        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "ESP: Off")));
+
+        let [pu, pv] = snap.gps.world_to_uv(40_000.0, 0.0);
+        let pt = uv_to_fullmap_screen(pu, pv, ui.last_viewport);
+        ui.handle_event_with_settings(
+            UiEvent::RightDown { x: pt[0], y: pt[1] },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &players,
+        );
+        assert!(ui.player_menu.open, "right-clicking a friend on full map must work when 3D ESP is Off");
+        assert_eq!(ui.player_menu.target.as_ref().unwrap().name, "Shane");
+        ui.player_menu.close();
+
+        // Even with legacy `ClientPlayerMode::Off`, both full map and minimap keep friends visible,
+        // and clicking toggles cleanly back to MapAndEsp!
+        cfg.player_overlay_mode = ClientPlayerMode::Off;
+        let mut list_off = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list_off, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+        assert!(list_off.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Shane")));
+        ui.full_open = false;
+        let mut mini_only = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut mini_only, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+        assert!(mini_only.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Shane")));
+        ui.apply_hit(HitId::TopPlayersMode, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut acts);
+        assert_eq!(cfg.player_overlay_mode, ClientPlayerMode::MapAndEsp);
     }
 
     #[test]

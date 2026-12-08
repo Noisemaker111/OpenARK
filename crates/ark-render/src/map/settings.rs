@@ -7,6 +7,7 @@ use std::sync::{Mutex, OnceLock};
 
 pub const SETTINGS_FILE: &str = "ark-map-settings.json";
 pub const SETTINGS_INI_FILE: &str = "ark-map-settings.ini";
+pub const SETTINGS_VERSION: u32 = 2;
 
 pub const MINIMAP_MIN_SIZE: f32 = 140.0;
 pub const MINIMAP_MAX_SIZE: f32 = 420.0;
@@ -368,7 +369,7 @@ pub struct MapSettings {
 impl Default for MapSettings {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: SETTINGS_VERSION,
             ping: PingSettings::default(),
             minimap: MinimapSettings::default(),
             fullmap: FullMapSettings::default(),
@@ -522,6 +523,7 @@ impl MapSettings {
 
     pub fn from_json(raw: &str) -> Self {
         let mut s = Self::default();
+        let loaded_version = find_u32(raw, "version").unwrap_or(1);
         if let Some(v) = find_bool(raw, "ping_enabled") { s.ping.enabled = v; }
         if let Some(v) = find_i32(raw, "ping_key_vk") { s.ping.key_vk = v; }
         if let Some(v) = find_str(raw, "ping_color_hex") {
@@ -605,9 +607,21 @@ impl MapSettings {
         if let Some(v) = find_str(raw, "player_overlay_mode") {
             s.player_overlay_mode = ClientPlayerMode::parse(&v);
         }
+        // v1 -> v2 auto-migration: in v1, clicking the top bar's "Players: Map + ESP" button once
+        // cycled directly into `player_overlay_mode: "off"`, which silently wiped friends off both
+        // the minimap and full map even when `minimap_layers.players` / `fullmap_layers.players`
+        // were enabled. Auto-heal stale v1 files back to `MapAndEsp` and upgrade schema to v2.
+        if loaded_version < SETTINGS_VERSION
+            && s.player_overlay_mode == ClientPlayerMode::Off
+            && (s.minimap_layers.players || s.fullmap_layers.players)
+        {
+            s.player_overlay_mode = ClientPlayerMode::MapAndEsp;
+        }
+        s.version = SETTINGS_VERSION;
         s
     }
 
+    #[allow(dead_code)]
     pub fn load_from(path: &Path) -> Self {
         std::fs::read_to_string(path).map(|raw| Self::from_json(&raw)).unwrap_or_default()
     }
@@ -775,14 +789,33 @@ impl MapSettings {
         out
     }
 
-    /// Loads `ark-map-settings.json` first and overlays `ark-map-settings.ini` on top so manual
-    /// INI edits and saved minimap layout/shape always take effect cleanly.
-    pub fn load_with_ini(json_path: &Path, ini_path: &Path) -> Self {
-        let mut s = Self::load_from(json_path);
+    /// Loads `ark-map-settings.json` first and overlays `ark-map-settings.ini` on top, returning
+    /// `(settings, migrated)` where `migrated` is `true` when an older `< SETTINGS_VERSION` JSON
+    /// file was loaded and should be persisted at `SETTINGS_VERSION`.
+    pub fn load_with_ini_migrated(json_path: &Path, ini_path: &Path) -> (Self, bool) {
+        let mut migrated = false;
+        let mut s = match std::fs::read_to_string(json_path) {
+            Ok(raw) => {
+                let loaded_version = find_u32(&raw, "version").unwrap_or(1);
+                let parsed = Self::from_json(&raw);
+                if loaded_version < SETTINGS_VERSION {
+                    migrated = true;
+                }
+                parsed
+            }
+            Err(_) => Self::default(),
+        };
         if let Ok(raw_ini) = std::fs::read_to_string(ini_path) {
             s.apply_ini(&raw_ini);
         }
-        s
+        (s, migrated)
+    }
+
+    /// Loads `ark-map-settings.json` first and overlays `ark-map-settings.ini` on top so manual
+    /// INI edits and saved minimap layout/shape always take effect cleanly.
+    #[allow(dead_code)]
+    pub fn load_with_ini(json_path: &Path, ini_path: &Path) -> Self {
+        Self::load_with_ini_migrated(json_path, ini_path).0
     }
 
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
@@ -1001,7 +1034,17 @@ fn settings_ini_path() -> PathBuf {
 
 fn store() -> &'static Mutex<MapSettings> {
     SETTINGS.get_or_init(|| {
-        Mutex::new(MapSettings::load_with_ini(&settings_path(), &settings_ini_path()))
+        let json_path = settings_path();
+        let ini_path = settings_ini_path();
+        let (cfg, migrated) = MapSettings::load_with_ini_migrated(&json_path, &ini_path);
+        if migrated && cfg.save_to(&json_path).is_ok() {
+            crate::log(&format!(
+                "map: migrated ark-map-settings.json to v{} (player_overlay_mode={})",
+                cfg.version,
+                cfg.player_overlay_mode.wire()
+            ));
+        }
+        Mutex::new(cfg)
     })
 }
 
@@ -1207,5 +1250,60 @@ mod tests {
         assert!((cx1 - (1920.0 - 420.0 - 14.0)).abs() < 1e-3);
         assert!((cy1 - (1080.0 - 420.0 - MINIMAP_HUD_LINE_H - 14.0)).abs() < 1e-3);
         assert!((fx1 - 1.0).abs() < 1e-5 && (fy1 - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn v1_off_trap_migrates_to_v2_esp_while_explicit_v2_map_is_preserved() {
+        // Stale v1 JSON with `player_overlay_mode: "off"` while `players: true` auto-heals to v2 `MapAndEsp`.
+        let stale_v1 = r#"{
+            "version": 1,
+            "minimap_layers": {"players":true,"tribe":true},
+            "fullmap_layers": {"players":true,"tribe":true},
+            "player_overlay_mode": "off"
+        }"#;
+        let healed = MapSettings::from_json(stale_v1);
+        assert_eq!(healed.version, SETTINGS_VERSION);
+        assert_eq!(healed.player_overlay_mode, ClientPlayerMode::MapAndEsp);
+
+        // Disk migration helper flags `migrated = true` for v1 and `false` once saved as v2.
+        let dir = std::env::temp_dir().join(format!("ark-map-v2-migrate-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let json_path = dir.join("ark-map-settings.json");
+        let ini_path = dir.join("ark-map-settings.ini");
+        std::fs::write(&json_path, stale_v1).unwrap();
+
+        let (loaded, migrated) = MapSettings::load_with_ini_migrated(&json_path, &ini_path);
+        assert!(migrated);
+        assert_eq!(loaded.version, SETTINGS_VERSION);
+        assert_eq!(loaded.player_overlay_mode, ClientPlayerMode::MapAndEsp);
+
+        loaded.save_to(&json_path).unwrap();
+        let (reloaded, migrated_again) = MapSettings::load_with_ini_migrated(&json_path, &ini_path);
+        assert!(!migrated_again);
+        assert_eq!(reloaded.version, SETTINGS_VERSION);
+        assert_eq!(reloaded.player_overlay_mode, ClientPlayerMode::MapAndEsp);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Explicit v2 `"map"` (3D ESP off, map pins on) is preserved verbatim!
+        let explicit_v2_map = r#"{
+            "version": 2,
+            "minimap_layers": {"players":true,"tribe":true},
+            "fullmap_layers": {"players":true,"tribe":true},
+            "player_overlay_mode": "map"
+        }"#;
+        let kept = MapSettings::from_json(explicit_v2_map);
+        assert_eq!(kept.version, SETTINGS_VERSION);
+        assert_eq!(kept.player_overlay_mode, ClientPlayerMode::MapOnly);
+
+        // v1 with both minimap and fullmap `players: false` keeps `Off`.
+        let v1_both_false = r#"{
+            "version": 1,
+            "minimap_layers": {"players":false,"tribe":false},
+            "fullmap_layers": {"players":false,"tribe":false},
+            "player_overlay_mode": "off"
+        }"#;
+        let kept_off = MapSettings::from_json(v1_both_false);
+        assert_eq!(kept_off.version, SETTINGS_VERSION);
+        assert_eq!(kept_off.player_overlay_mode, ClientPlayerMode::Off);
     }
 }
