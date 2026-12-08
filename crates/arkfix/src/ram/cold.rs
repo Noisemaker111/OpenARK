@@ -25,14 +25,13 @@ const MADV_PAGEOUT: c_int = 21;
 const PM_PRESENT: u64 = 1 << 63;
 const PM_SWAPPED: u64 = 1 << 62;
 const PM_SOFT_DIRTY: u64 = 1 << 55;
-/// Small paced batch (2 MiB = 512 pages) keeps kernel `mmap_read_lock` holds under ~2–3 ms so
-/// concurrent live ticks and `mmap`/`munmap` never hitch during post-`SaveWorld` re-reclaim.
-const BATCH_MAX_BYTES_PACED: usize = 2 * 1024 * 1024;
+/// Micro-batch size (512 KiB = 128 pages) keeps each kernel `madvise(MADV_PAGEOUT)`
+/// `mmap_read_lock` hold around ~1 ms at `nice(+19)` while completing a 450 MiB post-`SaveWorld`
+/// re-reclaim in ~3–5 s (~12–14 s total after save completion).
+const BATCH_MAX_BYTES_PACED: usize = 512 * 1024;
 const BATCH_MAX_BYTES_UNPACED: usize = 8 * 1024 * 1024;
 /// Max unmapped/swapped gap bridged into one `madvise(MADV_PAGEOUT)` call.
-/// Keeping this <= 256 KiB avoids walking gigabytes of empty jemalloc retained VA holes
-/// while cutting syscall count ~4x vs 64 KiB.
-const MAX_HOLE_BYTES: usize = 256 * 1024;
+const MAX_HOLE_BYTES: usize = 128 * 1024;
 const PACED_YIELD_MS: u64 = 1;
 const DRIFT_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 pub const DRIFT_THRESHOLD_BYTES: u64 = 96 * 1024 * 1024;
@@ -249,14 +248,16 @@ fn reclaim_cold_pages_once(paced: bool) -> ColdReclaimStats {
                     }
                     cur += step;
                     rem -= step;
+                    if paced {
+                        *burst += step.min(cold_p * PAGE_SIZE);
+                        if *burst >= batch_limit {
+                            *burst = 0;
+                            std::thread::sleep(Duration::from_millis(PACED_YIELD_MS));
+                        }
+                    }
                 }
                 let cold_bytes = cold_p * PAGE_SIZE;
                 st.paged_out_bytes += cold_bytes as u64;
-                *burst += cold_bytes;
-                if paced && *burst >= batch_limit {
-                    *burst = 0;
-                    std::thread::sleep(Duration::from_millis(PACED_YIELD_MS));
-                }
                 true
             };
 
@@ -314,7 +315,11 @@ pub fn reclaim_cold_pages(paced: bool) -> ColdReclaimStats {
         return ColdReclaimStats::default();
     }
     let mut st = reclaim_cold_pages_once(paced);
-    if !STOP_REQUESTED.load(Ordering::Acquire) && st.paged_out_bytes >= 32 * 1024 * 1024 {
+    let rss_after_p1 = read_self_rss_bytes().unwrap_or(0);
+    if !STOP_REQUESTED.load(Ordering::Acquire)
+        && st.paged_out_bytes >= 64 * 1024 * 1024
+        && rss_after_p1 > 280 * 1024 * 1024
+    {
         // Quick second pass catches any cold folios skipped on pass 1 (e.g. per-CPU LRU batch / active list).
         let st2 = reclaim_cold_pages_once(paced);
         if st2.paged_out_bytes > 0 {
@@ -404,6 +409,11 @@ fn ensure_worker_started() {
 }
 
 fn worker_loop() {
+    // Run the background reclaim thread at lowest CPU scheduling priority (nice +19) so kernel
+    // zstd compression inside MADV_PAGEOUT never preempts the 120 Hz game thread.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+    }
     let w = worker();
     loop {
         let job = {
