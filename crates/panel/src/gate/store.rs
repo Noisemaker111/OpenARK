@@ -62,6 +62,44 @@ pub fn atomic_copy(src: &Path, dst: &Path) -> Result<(), String> {
     std::fs::rename(&tmp, dst).map_err(|e| format!("rename {}: {e}", dst.display()))
 }
 
+/// Atomically snapshots an immutable file by hardlinking first (<0.1 ms, zero bytes copied)
+/// and falling back to `std::fs::copy` across filesystems. Returns `Ok(true)` if hardlinked.
+pub fn atomic_hardlink_or_copy(src: &Path, dst: &Path) -> Result<bool, String> {
+    if let Some(p) = dst.parent() {
+        std::fs::create_dir_all(p).map_err(|e| format!("mkdir {}: {e}", p.display()))?;
+    }
+    let tmp = dst.with_extension(format!("tmp.{}", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    let linked = match std::fs::hard_link(src, &tmp) {
+        Ok(()) => true,
+        Err(_) => {
+            std::fs::copy(src, &tmp).map_err(|e| format!("copy {} -> {}: {e}", src.display(), tmp.display()))?;
+            false
+        }
+    };
+    std::fs::rename(&tmp, dst).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("rename {}: {e}", dst.display())
+    })?;
+    Ok(linked)
+}
+
+/// Snapshots an immutable `.so` into `dst` by caching it once under `gate/blobs/<sha256>`
+/// and hardlinking (`std::fs::hard_link` with copy fallback) into `dst`.
+///
+/// Hardlinking from the immutable content-addressed blob makes snapshots across all 6 maps
+/// take <1 ms with 0 extra disk usage AND prevents accidental in-place writes to `src` from
+/// ever corrupting `gate/good/<map>/`.
+pub fn snapshot_immutable_so(gate_dir: &Path, src: &Path, dst: &Path) -> Result<(String, bool), String> {
+    let hash = hash_file(src)?;
+    let blob = gate_dir.join("blobs").join(&hash);
+    if !blob.exists() {
+        atomic_copy(src, &blob)?;
+    }
+    let linked = atomic_hardlink_or_copy(&blob, dst)?;
+    Ok((hash, linked))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PassRecord {
     pub kind: String,
@@ -74,6 +112,8 @@ pub struct PassRecord {
     pub passed_at: u64,
     pub by: String,
     pub detail: String,
+    #[serde(default)]
+    pub client_kind: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,6 +198,7 @@ pub(crate) fn parse_pass_record(raw: &str) -> PassRecord {
         passed_at: kv.get("passed_at").and_then(|v| v.parse().ok()).unwrap_or(0),
         by: kv.get("by").cloned().unwrap_or_default(),
         detail: kv.get("detail").cloned().unwrap_or_default(),
+        client_kind: kv.get("client_kind").cloned().unwrap_or_default(),
     }
 }
 
@@ -177,7 +218,7 @@ pub fn record_pass(gate_dir: &Path, rec: &PassRecord) -> Result<PathBuf, String>
     let p = pass_file(gate_dir, &rec.kind, &rec.map, &rec.hash);
     let clean = |s: &str| s.replace(['\r', '\n'], " ");
     let body = format!(
-        "kind={}\nmap={}\nhash={}\nmod_id={}\nclient_connected={}\nsave_copied={}\ntestmap={}\npassed_at={}\nby={}\ndetail={}\n",
+        "kind={}\nmap={}\nhash={}\nmod_id={}\nclient_connected={}\nsave_copied={}\ntestmap={}\npassed_at={}\nby={}\ndetail={}\nclient_kind={}\n",
         clean(&rec.kind),
         clean(&rec.map),
         clean(&rec.hash),
@@ -188,6 +229,7 @@ pub fn record_pass(gate_dir: &Path, rec: &PassRecord) -> Result<PathBuf, String>
         rec.passed_at,
         clean(&rec.by),
         clean(&rec.detail),
+        clean(&rec.client_kind),
     );
     atomic_write(&p, &body)?;
     Ok(p)
@@ -402,13 +444,13 @@ pub fn snapshot_known_good(
 
     let lm = map_dir.join("liblivemods.so");
     if lm.exists() {
-        atomic_copy(&lm, &dst.join("liblivemods.so"))?;
-        manifest.livemods_hash = hash_file(&lm).unwrap_or_default();
+        let (h, _) = snapshot_immutable_so(gate_dir, &lm, &dst.join("liblivemods.so"))?;
+        manifest.livemods_hash = h;
     }
     let af = map_dir.join("libarkfix.so");
     if af.exists() {
-        atomic_copy(&af, &dst.join("libarkfix.so"))?;
-        manifest.arkfix_hash = hash_file(&af).unwrap_or_default();
+        let (h, _) = snapshot_immutable_so(gate_dir, &af, &dst.join("libarkfix.so"))?;
+        manifest.arkfix_hash = h;
     }
     let live_mods_path = map_dir.join(LIVE_MODS_TXT);
     if let Ok(raw) = std::fs::read_to_string(&live_mods_path) {
@@ -722,6 +764,7 @@ mod tests {
                 passed_at: 100,
                 by: "test".into(),
                 detail: "no client".into(),
+                client_kind: "none".into(),
             },
         )
         .unwrap();
@@ -740,10 +783,12 @@ mod tests {
                 passed_at: 101,
                 by: "test".into(),
                 detail: "ok".into(),
+                client_kind: "swarm".into(),
             },
         )
         .unwrap();
-        assert!(check_pass(&g, "livemods", "TheIsland", &h, None).is_ok());
+        let got = check_pass(&g, "livemods", "TheIsland", &h, None).unwrap();
+        assert_eq!(got.client_kind, "swarm");
         assert!(check_pass(&g, "livemods", "Ragnarok", &h, None).is_ok());
         assert!(pass_file(&g, "livemods", "Ragnarok", &h).exists());
 
@@ -760,6 +805,7 @@ mod tests {
                 passed_at: 101,
                 by: "test".into(),
                 detail: "ok".into(),
+                client_kind: "warm".into(),
             },
         )
         .unwrap();
@@ -861,6 +907,41 @@ mod tests {
         std::fs::write(root.join("999/Sub/asset.uasset"), b"v2").unwrap();
         let h3 = hash_mod(&root, "999").unwrap();
         assert_ne!(h1, h3);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn snapshot_known_good_hardlinks_immutable_so_blobs_across_maps() {
+        let root = tmp_dir("hardlink");
+        let g = root.join("gate");
+        let m1 = root.join("maps/TheIsland");
+        let m2 = root.join("maps/Ragnarok");
+        std::fs::create_dir_all(&m1).unwrap();
+        std::fs::create_dir_all(&m2).unwrap();
+        let bytes = b"\x7fELF-shared-libarkfix-bytes";
+        std::fs::write(m1.join("libarkfix.so"), bytes).unwrap();
+        std::fs::write(m2.join("libarkfix.so"), bytes).unwrap();
+
+        let s1 = snapshot_known_good(&g, &m1, "TheIsland", &[], true).unwrap();
+        let s2 = snapshot_known_good(&g, &m2, "Ragnarok", &[], true).unwrap();
+        assert_eq!(s1.arkfix_hash, s2.arkfix_hash);
+
+        let g1 = good_dir(&g, "TheIsland").join("libarkfix.so");
+        let g2 = good_dir(&g, "Ragnarok").join("libarkfix.so");
+        let blob = g.join("blobs").join(&s1.arkfix_hash);
+        assert!(blob.exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let ino_b = std::fs::metadata(&blob).unwrap().ino();
+            let ino_1 = std::fs::metadata(&g1).unwrap().ino();
+            let ino_2 = std::fs::metadata(&g2).unwrap().ino();
+            assert_eq!(ino_1, ino_b, "map 1 snapshot must hardlink blob");
+            assert_eq!(ino_2, ino_b, "map 2 snapshot must share the same blob inode");
+        }
+        // In-place write to m1 must NOT corrupt the immutable good snapshot.
+        std::fs::write(m1.join("libarkfix.so"), b"mutated-in-place").unwrap();
+        assert_eq!(std::fs::read(&g1).unwrap(), bytes);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

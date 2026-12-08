@@ -27,6 +27,7 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
     let mut arkfix_override: Option<PathBuf> = None;
     let mut no_dinos = false;
     let mut offpc_client = false;
+    let mut lan_match = false;
     let mut supervised = false;
     let mut prod_gate = false;
     let mut do_wait = false;
@@ -71,6 +72,10 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
             }
             "--offpc-client" => {
                 offpc_client = true;
+                i += 1;
+            }
+            "--lan" => {
+                lan_match = true;
                 i += 1;
             }
             "--supervised" => {
@@ -199,6 +204,9 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
         let mut url = format!(
             "{map}?listen?SessionName=TestMap {name}?MaxPlayers=10?Port={game_port}?QueryPort={query_port}?RCONEnabled=True?RCONPort={rcon_port}?ServerAdminPassword={admin_password}?ServerPassword={server_password}?AltSaveDirectoryName={save_dir_name}"
         );
+        if lan_match {
+            url.push_str("?bIsLanMatch");
+        }
         if !mods.is_empty() {
             let mlist = mods.join(",");
             url.push_str(&format!("?ActiveMods={mlist}?GameModIds={mlist}"));
@@ -505,6 +513,288 @@ fn shell_escape(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+pub(crate) const DEFAULT_STAGING_MAX_AGE_SECS: u64 = 7 * 24 * 3600;
+
+/// Pure check deciding whether a resident staging server needs to be provisioned or refreshed.
+pub fn staging_needs_refresh(
+    entry: Option<&TestMapEntry>,
+    running: bool,
+    cluster_mods: &[String],
+    now_s: u64,
+    max_age_secs: u64,
+) -> Option<String> {
+    let Some(e) = entry else {
+        return Some("staging testmap not registered".into());
+    };
+    if !running {
+        return Some(format!("staging testmap '{}' is not running", e.name));
+    }
+    if e.mods != cluster_mods {
+        return Some(format!(
+            "cluster mods changed (staging=[{}], cluster=[{}])",
+            e.mods.join(","),
+            cluster_mods.join(",")
+        ));
+    }
+    let age_s = now_s.saturating_sub(e.created_unix);
+    if max_age_secs > 0 && age_s > max_age_secs {
+        return Some(format!(
+            "staging save is {:.1} days old (limit {:.1} days)",
+            age_s as f64 / 86400.0,
+            max_age_secs as f64 / 86400.0
+        ));
+    }
+    None
+}
+
+fn read_proc_rss_swap_mb(pid: u32) -> (Option<f64>, Option<f64>) {
+    let Ok(raw) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
+        return (None, None);
+    };
+    let parse_kb = |key: &str| -> Option<f64> {
+        raw.lines()
+            .find(|l| l.starts_with(key))
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|kb| kb / 1024.0)
+    };
+    (parse_kb("VmRSS:"), parse_kb("VmSwap:"))
+}
+
+fn try_reclaim_cold_pid(pid: Option<u32>) -> bool {
+    let Some(p) = pid else { return false };
+    let candidates = ["/usr/local/bin/ark-reclaim-cold", "ark-reclaim-cold"];
+    for bin in candidates {
+        match Command::new(bin)
+            .arg(p.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+        {
+            Ok(st) if st.success() => return true,
+            Ok(_) => return false,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+fn staging_unit_pid(unit: &str) -> Option<u32> {
+    let out = Command::new("systemctl")
+        .args(["--user", "show", "-p", "MainPID", "--value", unit])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|&p| p > 0)
+}
+
+/// Manages the persistent resident staging server (`ark staging up|status|refresh`).
+/// Keeps `stage-theisland` resident at 3 Hz idle + zswap (~2.5 GB phys, ~0.3% CPU) so
+/// every `ark stage` / `ark release` hot-swaps in <100 ms instead of cold-booting for 174 s.
+pub fn cmd_staging(c: &Config, args: &[&str]) -> Result<(), String> {
+    let (sub, rest) = match args {
+        [] => ("status", &[][..]),
+        [s, r @ ..] => (*s, r),
+    };
+    let mut map_arg = "TheIsland".to_string();
+    let mut name_override: Option<String> = None;
+    let mut max_age_days: u64 = 7;
+    let mut force = false;
+    let mut as_json = false;
+
+    let mut i = 0;
+    while i < rest.len() {
+        match rest[i] {
+            "--map" if i + 1 < rest.len() => {
+                map_arg = rest[i + 1].to_string();
+                i += 2;
+            }
+            "--name" if i + 1 < rest.len() => {
+                name_override = Some(rest[i + 1].to_string());
+                i += 2;
+            }
+            "--max-age-days" if i + 1 < rest.len() => {
+                max_age_days = rest[i + 1].parse().map_err(|_| "invalid --max-age-days")?;
+                i += 2;
+            }
+            "--force" => {
+                force = true;
+                i += 1;
+            }
+            "--json" => {
+                as_json = true;
+                i += 1;
+            }
+            other => return Err(format!("unknown option '{other}' for 'ark staging {sub}'")),
+        }
+    }
+
+    let map = c.resolve_map(&map_arg)?.map;
+    let name = name_override.unwrap_or_else(|| crate::util::stage_testmap_name(&map));
+    let reg = load_registry(&c.ark_dir);
+    let existing = reg.maps.get(&name).cloned();
+    let unit_st = existing
+        .as_ref()
+        .map(|e| user_unit_state(&e.unit))
+        .unwrap_or_else(|| "inactive".into());
+    let running = existing.is_some() && is_unit_running_state(&unit_st);
+
+    match sub {
+        "status" => {
+            let now_s = crate::util::now_unix();
+            let reason = staging_needs_refresh(
+                existing.as_ref(),
+                running,
+                &c.mods,
+                now_s,
+                max_age_days.saturating_mul(86_400),
+            );
+            let pid = existing.as_ref().and_then(|e| staging_unit_pid(&e.unit));
+            let (rss_mb, swap_mb) = pid.map(read_proc_rss_swap_mb).unwrap_or((None, None));
+            let rcon_ok = existing.as_ref().is_some_and(|e| {
+                running
+                    && arkrcon::command_at(
+                        "127.0.0.1",
+                        e.rcon_port,
+                        &e.admin_password,
+                        "ListPlayers",
+                        std::time::Duration::from_secs(2),
+                    )
+                    .is_ok()
+            });
+            let hot_swap = existing.as_ref().is_some_and(|e| {
+                crate::util::read_json_file(&e.state_dir.join(ark_contracts::paths::ARKFIX_LOADED_JSON))
+                    .is_some_and(|v| v["hot_swap"].as_bool() == Some(true))
+            });
+            let age_s = existing.as_ref().map(|e| now_s.saturating_sub(e.created_unix));
+            if as_json {
+                let v = serde_json::json!({
+                    "name": name,
+                    "map": map,
+                    "registered": existing.is_some(),
+                    "unit_state": unit_st,
+                    "running": running,
+                    "rcon_ready": rcon_ok,
+                    "hot_swap": hot_swap,
+                    "pid": pid,
+                    "rss_mb": rss_mb,
+                    "swap_mb": swap_mb,
+                    "save_age_s": age_s,
+                    "needs_refresh": reason.is_some(),
+                    "refresh_reason": reason,
+                    "game_port": existing.as_ref().map(|e| e.game_port),
+                    "rcon_port": existing.as_ref().map(|e| e.rcon_port),
+                });
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            } else {
+                println!(
+                    "staging '{name}' ({map}): state={unit_st} rcon_ready={rcon_ok} hot_swap={hot_swap}"
+                );
+                if let Some(p) = pid {
+                    println!(
+                        "  pid={p} rss={}MB swap={}MB age={}h",
+                        rss_mb.map(|v| format!("{v:.0}")).unwrap_or_else(|| "?".into()),
+                        swap_mb.map(|v| format!("{v:.0}")).unwrap_or_else(|| "?".into()),
+                        age_s.unwrap_or(0) / 3600
+                    );
+                }
+                if let Some(r) = reason {
+                    println!("  refresh recommended: {r}");
+                } else {
+                    println!("  resident and fresh (0 s cold boot on next `ark stage` / `ark release`)");
+                }
+            }
+            Ok(())
+        }
+        "up" => {
+            if running && !force {
+                let e = existing.as_ref().unwrap();
+                let pid = staging_unit_pid(&e.unit);
+                let reclaimed = try_reclaim_cold_pid(pid);
+                println!(
+                    "[staging] '{name}' ({map}) is already resident (ports {}/{}/{}{})",
+                    e.game_port,
+                    e.query_port,
+                    e.rcon_port,
+                    if reclaimed { ", cold pages reclaimed to zswap" } else { "" }
+                );
+                return Ok(());
+            }
+            if running && force {
+                down(c, &name, &["--force"])?;
+            }
+            let up_args = [
+                "--owner",
+                "staging",
+                "--from-save",
+                map.as_str(),
+                "--offpc-client",
+                "--lan",
+                "--wait",
+                "--force",
+            ];
+            up(c, &name, &up_args, None)?;
+            let pid = load_registry(&c.ark_dir)
+                .maps
+                .get(&name)
+                .and_then(|e| staging_unit_pid(&e.unit));
+            let reclaimed = try_reclaim_cold_pid(pid);
+            println!(
+                "[staging] resident '{name}' ready for arkswarm + warm staging{}",
+                if reclaimed { " (cold pages reclaimed into zswap)" } else { "" }
+            );
+            Ok(())
+        }
+        "refresh" => {
+            let now_s = crate::util::now_unix();
+            let reason = staging_needs_refresh(
+                existing.as_ref(),
+                running,
+                &c.mods,
+                now_s,
+                max_age_days.saturating_mul(86_400),
+            );
+            if !force && reason.is_none() {
+                println!("[staging] '{name}' ({map}) is already fresh; pass --force to re-clone save");
+                return Ok(());
+            }
+            if let Some(r) = &reason {
+                println!("[staging] refreshing '{name}' ({map}): {r}");
+            }
+            if existing.is_some() {
+                down(c, &name, &["--purge", "--force"])?;
+            }
+            let up_args = [
+                "--owner",
+                "staging",
+                "--from-save",
+                map.as_str(),
+                "--offpc-client",
+                "--lan",
+                "--wait",
+                "--force",
+            ];
+            up(c, &name, &up_args, None)?;
+            let pid = load_registry(&c.ark_dir)
+                .maps
+                .get(&name)
+                .and_then(|e| staging_unit_pid(&e.unit));
+            let _ = try_reclaim_cold_pid(pid);
+            println!("[staging] refreshed resident '{name}' from live {map} save");
+            Ok(())
+        }
+        other => Err(format!(
+            "unknown staging subcommand '{other}'; usage: ark staging up|status|refresh [--map <Map>] [--max-age-days <N>] [--force] [--json]"
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,5 +812,56 @@ mod tests {
         assert_eq!(s.matches("ConnectionTimeout=1800.0").count(), 1, "{s}");
         assert!(!s.contains("=300.0") && s.contains("NetServerMaxTickRate=120") && s.contains("[Core.System]\nPaths=x"), "{s}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn staging_needs_refresh_detects_missing_stopped_mod_drift_and_stale_save() {
+        let now = 1_796_700_000;
+        let mods = vec!["1404697612".to_string()];
+        assert!(staging_needs_refresh(None, false, &mods, now, DEFAULT_STAGING_MAX_AGE_SECS).is_some());
+
+        let entry = TestMapEntry {
+            name: "stage-theisland".into(),
+            owner: "staging".into(),
+            map: "TheIsland".into(),
+            unit: "ark-test-stage-theisland.service".into(),
+            game_port: 7821,
+            query_port: 27042,
+            rcon_port: 32353,
+            save_dir_name: "TestMap_stage-theisland".into(),
+            log_file: "TestMap_stage-theisland.log".into(),
+            dir: PathBuf::from("/tmp/s"),
+            state_dir: PathBuf::from("/tmp/s/state"),
+            livemods_so: PathBuf::from("/tmp/s/liblivemods.so"),
+            arkfix_so: PathBuf::from("/tmp/s/libarkfix.so"),
+            admin_password: "pw".into(),
+            server_password: "pw".into(),
+            mods: mods.clone(),
+            no_dinos: false,
+            offpc_client: true,
+            source_save_map: Some("TheIsland".into()),
+            supervised: false,
+            prod_gate: false,
+            created_unix: now - 3600,
+        };
+        assert_eq!(staging_needs_refresh(Some(&entry), true, &mods, now, DEFAULT_STAGING_MAX_AGE_SECS), None);
+        assert!(staging_needs_refresh(Some(&entry), false, &mods, now, DEFAULT_STAGING_MAX_AGE_SECS).is_some());
+        assert!(
+            staging_needs_refresh(
+                Some(&entry),
+                true,
+                &["1404697612".into(), "2863707757".into()],
+                now,
+                DEFAULT_STAGING_MAX_AGE_SECS
+            )
+            .unwrap()
+            .contains("mods changed")
+        );
+        let old = TestMapEntry { created_unix: now - 8 * 86_400, ..entry };
+        assert!(
+            staging_needs_refresh(Some(&old), true, &mods, now, DEFAULT_STAGING_MAX_AGE_SECS)
+                .unwrap()
+                .contains("days old")
+        );
     }
 }
