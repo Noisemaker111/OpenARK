@@ -67,6 +67,7 @@ const WM_MOUSEWHEEL: u32 = 0x020A;
 const VK_BACK: usize = 0x08;
 const VK_RETURN: usize = 0x0D;
 const VK_SHIFT: usize = 0x10;
+const VK_MENU: i32 = 0x12; // Alt key
 const VK_ESCAPE: usize = 0x1B;
 #[cfg(test)]
 const VK_SPACE: usize = 0x20;
@@ -114,6 +115,8 @@ struct MapRuntime {
     zoom_out_was_down: bool,
     tab_was_down: bool,
     terrain_key_was_down: bool,
+    alt_m_was_down: bool,
+    pending_save_settings: bool,
     started_at: Instant,
     last_frame_at: Instant,
 }
@@ -144,6 +147,8 @@ impl Default for MapRuntime {
             zoom_out_was_down: false,
             tab_was_down: false,
             terrain_key_was_down: false,
+            alt_m_was_down: false,
+            pending_save_settings: false,
             started_at: now,
             last_frame_at: now,
         }
@@ -238,7 +243,15 @@ unsafe extern "system" fn toggle_map_hook(pc: *mut c_void) {
         }
         return;
     }
+    // Let `Alt+M` cleanly toggle minimap unlock without opening/closing the full map.
+    if unsafe { (GetAsyncKeyState(VK_MENU) as u16 & 0x8000) != 0 } {
+        return;
+    }
     if let Ok(mut rt) = runtime().lock() {
+        if rt.ui.minimap_unlocked {
+            rt.ui.lock_minimap();
+            rt.pending_save_settings = true;
+        }
         rt.ui.full_open = !rt.ui.full_open;
         if rt.ui.full_open {
             rt.ui.interactive = cfg.fullmap.open_interactive;
@@ -329,11 +342,15 @@ unsafe extern "system" fn process_message_hook(
                     }
                     WM_KEYDOWN => {
                         if wparam == VK_ESCAPE {
+                            let was_unlocked = rt.ui.minimap_unlocked;
                             if !rt.ui.handle_escape() {
                                 rt.ui.full_open = false;
                                 rt.ui.interactive = false;
                                 rt.ui.dragging_pan = false;
                                 rt.ui.active_stroke.clear();
+                            }
+                            if was_unlocked && !rt.ui.minimap_unlocked {
+                                rt.pending_save_settings = true;
                             }
                             sync_atomic_flags(&rt.ui);
                         } else if wparam == VK_BACK {
@@ -362,7 +379,7 @@ unsafe extern "system" fn process_message_hook(
 }
 
 fn sync_atomic_flags(ui: &MapUiState) {
-    INTERACTIVE_FLAG.store(ui.full_open && ui.interactive, Ordering::Release);
+    INTERACTIVE_FLAG.store(ui.is_cursor_active(), Ordering::Release);
     TEXT_FOCUS_FLAG.store(ui.wants_text_input(), Ordering::Release);
 }
 
@@ -381,9 +398,10 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
     }
     let Some(pc) = live_pc else {
         if let Ok(mut rt) = runtime().lock() {
-            if rt.ui.full_open {
+            if rt.ui.full_open || rt.ui.minimap_unlocked {
                 rt.ui.full_open = false;
                 rt.ui.interactive = false;
+                rt.ui.lock_minimap();
                 sync_atomic_flags(&rt.ui);
             }
             rt.ignore_look_applied = false;
@@ -400,7 +418,7 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
     rt.last_pc = pc as usize;
 
     // Sync `SetIgnoreLookInput` ONLY (never `SetIgnoreMoveInput` so WASD/Space/Shift/flying work!).
-    let want_ignore_look = rt.ui.full_open && rt.ui.interactive;
+    let want_ignore_look = rt.ui.is_cursor_active();
     if want_ignore_look != rt.ignore_look_applied {
         if let Some(f) = HOOKS.get().and_then(|h| h.set_ignore_look) {
             unsafe { f(pc, want_ignore_look) };
@@ -416,6 +434,23 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
     }
 
     let key_down = |vk: i32| vk > 0 && unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 };
+
+    // Non-conflicting `Alt+M` hotkey to toggle Minimap Unlock / Lock mode.
+    let alt_m_down = key_down(VK_MENU) && key_down(b'M' as i32);
+    let alt_m_pressed = alt_m_down && !rt.alt_m_was_down;
+    rt.alt_m_was_down = alt_m_down;
+    if alt_m_pressed {
+        if rt.ui.minimap_unlocked {
+            rt.ui.lock_minimap();
+            rt.pending_save_settings = true;
+        } else {
+            if !cfg.minimap.enabled {
+                settings::update(|s| s.minimap.enabled = true);
+            }
+            rt.ui.unlock_minimap();
+        }
+        sync_atomic_flags(&rt.ui);
+    }
 
     // Toggle Interactive Cursor <-> Glance/Walk mode while full map stays open (`Tab`).
     let tab_down = rt.ui.full_open && key_down(cfg.fullmap.interactive_toggle_vk);
@@ -577,7 +612,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
     let Some(snap) = (unsafe { read_world_snapshot(pc) }) else {
         return;
     };
-    let cfg = settings::snapshot();
+    let mut cfg = settings::snapshot();
     let atlas = atlas::get_or_fetch(&snap.map_name);
     let pings = crate::pings::active_pings();
 
@@ -626,13 +661,24 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
     let mut actions = Vec::new();
     for ev in queued {
         let MapRuntime { ui, strokes, beds, live_players, .. } = &mut *rt;
-        actions.extend(ui.handle_event(ev, &snap, &atlas, &mut all_waypoints, strokes, beds, live_players));
+        actions.extend(ui.handle_event_with_settings(
+            ev,
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut all_waypoints,
+            strokes,
+            beds,
+            live_players,
+        ));
     }
 
     // Sync non-death waypoint mutations back into persistent `rt.waypoints`.
     rt.waypoints = all_waypoints.iter().filter(|w| !w.is_death).cloned().collect();
 
     let mut persist = false;
+    let mut cfg_dirty_mem = false;
+    let mut cfg_persist_disk = std::mem::take(&mut rt.pending_save_settings);
     for act in actions {
         match act {
             UiAction::SendWire(msg) => rt.outbox.push_back(msg),
@@ -666,7 +712,18 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
             UiAction::CloseInspect => {
                 rt.preview_3d.cleanup();
             }
+            UiAction::MinimapSettingsChanged => {
+                cfg_dirty_mem = true;
+            }
+            UiAction::SaveMinimapSettings => {
+                cfg_persist_disk = true;
+            }
         }
+    }
+    if cfg_persist_disk {
+        settings::save_all(cfg.clone());
+    } else if cfg_dirty_mem {
+        settings::set_in_memory(cfg.clone());
     }
     sync_atomic_flags(&rt.ui);
 
@@ -856,6 +913,8 @@ pub fn on_deactivate() {
         rt.preview_3d.cleanup();
         rt.ui.full_open = false;
         rt.ui.interactive = false;
+        rt.ui.lock_minimap();
+        rt.pending_save_settings = false;
         rt.ui.text_focus = ui::TextFocus::None;
         rt.ui.dragging_pan = false;
         rt.ui.active_stroke.clear();

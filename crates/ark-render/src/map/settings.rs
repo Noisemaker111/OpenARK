@@ -6,6 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 pub const SETTINGS_FILE: &str = "ark-map-settings.json";
+pub const SETTINGS_INI_FILE: &str = "ark-map-settings.ini";
+
+pub const MINIMAP_MIN_SIZE: f32 = 140.0;
+pub const MINIMAP_MAX_SIZE: f32 = 420.0;
+pub const MINIMAP_DEFAULT_SIZE: f32 = 210.0;
+pub const MINIMAP_HUD_LINE_H: f32 = 24.0;
 
 /// Win32 virtual-key constants used for configurable defaults.
 pub const VK_MBUTTON: i32 = 0x04;
@@ -29,6 +35,17 @@ pub enum MinimapAnchor {
     TopLeft,
     BottomRight,
     BottomLeft,
+}
+
+impl MinimapAnchor {
+    pub const fn default_fracs(self) -> (f32, f32) {
+        match self {
+            Self::TopRight => (1.0, 0.0),
+            Self::TopLeft => (0.0, 0.0),
+            Self::BottomRight => (1.0, 1.0),
+            Self::BottomLeft => (0.0, 1.0),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,6 +181,10 @@ pub struct MinimapSettings {
     pub zoom: f32,
     pub shape: MinimapShape,
     pub anchor: MinimapAnchor,
+    /// Normalized `0.0..=1.0` horizontal anchor fraction within the clamped viewport travel box.
+    pub x_frac: f32,
+    /// Normalized `0.0..=1.0` vertical anchor fraction within the clamped viewport travel box.
+    pub y_frac: f32,
     pub heading_up: bool,
     pub imagery: MapImageryMode,
     pub margin_px: f32,
@@ -173,16 +194,80 @@ impl Default for MinimapSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            size_px: 210.0,
+            size_px: MINIMAP_DEFAULT_SIZE,
             opacity: 0.90,
             zoom: 3.0,
             shape: MinimapShape::Square,
             anchor: MinimapAnchor::TopRight,
+            x_frac: 1.0,
+            y_frac: 0.0,
             heading_up: false,
             imagery: MapImageryMode::Stylized,
             margin_px: 14.0,
         }
     }
+}
+
+impl MinimapSettings {
+    /// Resets minimap position and size back to the default top-right `210 px` layout.
+    pub fn reset_layout(&mut self) {
+        self.size_px = MINIMAP_DEFAULT_SIZE;
+        self.anchor = MinimapAnchor::TopRight;
+        self.x_frac = 1.0;
+        self.y_frac = 0.0;
+        self.margin_px = 14.0;
+    }
+}
+
+/// Computes the clamped screen-space `(x, y, size)` minimap rectangle for any viewport so the
+/// minimap and its HUD telemetry line beneath it can never be pushed off-screen.
+pub fn minimap_bounds_for_viewport(
+    screen_w: f32,
+    screen_h: f32,
+    size_px: f32,
+    margin_px: f32,
+    x_frac: f32,
+    y_frac: f32,
+) -> (f32, f32, f32) {
+    let margin = margin_px.clamp(4.0, 64.0);
+    let max_fit = (screen_w - 2.0 * margin)
+        .min(screen_h - MINIMAP_HUD_LINE_H - 2.0 * margin)
+        .max(MINIMAP_MIN_SIZE);
+    let size = size_px.clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE).min(max_fit);
+    let min_x = margin;
+    let max_x = (screen_w - size - margin).max(min_x);
+    let min_y = margin;
+    let max_y = (screen_h - size - MINIMAP_HUD_LINE_H - margin).max(min_y);
+    let x = (min_x + x_frac.clamp(0.0, 1.0) * (max_x - min_x)).clamp(min_x, max_x);
+    let y = (min_y + y_frac.clamp(0.0, 1.0) * (max_y - min_y)).clamp(min_y, max_y);
+    (x, y, size)
+}
+
+/// Clamps a raw dragged/resized minimap top-left `(raw_x, raw_y)` into the viewport travel bounds
+/// `(margin..screen_w - size - margin, margin..screen_h - size - hud_line_h - margin)` and
+/// returns `(clamped_x, clamped_y, x_frac, y_frac)`.
+pub fn clamp_minimap_pos_to_fracs(
+    screen_w: f32,
+    screen_h: f32,
+    size_px: f32,
+    margin_px: f32,
+    raw_x: f32,
+    raw_y: f32,
+) -> (f32, f32, f32, f32) {
+    let margin = margin_px.clamp(4.0, 64.0);
+    let max_fit = (screen_w - 2.0 * margin)
+        .min(screen_h - MINIMAP_HUD_LINE_H - 2.0 * margin)
+        .max(MINIMAP_MIN_SIZE);
+    let size = size_px.clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE).min(max_fit);
+    let min_x = margin;
+    let max_x = (screen_w - size - margin).max(min_x);
+    let min_y = margin;
+    let max_y = (screen_h - size - MINIMAP_HUD_LINE_H - margin).max(min_y);
+    let cx = raw_x.clamp(min_x, max_x);
+    let cy = raw_y.clamp(min_y, max_y);
+    let fx = if max_x > min_x { ((cx - min_x) / (max_x - min_x)).clamp(0.0, 1.0) } else { 0.0 };
+    let fy = if max_y > min_y { ((cy - min_y) / (max_y - min_y)).clamp(0.0, 1.0) } else { 0.0 };
+    (cx, cy, fx, fy)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -337,6 +422,8 @@ impl MapSettings {
                 "  \"minimap_zoom\": {:.2},\n",
                 "  \"minimap_shape\": \"{}\",\n",
                 "  \"minimap_anchor\": \"{}\",\n",
+                "  \"minimap_x\": {:.4},\n",
+                "  \"minimap_y\": {:.4},\n",
                 "  \"minimap_heading_up\": {},\n",
                 "  \"minimap_imagery\": \"{}\",\n",
                 "  \"minimap_margin_px\": {:.1},\n",
@@ -374,6 +461,8 @@ impl MapSettings {
             self.minimap.zoom,
             shape,
             anchor,
+            self.minimap.x_frac.clamp(0.0, 1.0),
+            self.minimap.y_frac.clamp(0.0, 1.0),
             self.minimap.heading_up,
             mm_img,
             self.minimap.margin_px,
@@ -414,11 +503,17 @@ impl MapSettings {
         if let Some(v) = find_bool(raw, "ping_offscreen_edge") { s.ping.show_offscreen_edge = v; }
 
         if let Some(v) = find_bool(raw, "minimap_enabled") { s.minimap.enabled = v; }
-        if let Some(v) = find_f32(raw, "minimap_size_px") { s.minimap.size_px = v.clamp(140.0, 380.0); }
+        if let Some(v) = find_f32(raw, "minimap_size_px") {
+            s.minimap.size_px = v.clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE);
+        }
         if let Some(v) = find_f32(raw, "minimap_opacity") { s.minimap.opacity = v.clamp(0.25, 1.0); }
         if let Some(v) = find_f32(raw, "minimap_zoom") { s.minimap.zoom = v.clamp(1.0, 12.0); }
         if let Some(v) = find_str(raw, "minimap_shape") {
-            s.minimap.shape = if v == "circle" { MinimapShape::Circle } else { MinimapShape::Square };
+            s.minimap.shape = if v.eq_ignore_ascii_case("circle") {
+                MinimapShape::Circle
+            } else {
+                MinimapShape::Square
+            };
         }
         if let Some(v) = find_str(raw, "minimap_anchor") {
             s.minimap.anchor = match v.as_str() {
@@ -427,6 +522,19 @@ impl MapSettings {
                 "bottom_left" => MinimapAnchor::BottomLeft,
                 _ => MinimapAnchor::TopRight,
             };
+            let (fx, fy) = s.minimap.anchor.default_fracs();
+            s.minimap.x_frac = fx;
+            s.minimap.y_frac = fy;
+        }
+        if let Some(v) = find_f32(raw, "minimap_x") {
+            if v.is_finite() {
+                s.minimap.x_frac = v.clamp(0.0, 1.0);
+            }
+        }
+        if let Some(v) = find_f32(raw, "minimap_y") {
+            if v.is_finite() {
+                s.minimap.y_frac = v.clamp(0.0, 1.0);
+            }
         }
         if let Some(v) = find_bool(raw, "minimap_heading_up") { s.minimap.heading_up = v; }
         if let Some(v) = find_str(raw, "minimap_imagery") {
@@ -470,12 +578,153 @@ impl MapSettings {
         std::fs::read_to_string(path).map(|raw| Self::from_json(&raw)).unwrap_or_default()
     }
 
+    /// Applies minimap keys (`minimap_shape`, `minimap_size`, `minimap_x`, `minimap_y`) from
+    /// `ark-map-settings.ini`, ignoring `#`/`;` comments and `[Section]` headers.
+    pub fn apply_ini(&mut self, raw: &str) {
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty()
+                || trimmed.starts_with('#')
+                || trimmed.starts_with(';')
+                || trimmed.starts_with('[')
+            {
+                continue;
+            }
+            let Some((k, v)) = trimmed.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            let val = v.split(['#', ';']).next().unwrap_or("").trim();
+            if key.eq_ignore_ascii_case("minimap_shape") {
+                if val.eq_ignore_ascii_case("circle") {
+                    self.minimap.shape = MinimapShape::Circle;
+                } else if val.eq_ignore_ascii_case("square") {
+                    self.minimap.shape = MinimapShape::Square;
+                }
+            } else if key.eq_ignore_ascii_case("minimap_size") {
+                if let Ok(n) = val.parse::<f32>() {
+                    if n.is_finite() {
+                        self.minimap.size_px = n.clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE);
+                    }
+                }
+            } else if key.eq_ignore_ascii_case("minimap_x") {
+                if let Ok(n) = val.parse::<f32>() {
+                    if n.is_finite() {
+                        self.minimap.x_frac = n.clamp(0.0, 1.0);
+                    }
+                }
+            } else if key.eq_ignore_ascii_case("minimap_y") {
+                if let Ok(n) = val.parse::<f32>() {
+                    if n.is_finite() {
+                        self.minimap.y_frac = n.clamp(0.0, 1.0);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Merges the minimap layout keys (`minimap_shape`, `minimap_size`, `minimap_x`, `minimap_y`)
+    /// into an existing `ark-map-settings.ini` string, preserving comments and user keys like `map_ui`.
+    pub fn merge_into_ini(&self, existing: Option<&str>) -> String {
+        let shape_str = match self.minimap.shape {
+            MinimapShape::Square => "square",
+            MinimapShape::Circle => "circle",
+        };
+        let size_line = format!("minimap_size = {:.1}", self.minimap.size_px.clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE));
+        let shape_line = format!("minimap_shape = {shape_str}");
+        let x_line = format!("minimap_x = {:.4}", self.minimap.x_frac.clamp(0.0, 1.0));
+        let y_line = format!("minimap_y = {:.4}", self.minimap.y_frac.clamp(0.0, 1.0));
+
+        let mut seen = [false; 4];
+        let mut out_lines: Vec<String> = Vec::new();
+        if let Some(raw) = existing {
+            for line in raw.lines() {
+                let trimmed = line.trim();
+                if !trimmed.is_empty()
+                    && !trimmed.starts_with('#')
+                    && !trimmed.starts_with(';')
+                    && !trimmed.starts_with('[')
+                {
+                    if let Some((k, _)) = trimmed.split_once('=') {
+                        let key = k.trim();
+                        if key.eq_ignore_ascii_case("minimap_shape") {
+                            if !seen[0] {
+                                out_lines.push(shape_line.clone());
+                                seen[0] = true;
+                            }
+                            continue;
+                        } else if key.eq_ignore_ascii_case("minimap_size") {
+                            if !seen[1] {
+                                out_lines.push(size_line.clone());
+                                seen[1] = true;
+                            }
+                            continue;
+                        } else if key.eq_ignore_ascii_case("minimap_x") {
+                            if !seen[2] {
+                                out_lines.push(x_line.clone());
+                                seen[2] = true;
+                            }
+                            continue;
+                        } else if key.eq_ignore_ascii_case("minimap_y") {
+                            if !seen[3] {
+                                out_lines.push(y_line.clone());
+                                seen[3] = true;
+                            }
+                            continue;
+                        }
+                    }
+                }
+                out_lines.push(line.to_string());
+            }
+        }
+        if !seen[0] {
+            out_lines.push(shape_line);
+        }
+        if !seen[1] {
+            out_lines.push(size_line);
+        }
+        if !seen[2] {
+            out_lines.push(x_line);
+        }
+        if !seen[3] {
+            out_lines.push(y_line);
+        }
+        let mut out = out_lines.join("\n");
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out
+    }
+
+    /// Loads `ark-map-settings.json` first and overlays `ark-map-settings.ini` on top so manual
+    /// INI edits and saved minimap layout/shape always take effect cleanly.
+    pub fn load_with_ini(json_path: &Path, ini_path: &Path) -> Self {
+        let mut s = Self::load_from(json_path);
+        if let Ok(raw_ini) = std::fs::read_to_string(ini_path) {
+            s.apply_ini(&raw_ini);
+        }
+        s
+    }
+
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
         let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
         std::fs::write(&tmp, self.to_json())?;
+        std::fs::rename(&tmp, path)
+    }
+
+    /// Atomically persists minimap shape, size, and normalized position to `ark-map-settings.ini`,
+    /// preserving any existing lines such as `map_ui = 0|1` or user comments.
+    pub fn save_ini_to(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let existing = std::fs::read_to_string(path).ok();
+        let merged = self.merge_into_ini(existing.as_deref());
+        let tmp = path.with_extension(format!("ini.tmp.{}", std::process::id()));
+        std::fs::write(&tmp, merged)?;
         std::fs::rename(&tmp, path)
     }
 }
@@ -608,19 +857,44 @@ fn settings_path() -> PathBuf {
     crate::exe_dir().join(SETTINGS_FILE)
 }
 
+fn settings_ini_path() -> PathBuf {
+    crate::exe_dir().join(SETTINGS_INI_FILE)
+}
+
 fn store() -> &'static Mutex<MapSettings> {
-    SETTINGS.get_or_init(|| Mutex::new(MapSettings::load_from(&settings_path())))
+    SETTINGS.get_or_init(|| {
+        Mutex::new(MapSettings::load_with_ini(&settings_path(), &settings_ini_path()))
+    })
 }
 
 pub fn snapshot() -> MapSettings {
     store().lock().map(|g| g.clone()).unwrap_or_default()
 }
 
-/// Mutates settings in memory and persists atomically to `<exe_dir>/ark-map-settings.json`.
+/// Updates settings in memory without touching disk (used for smooth 144Hz minimap drag/resize).
+pub fn set_in_memory(cfg: MapSettings) {
+    if let Ok(mut g) = store().lock() {
+        *g = cfg;
+    }
+}
+
+/// Replaces settings in memory and persists atomically to both `ark-map-settings.json` and
+/// `ark-map-settings.ini`.
+pub fn save_all(cfg: MapSettings) {
+    if let Ok(mut g) = store().lock() {
+        *g = cfg;
+        let _ = g.save_to(&settings_path());
+        let _ = g.save_ini_to(&settings_ini_path());
+    }
+}
+
+/// Mutates settings in memory and persists atomically to `<exe_dir>/ark-map-settings.json`
+/// and `<exe_dir>/ark-map-settings.ini`.
 pub fn update(f: impl FnOnce(&mut MapSettings)) {
     if let Ok(mut g) = store().lock() {
         f(&mut g);
         let _ = g.save_to(&settings_path());
+        let _ = g.save_ini_to(&settings_ini_path());
     }
 }
 
@@ -666,5 +940,67 @@ mod tests {
         let fm = LayerFilter::default_fullmap();
         assert!(mm.pings && mm.waypoints && mm.tribe && !mm.caves && !mm.tames && !mm.spawns);
         assert!(fm.pings && fm.waypoints && fm.tribe && fm.caves && fm.tames && fm.spawns && fm.beds);
+    }
+
+    #[test]
+    fn minimap_ini_roundtrip_preserves_shape_size_position_and_existing_map_ui_key() {
+        let dir = std::env::temp_dir().join(format!("ark-map-ini-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let json_path = dir.join("ark-map-settings.json");
+        let ini_path = dir.join("ark-map-settings.ini");
+
+        // Pre-populate INI with user comment and explicit `map_ui = 1` line.
+        std::fs::write(&ini_path, "# User override\nmap_ui = 1\n").unwrap();
+
+        let mut s = MapSettings::default();
+        s.minimap.shape = MinimapShape::Circle;
+        s.minimap.size_px = 312.5;
+        s.minimap.x_frac = 0.2750;
+        s.minimap.y_frac = 0.6125;
+        s.save_to(&json_path).unwrap();
+        s.save_ini_to(&ini_path).unwrap();
+
+        let raw_ini = std::fs::read_to_string(&ini_path).unwrap();
+        assert!(raw_ini.contains("# User override"));
+        assert!(raw_ini.contains("map_ui = 1"));
+        assert!(raw_ini.contains("minimap_shape = circle"));
+        assert!(raw_ini.contains("minimap_size = 312.5"));
+        assert!(raw_ini.contains("minimap_x = 0.2750"));
+        assert!(raw_ini.contains("minimap_y = 0.6125"));
+
+        // Reload via INI only (no JSON) to prove INI round-trips all 4 minimap fields cleanly.
+        let loaded = MapSettings::load_with_ini(&dir.join("missing.json"), &ini_path);
+        assert_eq!(loaded.minimap.shape, MinimapShape::Circle);
+        assert!((loaded.minimap.size_px - 312.5).abs() < 0.05);
+        assert!((loaded.minimap.x_frac - 0.2750).abs() < 1e-3);
+        assert!((loaded.minimap.y_frac - 0.6125).abs() < 1e-3);
+
+        // Size & position clamping in INI parser
+        let mut clamped = MapSettings::default();
+        clamped.apply_ini("minimap_shape = square\nminimap_size = 999\nminimap_x = -2.0\nminimap_y = 5.0\n");
+        assert_eq!(clamped.minimap.shape, MinimapShape::Square);
+        assert!((clamped.minimap.size_px - MINIMAP_MAX_SIZE).abs() < 1e-3);
+        assert!((clamped.minimap.x_frac - 0.0).abs() < 1e-5);
+        assert!((clamped.minimap.y_frac - 1.0).abs() < 1e-5);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn minimap_viewport_clamping_never_loses_minimap_offscreen() {
+        let (x, y, size) = minimap_bounds_for_viewport(1920.0, 1080.0, 210.0, 14.0, 1.0, 0.0);
+        assert!((size - 210.0).abs() < 1e-3);
+        assert!((x - (1920.0 - 210.0 - 14.0)).abs() < 1e-3);
+        assert!((y - 14.0).abs() < 1e-3);
+
+        // Extreme negative / positive drag coordinates stay cleanly clamped inside viewport + HUD line.
+        let (cx0, cy0, fx0, fy0) = clamp_minimap_pos_to_fracs(1920.0, 1080.0, 420.0, 14.0, -500.0, -900.0);
+        assert!((cx0 - 14.0).abs() < 1e-3 && (cy0 - 14.0).abs() < 1e-3);
+        assert!((fx0 - 0.0).abs() < 1e-5 && (fy0 - 0.0).abs() < 1e-5);
+
+        let (cx1, cy1, fx1, fy1) = clamp_minimap_pos_to_fracs(1920.0, 1080.0, 420.0, 14.0, 9999.0, 9999.0);
+        assert!((cx1 - (1920.0 - 420.0 - 14.0)).abs() < 1e-3);
+        assert!((cy1 - (1080.0 - 420.0 - MINIMAP_HUD_LINE_H - 14.0)).abs() < 1e-3);
+        assert!((fx1 - 1.0).abs() < 1e-5 && (fy1 - 1.0).abs() < 1e-5);
     }
 }
