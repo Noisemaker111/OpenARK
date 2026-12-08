@@ -96,13 +96,13 @@ pub fn compute_stationary_actor_stride(dist_cm: f32, is_player_team: bool) -> u1
         return 1;
     }
     if dist_cm < FULL_RATE_DIST_CM {
-        return 4; // 30 Hz with per-frame 0-latency live wake check
+        return 8; // 15 Hz with per-frame 0-latency live wake check
     }
     if dist_cm < MID_DIST_CM {
-        return 8;
+        return 12;
     }
     if dist_cm < FAR_DIST_CM {
-        return 12;
+        return 16;
     }
     24
 }
@@ -483,15 +483,15 @@ impl AdaptiveState {
         let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
         let team = unsafe { *((actor + ACTOR_TEAM) as *const i32) };
         let is_player_team = team >= WILD_TEAM_MAX;
-        if dist_cm < FULL_RATE_DIST_CM
-            && !is_player_team
+        if !is_player_team
             && !net_dirty
             && active_gt_fast(BIT_STATIONARY_DINO_ACTOR)
             && let Some(mc) = self.actor_char_move.get(actor)
             && unsafe { self.char_move_is_stationary(mc, actor, net_dirty) }
         {
             let stride = compute_stationary_actor_stride(dist_cm, is_player_team);
-            return self.accum.step_with_recheck(tf, delta, stride, frame, stride > 1);
+            let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
+            return self.accum.step_with_recheck(tf, delta, stride, frame, recheck_live);
         }
         let obs = TickObs {
             dist_cm,
