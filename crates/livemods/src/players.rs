@@ -1,13 +1,17 @@
-//! Connected player discovery, tribe/Steam64 identity lookup, and client console/travel RPC wrappers.
-use ark_server_abi::offsets::WILD_TEAM_MAX;
+//! Connected player discovery, tribe/Steam64/admin identity, survivor resolution, and client console/travel RPC wrappers.
+use ark_server_abi::offsets::{FIELD_NAME, PROP_LINK_NEXT, PROP_OFFSET, SLOT_PROCESS_EVENT, STRUCT_PROPERTY_LINK, STRUCT_SUPER, WILD_TEAM_MAX};
 use ark_server_abi::reflect;
-use ark_server_abi::ue::read_fstring;
-use ark_server_abi::world::call_by_name;
+use ark_server_abi::ue::{FString, WeakPtr, is_valid_uobj, make_fstring, read_fstring, weak_get};
+use ark_server_abi::world::{call_by_name, find_function};
+use std::sync::OnceLock;
 
 /// Verified Linux offset of `FUniqueNetIdSteamOrEOS::UniqueIdAsUint64` (`GetBytes` at 0x354c400).
 const UNIQUE_NET_ID_UINT64_OFF: usize = 0x50;
 /// Verified offset of `FTribeData::TribeID` inside `AShooterPlayerState::MyTribeData`.
 const TRIBE_DATA_ID_OFF: usize = 0x1c;
+/// Verified Linux offset of `AShooterPlayerController::LastControlledPlayerCharacter`
+/// (`TWeakObjectPtr<AShooterCharacter>`, `ServerRequestFastTravelToPoint` at `0xf6d949`).
+const LINUX_PC_LAST_CONTROLLED_CHAR_OFF: usize = 0x0a54;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Player {
@@ -57,6 +61,20 @@ pub fn tribe_id(p: Player) -> i32 {
     0
 }
 
+/// Resolves the player's tribe name if set on `AShooterPlayerState::MyTribeData`.
+pub fn tribe_name(p: Player) -> String {
+    if let Some(s) = reflect::get_fstring(p.state, "TribeName").filter(|s| !s.is_empty()) {
+        return s;
+    }
+    if let Some(off) = reflect::offset(p.state, "MyTribeData") {
+        let s = unsafe { read_fstring(p.state + off) };
+        if !s.is_empty() {
+            return s;
+        }
+    }
+    String::new()
+}
+
 /// Resolves the player's 64-bit SteamID from `APlayerState::UniqueId` (`FUniqueNetIdSteamOrEOS`).
 pub fn steam_id(p: Player) -> u64 {
     let Some(off) = reflect::offset(p.state, "UniqueId") else { return 0 };
@@ -67,7 +85,175 @@ pub fn steam_id(p: Player) -> u64 {
     unsafe { *((net_id + UNIQUE_NET_ID_UINT64_OFF) as *const u64) }
 }
 
+/// Resolves the player's ARK `LinkedPlayerID` / `PlayerDataID` (non-zero once character is created).
+pub fn player_data_id(p: Player) -> i64 {
+    if let Some(id) = reflect::get::<i64>(p.pc, "LinkedPlayerID").filter(|&v| v > 0) {
+        return id;
+    }
+    let (survivor, _) = resolve_survivor(p.pc);
+    if survivor != 0
+        && let Some(id) = reflect::get::<u64>(survivor, "LinkedPlayerDataID").filter(|&v| v > 0)
+    {
+        return id as i64;
+    }
+    reflect::get::<i32>(p.state, "PlayerId").map(i64::from).unwrap_or(0)
+}
+
+/// Strict server-side admin check (`ABasePlayerController::bCheatEnabled`).
+pub fn is_admin(p: Player) -> Option<bool> {
+    if !unsafe { is_valid_uobj(p.pc) } {
+        return None;
+    }
+    reflect::get_bool(p.pc, "bCheatEnabled")
+}
+
+/// Resolves `(survivor_shooter_character, ridden_dino)` for a player controller without ever
+/// returning a dino/mount as the survivor pointer.
+pub fn resolve_survivor(pc: usize) -> (usize, usize) {
+    if !unsafe { is_valid_uobj(pc) } {
+        return (0, 0);
+    }
+    let pawn = reflect::get::<usize>(pc, "Pawn").unwrap_or(0);
+    if unsafe { is_valid_uobj(pawn) } {
+        if reflect::is_a(pawn, "ShooterCharacter") {
+            let dino = reflect::get::<WeakPtr>(pawn, "RidingDino")
+                .map_or(0, |w| weak_get(&w));
+            let dino = if unsafe { is_valid_uobj(dino) } && reflect::is_a(dino, "PrimalDinoCharacter") {
+                dino
+            } else {
+                0
+            };
+            return (pawn, dino);
+        }
+        if reflect::is_a(pawn, "PrimalDinoCharacter") {
+            let rider = reflect::get::<WeakPtr>(pawn, "Rider")
+                .map_or(0, |w| weak_get(&w));
+            if unsafe { is_valid_uobj(rider) } && reflect::is_a(rider, "ShooterCharacter") && rider != pawn {
+                return (rider, pawn);
+            }
+            let last = last_controlled_character(pc);
+            if last != 0 && last != pawn {
+                return (last, pawn);
+            }
+            return (0, pawn);
+        }
+    }
+    let last = last_controlled_character(pc);
+    if last != 0 {
+        let dino = reflect::get::<WeakPtr>(last, "RidingDino")
+            .map_or(0, |w| weak_get(&w));
+        let dino = if unsafe { is_valid_uobj(dino) } && reflect::is_a(dino, "PrimalDinoCharacter") {
+            dino
+        } else {
+            0
+        };
+        return (last, dino);
+    }
+    (0, 0)
+}
+
+/// Resolves `AShooterPlayerController::LastControlledPlayerCharacter` (reflected or Linux `+0x0a54`).
+pub fn last_controlled_character(pc: usize) -> usize {
+    if !unsafe { is_valid_uobj(pc) } {
+        return 0;
+    }
+    let wp = reflect::get::<WeakPtr>(pc, "LastControlledPlayerCharacter").unwrap_or_else(|| unsafe {
+        *((pc + LINUX_PC_LAST_CONTROLLED_CHAR_OFF) as *const WeakPtr)
+    });
+    let ch = weak_get(&wp);
+    if unsafe { is_valid_uobj(ch) } && reflect::is_a(ch, "ShooterCharacter") {
+        ch
+    } else {
+        0
+    }
+}
+
+struct ClientCmdFunc {
+    func: usize,
+    str_off: usize,
+    bool_off: usize,
+}
+
+fn find_client_cmd_func(pc: usize) -> Option<&'static ClientCmdFunc> {
+    static CACHE: OnceLock<Option<ClientCmdFunc>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let mut cls = reflect::obj_class(pc);
+            let mut func = 0usize;
+            for _ in 0..32 {
+                if cls < 0x10000 || func != 0 {
+                    break;
+                }
+                func = find_function(cls, "ClientRunLocalConsoleCommand");
+                cls = unsafe { *((cls + STRUCT_SUPER) as *const usize) };
+            }
+            if func < 0x10000 {
+                return None;
+            }
+            let mut str_off = None;
+            let mut bool_off = None;
+            let mut prop = unsafe { *((func + STRUCT_PROPERTY_LINK) as *const usize) };
+            for _ in 0..16 {
+                if prop < 0x10000 {
+                    break;
+                }
+                let pcls = reflect::class_name(prop);
+                let off = unsafe { *((prop + PROP_OFFSET) as *const i32) };
+                if off >= 0 {
+                    if pcls == "StrProperty" && str_off.is_none() {
+                        str_off = Some(off as usize);
+                    } else if pcls == "BoolProperty" && bool_off.is_none() {
+                        bool_off = Some(off as usize);
+                    }
+                }
+                let _ = unsafe { *((prop + FIELD_NAME) as *const i32) };
+                prop = unsafe { *((prop + PROP_LINK_NEXT) as *const usize) };
+            }
+            let str_off = str_off?;
+            let bool_off = bool_off.unwrap_or(str_off + std::mem::size_of::<FString>());
+            if str_off + std::mem::size_of::<FString>() > 64 || bool_off >= 64 {
+                return None;
+            }
+            Some(ClientCmdFunc { func, str_off, bool_off })
+        })
+        .as_ref()
+}
+
+fn send_via_process_event(pc: usize, full_cmd: &str) -> bool {
+    if !unsafe { is_valid_uobj(pc) } {
+        return false;
+    }
+    let Some(cf) = find_client_cmd_func(pc) else {
+        return false;
+    };
+    let (_wide, fs) = make_fstring(full_cmd);
+    let mut params = [0u64; 8];
+    let base = params.as_mut_ptr() as usize;
+    unsafe {
+        std::ptr::write((base + cf.str_off) as *mut FString, fs);
+        *((base + cf.bool_off) as *mut u8) = 0;
+        let vt = *(pc as *const *const usize);
+        if vt.is_null() {
+            return false;
+        }
+        let process: extern "C" fn(usize, usize, usize) = std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT));
+        process(pc, cf.func, base);
+    }
+    true
+}
+
+/// Sends an `arkmods <text>` message to a client via `ClientRunLocalConsoleCommand`.
+/// Messages containing quotes or backslashes (such as JSON inspect payloads) bypass console
+/// token parsing via direct `ProcessEvent` so JSON strings arrive verbatim without truncation.
 pub fn send(p: Player, text: &str) -> bool {
+    if text.contains('"') || text.contains('\\') {
+        let full = format!("arkmods {text}");
+        if send_via_process_event(p.pc, &full) {
+            return true;
+        }
+        let escaped = text.replace('\\', "\\\\").replace('"', "\\\"");
+        return call_on(p.pc, &format!("ClientRunLocalConsoleCommand \"arkmods {escaped}\" 0"));
+    }
     call_on(p.pc, &format!("ClientRunLocalConsoleCommand \"arkmods {text}\" 0"))
 }
 
