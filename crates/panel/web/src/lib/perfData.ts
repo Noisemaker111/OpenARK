@@ -61,6 +61,18 @@ export interface ClientGpuBaselineRow {
 // Chronological log of every shipped performance & smoothness update (newest first).
 export const PERF_UPDATES: PerfUpdate[] = [
   {
+    id: "server-ram-waves-5-6",
+    date: "2026-12-08",
+    area: "server",
+    scope: "Server RAM · Waves 5–6 (Gen2)",
+    title: "Cut Gen2 uncompressed RAM by 6.3 GB (-46%) & added swap-headroom guard",
+    headline: "13,730 → 7,418 MB uncompressed · 99.51% Gen2 dedup",
+    detail:
+      "Offloaded all 242,933 baked Gen2 Detour NavMesh tiles (2,336 MB) into shared ArkCas (3,994 MB shared @ 99.51% dedup across maps), freed 107 MB dead ISM ResponseArrays, 56 MB Detour link chunks, and patched an unbounded 58 MB SpawnActor debug string leak. Added a swap-headroom guard so background reclaim never spills to disk swap or spins CPU when swap is full.",
+    outcome: "hosting_economics",
+    commit: "e118bca",
+  },
+  {
     id: "server-cpu-waves-16-20",
     date: "2026-12-08",
     area: "server",

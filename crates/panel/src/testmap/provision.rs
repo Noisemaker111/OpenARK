@@ -251,7 +251,7 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
              cd {bin_dir}\n\
              rm -f {log_full}\n\
              export LD_PRELOAD=\"/usr/lib/x86_64-linux-gnu/libjemalloc.so.2:{arkfix}{offpc}\"\n\
-             export MALLOC_CONF=\"dirty_decay_ms:0,muzzy_decay_ms:0\"\n\
+             export MALLOC_CONF=\"dirty_decay_ms:0,muzzy_decay_ms:0,narenas:2,tcache_max:4096\"\n\
              {gate_env}\
              export ARKFIX_LIVE_SETTINGS={kv}\n\
              export ARKFIX_LIVEMODS={livemods}\n\
