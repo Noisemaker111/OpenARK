@@ -87,7 +87,7 @@ export function linuxMembers(repoDir = REPO): string[] {
 }
 
 export function targetSpec(name: string, repoDir = REPO): TargetSpec {
-  const basePaths = ["Cargo.lock"];
+  const basePaths = ["Cargo.lock", ".cargo/config.toml"];
   const sharedLinux = optionalSharedCrates(repoDir, true);
   const sharedClient = optionalSharedCrates(repoDir, false);
   const arkhook = cratePaths("arkhook");
