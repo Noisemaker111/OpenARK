@@ -2,7 +2,7 @@
 use super::store::{
     PassRecord, atomic_copy, block_artifact, check_blocked, default_actor, find_fatal_log_lines,
     ping_arkfix, read_log_from, read_pass, read_tail_crash_reason, record_live_change, record_pass,
-    target_supports_hotswap, testmap_pid_sync, wait_hotswap_receipt,
+    target_supports_hotswap, testmap_pid_for_entry, wait_hotswap_receipt,
 };
 use crate::config::{self, Config};
 use crate::testmap;
@@ -423,7 +423,7 @@ fn cmd_stage_all(c: &Config, args: &[&str]) -> Result<(), String> {
         let map = c.resolve_map(map_arg.as_deref().ok_or("missing --map <Map>")?)?.map;
         let tm_name = resolve_stage_testmap_name(&c.ark_dir, &map, testmap_name.as_deref());
         let tm = require_running_staging_testmap(c, &tm_name, &map)?;
-        let pid_before = testmap_pid_sync(&tm.unit);
+        let pid_before = testmap_pid_for_entry(&tm);
         if target_supports_hotswap(&tm.state_dir, pid_before) {
             return stage_combined_libraries(
                 c,
@@ -477,8 +477,8 @@ fn require_running_staging_testmap(
             "staging testmap '{tm_name}' is not running. Start resident staging first:\n  ark staging up --map {map}"
         )
     })?;
-    let unit_st = testmap::user_unit_state(&tm.unit);
-    if !testmap::is_unit_running_state(&unit_st) {
+    if !tm.is_running() {
+        let unit_st = testmap::user_unit_state(&tm.unit);
         return Err(format!(
             "staging testmap '{tm_name}' is {unit_st}. Start it first: ark staging up --map {map}"
         ));
@@ -562,7 +562,7 @@ fn stage_combined_libraries(
     };
 
     let log_offset = std::fs::metadata(&target.log_path).map(|m| m.len()).unwrap_or(0);
-    let pid_before = testmap_pid_sync(&tm.unit);
+    let pid_before = testmap_pid_for_entry(&tm);
     let t_load0 = Instant::now();
     let mut loaded_ticks: Option<u64> = None;
     let mut lm_hash = String::new();
@@ -588,7 +588,7 @@ fn stage_combined_libraries(
                 swap_notes.push(format!("{kind} {} gen {new_gen} ({ms}ms)", short_hash(hash)));
             }
             Err(e) => {
-                if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                if !tm.is_running() {
                     let why = read_tail_crash_reason(&target.log_path);
                     let _ = block_artifact(&gdir, kind, hash, map, &format!("crashed combined staging {kind}: {why}"), 0);
                     return Err(format!("STAGING CRASH: testmap '{}' died loading {kind} {} (blocked): {why}", tm.name, short_hash(hash)));
@@ -612,7 +612,7 @@ fn stage_combined_libraries(
     let deadline = t_soak0 + Duration::from_secs(wait_s);
     let log_watch = target.log_path.parent().and_then(DirWatch::open);
     while Instant::now() < deadline {
-        if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+        if !tm.is_running() {
             let why = read_tail_crash_reason(&target.log_path);
             for (kind, _, hash) in todo {
                 let _ = block_artifact(&gdir, kind, hash, map, &format!("crashed combined staging: {why}"), 0);
@@ -664,7 +664,7 @@ fn stage_combined_libraries(
         }
         return Err(format!("STAGING FAILED: fatal/linker errors in staging log: {why}"));
     }
-    let pid_after = testmap_pid_sync(&tm.unit);
+    let pid_after = testmap_pid_for_entry(&tm);
     if pid_before.is_some() && pid_after != pid_before {
         let why = format!("staging PID changed ({pid_before:?} -> {pid_after:?})");
         for (kind, _, hash) in todo {
@@ -933,7 +933,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
     }
 
     let log_offset = std::fs::metadata(&target.log_path).map(|m| m.len()).unwrap_or(0);
-    let pid_before = testmap_pid_sync(&tm.unit);
+    let pid_before = testmap_pid_for_entry(&tm);
     let arkfix_receipt_before = read_json_file(&tm.state_dir.join(ARKFIX_LOADED_JSON));
     let supports_hotswap = target_supports_hotswap(&tm.state_dir, pid_before);
     let mut arkfix_restarted = false;
@@ -953,7 +953,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
         let deadline = t0 + Duration::from_secs(secs);
         let log_watch = target.log_path.parent().and_then(DirWatch::open);
         while Instant::now() < deadline {
-            if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+            if !tm.is_running() {
                 let why = read_tail_crash_reason(&target.log_path);
                 let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging {what}: {why}"), 0);
                 return Err(format!("STAGING CRASH: testmap '{tm_name}' died after {what} (hash {} BLOCKED): {why}", short_hash(&hash)));
@@ -991,7 +991,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
                         loaded_ticks = read_json_file(&lm_receipt_path).and_then(|v| v["ticks"].as_u64());
                     }
                     Err(e) => {
-                        if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                        if !tm.is_running() {
                             let why = read_tail_crash_reason(&target.log_path);
                             let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging livemods: {why}"), 0);
                             return Err(format!("STAGING CRASH: testmap '{tm_name}' died loading livemods {} (blocked): {why}", short_hash(&hash)));
@@ -1045,7 +1045,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
             println!("[stage] live-{} mod {artifact} (hash {}) on staging testmap '{}'...", if already_listed { "reloading" } else { "mounting" }, short_hash(&hash), tm.name);
             let watch_files = if reload_id.is_some() { [LIVE_MOD_RELOAD_RES] } else { [LIVE_MODS_JSON] };
             let mount_res = wait_until_in_dir(&tm.state_dir, &watch_files, Duration::from_secs(60), || {
-                if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                if !tm.is_running() {
                     let why = read_tail_crash_reason(&target.log_path);
                     let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging mounting mod {artifact}: {why}"), 0);
                     return Some(Err(format!("STAGING CRASH: testmap '{tm_name}' crashed while live-mounting mod {artifact} (hash {} BLOCKED): {why}", short_hash(&hash))));
@@ -1113,7 +1113,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
             let prev_diag = std::fs::read_to_string(&diag_path).ok();
             let _ = std::fs::write(tm.state_dir.join(SPAWN_DIAG_REQ), "1\n");
             let diag_res = wait_until_in_dir(&tm.state_dir, &[SPAWN_DIAG_JSON], Duration::from_secs(soak_secs.max(3)), || {
-                if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                if !tm.is_running() {
                     let why = read_tail_crash_reason(&target.log_path);
                     let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging spawns '{norm}': {why}"), 0);
                     return Some(Err(format!("STAGING CRASH: testmap '{tm_name}' died after spawns change (hash {} BLOCKED): {why}", short_hash(&hash))));
@@ -1143,7 +1143,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
                 let (new_gen, _) = match wait_hotswap_receipt(&tm.state_dir, ARKFIX_LOADED_JSON, &hash, pid_before, arkfix_receipt_before.as_ref(), Duration::from_secs(10)) {
                     Ok(v) => v,
                     Err(e) => {
-                        if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+                        if !tm.is_running() {
                             let why = read_tail_crash_reason(&target.log_path);
                             let _ = block_artifact(&gdir, kind, &hash, &map, &format!("crashed staging arkfix hot-swap: {why}"), 0);
                             return Err(format!("STAGING CRASH: testmap '{tm_name}' crashed hot-swapping arkfix {} (blocked): {why}", short_hash(&hash)));
@@ -1179,7 +1179,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
             } else {
                 arkfix_restarted = true;
                 atomic_copy(Path::new(artifact), &tm.arkfix_so)?;
-                let _ = Command::new("systemctl").args(["--user", "restart", &tm.unit]).stdin(Stdio::null()).status();
+                let _ = testmap::TestMapEntry::systemctl_user_cmd().args(["restart", &tm.unit]).stdin(Stdio::null()).status();
                 wait::wait_ready(&target)?;
                 if wait_client {
                     wait::wait_players(&target, 1, false)?;
@@ -1208,7 +1208,7 @@ pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
         return Err(format!("STAGING FAILED (hash {} BLOCKED): fatal/linker errors in staging log: {why}", short_hash(&hash)));
     }
     if !arkfix_restarted {
-        let pid_after = testmap_pid_sync(&tm.unit);
+        let pid_after = testmap_pid_for_entry(&tm);
         if pid_before.is_some() && pid_after != pid_before {
             let why = format!("staging PID changed ({pid_before:?} -> {pid_after:?})");
             let _ = block_artifact(&gdir, kind, &hash, &map, &why, 0);
@@ -1316,7 +1316,7 @@ fn find_running_staging_testmap(
     for map in candidates {
         let tm_name = resolve_stage_testmap_name(&c.ark_dir, map, None);
         if let Some(tm) = testmap::find(&c.ark_dir, &tm_name)
-            && testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit))
+            && tm.is_running()
             && tm.source_save_map.as_deref() == Some(map)
         {
             return Ok((tm, map.to_string()));
@@ -1326,7 +1326,7 @@ fn find_running_staging_testmap(
     let reg = testmap::load_registry(&c.ark_dir);
     for tm in reg.maps.values() {
         if tm.name.starts_with("stage-")
-            && testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit))
+            && tm.is_running()
             && let Some(src_map) = tm.source_save_map.clone()
         {
             return Ok((tm.clone(), src_map));
@@ -1384,7 +1384,7 @@ pub fn stage_mod_live(
 
     let t_stage_start = Instant::now();
     let log_offset = std::fs::metadata(&target.log_path).map(|m| m.len()).unwrap_or(0);
-    let pid_before = testmap_pid_sync(&tm.unit);
+    let pid_before = testmap_pid_for_entry(&tm);
     let supports_hotswap = target_supports_hotswap(&tm.state_dir, pid_before);
     let what_desc = format!("auto-stage mod {mod_id}");
 
@@ -1413,7 +1413,7 @@ pub fn stage_mod_live(
 
     let watch_files = if reload_id.is_some() { [LIVE_MOD_RELOAD_RES] } else { [LIVE_MODS_JSON] };
     let mount_res = wait_until_in_dir(&tm.state_dir, &watch_files, Duration::from_secs(60), || {
-        if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+        if !tm.is_running() {
             let why = read_tail_crash_reason(&target.log_path);
             let _ = block_artifact(&gdir, "mod", &hash, &stage_map, &format!("crashed auto-staging mod {mod_id}: {why}"), 0);
             return Some(Err(format!(
@@ -1492,7 +1492,7 @@ pub fn stage_mod_live(
     let deadline = Instant::now() + Duration::from_secs(soak_secs);
     let log_watch = target.log_path.parent().and_then(DirWatch::open);
     while Instant::now() < deadline {
-        if !testmap::is_unit_running_state(&testmap::user_unit_state(&tm.unit)) {
+        if !tm.is_running() {
             let why = read_tail_crash_reason(&target.log_path);
             let _ = block_artifact(&gdir, "mod", &hash, &stage_map, &format!("crashed during mod {mod_id} soak: {why}"), 0);
             let e = format!("STAGING CRASH: '{}' died during mod {mod_id} soak (hash {} BLOCKED): {why}", tm.name, short_hash(&hash));
@@ -1538,7 +1538,7 @@ pub fn stage_mod_live(
         record_live_change(c, by, &stage_map, "stage_fail", &what_desc, &hash, "blocked", &why);
         return Err(format!("STAGING FAILED (hash {} BLOCKED): fatal/linker errors in staging log: {why}", short_hash(&hash)));
     }
-    let pid_after = testmap_pid_sync(&tm.unit);
+    let pid_after = testmap_pid_for_entry(&tm);
     if pid_before.is_some() && pid_after != pid_before {
         let why = format!("staging PID changed ({pid_before:?} -> {pid_after:?})");
         let _ = block_artifact(&gdir, "mod", &hash, &stage_map, &why, 0);

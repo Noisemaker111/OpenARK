@@ -95,6 +95,8 @@ pub const ACTOR_STASIS_CHECK_COMPONENT: usize = 0x150;
 pub const ACTOR_LAST_UNSTASIS_FRAME: usize = 0x1b8;
 pub const ACTOR_TEAM: usize = 0x210;
 pub const ACTOR_ROOT_COMPONENT: usize = 0x248;
+/// Verified Linux `AActor::OwnedComponents` `TArray<UActorComponent*>` (from `AActor::GetComponentsByClass` 0x251ef20: Data +0x430, Num +0x438).
+pub const ACTOR_OWNED_COMPONENTS: usize = 0x430;
 
 pub const SCENE_COMP_QUAT: usize = 0xd0;
 pub const SCENE_COMP_LOC: usize = 0xe0;

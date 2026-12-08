@@ -4,7 +4,6 @@ use crate::bob;
 use crate::config::{self, Config};
 use crate::dinos;
 use crate::handover;
-use crate::routes::client::check_report_token;
 use crate::server;
 use crate::state::{Shared, collect_maps_status, err, spawn_job};
 use crate::wait;
@@ -52,7 +51,7 @@ pub fn load_map_atlas(map_dir: &Path, map: &str, title: &str) -> Result<Option<V
     if let Some(obj) = val.as_object_mut() {
         obj.entry("map").or_insert_with(|| json!(map));
         obj.entry("title").or_insert_with(|| json!(title));
-        for list_key in ["species", "creatures", "spawns"] {
+        for list_key in ["dinos", "species", "creatures", "spawns"] {
             if let Some(arr) = obj.get_mut(list_key).and_then(|v| v.as_array_mut()) {
                 for entry in arr {
                     let Some(eo) = entry.as_object_mut() else { continue };
@@ -75,11 +74,6 @@ pub fn load_map_atlas(map_dir: &Path, map: &str, title: &str) -> Result<Option<V
 
 pub async fn map_atlas(State(app): State<Shared>, h: HeaderMap, UrlPath(map): UrlPath<String>) -> Response {
     let c = app.cfg();
-    if !check_report_token(&c, &h) {
-        if let Err(r) = app.session(&h, false) {
-            return r;
-        }
-    }
     let info = match c.map_info(&map).or_else(|| c.resolve_map(&map).ok()) {
         Some(i) => i,
         None => return err(StatusCode::NOT_FOUND, "that map isn't in the cluster"),
@@ -360,6 +354,20 @@ mod tests {
         assert_eq!(atlas["species"][0]["count"], 14);
         assert_eq!(atlas["species"][1]["name"], "UnknownModDino");
         assert!(atlas["species"][1].get("diet").is_none());
+
+        // Also verify livemods v2 `dinos` array enrichment (matching by `species` or `name`).
+        std::fs::write(
+            dir.join(MAP_ATLAS_JSON),
+            r#"{"version":2,"dinos":[{"species":"Rex","name":"Rex","wild_count":31},{"species":"Argentavis","wild_count":18},{"species":"CustomModDino","wild_count":4}]}"#,
+        )
+        .unwrap();
+        let v2 = load_map_atlas(&dir, "TheIsland", "The Island").unwrap().unwrap();
+        assert_eq!(v2["dinos"][0]["diet"], "carnivore");
+        assert_eq!(v2["dinos"][0]["rideable"], true);
+        assert_eq!(v2["dinos"][0]["icon"], "rex");
+        assert_eq!(v2["dinos"][1]["flyer"], true);
+        assert_eq!(v2["dinos"][1]["rideable"], true);
+        assert!(v2["dinos"][2].get("diet").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

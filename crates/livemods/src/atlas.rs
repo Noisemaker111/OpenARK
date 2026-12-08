@@ -5,14 +5,21 @@ use std::time::Duration;
 
 pub const MAP_ATLAS_REQ: &str = "map-atlas.req";
 pub const MAP_ATLAS_JSON: &str = "map-atlas.json";
+pub const ATLAS_VERSION: u32 = 2;
 /// Wait after `liblivemods.so` loads before running the first lazy atlas scan so hot-reloads
 /// and RCON checks never hit a world-walk stall.
 pub const STARTUP_DEFER: Duration = Duration::from_secs(15);
 
-pub const RESOURCE_CELL_CM: f32 = 12_000.0;
-pub const ZONE_CELL_CM: f32 = 18_000.0;
-pub const MAX_HOTSPOTS_PER_RESOURCE: usize = 96;
-pub const MAX_ZONES_PER_SPECIES: usize = 48;
+pub const RESOURCE_CELL_CM: f32 = 4_000.0;
+pub const ZONE_CELL_CM: f32 = 8_000.0;
+pub const MAX_HOTSPOTS_PER_RESOURCE: usize = 1024;
+pub const MAX_ZONES_PER_SPECIES: usize = 256;
+
+/// Returns `true` when `raw` matches the current v2 `map-atlas.json` schema;
+/// older v1 files return `false` so startup auto-regenerates them.
+pub fn is_current_atlas_json(raw: &str) -> bool {
+    raw.contains("\"version\": 2") || raw.contains("\"version\":2")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtlasAction {
@@ -53,8 +60,13 @@ pub enum ResourceKind {
     Sulfur,
     Salt,
     Sap,
+    WaterVein,
+    GasVein,
+    ChargeNode,
     Obelisk,
     Artifact,
+    ExplorerNote,
+    LootCrate,
 }
 
 impl ResourceKind {
@@ -76,8 +88,13 @@ impl ResourceKind {
             Self::Sulfur => "sulfur",
             Self::Salt => "salt",
             Self::Sap => "sap",
+            Self::WaterVein => "water_vein",
+            Self::GasVein => "gas_vein",
+            Self::ChargeNode => "charge_node",
             Self::Obelisk => "obelisk",
             Self::Artifact => "artifact",
+            Self::ExplorerNote => "explorer_note",
+            Self::LootCrate => "loot_crate",
         }
     }
 
@@ -99,9 +116,110 @@ impl ResourceKind {
             Self::Sulfur => "Sulfur",
             Self::Salt => "Raw Salt",
             Self::Sap => "Tree Sap",
+            Self::WaterVein => "Water Veins",
+            Self::GasVein => "Gas Veins",
+            Self::ChargeNode => "Charge Nodes",
             Self::Obelisk => "Obelisks",
             Self::Artifact => "Artifacts",
+            Self::ExplorerNote => "Explorer Notes",
+            Self::LootCrate => "Loot Crates",
         }
+    }
+
+    pub fn color_hex(self) -> &'static str {
+        match self {
+            Self::RichMetal => "E0B44C",
+            Self::Metal => "B89A62",
+            Self::Crystal => "74C0FC",
+            Self::Obsidian => "8B7EC8",
+            Self::Oil => "7B8494",
+            Self::SilicaPearls => "E2E8F0",
+            Self::BlackPearls => "6B5CA5",
+            Self::OrganicPolymer => "F4A261",
+            Self::BeaverDam => "C08552",
+            Self::Element => "C084FC",
+            Self::BlueGem => "4DA6FF",
+            Self::GreenGem => "4ADE80",
+            Self::RedGem => "F87171",
+            Self::Sulfur => "EAB308",
+            Self::Salt => "CBD5E1",
+            Self::Sap => "D97706",
+            Self::WaterVein => "38BDF8",
+            Self::GasVein => "A3E635",
+            Self::ChargeNode => "22D3EE",
+            Self::Obelisk => "5DA9E9",
+            Self::Artifact => "FACC15",
+            Self::ExplorerNote => "FDE68A",
+            Self::LootCrate => "F97316",
+        }
+    }
+}
+
+/// Fallback classifier for `UInstancedStaticMeshComponent` / `UStaticMesh` names when
+/// `AttachedComponentClass` is null or yields no harvest entry. Avoids false positives on generic
+/// trees, bushes, grass, and plain stone rocks.
+pub fn classify_foliage_mesh_name(mesh_name: &str) -> Option<ResourceKind> {
+    let m = mesh_name.to_ascii_lowercase();
+    if m.is_empty() {
+        return None;
+    }
+    if m.contains("blackpearl") || m.contains("black_pearl") {
+        Some(ResourceKind::BlackPearls)
+    } else if m.contains("silicapearl")
+        || m.contains("silica_pearl")
+        || m.contains("pearlclam")
+        || m.contains("pearl_clam")
+        || m.contains("clam")
+    {
+        Some(ResourceKind::SilicaPearls)
+    } else if m.contains("richmetal")
+        || m.contains("metal_rich")
+        || m.contains("rich_metal")
+        || m.contains("goldmetal")
+        || (m.contains("metal") && m.contains("rich"))
+    {
+        Some(ResourceKind::RichMetal)
+    } else if m.contains("metalrock")
+        || m.contains("metal_rock")
+        || m.contains("metalnode")
+        || m.contains("metal_node")
+        || m.contains("metal_ore")
+        || m.contains("metalore")
+    {
+        Some(ResourceKind::Metal)
+    } else if m.contains("obsidian") {
+        Some(ResourceKind::Obsidian)
+    } else if m.contains("crystal") {
+        Some(ResourceKind::Crystal)
+    } else if m.contains("oilrock")
+        || m.contains("oil_rock")
+        || m.contains("oilnode")
+        || m.contains("oil_node")
+        || m.contains("oil_deposit")
+        || m.contains("oilvein")
+    {
+        Some(ResourceKind::Oil)
+    } else if m.contains("bluegem") || m.contains("blue_gem") || m.contains("biolumgem") || m.contains("gem_biolum") {
+        Some(ResourceKind::BlueGem)
+    } else if m.contains("greengem") || m.contains("green_gem") || m.contains("fertilegem") || m.contains("gem_fertile") {
+        Some(ResourceKind::GreenGem)
+    } else if m.contains("redgem") || m.contains("red_gem") || m.contains("elementgem") || m.contains("gem_element") {
+        Some(ResourceKind::RedGem)
+    } else if m.contains("elementnode")
+        || m.contains("element_node")
+        || m.contains("elementshard")
+        || m.contains("element_shard")
+        || m.contains("elementvein")
+    {
+        Some(ResourceKind::Element)
+    } else if m.contains("sulfur") {
+        Some(ResourceKind::Sulfur)
+    } else if m.contains("rawsalt") || m.contains("saltrock") || m.contains("salt_rock") || m.contains("saltnode") {
+        Some(ResourceKind::Salt)
+    } else if m.contains("sapnode") || m.contains("sap_node") || m.contains("saptree") || m.contains("resin") {
+        Some(ResourceKind::Sap)
+    } else {
+        None
     }
 }
 
@@ -147,7 +265,8 @@ pub fn classify_resource_item(item_class: &str, hint: &str) -> Option<ResourceKi
     }
 }
 
-/// Classifies standalone world actors (Beaver Dams, Oil Veins, Kairuku/Hesperornis, Obelisks, Artifacts, etc.).
+/// Classifies standalone world actors (Beaver Dams, Oil/Water/Gas Veins, Charge Nodes,
+/// Explorer Notes, Cave/Ocean Loot Crates, Kairuku/Hesperornis/Mantis/Karkinos, Obelisks, Artifacts, etc.).
 pub fn classify_world_actor(class_name: &str) -> Option<ResourceKind> {
     let c = class_name.to_ascii_lowercase();
     if c.contains("beaverdam") {
@@ -159,19 +278,41 @@ pub fn classify_world_actor(class_name: &str) -> Option<ResourceKind> {
     if c.contains("artifactcrate") {
         return Some(ResourceKind::Artifact);
     }
-    if c.contains("kairuku_character") || c.contains("hesperornis_character") {
+    if c.contains("explorerchest") || c.contains("explorernote") || c.contains("hlna_note") {
+        return Some(ResourceKind::ExplorerNote);
+    }
+    if c.contains("supplycrate_cave")
+        || c.contains("supplycrate_ocean")
+        || c.contains("supplycrate_swamp")
+        || c.contains("supplycrate_ice")
+        || c.contains("supplycrate_underwater")
+        || c.contains("lootcrate")
+    {
+        return Some(ResourceKind::LootCrate);
+    }
+    if c.contains("kairuku_character")
+        || c.contains("hesperornis_character")
+        || c.contains("mantis_character")
+        || c.contains("karkinos_character")
+    {
         return Some(ResourceKind::OrganicPolymer);
     }
     if c.contains("character_bp") || c.contains("dino") {
         return None;
     }
-    if c.contains("oilvein") || c.contains("oilrock") {
+    if c.contains("watervein") {
+        Some(ResourceKind::WaterVein)
+    } else if c.contains("gasvein") {
+        Some(ResourceKind::GasVein)
+    } else if c.contains("chargenode") {
+        Some(ResourceKind::ChargeNode)
+    } else if c.contains("oilvein") || c.contains("oilrock") {
         Some(ResourceKind::Oil)
     } else if c.contains("blackpearl") {
         Some(ResourceKind::BlackPearls)
     } else if c.contains("silicapearl") || c.contains("clam") {
         Some(ResourceKind::SilicaPearls)
-    } else if c.contains("elementvein") || c.contains("chargenode") {
+    } else if c.contains("elementvein") {
         Some(ResourceKind::Element)
     } else if c.contains("bluegem") {
         Some(ResourceKind::BlueGem)
@@ -203,6 +344,29 @@ pub struct GpsMeta {
 impl Default for GpsMeta {
     fn default() -> Self {
         Self { lon_origin: -400_000.0, lat_origin: -400_000.0, lon_scale: 800.0, lat_scale: 800.0 }
+    }
+}
+
+impl GpsMeta {
+    #[inline]
+    pub fn world_to_lat_lon(&self, x: f32, y: f32) -> (f32, f32) {
+        let lon_div = (self.lon_scale * 10.0).max(1.0);
+        let lat_div = (self.lat_scale * 10.0).max(1.0);
+        let lon = (x - self.lon_origin) / lon_div;
+        let lat = (y - self.lat_origin) / lat_div;
+        (lat, lon)
+    }
+}
+
+pub fn weight_to_rarity(weight: f32) -> &'static str {
+    if weight >= 0.20 {
+        "common"
+    } else if weight >= 0.08 {
+        "uncommon"
+    } else if weight >= 0.025 {
+        "rare"
+    } else {
+        "very_rare"
     }
 }
 
@@ -403,11 +567,50 @@ pub fn cluster_spawn_zones(zones: &[([f32; 3], f32, f32)], cell_cm: f32, max_zon
     out
 }
 
+/// Merges live wild creature positions into a species's spawn zones:
+/// - If `zones` is empty (Alphas, Carcha, Giga, Titanosaur, modded dinos), clusters all `wild_pts`
+///   into `SpawnZone`s (`radius = 6_000.0`, `weight = 0.05`).
+/// - If `zones` is non-empty, adds clustered zones only for wild points not already covered by an
+///   existing `ANPCZoneManager` zone.
+pub fn merge_wild_fallback_zones(
+    mut zones: Vec<SpawnZone>,
+    wild_pts: &[[f32; 3]],
+    cell_cm: f32,
+    max_zones: usize,
+) -> Vec<SpawnZone> {
+    if wild_pts.is_empty() || zones.len() >= max_zones {
+        return zones;
+    }
+    let uncovered: Vec<([f32; 3], f32, f32)> = wild_pts
+        .iter()
+        .copied()
+        .filter(|p| {
+            p.iter().all(|v| v.is_finite() && v.abs() < 1e7)
+                && !zones.iter().any(|z| {
+                    let dx = p[0] - z.x;
+                    let dy = p[1] - z.y;
+                    let r = z.radius + cell_cm * 0.5;
+                    dx * dx + dy * dy <= r * r
+                })
+        })
+        .map(|p| (p, 6_000.0, 0.05))
+        .collect();
+    if uncovered.is_empty() {
+        return zones;
+    }
+    let extra = cluster_spawn_zones(&uncovered, cell_cm, max_zones.saturating_sub(zones.len()));
+    zones.extend(extra);
+    zones.truncate(max_zones);
+    zones
+}
+
 impl AtlasData {
     pub fn to_json(&self) -> String {
-        let mut out = String::with_capacity(32 * 1024);
+        let mut out = String::with_capacity(64 * 1024);
+        let lon_div = (self.gps.lon_scale * 10.0).max(1.0);
+        let lat_div = (self.gps.lat_scale * 10.0).max(1.0);
         out.push_str("{\n");
-        out.push_str("  \"version\": 1,\n");
+        out.push_str(&format!("  \"version\": {ATLAS_VERSION},\n"));
         out.push_str(&format!("  \"generated_at\": {},\n", self.generated_at));
         out.push_str(&format!("  \"scan_ms\": {:.2},\n", self.scan_ms));
         out.push_str(&format!(
@@ -421,16 +624,24 @@ impl AtlasData {
                 .zones
                 .iter()
                 .map(|z| {
+                    let (lat_c, lon_c) = self.gps.world_to_lat_lon(z.x, z.y);
+                    let d_lat = (z.radius / lat_div).max(0.4);
+                    let d_lon = (z.radius / lon_div).max(0.4);
+                    let lat_min = (lat_c - d_lat).clamp(0.0, 100.0);
+                    let lat_max = (lat_c + d_lat).clamp(0.0, 100.0);
+                    let lon_min = (lon_c - d_lon).clamp(0.0, 100.0);
+                    let lon_max = (lon_c + d_lon).clamp(0.0, 100.0);
+                    let rarity = weight_to_rarity(z.weight);
                     format!(
-                        "{{\"x\":{:.0},\"y\":{:.0},\"z\":{:.0},\"radius\":{:.0},\"weight\":{:.4},\"count\":{}}}",
-                        z.x, z.y, z.z, z.radius, z.weight, z.count
+                        "{{\"x\":{:.0},\"y\":{:.0},\"z\":{:.0},\"radius\":{:.0},\"weight\":{:.4},\"count\":{},\"lat_min\":{:.2},\"lon_min\":{:.2},\"lat_max\":{:.2},\"lon_max\":{:.2},\"rarity\":\"{}\"}}",
+                        z.x, z.y, z.z, z.radius, z.weight, z.count, lat_min, lon_min, lat_max, lon_max, rarity
                     )
                 })
                 .collect::<Vec<_>>()
                 .join(",");
+            let q_species = json_quote(&d.species);
             out.push_str(&format!(
-                "    {{\"species\":{},\"class_name\":{},\"wild_count\":{},\"max_level\":{},\"zones\":[{zones}]}}{comma}\n",
-                json_quote(&d.species),
+                "    {{\"species\":{q_species},\"name\":{q_species},\"class_name\":{},\"wild_count\":{},\"max_level\":{},\"zones\":[{zones}]}}{comma}\n",
                 json_quote(&d.class_name),
                 d.wild_count,
                 d.max_level,
@@ -443,17 +654,25 @@ impl AtlasData {
                 .hotspots
                 .iter()
                 .map(|h| {
+                    let (lat, lon) = self.gps.world_to_lat_lon(h.x, h.y);
                     format!(
-                        "{{\"x\":{:.0},\"y\":{:.0},\"z\":{:.0},\"count\":{},\"radius\":{:.0}}}",
-                        h.x, h.y, h.z, h.count, h.radius
+                        "{{\"x\":{:.0},\"y\":{:.0},\"z\":{:.0},\"lat\":{:.2},\"lon\":{:.2},\"count\":{},\"radius\":{:.0}}}",
+                        h.x,
+                        h.y,
+                        h.z,
+                        lat.clamp(0.0, 100.0),
+                        lon.clamp(0.0, 100.0),
+                        h.count,
+                        h.radius
                     )
                 })
                 .collect::<Vec<_>>()
                 .join(",");
+            let q_label = json_quote(r.kind.label());
             out.push_str(&format!(
-                "    {{\"id\":\"{}\",\"label\":{},\"total_nodes\":{},\"hotspots\":[{spots}]}}{comma}\n",
+                "    {{\"id\":\"{}\",\"label\":{q_label},\"name\":{q_label},\"color\":\"#{}\",\"total_nodes\":{},\"hotspots\":[{spots}]}}{comma}\n",
                 r.kind.id(),
-                json_quote(r.kind.label()),
+                r.kind.color_hex(),
                 r.total_nodes,
             ));
         }
@@ -469,13 +688,16 @@ pub use live::tick;
 mod live {
     use super::*;
     use ark_contracts::kv::{atomic_write_logged, now_unix_s};
-    use ark_server_abi::offsets::{CLASS_CDO, LEVEL_ACTORS, OBJ_CLASS, SCENE_COMP_LOC, WILD_TEAM_MAX};
+    use ark_server_abi::offsets::{
+        ACTOR_OWNED_COMPONENTS, CLASS_CDO, LEVEL_ACTORS, OBJ_CLASS, SCENE_COMP_CUSTOM_LOC_BYTE,
+        SCENE_COMP_LOC, WILD_TEAM_MAX,
+    };
     use ark_server_abi::reflect;
     use ark_server_abi::ue::{fstring_non_empty, is_valid_uobj, read_tarray};
     use ark_server_abi::watch::Changed;
     use ark_server_abi::world::{actor_location_arr, game_world, persistent_world_settings, world_levels};
     use std::cell::RefCell;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::path::Path;
     use std::time::Instant;
 
@@ -516,7 +738,9 @@ mod live {
                     st.req_seen_during_defer = true;
                 }
                 match plan_startup(st.req_seen_during_defer, now.duration_since(st.loaded_at), || {
-                    dir.join(MAP_ATLAS_JSON).exists()
+                    std::fs::read_to_string(dir.join(MAP_ATLAS_JSON))
+                        .ok()
+                        .is_some_and(|raw| is_current_atlas_json(&raw))
                 }) {
                     AtlasAction::Wait => return,
                     AtlasAction::Skip => {
@@ -743,32 +967,78 @@ mod live {
         None
     }
 
+    fn component_world_origin(comp: usize, actor: usize) -> [f32; 3] {
+        if (unsafe { *((comp + SCENE_COMP_CUSTOM_LOC_BYTE) as *const u8) } & 1) == 0 {
+            let loc = unsafe { *((comp + SCENE_COMP_LOC) as *const [f32; 3]) };
+            if loc.iter().all(|v| v.is_finite() && v.abs() < 1e7)
+                && (loc[0] != 0.0 || loc[1] != 0.0 || loc[2] != 0.0)
+            {
+                return loc;
+            }
+        }
+        if let Some(rel) = reflect::get::<[f32; 3]>(comp, "RelativeLocation")
+            && rel.iter().all(|v| v.is_finite() && v.abs() < 1e7)
+            && (rel[0] != 0.0 || rel[1] != 0.0 || rel[2] != 0.0)
+        {
+            return rel;
+        }
+        actor_location_arr(actor)
+            .filter(|loc| loc.iter().all(|v| v.is_finite() && v.abs() < 1e7))
+            .unwrap_or([0.0, 0.0, 0.0])
+    }
+
     fn scan_foliage_actor(
         actor: usize,
-        harvest_cache: &mut HashMap<usize, Option<ResourceKind>>,
+        harvest_cache: &mut HashMap<(usize, usize), Option<ResourceKind>>,
         res_points: &mut BTreeMap<ResourceKind, Vec<[f32; 3]>>,
     ) {
-        let Some(comp_arr_off) = reflect::offset(actor, "InstancedStaticMeshComponent") else {
-            return;
-        };
-        let (cdata_raw, cnum) = unsafe { read_tarray(actor + comp_arr_off) };
-        if cdata_raw.is_null() {
-            return;
-        }
-        let cdata = cdata_raw as *const usize;
-        for ci in 0..cnum {
-            let comp = unsafe { *cdata.add(ci) };
-            if !unsafe { is_valid_uobj(comp) } {
-                continue;
+        // Collect UInstancedStaticMeshComponent* candidates from BOTH Linux AActor::OwnedComponents
+        // (+0x430) AND reflected InstancedStaticMeshComponent (if present), deduped by pointer.
+        let mut comps: Vec<usize> = Vec::new();
+        let mut seen: HashSet<usize> = HashSet::new();
+        let mut push_from_tarray = |arr_addr: usize| {
+            let (cdata_raw, cnum) = unsafe { read_tarray(arr_addr) };
+            if cdata_raw.is_null() || cnum == 0 || cnum > 65_536 {
+                return;
             }
-            let Some(attached_cls) = reflect::get::<usize>(comp, "AttachedComponentClass").filter(|&c| c >= 0x10000)
-            else {
-                continue;
+            let cdata = cdata_raw as *const usize;
+            for ci in 0..cnum {
+                let comp = unsafe { *cdata.add(ci) };
+                if comp >= 0x10000
+                    && seen.insert(comp)
+                    && unsafe { is_valid_uobj(comp) }
+                    && reflect::is_a(comp, "InstancedStaticMeshComponent")
+                {
+                    comps.push(comp);
+                }
+            }
+        };
+        push_from_tarray(actor + ACTOR_OWNED_COMPONENTS);
+        if let Some(comp_arr_off) = reflect::offset(actor, "InstancedStaticMeshComponent") {
+            push_from_tarray(actor + comp_arr_off);
+        }
+
+        for comp in comps {
+            let comp_name = reflect::obj_name(comp);
+            let sm_ptr = reflect::get::<usize>(comp, "StaticMesh").filter(|&p| unsafe { is_valid_uobj(p) });
+            let mesh_name = sm_ptr.map(reflect::obj_name).unwrap_or_default();
+            let hint = if mesh_name.is_empty() {
+                comp_name.clone()
+            } else {
+                format!("{comp_name} {mesh_name}")
             };
-            let hint = reflect::obj_name(comp);
-            let kind = *harvest_cache
-                .entry(attached_cls)
-                .or_insert_with(|| classify_harvesting_component_class(attached_cls, &hint));
+
+            let mut kind: Option<ResourceKind> = None;
+            if let Some(attached_cls) = reflect::get::<usize>(comp, "AttachedComponentClass").filter(|&c| c >= 0x10000) {
+                let cache_key = (attached_cls, sm_ptr.unwrap_or(0));
+                kind = *harvest_cache
+                    .entry(cache_key)
+                    .or_insert_with(|| classify_harvesting_component_class(attached_cls, &hint));
+            }
+            if kind.is_none() {
+                kind = classify_foliage_mesh_name(&mesh_name)
+                    .or_else(|| classify_foliage_mesh_name(&comp_name));
+            }
             let Some(kind) = kind else { continue };
 
             let (arr_off, elem_size) = match reflect::struct_array_info(comp, "PerInstanceSMData") {
@@ -779,20 +1049,21 @@ mod live {
                 },
             };
             let (idata_raw, inum) = unsafe { read_tarray(comp + arr_off) };
-            if idata_raw.is_null() || inum == 0 {
+            if idata_raw.is_null() || inum == 0 || inum > 500_000 {
                 continue;
             }
-            let comp_origin = unsafe { *((comp + SCENE_COMP_LOC) as *const [f32; 3]) };
-            let origin_ok = comp_origin.iter().all(|v| v.is_finite() && v.abs() < 1e7);
-            let ox = if origin_ok { comp_origin[0] } else { 0.0 };
-            let oy = if origin_ok { comp_origin[1] } else { 0.0 };
-            let oz = if origin_ok { comp_origin[2] } else { 0.0 };
+            let [ox, oy, oz] = component_world_origin(comp, actor);
             let pts = res_points.entry(kind).or_default();
             for ii in 0..inum {
                 let elem = idata_raw as usize + ii * elem_size;
                 let loc = unsafe { *((elem + FMATRIX_TRANS_OFF) as *const [f32; 3]) };
-                if loc.iter().all(|v| v.is_finite() && v.abs() < 1e7) && (loc[0] != 0.0 || loc[1] != 0.0) {
-                    pts.push([loc[0] + ox, loc[1] + oy, loc[2] + oz]);
+                if loc.iter().all(|v| v.is_finite() && v.abs() < 1e7) {
+                    let wx = loc[0] + ox;
+                    let wy = loc[1] + oy;
+                    let wz = loc[2] + oz;
+                    if wx != 0.0 || wy != 0.0 {
+                        pts.push([wx, wy, wz]);
+                    }
                 }
             }
         }
@@ -814,7 +1085,8 @@ mod live {
 
         let mut species_zones: HashMap<usize, Vec<([f32; 3], f32, f32)>> = HashMap::with_capacity(160);
         let mut wild_stats: HashMap<usize, (u32, i32)> = HashMap::with_capacity(160);
-        let mut harvest_cache: HashMap<usize, Option<ResourceKind>> = HashMap::with_capacity(256);
+        let mut wild_points: HashMap<usize, Vec<[f32; 3]>> = HashMap::with_capacity(160);
+        let mut harvest_cache: HashMap<(usize, usize), Option<ResourceKind>> = HashMap::with_capacity(512);
         let mut res_points: BTreeMap<ResourceKind, Vec<[f32; 3]>> = BTreeMap::new();
 
         for li in 0..lnum {
@@ -857,11 +1129,12 @@ mod live {
                                 *mx = (*mx).max(lvl);
                             })
                             .or_insert((1, lvl));
-                        // Organic Polymer creatures (Kairuku / Hesperornis) double as live resource hotspots.
-                        if let Some(kind) = classify_world_actor(&reflect::class_name(actor))
-                            && let Some(loc) = actor_location_arr(actor)
-                        {
-                            res_points.entry(kind).or_default().push(loc);
+                        if let Some(loc) = actor_location_arr(actor) {
+                            wild_points.entry(cls).or_default().push(loc);
+                            // Organic Polymer creatures (Kairuku / Hesperornis / Mantis / Karkinos) double as resource hotspots.
+                            if let Some(kind) = classify_world_actor(&reflect::class_name(actor)) {
+                                res_points.entry(kind).or_default().push(loc);
+                            }
                         }
                     }
                 } else {
@@ -886,10 +1159,12 @@ mod live {
         for cls in all_classes {
             let (species, class_name) = species_label_for_class(cls);
             let (wild_count, max_level) = wild_stats.get(&cls).copied().unwrap_or((0, 0));
-            let zones = species_zones
+            let base_zones = species_zones
                 .get(&cls)
                 .map(|raw| cluster_spawn_zones(raw, ZONE_CELL_CM, MAX_ZONES_PER_SPECIES))
                 .unwrap_or_default();
+            let pts = wild_points.get(&cls).map(Vec::as_slice).unwrap_or(&[]);
+            let zones = merge_wild_fallback_zones(base_zones, pts, ZONE_CELL_CM, MAX_ZONES_PER_SPECIES);
             if zones.is_empty() && wild_count == 0 {
                 continue;
             }
@@ -907,15 +1182,17 @@ mod live {
         }
 
         let scan_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let total_res_nodes: u32 = resources.iter().map(|r| r.total_nodes).sum();
         let atlas = AtlasData { generated_at: now_unix_s(), scan_ms, gps, dinos, resources };
         let json = atlas.to_json();
         atomic_write_logged("livemods", &dir.join(MAP_ATLAS_JSON), &json);
         eprintln!(
-            "livemods: atlas: wrote {} dinos, {} resource layers ({} bytes) in {:.2} ms",
+            "livemods: atlas v2 generated in {:.1} ms: {} dinos, {} resource kinds ({} total nodes, {} bytes)",
+            scan_ms,
             atlas.dinos.len(),
             atlas.resources.len(),
-            json.len(),
-            scan_ms
+            total_res_nodes,
+            json.len()
         );
     }
 }
@@ -962,11 +1239,66 @@ mod tests {
         assert_eq!(classify_world_actor("BeaverDam_C"), Some(ResourceKind::BeaverDam));
         assert_eq!(classify_world_actor("Kairuku_Character_BP_C"), Some(ResourceKind::OrganicPolymer));
         assert_eq!(classify_world_actor("Hesperornis_Character_BP_C"), Some(ResourceKind::OrganicPolymer));
+        assert_eq!(classify_world_actor("Mantis_Character_BP_C"), Some(ResourceKind::OrganicPolymer));
         assert_eq!(classify_world_actor("OilVein_Base_BP_C"), Some(ResourceKind::Oil));
+        assert_eq!(classify_world_actor("WaterVein_Base_BP_C"), Some(ResourceKind::WaterVein));
+        assert_eq!(classify_world_actor("GasVein_Base_BP_C"), Some(ResourceKind::GasVein));
+        assert_eq!(classify_world_actor("ChargeNode_Base_BP_C"), Some(ResourceKind::ChargeNode));
         assert_eq!(classify_world_actor("TributeTerminal_Red_C"), Some(ResourceKind::Obelisk));
         assert_eq!(classify_world_actor("ArtifactCrate_1_C"), Some(ResourceKind::Artifact));
+        assert_eq!(classify_world_actor("ExplorerChest_Base_C"), Some(ResourceKind::ExplorerNote));
+        assert_eq!(classify_world_actor("ExplorerNote_Helena_C"), Some(ResourceKind::ExplorerNote));
+        assert_eq!(classify_world_actor("SupplyCrate_Cave_QualityTier2_C"), Some(ResourceKind::LootCrate));
+        assert_eq!(classify_world_actor("SupplyCrate_OceanInstant_C"), Some(ResourceKind::LootCrate));
         // Must NOT misclassify unrelated dinos with resource names in their class.
         assert_eq!(classify_world_actor("CrystalWyvern_Character_BP_WS_C"), None);
+    }
+
+    #[test]
+    fn classifies_foliage_mesh_names_without_false_positives() {
+        assert_eq!(classify_foliage_mesh_name("SM_MetalRock_Rich_01"), Some(ResourceKind::RichMetal));
+        assert_eq!(classify_foliage_mesh_name("RichMetal_02"), Some(ResourceKind::RichMetal));
+        assert_eq!(classify_foliage_mesh_name("SM_MetalRock_01"), Some(ResourceKind::Metal));
+        assert_eq!(classify_foliage_mesh_name("SM_Crystal_Cluster_02"), Some(ResourceKind::Crystal));
+        assert_eq!(classify_foliage_mesh_name("SM_Obsidian_Rock_01"), Some(ResourceKind::Obsidian));
+        assert_eq!(classify_foliage_mesh_name("SM_OilRock_Ocean_01"), Some(ResourceKind::Oil));
+        assert_eq!(classify_foliage_mesh_name("SM_PearlClam_01"), Some(ResourceKind::SilicaPearls));
+        assert_eq!(classify_foliage_mesh_name("SM_BlackPearl_Node_01"), Some(ResourceKind::BlackPearls));
+        assert_eq!(classify_foliage_mesh_name("SM_BlueGem_01"), Some(ResourceKind::BlueGem));
+        assert_eq!(classify_foliage_mesh_name("SM_GreenGem_01"), Some(ResourceKind::GreenGem));
+        assert_eq!(classify_foliage_mesh_name("SM_RedGem_01"), Some(ResourceKind::RedGem));
+        assert_eq!(classify_foliage_mesh_name("SM_ElementShard_01"), Some(ResourceKind::Element));
+        assert_eq!(classify_foliage_mesh_name("SM_SulfurRock_01"), Some(ResourceKind::Sulfur));
+        assert_eq!(classify_foliage_mesh_name("SM_SaltRock_01"), Some(ResourceKind::Salt));
+        // Generic foliage / rocks must stay None.
+        assert_eq!(classify_foliage_mesh_name("SM_Tree_Pine_01"), None);
+        assert_eq!(classify_foliage_mesh_name("SM_Bush_Fern_02"), None);
+        assert_eq!(classify_foliage_mesh_name("SM_Rock_Large_04"), None);
+        assert_eq!(classify_foliage_mesh_name("SM_RiverRock_03"), None);
+    }
+
+    #[test]
+    fn stale_v1_atlas_triggers_regen_and_wild_fallback_zones_cover_unlisted_dinos() {
+        assert!(!is_current_atlas_json("{\n  \"version\": 1,\n}"));
+        assert!(is_current_atlas_json("{\n  \"version\": 2,\n}"));
+        assert_eq!(
+            plan_startup(false, STARTUP_DEFER, || is_current_atlas_json("{\"version\": 1}")),
+            AtlasAction::Run
+        );
+        assert_eq!(
+            plan_startup(false, STARTUP_DEFER, || is_current_atlas_json("{\"version\": 2}")),
+            AtlasAction::Skip
+        );
+
+        let wild_only = merge_wild_fallback_zones(
+            Vec::new(),
+            &[[10_000.0, 20_000.0, 100.0], [11_000.0, 20_500.0, 120.0]],
+            ZONE_CELL_CM,
+            MAX_ZONES_PER_SPECIES,
+        );
+        assert_eq!(wild_only.len(), 1);
+        assert_eq!(wild_only[0].count, 2);
+        assert!((wild_only[0].weight - 0.05).abs() < 1e-4);
     }
 
     #[test]
@@ -1029,12 +1361,24 @@ mod tests {
             }],
         };
         let json = atlas.to_json();
-        assert!(json.contains("\"version\": 1"));
+        assert!(json.contains("\"version\": 2"));
         assert!(json.contains("\"species\":\"Rex\""));
+        assert!(json.contains("\"name\":\"Rex\""));
         assert!(json.contains("\"wild_count\":24"));
+        assert!(json.contains("\"lat_min\":"));
+        assert!(json.contains("\"rarity\":\"uncommon\""));
         assert!(json.contains("\"id\":\"rich_metal\""));
         assert!(json.contains("\"label\":\"Rich Metal\""));
+        assert!(json.contains("\"name\":\"Rich Metal\""));
+        assert!(json.contains("\"color\":\"#E0B44C\""));
         assert!(json.contains("\"total_nodes\":42"));
+        assert!(json.contains("\"lat\":42.50"));
+        assert!(json.contains("\"lon\":55.00"));
+        // Verify JSON parses cleanly with serde_json!
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("atlas v2 JSON must be valid JSON");
+        assert_eq!(parsed["version"], 2);
+        assert_eq!(parsed["dinos"][0]["name"], "Rex");
+        assert_eq!(parsed["resources"][0]["name"], "Rich Metal");
         assert!(json.len() < 200_000);
     }
 }
