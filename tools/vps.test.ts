@@ -20,25 +20,34 @@ import { pingPcWarmClient, waitPcWarmReady } from "./lib/bench-ipc.ts";
 import { parseVpsEnvJson, resolvePdbscanPath, stageTestmapName, STAGING_ARKFIX_SO } from "./lib/env.ts";
 import { BUN_DELTA_UNPACK, packDeltaFiles } from "./lib/ssh.ts";
 import {
+  buildWineTestRunnerSnippet,
+  cargoEnv,
   defaultTestTargets,
   devWorkspace,
+  dllMembers,
+  ensureWebNodeModules,
   formatTestSummary,
   formatTimings,
+  hasTscBin,
   isNonRetryableClientFailure,
   isProgressLine,
   linuxMembers,
   parsePromotePlan,
   payloadGitSha,
   planShip,
+  resolveBuildCargoArgs,
+  SHIP_DLL_BUILD_ARGS,
   shouldRetryClientLaunch,
   stagingNeeds,
+  suggestVerifyCommands,
   summarizeCargoTest,
   syncPrelude,
   targetSpec,
   withCargoPath,
+  WORKSPACE_IDLE_HOURS,
 } from "./vps.ts";
 import { compressDllGzip9, formatGzipRatio } from "./publish-client-dll.ts";
-import { DLL_RELEASE_CARGO_ARGS } from "./vps/build.ts";
+import { DLL_RELEASE_CARGO_ARGS, WORKSPACE_TOML } from "./vps/build.ts";
 import { buildWarmTestmapUpSnippet, hasArkfixHotSwapSymbol } from "./vps/warm.ts";
 
 const HEAD = "4f69639aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -131,37 +140,158 @@ describe("remote workspaces & shared crates", () => {
     expect(devWorkspace("C:/Users/Jk101/.t3/worktrees/ark-render/t3-aaa", MAIN, "dll")).toBe(`${a}-dll`);
   });
 
-  test("syncPrelude seeds worktree target from matching main workspace flavor", () => {
+  test("syncPrelude seeds worktree target from matching main workspace flavor and prunes after 4h", () => {
+    expect(WORKSPACE_IDLE_HOURS).toBe(4);
     const linux = syncPrelude("/srv/ark/dev-build-wt-12345678", ["crates/arkfix"], "vps");
     expect(linux).toContain("'/srv/ark/dev-build/target'");
-    expect(linux).toContain("-mmin +1440");
+    expect(linux).toContain("-mmin +240");
     const dll = syncPrelude("/srv/ark/dev-build-wt-12345678-dll", ["crates/ark-render"], "vps");
     expect(dll).toContain("'/srv/ark/dev-build-dll/target'");
+    expect(WORKSPACE_TOML).toContain("incremental = false");
   });
 
-  test("automatically includes crates/ark-contracts and crates/ark-server-abi when present", () => {
-    const dir = mkdtempSync(join(tmpdir(), "ark-shared-crates-"));
+  test("auto-derives Cargo.toml workspace & transitive path deps for ark-metrics, arkswarm, arkpdb, dll, panel, and future crates", () => {
+    // Real repo checks: zero hardcoded whitelist needed for arkswarm, ark-metrics, arkpdb, panel, dll.
+    const swarm = targetSpec("arkswarm");
+    expect(swarm.packages).toEqual(["arkswarm"]);
+    expect(swarm.members).toContain("crates/arkswarm");
+    expect(swarm.members).toContain("crates/ark-metrics");
+    expect(swarm.triple).toBeUndefined();
+    expect(swarm.artifacts).toContainEqual({ pkg: "arkswarm", file: "arkswarm" });
+
+    const metrics = targetSpec("ark-metrics");
+    expect(metrics.packages).toEqual(["ark-metrics"]);
+    expect(metrics.members).toEqual(["crates/ark-metrics"]);
+    expect(metrics.triple).toBeUndefined();
+
+    const pdb = targetSpec("arkpdb");
+    expect(pdb.packages).toEqual(["arkpdb"]);
+    expect(pdb.members).toEqual(["crates/arkpdb"]);
+    expect(pdb.triple).toBeUndefined();
+
+    const panel = targetSpec("panel");
+    expect(panel.packages).toEqual(["ark-panel"]);
+    expect(panel.members).toContain("crates/ark-metrics");
+    expect(panel.members).toContain("crates/ark-contracts");
+    expect(panel.members).toContain("crates/arkrcon");
+    expect(panel.paths).toContain("crates/panel/static");
+    expect(panel.artifacts).toContainEqual({ pkg: "ark-panel", file: "ark" });
+
+    const dll = targetSpec("dll");
+    expect(dll.packages).toEqual(["ark-loader", "ark-render"]);
+    expect(dll.triple).toBe("x86_64-pc-windows-msvc");
+    expect(dll.members).toContain("crates/ark-loader-abi");
+    expect(dll.members).toContain("crates/arkpdb");
+    expect(dll.members).toContain("crates/dxbc");
+    expect(dll.paths).toContain("crates/ark-loader/signing-pubkey.txt");
+    expect(dll.artifacts).toEqual([
+      { pkg: "ark-loader", file: "d3d11.dll" },
+      { pkg: "ark-render", file: "ark_payload.dll" },
+    ]);
+    expect(dll.testBins?.d3d11).toBe("ark-loader");
+    expect(dll.testBins?.ark_payload).toBe("ark-render");
+    expect(dllMembers()).toContain("crates/ark-loader");
+    expect(dllMembers()).toContain("crates/ark-render");
+
+    expect(linuxMembers()).toContain("crates/arkswarm");
+    expect(linuxMembers()).toContain("crates/ark-metrics");
+    expect(linuxMembers()).toContain("crates/arkpdb");
+    expect(linuxMembers()).not.toContain("crates/ark-render");
+    expect(linuxMembers()).not.toContain("crates/ark-loader");
+
+    // Synthetic future workspace: proves a brand-new crate + transitive path dep works automatically.
+    const dir = mkdtempSync(join(tmpdir(), "ark-auto-workspace-"));
     try {
-      expect(linuxMembers(dir)).not.toContain("crates/ark-contracts");
-      expect(targetSpec("dll", dir).members).not.toContain("crates/ark-contracts");
-      expect(defaultTestTargets(dir)).not.toContain("ark-contracts");
+      writeFileSync(
+        join(dir, "Cargo.toml"),
+        '[workspace]\nmembers = ["crates/core-shared", "crates/future-tool", "crates/win-widget"]\n',
+      );
+      mkdirSync(join(dir, "crates", "core-shared", "src"), { recursive: true });
+      writeFileSync(join(dir, "crates", "core-shared", "Cargo.toml"), '[package]\nname = "core-shared"\n');
+      mkdirSync(join(dir, "crates", "future-tool", "src"), { recursive: true });
+      writeFileSync(
+        join(dir, "crates", "future-tool", "Cargo.toml"),
+        '[package]\nname = "future-tool"\n[[bin]]\nname = "ftool"\n[dependencies]\ncore-shared = { path = "../core-shared" }\n',
+      );
+      mkdirSync(join(dir, "crates", "win-widget", "src"), { recursive: true });
+      writeFileSync(
+        join(dir, "crates", "win-widget", "Cargo.toml"),
+        '[package]\nname = "win-widget"\n[lib]\nname = "widget_dll"\ncrate-type = ["cdylib"]\n[dependencies]\ncore-shared = { path = "../core-shared" }\nwindows-sys = "0.59"\n',
+      );
 
-      mkdirSync(join(dir, "crates", "ark-contracts"), { recursive: true });
-      writeFileSync(join(dir, "crates", "ark-contracts", "Cargo.toml"), "[package]\nname='ark-contracts'\n");
-      mkdirSync(join(dir, "crates", "ark-server-abi"), { recursive: true });
-      writeFileSync(join(dir, "crates", "ark-server-abi", "Cargo.toml"), "[package]\nname='ark-server-abi'\n");
+      const ft = targetSpec("future-tool", dir);
+      expect(ft.packages).toEqual(["future-tool"]);
+      expect(ft.members).toEqual(["crates/core-shared", "crates/future-tool"]);
+      expect(ft.artifacts).toEqual([{ pkg: "future-tool", file: "ftool" }]);
+      expect(ft.triple).toBeUndefined();
 
-      expect(linuxMembers(dir)).toContain("crates/ark-contracts");
-      expect(linuxMembers(dir)).toContain("crates/ark-server-abi");
-      expect(targetSpec("arkfix", dir).members).toContain("crates/ark-contracts");
-      expect(targetSpec("arkfix", dir).members).toContain("crates/ark-server-abi");
-      expect(targetSpec("dll", dir).members).toContain("crates/ark-contracts");
-      expect(targetSpec("dll", dir).members).not.toContain("crates/ark-server-abi");
-      expect(defaultTestTargets(dir)).toContain("ark-contracts");
-      expect(defaultTestTargets(dir)).toContain("ark-server-abi");
+      const ww = targetSpec("win-widget", dir);
+      expect(ww.triple).toBe("x86_64-pc-windows-msvc");
+      expect(ww.members).toEqual(["crates/core-shared", "crates/win-widget"]);
+      expect(ww.artifacts).toEqual([{ pkg: "win-widget", file: "widget_dll.dll" }]);
+      expect(linuxMembers(dir)).toEqual(["crates/core-shared", "crates/future-tool"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("cargoEnv enables CARGO_INCREMENTAL=0, SCCACHE_BASEDIRS, and --remap-path-prefix for both Linux and Windows", () => {
+    const linuxEnv = cargoEnv(targetSpec("arkfix"), "fast");
+    expect(linuxEnv).toContain("CARGO_INCREMENTAL=0");
+    expect(linuxEnv).toContain('SCCACHE_BASEDIRS="$WS"');
+    expect(linuxEnv).toContain("--remap-path-prefix=$WS=/arkws");
+    expect(linuxEnv).toContain("-C force-frame-pointers=yes");
+
+    const winEnv = cargoEnv(targetSpec("dll"), "release");
+    expect(winEnv).toContain("CARGO_INCREMENTAL=0");
+    expect(winEnv).toContain('SCCACHE_BASEDIRS="$WS"');
+    expect(winEnv).toContain("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld");
+    expect(winEnv).toContain("--remap-path-prefix=$WS=/arkws");
+    expect(winEnv).toContain('CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="--remap-path-prefix=$WS=/arkws"');
+    expect(winEnv).not.toMatch(/(?:^|\s)RUSTFLAGS=/);
+
+    const wineSnippet = buildWineTestRunnerSnippet();
+    expect(wineSnippet).toContain("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER");
+    expect(wineSnippet).toContain("WINEDEBUG=-all");
+    expect(wineSnippet).toContain("WINE_TEST_PREFIX");
+    expect(wineSnippet).toContain("flock ");
+  });
+
+  test("ensureWebNodeModules creates a 0ms worktree junction to main checkout node_modules", () => {
+    const root = mkdtempSync(join(tmpdir(), "ark-web-junction-"));
+    try {
+      const mainRepo = join(root, "main");
+      const wtRepo = join(root, "wt");
+      const mainBin = join(mainRepo, "crates", "panel", "web", "node_modules", ".bin");
+      mkdirSync(mainBin, { recursive: true });
+      writeFileSync(join(mainBin, process.platform === "win32" ? "tsc.exe" : "tsc"), "stub");
+      mkdirSync(join(wtRepo, "crates", "panel", "web"), { recursive: true });
+
+      const first = ensureWebNodeModules(wtRepo, mainRepo);
+      expect(first.action).toBe("junction");
+      expect(hasTscBin(first.path)).toBe(true);
+
+      const second = ensureWebNodeModules(wtRepo, mainRepo);
+      expect(second.action).toBe("present");
+
+      const emptyRoot = join(root, "empty");
+      mkdirSync(join(emptyRoot, "crates", "panel", "web"), { recursive: true });
+      expect(ensureWebNodeModules(emptyRoot, emptyRoot).action).toBe("missing");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("suggestVerifyCommands maps matched crates and web files to 1-line VPS commands", () => {
+    const cmds = suggestVerifyCommands(
+      ["crates/ark-loader/src/verify.rs", "crates/arkswarm/src/lib.rs", "crates/panel/web/src/App.tsx", "tools/vps/build.ts"],
+      [],
+    );
+    expect(cmds).toContain("bun tools/vps.ts test arkswarm");
+    expect(cmds).toContain("bun tools/vps.ts check ark-loader");
+    expect(cmds).toContain("bun tools/vps.ts test ark-loader");
+    expect(cmds).toContain("bun tools/vps.ts web check");
+    expect(cmds).toContain("bun test tools/vps.test.ts");
   });
 });
 
@@ -760,17 +890,34 @@ describe("shared Bun delta unpacker & ark env parser", () => {
     expect(parseVpsEnvJson("not json", "1.2.3.4")).toBeNull();
   });
 
-  test("client DLL release build spec enables opt-level=s, thin LTO, strip, cgu=1, panic=abort, debug=false and publish gzip helper roundtrips", () => {
+  test("client DLL applies LTO/size-shrink ONLY with --release/--shrink, keeping inner-loop build dll fast", () => {
     const dll = targetSpec("dll");
     expect(dll.buildCargoArgs).toEqual(DLL_RELEASE_CARGO_ARGS);
+    expect(resolveBuildCargoArgs(dll, { profile: "release", shrink: false })).toEqual([]);
+    expect(resolveBuildCargoArgs(dll, { profile: "fast", shrink: false })).toEqual([]);
+    expect(resolveBuildCargoArgs(dll, { profile: "release", shrink: true })).toEqual(DLL_RELEASE_CARGO_ARGS);
+    expect(SHIP_DLL_BUILD_ARGS).toEqual(["dll", "--release"]);
+
     expect(dll.buildCargoArgs).toContain('profile.release.opt-level="s"');
     expect(dll.buildCargoArgs).toContain('profile.release.lto="thin"');
     expect(dll.buildCargoArgs).toContain('profile.release.strip="symbols"');
     expect(dll.buildCargoArgs).toContain("profile.release.codegen-units=1");
     expect(dll.buildCargoArgs).toContain('profile.release.panic="abort"');
     expect(dll.buildCargoArgs).toContain("profile.release.debug=false");
-    expect(targetSpec("livemods").buildCargoArgs).toBeUndefined();
-    expect(targetSpec("arkfix").buildCargoArgs).toBeUndefined();
+    expect(resolveBuildCargoArgs(targetSpec("livemods"), { profile: "release", shrink: true })).toEqual([]);
+    expect(resolveBuildCargoArgs(targetSpec("arkfix"), { profile: "release", shrink: true })).toEqual([]);
+
+    const winOut = [
+      "     Running unittests src/lib.rs (target/x86_64-pc-windows-msvc/fast/deps/d3d11-abcdef0123456789.exe)",
+      "test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s",
+      "     Running unittests src/lib.rs (target/x86_64-pc-windows-msvc/fast/deps/ark_payload-0123456789abcdef.exe)",
+      "test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s",
+    ].join("\n");
+    const winSummary = summarizeCargoTest(winOut, ["ark-loader", "ark-render"], dll.testBins);
+    expect(winSummary.crates).toEqual([
+      { crate: "ark-loader", passed: 12, failed: 0, ignored: 0 },
+      { crate: "ark-render", passed: 45, failed: 0, ignored: 0 },
+    ]);
 
     const sample = Buffer.from("ARK_PAYLOAD_BYTES_".repeat(256), "utf8");
     const gz = compressDllGzip9(sample);

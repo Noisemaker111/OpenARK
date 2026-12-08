@@ -1,0 +1,289 @@
+// Auto-derives Cargo workspace members, transitive local path deps, target triples, and build artifacts from Cargo.toml.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { basename, join, posix } from "node:path";
+import { REPO } from "../lib/ssh.ts";
+
+export interface CrateMeta {
+  /** Package name from `[package] name = "..."`. */
+  pkg: string;
+  /** Repo-relative POSIX directory path, e.g. `crates/arkswarm`. */
+  dir: string;
+  /** Basename of `dir`, e.g. `panel` for `crates/panel`. */
+  dirName: string;
+  /** Rust `[lib] name` (or normalized package name if `src/lib.rs` exists). */
+  libName?: string;
+  /** Crate types from `[lib] crate-type = [...]`. */
+  crateTypes: string[];
+  /** Explicit `[[bin]]` names plus `src/bin/<name>.rs` stems. */
+  bins: string[];
+  /** Direct local workspace dependency directories (`crates/<dep>`). */
+  localDeps: string[];
+  /** True when the crate directly depends on `windows` or `windows-sys`. */
+  directWindowsDep: boolean;
+}
+
+export interface WorkspaceGraph {
+  /** All workspace members in root `Cargo.toml` order. */
+  members: CrateMeta[];
+  /** Lookup by repo-relative dir (`crates/panel`). */
+  byDir: Map<string, CrateMeta>;
+  /** Lookup by package name (`ark-panel`) or directory basename (`panel`). */
+  byName: Map<string, CrateMeta>;
+}
+
+/** Non-Rust asset paths referenced by `include_str!`/`include_bytes!` outside `src/`. */
+export const CRATE_EXTRA_PATHS: Record<string, string[]> = {
+  "ark-loader": ["crates/ark-loader/signing-pubkey.txt"],
+  "ark-panel": ["crates/panel/static", "crates/panel/web/src/data/creatures.json"],
+};
+
+/** Linux server deploy targets built by `vps.ts build all`. */
+export const LINUX_DEPLOY_PACKAGES = ["arkfix", "offpc", "livemods", "ark-panel", "modharness"] as const;
+
+function stripTomlComment(line: string): string {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle && line[i - 1] !== "\\") inDouble = !inDouble;
+    else if (ch === "#" && !inSingle && !inDouble) return line.slice(0, i);
+  }
+  return line;
+}
+
+function parseTomlStringArray(raw: string): string[] {
+  const out: string[] = [];
+  const re = /"([^"]*)"|'([^']*)'/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(raw)) !== null) {
+    out.push(m[1] ?? m[2]);
+  }
+  return out;
+}
+
+/** Parses `[workspace] members = [...]` from root `Cargo.toml` (supports single-line and multi-line arrays). */
+export function parseWorkspaceMembers(toml: string): string[] {
+  let inWorkspace = false;
+  let collecting = false;
+  let buf = "";
+
+  for (const rawLine of toml.split(/\r?\n/)) {
+    const line = stripTomlComment(rawLine).trim();
+    if (!line) continue;
+    if (line.startsWith("[")) {
+      if (collecting) break;
+      inWorkspace = line === "[workspace]";
+      continue;
+    }
+    if (!inWorkspace) continue;
+    if (!collecting) {
+      const m = line.match(/^members\s*=\s*(.*)$/);
+      if (m) {
+        buf = m[1];
+        if (buf.includes("]")) return parseTomlStringArray(buf);
+        collecting = true;
+      }
+    } else {
+      buf += " " + line;
+      if (line.includes("]")) return parseTomlStringArray(buf);
+    }
+  }
+  return collecting ? parseTomlStringArray(buf) : [];
+}
+
+/** Parses a single crate's `Cargo.toml` into `CrateMeta` (<0.2 ms per crate). */
+export function parseCrateToml(toml: string, relDir: string, repoDir: string): CrateMeta {
+  const normDir = relDir.replace(/\\/g, "/").replace(/\/+$/, "");
+  const dirName = basename(normDir);
+  let section = "";
+  let pkg = dirName;
+  let libName: string | undefined;
+  let crateTypes: string[] = [];
+  const bins: string[] = [];
+  const localDeps = new Set<string>();
+  let directWindowsDep = false;
+
+  const isDepSection = (sec: string) =>
+    sec === "dependencies" ||
+    sec === "dev-dependencies" ||
+    sec === "build-dependencies" ||
+    /^target\..+\.(?:dependencies|dev-dependencies|build-dependencies)$/.test(sec);
+
+  for (const rawLine of toml.split(/\r?\n/)) {
+    const line = stripTomlComment(rawLine).trim();
+    if (!line) continue;
+    if (line.startsWith("[[") && line.endsWith("]]")) {
+      section = line.slice(2, -2).trim();
+      continue;
+    }
+    if (line.startsWith("[") && line.endsWith("]")) {
+      section = line.slice(1, -1).trim();
+      continue;
+    }
+
+    if (section === "package") {
+      const m = line.match(/^name\s*=\s*(?:"([^"]+)"|'([^']+)')/);
+      if (m) pkg = m[1] ?? m[2];
+    } else if (section === "lib") {
+      const nm = line.match(/^name\s*=\s*(?:"([^"]+)"|'([^']+)')/);
+      if (nm) libName = nm[1] ?? nm[2];
+      const ct = line.match(/^crate-type\s*=\s*(\[.*\])/);
+      if (ct) crateTypes = parseTomlStringArray(ct[1]);
+    } else if (section === "bin") {
+      const nm = line.match(/^name\s*=\s*(?:"([^"]+)"|'([^']+)')/);
+      if (nm) bins.push(nm[1] ?? nm[2]);
+    } else if (isDepSection(section)) {
+      const keyMatch = line.match(/^([A-Za-z0-9_-]+)\s*=/);
+      if (keyMatch && (keyMatch[1] === "windows" || keyMatch[1] === "windows-sys")) {
+        directWindowsDep = true;
+      }
+      const pathMatch = line.match(/\bpath\s*=\s*(?:"([^"]+)"|'([^']+)')/);
+      if (pathMatch) {
+        const depRel = pathMatch[1] ?? pathMatch[2];
+        const resolved = posix.normalize(posix.join(normDir, depRel.replace(/\\/g, "/")));
+        localDeps.add(resolved);
+      }
+    } else if (section.startsWith("dependencies.") || section.startsWith("dev-dependencies.") || section.startsWith("build-dependencies.")) {
+      const depKey = section.split(".").pop() ?? "";
+      if (depKey === "windows" || depKey === "windows-sys") directWindowsDep = true;
+      const pathMatch = line.match(/^path\s*=\s*(?:"([^"]+)"|'([^']+)')/);
+      if (pathMatch) {
+        const depRel = pathMatch[1] ?? pathMatch[2];
+        const resolved = posix.normalize(posix.join(normDir, depRel.replace(/\\/g, "/")));
+        localDeps.add(resolved);
+      }
+    }
+  }
+
+  // Detect implicit binaries in `src/bin/*.rs` and implicit lib `src/lib.rs`.
+  const crateAbs = join(repoDir, normDir);
+  if (!libName && existsSync(join(crateAbs, "src", "lib.rs"))) {
+    libName = pkg.replace(/-/g, "_");
+  }
+  const srcBinDir = join(crateAbs, "src", "bin");
+  if (existsSync(srcBinDir)) {
+    try {
+      for (const ent of readdirSync(srcBinDir, { withFileTypes: true })) {
+        if (ent.isFile() && ent.name.endsWith(".rs")) {
+          const stem = ent.name.slice(0, -3);
+          if (!bins.includes(stem)) bins.push(stem);
+        }
+      }
+    } catch {}
+  }
+
+  return {
+    pkg,
+    dir: normDir,
+    dirName,
+    libName,
+    crateTypes,
+    bins,
+    localDeps: [...localDeps],
+    directWindowsDep,
+  };
+}
+
+/**
+ * Discovers all workspace crates and their local path dependency graph from root `Cargo.toml`
+ * (or falls back to scanning `crates/<crate>/Cargo.toml` in minimal fixtures without a root manifest).
+ */
+export function discoverWorkspace(repoDir = REPO): WorkspaceGraph {
+  const rootTomlPath = join(repoDir, "Cargo.toml");
+  let memberDirs: string[] = [];
+  if (existsSync(rootTomlPath)) {
+    memberDirs = parseWorkspaceMembers(readFileSync(rootTomlPath, "utf8"));
+  }
+  if (memberDirs.length === 0) {
+    const cratesRoot = join(repoDir, "crates");
+    if (existsSync(cratesRoot)) {
+      for (const ent of readdirSync(cratesRoot, { withFileTypes: true })) {
+        if (ent.isDirectory() && existsSync(join(cratesRoot, ent.name, "Cargo.toml"))) {
+          memberDirs.push(`crates/${ent.name}`);
+        }
+      }
+      memberDirs.sort();
+    }
+  }
+
+  const members: CrateMeta[] = [];
+  const byDir = new Map<string, CrateMeta>();
+  const byName = new Map<string, CrateMeta>();
+
+  for (const rel of memberDirs) {
+    const norm = rel.replace(/\\/g, "/").replace(/\/+$/, "");
+    const tomlPath = join(repoDir, norm, "Cargo.toml");
+    if (!existsSync(tomlPath)) continue;
+    const meta = parseCrateToml(readFileSync(tomlPath, "utf8"), norm, repoDir);
+    members.push(meta);
+    byDir.set(meta.dir, meta);
+    byName.set(meta.pkg, meta);
+    if (!byName.has(meta.dirName)) byName.set(meta.dirName, meta);
+  }
+
+  return { members, byDir, byName };
+}
+
+/** Collects `roots` plus every transitive local `path = "..."` dependency in stable topological order. */
+export function collectTransitiveDeps(graph: WorkspaceGraph, rootDirs: string[]): CrateMeta[] {
+  const visited = new Set<string>();
+  const out: CrateMeta[] = [];
+
+  const visit = (dir: string) => {
+    if (visited.has(dir)) return;
+    visited.add(dir);
+    const meta = graph.byDir.get(dir);
+    if (!meta) return;
+    for (const dep of meta.localDeps) visit(dep);
+    out.push(meta);
+  };
+
+  for (const d of rootDirs) visit(d);
+  return out;
+}
+
+/** True when `crate` directly or transitively depends on `windows` or `windows-sys`. */
+export function isWindowsOnlyCrate(graph: WorkspaceGraph, meta: CrateMeta): boolean {
+  const closure = collectTransitiveDeps(graph, [meta.dir]);
+  return closure.some((c) => c.directWindowsDep);
+}
+
+/** Returns expected compiled artifact filenames for a crate (`.dll`/`.so` for cdylib, binary name for `[[bin]]`). */
+export function crateArtifacts(meta: CrateMeta, isWindows: boolean): Array<{ pkg: string; file: string }> {
+  const out: Array<{ pkg: string; file: string }> = [];
+  if (meta.crateTypes.includes("cdylib")) {
+    const stem = meta.libName || meta.pkg.replace(/-/g, "_");
+    out.push({ pkg: meta.pkg, file: isWindows ? `${stem}.dll` : `lib${stem}.so` });
+  }
+  for (const b of meta.bins) {
+    out.push({ pkg: meta.pkg, file: isWindows ? `${b}.exe` : b });
+  }
+  return out;
+}
+
+/** Maps test binary stems (e.g. `d3d11`, `ark_payload`, `ark`) back to their Cargo package name. */
+export function testBinPackageMap(metas: CrateMeta[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const m of metas) {
+    if (m.libName) map[m.libName] = m.pkg;
+    map[m.pkg.replace(/-/g, "_")] = m.pkg;
+    for (const b of m.bins) map[b] = m.pkg;
+  }
+  return map;
+}
+
+/** Syncable source/manifest/asset paths for a crate directory. */
+export function pathsForCrate(meta: CrateMeta): string[] {
+  const paths = [
+    `${meta.dir}/Cargo.toml`,
+    `${meta.dir}/build.rs`,
+    `${meta.dir}/src`,
+    `${meta.dir}/tests`,
+    `${meta.dir}/examples`,
+    `${meta.dir}/benches`,
+  ];
+  const extra = CRATE_EXTRA_PATHS[meta.pkg];
+  if (extra) paths.push(...extra);
+  return paths;
+}
