@@ -89,7 +89,7 @@ const PX_QUERY_FLAG_NO_BLOCK: u16 = 0x0020;
 const PX_HIT_FLAG_DISTANCE: u16 = 0x0004;
 const PX_HIT_FLAG_MESH_MULTIPLE: u16 = 0x0020;
 const PX_HIT_FLAG_MESH_ANY: u16 = 0x0040;
-const PX_SHAPE_FLAG_SCENE_QUERY: u8 = 0x04;
+const PX_SHAPE_FLAG_SCENE_QUERY: u8 = 0x02;
 const PX_HIT_NONE: u32 = 0;
 const PX_HIT_TOUCH: u32 = 1;
 const PX_HIT_BLOCK: u32 = 2;
@@ -134,14 +134,6 @@ thread_local! {
 // ---------------------------------------------------------------------------
 // Disassembly-verified PhysX 3.4 & UE4 C-ABI structs
 // ---------------------------------------------------------------------------
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PxVec3 {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -402,7 +394,7 @@ pub enum ProtoGeom {
     Sphere { radius: f32 },
     Capsule { radius: f32, half_height: f32, is_player_ragdoll: bool },
     Box { half_extents: [f32; 3] },
-    Convex { mesh: usize, mesh_flags: u8 },
+    Convex { mesh: usize, mesh_flags: u8, base_scale: [f32; 3] },
     TriMesh { mesh: usize, mesh_flags: u8 },
 }
 
@@ -577,19 +569,34 @@ pub fn scale_proto_shape(
             };
             (ScaledPxGeom { bx: PxBoxGeom { geom_type: 3, half_extents: [hx, hy, hz] } }, lp)
         }
-        ProtoGeom::Convex { mesh, mesh_flags } => {
+        ProtoGeom::Convex { mesh, mesh_flags, base_scale } => {
             let det = sx * sy * sz;
             let use_mesh = if det < 0.0 { neg_mesh_override? } else { mesh };
             if use_mesh < 0x10000 || ax <= 0.0 || ay <= 0.0 || az <= 0.0 {
                 return None;
             }
+            // Exact `UBodySetup::AddShapesToRigidActor` (`0x2c55225..0x2c55433`, `0x2c5612e..0x2c5646c`):
+            // - Convex geometry scale multiplies element's `base_scale` by `(|sx|, |sy|, |sz|)`.
+            // - Local pose quaternion composes `mq * proto.local_pose.q`.
+            // - Local pose translation multiplies `proto.local_pose.p` by the signed min-abs uniform scale.
+            let min_abs = ax.min(ay).min(az);
+            let min_signed = sx.min(sy).min(sz);
+            let signed_min_abs = if min_signed < 0.0 { -min_abs } else { min_abs };
+            let uniform_scale = if signed_min_abs.abs() < 1e-8 { 0.1 } else { signed_min_abs };
             let mq = mirror_quat_for_scale(sy, sz);
-            let lp = PxTransform { q: mq, p: [0.0, 0.0, 0.0] };
+            let lp = PxTransform {
+                q: quat_normalize(quat_mul(mq, proto.local_pose.q)),
+                p: [
+                    proto.local_pose.p[0] * uniform_scale,
+                    proto.local_pose.p[1] * uniform_scale,
+                    proto.local_pose.p[2] * uniform_scale,
+                ],
+            };
             (
                 ScaledPxGeom {
                     convex: PxConvexMeshGeom {
                         geom_type: 4,
-                        scale: [ax, ay, az],
+                        scale: [base_scale[0] * ax, base_scale[1] * ay, base_scale[2] * az],
                         rotation: [0.0, 0.0, 0.0, 1.0],
                         convex_mesh: use_mesh,
                         mesh_flags,
@@ -1556,9 +1563,11 @@ pub unsafe fn game_world_px_actor_counts() -> (u32, u32) {
     if px_scene < 0x10000 {
         return (0, 0);
     }
-    let get_nb: extern "C" fn(usize, u32) -> u32 = unsafe { std::mem::transmute(PHYSX_NPSCENE_GET_NB_ACTORS) };
-    let statics = get_nb(px_scene, 1); // PxActorTypeSelectionFlag::eRIGID_STATIC = 1
-    let dynamics = get_nb(px_scene, 2); // eRIGID_DYNAMIC = 2
+    let get_nb: extern "C" fn(usize, *const u16) -> u32 = unsafe { std::mem::transmute(PHYSX_NPSCENE_GET_NB_ACTORS) };
+    let flag_static: u16 = 1; // PxActorTypeSelectionFlag::eRIGID_STATIC = 1
+    let flag_dynamic: u16 = 2; // eRIGID_DYNAMIC = 2
+    let statics = get_nb(px_scene, &flag_static);
+    let dynamics = get_nb(px_scene, &flag_dynamic);
     (statics, dynamics)
 }
 
@@ -1892,7 +1901,7 @@ unsafe fn extract_proto_shapes(shapes: &[usize], body_setup_flags_79: u8) -> Opt
                     return None;
                 }
                 let b = unsafe { px_geom_world_bounds(&g as *const _ as *const u8, &local_pose, 1.0) };
-                (ProtoGeom::Convex { mesh: g.convex_mesh, mesh_flags: g.mesh_flags }, b)
+                (ProtoGeom::Convex { mesh: g.convex_mesh, mesh_flags: g.mesh_flags, base_scale: g.scale }, b)
             }
             5 => {
                 let mut g = PxTriangleMeshGeom {
@@ -3960,10 +3969,16 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
         }
         if gt_rhit != our_rhit || (gt_rhit && (gt_ray_best - our_ray_best).abs() > 0.05) {
             rep.raycast_mismatches += 1;
-            if rep.first_error.is_empty() {
-                rep.first_error = format!(
-                    "raycast mismatch ism={ism:#x} idx={idx} scale={:?} gt={gt_ray_best:.3} our={our_ray_best:.3}",
-                    world_tf.scale
+            if rep.first_error.len() < 1024 {
+                let gtypes: Vec<i32> = gt_shapes.iter().map(|&s| get_type(s)).collect();
+                let gt_lps: Vec<[f32; 3]> = gt_shapes.iter().map(|&s| unsafe { px_shape_get_local_pose(s).p }).collect();
+                let pr_lps: Vec<[f32; 3]> = entry.proto_shapes.iter().map(|p| p.local_pose.p).collect();
+                let _ = std::fmt::Write::write_fmt(
+                    &mut rep.first_error,
+                    format_args!(
+                        "raycast mismatch ism={ism:#x} idx={idx} gtypes={gtypes:?} scale={:?} gt={gt_ray_best:.3} our={our_ray_best:.3} gt_lp={gt_lps:?} pr_lp={pr_lps:?}\n",
+                        world_tf.scale
+                    ),
                 );
             }
         }
@@ -4107,8 +4122,11 @@ pub unsafe fn self_check_query_parity(sample_count: usize) -> ParityCheckReport 
                 });
                 if !found {
                     e2e_ok = false;
-                    if rep.first_error.is_empty() {
-                        rep.first_error = format!("e2e raycast missed ism={ism:#x} idx={idx} (nb={})", cb.nb_touches);
+                    if rep.first_error.len() < 1024 {
+                        let _ = std::fmt::Write::write_fmt(
+                            &mut rep.first_error,
+                            format_args!("e2e raycast missed ism={ism:#x} idx={idx} (nb={})\n", cb.nb_touches),
+                        );
                     }
                 }
             }
@@ -4392,6 +4410,40 @@ mod tests {
         assert_eq!(gt.mesh_flags, 2);
         // sy <= 0, sz > 0 -> 180 deg around Z: (0, 0, 1, ~0).
         assert!((wpt.q[2] - 1.0).abs() < 1e-5);
+
+        // Convex with non-zero local_pose.p, non-identity local_pose.q, and base_scale matches
+        // `UBodySetup::AddShapesToRigidActor` (`0x2c55225..0x2c5646c`):
+        // - geom.scale = base_scale * |world_scale|
+        // - local_pose.p = proto.local_pose.p * signed_min_abs(world_scale)
+        let q90z = [0.0, 0.0, std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2];
+        let cvx = ProtoShape {
+            geom: ProtoGeom::Convex { mesh: 0x40000, mesh_flags: 0, base_scale: [1.5, 2.0, 0.5] },
+            local_pose: PxTransform { q: q90z, p: [10.0, -4.0, 2.0] },
+            filter_data: PxFilterData::default(),
+            shape_flags: PX_SHAPE_FLAG_SCENE_QUERY,
+            proto_shape_ptr: 0,
+            local_aabb: ([-10.0; 3], [10.0; 3]),
+        };
+        let (sgv, wpv) = scale_proto_shape(&cvx, &tf_pos, None).unwrap();
+        let gv = unsafe { sgv.convex };
+        assert_eq!(gv.geom_type, 4);
+        assert_eq!(gv.convex_mesh, 0x40000);
+        assert_eq!(gv.scale, [3.0, 6.0, 2.0]);
+        // min_abs([2, 3, 4]) = 2.0 -> p = [100 + 20, 200 - 8, 300 + 4]
+        assert_eq!(wpv.p, [120.0, 192.0, 304.0]);
+        assert!((wpv.q[2] - q90z[2]).abs() < 1e-5 && (wpv.q[3] - q90z[3]).abs() < 1e-5);
+
+        // Negative-determinant Convex uses neg_mesh_override, negates uniform_scale, and composes mq * local_pose.q.
+        let (sgvn, wpvn) = scale_proto_shape(&cvx, &tf_neg, Some(0x50000)).unwrap();
+        let gvn = unsafe { sgvn.convex };
+        assert_eq!(gvn.convex_mesh, 0x50000);
+        assert_eq!(gvn.scale, [1.5, 4.0, 1.5]);
+        // min_signed([1, -2, 3]) < 0, min_abs = 1.0 -> uniform_scale = -1.0 -> p = [-10, 4, -2]
+        assert_eq!(wpvn.p, [-10.0, 4.0, -2.0]);
+        let expected_q = quat_normalize(quat_mul(mirror_quat_for_scale(-2.0, 3.0), q90z));
+        for k in 0..4 {
+            assert!((wpvn.q[k] - expected_q[k]).abs() < 1e-5);
+        }
     }
 
     #[test]
