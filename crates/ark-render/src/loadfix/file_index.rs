@@ -1,12 +1,14 @@
 //! FWindowsPlatformFile read-only asset directory index, fast-miss hooks (`OpenRead`/`FileSize`/`GetTimeStamp`),
-//! low-priority background cold-asset pre-warmer pool, and mutation invalidation.
+//! 12-thread parallel bulk pre-reader into a bounded 768 MiB LRU RAM cache (`FMemFileHandle`),
+//! and mutation invalidation.
 //!
 //! Indexes read-only game asset folders (`\shootergame\content\`, `\shootergame\seekfreecontent\`,
 //! `\engine\content\`, `\engine\seekfreecontent\`, `\shootergame\plugins\`, `\engine\plugins\`)
 //! via one `FindFirstFileW` per directory so missing-file probes in `FileExists`, `DirectoryExists`,
 //! `FileSize`, `GetTimeStamp`, and `OpenRead` resolve in ~40 ns without calling `CreateFileW`.
-//! Existing `.uasset`/`.umap`/`.sm4` files are pre-opened asynchronously on a bounded 6–8 thread
-//! below-normal-priority pool so Windows Defender / NTFS metadata warms ahead of serial UE4 loads.
+//! Existing `.uasset`/`.umap`/`.uexp`/`.sm4` files are bulk-read asynchronously across up to 12
+//! below-normal-priority workers into a bounded 768 MiB LRU cache and served to UE4 via zero-syscall
+//! `FMemFileHandle` (`IFileHandle`), automatically evicted to 0 bytes once gameplay begins.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
@@ -15,6 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::thread::JoinHandle;
 
+use super::mem_file::{self, FMemFileHandle, MAX_CACHED_FILE_BYTES, SYNC_BULK_READ_MAX_BYTES};
 use crate::ue::wide_ptr_to_string;
 
 type PathBoolFn = unsafe extern "system" fn(*mut c_void, *const u16) -> bool;
@@ -45,8 +48,21 @@ static TIMESTAMP_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
 static PREWARM_ENQUEUED: AtomicU64 = AtomicU64::new(0);
 static PREWARM_COMPLETED: AtomicU64 = AtomicU64::new(0);
 static ASSETS_OPENED: AtomicU64 = AtomicU64::new(0);
+static UNIQUE_ASSETS_OPENED: AtomicU64 = AtomicU64::new(0);
 
-/// Snapshot of read-only file-index and cold-asset pre-warmer counters for telemetry and UI.
+static SEEN_OPENED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+fn record_asset_opened(norm: &str) {
+    ASSETS_OPENED.fetch_add(1, Relaxed);
+    let set = SEEN_OPENED.get_or_init(|| Mutex::new(HashSet::with_capacity(8192)));
+    if let Ok(mut g) = set.lock() {
+        if g.len() < DEFAULT_PREWARM_SEEN_CAP && g.insert(norm.to_string()) {
+            UNIQUE_ASSETS_OPENED.fetch_add(1, Relaxed);
+        }
+    }
+}
+
+/// Snapshot of read-only file-index, bulk pre-reader, and load fast-path counters for telemetry and UI.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FileIndexStats {
     pub open_read_fast_misses: u64,
@@ -55,9 +71,20 @@ pub struct FileIndexStats {
     pub prewarm_enqueued: u64,
     pub prewarm_completed: u64,
     pub assets_opened: u64,
+    pub unique_assets_opened: u64,
+    pub mem_cache_hits: u64,
+    pub mem_cache_misses: u64,
+    pub mem_cache_sync_reads: u64,
+    pub mem_cache_bytes: u64,
+    pub total_bytes_read: u64,
+    pub finish_incremental_sweeps: u64,
+    pub finish_full_sweeps: u64,
+    pub same_mod_skips: u64,
 }
 
 pub fn stats() -> FileIndexStats {
+    let mem = mem_file::metrics();
+    let (finish_inc, finish_full) = super::fast_paths::finish_sweep_counts();
     FileIndexStats {
         open_read_fast_misses: OPEN_READ_FAST_MISSES.load(Relaxed),
         file_size_fast_misses: FILE_SIZE_FAST_MISSES.load(Relaxed),
@@ -65,6 +92,15 @@ pub fn stats() -> FileIndexStats {
         prewarm_enqueued: PREWARM_ENQUEUED.load(Relaxed),
         prewarm_completed: PREWARM_COMPLETED.load(Relaxed),
         assets_opened: ASSETS_OPENED.load(Relaxed),
+        unique_assets_opened: UNIQUE_ASSETS_OPENED.load(Relaxed),
+        mem_cache_hits: mem.hits,
+        mem_cache_misses: mem.misses,
+        mem_cache_sync_reads: mem.sync_reads,
+        mem_cache_bytes: mem.cached_bytes,
+        total_bytes_read: mem.total_bytes_read,
+        finish_incremental_sweeps: finish_inc,
+        finish_full_sweeps: finish_full,
+        same_mod_skips: super::mod_cache::skip_count(),
     }
 }
 
@@ -79,13 +115,21 @@ fn dir_index() -> &'static RwLock<HashMap<String, DirEntry>> {
     DIR_INDEX.get_or_init(|| RwLock::new(HashMap::with_capacity(2048)))
 }
 
-/// Drops all cached directory entries (called on writes, deletes, mkdirs, and mod installs).
+/// Drops all cached directory entries, in-memory asset buffers, and loaded-mod cache
+/// (called on writes, deletes, mkdirs, and mod installs).
 pub fn invalidate_file_index() {
     if let Some(lock) = DIR_INDEX.get() {
         if let Ok(mut g) = lock.write() {
             g.clear();
         }
     }
+    if let Some(lock) = SEEN_OPENED.get() {
+        if let Ok(mut g) = lock.lock() {
+            g.clear();
+        }
+    }
+    let _ = mem_file::evict_all();
+    super::mod_cache::invalidate();
 }
 
 /// Normalizes a Windows/UE4 path (relative to `base_dir` if not drive-rooted) into
@@ -157,12 +201,17 @@ pub(crate) fn is_indexable_asset_path(norm_lower: &str) -> bool {
         || norm_lower.ends_with(r"\engine\plugins")
 }
 
-/// True for cold read-only asset files whose first `CreateFileW` triggers slow AV/NTFS scans.
+#[inline]
+fn is_prewarmable_ext(name_lower: &str) -> bool {
+    name_lower.ends_with(".uasset")
+        || name_lower.ends_with(".umap")
+        || name_lower.ends_with(".uexp")
+        || name_lower.ends_with(".sm4")
+}
+
+/// True for cold read-only asset files served from the parallel pre-reader & `FMemFileHandle` cache.
 pub(crate) fn is_prewarmable_asset(norm_lower: &str) -> bool {
-    is_indexable_asset_path(norm_lower)
-        && (norm_lower.ends_with(".uasset")
-            || norm_lower.ends_with(".umap")
-            || norm_lower.ends_with(".sm4"))
+    is_indexable_asset_path(norm_lower) && is_prewarmable_ext(norm_lower)
 }
 
 /// Returns `(parent_dir, leaf_name)` for a normalized path.
@@ -232,6 +281,21 @@ impl PrewarmQueue {
         true
     }
 
+    pub(crate) fn push_front(&mut self, norm_lower: String) -> bool {
+        if self.shutdown
+            || !is_prewarmable_asset(&norm_lower)
+            || self.queue.len() >= self.max_queue
+            || self.seen.len() >= self.max_seen
+        {
+            return false;
+        }
+        if !self.seen.insert(norm_lower.clone()) {
+            return false;
+        }
+        self.queue.push_front(norm_lower);
+        true
+    }
+
     pub(crate) fn pop(&mut self) -> Option<String> {
         self.queue.pop_front()
     }
@@ -287,8 +351,8 @@ fn ensure_pool_started() {
     }
     let n_workers = std::thread::available_parallelism()
         .map(|n| n.get())
-        .unwrap_or(6)
-        .clamp(6, 8);
+        .unwrap_or(8)
+        .clamp(8, 12);
     let mut handles = Vec::with_capacity(n_workers);
     for idx in 0..n_workers {
         let shared = Arc::clone(&p.shared);
@@ -303,7 +367,10 @@ fn ensure_pool_started() {
     if let Ok(mut w) = p.workers.lock() {
         w.extend(handles);
     }
-    crate::log(&format!("loadfix: cold-asset pre-warmer pool started ({count} workers)"));
+    crate::log(&format!(
+        "loadfix: parallel bulk pre-reader pool started ({count} workers, {} MiB LRU cache)",
+        mem_file::DEFAULT_MEM_CACHE_MAX_BYTES / (1024 * 1024)
+    ));
 }
 
 fn enqueue_prewarm(paths: impl IntoIterator<Item = String>) {
@@ -353,11 +420,76 @@ fn prewarm_worker(shared: Arc<(Mutex<PrewarmQueue>, Condvar)>) {
             q.pop()
         };
         if let Some(path) = next {
-            if prewarm_touch_file(&path) {
+            if prewarm_read_file(&path) {
                 PREWARM_COMPLETED.fetch_add(1, Relaxed);
             }
         }
     }
+}
+
+/// Reads a read-only asset file in up to 1 MiB sequential `ReadFile` chunks into a `Vec<u8>`.
+/// Returns `None` if the file cannot be opened, is empty, exceeds `max_bytes`, or hot-swap
+/// deactivation interrupts a background pre-read.
+fn read_file_into_vec(norm_path: &str, max_bytes: usize, check_deactivated: bool) -> Option<Vec<u8>> {
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const FILE_SHARE_READ: u32 = 0x0000_0001;
+    const FILE_SHARE_WRITE: u32 = 0x0000_0002;
+    const FILE_SHARE_DELETE: u32 = 0x0000_0004;
+    const OPEN_EXISTING: u32 = 3;
+    const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
+    const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
+    const INVALID_HANDLE: *mut c_void = -1isize as *mut c_void;
+    const CHUNK_BYTES: usize = 1024 * 1024;
+
+    let wide: Vec<u16> = norm_path.encode_utf16().chain(std::iter::once(0)).collect();
+    let h = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
+            std::ptr::null_mut(),
+        )
+    };
+    if h.is_null() || h == INVALID_HANDLE {
+        return None;
+    }
+
+    let mut file_size: i64 = 0;
+    let size_ok = unsafe { GetFileSizeEx(h, &mut file_size) } != 0;
+    if !size_ok || file_size <= 0 || (file_size as usize) > max_bytes {
+        unsafe { CloseHandle(h) };
+        return None;
+    }
+    let total = file_size as usize;
+    let mut buf = vec![0u8; total];
+    let mut offset = 0usize;
+    while offset < total {
+        if check_deactivated && crate::host::is_deactivated() {
+            unsafe { CloseHandle(h) };
+            return None;
+        }
+        let to_read = (total - offset).min(CHUNK_BYTES) as u32;
+        let mut got: u32 = 0;
+        let ok = unsafe {
+            ReadFile(
+                h,
+                buf.as_mut_ptr().add(offset),
+                to_read,
+                &mut got,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 || got == 0 {
+            unsafe { CloseHandle(h) };
+            return None;
+        }
+        offset += got as usize;
+    }
+    unsafe { CloseHandle(h) };
+    Some(buf)
 }
 
 fn prewarm_touch_file(norm_path: &str) -> bool {
@@ -386,6 +518,64 @@ fn prewarm_touch_file(norm_path: &str) -> bool {
     }
     unsafe { CloseHandle(h) };
     true
+}
+
+fn prewarm_read_file(norm_path: &str) -> bool {
+    if mem_file::contains_cached(norm_path) {
+        return true;
+    }
+    if mem_file::is_enabled() && !crate::has_switch("-noarkmemfile") {
+        if let Some(buf) = read_file_into_vec(norm_path, MAX_CACHED_FILE_BYTES, true) {
+            let len = buf.len();
+            mem_file::record_prewarm_read(len);
+            let _ = mem_file::put_cached(norm_path.to_string(), Arc::new(buf));
+            return true;
+        }
+    }
+    prewarm_touch_file(norm_path)
+}
+
+/// Immediately prioritizes active Workshop mod folders (`Content/Mods/<id>`) and `CoreBlueprints`
+/// at the front of the 12-thread bulk pre-reader queue when `LoadGameMods` starts.
+pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
+    if mod_ids.is_empty() || crate::has_switch("-noarkprewarm") || !crate::in_shootergame() {
+        return;
+    }
+    let p = pool();
+    if p.deactivated.load(Relaxed) || crate::host::is_deactivated() {
+        return;
+    }
+    let Some(sg_dir) = crate::exe_dir().parent().and_then(Path::parent).map(Path::to_path_buf) else {
+        return;
+    };
+    let mut roots: Vec<PathBuf> = mod_ids
+        .iter()
+        .map(|id| sg_dir.join("Content").join("Mods").join(id.to_string()))
+        .filter(|d| d.is_dir())
+        .collect();
+    let core_bp = sg_dir.join("Content").join("PrimalEarth").join("CoreBlueprints");
+    if core_bp.is_dir() {
+        roots.push(core_bp);
+    }
+    if roots.is_empty() {
+        return;
+    }
+    ensure_pool_started();
+    let shared = Arc::clone(&p.shared);
+    if let Ok(h) = std::thread::Builder::new()
+        .name("ark-prewarm-mods".into())
+        .spawn(move || {
+            const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+            unsafe {
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            }
+            walk_and_enqueue_roots(&roots, &shared, true);
+        })
+    {
+        if let Ok(mut w) = p.workers.lock() {
+            w.push(h);
+        }
+    }
 }
 
 /// Kicks off an early low-priority background pre-warm of `ShooterGame/Content/Mods` and
@@ -424,7 +614,7 @@ pub fn trigger_menu_prewarm() {
             unsafe {
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
             }
-            walk_and_enqueue_roots(&roots, &shared);
+            walk_and_enqueue_roots(&roots, &shared, false);
         })
     {
         if let Ok(mut w) = p.workers.lock() {
@@ -433,7 +623,11 @@ pub fn trigger_menu_prewarm() {
     }
 }
 
-fn walk_and_enqueue_roots(roots: &[PathBuf], shared: &Arc<(Mutex<PrewarmQueue>, Condvar)>) {
+fn walk_and_enqueue_roots(
+    roots: &[PathBuf],
+    shared: &Arc<(Mutex<PrewarmQueue>, Condvar)>,
+    prioritize_front: bool,
+) {
     let mut stack: Vec<PathBuf> = roots.to_vec();
     let mut batch: Vec<String> = Vec::with_capacity(128);
     let mut total_enqueued = 0u64;
@@ -459,28 +653,34 @@ fn walk_and_enqueue_roots(roots: &[PathBuf], shared: &Arc<(Mutex<PrewarmQueue>, 
                 if is_prewarmable_asset(&s) {
                     batch.push(s);
                     if batch.len() >= 128 {
-                        total_enqueued += flush_batch(&mut batch, shared);
+                        total_enqueued += flush_batch(&mut batch, shared, prioritize_front);
                     }
                 }
             }
         }
     }
     if !batch.is_empty() && !is_stopped() {
-        total_enqueued += flush_batch(&mut batch, shared);
+        total_enqueued += flush_batch(&mut batch, shared, prioritize_front);
     }
     if total_enqueued > 0 {
         crate::log(&format!(
-            "loadfix: MainMenu pre-warmer queued {total_enqueued} cold asset files"
+            "loadfix: {} pre-reader queued {total_enqueued} asset files",
+            if prioritize_front { "LoadGameMods" } else { "MainMenu" }
         ));
     }
 }
 
-fn flush_batch(batch: &mut Vec<String>, shared: &Arc<(Mutex<PrewarmQueue>, Condvar)>) -> u64 {
+fn flush_batch(
+    batch: &mut Vec<String>,
+    shared: &Arc<(Mutex<PrewarmQueue>, Condvar)>,
+    prioritize_front: bool,
+) -> u64 {
     let (lock, cvar) = &**shared;
     let mut added = 0u64;
     if let Ok(mut q) = lock.lock() {
         for p in batch.drain(..) {
-            if q.push(p) {
+            let ok = if prioritize_front { q.push_front(p) } else { q.push(p) };
+            if ok {
                 added += 1;
             }
         }
@@ -494,25 +694,26 @@ fn flush_batch(batch: &mut Vec<String>, shared: &Arc<(Mutex<PrewarmQueue>, Condv
     added
 }
 
-/// Signals and joins all background cold-asset pre-warmer worker threads for hot-swap safety.
+/// Signals and joins all background bulk pre-reader threads and evicts the loading RAM cache
+/// for hot-swap safety (live `FMemFileHandle`s retain their own `Arc<Vec<u8>>`).
 pub fn on_deactivate() {
-    let Some(p) = PREWARM_POOL.get() else {
-        return;
-    };
-    p.deactivated.store(true, std::sync::atomic::Ordering::Release);
-    let (lock, cvar) = &*p.shared;
-    if let Ok(mut q) = lock.lock() {
-        q.mark_shutdown();
+    if let Some(p) = PREWARM_POOL.get() {
+        p.deactivated.store(true, std::sync::atomic::Ordering::Release);
+        let (lock, cvar) = &*p.shared;
+        if let Ok(mut q) = lock.lock() {
+            q.mark_shutdown();
+        }
+        cvar.notify_all();
+        let handles: Vec<JoinHandle<()>> = p
+            .workers
+            .lock()
+            .map(|mut w| std::mem::take(&mut *w))
+            .unwrap_or_default();
+        for h in handles {
+            let _ = h.join();
+        }
     }
-    cvar.notify_all();
-    let handles: Vec<JoinHandle<()>> = p
-        .workers
-        .lock()
-        .map(|mut w| std::mem::take(&mut *w))
-        .unwrap_or_default();
-    for h in handles {
-        let _ = h.join();
-    }
+    let _ = mem_file::evict_all();
 }
 
 #[repr(C)]
@@ -544,6 +745,14 @@ unsafe extern "system" {
         template_file: *mut c_void,
     ) -> *mut c_void;
     fn CloseHandle(handle: *mut c_void) -> i32;
+    fn GetFileSizeEx(handle: *mut c_void, file_size: *mut i64) -> i32;
+    fn ReadFile(
+        handle: *mut c_void,
+        buffer: *mut u8,
+        number_of_bytes_to_read: u32,
+        number_of_bytes_read: *mut u32,
+        overlapped: *mut c_void,
+    ) -> i32;
     fn GetCurrentThread() -> *mut c_void;
     fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32;
 }
@@ -628,7 +837,7 @@ fn lookup_indexed(norm: &str, want_dir: bool) -> Option<bool> {
         DirEntry::Present { files, dirs } => {
             if is_indexable_asset_path(parent) {
                 for f in files {
-                    if f.ends_with(".uasset") || f.ends_with(".umap") || f.ends_with(".sm4") {
+                    if is_prewarmable_ext(f) {
                         to_prewarm.push(format!("{parent}\\{f}"));
                     }
                 }
@@ -676,9 +885,16 @@ unsafe extern "system" fn dir_exists_hook(this: *mut c_void, path: *const u16) -
 
 unsafe extern "system" fn file_size_hook(this: *mut c_void, path: *const u16) -> i64 {
     if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
-        if should_fast_miss_open_read(&raw, base, |norm| lookup_indexed(norm, false)) {
-            FILE_SIZE_FAST_MISSES.fetch_add(1, Relaxed);
-            return -1;
+        if let Some(norm) = normalize_path(&raw, base) {
+            if is_indexable_asset_path(&norm) {
+                if let Some(len) = mem_file::cached_len(&norm) {
+                    return len;
+                }
+                if lookup_indexed(&norm, false) == Some(false) {
+                    FILE_SIZE_FAST_MISSES.fetch_add(1, Relaxed);
+                    return -1;
+                }
+            }
         }
     }
     unsafe { ORIG_FILE_SIZE.get().unwrap()(this, path) }
@@ -710,7 +926,24 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
                     OPEN_READ_FAST_MISSES.fetch_add(1, Relaxed);
                     return std::ptr::null_mut();
                 }
-                ASSETS_OPENED.fetch_add(1, Relaxed);
+                record_asset_opened(&norm);
+                if is_prewarmable_asset(&norm)
+                    && crate::in_shootergame()
+                    && !crate::has_switch("-noarkmemfile")
+                {
+                    if let Some(data) = mem_file::get_cached(&norm) {
+                        return FMemFileHandle::into_raw(data);
+                    }
+                    if mem_file::is_enabled() {
+                        if let Some(buf) = read_file_into_vec(&norm, SYNC_BULK_READ_MAX_BYTES, false) {
+                            let len = buf.len();
+                            let data = Arc::new(buf);
+                            mem_file::record_sync_bulk_read(len);
+                            let _ = mem_file::put_cached(norm, Arc::clone(&data));
+                            return FMemFileHandle::into_raw(data);
+                        }
+                    }
+                }
             }
         }
     }
@@ -904,5 +1137,17 @@ mod tests {
         q.mark_shutdown();
         assert_eq!(q.len(), 0);
         assert!(!q.push(r"c:\ark\shootergame\content\e.uasset".into()));
+    }
+
+    #[test]
+    fn prewarm_queue_supports_uexp_and_push_front_priority() {
+        let mut q = PrewarmQueue::new(4, 8);
+        let bg = r"c:\ark\shootergame\content\primalearth\bg.uasset".to_string();
+        let mod_uexp = r"c:\ark\shootergame\content\mods\1404697612\data.uexp".to_string();
+        assert!(is_prewarmable_asset(&mod_uexp));
+        assert!(q.push(bg.clone()));
+        assert!(q.push_front(mod_uexp.clone()));
+        assert_eq!(q.pop().as_deref(), Some(mod_uexp.as_str()));
+        assert_eq!(q.pop().as_deref(), Some(bg.as_str()));
     }
 }
