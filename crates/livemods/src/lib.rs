@@ -1,5 +1,6 @@
 //! Live mod installation, hot-reloadable server features, and game-thread tick orchestrator for Linux ARK.
 pub mod atlas;
+pub mod build_rules;
 pub mod census;
 pub mod hitreg;
 pub mod item_remap;
@@ -527,6 +528,7 @@ mod tick {
         crate::skin_wardrobe::tick(&st.dir, gm);
         crate::item_remap::tick(now);
         crate::wild_levels::tick(&st.dir, ch);
+        crate::build_rules::tick(gm, now);
         crate::sdk_dump::tick(&st.dir, ch);
         crate::spawns::tick(&st.dir, ch);
         crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch);

@@ -209,6 +209,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             crate::map::forget();
             crate::hitreg::forget();
             crate::mod_disable::forget();
+            crate::buildfix::forget();
         }
         return;
     };
@@ -329,6 +330,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         crate::pings::tick(cur_pc as *mut c_void, |t| answer(cur_pc, t));
         crate::map::tick_server(|t| answer(cur_pc, t));
         crate::hitreg::tick(|t| answer(cur_pc, t));
+        crate::buildfix::tick(cur_pc as *mut c_void);
     }
     let mut d = DOWNLOAD.lock().unwrap();
     if let Some((pc, install)) = d.as_mut() {

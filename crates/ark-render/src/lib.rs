@@ -16,6 +16,7 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHan
 mod bench;
 mod bench_script;
 mod browserfix;
+mod buildfix;
 mod call_sites;
 pub mod chunkmerge;
 mod cpufix;
@@ -256,6 +257,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             pings::install();
             map::install();
             hitreg::install();
+            buildfix::install();
             join_overlay::install();
         }
         if exe().is_some() {
@@ -319,6 +321,7 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         timeline::on_deactivate();
         map::on_deactivate();
         pings::forget();
+        buildfix::forget();
         diag::on_deactivate();
         bench::on_deactivate();
         log(&format!("payload: v{} deactivated for hot-swap", host::payload_version()));
