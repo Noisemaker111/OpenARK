@@ -220,6 +220,53 @@ export interface GateStatusResp {
   web_release?: { current?: { sha?: string; subject?: string } | null; previous?: { sha?: string; subject?: string } | null; prev_available?: boolean };
 }
 
+export interface ArkfixLoadedReceipt {
+  sha256: string;
+  gen: number;
+  pid?: number;
+  ok: boolean;
+  hooks?: number;
+  taps?: number;
+  hot_swap?: boolean;
+  hot_swapped?: boolean;
+  swap_ms?: number;
+  ticks?: number;
+  at?: number;
+  error?: string;
+}
+
+export interface LivemodsLoadedReceipt {
+  sha256: string;
+  gen: number;
+  pid?: number;
+  ok: boolean;
+  load_ms?: number;
+  ticks?: number;
+  at?: number;
+  error?: string;
+}
+
+export interface KnownGoodSummary {
+  arkfix_hash: string;
+  livemods_hash: string;
+  captured_at: number;
+}
+
+export interface PendingChangeSummary {
+  kind: string;
+  what: string;
+  hash: string;
+  ts: number;
+  hot_swapped: boolean;
+}
+
+export interface MapRuntimeStatus {
+  arkfix?: ArkfixLoadedReceipt | null;
+  livemods?: LivemodsLoadedReceipt | null;
+  known_good?: KnownGoodSummary | null;
+  pending?: PendingChangeSummary | null;
+}
+
 export interface LogsResp {
   /** Oldest first; each line is `YYYYMMDD-HHMMSS` (UTC), name, role, action, tab-separated. */
   activity: string[];

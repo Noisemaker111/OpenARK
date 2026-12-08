@@ -169,15 +169,22 @@ export function App() {
     } catch {}
   }, []);
 
+  const refreshClientInfo = useCallback(async () => {
+    try {
+      const ci = await api<ClientInfo>("/api/client/info");
+      setClientInfo(ci);
+    } catch {}
+  }, []);
+
   // Initial load
   useEffect(() => {
     void refreshStatus();
     void refreshHub();
     void refreshSettings();
-    api<ClientInfo>("/api/client/info").then(setClientInfo).catch(() => {});
+    void refreshClientInfo();
     void refreshBackups();
     void refreshLogs();
-  }, [refreshStatus, refreshHub, refreshSettings, refreshBackups, refreshLogs]);
+  }, [refreshStatus, refreshHub, refreshSettings, refreshClientInfo, refreshBackups, refreshLogs]);
 
   // Real-time Server-Sent Events (/api/events) with automatic reconnect & visibility pause.
   const tabRef = useRef<ArkTabId>(tab);
@@ -199,6 +206,9 @@ export function App() {
         if (scopeRef.current.kind === "ark" && (tabRef.current === "cluster" || tabRef.current === "system")) {
           void refreshLogs();
         }
+        if (scopeRef.current.kind === "ark" && (tabRef.current === "cluster" || tabRef.current === "guide" || tabRef.current === "system")) {
+          void refreshClientInfo();
+        }
         if (scopeRef.current.kind === "ark" && tabRef.current === "players") void refreshBackups();
       });
       es.addEventListener("settings", () => {
@@ -211,6 +221,9 @@ export function App() {
         if (scopeRef.current.kind === "hub") void refreshHub();
         if (scopeRef.current.kind === "ark" && (tabRef.current === "cluster" || tabRef.current === "system")) {
           void refreshLogs();
+        }
+        if (scopeRef.current.kind === "ark" && (tabRef.current === "cluster" || tabRef.current === "guide" || tabRef.current === "system")) {
+          void refreshClientInfo();
         }
       });
     };
@@ -231,7 +244,7 @@ export function App() {
       document.removeEventListener("visibilitychange", onVis);
       es?.close();
     };
-  }, [signedOut, refreshStatus, refreshHub, refreshSettings, refreshLogs, refreshBackups]);
+  }, [signedOut, refreshStatus, refreshHub, refreshSettings, refreshClientInfo, refreshLogs, refreshBackups]);
 
   // Ctrl+K / Cmd+K shortcut
   useEffect(() => {
@@ -643,6 +656,7 @@ export function App() {
               <SystemView
                 status={status}
                 cfg={cfg}
+                clientInfo={clientInfo}
                 logs={logs}
                 onRefresh={refreshStatus}
                 onRefreshSettings={refreshSettings}

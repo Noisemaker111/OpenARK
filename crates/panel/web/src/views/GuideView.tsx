@@ -25,6 +25,25 @@ interface Props {
 
 const WIN64_PATH = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK\\ShooterGame\\Binaries\\Win64";
 
+const IN_GAME_PERKS: Array<[string, string]> = [
+  [
+    "Automatic ~5 s live updates",
+    "Signed client updates hot-reload automatically while you are playing — no restart, no disconnect, and automatic rollback if anything fails.",
+  ],
+  [
+    "1-click website Join & ~0.6 s server list",
+    "Auto-installs missing Workshop mods before connecting, stops the 5,000-server list flood that chokes routers, and lets you rejoin right away after a load crash.",
+  ],
+  [
+    "Animated hitboxes & crossbow reload fix",
+    "Creatures within 150 m sync at 1000 Hz with live animated server hitboxes, crossbow/longneck reloads never stick empty, and client-assisted arrow hits count cleanly.",
+  ],
+  [
+    "Middle-mouse pings & @bob chat helper",
+    "Middle-click anywhere to drop a 3D ping for teammates, or type @bob <question> in chat for instant taming, rate, and spawn answers using this server's live settings.",
+  ],
+];
+
 export function GuideView({ status, clientInfo, onJumpTab }: Props) {
   const [copied, setCopied] = useState<string | null>(null);
   const [hasPack, setHasPack] = useState(() => readHasSpeedupPack());
@@ -54,19 +73,17 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
       <Card>
         <CardHeader
           title="1. Connect to the server"
-          description="Stock Steam ARK joins with no mods or files required. Pick any online map below."
+          description="Use 1-click website Join with JonsPatch (fastest, auto-installs mods) or connect with stock Steam ARK."
           actions={
             primary && primary.state === "online" ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {hasPack ? (
                   <>
                     <LinkButton href={fastJoin(primary)} variant="primary">
                       <Play className="h-3.5 w-3.5 fill-current" />
                       Join {primary.title}
                     </LinkButton>
-                    <LinkButton href={steamLink(primary)}>
-                      Join via Steam
-                    </LinkButton>
+                    <LinkButton href={steamLink(primary)}>Join via Steam</LinkButton>
                   </>
                 ) : (
                   <>
@@ -145,31 +162,30 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
 
           <div className="px-4 py-3 text-xs text-muted space-y-1.5">
             <div>
-              <span className="font-medium text-fg-2">Option A (with JonsPatch — fastest):</span> Double-click the{" "}
-              <span className="text-fg">Play ARK (JonsPatch)</span> Desktop shortcut created by the installer, or click{" "}
-              <span className="text-fg">Join</span> above. Works with ARK closed or already open, auto-installs mods, and launches without BattlEye (keep Steam open).
+              <span className="font-medium text-fg-2">1-click website Join (with JonsPatch — fastest):</span> Click{" "}
+              <span className="text-fg">Join</span> here or on the Cluster tab, or open the{" "}
+              <span className="text-fg">Play ARK (JonsPatch)</span> Desktop shortcut. Works with ARK closed or already running, auto-installs missing Workshop mods before joining, cancels the server-list flood so joining never stalls, and skips BattlEye.
             </div>
             <div>
-              <span className="font-medium text-fg-2">Option B (Join via Steam):</span> Click <span className="text-fg">Join via Steam</span> above. Works with ARK closed or open (with JonsPatch installed, it also auto-installs mods and switches maps cleanly). If you installed JonsPatch, add <span className="font-mono text-fg-2">-NoBattlEye</span> to ARK&apos;s Steam Launch Options once so Steam skips BattlEye.
+              <span className="font-medium text-fg-2">Join via Steam:</span> Click <span className="text-fg">Join via Steam</span> above. Add{" "}
+              <span className="font-mono text-fg-2">-NoBattlEye</span> to ARK&apos;s Steam Launch Options once if you have JonsPatch installed.
             </div>
             <div>
-              <span className="font-medium text-fg-2">Option C (Steam Favorites — always works in stock ARK):</span> In Steam open{" "}
-              <span className="font-mono text-fg-2">View → Game Servers → Favorites → Add Server</span>, paste the Query Port address above, then pick <span className="text-fg-2">Favorites</span> in ARK&apos;s server browser.
+              <span className="font-medium text-fg-2">Steam Favorites (stock ARK):</span> In Steam open{" "}
+              <span className="font-mono text-fg-2">View → Game Servers → Favorites → Add Server</span>, paste the Query Port address above, then pick{" "}
+              <span className="text-fg-2">Favorites</span> in ARK&apos;s server browser.
             </div>
             <div>
-              <span className="font-medium text-fg-2">Traveling between maps:</span> Walk up to any Obelisk, Supply Drop, or Tek Transmitter in game to transfer your survivor and dinos to any other running map.
+              <span className="font-medium text-fg-2">Traveling between maps:</span> Use any Obelisk, Supply Drop, or Tek Transmitter in-game to move your survivor and dinos to any other running map.
             </div>
           </div>
 
           {online.length > 1 && (
             <div className="px-4 py-3">
               <div className="text-[11px] font-medium text-subtle mb-2">All online maps ({online.length})</div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="divide-y divide-line rounded-md border border-line bg-surface-2">
                 {online.map((m) => (
-                  <div
-                    key={m.map}
-                    className="flex items-center justify-between gap-2 rounded-md border border-line bg-surface-2 px-2.5 py-2"
-                  >
+                  <div key={m.map} className="flex items-center justify-between gap-2 px-3 py-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <MapThumb map={m.map} title={m.title} />
                       <div className="min-w-0">
@@ -177,7 +193,7 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
                         <div className="font-mono text-[11px] text-subtle truncate">{steamQueryAddr(m)}</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <LinkButton href={joinLink(m)} size="sm" variant="secondary">
                         <ExternalLink className="h-3 w-3" />
                         {hasPack ? "Join" : "Steam"}
@@ -196,11 +212,11 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
         </div>
       </Card>
 
-      {/* 2. Optional Windows JonsPatch */}
+      {/* 2. One-time JonsPatch Loader */}
       <Card>
         <CardHeader
-          title="2. JonsPatch Loader (one-time Windows install)"
-          description="Install the small signed-update loader once. Performance fixes and improvements hot-load automatically when you launch or join — zero game files modified."
+          title="2. JonsPatch Loader (install once, never again)"
+          description="Install the tiny signed loader once — never reinstall again. Updates hot-reload automatically in-game within ~5 seconds while you play, with zero restart or disconnect and automatic rollback if anything fails."
           actions={
             clientInfo?.available ? (
               <>
@@ -221,7 +237,7 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
             <div className="px-4 py-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-fg-2">
-                  Current signed payload:{" "}
+                  Active signed payload:{" "}
                   <span className="font-mono text-fg">v{clientInfo.payload.version}</span>
                   {clientInfo.payload.size_mb > 0 && (
                     <span className="text-muted"> ({clientInfo.payload.size_mb.toFixed(1)} MB)</span>
@@ -231,24 +247,28 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
                   )}
                 </div>
                 <span className="font-mono text-[11px] text-subtle">
-                  Loader v{clientInfo.loader_version ?? 1} · Ed25519 verified
+                  Loader v{clientInfo.loader_version ?? 1} · Ed25519 verified · auto-rollback
                 </span>
               </div>
               {clientInfo.players && clientInfo.players.length > 0 && (
                 <div className="space-y-1 border-t border-line pt-2">
-                  <div className="text-[11px] font-medium text-subtle">Players and versions</div>
+                  <div className="text-[11px] font-medium text-subtle">Player versions</div>
                   <div className="divide-y divide-line rounded border border-line bg-bg/50">
                     {clientInfo.players.map((p) => {
                       const who = p.player || p.machine || "Unknown";
                       const cur = clientInfo.payload?.version ?? 0;
+                      const behind = cur > 0 && p.payload_version < cur;
+                      const isBad = p.event === "rollback" || p.event === "refused";
                       const statusText =
                         p.event === "rollback"
                           ? `rolled back (${p.detail || "auto-recovered"})`
                           : p.event === "refused"
-                            ? `refused bad update`
-                            : cur > 0 && p.payload_version >= cur
+                            ? "refused bad signature"
+                            : !behind
                               ? "up to date"
-                              : "updates on next launch/join";
+                              : p.online_map
+                                ? `behind v${cur} · reloading (~5 s)`
+                                : `behind v${cur} · updates on launch`;
                       return (
                         <div key={`${p.player}-${p.machine}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
                           <div className="text-fg">
@@ -258,7 +278,7 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
                             )}
                             {p.online_map && <span className="text-muted"> · playing {p.online_map}</span>}
                           </div>
-                          <div className="font-mono text-[11px] text-fg-2">
+                          <div className={`font-mono text-[11px] ${isBad || behind ? "text-amber-300" : "text-fg-2"}`}>
                             v{p.payload_version} · {statusText}
                           </div>
                         </div>
@@ -269,6 +289,17 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
               )}
             </div>
           )}
+
+          {/* What you get in-game */}
+          <div className="divide-y divide-line">
+            {IN_GAME_PERKS.map(([title, desc]) => (
+              <div key={title} className="px-4 py-2.5">
+                <div className="font-medium text-fg">{title}</div>
+                <div className="mt-0.5 text-muted">{desc}</div>
+              </div>
+            ))}
+          </div>
+
           <div className="px-4 py-3 space-y-1.5">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-subtle">
               <FolderOpen className="h-3.5 w-3.5" />
@@ -295,12 +326,11 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
                 1
               </span>
               <div className="space-y-0.5">
-                <div className="font-medium text-fg">Install with one click (or drop the file manually)</div>
+                <div className="font-medium text-fg">Install once with one click (or drop d3d11.dll manually)</div>
                 <div className="text-muted">
                   Extract <span className="font-mono text-fg-2">JonsPatch.zip</span> and double-click{" "}
-                  <span className="font-mono text-fg-2">Install-JonsPatch.bat</span>. It locates your Steam ARK install, copies{" "}
-                  <span className="font-mono text-fg-2">d3d11.dll</span> into the <span className="font-mono text-fg-2">Win64</span> folder above, registers the website Join button, and adds a Desktop shortcut. Or download{" "}
-                  <span className="font-mono text-fg-2">d3d11.dll</span> alone and paste it straight into that folder.
+                  <span className="font-mono text-fg-2">Install-JonsPatch.bat</span>. It finds Steam ARK, copies{" "}
+                  <span className="font-mono text-fg-2">d3d11.dll</span> into <span className="font-mono text-fg-2">Win64</span>, registers 1-click website Join, and adds a Desktop shortcut. You never need to reinstall it — future updates hot-reload automatically in-game.
                 </div>
               </div>
             </li>
@@ -311,7 +341,8 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
               <div className="space-y-0.5">
                 <div className="font-medium text-fg">Launch ARK without BattlEye</div>
                 <div className="text-muted">
-                  Use the Desktop shortcut or choose <span className="text-fg-2">Play ARK (No BattlEye Anti-Cheat)</span> in Steam. Our private cluster runs with BattlEye off so the DLL loads cleanly.
+                  Use the Desktop shortcut, click <span className="text-fg-2">Join</span> on this site, or pick{" "}
+                  <span className="text-fg-2">Play ARK (No BattlEye Anti-Cheat)</span> in Steam.
                 </div>
               </div>
             </li>
@@ -320,9 +351,10 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
                 3
               </span>
               <div className="space-y-0.5">
-                <div className="font-medium text-fg">Undo in 1 second before joining BattlEye servers</div>
+                <div className="font-medium text-fg">Remove in 1 second before joining BattlEye servers</div>
                 <div className="text-muted">
-                  Run <span className="font-mono text-fg-2">Uninstall-JonsPatch.bat</span> or delete <span className="font-mono text-fg-2">d3d11.dll</span> from <span className="font-mono text-fg-2">Win64</span> to go back to 100% stock ARK.
+                  Run <span className="font-mono text-fg-2">Uninstall-JonsPatch.bat</span> or delete{" "}
+                  <span className="font-mono text-fg-2">d3d11.dll</span> from <span className="font-mono text-fg-2">Win64</span> to return to 100% stock ARK.
                 </div>
               </div>
             </li>
@@ -342,8 +374,8 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
       {/* 3. How to manage the cluster on this website */}
       <Card>
         <CardHeader
-          title="3. How to change rates & manage the server here"
-          description="Every approved Google account can start maps, tune rates live, and manage mods."
+          title="3. Manage maps, rates & mods from here"
+          description="Every approved Google account can start maps, tune rates live, and install mods."
         />
         <div className="divide-y divide-line text-xs">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -352,11 +384,15 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
               <div>
                 <div className="font-medium text-fg">Start maps & run admin commands</div>
                 <div className="text-muted">
-                  Start or stop any map on demand. Click a map row to open its live RCON console (<span className="font-mono text-fg-2">SaveWorld</span>, <span className="font-mono text-fg-2">DestroyWildDinos</span>, <span className="font-mono text-fg-2">SetTimeOfDay 12:00</span>) and live server log.
+                  Start or stop any map on demand. Click a map row to open its live RCON console (
+                  <span className="font-mono text-fg-2">SaveWorld</span>, <span className="font-mono text-fg-2">DestroyWildDinos</span>,{" "}
+                  <span className="font-mono text-fg-2">SetTimeOfDay 12:00</span>) and server log.
                 </div>
               </div>
             </div>
-            <Button size="sm" onClick={() => onJumpTab("cluster")}>Open Cluster</Button>
+            <Button size="sm" onClick={() => onJumpTab("cluster")}>
+              Open Cluster
+            </Button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -365,24 +401,29 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
               <div>
                 <div className="font-medium text-fg">Change rates live without kicking anyone</div>
                 <div className="text-muted">
-                  Pick a researched preset or drag any rate in <span className="font-mono text-fg-2">×</span> or <span className="font-mono text-fg-2">%</span>. XP, harvest, taming, breeding, and stats hot-reload straight into running maps. Only settings labeled <span className="text-amber-300">needs restart</span> require restarting; after changing wild dino max level, click <span className="text-fg-2">Wipe wild dinos</span> once.
+                  Pick a preset or tune any rate in <span className="font-mono text-fg-2">×</span> or{" "}
+                  <span className="font-mono text-fg-2">%</span>. XP, harvest, taming, breeding, and stats hot-reload straight into running maps.
                 </div>
               </div>
             </div>
-            <Button size="sm" onClick={() => onJumpTab("rates")}>Open Rates & Rules</Button>
+            <Button size="sm" onClick={() => onJumpTab("rates")}>
+              Open Rates & Rules
+            </Button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
               <Boxes className="h-4 w-4 text-accent mt-0.5 shrink-0" />
               <div>
-                <div className="font-medium text-fg">Add & order Steam Workshop mods</div>
+                <div className="font-medium text-fg">Install Steam Workshop mods live</div>
                 <div className="text-muted">
-                  Pick curated QoL mods (like Custom Dino Levels for better Island spawns) or paste any Workshop ID. Restart running maps once after changing mods; players auto-download them on join.
+                  New Workshop mods mount live into running maps and JonsPatch clients with zero restart after staging. Removing or reordering switches over cleanly.
                 </div>
               </div>
             </div>
-            <Button size="sm" onClick={() => onJumpTab("mods")}>Open Mods</Button>
+            <Button size="sm" onClick={() => onJumpTab("mods")}>
+              Open Mods
+            </Button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -391,11 +432,13 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
               <div>
                 <div className="font-medium text-fg">Players, automatic backups & Google invites</div>
                 <div className="text-muted">
-                  Message everyone, kick/ban, or restore world backups under Players & Backups. Owners can approve friends' Gmail addresses under Access & System (or via the Invite button on Cluster).
+                  Message everyone, kick or ban, or restore world backups under Players & Backups. Owners approve friends&apos; Gmail addresses under Access & Whitelist.
                 </div>
               </div>
             </div>
-            <Button size="sm" onClick={() => onJumpTab("players")}>Open Players</Button>
+            <Button size="sm" onClick={() => onJumpTab("players")}>
+              Open Players
+            </Button>
           </div>
         </div>
       </Card>

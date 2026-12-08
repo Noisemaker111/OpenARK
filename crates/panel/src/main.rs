@@ -1898,6 +1898,38 @@ async fn analytics_view(State(app): State<Shared>, h: HeaderMap, Query(q): Query
     }
 }
 
+/// Reads a map's live `arkfix` / `livemods` hot-swap receipts, pending rollout change,
+/// and last known-good manifest for read-only display in `/api/diagnostics`.
+fn read_map_runtime_status(map_dir: &std::path::Path, gate_dir: &std::path::Path, map: &str) -> Value {
+    let read_json = |p: std::path::PathBuf| -> Option<Value> {
+        std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok())
+    };
+    let arkfix = read_json(map_dir.join("arkfix-loaded.json"));
+    let livemods = read_json(map_dir.join("livemods-loaded.json"));
+    let known_good = gate::load_known_good_manifest(gate_dir, map).map(|m| {
+        json!({
+            "arkfix_hash": m.arkfix_hash,
+            "livemods_hash": m.livemods_hash,
+            "captured_at": m.captured_at,
+        })
+    });
+    let pending = gate::read_pending_change(map_dir).map(|p| {
+        json!({
+            "kind": p.kind,
+            "what": p.what,
+            "hash": p.hash,
+            "ts": p.ts,
+            "hot_swapped": p.hot_swapped,
+        })
+    });
+    json!({
+        "arkfix": arkfix,
+        "livemods": livemods,
+        "known_good": known_good,
+        "pending": pending,
+    })
+}
+
 async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
     if let Err(r) = app.session(&h, false) {
         return r;
@@ -1968,17 +2000,18 @@ async fn diagnostics(State(app): State<Shared>, h: HeaderMap) -> Response {
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            let server_diag = c2
-                .live_settings_file(&info.map)
-                .parent()
-                .and_then(|d| std::fs::read_to_string(d.join("server-diag.jsonl")).ok())
+            let map_dir = c2.map_dir(&info.map);
+            let server_diag = std::fs::read_to_string(map_dir.join("server-diag.jsonl"))
+                .ok()
                 .and_then(|raw| raw.lines().rev().find(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str::<Value>(l).ok()));
+            let runtime = read_map_runtime_status(&map_dir, &c2.gate_dir(), &info.map);
             json!({
                 "map": info.map,
                 "title": info.title,
                 "running": is_up,
                 "rcon_ms": rcon_ms,
                 "tick": server_diag,
+                "runtime": runtime,
                 "journal": jlog,
             })
         }));
@@ -2950,6 +2983,58 @@ mod tests {
         assert_eq!(loaded[0]["machine"], "JON-PC");
         assert!(loaded[0]["received_at"].as_str().is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_map_runtime_status_reads_receipts_known_good_and_pending() {
+        let root = std::env::temp_dir().join(format!("ark-panel-runtime-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let map_dir = root.join("maps/TheIsland");
+        let gate_dir = root.join("gate");
+        let good_dir = gate_dir.join("good/TheIsland");
+        std::fs::create_dir_all(&map_dir).unwrap();
+        std::fs::create_dir_all(&good_dir).unwrap();
+
+        // Missing files return clean nulls.
+        let empty = read_map_runtime_status(&map_dir, &gate_dir, "TheIsland");
+        assert!(empty["arkfix"].is_null());
+        assert!(empty["livemods"].is_null());
+        assert!(empty["known_good"].is_null());
+        assert!(empty["pending"].is_null());
+
+        std::fs::write(
+            map_dir.join("arkfix-loaded.json"),
+            r#"{"sha256":"a1b2c3d4e5f60000","gen":3,"pid":4242,"ok":true,"hooks":32,"taps":8,"hot_swap":true,"hot_swapped":true,"swap_ms":36.2,"ticks":900,"at":1796600100}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            map_dir.join("livemods-loaded.json"),
+            r#"{"sha256":"1122334455667788","gen":2,"pid":4242,"ok":true,"load_ms":145.5,"ticks":900,"at":1796600105}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            good_dir.join("manifest.kv"),
+            "map=TheIsland\narkfix_hash=a1b2c3d4e5f60000\nlivemods_hash=1122334455667788\ncaptured_at=1796600000\n",
+        )
+        .unwrap();
+        std::fs::write(
+            map_dir.join("pending-change.json"),
+            r#"{"ts":1796600100,"kind":"arkfix","what":"promote arkfix","hash":"a1b2c3d4e5f60000","by":"jon","prev_good_dir":"/srv/ark/gate/good/TheIsland","hot_swapped":true}"#,
+        )
+        .unwrap();
+
+        let st = read_map_runtime_status(&map_dir, &gate_dir, "TheIsland");
+        assert_eq!(st["arkfix"]["sha256"], "a1b2c3d4e5f60000");
+        assert_eq!(st["arkfix"]["gen"], 3);
+        assert_eq!(st["arkfix"]["hot_swap"], true);
+        assert_eq!(st["livemods"]["sha256"], "1122334455667788");
+        assert_eq!(st["livemods"]["gen"], 2);
+        assert_eq!(st["known_good"]["arkfix_hash"], "a1b2c3d4e5f60000");
+        assert_eq!(st["known_good"]["livemods_hash"], "1122334455667788");
+        assert_eq!(st["pending"]["kind"], "arkfix");
+        assert_eq!(st["pending"]["hot_swapped"], true);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
