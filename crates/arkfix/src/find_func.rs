@@ -1,5 +1,5 @@
 //! Wait-free flattened (UClass, FName) -> UFunction dispatch cache for UClass::FindFunctionByName.
-use crate::{BIT_FIND_FUNC, active};
+use crate::{BIT_FIND_FUNC, active_gt_fast};
 use ark_server_abi::ue::gframe_counter;
 use std::cell::UnsafeCell;
 use std::sync::{Mutex, OnceLock};
@@ -100,7 +100,7 @@ impl FuncDispatchTable {
 pub(crate) extern "C" fn find_function_by_name(class: usize, fname: u64, include_super: i32) -> usize {
     let original: extern "C" fn(usize, u64, i32) -> usize =
         unsafe { std::mem::transmute(FIND_FUNC_ORIG.load(Ordering::Relaxed)) };
-    if !active(BIT_FIND_FUNC) || include_super == 0 || class == 0 || gframe_counter() < 10 {
+    if !active_gt_fast(BIT_FIND_FUNC) || include_super == 0 || class == 0 || gframe_counter() < 10 {
         return original(class, fname, include_super);
     }
     let tbl = FuncDispatchTable::get();

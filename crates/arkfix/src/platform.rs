@@ -1,8 +1,9 @@
 //! Low-level OS/engine micro-fixes: cached NumberOfCores, inline DuringPhysxTick, TLS SYS_gettid, RTHeartBeat, FMallocAnsi, 10 Hz repopulation.
-use crate::{BIT_CORES, BIT_FAST_GETTID, BIT_FAST_REPOP, BIT_HEARTBEAT, BIT_INLINE_UNSTASIS, active, hotswap};
+use crate::gt_cell::{GtConstCell, game_thread_tid_fast};
+use crate::{BIT_CORES, BIT_FAST_GETTID, BIT_FAST_REPOP, BIT_GT_FAST_PATH, BIT_HEARTBEAT, BIT_INLINE_UNSTASIS, active, active_gt_fast, hotswap};
 use ark_server_abi::offsets::{HEARTBEAT_RUN_FLAG, SYSCALL_GOT, SYSCALL_PLT};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 use std::time::Instant;
 
 // ---------------------------------------------------------------------------
@@ -12,18 +13,19 @@ pub(crate) static CORES_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 pub(crate) static DURING_PHYSX_ORIG: AtomicUsize = AtomicUsize::new(0);
 static CORES: AtomicI32 = AtomicI32::new(0);
 
-thread_local! {
-    static IN_DURING_PHYSX_TICK: Cell<bool> = const { Cell::new(false) };
-}
+static IN_DURING_PHYSX_TICK: AtomicBool = AtomicBool::new(false);
 
 pub(crate) extern "C" fn number_of_cores() -> i32 {
     let original: extern "C" fn() -> i32 = unsafe { std::mem::transmute(CORES_ORIGINAL.load(Ordering::Relaxed)) };
-    if IN_DURING_PHYSX_TICK.with(|c| c.get()) && active(BIT_INLINE_UNSTASIS) {
+    if IN_DURING_PHYSX_TICK.load(Ordering::Relaxed)
+        && crate::gt_cell::is_game_thread()
+        && active_gt_fast(BIT_INLINE_UNSTASIS)
+    {
         // Takes AWorldSettings::DuringPhysxTick's built-in inline FUnstasisRangeCheck
         // path (< 3 cores) instead of spawning TaskGraphNP tasks & blocking on futexes.
         return 1;
     }
-    if !active(BIT_CORES) {
+    if !active_gt_fast(BIT_CORES) {
         return original();
     }
     let n = CORES.load(Ordering::Relaxed);
@@ -49,9 +51,9 @@ pub(crate) extern "C" fn during_physx_execute_tick(this: usize, delta: f32, tick
             unsafe { (*hotswap::host().live_world_settings).store(ws, Ordering::Relaxed) };
         }
     }
-    IN_DURING_PHYSX_TICK.with(|c| c.set(true));
+    IN_DURING_PHYSX_TICK.store(true, Ordering::Relaxed);
     original(this, delta, tick_type, thread, completion);
-    IN_DURING_PHYSX_TICK.with(|c| c.set(false));
+    IN_DURING_PHYSX_TICK.store(false, Ordering::Relaxed);
 }
 
 // ---------------------------------------------------------------------------
@@ -78,6 +80,12 @@ thread_local! {
 
 #[unsafe(no_mangle)]
 extern "C" fn arkfix_fast_gettid() -> i64 {
+    if active_gt_fast(BIT_GT_FAST_PATH)
+        && active_gt_fast(BIT_FAST_GETTID)
+        && let Some(tid) = game_thread_tid_fast()
+    {
+        return tid;
+    }
     if !active(BIT_FAST_GETTID) {
         let real: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(REAL_SYSCALL_PTR.load(Ordering::Relaxed)) };
         return real(libc::SYS_gettid);
@@ -154,23 +162,23 @@ pub(crate) unsafe fn install_ansi_threadsafe() -> Result<(), &'static str> {
 // ---------------------------------------------------------------------------
 pub(crate) static CHECK_REPOP_ORIG: AtomicUsize = AtomicUsize::new(0);
 
+static LAST_REPOP: GtConstCell<Option<Instant>> = GtConstCell::new(None);
+
 pub(crate) extern "C" fn fast_check_repopulation(gm: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(CHECK_REPOP_ORIG.load(Ordering::Relaxed)) };
-    if !active(BIT_FAST_REPOP) {
+    if !active_gt_fast(BIT_FAST_REPOP) {
         original(gm);
         return;
     }
-    thread_local! {
-        static LAST_REPOP: Cell<Option<Instant>> = const { Cell::new(None) };
-    }
     let now = Instant::now();
-    let due = LAST_REPOP.with(|c| match c.get() {
+    let slot = unsafe { LAST_REPOP.get_mut() };
+    let due = match *slot {
         Some(t) if now.duration_since(t).as_millis() < 100 => false,
         _ => {
-            c.set(Some(now));
+            *slot = Some(now);
             true
         }
-    });
+    };
     if due {
         original(gm);
     }
