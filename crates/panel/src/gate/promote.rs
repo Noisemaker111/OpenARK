@@ -1,16 +1,17 @@
 //! `ark promote`: canary-first rollout (in-place hot-swap or handover) with auto-rollback on failure.
 use super::plan::{
-    ApplyMode, HANDOVER_CONCURRENCY, RCON_CHECK_ATTEMPTS, RCON_CHECK_GAP, RolloutPlan, TargetState,
-    library_is_current, plan_apply_mode, plan_rollout, retry_rcon, run_bounded,
+    ApplyMode, HANDOVER_CONCURRENCY, RCON_CHECK_ATTEMPTS, RCON_CHECK_GAP, ReceiptCheck, RollbackAction,
+    RolloutPlan, TargetState, check_hotswap_receipt, library_is_current, plan_apply_mode,
+    plan_arkfix_rollback, plan_rollout, retry_rcon, run_bounded,
 };
-use super::rollback::{arkfix_so_supports_hotswap, rolled_back_since, try_hotswap_restored_arkfix};
+use super::rollback::{arkfix_so_supports_hotswap, rolled_back_since};
 use super::store::{
     ChangePart, LiveChangeEntry, PendingChange, SaveOutcome, append_live_change, atomic_copy,
     block_artifact, canary_window_secs, check_blocked, check_pass, clear_pending_change,
     crash_window_secs, default_actor, find_fatal_log_lines, map_pid_sync, ping_arkfix,
     read_log_from, read_pass, read_pending_change, read_tail_crash_reason, restore_known_good,
     save_world_and_wait_sync, seed_map_libraries, snapshot_known_good, target_supports_hotswap,
-    testmap_pid_sync, unit_active_sync, wait_hotswap_receipt, write_pending_change,
+    testmap_pid_sync, unit_active_sync, write_pending_change,
 };
 use crate::config::{self, Config};
 use crate::testmap;
@@ -25,12 +26,16 @@ use ark_contracts::paths::{
 use ark_contracts::sha256::{
     hash_mod, hash_spawns_mode, normalize_spawns_mode, sha256_file as hash_file, short_hash,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const CANARY_AUTOSAVE_LIMIT_SECS: u64 = 90;
+/// Budget for in-process hot-swap confirmation on idle 3 Hz / zswap-compressed maps (e.g. Gen2).
+/// Process death fails immediately via liveness check instead of waiting for this ceiling.
+const HOTSWAP_RECEIPT_TIMEOUT: Duration = Duration::from_secs(25);
+const HOTSWAP_PING_TIMEOUT: Duration = Duration::from_secs(10);
 
 const PROMOTE_USAGE: &str = "usage:
   ark promote all [--livemods <so>] [--arkfix <so>] [--maps <m1,m2>|all] [--canary <empty-map>] [--empty-only] [--dry-run [--json]] [--by <who>]
@@ -344,13 +349,166 @@ fn apply_change_files(c: &Config, t: &PromoteTarget, ch: &Change) -> Result<(), 
 fn hand_over_or_restore(c: &Config, t: &PromoteTarget) -> Result<(), String> {
     let ark = c.ark_dir.join("bin/ark");
     let run = |args: &[&str]| Command::new(&ark).args(args).stdin(Stdio::null()).status().is_ok_and(|s| s.success());
-    if run(&["restart", &t.key]) && run(&["wait", &t.key, "ready"]) {
-        return Ok(());
+    if run(&["restart", &t.key]) {
+        // `ark restart` already runs handover_map and verifies RCON is live; avoid a redundant
+        // `ark wait ready` log-tail hang when RCON is already answering.
+        if retry_rcon(RCON_CHECK_ATTEMPTS, RCON_CHECK_GAP, std::thread::sleep, |_| t.players(c)).is_ok()
+            || run(&["wait", &t.key, "ready"])
+        {
+            return Ok(());
+        }
     }
     let _ = restore_known_good(&t.gate_dir, &t.map_dir, &t.key);
     clear_pending_change(&t.map_dir);
     let _ = run(&["restart", &t.key]);
     Err(format!("PROMOTE HALTED on {}: the server did not come back on the new files; restored known-good", t.label))
+}
+
+#[derive(Debug, Clone)]
+struct ReceiptWaitSpec<'a> {
+    kind: &'a str,
+    receipt_file: &'a str,
+    hash: &'a str,
+    prev: Option<&'a Value>,
+}
+
+/// Waits via inotify for every library receipt in `specs` to confirm in `map_dir` while checking
+/// process liveness (`is_alive`) so a crash fails immediately instead of waiting for `timeout`.
+fn wait_hotswap_receipts_live(
+    map_dir: &Path,
+    specs: &[ReceiptWaitSpec<'_>],
+    pid: Option<u32>,
+    timeout: Duration,
+    mut is_alive: impl FnMut() -> bool,
+) -> Result<Vec<(String, u64, u64)>, (String, bool)> {
+    if specs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let watch = DirWatch::open(map_dir);
+    let t0 = Instant::now();
+    let deadline = t0 + timeout;
+    let mut confirmed: Vec<Option<(u64, u64)>> = vec![None; specs.len()];
+
+    loop {
+        for (i, sp) in specs.iter().enumerate() {
+            if confirmed[i].is_some() {
+                continue;
+            }
+            if let Some(v) = read_json_file(&map_dir.join(sp.receipt_file)) {
+                match check_hotswap_receipt(&v, sp.prev, sp.hash, pid) {
+                    ReceiptCheck::Loaded { generation } => {
+                        confirmed[i] = Some((generation, t0.elapsed().as_millis() as u64));
+                    }
+                    ReceiptCheck::Failed(why) => {
+                        return Err((format!("{} reported failure for {}: {why}", sp.receipt_file, short_hash(sp.hash)), true));
+                    }
+                    ReceiptCheck::Pending => {}
+                }
+            }
+        }
+        if confirmed.iter().all(Option::is_some) {
+            return Ok(specs
+                .iter()
+                .zip(confirmed)
+                .map(|(sp, c)| {
+                    let (g, ms) = c.unwrap();
+                    (sp.kind.to_string(), g, ms)
+                })
+                .collect());
+        }
+        if !is_alive() {
+            return Err(("server process exited or restarted during hot-swap".into(), true));
+        }
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if rem.is_zero() {
+            let missing = specs
+                .iter()
+                .zip(&confirmed)
+                .find(|(_, c)| c.is_none())
+                .map(|(sp, _)| format!("timed out after {} s waiting for {} to confirm {}", timeout.as_secs(), sp.receipt_file, short_hash(sp.hash)))
+                .unwrap_or_else(|| format!("timed out after {} s waiting for hot-swap confirmation", timeout.as_secs()));
+            return Err((missing, false));
+        }
+        if let Some(ref w) = watch {
+            let _ = w.poll_names(rem.min(Duration::from_millis(250)));
+        } else {
+            std::thread::sleep(rem.min(Duration::from_millis(25)));
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum LiveRollbackOutcome {
+    StillActive,
+    SwappedBack { generation: u64, ms: u64 },
+    NeedsRestart { restored_hotswap: bool, reason: String },
+}
+
+/// Attempts an in-place rollback of `libarkfix.so` when both the running host and the restored
+/// `.so` support hot-swap, avoiding an unnecessary multi-minute handover restart on transient timeouts.
+fn rollback_arkfix_live(
+    map_dir: &Path,
+    arkfix_dst: &Path,
+    restored_hash: &str,
+    active_now: bool,
+    host_now: bool,
+    pid_now: Option<u32>,
+    prev_receipt: Option<&Value>,
+    receipt_timeout: Duration,
+    ping_timeout: Duration,
+    mut is_alive: impl FnMut() -> bool,
+) -> LiveRollbackOutcome {
+    let restored_hotswap = !restored_hash.is_empty() && arkfix_so_supports_hotswap(arkfix_dst);
+    match plan_arkfix_rollback(active_now, true, host_now, restored_hotswap) {
+        RollbackAction::NoRestartNeeded => LiveRollbackOutcome::StillActive,
+        RollbackAction::Restart => LiveRollbackOutcome::NeedsRestart {
+            restored_hotswap,
+            reason: if !active_now {
+                "server is not running".into()
+            } else if !host_now {
+                "running host does not support hot-swap".into()
+            } else {
+                format!("restored libarkfix.so ({}) cannot hot-swap in place", short_hash(restored_hash))
+            },
+        },
+        RollbackAction::TryHotSwapThenRestart => {
+            // First probe what the game thread actually has loaded right now: if the promote timed
+            // out before the new `.so` ever swapped in, the restored hash is already live in memory.
+            if let Some(ping) = ping_arkfix(map_dir, ping_timeout) {
+                if ping["arkfix_sha256"].as_str() == Some(restored_hash) {
+                    return LiveRollbackOutcome::StillActive;
+                }
+            }
+            let spec = [ReceiptWaitSpec {
+                kind: "arkfix",
+                receipt_file: ARKFIX_LOADED_JSON,
+                hash: restored_hash,
+                prev: prev_receipt,
+            }];
+            match wait_hotswap_receipts_live(map_dir, &spec, pid_now, receipt_timeout, &mut is_alive) {
+                Ok(done) => {
+                    let (_, generation, ms) = done[0];
+                    if ping_arkfix(map_dir, ping_timeout)
+                        .is_some_and(|p| p["arkfix_sha256"].as_str() == Some(restored_hash))
+                    {
+                        LiveRollbackOutcome::SwappedBack { generation, ms }
+                    } else {
+                        LiveRollbackOutcome::NeedsRestart {
+                            restored_hotswap,
+                            reason: format!(
+                                "hot-swap rollback to {} did not confirm via arkfix-ping",
+                                short_hash(restored_hash)
+                            ),
+                        }
+                    }
+                }
+                Err((why, _)) => LiveRollbackOutcome::NeedsRestart {
+                    restored_hotswap,
+                    reason: format!("hot-swap rollback to {} failed ({why})", short_hash(restored_hash)),
+                },
+            }
+        }
+    }
 }
 
 fn restart_promote_target(c: &Config, t: &PromoteTarget) -> Result<(), String> {
@@ -566,18 +724,41 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
             log_off = std::fs::metadata(&active_log).map(|m| m.len()).unwrap_or(0);
             println!("[promote] {}: handed over to a new server on the new files (hot-swappable from now on)", t.label);
         } else {
+            // Write every changing file together first so `livemods` and `arkfix` hot-swap in a
+            // single game tick instead of serializing two round-trips across separate frames.
             for ch in &needed {
                 apply_change_files(c, t, ch)?;
-                if !(ch.is_library() && host_hotswap) {
-                    continue;
-                }
-                let before = if ch.kind == "arkfix" { arkfix_before.as_ref() } else { livemods_before.as_ref() };
-                match wait_hotswap_receipt(map_dir, ch.receipt_file(), &ch.hash, pid_before, before, Duration::from_secs(8)) {
-                    Ok((new_gen, ms)) => println!("[promote] {}: {} {} live in gen {new_gen} after {ms} ms (0 restart)", t.label, ch.kind, short_hash(&ch.hash)),
-                    Err(e) => {
-                        let block = !e.starts_with("timed out");
-                        failure = Some(Failure { why: e, block });
-                        break;
+            }
+            if host_hotswap {
+                // Best-effort quick RCON poke wakes 3 Hz idle / zswap-compressed maps promptly.
+                let _ = t.rcon(c, "ListPlayers", Duration::from_millis(250));
+                let specs: Vec<ReceiptWaitSpec<'_>> = needed
+                    .iter()
+                    .filter(|ch| ch.is_library())
+                    .map(|ch| ReceiptWaitSpec {
+                        kind: ch.kind.as_str(),
+                        receipt_file: ch.receipt_file(),
+                        hash: ch.hash.as_str(),
+                        prev: if ch.kind == "arkfix" { arkfix_before.as_ref() } else { livemods_before.as_ref() },
+                    })
+                    .collect();
+                match wait_hotswap_receipts_live(map_dir, &specs, pid_before, HOTSWAP_RECEIPT_TIMEOUT, || {
+                    t.active(c) && pid_before.is_none_or(|b| t.pid(c).is_none_or(|a| a == b))
+                }) {
+                    Ok(done) => {
+                        for (kind, new_gen, ms) in done {
+                            if let Some(ch) = needed.iter().find(|ch| ch.kind == kind) {
+                                println!(
+                                    "[promote] {}: {} {} live in gen {new_gen} after {ms} ms (0 restart)",
+                                    t.label,
+                                    ch.kind,
+                                    short_hash(&ch.hash)
+                                );
+                            }
+                        }
+                    }
+                    Err((why, block)) => {
+                        failure = Some(Failure { why, block });
                     }
                 }
             }
@@ -627,7 +808,7 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
             }
         }
         if failure.is_none() && host_hotswap && library && !restarted {
-            match ping_arkfix(map_dir, Duration::from_secs(3)) {
+            match ping_arkfix(map_dir, HOTSWAP_PING_TIMEOUT) {
                 Some(ping) => {
                     if let Some(ch) = needed.iter().find(|ch| ch.is_library() && ping[ch.ping_key()].as_str() != Some(ch.hash.as_str())) {
                         failure = fail(format!("active {} hash mismatch after hot-swap", ch.kind));
@@ -671,22 +852,38 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
                 clear_pending_change(map_dir);
                 if has_arkfix {
                     let restored_hash = restored.as_ref().map(|m| m.arkfix_hash.as_str()).unwrap_or("");
-                    let (rolled_back_live, restored_hotswap) = try_hotswap_restored_arkfix(
+                    match rollback_arkfix_live(
                         map_dir,
                         &t.arkfix_dst,
                         restored_hash,
                         active_now,
-                        true,
                         host_now,
                         pid_now,
                         arkfix_now.as_ref(),
-                        &t.label,
-                    );
-                    if !rolled_back_live {
-                        println!("[promote] {}: restored libarkfix.so ({}) cannot hot-swap in place; restarting cleanly", t.label, short_hash(restored_hash));
-                        let _ = restart_promote_target(c, t);
-                        if !restored_hotswap {
-                            let _ = std::fs::remove_file(map_dir.join(ARKFIX_LOADED_JSON));
+                        HOTSWAP_RECEIPT_TIMEOUT,
+                        HOTSWAP_PING_TIMEOUT,
+                        || t.active(c) && pid_now.is_none_or(|b| t.pid(c).is_none_or(|a| a == b)),
+                    ) {
+                        LiveRollbackOutcome::StillActive => {
+                            println!(
+                                "[promote] {}: confirmed known-good arkfix ({}) is still active (0 restart)",
+                                t.label,
+                                short_hash(restored_hash)
+                            );
+                        }
+                        LiveRollbackOutcome::SwappedBack { generation, ms } => {
+                            println!(
+                                "[promote] {}: hot-swapped back to known-good arkfix ({}, gen {generation}) in {ms} ms (0 restart)",
+                                t.label,
+                                short_hash(restored_hash)
+                            );
+                        }
+                        LiveRollbackOutcome::NeedsRestart { restored_hotswap, reason } => {
+                            println!("[promote] {}: {reason}; restarting cleanly", t.label);
+                            let _ = restart_promote_target(c, t);
+                            if !restored_hotswap {
+                                let _ = std::fs::remove_file(map_dir.join(ARKFIX_LOADED_JSON));
+                            }
                         }
                     }
                 }
@@ -761,4 +958,146 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
         plan.current.len()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_contracts::paths::{ARKFIX_PING_REQ, ARKFIX_PING_RES};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn tmp_dir(tag: &str) -> PathBuf {
+        let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let d = std::env::temp_dir().join(format!("ark-promote-{tag}-{}-{ns}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn wait_hotswap_receipts_live_confirms_both_libraries_in_one_pass_and_fails_fast_on_exit() {
+        let dir = tmp_dir("dual");
+        let prev_lm = json!({"pid": 42, "sha256": "old_lm", "gen": 1, "ok": true});
+        let prev_af = json!({"pid": 42, "sha256": "old_af", "gen": 1, "ok": true});
+        let specs = [
+            ReceiptWaitSpec { kind: "livemods", receipt_file: LIVEMODS_LOADED_JSON, hash: "new_lm", prev: Some(&prev_lm) },
+            ReceiptWaitSpec { kind: "arkfix", receipt_file: ARKFIX_LOADED_JSON, hash: "new_af", prev: Some(&prev_af) },
+        ];
+
+        let d2 = dir.clone();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            atomic_write(&d2.join(LIVEMODS_LOADED_JSON), r#"{"pid":42,"sha256":"new_lm","gen":2,"ok":true}"#).unwrap();
+            atomic_write(&d2.join(ARKFIX_LOADED_JSON), r#"{"pid":42,"sha256":"new_af","gen":2,"ok":true}"#).unwrap();
+        });
+        let done = wait_hotswap_receipts_live(&dir, &specs, Some(42), Duration::from_secs(2), || true).unwrap();
+        writer.join().unwrap();
+        assert_eq!(done.len(), 2);
+        assert_eq!(done[0].0, "livemods");
+        assert_eq!(done[0].1, 2);
+        assert_eq!(done[1].0, "arkfix");
+        assert_eq!(done[1].1, 2);
+
+        // Process exit must abort immediately instead of waiting for the full 25 s ceiling.
+        let t0 = Instant::now();
+        let (why, block) = wait_hotswap_receipts_live(&dir, &specs, Some(99), Duration::from_secs(25), || false).unwrap_err();
+        assert!(block && why.contains("exited"), "{why}");
+        assert!(t0.elapsed() < Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rollback_arkfix_live_avoids_restart_when_restored_so_supports_hotswap() {
+        let dir = tmp_dir("rb-live");
+        let so = dir.join("libarkfix.so");
+        std::fs::write(&so, b"\x7fELF\0arkfix_host_v1\0arkfix_activate_v1\0arkfix_deactivate_v1\0").unwrap();
+        let good_hash = "f54de459d89e";
+
+        // Case 1: promote timed out before swapping; ping confirms good_hash is still active -> 0 restart.
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop1 = Arc::clone(&stop);
+        let d1 = dir.clone();
+        let responder = std::thread::spawn(move || {
+            while !stop1.load(Ordering::Relaxed) {
+                let req = d1.join(ARKFIX_PING_REQ);
+                if req.exists() {
+                    let _ = std::fs::remove_file(&req);
+                    let body = format!(r#"{{"ticks":10,"pid":42,"arkfix_gen":1,"arkfix_sha256":"{good_hash}"}}"#);
+                    let _ = atomic_write(&d1.join(ARKFIX_PING_RES), &body);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let out = rollback_arkfix_live(
+            &dir,
+            &so,
+            good_hash,
+            true,
+            true,
+            Some(42),
+            None,
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            || true,
+        );
+        stop.store(true, Ordering::Relaxed);
+        responder.join().unwrap();
+        assert_eq!(out, LiveRollbackOutcome::StillActive);
+
+        // Case 2: server had swapped to bad_hash, then swaps back to good_hash -> SwappedBack (0 restart).
+        let prev = json!({"pid": 42, "sha256": "bad_hash", "gen": 2, "ok": true});
+        let stop2 = Arc::new(AtomicBool::new(false));
+        let stop2c = Arc::clone(&stop2);
+        let d2 = dir.clone();
+        let responder2 = std::thread::spawn(move || {
+            let mut pings = 0usize;
+            while !stop2c.load(Ordering::Relaxed) {
+                let req = d2.join(ARKFIX_PING_REQ);
+                if req.exists() {
+                    let _ = std::fs::remove_file(&req);
+                    pings += 1;
+                    let sha = if pings == 1 { "bad_hash" } else { good_hash };
+                    let body = format!(r#"{{"ticks":{},"pid":42,"arkfix_gen":{},"arkfix_sha256":"{sha}"}}"#, 10 + pings, if pings == 1 { 2 } else { 3 });
+                    let _ = atomic_write(&d2.join(ARKFIX_PING_RES), &body);
+                    if pings == 1 {
+                        let rec = format!(r#"{{"pid":42,"sha256":"{good_hash}","gen":3,"ok":true}}"#);
+                        let _ = atomic_write(&d2.join(ARKFIX_LOADED_JSON), &rec);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let out2 = rollback_arkfix_live(
+            &dir,
+            &so,
+            good_hash,
+            true,
+            true,
+            Some(42),
+            Some(&prev),
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            || true,
+        );
+        stop2.store(true, Ordering::Relaxed);
+        responder2.join().unwrap();
+        assert!(matches!(out2, LiveRollbackOutcome::SwappedBack { generation: 3, .. }), "{out2:?}");
+
+        // Case 3: pre-hotswap restored .so genuinely cannot hot-swap in place -> NeedsRestart.
+        std::fs::write(&so, b"\x7fELF\0arkfix_enabled\0").unwrap();
+        let out3 = rollback_arkfix_live(
+            &dir,
+            &so,
+            good_hash,
+            true,
+            true,
+            Some(42),
+            Some(&prev),
+            Duration::from_millis(50),
+            Duration::from_millis(50),
+            || true,
+        );
+        assert!(matches!(out3, LiveRollbackOutcome::NeedsRestart { restored_hotswap: false, .. }), "{out3:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

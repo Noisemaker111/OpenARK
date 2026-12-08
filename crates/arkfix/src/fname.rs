@@ -75,6 +75,22 @@ unsafe fn hash_ansi_ci(mut p: *const u8) -> Option<usize> {
 }
 
 #[inline]
+unsafe fn eq_ansi_cs(mut a: *const u8, mut b: *const u8) -> bool {
+    loop {
+        let ca = unsafe { *a };
+        let cb = unsafe { *b };
+        if ca != cb {
+            return false;
+        }
+        if ca == 0 {
+            return true;
+        }
+        a = unsafe { a.add(1) };
+        b = unsafe { b.add(1) };
+    }
+}
+
+#[inline]
 unsafe fn eq_ansi_ci(mut a: *const u8, mut b: *const u8) -> bool {
     loop {
         let ca = unsafe { *a };
@@ -239,7 +255,7 @@ impl FNameIndex {
 pub(crate) extern "C" fn fname_init_ansi(in_name: *const u8, find_type: i32, case_insensitive: i32, out_index: *mut i32) -> u8 {
     let original: extern "C" fn(*const u8, i32, i32, *mut i32) -> u8 =
         unsafe { std::mem::transmute(FNAME_ANSI_ORIG.load(Ordering::Relaxed)) };
-    if !active(BIT_FNAME) || find_type == 2 || case_insensitive != 1 || in_name.is_null() || unsafe { *out_index >= 0 } {
+    if !active(BIT_FNAME) || find_type == 2 || (case_insensitive != 0 && case_insensitive != 1) || in_name.is_null() || unsafe { *out_index >= 0 } {
         return original(in_name, find_type, case_insensitive, out_index);
     }
     let Some(h) = (unsafe { hash_ansi_ci(in_name) }) else {
@@ -247,6 +263,7 @@ pub(crate) extern "C" fn fname_init_ansi(in_name: *const u8, find_type: i32, cas
     };
     let idx = FNameIndex::get();
     let synced = idx.ensure_synced();
+    let ci = case_insensitive != 0;
     for step in 0..MAX_PROBE {
         let p = idx.ansi[(h + step) & ANSI_MASK].load(Ordering::Acquire);
         if p == 0 {
@@ -261,7 +278,12 @@ pub(crate) extern "C" fn fname_init_ansi(in_name: *const u8, find_type: i32, cas
             return r;
         }
         let entry = p as *const NameEntry;
-        if unsafe { eq_ansi_ci((*entry).ansi_ptr(), in_name) } {
+        let matched = if ci {
+            unsafe { eq_ansi_ci((*entry).ansi_ptr(), in_name) }
+        } else {
+            unsafe { eq_ansi_cs((*entry).ansi_ptr(), in_name) }
+        };
+        if matched {
             unsafe { *out_index = (*entry).index >> 1 };
             return 1;
         }
