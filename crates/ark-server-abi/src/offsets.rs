@@ -365,6 +365,32 @@ pub const PHYS_SCENE_COMPLETION_END: usize = 0xa0;
 pub const FEVENT_WAIT: usize = 0x1b10d40;
 pub const FEVENT_WAIT_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
 
+// Verified Linux Wave 14 hook sites (v361.7, objdump-verified).
+/// `URCONServer::Tick(AShooterGameMode*)` (0xd2f450): `[this+0x48]` = `ActiveConnections.Num`.
+pub const RCON_SERVER_TICK: usize = 0xd2f450;
+pub const RCON_SERVER_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+pub const RCON_ACTIVE_CONNS_NUM: usize = 0x48;
+
+/// `APrimalCharacter::TagFriendlyStructures()` (0xa39f10), called once/tick from `AShooterGameMode::Tick`.
+pub const TAG_FRIENDLY_STRUCTURES: usize = 0xa39f10;
+pub const TAG_FRIENDLY_STRUCTURES_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+
+/// `AActor::ThrottledTick()` (0x2d1d520), called once/tick from `AShooterGameState::Tick`.
+pub const ACTOR_THROTTLED_TICK: usize = 0x2d1d520;
+pub const ACTOR_THROTTLED_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53];
+
+/// `AActor::PerformanceThrottledTick()` (0x2d1cc00), called `max(1, 10.0/dt)` times/tick from
+/// `AShooterGameState::Tick` (16x over-ticked at 120 Hz vs stock 30 Hz).
+pub const ACTOR_PERF_THROTTLED_TICK: usize = 0x2d1cc00;
+pub const ACTOR_PERF_THROTTLED_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53];
+/// `FName` global slot read by `AActor::PerformanceThrottledTick` (0x2d1cc14) for `FindFunctionChecked`.
+pub const NAME_PERF_THROTTLED_TICK_SLOT: usize = 0x59a71c0;
+/// `UObject::FindFunctionChecked(FName)` (0x1d34e10).
+pub const UOBJECT_FIND_FUNCTION_CHECKED: usize = 0x1d34e10;
+/// `UFunction::FunctionFlags` offset (+0x90, verified from `UObject::ProcessEvent` 0x1d34e53 `test [r12+91h], 4` = `FUNC_Native 0x400`).
+pub const UFUNCTION_FLAGS: usize = 0x90;
+pub const FUNC_NATIVE: u32 = 0x0000_0400;
+
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
 /// # Safety
