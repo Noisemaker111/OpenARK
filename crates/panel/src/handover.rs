@@ -18,13 +18,98 @@ use crate::config::{Config, ports};
 use crate::gate;
 use crate::server::{is_active, job_log, rcon_with_timeout, start, stop, write_server_files, write_start_script};
 use crate::util::read_live_pid;
-use ark_contracts::kv::atomic_write;
+use ark_contracts::kv::{atomic_write, kv_get};
 use ark_contracts::paths::{
-    CHILD_PID, HANDOVER_ABORT, HANDOVER_ERROR, HANDOVER_GO, HANDOVER_READY, LIVE_RECONNECT_DONE,
-    LIVE_RECONNECT_TXT,
+    ARKFIX_LOADED_JSON, CHILD_PID, HANDOVER_ABORT, HANDOVER_ERROR, HANDOVER_GO, HANDOVER_READY,
+    LIVE_RECONNECT_DONE, LIVE_RECONNECT_TXT,
 };
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+pub const HANDOVER_LIVE: &str = "live";
+const HANDOVER_SAVE_REQ: &str = "handover-save.req";
+const HANDOVER_SAVE_DONE: &str = "handover-save.done";
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HandoverReady {
+    pub pid: Option<u32>,
+    pub owning_id: Option<u64>,
+}
+
+/// Parses `hdir/ready` written by `arkfix`: supports both `pid=<pid>\nowning_id=<id>\n`
+/// and the legacy single-line `<pid>\n` format.
+pub fn parse_handover_ready(raw: &str) -> HandoverReady {
+    let mut out = HandoverReady::default();
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = t.split_once('=') {
+            let k = k.trim();
+            let v = v.trim();
+            if k == "pid" {
+                out.pid = v.parse::<u32>().ok().filter(|&p| p > 0);
+            } else if k == "owning_id" {
+                out.owning_id = v.parse::<u64>().ok().filter(|&id| id > 0);
+            }
+        } else if out.pid.is_none() {
+            out.pid = t.parse::<u32>().ok().filter(|&p| p > 0);
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct HandoverLive {
+    pub pid: Option<u32>,
+    pub owning_id: Option<u64>,
+    pub resume_ms: Option<f64>,
+}
+
+/// Parses `hdir/live` written by `arkfix` immediately after socket takeover + delta load.
+pub fn parse_handover_live(raw: &str) -> HandoverLive {
+    HandoverLive {
+        pid: kv_get(raw, "pid").and_then(|v| v.parse::<u32>().ok()).filter(|&p| p > 0),
+        owning_id: kv_get(raw, "owning_id").and_then(|v| v.parse::<u64>().ok()).filter(|&id| id > 0),
+        resume_ms: kv_get(raw, "resume_ms").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()),
+    }
+}
+
+/// Formats `live-reconnect.txt` for `livemods` -> `arkmods reconnect`: embeds `owning_id` when
+/// known from `hdir/ready` so clients skip the 5 s A2S query race.
+pub fn format_reconnect_line(host: &str, port: u16, qport: u16, pw: &str, owning_id: Option<u64>) -> String {
+    match owning_id {
+        Some(id) => format!("{host}:{port}|{qport}|{pw}|{id}\n"),
+        None => format!("{host}:{port}|{qport}|{pw}\n"),
+    }
+}
+
+/// Chooses standby process `nice` priority from `/proc/loadavg` 1-minute load and logical CPU
+/// count: `nice 0` when VPS CPU utilization is `< 60%` (saving 10-15 s on standby boot),
+/// yielding back to `nice 10` when loaded or if load cannot be read.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub fn choose_standby_nice(loadavg_text: &str, cpu_count: usize) -> i32 {
+    if cpu_count == 0 {
+        return 10;
+    }
+    let Some(load1) = loadavg_text
+        .split_whitespace()
+        .next()
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v >= 0.0)
+    else {
+        return 10;
+    };
+    if (load1 / cpu_count as f64) < 0.60 { 0 } else { 10 }
+}
+
+#[cfg(unix)]
+fn current_standby_nice() -> i32 {
+    let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let raw = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    choose_standby_nice(&raw, cpus)
+}
 
 #[cfg(unix)]
 struct SuperviseTarget {
@@ -165,10 +250,10 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
     let hdir = &t.hdir;
     let _ = std::fs::write(&sup_pid, format!("{}\n", std::process::id()));
 
-    let spawn_server = |standby_spec: Option<(&str, Option<&str>, Option<&str>)>| -> Result<Child, String> {
+    let spawn_server = |standby_spec: Option<(&str, Option<&str>, Option<&str>, i32)>| -> Result<Child, String> {
         let mut cmd = Command::new("/bin/sh");
         cmd.arg(run_script);
-        if let Some((mode, warm, delta)) = standby_spec {
+        if let Some((mode, warm, delta, nice)) = standby_spec {
             cmd.env("ARKFIX_HANDOVER_DIR", hdir);
             cmd.env("ARKFIX_HANDOVER_AT", mode);
             if let Some(w) = warm {
@@ -182,8 +267,8 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 cmd.env_remove("ARKFIX_HANDOVER_DELTA");
             }
             unsafe {
-                cmd.pre_exec(|| {
-                    libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                cmd.pre_exec(move || {
+                    libc::setpriority(libc::PRIO_PROCESS, 0, nice);
                     Ok(())
                 });
             }
@@ -210,6 +295,8 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
     // When the running server process started, so a pending change counts from when it ran.
     let mut active_since = gate::now_unix();
     let mut standby: Option<Child> = None;
+    let mut standby_nice: i32 = 10;
+    let mut last_nice_check = Instant::now();
     let mut reaping: Vec<(Child, Instant)> = Vec::new();
     let mut recent_crashes: Vec<Instant> = Vec::new();
     let mut last_rollback_at: Option<Instant> = None;
@@ -442,6 +529,13 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 if !hdir.join(HANDOVER_ERROR).exists() {
                     let _ = std::fs::write(hdir.join(HANDOVER_ERROR), format!("standby exited early ({status})\n"));
                 }
+            } else if last_nice_check.elapsed() >= Duration::from_secs(2) {
+                last_nice_check = Instant::now();
+                let desired = current_standby_nice();
+                if desired != standby_nice {
+                    unsafe { libc::setpriority(libc::PRIO_PROCESS, sb.id() as libc::id_t, desired) };
+                    standby_nice = desired;
+                }
             }
         }
 
@@ -449,7 +543,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             let req = hdir.join("request");
             if let Ok(raw) = std::fs::read_to_string(&req) {
                 let _ = std::fs::remove_file(&req);
-                for f in [HANDOVER_READY, HANDOVER_GO, "swap", "swapped", HANDOVER_ERROR, HANDOVER_ABORT, "standby.pid"] {
+                for f in [HANDOVER_READY, HANDOVER_GO, HANDOVER_LIVE, "swap", "swapped", HANDOVER_ERROR, HANDOVER_ABORT, "standby.pid"] {
                     let _ = std::fs::remove_file(hdir.join(f));
                 }
                 let mut mode = "loadworld";
@@ -469,9 +563,12 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                         }
                     }
                 }
-                match spawn_server(Some((mode, warm.as_deref(), delta.as_deref()))) {
+                let initial_nice = current_standby_nice();
+                match spawn_server(Some((mode, warm.as_deref(), delta.as_deref(), initial_nice))) {
                     Ok(sb) => {
                         let _ = std::fs::write(hdir.join("standby.pid"), format!("{}\n", sb.id()));
+                        standby_nice = initial_nice;
+                        last_nice_check = Instant::now();
                         standby = Some(sb);
                     }
                     Err(e) => {
@@ -545,8 +642,68 @@ async fn announce_handover(c: &Config, map: &str, msg: &str) {
     tokio::time::sleep(Duration::from_secs(5)).await;
 }
 
+/// Runs a forked background pre-swap `SaveWorld` via `arkfix`'s `handover-save.req`/`done`
+/// (~15 ms game-thread pause instead of 1.3-2.5 s freeze), falling back seamlessly to RCON
+/// `gate::save_world_and_wait` when the live process doesn't consume the request within 300 ms.
+async fn save_world_for_handover(c: &Config, map: &str) -> Result<gate::SaveOutcome, String> {
+    let map_dir = c.map_dir(map);
+    if map_dir.join(ARKFIX_LOADED_JSON).exists() {
+        let players = rcon_with_timeout(c, map, "ListPlayers", Duration::from_secs(5))
+            .await
+            .map(|r| arkrcon::parse_players(&r).len())
+            .unwrap_or(0);
+        if players > 0 {
+            let req_id = format!("hs-{}-{}", std::process::id(), gate::now_unix());
+            let req_path = map_dir.join(HANDOVER_SAVE_REQ);
+            let done_path = map_dir.join(HANDOVER_SAVE_DONE);
+            let _ = std::fs::remove_file(&done_path);
+            if atomic_write(&req_path, &format!("{req_id}\n")).is_ok() {
+                let t0 = Instant::now();
+                let md = map_dir.clone();
+                let rp = req_path.clone();
+                let dp = done_path.clone();
+                let rid = req_id.clone();
+                let forked = tokio::task::spawn_blocking(move || {
+                    // Fail fast in 300 ms if an older arkfix doesn't watch handover-save.req.
+                    let acked = crate::wait::wait_until_in_dir(
+                        &md,
+                        &[HANDOVER_SAVE_REQ, HANDOVER_SAVE_DONE],
+                        Duration::from_millis(300),
+                        || (!rp.exists() || dp.exists()).then_some(()),
+                    )
+                    .is_some();
+                    if !acked {
+                        return None;
+                    }
+                    crate::wait::wait_until_in_dir(&md, &[HANDOVER_SAVE_DONE], Duration::from_secs(15), || {
+                        let raw = std::fs::read_to_string(&dp).ok()?;
+                        (kv_get(&raw, "id") == Some(rid.as_str())).then_some(raw)
+                    })
+                })
+                .await
+                .unwrap_or(None);
+                if let Some(raw) = forked {
+                    let _ = std::fs::remove_file(&done_path);
+                    if kv_get(&raw, "ok") == Some("true") {
+                        let mode = kv_get(&raw, "mode").unwrap_or("fork");
+                        let fork_ms = kv_get(&raw, "fork_ms").unwrap_or("?");
+                        return Ok(gate::SaveOutcome::Saved {
+                            players,
+                            ms: t0.elapsed().as_millis() as u64,
+                            reply: format!("{mode} handover save ({fork_ms} ms GT)"),
+                        });
+                    }
+                } else {
+                    let _ = std::fs::remove_file(&req_path);
+                }
+            }
+        }
+    }
+    gate::save_world_and_wait(c, map).await
+}
+
 /// Switches a running map to a freshly prepared server process in the background,
-/// keeping players playing during warm-up and handing over cleanly in ~1 second after a
+/// keeping players playing during warm-up and handing over cleanly in <1 second after a
 /// 5 s in-game warning and `SaveWorld` (zero data lost). Empty maps skip the warning.
 pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     if !is_active(&c.unit(map)).await {
@@ -554,8 +711,8 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     }
 
     // Download any missing mods in the background before spawning standby so the standby
-    // never blocks on SteamCMD.
-    let wanted_ids: Vec<u64> = c.mods.clone().iter().filter_map(|s| s.parse().ok()).collect();
+    // never blocks on SteamCMD (and `run_server_script` can omit redundant `-automanagedmods`).
+    let wanted_ids: Vec<u64> = c.all_mod_ids().iter().filter_map(|s| s.parse().ok()).collect();
     if !wanted_ids.is_empty() {
         crate::modinstall::ensure_installed(c, &wanted_ids).await?;
     }
@@ -575,14 +732,24 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
 
     let hdir = c.handover_dir(map);
     std::fs::create_dir_all(&hdir).map_err(|e| e.to_string())?;
-    for f in [HANDOVER_READY, HANDOVER_GO, "swap", "swapped", HANDOVER_ERROR, HANDOVER_ABORT, "warm.ark", "delta.ark"] {
+    for f in [
+        HANDOVER_READY,
+        HANDOVER_GO,
+        HANDOVER_LIVE,
+        "swap",
+        "swapped",
+        HANDOVER_ERROR,
+        HANDOVER_ABORT,
+        "warm.ark",
+        "delta.ark",
+    ] {
         let _ = std::fs::remove_file(hdir.join(f));
     }
 
-    // Split-save warm-up is only needed when players are online (so switch-over reloads only the
-    // fresh player/tame/structure delta after SaveWorld). On an empty map, booting the standby
-    // directly with the full save in `tick` mode eliminates the 7-8 s delta.ark LoadFromFile at
-    // switch-over while keeping the player-joined-during-warmup safety check below.
+    // Populated maps snapshot the FULL pre-warmup SaveVersion 9 world into `warm.ark` so the
+    // standby pre-loads all wild dinos, structures, tames, and foliage; at switch-over we emit
+    // a tiny binary-diff `delta.ark` (~30-150 KB) carrying only what changed during warm-up.
+    // Empty maps boot directly on the live save with 0 ms delta at switch-over.
     let save_file = c.map_save_file(map);
     let save_sig_before = save_file
         .as_ref()
@@ -591,28 +758,38 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     let warm_path = hdir.join("warm.ark");
     let delta_path = hdir.join("delta.ark");
     let initial_players = has_players_online(c, map).await;
-    let mut split_mode = false;
+    let mut diff_mode = false;
     let mode = if initial_players {
         if let Some(ref src) = save_file {
-            let src_c = src.clone();
-            let warm_c = warm_path.clone();
-            match tokio::task::spawn_blocking(move || arksplit::split_save(&src_c, Some(&warm_c), None)).await {
-                Ok(Ok(st)) => {
-                    split_mode = true;
-                    job_log(format!(
-                        "{map}: split-save warm-up ({}/{} wild objects pre-loaded; delta will carry {} player/world objects)",
-                        st.warm_objects, st.total_objects, st.delta_objects
-                    ));
-                    "tick"
+            if arksplit::is_v9_save(src) {
+                let src_c = src.clone();
+                let warm_c = warm_path.clone();
+                match tokio::task::spawn_blocking(move || {
+                    gate::atomic_copy(&src_c, &warm_c)?;
+                    Ok::<u64, String>(std::fs::metadata(&warm_c).map(|m| m.len()).unwrap_or(0))
+                })
+                .await
+                {
+                    Ok(Ok(bytes)) => {
+                        diff_mode = true;
+                        job_log(format!(
+                            "{map}: full-save standby warm-up ({:.1} MB pre-loaded; switch-over will binary-diff only changes)",
+                            bytes as f64 / (1024.0 * 1024.0)
+                        ));
+                        "tick"
+                    }
+                    Ok(Err(e)) => {
+                        job_log(format!("{map}: pre-warmup snapshot failed ({e}); falling back to standard gate"));
+                        "loadworld"
+                    }
+                    Err(e) => {
+                        job_log(format!("{map}: pre-warmup snapshot task failed ({e}); falling back to standard gate"));
+                        "loadworld"
+                    }
                 }
-                Ok(Err(e)) => {
-                    job_log(format!("{map}: split-save unavailable ({e}); falling back to standard gate"));
-                    "loadworld"
-                }
-                Err(e) => {
-                    job_log(format!("{map}: split-save task failed ({e}); falling back to standard gate"));
-                    "loadworld"
-                }
+            } else {
+                job_log(format!("{map}: save is not SaveVersion 9; falling back to standard gate"));
+                "loadworld"
             }
         } else {
             "loadworld"
@@ -622,13 +799,16 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         "tick"
     };
 
-    let req_body = if split_mode {
+    let req_body = if diff_mode {
         format!("tick\nwarm={}\ndelta={}\n", warm_path.display(), delta_path.display())
     } else {
         format!("{mode}\n")
     };
     std::fs::write(hdir.join("request"), req_body).map_err(|e| e.to_string())?;
-    job_log(format!("{map}: preparing new server in background ({} gate); current map stays online", if split_mode { "split-tick" } else { mode }));
+    job_log(format!(
+        "{map}: preparing new server in background ({} gate); current map stays online",
+        if diff_mode { "diff-tick" } else { mode }
+    ));
 
     // Wait for standby to signal ready via inotify (fail fast if standby exits or reports error).
     let standby_pid = hdir.join("standby.pid");
@@ -640,7 +820,7 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     let spid_w = standby_pid.clone();
     let ready_w = ready_file.clone();
     let err_w = error_file.clone();
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
+    let ready_info = tokio::task::spawn_blocking(move || -> Result<HandoverReady, String> {
         let watch = crate::wait::DirWatch::open(&hdir_w);
         let mut saw_pid = false;
         loop {
@@ -648,7 +828,8 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
                 return Err(format!("{map_owned} standby failed: {}", err.trim()));
             }
             if ready_w.exists() {
-                return Ok(());
+                let raw = std::fs::read_to_string(&ready_w).unwrap_or_default();
+                return Ok(parse_handover_ready(&raw));
             }
             if spid_w.exists() {
                 saw_pid = true;
@@ -667,7 +848,13 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())??;
-    job_log(format!("{map}: standby ready after {:.1} s; saving world and switching over", warm_start.elapsed().as_secs_f64()));
+    let standby_owning_id = ready_info.owning_id;
+    job_log(format!(
+        "{map}: standby ready after {:.1} s (pid={}, owning_id={}); saving world and switching over",
+        warm_start.elapsed().as_secs_f64(),
+        ready_info.pid.map(|v| v.to_string()).unwrap_or_else(|| "?".into()),
+        standby_owning_id.map(|v| v.to_string()).unwrap_or_else(|| "none".into())
+    ));
 
     // Check players once after standby is ready: if an empty-map standby got a player (or a
     // player joined, saved, and left) during warm-up, abort and re-run with zero-loss handover.
@@ -677,7 +864,7 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         .and_then(|p| std::fs::metadata(p).ok())
         .and_then(|m| Some((m.len(), m.modified().ok()?)))
         != save_sig_before;
-    if !split_mode && mode == "tick" && (players_now || save_changed) {
+    if !diff_mode && mode == "tick" && (players_now || save_changed) {
         job_log(format!("{map}: world state changed during empty-map warm-up; switching to zero-loss handover"));
         let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
         let hd = hdir.clone();
@@ -706,8 +893,8 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     }
 
     // Save the world while players are still connected and wait for save completion.
-    let had_players_at_save = if players_now || split_mode {
-        match gate::save_world_and_wait(c, map).await {
+    let had_players_at_save = if players_now || diff_mode {
+        match save_world_for_handover(c, map).await {
             Ok(gate::SaveOutcome::Saved { players, ms, reply }) => {
                 job_log(format!("{map}: SaveWorld completed ({players} player(s) online, {ms} ms): {reply}"));
                 true
@@ -726,28 +913,63 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         false
     };
 
-    // In split-save mode, build the fresh delta.ark while the old server is still live.
-    if split_mode {
+    // In diff mode, binary-diff the fresh save against our pre-warmup snapshot (~50 KB delta),
+    // falling back cleanly to non-wild split_save if diffing fails.
+    if diff_mode {
         let src = c.map_save_file(map).ok_or_else(|| format!("{map}: save file vanished after SaveWorld"))?;
+        let base_c = warm_path.clone();
+        let src_c = src.clone();
         let delta_c = delta_path.clone();
         let t_sp = Instant::now();
-        let st = tokio::task::spawn_blocking(move || arksplit::split_save(&src, None, Some(&delta_c)))
-            .await
-            .map_err(|e| format!("{map}: delta split panicked: {e}"))??;
-        job_log(format!(
-            "{map}: fresh delta ready in {:.0} ms ({} objects, {} KB)",
-            t_sp.elapsed().as_secs_f64() * 1000.0,
-            st.delta_objects,
-            st.delta_bytes / 1024
-        ));
+        match tokio::task::spawn_blocking(move || arksplit::diff_save(&base_c, &src_c, &delta_c)).await {
+            Ok(Ok(st)) => {
+                job_log(format!(
+                    "{map}: binary-diff delta ready in {:.0} ms ({}/{} objects: {} changed, {} added, {} deleted, {} unchanged, {} KB)",
+                    t_sp.elapsed().as_secs_f64() * 1000.0,
+                    st.delta_objects,
+                    st.total_objects,
+                    st.changed_objects,
+                    st.added_objects,
+                    st.deleted_objects,
+                    st.unchanged_objects,
+                    st.delta_bytes / 1024
+                ));
+            }
+            Ok(Err(e)) => {
+                job_log(format!("{map}: binary-diff failed ({e}); falling back to non-wild split delta"));
+                let delta_fb = delta_path.clone();
+                let st = tokio::task::spawn_blocking(move || arksplit::split_save(&src, None, Some(&delta_fb)))
+                    .await
+                    .map_err(|je| format!("{map}: fallback delta split panicked: {je}"))??;
+                job_log(format!(
+                    "{map}: fallback split delta ready in {:.0} ms ({} objects, {} KB)",
+                    t_sp.elapsed().as_secs_f64() * 1000.0,
+                    st.delta_objects,
+                    st.delta_bytes / 1024
+                ));
+            }
+            Err(e) => {
+                job_log(format!("{map}: binary-diff task panicked ({e}); falling back to non-wild split delta"));
+                let delta_fb = delta_path.clone();
+                let st = tokio::task::spawn_blocking(move || arksplit::split_save(&src, None, Some(&delta_fb)))
+                    .await
+                    .map_err(|je| format!("{map}: fallback delta split panicked: {je}"))??;
+                job_log(format!(
+                    "{map}: fallback split delta ready in {:.0} ms ({} objects, {} KB)",
+                    t_sp.elapsed().as_secs_f64() * 1000.0,
+                    st.delta_objects,
+                    st.delta_bytes / 1024
+                ));
+            }
+        }
     }
 
-    // Tell any connected players to auto-reconnect right before switch-over; skip on empty maps
-    // so we don't burn 150-1000 ms waiting for LIVE_RECONNECT_DONE with nobody online.
+    // Tell any connected players to auto-reconnect right before switch-over, embedding the
+    // standby's pre-seeded Steam `owning_id` from `hdir/ready` so clients skip the 5 s A2S race.
     if had_players_at_save && let Some(info) = c.map_info(map) {
         let (port, qport, _) = ports(&c.game, info.index);
         let host = if c.public_host.is_empty() { "play.ark.noisemakerjon.com" } else { &c.public_host };
-        let line = format!("{host}:{port}|{qport}|{}\n", c.game.server_password);
+        let line = format_reconnect_line(host, port, qport, &c.game.server_password, standby_owning_id);
         let map_dir = c.map_dir(map);
         let done_path = map_dir.join(LIVE_RECONNECT_DONE);
         let _ = std::fs::remove_file(&done_path);
@@ -787,6 +1009,43 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         return Err(format!("{map}: supervisor did not confirm swap within 10 s"));
     }
 
+    // Wait via inotify for `hdir/live` (sockets bound + delta applied) before hitting RCON so we
+    // avoid burning 1.5-2.0 s inside a failed RCON retry window.
+    let live_file = hdir.join(HANDOVER_LIVE);
+    let live_wait = Duration::from_secs(if mode == "tick" { 15 } else { 5 });
+    let hd2 = hdir.clone();
+    let lf = live_file.clone();
+    let ef = error_file.clone();
+    let live_sig = tokio::task::spawn_blocking(move || -> Result<Option<HandoverLive>, String> {
+        let res = crate::wait::wait_until_in_dir(&hd2, &[HANDOVER_LIVE, HANDOVER_ERROR], live_wait, || {
+            if let Ok(err) = std::fs::read_to_string(&ef) {
+                return Some(Err(err));
+            }
+            let raw = std::fs::read_to_string(&lf).ok()?;
+            Some(Ok(parse_handover_live(&raw)))
+        });
+        match res {
+            Some(Ok(info)) => Ok(Some(info)),
+            Some(Err(e)) => Err(e),
+            None => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    match live_sig {
+        Ok(Some(info)) => {
+            job_log(format!(
+                "{map}: standby live signal in {:.2} s (pid={}, resume={:.0} ms, owning_id={}); confirming RCON",
+                t_swap.elapsed().as_secs_f64(),
+                info.pid.map(|v| v.to_string()).unwrap_or_else(|| "?".into()),
+                info.resume_ms.unwrap_or(0.0),
+                info.owning_id.map(|v| v.to_string()).unwrap_or_else(|| "none".into())
+            ));
+        }
+        Ok(None) => {}
+        Err(e) => return Err(format!("{map} handover failed after swap: {}", e.trim())),
+    }
+
     // Confirm the new process answers RCON.
     let live_deadline = Instant::now() + Duration::from_secs(90);
     while Instant::now() < live_deadline {
@@ -806,6 +1065,7 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
             );
             let _ = std::fs::remove_file(&warm_path);
             let _ = std::fs::remove_file(&delta_path);
+            let _ = std::fs::remove_file(&live_file);
             return Ok(());
         }
         if let Ok(err) = std::fs::read_to_string(&error_file) {
@@ -814,4 +1074,72 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     Err(format!("{map}: new server did not answer RCON after handover"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_handover_ready_and_live_receipts_with_owning_id_and_legacy_pid() {
+        let ready_kv = "pid=12345\nowning_id=90200012345678901\n";
+        assert_eq!(
+            parse_handover_ready(ready_kv),
+            HandoverReady { pid: Some(12345), owning_id: Some(90200012345678901) }
+        );
+
+        // Key=value without owning_id (e.g. offline/pre-logon standby)
+        assert_eq!(
+            parse_handover_ready("pid=54321\n"),
+            HandoverReady { pid: Some(54321), owning_id: None }
+        );
+
+        // Legacy single-line `<pid>` format remains backwards-compatible
+        assert_eq!(
+            parse_handover_ready("7777\n"),
+            HandoverReady { pid: Some(7777), owning_id: None }
+        );
+
+        let live_kv = "pid=12345\nowning_id=90200012345678901\nresume_ms=385.4\n";
+        assert_eq!(
+            parse_handover_live(live_kv),
+            HandoverLive {
+                pid: Some(12345),
+                owning_id: Some(90200012345678901),
+                resume_ms: Some(385.4),
+            }
+        );
+    }
+
+    #[test]
+    fn formats_reconnect_line_with_and_without_owning_id() {
+        assert_eq!(
+            format_reconnect_line("play.ark.noisemakerjon.com", 7777, 27015, "pw123", Some(90200012345678901)),
+            "play.ark.noisemakerjon.com:7777|27015|pw123|90200012345678901\n"
+        );
+        assert_eq!(
+            format_reconnect_line("play.ark.noisemakerjon.com", 7777, 27015, "", Some(90200012345678901)),
+            "play.ark.noisemakerjon.com:7777|27015||90200012345678901\n"
+        );
+        assert_eq!(
+            format_reconnect_line("play.ark.noisemakerjon.com", 7777, 27015, "pw123", None),
+            "play.ark.noisemakerjon.com:7777|27015|pw123\n"
+        );
+    }
+
+    #[test]
+    fn dynamic_standby_nice_uses_zero_when_idle_and_ten_when_loaded() {
+        // 8-core box at 25% load (load1 = 2.0) -> nice 0
+        assert_eq!(choose_standby_nice("2.00 1.85 1.70 2/412 9876\n", 8), 0);
+        // 8-core box at 59% load (load1 = 4.72) -> nice 0
+        assert_eq!(choose_standby_nice("4.72 3.10 2.50 5/412 9876\n", 8), 0);
+        // 8-core box at 60% load (load1 = 4.80) -> nice 10
+        assert_eq!(choose_standby_nice("4.80 4.00 3.20 6/412 9876\n", 8), 10);
+        // 8-core box heavily loaded (load1 = 7.50) -> nice 10
+        assert_eq!(choose_standby_nice("7.50 6.20 5.10 9/412 9876\n", 8), 10);
+        // Unreadable or zero CPUs -> fail-safe nice 10
+        assert_eq!(choose_standby_nice("", 8), 10);
+        assert_eq!(choose_standby_nice("bad", 8), 10);
+        assert_eq!(choose_standby_nice("0.50 0.50 0.50", 0), 10);
+    }
 }

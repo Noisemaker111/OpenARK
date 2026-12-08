@@ -14,13 +14,13 @@ pub use plan::plan_canary_order;
 pub use promote::cmd_promote;
 pub use release::{cmd_release, load_live_release};
 pub use rollback::cmd_rollback;
-pub use stage::cmd_stage;
+pub use stage::{cmd_stage, stage_mod_live};
 pub use status::{cmd_gate, gate_status_json};
 pub use store::{
     CRASH_LOOP_LIMIT, CRASH_LOOP_WINDOW_SECS, ChangePart, LiveChangeEntry, PendingChange,
     SaveOutcome, append_live_change, atomic_copy, block_pending_change, change_running_since,
-    check_pass, clear_pending_change, crash_window_secs, default_actor, load_known_good_manifest,
-    read_live_changes, read_pending_change, read_tail_crash_reason, record_live_change,
-    restore_known_good, save_world_and_wait, seed_map_libraries, snapshot_known_good, stop_marker,
-    write_pending_change,
+    check_blocked, check_pass, clear_pending_change, crash_window_secs, default_actor,
+    load_known_good_manifest, read_live_changes, read_pending_change, read_tail_crash_reason,
+    record_live_change, restore_known_good, save_world_and_wait, seed_map_libraries,
+    snapshot_known_good, stop_marker, write_pending_change,
 };
