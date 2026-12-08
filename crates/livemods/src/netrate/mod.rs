@@ -11,7 +11,7 @@ pub use plan::{
 };
 
 #[cfg(target_os = "linux")]
-pub use live::tick;
+pub use live::{NetrateTelemetry, telemetry_snapshot, tick};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -35,6 +35,13 @@ mod live {
     use std::path::Path;
     use std::time::Instant;
 
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct NetrateTelemetry {
+        pub synced_targets: u32,
+        pub animated_targets: u32,
+        pub last_tick_ms: f64,
+    }
+
     #[derive(Default)]
     struct State {
         knobs: Knobs,
@@ -51,6 +58,21 @@ mod live {
         logged_params: bool,
         tick_fn_ok: Option<bool>,
         rel_time_ok: Option<bool>,
+        last_tick_ms: f64,
+    }
+
+    /// O(1) snapshot of high-rate netrate target counts and pass cost for live server telemetry.
+    pub fn telemetry_snapshot() -> NetrateTelemetry {
+        STATE.with(|s| {
+            let Ok(st) = s.try_borrow() else {
+                return NetrateTelemetry::default();
+            };
+            NetrateTelemetry {
+                synced_targets: st.raised.len() as u32,
+                animated_targets: st.animated.len() as u32,
+                last_tick_ms: st.last_tick_ms,
+            }
+        })
     }
 
     thread_local! {
@@ -85,6 +107,7 @@ mod live {
             )
         });
         if knobs.rate.is_none() && knobs.near_hz.is_none() && !knobs.near_anim && !knobs.log && nothing_tracked {
+            STATE.with(|s| s.borrow_mut().last_tick_ms = 0.0);
             return;
         }
 
@@ -263,6 +286,9 @@ mod live {
             }
         });
 
+        let tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        STATE.with(|s| s.borrow_mut().last_tick_ms = tick_ms);
+
         let should_log = knobs.log
             && STATE.with(|s| {
                 let mut st = s.borrow_mut();
@@ -294,7 +320,7 @@ mod live {
                     raised_n,
                     reenforced_n,
                     restored_n,
-                    ms: t0.elapsed().as_secs_f64() * 1000.0,
+                    ms: tick_ms,
                 };
                 write_sample(&inp, &mut st.last_bone_local);
             });

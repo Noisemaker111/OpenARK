@@ -13,6 +13,7 @@ pub mod pings;
 pub mod plan;
 pub mod spawns;
 pub mod sync;
+pub mod telemetry;
 #[cfg(target_os = "linux")]
 mod analytics;
 #[cfg(target_os = "linux")]
@@ -213,6 +214,7 @@ mod tick {
         crate::probe::step(&st.dir);
         crate::spawns::kill_test_step(&st.dir);
         let now = Instant::now();
+        crate::telemetry::on_tick(now);
         if st.sync.pending.is_some() {
             step_install(st, now);
         }
@@ -267,6 +269,7 @@ mod tick {
         crate::sampler::tick(&st.dir, ch);
         crate::live_settings::tick(&st.dir, gm, ch);
         crate::spawns::tick(&st.dir, ch);
+        crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch);
     }
 
     fn step_install(st: &mut State, now: Instant) {
