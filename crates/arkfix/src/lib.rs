@@ -88,6 +88,7 @@ pub(crate) const BIT_WAVE18_OPT: u64 = 1 << 39;
 pub(crate) const BIT_WAVE19_OPT: u64 = 1 << 40;
 pub(crate) const BIT_WAVE20_OPT: u64 = 1 << 41;
 pub(crate) const BIT_WAVE21_OPT: u64 = 1 << 42;
+pub(crate) const BIT_WAVE22_OPT: u64 = 1 << 43;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
