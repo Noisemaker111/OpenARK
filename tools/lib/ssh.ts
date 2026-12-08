@@ -1,0 +1,572 @@
+// Persistent SSH mux daemon, shell/Windows quoting, MSYS path cleanup, delta packing, and remote command execution.
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { deflateSync } from "node:zlib";
+
+export const REPO = resolve(import.meta.dir, "..", "..");
+export const SSH_HOST = process.env.ARK_SSH_HOST || "ark";
+export const ARK_BIN = process.env.ARK_BIN || "/srv/ark/bin/ark";
+
+/** POSIX single-quote escaping: immune to $, `, ", \, (, ), |, ;, spaces, newlines. */
+export function shQuote(arg: string): string {
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Windows CreateProcess / cmd-safe double-quote escaping. */
+export function winQuote(arg: string): string {
+  return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
+}
+
+/**
+ * Git Bash rewrites an argument that starts with `/` into a Windows path under its own
+ * install ("/srv/ark/x" arrives as "C:/Program Files/Git/srv/ark/x"); strip that prefix.
+ */
+export function stripMsysPrefix(arg: string): string {
+  return arg.replace(/^[A-Za-z]:[\\/]Program Files[\\/]Git(?=[\\/])/, "");
+}
+
+export interface SshResult {
+  status: number | null;
+  stdout: string | Buffer;
+  stderr: string | Buffer;
+}
+
+/** Every remote command finds `cargo`, `rustc` and friends without an `export PATH` of its own. */
+export function withCargoPath(remoteCmd: string): string {
+  return `export PATH="$HOME/.cargo/bin:$PATH"; ${remoteCmd}`;
+}
+
+export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean }): SshResult {
+  const r = spawnSync("ssh", ["-o", "BatchMode=yes", SSH_HOST, withCargoPath(remoteCmd)], {
+    input: opts?.input,
+    encoding: opts?.capture && !opts.binary ? "utf8" : undefined,
+    stdio: opts?.capture ? ["pipe", "pipe", "pipe"] : [opts?.input !== undefined ? "pipe" : "inherit", "inherit", "inherit"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return { status: r.status, stdout: (r.stdout ?? "") as string | Buffer, stderr: (r.stderr ?? "") as string | Buffer };
+}
+
+/**
+ * Packs files relative to `baseDir` into a framed deflate stream:
+ *   4-byte u32 pathLen, path UTF-8, 32-byte sha256, 4-byte u32 dataLen, raw bytes
+ *   terminated by 4-byte 0.
+ * Paired remote Python unpackers compare sha256 against disk and write only changed files,
+ * preserving mtimes so Cargo incremental builds stay hot.
+ */
+export function packDeltaFiles(baseDir: string, relFiles: string[]): { buf: Buffer; rawBytes: number; wireBytes: number } {
+  const chunks: Buffer[] = [];
+  let rawBytes = 0;
+  for (const rel of relFiles) {
+    const data = readFileSync(join(baseDir, rel));
+    const pathBuf = Buffer.from(rel, "utf8");
+    const hash = createHash("sha256").update(data).digest();
+    const hdr = Buffer.alloc(4);
+    hdr.writeUInt32LE(pathBuf.length, 0);
+    const lenBuf = Buffer.alloc(4);
+    lenBuf.writeUInt32LE(data.length, 0);
+    chunks.push(hdr, pathBuf, hash, lenBuf, data);
+    rawBytes += data.length;
+  }
+  chunks.push(Buffer.alloc(4, 0));
+  const raw = Buffer.concat(chunks);
+  const wire = deflateSync(raw, { level: 1 });
+  return { buf: wire, rawBytes, wireBytes: wire.length };
+}
+
+// ---------------------------------------------------------------------------
+// Persistent SSH multiplexer (removes ~2.2-2.6 s cold Windows ssh.exe handshake
+// per command by keeping one authenticated ssh + python3 runner alive locally).
+// Zero ports opened on the VPS; local listener binds 127.0.0.1 with a random
+// 256-bit bearer token and auto-exits after 30 min idle.
+// ---------------------------------------------------------------------------
+
+const MUX_VER = 1;
+const MUX_IDLE_MS = 30 * 60 * 1000;
+const MUX_STATE_PATH = join(tmpdir(), `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`);
+const MUX_LOCK_PATH = join(tmpdir(), `ark-vps-mux-${SSH_HOST.replace(/[^a-zA-Z0-9_-]/g, "_")}.lock`);
+
+// Framed binary protocol over the single persistent SSH stdio pipe:
+//   Header: <req_id:u32><kind:u8><len:u32> (9 bytes, little-endian)
+//   Client -> Remote: kind=1 EXEC (<cmd_len:u32><cmd_utf8><stdin>), kind=9 PING
+//   Remote -> Client: kind=2 STDOUT, kind=3 STDERR, kind=4 EXIT (<code:i32>), kind=9 PONG
+const PY_MUX_SERVER = `
+import os, struct, subprocess, sys, threading
+
+inp = sys.stdin.buffer
+out = sys.stdout.buffer
+wlock = threading.Lock()
+
+def send(rid, kind, data=b""):
+    hdr = struct.pack("<IBI", rid, kind, len(data))
+    with wlock:
+        out.write(hdr)
+        if data:
+            out.write(data)
+        out.flush()
+
+def rx(n):
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = inp.read(n - len(buf))
+        if not chunk:
+            return None
+        buf.extend(chunk)
+    return bytes(buf)
+
+def run_exec(rid, payload):
+    clen = struct.unpack("<I", payload[:4])[0]
+    cmd = payload[4:4 + clen].decode("utf-8", "replace")
+    stdin_data = payload[4 + clen:]
+    try:
+        p = subprocess.Popen(["bash", "-c", cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except Exception as e:
+        send(rid, 3, (str(e) + "\\n").encode("utf-8"))
+        send(rid, 4, struct.pack("<i", 127))
+        return
+    def feed():
+        try:
+            if stdin_data:
+                p.stdin.write(stdin_data)
+            p.stdin.close()
+        except Exception:
+            pass
+    def pump(fd, kind):
+        try:
+            while True:
+                data = os.read(fd, 32768)
+                if not data:
+                    break
+                send(rid, kind, data)
+        except Exception:
+            pass
+    tf = threading.Thread(target=feed, daemon=True)
+    to = threading.Thread(target=pump, args=(p.stdout.fileno(), 2), daemon=True)
+    te = threading.Thread(target=pump, args=(p.stderr.fileno(), 3), daemon=True)
+    tf.start(); to.start(); te.start()
+    to.join(); te.join()
+    rc = p.wait()
+    try:
+        p.stdout.close(); p.stderr.close()
+    except Exception:
+        pass
+    send(rid, 4, struct.pack("<i", rc))
+
+while True:
+    hdr = rx(9)
+    if hdr is None:
+        break
+    rid, kind, length = struct.unpack("<IBI", hdr)
+    payload = rx(length) if length else b""
+    if payload is None:
+        break
+    if kind == 9:
+        send(rid, 9, b"")
+    elif kind == 1:
+        threading.Thread(target=run_exec, args=(rid, payload), daemon=True).start()
+`.trim();
+
+export interface MuxState {
+  ver: number;
+  host: string;
+  pid: number;
+  port: number;
+  token: string;
+}
+
+export function readMuxState(): MuxState | null {
+  if (!existsSync(MUX_STATE_PATH)) return null;
+  try {
+    const s = JSON.parse(readFileSync(MUX_STATE_PATH, "utf8")) as MuxState;
+    if (s.ver === MUX_VER && s.host === SSH_HOST && s.port > 0 && s.token) return s;
+  } catch {}
+  return null;
+}
+
+export async function muxHealthy(st: MuxState): Promise<boolean> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${st.port}/health`, {
+      headers: { Authorization: `Bearer ${st.token}` },
+      signal: AbortSignal.timeout(800),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Starts a background helper process that survives Windows Job Object teardown (T3 Code,
+ * agent shells, CI runners kill ordinary `detached: true` children when the parent turn
+ * ends). On Windows, WMI `Win32_Process.Create` spawns the process under `WmiPrvSE.exe`
+ * with `ShowWindow = 0` (no window, outside the caller's Job Object).
+ */
+export function spawnPersistent(exe: string, args: string[], cwd: string, env?: Record<string, string>) {
+  if (process.platform !== "win32") {
+    const c = spawn(exe, args, { cwd, detached: true, stdio: "ignore", env: { ...process.env, ...env } });
+    c.unref();
+    return;
+  }
+  const cmdLine = [exe, ...args].map(winQuote).join(" ");
+  const psEscape = (s: string) => s.replace(/'/g, "''");
+  const envSet = Object.entries(env ?? {})
+    .map(([k, v]) => `$env:${k}='${psEscape(v)}'; `)
+    .join("");
+  const psScript = `${envSet}$si = ([wmiclass]'Win32_ProcessStartup').CreateInstance(); $si.ShowWindow = 0; $r = ([wmiclass]'Win32_Process').Create('${psEscape(cmdLine)}', '${psEscape(cwd)}', $si); if ($r.ReturnValue -ne 0) { exit $r.ReturnValue }`;
+  const res = spawnSync("powershell", ["-NoProfile", "-Command", psScript], { stdio: "ignore", windowsHide: true });
+  if (res.status !== 0) {
+    const c = spawn(exe, args, { cwd, detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, ...env } });
+    c.unref();
+  }
+}
+
+export async function ensureMux(): Promise<MuxState | null> {
+  const existing = readMuxState();
+  if (existing && (await muxHealthy(existing))) return existing;
+
+  const lockFresh = existsSync(MUX_LOCK_PATH) && Date.now() - statSync(MUX_LOCK_PATH).mtimeMs < 8000;
+  if (!lockFresh) {
+    try {
+      writeFileSync(MUX_LOCK_PATH, String(process.pid));
+    } catch {}
+    spawnPersistent(process.execPath, [join(REPO, "tools", "vps.ts"), "_mux-daemon"], REPO, { ARK_SSH_HOST: SSH_HOST });
+  }
+
+  const targetName = basename(MUX_STATE_PATH);
+  return await new Promise<MuxState | null>((resolveWait) => {
+    let settled = false;
+    let checking = false;
+    let recheck = false;
+    const finish = (st: MuxState | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        watcher.close();
+      } catch {}
+      resolveWait(st);
+    };
+    const probe = async () => {
+      if (settled) return;
+      if (checking) {
+        recheck = true;
+        return;
+      }
+      checking = true;
+      try {
+        const st = readMuxState();
+        if (st && (await muxHealthy(st))) {
+          finish(st);
+          return;
+        }
+      } finally {
+        checking = false;
+        if (recheck && !settled) {
+          recheck = false;
+          void probe();
+        }
+      }
+    };
+    const watcher = watch(tmpdir(), (_, filename) => {
+      if (!filename || filename === targetName) void probe();
+    });
+    const timer = setTimeout(() => finish(null), 10_000);
+    void probe();
+  });
+}
+
+export async function runMuxDaemon(): Promise<never> {
+  const token = randomBytes(32).toString("hex");
+  const ssh = spawn(
+    "ssh",
+    [
+      "-o", "BatchMode=yes",
+      "-o", "ServerAliveInterval=15",
+      "-o", "ServerAliveCountMax=3",
+      SSH_HOST,
+      `python3 -u -c ${shQuote(PY_MUX_SERVER)}`,
+    ],
+    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
+  );
+
+  const pending = new Map<
+    number,
+    {
+      onChunk: (kind: number, data: Uint8Array) => void;
+      onDone: (code: number) => void;
+    }
+  >();
+  let nextRid = 1;
+  let lastActivity = Date.now();
+  let pongResolve: (() => void) | null = null;
+
+  const sendFrame = (rid: number, kind: number, payload?: Uint8Array) => {
+    const len = payload ? payload.byteLength : 0;
+    const hdr = Buffer.alloc(9);
+    hdr.writeUInt32LE(rid, 0);
+    hdr.writeUInt8(kind, 4);
+    hdr.writeUInt32LE(len, 5);
+    ssh.stdin!.write(hdr);
+    if (payload && len > 0) ssh.stdin!.write(payload);
+  };
+
+  let rxBuf = Buffer.alloc(0);
+  ssh.stdout!.on("data", (chunk: Buffer) => {
+    rxBuf = rxBuf.length ? Buffer.concat([rxBuf, chunk]) : chunk;
+    while (rxBuf.length >= 9) {
+      const rid = rxBuf.readUInt32LE(0);
+      const kind = rxBuf.readUInt8(4);
+      const len = rxBuf.readUInt32LE(5);
+      if (rxBuf.length < 9 + len) break;
+      const payload = rxBuf.subarray(9, 9 + len);
+      rxBuf = rxBuf.subarray(9 + len);
+      lastActivity = Date.now();
+      if (kind === 9 && pongResolve) {
+        const fn = pongResolve;
+        pongResolve = null;
+        fn();
+        continue;
+      }
+      const entry = pending.get(rid);
+      if (!entry) continue;
+      if (kind === 2 || kind === 3) {
+        entry.onChunk(kind, new Uint8Array(payload));
+      } else if (kind === 4) {
+        const code = payload.length >= 4 ? payload.readInt32LE(0) : 1;
+        pending.delete(rid);
+        entry.onDone(code);
+      }
+    }
+  });
+
+  const cleanupAndExit = (code: number) => {
+    try {
+      const cur = readMuxState();
+      if (cur && cur.pid === process.pid) rmSync(MUX_STATE_PATH, { force: true });
+    } catch {}
+    try {
+      rmSync(MUX_LOCK_PATH, { force: true });
+    } catch {}
+    for (const [, entry] of pending) entry.onDone(255);
+    pending.clear();
+    try {
+      ssh.kill();
+    } catch {}
+    process.exit(code);
+  };
+
+  ssh.on("exit", () => cleanupAndExit(0));
+  ssh.on("error", () => cleanupAndExit(1));
+
+  const pongOk = await new Promise<boolean>((resolvePong) => {
+    const t = setTimeout(() => resolvePong(false), 9000);
+    pongResolve = () => {
+      clearTimeout(t);
+      resolvePong(true);
+    };
+    sendFrame(0, 9);
+  });
+  if (!pongOk) cleanupAndExit(1);
+
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 255,
+    async fetch(req) {
+      if (req.headers.get("authorization") !== `Bearer ${token}`) {
+        return new Response("unauthorized", { status: 401 });
+      }
+      lastActivity = Date.now();
+      const url = new URL(req.url);
+      if (url.pathname === "/health") {
+        return ssh.exitCode === null ? new Response("ok") : new Response("dead", { status: 503 });
+      }
+      if (url.pathname === "/stop" && req.method === "POST") {
+        setTimeout(() => cleanupAndExit(0), 20);
+        return new Response("stopping");
+      }
+      if (url.pathname === "/exec" && req.method === "POST") {
+        const cmdB64 = req.headers.get("x-cmd") || "";
+        const cmdBytes = Buffer.from(cmdB64, "base64");
+        const stdinBytes = new Uint8Array(await req.arrayBuffer());
+        const payload = Buffer.alloc(4 + cmdBytes.length + stdinBytes.byteLength);
+        payload.writeUInt32LE(cmdBytes.length, 0);
+        cmdBytes.copy(payload, 4);
+        if (stdinBytes.byteLength > 0) payload.set(stdinBytes, 4 + cmdBytes.length);
+        const rid = nextRid++;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const pushFrame = (kind: number, data: Uint8Array) => {
+              const frame = new Uint8Array(5 + data.byteLength);
+              frame[0] = kind;
+              new DataView(frame.buffer).setUint32(1, data.byteLength, true);
+              frame.set(data, 5);
+              try {
+                controller.enqueue(frame);
+              } catch {}
+            };
+            pending.set(rid, {
+              onChunk: (kind, data) => pushFrame(kind, data),
+              onDone: (code) => {
+                const rc = new Uint8Array(4);
+                new DataView(rc.buffer).setInt32(0, code, true);
+                pushFrame(4, rc);
+                try {
+                  controller.close();
+                } catch {}
+              },
+            });
+            sendFrame(rid, 1, payload);
+          },
+        });
+        return new Response(stream, { headers: { "content-type": "application/octet-stream" } });
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const state: MuxState = { ver: MUX_VER, host: SSH_HOST, pid: process.pid, port: server.port!, token };
+  const tmp = `${MUX_STATE_PATH}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(state));
+  renameSync(tmp, MUX_STATE_PATH);
+  try {
+    rmSync(MUX_LOCK_PATH, { force: true });
+  } catch {}
+
+  setInterval(() => {
+    if (pending.size === 0 && Date.now() - lastActivity > MUX_IDLE_MS) {
+      cleanupAndExit(0);
+    }
+  }, 30_000);
+
+  await new Promise(() => {});
+  process.exit(0);
+}
+
+/**
+ * Runs a command on the VPS over the persistent local SSH mux (~110 ms RTT instead of
+ * ~2.5 s cold Windows ssh.exe handshake). Falls back to plain `sshExec` if disabled or
+ * unavailable.
+ */
+export async function sshRun(
+  remoteCmd: string,
+  opts?: { input?: string | Buffer; capture?: boolean; binary?: boolean; onOutput?: (chunk: Buffer) => void },
+): Promise<SshResult> {
+  if (process.env.VPS_NO_MUX === "1") return sshExec(remoteCmd, opts);
+  const st = await ensureMux();
+  if (!st) return sshExec(remoteCmd, opts);
+
+  try {
+    const body = opts?.input !== undefined ? (typeof opts.input === "string" ? Buffer.from(opts.input, "utf8") : opts.input) : undefined;
+    const res = await fetch(`http://127.0.0.1:${st.port}/exec`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${st.token}`,
+        "X-Cmd": Buffer.from(withCargoPath(remoteCmd), "utf8").toString("base64"),
+      },
+      body,
+    });
+    if (!res.ok || !res.body) return sshExec(remoteCmd, opts);
+
+    const reader = res.body.getReader();
+    let buf = Buffer.alloc(0);
+    const outChunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
+    let exitCode: number | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value && value.byteLength > 0) {
+        const b = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+        buf = buf.length ? Buffer.concat([buf, b]) : b;
+        while (buf.length >= 5) {
+          const kind = buf.readUInt8(0);
+          const len = buf.readUInt32LE(1);
+          if (buf.length < 5 + len) break;
+          const data = buf.subarray(5, 5 + len);
+          buf = buf.subarray(5 + len);
+          if (kind === 2) {
+            opts?.onOutput?.(Buffer.from(data));
+            if (opts?.capture) outChunks.push(Buffer.from(data));
+            else process.stdout.write(data);
+          } else if (kind === 3) {
+            if (opts?.capture) errChunks.push(Buffer.from(data));
+            else process.stderr.write(data);
+          } else if (kind === 4 && data.length >= 4) {
+            exitCode = data.readInt32LE(0);
+          }
+        }
+      }
+      if (done) break;
+    }
+    const outBuf = Buffer.concat(outChunks);
+    const errBuf = Buffer.concat(errChunks);
+    return {
+      status: exitCode ?? 1,
+      stdout: opts?.binary ? outBuf : outBuf.toString("utf8"),
+      stderr: opts?.binary ? errBuf : errBuf.toString("utf8"),
+    };
+  } catch {
+    return sshExec(remoteCmd, opts);
+  }
+}
+
+export async function cmdMux(args: string[]) {
+  const sub = args[0] || "status";
+  if (sub === "start") {
+    const t0 = performance.now();
+    const st = await ensureMux();
+    if (!st) {
+      console.error("[mux] failed to start persistent SSH mux");
+      process.exit(1);
+    }
+    console.log(`[mux] ready (host=${st.host}, pid=${st.pid}, port=${st.port}) in ${Math.round(performance.now() - t0)} ms`);
+    process.exit(0);
+  }
+  if (sub === "stop") {
+    const st = readMuxState();
+    if (!st) {
+      console.log("[mux] not running");
+      process.exit(0);
+    }
+    try {
+      await fetch(`http://127.0.0.1:${st.port}/stop`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${st.token}` },
+        signal: AbortSignal.timeout(1000),
+      });
+    } catch {}
+    try {
+      rmSync(MUX_STATE_PATH, { force: true });
+    } catch {}
+    console.log(`[mux] stopped (pid=${st.pid})`);
+    process.exit(0);
+  }
+  const st = readMuxState();
+  const ok = st ? await muxHealthy(st) : false;
+  console.log(JSON.stringify({ running: ok, ...(st ?? { host: SSH_HOST }) }));
+  process.exit(0);
+}
+
+/**
+ * Keeps testmap `name` up for as long as this process runs (`ark testmap hold`): it stops
+ * when release() is called or this process ends any other way, because the ssh input
+ * closes. Resolves once the testmap is up.
+ */
+export function holdTestmap(name: string, upArgs: string[]): Promise<{ release: () => Promise<void> }> {
+  const p = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, [ARK_BIN, "testmap", "hold", name, ...upArgs].map(shQuote).join(" ")], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const exited = new Promise<void>((done) => p.on("exit", () => done()));
+  return new Promise((ok, fail) => {
+    let out = "";
+    p.stdout!.on("data", (d) => {
+      process.stdout.write(d);
+      out += d;
+      if (out.includes("holding testmap")) ok({ release: () => (p.stdin!.end(), exited) });
+    });
+    exited.then(() => fail(new Error(`ark testmap hold ${name} ended before the testmap was up`)));
+  });
+}

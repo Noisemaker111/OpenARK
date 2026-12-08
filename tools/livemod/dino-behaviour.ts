@@ -14,7 +14,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { shQuote, sshExec } from "../vps.ts";
+import { shQuote, sshExec } from "../lib/ssh.ts";
 
 const REPO = resolve(import.meta.dir, "../..");
 const args = process.argv.slice(2);

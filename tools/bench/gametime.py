@@ -9,7 +9,11 @@ import struct, subprocess, sys
 m = sys.argv[1]
 # A testmap's bench name is test-<name> (lib.sh's map_pid finds it the same way).
 if m.startswith("test-"):
-    pid = int(subprocess.check_output(["pgrep", "-f", f"^./ShooterGameServer .*-log=TestMap_{m[5:]}\\.log"]).split()[0])
+    tm = m[5:]
+    try:
+        pid = int(open(f"/srv/ark/testmaps/{tm}/child.pid").read().strip())
+    except OSError:
+        pid = int(subprocess.check_output(["systemctl", "--user", "show", "-p", "MainPID", "--value", f"ark-test-{tm}"]).strip())
 else:
     pid = int(subprocess.check_output(["systemctl", "show", "-p", "MainPID", "--value", f"ark-map@{m}"]).strip())
 world = int(open(f"/srv/ark/bench/{m}.world").read().strip(), 16)

@@ -1,10 +1,6 @@
 #!/usr/bin/env bun
 // FIFO-queued runner for sending bench scripts to one shared PC warm client (`Step::Serve`) without cold-booting ARK.
 /**
- * Send any bench script (fight.txt, crossbow-reload.txt, ad-hoc checks) to the active PC
- * warm client (`Step::Serve`), queueing in FIFO arrival order so multiple threads share one
- * live ARK process with zero cold-boot overhead.
- *
  *   bun tools/bench/warm-exec.ts <script-file|-> [options]
  *     --admin-password <pw>       substitute `{admin-password}` in the script (like run.ts)
  *     --connect <host:port?Pwd>   only prepend `join <url>` if warm client isn't already on that host:port
@@ -15,9 +11,18 @@
  *     --cancel                    signal the active warm-client script to abort immediately (`ark-bench-cancel`)
  *     --out <dir>                 save events.jsonl / results here (default target/bench/<stamp>-<name>/warm)
  */
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import {
+  acquireFifoLock,
+  BENCH_FILES,
+  readPcWarmReady,
+  waitBenchResponse,
+  waitPcWarmReady,
+  writeBenchRequest,
+} from "../lib/bench-ipc.ts";
+import { arkWin64Dir } from "../lib/env.ts";
+import { REPO } from "../lib/ssh.ts";
 
 export function hostPortOf(connect: string): string {
   return connect.trim().split("?")[0].toLowerCase();
@@ -35,21 +40,12 @@ export interface PrepOptions {
   allowQuit?: boolean;
 }
 
-/**
- * Prepares a bench script for warm execution:
- * - substitutes `{admin-password}` (throwing if needed and missing)
- * - strips standalone `quit` lines unless `allowQuit` (so shared warm client stays alive)
- * - prepends `join <connect>` only when switching to a different server than `currentTarget`
- */
 export interface ScriptEstimate {
   totalSecs: number;
   breakdown: Array<{ line: string; secs: number }>;
 }
 
-/**
- * Estimates scripted runtime in seconds BEFORE sending a script to the warm client, so
- * accidental multi-minute loops are caught in 0 ms instead of burning minutes in-game.
- */
+/** Estimates scripted runtime in seconds before sending to the warm client, catching accidental multi-minute runs upfront. */
 export function estimateScriptSeconds(body: string): ScriptEstimate {
   let totalSecs = 0;
   const breakdown: Array<{ line: string; secs: number }> = [];
@@ -105,81 +101,13 @@ export function prepareWarmScript(raw: string, opts: PrepOptions = {}): { body: 
   return { body: lines.join("\n").trimEnd() + "\n", switchedTarget, strippedQuit };
 }
 
-function isPidAlive(pid: number): boolean {
-  if (!pid || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Acquires a FIFO lock (`<dir>/ark-bench-exec.lock` + `.queue`) so concurrent warm-exec calls serialize cleanly. */
-function acquireExecLock(binDir: string): () => void {
-  const lockPath = join(binDir, "ark-bench-exec.lock");
-  const queueDir = join(binDir, "ark-bench-exec.queue");
-  mkdirSync(queueDir, { recursive: true });
-  const ticket = `${String(Date.now()).padStart(15, "0")}-${process.pid}`;
-  writeFileSync(join(queueDir, ticket), "");
-  const dropTicket = () => rmSync(join(queueDir, ticket), { force: true });
-  process.on("exit", dropTicket);
-
-  const firstAhead = () =>
-    readdirSync(queueDir)
-      .sort()
-      .find((n) => {
-        if (n >= ticket) return false;
-        const p = Number(n.split("-")[1]);
-        if (isPidAlive(p)) return true;
-        rmSync(join(queueDir, n), { force: true });
-        return false;
-      });
-
-  for (;;) {
-    const ahead = firstAhead();
-    let holder = ahead ? Number(ahead.split("-")[1]) : 0;
-    if (!ahead) {
-      try {
-        writeFileSync(lockPath, String(process.pid), { flag: "wx" });
-        break;
-      } catch {
-        try {
-          holder = Number(readFileSync(lockPath, "utf8").trim()) || 0;
-        } catch {
-          Bun.sleepSync(50);
-          continue;
-        }
-        if (!holder || !isPidAlive(holder)) {
-          rmSync(lockPath, { force: true });
-          continue;
-        }
-      }
-    }
-    console.log(`[warm-exec] queued behind warm-exec pid ${holder} (zero cold boot)...`);
-    spawnSync("watch-run", ["wait", "--pid", String(holder), "--stall", "0", "--no-crash-check", "--quiet"], { stdio: "ignore", shell: true });
-  }
-  dropTicket();
-  const unlock = () => {
-    try {
-      if (readFileSync(lockPath, "utf8").trim() === String(process.pid)) unlinkSync(lockPath);
-    } catch {}
-  };
-  process.on("exit", unlock);
-  return unlock;
-}
-
 if (import.meta.main) {
-  const ARK_DIR = process.env.ARK_DIR || "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK";
-  const PC_BIN = join(ARK_DIR, "ShooterGame", "Binaries", "Win64");
-  const REPO = resolve(import.meta.dir, "..", "..");
-  const STATUS_PATH = join(PC_BIN, "ark-bench-status.json");
-  const TARGET_PATH = join(PC_BIN, "ark-bench-target.json");
-  const REQ_PATH = join(PC_BIN, "ark-bench-req.txt");
-  const RES_PATH = join(PC_BIN, "ark-bench-res.json");
-  const CANCEL_PATH = join(PC_BIN, "ark-bench-cancel");
-  const DIAG_PATH = join(PC_BIN, "ark-render-diag.jsonl");
-  const RESULTS_TXT = join(PC_BIN, "ark-bench-results.txt");
+  const pcBin = arkWin64Dir();
+  const statusPath = join(pcBin, BENCH_FILES.status);
+  const targetPath = join(pcBin, BENCH_FILES.target);
+  const cancelPath = join(pcBin, BENCH_FILES.cancel);
+  const diagPath = join(pcBin, BENCH_FILES.diag);
+  const resultsTxt = join(pcBin, BENCH_FILES.resultsTxt);
 
   const args = process.argv.slice(2);
   if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
@@ -195,8 +123,8 @@ if (import.meta.main) {
   };
   const flag = (n: string) => args.includes(n);
   if (flag("--cancel")) {
-    writeFileSync(CANCEL_PATH, `${Date.now()}\n`);
-    console.log(`[warm-exec] wrote cancel signal (${CANCEL_PATH})`);
+    writeFileSync(cancelPath, `${Date.now()}\n`);
+    console.log(`[warm-exec] wrote cancel signal (${cancelPath})`);
     process.exit(0);
   }
   const positional = args.filter((a, i) => !a.startsWith("--") && !VALUED.includes(args[i - 1]));
@@ -231,11 +159,11 @@ if (import.meta.main) {
   }
 
   const startedAt = Date.now();
-  const unlock = acquireExecLock(PC_BIN);
+  const unlock = acquireFifoLock(pcBin, "ark-bench-exec", { wait: true, label: "warm-exec" });
   const queueMs = Date.now() - startedAt;
   const onSigInt = () => {
     try {
-      writeFileSync(CANCEL_PATH, `${Date.now()}\n`);
+      writeFileSync(cancelPath, `${Date.now()}\n`);
     } catch {}
     unlock();
     process.exit(130);
@@ -243,35 +171,21 @@ if (import.meta.main) {
   process.on("SIGINT", onSigInt);
   try {
     const readyT0 = Date.now();
-    const readReadyStatus = () => {
-      if (!existsSync(STATUS_PATH)) return null;
-      try {
-        const st = JSON.parse(readFileSync(STATUS_PATH, "utf8"));
-        const age = Math.floor(Date.now() / 1000) - (st.unix_s || 0);
-        if (st.serving && st.connected && st.in_body && age <= 20) return st;
-      } catch {}
-      return null;
-    };
-
-    let st0 = readReadyStatus();
+    let st0 = readPcWarmReady(pcBin);
     if (!st0 && waitReady) {
       console.log("[warm-exec] waiting for warm PC client to reach serving + in_body...");
-      const waitDeadline = Date.now() + 300_000;
-      while (!st0 && Date.now() < waitDeadline) {
-        Bun.sleepSync(250);
-        st0 = readReadyStatus();
-      }
+      st0 = await waitPcWarmReady(pcBin, { timeoutMs: 300_000 });
     }
     if (!st0) {
-      const detail = existsSync(STATUS_PATH) ? readFileSync(STATUS_PATH, "utf8").trim() : "missing ark-bench-status.json";
+      const detail = existsSync(statusPath) ? readFileSync(statusPath, "utf8").trim() : "missing ark-bench-status.json";
       console.error(`[warm-exec] warm client not ready (${detail}). Start one once with: bun tools/vps.ts warm up --pc --testmap <name>`);
       process.exit(1);
     }
 
     let currentTarget: string | undefined;
-    if (existsSync(TARGET_PATH)) {
+    if (existsSync(targetPath)) {
       try {
-        const t = JSON.parse(readFileSync(TARGET_PATH, "utf8"));
+        const t = JSON.parse(readFileSync(targetPath, "utf8"));
         currentTarget = t.host_port || t.connect;
       } catch {}
     }
@@ -287,19 +201,15 @@ if (import.meta.main) {
 
     const readyMs = Date.now() - readyT0;
     const execT0 = Date.now();
-    rmSync(CANCEL_PATH, { force: true });
-    let diagOffset = existsSync(DIAG_PATH) ? statSync(DIAG_PATH).size : 0;
-    const resTxtOffset = existsSync(RESULTS_TXT) ? statSync(RESULTS_TXT).size : 0;
+    const diagOffset = existsSync(diagPath) ? statSync(diagPath).size : 0;
+    const resTxtOffset = existsSync(resultsTxt) ? statSync(resultsTxt).size : 0;
     const id = `exec-${process.pid}-${Date.now()}`;
-    const tmp = `${REQ_PATH}.tmp`;
-    writeFileSync(tmp, `#id=${id}\n${prep.body}`);
-    renameSync(tmp, REQ_PATH);
+    writeBenchRequest(pcBin, id, prep.body, { clearCancel: true, clearRes: true });
     console.log(
       `[warm-exec] sent ${id} (${prep.body.trim().split("\n").length} lines, est=${est.totalSecs.toFixed(1)}s, queue=${(queueMs / 1000).toFixed(2)}s)`,
     );
 
     const capturedEvents: string[] = [];
-    let lastEventAt = Date.now();
     const interesting = new Set([
       "bench",
       "weapon_state",
@@ -315,88 +225,61 @@ if (import.meta.main) {
       "travel_failure",
     ]);
 
-    function drainDiag() {
-      if (!existsSync(DIAG_PATH)) return;
-      const size = statSync(DIAG_PATH).size;
-      if (size <= diagOffset) return;
-      const buf = readFileSync(DIAG_PATH);
-      const chunk = buf.subarray(diagOffset, size).toString("utf8");
-      diagOffset = size;
-      for (const line of chunk.split("\n")) {
-        const t = line.trim();
-        if (!t) continue;
-        capturedEvents.push(t);
-        lastEventAt = Date.now();
-        try {
-          const ev = JSON.parse(t);
-          if (interesting.has(ev.kind)) {
-            console.log(`[${ev.kind}] ${ev.msg ?? ""}`);
-          }
-        } catch {}
-      }
-    }
-
     let lastProgressAt = 0;
     let lastProgressKey = "";
-    while (true) {
-      drainDiag();
-      if (existsSync(RES_PATH)) {
+    const outcome = await waitBenchResponse(pcBin, id, {
+      quietAfterS: quietAfter,
+      initialDiagOffset: diagOffset,
+      onDiagLine: (line) => {
+        capturedEvents.push(line);
         try {
-          const res = JSON.parse(readFileSync(RES_PATH, "utf8"));
-          if (res.id === id) {
-            drainDiag();
-            if (prep.switchedTarget && res.ok) {
-              writeFileSync(
-                TARGET_PATH,
-                JSON.stringify({ connect, host_port: hostPortOf(connect), updated_unix: Math.floor(Date.now() / 1000) }),
-              );
-            }
-            writeFileSync(join(outDir, "events.jsonl"), capturedEvents.join("\n") + (capturedEvents.length ? "\n" : ""));
-            if (existsSync(RESULTS_TXT)) {
-              const newBytes = readFileSync(RESULTS_TXT).subarray(resTxtOffset).toString("utf8").trim();
-              if (newBytes) {
-                writeFileSync(join(outDir, "ark-bench-results.txt"), newBytes + "\n");
-                for (const l of newBytes.split("\n")) if (l.startsWith("result ")) console.log(l);
-              }
-            }
-            const execMs = Date.now() - execT0;
-            const totalMs = Date.now() - startedAt;
-            const timing = { est_secs: Number(est.totalSecs.toFixed(1)), queue_ms: queueMs, ready_ms: readyMs, exec_ms: execMs, total_ms: totalMs };
-            writeFileSync(join(outDir, "summary.json"), JSON.stringify({ renderer: "warm", id, timing, ...res }, null, 2));
-            console.log(
-              `[warm-exec] done ok=${res.ok} exec=${(execMs / 1000).toFixed(2)}s est=${est.totalSecs.toFixed(1)}s queue=${(queueMs / 1000).toFixed(2)}s total=${(totalMs / 1000).toFixed(2)}s ticks=${res.ticks}${res.error ? ` error=${res.error}` : ""}`,
+          const ev = JSON.parse(line);
+          if (interesting.has(ev.kind)) console.log(`[${ev.kind}] ${ev.msg ?? ""}`);
+        } catch {}
+      },
+      onStatus: (st) => {
+        if (st.busy && st.req_id === id && typeof st.est_remaining_s === "number") {
+          const key = `${st.step_label}:${st.steps_left}`;
+          if (key !== lastProgressKey || Date.now() - lastProgressAt >= 5000) {
+            lastProgressKey = key;
+            lastProgressAt = Date.now();
+            process.stdout.write(
+              `[warm-exec] step=${st.step_label} left=${st.steps_left} elapsed=${st.elapsed_s}s eta=${st.est_remaining_s}s\n`,
             );
-            console.log(`results: ${outRoot}`);
-            process.exit(res.ok ? 0 : 1);
           }
-        } catch {}
-      }
-      if (existsSync(STATUS_PATH)) {
-        try {
-          const st = JSON.parse(readFileSync(STATUS_PATH, "utf8"));
-          const age = Math.floor(Date.now() / 1000) - (st.unix_s || 0);
-          if (st.busy && st.req_id === id && typeof st.est_remaining_s === "number") {
-            const key = `${st.step_label}:${st.steps_left}`;
-            if (key !== lastProgressKey || Date.now() - lastProgressAt >= 5000) {
-              lastProgressKey = key;
-              lastProgressAt = Date.now();
-              process.stdout.write(
-                `[warm-exec] step=${st.step_label} left=${st.steps_left} elapsed=${st.elapsed_s}s eta=${st.est_remaining_s}s\n`,
-              );
-            }
-          }
-          if (age > 25 && Date.now() - lastEventAt > 25_000) {
-            console.error(`[warm-exec] warm client stopped updating status (age ${age}s)`);
-            process.exit(1);
-          }
-        } catch {}
-      }
-      if (Date.now() - lastEventAt > quietAfter * 1000) {
-        console.error(`[warm-exec] no diag events for ${quietAfter}s`);
-        process.exit(1);
-      }
-      Bun.sleepSync(50);
+        }
+      },
+    });
+
+    if (!outcome.ok) {
+      console.error(`[warm-exec] ${outcome.error}`);
+      process.exit(1);
     }
+
+    const res = outcome.res;
+    if (prep.switchedTarget && res.ok) {
+      writeFileSync(
+        targetPath,
+        JSON.stringify({ connect, host_port: hostPortOf(connect), updated_unix: Math.floor(Date.now() / 1000) }),
+      );
+    }
+    writeFileSync(join(outDir, "events.jsonl"), capturedEvents.join("\n") + (capturedEvents.length ? "\n" : ""));
+    if (existsSync(resultsTxt)) {
+      const newBytes = readFileSync(resultsTxt).subarray(resTxtOffset).toString("utf8").trim();
+      if (newBytes) {
+        writeFileSync(join(outDir, BENCH_FILES.resultsTxt), newBytes + "\n");
+        for (const l of newBytes.split("\n")) if (l.startsWith("result ")) console.log(l);
+      }
+    }
+    const execMs = Date.now() - execT0;
+    const totalMs = Date.now() - startedAt;
+    const timing = { est_secs: Number(est.totalSecs.toFixed(1)), queue_ms: queueMs, ready_ms: readyMs, exec_ms: execMs, total_ms: totalMs };
+    writeFileSync(join(outDir, "summary.json"), JSON.stringify({ renderer: "warm", id, timing, ...res }, null, 2));
+    console.log(
+      `[warm-exec] done ok=${res.ok} exec=${(execMs / 1000).toFixed(2)}s est=${est.totalSecs.toFixed(1)}s queue=${(queueMs / 1000).toFixed(2)}s total=${(totalMs / 1000).toFixed(2)}s ticks=${res.ticks}${res.error ? ` error=${res.error}` : ""}`,
+    );
+    console.log(`results: ${outRoot}`);
+    process.exit(res.ok ? 0 : 1);
   } finally {
     process.off("SIGINT", onSigInt);
     unlock();

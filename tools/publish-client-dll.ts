@@ -1,32 +1,23 @@
 #!/usr/bin/env bun
+// Builds on the VPS (`vps.ts build dll`), Ed25519-signs with Jon's PC-only key, and publishes client loader/payload DLLs over the shared SSH mux.
 /**
- * Builds, Ed25519-signs (using Jon's PC-only private key at ~/.ark-render/signing-key.pem),
- * and publishes client loader / payload binaries to gameservers.noisemakerjon.com (/srv/ark/client).
- *
  *   bun tools/publish-client-dll.ts --init-key                       generate PC-only Ed25519 keypair + update signing-pubkey.txt
- *   bun tools/publish-client-dll.ts --loader [--no-build]            build + upload one-time d3d11.dll loader
+ *   bun tools/publish-client-dll.ts --loader [--no-build]            build on VPS + upload one-time d3d11.dll loader
  *   bun tools/publish-client-dll.ts [--note "..."] [--version N] [--tag "..."] [--no-build] [--dll <path>]
- *                                                                    build + sign + upload ark_payload.dll
+ *                                                                    build on VPS + sign + upload ark_payload.dll
  *   bun tools/publish-client-dll.ts --sign-local <dir> [--version N] [--note "..."] [--dll <path>]
  *                                                                    sign local ark_payload.dll into <dir> (e.g. Win64/ark-payload)
  */
-import { spawnSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { REPO, shQuote, sshRun } from "./lib/ssh.ts";
+import { runBuild } from "./vps/build.ts";
 
-const repo = resolve(import.meta.dir, "..");
 const keyDir = join(homedir(), ".ark-render");
 const keyPath = join(keyDir, "signing-key.pem");
-const pubKeyFile = join(repo, "crates", "ark-loader", "signing-pubkey.txt");
-
-const args = process.argv.slice(2);
-const flag = (name: string) => args.includes(`--${name}`);
-const opt = (name: string, def = "") => {
-  const i = args.indexOf(`--${name}`);
-  return i >= 0 && i + 1 < args.length ? args[i + 1] : def;
-};
+const pubKeyFile = join(REPO, "crates", "ark-loader", "signing-pubkey.txt");
 
 const LOADER_VERSION = 1;
 const LOADER_ABI = 1;
@@ -34,15 +25,6 @@ const LOADER_ABI = 1;
 function die(msg: string): never {
   console.error(`ERROR: ${msg}`);
   process.exit(1);
-}
-
-function run(cmd: string, cmdArgs: string[], envExtra?: Record<string, string>) {
-  const r = spawnSync(cmd, cmdArgs, {
-    cwd: repo,
-    stdio: "inherit",
-    env: envExtra ? { ...process.env, ...envExtra } : process.env,
-  });
-  if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
 function rawPubHex(pubKey: ReturnType<typeof createPublicKey>): string {
@@ -103,121 +85,158 @@ export function buildSignedManifest(
   };
 }
 
-if (flag("init-key")) {
-  mkdirSync(keyDir, { recursive: true });
-  if (existsSync(keyPath) && !flag("force")) {
-    const { pubHex } = loadSigningKey();
+/** Resolves the client DLL path: explicit `--dll`, else VPS cross-build output `target/vps/<name>`. */
+function resolveDllPath(explicit: string, fileName: string, noBuild: boolean): string {
+  if (explicit) return resolve(explicit);
+  const vpsOut = join(REPO, "target", "vps", fileName);
+  if (!noBuild || existsSync(vpsOut)) return vpsOut;
+  const legacyRelease = join(REPO, "target", "release", fileName);
+  return existsSync(legacyRelease) ? legacyRelease : vpsOut;
+}
+
+async function uploadAtomic(remotePath: string, data: Buffer | string) {
+  const tmp = `${remotePath}.new`;
+  const r = await sshRun(`mkdir -p $(dirname ${shQuote(remotePath)}) && cat > ${shQuote(tmp)}`, { input: data });
+  if (r.status !== 0) die(`failed to upload ${remotePath} (exit ${r.status})`);
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const flag = (name: string) => args.includes(`--${name}`);
+  const opt = (name: string, def = "") => {
+    const i = args.indexOf(`--${name}`);
+    return i >= 0 && i + 1 < args.length ? args[i + 1] : def;
+  };
+
+  if (flag("init-key")) {
+    mkdirSync(keyDir, { recursive: true });
+    if (existsSync(keyPath) && !flag("force")) {
+      const { pubHex } = loadSigningKey();
+      writeFileSync(pubKeyFile, `${pubHex}\n`);
+      console.log(`existing key kept at ${keyPath}`);
+      console.log(`public key: ${pubHex} (baked in crates/ark-loader/signing-pubkey.txt)`);
+      process.exit(0);
+    }
+    const kp = generateKeyPairSync("ed25519");
+    const pem = kp.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    writeFileSync(keyPath, pem, { mode: 0o600 });
+    const pubHex = rawPubHex(kp.publicKey);
     writeFileSync(pubKeyFile, `${pubHex}\n`);
-    console.log(`existing key kept at ${keyPath}`);
-    console.log(`public key: ${pubHex} (baked in crates/ark-loader/signing-pubkey.txt)`);
+    console.log(`generated new Ed25519 signing key at ${keyPath} (PC-only, never commit or upload)`);
+    console.log(`baked public key ${pubHex} into crates/ark-loader/signing-pubkey.txt`);
     process.exit(0);
   }
-  const kp = generateKeyPairSync("ed25519");
-  const pem = kp.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  writeFileSync(keyPath, pem, { mode: 0o600 });
-  const pubHex = rawPubHex(kp.publicKey);
-  writeFileSync(pubKeyFile, `${pubHex}\n`);
-  console.log(`generated new Ed25519 signing key at ${keyPath} (PC-only, never commit or upload)`);
-  console.log(`baked public key ${pubHex} into crates/ark-loader/signing-pubkey.txt`);
-  process.exit(0);
-}
 
-if (flag("loader")) {
-  const dll = opt("dll") ? resolve(opt("dll")) : join(repo, "target", "release", "d3d11.dll");
-  if (!flag("no-build")) {
-    run("cargo", ["build", "--release", "-p", "ark-loader"]);
-  }
-  if (!existsSync(dll)) die(`no loader DLL at ${dll}`);
-  const bytes = readFileSync(dll);
-  if (bytes.length > 1_500_000) {
-    die(`${dll} is ${(bytes.length / 1024).toFixed(0)} KB — expected the tiny ark-loader d3d11.dll, not a monolithic build`);
-  }
-  const sha = createHash("sha256").update(bytes).digest("hex");
-  const pubHex = existsSync(pubKeyFile) ? readFileSync(pubKeyFile, "utf8").trim() : "";
-  const meta = JSON.stringify(
-    { version: LOADER_VERSION, abi: LOADER_ABI, sha256: sha, pubkey: pubHex, built_at: Math.floor(Date.now() / 1000) },
-    null,
-    2,
-  );
-  const tmpMeta = join(tmpdir(), `ark-loader-meta-${process.pid}.json`);
-  writeFileSync(tmpMeta, `${meta}\n`);
-  run("ssh", ["ark", "mkdir -p /srv/ark/client/payloads"]);
-  run("scp", ["-q", dll, "ark:/srv/ark/client/d3d11.dll.new"]);
-  run("scp", ["-q", tmpMeta, "ark:/srv/ark/client/loader.json.new"]);
-  run("ssh", [
-    "ark",
-    "mv -f /srv/ark/client/d3d11.dll.new /srv/ark/client/d3d11.dll && mv -f /srv/ark/client/loader.json.new /srv/ark/client/loader.json && sha256sum /srv/ark/client/d3d11.dll | cut -c1-16",
-  ]);
-  console.log(`published one-time loader d3d11.dll v${LOADER_VERSION} (${(bytes.length / 1024).toFixed(0)} KB, sha256 ${sha.slice(0, 16)})`);
-  process.exit(0);
-}
+  const noBuild = flag("no-build");
 
-const signLocalDir = opt("sign-local");
-if (signLocalDir) {
-  const dll = opt("dll") ? resolve(opt("dll")) : join(repo, "target", "release", "ark_payload.dll");
+  if (flag("loader")) {
+    const dll = resolveDllPath(opt("dll"), "d3d11.dll", noBuild);
+    if (!noBuild) {
+      const code = await runBuild(["dll"]);
+      if (code !== 0) process.exit(code);
+    }
+    if (!existsSync(dll)) die(`no loader DLL at ${dll}`);
+    const bytes = readFileSync(dll);
+    if (bytes.length > 1_500_000) {
+      die(`${dll} is ${(bytes.length / 1024).toFixed(0)} KB — expected the tiny ark-loader d3d11.dll, not a monolithic build`);
+    }
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    const pubHex = existsSync(pubKeyFile) ? readFileSync(pubKeyFile, "utf8").trim() : "";
+    const meta =
+      JSON.stringify(
+        { version: LOADER_VERSION, abi: LOADER_ABI, sha256: sha, pubkey: pubHex, built_at: Math.floor(Date.now() / 1000) },
+        null,
+        2,
+      ) + "\n";
+    await uploadAtomic("/srv/ark/client/d3d11.dll", bytes);
+    await uploadAtomic("/srv/ark/client/loader.json", meta);
+    const fin = await sshRun(
+      "mkdir -p /srv/ark/client/payloads && mv -f /srv/ark/client/d3d11.dll.new /srv/ark/client/d3d11.dll && mv -f /srv/ark/client/loader.json.new /srv/ark/client/loader.json && sha256sum /srv/ark/client/d3d11.dll | cut -c1-16",
+    );
+    if (fin.status !== 0) process.exit(fin.status ?? 1);
+    console.log(`published one-time loader d3d11.dll v${LOADER_VERSION} (${(bytes.length / 1024).toFixed(0)} KB, sha256 ${sha.slice(0, 16)})`);
+    process.exit(0);
+  }
+
+  const signLocalDir = opt("sign-local");
+  if (signLocalDir) {
+    const dll = resolveDllPath(opt("dll"), "ark_payload.dll", true);
+    if (!existsSync(dll)) die(`no payload DLL at ${dll}`);
+    const { priv, pub } = loadSigningKey();
+    const ver = Number(opt("version", "1")) || 1;
+    const note = opt("note", "local signed payload");
+    const bytes = readFileSync(dll);
+    const manifest = buildSignedManifest(bytes, ver, note, priv, pub);
+    const dstDir = resolve(signLocalDir);
+    mkdirSync(dstDir, { recursive: true });
+    copyFileSync(dll, join(dstDir, `payload-v${ver}.dll`));
+    writeFileSync(join(dstDir, `payload-v${ver}.manifest.json`), `${JSON.stringify(manifest)}\n`);
+    writeFileSync(
+      join(dstDir, "state.json"),
+      `${JSON.stringify({ highest_version: ver, active_version: ver, prev_version: 0, pending_probe: 0, failed_versions: [] })}\n`,
+    );
+    console.log(`signed local payload v${ver} -> ${dstDir} (sha256 ${manifest.sha256.slice(0, 16)})`);
+    process.exit(0);
+  }
+
+  const tag = opt("tag");
+  const dll = resolveDllPath(opt("dll"), "ark_payload.dll", noBuild);
+  if (!noBuild) {
+    const code = await runBuild(["dll"], tag ? { ARK_PAYLOAD_TAG: tag } : undefined);
+    if (code !== 0) process.exit(code);
+  }
   if (!existsSync(dll)) die(`no payload DLL at ${dll}`);
+
   const { priv, pub } = loadSigningKey();
-  const ver = Number(opt("version", "1")) || 1;
-  const note = opt("note", "local signed payload");
-  const bytes = readFileSync(dll);
-  const manifest = buildSignedManifest(bytes, ver, note, priv, pub);
-  const dstDir = resolve(signLocalDir);
-  mkdirSync(dstDir, { recursive: true });
-  copyFileSync(dll, join(dstDir, `payload-v${ver}.dll`));
-  writeFileSync(join(dstDir, `payload-v${ver}.manifest.json`), `${JSON.stringify(manifest)}\n`);
-  writeFileSync(
-    join(dstDir, "state.json"),
-    `${JSON.stringify({ highest_version: ver, active_version: ver, prev_version: 0, pending_probe: 0, failed_versions: [] })}\n`,
-  );
-  console.log(`signed local payload v${ver} -> ${dstDir} (sha256 ${manifest.sha256.slice(0, 16)})`);
-  process.exit(0);
-}
 
-// Default: build, sign, and publish ark_payload.dll to the VPS panel.
-const tag = opt("tag");
-const dll = opt("dll") ? resolve(opt("dll")) : join(repo, "target", "release", "ark_payload.dll");
-if (!flag("no-build")) {
-  run("cargo", ["build", "--release", "-p", "ark-render"], tag ? { ARK_PAYLOAD_TAG: tag } : undefined);
-}
-if (!existsSync(dll)) die(`no payload DLL at ${dll}`);
-
-const { priv, pub } = loadSigningKey();
-
-// Determine next monotonic version from VPS unless --version N was passed explicitly.
-let version = Number(opt("version", "0")) || 0;
-let remoteCurrent = 0;
-{
-  const q = spawnSync("ssh", ["ark", "cat /srv/ark/client/payload-latest.json 2>/dev/null || true"], { encoding: "utf8" });
-  if (q.status === 0 && q.stdout.trim()) {
-    try {
-      remoteCurrent = Number(JSON.parse(q.stdout).version) || 0;
-    } catch {}
+  let version = Number(opt("version", "0")) || 0;
+  let remoteCurrent = 0;
+  {
+    const q = await sshRun("if [ -f /srv/ark/client/payload-latest.json ]; then cat /srv/ark/client/payload-latest.json; fi", {
+      capture: true,
+    });
+    if (q.status !== 0) die(`failed to read live payload-latest.json from VPS (exit ${q.status})`);
+    const raw = String(q.stdout).trim();
+    if (raw) {
+      let parsed: { version?: unknown };
+      try {
+        parsed = JSON.parse(raw) as { version?: unknown };
+      } catch (e) {
+        die(`live /srv/ark/client/payload-latest.json on VPS is corrupt (${e}); refusing to guess version`);
+      }
+      const v = Number(parsed.version);
+      if (!Number.isInteger(v) || v < 1) {
+        die(`live /srv/ark/client/payload-latest.json has invalid version '${String(parsed.version)}'`);
+      }
+      remoteCurrent = v;
+    }
   }
-}
-if (version === 0) {
-  version = remoteCurrent + 1;
-} else if (version <= remoteCurrent && !flag("allow-same")) {
-  die(`refusing to publish payload v${version} <= current live v${remoteCurrent} (bump version or pass --allow-same)`);
+  if (version === 0) {
+    version = remoteCurrent + 1;
+  } else if (version <= remoteCurrent && !flag("allow-same")) {
+    die(`refusing to publish payload v${version} <= current live v${remoteCurrent} (bump version or pass --allow-same)`);
+  }
+
+  const note = opt("note", tag ? `payload v${version} (${tag})` : `payload v${version}`);
+  const bytes = readFileSync(dll);
+  const manifest = buildSignedManifest(bytes, version, note, priv, pub);
+  const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`;
+
+  await uploadAtomic(`/srv/ark/client/payloads/v${version}.dll`, bytes);
+  await uploadAtomic(`/srv/ark/client/payloads/v${version}.json`, manifestJson);
+  const fin = await sshRun(
+    `mv -f /srv/ark/client/payloads/v${version}.dll.new /srv/ark/client/payloads/v${version}.dll && ` +
+      `mv -f /srv/ark/client/payloads/v${version}.json.new /srv/ark/client/payloads/v${version}.json && ` +
+      `cp -f /srv/ark/client/payloads/v${version}.json /srv/ark/client/payload-latest.json.new && ` +
+      `mv -f /srv/ark/client/payload-latest.json.new /srv/ark/client/payload-latest.json && ` +
+      `sha256sum /srv/ark/client/payloads/v${version}.dll | cut -c1-16`,
+  );
+  if (fin.status !== 0) process.exit(fin.status ?? 1);
+  console.log(
+    `published signed payload v${version} (${(statSync(dll).size / 1024).toFixed(0)} KB, sha256 ${manifest.sha256.slice(0, 16)}, sig ${manifest.sig.slice(0, 16)}...)`,
+  );
 }
 
-const note = opt("note", tag ? `payload v${version} (${tag})` : `payload v${version}`);
-const bytes = readFileSync(dll);
-const manifest = buildSignedManifest(bytes, version, note, priv, pub);
-const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`;
-const tmpManifest = join(tmpdir(), `ark-payload-v${version}-${process.pid}.json`);
-writeFileSync(tmpManifest, manifestJson);
-
-run("ssh", ["ark", "mkdir -p /srv/ark/client/payloads"]);
-run("scp", ["-q", dll, `ark:/srv/ark/client/payloads/v${version}.dll.new`]);
-run("scp", ["-q", tmpManifest, `ark:/srv/ark/client/payloads/v${version}.json.new`]);
-run("ssh", [
-  "ark",
-  `mv -f /srv/ark/client/payloads/v${version}.dll.new /srv/ark/client/payloads/v${version}.dll && ` +
-    `mv -f /srv/ark/client/payloads/v${version}.json.new /srv/ark/client/payloads/v${version}.json && ` +
-    `cp -f /srv/ark/client/payloads/v${version}.json /srv/ark/client/payload-latest.json.new && ` +
-    `mv -f /srv/ark/client/payload-latest.json.new /srv/ark/client/payload-latest.json && ` +
-    `sha256sum /srv/ark/client/payloads/v${version}.dll | cut -c1-16`,
-]);
-console.log(
-  `published signed payload v${version} (${(statSync(dll).size / 1024).toFixed(0)} KB, sha256 ${manifest.sha256.slice(0, 16)}, sig ${manifest.sig.slice(0, 16)}...)`,
-);
+if (import.meta.main) {
+  await main();
+}

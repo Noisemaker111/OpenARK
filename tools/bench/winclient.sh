@@ -378,6 +378,24 @@ last_client_error() {
   return 1
 }
 
+# Parse one diag JSONL line into "<kind>\t<msg>" (uses jq on VPS; falls back to python3/bun for local bash tests).
+parse_diag_json() {
+  if command -v jq >/dev/null 2>&1; then
+    jq -r '[(.kind // ""), ((.msg // "") | gsub("[\r\n\t]+"; " "))] | @tsv' 2>/dev/null
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import json, re, sys
+try:
+  o = json.loads(sys.stdin.read())
+  k = str(o.get("kind") or "")
+  m = re.sub(r"[\r\n\t]+", " ", str(o.get("msg") or ""))
+  print(f"{k}\t{m}")
+except Exception:
+  sys.exit(1)' 2>/dev/null
+  else
+    return 1
+  fi
+}
+
 # watch_client <mode: warm|run> <win64_dir> <t0>: phase-progress watchdog reading diag JSONL
 # from stdin. Heartbeats (alive|hitch|heartbeat|busy) NEVER reset wall-clock phase deadlines.
 # Sets WATCH_VERDICT ("ok" or reason) and WATCH_EXIT_CODE (0=ok, 1=transient/timeout, 2=deterministic).
@@ -455,7 +473,7 @@ watch_client() {
     fi
     last_event_s=$now
 
-    parsed=$(jq -r '[(.kind // ""), ((.msg // "") | gsub("[\r\n\t]+"; " "))] | @tsv' <<<"$line" 2>/dev/null) || continue
+    parsed=$(parse_diag_json <<<"$line") || continue
     IFS=$'\t' read -r kind msg <<<"$parsed"
     [ -n "$kind" ] || continue
     safe_msg=$(sed -E 's/(Password=)[^? ]+/\1***/g' <<<"$msg")
@@ -800,13 +818,13 @@ warm_down() {
   unit=$(jq -r .unit "$meta")
   w=$(jq -r .win64 "$meta")
   if systemctl --user is-active --quiet "$unit" 2>/dev/null && [ -d "$w" ]; then
+    local pid
+    pid=$(systemctl --user show -p MainPID --value "$unit" 2>/dev/null || echo 0)
     printf '#id=shutdown\nquit\n' > "$w/ark-bench-req.txt.tmp"
     mv "$w/ark-bench-req.txt.tmp" "$w/ark-bench-req.txt"
-    local i
-    for i in $(seq 1 25); do
-      systemctl --user is-active --quiet "$unit" 2>/dev/null || break
-      sleep 0.2
-    done
+    if [ -n "$pid" ] && [ "$pid" != 0 ]; then
+      watch-run wait --pid "$pid" --stall 5 --quiet || true
+    fi
   fi
   stop "$unit"
   rm -f "$w/d3d11.dll" "$w/ark-bench.txt" "$w/ark-bench-req.txt" "$w/ark-bench-status.json" "$meta"

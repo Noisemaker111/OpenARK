@@ -10,27 +10,22 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { resolveArkDir, resolvePdbscanPath } from "./lib/env.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const OBELISK_ONLY = process.argv.includes("--obelisk-only");
 const SETTINGS_ONLY = process.argv.includes("--settings-only");
 
 if (!OBELISK_ONLY) {
-const ARK_DIRS = [
-  process.env.ARK_DIR,
-  "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK",
-  "D:\\SteamLibrary\\steamapps\\common\\ARK",
-].filter((p): p is string => Boolean(p && existsSync(p)));
-
-const ARK_DIR = ARK_DIRS[0];
-if (!ARK_DIR) {
-  console.error("ARK install not found; set ARK_DIR");
+const ARK_DIR = resolveArkDir();
+if (!existsSync(ARK_DIR)) {
+  console.error(`ARK install not found at ${ARK_DIR}; set ARK_DIR`);
   process.exit(1);
 }
 
 const SERVER_EXE = resolve(ARK_DIR, "ShooterGame/Binaries/Win64/ShooterGameServer.exe");
 const SERVER_PDB = resolve(ARK_DIR, "ShooterGame/Binaries/Win64/ShooterGameServer.pdb");
-const PDBSCAN = resolve(ROOT, "target/release/pdbscan.exe");
+const PDBSCAN = resolvePdbscanPath(ROOT).path;
 
 // ---- 1. Audit & clean settings.json against ShooterGameServer.exe + PDB ----
 function dumpPdbFields(className: string): Set<string> {
