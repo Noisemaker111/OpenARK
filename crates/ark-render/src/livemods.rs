@@ -123,6 +123,35 @@ fn ids(s: &str) -> Vec<u64> {
     s.split(',').filter_map(|x| x.trim().parse().ok()).collect()
 }
 
+/// Server-to-client `arkmods` verbs routed to `crate::map::on_message` when custom map UI is active.
+fn is_map_ui_verb(verb: &str) -> bool {
+    matches!(
+        verb,
+        "mapwp"
+            | "wp_set"
+            | "mapwp_del"
+            | "wp_del"
+            | "mapdraw"
+            | "draw_add"
+            | "mapdraw_del"
+            | "draw_del"
+            | "allies"
+            | "entities"
+            | "death_wp"
+            | "death_wp_clear"
+            | "mapbeds"
+            | "beds"
+            | "mapplayers"
+            | "plist"
+            | "mapmeta"
+            | "map_policy"
+            | "admin"
+            | "inspect_data"
+            | "inspect_res"
+            | "inspect_part"
+    )
+}
+
 /// Decides whether a freshly loaded hot-swap payload should immediately announce `hello v<N>`
 /// and re-arm `SPEAKS` on its first tick: only when it hot-swapped while ALREADY connected to
 /// a server (`live_pc.is_some()` on the first tick). If it hot-swapped in the main menu
@@ -201,10 +230,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
                 }
             }
             "pinged" | "unping" => crate::pings::on_message(verb, arg),
-            "mapwp" | "wp_set" | "mapwp_del" | "wp_del" | "mapdraw" | "draw_add"
-            | "mapdraw_del" | "draw_del" | "allies" | "entities" | "death_wp"
-            | "death_wp_clear" | "mapbeds" | "beds" | "mapplayers" | "plist"
-            | "map_policy" | "admin" | "inspect_data" | "inspect_part" => {
+            v if is_map_ui_verb(v) => {
                 if crate::hud::custom_map_ui_enabled() {
                     crate::map::on_message(verb, arg);
                 }
@@ -317,5 +343,14 @@ mod tests {
         // Cold boot (not a hotswap): never self-announces before server `ping`.
         let boot_flag = AtomicBool::new(false);
         assert!(!should_announce_hotswap(false, 7, true, &boot_flag));
+    }
+
+    #[test]
+    fn forwards_mapmeta_and_mapplayers_verbs_to_map_ui() {
+        for v in ["mapmeta", "mapplayers", "plist", "map_policy", "death_wp", "death_wp_clear", "inspect_res"] {
+            assert!(is_map_ui_verb(v), "expected '{v}' to forward to map::on_message");
+        }
+        assert!(!is_map_ui_verb("ping"));
+        assert!(!is_map_ui_verb("unknown_verb"));
     }
 }

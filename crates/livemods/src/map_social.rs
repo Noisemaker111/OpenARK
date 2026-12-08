@@ -1,5 +1,9 @@
-//! Server-controlled map player/friendly 4 Hz streaming, skull suicide, admin map teleport, and death waypoint tracking.
+//! Server-controlled map player/friendly delta streaming (up to 10 Hz moving, zero-alloc idle), skull suicide, admin map teleport, and death waypoint tracking.
 use ark_contracts::kv::parse_kv;
+pub use ark_contracts::map_social::{
+    FLAG_ALIVE, FLAG_ALLY, FLAG_CARRIED, FLAG_RIDING, FLAG_SHOULDER_PET, MapMeta, MAX_WIRE_LEN,
+    PlayersVisible, WirePlayer, clean_wire_name,
+};
 use ark_contracts::paths::LIVE_SETTINGS_KV;
 use ark_server_abi::offsets::WILD_TEAM_MAX;
 use ark_server_abi::ue::to_world;
@@ -9,39 +13,6 @@ pub const MAP_POLICY_TXT: &str = "map-policy.txt";
 pub const SUICIDE_COOLDOWN_MS: u64 = 5_000;
 pub const MOVE_EPSILON_UU: f32 = 15.0;
 pub const YAW_EPSILON_DEG: f32 = 3.0;
-pub const MAX_WIRE_LEN: usize = 840;
-
-pub const FLAG_ALIVE: u8 = 1 << 0;
-pub const FLAG_RIDING: u8 = 1 << 1;
-pub const FLAG_SHOULDER_PET: u8 = 1 << 2;
-pub const FLAG_CARRIED: u8 = 1 << 3;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum PlayersVisible {
-    Off,
-    Tribe,
-    #[default]
-    All,
-}
-
-impl PlayersVisible {
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "off" | "none" | "false" | "0" => Some(Self::Off),
-            "tribe" | "allies" | "team" | "1" => Some(Self::Tribe),
-            "all" | "everyone" | "true" | "2" => Some(Self::All),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Tribe => "tribe",
-            Self::All => "all",
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum BedRemoteWake {
@@ -163,14 +134,20 @@ pub struct PlayerSnapshot {
     pub flags: u8,
 }
 
-pub fn clean_wire_name(raw: &str, max_chars: usize) -> String {
-    raw.chars()
-        .filter(|c| !matches!(c, '"' | '|' | ';' | '\\' | '\t' | '\n' | '\r') && !c.is_control())
-        .collect::<String>()
-        .trim()
-        .chars()
-        .take(max_chars)
-        .collect()
+impl PlayerSnapshot {
+    pub fn to_wire(&self) -> WirePlayer {
+        WirePlayer {
+            steam64: self.id.steam64,
+            player_id: self.id.player_id,
+            tribe_id: self.id.tribe_id,
+            pos: self.pos,
+            yaw: self.yaw,
+            hp_pct: self.hp_pct,
+            flags: self.flags,
+            name: self.name.clone(),
+            tribe: String::new(),
+        }
+    }
 }
 
 pub fn player_moved_or_changed(prev: &PlayerSnapshot, cur: &PlayerSnapshot) -> bool {
@@ -195,58 +172,22 @@ pub fn list_changed(prev: &[PlayerSnapshot], cur: &[PlayerSnapshot]) -> bool {
 }
 
 pub fn encode_player_entry(p: &PlayerSnapshot) -> String {
-    format!(
-        "{}|{}|{}|{:.0}|{:.0}|{:.0}|{:.0}|{}|{}|{}",
-        p.id.steam64,
-        p.id.player_id,
-        p.id.tribe_id,
-        p.pos[0].round(),
-        p.pos[1].round(),
-        p.pos[2].round(),
-        p.yaw.rem_euclid(360.0).round(),
-        p.hp_pct.min(100),
-        p.flags,
-        clean_wire_name(&p.name, 32),
-    )
+    ark_contracts::map_social::encode_player_entry(&p.to_wire())
 }
 
-/// Encodes visible players into one or more `mapplayers <seq>/<total> <entries>` messages,
-/// keeping each message safely under UE4's reliable console-command string limit.
+/// Encodes visible players into one or more `mapplayers <seq>/<total> <entries>` messages
+/// via the shared `ark_contracts::map_social` wire contract.
 pub fn encode_mapplayers_chunks(entries: &[PlayerSnapshot], max_len: usize) -> Vec<String> {
-    if entries.is_empty() {
-        return vec!["mapplayers 1/1 ".to_string()];
-    }
-    let budget = max_len.saturating_sub(24).max(120);
-    let mut groups: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    for e in entries {
-        let encoded = encode_player_entry(e);
-        if !cur.is_empty() && cur.len() + 1 + encoded.len() > budget {
-            groups.push(std::mem::take(&mut cur));
-        }
-        if !cur.is_empty() {
-            cur.push(';');
-        }
-        cur.push_str(&encoded);
-    }
-    if !cur.is_empty() {
-        groups.push(cur);
-    }
-    let total = groups.len();
-    groups
-        .into_iter()
-        .enumerate()
-        .map(|(i, body)| format!("mapplayers {}/{total} {body}", i + 1))
-        .collect()
+    let wire: Vec<WirePlayer> = entries.iter().map(PlayerSnapshot::to_wire).collect();
+    ark_contracts::map_social::encode_mapplayers_chunks(&wire, max_len)
 }
 
 pub fn encode_mapmeta(policy: MapPolicy, is_admin: bool) -> String {
-    format!(
-        "mapmeta {}|{}|{}",
-        policy.players_visible.as_str(),
-        u8::from(is_admin),
-        u8::from(policy.bed_remote_wake.is_enabled()),
-    )
+    ark_contracts::map_social::encode_mapmeta(MapMeta {
+        players_visible: policy.players_visible,
+        is_admin,
+        bed_remote_wake: policy.bed_remote_wake.is_enabled(),
+    })
 }
 
 pub fn encode_death_wp(id: u32, loc: [f32; 3], has_bag: bool, expires_unix_s: u64) -> String {
@@ -472,7 +413,9 @@ mod live {
     const LINUX_PRIMAL_CHAR_SUICIDE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb];
     const LINUX_PRIMAL_CHAR_SUICIDE_VSLOT: usize = 616;
 
-    const STREAM_INTERVAL: Duration = Duration::from_millis(250); // 4 Hz
+    // Delta-only stream up to 10 Hz (matches livemods' 100 ms pass) so out-of-relevancy
+    // friends move smoothly; idle players produce zero wire messages between 5 s keepalives.
+    const STREAM_INTERVAL: Duration = Duration::from_millis(100);
     const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(5);
     const DEATH_BAG_LIFESPAN_S: u64 = 1_800;
 
@@ -959,7 +902,7 @@ mod live {
         });
     }
 
-    /// Runs on livemods' 100 ms pass; streams player positions at ~4 Hz with zero overhead when map is empty.
+    /// Runs on livemods' 100 ms pass; streams moving player positions at up to 10 Hz delta-only with zero overhead when map is empty.
     pub fn tick(dir: &Path, gm: usize, on: &[Player], capable: &HashSet<Player>, ch: &Changed) {
         let reload_policy = ch.has(LIVE_SETTINGS_KV) || ch.has(MAP_POLICY_TXT);
         let now = Instant::now();
@@ -1198,5 +1141,33 @@ mod tests {
             assert!(c.starts_with(&format!("mapplayers {}/{} ", idx + 1, chunks.len())));
             assert!(!c.contains('"'));
         }
+
+        // Round-trip through the shared client reassembler in `ark_contracts::map_social`.
+        let mut asm = ark_contracts::map_social::MapPlayersAssembler::default();
+        let mut merged = None;
+        for c in &chunks {
+            merged = asm.push(c.strip_prefix("mapplayers ").unwrap());
+        }
+        let decoded = merged.expect("all chunks reassembled");
+        assert_eq!(decoded.len(), many.len());
+        assert_eq!(decoded[0].steam64, many[0].id.steam64);
+        assert_eq!(decoded[0].player_id, many[0].id.player_id);
+        assert_eq!(decoded[0].tribe_id, many[0].id.tribe_id);
+        assert_eq!(decoded[0].pos, many[0].pos);
+        assert_eq!(decoded[0].flags, FLAG_ALIVE);
+        assert_eq!(decoded[0].name, "Survivor_1bad");
+
+        // Round-trip `mapmeta` through shared contract.
+        let meta_wire = encode_mapmeta(
+            MapPolicy {
+                players_visible: PlayersVisible::All,
+                bed_remote_wake: BedRemoteWake::Teleport,
+            },
+            true,
+        );
+        let parsed_meta = ark_contracts::map_social::decode_mapmeta(&meta_wire).unwrap();
+        assert_eq!(parsed_meta.players_visible, PlayersVisible::All);
+        assert!(parsed_meta.is_admin);
+        assert!(parsed_meta.bed_remote_wake);
     }
 }
