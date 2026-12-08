@@ -10,7 +10,14 @@ declare -A SCALE=([TheIsland]=8000 [Ragnarok]=13100 [Aberration_P]=8000 [Extinct
 # A testmap's bench name is test-<name> (ark testmap up sets ARK_BENCH to it).
 map_pid() {
   case $1 in
-    test-*) pgrep -f "^./ShooterGameServer .*-log=TestMap_${1#test-}\.log" | head -1 ;;
+    test-*)
+      local tm=${1#test-}
+      if [ -r "/srv/ark/testmaps/$tm/child.pid" ]; then
+        cat "/srv/ark/testmaps/$tm/child.pid"
+      else
+        systemctl --user show -p MainPID --value "ark-test-$tm" 2>/dev/null || true
+      fi
+      ;;
     *) systemctl show -p MainPID --value "ark-map@$1" ;;
   esac
 }

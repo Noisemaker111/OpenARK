@@ -1,13 +1,6 @@
 #!/usr/bin/env bun
+// A/B of server send rates and server-side animation on a testmap using a warm client, tcpdump, /proc CPU, and hitreg.jsonl.
 /**
- * A/B of the server's send rates and server-side animation on a testmap, with a warm
- * client fighting: for each variant it writes the testmap's `net-rate.kv`
- * (crates/livemods/src/netrate.rs), runs tools/bench/fight.txt on the warm client (VPS
- * Wine client by default; pass --pc for local PC warm client), and records what the server
- * sent each client (tcpdump on the game port, through `ssh vps` sudo), the server's CPU
- * over the run (/proc stat), and the hit judge's lines (hitreg.jsonl): verdicts and how
- * far the server's creature and pose were from the player's screen.
- *
  *   bun tools/bench/net-ab.ts --testmap hitisland [--runs 1] [--pc] [--variant 'name:key=v;key=v' ...]
  *     default variants:
  *       stock:     off=1;log=1
@@ -18,8 +11,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { queryVpsWarmStatus, runVpsWarmScript } from "../lib/bench-ipc.ts";
+import { ARK_BIN, REPO, shQuote, sshRun } from "../lib/ssh.ts";
 
-const REPO = join(import.meta.dir, "..", "..");
 const args = process.argv.slice(2);
 const opt = (k: string) => {
   const i = args.indexOf(k);
@@ -45,46 +39,55 @@ if (!variants.length) {
   );
 }
 
-const ssh = (host: string, cmd: string, input?: string) => {
-  const r = spawnSync("ssh", ["-o", "BatchMode=yes", host, cmd], { encoding: "utf8", input });
-  if (r.status) throw new Error(`ssh ${host} ${cmd}: ${r.stderr}`);
-  return r.stdout;
-};
-const info = JSON.parse(ssh("ark", `/srv/ark/bin/ark testmap status ${tm} --json`));
+async function arkSsh(cmd: string, input?: string): Promise<string> {
+  const r = await sshRun(cmd, { capture: true, input });
+  if (r.status) throw new Error(`ssh ark ${cmd}: ${String(r.stderr)}`);
+  return String(r.stdout);
+}
+
+const info = JSON.parse(await arkSsh([ARK_BIN, "testmap", "status", tm, "--json"].map(shQuote).join(" ")));
 const state = info.state_dir as string;
 const port = info.game_port as number;
 const ap = info.admin_password as string;
-const pid = ssh("ark", `pgrep -f 'ShooterGameServer.*Port=${port}\\?' | head -1`).trim();
-if (!pid) throw new Error(`no server process for testmap ${tm}`);
+const pid = (
+  info.pid
+    ? String(info.pid)
+    : await arkSsh(
+        `cat /srv/ark/testmaps/${shQuote(tm)}/child.pid 2>/dev/null || systemctl --user show -p MainPID --value ${shQuote(`ark-test-${tm}`)}`,
+      )
+).trim();
+if (!pid || pid === "0") throw new Error(`no server process for testmap ${tm}`);
 
 let vpsWin64 = "";
 if (!usePc) {
-  const ws = JSON.parse(ssh("ark", `/srv/ark/winclient/winclient.sh warm-status ${tm}`));
-  if (!ws.active || !ws.status?.serving || !ws.status?.in_body) {
+  const ws = await queryVpsWarmStatus(tm);
+  if (!ws.active || !ws.status?.serving || !ws.status?.in_body || !ws.win64) {
     throw new Error(`VPS warm client on ${tm} not ready: ${JSON.stringify(ws)}`);
   }
-  vpsWin64 = ws.win64 as string;
+  vpsWin64 = ws.win64;
   console.log(`[net-ab] using VPS warm client on ${tm} (${vpsWin64}, map=${ws.status.map})`);
 }
 
-const lines = (file: string) => Number(ssh("ark", `wc -l < ${state}/${file} 2>/dev/null || echo 0`).trim()) || 0;
-const after = (file: string, n: number) =>
-  ssh("ark", `tail -n +${n + 1} ${state}/${file} 2>/dev/null || true`)
+const lines = async (file: string) =>
+  Number((await arkSsh(`wc -l < ${shQuote(`${state}/${file}`)} 2>/dev/null || echo 0`)).trim()) || 0;
+const after = async (file: string, n: number) =>
+  (await arkSsh(`tail -n +${n + 1} ${shQuote(`${state}/${file}`)} 2>/dev/null || true`))
     .split("\n")
     .filter(Boolean)
     .map((l) => JSON.parse(l));
-const cpuTicks = () => {
-  const f = ssh("ark", `cat /proc/${pid}/stat`).split(") ")[1].split(" ");
+const cpuTicks = async () => {
+  const f = (await arkSsh(`cat /proc/${pid}/stat`)).split(") ")[1].split(" ");
   return Number(f[11]) + Number(f[12]);
 };
 const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] : NaN);
 
-const rawFight = readFileSync(join(REPO, "tools", "bench", "fight.txt"), "utf8")
-  .replace(/\r\n/g, "\n")
-  .replaceAll("{admin-password}", ap)
-  .split("\n")
-  .filter((l) => l.trim().toLowerCase() !== "quit")
-  .join("\n") + "\n";
+const rawFight =
+  readFileSync(join(REPO, "tools", "bench", "fight.txt"), "utf8")
+    .replace(/\r\n/g, "\n")
+    .replaceAll("{admin-password}", ap)
+    .split("\n")
+    .filter((l) => l.trim().toLowerCase() !== "quit")
+    .join("\n") + "\n";
 
 async function runFightPc(vName: string, runIdx: number): Promise<{ status: number | null; note: string }> {
   const out = join(REPO, "target", "bench", `net-ab-${vName}-${runIdx}`);
@@ -94,19 +97,6 @@ async function runFightPc(vName: string, runIdx: number): Promise<{ status: numb
     p.stdout.on("data", (d: Buffer) => (o += d));
     p.stderr.on("data", (d: Buffer) => (o += d));
     p.on("close", (status) => done({ status, note: o.split("\n").slice(-3).join(" ") }));
-  });
-}
-
-async function runFightVps(vName: string, runIdx: number): Promise<{ status: number | null; note: string }> {
-  const id = `netab-${vName}-${runIdx}-${Date.now()}`;
-  const reqB64 = Buffer.from(`#id=${id}\n${rawFight}`, "utf8").toString("base64");
-  const cmd = `W=${JSON.stringify(vpsWin64)}; rm -f "$W/ark-bench-cancel"; printf '%s' ${JSON.stringify(reqB64)} | base64 -d > "$W/ark-bench-req.txt.tmp" && mv "$W/ark-bench-req.txt.tmp" "$W/ark-bench-req.txt"; for i in $(seq 1 360); do if [ -f "$W/ark-bench-res.json" ] && grep -q ${JSON.stringify(`"id":"${id}"`)} "$W/ark-bench-res.json" 2>/dev/null; then cat "$W/ark-bench-res.json"; exit 0; fi; sleep 0.5; done; echo '{"ok":false,"error":"timeout"}'; exit 1`;
-  return await new Promise((done) => {
-    const p = spawn("ssh", ["-o", "BatchMode=yes", "ark", cmd]);
-    let o = "";
-    p.stdout.on("data", (d: Buffer) => (o += d));
-    p.stderr.on("data", (d: Buffer) => (o += d));
-    p.on("close", (status) => done({ status, note: o.trim() }));
   });
 }
 
@@ -130,12 +120,14 @@ type Result = {
 const results: Result[] = [];
 for (let r = 0; r < runs; r++) {
   for (const v of variants) {
-    if (v.kv) ssh("ark", `cat > ${state}/net-rate.kv`, v.kv + "\n");
-    else ssh("ark", `rm -f ${state}/net-rate.kv`);
-    // Give the 100 ms inotify pass a moment to apply net-rate.kv before starting the fight.
-    Bun.sleepSync(350);
-    const h0 = lines("hitreg.jsonl");
-    const n0 = lines("net-rate.jsonl");
+    if (v.kv) await arkSsh(`cat > ${shQuote(`${state}/net-rate.kv`)}`, v.kv + "\n");
+    else await arkSsh(`rm -f ${shQuote(`${state}/net-rate.kv`)}`);
+    // Wait for livemods' 1 Hz net-rate.jsonl heartbeat after inotify applies net-rate.kv.
+    if (v.kv.includes("log=1")) {
+      await sshRun(`watch-run wait --log ${shQuote(`${state}/net-rate.jsonl`)} --from-end --until "." --stall 5 --quiet`, { capture: true });
+    }
+    const h0 = await lines("hitreg.jsonl");
+    const n0 = await lines("net-rate.jsonl");
     const bytes: Record<string, number> = {};
     const cap = spawn("ssh", ["-o", "BatchMode=yes", "vps", `sudo tcpdump -i any -n -q -l 'udp and src port ${port}'`]);
     let buf = "";
@@ -148,16 +140,18 @@ for (let r = 0; r < runs; r++) {
         if (m) bytes[m[1]] = (bytes[m[1]] ?? 0) + Number(m[2]) + 28;
       }
     });
-    const c0 = cpuTicks();
+    const c0 = await cpuTicks();
     const t0 = performance.now();
-    const w = usePc ? await runFightPc(v.name, r) : await runFightVps(v.name, r);
+    const w = usePc
+      ? await runFightPc(v.name, r)
+      : await runVpsWarmScript(vpsWin64, `netab-${v.name}-${r}-${Date.now()}`, rawFight);
     const secs = (performance.now() - t0) / 1000;
-    const c1 = cpuTicks();
+    const c1 = await cpuTicks();
     cap.kill();
     spawnSync("ssh", ["-o", "BatchMode=yes", "vps", `sudo pkill -f "tcpdump -i any -n -q -l udp and src port ${port}" || true`]);
     if (w.status) console.error(`[net-ab] fight failed (${v.name} run ${r}): ${w.note}`);
-    const hits = after("hitreg.jsonl", h0);
-    const net = after("net-rate.jsonl", n0);
+    const hits = await after("hitreg.jsonl", h0);
+    const net = await after("net-rate.jsonl", n0);
     const verdicts: Record<string, number> = {};
     for (const h of hits) verdicts[h.verdict] = (verdicts[h.verdict] ?? 0) + 1;
     const tickHits = hits.filter((h) => h.mesh_tick != null);
@@ -182,7 +176,7 @@ for (let r = 0; r < runs; r++) {
     console.log(`[net-ab] ${JSON.stringify(res)}`);
   }
 }
-ssh("ark", `rm -f ${state}/net-rate.kv`);
+await arkSsh(`rm -f ${shQuote(`${state}/net-rate.kv`)}`);
 mkdirSync(join(REPO, "target", "bench"), { recursive: true });
 const file = join(REPO, "target", "bench", `net-ab-${Date.now()}.json`);
 writeFileSync(file, JSON.stringify(results, null, 1));

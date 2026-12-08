@@ -29,9 +29,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
-import { shQuote, sshExec } from "../vps";
-
-const SSH_HOST = process.env.ARK_SSH_HOST || "ark";
+import { resolveVpsIp } from "../lib/env.ts";
+import { shQuote, SSH_HOST, sshExec } from "../lib/ssh.ts";
 
 interface ModManifest {
   id: string;
@@ -450,7 +449,7 @@ function clientHeadlessCheck(p: PreparedTest, testmap: string): boolean {
   console.log(`  running headless client check (0% GPU) against testmap:${testmap} port ${info.game_port}...`);
   const cr = spawnSync(
     "bun",
-    [join(repo, "tools", "bench", "run.ts"), script, "--renderer", "headless", "--no-build", "--connect", `77.216.152.253:${info.game_port}?Password=${info.server_password}`, "--query-port", String(info.query_port)],
+    [join(repo, "tools", "bench", "run.ts"), script, "--renderer", "headless", "--no-build", "--connect", `${resolveVpsIp()}:${info.game_port}?Password=${info.server_password}`, "--query-port", String(info.query_port)],
     { cwd: repo, stdio: "inherit" }
   );
   console.log(`  [${cr.status === 0 ? PASS : FAIL}] client    headless run exited ${cr.status}`);

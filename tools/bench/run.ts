@@ -39,10 +39,12 @@
  * logs and summary.json (milestone times). Exit code 1 on any failure.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { closeSync, copyFileSync, existsSync, unlinkSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
-import { createConnection } from "node:net";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { homedir } from "node:os";
+import { acquireFifoLock, BENCH_ARTIFACTS, BENCH_FILES } from "../lib/bench-ipc.ts";
+import { arkWin64Dir, resolveArkDir, resolveVpsIp } from "../lib/env.ts";
+import { runBuild } from "../vps/build.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(`--${n}`);
@@ -78,29 +80,12 @@ const extra = opt("extra");
 const quietAfter = Number(opt("quiet-after", "60"));
 
 const repo = resolve(import.meta.dir, "..", "..");
-const game = process.env.ARK_DIR || "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK";
-const bin = join(game, "ShooterGame", "Binaries", "Win64");
+const game = resolveArkDir();
+const bin = arkWin64Dir(game);
 const scriptPath = existsSync(scriptArg) ? resolve(scriptArg) : join(import.meta.dir, `${scriptArg}.txt`);
 if (!existsSync(scriptPath)) die(`no script ${scriptArg} (looked for ${scriptPath})`);
 
-/** Everything the DLL or this runner leaves next to the exe; removed before and after. */
-const MADE = [
-  "d3d11.dll",
-  "ark-bench.txt",
-  "ark-bench-results.txt",
-  "ark-bench-status.json",
-  "ark-bench-target.json",
-  "ark-bench-req.txt",
-  "ark-bench-res.json",
-  "ark-render.log",
-  "ark-render-server.log",
-  "ark-render-profile.txt",
-  "ark-render-diag.jsonl",
-  "ark-render-server-diag.jsonl",
-  "ark-session-report.txt",
-  "ark-session-report.json",
-  "ark-join-now.txt",
-];
+const MADE = BENCH_ARTIFACTS;
 // A Windows dedicated server saves here whatever -AltSaveDirectoryName says; a bench
 // server may only create them fresh.
 const SERVER_STATE = ["SavedArks", "Config\\WindowsServer"].map((d) => join(game, "ShooterGame", "Saved", d));
@@ -146,66 +131,11 @@ function trackPid(pid: number | undefined) {
 }
 
 // ---- one run at a time --------------------------------------------------------------
-// Runs from several worktrees share the game folder (the DLL, the script, the logs): two
-// that both saw "ARK not running" used to launch together and overwrite each other's
-// script. The lock is created atomically; a lock whose run is gone is taken over.
-const LOCK = join(bin, "ark-bench.lock");
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-// Waiting runs take turns in arrival order (a ticket each in ark-bench.queue): when the
-// lock was a free-for-all, four threads' sweeps kept winning it and one run waited 40 min.
-const QUEUE = join(bin, "ark-bench.queue");
-mkdirSync(QUEUE, { recursive: true });
-const myTicket = `${String(Date.now()).padStart(15, "0")}-${process.pid}`;
-writeFileSync(join(QUEUE, myTicket), "");
-const dropTicket = () => rmSync(join(QUEUE, myTicket), { force: true });
-process.on("exit", dropTicket);
-const firstAhead = () =>
-  readdirSync(QUEUE)
-    .sort()
-    .find((n) => {
-      if (n >= myTicket) return false;
-      if (alive(Number(n.split("-")[1]))) return true;
-      rmSync(join(QUEUE, n), { force: true });
-      return false;
-    });
-for (;;) {
-  const ahead = firstAhead();
-  let holder = ahead ? Number(ahead.split("-")[1]) : 0;
-  if (!ahead) {
-    try {
-      writeFileSync(LOCK, String(process.pid), { flag: "wx" });
-      break;
-    } catch {
-      try {
-        holder = Number(readFileSync(LOCK, "utf8").trim()) || 0;
-      } catch {
-        Bun.sleepSync(50);
-        continue;
-      }
-      if (!holder || !alive(holder)) {
-        try { rmSync(LOCK, { force: true }); } catch {}
-        continue;
-      }
-    }
-  }
-  if (!flag("wait")) die(`another run (pid ${holder}) is using ARK; --wait queues behind it`);
-  console.log(`waiting for the run in pid ${holder} to finish`);
-  spawnSync("watch-run", ["wait", "--pid", String(holder), "--stall", "0", "--no-crash-check", "--quiet"], { stdio: "ignore", shell: true });
-}
-dropTicket();
-const unlock = () => {
-  try {
-    if (readFileSync(LOCK, "utf8").trim() === String(process.pid)) unlinkSync(LOCK);
-  } catch {}
-};
-process.on("exit", unlock);
+acquireFifoLock(bin, "ark-bench", {
+  wait: flag("wait"),
+  label: "bench",
+  onRefuse: (holder) => die(`another run (pid ${holder}) is using ARK; --wait queues behind it`),
+});
 if (reap()) console.log("an earlier run was killed before cleaning up; closed its games and took the DLL out");
 
 // ---- refusals ---------------------------------------------------------------------
@@ -229,10 +159,13 @@ if (!flag("force")) {
 if ((localJoin || asServer) && SERVER_STATE.some(existsSync)) die(`a server's save or settings are already here (${SERVER_STATE.filter(existsSync).join(", ")}); a bench server would overwrite them`);
 
 if (!flag("no-build")) {
-  const b = spawnSync("cargo", ["build", "--release", "-p", "ark-loader", "-p", "ark-render"], { cwd: repo, stdio: "inherit" });
-  if (b.status) die("build failed");
+  const rc = await runBuild(["dll"]);
+  if (rc) die("VPS DLL cross-build failed");
 }
-const dll = opt("dll") ? resolve(opt("dll")) : join(repo, "target", "release", "d3d11.dll");
+const defaultDll = existsSync(join(repo, "target", "vps", "d3d11.dll"))
+  ? join(repo, "target", "vps", "d3d11.dll")
+  : join(repo, "target", "release", "d3d11.dll");
+const dll = opt("dll") ? resolve(opt("dll")) : defaultDll;
 if (!existsSync(dll)) die(`no DLL at ${dll}`);
 const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
 const outRoot = join(repo, "target", "bench", `${stamp}-${basename(scriptPath, ".txt")}`);
@@ -288,7 +221,7 @@ function follow(path: string, on: (e: Ev) => void) {
 
 /** tools/bench/udp-probe.ts in its own process from game start; times are seconds since launch. */
 function startProbe(say: (m: string, c?: string) => void) {
-  const host = (connect.split(":")[0] || "77.216.152.253").trim();
+  const host = (connect.split(":")[0] || resolveVpsIp()).trim();
   const child = spawn(process.execPath, [join(import.meta.dir, "udp-probe.ts"), "0", host, queryPort], { stdio: ["pipe", "pipe", "inherit"] });
   let out = "";
   child.stdout!.on("data", (d: Buffer) => {
@@ -326,7 +259,8 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     if (!flag("keep-payload")) rmSync(payloadDir, { recursive: true, force: true });
   } else if (!flag("keep-payload")) {
     rmSync(payloadDir, { recursive: true, force: true });
-    const localPayload = join(repo, "target", "release", "ark_payload.dll");
+    const vpsPayload = join(repo, "target", "vps", "ark_payload.dll");
+    const localPayload = existsSync(vpsPayload) ? vpsPayload : join(repo, "target", "release", "ark_payload.dll");
     const signingKey = join(homedir(), ".ark-render", "signing-key.pem");
     if (existsSync(localPayload) && existsSync(signingKey) && statSync(dll).size < 1_500_000) {
       // Signed as v1, the loader took the server's published payload instead (it runs the
@@ -504,25 +438,31 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
   return { failed, milestones };
 }
 
-/** Up when its RCON port accepts; ends early if the server exits or goes silent. */
+/** Up when its RCON port accepts; ends early if the server exits or goes silent (via watch-run). */
 async function waitServer(host: ChildProcess, dir: string) {
   const started = Date.now();
-  let last = Date.now();
-  const f = follow(join(bin, "ark-render-server-diag.jsonl"), (e) => {
-    last = Date.now();
+  const f = follow(join(bin, BENCH_FILES.serverDiag), (e) => {
     if (e.kind === "bench") console.log(`[server ${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s] ${e.msg}`);
   });
   try {
-    for (;;) {
+    const waitArgs = [
+      "wait",
+      "--port",
+      "127.0.0.1:32330",
+      "--stall",
+      String(Math.max(quietAfter, 90)),
+      "--no-crash-check",
+      "--quiet",
+    ];
+    if (host.pid) waitArgs.push("--pid", String(host.pid));
+    const rc = await new Promise<number>((done) => {
+      const w = spawn("watch-run", waitArgs, { stdio: "ignore", shell: true });
+      w.on("exit", (c) => done(c ?? 1));
+    });
+    f.read();
+    if (rc !== 0) {
       if (host.exitCode !== null) die(`the local server exited (code ${host.exitCode}); see ${dir}`);
-      if ((Date.now() - last) / 1000 >= Math.max(quietAfter, 90)) die("the local server went silent");
-      const up = await new Promise<boolean>((ok) => {
-        const s = createConnection({ host: "127.0.0.1", port: 32330 }, () => (s.destroy(), ok(true)));
-        s.on("error", () => ok(false));
-      });
-      if (up) break;
-      await new Promise((r) => setTimeout(r, 2000));
-      f.read();
+      die(`the local server did not open RCON port 32330 (watch-run exit ${rc}); see ${dir}`);
     }
   } finally {
     f.close();
