@@ -16,6 +16,7 @@ use crate::ue::{TArray, read, sym, wide};
 use core::ffi::c_void;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------
 // PDB-verified UE4 symbol names & offsets (`ShooterGame.pdb`)
@@ -268,7 +269,34 @@ impl ArkUiTex {
         }
     }
 
+    /// True ONLY for 9-slice panel/button/slot frames that may safely draw a solid ARK color
+    /// fallback while textures finish streaming. Non-panel icons (`SkullIcon`, `PoiLocation`,
+    /// `PoiArrow`, `CircleGlow`, etc.) MUST return `false` so they NEVER draw a solid blue/teal box!
+    pub const fn is_panel_frame(self) -> bool {
+        matches!(
+            self,
+            Self::BigBackground
+                | Self::BorderBg
+                | Self::PanelBorderHighlight
+                | Self::BaseBorderNormal
+                | Self::BaseBorderBold
+                | Self::BaseBorderHighlight
+                | Self::BaseBoxProgressbar
+                | Self::ToolTipBg
+                | Self::StatsBtnNormal
+                | Self::StatsBtnHover
+                | Self::StatsBtnPressed
+                | Self::StatsBtnDangerNormal
+                | Self::StatsBtnDangerHover
+                | Self::StatsBtnDangerPressed
+                | Self::ItemNormalBox
+                | Self::ItemHighlightBox
+                | Self::ItemSelectedBox
+        )
+    }
+
     /// Exact fallback `(fill, border)` colors from decoded `.uasset` pixels when a texture isn't loaded.
+    /// Non-panel icons return fully transparent `(a = 0)` so they NEVER render a solid blue/teal square!
     pub const fn fallback_colors(self) -> (Color, Color) {
         match self {
             Self::BigBackground => (palette::ARK_PANEL_GLASS, palette::ARK_BEVEL),
@@ -285,7 +313,7 @@ impl ArkUiTex {
             Self::StatsBtnDangerPressed => (palette::ARK_DANGER_PRESSED, palette::ARK_DANGER_HOVER_RIM),
             Self::ItemNormalBox | Self::ItemHighlightBox => (palette::ARK_SLOT_BG, palette::ARK_SLOT_RIM),
             Self::ItemSelectedBox => (palette::ARK_SLOT_SEL_BG, palette::ARK_SLOT_SEL_RIM),
-            _ => (palette::ARK_INNER_DARK, palette::ARK_RIM),
+            _ => (Color::rgba(0.0, 0.0, 0.0, 0.0), Color::rgba(0.0, 0.0, 0.0, 0.0)),
         }
     }
 }
@@ -310,22 +338,43 @@ pub fn local_map_texture_paths(map_name: &str, terrain: bool) -> &'static [&'sta
             "/Game/PrimalEarth/WeaponGPS/Textures/pagesTopSnow_Drawn_MAP_BC.pagesTopSnow_Drawn_MAP_BC",
         ]
     } else if lower.contains("aberration") {
-        &[
-            "/Game/Aberration/WeaponMap/Textures/MapAberrationTwitchCon.MapAberrationTwitchCon",
-            "/Game/Aberration/WeaponMap/Textures/RespawnMapTwitchCon.RespawnMapTwitchCon",
-        ]
+        if terrain {
+            &[
+                "/Game/Aberration/WeaponMap/Textures/MapAberrationTwitchCon.MapAberrationTwitchCon",
+                "/Game/Aberration/WeaponMap/Textures/RespawnMapTwitchCon.RespawnMapTwitchCon",
+            ]
+        } else {
+            &[
+                "/Game/Aberration/WeaponMap/Textures/RespawnMapTwitchCon.RespawnMapTwitchCon",
+                "/Game/Aberration/WeaponMap/Textures/MapAberrationTwitchCon.MapAberrationTwitchCon",
+            ]
+        }
     } else if lower.contains("extinction") {
-        &[
-            "/Game/Extinction/WeaponMap/Textures/T_PagesTop_GPSExtinction_D_1024x1024.T_PagesTop_GPSExtinction_D_1024x1024",
-            "/Game/Extinction/WeaponMap/Textures/SpawnMapFilledExtinction.SpawnMapFilledExtinction",
-        ]
+        if terrain {
+            &[
+                "/Game/Extinction/WeaponMap/Textures/T_PagesTop_GPSExtinction_D_1024x1024.T_PagesTop_GPSExtinction_D_1024x1024",
+                "/Game/Extinction/WeaponMap/Textures/SpawnMapFilledExtinction.SpawnMapFilledExtinction",
+            ]
+        } else {
+            &[
+                "/Game/Extinction/WeaponMap/Textures/SpawnMapFilledExtinction.SpawnMapFilledExtinction",
+                "/Game/Extinction/WeaponMap/Textures/T_PagesTop_GPSExtinction_D_1024x1024.T_PagesTop_GPSExtinction_D_1024x1024",
+            ]
+        }
     } else if lower.contains("gen2") || lower.contains("genesis2") {
         &["/Game/Genesis2/UI/Gen2_Map.Gen2_Map"]
     } else if lower.contains("genesis") {
-        &[
-            "/Game/Genesis/UI/Map/GenesisHandmadeMapV1.GenesisHandmadeMapV1",
-            "/Game/Genesis/UI/Map/GenesisMapV1.GenesisMapV1",
-        ]
+        if terrain {
+            &[
+                "/Game/Genesis/UI/Map/GenesisHandmadeMapV1.GenesisHandmadeMapV1",
+                "/Game/Genesis/UI/Map/GenesisMapV1.GenesisMapV1",
+            ]
+        } else {
+            &[
+                "/Game/Genesis/UI/Map/GenesisMapV1.GenesisMapV1",
+                "/Game/Genesis/UI/Map/GenesisHandmadeMapV1.GenesisHandmadeMapV1",
+            ]
+        }
     } else if lower.contains("scorched") {
         &["/Game/ScorchedEarth/WeaponMap/Textures/SpawnMapFilledScorched.SpawnMapFilledScorched"]
     } else if lower.contains("center") {
@@ -409,12 +458,44 @@ fn loader_fns() -> Option<&'static LoaderFns> {
         .as_ref()
 }
 
+/// Retry cooldown after a failed (`0`) asset lookup so late-streaming cooked textures recover
+/// instead of staying missing for the entire session.
+const MISS_RETRY_COOLDOWN: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy)]
+struct CachedRes {
+    #[allow(dead_code)]
+    obj: usize,
+    res: usize,
+    retry_after: Option<Instant>,
+}
+
+impl CachedRes {
+    fn hit(obj: usize, res: usize) -> Self {
+        Self { obj, res, retry_after: None }
+    }
+
+    fn miss(now: Instant) -> Self {
+        Self { obj: 0, res: 0, retry_after: Some(now + MISS_RETRY_COOLDOWN) }
+    }
+
+    fn ready(&self, now: Instant) -> Option<usize> {
+        if self.res >= 0x10000 {
+            Some(self.res)
+        } else if self.retry_after.is_some_and(|until| now < until) {
+            Some(0)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Default)]
 struct ArkUiAssetCache {
-    textures: HashMap<ArkUiTex, (usize, usize)>, // (uobj, ftexture_res)
-    fonts: HashMap<u8, usize>,                   // style_idx -> ufont*
-    item_icons: HashMap<String, (usize, usize)>, // bp_path -> (uobj, ftexture_res)
-    local_maps: HashMap<(String, bool), (usize, usize)>,
+    textures: HashMap<ArkUiTex, CachedRes>,
+    fonts: HashMap<u8, CachedRes>,
+    item_icons: HashMap<String, CachedRes>,
+    local_maps: HashMap<(String, bool), CachedRes>,
     pinned_objects: Vec<usize>,
 }
 
@@ -498,9 +579,12 @@ unsafe fn current_primal_game_data(f: &LoaderFns) -> *const c_void {
 /// Resolves a cooked ARK `UTexture2D` `FTexture*` pointer lazily on the Game Thread.
 /// Returns `0` cleanly when running offline (unit tests) or if the asset is unavailable.
 pub fn resolve_ui_tex(tex: ArkUiTex) -> usize {
+    let now = Instant::now();
     if let Ok(c) = cache().lock() {
-        if let Some(&(_, res)) = c.textures.get(&tex) {
-            return res;
+        if let Some(entry) = c.textures.get(&tex) {
+            if let Some(res) = entry.ready(now) {
+                return res;
+            }
         }
     }
     let Some(f) = loader_fns() else {
@@ -542,8 +626,10 @@ pub fn resolve_ui_tex(tex: ArkUiTex) -> usize {
     if let Ok(mut c) = cache().lock() {
         if res >= 0x10000 {
             unsafe { pin_uobject(&mut c, obj as usize) };
+            c.textures.insert(tex, CachedRes::hit(obj as usize, res));
+        } else {
+            c.textures.insert(tex, CachedRes::miss(now));
         }
-        c.textures.insert(tex, (obj as usize, res));
     }
     res
 }
@@ -558,9 +644,12 @@ pub fn tex_ref(tex: ArkUiTex) -> TextureRef {
 /// lazily on the Game Thread. Returns null cleanly when offline so `CanvasCtx` falls back to `AShooterHUD` fonts.
 pub fn resolve_font(style: TextStyle) -> *mut c_void {
     let key = style.cache_idx();
+    let now = Instant::now();
     if let Ok(c) = cache().lock() {
-        if let Some(&ptr) = c.fonts.get(&key) {
-            return ptr as *mut c_void;
+        if let Some(entry) = c.fonts.get(&key) {
+            if let Some(ptr) = entry.ready(now) {
+                return ptr as *mut c_void;
+            }
         }
     }
     let Some(f) = loader_fns() else {
@@ -575,8 +664,10 @@ pub fn resolve_font(style: TextStyle) -> *mut c_void {
     if let Ok(mut c) = cache().lock() {
         if ptr >= 0x10000 {
             unsafe { pin_uobject(&mut c, ptr) };
+            c.fonts.insert(key, CachedRes::hit(ptr, ptr));
+        } else {
+            c.fonts.insert(key, CachedRes::miss(now));
         }
-        c.fonts.insert(key, ptr);
     }
     ptr as *mut c_void
 }
@@ -588,9 +679,12 @@ pub fn resolve_item_icon(bp_path: &str) -> usize {
     if bp.is_empty() {
         return 0;
     }
+    let now = Instant::now();
     if let Ok(c) = cache().lock() {
-        if let Some(&(_, res)) = c.item_icons.get(bp) {
-            return res;
+        if let Some(entry) = c.item_icons.get(bp) {
+            if let Some(res) = entry.ready(now) {
+                return res;
+            }
         }
     }
     let Some(f) = loader_fns() else {
@@ -629,8 +723,10 @@ pub fn resolve_item_icon(bp_path: &str) -> usize {
     if let Ok(mut c) = cache().lock() {
         if res >= 0x10000 {
             unsafe { pin_uobject(&mut c, icon_obj as usize) };
+            c.item_icons.insert(bp.to_string(), CachedRes::hit(icon_obj as usize, res));
+        } else {
+            c.item_icons.insert(bp.to_string(), CachedRes::miss(now));
         }
-        c.item_icons.insert(bp.to_string(), (icon_obj as usize, res));
     }
     res
 }
@@ -638,9 +734,12 @@ pub fn resolve_item_icon(bp_path: &str) -> usize {
 /// Resolves the official cooked local ARK map texture for `map_name` (`0` bytes downloaded from VPS!).
 pub fn resolve_local_map_tex(map_name: &str, terrain: bool) -> usize {
     let key = (map_name.to_ascii_lowercase(), terrain);
+    let now = Instant::now();
     if let Ok(c) = cache().lock() {
-        if let Some(&(_, res)) = c.local_maps.get(&key) {
-            return res;
+        if let Some(entry) = c.local_maps.get(&key) {
+            if let Some(res) = entry.ready(now) {
+                return res;
+            }
         }
     }
     let Some(f) = loader_fns() else {
@@ -661,8 +760,10 @@ pub fn resolve_local_map_tex(map_name: &str, terrain: bool) -> usize {
     if let Ok(mut c) = cache().lock() {
         if res >= 0x10000 {
             unsafe { pin_uobject(&mut c, found_obj as usize) };
+            c.local_maps.insert(key, CachedRes::hit(found_obj as usize, res));
+        } else {
+            c.local_maps.insert(key, CachedRes::miss(now));
         }
-        c.local_maps.insert(key, (found_obj as usize, res));
     }
     res
 }
@@ -967,5 +1068,33 @@ mod tests {
         assert_eq!(resolve_quality_color(3).to_fcolor_u32() & 0x00FF_FFFF, 0x00FF_00FF);
         assert_eq!(resolve_quality_color(4).to_fcolor_u32() & 0x00FF_FFFF, 0x00FF_FF00);
         assert_eq!(resolve_quality_color(5).to_fcolor_u32() & 0x00FF_FFFF, 0x0000_FFFF);
+    }
+
+    #[test]
+    fn non_panel_icons_never_fall_back_to_solid_blue_boxes_and_misses_retry() {
+        for icon in [
+            ArkUiTex::SkullIcon,
+            ArkUiTex::IconPlayerCorpse,
+            ArkUiTex::IconMapMarker,
+            ArkUiTex::PoiLocation,
+            ArkUiTex::PoiArrow,
+            ArkUiTex::CircleGlow,
+            ArkUiTex::IconBedSelected,
+        ] {
+            assert!(!icon.is_panel_frame(), "{icon:?} must not be treated as a panel frame");
+            let (fill, border) = icon.fallback_colors();
+            assert_eq!(fill.a, 0.0, "{icon:?} fallback fill must be transparent");
+            assert_eq!(border.a, 0.0, "{icon:?} fallback border must be transparent");
+        }
+        assert!(ArkUiTex::BigBackground.is_panel_frame());
+        assert!(ArkUiTex::StatsBtnNormal.is_panel_frame());
+
+        // Failed lookup (`0`) retries after cooldown instead of poisoning session forever.
+        let t0 = Instant::now();
+        let miss = CachedRes::miss(t0);
+        assert_eq!(miss.ready(t0 + Duration::from_millis(500)), Some(0));
+        assert_eq!(miss.ready(t0 + MISS_RETRY_COOLDOWN + Duration::from_millis(10)), None);
+        let hit = CachedRes::hit(0x20000, 0x30000);
+        assert_eq!(hit.ready(t0 + Duration::from_secs(600)), Some(0x30000));
     }
 }

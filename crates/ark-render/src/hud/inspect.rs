@@ -537,6 +537,7 @@ impl<'a> JParser<'a> {
 fn parse_stats_jval(v: &JVal) -> Option<CharacterStats> {
     let mut st = CharacterStats::default();
     let mut any = false;
+    // 1. Nested array layout (`cur`, `max`, `wpts`, `tpts`, `ins`)
     if let Some(arr) = v.get("cur").or_else(|| v.get("current")).and_then(JVal::as_arr) {
         for (i, x) in arr.iter().take(12).enumerate() {
             if let Some(val) = x.as_f32() {
@@ -553,7 +554,12 @@ fn parse_stats_jval(v: &JVal) -> Option<CharacterStats> {
             }
         }
     }
-    if let Some(arr) = v.get("wpts").or_else(|| v.get("wild")).and_then(JVal::as_arr) {
+    if let Some(arr) = v
+        .get("wpts")
+        .or_else(|| v.get("wild_pts"))
+        .or_else(|| v.get("wild"))
+        .and_then(JVal::as_arr)
+    {
         for (i, x) in arr.iter().take(12).enumerate() {
             if let Some(val) = x.as_u64() {
                 st.wild_pts[i] = val.min(255) as u8;
@@ -562,7 +568,12 @@ fn parse_stats_jval(v: &JVal) -> Option<CharacterStats> {
             }
         }
     }
-    if let Some(arr) = v.get("tpts").or_else(|| v.get("tamed")).and_then(JVal::as_arr) {
+    if let Some(arr) = v
+        .get("tpts")
+        .or_else(|| v.get("tamed_pts"))
+        .or_else(|| v.get("tamed"))
+        .and_then(JVal::as_arr)
+    {
         for (i, x) in arr.iter().take(12).enumerate() {
             if let Some(val) = x.as_u64() {
                 st.tamed_pts[i] = val.min(255) as u8;
@@ -574,6 +585,56 @@ fn parse_stats_jval(v: &JVal) -> Option<CharacterStats> {
     if let Some(arr) = v.get("ins").and_then(JVal::as_arr) {
         st.hypo_insulation = arr.first().and_then(JVal::as_f32).unwrap_or(0.0);
         st.hyper_insulation = arr.get(1).and_then(JVal::as_f32).unwrap_or(0.0);
+        any = true;
+    }
+
+    // 2. Flat `livemods/src/map_inspect.rs` fields (`survivor` / `mount` / `pet` objects)
+    let flat_pairs: [(&str, &str, usize); 7] = [
+        ("hp", "max_hp", 0),
+        ("stam", "max_stam", 1),
+        ("torpor", "max_torpor", 2),
+        ("oxy", "max_oxy", 3),
+        ("food", "max_food", 4),
+        ("water", "max_water", 5),
+        ("weight", "max_weight", 7),
+    ];
+    for (cur_k, max_k, idx) in flat_pairs {
+        if let Some(cur) = v.get(cur_k).and_then(JVal::as_f32) {
+            st.current[idx] = cur;
+            any = true;
+        }
+        if let Some(mx) = v.get(max_k).and_then(JVal::as_f32) {
+            st.max[idx] = mx;
+            any = true;
+        }
+    }
+    if let Some(m) = v.get("melee_pct").and_then(JVal::as_f32) {
+        st.current[8] = m;
+        st.max[8] = m;
+        any = true;
+    }
+    if let Some(sp) = v.get("speed_pct").and_then(JVal::as_f32) {
+        st.current[9] = sp;
+        st.max[9] = sp;
+        any = true;
+    }
+    if let Some(ft) = v.get("fort").and_then(JVal::as_f32) {
+        st.current[10] = ft;
+        st.max[10] = ft;
+        any = true;
+    }
+    if let Some(cr) = v.get("craft_pct").and_then(JVal::as_f32) {
+        st.current[11] = cr;
+        st.max[11] = cr;
+        any = true;
+    }
+    if let Some(hypo) = v.get("hypo").and_then(JVal::as_f32) {
+        st.hypo_insulation = hypo;
+        any = true;
+    }
+    if let Some(hyper) = v.get("hyper").and_then(JVal::as_f32) {
+        st.hyper_insulation = hyper;
+        any = true;
     }
     any.then_some(st)
 }
@@ -695,9 +756,15 @@ fn parse_dino_jval(v: &JVal) -> Option<InspectDino> {
     };
     let stats = v.get("stats").and_then(parse_stats_jval).or_else(|| parse_stats_jval(v));
     let is_female = v.get("female").or_else(|| v.get("f")).and_then(JVal::as_bool);
-    let imprint_pct = v.get("imprint").or_else(|| v.get("imp")).and_then(JVal::as_f32).map(|x| {
-        if x <= 1.01 { x * 100.0 } else { x }
-    });
+    let imprint_pct = v
+        .get("imprint_pct")
+        .and_then(JVal::as_f32)
+        .or_else(|| {
+            v.get("imprint")
+                .or_else(|| v.get("imp"))
+                .and_then(JVal::as_f32)
+                .map(|x| if x <= 1.01 { x * 100.0 } else { x })
+        });
     let imprinter = v.get("imprinter").and_then(JVal::as_str).unwrap_or("").to_string();
     let mut color_regions = [0u8; 6];
     if let Some(arr) = v.get("colors").or_else(|| v.get("clr")).and_then(JVal::as_arr) {
@@ -723,11 +790,21 @@ fn parse_dino_jval(v: &JVal) -> Option<InspectDino> {
     })
 }
 
-/// Parses server `inspect_res <json>` / `inspect_data <json>` payload into a typed `PlayerLoadout`.
-pub fn parse_inspect_json(raw: &str) -> Option<PlayerLoadout> {
-    let root = JParser::new(raw.trim()).parse_val(0)?;
+/// Parses server `inspect_res <json>` / `inspect_data <json>` payload into either a typed
+/// `PlayerLoadout` or a human-readable error message when `"ok": false`.
+pub fn parse_inspect_response(raw: &str) -> Result<PlayerLoadout, String> {
+    let root = JParser::new(raw.trim())
+        .parse_val(0)
+        .ok_or_else(|| "Malformed inspect response".to_string())?;
     if root.get("ok").and_then(JVal::as_bool) == Some(false) {
-        return None;
+        let code = root.get("err").and_then(JVal::as_str).unwrap_or("unavailable");
+        let friendly = match code {
+            "forbidden" => "Inspect blocked by server visibility policy",
+            "not_found" => "Player is no longer online",
+            "rate_limited" => "Inspect rate-limited — try again",
+            other => other,
+        };
+        return Err(friendly.to_string());
     }
     let pid = root.get("pid").and_then(JVal::as_i64).unwrap_or(0);
     let steam_id = root
@@ -736,19 +813,47 @@ pub fn parse_inspect_json(raw: &str) -> Option<PlayerLoadout> {
         .or_else(|| root.get("s64"))
         .and_then(JVal::as_u64)
         .unwrap_or_else(|| if pid > 76561190000000000 { pid as u64 } else { 0 });
-    let name = root.get("name").or_else(|| root.get("n")).and_then(JVal::as_str)?.trim().to_string();
-    let tribe = root.get("tribe").or_else(|| root.get("tr")).and_then(JVal::as_str).unwrap_or("").trim().to_string();
-    let level = root.get("lvl").or_else(|| root.get("level")).and_then(JVal::as_u64).unwrap_or(1) as u32;
+    let name = root
+        .get("name")
+        .or_else(|| root.get("n"))
+        .or_else(|| root.get("survivor").and_then(|s| s.get("name")))
+        .and_then(JVal::as_str)
+        .ok_or_else(|| "Missing player name in inspect response".to_string())?
+        .trim()
+        .to_string();
+    let tribe = root
+        .get("tribe")
+        .or_else(|| root.get("tr"))
+        .or_else(|| root.get("survivor").and_then(|s| s.get("tribe")))
+        .and_then(JVal::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let level = root
+        .get("lvl")
+        .or_else(|| root.get("level"))
+        .or_else(|| root.get("survivor").and_then(|s| s.get("level")))
+        .and_then(JVal::as_u64)
+        .unwrap_or(1) as u32;
     let (hp, max_hp) = if let Some(arr) = root.get("hp").and_then(JVal::as_arr) {
         (
             arr.first().and_then(JVal::as_f32).unwrap_or(100.0),
             arr.get(1).and_then(JVal::as_f32).unwrap_or(100.0).max(1.0),
         )
+    } else if let Some(surv) = root.get("survivor") {
+        (
+            surv.get("hp").and_then(JVal::as_f32).unwrap_or(100.0),
+            surv.get("max_hp").and_then(JVal::as_f32).unwrap_or(100.0).max(1.0),
+        )
     } else {
         (100.0, 100.0)
     };
     let is_female = root.get("female").or_else(|| root.get("f")).and_then(JVal::as_bool);
-    let stats = root.get("stats").and_then(parse_stats_jval).or_else(|| parse_stats_jval(&root));
+    let stats = root
+        .get("survivor")
+        .and_then(parse_stats_jval)
+        .or_else(|| root.get("stats").and_then(parse_stats_jval))
+        .or_else(|| parse_stats_jval(&root));
 
     let mut equipped = Vec::new();
     if let Some(arr) = root.get("eq").and_then(JVal::as_arr) {
@@ -772,7 +877,7 @@ pub fn parse_inspect_json(raw: &str) -> Option<PlayerLoadout> {
     let shoulder_pet = root.get("pet").and_then(parse_dino_jval);
     let mount = root.get("mount").and_then(parse_dino_jval);
 
-    Some(PlayerLoadout {
+    Ok(PlayerLoadout {
         steam_id,
         pid,
         name,
@@ -788,6 +893,12 @@ pub fn parse_inspect_json(raw: &str) -> Option<PlayerLoadout> {
         shoulder_pet,
         mount,
     })
+}
+
+/// Parses server `inspect_res <json>` / `inspect_data <json>` payload into a typed `PlayerLoadout`.
+#[allow(dead_code)]
+pub fn parse_inspect_json(raw: &str) -> Option<PlayerLoadout> {
+    parse_inspect_response(raw).ok()
 }
 
 // ---------------------------------------------------------------------------
@@ -1052,6 +1163,7 @@ pub struct InspectPanelState {
     pub target_name: String,
     pub target_query_id: String,
     pub loadout: Option<PlayerLoadout>,
+    pub error_msg: Option<String>,
     pub view_mode: InspectViewMode,
     pub orbit_yaw_deg: f32,
     pub orbit_pitch_deg: f32,
@@ -1067,6 +1179,7 @@ impl Default for InspectPanelState {
             target_name: String::new(),
             target_query_id: String::new(),
             loadout: None,
+            error_msg: None,
             view_mode: InspectViewMode::Character,
             orbit_yaw_deg: 28.0,
             orbit_pitch_deg: 8.0,
@@ -1082,12 +1195,15 @@ impl InspectPanelState {
         self.open = true;
         self.target_query_id = query_id;
         self.target_name = name;
+        self.loadout = None;
+        self.error_msg = None;
         self.view_mode = InspectViewMode::Character;
         self.dragging_orbit = false;
     }
 
     pub fn close(&mut self) {
         self.open = false;
+        self.error_msg = None;
         self.dragging_orbit = false;
     }
 }
@@ -1376,6 +1492,8 @@ pub fn draw_inspect_panel(
         } else {
             format!("{}  [{}]  •  LVL {}", title_name.to_ascii_uppercase(), l.tribe.to_ascii_uppercase(), l.level)
         }
+    } else if state.error_msg.is_some() {
+        format!("INSPECT UNAVAILABLE  •  {}", title_name.to_ascii_uppercase())
     } else {
         format!("INSPECTING {}...", title_name.to_ascii_uppercase())
     };
@@ -1673,24 +1791,50 @@ pub fn draw_inspect_panel(
     // -----------------------------------------------------------------------
     // RIGHT COLUMN: Authentic ARK `UUI_DinoInventory` / `CharacterStatsPanel`
     // -----------------------------------------------------------------------
-    match state.view_mode {
-        InspectViewMode::Mount => {
-            if let Some(mount) = state.loadout.as_ref().and_then(|l| l.mount.as_ref()) {
-                draw_ark_dino_stats_column(list, right_x, body_y, right_w, body_h, mount, true);
-            } else if let Some(l) = state.loadout.as_ref() {
-                draw_ark_survivor_stats_column(list, right_x, body_y, right_w, body_h, l);
+    if let Some(ref err) = state.error_msg {
+        draw_ark_box(list, right_x, body_y + 12.0, right_w, 96.0, false);
+        list.draw_styled_text(
+            right_x + right_w * 0.5,
+            body_y + 42.0,
+            "INSPECT FAILED",
+            TextStyle::HeaderGoBold,
+            FontKind::Normal,
+            0.84,
+            palette::DANGER,
+            TextAlign::Center,
+            true,
+        );
+        list.draw_styled_text(
+            right_x + right_w * 0.5,
+            body_y + 72.0,
+            err,
+            TextStyle::UiSemiBold,
+            FontKind::Small,
+            0.78,
+            palette::ARK_UI_TEXT,
+            TextAlign::Center,
+            true,
+        );
+    } else {
+        match state.view_mode {
+            InspectViewMode::Mount => {
+                if let Some(mount) = state.loadout.as_ref().and_then(|l| l.mount.as_ref()) {
+                    draw_ark_dino_stats_column(list, right_x, body_y, right_w, body_h, mount, true);
+                } else if let Some(l) = state.loadout.as_ref() {
+                    draw_ark_survivor_stats_column(list, right_x, body_y, right_w, body_h, l);
+                }
             }
-        }
-        InspectViewMode::Pet => {
-            if let Some(pet) = state.loadout.as_ref().and_then(|l| l.shoulder_pet.as_ref()) {
-                draw_ark_dino_stats_column(list, right_x, body_y, right_w, body_h, pet, false);
-            } else if let Some(l) = state.loadout.as_ref() {
-                draw_ark_survivor_stats_column(list, right_x, body_y, right_w, body_h, l);
+            InspectViewMode::Pet => {
+                if let Some(pet) = state.loadout.as_ref().and_then(|l| l.shoulder_pet.as_ref()) {
+                    draw_ark_dino_stats_column(list, right_x, body_y, right_w, body_h, pet, false);
+                } else if let Some(l) = state.loadout.as_ref() {
+                    draw_ark_survivor_stats_column(list, right_x, body_y, right_w, body_h, l);
+                }
             }
-        }
-        InspectViewMode::Character => {
-            if let Some(l) = state.loadout.as_ref() {
-                draw_ark_survivor_stats_column(list, right_x, body_y, right_w, body_h, l);
+            InspectViewMode::Character => {
+                if let Some(l) = state.loadout.as_ref() {
+                    draw_ark_survivor_stats_column(list, right_x, body_y, right_w, body_h, l);
+                }
             }
         }
     }
@@ -2106,5 +2250,75 @@ mod tests {
         assert!(quat.iter().all(|v| v.is_finite()));
         let qlen = (quat[0].powi(2) + quat[1].powi(2) + quat[2].powi(2) + quat[3].powi(2)).sqrt();
         assert!((qlen - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn parses_live_server_flat_survivor_mount_schema_and_ok_false_errors() {
+        let srv_json = r#"{
+            "ok": true,
+            "s64": "76561198000000042",
+            "pid": 987654,
+            "n": "Shane",
+            "tr": "Alpha",
+            "tid": 100001,
+            "alive": true,
+            "lvl": 105,
+            "hp": [420.3, 500],
+            "survivor": {
+                "name": "Shane",
+                "tribe": "Alpha",
+                "level": 105,
+                "hp": 420.3, "max_hp": 500,
+                "stam": 155, "max_stam": 160,
+                "oxy": 100, "max_oxy": 100,
+                "food": 94.5, "max_food": 100,
+                "water": 88, "max_water": 100,
+                "weight": 184.2, "max_weight": 450,
+                "melee_pct": 125, "speed_pct": 124,
+                "fort": 20, "craft_pct": 150,
+                "torpor": 12.5, "max_torpor": 200,
+                "hypo": 45, "hyper": 60,
+                "total_armor": 992
+            },
+            "eq": [],
+            "hb": [],
+            "pet": null,
+            "mount": {
+                "cls": "Ptero_Character_BP_C",
+                "n": "Skybolt", "name": "Skybolt",
+                "sp": "Pteranodon", "species": "Pteranodon",
+                "lvl": 291, "level": 291,
+                "female": true,
+                "hp": 2420, "max_hp": 2640,
+                "weight": 112, "max_weight": 345,
+                "melee_pct": 384.5,
+                "imprint_pct": 100,
+                "stam": 780, "max_stam": 840,
+                "oxy": 390, "max_oxy": 390,
+                "food": 3420, "max_food": 4200,
+                "speed_pct": 136.5,
+                "torpor": 0, "max_torpor": 1480,
+                "wild_pts": [42, 38, 0, 22, 28, 0, 0, 36, 44, 0],
+                "tamed_pts": [18, 12, 0, 0, 0, 0, 0, 8, 16, 0],
+                "colors": [14, 36, 0, 79, 14, 2]
+            }
+        }"#;
+        let l = parse_inspect_response(srv_json).expect("server flat JSON must parse");
+        let ss = l.stats.as_ref().expect("survivor stats parsed");
+        assert!((ss.current[1] - 155.0).abs() < 0.1 && (ss.max[1] - 160.0).abs() < 0.1);
+        assert!((ss.percent_stat(8) - 125.0).abs() < 0.1);
+        assert!((ss.hypo_insulation - 45.0).abs() < 0.1 && (ss.hyper_insulation - 60.0).abs() < 0.1);
+
+        let m = l.mount.as_ref().expect("mount parsed");
+        assert_eq!(m.imprint_pct, Some(100.0));
+        let ms = m.stats.as_ref().expect("mount stats parsed");
+        assert!((ms.current[1] - 780.0).abs() < 0.1 && (ms.max[1] - 840.0).abs() < 0.1);
+        assert_eq!(ms.wild_pts[0], 42);
+        assert_eq!(ms.tamed_pts[0], 18);
+        assert_eq!(ms.points_label(0).as_deref(), Some("(42+18)"));
+
+        // `{"ok":false,"err":"forbidden"}` yields Err with clear user-facing error instead of silent None.
+        let err = parse_inspect_response(r#"{"ok":false,"err":"forbidden"}"#).unwrap_err();
+        assert!(err.contains("blocked"));
     }
 }

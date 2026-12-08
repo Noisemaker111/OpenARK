@@ -176,6 +176,16 @@ pub fn note_window(hwnd: *mut c_void) {
     }
 }
 
+/// Returns the last observed visible ARK top-level HWND (or null if none recorded yet).
+pub fn ark_hwnd() -> *mut c_void {
+    let hwnd = ARK_HWND.load(Relaxed) as *mut c_void;
+    if !hwnd.is_null() && unsafe { IsWindow(hwnd) } != 0 {
+        hwnd
+    } else {
+        std::ptr::null_mut()
+    }
+}
+
 /// Forces borderless `WS_POPUP` ARK to take foreground focus on `WM_MOUSEACTIVATE` when the
 /// user clicks back into an unfocused, non-minimized ARK window.
 pub fn on_mouse_activate(hwnd: *mut c_void) {

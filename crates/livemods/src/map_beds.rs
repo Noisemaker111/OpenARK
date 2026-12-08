@@ -155,6 +155,13 @@ fn dist_sq(a: [f32; 3], b: [f32; 3]) -> f32 {
     dx * dx + dy * dy + dz * dz
 }
 
+/// Resolves effective bed remote-wake mode: admins default to keep-inventory `Teleport`
+/// so they can click any bed on the map to fast-travel there without losing gear.
+#[inline]
+pub fn effective_bed_remote_wake(policy: BedRemoteWake, is_admin: bool) -> BedRemoteWake {
+    if is_admin { BedRemoteWake::Teleport } else { policy }
+}
+
 /// Validates ownership, cooldown, life state, and source-bed proximity / remote-wake policy
 /// to decide the exact safe server action for `arkmods bedwake <bed_id>`.
 #[allow(clippy::too_many_arguments)]
@@ -345,9 +352,13 @@ mod live {
                 continue;
             };
             let team = reflect::get::<i32>(bed, "TargetingTeam").unwrap_or(0);
-            let (pos, yaw) = actor_location_yaw(bed)
-                .or_else(|| actor_root_location(bed).map(|v| ([v.x, v.y, v.z], 0.0)))
-                .unwrap_or(([0.0; 3], 0.0));
+            let rel = actor_location_yaw(bed);
+            let yaw = rel.map_or(0.0, |(_, y)| if y.is_finite() { y } else { 0.0 });
+            let pos = actor_root_location(bed)
+                .map(|v| [v.x, v.y, v.z])
+                .filter(|p| p.iter().all(|c| c.is_finite()) && (p[0] != 0.0 || p[1] != 0.0 || p[2] != 0.0))
+                .or_else(|| rel.map(|(p, _)| p))
+                .unwrap_or([0.0; 3]);
             let name = reflect::get_fstring(bed, "BedName").unwrap_or_default();
             let next_use = reflect::get::<f64>(bed, "NextAllowedUseTime").unwrap_or(0.0);
             let cooldown_time = reflect::get::<f32>(bed, "UseCooldownTime").unwrap_or(300.0);
@@ -431,6 +442,8 @@ mod live {
             None
         };
         let policy = map_social::current_policy(dir);
+        let is_admin = players::is_admin(p) == Some(true);
+        let remote_wake = effective_bed_remote_wake(policy.bed_remote_wake, is_admin);
         let action = match plan_bed_wake(
             &entries,
             bed_id,
@@ -439,7 +452,7 @@ mod live {
             alive,
             is_riding,
             player_pos,
-            policy.bed_remote_wake,
+            remote_wake,
         ) {
             Ok(a) => a,
             Err(why) => {
@@ -663,5 +676,8 @@ mod tests {
             assert!(c.len() <= 240, "chunk {idx} exceeded budget: {}", c.len());
             assert!(c.starts_with(&format!("mapbeds {}/{} ", idx + 1, chunks.len())));
         }
+        assert_eq!(effective_bed_remote_wake(BedRemoteWake::Off, false), BedRemoteWake::Off);
+        assert_eq!(effective_bed_remote_wake(BedRemoteWake::Off, true), BedRemoteWake::Teleport);
+        assert_eq!(effective_bed_remote_wake(BedRemoteWake::Teleport, false), BedRemoteWake::Teleport);
     }
 }
