@@ -13,7 +13,7 @@ import {
   Check,
   Loader2,
 } from "lucide-react";
-import type { ClientInfo, LogsResp, MapStatus, SettingsResp, StatusResp } from "../lib/types";
+import type { ClientInfo, ClientPlayerVersion, LogsResp, MapStatus, SettingsResp, StatusResp } from "../lib/types";
 import { durSec, formatGb, post } from "../lib/api";
 import { arkJoinLink, readHasSpeedupPack, steamLink as buildSteamLink, steamQueryAddr, writeHasSpeedupPack } from "../lib/format";
 import { notify, track } from "../lib/notify";
@@ -79,6 +79,11 @@ export function ClusterView({
   const busyMap = (m: string) => status.jobs.some((j) => j.running && (!j.map || j.map === m));
 
   const primaryMap = online.find((m) => m.map === "TheIsland") || online[0] || status.maps[0];
+  const latestPayloadVer = clientInfo?.payload?.version ?? 0;
+  const playerVersions = new Map<string, ClientPlayerVersion>();
+  for (const cp of clientInfo?.players ?? []) {
+    if (cp.player) playerVersions.set(cp.player.toLowerCase(), cp);
+  }
   const pw = status.join.password || "";
   const fastJoin = (m: MapStatus) => arkJoinLink(m, pw);
   const steamLink = (m: MapStatus) => buildSteamLink(m, pw);
@@ -168,6 +173,7 @@ export function ClusterView({
             <div className="text-sm font-semibold text-fg">{status.join.name}</div>
             <div className="mt-0.5 text-xs text-muted">
               {running.length} of {status.maps.length} maps running · {totalPlayers} playing · CPU {totalCpu.toFixed(0)}% · {formatGb(totalRam)}
+              {latestPayloadVer > 0 ? ` · JonsPatch v${latestPayloadVer}` : ""}
             </div>
             {primaryMap && (
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-subtle">
@@ -242,9 +248,9 @@ export function ClusterView({
               <div className="min-w-0 space-y-1">
                 <p className="text-fg-2">
                   One-time loader (<span className="font-mono">d3d11.dll</span> v{clientInfo.loader_version ?? 1},{" "}
-                  {clientInfo.size_mb?.toFixed(2)} MB): install once and never again. Signed updates
-                  {clientInfo.payload ? ` (current payload v${clientInfo.payload.version}${clientInfo.payload.note ? ` — ${clientInfo.payload.note}` : ""})` : ""}{" "}
-                  hot-load automatically over HTTPS when you launch or join.
+                  {clientInfo.size_mb?.toFixed(2)} MB): install once, never reinstall again. Signed updates
+                  {clientInfo.payload ? ` (active v${clientInfo.payload.version}${clientInfo.payload.note ? ` — ${clientInfo.payload.note}` : ""})` : ""}{" "}
+                  hot-reload automatically in-game within ~5 seconds with zero disconnect or restart.
                 </p>
                 {clientInfo.sha256 && <p className="truncate font-mono text-[11px] text-subtle">Loader SHA-256 {clientInfo.sha256}</p>}
                 <label className="inline-flex cursor-pointer items-center gap-2 pt-1 text-fg-2">
@@ -264,24 +270,34 @@ export function ClusterView({
             </div>
             {clientInfo.players && clientInfo.players.length > 0 && (
               <div className="border-t border-line pt-2 space-y-1">
-                <div className="text-[11px] font-medium text-subtle">Player payload versions</div>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-fg-2">
+                <div className="text-[11px] font-medium text-subtle">
+                  Player payload versions{latestPayloadVer > 0 ? ` (latest v${latestPayloadVer})` : ""}
+                </div>
+                <div className="divide-y divide-line rounded border border-line bg-bg/50">
                   {clientInfo.players.map((p) => {
                     const who = p.player || p.machine || "Unknown";
-                    const cur = clientInfo.payload?.version ?? 0;
+                    const behind = latestPayloadVer > 0 && p.payload_version < latestPayloadVer;
+                    const warn = p.event === "rollback" || p.event === "refused" || behind;
                     const state =
                       p.event === "rollback"
                         ? "rolled back"
                         : p.event === "refused"
-                          ? "refused tampered"
-                          : cur > 0 && p.payload_version >= cur
-                            ? "current"
-                            : "behind";
+                          ? "refused bad signature"
+                          : !behind
+                            ? "up to date"
+                            : p.online_map
+                              ? `behind v${latestPayloadVer} · reloading (~5 s)`
+                              : `behind v${latestPayloadVer}`;
                     return (
-                      <span key={`${p.player}-${p.machine}`} className="font-mono">
-                        {who}: v{p.payload_version} ({state}
-                        {p.online_map ? `, on ${p.online_map}` : ""})
-                      </span>
+                      <div key={`${p.player}-${p.machine}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-[11px]">
+                        <span className="text-fg">
+                          {who}
+                          {p.online_map ? <span className="text-muted"> · on {p.online_map}</span> : null}
+                        </span>
+                        <span className={`font-mono ${warn ? "text-amber-300" : "text-fg-2"}`}>
+                          v{p.payload_version} · {state}
+                        </span>
+                      </div>
                     );
                   })}
                 </div>
@@ -368,6 +384,13 @@ export function ClusterView({
             const conLines = consoleLogs[m.map] || [];
             const needConfirmStop = confirmStop === `${m.map}:stop`;
             const needConfirmRestart = confirmStop === `${m.map}:restart`;
+            const behindCount =
+              latestPayloadVer > 0
+                ? m.players.filter((pl) => {
+                    const cp = playerVersions.get(pl.name.toLowerCase());
+                    return cp && cp.payload_version > 0 && cp.payload_version < latestPayloadVer;
+                  }).length
+                : 0;
 
             return (
               <div key={m.map}>
@@ -387,6 +410,11 @@ export function ClusterView({
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
                         <MapState state={m.state} />
                         {m.state !== "stopped" && <span>· {m.players.length} playing</span>}
+                        {behindCount > 0 && (
+                          <span className="text-amber-300">
+                            · {behindCount} behind v{latestPayloadVer}
+                          </span>
+                        )}
                         {m.stats && (
                           <span className="hidden sm:inline">
                             · {formatGb(m.stats.ram_mb)} · CPU {m.stats.cpu_percent.toFixed(0)}% · up {durSec(m.stats.uptime_s)}
@@ -474,8 +502,34 @@ export function ClusterView({
                       </Button>
                     </div>
                     {m.players.length > 0 && (
-                      <div className="text-xs text-muted">
-                        Playing: <span className="text-fg">{m.players.map((p) => p.name).join(", ")}</span>
+                      <div className="space-y-1 text-xs">
+                        <div className="text-muted">
+                          Playing{latestPayloadVer > 0 ? ` · latest client v${latestPayloadVer}` : ""}
+                        </div>
+                        <div className="divide-y divide-line rounded-md border border-line bg-bg/60">
+                          {m.players.map((pl) => {
+                            const cp = playerVersions.get(pl.name.toLowerCase());
+                            const ver = cp?.payload_version ?? 0;
+                            const behind = latestPayloadVer > 0 && ver > 0 && ver < latestPayloadVer;
+                            const warn = cp?.event === "rollback" || cp?.event === "refused" || behind;
+                            const verLabel =
+                              !cp || ver === 0
+                                ? "stock client"
+                                : cp.event === "rollback"
+                                  ? `v${ver} · rolled back`
+                                  : behind
+                                    ? `v${ver} · behind v${latestPayloadVer}`
+                                    : `v${ver} · current`;
+                            return (
+                              <div key={pl.id || pl.name} className="flex items-center justify-between gap-3 px-3 py-1.5">
+                                <span className="truncate text-fg">{pl.name}</span>
+                                <span className={`shrink-0 font-mono text-[11px] ${warn ? "text-amber-300" : "text-muted"}`}>
+                                  {verLabel}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
 

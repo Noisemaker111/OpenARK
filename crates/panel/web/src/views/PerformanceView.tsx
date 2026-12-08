@@ -1,5 +1,15 @@
 import type { StatusResp } from "../lib/types";
-import { CLIENT_CHANGES, CLIENT_COMPARE, SERVER_CHANGES, SERVER_COMPARE, type Compare } from "../lib/perfData";
+import {
+  CLIENT_CHANGES,
+  CLIENT_COMPARE,
+  COMBAT_WINS,
+  JOIN_WINS,
+  LIVE_UPDATE_WINS,
+  SERVER_CHANGES,
+  SERVER_COMPARE,
+  type Compare,
+  type WinRow,
+} from "../lib/perfData";
 import { formatGb } from "../lib/api";
 import { Card, CardHeader } from "../components/ui";
 
@@ -35,7 +45,7 @@ function Bars({ rows }: { rows: Compare[] }) {
                   <div className="h-2 flex-1">
                     <div className={`h-2 rounded-r ${color}`} style={{ width: `${Math.max(1.5, (v / max) * 100)}%` }} />
                   </div>
-                  <div className="w-24 shrink-0 text-right text-xs text-fg-2">
+                  <div className="w-28 shrink-0 text-right text-xs text-fg-2">
                     {fmt(v)}
                     {c.unit.startsWith("%") ? "" : " "}
                     {c.unit}
@@ -51,12 +61,32 @@ function Bars({ rows }: { rows: Compare[] }) {
   );
 }
 
+function WinRows({ rows }: { rows: WinRow[] }) {
+  return (
+    <div className="divide-y divide-line">
+      {rows.map((r) => (
+        <div key={r.what} className="px-4 py-3">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+            <div className="text-sm font-medium text-fg">{r.what}</div>
+            <div className="flex flex-wrap items-baseline gap-x-1.5 text-xs font-mono sm:shrink-0 sm:text-right">
+              <span className="text-subtle">{r.before}</span>
+              <span className="text-subtle">→</span>
+              <span className="font-semibold text-accent">{r.after}</span>
+            </div>
+          </div>
+          <div className="mt-1 text-xs text-muted">{r.outcome}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Changes({ rows }: { rows: Array<[string, string]> }) {
   return (
-    <div className="grid gap-x-6 gap-y-3 px-4 py-3 sm:grid-cols-2">
+    <div className="divide-y divide-line">
       {rows.map(([t, d]) => (
-        <div key={t}>
-          <div className="text-sm text-fg">{t}</div>
+        <div key={t} className="px-4 py-2.5">
+          <div className="text-xs font-medium text-fg">{t}</div>
           <div className="mt-0.5 text-xs text-muted">{d}</div>
         </div>
       ))}
@@ -73,8 +103,8 @@ export function PerformanceView({ status }: { status: StatusResp }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted">
-        This cluster runs ARK with our own fixes on both sides: the dedicated server is patched to do far less work per tick, and the optional speedup pack does
-        the same for your game. Same maps, same rules, same game; every number below was measured, stock against ours, on the same hardware.
+        Every number below was measured stock against our build on the same maps and hardware. Same ARK rules and world clocks, rebuilt to run smooth at 120 Hz
+        and update live without kicking players.
       </p>
 
       {online.length > 0 && (
@@ -88,7 +118,10 @@ export function PerformanceView({ status }: { status: StatusResp }) {
       )}
 
       <Card className="overflow-hidden">
-        <CardHeader title="The server" description="Less work per tick means smoother play with more people, more maps on one machine, and room to run at 120 ticks a second." />
+        <CardHeader
+          title="Server CPU & smooth ticks"
+          description="Less game-thread work per tick, background autosaves, and zero-poll live mods keep 120 Hz smooth with all 6 maps up."
+        />
         <Bars rows={SERVER_COMPARE} />
         <div className="border-t border-line">
           <Changes rows={SERVER_CHANGES} />
@@ -97,8 +130,32 @@ export function PerformanceView({ status }: { status: StatusResp }) {
 
       <Card className="overflow-hidden">
         <CardHeader
-          title="Your game, with the speedup pack"
-          description="Measured with the graphics card left out, so these are the frames your CPU can prepare. In play you get whichever is lower: this or what your graphics card can draw."
+          title="Combat & hit registration"
+          description="Shots, reloads, and creature hitboxes stay synced with what you see on screen."
+        />
+        <WinRows rows={COMBAT_WINS} />
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Server list & joins"
+          description="Fast server discovery, router-safe browsing, automatic mod installs, and instant crash recovery."
+        />
+        <WinRows rows={JOIN_WINS} />
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Zero-downtime live updates"
+          description="Server patches, client updates, and Workshop mods roll out while you play, backed by canary checks and instant rollback."
+        />
+        <WinRows rows={LIVE_UPDATE_WINS} />
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Your game, with JonsPatch (CPU FPS)"
+          description="Measured with the graphics card left out, so these are the frames your CPU can prepare. In play you get whichever is lower: this or what your GPU can draw."
         />
         <Bars rows={CLIENT_COMPARE} />
         <div className="border-t border-line">
