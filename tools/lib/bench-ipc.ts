@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, watch, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { WINCLIENT } from "./env.ts";
+import { WINCLIENT_TS } from "./env.ts";
 import { shQuote, sshRun } from "./ssh.ts";
 
 export const BENCH_FILES = {
@@ -413,9 +413,9 @@ export function acquireFifoLock(
   return unlock;
 }
 
-/** Queries a VPS Wine warm client's status via `winclient.sh warm-status` over the shared SSH mux. */
+/** Queries a VPS Wine warm client's status via `winclient.ts warm-status` over the shared SSH mux. */
 export async function queryVpsWarmStatus(tmName: string): Promise<WarmStatusResponse> {
-  const ws = await sshRun(`${WINCLIENT}/winclient.sh warm-status ${shQuote(tmName)} 2>/dev/null || true`, { capture: true });
+  const ws = await sshRun(`bun ${shQuote(WINCLIENT_TS)} warm-status ${shQuote(tmName)} 2>/dev/null || true`, { capture: true });
   if (ws.status === 0 && String(ws.stdout).trim()) {
     try {
       return JSON.parse(String(ws.stdout).trim()) as WarmStatusResponse;
