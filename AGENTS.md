@@ -103,7 +103,8 @@ bun tools/vps.ts ship [--dry-run]                       # unified build, stage, 
 - `crates/ark-render/src/lib.rs`: hot-swappable `ark_payload.dll` (`hooks.rs`, `vulkan.rs`,
   `cpufix.rs`, `visfix.rs`, `chunkmerge.rs`, `browserfix.rs`, `modsync.rs`, `hitreg.rs`,
   `bench.rs`, `bench_script.rs`, `sampler.rs`, `headless.rs`). `crates/arkrcon`: RCON client.
-- `crates/dxbc/src/spirv.rs`: DXBC-to-SPIR-V translator; `crates/dxbc/src/unreal.rs`: Unreal shader formats.
+- `crates/dxbc/src/spirv/mod.rs`: DXBC-to-SPIR-V translator; `crates/dxbc/src/unreal.rs`: Unreal shader formats.
+- `crates/ark-contracts` & `crates/ark-server-abi`: single compiler-checked source of truth for Gate/IPC contracts and verified Linux `ShooterGameServer` addresses/offsets.
 - `crates/arkfix`: Linux server hot-swappable perf/adaptive-tick/rejoin patches (`libarkfix.so`).
 - `crates/livemods`: live mod mounting, high-rate sync/animated hitboxes, hit judge, payload broadcast (`liblivemods.so`).
 - `crates/panel`: cluster website & `ark` CLI (`docs/panel.md`); `docs/analytics.md`: player analytics.
