@@ -277,26 +277,54 @@ pub fn encode_waypoint_del_cmd(id: &str) -> String {
     format!("mapwp_del {}", sanitize_field(id))
 }
 
-/// Decodes a shared waypoint received from the server (`mapwp` or `wp_set`).
-/// Accepts both:
-/// - `id|scope|owner_steam|tribe_id|icon|rrggbb|x|y|z|show3d|name|owner_name` (11-12 fields)
-/// - `id|owner_steam|owner_name|scope|icon|rrggbb|x|y|z|show3d|name` (blueprint `wp_set`, 11 fields)
+/// Decodes a shared waypoint received from the server (`mapwp_sync`, `mapwp`, or `wp_set`).
+/// Accepts all three wire layouts:
+/// - Server `mapwp_sync`: `id|scope|owner_steam|tribe_id|owner_name|x|y|z|rrggbb|icon|label` (11 fields)
+/// - Client `mapwp`: `id|scope|owner_steam|tribe_id|icon|rrggbb|x|y|z|show3d|name[|owner_name]` (11-12 fields)
+/// - Blueprint `wp_set`: `id|owner_steam|owner_name|scope|icon|rrggbb|x|y|z|show3d|name[|tribe_id]` (11-12 fields)
 pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
     let f: Vec<&str> = arg.split('|').collect();
-    if f.len() < 10 {
+    if f.len() < 11 {
         return None;
     }
-    // Distinguish by checking whether f[1] is a scope keyword ("tribe"/"friends"/"all"/"private")
-    // or a numeric Steam64 ID.
     let f1_is_scope = matches!(
         f[1].trim().to_ascii_lowercase().as_str(),
         "private" | "tribe" | "friends" | "friend" | "all" | "everyone" | "public"
     );
-    if f1_is_scope && f.len() >= 11 {
+    if f1_is_scope {
         let id = f[0].trim().to_string();
         let scope = ShareScope::parse(f[1]);
         let owner_steam_id = f[2].trim().parse::<u64>().unwrap_or(0);
         let tribe_id = f[3].trim().parse::<i32>().unwrap_or(0);
+        // Distinguish server `mapwp_sync` (`f[5..8]` = x|y|z, `f[8]` = hex color, `f[9]` = icon)
+        // from client `mapwp` (`f[4]` = icon, `f[5]` = hex color, `f[6..9]` = x|y|z).
+        let is_server_sync = is_hex_color(f[8])
+            && f[5].trim().parse::<f32>().is_ok()
+            && f[6].trim().parse::<f32>().is_ok()
+            && f[7].trim().parse::<f32>().is_ok();
+        if is_server_sync {
+            let owner_name = f[4].trim().to_string();
+            let world = [f[5].trim().parse().ok()?, f[6].trim().parse().ok()?, f[7].trim().parse().ok()?];
+            let color_hex = normalize_hex(f[8]);
+            let icon = WaypointIcon::parse(f[9]);
+            let name = f[10].trim().to_string();
+            let display = WaypointDisplay::CUSTOM_DEFAULT;
+            return Some(Waypoint {
+                id,
+                owner_steam_id,
+                owner_name,
+                tribe_id,
+                scope,
+                name,
+                icon,
+                color_hex,
+                world,
+                show_3d: false,
+                show_minimap: true,
+                display,
+                is_death: icon == WaypointIcon::Skull,
+            });
+        }
         let icon = WaypointIcon::parse(f[4]);
         let color_hex = normalize_hex(f[5]);
         let world = [f[6].trim().parse().ok()?, f[7].trim().parse().ok()?, f[8].trim().parse().ok()?];
@@ -324,38 +352,35 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
         });
     }
     // Blueprint `wp_set` layout: id|owner_steam|owner_name|scope|icon|rrggbb|x|y|z|show3d|name[|tribe_id]
-    if f.len() >= 11 {
-        let id = f[0].trim().to_string();
-        let owner_steam_id = f[1].trim().parse::<u64>().unwrap_or(0);
-        let owner_name = f[2].trim().to_string();
-        let scope = ShareScope::parse(f[3]);
-        let icon = WaypointIcon::parse(f[4]);
-        let color_hex = normalize_hex(f[5]);
-        let world = [f[6].trim().parse().ok()?, f[7].trim().parse().ok()?, f[8].trim().parse().ok()?];
-        let show_3d = f[9].trim() != "0";
-        let name = f[10].trim().to_string();
-        let tribe_id = f.get(11).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-        let mut display = WaypointDisplay::CUSTOM_DEFAULT;
-        if show_3d {
-            display.set(WaypointDisplay::WORLD_MARKER, true);
-        }
-        return Some(Waypoint {
-            id,
-            owner_steam_id,
-            owner_name,
-            tribe_id,
-            scope,
-            name,
-            icon,
-            color_hex,
-            world,
-            show_3d,
-            show_minimap: true,
-            display,
-            is_death: icon == WaypointIcon::Skull,
-        });
+    let id = f[0].trim().to_string();
+    let owner_steam_id = f[1].trim().parse::<u64>().unwrap_or(0);
+    let owner_name = f[2].trim().to_string();
+    let scope = ShareScope::parse(f[3]);
+    let icon = WaypointIcon::parse(f[4]);
+    let color_hex = normalize_hex(f[5]);
+    let world = [f[6].trim().parse().ok()?, f[7].trim().parse().ok()?, f[8].trim().parse().ok()?];
+    let show_3d = f[9].trim() != "0";
+    let name = f[10].trim().to_string();
+    let tribe_id = f.get(11).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    let mut display = WaypointDisplay::CUSTOM_DEFAULT;
+    if show_3d {
+        display.set(WaypointDisplay::WORLD_MARKER, true);
     }
-    None
+    Some(Waypoint {
+        id,
+        owner_steam_id,
+        owner_name,
+        tribe_id,
+        scope,
+        name,
+        icon,
+        color_hex,
+        world,
+        show_3d,
+        show_minimap: true,
+        display,
+        is_death: icon == WaypointIcon::Skull,
+    })
 }
 
 /// Encodes a freehand stroke into `arkmods mapdraw ...`.
@@ -383,7 +408,11 @@ pub fn encode_draw_del_cmd(id: &str) -> String {
     format!("mapdraw_del {}", sanitize_field(id))
 }
 
-/// Decodes a shared drawing stroke from `mapdraw` or `draw_add`.
+/// Decodes a shared drawing stroke from `mapdraw_sync`, `mapdraw`, or `draw_add`.
+/// Accepts:
+/// - Server `mapdraw_sync`: `id|scope|owner_steam|tribe_id|owner_name|rrggbb|width|u0,v0;...` (8 fields)
+/// - Client `mapdraw`: `id|scope|owner_steam|tribe_id|rrggbb|width|u0,v0;...[|owner_name]` (7-8 fields)
+/// - Blueprint `draw_add`: `id|owner_steam|owner_name|scope|rrggbb|width|u0,v0;...[|tribe_id]` (7-8 fields)
 pub fn decode_draw_msg(arg: &str) -> Option<DrawStroke> {
     let f: Vec<&str> = arg.split('|').collect();
     if f.len() < 7 {
@@ -394,16 +423,31 @@ pub fn decode_draw_msg(arg: &str) -> Option<DrawStroke> {
         "private" | "tribe" | "friends" | "friend" | "all" | "everyone" | "public"
     );
     let (id, scope, owner_steam_id, tribe_id, owner_name, color_hex, width_px, pts_raw) = if f1_is_scope {
-        (
-            f[0].trim().to_string(),
-            ShareScope::parse(f[1]),
-            f[2].trim().parse::<u64>().unwrap_or(0),
-            f[3].trim().parse::<i32>().unwrap_or(0),
-            f.get(7).map(|s| s.trim().to_string()).unwrap_or_default(),
-            normalize_hex(f[4]),
-            f[5].trim().parse::<f32>().ok()?.clamp(1.0, 12.0),
-            f[6],
-        )
+        // Server `mapdraw_sync` has 8+ fields with `f[5]` = hex color, `f[6]` = width, `f[7]` = points (`u,v;...`).
+        let is_server_sync = f.len() >= 8 && is_hex_color(f[5]) && f[7].contains(',');
+        if is_server_sync {
+            (
+                f[0].trim().to_string(),
+                ShareScope::parse(f[1]),
+                f[2].trim().parse::<u64>().unwrap_or(0),
+                f[3].trim().parse::<i32>().unwrap_or(0),
+                f[4].trim().to_string(),
+                normalize_hex(f[5]),
+                f[6].trim().parse::<f32>().ok()?.clamp(1.0, 24.0),
+                f[7],
+            )
+        } else {
+            (
+                f[0].trim().to_string(),
+                ShareScope::parse(f[1]),
+                f[2].trim().parse::<u64>().unwrap_or(0),
+                f[3].trim().parse::<i32>().unwrap_or(0),
+                f.get(7).map(|s| s.trim().to_string()).unwrap_or_default(),
+                normalize_hex(f[4]),
+                f[5].trim().parse::<f32>().ok()?.clamp(1.0, 24.0),
+                f[6],
+            )
+        }
     } else {
         // Blueprint `draw_add`: id|owner_steam|owner_name|scope|rrggbb|width|pts[|tribe_id]
         (
@@ -413,7 +457,7 @@ pub fn decode_draw_msg(arg: &str) -> Option<DrawStroke> {
             f.get(7).and_then(|s| s.trim().parse().ok()).unwrap_or(0),
             f[2].trim().to_string(),
             normalize_hex(f[4]),
-            f[5].trim().parse::<f32>().ok()?.clamp(1.0, 12.0),
+            f[5].trim().parse::<f32>().ok()?.clamp(1.0, 24.0),
             f[6],
         )
     };
@@ -422,8 +466,10 @@ pub fn decode_draw_msg(arg: &str) -> Option<DrawStroke> {
         let Some((us, vs)) = pair.split_once(',') else {
             continue;
         };
-        if let (Ok(u), Ok(v)) = (us.trim().parse::<u16>(), vs.trim().parse::<u16>()) {
-            points.push([u.min(10_000), v.min(10_000)]);
+        if let (Ok(u), Ok(v)) = (us.trim().parse::<f32>(), vs.trim().parse::<f32>()) {
+            if u.is_finite() && v.is_finite() {
+                points.push([u.round().clamp(0.0, 10_000.0) as u16, v.round().clamp(0.0, 10_000.0) as u16]);
+            }
         }
     }
     if points.len() < 2 {
@@ -476,10 +522,15 @@ pub fn decode_entities_msg(arg: &str) -> Vec<MapEntityPin> {
     out
 }
 
+fn is_hex_color(s: &str) -> bool {
+    let clean = s.trim().trim_start_matches('#');
+    (clean.len() == 6 || clean.len() == 8) && clean.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn normalize_hex(s: &str) -> String {
     let clean = s.trim().trim_start_matches('#');
-    if clean.len() == 6 && clean.bytes().all(|b| b.is_ascii_hexdigit()) {
-        clean.to_ascii_uppercase()
+    if clean.len() >= 6 && clean.bytes().take(6).all(|b| b.is_ascii_hexdigit()) {
+        clean[..6].to_ascii_uppercase()
     } else {
         "FFB020".into()
     }
@@ -546,52 +597,108 @@ pub fn load_local_map_data(path: &Path) -> (Vec<Waypoint>, Vec<DrawStroke>) {
 const SLOT_GET_FRIEND_RELATIONSHIP: usize = 5;
 const K_EFRIEND_RELATIONSHIP_FRIEND: i32 = 3;
 
-static FRIEND_CACHE: Mutex<Option<(Instant, HashMap<u64, bool>)>> = Mutex::new(None);
+struct FriendCache {
+    refreshed_at: Instant,
+    retry_after: Option<Instant>,
+    entries: HashMap<u64, bool>,
+}
+
+impl FriendCache {
+    fn new(now: Instant) -> Self {
+        Self { refreshed_at: now, retry_after: None, entries: HashMap::new() }
+    }
+
+    /// Queries with a 30 s cache for resolved results, NEVER poisoning the cache with `false`
+    /// when `SteamFriends()` isn't initialized yet (uses a short 1 s retry backoff instead).
+    fn lookup_with(&mut self, steam_id: u64, now: Instant, query: impl FnOnce(u64) -> Option<bool>) -> bool {
+        if steam_id == 0 {
+            return false;
+        }
+        if now.duration_since(self.refreshed_at) >= Duration::from_secs(30) {
+            self.entries.clear();
+            self.refreshed_at = now;
+        }
+        if let Some(&cached) = self.entries.get(&steam_id) {
+            return cached;
+        }
+        if self.retry_after.is_some_and(|until| now < until) {
+            return false;
+        }
+        match query(steam_id) {
+            Some(is_fr) => {
+                self.retry_after = None;
+                self.entries.insert(steam_id, is_fr);
+                is_fr
+            }
+            None => {
+                // SteamFriends interface not ready yet: do NOT cache false for 30 s!
+                self.retry_after = Some(now + Duration::from_secs(1));
+                false
+            }
+        }
+    }
+}
+
+static FRIEND_CACHE: Mutex<Option<FriendCache>> = Mutex::new(None);
 
 pub fn is_steam_friend(steam_id: u64) -> bool {
     if steam_id == 0 {
         return false;
     }
+    let now = Instant::now();
     if let Ok(mut g) = FRIEND_CACHE.lock() {
-        let fresh = g.as_ref().is_some_and(|(t, _)| t.elapsed() < Duration::from_secs(30));
-        if !fresh {
-            *g = Some((Instant::now(), HashMap::new()));
-        }
-        if let Some((_, map)) = g.as_mut() {
-            if let Some(&cached) = map.get(&steam_id) {
-                return cached;
-            }
-            let res = query_steam_friend_live(steam_id);
-            map.insert(steam_id, res);
-            return res;
-        }
+        let cache = g.get_or_insert_with(|| FriendCache::new(now));
+        return cache.lookup_with(steam_id, now, query_steam_friend_live);
     }
-    query_steam_friend_live(steam_id)
+    query_steam_friend_live(steam_id).unwrap_or(false)
 }
 
-fn query_steam_friend_live(steam_id: u64) -> bool {
+/// Queries `ISteamFriends::GetFriendRelationship` via `SteamFriends()` vtable slot 5, with
+/// flat-C `steam_api64.dll` export fallback (`SteamAPI_SteamFriends_v017/v016/v015` +
+/// `SteamAPI_ISteamFriends_GetFriendRelationship`). Returns `None` when Steam isn't initialized yet.
+fn query_steam_friend_live(steam_id: u64) -> Option<bool> {
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
     type SteamFriendsFn = unsafe extern "C" fn() -> *mut c_void;
     type GetRelFn = unsafe extern "system" fn(*mut c_void, u64) -> i32;
+    type FlatGetRelFn = unsafe extern "C" fn(*mut c_void, u64) -> i32;
 
     let hmod = unsafe { GetModuleHandleA(b"steam_api64.dll\0".as_ptr()) };
     if hmod.is_null() {
-        return false;
+        return None;
     }
-    let Some(export) = (unsafe { GetProcAddress(hmod, b"SteamFriends\0".as_ptr()) }) else {
-        return false;
-    };
-    let get_friends: SteamFriendsFn = unsafe { std::mem::transmute(export) };
-    let iface = unsafe { get_friends() };
+
+    // Resolve ISteamFriends* via classic `SteamFriends` or versioned flat-C accessor.
+    let mut iface: *mut c_void = std::ptr::null_mut();
+    for sym_name in [
+        b"SteamFriends\0".as_slice(),
+        b"SteamAPI_SteamFriends_v017\0".as_slice(),
+        b"SteamAPI_SteamFriends_v016\0".as_slice(),
+        b"SteamAPI_SteamFriends_v015\0".as_slice(),
+    ] {
+        if let Some(export) = unsafe { GetProcAddress(hmod, sym_name.as_ptr()) } {
+            let get_friends: SteamFriendsFn = unsafe { std::mem::transmute(export) };
+            let ptr = unsafe { get_friends() };
+            if (ptr as usize) >= 0x10000 {
+                iface = ptr;
+                break;
+            }
+        }
+    }
     if (iface as usize) < 0x10000 {
-        return false;
+        return None;
+    }
+
+    // Prefer flat-C SteamAPI export if present, else verified vtable slot 5 (+0x28).
+    if let Some(flat) = unsafe { GetProcAddress(hmod, b"SteamAPI_ISteamFriends_GetFriendRelationship\0".as_ptr()) } {
+        let get_rel: FlatGetRelFn = unsafe { std::mem::transmute(flat) };
+        return Some(unsafe { get_rel(iface, steam_id) == K_EFRIEND_RELATIONSHIP_FRIEND });
     }
     let vtbl = unsafe { *(iface as *const *const usize) };
     if (vtbl as usize) < 0x10000 {
-        return false;
+        return None;
     }
     let get_rel: GetRelFn = unsafe { std::mem::transmute(*vtbl.add(SLOT_GET_FRIEND_RELATIONSHIP)) };
-    unsafe { get_rel(iface, steam_id) == K_EFRIEND_RELATIONSHIP_FRIEND }
+    Some(unsafe { get_rel(iface, steam_id) == K_EFRIEND_RELATIONSHIP_FRIEND })
 }
 
 #[cfg(test)]
@@ -653,6 +760,50 @@ mod tests {
         assert_eq!(d2.id, "dr1");
         assert_eq!(d2.scope, ShareScope::Friends);
         assert_eq!(d2.points, stroke.points);
+
+        // Server `mapwp_sync` & `mapdraw_sync` exact wire formats round-trip cleanly!
+        let srv_wp = decode_waypoint_msg(
+            "base1|tribe|76561198000000001|100001|Jon|100.5|-200|300|ffb020|base|Hidden Vault",
+        )
+        .expect("decode server mapwp_sync");
+        assert_eq!(srv_wp.id, "base1");
+        assert_eq!(srv_wp.scope, ShareScope::Tribe);
+        assert_eq!(srv_wp.owner_steam_id, 76561198000000001);
+        assert_eq!(srv_wp.tribe_id, 100_001);
+        assert_eq!(srv_wp.owner_name, "Jon");
+        assert_eq!(srv_wp.world, [100.5, -200.0, 300.0]);
+        assert_eq!(srv_wp.color_hex, "FFB020");
+        assert_eq!(srv_wp.icon, WaypointIcon::Base);
+        assert_eq!(srv_wp.name, "Hidden Vault");
+
+        let srv_dr = decode_draw_msg(
+            "path1|friends|76561198000000001|100001|Jon|22c55e|4.0|1000.0,2000.4;4000,5000",
+        )
+        .expect("decode server mapdraw_sync");
+        assert_eq!(srv_dr.id, "path1");
+        assert_eq!(srv_dr.scope, ShareScope::Friends);
+        assert_eq!(srv_dr.owner_name, "Jon");
+        assert_eq!(srv_dr.color_hex, "22C55E");
+        assert!((srv_dr.width_px - 4.0).abs() < 1e-3);
+        assert_eq!(srv_dr.points, vec![[1000, 2000], [4000, 5000]]);
+    }
+
+    #[test]
+    fn steam_friend_cache_does_not_poison_when_steam_uninitialized() {
+        let t0 = Instant::now();
+        let mut cache = FriendCache::new(t0);
+        let shane = 76561198000000099u64;
+
+        // Early startup: SteamFriends() returns None -> returns false, does NOT cache for 30 s.
+        assert!(!cache.lookup_with(shane, t0, |_| None));
+        assert!(!cache.entries.contains_key(&shane));
+
+        // Within 1 s backoff: avoids hammering GetProcAddress.
+        assert!(!cache.lookup_with(shane, t0 + Duration::from_millis(200), |_| Some(true)));
+
+        // After 1 s backoff: retries and immediately learns Shane IS a Steam friend!
+        assert!(cache.lookup_with(shane, t0 + Duration::from_millis(1_100), |_| Some(true)));
+        assert_eq!(cache.entries.get(&shane), Some(&true));
     }
 
     #[test]

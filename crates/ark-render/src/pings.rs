@@ -3,9 +3,8 @@
 //! screen-edge clamping, and crisp `FCanvasTriangleItem` downward chevron markers.
 
 use crate::game::field::*;
-use crate::hud::ark_ui::ArkUiTex;
 use crate::hud::canvas::{CanvasCtx, FontKind, palette, parse_hex_color};
-use crate::hud::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle};
+use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::map::settings::{self, PingSettings};
 use crate::ue::{ark_has_focus, is_key_down, pawn_of, player_location, read, sym};
 use core::ffi::c_void;
@@ -151,6 +150,7 @@ pub struct PingGateState {
     pub opened_hub_ui: bool,
     pub chat_visible: bool,
     pub radial_selector: bool,
+    pub ui_consuming_input: bool,
     pub map_interactive_open: bool,
 }
 
@@ -163,6 +163,9 @@ pub fn is_ping_blocked(g: PingGateState) -> Option<&'static str> {
     }
     if g.map_interactive_open {
         return Some("interactive map cursor open");
+    }
+    if g.ui_consuming_input {
+        return Some("ARK UI is consuming input");
     }
     if g.show_mouse_cursor {
         return Some("mouse cursor is showing");
@@ -407,16 +410,7 @@ pub fn draw_pings_to_list(
         match proj {
             ProjectedPing::OnScreen { x, y } => {
                 let bob = (age * 4.5).sin().abs() * 3.5 * scale;
-                // Soft ARK additive glow halo + crisp downward chevron arrow (ZERO dark webpage box!)
-                list.draw_ui_icon_blend(
-                    x - 16.0 * scale,
-                    y - bob - 16.0 * scale,
-                    32.0 * scale,
-                    32.0 * scale,
-                    fill.with_alpha(0.28 * fade),
-                    ArkUiTex::CircleGlow,
-                    BlendMode::Additive,
-                );
+                // Crisp vector ping downward chevron + shadowed text ONLY (ZERO CircleGlow green box!).
                 list.draw_ping_arrow(x, y - bob, scale, fill, outline);
 
                 let arrow_top_y = y - bob - 24.0 * scale;
@@ -570,6 +564,7 @@ unsafe fn read_gate_state(f: &TraceFns, pc: *mut c_void, enabled: bool) -> PingG
         enabled,
         pawn_present: (pawn as usize) >= 0x10000,
         show_mouse_cursor: (cursor & APlayerController_bShowMouseCursor_MASK) != 0,
+        ui_consuming_input: unsafe { crate::map::is_ark_ui_consuming_input(pc) },
         map_interactive_open: crate::map::is_interactive_open(),
         ..Default::default()
     };
@@ -810,6 +805,49 @@ mod tests {
         assert!(is_ping_blocked(PingGateState { chat_visible: true, ..riding_ok }).is_some());
         assert!(is_ping_blocked(PingGateState { map_interactive_open: true, ..riding_ok }).is_some());
         assert!(is_ping_blocked(PingGateState { radial_selector: true, ..riding_ok }).is_some());
+        assert!(is_ping_blocked(PingGateState { ui_consuming_input: true, ..riding_ok }).is_some());
+    }
+
+    #[test]
+    fn ping_draw_emits_no_circle_glow_bloom_command() {
+        use crate::hud::ark_ui::ArkUiTex;
+        use crate::hud::draw_cmd::{DrawCmd, DrawList};
+
+        let vp = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 1.0],
+            [0.0, 0.0, 0.0, 0.0],
+        ];
+        let ping = ActivePing {
+            ping: Ping {
+                id: 1,
+                pos: [0.0, 0.0, 500.0],
+                by: "Jon".into(),
+                color_hex: "FFB020".into(),
+                duration_s: 20.0,
+            },
+            age_s: 1.0,
+        };
+        let mut list = DrawList::new(1920.0, 1080.0);
+        let cfg = crate::map::settings::PingSettings::default();
+        let drawn = draw_pings_to_list(&mut list, &[ping], &vp, Some([0.0, 0.0, 0.0]), &cfg);
+        assert_eq!(drawn.len(), 1);
+        assert!(!list.cmds.is_empty(), "ping should draw marker + label");
+        for cmd in &list.cmds {
+            match cmd {
+                DrawCmd::TexturedQuad { tex, .. }
+                | DrawCmd::NineSlice { tex, .. }
+                | DrawCmd::Triangle { tex, .. } => {
+                    assert_ne!(
+                        tex.ark_tex(),
+                        Some(ArkUiTex::CircleGlow),
+                        "CircleGlow bloom texture must never be emitted for pings"
+                    );
+                }
+                _ => {}
+            }
+        }
     }
 
     #[test]
