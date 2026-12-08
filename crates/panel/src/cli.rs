@@ -8,6 +8,7 @@ use std::path::Path;
 
 pub const HELP: &str = "\
 ark                          the cluster at a glance
+ark env [--json]             sub-second local snapshot (live maps, hashes, testmaps, Wine maps, payload)
 ark start <map>|all          start a map (or every map in the cluster)
 ark stop <map>|all           save and stop a map (or every running map)
 ark restart <map>|running    restart a map (or every running one)
@@ -191,6 +192,7 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     // Commands that operate directly on local state / systemd / RCON (work even if ark-panel is down).
     match a[..] {
+        ["env", ref rest @ ..] => return crate::env::cmd_env(&c, rest),
         ["wait", ref rest @ ..] => return crate::wait::cmd_wait(&c, rest),
         ["testmap", ref rest @ ..] => return crate::testmap::cmd(&c, rest),
         ["stage", ref rest @ ..] => return crate::gate::cmd_stage(&c, rest),
@@ -255,13 +257,18 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
         }
         ["logs", ref name @ ..] if !name.is_empty() => {
             let name = &name.join(" ");
-            let log = if let Some(tm) = crate::testmap::find(&c.ark_dir, name) {
+            let base_log = if let Some(tm) = crate::testmap::find(&c.ark_dir, name) {
                 c.server_dir().join("ShooterGame/Saved/Logs").join(&tm.log_file)
             } else {
                 let (map, _) = p.map(name)?;
                 p.ark_dir.join("server/ShooterGame/Saved/Logs").join(format!("{map}.log"))
             };
-            let status = std::process::Command::new("tail").args(["-n", "40", "-F"]).arg(&log).status().map_err(|e| e.to_string())?;
+            let siblings = crate::wait::log_sibling_paths(&base_log);
+            let status = std::process::Command::new("tail")
+                .args(["-q", "-n", "40", "-F"])
+                .args(&siblings)
+                .status()
+                .map_err(|e| e.to_string())?;
             if status.success() { Ok(()) } else { Err(format!("tail exited with {status}")) }
         }
         ["backup"] => p.post("/api/cluster/backup", json!({})).and_then(|r| p.follow(r)),
@@ -274,10 +281,6 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
             Ok(())
         }
         ["password", who @ ("owner" | "friend"), new] => p.post("/api/passwords", json!({ who: new })).map(|_| println!("{who} password changed")),
-        ["help"] | ["--help"] | ["-h"] => {
-            println!("{HELP}");
-            Ok(())
-        }
         _ => Err(format!("unknown command\n\n{HELP}")),
     }
 }
