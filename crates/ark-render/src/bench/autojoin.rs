@@ -108,6 +108,7 @@ pub(super) fn accept_ipc_join_line(trimmed: &str, source: &str) {
         return;
     }
     JOIN_PAYLOAD_EPOCH.fetch_add(1, Release);
+    crate::join_overlay::on_querying_server(addr);
     crate::log(&format!(
         "arkjoin: received {source} join -> {addr} (qport {qport}, pw={pw_len} chars)"
     ));
@@ -138,9 +139,34 @@ pub(super) fn accept_ipc_join_line(trimmed: &str, source: &str) {
     IPC_JOIN_PENDING.store(true, Release);
 }
 
-/// Saves any in-flight join target into loader RAM and stops any active sampler threads
-/// before a between-frames hot-swap so the newly activated payload resumes cleanly.
+/// Shared manual-reset Win32 event signaled on `on_deactivate()` to wake background
+/// watcher threads (`ipc_join_watcher`, `probe::watch`) without sleep polling.
+static DEACTIVATE_EVENT: OnceLock<usize> = OnceLock::new();
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CreateEventW(sec: *const c_void, manual_reset: i32, initial: i32, name: *const u16) -> *mut c_void;
+    fn SetEvent(h: *mut c_void) -> i32;
+    fn WaitForMultipleObjects(count: u32, handles: *const *mut c_void, wait_all: i32, ms: u32) -> u32;
+}
+
+pub(super) fn deactivate_event() -> *mut c_void {
+    *DEACTIVATE_EVENT.get_or_init(|| {
+        let ev = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+        if !ev.is_null() && crate::host::is_deactivated() {
+            unsafe { SetEvent(ev) };
+        }
+        ev as usize
+    }) as *mut c_void
+}
+
+/// Saves any in-flight join target into loader RAM and stops any active sampler/watcher
+/// threads before a between-frames hot-swap so the newly activated payload resumes cleanly.
 pub(crate) fn on_deactivate() {
+    let ev = deactivate_event();
+    if !ev.is_null() {
+        unsafe { SetEvent(ev) };
+    }
     let mut carried = false;
     if let Ok(mut g) = PENDING_JOIN.lock() {
         if let Some(line) = g.take() {
@@ -195,6 +221,7 @@ pub(super) fn ensure_payload_for_join(s: &crate::modsync::Server) -> bool {
         Some((k, t0)) if *k == key => {
             let st = crate::host::poll_update();
             if (st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING) && t0.elapsed() < Duration::from_secs(10) {
+                crate::join_overlay::on_updating_patch();
                 return false;
             }
             true
@@ -206,7 +233,11 @@ pub(super) fn ensure_payload_for_join(s: &crate::modsync::Server) -> bool {
             ));
             let st = crate::host::request_update(req_ver);
             *g = Some((key, Instant::now()));
-            !(st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING)
+            let busy = st == crate::host::UPDATE_CHECKING || st == crate::host::UPDATE_SWAPPING;
+            if busy {
+                crate::join_overlay::on_updating_patch();
+            }
+            !busy
         }
     }
 }
@@ -224,28 +255,27 @@ pub(super) fn check_ipc_join_file() {
         return;
     }
     let ipc = crate::exe_dir().join("ark-join-now.txt");
-    let Ok(mut raw) = std::fs::read_to_string(&ipc) else {
+    let Ok(raw) = std::fs::read_to_string(&ipc) else {
         return;
     };
     if raw.trim().is_empty() {
-        std::thread::sleep(Duration::from_millis(25));
-        if let Ok(r2) = std::fs::read_to_string(&ipc) {
-            raw = r2;
-        }
+        // File was just created before the writer flushed; leave it for the next dir notification.
+        return;
     }
     let _ = std::fs::remove_file(&ipc);
     accept_ipc_join_line(raw.trim(), "ipc_bg");
 }
 
-/// Off-frame watcher thread for `Win64\ark-join-now.txt`. Wakes immediately via
-/// `FindFirstChangeNotificationW` when a file is created/modified in `Win64`, with a
-/// 150 ms fallback wait, so website Join clicks never wait for the game thread's tick.
+/// Off-frame watcher thread for `Win64\ark-join-now.txt`. Blocks cleanly on
+/// `WaitForMultipleObjects([dir_change_handle, deactivate_event])` with zero sleep polling,
+/// waking immediately on file change or payload hot-swap deactivation.
 pub(super) fn ipc_join_watcher() {
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-    use windows_sys::Win32::System::Threading::WaitForSingleObject;
 
     const FILE_NOTIFY_CHANGE_FILE_NAME: u32 = 0x0000_0001;
     const FILE_NOTIFY_CHANGE_LAST_WRITE: u32 = 0x0000_0010;
+    const WAIT_OBJECT_0: u32 = 0;
+    const INFINITE: u32 = 0xFFFF_FFFF;
 
     let dir = crate::exe_dir();
     let dir_w: Vec<u16> = dir.as_os_str().to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
@@ -258,36 +288,31 @@ pub(super) fn ipc_join_watcher() {
     };
     check_ipc_join_file();
     if handle.is_null() || handle == INVALID_HANDLE_VALUE {
-        loop {
-            if crate::host::is_deactivated() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-            check_ipc_join_file();
-        }
+        crate::log("arkjoin: FindFirstChangeNotificationW failed; IPC file watcher exiting");
+        return;
     }
+    let stop_ev = deactivate_event();
+    if stop_ev.is_null() {
+        unsafe { FindCloseChangeNotification(handle) };
+        crate::log("arkjoin: deactivate event unavailable; IPC file watcher exiting");
+        return;
+    }
+    let handles = [handle, stop_ev];
     loop {
         if crate::host::is_deactivated() {
-            unsafe { FindCloseChangeNotification(handle) };
-            return;
+            break;
         }
-        let wait = unsafe { WaitForSingleObject(handle, 150) };
-        if crate::host::is_deactivated() {
-            unsafe { FindCloseChangeNotification(handle) };
-            return;
+        let wait = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) };
+        if wait != WAIT_OBJECT_0 || crate::host::is_deactivated() {
+            break;
         }
         check_ipc_join_file();
-        if wait == 0 && unsafe { FindNextChangeNotification(handle) } == 0 {
-            unsafe { FindCloseChangeNotification(handle) };
-            loop {
-                if crate::host::is_deactivated() {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-                check_ipc_join_file();
-            }
+        if unsafe { FindNextChangeNotification(handle) } == 0 {
+            crate::log("arkjoin: FindNextChangeNotification failed; IPC file watcher exiting");
+            break;
         }
     }
+    unsafe { FindCloseChangeNotification(handle) };
 }
 
 pub(super) fn ensure_ipc_watcher_started() {
@@ -342,10 +367,14 @@ pub(super) fn poll_ipc_join(e: &Engine) {
         other => other,
     };
     let resolved = match found {
-        crate::modsync::Lookup::Pending => return,
+        crate::modsync::Lookup::Pending => {
+            crate::join_overlay::on_querying_server(addr);
+            return;
+        }
         crate::modsync::Lookup::Unreachable => {
             if addr.ends_with(":0") || addr.contains(":0?") {
                 crate::log(&format!("steamjoin: {addr} (qport {qport}) unreachable via A2S; cannot resolve game port"));
+                crate::join_overlay::on_join_failed("Server unreachable via A2S");
                 *PENDING_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 IPC_JOIN_PENDING.store(false, Release);
                 return;
@@ -374,6 +403,7 @@ pub(super) fn poll_ipc_join(e: &Engine) {
         let ok = set_local_player_password(e, pc, pw);
         crate::log(&format!("arkjoin: set PasswordToEnter ({} chars, ok={ok})", pw.len()));
     }
+    crate::join_overlay::on_connecting(&resolved);
     crate::log(&format!("arkjoin: switching to {resolved} (qport {qport})"));
     crate::diag::event("arkjoin_ipc", &format!("open {resolved}"), &format!("\"qport\":{qport}"));
     let _ = console(e, pc, &format!("open {resolved}"));

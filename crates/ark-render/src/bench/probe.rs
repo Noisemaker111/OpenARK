@@ -21,6 +21,7 @@ pub(super) fn poll_diag_context(e: &Engine) {
                 _ => "boot",
             };
             crate::diag::update_context(&cur.map, mode, cur.loading, cur.pawn);
+            crate::join_overlay::on_game_context(&cur.map, cur.loading, cur.pawn);
             *guard = Some(cur);
         }
     }
@@ -64,7 +65,6 @@ pub(super) fn controller(e: &Engine) -> Option<*mut c_void> {
     Some(pc)
 }
 
-/// The local player's controller in whatever world is loaded, the main menu's included.
 /// The open Join ARK list (null while it isn't open); None without its symbols.
 pub(super) fn list_sessions_ui(e: &Engine) -> Option<*mut c_void> {
     let (get_vc, get_ui, cls_fn) = (e.get_viewport_client?, e.get_ui_scene?, e.ui_list_sessions_class?);
@@ -85,6 +85,7 @@ pub(super) fn list_sessions_ui(e: &Engine) -> Option<*mut c_void> {
     }
 }
 
+/// The local player's controller in whatever world is loaded, the main menu's included.
 pub(super) fn any_controller(e: &Engine) -> Option<*mut c_void> {
     let world = unsafe { *(e.world as *const *mut c_void) };
     if world.is_null() {
@@ -190,8 +191,6 @@ pub(super) fn has_function(e: &Engine, obj: *const c_void, name: Option<usize>) 
     !unsafe { find(obj, *(name as *const u64)) }.is_null()
 }
 
-/// Seconds since the process started (its creation time, so DLL load and engine start
-/// count too).
 /// A bench line: to `ark-render.log`, and as a `bench` event to the diag stream the
 /// runner (tools/bench/run.ts) follows live.
 pub(super) fn say(msg: &str) {
@@ -210,13 +209,17 @@ pub(super) static STARTUP_THREAD: std::sync::atomic::AtomicU32 = std::sync::atom
 /// event at all for long means the game or this DLL is hung.
 pub(super) fn watch() {
     use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessIoCounters, IO_COUNTERS};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessIoCounters, IO_COUNTERS, WaitForSingleObject};
+    const WAIT_OBJECT_0: u32 = 0;
+    let stop_ev = deactivate_event();
+    if stop_ev.is_null() {
+        return;
+    }
     let mut last_alive = 0u64;
     // Before the first tick: the main thread's own samples since the last report.
     let mut startup: Option<(Sampler, Vec<Counts>)> = None;
     loop {
-        std::thread::sleep(Duration::from_secs(5));
-        if crate::host::is_deactivated() {
+        if unsafe { WaitForSingleObject(stop_ev, 5000) } == WAIT_OBJECT_0 || crate::host::is_deactivated() {
             return;
         }
         let now = crate::diag::elapsed_ms();
@@ -281,6 +284,8 @@ pub(super) fn watch() {
     }
 }
 
+/// Seconds since the process started (its creation time, so DLL load and engine start
+/// count too).
 pub(super) fn since_launch() -> f64 {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
@@ -348,7 +353,7 @@ pub(super) fn return_to_serve(e: &Engine, r: &mut Run, why: &str) -> bool {
     let Some((id, started, ticks0)) = r.serve_req.take() else {
         return false;
     };
-    write_serve_result(e, r, &id, false, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), Some(why));
+    write_serve_result(r, &id, false, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), Some(why));
     reset_active_serve_step(e, r);
     if r.next < serve_idx {
         r.steps.drain(r.next..serve_idx);
@@ -377,7 +382,7 @@ pub(super) fn fail(e: &Engine, r: &mut Run, why: &str) {
         return;
     }
     if let Some((id, started, ticks0)) = r.serve_req.take() {
-        write_serve_result(e, r, &id, false, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), Some(&safe));
+        write_serve_result(r, &id, false, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), Some(&safe));
     }
     r.next = r.steps.len();
     // Leave a joined server first, as `quit` does, or the next run's join is refused
@@ -488,7 +493,7 @@ pub(super) fn write_serve_status(e: &Engine, r: &Run) {
     }
 }
 
-pub(super) fn write_serve_result(e: &Engine, r: &Run, id: &str, ok: bool, ms: u64, ticks_delta: u64, err: Option<&str>) {
+pub(super) fn write_serve_result(r: &Run, id: &str, ok: bool, ms: u64, ticks_delta: u64, err: Option<&str>) {
     let shown = r.shown.as_ref();
     let map = shown.map_or("", |s| s.map.as_str()).replace('\\', "\\\\").replace('"', "'");
     let mode = shown.and_then(|s| s.mode).unwrap_or(-1);
@@ -511,5 +516,4 @@ pub(super) fn write_serve_result(e: &Engine, r: &Run, id: &str, ok: bool, ms: u6
     if std::fs::write(&tmp, &body).is_ok() {
         let _ = std::fs::rename(&tmp, dir.join("ark-bench-res.json"));
     }
-    let _ = e;
 }

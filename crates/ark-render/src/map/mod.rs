@@ -235,14 +235,16 @@ unsafe extern "system" fn toggle_map_hook(pc: *mut c_void) {
 /// Selective input routing policy (pure function, offline unit-testable).
 /// Returns `true` when the message should be consumed by our interactive map UI and NOT forwarded
 /// to ARK. Movement & flying keys (`W`, `A`, `S`, `D`, `Space`, `Shift`, `C`, `E`) ALWAYS pass
-/// through to ARK whenever no text field has keyboard focus.
+/// through to ARK whenever no text field has keyboard focus, and nothing is consumed while ARK
+/// does not hold Windows foreground focus (prevents stealing click-to-focus after Alt-Tab).
 pub fn should_consume_window_message(
     msg: u32,
     wparam: usize,
     interactive_open: bool,
     text_focused: bool,
+    has_focus: bool,
 ) -> bool {
-    if !interactive_open {
+    if !has_focus || !interactive_open {
         return false;
     }
     match msg {
@@ -270,10 +272,15 @@ unsafe extern "system" fn process_message_hook(
     wparam: usize,
     lparam: isize,
 ) -> i32 {
+    crate::focusfix::note_window(hwnd);
+    if msg == crate::focusfix::WM_MOUSEACTIVATE {
+        crate::focusfix::on_mouse_activate(hwnd);
+    }
     let interactive = INTERACTIVE_FLAG.load(Ordering::Acquire);
     let text_focus = TEXT_FOCUS_FLAG.load(Ordering::Acquire);
+    let has_focus = crate::ue::ark_has_focus();
 
-    if should_consume_window_message(msg, wparam, interactive, text_focus) {
+    if should_consume_window_message(msg, wparam, interactive, text_focus, has_focus) {
         if let Ok(mut rt) = runtime().lock() {
             let lx = (lparam & 0xFFFF) as i16 as f32;
             let ly = ((lparam >> 16) & 0xFFFF) as i16 as f32;
@@ -375,7 +382,7 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
         rt.ignore_look_applied = want_ignore_look;
     }
 
-    if rt.ui.wants_text_input() {
+    if rt.ui.wants_text_input() || !crate::ue::ark_has_focus() {
         return;
     }
 
@@ -813,24 +820,31 @@ mod tests {
     #[test]
     fn process_message_lets_wasd_space_shift_c_pass_through_while_consuming_mouse() {
         // Closed map: nothing consumed.
-        assert!(!should_consume_window_message(WM_LBUTTONDOWN, 0, false, false));
-        assert!(!should_consume_window_message(WM_KEYDOWN, b'W' as usize, false, false));
+        assert!(!should_consume_window_message(WM_LBUTTONDOWN, 0, false, false, true));
+        assert!(!should_consume_window_message(WM_KEYDOWN, b'W' as usize, false, false, true));
 
-        // Open interactive map (no text box focused): mouse & Escape consumed; movement passes through!
-        assert!(should_consume_window_message(WM_MOUSEMOVE, 0, true, false));
-        assert!(should_consume_window_message(WM_LBUTTONDOWN, 0, true, false));
-        assert!(should_consume_window_message(WM_RBUTTONDOWN, 0, true, false));
-        assert!(should_consume_window_message(WM_MOUSEWHEEL, 0, true, false));
-        assert!(should_consume_window_message(WM_KEYDOWN, VK_ESCAPE, true, false));
+        // Unfocused ARK window: NEVER consume clicks or keys even if interactive map is open!
+        assert!(!should_consume_window_message(WM_LBUTTONDOWN, 0, true, false, false));
+        assert!(!should_consume_window_message(WM_RBUTTONDOWN, 0, true, false, false));
+        assert!(!should_consume_window_message(WM_MOUSEMOVE, 0, true, false, false));
+        assert!(!should_consume_window_message(WM_KEYDOWN, VK_ESCAPE, true, false, false));
+        assert!(!should_consume_window_message(WM_CHAR, b'a' as usize, true, true, false));
+
+        // Open interactive map (focused, no text box focused): mouse & Escape consumed; movement passes through!
+        assert!(should_consume_window_message(WM_MOUSEMOVE, 0, true, false, true));
+        assert!(should_consume_window_message(WM_LBUTTONDOWN, 0, true, false, true));
+        assert!(should_consume_window_message(WM_RBUTTONDOWN, 0, true, false, true));
+        assert!(should_consume_window_message(WM_MOUSEWHEEL, 0, true, false, true));
+        assert!(should_consume_window_message(WM_KEYDOWN, VK_ESCAPE, true, false, true));
 
         for mv in [b'W' as usize, b'A' as usize, b'S' as usize, b'D' as usize, VK_SPACE, VK_SHIFT, VK_LSHIFT, b'C' as usize, b'E' as usize] {
-            assert!(!should_consume_window_message(WM_KEYDOWN, mv, true, false), "key {mv:#x} must pass through to ARK");
-            assert!(!should_consume_window_message(WM_KEYUP, mv, true, false), "key up {mv:#x} must pass through to ARK");
+            assert!(!should_consume_window_message(WM_KEYDOWN, mv, true, false, true), "key {mv:#x} must pass through to ARK");
+            assert!(!should_consume_window_message(WM_KEYUP, mv, true, false, true), "key up {mv:#x} must pass through to ARK");
         }
 
         // Open interactive map WITH text focus (search / waypoint rename): text keys consumed.
-        assert!(should_consume_window_message(WM_CHAR, b'a' as usize, true, true));
-        assert!(should_consume_window_message(WM_KEYDOWN, VK_BACK, true, true));
+        assert!(should_consume_window_message(WM_CHAR, b'a' as usize, true, true, true));
+        assert!(should_consume_window_message(WM_KEYDOWN, VK_BACK, true, true, true));
     }
 
     #[test]

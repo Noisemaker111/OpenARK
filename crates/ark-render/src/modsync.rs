@@ -497,6 +497,7 @@ pub fn ready(server: &Server) -> bool {
         }
         Progress::Waiting { ready, bytes } => {
             let mb = bytes / 1_048_576;
+            crate::join_overlay::on_downloading_mods(ready, install.mods.len(), mb);
             if (mb, ready) != s.last_logged {
                 crate::log(&format!("modsync: {ready}/{} mods ready, {mb} MB downloaded", install.mods.len()));
                 crate::diag::event("modsync_progress", &format!("{ready}/{} ready, {mb} MB", install.mods.len()), &format!("\"ready\":{ready},\"mb\":{mb}"));
