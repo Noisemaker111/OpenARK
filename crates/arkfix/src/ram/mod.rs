@@ -1,6 +1,8 @@
-//! Server RAM audit, jemalloc stats/profile trigger, and Wave 1+ root memory reduction (`crates/arkfix/src/ram`).
+//! Server RAM audit, jemalloc stats/profile trigger, and Wave 1–3 root memory reduction (`crates/arkfix/src/ram`).
 pub mod cas;
+pub mod cold;
 pub mod malloc_opt;
+pub mod trim;
 
 use crate::hook::Prologue;
 use crate::hotswap::attach_hook;
@@ -44,8 +46,9 @@ const FEXPANDED_OCTREE_NODE_SIZE: usize = 0x4c;
 /// Verified Linux `UInstancedStaticMeshComponent::PerInstanceSMData` (+0x6e8, stride 0x50).
 const ISM_PER_INSTANCE_DATA: usize = 0x6e8;
 const ISM_INSTANCE_ELEM_SIZE: usize = 0x50;
-/// Verified Linux `FArchive::ArIsLoading` (+0x38).
+/// Verified Linux `FArchive::ArIsLoading` (+0x38) and `ArIsPersistent` (+0x4b).
 const ARCHIVE_IS_LOADING: usize = 0x38;
+const ARCHIVE_IS_PERSISTENT: usize = 0x4b;
 /// Verified Linux `physx::Gu::HeightField` fields (`0x3c3a3e3`, `0x3c39840`).
 const HF_FLAGS_OFF: usize = 0x0a;
 const HF_COLS_OFF: usize = 0x38;
@@ -77,6 +80,8 @@ static OFFLOAD_ISM_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_SCRIPT_BYTES: AtomicU64 = AtomicU64::new(0);
 static TELEMETRY_SKIPPED: AtomicBool = AtomicBool::new(false);
 static BOOT_CLEANUP_DONE: AtomicBool = AtomicBool::new(false);
+static POST_STASIS_TRIM_DONE: AtomicBool = AtomicBool::new(false);
+static BOOT_DONE_INSTANT: OnceLock<Instant> = OnceLock::new();
 
 fn cas_enabled() -> bool {
     active(BIT_RAM_OPT)
@@ -190,7 +195,9 @@ extern "C" fn hook_ism_serialize(this: usize, ar: usize) {
     if !cas_enabled() || this < 0x10000 || ar < 0x10000 {
         return;
     }
-    if unsafe { *((ar + ARCHIVE_IS_LOADING) as *const u8) } == 0 {
+    if unsafe { *((ar + ARCHIVE_IS_LOADING) as *const u8) } == 0
+        || unsafe { *((ar + ARCHIVE_IS_PERSISTENT) as *const u8) } == 0
+    {
         return;
     }
     let moved = unsafe { offload_tarray_to_cas(this + ISM_PER_INSTANCE_DATA, ISM_INSTANCE_ELEM_SIZE, 4096) };
@@ -267,6 +274,7 @@ pub(crate) fn activate() -> u32 {
             Err(e) => eprintln!("arkfix: skipped \"{name}\": {e}"),
         }
     }
+    ok += trim::activate();
     ok
 }
 
@@ -277,19 +285,32 @@ pub(crate) fn on_boot_complete() {
     if BOOT_CLEANUP_DONE.swap(true, Ordering::AcqRel) {
         return;
     }
+    let _ = BOOT_DONE_INSTANT.set(Instant::now());
+    let hot_arena = if active(BIT_RAM_OPT) { cold::switch_thread_to_hot_arena() } else { None };
     if cas_enabled() {
         let script_moved = unsafe { offload_all_struct_scripts() };
         OFFLOAD_SCRIPT_BYTES.fetch_add(script_moved, Ordering::Relaxed);
         cas::drop_cold_pages_global();
     }
+    let mut anims_cleared = 0u64;
+    let mut ov_freed = 0u64;
     if active(BIT_RAM_OPT) {
+        let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
+        ov_freed = ov_b;
+        anims_cleared = unsafe { trim::trim_all_stasised_wild_dino_anims() };
+        if anims_cleared == 0 {
+            unsafe { trim::collect_garbage_full() };
+        }
         purge_jemalloc_arenas();
     }
     let cs = cas::stats();
     eprintln!(
-        "arkfix: ram boot summary: zero_hdr={} telemetry_skip={} cas(anim={:.1}M hf={:.1}M hism={:.1}M ism={:.1}M script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
+        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M cas(anim={:.1}M hf={:.1}M hism={:.1}M ism={:.1}M script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
         malloc_opt::is_cas_free_safe(),
+        hot_arena,
         TELEMETRY_SKIPPED.load(Ordering::Relaxed),
+        anims_cleared,
+        mb(ov_freed),
         mb(OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HF_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HISM_BYTES.load(Ordering::Relaxed)),
@@ -376,6 +397,25 @@ fn ram_rt() -> &'static Mutex<RamRuntime> {
 
 /// Called once per server tick from `game_mode_tick`; zero-cost when idle (`inotify` throttled to 100 ms).
 pub(crate) fn on_tick(_gm: usize) {
+    // One-shot +25 s post-stasis trim: catches wild dinos that entered stasis after LoadWorld
+    // finished, shrinks any late overlap slack, purges jemalloc, and kicks off background cold reclaim.
+    if !POST_STASIS_TRIM_DONE.load(Ordering::Relaxed)
+        && active(BIT_RAM_OPT)
+        && let Some(t0) = BOOT_DONE_INSTANT.get()
+        && t0.elapsed() >= Duration::from_secs(25)
+        && !POST_STASIS_TRIM_DONE.swap(true, Ordering::AcqRel)
+    {
+        let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
+        let anims = unsafe { trim::trim_all_stasised_wild_dino_anims() };
+        cas::drop_cold_pages_global();
+        purge_jemalloc_arenas();
+        eprintln!(
+            "arkfix: ram post-stasis trim: anims_trimmed={anims} ov_slack_freed={:.1}M; scheduling cold reclaim (+5s clear, +25s observe)",
+            mb(ov_b),
+        );
+        cold::schedule_post_boot_reclaim(5, 25);
+    }
+
     let Ok(mut rt) = ram_rt().try_lock() else { return };
     if rt.state_dir.is_none() {
         rt.state_dir = resolve_state_dir();
@@ -726,10 +766,51 @@ fn kb_to_mb(kb: u64) -> f64 {
 
 fn run_audit(dir: &PathBuf, args: &str) {
     let t0 = Instant::now();
-    if args.contains("purge") {
-        purge_jemalloc_arenas();
-        cas::drop_cold_pages_global();
+    let mut action_log = String::new();
+    for tok in args.split_whitespace() {
+        match tok {
+            "trim_anims" => {
+                let n = unsafe { trim::trim_all_stasised_wild_dino_anims() };
+                purge_jemalloc_arenas();
+                let _ = write!(action_log, "trim_anims={n} ");
+            }
+            "shrink_overlaps" => {
+                let (c, b) = unsafe { trim::shrink_all_overlapping_infos() };
+                purge_jemalloc_arenas();
+                let _ = write!(action_log, "shrink_overlaps={c}({:.1}M) ", mb(b));
+            }
+            "gc" => {
+                unsafe { trim::collect_garbage_full() };
+                purge_jemalloc_arenas();
+                action_log.push_str("gc=ok ");
+            }
+            "purge" => {
+                purge_jemalloc_arenas();
+                cas::drop_cold_pages_global();
+                action_log.push_str("purge=ok ");
+            }
+            "clear_refs" => {
+                let ok = cold::clear_soft_dirty();
+                let _ = write!(action_log, "clear_refs={ok} ");
+            }
+            "cold_reclaim" => {
+                let st = cold::reclaim_cold_pages(false);
+                let _ = write!(
+                    action_log,
+                    "cold_reclaim(out={:.1}M hot={:.1}M swp={:.1}M calls={} ms={:.0}) ",
+                    mb(st.paged_out_bytes),
+                    mb(st.hot_dirty_bytes),
+                    mb(st.already_swapped_bytes),
+                    st.madvise_calls,
+                    st.elapsed_ms,
+                );
+            }
+            _ => {}
+        }
     }
+    let insp = unsafe { trim::inspect_trimmable() };
+    let (cr_runs, cr_out, cr_hot, cr_swp) = cold::last_stats();
+    let (stasis_cleared, ov_freed) = trim::stats();
     let smaps_raw = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
     let smaps = parse_smaps_rollup(&smaps_raw);
     let jeprof_path = dir.join(RAM_AUDIT_JEPROF);
@@ -739,7 +820,7 @@ fn run_audit(dir: &PathBuf, args: &str) {
     let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
     let mut txt = String::with_capacity(16384);
-    let _ = writeln!(txt, "RAM Audit (pid={}, elapsed={elapsed_ms:.1} ms)", std::process::id());
+    let _ = writeln!(txt, "RAM Audit (pid={}, elapsed={elapsed_ms:.1} ms) {}", std::process::id(), action_log.trim());
     let _ = writeln!(
         txt,
         "smaps_rollup: Rss={:.1} MB  Pss={:.1} MB  PrivDirty={:.1} MB  PrivClean={:.1} MB  SharedClean={:.1} MB  Swap={:.1} MB  SwapPss={:.1} MB  Ref={:.1} MB  Total(Rss+Swap)={:.1} MB",
@@ -784,6 +865,25 @@ fn run_audit(dir: &PathBuf, args: &str) {
         cs.calls,
         mb(cs.file_bytes),
         cs.entries,
+    );
+    let _ = writeln!(
+        txt,
+        "wave2_3: anims_trimmed={} ov_slack_freed={:.1}M | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} out={:.1}M hot={:.1}M swp={:.1}M)",
+        stasis_cleared,
+        mb(ov_freed),
+        insp.skel_with_anim,
+        insp.skel_total,
+        insp.wild_dino_stasised_with_anim,
+        insp.wild_dino_awake_with_anim,
+        insp.tamed_dino_with_anim,
+        insp.overlap_comps,
+        mb(insp.overlap_num_bytes),
+        mb(insp.overlap_max_bytes),
+        mb(insp.overlap_slack_bytes),
+        cr_runs,
+        mb(cr_out),
+        mb(cr_hot),
+        mb(cr_swp),
     );
     let _ = writeln!(
         txt,
