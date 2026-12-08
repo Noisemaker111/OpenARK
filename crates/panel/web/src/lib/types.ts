@@ -104,6 +104,7 @@ export interface SettingsResp {
   official_maps: OfficialMap[];
   custom_maps: CustomMap[];
   mods: string[];
+  hide_vanilla_reusable_engrams?: boolean;
   admins: string[];
   settings: Record<string, string>;
   map_settings: Record<string, Record<string, string>>;

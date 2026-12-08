@@ -133,6 +133,98 @@ pub fn plan_ids_with_mods_dir(active: &[String], wanted: &[String], mods_dir: Op
     }
 }
 
+/// Aggregated live mod update plan across all running cluster maps.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct LiveModUpdatePlan {
+    /// Running maps that need new mod(s) mounted live (and written to `live-mods.txt`).
+    pub live_mod_maps: Vec<String>,
+    /// Unique Workshop mod IDs that must be downloaded (`modinstall::ensure_installed`) and mounted live.
+    pub live_mod_ids: Vec<u64>,
+    /// Running maps that need mod(s) disabled live (`write_live_mods`).
+    pub live_disable_maps: Vec<String>,
+    /// Unique Workshop mod IDs being disabled live.
+    pub live_disable_ids: Vec<u64>,
+    /// Restart reasons for maps that cannot apply the change live.
+    pub restart_reasons: Vec<String>,
+}
+
+impl LiveModUpdatePlan {
+    /// True when `modinstall::ensure_installed` must run for `live_mod_ids` before mounting.
+    pub fn needs_download(&self) -> bool {
+        !self.live_mod_maps.is_empty() && !self.live_mod_ids.is_empty()
+    }
+
+    /// Every running map that needs `live-mods.txt` written (for add, disable, or simultaneous add+disable).
+    pub fn maps_needing_live_write(&self) -> Vec<String> {
+        let mut out = self.live_mod_maps.clone();
+        for m in &self.live_disable_maps {
+            if !out.contains(m) {
+                out.push(m.clone());
+            }
+        }
+        out
+    }
+}
+
+/// Plans zero-restart live mod additions, removals, and simultaneous remove+add across running maps.
+/// `running_maps` holds `(map_name, currently_active_mod_ids, has_live_receipt)`.
+pub fn plan_live_mod_updates(
+    running_maps: &[(String, Vec<String>, bool)],
+    wanted: &[String],
+    mods_dir: Option<&Path>,
+) -> LiveModUpdatePlan {
+    let mut out = LiveModUpdatePlan::default();
+    for (m, active, has_receipt) in running_maps {
+        match plan_ids_with_mods_dir(active, wanted, mods_dir) {
+            ModPlan::Nothing => {}
+            ModPlan::Add(new_ids) => {
+                if *has_receipt {
+                    out.live_mod_maps.push(m.clone());
+                    for id in new_ids {
+                        if !out.live_mod_ids.contains(&id) {
+                            out.live_mod_ids.push(id);
+                        }
+                    }
+                } else {
+                    out.restart_reasons.push(format!("{m}: mods list (needs one handover to enable live mods)"));
+                }
+            }
+            ModPlan::Disable(gone_ids) => {
+                if *has_receipt {
+                    out.live_disable_maps.push(m.clone());
+                    for id in gone_ids {
+                        if !out.live_disable_ids.contains(&id) {
+                            out.live_disable_ids.push(id);
+                        }
+                    }
+                } else {
+                    out.restart_reasons.push(format!("{m}: mod removal (needs one handover to enable live mods)"));
+                }
+            }
+            ModPlan::AddAndDisable { add, disable } => {
+                if *has_receipt {
+                    out.live_mod_maps.push(m.clone());
+                    out.live_disable_maps.push(m.clone());
+                    for id in add {
+                        if !out.live_mod_ids.contains(&id) {
+                            out.live_mod_ids.push(id);
+                        }
+                    }
+                    for id in disable {
+                        if !out.live_disable_ids.contains(&id) {
+                            out.live_disable_ids.push(id);
+                        }
+                    }
+                } else {
+                    out.restart_reasons.push(format!("{m}: mods list (needs one handover to enable live mods)"));
+                }
+            }
+            ModPlan::NeedsRestart(why) => out.restart_reasons.push(format!("{m}: {why}")),
+        }
+    }
+    out
+}
+
 /// A running map's mods and start time (unix seconds), from its active server process
 /// (checking `child.pid` first when running under `ark supervise`).
 async fn process(c: &Config, map: &str) -> (Vec<String>, Option<u64>) {
@@ -292,5 +384,25 @@ mod tests {
         ));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn simultaneous_remove_and_add_plans_download_and_live_write_with_zero_restart() {
+        // Removing Better Map (2863707757) while simultaneously adding Meat Spoiler (569786012)
+        // and Ultra Stacks (761535755) on a running map with live receipt.
+        let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let running = vec![
+            ("TheIsland".to_string(), v(&["1404697612", "2863707757"]), true),
+            ("Ragnarok".to_string(), v(&["1404697612", "2863707757"]), true),
+        ];
+        let wanted = v(&["1404697612", "569786012", "761535755"]);
+        let plan = super::plan_live_mod_updates(&running, &wanted, None);
+        assert!(plan.restart_reasons.is_empty(), "zero restart expected: {:?}", plan.restart_reasons);
+        assert!(plan.needs_download(), "added mods must trigger modinstall::ensure_installed");
+        assert_eq!(plan.live_mod_ids, vec![569786012, 761535755]);
+        assert_eq!(plan.live_disable_ids, vec![2863707757]);
+        assert_eq!(plan.live_mod_maps, vec!["TheIsland", "Ragnarok"]);
+        assert_eq!(plan.live_disable_maps, vec!["TheIsland", "Ragnarok"]);
+        assert_eq!(plan.maps_needing_live_write(), vec!["TheIsland", "Ragnarok"]);
     }
 }

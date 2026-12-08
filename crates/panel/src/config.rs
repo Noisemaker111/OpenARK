@@ -117,6 +117,10 @@ pub struct Config {
     /// mods; `load` folds an old `map_mods` into this one).
     #[serde(default)]
     pub mods: Vec<String>,
+    /// When true and Lethal's Reusables (`1967741708`) is active, hides the replaced vanilla
+    /// non-reusable engrams in `Game.ini` via `OverrideNamedEngramEntries`.
+    #[serde(default = "default_true")]
+    pub hide_vanilla_reusable_engrams: bool,
     /// Steam ids with in-game admin rights (AllowedCheaterSteamIDs.txt).
     #[serde(default)]
     pub admins: Vec<String>,
@@ -143,6 +147,70 @@ pub struct Config {
 
 fn default_maps() -> Vec<String> {
     DEFAULT_MAPS.iter().map(|m| m.to_string()).collect()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Steam Workshop ID for Lethal's Reusables.
+pub const LETHALS_REUSABLES_MOD_ID: &str = "1967741708";
+
+/// Exact vanilla `EngramEntry_*_C` class names replaced by Lethal's Reusables (`1967741708`).
+/// Every name is byte-verified against shipped ARK `ShooterGame/Content/.../EngramEntry_*.uasset`.
+/// (Note: Soap, Lasso, and Mindwipe Tonic have no vanilla `EngramEntry_*` blueprint in ARK —
+/// Soap/Mindwipe are Cooking Pot recipes and Lasso is crafted in an Equus saddle.)
+pub const LETHALS_REUSABLES_REPLACED_ENGRAMS: &[&str] = &[
+    "EngramEntry_Bola_C",
+    "EngramEntry_Parachute_C",
+    "EngramEntry_FlareLauncher_C",
+    "EngramEntry_Spear_C",
+    "EngramEntry_Boomerang_C",
+    "EngramEntry_GrapplingHook_C",
+    "EngramEntry_WeaponWhip_C",
+    "EngramEntry_Torch_C",
+    "EngramEntry_ClimbingPick_C",
+    "EngramEntry_Glider_C",
+    "EngramEntry_ScubaShirt_SuitWithTank_C",
+    "EngramEntry_GasMask_C",
+    "EngramEntry_HazardSuit_Boots_C",
+    "EngramEntry_HazardSuit_Chest_C",
+    "EngramEntry_HazardSuit_Gloves_C",
+    "EngramEntry_HazardSuit_Helmet_C",
+    "EngramEntry_HazardSuit_Pants_C",
+    "EngramEntry_Tent_C",
+    "EngramEntry_Glowstick_C",
+    "EngramEntry_BloodExtractor_C",
+    "EngramEntry_Scissors_C",
+    "EngramEntry_Fishbasket_C",
+    "EngramEntry_FishingNet_C",
+    "EngramEntry_MiracleGro_C",
+    "EngramEntry_TaxidermyTool_C",
+    "EngramEntry_Pliers_C",
+    "EngramEntry_Camera_C",
+    "EngramEntry_NightVisionGoggles_C",
+    "EngramEntry_MinersHelmet_C",
+    "EngramEntry_WaterTank_C",
+    "EngramEntry_StorageBox_Balloon_C",
+];
+
+/// Emits `OverrideNamedEngramEntries=(EngramClassName="...",EngramHidden=true)` lines when
+/// Lethal's Reusables (`1967741708`) is active and `hide_vanilla_reusable_engrams` is enabled,
+/// skipping any engram already explicitly overridden in `extra_ini["Game.ini"]`.
+pub fn lethals_reusables_hide_engram_lines(c: &Config) -> Vec<String> {
+    if !c.hide_vanilla_reusable_engrams || !c.mods.iter().any(|m| m == LETHALS_REUSABLES_MOD_ID) {
+        return Vec::new();
+    }
+    let extra_lower = c
+        .extra_ini
+        .get(GAME_INI)
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    LETHALS_REUSABLES_REPLACED_ENGRAMS
+        .iter()
+        .filter(|&&cls| !extra_lower.contains(&cls.to_ascii_lowercase()))
+        .map(|&cls| format!("OverrideNamedEngramEntries=(EngramClassName=\"{cls}\",EngramHidden=true)"))
+        .collect()
 }
 
 /// Settings the panel itself owns: how the cluster is reached and run.
@@ -583,6 +651,10 @@ pub fn ini_files(c: &Config, map: &str) -> Vec<(&'static str, String)> {
         game += &l;
         game.push('\n');
     }
+    for l in lethals_reusables_hide_engram_lines(c) {
+        game += &l;
+        game.push('\n');
+    }
     if let Some(extra) = c.extra_ini.get(GAME_INI).filter(|s| !s.trim().is_empty()) {
         game += extra.trim_end();
         game.push('\n');
@@ -860,6 +932,7 @@ pub mod tests {
             maps: vec!["TheIsland".into(), "Ragnarok".into()],
             custom_maps: vec![],
             mods: vec![],
+            hide_vanilla_reusable_engrams: true,
             admins: vec![],
             ark_whitelist_enabled: false,
             ark_whitelist: vec![],
@@ -894,5 +967,69 @@ pub mod tests {
 
         let isl_kv = live_settings_kv(&c, "TheIsland");
         assert!(isl_kv.contains("OverrideOfficialDifficulty=6.0"));
+    }
+
+    #[test]
+    fn player_food_water_oxygen_crafting_multipliers_are_in_catalog_and_live_kv() {
+        let cat = catalog();
+        for idx in [3, 4, 5, 11] {
+            let name = format!("PerLevelStatsMultiplier_Player[{idx}]");
+            let entry = cat.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("missing {name} in catalog"));
+            assert_eq!(entry.apply_mode, "live", "{name} should hot-apply live");
+            assert!(!setting_needs_restart(&setting_key(GAME_INI, GAME_MODE, &name)));
+        }
+
+        let mut c = sample_config();
+        c.settings.insert(setting_key(GAME_INI, GAME_MODE, "PerLevelStatsMultiplier_Player[3]"), "2.0".into());
+        c.settings.insert(setting_key(GAME_INI, GAME_MODE, "PerLevelStatsMultiplier_Player[4]"), "3.0".into());
+        c.settings.insert(setting_key(GAME_INI, GAME_MODE, "PerLevelStatsMultiplier_Player[5]"), "3.5".into());
+        c.settings.insert(setting_key(GAME_INI, GAME_MODE, "PerLevelStatsMultiplier_Player[11]"), "1.5".into());
+
+        let kv = live_settings_kv(&c, "TheIsland");
+        assert!(kv.contains("PerLevelStatsMultiplier_Player[3]=2.0"));
+        assert!(kv.contains("PerLevelStatsMultiplier_Player[4]=3.0"));
+        assert!(kv.contains("PerLevelStatsMultiplier_Player[5]=3.5"));
+        assert!(kv.contains("PerLevelStatsMultiplier_Player[11]=1.5"));
+    }
+
+    #[test]
+    fn lethals_reusables_hides_verified_vanilla_engrams_when_active() {
+        let mut c = sample_config();
+        assert!(lethals_reusables_hide_engram_lines(&c).is_empty(), "should not emit when 1967741708 is inactive");
+
+        c.mods.push(LETHALS_REUSABLES_MOD_ID.into());
+        let lines = lethals_reusables_hide_engram_lines(&c);
+        assert_eq!(lines.len(), LETHALS_REUSABLES_REPLACED_ENGRAMS.len());
+        assert!(lines.iter().all(|l| l.starts_with("OverrideNamedEngramEntries=(EngramClassName=\"EngramEntry_") && l.ends_with("_C\",EngramHidden=true)")));
+
+        // Verify key non-obvious vanilla names match real ARK assets
+        let game_ini = ini_files(&c, "TheIsland").into_iter().find(|(n, _)| *n == GAME_INI).unwrap().1;
+        for must_have in [
+            "EngramEntry_Bola_C",
+            "EngramEntry_FlareLauncher_C",
+            "EngramEntry_WeaponWhip_C",
+            "EngramEntry_ScubaShirt_SuitWithTank_C",
+            "EngramEntry_HazardSuit_Chest_C",
+            "EngramEntry_Glowstick_C",
+            "EngramEntry_Fishbasket_C",
+            "EngramEntry_MiracleGro_C",
+            "EngramEntry_StorageBox_Balloon_C",
+        ] {
+            assert!(
+                game_ini.contains(&format!("OverrideNamedEngramEntries=(EngramClassName=\"{must_have}\",EngramHidden=true)")),
+                "Game.ini missing {must_have}"
+            );
+        }
+
+        // Toggle off -> emits nothing
+        c.hide_vanilla_reusable_engrams = false;
+        assert!(lethals_reusables_hide_engram_lines(&c).is_empty());
+
+        // Owner raw extra_ini override wins without duplicating
+        c.hide_vanilla_reusable_engrams = true;
+        c.extra_ini.insert(GAME_INI.into(), "OverrideNamedEngramEntries=(EngramClassName=\"EngramEntry_Bola_C\",EngramHidden=false)\n".into());
+        let filtered = lethals_reusables_hide_engram_lines(&c);
+        assert!(!filtered.iter().any(|l| l.contains("EngramEntry_Bola_C")));
+        assert_eq!(filtered.len(), LETHALS_REUSABLES_REPLACED_ENGRAMS.len() - 1);
     }
 }

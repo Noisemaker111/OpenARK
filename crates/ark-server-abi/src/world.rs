@@ -1,14 +1,15 @@
 //! Shared UWorld/ULevel traversal, actor transforms, socket bone lookup, CallFunctionByNameWithArguments, and live mod mounting.
 use crate::offsets::{
-    ACTIVE_MODS, ACTOR_ROOT_COMPONENT, CALL_BY_NAME, CALL_BY_NAME_PROLOGUE, DESTROY_ACTOR, EXE_END, FIELD_NEXT,
-    FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, FMODINFO_SIZE, FNAME_INIT_ANSI, FNAME_INIT_ANSI_PROLOGUE, GENGINE,
-    GET_GAME_WORLD, GET_GAME_WORLD_PROLOGUE, GWARN, LEVEL_ACTORS, LOAD_GAME_MODS, LOAD_GAME_MODS_PROLOGUE,
-    LOAD_INSTALLED_MODS, LOAD_INSTALLED_MODS_PROLOGUE, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, PROP_OFFSET,
-    SCENE_COMP_CUSTOM_LOC_BYTE, SCENE_COMP_LOC, SET_MODS, SET_MODS_PROLOGUE, SLOT_CONVERT_IDS,
-    SLOT_LOAD_GAME_MODS, SLOT_POST_LOADED_MODS, SLOT_PRIMAL_BUFF_DEACTIVATE, SLOT_PROCESS_EVENT,
-    STATIC_FIND_OBJECT, STATIC_LOAD_CLASS, STEAM_CONVERT_IDS, STRUCT_CHILDREN, STRUCT_SUPER, SUBSYSTEM_GET,
-    SUBSYSTEM_GET_PROLOGUE, SUBSYSTEM_WORKSHOP, UPDATE_PUBLISHED_SESSION, UPDATE_PUBLISHED_SESSION_PROLOGUE,
-    WORLD_LEVELS, WORLD_PERSISTENT_LEVEL, prologue_ok,
+    ACTIVE_MODS, ACTOR_ROOT_COMPONENT, CALL_BY_NAME, CALL_BY_NAME_PROLOGUE, DESTROY_ACTOR, EXE_END,
+    FCLASS_REMAPPING_SIZE, FIELD_NEXT, FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, FMODINFO_SIZE, FNAME_INIT_ANSI,
+    FNAME_INIT_ANSI_PROLOGUE, GENGINE, GET_GAME_WORLD, GET_GAME_WORLD_PROLOGUE, GWARN, LEVEL_ACTORS, LOAD_GAME_MODS,
+    LOAD_GAME_MODS_PROLOGUE, LOAD_INSTALLED_MODS, LOAD_INSTALLED_MODS_PROLOGUE, OBJ_CLASS, OBJ_NAME, OBJ_OUTER,
+    PGD_REMAP_ITEMS, PRIMAL_INV_REMOVE_ITEM, PRIMAL_INV_REMOVE_ITEM_PROLOGUE, PRIMAL_ITEM_ADD_NEW_ITEM,
+    PRIMAL_ITEM_ADD_NEW_ITEM_PROLOGUE, PROP_OFFSET, SCENE_COMP_CUSTOM_LOC_BYTE, SCENE_COMP_LOC, SET_MODS,
+    SET_MODS_PROLOGUE, SLOT_CONVERT_IDS, SLOT_LOAD_GAME_MODS, SLOT_POST_LOADED_MODS, SLOT_PRIMAL_BUFF_DEACTIVATE,
+    SLOT_PROCESS_EVENT, STATIC_FIND_OBJECT, STATIC_LOAD_CLASS, STEAM_CONVERT_IDS, STRUCT_CHILDREN, STRUCT_SUPER,
+    SUBSYSTEM_GET, SUBSYSTEM_GET_PROLOGUE, SUBSYSTEM_WORKSHOP, UPDATE_PUBLISHED_SESSION,
+    UPDATE_PUBLISHED_SESSION_PROLOGUE, WORLD_LEVELS, WORLD_PERSISTENT_LEVEL, prologue_ok,
 };
 use crate::reflect;
 use crate::ue::{FVector, SharedPtr, TArray, is_canonical_ptr, is_valid_uobj, read_tarray, to_wide};
@@ -391,6 +392,10 @@ pub fn mount_mods(wanted: &[u64], always_rescan: bool) -> Result<f64, String> {
         let ok = load(engine, &mods, false);
         post(engine);
         if ok {
+            let remap_count = active_item_remaps().len();
+            if remap_count > 0 {
+                eprintln!("ark-server-abi: LoadGameMods active PrimalGameData has {remap_count} Remap_Items entries");
+            }
             Ok(started.elapsed().as_secs_f64() * 1000.0)
         } else {
             Err("LoadGameMods found no PrimalGameData for a mod".into())
@@ -550,4 +555,115 @@ pub fn update_published_session(game_mode: usize) -> Result<(), String> {
     let update: extern "C" fn(usize) = unsafe { std::mem::transmute(UPDATE_PUBLISHED_SESSION) };
     update(gs);
     Ok(())
+}
+
+/// Returns the full UE4 asset path (`"/Game/.../Asset.ObjectName"`) for `obj` by joining
+/// its outermost `UPackage` FName and its own object FName.
+pub fn object_asset_path(obj: usize) -> Option<String> {
+    if !is_canonical_ptr(obj) {
+        return None;
+    }
+    let pkg = outermost_package_name(obj)?;
+    let name = reflect::obj_name(obj);
+    if pkg.is_empty() || name.is_empty() {
+        return None;
+    }
+    Some(format!("{pkg}.{name}"))
+}
+
+/// Reads active `(FromClass, ToClass)` entries from `UPrimalGameData::Remap_Items` (`+0x19f0`).
+/// `UShooterEngine::LoadGameMods` populates this array automatically via `UPrimalGameData::MergeModData`
+/// whenever a stacking or item-remapping mod is mounted live.
+pub fn active_item_remaps() -> Vec<(usize, usize)> {
+    let pgd = active_primal_game_data();
+    if !is_canonical_ptr(pgd) {
+        return Vec::new();
+    }
+    let off = reflect::offset(pgd, "Remap_Items").unwrap_or(PGD_REMAP_ITEMS);
+    let (data, num) = unsafe { read_tarray(pgd + off) };
+    if data.is_null() || num == 0 || num > 65_536 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(num);
+    for i in 0..num {
+        let base = (data as usize) + i * FCLASS_REMAPPING_SIZE;
+        let from_cls = unsafe { *(base as *const usize) };
+        let to_cls = unsafe { *((base + 8) as *const usize) };
+        if is_canonical_ptr(from_cls) && is_canonical_ptr(to_cls) && from_cls != to_cls {
+            out.push((from_cls, to_cls));
+        }
+    }
+    out
+}
+
+/// Calls Linux `UPrimalItem::AddNewItem` (`0x00b790d0`) with exact System V AMD64 ABI registers/stack.
+/// Game thread only. Returns the created or auto-merged `UPrimalItem*` (0 on failure or prologue mismatch).
+pub fn add_new_item(
+    item_class: usize,
+    inv: usize,
+    quantity: i32,
+    force_no_blueprint: bool,
+    dont_play_sound: bool,
+) -> usize {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ok = *OK.get_or_init(|| unsafe { prologue_ok(PRIMAL_ITEM_ADD_NEW_ITEM, PRIMAL_ITEM_ADD_NEW_ITEM_PROLOGUE) });
+    if !ok || !is_canonical_ptr(item_class) || !unsafe { is_valid_uobj(inv) } || quantity <= 0 {
+        return 0;
+    }
+    // Verified at Linux call site 0x00d692b0..0x00d692fb (`TryGiveGenesisSeasonPassItems`)
+    // and PDB mangling `?AddNewItem@UPrimalItem@@SAPEAV1@V?$TSubclassOf@VUPrimalItem@@@@PEAVUPrimalInventoryComponent@@_N2M2H2M20M22@Z`.
+    type AddNewItemFn = unsafe extern "C" fn(
+        item_class: usize,           // rdi
+        my_inventory: usize,         // rsi
+        b_equip_item: u8,            // dl
+        b_dont_register: u8,         // cl
+        item_quality: f32,           // xmm0
+        b_force_no_blueprint: u8,    // r8b
+        quantity_override: i32,      // r9d
+        b_force_blueprint: u32,      // [rsp+0x00]
+        stat_randomizer: f32,        // xmm1
+        b_ignore_add: u32,           // [rsp+0x08]
+        item_custom_class: usize,    // [rsp+0x10]
+        item_rating: f32,            // xmm2
+        b_dont_play_sound: u32,      // [rsp+0x18]
+        b_allow_no_gamemode: u32,    // [rsp+0x20]
+    ) -> usize;
+    let f: AddNewItemFn = unsafe { std::mem::transmute(PRIMAL_ITEM_ADD_NEW_ITEM) };
+    unsafe {
+        f(
+            item_class,
+            inv,
+            0,
+            0,
+            0.0,
+            u8::from(force_no_blueprint),
+            quantity,
+            0,
+            0.0,
+            0,
+            0,
+            0.0,
+            u32::from(dont_play_sound),
+            0,
+        )
+    }
+}
+
+/// Calls Linux `UPrimalInventoryComponent::RemoveItem` (`0x00b43a50`) on the game thread.
+pub fn remove_item(inv: usize, item_id: [u32; 2], force_remove: bool, force_remove_equipped: bool) -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let ok = *OK.get_or_init(|| unsafe { prologue_ok(PRIMAL_INV_REMOVE_ITEM, PRIMAL_INV_REMOVE_ITEM_PROLOGUE) });
+    if !ok || !unsafe { is_valid_uobj(inv) } || (item_id[0] == 0 && item_id[1] == 0) {
+        return false;
+    }
+    type RemoveItemFn = unsafe extern "C" fn(
+        this_inv: usize,             // rdi
+        item_id: *const [u32; 2],    // rsi
+        b_do_drop: u8,               // dl
+        b_second_pass: u8,           // cl
+        b_force_remove: u8,          // r8b
+        b_force_remove_equipped: u8, // r9b
+    ) -> u8;
+    let f: RemoveItemFn = unsafe { std::mem::transmute(PRIMAL_INV_REMOVE_ITEM) };
+    unsafe { f(inv, &item_id, 0, 0, u8::from(force_remove), u8::from(force_remove_equipped)) != 0 }
 }
