@@ -14,6 +14,7 @@ use crate::game::field::{
     APlayerController_bShowMouseCursor, APlayerController_bShowMouseCursor_MASK,
     UEngine_GameViewport,
 };
+use crate::hud::activity::{ActivityKind, ActivityState};
 use crate::hud::beacons::{
     DeathWaypointState, WaypointDisplay, camera_world_location, current_unix_s,
     decode_death_wp_msg, draw_world_waypoints, poll_client_death,
@@ -568,6 +569,12 @@ struct MapRuntime {
     active_map: String,
     waypoints: Vec<Waypoint>,
     strokes: Vec<DrawStroke>,
+    sync_in_progress: bool,
+    sync_buf_wps: Vec<Waypoint>,
+    sync_buf_strokes: Vec<DrawStroke>,
+    has_server_sync: bool,
+    hotswap_pill_shown: bool,
+    last_loader_update_state: i32,
     entities: Vec<MapEntityPin>,
     death_state: DeathWaypointState,
     beds: Vec<MapBedPin>,
@@ -603,6 +610,12 @@ impl Default for MapRuntime {
             active_map: String::new(),
             waypoints: Vec::new(),
             strokes: Vec::new(),
+            sync_in_progress: false,
+            sync_buf_wps: Vec::new(),
+            sync_buf_strokes: Vec::new(),
+            has_server_sync: false,
+            hotswap_pill_shown: false,
+            last_loader_update_state: crate::host::UPDATE_IDLE,
             entities: Vec::new(),
             death_state: DeathWaypointState::default(),
             beds: Vec::new(),
@@ -1116,19 +1129,92 @@ fn format_action_toast(verb: &str, arg: &str) -> (String, bool) {
     (msg, is_err)
 }
 
-/// Handles incoming `livemods` map messages (`mapwp`/`mapwp_sync`/`wp_set`, `mapwp_del`/`wp_del`,
-/// `mapdraw`/`mapdraw_sync`/`draw_add`, `mapdraw_del`/`draw_del`, `allies`/`entities`, `mapbeds`,
-/// `mapplayers`, `mapmeta`, `map_policy`, `admin`, `bedwake_res`, `suicide_res`, `maptp_res`,
-/// `inspect_res`/`inspect_part`).
+/// Authoritative snapshot reconciliation: retains ONLY local `ShareScope::Private` waypoints &
+/// strokes and replaces all shared (`Tribe` / `Friends` / `Everyone`) entries with the server's
+/// authoritative snapshot so server-deleted shared pins NEVER resurrect from stale local caches.
+pub fn reconcile_server_snapshot(
+    waypoints: &mut Vec<Waypoint>,
+    strokes: &mut Vec<DrawStroke>,
+    server_wps: Vec<Waypoint>,
+    server_strokes: Vec<DrawStroke>,
+) {
+    waypoints.retain(|w| w.scope == ShareScope::Private);
+    for wp in server_wps {
+        if let Some(existing) = waypoints.iter_mut().find(|w| w.id == wp.id) {
+            *existing = wp;
+        } else {
+            waypoints.push(wp);
+        }
+    }
+    strokes.retain(|s| s.scope == ShareScope::Private);
+    for st in server_strokes {
+        if let Some(existing) = strokes.iter_mut().find(|s| s.id == st.id) {
+            *existing = st;
+        } else {
+            strokes.push(st);
+        }
+    }
+}
+
+/// Handles incoming `livemods` map messages (`mapwp_sync_begin`/`mapwp_sync_end`,
+/// `mapwp`/`mapwp_sync`/`wp_set`, `mapwp_del`/`wp_del`, `mapdraw`/`mapdraw_sync`/`draw_add`,
+/// `mapdraw_del`/`draw_del`, `allies`/`entities`, `mapbeds`, `mapplayers`, `mapmeta`,
+/// `map_policy`, `admin`, `bedwake_res`, `suicide_res`, `maptp_res`, `inspect_res`/`inspect_part`,
+/// and `server_activity`).
 pub fn on_message(verb: &str, arg: &str) {
+    if verb == "server_activity" {
+        crate::hud::activity::on_server_message(arg);
+        return;
+    }
     let mut rt = match runtime().lock() {
         Ok(g) => g,
         Err(_) => return,
     };
     match verb {
+        "mapwp_sync_begin" => {
+            rt.sync_in_progress = true;
+            rt.sync_buf_wps.clear();
+            rt.sync_buf_strokes.clear();
+        }
+        "mapwp_sync_end" => {
+            if rt.sync_in_progress {
+                rt.sync_in_progress = false;
+                rt.has_server_sync = true;
+                let incoming_wps = std::mem::take(&mut rt.sync_buf_wps);
+                let incoming_strokes = std::mem::take(&mut rt.sync_buf_strokes);
+                reconcile_server_snapshot(
+                    &mut rt.waypoints,
+                    &mut rt.strokes,
+                    incoming_wps,
+                    incoming_strokes,
+                );
+                if !rt.active_map.is_empty() {
+                    let path = map_data_path(&rt.active_map);
+                    let local_wps: Vec<Waypoint> = rt
+                        .waypoints
+                        .iter()
+                        .filter(|w| w.scope == ShareScope::Private)
+                        .cloned()
+                        .collect();
+                    let local_drws: Vec<DrawStroke> = rt
+                        .strokes
+                        .iter()
+                        .filter(|s| s.scope == ShareScope::Private)
+                        .cloned()
+                        .collect();
+                    let _ = save_local_map_data(&path, &local_wps, &local_drws);
+                }
+            }
+        }
         "mapwp" | "mapwp_sync" | "wp_set" => {
             if let Some(wp) = decode_waypoint_msg(arg) {
-                if let Some(existing) = rt.waypoints.iter_mut().find(|w| w.id == wp.id) {
+                if rt.sync_in_progress && verb == "mapwp_sync" {
+                    if let Some(existing) = rt.sync_buf_wps.iter_mut().find(|w| w.id == wp.id) {
+                        *existing = wp;
+                    } else {
+                        rt.sync_buf_wps.push(wp);
+                    }
+                } else if let Some(existing) = rt.waypoints.iter_mut().find(|w| w.id == wp.id) {
                     *existing = wp;
                 } else {
                     rt.waypoints.push(wp);
@@ -1139,11 +1225,18 @@ pub fn on_message(verb: &str, arg: &str) {
             let id = arg.trim();
             if !id.is_empty() {
                 rt.waypoints.retain(|w| w.id != id);
+                rt.sync_buf_wps.retain(|w| w.id != id);
             }
         }
         "mapdraw" | "mapdraw_sync" | "draw_add" => {
             if let Some(st) = decode_draw_msg(arg) {
-                if let Some(existing) = rt.strokes.iter_mut().find(|s| s.id == st.id) {
+                if rt.sync_in_progress && verb == "mapdraw_sync" {
+                    if let Some(existing) = rt.sync_buf_strokes.iter_mut().find(|s| s.id == st.id) {
+                        *existing = st;
+                    } else {
+                        rt.sync_buf_strokes.push(st);
+                    }
+                } else if let Some(existing) = rt.strokes.iter_mut().find(|s| s.id == st.id) {
                     *existing = st;
                 } else {
                     rt.strokes.push(st);
@@ -1154,6 +1247,7 @@ pub fn on_message(verb: &str, arg: &str) {
             let id = arg.trim();
             if !id.is_empty() {
                 rt.strokes.retain(|s| s.id != id);
+                rt.sync_buf_strokes.retain(|s| s.id != id);
             }
         }
         "allies" | "entities" => {
@@ -1252,11 +1346,41 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
     rt.ui.tick_toast(dt_s);
 
     // Load per-map local waypoints & drawings when entering a new map.
+    // Never clobber shared items already received from an authoritative server sync!
     if rt.active_map != snap.map_name {
         rt.active_map = snap.map_name.clone();
-        let (wps, drws) = load_local_map_data(&map_data_path(&snap.map_name));
-        rt.waypoints = wps;
-        rt.strokes = drws;
+        let (local_wps, local_drws) = load_local_map_data(&map_data_path(&snap.map_name));
+        if rt.has_server_sync || crate::livemods::speaks() {
+            for wp in local_wps.into_iter().filter(|w| w.scope == ShareScope::Private) {
+                if !rt.waypoints.iter().any(|existing| existing.id == wp.id) {
+                    rt.waypoints.push(wp);
+                }
+            }
+            for st in local_drws.into_iter().filter(|s| s.scope == ShareScope::Private) {
+                if !rt.strokes.iter().any(|existing| existing.id == st.id) {
+                    rt.strokes.push(st);
+                }
+            }
+        } else {
+            let mut merged_wps = local_wps;
+            for wp in rt.waypoints.drain(..) {
+                if let Some(existing) = merged_wps.iter_mut().find(|w| w.id == wp.id) {
+                    *existing = wp;
+                } else {
+                    merged_wps.push(wp);
+                }
+            }
+            let mut merged_drws = local_drws;
+            for st in rt.strokes.drain(..) {
+                if let Some(existing) = merged_drws.iter_mut().find(|s| s.id == st.id) {
+                    *existing = st;
+                } else {
+                    merged_drws.push(st);
+                }
+            }
+            rt.waypoints = merged_wps;
+            rt.strokes = merged_drws;
+        }
         rt.ui.selected_wp_id = None;
         rt.beds.clear();
         rt.beds_assembler.reset();
@@ -1360,10 +1484,31 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         if persist {
             let path = map_data_path(&snap.map_name);
             let my_id = snap.steam_id;
-            let local_wps: Vec<Waypoint> =
-                rt.waypoints.iter().filter(|w| w.owner_steam_id == my_id).cloned().collect();
-            let local_drws: Vec<DrawStroke> =
-                rt.strokes.iter().filter(|s| s.owner_steam_id == my_id).cloned().collect();
+            let connected = rt.has_server_sync || crate::livemods::speaks();
+            let local_wps: Vec<Waypoint> = rt
+                .waypoints
+                .iter()
+                .filter(|w| {
+                    if connected {
+                        w.scope == ShareScope::Private
+                    } else {
+                        w.owner_steam_id == my_id
+                    }
+                })
+                .cloned()
+                .collect();
+            let local_drws: Vec<DrawStroke> = rt
+                .strokes
+                .iter()
+                .filter(|s| {
+                    if connected {
+                        s.scope == ShareScope::Private
+                    } else {
+                        s.owner_steam_id == my_id
+                    }
+                })
+                .cloned()
+                .collect();
             let _ = save_local_map_data(&path, &local_wps, &local_drws);
         }
     } else if std::mem::take(&mut rt.pending_save_settings) {
@@ -1469,6 +1614,34 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         &extras,
         &is_steam_friend,
     );
+
+    // 3. Non-invasive top-center cluster & client patch activity pill (drawn even when full map is closed).
+    if !rt.hotswap_pill_shown && crate::host::is_hotswap() {
+        rt.hotswap_pill_shown = true;
+        let ver = crate::host::payload_version();
+        if ver > 0 {
+            crate::hud::activity::push_local(
+                ActivityKind::Payload,
+                ActivityState::Done,
+                4_000,
+                &format!("Client patch v{ver} live"),
+            );
+        }
+    }
+    let upd_state = crate::host::poll_update();
+    if upd_state != rt.last_loader_update_state {
+        rt.last_loader_update_state = upd_state;
+        if upd_state == crate::host::UPDATE_CHECKING || upd_state == crate::host::UPDATE_SWAPPING {
+            crate::hud::activity::push_local(
+                ActivityKind::Payload,
+                ActivityState::Active,
+                15_000,
+                "Updating client patch...",
+            );
+        }
+    }
+    crate::hud::activity::draw_global_on_list(&mut list);
+
     ctx.submit_draw_list(&list);
 }
 
@@ -1650,9 +1823,12 @@ pub fn forget() {
         close_full_map_runtime(&mut rt);
         rt.preview_3d.cleanup();
         rt.outbox.clear();
-        let my_id = rt.last_snap.steam_id;
-        rt.waypoints.retain(|w| w.owner_steam_id == my_id);
-        rt.strokes.retain(|s| s.owner_steam_id == my_id);
+        rt.sync_in_progress = false;
+        rt.sync_buf_wps.clear();
+        rt.sync_buf_strokes.clear();
+        rt.has_server_sync = false;
+        rt.waypoints.retain(|w| w.scope == ShareScope::Private);
+        rt.strokes.retain(|s| s.scope == ShareScope::Private);
     }
 }
 
@@ -1663,7 +1839,12 @@ pub fn on_deactivate() {
     INTERACTIVE_FLAG.store(false, Ordering::Release);
     TEXT_FOCUS_FLAG.store(false, Ordering::Release);
     crate::hud::beacons::forget();
+    crate::hud::activity::clear_global();
     if let Ok(mut rt) = runtime().lock() {
+        rt.sync_in_progress = false;
+        rt.sync_buf_wps.clear();
+        rt.sync_buf_strokes.clear();
+        rt.has_server_sync = false;
         if rt.ignore_look_applied && rt.ignore_look_pc >= 0x10000 {
             if let Some(f) = HOOKS.get().and_then(|h| h.set_ignore_look) {
                 unsafe { f(rt.ignore_look_pc as *mut c_void, false) };
@@ -1691,6 +1872,8 @@ pub fn on_deactivate() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    static RUNTIME_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn process_message_lets_wasd_space_shift_c_pass_through_while_consuming_mouse_and_ui_keys() {
@@ -1799,6 +1982,8 @@ mod tests {
 
     #[test]
     fn incoming_wire_messages_update_waypoints_drawings_entities_beds_esp_and_toasts() {
+        let _guard = RUNTIME_TEST_LOCK.lock().unwrap();
+        forget();
         on_message("mapwp_sync", "wp_test1|76561198000000009|Bob|tribe|metal|FFB020|1000.4|-2000.6|300.0|0|Metal Cave|50001");
         on_message("mapdraw_sync", "drw_test1|76561198000000009|Bob|all|52B788|3.0|1000,2000;3000,4000|50001");
         on_message("entities", "Alice|100|200|45|0|tribe;Rex|400|500|0|0|tame;MainBed|0|0|0|0|bed");
@@ -1837,6 +2022,69 @@ mod tests {
             let ids: Vec<&str> = rt.death_state.records.iter().map(|r| r.id.as_str()).collect();
             assert_eq!(ids, vec!["11", "13"]);
         }
+        forget();
+    }
+
+    #[test]
+    fn mapwp_sync_begin_end_reconciles_to_server_truth_and_preserves_private_pins() {
+        let _guard = RUNTIME_TEST_LOCK.lock().unwrap();
+        forget();
+        // Seed a Private local pin + a stale shared pin that the server deleted while offline.
+        on_message(
+            "mapwp",
+            "priv_1|private|76561198000000001|100001|pin|FFB020|100|200|300|m:3|My Secret Stash",
+        );
+        on_message(
+            "mapwp_sync",
+            "stale_shared|tribe|76561198000000001|100001|Jon|400|500|600|5ce1ff|base|Deleted Base|3",
+        );
+        on_message(
+            "mapdraw",
+            "priv_drw|private|76561198000000001|100001|FFB020|3.0|1000,1000;2000,2000",
+        );
+        on_message(
+            "mapdraw_sync",
+            "stale_drw|all|76561198000000001|100001|Jon|22c55e|3.0|3000,3000;4000,4000",
+        );
+
+        // Authoritative snapshot arrives containing ONLY `live_shared` (mask 7 = Map|World|Beam).
+        on_message("mapwp_sync_begin", "");
+        on_message(
+            "mapwp_sync",
+            "live_shared|all|76561198000000002|100001|Shane|900|-800|250|5ce1ff|metal|Rich Metal|7",
+        );
+        on_message("mapwp_sync_end", "");
+
+        {
+            let rt = runtime().lock().unwrap();
+            assert!(rt.has_server_sync);
+            assert!(!rt.sync_in_progress);
+            // Private pin and private drawing are preserved untouched!
+            assert!(rt.waypoints.iter().any(|w| w.id == "priv_1" && w.scope == ShareScope::Private));
+            assert!(rt.strokes.iter().any(|s| s.id == "priv_drw" && s.scope == ShareScope::Private));
+            // Server-deleted shared pin & drawing are gone!
+            assert!(!rt.waypoints.iter().any(|w| w.id == "stale_shared"));
+            assert!(!rt.strokes.iter().any(|s| s.id == "stale_drw"));
+            // Authoritative shared pin arrived with exact display_mask = 7 (Map | World | Beam).
+            let live = rt.waypoints.iter().find(|w| w.id == "live_shared").expect("live_shared present");
+            assert_eq!(
+                live.display,
+                WaypointDisplay(
+                    WaypointDisplay::MAP_ICON | WaypointDisplay::WORLD_MARKER | WaypointDisplay::LIGHT_BEAM
+                )
+            );
+            assert!(live.show_3d && live.show_minimap);
+        }
+
+        // `server_activity` routes cleanly into the global activity pill tracker.
+        on_message("server_activity", "mod|active|30000|Installing Ultra Stacks...");
+        let mut list = DrawList::new(1920.0, 1080.0);
+        crate::hud::activity::draw_global_on_list(&mut list);
+        assert!(list.cmds.iter().any(|c| matches!(
+            c,
+            crate::hud::draw_cmd::DrawCmd::Text { text, .. } if text == "Installing Ultra Stacks..."
+        )));
+        crate::hud::activity::clear_global();
         forget();
     }
 }
