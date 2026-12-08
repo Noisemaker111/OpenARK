@@ -20,6 +20,7 @@ pub mod skin_wardrobe;
 pub mod spawns;
 pub mod sync;
 pub mod telemetry;
+pub mod vigil;
 pub mod wild_levels;
 #[cfg(target_os = "linux")]
 mod analytics;
@@ -230,6 +231,7 @@ mod tick {
         crate::dino_collision::deactivate();
         crate::wild_levels::deactivate();
         crate::telemetry::deactivate();
+        crate::vigil::deactivate();
         crate::payload_ver::deactivate();
         STATE.with(|s| {
             *s.borrow_mut() = None;
@@ -240,6 +242,18 @@ mod tick {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn livemods_command_v2(pc: usize, text: *const u8) -> bool {
         let text = players::fstring(text);
+        if crate::vigil::is_vigil_command(&text) {
+            let ctx = STATE.with(|s| {
+                let b = s.borrow();
+                let st = b.as_ref()?;
+                let p = *st.on.iter().find(|p| p.pc == pc)?;
+                Some((st.dir.clone(), st.gm, p, st.on.clone()))
+            });
+            if let Some((dir, gm, p, on)) = ctx {
+                crate::vigil::client_command(&dir, gm, p, &on, &text);
+            }
+            return true;
+        }
         if !text.starts_with("arkmods ") {
             return false;
         }
@@ -538,6 +552,7 @@ mod tick {
         crate::dino_collision::tick(&st.dir, gm, ch);
         crate::sdk_dump::tick(&st.dir, ch);
         crate::spawns::tick(&st.dir, ch);
+        crate::vigil::tick(&st.dir, gm, &st.on, now);
         crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch);
     }
 

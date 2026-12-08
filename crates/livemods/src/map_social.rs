@@ -1114,6 +1114,7 @@ mod live {
             }
         };
         if teleport_actor(actor_to_move, plan.dest, plan.yaw) {
+            crate::vigil::on_teleport(p);
             eprintln!(
                 "livemods: map_social: admin {} teleported {} to ({:.0}, {:.0}, {:.0}) [traced={}]",
                 players::name(p),
@@ -1192,6 +1193,7 @@ mod live {
         };
 
         if teleport_actor(actor_to_move, plan.dest, plan.yaw) {
+            crate::vigil::on_teleport(if bring { target_player.unwrap() } else { p });
             eprintln!(
                 "livemods: map_social: admin {} {} target {target_query} -> ({:.0}, {:.0}, {:.0})",
                 players::name(p),
