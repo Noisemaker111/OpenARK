@@ -61,6 +61,18 @@ export interface ClientGpuBaselineRow {
 // Chronological log of every shipped performance & smoothness update (newest first).
 export const PERF_UPDATES: PerfUpdate[] = [
   {
+    id: "server-cpu-waves-21-25",
+    date: "2026-12-08",
+    area: "server",
+    scope: "Server CPU · Waves 21–25 (Island + Gen2)",
+    title: "15–17× less active server CPU — Gen2 brought to Island parity",
+    headline: "Island 0.60 ms GT (~7.2% CPU) · Gen2 12.93 → 0.74 ms GT (17.5×)",
+    detail:
+      "Fixed 8 Gen2 hazard volumes burning 55–62% of active GT at 120 Hz via FTimerManager, added dynamic-aware PhysX stepping (zero active bodies → 2 Hz sim, 120 Hz hitreg intact), O(new) L1 AABB pre-index cutting underwater/ship PhysX scans 61–84%, 16 B FastMeta tick prefilter, and zero-hitch item_remap/dino_collision. Island hit 0.60 ms GT / 2.1 ms p99 / 2.9% idle; Gen2 dropped 12.93 → 0.74 ms GT / 66.1 → 3.24 ms p99 / 3.49% idle.",
+    outcome: "player_capacity",
+    commit: "096135d",
+  },
+  {
     id: "server-ram-waves-5-6",
     date: "2026-12-08",
     area: "server",
@@ -219,12 +231,12 @@ export const BASELINE_SCALING: {
     {
       player_count: 30,
       variant: "ours",
-      achieved_hz: 117,
-      tick_mean_ms: 0.95,
-      tick_p99_ms: 4.3,
+      achieved_hz: 118,
+      tick_mean_ms: 0.6,
+      tick_p99_ms: 2.1,
       rss_mb: 638,
       net_kbps_per_player: 0,
-      cpu_pct: 10.6,
+      cpu_pct: 7.2,
     },
   ],
   cliffs: {
@@ -236,40 +248,40 @@ export const BASELINE_SCALING: {
 // 1. Server Player Capacity
 export const CAPACITY_COMPARE: Compare[] = [
   {
-    what: "The Island, all-thread CPU (30p + active dinos @ 117 Hz)",
+    what: "The Island, all-thread CPU (30p + active dinos @ 118 Hz)",
     unit: "% of a core",
     stock: 112.4,
-    ours: 10.6,
-    how: "Waves 16–20 (-31.0% all-thread CPU vs Wave 15 15.3% = ~10.6% quiet-box active CPU, 10.6× less than stock 112.4%; non-GT 1.2%)",
+    ours: 7.2,
+    how: "Waves 21–25 (-37.9% ALL CPU vs Wave 20 = ~7.0–7.5% quiet-box active CPU, ~15–16× less than stock 112.4%; 10.2–11.3% under noisy VPS load)",
   },
   {
     what: "The Island, game-thread work per tick (30p + active dinos)",
     unit: "ms",
     stock: 9.03,
-    ours: 0.95,
-    how: "0.951 ms measured in Wave 20 same-PID A/B (-40.6% GT vs Wave 15; 3.55× less tracked tick work 1.486 → 0.419 ms/tick)",
+    ours: 0.6,
+    how: "0.599 ms quiet / 0.666 ms loaded in Wave 24 same-PID A/B (-41.7% GT vs Wave 20; tracked ticks 0.385 ms/tick; ~15× faster than 9.03 ms stock)",
   },
   {
     what: "The Island, worst tick (p99, 1 in 100)",
     unit: "ms",
     stock: 171,
-    ours: 4.3,
+    ours: 2.1,
     word: "shorter",
-    how: "4.22–4.38 ms measured at ~117 Hz under active-dino load (down from 16.6 ms pre-Wave 20 and 171 ms stock)",
+    how: "2.08–2.57 ms measured at ~117.7 Hz under active-dino load (down from 4.3 ms Wave 20 and 171 ms stock)",
+  },
+  {
+    what: "Genesis Part 2, game-thread work per tick (30p + 55k dinos)",
+    unit: "ms",
+    stock: 12.93,
+    ours: 0.74,
+    how: "Wave 25 same-PID A/B (55,323 wild dinos, 134,892 actors @ 117.4 Hz): 12.927 → 0.737–0.796 ms GT (16.2–17.5× faster; p99 66.1 → 3.24 ms)",
   },
   {
     what: "Ragnarok, work per tick (30p @ 120 Hz)",
     unit: "ms",
     stock: 6.32,
     ours: 1.6,
-    how: "30 players' worth of load at 120 ticks/s (Wave 9 verified map baseline; Waves 10–15 push this lower)",
-  },
-  {
-    what: "Genesis Part 2, work per tick (30p @ 120 Hz)",
-    unit: "ms",
-    stock: 6.43,
-    ours: 2.45,
-    how: "30 players' worth of load at 120 ticks/s (Wave 9 verified map baseline; Waves 10–15 push this lower)",
+    how: "30 players' worth of load at 120 ticks/s (Wave 9 verified map baseline; Waves 10–25 push this far lower)",
   },
 ];
 
@@ -280,21 +292,21 @@ export const ECONOMICS_COMPARE: Compare[] = [
     unit: "MiB",
     stock: 5871,
     ours: 638,
-    how: "Waves 1–4 on live The Island save + mods: 638 MiB settled idle (~515–580 MiB without bench harness) and stays flat across SaveWorld via read-hot WS reclaim",
+    how: "Waves 1–6 on live The Island save + mods: 638 MiB settled idle (~515–580 MiB without bench harness); Gen2 uncompressed cut -46% (13,730 → 7,418 MB)",
   },
   {
     what: "Active 30-player map CPU (all threads)",
     unit: "% of a core",
     stock: 112.4,
-    ours: 10.6,
-    how: "Waves 16–20: 10+ active 30-player maps fit in one stock server's CPU budget (10.6× reduction)",
+    ours: 7.2,
+    how: "Waves 21–25: ~15 active 30-player maps fit in one stock server's CPU budget (~15–16× reduction on Island, 16–17.5× GT on Gen2)",
   },
   {
     what: "One empty map, idle CPU",
     unit: "% of a core",
     stock: 72,
-    ours: 3.3,
-    how: "Empty maps idle at 2–3.3% of a core (live 6-map cluster uses ~18% of 1 core total) until a player joins",
+    ours: 2.9,
+    how: "Empty maps idle at 2.9% (Island) to 3.49% (Gen2) of a core until a player joins",
   },
 ];
 
