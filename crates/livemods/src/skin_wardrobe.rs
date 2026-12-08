@@ -24,6 +24,8 @@ pub const WARDROBE_FOLDER_NAME: &str = "Owned Skins";
 pub const DEFAULT_OWNED_SKINS_DIR: &str = "/srv/ark/cluster/owned-skins";
 /// Per-player minimum interval between free skin claims (anti-spam).
 pub const CLAIM_COOLDOWN_MS: u64 = 250;
+/// Current automatic pocket-sweep version (v2 adds Fireworks & Mini-HLNA unremovable skins).
+pub const POCKET_SWEEP_VERSION: u32 = 2;
 
 // `EPrimalItemType::Type` discriminants (verified against ShooterGameServer.pdb).
 pub const ITEM_TYPE_MISC_CONSUMABLE: u8 = 0;
@@ -74,16 +76,46 @@ pub struct CosmeticCandidate {
     pub equip_type: u8,
 }
 
-/// Exact Safe Cosmetic Filter from the verified blueprint:
-/// - Hard DENY protects Specimen Implant, blueprints, engrams, mission items, real weapons,
-///   ammo, structures, resources, consumables, artifacts, real armor (including Gen 2 Exo-Suit),
-///   saddles, cryopods, tools, and real shields (`PrimalItemArmor_*Shield`).
-/// - Hard ALLOW accepts skins, costumes, Chibis (`PrimalItemSkin_ChibiDino_*`), and Mini-HLNA.
+/// Exact Safe Cosmetic Filter verified against ARK's cooked `.uasset` blueprints:
+/// - Hard DENY protects Specimen Implant (`PrimalItem_StartingNote*`), blueprints, engrams,
+///   mission items, real armor (including Gen 2 Federation Exo-Suit `PrimalItemArmor_Tek*_Gen2`,
+///   whose cooked CDO sets `bIsItemSkin = true`!), saddles, real shields (`PrimalItemArmor_*Shield`),
+///   real weapons, ammo, structures, resources, consumables, and artifacts.
+/// - Hard ALLOW accepts all `PrimalItemSkin_*` and `PrimalItemCostume_*` classes (including
+///   `PrimalItemSkin_MiniHLNA` which sets `bAllowRemovalFromInventory = false` + `Equipment/Shield`,
+///   `PrimalItemSkin_FlaregunFireworks`, `PrimalItemSkin_RocketLauncherFireworks`, Chibis, masks,
+///   and weapon skins) regardless of `MyItemType`/`MyEquipmentType`.
 pub fn is_safe_cosmetic(c: &CosmeticCandidate) -> bool {
-    // Hard DENY
-    if !c.b_allow_removal || c.b_is_blueprint || c.b_is_engram || c.b_is_mission_item {
+    // Hard DENY — never strip blueprints, engrams, mission items, Specimen Implant, or real armor.
+    if c.b_is_blueprint || c.b_is_engram || c.b_is_mission_item {
         return false;
     }
+    if c.class_name.starts_with("PrimalItem_StartingNote")
+        || c.class_name.starts_with("PrimalItemArmor_")
+    {
+        return false;
+    }
+
+    let is_skin_or_costume_class = c.class_name.starts_with("PrimalItemSkin_")
+        || c.class_name.starts_with("PrimalItemCostume_");
+    // Vanilla ARK cooks PrimalItemSkin_MiniHLNA with bAllowRemovalFromInventory = false
+    // (and Fireworks skins may override removal/type flags); RemoveItem(..., force_remove = true)
+    // cleanly removes them while keeping arbitrary bound/mission items hard-blocked.
+    let is_known_unremovable_skin = c.class_name.starts_with("PrimalItemSkin_MiniHLNA")
+        || c.class_name.starts_with("PrimalItemSkin_FlaregunFireworks")
+        || c.class_name.starts_with("PrimalItemSkin_RocketLauncherFireworks");
+
+    if !c.b_allow_removal && !is_known_unremovable_skin {
+        return false;
+    }
+
+    // All genuine PrimalItemSkin_* and PrimalItemCostume_* classes are safe cosmetics even when
+    // ARK tags their MyItemType as Equipment, MiscConsumable, or Weapon.
+    if is_skin_or_costume_class {
+        return true;
+    }
+
+    // Non-standard (modded) classes still pass strict item-type guards.
     if matches!(
         c.item_type,
         ITEM_TYPE_MISC_CONSUMABLE
@@ -95,12 +127,9 @@ pub fn is_safe_cosmetic(c: &CosmeticCandidate) -> bool {
     ) {
         return false;
     }
-    let is_chibi_or_hlna = c.class_name.starts_with("PrimalItemSkin_ChibiDino_")
-        || c.class_name.starts_with("PrimalItemSkin_MiniHLNA");
     if c.item_type == ITEM_TYPE_EQUIPMENT
         && c.equip_type != EQUIP_TYPE_COSTUME
         && !c.b_is_item_skin
-        && !is_chibi_or_hlna
     {
         return false;
     }
@@ -109,8 +138,6 @@ pub fn is_safe_cosmetic(c: &CosmeticCandidate) -> bool {
     c.b_is_item_skin
         || c.item_type == ITEM_TYPE_SKIN
         || c.equip_type == EQUIP_TYPE_COSTUME
-        || c.class_name.starts_with("PrimalItemSkin_")
-        || c.class_name.starts_with("PrimalItemCostume_")
 }
 
 /// Derives a wardrobe UI category (`chibi`, `hat`, `armor`, `weapon`, `saddle`, `other`).
@@ -150,7 +177,17 @@ pub fn classify_skin_category(c: &CosmeticCandidate, target_hint: Option<&str>) 
                 "hat"
             } else if lower.contains("saddle") || lower.contains("dino") {
                 "saddle"
-            } else if lower.contains("sword") || lower.contains("spear") || lower.contains("pike") || lower.contains("club") || lower.contains("torch") || lower.contains("weapon") {
+            } else if lower.contains("sword")
+                || lower.contains("spear")
+                || lower.contains("pike")
+                || lower.contains("club")
+                || lower.contains("torch")
+                || lower.contains("weapon")
+                || lower.contains("flaregun")
+                || lower.contains("rocketlauncher")
+                || lower.contains("fireworks")
+                || lower.contains("sparkler")
+            {
                 "weapon"
             } else {
                 "other"
@@ -191,7 +228,7 @@ pub struct OwnedSkin {
 pub struct OwnedSkinsRecord {
     pub steam64: String,
     pub updated_s: u64,
-    pub initial_pocket_swept: bool,
+    pub pocket_sweep_version: u32,
     pub skins: Vec<OwnedSkin>,
 }
 
@@ -200,9 +237,14 @@ impl OwnedSkinsRecord {
         Self {
             steam64: steam64.to_string(),
             updated_s,
-            initial_pocket_swept: false,
+            pocket_sweep_version: 0,
             skins: Vec::new(),
         }
+    }
+
+    /// True when this player has not yet completed the current `POCKET_SWEEP_VERSION` pass.
+    pub fn needs_pocket_sweep(&self) -> bool {
+        self.pocket_sweep_version < POCKET_SWEEP_VERSION
     }
 
     pub fn to_json_pretty(&self) -> String {
@@ -221,7 +263,8 @@ impl OwnedSkinsRecord {
         let doc = json!({
             "steam64": self.steam64,
             "updated_s": self.updated_s,
-            "initial_pocket_swept": self.initial_pocket_swept,
+            "pocket_sweep_version": self.pocket_sweep_version,
+            "initial_pocket_swept": self.pocket_sweep_version > 0,
             "skins": skins,
         });
         serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".into())
@@ -231,7 +274,13 @@ impl OwnedSkinsRecord {
         let v: Value = serde_json::from_str(raw).ok()?;
         let steam64 = v.get("steam64")?.as_str()?.to_string();
         let updated_s = v.get("updated_s").and_then(Value::as_u64).unwrap_or(0);
-        let initial_pocket_swept = v.get("initial_pocket_swept").and_then(Value::as_bool).unwrap_or(false);
+        let pocket_sweep_version = if let Some(ver) = v.get("pocket_sweep_version").and_then(Value::as_u64) {
+            u32::try_from(ver).unwrap_or(u32::MAX)
+        } else if v.get("initial_pocket_swept").and_then(Value::as_bool).unwrap_or(false) {
+            1
+        } else {
+            0
+        };
         let mut skins = Vec::new();
         if let Some(arr) = v.get("skins").and_then(Value::as_array) {
             for item in arr {
@@ -244,7 +293,7 @@ impl OwnedSkinsRecord {
                 skins.push(OwnedSkin { bp: bp.to_string(), name, cat, icon });
             }
         }
-        Some(Self { steam64, updated_s, initial_pocket_swept, skins })
+        Some(Self { steam64, updated_s, pocket_sweep_version, skins })
     }
 }
 
@@ -310,8 +359,8 @@ pub fn persist_owned_skins_union(
     (delta, rec.skins.len())
 }
 
-/// Marks `initial_pocket_swept = true` and union-merges any skins captured from the player's
-/// existing pocket into `<dir>/<steam64>.json` atomically BEFORE removing them from inventory.
+/// Records `pocket_sweep_version = POCKET_SWEEP_VERSION` and union-merges any skins captured from
+/// the player's existing pocket into `<dir>/<steam64>.json` atomically BEFORE removing them.
 pub fn mark_initial_pocket_swept(
     dir: &Path,
     steam64: u64,
@@ -321,7 +370,7 @@ pub fn mark_initial_pocket_swept(
     let path = owned_skins_path(dir, steam64);
     let mut rec = load_owned_skins(dir, steam64);
     let delta = union_merge_skins(&mut rec.skins, captured);
-    rec.initial_pocket_swept = true;
+    rec.pocket_sweep_version = rec.pocket_sweep_version.max(POCKET_SWEEP_VERSION);
     rec.updated_s = now_s;
     let body = format!("{}\n", rec.to_json_pretty());
     atomic_write_logged("skin_wardrobe", &path, &body);
@@ -503,11 +552,11 @@ mod live {
         sweep_existing_pockets_once(gm);
     }
 
-    /// One-time automatic pocket cleanup per player (persisted via `initial_pocket_swept`):
+    /// One-time automatic pocket cleanup per player per `POCKET_SWEEP_VERSION`:
     /// captures every safe unequipped cosmetic already sitting in a player's pocket into
     /// `owned-skins/<steam64>.json` FIRST, then removes them from the pocket so existing
-    /// characters are cleaned up immediately when the feature activates — without ever
-    /// stripping skins the player intentionally claims from their wardrobe later.
+    /// characters are cleaned up immediately when the feature or filter upgrades — without
+    /// ever stripping skins the player intentionally claims from their wardrobe later.
     fn sweep_existing_pockets_once(gm: usize) {
         if !unsafe { is_valid_uobj(gm) } {
             return;
@@ -524,7 +573,7 @@ mod live {
                 continue;
             }
             let rec = load_owned_skins(&skins_dir, steam64);
-            if rec.initial_pocket_swept {
+            if !rec.needs_pocket_sweep() {
                 STATE.with(|s| {
                     s.borrow_mut().swept_checked.insert(steam64);
                 });
@@ -542,6 +591,13 @@ mod live {
                 for i in 0..num {
                     let item = unsafe { *ptrs.add(i) };
                     if !unsafe { is_valid_uobj(item) } {
+                        continue;
+                    }
+                    // Never strip real blueprints, engrams, or equipped items on the instance.
+                    if reflect::get_bool(item, "bIsBlueprint") == Some(true)
+                        || reflect::get_bool(item, "bIsEngram") == Some(true)
+                        || reflect::get_bool(item, "bEquippedItem") == Some(true)
+                    {
                         continue;
                     }
                     let cls = reflect::obj_class(item);
@@ -575,7 +631,7 @@ mod live {
                 );
             }
             eprintln!(
-                "livemods: skin_wardrobe: initial pocket sweep for {} ({steam64}): moved={stripped} total_owned={total_owned}",
+                "livemods: skin_wardrobe: pocket sweep v{POCKET_SWEEP_VERSION} for {} ({steam64}): moved={stripped} total_owned={total_owned}",
                 players::name(p)
             );
         }
@@ -1357,14 +1413,73 @@ mod tests {
             false,
             true
         )));
-        // Mini-HLNA (Equipment + Shield slot, bIsItemSkin == false)
+        // Mini-HLNA (real cooked uasset: Equipment + Shield slot, bIsItemSkin == true, bAllowRemovalFromInventory == false!)
+        assert!(is_safe_cosmetic(&cand(
+            "PrimalItemSkin_MiniHLNA_C",
+            ITEM_TYPE_EQUIPMENT,
+            EQUIP_TYPE_SHIELD,
+            true,
+            false
+        )));
         assert!(is_safe_cosmetic(&cand(
             "PrimalItemSkin_MiniHLNA_C",
             ITEM_TYPE_EQUIPMENT,
             EQUIP_TYPE_SHIELD,
             false,
+            false
+        )));
+        // Fireworks Flaregun & Rocket Launcher skins even when MyItemType is MiscConsumable, Weapon, or Equipment
+        for item_type in [
+            ITEM_TYPE_SKIN,
+            ITEM_TYPE_MISC_CONSUMABLE,
+            ITEM_TYPE_WEAPON,
+            ITEM_TYPE_EQUIPMENT,
+        ] {
+            for allow_removal in [true, false] {
+                assert!(
+                    is_safe_cosmetic(&cand(
+                        "PrimalItemSkin_FlaregunFireworks_C",
+                        item_type,
+                        EQUIP_TYPE_WEAPON,
+                        true,
+                        allow_removal
+                    )),
+                    "FlaregunFireworks must pass for item_type={item_type}, allow_removal={allow_removal}"
+                );
+                assert!(
+                    is_safe_cosmetic(&cand(
+                        "PrimalItemSkin_RocketLauncherFireworks_C",
+                        item_type,
+                        EQUIP_TYPE_WEAPON,
+                        false,
+                        allow_removal
+                    )),
+                    "RocketLauncherFireworks must pass for item_type={item_type}, allow_removal={allow_removal}"
+                );
+            }
+        }
+        // Equipment-typed mask/shield skins (e.g. DodorexMask, ManticoreShield)
+        assert!(is_safe_cosmetic(&cand(
+            "PrimalItemSkin_DodorexMask_C",
+            ITEM_TYPE_EQUIPMENT,
+            EQUIP_TYPE_TROPHY,
+            false,
             true
         )));
+        assert_eq!(
+            classify_skin_category(
+                &cand("PrimalItemSkin_FlaregunFireworks_C", ITEM_TYPE_SKIN, 0, true, true),
+                None
+            ),
+            "weapon"
+        );
+        assert_eq!(
+            classify_skin_category(
+                &cand("PrimalItemSkin_RocketLauncherFireworks_C", ITEM_TYPE_SKIN, 0, true, true),
+                None
+            ),
+            "weapon"
+        );
     }
 
     #[test]
@@ -1385,7 +1500,14 @@ mod tests {
             true,
             false
         )));
-        // Gen 2 Federation Exo-Suit (real Equipment armor)
+        // Gen 2 Federation Exo-Suit (real cooked uasset actually sets bIsItemSkin = true! Must NEVER strip!)
+        assert!(!is_safe_cosmetic(&cand(
+            "PrimalItemArmor_TekShirt_Gen2_C",
+            ITEM_TYPE_EQUIPMENT,
+            EQUIP_TYPE_SHIRT,
+            true,
+            true
+        )));
         assert!(!is_safe_cosmetic(&cand(
             "PrimalItemArmor_TekShirt_Gen2_C",
             ITEM_TYPE_EQUIPMENT,
@@ -1417,10 +1539,67 @@ mod tests {
             false,
             true
         )));
+        // Blueprint or mission version of Mini-HLNA or Fireworks must NEVER be stripped
+        let mut hlna_mission = cand("PrimalItemSkin_MiniHLNA_C", ITEM_TYPE_EQUIPMENT, EQUIP_TYPE_SHIELD, true, false);
+        hlna_mission.b_is_mission_item = true;
+        assert!(!is_safe_cosmetic(&hlna_mission));
+        let mut fw_bp = cand("PrimalItemSkin_FlaregunFireworks_C", ITEM_TYPE_SKIN, 0, true, true);
+        fw_bp.b_is_blueprint = true;
+        assert!(!is_safe_cosmetic(&fw_bp));
         // Blueprint of a skin must never be stripped
         let mut bp = cand("PrimalItemSkin_DinoGlasses_C", ITEM_TYPE_SKIN, EQUIP_TYPE_HAT, true, true);
         bp.b_is_blueprint = true;
         assert!(!is_safe_cosmetic(&bp));
+    }
+
+    #[test]
+    fn pocket_sweep_version_upgrades_v1_records_once_to_v2() {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("ark-wardrobe-v2-test-{ns}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let steam64 = 76561198000000099u64;
+        // Simulate legacy v1 record written before pocket_sweep_version existed (Jon & Shane on disk).
+        let legacy_json = r#"{
+  "steam64": "76561198000000099",
+  "updated_s": 1000,
+  "initial_pocket_swept": true,
+  "skins": [
+    { "bp": "/Game/Test/PrimalItemSkin_DinoGlasses.PrimalItemSkin_DinoGlasses_C", "name": "Dino Glasses", "cat": "hat", "icon": "" }
+  ]
+}"#;
+        std::fs::write(owned_skins_path(&dir, steam64), legacy_json).unwrap();
+
+        let loaded_v1 = load_owned_skins(&dir, steam64);
+        assert_eq!(loaded_v1.pocket_sweep_version, 1);
+        assert!(loaded_v1.needs_pocket_sweep(), "legacy v1 record must trigger v2 sweep pass");
+
+        // Second pass captures Mini-HLNA + Fireworks and upgrades record to POCKET_SWEEP_VERSION (2).
+        let extra = vec![
+            OwnedSkin {
+                bp: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_MiniHLNA.PrimalItemSkin_MiniHLNA_C".into(),
+                name: "Mini-HLNA".into(),
+                cat: "chibi".into(),
+                icon: String::new(),
+            },
+            OwnedSkin {
+                bp: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Leather/PrimalItemSkin_FlaregunFireworks.PrimalItemSkin_FlaregunFireworks_C".into(),
+                name: "Fireworks Flaregun".into(),
+                cat: "weapon".into(),
+                icon: String::new(),
+            },
+        ];
+        let (delta, total) = mark_initial_pocket_swept(&dir, steam64, &extra, 2000);
+        assert_eq!((delta, total), (2, 3));
+
+        let loaded_v2 = load_owned_skins(&dir, steam64);
+        assert_eq!(loaded_v2.pocket_sweep_version, POCKET_SWEEP_VERSION);
+        assert!(!loaded_v2.needs_pocket_sweep(), "v2 record must NOT sweep again on later joins");
+        assert_eq!(loaded_v2.skins.len(), 3);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
