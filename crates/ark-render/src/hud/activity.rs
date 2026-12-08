@@ -197,7 +197,7 @@ impl ActivityTracker {
         if elapsed >= notice.ttl_ms {
             return 0.0;
         }
-        let fade_in = (elapsed as f32 / FADE_IN_MS as f32).clamp(0.0, 1.0);
+        let fade_in = (elapsed as f32 / FADE_IN_MS as f32).clamp(0.08, 1.0);
         let remaining = notice.ttl_ms - elapsed;
         let fade_out = if remaining < FADE_OUT_MS {
             (remaining as f32 / FADE_OUT_MS as f32).clamp(0.0, 1.0)
