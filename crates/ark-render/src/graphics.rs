@@ -10,12 +10,18 @@
 //!    - High/Epic texture quality (`sg.TextureQuality >= 2`) sizes `r.Streaming.PoolSize` to
 //!      match the GPU's real dedicated VRAM (e.g. `4500–5000 MB` on an 8 GB RTX 3070 instead of
 //!      starving at `2500 MB`, eliminating texture pop-in and `RHIAsyncCreateTexture2D` stalls).
+//!    - Durable in-game Frame Rate Cap (`ark-map-settings.json` -> `fps_cap`) is enforced live
+//!      via `t.MaxFPS` on startup, payload hot-reload, slider/preset changes, `ApplySettings`,
+//!      and map transitions (`GWorld` change), without touching `GameUserSettings.ini`.
+//!      (PDB-verified: ARK's 4.5-era `UGameUserSettings` has no `FrameRateLimit` field and
+//!      `UEngine::GetMaxTickRate` reads solely `t.MaxFPS`.)
 //! Never overwrites `GameUserSettings.ini` or silently changes user-chosen presets.
 
+use crate::map::settings;
 use crate::ue::{sym, wide};
 use core::ffi::c_void;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 
 const SYM_GUS_VTABLE: &str = "??_7UShooterGameUserSettings@@6B@";
 const SYM_GUS_APPLY: &str = "?ApplySettings@UShooterGameUserSettings@@UEAAX_N@Z";
@@ -24,7 +30,9 @@ const SYM_OPT_QUALITY_CHANGED: &str =
     "?OnGraphicsQualityComboBoxChanged@UUI_OptionsMenu@@QEAAXAEBVFString@@@Z";
 const SYM_SETUP_SINGLETON: &str = "?SetupSingleton@IConsoleManager@@CAXXZ";
 const SYM_CVAR_SET_INT: &str = "?Set@IConsoleVariable@@QEAAXHW4EConsoleVariableFlags@@@Z";
+const SYM_CVAR_SET_FLOAT: &str = "?Set@IConsoleVariable@@QEAAXMW4EConsoleVariableFlags@@@Z";
 const SYM_REFRESH_SAMPLERS: &str = "?RefreshSamplerStatesCallback@@YAXXZ";
+const SYM_GWORLD: &str = "?GWorld@@3VUWorldProxy@@A";
 
 /// `EConsoleVariableFlags::ECVF_SetByCode` (`0x0800_0000`, matches stock `ApplySettings`).
 const ECVF_SET_BY_CODE: u32 = 0x0800_0000;
@@ -38,11 +46,16 @@ const GUS_HIGH_QUALITY_AF_OFF: usize = 0x01b2;
 /// `IConsoleManager` vtable slot for `FindConsoleVariable(const TCHAR* Name)` (`+0x80` = slot 16,
 /// verified in `UShooterGameUserSettings::ApplySettings` at `0106afad`).
 const CM_FIND_CVAR_VTABLE_OFF: usize = 0x80;
+/// `IConsoleVariable` vtable slot for `GetFloat()` (`+0x68` = slot 13, verified in
+/// `pdbscan client class IConsoleVariable` and `UShooterGameUserSettings::ApplySettings` at `0106b090`).
+const CVAR_GET_FLOAT_VTABLE_OFF: usize = 0x68;
 
 type ApplySettingsFn = unsafe extern "system" fn(*mut c_void, bool);
 type GetUserSettingsFn = unsafe extern "system" fn() -> *mut c_void;
 type FindCvarFn = unsafe extern "system" fn(*mut c_void, *const u16) -> *mut c_void;
 type SetIntCvarFn = unsafe extern "system" fn(*mut c_void, i32, u32);
+type SetFloatCvarFn = unsafe extern "system" fn(*mut c_void, f32, u32);
+type GetFloatCvarFn = unsafe extern "system" fn(*mut c_void) -> f32;
 type RefreshSamplersFn = unsafe extern "system" fn();
 
 struct GraphicsFns {
@@ -50,11 +63,35 @@ struct GraphicsFns {
     get_user_settings: Option<GetUserSettingsFn>,
     cm_singleton_ptr: Option<usize>,
     cvar_set_int: Option<SetIntCvarFn>,
+    cvar_set_float: Option<SetFloatCvarFn>,
+    gworld_ptr: Option<usize>,
     refresh_samplers: Option<RefreshSamplersFn>,
 }
 
 static FNS: OnceLock<GraphicsFns> = OnceLock::new();
 static APPLIED_ONCE: AtomicBool = AtomicBool::new(false);
+static FPS_CAP_APPLIED_ONCE: AtomicBool = AtomicBool::new(false);
+/// `0` = clean, `1` = changed during live slider drag (apply silently), `2` = saved/persisted (apply + log).
+static FPS_CAP_DIRTY: AtomicU8 = AtomicU8::new(0);
+/// Tracks the last logged explicit FPS cap (`u32::MAX` = none logged yet) so unrelated settings saves don't spam logs.
+static LAST_LOGGED_FPS_CAP: AtomicU32 = AtomicU32::new(u32::MAX);
+/// Tracks `*GWorld` so every map transition (`LoadMap` / `Browse` / return to menu) re-asserts `t.MaxFPS`.
+static LAST_GWORLD: AtomicUsize = AtomicUsize::new(0);
+
+/// Converts the durable `fps_cap` setting (`None` = untouched default, `Some(0)` = explicit Unlimited,
+/// `Some(30..=360)` = explicit FPS cap) into the `t.MaxFPS` float value to apply, or `None` to leave
+/// ARK's current `t.MaxFPS` untouched.
+#[inline]
+pub fn fps_cap_to_cvar_value(cap: Option<u32>) -> Option<f32> {
+    cap.map(|v| settings::sanitize_fps_cap(v) as f32)
+}
+
+/// Signals `graphics::on_game_tick()` to apply the updated `fps_cap` on the very next Game Thread tick.
+/// Uses `persisted = false` while dragging the slider (zero log spam) and `persisted = true` on release/preset click.
+pub fn notify_fps_cap_changed(persisted: bool) {
+    let want: u8 = if persisted { 2 } else { 1 };
+    let _ = FPS_CAP_DIRTY.fetch_max(want, Ordering::AcqRel);
+}
 
 /// Computes a safe VRAM-aware `r.Streaming.PoolSize` (MB) for `sg.TextureQuality` (`0..=3`).
 /// Returns `None` on low-VRAM GPUs (`< 6 GB`) or Low/Medium textures (`< 2`) so we never risk
@@ -167,25 +204,91 @@ fn dedicated_vram_mb() -> u64 {
     })
 }
 
-unsafe fn set_int_cvar(f: &GraphicsFns, name: &str, value: i32) -> bool {
-    let (Some(singleton_addr), Some(set_int)) = (f.cm_singleton_ptr, f.cvar_set_int) else {
-        return false;
+unsafe fn find_cvar(f: &GraphicsFns, name: &str) -> *mut c_void {
+    let Some(singleton_addr) = f.cm_singleton_ptr else {
+        return std::ptr::null_mut();
     };
     let cm = unsafe { *(singleton_addr as *const *mut c_void) };
     if (cm as usize) < 0x10000 {
-        return false;
+        return std::ptr::null_mut();
     }
     let vt = unsafe { *(cm as *const *const usize) };
     if (vt as usize) < 0x10000 {
-        return false;
+        return std::ptr::null_mut();
     }
     let find_cvar: FindCvarFn = unsafe { std::mem::transmute(*vt.add(CM_FIND_CVAR_VTABLE_OFF / 8)) };
     let wname = wide(name);
     let cvar = unsafe { find_cvar(cm, wname.as_ptr()) };
     if (cvar as usize) < 0x10000 {
+        std::ptr::null_mut()
+    } else {
+        cvar
+    }
+}
+
+unsafe fn set_int_cvar(f: &GraphicsFns, name: &str, value: i32) -> bool {
+    let Some(set_int) = f.cvar_set_int else {
+        return false;
+    };
+    let cvar = unsafe { find_cvar(f, name) };
+    if cvar.is_null() {
         return false;
     }
     unsafe { set_int(cvar, value, ECVF_SET_BY_CODE) };
+    true
+}
+
+unsafe fn get_float_cvar(f: &GraphicsFns, name: &str) -> Option<f32> {
+    let cvar = unsafe { find_cvar(f, name) };
+    if cvar.is_null() {
+        return None;
+    }
+    let vt = unsafe { *(cvar as *const *const usize) };
+    if (vt as usize) < 0x10000 {
+        return None;
+    }
+    let get_float: GetFloatCvarFn = unsafe { std::mem::transmute(*vt.add(CVAR_GET_FLOAT_VTABLE_OFF / 8)) };
+    Some(unsafe { get_float(cvar) })
+}
+
+unsafe fn set_float_cvar(f: &GraphicsFns, name: &str, value: f32) -> bool {
+    let Some(set_float) = f.cvar_set_float else {
+        return false;
+    };
+    let cvar = unsafe { find_cvar(f, name) };
+    if cvar.is_null() {
+        return false;
+    }
+    unsafe { set_float(cvar, value, ECVF_SET_BY_CODE) };
+    true
+}
+
+/// Applies the user's durable `fps_cap` to `t.MaxFPS` on the Game Thread.
+/// Returns `true` when no cap is set (`None`) or when `t.MaxFPS` was written successfully;
+/// returns `false` if `IConsoleManager` is not yet initialized (caller retries on the next tick).
+unsafe fn apply_fps_cap(f: &GraphicsFns, reason: &str, log_if_set: bool) -> bool {
+    let cap = settings::snapshot().fps_cap;
+    let Some(target) = fps_cap_to_cvar_value(cap) else {
+        return true;
+    };
+    if !unsafe { set_float_cvar(f, "t.MaxFPS", target) } {
+        return false;
+    }
+    let readback = unsafe { get_float_cvar(f, "t.MaxFPS") }.unwrap_or(target);
+    let sanitized = cap.map(settings::sanitize_fps_cap).unwrap_or(0);
+    let prev_logged = LAST_LOGGED_FPS_CAP.load(Ordering::Relaxed);
+    let should_log = log_if_set && (reason != "settings_saved" || prev_logged != sanitized);
+    if should_log {
+        LAST_LOGGED_FPS_CAP.store(sanitized, Ordering::Relaxed);
+        crate::log(&format!(
+            "graphics: applied durable t.MaxFPS={target:.0} (readback={readback:.1}, reason={reason})"
+        ));
+        crate::diag::event(
+            "graphics",
+            &format!("t.MaxFPS={target:.0}"),
+            &format!("\"fps_cap\":{sanitized},\"readback\":{readback:.1},\"reason\":\"{reason}\""),
+        );
+    }
     true
 }
 
@@ -222,29 +325,65 @@ unsafe extern "system" fn apply_settings_hook(gus: *mut c_void, check_cmd_overri
         if !crate::host::is_deactivated() {
             APPLIED_ONCE.store(true, Ordering::Relaxed);
             unsafe { apply_live_fixes_for(gus, f) };
+            if unsafe { apply_fps_cap(f, "ApplySettings", true) } {
+                FPS_CAP_APPLIED_ONCE.store(true, Ordering::Relaxed);
+            }
         }
     }
 }
 
-/// Ensures live graphics fixes apply once on the first Game Thread tick even if `ApplySettings`
-/// already ran prior to a mid-game payload hot-swap or early boot.
+/// Runs on the Game Thread each tick:
+/// 1. Ensures 16x AF / VRAM texture pool apply once even after mid-game payload hot-swap.
+/// 2. Enforces durable `fps_cap` -> `t.MaxFPS` on first tick (boot / hot-swap), immediately on
+///    slider/preset changes, and after every map travel (`GWorld` change).
 pub fn on_game_tick() {
-    if APPLIED_ONCE.load(Ordering::Relaxed) || crate::host::is_deactivated() {
+    if crate::host::is_deactivated() {
         return;
     }
     let Some(f) = FNS.get() else {
         return;
     };
-    let Some(get_gus) = f.get_user_settings else {
-        APPLIED_ONCE.store(true, Ordering::Relaxed);
-        return;
-    };
-    let gus = unsafe { get_gus() };
-    if (gus as usize) < 0x10000 {
-        return;
+
+    if !APPLIED_ONCE.load(Ordering::Relaxed) {
+        if let Some(get_gus) = f.get_user_settings {
+            let gus = unsafe { get_gus() };
+            if (gus as usize) >= 0x10000 && !APPLIED_ONCE.swap(true, Ordering::Relaxed) {
+                unsafe { apply_live_fixes_for(gus, f) };
+            }
+        } else {
+            APPLIED_ONCE.store(true, Ordering::Relaxed);
+        }
     }
-    if !APPLIED_ONCE.swap(true, Ordering::Relaxed) {
-        unsafe { apply_live_fixes_for(gus, f) };
+
+    // Track `GWorld` pointer transitions so every `LoadMap` / `Browse` / return-to-menu re-asserts `t.MaxFPS`.
+    let mut world_changed = false;
+    if let Some(gw_addr) = f.gworld_ptr {
+        let cur_world = unsafe { *(gw_addr as *const usize) };
+        if cur_world >= 0x10000 {
+            let prev = LAST_GWORLD.swap(cur_world, Ordering::Relaxed);
+            if prev != 0 && prev != cur_world {
+                world_changed = true;
+            }
+        }
+    }
+
+    let dirty = FPS_CAP_DIRTY.swap(0, Ordering::AcqRel);
+    if dirty != 0 {
+        let persisted = dirty >= 2;
+        let reason = if persisted { "settings_saved" } else { "drag" };
+        if unsafe { apply_fps_cap(f, reason, persisted) } {
+            FPS_CAP_APPLIED_ONCE.store(true, Ordering::Relaxed);
+        } else {
+            let _ = FPS_CAP_DIRTY.fetch_max(dirty, Ordering::AcqRel);
+        }
+    } else if !FPS_CAP_APPLIED_ONCE.load(Ordering::Relaxed) {
+        if unsafe { apply_fps_cap(f, "startup", true) } {
+            FPS_CAP_APPLIED_ONCE.store(true, Ordering::Relaxed);
+        }
+    } else if world_changed {
+        if !unsafe { apply_fps_cap(f, "world_change", true) } {
+            let _ = FPS_CAP_DIRTY.fetch_max(2, Ordering::AcqRel);
+        }
     }
 }
 
@@ -284,6 +423,8 @@ pub fn install() {
             get_user_settings: sym(SYM_GUS_GET).map(|a| unsafe { std::mem::transmute(a) }),
             cm_singleton_ptr,
             cvar_set_int: sym(SYM_CVAR_SET_INT).map(|a| unsafe { std::mem::transmute(a) }),
+            cvar_set_float: sym(SYM_CVAR_SET_FLOAT).map(|a| unsafe { std::mem::transmute(a) }),
+            gworld_ptr: sym(SYM_GWORLD),
             refresh_samplers: sym(SYM_REFRESH_SAMPLERS).map(|a| unsafe { std::mem::transmute(a) }),
         });
         if unsafe {
@@ -344,5 +485,32 @@ mod tests {
             decode_console_manager_singleton(setup, &bytes),
             Some(base + 0x04b6_8558)
         );
+    }
+
+    #[test]
+    fn fps_cap_to_cvar_value_preserves_default_unlimited_and_clamped_caps() {
+        // Untouched default leaves ARK's `t.MaxFPS` alone.
+        assert_eq!(fps_cap_to_cvar_value(None), None);
+        // Explicit Unlimited maps to `0.0` (`UEngine::GetMaxTickRate` treats `<= 0` as uncapped).
+        assert_eq!(fps_cap_to_cvar_value(Some(0)), Some(0.0));
+        // Explicit caps clamp safely to `30..=360`.
+        assert_eq!(fps_cap_to_cvar_value(Some(10)), Some(30.0));
+        assert_eq!(fps_cap_to_cvar_value(Some(90)), Some(90.0));
+        assert_eq!(fps_cap_to_cvar_value(Some(144)), Some(144.0));
+        assert_eq!(fps_cap_to_cvar_value(Some(360)), Some(360.0));
+        assert_eq!(fps_cap_to_cvar_value(Some(999)), Some(360.0));
+    }
+
+    #[test]
+    fn notify_fps_cap_changed_upgrades_drag_to_persisted_without_downgrading() {
+        FPS_CAP_DIRTY.store(0, Ordering::SeqCst);
+        notify_fps_cap_changed(false);
+        assert_eq!(FPS_CAP_DIRTY.load(Ordering::SeqCst), 1);
+        notify_fps_cap_changed(true);
+        assert_eq!(FPS_CAP_DIRTY.load(Ordering::SeqCst), 2);
+        // A late drag notification must not downgrade a pending persisted save.
+        notify_fps_cap_changed(false);
+        assert_eq!(FPS_CAP_DIRTY.load(Ordering::SeqCst), 2);
+        FPS_CAP_DIRTY.store(0, Ordering::SeqCst);
     }
 }
