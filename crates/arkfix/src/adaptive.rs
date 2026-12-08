@@ -4,12 +4,13 @@ use crate::{
 };
 use ark_server_abi::hash::{FastPtrMap, fast_hash};
 use ark_server_abi::offsets::{
-    ACTOR_NET_DIRTY_BYTE, ACTOR_TEAM, COMBAT_RADIUS_CM, COMP_CACHED_OWNER, COMP_HAS_CACHED_OWNER,
-    MATINEE_ACTOR_MANAGER_PTR, MOVE_ACCEL, MOVE_MODE, MOVE_PENDING_FORCE, MOVE_PENDING_IMPULSE,
-    MOVE_PENDING_LAUNCH, MOVE_VELOCITY, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, STRUCT_SUPER, WILD_TEAM_MAX,
+    ACTOR_NET_DIRTY_BYTE, ACTOR_TEAM, CHAR_MOVEMENT_COMP, COMBAT_RADIUS_CM, COMP_CACHED_OWNER,
+    COMP_HAS_CACHED_OWNER, MATINEE_ACTOR_MANAGER_PTR, MOVE_ACCEL, MOVE_MODE, MOVE_PENDING_FORCE,
+    MOVE_PENDING_IMPULSE, MOVE_PENDING_LAUNCH, MOVE_VELOCITY, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, STRUCT_SUPER,
+    WILD_TEAM_MAX,
 };
 use ark_server_abi::reflect::fname_eq_ascii;
-use ark_server_abi::ue::{FVector, gframe_counter};
+use ark_server_abi::ue::{FVector, gframe_counter, is_canonical_ptr};
 use ark_server_abi::world::actor_root_location;
 
 pub const FULL_RATE_DIST_CM: f32 = COMBAT_RADIUS_CM;
@@ -31,6 +32,7 @@ const CLASS_CHAR_MOVE: u8 = 1 << 2;
 const CLASS_ACTOR: u8 = 1 << 3;
 const CLASS_MATINEE: u8 = 1 << 4;
 const CLASS_LEVEL_BP: u8 = 1 << 5;
+const CLASS_CHARACTER: u8 = 1 << 6;
 
 /// Stride for empty/distant sublevel `LevelScriptActor` Blueprints (120 Hz -> 15 Hz with exact dt).
 pub const LEVEL_BP_STRIDE: u16 = 8;
@@ -414,6 +416,9 @@ impl AdaptiveState {
             if fname_eq_ascii(name_idx, b"Actor") {
                 flags |= CLASS_ACTOR;
             }
+            if fname_eq_ascii(name_idx, b"Character") {
+                flags |= CLASS_CHARACTER;
+            }
             if fname_eq_ascii(name_idx, b"MovementComponent") {
                 flags |= CLASS_MOVE_COMP;
             }
@@ -486,12 +491,26 @@ impl AdaptiveState {
         if !is_player_team
             && !net_dirty
             && active_gt_fast(BIT_STATIONARY_DINO_ACTOR)
-            && let Some(mc) = self.actor_char_move.get(actor)
-            && unsafe { self.char_move_is_stationary(mc, actor, net_dirty) }
         {
-            let stride = compute_stationary_actor_stride(dist_cm, is_player_team);
-            let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
-            return self.accum.step_with_recheck(tf, delta, stride, frame, recheck_live);
+            let mc = self.actor_char_move.get(actor).or_else(|| {
+                if (aflags & CLASS_CHARACTER) == 0 {
+                    return None;
+                }
+                let p = unsafe { *((actor + CHAR_MOVEMENT_COMP) as *const usize) };
+                if is_canonical_ptr(p) && (self.get_class_flags(p) & CLASS_CHAR_MOVE) != 0 {
+                    self.actor_char_move.insert(actor, p);
+                    Some(p)
+                } else {
+                    None
+                }
+            });
+            if let Some(mc) = mc
+                && unsafe { self.char_move_is_stationary(mc, actor, net_dirty) }
+            {
+                let stride = compute_stationary_actor_stride(dist_cm, is_player_team);
+                let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
+                return self.accum.step_with_recheck(tf, delta, stride, frame, recheck_live);
+            }
         }
         let obs = TickObs {
             dist_cm,

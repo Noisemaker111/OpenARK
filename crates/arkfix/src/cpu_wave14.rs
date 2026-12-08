@@ -1,5 +1,6 @@
-//! Wave 14 active-CPU wins: idle RCON `select()` throttling (`BIT_THROTTLE_RCON`) and stock-30Hz
-//! rate normalization for high-tick-rate world maintenance loops (`BIT_THROTTLE_WORLD_LOOPS`).
+//! Wave 14/15 active-CPU wins: idle RCON `select()` throttling (`BIT_THROTTLE_RCON`) and
+//! lock-free, TLS-free stock-30Hz rate normalization for high-tick-rate world maintenance loops
+//! (`BIT_THROTTLE_WORLD_LOOPS`).
 use crate::{BIT_THROTTLE_RCON, BIT_THROTTLE_WORLD_LOOPS, active_gt_fast};
 use ark_server_abi::hash::FastPtrMap;
 use ark_server_abi::offsets::{
@@ -7,8 +8,8 @@ use ark_server_abi::offsets::{
     UFUNCTION_FLAGS, UOBJECT_FIND_FUNCTION_CHECKED,
 };
 use ark_server_abi::ue::gframe_counter;
-use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 pub(crate) static RCON_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 pub(crate) static UPDATE_ZONE_ORIG: AtomicUsize = AtomicUsize::new(0);
@@ -23,17 +24,17 @@ pub const RCON_IDLE_STRIDE: u64 = 12;
 /// Stock ARK dedicated server tick period (30 Hz = 1/30 s).
 const STOCK_TICK_DT: f32 = 1.0 / 30.0;
 
+/// Plain static atomics updated strictly on the game thread (single RIP-relative load/store,
+/// zero `__tls_get_addr@PLT` overhead across 144,000 calls/s in `PerformanceThrottledTick`).
+static IN_GAME_MODE_TICK: AtomicBool = AtomicBool::new(false);
+static STOCK_STRIDE_CACHE: AtomicU64 = AtomicU64::new(4);
+static PERF_STRIDE_CACHE: AtomicU64 = AtomicU64::new(16);
+static UPDATE_ZONE_SEQ: AtomicU64 = AtomicU64::new(0);
+static TAG_FRIENDLY_SEQ: AtomicU64 = AtomicU64::new(0);
+static THROTTLED_TICK_SEQ: AtomicU64 = AtomicU64::new(0);
+static PERF_THROTTLED_SEQ: AtomicU64 = AtomicU64::new(0);
+
 thread_local! {
-    /// True while inside `AShooterGameMode::Tick` so `ANPCZoneManager::UpdateZone` only
-    /// rate-normalizes the engine's 120 Hz per-tick zone loop and never throttles direct calls
-    /// from `livemods/spawns`.
-    static IN_GAME_MODE_TICK: Cell<bool> = const { Cell::new(false) };
-    /// Latest game-thread frame delta (seconds) recorded at `AShooterGameMode::Tick` entry.
-    static LAST_GM_DELTA: Cell<f32> = const { Cell::new(1.0 / 120.0) };
-    static UPDATE_ZONE_SEQ: Cell<u64> = const { Cell::new(0) };
-    static TAG_FRIENDLY_SEQ: Cell<u64> = const { Cell::new(0) };
-    static THROTTLED_TICK_SEQ: Cell<u64> = const { Cell::new(0) };
-    static PERF_THROTTLED_SEQ: Cell<u64> = const { Cell::new(0) };
     /// Per-`UClass*` cache for `AActor::PerformanceThrottledTick`:
     /// `0` = empty non-native `BlueprintImplementableEvent` stub (no-op), `1` = has script/native body.
     static PERF_TICK_CLASS_CACHE: RefCell<FastPtrMap<u8>> = RefCell::new(FastPtrMap::new(1024));
@@ -41,15 +42,16 @@ thread_local! {
 
 #[inline]
 pub(crate) fn enter_game_mode_tick(delta: f32) {
-    IN_GAME_MODE_TICK.with(|c| c.set(true));
+    IN_GAME_MODE_TICK.store(true, Ordering::Relaxed);
     if delta.is_finite() && delta > 0.0 {
-        LAST_GM_DELTA.with(|c| c.set(delta));
+        STOCK_STRIDE_CACHE.store(stock_30hz_stride(delta), Ordering::Relaxed);
+        PERF_STRIDE_CACHE.store(perf_throttled_stride(delta), Ordering::Relaxed);
     }
 }
 
 #[inline]
 pub(crate) fn exit_game_mode_tick() {
-    IN_GAME_MODE_TICK.with(|c| c.set(false));
+    IN_GAME_MODE_TICK.store(false, Ordering::Relaxed);
 }
 
 /// Returns `true` when `URCONServer::Tick` should run on `frame` given `active_conns` connected
@@ -78,6 +80,13 @@ pub fn perf_throttled_stride(delta_s: f32) -> u64 {
     lin.saturating_mul(lin).clamp(1, 32)
 }
 
+#[inline(always)]
+fn next_seq(slot: &AtomicU64) -> u64 {
+    let n = slot.load(Ordering::Relaxed);
+    slot.store(n.wrapping_add(1), Ordering::Relaxed);
+    n
+}
+
 pub(crate) extern "C" fn fast_rcon_tick(rcon: usize, gm: usize) {
     let original: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(RCON_TICK_ORIG.load(Ordering::Relaxed)) };
     if rcon >= 0x10000 && active_gt_fast(BIT_THROTTLE_RCON) {
@@ -91,17 +100,10 @@ pub(crate) extern "C" fn fast_rcon_tick(rcon: usize, gm: usize) {
 
 pub(crate) extern "C" fn fast_update_zone(zone: usize) -> u8 {
     let original: extern "C" fn(usize) -> u8 = unsafe { std::mem::transmute(UPDATE_ZONE_ORIG.load(Ordering::Relaxed)) };
-    if active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) && IN_GAME_MODE_TICK.with(|c| c.get()) {
-        let stride = stock_30hz_stride(LAST_GM_DELTA.with(|c| c.get()));
-        if stride > 1 {
-            let seq = UPDATE_ZONE_SEQ.with(|c| {
-                let n = c.get();
-                c.set(n.wrapping_add(1));
-                n
-            });
-            if (seq % stride) != 0 {
-                return 0;
-            }
+    if active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) && IN_GAME_MODE_TICK.load(Ordering::Relaxed) {
+        let stride = STOCK_STRIDE_CACHE.load(Ordering::Relaxed);
+        if stride > 1 && (next_seq(&UPDATE_ZONE_SEQ) % stride) != 0 {
+            return 0;
         }
     }
     original(zone)
@@ -110,16 +112,9 @@ pub(crate) extern "C" fn fast_update_zone(zone: usize) -> u8 {
 pub(crate) extern "C" fn fast_tag_friendly_structures(ch: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(TAG_FRIENDLY_ORIG.load(Ordering::Relaxed)) };
     if active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) {
-        let stride = stock_30hz_stride(LAST_GM_DELTA.with(|c| c.get()));
-        if stride > 1 {
-            let seq = TAG_FRIENDLY_SEQ.with(|c| {
-                let n = c.get();
-                c.set(n.wrapping_add(1));
-                n
-            });
-            if (seq % stride) != 0 {
-                return;
-            }
+        let stride = STOCK_STRIDE_CACHE.load(Ordering::Relaxed);
+        if stride > 1 && (next_seq(&TAG_FRIENDLY_SEQ) % stride) != 0 {
+            return;
         }
     }
     original(ch);
@@ -127,26 +122,13 @@ pub(crate) extern "C" fn fast_tag_friendly_structures(ch: usize) {
 
 pub(crate) extern "C" fn fast_throttled_tick(actor: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(THROTTLED_TICK_ORIG.load(Ordering::Relaxed)) };
-    if active_gt_fast(BIT_THROTTLED_TICK_GUARD()) {
-        let stride = stock_30hz_stride(LAST_GM_DELTA.with(|c| c.get()));
-        if stride > 1 {
-            let seq = THROTTLED_TICK_SEQ.with(|c| {
-                let n = c.get();
-                c.set(n.wrapping_add(1));
-                n
-            });
-            if (seq % stride) != 0 {
-                return;
-            }
+    if active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) {
+        let stride = STOCK_STRIDE_CACHE.load(Ordering::Relaxed);
+        if stride > 1 && (next_seq(&THROTTLED_TICK_SEQ) % stride) != 0 {
+            return;
         }
     }
     original(actor);
-}
-
-#[inline(always)]
-#[allow(non_snake_case)]
-fn BIT_THROTTLED_TICK_GUARD() -> u64 {
-    BIT_THROTTLE_WORLD_LOOPS
 }
 
 #[inline]
@@ -173,20 +155,15 @@ unsafe fn class_has_perf_throttled_impl(actor: usize, cls: usize) -> bool {
 pub(crate) extern "C" fn fast_perf_throttled_tick(actor: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(PERF_THROTTLED_TICK_ORIG.load(Ordering::Relaxed)) };
     if actor >= 0x10000 && active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) {
+        // Check precomputed stride FIRST using a plain static counter so 15/16 calls return in
+        // ~2 ns with zero TLS lookups (`__tls_get_addr`) and zero map probes.
+        let stride = PERF_STRIDE_CACHE.load(Ordering::Relaxed);
+        if stride > 1 && (next_seq(&PERF_THROTTLED_SEQ) % stride) != 0 {
+            return;
+        }
         let cls = unsafe { *((actor + OBJ_CLASS) as *const usize) };
         if cls >= 0x10000 && !unsafe { class_has_perf_throttled_impl(actor, cls) } {
             return;
-        }
-        let stride = perf_throttled_stride(LAST_GM_DELTA.with(|c| c.get()));
-        if stride > 1 {
-            let seq = PERF_THROTTLED_SEQ.with(|c| {
-                let n = c.get();
-                c.set(n.wrapping_add(1));
-                n
-            });
-            if (seq % stride) != 0 {
-                return;
-            }
         }
     }
     original(actor);
