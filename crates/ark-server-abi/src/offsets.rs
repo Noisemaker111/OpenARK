@@ -146,7 +146,35 @@ pub const ZONE_USE_DESIRED_DELTA: usize = 0xb4;
 pub const PGD_APP_ID_ITEMS: usize = 0x0ac8;
 pub const PGD_REMAP_ENGRAMS: usize = 0x19e0;
 pub const PGD_REMAP_ITEMS: usize = 0x19f0;
+/// `UPrimalGameData::SkeletalPhysCustomBodyAdditionalIgnores` (`TArray<TEnumAsByte<ECollisionChannel>>`, verified in `0xe0d210`).
+pub const PGD_SKEL_CUSTOM_IGNORES: usize = 0x1f10;
 pub const PGD_GENESIS_SEASON_PASS_ITEMS: usize = 0x1fa0;
+
+// ---------------------------------------------------------------------------
+// Collision channels, responses, and Linux PhysX/BodyInstance/BodySetup offsets
+// ---------------------------------------------------------------------------
+/// `ECC_GameTraceChannel7` (`PlayerPawn` in `DefaultEngine.ini`).
+pub const ECC_PLAYER_PAWN: u8 = 11;
+/// `ECollisionResponse::ECR_Ignore`.
+pub const ECR_IGNORE: u8 = 0;
+/// `ECollisionResponse::ECR_Overlap`.
+pub const ECR_OVERLAP: u8 = 1;
+/// `ECollisionResponse::ECR_Block`.
+pub const ECR_BLOCK: u8 = 2;
+
+/// `UPrimitiveComponent::BodyInstance` (`+0x360`, verified in `0x27b2bc0`).
+pub const PRIM_COMP_BODY_INSTANCE: usize = 0x360;
+/// `FBodyInstance::CollisionResponses.ResponseToChannels` (`+0x68`, verified in `0x2c518a6`: `0x360 + 0x68 = 0x3c8`).
+pub const BODY_INST_COLLISION_RESPONSES: usize = 0x68;
+/// `FBodyInstance::BodySetup` (`TWeakObjectPtr<UBodySetup>`, verified in `0x2c513ff`/`0x2c51619`).
+pub const BODY_INST_BODY_SETUP: usize = 0x138;
+/// `USkeletalMeshComponent::Bodies` (`TArray<FBodyInstance*>`, verified in `0x2850c25`/`0x2850c40`).
+pub const SKEL_MESH_BODIES: usize = 0x0a50;
+/// `UBodySetup` flags dword holding `bUsesSkelCustomIgnore` at bit 3 (`0x08`, verified in `0x2c51837`).
+pub const BODY_SETUP_FLAGS_1F0: usize = 0x1f0;
+pub const BIT_USES_SKEL_CUSTOM_IGNORE: u32 = 1 << 3;
+/// `UPrimitiveComponent::OnComponentCollisionSettingsChanged` Linux vtable byte offset (verified in `0x27b2be1`).
+pub const VOFF_ON_COMP_COLLISION_SETTINGS_CHANGED: usize = 0x780;
 
 /// `FClassRemapping` (`FromClass` +0x00, `ToClass` +0x08).
 pub const FCLASS_REMAPPING_SIZE: usize = 0x10;
@@ -202,6 +230,24 @@ pub const FNAME_INIT_ANSI_PROLOGUE: &[u8] = &[0x89, 0xd0, 0x31, 0xd2, 0x41, 0xb8
 
 pub const FMEMORY_FREE: usize = 0x1af8e30;
 pub const FMEMORY_FREE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb];
+
+/// `FMemory::Realloc(void*, SIZE_T, uint32)` (verified in `0x1affe70`).
+pub const FMEMORY_REALLOC: usize = 0x1affe70;
+pub const FMEMORY_REALLOC_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x41, 0x89, 0xd6, 0x49, 0x89, 0xf7,
+];
+
+/// `UPrimitiveComponent::SetCollisionResponseToChannel(ECollisionChannel, ECollisionResponse)` (verified in `0x27b2bc0`).
+pub const PRIM_SET_COLLISION_RESPONSE_TO_CHANNEL: usize = 0x27b2bc0;
+pub const PRIM_SET_COLLISION_RESPONSE_TO_CHANNEL_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb, 0x48, 0x8d, 0xbb, 0x60, 0x03, 0x00, 0x00,
+];
+
+/// `UShooterGameInstance::GetSkeletalPhysCustomBodyAdditionalIgnores()` (verified in `0xe0d210`).
+pub const GET_SKEL_CUSTOM_IGNORES: usize = 0xe0d210;
+pub const GET_SKEL_CUSTOM_IGNORES_PROLOGUE: &[u8] = &[
+    0x48, 0x8b, 0x05, 0xe1, 0x86, 0xb8, 0x04, 0x48, 0x8b, 0x88, 0xd0, 0x01, 0x00, 0x00,
+];
 
 pub const WEAK_PTR_GET: usize = 0x1d56c00;
 pub const WEAK_PTR_GET_PROLOGUE: &[u8] = &[0x8b, 0x4f, 0x04, 0x31, 0xc0, 0x85, 0xc9, 0x74, 0x60];
@@ -318,7 +364,6 @@ pub const FAILED_AUTH_IDS_NUM: usize = 0x4e0;
 
 // Verified Linux RAM optimization addresses, prologues, and struct offsets (`crates/arkfix/src/ram/`).
 pub const GMALLOC_PTR: usize = 0x59208c8;
-pub const FMEMORY_REALLOC: usize = 0x1affe70;
 pub const FMALLOC_ANSI_MALLOC: usize = 0x1b54180;
 pub const FMALLOC_ANSI_MALLOC_PROLOGUE: [u8; 12] = [0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x41, 0x89];
 pub const FMALLOC_ANSI_REALLOC: usize = 0x1b54200;
