@@ -1,6 +1,12 @@
-// Verified Stock-vs-Ours baseline rows grouped by the 6 Human Outcomes from docs/BENCHMARK_MASTER_PLAN.md.
-// Every number comes from docs/PERF.md, docs/server.md, or verified benchmark commits. Live DB curves and
-// runs from `/api/metrics/compare` automatically augment and supersede these as sweeps are ingested.
+// Verified Stock-vs-Ours baseline rows and "What we updated" changelog for the Performance tab.
+// Every number comes from docs/PERF.md, STATE.md, or verified benchmark commits. Live DB curves and
+// runs from `/api/metrics/compare` automatically augment and supersede these once sweeps are ingested.
+//
+// Updating after a new perf wave (e.g. Server RAM Wave 4+, Server CPU Wave 16+):
+//   1. Prepend a new entry to `PERF_UPDATES` (keep newest date first).
+//   2. Update the matching `*_COMPARE` / `*_WINS` rows below (and `BASELINE_SCALING` if 30p server numbers move).
+
+import type { HumanOutcomeId, ScalingPoint } from "./types";
 
 export interface Compare {
   what: string;
@@ -21,128 +27,385 @@ export interface WinRow {
   outcome: string;
 }
 
+export type PerfUpdateArea = "server" | "client" | "ops";
+
+export interface PerfUpdate {
+  id: string;
+  /** ISO date (YYYY-MM-DD), newest first. */
+  date: string;
+  area: PerfUpdateArea;
+  /** Short plain-English scope label shown alongside the date. */
+  scope: string;
+  title: string;
+  /** Headline before → after numbers verified against docs/PERF.md or commit proof. */
+  headline: string;
+  /** Plain-English summary of what players or hosts get. */
+  detail: string;
+  /** Matching outcome section on this page to jump to for full numbers. */
+  outcome: HumanOutcomeId;
+  /** Short git commit SHA where the change landed (or "shipping" for companion changes). */
+  commit: string;
+}
+
+export interface ClientGpuBaselineRow {
+  id: string;
+  config: string;
+  build: "Stock" | "Ours (v15)";
+  medianFps: string;
+  onePctLow: string;
+  p95p99: string;
+  hitches100ms: string;
+  gameMs: string;
+}
+
+// Chronological log of every shipped performance & smoothness update (newest first).
+export const PERF_UPDATES: PerfUpdate[] = [
+  {
+    id: "server-cpu-waves-10-15",
+    date: "2026-12-08",
+    area: "server",
+    scope: "Server CPU · Waves 10–15",
+    title: "7.3× less active server CPU under 30 players + awake dinos",
+    headline: "112.4% → 15.3% CPU · 171 → 4.0 ms p99",
+    detail:
+      "Inline PhysX tasks, 30 Hz decoupled rigid-body sim (keeping 120 Hz hitreg), stationary dino skip, stock-30Hz world loops, and allocation-free file watches cut instructions/tick 9.9× (8.58 M → 0.87 M) and background CPU 17× (20.3% → 1.2%). All 6 live maps now idle at ~18% of one core total.",
+    outcome: "player_capacity",
+    commit: "c64df26",
+  },
+  {
+    id: "atomic-16s-rollout",
+    date: "2026-12-08",
+    area: "ops",
+    scope: "Rollout & Stability",
+    title: "16-second atomic 6-map rollout with zero disconnects",
+    headline: "3–5 min/map → 16–17 s all 6 maps · 52 ms swap",
+    detail:
+      "Runs a 3.3–3.6 s staging check, hot-swaps all 6 live maps in 52 ms with zero restarts or player drops, and signs/publishes client hot-reloads in one pass. Fixed hot-swap boot stalls and closed leaked inotify file handles.",
+    outcome: "time_to_fun",
+    commit: "30bc19b",
+  },
+  {
+    id: "dino-tail-zero-rubberband",
+    date: "2026-12-08",
+    area: "client",
+    scope: "Movement & Combat · Client + Server",
+    title: "Eliminated dino tail snagging & crowded-base rubberbanding",
+    headline: "265 → 0 snaps · 12,684 → 0 cm displaced",
+    detail:
+      "1:1 client and server collision agreement removes tail/wing snags and lets you walk cleanly past tamed dinos in crowded bases (41 → 0 backward snaps, previously up to 509 cm). Wild dino bodies, weapon/projectile hitboxes, rafts, and platform saddles stay solid.",
+    outcome: "combat_fairness",
+    commit: "67b1335",
+  },
+  {
+    id: "server-ram-waves-1-3",
+    date: "2026-12-08",
+    area: "server",
+    scope: "Server RAM · Waves 1–3",
+    title: "9.2× smaller server memory footprint & 1.8× faster cold boot",
+    headline: "5,871 → 633–642 MiB / map · 159 → 90 s boot",
+    detail:
+      "Zero-header allocator, shared cross-server asset memory (98.5% dedup across maps), stasised wild-dino animation trimming, and 6.2× cold-page compression fit ~11.8 active maps into one stock server's 7.5 GB footprint.",
+    outcome: "hosting_economics",
+    commit: "ec8b511",
+  },
+  {
+    id: "client-stutter-graphics-fps-cap",
+    date: "2026-12-08",
+    area: "client",
+    scope: "Client FPS, Visuals & Graphics",
+    title: "Zero-stutter gameplay GC, live graphics fixes & durable FPS cap",
+    headline: "37.0 → 62.5 FPS (+69%) · 18 → 0 big hitches",
+    detail:
+      "Replaced full-stop GC pauses (25.3% → 0% GT), cutting RTX 3070 p95 141 → 18 ms, p99 158 → 30 ms, game thread 33.3 → 5.55 ms (6×), and texture loads 3.3×. Fixed native 1.00 Epic scale, 16× AF, 4.97 GB VRAM pool, ghost sky beams, dead 3D friend markers, plus a durable in-game Frame Rate Cap slider.",
+    outcome: "client_smoothness",
+    commit: "b097ac2",
+  },
+  {
+    id: "client-megabase-visfix",
+    date: "2026-12-07",
+    area: "client",
+    scope: "Client Bases & Tames",
+    title: "Megabase 32 m chunk merge & parallel frustum culling",
+    headline: "90 → 194 CPU FPS (2.2×) · 2,903 → 16 chunks",
+    detail:
+      "Merges nearby base structures into 32 m chunks on D3D11 and Vulkan, fixes the stock foliage occlusion hash bug with SSE2 culling, and adds a lock-free slab allocator + cached tame physics (-42% render-thread work with 300 tames).",
+    outcome: "client_smoothness",
+    commit: "dc46770",
+  },
+  {
+    id: "combat-sync-and-fast-join",
+    date: "2026-12-07",
+    area: "client",
+    scope: "Combat & Join · Client + Server",
+    title: "1,000 Hz nearby sync, 0 ms arrow hitreg & 2.7× faster loading",
+    headline: "7 → 1,000 Hz sync · 150–240 → 63–84 s load",
+    detail:
+      "Raised nearby creature sync and bandwidth cap (15 KB/s → 1 MB/s), turned on live animated server hitboxes and instant arrow settle (0% reload lock), sped up mod loading 10×, and cut server browser discovery to 0.6 s with instant 0 s crash rejoin.",
+    outcome: "combat_fairness",
+    commit: "b731414",
+  },
+  {
+    id: "server-waves-1-9-autosave",
+    date: "2026-12-07",
+    area: "server",
+    scope: "Server Engine · Waves 1–9",
+    title: "Incremental tick scheduler, forked autosaves & low-idle maps",
+    headline: "1.16 → 0.19 s autosave · 72% → 4.1% idle CPU",
+    detail:
+      "Replaced UE4's full-map tick scans with O(1) incremental tick lists, moved world saves to a background fork (6.1× shorter pause), and dropped empty maps to low tick until someone joins.",
+    outcome: "day30_longevity",
+    commit: "bb24de7",
+  },
+];
+
+// Verified 30-player active-dino scaling point used when `/api/metrics/compare` has no live ingested runs yet.
+export const BASELINE_SCALING: {
+  stock: ScalingPoint[];
+  ours: ScalingPoint[];
+  cliffs: {
+    stock: { hz30: number | null; hz60: number | null; hz120: number | null };
+    ours: { hz30: number | null; hz60: number | null; hz120: number | null };
+  };
+} = {
+  stock: [
+    {
+      player_count: 30,
+      variant: "stock",
+      achieved_hz: 30,
+      tick_mean_ms: 9.03,
+      tick_p99_ms: 171,
+      rss_mb: 5871,
+      net_kbps_per_player: 15,
+      cpu_pct: 112.4,
+    },
+  ],
+  ours: [
+    {
+      player_count: 30,
+      variant: "ours",
+      achieved_hz: 117,
+      tick_mean_ms: 0.98,
+      tick_p99_ms: 4.0,
+      rss_mb: 659,
+      net_kbps_per_player: 0,
+      cpu_pct: 15.3,
+    },
+  ],
+  cliffs: {
+    stock: { hz30: null, hz60: null, hz120: null },
+    ours: { hz30: 30, hz60: 30, hz120: 30 },
+  },
+};
+
 // 1. Server Player Capacity
 export const CAPACITY_COMPARE: Compare[] = [
   {
-    what: "The Island, work per tick (30p @ 120 Hz)",
+    what: "The Island, all-thread CPU (30p + active dinos @ 116 Hz)",
+    unit: "% of a core",
+    stock: 112.4,
+    ours: 15.3,
+    how: "Waves 10–15 on live The Island save + 4 mods with 240 m active wild dinos (non-GT CPU 20.3% → 1.2%, 17× less)",
+  },
+  {
+    what: "The Island, game-thread work per tick (30p + active dinos)",
     unit: "ms",
-    stock: 5.44,
-    ours: 1.05,
-    how: "30 players' worth of load at 120 ticks/s, same map alternating stock and ours",
+    stock: 9.03,
+    ours: 0.98,
+    how: "0.98–1.23 ms measured across Waves 14–15 (7.3–9.2× faster than 9.03 ms stock; 8.58 M → 0.87 M instructions/tick)",
+  },
+  {
+    what: "The Island, worst tick (p99, 1 in 100)",
+    unit: "ms",
+    stock: 171,
+    ours: 4.0,
+    word: "shorter",
+    how: "4.0–6.5 ms measured at ~116 Hz under active-dino load — stays well inside the 8.3 ms 120 Hz budget",
   },
   {
     what: "Ragnarok, work per tick (30p @ 120 Hz)",
     unit: "ms",
     stock: 6.32,
     ours: 1.6,
-    how: "30 players' worth of load at 120 ticks/s",
+    how: "30 players' worth of load at 120 ticks/s (Wave 9 verified map baseline; Waves 10–15 push this lower)",
   },
   {
     what: "Genesis Part 2, work per tick (30p @ 120 Hz)",
     unit: "ms",
     stock: 6.43,
     ours: 2.45,
-    how: "30 players' worth of load at 120 ticks/s",
-  },
-  {
-    what: "The Island, worst tick (p99, 1 in 100)",
-    unit: "ms",
-    stock: 171,
-    ours: 13.6,
-    word: "shorter",
-    how: "The hitch players feel as rubber-banding under load",
+    how: "30 players' worth of load at 120 ticks/s (Wave 9 verified map baseline; Waves 10–15 push this lower)",
   },
 ];
 
 // 2. Hosting Economics
 export const ECONOMICS_COMPARE: Compare[] = [
   {
-    what: "All 6 maps running, total memory",
-    unit: "GB",
-    stock: 45.1,
-    ours: 21.5,
-    how: "All 6 maps loaded simultaneously on the 47 GB VPS (jemalloc5 + zswap cold-page compression)",
+    what: "Active map physical RAM (marginal per server)",
+    unit: "MiB",
+    stock: 5871,
+    ours: 642,
+    how: "Waves 1–3 on live The Island save + 4 mods: 633 MiB MemAvailable delta / 642 MiB PSS+zswap idle (659 MiB active 30p @ 120 Hz)",
+  },
+  {
+    what: "Active 30-player map CPU (all threads)",
+    unit: "% of a core",
+    stock: 112.4,
+    ours: 15.3,
+    how: "Waves 10–15: ~6.5 active 30-player maps fit in one CPU core instead of saturating 1.1 cores for a single map",
   },
   {
     what: "One empty map, idle CPU",
     unit: "% of a core",
     stock: 72,
-    ours: 5,
-    how: "2–6% idle at 3 ticks/s until a player joins, freeing cores for populated maps",
+    ours: 4.1,
+    how: "Empty maps idle at 2–4% of a core (live 6-map cluster uses ~18% of 1 core total) until a player joins",
   },
 ];
 
 export const ECONOMICS_WINS: WinRow[] = [
   {
-    what: "6-map cluster footprint",
-    before: "45.1 GB (barely fits 64 GB)",
-    after: "21.5 GB (2.1× less RAM)",
-    outcome: "All 6 maps run comfortably on one 47 GB host with 20+ GB headroom for spikes and testmaps.",
+    what: "Servers per stock map's RAM (7.5 GB)",
+    before: "1 active map (5,871 MiB+)",
+    after: "~11.8 active maps (633–642 MiB each)",
+    outcome: "9.15× smaller marginal physical RAM per server lets all 6 live maps plus staging and testmaps sit cleanly on one host.",
   },
   {
-    what: "Empty map idle draw",
-    before: "72% of a core each",
-    after: "2–6% of a core each",
-    outcome: "Six quiet maps take ~0.3 cores total instead of saturating 4.3 cores while nobody is on.",
+    what: "Cross-server shared asset cache (ArkCas)",
+    before: "1,121 MB duplicated per map",
+    after: "16.8 MB added on map #2 (98.5% dedup)",
+    outcome: "Animations, heightfields, foliage meshes, and scripts share one backing file across every server on the box.",
   },
   {
-    what: "Players per vCPU core (30p baseline)",
-    before: "~5–6 players / core @ 30 Hz",
-    after: "5.2× lower GT ms/tick",
-    outcome: "Live $/player/month and players/vCPU numbers populate automatically as Wave 2 arkswarm curves land.",
+    what: "Cold server boot (The Island, 4 mods)",
+    before: "159 s (~200 s stock)",
+    after: "90 s (1.8× faster)",
+    outcome: "Zero-header allocator, trimmed stasised dino anims, and faster startup cut cold boot time nearly in half.",
+  },
+  {
+    what: "Live 6-map idle CPU draw",
+    before: "~430% of a core (4.3 cores)",
+    after: "~18% of 1 core total (2–4% / map)",
+    outcome: "Six quiet maps take under a fifth of one CPU core instead of saturating four cores while nobody is on.",
   },
 ];
 
-// 3. Client Smoothness & Bases
+// 3. Client Frame Rate, Smoothness & Visuals
 export const CLIENT_COMPARE: Compare[] = [
+  {
+    what: "Real D3D11 gameplay, median FPS (RTX 3070)",
+    unit: "fps",
+    stock: 37.0,
+    ours: 62.5,
+    higherBetter: true,
+    how: "Measured on Jon's exact INI (JonsPatch v15). Smart Beauty preset holds 62.5 median / 45.1 1%-low / 20 ms p99.",
+  },
+  {
+    what: "Real D3D11 gameplay, worst frames (p99)",
+    unit: "ms",
+    stock: 158,
+    ours: 30,
+    word: "shorter",
+    how: "p95 dropped 141 → 18 ms (7.8× shorter) and >=100 ms hitches dropped 18 → 0 on RTX 3070.",
+  },
+  {
+    what: "Real D3D11 gameplay, game thread per frame",
+    unit: "ms",
+    stock: 33.34,
+    ours: 5.55,
+    how: "Incremental 2 ms GC purges dropped CollectGarbage from 25.3% → 0.0% of game thread; async textures 2,250 → 684 µs (3.3×).",
+  },
   {
     what: "Next to a 3,000-piece base (CPU FPS)",
     unit: "fps",
     stock: 90,
     ours: 194,
     higherBetter: true,
-    how: "Headless CPU frames/s standing in a large metal base (2,903 pieces merged into 16 chunks)",
-  },
-  {
-    what: "Open world (CPU FPS)",
-    unit: "fps",
-    stock: 162,
-    ours: 204,
-    higherBetter: true,
-    how: "Frames the CPU can prepare per second with the graphics card left out",
+    how: "Headless CPU frames/s standing in a large metal base (2,903 pieces merged into 16 32 m chunks; open-world CPU FPS 162 → 204).",
   },
   {
     what: "Base with 300 tames, render thread",
     unit: "ms",
     stock: 6.7,
     ours: 4.32,
-    how: "Render-thread time per frame (-36% total RT; up to -42% tame render-thread cost)",
+    how: "Render-thread time per frame (-36% total RT; -42% tame render-thread cycles with cached physics & SSE2 culling).",
   },
 ];
 
 export const CLIENT_WINS: WinRow[] = [
   {
-    what: "Megabase draw-call collapse",
-    before: "2,903 individual pieces",
-    after: "16 merged 32 m chunks",
-    outcome: "Nearby walls and foundations merge into chunks, cutting draws by a third and visibility queries in half.",
+    what: "Gameplay GC hitches (>=100 ms)",
+    before: "18 hitches (25.3% GT in GC)",
+    after: "0 hitches (0.0% GT in GC)",
+    outcome: "5-site incremental 2 ms GC replaces full-stop freezes on menus, inventory, and hibernation; p95 dropped 141 → 18 ms (7.8×).",
   },
   {
-    what: "Foliage & frustum culling",
-    before: "Quadratic occlusion hash stalls",
-    after: "Parallel SSE2 culling + O(1) hash",
-    outcome: "Fixes the stock foliage occlusion hash bug and runs frustum visibility in parallel.",
+    what: "Async texture upload stalls",
+    before: "2,250 µs (RHIAsyncCreateTexture2D)",
+    after: "684 µs (3.3× faster)",
+    outcome: "Cuts texture streaming micro-stutters when flying across biomes or opening the map.",
   },
   {
-    what: "Frame allocator & UI bookkeeping",
-    before: "Contended malloc + full widget ticks",
-    after: "Lock-free slab + dirty-only UI",
-    outcome: "Per-thread slab allocator, incremental tick lists, and UI widgets that only redraw when values change.",
+    what: "Live graphics fixes & clean visuals",
+    before: "0.94 Epic scale · low AF · sky beams",
+    after: "1.00 native · 16× AF · 4.97 GB VRAM pool",
+    outcome: "Restores true native Epic resolution, 16× anisotropic filtering, DXGI auto-sized VRAM pool, and eliminates ghost sky beams and dead 3D friend markers.",
+  },
+  {
+    what: "In-game Frame Rate Cap slider",
+    before: "Manual INI edits / resets on update",
+    after: "Durable Video Options slider",
+    outcome: "Set your exact FPS limit right inside ARK's Video Options — persists across restarts and client hot-reloads.",
+  },
+  {
+    what: "Megabase chunk collapse & culling",
+    before: "2,903 pieces · O(N²) foliage hash",
+    after: "16 merged chunks · parallel SSE2 culling",
+    outcome: "Merges nearby structures into 32 m chunks on D3D11 and Vulkan, fixes foliage occlusion stalls, and replaces contended malloc with a lock-free slab.",
   },
 ];
 
-// 4. Combat & Hitreg Fairness
+// Real measured RTX 3070 D3D11 runs from commit b097ac2 (shown in GPU matrix until live store GPU sweeps land).
+export const CLIENT_GPU_BASELINE_ROWS: ClientGpuBaselineRow[] = [
+  {
+    id: "rtx3070-stock-jon-ini",
+    config: "The Island (Jon's INI) · D3D11 RTX 3070",
+    build: "Stock",
+    medianFps: "37.0",
+    onePctLow: "—",
+    p95p99: "141 / 158 ms",
+    hitches100ms: "18",
+    gameMs: "33.34 ms",
+  },
+  {
+    id: "rtx3070-ours-jon-ini",
+    config: "The Island (Jon's INI) · D3D11 RTX 3070",
+    build: "Ours (v15)",
+    medianFps: "62.5",
+    onePctLow: "—",
+    p95p99: "18 / 30 ms",
+    hitches100ms: "0",
+    gameMs: "5.55 ms",
+  },
+  {
+    id: "rtx3070-ours-smart-beauty",
+    config: "The Island (Smart Beauty) · D3D11 RTX 3070",
+    build: "Ours (v15)",
+    medianFps: "62.5",
+    onePctLow: "45.1",
+    p95p99: "— / 20 ms",
+    hitches100ms: "0 (>=50 ms)",
+    gameMs: "—",
+  },
+];
+
+// 4. Combat, Hitreg & Movement Feel
 export const COMBAT_WINS: WinRow[] = [
+  {
+    what: "Dino tail & crowded-base rubberbanding",
+    before: "265 snaps · 12,684 cm (41 backward, max 509 cm)",
+    after: "0 snaps · 0.0 cm displaced",
+    outcome: "1:1 client/server collision fix tested across 10 tamed dinos + wild Parasaur eliminates teleport-back snags while keeping weapon/projectile hitboxes, wild torsos, rafts, and platform saddles solid.",
+  },
   {
     what: "Nearby creature & player sync rate",
     before: "7 Hz",
@@ -178,6 +441,21 @@ export const COMBAT_WINS: WinRow[] = [
 // 5. Day-30 Longevity
 export const DAY30_COMPARE: Compare[] = [
   {
+    what: "Server work per tick (active dinos, 30p @ 116 Hz)",
+    unit: "M insn",
+    stock: 8.58,
+    ours: 0.87,
+    word: "fewer",
+    how: "Waves 10–15: adaptive tick, stationary dino skip, 30 Hz PhysX sim, stock-30Hz world loops, and allocation-free DirWatch (tracked ticks 5.12 → 0.51 ms)",
+  },
+  {
+    what: "Non-game-thread server CPU (PhysX workers + background)",
+    unit: "% of a core",
+    stock: 20.3,
+    ours: 1.2,
+    how: "Inline PhysX task execution, zero dead-render wakes, idle 10 Hz RCON, and fixed telemetry thread leaks",
+  },
+  {
     what: "Background autosave pause",
     unit: "s",
     stock: 1.16,
@@ -186,66 +464,67 @@ export const DAY30_COMPARE: Compare[] = [
     how: "Forked background serialization replaces the 1.16 s game-thread freeze (~140–230 ms fork, 0.19 s typical)",
   },
   {
-    what: "Game-thread work (adaptive tick + 10 Hz repop)",
-    unit: "M insn",
-    stock: 1.3,
-    ours: 0.78,
-    how: "40–44% less game-thread work with active dinos; worst-tick spikes cut from 67–442 ms to 25–93 ms",
-  },
-  {
-    what: "Live-mod layer CPU share",
-    unit: "% GT",
-    stock: 12.5,
-    ours: 2.5,
-    how: "Zero-poll inotify file watches replace per-tick polling (-80% / 5× less mod-layer CPU)",
-  },
-  {
-    what: "Cold-page memory compression (zswap)",
+    what: "Cold-page memory compression (zswap + hot/cold arenas)",
     unit: "×",
     stock: 1.0,
-    ours: 3.38,
+    ours: 6.25,
     higherBetter: true,
     word: "denser",
-    how: "Cold UE4 load-time pages compress 3.38× in kernel zswap while world clocks stay at 0.9999 s/s parity",
+    how: "Hot/cold jemalloc arena split + page-exact soft-dirty reclaim compresses cold pages 6.20–6.25× (up from 3.38×) at 0.9999 s/s world clock parity",
   },
 ];
 
-// 6. Time-to-Fun & Zero-Downtime Ops
-export const TIMETOFUN_WINS: WinRow[] = [
+export const DAY30_WINS: WinRow[] = [
   {
-    what: "Finding our servers in the list",
-    before: "60 s+ (5,000-server UDP flood)",
-    after: "0.6 s",
-    outcome: "A pinned query lists our cluster immediately and stops the 5,000-server flood that choked routers.",
+    what: "Uncompressed server memory before zswap",
+    before: "4,262 MiB PSS (5,871 MiB stock)",
+    after: "2,524 MiB PSS (-41%, 2.3× vs stock)",
+    outcome: "Frees 129.9 MB of empty overlap slack and stasised wild-dino anims (restored automatically on unstasis) before cold-page compression even runs.",
   },
   {
-    what: "Scrolling the server browser",
-    before: "100–690 ms UI freezes",
-    after: "<9 ms (zero freezes)",
-    outcome: "On-demand scrolling builds rows off the network lock so menus stay responsive.",
+    what: "Live-mod layer CPU & file-watch hygiene",
+    before: "12.5% GT (195 syscalls/tick) + fd leaks",
+    after: "2.5–4.2% GT · 0 leaked fds",
+    outcome: "Zero-poll inotify + allocation-free getdents64 fallback removes per-tick stat/open storms and closes file-watch handles cleanly on hot-swap.",
+  },
+];
+
+// 6. Join, Mod Loading & Zero-Downtime Rollouts
+export const TIMETOFUN_WINS: WinRow[] = [
+  {
+    what: "6-map atomic live rollout (staging + swap + client)",
+    before: "3–5 min restart per map",
+    after: "16–17 s total (52 ms in-proc swap)",
+    outcome: "Runs the 3.3–3.6 s arkswarm staging gate, hot-swaps all 6 maps with zero player disconnects or boot-walk stalls, and signs/publishes client updates.",
+  },
+  {
+    what: "Client DLL updates & safety rollback",
+    before: "Manual redownload + restart",
+    after: "1–5 s in-game reload (~240 ms swap) · <1 s rollback",
+    outcome: "Signed updates reload while you play; canary staging and crash breakers auto-revert known-good builds in under a second.",
+  },
+  {
+    what: "Cold client map load (The Island, 4 mods)",
+    before: "150–240 s",
+    after: "63–84 s (2.7× faster)",
+    outcome: "10× faster mod loading (12-thread pre-reader + 0 s same-mod rejoin cache) and auto-downloads missing Workshop mods before join.",
+  },
+  {
+    what: "Cold server boot (The Island, 4 mods)",
+    before: "159 s (~200 s stock)",
+    after: "90 s (1.8× faster)",
+    outcome: "Faster startup allocator and trimmed boot path bring a cold server online nearly twice as fast.",
+  },
+  {
+    what: "Finding our servers & scrolling the browser",
+    before: "60 s+ flood · 100–690 ms UI freezes",
+    after: "0.6 s pinned · <9 ms scroll",
+    outcome: "A pinned query lists our cluster immediately, stops the 5,000-server UDP flood, and keeps search/filter controls unlocked.",
   },
   {
     what: "Rejoining after a load crash",
     before: "Up to 5 min lockout",
     after: "0 s instant rejoin",
-    outcome: "The server closes dead half-open sessions immediately instead of refusing you as already connected.",
-  },
-  {
-    what: "Cold map load (The Island, 4 mods)",
-    before: "150–240 s",
-    after: "63–84 s (2.7× faster)",
-    outcome: "Removes quadratic file/export scans during startup and auto-downloads missing Workshop mods before join.",
-  },
-  {
-    what: "6-map live server patch rollout",
-    before: "3–5 min restart per map",
-    after: "9.7 s total (36 ms in-proc swap)",
-    outcome: "Engine hooks hot-swap between ticks across all 6 maps with zero player disconnects.",
-  },
-  {
-    what: "Client DLL updates & safety rollback",
-    before: "Manual redownload + restart",
-    after: "1–5 s in-game reload · <1 s rollback",
-    outcome: "Signed updates reload while you play; canary staging and crash breakers auto-revert known-good builds.",
+    outcome: "Dead half-open sessions close immediately instead of refusing you as already connected.",
   },
 ];
