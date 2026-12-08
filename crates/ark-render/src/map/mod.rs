@@ -104,6 +104,7 @@ const VK_BACK: usize = 0x08;
 const VK_TAB_KEY: usize = 0x09;
 const VK_RETURN: usize = 0x0D;
 const VK_SHIFT: usize = 0x10;
+const VK_CONTROL: i32 = 0x11;
 const VK_MENU: i32 = 0x12; // Alt key
 const VK_ESCAPE: usize = 0x1B;
 #[cfg(test)]
@@ -111,6 +112,8 @@ const VK_SPACE: usize = 0x20;
 const VK_F4_KEY: usize = 0x73;
 const VK_LSHIFT: usize = 0xA0;
 const VK_RSHIFT: usize = 0xA1;
+const VK_LCONTROL: i32 = 0xA2;
+const VK_RCONTROL: i32 = 0xA3;
 
 /// Hold-`M` threshold (ms): tapping `< 240 ms` toggles the full interactive map; holding `>= 240 ms`
 /// opens the compact translucent condensed glance map and closes it immediately on key release.
@@ -233,6 +236,12 @@ impl InputCaptureState {
         }
     }
 
+    /// Marks a virtual key consumed by an interactive shortcut (e.g. `Ctrl+Z` / `Ctrl+Y`) so
+    /// the matching `WM_KEYUP` is also swallowed and never leaks to ARK.
+    pub fn capture_key_shortcut(&mut self, vk: usize) {
+        self.set_key(vk, true);
+    }
+
     #[inline]
     fn is_key_captured(&self, vk: usize) -> bool {
         vk < 256 && (self.captured_keys[vk >> 6] & (1u64 << (vk & 63))) != 0
@@ -311,7 +320,11 @@ impl InputCaptureState {
         if let Some(btn) = up_btn {
             if (self.captured_buttons & btn) != 0 {
                 self.captured_buttons &= !btn;
-                let ev = if btn == BTN_LEFT { Some(UiEvent::LeftUp { x, y }) } else { None };
+                let ev = match btn {
+                    BTN_LEFT => Some(UiEvent::LeftUp { x, y }),
+                    BTN_RIGHT => Some(UiEvent::RightUp { x, y }),
+                    _ => None,
+                };
                 return (InputDecision::Consume(ev), false);
             }
             self.ark_held_buttons &= !btn;
@@ -910,6 +923,36 @@ unsafe extern "system" fn process_message_hook(
         let raw_is_mouse = msg == WM_INPUT && query_raw_input_is_mouse(lparam);
 
         if let Ok(mut rt) = runtime().lock() {
+            // Keyboard Undo (`Ctrl+Z`) / Redo (`Ctrl+Y` or `Ctrl+Shift+Z`) while interactive full map is open.
+            if msg == WM_KEYDOWN
+                && has_focus
+                && rt.ui.full_open
+                && rt.ui.interactive
+                && !rt.ui.glance_mode
+                && !rt.ui.wants_text_input()
+                && (wparam == b'Z' as usize || wparam == b'Y' as usize)
+            {
+                let ctrl_down = unsafe {
+                    (GetAsyncKeyState(VK_CONTROL) as u16 & 0x8000) != 0
+                        || (GetAsyncKeyState(VK_LCONTROL) as u16 & 0x8000) != 0
+                        || (GetAsyncKeyState(VK_RCONTROL) as u16 & 0x8000) != 0
+                };
+                if ctrl_down {
+                    let shift_down = unsafe {
+                        (GetAsyncKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0
+                            || (GetAsyncKeyState(VK_LSHIFT as i32) as u16 & 0x8000) != 0
+                            || (GetAsyncKeyState(VK_RSHIFT as i32) as u16 & 0x8000) != 0
+                    };
+                    rt.input.capture_key_shortcut(wparam);
+                    if wparam == b'Y' as usize || shift_down {
+                        rt.events.push_back(UiEvent::KeyRedo);
+                    } else {
+                        rt.events.push_back(UiEvent::KeyUndo);
+                    }
+                    return 0;
+                }
+            }
+
             let (sx, sy) = match msg {
                 WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK
                 | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_RBUTTONDBLCLK | WM_MBUTTONDOWN
@@ -1458,6 +1501,8 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
             rt.strokes = merged_drws;
         }
         rt.ui.selected_wp_id = None;
+        rt.ui.redo_strokes.clear();
+        rt.ui.hovered_stroke_id = None;
         rt.beds.clear();
         rt.beds_assembler.reset();
         rt.has_server_beds = false;
@@ -1895,6 +1940,8 @@ pub fn forget() {
         rt.death_state.dismiss();
         rt.ui.tracked_player_key = None;
         rt.ui.following_player_id = None;
+        rt.ui.redo_strokes.clear();
+        rt.ui.hovered_stroke_id = None;
         rt.ui.toast = None;
         rt.input.reset();
         rt.m_key.reset();
@@ -1967,6 +2014,8 @@ pub fn on_deactivate() {
         rt.ui.lock_minimap();
         rt.ui.tracked_player_key = None;
         rt.ui.following_player_id = None;
+        rt.ui.redo_strokes.clear();
+        rt.ui.hovered_stroke_id = None;
         rt.ui.toast = None;
         rt.pending_save_settings = false;
         rt.last_logged_friends_count = None;
@@ -2057,11 +2106,24 @@ mod tests {
         // 4. Focus loss clears masks & requests drag cancellation without swallowing WM_KILLFOCUS.
         let _ = st.route(WM_RBUTTONDOWN, 0, 10.0, 10.0, false, false, true, false, true);
         assert_eq!(st.captured_buttons, BTN_RIGHT);
+        let (d_rup, _) = st.route(WM_RBUTTONUP, 0, 22.0, 34.0, false, false, true, false, true);
+        assert!(matches!(d_rup, InputDecision::Consume(Some(UiEvent::RightUp { .. }))));
+        assert_eq!(st.captured_buttons, 0);
+
+        let _ = st.route(WM_RBUTTONDOWN, 0, 10.0, 10.0, false, false, true, false, true);
+        assert_eq!(st.captured_buttons, BTN_RIGHT);
         let (d_blur, cancel) = st.route(WM_KILLFOCUS, 0, 0.0, 0.0, false, false, true, false, false);
         assert!(!d_blur.is_consumed());
         assert!(cancel);
         assert_eq!(st.captured_buttons, 0);
         assert_eq!(st.ark_held_buttons, 0);
+
+        // 5. Captured Ctrl+Z / Ctrl+Y shortcut swallows paired WM_KEYUP cleanly.
+        st.capture_key_shortcut(b'Z' as usize);
+        let (d_zup, _) = st.route(WM_KEYUP, b'Z' as usize, 0.0, 0.0, false, false, true, false, true);
+        assert!(d_zup.is_consumed());
+        let (d_zup2, _) = st.route(WM_KEYUP, b'Z' as usize, 0.0, 0.0, false, false, true, false, true);
+        assert!(!d_zup2.is_consumed());
     }
 
     #[test]

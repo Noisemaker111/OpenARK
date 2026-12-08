@@ -306,7 +306,7 @@ pub fn visible_to(scope: Scope, owner_tribe: i32, owner_steam64: u64, viewer: &S
     }
 }
 
-fn can_modify(scope: Scope, owner_name: &str, owner_tribe: i32, owner_steam64: u64, actor: &Sender) -> bool {
+fn can_modify(_scope: Scope, owner_name: &str, owner_tribe: i32, owner_steam64: u64, actor: &Sender) -> bool {
     if actor.is_admin {
         return true;
     }
@@ -316,7 +316,7 @@ fn can_modify(scope: Scope, owner_name: &str, owner_tribe: i32, owner_steam64: u
     if owner_steam64 == 0 && !owner_name.is_empty() && actor.name == owner_name {
         return true;
     }
-    scope == Scope::Tribe && owner_tribe >= WILD_TEAM_MAX && actor.tribe_id == owner_tribe
+    owner_tribe >= WILD_TEAM_MAX && actor.tribe_id == owner_tribe
 }
 
 fn fmt_num(v: f32) -> String {
@@ -938,22 +938,23 @@ mod live {
         }
     }
 
-    fn sender_of(p: Player) -> Sender {
+    fn sender_of(gm: usize, p: Player) -> Sender {
         Sender {
             name: clean_text(&players::name(p), 40),
             tribe_id: players::tribe_id(p),
-            steam64: players::steam_id(p),
+            steam64: players::steam_id_with_gm(gm, p),
             is_admin: players::is_admin(p) == Some(true),
         }
     }
 
-    pub fn client_command(dir: &Path, p: Player, capable: &HashSet<Player>, text: &str) {
+    pub fn client_command(dir: &Path, gm: usize, p: Player, capable: &HashSet<Player>, text: &str) {
         let Some(cmd) = parse_command(text) else {
             eprintln!("livemods: map_sync: ignored malformed command: {text}");
             return;
         };
-        let sender = sender_of(p);
-        let recipients: Vec<(Player, Sender)> = capable.iter().copied().map(|cp| (cp, sender_of(cp))).collect();
+        let sender = sender_of(gm, p);
+        let recipients: Vec<(Player, Sender)> =
+            capable.iter().copied().map(|cp| (cp, sender_of(gm, cp))).collect();
         let out = LIVE.with(|cell| {
             let mut l = cell.borrow_mut();
             ensure_loaded(&mut l, dir);
@@ -969,8 +970,8 @@ mod live {
     }
 
     /// Immediately sends the authoritative framed shared map snapshot to a client on `hello`/rejoin.
-    pub fn sync_player(dir: &Path, p: Player) {
-        let viewer = sender_of(p);
+    pub fn sync_player(dir: &Path, gm: usize, p: Player) {
+        let viewer = sender_of(gm, p);
         let msgs = LIVE.with(|cell| {
             let mut l = cell.borrow_mut();
             ensure_loaded(&mut l, dir);
@@ -983,7 +984,7 @@ mod live {
     }
 
     /// Game-thread 100 ms pass: prunes disconnected players and catches up any unsynced capable players.
-    pub fn tick(dir: &Path, capable: &HashSet<Player>) {
+    pub fn tick(dir: &Path, gm: usize, capable: &HashSet<Player>) {
         let to_send: Vec<(Player, Vec<String>)> = LIVE.with(|cell| {
             let mut l = cell.borrow_mut();
             ensure_loaded(&mut l, dir);
@@ -991,7 +992,7 @@ mod live {
             let mut batch = Vec::new();
             for &p in capable {
                 if l.synced.insert(p) {
-                    let viewer = sender_of(p);
+                    let viewer = sender_of(gm, p);
                     batch.push((p, l.store.framed_snapshot_for(&viewer)));
                 }
             }
@@ -1265,5 +1266,45 @@ mod tests {
         assert!(del_ok);
         let empty_framed = store.framed_snapshot_for(&shane);
         assert_eq!(empty_framed, vec!["mapwp_sync_begin".to_string(), "mapwp_sync_end".to_string()]);
+    }
+
+    #[test]
+    fn same_tribe_and_legacy_zero_steam64_drawing_deletes_succeed_while_rivals_are_blocked() {
+        let jon = s("Jon", 100_001, 76561198090749127);
+        let shane = s("Shane", 100_001, 76561198000000002);
+        let rival = s("Rival", 200_002, 76561198000000003);
+        let recips = [(1u32, jon.clone()), (2, shane.clone()), (3, rival.clone())];
+
+        // Seed a legacy `map-shared.json` drawing saved with `owner_steam64: "0"` plus a fresh `Scope::All` drawing.
+        let legacy_json = r#"{
+  "version": 1,
+  "waypoints": [],
+  "drawings": [
+    {"id":"drw_49127_1","scope":"all","color":"ffb020","thickness":2.5,"points":[[1000,2000],[3000,4000]],"owner_name":"Jon","owner_tribe":100001,"owner_steam64":"0","updated_s":100},
+    {"id":"drw_49127_2","scope":"all","color":"3da66b","thickness":3.0,"points":[[2000,2000],[4000,4000]],"owner_name":"Jon","owner_tribe":100001,"owner_steam64":"76561198090749127","updated_s":101}
+  ]
+}"#;
+        let mut store = MapSharedStore::from_json(legacy_json);
+        assert_eq!(store.drawings.len(), 2);
+
+        // Different-tribe rival cannot delete either drawing.
+        let (r1, o1) = store.apply(&rival, ClientCmd::DeleteDrawing { id: "drw_49127_1".into() }, 200, &recips);
+        let (r2, o2) = store.apply(&rival, ClientCmd::DeleteDrawing { id: "drw_49127_2".into() }, 201, &recips);
+        assert!(!r1 && o1.is_empty());
+        assert!(!r2 && o2.is_empty());
+        assert_eq!(store.drawings.len(), 2);
+
+        // Legacy `owner_steam64 == 0` drawing can be deleted cleanly by its owner (matching name).
+        let (c1, out1) = store.apply(&jon, ClientCmd::DeleteDrawing { id: "drw_49127_1".into() }, 202, &recips);
+        assert!(c1);
+        assert_eq!(out1.len(), 3);
+        assert!(out1.iter().all(|(_, m)| m == "mapdraw_del drw_49127_1"));
+
+        // Same-tribe teammate (Shane) can delete Jon's `Scope::All` shared drawing too!
+        let (c2, out2) = store.apply(&shane, ClientCmd::DeleteDrawing { id: "drw_49127_2".into() }, 203, &recips);
+        assert!(c2);
+        assert_eq!(out2.len(), 3);
+        assert!(out2.iter().all(|(_, m)| m == "mapdraw_del drw_49127_2"));
+        assert!(store.drawings.is_empty());
     }
 }
