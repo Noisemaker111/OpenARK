@@ -1,7 +1,9 @@
 //! Live mod installation, hot-reloadable server features, and game-thread tick orchestrator for Linux ARK.
+pub mod atlas;
 pub mod census;
 pub mod hitreg;
 pub mod live_settings;
+pub mod map_sync;
 pub mod netrate;
 pub mod payload_ver;
 pub mod pings;
@@ -113,19 +115,36 @@ mod tick {
             });
             return true;
         }
+        if crate::map_sync::is_map_command(&text) {
+            let ctx = STATE.with(|s| {
+                let b = s.borrow();
+                let st = b.as_ref()?;
+                let p = *st.on.iter().find(|p| p.pc == pc)?;
+                Some((st.dir.clone(), p, st.sync.capable.clone()))
+            });
+            if let Some((dir, p, capable)) = ctx {
+                crate::map_sync::client_command(&dir, p, &capable, &text);
+            }
+            return true;
+        }
         let Some(r) = sync::parse_reply(&text) else { return true };
-        STATE.with(|s| {
+        let is_hello = matches!(r, sync::Reply::Hello(_));
+        let hello_sync = STATE.with(|s| {
             let mut s = s.borrow_mut();
-            let Some(st) = s.as_mut() else { return };
+            let Some(st) = s.as_mut() else { return None };
             let Some(&p) = st.on.iter().find(|p| p.pc == pc) else {
                 eprintln!("livemods: {pc:#x} isn't a connected player's controller ({:?})", st.on);
-                return;
+                return None;
             };
             eprintln!("livemods: {} says {}", players::name(p), &text[8..]);
             let out = st.sync.reply(p, r);
             send(&out);
             receipt(st);
+            is_hello.then(|| (st.dir.clone(), p))
         });
+        if let Some((dir, p)) = hello_sync {
+            crate::map_sync::sync_player(&dir, p);
+        }
         true
     }
 
@@ -191,6 +210,8 @@ mod tick {
         }
         crate::analytics::tick(&st.dir, gm, ch);
         crate::pings::tick(&st.sync.capable);
+        crate::map_sync::tick(&st.dir, &st.sync.capable);
+        crate::atlas::tick(&st.dir, ch);
         crate::census::tick(&st.dir, ch);
         crate::probe::tick(&st.dir, ch);
         crate::weapons::tick(&st.dir, ch);

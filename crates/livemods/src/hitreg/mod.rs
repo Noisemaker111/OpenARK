@@ -4,8 +4,9 @@ mod apply;
 mod judge;
 
 pub use judge::{
-    Claim, HeldHit, LAG_ALLOWANCE_CM, Landing, MAX_RANGE_CM, PAIR_WINDOW_S, SETTLE_S, SHORT_ALLOWANCE_CM, Verdict,
-    held_hit, judge, parse, to_local, to_world,
+    ApplyOutcome, ArrowDamageSnap, Claim, HeldHit, KEEP_ALIVE_MIN_S, LAG_ALLOWANCE_CM, Landing, MAX_RANGE_CM,
+    PAIR_WINDOW_S, SETTLE_S, SHORT_ALLOWANCE_CM, Verdict, choose_apply_path, clamp_keep_alive, held_hit, judge, parse,
+    resolve_applied_verdict, should_settle_landing, to_local, to_world,
 };
 
 #[cfg(target_os = "linux")]
@@ -13,10 +14,13 @@ pub use live::{client_command, settle_if_waiting, tick};
 
 #[cfg(target_os = "linux")]
 mod live {
-    use super::apply::{APPLYING, Layout, apply_hit, build_layout, prologues_match, release_held, write_record};
+    use super::apply::{
+        APPLYING, Layout, apply_hit, build_layout, keep_arrow_alive, prologues_match, release_held,
+        snapshot_arrow_damage, write_record,
+    };
     use super::judge::{
-        Claim, HeldHit, LAG_ALLOWANCE_CM, Landing, PAIR_WINDOW_S, SETTLE_S, Verdict, dist, held_hit, judge, parse,
-        to_local, to_world,
+        ApplyOutcome, ArrowDamageSnap, Claim, HeldHit, LAG_ALLOWANCE_CM, Landing, PAIR_WINDOW_S, SETTLE_S, Verdict,
+        dist, held_hit, judge, parse, resolve_applied_verdict, should_settle_landing, to_local, to_world,
     };
     use crate::players::{self, Player};
     use crate::rpc::{self, RetryInstall, Wrapped};
@@ -26,7 +30,10 @@ mod live {
     };
     use ark_server_abi::reflect;
     use ark_server_abi::ue::{WeakPtr, weak_get};
-    use ark_server_abi::world::{actor_location_yaw, bone_world, find_function, find_shooter_class, for_each_actor, game_world};
+    use ark_server_abi::world::{
+        actor_location_yaw, bone_world, find_function, find_shooter_class, for_each_actor, for_each_actor_while,
+        game_world,
+    };
     use std::cell::RefCell;
     use std::collections::{BTreeMap, VecDeque};
     use std::path::{Path, PathBuf};
@@ -44,6 +51,7 @@ mod live {
         on_character: bool,
         used: bool,
         held: Option<Vec<u8>>,
+        snap: Option<ArrowDamageSnap>,
     }
 
     struct Pending {
@@ -113,7 +121,7 @@ mod live {
                         return false;
                     }
                     let func = find_function(class, "OnImpact");
-                    let l = match if func == 0 { Err("OnImpact") } else { build_layout(func) } {
+                    let l = match if func == 0 { Err("OnImpact") } else { build_layout(class, func) } {
                         Ok(l) => l,
                         Err(missing) => {
                             eprintln!("livemods: hitreg: no {missing} in OnImpact's reflection; off");
@@ -170,21 +178,27 @@ mod live {
             return;
         };
         let actor = weak_get(unsafe { &*((hit + l.actor) as *const WeakPtr) });
+        let on_character = actor != 0 && reflect::is_a(actor, "PrimalCharacter");
         let from_native = unsafe { *((stack + FRAME_CODE) as *const usize) } == 0;
         let pc = reflect::get::<usize>(pawn, "Controller").unwrap_or(0);
+        let is_claimer = STATE.with(|s| s.borrow().claimers.contains(&pc));
         let hold = from_native
             && unsafe { *((hit + l.from_rep.0 - l.hit) as *const u8) } & l.from_rep.1 == 0
-            && STATE.with(|s| s.borrow().claimers.contains(&pc))
+            && is_claimer
             && is_wild_alive(actor);
+        let snap = if is_claimer { snapshot_arrow_damage(l, this, pawn) } else { None };
         let held = hold.then(|| unsafe { std::slice::from_raw_parts((hit - l.hit) as *const u8, l.from_rep.0 + 1) }.to_vec());
         if !hold {
+            if is_claimer && !on_character {
+                keep_arrow_alive(l, this);
+            }
             rpc::call_orig(&ORIG_ON_IMPACT, this, stack, result);
         }
         let point = unsafe { *((hit + l.impact_point) as *const [f32; 3]) };
         let mut arrow = WeakPtr { object_index: 0, serial_number: 0 };
         let assign: extern "C" fn(*mut WeakPtr, usize) = unsafe { std::mem::transmute(WEAK_PTR_ASSIGN) };
         assign(&mut arrow, this);
-        STATE.with(|s| {
+        let should_settle = STATE.with(|s| {
             let mut st = s.borrow_mut();
             let used = st.taken.contains(&arrow);
             st.landings.push_back(ServerLanding {
@@ -193,11 +207,16 @@ mod live {
                 arrow,
                 actor,
                 point,
-                on_character: actor != 0 && reflect::is_a(actor, "PrimalCharacter"),
+                on_character,
                 used,
                 held,
+                snap,
             });
+            !st.claims.is_empty()
         });
+        if should_settle {
+            settle();
+        }
     }
 
     fn is_wild_alive(actor: usize) -> bool {
@@ -247,18 +266,22 @@ mod live {
             }
             Err(_) => (None, None),
         };
-        STATE.with(|s| {
+        let queued = STATE.with(|s| {
             let mut st = s.borrow_mut();
             if !st.install.done {
-                return;
+                return false;
             }
             st.claimers.insert(p.pc);
             if st.claims.iter().filter(|c| c.pawn == pawn).count() >= 8 {
                 *st.counts.entry("rate_limited").or_default() += 1;
-                return;
+                return false;
             }
             st.claims.push_back(Pending { at: Instant::now(), pawn, claim, by, gap, extra });
+            true
         });
+        if queued {
+            settle();
+        }
     }
 
     struct Paired {
@@ -268,6 +291,32 @@ mod live {
         on_character: bool,
         in_flight: bool,
         held: Option<Vec<u8>>,
+        snap: Option<ArrowDamageSnap>,
+    }
+
+    fn has_other_in_flight_arrow(pawn: usize, taken: &VecDeque<WeakPtr>) -> bool {
+        let world = game_world();
+        if world == 0 {
+            return false;
+        }
+        let mut found = false;
+        let assign: extern "C" fn(*mut WeakPtr, usize) = unsafe { std::mem::transmute(WEAK_PTR_ASSIGN) };
+        for_each_actor_while(world, |a| {
+            if !reflect::is_a(a, "PrimalProjectileArrow")
+                || reflect::get::<usize>(a, "Instigator") != Some(pawn)
+                || reflect::get_bool(a, "bHasImpacted") != Some(false)
+            {
+                return true;
+            }
+            let mut w = WeakPtr { object_index: 0, serial_number: 0 };
+            assign(&mut w, a);
+            if !taken.contains(&w) {
+                found = true;
+                return false;
+            }
+            true
+        });
+        found
     }
 
     fn settle() {
@@ -294,7 +343,13 @@ mod live {
                     })
                     .map(|(i, l)| (i, l.on_character));
                 match pick {
-                    Some((i, on_char)) if on_char || age >= SETTLE_S => {
+                    Some((i, on_char))
+                        if should_settle_landing(
+                            on_char,
+                            age,
+                            !on_char && age < SETTLE_S && has_other_in_flight_arrow(c.pawn, &st.taken),
+                        ) =>
+                    {
                         let l = &mut st.landings[i];
                         l.used = true;
                         let p = Paired {
@@ -304,6 +359,7 @@ mod live {
                             on_character: l.on_character,
                             in_flight: false,
                             held: l.held.take(),
+                            snap: l.snap,
                         };
                         out.push((c, Some(p)));
                     }
@@ -421,19 +477,23 @@ mod live {
         let target = find_target(&c.claim);
         let shooter = actor_location_yaw(c.pawn).map(|l| l.0).unwrap_or([0.0; 3]);
         let mut point = [0.0; 3];
+        let layout_opt = STATE.with(|s| s.borrow().layout);
         let mut picked = match (&target, picked) {
-            (Ok(_), None) => in_flight_arrow(c.pawn).map(|(arrow, at)| Paired {
-                arrow,
-                actor: 0,
-                point: at,
-                on_character: false,
-                in_flight: true,
-                held: None,
+            (Ok(_), None) => in_flight_arrow(c.pawn).map(|(arrow, at)| {
+                let snap = layout_opt.and_then(|l| snapshot_arrow_damage(l, weak_get(&arrow), c.pawn));
+                Paired {
+                    arrow,
+                    actor: 0,
+                    point: at,
+                    on_character: false,
+                    in_flight: true,
+                    held: None,
+                    snap,
+                }
             }),
             (_, p) => p,
         };
         let held = picked.as_mut().and_then(|p| p.held.take().map(|h| (p.arrow, h)));
-        let layout_opt = STATE.with(|s| s.borrow().layout);
         let verdict = match (target, &picked) {
             (Err(v), _) => v,
             (Ok(_), None) => Verdict::NoServerArrow,
@@ -455,20 +515,18 @@ mod live {
                     held: held.is_some(),
                 };
                 let v = judge(shooter, point, landing);
-                match (v, &held) {
-                    (_, Some(_)) if held_hit(v) == HeldHit::GoesToClaimed => {
-                        if layout_opt.is_some_and(|l| apply_hit(l, p.arrow, t, point, shooter, &c.claim.bone)) {
-                            Verdict::Redirected
-                        } else {
-                            Verdict::NoServerArrow
-                        }
+                let is_held = held.is_some();
+                let needs_apply = if is_held { held_hit(v) == HeldHit::GoesToClaimed } else { v == Verdict::Apply };
+                if needs_apply {
+                    let outcome = layout_opt.map_or(ApplyOutcome::MissingArrow, |l| {
+                        apply_hit(l, p.arrow, p.snap, t, c.pawn, point, shooter, &c.claim.bone)
+                    });
+                    if outcome == ApplyOutcome::Fallback {
+                        c.extra += ",\"applied_fallback\":true";
                     }
-                    (Verdict::Apply, None)
-                        if !layout_opt.is_some_and(|l| apply_hit(l, p.arrow, t, point, shooter, &c.claim.bone)) =>
-                    {
-                        Verdict::NoServerArrow
-                    }
-                    _ => v,
+                    resolve_applied_verdict(v, is_held, outcome)
+                } else {
+                    v
                 }
             }
         };
