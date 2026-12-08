@@ -110,7 +110,8 @@ struct LiveModsFns {
 
 type ActivateFn = unsafe extern "C" fn(*const ArkfixHostV1, *mut u32, *mut u32) -> i32;
 
-const WATCH_EVERY: Duration = Duration::from_millis(50);
+const WATCH_EVERY: Duration = Duration::from_millis(5);
+const PERIODIC_STAT_FALLBACK: Duration = Duration::from_millis(1000);
 
 struct HostRuntime {
     watcher: DirWatch,
@@ -331,8 +332,23 @@ pub fn init_host_and_activate() {
     rt.active_activate = Some(crate::arkfix_activate_v1);
     rt.active_deactivate = Some(crate::arkfix_deactivate_v1);
 
-    if let Some(dir) = resolve_state_dir(&mut rt) {
+    // Standbys must never overwrite the active server's `arkfix-loaded.json` while warming up;
+    // they write their receipt in `write_boot_receipt_now()` the instant handover takes over.
+    if !crate::handover::is_standby()
+        && let Some(dir) = resolve_state_dir(&mut rt)
+    {
         write_arkfix_receipt(&dir, &self_hash, 1, hooks_ok, taps_ok, hotswap_allowed(), false, 0.0, 0, None);
+        rt.boot_receipt_written = true;
+    }
+}
+
+/// Immediately writes `arkfix-loaded.json` for this process (called when a standby takes over).
+pub fn write_boot_receipt_now() {
+    let Ok(mut rt) = host_rt().lock() else { return };
+    if let Some(dir) = resolve_state_dir(&mut rt) {
+        let (hash, generation, hooks, taps) = (rt.arkfix_sha256.clone(), rt.arkfix_gen, rt.arkfix_hooks, rt.arkfix_taps);
+        let ticks = TICKS_TOTAL.load(Ordering::Relaxed);
+        write_arkfix_receipt(&dir, &hash, generation, hooks, taps, hotswap_allowed(), false, 0.0, ticks, None);
         rt.boot_receipt_written = true;
     }
 }
@@ -426,7 +442,8 @@ fn poll_host_events(ticks: u64) {
         rt.pending_livemods_fs = true;
     }
     let got_fs_event = std::mem::take(&mut rt.pending_arkfix_fs);
-    let periodic = rt.watcher.needs_polling() && now.duration_since(rt.last_arkfix_poll).as_millis() >= 500;
+    let fallback_interval = if rt.watcher.needs_polling() { Duration::from_millis(500) } else { PERIODIC_STAT_FALLBACK };
+    let periodic = now.duration_since(rt.last_arkfix_poll) >= fallback_interval;
     if !got_fs_event && !periodic {
         return;
     }
@@ -611,6 +628,10 @@ pub fn plan_arkfix_reload(candidate_sha: &str, active_sha: &str, has_hotswap_sym
 unsafe extern "C" fn host_tick_livemods(gm: usize) {
     let fns_opt: Option<LiveModsFns>;
     let dir_ptr: *const c_char;
+    // Defer writing the success receipt until after the first `(fns.tick)` completes so callers
+    // waiting on `livemods-loaded.json` never start their next timeout while first-tick init
+    // (e.g. zswap-cold wild_levels CDO scan) is still blocking the game thread.
+    let mut deferred_receipt: Option<(PathBuf, String, u32, f64, u64)> = None;
 
     {
         let mut rt = host_rt().lock().unwrap_or_else(|e| e.into_inner());
@@ -620,7 +641,8 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
             rt.pending_livemods_fs = true;
         }
         let got_event = std::mem::take(&mut rt.pending_livemods_fs);
-        let periodic = (rt.watcher.needs_polling() && now.duration_since(rt.last_livemods_poll).as_millis() >= 500) || rt.livemods_gen == 0;
+        let fallback_interval = if rt.watcher.needs_polling() { Duration::from_millis(500) } else { PERIODIC_STAT_FALLBACK };
+        let periodic = now.duration_since(rt.last_livemods_poll) >= fallback_interval || rt.livemods_gen == 0;
         if got_event || periodic {
             rt.last_livemods_poll = now;
             if let Some(lib) = crate::livemods_path() {
@@ -688,8 +710,8 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
                                         rt.livemods_gen,
                                         load_ms
                                     );
-                                    if let Some(ref d) = state_dir {
-                                        write_livemods_receipt(d, &hash, rt.livemods_gen, true, load_ms, ticks, None);
+                                    if let Some(d) = state_dir {
+                                        deferred_receipt = Some((d, hash, rt.livemods_gen, load_ms, ticks));
                                     }
                                 }
                                 Err(err) => {
@@ -717,6 +739,9 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
         && !dir_ptr.is_null()
     {
         unsafe { (fns.tick)(dir_ptr, gm) };
+    }
+    if let Some((d, hash, generation, load_ms, ticks)) = deferred_receipt {
+        write_livemods_receipt(&d, &hash, generation, true, load_ms, ticks, None);
     }
 }
 
