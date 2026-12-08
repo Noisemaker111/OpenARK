@@ -1,7 +1,8 @@
+// Rows of the settings editor: ControlRow (text left, control right), NumberField (a ×/% number box) and SettingRow (one catalog setting).
 import { useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import type { CatalogItem } from "../lib/types";
-import { friendlyLabel } from "../lib/arkData";
+import { friendlyLabel, sameSetting } from "../lib/arkData";
 import {
   type RateUnit,
   fmtRate,
@@ -15,31 +16,40 @@ import {
 } from "../lib/rates";
 import { Button, Slider, Switch, inputClass } from "./ui";
 
-/** Label and note on the left, the control on the right; every row in the editor uses it. */
+/**
+ * Label, note and in-game outcome on the left, the control on the right. Sizes follow the nearest `@container`, not the
+ * window, so a row lays out the same in the page column, a drawer or a phone. `stack` puts a control that needs the
+ * full width (a slider, a text box) on its own line when the row is narrow.
+ */
 export function ControlRow({
   label,
   note,
+  outcome,
   title,
   dirty,
+  stack,
   children,
 }: {
   label: ReactNode;
   note?: ReactNode;
+  outcome?: ReactNode;
   title?: string;
   dirty?: boolean;
+  stack?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
-      className={`flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${
-        dirty ? "shadow-[inset_2px_0_0_var(--color-accent)] bg-accent/[0.03]" : ""
+      className={`flex justify-between gap-x-4 gap-y-2 px-4 py-2.5 ${stack ? "flex-col @xl:flex-row @xl:items-center" : "items-center"} ${
+        dirty ? "bg-accent/[0.03] shadow-[inset_2px_0_0_var(--color-accent)]" : ""
       }`}
     >
-      <div className="min-w-0" title={title}>
+      <div className={`min-w-0 ${stack ? "@xl:flex-1" : "flex-1"}`} title={title}>
         <div className="text-sm text-fg">{label}</div>
-        {note && <div className="mt-0.5 text-xs text-subtle">{note}</div>}
+        {outcome && <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-2">{outcome}</div>}
+        {note && <div className="mt-0.5 break-words text-xs text-subtle">{note}</div>}
       </div>
-      <div className="flex w-full items-center gap-2 sm:w-[22rem] sm:shrink-0">{children}</div>
+      <div className={`flex items-center gap-2 @xl:w-[22rem] @xl:shrink-0 ${stack ? "w-full" : "shrink-0 justify-end"}`}>{children}</div>
     </div>
   );
 }
@@ -50,6 +60,7 @@ export function NumberField({
   placeholder,
   unit,
   int,
+  dirty,
   onChange,
   className = "w-24",
   label,
@@ -58,6 +69,7 @@ export function NumberField({
   placeholder?: string;
   unit: RateUnit | null;
   int?: boolean;
+  dirty?: boolean;
   onChange: (n: number | null) => void;
   className?: string;
   label?: string;
@@ -80,6 +92,7 @@ export function NumberField({
         aria-label={label}
         value={shown}
         placeholder={placeholder}
+        onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => {
           const t = e.target.value;
           setDraft(t);
@@ -94,20 +107,13 @@ export function NumberField({
             step(e.key === "ArrowUp" ? 1 : -1, e.shiftKey);
           }
         }}
-        className={`${inputClass} text-right font-mono ${suffix ? "pr-6" : ""}`}
+        className={`${inputClass} text-right font-mono ${suffix ? "pr-6" : ""} ${dirty ? "border-accent/70" : ""}`}
       />
       {suffix && (
         <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-subtle">{suffix}</span>
       )}
     </div>
   );
-}
-
-function sameValue(a: string, b: string): boolean {
-  if (a.toLowerCase() === b.toLowerCase()) return true;
-  const x = Number(a);
-  const y = Number(b);
-  return a !== "" && b !== "" && Number.isFinite(x) && Number.isFinite(y) && x === y;
 }
 
 export function SettingRow({
@@ -117,6 +123,7 @@ export function SettingRow({
   unit,
   showKey,
   overrideOn,
+  outcome,
   onChange,
 }: {
   item: CatalogItem;
@@ -125,25 +132,29 @@ export function SettingRow({
   unit: RateUnit;
   showKey?: boolean;
   overrideOn?: string;
+  outcome?: ReactNode;
   onChange: (raw: string) => void;
 }) {
-  const changed = value !== "" && !sameValue(value, item.default || "");
+  const changed = value !== "" && !sameSetting(value, item.default || "");
   const rate = isRate(item);
   const numeric = item.kind === "number" || item.kind === "int";
+  const name = friendlyLabel(item.name);
 
   const notes: string[] = [];
   if (item.apply_mode === "restart") notes.push("Needs a map restart");
   if (item.apply_mode === "dino_wipe") notes.push("Wipe wild dinos to see it");
-  if (item.inverse) notes.push("Lower is faster");
+  // An outcome already says which way the number goes; for damage taken, "faster" is the wrong word.
+  if (item.inverse && !outcome) notes.push(/Resistance/.test(item.name) ? "Lower takes less damage" : "Lower is faster");
   if (overrideOn) notes.push(`Set for ${overrideOn} only`);
   if (showKey) notes.push(item.name);
 
+  // Always takes its space, so the controls of changed and unchanged rows line up.
   const reset = (
     <Button
       variant="ghost"
       size="icon"
       title={`Reset to default (${item.default || "unset"})`}
-      aria-label="Reset to default"
+      aria-label={`Reset ${name} to default`}
       onClick={() => onChange("")}
       className={changed ? "" : "invisible"}
     >
@@ -152,42 +163,44 @@ export function SettingRow({
   );
 
   let control: ReactNode;
+  let stack = false;
   if (item.kind === "bool") {
     const on = value === "" ? /^true$/i.test(item.default) : /^true$/i.test(value);
     control = (
       <>
-        <div className="flex-1" />
         <span className="text-xs text-muted">{on ? "On" : "Off"}</span>
-        <Switch checked={on} label={friendlyLabel(item.name)} onChange={(v) => onChange(v ? "True" : "False")} />
+        <Switch checked={on} label={name} onChange={(v) => onChange(v ? "True" : "False")} />
       </>
     );
   } else if (numeric) {
     const cur = value === "" ? Number(item.default) : Number(value);
     const curOk = Number.isFinite(cur);
     const { min, max } = rateRange(item.name);
+    // The catalog holds defaults as the game prints them ("0.0099999998", "5000.0").
+    const def = Number(item.default);
+    const defShown = item.default === "" ? "default" : !Number.isFinite(def) ? item.default : rate ? fmtRate(def, unit) : String(+def.toFixed(4));
     control = (
       <>
-        {rate ? (
+        {/* A thumb can't land a log slider on 3×, so narrow rows keep just the number box. */}
+        {rate && (
           <Slider
-            label={friendlyLabel(item.name)}
+            label={name}
             min={0}
             max={1000}
             value={toLogPos(curOk ? cur : 1, min, max)}
             onChange={(p) => onChange(iniNumber(roundRate(fromLogPos(p, min, max))))}
-            className="min-w-0 flex-1"
+            className="hidden min-w-0 flex-1 @xl:block"
           />
-        ) : (
-          <div className="flex-1" />
         )}
         {rate && curOk && (
-          <span className="w-12 shrink-0 text-right font-mono text-[11px] text-subtle">
+          <span className="hidden w-12 shrink-0 text-right font-mono text-[11px] text-subtle @xl:block">
             {unit === "pct" ? `${fmtRate(cur, "x")}×` : `${fmtRate(cur, "pct")}%`}
           </span>
         )}
         <NumberField
-          label={friendlyLabel(item.name)}
+          label={name}
           value={value === "" || !Number.isFinite(Number(value)) ? null : Number(value)}
-          placeholder={item.default ? (rate ? fmtRate(Number(item.default), unit) : item.default) : "default"}
+          placeholder={defShown}
           unit={rate ? unit : null}
           int={item.kind === "int"}
           onChange={(n) => onChange(n === null ? "" : iniNumber(n))}
@@ -195,25 +208,21 @@ export function SettingRow({
       </>
     );
   } else {
+    stack = true;
     control = (
       <input
         type="text"
-        aria-label={friendlyLabel(item.name)}
+        aria-label={name}
         value={value}
         placeholder={item.default || "default"}
         onChange={(e) => onChange(e.target.value)}
-        className={`${inputClass} flex-1 font-mono`}
+        className={`${inputClass} min-w-0 flex-1 font-mono`}
       />
     );
   }
 
   return (
-    <ControlRow
-      label={friendlyLabel(item.name)}
-      note={notes.length ? notes.join(" · ") : undefined}
-      title={item.name}
-      dirty={dirty}
-    >
+    <ControlRow label={name} note={notes.length ? notes.join(" · ") : undefined} outcome={outcome} title={item.name} dirty={dirty} stack={stack}>
       {control}
       {reset}
     </ControlRow>
