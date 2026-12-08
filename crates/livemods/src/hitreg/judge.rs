@@ -7,6 +7,74 @@ pub const LAG_ALLOWANCE_CM: f32 = 1_000.0;
 pub const SHORT_ALLOWANCE_CM: f32 = 300.0;
 pub const PAIR_WINDOW_S: f32 = 1.2;
 pub const SETTLE_S: f32 = 0.3;
+/// Minimum deferred lifespan (s) stamped on non-character arrow impacts so broken arrows
+/// survive `DisableAndDestroy` long enough for claim replay (> `PAIR_WINDOW_S`).
+pub const KEEP_ALIVE_MIN_S: f32 = 1.5;
+
+/// Clamps an arrow's `TornOffLifeSpan` / `PostExplosionKeepAliveLifeSpan` so break-on-impact
+/// defers actor destruction past `PAIR_WINDOW_S` instead of destroying synchronously.
+pub fn clamp_keep_alive(current: f32) -> f32 {
+    if current.is_finite() { current.max(KEEP_ALIVE_MIN_S) } else { KEEP_ALIVE_MIN_S }
+}
+
+/// Whether a paired landing should settle immediately instead of waiting for a later direct hit.
+/// Direct character hits and pawns with no other un-impacted arrow in flight settle in 0 ms;
+/// only rapid-fire shots with another arrow genuinely airborne wait up to `SETTLE_S`.
+pub fn should_settle_landing(on_character: bool, claim_age_s: f32, has_in_flight_arrow: bool) -> bool {
+    on_character || !has_in_flight_arrow || claim_age_s >= SETTLE_S
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ArrowDamageSnap {
+    pub direct_damage: f32,
+    pub direct_impulse: f32,
+    pub damage_type: usize,
+    pub controller: usize,
+    pub causer: usize,
+}
+
+impl ArrowDamageSnap {
+    pub fn usable(&self) -> bool {
+        self.direct_damage.is_finite() && self.direct_damage > 0.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApplyOutcome {
+    Native,
+    Fallback,
+    MissingArrow,
+}
+
+pub fn choose_apply_path(arrow_alive: bool, snap: Option<&ArrowDamageSnap>) -> ApplyOutcome {
+    if arrow_alive {
+        ApplyOutcome::Native
+    } else if snap.is_some_and(ArrowDamageSnap::usable) {
+        ApplyOutcome::Fallback
+    } else {
+        ApplyOutcome::MissingArrow
+    }
+}
+
+pub fn resolve_applied_verdict(v: Verdict, is_held: bool, apply: ApplyOutcome) -> Verdict {
+    if is_held {
+        if held_hit(v) == HeldHit::GoesToClaimed {
+            match apply {
+                ApplyOutcome::Native | ApplyOutcome::Fallback => Verdict::Redirected,
+                ApplyOutcome::MissingArrow => Verdict::NoServerArrow,
+            }
+        } else {
+            v
+        }
+    } else if v == Verdict::Apply {
+        match apply {
+            ApplyOutcome::Native | ApplyOutcome::Fallback => Verdict::Apply,
+            ApplyOutcome::MissingArrow => Verdict::NoServerArrow,
+        }
+    } else {
+        v
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Claim {
@@ -207,5 +275,53 @@ mod tests {
     #[test]
     fn out_of_bow_range_is_refused() {
         assert_eq!(judge([0.0; 3], [20_000.0, 0.0, 0.0], land([21_000.0, 0.0, 0.0])), Verdict::TooFar);
+    }
+
+    #[test]
+    fn single_arrow_hitting_landscape_settles_in_0_ms() {
+        assert!(should_settle_landing(false, 0.0, false));
+        assert!(should_settle_landing(true, 0.0, false));
+        assert!(should_settle_landing(true, 0.0, true));
+    }
+
+    #[test]
+    fn two_arrows_in_flight_still_wait_up_to_settle_s_before_taking_ground_hit() {
+        assert!(!should_settle_landing(false, 0.0, true));
+        assert!(!should_settle_landing(false, SETTLE_S - 0.001, true));
+        assert!(should_settle_landing(false, SETTLE_S, true));
+        assert!(should_settle_landing(false, SETTLE_S + 0.1, true));
+    }
+
+    #[test]
+    fn keep_alive_clamp_lifts_broken_arrows_past_pair_window() {
+        assert_eq!(clamp_keep_alive(-1.0), KEEP_ALIVE_MIN_S);
+        assert_eq!(clamp_keep_alive(0.0), KEEP_ALIVE_MIN_S);
+        assert_eq!(clamp_keep_alive(0.5), KEEP_ALIVE_MIN_S);
+        assert_eq!(clamp_keep_alive(3.0), 3.0);
+        assert_eq!(clamp_keep_alive(f32::NAN), KEEP_ALIVE_MIN_S);
+        assert!(KEEP_ALIVE_MIN_S > PAIR_WINDOW_S);
+    }
+
+    #[test]
+    fn broken_or_expired_arrow_uses_damage_fallback_instead_of_no_server_arrow() {
+        let snap = ArrowDamageSnap {
+            direct_damage: 95.0,
+            direct_impulse: 400.0,
+            damage_type: 0xdead_beef,
+            controller: 0x1000,
+            causer: 0x2000,
+        };
+        assert_eq!(choose_apply_path(true, Some(&snap)), ApplyOutcome::Native);
+        assert_eq!(choose_apply_path(false, Some(&snap)), ApplyOutcome::Fallback);
+        assert_eq!(choose_apply_path(false, None), ApplyOutcome::MissingArrow);
+        assert_eq!(
+            choose_apply_path(false, Some(&ArrowDamageSnap { direct_damage: 0.0, ..snap })),
+            ApplyOutcome::MissingArrow
+        );
+
+        assert_eq!(resolve_applied_verdict(Verdict::Apply, false, ApplyOutcome::Fallback), Verdict::Apply);
+        assert_eq!(resolve_applied_verdict(Verdict::Apply, true, ApplyOutcome::Fallback), Verdict::Redirected);
+        assert_eq!(resolve_applied_verdict(Verdict::Apply, false, ApplyOutcome::MissingArrow), Verdict::NoServerArrow);
+        assert_eq!(resolve_applied_verdict(Verdict::Blocked, false, ApplyOutcome::MissingArrow), Verdict::Blocked);
     }
 }
