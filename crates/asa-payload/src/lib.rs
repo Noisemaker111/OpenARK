@@ -1,0 +1,97 @@
+// lib.rs — asa_payload.dll entry points (`asa_payload_init` / `asa_payload_shutdown`), HostApi wrapper, and profiler/patches.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use asa_abi::{HostApi, ABI_VERSION, EXPECTED_IMAGE_SIZE, EXPECTED_TIMESTAMP};
+
+pub mod profiler;
+pub mod telemetry;
+pub mod uobject_census;
+mod win32;
+
+static HOST_PTR: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn host() -> Option<&'static HostApi> {
+    let p = HOST_PTR.load(Ordering::Acquire);
+    if p == 0 {
+        None
+    } else {
+        Some(unsafe { &*(p as *const HostApi) })
+    }
+}
+
+pub(crate) fn log(msg: &str) {
+    if let Some(h) = host() {
+        (h.log)(msg.as_ptr(), msg.len());
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
+    if host_ptr.is_null() {
+        return -1;
+    }
+    let h = unsafe { &*host_ptr };
+    if h.abi_version != ABI_VERSION {
+        return -2;
+    }
+    HOST_PTR.store(host_ptr as usize, Ordering::Release);
+
+    let build_match = h.exe_timestamp == EXPECTED_TIMESTAMP && h.exe_size == EXPECTED_IMAGE_SIZE;
+    log(&format!(
+        "asa_payload_init: base=0x{:X} size=0x{:X} ts=0x{:08X} build_match={build_match} main_tid={}",
+        h.exe_base, h.exe_size, h.exe_timestamp, h.main_tid
+    ));
+
+    if build_match && std::env::var("ASA_TELEMETRY").ok().as_deref() == Some("1") {
+        telemetry::install(h);
+    }
+
+    // Start GameThread stack & stall profiler when ASA_PROFILE_OUT is set.
+    if let Ok(out_str) = std::env::var("ASA_PROFILE_OUT") {
+        if !out_str.is_empty() {
+            let period_ms = std::env::var("ASA_PROFILE_MS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(1);
+            let stall_threshold_ms = std::env::var("ASA_STALL_MS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(40);
+            let phase_file = std::env::var("ASA_PHASE_FILE").ok().map(PathBuf::from);
+            log(&format!(
+                "starting GameThread stack sampler: out={out_str} period={period_ms}ms stall>={stall_threshold_ms}ms"
+            ));
+            profiler::start_profiler(profiler::ProfilerConfig {
+                exe_base: h.exe_base,
+                exe_size: h.exe_size,
+                main_tid: h.main_tid,
+                out_path: PathBuf::from(out_str),
+                phase_file,
+                period_ms,
+                stall_threshold_ms,
+            });
+        }
+    }
+
+    0
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
+    log("asa_payload_shutdown");
+    telemetry::flush();
+    profiler::stop_profiler();
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_null_host() {
+        assert_eq!(unsafe { asa_payload_init(std::ptr::null()) }, -1);
+    }
+}

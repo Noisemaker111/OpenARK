@@ -1,5 +1,5 @@
 // bench — Boot ASA dedicated server (TheIsland_WP, isolated AsaBench save), measure cold boot, RAM/VM, thread CPU, tick pacing, and SaveWorld latency.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { exec, fresh, main, need, onCleanup, spawn, step, verify, waitFor } from "../lib/run";
@@ -15,6 +15,9 @@ interface BenchOpts {
   queryPort: number;
   password: string;
   extraArgs: string[];
+  useLoader: boolean;
+  profileStacks: boolean;
+  extraEnv: Record<string, string>;
 }
 
 function parseArgs(args: string[]): BenchOpts {
@@ -30,6 +33,9 @@ function parseArgs(args: string[]): BenchOpts {
     queryPort: 37015,
     password: "asabench",
     extraArgs: [],
+    useLoader: false,
+    profileStacks: false,
+    extraEnv: {},
   };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -37,9 +43,19 @@ function parseArgs(args: string[]): BenchOpts {
     else if (a === "--sample-sec" && args[i + 1]) opts.sampleSec = Number(args[++i]);
     else if (a === "--warm") opts.cold = false;
     else if (a === "--cold") opts.cold = true;
-    else if (a === "--extra" && args[i + 1]) opts.extraArgs.push(args[++i]);
+    else if (a === "--loader") opts.useLoader = true;
+    else if (a === "--profile-stacks") {
+      opts.useLoader = true;
+      opts.profileStacks = true;
+    } else if (a === "--env" && args[i + 1]) {
+      const kv = args[++i];
+      const eq = kv.indexOf("=");
+      if (eq > 0) opts.extraEnv[kv.slice(0, eq)] = kv.slice(eq + 1);
+    } else if (a === "--extra" && args[i + 1]) opts.extraArgs.push(args[++i]);
     else if (a === "--help" || a === "-h") {
-      console.log("Usage: bun tools/bench.ts [--map TheIsland_WP] [--sample-sec 30] [--cold|--warm] [--extra <arg>]");
+      console.log(
+        "Usage: bun tools/bench.ts [--map TheIsland_WP] [--sample-sec 30] [--cold|--warm] [--loader] [--profile-stacks] [--env K=V] [--extra <arg>]",
+      );
       process.exit(0);
     }
   }
@@ -297,9 +313,64 @@ main("bench", async (args) => {
     return n === 0 || `${n} ArkAscendedServer.exe process(es) already running`;
   });
 
-  if (fresh(asatool, "crates/asatool/src", "crates/asatool/Cargo.toml") !== true) {
-    await step("build-asatool", async () => {
-      await exec(["cargo", "build", "--release"]);
+  const win64Dir = path.dirname(exe);
+  const loaderDllSrc = path.resolve("target/release/asa_loader.dll");
+  const payloadDllSrc = path.resolve("target/release/asa_payload.dll");
+  const installedVersionDll = path.join(win64Dir, "VERSION.dll");
+  const installedPayloadDll = path.join(win64Dir, "asa_payload.dll");
+  const stackProfilePath = path.join(outDir, "stack-profile.json");
+  const phaseFilePath = path.join(outDir, "phase.txt");
+
+  if (
+    fresh(asatool, "crates/asatool/src", "crates/asatool/Cargo.toml", "crates/asa-abi/src") !== true ||
+    (opts.useLoader &&
+      (fresh(loaderDllSrc, "crates/asa-loader/src", "crates/asa-loader/Cargo.toml", "crates/asa-abi/src") !== true ||
+        fresh(payloadDllSrc, "crates/asa-payload/src", "crates/asa-payload/Cargo.toml", "crates/asa-abi/src") !== true))
+  ) {
+    await step("build-workspace", async () => {
+      await exec(["cargo", "build", "--release", "--workspace"]);
+    });
+  }
+
+  const cleanupLoaderFiles = () => {
+    for (const f of ["asa-loader.log", "asa-diag.jsonl", "asa-crash.log"]) {
+      const p = path.join(win64Dir, f);
+      if (existsSync(p)) {
+        try {
+          copyFileSync(p, path.join(outDir, f));
+        } catch {}
+        try {
+          rmSync(p, { force: true });
+        } catch {}
+      }
+    }
+    for (const p of [installedVersionDll, installedPayloadDll]) {
+      if (existsSync(p)) {
+        try {
+          rmSync(p, { force: true });
+        } catch {}
+      }
+    }
+    try {
+      for (const ent of readdirSync(win64Dir)) {
+        if (ent.startsWith("asa_payload.live.") && ent.endsWith(".dll")) {
+          rmSync(path.join(win64Dir, ent), { force: true });
+        }
+      }
+    } catch {}
+  };
+
+  // Always start with zero stray loader artifacts in Win64
+  cleanupLoaderFiles();
+
+  if (opts.useLoader) {
+    await step("verify-and-install-loader", async () => {
+      await exec([asatool, "verify", exe]);
+      copyFileSync(loaderDllSrc, installedVersionDll);
+      copyFileSync(payloadDllSrc, installedPayloadDll);
+      if (opts.profileStacks) {
+        writeFileSync(phaseFilePath, "early\n");
+      }
     });
   }
 
@@ -335,35 +406,58 @@ main("bench", async (args) => {
   let bootWallMs = 0;
   const rcon = new RconClient();
 
+  const spawnEnv: Record<string, string> = { ...opts.extraEnv };
+  if (opts.profileStacks) {
+    spawnEnv.ASA_PROFILE_OUT = stackProfilePath;
+    spawnEnv.ASA_PHASE_FILE = phaseFilePath;
+    spawnEnv.ASA_PROFILE_MS = "2";
+    spawnEnv.ASA_STALL_MS = "40";
+  }
+
   const tBoot0 = performance.now();
-  const proc = spawn(launchArgs, { log: stdoutLog, cwd: path.dirname(exe) });
+  const proc = spawn(launchArgs, { log: stdoutLog, cwd: win64Dir, env: spawnEnv });
   serverPid = proc.pid;
 
   onCleanup(async () => {
     rcon.close();
-    if (!serverPid) return;
-    try {
-      const c = new RconClient();
-      await c.connect("127.0.0.1", opts.rconPort, opts.password, 3000);
-      await c.cmd("DoExit", 5000);
-      c.close();
-    } catch {}
-    try {
-      await exec(
-        [
-          "powershell",
-          "-NoProfile",
-          "-Command",
-          `$p = Get-Process -Id ${serverPid} -ErrorAction SilentlyContinue; if ($p) { if (-not $p.WaitForExit(8000)) { Stop-Process -Id ${serverPid} -Force } }`,
-        ],
-        { quiet: true, ok: [0, 1] },
-      );
-    } catch {}
+    if (serverPid) {
+      try {
+        const c = new RconClient();
+        await c.connect("127.0.0.1", opts.rconPort, opts.password, 3000);
+        await c.cmd("DoExit", 5000);
+        c.close();
+      } catch {}
+      try {
+        await exec(
+          [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            `$p = Get-Process -Id ${serverPid} -ErrorAction SilentlyContinue; if ($p) { if (-not $p.WaitForExit(8000)) { Stop-Process -Id ${serverPid} -Force } }`,
+          ],
+          { quiet: true, ok: [0, 1] },
+        );
+      } catch {}
+    }
+    cleanupLoaderFiles();
   });
 
   await step("wait-ue-log-created", async () => {
     await waitFor({ file: ueLogPath, pid: serverPid, stall: 60 });
   });
+
+  if (opts.profileStacks) {
+    await step("wait-full-startup-phase3", async () => {
+      await waitFor({
+        log: ueLogPath,
+        until: "Full Startup:",
+        failOn: "Fatal error!|Unhandled Exception:|Assertion failed:|LowLevelFatalError",
+        pid: serverPid,
+        stall: 120,
+      });
+      writeFileSync(phaseFilePath, "phase3\n");
+    });
+  }
 
   await step("wait-advertising-ready", async () => {
     // Wait for true cold boot completion ("advertising for join") AFTER WorldPartition + wild dino population + GC!
@@ -374,6 +468,9 @@ main("bench", async (args) => {
       pid: serverPid,
       stall: 240,
     });
+    if (opts.profileStacks) {
+      writeFileSync(phaseFilePath, "steady\n");
+    }
     bootWallMs = performance.now() - tBoot0;
     console.log(`Server advertising & ready in ${(bootWallMs / 1000).toFixed(2)}s (pid=${serverPid})`);
   });
@@ -426,6 +523,9 @@ main("bench", async (args) => {
     })();
 
     await Promise.all([profPromise, probeTask]);
+    if (opts.profileStacks) {
+      writeFileSync(phaseFilePath, "done\n");
+    }
   });
 
   // Capture SaveWorld latency & save file size on disk
@@ -483,6 +583,7 @@ main("bench", async (args) => {
         { quiet: true, ok: [0] },
       );
       serverPid = 0;
+      cleanupLoaderFiles();
     });
 
     // Measure save file size on disk after flush/shutdown
@@ -581,13 +682,16 @@ main("bench", async (args) => {
     for (const r of records) appendFileSync(historyPath, JSON.stringify(r) + "\n");
   });
 
-  await verify("no stray ArkAscendedServer.exe remains and profile written", async () => {
+  await verify("no stray ArkAscendedServer.exe or VERSION.dll remains and profile written", async () => {
     const r = await exec(
       ["powershell", "-NoProfile", "-Command", "(Get-Process ArkAscendedServer -ErrorAction SilentlyContinue).Count"],
       { quiet: true },
     );
     const n = Number(r.out.trim() || "0");
     if (n !== 0) return `${n} ArkAscendedServer.exe still alive`;
+    if (existsSync(installedVersionDll)) return "VERSION.dll still in Win64";
+    if (existsSync(installedPayloadDll)) return "asa_payload.dll still in Win64";
+    if (existsSync(path.join(outDir, "asa-crash.log"))) return `VEH crash log written: ${path.join(outDir, "asa-crash.log")}`;
     if (!existsSync(path.join(outDir, "summary.json"))) return "missing summary.json";
     return true;
   });
