@@ -143,8 +143,19 @@ impl Default for WaypointDisplay {
 pub struct DeathWaypointState {
     pub records: Vec<DeathRecord>,
     pub last_seen_death_time: f64,
+    /// `true` once `poll_client_death` has seeded `last_seen_death_time` from the player's
+    /// existing `AShooterPlayerController::LastDeathTime` on join / hot-swap, preventing
+    /// stale historical deaths from spawning permanent phantom sky beams.
+    pub death_time_seeded: bool,
     next_local_seq: u32,
 }
+
+/// Default fallback decay (30 min) for client-only local death placeholders that never
+/// receive a matching server `death_wp` (matches ARK's default death cache lifetime).
+const LOCAL_FALLBACK_DECAY_SECS: u64 = 30 * 60;
+/// Merge radius (25 m = 2500 uu) when upgrading a client-side local death placeholder to an
+/// authoritative server `death_wp`, accommodating corpses/bags rolling down hills or falling from flyers.
+const SERVER_LOCAL_MERGE_DIST_UU: f32 = 2_500.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeathRecord {
@@ -187,12 +198,15 @@ impl DeathWaypointState {
                 existing.proximity_hold_s = 0.0;
                 return true;
             }
-            // Upgrade a recent local-hook placeholder at the same death location (within 6 m).
+            // Upgrade a recent local-hook placeholder at the same death location (within 25 m).
             if let Some(local) = self
                 .records
                 .iter_mut()
                 .rev()
-                .find(|r| is_local_death_id(&r.id) && dist_sq3(r.world, world) <= 600.0 * 600.0)
+                .find(|r| {
+                    is_local_death_id(&r.id)
+                        && dist_sq3(r.world, world) <= SERVER_LOCAL_MERGE_DIST_UU * SERVER_LOCAL_MERGE_DIST_UU
+                })
             {
                 local.id = id;
                 local.world = world;
@@ -230,14 +244,22 @@ impl DeathWaypointState {
 
         if death_time > 0.0 {
             self.last_seen_death_time = self.last_seen_death_time.max(death_time);
+            self.death_time_seeded = true;
         }
+
+        let effective_expires = if incoming_is_local && cache_actor_id == 0 && expires_unix_s == 0 {
+            let now = current_unix_s();
+            if now > 0 { now.saturating_add(LOCAL_FALLBACK_DECAY_SECS) } else { 0 }
+        } else {
+            expires_unix_s
+        };
 
         self.records.push(DeathRecord {
             id: final_id,
             world,
             death_time,
             cache_actor_id,
-            expires_unix_s,
+            expires_unix_s: effective_expires,
             display: WaypointDisplay::DEATH_DEFAULT,
             proximity_hold_s: 0.0,
         });
@@ -335,6 +357,29 @@ impl DeathWaypointState {
         } else {
             false
         }
+    }
+
+    /// Processes one polled `(LastDeathTime, LastDeathLocation)` sample from
+    /// `AShooterPlayerController`. On the very first poll after join or hot-swap, seeds
+    /// `last_seen_death_time` without creating a phantom sky beam from an old prior death.
+    pub fn on_polled_last_death(&mut self, death_time: f64, loc: [f32; 3]) -> bool {
+        if !death_time.is_finite() {
+            return false;
+        }
+        if !self.death_time_seeded {
+            self.death_time_seeded = true;
+            if death_time > 0.0 {
+                self.last_seen_death_time = self.last_seen_death_time.max(death_time);
+            }
+            return false;
+        }
+        if death_time > 0.0 && (death_time - self.last_seen_death_time).abs() > 1e-3 {
+            if loc.iter().all(|v| v.is_finite()) && (loc[0] != 0.0 || loc[1] != 0.0) {
+                return self.on_death(String::new(), loc, death_time, 0, 0);
+            }
+            self.last_seen_death_time = self.last_seen_death_time.max(death_time);
+        }
+        false
     }
 
     /// Manual per-bag dismiss from map UI.
@@ -473,12 +518,8 @@ pub unsafe fn poll_client_death(pc: *mut c_void, state: &mut DeathWaypointState)
         return;
     }
     let death_time: f64 = unsafe { read(pc, AShooterPlayerController_LastDeathTime) };
-    if death_time.is_finite() && death_time > 0.0 && (death_time - state.last_seen_death_time).abs() > 1e-3 {
-        let loc: [f32; 3] = unsafe { read(pc, AShooterPlayerController_LastDeathLocation) };
-        if loc.iter().all(|v| v.is_finite()) && (loc[0] != 0.0 || loc[1] != 0.0) {
-            state.on_death(String::new(), loc, death_time, 0, 0);
-        }
-    }
+    let loc: [f32; 3] = unsafe { read(pc, AShooterPlayerController_LastDeathLocation) };
+    state.on_polled_last_death(death_time, loc);
 }
 
 /// Checks whether a client-visible `APrimalStructureItemContainer` still matches `DeathCacheCharacterID`.
@@ -580,9 +621,67 @@ fn clip_to_screen(c: [f32; 4], clip_x: f32, clip_y: f32) -> [f32; 2] {
     [(ndc_x * 0.5 + 0.5) * clip_x, (0.5 - ndc_y * 0.5) * clip_y]
 }
 
+/// Safe near-clip W threshold (25 cm in front of the camera lens) so segments passing close to
+/// the camera plane never divide by ~1.0 and explode into ±50,000 px streaking triangles.
+const BEAM_NEAR_CLIP_W: f32 = 25.0;
+
+/// Clips a 2D segment `(p0, p1)` against the axis-aligned rect `[min_x..max_x] x [min_y..max_y]`
+/// using Liang-Barsky parametric clipping so beam quads never emit extreme off-screen vertices.
+fn clip_segment_to_rect(
+    p0: [f32; 2],
+    p1: [f32; 2],
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+) -> Option<([f32; 2], [f32; 2])> {
+    let dx = p1[0] - p0[0];
+    let dy = p1[1] - p0[1];
+    let mut t0 = 0.0f32;
+    let mut t1 = 1.0f32;
+    let edges = [
+        (-dx, p0[0] - min_x),
+        (dx, max_x - p0[0]),
+        (-dy, p0[1] - min_y),
+        (dy, max_y - p0[1]),
+    ];
+    for (p, q) in edges {
+        if p.abs() <= 1e-6 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return None;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return None;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    if t0 > t1 {
+        return None;
+    }
+    Some((
+        [p0[0] + dx * t0, p0[1] + dy * t0],
+        [p0[0] + dx * t1, p0[1] + dy * t1],
+    ))
+}
+
 /// Projects a restrained, atmospheric vertical light wisp `(x, y, z) .. (x, y, z + 5500 uu)`
-/// through `ViewProjectionMatrix`, clipping segments crossing `w <= 1.0` in clip space so wisps
-/// never invert, fading smoothly below 45 m and disappearing completely inside 12 m.
+/// through `ViewProjectionMatrix`, clipping segments crossing `w <= 25.0` in clip space and
+/// clipping the projected segment cleanly to the viewport bounds so wisps never invert or streak
+/// lines across the screen, fading smoothly below 45 m and disappearing completely inside 12 m.
 pub fn project_sky_beam(
     world: [f32; 3],
     cam_loc: [f32; 3],
@@ -613,23 +712,23 @@ pub fn project_sky_beam(
     let mut visible_pts: Vec<[f32; 2]> = Vec::with_capacity(heights.len());
 
     let mut prev_clip = transform_clip([world[0], world[1], world[2] + heights[0]], vp);
-    if prev_clip[3] > 1.0 {
+    if prev_clip[3] > BEAM_NEAR_CLIP_W {
         visible_pts.push(clip_to_screen(prev_clip, clip_x, clip_y));
     }
 
     for &h in &heights[1..] {
         let cur_clip = transform_clip([world[0], world[1], world[2] + h], vp);
-        let prev_in = prev_clip[3] > 1.0;
-        let cur_in = cur_clip[3] > 1.0;
+        let prev_in = prev_clip[3] > BEAM_NEAR_CLIP_W;
+        let cur_in = cur_clip[3] > BEAM_NEAR_CLIP_W;
         if prev_in != cur_in {
             let denom = cur_clip[3] - prev_clip[3];
             if denom.abs() > 1e-5 {
-                let t = ((1.0 - prev_clip[3]) / denom).clamp(0.0, 1.0);
+                let t = ((BEAM_NEAR_CLIP_W - prev_clip[3]) / denom).clamp(0.0, 1.0);
                 let mid = [
                     prev_clip[0] + (cur_clip[0] - prev_clip[0]) * t,
                     prev_clip[1] + (cur_clip[1] - prev_clip[1]) * t,
                     prev_clip[2] + (cur_clip[2] - prev_clip[2]) * t,
-                    1.0,
+                    BEAM_NEAR_CLIP_W,
                 ];
                 visible_pts.push(clip_to_screen(mid, clip_x, clip_y));
             }
@@ -643,15 +742,18 @@ pub fn project_sky_beam(
     if visible_pts.len() < 2 {
         return None;
     }
-    let base = visible_pts[0];
-    let top = *visible_pts.last().unwrap();
-    if !base[0].is_finite() || !base[1].is_finite() || !top[0].is_finite() || !top[1].is_finite() {
+    let raw_base = visible_pts[0];
+    let raw_top = *visible_pts.last().unwrap();
+    if !raw_base[0].is_finite()
+        || !raw_base[1].is_finite()
+        || !raw_top[0].is_finite()
+        || !raw_top[1].is_finite()
+    {
         return None;
     }
-    // Reject wisps completely outside the horizontal viewport with modest margin.
-    let min_x = base[0].min(top[0]);
-    let max_x = base[0].max(top[0]);
-    if max_x < -48.0 || min_x > clip_x + 48.0 {
+    // Clip to a modest viewport margin so extreme off-screen projections never streak across the HUD.
+    let (base, top) = clip_segment_to_rect(raw_base, raw_top, -48.0, -48.0, clip_x + 48.0, clip_y + 48.0)?;
+    if ((top[0] - base[0]).powi(2) + (top[1] - base[1]).powi(2)).sqrt() < 1.5 {
         return None;
     }
 
@@ -1271,5 +1373,47 @@ pub(crate) mod tests {
             .cmds
             .iter()
             .any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("RightHere"))));
+    }
+
+    #[test]
+    fn initial_poll_seeds_old_death_time_without_phantom_beam_and_merges_rolled_bag() {
+        let mut st = DeathWaypointState::default();
+        // Joining or hot-swapping mid-session with an ancient LastDeathTime must NOT spawn a phantom death beam!
+        assert!(!st.on_polled_last_death(1234.5, [10_000.0, 20_000.0, -5_000.0]));
+        assert!(st.records.is_empty());
+        assert!(st.death_time_seeded);
+
+        // Same ancient LastDeathTime on subsequent ticks still creates nothing.
+        assert!(!st.on_polled_last_death(1234.5, [10_000.0, 20_000.0, -5_000.0]));
+        assert!(st.records.is_empty());
+
+        // A genuinely new death after seeding DOES spawn a local placeholder with finite fallback decay.
+        assert!(st.on_polled_last_death(2000.0, [10_000.0, 20_000.0, -5_000.0]));
+        assert_eq!(st.records.len(), 1);
+        assert!(st.records[0].expires_unix_s > 0, "local placeholder must have finite fallback expiry");
+
+        // Bag rolled 18 m down a slope before server sent authoritative death_wp: must merge cleanly, zero duplicate!
+        assert!(st.on_death("death_bag_99".into(), [11_800.0, 20_000.0, -5_200.0], 0.0, 99, 9999999999));
+        assert_eq!(st.records.len(), 1);
+        assert_eq!(st.records[0].id, "death_bag_99");
+        assert_eq!(st.records[0].cache_actor_id, 99);
+    }
+
+    #[test]
+    fn near_camera_beam_clips_cleanly_without_extreme_streaking_vertices() {
+        let cam = [0.0, 0.0, 0.0];
+        let vp = mock_vp(cam, 90.0, 16.0 / 9.0);
+        // Beam 15 m away near the left edge of the camera near plane: must stay strictly within viewport + 48 px.
+        if let Some(b) = project_sky_beam([50.0, -1500.0, -1000.0], cam, &vp, 1920.0, 1080.0, 0.0) {
+            for x in [b.base_x, b.top_x] {
+                assert!(x >= -48.5 && x <= 1968.5, "beam x={x} streaked outside viewport margin");
+            }
+            for y in [b.base_y, b.top_y] {
+                assert!(y >= -48.5 && y <= 1128.5, "beam y={y} streaked outside viewport margin");
+            }
+        }
+        // Directly grazing camera lens at w ~ 0: never produces extreme coordinates.
+        assert!(project_sky_beam([5.0, -1500.0, -500.0], cam, &vp, 1920.0, 1080.0, 0.0)
+            .is_none_or(|b| b.base_x.abs() < 2100.0 && b.top_x.abs() < 2100.0 && b.base_y.abs() < 1200.0 && b.top_y.abs() < 1200.0));
     }
 }

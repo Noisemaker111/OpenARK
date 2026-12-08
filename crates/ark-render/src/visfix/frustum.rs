@@ -114,7 +114,6 @@ struct FrustumCullCtx {
     primitives: *const *mut u8,
     bounds: *const FPrimitiveBounds,
     vis_words: *mut u32,
-    fade_words: *mut u32,
     num_prims: usize,
     num_words: usize,
     view_origin: [f32; 3],
@@ -157,7 +156,6 @@ unsafe fn frustum_cull_word_range(ctx: &FrustumCullCtx, w_start: usize, w_end: u
         let base_idx = w << 5;
         let limit = (base_idx + 32).min(ctx.num_prims);
         let mut vis_mask = 0u32;
-        let mut fade_mask = 0u32;
         for i in base_idx..limit {
             let bit = 1u32 << (i - base_idx);
             let b = unsafe { &*ctx.bounds.add(i) };
@@ -256,17 +254,10 @@ unsafe fn frustum_cull_word_range(ctx: &FrustumCullCtx, w_start: usize, w_end: u
                 continue;
             }
 
-            if dist_sq > max_sq {
-                fade_mask |= bit;
-            } else {
-                vis_mask |= bit;
-                local_vis += 1;
-            }
+            vis_mask |= bit;
+            local_vis += 1;
         }
 
-        if fade_mask != 0 {
-            unsafe { *ctx.fade_words.add(w) = fade_mask };
-        }
         if vis_mask != 0 {
             unsafe { *ctx.vis_words.add(w) = vis_mask };
         }
@@ -309,19 +300,17 @@ pub(super) unsafe extern "C" fn hook_frustum_cull(scene: *const u8, view: *mut u
     let bounds_ptr = unsafe { *(scene.add(SCENE_PRIMITIVE_BOUNDS_OFF) as *const *const FPrimitiveBounds) };
     let bounds_num = unsafe { *(scene.add(SCENE_PRIMITIVE_BOUNDS_OFF + 8) as *const i32) };
     let (vis_words, vis_bits) = unsafe { tbitarray_data_mut(view.add(VIEW_VIS_MAP_OFF)) };
-    let (fade_words, fade_bits) = unsafe { tbitarray_data_mut(view.add(VIEW_FADE_MAP_OFF)) };
 
     if prims_ptr.is_null()
         || bounds_ptr.is_null()
         || vis_words.is_null()
-        || fade_words.is_null()
         || prims_num <= 0
         || bounds_num <= 0
     {
         return 0;
     }
 
-    let num_prims = (prims_num as usize).min(bounds_num as usize).min(vis_bits).min(fade_bits);
+    let num_prims = (prims_num as usize).min(bounds_num as usize).min(vis_bits);
     if num_prims == 0 {
         return 0;
     }
@@ -382,7 +371,6 @@ pub(super) unsafe extern "C" fn hook_frustum_cull(scene: *const u8, view: *mut u
         primitives: prims_ptr,
         bounds: bounds_ptr,
         vis_words,
-        fade_words,
         num_prims,
         num_words,
         view_origin,
@@ -417,6 +405,43 @@ pub(super) unsafe extern "C" fn hook_frustum_cull(scene: *const u8, view: *mut u
         unsafe { pfor(num_tasks as i32, &fref, 0) };
     } else {
         unsafe { frustum_cull_word_range(&ctx, 0, num_words) };
+    }
+
+    // Seed existing FGroundClutterSceneProxy instances once per FScene* after a mid-game hot-swap
+    // (when ctor hooks missed already-constructed clutter proxies).
+    static SEEDED_SCENE: AtomicUsize = AtomicUsize::new(0);
+    let scene_addr = scene as usize;
+    if SEEDED_SCENE.load(Ordering::Relaxed) != scene_addr {
+        let def_view_dep = DEFAULT_IS_VIEW_DEP.load(Ordering::Relaxed);
+        if def_view_dep != 0 {
+            let mut found = Vec::new();
+            for i in 0..num_prims {
+                let info = unsafe { *prims_ptr.add(i) };
+                if info.is_null() {
+                    continue;
+                }
+                let proxy = unsafe { *(info.add(PRIM_INFO_PROXY_OFF) as *const *const u8) };
+                if proxy.is_null() {
+                    continue;
+                }
+                let vtable = unsafe { *(proxy as *const *const usize) };
+                let view_dep_fn = unsafe { *vtable.add(33) };
+                if view_dep_fn != def_view_dep {
+                    let f: ProxyBoolVirtFn = unsafe { std::mem::transmute(view_dep_fn) };
+                    if unsafe { f(proxy) != 0 } {
+                        found.push(proxy as usize);
+                    }
+                }
+            }
+            if let Ok(mut list) = GROUND_CLUTTER_PROXIES.lock() {
+                for addr in found {
+                    if !list.contains(&addr) {
+                        list.push(addr);
+                    }
+                }
+            }
+            SEEDED_SCENE.store(scene_addr, Ordering::Relaxed);
+        }
     }
 
     // Mark tracked FGroundClutterSceneProxy instances (sole IsViewDependentMesh()==true class)

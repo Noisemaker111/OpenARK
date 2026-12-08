@@ -1774,6 +1774,20 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
         if (arr.data as usize) >= 0x10000 {
             unsafe { free_fn(arr.data.cast()) };
         }
+        // Still clear any previously outlined meshes if all dinos left replication range.
+        if !prev_outlined.is_empty() {
+            if let Some(wg) = f.weak_get {
+                for weak in &prev_outlined {
+                    let mesh = unsafe { wg(weak.as_ptr().cast()) };
+                    if (mesh as usize) >= 0x10000 {
+                        unsafe { apply_custom_depth_outline(f, mesh, false, 0) };
+                    }
+                }
+            }
+            if let Ok(mut st) = STATE.lock() {
+                st.outlined_meshes.clear();
+            }
+        }
         return;
     }
 

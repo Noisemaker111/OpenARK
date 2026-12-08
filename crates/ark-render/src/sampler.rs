@@ -8,7 +8,7 @@
 //! Kept free of the rest of the crate so the offline check can run it on its own thread.
 use std::collections::HashMap;
 use std::mem::zeroed;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -78,6 +78,7 @@ struct Context(CONTEXT);
 
 struct Target {
     handle: HANDLE,
+    stack_bottom: u64,
     stack_top: u64,
 }
 // A thread handle is a kernel handle, usable from any thread.
@@ -94,43 +95,56 @@ fn walk(t: &Target, base: u64, end: u64, out: &mut [u32; MAX_FRAMES]) -> Option<
     let mut n = 0;
     for _ in 0..256 {
         let pc = c.Rip;
-        if pc == 0 || c.Rsp == 0 || c.Rsp >= t.stack_top || n == MAX_FRAMES {
+        if pc == 0
+            || c.Rsp < t.stack_bottom
+            || c.Rsp + 8 > t.stack_top
+            || (c.Rsp & 7) != 0
+            || n == MAX_FRAMES
+        {
             break;
         }
         let mut image = 0u64;
         let f = unsafe { RtlLookupFunctionEntry(pc, &mut image, std::ptr::null_mut()) };
-        if (base..end).contains(&pc) {
+        let in_module = (base..end).contains(&pc);
+        if in_module {
             let start = if f.is_null() { (pc - base) as u32 } else { unsafe { (*f).BeginAddress } };
             out[n] = start;
             n += 1;
         }
         let rsp = c.Rsp;
         if f.is_null() {
-            // A leaf function: the return address is on top of the stack.
+            // Only treat a missing .pdata entry as a leaf frame when PC is inside the target
+            // module; unregistered RWX detour trampolines or driver thunks push/sub RSP without
+            // unwind tables, so dereferencing *(c.Rsp) there would pull garbage RIP/RSP.
+            if !in_module {
+                break;
+            }
             c.Rip = unsafe { *(c.Rsp as *const u64) };
             c.Rsp += 8;
         } else {
             let (mut data, mut frame) = (std::ptr::null_mut(), 0u64);
             unsafe { RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, pc, f, c, &mut data, &mut frame, std::ptr::null_mut()) };
         }
-        if c.Rsp <= rsp {
+        if c.Rsp <= rsp || c.Rsp < t.stack_bottom || c.Rsp > t.stack_top {
             break;
         }
     }
     Some(n)
 }
 
-/// The top of the thread's stack, from the memory region its stack pointer is in. The
+/// The `(stack_bottom, stack_top)` bounds of the thread's stack from `VirtualQuery`. The
 /// calling thread can't suspend itself to read its context (it never wakes up), so for
 /// it any local's address stands in for the stack pointer.
-fn stack_top(handle: HANDLE, id: u32) -> Option<u64> {
+fn stack_bounds(handle: HANDLE, id: u32) -> Option<(u64, u64)> {
     let mut m: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
     if id == unsafe { GetCurrentThreadId() } {
         let here = 0u8;
         if unsafe { VirtualQuery(&here as *const u8 as *const _, &mut m, size_of::<MEMORY_BASIC_INFORMATION>()) } == 0 {
             return None;
         }
-        return Some(m.BaseAddress as u64 + m.RegionSize as u64);
+        let bottom = m.AllocationBase as u64;
+        let top = m.BaseAddress as u64 + m.RegionSize as u64;
+        return (bottom != 0 && top > bottom).then_some((bottom, top));
     }
     let mut ctx: Context = unsafe { zeroed() };
     ctx.0.ContextFlags = CONTEXT_FULL_AMD64;
@@ -143,7 +157,9 @@ fn stack_top(handle: HANDLE, id: u32) -> Option<u64> {
     if unsafe { VirtualQuery(ctx.0.Rsp as *const _, &mut m, size_of::<MEMORY_BASIC_INFORMATION>()) } == 0 {
         return None;
     }
-    Some(m.BaseAddress as u64 + m.RegionSize as u64)
+    let bottom = m.AllocationBase as u64;
+    let top = m.BaseAddress as u64 + m.RegionSize as u64;
+    (bottom != 0 && top > bottom).then_some((bottom, top))
 }
 
 impl Sampler {
@@ -156,7 +172,8 @@ impl Sampler {
             if h.is_null() {
                 return None;
             }
-            targets.push(Target { handle: h, stack_top: stack_top(h, id)? });
+            let (stack_bottom, stack_top) = stack_bounds(h, id)?;
+            targets.push(Target { handle: h, stack_bottom, stack_top });
         }
         let counts = Arc::new(Mutex::new(vec![Counts::default(); targets.len()]));
         let stop = Arc::new(AtomicBool::new(false));
@@ -169,11 +186,14 @@ impl Sampler {
         {
             let (walking, suspended, stop) = (walking.clone(), suspended.clone(), stop.clone());
             std::thread::spawn(move || {
-                while !stop.load(Relaxed) {
+                while !stop.load(Acquire) {
                     unsafe { Sleep(20) };
-                    let since = walking.load(Relaxed);
-                    if since != 0 && now_ms() - since > 100 {
-                        unsafe { ResumeThread(handles[suspended.load(Relaxed) as usize] as HANDLE) };
+                    let since = walking.load(Acquire);
+                    if since != 0 && now_ms().saturating_sub(since) > 100 {
+                        let idx = suspended.load(Acquire) as usize;
+                        if let Some(&h) = handles.get(idx) {
+                            unsafe { ResumeThread(h as HANDLE) };
+                        }
                     }
                 }
             });
@@ -199,17 +219,17 @@ impl Sampler {
                     }
                 }
                 for (i, t) in targets.iter().enumerate() {
-                    suspended.store(i as u64, Relaxed);
-                    walking.store(now_ms(), Relaxed);
+                    suspended.store(i as u64, Release);
+                    walking.store(now_ms(), Release);
                     let t0 = Instant::now();
                     if unsafe { SuspendThread(t.handle) } == u32::MAX {
-                        walking.store(0, Relaxed);
+                        walking.store(0, Release);
                         continue;
                     }
                     let n = walk(t, base, end, &mut frames);
                     unsafe { ResumeThread(t.handle) };
                     held.fetch_add(t0.elapsed().as_nanos() as u64, Relaxed);
-                    walking.store(0, Relaxed);
+                    walking.store(0, Release);
                     let Some(n) = n else { continue };
                     let mut all = c.lock().unwrap();
                     let counts = &mut all[i];

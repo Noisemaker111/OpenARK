@@ -632,7 +632,10 @@ impl FriendEspTracker {
     /// # Safety
     /// Must be called on the Game Thread with a valid `AShooterPlayerController*`.
     pub unsafe fn sync_local_pawns(&mut self, pc: *mut c_void, local_tribe_id: i32) -> usize {
-        if self.tracks.is_empty() || (pc as usize) < 0x10000 {
+        if self.tracks.is_empty()
+            || !self.tracks.values().any(|tr| tr.entry.alive)
+            || (pc as usize) < 0x10000
+        {
             return 0;
         }
         let samples = unsafe { local_scan::read_local_replicated_pawns(pc) };
@@ -860,12 +863,21 @@ mod local_scan {
         let mut arr = TArray::<*mut c_void>::empty();
         unsafe { (f.get_all_actors)(world, cls, &mut arr) };
 
+        /// `APrimalCharacter::bIsDead` (`+0x08b8`, `UChar:1@bit5`, mask `0x20`, verified in `ShooterGame.pdb`).
+        const APRIMAL_CHAR_B_IS_DEAD_OFF: usize = 0x08b8;
+        const APRIMAL_CHAR_B_IS_DEAD_MASK: u8 = 0x20;
+
         let mut out = Vec::new();
         if (arr.data as usize) >= 0x10000 && arr.num > 0 && arr.num <= 256 {
             for i in 0..arr.num as usize {
                 let actor = unsafe { *arr.data.add(i) };
                 let addr = actor as usize;
                 if addr < 0x10000 || addr == local_surv || addr == local_pawn {
+                    continue;
+                }
+                // Never fuse dead survivor corpses/ragdolls onto live friend markers.
+                let dead_flags: u8 = unsafe { read(actor, APRIMAL_CHAR_B_IS_DEAD_OFF) };
+                if (dead_flags & APRIMAL_CHAR_B_IS_DEAD_MASK) != 0 {
                     continue;
                 }
                 let surv_loc = actor_location(actor);
@@ -983,10 +995,8 @@ fn draw_one_friend(
     if server_policy == ServerPlayerVisibility::Tribe && !is_tribe && !p.is_ally {
         return;
     }
-    // Skip unspawned origin entries with no valid location yet.
-    if !p.world.iter().all(|v| v.is_finite())
-        || (!p.alive && p.world[0] == 0.0 && p.world[1] == 0.0 && p.world[2] == 0.0)
-    {
+    // Never draw dead/unspawned bodies through walls in the 3D viewport (they remain on the 2D map roster).
+    if !p.alive || !p.world.iter().all(|v| v.is_finite()) {
         return;
     }
 
@@ -1346,5 +1356,39 @@ mod tests {
         .unwrap();
         assert_eq!(pos, [12_000.0, -4_500.0, 1_800.0]);
         assert!(z_off >= 115.0 && z_off <= 420.0);
+    }
+
+    #[test]
+    fn dead_friends_are_not_drawn_as_through_walls_3d_markers() {
+        let cam = [0.0, 0.0, 100.0];
+        let vp = crate::hud::beacons::tests::mock_vp(cam, 90.0, 16.0 / 9.0);
+        let dead_friend = LivePlayerEntry {
+            pid: 7,
+            steam_id: 76561198000000007,
+            name: "Sismeel".into(),
+            tribe_id: 50001,
+            tribe: "Tribe".into(),
+            world: [4000.0, 0.0, 100.0],
+            yaw_deg: 0.0,
+            hp_pct: 0.0,
+            alive: false,
+            riding: false,
+            has_shoulder_pet: false,
+            is_tribe: true,
+            is_ally: false,
+            from_local_pawn: false,
+        };
+        let mut list = DrawList::new(1920.0, 1080.0);
+        draw_friendly_esp(
+            &mut list,
+            &[dead_friend],
+            76561198000000001,
+            50001,
+            cam,
+            &vp,
+            ServerPlayerVisibility::Tribe,
+            ClientPlayerMode::MapAndEsp,
+        );
+        assert!(list.cmds.is_empty(), "dead friends must not render constant 3D markers");
     }
 }

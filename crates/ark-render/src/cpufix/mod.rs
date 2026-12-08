@@ -1,6 +1,7 @@
 //! Game-thread CPU fix installer, PDB symbols/prologues, and fallback counters.
 mod fname;
 mod fog;
+mod gc;
 mod slate_patches;
 mod weakptr;
 
@@ -271,6 +272,8 @@ pub fn install() {
             Err(e) => crate::log(&format!("cpufix: UpdateBuffer skipped ({e})")),
         }
     }
+
+    gc::install(&at);
 
     let extra_specs: [(&str, &str, &[u8], usize, &AtomicUsize); 5] = [
         ("Tick_SearchForPOIs movement gate", SYM_TICK_SEARCH_POIS, PROLOGUE_TICK_SEARCH_POIS, tick_search_for_pois as *const () as usize, &TICK_POI_ORIG),

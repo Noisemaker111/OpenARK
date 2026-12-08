@@ -26,6 +26,7 @@ mod focusfix;
 mod game {
     include!(concat!(env!("OUT_DIR"), "/game.rs"));
 }
+mod graphics;
 mod headless;
 mod hitreg;
 mod hooks;
@@ -251,6 +252,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
                 chunkmerge::install();
             }
             visfix::install();
+            graphics::install();
             browserfix::install();
             livemods::install();
             hud::install();
