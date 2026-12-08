@@ -1,23 +1,26 @@
 # ark-render State
 
-Updated: 2026-12-07 | Branch: `rust-renderer` (PR #1) | Lead: single long-lived ARK Lead thread
+Updated: 2026-12-08 | Branch: `rust-renderer` (PR #1) | Lead: single long-lived ARK Lead thread
 
 ## Live Cluster (`ssh ark`, `/srv/ark`, 6 maps)
 
-- **Maps:** The Island, Ragnarok, Aberration, Extinction, Genesis Part 1, Genesis Part 2 (staying on Contabo VPS; revisit OVH move around 2026-12-14 per Jon's decision).
-- **Client (`JonsPatch`):** One-time signed `d3d11.dll` loader (`v1`, `fcabdfa68d0e`) + hot-swappable `ark_payload.dll` (`v8` shipping now: `4.4x` smaller wire download at `830 KB` gzip / `1,986 KB` raw, cold-asset parallel pre-warmer + `OpenRead`/`FileSize`/`GetTimeStamp` fast-miss, Alt-Tab/click-to-focus fix, live off-thread 8-phase Join Progress Overlay, downward-arrow flyer-safe pings, top-right update HUD toast, and deep GPU/VRAM/1%-low telemetry). Unfinished custom map/minimap/HUD/inspect UI is gated OFF by default (`ARK_CUSTOM_MAP_UI=1` opt-in) while rebuilding to 100% native ARK UI assets.
-- **`liblivemods.so`:** Instant 0 ms hitreg (keep-alive + `ApplyPointDamage` fallback), zero-poll inotify, 60-metric continuous live server telemetry (`telemetry-latest.json` + daily JSONL), tribe/friend map sharing relay, spawn atlas (`map-atlas.json`), survivor suicide, O(1) `AL_BEDS` & bed wake-up, player stream, and loadout/pet/mount inspect.
-- **`libarkfix.so`:** ~40% fewer game-thread instructions/tick (150 m adaptive tick + Matinees full rate + 10 Hz repopulation), 36 ms in-process hot-swap host, instant post-crash rejoin, and the `AWorldSettings::Tick` (`0x299f5a7`) split-save handover unstasis crash guard.
-- **Website, CLI & Tools (`crates/panel`, `tools/`):** Fully untangled onto compiler-checked `ark-contracts`, `ark-metrics` (158 metrics + store + CLI), and `ark-server-abi`, zero poll loops, live 60-metric per-map server dashboard (`/ark#system`), 6-Outcome Performance Explorer (`/ark#performance`), gzipped payload/atlas routes, 12 official 1024×1024 map PNGs live at `/maps-art/`, instant 134,887-asset catalog (`tools/ark-assets.ts`, 65 ms search), and 55-class auto-generated PDB SDK (`pdbscan sdk`, 136 ms dump/diff/search).
+- **Maps:** The Island, Ragnarok, Aberration, Extinction, Genesis Part 1, Genesis Part 2 (staying on Contabo VPS; revisit OVH move around 2026-12-14 per Jon's decision). Resident `stage-theisland` (zswap reclaimed) kept warm for ~2 s `arkswarm` staging.
+- **Client (`JonsPatch` `v10`):** One-time signed `d3d11.dll` loader (`v1`) + hot-swappable `ark_payload.dll` (`v10`, `971 KB` gzip, ~240 ms zero-disconnect hot-reload):
+  - Fixed ARK-native Map/Minimap/HUD/Social/Inspect UI: paired-button input capture (zero auto-punching), Hold-`M` condensed glance map + quick-tap `M` full map, ARK UI conflict gating (`IsAnyUIConsumingInput`), vibrant full-color topographic relief tiles + calibrated `0.0°` `pagesTop` alignment + toggleable 10..90 grid & region labels across all 6 maps.
+  - Smooth 60–144 Hz local-pawn + 10 Hz interpolated through-rocks friend dots + names + Steam Friends detection; restrained hairline atmospheric death wisp + multi-death-bag tracking with decay timers; live moving creature pings with species/level/distance & corner brackets; right-click admin Teleport Here + Teleport to Friend + keep-inventory Bed Teleport.
+  - Server browser overhaul (bounded Steam UDP feed, unlocked filter/refresh controls, Enter-to-search, paced pinned cluster retry).
+  - 10× `LoadGameMods` speedup (12-thread bulk pre-reader + `FMemFileHandle`, inline ASCII `FString::EndsWith`, O(K) `FinishObjects`, O(V+E) `GetDependentFunctions`, 0 s same-mod rejoin cache, `DT_NOPREFIX`, top-20 hitch profiler), `<1 ms` live Workshop mod widget detach, and `hitreg.rs` arrow/instigator filter.
+- **`liblivemods.so`:** Zero-restart live Workshop mod add & remove (`AddAndDisable`), automatic old-item -> stacking-mod `RemapItems` converter (`item_remap.rs`), zero-mod spawn skin stripper + one-time existing-pocket sweep + free Cooking Pot/Smithy virtual `"Owned Skins"` wardrobe (`skin_wardrobe.rs`), live `AllowedCheaterSteamIDs.txt` auto-admin (`bCheatEnabled` + `bIsAdmin` + `ClientNotifyAdmin`), multi-death bags, live creature ping tracking, 0 ms instant hitreg, 0%-overhead background telemetry thread, Ragnarok-style wild dino level curve (avg 104.2 on The Island), and `ark-contracts::map_social` 10 Hz player stream + admin `maptp_xy`.
+- **`libarkfix.so`:** 2–5× faster Linux server boot (`BIT_LOADFIX`), sub-1 s binary-diff delta handover (`run_delta_slice_route_init` + forked save + `owning_id` receipt), ~40% fewer game-thread instructions/tick, ~45 ms in-process hot-swap, and Ragnarok crash guard.
+- **Website, CLI & Tools (`crates/panel`, `tools/`):** One-click website auto-download + auto-stage + zero-restart live mod add/remove, Food/Water/Oxygen/Crafting per-level multipliers, Lethals Reusables vanilla non-reusable engram hiding, 30 s atomic `ark release`, 12 vibrant 1024×1024 map PNGs at `/maps-art/`, live 60-metric server dashboard + 6-Outcome Performance Explorer, `arkswarm` (100/100 live UDP bots in 4.9 MB RAM), `tools/ark-assets.ts` (134,887 assets), and `pdbscan` / `tools/ark-sdk.ts` (32,671 Linux functions).
 
 ## Active & Queued Work
 
-- **Shipping Now:** Unified `bun tools/vps.ts ship` rolling out panel + all 6 maps (`libarkfix.so` + `liblivemods.so`) + shrunk signed client payload `v8`.
-- **Active — Benchmark Wave 2A (`crates/arkswarm/`):** Real-protocol 1–1,000 player UDP bot swarm for real capacity-cliff curves (`docs/BENCHMARK_MASTER_PLAN.md`).
-- **Active — `$reflect` Subagent Detour Audit:** Measuring where today's subagents drove 4x distance so we eliminate every recurring detour (starting with shared VPS `sccache` + `vps.ts test dll`).
+- **Shipping Now:** Atomic zero-disconnect rollout `v10` (`915294b`) across website, all 6 maps, and live clients; immediately followed by live zero-restart removal of Better Map (`2863707757`) + live add of Meat Spoiler (`569786012`) & Ultra Stacks (`761535755`) + automatic Raw Prime Meat stack conversion.
 - **Queued Next:**
-  1. Rebuild custom Map/Minimap/HUD/Inspect UI using ARK's real cooked `UTexture2D` panels, 11 stat icons, `UPrimalItem::ItemIcon`, 6 rarity colors, and Pteranodon/mount stats (`ark-native-ui-blueprint.md`), preview offline over a real ARK screenshot for Jon's approval.
-  2. Client GPU + Frame-Pacing matrix (D3D11 vs Vulkan) and 1→1,000 player capacity optimization (`docs/BENCHMARK_MASTER_PLAN.md`).
+  1. Install `/etc/needrestart/conf.d/99-no-ark-restart.conf` + player-safe `/usr/local/sbin/ark-reclaim-cold` on VPS (needs root/sudo password from Jon or root SSH before Wed Dec 9 12:30 AM EST).
+  2. Client Tier 3 ~2 s same-map fast reconnect (`UEngine::MovePendingLevel`) + `mimalloc` behind `mallocfix.rs`.
+  3. Benchmark Master Plan Waves 2B & 3 (`docs/BENCHMARK_MASTER_PLAN.md`): world scenario seeder + 1→100 Stock-vs-Ours scaling curve + D3D11 vs Vulkan client GPU/VRAM/1%-low matrix (on idle PC / cloud GPU).
 
 ## Standing Constraints (Do Not Violate)
 
