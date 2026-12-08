@@ -31,6 +31,19 @@ pub fn current_wanted() -> Option<u64> {
     (v > 0).then_some(v)
 }
 
+/// Plain-English activity pill label emitted when broadcasting a new client payload version.
+pub fn format_update_label(version: u64) -> String {
+    format!("Updating game patch to v{version}...")
+}
+
+/// Broadcasts an in-game `server_activity` notice when a new client payload version rolls out.
+#[cfg(target_os = "linux")]
+pub fn broadcast_update_activity(version: u64) {
+    if version > 0 {
+        crate::broadcast_activity("payload", "active", 15_000, &format_update_label(version));
+    }
+}
+
 pub fn read_wanted_version_from(state_dir: &Path, global_manifest: &Path) -> Option<u64> {
     if let Ok(raw) = std::fs::read_to_string(state_dir.join(WANTED_PAYLOAD_TXT))
         && let Ok(v) = raw.trim().trim_start_matches('v').parse::<u64>()
@@ -160,6 +173,7 @@ mod tests {
     fn parses_version_from_manifest() {
         assert_eq!(parse_version_field(r#"{"version": 2, "sha256": "abc"}"#), Some(2));
         assert_eq!(parse_version_field(r#"{"version":0}"#), None);
+        assert_eq!(format_update_label(12), "Updating game patch to v12...");
     }
 
     #[test]

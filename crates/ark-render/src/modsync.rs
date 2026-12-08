@@ -278,6 +278,17 @@ fn query(addr: &str, qport: u16) -> Lookup {
         }
     };
     let owning_id = info.owning_id;
+    if let Some(wanted) = wanted_payload {
+        let cur = crate::host::payload_version();
+        if cur > 0 && wanted > cur {
+            crate::hud::activity::push_local(
+                crate::hud::activity::ActivityKind::Payload,
+                crate::hud::activity::ActivityState::Active,
+                15_000,
+                &format!("Updating client patch to v{wanted}..."),
+            );
+        }
+    }
     Lookup::Ready(Server { resolved, game, mods, owning_id, wanted_payload })
 }
 
@@ -486,12 +497,24 @@ pub fn ready(server: &Server) -> bool {
             crate::log(&format!("modsync: all {n} server mods ready ({seconds:.1} s)"));
             crate::loadfix::invalidate_file_index();
             crate::diag::event("modsync_ready", &format!("all {n} server mods ready in {seconds:.1} s"), &format!("\"seconds\":{seconds:.1}"));
+            crate::hud::activity::push_local(
+                crate::hud::activity::ActivityKind::Mod,
+                crate::hud::activity::ActivityState::Done,
+                4_000,
+                &format!("All {n} server mods ready"),
+            );
             s.install = None;
             true
         }
         Progress::Failed(why) => {
             crate::log(&format!("modsync: {why}; joining anyway"));
             crate::diag::event("modsync_failed", &why, "");
+            crate::hud::activity::push_local(
+                crate::hud::activity::ActivityKind::Mod,
+                crate::hud::activity::ActivityState::Warn,
+                6_000,
+                "Mod download incomplete",
+            );
             s.install = None;
             true
         }
@@ -501,6 +524,12 @@ pub fn ready(server: &Server) -> bool {
             if (mb, ready) != s.last_logged {
                 crate::log(&format!("modsync: {ready}/{} mods ready, {mb} MB downloaded", install.mods.len()));
                 crate::diag::event("modsync_progress", &format!("{ready}/{} ready, {mb} MB", install.mods.len()), &format!("\"ready\":{ready},\"mb\":{mb}"));
+                crate::hud::activity::push_local(
+                    crate::hud::activity::ActivityKind::Mod,
+                    crate::hud::activity::ActivityState::Active,
+                    30_000,
+                    &format!("Installing mods ({ready}/{})...", install.mods.len()),
+                );
                 s.last_logged = (mb, ready);
             }
             false
