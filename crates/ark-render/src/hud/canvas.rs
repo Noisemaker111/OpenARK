@@ -4,7 +4,11 @@
 //! `UCanvas::K2_DrawTriangle` (which frees its by-value `TArray` via `FMemory::Free`).
 
 use crate::game::field::*;
-use crate::hud::draw_cmd::{BlendMode, DrawCmd, DrawList, TextAlign, TextureRef, beam_to_fcanvas_tris};
+use crate::hud::ark_ui;
+use crate::hud::draw_cmd::{
+    BlendMode, DrawCmd, DrawList, TextAlign, TextStyle, TextureRef, beam_to_fcanvas_tris,
+    nine_slice_tris,
+};
 use crate::ue::{FString, read, sym, wide};
 use core::ffi::c_void;
 use std::f32::consts::{PI, TAU};
@@ -104,41 +108,75 @@ impl Color {
     }
 }
 
-/// Clean muted slate & warm accent palette (no neon, no gradients on controls).
+/// Authentic ARK: Survival Evolved cyan-teal glass, bevel, HUD, and 6-tier quality palette
+/// extracted directly from cooked `/Game/PrimalEarth/UI/` `.uasset` textures and `COREMEDIA_PrimalGameData_BP`.
+#[allow(dead_code)]
 pub mod palette {
     use super::Color;
-    pub const BG_SURFACE: Color = Color::hex(0x0D1219, 0.86);
-    pub const BG_PANEL: Color = Color::hex(0x0F151E, 0.90);
-    pub const BG_HOVER: Color = Color::hex(0x1E2938, 0.94);
-    pub const BG_ACTIVE: Color = Color::hex(0x28364A, 0.96);
-    pub const BORDER: Color = Color::hex(0x2A3647, 0.95);
-    pub const TEXT_PRIMARY: Color = Color::hex(0xE8EEF5, 0.98);
-    pub const TEXT_MUTED: Color = Color::hex(0x94A3B8, 0.94);
-    pub const ACCENT: Color = Color::hex(0xE8A328, 0.96);
-    pub const ACCENT_AMBER: Color = Color::hex(0xE8A328, 0.96);
-    pub const ACCENT_BLUE: Color = Color::hex(0x4C94D6, 0.95);
-    pub const OUTLINE: Color = Color::hex(0x080C12, 0.88);
-    pub const OUTLINE_DARK: Color = Color::hex(0x080C12, 0.88);
-    pub const TRIBE: Color = Color::hex(0x52B788, 0.96);
-    pub const ALLY: Color = Color::hex(0x5DA9E9, 0.96);
-    pub const TAME: Color = Color::hex(0xA3B86C, 0.95);
-    pub const BED: Color = Color::hex(0xC9A25B, 0.95);
-    pub const RARITY_COMMON: Color = Color::hex(0x4CA66B, 0.92);
-    pub const RARITY_UNCOMMON: Color = Color::hex(0xD9A243, 0.92);
-    pub const RARITY_RARE: Color = Color::hex(0xD97B3A, 0.92);
-    pub const RARITY_VERY_RARE: Color = Color::hex(0xCC4B4B, 0.92);
-    pub const GRID_LINE: Color = Color::hex(0x334155, 0.38);
-    pub const MAP_FALLBACK_BG: Color = Color::hex(0x111A24, 0.92);
-    pub const DANGER: Color = Color::hex(0xC94A4A, 0.96);
-    pub const DANGER_BG: Color = Color::hex(0x3B181C, 0.95);
-    pub const DANGER_HOVER: Color = Color::hex(0x5A2026, 0.98);
-    pub const DEATH_SKULL: Color = Color::hex(0xDC5858, 0.98);
-    pub const QUALITY_PRIMITIVE: Color = Color::hex(0x94A3B8, 0.95);
-    pub const QUALITY_RAMSHACKLE: Color = Color::hex(0x4CA66B, 0.96);
-    pub const QUALITY_APPRENTICE: Color = Color::hex(0x4C94D6, 0.96);
-    pub const QUALITY_JOURNEYMAN: Color = Color::hex(0x9B72CF, 0.96);
-    pub const QUALITY_MASTERCRAFT: Color = Color::hex(0xD9A243, 0.96);
-    pub const QUALITY_ASCENDANT: Color = Color::hex(0x52B4D4, 0.96);
+
+    // --- Core ARK UI Glass, Borders & Typography (verified from decoded .uasset pixels) ---
+    pub const ARK_PANEL_GLASS: Color = Color::hex(0x002A3A, 0.81);
+    pub const ARK_INNER_DARK: Color = Color::hex(0x000D14, 0.55);
+    pub const ARK_BEVEL: Color = Color::hex(0x368596, 0.65);
+    pub const ARK_RIM: Color = Color::hex(0x117F9A, 1.00);
+    pub const ARK_HIGHLIGHT: Color = Color::hex(0x80E7FF, 1.00);
+    pub const ARK_HEADER_TEXT: Color = Color::hex(0x88E9FF, 1.00);
+    pub const ARK_UI_TEXT: Color = Color::hex(0xBCF4FF, 1.00);
+    pub const ARK_MUTED_TEXT: Color = Color::hex(0x71C8D6, 0.72);
+    pub const ARK_HUD_LIGHT: Color = Color::hex(0xAFCAD5, 1.00);
+    pub const ARK_STAT_FILL: Color = Color::hex(0x008CAB, 0.60);
+    pub const ARK_HUD_FILL: Color = Color::hex(0x00A3CE, 1.00);
+    pub const ARK_DURA_FG: Color = Color::hex(0x80E7FF, 0.88);
+    pub const ARK_DURA_BG: Color = Color::hex(0x164353, 0.88);
+    pub const ARK_BTN_NORMAL: Color = Color::hex(0x08617B, 0.96);
+    pub const ARK_BTN_RIM: Color = Color::hex(0x00394A, 0.78);
+    pub const ARK_BTN_HOVER_RIM: Color = Color::hex(0x7BE7FF, 1.00);
+    pub const ARK_BTN_PRESSED: Color = Color::hex(0x21829C, 0.98);
+    pub const ARK_DANGER_NORMAL: Color = Color::hex(0x7B2D0B, 0.97);
+    pub const ARK_DANGER_RIM: Color = Color::hex(0x4A2400, 0.75);
+    pub const ARK_DANGER_HOVER_RIM: Color = Color::hex(0xFF7984, 1.00);
+    pub const ARK_DANGER_PRESSED: Color = Color::hex(0x9C2821, 0.98);
+    pub const ARK_SLOT_BG: Color = Color::hex(0x082E3A, 0.64);
+    pub const ARK_SLOT_RIM: Color = Color::hex(0x002029, 0.62);
+    pub const ARK_SLOT_SEL_BG: Color = Color::hex(0x008CAB, 0.42);
+    pub const ARK_SLOT_SEL_RIM: Color = Color::hex(0xC4F3FF, 1.00);
+    pub const ARK_STATUS_GOOD: Color = Color::hex(0x00AE00, 1.00);
+
+    // --- Semantic UI Aliases (mapped cleanly onto ARK's real cyan-teal visual language) ---
+    pub const BG_SURFACE: Color = ARK_INNER_DARK;
+    pub const BG_PANEL: Color = ARK_PANEL_GLASS;
+    pub const BG_HOVER: Color = Color::hex(0x0B4B5F, 0.90);
+    pub const BG_ACTIVE: Color = Color::hex(0x106882, 0.94);
+    pub const BORDER: Color = ARK_RIM;
+    pub const TEXT_PRIMARY: Color = ARK_UI_TEXT;
+    pub const TEXT_MUTED: Color = ARK_MUTED_TEXT;
+    pub const ACCENT: Color = ARK_HIGHLIGHT;
+    pub const ACCENT_AMBER: Color = Color::hex(0x80E7FF, 0.98);
+    pub const ACCENT_BLUE: Color = Color::hex(0x5CE1FF, 0.96);
+    pub const OUTLINE: Color = Color::hex(0x00080D, 0.88);
+    pub const OUTLINE_DARK: Color = Color::hex(0x00080D, 0.88);
+    pub const TRIBE: Color = Color::hex(0x52E06B, 0.98);
+    pub const ALLY: Color = Color::hex(0x5CE1FF, 0.98);
+    pub const TAME: Color = Color::hex(0x6BFF9B, 0.96);
+    pub const BED: Color = Color::hex(0x84F7FF, 0.98);
+    pub const RARITY_COMMON: Color = Color::hex(0x52E06B, 0.92);
+    pub const RARITY_UNCOMMON: Color = Color::hex(0x80E7FF, 0.92);
+    pub const RARITY_RARE: Color = Color::hex(0xFFAA33, 0.92);
+    pub const RARITY_VERY_RARE: Color = Color::hex(0xFF5C5C, 0.92);
+    pub const GRID_LINE: Color = Color::hex(0x80E7FF, 0.20);
+    pub const MAP_FALLBACK_BG: Color = Color::hex(0x002A3A, 0.92);
+    pub const DANGER: Color = Color::hex(0xFF7984, 0.98);
+    pub const DANGER_BG: Color = ARK_DANGER_NORMAL;
+    pub const DANGER_HOVER: Color = ARK_DANGER_PRESSED;
+    pub const DEATH_SKULL: Color = Color::hex(0xFF7979, 0.98);
+
+    // --- Exact 6 `ItemQualityDefinitions` rarity colors (`COREMEDIA_PrimalGameData_BP`) ---
+    pub const QUALITY_PRIMITIVE: Color = Color::hex(0xBCBCBC, 1.00);
+    pub const QUALITY_RAMSHACKLE: Color = Color::hex(0x00FF00, 1.00);
+    pub const QUALITY_APPRENTICE: Color = Color::hex(0x0059FF, 1.00);
+    pub const QUALITY_JOURNEYMAN: Color = Color::hex(0xFF00FF, 1.00);
+    pub const QUALITY_MASTERCRAFT: Color = Color::hex(0xFFFF00, 1.00);
+    pub const QUALITY_ASCENDANT: Color = Color::hex(0x00FFFF, 1.00);
 }
 
 /// Parses `"#RRGGBB"` or `"RRGGBB"` into a `Color` with the given alpha.
@@ -324,6 +362,15 @@ impl CanvasCtx {
         }
     }
 
+    fn resolve_styled_font(&self, style: TextStyle, fallback: FontKind, scale: f32) -> (*mut c_void, f32) {
+        let ark_font = ark_ui::resolve_font(style);
+        if (ark_font as usize) >= 0x10000 {
+            (ark_font, scale * style.ue4_font_scalar())
+        } else {
+            (self.font_ptr(fallback), scale)
+        }
+    }
+
     /// Reads the current frame's `ViewProjectionMatrix` from `UCanvas::SceneView + 0x5A0`
     /// (falling back to `UCanvas::ViewProjectionMatrix`).
     pub fn view_projection_matrix(&self) -> Option<[[f32; 4]; 4]> {
@@ -505,25 +552,55 @@ impl CanvasCtx {
                     );
                     push_tris(&mut batch, &mut batch_key, TextureRef::White, *blend, &tris);
                 }
-                DrawCmd::Text { x, y, text, font, scale, color, align, center_y, .. } => {
+                DrawCmd::NineSlice { x, y, w, h, border_px, tint, tex, blend } => {
+                    if tex.native_ptr().is_some() {
+                        let uv_b = tex.ark_tex().map_or(0.25, ark_ui::ArkUiTex::uv_border);
+                        let tris = nine_slice_tris(*x, *y, *w, *h, *border_px, uv_b, *tint);
+                        push_tris(&mut batch, &mut batch_key, *tex, *blend, &tris);
+                    } else {
+                        // Exact decoded ARK color fallback when texture asset isn't loaded yet.
+                        let (fill, border) = tex
+                            .ark_tex()
+                            .map_or((palette::ARK_INNER_DARK, palette::ARK_RIM), ark_ui::ArkUiTex::fallback_colors);
+                        let fcol = fill.with_alpha((fill.a * tint.a).clamp(0.0, 1.0));
+                        if fcol.a > 0.005 {
+                            let q = quad_tris(*x, *y, *w, *h, 0.0, 0.0, 1.0, 1.0, fcol);
+                            push_tris(&mut batch, &mut batch_key, TextureRef::White, *blend, &q);
+                        }
+                        let bcol = border.with_alpha((border.a * tint.a).clamp(0.0, 1.0));
+                        if bcol.a > 0.005 {
+                            let t = 1.5f32;
+                            let top = quad_tris(*x, *y, *w, t, 0.0, 0.0, 1.0, 1.0, bcol);
+                            let bot = quad_tris(*x, *y + *h - t, *w, t, 0.0, 0.0, 1.0, 1.0, bcol);
+                            let lft = quad_tris(*x, *y + t, t, (*h - 2.0 * t).max(0.0), 0.0, 0.0, 1.0, 1.0, bcol);
+                            let rgt = quad_tris(*x + *w - t, *y + t, t, (*h - 2.0 * t).max(0.0), 0.0, 0.0, 1.0, 1.0, bcol);
+                            push_tris(&mut batch, &mut batch_key, TextureRef::White, *blend, &top);
+                            push_tris(&mut batch, &mut batch_key, TextureRef::White, *blend, &bot);
+                            push_tris(&mut batch, &mut batch_key, TextureRef::White, *blend, &lft);
+                            push_tris(&mut batch, &mut batch_key, TextureRef::White, *blend, &rgt);
+                        }
+                    }
+                }
+                DrawCmd::Text { x, y, text, font, style, scale, color, align, center_y, .. } => {
                     flush(&mut batch, &mut batch_key);
+                    let (fp, eff_scale) = self.resolve_styled_font(*style, *font, *scale);
                     match align {
                         TextAlign::Left => {
                             if *center_y {
-                                self.draw_text_centered(*x, *y, text, *font, *scale, *color, false, true);
+                                self.draw_text_centered_with_font(fp, *x, *y, text, eff_scale, *color, false, true);
                             } else {
-                                self.draw_text(*x, *y, text, *font, *scale, *color);
+                                self.draw_text_with_font(fp, *x, *y, text, eff_scale, *color);
                             }
                         }
                         TextAlign::Center => {
-                            self.draw_text_centered(*x, *y, text, *font, *scale, *color, true, *center_y);
+                            self.draw_text_centered_with_font(fp, *x, *y, text, eff_scale, *color, true, *center_y);
                         }
                         TextAlign::Right => {
-                            let (tw, _) = self.measure_text(text, *font, *scale);
+                            let (tw, _) = self.measure_text_with_font(fp, text, eff_scale);
                             if *center_y {
-                                self.draw_text_centered(*x - tw, *y, text, *font, *scale, *color, false, true);
+                                self.draw_text_centered_with_font(fp, *x - tw, *y, text, eff_scale, *color, false, true);
                             } else {
-                                self.draw_text(*x - tw, *y, text, *font, *scale, *color);
+                                self.draw_text_with_font(fp, *x - tw, *y, text, eff_scale, *color);
                             }
                         }
                     }
@@ -533,8 +610,7 @@ impl CanvasCtx {
         flush(&mut batch, &mut batch_key);
     }
 
-    pub fn measure_text(&self, text: &str, font: FontKind, scale: f32) -> (f32, f32) {
-        let fp = self.font_ptr(font);
+    fn measure_text_with_font(&self, fp: *mut c_void, text: &str, scale: f32) -> (f32, f32) {
         if fp.is_null() || text.is_empty() {
             return (0.0, 0.0);
         }
@@ -545,9 +621,7 @@ impl CanvasCtx {
         (xl.max(0.0), yl.max(0.0))
     }
 
-    /// Draws left-aligned text with UE4 shadowed font info.
-    pub fn draw_text(&self, x: f32, y: f32, text: &str, font: FontKind, scale: f32, color: Color) {
-        let fp = self.font_ptr(font);
+    fn draw_text_with_font(&self, fp: *mut c_void, x: f32, y: f32, text: &str, scale: f32, color: Color) {
         if fp.is_null() || text.is_empty() {
             return;
         }
@@ -562,19 +636,18 @@ impl CanvasCtx {
         }
     }
 
-    /// Draws centered text with UE4 shadowed font info.
-    pub fn draw_text_centered(
+    #[allow(clippy::too_many_arguments)]
+    fn draw_text_centered_with_font(
         &self,
+        fp: *mut c_void,
         cx: f32,
         cy: f32,
         text: &str,
-        font: FontKind,
         scale: f32,
         color: Color,
         center_x: bool,
         center_y: bool,
     ) {
-        let fp = self.font_ptr(font);
         if fp.is_null() || text.is_empty() {
             return;
         }
@@ -598,6 +671,33 @@ impl CanvasCtx {
             );
             *color_at = before;
         }
+    }
+
+    #[allow(dead_code)]
+    pub fn measure_text(&self, text: &str, font: FontKind, scale: f32) -> (f32, f32) {
+        self.measure_text_with_font(self.font_ptr(font), text, scale)
+    }
+
+    /// Draws left-aligned text with UE4 shadowed font info.
+    #[allow(dead_code)]
+    pub fn draw_text(&self, x: f32, y: f32, text: &str, font: FontKind, scale: f32, color: Color) {
+        self.draw_text_with_font(self.font_ptr(font), x, y, text, scale, color);
+    }
+
+    /// Draws centered text with UE4 shadowed font info.
+    #[allow(dead_code)]
+    pub fn draw_text_centered(
+        &self,
+        cx: f32,
+        cy: f32,
+        text: &str,
+        font: FontKind,
+        scale: f32,
+        color: Color,
+        center_x: bool,
+        center_y: bool,
+    ) {
+        self.draw_text_centered_with_font(self.font_ptr(font), cx, cy, text, scale, color, center_x, center_y);
     }
 }
 

@@ -3,9 +3,12 @@
 //! Skull Suicide 4-click modal, clickable Bed Wake-Up modal, live players + right-click context menu,
 //! Loadout & 3D Inspect panel, Spawn Explorer, and Settings drawer.
 
+use crate::hud::ark_ui::{
+    ArkBtnState, ArkUiTex, draw_ark_box, draw_ark_button, draw_ark_divider, draw_ark_panel, tex_ref,
+};
 use crate::hud::beacons::{DEATH_WAYPOINT_ID, WaypointDisplay};
 use crate::hud::canvas::{Color, FontKind, MarkerShape, palette, solid_tri};
-use crate::hud::draw_cmd::{BlendMode, DrawList, TextureRef};
+use crate::hud::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};
 use crate::hud::esp::{ClientPlayerMode, LivePlayerEntry, ServerPlayerVisibility, show_players_on_map};
 use crate::hud::inspect::{InspectPanelHit, InspectPanelState, InspectViewMode, draw_inspect_panel};
 use crate::hud::modals::{
@@ -13,7 +16,7 @@ use crate::hud::modals::{
     PlayerMenuAction, SuicideModalHit, SuicideModalState, SuicideOutcome, draw_bed_wake_modal,
     draw_player_context_menu, draw_suicide_modal,
 };
-use crate::hud::widgets::{ButtonRect, QuickButton, WorldHudSnapshot, draw_minimap_widgets};
+use crate::hud::widgets::{WorldHudSnapshot, draw_minimap_widgets};
 use crate::map::atlas::{LandmarkKind, MapAtlas};
 use crate::map::coords;
 use crate::map::protocol::{
@@ -145,7 +148,6 @@ impl HitBox {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HitId {
-    Quick(QuickButton),
     TopSuicide,
     TopPlayersMode,
     TopTerrain,
@@ -486,6 +488,10 @@ impl MapUiState {
                             self.inspect.view_mode = InspectViewMode::Mount;
                             return actions;
                         }
+                        if hit.tab_pet.is_some_and(|r| r.contains(x, y)) {
+                            self.inspect.view_mode = InspectViewMode::Pet;
+                            return actions;
+                        }
                         if hit.viewport.contains(x, y) {
                             self.inspect.dragging_orbit = true;
                             self.inspect.last_orbit_cursor = [x, y];
@@ -822,13 +828,7 @@ impl MapUiState {
     ) {
         self.text_focus = TextFocus::None;
         match id {
-            HitId::Quick(QuickButton::Map) => {
-                self.full_open = !self.full_open;
-                if self.full_open {
-                    self.interactive = true;
-                }
-            }
-            HitId::Quick(QuickButton::Terrain) | HitId::TopTerrain => {
+            HitId::TopTerrain => {
                 settings::update(|s| {
                     let next = match s.fullmap.imagery {
                         MapImageryMode::Stylized => MapImageryMode::Terrain,
@@ -838,15 +838,15 @@ impl MapUiState {
                     s.minimap.imagery = next;
                 });
             }
-            HitId::Quick(QuickButton::Spawns) | HitId::TopSpawns => {
+            HitId::TopSpawns => {
                 self.full_open = true;
                 self.spawns_open = !self.spawns_open;
             }
-            HitId::Quick(QuickButton::Draw) | HitId::TopDraw => {
+            HitId::TopDraw => {
                 self.full_open = true;
                 self.draw_mode = !self.draw_mode;
             }
-            HitId::Quick(QuickButton::Settings) | HitId::TopSettings => {
+            HitId::TopSettings => {
                 self.full_open = true;
                 self.settings_open = !self.settings_open;
             }
@@ -1238,13 +1238,13 @@ impl MapUiState {
             }
         }
 
-        // Beds on minimap (when enabled in minimap layer filter)
+        // Beds on minimap (real ARK `IconBedSelected` / `IconBedUnavailable`)
         if layers.beds {
             for b in extras.beds {
                 let [u, v] = snap.gps.world_to_uv(b.world[0], b.world[1]);
                 if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
-                    let col = if b.is_ready() { palette::BED } else { palette::TEXT_MUTED };
-                    ctx.draw_marker_shape(sx, sy, 4.2, MarkerShape::Bed, col, palette::OUTLINE);
+                    let btex = if b.is_ready() { ArkUiTex::IconBedSelected } else { ArkUiTex::IconBedUnavailable };
+                    ctx.draw_ui_icon(sx - 7.0, sy - 7.0, 14.0, 14.0, Color::rgba(1.0, 1.0, 1.0, 0.96), btex);
                 }
             }
         }
@@ -1274,7 +1274,7 @@ impl MapUiState {
             }
         }
 
-        // Waypoints (including Death Skull)
+        // Waypoints (real ARK `IconPlayerCorpse` for Death Bag + `IconMapMarker` for pins)
         if layers.waypoints {
             for wp in waypoints {
                 if !wp.show_minimap && !wp.display.contains(WaypointDisplay::MAP_ICON) {
@@ -1287,9 +1287,11 @@ impl MapUiState {
                 }
                 let [u, v] = snap.gps.world_to_uv(wp.world[0], wp.world[1]);
                 if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
-                    let shape = if wp.is_death { MarkerShape::Skull } else { wp.icon.shape() };
-                    let sz = if wp.is_death { 5.8 } else { 4.5 };
-                    ctx.draw_marker_shape(sx, sy, sz, shape, Color::from_hex(&wp.color_hex, 0.96), palette::OUTLINE);
+                    if wp.is_death {
+                        ctx.draw_ui_icon(sx - 8.0, sy - 8.0, 16.0, 16.0, Color::rgba(1.0, 1.0, 1.0, 0.98), ArkUiTex::IconPlayerCorpse);
+                    } else {
+                        ctx.draw_ui_icon(sx - 7.0, sy - 7.0, 14.0, 14.0, Color::from_hex(&wp.color_hex, 0.96), ArkUiTex::IconMapMarker);
+                    }
                 }
             }
         }
@@ -1308,40 +1310,41 @@ impl MapUiState {
         // Local player heading & look line
         let arrow_rad = coords::yaw_to_screen_angle_rad(snap.player_yaw_deg, rot_rad);
         let cam_rad = coords::yaw_to_screen_angle_rad(snap.camera_yaw_deg, rot_rad);
-        ctx.draw_line(cx, cy, cx + cam_rad.cos() * 14.0, cy + cam_rad.sin() * 14.0, 1.5, palette::ACCENT.with_alpha(0.45));
-        ctx.draw_chevron(cx, cy, arrow_rad, 6.5, palette::TEXT_PRIMARY, palette::OUTLINE);
+        ctx.draw_line(cx, cy, cx + cam_rad.cos() * 14.0, cy + cam_rad.sin() * 14.0, 1.5, palette::ARK_HIGHLIGHT.with_alpha(0.45));
+        ctx.draw_chevron(cx, cy, arrow_rad, 6.5, palette::ARK_HEADER_TEXT, palette::OUTLINE);
 
+        // Authentic ARK translucent cyan-teal bezel (`BorderBg` + `BaseBorderNormal` + subtle vignette)
         if circular {
-            ctx.stroke_circle(cx, cy, radius, 1.0, 64, palette::BORDER);
+            ctx.stroke_circle(cx, cy, radius, 3.0, 64, Color::hex(0x001D29, 0.72));
+            ctx.stroke_circle(cx, cy, radius, 1.4, 64, palette::ARK_BEVEL);
+            ctx.stroke_circle(cx, cy, radius - 2.0, 1.0, 64, palette::ARK_HIGHLIGHT.with_alpha(0.42));
         } else {
-            ctx.stroke_rect(x, y, size, size, 1.0, palette::BORDER);
+            // Subtle inner dark vignette strip along minimap edges
+            ctx.stroke_rect(x + 1.0, y + 1.0, size - 2.0, size - 2.0, 4.0, Color::hex(0x00141E, 0.42));
+            ctx.draw_nine_slice(x - 2.0, y - 2.0, size + 4.0, size + 4.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.88), tex_ref(ArkUiTex::BorderBg));
+            ctx.draw_nine_slice(x - 1.0, y - 1.0, size + 2.0, size + 2.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.78), tex_ref(ArkUiTex::BaseBorderNormal));
+            ctx.stroke_rect(x, y, size, size, 1.0, palette::ARK_HIGHLIGHT.with_alpha(0.35));
         }
-        let n_angle = if cfg.minimap.heading_up {
-            -std::f32::consts::FRAC_PI_2 - (snap.player_yaw_deg + 90.0).to_radians()
+        // Subtle ARK compass ticks (`N / E / S / W`) in shadowed `#80E7FF`
+        let base_rot = if cfg.minimap.heading_up {
+            -(snap.player_yaw_deg + 90.0).to_radians()
         } else {
-            -std::f32::consts::FRAC_PI_2
+            0.0
         };
-        let nx = cx + n_angle.cos() * (radius - 9.0);
-        let ny = cy + n_angle.sin() * (radius - 9.0);
-        ctx.draw_text_centered(nx, ny, "N", FontKind::Small, 0.72, palette::TEXT_MUTED, true, true);
-
-        let hover = if self.interactive { Some(self.cursor) } else { None };
-        let btns: Vec<ButtonRect> = draw_minimap_widgets(
-            ctx,
-            snap,
-            &cfg.widgets,
-            x,
-            y + size,
-            size,
-            cfg.minimap.imagery == MapImageryMode::Terrain,
-            self.spawns_open,
-            self.draw_mode,
-            self.settings_open,
-            hover,
-        );
-        for b in btns {
-            self.hit_boxes.push(HitBox { x: b.x, y: b.y, w: b.w, h: b.h, id: HitId::Quick(b.action) });
+        for (lbl, ang, col) in [
+            ("N", -std::f32::consts::FRAC_PI_2, palette::ARK_HEADER_TEXT),
+            ("E", 0.0, palette::ARK_MUTED_TEXT),
+            ("S", std::f32::consts::FRAC_PI_2, palette::ARK_MUTED_TEXT),
+            ("W", std::f32::consts::PI, palette::ARK_MUTED_TEXT),
+        ] {
+            let a = ang + base_rot;
+            let dist_r = if circular { radius - 10.0 } else { radius - 11.0 };
+            let lx = (cx + a.cos() * dist_r).clamp(x + 9.0, x + size - 9.0);
+            let ly = (cy + a.sin() * dist_r).clamp(y + 9.0, y + size - 9.0);
+            ctx.draw_styled_text(lx, ly, lbl, TextStyle::UiSemiBold, FontKind::Small, 0.68, col, TextAlign::Center, true);
         }
+
+        draw_minimap_widgets(ctx, snap, &cfg.widgets, x, y + size, size);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1388,21 +1391,34 @@ impl MapUiState {
         self.last_viewport = vp;
 
         let alpha = cfg.fullmap.opacity.clamp(0.30, 0.98);
-        ctx.fill_rect(px, py, total_w, total_h, palette::BG_PANEL.with_alpha(alpha));
-        ctx.stroke_rect(px, py, total_w, total_h, 1.0, palette::BORDER);
+        // Authentic ARK translucent cyan-teal glass frame (`Big_Background` + `BorderBg` + `PanelBorderHighlight`)
+        draw_ark_panel(ctx, px, py, total_w, total_h, alpha.max(0.84), true);
 
-        // Top toolbar
-        ctx.fill_rect(px, py, total_w, top_bar_h, palette::BG_SURFACE.with_alpha(0.95));
-        ctx.draw_line(px, py + top_bar_h, px + total_w, py + top_bar_h, 1.0, palette::BORDER);
+        // Top ARK header bar (`GoBoldRegular30` uppercase map title + `SplittingLine` divider)
+        draw_ark_divider(ctx, px + 8.0, py + top_bar_h, total_w - 16.0);
 
+        let pretty_map = match snap.map_name.as_str() {
+            "TheIsland" => "THE ISLAND",
+            other => other,
+        };
         let cursor_label = if let Some((cu, cv)) = fullmap_screen_to_uv(self.cursor[0], self.cursor[1], vp) {
             let (wx, wy) = snap.gps.uv_to_world(cu, cv);
             let (la, lo) = snap.gps.world_to_lat_lon(wx, wy);
-            format!("{}   {la:04.1}, {lo:04.1}   {:.1}x", snap.map_name, self.zoom)
+            format!("{}  •  {la:04.1}, {lo:04.1}  •  {:.1}x", pretty_map.to_ascii_uppercase(), self.zoom)
         } else {
-            format!("{}   {:.1}, {:.1}   {:.1}x", snap.map_name, snap.lat, snap.lon, self.zoom)
+            format!("{}  •  {:.1}, {:.1}  •  {:.1}x", pretty_map.to_ascii_uppercase(), snap.lat, snap.lon, self.zoom)
         };
-        ctx.draw_text(px + 10.0, py + 7.0, &cursor_label, FontKind::Small, 0.84, palette::TEXT_PRIMARY);
+        ctx.draw_styled_text(
+            px + 12.0,
+            py + top_bar_h * 0.5,
+            &cursor_label,
+            TextStyle::HeaderGoBold,
+            FontKind::Normal,
+            0.82,
+            palette::ARK_HEADER_TEXT,
+            TextAlign::Left,
+            true,
+        );
 
         // Right-aligned toolbar buttons (including Skull Suicide button & Players/ESP toggle)
         let mut bx = px + total_w - 6.0;
@@ -1470,6 +1486,8 @@ impl MapUiState {
         }
 
         draw_fullmap_gps_ticks(ctx, vp, snap);
+        // Subtle ARK `BaseBorderNormal` framing the official map canvas
+        ctx.draw_nine_slice(map_x, map_y, map_w, map_h, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.72), tex_ref(ArkUiTex::BaseBorderNormal));
 
         let layers = cfg.fullmap_layers;
 
@@ -1535,7 +1553,7 @@ impl MapUiState {
             }
         }
 
-        // Clickable Beds on full map (with cooldown visual indicator)
+        // Clickable Beds on full map (real ARK `IconBedSelected` / `IconBedUnavailable`)
         if layers.beds {
             for b in extras.beds {
                 let [u, v] = snap.gps.world_to_uv(b.world[0], b.world[1]);
@@ -1544,18 +1562,19 @@ impl MapUiState {
                     continue;
                 }
                 let ready = b.is_ready();
-                let col = if ready { palette::BED } else { palette::TEXT_MUTED };
+                let col = if ready { palette::BED } else { palette::ARK_MUTED_TEXT };
                 let hovered = (self.cursor[0] - sx).powi(2) + (self.cursor[1] - sy).powi(2) <= 15.0 * 15.0;
                 if hovered {
-                    ctx.stroke_circle(sx, sy, 11.0, 1.5, 24, palette::ACCENT_AMBER);
+                    ctx.stroke_circle(sx, sy, 13.0, 1.5, 24, palette::ARK_HIGHLIGHT);
                 }
-                ctx.draw_marker_shape(sx, sy, 6.2, MarkerShape::Bed, col, palette::OUTLINE);
+                let btex = if ready { ArkUiTex::IconBedSelected } else { ArkUiTex::IconBedUnavailable };
+                ctx.draw_ui_icon(sx - 11.0, sy - 11.0, 22.0, 22.0, Color::rgba(1.0, 1.0, 1.0, 0.98), btex);
                 let lbl = if ready {
                     b.name.clone()
                 } else {
                     format!("{} ({})", b.name, b.cooldown_label())
                 };
-                ctx.draw_text_centered(sx, sy + 10.0, &lbl, FontKind::Small, 0.70, col, true, false);
+                ctx.draw_styled_text(sx, sy + 14.0, &lbl, TextStyle::UiSemiBold, FontKind::Small, 0.70, col, TextAlign::Center, false);
             }
         }
 
@@ -1610,12 +1629,15 @@ impl MapUiState {
                 }
                 let selected = self.selected_wp_id.as_deref() == Some(wp.id.as_str());
                 if selected {
-                    ctx.stroke_circle(sx, sy, 11.0, 1.5, 24, palette::ACCENT);
+                    ctx.stroke_circle(sx, sy, 14.0, 1.5, 24, palette::ARK_HIGHLIGHT);
                 }
-                let shape = if wp.is_death { MarkerShape::Skull } else { wp.icon.shape() };
-                let sz = if wp.is_death { 8.0 } else { 6.5 };
-                ctx.draw_marker_shape(sx, sy, sz, shape, Color::from_hex(&wp.color_hex, 0.98), palette::OUTLINE);
-                ctx.draw_text_centered(sx, sy - 15.0, &wp.name, FontKind::Small, 0.76, palette::TEXT_PRIMARY, true, false);
+                if wp.is_death {
+                    ctx.draw_ui_icon(sx - 12.0, sy - 12.0, 24.0, 24.0, Color::rgba(1.0, 1.0, 1.0, 0.98), ArkUiTex::IconPlayerCorpse);
+                } else {
+                    ctx.draw_ui_icon(sx - 10.0, sy - 10.0, 20.0, 20.0, Color::from_hex(&wp.color_hex, 0.98), ArkUiTex::IconMapMarker);
+                }
+                let wcol = if wp.is_death { palette::DEATH_SKULL } else { palette::ARK_UI_TEXT };
+                ctx.draw_styled_text(sx, sy - 17.0, &wp.name, TextStyle::UiSemiBold, FontKind::Small, 0.76, wcol, TextAlign::Center, false);
             }
         }
 
@@ -1650,8 +1672,7 @@ impl MapUiState {
         // Optional bottom sub-bar (Draw controls or selected Waypoint editor with Map/World/Beam/Arrow toggles)
         if sub_bar_h > 0.0 {
             let sy = map_y + map_h;
-            ctx.fill_rect(px, sy, total_w, sub_bar_h, palette::BG_SURFACE.with_alpha(0.96));
-            ctx.draw_line(px, sy, px + total_w, sy, 1.0, palette::BORDER);
+            draw_ark_box(ctx, px + 2.0, sy, total_w - 4.0, sub_bar_h, false);
             if self.draw_mode {
                 self.draw_drawing_bar(ctx, px + 8.0, sy + 4.0);
             } else if let Some(wp) = self.selected_wp_id.as_deref().and_then(|id| waypoints.iter().find(|w| w.id == id)) {
@@ -1673,24 +1694,15 @@ impl MapUiState {
             && self.cursor[0] <= x + w
             && self.cursor[1] >= y
             && self.cursor[1] <= y + h;
-        let bg = if active {
-            palette::DANGER_BG
+        let st = if active {
+            ArkBtnState::Pressed
         } else if hover {
-            palette::DANGER_HOVER
+            ArkBtnState::Hover
         } else {
-            palette::BG_PANEL
+            ArkBtnState::Normal
         };
-        let border = if active || hover { palette::DANGER } else { palette::BORDER };
-        ctx.fill_rect(x, y, w, h, bg);
-        ctx.stroke_rect(x, y, w, h, 1.0, border);
-        ctx.draw_marker_shape(
-            x + w * 0.5,
-            y + h * 0.5,
-            6.0,
-            MarkerShape::Skull,
-            palette::DEATH_SKULL,
-            palette::OUTLINE_DARK,
-        );
+        draw_ark_button(ctx, x, y, w, h, "", st, true, 0.72);
+        ctx.draw_ui_icon(x + (w - 14.0) * 0.5, y + (h - 14.0) * 0.5, 14.0, 14.0, Color::hex(0xFFE5E5, 1.0), ArkUiTex::SkullIcon);
         self.hit_boxes.push(HitBox { x, y, w, h, id: HitId::TopSuicide });
     }
 
@@ -1754,21 +1766,19 @@ impl MapUiState {
     }
 
     fn draw_spawns_drawer(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, atlas: &MapAtlas) {
-        ctx.fill_rect(x, y, w, h, palette::BG_SURFACE.with_alpha(0.95));
-        ctx.draw_line(x + w, y, x + w, y + h, 1.0, palette::BORDER);
+        draw_ark_box(ctx, x + 2.0, y, w - 4.0, h, false);
 
         let pad = 8.0;
         let iw = w - pad * 2.0;
         let mut cy = y + 8.0;
 
         let tw = (iw - 4.0) * 0.5;
-        self.draw_btn(ctx, x + pad, cy, tw, 20.0, "Dinos", self.spawn_tab == SpawnTab::Dinos, HitId::SpawnTabDinos);
-        self.draw_btn(ctx, x + pad + tw + 4.0, cy, tw, 20.0, "Resources", self.spawn_tab == SpawnTab::Resources, HitId::SpawnTabResources);
-        cy += 26.0;
+        self.draw_btn(ctx, x + pad, cy, tw, 22.0, "DINOS", self.spawn_tab == SpawnTab::Dinos, HitId::SpawnTabDinos);
+        self.draw_btn(ctx, x + pad + tw + 4.0, cy, tw, 22.0, "RESOURCES", self.spawn_tab == SpawnTab::Resources, HitId::SpawnTabResources);
+        cy += 28.0;
 
         let focused = self.text_focus == TextFocus::SpawnSearch;
-        ctx.fill_rect(x + pad, cy, iw, 22.0, palette::BG_PANEL);
-        ctx.stroke_rect(x + pad, cy, iw, 22.0, 1.0, if focused { palette::ACCENT } else { palette::BORDER });
+        draw_ark_box(ctx, x + pad, cy, iw, 22.0, focused);
         let search_txt = if self.spawn_search.is_empty() && !focused {
             "Search species or resource...".to_string()
         } else if focused {
@@ -1815,9 +1825,8 @@ impl MapUiState {
                 }
                 if let Some(d) = self.selected_dino.and_then(|i| atlas.dinos.get(i)) {
                     let sy = y + h - stat_h - 4.0;
-                    ctx.fill_rect(x + pad, sy, iw, stat_h, palette::BG_PANEL);
-                    ctx.stroke_rect(x + pad, sy, iw, stat_h, 1.0, palette::BORDER);
-                    ctx.draw_text(x + pad + 6.0, sy + 5.0, &d.name, FontKind::Small, 0.84, palette::TEXT_PRIMARY);
+                    draw_ark_box(ctx, x + pad, sy, iw, stat_h, false);
+                    ctx.draw_styled_text(x + pad + 6.0, sy + 11.0, &d.name.to_ascii_uppercase(), TextStyle::HeaderGoBold, FontKind::Small, 0.80, palette::ARK_HEADER_TEXT, TextAlign::Left, true);
                     let role = match (d.rideable, d.flyer) {
                         (true, true) => "Flyer",
                         (true, false) => "Rideable",
@@ -1856,8 +1865,7 @@ impl MapUiState {
     }
 
     fn draw_settings_drawer(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, cfg: &MapSettings) {
-        ctx.fill_rect(x, y, w, h, palette::BG_SURFACE.with_alpha(0.95));
-        ctx.draw_line(x, y, x, y + h, 1.0, palette::BORDER);
+        draw_ark_box(ctx, x + 2.0, y, w - 4.0, h, false);
 
         let pad = 8.0;
         let iw = w - pad * 2.0;
@@ -2015,17 +2023,14 @@ impl MapUiState {
             && self.cursor[0] <= x + w
             && self.cursor[1] >= y
             && self.cursor[1] <= y + h;
-        let bg = if active {
-            palette::BG_ACTIVE
+        let st = if active {
+            ArkBtnState::Pressed
         } else if hover {
-            palette::BG_HOVER
+            ArkBtnState::Hover
         } else {
-            palette::BG_PANEL
+            ArkBtnState::Normal
         };
-        let border = if active { palette::ACCENT } else { palette::BORDER };
-        ctx.fill_rect(x, y, w, h, bg);
-        ctx.stroke_rect(x, y, w, h, 1.0, border);
-        ctx.draw_text_centered(x + w * 0.5, y + h * 0.5, label, FontKind::Small, 0.72, palette::TEXT_PRIMARY, true, true);
+        draw_ark_button(ctx, x, y, w, h, label, st, false, 0.72);
         self.hit_boxes.push(HitBox { x, y, w, h, id });
     }
 
@@ -2036,10 +2041,13 @@ impl MapUiState {
             && self.cursor[0] <= x + w
             && self.cursor[1] >= y
             && self.cursor[1] <= y + h;
-        if active || hover {
-            ctx.fill_rect(x, y, w, h, if active { palette::BG_ACTIVE } else { palette::BG_HOVER });
+        if active {
+            ctx.draw_nine_slice(x, y, w, h, 3.0, Color::rgba(1.0, 1.0, 1.0, 0.92), tex_ref(ArkUiTex::StatsBtnPressed));
+        } else if hover {
+            ctx.draw_nine_slice(x, y, w, h, 3.0, Color::rgba(1.0, 1.0, 1.0, 0.85), tex_ref(ArkUiTex::StatsBtnHover));
         }
-        ctx.draw_text(x + 5.0, y + 3.0, label, FontKind::Small, 0.76, palette::TEXT_PRIMARY);
+        let fg = if active { palette::ARK_HEADER_TEXT } else { palette::ARK_UI_TEXT };
+        ctx.draw_styled_text(x + 6.0, y + h * 0.5, label, TextStyle::UiSemiBold, FontKind::Small, 0.75, fg, TextAlign::Left, true);
         self.hit_boxes.push(HitBox { x, y, w, h, id });
     }
 

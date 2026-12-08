@@ -1,7 +1,9 @@
-//! Pure-Rust offline HTML5 Canvas UI preview exporter that feeds the exact same Rust
-//! `pings`, `hud::beacons`, `hud::esp`, `map::ui`, `hud::modals`, and `hud::inspect`
-//! `DrawList` renderers with realistic mock ARK world state across all 6 core scenarios.
+//! Pure-Rust offline HTML5 Canvas UI preview exporter (`#[cfg(test)]` ONLY) that feeds the exact
+//! same Rust `pings`, `hud::beacons`, `hud::esp`, `map::ui`, `hud::modals`, and `hud::inspect`
+//! `DrawList` renderers with realistic mock ARK world state across all 6 core scenarios,
+//! embedding real decoded cooked ARK UI PNGs (`ARK_PREVIEW_ASSETS_DIR`) as base64 data URIs.
 
+use crate::hud::ark_ui::ArkUiTex;
 use crate::hud::beacons::{
     DEATH_WAYPOINT_ID, DeathWaypointState, WaypointDisplay, draw_world_waypoints,
 };
@@ -10,7 +12,9 @@ use crate::hud::draw_cmd::{DrawCmd, DrawList, TextureRef};
 use crate::hud::esp::{
     ClientPlayerMode, LivePlayerEntry, ServerPlayerVisibility, draw_friendly_esp,
 };
-use crate::hud::inspect::{InspectDino, InspectItem, InspectViewMode, PlayerLoadout};
+use crate::hud::inspect::{
+    CharacterStats, InspectDino, InspectItem, InspectViewMode, PlayerLoadout,
+};
 use crate::hud::modals::MapBedPin;
 use crate::hud::widgets::WorldHudSnapshot;
 use crate::map::atlas::builtin_fallback_atlas;
@@ -19,7 +23,9 @@ use crate::map::protocol::{DrawStroke, ShareScope, Waypoint, WaypointIcon};
 use crate::map::settings::{MapImageryMode, MapSettings};
 use crate::map::ui::{MapDrawExtras, MapUiState};
 use crate::pings::{ActivePing, Ping, draw_pings_to_list};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
 const VIEW_W: f32 = 1280.0;
 const VIEW_H: f32 = 720.0;
@@ -47,9 +53,38 @@ fn mock_vp_matrix(cam: [f32; 3], fov_x_deg: f32, aspect: f32) -> [[f32; 4]; 4] {
     ]
 }
 
+fn mk_item(
+    slot: u8,
+    name: &str,
+    class_name: &str,
+    bp_path: &str,
+    quality: u8,
+    dur: f32,
+    max_dur: f32,
+    stat_val: f32,
+    qty: i32,
+    is_active: bool,
+) -> InspectItem {
+    InspectItem {
+        slot,
+        name: name.into(),
+        class_name: class_name.into(),
+        bp_path: bp_path.into(),
+        quality,
+        rating: quality as f32 * 1.8,
+        durability: dur,
+        max_durability: max_dur,
+        stat_val,
+        quantity: qty,
+        is_active,
+        is_bp: false,
+        is_tek: class_name.contains("Tek") || name.contains("Tek"),
+    }
+}
+
 fn build_mock_world() -> MockWorld {
     let gps = GpsConfig::default();
-    // Player standing near Redwoods / River (Lat 54.2, Lon 48.7), facing East (+X, yaw = 0).
+    // Player standing near Redwoods / Coastline (Lat 54.2, Lon 48.7), facing East (+X, yaw = 0).
     let (px, py) = gps.lat_lon_to_world(54.2, 48.7);
     let player_pos = [px, py, 240.0];
     let snap = WorldHudSnapshot {
@@ -76,15 +111,16 @@ fn build_mock_world() -> MockWorld {
     };
 
     let mut cfg = MapSettings::default();
-    cfg.minimap.size_px = 200.0;
+    cfg.minimap.size_px = 204.0;
     cfg.minimap.imagery = MapImageryMode::Terrain;
     cfg.fullmap.imagery = MapImageryMode::Terrain;
     cfg.fullmap.screen_fraction = 0.80;
     cfg.player_overlay_mode = ClientPlayerMode::MapAndEsp;
     cfg.minimap_layers.beds = true;
+    cfg.widgets.show_quick_buttons = false;
 
     let mut death = DeathWaypointState::default();
-    // Death bag 165 m ahead-left in world view (visible with glowing sky light beam!)
+    // Death bag 165 m ahead-left in world view (visible with glowing sky light beam + SkullIcon!)
     death.on_death(
         DEATH_WAYPOINT_ID.into(),
         [px + 16_500.0, py - 5_800.0, 120.0],
@@ -94,7 +130,7 @@ fn build_mock_world() -> MockWorld {
     );
     let death_wp = death.as_waypoint(snap.steam_id, snap.tribe_id).unwrap();
 
-    // Behind-right tracked waypoint so the off-screen HUD guiding arrow is showcased cleanly!
+    // Behind-right tracked waypoint so the off-screen ARK POI PointerArrow is showcased cleanly!
     let tracked_wp = Waypoint {
         id: "wp_metal".into(),
         owner_steam_id: snap.steam_id,
@@ -103,7 +139,7 @@ fn build_mock_world() -> MockWorld {
         scope: ShareScope::Tribe,
         name: "Metal Peak".into(),
         icon: WaypointIcon::Metal,
-        color_hex: "E8A328".into(),
+        color_hex: "80E7FF".into(),
         world: [px - 18_000.0, py + 11_000.0, 1200.0],
         show_3d: true,
         show_minimap: true,
@@ -120,7 +156,7 @@ fn build_mock_world() -> MockWorld {
         scope: ShareScope::Tribe,
         name: "Central Cave".into(),
         icon: WaypointIcon::Cave,
-        color_hex: "5DA9E9".into(),
+        color_hex: "5CE1FF".into(),
         world: [cave_x, cave_y, 200.0],
         show_3d: false,
         show_minimap: true,
@@ -136,7 +172,7 @@ fn build_mock_world() -> MockWorld {
         owner_name: "Jon".into(),
         tribe_id: 50001,
         scope: ShareScope::Tribe,
-        color_hex: "E8A328".into(),
+        color_hex: "80E7FF".into(),
         width_px: 2.5,
         points: vec![[4870, 5420], [4520, 4810], [4310, 4290], [4690, 4150]],
     }];
@@ -147,13 +183,13 @@ fn build_mock_world() -> MockWorld {
             id: 7,
             pos: [px + 14_200.0, py + 4_100.0, 220.0],
             by: "Sam".into(),
-            color_hex: "E8A328".into(),
+            color_hex: "80E7FF".into(),
             duration_s: 20.0,
         },
         age_s: 2.2,
     }];
 
-    // Clickable beds (one ready, one on cooldown, one sleeping bag)
+    // Clickable beds (ready, cooldown bag, outpost)
     let (b1x, b1y) = gps.lat_lon_to_world(56.8, 43.2);
     let (b2x, b2y) = gps.lat_lon_to_world(37.4, 41.8);
     let (b3x, b3y) = gps.lat_lon_to_world(68.0, 62.5);
@@ -184,7 +220,7 @@ fn build_mock_world() -> MockWorld {
         },
     ];
 
-    // Three live friendly players at exact 12 m, 85 m, and 310 m ahead to showcase distance-scaled ESP!
+    // Three live friendly players at 12 m, 85 m, and 310 m ahead (distance-scaled ESP with zero dark pill boxes!)
     let players = vec![
         LivePlayerEntry {
             steam_id: 76561198000000002,
@@ -192,7 +228,7 @@ fn build_mock_world() -> MockWorld {
             name: "Sam".into(),
             tribe: "Apex".into(),
             tribe_id: 50001,
-            world: [px + 1_176.0, py - 240.0, 240.0], // exact 12 m
+            world: [px + 1_176.0, py - 240.0, 240.0],
             yaw_deg: -25.0,
             hp_pct: 84.0,
             alive: true,
@@ -208,7 +244,7 @@ fn build_mock_world() -> MockWorld {
             name: "Kira".into(),
             tribe: "Apex".into(),
             tribe_id: 50001,
-            world: [px + 8_428.0, py + 1_100.0, 240.0], // exact 85 m
+            world: [px + 8_428.0, py + 1_100.0, 240.0],
             yaw_deg: 40.0,
             hp_pct: 96.0,
             alive: true,
@@ -224,7 +260,7 @@ fn build_mock_world() -> MockWorld {
             name: "Drake".into(),
             tribe: "Ironwing".into(),
             tribe_id: 50009,
-            world: [px + 30_890.0, py - 2_600.0, 260.0], // exact 310 m
+            world: [px + 30_890.0, py - 2_600.0, 260.0],
             yaw_deg: 115.0,
             hp_pct: 78.0,
             alive: true,
@@ -236,6 +272,50 @@ fn build_mock_world() -> MockWorld {
         },
     ];
 
+    let survivor_stats = CharacterStats {
+        current: [420.0, 160.0, 0.0, 100.0, 100.0, 100.0, 0.0, 184.2, 0.0, 0.24, 20.0, 0.0],
+        max: [500.0, 160.0, 200.0, 100.0, 100.0, 100.0, 0.0, 450.0, 0.0, 0.24, 20.0, 0.0],
+        wild_pts: [0; 12],
+        tamed_pts: [40, 6, 0, 0, 0, 0, 0, 35, 0, 16, 10, 0],
+        has_points: false,
+        hypo_insulation: 245.0,
+        hyper_insulation: 180.0,
+    };
+
+    // Authentic Pteranodon stats (HP 1,840, Stam 620, Weight 345.0, Melee 412.5%, Speed 135.0%)
+    let ptero_stats = CharacterStats {
+        current: [1840.0, 620.0, 0.0, 390.0, 3420.0, 100.0, 0.0, 184.2, 3.125, 0.35, 0.0, 0.0],
+        max: [1840.0, 620.0, 1480.0, 390.0, 4200.0, 100.0, 0.0, 345.0, 3.125, 0.35, 0.0, 0.0],
+        wild_pts: [42, 38, 0, 22, 28, 0, 0, 36, 44, 0, 0, 0],
+        tamed_pts: [18, 12, 0, 0, 0, 0, 0, 8, 16, 0, 0, 0],
+        has_points: true,
+        hypo_insulation: 0.0,
+        hyper_insulation: 0.0,
+    };
+
+    let otter_stats = CharacterStats {
+        current: [1420.0, 320.0, 0.0, 999.0, 1840.0, 100.0, 0.0, 142.0, 4.85, 0.0, 0.0, 0.0],
+        max: [1600.0, 320.0, 680.0, 999.0, 2200.0, 100.0, 0.0, 210.0, 4.85, 0.0, 0.0, 0.0],
+        wild_pts: [34, 24, 0, 26, 20, 0, 0, 32, 46, 0, 0, 0],
+        tamed_pts: [14, 0, 0, 0, 0, 0, 0, 10, 28, 0, 0, 0],
+        has_points: true,
+        hypo_insulation: 0.0,
+        hyper_insulation: 0.0,
+    };
+
+    let ptero_saddle = mk_item(
+        5,
+        "Pteranodon Saddle",
+        "PrimalItemArmor_PteroSaddle_C",
+        "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_PteroSaddle.PrimalItemArmor_PteroSaddle_C",
+        5,
+        94.0,
+        100.0,
+        124.0,
+        1,
+        false,
+    );
+
     let loadout = PlayerLoadout {
         steam_id: 76561198000000002,
         pid: 42,
@@ -245,25 +325,27 @@ fn build_mock_world() -> MockWorld {
         hp: 420.0,
         max_hp: 500.0,
         is_live_rig: true,
+        is_female: Some(false),
+        stats: Some(survivor_stats),
         equipped: vec![
-            InspectItem { slot: 0, name: "Tek Helmet".into(), class_name: "PrimalItemArmor_TekHelmet_C".into(), quality: 5, rating: 9.2, durability: 820.0, max_durability: 1000.0, stat_val: 496.0, quantity: 1, is_active: false },
-            InspectItem { slot: 1, name: "Flak Chestpiece".into(), class_name: "PrimalItemArmor_MetalShirt_C".into(), quality: 4, rating: 7.4, durability: 410.0, max_durability: 540.0, stat_val: 385.0, quantity: 1, is_active: false },
-            InspectItem { slot: 2, name: "Flak Leggings".into(), class_name: "PrimalItemArmor_MetalPants_C".into(), quality: 3, rating: 5.8, durability: 260.0, max_durability: 420.0, stat_val: 312.0, quantity: 1, is_active: false },
-            InspectItem { slot: 3, name: "Flak Boots".into(), class_name: "PrimalItemArmor_MetalBoots_C".into(), quality: 4, rating: 7.1, durability: 480.0, max_durability: 510.0, stat_val: 356.0, quantity: 1, is_active: false },
-            InspectItem { slot: 4, name: "Flak Gauntlets".into(), class_name: "PrimalItemArmor_MetalGloves_C".into(), quality: 2, rating: 3.9, durability: 110.0, max_durability: 380.0, stat_val: 244.0, quantity: 1, is_active: false },
-            InspectItem { slot: 8, name: "Riot Shield".into(), class_name: "PrimalItemArmor_TransparentRiotShield_C".into(), quality: 3, rating: 5.2, durability: 2800.0, max_durability: 3200.0, stat_val: 180.0, quantity: 1, is_active: false },
+            mk_item(0, "Tek Helmet", "PrimalItemArmor_TekHelmet_C", "/Game/PrimalEarth/CoreBlueprints/Items/Armor/TEK/PrimalItemArmor_TekHelmet.PrimalItemArmor_TekHelmet_C", 5, 820.0, 1000.0, 496.0, 1, false),
+            mk_item(1, "Flak Chestpiece", "PrimalItemArmor_MetalShirt_C", "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Metal/PrimalItemArmor_MetalShirt.PrimalItemArmor_MetalShirt_C", 4, 410.0, 540.0, 385.0, 1, false),
+            mk_item(2, "Flak Leggings", "PrimalItemArmor_MetalPants_C", "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Metal/PrimalItemArmor_MetalPants.PrimalItemArmor_MetalPants_C", 3, 260.0, 420.0, 312.0, 1, false),
+            mk_item(3, "Flak Boots", "PrimalItemArmor_MetalBoots_C", "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Metal/PrimalItemArmor_MetalBoots.PrimalItemArmor_MetalBoots_C", 4, 480.0, 510.0, 356.0, 1, false),
+            mk_item(4, "Flak Gauntlets", "PrimalItemArmor_MetalGloves_C", "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Metal/PrimalItemArmor_MetalGloves.PrimalItemArmor_MetalGloves_C", 2, 110.0, 380.0, 244.0, 1, false),
+            mk_item(8, "Riot Shield", "PrimalItemArmor_TransparentRiotShield_C", "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Riot/PrimalItemArmor_TransparentRiotShield.PrimalItemArmor_TransparentRiotShield_C", 3, 2800.0, 3200.0, 180.0, 1, false),
         ],
         hotbar: vec![
-            Some(InspectItem { slot: 0, name: "Fab Sniper".into(), class_name: "".into(), quality: 5, rating: 9.4, durability: 180.0, max_durability: 220.0, stat_val: 298.0, quantity: 1, is_active: true }),
-            Some(InspectItem { slot: 1, name: "Pump Shot".into(), class_name: "".into(), quality: 4, rating: 7.6, durability: 210.0, max_durability: 260.0, stat_val: 254.0, quantity: 1, is_active: false }),
-            Some(InspectItem { slot: 2, name: "Tek Rifle".into(), class_name: "".into(), quality: 4, rating: 7.2, durability: 420.0, max_durability: 500.0, stat_val: 218.0, quantity: 1, is_active: false }),
-            Some(InspectItem { slot: 3, name: "Med Brew".into(), class_name: "".into(), quality: 0, rating: 0.0, durability: 0.0, max_durability: 0.0, stat_val: 0.0, quantity: 45, is_active: false }),
-            Some(InspectItem { slot: 4, name: "Bola".into(), class_name: "".into(), quality: 0, rating: 0.0, durability: 0.0, max_durability: 0.0, stat_val: 0.0, quantity: 12, is_active: false }),
-            Some(InspectItem { slot: 5, name: "Cryo Rex".into(), class_name: "".into(), quality: 2, rating: 0.0, durability: 0.0, max_durability: 0.0, stat_val: 0.0, quantity: 1, is_active: false }),
-            Some(InspectItem { slot: 6, name: "Spyglass".into(), class_name: "".into(), quality: 0, rating: 0.0, durability: 0.0, max_durability: 0.0, stat_val: 0.0, quantity: 1, is_active: false }),
-            Some(InspectItem { slot: 7, name: "Grapple".into(), class_name: "".into(), quality: 0, rating: 0.0, durability: 0.0, max_durability: 0.0, stat_val: 0.0, quantity: 20, is_active: false }),
-            Some(InspectItem { slot: 8, name: "Chute".into(), class_name: "".into(), quality: 0, rating: 0.0, durability: 0.0, max_durability: 0.0, stat_val: 0.0, quantity: 5, is_active: false }),
-            Some(InspectItem { slot: 9, name: "Canteen".into(), class_name: "".into(), quality: 1, rating: 0.0, durability: 85.0, max_durability: 100.0, stat_val: 0.0, quantity: 1, is_active: false }),
+            Some(mk_item(0, "Fab Sniper", "PrimalItem_WeaponMachinedSniper_C", "", 5, 180.0, 220.0, 298.0, 1, true)),
+            Some(mk_item(1, "Pump Shotgun", "PrimalItem_WeaponMachinedShotgun_C", "", 4, 210.0, 260.0, 254.0, 1, false)),
+            Some(mk_item(2, "Tek Rifle", "PrimalItem_TekRifle_C", "", 4, 420.0, 500.0, 218.0, 1, false)),
+            Some(mk_item(3, "Med Brew", "PrimalItemConsumable_HealSoup_C", "", 0, 0.0, 0.0, 0.0, 45, false)),
+            Some(mk_item(4, "Bola", "PrimalItem_WeaponBola_C", "", 0, 0.0, 0.0, 0.0, 12, false)),
+            Some(mk_item(5, "Cryo Rex", "PrimalItem_WeaponEmptyCryopod_C", "", 2, 0.0, 0.0, 0.0, 1, false)),
+            Some(mk_item(6, "Spyglass", "PrimalItem_WeaponSpyglass_C", "", 0, 0.0, 0.0, 0.0, 1, false)),
+            Some(mk_item(7, "Grapple", "PrimalItemAmmo_GrapplingHook_C", "", 0, 0.0, 0.0, 0.0, 20, false)),
+            Some(mk_item(8, "Parachute", "PrimalItemConsumable_Parachute_C", "", 0, 0.0, 0.0, 0.0, 5, false)),
+            Some(mk_item(9, "Canteen", "PrimalItemConsumable_CanteenRefillable_C", "", 1, 85.0, 100.0, 0.0, 1, false)),
         ],
         shoulder_pet: Some(InspectDino {
             species: "Otter".into(),
@@ -274,16 +356,28 @@ fn build_mock_world() -> MockWorld {
             max_hp: 1600.0,
             saddle_armor: None,
             saddle_quality: 0,
+            saddle_item: None,
+            stats: Some(otter_stats),
+            is_female: Some(false),
+            imprint_pct: Some(100.0),
+            imprinter: "Sam".into(),
+            color_regions: [14, 18, 42, 0, 18, 5],
         }),
         mount: Some(InspectDino {
-            species: "Argentavis".into(),
-            class_name: "Argent_Character_BP_C".into(),
+            species: "Pteranodon".into(),
+            class_name: "Ptero_Character_BP_C".into(),
             custom_name: "Skystrike".into(),
             level: 291,
-            hp: 9800.0,
-            max_hp: 11200.0,
+            hp: 1840.0,
+            max_hp: 1840.0,
             saddle_armor: Some(124.0),
             saddle_quality: 5,
+            saddle_item: Some(ptero_saddle),
+            stats: Some(ptero_stats),
+            is_female: Some(true),
+            imprint_pct: Some(100.0),
+            imprinter: "Sam".into(),
+            color_regions: [54, 14, 5, 18, 79, 42],
         }),
     };
 
@@ -301,15 +395,27 @@ pub struct PreviewScenario {
     pub list: DrawList,
 }
 
-/// Generates all 6 required UI preview scenarios (plus the 4-click suicide sequence frames & cooldown bed frame)
-/// using the exact same Rust `DrawList` draw paths used in-game!
-pub fn build_all_preview_scenarios() -> (Vec<PreviewScenario>, Vec<DrawList>, DrawList) {
+/// Generates all 6 required ARK-native UI preview scenarios (plus Inspect Survivor/Pet tabs,
+/// 4-click suicide sequence frames, and cooldown bed frame) from the exact same Rust `DrawList` paths!
+pub fn build_all_preview_scenarios() -> (Vec<PreviewScenario>, Vec<DrawList>, DrawList, Vec<DrawList>) {
     let w = build_mock_world();
     let atlas = builtin_fallback_atlas("TheIsland");
     let no_friend = |_: u64| false;
     let map_tex = Some(TextureRef::MapTile { native_res: 0 });
 
-    // --- 1. Compact Minimap + Docked HUD Widgets + Ping + Distance-Scaled ESP (12m/85m/310m) + Sky Beam & Guiding Arrow ---
+    let extras1 = MapDrawExtras {
+        beds: &w.beds,
+        live_players: &w.players,
+        server_policy: ServerPlayerVisibility::All,
+        is_admin: true,
+        inspect_rt_res: 0,
+        force_map_tile_tex: map_tex,
+    };
+
+    let mut cfg_full = w.cfg.clone();
+    cfg_full.minimap.enabled = false;
+
+    // --- Tab 1: In-Game HUD + Minimap + ESP + Sky Beam (NO 5-button webpage strip, NO dark pills!) ---
     let mut s1 = DrawList::new(VIEW_W, VIEW_H);
     draw_world_waypoints(&mut s1, &w.waypoints, w.snap.player_pos, 0.0, 0.0, &w.vp, 0.4);
     draw_friendly_esp(
@@ -324,31 +430,38 @@ pub fn build_all_preview_scenarios() -> (Vec<PreviewScenario>, Vec<DrawList>, Dr
     );
     draw_pings_to_list(&mut s1, &w.pings, &w.vp, Some(w.snap.player_pos), &w.cfg.ping);
     let mut ui1 = MapUiState::default();
-    let extras1 = MapDrawExtras {
-        beds: &w.beds,
-        live_players: &w.players,
-        server_policy: ServerPlayerVisibility::All,
-        is_admin: true,
-        inspect_rt_res: 0,
-        force_map_tile_tex: map_tex,
-    };
     ui1.draw_to_list(&mut s1, &w.snap, &w.cfg, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
 
-    // --- 2. Transparent Full Map with Death Skull, Custom Waypoints, Freehand Drawing, Beds, Live Players, & Spawn Zones ---
-    let mut s2 = DrawList::new(VIEW_W, VIEW_H);
-    let mut ui2 = MapUiState::default();
-    ui2.full_open = true;
-    ui2.interactive = true;
-    ui2.spawns_open = true;
-    ui2.selected_dino = Some(1); // Rex
-    ui2.active_resources.insert("metal".into());
-    ui2.selected_wp_id = Some(DEATH_WAYPOINT_ID.into());
-    ui2.cursor = [700.0, 360.0];
-    let mut cfg2 = w.cfg.clone();
-    cfg2.minimap.enabled = false;
-    ui2.draw_to_list(&mut s2, &w.snap, &cfg2, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
+    // --- Tab 2: Inspecting a Player Riding a Pteranodon (Mount / Survivor / Pet variants!) ---
+    let extras_inspect = MapDrawExtras { inspect_rt_res: 0x20000, ..extras1 };
+    let mut inspect_variants = Vec::with_capacity(3);
+    for mode in [InspectViewMode::Mount, InspectViewMode::Character, InspectViewMode::Pet] {
+        let mut lst = DrawList::new(VIEW_W, VIEW_H);
+        let mut ui = MapUiState::default();
+        ui.full_open = false;
+        ui.interactive = true;
+        ui.inspect.open_for("76561198000000002".into(), "Sam".into());
+        ui.inspect.loadout = Some(w.loadout.clone());
+        ui.inspect.view_mode = mode;
+        ui.cursor = [640.0, 320.0];
+        ui.draw_to_list(&mut lst, &w.snap, &cfg_full, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras_inspect, &no_friend);
+        inspect_variants.push(lst);
+    }
+    let s2_inspect = inspect_variants[0].clone();
 
-    // --- 3. 4-Click Skull Suicide Modal (`Yeah (4)` -> `(3)` -> `(2)` -> `(1)`) ---
+    // --- Tab 3: Full ARK Map & Spawn Explorer ---
+    let mut s3_map = DrawList::new(VIEW_W, VIEW_H);
+    let mut ui3 = MapUiState::default();
+    ui3.full_open = true;
+    ui3.interactive = true;
+    ui3.spawns_open = true;
+    ui3.selected_dino = Some(1); // Rex
+    ui3.active_resources.insert("metal".into());
+    ui3.selected_wp_id = Some(DEATH_WAYPOINT_ID.into());
+    ui3.cursor = [700.0, 360.0];
+    ui3.draw_to_list(&mut s3_map, &w.snap, &cfg_full, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
+
+    // --- Tab 4: 4-Click Skull Suicide ARK Dialog (`YEAH (4)` -> `(3)` -> `(2)` -> `(1)`) ---
     let mut suicide_frames = Vec::with_capacity(4);
     for clicks in [4u8, 3, 2, 1] {
         let mut lst = DrawList::new(VIEW_W, VIEW_H);
@@ -357,99 +470,84 @@ pub fn build_all_preview_scenarios() -> (Vec<PreviewScenario>, Vec<DrawList>, Dr
         ui.interactive = true;
         ui.suicide_modal.open = true;
         ui.suicide_modal.clicks_left = clicks;
-        ui.cursor = [740.0, 412.0];
-        ui.draw_to_list(&mut lst, &w.snap, &cfg2, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
+        ui.cursor = [712.0, 424.0];
+        ui.draw_to_list(&mut lst, &w.snap, &cfg_full, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
         suicide_frames.push(lst);
     }
-    let s3 = suicide_frames[0].clone();
+    let s4_suicide = suicide_frames[0].clone();
 
-    // --- 4. Bed Click `"Wake up at <Bed Name>?"` Modal (Ready & Cooldown variants) ---
-    let mut s4 = DrawList::new(VIEW_W, VIEW_H);
-    let mut ui4 = MapUiState::default();
-    ui4.full_open = true;
-    ui4.interactive = true;
-    ui4.bed_modal.open_for(w.beds[0].clone()); // Main Base (Ready)
-    ui4.cursor = [730.0, 412.0];
-    ui4.draw_to_list(&mut s4, &w.snap, &cfg2, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
-
-    let mut s4_cd = DrawList::new(VIEW_W, VIEW_H);
-    let mut ui4_cd = MapUiState::default();
-    ui4_cd.full_open = true;
-    ui4_cd.interactive = true;
-    ui4_cd.bed_modal.open_for(w.beds[1].clone()); // Volcano Bag (Cooldown 2m 15s)
-    ui4_cd.cursor = [730.0, 412.0];
-    ui4_cd.draw_to_list(&mut s4_cd, &w.snap, &cfg2, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
-
-    // --- 5. Right-Click Player Context Menu ---
-    let mut s5 = DrawList::new(VIEW_W, VIEW_H);
+    // --- Tab 5: Clickable Bed Wake-Up ARK Dialog (Ready & Cooldown variants) ---
+    let mut s5_bed = DrawList::new(VIEW_W, VIEW_H);
     let mut ui5 = MapUiState::default();
     ui5.full_open = true;
     ui5.interactive = true;
-    ui5.player_menu.open_at(648.0, 360.0, w.players[0].clone());
-    ui5.cursor = [700.0, 398.0];
-    ui5.draw_to_list(&mut s5, &w.snap, &cfg2, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
+    ui5.bed_modal.open_for(w.beds[0].clone()); // Main Base (Ready)
+    ui5.cursor = [712.0, 424.0];
+    ui5.draw_to_list(&mut s5_bed, &w.snap, &cfg_full, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
 
-    // --- 6. Player Character & Loadout Inspect Panel (Armor, Hotbar 1-10, Pet, Mount, Live 3D Frame) ---
-    let mut s6 = DrawList::new(VIEW_W, VIEW_H);
+    let mut s5_bed_cd = DrawList::new(VIEW_W, VIEW_H);
+    let mut ui5_cd = MapUiState::default();
+    ui5_cd.full_open = true;
+    ui5_cd.interactive = true;
+    ui5_cd.bed_modal.open_for(w.beds[1].clone()); // Volcano Bag (Cooldown 2m 15s)
+    ui5_cd.cursor = [712.0, 424.0];
+    ui5_cd.draw_to_list(&mut s5_bed_cd, &w.snap, &cfg_full, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
+
+    // --- Tab 6: Right-Click Player Context Menu ---
+    let mut s6_menu = DrawList::new(VIEW_W, VIEW_H);
     let mut ui6 = MapUiState::default();
     ui6.full_open = true;
     ui6.interactive = true;
-    ui6.inspect.open_for("76561198000000002".into(), "Sam".into());
-    ui6.inspect.loadout = Some(w.loadout.clone());
-    ui6.inspect.view_mode = InspectViewMode::Character;
-    ui6.cursor = [640.0, 320.0];
-    let extras6 = MapDrawExtras {
-        inspect_rt_res: 0x20000, // signals live 3D RT slot to HTML5 canvas turntable renderer
-        ..extras1
-    };
-    ui6.draw_to_list(&mut s6, &w.snap, &cfg2, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras6, &no_friend);
+    ui6.player_menu.open_at(648.0, 340.0, w.players[0].clone());
+    ui6.cursor = [700.0, 386.0];
+    ui6.draw_to_list(&mut s6_menu, &w.snap, &cfg_full, &atlas, &w.pings, &w.waypoints, &w.strokes, &[], &extras1, &no_friend);
 
     let scenarios = vec![
         PreviewScenario {
             id: "hud-minimap",
             title: "1. HUD, Minimap, ESP & Sky Beam",
-            subtitle: "Top-right minimap + WoW widgets + downward ping + friendly ESP at 12 m / 85 m / 310 m + additive sky light beam + behind-camera guiding arrow",
+            subtitle: "Official ARK Island map in BorderBg/BaseBorderNormal bevel + single borderless HUD line + zero-box tribe ESP & pings + additive Death Bag sky beam",
             scene_bg: "world",
             list: s1,
         },
         PreviewScenario {
-            id: "full-map",
-            title: "2. Full Map & Spawn Explorer",
-            subtitle: "Transparent full map + Death Skull with Map/World/Beam/Arrow toggles + custom waypoints + tribe drawing + beds + live players + Rex/Metal spawns",
+            id: "inspect-panel",
+            title: "2. Inspect: Riding Pteranodon",
+            subtitle: "ARK UUI_Inventory / UUI_DinoInventory glass panel: Survivor Tek/Flak gear + 10-slot Hotbar + Live 3D + Pteranodon 8 real StatsIcons bars & Ascendant Saddle",
             scene_bg: "world",
-            list: s2,
+            list: s2_inspect,
+        },
+        PreviewScenario {
+            id: "full-map",
+            title: "3. Full ARK Map & Spawn Explorer",
+            subtitle: "Big_Background + BorderBg + PanelBorderHighlight frame over official ARK Island map, GoBoldRegular30 header, StatsButton controls, real ARK Bed/Corpse icons",
+            scene_bg: "world",
+            list: s3_map,
         },
         PreviewScenario {
             id: "suicide-modal",
-            title: "3. Skull Suicide (4-Click Modal)",
-            subtitle: "Toolbar skull button -> \"Are you sure you want to fucking die?\" -> click Yeah (4) -> (3) -> (2) -> (1) -> sends arkmods suicide",
+            title: "4. 4-Click Skull Suicide Dialog",
+            subtitle: "ARK ConfirmationDialogGeneric glass modal + SkullIcon + StatsButtonNormal_Danger YEAH (4) -> (3) -> (2) -> (1)",
             scene_bg: "world",
-            list: s3,
+            list: s4_suicide,
         },
         PreviewScenario {
             id: "bed-modal",
-            title: "4. Clickable Bed Wake-Up Modal",
-            subtitle: "Clicking a bed on the full map opens \"Wake up at <Bed Name>?\" with live cooldown validation -> sends arkmods bedwake <id>",
+            title: "5. Clickable Bed Wake-Up Dialog",
+            subtitle: "ARK ConfirmationDialogGeneric Fast Travel dialog + IconBedSelected / IconBedUnavailable + StatusColorGood (#00AE00) Ready state",
             scene_bg: "world",
-            list: s4,
+            list: s5_bed,
         },
         PreviewScenario {
             id: "player-menu",
-            title: "5. Right-Click Player Context Menu",
-            subtitle: "Right-clicking any player on the full map offers Inspect Loadout, Set Waypoint, Track / Guiding Arrow, Follow on Map, and Admin Teleport",
+            title: "6. Right-Click Player Context Menu",
+            subtitle: "ARK ToolTipBg + BaseBorderNormal + SplittingLine + StatsButtonHover row highlight for Inspect Loadout, Waypoint, Track, Follow & Admin TP",
             scene_bg: "world",
-            list: s5,
-        },
-        PreviewScenario {
-            id: "inspect-panel",
-            title: "6. Loadout & Live 3D Inspect Panel",
-            subtitle: "Equipped armor + durability, Hotbar 1-10 + active weapon, Otter shoulder pet, Argentavis mount + saddle, and live animated UPreviewImage 3D rig",
-            scene_bg: "world",
-            list: s6,
+            list: s6_menu,
         },
     ];
 
-    (scenarios, suicide_frames, s4_cd)
+    (scenarios, suicide_frames, s5_bed_cd, inspect_variants)
 }
 
 fn color_to_json(c: Color) -> String {
@@ -471,7 +569,7 @@ fn f3(v: f32) -> f32 {
 }
 
 fn draw_list_to_json(list: &DrawList) -> String {
-    let mut out = String::with_capacity(list.cmds.len() * 96 + 64);
+    let mut out = String::with_capacity(list.cmds.len() * 110 + 64);
     let _ = write!(out, "{{\"w\":{},\"h\":{},\"cmds\":[", list.clip_x, list.clip_y);
     for (i, cmd) in list.cmds.iter().enumerate() {
         if i > 0 {
@@ -516,19 +614,29 @@ fn draw_list_to_json(list: &DrawList) -> String {
                 }
                 out.push_str("]}");
             }
-            DrawCmd::Text { x, y, text, font, scale, color, align, center_y, shadow } => {
+            DrawCmd::NineSlice { x, y, w, h, border_px, tint, tex, blend } => {
+                let uvb = tex.ark_tex().map_or(0.25, ArkUiTex::uv_border);
+                let _ = write!(
+                    out,
+                    "{{\"t\":\"nineslice\",\"x\":{},\"y\":{},\"w\":{},\"h\":{},\"bp\":{},\"uvb\":{},\"c\":{},\"tex\":\"{}\",\"b\":\"{}\"}}",
+                    f1(*x), f1(*y), f1(*w), f1(*h), f1(*border_px), f3(uvb),
+                    color_to_json(*tint), tex.tag_str(), blend.as_str()
+                );
+            }
+            DrawCmd::Text { x, y, text, font, style, scale, color, align, center_y, shadow } => {
                 let fsz = match font {
-                    FontKind::Small => 13.0,
-                    FontKind::Normal => 15.5,
-                    FontKind::Big => 20.0,
+                    FontKind::Small => 13.5,
+                    FontKind::Normal => 16.0,
+                    FontKind::Big => 21.0,
                 } * scale;
                 let _ = write!(
                     out,
-                    "{{\"t\":\"text\",\"x\":{},\"y\":{},\"s\":\"{}\",\"px\":{},\"c\":{},\"a\":\"{}\",\"cy\":{},\"sh\":{}}}",
+                    "{{\"t\":\"text\",\"x\":{},\"y\":{},\"s\":\"{}\",\"px\":{},\"st\":\"{}\",\"c\":{},\"a\":\"{}\",\"cy\":{},\"sh\":{}}}",
                     f1(*x),
                     f1(*y),
                     ark_loader_abi::shared::json_escape(text),
                     f1(fsz),
+                    style.as_str(),
                     color_to_json(*color),
                     align.as_str(),
                     center_y,
@@ -584,11 +692,68 @@ fn draw_list_to_json(list: &DrawList) -> String {
     out
 }
 
+/// Zero-dependency pure-Rust Base64 encoder for embedding decoded ARK `.png` textures in offline HTML5 previews.
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+/// Loads all `.png` files from `dir` as `{ "<stem>": "data:image/png;base64,..." }` JSON.
+fn load_assets_dir_json(dir: Option<&Path>) -> String {
+    let mut map: BTreeMap<String, String> = BTreeMap::new();
+    if let Some(d) = dir {
+        if let Ok(entries) = std::fs::read_dir(d) {
+            for ent in entries.flatten() {
+                let path = ent.path();
+                if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+                    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                        // Skip large contact sheet PNG if present in ui-kit output dir.
+                        if stem.eq_ignore_ascii_case("ui-kit-sheet") {
+                            continue;
+                        }
+                        if let Ok(bytes) = std::fs::read(&path) {
+                            let uri = format!("data:image/png;base64,{}", base64_encode(&bytes));
+                            map.insert(stem.to_string(), uri);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = String::from("{");
+    for (i, (k, v)) in map.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "\"{}\":\"{}\"", ark_loader_abi::shared::json_escape(k), v);
+    }
+    out.push('}');
+    out
+}
+
 /// Generates a single self-contained interactive HTML5 Canvas preview embedding all 6 Rust-rendered
-/// `DrawCmd` views plus interactive 4-click Suicide stepper, Bed Cooldown toggle, ESP Distance Curve
-/// scrubber, and drag-to-orbit 3D Inspect viewport.
+/// ARK-native `DrawCmd` views + real decoded official ARK PNG textures (when `ARK_PREVIEW_ASSETS_DIR` is set).
 pub fn generate_preview_html() -> String {
-    let (scenarios, suicide_frames, bed_cd_frame) = build_all_preview_scenarios();
+    let assets_dir = std::env::var("ARK_PREVIEW_ASSETS_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from);
+    generate_preview_html_with_assets(assets_dir.as_deref())
+}
+
+pub fn generate_preview_html_with_assets(assets_dir: Option<&Path>) -> String {
+    let (scenarios, suicide_frames, bed_cd_frame, inspect_variants) = build_all_preview_scenarios();
 
     let mut scenes_json = String::from("[");
     for (i, sc) in scenarios.iter().enumerate() {
@@ -616,14 +781,30 @@ pub fn generate_preview_html() -> String {
     }
     suicide_json.push(']');
 
-    let bed_cd_json = draw_list_to_json(&bed_cd_frame);
+    let mut inspect_json = String::from("[");
+    for (i, f) in inspect_variants.iter().enumerate() {
+        if i > 0 {
+            inspect_json.push(',');
+        }
+        inspect_json.push_str(&draw_list_to_json(f));
+    }
+    inspect_json.push(']');
 
-    let mut html = String::with_capacity(scenes_json.len() + suicide_json.len() + bed_cd_json.len() + 14_000);
+    let bed_cd_json = draw_list_to_json(&bed_cd_frame);
+    let assets_json = load_assets_dir_json(assets_dir);
+
+    let mut html = String::with_capacity(
+        scenes_json.len() + suicide_json.len() + inspect_json.len() + bed_cd_json.len() + assets_json.len() + 24_000,
+    );
     html.push_str(HTML_HEAD);
-    html.push_str("const SCENES = ");
+    html.push_str("const ARK_ASSETS_DATA = ");
+    html.push_str(&assets_json);
+    html.push_str(";\nconst SCENES = ");
     html.push_str(&scenes_json);
     html.push_str(";\nconst SUICIDE_STEPS = ");
     html.push_str(&suicide_json);
+    html.push_str(";\nconst INSPECT_VIEWS = ");
+    html.push_str(&inspect_json);
     html.push_str(";\nconst BED_COOLDOWN_FRAME = ");
     html.push_str(&bed_cd_json);
     html.push_str(";\n");
@@ -636,14 +817,14 @@ const HTML_HEAD: &str = r##"<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>ARK v2 Map / HUD / Social / Inspect — Offline Rust DrawCmd Preview</title>
+<title>ARK-Native UI — Offline Rust DrawCmd + Real Cooked Texture Preview</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    background: #090d13;
-    color: #e8eef5;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    padding: 14px 18px 24px;
+    background: #02141c;
+    color: #bcf4ff;
+    font-family: "Open Sans", "Segoe UI", Roboto, sans-serif;
+    padding: 12px 16px 22px;
   }
   header {
     display: flex;
@@ -651,58 +832,65 @@ const HTML_HEAD: &str = r##"<!DOCTYPE html>
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    border-bottom: 1px solid #222e3e;
-    padding-bottom: 10px;
-    margin-bottom: 12px;
+    border-bottom: 1px solid #117f9a;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
   }
-  h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.2px; }
-  .meta { font-size: 12px; color: #94a3b8; }
-  .tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 12px;
+  h1 {
+    font-family: Impact, "Arial Narrow", "Segoe UI Semibold", sans-serif;
+    font-size: 17px;
+    letter-spacing: 0.9px;
+    color: #88e9ff;
+    text-transform: uppercase;
   }
+  .meta { font-size: 12px; color: #71c8d6; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
   .tab {
-    background: #0f151e;
-    color: #cbd5e1;
-    border: 1px solid #2a3647;
-    padding: 6px 10px;
+    background: rgba(8, 97, 123, 0.72);
+    color: #bcf4ff;
+    border: 1px solid #117f9a;
+    padding: 6px 11px;
     font-size: 12px;
+    font-weight: 600;
     cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
   }
-  .tab:hover { background: #1c2736; }
-  .tab.active { background: #263448; border-color: #e8a328; color: #f8fafc; }
+  .tab:hover { border-color: #7be7ff; color: #ffffff; }
+  .tab.active { background: #21829c; border-color: #80e7ff; color: #ffffff; box-shadow: 0 0 8px rgba(128,231,255,0.35); }
   .toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    background: #0d1219;
-    border: 1px solid #243041;
-    padding: 8px 12px;
+    background: rgba(0, 42, 58, 0.85);
+    border: 1px solid #117f9a;
+    padding: 7px 12px;
     margin-bottom: 10px;
     font-size: 12px;
-    color: #94a3b8;
+    color: #bcf4ff;
   }
-  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .btn {
-    background: #141c28;
-    color: #e8eef5;
-    border: 1px solid #2a3647;
-    padding: 4px 9px;
-    font-size: 12px;
+    background: #08617b;
+    color: #bcf4ff;
+    border: 1px solid #117f9a;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
     cursor: pointer;
   }
-  .btn:hover { background: #1e2938; }
-  .btn.danger { background: #3b181c; border-color: #c94a4a; }
-  .btn.danger:hover { background: #5a2026; }
+  .btn:hover { border-color: #7be7ff; color: #fff; }
+  .btn.active { background: #21829c; border-color: #80e7ff; color: #fff; }
+  .btn.danger { background: #7b2d0b; border-color: #ff7984; color: #ffe5e5; }
+  .btn.danger:hover { background: #9c2821; }
   .stage-wrap {
     width: 100%;
     max-width: 1280px;
-    border: 1px solid #2a3647;
-    background: #0c121a;
+    border: 1px solid #368596;
+    background: #02141c;
     position: relative;
   }
   canvas.main { width: 100%; height: auto; display: block; }
@@ -712,17 +900,19 @@ const HTML_HEAD: &str = r##"<!DOCTYPE html>
     gap: 12px;
   }
   .grid-card {
-    border: 1px solid #2a3647;
-    background: #0d1219;
+    border: 1px solid #117f9a;
+    background: rgba(0, 42, 58, 0.85);
     cursor: pointer;
   }
-  .grid-card:hover { border-color: #e8a328; }
+  .grid-card:hover { border-color: #80e7ff; }
   .grid-card-hdr {
     padding: 6px 10px;
     font-size: 12px;
     font-weight: 600;
-    border-bottom: 1px solid #222e3e;
-    background: #0f151e;
+    color: #88e9ff;
+    text-transform: uppercase;
+    border-bottom: 1px solid #117f9a;
+    background: rgba(0, 13, 20, 0.72);
   }
   .grid-card canvas { width: 100%; height: auto; display: block; }
   .hidden { display: none; }
@@ -731,8 +921,8 @@ const HTML_HEAD: &str = r##"<!DOCTYPE html>
 <body>
 <header>
   <div>
-    <h1>ARK v2 Map / HUD / Social / 3D Inspect — Offline Rust DrawCmd Sandbox</h1>
-    <div class="meta">Rendered directly from compiled Rust DrawCmd command lists (same pipeline as UE4 FCanvas::DrawItem)</div>
+    <h1>ARK-Native UI — Real Cooked Textures &amp; Rust DrawCmd Preview</h1>
+    <div class="meta">100% authentic ARK cyan-teal glass panels, 9-slice buttons, 11 white StatsIcons, real item icons &amp; official Island map art</div>
   </div>
   <div class="meta" id="cmdCount"></div>
 </header>
@@ -752,136 +942,403 @@ const HTML_HEAD: &str = r##"<!DOCTYPE html>
 "##;
 
 const HTML_TAIL: &str = r##"
-// Procedural The Island terrain offscreen canvas so TextureRef::MapTile looks like ARK's real map.
-const mapTex = (() => {
+// Preload all real decoded ARK PNG textures embedded in `ARK_ASSETS_DATA`
+const LOADED_IMGS = {};
+let assetsReadyCount = 0;
+const totalAssets = Object.keys(ARK_ASSETS_DATA).length;
+
+function onAssetReady() {
+  assetsReadyCount++;
+  if (assetsReadyCount >= totalAssets) render();
+}
+
+for (const [key, uri] of Object.entries(ARK_ASSETS_DATA)) {
+  const img = new Image();
+  img.onload = () => { LOADED_IMGS[key] = img; onAssetReady(); };
+  img.onerror = onAssetReady;
+  img.src = uri;
+}
+
+// Reusable offscreen scratch canvas for fast RGBA tinting (StatsIcons, Slot_Item_Quality_Overlay_BG, etc.)
+const tintCanvas = document.createElement("canvas");
+const tintCtx = tintCanvas.getContext("2d");
+
+function drawTintedImage(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh, tint) {
+  const [r, g, b, a] = tint;
+  if (a <= 0.004 || dw <= 0.5 || dh <= 0.5) return;
+  ctx.save();
+  ctx.globalAlpha *= a;
+  if (r >= 252 && g >= 252 && b >= 252) {
+    ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+  } else {
+    const tw = Math.max(1, Math.min(512, Math.round(dw)));
+    const th = Math.max(1, Math.min(512, Math.round(dh)));
+    if (tintCanvas.width !== tw || tintCanvas.height !== th) {
+      tintCanvas.width = tw;
+      tintCanvas.height = th;
+    }
+    tintCtx.clearRect(0, 0, tw, th);
+    tintCtx.globalCompositeOperation = "source-over";
+    tintCtx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+    tintCtx.globalCompositeOperation = "multiply";
+    tintCtx.fillStyle = `rgb(${r},${g},${b})`;
+    tintCtx.fillRect(0, 0, tw, th);
+    tintCtx.globalCompositeOperation = "destination-in";
+    tintCtx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+    tintCtx.globalCompositeOperation = "source-over";
+    ctx.drawImage(tintCanvas, 0, 0, tw, th, dx, dy, dw, dh);
+  }
+  ctx.restore();
+}
+
+// True 9-slice renderer matching UE4 `nine_slice_tris` corner/edge/center geometry 1:1
+function drawNineSliceImg(ctx, img, x, y, w, h, borderPx, uvb, tint) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return;
+  const sb = Math.max(1, Math.round(Math.min(iw, ih) * uvb));
+  const db = Math.min(borderPx, w * 0.45, h * 0.45);
+  const sxs = [0, sb, iw - sb, iw];
+  const sys = [0, sb, ih - sb, ih];
+  const dxs = [x, x + db, x + w - db, x + w];
+  const dys = [y, y + db, y + h - db, y + h];
+  for (let row = 0; row < 3; row++) {
+    const sh = sys[row + 1] - sys[row];
+    const dh = dys[row + 1] - dys[row];
+    if (sh <= 0 || dh <= 0.1) continue;
+    for (let col = 0; col < 3; col++) {
+      const sw = sxs[col + 1] - sxs[col];
+      const dw = dxs[col + 1] - dxs[col];
+      if (sw <= 0 || dw <= 0.1) continue;
+      drawTintedImage(ctx, img, sxs[col], sys[row], sw, sh, dxs[col], dys[row], dw, dh, tint);
+    }
+  }
+}
+
+// Fallback procedural Island map when real `map_island` PNG isn't embedded (offline unit test)
+const fallbackMapTex = (() => {
   const c = document.createElement("canvas");
   c.width = 512; c.height = 512;
   const g = c.getContext("2d");
-  g.fillStyle = "#122130";
+  g.fillStyle = "#004657";
   g.fillRect(0, 0, 512, 512);
-  // Stylized Island landmass polygon + Redwoods + Volcano + Snow biome tints
   g.beginPath();
   g.moveTo(82, 92); g.lineTo(220, 62); g.lineTo(395, 76); g.lineTo(448, 162);
   g.lineTo(436, 332); g.lineTo(392, 434); g.lineTo(240, 444); g.lineTo(96, 422);
   g.lineTo(64, 290); g.closePath();
-  g.fillStyle = "#26362d"; g.fill();
-  g.strokeStyle = "#4d675b"; g.lineWidth = 3; g.stroke();
-  // Northwest snow biome
+  g.fillStyle = "#8a9971"; g.fill();
+  g.strokeStyle = "#d9cfa1"; g.lineWidth = 5; g.stroke();
   g.beginPath(); g.ellipse(155, 138, 72, 52, -0.25, 0, Math.PI * 2);
-  g.fillStyle = "#5c6c78"; g.fill();
-  // Central Redwoods forest
+  g.fillStyle = "#dbe6ed"; g.fill();
   g.beginPath(); g.ellipse(248, 286, 68, 50, 0.1, 0, Math.PI * 2);
-  g.fillStyle = "#3a452d"; g.fill();
-  // Volcano peak
+  g.fillStyle = "#5c6f46"; g.fill();
   g.beginPath(); g.arc(212, 198, 28, 0, Math.PI * 2);
-  g.fillStyle = "#39363c"; g.fill();
-  // Rivers
-  g.strokeStyle = "#1a354b"; g.lineWidth = 5;
+  g.fillStyle = "#625b58"; g.fill();
+  g.strokeStyle = "#2b758a"; g.lineWidth = 5;
   g.beginPath(); g.moveTo(118, 240); g.quadraticCurveTo(250, 232, 398, 252); g.stroke();
   g.beginPath(); g.moveTo(260, 238); g.quadraticCurveTo(286, 340, 230, 428); g.stroke();
-  // Subtle topographic contour lines
-  g.strokeStyle = "rgba(255,255,255,0.06)"; g.lineWidth = 1;
-  for (let i = 1; i < 10; i++) {
-    g.beginPath(); g.moveTo(i * 51.2, 0); g.lineTo(i * 51.2, 512); g.stroke();
-    g.beginPath(); g.moveTo(0, i * 51.2); g.lineTo(512, i * 51.2); g.stroke();
-  }
   return c;
 })();
 
 function rgba(c) { return `rgba(${c[0]},${c[1]},${c[2]},${c[3]})`; }
 
-function drawWorldBackdrop(ctx, w, h) {
-  // Subtle dusk ARK sky + distant island hills so HUD translucency & additive beams read cleanly
-  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.62);
-  sky.addColorStop(0, "#101b2a");
-  sky.addColorStop(0.55, "#1f3246");
-  sky.addColorStop(1, "#2f4352");
+// Bright, realistic sunlit ARK: Survival Evolved Island coastline/Redwoods sky backdrop!
+const backdropCanvas = (() => {
+  const c = document.createElement("canvas");
+  c.width = 1280; c.height = 720;
+  const ctx = c.getContext("2d");
+  const w = 1280, h = 720;
+
+  // 1. Bright tropical afternoon ARK sky gradient
+  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.58);
+  sky.addColorStop(0.0, "#1c67b8");
+  sky.addColorStop(0.35, "#4296dc");
+  sky.addColorStop(0.72, "#87c9ee");
+  sky.addColorStop(1.0, "#d8f0f7");
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
+  ctx.fillRect(0, 0, w, h * 0.58);
 
-  // Far mountain ridge
-  ctx.fillStyle = "#1a2835";
+  // 2. Warm afternoon sun + atmospheric glow
+  const sunGrad = ctx.createRadialGradient(230, 118, 8, 230, 118, 260);
+  sunGrad.addColorStop(0.0, "rgba(255, 252, 230, 0.95)");
+  sunGrad.addColorStop(0.18, "rgba(255, 244, 200, 0.55)");
+  sunGrad.addColorStop(0.55, "rgba(180, 230, 255, 0.16)");
+  sunGrad.addColorStop(1.0, "rgba(180, 230, 255, 0)");
+  ctx.fillStyle = sunGrad;
+  ctx.fillRect(0, 0, 560, 420);
+
+  // 3. Soft sunlit tropical cumulus clouds
+  function cloud(cx, cy, sx, sy, alpha) {
+    ctx.save();
+    ctx.fillStyle = `rgba(248, 253, 255, ${alpha})`;
+    for (const [ox, oy, rx, ry] of [[-0.45, 0.12, 0.42, 0.36], [0, -0.06, 0.52, 0.46], [0.46, 0.10, 0.38, 0.34]]) {
+      ctx.beginPath();
+      ctx.ellipse(cx + ox * sx, cy + oy * sy, rx * sx, ry * sy, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  cloud(470, 115, 130, 44, 0.68);
+  cloud(790, 92, 165, 50, 0.58);
+  cloud(1040, 145, 110, 36, 0.52);
+  cloud(120, 185, 95, 30, 0.45);
+
+  // 4. Iconic distant ARK Green Obelisk rising above the mountain ridge!
+  ctx.save();
+  const obX = 765, obTop = 104, obBot = 335;
+  const obGlow = ctx.createRadialGradient(obX, obTop + 55, 4, obX, obTop + 55, 90);
+  obGlow.addColorStop(0, "rgba(120, 255, 168, 0.45)");
+  obGlow.addColorStop(1, "rgba(120, 255, 168, 0)");
+  ctx.fillStyle = obGlow;
+  ctx.fillRect(obX - 95, obTop - 30, 190, 220);
+  ctx.fillStyle = "rgba(62, 102, 118, 0.78)";
   ctx.beginPath();
-  ctx.moveTo(0, h * 0.60);
-  ctx.lineTo(w * 0.14, h * 0.48); ctx.lineTo(w * 0.28, h * 0.54);
-  ctx.lineTo(w * 0.44, h * 0.43); ctx.lineTo(w * 0.62, h * 0.52);
-  ctx.lineTo(w * 0.80, h * 0.45); ctx.lineTo(w, h * 0.55);
+  ctx.moveTo(obX, obTop);
+  ctx.lineTo(obX + 14, obBot);
+  ctx.lineTo(obX - 14, obBot);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(122, 255, 178, 0.85)";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(obX, obTop + 14); ctx.lineTo(obX, obBot - 16); ctx.stroke();
+  ctx.restore();
+
+  // 5. Distant atmospheric Island mountain & Volcano ridge
+  const mtn1 = ctx.createLinearGradient(0, 260, 0, 420);
+  mtn1.addColorStop(0, "#6899a8");
+  mtn1.addColorStop(1, "#4c7d7c");
+  ctx.fillStyle = mtn1;
+  ctx.beginPath();
+  ctx.moveTo(0, 395);
+  ctx.lineTo(130, 326); ctx.lineTo(255, 352); ctx.lineTo(385, 272); // Volcano peak
+  ctx.lineTo(445, 276); ctx.lineTo(548, 344); ctx.lineTo(680, 312);
+  ctx.lineTo(845, 348); ctx.lineTo(1010, 294); ctx.lineTo(1165, 336);
+  ctx.lineTo(w, 365); ctx.lineTo(w, 460); ctx.lineTo(0, 460); ctx.closePath();
+  ctx.fill();
+
+  // 6. Sunlit turquoise Island ocean bay + shimmering sun reflections
+  const sea = ctx.createLinearGradient(0, 398, 0, 560);
+  sea.addColorStop(0, "#248ba8");
+  sea.addColorStop(0.5, "#197290");
+  sea.addColorStop(1, "#125b76");
+  ctx.fillStyle = sea;
+  ctx.fillRect(0, 398, w, 160);
+  ctx.fillStyle = "rgba(210, 248, 255, 0.25)";
+  for (let i = 0; i < 42; i++) {
+    const rx = (i * 97 + 45) % w;
+    const ry = 408 + ((i * 31) % 115);
+    ctx.fillRect(rx, ry, 24 + (i % 5) * 14, 2);
+  }
+
+  // 7. Sunlit emerald Island jungle & Redwood coastline hills (left & right coves)
+  const hillL = ctx.createLinearGradient(0, 360, 0, 620);
+  hillL.addColorStop(0, "#3b7c46");
+  hillL.addColorStop(0.6, "#2c6134");
+  hillL.addColorStop(1, "#1e4526");
+  ctx.fillStyle = hillL;
+  ctx.beginPath();
+  ctx.moveTo(0, 372);
+  ctx.quadraticCurveTo(185, 345, 370, 422);
+  ctx.quadraticCurveTo(510, 468, 610, 515);
+  ctx.lineTo(0, 590); ctx.closePath();
+  ctx.fill();
+
+  const hillR = ctx.createLinearGradient(0, 390, 0, 660);
+  hillR.addColorStop(0, "#357342");
+  hillR.addColorStop(1, "#1c4023");
+  ctx.fillStyle = hillR;
+  ctx.beginPath();
+  ctx.moveTo(w, 385);
+  ctx.quadraticCurveTo(1060, 372, 860, 456);
+  ctx.quadraticCurveTo(720, 512, 560, 550);
+  ctx.lineTo(w, 640); ctx.closePath();
+  ctx.fill();
+
+  // Tall Redwood tree silhouettes along the sunny left ridge
+  ctx.fillStyle = "#234e2a";
+  for (let i = 0; i < 16; i++) {
+    const tx = 18 + i * 28;
+    const ty = 370 + Math.sin(i * 0.7) * 18 + i * 3.5;
+    const th = 58 + (i % 3) * 22;
+    ctx.fillRect(tx, ty - th, 6, th);
+    ctx.beginPath();
+    ctx.moveTo(tx + 3, ty - th - 26);
+    ctx.lineTo(tx + 18, ty - th + 16);
+    ctx.lineTo(tx - 12, ty - th + 16);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 8. Warm golden sandy Island beach & grassy foreground bank
+  const beach = ctx.createLinearGradient(0, 515, 0, h);
+  beach.addColorStop(0.0, "#d4c28d");
+  beach.addColorStop(0.32, "#bfa972");
+  beach.addColorStop(0.55, "#597e3f");
+  beach.addColorStop(1.0, "#2f4f26");
+  ctx.fillStyle = beach;
+  ctx.beginPath();
+  ctx.moveTo(0, 530);
+  ctx.quadraticCurveTo(320, 495, 650, 538);
+  ctx.quadraticCurveTo(980, 578, w, 515);
   ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
   ctx.fill();
 
-  // Midground Redwoods terrain
-  ctx.fillStyle = "#162127";
-  ctx.beginPath();
-  ctx.moveTo(0, h * 0.63);
-  ctx.quadraticCurveTo(w * 0.35, h * 0.57, w * 0.68, h * 0.62);
-  ctx.quadraticCurveTo(w * 0.85, h * 0.64, w, h * 0.60);
-  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
-  ctx.fill();
-}
+  // Soft golden sunlight rim across foreground
+  const rim = ctx.createLinearGradient(0, 520, w, h);
+  rim.addColorStop(0, "rgba(255, 240, 185, 0.14)");
+  rim.addColorStop(1, "rgba(0, 28, 38, 0.18)");
+  ctx.fillStyle = rim;
+  ctx.fillRect(0, 510, w, h - 510);
+  return c;
+})();
 
-function draw3DTurntable(ctx, q, yawDeg) {
+function draw3DTurntable(ctx, q, yawDeg, inspectTab) {
   ctx.save();
   ctx.beginPath(); ctx.rect(q.x, q.y, q.w, q.h); ctx.clip();
+
+  // Deep ARK translucent viewport backdrop gradient
+  const bg = ctx.createLinearGradient(q.x, q.y, q.x, q.y + q.h);
+  bg.addColorStop(0, "rgba(0, 26, 38, 0.88)");
+  bg.addColorStop(0.65, "rgba(0, 15, 24, 0.94)");
+  bg.addColorStop(1, "rgba(2, 34, 46, 0.92)");
+  ctx.fillStyle = bg;
+  ctx.fillRect(q.x, q.y, q.w, q.h);
+
   const cx = q.x + q.w * 0.5;
   const baseY = q.y + q.h - 26;
   const rad = yawDeg * Math.PI / 180;
   const sw = Math.cos(rad);
   const side = Math.sin(rad);
 
-  // Studio floor ellipse + subtle grid rings
-  ctx.strokeStyle = "rgba(74, 96, 122, 0.45)";
-  ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.ellipse(cx, baseY, 64, 16, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(cx, baseY, 34, 8.5, 0, 0, Math.PI * 2); ctx.stroke();
+  // Cyan holographic ARK turntable floor rings
+  ctx.strokeStyle = "rgba(128, 231, 255, 0.35)";
+  ctx.lineWidth = 1.1;
+  ctx.beginPath(); ctx.ellipse(cx, baseY, 68, 15, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = "rgba(17, 127, 154, 0.55)";
+  ctx.beginPath(); ctx.ellipse(cx, baseY, 38, 8.5, 0, 0, Math.PI * 2); ctx.stroke();
 
-  // Mounted Argentavis behind survivor (subtle shaded silhouette)
-  ctx.fillStyle = "rgba(84, 108, 128, 0.28)";
-  ctx.beginPath();
-  ctx.ellipse(cx - side * 24, baseY - 104, 72, 18, side * 0.12, 0, Math.PI * 2);
-  ctx.fill();
+  if (inspectTab === 0) {
+    // Stylized Pteranodon + Tek-armored Rider silhouette in live 3D orbit!
+    const wingSpan = 74 + Math.abs(sw) * 28;
+    // Pteranodon wings (cyan/slate ARK mutation colors #38BDF8 + #1B2028)
+    ctx.fillStyle = "rgba(26, 118, 154, 0.82)";
+    ctx.strokeStyle = "#80e7ff";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(cx, baseY - 102);
+    ctx.quadraticCurveTo(cx - wingSpan * 0.6, baseY - 154, cx - wingSpan, baseY - 94);
+    ctx.quadraticCurveTo(cx - wingSpan * 0.45, baseY - 82, cx, baseY - 84);
+    ctx.quadraticCurveTo(cx + wingSpan * 0.45, baseY - 82, cx + wingSpan, baseY - 94);
+    ctx.quadraticCurveTo(cx + wingSpan * 0.6, baseY - 154, cx, baseY - 102);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
-  // Animated Tek-armored survivor torso, head, limbs rotating cleanly with yaw
-  const torsoW = 22 + Math.abs(sw) * 14;
-  ctx.fillStyle = "#2b3b4e";
-  ctx.strokeStyle = "#52b4d4";
+    // Pteranodon body & Ascendant cyan saddle
+    ctx.fillStyle = "#1c3847";
+    ctx.beginPath(); ctx.ellipse(cx, baseY - 88, 16 + Math.abs(side) * 8, 26, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#00a3ce";
+    ctx.fillRect(cx - 12, baseY - 100, 24, 14);
+    ctx.strokeStyle = "#00ffff";
+    ctx.strokeRect(cx - 12, baseY - 100, 24, 14);
+
+    // Pteranodon crest & beak pointing along yaw
+    const beakDir = sw >= 0 ? 1 : -1;
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.moveTo(cx - beakDir * 24, baseY - 126);
+    ctx.lineTo(cx + beakDir * 6, baseY - 116);
+    ctx.lineTo(cx + beakDir * 34, baseY - 104);
+    ctx.lineTo(cx + beakDir * 2, baseY - 104);
+    ctx.closePath();
+    ctx.fill();
+
+    // Survivor seated in Tek Helmet + Flak Armor on the Pteranodon saddle!
+    ctx.fillStyle = "#2b4252";
+    ctx.fillRect(cx - 10, baseY - 134, 20, 34);
+    ctx.strokeStyle = "#ffff00";
+    ctx.strokeRect(cx - 10, baseY - 134, 20, 34);
+    ctx.fillStyle = "#355568";
+    ctx.beginPath(); ctx.arc(cx, baseY - 144, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#00ffff"; ctx.stroke();
+    ctx.fillStyle = "#00ffff";
+    ctx.fillRect(cx - 5 + side * 4, baseY - 146, 10, 3);
+  } else if (inspectTab === 2 && LOADED_IMGS["dino_otter_head"]) {
+    drawTintedImage(ctx, LOADED_IMGS["dino_otter_head"], 0, 0, LOADED_IMGS["dino_otter_head"].width, LOADED_IMGS["dino_otter_head"].height, cx - 56, q.y + 38, 112, 112, [128, 231, 255, 0.95]);
+  } else {
+    // Full Survivor + Otter Shoulder Pet turntable
+    const torsoW = 22 + Math.abs(sw) * 14;
+    const legOff = 8 * Math.abs(sw) + 2;
+    ctx.fillStyle = "#223b4a";
+    ctx.fillRect(cx - legOff - 6, baseY - 68, 12, 62);
+    ctx.fillRect(cx + legOff - 6, baseY - 68, 12, 62);
+    ctx.fillStyle = "#2c4c5e";
+    ctx.fillRect(cx - torsoW * 0.5, baseY - 130, torsoW, 64);
+    ctx.strokeStyle = "#ffff00"; ctx.lineWidth = 1.3;
+    ctx.strokeRect(cx - torsoW * 0.5, baseY - 130, torsoW, 64);
+    const armSpan = torsoW * 0.5 + 4;
+    ctx.fillStyle = "#223b4a";
+    ctx.fillRect(cx - armSpan - 8, baseY - 126, 9, 52);
+    ctx.fillRect(cx + armSpan - 1, baseY - 126, 9, 52);
+    ctx.fillStyle = "#35596e";
+    ctx.beginPath(); ctx.arc(cx, baseY - 148, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#00ffff"; ctx.stroke();
+    ctx.fillStyle = "#00ffff";
+    ctx.fillRect(cx - 7 + side * 5, baseY - 151, 14, 4);
+    const petX = cx + (torsoW * 0.5 + 4) * (sw >= 0 ? 1 : -1);
+    ctx.fillStyle = "#79e4ff";
+    ctx.beginPath(); ctx.ellipse(petX, baseY - 136, 9, 7, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function fallbackNineSlice(ctx, cmd) {
+  const fills = {
+    big_background: "rgba(0, 42, 58, 0.84)",
+    border_panel_bg: "rgba(0, 13, 20, 0.45)",
+    border_panel_highlight: "rgba(0, 0, 0, 0)",
+    border_normal: "rgba(0, 13, 20, 0.52)",
+    border_highlight: "rgba(0, 13, 20, 0.52)",
+    border_progressbar: "rgba(0, 13, 20, 0.55)",
+    panel_bg_tooltip: "rgba(6, 72, 92, 0.94)",
+    button_normal: "rgba(8, 97, 123, 0.96)",
+    button_hover: "rgba(8, 97, 123, 0.97)",
+    button_pressed: "rgba(33, 130, 156, 0.98)",
+    button_danger_normal: "rgba(123, 45, 11, 0.97)",
+    button_danger_hover: "rgba(123, 45, 11, 0.97)",
+    button_danger_pressed: "rgba(156, 40, 33, 0.98)",
+    slot_selected: "rgba(0, 140, 171, 0.42)",
+  };
+  const borders = {
+    big_background: "rgba(54, 133, 150, 0.65)",
+    border_panel_bg: "rgba(54, 133, 150, 0.68)",
+    border_panel_highlight: "rgba(128, 231, 255, 0.85)",
+    border_normal: "rgba(17, 127, 154, 1.0)",
+    border_highlight: "rgba(128, 231, 255, 1.0)",
+    border_progressbar: "rgba(17, 127, 154, 1.0)",
+    panel_bg_tooltip: "rgba(17, 127, 154, 1.0)",
+    button_normal: "rgba(0, 57, 74, 0.80)",
+    button_hover: "rgba(123, 231, 255, 1.0)",
+    button_pressed: "rgba(123, 235, 255, 1.0)",
+    button_danger_normal: "rgba(74, 36, 0, 0.78)",
+    button_danger_hover: "rgba(255, 121, 132, 1.0)",
+    button_danger_pressed: "rgba(255, 121, 132, 1.0)",
+    slot_selected: "rgba(196, 243, 255, 1.0)",
+  };
+  ctx.save();
+  ctx.globalAlpha *= cmd.c[3];
+  ctx.fillStyle = fills[cmd.tex] || "rgba(0, 13, 20, 0.52)";
+  ctx.fillRect(cmd.x, cmd.y, cmd.w, cmd.h);
+  ctx.strokeStyle = borders[cmd.tex] || "rgba(17, 127, 154, 1.0)";
   ctx.lineWidth = 1.4;
-  // Legs
-  const legOff = 8 * Math.abs(sw) + 2;
-  ctx.fillRect(cx - legOff - 6, baseY - 68, 12, 62);
-  ctx.fillRect(cx + legOff - 6, baseY - 68, 12, 62);
-  // Torso (Flak Mastercraft tint)
-  ctx.fillStyle = "#33465d";
-  ctx.fillRect(cx - torsoW * 0.5, baseY - 130, torsoW, 64);
-  ctx.strokeStyle = "#d9a243";
-  ctx.strokeRect(cx - torsoW * 0.5, baseY - 130, torsoW, 64);
-  // Arms
-  const armSpan = torsoW * 0.5 + 4;
-  ctx.fillStyle = "#2c3d52";
-  ctx.fillRect(cx - armSpan - 8, baseY - 126, 9, 52);
-  ctx.fillRect(cx + armSpan - 1, baseY - 126, 9, 52);
-  // Tek Helmet (Ascendant cyan visor line)
-  ctx.fillStyle = "#3d526b";
-  ctx.beginPath(); ctx.arc(cx, baseY - 148, 15, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "#52b4d4"; ctx.stroke();
-  ctx.fillStyle = "#52b4d4";
-  ctx.fillRect(cx - 8 + side * 6, baseY - 151, 14, 4);
-
-  // Otter shoulder pet perched on right shoulder
-  const petX = cx + (torsoW * 0.5 + 3) * (sw >= 0 ? 1 : -1);
-  ctx.fillStyle = "#7c9db8";
-  ctx.beginPath(); ctx.ellipse(petX, baseY - 136, 9, 7, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#080c12";
-  ctx.beginPath(); ctx.arc(petX + 3, baseY - 138, 1.5, 0, Math.PI * 2); ctx.fill();
-
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "11px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(`UPreviewImage RT  |  Yaw ${Math.round((yawDeg % 360 + 360) % 360)}°`, cx, q.y + q.h - 7);
+  ctx.strokeRect(cmd.x + 0.5, cmd.y + 0.5, cmd.w - 1, cmd.h - 1);
   ctx.restore();
 }
 
 function replayDrawList(ctx, frame, opts = {}) {
-  drawWorldBackdrop(ctx, frame.w, frame.h);
+  ctx.drawImage(backdropCanvas, 0, 0, frame.w, frame.h);
+  const mapImg = LOADED_IMGS["map_island"] || LOADED_IMGS["map_spawn_filled"] || fallbackMapTex;
+
   for (const cmd of frame.cmds) {
     ctx.save();
     if (cmd.b === "additive") ctx.globalCompositeOperation = "lighter";
@@ -907,8 +1364,18 @@ function replayDrawList(ctx, frame, opts = {}) {
         ctx.closePath();
         ctx.fill();
       }
+    } else if (cmd.t === "nineslice") {
+      const img = LOADED_IMGS[cmd.tex];
+      if (img) {
+        if (cmd.tex === "big_background") {
+          drawTintedImage(ctx, img, 0, 0, img.naturalWidth, img.naturalHeight, cmd.x, cmd.y, cmd.w, cmd.h, cmd.c);
+        } else {
+          drawNineSliceImg(ctx, img, cmd.x, cmd.y, cmd.w, cmd.h, cmd.bp, cmd.uvb, cmd.c);
+        }
+      } else {
+        fallbackNineSlice(ctx, cmd);
+      }
     } else if (cmd.t === "beam") {
-      // 2-pass additive sky pillar matching `beam_to_fcanvas_tris`
       const drawRibbon = (mult, peak, rgb) => {
         const gradV = ctx.createLinearGradient(cmd.bx, cmd.by, cmd.tx, cmd.ty);
         gradV.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${peak})`);
@@ -941,22 +1408,63 @@ function replayDrawList(ctx, frame, opts = {}) {
           ctx.beginPath(); ctx.rect(cmd.x, cmd.y, cmd.w, cmd.h); ctx.clip();
         }
         ctx.globalAlpha = cmd.c[3];
-        const sx = (cmd.uc - cmd.uhw) * mapTex.width;
-        const sy = (cmd.vc - cmd.uhh) * mapTex.height;
-        const sw = cmd.uhw * 2 * mapTex.width;
-        const sh = cmd.uhh * 2 * mapTex.height;
-        ctx.drawImage(mapTex, sx, sy, sw, sh, cmd.x, cmd.y, cmd.w, cmd.h);
+        const mw = mapImg.naturalWidth || mapImg.width;
+        const mh = mapImg.naturalHeight || mapImg.height;
+        const sx = (cmd.uc - cmd.uhw) * mw;
+        const sy = (cmd.vc - cmd.uhh) * mh;
+        const sw = cmd.uhw * 2 * mw;
+        const sh = cmd.uhh * 2 * mh;
+        ctx.drawImage(mapImg, sx, sy, sw, sh, cmd.x, cmd.y, cmd.w, cmd.h);
         ctx.restore();
       } else if (cmd.tex === "inspect_rt") {
-        draw3DTurntable(ctx, cmd, opts.orbitYaw ?? 28);
+        draw3DTurntable(ctx, cmd, opts.orbitYaw ?? 28, opts.inspectTab ?? 0);
+      } else {
+        const img = LOADED_IMGS[cmd.tex];
+        if (img) {
+          if (Math.abs(cmd.rot) > 0.001) {
+            ctx.save();
+            ctx.translate(cmd.x + cmd.w * 0.5, cmd.y + cmd.h * 0.5);
+            ctx.rotate(cmd.rot);
+            drawTintedImage(ctx, img, 0, 0, img.naturalWidth, img.naturalHeight, -cmd.w * 0.5, -cmd.h * 0.5, cmd.w, cmd.h, cmd.c);
+            ctx.restore();
+          } else {
+            drawTintedImage(ctx, img, 0, 0, img.naturalWidth, img.naturalHeight, cmd.x, cmd.y, cmd.w, cmd.h, cmd.c);
+          }
+        } else if (cmd.tex === "panel_divider") {
+          const g = ctx.createLinearGradient(cmd.x, cmd.y, cmd.x + cmd.w, cmd.y);
+          g.addColorStop(0, "rgba(128,231,255,0)");
+          g.addColorStop(0.5, "rgba(128,231,255,0.55)");
+          g.addColorStop(1, "rgba(128,231,255,0)");
+          ctx.fillStyle = g;
+          ctx.fillRect(cmd.x, cmd.y, cmd.w, Math.max(1.5, cmd.h));
+        } else if (cmd.tex === "slot_normal") {
+          ctx.fillStyle = "rgba(8, 46, 58, 0.64)";
+          ctx.fillRect(cmd.x, cmd.y, cmd.w, cmd.h);
+        } else if (cmd.tex === "slot_quality_overlay") {
+          const cx = cmd.x + cmd.w * 0.5, cy = cmd.y + cmd.h * 0.5;
+          const rg = ctx.createRadialGradient(cx, cy, 2, cx, cy, cmd.w * 0.65);
+          rg.addColorStop(0, `rgba(${cmd.c[0]},${cmd.c[1]},${cmd.c[2]},0.38)`);
+          rg.addColorStop(1, `rgba(${cmd.c[0]},${cmd.c[1]},${cmd.c[2]},0)`);
+          ctx.fillStyle = rg;
+          ctx.fillRect(cmd.x, cmd.y, cmd.w, cmd.h);
+        }
       }
     } else if (cmd.t === "text") {
-      ctx.font = `600 ${Math.max(9, cmd.px).toFixed(1)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      const px = Math.max(9.5, cmd.px);
+      if (cmd.st === "header") {
+        ctx.font = `700 ${px.toFixed(1)}px Impact, "Arial Narrow", "Segoe UI Semibold", sans-serif`;
+      } else if (cmd.st === "semibold" || cmd.st === "stat") {
+        ctx.font = `600 ${px.toFixed(1)}px "Open Sans", "Segoe UI", sans-serif`;
+      } else {
+        ctx.font = `500 ${px.toFixed(1)}px "Open Sans", "Segoe UI", sans-serif`;
+      }
       ctx.textAlign = cmd.a === "center" ? "center" : cmd.a === "right" ? "right" : "left";
       ctx.textBaseline = cmd.cy ? "middle" : "top";
       if (cmd.sh) {
-        ctx.fillStyle = `rgba(5,8,13,${(cmd.c[3] * 0.85).toFixed(2)})`;
-        ctx.fillText(cmd.s, cmd.x + 1, cmd.y + 1);
+        ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+        ctx.shadowBlur = 2.5;
+        ctx.shadowOffsetX = 1.2;
+        ctx.shadowOffsetY = 1.2;
       }
       ctx.fillStyle = rgba(cmd.c);
       ctx.fillText(cmd.s, cmd.x, cmd.y);
@@ -968,12 +1476,12 @@ function replayDrawList(ctx, frame, opts = {}) {
 // Interactive state
 let activeIdx = 0;
 let gridMode = false;
-let suicideStep = 0; // 0..3 => Yeah (4)..(1), 4 => triggered
+let suicideStep = 0;
 let bedCooldown = false;
+let inspectTab = 0; // 0 = Mount (Pteranodon), 1 = Survivor, 2 = Shoulder Pet
 let orbitYaw = 28;
 let draggingOrbit = false;
 let lastOrbitX = 0;
-let espDemoDist = 180;
 
 const tabsEl = document.getElementById("tabs");
 const subtitleEl = document.getElementById("subtitle");
@@ -983,17 +1491,6 @@ const singleView = document.getElementById("singleView");
 const gridView = document.getElementById("gridView");
 const stage = document.getElementById("stage");
 const stageCtx = stage.getContext("2d");
-
-function espStyleJs(d) {
-  const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const near = sm(2, 18, d), far = sm(40, 250, d), ultra = sm(600, 1800, d);
-  return {
-    r: 2.2 + 2.3 * near + 3.0 * far - 2.0 * ultra,
-    fs: 0.58 + 0.24 * near + 0.26 * far - 0.18 * ultra,
-    a: 0.42 + 0.54 * near - 0.18 * ultra,
-    name: d >= 3.5, dist: d >= 15
-  };
-}
 
 function renderTabs() {
   tabsEl.innerHTML = "";
@@ -1017,57 +1514,54 @@ function renderActiveScene() {
   controlsEl.innerHTML = "";
 
   let frame = sc.frame;
-  if (sc.id === "suicide-modal") {
+  if (sc.id === "inspect-panel") {
+    frame = INSPECT_VIEWS[inspectTab] || sc.frame;
+    for (const [idx, lbl] of [[0, "Mount: Pteranodon"], [1, "Survivor Stats"], [2, "Shoulder Pet: Otter"]]) {
+      const b = document.createElement("button");
+      b.className = "btn" + (inspectTab === idx ? " active" : "");
+      b.textContent = lbl;
+      b.onclick = () => { inspectTab = idx; renderActiveScene(); };
+      controlsEl.appendChild(b);
+    }
+  } else if (sc.id === "suicide-modal") {
     frame = SUICIDE_STEPS[Math.min(suicideStep, 3)];
     const btn = document.createElement("button");
     btn.className = "btn danger";
-    btn.textContent = suicideStep < 4 ? `Click Yeah (${4 - suicideStep})` : "Triggered: arkmods suicide (Reset)";
+    btn.textContent = suicideStep < 4 ? `Click YEAH (${4 - suicideStep})` : "Triggered: arkmods suicide (Reset)";
     btn.onclick = () => { suicideStep = (suicideStep + 1) % 5; renderActiveScene(); };
     controlsEl.appendChild(btn);
   } else if (sc.id === "bed-modal") {
     frame = bedCooldown ? BED_COOLDOWN_FRAME : sc.frame;
     const btn = document.createElement("button");
     btn.className = "btn";
-    btn.textContent = bedCooldown ? "Showing: Cooldown Bed (Switch to Ready)" : "Showing: Ready Bed (Switch to Cooldown)";
+    btn.textContent = bedCooldown ? "Showing: Cooldown Bag (Switch to Ready)" : "Showing: Ready Bed (Switch to Cooldown)";
     btn.onclick = () => { bedCooldown = !bedCooldown; renderActiveScene(); };
     controlsEl.appendChild(btn);
-  } else if (sc.id === "hud-minimap") {
-    const lbl = document.createElement("span");
-    const st = espStyleJs(espDemoDist);
-    lbl.textContent = `ESP Curve Probe: ${espDemoDist} m -> dot ${st.r.toFixed(1)}px, scale ${st.fs.toFixed(2)}x, alpha ${st.a.toFixed(2)}, name=${st.name}`;
-    const rng = document.createElement("input");
-    rng.type = "range"; rng.min = "2"; rng.max = "500"; rng.value = String(espDemoDist);
-    rng.oninput = (e) => { espDemoDist = Number(e.target.value); renderActiveScene(); };
-    controlsEl.appendChild(lbl);
-    controlsEl.appendChild(rng);
-  } else if (sc.id === "inspect-panel") {
-    const lbl = document.createElement("span");
-    lbl.textContent = "Drag inside 3D viewport to orbit";
-    controlsEl.appendChild(lbl);
   }
 
-  cmdCountEl.textContent = `${frame.cmds.length} DrawCmds`;
-  replayDrawList(stageCtx, frame, { orbitYaw });
+  cmdCountEl.textContent = `${frame.cmds.length} DrawCmds • ${Object.keys(LOADED_IMGS).length} real ARK PNGs`;
+  replayDrawList(stageCtx, frame, { orbitYaw, inspectTab });
 
   if (sc.id === "suicide-modal" && suicideStep === 4) {
-    stageCtx.fillStyle = "rgba(13,18,25,0.92)";
+    stageCtx.fillStyle = "rgba(0, 42, 58, 0.95)";
     stageCtx.fillRect(430, 316, 420, 88);
-    stageCtx.strokeStyle = "#c94a4a";
+    stageCtx.strokeStyle = "#ff7984";
+    stageCtx.lineWidth = 1.5;
     stageCtx.strokeRect(430, 316, 420, 88);
-    stageCtx.fillStyle = "#e8eef5";
-    stageCtx.font = "600 15px sans-serif";
+    stageCtx.fillStyle = "#88e9ff";
+    stageCtx.font = "600 15px 'Open Sans', sans-serif";
     stageCtx.textAlign = "center";
-    stageCtx.fillText("Sent to livemods: arkmods suicide", 640, 355);
-    stageCtx.fillStyle = "#94a3b8";
-    stageCtx.font = "12px sans-serif";
-    stageCtx.fillText("Modal & map closed cleanly after 4th click", 640, 378);
+    stageCtx.fillText("Sent to livemods: arkmods suicide", 640, 354);
+    stageCtx.fillStyle = "#bcf4ff";
+    stageCtx.font = "12px 'Open Sans', sans-serif";
+    stageCtx.fillText("Dialog & map closed cleanly after 4th click", 640, 378);
   }
 }
 
 function renderGrid() {
-  subtitleEl.textContent = "All 6 views rendered side-by-side from live Rust DrawCmd frames (click any card to inspect full-size)";
+  subtitleEl.textContent = "All 6 ARK-native views rendered from compiled Rust DrawCmd lists + real cooked ARK textures";
   controlsEl.innerHTML = "";
-  cmdCountEl.textContent = `${SCENES.reduce((a, s) => a + s.frame.cmds.length, 0)} total DrawCmds`;
+  cmdCountEl.textContent = `${SCENES.reduce((a, s) => a + s.frame.cmds.length, 0)} DrawCmds • ${Object.keys(LOADED_IMGS).length} real ARK PNGs`;
   gridView.innerHTML = "";
   SCENES.forEach((sc, i) => {
     const card = document.createElement("div");
@@ -1078,7 +1572,7 @@ function renderGrid() {
     hdr.textContent = sc.title;
     const cv = document.createElement("canvas");
     cv.width = 1280; cv.height = 720;
-    replayDrawList(cv.getContext("2d"), sc.frame, { orbitYaw: 28 });
+    replayDrawList(cv.getContext("2d"), sc.frame, { orbitYaw: 28, inspectTab: 0 });
     card.appendChild(hdr);
     card.appendChild(cv);
     gridView.appendChild(card);
@@ -1119,49 +1613,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generates_interactive_html5_preview_for_all_six_views() {
-        let (scenarios, suicide_steps, bed_cd) = build_all_preview_scenarios();
+    fn generates_interactive_html5_preview_for_all_six_ark_native_views() {
+        let (scenarios, suicide_steps, bed_cd, inspect_views) = build_all_preview_scenarios();
         assert_eq!(scenarios.len(), 6);
         assert_eq!(suicide_steps.len(), 4);
+        assert_eq!(inspect_views.len(), 3);
         assert!(!bed_cd.cmds.is_empty());
 
         for sc in &scenarios {
             assert!(sc.list.cmds.len() > 25, "scenario {} too sparse: {}", sc.id, sc.list.cmds.len());
         }
 
-        // Verify View 1 includes additive sky beam + ESP at 12 m / 85 m / 310 m + ping + minimap
+        // Tab 1: HUD + Minimap + ESP + Sky Beam has NO 5-button webpage strip ("Map"|"Ter"|"Spn"|"Drw"|"Set")
+        // and includes single borderless HUD line, additive sky beam, and 310 m friendly ESP.
         assert!(scenarios[0].list.cmds.iter().any(|c| matches!(c, DrawCmd::Beam { .. })));
         assert!(scenarios[0].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("310 m"))));
+        assert!(scenarios[0].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("54.2, 48.7") && text.contains("Redwoods"))));
+        assert!(!scenarios[0].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Spn" || text == "Drw")));
 
-        // Verify View 3 contains exact Jon suicide headline and 4 -> 3 -> 2 -> 1 labels
+        // Tab 2: Inspecting a player riding a Pteranodon includes NineSlice ARK glass, live 3D RT,
+        // Pteranodon dino stats (1,840 / 1,840, 412.5%, 135.0%), and Saddle!
+        assert!(scenarios[1].list.cmds.iter().any(|c| matches!(c, DrawCmd::NineSlice { .. })));
+        assert!(scenarios[1].list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { tex: TextureRef::InspectRenderTarget { .. }, .. })));
+        assert!(scenarios[1].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("SKYSTRIKE"))));
+        assert!(scenarios[1].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("1,840 / 1,840"))));
+        assert!(scenarios[1].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("412.5%"))));
+
+        // Tab 4: 4-click Skull Suicide ARK Dialog has exact headline & YEAH (4)..(1)
         assert!(suicide_steps[0].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Are you sure you want to fucking die?")));
-        assert!(suicide_steps[0].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Yeah (4)")));
-        assert!(suicide_steps[1].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Yeah (3)")));
-        assert!(suicide_steps[2].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Yeah (2)")));
-        assert!(suicide_steps[3].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Yeah (1)")));
+        assert!(suicide_steps[0].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "YEAH (4)")));
+        assert!(suicide_steps[1].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "YEAH (3)")));
+        assert!(suicide_steps[2].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "YEAH (2)")));
+        assert!(suicide_steps[3].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "YEAH (1)")));
 
-        // Verify View 4 contains bed wakeup modal
-        assert!(scenarios[3].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Wake up at Main Base?")));
+        // Tab 5: Clickable Bed Wake-Up ARK Dialog
+        assert!(scenarios[4].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Wake up at Main Base?")));
         assert!(bed_cd.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("Cooldown 2m 15s"))));
 
-        // Verify View 5 contains right-click player context menu
-        assert!(scenarios[4].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Inspect Loadout")));
-        assert!(scenarios[4].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Teleport (Admin)")));
-
-        // Verify View 6 contains armor, hotbar, pet, mount, and live 3D InspectRenderTarget quad
-        assert!(scenarios[5].list.cmds.iter().any(|c| matches!(c, DrawCmd::TexturedQuad { tex: TextureRef::InspectRenderTarget { .. }, .. })));
-        assert!(scenarios[5].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Tek Helmet")));
-        assert!(scenarios[5].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Pebble")));
-        assert!(scenarios[5].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Skystrike")));
+        // Tab 6: Right-Click Player Context Menu
+        assert!(scenarios[5].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Inspect Loadout")));
+        assert!(scenarios[5].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Teleport (Admin)")));
 
         let html = generate_preview_html();
         assert!(html.starts_with("<!DOCTYPE html>"));
+        assert!(html.contains("const ARK_ASSETS_DATA = {"));
         assert!(html.contains("const SCENES = ["));
+        assert!(html.contains("const INSPECT_VIEWS = ["));
         assert!(html.contains("const SUICIDE_STEPS = ["));
         assert!(html.contains("Are you sure you want to fucking die?"));
         assert!(html.ends_with("</html>\n"));
 
-        // Optional output hook used by VPS Wine verification to write the real generated HTML artifact.
         if let Ok(path) = std::env::var("ARK_WRITE_PREVIEW_HTML") {
             if !path.trim().is_empty() {
                 if let Some(parent) = std::path::Path::new(&path).parent() {

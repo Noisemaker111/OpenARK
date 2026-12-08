@@ -1,8 +1,8 @@
 //! Live players map tracking (server policy + client toggle) and distance-scaled through-walls
 //! friendly overhead ESP (prominent at 200–500 m, smoothly shrinking up close inside 0–15 m).
 
-use crate::hud::canvas::{FontKind, palette};
-use crate::hud::draw_cmd::DrawList;
+use crate::hud::canvas::{FontKind, MarkerShape, palette};
+use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::pings::format_distance;
 
 /// Authoritative server player visibility policy (`map_policy <off|tribe|all>`).
@@ -305,12 +305,12 @@ pub fn draw_friendly_esp(
         }
 
         let base_col = if p.is_tribe { palette::TRIBE } else { palette::ALLY };
-        let dot_col = base_col.with_alpha(style.alpha);
-        let out_col = palette::OUTLINE_DARK.with_alpha(style.alpha * 0.92);
+        let marker_col = base_col.with_alpha(style.alpha);
+        let out_col = palette::OUTLINE_DARK.with_alpha(style.alpha * 0.85);
 
-        // Crisp dot with subtle dark outline
-        list.fill_circle(sx, sy, style.dot_radius_px + 1.5, 16, out_col);
-        list.fill_circle(sx, sy, style.dot_radius_px, 16, dot_col);
+        // Native ARK tribe/ally overhead diamond marker (distance-scaled, zero dark webpage pill boxes!).
+        let marker_sz = (style.dot_radius_px * 1.15).clamp(2.4, 8.6);
+        list.draw_marker_shape(sx, sy, marker_sz, MarkerShape::Metal, marker_col, out_col);
 
         if style.show_name && !p.name.is_empty() {
             let label = if style.show_distance {
@@ -318,27 +318,17 @@ pub fn draw_friendly_esp(
             } else {
                 p.name.clone()
             };
-            let text_y = sy - style.dot_radius_px - 9.0 * style.font_scale;
-            let (tw, th) = list.measure_text(&label, FontKind::Small, style.font_scale);
-            let pad_x = 5.0 * style.font_scale;
-            let pad_y = 2.0 * style.font_scale;
-            if dist_m >= 25.0 {
-                list.fill_rect(
-                    sx - tw * 0.5 - pad_x,
-                    text_y - th * 0.5 - pad_y,
-                    tw + pad_x * 2.0,
-                    th + pad_y * 2.0,
-                    palette::BG_SURFACE.with_alpha(0.62 * style.alpha),
-                );
-            }
-            list.draw_text_centered(
+            let text_y = sy - marker_sz - 10.0 * style.font_scale;
+            // Pure shadowed ARK HUD text matching native tribe nameplates (ZERO rectangle box!).
+            list.draw_styled_text(
                 sx,
                 text_y,
                 &label,
+                TextStyle::UiSemiBold,
                 FontKind::Small,
                 style.font_scale,
-                palette::TEXT_PRIMARY.with_alpha(style.alpha),
-                true,
+                base_col.with_alpha((style.alpha * 1.04).min(1.0)),
+                TextAlign::Center,
                 true,
             );
         }
