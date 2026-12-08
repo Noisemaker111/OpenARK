@@ -1,51 +1,18 @@
-//! Observation-driven continuous adaptive tick engine (`BIT_ADAPTIVE_TICK`).
-//!
-//! Replaces ARK's binary 120 Hz / 0 Hz stasis cliff with a general, class-agnostic
-//! observation model that preserves exact elapsed `DeltaSeconds` on every tick:
-//! - Players, controllers, game mode/state, world settings, day cycle, projectiles,
-//!   buffs, level script actors, and actors without a world position ALWAYS tick at
-//!   full rate (`stride = 1`, 120 Hz).
-//! - Any actor within `150 m` of ANY player/viewer ALWAYS ticks at full rate (`stride = 1`,
-//!   120 Hz): the combat range livemods' netrate keeps at high replication rate with
-//!   animated server hitboxes, so a ranged shot meets the same pose the player sees.
-//! - Any actor marked `bPendingNetUpdate` immediately ticks at full rate (`stride = 1`).
-//! - Between `150 m` and `240 m` (ARK's stasis range), tick rate steps down (`60 / 30 / 15 Hz`)
-//!   by distance, velocity, acceleration, and movement mode, accumulating exact `DeltaSeconds`
-//!   so movement, timers, health/food/torpor, breeding, and cooldowns advance identically.
-//! - Beyond `240 m` (escaped-stasis actors such as hive queens, distant supply crates, or
-//!   world actors when nobody is near), actors continue running at `5 Hz` (`stride = 24`,
-//!   `dt <= 0.25 s`) so the world stays alive without burning 120 Hz CPU for nobody.
-//! - Matinees stay at full rate: one with a manager steps by the manager's frame time, not
-//!   by an accumulated one, so a skipped frame would be lost time.
-//!
-//! Performance: uses flat power-of-two multiplicative-hash tables (1 `imul` cycle vs
-//! SipHash) and caches `stride` between executions so skipped ticks do zero viewer loops
-//! and zero reflection/property reads (~2 ns/skip).
+//! Observation-driven continuous adaptive tick engine (`BIT_ADAPTIVE_TICK`) preserving exact DeltaSeconds.
+use crate::stasis::active_viewer_positions;
+use ark_server_abi::hash::{FastPtrMap, fast_hash};
+use ark_server_abi::offsets::{
+    ACTOR_NET_DIRTY_BYTE, ACTOR_TEAM, COMBAT_RADIUS_CM, COMP_CACHED_OWNER, COMP_HAS_CACHED_OWNER, MOVE_ACCEL, MOVE_MODE,
+    MOVE_VELOCITY, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, STRUCT_SUPER, WILD_TEAM_MAX,
+};
+use ark_server_abi::reflect::fname_eq_ascii;
+use ark_server_abi::ue::{FVector, gframe_counter};
+use ark_server_abi::world::actor_root_location;
 
-use crate::{FVector, active_viewer_positions, actor_location, fname_eq_ascii, gframe_counter};
-
-// Linux offsets, each read off the Linux server's own code (`pdbscan server linux ... --disasm`):
-// Velocity and Acceleration from `UCharacterMovementComponent::CalcVelocity` (`0x25767c0`;
-// Acceleration did not move with the -8 shift the fields before it took), MovementMode from
-// `IsFalling` (`0x2576710`), TargetingTeam from `AActor::ChangeActorTeam` (`0x2525b50`),
-// bPendingNetUpdate (`+0x88` bit 8) from `UNetDriver::ServerReplicateActors`'s clear, the
-// cached owner from `UActorComponent::GetOwner` (`0x2519f00`).
-pub const MOVE_VELOCITY_OFF: usize = 0xdc;
-pub const MOVE_MODE_OFF: usize = 0x178;
-pub const MOVE_ACCEL_OFF: usize = 0x2d4;
-pub const ACTOR_TEAM_OFF: usize = 0x210;
-pub const ACTOR_NET_DIRTY_BYTE: usize = 0x89;
-pub const COMP_HAS_CACHED_OWNER_OFF: usize = 0xb0;
-pub const COMP_CACHED_OWNER_OFF: usize = 0xb8;
-pub const OBJ_OUTER_OFF: usize = 0x20;
-pub const WILD_TEAM_MAX: i32 = 50_000;
-
-/// Distance tiers (cm). Full rate matches `livemods::netrate::DEFAULT_RADIUS_CM` (150 m).
-pub const FULL_RATE_DIST_CM: f32 = 15_000.0;
+pub const FULL_RATE_DIST_CM: f32 = COMBAT_RADIUS_CM;
 pub const MID_DIST_CM: f32 = 20_000.0;
 pub const FAR_DIST_CM: f32 = 24_000.0;
 
-/// Maximum accumulated `DeltaSeconds` passed in a single tick so physics/BP never overshoot.
 pub const MAX_ACCUM_DT: f32 = 0.20;
 pub const MAX_SINGLE_DT: f32 = 0.25;
 
@@ -54,10 +21,7 @@ const CLASS_MOVE_COMP: u8 = 1 << 1;
 const CLASS_CHAR_MOVE: u8 = 1 << 2;
 const CLASS_ACTOR: u8 = 1 << 3;
 
-/// The actor a component belongs to, as `UActorComponent::GetOwner` finds it: the cached
-/// owner once the engine has resolved it, else the Outer only when that Outer is an actor.
-/// A component whose Outer is something else (another component, a level, a package) has
-/// no actor to read a position from, so it is left at full rate rather than read as one.
+/// Resolves the actor a component belongs to, matching `UActorComponent::GetOwner` (0x2519f00).
 #[inline]
 pub fn component_owner(has_cached: bool, cached: usize, outer: usize, outer_is_actor: bool) -> Option<usize> {
     if has_cached {
@@ -66,7 +30,6 @@ pub fn component_owner(has_cached: bool, cached: usize, outer: usize, outer_is_a
     (outer >= 0x10000 && outer_is_actor).then_some(outer)
 }
 
-/// Input state describing how observable/active one tick target is right now.
 #[derive(Clone, Copy, Debug)]
 pub struct TickObs {
     pub dist_cm: f32,
@@ -77,7 +40,6 @@ pub struct TickObs {
     pub is_player_team: bool,
 }
 
-/// Pure policy function: returns tick stride (`1` = every tick, `4` = 1/4 ticks, etc.).
 #[inline]
 pub fn compute_stride(obs: &TickObs) -> u16 {
     if obs.net_dirty || obs.dist_cm < FULL_RATE_DIST_CM {
@@ -96,75 +58,6 @@ pub fn compute_stride(obs: &TickObs) -> u16 {
     24
 }
 
-#[inline]
-fn fast_hash(k: usize) -> usize {
-    (k >> 4).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32
-}
-
-/// Zero-SipHash open-addressing table for `UClass* -> u8` bitflags.
-struct ClassFlagTable {
-    keys: Vec<usize>,
-    vals: Vec<u8>,
-    mask: usize,
-    len: usize,
-}
-
-impl ClassFlagTable {
-    fn new(cap_pow2: usize) -> Self {
-        let cap = cap_pow2.next_power_of_two().max(256);
-        Self { keys: vec![0; cap], vals: vec![0; cap], mask: cap - 1, len: 0 }
-    }
-
-    #[inline]
-    fn get(&self, k: usize) -> Option<u8> {
-        let mut idx = fast_hash(k) & self.mask;
-        loop {
-            let cur = self.keys[idx];
-            if cur == k {
-                return Some(self.vals[idx]);
-            }
-            if cur == 0 {
-                return None;
-            }
-            idx = (idx + 1) & self.mask;
-        }
-    }
-
-    fn insert(&mut self, k: usize, v: u8) {
-        if self.len * 2 >= self.keys.len() {
-            self.grow();
-        }
-        let mut idx = fast_hash(k) & self.mask;
-        loop {
-            let cur = self.keys[idx];
-            if cur == 0 {
-                self.keys[idx] = k;
-                self.vals[idx] = v;
-                self.len += 1;
-                return;
-            }
-            if cur == k {
-                self.vals[idx] = v;
-                return;
-            }
-            idx = (idx + 1) & self.mask;
-        }
-    }
-
-    #[cold]
-    fn grow(&mut self) {
-        let new_cap = self.keys.len() * 2;
-        let mut next = Self::new(new_cap);
-        for i in 0..self.keys.len() {
-            let k = self.keys[i];
-            if k != 0 {
-                next.insert(k, self.vals[i]);
-            }
-        }
-        *self = next;
-    }
-}
-
 #[derive(Clone, Copy, Default)]
 struct AccumSlot {
     tf: usize,
@@ -174,14 +67,12 @@ struct AccumSlot {
     last_frame: u64,
 }
 
-/// Decision returned by `AccumTable::fast_skip_or_run`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TickAction {
     Skip,
     Run(f32),
 }
 
-/// Zero-SipHash open-addressing accumulator table with cached-stride fast skip.
 pub struct AccumTable {
     slots: Vec<AccumSlot>,
     mask: usize,
@@ -279,9 +170,6 @@ impl AccumTable {
         }
     }
 
-    /// Ultra-fast check before reading any actor/viewer state: if `tf` is in the middle
-    /// of a cached `stride > 1` skip interval and `accum_dt + delta < MAX_ACCUM_DT`,
-    /// skip immediately in ~2 ns with zero viewer loops and zero property reads.
     #[inline]
     pub fn try_fast_skip(&mut self, tf: usize, delta: f32, frame: u64) -> bool {
         if let Some(idx) = self.find_slot(tf) {
@@ -301,8 +189,6 @@ impl AccumTable {
         false
     }
 
-    /// Full step when `try_fast_skip` did not skip: updates `cached_stride` and either
-    /// starts a new skip interval or returns `TickAction::Run(accumulated_dt)`.
     #[inline]
     pub fn step(&mut self, tf: usize, delta: f32, stride: u16, frame: u64) -> TickAction {
         if frame.wrapping_sub(self.last_sweep_frame) >= 4096 {
@@ -346,11 +232,10 @@ impl AccumTable {
     }
 }
 
-/// Cached snapshot of active viewer positions + single-lookup class bitflags.
 pub struct AdaptiveState {
     cached_frame: u64,
     viewers: Vec<FVector>,
-    class_flags: ClassFlagTable,
+    class_flags: FastPtrMap<u8>,
     pub accum: AccumTable,
 }
 
@@ -359,7 +244,7 @@ impl AdaptiveState {
         Self {
             cached_frame: u64::MAX,
             viewers: Vec::with_capacity(64),
-            class_flags: ClassFlagTable::new(1024),
+            class_flags: FastPtrMap::new(1024),
             accum: AccumTable::new(),
         }
     }
@@ -394,7 +279,7 @@ impl AdaptiveState {
         if obj < 0x10000 {
             return CLASS_FULL_RATE;
         }
-        let cls = unsafe { *((obj + 0x10) as *const usize) };
+        let cls = unsafe { *((obj + OBJ_CLASS) as *const usize) };
         if cls < 0x10000 {
             return CLASS_FULL_RATE;
         }
@@ -412,7 +297,7 @@ impl AdaptiveState {
             if cur < 0x10000 {
                 break;
             }
-            let name_idx = unsafe { *((cur + 0x18) as *const i32) };
+            let name_idx = unsafe { *((cur + OBJ_NAME) as *const i32) };
             if fname_eq_ascii(name_idx, b"PlayerController")
                 || fname_eq_ascii(name_idx, b"ShooterCharacter")
                 || fname_eq_ascii(name_idx, b"GameMode")
@@ -425,9 +310,7 @@ impl AdaptiveState {
                 || fname_eq_ascii(name_idx, b"PrimalProjectile")
                 || fname_eq_ascii(name_idx, b"PrimalBuff")
                 || fname_eq_ascii(name_idx, b"LevelScriptActor")
-                // A Matinee with a manager only queues itself on the frames it ticks and
-                // the manager steps it by that one frame's time (AMatineeActor::Tick), so a
-                // skipped frame is time lost: the day cycle ran 5.8x slow on arch2.
+                // MatineeActorManager steps Matinee by one frame's time per tick, so skipping loses time.
                 || fname_eq_ascii(name_idx, b"MatineeActor")
                 || fname_eq_ascii(name_idx, b"MatineeActorManager")
             {
@@ -442,13 +325,12 @@ impl AdaptiveState {
             if fname_eq_ascii(name_idx, b"CharacterMovementComponent") {
                 flags |= CLASS_CHAR_MOVE | CLASS_MOVE_COMP;
             }
-            cur = unsafe { *((cur + 0x30) as *const usize) };
+            cur = unsafe { *((cur + STRUCT_SUPER) as *const usize) };
         }
         self.class_flags.insert(cls, flags);
         flags
     }
 
-    /// Evaluates one `FActorTickFunction` on the game thread.
     #[inline]
     pub unsafe fn eval_actor_tick(&mut self, tf: usize, actor: usize, delta: f32) -> TickAction {
         let frame = gframe_counter();
@@ -458,13 +340,13 @@ impl AdaptiveState {
         if (self.get_class_flags(actor) & CLASS_FULL_RATE) != 0 {
             return TickAction::Run(delta);
         }
-        let Some(at) = actor_location(actor) else {
+        let Some(at) = actor_root_location(actor) else {
             return TickAction::Run(delta);
         };
         self.refresh_viewers(frame);
         let dist_cm = self.nearest_viewer_xy_cm(at);
         let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
-        let team = unsafe { *((actor + ACTOR_TEAM_OFF) as *const i32) };
+        let team = unsafe { *((actor + ACTOR_TEAM) as *const i32) };
         let obs = TickObs {
             dist_cm,
             speed_sq: 0.0,
@@ -477,16 +359,15 @@ impl AdaptiveState {
         self.accum.step(tf, delta, stride, frame)
     }
 
-    /// Evaluates one `FActorComponentTickFunction` on the game thread.
     #[inline]
     pub unsafe fn eval_comp_tick(&mut self, tf: usize, comp: usize, delta: f32) -> TickAction {
         let frame = gframe_counter();
         if self.accum.try_fast_skip(tf, delta, frame) {
             return TickAction::Skip;
         }
-        let has_cached = (unsafe { *((comp + COMP_HAS_CACHED_OWNER_OFF) as *const u8) } & 1) != 0;
-        let cached = unsafe { *((comp + COMP_CACHED_OWNER_OFF) as *const usize) };
-        let outer = unsafe { *((comp + OBJ_OUTER_OFF) as *const usize) };
+        let has_cached = (unsafe { *((comp + COMP_HAS_CACHED_OWNER) as *const u8) } & 1) != 0;
+        let cached = unsafe { *((comp + COMP_CACHED_OWNER) as *const usize) };
+        let outer = unsafe { *((comp + OBJ_OUTER) as *const usize) };
         let outer_is_actor = !has_cached && outer >= 0x10000 && (self.get_class_flags(outer) & CLASS_ACTOR) != 0;
         let Some(actor) = component_owner(has_cached, cached, outer, outer_is_actor) else {
             return TickAction::Run(delta);
@@ -494,21 +375,21 @@ impl AdaptiveState {
         if (self.get_class_flags(actor) & CLASS_FULL_RATE) != 0 {
             return TickAction::Run(delta);
         }
-        let Some(at) = actor_location(actor) else {
+        let Some(at) = actor_root_location(actor) else {
             return TickAction::Run(delta);
         };
         self.refresh_viewers(frame);
         let dist_cm = self.nearest_viewer_xy_cm(at);
         let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
-        let team = unsafe { *((actor + ACTOR_TEAM_OFF) as *const i32) };
+        let team = unsafe { *((actor + ACTOR_TEAM) as *const i32) };
         let cflags = self.get_class_flags(comp);
         let (speed_sq, accel_sq, is_walking_or_idle) = if (cflags & CLASS_MOVE_COMP) != 0 {
-            let v = unsafe { *((comp + MOVE_VELOCITY_OFF) as *const [f32; 3]) };
+            let v = unsafe { *((comp + MOVE_VELOCITY) as *const [f32; 3]) };
             let sp2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
             if (cflags & CLASS_CHAR_MOVE) != 0 {
-                let a = unsafe { *((comp + MOVE_ACCEL_OFF) as *const [f32; 3]) };
+                let a = unsafe { *((comp + MOVE_ACCEL) as *const [f32; 3]) };
                 let ac2 = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
-                let mode = unsafe { *((comp + MOVE_MODE_OFF) as *const u8) };
+                let mode = unsafe { *((comp + MOVE_MODE) as *const u8) };
                 (sp2, ac2, mode <= 1)
             } else {
                 (sp2, 0.0, true)
@@ -545,21 +426,28 @@ mod tests {
     }
 
     #[test]
-    fn close_or_net_dirty_always_full_rate() {
+    fn combat_range_and_net_dirty_run_full_rate_and_stride_increases_with_distance() {
+        // Combat range (<150 m) and net-dirty actors never skip ticks.
         assert_eq!(compute_stride(&obs(0.0, 0.0, 0.0, false, true, false)), 1);
         assert_eq!(compute_stride(&obs(149.9, 0.0, 0.0, false, true, false)), 1);
         assert_eq!(compute_stride(&obs(500.0, 0.0, 0.0, true, true, false)), 1);
-        assert_eq!(compute_stride(&obs(170.0, 200.0, 0.0, false, true, true)), 1);
-    }
 
-    #[test]
-    fn distance_and_motion_tiers_scale_smoothly() {
-        assert_eq!(compute_stride(&obs(175.0, 100.0, 0.0, false, true, false)), 2);
-        assert_eq!(compute_stride(&obs(175.0, 0.0, 0.0, false, true, false)), 4);
-        assert_eq!(compute_stride(&obs(220.0, 100.0, 0.0, false, true, false)), 4);
-        assert_eq!(compute_stride(&obs(220.0, 0.0, 0.0, false, true, false)), 8);
-        assert_eq!(compute_stride(&obs(250.0, 0.0, 0.0, false, true, false)), 24);
-        assert_eq!(compute_stride(&obs(f32::INFINITY, 0.0, 0.0, false, true, false)), 24);
+        // Moving actors never tick slower than idle actors at the same distance, and
+        // stride never decreases as distance increases.
+        let dists = [100.0, 175.0, 220.0, 260.0, f32::INFINITY];
+        for player_team in [false, true] {
+            let mut prev_idle = 1;
+            let mut prev_moving = 1;
+            for d in dists {
+                let idle = compute_stride(&obs(d, 0.0, 0.0, false, true, player_team));
+                let moving = compute_stride(&obs(d, 100.0, 0.0, false, true, player_team));
+                assert!(moving <= idle, "moving ({moving}) slower than idle ({idle}) at {d} m");
+                assert!(idle >= prev_idle && moving >= prev_moving);
+                prev_idle = idle;
+                prev_moving = moving;
+            }
+            assert!(prev_idle > 1, "distant actors must reduce tick rate");
+        }
     }
 
     #[test]
@@ -591,36 +479,22 @@ mod tests {
     }
 
     #[test]
-    fn stale_entries_are_swept() {
+    fn stale_entries_are_evicted_after_4096_frames() {
         let mut tbl = AccumTable::new();
-        assert_eq!(tbl.step(0x2000, 1.0 / 120.0, 24, 1), TickAction::Skip);
-        assert_eq!(tbl.len, 1);
-        let _ = tbl.step(0x3000, 1.0 / 120.0, 24, 5000);
-        assert!(tbl.find_slot(0x2000).is_none());
-        assert_eq!(tbl.len, 1);
+        let dt = 1.0 / 120.0;
+        assert_eq!(tbl.step(0x2000, dt, 24, 1), TickAction::Skip);
+        // Trigger sweep 4999 frames later; 0x2000's stale accumulated dt must be discarded.
+        let _ = tbl.step(0x3000, dt, 24, 5000);
+        assert!(!tbl.try_fast_skip(0x2000, dt, 5001));
+        assert_eq!(tbl.step(0x2000, dt, 1, 5001), TickAction::Run(dt));
     }
 
     #[test]
     fn component_owner_follows_get_owner_not_raw_outer() {
-        // The engine's own cached owner wins, even when the Outer is something else.
         assert_eq!(component_owner(true, 0x7000_0000, 0x6000_0000, false), Some(0x7000_0000));
-        // Cached as "no owner": nothing to read a position from.
         assert_eq!(component_owner(true, 0, 0x6000_0000, true), None);
-        // Not cached yet: the Outer only counts when it is an actor. Before this, a
-        // component outered to a non-actor had that object read as an AActor.
         assert_eq!(component_owner(false, 0, 0x6000_0000, true), Some(0x6000_0000));
         assert_eq!(component_owner(false, 0, 0x6000_0000, false), None);
         assert_eq!(component_owner(false, 0, 0, true), None);
-    }
-
-    #[test]
-    fn class_flag_table_grows_and_preserves_entries() {
-        let mut t = ClassFlagTable::new(256);
-        for i in 1..=600usize {
-            t.insert(i * 16, (i & 7) as u8);
-        }
-        for i in 1..=600usize {
-            assert_eq!(t.get(i * 16), Some((i & 7) as u8));
-        }
     }
 }

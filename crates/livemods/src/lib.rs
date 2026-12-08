@@ -1,68 +1,53 @@
-//! Live mod installs for the Linux ARK server: a Workshop mod added in the panel goes
-//! into a running map, and into every connected player's game, without a restart.
-//! arkfix loads this library, calls `livemods_tick` from `AShooterGameMode::Tick` (the
-//! game thread) and `livemods_command` for each `ServerGlobalCommand`; it reloads the
-//! library when the file changes, so a change here needs a build and a copy, not a map
-//! restart (`tools/livemod/dev.sh`).
-//!
-//! The map's folder (the one holding `live-settings.kv`) is the interface:
-//! `live-mods.txt` is the wanted list (panel-written, one Workshop id per line, highest
-//! priority first); `live-mods.json` is the receipt: phase, who is still downloading,
-//! what is loaded and how long the server and each client stood still for it.
-
-pub mod census_plan;
+//! Live mod installation, hot-reloadable server features, and game-thread tick orchestrator for Linux ARK.
+pub mod census;
 pub mod hitreg;
 pub mod live_settings;
 pub mod netrate;
 pub mod payload_ver;
 pub mod pings;
 pub mod plan;
+pub mod spawns;
 pub mod sync;
-pub mod watch;
 #[cfg(target_os = "linux")]
 mod analytics;
 #[cfg(target_os = "linux")]
-mod census;
-#[cfg(target_os = "linux")]
-pub(crate) mod gate;
-#[cfg(target_os = "linux")]
-mod mount;
-#[cfg(target_os = "linux")]
 mod players;
 #[cfg(target_os = "linux")]
-mod reflect;
+mod probe;
 #[cfg(target_os = "linux")]
 mod rpc;
-#[cfg(target_os = "linux")]
-mod spawns;
 #[cfg(target_os = "linux")]
 mod sampler;
 #[cfg(target_os = "linux")]
 mod weapons;
 
-/// Hooks whose classes load late retry every this many livemods passes (about 8.5 s at
-/// 10 passes a second), 8 times.
+/// Hooks whose classes load late retry every this many 100 ms passes (~8.5 s), 8 times.
 #[cfg(target_os = "linux")]
 pub(crate) const RETRY_PASSES: u32 = 85;
 
 #[cfg(target_os = "linux")]
 mod tick {
+    use crate::plan;
     use crate::players::{self, Player};
     use crate::sync::{self, Out, Sync};
-    use crate::watch::{Changed, Watch};
-    use crate::{mount, plan};
-    use std::cell::{Cell, RefCell};
+    use ark_contracts::gate;
+    use ark_contracts::kv::{atomic_write_logged, file_mtime, json_clean};
+    use ark_contracts::paths::{
+        DEFAULT_MODS_REL_DIR, LIVE_MOD_RELOAD_REQ, LIVE_MOD_RELOAD_RES, LIVE_MODS_JSON, LIVE_MODS_TXT,
+        LIVE_RECONNECT_DONE, LIVE_RECONNECT_TXT, is_testmap_env,
+    };
+    use ark_server_abi::watch::{Changed, DirWatch};
+    use ark_server_abi::world::{active_mod_ids, mount_mods};
+    use std::cell::RefCell;
     use std::ffi::{CStr, c_char};
     use std::path::{Path, PathBuf};
-    use std::time::{Duration, Instant, UNIX_EPOCH};
+    use std::time::{Duration, Instant};
 
-    /// How often the slow work runs: players joining, control files, census, pings.
-    /// Nothing in it needs the game's tick rate; a player can't tell 100 ms from 8 ms here.
     const PASS: Duration = Duration::from_millis(100);
 
     struct State {
         dir: PathBuf,
-        watch: Watch,
+        watch: DirWatch,
         last_pass: Option<Instant>,
         mtime: (u64, u32),
         sync: Sync<Player>,
@@ -74,23 +59,18 @@ mod tick {
 
     thread_local! {
         static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
-        static GAME_MODE: Cell<usize> = const { Cell::new(0) };
     }
 
-    /// Called every game-mode tick with the map's folder and the game mode.
-    ///
-    /// # Safety
-    /// `dir` is a NUL-terminated path; the caller is the game thread.
+    /// Entry point called by `arkfix` on every `AShooterGameMode::Tick` (game thread).
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn livemods_tick_v2(dir: *const c_char, game_mode: usize) {
-        GAME_MODE.set(game_mode);
         STATE.with(|s| {
             let mut s = s.borrow_mut();
             if s.is_none() {
                 let Ok(d) = unsafe { CStr::from_ptr(dir) }.to_str() else { return };
                 let dir = PathBuf::from(d);
                 *s = Some(State {
-                    watch: Watch::new(&dir),
+                    watch: DirWatch::new(&dir),
                     dir,
                     last_pass: None,
                     mtime: (0, 0),
@@ -105,10 +85,7 @@ mod tick {
         });
     }
 
-    /// A client's `ServerGlobalCommand`; true when it was ours (the game never sees it).
-    ///
-    /// # Safety
-    /// `text` is the RPC's `FString`; the caller is the game thread.
+    /// Entry point called by `arkfix` for `ServerGlobalCommand` / `ServerCheat` (game thread).
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn livemods_command_v2(pc: usize, text: *const u8) -> bool {
         let text = players::fstring(text);
@@ -128,10 +105,10 @@ mod tick {
         }
         if text.starts_with("arkmods ping ") {
             STATE.with(|s| {
-                if let Some(st) = s.borrow().as_ref() {
-                    if let Some(&p) = st.on.iter().find(|p| p.pc == pc) {
-                        crate::pings::client_command(p, &text);
-                    }
+                if let Some(st) = s.borrow().as_ref()
+                    && let Some(&p) = st.on.iter().find(|p| p.pc == pc)
+                {
+                    crate::pings::client_command(p, &text);
                 }
             });
             return true;
@@ -154,25 +131,22 @@ mod tick {
 
     fn send(out: &[Out<Player>]) {
         for o in out {
-            if let Out::Send(p, text) = o {
-                if !players::send(*p, text) {
-                    eprintln!("livemods: couldn't send '{text}' to {}", players::name(*p));
-                }
+            if let Out::Send(p, text) = o
+                && !players::send(*p, text)
+            {
+                eprintln!("livemods: couldn't send '{text}' to {}", players::name(*p));
             }
         }
     }
 
     fn installed(id: u64) -> bool {
-        Path::new(&format!("../../Content/Mods/{id}.mod")).exists()
+        Path::new(DEFAULT_MODS_REL_DIR).join(format!("{id}.mod")).exists()
     }
 
-    /// Every tick does only what needs every tick (a running profiler, a hit waiting to be
-    /// settled, a mod install in progress, a probe walking species); the rest runs once per
-    /// `PASS`, and a module touches its control files only when the watch says they changed.
     fn tick(st: &mut State, gm: usize) {
         crate::sampler::end_frame();
         crate::hitreg::settle_if_waiting();
-        crate::census::probe_step(&st.dir);
+        crate::probe::step(&st.dir);
         crate::spawns::kill_test_step(&st.dir);
         let now = Instant::now();
         if st.sync.pending.is_some() {
@@ -206,18 +180,19 @@ mod tick {
                 send(&out);
             }
         }
-        if ch.has("live-mods.txt") {
+        if ch.has(LIVE_MODS_TXT) {
             check_list(st, now);
         }
-        if ch.has("live-mod-reload.req") {
+        if ch.has(LIVE_MOD_RELOAD_REQ) {
             check_reload_req(st);
         }
-        if ch.has("live-reconnect.txt") {
+        if ch.has(LIVE_RECONNECT_TXT) {
             check_reconnect(st);
         }
         crate::analytics::tick(&st.dir, gm, ch);
         crate::pings::tick(&st.sync.capable);
         crate::census::tick(&st.dir, ch);
+        crate::probe::tick(&st.dir, ch);
         crate::weapons::tick(&st.dir, ch);
         crate::hitreg::tick(&st.dir);
         crate::netrate::tick(&st.dir, gm, ch);
@@ -232,11 +207,11 @@ mod tick {
             match o {
                 Out::Send(..) => send(&[o]),
                 Out::Mount(wanted) => {
-                    let active = mount::active_ids();
+                    let active = active_mod_ids();
                     let added: Vec<u64> = wanted.iter().copied().filter(|id| !active.contains(id)).collect();
                     let mut refused: Option<String> = None;
                     for id in &added {
-                        if let Err(why) = crate::gate::verify_mod_mount(&st.dir, *id) {
+                        if let Err(why) = gate::verify_mod_mount(&st.dir, *id) {
                             eprintln!("livemods: GATE REFUSED mount of mod {id}: {why}");
                             refused = Some(why);
                             break;
@@ -246,10 +221,10 @@ mod tick {
                         st.gate_refusal = Some(why);
                     } else {
                         st.gate_refusal = None;
-                        match mount::mount(&wanted) {
-                            Ok(m) => {
-                                eprintln!("livemods: mounted [{}] in {:.0} ms", sync::ids(&wanted), m.ms);
-                                st.freeze_ms = Some(m.ms);
+                        match mount_mods(&wanted, false) {
+                            Ok(ms) => {
+                                eprintln!("livemods: mounted [{}] in {:.0} ms", sync::ids(&wanted), ms);
+                                st.freeze_ms = Some(ms);
                             }
                             Err(e) => eprintln!("livemods: mount failed: {e}"),
                         }
@@ -261,11 +236,8 @@ mod tick {
         receipt(st);
     }
 
-    /// Triggered by the panel right before a process handover: tells every connected
-    /// player to reconnect automatically (`arkmods reconnect` for DLL clients, native
-    /// `ClientTravel` for vanilla clients) and writes `live-reconnect.done`.
     fn check_reconnect(st: &mut State) {
-        let req = st.dir.join("live-reconnect.txt");
+        let req = st.dir.join(LIVE_RECONNECT_TXT);
         let Ok(raw) = std::fs::read_to_string(&req) else { return };
         let _ = std::fs::remove_file(&req);
         let line = raw.trim();
@@ -289,49 +261,37 @@ mod tick {
             }
             eprintln!("livemods: handover reconnect -> {} (dll={}, ok={ok})", players::name(p), st.sync.capable.contains(&p));
         }
-        let done = st.dir.join("live-reconnect.done");
-        let tmp = st.dir.join("live-reconnect.done.tmp");
-        if std::fs::write(&tmp, format!("{sent}\n")).is_ok() {
-            let _ = std::fs::rename(&tmp, &done);
-        }
+        atomic_write_logged("livemods", &st.dir.join(LIVE_RECONNECT_DONE), &format!("{sent}\n"));
     }
 
-    /// On testmaps, `<state_dir>/live-mod-reload.req` asks livemods to rescan and re-mount
-    /// already-active mods (e.g. after editing a cooked data mod like 123456789) and updates
-    /// `live-mods.json` with `reload_id` so `ark stage mod` sees the real reload finish.
     fn check_reload_req(st: &mut State) {
-        if std::env::var("ARKFIX_TESTMAP").ok().is_none_or(|v| v.trim().is_empty()) {
+        if !is_testmap_env() {
             return;
         }
-        let req = st.dir.join("live-mod-reload.req");
+        let req = st.dir.join(LIVE_MOD_RELOAD_REQ);
         let Ok(raw) = std::fs::read_to_string(&req) else { return };
         let _ = std::fs::remove_file(&req);
         let id = raw.trim().to_string();
         if id.is_empty() {
             return;
         }
-        let wanted = std::fs::read_to_string(st.dir.join("live-mods.txt"))
+        let wanted = std::fs::read_to_string(st.dir.join(LIVE_MODS_TXT))
             .map(|t| plan::parse(&t))
             .unwrap_or_default();
         if wanted.is_empty() {
             return;
         }
-        match mount::mount(&wanted) {
-            Ok(m) => {
-                eprintln!("livemods: reloaded [{}] (req {id}) in {:.0} ms", sync::ids(&wanted), m.ms);
-                st.freeze_ms = Some(m.ms);
-                let _ = std::fs::write(
-                    st.dir.join("live-mod-reload.res"),
-                    format!("{{\"id\":\"{id}\",\"ok\":true,\"ms\":{:.1}}}\n", m.ms),
-                );
+        match mount_mods(&wanted, true) {
+            Ok(ms) => {
+                eprintln!("livemods: reloaded [{}] (req {id}) in {:.0} ms", sync::ids(&wanted), ms);
+                st.freeze_ms = Some(ms);
+                let body = format!("{{\"id\":\"{}\",\"ok\":true,\"ms\":{:.1}}}\n", json_clean(&id), ms);
+                atomic_write_logged("livemods", &st.dir.join(LIVE_MOD_RELOAD_RES), &body);
             }
             Err(e) => {
                 eprintln!("livemods: reload failed (req {id}): {e}");
-                let clean = e.replace('"', "'");
-                let _ = std::fs::write(
-                    st.dir.join("live-mod-reload.res"),
-                    format!("{{\"id\":\"{id}\",\"ok\":false,\"error\":\"{clean}\"}}\n"),
-                );
+                let body = format!("{{\"id\":\"{}\",\"ok\":false,\"error\":\"{}\"}}\n", json_clean(&id), json_clean(&e));
+                atomic_write_logged("livemods", &st.dir.join(LIVE_MOD_RELOAD_RES), &body);
             }
         }
         st.last.clear();
@@ -339,31 +299,28 @@ mod tick {
     }
 
     fn check_list(st: &mut State, now: Instant) {
-        let path = st.dir.join("live-mods.txt");
-        let Ok(meta) = std::fs::metadata(&path) else { return };
-        let dur = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).unwrap_or_default();
-        let mtime = (dur.as_secs(), dur.subsec_nanos());
+        let path = st.dir.join(LIVE_MODS_TXT);
+        let Some(mtime) = file_mtime(&path) else { return };
         if st.mtime == mtime {
             return;
         }
         st.mtime = mtime;
         let Ok(text) = std::fs::read_to_string(&path) else { return };
         let wanted = plan::parse(&text);
-        match plan::plan(&mount::active_ids(), &wanted) {
+        match plan::plan(&active_mod_ids(), &wanted) {
             plan::Plan::Add(new) => {
                 if st.sync.pending.as_ref().is_some_and(|p| p.wanted == wanted) {
                     return;
                 }
-                // Check staging gate immediately for any already-installed mod before notifying players.
                 for &id in &new {
-                    if installed(id) {
-                        if let Err(why) = crate::gate::verify_mod_mount(&st.dir, id) {
-                            eprintln!("livemods: GATE REFUSED mod {id}: {why}");
-                            st.gate_refusal = Some(why);
-                            st.last.clear();
-                            receipt(st);
-                            return;
-                        }
+                    if installed(id)
+                        && let Err(why) = gate::verify_mod_mount(&st.dir, id)
+                    {
+                        eprintln!("livemods: GATE REFUSED mod {id}: {why}");
+                        st.gate_refusal = Some(why);
+                        st.last.clear();
+                        receipt(st);
+                        return;
                     }
                 }
                 st.gate_refusal = None;
@@ -379,19 +336,20 @@ mod tick {
         receipt(st);
     }
 
-    /// Rewrites `live-mods.json` when what it says changed.
     fn receipt(st: &mut State) {
         let q = |v: &[u64]| v.iter().map(|id| format!("\"{id}\"")).collect::<Vec<_>>().join(",");
-        let active = mount::active_ids();
-        let wanted = std::fs::read_to_string(st.dir.join("live-mods.txt")).map(|t| plan::parse(&t)).unwrap_or_default();
+        let active = active_mod_ids();
+        let wanted = std::fs::read_to_string(st.dir.join(LIVE_MODS_TXT))
+            .map(|t| plan::parse(&t))
+            .unwrap_or_default();
         let (phase, restart): (&str, Option<String>) = if let Some(ref why) = st.gate_refusal {
-            ("gate_refused", Some(why.replace('"', "'")))
+            ("gate_refused", Some(json_clean(why)))
         } else {
             match (&st.sync.pending, plan::plan(&active, &wanted)) {
                 (Some(p), _) if p.mount_sent.is_some() => ("mounting", None),
                 (Some(p), _) if !p.new.iter().all(|&id| installed(id)) => ("server downloading", None),
                 (Some(_), _) => ("players downloading", None),
-                (None, plan::Plan::NeedsRestart(why)) => ("needs restart", Some(why)),
+                (None, plan::Plan::NeedsRestart(why)) => ("needs restart", Some(json_clean(&why))),
                 (None, plan::Plan::Add(_)) => ("failed", None),
                 (None, plan::Plan::Nothing) => ("done", None),
             }
@@ -409,15 +367,14 @@ mod tick {
             } else {
                 "no DLL".into()
             };
-            let pv = st.sync.payload_versions.get(p).copied();
-            let pv_field = match pv {
+            let pv_field = match st.sync.payload_versions.get(p).copied() {
                 Some(v) => format!(",\"payload_version\":{v}"),
                 None => String::new(),
             };
             format!(
                 "{{\"name\":\"{}\",\"status\":\"{}\"{pv_field}}}",
-                players::name(*p).replace('"', "'"),
-                status.replace('"', "'")
+                json_clean(&players::name(*p)),
+                json_clean(&status)
             )
         };
         let body = format!(
@@ -434,9 +391,6 @@ mod tick {
             return;
         }
         st.last = body.clone();
-        let tmp = st.dir.join("live-mods.json.tmp");
-        if std::fs::write(&tmp, &body).is_ok() {
-            let _ = std::fs::rename(&tmp, st.dir.join("live-mods.json"));
-        }
+        atomic_write_logged("livemods", &st.dir.join(LIVE_MODS_JSON), &body);
     }
 }

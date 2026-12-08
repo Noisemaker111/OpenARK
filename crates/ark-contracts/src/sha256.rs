@@ -1,17 +1,18 @@
-//! In-process production safety gate for `liblivemods.so` (zero external dependencies).
-//! Enforces content-hash staging passes and crash blocklists inside the live server process
-//! so unverified live mod mounts, spawn-mode edits, and live kill tests are structurally
-//! impossible on production maps.
-#![cfg(target_os = "linux")]
-
+//! Zero-dependency SHA-256 hasher, file hashing, Workshop mod/spawn-mode content hashes, and ELF hot-swap symbol check.
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub struct Sha256 {
     h: [u32; 8],
     buf: [u8; 64],
     buf_len: usize,
     total_len: u64,
+}
+
+impl Default for Sha256 {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Sha256 {
@@ -98,7 +99,7 @@ impl Sha256 {
         }
     }
 
-    pub fn finish_hex(mut self) -> String {
+    pub fn finish_bytes(mut self) -> [u8; 32] {
         let bit_len = self.total_len.wrapping_mul(8);
         self.buf[self.buf_len] = 0x80;
         self.buf_len += 1;
@@ -112,73 +113,70 @@ impl Sha256 {
         self.buf[56..64].copy_from_slice(&bit_len.to_be_bytes());
         let b = self.buf;
         self.compress(&b);
-        let mut out = String::with_capacity(64);
-        for word in self.h {
-            for byte in word.to_be_bytes() {
-                out.push_str(&format!("{byte:02x}"));
-            }
+        let mut out = [0u8; 32];
+        for (i, word) in self.h.iter().enumerate() {
+            out[4 * i..4 * i + 4].copy_from_slice(&word.to_be_bytes());
         }
         out
     }
+
+    pub fn finish_hex(self) -> String {
+        hex_lower(&self.finish_bytes())
+    }
 }
 
-pub fn is_prod_map(dir: &Path) -> bool {
-    if std::env::var("ARKFIX_TESTMAP").ok().is_some_and(|v| !v.trim().is_empty()) {
-        return false;
+pub fn hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0xf) as usize] as char);
     }
-    if std::env::var("ARKFIX_PROD").ok().is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true")) {
-        return true;
-    }
-    let s = dir.to_string_lossy();
-    s.contains("/maps/") && !s.contains("/testmaps/")
+    out
 }
 
-pub fn map_name(dir: &Path) -> String {
-    if let Ok(m) = std::env::var("ARKFIX_MAP") {
-        if !m.trim().is_empty() {
-            return m.trim().to_string();
+pub fn short_hash(h: &str) -> &str {
+    h.get(..12).unwrap_or(h)
+}
+
+pub fn sha256_bytes(data: &[u8]) -> String {
+    let mut s = Sha256::new();
+    s.update(data);
+    s.finish_hex()
+}
+
+pub fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut f = std::fs::File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
+    let mut s = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| format!("read {}: {e}", path.display()))?;
+        if n == 0 {
+            break;
         }
+        s.update(&buf[..n]);
     }
-    dir.file_name().and_then(|s| s.to_str()).unwrap_or("unknown").to_string()
+    Ok(s.finish_hex())
 }
 
-pub fn gate_dir(dir: &Path) -> PathBuf {
-    if let Ok(g) = std::env::var("ARKFIX_GATE_DIR") {
-        if !g.trim().is_empty() {
-            return PathBuf::from(g.trim());
-        }
-    }
-    dir.parent()
-        .and_then(|p| p.parent())
-        .map(|p| p.join("gate"))
-        .unwrap_or_else(|| PathBuf::from("/srv/ark/gate"))
-}
-
-fn kv_get<'a>(raw: &'a str, key: &str) -> Option<&'a str> {
-    raw.lines().find_map(|l| {
-        let (k, v) = l.split_once('=')?;
-        (k.trim() == key).then(|| v.trim())
-    })
-}
-
-/// Exact same content SHA-256 algorithm as `crates/panel/src/gate.rs::hash_mod`.
-pub fn hash_mod(mods_dir: &Path, mod_id: u64) -> Result<String, String> {
-    let id_s = mod_id.to_string();
-    let dot_mod = mods_dir.join(format!("{id_s}.mod"));
+/// Deterministic content SHA-256 of an unpacked Workshop mod (`<mods_dir>/<id>.mod` plus every
+/// file under `<mods_dir>/<id>/` in sorted relative-path order).
+pub fn hash_mod(mods_dir: &Path, mod_id: &str) -> Result<String, String> {
+    let dot_mod = mods_dir.join(format!("{mod_id}.mod"));
     let dot_bytes = std::fs::read(&dot_mod).map_err(|e| format!("read {}: {e}", dot_mod.display()))?;
     let mut s = Sha256::new();
     s.update(b"ark-mod-v1\0");
-    s.update(id_s.as_bytes());
+    s.update(mod_id.as_bytes());
     s.update(b"\0modfile\0");
     s.update(&(dot_bytes.len() as u64).to_le_bytes());
     s.update(&dot_bytes);
 
-    let root = mods_dir.join(&id_s);
+    let root = mods_dir.join(mod_id);
     if !root.is_dir() {
         return Err(format!("mod folder {} missing", root.display()));
     }
     let mut rels = Vec::new();
-    collect_files(&root, &root, &mut rels)?;
+    collect_mod_files(&root, &root, &mut rels)?;
     rels.sort();
     let mut buf = [0u8; 65536];
     for rel in rels {
@@ -200,7 +198,11 @@ pub fn hash_mod(mods_dir: &Path, mod_id: u64) -> Result<String, String> {
     Ok(s.finish_hex())
 }
 
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
+pub fn hash_mod_u64(mods_dir: &Path, mod_id: u64) -> Result<String, String> {
+    hash_mod(mods_dir, &mod_id.to_string())
+}
+
+fn collect_mod_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
     for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
@@ -210,102 +212,75 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), S
         }
         let ft = entry.file_type().map_err(|e| e.to_string())?;
         if ft.is_dir() {
-            collect_files(root, &path, out)?;
+            collect_mod_files(root, &path, out)?;
         } else if ft.is_file() {
-            let rel = path.strip_prefix(root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .replace('\\', "/");
             out.push(rel);
         }
     }
     Ok(())
 }
 
+pub fn normalize_spawns_mode(spec: &str) -> String {
+    spec.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Deterministic content SHA-256 of `fast-spawns.mode` content (whitespace-normalized).
 pub fn hash_spawns_mode(spec: &str) -> String {
-    let norm = spec.split_whitespace().collect::<Vec<_>>().join(" ");
+    let norm = normalize_spawns_mode(spec);
     let mut s = Sha256::new();
     s.update(b"ark-spawns-v1\0");
     s.update(norm.as_bytes());
     s.finish_hex()
 }
 
-pub fn verify_mod_mount(dir: &Path, mod_id: u64) -> Result<String, String> {
-    let mods_dir = Path::new("../../Content/Mods");
-    let hash = hash_mod(mods_dir, mod_id)?;
-    if !is_prod_map(dir) {
-        return Ok(hash);
-    }
-    let gdir = gate_dir(dir);
-    let map = map_name(dir);
-    let short = &hash[..12];
-
-    let blk_path = gdir.join("blocked").join(format!("{hash}.block"));
-    if let Ok(raw) = std::fs::read_to_string(&blk_path) {
-        let why = kv_get(&raw, "reason").unwrap_or("crashed earlier");
-        let msg = format!("mod {mod_id} ({short}) is BLOCKED: {why}");
-        write_refusal(dir, "mod", &hash, &msg);
-        return Err(msg);
-    }
-
-    let pass_path = gdir.join("passes").join(format!("mod-{map}-{hash}.pass"));
-    let ok = std::fs::read_to_string(&pass_path).ok().is_some_and(|raw| {
-        kv_get(&raw, "client_connected") == Some("true")
-            && kv_get(&raw, "save_copied") == Some("true")
-            && kv_get(&raw, "mod_id") == Some(mod_id.to_string().as_str())
-    });
-    if !ok {
-        let msg = format!(
-            "mod {mod_id} ({short}) has no staging pass on {map} save with client connected; run: ark stage mod {mod_id} --map {map}"
-        );
-        write_refusal(dir, "mod", &hash, &msg);
-        return Err(msg);
-    }
-    Ok(hash)
+/// True when a `libarkfix.so` image exports both hot-swap entry points. A pre-hotswap build
+/// lacks them, and `dlopen`ing one would run its `.init_array` before `dlsym` could refuse it.
+pub fn bytes_have_hotswap_symbols(bytes: &[u8]) -> bool {
+    let has = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+    has(b"\0arkfix_activate_v1\0") && has(b"\0arkfix_deactivate_v1\0")
 }
 
-pub fn verify_spawns_mode(dir: &Path, spec: &str) -> Result<String, String> {
-    let hash = hash_spawns_mode(spec);
-    if !is_prod_map(dir) {
-        return Ok(hash);
-    }
-    let gdir = gate_dir(dir);
-    let map = map_name(dir);
-    let short = &hash[..12];
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let blk_path = gdir.join("blocked").join(format!("{hash}.block"));
-    if let Ok(raw) = std::fs::read_to_string(&blk_path) {
-        let why = kv_get(&raw, "reason").unwrap_or("blocked");
-        let msg = format!("spawns mode ({short}) is BLOCKED: {why}");
-        write_refusal(dir, "spawns", &hash, &msg);
-        return Err(msg);
-    }
-
-    let pass_path = gdir.join("passes").join(format!("spawns-{map}-{hash}.pass"));
-    let has_pass = std::fs::read_to_string(&pass_path)
-        .ok()
-        .is_some_and(|raw| kv_get(&raw, "client_connected") == Some("true") && kv_get(&raw, "save_copied") == Some("true"));
-    let is_good = std::fs::read_to_string(gdir.join("good").join(&map).join("manifest.kv"))
-        .ok()
-        .is_some_and(|raw| kv_get(&raw, "spawns_hash") == Some(hash.as_str()));
-
-    if !has_pass && !is_good {
-        let msg = format!(
-            "fast-spawns.mode ({short}) has no staging pass on {map} save with client connected; run: ark stage spawns ... --map {map}"
+    #[test]
+    fn sha256_matches_nist_vectors() {
+        assert_eq!(
+            sha256_bytes(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
-        write_refusal(dir, "spawns", &hash, &msg);
-        return Err(msg);
+        assert_eq!(
+            sha256_bytes(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        // 56 bytes exercises the padding-wraps-into-second-block boundary.
+        assert_eq!(
+            sha256_bytes(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
     }
-    Ok(hash)
-}
 
-pub fn write_refusal(dir: &Path, kind: &str, hash: &str, reason: &str) {
-    let clean = |s: &str| s.replace('\\', "\\\\").replace('"', "'").replace(['\r', '\n'], " ");
-    let body = format!(
-        "{{\"kind\":\"{}\",\"hash\":\"{}\",\"reason\":\"{}\"}}\n",
-        clean(kind),
-        clean(hash),
-        clean(reason)
-    );
-    let tmp = dir.join("gate-refusal.json.tmp");
-    if std::fs::write(&tmp, &body).is_ok() {
-        let _ = std::fs::rename(&tmp, dir.join("gate-refusal.json"));
+    #[test]
+    fn spawns_mode_hash_ignores_whitespace_differences() {
+        assert_eq!(
+            hash_spawns_mode("on   player_dist=8000\n"),
+            hash_spawns_mode("  on player_dist=8000")
+        );
+        assert_ne!(hash_spawns_mode("on player_dist=8000"), hash_spawns_mode("off"));
+    }
+
+    #[test]
+    fn hotswap_symbol_check_requires_both_entry_points() {
+        assert!(bytes_have_hotswap_symbols(
+            b"\x7fELF\0arkfix_activate_v1\0arkfix_deactivate_v1\0"
+        ));
+        assert!(!bytes_have_hotswap_symbols(b"\x7fELF\0arkfix_activate_v1\0"));
+        assert!(!bytes_have_hotswap_symbols(b"\x7fELF\0arkfix_deactivate_v1\0"));
     }
 }

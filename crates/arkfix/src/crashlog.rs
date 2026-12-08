@@ -1,6 +1,4 @@
-//! Crash-site diagnostics for Linux ARK servers: logs faulting signal, address, RIP,
-//! module+offset, and native backtrace to stderr (journalctl) before chaining to the
-//! server's own signal handler so crashes never hide behind a bare "Signal 11 caught.".
+//! Crash-site signal interposer logging faulting signal, RIP+module, and backtrace before chaining.
 use std::ffi::{CStr, c_int, c_void};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -12,7 +10,6 @@ unsafe extern "C" {
 static IN_CRASH: AtomicBool = AtomicBool::new(false);
 static REAL_SIGACTION: AtomicUsize = AtomicUsize::new(0);
 
-// Saved original handlers registered by ARK for SIGSEGV(11), SIGBUS(7), SIGABRT(6).
 static mut PREV_SEGV: libc::sigaction = unsafe { std::mem::zeroed() };
 static mut PREV_BUS: libc::sigaction = unsafe { std::mem::zeroed() };
 static mut PREV_ABRT: libc::sigaction = unsafe { std::mem::zeroed() };
@@ -54,11 +51,7 @@ fn write_u64(mut v: u64) {
 
 extern "C" fn on_crash(sig: c_int, info: *mut libc::siginfo_t, uctx: *mut c_void) {
     if !IN_CRASH.swap(true, Ordering::SeqCst) {
-        let addr = if info.is_null() {
-            0usize
-        } else {
-            unsafe { (*info).si_addr() as usize }
-        };
+        let addr = if info.is_null() { 0usize } else { unsafe { (*info).si_addr() as usize } };
         let rip = if uctx.is_null() {
             0usize
         } else {
@@ -93,7 +86,6 @@ extern "C" fn on_crash(sig: c_int, info: *mut libc::siginfo_t, uctx: *mut c_void
         }
     }
 
-    // Chain to the server's saved handler if it had one, else re-raise with default action.
     let (has, prev) = match sig {
         libc::SIGSEGV => (HAS_PREV_SEGV.load(Ordering::Acquire), unsafe { PREV_SEGV }),
         libc::SIGBUS => (HAS_PREV_BUS.load(Ordering::Acquire), unsafe { PREV_BUS }),
@@ -128,15 +120,16 @@ fn real_sigaction() -> Option<unsafe extern "C" fn(c_int, *const libc::sigaction
             REAL_SIGACTION.store(p, Ordering::Release);
         }
     }
-    if p == 0 {
-        None
-    } else {
-        Some(unsafe { std::mem::transmute(p) })
-    }
+    if p == 0 { None } else { Some(unsafe { std::mem::transmute(p) }) }
 }
 
-/// Installs our diagnostic crash logger for SIGSEGV, SIGBUS, and SIGABRT.
 pub fn install() {
+    // Pre-load libgcc_s before any signal fires so glibc's backtrace() does not dlopen inside SIGSEGV.
+    let mut warm: [*mut c_void; 1] = [std::ptr::null_mut()];
+    unsafe {
+        let _ = backtrace(warm.as_mut_ptr(), 1);
+    }
+
     let Some(real_sa) = real_sigaction() else { return };
     for sig in [libc::SIGSEGV, libc::SIGBUS, libc::SIGABRT] {
         let mut sa: libc::sigaction = unsafe { std::mem::zeroed() };
@@ -170,14 +163,16 @@ fn save_prev(sig: c_int, old: libc::sigaction) {
     }
 }
 
-/// Interposes `sigaction` so when ShooterGameServer installs its own "Signal 11 caught."
-/// handler later during engine init, we record it and keep `on_crash` in front of it.
+/// Interposes `sigaction` so ShooterGameServer's own crash handler chains behind `on_crash`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sigaction(signum: c_int, act: *const libc::sigaction, oldact: *mut libc::sigaction) -> c_int {
     let Some(real_sa) = real_sigaction() else { return -1 };
     if matches!(signum, libc::SIGSEGV | libc::SIGBUS | libc::SIGABRT) && !act.is_null() {
         let incoming = unsafe { *act };
-        if incoming.sa_sigaction != (on_crash as *const () as usize) && incoming.sa_sigaction != libc::SIG_DFL && incoming.sa_sigaction != libc::SIG_IGN {
+        if incoming.sa_sigaction != (on_crash as *const () as usize)
+            && incoming.sa_sigaction != libc::SIG_DFL
+            && incoming.sa_sigaction != libc::SIG_IGN
+        {
             if !oldact.is_null() {
                 let prev = match signum {
                     libc::SIGSEGV if HAS_PREV_SEGV.load(Ordering::Acquire) => unsafe { PREV_SEGV },

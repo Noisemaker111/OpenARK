@@ -8,3 +8,8 @@ description = "Adds Workshop mods to a running Linux ARK map; loaded and hot-swa
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+ark-contracts = { path = "../ark-contracts" }
+ark-server-abi = { path = "../ark-server-abi" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
