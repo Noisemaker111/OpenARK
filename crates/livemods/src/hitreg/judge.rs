@@ -6,7 +6,16 @@ pub const MAX_RANGE_CM: f32 = COMBAT_RADIUS_CM;
 pub const LAG_ALLOWANCE_CM: f32 = 1_000.0;
 pub const SHORT_ALLOWANCE_CM: f32 = 300.0;
 pub const PAIR_WINDOW_S: f32 = 1.2;
-pub const SETTLE_S: f32 = 0.3;
+pub const SETTLE_S: f32 = 0.12;
+/// Maximum time (s) a real server hit on a wild dino is held waiting for a client claim to
+/// redirect it. Since the client's arrow flies ~RTT/2 BEFORE the server's arrow, any matching
+/// client claim either arrived already or arrives within ~1 RTT; releasing at 120 ms eliminates
+/// the 1.2 s lag spike on "maybe did I hit?" shots where only the server arrow connected.
+pub const HELD_RELEASE_S: f32 = 0.12;
+/// Maximum time (s) a client claim waits when the player already has an un-impacted server arrow
+/// in flight (e.g. shooting a flying bird or cliff dino whose missed server arrow sails into the
+/// sky for seconds instead of hitting ground).
+pub const IN_FLIGHT_SETTLE_S: f32 = 0.08;
 /// Maximum time (s) a non-character landing may precede a claim and still pair with it.
 /// Older non-character landings belong to a previous missed shot, never the current arrow.
 pub const PRE_CLAIM_GROUND_WINDOW_S: f32 = 0.35;
@@ -54,6 +63,18 @@ pub fn should_settle_landing(
     on_character
         || claim_age_s >= SETTLE_S
         || (!has_in_flight_arrow && landing_before_claim_s <= PRE_CLAIM_INSTANT_S)
+}
+
+/// Whether an unpaired client claim can settle immediately against an already-airborne server arrow
+/// (e.g. shooting flyers into open sky where the missed server arrow won't hit ground for seconds).
+pub fn should_settle_in_flight(claim_age_s: f32, has_in_flight_arrow: bool) -> bool {
+    has_in_flight_arrow && claim_age_s >= IN_FLIGHT_SETTLE_S
+}
+
+/// Whether a held wild-dino server hit should release its real server damage now rather than
+/// continuing to wait for a client claim that isn't coming.
+pub fn should_release_held(held_age_s: f32) -> bool {
+    held_age_s >= HELD_RELEASE_S
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -419,5 +440,19 @@ mod tests {
         assert_eq!(resolve_applied_verdict(Verdict::Apply, true, ApplyOutcome::Fallback), Verdict::Redirected);
         assert_eq!(resolve_applied_verdict(Verdict::Apply, false, ApplyOutcome::MissingArrow), Verdict::NoServerArrow);
         assert_eq!(resolve_applied_verdict(Verdict::Blocked, false, ApplyOutcome::MissingArrow), Verdict::Blocked);
+    }
+
+    #[test]
+    fn held_server_hits_and_sky_in_flight_arrows_settle_in_tens_of_ms_not_1200ms() {
+        assert!(!should_release_held(0.0));
+        assert!(!should_release_held(HELD_RELEASE_S - 0.01));
+        assert!(should_release_held(HELD_RELEASE_S));
+        assert!(HELD_RELEASE_S <= 0.15 && HELD_RELEASE_S < PAIR_WINDOW_S);
+
+        assert!(!should_settle_in_flight(0.0, true));
+        assert!(!should_settle_in_flight(IN_FLIGHT_SETTLE_S, false));
+        assert!(!should_settle_in_flight(IN_FLIGHT_SETTLE_S - 0.01, true));
+        assert!(should_settle_in_flight(IN_FLIGHT_SETTLE_S, true));
+        assert!(IN_FLIGHT_SETTLE_S <= 0.10 && IN_FLIGHT_SETTLE_S < PAIR_WINDOW_S);
     }
 }
