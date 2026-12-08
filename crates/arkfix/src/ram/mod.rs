@@ -761,6 +761,26 @@ fn kb_to_mb(kb: u64) -> f64 {
 
 fn run_audit(dir: &PathBuf, args: &str) {
     let t0 = Instant::now();
+    if args.trim() == "clock" {
+        let world = ark_server_abi::world::game_world();
+        let (wtime, day, dtime) = if world >= 0x10000 {
+            let wt = unsafe { *((world + ark_server_abi::offsets::WORLD_TIME_SECONDS) as *const f64) };
+            let gs = unsafe { *((world + ark_server_abi::offsets::WORLD_GAME_STATE) as *const usize) };
+            if gs >= 0x10000 {
+                let d = unsafe { *((gs + 0x590) as *const i32) };
+                let dt = unsafe { *((gs + 0x594) as *const f32) };
+                (wt, d, dt)
+            } else {
+                (wt, 0, 0.0)
+            }
+        } else {
+            (0.0, 0, 0.0)
+        };
+        let line = format!("{wtime:.6} {day} {dtime:.6}\n");
+        atomic_write_logged("arkfix", &dir.join(RAM_AUDIT_TXT), &line);
+        atomic_write_logged("arkfix", &dir.join(RAM_AUDIT_JSON), &format!("{{\"world_time\":{wtime:.6},\"day\":{day},\"day_time\":{dtime:.6}}}\n"));
+        return;
+    }
     let mut action_log = String::new();
     for tok in args.split_whitespace() {
         match tok {
