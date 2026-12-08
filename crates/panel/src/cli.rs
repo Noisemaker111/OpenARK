@@ -2,9 +2,15 @@
 //! It talks to the running panel over localhost with the token in `/srv/ark/.token`, so
 //! the website and the command share one set of jobs, backups and activity log.
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
+use std::time::Duration;
+
+const PANEL_CALL_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const PANEL_CALL_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+const SSE_READ_TIMEOUT: Duration = Duration::from_secs(5);
+const SSE_RECONNECT_GAP: Duration = Duration::from_millis(500);
 
 pub const HELP: &str = "\
 ark                          the cluster at a glance
@@ -56,6 +62,8 @@ Maps can be named loosely (island, ragnarok, aberration, extinction, genesis, ge
 
 fn call(token: &str, listen: &str, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
     let mut s = TcpStream::connect(listen).map_err(|e| format!("the panel isn't answering on {listen} ({e}); is ark-panel running?"))?;
+    let _ = s.set_read_timeout(Some(PANEL_CALL_READ_TIMEOUT));
+    let _ = s.set_write_timeout(Some(PANEL_CALL_WRITE_TIMEOUT));
     let body = body.map(|b| b.to_string()).unwrap_or_default();
     let req = format!(
         "{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -110,8 +118,16 @@ impl Panel {
             return Err(format!("job {id} disappeared before it finished (website restarted?); check the map with `ark`"));
         };
         let log = job["log"].as_array().cloned().unwrap_or_default();
+        if log.len() < *shown {
+            *shown = 0;
+        }
+        let mut printed = false;
         for l in log.iter().skip(*shown) {
             println!("  {}", l.as_str().unwrap_or(""));
+            printed = true;
+        }
+        if printed {
+            let _ = std::io::stdout().flush();
         }
         *shown = log.len();
         if job["running"] != true {
@@ -124,10 +140,14 @@ impl Panel {
         Ok(None)
     }
 
-    fn open_events_stream(&self) -> Result<BufReader<TcpStream>, String> {
+    fn open_events_stream(&self, read_timeout: Duration) -> Result<BufReader<TcpStream>, String> {
         let mut s = TcpStream::connect(&self.listen).map_err(|e| e.to_string())?;
+        let _ = s.set_read_timeout(Some(read_timeout));
+        let _ = s.set_write_timeout(Some(PANEL_CALL_WRITE_TIMEOUT));
+        // Request `Connection: close` so a finished chunked SSE stream closes TCP instead of
+        // parking on a keep-alive socket after `0\r\n\r\n`.
         let req = format!(
-            "GET /api/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n",
+            "GET /api/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nAccept: text/event-stream\r\nConnection: close\r\n\r\n",
             self.token
         );
         s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
@@ -148,41 +168,57 @@ impl Panel {
     }
 
     /// Prints the log of the job a request started as it runs, streaming `/api/events` SSE
-    /// with a clean fallback if the SSE stream closes early.
+    /// with bounded read timeouts, chunked-EOF handling, and a clean reconnect fallback.
     fn follow(&self, started: Value) -> Result<(), String> {
+        self.follow_with_timeouts(started, SSE_READ_TIMEOUT, SSE_RECONNECT_GAP)
+    }
+
+    fn follow_with_timeouts(&self, started: Value, read_timeout: Duration, reconnect_gap: Duration) -> Result<(), String> {
         let id = started["job"].clone();
         let mut shown = 0;
         if let Some(done) = self.check_job(&id, &mut shown)? {
             return done;
         }
         loop {
-            if let Ok(mut reader) = self.open_events_stream() {
+            if let Ok(mut reader) = self.open_events_stream(read_timeout) {
                 if let Some(done) = self.check_job(&id, &mut shown)? {
                     return done;
                 }
                 let mut saw_data = false;
                 let mut line = String::new();
-                while let Ok(n) = reader.read_line(&mut line) {
-                    if n == 0 {
-                        break;
-                    }
-                    let trimmed = line.trim_end_matches(['\r', '\n']);
-                    if trimmed.starts_with("data:") {
-                        saw_data = true;
-                    } else if trimmed.is_empty() && saw_data {
-                        saw_data = false;
-                        if let Some(done) = self.check_job(&id, &mut shown)? {
-                            return done;
-                        }
-                    }
+                loop {
                     line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) => break,
+                        Ok(_) => {
+                            let trimmed = line.trim_end_matches(['\r', '\n']);
+                            if trimmed == "0" && !saw_data {
+                                // HTTP/1.1 chunked transfer terminator (`0\r\n\r\n`): end of stream.
+                                break;
+                            }
+                            if trimmed.starts_with("data:") {
+                                saw_data = true;
+                            } else if trimmed.is_empty() && saw_data {
+                                saw_data = false;
+                                if let Some(done) = self.check_job(&id, &mut shown)? {
+                                    return done;
+                                }
+                            }
+                        }
+                        Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                            // Silence or keep-alive-only stream: verify job status so we never hang.
+                            if let Some(done) = self.check_job(&id, &mut shown)? {
+                                return done;
+                            }
+                        }
+                        Err(_) => break,
+                    }
                 }
             }
-            // Fallback if SSE stream closed early or could not be opened.
             if let Some(done) = self.check_job(&id, &mut shown)? {
                 return done;
             }
-            std::thread::sleep(std::time::Duration::from_secs(1));
+            std::thread::sleep(reconnect_gap);
         }
     }
 }
@@ -460,4 +496,151 @@ fn print_dinos(p: &Panel, args: &[&str]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Instant;
+
+    #[derive(Clone, Copy)]
+    enum SseMode {
+        ChunkedEventsThenFinish,
+        ChunkedZeroKeepOpen,
+        SilentStall,
+        EarlyDropThenReconnect,
+    }
+
+    fn spawn_mock_panel(mode: SseMode, ok_result: bool) -> (Panel, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = Arc::clone(&stop);
+        let status_calls = Arc::new(AtomicUsize::new(0));
+        let sse_calls = Arc::new(AtomicUsize::new(0));
+        let status_calls2 = Arc::clone(&status_calls);
+        let sse_calls2 = Arc::clone(&sse_calls);
+        listener.set_nonblocking(true).unwrap();
+
+        let h = std::thread::spawn(move || {
+            let mut open_streams: Vec<TcpStream> = Vec::new();
+            while !stop2.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut req_line = String::new();
+                        let mut br = BufReader::new(stream.try_clone().unwrap());
+                        if br.read_line(&mut req_line).is_err() {
+                            continue;
+                        }
+                        loop {
+                            let mut hdr = String::new();
+                            match br.read_line(&mut hdr) {
+                                Ok(0) | Err(_) => break,
+                                Ok(_) if hdr == "\r\n" || hdr == "\n" => break,
+                                Ok(_) => {}
+                            }
+                        }
+                        if req_line.starts_with("GET /api/status ") {
+                            let n = status_calls2.fetch_add(1, Ordering::SeqCst) + 1;
+                            let done = n >= 3;
+                            let body = json!({
+                                "jobs": [{
+                                    "id": 7,
+                                    "name": "handover Gen2",
+                                    "running": !done,
+                                    "ok": if done { json!(ok_result) } else { Value::Null },
+                                    "log": if done { vec!["step 1", "handover complete"] } else { vec!["step 1"] }
+                                }]
+                            })
+                            .to_string();
+                            let resp = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                body.len()
+                            );
+                            let _ = stream.write_all(resp.as_bytes());
+                        } else if req_line.starts_with("GET /api/events ") {
+                            let sc = sse_calls2.fetch_add(1, Ordering::SeqCst);
+                            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+                            let _ = stream.write_all(head.as_bytes());
+                            match mode {
+                                SseMode::ChunkedEventsThenFinish => {
+                                    let ev = "event: status\ndata: 1\n\n";
+                                    let chunk = format!("{:x}\r\n{ev}\r\n", ev.len());
+                                    let _ = stream.write_all(chunk.as_bytes());
+                                    let _ = stream.flush();
+                                    open_streams.push(stream);
+                                }
+                                SseMode::ChunkedZeroKeepOpen => {
+                                    // Sends chunked EOF `0\r\n\r\n` but intentionally keeps socket open!
+                                    let _ = stream.write_all(b"0\r\n\r\n");
+                                    let _ = stream.flush();
+                                    open_streams.push(stream);
+                                }
+                                SseMode::SilentStall => {
+                                    // Sends headers and never sends any data (simulates silent/ping-only stall).
+                                    let _ = stream.write_all(b"9\r\n: ping\n\n\r\n");
+                                    let _ = stream.flush();
+                                    open_streams.push(stream);
+                                }
+                                SseMode::EarlyDropThenReconnect => {
+                                    if sc == 0 {
+                                        // Drop immediately on first connect; succeed on reconnect.
+                                        drop(stream);
+                                    } else {
+                                        let ev = "event: status\ndata: 1\n\n";
+                                        let chunk = format!("{:x}\r\n{ev}\r\n", ev.len());
+                                        let _ = stream.write_all(chunk.as_bytes());
+                                        let _ = stream.flush();
+                                        open_streams.push(stream);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+            drop(open_streams);
+        });
+        let panel = Panel { token: "tok".into(), listen: addr.to_string(), ark_dir: std::env::temp_dir() };
+        (panel, stop, h)
+    }
+
+    #[test]
+    fn follow_completes_on_chunked_sse_events_and_propagates_job_failure() {
+        let (p, stop, h) = spawn_mock_panel(SseMode::ChunkedEventsThenFinish, true);
+        let t0 = Instant::now();
+        p.follow_with_timeouts(json!({ "job": 7 }), Duration::from_millis(100), Duration::from_millis(20)).unwrap();
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        stop.store(true, Ordering::Relaxed);
+        h.join().unwrap();
+
+        let (p2, stop2, h2) = spawn_mock_panel(SseMode::ChunkedEventsThenFinish, false);
+        let err = p2
+            .follow_with_timeouts(json!({ "job": 7 }), Duration::from_millis(100), Duration::from_millis(20))
+            .unwrap_err();
+        assert!(err.contains("handover Gen2 failed"), "{err}");
+        stop2.store(true, Ordering::Relaxed);
+        h2.join().unwrap();
+    }
+
+    #[test]
+    fn follow_never_hangs_on_chunked_eof_keepopen_silent_stall_or_early_drop() {
+        for mode in [SseMode::ChunkedZeroKeepOpen, SseMode::SilentStall, SseMode::EarlyDropThenReconnect] {
+            let (p, stop, h) = spawn_mock_panel(mode, true);
+            let t0 = Instant::now();
+            p.follow_with_timeouts(json!({ "job": 7 }), Duration::from_millis(60), Duration::from_millis(15)).unwrap();
+            assert!(t0.elapsed() < Duration::from_secs(2), "follow hung or stalled too long: {:?}", t0.elapsed());
+            stop.store(true, Ordering::Relaxed);
+            h.join().unwrap();
+        }
+    }
 }

@@ -149,7 +149,7 @@ pub fn since_boot_ms() -> f64 {
     BOOT_START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
 }
 
-fn is_standby() -> bool {
+pub(crate) fn is_standby() -> bool {
     if GATE_DIR.get().is_none() {
         let _ = gate_dir();
     }
@@ -399,6 +399,7 @@ fn wait_at_gate(point: GatePoint) {
         let _ = atomic_write(&dir.join(HANDOVER_ERROR), &format!("{e}\n"));
         std::process::exit(1);
     }
+    crate::hotswap::write_boot_receipt_now();
     eprintln!("arkfix: handover resumed at {} after {:.1} ms", point.label(), t0.elapsed().as_secs_f64() * 1000.0);
 }
 
