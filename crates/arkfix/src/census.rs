@@ -1,21 +1,22 @@
-//! On-demand per-actor-class tick census and observable-change profiler.
-//!
-//! Zero overhead when unarmed (a single relaxed atomic load per tick group). Armed by
-//! writing `<state_dir>/tick-census.req` (optional frame count, default 120). Over that
-//! window, records every `FTickFunction` executed across direct and fast-path slices:
-//! actor class, component/tick kind, unique instances, CPU cycles, distance to nearest
-//! viewer, and whether the tick moved, rotated, changed velocity, or set `bPendingNetUpdate`.
-//! Writes `<state_dir>/tick-census.json` and `<state_dir>/tick-census.txt` when done.
-//! `<frames> wake` first keeps every actor within 240 m of a viewer out of stasis (the load
-//! 30 real players make); `<frames> wake hold` does only that, recording nothing, so an A/B
-//! (`tools/bench/trial-ab.sh`) measures that load without the census's own per-tick cost.
-
+//! On-demand per-actor-class tick census and observable-change profiler (`tick-census.req`).
+use crate::adaptive::component_owner;
+use crate::stasis::{active_viewer_positions, nearest_viewer_dist_cm};
+use ark_contracts::kv::{atomic_write_logged, json_escape};
+use ark_contracts::paths::{TICK_CENSUS_JSON, TICK_CENSUS_REQ, TICK_CENSUS_TXT, resolve_state_dir};
+use ark_server_abi::offsets::{
+    ACTOR_LAST_UNSTASIS_FRAME, ACTOR_NET_DIRTY_BYTE, ACTOR_ROOT_COMPONENT, ACTOR_STASIS_BIT, ACTOR_STASIS_OFF,
+    COMP_CACHED_OWNER, COMP_HAS_CACHED_OWNER, GUNSTASIS_FRAME_COUNTER, LEVEL_ACTORS, MOVE_VELOCITY, OBJ_CLASS,
+    OBJ_NAME, OBJ_OUTER, SCENE_COMP_CUSTOM_LOC_BYTE, SCENE_COMP_LOC, SCENE_COMP_QUAT, STRUCT_SUPER,
+    VSLOT_ACTOR_UNSTASIS, WORLD_PERSISTENT_LEVEL,
+};
+use ark_server_abi::reflect::{fname_eq_ascii, name as fname_name};
+use ark_server_abi::ue::FVector;
+use ark_server_abi::watch::DirWatch;
+use ark_server_abi::world::actor_root_location;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
-
-use crate::{FVector, actor_location};
+use std::time::{Duration, Instant};
 
 pub static CENSUS_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -55,18 +56,16 @@ pub struct ObservableDiff {
     pub any_change: bool,
 }
 
-/// Pure comparison of before/after snapshots for offline unit testing.
 pub fn diff_snapshots(before: &ObservableSnapshot, after: &ObservableSnapshot) -> ObservableDiff {
     let moved = if before.has_loc && after.has_loc {
         let dx = after.loc[0] - before.loc[0];
         let dy = after.loc[1] - before.loc[1];
         let dz = after.loc[2] - before.loc[2];
-        (dx * dx + dy * dy + dz * dz) > 1e-4 // > 0.01 cm
+        (dx * dx + dy * dy + dz * dz) > 1e-4
     } else {
         false
     };
     let rotated = if before.has_loc && after.has_loc {
-        // Quaternions q and -q represent the same rotation: check 1 - |dot(q1, q2)| > eps.
         let dot = before.quat[0] * after.quat[0]
             + before.quat[1] * after.quat[1]
             + before.quat[2] * after.quat[2]
@@ -125,9 +124,11 @@ pub struct CensusState {
     start_instant: Instant,
     start_tsc: u64,
     state_dir: Option<PathBuf>,
+    watcher: Option<DirWatch>,
     last_poll: Instant,
     class_name_cache: HashMap<usize, String>,
     is_move_comp_cache: HashMap<usize, bool>,
+    is_actor_cache: HashMap<usize, bool>,
     buckets: HashMap<BucketKey, BucketStats>,
     total_tick_cycles: u64,
     total_ticks: u64,
@@ -147,25 +148,27 @@ impl CensusState {
             start_instant: now,
             start_tsc: 0,
             state_dir: None,
+            watcher: None,
             last_poll: now,
             class_name_cache: HashMap::with_capacity(512),
             is_move_comp_cache: HashMap::with_capacity(256),
+            is_actor_cache: HashMap::with_capacity(256),
             buckets: HashMap::with_capacity(512),
             total_tick_cycles: 0,
             total_ticks: 0,
         }
     }
 
-    fn resolve_state_dir(&mut self) -> Option<&Path> {
+    fn ensure_state_dir(&mut self) -> Option<PathBuf> {
         if self.state_dir.is_none() {
-            self.state_dir = std::env::var("ARKFIX_LIVE_SETTINGS")
-                .ok()
-                .and_then(|p| Path::new(&p).parent().map(|d| d.to_path_buf()));
+            self.state_dir = resolve_state_dir();
+            if let Some(ref d) = self.state_dir {
+                self.watcher = Some(DirWatch::new(d));
+            }
         }
-        self.state_dir.as_deref()
+        self.state_dir.clone()
     }
 
-    /// Called once per frame from `end_frame` on the game thread.
     pub fn on_frame_end(&mut self, world: usize) {
         if self.wake_warmup > 0 {
             unsafe { keep_actors_awake(&self.wake_actors) };
@@ -179,7 +182,11 @@ impl CensusState {
                 self.start_tsc = rdtsc();
                 self.active = true;
                 CENSUS_ACTIVE.store(self.record, Ordering::Release);
-                eprintln!("arkfix: tick-census active after wake (awake={} actors, record={})", self.wake_actors.len(), self.record);
+                eprintln!(
+                    "arkfix: tick-census active after wake (awake={} actors, record={})",
+                    self.wake_actors.len(),
+                    self.record
+                );
             }
             return;
         }
@@ -198,12 +205,26 @@ impl CensusState {
             }
             return;
         }
-        if self.last_poll.elapsed().as_millis() < 500 {
+        let Some(dir) = self.ensure_state_dir() else { return };
+        let now = Instant::now();
+        let should_check = if let Some(ref mut w) = self.watcher {
+            if w.needs_polling() {
+                if now.duration_since(self.last_poll) < Duration::from_millis(500) {
+                    false
+                } else {
+                    self.last_poll = now;
+                    true
+                }
+            } else {
+                w.drain_any_throttled(now, Duration::from_millis(100))
+            }
+        } else {
+            false
+        };
+        if !should_check {
             return;
         }
-        self.last_poll = Instant::now();
-        let Some(dir) = self.resolve_state_dir().map(|p| p.to_path_buf()) else { return };
-        let req = dir.join("tick-census.req");
+        let req = dir.join(TICK_CENSUS_REQ);
         let Ok(body) = std::fs::read_to_string(&req) else { return };
         let _ = std::fs::remove_file(&req);
         let parts: Vec<&str> = body.split_whitespace().collect();
@@ -236,28 +257,29 @@ impl CensusState {
         if obj < 0x10000 {
             return "<null>".into();
         }
-        let cls = unsafe { *((obj + 0x10) as *const usize) };
+        let cls = unsafe { *((obj + OBJ_CLASS) as *const usize) };
         if cls < 0x10000 {
             return "<noclass>".into();
         }
         if let Some(s) = self.class_name_cache.get(&cls) {
             return s.clone();
         }
-        let name_idx = unsafe { *((cls + 0x18) as *const i32) };
-        let s = crate::fname_to_string(name_idx).unwrap_or_else(|| format!("cls_{cls:#x}"));
+        let name_idx = unsafe { *((cls + OBJ_NAME) as *const i32) };
+        let s = fname_name(name_idx).unwrap_or_else(|| format!("cls_{cls:#x}"));
         self.class_name_cache.insert(cls, s.clone());
         s
     }
 
-    fn is_movement_component(&mut self, obj: usize) -> bool {
+    fn class_has_super(&mut self, obj: usize, target: &[u8], cache_actor: bool) -> bool {
         if obj < 0x10000 {
             return false;
         }
-        let cls = unsafe { *((obj + 0x10) as *const usize) };
+        let cls = unsafe { *((obj + OBJ_CLASS) as *const usize) };
         if cls < 0x10000 {
             return false;
         }
-        if let Some(&v) = self.is_move_comp_cache.get(&cls) {
+        let cache = if cache_actor { &mut self.is_actor_cache } else { &mut self.is_move_comp_cache };
+        if let Some(&v) = cache.get(&cls) {
             return v;
         }
         let mut cur = cls;
@@ -266,15 +288,23 @@ impl CensusState {
             if cur < 0x10000 {
                 break;
             }
-            let name_idx = unsafe { *((cur + 0x18) as *const i32) };
-            if crate::fname_eq_ascii(name_idx, b"MovementComponent") {
+            let name_idx = unsafe { *((cur + OBJ_NAME) as *const i32) };
+            if fname_eq_ascii(name_idx, target) {
                 found = true;
                 break;
             }
-            cur = unsafe { *((cur + 0x30) as *const usize) };
+            cur = unsafe { *((cur + STRUCT_SUPER) as *const usize) };
         }
-        self.is_move_comp_cache.insert(cls, found);
+        cache.insert(cls, found);
         found
+    }
+
+    fn is_movement_component(&mut self, obj: usize) -> bool {
+        self.class_has_super(obj, b"MovementComponent", false)
+    }
+
+    fn is_actor(&mut self, obj: usize) -> bool {
+        self.class_has_super(obj, b"Actor", true)
     }
 
     fn finish_and_write(&mut self) {
@@ -358,8 +388,8 @@ impl CensusState {
                 "{{\"group\":{},\"kind\":\"{}\",\"actor_class\":\"{}\",\"comp_class\":\"{}\",\"instances\":{},\"ticks\":{},\"ms_per_tick\":{:.5},\"share_pct\":{:.2},\"has_obs\":{},\"moved\":{},\"rotated\":{},\"vel_changed\":{},\"net_dirty\":{},\"any_change\":{},\"dist_lt_50m\":{},\"dist_50_150m\":{},\"dist_gt_150m\":{},\"dist_unknown\":{}}}",
                 k.group,
                 k.kind,
-                escape_json(&k.actor_class),
-                escape_json(&k.comp_class),
+                json_escape(&k.actor_class),
+                json_escape(&k.comp_class),
                 s.instances.len(),
                 s.ticks,
                 ms_tick,
@@ -379,8 +409,8 @@ impl CensusState {
         json.push_str("]}\n");
 
         if let Some(dir) = self.state_dir.as_deref() {
-            let _ = std::fs::write(dir.join("tick-census.txt"), &txt);
-            let _ = std::fs::write(dir.join("tick-census.json"), &json);
+            atomic_write_logged("arkfix", &dir.join(TICK_CENSUS_TXT), &txt);
+            atomic_write_logged("arkfix", &dir.join(TICK_CENSUS_JSON), &json);
             eprintln!("arkfix: tick-census wrote {} buckets to {}", rows.len(), dir.display());
         }
     }
@@ -390,21 +420,15 @@ fn truncate(s: &str, max: usize) -> &str {
     if s.len() <= max { s } else { &s[..max] }
 }
 
-fn escape_json(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-/// Snapshot observable actor/component state using verified Linux offsets.
 unsafe fn capture_snapshot(actor: usize, move_comp: usize) -> (ObservableSnapshot, Option<FVector>) {
     let mut snap = ObservableSnapshot::default();
     let mut loc_opt = None;
     if actor >= 0x10000 {
-        // AActor::bPendingNetUpdate is at +0x89 bit 0 on Linux (bStasised is +0x88 bit 6).
-        snap.net_dirty = (unsafe { *((actor + 0x89) as *const u8) } & 1) != 0;
-        let root = unsafe { *((actor + 0x248) as *const usize) };
-        if root >= 0x10000 && (unsafe { *((root + 0x100) as *const u8) } & 1) == 0 {
-            let q = unsafe { *((root + 0xd0) as *const [f32; 4]) };
-            let l = unsafe { *((root + 0xe0) as *const [f32; 3]) };
+        snap.net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
+        let root = unsafe { *((actor + ACTOR_ROOT_COMPONENT) as *const usize) };
+        if root >= 0x10000 && (unsafe { *((root + SCENE_COMP_CUSTOM_LOC_BYTE) as *const u8) } & 1) == 0 {
+            let q = unsafe { *((root + SCENE_COMP_QUAT) as *const [f32; 4]) };
+            let l = unsafe { *((root + SCENE_COMP_LOC) as *const [f32; 3]) };
             snap.has_loc = true;
             snap.quat = q;
             snap.loc = l;
@@ -412,9 +436,8 @@ unsafe fn capture_snapshot(actor: usize, move_comp: usize) -> (ObservableSnapsho
         }
     }
     if move_comp >= 0x10000 {
-        // UMovementComponent::Velocity at +0xdc on Linux (verified in CalcVelocity 0x2576a1a).
         snap.has_vel = true;
-        snap.vel = unsafe { *((move_comp + 0xdc) as *const [f32; 3]) };
+        snap.vel = unsafe { *((move_comp + MOVE_VELOCITY) as *const [f32; 3]) };
     }
     (snap, loc_opt)
 }
@@ -438,77 +461,20 @@ impl CensusState {
     }
 
     pub unsafe fn before_comp_tick(&mut self, tf: usize, comp: usize, group: u8) -> PreparedTick {
-        let actor = if comp >= 0x10000 { unsafe { *((comp + 0x20) as *const usize) } } else { 0 };
+        let actor = if comp >= 0x10000 {
+            let has_cached = (unsafe { *((comp + COMP_HAS_CACHED_OWNER) as *const u8) } & 1) != 0;
+            let cached = unsafe { *((comp + COMP_CACHED_OWNER) as *const usize) };
+            let outer = unsafe { *((comp + OBJ_OUTER) as *const usize) };
+            let outer_is_actor = !has_cached && self.is_actor(outer);
+            component_owner(has_cached, cached, outer, outer_is_actor).unwrap_or(0)
+        } else {
+            0
+        };
         let move_comp = if comp >= 0x10000 && self.is_movement_component(comp) { comp } else { 0 };
         let (before, loc) = unsafe { capture_snapshot(actor, move_comp) };
         PreparedTick { group, kind: "Comp", tf, actor, comp, move_comp, before, loc, t0: rdtsc() }
     }
-}
 
-/// Refreshes `LastUnstasisFrameCounter` (`+0x1b8`) to match `GUnstasisFrameCounter` (`0x58257e0`)
-/// so woken actors stay cleanly awake without re-running `Unstasis()`/`SpawnActor()` thrashing.
-unsafe fn keep_actors_awake(actors: &[usize]) {
-    let g_unstasis = unsafe { *(0x58257e0 as *const i32) };
-    for &actor in actors {
-        if actor >= 0x10000 && (unsafe { *((actor + 9) as *const u8) } & 0x41) == 0 {
-            unsafe { *((actor + 0x1b8) as *mut i32) = g_unstasis };
-        }
-    }
-}
-
-/// Calls `AActor::Unstasis()` (vtable +0x368) once on every stasised actor in PersistentLevel within
-/// `radius_cm` (XY distance, matching ARK's 240 m stasis radius) of any active viewer.
-unsafe fn wake_actors_near_viewers(world: usize, radius_cm: f32) -> Vec<usize> {
-    let mut woke = Vec::with_capacity(2048);
-    let plevel = unsafe { *((world + 0xf8) as *const usize) };
-    if plevel < 0x10000 {
-        return woke;
-    }
-    let actors_data = unsafe { *((plevel + 0x88) as *const *const usize) };
-    let actors_num = unsafe { *((plevel + 0x90) as *const i32) };
-    if actors_data.is_null() || actors_num <= 0 || actors_num > 500_000 {
-        return woke;
-    }
-    let viewers = crate::active_viewer_positions();
-    if viewers.is_empty() {
-        return woke;
-    }
-    let g_unstasis = unsafe { *(0x58257e0 as *const i32) };
-    let r2 = radius_cm * radius_cm;
-    for i in 0..(actors_num as usize) {
-        let actor = unsafe { *actors_data.add(i) };
-        if actor < 0x10000 {
-            continue;
-        }
-        if (unsafe { *((actor + 9) as *const u8) } & 0x41) != 0 {
-            continue;
-        }
-        if let Some(at) = actor_location(actor) {
-            let near = viewers.iter().any(|v| {
-                let dx = at.x - v.x;
-                let dy = at.y - v.y;
-                dx * dx + dy * dy <= r2
-            });
-            if near {
-                unsafe { *((actor + 0x1b8) as *mut i32) = g_unstasis };
-                let stasised = (unsafe { *((actor + 0x88) as *const u8) } & 0x40) != 0;
-                if stasised {
-                    let vt = unsafe { *(actor as *const *const usize) };
-                    if !vt.is_null() {
-                        let unstasis: extern "C" fn(usize) = unsafe { std::mem::transmute(*vt.byte_add(0x368)) };
-                        unstasis(actor);
-                    }
-                }
-                woke.push(actor);
-            }
-        }
-    }
-    woke
-}
-
-impl CensusState {
-
-    /// Captures post-tick observable state and updates per-class bucket stats.
     pub unsafe fn after_tick(&mut self, p: PreparedTick) {
         let dt = rdtsc().wrapping_sub(p.t0);
         let (after, _) = unsafe { capture_snapshot(p.actor, p.move_comp) };
@@ -533,7 +499,7 @@ impl CensusState {
             if diff.any_change { entry.any_change += 1; }
         }
         if let Some(at) = p.loc {
-            match crate::nearest_viewer_dist_cm(at) {
+            match nearest_viewer_dist_cm(at) {
                 Some(d) if d < 5_000.0 => entry.dist_lt_50m += 1,
                 Some(d) if d < 15_000.0 => entry.dist_50_150m += 1,
                 Some(_) => entry.dist_gt_150m += 1,
@@ -543,6 +509,60 @@ impl CensusState {
             entry.dist_unknown += 1;
         }
     }
+}
+
+unsafe fn keep_actors_awake(actors: &[usize]) {
+    let g_unstasis = unsafe { *(GUNSTASIS_FRAME_COUNTER as *const i32) };
+    for &actor in actors {
+        if actor >= 0x10000 && (unsafe { *((actor + 9) as *const u8) } & 0x41) == 0 {
+            unsafe { *((actor + ACTOR_LAST_UNSTASIS_FRAME) as *mut i32) = g_unstasis };
+        }
+    }
+}
+
+unsafe fn wake_actors_near_viewers(world: usize, radius_cm: f32) -> Vec<usize> {
+    let mut woke = Vec::with_capacity(2048);
+    let plevel = unsafe { *((world + WORLD_PERSISTENT_LEVEL) as *const usize) };
+    if plevel < 0x10000 {
+        return woke;
+    }
+    let actors_data = unsafe { *((plevel + LEVEL_ACTORS) as *const *const usize) };
+    let actors_num = unsafe { *((plevel + LEVEL_ACTORS + 8) as *const i32) };
+    if actors_data.is_null() || actors_num <= 0 || actors_num > 500_000 {
+        return woke;
+    }
+    let viewers = active_viewer_positions();
+    if viewers.is_empty() {
+        return woke;
+    }
+    let g_unstasis = unsafe { *(GUNSTASIS_FRAME_COUNTER as *const i32) };
+    let r2 = radius_cm * radius_cm;
+    for i in 0..(actors_num as usize) {
+        let actor = unsafe { *actors_data.add(i) };
+        if actor < 0x10000 || (unsafe { *((actor + 9) as *const u8) } & 0x41) != 0 {
+            continue;
+        }
+        if let Some(at) = actor_root_location(actor) {
+            let near = viewers.iter().any(|v| {
+                let dx = at.x - v.x;
+                let dy = at.y - v.y;
+                dx * dx + dy * dy <= r2
+            });
+            if near {
+                unsafe { *((actor + ACTOR_LAST_UNSTASIS_FRAME) as *mut i32) = g_unstasis };
+                let stasised = (unsafe { *((actor + ACTOR_STASIS_OFF) as *const u8) } & ACTOR_STASIS_BIT) != 0;
+                if stasised {
+                    let vt = unsafe { *(actor as *const *const usize) };
+                    if !vt.is_null() {
+                        let unstasis: extern "C" fn(usize) = unsafe { std::mem::transmute(*vt.byte_add(VSLOT_ACTOR_UNSTASIS)) };
+                        unstasis(actor);
+                    }
+                }
+                woke.push(actor);
+            }
+        }
+    }
+    woke
 }
 
 #[cfg(test)]
