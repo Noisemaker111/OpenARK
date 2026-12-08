@@ -1,6 +1,6 @@
 //! World & live creature ping relay shared between DLL clients
-//! (`arkmods ping <x> <y> <z> [color] [dur_s|style] [dino=<id1>:<id2>:<kind>:<level>:<name>]`).
-//! Sends `arkmods pinged <id>|x|y|z|by[|color|dur_s|steam64|style[|dino=id1:id2|label|kind]]`,
+//! (`arkmods ping <x> <y> <z> [color] [dur_s|style] [dino=<id1>:<id2>:<status>:<level>:<name>]`).
+//! Sends `arkmods pinged <id>|x|y|z|by[|color|dur_s|steam64|style[|dino=id1:id2|label|status]]`,
 //! streams 5 Hz position updates while a pinged creature moves, and sends `arkmods unping <id>`
 //! immediately on creature death, expiry, or replace.
 
@@ -75,17 +75,30 @@ pub fn parse_style(raw: &str) -> Option<String> {
     }
 }
 
+/// Normalizes a creature status tag (`tamed|ally|enemy|unconscious|alpha|hostile|passive`,
+/// with optional `status=` prefix and legacy `wild` alias).
+pub fn normalize_creature_status(raw: &str) -> &'static str {
+    let trimmed = raw.trim();
+    let stripped = trimmed
+        .strip_prefix("status=")
+        .or_else(|| trimmed.strip_prefix("STATUS="))
+        .unwrap_or(trimmed);
+    match stripped.trim().to_ascii_lowercase().as_str() {
+        "tamed" | "tribe" => "tamed",
+        "ally" | "allied" => "ally",
+        "enemy" => "enemy",
+        "unconscious" | "ko" | "sleeping" | "knocked_out" => "unconscious",
+        "alpha" | "boss" => "alpha",
+        "hostile" | "carnivore" | "aggro" => "hostile",
+        _ => "passive",
+    }
+}
+
 fn parse_creature_suffix(raw: &str) -> Option<CreatureMeta> {
     let mut parts = raw.trim().splitn(5, ':');
     let dino_id1 = parts.next()?.trim().parse::<u32>().ok()?;
     let dino_id2 = parts.next()?.trim().parse::<u32>().ok()?;
-    let raw_kind = parts.next()?.trim().to_ascii_lowercase();
-    let kind = match raw_kind.as_str() {
-        "tamed" | "tribe" | "ally" => "tamed",
-        "alpha" | "hostile" | "boss" => "alpha",
-        _ => "wild",
-    }
-    .to_string();
+    let kind = normalize_creature_status(parts.next()?).to_string();
     let level = parts.next()?.trim().parse::<u32>().ok()?;
     let name_raw = clean(parts.next().unwrap_or("Creature"));
     let name = if name_raw.is_empty() { "Creature".to_string() } else { name_raw };
@@ -539,11 +552,11 @@ mod tests {
     #[test]
     fn creature_ping_parses_encodes_streams_movement_and_auto_unpings_on_death() {
         let cp = parse_client_full(
-            "arkmods ping 12000 -4000 350 d9a441 25 dino=111222:333444:wild:145:Dire Bear",
+            "arkmods ping 12000 -4000 350 f2b84b 25 dino=111222:333444:passive:145:Dire Bear",
         )
         .unwrap();
         assert_eq!(cp.pos, [12000.0, -4000.0, 350.0]);
-        assert_eq!(cp.color.as_deref(), Some("d9a441"));
+        assert_eq!(cp.color.as_deref(), Some("f2b84b"));
         assert_eq!(cp.dur_s, Some(25));
         assert_eq!(cp.style.as_deref(), Some("creature"));
         assert_eq!(
@@ -552,7 +565,7 @@ mod tests {
                 dino_id1: 111222,
                 dino_id2: 333444,
                 label: "Lv 145 Dire Bear".into(),
-                kind: "wild".into(),
+                kind: "passive".into(),
             })
         );
 
@@ -571,7 +584,7 @@ mod tests {
         let p = b.pings.iter().find(|q| q.id == id).unwrap();
         assert_eq!(
             encode(p),
-            "pinged 1|12000|-4000|350|Jon|d9a441|25|76561198000000001|creature|dino=111222:333444|Lv 145 Dire Bear|wild"
+            "pinged 1|12000|-4000|350|Jon|f2b84b|25|76561198000000001|creature|dino=111222:333444|Lv 145 Dire Bear|passive"
         );
 
         // Small jitter (< 40 uu) or too soon (< 200 ms) emits NO wire spam.
@@ -582,12 +595,53 @@ mod tests {
         assert_eq!(
             b.step_creature(id, true, Some([12600.0, -3900.0, 360.0]), 10_250),
             CreatureStep::BroadcastUpdate(
-                "pinged 1|12600|-3900|360|Jon|d9a441|25|76561198000000001|creature|dino=111222:333444|Lv 145 Dire Bear|wild".into()
+                "pinged 1|12600|-3900|360|Jon|f2b84b|25|76561198000000001|creature|dino=111222:333444|Lv 145 Dire Bear|passive".into()
             )
         );
 
         // Creature dies -> immediately removed from Board and emits Unping(id)!
         assert_eq!(b.step_creature(id, false, None, 10_500), CreatureStep::Unping(id));
         assert!(b.pings.is_empty());
+    }
+
+    #[test]
+    fn all_seven_dino_statuses_roundtrip_without_collapsing() {
+        let cases = [
+            ("tamed", "48d67c", "tamed"),
+            ("ally", "46c8f5", "ally"),
+            ("enemy", "f04e5a", "enemy"),
+            ("unconscious", "b56bff", "unconscious"),
+            ("alpha", "ff7a26", "alpha"),
+            ("hostile", "e84d4d", "hostile"),
+            ("passive", "f2b84b", "passive"),
+            ("status=unconscious", "b56bff", "unconscious"),
+            ("wild", "f2b84b", "passive"),
+        ];
+        for (idx, (wire_in, hex, expected_status)) in cases.iter().enumerate() {
+            let cmd = format!(
+                "arkmods ping 100 200 300 {hex} 20 dino=10:{}:{wire_in}:150:Rex",
+                idx + 1
+            );
+            let cp = parse_client_full(&cmd).expect("valid status ping");
+            let meta = cp.creature.as_ref().expect("creature meta");
+            assert_eq!(meta.kind, *expected_status, "input={wire_in}");
+            let mut b = Board::default();
+            let (id, _) = b.add_with_creature(
+                cp.pos,
+                "Jon",
+                76561198000000001,
+                cp.color,
+                cp.style,
+                cp.dur_s,
+                cp.creature,
+                0,
+                1000,
+            );
+            let encoded = encode(b.pings.iter().find(|p| p.id == id).unwrap());
+            assert!(
+                encoded.ends_with(&format!("|Lv 150 Rex|{expected_status}")),
+                "encoded={encoded}"
+            );
+        }
     }
 }

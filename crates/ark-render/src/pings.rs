@@ -1,8 +1,10 @@
-//! Crosshair world & live creature pings: raytrace via `GetPlayerViewPoint` +
-//! `UWorld::LineTraceSingle` (works on foot, on land mounts, and on flyers), creature/dino
-//! identification (`DinoID1`/`DinoID2`, level, species, wild/tamed/alpha), 60–144 Hz live actor
-//! following, frustum-safe `SceneView` projection with screen-edge clamping, and crisp
-//! ARK-native corner brackets + downward chevron markers.
+//! Crosshair world & live creature pings: multi-channel raytrace (`GetPlayerViewPoint` +
+//! `UWorld::LineTraceSingle` on `ECC_Weapon` / `ECC_PawnMeshTrace` / `ECC_Visibility`) plus
+//! crosshair ray-vs-capsule fallback (works on foot, mounts, flyers, tiny Dodos/Compys, and
+//! airborne dinos), live 7-status creature classification (`tamed`, `ally`, `enemy`,
+//! `unconscious`, `alpha`, `hostile`, `passive`), CustomDepth 3D mesh outline with clean
+//! restore, 60–144 Hz live actor following, frustum-safe `SceneView` projection with
+//! screen-edge clamping, and crisp status-colored corner brackets + downward chevron markers.
 
 use crate::game::field::*;
 use crate::hud::canvas::{CanvasCtx, Color, FontKind, palette, parse_hex_color};
@@ -30,27 +32,70 @@ const SYM_QUERY_PARAMS_ADD: &str =
 const SYM_QUERY_PARAMS_DTOR: &str = "??1FCollisionQueryParams@@QEAA@XZ";
 const SYM_DEFAULT_RESPONSE: &str = "?DefaultResponseParam@FCollisionResponseParams@@2U1@A";
 const SYM_WEAK_PTR_GET: &str = "?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ";
+const SYM_WEAK_PTR_ASSIGN: &str = "??4FWeakObjectPtr@@QEAAXPEBVUObject@@@Z";
 const SYM_GET_SHOOTER_HUD: &str = "?GetShooterHUD@AShooterPlayerController@@QEBAPEAVAShooterHUD@@XZ";
 const SYM_HIT_GET_ACTOR: &str = "?GetActor@FHitResult@@QEBAPEAVAActor@@XZ";
+const SYM_COMP_GET_OWNER: &str = "?GetOwner@UActorComponent@@QEBAPEAVAActor@@XZ";
 const SYM_DINO_CLASS: &str = "?StaticClass@APrimalDinoCharacter@@SAPEAVUClass@@XZ";
+const SYM_DINO_AI_CLASS: &str = "?StaticClass@APrimalDinoAIController@@SAPEAVUClass@@XZ";
 const SYM_IS_A: &str = "?IsA@UObjectBaseUtility@@QEBA_NPEBVUClass@@@Z";
+const SYM_IS_CHILD_OF: &str = "?IsChildOf@UStruct@@QEBA_NPEBV1@@Z";
+const SYM_IS_IN_TRIBE: &str = "?IsInTribe@AShooterPlayerController@@QEAA_NXZ";
+const SYM_IS_TRIBE_ALLIED: &str = "?IsTribeAlliedWith@FTribeData@@QEAA_NI@Z";
+const SYM_SET_RENDER_CUSTOM_DEPTH: &str = "?SetRenderCustomDepth@UPrimitiveComponent@@QEAAX_N@Z";
+const SYM_SET_CUSTOM_DEPTH_STENCIL: &str = "?SetCustomDepthStencilValue@UPrimitiveComponent@@QEAAXH@Z";
 const SYM_NAME_TO_STRING: &str = "?ToString@FName@@QEBAXAEAVFString@@@Z";
 const SYM_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
 const SYM_GET_ALL_ACTORS: &str = "?GetAllActorsOfClass@UGameplayStatics@@SAXPEAVUObject@@V?$TSubclassOf@VAActor@@@@AEAV?$TArray@PEAVAActor@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z";
 
-/// `ECollisionChannel::ECC_Visibility` = 2 in ARK's UE4.5 fork.
+/// `ECollisionChannel::ECC_Visibility` = 2 in ARK's UE4.5 fork (ignored by all `DinoPawn*` profiles!).
 const ECC_VISIBILITY: i32 = 2;
+/// `ECollisionChannel::ECC_GameTraceChannel1` (`"Weapon"`) = 5: blocks world geometry, structures, AND `DinoPawnMesh`!
+const ECC_WEAPON: i32 = 5;
+/// `ECollisionChannel::ECC_GameTraceChannel16` (`"PawnMeshTrace"`) = 20: hits `DinoPawnMesh` directly (used by `TryCallFollowOne`).
+const ECC_PAWN_MESH_TRACE: i32 = 20;
 /// 1 km max crosshair raytrace distance in UE4 cm.
 const TRACE_DIST_CM: f32 = 100_000.0;
+/// Angular cone tolerance (degrees) around the crosshair ray for picking small/distant dinos.
+pub const CROSSHAIR_CONE_DEG: f32 = 1.8;
 /// Default ping lifetime in seconds when the server doesn't send an explicit duration.
 const DEFAULT_PING_SECS: f32 = 20.0;
 /// `FHitResult::ImpactPoint` byte offset (verified in ShooterGame.pdb & `hitreg.rs`).
 const HIT_IMPACT_POINT_OFF: usize = 0x20;
 /// `FHitResult::Actor` (`TWeakObjectPtr<AActor>`) byte offset (verified in ShooterGame.pdb).
 const HIT_ACTOR_WEAK_OFF: usize = 0x60;
+/// `FHitResult::Component` (`TWeakObjectPtr<UPrimitiveComponent>`) byte offset (verified in ShooterGame.pdb).
+const HIT_COMPONENT_WEAK_OFF: usize = 0x68;
+/// `APawn::AIControllerClass` (`TSubclassOf<AController>`) byte offset (verified in ShooterGame.pdb).
+const APAWN_AI_CONTROLLER_CLASS_OFF: usize = 0x0490;
+/// `UClass::ClassDefaultObject` byte offset (verified in ShooterGame.pdb).
+const UCLASS_CDO_OFF: usize = 0x00f8;
+/// `APrimalDinoAIController::HasEnemyTree` / `FleeFromAttackTree` offsets (verified in ShooterGame.pdb).
+const DINO_AI_HAS_ENEMY_TREE_OFF: usize = 0x0790;
+const DINO_AI_FLEE_TREE_OFF: usize = 0x07b0;
+/// `APrimalCharacter::bIsSleeping` (`UChar:1@bit0`, verified in ShooterGame.pdb & `IsConscious`).
+const APRIMAL_CHAR_B_IS_SLEEPING_OFF: usize = 0x08a4;
+const APRIMAL_CHAR_B_IS_SLEEPING_MASK: u8 = 0x01;
 /// `APrimalCharacter::bIsDead` (`UChar:1@bit5`, mask `0x20`, verified in ShooterGame.pdb & `widgets.rs`).
 const APRIMAL_CHAR_B_IS_DEAD_OFF: usize = 0x08b8;
 const APRIMAL_CHAR_B_IS_DEAD_MASK: u8 = 0x20;
+/// `APrimalCharacter::ReplicatedCurrentTorpor` & `ReplicatedMaxTorpor` (verified in ShooterGame.pdb).
+const APRIMAL_CHAR_REP_TORPOR_OFF: usize = 0x0954;
+const APRIMAL_CHAR_REP_MAX_TORPOR_OFF: usize = 0x0958;
+/// `APrimalDinoCharacter::bIsCarnivore` (`+0x14f0` bit 8, verified in `FDetermineBitMask_APrimalDinoCharacter_bIsCarnivore`).
+const DINO_B_IS_CARNIVORE_OFF: usize = 0x14f0;
+const DINO_B_IS_CARNIVORE_MASK: u32 = 1 << 8;
+/// `APrimalDinoCharacter::Target` (`TWeakObjectPtr<AActor>`, verified in `Z_Construct_UClass_APrimalDinoCharacter` & `UpdateStencilValues`).
+const DINO_TARGET_WEAK_OFF: usize = 0x1658;
+/// `APrimalDinoCharacter::TamingTeamID` (`i32`, verified in `Z_Construct_UClass_APrimalDinoCharacter`).
+const DINO_TAMING_TEAM_ID_OFF: usize = 0x1818;
+/// `APrimalDinoCharacter::bIsBossDino` (`+0x1ef8` bit 16, verified in `APrimalDinoCharacter::IsBossDino`).
+const DINO_B_IS_BOSS_OFF: usize = 0x1ef8;
+const DINO_B_IS_BOSS_MASK: u32 = 1 << 16;
+/// `UPrimitiveComponent::bRenderCustomDepth` (`+0x01f4` bit 19) & `CustomDepthStencilValue` (`+0x01f8`).
+const PRIM_COMP_RENDER_CUSTOM_DEPTH_OFF: usize = 0x01f4;
+const PRIM_COMP_RENDER_CUSTOM_DEPTH_MASK: u32 = 1 << 19;
+const PRIM_COMP_CUSTOM_DEPTH_STENCIL_OFF: usize = 0x01f8;
 /// Teams below this are wild creatures (ARK's split: tribes and players are >= 50,000).
 const WILD_TEAM_MAX: i32 = 50_000;
 /// Min/max screen-space target corner bracket side length in pixels.
@@ -59,36 +104,90 @@ pub const BRACKET_MAX_PX: f32 = 140.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CreatureKind {
-    Wild,
+    /// Tribe tame — crisp green (`#48D67C`).
     Tamed,
+    /// Allied tribe tame — sky cyan (`#46C8F5`).
+    Ally,
+    /// Enemy tribe tame — hot magenta/red (`#F04E5A`).
+    Enemy,
+    /// Unconscious / knocked-out creature — violet/purple (`#B56BFF`).
+    Unconscious,
+    /// Wild alpha or boss creature — fiery orange (`#FF7A26`).
     Alpha,
+    /// Wild hostile / carnivore (or currently aggroed) — crimson red (`#E84D4D`).
+    Hostile,
+    /// Wild passive / herbivore — warm gold/amber (`#F2B84B`).
+    Passive,
 }
 
 impl CreatureKind {
     pub fn wire(self) -> &'static str {
         match self {
-            Self::Wild => "wild",
             Self::Tamed => "tamed",
+            Self::Ally => "ally",
+            Self::Enemy => "enemy",
+            Self::Unconscious => "unconscious",
             Self::Alpha => "alpha",
+            Self::Hostile => "hostile",
+            Self::Passive => "passive",
         }
     }
 
     pub fn parse(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "tamed" | "tribe" | "ally" => Self::Tamed,
-            "alpha" | "hostile" | "boss" => Self::Alpha,
-            _ => Self::Wild,
+        let trimmed = raw.trim();
+        let stripped = trimmed
+            .strip_prefix("status=")
+            .or_else(|| trimmed.strip_prefix("STATUS="))
+            .unwrap_or(trimmed);
+        match stripped.trim().to_ascii_lowercase().as_str() {
+            "tamed" | "tribe" => Self::Tamed,
+            "ally" | "allied" => Self::Ally,
+            "enemy" => Self::Enemy,
+            "unconscious" | "ko" | "sleeping" | "knocked_out" => Self::Unconscious,
+            "alpha" | "boss" => Self::Alpha,
+            "hostile" | "carnivore" | "aggro" => Self::Hostile,
+            _ => Self::Passive,
         }
     }
 
-    /// Restrained ARK-native accent hex (amber-gold for wild, soft sage-green for tamed,
-    /// warm coral for alpha/hostile — zero neon!).
+    /// Status-coded accent hex matching the dino's live allegiance/state.
     pub fn accent_hex(self) -> &'static str {
         match self {
-            Self::Wild => "D9A441",
-            Self::Tamed => "62B87A",
-            Self::Alpha => "DC7363",
+            Self::Tamed => "48D67C",
+            Self::Ally => "46C8F5",
+            Self::Enemy => "F04E5A",
+            Self::Unconscious => "B56BFF",
+            Self::Alpha => "FF7A26",
+            Self::Hostile => "E84D4D",
+            Self::Passive => "F2B84B",
         }
+    }
+
+    /// Short uppercase status badge displayed next to the creature label.
+    pub fn status_label(self) -> &'static str {
+        match self {
+            Self::Tamed => "TRIBE",
+            Self::Ally => "ALLY",
+            Self::Enemy => "ENEMY",
+            Self::Unconscious => "KO",
+            Self::Alpha => "ALPHA",
+            Self::Hostile => "HOSTILE",
+            Self::Passive => "WILD",
+        }
+    }
+
+    /// Encodes `AShooterPlayerCameraManager::GetColorCodedStencil(EStencilAlliance, 1.0)`
+    /// (`(31 << 3) | (alliance & 7)`) for vanilla `ESPMaterialOutline` / Awesome Spyglass `PP_OutlineEffect`:
+    /// `1` = Green (Tribe), `5` = Cyan (Ally), `4` = Red (Enemy/Hostile/Alpha), `3` = Yellow (Passive), `2` = White (KO).
+    pub fn stencil_value(self) -> i32 {
+        let alliance = match self {
+            Self::Tamed => 1,
+            Self::Ally => 5,
+            Self::Enemy | Self::Alpha | Self::Hostile => 4,
+            Self::Passive => 3,
+            Self::Unconscious => 2,
+        };
+        0xF8 | (alliance & 0x07)
     }
 }
 
@@ -188,7 +287,7 @@ pub fn decode_full(arg: &str) -> Option<DecodedPing> {
             let kind = parts
                 .get(idx + 2)
                 .map(|s| CreatureKind::parse(s))
-                .unwrap_or(CreatureKind::Wild);
+                .unwrap_or(CreatureKind::Passive);
             Some(CreatureTag { dino_id1, dino_id2, label, kind })
         });
 
@@ -268,22 +367,199 @@ pub fn clean_species_name(raw: &str) -> String {
         .join(" ")
 }
 
-/// Classifies a dino into `Wild`, `Tamed`, or `Alpha` using `AActor::TargetingTeam` and species text.
-pub fn classify_creature_kind(targeting_team: i32, descriptive: &str, class_name: &str) -> CreatureKind {
-    if targeting_team >= WILD_TEAM_MAX {
-        return CreatureKind::Tamed;
+/// Inputs read from `ShooterGame.pdb`-verified fields on `APrimalDinoCharacter` and
+/// `AShooterPlayerController` to classify a pinged dino into one of the 7 status colors.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DinoStatusInput<'a> {
+    pub targeting_team: i32,
+    pub taming_team_id: i32,
+    pub local_tribe_id: i32,
+    pub is_allied: bool,
+    pub is_sleeping: bool,
+    pub torpor_ratio: f32,
+    pub is_boss: bool,
+    pub is_carnivore: bool,
+    pub is_aggroed: bool,
+    pub flees_on_attack: bool,
+    pub descriptive: &'a str,
+    pub class_name: &'a str,
+}
+
+/// Classifies a dino into its exact live status (`Tamed`, `Ally`, `Enemy`, `Unconscious`,
+/// `Alpha`, `Hostile`, or `Passive`).
+pub fn classify_creature_status(input: DinoStatusInput<'_>) -> CreatureKind {
+    // 1. Knocked-out / unconscious dinos always highlight violet (wild KO or torpor-KO'd tame).
+    if input.is_sleeping && (input.targeting_team < WILD_TEAM_MAX || input.torpor_ratio >= 0.05) {
+        return CreatureKind::Unconscious;
     }
-    let desc_lo = descriptive.to_ascii_lowercase();
-    let cls_lo = class_name.to_ascii_lowercase();
-    if desc_lo.contains("alpha")
+
+    // 2. Tamed creatures: distinguish Tribe vs Ally vs Enemy against the local player's team.
+    if input.targeting_team >= WILD_TEAM_MAX {
+        if input.local_tribe_id >= WILD_TEAM_MAX {
+            if input.targeting_team == input.local_tribe_id {
+                return CreatureKind::Tamed;
+            }
+            if input.is_allied {
+                return CreatureKind::Ally;
+            }
+            return CreatureKind::Enemy;
+        }
+        return if input.is_allied { CreatureKind::Ally } else { CreatureKind::Tamed };
+    }
+
+    // 3. Wild Alpha / Boss creatures.
+    let desc_lo = input.descriptive.to_ascii_lowercase();
+    let cls_lo = input.class_name.to_ascii_lowercase();
+    if input.is_boss
+        || desc_lo.contains("alpha")
         || cls_lo.starts_with("mega")
         || cls_lo.contains("alpha")
         || cls_lo.contains("boss")
     {
-        CreatureKind::Alpha
-    } else {
-        CreatureKind::Wild
+        return CreatureKind::Alpha;
     }
+
+    // 4. Wild Hostile / Carnivore (or any wild creature currently aggroed onto a target).
+    if input.is_aggroed || (input.is_carnivore && !input.flees_on_attack) {
+        return CreatureKind::Hostile;
+    }
+
+    // 5. Wild Passive / Herbivore.
+    CreatureKind::Passive
+}
+
+/// Convenience wrapper classifying a dino from `TargetingTeam` + species text alone.
+pub fn classify_creature_kind(targeting_team: i32, descriptive: &str, class_name: &str) -> CreatureKind {
+    classify_creature_status(DinoStatusInput {
+        targeting_team,
+        descriptive,
+        class_name,
+        ..Default::default()
+    })
+}
+
+/// Candidate dino capsule evaluated by [`pick_crosshair_dino`].
+#[derive(Clone, Copy, Debug)]
+pub struct DinoRayCandidate {
+    pub index: usize,
+    pub center: [f32; 3],
+    pub bounds: CreatureBounds,
+}
+
+/// Exact crosshair ray-vs-vertical-capsule + tight-cone dino picker.
+/// Guarantees middle-mouse on ANY dino (tiny Dodos/Compys, flyers, or dinos standing near
+/// terrain/foliage) selects the intended dino while respecting solid geometry occlusion
+/// (`max_dist_cm`).
+pub fn pick_crosshair_dino(
+    ray_origin: [f32; 3],
+    ray_dir: [f32; 3],
+    max_dist_cm: f32,
+    candidates: &[DinoRayCandidate],
+    max_cone_deg: f32,
+) -> Option<usize> {
+    if !ray_origin.iter().all(|v| v.is_finite()) || !ray_dir.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let dir_len = (ray_dir[0] * ray_dir[0] + ray_dir[1] * ray_dir[1] + ray_dir[2] * ray_dir[2]).sqrt();
+    if !dir_len.is_finite() || dir_len < 1e-6 {
+        return None;
+    }
+    let d = [ray_dir[0] / dir_len, ray_dir[1] / dir_len, ray_dir[2] / dir_len];
+    let cone_limit = max_cone_deg.clamp(0.1, 15.0);
+
+    // Best match tuple: (is_cone_only, primary_metric, along_t, candidate_index).
+    // Direct capsule hits (is_cone_only == false) always beat cone-margin hits and rank by
+    // frontmost `along_t`; cone-only hits rank by smallest angular separation.
+    let mut best: Option<(bool, f32, f32, usize)> = None;
+
+    for cand in candidates {
+        if !cand.center.iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        let eff_r = cand.bounds.radius_uu.clamp(40.0, 600.0);
+        let seg_half = (cand.bounds.half_height_uu - cand.bounds.radius_uu).clamp(0.0, 500.0);
+
+        let w = [
+            ray_origin[0] - cand.center[0],
+            ray_origin[1] - cand.center[1],
+            ray_origin[2] - cand.center[2],
+        ];
+        let b = d[2];
+        let dot_dw = d[0] * w[0] + d[1] * w[1] + d[2] * w[2];
+        let e = w[2];
+        let denom = 1.0 - b * b;
+
+        let (t, u) = if denom > 1e-6 {
+            let mut u0 = ((e - b * dot_dw) / denom).clamp(-seg_half, seg_half);
+            let t0 = (u0 * b - dot_dw).max(0.0);
+            if t0 <= 0.0 {
+                u0 = e.clamp(-seg_half, seg_half);
+            }
+            (t0, u0)
+        } else {
+            // Ray nearly vertical: test bottom & top capsule endpoints and keep the closer forward one.
+            let mut best_end = (0.0f32, 0.0f32, f32::INFINITY);
+            for u_try in [-seg_half, seg_half] {
+                let t_try = (u_try * b - dot_dw).max(0.0);
+                let dx = w[0] + t_try * d[0];
+                let dy = w[1] + t_try * d[1];
+                let dz = w[2] + t_try * d[2] - u_try;
+                let dist_sq = dx * dx + dy * dy + dz * dz;
+                if t_try > 10.0 && dist_sq < best_end.2 {
+                    best_end = (t_try, u_try, dist_sq);
+                }
+            }
+            (best_end.0, best_end.1)
+        };
+
+        if !t.is_finite() || t <= 10.0 {
+            continue;
+        }
+        // Respect world/ground hit occlusion while still allowing dinos standing right on the
+        // ground surface where the terrain trace terminated slightly behind their capsule center.
+        if t > max_dist_cm + eff_r.max(120.0) {
+            continue;
+        }
+
+        let rx = w[0] + t * d[0];
+        let ry = w[1] + t * d[1];
+        let rz = w[2] + t * d[2] - u;
+        let perp_dist = (rx * rx + ry * ry + rz * rz).sqrt();
+        if !perp_dist.is_finite() {
+            continue;
+        }
+
+        let direct = perp_dist <= eff_r * 1.15;
+        let surface_gap = (perp_dist - eff_r).max(0.0);
+        let surface_angle_deg = surface_gap.atan2(t).to_degrees();
+        let center_angle_deg = perp_dist.atan2(t).to_degrees();
+
+        if !direct && (surface_angle_deg > cone_limit || center_angle_deg > 20.0) {
+            continue;
+        }
+
+        let entry = if direct {
+            (false, t, t, cand.index)
+        } else {
+            (true, surface_angle_deg, t, cand.index)
+        };
+        let is_better = match best {
+            None => true,
+            Some(cur) => match (entry.0, cur.0) {
+                (false, true) => true,
+                (true, false) => false,
+                _ => {
+                    entry.1 < cur.1 - 1e-4
+                        || ((entry.1 - cur.1).abs() <= 1e-4 && entry.2 < cur.2)
+                }
+            },
+        };
+        if is_better {
+            best = Some(entry);
+        }
+    }
+
+    best.map(|(_, _, _, idx)| idx)
 }
 
 /// Builds a concise creature display name (preferring `DescriptiveName`, appending species when a
@@ -591,10 +867,17 @@ type QueryParamsCtorFn = unsafe extern "system" fn(*mut u8, u64, bool, *const c_
 type QueryParamsAddFn = unsafe extern "system" fn(*mut u8, *const c_void);
 type QueryParamsDtorFn = unsafe extern "system" fn(*mut u8);
 type WeakPtrGetFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
+type WeakPtrAssignFn = unsafe extern "system" fn(*mut [i32; 2], *const c_void);
 type GetShooterHudFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
 type HitGetActorFn = unsafe extern "system" fn(*const u8) -> *mut c_void;
+type CompGetOwnerFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
 type StaticClassFn = unsafe extern "system" fn() -> *mut c_void;
 type IsAFn = unsafe extern "system" fn(*const c_void, *const c_void) -> bool;
+type IsChildOfFn = unsafe extern "system" fn(*const c_void, *const c_void) -> bool;
+type IsInTribeFn = unsafe extern "system" fn(*mut c_void) -> bool;
+type IsTribeAlliedFn = unsafe extern "system" fn(*const c_void, u32) -> bool;
+type SetRenderCustomDepthFn = unsafe extern "system" fn(*mut c_void, bool);
+type SetCustomDepthStencilFn = unsafe extern "system" fn(*mut c_void, i32);
 type NameToStringFn = unsafe extern "system" fn(*const u8, *mut FString);
 type FreeFn = unsafe extern "system" fn(*mut c_void);
 type GetAllActorsFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut TArray<*mut c_void>);
@@ -609,10 +892,18 @@ struct TraceFns {
     params_dtor: QueryParamsDtorFn,
     default_response: *const c_void,
     weak_get: Option<WeakPtrGetFn>,
+    weak_assign: Option<WeakPtrAssignFn>,
     get_shooter_hud: Option<GetShooterHudFn>,
     hit_get_actor: Option<HitGetActorFn>,
+    comp_get_owner: Option<CompGetOwnerFn>,
     dino_class: Option<StaticClassFn>,
+    dino_ai_class: Option<StaticClassFn>,
     is_a: Option<IsAFn>,
+    is_child_of: Option<IsChildOfFn>,
+    is_in_tribe: Option<IsInTribeFn>,
+    is_tribe_allied: Option<IsTribeAlliedFn>,
+    set_render_custom_depth: Option<SetRenderCustomDepthFn>,
+    set_custom_depth_stencil: Option<SetCustomDepthStencilFn>,
     name_to_string: Option<NameToStringFn>,
     free: Option<FreeFn>,
     get_all_actors: Option<GetAllActorsFn>,
@@ -631,12 +922,16 @@ struct LivePingEntry {
 
 struct State {
     pings: Vec<LivePingEntry>,
+    /// Weak pointers (`[ObjectIndex, ObjectSerialNumber]`) to `USkeletalMeshComponent`s we enabled
+    /// CustomDepth on, so we cleanly restore `SetRenderCustomDepth(false)` on expiry/replace/hot-swap.
+    outlined_meshes: Vec<[i32; 2]>,
     key_down: bool,
     queued_map_pings: Vec<[f32; 3]>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     pings: Vec::new(),
+    outlined_meshes: Vec::new(),
     key_down: false,
     queued_map_pings: Vec::new(),
 });
@@ -730,16 +1025,24 @@ pub fn install() {
             params_dtor: std::mem::transmute(a[5]),
             default_response: a[6] as *const c_void,
             weak_get: sym(SYM_WEAK_PTR_GET).map(|p| std::mem::transmute(p)),
+            weak_assign: sym(SYM_WEAK_PTR_ASSIGN).map(|p| std::mem::transmute(p)),
             get_shooter_hud: sym(SYM_GET_SHOOTER_HUD).map(|p| std::mem::transmute(p)),
             hit_get_actor: sym(SYM_HIT_GET_ACTOR).map(|p| std::mem::transmute(p)),
+            comp_get_owner: sym(SYM_COMP_GET_OWNER).map(|p| std::mem::transmute(p)),
             dino_class: sym(SYM_DINO_CLASS).map(|p| std::mem::transmute(p)),
+            dino_ai_class: sym(SYM_DINO_AI_CLASS).map(|p| std::mem::transmute(p)),
             is_a: sym(SYM_IS_A).map(|p| std::mem::transmute(p)),
+            is_child_of: sym(SYM_IS_CHILD_OF).map(|p| std::mem::transmute(p)),
+            is_in_tribe: sym(SYM_IS_IN_TRIBE).map(|p| std::mem::transmute(p)),
+            is_tribe_allied: sym(SYM_IS_TRIBE_ALLIED).map(|p| std::mem::transmute(p)),
+            set_render_custom_depth: sym(SYM_SET_RENDER_CUSTOM_DEPTH).map(|p| std::mem::transmute(p)),
+            set_custom_depth_stencil: sym(SYM_SET_CUSTOM_DEPTH_STENCIL).map(|p| std::mem::transmute(p)),
             name_to_string: sym(SYM_NAME_TO_STRING).map(|p| std::mem::transmute(p)),
             free: sym(SYM_FREE).map(|p| std::mem::transmute(p)),
             get_all_actors: sym(SYM_GET_ALL_ACTORS).map(|p| std::mem::transmute(p)),
         }
     });
-    crate::log("pings: crosshair UWorld::LineTraceSingle + live creature target brackets ready");
+    crate::log("pings: crosshair Weapon/PawnMesh/capsule dino detection + status-colored 3D CustomDepth & HUD brackets ready");
 }
 
 /// Pure platform-independent ping renderer emitting `DrawCmd` primitives into `DrawList`
@@ -800,7 +1103,7 @@ pub fn draw_render_pings_to_list(
                     let bob = (age * 3.8).sin().abs() * 2.5 * scale;
                     let top_y = bracket.cy - bracket.half_h;
                     list.draw_ping_arrow(bracket.cx, top_y - 3.0 - bob, 0.78 * scale, fill, outline);
-                    let hdr = format!("{}  {}", creature.label, dist_text);
+                    let hdr = format!("{}  [{}]  {}", creature.label, creature.kind.status_label(), dist_text);
                     list.draw_styled_text(
                         bracket.cx,
                         top_y - 22.0 * scale - bob,
@@ -808,7 +1111,7 @@ pub fn draw_render_pings_to_list(
                         TextStyle::UiSemiBold,
                         FontKind::Small,
                         0.82 * scale,
-                        text_col,
+                        fill.with_alpha(0.98 * fade),
                         TextAlign::Center,
                         true,
                     );
@@ -935,17 +1238,71 @@ unsafe fn read_actor_bounds(actor: *const c_void) -> CreatureBounds {
     bounds
 }
 
-/// Game-thread 60–144 Hz creature position & bounds sync: updates EVERY active creature ping
-/// straight from the matching live replicated `APrimalDinoCharacter` in `UWorld` (zero work when
-/// no creature ping is active, zero cached raw actor pointers across frames).
+/// Applies or clears UE4 CustomDepth + status-colored stencil on a dino's `USkeletalMeshComponent`,
+/// skipping redundant calls so `MarkForNeededEndOfFrameRecreate` only runs on real state changes.
+unsafe fn apply_custom_depth_outline(f: &TraceFns, mesh: *mut c_void, enable: bool, stencil: i32) {
+    if (mesh as usize) < 0x10000 {
+        return;
+    }
+    let (Some(set_depth), Some(set_stencil)) = (f.set_render_custom_depth, f.set_custom_depth_stencil) else {
+        return;
+    };
+    let flags: u32 = unsafe { read(mesh, PRIM_COMP_RENDER_CUSTOM_DEPTH_OFF) };
+    let cur_on = (flags & PRIM_COMP_RENDER_CUSTOM_DEPTH_MASK) != 0;
+    let cur_stencil: i32 = unsafe { read(mesh, PRIM_COMP_CUSTOM_DEPTH_STENCIL_OFF) };
+    if enable {
+        if cur_stencil != stencil {
+            unsafe { set_stencil(mesh, stencil) };
+        }
+        if !cur_on {
+            unsafe { set_depth(mesh, true) };
+        }
+    } else {
+        if cur_on {
+            unsafe { set_depth(mesh, false) };
+        }
+        if cur_stencil != 0 {
+            unsafe { set_stencil(mesh, 0) };
+        }
+    }
+}
+
+/// Game-thread 60–144 Hz creature position, bounds, and 3D CustomDepth stencil outline sync:
+/// updates EVERY active creature ping straight from the matching live replicated
+/// `APrimalDinoCharacter` in `UWorld` (zero work when no creature ping or outline is active,
+/// zero cached raw actor pointers across frames).
 unsafe fn sync_live_creatures(pc: *mut c_void) {
-    let has_creatures = STATE
-        .try_lock()
-        .is_ok_and(|st| st.pings.iter().any(|e| e.creature.is_some()));
-    if !has_creatures || (pc as usize) < 0x10000 {
+    let (has_creatures, prev_outlined) = {
+        let Ok(st) = STATE.try_lock() else {
+            return;
+        };
+        let has_c = st.pings.iter().any(|e| e.creature.is_some());
+        if !has_c && st.outlined_meshes.is_empty() {
+            return;
+        }
+        (has_c, st.outlined_meshes.clone())
+    };
+    if (pc as usize) < 0x10000 {
         return;
     }
     let Some(f) = FNS.get() else { return };
+
+    // If all creature pings expired or were unpinged, cleanly turn off any previously outlined meshes.
+    if !has_creatures {
+        if let Some(wg) = f.weak_get {
+            for weak in &prev_outlined {
+                let mesh = unsafe { wg(weak.as_ptr().cast()) };
+                if (mesh as usize) >= 0x10000 {
+                    unsafe { apply_custom_depth_outline(f, mesh, false, 0) };
+                }
+            }
+        }
+        if let Ok(mut st) = STATE.lock() {
+            st.outlined_meshes.clear();
+        }
+        return;
+    }
+
     let (Some(dino_cls_fn), Some(get_all), Some(free_fn)) = (f.dino_class, f.get_all_actors, f.free) else {
         return;
     };
@@ -972,6 +1329,7 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
         id2: u32,
         pos: [f32; 3],
         bounds: CreatureBounds,
+        mesh: *mut c_void,
         dead: bool,
     }
 
@@ -988,15 +1346,21 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
         let id2 = unsafe { read::<i32>(actor, APrimalDinoCharacter_DinoID2) } as u32;
         let dead = (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_DEAD_OFF) } & APRIMAL_CHAR_B_IS_DEAD_MASK) != 0;
         let bounds = unsafe { read_actor_bounds(actor) };
-        dinos.push(LiveDino { id1, id2, pos, bounds, dead });
+        let mesh: *mut c_void = unsafe { read(actor, ACharacter_Mesh) };
+        dinos.push(LiveDino { id1, id2, pos, bounds, mesh, dead });
     }
     unsafe { free_fn(arr.data.cast()) };
 
+    let mut wanted_meshes: Vec<(*mut c_void, i32)> = Vec::new();
     if let Ok(mut st) = STATE.lock() {
         st.pings.retain_mut(|entry| {
+            let expired = entry.born.elapsed().as_secs_f32() > entry.ping.duration_s;
             let Some(tag) = &entry.creature else {
-                return true;
+                return !expired;
             };
+            if expired {
+                return false;
+            }
             let matched = if tag.dino_id1 != 0 || tag.dino_id2 != 0 {
                 dinos.iter().find(|d| d.id1 == tag.dino_id1 && d.id2 == tag.dino_id2)
             } else {
@@ -1025,9 +1389,38 @@ unsafe fn sync_live_creatures(pc: *mut c_void) {
                 }
                 apply_live_creature_position(&mut entry.ping, Some(d.pos));
                 entry.bounds = d.bounds;
+                if (d.mesh as usize) >= 0x10000 {
+                    wanted_meshes.push((d.mesh, tag.kind.stencil_value()));
+                }
             }
             true
         });
+    }
+
+    // Clear CustomDepth on any mesh that is no longer actively pinged.
+    if let Some(wg) = f.weak_get {
+        for weak in &prev_outlined {
+            let mesh = unsafe { wg(weak.as_ptr().cast()) };
+            if (mesh as usize) >= 0x10000 && !wanted_meshes.iter().any(|&(m, _)| m == mesh) {
+                unsafe { apply_custom_depth_outline(f, mesh, false, 0) };
+            }
+        }
+    }
+
+    // Enable CustomDepth + status-colored stencil on all currently pinged dino meshes.
+    let mut next_outlined: Vec<[i32; 2]> = Vec::with_capacity(wanted_meshes.len());
+    for (mesh, stencil) in wanted_meshes {
+        unsafe { apply_custom_depth_outline(f, mesh, true, stencil) };
+        if let Some(wa) = f.weak_assign {
+            let mut weak = [-1i32, 0i32];
+            unsafe { wa(&mut weak, mesh) };
+            if weak[0] >= 0 && !next_outlined.contains(&weak) {
+                next_outlined.push(weak);
+            }
+        }
+    }
+    if let Ok(mut st) = STATE.lock() {
+        st.outlined_meshes = next_outlined;
     }
 }
 
@@ -1165,6 +1558,7 @@ struct TracedCreature {
     level: u32,
     display: String,
     center: [f32; 3],
+    source: &'static str,
 }
 
 unsafe fn read_safe_fstring(base: *const c_void, off: usize) -> String {
@@ -1189,22 +1583,81 @@ unsafe fn read_fname(f: &TraceFns, fname: *const u8) -> String {
     s
 }
 
-unsafe fn inspect_hit_creature(f: &TraceFns, hit_buf: *const u8, fallback_pos: [f32; 3]) -> Option<TracedCreature> {
-    let (Some(dino_cls_fn), Some(is_a)) = (f.dino_class, f.is_a) else {
-        return None;
-    };
-    let actor = if let Some(get_actor) = f.hit_get_actor {
-        unsafe { get_actor(hit_buf) }
-    } else if let Some(wg) = f.weak_get {
-        unsafe { wg(hit_buf.add(HIT_ACTOR_WEAK_OFF).cast()) }
-    } else {
-        std::ptr::null_mut()
-    };
-    if (actor as usize) < 0x10000 {
-        return None;
+unsafe fn is_actor_dino(f: &TraceFns, actor: *const c_void, dino_cls: *const c_void) -> bool {
+    if (actor as usize) < 0x10000 || (dino_cls as usize) < 0x10000 {
+        return false;
     }
-    let dino_cls = unsafe { dino_cls_fn() };
-    if (dino_cls as usize) < 0x10000 || !unsafe { is_a(actor, dino_cls) } {
+    if let Some(is_a) = f.is_a {
+        return unsafe { is_a(actor, dino_cls) };
+    }
+    if let Some(is_child_of) = f.is_child_of {
+        let obj_cls: *const c_void = unsafe { read(actor, 0x10) };
+        if (obj_cls as usize) >= 0x10000 {
+            return unsafe { is_child_of(obj_cls, dino_cls) };
+        }
+    }
+    false
+}
+
+unsafe fn read_local_team_and_allied(f: &TraceFns, pc: *mut c_void, other_team: i32) -> (i32, bool) {
+    if (pc as usize) < 0x10000 {
+        return (0, false);
+    }
+    let mut local_team: i32 = unsafe { read(pc, AActor_TargetingTeam) };
+    let ps: *const c_void = unsafe { read(pc, AController_PlayerState) };
+    if local_team < WILD_TEAM_MAX && (ps as usize) >= 0x10000 {
+        let tribe_id: i32 = unsafe { read(ps, AShooterPlayerState_MyTribeData + FTribeData_TribeID) };
+        if tribe_id >= WILD_TEAM_MAX {
+            local_team = tribe_id;
+        }
+    }
+    let mut allied = false;
+    if other_team >= WILD_TEAM_MAX
+        && other_team != local_team
+        && (ps as usize) >= 0x10000
+        && let (Some(is_in_tribe), Some(is_tribe_allied)) = (f.is_in_tribe, f.is_tribe_allied)
+        && unsafe { is_in_tribe(pc) }
+    {
+        let tribe_data = unsafe { (ps as *const u8).add(AShooterPlayerState_MyTribeData).cast::<c_void>() };
+        allied = unsafe { is_tribe_allied(tribe_data, other_team as u32) };
+    }
+    (local_team, allied)
+}
+
+unsafe fn extract_hit_actor(f: &TraceFns, hit_buf: *const u8) -> *mut c_void {
+    if let Some(get_actor) = f.hit_get_actor {
+        let a = unsafe { get_actor(hit_buf) };
+        if (a as usize) >= 0x10000 {
+            return a;
+        }
+    }
+    if let Some(wg) = f.weak_get {
+        let a = unsafe { wg(hit_buf.add(HIT_ACTOR_WEAK_OFF).cast()) };
+        if (a as usize) >= 0x10000 {
+            return a;
+        }
+        if let Some(get_owner) = f.comp_get_owner {
+            let comp = unsafe { wg(hit_buf.add(HIT_COMPONENT_WEAK_OFF).cast()) };
+            if (comp as usize) >= 0x10000 {
+                let owner = unsafe { get_owner(comp) };
+                if (owner as usize) >= 0x10000 {
+                    return owner;
+                }
+            }
+        }
+    }
+    std::ptr::null_mut()
+}
+
+unsafe fn inspect_dino_actor(
+    f: &TraceFns,
+    pc: *mut c_void,
+    actor: *const c_void,
+    fallback_pos: [f32; 3],
+    source: &'static str,
+) -> Option<TracedCreature> {
+    let dino_cls = unsafe { (f.dino_class?)() };
+    if !unsafe { is_actor_dino(f, actor, dino_cls) } {
         return None;
     }
     // Never lock onto an already-dead corpse.
@@ -1214,6 +1667,45 @@ unsafe fn inspect_hit_creature(f: &TraceFns, hit_buf: *const u8, fallback_pos: [
     let dino_id1 = unsafe { read::<i32>(actor, APrimalDinoCharacter_DinoID1) } as u32;
     let dino_id2 = unsafe { read::<i32>(actor, APrimalDinoCharacter_DinoID2) } as u32;
     let team: i32 = unsafe { read(actor, AActor_TargetingTeam) };
+    let taming_team_id: i32 = unsafe { read(actor, DINO_TAMING_TEAM_ID_OFF) };
+    let (local_tribe_id, is_allied) = unsafe { read_local_team_and_allied(f, pc, team) };
+
+    let is_sleeping =
+        (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_SLEEPING_OFF) } & APRIMAL_CHAR_B_IS_SLEEPING_MASK) != 0;
+    let cur_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_TORPOR_OFF) };
+    let max_torpor: f32 = unsafe { read(actor, APRIMAL_CHAR_REP_MAX_TORPOR_OFF) };
+    let torpor_ratio = if cur_torpor.is_finite() && max_torpor.is_finite() && max_torpor > 1.0 {
+        (cur_torpor / max_torpor).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    let is_boss = (unsafe { read::<u32>(actor, DINO_B_IS_BOSS_OFF) } & DINO_B_IS_BOSS_MASK) != 0;
+    let is_carnivore = (unsafe { read::<u32>(actor, DINO_B_IS_CARNIVORE_OFF) } & DINO_B_IS_CARNIVORE_MASK) != 0;
+    let is_aggroed = f
+        .weak_get
+        .is_some_and(|wg| (unsafe { wg((actor as *const u8).add(DINO_TARGET_WEAK_OFF).cast()) } as usize) >= 0x10000);
+
+    // Check APrimalDinoAIController CDO (HasEnemyTree == FleeFromAttackTree => flees on attack,
+    // identical to APrimalCharacter::UpdateStencilValues).
+    let mut flees_on_attack = false;
+    let ai_cls: *const c_void = unsafe { read(actor, APAWN_AI_CONTROLLER_CLASS_OFF) };
+    if (ai_cls as usize) >= 0x10000
+        && let (Some(ai_base_fn), Some(is_child_of)) = (f.dino_ai_class, f.is_child_of)
+    {
+        let ai_base = unsafe { ai_base_fn() };
+        if (ai_base as usize) >= 0x10000 && unsafe { is_child_of(ai_cls, ai_base) } {
+            let ai_cdo: *const c_void = unsafe { read(ai_cls, UCLASS_CDO_OFF) };
+            if (ai_cdo as usize) >= 0x10000 {
+                let has_enemy: usize = unsafe { read(ai_cdo, DINO_AI_HAS_ENEMY_TREE_OFF) };
+                let flee_tree: usize = unsafe { read(ai_cdo, DINO_AI_FLEE_TREE_OFF) };
+                if flee_tree >= 0x10000 && has_enemy == flee_tree {
+                    flees_on_attack = true;
+                }
+            }
+        }
+    }
+
     let desc = unsafe { read_safe_fstring(actor, APrimalCharacter_DescriptiveName) };
     let tamed_name = if team >= WILD_TEAM_MAX {
         unsafe { read_safe_fstring(actor, APrimalDinoCharacter_TamedName) }
@@ -1227,7 +1719,20 @@ unsafe fn inspect_hit_creature(f: &TraceFns, hit_buf: *const u8, fallback_pos: [
     } else {
         String::new()
     };
-    let kind = classify_creature_kind(team, &desc, &class_name);
+    let kind = classify_creature_status(DinoStatusInput {
+        targeting_team: team,
+        taming_team_id,
+        local_tribe_id,
+        is_allied,
+        is_sleeping,
+        torpor_ratio,
+        is_boss,
+        is_carnivore,
+        is_aggroed,
+        flees_on_attack,
+        descriptive: &desc,
+        class_name: &class_name,
+    });
     let display = format_creature_display(&tamed_name, &desc, &name_tag, &class_name);
 
     let status: *const c_void = unsafe { read(actor, APrimalDinoCharacter_MyCharacterStatusComponent) };
@@ -1242,11 +1747,109 @@ unsafe fn inspect_hit_creature(f: &TraceFns, hit_buf: *const u8, fallback_pos: [
         .filter(|p| p.iter().all(|v| v.is_finite()))
         .unwrap_or(fallback_pos);
 
-    Some(TracedCreature { dino_id1, dino_id2, kind, level, display, center })
+    Some(TracedCreature { dino_id1, dino_id2, kind, level, display, center, source })
 }
 
-/// Runs `GetPlayerViewPoint` + `UWorld::LineTraceSingle` (`ECC_Visibility`) ignoring both the
-/// survivor pawn and any mounted dino/flyer pawn, returning hit point + optional live creature.
+#[repr(C, align(16))]
+struct HitBuf([u8; 160]);
+
+unsafe fn run_single_trace(
+    f: &TraceFns,
+    world: *mut c_void,
+    start: &[f32; 3],
+    end: &[f32; 3],
+    channel: i32,
+    ignores: &[usize],
+) -> Option<(HitBuf, [f32; 3])> {
+    #[repr(C, align(16))]
+    struct ParamsBuf([u8; 128]);
+    let mut params = ParamsBuf([0u8; 128]);
+    let mut hit = HitBuf([0u8; 160]);
+
+    let first_ignore = ignores.first().copied().unwrap_or(0) as *const c_void;
+    unsafe { (f.params_ctor)(params.0.as_mut_ptr(), 0, false, first_ignore) };
+    for &extra in ignores.iter().skip(1) {
+        unsafe { (f.params_add)(params.0.as_mut_ptr(), extra as *const c_void) };
+    }
+    let hit_ok = unsafe {
+        (f.line_trace)(
+            world,
+            hit.0.as_mut_ptr(),
+            start,
+            end,
+            channel,
+            params.0.as_ptr(),
+            f.default_response,
+            0,
+            0.0,
+        )
+    };
+    unsafe { (f.params_dtor)(params.0.as_mut_ptr()) };
+
+    if hit_ok {
+        let pt: [f32; 3] = unsafe { *(hit.0.as_ptr().add(HIT_IMPACT_POINT_OFF) as *const [f32; 3]) };
+        pt.iter().all(|v| v.is_finite()).then_some((hit, pt))
+    } else {
+        None
+    }
+}
+
+unsafe fn find_dino_by_capsule_cone(
+    f: &TraceFns,
+    world: *mut c_void,
+    pc: *mut c_void,
+    ray_origin: [f32; 3],
+    ray_dir: [f32; 3],
+    max_dist_cm: f32,
+    ignores: &[usize],
+) -> Option<TracedCreature> {
+    let (Some(dino_cls_fn), Some(get_all), Some(free_fn)) = (f.dino_class, f.get_all_actors, f.free) else {
+        return None;
+    };
+    let cls = unsafe { dino_cls_fn() };
+    if (cls as usize) < 0x10000 {
+        return None;
+    }
+    let mut arr = TArray::<*mut c_void>::empty();
+    unsafe { get_all(world, cls, &mut arr) };
+    if (arr.data as usize) < 0x10000 || arr.num <= 0 || arr.num > 4096 {
+        if (arr.data as usize) >= 0x10000 {
+            unsafe { free_fn(arr.data.cast()) };
+        }
+        return None;
+    }
+
+    let mut actors: Vec<*mut c_void> = Vec::with_capacity(arr.num as usize);
+    let mut cands: Vec<DinoRayCandidate> = Vec::with_capacity(arr.num as usize);
+    for i in 0..arr.num as usize {
+        let actor = unsafe { *arr.data.add(i) };
+        let addr = actor as usize;
+        if addr < 0x10000 || ignores.contains(&addr) {
+            continue;
+        }
+        if (unsafe { read::<u8>(actor, APRIMAL_CHAR_B_IS_DEAD_OFF) } & APRIMAL_CHAR_B_IS_DEAD_MASK) != 0 {
+            continue;
+        }
+        let Some(center) = actor_location(actor).filter(|p| p.iter().all(|v| v.is_finite())) else {
+            continue;
+        };
+        let bounds = unsafe { read_actor_bounds(actor) };
+        let idx = actors.len();
+        actors.push(actor);
+        cands.push(DinoRayCandidate { index: idx, center, bounds });
+    }
+    unsafe { free_fn(arr.data.cast()) };
+
+    let picked = pick_crosshair_dino(ray_origin, ray_dir, max_dist_cm, &cands, CROSSHAIR_CONE_DEG)?;
+    let actor = actors[picked];
+    let center = cands[picked].center;
+    unsafe { inspect_dino_actor(f, pc, actor, center, "capsule cone") }
+}
+
+/// Runs `GetPlayerViewPoint` + `UWorld::LineTraceSingle` (`ECC_Weapon` = 5, which hits BOTH
+/// `DinoPawnMesh` and terrain/structures, plus `ECC_PawnMeshTrace` = 20 and `ECC_Visibility` = 2
+/// fallback) AND crosshair ray-vs-capsule fallback over `APrimalDinoCharacter` so middle-mouse
+/// pings ALWAYS detect dinos cleanly.
 unsafe fn trace_crosshair(f: &TraceFns, pc: *mut c_void) -> (Option<[f32; 3]>, Option<TracedCreature>) {
     let world = unsafe { (f.get_world)(pc) };
     if (world as usize) < 0x10000 {
@@ -1258,6 +1861,7 @@ unsafe fn trace_crosshair(f: &TraceFns, pc: *mut c_void) -> (Option<[f32; 3]>, O
     if !view_loc.iter().all(|v| v.is_finite()) || !view_rot.iter().all(|v| v.is_finite()) {
         return (None, None);
     }
+    let ray_dir = forward_from_rotator(view_rot[0], view_rot[1]);
     let end = trace_end(view_loc, view_rot[0], view_rot[1], TRACE_DIST_CM);
 
     let pawn = pawn_of(pc) as usize;
@@ -1271,41 +1875,47 @@ unsafe fn trace_crosshair(f: &TraceFns, pc: *mut c_void) -> (Option<[f32; 3]>, O
     };
     let ignores = collect_trace_ignore_actors(pawn, survivor, riding_dino);
 
-    #[repr(C, align(16))]
-    struct ParamsBuf([u8; 128]);
-    #[repr(C, align(16))]
-    struct HitBuf([u8; 160]);
-    let mut params = ParamsBuf([0u8; 128]);
-    let mut hit = HitBuf([0u8; 160]);
-
-    let first_ignore = ignores.first().copied().unwrap_or(0) as *const c_void;
-    unsafe { (f.params_ctor)(params.0.as_mut_ptr(), 0, false, first_ignore) };
-    for &extra in ignores.iter().skip(1) {
-        unsafe { (f.params_add)(params.0.as_mut_ptr(), extra as *const c_void) };
-    }
-    let hit_ok = unsafe {
-        (f.line_trace)(
-            world,
-            hit.0.as_mut_ptr(),
-            &view_loc,
-            &end,
-            ECC_VISIBILITY,
-            params.0.as_ptr(),
-            f.default_response,
-            0,
-            0.0,
-        )
+    let dist_from_view = |p: [f32; 3]| -> f32 {
+        let dx = p[0] - view_loc[0];
+        let dy = p[1] - view_loc[1];
+        let dz = p[2] - view_loc[2];
+        (dx * dx + dy * dy + dz * dz).sqrt()
     };
-    unsafe { (f.params_dtor)(params.0.as_mut_ptr()) };
 
-    if hit_ok {
-        let pt: [f32; 3] = unsafe { *(hit.0.as_ptr().add(HIT_IMPACT_POINT_OFF) as *const [f32; 3]) };
-        let valid_pt = pt.iter().all(|v| v.is_finite()).then_some(pt);
-        let creature = valid_pt.and_then(|p| unsafe { inspect_hit_creature(f, hit.0.as_ptr(), p) });
-        (valid_pt, creature)
-    } else {
-        (None, None)
+    // 1. Primary trace on `ECC_Weapon (5)` — blocks both dino meshes AND terrain/structures.
+    let weapon_hit = unsafe { run_single_trace(f, world, &view_loc, &end, ECC_WEAPON, &ignores) };
+    if let Some((ref hit, pt)) = weapon_hit {
+        let actor = unsafe { extract_hit_actor(f, hit.0.as_ptr()) };
+        if let Some(c) = unsafe { inspect_dino_actor(f, pc, actor, pt, "weapon trace") } {
+            return (Some(pt), Some(c));
+        }
     }
+
+    // Determine closest world geometry hit (preferring `ECC_Weapon`, falling back to `ECC_Visibility`).
+    let world_pt = weapon_hit.map(|(_, pt)| pt).or_else(|| {
+        unsafe { run_single_trace(f, world, &view_loc, &end, ECC_VISIBILITY, &ignores) }.map(|(_, pt)| pt)
+    });
+    let world_dist = world_pt.map(dist_from_view).unwrap_or(TRACE_DIST_CM);
+
+    // 2. Direct dino mesh channel (`ECC_PawnMeshTrace = 20`, same channel `TryCallFollowOne` uses).
+    if let Some((hit, pt)) = unsafe { run_single_trace(f, world, &view_loc, &end, ECC_PAWN_MESH_TRACE, &ignores) } {
+        if dist_from_view(pt) <= world_dist + 150.0 {
+            let actor = unsafe { extract_hit_actor(f, hit.0.as_ptr()) };
+            if let Some(c) = unsafe { inspect_dino_actor(f, pc, actor, pt, "pawn-mesh trace") } {
+                return (Some(pt), Some(c));
+            }
+        }
+    }
+
+    // 3. Crosshair ray-vs-capsule + 1.8° cone fallback (catches tiny Dodos/Compys, flyers, and
+    //    dinos partially behind foliage/grass while respecting solid world occlusion).
+    if let Some(c) = unsafe {
+        find_dino_by_capsule_cone(f, world, pc, view_loc, ray_dir, world_dist, &ignores)
+    } {
+        return (Some(c.center), Some(c));
+    }
+
+    (world_pt, None)
 }
 
 /// Game thread, every tick while joined to a server speaking our `arkmods` channel.
@@ -1369,10 +1979,12 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
     let (hit, creature) = unsafe { trace_crosshair(f, pc) };
     if let Some(c) = creature {
         crate::log(&format!(
-            "pings: creature ping Lv {} {} ({}) id={}:{} at {:.0} {:.0} {:.0}",
+            "pings: creature ping Lv {} {} (status={}, color=#{}, via {}) dino={}:{} at {:.0} {:.0} {:.0}",
             c.level,
             c.display,
             c.kind.wire(),
+            c.kind.accent_hex(),
+            c.source,
             c.dino_id1,
             c.dino_id2,
             c.center[0],
@@ -1415,7 +2027,8 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
     }
 }
 
-/// Clears session pings when disconnecting from a server or deactivating for hot-swap.
+/// Clears session pings and restores any active CustomDepth 3D dino outlines when
+/// disconnecting from a server or deactivating for hot-swap.
 pub fn forget() {
     LAST_DRAWN_ID.store(0, Relaxed);
     HUD_FRAMES_UNPROJECTED.store(0, Relaxed);
@@ -1425,10 +2038,24 @@ pub fn forget() {
     if let Ok(mut rx) = PING_RECEIVED_AT.lock() {
         *rx = None;
     }
-    if let Ok(mut st) = STATE.lock() {
+    let outlined = if let Ok(mut st) = STATE.lock() {
         st.pings.clear();
         st.queued_map_pings.clear();
         st.key_down = false;
+        std::mem::take(&mut st.outlined_meshes)
+    } else {
+        Vec::new()
+    };
+    if !outlined.is_empty()
+        && let Some(f) = FNS.get()
+        && let Some(wg) = f.weak_get
+    {
+        for weak in &outlined {
+            let mesh = unsafe { wg(weak.as_ptr().cast()) };
+            if (mesh as usize) >= 0x10000 {
+                unsafe { apply_custom_depth_outline(f, mesh, false, 0) };
+            }
+        }
     }
 }
 
@@ -1585,8 +2212,8 @@ mod tests {
         assert_eq!(ground.ping.id, 5);
         assert!(ground.creature.is_none());
 
-        // Creature ping decodes DinoID1/DinoID2, label, and kind cleanly.
-        let wild_wire = "12|8400|-2100|310|Jon|d9a441|25|76561198000000001|creature|dino=111222:333444|Lv 145 Rex|wild";
+        // Creature ping decodes DinoID1/DinoID2, label, and status cleanly (including legacy `wild`).
+        let wild_wire = "12|8400|-2100|310|Jon|f2b84b|25|76561198000000001|creature|dino=111222:333444|Lv 145 Rex|hostile";
         let decoded = decode_full(wild_wire).unwrap();
         assert_eq!(decoded.ping.id, 12);
         assert_eq!(decoded.ping.pos, [8400.0, -2100.0, 310.0]);
@@ -1596,7 +2223,7 @@ mod tests {
                 dino_id1: 111222,
                 dino_id2: 333444,
                 label: "Lv 145 Rex".into(),
-                kind: CreatureKind::Wild,
+                kind: CreatureKind::Hostile,
             })
         );
 
@@ -1611,13 +2238,13 @@ mod tests {
             150,
             "Alpha: Rex|\"bad",
         );
-        assert_eq!(cmd, "ping 8400 -2101 310 dc7363 25 dino=111222:333444:alpha:150:Alpha  Rexbad");
+        assert_eq!(cmd, "ping 8400 -2101 310 ff7a26 25 dino=111222:333444:alpha:150:Alpha  Rexbad");
 
-        // Species cleanup & classification.
+        // Species cleanup & legacy classification wrapper.
         assert_eq!(clean_species_name("Rex_Character_BP_C"), "Rex");
         assert_eq!(clean_species_name("MegaRaptor_Character_BP_C"), "Alpha Raptor");
         assert_eq!(clean_species_name("Direbear_Character_BP_C"), "Direbear");
-        assert_eq!(classify_creature_kind(0, "Rex", "Rex_Character_BP_C"), CreatureKind::Wild);
+        assert_eq!(classify_creature_kind(0, "Trike", "Trike_Character_BP_C"), CreatureKind::Passive);
         assert_eq!(classify_creature_kind(50_001, "Rex", "Rex_Character_BP_C"), CreatureKind::Tamed);
         assert_eq!(classify_creature_kind(0, "Alpha Raptor", "MegaRaptor_Character_BP_C"), CreatureKind::Alpha);
         assert_eq!(format_creature_display("Fluffy", "Rex", "Rex", "Rex_Character_BP_C"), "Fluffy (Rex)");
@@ -1629,6 +2256,195 @@ mod tests {
         assert_eq!(live_ping.pos, [9100.0, -1800.0, 420.0]);
         assert!(!apply_live_creature_position(&mut live_ping, Some([f32::NAN, 0.0, 0.0])));
         assert_eq!(live_ping.pos, [9100.0, -1800.0, 420.0]);
+    }
+
+    #[test]
+    fn all_seven_dino_statuses_classify_color_stencil_and_wire_roundtrip() {
+        // 1. Tribe tame -> green (#48D67C)
+        let tribe = classify_creature_status(DinoStatusInput {
+            targeting_team: 1_000_042,
+            local_tribe_id: 1_000_042,
+            descriptive: "Rex",
+            class_name: "Rex_Character_BP_C",
+            ..Default::default()
+        });
+        assert_eq!(tribe, CreatureKind::Tamed);
+        assert_eq!(tribe.accent_hex(), "48D67C");
+        assert_eq!(tribe.stencil_value() & 0x07, 1);
+
+        // 2. Ally tame -> sky cyan (#46C8F5)
+        let ally = classify_creature_status(DinoStatusInput {
+            targeting_team: 1_000_099,
+            local_tribe_id: 1_000_042,
+            is_allied: true,
+            descriptive: "Giganotosaurus",
+            class_name: "Gigant_Character_BP_C",
+            ..Default::default()
+        });
+        assert_eq!(ally, CreatureKind::Ally);
+        assert_eq!(ally.accent_hex(), "46C8F5");
+        assert_eq!(ally.stencil_value() & 0x07, 5);
+
+        // 3. Enemy tame -> hot magenta/red (#F04E5A)
+        let enemy = classify_creature_status(DinoStatusInput {
+            targeting_team: 1_000_777,
+            local_tribe_id: 1_000_042,
+            is_allied: false,
+            descriptive: "Wyvern",
+            class_name: "Wyvern_Character_BP_Fire_C",
+            ..Default::default()
+        });
+        assert_eq!(enemy, CreatureKind::Enemy);
+        assert_eq!(enemy.accent_hex(), "F04E5A");
+        assert_eq!(enemy.stencil_value() & 0x07, 4);
+
+        // 4. Unconscious / knocked out -> violet/purple (#B56BFF)
+        let ko = classify_creature_status(DinoStatusInput {
+            targeting_team: 0,
+            is_sleeping: true,
+            torpor_ratio: 0.85,
+            is_carnivore: true,
+            descriptive: "Rex",
+            class_name: "Rex_Character_BP_C",
+            ..Default::default()
+        });
+        assert_eq!(ko, CreatureKind::Unconscious);
+        assert_eq!(ko.accent_hex(), "B56BFF");
+        assert_eq!(ko.stencil_value() & 0x07, 2);
+
+        // 5. Wild Alpha / Boss -> fiery orange (#FF7A26)
+        let alpha = classify_creature_status(DinoStatusInput {
+            targeting_team: 0,
+            is_carnivore: true,
+            descriptive: "Alpha Raptor",
+            class_name: "MegaRaptor_Character_BP_C",
+            ..Default::default()
+        });
+        assert_eq!(alpha, CreatureKind::Alpha);
+        assert_eq!(alpha.accent_hex(), "FF7A26");
+        let boss = classify_creature_status(DinoStatusInput {
+            targeting_team: 0,
+            is_boss: true,
+            descriptive: "Broodmother Lysrix",
+            class_name: "SpiderL_Character_BP_C",
+            ..Default::default()
+        });
+        assert_eq!(boss, CreatureKind::Alpha);
+
+        // 6. Wild Hostile / Carnivore (or aggroed herbivore) -> crimson red (#E84D4D)
+        let hostile = classify_creature_status(DinoStatusInput {
+            targeting_team: 0,
+            is_carnivore: true,
+            descriptive: "Raptor",
+            class_name: "Raptor_Character_BP_C",
+            ..Default::default()
+        });
+        assert_eq!(hostile, CreatureKind::Hostile);
+        assert_eq!(hostile.accent_hex(), "E84D4D");
+        let aggro_trike = classify_creature_status(DinoStatusInput {
+            targeting_team: 0,
+            is_carnivore: false,
+            is_aggroed: true,
+            descriptive: "Trike",
+            class_name: "Trike_Character_BP_C",
+            ..Default::default()
+        });
+        assert_eq!(aggro_trike, CreatureKind::Hostile);
+
+        // 7. Wild Passive / Herbivore -> warm gold/amber (#F2B84B)
+        let passive = classify_creature_status(DinoStatusInput {
+            targeting_team: 0,
+            is_carnivore: false,
+            descriptive: "Trike",
+            class_name: "Trike_Character_BP_C",
+            ..Default::default()
+        });
+        assert_eq!(passive, CreatureKind::Passive);
+        assert_eq!(passive.accent_hex(), "F2B84B");
+        assert_eq!(passive.stencil_value() & 0x07, 3);
+
+        // Full wire round-trip for every status (both bare and `status=` prefixed).
+        for kind in [
+            CreatureKind::Tamed,
+            CreatureKind::Ally,
+            CreatureKind::Enemy,
+            CreatureKind::Unconscious,
+            CreatureKind::Alpha,
+            CreatureKind::Hostile,
+            CreatureKind::Passive,
+        ] {
+            let wire = format!(
+                "99|1000|2000|300|Jon|{}|25|76561198000000001|creature|dino=11:22|Lv 120 Dino|{}",
+                kind.accent_hex().to_ascii_lowercase(),
+                kind.wire()
+            );
+            let dp = decode_full(&wire).expect("decode status ping");
+            assert_eq!(dp.creature.as_ref().unwrap().kind, kind);
+            assert_eq!(CreatureKind::parse(&format!("status={}", kind.wire())), kind);
+        }
+        // Legacy `wild` wire tag maps cleanly to Passive.
+        assert_eq!(CreatureKind::parse("wild"), CreatureKind::Passive);
+    }
+
+    #[test]
+    fn crosshair_ray_vs_capsule_picks_tiny_dodos_flyers_and_respects_occlusion() {
+        let origin = [0.0, 0.0, 100.0];
+        let dir = [1.0, 0.0, 0.0]; // aiming straight +X
+
+        // Tiny Dodo 25 m ahead slightly off-center (within 1.8° cone) -> picked!
+        let tiny_dodo = DinoRayCandidate {
+            index: 0,
+            center: [2500.0, 55.0, 95.0],
+            bounds: CreatureBounds { radius_uu: 30.0, half_height_uu: 35.0 },
+        };
+        assert_eq!(
+            pick_crosshair_dino(origin, dir, 5000.0, &[tiny_dodo], CROSSHAIR_CONE_DEG),
+            Some(0)
+        );
+
+        // Dino hidden behind a cliff/ground hit at 15 m (dino is at 30 m) -> rejected!
+        let behind_cliff = DinoRayCandidate {
+            index: 1,
+            center: [3000.0, 0.0, 100.0],
+            bounds: CreatureBounds { radius_uu: 120.0, half_height_uu: 150.0 },
+        };
+        assert_eq!(
+            pick_crosshair_dino(origin, dir, 1500.0, &[behind_cliff], CROSSHAIR_CONE_DEG),
+            None
+        );
+
+        // Dino standing right on ground where terrain trace hit 60 cm behind its center -> still picked!
+        assert_eq!(
+            pick_crosshair_dino(origin, dir, 2940.0, &[behind_cliff], CROSSHAIR_CONE_DEG),
+            Some(1)
+        );
+
+        // Closer dino directly on crosshair beats farther dino behind it.
+        let near_ptero = DinoRayCandidate {
+            index: 2,
+            center: [1200.0, 10.0, 110.0],
+            bounds: CreatureBounds { radius_uu: 65.0, half_height_uu: 70.0 },
+        };
+        let far_rex = DinoRayCandidate {
+            index: 3,
+            center: [4500.0, 0.0, 100.0],
+            bounds: CreatureBounds { radius_uu: 180.0, half_height_uu: 240.0 },
+        };
+        assert_eq!(
+            pick_crosshair_dino(origin, dir, 10_000.0, &[far_rex, near_ptero], CROSSHAIR_CONE_DEG),
+            Some(2)
+        );
+
+        // Dino way off to the side (> 1.8° cone) -> rejected so ground ping wins!
+        let far_side = DinoRayCandidate {
+            index: 4,
+            center: [2000.0, 600.0, 100.0],
+            bounds: CreatureBounds { radius_uu: 80.0, half_height_uu: 100.0 },
+        };
+        assert_eq!(
+            pick_crosshair_dino(origin, dir, 10_000.0, &[far_side], CROSSHAIR_CONE_DEG),
+            None
+        );
     }
 
     #[test]
@@ -1680,7 +2496,7 @@ mod tests {
                     id: 42,
                     pos: [8000.0, 200.0, 100.0],
                     by: "Jon".into(),
-                    color_hex: "D9A441".into(),
+                    color_hex: "E84D4D".into(),
                     duration_s: 25.0,
                 },
                 age_s: 1.0,
@@ -1689,7 +2505,7 @@ mod tests {
                 dino_id1: 10,
                 dino_id2: 20,
                 label: "Lv 145 Rex".into(),
-                kind: CreatureKind::Wild,
+                kind: CreatureKind::Hostile,
             }),
             bounds: CreatureBounds { radius_uu: 180.0, half_height_uu: 220.0 },
         };
