@@ -42,8 +42,10 @@ pub const OBJ_CLASS: usize = 0x10;
 pub const OBJ_NAME: usize = 0x18;
 pub const OBJ_OUTER: usize = 0x20;
 
+/// `RF_PendingKill` bit inside `UObjectBase::ObjectFlags`.
+pub const RF_PENDING_KILL: u32 = 0x4000;
 /// `RF_Unreachable | RF_PendingKill` — the bits `FWeakObjectPtr::Get` (0x1d56c00) rejects.
-pub const DEAD_FLAGS: u32 = 0x100 | 0x4000;
+pub const DEAD_FLAGS: u32 = 0x100 | RF_PENDING_KILL;
 /// `RF_ClassDefaultObject | RF_Unreachable | RF_PendingKill | RF_BeginDestroyed | RF_FinishDestroyed`.
 pub const INVALID_OBJ_FLAGS: u32 = 0x1c110;
 
@@ -226,6 +228,20 @@ pub const SUBSYSTEM_WORKSHOP: usize = 0x108;
 pub const SLOT_LOAD_GAME_MODS: usize = 0x238;
 pub const SLOT_POST_LOADED_MODS: usize = 0x240;
 pub const SLOT_CONVERT_IDS: usize = 0x18;
+
+// Zero-restart live mod removal (`APrimalBuff::Deactivate`, Steam session refresh).
+pub const PRIMAL_BUFF_DEACTIVATE: usize = 0x9b0cf0;
+/// Linux Itanium vtable slot for `APrimalBuff::Deactivate()` (`+0xa58`, slot 331).
+pub const SLOT_PRIMAL_BUFF_DEACTIVATE: usize = 331;
+/// `AShooterGameSession::UpdatePublishedSession` (`FOnlineSessionSteam::UpdateSession` -> `UpdatePublishedSettings`).
+pub const UPDATE_PUBLISHED_SESSION: usize = 0xec2600;
+pub const UPDATE_PUBLISHED_SESSION_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5];
+/// `FOnlineSessionSteam::UpdatePublishedSettings` (calls `ClearAllKeyValues` + re-publishes `MOD*_s` from `ActiveMods`).
+pub const UPDATE_PUBLISHED_SETTINGS: usize = 0x34fd7e0;
+/// `ISteamGameServer012::ClearAllKeyValues` vtable slot (`+0x98`).
+pub const STEAM_CLEAR_ALL_KEY_VALUES_SLOT: usize = 19;
+/// `ISteamGameServer012::SetKeyValue` vtable slot (`+0xa0`).
+pub const STEAM_SET_KEY_VALUE_SLOT: usize = 20;
 
 // Server tick manager & session addresses shared across arkfix / offpc.
 pub const END_FRAME_ADDR: usize = 0x296f410;
