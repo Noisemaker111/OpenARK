@@ -10,7 +10,7 @@ pub use judge::{
 };
 
 #[cfg(target_os = "linux")]
-pub use live::{client_command, settle_if_waiting, tick};
+pub use live::{HitregTelemetry, client_command, settle_if_waiting, telemetry_snapshot, tick};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -54,6 +54,18 @@ mod live {
         snap: Option<ArrowDamageSnap>,
     }
 
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct HitregTelemetry {
+        pub shots_judged: u64,
+        pub client_assisted_hits: u64,
+        pub server_counted_hits: u64,
+        pub redirected_hits: u64,
+        pub instant_settles: u64,
+        pub multi_arrow_waits: u64,
+        pub broken_arrow_fallbacks: u64,
+        pub rejected_hits: u64,
+    }
+
     struct Pending {
         at: Instant,
         pawn: usize,
@@ -61,6 +73,7 @@ mod live {
         by: String,
         gap: (Option<f32>, Option<f32>),
         extra: String,
+        waited: bool,
     }
 
     struct State {
@@ -69,6 +82,9 @@ mod live {
         landings: VecDeque<ServerLanding>,
         claims: VecDeque<Pending>,
         counts: BTreeMap<&'static str, u64>,
+        instant_settles: u64,
+        multi_arrow_waits: u64,
+        broken_arrow_fallbacks: u64,
         taken: VecDeque<WeakPtr>,
         claimers: std::collections::HashSet<usize>,
         install: RetryInstall,
@@ -83,12 +99,44 @@ mod live {
                 landings: VecDeque::new(),
                 claims: VecDeque::new(),
                 counts: BTreeMap::new(),
+                instant_settles: 0,
+                multi_arrow_waits: 0,
+                broken_arrow_fallbacks: 0,
                 taken: VecDeque::new(),
                 claimers: std::collections::HashSet::new(),
                 install: RetryInstall::new(),
                 aborted: false,
             }
         }
+    }
+
+    /// O(1) snapshot of hitreg counters for live server telemetry.
+    pub fn telemetry_snapshot() -> HitregTelemetry {
+        STATE.with(|s| {
+            let Ok(st) = s.try_borrow() else {
+                return HitregTelemetry::default();
+            };
+            let get = |k: &'static str| st.counts.get(k).copied().unwrap_or(0);
+            let applied = get("applied");
+            let redirected = get("redirected");
+            let server_counted = get("server_counted");
+            let rejected = get("no_target")
+                + get("dead")
+                + get("too_far")
+                + get("other_character")
+                + get("blocked")
+                + get("no_server_arrow");
+            HitregTelemetry {
+                shots_judged: applied + redirected + server_counted + rejected,
+                client_assisted_hits: applied + redirected,
+                server_counted_hits: server_counted,
+                redirected_hits: redirected,
+                instant_settles: st.instant_settles,
+                multi_arrow_waits: st.multi_arrow_waits,
+                broken_arrow_fallbacks: st.broken_arrow_fallbacks,
+                rejected_hits: rejected,
+            }
+        })
     }
 
     thread_local! {
@@ -276,7 +324,7 @@ mod live {
                 *st.counts.entry("rate_limited").or_default() += 1;
                 return false;
             }
-            st.claims.push_back(Pending { at: Instant::now(), pawn, claim, by, gap, extra });
+            st.claims.push_back(Pending { at: Instant::now(), pawn, claim, by, gap, extra, waited: false });
             true
         });
         if queued {
@@ -325,7 +373,7 @@ mod live {
             let now = Instant::now();
             let mut out = Vec::new();
             let mut keep = VecDeque::new();
-            while let Some(c) = st.claims.pop_front() {
+            while let Some(mut c) = st.claims.pop_front() {
                 let age = now.duration_since(c.at).as_secs_f32();
                 let near = |l: &ServerLanding| {
                     !l.used && l.pawn == c.pawn && (l.at.max(c.at) - l.at.min(c.at)).as_secs_f32() <= PAIR_WINDOW_S
@@ -343,25 +391,32 @@ mod live {
                     })
                     .map(|(i, l)| (i, l.on_character));
                 match pick {
-                    Some((i, on_char))
-                        if should_settle_landing(
-                            on_char,
-                            age,
-                            !on_char && age < SETTLE_S && has_other_in_flight_arrow(c.pawn, &st.taken),
-                        ) =>
-                    {
-                        let l = &mut st.landings[i];
-                        l.used = true;
-                        let p = Paired {
-                            arrow: l.arrow,
-                            actor: l.actor,
-                            point: l.point,
-                            on_character: l.on_character,
-                            in_flight: false,
-                            held: l.held.take(),
-                            snap: l.snap,
-                        };
-                        out.push((c, Some(p)));
+                    Some((i, on_char)) => {
+                        let multi_arrow_in_flight =
+                            !on_char && age < SETTLE_S && has_other_in_flight_arrow(c.pawn, &st.taken);
+                        if should_settle_landing(on_char, age, multi_arrow_in_flight) {
+                            if !c.waited {
+                                st.instant_settles += 1;
+                            }
+                            let l = &mut st.landings[i];
+                            l.used = true;
+                            let p = Paired {
+                                arrow: l.arrow,
+                                actor: l.actor,
+                                point: l.point,
+                                on_character: l.on_character,
+                                in_flight: false,
+                                held: l.held.take(),
+                                snap: l.snap,
+                            };
+                            out.push((c, Some(p)));
+                        } else {
+                            if multi_arrow_in_flight && !c.waited {
+                                c.waited = true;
+                                st.multi_arrow_waits += 1;
+                            }
+                            keep.push_back(c);
+                        }
                     }
                     None if age >= PAIR_WINDOW_S => out.push((c, None)),
                     _ => keep.push_back(c),
@@ -494,6 +549,7 @@ mod live {
             (_, p) => p,
         };
         let held = picked.as_mut().and_then(|p| p.held.take().map(|h| (p.arrow, h)));
+        let mut used_fallback = false;
         let verdict = match (target, &picked) {
             (Err(v), _) => v,
             (Ok(_), None) => Verdict::NoServerArrow,
@@ -522,6 +578,7 @@ mod live {
                         apply_hit(l, p.arrow, p.snap, t, c.pawn, point, shooter, &c.claim.bone)
                     });
                     if outcome == ApplyOutcome::Fallback {
+                        used_fallback = true;
                         c.extra += ",\"applied_fallback\":true";
                     }
                     resolve_applied_verdict(v, is_held, outcome)
@@ -539,6 +596,9 @@ mod live {
         STATE.with(|s| {
             let mut st = s.borrow_mut();
             *st.counts.entry(verdict.key()).or_default() += 1;
+            if used_fallback {
+                st.broken_arrow_fallbacks += 1;
+            }
             if let Some(ref dir) = st.dir {
                 write_record(dir, &st.counts, &c.by, &c.claim, c.gap, &c.extra, verdict, point, shooter, ms);
             }
