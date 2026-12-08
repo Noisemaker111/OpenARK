@@ -162,6 +162,9 @@ struct HostRuntime {
     arkfix_mtime: (u64, u32),
     arkfix_sha256: String,
     arkfix_gen: u32,
+    /// Hooks and taps the active generation attached, repeated in a refreshed receipt.
+    arkfix_hooks: u32,
+    arkfix_taps: u32,
     active_deactivate: Option<unsafe extern "C" fn()>,
     last_arkfix_poll: Instant,
 
@@ -190,6 +193,8 @@ fn host_rt() -> &'static Mutex<HostRuntime> {
             arkfix_mtime: (0, 0),
             arkfix_sha256: String::new(),
             arkfix_gen: 1,
+            arkfix_hooks: 0,
+            arkfix_taps: 0,
             active_deactivate: None,
             last_arkfix_poll: now,
             livemods_mtime: (0, 0),
@@ -363,6 +368,8 @@ pub fn init_host_and_activate() {
     rt.arkfix_mtime = self_mtime;
     rt.arkfix_sha256 = self_hash.clone();
     rt.arkfix_gen = 1;
+    rt.arkfix_hooks = hooks_ok;
+    rt.arkfix_taps = taps_ok;
     rt.active_deactivate = Some(crate::arkfix_deactivate_v1);
 
     if let Some(dir) = resolve_state_dir(&mut rt) {
@@ -468,8 +475,27 @@ fn poll_host_events(ticks: u64) {
                             }
                         }
                         Ok(hash) => {
-                            if hash == rt.arkfix_sha256 {
+                            let plan = plan_arkfix_reload(&hash, &rt.arkfix_sha256, || {
+                                std::fs::read(&lib_path).is_ok_and(|b| gate::bytes_have_hotswap_symbols(&b))
+                            });
+                            if plan == ArkfixReload::RefreshReceipt {
+                                // The running generation already is this build (promote copied the
+                                // same bytes again, often after a failed rollback left `ok: false`):
+                                // confirm it at once so `ark promote` doesn't wait out its timeout.
                                 rt.arkfix_mtime = mtime;
+                                if let Some(ref d) = dir {
+                                    let (g, h, t) = (rt.arkfix_gen, rt.arkfix_hooks, rt.arkfix_taps);
+                                    write_arkfix_receipt(d, &hash, g, h, t, true, false, 0.0, ticks, None);
+                                }
+                            } else if plan == ArkfixReload::RefuseLegacy {
+                                // A pre-hotswap build would run its `.init_array` on `dlopen` and
+                                // re-hook the live process; it can only load at a restart.
+                                rt.arkfix_mtime = mtime;
+                                let why = "libarkfix.so is a pre-hotswap build (no arkfix_activate_v1/arkfix_deactivate_v1); it loads only at a server restart";
+                                eprintln!("arkfix: refused hot-swap of {} ({}): {why}", lib_path.display(), &hash[..12]);
+                                if let Some(ref d) = dir {
+                                    write_arkfix_receipt(d, &hash, rt.arkfix_gen, 0, 0, true, false, 0.0, ticks, Some(why));
+                                }
                             } else {
                                 let next_gen = rt.arkfix_gen + 1;
                                 let copy = std::env::temp_dir().join(format!(
@@ -530,6 +556,8 @@ fn poll_host_events(ticks: u64) {
                                     Ok((hooks_ok, taps_ok, deactivate)) => {
                                         rt.arkfix_gen = next_gen;
                                         rt.arkfix_sha256 = hash.clone();
+                                        rt.arkfix_hooks = hooks_ok;
+                                        rt.arkfix_taps = taps_ok;
                                         rt.active_deactivate = Some(deactivate);
                                         eprintln!(
                                             "arkfix: hot-swapped {} -> gen {} (sha256 {}, {} hooks, {} taps) in {:.2} ms",
@@ -576,6 +604,58 @@ fn poll_host_events(ticks: u64) {
             );
             atomic_write_json(&d.join("arkfix-ping.res"), &res);
         }
+    }
+}
+
+/// What the host does when `libarkfix.so` changed on disk and passed the gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArkfixReload {
+    /// Same bytes as the running generation: rewrite `arkfix-loaded.json` as `ok`.
+    RefreshReceipt,
+    /// A pre-hotswap build: never `dlopen` it into a running server.
+    RefuseLegacy,
+    /// A different hot-swappable build: load it as the next generation.
+    Swap,
+}
+
+/// Decides how to treat a changed `libarkfix.so`. `has_hotswap_symbols` reads the file only
+/// when the hash differs, so an unchanged rewrite costs no extra read.
+pub fn plan_arkfix_reload(candidate_sha: &str, active_sha: &str, has_hotswap_symbols: impl FnOnce() -> bool) -> ArkfixReload {
+    if !active_sha.is_empty() && candidate_sha == active_sha {
+        ArkfixReload::RefreshReceipt
+    } else if !has_hotswap_symbols() {
+        ArkfixReload::RefuseLegacy
+    } else {
+        ArkfixReload::Swap
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_build_refreshes_receipt_without_reading_the_file() {
+        let plan = plan_arkfix_reload("94240a161a18", "94240a161a18", || panic!("must not read the file"));
+        assert_eq!(plan, ArkfixReload::RefreshReceipt);
+    }
+
+    #[test]
+    fn legacy_build_is_refused_before_dlopen() {
+        let legacy: &[u8] = b"\x7fELF....\0arkfix_enabled\0arkfix_mask\0";
+        let plan = plan_arkfix_reload("new", "old", || gate::bytes_have_hotswap_symbols(legacy));
+        assert_eq!(plan, ArkfixReload::RefuseLegacy);
+    }
+
+    #[test]
+    fn hotswap_build_with_new_hash_swaps() {
+        let image: &[u8] = b"\x7fELF\0arkfix_host_v1\0arkfix_activate_v1\0arkfix_deactivate_v1\0";
+        assert!(gate::bytes_have_hotswap_symbols(image));
+        assert_eq!(plan_arkfix_reload("new", "old", || gate::bytes_have_hotswap_symbols(image)), ArkfixReload::Swap);
+        // Only one of the two entry points is not enough.
+        assert!(!gate::bytes_have_hotswap_symbols(b"\0arkfix_activate_v1\0"));
+        // No active hash yet (self path unreadable at boot): never treat as unchanged.
+        assert_eq!(plan_arkfix_reload("", "", || true), ArkfixReload::Swap);
     }
 }
 

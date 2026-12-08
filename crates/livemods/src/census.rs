@@ -2,9 +2,15 @@
 //!
 //! Runs a single pass over `UWorld->Levels[*]->Actors[*]` only on demand (when the panel or
 //! `ark dinos` writes `dino-census.req` in the map's state folder) plus once after load.
+//! The pass after load waits `STARTUP_DEFER` and, when `dino-census.json` is already on
+//! disk (a hot-reload, or a restart), only finds the spawn zones: on a 55k-dino map paged
+//! out to swap the full census held the game thread 7.7 s, long enough for `ark promote`'s
+//! RCON check to roll back a healthy build (Gen2, 2026-12-07). The panel asks for a fresh
+//! census whenever it shows one, so nothing reads the old file as current.
 //! Tracks per-spawn-zone (`ANPCZoneManager`) spawns and deaths over a sliding 10-minute window
 //! by checking only the cached zone managers' `OverlappedDinos` lists when a zone's spawn-pass
 //! timestamp advances or at most every 5 seconds.
+use crate::census_plan::{Startup, plan_startup};
 use crate::reflect::{self, WeakPtr};
 #[path = "probe.rs"]
 mod probe;
@@ -114,6 +120,7 @@ struct CensusState {
     class_cache: HashMap<usize, ActorKind>,
     status_cache: HashMap<usize, StatusClassMeta>,
     initial_done: bool,
+    loaded_at: Instant,
 }
 
 impl CensusState {
@@ -129,6 +136,7 @@ impl CensusState {
             class_cache: HashMap::with_capacity(512),
             status_cache: HashMap::with_capacity(128),
             initial_done: false,
+            loaded_at: Instant::now(),
         }
     }
 }
@@ -613,13 +621,21 @@ pub fn tick(dir: &Path, ch: &crate::watch::Changed) {
         }
 
         if !st.initial_done {
+            let req_pending = dir.join("dino-census.req").exists();
+            let on_disk = || dir.join("dino-census.json").exists();
+            let plan = plan_startup(req_pending, now.duration_since(st.loaded_at), on_disk);
+            if plan == Startup::Wait {
+                return;
+            }
             refresh_zone_cache(st, world, false);
             if !st.zone_order.is_empty() {
                 st.initial_done = true;
                 st.last_zone_check = Some(now);
-                write_census(st, world, dir);
-                // A request from before the first census is answered by it.
-                let _ = std::fs::remove_file(dir.join("dino-census.req"));
+                if plan == Startup::Full {
+                    write_census(st, world, dir);
+                    // A request from before the first census is answered by it.
+                    let _ = std::fs::remove_file(dir.join("dino-census.req"));
+                }
             }
             return;
         }
@@ -1098,3 +1114,4 @@ fn jstr(s: &str) -> String {
     out.push('"');
     out
 }
+
