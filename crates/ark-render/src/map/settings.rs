@@ -1,6 +1,7 @@
 //! Persistent typed settings for pings, minimap, full map, HUD widgets, and independent
 //! minimap vs full-map layer filters, stored atomically in `<exe_dir>/ark-map-settings.json`.
 
+use crate::hud::esp::ClientPlayerMode;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -248,6 +249,7 @@ pub struct MapSettings {
     pub widgets: WidgetSettings,
     pub minimap_layers: LayerFilter,
     pub fullmap_layers: LayerFilter,
+    pub player_overlay_mode: ClientPlayerMode,
 }
 
 impl Default for MapSettings {
@@ -260,6 +262,7 @@ impl Default for MapSettings {
             widgets: WidgetSettings::default(),
             minimap_layers: LayerFilter::default_minimap(),
             fullmap_layers: LayerFilter::default_fullmap(),
+            player_overlay_mode: ClientPlayerMode::MapAndEsp,
         }
     }
 }
@@ -354,7 +357,8 @@ impl MapSettings {
                 "  \"widget_fahrenheit\": {},\n",
                 "  \"widget_quick_buttons\": {},\n",
                 "  \"minimap_layers\": {},\n",
-                "  \"fullmap_layers\": {}\n",
+                "  \"fullmap_layers\": {},\n",
+                "  \"player_overlay_mode\": \"{}\"\n",
                 "}}\n"
             ),
             self.version,
@@ -391,6 +395,7 @@ impl MapSettings {
             self.widgets.show_quick_buttons,
             layer_to_json(&self.minimap_layers),
             layer_to_json(&self.fullmap_layers),
+            self.player_overlay_mode.wire(),
         )
     }
 
@@ -454,6 +459,9 @@ impl MapSettings {
         }
         if let Some(obj) = find_object(raw, "fullmap_layers") {
             s.fullmap_layers = layer_from_json(obj, LayerFilter::default_fullmap());
+        }
+        if let Some(v) = find_str(raw, "player_overlay_mode") {
+            s.player_overlay_mode = ClientPlayerMode::parse(&v);
         }
         s
     }

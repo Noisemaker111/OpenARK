@@ -94,7 +94,7 @@ pub const GAME_VIRTUALS: [(&str, &str); 3] =
 
 /// Client fields the DLL reads in normal play, emitted as byte offsets so nothing parses
 /// the PDB's type stream on the game thread (that cost 0.7 s at the menu).
-pub const GAME_FIELDS: [(&str, &str); 92] = [
+pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("AController", "Pawn"),
     ("AController", "ControlRotation"),
     ("AActor", "RootComponent"),
@@ -189,6 +189,43 @@ pub const GAME_FIELDS: [(&str, &str); 92] = [
     ("UPrimalInventoryComponent", "InventoryItems"),
     ("UPrimalItem", "ItemID"),
     ("AShooterWeapon", "AssociatedPrimalItem"),
+    // v2 Map / HUD / Death Waypoint / Beds / Social / 3D Inspect bindings.
+    ("AShooterHUD", "DeathIcon"),
+    ("AShooterPlayerController", "LastDeathLocation"),
+    ("AShooterPlayerController", "LastDeathTime"),
+    ("AShooterPlayerController", "LastDeathPrimalCharacter"),
+    ("AShooterPlayerController", "SpawnAtBed"),
+    ("AShooterPlayerController", "bIsFastTravelling"),
+    ("AShooterPlayerController", "LinkedPlayerID"),
+    ("ABasePlayerController", "bCheatEnabled"),
+    ("AShooterPlayerState", "CachedSpawnPointInfos"),
+    ("AShooterGameState", "NetworkTime"),
+    ("APrimalCharacter", "MountedDino"),
+    ("APrimalCharacter", "CarryingDino"),
+    ("APrimalCharacter", "DescriptiveName"),
+    ("APrimalCharacter", "ReplicatedMaxHealth"),
+    ("AShooterCharacter", "LinkedPlayerDataID"),
+    ("APrimalStructureItemContainer", "DeathCacheCharacterID"),
+    ("APrimalStructureItemContainer", "DeathCacheCreationTime"),
+    ("UPrimalInventoryComponent", "EquippedItems"),
+    ("UPrimalInventoryComponent", "ItemSlots"),
+    ("UPrimalItem", "MyEquipmentType"),
+    ("UPrimalItem", "SlotIndex"),
+    ("UPrimalItem", "ItemRating"),
+    ("UPrimalItem", "CustomItemName"),
+    ("UPrimalItem", "ItemQualityIndex"),
+    ("UPrimalItem", "DescriptiveNameBase"),
+    ("UPrimalItem", "ItemDurability"),
+    ("UPrimalItem", "ItemIcon"),
+    ("UPrimalItem", "ItemQuantity"),
+    ("UPreviewImage", "PreviewScene"),
+    ("UPreviewImage", "FOV"),
+    ("UPreviewImage", "RenderTarget"),
+    ("UPreviewImage", "CameraLocation"),
+    ("UPreviewImage", "CameraRotation"),
+    ("UPreviewImage", "PreviewMesh"),
+    ("UPreviewImage", "PreviewWorld"),
+    ("UPreviewImage", "CaptureComponent"),
 ];
 
 /// Vtable slots of the game classes the benchmark calls, named `Class_member`, and the
@@ -203,7 +240,7 @@ pub fn generate_game(t: &Types) -> Result<String, String> {
         writeln!(o, "    pub const {class}_{name}: usize = {};", m.slot).unwrap();
     }
     o += "}\n#[allow(non_upper_case_globals)]\npub mod field {\n";
-    for (class, name) in GAME_FIELDS {
+    for &(class, name) in GAME_FIELDS {
         let c = t.def(class).ok_or_else(|| format!("class {class} not in PDB"))?;
         let f = t.fields(c).into_iter().find(|f| f.name == name).ok_or_else(|| format!("no field {class}::{name}"))?;
         writeln!(o, "    pub const {class}_{name}: usize = {};", f.offset).unwrap();
