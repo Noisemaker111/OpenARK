@@ -101,6 +101,53 @@ fn project_to_minimap_marker(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn project_to_minimap_edge(
+    u: f32,
+    v: f32,
+    pu: f32,
+    pv: f32,
+    zoom: f32,
+    heading_up: bool,
+    yaw_deg: f32,
+    rect: MinimapRect,
+    margin: f32,
+) -> Option<([f32; 2], f32, bool)> {
+    let uv_half = (0.5 / zoom.max(1.0)).min(0.5);
+    let rot_rad = if heading_up { coords::heading_up_rot_rad(yaw_deg) } else { 0.0 };
+    coords::project_to_minimap_edge(
+        [u, v],
+        [pu, pv],
+        uv_half,
+        rect.cx,
+        rect.cy,
+        rect.half_size,
+        rot_rad,
+        rect.circular,
+        margin,
+    )
+}
+
+#[inline]
+fn edge_label_pos(sx: f32, sy: f32, rect: MinimapRect, inset: f32) -> (f32, f32) {
+    let dx = rect.cx - sx;
+    let dy = rect.cy - sy;
+    let len = dx.hypot(dy).max(1e-3);
+    let lx = sx + (dx / len) * inset;
+    let ly = sy + (dy / len) * inset;
+    let pad = 18.0;
+    (
+        lx.clamp(rect.cx - rect.half_size + pad, rect.cx + rect.half_size - pad),
+        ly.clamp(rect.cy - rect.half_size + 12.0, rect.cy + rect.half_size - 12.0),
+    )
+}
+
+#[inline]
+fn short_tag(s: &str, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
+
 #[inline]
 fn uv_to_fullmap_screen(u: f32, v: f32, vp: FullMapViewport) -> [f32; 2] {
     let uv_half = (0.5 / vp.zoom.max(1.0)).min(0.5);
@@ -214,6 +261,7 @@ enum HitId {
     SpawnTabResources,
     SpawnSearchBox,
     SpawnPinMinimap,
+    SpawnClear,
     SpawnItem(usize),
     SpawnScrollUp,
     SpawnScrollDown,
@@ -223,12 +271,17 @@ enum HitId {
     SetMinimapReset,
     SetMinimapSizeMinus,
     SetMinimapSizePlus,
+    SetMinimapZoomMinus,
+    SetMinimapZoomPlus,
     SetMinimapOpacityMinus,
     SetMinimapOpacityPlus,
+    SetMinimapNamesToggle,
+    SetMinimapEdgePinsToggle,
     SetMinimapShape,
     SetMinimapRotation,
     SetMinimapAnchor,
     SetMinimapImagery,
+    SetOpenLayersTab,
     SetFullmapToggle,
     SetFullmapOpacityMinus,
     SetFullmapOpacityPlus,
@@ -1107,11 +1160,17 @@ impl MapUiState {
         snap: &WorldHudSnapshot,
         waypoints: &[Waypoint],
     ) -> Option<String> {
-        if !cfg.fullmap_layers.waypoints {
+        if !cfg.fullmap_layers.waypoints && !cfg.fullmap_layers.death_bags {
             return None;
         }
         let mut best: Option<(f32, String)> = None;
         for wp in waypoints {
+            if wp.is_death && !cfg.fullmap_layers.death_bags {
+                continue;
+            }
+            if !wp.is_death && !cfg.fullmap_layers.waypoints {
+                continue;
+            }
             if !wp.display.contains(WaypointDisplay::MAP_ICON) && !wp.is_death {
                 continue;
             }
@@ -1364,6 +1423,10 @@ impl MapUiState {
                 self.pin_spawns_to_minimap = cfg.minimap_layers.spawns;
                 actions.push(UiAction::SaveMinimapSettings);
             }
+            HitId::SpawnClear => {
+                self.selected_dino = None;
+                self.active_resources.clear();
+            }
             HitId::SpawnItem(idx) => match self.spawn_tab {
                 SpawnTab::Dinos => {
                     self.selected_dino = if self.selected_dino == Some(idx) { None } else { Some(idx) };
@@ -1394,12 +1457,28 @@ impl MapUiState {
                 cfg.minimap.size_px = (cfg.minimap.size_px + 15.0).clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE);
                 actions.push(UiAction::SaveMinimapSettings);
             }
+            HitId::SetMinimapZoomMinus => {
+                cfg.minimap.zoom = ((cfg.minimap.zoom * 2.0).round() * 0.5 - 0.5).clamp(1.0, 8.0);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapZoomPlus => {
+                cfg.minimap.zoom = ((cfg.minimap.zoom * 2.0).round() * 0.5 + 0.5).clamp(1.0, 8.0);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
             HitId::SetMinimapOpacityMinus => {
                 cfg.minimap.opacity = (cfg.minimap.opacity - 0.1).clamp(0.25, 1.0);
                 actions.push(UiAction::SaveMinimapSettings);
             }
             HitId::SetMinimapOpacityPlus => {
                 cfg.minimap.opacity = (cfg.minimap.opacity + 0.1).clamp(0.25, 1.0);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapNamesToggle => {
+                cfg.minimap.show_player_names = !cfg.minimap.show_player_names;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapEdgePinsToggle => {
+                cfg.minimap.show_edge_pins = !cfg.minimap.show_edge_pins;
                 actions.push(UiAction::SaveMinimapSettings);
             }
             HitId::SetMinimapShape | HitId::MiniEditShape => {
@@ -1431,6 +1510,9 @@ impl MapUiState {
                     MapImageryMode::Terrain => MapImageryMode::Stylized,
                 };
                 actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetOpenLayersTab => {
+                self.settings_tab = SettingsTab::Layers;
             }
             HitId::SetFullmapToggle => {
                 cfg.fullmap.enabled = !cfg.fullmap.enabled;
@@ -1730,8 +1812,19 @@ impl MapUiState {
             draw_minimap_gps_grid(ctx, rect, snap, pu, pv, uv_half, cfg.minimap.heading_up, snap.player_yaw_deg, alpha);
         }
 
-        if layers.spawns {
-            self.draw_spawn_overlays_minimap(ctx, snap, atlas, rect, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up);
+        if layers.spawns || layers.resources {
+            self.draw_spawn_overlays_minimap(
+                ctx,
+                snap,
+                atlas,
+                rect,
+                pu,
+                pv,
+                cfg.minimap.zoom,
+                cfg.minimap.heading_up,
+                layers.spawns,
+                layers.resources,
+            );
         }
 
         if layers.show_regions {
@@ -1816,22 +1909,102 @@ impl MapUiState {
             }
         }
 
-        // Live players on minimap (per-player tribe/ally/friend layer filtering & Steam Friends coloring)
+        // Live players on minimap (per-player tribe/ally/friend filtering, rim edge pins, & names)
         if show_players_on_map(extras.server_policy, cfg.player_overlay_mode) && (layers.players || layers.tribe) {
             for p in extras.live_players {
                 let Some(col) = live_player_color_and_visible(p, snap, extras.server_policy, layers, is_friend) else {
                     continue;
                 };
                 let [u, v] = snap.gps.world_to_uv(p.world[0], p.world[1]);
-                if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 7.0) {
-                    ctx.draw_chevron(sx, sy, coords::yaw_to_screen_angle_rad(p.yaw_deg, rot_rad), 4.8, col, palette::OUTLINE);
+                let projected = if cfg.minimap.show_edge_pins {
+                    project_to_minimap_edge(
+                        u,
+                        v,
+                        pu,
+                        pv,
+                        cfg.minimap.zoom,
+                        cfg.minimap.heading_up,
+                        snap.player_yaw_deg,
+                        rect,
+                        7.0,
+                    )
+                } else {
+                    project_to_minimap_marker(
+                        u,
+                        v,
+                        pu,
+                        pv,
+                        cfg.minimap.zoom,
+                        cfg.minimap.heading_up,
+                        snap.player_yaw_deg,
+                        rect,
+                        7.0,
+                    )
+                    .map(|pos| (pos, 0.0, false))
+                };
+                if let Some(([sx, sy], bearing_rad, is_edge)) = projected {
+                    let pname = p.name.trim();
+                    if is_edge {
+                        ctx.fill_circle(sx, sy, 6.2, 16, col.with_alpha(0.26));
+                        ctx.stroke_circle(sx, sy, 6.2, 1.0, 16, col.with_alpha(0.78));
+                        ctx.draw_chevron(sx, sy, bearing_rad, 5.2, col, palette::OUTLINE);
+                        if cfg.minimap.show_player_names && !pname.is_empty() {
+                            let (lx, ly) = edge_label_pos(sx, sy, rect, 14.0);
+                            let tag = short_tag(pname, 6);
+                            regions::draw_outlined_label(
+                                ctx,
+                                lx,
+                                ly,
+                                &tag,
+                                TextStyle::UiSemiBold,
+                                FontKind::Small,
+                                0.60,
+                                col,
+                                Color::hex(0x000000, 0.86),
+                                TextAlign::Center,
+                                true,
+                            );
+                        }
+                    } else {
+                        ctx.draw_chevron(
+                            sx,
+                            sy,
+                            coords::yaw_to_screen_angle_rad(p.yaw_deg, rot_rad),
+                            5.4,
+                            col,
+                            palette::OUTLINE,
+                        );
+                        if cfg.minimap.show_player_names && !pname.is_empty() {
+                            let tag = short_tag(pname, 10);
+                            let ly = (sy - 10.0).clamp(y + 10.0, y + size - 10.0);
+                            regions::draw_outlined_label(
+                                ctx,
+                                sx,
+                                ly,
+                                &tag,
+                                TextStyle::UiSemiBold,
+                                FontKind::Small,
+                                0.62,
+                                col,
+                                Color::hex(0x000000, 0.86),
+                                TextAlign::Center,
+                                true,
+                            );
+                        }
+                    }
                 }
             }
         }
 
-        // Waypoints (real ARK `IconPlayerCorpse` for Death Bag + `IconMapMarker` for pins)
-        if layers.waypoints {
+        // Waypoints & Death Bags (independent layer toggles + rim edge-pinning for off-map Death Bags)
+        if layers.waypoints || layers.death_bags {
             for wp in waypoints {
+                if wp.is_death && !layers.death_bags {
+                    continue;
+                }
+                if !wp.is_death && !layers.waypoints {
+                    continue;
+                }
                 if !wp.show_minimap && !wp.display.contains(WaypointDisplay::MAP_ICON) {
                     continue;
                 }
@@ -1842,7 +2015,53 @@ impl MapUiState {
                 }
                 let [u, v] = snap.gps.world_to_uv(wp.world[0], wp.world[1]);
                 let icon_margin = if wp.is_death { 10.0 } else { 9.0 };
-                if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, icon_margin) {
+                if wp.is_death && cfg.minimap.show_edge_pins {
+                    if let Some(([sx, sy], bearing_rad, is_edge)) = project_to_minimap_edge(
+                        u,
+                        v,
+                        pu,
+                        pv,
+                        cfg.minimap.zoom,
+                        cfg.minimap.heading_up,
+                        snap.player_yaw_deg,
+                        rect,
+                        icon_margin,
+                    ) {
+                        if is_edge {
+                            ctx.fill_circle(sx, sy, 6.2, 16, palette::DEATH_SKULL.with_alpha(0.28));
+                            ctx.stroke_circle(sx, sy, 6.2, 1.0, 16, palette::DEATH_SKULL.with_alpha(0.80));
+                            ctx.draw_chevron(sx, sy, bearing_rad, 4.8, palette::DEATH_SKULL, palette::OUTLINE);
+                            let (ix, iy) = edge_label_pos(sx, sy, rect, 11.0);
+                            ctx.draw_ui_icon(
+                                ix - 6.0,
+                                iy - 6.0,
+                                12.0,
+                                12.0,
+                                Color::rgba(1.0, 1.0, 1.0, 0.96),
+                                ArkUiTex::IconPlayerCorpse,
+                            );
+                        } else {
+                            ctx.draw_ui_icon(
+                                sx - 8.0,
+                                sy - 8.0,
+                                16.0,
+                                16.0,
+                                Color::rgba(1.0, 1.0, 1.0, 0.98),
+                                ArkUiTex::IconPlayerCorpse,
+                            );
+                        }
+                    }
+                } else if let Some([sx, sy]) = project_to_minimap_marker(
+                    u,
+                    v,
+                    pu,
+                    pv,
+                    cfg.minimap.zoom,
+                    cfg.minimap.heading_up,
+                    snap.player_yaw_deg,
+                    rect,
+                    icon_margin,
+                ) {
                     if wp.is_death {
                         ctx.draw_ui_icon(sx - 8.0, sy - 8.0, 16.0, 16.0, Color::rgba(1.0, 1.0, 1.0, 0.98), ArkUiTex::IconPlayerCorpse);
                     } else {
@@ -1852,12 +2071,43 @@ impl MapUiState {
             }
         }
 
-        // Live pings (including live moving creature pings!)
+        // Live pings (including live moving creature pings + rim edge-pinning when off-map!)
         if layers.pings {
             for p in pings {
                 let [u, v] = snap.gps.world_to_uv(p.ping.pos[0], p.ping.pos[1]);
-                if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 10.0) {
-                    let fade = ((p.ping.duration_s - p.age_s) / 2.0).clamp(0.15, 1.0);
+                let fade = ((p.ping.duration_s - p.age_s) / 2.0).clamp(0.15, 1.0);
+                if cfg.minimap.show_edge_pins {
+                    if let Some(([sx, sy], bearing_rad, is_edge)) = project_to_minimap_edge(
+                        u,
+                        v,
+                        pu,
+                        pv,
+                        cfg.minimap.zoom,
+                        cfg.minimap.heading_up,
+                        snap.player_yaw_deg,
+                        rect,
+                        10.0,
+                    ) {
+                        if is_edge {
+                            let col = Color::from_hex(&p.ping.color_hex, 0.96 * fade);
+                            ctx.fill_circle(sx, sy, 5.8, 14, col.with_alpha(0.28 * fade));
+                            ctx.stroke_circle(sx, sy, 5.8, 1.0, 14, col.with_alpha(0.85 * fade));
+                            ctx.draw_chevron(sx, sy, bearing_rad, 4.8, col, palette::OUTLINE.with_alpha(fade));
+                        } else {
+                            draw_map_ping_pin(ctx, sx, sy, 0.65, fade, p, false);
+                        }
+                    }
+                } else if let Some([sx, sy]) = project_to_minimap_marker(
+                    u,
+                    v,
+                    pu,
+                    pv,
+                    cfg.minimap.zoom,
+                    cfg.minimap.heading_up,
+                    snap.player_yaw_deg,
+                    rect,
+                    10.0,
+                ) {
                     draw_map_ping_pin(ctx, sx, sy, 0.65, fade, p, false);
                 }
             }
@@ -2108,8 +2358,14 @@ impl MapUiState {
                 }
             }
         }
-        if layers.waypoints {
+        if layers.waypoints || layers.death_bags {
             for wp in waypoints {
+                if wp.is_death && !layers.death_bags {
+                    continue;
+                }
+                if !wp.is_death && !layers.waypoints {
+                    continue;
+                }
                 if !wp.display.contains(WaypointDisplay::MAP_ICON) && !wp.is_death {
                     continue;
                 }
@@ -2369,8 +2625,8 @@ impl MapUiState {
         // Subtle ARK `BaseBorderNormal` framing the official map canvas
         ctx.draw_nine_slice(map_x, map_y, map_w, map_h, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.72), tex_ref(ArkUiTex::BaseBorderNormal));
 
-        if layers.spawns {
-            self.draw_spawn_overlays_fullmap(ctx, snap, atlas, vp);
+        if layers.spawns || layers.resources {
+            self.draw_spawn_overlays_fullmap(ctx, snap, atlas, vp, layers.spawns, layers.resources);
         }
 
         // Dynamic toggleable Region & Landmark Labels (horizontal, crisp shadowed ARK typography,
@@ -2505,9 +2761,15 @@ impl MapUiState {
             }
         }
 
-        // Waypoints (including Death Skull)
-        if layers.waypoints {
+        // Waypoints & Death Bags (independent layer toggles)
+        if layers.waypoints || layers.death_bags {
             for wp in waypoints {
+                if wp.is_death && !layers.death_bags {
+                    continue;
+                }
+                if !wp.is_death && !layers.waypoints {
+                    continue;
+                }
                 if !wp.display.contains(WaypointDisplay::MAP_ICON) && !wp.is_death {
                     continue;
                 }
@@ -2747,17 +3009,42 @@ impl MapUiState {
         self.hit_boxes.push(HitBox { x: x + pad, y: cy, w: iw, h: 22.0, id: HitId::SpawnSearchBox });
         cy += 28.0;
 
-        self.draw_btn(
-            ctx,
-            x + pad,
-            cy,
-            iw,
-            20.0,
-            if pinned_to_minimap { "Pinned to Minimap" } else { "Pin to Minimap" },
-            pinned_to_minimap,
-            HitId::SpawnPinMinimap,
-        );
-        cy += 26.0;
+        let has_active_overlay = self.selected_dino.is_some() || !self.active_resources.is_empty();
+        if has_active_overlay {
+            let clear_w = 50.0;
+            let pin_w = (iw - clear_w - 4.0).max(80.0);
+            self.draw_btn(
+                ctx,
+                x + pad,
+                cy,
+                pin_w,
+                20.0,
+                if pinned_to_minimap { "Pinned to Mini" } else { "Pin to Mini" },
+                pinned_to_minimap,
+                HitId::SpawnPinMinimap,
+            );
+            self.draw_btn(ctx, x + pad + pin_w + 4.0, cy, clear_w, 20.0, "Clear", false, HitId::SpawnClear);
+        } else {
+            self.draw_btn(
+                ctx,
+                x + pad,
+                cy,
+                iw,
+                20.0,
+                if pinned_to_minimap { "Pinned to Minimap" } else { "Pin to Minimap" },
+                pinned_to_minimap,
+                HitId::SpawnPinMinimap,
+            );
+        }
+        cy += 23.0;
+
+        let status_txt = if atlas.loaded_from_server {
+            format!("{} dinos • {} resources", atlas.dinos.len(), atlas.resources.len())
+        } else {
+            "Loading live map data...".to_string()
+        };
+        ctx.draw_text(x + pad + 2.0, cy, &status_txt, FontKind::Small, 0.66, palette::TEXT_MUTED);
+        cy += 14.0;
 
         let has_stat = self.spawn_tab == SpawnTab::Dinos && self.selected_dino.is_some();
         let stat_h = if has_stat { 92.0 } else { 0.0 };
@@ -2810,7 +3097,12 @@ impl MapUiState {
                 for &idx in matches.iter().skip(start).take(max_rows) {
                     let r = &atlas.resources[idx];
                     let active = self.active_resources.contains(&r.id);
-                    self.draw_list_row(ctx, x + pad + 14.0, cy, iw - 14.0, row_h - 2.0, &truncate_chars(&r.name, 24), active, HitId::SpawnItem(idx));
+                    let label = if r.total_nodes > 0 {
+                        format!("{} ({})", r.name, r.total_nodes)
+                    } else {
+                        r.name.clone()
+                    };
+                    self.draw_list_row(ctx, x + pad + 14.0, cy, iw - 14.0, row_h - 2.0, &truncate_chars(&label, 24), active, HitId::SpawnItem(idx));
                     ctx.fill_rect(x + pad, cy + 4.0, 10.0, 10.0, Color::from_hex(&r.color_hex, 0.95));
                     cy += row_h;
                 }
@@ -2849,11 +3141,14 @@ impl MapUiState {
                 self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Shape", shape_val, HitId::SetMinimapShape);
                 let half_btn = (iw - 4.0) * 0.5;
                 let unlock_lbl = if self.minimap_unlocked { "Lock Minimap" } else { "Unlock Minimap" };
-                self.draw_btn(ctx, x + pad, cy, half_btn, 21.0, unlock_lbl, self.minimap_unlocked, HitId::SetMinimapUnlock);
-                self.draw_btn(ctx, x + pad + half_btn + 4.0, cy, half_btn, 21.0, "Reset Minimap", false, HitId::SetMinimapReset);
-                cy += 25.0;
+                self.draw_btn(ctx, x + pad, cy, half_btn, 18.0, unlock_lbl, self.minimap_unlocked, HitId::SetMinimapUnlock);
+                self.draw_btn(ctx, x + pad + half_btn + 4.0, cy, half_btn, 18.0, "Reset Minimap", false, HitId::SetMinimapReset);
+                cy += 21.0;
                 self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Mini Size", &format!("{:.0}px", cfg.minimap.size_px), HitId::SetMinimapSizeMinus, HitId::SetMinimapSizePlus);
+                self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Mini Zoom", &format!("{:.1}x", cfg.minimap.zoom), HitId::SetMinimapZoomMinus, HitId::SetMinimapZoomPlus);
                 self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Mini Opacity", &format!("{:.0}%", cfg.minimap.opacity * 100.0), HitId::SetMinimapOpacityMinus, HitId::SetMinimapOpacityPlus);
+                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Mini Names", cfg.minimap.show_player_names, HitId::SetMinimapNamesToggle);
+                self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Mini Edge Pins", cfg.minimap.show_edge_pins, HitId::SetMinimapEdgePinsToggle);
                 self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Rotation", if cfg.minimap.heading_up { "Heading" } else { "North-Up" }, HitId::SetMinimapRotation);
                 let anchor_lbl = match cfg.minimap.anchor {
                     MinimapAnchor::TopRight => "Top-R",
@@ -2863,24 +3158,25 @@ impl MapUiState {
                 };
                 self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Corner", anchor_lbl, HitId::SetMinimapAnchor);
                 self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Mini View", if cfg.minimap.imagery == MapImageryMode::Terrain { "Terrain" } else { "Stylized" }, HitId::SetMinimapImagery);
-                cy += 6.0;
+                self.draw_btn(ctx, x + pad, cy, iw, 19.0, "Customize Minimap Layers ->", false, HitId::SetOpenLayersTab);
+                cy += 24.0;
                 self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Custom M Map", cfg.fullmap.enabled, HitId::SetFullmapToggle);
                 self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Map Opacity", &format!("{:.0}%", cfg.fullmap.opacity * 100.0), HitId::SetFullmapOpacityMinus, HitId::SetFullmapOpacityPlus);
                 self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Open Cursor", cfg.fullmap.open_interactive, HitId::SetFullmapInteractiveDefault);
                 self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Players/ESP", cfg.player_overlay_mode.label(), HitId::SetPlayerOverlayMode);
             }
             SettingsTab::Layers => {
-                ctx.draw_text(x + pad, cy, "Layer", FontKind::Small, 0.76, palette::TEXT_MUTED);
-                ctx.draw_text(x + pad + iw - 92.0, cy, "Mini", FontKind::Small, 0.76, palette::TEXT_MUTED);
-                ctx.draw_text(x + pad + iw - 42.0, cy, "Full", FontKind::Small, 0.76, palette::TEXT_MUTED);
-                cy += 18.0;
+                ctx.draw_text(x + pad, cy, "Layer", FontKind::Small, 0.74, palette::TEXT_MUTED);
+                ctx.draw_text(x + pad + iw - 92.0, cy, "Mini", FontKind::Small, 0.74, palette::TEXT_MUTED);
+                ctx.draw_text(x + pad + iw - 42.0, cy, "Full", FontKind::Small, 0.74, palette::TEXT_MUTED);
+                cy += 16.0;
                 for (i, name) in LayerFilter::layer_names().iter().enumerate() {
-                    ctx.draw_text(x + pad, cy + 3.0, name, FontKind::Small, 0.78, palette::TEXT_PRIMARY);
+                    ctx.draw_text(x + pad, cy + 2.0, name, FontKind::Small, 0.74, palette::TEXT_PRIMARY);
                     let m_on = cfg.minimap_layers.get(i);
                     let f_on = cfg.fullmap_layers.get(i);
-                    self.draw_btn(ctx, x + pad + iw - 96.0, cy, 42.0, 18.0, if m_on { "On" } else { "Off" }, m_on, HitId::SetLayerMini(i));
-                    self.draw_btn(ctx, x + pad + iw - 48.0, cy, 44.0, 18.0, if f_on { "On" } else { "Off" }, f_on, HitId::SetLayerFull(i));
-                    cy += 22.0;
+                    self.draw_btn(ctx, x + pad + iw - 96.0, cy, 42.0, 17.0, if m_on { "On" } else { "Off" }, m_on, HitId::SetLayerMini(i));
+                    self.draw_btn(ctx, x + pad + iw - 48.0, cy, 44.0, 17.0, if f_on { "On" } else { "Off" }, f_on, HitId::SetLayerFull(i));
+                    cy += 20.0;
                 }
             }
             SettingsTab::Pings => {
@@ -2902,39 +3198,65 @@ impl MapUiState {
         }
     }
 
-    fn draw_spawn_overlays_fullmap(&self, ctx: &mut DrawList, snap: &WorldHudSnapshot, atlas: &MapAtlas, vp: FullMapViewport) {
-        if let Some(d) = self.selected_dino.and_then(|i| atlas.dinos.get(i)) {
-            for z in &d.zones {
-                let (wx1, wy1) = snap.gps.lat_lon_to_world(z.lat_min, z.lon_min);
-                let (wx2, wy2) = snap.gps.lat_lon_to_world(z.lat_max, z.lon_max);
-                let [u1, v1] = snap.gps.world_to_uv(wx1, wy1);
-                let [u2, v2] = snap.gps.world_to_uv(wx2, wy2);
-                let p1 = uv_to_fullmap_screen(u1, v1, vp);
-                let p2 = uv_to_fullmap_screen(u2, v2, vp);
-                let rx = p1[0].min(p2[0]).max(vp.x);
-                let ry = p1[1].min(p2[1]).max(vp.y);
-                let rx2 = p1[0].max(p2[0]).min(vp.x + vp.w);
-                let ry2 = p1[1].max(p2[1]).min(vp.y + vp.h);
-                if rx2 > rx && ry2 > ry {
-                    ctx.fill_rect(rx, ry, rx2 - rx, ry2 - ry, z.rarity.color(0.28));
-                    ctx.stroke_rect(rx, ry, rx2 - rx, ry2 - ry, 1.0, z.rarity.color(0.85));
+    fn draw_spawn_overlays_fullmap(
+        &self,
+        ctx: &mut DrawList,
+        snap: &WorldHudSnapshot,
+        atlas: &MapAtlas,
+        vp: FullMapViewport,
+        show_spawns: bool,
+        show_resources: bool,
+    ) {
+        if show_spawns {
+            if let Some(d) = self.selected_dino.and_then(|i| atlas.dinos.get(i)) {
+                for z in &d.zones {
+                    let (wx1, wy1) = snap.gps.lat_lon_to_world(z.lat_min, z.lon_min);
+                    let (wx2, wy2) = snap.gps.lat_lon_to_world(z.lat_max, z.lon_max);
+                    let [u1, v1] = snap.gps.world_to_uv(wx1, wy1);
+                    let [u2, v2] = snap.gps.world_to_uv(wx2, wy2);
+                    let p1 = uv_to_fullmap_screen(u1, v1, vp);
+                    let p2 = uv_to_fullmap_screen(u2, v2, vp);
+                    let rx = p1[0].min(p2[0]).max(vp.x);
+                    let ry = p1[1].min(p2[1]).max(vp.y);
+                    let rx2 = p1[0].max(p2[0]).min(vp.x + vp.w);
+                    let ry2 = p1[1].max(p2[1]).min(vp.y + vp.h);
+                    if rx2 > rx && ry2 > ry {
+                        ctx.fill_rect(rx, ry, rx2 - rx, ry2 - ry, z.rarity.color(0.28));
+                        ctx.stroke_rect(rx, ry, rx2 - rx, ry2 - ry, 1.0, z.rarity.color(0.85));
+                    }
                 }
             }
         }
-        for res in &atlas.resources {
-            if !self.active_resources.contains(&res.id) {
-                continue;
-            }
-            let base = Color::from_hex(&res.color_hex, 0.35);
-            let ring = Color::from_hex(&res.color_hex, 0.85);
-            for &[lat2, lon2, dens] in &res.cells {
-                let (wx, wy) = snap.gps.lat_lon_to_world(lat2 as f32 * 0.5, lon2 as f32 * 0.5);
-                let [u, v] = snap.gps.world_to_uv(wx, wy);
-                let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
-                if point_in_rect(sx, sy, vp.x + 4.0, vp.y + 4.0, vp.w - 8.0, vp.h - 8.0) {
-                    let r = (3.0 + (dens as f32).min(8.0) * 1.4) * vp.zoom.sqrt();
-                    ctx.fill_circle(sx, sy, r, 16, base);
-                    ctx.stroke_circle(sx, sy, r, 1.0, 16, ring);
+        if show_resources {
+            for res in &atlas.resources {
+                if !self.active_resources.contains(&res.id) {
+                    continue;
+                }
+                let base = Color::from_hex(&res.color_hex, 0.45);
+                let ring = Color::from_hex(&res.color_hex, 0.90);
+                if !res.hotspots.is_empty() {
+                    let zoom_k = vp.zoom.sqrt().clamp(1.0, 2.2);
+                    for h in &res.hotspots {
+                        let (wx, wy) = snap.gps.lat_lon_to_world(h.lat, h.lon);
+                        let [u, v] = snap.gps.world_to_uv(wx, wy);
+                        let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
+                        if point_in_rect(sx, sy, vp.x + 4.0, vp.y + 4.0, vp.w - 8.0, vp.h - 8.0) {
+                            let r = (2.4 + (h.count as f32).sqrt().min(5.0) * 1.15) * zoom_k;
+                            ctx.fill_circle(sx, sy, r, 14, base);
+                            ctx.stroke_circle(sx, sy, r, 1.0, 14, ring);
+                        }
+                    }
+                } else {
+                    for &[lat2, lon2, dens] in &res.cells {
+                        let (wx, wy) = snap.gps.lat_lon_to_world(lat2 as f32 * 0.5, lon2 as f32 * 0.5);
+                        let [u, v] = snap.gps.world_to_uv(wx, wy);
+                        let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
+                        if point_in_rect(sx, sy, vp.x + 4.0, vp.y + 4.0, vp.w - 8.0, vp.h - 8.0) {
+                            let r = (3.0 + (dens as f32).min(8.0) * 1.4) * vp.zoom.sqrt();
+                            ctx.fill_circle(sx, sy, r, 16, base);
+                            ctx.stroke_circle(sx, sy, r, 1.0, 16, ring);
+                        }
+                    }
                 }
             }
         }
@@ -2951,30 +3273,49 @@ impl MapUiState {
         pv: f32,
         zoom: f32,
         heading_up: bool,
+        show_spawns: bool,
+        show_resources: bool,
     ) {
-        if let Some(d) = self.selected_dino.and_then(|i| atlas.dinos.get(i)) {
-            for z in &d.zones {
-                let lat_c = (z.lat_min + z.lat_max) * 0.5;
-                let lon_c = (z.lon_min + z.lon_max) * 0.5;
-                let (wx, wy) = snap.gps.lat_lon_to_world(lat_c, lon_c);
-                let [u, v] = snap.gps.world_to_uv(wx, wy);
-                if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, zoom, heading_up, snap.player_yaw_deg, rect) {
-                    ctx.fill_circle(sx, sy, 8.0, 16, z.rarity.color(0.32));
-                    ctx.stroke_circle(sx, sy, 8.0, 1.0, 16, z.rarity.color(0.85));
+        if show_spawns {
+            if let Some(d) = self.selected_dino.and_then(|i| atlas.dinos.get(i)) {
+                for z in &d.zones {
+                    let lat_c = (z.lat_min + z.lat_max) * 0.5;
+                    let lon_c = (z.lon_min + z.lon_max) * 0.5;
+                    let (wx, wy) = snap.gps.lat_lon_to_world(lat_c, lon_c);
+                    let [u, v] = snap.gps.world_to_uv(wx, wy);
+                    if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, zoom, heading_up, snap.player_yaw_deg, rect) {
+                        ctx.fill_circle(sx, sy, 8.0, 16, z.rarity.color(0.32));
+                        ctx.stroke_circle(sx, sy, 8.0, 1.0, 16, z.rarity.color(0.85));
+                    }
                 }
             }
         }
-        for res in &atlas.resources {
-            if !self.active_resources.contains(&res.id) {
-                continue;
-            }
-            let fill = Color::from_hex(&res.color_hex, 0.50);
-            for &[lat2, lon2, dens] in &res.cells {
-                let (wx, wy) = snap.gps.lat_lon_to_world(lat2 as f32 * 0.5, lon2 as f32 * 0.5);
-                let [u, v] = snap.gps.world_to_uv(wx, wy);
-                if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, zoom, heading_up, snap.player_yaw_deg, rect) {
-                    let r = 2.5 + (dens as f32).min(5.0) * 0.7;
-                    ctx.fill_circle(sx, sy, r, 12, fill);
+        if show_resources {
+            for res in &atlas.resources {
+                if !self.active_resources.contains(&res.id) {
+                    continue;
+                }
+                let fill = Color::from_hex(&res.color_hex, 0.55);
+                let ring = Color::from_hex(&res.color_hex, 0.90);
+                if !res.hotspots.is_empty() {
+                    for h in &res.hotspots {
+                        let (wx, wy) = snap.gps.lat_lon_to_world(h.lat, h.lon);
+                        let [u, v] = snap.gps.world_to_uv(wx, wy);
+                        if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, zoom, heading_up, snap.player_yaw_deg, rect) {
+                            let r = 2.0 + (h.count as f32).sqrt().min(4.0) * 0.65;
+                            ctx.fill_circle(sx, sy, r, 12, fill);
+                            ctx.stroke_circle(sx, sy, r, 0.8, 12, ring);
+                        }
+                    }
+                } else {
+                    for &[lat2, lon2, dens] in &res.cells {
+                        let (wx, wy) = snap.gps.lat_lon_to_world(lat2 as f32 * 0.5, lon2 as f32 * 0.5);
+                        let [u, v] = snap.gps.world_to_uv(wx, wy);
+                        if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, zoom, heading_up, snap.player_yaw_deg, rect) {
+                            let r = 2.5 + (dens as f32).min(5.0) * 0.7;
+                            ctx.fill_circle(sx, sy, r, 12, fill);
+                        }
+                    }
                 }
             }
         }
@@ -3017,16 +3358,16 @@ impl MapUiState {
 
     #[allow(clippy::too_many_arguments)]
     fn draw_toggle_row(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, label: &str, on: bool, id: HitId) {
-        ctx.draw_text(x, *cy + 3.0, label, FontKind::Small, 0.78, palette::TEXT_PRIMARY);
-        self.draw_btn(ctx, x + w - 54.0, *cy, 54.0, 20.0, if on { "On" } else { "Off" }, on, id);
-        *cy += 24.0;
+        ctx.draw_text(x, *cy + 2.0, label, FontKind::Small, 0.76, palette::TEXT_PRIMARY);
+        self.draw_btn(ctx, x + w - 54.0, *cy, 54.0, 18.0, if on { "On" } else { "Off" }, on, id);
+        *cy += 21.0;
     }
 
     #[allow(clippy::too_many_arguments)]
     fn draw_cycle_row(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, label: &str, val: &str, id: HitId) {
-        ctx.draw_text(x, *cy + 3.0, label, FontKind::Small, 0.78, palette::TEXT_PRIMARY);
-        self.draw_btn(ctx, x + w - 82.0, *cy, 82.0, 20.0, val, false, id);
-        *cy += 24.0;
+        ctx.draw_text(x, *cy + 2.0, label, FontKind::Small, 0.76, palette::TEXT_PRIMARY);
+        self.draw_btn(ctx, x + w - 82.0, *cy, 82.0, 18.0, val, false, id);
+        *cy += 21.0;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3041,11 +3382,11 @@ impl MapUiState {
         minus_id: HitId,
         plus_id: HitId,
     ) {
-        ctx.draw_text(x, *cy + 3.0, label, FontKind::Small, 0.78, palette::TEXT_PRIMARY);
-        self.draw_btn(ctx, x + w - 86.0, *cy, 20.0, 20.0, "-", false, minus_id);
-        ctx.draw_text_centered(x + w - 43.0, *cy + 10.0, val, FontKind::Small, 0.75, palette::TEXT_PRIMARY, true, true);
-        self.draw_btn(ctx, x + w - 20.0, *cy, 20.0, 20.0, "+", false, plus_id);
-        *cy += 24.0;
+        ctx.draw_text(x, *cy + 2.0, label, FontKind::Small, 0.76, palette::TEXT_PRIMARY);
+        self.draw_btn(ctx, x + w - 86.0, *cy, 20.0, 18.0, "-", false, minus_id);
+        ctx.draw_text_centered(x + w - 43.0, *cy + 9.0, val, FontKind::Small, 0.74, palette::TEXT_PRIMARY, true, true);
+        self.draw_btn(ctx, x + w - 20.0, *cy, 20.0, 18.0, "+", false, plus_id);
+        *cy += 21.0;
     }
 }
 
@@ -4236,5 +4577,147 @@ mod tests {
         };
         assert_eq!(ping_map_label(&p, Some("Lv 145 Rex")), "Lv 145 Rex");
         assert_eq!(ping_map_label(&p, None), "Jon");
+    }
+
+    #[test]
+    fn minimap_edge_pins_far_friend_and_respects_names_zoom_and_independent_layers() {
+        use crate::hud::draw_cmd::DrawCmd;
+        use crate::map::atlas::ResourceHotspot;
+
+        let mut ui = MapUiState::default();
+        let mut cfg = MapSettings::default();
+        let snap = WorldHudSnapshot {
+            steam_id: 76561198000000001,
+            tribe_id: 50001,
+            player_pos: [0.0, 0.0, 100.0], // UV (0.5, 0.5)
+            ..Default::default()
+        };
+        // Shane (`Sismeel`) far across the island (outside 3x zoom crop!).
+        let far_friend = LivePlayerEntry {
+            steam_id: 76561198000000002,
+            pid: 42,
+            name: "Sismeel".into(),
+            tribe: "Apex".into(),
+            tribe_id: 50001,
+            world: [300_000.0, -240_000.0, 100.0],
+            yaw_deg: 90.0,
+            hp_pct: 100.0,
+            alive: true,
+            riding: false,
+            has_shoulder_pet: false,
+            is_tribe: true,
+            is_ally: false,
+            from_local_pawn: false,
+        };
+        let players = vec![far_friend];
+        let mut atlas = builtin_fallback_atlas("TheIsland");
+        atlas.loaded_from_server = true;
+        atlas.resources[0].id = "rich_metal".into();
+        atlas.resources[0].total_nodes = 1482;
+        atlas.resources[0].hotspots = vec![ResourceHotspot { lat: 50.0, lon: 50.0, count: 25, radius_deg: 0.5 }];
+
+        let death_wp = Waypoint {
+            id: "death_far".into(),
+            owner_steam_id: snap.steam_id,
+            owner_name: "You".into(),
+            tribe_id: snap.tribe_id,
+            scope: ShareScope::Private,
+            name: "Death Bag".into(),
+            icon: WaypointIcon::Skull,
+            color_hex: "FF7979".into(),
+            world: [-320_000.0, 280_000.0, 100.0],
+            show_3d: true,
+            show_minimap: true,
+            display: WaypointDisplay::DEATH_DEFAULT,
+            is_death: true,
+        };
+        let normal_wp = Waypoint {
+            id: "wp_near".into(),
+            owner_steam_id: snap.steam_id,
+            owner_name: "You".into(),
+            tribe_id: snap.tribe_id,
+            scope: ShareScope::Private,
+            name: "Base".into(),
+            icon: WaypointIcon::Pin,
+            color_hex: "FFB020".into(),
+            world: [10_000.0, 0.0, 100.0],
+            show_3d: false,
+            show_minimap: true,
+            display: WaypointDisplay::CUSTOM_DEFAULT,
+            is_death: false,
+        };
+        let mut wps = vec![death_wp, normal_wp];
+        let mut strokes = Vec::new();
+        let extras = MapDrawExtras {
+            live_players: &players,
+            server_policy: ServerPlayerVisibility::Tribe,
+            ..Default::default()
+        };
+
+        // 1. Default minimap (show_edge_pins=true, show_player_names=true):
+        // Far friend `Sismeel` is rim-pinned with compact 6-char tag `"Sismee"`, and far death bag is rim-pinned too!
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Sismee")));
+        assert!(list.cmds.iter().any(|c| matches!(
+            c,
+            DrawCmd::TexturedQuad { tex: TextureRef::ArkUi { tex: ArkUiTex::IconPlayerCorpse, .. }, .. }
+        )));
+
+        // 2. Toggle Mini Names OFF -> name tag disappears while edge pin remains.
+        let mut acts = Vec::new();
+        ui.apply_hit(HitId::SetMinimapNamesToggle, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut acts);
+        assert!(!cfg.minimap.show_player_names);
+        let mut list_no_names = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list_no_names, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+        assert!(!list_no_names.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Sismee")));
+
+        // 3. Independent Death Bags vs Waypoints layer: turning waypoints OFF keeps death bag visible;
+        // turning death_bags OFF hides death bag while keeping normal waypoint visible!
+        cfg.minimap_layers.waypoints = false;
+        cfg.minimap_layers.death_bags = true;
+        let mut list_db_only = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list_db_only, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+        assert!(list_db_only.cmds.iter().any(|c| matches!(
+            c,
+            DrawCmd::TexturedQuad { tex: TextureRef::ArkUi { tex: ArkUiTex::IconPlayerCorpse, .. }, .. }
+        )));
+        assert!(!list_db_only.cmds.iter().any(|c| matches!(
+            c,
+            DrawCmd::TexturedQuad { tex: TextureRef::ArkUi { tex: ArkUiTex::IconMapMarker, .. }, .. }
+        )));
+
+        // 4. Independent Resources vs Spawns layer: with spawns=false and resources=true, active resource
+        // hotspots render on minimap!
+        cfg.minimap_layers.spawns = false;
+        cfg.minimap_layers.resources = true;
+        ui.active_resources.insert("rich_metal".into());
+        let mut list_res_on = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list_res_on, &snap, &cfg, &atlas, &[], &[], &[], &[], &MapDrawExtras::default(), &|_| false);
+        cfg.minimap_layers.resources = false;
+        let mut list_res_off = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list_res_off, &snap, &cfg, &atlas, &[], &[], &[], &[], &MapDrawExtras::default(), &|_| false);
+        assert!(list_res_on.cmds.len() > list_res_off.cmds.len(), "active resource hotspot should render independently of spawns layer");
+
+        // 5. Minimap Zoom stepper + Customize Minimap Layers button.
+        let zoom0 = cfg.minimap.zoom;
+        ui.apply_hit(HitId::SetMinimapZoomPlus, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut acts);
+        assert!((cfg.minimap.zoom - (zoom0 + 0.5)).abs() < 1e-3);
+        ui.apply_hit(HitId::SetMinimapZoomMinus, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut acts);
+        assert!((cfg.minimap.zoom - zoom0).abs() < 1e-3);
+        ui.settings_tab = SettingsTab::Map;
+        ui.apply_hit(HitId::SetOpenLayersTab, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut acts);
+        assert_eq!(ui.settings_tab, SettingsTab::Layers);
+
+        // 6. Settings Layers tab renders all 14 Mini + Full layer buttons cleanly.
+        ui.full_open = true;
+        ui.interactive = true;
+        ui.settings_open = true;
+        let mut list_layers = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list_layers, &snap, &cfg, &atlas, &[], &[], &[], &[], &MapDrawExtras::default(), &|_| false);
+        let mini_btns = ui.hit_boxes.iter().filter(|b| matches!(b.id, HitId::SetLayerMini(_))).count();
+        let full_btns = ui.hit_boxes.iter().filter(|b| matches!(b.id, HitId::SetLayerFull(_))).count();
+        assert_eq!(mini_btns, 14);
+        assert_eq!(full_btns, 14);
     }
 }

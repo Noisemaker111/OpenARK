@@ -677,12 +677,16 @@ pub(crate) fn map_pid_sync(c: &Config, map: &str) -> Option<u32> {
 }
 
 pub(crate) fn testmap_pid_sync(unit: &str) -> Option<u32> {
-    let out = Command::new("systemctl")
-        .args(["--user", "show", "-p", "MainPID", "--value", unit])
+    let out = crate::testmap::TestMapEntry::systemctl_user_cmd()
+        .args(["show", "-p", "MainPID", "--value", unit])
         .stdin(Stdio::null())
         .output()
         .ok()?;
     String::from_utf8_lossy(&out.stdout).trim().parse::<u32>().ok().filter(|&p| p > 0)
+}
+
+pub(crate) fn testmap_pid_for_entry(tm: &crate::testmap::TestMapEntry) -> Option<u32> {
+    testmap_pid_sync(&tm.unit).or_else(|| tm.receipt_live_pid())
 }
 
 /// Sends a one-shot game-thread ping (`arkfix-ping.req`) and waits via inotify for `arkfix-ping.res`.
