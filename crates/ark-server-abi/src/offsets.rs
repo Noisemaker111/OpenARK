@@ -720,6 +720,96 @@ pub const PSC_PRESERVE_DEDI_BIT: u8 = 0x04;
 pub const MAT_EXPR_MENU_CATEGORIES_OFF: usize = 0x58;
 pub const ANIM_TRACK_TO_SKEL_MAP_OFF: usize = 0x70;
 
+/// Wave 8A verified Linux addresses & prologues for Lazy `QueryOnly` ISM PhysX Bodies & Spatial Query Bridge:
+/// - `physx::NpSceneQueries::multiQuery<PxRaycastHit / PxOverlapHit / PxSweepHit>`
+/// - `physx::PxGeometryQuery::{raycast, overlap, sweep, getWorldBounds}`
+/// - `physx::NpScene::{addActor, getNbActors}` & `NpRigidStatic::{getNbShapes, getShapes, setGlobalPose}`
+/// - `physx::NpShape::{getGeometryType, getBoxGeometry, getSphereGeometry, getCapsuleGeometry, getConvexMeshGeometry, getTriangleMeshGeometry, getLocalPose, getQueryFilterData, getFlags}`
+/// - `UInstancedStaticMeshComponent::{InitInstanceBody, ClearAllInstanceBodies, AddInstance, UpdateInstanceTransform, TickComponent}`
+/// - `UHierarchicalInstancedStaticMeshComponent::{ShowInstance, HideInstance, RemoveInstance}`
+/// - `FBodyInstance::{ctor, CopyBodyInstancePropertiesFrom, SetCollisionEnabled, InitBody, TermBody}` & `FPhysScene::GetPhysXScene`
+pub const PHYSX_MULTIQUERY_RAYCAST: usize = 0x3aeb050;
+pub const PHYSX_MULTIQUERY_RAYCAST_PROLOGUE: &[u8] = &[
+    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xa8, 0x00, 0x00,
+];
+pub const PHYSX_MULTIQUERY_OVERLAP: usize = 0x3aeb3d0;
+pub const PHYSX_MULTIQUERY_OVERLAP_PROLOGUE: &[u8] = &[
+    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x18, 0x01, 0x00,
+];
+pub const PHYSX_MULTIQUERY_SWEEP: usize = 0x3aeb820;
+pub const PHYSX_MULTIQUERY_SWEEP_PROLOGUE: &[u8] = &[
+    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x98, 0x01, 0x00,
+];
+pub const PHYSX_NPSCENE_ADD_ACTOR: usize = 0x3adbd60;
+pub const PHYSX_NPSCENE_ADD_ACTOR_PROLOGUE: &[u8] = &[
+    0x55, 0x41, 0x56, 0x53, 0x48, 0x83, 0xec, 0x10, 0x48, 0x89, 0xf3, 0x49, 0x89, 0xfe,
+];
+pub const PHYSX_NPSCENE_GET_NB_ACTORS: usize = 0x3ade7c0;
+pub const PHYSX_GEOM_QUERY_RAYCAST: usize = 0x3bff2e0;
+pub const PHYSX_GEOM_QUERY_OVERLAP: usize = 0x3bff270;
+pub const PHYSX_GEOM_QUERY_SWEEP: usize = 0x3bfeee0;
+pub const PHYSX_GEOM_QUERY_WORLD_BOUNDS: usize = 0x3bff930;
+pub const PHYSX_RIGID_STATIC_GET_NB_SHAPES: usize = 0x3b23df0;
+pub const PHYSX_RIGID_STATIC_GET_SHAPES: usize = 0x3b23e00;
+pub const PHYSX_RIGID_STATIC_SET_GLOBAL_POSE: usize = 0x3b232e0;
+pub const PHYSX_SHAPE_GET_GEOM_TYPE: usize = 0x3aee0e0;
+pub const PHYSX_SHAPE_GET_BOX_GEOM: usize = 0x3aee450;
+pub const PHYSX_SHAPE_GET_SPHERE_GEOM: usize = 0x3aee4a0;
+pub const PHYSX_SHAPE_GET_CAPSULE_GEOM: usize = 0x3aee4d0;
+pub const PHYSX_SHAPE_GET_CONVEX_GEOM: usize = 0x3aee540;
+pub const PHYSX_SHAPE_GET_TRIMESH_GEOM: usize = 0x3aee5c0;
+pub const PHYSX_SHAPE_GET_LOCAL_POSE: usize = 0x3aee8b0;
+pub const PHYSX_SHAPE_GET_QUERY_FILTER_DATA: usize = 0x3aee9e0;
+pub const PHYSX_SHAPE_GET_FLAGS: usize = 0x3aef6a0;
+
+pub const ISM_INIT_INSTANCE_BODY: usize = 0x26986e0;
+pub const ISM_CLEAR_ALL_INSTANCE_BODIES: usize = 0x2698a70;
+pub const ISM_CLEAR_ALL_INSTANCE_BODIES_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x49, 0x89, 0xfe,
+];
+pub const ISM_ADD_INSTANCE: usize = 0x2699f50;
+pub const ISM_ADD_INSTANCE_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x49, 0x89, 0xf7,
+];
+pub const ISM_UPDATE_INSTANCE_TRANSFORM: usize = 0x269a420;
+pub const ISM_UPDATE_INSTANCE_TRANSFORM_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48,
+];
+pub const ISM_TICK_COMPONENT: usize = 0x269ba20;
+pub const ISM_TICK_COMPONENT_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48,
+];
+pub const HISM_SHOW_INSTANCE: usize = 0x2661f50;
+pub const HISM_SHOW_INSTANCE_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x89, 0xf3, 0x49, 0x89, 0xfe,
+];
+pub const HISM_HIDE_INSTANCE: usize = 0x2661fd0;
+pub const HISM_HIDE_INSTANCE_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x41, 0x89, 0xf6, 0x48, 0x89, 0xfb,
+];
+pub const HISM_REMOVE_INSTANCE: usize = 0x2660dd0;
+pub const HISM_REMOVE_INSTANCE_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48,
+];
+
+pub const OPERATOR_NEW: usize = 0xebc2c0;
+pub const OPERATOR_DELETE: usize = 0xebc300;
+pub const FTRANSFORM_FROM_MATRIX: usize = 0x0a46e10;
+pub const FBODY_INSTANCE_CTOR: usize = 0x2c501e0;
+pub const FBODY_INSTANCE_COPY_PROPS: usize = 0x2c5aa50;
+pub const FBODY_INSTANCE_SET_COLL_ENABLED: usize = 0x2c51cc0;
+pub const FBODY_INSTANCE_INIT_BODY: usize = 0x2c53f50;
+pub const FBODY_INSTANCE_TERM_BODY: usize = 0x2c57510;
+pub const FPHYS_SCENE_GET_PX_SCENE: usize = 0x2c54fe0;
+pub const WORLD_PHYS_SCENE: usize = 0x4b8;
+pub const FBODY_INSTANCE_SIZE: usize = 0x158;
+pub const FBODY_INSTANCE_RIGID_ACTOR_SYNC: usize = 0x108;
+pub const FBODY_INSTANCE_IS_SILENCED: usize = 0x140;
+pub const FBODY_INSTANCE_PHYSX_USERDATA: usize = 0x148;
+pub const WORLD_LINE_TRACE_SINGLE: usize = 0x2aaa2d0;
+pub const WORLD_OVERLAP_BLOCKING: usize = 0x2aac6d0;
+pub const WORLD_SWEEP_SINGLE: usize = 0x2aabc10;
+
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
 /// # Safety
