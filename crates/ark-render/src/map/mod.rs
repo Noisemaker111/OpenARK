@@ -156,32 +156,50 @@ fn runtime() -> &'static Mutex<MapRuntime> {
 
 /// True while our interactive full-map cursor is active (used by `pings.rs` to suppress world trace).
 pub fn is_interactive_open() -> bool {
-    INTERACTIVE_FLAG.load(Ordering::Acquire)
+    crate::hud::custom_map_ui_enabled() && INTERACTIVE_FLAG.load(Ordering::Acquire)
 }
 
-/// Installs `ToggleMap` and `FWindowsApplication::ProcessMessage` detours through `LoaderHostV1`.
+/// Pure policy deciding whether `AShooterPlayerController::ToggleMap` should open our custom
+/// full map instead of letting vanilla ARK's `M` map run untouched.
+pub fn should_intercept_toggle_map(map_ui_enabled: bool, fullmap_enabled: bool) -> bool {
+    map_ui_enabled && fullmap_enabled
+}
+
+/// Installs `FWindowsApplication::ProcessMessage` (always needed for `focusfix` Alt-Tab /
+/// click-to-focus) and, ONLY when `hud::custom_map_ui_enabled()` is opted in, `ToggleMap` + tiles.
 pub fn install() {
-    tiles::init();
+    let map_ui = crate::hud::custom_map_ui_enabled();
+    if map_ui {
+        tiles::init();
+    }
 
-    let set_ignore_look = sym(SYM_SET_IGNORE_LOOK).map(|a| unsafe { std::mem::transmute(a) });
+    let set_ignore_look = if map_ui {
+        sym(SYM_SET_IGNORE_LOOK).map(|a| unsafe { std::mem::transmute(a) })
+    } else {
+        None
+    };
 
-    let orig_toggle_map = sym(SYM_TOGGLE_MAP).and_then(|addr| unsafe {
-        match crate::host::hook_detour(
-            addr,
-            &PROLOGUE_TOGGLE_MAP,
-            toggle_map_hook as ToggleMapFn as usize,
-            &ORIG_TOGGLE_MAP_SLOT,
-        ) {
-            Ok(tramp) => {
-                crate::log("map: hooked AShooterPlayerController::ToggleMap (paper map suppressed)");
-                Some(std::mem::transmute(tramp))
+    let orig_toggle_map = if map_ui {
+        sym(SYM_TOGGLE_MAP).and_then(|addr| unsafe {
+            match crate::host::hook_detour(
+                addr,
+                &PROLOGUE_TOGGLE_MAP,
+                toggle_map_hook as ToggleMapFn as usize,
+                &ORIG_TOGGLE_MAP_SLOT,
+            ) {
+                Ok(tramp) => {
+                    crate::log("map: hooked AShooterPlayerController::ToggleMap (paper map suppressed)");
+                    Some(std::mem::transmute(tramp))
+                }
+                Err(e) => {
+                    crate::log(&format!("map: ToggleMap detour failed: {e}"));
+                    None
+                }
             }
-            Err(e) => {
-                crate::log(&format!("map: ToggleMap detour failed: {e}"));
-                None
-            }
-        }
-    });
+        })
+    } else {
+        None
+    };
 
     let orig_process_msg = sym(SYM_PROCESS_MESSAGE).and_then(|addr| unsafe {
         match crate::host::hook_detour(
@@ -191,7 +209,11 @@ pub fn install() {
             &ORIG_PROCESS_MSG_SLOT,
         ) {
             Ok(tramp) => {
-                crate::log("map: hooked FWindowsApplication::ProcessMessage (walk-while-map-open active)");
+                if map_ui {
+                    crate::log("map: hooked FWindowsApplication::ProcessMessage (walk-while-map-open + focusfix active)");
+                } else {
+                    crate::log("map: hooked FWindowsApplication::ProcessMessage (focusfix active; custom map UI gated off)");
+                }
                 Some(std::mem::transmute(tramp))
             }
             Err(e) => {
@@ -208,7 +230,7 @@ pub fn install() {
 /// instead of raising the character's hand/paper map when custom full map is enabled.
 unsafe extern "system" fn toggle_map_hook(pc: *mut c_void) {
     let cfg = settings::snapshot();
-    if !cfg.fullmap.enabled {
+    if !should_intercept_toggle_map(crate::hud::custom_map_ui_enabled(), cfg.fullmap.enabled) {
         if let Some(orig) = HOOKS.get().and_then(|h| h.orig_toggle_map) {
             unsafe { orig(pc) };
         }
@@ -276,56 +298,58 @@ unsafe extern "system" fn process_message_hook(
     if msg == crate::focusfix::WM_MOUSEACTIVATE {
         crate::focusfix::on_mouse_activate(hwnd);
     }
-    let interactive = INTERACTIVE_FLAG.load(Ordering::Acquire);
-    let text_focus = TEXT_FOCUS_FLAG.load(Ordering::Acquire);
-    let has_focus = crate::ue::ark_has_focus();
+    if crate::hud::custom_map_ui_enabled() {
+        let interactive = INTERACTIVE_FLAG.load(Ordering::Acquire);
+        let text_focus = TEXT_FOCUS_FLAG.load(Ordering::Acquire);
+        let has_focus = crate::ue::ark_has_focus();
 
-    if should_consume_window_message(msg, wparam, interactive, text_focus, has_focus) {
-        if let Ok(mut rt) = runtime().lock() {
-            let lx = (lparam & 0xFFFF) as i16 as f32;
-            let ly = ((lparam >> 16) & 0xFFFF) as i16 as f32;
-            match msg {
-                WM_MOUSEMOVE => rt.events.push_back(UiEvent::MouseMove { x: lx, y: ly }),
-                WM_LBUTTONDOWN => {
-                    let shift = unsafe {
-                        (GetAsyncKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0
-                            || (GetAsyncKeyState(VK_LSHIFT as i32) as u16 & 0x8000) != 0
-                            || (GetAsyncKeyState(VK_RSHIFT as i32) as u16 & 0x8000) != 0
-                    };
-                    rt.events.push_back(UiEvent::LeftDown { x: lx, y: ly, shift });
-                }
-                WM_LBUTTONUP => rt.events.push_back(UiEvent::LeftUp { x: lx, y: ly }),
-                WM_RBUTTONDOWN => rt.events.push_back(UiEvent::RightDown { x: lx, y: ly }),
-                WM_MBUTTONDOWN => rt.events.push_back(UiEvent::MiddleDown { x: lx, y: ly }),
-                WM_MOUSEWHEEL => {
-                    let delta = ((wparam >> 16) & 0xFFFF) as i16 as i32;
-                    let [cx, cy] = rt.ui.cursor;
-                    rt.events.push_back(UiEvent::Wheel { x: cx, y: cy, delta });
-                }
-                WM_KEYDOWN => {
-                    if wparam == VK_ESCAPE {
-                        if !rt.ui.handle_escape() {
-                            rt.ui.full_open = false;
-                            rt.ui.interactive = false;
-                            rt.ui.dragging_pan = false;
-                            rt.ui.active_stroke.clear();
+        if should_consume_window_message(msg, wparam, interactive, text_focus, has_focus) {
+            if let Ok(mut rt) = runtime().lock() {
+                let lx = (lparam & 0xFFFF) as i16 as f32;
+                let ly = ((lparam >> 16) & 0xFFFF) as i16 as f32;
+                match msg {
+                    WM_MOUSEMOVE => rt.events.push_back(UiEvent::MouseMove { x: lx, y: ly }),
+                    WM_LBUTTONDOWN => {
+                        let shift = unsafe {
+                            (GetAsyncKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0
+                                || (GetAsyncKeyState(VK_LSHIFT as i32) as u16 & 0x8000) != 0
+                                || (GetAsyncKeyState(VK_RSHIFT as i32) as u16 & 0x8000) != 0
+                        };
+                        rt.events.push_back(UiEvent::LeftDown { x: lx, y: ly, shift });
+                    }
+                    WM_LBUTTONUP => rt.events.push_back(UiEvent::LeftUp { x: lx, y: ly }),
+                    WM_RBUTTONDOWN => rt.events.push_back(UiEvent::RightDown { x: lx, y: ly }),
+                    WM_MBUTTONDOWN => rt.events.push_back(UiEvent::MiddleDown { x: lx, y: ly }),
+                    WM_MOUSEWHEEL => {
+                        let delta = ((wparam >> 16) & 0xFFFF) as i16 as i32;
+                        let [cx, cy] = rt.ui.cursor;
+                        rt.events.push_back(UiEvent::Wheel { x: cx, y: cy, delta });
+                    }
+                    WM_KEYDOWN => {
+                        if wparam == VK_ESCAPE {
+                            if !rt.ui.handle_escape() {
+                                rt.ui.full_open = false;
+                                rt.ui.interactive = false;
+                                rt.ui.dragging_pan = false;
+                                rt.ui.active_stroke.clear();
+                            }
+                            sync_atomic_flags(&rt.ui);
+                        } else if wparam == VK_BACK {
+                            rt.events.push_back(UiEvent::Backspace);
+                        } else if wparam == VK_RETURN {
+                            rt.events.push_back(UiEvent::Enter);
                         }
-                        sync_atomic_flags(&rt.ui);
-                    } else if wparam == VK_BACK {
-                        rt.events.push_back(UiEvent::Backspace);
-                    } else if wparam == VK_RETURN {
-                        rt.events.push_back(UiEvent::Enter);
                     }
-                }
-                WM_CHAR => {
-                    if let Some(ch) = char::from_u32(wparam as u32) {
-                        rt.events.push_back(UiEvent::Char(ch));
+                    WM_CHAR => {
+                        if let Some(ch) = char::from_u32(wparam as u32) {
+                            rt.events.push_back(UiEvent::Char(ch));
+                        }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
+            return 0;
         }
-        return 0;
     }
 
     if let Some(orig) = HOOKS.get().and_then(|h| h.orig_process_msg) {
@@ -350,6 +374,9 @@ fn map_data_path(map_name: &str) -> PathBuf {
 /// Runs every game tick (works both online AND offline/singleplayer) to sync `SetIgnoreLookInput`
 /// and handle Zoom In/Out (`[`/`]`, `-`/`=`) and Glance/Interactive (`Tab`) keybinds.
 pub fn tick_local(live_pc: Option<*mut c_void>) {
+    if !crate::hud::custom_map_ui_enabled() {
+        return;
+    }
     let Some(pc) = live_pc else {
         if let Ok(mut rt) = runtime().lock() {
             if rt.ui.full_open {
@@ -426,6 +453,9 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
 
 /// Flushes queued `livemods` map wire messages when connected to a cluster server.
 pub fn tick_server(mut send: impl FnMut(&str)) {
+    if !crate::hud::custom_map_ui_enabled() {
+        return;
+    }
     let msgs: Vec<String> = match runtime().lock() {
         Ok(mut rt) => rt.outbox.drain(..).collect(),
         Err(_) => return,
@@ -518,6 +548,9 @@ pub fn on_message(verb: &str, arg: &str) {
 /// Draws world-space waypoints (light beams, through-walls markers, guiding arrows),
 /// distance-scaled friendly ESP, minimap, HUD widgets, full map, and modals inside `AShooterHUD::DrawHUD`.
 pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
+    if !crate::hud::custom_map_ui_enabled() {
+        return;
+    }
     let Some(snap) = (unsafe { read_world_snapshot(pc) }) else {
         return;
     };

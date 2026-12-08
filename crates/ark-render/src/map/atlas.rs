@@ -158,6 +158,9 @@ fn store() -> &'static Mutex<AtlasStore> {
 /// triggering a background HTTPS fetch for `/api/map/<Map>/atlas.json`).
 pub fn get_or_fetch(map_name: &str) -> MapAtlas {
     let slug = sanitize_map_slug(map_name);
+    if !crate::hud::custom_map_ui_enabled() {
+        return builtin_fallback_atlas(&slug);
+    }
     let mut should_spawn = false;
     let out = {
         let mut s = match store().lock() {
