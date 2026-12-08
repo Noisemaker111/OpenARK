@@ -492,6 +492,9 @@ pub(crate) fn on_boot_complete() {
         // Hot-swapped generation into an already-booted server: skip boot sweep/GC so we don't
         // fault cold pages back out of zswap or stall the game thread; keep SaveWorld reclaim active.
         POST_STASIS_TRIM_DONE.store(true, Ordering::Release);
+        if active(BIT_RAM_OPT) {
+            cold::ensure_steady_state_worker();
+        }
         return;
     }
     let _ = BOOT_DONE_INSTANT.set(Instant::now());
