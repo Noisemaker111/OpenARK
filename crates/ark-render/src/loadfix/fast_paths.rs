@@ -947,6 +947,7 @@ mod tests {
             *(gp.add(0x30) as *mut usize) = 0xDEAD_BEEF;
         }
         let inc3 = unsafe { incremental_clear_finish_objects(std::ptr::null_mut(), gp as usize, 0, &mut state) };
+        let _ = &chunk;
         assert!(!inc3, "changed ObjAvailableList must trigger full assert-free sweep");
         assert_eq!(o0.flags, 0x0000_0001);
         assert_eq!(o3.flags, 0x0000_0001);

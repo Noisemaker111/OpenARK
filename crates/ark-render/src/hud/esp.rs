@@ -132,6 +132,7 @@ pub struct LivePlayerEntry {
 }
 
 impl LivePlayerEntry {
+    #[allow(dead_code)]
     pub fn is_friendly(&self, local_tribe_id: i32) -> bool {
         self.is_tribe
             || self.is_ally

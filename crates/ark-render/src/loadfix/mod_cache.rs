@@ -394,7 +394,7 @@ mod tests {
         let mut alive = FakeUObject { _vt: 0, flags: 0x0000_0081, internal_index: 0 };
         let mut pending = FakeUObject { _vt: 0, flags: 0x0000_4000, internal_index: 1 };
         let mut unreach = FakeUObject { _vt: 0, flags: 0x0000_0100, internal_index: 2 };
-        let mut stale = FakeUObject { _vt: 0, flags: 0, internal_index: 3 };
+        let stale = FakeUObject { _vt: 0, flags: 0, internal_index: 3 };
 
         let chunk = [
             FakeItem { object: &mut alive as *mut FakeUObject as usize, serial: 1, _pad: 0 },

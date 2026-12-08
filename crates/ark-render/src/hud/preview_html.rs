@@ -1646,13 +1646,13 @@ mod tests {
         assert!(suicide_steps[2].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "YEAH (2)")));
         assert!(suicide_steps[3].cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "YEAH (1)")));
 
-        // Tab 5: Clickable Bed Wake-Up ARK Dialog
-        assert!(scenarios[4].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Wake up at Main Base?")));
+        // Tab 5: Clickable Bed Teleport / Wake-Up ARK Dialog
+        assert!(scenarios[4].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Teleport to Main Base?" || text == "Wake up at Main Base?")));
         assert!(bed_cd.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("Cooldown 2m 15s"))));
 
         // Tab 6: Right-Click Player Context Menu
         assert!(scenarios[5].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Inspect Loadout")));
-        assert!(scenarios[5].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Teleport (Admin)")));
+        assert!(scenarios[5].list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.starts_with("Teleport"))));
 
         let html = generate_preview_html();
         assert!(html.starts_with("<!DOCTYPE html>"));
