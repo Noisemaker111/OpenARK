@@ -5,8 +5,9 @@ mod judge;
 
 pub use judge::{
     ApplyOutcome, ArrowDamageSnap, Claim, HeldHit, KEEP_ALIVE_MIN_S, LAG_ALLOWANCE_CM, Landing, MAX_RANGE_CM,
-    PAIR_WINDOW_S, SETTLE_S, SHORT_ALLOWANCE_CM, Verdict, choose_apply_path, clamp_keep_alive, held_hit, judge, parse,
-    resolve_applied_verdict, should_settle_landing, to_local, to_world,
+    PAIR_WINDOW_S, PRE_CLAIM_GROUND_WINDOW_S, PRE_CLAIM_INSTANT_S, SETTLE_S, SHORT_ALLOWANCE_CM, Verdict,
+    choose_apply_path, clamp_keep_alive, held_hit, is_pairable_landing, judge, parse, resolve_applied_verdict,
+    should_settle_landing, to_local, to_world, unpaired_verdict,
 };
 
 #[cfg(target_os = "linux")]
@@ -19,8 +20,9 @@ mod live {
         snapshot_arrow_damage, write_record,
     };
     use super::judge::{
-        ApplyOutcome, ArrowDamageSnap, Claim, HeldHit, LAG_ALLOWANCE_CM, Landing, PAIR_WINDOW_S, SETTLE_S, Verdict,
-        dist, held_hit, judge, parse, resolve_applied_verdict, should_settle_landing, to_local, to_world,
+        ApplyOutcome, ArrowDamageSnap, Claim, HeldHit, LAG_ALLOWANCE_CM, Landing, MAX_RANGE_CM, PAIR_WINDOW_S,
+        PRE_CLAIM_INSTANT_S, SETTLE_S, Verdict, dist, held_hit, is_pairable_landing, judge, parse,
+        resolve_applied_verdict, should_settle_landing, to_local, to_world, unpaired_verdict,
     };
     use crate::players::{self, Player};
     use crate::rpc::{self, RetryInstall, Wrapped};
@@ -234,10 +236,10 @@ mod live {
             && unsafe { *((hit + l.from_rep.0 - l.hit) as *const u8) } & l.from_rep.1 == 0
             && is_claimer
             && is_wild_alive(actor);
-        let snap = if is_claimer { snapshot_arrow_damage(l, this, pawn) } else { None };
+        let snap = snapshot_arrow_damage(l, this, pawn);
         let held = hold.then(|| unsafe { std::slice::from_raw_parts((hit - l.hit) as *const u8, l.from_rep.0 + 1) }.to_vec());
         if !hold {
-            if is_claimer && !on_character {
+            if !on_character {
                 keep_arrow_alive(l, this);
             }
             rpc::call_orig(&ORIG_ON_IMPACT, this, stack, result);
@@ -280,46 +282,65 @@ mod live {
         if pawn == 0 {
             return;
         }
+        let boneless = claim.is_boneless();
+        if boneless
+            && let Some((shooter, _)) = actor_location_yaw(pawn)
+            && dist(shooter, claim.seen_at) > MAX_RANGE_CM + LAG_ALLOWANCE_CM
+        {
+            STATE.with(|s| {
+                let mut st = s.borrow_mut();
+                if st.install.done {
+                    *st.counts.entry(Verdict::IgnoredNonArrow.key()).or_default() += 1;
+                }
+            });
+            return;
+        }
         let by = players::name(p);
         let mut extra = String::new();
-        let gap = match find_target(&claim) {
-            Ok((t, at, yaw)) => {
-                let srv = bone_world(t, &claim.bone).map(|w| to_local(at, yaw, w));
-                let v = reflect::get::<usize>(t, "CharacterMovement")
-                    .filter(|&m| m != 0)
-                    .and_then(|m| reflect::get::<[f32; 3]>(m, "Velocity"));
-                extra = format!(
-                    ",\"speed\":{:.0},\"net_hz\":{:.1}",
-                    v.map_or(-1.0, |v| (v[0] * v[0] + v[1] * v[1]).sqrt()),
-                    reflect::get::<f32>(t, "NetUpdateFrequency").unwrap_or(-1.0)
-                );
-                let mesh = reflect::get::<usize>(t, "Mesh").filter(|&m| m != 0);
-                let srv_mesh = mesh.and_then(|m| reflect::get::<[f32; 3]>(m, "RelativeLocation"));
-                if let Some(m) = mesh {
-                    if let Some(f) = reflect::get::<u8>(m, "MeshComponentUpdateFlag") {
-                        extra += &format!(",\"mesh_flag\":{f}");
+        let gap = if boneless {
+            (None, None)
+        } else {
+            match find_target(&claim) {
+                Ok((t, at, yaw)) => {
+                    let srv = bone_world(t, &claim.bone).map(|w| to_local(at, yaw, w));
+                    let v = reflect::get::<usize>(t, "CharacterMovement")
+                        .filter(|&m| m != 0)
+                        .and_then(|m| reflect::get::<[f32; 3]>(m, "Velocity"));
+                    extra = format!(
+                        ",\"speed\":{:.0},\"net_hz\":{:.1}",
+                        v.map_or(-1.0, |v| (v[0] * v[0] + v[1] * v[1]).sqrt()),
+                        reflect::get::<f32>(t, "NetUpdateFrequency").unwrap_or(-1.0)
+                    );
+                    let mesh = reflect::get::<usize>(t, "Mesh").filter(|&m| m != 0);
+                    let srv_mesh = mesh.and_then(|m| reflect::get::<[f32; 3]>(m, "RelativeLocation"));
+                    if let Some(m) = mesh {
+                        if let Some(f) = reflect::get::<u8>(m, "MeshComponentUpdateFlag") {
+                            extra += &format!(",\"mesh_flag\":{f}");
+                        }
+                        let tf = unsafe { read_tick_flags(m) };
+                        let tick_en = (tf & TICK_BIT_ENABLED) != 0;
+                        extra += &format!(",\"mesh_tick\":{tick_en}");
                     }
-                    let tf = unsafe { read_tick_flags(m) };
-                    let tick_en = (tf & TICK_BIT_ENABLED) != 0;
-                    extra += &format!(",\"mesh_tick\":{tick_en}");
-                }
-                if let (Some(cm), Some(sm)) = (claim.mesh_local, srv_mesh) {
-                    extra += &format!(",\"mesh_cm\":{:.0}", dist(cm, sm));
-                    if let (Some(cb), Some(sb)) = (claim.bone_local, srv) {
-                        let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-                        extra += &format!(",\"anim_cm\":{:.0}", dist(sub(cb, cm), sub(sb, sm)));
+                    if let (Some(cm), Some(sm)) = (claim.mesh_local, srv_mesh) {
+                        extra += &format!(",\"mesh_cm\":{:.0}", dist(cm, sm));
+                        if let (Some(cb), Some(sb)) = (claim.bone_local, srv) {
+                            let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+                            extra += &format!(",\"anim_cm\":{:.0}", dist(sub(cb, cm), sub(sb, sm)));
+                        }
                     }
+                    (Some(dist(at, claim.seen_at)), claim.bone_local.zip(srv).map(|(seen, now)| dist(seen, now)))
                 }
-                (Some(dist(at, claim.seen_at)), claim.bone_local.zip(srv).map(|(seen, now)| dist(seen, now)))
+                Err(_) => (None, None),
             }
-            Err(_) => (None, None),
         };
         let queued = STATE.with(|s| {
             let mut st = s.borrow_mut();
             if !st.install.done {
                 return false;
             }
-            st.claimers.insert(p.pc);
+            if !boneless {
+                st.claimers.insert(p.pc);
+            }
             if st.claims.iter().filter(|c| c.pawn == pawn).count() >= 8 {
                 *st.counts.entry("rate_limited").or_default() += 1;
                 return false;
@@ -375,8 +396,15 @@ mod live {
             let mut keep = VecDeque::new();
             while let Some(mut c) = st.claims.pop_front() {
                 let age = now.duration_since(c.at).as_secs_f32();
+                let landing_minus_claim = |l: &ServerLanding| {
+                    if l.at >= c.at {
+                        l.at.duration_since(c.at).as_secs_f32()
+                    } else {
+                        -c.at.duration_since(l.at).as_secs_f32()
+                    }
+                };
                 let near = |l: &ServerLanding| {
-                    !l.used && l.pawn == c.pawn && (l.at.max(c.at) - l.at.min(c.at)).as_secs_f32() <= PAIR_WINDOW_S
+                    !l.used && l.pawn == c.pawn && is_pairable_landing(l.on_character, landing_minus_claim(l))
                 };
                 let pick = st
                     .landings
@@ -384,17 +412,22 @@ mod live {
                     .enumerate()
                     .filter(|(_, l)| near(l))
                     .min_by(|a, b| {
-                        let d = |l: &ServerLanding| (l.at.max(c.at) - l.at.min(c.at)).as_secs_f32();
+                        let d = |l: &ServerLanding| landing_minus_claim(l).abs();
                         (!a.1.on_character, d(a.1))
                             .partial_cmp(&(!b.1.on_character, d(b.1)))
                             .unwrap_or(std::cmp::Ordering::Equal)
                     })
-                    .map(|(i, l)| (i, l.on_character));
+                    .map(|(i, l)| (i, l.on_character, l.at));
                 match pick {
-                    Some((i, on_char)) => {
-                        let multi_arrow_in_flight =
-                            !on_char && age < SETTLE_S && has_other_in_flight_arrow(c.pawn, &st.taken);
-                        if should_settle_landing(on_char, age, multi_arrow_in_flight) {
+                    Some((i, on_char, l_at)) => {
+                        let before_s = c.at.saturating_duration_since(l_at).as_secs_f32();
+                        let wait_for_pre_claim = !on_char && age < SETTLE_S && before_s > PRE_CLAIM_INSTANT_S;
+                        let multi_arrow_in_flight = if !on_char && age < SETTLE_S && !wait_for_pre_claim {
+                            c.waited || has_other_in_flight_arrow(c.pawn, &st.taken)
+                        } else {
+                            false
+                        };
+                        if should_settle_landing(on_char, age, multi_arrow_in_flight, before_s) {
                             if !c.waited {
                                 st.instant_settles += 1;
                             }
@@ -411,9 +444,11 @@ mod live {
                             };
                             out.push((c, Some(p)));
                         } else {
-                            if multi_arrow_in_flight && !c.waited {
+                            if !c.waited {
                                 c.waited = true;
-                                st.multi_arrow_waits += 1;
+                                if multi_arrow_in_flight {
+                                    st.multi_arrow_waits += 1;
+                                }
                             }
                             keep.push_back(c);
                         }
@@ -529,30 +564,53 @@ mod live {
 
     fn decide(mut c: Pending, picked: Option<Paired>) {
         let t0 = Instant::now();
-        let target = find_target(&c.claim);
         let shooter = actor_location_yaw(c.pawn).map(|l| l.0).unwrap_or([0.0; 3]);
         let mut point = [0.0; 3];
         let layout_opt = STATE.with(|s| s.borrow().layout);
-        let mut picked = match (&target, picked) {
-            (Ok(_), None) => in_flight_arrow(c.pawn).map(|(arrow, at)| {
-                let snap = layout_opt.and_then(|l| snapshot_arrow_damage(l, weak_get(&arrow), c.pawn));
-                Paired {
-                    arrow,
-                    actor: 0,
-                    point: at,
-                    on_character: false,
-                    in_flight: true,
-                    held: None,
-                    snap,
+        // Fast path for boneless claims with no paired landing (e.g. client-local wild Dilo spit /
+        // non-arrow AShooterProjectile): check in_flight_arrow first so we skip the 50k-actor
+        // find_target walk when the player has no server arrow at all.
+        let (target, mut picked) = if picked.is_none() && c.claim.is_boneless() {
+            match in_flight_arrow(c.pawn) {
+                Some((arrow, at)) => {
+                    let snap = layout_opt.and_then(|l| snapshot_arrow_damage(l, weak_get(&arrow), c.pawn));
+                    let p = Paired {
+                        arrow,
+                        actor: 0,
+                        point: at,
+                        on_character: false,
+                        in_flight: true,
+                        held: None,
+                        snap,
+                    };
+                    (find_target(&c.claim), Some(p))
                 }
-            }),
-            (_, p) => p,
+                None => (Err(Verdict::IgnoredNonArrow), None),
+            }
+        } else {
+            let target = find_target(&c.claim);
+            let picked = match (&target, picked) {
+                (Ok(_), None) => in_flight_arrow(c.pawn).map(|(arrow, at)| {
+                    let snap = layout_opt.and_then(|l| snapshot_arrow_damage(l, weak_get(&arrow), c.pawn));
+                    Paired {
+                        arrow,
+                        actor: 0,
+                        point: at,
+                        on_character: false,
+                        in_flight: true,
+                        held: None,
+                        snap,
+                    }
+                }),
+                (_, p) => p,
+            };
+            (target, picked)
         };
         let held = picked.as_mut().and_then(|p| p.held.take().map(|h| (p.arrow, h)));
         let mut used_fallback = false;
         let verdict = match (target, &picked) {
             (Err(v), _) => v,
-            (Ok(_), None) => Verdict::NoServerArrow,
+            (Ok(_), None) => unpaired_verdict(&c.claim),
             (Ok((t, at, yaw)), Some(p)) => {
                 point = to_world(at, yaw, c.claim.local);
                 if p.actor != 0 && p.actor != t {
