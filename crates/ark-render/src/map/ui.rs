@@ -31,9 +31,10 @@ use crate::map::protocol::{
 };
 use crate::map::regions;
 use crate::map::settings::{
-    self, LayerFilter, MINIMAP_MAX_SIZE, MINIMAP_MIN_SIZE, MapImageryMode, MapSettings,
-    MinimapAnchor, MinimapShape, clamp_minimap_pos_to_fracs, minimap_bounds_for_viewport,
-    next_accent_hex, next_ping_vk, vk_label,
+    self, FPS_CAP_PRESETS, FPS_SLIDER_CAP_MAX_FRAC, LayerFilter, MINIMAP_MAX_SIZE, MINIMAP_MIN_SIZE,
+    MapImageryMode, MapSettings, MinimapAnchor, MinimapShape, clamp_minimap_pos_to_fracs,
+    fps_cap_label, fps_cap_to_slider_frac, minimap_bounds_for_viewport, next_accent_hex,
+    next_ping_vk, sanitize_fps_cap, slider_frac_to_fps_cap, vk_label,
 };
 use crate::map::tiles::{self, TileMeta};
 use crate::pings::ActivePing;
@@ -331,6 +332,8 @@ enum HitId {
     SetHudBiome,
     SetHudTemp,
     SetHudFahrenheit,
+    SetFpsSlider,
+    SetFpsPreset(u32),
     MiniEditShape,
     MiniEditLock,
 }
@@ -343,6 +346,8 @@ pub struct MapUiState {
     pub minimap_unlocked: bool,
     pub dragging_minimap: bool,
     pub resizing_minimap: bool,
+    pub dragging_fps_slider: bool,
+    pub last_fps_slider_rect: [f32; 4],
     pub minimap_drag_offset: [f32; 2],
     pub minimap_resize_origin: [f32; 3],
     pub minimap_resize_cursor: [f32; 2],
@@ -413,6 +418,8 @@ impl Default for MapUiState {
             minimap_unlocked: false,
             dragging_minimap: false,
             resizing_minimap: false,
+            dragging_fps_slider: false,
+            last_fps_slider_rect: [0.0; 4],
             minimap_drag_offset: [0.0, 0.0],
             minimap_resize_origin: [0.0, 0.0, 210.0],
             minimap_resize_cursor: [0.0, 0.0],
@@ -544,6 +551,7 @@ impl MapUiState {
         self.erasing_drag = false;
         self.dragging_minimap = false;
         self.resizing_minimap = false;
+        self.dragging_fps_slider = false;
         self.inspect.dragging_orbit = false;
         self.active_stroke.clear();
     }
@@ -742,6 +750,18 @@ impl MapUiState {
                         actions.push(UiAction::MinimapSettingsChanged);
                         return actions;
                     }
+                }
+                if self.dragging_fps_slider {
+                    let [tx, _, tw, _] = self.last_fps_slider_rect;
+                    if tw > 1.0 {
+                        let frac = ((x - tx) / tw).clamp(0.0, 1.0);
+                        let new_cap = Some(slider_frac_to_fps_cap(frac));
+                        if cfg.fps_cap != new_cap {
+                            cfg.fps_cap = new_cap;
+                            actions.push(UiAction::MinimapSettingsChanged);
+                        }
+                    }
+                    return actions;
                 }
                 if self.inspect.open && self.inspect.dragging_orbit {
                     let dx = x - self.inspect.last_orbit_cursor[0];
@@ -1019,6 +1039,15 @@ impl MapUiState {
             }
             UiEvent::LeftUp { x, y } => {
                 self.cursor = [x, y];
+                if self.dragging_fps_slider {
+                    self.dragging_fps_slider = false;
+                    let [tx, _, tw, _] = self.last_fps_slider_rect;
+                    if tw > 1.0 {
+                        let frac = ((x - tx) / tw).clamp(0.0, 1.0);
+                        cfg.fps_cap = Some(slider_frac_to_fps_cap(frac));
+                    }
+                    actions.push(UiAction::SaveMinimapSettings);
+                }
                 if self.dragging_minimap || self.resizing_minimap {
                     self.dragging_minimap = false;
                     self.resizing_minimap = false;
@@ -1290,6 +1319,9 @@ impl MapUiState {
                 }
             }
             UiEvent::CancelDrags => {
+                if self.dragging_fps_slider || self.dragging_minimap || self.resizing_minimap {
+                    actions.push(UiAction::SaveMinimapSettings);
+                }
                 self.cancel_drags();
             }
         }
@@ -2061,6 +2093,20 @@ impl MapUiState {
             }
             HitId::SetHudFahrenheit => {
                 cfg.widgets.use_fahrenheit = !cfg.widgets.use_fahrenheit;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetFpsSlider => {
+                let [tx, _, tw, _] = self.last_fps_slider_rect;
+                if tw > 1.0 {
+                    let frac = ((self.cursor[0] - tx) / tw).clamp(0.0, 1.0);
+                    cfg.fps_cap = Some(slider_frac_to_fps_cap(frac));
+                    self.dragging_fps_slider = true;
+                    actions.push(UiAction::MinimapSettingsChanged);
+                }
+            }
+            HitId::SetFpsPreset(cap) => {
+                self.dragging_fps_slider = false;
+                cfg.fps_cap = Some(sanitize_fps_cap(cap));
                 actions.push(UiAction::SaveMinimapSettings);
             }
         }
@@ -3434,6 +3480,8 @@ impl MapUiState {
             let rx = map_x + map_w + 4.0;
             draw_ark_panel(ctx, rx, py, right_w, total_h, alpha.max(0.86), false);
             self.draw_settings_drawer(ctx, rx, map_y, right_w, map_h, cfg);
+        } else {
+            self.last_fps_slider_rect = [0.0; 4];
         }
     }
 
@@ -3758,6 +3806,8 @@ impl MapUiState {
         let iw = w - pad * 2.0;
         let mut cy = y + 8.0;
 
+        self.draw_fps_cap_section(ctx, x + pad, &mut cy, iw, cfg);
+
         let tabs = [
             ("Map", SettingsTab::Map),
             ("Layers", SettingsTab::Layers),
@@ -3840,6 +3890,87 @@ impl MapUiState {
                 self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Temp Unit", if cfg.widgets.use_fahrenheit { "F" } else { "C" }, HitId::SetHudFahrenheit);
             }
         }
+    }
+
+    fn draw_fps_cap_section(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, cfg: &MapSettings) {
+        let val_text = fps_cap_label(cfg.fps_cap);
+        let val_col = if cfg.fps_cap.is_some() {
+            palette::ARK_HEADER_TEXT
+        } else {
+            palette::ARK_MUTED_TEXT
+        };
+        ctx.draw_styled_text(
+            x,
+            *cy + 7.0,
+            "Frame Rate Cap",
+            TextStyle::UiSemiBold,
+            FontKind::Small,
+            0.76,
+            palette::ARK_UI_TEXT,
+            TextAlign::Left,
+            true,
+        );
+        ctx.draw_styled_text(
+            x + w,
+            *cy + 7.0,
+            &val_text,
+            TextStyle::StatValue,
+            FontKind::Small,
+            0.76,
+            val_col,
+            TextAlign::Right,
+            true,
+        );
+        *cy += 16.0;
+
+        // Smooth ARK-native draggable slider (`30..=360` FPS + `Unlimited` at the right edge).
+        let track_x = x + 4.0;
+        let track_w = (w - 8.0).max(20.0);
+        let track_h = 6.0;
+        let hit_y = *cy;
+        let hit_h = 18.0;
+        let track_y = hit_y + (hit_h - track_h) * 0.5;
+        self.last_fps_slider_rect = [track_x, hit_y, track_w, hit_h];
+
+        let frac = fps_cap_to_slider_frac(cfg.fps_cap);
+        ctx.fill_rect(track_x, track_y, track_w, track_h, palette::ARK_DURA_BG);
+        if frac > 0.0 {
+            let fill_w = ((track_w - 2.0) * frac).clamp(0.0, track_w - 2.0);
+            if fill_w > 0.5 {
+                ctx.fill_rect(track_x + 1.0, track_y + 1.0, fill_w, track_h - 2.0, palette::ARK_HUD_FILL);
+            }
+        }
+        ctx.stroke_rect(track_x, track_y, track_w, track_h, 1.0, palette::ARK_RIM);
+
+        // Subtle vertical tick at `360 FPS` marking the boundary to `Unlimited`.
+        let cap_tick_x = track_x + track_w * FPS_SLIDER_CAP_MAX_FRAC;
+        ctx.fill_rect(cap_tick_x, track_y - 1.0, 1.0, track_h + 2.0, palette::ARK_BEVEL);
+
+        let hover = self.dragging_fps_slider
+            || (self.is_cursor_active() && point_in_rect(self.cursor[0], self.cursor[1], x, hit_y, w, hit_h));
+        let thumb_w = 8.0;
+        let thumb_h = 14.0;
+        let thumb_cx = (track_x + track_w * frac).clamp(track_x, track_x + track_w);
+        let thumb_x = thumb_cx - thumb_w * 0.5;
+        let thumb_y = hit_y + (hit_h - thumb_h) * 0.5;
+        let thumb_col = if hover { palette::ARK_HIGHLIGHT } else { palette::ARK_UI_TEXT };
+        ctx.fill_rect(thumb_x, thumb_y, thumb_w, thumb_h, thumb_col);
+        ctx.stroke_rect(thumb_x, thumb_y, thumb_w, thumb_h, 1.0, palette::OUTLINE_DARK);
+        self.hit_boxes.push(HitBox { x, y: hit_y, w, h: hit_h, id: HitId::SetFpsSlider });
+        *cy += 20.0;
+
+        // Compact one-click ARK preset buttons: `60 / 120 / 144 / 165 / 240 / Unl`.
+        let gap = 2.0;
+        let n = FPS_CAP_PRESETS.len() as f32;
+        let bw = ((w - gap * (n - 1.0)) / n).max(16.0);
+        for (i, &(cap, lbl)) in FPS_CAP_PRESETS.iter().enumerate() {
+            let active = cfg.fps_cap == Some(cap);
+            self.draw_btn(ctx, x + i as f32 * (bw + gap), *cy, bw, 18.0, lbl, active, HitId::SetFpsPreset(cap));
+        }
+        *cy += 22.0;
+
+        draw_ark_divider(ctx, x, *cy, w);
+        *cy += 6.0;
     }
 
     fn draw_spawn_overlays_fullmap(
@@ -5834,6 +5965,148 @@ mod tests {
                     hb.id,
                     hb.x + hb.w
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn fps_cap_slider_click_drag_release_presets_and_focus_cancel() {
+        let mut ui = MapUiState::default();
+        ui.full_open = true;
+        ui.interactive = true;
+        ui.settings_open = true;
+        let snap = WorldHudSnapshot::default();
+        let atlas = builtin_fallback_atlas("TheIsland");
+        let mut cfg = MapSettings::default();
+        let mut wps = Vec::new();
+        let mut strokes = Vec::new();
+
+        // Render Settings drawer at 1080p and verify slider + all 6 preset hit boxes exist cleanly.
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &MapDrawExtras::default(), &|_| false);
+        let [tx, ty, tw, th] = ui.last_fps_slider_rect;
+        assert!(tw > 100.0 && th >= 16.0, "expected valid FPS slider track rect, got {:?}", ui.last_fps_slider_rect);
+        let preset_hits: Vec<HitBox> = ui
+            .hit_boxes
+            .iter()
+            .copied()
+            .filter(|b| matches!(b.id, HitId::SetFpsPreset(_)))
+            .collect();
+        assert_eq!(preset_hits.len(), FPS_CAP_PRESETS.len());
+
+        // 1. Clicking left edge of slider starts dragging, sets 30 FPS in-memory (no disk write yet),
+        //    and does NOT pan the map.
+        let pan_before = (ui.pan_u, ui.pan_v);
+        let down_acts = ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: tx, y: ty + th * 0.5, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(ui.dragging_fps_slider);
+        assert!(!ui.dragging_pan);
+        assert_eq!(cfg.fps_cap, Some(30));
+        assert!(down_acts.contains(&UiAction::MinimapSettingsChanged));
+        assert!(!down_acts.contains(&UiAction::SaveMinimapSettings));
+
+        // 2. Dragging horizontally to exact fraction for 144 FPS updates live in-memory without saving disk.
+        let x144 = tx + tw * fps_cap_to_slider_frac(Some(144));
+        let move_acts = ui.handle_event_with_settings(
+            UiEvent::MouseMove { x: x144, y: ty + th * 0.5 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert_eq!(cfg.fps_cap, Some(144));
+        assert!(move_acts.contains(&UiAction::MinimapSettingsChanged));
+        assert!(!move_acts.contains(&UiAction::SaveMinimapSettings));
+        assert_eq!((ui.pan_u, ui.pan_v), pan_before);
+
+        // 3. Releasing mouse stops dragging and emits atomic disk save.
+        let up_acts = ui.handle_event_with_settings(
+            UiEvent::LeftUp { x: x144, y: ty + th * 0.5 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(!ui.dragging_fps_slider);
+        assert_eq!(cfg.fps_cap, Some(144));
+        assert!(up_acts.contains(&UiAction::SaveMinimapSettings));
+
+        // 4. Dragging to far right snaps cleanly to Unlimited (`Some(0)`).
+        ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: tx + tw, y: ty + th * 0.5, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert_eq!(cfg.fps_cap, Some(0));
+        let cancel_acts = ui.handle_event_with_settings(
+            UiEvent::CancelDrags,
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(!ui.dragging_fps_slider);
+        assert!(cancel_acts.contains(&UiAction::SaveMinimapSettings));
+
+        // 5. Clicking a preset button (`165`, then `Unl`) applies immediately and saves atomically.
+        let hit_165 = preset_hits.iter().find(|b| b.id == HitId::SetFpsPreset(165)).unwrap();
+        let p_acts = ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: hit_165.x + hit_165.w * 0.5, y: hit_165.y + hit_165.h * 0.5, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert_eq!(cfg.fps_cap, Some(165));
+        assert!(p_acts.contains(&UiAction::SaveMinimapSettings));
+
+        let hit_unl = preset_hits.iter().find(|b| b.id == HitId::SetFpsPreset(0)).unwrap();
+        let u_acts = ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: hit_unl.x + hit_unl.w * 0.5, y: hit_unl.y + hit_unl.h * 0.5, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert_eq!(cfg.fps_cap, Some(0));
+        assert!(u_acts.contains(&UiAction::SaveMinimapSettings));
+
+        // 6. Verify Settings drawer fits cleanly inside 720p viewport without overlapping or clipping presets.
+        let mut list_720 = DrawList::new(1280.0, 720.0);
+        ui.draw_to_list(&mut list_720, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &MapDrawExtras::default(), &|_| false);
+        assert!(ui.last_fps_slider_rect[2] > 100.0);
+        let drawer_right = ui.last_panel_rect[0] + ui.last_panel_rect[2] + 4.0 + 244.0;
+        for hb in &ui.hit_boxes {
+            if matches!(hb.id, HitId::SetFpsSlider | HitId::SetFpsPreset(_)) {
+                assert!(hb.x + hb.w <= drawer_right + 1.0, "FPS control {:?} overflowed drawer", hb.id);
             }
         }
     }
