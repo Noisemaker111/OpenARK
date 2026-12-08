@@ -1,13 +1,20 @@
-//! Map-load fix installer: `ULinkerLoad::CreateExport` Emplace patch, inline ASCII `TCString::Stristr`, and read-only asset file index.
+//! Map-load & mod-load fix installer: `ULinkerLoad::CreateExport` Emplace patch, inline ASCII
+//! `TCString::Stristr` & `FString::EndsWith`, `UMaterialFunction::GetDependentFunctions` O(V+E)
+//! DAG fix, `FAsyncPackage::FinishObjects` O(K) incremental clear, same-mod-list cache, and
+//! 12-thread bulk pre-reader with zero-syscall `FMemFileHandle` (`IFileHandle`).
 
+pub mod fast_paths;
 pub mod file_index;
+pub mod mem_file;
+pub mod mod_cache;
 
 use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Release}};
 use crate::call_sites::{Add, adds_to};
 
 pub use file_index::{
-    invalidate_file_index, on_deactivate, stats as file_index_stats, trigger_menu_prewarm,
+    invalidate_file_index, stats as file_index_stats, trigger_menu_prewarm, trigger_mod_prewarm,
 };
+pub use mem_file::set_enabled as set_mem_cache_enabled;
 
 const SYM_CREATE_EXPORT: &str = "?CreateExport@ULinkerLoad@@AEAAPEAVUObject@@H@Z";
 const SYM_OBJ_LOADED: &str = "?GObjLoaded@@3V?$TArray@PEAVUObject@@V?$TSizedDefaultAllocator@$0CA@@@@@A";
@@ -17,13 +24,22 @@ pub fn install() {
     if crate::has_switch("-noarkloadfix") {
         return;
     }
+    mod_cache::init_symbols();
     if !crate::has_switch("-noarkstristrfix") {
         install_stristr();
     }
     if !crate::has_switch("-noarkfileindex") {
         file_index::install();
     }
+    fast_paths::install();
     install_create_export();
+}
+
+/// Cleans up background pre-reader threads, RAM cache, mod cache, and fast-path state on hot-swap.
+pub fn on_deactivate() {
+    file_index::on_deactivate();
+    mod_cache::invalidate();
+    fast_paths::on_deactivate();
 }
 
 fn install_create_export() {
@@ -61,19 +77,39 @@ fn install_create_export() {
     crate::log("loadfix: CreateExport adds to GObjLoaded without searching it");
 }
 
-static TOWUPPER: AtomicUsize = AtomicUsize::new(0);
+pub(super) static TOWUPPER: AtomicUsize = AtomicUsize::new(0);
 static WCSNICMP: AtomicUsize = AtomicUsize::new(0);
 
-type Towupper = unsafe extern "C" fn(u16) -> u16;
+pub(super) type Towupper = unsafe extern "C" fn(u16) -> u16;
 type Wcsnicmp = unsafe extern "C" fn(*const u16, *const u16, usize) -> i32;
 
+pub(super) fn init_towupper() -> bool {
+    if TOWUPPER.load(Acquire) != 0 {
+        return true;
+    }
+    let Some(iat_up) = crate::ue::sym("__imp_towupper") else {
+        return false;
+    };
+    let fn_ptr = unsafe { *(iat_up as *const usize) };
+    if fn_ptr == 0 {
+        return false;
+    }
+    TOWUPPER.store(fn_ptr, Release);
+    true
+}
+
 #[inline]
-fn upper(c: u16) -> u16 {
+pub(super) fn fold_upper_wide(c: u16) -> u16 {
     if c < 128 {
         if (b'a' as u16..=b'z' as u16).contains(&c) { c - 32 } else { c }
     } else {
         unsafe { std::mem::transmute::<usize, Towupper>(TOWUPPER.load(Acquire))(c) }
     }
+}
+
+#[inline]
+fn upper(c: u16) -> u16 {
+    fold_upper_wide(c)
 }
 
 unsafe fn nicmp(a: *const u16, b: *const u16, n: usize) -> i32 {

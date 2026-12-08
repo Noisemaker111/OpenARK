@@ -509,6 +509,7 @@ pub fn on_spawning(map: &str) {
 }
 
 pub fn on_join_failed(reason: &str) {
+    crate::loadfix::set_mem_cache_enabled(false);
     let now = crate::diag::elapsed_ms();
     with_machine(|m| m.on_failed(reason, now));
 }
@@ -516,7 +517,10 @@ pub fn on_join_failed(reason: &str) {
 pub fn on_game_context(map: &str, loading: bool, in_body: bool) {
     let now = crate::diag::elapsed_ms();
     crate::focusfix::set_async_loading(loading);
-    if !loading && is_menu_map(map) {
+    if in_body {
+        // Player spawned into the world: evict the loading RAM cache to 0 MB during gameplay.
+        crate::loadfix::set_mem_cache_enabled(false);
+    } else if !loading && is_menu_map(map) {
         crate::loadfix::trigger_menu_prewarm();
     }
     with_machine(|m| m.on_game_context(map, loading, in_body, now));
@@ -547,8 +551,10 @@ unsafe extern "system" fn browse_hook(
 ) -> i32 {
     let (host, map) = unsafe { read_furl_host_map(url) };
     if !host.is_empty() {
+        crate::loadfix::set_mem_cache_enabled(true);
         on_connecting(&host);
     } else if !map.is_empty() && !is_menu_map(&map) {
+        crate::loadfix::set_mem_cache_enabled(true);
         on_loading_map(&map);
     }
     let _scope = crate::focusfix::LoadingScope::enter();
@@ -564,22 +570,51 @@ unsafe extern "system" fn browse_hook(
 unsafe extern "system" fn load_game_mods_hook(
     this: *mut c_void,
     mods_tarray: *const c_void,
-    force_reload: bool,
+    b_send_net_keep_alive: bool,
 ) -> bool {
-    let mod_count = if (mods_tarray as usize) >= 0x10000 {
-        unsafe { *((mods_tarray as *const u8).add(8) as *const i32) }.max(0) as usize
-    } else {
-        0
-    };
+    let fingerprints = unsafe { crate::loadfix::mod_cache::extract_mod_fingerprints(mods_tarray) };
+    let mod_count = fingerprints.as_ref().map_or_else(
+        || {
+            if (mods_tarray as usize) >= 0x10000 {
+                unsafe { *((mods_tarray as *const u8).add(8) as *const i32) }.max(0) as usize
+            } else {
+                0
+            }
+        },
+        Vec::len,
+    );
+
+    if let Some(ref mods) = fingerprints {
+        if unsafe { crate::loadfix::mod_cache::try_skip_same_mods(this, mods) } {
+            return true;
+        }
+        if !mods.is_empty() {
+            crate::loadfix::set_mem_cache_enabled(true);
+            let mod_ids: Vec<u64> = mods.iter().map(|m| m.id).collect();
+            crate::loadfix::trigger_mod_prewarm(&mod_ids);
+        }
+    }
+
     on_loading_mods(mod_count);
     let _scope = crate::focusfix::LoadingScope::enter();
     let orig = ORIG_LOAD_GAME_MODS.load(std::sync::atomic::Ordering::Acquire);
-    if orig != 0 {
+    let ok = if orig != 0 {
         let f: LoadGameModsFn = unsafe { std::mem::transmute(orig) };
-        unsafe { f(this, mods_tarray, force_reload) }
+        unsafe { f(this, mods_tarray, b_send_net_keep_alive) }
     } else {
         false
+    };
+
+    if ok {
+        if let Some(mods) = fingerprints.filter(|m| !m.is_empty()) {
+            unsafe { crate::loadfix::mod_cache::record_loaded_mods(this, mods) };
+        } else {
+            crate::loadfix::mod_cache::invalidate();
+        }
+    } else {
+        crate::loadfix::mod_cache::invalidate();
     }
+    ok
 }
 
 unsafe extern "system" fn load_map_hook(
@@ -592,6 +627,7 @@ unsafe extern "system" fn load_map_hook(
     let (_host, map) = unsafe { read_furl_host_map(url) };
     let real_map = !map.is_empty() && !is_menu_map(&map);
     if real_map {
+        crate::loadfix::set_mem_cache_enabled(true);
         on_loading_map(&map);
     }
     let _scope = crate::focusfix::LoadingScope::enter();
@@ -1084,6 +1120,15 @@ unsafe fn composite_gdi_text(
     }
 }
 
+const DT_RIGHT: u32 = 0x0002;
+const DT_VCENTER: u32 = 0x0004;
+const DT_SINGLELINE: u32 = 0x0020;
+/// Prevents Win32 `DrawTextW` from treating `&` as an accelerator mnemonic underline (`_`).
+pub(crate) const DT_NOPREFIX: u32 = 0x0800;
+const DT_END_ELLIPSIS: u32 = 0x8000;
+pub(crate) const OVERLAY_TEXT_FLAGS: u32 = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
+pub(crate) const OVERLAY_ELAPSED_FLAGS: u32 = DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX;
+
 fn overlay_thread_main(stop_event: *mut c_void) {
     const WS_POPUP: u32 = 0x8000_0000;
     const WS_EX_TOPMOST: u32 = 0x0000_0008;
@@ -1102,10 +1147,6 @@ fn overlay_thread_main(stop_event: *mut c_void) {
     const QS_ALLINPUT: u32 = 0x04FF;
     const WAIT_OBJECT_0: u32 = 0;
     const PM_REMOVE: u32 = 0x0001;
-    const DT_SINGLELINE: u32 = 0x0020;
-    const DT_END_ELLIPSIS: u32 = 0x8000;
-    const DT_RIGHT: u32 = 0x0002;
-    const DT_VCENTER: u32 = 0x0004;
 
     let hinst = unsafe { GetModuleHandleW(std::ptr::null()) };
     let class_str = format!("ArkJoinOverlayV1_{}", crate::host::payload_version());
@@ -1218,7 +1259,7 @@ fn overlay_thread_main(stop_event: *mut c_void) {
                         font_title,
                         &v.title,
                         Rect { left: 34, top: 10, right: PILL_W - 64, bottom: 32 },
-                        DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+                        OVERLAY_TEXT_FLAGS,
                         title_rgb,
                     );
                     composite_gdi_text(
@@ -1227,7 +1268,7 @@ fn overlay_thread_main(stop_event: *mut c_void) {
                         font_detail,
                         &v.elapsed_text,
                         Rect { left: PILL_W - 60, top: 10, right: PILL_W - 14, bottom: 32 },
-                        DT_SINGLELINE | DT_VCENTER | DT_RIGHT,
+                        OVERLAY_ELAPSED_FLAGS,
                         (0xE8, 0xA3, 0x28),
                     );
                     composite_gdi_text(
@@ -1236,7 +1277,7 @@ fn overlay_thread_main(stop_event: *mut c_void) {
                         font_detail,
                         &v.detail,
                         Rect { left: 34, top: 31, right: PILL_W - 14, bottom: 48 },
-                        DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+                        OVERLAY_TEXT_FLAGS,
                         (0x9A, 0xA9, 0xBC),
                     );
                 }
@@ -1390,5 +1431,12 @@ mod tests {
         m.on_game_context("MainMenu", false, false, 35_000);
         assert!(m.render_view(37_999, 0, 0).is_some());
         assert!(m.render_view(38_000, 0, 0).is_none());
+    }
+
+    #[test]
+    fn overlay_text_flags_include_dt_noprefix_for_ampersands() {
+        assert_eq!(DT_NOPREFIX, 0x0800);
+        assert_ne!(OVERLAY_TEXT_FLAGS & DT_NOPREFIX, 0);
+        assert_ne!(OVERLAY_ELAPSED_FLAGS & DT_NOPREFIX, 0);
     }
 }
