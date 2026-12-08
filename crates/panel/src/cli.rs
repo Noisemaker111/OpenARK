@@ -25,10 +25,14 @@ ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods 
 ark testmap down <name> [--purge]
 ark testmap list | status <name> [--json]
                              isolated test servers (own unit, ports, save, log, owner lock)
-ark stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--wait-client]
+ark staging up|status|refresh [--map <Map>] [--max-age-days <N>] [--force] [--json]
+                             keep resident stage-theisland up (zswap reclaimed, 3 Hz idle) for <=2 s staging
+ark stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--client-mode swarm|warm|none] [--wait-client]
                              verify a change on a staging copy of <Map>'s save with a client connected
-ark stage all --map <Map> [--livemods <so>] [--arkfix <so>] [--dry-run]
-                             both staged libraries (/srv/ark/gate/staging) in one go; builds that passed are skipped
+ark stage all --map <Map> [--livemods <so>] [--arkfix <so>] [--client-mode swarm|warm|none] [--dry-run]
+                             both staged libraries in one combined ~1.5 s pass; builds that passed are skipped
+ark release prepare|start|execute|status|watch|rollback ...
+                             durable VPS-side atomic release state machine (panel + all 6 maps + client payload)
 ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <list>|all] [--canary <empty-map>] [--empty-only] [--dry-run] | --testmap <name>
                              roll out a staging-passed change (empty map canary first, save populated maps,
                              then every other map at once); --testmap targets a --prod-gate --supervised
@@ -256,8 +260,10 @@ pub fn run(args: &[String], config: &Path) -> Result<(), String> {
         ["env", ref rest @ ..] => return crate::env::cmd_env(&c, rest),
         ["wait", ref rest @ ..] => return crate::wait::cmd_wait(&c, rest),
         ["testmap", ref rest @ ..] => return crate::testmap::cmd(&c, rest),
+        ["staging", ref rest @ ..] => return crate::testmap::cmd_staging(&c, rest),
         ["stage", ref rest @ ..] => return crate::gate::cmd_stage(&c, rest),
         ["promote", ref rest @ ..] => return crate::gate::cmd_promote(&c, rest),
+        ["release", ref rest @ ..] => return crate::gate::cmd_release(&c, rest),
         ["rollback", ref rest @ ..] => return crate::gate::cmd_rollback(&c, rest),
         ["gate", ref rest @ ..] => return crate::gate::cmd_gate(&c, rest),
         ["save-census", ref files @ ..] if (1..=2).contains(&files.len()) => return save_census(files),
