@@ -11,15 +11,20 @@ import type {
   StatusResp,
 } from "../lib/types";
 import {
+  BASELINE_SCALING,
   CAPACITY_COMPARE,
   CLIENT_COMPARE,
+  CLIENT_GPU_BASELINE_ROWS,
   CLIENT_WINS,
   COMBAT_WINS,
   DAY30_COMPARE,
+  DAY30_WINS,
   ECONOMICS_COMPARE,
   ECONOMICS_WINS,
+  PERF_UPDATES,
   TIMETOFUN_WINS,
   type Compare,
+  type PerfUpdateArea,
   type WinRow,
 } from "../lib/perfData";
 import { api, formatGb } from "../lib/api";
@@ -45,15 +50,15 @@ const OUTCOME_TABS: ReadonlyArray<{ id: HumanOutcomeId; num: string; short: stri
     id: "client_smoothness",
     num: "3",
     short: "Client FPS",
-    title: "3. Client smoothness & bases",
+    title: "3. Client frame rate & smoothness",
     question: "Does my game feel buttery or hitch constantly?",
   },
   {
     id: "combat_fairness",
     num: "4",
-    short: "Combat",
-    title: "4. Combat & hitreg fairness",
-    question: "Do my shots actually land where I aim?",
+    short: "Combat & Move",
+    title: "4. Combat, hitreg & movement feel",
+    question: "Do my shots land cleanly and can I walk past dinos without snapping back?",
   },
   {
     id: "day30_longevity",
@@ -65,15 +70,32 @@ const OUTCOME_TABS: ReadonlyArray<{ id: HumanOutcomeId; num: string; short: stri
   {
     id: "time_to_fun",
     num: "6",
-    short: "Time-to-Fun",
-    title: "6. Time-to-fun & zero-downtime ops",
+    short: "Join & Ops",
+    title: "6. Join, mod loading & zero-downtime ops",
     question: "How fast do I get in and stay playing?",
   },
 ];
 
-const fmt = (n: number) => (n >= 100 ? Math.round(n).toLocaleString() : String(Number(n.toFixed(n >= 10 ? 1 : 2))));
+const OUTCOME_SHORT: Record<HumanOutcomeId, string> = {
+  player_capacity: "Capacity",
+  hosting_economics: "Economics",
+  client_smoothness: "Client FPS",
+  combat_fairness: "Combat & Move",
+  day30_longevity: "Day-30",
+  time_to_fun: "Join & Ops",
+};
+
+const RECENT_UPDATE_LIMIT = 5;
+
+const fmt = (n: number) => {
+  if (Math.abs(n) >= 1000) return Math.round(n).toLocaleString();
+  if (Number.isInteger(n)) return String(n);
+  return String(Number(n.toFixed(Math.abs(n) >= 10 ? 1 : 2)));
+};
 
 function gain(c: Compare) {
+  if (!c.higherBetter && c.ours === 0 && c.stock > 0) return "eliminated";
+  if (c.higherBetter && c.stock === 0) return "improved";
   const x = c.higherBetter ? c.ours / c.stock : c.stock / c.ours;
   const word = c.word || (c.higherBetter || c.unit === "ms" ? "faster" : "less");
   if (x >= 1.95) return `${x >= 10 ? Math.round(x) : x.toFixed(1).replace(/\.0$/, "")}× ${word}`;
@@ -178,18 +200,18 @@ function LiveStoreDeltaStrip({ rows, source }: { rows?: CompareMetricRow[]; sour
 }
 
 function ClientGpuMatrix({ runs, source }: { runs: ClientMatrixRun[]; source?: string }) {
-  const gpuRuns = runs.filter((r) => r.renderer === "d3d11" || r.renderer === "vulkan");
+  const liveGpuRuns = source === "store" ? runs.filter((r) => r.renderer === "d3d11" || r.renderer === "vulkan") : [];
   return (
     <div className="border-t border-line bg-surface-2 px-4 py-3 space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="text-xs font-semibold text-fg">GPU, VRAM &amp; 1% / 0.1% low matrix (D3D11 vs Vulkan)</div>
+        <div className="text-xs font-semibold text-fg">Real GPU play measurements (D3D11 RTX 3070)</div>
         <span className="font-mono text-[11px] text-subtle">
-          {gpuRuns.length > 0
-            ? `${gpuRuns.length} ${source === "store" ? "live store" : "baseline"} GPU run${gpuRuns.length === 1 ? "" : "s"}`
-            : "Slots wired for Wave 3 GPU sweeps & live client reports"}
+          {liveGpuRuns.length > 0
+            ? `${liveGpuRuns.length} live store GPU run${liveGpuRuns.length === 1 ? "" : "s"}`
+            : `${CLIENT_GPU_BASELINE_ROWS.length} verified runs · commit b097ac2`}
         </span>
       </div>
-      {gpuRuns.length > 0 ? (
+      {liveGpuRuns.length > 0 ? (
         <div className="overflow-x-auto">
           <table className="w-full text-left font-mono text-[11px] border-collapse">
             <thead>
@@ -204,7 +226,7 @@ function ClientGpuMatrix({ runs, source }: { runs: ClientMatrixRun[]; source?: s
               </tr>
             </thead>
             <tbody className="divide-y divide-line/60 text-fg-2">
-              {gpuRuns.map((r) => (
+              {liveGpuRuns.map((r) => (
                 <tr key={r.id}>
                   <td className="py-1.5 pr-3 text-fg">
                     {r.scenario}
@@ -231,18 +253,35 @@ function ClientGpuMatrix({ runs, source }: { runs: ClientMatrixRun[]; source?: s
           </table>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono text-[11px]">
-          {[
-            ["Avg / 1% / 0.1% Low FPS", "D3D11 vs Vulkan"],
-            ["Dedicated VRAM & Spill", "1080p / 1440p / 4K"],
-            ["Megabase Fly-In Hitch", "3k → 50k pieces"],
-            ["Shader / PSO Stalls", "DXGI + NVML"],
-          ].map(([k, v]) => (
-            <div key={k} className="rounded border border-line bg-bg px-2.5 py-2 min-w-0">
-              <div className="text-fg-2 truncate">{k}</div>
-              <div className="text-subtle truncate">{v} · ready</div>
-            </div>
-          ))}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left font-mono text-[11px] border-collapse">
+            <thead>
+              <tr className="border-b border-line text-subtle">
+                <th className="py-1.5 pr-3 font-medium">Scene / Config</th>
+                <th className="py-1.5 pr-3 font-medium">Build</th>
+                <th className="py-1.5 pr-3 font-medium text-right">Median FPS</th>
+                <th className="py-1.5 pr-3 font-medium text-right">1% Low</th>
+                <th className="py-1.5 pr-3 font-medium text-right">p95 / p99</th>
+                <th className="py-1.5 pr-3 font-medium text-right">&gt;=100 ms</th>
+                <th className="py-1.5 font-medium text-right">Game Thread</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line/60 text-fg-2">
+              {CLIENT_GPU_BASELINE_ROWS.map((r) => (
+                <tr key={r.id}>
+                  <td className="py-1.5 pr-3 text-fg whitespace-nowrap">{r.config}</td>
+                  <td className={`py-1.5 pr-3 whitespace-nowrap ${r.build === "Stock" ? "text-muted" : "text-accent"}`}>
+                    {r.build}
+                  </td>
+                  <td className="py-1.5 pr-3 text-right whitespace-nowrap">{r.medianFps}</td>
+                  <td className="py-1.5 pr-3 text-right whitespace-nowrap">{r.onePctLow}</td>
+                  <td className="py-1.5 pr-3 text-right whitespace-nowrap">{r.p95p99}</td>
+                  <td className="py-1.5 pr-3 text-right whitespace-nowrap">{r.hitches100ms}</td>
+                  <td className="py-1.5 text-right whitespace-nowrap">{r.gameMs}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
@@ -261,6 +300,10 @@ export function PerformanceView({ status }: { status: StatusResp }) {
   const [compare, setCompare] = useState<MetricsCompareResp | null>(null);
   const [catalog, setCatalog] = useState<MetricsCatalogResp | null>(null);
   const [scaleMetric, setScaleMetric] = useState<"p99_ms" | "achieved_hz">("p99_ms");
+
+  // "What we updated" changelog filter + expansion
+  const [updateArea, setUpdateArea] = useState<PerfUpdateArea | "all">("all");
+  const [showAllUpdates, setShowAllUpdates] = useState(false);
 
   // 158-metric catalog drawer / expandable matrix state
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -289,6 +332,15 @@ export function PerformanceView({ status }: { status: StatusResp }) {
   const cpu = online.reduce((n, m) => n + (m.stats?.cpu_percent || 0), 0);
   const players = online.reduce((n, m) => n + m.players.length, 0);
 
+  const filteredUpdates = useMemo(() => {
+    if (updateArea === "all") return PERF_UPDATES;
+    return PERF_UPDATES.filter((u) => u.area === updateArea);
+  }, [updateArea]);
+
+  const visibleUpdates =
+    updateArea === "all" && !showAllUpdates ? filteredUpdates.slice(0, RECENT_UPDATE_LIMIT) : filteredUpdates;
+  const hiddenUpdateCount = filteredUpdates.length - visibleUpdates.length;
+
   const allMetrics = useMemo(() => {
     if (!catalog) return [];
     return catalog.outcomes.flatMap((o) => o.metrics);
@@ -313,36 +365,17 @@ export function PerformanceView({ status }: { status: StatusResp }) {
     });
   }, [allMetrics, pillarFilter, outcomeFilter, statusFilter, search]);
 
-  const jumpTo = (id: HumanOutcomeId) => {
-    document.getElementById(`outcome-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const jumpTo = (elementId: string) => {
+    document.getElementById(elementId)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  // Only let live ingested `/srv/ark/metrics` store curves override our updated verified baseline point.
   const scaling = compare?.scaling;
-  const stockCurve = scaling?.stock ?? [
-    {
-      player_count: 30,
-      variant: "stock",
-      achieved_hz: 30,
-      tick_mean_ms: 5.44,
-      tick_p99_ms: 171,
-      rss_mb: 7697,
-      net_kbps_per_player: 15,
-      cpu_pct: 100,
-    },
-  ];
-  const oursCurve = scaling?.ours ?? [
-    {
-      player_count: 30,
-      variant: "ours",
-      achieved_hz: 120,
-      tick_mean_ms: 1.05,
-      tick_p99_ms: 13.6,
-      rss_mb: 3669,
-      net_kbps_per_player: 0,
-      cpu_pct: 38,
-    },
-  ];
-  const cliffs = scaling?.cliffs;
+  const useStoreScaling = scaling?.source === "store" && (scaling.stock.length > 0 || scaling.ours.length > 0);
+  const stockCurve = useStoreScaling ? scaling.stock : BASELINE_SCALING.stock;
+  const oursCurve = useStoreScaling ? scaling.ours : BASELINE_SCALING.ours;
+  const cliffs = useStoreScaling ? scaling.cliffs : BASELINE_SCALING.cliffs;
+
   const totalMetrics = catalog?.total_metrics ?? 158;
   const liveReadyCount = catalog
     ? catalog.counts.live_server + catalog.counts.live_client + catalog.counts.benchmark
@@ -352,7 +385,7 @@ export function PerformanceView({ status }: { status: StatusResp }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted max-w-2xl">
-          Every measurement below maps to one of six outcomes players and hosts feel directly. Stock vs Ours is measured on the same maps and hardware, with live scaling curves wired to the cluster metrics store.
+          Every performance improvement we shipped and measured on the same maps and hardware, grouped by what players and hosts feel directly.
         </p>
         <Button size="sm" variant="secondary" onClick={() => void loadMetrics()}>
           <RefreshCw className="h-3.5 w-3.5" />
@@ -360,7 +393,7 @@ export function PerformanceView({ status }: { status: StatusResp }) {
         </Button>
       </div>
 
-      {/* Live cluster right-now bar + store status */}
+      {/* Live cluster right-now bar + quick navigation */}
       <Card className="px-4 py-3 space-y-2">
         {online.length > 0 ? (
           <div>
@@ -370,7 +403,7 @@ export function PerformanceView({ status }: { status: StatusResp }) {
               {players ? ` with ${players} player${players === 1 ? "" : "s"} on` : ""}.
             </div>
             <div className="mt-0.5 text-xs text-muted">
-              Stock ARK needs about 5.7 GB and 72% of a core for one empty map.
+              Stock ARK needs ~5.7 GB of RAM and 72% of a CPU core for a single empty map.
             </div>
           </div>
         ) : (
@@ -378,8 +411,11 @@ export function PerformanceView({ status }: { status: StatusResp }) {
         )}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
+            <Button size="sm" variant="ghost" onClick={() => jumpTo("perf-updates")}>
+              Updates ({PERF_UPDATES.length})
+            </Button>
             {OUTCOME_TABS.map((o) => (
-              <Button key={o.id} size="sm" variant="ghost" onClick={() => jumpTo(o.id)}>
+              <Button key={o.id} size="sm" variant="ghost" onClick={() => jumpTo(`outcome-${o.id}`)}>
                 <span className="font-mono text-subtle">{o.num}.</span>
                 {o.short}
               </Button>
@@ -395,12 +431,70 @@ export function PerformanceView({ status }: { status: StatusResp }) {
         </div>
       </Card>
 
+      {/* What we updated — date-ordered shipped performance changelog */}
+      <div id="perf-updates">
+        <Card className="overflow-hidden">
+          <CardHeader
+            title="What we updated"
+            description="Every shipped server, client, and rollout performance fix — newest first, with real Stock vs Ours measurements."
+            actions={
+              <Segmented
+                size="xs"
+                value={updateArea}
+                onChange={setUpdateArea}
+                options={[
+                  ["all", `All (${PERF_UPDATES.length})`],
+                  ["server", "Server"],
+                  ["client", "Client"],
+                  ["ops", "Ops"],
+                ]}
+              />
+            }
+          />
+          <div className="divide-y divide-line">
+            {visibleUpdates.map((u) => (
+              <div key={u.id} className="px-4 py-3">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                  <div className="text-sm font-medium text-fg min-w-0">{u.title}</div>
+                  <div className="font-mono text-xs font-semibold text-accent sm:shrink-0 sm:text-right">
+                    {u.headline}
+                  </div>
+                </div>
+                <div className="mt-1 text-xs text-muted">{u.detail}</div>
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-mono text-subtle">
+                    {u.date} · {u.scope} · {u.commit}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => jumpTo(`outcome-${u.outcome}`)}
+                    className="text-subtle hover:text-fg transition-colors"
+                  >
+                    See {OUTCOME_SHORT[u.outcome]} ↓
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          {updateArea === "all" && PERF_UPDATES.length > RECENT_UPDATE_LIMIT && (
+            <div className="border-t border-line bg-surface-2 px-4 py-2 flex items-center justify-between text-xs">
+              <span className="text-subtle">
+                Showing {visibleUpdates.length} of {PERF_UPDATES.length} shipped performance updates
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => setShowAllUpdates((v) => !v)}>
+                {showAllUpdates ? "Show latest only" : `Show ${hiddenUpdateCount} earlier updates`}
+              </Button>
+            </div>
+          )}
+        </Card>
+      </div>
+
       {/* Outcome 1: Player Capacity Cliff */}
       <div id="outcome-player_capacity">
         <Card className="overflow-hidden">
           <CardHeader
             title="1. Player capacity cliff"
-            description="How many players before the map lags? Locked 30 / 60 / 120 Hz scaling from 1 to 1,000 players."
+            description="How many players before the map lags? Waves 10–15 cut active 30-player CPU 7.3× (112.4% → 15.3%) and p99 ticks 171 → 4.0–6.5 ms @ ~116 Hz."
             actions={
               <Segmented
                 size="xs"
@@ -423,9 +517,9 @@ export function PerformanceView({ status }: { status: StatusResp }) {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-xs font-mono">
               {(
                 [
-                  ["30 Hz official floor (<=33.3 ms)", cliffs?.stock.hz30, cliffs?.ours.hz30],
-                  ["60 Hz smooth PvP (<=16.7 ms)", cliffs?.stock.hz60, cliffs?.ours.hz60],
-                  ["120 Hz esports (<=8.3 ms)", cliffs?.stock.hz120, cliffs?.ours.hz120],
+                  ["30 Hz official floor (<=33.3 ms)", cliffs.stock.hz30, cliffs.ours.hz30],
+                  ["60 Hz smooth PvP (<=16.7 ms)", cliffs.stock.hz60, cliffs.ours.hz60],
+                  ["120 Hz esports (<=8.3 ms)", cliffs.stock.hz120, cliffs.ours.hz120],
                 ] as const
               ).map(([label, sVal, oVal]) => (
                 <div key={label} className="rounded border border-line bg-surface-2 px-3 py-2">
@@ -433,16 +527,16 @@ export function PerformanceView({ status }: { status: StatusResp }) {
                   <div className="mt-1 flex items-baseline justify-between gap-2">
                     <span className="text-subtle">Stock: {sVal != null ? `${sVal}p` : "<30p"}</span>
                     <span className="font-semibold text-accent">
-                      Ours: {oVal != null ? `${oVal}p+` : scaling?.source === "store" ? "measured" : "1.05 ms mean"}
+                      Ours: {oVal != null ? `${oVal}p+` : useStoreScaling ? "measured" : "0.98 ms GT"}
                     </span>
                   </div>
                 </div>
               ))}
             </div>
             <div className="text-xs text-subtle">
-              {scaling?.source === "store"
+              {useStoreScaling
                 ? `Live scaling curve from /srv/ark/metrics (${stockCurve.length} Stock, ${oursCurve.length} Ours points).`
-                : "Today's verified 30-player Stock-vs-Ours point is plotted above; 70 → 1,000 player steps populate automatically once Wave 2 arkswarm sweeps are ingested."}
+                : "Verified Waves 10–15 30-player active-dino point plotted above (171 ms → 4.0 ms p99 @ 117 Hz, 15.3% CPU); 70 → 1,000 player sweeps populate automatically when ingested."}
             </div>
           </div>
           <Bars rows={CAPACITY_COMPARE} />
@@ -455,7 +549,7 @@ export function PerformanceView({ status }: { status: StatusResp }) {
         <Card className="overflow-hidden">
           <CardHeader
             title="2. Hosting economics"
-            description="What does a real cluster cost to run? Memory density, idle CPU draw, and players per core."
+            description="What does a real cluster cost to run? Waves 1–3 cut marginal RAM 9.2× (5,871 → 633–642 MiB/map) and idle 6-map CPU to ~18% of one core."
           />
           <Bars rows={ECONOMICS_COMPARE} />
           <div className="border-t border-line">
@@ -465,12 +559,12 @@ export function PerformanceView({ status }: { status: StatusResp }) {
         </Card>
       </div>
 
-      {/* Outcome 3: Client Smoothness & Bases */}
+      {/* Outcome 3: Client Frame Rate & Smoothness */}
       <div id="outcome-client_smoothness">
         <Card className="overflow-hidden">
           <CardHeader
-            title="3. Client smoothness & bases"
-            description="Does my game feel buttery or hitch constantly? Base chunk collapse, CPU FPS, tame render time, and GPU/VRAM pacing."
+            title="3. Client frame rate & smoothness"
+            description="Does my game feel buttery or hitch constantly? Real RTX 3070 play (+69% FPS, 0 big hitches), live graphics fixes, durable FPS cap, and megabase chunk merging."
           />
           <Bars rows={CLIENT_COMPARE} />
           <div className="border-t border-line">
@@ -481,12 +575,12 @@ export function PerformanceView({ status }: { status: StatusResp }) {
         </Card>
       </div>
 
-      {/* Outcome 4: Combat & Hitreg Fairness */}
+      {/* Outcome 4: Combat, Hitreg & Movement Feel */}
       <div id="outcome-combat_fairness">
         <Card className="overflow-hidden">
           <CardHeader
-            title="4. Combat & hitreg fairness"
-            description="Do my shots actually land where I aim? High-rate sync, live animated hitboxes, 0 ms hitreg settle, and 0% reload lock."
+            title="4. Combat, hitreg & movement feel"
+            description="Do my shots land cleanly and can I walk past dinos without snapping back? Zero dino-tail rubberbanding, 1,000 Hz nearby sync, animated hitboxes, and 0 ms arrow settle."
           />
           <WinRows rows={COMBAT_WINS} />
           <LiveStoreDeltaStrip rows={compare?.by_outcome.combat_fairness} source={compare?.source} />
@@ -498,19 +592,22 @@ export function PerformanceView({ status }: { status: StatusResp }) {
         <Card className="overflow-hidden">
           <CardHeader
             title="5. Day-30 longevity"
-            description="Does it stay fast after a month of megabases and breeding? Autosave pauses, adaptive tick, zero-poll mods, and zswap."
+            description="Does it stay fast after a month of megabases and breeding? 9.9× fewer instructions/tick, 17× less background CPU, 0.19 s forked autosaves, and 6.25× cold-page compression."
           />
           <Bars rows={DAY30_COMPARE} />
+          <div className="border-t border-line">
+            <WinRows rows={DAY30_WINS} />
+          </div>
           <LiveStoreDeltaStrip rows={compare?.by_outcome.day30_longevity} source={compare?.source} />
         </Card>
       </div>
 
-      {/* Outcome 6: Time-to-Fun & Zero-Downtime Ops */}
+      {/* Outcome 6: Join, Mod Loading & Zero-Downtime Ops */}
       <div id="outcome-time_to_fun">
         <Card className="overflow-hidden">
           <CardHeader
-            title="6. Time-to-fun & zero-downtime ops"
-            description="How fast do I get in and stay playing? Fast server browser, 0 s crash rejoin, 2.7× cold load, and 9.7 s live cluster rollouts."
+            title="6. Join, mod loading & zero-downtime ops"
+            description="How fast do I get in and stay playing? 16 s 6-map atomic rollouts (52 ms swap, 0 drops), 2.7× faster client load, 1.8× faster server boot, and 0 s crash rejoin."
           />
           <WinRows rows={TIMETOFUN_WINS} />
           <LiveStoreDeltaStrip rows={compare?.by_outcome.time_to_fun} source={compare?.source} />
