@@ -406,12 +406,26 @@ pub const FRAME_END_SYNC_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57,
 /// `FLatentActionManager::ProcessLatentActions(UObject*, float)` — exact O(1) hash probe skipping `FWeakObjectPtr::operator=`.
 pub const PROCESS_LATENT_ACTIONS: usize = 0x26eaf40;
 pub const PROCESS_LATENT_ACTIONS_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+pub const LATENT_ACTIONS_NUM: usize = 0x08;
+pub const LATENT_ACTIONS_ALLOC_INLINE: usize = 0x10;
+pub const LATENT_ACTIONS_ALLOC_NUM_BITS: usize = 0x28;
+pub const LATENT_ACTIONS_NUM_FREE: usize = 0x34;
 pub const LATENT_ACTIONS_INLINE_HASH: usize = 0x38;
 pub const LATENT_ACTIONS_SEC_HASH: usize = 0x40;
 pub const LATENT_ACTIONS_HASH_SIZE: usize = 0x48;
 pub const LATENT_DEAD_OBJECTS_NUM: usize = 0xa8;
 pub const LATENT_PAIR_STRIDE: usize = 0x60;
 pub const LATENT_PAIR_NEXT_ID: usize = 0x58;
+
+// Verified Linux Wave 17 hook sites (v361.7, objdump/pdbscan-verified).
+/// `AWorldSettings::Tick(float DeltaSeconds)` (0x299f020): 10 s perf EMA + stasis timeout sweep.
+pub const WORLD_SETTINGS_TICK: usize = 0x299f020;
+pub const WORLD_SETTINGS_TICK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54];
+/// `AShooterGameSession::Tick` pending-broadcast flag (`[this+0x640]`, verified in `0xec4afb`).
+pub const SESSION_PENDING_BROADCAST: usize = 0x640;
+/// `UWorld::ProcessLevelStreamingVolumes(FVector* OverrideViewLocation)` (0x26fd530).
+pub const PROCESS_LEVEL_STREAMING_VOLUMES: usize = 0x26fd530;
+pub const PROCESS_LEVEL_STREAMING_VOLUMES_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54];
 
 /// `AMatineeActorManager::Tick` (0x26b3be0) and `AMatineeActor::MatineeActorManager` (+0x4e8, verified from `AMatineeActor::Tick` 0x269f810).
 pub const MATINEE_MANAGER_TICK: usize = 0x26b3be0;
@@ -461,6 +475,15 @@ pub const UOBJECT_FIND_FUNCTION_CHECKED: usize = 0x1d34e10;
 /// `UFunction::FunctionFlags` offset (+0x90, verified from `UObject::ProcessEvent` 0x1d34e53 `test [r12+91h], 4` = `FUNC_Native 0x400`).
 pub const UFUNCTION_FLAGS: usize = 0x90;
 pub const FUNC_NATIVE: u32 = 0x0000_0400;
+
+/// `AShooterGameState::Tick(float DeltaSeconds)` (0xed79b0) and `ServerFramerate` (+0x578, verified `ed800e`).
+/// Also `AController::Pawn` (+0x490, verified `AController::SetPawn` 0x25b7c20).
+pub const SHOOTER_GAME_STATE_TICK: usize = 0xed79b0;
+pub const SHOOTER_GAME_STATE_TICK_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53,
+];
+pub const GAME_STATE_SERVER_FRAMERATE: usize = 0x578;
+pub const CONTROLLER_PAWN: usize = 0x490;
 
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///

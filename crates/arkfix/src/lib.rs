@@ -8,6 +8,7 @@ mod cpu_matinee;
 mod cpu_wave10;
 mod cpu_wave12;
 mod cpu_wave14;
+mod cpu_wave17;
 mod crashlog;
 mod find_func;
 mod fname;
@@ -80,6 +81,7 @@ pub(crate) const BIT_THROTTLE_RCON: u64 = 1 << 34;
 pub(crate) const BIT_THROTTLE_WORLD_LOOPS: u64 = 1 << 35;
 pub(crate) const BIT_RAM_OPT: u64 = 1 << 36;
 pub(crate) const BIT_GT_FAST_PATH: u64 = 1 << 37;
+pub(crate) const BIT_WORLD_TICK_OPT: u64 = 1 << 38;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -556,6 +558,34 @@ fn fixes() -> Vec<Fix> {
             prologue: Prologue(ark_server_abi::offsets::ACTOR_PERF_THROTTLED_TICK_PROLOGUE),
             replacement: cpu_wave14::fast_perf_throttled_tick as *const () as usize,
             original: &cpu_wave14::PERF_THROTTLED_TICK_ORIG,
+        },
+        Fix {
+            name: "AWorldSettings::Tick normalizes stasis timeout sweeps to stock 30 Hz with exact accumulated dt",
+            addr: ark_server_abi::offsets::WORLD_SETTINGS_TICK,
+            prologue: Prologue(ark_server_abi::offsets::WORLD_SETTINGS_TICK_PROLOGUE),
+            replacement: cpu_wave17::fast_world_settings_tick as *const () as usize,
+            original: &cpu_wave17::WORLD_SETTINGS_TICK_ORIG,
+        },
+        Fix {
+            name: "AShooterGameState::Tick runs at stock 30 Hz with exact dt (16x fewer PerformanceThrottledActors DRAM misses)",
+            addr: ark_server_abi::offsets::SHOOTER_GAME_STATE_TICK,
+            prologue: Prologue(ark_server_abi::offsets::SHOOTER_GAME_STATE_TICK_PROLOGUE),
+            replacement: cpu_wave17::fast_game_state_tick as *const () as usize,
+            original: &cpu_wave17::GAME_STATE_TICK_ORIG,
+        },
+        Fix {
+            name: "AShooterGameSession::Tick polls idle session queues at 10 Hz (instant 120 Hz when non-empty)",
+            addr: ark_server_abi::offsets::SESSION_TICK_ADDR,
+            prologue: Prologue(ark_server_abi::offsets::SESSION_TICK_PROLOGUE),
+            replacement: cpu_wave17::fast_game_session_tick as *const () as usize,
+            original: &cpu_wave17::GAME_SESSION_TICK_ORIG,
+        },
+        Fix {
+            name: "UWorld::ProcessLevelStreamingVolumes runs per-tick streaming volume checks at 15 Hz",
+            addr: ark_server_abi::offsets::PROCESS_LEVEL_STREAMING_VOLUMES,
+            prologue: Prologue(ark_server_abi::offsets::PROCESS_LEVEL_STREAMING_VOLUMES_PROLOGUE),
+            replacement: cpu_wave17::fast_process_streaming_volumes as *const () as usize,
+            original: &cpu_wave17::STREAMING_VOLUMES_ORIG,
         },
     ]
 }

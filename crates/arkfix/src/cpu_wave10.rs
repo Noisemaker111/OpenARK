@@ -1,9 +1,10 @@
 //! Wave 10 CPU optimizations: inline PhysX task dispatch, headless render-fence skip, and exact O(1) latent-action probe.
-use crate::{BIT_FAST_LATENT, BIT_NO_RENDER_SYNC, BIT_PHYSX_INLINE, active_gt_fast};
+use crate::{BIT_FAST_LATENT, BIT_NO_RENDER_SYNC, BIT_PHYSX_INLINE, BIT_WORLD_TICK_OPT, active_gt_fast};
 use ark_server_abi::offsets::{
-    GUOBJECT_CHUNKS, GUOBJECT_NUM, LATENT_ACTIONS_HASH_SIZE, LATENT_ACTIONS_INLINE_HASH, LATENT_ACTIONS_SEC_HASH,
-    LATENT_DEAD_OBJECTS_NUM, LATENT_PAIR_NEXT_ID, LATENT_PAIR_STRIDE, OBJ_INDEX, PX_DISPATCHER_RUN_PROFILED,
-    PX_TASK_VSLOT_RELEASE, PX_TASK_VSLOT_RUN,
+    GUOBJECT_CHUNKS, GUOBJECT_NUM, LATENT_ACTIONS_ALLOC_INLINE, LATENT_ACTIONS_ALLOC_NUM_BITS,
+    LATENT_ACTIONS_HASH_SIZE, LATENT_ACTIONS_INLINE_HASH, LATENT_ACTIONS_NUM, LATENT_ACTIONS_NUM_FREE,
+    LATENT_ACTIONS_SEC_HASH, LATENT_DEAD_OBJECTS_NUM, LATENT_PAIR_NEXT_ID, LATENT_PAIR_STRIDE, OBJ_INDEX,
+    PX_DISPATCHER_RUN_PROFILED, PX_TASK_VSLOT_RELEASE, PX_TASK_VSLOT_RUN,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -99,6 +100,39 @@ unsafe fn read_uobject_serial(obj: usize) -> Option<(i32, i32)> {
     Some((idx, serial))
 }
 
+/// Zero-`GUObjectArray` L1-local probe for small `FLatentActionManager::Actions` (<= 32 slots):
+/// scans set bits of the inline allocation word (`mgr + 0x10`) comparing `data[slot].obj_idx`
+/// against `obj_idx` without touching the 24 MB `GUObjectArray` to fetch `SerialNumber`.
+/// Returns `Some(true)` if provably absent (safe to skip), `Some(false)` if `obj_idx` matched
+/// (caller must run exact serial check/original), or `None` if `arr_num > 32` (use hash probe).
+#[inline]
+pub(crate) fn latent_small_scan_skip_pure(
+    arr_num: i32,
+    num_free: i32,
+    num_bits: i32,
+    alloc_word0: u32,
+    obj_idx: i32,
+    mut slot_obj_idx: impl FnMut(usize) -> i32,
+) -> Option<bool> {
+    if arr_num <= 0 || num_bits <= 0 || arr_num <= num_free {
+        return Some(true);
+    }
+    if arr_num > 32 || num_bits > 32 {
+        return None;
+    }
+    let limit = arr_num.min(num_bits) as usize;
+    let mask = if limit >= 32 { u32::MAX } else { (1u32 << limit) - 1 };
+    let mut bits = alloc_word0 & mask;
+    while bits != 0 {
+        let slot = bits.trailing_zeros() as usize;
+        bits &= bits - 1;
+        if slot_obj_idx(slot) == obj_idx {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
 /// Fast-path for `FLatentActionManager::ProcessLatentActions` (0x26eaf40): skips `ProcessedThisFrame`
 /// lookup, `FWeakObjectPtr::operator=`, and `IsValid` when `in_object` has no entry in `Actions`.
 pub(crate) extern "C" fn fast_process_latent_actions(mgr: usize, in_object: usize, delta_time: f32) {
@@ -110,6 +144,32 @@ pub(crate) extern "C" fn fast_process_latent_actions(mgr: usize, in_object: usiz
                 if hash_size <= 0 {
                     return;
                 }
+                let data = *(mgr as *const *const u8);
+                if active_gt_fast(BIT_WORLD_TICK_OPT) {
+                    let arr_num = *((mgr + LATENT_ACTIONS_NUM) as *const i32);
+                    let num_free = *((mgr + LATENT_ACTIONS_NUM_FREE) as *const i32);
+                    let num_bits = *((mgr + LATENT_ACTIONS_ALLOC_NUM_BITS) as *const i32);
+                    let alloc_word0 = *((mgr + LATENT_ACTIONS_ALLOC_INLINE) as *const u32);
+                    let obj_idx = *((in_object + OBJ_INDEX) as *const i32);
+                    if let Some(can_skip) = latent_small_scan_skip_pure(
+                        arr_num,
+                        num_free,
+                        num_bits,
+                        alloc_word0,
+                        obj_idx,
+                        |slot| {
+                            if data.is_null() {
+                                -1
+                            } else {
+                                *(data.add(slot * LATENT_PAIR_STRIDE) as *const i32)
+                            }
+                        },
+                    ) {
+                        if can_skip {
+                            return;
+                        }
+                    }
+                }
                 if let Some((obj_idx, serial)) = read_uobject_serial(in_object) {
                     if serial == 0 {
                         return;
@@ -120,7 +180,6 @@ pub(crate) extern "C" fn fast_process_latent_actions(mgr: usize, in_object: usiz
                     } else {
                         sec
                     };
-                    let data = *(mgr as *const *const u8);
                     let skip = latent_can_skip_pure(
                         dead_num,
                         hash_size,
@@ -173,5 +232,18 @@ mod tests {
         assert!(latent_can_skip_pure(0, 16, 100, 56, |b| if b == ((100 ^ 56) & 15) as usize { 0 } else { -1 }, entry_at));
         // Empty bucket -> skip!
         assert!(latent_can_skip_pure(0, 16, 999, 123, bucket_for, entry_at));
+    }
+
+    #[test]
+    fn latent_small_scan_avoids_guobject_lookup_when_empty_or_absent() {
+        // Empty or all slots freed -> skip immediately.
+        assert_eq!(latent_small_scan_skip_pure(0, 0, 0, 0, 42, |_| panic!("must not read")), Some(true));
+        assert_eq!(latent_small_scan_skip_pure(4, 4, 4, 0, 42, |_| panic!("must not read")), Some(true));
+        // 2 active entries at slots 0 and 2 (bitmask 0b0101): absent -> skip, present -> Some(false).
+        let ids = [100, 999, 200, 999];
+        assert_eq!(latent_small_scan_skip_pure(4, 2, 4, 0b0101, 999, |s| ids[s]), Some(true));
+        assert_eq!(latent_small_scan_skip_pure(4, 2, 4, 0b0101, 200, |s| ids[s]), Some(false));
+        // >32 slots -> falls back to hash probe.
+        assert_eq!(latent_small_scan_skip_pure(40, 0, 40, u32::MAX, 42, |_| 0), None);
     }
 }
