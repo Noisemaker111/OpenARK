@@ -9,9 +9,10 @@
  *                                                                    sign local ark_payload.dll into <dir> (e.g. Win64/ark-payload)
  */
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
 import { REPO, shQuote, sshRun } from "./lib/ssh.ts";
 import { runBuild } from "./vps/build.ts";
 
@@ -94,6 +95,15 @@ function resolveDllPath(explicit: string, fileName: string, noBuild: boolean): s
   return existsSync(legacyRelease) ? legacyRelease : vpsOut;
 }
 
+export function compressDllGzip9(bytes: Buffer): Buffer {
+  return gzipSync(bytes, { level: 9 });
+}
+
+export function formatGzipRatio(rawBytes: number, gzBytes: number): string {
+  const ratio = rawBytes / Math.max(1, gzBytes);
+  return `${(rawBytes / 1024).toFixed(1)} KB raw -> ${(gzBytes / 1024).toFixed(1)} KB gzip (${ratio.toFixed(2)}x)`;
+}
+
 async function uploadAtomic(remotePath: string, data: Buffer | string) {
   const tmp = `${remotePath}.new`;
   const r = await sshRun(`mkdir -p $(dirname ${shQuote(remotePath)}) && cat > ${shQuote(tmp)}`, { input: data });
@@ -148,13 +158,21 @@ async function main() {
         null,
         2,
       ) + "\n";
+    const gzBytes = compressDllGzip9(bytes);
     await uploadAtomic("/srv/ark/client/d3d11.dll", bytes);
+    await uploadAtomic("/srv/ark/client/d3d11.dll.gz", gzBytes);
     await uploadAtomic("/srv/ark/client/loader.json", meta);
     const fin = await sshRun(
-      "mkdir -p /srv/ark/client/payloads && mv -f /srv/ark/client/d3d11.dll.new /srv/ark/client/d3d11.dll && mv -f /srv/ark/client/loader.json.new /srv/ark/client/loader.json && sha256sum /srv/ark/client/d3d11.dll | cut -c1-16",
+      "mkdir -p /srv/ark/client/payloads && " +
+        "mv -f /srv/ark/client/d3d11.dll.new /srv/ark/client/d3d11.dll && " +
+        "mv -f /srv/ark/client/d3d11.dll.gz.new /srv/ark/client/d3d11.dll.gz && " +
+        "mv -f /srv/ark/client/loader.json.new /srv/ark/client/loader.json && " +
+        "sha256sum /srv/ark/client/d3d11.dll | cut -c1-16",
     );
     if (fin.status !== 0) process.exit(fin.status ?? 1);
-    console.log(`published one-time loader d3d11.dll v${LOADER_VERSION} (${(bytes.length / 1024).toFixed(0)} KB, sha256 ${sha.slice(0, 16)})`);
+    console.log(
+      `published one-time loader d3d11.dll v${LOADER_VERSION} (${formatGzipRatio(bytes.length, gzBytes.length)}, sha256 ${sha.slice(0, 16)})`,
+    );
     process.exit(0);
   }
 
@@ -219,13 +237,16 @@ async function main() {
 
   const note = opt("note", tag ? `payload v${version} (${tag})` : `payload v${version}`);
   const bytes = readFileSync(dll);
+  const gzBytes = compressDllGzip9(bytes);
   const manifest = buildSignedManifest(bytes, version, note, priv, pub);
   const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`;
 
   await uploadAtomic(`/srv/ark/client/payloads/v${version}.dll`, bytes);
+  await uploadAtomic(`/srv/ark/client/payloads/v${version}.dll.gz`, gzBytes);
   await uploadAtomic(`/srv/ark/client/payloads/v${version}.json`, manifestJson);
   const fin = await sshRun(
     `mv -f /srv/ark/client/payloads/v${version}.dll.new /srv/ark/client/payloads/v${version}.dll && ` +
+      `mv -f /srv/ark/client/payloads/v${version}.dll.gz.new /srv/ark/client/payloads/v${version}.dll.gz && ` +
       `mv -f /srv/ark/client/payloads/v${version}.json.new /srv/ark/client/payloads/v${version}.json && ` +
       `cp -f /srv/ark/client/payloads/v${version}.json /srv/ark/client/payload-latest.json.new && ` +
       `mv -f /srv/ark/client/payload-latest.json.new /srv/ark/client/payload-latest.json && ` +
@@ -233,7 +254,7 @@ async function main() {
   );
   if (fin.status !== 0) process.exit(fin.status ?? 1);
   console.log(
-    `published signed payload v${version} (${(statSync(dll).size / 1024).toFixed(0)} KB, sha256 ${manifest.sha256.slice(0, 16)}, sig ${manifest.sig.slice(0, 16)}...)`,
+    `published signed payload v${version} (${formatGzipRatio(bytes.length, gzBytes.length)}, sha256 ${manifest.sha256.slice(0, 16)}, sig ${manifest.sig.slice(0, 16)}...)`,
   );
 }
 
