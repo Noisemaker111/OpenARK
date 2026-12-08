@@ -764,9 +764,9 @@ mod tests {
             run_delta_slice_route_init(
                 &mut arr as *mut TArray<usize>,
                 4,
-                |ptr, bytes| unsafe { libc::realloc(ptr, bytes) },
-                |ptr| unsafe { libc::free(ptr) },
-                |a| unsafe {
+                |ptr, bytes| libc::realloc(ptr, bytes),
+                |ptr| libc::free(ptr),
+                |a| {
                     let slice = std::slice::from_raw_parts_mut((*a).data, (*a).num as usize);
                     visited.extend_from_slice(slice);
                     // Simulate actor 201 destroying itself (null slot) and actor 200 spawning 3 child actors.

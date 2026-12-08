@@ -708,22 +708,22 @@ mod tests {
         assert!(!removed.get(), "old item must NEVER be removed when AddNewItem fails");
 
         // Order check: AddNewItem MUST run before RemoveItem.
-        let mut events: Vec<&'static str> = Vec::new();
+        let events = std::cell::RefCell::new(Vec::<&'static str>::new());
         let res = execute_zero_loss_conversion(
             5,
             100,
             |qty| {
                 assert_eq!(qty, 5);
-                events.push("add");
+                events.borrow_mut().push("add");
                 Some(0xBEEF)
             },
             || {
-                events.push("remove");
+                events.borrow_mut().push("remove");
                 true
             },
         );
         assert_eq!(res, Ok(vec![0xBEEF]));
-        assert_eq!(events, vec!["add", "remove"]);
+        assert_eq!(*events.borrow(), vec!["add", "remove"]);
     }
 
     #[test]

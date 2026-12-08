@@ -12,7 +12,7 @@ pub use ark_contracts::sha256::{hash_mod, sha256_bytes as hash_bytes, sha256_fil
 pub use crate::util::now_unix;
 pub use plan::plan_canary_order;
 pub use promote::cmd_promote;
-pub use release::{cmd_release, load_live_release};
+pub use release::cmd_release;
 pub use rollback::cmd_rollback;
 pub use stage::{cmd_stage, stage_mod_live};
 pub use status::{cmd_gate, gate_status_json};
