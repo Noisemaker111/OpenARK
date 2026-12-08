@@ -1,0 +1,1202 @@
+//! Server-controlled map player/friendly 4 Hz streaming, skull suicide, admin map teleport, and death waypoint tracking.
+use ark_contracts::kv::parse_kv;
+use ark_contracts::paths::LIVE_SETTINGS_KV;
+use ark_server_abi::offsets::WILD_TEAM_MAX;
+use ark_server_abi::ue::to_world;
+use std::path::Path;
+
+pub const MAP_POLICY_TXT: &str = "map-policy.txt";
+pub const SUICIDE_COOLDOWN_MS: u64 = 5_000;
+pub const MOVE_EPSILON_UU: f32 = 15.0;
+pub const YAW_EPSILON_DEG: f32 = 3.0;
+pub const MAX_WIRE_LEN: usize = 840;
+
+pub const FLAG_ALIVE: u8 = 1 << 0;
+pub const FLAG_RIDING: u8 = 1 << 1;
+pub const FLAG_SHOULDER_PET: u8 = 1 << 2;
+pub const FLAG_CARRIED: u8 = 1 << 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PlayersVisible {
+    Off,
+    Tribe,
+    #[default]
+    All,
+}
+
+impl PlayersVisible {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" | "none" | "false" | "0" => Some(Self::Off),
+            "tribe" | "allies" | "team" | "1" => Some(Self::Tribe),
+            "all" | "everyone" | "true" | "2" => Some(Self::All),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Tribe => "tribe",
+            Self::All => "all",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum BedRemoteWake {
+    /// Vanilla policy: alive fast-travel requires standing within 20 m of an owned source bed.
+    #[default]
+    Off,
+    /// Server-assisted safe keep-inventory teleport to `bed_loc + PlayerSpawnLocOffset` (sets bed cooldown).
+    Teleport,
+}
+
+impl BedRemoteWake {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" | "false" | "0" | "vanilla" => Some(Self::Off),
+            "on" | "true" | "1" | "teleport" | "keep" => Some(Self::Teleport),
+            _ => None,
+        }
+    }
+
+    pub fn is_enabled(self) -> bool {
+        matches!(self, Self::Teleport)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct MapPolicy {
+    pub players_visible: PlayersVisible,
+    pub bed_remote_wake: BedRemoteWake,
+}
+
+impl MapPolicy {
+    /// Parses policy starting from PvE-friendly defaults (`players=all`, `bed_remote_wake=off`),
+    /// applying `live-settings.kv` first and then per-map `map-policy.txt` as override.
+    pub fn from_sources(live_settings_kv: Option<&str>, map_policy_txt: Option<&str>) -> Self {
+        let mut policy = Self::default();
+        if let Some(raw) = live_settings_kv {
+            policy.apply_kv(raw);
+        }
+        if let Some(raw) = map_policy_txt {
+            policy.apply_kv(raw);
+        }
+        policy
+    }
+
+    fn apply_kv(&mut self, raw: &str) {
+        for (k, v) in parse_kv(raw) {
+            match k.to_ascii_lowercase().as_str() {
+                "players" | "map_players_visible" | "mapplayersvisible" => {
+                    if let Some(p) = PlayersVisible::parse(&v) {
+                        self.players_visible = p;
+                    }
+                }
+                "bed_remote_wake" | "bedremotewake" | "map_bed_fast_travel" | "mapbedfasttravel" => {
+                    if let Some(b) = BedRemoteWake::parse(&v) {
+                        self.bed_remote_wake = b;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Loads effective map policy from `<dir>/live-settings.kv` and `<dir>/map-policy.txt`.
+pub fn load_policy(dir: &Path) -> MapPolicy {
+    let kv = std::fs::read_to_string(dir.join(LIVE_SETTINGS_KV)).ok();
+    let pol = std::fs::read_to_string(dir.join(MAP_POLICY_TXT)).ok();
+    MapPolicy::from_sources(kv.as_deref(), pol.as_deref())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Identity {
+    pub steam64: u64,
+    pub player_id: i64,
+    pub tribe_id: i32,
+}
+
+impl Identity {
+    pub fn same_player(self, other: Self) -> bool {
+        (self.steam64 != 0 && self.steam64 == other.steam64)
+            || (self.player_id > 0 && self.player_id == other.player_id)
+    }
+
+    pub fn matches_query(self, query: u64) -> bool {
+        if query == 0 {
+            return false;
+        }
+        (self.steam64 != 0 && self.steam64 == query)
+            || (self.player_id > 0 && self.player_id as u64 == query)
+    }
+}
+
+/// True when `viewer` may see another player `target` on the map / overhead ESP.
+/// Excludes `viewer` themselves so clients do not receive duplicate self-markers.
+pub fn can_see_other(policy: PlayersVisible, viewer: Identity, target: Identity) -> bool {
+    if viewer.same_player(target) {
+        return false;
+    }
+    match policy {
+        PlayersVisible::Off => false,
+        PlayersVisible::Tribe => viewer.tribe_id >= WILD_TEAM_MAX && viewer.tribe_id == target.tribe_id,
+        PlayersVisible::All => true,
+    }
+}
+
+/// True when `viewer` is permitted to inspect `target`'s live loadout and pets/mount.
+/// Self-inspection is always allowed; other players follow `map_players_visible`.
+pub fn can_inspect(policy: PlayersVisible, viewer: Identity, target: Identity) -> bool {
+    viewer.same_player(target) || can_see_other(policy, viewer, target)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerSnapshot {
+    pub id: Identity,
+    pub name: String,
+    pub pos: [f32; 3],
+    pub yaw: f32,
+    pub hp_pct: u8,
+    pub flags: u8,
+}
+
+pub fn clean_wire_name(raw: &str, max_chars: usize) -> String {
+    raw.chars()
+        .filter(|c| !matches!(c, '"' | '|' | ';' | '\\' | '\t' | '\n' | '\r') && !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(max_chars)
+        .collect()
+}
+
+pub fn player_moved_or_changed(prev: &PlayerSnapshot, cur: &PlayerSnapshot) -> bool {
+    if prev.id != cur.id || prev.flags != cur.flags || prev.hp_pct != cur.hp_pct || prev.name != cur.name {
+        return true;
+    }
+    let dx = cur.pos[0] - prev.pos[0];
+    let dy = cur.pos[1] - prev.pos[1];
+    let dz = cur.pos[2] - prev.pos[2];
+    if dx * dx + dy * dy + dz * dz > MOVE_EPSILON_UU * MOVE_EPSILON_UU {
+        return true;
+    }
+    let dyaw = ((cur.yaw - prev.yaw + 540.0).rem_euclid(360.0) - 180.0).abs();
+    dyaw > YAW_EPSILON_DEG
+}
+
+pub fn list_changed(prev: &[PlayerSnapshot], cur: &[PlayerSnapshot]) -> bool {
+    if prev.len() != cur.len() {
+        return true;
+    }
+    prev.iter().zip(cur.iter()).any(|(a, b)| player_moved_or_changed(a, b))
+}
+
+pub fn encode_player_entry(p: &PlayerSnapshot) -> String {
+    format!(
+        "{}|{}|{}|{:.0}|{:.0}|{:.0}|{:.0}|{}|{}|{}",
+        p.id.steam64,
+        p.id.player_id,
+        p.id.tribe_id,
+        p.pos[0].round(),
+        p.pos[1].round(),
+        p.pos[2].round(),
+        p.yaw.rem_euclid(360.0).round(),
+        p.hp_pct.min(100),
+        p.flags,
+        clean_wire_name(&p.name, 32),
+    )
+}
+
+/// Encodes visible players into one or more `mapplayers <seq>/<total> <entries>` messages,
+/// keeping each message safely under UE4's reliable console-command string limit.
+pub fn encode_mapplayers_chunks(entries: &[PlayerSnapshot], max_len: usize) -> Vec<String> {
+    if entries.is_empty() {
+        return vec!["mapplayers 1/1 ".to_string()];
+    }
+    let budget = max_len.saturating_sub(24).max(120);
+    let mut groups: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for e in entries {
+        let encoded = encode_player_entry(e);
+        if !cur.is_empty() && cur.len() + 1 + encoded.len() > budget {
+            groups.push(std::mem::take(&mut cur));
+        }
+        if !cur.is_empty() {
+            cur.push(';');
+        }
+        cur.push_str(&encoded);
+    }
+    if !cur.is_empty() {
+        groups.push(cur);
+    }
+    let total = groups.len();
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(i, body)| format!("mapplayers {}/{total} {body}", i + 1))
+        .collect()
+}
+
+pub fn encode_mapmeta(policy: MapPolicy, is_admin: bool) -> String {
+    format!(
+        "mapmeta {}|{}|{}",
+        policy.players_visible.as_str(),
+        u8::from(is_admin),
+        u8::from(policy.bed_remote_wake.is_enabled()),
+    )
+}
+
+pub fn encode_death_wp(id: u32, loc: [f32; 3], has_bag: bool, expires_unix_s: u64) -> String {
+    format!(
+        "death_wp {id}|{:.0}|{:.0}|{:.0}|{}|{expires_unix_s}",
+        loc[0].round(),
+        loc[1].round(),
+        loc[2].round(),
+        u8::from(has_bag),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Command parsing, suicide target safety, and admin teleport gating
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SocialCmd {
+    Suicide,
+    PlayersReq,
+    DeathWpClear,
+    AdminTp { target_id: u64 },
+    AdminBring { target_id: u64 },
+}
+
+pub fn is_social_command(text: &str) -> bool {
+    let t = text.trim();
+    t == "arkmods suicide"
+        || t == "arkmods players_req"
+        || t == "arkmods death_wp_clear"
+        || t.starts_with("arkmods maptp ")
+        || t.starts_with("arkmods admintp ")
+        || t.starts_with("arkmods mapbring ")
+        || t.starts_with("arkmods adminbring ")
+}
+
+pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
+    let rest = text.trim().strip_prefix("arkmods ")?.trim();
+    if rest == "suicide" {
+        return Some(SocialCmd::Suicide);
+    }
+    if rest == "players_req" {
+        return Some(SocialCmd::PlayersReq);
+    }
+    if rest == "death_wp_clear" {
+        return Some(SocialCmd::DeathWpClear);
+    }
+    let (verb, arg) = rest.split_once(' ')?;
+    let arg = arg.trim();
+    if arg.is_empty() || arg.contains(char::is_whitespace) {
+        return None;
+    }
+    let target_id = arg.parse::<u64>().ok().filter(|&v| v > 0)?;
+    match verb {
+        "maptp" | "admintp" => Some(SocialCmd::AdminTp { target_id }),
+        "mapbring" | "adminbring" => Some(SocialCmd::AdminBring { target_id }),
+        _ => None,
+    }
+}
+
+/// Pure representation of what a player controller's pawn resolves to when handling `suicide`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PawnResolution {
+    /// Controller directly possesses the survivor `AShooterCharacter`.
+    Survivor { ptr: usize, is_dead: bool },
+    /// Controller currently possesses a mount/dino; `rider` is the resolved `AShooterCharacter` if any.
+    Mount { mount_ptr: usize, rider: Option<(usize, bool)> },
+    /// Controller has no pawn or a non-character pawn, with optional `LastControlledPlayerCharacter`.
+    Other { fallback_survivor: Option<(usize, bool)> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuicideReject {
+    Cooldown(u64),
+    AlreadyDead,
+    NoSurvivor,
+}
+
+impl SuicideReject {
+    pub fn wire_code(self) -> String {
+        match self {
+            Self::Cooldown(ms) => format!("cooldown_{}s", (ms + 999) / 1000),
+            Self::AlreadyDead => "already_dead".to_string(),
+            Self::NoSurvivor => "no_survivor".to_string(),
+        }
+    }
+}
+
+/// Resolves the exact `AShooterCharacter` pointer to kill for `arkmods suicide`.
+/// Guarantees that a ridden dino/mount pointer is NEVER returned.
+pub fn decide_suicide(
+    res: PawnResolution,
+    now_ms: u64,
+    last_suicide_ms: Option<u64>,
+) -> Result<usize, SuicideReject> {
+    if let Some(prev) = last_suicide_ms {
+        let elapsed = now_ms.saturating_sub(prev);
+        if elapsed < SUICIDE_COOLDOWN_MS {
+            return Err(SuicideReject::Cooldown(SUICIDE_COOLDOWN_MS - elapsed));
+        }
+    }
+    match res {
+        PawnResolution::Survivor { ptr, is_dead } => {
+            if ptr == 0 {
+                Err(SuicideReject::NoSurvivor)
+            } else if is_dead {
+                Err(SuicideReject::AlreadyDead)
+            } else {
+                Ok(ptr)
+            }
+        }
+        PawnResolution::Mount { mount_ptr, rider } => match rider {
+            Some((ptr, is_dead)) if ptr != 0 && ptr != mount_ptr => {
+                if is_dead {
+                    Err(SuicideReject::AlreadyDead)
+                } else {
+                    Ok(ptr)
+                }
+            }
+            _ => Err(SuicideReject::NoSurvivor),
+        },
+        PawnResolution::Other { fallback_survivor } => match fallback_survivor {
+            Some((ptr, is_dead)) if ptr != 0 => {
+                if is_dead {
+                    Err(SuicideReject::AlreadyDead)
+                } else {
+                    Ok(ptr)
+                }
+            }
+            _ => Err(SuicideReject::NoSurvivor),
+        },
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TeleportPlan {
+    pub dest: [f32; 3],
+    pub yaw: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdminTpError {
+    NotAdmin,
+    InvalidTarget,
+    SelfTarget,
+    TargetNotFound,
+    TargetNotAlive,
+    TargetNoLocation,
+    SenderNotAlive,
+}
+
+impl AdminTpError {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotAdmin => "not_admin",
+            Self::InvalidTarget => "invalid_target",
+            Self::SelfTarget => "self_target",
+            Self::TargetNotFound => "not_found",
+            Self::TargetNotAlive => "target_dead",
+            Self::TargetNoLocation => "no_location",
+            Self::SenderNotAlive => "sender_dead",
+        }
+    }
+}
+
+/// Fail-closed admin teleport authorization and safe destination offset calculation.
+/// Strictly requires `is_admin == Some(true)` (`ABasePlayerController::bCheatEnabled`).
+pub fn authorize_admin_tp(
+    is_admin: Option<bool>,
+    sender: Identity,
+    target: Option<Identity>,
+    target_alive: bool,
+    target_loc: Option<[f32; 3]>,
+    target_yaw: f32,
+    extra_z: f32,
+) -> Result<TeleportPlan, AdminTpError> {
+    if is_admin != Some(true) {
+        return Err(AdminTpError::NotAdmin);
+    }
+    let Some(target_id) = target else {
+        return Err(AdminTpError::TargetNotFound);
+    };
+    if target_id.steam64 == 0 && target_id.player_id <= 0 {
+        return Err(AdminTpError::InvalidTarget);
+    }
+    if sender.same_player(target_id) {
+        return Err(AdminTpError::SelfTarget);
+    }
+    if !target_alive {
+        return Err(AdminTpError::TargetNotAlive);
+    }
+    let Some(loc) = target_loc else {
+        return Err(AdminTpError::TargetNoLocation);
+    };
+    if !loc.iter().all(|v| v.is_finite() && v.abs() < 1e7) || !target_yaw.is_finite() {
+        return Err(AdminTpError::TargetNoLocation);
+    }
+    let dest = to_world(loc, target_yaw, [150.0, 0.0, 60.0 + extra_z.max(0.0)]);
+    Ok(TeleportPlan { dest, yaw: target_yaw })
+}
+
+#[cfg(target_os = "linux")]
+pub use live::{client_command, current_policy, sync_player, tick};
+
+#[cfg(target_os = "linux")]
+mod live {
+    use super::*;
+    use crate::players::{self, Player};
+    use ark_contracts::kv::{now_unix_ms, now_unix_s};
+    use ark_server_abi::offsets::{EXE_END, TELEPORT_TO, prologue_ok};
+    use ark_server_abi::reflect;
+    use ark_server_abi::ue::{FRotator, FVector, WeakPtr, is_valid_uobj, read_tarray, weak_get};
+    use ark_server_abi::watch::Changed;
+    use ark_server_abi::world::{
+        actor_location_yaw, actor_root_location, call_by_name, for_each_actor_while, game_world, get_world_from_actor,
+    };
+    use std::cell::RefCell;
+    use std::collections::{HashMap, HashSet};
+    use std::time::{Duration, Instant};
+
+    /// Verified Linux `APrimalCharacter::Suicide()` (`0xa020d0`, vtable `[616]`).
+    const LINUX_PRIMAL_CHAR_SUICIDE: usize = 0xa020d0;
+    const LINUX_PRIMAL_CHAR_SUICIDE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb];
+    const LINUX_PRIMAL_CHAR_SUICIDE_VSLOT: usize = 616;
+
+    const STREAM_INTERVAL: Duration = Duration::from_millis(250); // 4 Hz
+    const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(5);
+    const DEATH_BAG_LIFESPAN_S: u64 = 1_800;
+
+    struct DeathTracker {
+        last_death_time: f64,
+        wp_id: u32,
+        bag_wp: Option<WeakPtr>,
+        active: bool,
+    }
+
+    struct ViewerState {
+        last_sent: Vec<PlayerSnapshot>,
+        last_send_at: Instant,
+        last_meta: String,
+    }
+
+    struct Live {
+        policy_loaded: bool,
+        policy: MapPolicy,
+        last_stream: Option<Instant>,
+        viewers: HashMap<Player, ViewerState>,
+        suicide_last_ms: HashMap<usize, u64>,
+        deaths: HashMap<Player, DeathTracker>,
+        next_death_id: u32,
+    }
+
+    impl Default for Live {
+        fn default() -> Self {
+            Self {
+                policy_loaded: false,
+                policy: MapPolicy::default(),
+                last_stream: None,
+                viewers: HashMap::new(),
+                suicide_last_ms: HashMap::new(),
+                deaths: HashMap::new(),
+                next_death_id: 1,
+            }
+        }
+    }
+
+    thread_local! {
+        static LIVE: RefCell<Live> = RefCell::new(Live::default());
+    }
+
+    fn ensure_policy(l: &mut Live, dir: &Path, force_reload: bool) -> bool {
+        if l.policy_loaded && !force_reload {
+            return false;
+        }
+        l.policy_loaded = true;
+        let next = load_policy(dir);
+        let changed = next != l.policy;
+        l.policy = next;
+        changed
+    }
+
+    /// Returns the cached active `MapPolicy` (reloading lazily if not yet loaded).
+    pub fn current_policy(dir: &Path) -> MapPolicy {
+        LIVE.with(|cell| {
+            let mut l = cell.borrow_mut();
+            ensure_policy(&mut l, dir, false);
+            l.policy
+        })
+    }
+
+    fn identity_of(p: Player) -> Identity {
+        Identity {
+            steam64: players::steam_id(p),
+            player_id: players::player_data_id(p),
+            tribe_id: players::tribe_id(p),
+        }
+    }
+
+    fn read_hp_pct(character: usize) -> u8 {
+        if !unsafe { is_valid_uobj(character) } {
+            return 0;
+        }
+        let cur = reflect::get::<f32>(character, "ReplicatedCurrentHealth").unwrap_or(0.0);
+        let max = reflect::get::<f32>(character, "ReplicatedMaxHealth").unwrap_or(0.0);
+        if max > 0.01 {
+            return ((cur / max) * 100.0).round().clamp(0.0, 100.0) as u8;
+        }
+        if let Some(sc) = reflect::get::<usize>(character, "MyCharacterStatusComponent").filter(|&s| s >= 0x10000) {
+            let cur_s = reflect::offset(sc, "CurrentStatusValues")
+                .map(|o| unsafe { *((sc + o) as *const f32) })
+                .unwrap_or(0.0);
+            let max_s = reflect::offset(sc, "MaxStatusValues")
+                .map(|o| unsafe { *((sc + o) as *const f32) })
+                .unwrap_or(0.0);
+            if max_s > 0.01 {
+                return ((cur_s / max_s) * 100.0).round().clamp(0.0, 100.0) as u8;
+            }
+        }
+        0
+    }
+
+    fn snapshot_player(p: Player) -> Option<PlayerSnapshot> {
+        let id = identity_of(p);
+        let name = clean_wire_name(&players::name(p), 32);
+        let (survivor, dino) = players::resolve_survivor(p.pc);
+        let dead = survivor == 0 || reflect::get_bool(survivor, "bIsDead").unwrap_or(false);
+        let alive = !dead && survivor != 0;
+        let loc_actor = if dino != 0 { dino } else { survivor };
+        let (pos, yaw) = if loc_actor != 0 {
+            actor_location_yaw(loc_actor)
+                .or_else(|| actor_root_location(loc_actor).map(|v| ([v.x, v.y, v.z], 0.0)))
+                .unwrap_or(([0.0; 3], 0.0))
+        } else {
+            let last = reflect::get::<[f32; 3]>(p.pc, "LastDeathLocation").unwrap_or([0.0; 3]);
+            (last, 0.0)
+        };
+        let mut flags = 0u8;
+        if alive {
+            flags |= FLAG_ALIVE;
+        }
+        if alive && dino != 0 {
+            flags |= FLAG_RIDING;
+        }
+        if alive {
+            let pet = reflect::get::<WeakPtr>(survivor, "MountedDino").map_or(0, |w| weak_get(&w));
+            if unsafe { is_valid_uobj(pet) } {
+                flags |= FLAG_SHOULDER_PET;
+            }
+            let carried = reflect::get::<WeakPtr>(survivor, "CarryingDino").map_or(0, |w| weak_get(&w));
+            if unsafe { is_valid_uobj(carried) } {
+                flags |= FLAG_CARRIED;
+            }
+        }
+        let hp_pct = if alive { read_hp_pct(survivor) } else { 0 };
+        Some(PlayerSnapshot { id, name, pos, yaw, hp_pct, flags })
+    }
+
+    fn collect_snapshots(on: &[Player]) -> Vec<(Player, PlayerSnapshot)> {
+        let mut out = Vec::with_capacity(on.len());
+        for &p in on {
+            if let Some(snap) = snapshot_player(p) {
+                out.push((p, snap));
+            }
+        }
+        out.sort_by_key(|(_, s)| (s.id.steam64, s.id.player_id));
+        out
+    }
+
+    fn visible_for(policy: PlayersVisible, viewer: Identity, all: &[(Player, PlayerSnapshot)]) -> Vec<PlayerSnapshot> {
+        if policy == PlayersVisible::Off {
+            return Vec::new();
+        }
+        all.iter()
+            .filter(|(_, s)| can_see_other(policy, viewer, s.id))
+            .map(|(_, s)| s.clone())
+            .collect()
+    }
+
+    fn send_meta_if_needed(l: &mut Live, p: Player, force: bool) {
+        let meta = encode_mapmeta(l.policy, players::is_admin(p) == Some(true));
+        let send_it = match l.viewers.get(&p) {
+            Some(v) => force || v.last_meta != meta,
+            None => true,
+        };
+        if send_it {
+            players::send(p, &meta);
+            let entry = l.viewers.entry(p).or_insert_with(|| ViewerState {
+                last_sent: Vec::new(),
+                last_send_at: Instant::now() - KEEPALIVE_INTERVAL,
+                last_meta: String::new(),
+            });
+            entry.last_meta = meta;
+        }
+    }
+
+    fn push_players_to(l: &mut Live, p: Player, all: &[(Player, PlayerSnapshot)], force: bool, now: Instant) {
+        send_meta_if_needed(l, p, force);
+        let viewer_id = identity_of(p);
+        let visible = visible_for(l.policy.players_visible, viewer_id, all);
+        let should_send = match l.viewers.get(&p) {
+            None => true,
+            Some(v) => {
+                force
+                    || list_changed(&v.last_sent, &visible)
+                    || (!visible.is_empty() && now.duration_since(v.last_send_at) >= KEEPALIVE_INTERVAL)
+            }
+        };
+        if !should_send {
+            return;
+        }
+        for msg in encode_mapplayers_chunks(&visible, MAX_WIRE_LEN) {
+            players::send(p, &msg);
+        }
+        let entry = l.viewers.entry(p).or_insert_with(|| ViewerState {
+            last_sent: Vec::new(),
+            last_send_at: now,
+            last_meta: String::new(),
+        });
+        entry.last_sent = visible;
+        entry.last_send_at = now;
+    }
+
+    fn resolve_pawn_for_suicide(pc: usize) -> PawnResolution {
+        if !unsafe { is_valid_uobj(pc) } {
+            return PawnResolution::Other { fallback_survivor: None };
+        }
+        let pawn = reflect::get::<usize>(pc, "Pawn").unwrap_or(0);
+        if unsafe { is_valid_uobj(pawn) } {
+            if reflect::is_a(pawn, "ShooterCharacter") {
+                let is_dead = reflect::get_bool(pawn, "bIsDead").unwrap_or(false);
+                return PawnResolution::Survivor { ptr: pawn, is_dead };
+            }
+            if reflect::is_a(pawn, "PrimalDinoCharacter") {
+                let (survivor, _) = players::resolve_survivor(pc);
+                let rider = (survivor != 0 && survivor != pawn && reflect::is_a(survivor, "ShooterCharacter"))
+                    .then(|| (survivor, reflect::get_bool(survivor, "bIsDead").unwrap_or(false)));
+                return PawnResolution::Mount { mount_ptr: pawn, rider };
+            }
+        }
+        let last = players::last_controlled_character(pc);
+        let fallback_survivor = (last != 0 && reflect::is_a(last, "ShooterCharacter"))
+            .then(|| (last, reflect::get_bool(last, "bIsDead").unwrap_or(false)));
+        PawnResolution::Other { fallback_survivor }
+    }
+
+    fn invoke_primal_suicide(survivor: usize) -> bool {
+        if !unsafe { is_valid_uobj(survivor) } || !reflect::is_a(survivor, "ShooterCharacter") {
+            return false;
+        }
+        let vt = unsafe { *(survivor as *const *const usize) };
+        let fn_addr = if !vt.is_null() {
+            let slot_fn = unsafe { *vt.add(LINUX_PRIMAL_CHAR_SUICIDE_VSLOT) };
+            if slot_fn == LINUX_PRIMAL_CHAR_SUICIDE {
+                slot_fn
+            } else if (0x400000..EXE_END).contains(&slot_fn)
+                && unsafe { prologue_ok(slot_fn, LINUX_PRIMAL_CHAR_SUICIDE_PROLOGUE) }
+            {
+                slot_fn
+            } else {
+                LINUX_PRIMAL_CHAR_SUICIDE
+            }
+        } else {
+            LINUX_PRIMAL_CHAR_SUICIDE
+        };
+        if !unsafe { prologue_ok(fn_addr, LINUX_PRIMAL_CHAR_SUICIDE_PROLOGUE) } {
+            return false;
+        }
+        let f: extern "C" fn(usize) = unsafe { std::mem::transmute(fn_addr) };
+        f(survivor);
+        true
+    }
+
+    fn handle_suicide(p: Player) {
+        let now = now_unix_ms();
+        let last = LIVE.with(|cell| cell.borrow().suicide_last_ms.get(&p.pc).copied());
+        let res = resolve_pawn_for_suicide(p.pc);
+        let survivor = match decide_suicide(res, now, last) {
+            Ok(ptr) => ptr,
+            Err(why) => {
+                players::send(p, &format!("suicide_res err|{}", why.wire_code()));
+                return;
+            }
+        };
+        if !unsafe { is_valid_uobj(survivor) } || !reflect::is_a(survivor, "ShooterCharacter") {
+            players::send(p, "suicide_res err|no_survivor");
+            return;
+        }
+        let called_hurt = call_by_name(survivor, "HurtMe 9999999");
+        let still_alive = !reflect::get_bool(survivor, "bIsDead").unwrap_or(false);
+        let called_fallback = if !called_hurt || still_alive {
+            invoke_primal_suicide(survivor)
+        } else {
+            false
+        };
+        if called_hurt || called_fallback {
+            LIVE.with(|cell| {
+                cell.borrow_mut().suicide_last_ms.insert(p.pc, now);
+            });
+            eprintln!(
+                "livemods: map_social: suicide executed for {} (hurt_me={called_hurt}, fallback={called_fallback})",
+                players::name(p)
+            );
+            players::send(p, "suicide_res ok");
+        } else {
+            players::send(p, "suicide_res err|failed");
+        }
+    }
+
+    fn teleport_actor(actor: usize, loc: [f32; 3], yaw: f32) -> bool {
+        if !unsafe { is_valid_uobj(actor) } {
+            return false;
+        }
+        let f: extern "C" fn(usize, *const FVector, *const FRotator, bool, bool) -> bool =
+            unsafe { std::mem::transmute(TELEPORT_TO) };
+        let v = FVector { x: loc[0], y: loc[1], z: loc[2] };
+        let r = FRotator { pitch: 0.0, yaw, roll: 0.0 };
+        f(actor, &v, &r, false, true)
+    }
+
+    fn handle_admin_tp(p: Player, on: &[Player], target_query: u64, bring: bool) {
+        let sender_id = identity_of(p);
+        let is_adm = players::is_admin(p);
+        let target_player = on.iter().copied().find(|&cand| identity_of(cand).matches_query(target_query));
+        let (target_id, target_alive, target_loc, target_yaw) = match target_player {
+            Some(tp) => {
+                let (tsurv, tdino) = players::resolve_survivor(tp.pc);
+                let alive = tsurv != 0 && !reflect::get_bool(tsurv, "bIsDead").unwrap_or(false);
+                let anchor = if tdino != 0 { tdino } else { tsurv };
+                let (loc, yaw) = if anchor != 0 {
+                    actor_location_yaw(anchor)
+                        .or_else(|| actor_root_location(anchor).map(|v| ([v.x, v.y, v.z], 0.0)))
+                        .map(|(l, y)| (Some(l), y))
+                        .unwrap_or((None, 0.0))
+                } else {
+                    (None, 0.0)
+                };
+                (Some(identity_of(tp)), alive, loc, yaw)
+            }
+            None => (None, false, None, 0.0),
+        };
+
+        let (ssurv, sdino) = players::resolve_survivor(p.pc);
+        let sender_alive = ssurv != 0 && !reflect::get_bool(ssurv, "bIsDead").unwrap_or(false);
+        let (anchor_loc, anchor_yaw, extra_z) = if bring {
+            let s_actor = if sdino != 0 { sdino } else { ssurv };
+            let (sloc, syaw) = if s_actor != 0 {
+                actor_location_yaw(s_actor)
+                    .or_else(|| actor_root_location(s_actor).map(|v| ([v.x, v.y, v.z], 0.0)))
+                    .map(|(l, y)| (Some(l), y))
+                    .unwrap_or((None, 0.0))
+            } else {
+                (None, 0.0)
+            };
+            (sloc, syaw, 40.0)
+        } else {
+            let ez = if sdino != 0 { 120.0 } else { 0.0 };
+            (target_loc, target_yaw, ez)
+        };
+
+        let plan = match authorize_admin_tp(
+            is_adm,
+            sender_id,
+            target_id,
+            if bring { sender_alive && target_alive } else { target_alive },
+            anchor_loc,
+            anchor_yaw,
+            extra_z,
+        ) {
+            Ok(pl) => pl,
+            Err(e) => {
+                players::send(p, &format!("maptp_res err|{}", e.as_str()));
+                return;
+            }
+        };
+
+        let actor_to_move = if bring {
+            let tp = target_player.unwrap();
+            let (tsurv, tdino) = players::resolve_survivor(tp.pc);
+            if tdino != 0 { tdino } else { tsurv }
+        } else {
+            if !sender_alive {
+                players::send(p, &format!("maptp_res err|{}", AdminTpError::SenderNotAlive.as_str()));
+                return;
+            }
+            if sdino != 0 { sdino } else { ssurv }
+        };
+
+        if teleport_actor(actor_to_move, plan.dest, plan.yaw) {
+            eprintln!(
+                "livemods: map_social: admin {} {} target {target_query} -> ({:.0}, {:.0}, {:.0})",
+                players::name(p),
+                if bring { "brought" } else { "teleported to" },
+                plan.dest[0],
+                plan.dest[1],
+                plan.dest[2],
+            );
+            players::send(p, &format!("maptp_res ok|{target_query}"));
+        } else {
+            players::send(p, "maptp_res err|teleport_failed");
+        }
+    }
+
+    fn find_death_bag(world: usize, char_data_id: u64) -> Option<WeakPtr> {
+        if world < 0x10000 || char_data_id == 0 {
+            return None;
+        }
+        let mut found = 0usize;
+        for_each_actor_while(world, |a| {
+            if unsafe { is_valid_uobj(a) }
+                && reflect::is_a(a, "PrimalStructureItemContainer")
+                && reflect::get::<u64>(a, "DeathCacheCharacterID") == Some(char_data_id)
+            {
+                found = a;
+                return false;
+            }
+            true
+        });
+        (found != 0).then(|| ark_server_abi::ue::weak_of(found))
+    }
+
+    fn death_bag_has_items(bag: usize) -> bool {
+        if !unsafe { is_valid_uobj(bag) } {
+            return false;
+        }
+        let Some(inv) = reflect::get::<usize>(bag, "MyInventoryComponent").filter(|&i| i >= 0x10000) else {
+            return true;
+        };
+        let Some(arr_off) = reflect::offset(inv, "InventoryItems") else {
+            return true;
+        };
+        let (_, num) = unsafe { read_tarray(inv + arr_off) };
+        num > 0
+    }
+
+    fn poll_deaths(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
+        l.deaths.retain(|p, _| capable.contains(p));
+        let world = if gm >= 0x10000 { unsafe { get_world_from_actor(gm) } } else { game_world() };
+        for &p in capable {
+            let last_dt = reflect::get::<f64>(p.pc, "LastDeathTime").unwrap_or(0.0);
+            let entry = l.deaths.entry(p).or_insert(DeathTracker {
+                last_death_time: last_dt,
+                wp_id: 0,
+                bag_wp: None,
+                active: false,
+            });
+            if last_dt > entry.last_death_time + 0.01 {
+                entry.last_death_time = last_dt;
+                let loc = reflect::get::<[f32; 3]>(p.pc, "LastDeathLocation").unwrap_or([0.0; 3]);
+                let char_id = players::player_data_id(p).max(0) as u64;
+                let bag = find_death_bag(world, char_id);
+                let id = l.next_death_id;
+                l.next_death_id = l.next_death_id.wrapping_add(1).max(1);
+                entry.wp_id = id;
+                entry.bag_wp = bag;
+                entry.active = true;
+                let expires = now_unix_s().saturating_add(DEATH_BAG_LIFESPAN_S);
+                players::send(p, &encode_death_wp(id, loc, bag.is_some(), expires));
+            } else if entry.active
+                && let Some(wp) = entry.bag_wp
+            {
+                let bag = weak_get(&wp);
+                if bag == 0 || !death_bag_has_items(bag) {
+                    let cleared_id = entry.wp_id;
+                    entry.active = false;
+                    entry.bag_wp = None;
+                    players::send(p, &format!("death_wp_clear {cleared_id}"));
+                }
+            }
+        }
+    }
+
+    /// Handles `arkmods suicide`, `maptp`/`admintp`, `mapbring`/`adminbring`, `players_req`, `death_wp_clear`.
+    pub fn client_command(dir: &Path, _gm: usize, p: Player, on: &[Player], text: &str) {
+        let Some(cmd) = parse_social_command(text) else {
+            eprintln!("livemods: map_social: ignored malformed command: {text}");
+            return;
+        };
+        match cmd {
+            SocialCmd::Suicide => handle_suicide(p),
+            SocialCmd::PlayersReq => {
+                let all = collect_snapshots(on);
+                let now = Instant::now();
+                LIVE.with(|cell| {
+                    let mut l = cell.borrow_mut();
+                    ensure_policy(&mut l, dir, false);
+                    push_players_to(&mut l, p, &all, true, now);
+                });
+            }
+            SocialCmd::DeathWpClear => {
+                LIVE.with(|cell| {
+                    if let Some(d) = cell.borrow_mut().deaths.get_mut(&p) {
+                        d.active = false;
+                        d.bag_wp = None;
+                    }
+                });
+            }
+            SocialCmd::AdminTp { target_id } => handle_admin_tp(p, on, target_id, false),
+            SocialCmd::AdminBring { target_id } => handle_admin_tp(p, on, target_id, true),
+        }
+    }
+
+    /// Immediately sends policy metadata and visible player positions to a newly capable client on `hello`.
+    pub fn sync_player(dir: &Path, _gm: usize, p: Player, on: &[Player]) {
+        let all = collect_snapshots(on);
+        let now = Instant::now();
+        LIVE.with(|cell| {
+            let mut l = cell.borrow_mut();
+            ensure_policy(&mut l, dir, false);
+            push_players_to(&mut l, p, &all, true, now);
+        });
+    }
+
+    /// Runs on livemods' 100 ms pass; streams player positions at ~4 Hz with zero overhead when map is empty.
+    pub fn tick(dir: &Path, gm: usize, on: &[Player], capable: &HashSet<Player>, ch: &Changed) {
+        let reload_policy = ch.has(LIVE_SETTINGS_KV) || ch.has(MAP_POLICY_TXT);
+        let now = Instant::now();
+        LIVE.with(|cell| {
+            let mut l = cell.borrow_mut();
+            let policy_changed = ensure_policy(&mut l, dir, reload_policy);
+            if capable.is_empty() || on.is_empty() {
+                if !l.viewers.is_empty() {
+                    l.viewers.clear();
+                }
+                if !l.deaths.is_empty() {
+                    l.deaths.clear();
+                }
+                return;
+            }
+            l.viewers.retain(|p, _| capable.contains(p));
+            l.suicide_last_ms.retain(|pc, _| on.iter().any(|p| p.pc == *pc));
+
+            poll_deaths(&mut l, gm, capable);
+
+            if !policy_changed && l.last_stream.is_some_and(|t| now.duration_since(t) < STREAM_INTERVAL) {
+                return;
+            }
+            l.last_stream = Some(now);
+            let all = collect_snapshots(on);
+            for &p in capable {
+                push_players_to(&mut l, p, &all, policy_changed, now);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(steam64: u64, player_id: i64, tribe_id: i32) -> Identity {
+        Identity { steam64, player_id, tribe_id }
+    }
+
+    fn snap(steam64: u64, tribe_id: i32, name: &str, pos: [f32; 3], yaw: f32, flags: u8) -> PlayerSnapshot {
+        PlayerSnapshot {
+            id: id(steam64, (steam64 % 10_000) as i64, tribe_id),
+            name: name.into(),
+            pos,
+            yaw,
+            hp_pct: 95,
+            flags,
+        }
+    }
+
+    #[test]
+    fn policy_defaults_to_all_and_respects_live_settings_and_override() {
+        let def = MapPolicy::from_sources(None, None);
+        assert_eq!(def.players_visible, PlayersVisible::All);
+        assert_eq!(def.bed_remote_wake, BedRemoteWake::Off);
+
+        let from_kv = MapPolicy::from_sources(
+            Some("map_players_visible=tribe\nbed_remote_wake=true\n"),
+            None,
+        );
+        assert_eq!(from_kv.players_visible, PlayersVisible::Tribe);
+        assert_eq!(from_kv.bed_remote_wake, BedRemoteWake::Teleport);
+
+        // map-policy.txt overrides live-settings.kv.
+        let overridden = MapPolicy::from_sources(
+            Some("map_players_visible=all\nbed_remote_wake=true\n"),
+            Some("# per-map override\nplayers=off\nbed_remote_wake=off\n"),
+        );
+        assert_eq!(overridden.players_visible, PlayersVisible::Off);
+        assert_eq!(overridden.bed_remote_wake, BedRemoteWake::Off);
+    }
+
+    #[test]
+    fn visibility_policy_filters_off_tribe_and_all_correctly() {
+        let jon = id(76561198000000001, 101, 100_001);
+        let ally = id(76561198000000002, 102, 100_001);
+        let other = id(76561198000000003, 103, 200_002);
+        let wild_team = id(76561198000000004, 104, 0);
+
+        // Off: hides everyone else from mapplayers, still allows self-inspect.
+        assert!(!can_see_other(PlayersVisible::Off, jon, ally));
+        assert!(!can_see_other(PlayersVisible::Off, jon, other));
+        assert!(!can_inspect(PlayersVisible::Off, jon, ally));
+        assert!(can_inspect(PlayersVisible::Off, jon, jon));
+
+        // Tribe: shows same valid tribe only, rejects wild/zero teams and other tribes.
+        assert!(can_see_other(PlayersVisible::Tribe, jon, ally));
+        assert!(!can_see_other(PlayersVisible::Tribe, jon, other));
+        assert!(!can_see_other(PlayersVisible::Tribe, wild_team, id(76561198000000005, 105, 0)));
+        assert!(!can_see_other(PlayersVisible::Tribe, jon, jon));
+        assert!(can_inspect(PlayersVisible::Tribe, jon, ally));
+        assert!(!can_inspect(PlayersVisible::Tribe, jon, other));
+
+        // All: shows every other connected player on PvE cluster.
+        assert!(can_see_other(PlayersVisible::All, jon, ally));
+        assert!(can_see_other(PlayersVisible::All, jon, other));
+        assert!(!can_see_other(PlayersVisible::All, jon, jon));
+        assert!(can_inspect(PlayersVisible::All, jon, other));
+    }
+
+    #[test]
+    fn suicide_resolution_never_kills_ridden_dino_and_enforces_cooldown() {
+        let survivor = 0x1000_2000usize;
+        let dino = 0x9000_8000usize;
+
+        // Normal on-foot survivor -> kills survivor.
+        assert_eq!(
+            decide_suicide(PawnResolution::Survivor { ptr: survivor, is_dead: false }, 10_000, None),
+            Ok(survivor)
+        );
+        // Already dead -> rejected.
+        assert_eq!(
+            decide_suicide(PawnResolution::Survivor { ptr: survivor, is_dead: true }, 10_000, None),
+            Err(SuicideReject::AlreadyDead)
+        );
+        // Riding a dino with resolved rider -> kills rider survivor, NEVER the dino!
+        assert_eq!(
+            decide_suicide(
+                PawnResolution::Mount { mount_ptr: dino, rider: Some((survivor, false)) },
+                10_000,
+                None
+            ),
+            Ok(survivor)
+        );
+        // Riding a dino where rider cannot be resolved -> rejected, NEVER kills the dino!
+        assert_eq!(
+            decide_suicide(PawnResolution::Mount { mount_ptr: dino, rider: None }, 10_000, None),
+            Err(SuicideReject::NoSurvivor)
+        );
+        // Defensive: even if rider pointer somehow aliases mount_ptr -> rejected!
+        assert_eq!(
+            decide_suicide(
+                PawnResolution::Mount { mount_ptr: dino, rider: Some((dino, false)) },
+                10_000,
+                None
+            ),
+            Err(SuicideReject::NoSurvivor)
+        );
+        // Cooldown enforced for 5 seconds.
+        assert_eq!(
+            decide_suicide(PawnResolution::Survivor { ptr: survivor, is_dead: false }, 12_500, Some(10_000)),
+            Err(SuicideReject::Cooldown(2_500))
+        );
+        assert_eq!(
+            decide_suicide(PawnResolution::Survivor { ptr: survivor, is_dead: false }, 15_000, Some(10_000)),
+            Ok(survivor)
+        );
+    }
+
+    #[test]
+    fn admin_teleport_is_strictly_fail_closed_and_computes_safe_offset() {
+        let admin = id(76561198000000001, 1, 100_001);
+        let target = id(76561198000000002, 2, 100_001);
+
+        // Non-admin (false or None) MUST always be rejected.
+        assert_eq!(
+            authorize_admin_tp(Some(false), admin, Some(target), true, Some([1000.0, 2000.0, 300.0]), 0.0, 0.0),
+            Err(AdminTpError::NotAdmin)
+        );
+        assert_eq!(
+            authorize_admin_tp(None, admin, Some(target), true, Some([1000.0, 2000.0, 300.0]), 0.0, 0.0),
+            Err(AdminTpError::NotAdmin)
+        );
+        // Self-target and dead target rejected even for admins.
+        assert_eq!(
+            authorize_admin_tp(Some(true), admin, Some(admin), true, Some([0.0; 3]), 0.0, 0.0),
+            Err(AdminTpError::SelfTarget)
+        );
+        assert_eq!(
+            authorize_admin_tp(Some(true), admin, Some(target), false, Some([0.0; 3]), 0.0, 0.0),
+            Err(AdminTpError::TargetNotAlive)
+        );
+        assert_eq!(
+            authorize_admin_tp(Some(true), admin, None, true, Some([0.0; 3]), 0.0, 0.0),
+            Err(AdminTpError::TargetNotFound)
+        );
+
+        // Valid admin TP computes +150 forward, +60 up offset.
+        let plan = authorize_admin_tp(
+            Some(true),
+            admin,
+            Some(target),
+            true,
+            Some([1000.0, 2000.0, 300.0]),
+            90.0,
+            0.0,
+        )
+        .unwrap();
+        assert!((plan.dest[0] - 1000.0).abs() < 1e-3);
+        assert!((plan.dest[1] - 2150.0).abs() < 1e-3);
+        assert!((plan.dest[2] - 360.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn encodes_and_chunks_mapplayers_and_parses_social_commands() {
+        assert_eq!(parse_social_command("arkmods suicide"), Some(SocialCmd::Suicide));
+        assert_eq!(parse_social_command("arkmods players_req"), Some(SocialCmd::PlayersReq));
+        assert_eq!(parse_social_command("arkmods death_wp_clear"), Some(SocialCmd::DeathWpClear));
+        assert_eq!(
+            parse_social_command("arkmods maptp 76561198000000042"),
+            Some(SocialCmd::AdminTp { target_id: 76561198000000042 })
+        );
+        assert_eq!(
+            parse_social_command("arkmods admintp 76561198000000042"),
+            Some(SocialCmd::AdminTp { target_id: 76561198000000042 })
+        );
+        assert_eq!(
+            parse_social_command("arkmods adminbring 12345"),
+            Some(SocialCmd::AdminBring { target_id: 12345 })
+        );
+        assert!(parse_social_command("arkmods maptp 0").is_none());
+        assert!(parse_social_command("arkmods maptp notanumber").is_none());
+        assert!(parse_social_command("arkmods suicide extra").is_none());
+
+        // Empty list sends a clearing frame.
+        assert_eq!(encode_mapplayers_chunks(&[], MAX_WIRE_LEN), vec!["mapplayers 1/1 "]);
+
+        // Movement delta throttling ignores jitter <= 15 uu, triggers above 15 uu or flag change.
+        let a = snap(1, 100_001, "Jon", [100.0, 200.0, 300.0], 45.0, FLAG_ALIVE);
+        let b_still = snap(1, 100_001, "Jon", [105.0, 205.0, 300.0], 46.0, FLAG_ALIVE);
+        let b_moved = snap(1, 100_001, "Jon", [130.0, 200.0, 300.0], 45.0, FLAG_ALIVE);
+        let b_mounted = snap(1, 100_001, "Jon", [100.0, 200.0, 300.0], 45.0, FLAG_ALIVE | FLAG_RIDING);
+        assert!(!player_moved_or_changed(&a, &b_still));
+        assert!(player_moved_or_changed(&a, &b_moved));
+        assert!(player_moved_or_changed(&a, &b_mounted));
+
+        // Chunking splits large player rosters cleanly under max_len.
+        let many: Vec<PlayerSnapshot> = (1..=20)
+            .map(|i| snap(76561198000000000 + i, 100_001, &format!("Survivor_{i}|\"bad"), [i as f32 * 100.0, 0.0, 0.0], 0.0, FLAG_ALIVE))
+            .collect();
+        let chunks = encode_mapplayers_chunks(&many, 300);
+        assert!(chunks.len() >= 3);
+        for (idx, c) in chunks.iter().enumerate() {
+            assert!(c.len() <= 300, "chunk {idx} too long: {}", c.len());
+            assert!(c.starts_with(&format!("mapplayers {}/{} ", idx + 1, chunks.len())));
+            assert!(!c.contains('"'));
+        }
+    }
+}
