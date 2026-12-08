@@ -10,6 +10,7 @@
 //!
 //! Connected components of `ObjectProperty` object-index references are kept together
 //! so neither file ever contains a dangling object index.
+use ark_contracts::sha256::Sha256;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -19,6 +20,17 @@ const SAVE_V9: u16 = 9;
 pub struct SplitStats {
     pub total_objects: usize,
     pub warm_objects: usize,
+    pub delta_objects: usize,
+    pub delta_bytes: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffStats {
+    pub total_objects: usize,
+    pub unchanged_objects: usize,
+    pub changed_objects: usize,
+    pub added_objects: usize,
+    pub deleted_objects: usize,
     pub delta_objects: usize,
     pub delta_bytes: usize,
 }
@@ -48,6 +60,11 @@ impl<'a> Reader<'a> {
         }
         self.pos += n;
         Ok(())
+    }
+    fn bytes(&mut self, n: usize) -> Result<&'a [u8], String> {
+        let b = self.data.get(self.pos..self.pos + n).ok_or("unexpected EOF (bytes)")?;
+        self.pos += n;
+        Ok(b)
     }
     fn fstr(&mut self) -> Result<String, String> {
         let n = self.i32()?;
@@ -86,10 +103,39 @@ struct ObjMeta {
     hdr_start: usize,
     hdr_end: usize,
     poff_pos: usize, // byte offset of `properties_offset` i32 inside `data`
+    guid: [u8; 16],
     class_name: String,
     is_item: i32,
+    onames: Vec<(String, i32)>,
+    from_df: i32,
+    df_idx: i32,
+    loc_bytes: Option<[u8; 24]>,
+    unk: i32,
     prop_start: usize,
     prop_end: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ObjIdentity {
+    guid: [u8; 16],
+    class_name: String,
+    is_item: i32,
+    onames: Vec<(String, i32)>,
+    from_df: i32,
+    df_idx: i32,
+}
+
+impl ObjMeta {
+    fn identity(&self) -> ObjIdentity {
+        ObjIdentity {
+            guid: self.guid,
+            class_name: self.class_name.clone(),
+            is_item: self.is_item,
+            onames: self.onames.clone(),
+            from_df: self.from_df,
+            df_idx: self.df_idx,
+        }
+    }
 }
 
 const OWN_PROPS: &[&str] = &[
@@ -158,6 +204,27 @@ fn classify(objs: &[ObjMeta], owned: &[bool], adj: &[Vec<usize>]) -> (Vec<bool>,
     }
 
     (is_warm, is_delta)
+}
+
+/// Fast check (<0.1 ms) for whether `src` begins with the ARK SaveVersion 9 magic header.
+pub fn is_v9_save(src: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(src) else { return false };
+    let mut hdr = [0u8; 2];
+    f.read_exact(&mut hdr).is_ok() && u16::from_le_bytes(hdr) == SAVE_V9
+}
+
+/// Binary-diffs a post-warmup save (`new_src`) against a pre-warmup full snapshot (`base_src`)
+/// and writes a minimal SaveVersion 9 `delta_out` containing ONLY objects added or modified
+/// during warm-up (plus core world singletons and closed `ObjectProperty` connected components).
+pub fn diff_save(base_src: &Path, new_src: &Path, delta_out: &Path) -> Result<DiffStats, String> {
+    let base_data = std::fs::read(base_src).map_err(|e| format!("read {}: {e}", base_src.display()))?;
+    let new_data = std::fs::read(new_src).map_err(|e| format!("read {}: {e}", new_src.display()))?;
+    let (delta, stats) = diff_bytes(&base_data, &new_data)?;
+    let tmp = delta_out.with_extension("ark.tmp");
+    std::fs::write(&tmp, &delta).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, delta_out).map_err(|e| format!("rename {}: {e}", delta_out.display()))?;
+    Ok(stats)
 }
 
 /// Splits `src` into `warm_out` (wild dinos) and/or `delta_out` (players, tames, structures,
@@ -249,6 +316,7 @@ struct Parsed {
     hib_off: usize,
     name_off: usize,
     prop_off: usize,
+    names: Vec<String>,
     objs: Vec<ObjMeta>,
     owned: Vec<bool>,
     adj: Vec<Vec<usize>>,
@@ -305,28 +373,40 @@ fn parse(data: &[u8]) -> Result<Parsed, String> {
     let mut objs = Vec::with_capacity(n_objs);
     for _ in 0..n_objs {
         let hdr_start = r.pos;
-        r.skip(16)?; // GUID
+        let guid: [u8; 16] = r.bytes(16)?.try_into().unwrap();
         let (cls_idx, _) = r.fname_idx()?;
         let class_name = name_of(&names, cls_idx).to_string();
         let is_item = r.i32()?;
         let n_onames = r.i32()? as usize;
-        r.skip(n_onames * 8)?;
-        let _from_df = r.i32()?;
-        let _df_idx = r.i32()?;
-        let has_loc = r.i32()?;
-        if has_loc != 0 {
-            r.skip(24)?;
+        let mut onames = Vec::with_capacity(n_onames);
+        for _ in 0..n_onames {
+            let (on_idx, on_num) = r.fname_idx()?;
+            onames.push((name_of(&names, on_idx).to_string(), on_num));
         }
+        let from_df = r.i32()?;
+        let df_idx = r.i32()?;
+        let has_loc = r.i32()?;
+        let loc_bytes = if has_loc != 0 {
+            Some(r.bytes(24)?.try_into().unwrap())
+        } else {
+            None
+        };
         let poff_pos = r.pos;
         let poff = r.i32()? as usize;
-        let _unk = r.i32()?;
+        let unk = r.i32()?;
         let hdr_end = r.pos;
         objs.push(ObjMeta {
             hdr_start,
             hdr_end,
             poff_pos,
+            guid,
             class_name,
             is_item,
+            onames,
+            from_df,
+            df_idx,
+            loc_bytes,
+            unk,
             prop_start: prop_off + poff,
             prop_end: 0,
         });
@@ -432,66 +512,354 @@ fn parse(data: &[u8]) -> Result<Parsed, String> {
         }
     }
 
-    Ok(Parsed { objects_count_pos, hib_off, name_off, prop_off, objs, owned, adj, patch_sites })
+    Ok(Parsed { objects_count_pos, hib_off, name_off, prop_off, names, objs, owned, adj, patch_sites })
+}
+
+fn build_subset(data: &[u8], parsed: &Parsed, subset: &[usize]) -> Vec<u8> {
+    let prefix = &data[..parsed.objects_count_pos];
+    let hib_and_names = &data[parsed.hib_off..parsed.prop_off];
+    let hib_len = parsed.name_off - parsed.hib_off;
+
+    let mut remap = HashMap::with_capacity(subset.len());
+    for (new_id, &old_id) in subset.iter().enumerate() {
+        remap.insert(old_id, new_id as i32);
+    }
+    let hdr_bytes: usize = subset.iter().map(|&i| parsed.objs[i].hdr_end - parsed.objs[i].hdr_start).sum();
+    let prop_bytes: usize = subset.iter().map(|&i| parsed.objs[i].prop_end - parsed.objs[i].prop_start).sum();
+    let mut out = Vec::with_capacity(prefix.len() + 4 + hdr_bytes + hib_and_names.len() + prop_bytes);
+    out.extend_from_slice(prefix);
+    out.extend_from_slice(&(subset.len() as i32).to_le_bytes());
+
+    let mut cur_poff: usize = 0;
+    for &old_id in subset {
+        let o = &parsed.objs[old_id];
+        let base = out.len();
+        out.extend_from_slice(&data[o.hdr_start..o.hdr_end]);
+        let poff_rel = o.poff_pos - o.hdr_start;
+        out[base + poff_rel..base + poff_rel + 4].copy_from_slice(&(cur_poff as i32).to_le_bytes());
+        cur_poff += o.prop_end - o.prop_start;
+    }
+
+    let new_hib_off = out.len();
+    let new_name_off = new_hib_off + hib_len;
+    out.extend_from_slice(hib_and_names);
+    let new_prop_off = out.len();
+
+    // Patch top-level header offsets: +2 hib_off, +10 name_off, +14 prop_off.
+    out[2..6].copy_from_slice(&(new_hib_off as i32).to_le_bytes());
+    out[10..14].copy_from_slice(&(new_name_off as i32).to_le_bytes());
+    out[14..18].copy_from_slice(&(new_prop_off as i32).to_le_bytes());
+
+    for &old_id in subset {
+        let o = &parsed.objs[old_id];
+        let base = out.len();
+        out.extend_from_slice(&data[o.prop_start..o.prop_end]);
+        for &(rel, target_old) in &parsed.patch_sites[old_id] {
+            let new_target = *remap.get(&target_old).expect("connected component closed");
+            out[base + rel..base + rel + 4].copy_from_slice(&new_target.to_le_bytes());
+        }
+    }
+    out
+}
+
+fn hash_str(s: &mut Sha256, v: &str) {
+    s.update(&(v.len() as u32).to_le_bytes());
+    s.update(v.as_bytes());
+}
+
+fn hash_identity(s: &mut Sha256, k: &ObjIdentity) {
+    s.update(&k.guid);
+    hash_str(s, &k.class_name);
+    s.update(&k.is_item.to_le_bytes());
+    s.update(&(k.onames.len() as u32).to_le_bytes());
+    for (name, num) in &k.onames {
+        hash_str(s, name);
+        s.update(&num.to_le_bytes());
+    }
+    s.update(&k.from_df.to_le_bytes());
+    s.update(&k.df_idx.to_le_bytes());
+}
+
+/// Content fingerprint for object `idx` invariant to `poff`, `NameTable` renumbering, and
+/// object-table index shifts, while sensitive to any header, location, property, or trailing
+/// custom-serialization byte change.
+fn canonical_fingerprint(data: &[u8], parsed: &Parsed, idx: usize, keys: &[ObjIdentity]) -> [u8; 32] {
+    let o = &parsed.objs[idx];
+    let names = &parsed.names;
+    let n_objs = parsed.objs.len();
+    let mut s = Sha256::new();
+    s.update(b"ark-obj-v1\0");
+    hash_identity(&mut s, &keys[idx]);
+    match &o.loc_bytes {
+        Some(loc) => {
+            s.update(&[1]);
+            s.update(loc);
+        }
+        None => s.update(&[0]),
+    }
+    s.update(&o.unk.to_le_bytes());
+
+    let p0 = o.prop_start;
+    let p1 = o.prop_end;
+    let mut pr = Reader::new(data, p0);
+    while pr.pos + 8 <= p1 {
+        let Ok((pn_idx, pn_num)) = pr.fname_idx() else { break };
+        let pname = name_of(names, pn_idx);
+        hash_str(&mut s, pname);
+        s.update(&pn_num.to_le_bytes());
+        if pname == "None" {
+            break;
+        }
+        let Ok((pt_idx, pt_num)) = pr.fname_idx() else { break };
+        let ptype = name_of(names, pt_idx);
+        hash_str(&mut s, ptype);
+        s.update(&pt_num.to_le_bytes());
+        let Ok(size_i32) = pr.i32() else { break };
+        let Ok(arr_idx) = pr.i32() else { break };
+        let size = size_i32.max(0) as usize;
+        s.update(&arr_idx.to_le_bytes());
+        match ptype {
+            "BoolProperty" => {
+                if let Ok(b) = pr.bytes(1) {
+                    s.update(b);
+                } else {
+                    break;
+                }
+            }
+            "ByteProperty" => {
+                let Ok((en_idx, en_num)) = pr.fname_idx() else { break };
+                let en = name_of(names, en_idx);
+                hash_str(&mut s, en);
+                s.update(&en_num.to_le_bytes());
+                if en == "None" {
+                    if let Ok(b) = pr.bytes(1) {
+                        s.update(b);
+                    } else {
+                        break;
+                    }
+                } else if let Ok((val_idx, val_num)) = pr.fname_idx() {
+                    hash_str(&mut s, name_of(names, val_idx));
+                    s.update(&val_num.to_le_bytes());
+                } else {
+                    break;
+                }
+            }
+            "NameProperty" if size == 8 => {
+                if let Ok((v_idx, v_num)) = pr.fname_idx() {
+                    hash_str(&mut s, name_of(names, v_idx));
+                    s.update(&v_num.to_le_bytes());
+                } else {
+                    break;
+                }
+            }
+            "StructProperty" => {
+                let Ok((st_idx, st_num)) = pr.fname_idx() else { break };
+                hash_str(&mut s, name_of(names, st_idx));
+                s.update(&st_num.to_le_bytes());
+                s.update(&size_i32.to_le_bytes());
+                if let Ok(b) = pr.bytes(size) {
+                    s.update(b);
+                } else {
+                    break;
+                }
+            }
+            "ObjectProperty" => {
+                let end = (pr.pos + size).min(p1);
+                if size >= 8
+                    && let Ok(ot) = pr.i32()
+                {
+                    s.update(&ot.to_le_bytes());
+                    if ot == 0
+                        && let Ok(oid) = pr.i32()
+                    {
+                        if oid >= 0 && (oid as usize) < n_objs {
+                            s.update(&[1]);
+                            hash_identity(&mut s, &keys[oid as usize]);
+                        } else {
+                            s.update(&[0]);
+                            s.update(&oid.to_le_bytes());
+                        }
+                    }
+                }
+                if pr.pos < end {
+                    s.update(&data[pr.pos..end]);
+                }
+                pr.pos = end;
+            }
+            "ArrayProperty" => {
+                let Ok((et_idx, et_num)) = pr.fname_idx() else { break };
+                let et = name_of(names, et_idx);
+                hash_str(&mut s, et);
+                s.update(&et_num.to_le_bytes());
+                let end = (pr.pos + size).min(p1);
+                if et == "ObjectProperty" && size >= 4 {
+                    if let Ok(cnt) = pr.i32() {
+                        s.update(&cnt.to_le_bytes());
+                        for _ in 0..cnt.max(0) as usize {
+                            if pr.pos + 4 > end {
+                                break;
+                            }
+                            let Ok(ot) = pr.i32() else { break };
+                            s.update(&ot.to_le_bytes());
+                            if ot == 0 && pr.pos + 4 <= end {
+                                if let Ok(oid) = pr.i32() {
+                                    if oid >= 0 && (oid as usize) < n_objs {
+                                        s.update(&[1]);
+                                        hash_identity(&mut s, &keys[oid as usize]);
+                                    } else {
+                                        s.update(&[0]);
+                                        s.update(&oid.to_le_bytes());
+                                    }
+                                }
+                            } else if ot == 1 {
+                                if let Ok(path_s) = pr.fstr() {
+                                    hash_str(&mut s, &path_s);
+                                } else {
+                                    break;
+                                }
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                } else if et == "NameProperty" && size >= 4 {
+                    if let Ok(cnt) = pr.i32() {
+                        s.update(&cnt.to_le_bytes());
+                        for _ in 0..cnt.max(0) as usize {
+                            if pr.pos + 8 > end {
+                                break;
+                            }
+                            if let Ok((v_idx, v_num)) = pr.fname_idx() {
+                                hash_str(&mut s, name_of(names, v_idx));
+                                s.update(&v_num.to_le_bytes());
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+                if pr.pos < end {
+                    s.update(&data[pr.pos..end]);
+                }
+                pr.pos = end;
+            }
+            _ => {
+                s.update(&size_i32.to_le_bytes());
+                if let Ok(b) = pr.bytes(size) {
+                    s.update(b);
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    if pr.pos < p1 {
+        s.update(b"tail\0");
+        s.update(&data[pr.pos..p1]);
+    }
+    s.finish_bytes()
+}
+
+/// Pure in-memory binary diff of two SaveVersion 9 saves (`base_data` -> `new_data`).
+/// Emits a self-contained SaveVersion 9 delta containing only added/changed objects, core world
+/// singletons, and their closed `ObjectProperty` connected components.
+pub fn diff_bytes(base_data: &[u8], new_data: &[u8]) -> Result<(Vec<u8>, DiffStats), String> {
+    let base = parse(base_data)?;
+    let new = parse(new_data)?;
+
+    let base_keys: Vec<ObjIdentity> = base.objs.iter().map(ObjMeta::identity).collect();
+    let new_keys: Vec<ObjIdentity> = new.objs.iter().map(ObjMeta::identity).collect();
+
+    let mut base_counts: HashMap<&ObjIdentity, usize> = HashMap::with_capacity(base_keys.len());
+    for k in &base_keys {
+        *base_counts.entry(k).or_default() += 1;
+    }
+    let mut new_counts: HashMap<&ObjIdentity, usize> = HashMap::with_capacity(new_keys.len());
+    for k in &new_keys {
+        *new_counts.entry(k).or_default() += 1;
+    }
+
+    let mut base_fp: HashMap<&ObjIdentity, [u8; 32]> = HashMap::with_capacity(base_keys.len());
+    for (i, k) in base_keys.iter().enumerate() {
+        if base_counts[k] == 1 {
+            base_fp.insert(k, canonical_fingerprint(base_data, &base, i, &base_keys));
+        }
+    }
+
+    let n_new = new.objs.len();
+    let mut is_delta = vec![false; n_new];
+    let mut unchanged_objects = 0usize;
+    let mut changed_objects = 0usize;
+    let mut added_objects = 0usize;
+
+    for i in 0..n_new {
+        let k = &new_keys[i];
+        let in_base = base_counts.get(k).copied().unwrap_or(0);
+        if is_world_singleton_class(&new.objs[i].class_name) {
+            is_delta[i] = true;
+            if in_base > 0 {
+                changed_objects += 1;
+            } else {
+                added_objects += 1;
+            }
+        } else if in_base == 0 {
+            is_delta[i] = true;
+            added_objects += 1;
+        } else if in_base > 1 || new_counts[k] > 1 {
+            // Ambiguous duplicate identity: always include safely so no change can ever be missed.
+            is_delta[i] = true;
+            changed_objects += 1;
+        } else {
+            let nfp = canonical_fingerprint(new_data, &new, i, &new_keys);
+            if base_fp.get(k) != Some(&nfp) {
+                is_delta[i] = true;
+                changed_objects += 1;
+            } else {
+                unchanged_objects += 1;
+            }
+        }
+    }
+
+    let deleted_objects = base_keys
+        .iter()
+        .filter(|k| !new_counts.contains_key(*k))
+        .count();
+
+    // Flood-fill ObjectProperty connected components so ZERO references dangle outside delta.ark.
+    let mut stack: Vec<usize> = (0..n_new).filter(|&i| is_delta[i]).collect();
+    while let Some(u) = stack.pop() {
+        for &v in &new.adj[u] {
+            if !is_delta[v] {
+                is_delta[v] = true;
+                stack.push(v);
+            }
+        }
+    }
+
+    let delta_ids: Vec<usize> = (0..n_new).filter(|&i| is_delta[i]).collect();
+    let delta = build_subset(new_data, &new, &delta_ids);
+    let stats = DiffStats {
+        total_objects: n_new,
+        unchanged_objects,
+        changed_objects,
+        added_objects,
+        deleted_objects,
+        delta_objects: delta_ids.len(),
+        delta_bytes: delta.len(),
+    };
+    Ok((delta, stats))
 }
 
 fn split_bytes_opts(data: &[u8], build_warm: bool, build_delta: bool) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>, SplitStats), String> {
-    let Parsed { objects_count_pos, hib_off, name_off, prop_off, objs, owned, adj, patch_sites } = parse(data)?;
-    let n_objs = objs.len();
+    let parsed = parse(data)?;
+    let n_objs = parsed.objs.len();
 
-    let (is_warm, is_delta) = classify(&objs, &owned, &adj);
+    let (is_warm, is_delta) = classify(&parsed.objs, &parsed.owned, &parsed.adj);
     let warm_ids: Vec<usize> = (0..n_objs).filter(|&i| is_warm[i]).collect();
     let delta_ids: Vec<usize> = (0..n_objs).filter(|&i| is_delta[i]).collect();
 
-    let prefix = &data[..objects_count_pos];
-    let hib_and_names = &data[hib_off..prop_off];
-    let hib_len = name_off - hib_off;
-
-    let build = |subset: &[usize]| -> Vec<u8> {
-        let mut remap = HashMap::with_capacity(subset.len());
-        for (new_id, &old_id) in subset.iter().enumerate() {
-            remap.insert(old_id, new_id as i32);
-        }
-        let hdr_bytes: usize = subset.iter().map(|&i| objs[i].hdr_end - objs[i].hdr_start).sum();
-        let prop_bytes: usize = subset.iter().map(|&i| objs[i].prop_end - objs[i].prop_start).sum();
-        let mut out = Vec::with_capacity(prefix.len() + 4 + hdr_bytes + hib_and_names.len() + prop_bytes);
-        out.extend_from_slice(prefix);
-        out.extend_from_slice(&(subset.len() as i32).to_le_bytes());
-
-        let mut cur_poff: usize = 0;
-        for &old_id in subset {
-            let o = &objs[old_id];
-            let base = out.len();
-            out.extend_from_slice(&data[o.hdr_start..o.hdr_end]);
-            let poff_rel = o.poff_pos - o.hdr_start;
-            out[base + poff_rel..base + poff_rel + 4].copy_from_slice(&(cur_poff as i32).to_le_bytes());
-            cur_poff += o.prop_end - o.prop_start;
-        }
-
-        let new_hib_off = out.len();
-        let new_name_off = new_hib_off + hib_len;
-        out.extend_from_slice(hib_and_names);
-        let new_prop_off = out.len();
-
-        // Patch top-level header offsets: +2 hib_off, +10 name_off, +14 prop_off.
-        out[2..6].copy_from_slice(&(new_hib_off as i32).to_le_bytes());
-        out[10..14].copy_from_slice(&(new_name_off as i32).to_le_bytes());
-        out[14..18].copy_from_slice(&(new_prop_off as i32).to_le_bytes());
-
-        for &old_id in subset {
-            let o = &objs[old_id];
-            let base = out.len();
-            out.extend_from_slice(&data[o.prop_start..o.prop_end]);
-            for &(rel, target_old) in &patch_sites[old_id] {
-                let new_target = *remap.get(&target_old).expect("connected component closed");
-                out[base + rel..base + rel + 4].copy_from_slice(&new_target.to_le_bytes());
-            }
-        }
-        out
-    };
-
-    let warm = build_warm.then(|| build(&warm_ids));
-    let delta = build_delta.then(|| build(&delta_ids));
+    let warm = build_warm.then(|| build_subset(data, &parsed, &warm_ids));
+    let delta = build_delta.then(|| build_subset(data, &parsed, &delta_ids));
     let stats = SplitStats {
         total_objects: n_objs,
         warm_objects: warm_ids.len(),
@@ -688,5 +1056,192 @@ mod tests {
         // Delta obj 0 prop blob: 8(name)+8(type)+8(sz+idx)+4(ot=0)+4(oid) -> oid at prop_off + 28
         let tamed_status_ref = i32::from_le_bytes(delta[prop_off + 28..prop_off + 32].try_into().unwrap());
         assert_eq!(tamed_status_ref, 1);
+    }
+
+    struct SynthObj {
+        guid: [u8; 16],
+        class_idx: i32,
+        oname_idx: i32,
+        loc: Option<[f32; 6]>,
+        props: Vec<u8>,
+    }
+
+    fn build_custom_v9(names: &[&str], objs: &[SynthObj]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&SAVE_V9.to_le_bytes());
+        out.extend_from_slice(&0i32.to_le_bytes()); // +2 hib_off
+        out.extend_from_slice(&0i32.to_le_bytes()); // +6 should_hib
+        out.extend_from_slice(&0i32.to_le_bytes()); // +10 name_off
+        out.extend_from_slice(&0i32.to_le_bytes()); // +14 prop_off
+        out.extend_from_slice(&[0u8; 8]); // game_time, save_count
+        out.extend_from_slice(&0i32.to_le_bytes()); // n_df
+        out.extend_from_slice(&0i32.to_le_bytes()); // n_emb
+        out.extend_from_slice(&0i32.to_le_bytes()); // n_dfm
+        out.extend_from_slice(&(objs.len() as i32).to_le_bytes());
+
+        let mut cur_poff = 0i32;
+        for o in objs {
+            out.extend_from_slice(&o.guid);
+            push_fname(&mut out, o.class_idx);
+            out.extend_from_slice(&0i32.to_le_bytes()); // is_item
+            out.extend_from_slice(&1i32.to_le_bytes()); // n_onames = 1
+            push_fname(&mut out, o.oname_idx);
+            out.extend_from_slice(&0i32.to_le_bytes()); // from_df
+            out.extend_from_slice(&0i32.to_le_bytes()); // df_idx
+            if let Some(loc) = o.loc {
+                out.extend_from_slice(&1i32.to_le_bytes());
+                for f in loc {
+                    out.extend_from_slice(&f.to_le_bytes());
+                }
+            } else {
+                out.extend_from_slice(&0i32.to_le_bytes());
+            }
+            out.extend_from_slice(&cur_poff.to_le_bytes());
+            out.extend_from_slice(&0i32.to_le_bytes()); // unk
+            cur_poff += o.props.len() as i32;
+        }
+
+        let hib_off = out.len() as i32;
+        out.extend_from_slice(&[0u8; 16]);
+        let name_off = out.len() as i32;
+        out.extend_from_slice(&(names.len() as i32).to_le_bytes());
+        for n in names {
+            push_fstr(&mut out, n);
+        }
+        let prop_off = out.len() as i32;
+        for o in objs {
+            out.extend_from_slice(&o.props);
+        }
+        out[2..6].copy_from_slice(&hib_off.to_le_bytes());
+        out[10..14].copy_from_slice(&name_off.to_le_bytes());
+        out[14..18].copy_from_slice(&prop_off.to_le_bytes());
+        out
+    }
+
+    fn int_prop_blob(none_idx: i32, prop_idx: i32, int_type_idx: i32, val: i32) -> Vec<u8> {
+        let mut b = Vec::new();
+        push_fname(&mut b, prop_idx);
+        push_fname(&mut b, int_type_idx);
+        b.extend_from_slice(&4i32.to_le_bytes());
+        b.extend_from_slice(&0i32.to_le_bytes());
+        b.extend_from_slice(&val.to_le_bytes());
+        push_fname(&mut b, none_idx);
+        b
+    }
+
+    fn obj_ref_prop_blob(none_idx: i32, prop_idx: i32, obj_type_idx: i32, target_oid: i32) -> Vec<u8> {
+        let mut b = Vec::new();
+        push_fname(&mut b, prop_idx);
+        push_fname(&mut b, obj_type_idx);
+        b.extend_from_slice(&8i32.to_le_bytes());
+        b.extend_from_slice(&0i32.to_le_bytes());
+        b.extend_from_slice(&0i32.to_le_bytes()); // ot = 0
+        b.extend_from_slice(&target_oid.to_le_bytes());
+        push_fname(&mut b, none_idx);
+        b
+    }
+
+    #[test]
+    fn binary_diff_skips_unchanged_actors_and_emits_only_changed_added_and_connected_components() {
+        // Names (1-based):
+        // 1: None, 2: ObjectProperty, 3: IntProperty
+        // 4: StructureWall_C, 5: Dodo_Character_BP_C, 6: DinoCharacterStatusComponent_BP_Dodo_C
+        // 7: PlayerPawnTest_Male_C, 8: ShooterGameState, 9: Health, 10: MyStatus
+        // 11..17: unique actor names
+        let names = [
+            "None",
+            "ObjectProperty",
+            "IntProperty",
+            "StructureWall_C",
+            "Dodo_Character_BP_C",
+            "DinoCharacterStatusComponent_BP_Dodo_C",
+            "PlayerPawnTest_Male_C",
+            "ShooterGameState",
+            "Health",
+            "MyStatus",
+            "Wall_Unchanged_1",
+            "Tame_Unchanged_1",
+            "Tame_Unchanged_Status_1",
+            "Player_Moved_1",
+            "GameState_0",
+            "Wall_Deleted_1",
+            "Wall_Added_1",
+        ];
+
+        let mut none_only = Vec::new();
+        push_fname(&mut none_only, 1);
+
+        // Base save: 6 objects:
+        // 0: Wall_Unchanged_1 (unchanged)
+        // 1: Tame_Unchanged_1 -> refs obj 2 (unchanged)
+        // 2: Tame_Unchanged_Status_1 (unchanged)
+        // 3: Player_Moved_1 (location will change in new save)
+        // 4: GameState_0 (world singleton -> always refreshed)
+        // 5: Wall_Deleted_1 (deleted in new save)
+        let base_objs = vec![
+            SynthObj { guid: [1; 16], class_idx: 4, oname_idx: 11, loc: Some([10.0, 20.0, 30.0, 0.0, 0.0, 0.0]), props: int_prop_blob(1, 9, 3, 1000) },
+            SynthObj { guid: [2; 16], class_idx: 5, oname_idx: 12, loc: Some([1.0, 2.0, 3.0, 0.0, 0.0, 0.0]), props: obj_ref_prop_blob(1, 10, 2, 2) },
+            SynthObj { guid: [3; 16], class_idx: 6, oname_idx: 13, loc: None, props: int_prop_blob(1, 9, 3, 500) },
+            SynthObj { guid: [4; 16], class_idx: 7, oname_idx: 14, loc: Some([50.0, 60.0, 70.0, 0.0, 0.0, 0.0]), props: int_prop_blob(1, 9, 3, 100) },
+            SynthObj { guid: [5; 16], class_idx: 8, oname_idx: 15, loc: None, props: none_only.clone() },
+            SynthObj { guid: [6; 16], class_idx: 4, oname_idx: 16, loc: Some([99.0, 0.0, 0.0, 0.0, 0.0, 0.0]), props: int_prop_blob(1, 9, 3, 250) },
+        ];
+        let base = build_custom_v9(&names, &base_objs);
+
+        // Identical save diff: ONLY ShooterGameState should be emitted; all 5 other objects skipped.
+        let (same_delta, same_stats) = diff_bytes(&base, &base).expect("diff identical");
+        assert_eq!(same_stats.total_objects, 6);
+        assert_eq!(same_stats.unchanged_objects, 5);
+        assert_eq!(same_stats.delta_objects, 1);
+        assert_eq!(same_stats.deleted_objects, 0);
+        let same_parsed = parse(&same_delta).expect("re-parse identical delta");
+        assert_eq!(same_parsed.objs.len(), 1);
+        assert_eq!(same_parsed.objs[0].class_name, "ShooterGameState");
+
+        // Post-warmup save:
+        // - Brand new Wall_Added_1 inserted at index 0 (SHIFTS all subsequent object indices by +1!)
+        // - Wall_Unchanged_1 at index 1 (unchanged despite shifted index)
+        // - Tame_Unchanged_1 at index 2 -> refs obj 3 (unchanged despite ObjectProperty oid 2 -> 3!)
+        // - Tame_Unchanged_Status_1 at index 3 (unchanged)
+        // - Player_Moved_1 at index 4 (moved to x=55.0 -> changed!)
+        // - GameState_0 at index 5 (singleton -> always included)
+        // - Wall_Deleted_1 removed (deleted_objects == 1)
+        let new_objs = vec![
+            SynthObj { guid: [7; 16], class_idx: 4, oname_idx: 17, loc: Some([5.0, 5.0, 5.0, 0.0, 0.0, 0.0]), props: int_prop_blob(1, 9, 3, 1000) },
+            SynthObj { guid: [1; 16], class_idx: 4, oname_idx: 11, loc: Some([10.0, 20.0, 30.0, 0.0, 0.0, 0.0]), props: int_prop_blob(1, 9, 3, 1000) },
+            SynthObj { guid: [2; 16], class_idx: 5, oname_idx: 12, loc: Some([1.0, 2.0, 3.0, 0.0, 0.0, 0.0]), props: obj_ref_prop_blob(1, 10, 2, 3) },
+            SynthObj { guid: [3; 16], class_idx: 6, oname_idx: 13, loc: None, props: int_prop_blob(1, 9, 3, 500) },
+            SynthObj { guid: [4; 16], class_idx: 7, oname_idx: 14, loc: Some([55.0, 60.0, 70.0, 0.0, 0.0, 0.0]), props: int_prop_blob(1, 9, 3, 100) },
+            SynthObj { guid: [5; 16], class_idx: 8, oname_idx: 15, loc: None, props: none_only },
+        ];
+        let post = build_custom_v9(&names, &new_objs);
+
+        let (delta, stats) = diff_bytes(&base, &post).expect("diff post-warmup");
+        assert_eq!(stats.total_objects, 6);
+        assert_eq!(stats.unchanged_objects, 3, "Wall_Unchanged + Tame_Unchanged + its Status must be skipped even after index shift");
+        assert_eq!(stats.added_objects, 1, "Wall_Added_1");
+        assert_eq!(stats.changed_objects, 2, "Player_Moved_1 + GameState_0");
+        assert_eq!(stats.deleted_objects, 1, "Wall_Deleted_1");
+        assert_eq!(stats.delta_objects, 3);
+
+        // Round-trip: delta must parse cleanly as a valid SaveVersion 9 save containing only the 3 objects.
+        let parsed_delta = parse(&delta).expect("re-parse diff delta");
+        let delta_onames: Vec<&str> = parsed_delta.objs.iter().map(|o| o.onames[0].0.as_str()).collect();
+        assert_eq!(delta_onames, vec!["Wall_Added_1", "Player_Moved_1", "GameState_0"]);
+
+        // File-level round-trip (`is_v9_save` + `diff_save`).
+        let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("ark-diff-test-{}-{ns}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let base_p = dir.join("warm.ark");
+        let post_p = dir.join("fresh.ark");
+        let delta_p = dir.join("delta.ark");
+        std::fs::write(&base_p, &base).unwrap();
+        std::fs::write(&post_p, &post).unwrap();
+        assert!(is_v9_save(&base_p));
+        let fstats = diff_save(&base_p, &post_p, &delta_p).expect("diff_save on disk");
+        assert_eq!(fstats.delta_objects, 3);
+        assert!(is_v9_save(&delta_p));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

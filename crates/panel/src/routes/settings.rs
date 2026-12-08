@@ -238,25 +238,38 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
         }
         let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
         let gdir = c.gate_dir();
-        for &id in &mod_plan.live_mod_ids {
-            let id_s = id.to_string();
-            let mod_hash = match gate::hash_mod(&mods_dir, &id_s) {
-                Ok(h) => h,
-                Err(_) => {
-                    let msg = format!(
-                        "REFUSED: mod {id_s} is not installed and staged yet. Download and verify it on a staging copy with a client connected first: ark stage mod {id_s} --map {}",
-                        mod_plan.live_mod_maps[0]
-                    );
-                    gate::record_live_change(&c, &s.name, &mod_plan.live_mod_maps[0], "gate_refused", &format!("live mount mod {id_s}"), "", "refused", &msg);
-                    return err(StatusCode::CONFLICT, msg);
+        let c_stage = c.clone();
+        let who_stage = s.name.clone();
+        let stage_res = ensure_mods_staged_with(
+            &gdir,
+            &mods_dir,
+            &mod_plan.live_mod_ids,
+            &mod_plan.live_mod_maps,
+            move |id_s, maps| {
+                let c_inner = c_stage.clone();
+                let by_inner = who_stage.clone();
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        gate::stage_mod_live(&c_inner, &id_s, &maps, &by_inner).map(|_| ())
+                    })
+                    .await
+                    .map_err(|e| format!("auto-stage task panicked: {e}"))?
                 }
-            };
-            for m in &mod_plan.live_mod_maps {
-                if let Err(e) = gate::check_pass(&gdir, "mod", m, &mod_hash, Some(&id_s)) {
-                    gate::record_live_change(&c, &s.name, m, "gate_refused", &format!("live mount mod {id_s}"), &mod_hash, "refused", &e);
-                    return err(StatusCode::CONFLICT, e);
-                }
-            }
+            },
+        )
+        .await;
+        if let Err(fail) = stage_res {
+            gate::record_live_change(
+                &c,
+                &s.name,
+                &fail.map,
+                "gate_refused",
+                &format!("live mount mods {:?}", mod_plan.live_mod_ids),
+                &fail.hash,
+                "refused",
+                &fail.message,
+            );
+            return err(fail.status, fail.message);
         }
         let mut with_counts: Vec<(String, usize)> = Vec::new();
         for m in &mod_plan.live_mod_maps {
@@ -507,4 +520,261 @@ pub async fn internal_dynamic_config(State(app): State<Shared>, h: HeaderMap) ->
     }
     let body = config::dynamic_config_ini(&app.cfg());
     ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ModStageFailure {
+    status: StatusCode,
+    map: String,
+    hash: String,
+    message: String,
+}
+
+/// Verifies every newly added mod in `mod_ids` has a valid staging pass for every map in
+/// `target_maps`. When an unpacked mod is NOT explicitly blocked in the gate blocklist and
+/// only lacks a staging pass, invokes `stage_fn` to auto-stage it on the resident staging
+/// testmap and then re-verifies every target map before any live map can be touched.
+///
+/// Fails closed if the mod is missing on disk, explicitly blocked (known crasher), fails
+/// staging, or still lacks a valid recorded pass after staging.
+async fn ensure_mods_staged_with<F, Fut>(
+    gdir: &std::path::Path,
+    mods_dir: &std::path::Path,
+    mod_ids: &[u64],
+    target_maps: &[String],
+    mut stage_fn: F,
+) -> Result<Vec<(u64, String, bool)>, ModStageFailure>
+where
+    F: FnMut(String, Vec<String>) -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
+    let fallback_map = target_maps
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "TheIsland".to_string());
+    let mut results = Vec::with_capacity(mod_ids.len());
+
+    for &id in mod_ids {
+        let id_s = id.to_string();
+        let mod_hash = match gate::hash_mod(mods_dir, &id_s) {
+            Ok(h) => h,
+            Err(_) => {
+                return Err(ModStageFailure {
+                    status: StatusCode::CONFLICT,
+                    map: fallback_map.clone(),
+                    hash: String::new(),
+                    message: format!(
+                        "REFUSED: mod {id_s} is not installed and staged yet. Download and verify it on a staging copy with a client connected first: ark stage mod {id_s} --map {fallback_map}"
+                    ),
+                });
+            }
+        };
+
+        // Explicitly blocked mods (known crashers) ALWAYS fail closed without touching staging.
+        if let Some(blk) = gate::check_blocked(gdir, &mod_hash) {
+            return Err(ModStageFailure {
+                status: StatusCode::CONFLICT,
+                map: fallback_map.clone(),
+                hash: mod_hash.clone(),
+                message: format!(
+                    "REFUSED: mod {id_s} ({}) is BLOCKED (crashed {} after {}s: {}). Fix the issue and pass staging with a new build.",
+                    gate::short_hash(&mod_hash),
+                    blk.map,
+                    blk.crash_uptime_s,
+                    blk.reason
+                ),
+            });
+        }
+
+        let mut missing_maps: Vec<String> = Vec::new();
+        for m in target_maps {
+            if gate::check_pass(gdir, "mod", m, &mod_hash, Some(&id_s)).is_err() {
+                missing_maps.push(m.clone());
+            }
+        }
+
+        let mut auto_staged = false;
+        if !missing_maps.is_empty() {
+            if let Err(e) = stage_fn(id_s.clone(), target_maps.to_vec()).await {
+                return Err(ModStageFailure {
+                    status: StatusCode::CONFLICT,
+                    map: missing_maps[0].clone(),
+                    hash: mod_hash,
+                    message: format!(
+                        "REFUSED: auto-staging mod {id_s} failed (live maps untouched): {e}"
+                    ),
+                });
+            }
+            for m in target_maps {
+                if let Err(e) = gate::check_pass(gdir, "mod", m, &mod_hash, Some(&id_s)) {
+                    return Err(ModStageFailure {
+                        status: StatusCode::CONFLICT,
+                        map: m.clone(),
+                        hash: mod_hash,
+                        message: e,
+                    });
+                }
+            }
+            auto_staged = true;
+        }
+        results.push((id, mod_hash, auto_staged));
+    }
+
+    Ok(results)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gate::store::{PassRecord, block_artifact, record_pass};
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    fn make_tmp_root(tag: &str) -> PathBuf {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("ark-settings-{tag}-{}-{ns}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn seed_unpacked_mod(mods_dir: &std::path::Path, id: &str, payload: &[u8]) -> String {
+        std::fs::create_dir_all(mods_dir.join(id)).unwrap();
+        std::fs::write(mods_dir.join(format!("{id}.mod")), payload).unwrap();
+        std::fs::write(mods_dir.join(id).join("mod.info"), b"TestMod\0").unwrap();
+        gate::hash_mod(mods_dir, id).unwrap()
+    }
+
+    fn write_valid_mod_passes(gdir: &std::path::Path, mod_id: &str, hash: &str, maps: &[String]) {
+        for m in maps {
+            record_pass(
+                gdir,
+                &PassRecord {
+                    kind: "mod".into(),
+                    map: m.clone(),
+                    hash: hash.to_string(),
+                    mod_id: Some(mod_id.to_string()),
+                    client_connected: true,
+                    save_copied: true,
+                    testmap: "stage-theisland".into(),
+                    passed_at: 1_700_000_000,
+                    by: "Jon".into(),
+                    detail: "auto-staged via arkswarm".into(),
+                    client_kind: "swarm".into(),
+                },
+            )
+            .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn auto_stages_unblocked_unstaged_mod_and_skips_already_staged() {
+        let root = make_tmp_root("auto-stage-ok");
+        let gdir = root.join("gate");
+        let mods_dir = root.join("mods");
+        let hash = seed_unpacked_mod(&mods_dir, "761535755", b"ultra-stacks-v1");
+        let maps = vec!["TheIsland".to_string(), "Ragnarok".to_string()];
+
+        let calls: Arc<Mutex<Vec<(String, Vec<String>)>>> = Arc::new(Mutex::new(Vec::new()));
+        let calls_c = calls.clone();
+        let gdir_c = gdir.clone();
+        let hash_c = hash.clone();
+
+        let res = ensure_mods_staged_with(&gdir, &mods_dir, &[761535755], &maps, move |id, target_maps| {
+            let calls = calls_c.clone();
+            let gdir = gdir_c.clone();
+            let hash = hash_c.clone();
+            async move {
+                calls.lock().unwrap().push((id.clone(), target_maps.clone()));
+                write_valid_mod_passes(&gdir, &id, &hash, &target_maps);
+                Ok(())
+            }
+        })
+        .await
+        .expect("unstaged unblocked mod should auto-stage and pass");
+
+        assert_eq!(res, vec![(761535755, hash.clone(), true)]);
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        assert_eq!(calls.lock().unwrap()[0].0, "761535755");
+        assert_eq!(calls.lock().unwrap()[0].1, maps);
+
+        // Second call now sees valid passes for all maps and must NOT invoke stage_fn again.
+        let calls2 = calls.clone();
+        let res2 = ensure_mods_staged_with(&gdir, &mods_dir, &[761535755], &maps, move |id, target_maps| {
+            let calls = calls2.clone();
+            async move {
+                calls.lock().unwrap().push((id, target_maps));
+                Ok(())
+            }
+        })
+        .await
+        .expect("already-staged mod should pass immediately");
+
+        assert_eq!(res2, vec![(761535755, hash, false)]);
+        assert_eq!(calls.lock().unwrap().len(), 1);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn blocked_mod_still_fails_closed_without_invoking_auto_stage() {
+        let root = make_tmp_root("auto-stage-blocked");
+        let gdir = root.join("gate");
+        let mods_dir = root.join("mods");
+        let hash = seed_unpacked_mod(&mods_dir, "569786012", b"crashing-mod-bytes");
+        block_artifact(&gdir, "mod", &hash, "TheIsland", "Signal 11 on mount", 4).unwrap();
+        let maps = vec!["TheIsland".to_string(), "Gen2".to_string()];
+
+        let called = Arc::new(Mutex::new(false));
+        let called_c = called.clone();
+        let err = ensure_mods_staged_with(&gdir, &mods_dir, &[569786012], &maps, move |_, _| {
+            let called = called_c.clone();
+            async move {
+                *called.lock().unwrap() = true;
+                Ok(())
+            }
+        })
+        .await
+        .unwrap_err();
+
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert!(err.message.contains("BLOCKED"), "{}", err.message);
+        assert!(err.message.contains("Signal 11 on mount"), "{}", err.message);
+        assert!(!*called.lock().unwrap(), "blocked mod must never trigger auto-stage");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn staging_failure_or_missing_pass_fails_closed_without_touching_live_maps() {
+        let root = make_tmp_root("auto-stage-fail");
+        let gdir = root.join("gate");
+        let mods_dir = root.join("mods");
+        let hash = seed_unpacked_mod(&mods_dir, "569786012", b"bad-mod-v2");
+        let maps = vec!["TheIsland".to_string(), "Ragnarok".to_string()];
+
+        // Case 1: staging itself fails (e.g. stage-theisland crashed or arkswarm failed).
+        let err = ensure_mods_staged_with(&gdir, &mods_dir, &[569786012], &maps, |_, _| async {
+            Err("STAGING CRASH: stage-theisland died mounting mod 569786012".into())
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert!(err.message.contains("live maps untouched"), "{}", err.message);
+        assert!(err.message.contains("STAGING CRASH"), "{}", err.message);
+        assert!(gate::check_pass(&gdir, "mod", "TheIsland", &hash, Some("569786012")).is_err());
+
+        // Case 2: stage_fn returns Ok(()) without recording valid passes -> still fails closed!
+        let err2 = ensure_mods_staged_with(&gdir, &mods_dir, &[569786012], &maps, |_, _| async {
+            Ok(())
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err2.status, StatusCode::CONFLICT);
+        assert!(err2.message.contains("REFUSED"), "{}", err2.message);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

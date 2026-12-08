@@ -828,6 +828,16 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
     )
 }
 
+/// True when every configured mod (cluster mods + custom map mods) already has its unpacked
+/// `<id>.mod` manifest in `ShooterGame/Content/Mods/`, meaning `modinstall::ensure_installed`
+/// already handled SteamCMD and `-automanagedmods` would only waste 6-12 s per boot.
+pub fn mods_all_installed(c: &Config) -> bool {
+    let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
+    c.all_mod_ids()
+        .iter()
+        .all(|id| mods_dir.join(format!("{id}.mod")).exists())
+}
+
 /// The inner script `ark supervise <map>` spawns for both live and standby server processes.
 pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
     let g = &c.game;
@@ -842,8 +852,8 @@ pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
     url += &server_settings_url(c, &m.map);
     let cluster = format!("-clusterid={} -ClusterDirOverride={} -NoTransferFromFiltering", c.cluster_id, c.cluster_dir().display());
     let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-FORCELOGFLUSH".into(), "-NoBattlEye".into(), "-UseDynamicConfig".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
-    if !c.mods.clone().is_empty() || !c.all_mod_ids().is_empty() {
-        // The server downloads, installs and updates the mods itself with SteamCMD.
+    if !c.all_mod_ids().is_empty() && !mods_all_installed(c) {
+        // Fallback only when a mod's `<id>.mod` has not yet been unpacked by `modinstall::ensure_installed`.
         args.push("-automanagedmods".into());
     }
     if let Some(id) = &m.mod_id {
@@ -1031,5 +1041,46 @@ pub mod tests {
         let filtered = lethals_reusables_hide_engram_lines(&c);
         assert!(!filtered.iter().any(|l| l.contains("EngramEntry_Bola_C")));
         assert_eq!(filtered.len(), LETHALS_REUSABLES_REPLACED_ENGRAMS.len() - 1);
+    }
+
+    #[test]
+    fn run_server_script_omits_automanagedmods_when_mods_are_unpacked() {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("ark-cfg-mods-{}-{ns}", std::process::id()));
+        let mods_dir = root.join("server/ShooterGame/Content/Mods");
+        std::fs::create_dir_all(&mods_dir).unwrap();
+
+        let mut c = sample_config();
+        c.ark_dir = root.clone();
+        let info = c.map_info("TheIsland").unwrap();
+
+        // No mods configured -> no -automanagedmods.
+        let s0 = run_server_script(&c, &info);
+        assert!(!s0.contains("-automanagedmods"), "empty mod list must not pass -automanagedmods");
+
+        // Mods configured, not yet unpacked -> keeps -automanagedmods fallback.
+        c.mods = vec!["761535755".into(), "569786012".into()];
+        assert!(!mods_all_installed(&c));
+        let s1 = run_server_script(&c, &info);
+        assert!(s1.contains("-automanagedmods"), "missing .mod file should keep -automanagedmods fallback");
+        assert!(s1.contains("?ActiveMods=761535755,569786012"));
+
+        // Only one of two unpacked -> still keeps fallback.
+        std::fs::write(mods_dir.join("761535755.mod"), b"mod-a").unwrap();
+        assert!(!mods_all_installed(&c));
+        assert!(run_server_script(&c, &info).contains("-automanagedmods"));
+
+        // All mods unpacked by modinstall::ensure_installed -> drops redundant -automanagedmods!
+        std::fs::write(mods_dir.join("569786012.mod"), b"mod-b").unwrap();
+        assert!(mods_all_installed(&c));
+        let s2 = run_server_script(&c, &info);
+        assert!(!s2.contains("-automanagedmods"), "unpacked mods must omit redundant -automanagedmods");
+        assert!(s2.contains("?ActiveMods=761535755,569786012"));
+        assert!(s2.contains("?GameModIds=761535755,569786012"));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
