@@ -2,7 +2,7 @@
 //! lock-free, TLS-free stock-30Hz rate normalization for high-tick-rate world maintenance loops
 //! (`BIT_THROTTLE_WORLD_LOOPS`).
 use crate::gt_cell::GtLazyCell;
-use crate::{BIT_THROTTLE_RCON, BIT_THROTTLE_WORLD_LOOPS, BIT_WORLD_TICK_OPT, active_gt_fast};
+use crate::{BIT_THROTTLE_RCON, BIT_THROTTLE_WORLD_LOOPS, BIT_WAVE19_OPT, BIT_WORLD_TICK_OPT, active_gt_fast};
 use ark_server_abi::hash::FastPtrMap;
 use ark_server_abi::offsets::{
     FUNC_NATIVE, NAME_PERF_THROTTLED_TICK_SLOT, OBJ_CLASS, RCON_ACTIVE_CONNS_NUM, STRUCT_SCRIPT,
@@ -98,7 +98,10 @@ pub(crate) extern "C" fn fast_rcon_tick(rcon: usize, gm: usize) {
 
 pub(crate) extern "C" fn fast_update_zone(zone: usize) -> u8 {
     let original: extern "C" fn(usize) -> u8 = unsafe { std::mem::transmute(UPDATE_ZONE_ORIG.load(Ordering::Relaxed)) };
-    if active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) && IN_GAME_MODE_TICK.load(Ordering::Relaxed) {
+    if active_gt_fast(BIT_THROTTLE_WORLD_LOOPS)
+        && !active_gt_fast(BIT_WAVE19_OPT)
+        && IN_GAME_MODE_TICK.load(Ordering::Relaxed)
+    {
         let stride = STOCK_STRIDE_CACHE.load(Ordering::Relaxed);
         if stride > 1 && (next_seq(&UPDATE_ZONE_SEQ) % stride) != 0 {
             return 0;
@@ -109,7 +112,7 @@ pub(crate) extern "C" fn fast_update_zone(zone: usize) -> u8 {
 
 pub(crate) extern "C" fn fast_tag_friendly_structures(ch: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(TAG_FRIENDLY_ORIG.load(Ordering::Relaxed)) };
-    if active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) {
+    if active_gt_fast(BIT_THROTTLE_WORLD_LOOPS) && !active_gt_fast(BIT_WAVE19_OPT) {
         let stride = STOCK_STRIDE_CACHE.load(Ordering::Relaxed);
         if stride > 1 && (next_seq(&TAG_FRIENDLY_SEQ) % stride) != 0 {
             return;

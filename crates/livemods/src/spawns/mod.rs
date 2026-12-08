@@ -5,6 +5,16 @@ mod diag;
 mod kill_test;
 
 pub const DEFAULT_PLAYER_DIST_CAP: f32 = 8_000.0; // 80 m (down from 220 m; keeps 60 m base & 40 m tame exclusion intact)
+/// Steady-state interval (ms) between full 839-zone scans in `livemods::spawns` (2 Hz vs 10 Hz:
+/// 5x fewer cold `ANPCZoneVolume` DRAM chases while keeping <1 s wild dino replacement).
+pub const STEADY_SCAN_INTERVAL_MS: u128 = 500;
+
+/// Returns `true` when `spawns::tick` should run the full zone scan & refill pass.
+/// Mode changes and active kill tests bypass the steady-state throttle immediately.
+#[inline]
+pub fn should_run_zone_scan(elapsed_ms: u128, mode_changed: bool, kill_test_active: bool) -> bool {
+    mode_changed || kill_test_active || elapsed_ms >= STEADY_SCAN_INTERVAL_MS
+}
 
 /// Parses `<map>/fast-spawns.mode` into `(fast_enabled, player_dist_cap)`.
 pub fn parse_mode(raw: Option<&str>) -> (bool, Option<f32>) {
@@ -40,7 +50,7 @@ pub use runtime::{kill_test_step, tick};
 pub(super) mod runtime {
     use super::diag::write_diag;
     use super::kill_test::{KillTest, poll_kill_test, start_kill_test};
-    use super::{DEFAULT_PLAYER_DIST_CAP, backoff_secs, parse_mode};
+    use super::{DEFAULT_PLAYER_DIST_CAP, backoff_secs, parse_mode, should_run_zone_scan};
     use ark_contracts::gate;
     use ark_contracts::kv::{atomic_write_logged, now_unix_s};
     use ark_contracts::paths::{
@@ -139,6 +149,7 @@ pub(super) mod runtime {
         pub total_fast_spawns: u64,
         pub max_tick_us: u64,
         pub last_scan_us: u64,
+        pub last_scan_at: Option<Instant>,
         pub kill_test: Option<KillTest>,
     }
 
@@ -163,6 +174,7 @@ pub(super) mod runtime {
                 total_fast_spawns: 0,
                 max_tick_us: 0,
                 last_scan_us: 0,
+                last_scan_at: None,
                 kill_test: None,
             }
         }
@@ -403,13 +415,16 @@ pub(super) mod runtime {
             let mut guard = cell.borrow_mut();
             let st = &mut *guard;
 
-            if ch.has(FAST_SPAWNS_MODE) {
+            let mode_changed = ch.has(FAST_SPAWNS_MODE);
+            if mode_changed {
                 check_mode_file(st, dir);
             }
 
             let Some((levels, lnum)) = world_levels(world) else { return };
+            let mut levels_changed = false;
             if st.levels_sig != (levels as usize, lnum as i32) || st.zones.is_empty() {
                 refresh_zones(st, world);
+                levels_changed = true;
             }
             if st.layout_verified != Some(true) || st.zones.is_empty() {
                 return;
@@ -420,8 +435,12 @@ pub(super) mod runtime {
             let player_dist_cap = st.player_dist_cap;
             let enabled_spec = st.enabled_spec;
 
-            let scan = fast_enabled || st.zones.iter().any(|z| z.patched);
+            let kill_active = st.kill_test.as_ref().is_some_and(|kt| !kt.done);
+            let elapsed_ms = st.last_scan_at.map_or(u128::MAX, |t| now.duration_since(t).as_millis());
+            let scan_due = should_run_zone_scan(elapsed_ms, mode_changed || levels_changed, kill_active);
+            let scan = scan_due && (fast_enabled || st.zones.iter().any(|z| z.patched));
             if scan {
+                st.last_scan_at = Some(now);
                 let scan_t0 = Instant::now();
                 st.under_buf.clear();
                 for idx in 0..st.zones.len() {
@@ -596,5 +615,14 @@ mod tests {
         assert_eq!(backoff_secs(3), 15);
         assert_eq!(backoff_secs(4), 30);
         assert_eq!(backoff_secs(100), 30);
+    }
+
+    #[test]
+    fn zone_scan_throttles_steady_state_to_500ms_and_wakes_immediately_on_mode_or_kill_test() {
+        assert!(!should_run_zone_scan(0, false, false));
+        assert!(!should_run_zone_scan(499, false, false));
+        assert!(should_run_zone_scan(500, false, false));
+        assert!(should_run_zone_scan(0, true, false));
+        assert!(should_run_zone_scan(0, false, true));
     }
 }
