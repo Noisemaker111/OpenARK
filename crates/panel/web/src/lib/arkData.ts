@@ -568,7 +568,210 @@ export const PRESETS: Preset[] = [
 ];
 
 /** The editor's sections; presets and templates apply and save by these, so any part can come from any card. */
-export type SectionId = "harvest" | "taming" | "breeding" | "dinos" | "stats" | "world";
+export type SectionId = "harvest" | "taming" | "breeding" | "dinos" | "stats" | "building" | "world";
+
+export interface SettingGroup {
+  id: string;
+  title: string;
+  note?: string;
+  names: readonly string[];
+}
+
+/** The 6 build-anywhere toggles turned on by the one-click action in the Building tab. */
+export const BUILD_ANYWHERE_KEYS = [
+  "bDisableStructurePlacementCollision",
+  "bIgnoreStructuresPreventionVolumes",
+  "PvEAllowStructuresAtSupplyDrops",
+  "AllowCaveBuildingPvE",
+  "AllowCrateSpawnsOnTopOfStructures",
+  "OverrideStructurePlatformPrevention",
+] as const;
+
+export const BUILDING_GROUPS: ReadonlyArray<SettingGroup> = [
+  {
+    id: "build-anywhere",
+    title: "Build anywhere",
+    note: "Removes terrain clipping, prevention zones, cave, supply drop, and platform saddle restrictions.",
+    names: [
+      "bDisableStructurePlacementCollision",
+      "bIgnoreStructuresPreventionVolumes",
+      "PvEAllowStructuresAtSupplyDrops",
+      "AllowCaveBuildingPvE",
+      "AllowCrateSpawnsOnTopOfStructures",
+      "OverrideStructurePlatformPrevention",
+      "bAllowPlatformSaddleMultiFloors",
+      "bFlyerPlatformAllowUnalignedDinoBasing",
+    ],
+  },
+  {
+    id: "structures",
+    title: "Structure pickup, platforms & decay",
+    names: [
+      "AlwaysAllowStructurePickup",
+      "StructurePickupTimeAfterPlacement",
+      "StructurePickupHoldDuration",
+      "DisableStructureDecayPvE",
+      "PerPlatformMaxStructuresMultiplier",
+      "PlatformSaddleBuildAreaBoundsMultiplier",
+      "MaxPlatformSaddleStructureLimit",
+      "StructureDamageMultiplier",
+      "StructureResistanceMultiplier",
+      "StructurePreventResourceRadiusMultiplier",
+      "ResourceNoReplenishRadiusStructures",
+      "FuelConsumptionIntervalMultiplier",
+      "AllowIntegratedSPlusStructures",
+      "ForceAllStructureLocking",
+      "bLimitTurretsInRange",
+      "LimitTurretsNum",
+      "TheMaxStructuresInRange",
+    ],
+  },
+];
+
+export const STATS_GROUPS: ReadonlyArray<SettingGroup> = [
+  {
+    id: "player-per-level",
+    title: "Player stats per level",
+    names: [
+      "PerLevelStatsMultiplier_Player[0]",
+      "PerLevelStatsMultiplier_Player[1]",
+      "PerLevelStatsMultiplier_Player[3]",
+      "PerLevelStatsMultiplier_Player[4]",
+      "PerLevelStatsMultiplier_Player[5]",
+      "PerLevelStatsMultiplier_Player[7]",
+      "PerLevelStatsMultiplier_Player[8]",
+      "PerLevelStatsMultiplier_Player[9]",
+      "PerLevelStatsMultiplier_Player[10]",
+      "PerLevelStatsMultiplier_Player[11]",
+    ],
+  },
+  {
+    id: "player-drain",
+    title: "Player drain, regen & survival",
+    names: [
+      "PlayerCharacterFoodDrainMultiplier",
+      "PlayerCharacterWaterDrainMultiplier",
+      "PlayerCharacterStaminaDrainMultiplier",
+      "PlayerCharacterHealthRecoveryMultiplier",
+      "OxygenSwimSpeedStatMultiplier",
+      "PlayerDamageMultiplier",
+      "PlayerResistanceMultiplier",
+      "MaxFallSpeedMultiplier",
+      "bAllowUnlimitedRespecs",
+    ],
+  },
+  {
+    id: "dino-tamed-per-level",
+    title: "Tamed dino stats per level",
+    names: [
+      "PerLevelStatsMultiplier_DinoTamed[0]",
+      "PerLevelStatsMultiplier_DinoTamed[1]",
+      "PerLevelStatsMultiplier_DinoTamed[3]",
+      "PerLevelStatsMultiplier_DinoTamed[4]",
+      "PerLevelStatsMultiplier_DinoTamed[7]",
+      "PerLevelStatsMultiplier_DinoTamed[8]",
+      "PerLevelStatsMultiplier_DinoTamed[9]",
+    ],
+  },
+  {
+    id: "dino-drain-flyers",
+    title: "Dino drain, regen & flyers",
+    names: [
+      "DinoCharacterFoodDrainMultiplier",
+      "TamedDinoCharacterFoodDrainMultiplier",
+      "DinoCharacterStaminaDrainMultiplier",
+      "DinoCharacterHealthRecoveryMultiplier",
+      "bAllowFlyerSpeedLeveling",
+      "AllowFlyingStaminaRecovery",
+      "bForceCanRideFliers",
+    ],
+  },
+];
+
+export const STATS_ADVANCED_GROUPS: ReadonlyArray<SettingGroup> = [
+  {
+    id: "dino-tamed-add",
+    title: "Tamed dino bonus add (on tame)",
+    note: "Scales the flat stat bonus a creature gets when taming finishes.",
+    names: [
+      "PerLevelStatsMultiplier_DinoTamed_Add[0]",
+      "PerLevelStatsMultiplier_DinoTamed_Add[1]",
+      "PerLevelStatsMultiplier_DinoTamed_Add[3]",
+      "PerLevelStatsMultiplier_DinoTamed_Add[4]",
+      "PerLevelStatsMultiplier_DinoTamed_Add[7]",
+      "PerLevelStatsMultiplier_DinoTamed_Add[8]",
+      "PerLevelStatsMultiplier_DinoTamed_Add[9]",
+    ],
+  },
+  {
+    id: "dino-tamed-affinity",
+    title: "Tamed dino taming affinity (effectiveness)",
+    note: "Scales the bonus from taming effectiveness.",
+    names: [
+      "PerLevelStatsMultiplier_DinoTamed_Affinity[0]",
+      "PerLevelStatsMultiplier_DinoTamed_Affinity[1]",
+      "PerLevelStatsMultiplier_DinoTamed_Affinity[3]",
+      "PerLevelStatsMultiplier_DinoTamed_Affinity[4]",
+      "PerLevelStatsMultiplier_DinoTamed_Affinity[7]",
+      "PerLevelStatsMultiplier_DinoTamed_Affinity[8]",
+      "PerLevelStatsMultiplier_DinoTamed_Affinity[9]",
+    ],
+  },
+  {
+    id: "dino-wild-per-level",
+    title: "Wild dino stats per level",
+    names: [
+      "PerLevelStatsMultiplier_DinoWild[0]",
+      "PerLevelStatsMultiplier_DinoWild[1]",
+      "PerLevelStatsMultiplier_DinoWild[3]",
+      "PerLevelStatsMultiplier_DinoWild[4]",
+      "PerLevelStatsMultiplier_DinoWild[7]",
+      "PerLevelStatsMultiplier_DinoWild[8]",
+      "PerLevelStatsMultiplier_DinoWild[9]",
+    ],
+  },
+  {
+    id: "player-base-stats",
+    title: "Player starting base stats",
+    note: "Applies on spawn and after a Mindwipe respec.",
+    names: [
+      "PlayerBaseStatMultipliers[0]",
+      "PlayerBaseStatMultipliers[1]",
+      "PlayerBaseStatMultipliers[3]",
+      "PlayerBaseStatMultipliers[4]",
+      "PlayerBaseStatMultipliers[5]",
+      "PlayerBaseStatMultipliers[7]",
+      "PlayerBaseStatMultipliers[8]",
+      "PlayerBaseStatMultipliers[9]",
+      "PlayerBaseStatMultipliers[10]",
+      "PlayerBaseStatMultipliers[11]",
+    ],
+  },
+];
+
+const ALL_STAT_SECTION_NAMES: string[] = [
+  ...Array.from({ length: 12 }, (_, i) => `PerLevelStatsMultiplier_Player[${i}]`),
+  ...Array.from({ length: 11 }, (_, i) => `PerLevelStatsMultiplier_DinoTamed[${i}]`),
+  ...Array.from({ length: 11 }, (_, i) => `PerLevelStatsMultiplier_DinoTamed_Add[${i}]`),
+  ...Array.from({ length: 11 }, (_, i) => `PerLevelStatsMultiplier_DinoTamed_Affinity[${i}]`),
+  ...Array.from({ length: 11 }, (_, i) => `PerLevelStatsMultiplier_DinoWild[${i}]`),
+  ...Array.from({ length: 12 }, (_, i) => `PlayerBaseStatMultipliers[${i}]`),
+  "PlayerCharacterFoodDrainMultiplier",
+  "PlayerCharacterWaterDrainMultiplier",
+  "PlayerCharacterStaminaDrainMultiplier",
+  "PlayerCharacterHealthRecoveryMultiplier",
+  "OxygenSwimSpeedStatMultiplier",
+  "PlayerDamageMultiplier",
+  "PlayerResistanceMultiplier",
+  "MaxFallSpeedMultiplier",
+  "bAllowUnlimitedRespecs",
+  "TamedDinoCharacterFoodDrainMultiplier",
+  "DinoCharacterStaminaDrainMultiplier",
+  "DinoCharacterHealthRecoveryMultiplier",
+  "bAllowFlyerSpeedLeveling",
+  "AllowFlyingStaminaRecovery",
+  "bForceCanRideFliers",
+];
 
 export const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; names: string[] }> = [
   {
@@ -634,22 +837,15 @@ export const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; names: stri
   {
     id: "stats",
     label: "Player & dino stats",
+    names: ALL_STAT_SECTION_NAMES,
+  },
+  {
+    id: "building",
+    label: "Building",
     names: [
-      "PerLevelStatsMultiplier_Player[7]",
-      "PerLevelStatsMultiplier_Player[0]",
-      "PerLevelStatsMultiplier_Player[1]",
-      "PerLevelStatsMultiplier_Player[3]",
-      "PerLevelStatsMultiplier_Player[4]",
-      "PerLevelStatsMultiplier_Player[5]",
-      "PerLevelStatsMultiplier_Player[8]",
-      "PerLevelStatsMultiplier_Player[9]",
-      "PerLevelStatsMultiplier_Player[10]",
-      "PerLevelStatsMultiplier_Player[11]",
-      "PerLevelStatsMultiplier_DinoTamed[7]",
-      "PerLevelStatsMultiplier_DinoTamed[1]",
-      "PlayerDamageMultiplier",
-      "PlayerResistanceMultiplier",
-      "bAllowUnlimitedRespecs",
+      ...BUILDING_GROUPS.flatMap((g) => [...g.names]),
+      "PreventFloatingFoundationsInAir",
+      "PreventStructurePainting",
     ],
   },
   {
@@ -657,18 +853,23 @@ export const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; names: stri
     label: "World & rules",
     names: [
       "serverPVE",
-      "AlwaysAllowStructurePickup",
-      "AllowCaveBuildingPvE",
-      "bDisableStructurePlacementCollision",
       "DayCycleSpeedScale",
       "DayTimeSpeedScale",
       "NightTimeSpeedScale",
       "GlobalSpoilingTimeMultiplier",
-      "DisableStructureDecayPvE",
+      "GlobalItemDecompositionTimeMultiplier",
+      "GlobalCorpseDecompositionTimeMultiplier",
+      "UseCorpseLifeSpanMultiplier",
+      "bUseCorpseLocator",
       "DisableDinoDecayPvE",
       "ShowFloatingDamageText",
       "ShowMapPlayerLocation",
       "ServerCrosshair",
+      "AllowThirdPersonPlayer",
+      "DisableWeatherFog",
+      "bPvEDisableFriendlyFire",
+      "bDisableFriendlyFire",
+      "bAutoUnlockAllEngrams",
       "CrossARKAllowForeignDinoDownloads",
       "bUseSingleplayerSettings",
     ],
@@ -676,7 +877,13 @@ export const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; names: stri
 ];
 
 export const SECTION_IDS: SectionId[] = SECTIONS.map((s) => s.id);
-const SECTION_OF = new Map(SECTIONS.flatMap((s) => s.names.map((n) => [n.toLowerCase(), s.id] as const)));
+const SECTION_OF = new Map<string, SectionId>();
+for (const s of SECTIONS) {
+  for (const n of s.names) {
+    const key = n.toLowerCase();
+    if (!SECTION_OF.has(key)) SECTION_OF.set(key, s.id);
+  }
+}
 
 /** Section a setting belongs to, by its name or full key; anything unlisted is a world rule. */
 export function sectionOf(keyOrName: string): SectionId {
@@ -737,17 +944,25 @@ export const HEADLINES: Record<SectionId | "all", ReadonlyArray<readonly [label:
     ["Cryo sick", "EnableCryoSicknessPVE"],
   ],
   stats: [
-    ["Weight/lv", "PerLevelStatsMultiplier_Player[7]"],
+    ["Player wt/lv", "PerLevelStatsMultiplier_Player[7]"],
+    ["Dino HP/lv", "PerLevelStatsMultiplier_DinoTamed[0]"],
     ["Dino wt/lv", "PerLevelStatsMultiplier_DinoTamed[7]"],
-    ["Player dmg", "PlayerDamageMultiplier"],
+    ["Food drain", "PlayerCharacterFoodDrainMultiplier"],
     ["Respecs", "bAllowUnlimitedRespecs"],
+  ],
+  building: [
+    ["No clip", "bDisableStructurePlacementCollision"],
+    ["No-build zones", "bIgnoreStructuresPreventionVolumes"],
+    ["Caves", "AllowCaveBuildingPvE"],
+    ["Pickup", "AlwaysAllowStructurePickup"],
+    ["Platform ×", "PerPlatformMaxStructuresMultiplier"],
   ],
   world: [
     ["PvE", "serverPVE"],
     ["Spoil", "GlobalSpoilingTimeMultiplier"],
     ["Day", "DayTimeSpeedScale"],
     ["Night", "NightTimeSpeedScale"],
-    ["Pickup", "AlwaysAllowStructurePickup"],
+    ["Map pin", "ShowMapPlayerLocation"],
   ],
 };
 
@@ -912,20 +1127,175 @@ export const CURATED_MODS: Array<{ id: string; name: string; note: string; optio
   { id: "1967741708", name: "Lethal's Reusables", note: "Reusable grappling hook, parachute, bola, spear, and flare." },
 ];
 
+const STAT_NAMES: readonly string[] = [
+  "Health",
+  "Stamina",
+  "Torpidity",
+  "Oxygen",
+  "Food",
+  "Water",
+  "Temperature",
+  "Weight",
+  "Melee",
+  "Speed",
+  "Fortitude",
+  "Crafting Speed",
+];
+
+function statFriendlyEntries(prefix: string, count: number, fmt: (stat: string) => string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (let i = 0; i < count; i++) out[`${prefix}[${i}]`] = fmt(STAT_NAMES[i]);
+  return out;
+}
+
 export const FRIENDLY_NAMES: Record<string, string> = {
-  "PerLevelStatsMultiplier_Player[0]": "Player Health / level",
-  "PerLevelStatsMultiplier_Player[1]": "Player Stamina / level",
-  "PerLevelStatsMultiplier_Player[3]": "Player Oxygen / level",
-  "PerLevelStatsMultiplier_Player[4]": "Player Food / level",
-  "PerLevelStatsMultiplier_Player[5]": "Player Water / level",
-  "PerLevelStatsMultiplier_Player[7]": "Player Weight / level",
-  "PerLevelStatsMultiplier_Player[8]": "Player Melee / level",
-  "PerLevelStatsMultiplier_Player[9]": "Player Speed / level",
-  "PerLevelStatsMultiplier_Player[10]": "Player Fortitude / level",
-  "PerLevelStatsMultiplier_Player[11]": "Player Crafting Speed / level",
-  "PerLevelStatsMultiplier_DinoTamed[1]": "Tamed Dino Stamina / level",
-  "PerLevelStatsMultiplier_DinoTamed[7]": "Tamed Dino Weight / level",
+  ...statFriendlyEntries("PerLevelStatsMultiplier_Player", 12, (s) => `Player ${s} / level`),
+  ...statFriendlyEntries("PerLevelStatsMultiplier_DinoTamed", 11, (s) => `Tamed Dino ${s} / level`),
+  ...statFriendlyEntries("PerLevelStatsMultiplier_DinoTamed_Add", 11, (s) => `Tamed Dino ${s} (Tame Bonus Add)`),
+  ...statFriendlyEntries("PerLevelStatsMultiplier_DinoTamed_Affinity", 11, (s) => `Tamed Dino ${s} (Taming Affinity)`),
+  ...statFriendlyEntries("PerLevelStatsMultiplier_DinoWild", 11, (s) => `Wild Dino ${s} / level`),
+  ...statFriendlyEntries("PlayerBaseStatMultipliers", 12, (s) => `Player Base ${s}`),
+  // Build anywhere & structures
+  bDisableStructurePlacementCollision: "Build into terrain & rocks (No Clip)",
+  bIgnoreStructuresPreventionVolumes: "Ignore no-build prevention zones",
+  PvEAllowStructuresAtSupplyDrops: "Build near supply drops (PvE)",
+  AllowCaveBuildingPvE: "Build inside caves (PvE)",
+  AllowCrateSpawnsOnTopOfStructures: "Allow supply & cave crates on structures",
+  OverrideStructurePlatformPrevention: "Allow turrets & anything on platform saddles",
+  bAllowPlatformSaddleMultiFloors: "Multi-floor platform saddle builds",
+  bFlyerPlatformAllowUnalignedDinoBasing: "Allow unaligned dinos on flyer platforms",
+  AlwaysAllowStructurePickup: "Always allow structure pickup",
+  StructurePickupTimeAfterPlacement: "Structure pickup window (seconds)",
+  StructurePickupHoldDuration: "Structure pickup hold time (seconds)",
+  DisableStructureDecayPvE: "Disable structure decay (PvE)",
+  PerPlatformMaxStructuresMultiplier: "Platform saddle structure limit",
+  PlatformSaddleBuildAreaBoundsMultiplier: "Platform saddle build area",
+  MaxPlatformSaddleStructureLimit: "Max platform saddle structures (server)",
+  StructureDamageMultiplier: "Structure damage dealt",
+  StructureResistanceMultiplier: "Structure damage taken",
+  StructurePreventResourceRadiusMultiplier: "Structure resource-blocking radius",
+  ResourceNoReplenishRadiusStructures: "Resource respawn distance from structures",
+  FuelConsumptionIntervalMultiplier: "Fuel burn duration",
+  AllowIntegratedSPlusStructures: "Allow integrated S+ structures",
+  ForceAllStructureLocking: "Force all structures lockable",
+  bLimitTurretsInRange: "Limit turrets in range",
+  LimitTurretsNum: "Max turrets in range",
+  TheMaxStructuresInRange: "Max structures in range",
+  PreventFloatingFoundationsInAir: "Prevent floating foundations",
+  PreventStructurePainting: "Prevent structure painting",
+  // Player & dino drain, regen, survival & flyers
+  PlayerCharacterFoodDrainMultiplier: "Player Food Drain",
+  PlayerCharacterWaterDrainMultiplier: "Player Water Drain",
+  PlayerCharacterStaminaDrainMultiplier: "Player Stamina Drain",
+  PlayerCharacterHealthRecoveryMultiplier: "Player Health Recovery",
+  OxygenSwimSpeedStatMultiplier: "Oxygen Swim Speed",
+  PlayerDamageMultiplier: "Player Damage Dealt",
+  PlayerResistanceMultiplier: "Player Damage Taken",
+  MaxFallSpeedMultiplier: "Max Fall Speed",
+  bAllowUnlimitedRespecs: "Unlimited Mindwipes",
+  DinoCharacterFoodDrainMultiplier: "Wild & Tamed Dino Food Drain",
+  TamedDinoCharacterFoodDrainMultiplier: "Tamed Dino Food Drain",
+  WildDinoCharacterFoodDrainMultiplier: "Wild Dino Food Drain",
+  DinoCharacterStaminaDrainMultiplier: "Dino Stamina Drain",
+  DinoCharacterHealthRecoveryMultiplier: "Dino Health Recovery",
+  bAllowFlyerSpeedLeveling: "Allow Flyer Speed Leveling",
+  AllowFlyingStaminaRecovery: "Allow Mid-Air Flyer Stamina Recovery",
+  bForceCanRideFliers: "Allow Riding Flyers in Caves & No-Fly Maps",
+  // World & quality of life
+  GlobalSpoilingTimeMultiplier: "Item Spoil Time",
+  GlobalItemDecompositionTimeMultiplier: "Dropped Item Bag Lifespan",
+  GlobalCorpseDecompositionTimeMultiplier: "Corpse Lifespan",
+  UseCorpseLifeSpanMultiplier: "Corpse Decay Multiplier",
+  bUseCorpseLocator: "Corpse Death Beam Locator",
+  bAutoUnlockAllEngrams: "Auto-Unlock All Engrams",
+  bPvEDisableFriendlyFire: "Disable Tribe Friendly Fire (PvE)",
+  bDisableFriendlyFire: "Disable Tribe Friendly Fire",
+  OverrideMaxExperiencePointsPlayer: "Max Player XP Cap",
+  OverrideMaxExperiencePointsDino: "Max Dino XP Cap",
 };
+
+const STAT_SEARCH_ALIASES: readonly string[] = [
+  "hp life vitality",
+  "stam energy",
+  "torpor knockout ko",
+  "oxy o2 breath air swim underwater",
+  "hunger eat starve",
+  "thirst drink dehydrate",
+  "temp heat cold weather",
+  "wt carry encumbrance",
+  "dmg damage attack",
+  "spd move movement velocity",
+  "fort insulation",
+  "craft skill",
+];
+
+function statAliasEntries(prefix: string, count: number, extra: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (let i = 0; i < count; i++) out[`${prefix}[${i}]`.toLowerCase()] = `${extra} ${STAT_SEARCH_ALIASES[i]}`;
+  return out;
+}
+
+const SEARCH_ALIASES: Record<string, string> = {
+  ...statAliasEntries("PerLevelStatsMultiplier_Player", 12, "player survivor stat level"),
+  ...statAliasEntries("PerLevelStatsMultiplier_DinoTamed", 11, "tamed dino tame creature stat level"),
+  ...statAliasEntries("PerLevelStatsMultiplier_DinoTamed_Add", 11, "tamed dino tame bonus add stat"),
+  ...statAliasEntries("PerLevelStatsMultiplier_DinoTamed_Affinity", 11, "tamed dino taming affinity effectiveness stat"),
+  ...statAliasEntries("PerLevelStatsMultiplier_DinoWild", 11, "wild dino creature stat level"),
+  ...statAliasEntries("PlayerBaseStatMultipliers", 12, "player starting base stat"),
+  bdisablestructureplacementcollision: "build anywhere no clip noclip clipping terrain rocks collision snap building",
+  bignorestructurespreventionvolumes: "build anywhere prevention zones no-build no build restricted building",
+  pveallowstructuresatsupplydrops: "build anywhere supply drop beacon crate pve building",
+  allowcavebuildingpve: "build anywhere cave caves pve building",
+  allowcratespawnsontopofstructures: "build anywhere supply cave crate drop beacon building",
+  overridestructureplatformprevention: "build anywhere platform saddle turrets quetz bronto raft building",
+  ballowplatformsaddlemultifloors: "build anywhere platform saddle multi floor building",
+  bflyerplatformallowunaligneddinobasing: "build anywhere flyer platform saddle dino building",
+  alwaysallowstructurepickup: "build pickup move demolish building",
+  structurepickuptimeafterplacement: "build pickup timer building",
+  structurepickupholdduration: "build pickup hold building",
+  disablestructuredecaypve: "build decay rot demolish building",
+  perplatformmaxstructuresmultiplier: "platform saddle limit building",
+  platformsaddlebuildareaboundsmultiplier: "platform saddle area bounds building",
+  maxplatformsaddlestructurelimit: "platform saddle limit building",
+  structurepreventresourceradiusmultiplier: "resource respawn radius near base building",
+  resourcenoreplenishradiusstructures: "resource respawn radius near base building",
+  fuelconsumptionintervalmultiplier: "fuel gas gasoline oil burn generator forge torch building",
+  playercharacterfooddrainmultiplier: "food hunger starve eat drain player",
+  playercharacterwaterdrainmultiplier: "water thirst drink dehydrate drain player",
+  playercharacterstaminadrainmultiplier: "stamina stam drain tired sprint player",
+  playercharacterhealthrecoverymultiplier: "health hp heal regen recovery player",
+  oxygenswimspeedstatmultiplier: "oxy oxygen o2 swim water underwater speed",
+  dinocharacterfooddrainmultiplier: "dino food hunger drain taming wild tamed",
+  tameddinocharacterfooddrainmultiplier: "tamed dino food hunger drain",
+  wilddinocharacterfooddrainmultiplier: "wild dino food hunger drain taming",
+  dinocharacterstaminadrainmultiplier: "dino tamed stamina stam drain",
+  dinocharacterhealthrecoverymultiplier: "dino tamed health hp heal regen recovery",
+  ballowflyerspeedleveling: "flyer flier fly speed bird ptera argy wyvern",
+  allowflyingstaminarecovery: "flyer flier fly stamina stam midair recovery",
+  bforcecanridefliers: "flyer flier fly ride cave aberration genesis",
+  ballowunlimitedrespecs: "mindwipe respec tonic reset stats",
+  itemstacksizemultiplier: "stack stacks size inventory weight",
+  globalspoilingtimemultiplier: "spoil rot decay food meat prime",
+  globalitemdecompositiontimemultiplier: "dropped item bag despawn decay rot",
+  globalcorpsedecompositiontimemultiplier: "corpse body death bag despawn decay",
+  usecorpselifespanmultiplier: "corpse body death bag decay",
+  busecorpselocator: "corpse death beam green light locator",
+  bautounlockallengrams: "engram unlock auto",
+  enablecryosicknesspve: "cryo cryopod sickness",
+  allowflyercarrypve: "flyer flier carry grab pick up pve",
+  maxfallspeedmultiplier: "fall damage gravity",
+};
+
+/** Multi-word plain-English search matching INI key, friendly label, topic, and common player aliases. */
+export function matchesSettingQuery(item: Pick<CatalogItem, "name" | "topic">, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const key = item.name.toLowerCase();
+  const haystack = `${key} ${friendlyLabel(item.name).toLowerCase()} ${item.topic.toLowerCase()} ${SEARCH_ALIASES[key] ?? ""}`;
+  if (haystack.includes(q)) return true;
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return tokens.length > 1 && tokens.every((t) => haystack.includes(t));
+}
 
 const TERMS = /(PvPvE|PvE|PvP|ARK|XP|HUD|AFK|UI|ID|TEK|URL)/;
 export function friendlyLabel(name: string): string {

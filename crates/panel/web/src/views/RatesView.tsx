@@ -1,8 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, BookmarkPlus, RotateCcw, Search } from "lucide-react";
+import { AlertTriangle, BookmarkPlus, RotateCcw, Search, X } from "lucide-react";
 import type { CatalogItem, CreatureSpec, LiveApplyReport, SettingsResp } from "../lib/types";
 import { durMin, post, putSettings } from "../lib/api";
 import {
+  BUILD_ANYWHERE_KEYS,
+  BUILDING_GROUPS,
   CREATURES,
   HEADLINES,
   MILESTONES,
@@ -10,12 +12,15 @@ import {
   SECTIONS,
   SECTION_IDS,
   SP,
+  STATS_ADVANCED_GROUPS,
+  STATS_GROUPS,
   type SectionId,
+  type SettingGroup,
   breedingStats,
-  friendlyLabel,
   harvestYields,
   knockoutStats,
   levelCost,
+  matchesSettingQuery,
   ratesOf,
   sectionOf,
   settingKey,
@@ -71,6 +76,10 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
   const setTab = (t: DomainTab) => {
     setTabState(t);
     setApplyTo(t === "all" ? SECTION_IDS : [t]);
+    if (t !== "all") {
+      setSearchQ("");
+      setFilterMode("all");
+    }
   };
   const [tplSections, setTplSections] = useState<SectionId[]>(SECTION_IDS);
   const [creatureName, setCreatureName] = useState("Rex");
@@ -353,23 +362,42 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
       />
     );
   };
-  const rows = (names: string[]) =>
+  const rows = (names: readonly string[]) =>
     names
       .map((n) => catalogByName.get(n.toLowerCase()))
       .filter((x): x is CatalogItem => Boolean(x))
       .map((x) => row(x));
 
+  const renderGroups = (groups: ReadonlyArray<SettingGroup>) => (
+    <div>
+      {groups.map((g) => (
+        <div key={g.id} className="border-b border-line last:border-b-0">
+          <div className="border-b border-line bg-surface-2/60 px-4 py-2">
+            <div className="text-xs font-medium text-fg">{g.title}</div>
+            {g.note && <div className="mt-0.5 text-xs text-subtle">{g.note}</div>}
+          </div>
+          <div className="divide-y divide-line">{rows(g.names)}</div>
+        </div>
+      ))}
+    </div>
+  );
+
+  const buildAnywhereOnCount = BUILD_ANYWHERE_KEYS.filter((n) => boolByName(n, false)).length;
+  const allBuildAnywhereOn = buildAnywhereOnCount === BUILD_ANYWHERE_KEYS.length;
+  const enableBuildAnywhere = () => {
+    for (const name of BUILD_ANYWHERE_KEYS) setByName(name, "True");
+  };
+
+  const searching = searchQ.trim().length > 0;
   const allFiltered = useMemo(() => {
-    const q = searchQ.trim().toLowerCase();
     return cfg.catalog.filter((c) => {
       if (filterMode === "changed") {
         const v = currentValue(settingKey(c));
         if (!v || v.toLowerCase() === (c.default || "").toLowerCase()) return false;
       } else if (filterMode === "restart" && c.apply_mode !== "restart") return false;
-      if (!q) return true;
-      return c.name.toLowerCase().includes(q) || friendlyLabel(c.name).toLowerCase().includes(q) || c.topic.toLowerCase().includes(q);
+      return matchesSettingQuery(c, searchQ);
     });
-  }, [cfg.catalog, searchQ, filterMode, pending, scope]);
+  }, [cfg.catalog, cfg.settings, cfg.map_settings, searchQ, filterMode, pending, scope]);
 
   const creaturePicker = (list: CreatureSpec[], value: string) => (
     <Select value={value} onChange={(e) => setCreatureName(e.target.value)} className="w-44" aria-label="Creature">
@@ -519,6 +547,30 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
         </span>
       </Outcome>
     ));
+  } else if (tab === "building") {
+    outcomeActions = (
+      <Button size="md" variant={allBuildAnywhereOn ? "ghost" : "primary"} disabled={allBuildAnywhereOn} onClick={enableBuildAnywhere}>
+        {allBuildAnywhereOn ? "Build Anywhere is on" : "Enable Build Anywhere"}
+      </Button>
+    );
+    outcome = (
+      <Outcome
+        icon="metal_wall"
+        title={`Build anywhere: ${buildAnywhereOnCount} of ${BUILD_ANYWHERE_KEYS.length} rules on`}
+        sub={
+          allBuildAnywhereOn
+            ? "Terrain no-clip, prevention zones, supply drops, caves, crates on structures, and platform saddles are all open."
+            : "Turns on terrain no-clip, prevention zones, supply drops, caves, crates on structures, and platform turrets in one click."
+        }
+      >
+        <span className={allBuildAnywhereOn ? "text-emerald-400" : "text-muted"}>
+          {boolByName("AlwaysAllowStructurePickup", false)
+            ? "Always pickup on"
+            : `${numByName("StructurePickupTimeAfterPlacement", 30)}s pickup`}
+        </span>
+        <span className="text-muted">Platform {numByName("PerPlatformMaxStructuresMultiplier", 1)}×</span>
+      </Outcome>
+    );
   } else if (tab === "world") {
     outcome = (
       <div className="space-y-2 px-4 py-3">
@@ -632,130 +684,54 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
           ]}
         />
 
-        {guards.length > 0 && (
-          <div className="divide-y divide-line border-b border-line">
-            {guards.map((g, i) => (
-              <div key={i} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs">
-                <span className={`inline-flex items-start gap-2 ${g.bad ? "text-red-300" : "text-amber-200"}`}>
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  {g.text}
-                </span>
-                <Button size="sm" onClick={g.fix}>
-                  {g.fixLabel}
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {outcome && (
-          <div className="border-b border-line bg-surface-2">
-            {outcomeActions && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
-                <span className="text-xs font-medium text-muted">In game with these settings</span>
-                <div className="flex items-center gap-2">{outcomeActions}</div>
-              </div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+            <Input
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
+              placeholder={`Search all ${cfg.catalog.length} settings (build anywhere, tamed health, water, oxy, melee…)`}
+              className={searching ? "pl-8 pr-8" : "pl-8"}
+            />
+            {searching && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQ("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-subtle hover:text-fg"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             )}
-            <div className="divide-y divide-line/60">{outcome}</div>
           </div>
-        )}
+          {(searching || tab === "all") && (
+            <Segmented
+              value={filterMode}
+              onChange={setFilterMode}
+              options={[
+                ["all", "All"],
+                ["changed", "Changed"],
+                ["restart", "Needs restart"],
+              ]}
+            />
+          )}
+          {searching && (
+            <span className="text-xs text-muted">
+              {allFiltered.length} match{allFiltered.length === 1 ? "" : "es"}
+            </span>
+          )}
+        </div>
 
-        {tab === "dinos" && (
-          <div className="divide-y divide-line">
-            <ControlRow
-              label="Wild level cap"
-              note="Official is 150. Sets the difficulty for you; wipe wild dinos after saving."
-              dirty={["OverrideOfficialDifficulty", "DifficultyOffset"].some((n) => {
-                const it = catalogByName.get(n.toLowerCase());
-                return it ? settingKey(it) in pending : false;
-              })}
-            >
-              <Slider label="Wild level cap" min={30} max={600} step={30} value={maxWild} onChange={setWildCap} className="min-w-0 flex-1" />
-              <span className="w-12 shrink-0" />
-              <NumberField label="Wild level cap" value={maxWild} unit={null} int onChange={(n) => n !== null && setWildCap(n)} />
-              <span className="w-7" />
-            </ControlRow>
-            {rows(TAB_KEYS.dinos)}
-          </div>
-        )}
-
-        {tab === "breeding" && (
-          <div className="divide-y divide-line">
-            <ControlRow
-              label={`${breedCreature.name} raise time`}
-              note="Baby to adult. Sets the mature speed and keeps the imprint count."
-              dirty={["BabyMatureSpeedMultiplier"].some((n) => {
-                const it = catalogByName.get(n.toLowerCase());
-                return it ? settingKey(it) in pending : false;
-              })}
-            >
-              <Slider
-                label="Raise time"
-                min={0}
-                max={1000}
-                value={toLogPos(raiseMin, raiseRange.min, raiseRange.max)}
-                onChange={(p) => setRaise(fromLogPos(p, raiseRange.min, raiseRange.max), Math.max(1, selBreed.cuddles))}
-                className="min-w-0 flex-1"
-              />
-              <span className="w-12 shrink-0" />
-              <span className="w-24 shrink-0 pr-6 text-right font-mono text-xs text-fg">{durMin(raiseMin)}</span>
-              <span className="w-7" />
-            </ControlRow>
-            <ControlRow
-              label="Cuddles for 100% imprint"
-              note="Sets the cuddle interval to fit the raise time."
-              dirty={["BabyCuddleIntervalMultiplier"].some((n) => {
-                const it = catalogByName.get(n.toLowerCase());
-                return it ? settingKey(it) in pending : false;
-              })}
-            >
-              <Slider
-                label="Cuddles for 100% imprint"
-                min={1}
-                max={12}
-                step={1}
-                value={Math.max(1, Math.min(12, selBreed.cuddles))}
-                onChange={(n) => setRaise(raiseMin, n)}
-                className="min-w-0 flex-1"
-              />
-              <span className="w-12 shrink-0" />
-              <span className="w-24 shrink-0 pr-6 text-right font-mono text-xs text-fg">
-                {selBreed.cuddles} cuddle{selBreed.cuddles === 1 ? "" : "s"}
-              </span>
-              <span className="w-7" />
-            </ControlRow>
-            {rows(TAB_KEYS.breeding)}
-          </div>
-        )}
-
-        {(tab === "harvest" || tab === "taming" || tab === "stats" || tab === "world") && <div className="divide-y divide-line">{rows(TAB_KEYS[tab])}</div>}
-
-        {tab === "all" && (
+        {searching || tab === "all" ? (
           <div>
-            <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-              <div className="relative min-w-[200px] flex-1">
-                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
-                <Input
-                  value={searchQ}
-                  onChange={(e) => setSearchQ(e.target.value)}
-                  placeholder={`Search ${cfg.catalog.length} settings`}
-                  className="pl-8"
-                />
-              </div>
-              <Segmented
-                value={filterMode}
-                onChange={setFilterMode}
-                options={[
-                  ["all", "All"],
-                  ["changed", "Changed"],
-                  ["restart", "Needs restart"],
-                ]}
-              />
-            </div>
             <div className="max-h-[560px] divide-y divide-line overflow-y-auto">
-              {allFiltered.length === 0 ? <Empty>No settings match.</Empty> : allFiltered.map((c) => row(c, true))}
+              {allFiltered.length === 0 ? (
+                <Empty>{searching ? `No settings match “${searchQ.trim()}”.` : "No settings match."}</Empty>
+              ) : (
+                allFiltered.map((c) => row(c, true))
+              )}
             </div>
-            {owner && (
+            {tab === "all" && owner && (
               <RawIniBox
                 extra={cfg.extra_ini || {}}
                 onSave={(extra) =>
@@ -772,6 +748,122 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
               />
             )}
           </div>
+        ) : (
+          <>
+            {guards.length > 0 && (
+              <div className="divide-y divide-line border-b border-line">
+                {guards.map((g, i) => (
+                  <div key={i} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs">
+                    <span className={`inline-flex items-start gap-2 ${g.bad ? "text-red-300" : "text-amber-200"}`}>
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      {g.text}
+                    </span>
+                    <Button size="sm" onClick={g.fix}>
+                      {g.fixLabel}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {outcome && (
+              <div className="border-b border-line bg-surface-2">
+                {outcomeActions && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
+                    <span className="text-xs font-medium text-muted">In game with these settings</span>
+                    <div className="flex items-center gap-2">{outcomeActions}</div>
+                  </div>
+                )}
+                <div className="divide-y divide-line/60">{outcome}</div>
+              </div>
+            )}
+
+            {tab === "dinos" && (
+              <div className="divide-y divide-line">
+                <ControlRow
+                  label="Wild level cap"
+                  note="Official is 150. Sets the difficulty for you; wipe wild dinos after saving."
+                  dirty={["OverrideOfficialDifficulty", "DifficultyOffset"].some((n) => {
+                    const it = catalogByName.get(n.toLowerCase());
+                    return it ? settingKey(it) in pending : false;
+                  })}
+                >
+                  <Slider label="Wild level cap" min={30} max={600} step={30} value={maxWild} onChange={setWildCap} className="min-w-0 flex-1" />
+                  <span className="w-12 shrink-0" />
+                  <NumberField label="Wild level cap" value={maxWild} unit={null} int onChange={(n) => n !== null && setWildCap(n)} />
+                  <span className="w-7" />
+                </ControlRow>
+                {rows(TAB_KEYS.dinos)}
+              </div>
+            )}
+
+            {tab === "breeding" && (
+              <div className="divide-y divide-line">
+                <ControlRow
+                  label={`${breedCreature.name} raise time`}
+                  note="Baby to adult. Sets the mature speed and keeps the imprint count."
+                  dirty={["BabyMatureSpeedMultiplier"].some((n) => {
+                    const it = catalogByName.get(n.toLowerCase());
+                    return it ? settingKey(it) in pending : false;
+                  })}
+                >
+                  <Slider
+                    label="Raise time"
+                    min={0}
+                    max={1000}
+                    value={toLogPos(raiseMin, raiseRange.min, raiseRange.max)}
+                    onChange={(p) => setRaise(fromLogPos(p, raiseRange.min, raiseRange.max), Math.max(1, selBreed.cuddles))}
+                    className="min-w-0 flex-1"
+                  />
+                  <span className="w-12 shrink-0" />
+                  <span className="w-24 shrink-0 pr-6 text-right font-mono text-xs text-fg">{durMin(raiseMin)}</span>
+                  <span className="w-7" />
+                </ControlRow>
+                <ControlRow
+                  label="Cuddles for 100% imprint"
+                  note="Sets the cuddle interval to fit the raise time."
+                  dirty={["BabyCuddleIntervalMultiplier"].some((n) => {
+                    const it = catalogByName.get(n.toLowerCase());
+                    return it ? settingKey(it) in pending : false;
+                  })}
+                >
+                  <Slider
+                    label="Cuddles for 100% imprint"
+                    min={1}
+                    max={12}
+                    step={1}
+                    value={Math.max(1, Math.min(12, selBreed.cuddles))}
+                    onChange={(n) => setRaise(raiseMin, n)}
+                    className="min-w-0 flex-1"
+                  />
+                  <span className="w-12 shrink-0" />
+                  <span className="w-24 shrink-0 pr-6 text-right font-mono text-xs text-fg">
+                    {selBreed.cuddles} cuddle{selBreed.cuddles === 1 ? "" : "s"}
+                  </span>
+                  <span className="w-7" />
+                </ControlRow>
+                {rows(TAB_KEYS.breeding)}
+              </div>
+            )}
+
+            {tab === "building" && renderGroups(BUILDING_GROUPS)}
+
+            {tab === "stats" && (
+              <div>
+                {renderGroups(STATS_GROUPS)}
+                <details className="border-t border-line">
+                  <summary className="cursor-pointer px-4 py-3 text-xs font-medium text-muted hover:text-fg">
+                    Advanced dino &amp; base stat scaling (tame bonus add, taming affinity, wild dino stats, player base stats)
+                  </summary>
+                  <div className="border-t border-line">{renderGroups(STATS_ADVANCED_GROUPS)}</div>
+                </details>
+              </div>
+            )}
+
+            {(tab === "harvest" || tab === "taming" || tab === "world") && (
+              <div className="divide-y divide-line">{rows(TAB_KEYS[tab])}</div>
+            )}
+          </>
         )}
       </Card>
 
