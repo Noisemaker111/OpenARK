@@ -269,9 +269,9 @@ impl RemapStats {
 mod live {
     use super::*;
     use ark_server_abi::offsets::{
-        CLASS_CDO, LINUX_INV_ITEMS, PRIMAL_ITEM_FLAGS_50, PRIMAL_ITEM_FLAGS_54, PRIMAL_ITEM_FLAGS_58,
-        PRIMAL_ITEM_ID, PRIMAL_ITEM_TYPE, RECALC_SPOILING_TIME, RECALC_SPOILING_TIME_PROLOGUE, WILD_TEAM_MAX,
-        WORLD_TIME_SECONDS, prologue_ok,
+        ACTOR_TEAM, CLASS_CDO, LINUX_INV_ITEMS, OBJ_CLASS, PRIMAL_ITEM_FLAGS_50, PRIMAL_ITEM_FLAGS_54,
+        PRIMAL_ITEM_FLAGS_58, PRIMAL_ITEM_ID, PRIMAL_ITEM_TYPE, RECALC_SPOILING_TIME,
+        RECALC_SPOILING_TIME_PROLOGUE, WILD_TEAM_MAX, WORLD_TIME_SECONDS, prologue_ok,
     };
     use ark_server_abi::reflect;
     use ark_server_abi::ue::{is_canonical_ptr, is_valid_uobj, read_tarray};
@@ -284,10 +284,18 @@ mod live {
     const PERIODIC_INTERVAL: Duration = Duration::from_secs(60);
     const SINGLE_INV_DEBOUNCE: Duration = Duration::from_secs(2);
 
+    const KIND_SKIP: u8 = 0;
+    const KIND_PLAYER: u8 = 1;
+    const KIND_DINO: u8 = 2;
+    const KIND_CONTAINER: u8 = 3;
+
     struct State {
         boot_done: bool,
         last_periodic: Option<Instant>,
         recent_inv: HashMap<usize, Instant>,
+        /// Cached `UClass* -> (kind, MyInventoryComponent byte offset)` so scanning 45k-90k actors
+        /// does 1 hash lookup instead of 3 string-comparing `reflect::is_a` SuperStruct walks per actor.
+        class_cache: HashMap<usize, (u8, Option<usize>)>,
     }
 
     thread_local! {
@@ -295,6 +303,7 @@ mod live {
             boot_done: false,
             last_periodic: None,
             recent_inv: HashMap::new(),
+            class_cache: HashMap::new(),
         });
     }
 
@@ -525,20 +534,46 @@ mod live {
         let world_time = unsafe { *((world + WORLD_TIME_SECONDS) as *const f64) };
         let actors = collect_valid_actors(world);
         for actor in actors {
-            let eligible = if reflect::is_a(actor, "ShooterCharacter") {
-                true
-            } else if reflect::is_a(actor, "PrimalDinoCharacter") {
-                reflect::get::<i32>(actor, "TargetingTeam").unwrap_or(0) >= WILD_TEAM_MAX
-            } else {
-                reflect::is_a(actor, "PrimalStructureItemContainer")
-            };
-            if !eligible {
+            let cls = unsafe { *((actor + OBJ_CLASS) as *const usize) };
+            if !is_canonical_ptr(cls) {
                 continue;
             }
-            if let Some(inv) = reflect::get::<usize>(actor, "MyInventoryComponent")
-                && inv != 0
-            {
-                convert_inventory(inv, world_time, &remaps, &mut stats);
+            let (kind, inv_off) = STATE.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if let Some(&entry) = st.class_cache.get(&cls) {
+                    return entry;
+                }
+                let kind = if reflect::is_a(actor, "ShooterCharacter") {
+                    KIND_PLAYER
+                } else if reflect::is_a(actor, "PrimalDinoCharacter") {
+                    KIND_DINO
+                } else if reflect::is_a(actor, "PrimalStructureItemContainer") {
+                    KIND_CONTAINER
+                } else {
+                    KIND_SKIP
+                };
+                let inv_off = if kind != KIND_SKIP {
+                    reflect::offset(actor, "MyInventoryComponent")
+                } else {
+                    None
+                };
+                st.class_cache.insert(cls, (kind, inv_off));
+                (kind, inv_off)
+            });
+            if kind == KIND_SKIP {
+                continue;
+            }
+            if kind == KIND_DINO {
+                let team = unsafe { *((actor + ACTOR_TEAM) as *const i32) };
+                if team < WILD_TEAM_MAX {
+                    continue;
+                }
+            }
+            if let Some(off) = inv_off {
+                let inv = unsafe { *((actor + off) as *const usize) };
+                if inv != 0 {
+                    convert_inventory(inv, world_time, &remaps, &mut stats);
+                }
             }
         }
         if stats.stacks_converted > 0 || trigger == "command" || trigger == "post_mount" {

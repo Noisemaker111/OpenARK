@@ -59,16 +59,46 @@ extern "C" fn on_sample(_sig: libc::c_int, _info: *mut libc::siginfo_t, uctx: *m
     out.fill(0);
     out[0] = uc.uc_mcontext.gregs[libc::REG_RIP as usize] as u64;
     let mut fp = uc.uc_mcontext.gregs[libc::REG_RBP as usize] as usize;
+    let mut filled = 1usize;
     for slot in out.iter_mut().skip(1) {
         if fp < lo || fp + 16 > hi || fp % 8 != 0 {
             break;
         }
         let (next, ret) = unsafe { (*(fp as *const usize), *((fp + 8) as *const u64)) };
         *slot = ret;
+        filled += 1;
         if next <= fp {
             break;
         }
         fp = next;
+    }
+    // When sampling inside `-fomit-frame-pointer` code (PhysX / libc), `rbp` fails to unwind.
+    // Scan stack slots above RSP for `ShooterGameServer` `.text` return addresses preceded by a `call`.
+    if filled <= 2 {
+        let rsp = uc.uc_mcontext.gregs[libc::REG_RSP as usize] as usize;
+        if rsp >= lo && rsp + 8 <= hi && rsp % 8 == 0 {
+            let max_slots = ((hi - rsp) / 8).min(4096);
+            for k in 0..max_slots {
+                if filled >= DEPTH {
+                    break;
+                }
+                let cand = unsafe { *((rsp + k * 8) as *const u64) };
+                if (0x65_0000..0x3ef_0000).contains(&cand) {
+                    let p = cand as usize;
+                    let is_call = unsafe {
+                        *((p - 5) as *const u8) == 0xe8
+                            || (*((p - 2) as *const u8) == 0xff && (*((p - 1) as *const u8) & 0x38) == 0x10)
+                            || (*((p - 3) as *const u8) == 0xff && (*((p - 2) as *const u8) & 0x38) == 0x10)
+                            || (*((p - 4) as *const u8) == 0xff && (*((p - 3) as *const u8) & 0x38) == 0x10)
+                            || (*((p - 6) as *const u8) == 0xff && (*((p - 5) as *const u8) & 0x38) == 0x10)
+                    };
+                    if is_call {
+                        out[filled] = cand;
+                        filled += 1;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -100,8 +130,18 @@ fn start(dir: &Path, filter: String) -> Result<(), String> {
     ev.sigev_signo = signal();
     ev.sigev_notify = libc::SIGEV_THREAD_ID;
     ev.sigev_notify_thread_id = tid;
+    let cpu_mode = filter == "cpu" || filter.starts_with("cpu ");
+    let filter = if let Some(rest) = filter.strip_prefix("cpu ") {
+        rest.trim().to_string()
+    } else if filter == "cpu" {
+        String::new()
+    } else {
+        filter
+    };
+    let clock = if cpu_mode { libc::CLOCK_THREAD_CPUTIME_ID } else { libc::CLOCK_MONOTONIC };
+    let period_ns = if cpu_mode { PERIOD_NS / 2 } else { PERIOD_NS };
     let mut timer: libc::timer_t = std::ptr::null_mut();
-    if unsafe { libc::timer_create(libc::CLOCK_MONOTONIC, &mut ev, &mut timer) } != 0 {
+    if unsafe { libc::timer_create(clock, &mut ev, &mut timer) } != 0 {
         return Err("timer_create failed".into());
     }
 
@@ -114,8 +154,8 @@ fn start(dir: &Path, filter: String) -> Result<(), String> {
     ON.store(true, Ordering::Release);
 
     let spec = libc::itimerspec {
-        it_interval: libc::timespec { tv_sec: 0, tv_nsec: PERIOD_NS },
-        it_value: libc::timespec { tv_sec: 0, tv_nsec: PERIOD_NS },
+        it_interval: libc::timespec { tv_sec: 0, tv_nsec: period_ns },
+        it_value: libc::timespec { tv_sec: 0, tv_nsec: period_ns },
     };
     unsafe { libc::timer_settime(timer, 0, &spec, std::ptr::null_mut()) };
     *RUN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Run { timer, started: std::time::Instant::now(), filter });

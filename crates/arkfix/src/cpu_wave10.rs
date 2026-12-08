@@ -1,5 +1,8 @@
 //! Wave 10 CPU optimizations: inline PhysX task dispatch, headless render-fence skip, and exact O(1) latent-action probe.
-use crate::{BIT_FAST_LATENT, BIT_NO_RENDER_SYNC, BIT_PHYSX_INLINE, BIT_WAVE18_OPT, BIT_WORLD_TICK_OPT, active_gt_fast};
+use crate::{
+    BIT_FAST_LATENT, BIT_NO_RENDER_SYNC, BIT_PHYSX_INLINE, BIT_WAVE18_OPT, BIT_WAVE21_OPT, BIT_WORLD_TICK_OPT,
+    active_gt_fast,
+};
 use ark_server_abi::offsets::{
     GUOBJECT_CHUNKS, GUOBJECT_NUM, LATENT_ACTIONS_ALLOC_INLINE, LATENT_ACTIONS_ALLOC_NUM_BITS,
     LATENT_ACTIONS_ALLOC_SEC, LATENT_ACTIONS_HASH_SIZE, LATENT_ACTIONS_INLINE_HASH, LATENT_ACTIONS_NUM,
@@ -111,6 +114,7 @@ pub(crate) fn latent_sparse_scan_skip_pure(
     num_free: i32,
     num_bits: i32,
     max_bits: i32,
+    max_live: i32,
     obj_idx: i32,
     mut word_fn: impl FnMut(usize) -> u32,
     mut slot_obj_idx: impl FnMut(usize) -> i32,
@@ -120,7 +124,7 @@ pub(crate) fn latent_sparse_scan_skip_pure(
     }
     let live = arr_num - num_free;
     let limit = arr_num.min(num_bits);
-    if live > 32 || limit > max_bits {
+    if live > max_live || limit > max_bits {
         return None;
     }
     let words = ((limit as usize) + 31) >> 5;
@@ -150,13 +154,25 @@ pub(crate) fn latent_small_scan_skip_pure(
     obj_idx: i32,
     slot_obj_idx: impl FnMut(usize) -> i32,
 ) -> Option<bool> {
-    latent_sparse_scan_skip_pure(arr_num, num_free, num_bits, 32, obj_idx, |_| alloc_word0, slot_obj_idx)
+    latent_sparse_scan_skip_pure(arr_num, num_free, num_bits, 32, 32, obj_idx, |_| alloc_word0, slot_obj_idx)
 }
 
 /// Fast-path for `FLatentActionManager::ProcessLatentActions` (0x26eaf40): skips `ProcessedThisFrame`
 /// lookup, `FWeakObjectPtr::operator=`, and `IsValid` when `in_object` has no entry in `Actions`.
 pub(crate) extern "C" fn fast_process_latent_actions(mgr: usize, in_object: usize, delta_time: f32) {
-    if crate::active_gt_fast(BIT_FAST_LATENT) && mgr >= 0x10000 && in_object >= 0x10000 {
+    if crate::active_gt_fast(BIT_FAST_LATENT) && mgr >= 0x10000 {
+        if in_object == 0 {
+            if active_gt_fast(BIT_WAVE21_OPT) {
+                unsafe {
+                    let dead_num = *((mgr + LATENT_DEAD_OBJECTS_NUM) as *const i32);
+                    let arr_num = *((mgr + LATENT_ACTIONS_NUM) as *const i32);
+                    let num_free = *((mgr + LATENT_ACTIONS_NUM_FREE) as *const i32);
+                    if dead_num == 0 && arr_num <= num_free {
+                        return;
+                    }
+                }
+            }
+        } else if in_object >= 0x10000 {
         unsafe {
             let dead_num = *((mgr + LATENT_DEAD_OBJECTS_NUM) as *const i32);
             if dead_num == 0 {
@@ -175,13 +191,22 @@ pub(crate) extern "C" fn fast_process_latent_actions(mgr: usize, in_object: usiz
                     } else {
                         sec_bits
                     };
-                    let max_bits = if active_gt_fast(BIT_WAVE18_OPT) { 512 } else { 32 };
+                    let wave21 = active_gt_fast(BIT_WAVE21_OPT);
+                    let max_bits = if wave21 {
+                        1024
+                    } else if active_gt_fast(BIT_WAVE18_OPT) {
+                        512
+                    } else {
+                        32
+                    };
+                    let max_live = if wave21 { 64 } else { 32 };
                     let obj_idx = *((in_object + OBJ_INDEX) as *const i32);
                     if let Some(can_skip) = latent_sparse_scan_skip_pure(
                         arr_num,
                         num_free,
                         num_bits,
                         max_bits,
+                        max_live,
                         obj_idx,
                         |wi| *bits_ptr.add(wi),
                         |slot| {
@@ -226,6 +251,7 @@ pub(crate) extern "C" fn fast_process_latent_actions(mgr: usize, in_object: usiz
                     }
                 }
             }
+        }
         }
     }
     let original: extern "C" fn(usize, usize, f32) =
@@ -275,7 +301,7 @@ mod tests {
         // Multi-word sparse scan (e.g. arr_num=160, 158 freed, 2 live at slots 5 and 130).
         let words = [1u32 << 5, 0, 0, 0, 1u32 << 2];
         let slot_id = |s: usize| match s { 5 => 777, 130 => 888, _ => panic!("read freed slot {s}") };
-        assert_eq!(latent_sparse_scan_skip_pure(160, 158, 160, 512, 999, |w| words[w], slot_id), Some(true));
-        assert_eq!(latent_sparse_scan_skip_pure(160, 158, 160, 512, 888, |w| words[w], slot_id), Some(false));
+        assert_eq!(latent_sparse_scan_skip_pure(160, 158, 160, 512, 32, 999, |w| words[w], slot_id), Some(true));
+        assert_eq!(latent_sparse_scan_skip_pure(160, 158, 160, 512, 32, 888, |w| words[w], slot_id), Some(false));
     }
 }

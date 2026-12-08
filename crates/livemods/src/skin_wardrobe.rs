@@ -473,6 +473,7 @@ mod live {
 
     struct State {
         install: RetryInstall,
+        cached_map_dir: PathBuf,
         skins_dir: PathBuf,
         gm: usize,
         class_cache: HashMap<String, usize>,
@@ -483,6 +484,7 @@ mod live {
     thread_local! {
         static STATE: RefCell<State> = RefCell::new(State {
             install: RetryInstall::new(),
+            cached_map_dir: PathBuf::new(),
             skins_dir: PathBuf::from(DEFAULT_OWNED_SKINS_DIR),
             gm: 0,
             class_cache: HashMap::new(),
@@ -506,7 +508,10 @@ mod live {
         STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             st.gm = gm;
-            st.skins_dir = skins_dir_for_map(dir);
+            if st.cached_map_dir != dir {
+                st.cached_map_dir = dir.to_path_buf();
+                st.skins_dir = skins_dir_for_map(dir);
+            }
             st.install.try_step(|| {
                 let hooks: [(&str, &str, &str, rpc::Thunk, &AtomicUsize); 4] = [
                     (
