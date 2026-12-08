@@ -3,6 +3,9 @@ pub mod atlas;
 pub mod census;
 pub mod hitreg;
 pub mod live_settings;
+pub mod map_beds;
+pub mod map_inspect;
+pub mod map_social;
 pub mod map_sync;
 pub mod netrate;
 pub mod payload_ver;
@@ -49,6 +52,7 @@ mod tick {
 
     struct State {
         dir: PathBuf,
+        gm: usize,
         watch: DirWatch,
         last_pass: Option<Instant>,
         mtime: (u64, u32),
@@ -74,6 +78,7 @@ mod tick {
                 *s = Some(State {
                     watch: DirWatch::new(&dir),
                     dir,
+                    gm: game_mode,
                     last_pass: None,
                     mtime: (0, 0),
                     sync: Sync::default(),
@@ -83,7 +88,9 @@ mod tick {
                     gate_refusal: None,
                 });
             }
-            tick(s.as_mut().unwrap(), game_mode);
+            let st = s.as_mut().unwrap();
+            st.gm = game_mode;
+            tick(st, game_mode);
         });
     }
 
@@ -127,6 +134,42 @@ mod tick {
             }
             return true;
         }
+        if crate::map_social::is_social_command(&text) {
+            let ctx = STATE.with(|s| {
+                let b = s.borrow();
+                let st = b.as_ref()?;
+                let p = *st.on.iter().find(|p| p.pc == pc)?;
+                Some((st.dir.clone(), st.gm, p, st.on.clone()))
+            });
+            if let Some((dir, gm, p, on)) = ctx {
+                crate::map_social::client_command(&dir, gm, p, &on, &text);
+            }
+            return true;
+        }
+        if crate::map_beds::is_bed_command(&text) {
+            let ctx = STATE.with(|s| {
+                let b = s.borrow();
+                let st = b.as_ref()?;
+                let p = *st.on.iter().find(|p| p.pc == pc)?;
+                Some((st.dir.clone(), st.gm, p))
+            });
+            if let Some((dir, gm, p)) = ctx {
+                crate::map_beds::client_command(&dir, gm, p, &text);
+            }
+            return true;
+        }
+        if crate::map_inspect::is_inspect_command(&text) {
+            let ctx = STATE.with(|s| {
+                let b = s.borrow();
+                let st = b.as_ref()?;
+                let p = *st.on.iter().find(|p| p.pc == pc)?;
+                Some((st.dir.clone(), st.gm, p, st.on.clone()))
+            });
+            if let Some((dir, gm, p, on)) = ctx {
+                crate::map_inspect::client_command(&dir, gm, p, &on, &text);
+            }
+            return true;
+        }
         let Some(r) = sync::parse_reply(&text) else { return true };
         let is_hello = matches!(r, sync::Reply::Hello(_));
         let hello_sync = STATE.with(|s| {
@@ -140,10 +183,12 @@ mod tick {
             let out = st.sync.reply(p, r);
             send(&out);
             receipt(st);
-            is_hello.then(|| (st.dir.clone(), p))
+            is_hello.then(|| (st.dir.clone(), st.gm, p, st.on.clone()))
         });
-        if let Some((dir, p)) = hello_sync {
+        if let Some((dir, gm, p, on)) = hello_sync {
             crate::map_sync::sync_player(&dir, p);
+            crate::map_social::sync_player(&dir, gm, p, &on);
+            crate::map_beds::sync_player(gm, p);
         }
         true
     }
@@ -211,6 +256,8 @@ mod tick {
         crate::analytics::tick(&st.dir, gm, ch);
         crate::pings::tick(&st.sync.capable);
         crate::map_sync::tick(&st.dir, &st.sync.capable);
+        crate::map_social::tick(&st.dir, gm, &st.on, &st.sync.capable, ch);
+        crate::map_beds::tick(&st.dir, gm, &st.sync.capable, ch);
         crate::atlas::tick(&st.dir, ch);
         crate::census::tick(&st.dir, ch);
         crate::probe::tick(&st.dir, ch);
