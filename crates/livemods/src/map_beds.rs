@@ -225,7 +225,7 @@ pub fn plan_bed_wake(
 }
 
 #[cfg(target_os = "linux")]
-pub use live::{client_command, sync_player, tick};
+pub use live::{bed_count, client_command, sync_player, tick};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -291,6 +291,26 @@ mod live {
             .filter(|t| t.is_finite() && *t > 0.0)
             .unwrap_or_else(|| unsafe { *((world + WORLD_TIME_SECONDS) as *const f64) });
         (world, net_time)
+    }
+
+    /// O(1) count of registered beds in `APrimalWorldSettings::ActorLists[9]` (`AL_BEDS`).
+    pub fn bed_count(gm: usize) -> Option<u32> {
+        let (world, _) = resolve_world_and_net_time(gm);
+        if world < 0x10000 {
+            return None;
+        }
+        let (ws, _) = unsafe { persistent_world_settings(world) };
+        if !unsafe { is_valid_uobj(ws) } {
+            return None;
+        }
+        let list_off = reflect::offset(ws, "ActorLists")
+            .map(|o| o + AL_BEDS_INDEX * 16)
+            .or_else(|| {
+                unsafe { prologue_ok(LINUX_FIND_BED_WITH_ID, LINUX_FIND_BED_WITH_ID_PROLOGUE) }
+                    .then_some(LINUX_WS_ACTOR_LISTS_9_OFF)
+            })?;
+        let (_, num) = unsafe { read_tarray(ws + list_off) };
+        Some(num as u32)
     }
 
     /// Reads all valid beds in O(1) from `APrimalWorldSettings::ActorLists[9]` (`AL_BEDS`),

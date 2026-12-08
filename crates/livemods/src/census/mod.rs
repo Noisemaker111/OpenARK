@@ -47,6 +47,33 @@ mod runtime {
         static STATE: RefCell<Option<CensusState>> = const { RefCell::new(None) };
     }
 
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct CensusTelemetry {
+        pub wild_dinos: Option<u32>,
+        pub tamed_dinos: Option<u32>,
+        pub total_actors: Option<u32>,
+    }
+
+    /// O(1) snapshot of cached wild/tamed/actor counts (never walks actors).
+    pub fn telemetry_snapshot() -> CensusTelemetry {
+        STATE.with(|cell| {
+            let Ok(guard) = cell.try_borrow() else {
+                return CensusTelemetry::default();
+            };
+            let Some(st) = guard.as_ref() else {
+                return CensusTelemetry::default();
+            };
+            let wild_dinos = st
+                .last_total_wild
+                .or_else(|| st.initial_done.then_some(st.seen_wild.len() as u32));
+            CensusTelemetry {
+                wild_dinos,
+                tamed_dinos: st.last_total_tamed,
+                total_actors: st.last_total_actors,
+            }
+        })
+    }
+
     pub fn tick(dir: &Path, ch: &Changed) {
         STATE.with(|cell| {
             let mut guard = cell.borrow_mut();
@@ -102,7 +129,7 @@ mod runtime {
 }
 
 #[cfg(target_os = "linux")]
-pub use runtime::tick;
+pub use runtime::{CensusTelemetry, telemetry_snapshot, tick};
 
 #[cfg(test)]
 mod tests {

@@ -1,0 +1,1766 @@
+//! Compile-time registry of 130+ ARK telemetry and benchmark metrics across all 7 pillars and 6 human outcomes.
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+/// The 7 benchmark and telemetry pillars defined in `docs/BENCHMARK_MASTER_PLAN.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pillar {
+    ServerSim,
+    Capacity,
+    MemoryStorage,
+    NetworkCombat,
+    ClientGpuCpu,
+    PlayerJourney,
+    OpsReliability,
+}
+
+impl Pillar {
+    pub const ALL: &'static [Pillar] = &[
+        Pillar::ServerSim,
+        Pillar::Capacity,
+        Pillar::MemoryStorage,
+        Pillar::NetworkCombat,
+        Pillar::ClientGpuCpu,
+        Pillar::PlayerJourney,
+        Pillar::OpsReliability,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ServerSim => "server_sim",
+            Self::Capacity => "capacity",
+            Self::MemoryStorage => "memory_storage",
+            Self::NetworkCombat => "network_combat",
+            Self::ClientGpuCpu => "client_gpu_cpu",
+            Self::PlayerJourney => "player_journey",
+            Self::OpsReliability => "ops_reliability",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ServerSim => "Server Simulation & Engine Internals",
+            Self::Capacity => "Server Capacity & Load-Scaling",
+            Self::MemoryStorage => "Server Memory, Storage & Day-30 Aging",
+            Self::NetworkCombat => "Networking, Combat & Hitreg",
+            Self::ClientGpuCpu => "Client Full-Stack GPU, CPU & Pacing",
+            Self::PlayerJourney => "Player Journey & UX Friction",
+            Self::OpsReliability => "Operations, Reliability & Velocity",
+        }
+    }
+
+    pub fn from_str_loose(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "server_sim" | "serversim" | "sim" | "server" => Some(Self::ServerSim),
+            "capacity" | "scale" | "scaling" => Some(Self::Capacity),
+            "memory_storage" | "memory" | "storage" | "aging" => Some(Self::MemoryStorage),
+            "network_combat" | "network" | "net" | "combat" | "hitreg" => Some(Self::NetworkCombat),
+            "client_gpu_cpu" | "client" | "gpu" | "pacing" => Some(Self::ClientGpuCpu),
+            "player_journey" | "journey" | "ux" => Some(Self::PlayerJourney),
+            "ops_reliability" | "ops" | "reliability" => Some(Self::OpsReliability),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Pillar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The 6 concrete outcomes players and server owners care about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HumanOutcome {
+    PlayerCapacity,
+    HostingEconomics,
+    ClientSmoothness,
+    CombatFairness,
+    Day30Longevity,
+    TimeToFun,
+}
+
+impl HumanOutcome {
+    pub const ALL: &'static [HumanOutcome] = &[
+        HumanOutcome::PlayerCapacity,
+        HumanOutcome::HostingEconomics,
+        HumanOutcome::ClientSmoothness,
+        HumanOutcome::CombatFairness,
+        HumanOutcome::Day30Longevity,
+        HumanOutcome::TimeToFun,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PlayerCapacity => "player_capacity",
+            Self::HostingEconomics => "hosting_economics",
+            Self::ClientSmoothness => "client_smoothness",
+            Self::CombatFairness => "combat_fairness",
+            Self::Day30Longevity => "day30_longevity",
+            Self::TimeToFun => "time_to_fun",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::PlayerCapacity => "Server Player Capacity",
+            Self::HostingEconomics => "Hosting Economics",
+            Self::ClientSmoothness => "Client Smoothness & Visual Stutter",
+            Self::CombatFairness => "Combat & Netcode Fairness",
+            Self::Day30Longevity => "Day-30 Longevity",
+            Self::TimeToFun => "Time-to-Fun & Uptime",
+        }
+    }
+
+    pub const fn question(self) -> &'static str {
+        match self {
+            Self::PlayerCapacity => "How many players before the map lags?",
+            Self::HostingEconomics => "What does a real cluster cost to run?",
+            Self::ClientSmoothness => "Does my game feel buttery or hitch constantly?",
+            Self::CombatFairness => "Do my shots actually land where I aim?",
+            Self::Day30Longevity => "Does it stay fast after a month of megabases and breeding?",
+            Self::TimeToFun => "How fast do I get in and stay playing?",
+        }
+    }
+
+    pub fn from_str_loose(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "player_capacity" | "capacity" => Some(Self::PlayerCapacity),
+            "hosting_economics" | "economics" | "cost" | "hosting" => Some(Self::HostingEconomics),
+            "client_smoothness" | "smoothness" | "fps" | "stutter" => Some(Self::ClientSmoothness),
+            "combat_fairness" | "combat" | "fairness" | "hitreg" => Some(Self::CombatFairness),
+            "day30_longevity" | "day30" | "longevity" | "soak" => Some(Self::Day30Longevity),
+            "time_to_fun" | "timetofun" | "uptime" | "ux" => Some(Self::TimeToFun),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for HumanOutcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Optimization direction for comparisons and regression gates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    HigherBetter,
+    LowerBetter,
+    TargetParity,
+}
+
+/// Measurement unit for formatting and chart axes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
+    Ms,
+    Us,
+    Seconds,
+    Hz,
+    Fps,
+    Count,
+    Percent,
+    Mb,
+    BytesPerSec,
+    KbPerSec,
+    Mbps,
+    Cm,
+    Mcycles,
+    Ipc,
+    Ratio,
+    Watts,
+    Celsius,
+    Mhz,
+    DollarsPerPlayerMonth,
+    PerSec,
+    PerMin,
+    PerHour,
+    SimRatio,
+    UsPerMin,
+    CrashesPer100PlayerHours,
+}
+
+impl Unit {
+    pub const fn suffix(self) -> &'static str {
+        match self {
+            Self::Ms => "ms",
+            Self::Us => "us",
+            Self::Seconds => "s",
+            Self::Hz => "Hz",
+            Self::Fps => "FPS",
+            Self::Count => "",
+            Self::Percent => "%",
+            Self::Mb => "MB",
+            Self::BytesPerSec => "B/s",
+            Self::KbPerSec => "KB/s",
+            Self::Mbps => "Mbps",
+            Self::Cm => "cm",
+            Self::Mcycles => "Mcyc",
+            Self::Ipc => "IPC",
+            Self::Ratio => "x",
+            Self::Watts => "W",
+            Self::Celsius => "C",
+            Self::Mhz => "MHz",
+            Self::DollarsPerPlayerMonth => "$/player/mo",
+            Self::PerSec => "/s",
+            Self::PerMin => "/min",
+            Self::PerHour => "MB/hr",
+            Self::SimRatio => "s/s",
+            Self::UsPerMin => "us/min",
+            Self::CrashesPer100PlayerHours => "/100p-hr",
+        }
+    }
+}
+
+/// Static metadata describing a single metric in the compiler-checked catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct MetricMeta {
+    pub id: MetricId,
+    pub key: &'static str,
+    pub label: &'static str,
+    pub pillar: Pillar,
+    pub outcome: HumanOutcome,
+    pub direction: Direction,
+    pub unit: Unit,
+    pub why_it_matters: &'static str,
+}
+
+macro_rules! define_metrics {
+    ($(
+        $variant:ident => {
+            key: $key:literal,
+            label: $label:literal,
+            pillar: $pillar:ident,
+            outcome: $outcome:ident,
+            dir: $dir:ident,
+            unit: $unit:ident,
+            why: $why:literal $(,)?
+        }
+    ),* $(,)?) => {
+        /// Canonical compiler-checked metric identifier across all 7 pillars and 6 outcomes.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        pub enum MetricId {
+            $(
+                #[serde(rename = $key)]
+                $variant,
+            )*
+        }
+
+        impl MetricId {
+            pub const ALL: &'static [MetricId] = &[$(MetricId::$variant,)*];
+
+            pub const fn key(self) -> &'static str {
+                match self {
+                    $(MetricId::$variant => $key,)*
+                }
+            }
+
+            pub const fn meta(self) -> MetricMeta {
+                match self {
+                    $(MetricId::$variant => MetricMeta {
+                        id: MetricId::$variant,
+                        key: $key,
+                        label: $label,
+                        pillar: Pillar::$pillar,
+                        outcome: HumanOutcome::$outcome,
+                        direction: Direction::$dir,
+                        unit: Unit::$unit,
+                        why_it_matters: $why,
+                    },)*
+                }
+            }
+
+            pub fn from_key(key: &str) -> Option<Self> {
+                match key {
+                    $($key => Some(MetricId::$variant),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+define_metrics! {
+    // =========================================================================
+    // Pillar 1 — Server Simulation & Engine Internals (34 metrics)
+    // =========================================================================
+    ServerTickTargetHz => {
+        key: "server_tick_target_hz",
+        label: "Server Target Tick Rate",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: HigherBetter,
+        unit: Hz,
+        why: "Configured simulation frequency ceiling for the map.",
+    },
+    ServerTickAchievedHz => {
+        key: "server_tick_achieved_hz",
+        label: "Server Achieved Tick Rate",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: HigherBetter,
+        unit: Hz,
+        why: "Actual simulation ticks/second delivered under load; drops mean server lag.",
+    },
+    ServerTickMeanMs => {
+        key: "server_tick_mean_ms",
+        label: "Server Tick Mean",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Average wall time per simulation tick on the game thread.",
+    },
+    ServerTickP50Ms => {
+        key: "server_tick_p50_ms",
+        label: "Server Tick p50",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Typical server tick duration during normal play.",
+    },
+    ServerTickP95Ms => {
+        key: "server_tick_p95_ms",
+        label: "Server Tick p95",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Upper-tail tick cost that reveals periodic spikes before players feel rubber-banding.",
+    },
+    ServerTickP99Ms => {
+        key: "server_tick_p99_ms",
+        label: "Server Tick p99",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Gating metric for player capacity cliffs; p99 above tick budget means visible lag.",
+    },
+    ServerTickP999Ms => {
+        key: "server_tick_p999_ms",
+        label: "Server Tick p99.9",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Extreme 1-in-1000 tick spikes from GC, stasis bursts, or AI storms.",
+    },
+    ServerTickMaxMs => {
+        key: "server_tick_max_ms",
+        label: "Server Tick Max",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Worst single tick freeze observed in the window.",
+    },
+    ServerTicksOver8Ms => {
+        key: "server_ticks_over_8_ms",
+        label: "Ticks Over 8.33 ms (120 Hz Budget)",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Ticks missing the 120 Hz esports-grade simulation budget.",
+    },
+    ServerTicksOver16Ms => {
+        key: "server_ticks_over_16_ms",
+        label: "Ticks Over 16.67 ms (60 Hz Budget)",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Ticks missing the 60 Hz smooth-PvP simulation budget.",
+    },
+    ServerTicksOver33Ms => {
+        key: "server_ticks_over_33_ms",
+        label: "Ticks Over 33.33 ms (30 Hz Floor)",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Ticks missing the 30 Hz official server floor.",
+    },
+    ServerHitchesOver50Ms => {
+        key: "server_hitches_over_50_ms",
+        label: "Server Hitches >50 ms",
+        pillar: ServerSim,
+        outcome: CombatFairness,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Noticeable server pauses that disrupt movement and projectile timing.",
+    },
+    ServerHitchesOver100Ms => {
+        key: "server_hitches_over_100_ms",
+        label: "Server Hitches >100 ms",
+        pillar: ServerSim,
+        outcome: CombatFairness,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Severe server stalls causing rubber-banding and missed shots.",
+    },
+    ServerHitchesOver250Ms => {
+        key: "server_hitches_over_250_ms",
+        label: "Server Hitches >250 ms",
+        pillar: ServerSim,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Quarter-second world freezes usually caused by GC, saves, or mass unstasis.",
+    },
+    ServerHitchesOver500Ms => {
+        key: "server_hitches_over_500_ms",
+        label: "Server Freezes >500 ms",
+        pillar: ServerSim,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Half-second server lockups that risk flyer dismounts and raid deaths.",
+    },
+    ServerWorldClockRate => {
+        key: "server_world_clock_rate",
+        label: "World Clock Rate",
+        pillar: ServerSim,
+        outcome: CombatFairness,
+        dir: TargetParity,
+        unit: SimRatio,
+        why: "Simulated world seconds per wall second; 1.00 s/s means zero time dilation.",
+    },
+    ServerDayClockRate => {
+        key: "server_day_clock_rate",
+        label: "Game Day Clock Parity",
+        pillar: ServerSim,
+        outcome: CombatFairness,
+        dir: TargetParity,
+        unit: SimRatio,
+        why: "Verifies day/night and breeding/spoil timers match real time without drift.",
+    },
+    ServerPhasePrePhysicsMs => {
+        key: "server_phase_pre_physics_ms",
+        label: "Tick Phase: PrePhysics",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Actor AI, movement, and blueprint tick work before physics.",
+    },
+    ServerPhaseDuringPhysicsMs => {
+        key: "server_phase_during_physics_ms",
+        label: "Tick Phase: DuringPhysics",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "PhysX simulation and parallel physics tick work.",
+    },
+    ServerPhasePostPhysicsMs => {
+        key: "server_phase_post_physics_ms",
+        label: "Tick Phase: PostPhysics",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Post-physics state resolution, skeletal updates, and attachment sync.",
+    },
+    ServerPhasePostUpdateWorkMs => {
+        key: "server_phase_post_update_work_ms",
+        label: "Tick Phase: PostUpdateWork",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "End-of-tick cleanup and deferred state updates.",
+    },
+    ServerPhaseNetTickFlushMs => {
+        key: "server_phase_net_tick_flush_ms",
+        label: "Tick Phase: NetTickFlush",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Replication serialization and UDP packet flush across all connected players.",
+    },
+    ServerPhaseGcPauseMs => {
+        key: "server_phase_gc_pause_ms",
+        label: "Garbage Collection Pause",
+        pillar: ServerSim,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Stop-the-world UObject GC freeze that grows with structures and uptime.",
+    },
+    ServerPhysxBroadphaseMs => {
+        key: "server_physx_broadphase_ms",
+        label: "PhysX Broadphase Time",
+        pillar: ServerSim,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Spatial acceleration cost that climbs with structure and dino density.",
+    },
+    ServerPhysxNarrowphaseMs => {
+        key: "server_physx_narrowphase_ms",
+        label: "PhysX Narrowphase Time",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Exact collision contact generation cost during raids and crowded barns.",
+    },
+    ServerPhysxFindFloorPerSec => {
+        key: "server_physx_find_floor_per_sec",
+        label: "PhysX FindFloor Sweeps/s",
+        pillar: ServerSim,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: PerSec,
+        why: "Ground sweep frequency from walking characters and dinos.",
+    },
+    ServerUObjectCount => {
+        key: "server_uobject_count",
+        label: "Live UObject Count",
+        pillar: ServerSim,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Total GUObjectArray entries; runaway growth signals object leaks and longer GC pauses.",
+    },
+    ServerTotalActors => {
+        key: "server_total_actors",
+        label: "Total World Actors",
+        pillar: ServerSim,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Count,
+        why: "All actors across loaded levels (structures, dinos, players, items).",
+    },
+    ServerActiveWildDinos => {
+        key: "server_active_wild_dinos",
+        label: "Wild Dinos Count",
+        pillar: ServerSim,
+        outcome: Day30Longevity,
+        dir: TargetParity,
+        unit: Count,
+        why: "Wild ecosystem population; confirms healthy spawns without runaway overflow.",
+    },
+    ServerActiveTames => {
+        key: "server_active_tames",
+        label: "Tamed Dinos Count",
+        pillar: ServerSim,
+        outcome: Day30Longevity,
+        dir: TargetParity,
+        unit: Count,
+        why: "Tamed creature population driving AI, stasis, and breeding load.",
+    },
+    ServerStructureCount => {
+        key: "server_structure_count",
+        label: "World Structure Count",
+        pillar: ServerSim,
+        outcome: Day30Longevity,
+        dir: TargetParity,
+        unit: Count,
+        why: "Total placed building pieces driving memory, replication, and save size.",
+    },
+    ServerOpenBedCount => {
+        key: "server_open_bed_count",
+        label: "Open Beds & Bags Count",
+        pillar: ServerSim,
+        outcome: Day30Longevity,
+        dir: TargetParity,
+        unit: Count,
+        why: "Registered beds in AL_BEDS tracked in O(1) for instant map respawn.",
+    },
+    ServerPmuInstructionsPerTick => {
+        key: "server_pmu_instructions_per_tick",
+        label: "Game Thread Instructions/Tick",
+        pillar: ServerSim,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Hardware-retired CPU instructions per tick; direct measure of real work removed.",
+    },
+    ServerPmuCyclesPerTick => {
+        key: "server_pmu_cycles_per_tick",
+        label: "Game Thread Cycles/Tick",
+        pillar: ServerSim,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Count,
+        why: "CPU clock cycles consumed per tick independent of wall-clock noise.",
+    },
+    ServerPmuIpc => {
+        key: "server_pmu_ipc",
+        label: "Game Thread IPC",
+        pillar: ServerSim,
+        outcome: HostingEconomics,
+        dir: HigherBetter,
+        unit: Ipc,
+        why: "Instructions per cycle; low IPC exposes pointer-chasing and cache-miss stalls.",
+    },
+    ServerPmuLlcMissPct => {
+        key: "server_pmu_llc_miss_pct",
+        label: "Last-Level Cache Miss Rate",
+        pillar: ServerSim,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Percent,
+        why: "Memory-bound stall rate on large actor arrays.",
+    },
+    ServerCpuPct => {
+        key: "server_cpu_pct",
+        label: "Server Process CPU %",
+        pillar: ServerSim,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Percent,
+        why: "Total CPU utilization across game, physics, and worker threads.",
+    },
+    ServerCtxSwitchesPerSec => {
+        key: "server_ctx_switches_per_sec",
+        label: "Context Switches/s",
+        pillar: ServerSim,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: PerSec,
+        why: "Scheduler and futex contention rate on shared hosts.",
+    },
+    ServerTelemetryCostUsPerMin => {
+        key: "server_telemetry_cost_us_per_min",
+        label: "Telemetry Self-Overhead",
+        pillar: ServerSim,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: UsPerMin,
+        why: "Proves continuous server telemetry stays well under 0.1% of game-thread time.",
+    },
+
+    // =========================================================================
+    // Pillar 2 — Server Capacity & Load-Scaling Curves (16 metrics)
+    // =========================================================================
+    CapacityOnlinePlayers => {
+        key: "capacity_online_players",
+        label: "Online Players",
+        pillar: Capacity,
+        outcome: PlayerCapacity,
+        dir: HigherBetter,
+        unit: Count,
+        why: "Concurrent connected players currently active on the map.",
+    },
+    CapacityMaxPlayers30Hz => {
+        key: "capacity_max_players_30hz",
+        label: "Max Players @ 30 Hz",
+        pillar: Capacity,
+        outcome: PlayerCapacity,
+        dir: HigherBetter,
+        unit: Count,
+        why: "Highest concurrent player count holding official 30 Hz floor (p99 <= 33.3 ms).",
+    },
+    CapacityMaxPlayers60Hz => {
+        key: "capacity_max_players_60hz",
+        label: "Max Players @ 60 Hz",
+        pillar: Capacity,
+        outcome: PlayerCapacity,
+        dir: HigherBetter,
+        unit: Count,
+        why: "Highest concurrent player count holding smooth 60 Hz PvP (p99 <= 16.7 ms).",
+    },
+    CapacityMaxPlayers120Hz => {
+        key: "capacity_max_players_120hz",
+        label: "Max Players @ 120 Hz",
+        pillar: Capacity,
+        outcome: PlayerCapacity,
+        dir: HigherBetter,
+        unit: Count,
+        why: "Highest concurrent player count holding esports-grade 120 Hz (p99 <= 8.33 ms).",
+    },
+    CapacityPlayersPerVcpu => {
+        key: "capacity_players_per_vcpu",
+        label: "Players per vCPU Core",
+        pillar: Capacity,
+        outcome: HostingEconomics,
+        dir: HigherBetter,
+        unit: Count,
+        why: "Compute density showing how many players one rented core supports.",
+    },
+    CapacityMapsPer64GbHost => {
+        key: "capacity_maps_per_64gb_host",
+        label: "Maps per 64 GB Host",
+        pillar: Capacity,
+        outcome: HostingEconomics,
+        dir: HigherBetter,
+        unit: Count,
+        why: "Cluster packing density on a standard 64 GB bare-metal or VPS node.",
+    },
+    CapacityDollarsPerPlayerMonth => {
+        key: "capacity_dollars_per_player_month",
+        label: "Hosting Cost per Player/Month",
+        pillar: Capacity,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: DollarsPerPlayerMonth,
+        why: "Real dollar cost per concurrent slot on production hardware.",
+    },
+    CapacityMarginalGtUsPerPlayer => {
+        key: "capacity_marginal_gt_us_per_player",
+        label: "Marginal Game-Thread Cost/Player",
+        pillar: Capacity,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Us,
+        why: "Additional microseconds per tick added by each extra player.",
+    },
+    CapacityMarginalRamMbPerPlayer => {
+        key: "capacity_marginal_ram_mb_per_player",
+        label: "Marginal RAM per Player",
+        pillar: Capacity,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "Extra server memory consumed per additional connected player.",
+    },
+    CapacityMarginalNetKbpsPerPlayer => {
+        key: "capacity_marginal_net_kbps_per_player",
+        label: "Marginal Bandwidth per Player",
+        pillar: Capacity,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: KbPerSec,
+        why: "Additional outbound network bandwidth required per player.",
+    },
+    CapacityMarginalPacketsPerPlayer => {
+        key: "capacity_marginal_packets_per_player",
+        label: "Marginal Packets/s per Player",
+        pillar: Capacity,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: PerSec,
+        why: "Packet rate scaling per player; exposes O(N^2) replication fan-out.",
+    },
+    CapacityDensitySpreadTickMs => {
+        key: "capacity_density_spread_tick_ms",
+        label: "Spread 100-Player Tick Time",
+        pillar: Capacity,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Tick cost when players explore across the map, stressing unstasis and paging.",
+    },
+    CapacityDensityClusteredTickMs => {
+        key: "capacity_density_clustered_tick_ms",
+        label: "Clustered Raid Zone Tick Time",
+        pillar: Capacity,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Tick cost when 100 players stack in a single 200 m PvP raid zone.",
+    },
+    CapacityStructureScaleTickMs => {
+        key: "capacity_structure_scale_tick_ms",
+        label: "100k-Structure Tick Time",
+        pillar: Capacity,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Server tick degradation on mature servers with massive megabases.",
+    },
+    CapacityTameScaleTickMs => {
+        key: "capacity_tame_scale_tick_ms",
+        label: "2,000-Tame Tick Time",
+        pillar: Capacity,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Tick cost under large-tribe breeding barns and crowded tame pens.",
+    },
+    CapacityTurretRaidTickMs => {
+        key: "capacity_turret_raid_tick_ms",
+        label: "500-Turret Raid Tick Time",
+        pillar: Capacity,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Worst-case PvP raid tick cost with turrets firing, rockets, and explosions.",
+    },
+
+    // =========================================================================
+    // Pillar 3 — Server Memory, Storage & Day-30 Aging (21 metrics)
+    // =========================================================================
+    ServerRssMb => {
+        key: "server_rss_mb",
+        label: "Server Resident RAM (RSS)",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "Physical memory held by the map process; dictates host capacity.",
+    },
+    ServerPssMb => {
+        key: "server_pss_mb",
+        label: "Server Proportional RAM (PSS)",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "True share of physical RAM accounting for shared libraries across maps.",
+    },
+    ServerPrivateDirtyMb => {
+        key: "server_private_dirty_mb",
+        label: "Server Private Dirty RAM",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "Unshareable heap/world pages that cannot be deduplicated across cluster maps.",
+    },
+    ServerSharedCleanMb => {
+        key: "server_shared_clean_mb",
+        label: "Server Shared Clean RAM",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: HigherBetter,
+        unit: Mb,
+        why: "Read-only pages shared across multiple map instances on the same host.",
+    },
+    ServerSwapMb => {
+        key: "server_swap_mb",
+        label: "Server Swapped RAM",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "Cold pages pushed to swap/zswap; excessive active swap hurts latency.",
+    },
+    ServerPeakRssMb => {
+        key: "server_peak_rss_mb",
+        label: "Peak RSS (Boot/Save/GC)",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "High-water memory mark that triggers OOM kills if host headroom is tight.",
+    },
+    ServerJemallocFragmentationRatio => {
+        key: "server_jemalloc_fragmentation_ratio",
+        label: "Allocator Fragmentation Ratio",
+        pillar: MemoryStorage,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Ratio,
+        why: "Resident-to-active heap ratio; climbs over multi-day uptime if memory fragments.",
+    },
+    ServerZswapStoredMb => {
+        key: "server_zswap_stored_mb",
+        label: "zswap Stored Pages",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: TargetParity,
+        unit: Mb,
+        why: "Uncompressed cold pages offloaded into kernel zswap.",
+    },
+    ServerZswapPoolMb => {
+        key: "server_zswap_pool_mb",
+        label: "zswap Compressed Pool",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "Actual RAM consumed by zswap compressed pool on the host.",
+    },
+    ServerZswapCompressionRatio => {
+        key: "server_zswap_compression_ratio",
+        label: "zswap Compression Ratio",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: HigherBetter,
+        unit: Ratio,
+        why: "How much RAM zswap saves on cold UE4 world data.",
+    },
+    ServerZswapPageInsPerSec => {
+        key: "server_zswap_page_ins_per_sec",
+        label: "zswap Page-Ins/s",
+        pillar: MemoryStorage,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: PerSec,
+        why: "Decompression faults during active play; spikes indicate working set overflow.",
+    },
+    ServerMajorFaultsPerSec => {
+        key: "server_major_faults_per_sec",
+        label: "Major Page Faults/s",
+        pillar: MemoryStorage,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: PerSec,
+        why: "Blocking disk/swap page faults that directly stall the game thread.",
+    },
+    ServerMinorFaultsPerSec => {
+        key: "server_minor_faults_per_sec",
+        label: "Minor Page Faults/s",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: PerSec,
+        why: "Soft page faults from allocations and fork Copy-on-Write churn.",
+    },
+    ServerThreadsCount => {
+        key: "server_threads_count",
+        label: "Server Thread Count",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Count,
+        why: "OS threads spawned by the server; detects thread leaks.",
+    },
+    ServerSaveSizeMb => {
+        key: "server_save_size_mb",
+        label: "World Save Size (.ark)",
+        pillar: MemoryStorage,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "On-disk `.ark` world save footprint driving boot and autosave times.",
+    },
+    ServerAutosaveFreezeMs => {
+        key: "server_autosave_freeze_ms",
+        label: "Autosave Game-Thread Freeze",
+        pillar: MemoryStorage,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Pause felt by players when autosave fires; fork-save keeps this near 10 ms.",
+    },
+    ServerAutosaveWallMs => {
+        key: "server_autosave_wall_ms",
+        label: "Autosave Background Wall Time",
+        pillar: MemoryStorage,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Total time for forked child process to serialize, fsync, and atomically swap `.ark`.",
+    },
+    ServerAutosaveForkCowMb => {
+        key: "server_autosave_fork_cow_mb",
+        label: "Autosave Fork CoW RAM Spike",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "Extra dirty pages duplicated while background autosave child runs.",
+    },
+    ServerDiskReadBps => {
+        key: "server_disk_read_bps",
+        label: "Server Disk Read Throughput",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: BytesPerSec,
+        why: "Storage read pressure during boot, map streaming, and mod loading.",
+    },
+    ServerDiskWriteBps => {
+        key: "server_disk_write_bps",
+        label: "Server Disk Write Throughput",
+        pillar: MemoryStorage,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: BytesPerSec,
+        why: "Storage write load from autosaves, logs, and analytics.",
+    },
+    ServerSoakRssSlopeMbPerHour => {
+        key: "server_soak_rss_slope_mb_per_hour",
+        label: "24h Soak Memory Leak Slope",
+        pillar: MemoryStorage,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: PerHour,
+        why: "Rate of RSS growth over continuous uptime; should sit near 0 MB/hr.",
+    },
+
+    // =========================================================================
+    // Pillar 4 — Networking, Combat & Hitreg (23 metrics)
+    // =========================================================================
+    NetOutboundMbps => {
+        key: "net_outbound_mbps",
+        label: "Server Outbound Bandwidth",
+        pillar: NetworkCombat,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Mbps,
+        why: "Total server egress bandwidth across all players.",
+    },
+    NetInboundMbps => {
+        key: "net_inbound_mbps",
+        label: "Server Inbound Bandwidth",
+        pillar: NetworkCombat,
+        outcome: HostingEconomics,
+        dir: LowerBetter,
+        unit: Mbps,
+        why: "Total client input/RPC ingress bandwidth.",
+    },
+    NetKbpsPerPlayer => {
+        key: "net_kbps_per_player",
+        label: "Bandwidth per Player",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: LowerBetter,
+        unit: KbPerSec,
+        why: "Per-player replication budget; exceeding connection caps causes rubber-banding.",
+    },
+    NetPacketsOutPerSec => {
+        key: "net_packets_out_per_sec",
+        label: "Outbound Packets/s",
+        pillar: NetworkCombat,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: PerSec,
+        why: "UDP sendto syscall rate across the cluster.",
+    },
+    NetPacketsInPerSec => {
+        key: "net_packets_in_per_sec",
+        label: "Inbound Packets/s",
+        pillar: NetworkCombat,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: PerSec,
+        why: "UDP recvfrom rate from connected players.",
+    },
+    NetSaturatedConnsPct => {
+        key: "net_saturated_conns_pct",
+        label: "Saturated Connections %",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: LowerBetter,
+        unit: Percent,
+        why: "Share of connections hitting bandwidth cap and dropping entity updates.",
+    },
+    NetOpenChannelsPerPlayer => {
+        key: "net_open_channels_per_player",
+        label: "Open Actor Channels/Player",
+        pillar: NetworkCombat,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Active replicated UActorChannels per player in dense bases.",
+    },
+    NetFlushMs => {
+        key: "net_flush_ms",
+        label: "NetDriver Flush Time",
+        pillar: NetworkCombat,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "CPU time spent packing and flushing network bunches per tick.",
+    },
+    NetSyncHzNear => {
+        key: "net_sync_hz_near",
+        label: "Entity Sync Rate (<50 m)",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: HigherBetter,
+        unit: Hz,
+        why: "How smoothly nearby dinos and enemies update during close-range combat.",
+    },
+    NetSyncHzMid => {
+        key: "net_sync_hz_mid",
+        label: "Entity Sync Rate (50-150 m)",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: HigherBetter,
+        unit: Hz,
+        why: "Update rate at bow, crossbow, and sniper engagement distances.",
+    },
+    NetSyncHzFar => {
+        key: "net_sync_hz_far",
+        label: "Entity Sync Rate (>150 m)",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: HigherBetter,
+        unit: Hz,
+        why: "Long-range flyer and scout update cadence.",
+    },
+    NetRubberbandCount => {
+        key: "net_rubberband_count",
+        label: "Rubber-Banding Corrections",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Server movement snapbacks felt by players under latency or lag.",
+    },
+    NetRubberbandMeanCm => {
+        key: "net_rubberband_mean_cm",
+        label: "Rubber-Banding Distance",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: LowerBetter,
+        unit: Cm,
+        why: "Average snapback distance when movement desyncs.",
+    },
+    CombatHitboxLagCm => {
+        key: "combat_hitbox_lag_cm",
+        label: "Hitbox Bone Lag (cm)",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: LowerBetter,
+        unit: Cm,
+        why: "Gap between where a creature's head appears on screen vs server collision.",
+    },
+    CombatHitregSettleMs => {
+        key: "combat_hitreg_settle_ms",
+        label: "Hitreg Settle Latency",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Delay from arrow claim to damage confirmation; target is 0 ms for single shots.",
+    },
+    CombatShotsJudged => {
+        key: "combat_shots_judged",
+        label: "Hitreg Shots Judged",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: HigherBetter,
+        unit: Count,
+        why: "Total projectile hit claims processed by the server hit judge.",
+    },
+    CombatClientAssistedHits => {
+        key: "combat_client_assisted_hits",
+        label: "Client-Assisted Hits Applied",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: HigherBetter,
+        unit: Count,
+        why: "Valid shots that stock ARK would have missed as ghost hits, rescued cleanly.",
+    },
+    CombatInstantSettlePct => {
+        key: "combat_instant_settle_pct",
+        label: "Instant 0 ms Settle Rate",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: HigherBetter,
+        unit: Percent,
+        why: "Percentage of hit claims settled immediately without waiting for multi-arrow expiry.",
+    },
+    CombatBrokenArrowFallbacks => {
+        key: "combat_broken_arrow_fallbacks",
+        label: "Broken-Arrow Damage Fallbacks",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: TargetParity,
+        unit: Count,
+        why: "Hits rescued via ApplyPointDamage when an arrow broke on impact before claim replay.",
+    },
+    CombatGhostShotPct => {
+        key: "combat_ghost_shot_pct",
+        label: "Ghost Shot / Dropped Hit Rate",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: LowerBetter,
+        unit: Percent,
+        why: "Percentage of on-target player shots that deal zero damage.",
+    },
+    CombatReloadLockResyncs => {
+        key: "combat_reload_lock_resyncs",
+        label: "Reload-Lock Resyncs Sent",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: TargetParity,
+        unit: Count,
+        why: "Automatic ClientSetClipAmmo fixes preventing phantom-empty gun/bow lockups.",
+    },
+    CombatNetrateSyncedTargets => {
+        key: "combat_netrate_synced_targets",
+        label: "High-Rate Synced Combat Targets",
+        pillar: NetworkCombat,
+        outcome: CombatFairness,
+        dir: TargetParity,
+        unit: Count,
+        why: "Nearby creatures boosted to full combat replication & animated hitboxes.",
+    },
+    CombatNetrateTickMs => {
+        key: "combat_netrate_tick_ms",
+        label: "Netrate Pass Cost",
+        pillar: NetworkCombat,
+        outcome: PlayerCapacity,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Game-thread time spent maintaining nearby combat sync and animated hitboxes.",
+    },
+
+    // =========================================================================
+    // Pillar 5 — Client Full-Stack: Real GPU + CPU + VRAM + Pacing (34 metrics)
+    // =========================================================================
+    ClientAvgFps => {
+        key: "client_avg_fps",
+        label: "Client Average FPS",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: HigherBetter,
+        unit: Fps,
+        why: "Headline frame rate across the benchmark scene.",
+    },
+    ClientMedianFps => {
+        key: "client_median_fps",
+        label: "Client Median FPS",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: HigherBetter,
+        unit: Fps,
+        why: "Typical sustained frame rate unaffected by short bursts.",
+    },
+    ClientOnePctLowFps => {
+        key: "client_one_pct_low_fps",
+        label: "Client 1% Low FPS",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: HigherBetter,
+        unit: Fps,
+        why: "Average FPS of the slowest 1% frames; directly matches perceived smoothness.",
+    },
+    ClientPointOnePctLowFps => {
+        key: "client_point_one_pct_low_fps",
+        label: "Client 0.1% Low FPS",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: HigherBetter,
+        unit: Fps,
+        why: "Average FPS of the slowest 0.1% frames; exposes severe fly-in and shader stutters.",
+    },
+    ClientFrameTimeP50Ms => {
+        key: "client_frame_time_p50_ms",
+        label: "Client Frame Time p50",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Median frame pacing interval.",
+    },
+    ClientFrameTimeP95Ms => {
+        key: "client_frame_time_p95_ms",
+        label: "Client Frame Time p95",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Upper-tail frame duration during camera turns and dense scenes.",
+    },
+    ClientFrameTimeP99Ms => {
+        key: "client_frame_time_p99_ms",
+        label: "Client Frame Time p99",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "99th percentile frame time corresponding to 1% low responsiveness.",
+    },
+    ClientFrameTimeP999Ms => {
+        key: "client_frame_time_p999_ms",
+        label: "Client Frame Time p99.9",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Extreme frame-time spike threshold during streaming and combat.",
+    },
+    ClientFrameTimeMaxMs => {
+        key: "client_frame_time_max_ms",
+        label: "Client Max Frame Hitch",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Single worst visual freeze during the run.",
+    },
+    ClientFrameJitterMs => {
+        key: "client_frame_jitter_ms",
+        label: "Client Frame Jitter",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Mean frame-to-frame delta; high jitter feels choppy even at high Avg FPS.",
+    },
+    ClientStutterFramesPerMin => {
+        key: "client_stutter_frames_per_min",
+        label: "Stutter Frames/min (>2x Median)",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: PerMin,
+        why: "Frequency of perceptible frame-pacing stutters per minute of play.",
+    },
+    ClientMicroHitches33Ms => {
+        key: "client_micro_hitches_33ms",
+        label: "Micro-Hitches (>33 ms)",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Frames dropping below 30 FPS equivalent.",
+    },
+    ClientMacroHitches100Ms => {
+        key: "client_macro_hitches_100ms",
+        label: "Macro-Hitches (>100 ms)",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Hard visual pauses lasting over a tenth of a second.",
+    },
+    ClientFreezes500Ms => {
+        key: "client_freezes_500ms",
+        label: "Client Freezes (>500 ms)",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Half-second screen lockups during megabase render or shader compiles.",
+    },
+    ClientFlyInHitchMs => {
+        key: "client_fly_in_hitch_ms",
+        label: "Megabase Fly-In Hitch",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Worst hitch when flying into a 20k-piece base at 300% speed.",
+    },
+    ClientGameThreadMs => {
+        key: "client_game_thread_ms",
+        label: "Client Game Thread",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Client CPU game-thread time per frame.",
+    },
+    ClientGameThreadMcycles => {
+        key: "client_game_thread_mcycles",
+        label: "Client Game Thread Mcycles",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Mcycles,
+        why: "Clock-invariant CPU work on the client game thread.",
+    },
+    ClientRenderThreadMs => {
+        key: "client_render_thread_ms",
+        label: "Client Render Thread",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Visibility culling, shadow setup, and draw submission time.",
+    },
+    ClientRenderThreadMcycles => {
+        key: "client_render_thread_mcycles",
+        label: "Client Render Thread Mcycles",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Mcycles,
+        why: "Clock-invariant CPU work on the client render thread.",
+    },
+    ClientRhiThreadMs => {
+        key: "client_rhi_thread_ms",
+        label: "Client RHI Thread",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Graphics driver command-list submission cost (D3D11 vs Vulkan).",
+    },
+    ClientGpuFrameMs => {
+        key: "client_gpu_frame_ms",
+        label: "Client GPU Frame Time",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Actual GPU hardware execution time per frame.",
+    },
+    ClientGpuBoundPct => {
+        key: "client_gpu_bound_pct",
+        label: "GPU-Bound Frames %",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: TargetParity,
+        unit: Percent,
+        why: "Share of frames bottlenecked by GPU rather than CPU game/render threads.",
+    },
+    ClientInputLatencyMs => {
+        key: "client_input_latency_ms",
+        label: "Input-to-Photon Latency",
+        pillar: ClientGpuCpu,
+        outcome: CombatFairness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "End-to-end mouse click to screen response latency.",
+    },
+    ClientDrawCalls => {
+        key: "client_draw_calls",
+        label: "Draw Calls/Frame",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Total API draw calls; reduced sharply by megabase chunk merging.",
+    },
+    ClientInstancedMergeRatio => {
+        key: "client_instanced_merge_ratio",
+        label: "Base Chunk Merge Ratio",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: HigherBetter,
+        unit: Ratio,
+        why: "Raw structure count divided by merged draw batches.",
+    },
+    ClientTriangles => {
+        key: "client_triangles",
+        label: "Triangles/Frame",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Geometry submitted to the GPU each frame.",
+    },
+    ClientOcclusionQueries => {
+        key: "client_occlusion_queries",
+        label: "Occlusion Queries/Frame",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Per-primitive GPU visibility queries that stall D3D11 around huge bases.",
+    },
+    ClientShadowPassMs => {
+        key: "client_shadow_pass_ms",
+        label: "Shadow Pass Time",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Time spent rendering directional and point-light shadow maps.",
+    },
+    ClientPsoStallCount => {
+        key: "client_pso_stall_count",
+        label: "Shader/PSO Compile Stalls",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Count,
+        why: "Number of mid-frame pipeline compilation hitches.",
+    },
+    ClientPsoStallMs => {
+        key: "client_pso_stall_ms",
+        label: "Total Shader/PSO Stall Time",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Cumulative frame-freeze time lost to shader compilation.",
+    },
+    ClientVramUsedMb => {
+        key: "client_vram_used_mb",
+        label: "Dedicated VRAM Used",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "GPU memory footprint; exceeding budget triggers PCIe thrashing.",
+    },
+    ClientVramSpillMb => {
+        key: "client_vram_spill_mb",
+        label: "Shared System VRAM Spill",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "Overflow into system RAM that collapses 1% lows on 8 GB GPUs.",
+    },
+    ClientGpuUtilPct => {
+        key: "client_gpu_util_pct",
+        label: "GPU Utilization",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: HigherBetter,
+        unit: Percent,
+        why: "Shows whether the GPU is well-fed instead of starved by CPU/driver overhead.",
+    },
+    ClientGpuPowerW => {
+        key: "client_gpu_power_w",
+        label: "GPU Power Draw",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Watts,
+        why: "Board power draw during gameplay.",
+    },
+    ClientFpsPerWatt => {
+        key: "client_fps_per_watt",
+        label: "GPU Efficiency (FPS/W)",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: HigherBetter,
+        unit: Ratio,
+        why: "Frames delivered per watt of GPU power.",
+    },
+    ClientGpuTempC => {
+        key: "client_gpu_temp_c",
+        label: "GPU Temperature",
+        pillar: ClientGpuCpu,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Celsius,
+        why: "Thermal headroom during sustained play.",
+    },
+    ClientWorkingSetMb => {
+        key: "client_working_set_mb",
+        label: "Client Process RAM",
+        pillar: ClientGpuCpu,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: Mb,
+        why: "Client working set memory footprint.",
+    },
+    ClientDiskReadMbps => {
+        key: "client_disk_read_mbps",
+        label: "Client Asset Read Rate",
+        pillar: ClientGpuCpu,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Mbps,
+        why: "Disk I/O demand during map loads and streaming.",
+    },
+
+    // =========================================================================
+    // Pillar 6 — Player Journey & UX Friction (12 metrics)
+    // =========================================================================
+    JourneyLaunchToMenuS => {
+        key: "journey_launch_to_menu_s",
+        label: "Cold Launch to Main Menu",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Wait time from clicking Play to an interactive main menu.",
+    },
+    JourneyMenuFreezeMs => {
+        key: "journey_menu_freeze_ms",
+        label: "Main Menu Freeze",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Worst UI lockup after the main menu appears.",
+    },
+    JourneyBrowserDiscoveryS => {
+        key: "journey_browser_discovery_s",
+        label: "Server Browser Discovery Time",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Seconds until target servers appear in the in-game browser.",
+    },
+    JourneyBrowserUdpLossPct => {
+        key: "journey_browser_udp_loss_pct",
+        label: "Browser Router-Flood Loss %",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Percent,
+        why: "Packet loss triggered by stock ARK's server browser query storm.",
+    },
+    JourneyBrowserWorstFrameMs => {
+        key: "journey_browser_worst_frame_ms",
+        label: "Server Browser Scroll Worst Frame",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "UI stutter when scrolling thousands of servers.",
+    },
+    JourneyModSyncS => {
+        key: "journey_mod_sync_s",
+        label: "Missing Mod Auto-Sync Time",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Time to download and mount missing Workshop mods without restarting.",
+    },
+    JourneyJoinToBodyS => {
+        key: "journey_join_to_body_s",
+        label: "Click Join to In-Body",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Total connect, map load, replication, and spawn time.",
+    },
+    JourneyClusterTransferS => {
+        key: "journey_cluster_transfer_s",
+        label: "Cross-Map Cluster Transfer",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Time to travel between cluster maps at an obelisk or transmitter.",
+    },
+    JourneyBedRespawnS => {
+        key: "journey_bed_respawn_s",
+        label: "Death to Bed Respawn",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Downtime between dying and waking up at a tribe bed.",
+    },
+    JourneyBedFastTravelS => {
+        key: "journey_bed_fast_travel_s",
+        label: "Bed Fast-Travel Time",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Seconds to fast-travel between beds across the map.",
+    },
+    JourneyCrashRejoinS => {
+        key: "journey_crash_rejoin_s",
+        label: "Crash to Back-in-Body Rejoin",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Proves 0-second stale-session lockout after an unexpected client crash.",
+    },
+    JourneyAltTabRecoveryMs => {
+        key: "journey_alt_tab_recovery_ms",
+        label: "Alt-Tab Recovery Time",
+        pillar: PlayerJourney,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Delay and stability when switching windows out of and back into ARK.",
+    },
+
+    // =========================================================================
+    // Pillar 7 — Operations, Reliability & Velocity (9 metrics)
+    // =========================================================================
+    OpsClusterRolloutS => {
+        key: "ops_cluster_rollout_s",
+        label: "6-Map Live Patch Rollout",
+        pillar: OpsReliability,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "End-to-end time to stage and hot-swap a server fix across all maps.",
+    },
+    OpsHotSwapPauseMs => {
+        key: "ops_hot_swap_pause_ms",
+        label: "In-Process Hot-Swap Pause",
+        pillar: OpsReliability,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Brief tick pause while swapping libarkfix/liblivemods with 0 player disconnects.",
+    },
+    OpsClientDllReloadS => {
+        key: "ops_client_dll_reload_s",
+        label: "Live Client DLL Reload Time",
+        pillar: OpsReliability,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Seconds for connected players to receive and activate a signed client patch.",
+    },
+    OpsClientReloadHitchMs => {
+        key: "ops_client_reload_hitch_ms",
+        label: "Client Hot-Reload Frame Hitch",
+        pillar: OpsReliability,
+        outcome: ClientSmoothness,
+        dir: LowerBetter,
+        unit: Ms,
+        why: "Worst frame hitch while swapping ark_payload.dll in-game.",
+    },
+    OpsLiveModMountS => {
+        key: "ops_live_mod_mount_s",
+        label: "Live Mod Mount Time (0 Restarts)",
+        pillar: OpsReliability,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Seconds to add a Workshop mod to a live map without kicking players.",
+    },
+    OpsAutoRollbackS => {
+        key: "ops_auto_rollback_s",
+        label: "Automatic Rollback Time",
+        pillar: OpsReliability,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Recovery speed if a canary or crash check fails during rollout.",
+    },
+    OpsProofLoopS => {
+        key: "ops_proof_loop_s",
+        label: "Edit-to-Live-Proof Wall Time",
+        pillar: OpsReliability,
+        outcome: TimeToFun,
+        dir: LowerBetter,
+        unit: Seconds,
+        why: "Engineering feedback loop duration from code edit to proven live result.",
+    },
+    OpsCrashesPer100PlayerHours => {
+        key: "ops_crashes_per_100_player_hours",
+        label: "Crash Rate (/100 Player-Hours)",
+        pillar: OpsReliability,
+        outcome: Day30Longevity,
+        dir: LowerBetter,
+        unit: CrashesPer100PlayerHours,
+        why: "Real stability seen by players across extended sessions.",
+    },
+    OpsUptimePct => {
+        key: "ops_uptime_pct",
+        label: "Cluster Uptime %",
+        pillar: OpsReliability,
+        outcome: TimeToFun,
+        dir: HigherBetter,
+        unit: Percent,
+        why: "Percentage of time all cluster maps stay reachable and playable.",
+    },
+}
+
+impl fmt::Display for MetricId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.key())
+    }
+}
+
+/// Returns metadata for every metric in the compile-time catalog.
+pub fn all_meta() -> Vec<MetricMeta> {
+    MetricId::ALL.iter().map(|id| id.meta()).collect()
+}
+
+/// Returns metadata for every metric belonging to `pillar`.
+pub fn by_pillar(pillar: Pillar) -> Vec<MetricMeta> {
+    MetricId::ALL
+        .iter()
+        .map(|id| id.meta())
+        .filter(|m| m.pillar == pillar)
+        .collect()
+}
+
+/// Returns metadata for every metric mapped to `outcome`.
+pub fn by_outcome(outcome: HumanOutcome) -> Vec<MetricMeta> {
+    MetricId::ALL
+        .iter()
+        .map(|id| id.meta())
+        .filter(|m| m.outcome == outcome)
+        .collect()
+}
