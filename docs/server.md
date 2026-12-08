@@ -155,8 +155,10 @@ Clock parity verified via `same-game.sh` on The Island (30 fake players @ 120 Hz
 
 Post-reclaim 30-player 120 Hz stress on Ragnarok recorded only **2 major page faults over 20 seconds** (`2,356` ticks) with `1.52 ms` gt_cpu and `10.3 ms` p99, proving >50% of every map's memory is cold load-time-only data. Full stage breakdown and experiment ledger live in [PERF.md](PERF.md).
 
-What moved the needle most (each measured in isolation with `arkfix_mask` + frame-pointer `perf`):
+What moved the needle most (each measured in isolation with `arkfix_mask` + frame-pointer `perf` / `trial-ab.sh`):
 - **O(1) incremental persistent tick manager & direct dispatch:** replaces per-frame 272-sublevel `TSet` scans, `FillLevelList` rebuilds, `FastPath` copies, `TGraphTask`/`FGraphEvent` barriers (including `TG_PostPhysics`/`TG_PostUpdateWork` and topologically promoted same-group prerequisite chains), and 2,448/tick `QueueNewlySpawned` loops with incremental dense lists and active-level-only contexts (`start_frame` self time dropped `3.30% -> 0.06%`).
+- **Observation-driven adaptive tick & 10 Hz repopulation (`crates/arkfix/src/adaptive.rs`, `BIT_ADAPTIVE_TICK` + `BIT_FAST_REPOP`, on by default; [PERF.md](PERF.md) #28):** keeps players, singletons, clocks, Matinees (so day/night clocks stay exact at `10.80` vs `10.81` game-s/s, world `0.99–1.00 s/s`), `bPendingNetUpdate`, and everything within **150 m** (matching combat range) at full **120 Hz**; steps `150–240 m` down to `60/30/15 Hz` with exact accumulated `DeltaSeconds`; runs escaped-stasis actors beyond `240 m` at `5 Hz`; and rate-limits `AShooterGameMode::CheckForRepopulation` from `120 Hz` to `10 Hz` (`0.59 M` insn / `1.04 ms` saved per tick). Together they cut **~40% of game-thread instructions per tick** (`0.78 M` vs `1.30 M` at 30p@120Hz TheIsland, `-0.54 ms` gt_cpu; **~44%** with active dinos, `~1.4 M` insn saved) and drop worst-second p99 spikes from **67–442 ms to 25–93 ms**.
+- **Zero-poll `inotify` in `livemods` & `arkfix` host (`crates/livemods/src/watch.rs`, `crates/arkfix/src/hotswap.rs`; [PERF.md](PERF.md) #27):** replaces per-tick `stat`/`open` polling of control files with one `inotify` watch per folder, cutting `liblivemods` game-thread share from `11.5–13.4%` to `2.1–3.0%` (`~0.53 -> ~0.11 ms/tick`).
 - **Empty async PhysX scene & dead headless work removal:** skips simulating/synchronizing `PST_Async` (`scene[1]`, 0 actors) in `FPhysScene::StartAsync`, tunes `dynamicTreeRebuildRateHint=100` (keeping `eSAP`, which `perf` proved 3.2× faster than `eMBP` for 58k mostly-static bodies), skips 138 dead sublevel `AWorldSettings` and headless visual/camera ticks, and separates 152 inactive `FSkeletalMeshComponentEndPhysicsTickFunction` ticks (15 Hz probe, instant 120 Hz ramp on ragdoll/cloth).
 - **Stasis & engine hot paths:** parks `SetTimerForNextTick` (`rate == 0`) Blueprint busy loops on stasised actors (`AActor::bStasised` at `+0x88` bit `0x40`), movement-gates `TickStasisForCharacter` sphere overlaps (immediate on `>250 cm` move, `0.75 s` stationary refresh), O(1) `FName` index, wait-free `UClass::FindFunctionByName`, inline `FUnstasisRangeCheck`, cached `NumberOfCores`, TLS-cached `SYS_gettid`, and 250 ms `RTHeartBeat` sleep.
 - **Lock-free `jemalloc5` + `zswap` cold-page compression:** returns freed map-load buffers to the OS, skips `FMallocThreadSafeProxy`'s global mutex, and compresses cold load-time pages 3.38× in RAM via built-in `zswap` (`zstd` + `zsmalloc`) and `ark-reclaim-cold`.
@@ -195,6 +197,45 @@ PC headless client ~100 ms RTT, forward-kiting shoot+reload against a wild Bront
   recorded `fire_ok=59, fire_dropped=10, reload_ok=61, reload_dropped=11, corrections=21,
   correction_failed=0`.
 
+**High-rate sync & animated dedicated-server hitboxes** (`crates/livemods/src/netrate.rs`,
+on by default). Stock ARK caps client net speed at `15–60 KB/s`, replicates creatures at
+`7–9 Hz` (with `AIStateMelee` resetting `NetUpdateFrequency` back to `7 Hz`), and leaves
+dedicated-server skeletal meshes frozen in ref-pose (`UAnimInstance_DinoBlueprintBase::NativeUpdateAnimation`
+sets `bSkipAnimGraph=1` unless `APrimalCharacter::IsMeshGameplayRelevant` passes:
+`World->TimeSeconds - Mesh->LastMeshGameplayRelevantTime < 6.0 s`), leaving server bones
+and PhysX hitboxes `9–21 m` behind capsules. `netrate.rs` raises `MaxClientRate`,
+`MaxInternetClientRate`, and `CurrentNetSpeed` to **1 MB/s** (`1,000,000 B/s`, matched on
+the client by `crates/ark-render`), re-enforces **`1000 Hz`** `NetUpdateFrequency` for
+characters within **150 m** of any player, sets the dedicated-server `USkeletalMeshComponent`
+tick/kinematic flags (including unaligned `PrimaryComponentTick` at `+0x39`), and refreshes
+`LastMeshGameplayRelevantTime` (`+0x9a8`), restoring everything when creatures leave range.
+Live `hitisland` proof (`6ec5c6f`): `74/74` dinos animated (`anim_sleep=0`, `skip=false`,
+Raptor head bite lunges `105.6 cm`, Parasaur head `18–132 cm/s`, CPU `120.7%` vs `126.8%`
+stock). Live A/B overrides go in `<state>/net-rate.kv` (`off=1`, `rate=`, `near_hz=`,
+`near_anim=`, `radius=`, `log=`).
+
+**Client-assisted arrow hit judge & packmate hit hold** (`crates/ark-render/src/hitreg.rs` +
+`crates/livemods/src/hitreg.rs`). A client's arrow flies locally and shows blood, while the
+server's copy flies half an RTT later with no lag compensation. The client hooks
+`AShooterProjectile::OnImpact` and sends `arkmods hit ...` for own arrow hits on wild
+creatures; the server pairs each claim with one of that player's own real server arrows
+(within `1.2 s`, `150 m` range, `10 m` lag allowance, `3 m` short allowance, max 8 waiting
+claims) and replays `OnImpact` once (`ImpactedActors` blocks double hits). While a player is
+sending claims, server arrow hits on wild creatures are held up to `PAIR_WINDOW_S` (`1.2 s`)
+so a charging packmate standing where the player saw open air does not steal the arrow before
+the claim arrives. Verdicts write to `<map>/hitreg.json` and `hitreg.jsonl`.
+
+**Live ~1–5 s in-game client DLL auto-reload** (`crates/livemods/src/payload_ver.rs` +
+`sync.rs`, `crates/ark-loader`, `crates/ark-render`). `payload_ver.rs` watches
+`/srv/ark/client/payload-latest.json` (and per-testmap `wanted-payload.txt`) via zero-poll
+`inotify` while refreshing `ARKPAYLOAD_i` in Steam `A2S_RULES` every 5 s. On any version
+bump, `sync.rs` immediately broadcasts `payload v<N>` (deduplicated per `(player, wanted)`)
+to outdated online players; the tiny `d3d11.dll` loader downloads and verifies the signed
+`ark_payload.dll` (Ed25519 + SHA-256, anti-downgrade, 5-frame crash rollback), swaps hooks
+atomically between two frames with zero disconnect (RIP-relative `FrustumCull` detour with
+zero live `.text` rewrite, clean sampler teardown, queued multi-bump support), and replies
+`arkmods hello v<N>` so the website updates immediately ([architecture.md](architecture.md)).
+
 ## The Linux server build has no symbols
 
 The VPS runs the native Linux server (`ShooterGame/Binaries/Linux/ShooterGameServer`,
@@ -205,7 +246,7 @@ Windows server under Wine on the VPS (keeps the PDB and the DLL), or map the Lin
 build's functions from the Windows PDB by matching code. Switches and settings, which
 need no symbols, work on both.
 
-## Changing a live map (the safety gate)
+## Shipping & changing a live map (1-command rollout & safety gate)
 
 On 2026-12-07 a thread live-mounted an untested mod into The Island while people played
 and crashed it. Since then the tools refuse any change to a cluster map (TheIsland,
@@ -214,92 +255,100 @@ map's save with a client connected. The checks live in the code every change run
 so a hand edit is refused too (`crates/panel/src/gate.rs`, `crates/arkfix/src/gate.rs`,
 `crates/livemods/src/gate.rs`).
 
-1. **Default proof path (`warm` + `prove`, ~3–5 s per edit):** run
-   `bun tools/vps.ts warm up --map TheIsland` (add `--pc` when the PC is idle for a faster
-   native client) once to start a copy of the map's live save (`Saved/SavedArks/<Map>.ark`,
-   found by `Config::map_save_file`) with a headless client in a body (`Step::Serve`), then
-   `bun tools/vps.ts prove <arkfix|livemods|mod> [path] --map TheIsland` on every edit, and
-   `bun tools/vps.ts warm down --map TheIsland` when done. Each testmap owns its own
-   `libarkfix.so` and `liblivemods.so`, and hot-swaps both between frames without restarting
-   the server or dropping the client (`vps.ts` reuses one persistent SSH connection). Cold
-   one-shot `bun tools/vps.ts stage` remains only for a fresh boot when needed.
-2. `tools/bench/warm-exec.ts` runs any bench script (`fight.txt`, `crossbow-reload.txt`, etc.)
-   against that ONE shared warm PC client in FIFO order without restarting ARK (`--admin-password`,
-   `--connect` skips rejoining when already on the same server, strips trailing `quit` so the
-   shared client stays live, and writes `events.jsonl` + `summary.json` under `target/bench/`).
-   `bun tools/timeacct.ts` accounts for wall time across both Claude and Neon (Antigravity)
-   transcripts so queues and wait loops stay visible.
-3. `ark stage <livemods|arkfix|mod|spawns> <artifact> --map TheIsland` applies it to that
-   copy (hot-swapping `arkfix` and `livemods`, or live-mounting/reloading data mods),
-   verifies the exact new SHA-256 loaded, real server ticks advancing, zero fatal log errors,
-   unchanged PID, and the warm client still in a body, then records a pass in
-   `/srv/ark/gate/passes/` keyed by the artifact's SHA-256. A crash during staging blocks
-   the hash. A library (livemods, arkfix) is the same bytes on every map, so one pass, on
-   the hardest map, covers all six; mods and spawns pass per map.
-4. `ark promote <kind> <artifact>` checks the pass for every target map, goes to empty
-   maps first (canary; refused if every target has players), runs SaveWorld and waits
-   on maps with players, snapshots the last known-good set (`gate/good/<map>/`), writes
-   `maps/<map>/pending-change.json`, and hot-swaps BOTH `liblivemods.so` (~50 ms) and
-   `libarkfix.so` (~80 ms, no restart; legacy pre-hotswap maps hand over once to upgrade)
-   in place. On the first empty map (canary), it confirms the loaded SHA-256 receipt,
-   triggers RCON `SaveWorld` (~0.5–1 s), and verifies real ticks over 3 seconds (`--window`,
-   `ARK_CANARY_WINDOW_SECS`); remaining maps hot-swap and confirm via `arkfix-ping` in
-   under a second each (~5–7 s total for all six maps). A rollback on any map stops the
-   rollout, and every map still keeps the passive 10-minute supervisor auto-rollback watch
-   (`DEFAULT_CRASH_WINDOW_SECS = 600`, zero wait). `arkfix`'s crash logger (`crashlog.rs`)
-   prints exact faulting signal, address, RIP, module+offset, and backtrace to `journalctl`
-   on any SIGSEGV/SIGBUS/SIGABRT.
-4. Inside a production map (`ARKFIX_PROD=1` in `run-server.sh`), arkfix refuses to
-   dlopen a liblivemods.so whose hash has no pass and isn't the known-good one,
-   livemods refuses to mount a mod or switch spawn mode without a pass, and live kill
-   tests are off. Refusals go to `maps/<map>/gate-refusal.json`; the old code keeps running.
-5. `ark supervise` (every map's start.sh) watches the server. A crash within 10 minutes
-   of the server first running a pending change (for arkfix: of a process started after
-   the promote) restores the known-good libraries, mod list and settings, blocks the
-   artifact, writes `last-rollback.json` and restarts. Counting from the promote instead
-   let an arkfix that had not run yet become known-good on 2026-12-07. A supervisor keeps
-   the code it started with: after a gate fix, cold-restart the maps (`ark stop`, `ark
-   start`) to run it. A second crash within 5
-   minutes (or one soon after a rollback) trips `crash-breaker.json` and leaves the map
-   down instead of looping; `ark start <map>` or `ark gate reset-breaker <map>` clears
-   it. `ark stop` marks its exit (`stop-requested`) so a stop is not a crash.
-6. A change that survives the window becomes the new known-good. Nothing else snapshots
-   known-good while a change is pending.
-7. `ark rollback <map>` always works: it cancels a handover in progress, rolls back even
-   when RCON doesn't answer, hot-swaps both `libarkfix.so` and `liblivemods.so` back to
-   known-good in <1 s with zero restart when the running server supports hot-swap, and
-   restarts the map only when the server is dead or pre-hotswap.
+### Default 1-command rollout (`bun tools/vps.ts ship`)
 
-Map jobs (restart, handover, start, stop) run inside the website; a website restart (a
-deploy) waits for them (`TimeoutStopSec=900`), and the CLI reports a job that vanished
-as a failure. ark's user services can't read the system journal (its user manager
-started before ark joined `systemd-journal`): wrap long jobs as
-`systemd-run --user ... sg systemd-journal -c "<cmd>"`.
+```
+bun tools/vps.ts ship [--dry-run] [--skip-client] [--keep-warm] [--maps <list>|all] [--note "..."]
+```
 
-A map process started before the gate existed (a "legacy start", without `ARKFIX_PROD=1` in
-its environment) checks nothing: on 2026-12-07 The Island live-mounted Auto Engrams from a
-Mods-page save with no staging pass. `ark restart <map>` while it is empty upgrades it to
-supervised mode once ("upgrading from legacy start"). A mod with no pass still reaches an
-empty map the cold way: save it in the one mod list, then `ark restart <map>`; the new
-process starts with every mod on its command line (`GameModIds=` in the map's log).
+This is the standard way to ship server, panel, and client changes end to end (replacing
+the old multi-step deploy/stage/promote/publish ceremony):
 
-`git push ark` builds the pushed commit from `git archive` in `/srv/ark/build` (never a
-working tree), keeps the previous website as `releases/ark.prev` (`ark rollback web`),
-rolls back on its own if the new website fails its health check, and only stages new
-libraries in `gate/staging/`; it never replaces a map's libraries. Its pre-receive hook
-refuses commits that touch the website or gameplay settings without a `Users see:` line
-(`tools/check-users-see.ts`, also `.githooks/commit-msg` with `git config core.hooksPath
-.githooks`).
+1. **Change detection:** compares local committed changes against what is live on the VPS
+   (panel/CLI, `libarkfix.so`, `liblivemods.so`, client `ark_payload.dll`) and skips
+   unchanged targets.
+2. **Parallel build:** deploys server/panel builds on the VPS and cross-builds the Windows
+   client `ark_payload.dll` in parallel.
+3. **One-shot staging (`ark stage all`):** stages all changed server libraries together on
+   a warm testmap (~2–3 s), verifying exact SHA-256 loaded, advancing server ticks, zero
+   fatal log errors, unchanged PID, and the warm client still in a body.
+4. **One-shot promotion (`ark promote all`):** promotes all changed server libraries
+   together — one empty-map canary proof (covering rotated UE `<Map>_2.log` siblings, RCON
+   `World Saved`, and `.ark` save file mtime advancement) followed by parallel rollout across
+   all remaining maps (~1–2 s total for hot-swaps; bounded 2-at-a-time for legacy handovers).
+5. **Signed client publish:** Ed25519-signs and publishes `ark_payload.dll` to
+   `/srv/ark/client/payload-latest.json`, triggering an immediate ~1–5 s in-game hot-reload
+   for every online player with zero disconnect.
+6. **Timings:** prints per-phase timings (`build`, `stage`, `promote`, `client_publish`,
+   `total`).
 
-Every live change, refusal, rollback and deploy is a line in
-`/srv/ark/gate/live-changes.jsonl`, shown on the website's System page and by
-`ark gate log`. `ark gate status` lists passes and blocked hashes; `ark rollback <map>`
-restores a map's known-good set by hand.
+### Fast dev iteration (`warm` + `prove`, ~3–5 s per edit)
 
-To prove the gate itself, a testmap made with `--prod-gate --supervised` runs with the
-production checks and supervisor against its own store (`testmaps/<name>/gate`), and
-`ark promote ... --testmap <name>` targets it; run `ark stage` with
-`ARKFIX_GATE_DIR=/srv/ark/testmaps/<name>/gate` so the pass lands in that store.
+Before committing and shipping, iterate against a warm copy of a live map's save:
+
+- `bun tools/vps.ts warm up --map TheIsland` (add `--pc` when the PC is idle for a faster
+  native client) once starts a copy of the map's live save (`Saved/SavedArks/<Map>.ark`)
+  with a headless client in a body (`Step::Serve`).
+- `bun tools/vps.ts prove <arkfix|livemods|mod> [path] --map TheIsland` hot-swaps both
+  `libarkfix.so` and `liblivemods.so` (or mounts/reloads data mods) between frames without
+  restarting the server or dropping the client (~2.5–5 s over `vps.ts`'s persistent SSH mux).
+- `bun tools/vps.ts warm down --map TheIsland` tears down the warm pair when done.
+- `tools/bench/warm-exec.ts` runs any bench script (`fight.txt`, `crossbow-reload.txt`, etc.)
+  against the shared warm PC client in FIFO order without restarting ARK (60 s default budget,
+  live ETA, cancel, non-lethal `fail()`, `events.jsonl` + `summary.json` under `target/bench/`).
+  `bun tools/timeacct.ts` accounts for wall time across transcripts.
+
+### Safety gate internals & low-level escape hatches
+
+Use these directly only when debugging, rolling back, or shipping a single artifact:
+
+1. **`ark stage <all|livemods|arkfix|mod|spawns> [artifact] --map TheIsland`:** runs the
+   staging proof on the testmap copy and records a pass in `/srv/ark/gate/passes/` keyed by
+   SHA-256 (a crash blocks the hash). One pass per library build covers all six maps; mods
+   and spawns pass per map. Cold one-shot `bun tools/vps.ts stage` remains for a fresh boot.
+2. **`ark promote <all|kind> [artifact]`:** verifies the pass for every target map, runs
+   empty-map canary first (refused if every target has players), runs `SaveWorld` on
+   populated maps, snapshots known-good (`gate/good/<map>/`), writes
+   `maps/<map>/pending-change.json`, and hot-swaps both `liblivemods.so` (~50 ms) and
+   `libarkfix.so` (~80 ms, zero restart; legacy pre-hotswap maps hand over once to upgrade).
+   On the canary, `watch_canary` confirms the loaded SHA-256 receipt, triggers RCON
+   `SaveWorld`, tails Unreal Engine's rotated handover log siblings (`<Map>.log`,
+   `<Map>_2.log`, ..., resolved via `/proc/<pid>/fd` or newest sibling), verifies RCON
+   `World Saved` plus non-empty `.ark` disk mtime advancement, and confirms live ticks over
+   3 s (`--window`, `ARK_CANARY_WINDOW_SECS`). Remaining maps roll out in parallel and
+   confirm via `arkfix-ping`. A rollback on any map stops the rollout, and every map keeps
+   the passive 10-minute supervisor auto-rollback watch (`DEFAULT_CRASH_WINDOW_SECS = 600`,
+   zero wait). `arkfix`'s crash logger (`crashlog.rs`) prints signal, RIP, module+offset,
+   and backtrace to `journalctl` on any SIGSEGV/SIGBUS/SIGABRT.
+3. **In-process production gate (`ARKFIX_PROD=1`):** `arkfix` refuses to `dlopen` an
+   un-staged `liblivemods.so` (unless known-good), `livemods` refuses un-staged mod mounts
+   or spawn-mode switches, and live kill tests are off. Refusals write to
+   `maps/<map>/gate-refusal.json`; the old code keeps running.
+4. **Supervisor & circuit breaker (`ark supervise`):** a crash within 10 minutes of first
+   running a pending change restores known-good libraries, mod list and settings, blocks
+   the artifact, writes `last-rollback.json`, and restarts. A second crash within 5 minutes
+   trips `crash-breaker.json` and leaves the map down (`ark start <map>` or
+   `ark gate reset-breaker <map>` clears it; `ark stop` writes `stop-requested` so stops are
+   never crashes). Surviving the window promotes the change to known-good. After a gate
+   code fix, cold-restart maps (`ark stop`, `ark start`) so the supervisor runs the new code.
+5. **`ark rollback <map>` (and `ark rollback web`):** always works — cancels any handover
+   in progress, works even if RCON is dead, inspects the restored `libarkfix.so` for
+   `arkfix_activate_v1`/`arkfix_deactivate_v1`, hot-swaps both libraries back in <1 s with
+   zero restart when both sides support hot-swap, and fails fast on `ok:false` receipts or
+   falls back to a clean server restart when rolling back to a pre-hotswap `libarkfix.so`
+   snapshot (or when the server is dead).
+6. **`bun tools/publish-client-dll.ts` & `git push ark`:** standalone Ed25519 signing/publish
+   of `ark_payload.dll` (or `--loader` for the one-time `d3d11.dll`), and website-only deploy
+   from `git archive` (keeps `releases/ark.prev`, auto-rolls back on health-check failure,
+   stages new `.so`s in `gate/staging/` only, enforces `Users see:` via `tools/check-users-see.ts`
+   and `.githooks/commit-msg`).
+7. **Audit & gate self-test:** every live change, refusal, rollback and deploy is recorded
+   in `/srv/ark/gate/live-changes.jsonl` (`ark gate log`, `ark gate status`, and the website
+   System page). Map jobs run inside the website (`TimeoutStopSec=900`); wrap long user jobs
+   as `systemd-run --user ... sg systemd-journal -c "<cmd>"`. To test the gate itself, make
+   a testmap with `--prod-gate --supervised` and target it with `ARKFIX_GATE_DIR=/srv/ark/testmaps/<name>/gate`
+   and `ark promote ... --testmap <name>`. Legacy-start maps without `ARKFIX_PROD=1` upgrade
+   once on `ark restart <map>` while empty.
 
 ## Hosting with it
 
@@ -313,13 +362,7 @@ start `ShooterGameServer.exe` with the chosen switches, delete the DLL to go bac
 BattlEye on the server tolerates the DLL is untested; unofficial servers can run
 `-NoBattlEye`.
 
-## Not done yet
-
-- No server run yet; every number above is from reading the binary.
-- Load with real players: the bench covers an empty server and saves; a loaded world
-  needs the owner's save or a session with players, then `run.ts` against that world.
-
-## Rejoining after a crash
+## Rejoining after a crash & join / server-list fixes
 
 A client killed while it is in a body is let back in by the stock server (its old
 connection is gone within 90 s, and a rejoin 10 s after the kill also passes). A client that
@@ -331,7 +374,22 @@ meanwhile ("PreLogin: There is already a player with this account connected!", t
 retries). `arkfix` hooks `PreLogin`: when an account logs in again, every other connection
 with its id gets the engine's own `UNetConnection::CleanUp` (what a timeout does), then the
 game's checks run and pass; each login logs `arkfix: rejoin: login on ...` with the count.
-Proof: `run.ts rejoin --connect ... --crash-rejoin --crash-at join_sent+20` (docs/benchmark.md):
+Proof: `run.ts rejoin --connect ... --crash-rejoin --crash-at join_sent+20` ([benchmark.md](benchmark.md)):
 stock refused three times; with the hook, in a body 67.5 s after the crash, first try.
 The timeout stays at 300 s: clients stand still for long stretches (map load, live mod
 installs), and with the hook it no longer decides how long a crash locks anyone out.
+
+Paired client-side join and server-browser fixes (`crates/ark-render/src/browserfix.rs`,
+`modsync.rs`, `livemods.rs`):
+- **0.6 s our-server listing:** a parallel pinned query (`gameaddr=<our host>`,
+  `-arkpinhost=`) lists our cluster maps in `0.61–0.63 s` (vs never in 60 s stock) and shows
+  them without ticking Password Protected.
+- **On-demand scrolling without router flood:** Steam's internet scan pauses (`CancelQuery`)
+  once a screen below the viewport is filled and fetches further servers (`RefreshServer`)
+  only as the player scrolls (`51 ms` GT / `0` UDP probe loss instead of flooding 5,000+
+  servers at once).
+- **Auto-mod install before join:** `modsync.rs` reads `MOD*_s` from `A2S_RULES`, runs
+  `SubscribeAndInstall`, and waits for `IS_Ready` before opening the map.
+- **Handover Steam ID refresh:** joins stop any active server-list search before querying
+  `A2S_INFO`, drop stale cached Steam IDs on handover reconnects, and wait for the new
+  server's `OWNINGID` so reconnects never fail with `Invalid authentication token`.
