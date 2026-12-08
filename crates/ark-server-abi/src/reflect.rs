@@ -267,6 +267,19 @@ pub fn get_bool(obj: usize, field: &'static str) -> Option<bool> {
     Some((unsafe { *((obj + off) as *const u8) } & mask) != 0)
 }
 
+/// Sets a reflected `UBoolProperty` bitfield on `obj` cleanly using its exact byte offset & mask.
+pub fn set_bool(obj: usize, field: &'static str, val: bool) -> bool {
+    let Some((off, mask)) = bool_spec(obj, field) else {
+        return false;
+    };
+    let ptr = (obj + off) as *mut u8;
+    unsafe {
+        let cur = *ptr;
+        *ptr = if val { cur | mask } else { cur & !mask };
+    }
+    true
+}
+
 pub fn get_fstring(obj: usize, field: &'static str) -> Option<String> {
     let off = offset(obj, field)?;
     Some(unsafe { read_fstring_max(obj + off, 4096) })

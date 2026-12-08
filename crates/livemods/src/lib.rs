@@ -239,6 +239,7 @@ mod tick {
         let payload_changed = crate::payload_ver::tick(&st.dir, ch);
         let wanted_payload = crate::payload_ver::current_wanted();
         let on = players::connected(gm);
+        players::sync_allowed_admins(&on);
         if on != st.on {
             st.on = on.clone();
             let out = st.sync.players_with_payload(&on, wanted_payload);
