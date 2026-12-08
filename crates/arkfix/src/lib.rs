@@ -85,6 +85,7 @@ pub(crate) const BIT_GT_FAST_PATH: u64 = 1 << 37;
 pub(crate) const BIT_WORLD_TICK_OPT: u64 = 1 << 38;
 pub(crate) const BIT_WAVE18_OPT: u64 = 1 << 39;
 pub(crate) const BIT_WAVE19_OPT: u64 = 1 << 40;
+pub(crate) const BIT_WAVE20_OPT: u64 = 1 << 41;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
