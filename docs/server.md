@@ -95,6 +95,14 @@ functions (`oursyms.mjs` names hot-swapped libraries, which perf can't). Compare
 library shares, not whole-tick ms: the VPS's other load moves a testmap's tick by
 ±1.5 ms run to run.
 
+`trial-ab.sh <testmap> <map> [players] [secs] [rounds] [wake] -- <name>=<bits> ...` is the
+per-fix A/B: in one running testmap it turns each named set of `arkfix_mask` bits off with
+gdb, every set measured against the all-on row just before it, and adds the game thread's
+instructions per tick (`perf stat`), the work a fix removes, which the VPS's other load
+barely moves. `wake` adds the active-dino load (everything within 240 m of a fake player
+kept out of stasis). Start the testmap with `ARKFIX_TRIALS` naming any trial bit measured.
+`same-game.sh test-<name>` checks a testmap's clocks.
+
 Per map, 30 fake players spread over the map: 5–22 ms of work per tick at the stock 30
 ticks/s, 20–60% of a core, worst ticks 0.4–0.7 s. Empty: stock 37–61% of a core, ours
 (idle mode) 5–8%. Six maps: 33 GB.
