@@ -34,6 +34,11 @@ const OVERLAP_DATA_OFF: usize = 0x4f8;
 const OVERLAP_NUM_OFF: usize = 0x500;
 const OVERLAP_MAX_OFF: usize = 0x504;
 const OVERLAP_STRIDE: usize = 0x98;
+/// Minimum allocation size (`16 KiB` = jemalloc large-object boundary) for in-place `realloc` shrinking.
+/// Below 16 KiB, shrinking across jemalloc small size-class slabs moves objects to a different slab class
+/// while leaving holes in the original slabs (increasing `active`/`Rss` instead of returning OS pages).
+/// Full frees (`num == 0` / empty `TSet`) always run regardless of size because they allocate nothing.
+const JEMALLOC_LARGE_CLASS_BYTES: usize = 16 * 1024;
 
 /// Verified Linux `UMaterialExpression` destructor (`0x2b4e700`, unwind `0x2b4e7f8..0x2b4e865`):
 /// - `+0x40`: `FString Desc` (editor comment, never read on headless dedicated server)
@@ -404,7 +409,7 @@ pub unsafe fn shrink_all_overlapping_infos() -> (u64, u64) {
                                 }
                                 shrunk_comps += 1;
                                 freed_bytes += slack;
-                            } else if slack >= 256 {
+                            } else if (max as usize) * OVERLAP_STRIDE >= JEMALLOC_LARGE_CLASS_BYTES && slack >= 4096 {
                                 let new_bytes = num as usize * OVERLAP_STRIDE;
                                 let new_ptr = realloc_fn(data, new_bytes, 0);
                                 if new_ptr >= 0x10000 {
@@ -583,7 +588,7 @@ pub unsafe fn shrink_npc_zone_floor_arrays() -> (u64, u64) {
             }
             *shrunk += 1;
             *freed += slack;
-        } else if slack >= 256 {
+        } else if (max as usize) * 8 >= JEMALLOC_LARGE_CLASS_BYTES && slack >= 4096 {
             let new_ptr = realloc_fn(data, (num as usize) * 8, 0);
             if new_ptr >= 0x10000 {
                 unsafe {
@@ -717,7 +722,12 @@ unsafe fn shrink_tset_lossless(
         }
         return freed;
     }
-    if data >= 0x10000 && !cas::is_cas_ptr(data) && max > num && num > 0 {
+    if data >= 0x10000
+        && !cas::is_cas_ptr(data)
+        && max > num
+        && num > 0
+        && (max as usize).saturating_mul(elem_stride) >= JEMALLOC_LARGE_CLASS_BYTES
+    {
         let slack = (max - num) as u64 * (elem_stride as u64);
         if slack >= min_slack_bytes {
             let new_ptr = realloc_fn(data, (num as usize) * elem_stride, 0);
@@ -768,7 +778,7 @@ pub unsafe fn shrink_uobject_hash_tables() -> (u64, u64) {
                 let p1 = unsafe { *((bucket + 8) as *const usize) };
                 // Verified in `HashObject` (0x1d485cd..0x1d48679): p0 == 0 && p1 != 0 means p1 is `*mut TSet<UObjectBase*>`.
                 if p0 == 0 && p1 >= 0x10000 {
-                    let b = unsafe { shrink_tset_lossless(p1, 16, 32, true, realloc_fn, free_fn) };
+                    let b = unsafe { shrink_tset_lossless(p1, 16, 4096, true, realloc_fn, free_fn) };
                     if b > 0 {
                         inner_shrunk += 1;
                         freed += b;
@@ -788,7 +798,7 @@ pub unsafe fn shrink_uobject_hash_tables() -> (u64, u64) {
                     continue;
                 }
                 let inner_tset = data + i * 96 + 8;
-                let b = unsafe { shrink_tset_lossless(inner_tset, 16, 32, true, realloc_fn, free_fn) };
+                let b = unsafe { shrink_tset_lossless(inner_tset, 16, 4096, true, realloc_fn, free_fn) };
                 if b > 0 {
                     inner_shrunk += 1;
                     freed += b;
