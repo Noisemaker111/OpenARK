@@ -7,6 +7,7 @@ pub mod map_beds;
 pub mod map_inspect;
 pub mod map_social;
 pub mod map_sync;
+pub mod mod_disable;
 pub mod netrate;
 pub mod payload_ver;
 pub mod pings;
@@ -64,6 +65,8 @@ mod tick {
         last: String,
         freeze_ms: Option<f64>,
         gate_refusal: Option<String>,
+        disabled_mods: Vec<(u64, String)>,
+        disable_error: Option<String>,
     }
 
     thread_local! {
@@ -89,6 +92,8 @@ mod tick {
                     last: String::new(),
                     freeze_ms: None,
                     gate_refusal: None,
+                    disabled_mods: vec![],
+                    disable_error: None,
                 });
             }
             let st = s.as_mut().unwrap();
@@ -180,6 +185,39 @@ mod tick {
             }
             return true;
         }
+        if let Some(ack) = crate::mod_disable::parse_mod_disabled_reply(&text) {
+            STATE.with(|s| {
+                let who = s
+                    .borrow()
+                    .as_ref()
+                    .and_then(|st| st.on.iter().find(|p| p.pc == pc).map(|&p| players::name(p)))
+                    .unwrap_or_else(|| format!("{pc:#x}"));
+                eprintln!(
+                    "livemods: {who} disabled mod {} ({} widgets detached in {:.2} ms)",
+                    ack.mod_id, ack.widgets_removed, ack.ms
+                );
+            });
+            return true;
+        }
+        if let Some(mod_id) = crate::mod_disable::parse_disable_command(&text) {
+            STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                let Some(st) = s.as_mut() else { return };
+                let allowed = pc == 0
+                    || st
+                        .on
+                        .iter()
+                        .find(|p| p.pc == pc)
+                        .is_some_and(|&p| players::is_admin(p) == Some(true));
+                if !allowed {
+                    eprintln!("livemods: ignored disable_mod {mod_id} from non-admin {pc:#x}");
+                    return;
+                }
+                let gm = st.gm;
+                disable_mod_ids(st, gm, &[mod_id], true);
+            });
+            return true;
+        }
         let Some(r) = sync::parse_reply(&text) else { return true };
         let is_hello = matches!(r, sync::Reply::Hello(_));
         let hello_sync = STATE.with(|s| {
@@ -192,13 +230,21 @@ mod tick {
             eprintln!("livemods: {} says {}", players::name(p), &text[8..]);
             let out = st.sync.reply(p, r);
             send(&out);
+            let disabled_cmds: Vec<String> = if is_hello {
+                st.disabled_mods.iter().map(|(_, cmd)| cmd.clone()).collect()
+            } else {
+                Vec::new()
+            };
             receipt(st);
-            is_hello.then(|| (st.dir.clone(), st.gm, p, st.on.clone()))
+            is_hello.then(|| (st.dir.clone(), st.gm, p, st.on.clone(), disabled_cmds))
         });
-        if let Some((dir, gm, p, on)) = hello_sync {
+        if let Some((dir, gm, p, on, disabled_cmds)) = hello_sync {
             crate::map_sync::sync_player(&dir, p);
             crate::map_social::sync_player(&dir, gm, p, &on);
             crate::map_beds::sync_player(gm, p);
+            for cmd in disabled_cmds {
+                let _ = players::send(p, &cmd);
+            }
         }
         true
     }
@@ -256,7 +302,10 @@ mod tick {
             }
         }
         if ch.has(LIVE_MODS_TXT) {
-            check_list(st, now);
+            check_list(st, gm, now);
+        }
+        if ch.has(crate::mod_disable::DISABLE_MODS_TXT) {
+            check_disable_file(st, gm);
         }
         if ch.has(LIVE_MOD_RELOAD_REQ) {
             check_reload_req(st);
@@ -380,7 +429,72 @@ mod tick {
         receipt(st);
     }
 
-    fn check_list(st: &mut State, now: Instant) {
+    fn disable_mod_ids(st: &mut State, gm: usize, ids: &[u64], sync_live_mods_file: bool) {
+        let mut active = active_mod_ids();
+        let mods_dir = Path::new(DEFAULT_MODS_REL_DIR);
+        let mut total_ms = 0.0f64;
+        let mut any_disabled = false;
+        st.disable_error = None;
+
+        for &mod_id in ids {
+            if !active.contains(&mod_id) {
+                eprintln!("livemods: disable_mod {mod_id}: not currently active");
+                continue;
+            }
+            let remaining: Vec<u64> = active.iter().copied().filter(|&x| x != mod_id).collect();
+            match crate::mod_disable::disable_mod_live(
+                gm,
+                mod_id,
+                mods_dir,
+                &remaining,
+                &st.sync.capable,
+                &st.on,
+            ) {
+                Ok((report, wire_cmd)) => {
+                    total_ms += report.elapsed_ms;
+                    any_disabled = true;
+                    active = remaining;
+                    st.disabled_mods.retain(|(id, _)| *id != mod_id);
+                    st.disabled_mods.push((mod_id, wire_cmd));
+                }
+                Err(why) => {
+                    eprintln!("livemods: live disable of mod {mod_id} failed: {why}");
+                    st.disable_error = Some(why);
+                    break;
+                }
+            }
+        }
+
+        if any_disabled {
+            st.freeze_ms = Some(total_ms);
+            if sync_live_mods_file {
+                let path = st.dir.join(LIVE_MODS_TXT);
+                let mut body = active.iter().map(u64::to_string).collect::<Vec<_>>().join("\n");
+                if !body.is_empty() {
+                    body.push('\n');
+                }
+                atomic_write_logged("livemods", &path, &body);
+                if let Some(mt) = file_mtime(&path) {
+                    st.mtime = mt;
+                }
+            }
+        }
+        st.last.clear();
+        receipt(st);
+    }
+
+    fn check_disable_file(st: &mut State, gm: usize) {
+        let req = st.dir.join(crate::mod_disable::DISABLE_MODS_TXT);
+        let Ok(raw) = std::fs::read_to_string(&req) else { return };
+        let _ = std::fs::remove_file(&req);
+        let ids = plan::parse(&raw);
+        if ids.is_empty() {
+            return;
+        }
+        disable_mod_ids(st, gm, &ids, true);
+    }
+
+    fn check_list(st: &mut State, gm: usize, now: Instant) {
         let path = st.dir.join(LIVE_MODS_TXT);
         let Some(mtime) = file_mtime(&path) else { return };
         if st.mtime == mtime {
@@ -389,7 +503,16 @@ mod tick {
         st.mtime = mtime;
         let Ok(text) = std::fs::read_to_string(&path) else { return };
         let wanted = plan::parse(&text);
-        match plan::plan(&active_mod_ids(), &wanted) {
+        let mut action = plan::plan(&active_mod_ids(), &wanted);
+        if let plan::Plan::Disable(removed) = action {
+            st.sync.pending = None;
+            st.gate_refusal = None;
+            eprintln!("livemods: live-disabling [{}] (0 s disconnect)", sync::ids(&removed));
+            disable_mod_ids(st, gm, &removed, false);
+            // If `wanted` also added new mods in the same write, proceed to Add cleanly.
+            action = plan::plan(&active_mod_ids(), &wanted);
+        }
+        match action {
             plan::Plan::Add(new) => {
                 if st.sync.pending.as_ref().is_some_and(|p| p.wanted == wanted) {
                     return;
@@ -405,12 +528,17 @@ mod tick {
                         return;
                     }
                 }
+                for &id in &new {
+                    st.disabled_mods.retain(|(d, _)| *d != id);
+                }
+                st.disable_error = None;
                 st.gate_refusal = None;
                 eprintln!("livemods: adding [{}]; {} players with the DLL start downloading", sync::ids(&new), st.sync.capable.len());
                 st.freeze_ms = None;
                 let out = st.sync.want(wanted, new, now);
                 send(&out);
             }
+            plan::Plan::Disable(_) => {}
             plan::Plan::NeedsRestart(why) => eprintln!("livemods: needs a restart: {why}"),
             plan::Plan::Nothing => {}
         }
@@ -432,6 +560,7 @@ mod tick {
                 (Some(p), _) if !p.new.iter().all(|&id| installed(id)) => ("server downloading", None),
                 (Some(_), _) => ("players downloading", None),
                 (None, plan::Plan::NeedsRestart(why)) => ("needs restart", Some(json_clean(&why))),
+                (None, plan::Plan::Disable(_)) => ("failed", st.disable_error.as_deref().map(json_clean)),
                 (None, plan::Plan::Add(_)) => ("failed", None),
                 (None, plan::Plan::Nothing) => ("done", None),
             }

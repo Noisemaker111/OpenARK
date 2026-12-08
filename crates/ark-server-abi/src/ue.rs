@@ -163,20 +163,39 @@ pub unsafe fn read_tarray(base: usize) -> (*const u8, usize) {
     }
 }
 
+/// True when `ptr` is a non-null, 8-byte-aligned canonical user-space 64-bit address.
+#[inline]
+pub fn is_canonical_ptr(ptr: usize) -> bool {
+    ptr >= 0x10000 && ptr < 0x0000_8000_0000_0000 && (ptr & 0x7) == 0
+}
+
 /// True when `obj` is a non-null, non-CDO, live `UObject` with a valid `UClass*`.
 ///
 /// # Safety
 /// `obj` must be 0 or point to readable object memory.
 #[inline]
 pub unsafe fn is_valid_uobj(obj: usize) -> bool {
-    if obj < 0x10000 {
+    if !is_canonical_ptr(obj) {
         return false;
     }
     let flags = unsafe { *((obj + OBJ_FLAGS) as *const u32) };
     if (flags & INVALID_OBJ_FLAGS) != 0 {
         return false;
     }
-    unsafe { *((obj + OBJ_CLASS) as *const usize) >= 0x10000 }
+    is_canonical_ptr(unsafe { *((obj + OBJ_CLASS) as *const usize) })
+}
+
+/// True when `obj` is invalid, pending kill, unreachable, or already being destroyed.
+///
+/// # Safety
+/// `obj` must be 0 or point to readable object memory.
+#[inline]
+pub unsafe fn is_pending_kill(obj: usize) -> bool {
+    if !is_canonical_ptr(obj) {
+        return true;
+    }
+    let flags = unsafe { *((obj + OBJ_FLAGS) as *const u32) };
+    (flags & INVALID_OBJ_FLAGS) != 0
 }
 
 #[cfg(target_os = "linux")]
@@ -217,4 +236,19 @@ pub fn to_local(at: [f32; 3], yaw_deg: f32, world: [f32; 3]) -> [f32; 3] {
     let (s, c) = yaw_deg.to_radians().sin_cos();
     let d = [world[0] - at[0], world[1] - at[1], world[2] - at[2]];
     [d[0] * c + d[1] * s, -d[0] * s + d[1] * c, d[2]]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_ptr_rejects_null_low_unaligned_and_kernel_addrs() {
+        assert!(!is_canonical_ptr(0));
+        assert!(!is_canonical_ptr(0x1000));
+        assert!(!is_canonical_ptr(0x10004));
+        assert!(!is_canonical_ptr(0xffff_8000_0000_0000));
+        assert!(is_canonical_ptr(0x0000_7fff_1234_5670));
+        assert!(is_canonical_ptr(0x0000_0000_0595_7488));
+    }
 }

@@ -22,6 +22,8 @@ static LAST_ADVERTISED: AtomicU64 = AtomicU64::new(0);
 thread_local! {
     static LAST_STEAM_REFRESH: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
     static GLOBAL_WATCH: std::cell::RefCell<Option<DirWatch>> = const { std::cell::RefCell::new(None) };
+    /// Extra 100 ms passes to re-assert `ARKPAYLOAD_i` after `UpdatePublishedSession` / `ClearAllKeyValues`.
+    static FORCE_REFRESH_PASSES: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
 pub fn current_wanted() -> Option<u64> {
@@ -86,6 +88,20 @@ unsafe fn set_steam_key_value(key: &str, val: &str) -> bool {
     true
 }
 
+/// Immediately re-writes `ARKPAYLOAD_i` into Steam `A2S_RULES` and arms a short burst of
+/// follow-up ticks so async `ISteamGameServer::ClearAllKeyValues()` inside `UpdatePublishedSettings`
+/// never leaves `ARKPAYLOAD_i` missing.
+#[cfg(target_os = "linux")]
+pub fn force_refresh() -> bool {
+    FORCE_REFRESH_PASSES.with(|c| c.set(10));
+    let Some(v) = current_wanted() else { return false };
+    let val = v.to_string();
+    let ok = unsafe { set_steam_key_value("ARKPAYLOAD_i", &val) };
+    LAST_STEAM_REFRESH.with(|c| c.set(Some(Instant::now())));
+    eprintln!("livemods: force-refreshed ARKPAYLOAD_i={v} in A2S_RULES (ok={ok})");
+    ok
+}
+
 #[cfg(target_os = "linux")]
 pub fn tick(state_dir: &Path, ch: &Changed) -> bool {
     let global_changed = GLOBAL_WATCH.with(|w| {
@@ -96,7 +112,16 @@ pub fn tick(state_dir: &Path, ch: &Changed) -> bool {
     let file_changed = ch.has(WANTED_PAYLOAD_TXT) || global_changed;
 
     let now = Instant::now();
-    let refresh_due = LAST_STEAM_REFRESH.with(|c| c.get().is_none_or(|t| now.duration_since(t) >= REFRESH_EVERY));
+    let forced = FORCE_REFRESH_PASSES.with(|c| {
+        let n = c.get();
+        if n > 0 {
+            c.set(n - 1);
+            true
+        } else {
+            false
+        }
+    });
+    let refresh_due = forced || LAST_STEAM_REFRESH.with(|c| c.get().is_none_or(|t| now.duration_since(t) >= REFRESH_EVERY));
     if !file_changed && !refresh_due {
         return false;
     }
