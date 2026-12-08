@@ -67,7 +67,7 @@ pub(crate) extern "C" fn tick_stasis_for_character(world: usize, character: usiz
     };
 
     const MAX_DIST_SQ: f32 = 250.0 * 250.0;
-    const REFRESH_SECS: f64 = 0.75; // 1.33 Hz stationary refresh vs 10-15 s stasis grace period
+    const REFRESH_SECS: f64 = 3.0; // 0.33 Hz stationary refresh vs 10-15 s stasis grace period (instant on >2.5 m move)
 
     let should_skip = STASIS_CACHE.with(|cell| {
         let mut sc = cell.borrow_mut();

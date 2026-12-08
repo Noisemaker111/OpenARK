@@ -1,5 +1,5 @@
 //! Observation-driven continuous adaptive tick engine (`BIT_ADAPTIVE_TICK`) preserving exact DeltaSeconds.
-use crate::{BIT_ADAPTIVE_MATINEE, BIT_STATIONARY_DINO_ACTOR, BIT_STATIONARY_MOVE, active};
+use crate::{BIT_ADAPTIVE_MATINEE, BIT_STATIONARY_DINO_ACTOR, BIT_STATIONARY_MOVE, active_gt_fast};
 use ark_server_abi::hash::{FastPtrMap, fast_hash};
 use ark_server_abi::offsets::{
     ACTOR_NET_DIRTY_BYTE, ACTOR_TEAM, COMBAT_RADIUS_CM, COMP_CACHED_OWNER, COMP_HAS_CACHED_OWNER,
@@ -459,7 +459,7 @@ impl AdaptiveState {
             // Managed Matinees (`MatineeActorManager != null`) only push themselves onto the
             // manager's tick list (5 ns); `cpu_matinee` accumulates & steps the manager cleanly.
             // Unmanaged Matinees (e.g. 25 distant `MatineeActor1_Blueprint_C`s) take `delta` directly.
-            if !active(BIT_ADAPTIVE_MATINEE) || unsafe { *((actor + MATINEE_ACTOR_MANAGER_PTR) as *const usize) } != 0 {
+            if !active_gt_fast(BIT_ADAPTIVE_MATINEE) || unsafe { *((actor + MATINEE_ACTOR_MANAGER_PTR) as *const usize) } != 0 {
                 return self.accum.step(tf, delta, 1, frame);
             }
         }
@@ -474,7 +474,7 @@ impl AdaptiveState {
         if dist_cm < FULL_RATE_DIST_CM
             && !is_player_team
             && !net_dirty
-            && active(BIT_STATIONARY_DINO_ACTOR)
+            && active_gt_fast(BIT_STATIONARY_DINO_ACTOR)
             && let Some(mc) = self.actor_char_move.get(actor)
             && unsafe { self.char_move_is_stationary(mc, actor, net_dirty) }
         {
@@ -530,7 +530,7 @@ impl AdaptiveState {
             let mode = unsafe { *((comp + MOVE_MODE) as *const u8) };
             let sp2 = vec3_sq(vel);
             let ac2 = vec3_sq(accel);
-            if active(BIT_STATIONARY_MOVE)
+            if active_gt_fast(BIT_STATIONARY_MOVE)
                 && is_char_move_provably_stationary(vel, accel, force, impulse, launch, mode, net_dirty)
             {
                 let stride = compute_stationary_move_stride(dist_cm, is_player_team);

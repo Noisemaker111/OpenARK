@@ -6,6 +6,7 @@ mod bootprof;
 mod census;
 mod cpu_matinee;
 mod cpu_wave10;
+mod cpu_wave12;
 mod crashlog;
 mod find_func;
 mod fname;
@@ -69,6 +70,42 @@ pub(crate) const BIT_FAST_LATENT: u64 = 1 << 27;
 pub(crate) const BIT_ADAPTIVE_MATINEE: u64 = 1 << 28;
 pub(crate) const BIT_STATIONARY_MOVE: u64 = 1 << 29;
 pub(crate) const BIT_STATIONARY_DINO_ACTOR: u64 = 1 << 30;
+pub(crate) const BIT_PHYSX_30HZ: u64 = 1 << 31;
+pub(crate) const BIT_IDLE_EVENT_POLL: u64 = 1 << 32;
+
+thread_local! {
+    /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed in `start_frame` so hot
+    /// game-thread hooks (`adaptive_*`, `fast_process_latent_actions`, `phys_tick_scene`) check
+    /// feature bits in 1 TLS load instead of chasing atomic host pointers 40,000x/s.
+    static GT_FRAME_MASK: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+    static GT_FRAME_MASK_INIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[inline]
+pub(crate) fn refresh_gt_frame_mask() -> u64 {
+    let h = hotswap::host();
+    let m = unsafe {
+        if (*h.enabled).load(Ordering::Relaxed) {
+            (*h.mask).load(Ordering::Relaxed)
+        } else {
+            0
+        }
+    };
+    GT_FRAME_MASK.with(|c| c.set(m));
+    GT_FRAME_MASK_INIT.with(|c| c.set(true));
+    m
+}
+
+#[inline]
+pub(crate) fn active_gt_fast(bit: u64) -> bool {
+    GT_FRAME_MASK_INIT.with(|init| {
+        if init.get() {
+            GT_FRAME_MASK.with(|c| (c.get() & bit) != 0)
+        } else {
+            active(bit)
+        }
+    })
+}
 
 #[inline]
 pub(crate) fn host_mask() -> u64 {
@@ -466,6 +503,27 @@ fn fixes() -> Vec<Fix> {
             prologue: Prologue(ark_server_abi::offsets::MATINEE_MANAGER_TICK_PROLOGUE),
             replacement: cpu_matinee::matinee_manager_tick as *const () as usize,
             original: &cpu_matinee::MATINEE_MANAGER_TICK_ORIG,
+        },
+        Fix {
+            name: "FPhysScene::TickPhysScene runs rigid-body PST_Sync at 30 Hz with exact accumulated dt",
+            addr: ark_server_abi::offsets::PHYS_TICK_SCENE,
+            prologue: Prologue(ark_server_abi::offsets::PHYS_TICK_SCENE_PROLOGUE),
+            replacement: cpu_wave12::phys_tick_scene as *const () as usize,
+            original: &cpu_wave12::PHYS_TICK_SCENE_ORIG,
+        },
+        Fix {
+            name: "FPhysScene::EndFrame skips ProcessPhysScene on skipped PST_Sync frames",
+            addr: ark_server_abi::offsets::PHYS_END_FRAME,
+            prologue: Prologue(ark_server_abi::offsets::PHYS_END_FRAME_PROLOGUE),
+            replacement: cpu_wave12::phys_end_frame as *const () as usize,
+            original: &cpu_wave12::PHYS_END_FRAME_ORIG,
+        },
+        Fix {
+            name: "FEventPThread::Wait widens idle OnlineAsyncTaskManager/FMessageBus 1ms polls to 25ms",
+            addr: ark_server_abi::offsets::FEVENT_WAIT,
+            prologue: Prologue(ark_server_abi::offsets::FEVENT_WAIT_PROLOGUE),
+            replacement: cpu_wave12::fevent_wait as *const () as usize,
+            original: &cpu_wave12::FEVENT_WAIT_ORIG,
         },
     ]
 }

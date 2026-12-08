@@ -102,7 +102,7 @@ unsafe fn read_uobject_serial(obj: usize) -> Option<(i32, i32)> {
 /// Fast-path for `FLatentActionManager::ProcessLatentActions` (0x26eaf40): skips `ProcessedThisFrame`
 /// lookup, `FWeakObjectPtr::operator=`, and `IsValid` when `in_object` has no entry in `Actions`.
 pub(crate) extern "C" fn fast_process_latent_actions(mgr: usize, in_object: usize, delta_time: f32) {
-    if active(BIT_FAST_LATENT) && mgr >= 0x10000 && in_object >= 0x10000 {
+    if crate::active_gt_fast(BIT_FAST_LATENT) && mgr >= 0x10000 && in_object >= 0x10000 {
         unsafe {
             let dead_num = *((mgr + LATENT_DEAD_OBJECTS_NUM) as *const i32);
             if dead_num == 0 {

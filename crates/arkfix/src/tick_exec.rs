@@ -179,6 +179,7 @@ fn partition_level(
 /// persistent incremental dense tick lists across all streaming levels and skips dead sublevel
 /// `AWorldSettings` ticks.
 pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) {
+    crate::refresh_gt_frame_mask();
     SERVER_DIAG.with(|d| d.borrow_mut().on_start());
     let original: extern "C" fn(usize, usize, f32, i32) =
         unsafe { std::mem::transmute(START_FRAME_ORIG.load(Ordering::Relaxed)) };
@@ -776,7 +777,7 @@ pub(crate) extern "C" fn set_tick_function_enable(this: usize, enabled: u8) {
 pub(crate) extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tick_type: i32, thread: i32, comp_ev: usize) {
     let original: extern "C" fn(usize, f32, i32, i32, usize) =
         unsafe { std::mem::transmute(ACTOR_EXEC_TICK_ORIG.load(Ordering::Relaxed)) };
-    let adapt_on = active(BIT_ADAPTIVE_TICK);
+    let adapt_on = crate::active_gt_fast(BIT_ADAPTIVE_TICK);
     let census_on = census::is_active();
     if thread != 2 || tf < 0x10000 || (!adapt_on && !census_on) {
         original(tf, delta, tick_type, thread, comp_ev);
@@ -805,7 +806,7 @@ pub(crate) extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tic
 pub(crate) extern "C" fn adaptive_comp_exec_tick(comp: usize, tick_type: i32, tf: usize, comp_ev: usize, mut delta: f32) {
     let original: extern "C" fn(usize, i32, usize, usize, f32) =
         unsafe { std::mem::transmute(COMP_EXEC_TICK_ORIG.load(Ordering::Relaxed)) };
-    let adapt_on = active(BIT_ADAPTIVE_TICK);
+    let adapt_on = crate::active_gt_fast(BIT_ADAPTIVE_TICK);
     let census_on = census::is_active();
     if comp < 0x10000 || tf < 0x10000 || (!adapt_on && !census_on) {
         original(comp, tick_type, tf, comp_ev, delta);
