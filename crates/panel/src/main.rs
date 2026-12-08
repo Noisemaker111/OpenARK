@@ -61,6 +61,7 @@ async fn main() {
                 maps: config::DEFAULT_MAPS.iter().map(|m| m.to_string()).collect(),
                 custom_maps: vec![],
                 mods: vec![],
+                hide_vanilla_reusable_engrams: true,
                 admins: vec![],
                 ark_whitelist_enabled: false,
                 ark_whitelist: vec![],
