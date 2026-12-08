@@ -17,8 +17,9 @@ pub const TELEMETRY_DIR: &str = "telemetry";
 pub const DEFAULT_CADENCE: Duration = Duration::from_secs(10);
 pub const HIRES_CADENCE: Duration = Duration::from_secs(1);
 /// Minimum interval between `/proc/self/smaps_rollup` walks on the background thread.
-/// Normal 10 s frames stay fresh while 1 s hires mode avoids hammering `mmap_read_lock`.
-pub const SMAPS_MIN_INTERVAL: Duration = Duration::from_secs(10);
+/// Walking page tables on a 14+ GB server costs ~300-480 ms of kernel CPU per call (3-5% of a core
+/// at 10 s), while `/proc/self/status` provides O(1) VmRSS/VmSwap on every 10 s / 1 s frame.
+pub const SMAPS_MIN_INTERVAL: Duration = Duration::from_secs(120);
 pub const DEFAULT_TARGET_HZ: f64 = 30.0;
 pub const MIN_TARGET_HZ: i32 = 1;
 pub const MAX_TARGET_HZ: i32 = 240;
