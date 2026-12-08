@@ -234,6 +234,130 @@ pub fn simplify_stroke(pts: &[[u16; 2]], epsilon: f32) -> Vec<[u16; 2]> {
         .collect()
 }
 
+/// Maximum number of vertices emitted per stroke over `ServerGlobalCommand` (well within
+/// `livemods::map_sync::MAX_DRAW_POINTS = 256` and UE4 `FString` RPC payload limits).
+pub const MAX_WIRE_DRAW_POINTS: usize = 120;
+
+/// Smoothly subsamples a polyline along Euclidean arc-length so long strokes fit within `max_pts`
+/// while preserving exact start and end points (never chopping off the tail of a stroke).
+pub fn resample_stroke_capped(pts: &[[u16; 2]], max_pts: usize) -> Vec<[u16; 2]> {
+    if max_pts == 0 {
+        return Vec::new();
+    }
+    if pts.len() <= max_pts {
+        return pts.to_vec();
+    }
+    if max_pts == 1 {
+        return vec![pts[0]];
+    }
+    if max_pts == 2 {
+        return vec![pts[0], pts[pts.len() - 1]];
+    }
+
+    let mut cum = Vec::with_capacity(pts.len());
+    cum.push(0.0f32);
+    for w in pts.windows(2) {
+        let dx = w[1][0] as f32 - w[0][0] as f32;
+        let dy = w[1][1] as f32 - w[0][1] as f32;
+        cum.push(cum[cum.len() - 1] + dx.hypot(dy));
+    }
+    let total = *cum.last().unwrap_or(&0.0);
+    if total <= 1e-4 {
+        return vec![pts[0], pts[pts.len() - 1]];
+    }
+
+    let mut out = Vec::with_capacity(max_pts);
+    out.push(pts[0]);
+    let mut seg = 0usize;
+    let last_seg = pts.len() - 2;
+    let denom = (max_pts - 1) as f32;
+    for k in 1..(max_pts - 1) {
+        let target = total * (k as f32) / denom;
+        while seg < last_seg && cum[seg + 1] < target {
+            seg += 1;
+        }
+        let seg_len = (cum[seg + 1] - cum[seg]).max(1e-6);
+        let t = ((target - cum[seg]) / seg_len).clamp(0.0, 1.0);
+        let a = pts[seg];
+        let b = pts[seg + 1];
+        let u = (a[0] as f32 + (b[0] as f32 - a[0] as f32) * t).round().clamp(0.0, 10_000.0) as u16;
+        let v = (a[1] as f32 + (b[1] as f32 - a[1] as f32) * t).round().clamp(0.0, 10_000.0) as u16;
+        out.push([u, v]);
+    }
+    out.push(pts[pts.len() - 1]);
+    out
+}
+
+/// Minimum Euclidean distance in screen pixels from `cursor` to any segment of `screen_pts`.
+pub fn point_to_stroke_dist_px(cursor: [f32; 2], screen_pts: &[[f32; 2]]) -> f32 {
+    if screen_pts.is_empty() {
+        return f32::INFINITY;
+    }
+    if screen_pts.len() == 1 {
+        return (cursor[0] - screen_pts[0][0]).hypot(cursor[1] - screen_pts[0][1]);
+    }
+    let mut best = f32::INFINITY;
+    for w in screen_pts.windows(2) {
+        let d = point_segment_dist(cursor, w[0], w[1]);
+        if d < best {
+            best = d;
+        }
+    }
+    best
+}
+
+/// Liang-Barsky line segment clipping against an axis-aligned rectangle `[min_x..=max_x, min_y..=max_y]`.
+pub fn clip_segment_to_rect(
+    a: [f32; 2],
+    b: [f32; 2],
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+) -> Option<([f32; 2], [f32; 2])> {
+    if min_x > max_x || min_y > max_y {
+        return None;
+    }
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    let mut t0 = 0.0f32;
+    let mut t1 = 1.0f32;
+    let checks = [
+        (-dx, a[0] - min_x),
+        (dx, max_x - a[0]),
+        (-dy, a[1] - min_y),
+        (dy, max_y - a[1]),
+    ];
+    for (p, q) in checks {
+        if p.abs() < 1e-12 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return None;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return None;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    if t0 > t1 {
+        return None;
+    }
+    Some(([a[0] + t0 * dx, a[1] + t0 * dy], [a[0] + t1 * dx, a[1] + t1 * dy]))
+}
+
 fn point_segment_dist(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     let dx = b[0] - a[0];
     let dy = b[1] - a[1];
@@ -400,10 +524,15 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
 /// Encodes a freehand stroke into `arkmods mapdraw ...`.
 /// Format: `mapdraw <id>|<scope>|<owner_steam>|<tribe_id>|<rrggbb>|<width>|<u0,v0;u1,v1;...>`
 pub fn encode_draw_cmd(stroke: &DrawStroke) -> String {
-    let pts = stroke
-        .points
+    let resampled;
+    let pts_slice: &[[u16; 2]] = if stroke.points.len() > MAX_WIRE_DRAW_POINTS {
+        resampled = resample_stroke_capped(&stroke.points, MAX_WIRE_DRAW_POINTS);
+        &resampled
+    } else {
+        &stroke.points
+    };
+    let pts = pts_slice
         .iter()
-        .take(64)
         .map(|[u, v]| format!("{u},{v}"))
         .collect::<Vec<_>>()
         .join(";");
@@ -933,5 +1062,70 @@ mod tests {
         assert_eq!(legacy_echo.display, WaypointDisplay::CUSTOM_DEFAULT);
         assert!(legacy_echo.show_3d);
         assert!(legacy_echo.show_minimap);
+    }
+
+    #[test]
+    fn resample_stroke_capped_preserves_full_path_without_truncating_tail() {
+        let long_pts: Vec<[u16; 2]> = (0..200).map(|i| [100 + i * 40, 2000 + (i % 10) * 50]).collect();
+        let capped = resample_stroke_capped(&long_pts, MAX_WIRE_DRAW_POINTS);
+        assert_eq!(capped.len(), MAX_WIRE_DRAW_POINTS);
+        assert_eq!(capped.first(), long_pts.first());
+        assert_eq!(capped.last(), long_pts.last());
+
+        // Short stroke passes through untouched.
+        let short = vec![[100, 200], [500, 600], [900, 300]];
+        assert_eq!(resample_stroke_capped(&short, MAX_WIRE_DRAW_POINTS), short);
+
+        // `encode_draw_cmd` resamples >120-pt strokes cleanly instead of chopping off the end!
+        let stroke = DrawStroke {
+            id: "drw_long".into(),
+            owner_steam_id: 76561198000000001,
+            owner_name: "Jon".into(),
+            tribe_id: 50001,
+            scope: ShareScope::Everyone,
+            color_hex: "FFB020".into(),
+            width_px: 3.0,
+            points: long_pts.clone(),
+        };
+        let wire = encode_draw_cmd(&stroke);
+        let decoded = decode_draw_msg(wire.strip_prefix("mapdraw ").unwrap()).unwrap();
+        assert_eq!(decoded.points.len(), MAX_WIRE_DRAW_POINTS);
+        assert_eq!(decoded.points.first(), long_pts.first());
+        assert_eq!(decoded.points.last(), long_pts.last());
+    }
+
+    #[test]
+    fn point_to_stroke_dist_px_measures_segments_accurately() {
+        assert!(point_to_stroke_dist_px([0.0, 0.0], &[]).is_infinite());
+        assert!((point_to_stroke_dist_px([3.0, 4.0], &[[0.0, 0.0]]) - 5.0).abs() < 1e-4);
+
+        let poly = [[10.0, 20.0], [110.0, 20.0], [110.0, 120.0]];
+        // Perpendicular distance to first segment = 6 px.
+        assert!((point_to_stroke_dist_px([60.0, 26.0], &poly) - 6.0).abs() < 1e-4);
+        // Closest to second vertical segment = 4 px.
+        assert!((point_to_stroke_dist_px([114.0, 70.0], &poly) - 4.0).abs() < 1e-4);
+        // Past start endpoint: Euclidean distance to [10, 20] = 5 px.
+        assert!((point_to_stroke_dist_px([7.0, 16.0], &poly) - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn clip_segment_to_rect_handles_inside_outside_partial_and_diagonal_crossings() {
+        // Fully inside
+        let inside = clip_segment_to_rect([20.0, 30.0], [80.0, 70.0], 0.0, 0.0, 100.0, 100.0).unwrap();
+        assert_eq!(inside, ([20.0, 30.0], [80.0, 70.0]));
+
+        // Fully outside
+        assert!(clip_segment_to_rect([-50.0, 10.0], [-10.0, 90.0], 0.0, 0.0, 100.0, 100.0).is_none());
+        assert!(clip_segment_to_rect([10.0, 110.0], [90.0, 120.0], 0.0, 0.0, 100.0, 100.0).is_none());
+
+        // One endpoint inside, one outside right border
+        let (a, b) = clip_segment_to_rect([50.0, 50.0], [150.0, 50.0], 0.0, 0.0, 100.0, 100.0).unwrap();
+        assert!((a[0] - 50.0).abs() < 1e-4 && (a[1] - 50.0).abs() < 1e-4);
+        assert!((b[0] - 100.0).abs() < 1e-4 && (b[1] - 50.0).abs() < 1e-4);
+
+        // Both endpoints outside, diagonal crossing through [0..100, 0..100] along y = x
+        let (da, db) = clip_segment_to_rect([-50.0, -50.0], [150.0, 150.0], 0.0, 0.0, 100.0, 100.0).unwrap();
+        assert!((da[0] - 0.0).abs() < 1e-4 && (da[1] - 0.0).abs() < 1e-4);
+        assert!((db[0] - 100.0).abs() < 1e-4 && (db[1] - 100.0).abs() < 1e-4);
     }
 }

@@ -262,10 +262,10 @@ mod tick {
                 let b = s.borrow();
                 let st = b.as_ref()?;
                 let p = *st.on.iter().find(|p| p.pc == pc)?;
-                Some((st.dir.clone(), p, st.sync.capable.clone()))
+                Some((st.dir.clone(), st.gm, p, st.sync.capable.clone()))
             });
-            if let Some((dir, p, capable)) = ctx {
-                crate::map_sync::client_command(&dir, p, &capable, &text);
+            if let Some((dir, gm, p, capable)) = ctx {
+                crate::map_sync::client_command(&dir, gm, p, &capable, &text);
             }
             return true;
         }
@@ -412,7 +412,7 @@ mod tick {
             is_hello.then(|| (st.dir.clone(), st.gm, p, st.on.clone(), disabled_cmds, show_hotswap_live))
         });
         if let Some((dir, gm, p, on, disabled_cmds, show_hotswap_live)) = hello_sync {
-            crate::map_sync::sync_player(&dir, p);
+            crate::map_sync::sync_player(&dir, gm, p);
             crate::map_social::sync_player(&dir, gm, p, &on);
             crate::map_beds::sync_player(gm, p);
             for cmd in disabled_cmds {
@@ -503,7 +503,7 @@ mod tick {
         }
         crate::analytics::tick(&st.dir, gm, ch);
         crate::pings::tick(&st.sync.capable);
-        crate::map_sync::tick(&st.dir, &st.sync.capable);
+        crate::map_sync::tick(&st.dir, gm, &st.sync.capable);
         crate::map_social::tick(&st.dir, gm, &st.on, &st.sync.capable, ch);
         crate::map_beds::tick(&st.dir, gm, &st.sync.capable, ch);
         crate::atlas::tick(&st.dir, ch);
