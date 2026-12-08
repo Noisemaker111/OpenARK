@@ -71,6 +71,16 @@ impl WorldSettingsAccum {
 static WS_ACCUM: GtConstCell<WorldSettingsAccum> = GtConstCell::new(WorldSettingsAccum::new());
 static GS_ACCUM: GtConstCell<WorldSettingsAccum> = GtConstCell::new(WorldSettingsAccum::new());
 static DC_ACCUM: GtConstCell<WorldSettingsAccum> = GtConstCell::new(WorldSettingsAccum::new());
+static GM_ACCUM: GtConstCell<WorldSettingsAccum> = GtConstCell::new(WorldSettingsAccum::new());
+
+/// Exact-time stock-30Hz accumulator for `AShooterGameMode::Tick` (Wave 19 `BIT_WAVE19_OPT`).
+#[inline]
+pub(crate) fn step_game_mode_tick(gm: usize, delta: f32, enabled: bool) -> Option<f32> {
+    if gm < 0x10000 {
+        return Some(delta);
+    }
+    unsafe { GM_ACCUM.get_mut().step(gm, delta, enabled) }
+}
 
 /// Hook for `AWorldSettings::Tick(float DeltaSeconds)` (0x299f020).
 pub(crate) extern "C" fn fast_world_settings_tick(ws: usize, delta: f32) {

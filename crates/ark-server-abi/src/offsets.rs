@@ -492,6 +492,12 @@ pub const DAY_CYCLE_MANAGER_TICK_PROLOGUE: &[u8] = &[
     0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x20,
 ];
 
+/// `UWorld::Levels` (+0x270 Data, +0x278 Num) and `ULevel::ActiveRuntimeMovieScenePlayers.Num` (+0x328),
+/// verified in `UWorld::Tick` (`0x26ffccb..0x26ffcf4`).
+pub const WORLD_LEVELS_DATA: usize = 0x270;
+pub const WORLD_LEVELS_NUM: usize = 0x278;
+pub const LEVEL_ACTIVE_MOVIE_PLAYERS_NUM: usize = 0x328;
+
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
 /// # Safety

@@ -717,16 +717,21 @@ impl AdaptiveState {
             let stride = compute_wild_actor_stride(dist_cm);
             return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
         }
+        let far_non_char = wave18 && dist_cm >= FULL_RATE_DIST_CM && (aflags & CLASS_CHARACTER) == 0;
         let obs = TickObs {
             dist_cm,
             speed_sq: 0.0,
             accel_sq: 0.0,
-            net_dirty: if wave18 && !is_player_team && dist_cm >= FULL_RATE_DIST_CM { false } else { net_dirty },
+            net_dirty: if (wave18 && !is_player_team && dist_cm >= FULL_RATE_DIST_CM) || far_non_char {
+                false
+            } else {
+                net_dirty
+            },
             is_walking_or_idle: true,
             is_player_team,
         };
         let mut stride = compute_stride(&obs);
-        if wave18 && net_dirty && !is_player_team && dist_cm >= FULL_RATE_DIST_CM {
+        if wave18 && net_dirty && ((!is_player_team && dist_cm >= FULL_RATE_DIST_CM) || far_non_char) {
             stride = stride.min(4);
         }
         self.accum.step_with_hint(tf, delta, stride, frame, false, hint)

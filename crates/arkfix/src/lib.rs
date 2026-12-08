@@ -9,6 +9,7 @@ mod cpu_wave10;
 mod cpu_wave12;
 mod cpu_wave14;
 mod cpu_wave17;
+mod cpu_wave19;
 mod crashlog;
 mod find_func;
 mod fname;
@@ -83,6 +84,7 @@ pub(crate) const BIT_RAM_OPT: u64 = 1 << 36;
 pub(crate) const BIT_GT_FAST_PATH: u64 = 1 << 37;
 pub(crate) const BIT_WORLD_TICK_OPT: u64 = 1 << 38;
 pub(crate) const BIT_WAVE18_OPT: u64 = 1 << 39;
+pub(crate) const BIT_WAVE19_OPT: u64 = 1 << 40;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -203,9 +205,12 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
         }
     }
     let original: extern "C" fn(usize, f32) = unsafe { std::mem::transmute(GAME_MODE_TICK_ORIG.load(Ordering::Relaxed)) };
-    cpu_wave14::enter_game_mode_tick(delta);
-    original(gm, delta);
-    cpu_wave14::exit_game_mode_tick();
+    let gm_eff = cpu_wave17::step_game_mode_tick(gm, delta, active_gt_fast(BIT_WAVE19_OPT));
+    if let Some(eff_dt) = gm_eff {
+        cpu_wave14::enter_game_mode_tick(eff_dt);
+        original(gm, eff_dt);
+        cpu_wave14::exit_game_mode_tick();
+    }
     if gm != 0 {
         save::tick(gm);
         ram::on_tick(gm);
@@ -649,6 +654,13 @@ pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
             eprintln!("arkfix: AWorldSettings::Tick unstasis sweep skips dead entries instead of crashing");
         }
         Err(e) => eprintln!("arkfix: skipped unstasis sweep guard: {e}"),
+    }
+    match cpu_wave19::install_movie_scene_guard() {
+        Ok(()) => {
+            hooks_ok += 1;
+            eprintln!("arkfix: UWorld::Tick ActiveRuntimeMovieScenePlayers 272-level scan probes at 4 Hz when idle");
+        }
+        Err(e) => eprintln!("arkfix: skipped movie scene level-scan guard: {e}"),
     }
     let taps_ok = taps::install();
     hooks_ok += save::install();
