@@ -1,5 +1,7 @@
 //! Observation-driven continuous adaptive tick engine (`BIT_ADAPTIVE_TICK`) preserving exact DeltaSeconds.
-use crate::{BIT_ADAPTIVE_MATINEE, BIT_STATIONARY_DINO_ACTOR, BIT_STATIONARY_MOVE, active_gt_fast};
+use crate::{
+    BIT_ADAPTIVE_LEVEL_BP, BIT_ADAPTIVE_MATINEE, BIT_STATIONARY_DINO_ACTOR, BIT_STATIONARY_MOVE, active_gt_fast,
+};
 use ark_server_abi::hash::{FastPtrMap, fast_hash};
 use ark_server_abi::offsets::{
     ACTOR_NET_DIRTY_BYTE, ACTOR_TEAM, COMBAT_RADIUS_CM, COMP_CACHED_OWNER, COMP_HAS_CACHED_OWNER,
@@ -28,6 +30,10 @@ const CLASS_MOVE_COMP: u8 = 1 << 1;
 const CLASS_CHAR_MOVE: u8 = 1 << 2;
 const CLASS_ACTOR: u8 = 1 << 3;
 const CLASS_MATINEE: u8 = 1 << 4;
+const CLASS_LEVEL_BP: u8 = 1 << 5;
+
+/// Stride for empty/distant sublevel `LevelScriptActor` Blueprints (120 Hz -> 15 Hz with exact dt).
+pub const LEVEL_BP_STRIDE: u16 = 8;
 
 /// Resolves the actor a component belongs to, matching `UActorComponent::GetOwner` (0x2519f00).
 #[inline]
@@ -394,11 +400,13 @@ impl AdaptiveState {
                 || fname_eq_ascii(name_idx, b"ShooterProjectile")
                 || fname_eq_ascii(name_idx, b"PrimalProjectile")
                 || fname_eq_ascii(name_idx, b"PrimalBuff")
-                || fname_eq_ascii(name_idx, b"LevelScriptActor")
                 // MatineeActorManager is handled by exact-time `cpu_matinee::matinee_manager_tick`.
                 || fname_eq_ascii(name_idx, b"MatineeActorManager")
             {
                 flags |= CLASS_FULL_RATE;
+            }
+            if fname_eq_ascii(name_idx, b"LevelScriptActor") {
+                flags |= CLASS_LEVEL_BP;
             }
             if fname_eq_ascii(name_idx, b"MatineeActor") {
                 flags |= CLASS_MATINEE;
@@ -454,6 +462,10 @@ impl AdaptiveState {
         let aflags = self.get_class_flags(actor);
         if (aflags & CLASS_FULL_RATE) != 0 {
             return TickAction::Run(delta);
+        }
+        if (aflags & CLASS_LEVEL_BP) != 0 {
+            let stride = if active_gt_fast(BIT_ADAPTIVE_LEVEL_BP) { LEVEL_BP_STRIDE } else { 1 };
+            return self.accum.step(tf, delta, stride, frame);
         }
         if (aflags & CLASS_MATINEE) != 0 {
             // Managed Matinees (`MatineeActorManager != null`) only push themselves onto the

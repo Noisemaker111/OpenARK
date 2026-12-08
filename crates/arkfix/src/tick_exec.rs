@@ -42,6 +42,7 @@ thread_local! {
     static SERVER_DIAG: RefCell<ServerTickDiag> = RefCell::new(ServerTickDiag::new());
     static CENSUS: RefCell<census::CensusState> = RefCell::new(census::CensusState::new());
     static ADAPTIVE: RefCell<adaptive::AdaptiveState> = RefCell::new(adaptive::AdaptiveState::new());
+    static DUE_SCRATCH: RefCell<Vec<*mut TickFunction>> = RefCell::new(Vec::with_capacity(512));
 }
 
 #[inline]
@@ -109,19 +110,72 @@ unsafe fn exec_tick_fn(
     true
 }
 
+/// Pre-filters a slice of `FTickFunction*` with ONE `ADAPTIVE` borrow so ticks that fast-skip
+/// never pay `exec_tick_fn`, indirect `vtable[2]`, `arkhook` trampoline, or per-tick `__tls_get_addr`.
 #[inline]
-unsafe fn exec_fast_slice(batch: &[*mut TickFunction], frame: u64, delta: f32, tick_type: i32, skip_vis: bool) -> bool {
-    let mut ran_any = false;
+unsafe fn exec_batch_prefiltered(
+    batch: &[*mut TickFunction],
+    frame: u64,
+    delta: f32,
+    tick_type: i32,
+    group_opt: Option<u8>,
+    check_parent: bool,
+    skip_vis: bool,
+) -> bool {
     let n = batch.len();
+    if n == 0 {
+        return false;
+    }
+    if crate::active_gt_fast(BIT_ADAPTIVE_TICK) && !census::is_active() {
+        let mut due = DUE_SCRATCH.with(|c| {
+            let mut v = std::mem::take(&mut *c.borrow_mut());
+            v.clear();
+            v
+        });
+        ADAPTIVE.with(|a| {
+            let mut ad = a.borrow_mut();
+            for i in 0..n {
+                if i + 8 < n {
+                    unsafe { prefetch_t0(batch[i + 8] as *const u8) };
+                }
+                let tf = batch[i];
+                if !ad.accum.try_fast_skip(tf as usize, delta, frame) {
+                    due.push(tf);
+                }
+            }
+        });
+        let mut ran_any = false;
+        let dn = due.len();
+        for i in 0..dn {
+            if i + 4 < dn {
+                unsafe { prefetch_t0(due[i + 4] as *const u8) };
+            }
+            if unsafe { exec_tick_fn(due[i], delta, tick_type, Some((frame, group_opt)), check_parent, skip_vis) } {
+                ran_any = true;
+            }
+        }
+        DUE_SCRATCH.with(|c| {
+            if c.borrow().is_empty() {
+                *c.borrow_mut() = due;
+            }
+        });
+        return ran_any;
+    }
+    let mut ran_any = false;
     for i in 0..n {
         if i + 8 < n {
             unsafe { prefetch_t0(batch[i + 8] as *const u8) };
         }
-        if unsafe { exec_tick_fn(batch[i], delta, tick_type, Some((frame, None)), false, skip_vis) } {
+        if unsafe { exec_tick_fn(batch[i], delta, tick_type, Some((frame, group_opt)), check_parent, skip_vis) } {
             ran_any = true;
         }
     }
     ran_any
+}
+
+#[inline]
+unsafe fn exec_fast_slice(batch: &[*mut TickFunction], frame: u64, delta: f32, tick_type: i32, skip_vis: bool) -> bool {
+    unsafe { exec_batch_prefiltered(batch, frame, delta, tick_type, None, false, skip_vis) }
 }
 
 #[inline]
@@ -512,13 +566,7 @@ fn run_tick_group_inner(mgr: usize, group: i32, block: u8) {
             }
         });
         if let Some((batch, frame, delta, tick_type)) = cached_run {
-            let n = batch.len();
-            for i in 0..n {
-                if i + 8 < n {
-                    unsafe { prefetch_t0(batch[i + 8] as *const u8) };
-                }
-                unsafe { exec_tick_fn(batch[i], delta, tick_type, Some((frame, Some(group as u8))), true, false) };
-            }
+            unsafe { exec_batch_prefiltered(&batch, frame, delta, tick_type, Some(group as u8), true, false) };
             DIRECT_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 if st.cached_groups[g].is_empty() {
