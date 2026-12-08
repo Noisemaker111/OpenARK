@@ -67,7 +67,9 @@ fn host_mask() -> u64 {
 /// hosts on live maps keep it so), so these stay off unless the process started with
 /// `ARKFIX_TRIALS=<hex>` naming them: hot-swapping this library into a live map never
 /// turns one on.
-const TRIAL_BITS: u64 = BIT_ADAPTIVE_TICK | BIT_FAST_REPOP | BIT_FAST_LATENT;
+/// The adaptive tick and the repopulation pass left this list on 2026-12-08 after the
+/// arch2 A/B (docs/PERF.md, ledger row 28); the latent-action skip measured no gain.
+const TRIAL_BITS: u64 = BIT_FAST_LATENT;
 static TRIALS: AtomicU64 = AtomicU64::new(0);
 
 #[inline]
@@ -2830,6 +2832,15 @@ extern "C" fn fast_check_repopulation(gm: usize) {
     }
 }
 
+/// `FWeakObjectPtr::operator==` (Linux `0xee9280`) is true for equal index+serial OR when
+/// both sides are invalid; `IsValid` (`0x1d56ae0`) fails on `RF_Unreachable` (`0x100`) or
+/// `RF_PendingKill` (`0x4000`). A lookup for such an object can match a stale key, which
+/// the read-only probe below does not model.
+#[inline]
+pub(crate) fn latent_lookup_may_match_stale(obj_flags: u32) -> bool {
+    obj_flags & 0x4100 != 0
+}
+
 /// Pure hash-bucket probe matching `FLatentActionManager::ObjectToActionListMap`
 /// (`TMap<FWeakObjectPtr, TMultiMap<int, FPendingLatentAction*>>`, 96-byte entries,
 /// `HashNextId` at `+0x58`, bucket index `(idx ^ serial) & (hash_size - 1)`).
@@ -2878,8 +2889,10 @@ extern "C" fn fast_process_latent_actions(mgr: usize, in_obj: usize, dt: f32) {
         return;
     }
     unsafe {
-        // ObjectsToRemove.Num() at +0xa8: if non-empty, let original drain removals.
-        if *((mgr + 0xa8) as *const i32) != 0 {
+        // ObjectsToRemove.Num() at +0xa8: if non-empty, let original drain removals. An
+        // unreachable or pending-kill InObject (ObjectFlags 0x100 | 0x4000) makes the engine's
+        // key compare (Linux 0xee9280) also match any stale key, so only the engine decides it.
+        if *((mgr + 0xa8) as *const i32) != 0 || latent_lookup_may_match_stale(*((in_obj + 8) as *const u32)) {
             original(mgr, in_obj, dt);
             return;
         }
@@ -3788,15 +3801,9 @@ pub(crate) fn activate_with_host(host_ptr: *const hotswap::ArkfixHostV1) -> (u32
         eprintln!("arkfix: ARKFIX_TRIALS={:x}", t & TRIAL_BITS);
     }
     let mut hooks_ok = 0u32;
-    // The trial hooks (and the tick census riding on them) go in only where they can be
-    // used: a process started with ARKFIX_TRIALS, or a testmap. Elsewhere they would only
-    // add a call to every actor's tick.
-    let trial_hooks = [
-        adaptive_actor_exec_tick as *const () as usize,
-        adaptive_comp_exec_tick as *const () as usize,
-        fast_check_repopulation as *const () as usize,
-        fast_process_latent_actions as *const () as usize,
-    ];
+    // Trial hooks go in only where they can be used: a process started with ARKFIX_TRIALS,
+    // or a testmap. Elsewhere they would only add a call to every call of what they hook.
+    let trial_hooks = [fast_process_latent_actions as *const () as usize];
     let want_trials = TRIALS.load(Ordering::Relaxed) != 0 || std::env::var_os("ARKFIX_TESTMAP").is_some_and(|v| !v.is_empty());
     for f in fixes() {
         if !want_trials && trial_hooks.contains(&f.replacement) {
@@ -3927,5 +3934,14 @@ mod latent_tests {
         assert!(!latent_bucket_contains(&buckets, &entries, 10, 0)); // zero serial
         assert!(!latent_bucket_contains(&buckets, &entries, 11, 2)); // empty bucket
         assert!(!latent_bucket_contains(&[], &entries, 10, 2)); // empty map
+    }
+
+    #[test]
+    fn dying_objects_go_to_the_engine() {
+        use super::latent_lookup_may_match_stale;
+        assert!(!latent_lookup_may_match_stale(0));
+        assert!(!latent_lookup_may_match_stale(0x1 | 0x40)); // RF_Public | RF_Transient
+        assert!(latent_lookup_may_match_stale(0x100)); // RF_Unreachable
+        assert!(latent_lookup_may_match_stale(0x4000)); // RF_PendingKill
     }
 }
