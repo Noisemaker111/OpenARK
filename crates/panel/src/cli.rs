@@ -169,6 +169,13 @@ fn save_census(files: &[&str]) -> Result<(), String> {
         for (k, x, y) in diffs {
             println!("  {k:<60} {x:>7} {y:>7}");
         }
+        let tamed: std::collections::BTreeSet<&String> = a.tamed_by_class.keys().chain(b.tamed_by_class.keys()).collect();
+        for k in tamed {
+            let (x, y) = (a.tamed_by_class.get(k).copied().unwrap_or(0), b.tamed_by_class.get(k).copied().unwrap_or(0));
+            if x != y {
+                println!("  tamed {k:<54} {x:>7} {y:>7}");
+            }
+        }
     }
     Ok(())
 }

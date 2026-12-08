@@ -151,6 +151,8 @@ pub struct Census {
     /// Owned by a player or tribe and neither a creature nor an item: structures, mostly.
     pub owned_other: usize,
     pub by_class: std::collections::BTreeMap<String, usize>,
+    /// Tamed creatures only, by class, so two saves show which tame came or went.
+    pub tamed_by_class: std::collections::BTreeMap<String, usize>,
 }
 
 pub fn census(src: &Path) -> Result<Census, String> {
@@ -170,6 +172,7 @@ pub fn census_bytes(data: &[u8]) -> Result<Census, String> {
             c.items += 1;
         } else if creature && owned {
             c.tamed_creatures += 1;
+            *c.tamed_by_class.entry(o.class_name.clone()).or_default() += 1;
         } else if creature {
             c.wild_creatures += 1;
         } else if owned {
