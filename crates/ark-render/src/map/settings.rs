@@ -14,6 +14,65 @@ pub const MINIMAP_MAX_SIZE: f32 = 420.0;
 pub const MINIMAP_DEFAULT_SIZE: f32 = 210.0;
 pub const MINIMAP_HUD_LINE_H: f32 = 24.0;
 
+pub const FPS_CAP_MIN: u32 = 30;
+pub const FPS_CAP_MAX: u32 = 360;
+/// Slider fraction `[0.0, 0.95]` maps linearly across `30..=360` FPS; `[0.975, 1.0]` snaps to `Unlimited (0)`.
+pub const FPS_SLIDER_CAP_MAX_FRAC: f32 = 0.95;
+pub const FPS_SLIDER_UNLIMITED_THRESHOLD: f32 = 0.975;
+pub const FPS_CAP_PRESETS: [(u32, &str); 6] = [
+    (60, "60"),
+    (120, "120"),
+    (144, "144"),
+    (165, "165"),
+    (240, "240"),
+    (0, "Unl"),
+];
+
+/// Clamps an explicit FPS cap (`0` = Unlimited, otherwise `30..=360`).
+#[inline]
+pub fn sanitize_fps_cap(v: u32) -> u32 {
+    if v == 0 {
+        0
+    } else {
+        v.clamp(FPS_CAP_MIN, FPS_CAP_MAX)
+    }
+}
+
+/// Converts `fps_cap` (`None` = Default, `Some(0)` = Unlimited, `Some(30..=360)`) into normalized
+/// slider fraction `0.0..=1.0`, with `Unlimited`/`Default` at the top right (`1.0`).
+#[inline]
+pub fn fps_cap_to_slider_frac(cap: Option<u32>) -> f32 {
+    match cap.map(sanitize_fps_cap) {
+        None | Some(0) => 1.0,
+        Some(v) => {
+            let span = (FPS_CAP_MAX - FPS_CAP_MIN) as f32;
+            (((v - FPS_CAP_MIN) as f32 / span) * FPS_SLIDER_CAP_MAX_FRAC).clamp(0.0, FPS_SLIDER_CAP_MAX_FRAC)
+        }
+    }
+}
+
+/// Converts a slider pixel fraction `0.0..=1.0` back into an explicit FPS cap (`0` = Unlimited,
+/// or `30..=360` in 1 FPS steps so standard refresh rates like `144` and `165` round-trip exactly).
+#[inline]
+pub fn slider_frac_to_fps_cap(frac: f32) -> u32 {
+    let f = if frac.is_finite() { frac.clamp(0.0, 1.0) } else { 1.0 };
+    if f >= FPS_SLIDER_UNLIMITED_THRESHOLD {
+        return 0;
+    }
+    let u = (f / FPS_SLIDER_CAP_MAX_FRAC).clamp(0.0, 1.0);
+    let span = (FPS_CAP_MAX - FPS_CAP_MIN) as f32;
+    (FPS_CAP_MIN + (u * span).round() as u32).clamp(FPS_CAP_MIN, FPS_CAP_MAX)
+}
+
+/// Plain-English live value readout shown next to "Frame Rate Cap".
+pub fn fps_cap_label(cap: Option<u32>) -> String {
+    match cap.map(sanitize_fps_cap) {
+        None => "Default".into(),
+        Some(0) => "Unlimited".into(),
+        Some(v) => format!("{v} FPS"),
+    }
+}
+
 /// Win32 virtual-key constants used for configurable defaults.
 pub const VK_MBUTTON: i32 = 0x04;
 pub const VK_XBUTTON1: i32 = 0x05;
@@ -357,6 +416,9 @@ impl Default for WidgetSettings {
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapSettings {
     pub version: u32,
+    /// Durable in-game frame rate cap: `None` = untouched (leave game default alone),
+    /// `Some(0)` = explicit Unlimited (`t.MaxFPS 0`), `Some(30..=360)` = explicit cap.
+    pub fps_cap: Option<u32>,
     pub ping: PingSettings,
     pub minimap: MinimapSettings,
     pub fullmap: FullMapSettings,
@@ -370,6 +432,7 @@ impl Default for MapSettings {
     fn default() -> Self {
         Self {
             version: SETTINGS_VERSION,
+            fps_cap: None,
             ping: PingSettings::default(),
             minimap: MinimapSettings::default(),
             fullmap: FullMapSettings::default(),
@@ -435,10 +498,15 @@ impl MapSettings {
             MapImageryMode::Stylized => "stylized",
             MapImageryMode::Terrain => "terrain",
         };
+        let fps_cap_json = match self.fps_cap.map(sanitize_fps_cap) {
+            Some(v) => v.to_string(),
+            None => "null".to_string(),
+        };
         format!(
             concat!(
                 "{{\n",
                 "  \"version\": {},\n",
+                "  \"fps_cap\": {},\n",
                 "  \"ping_enabled\": {},\n",
                 "  \"ping_key_vk\": {},\n",
                 "  \"ping_color_hex\": \"{}\",\n",
@@ -480,6 +548,7 @@ impl MapSettings {
                 "}}\n"
             ),
             self.version,
+            fps_cap_json,
             self.ping.enabled,
             self.ping.key_vk,
             ark_loader_abi::shared::json_escape(&self.ping.color_hex),
@@ -524,6 +593,9 @@ impl MapSettings {
     pub fn from_json(raw: &str) -> Self {
         let mut s = Self::default();
         let loaded_version = find_u32(raw, "version").unwrap_or(1);
+        if let Some(v) = find_u32(raw, "fps_cap") {
+            s.fps_cap = Some(sanitize_fps_cap(v));
+        }
         if let Some(v) = find_bool(raw, "ping_enabled") { s.ping.enabled = v; }
         if let Some(v) = find_i32(raw, "ping_key_vk") { s.ping.key_vk = v; }
         if let Some(v) = find_str(raw, "ping_color_hex") {
@@ -680,6 +752,14 @@ impl MapSettings {
             } else if key.eq_ignore_ascii_case("minimap_show_player_names") {
                 if let Some(b) = parse_ini_bool(val) {
                     self.minimap.show_player_names = b;
+                }
+            } else if key.eq_ignore_ascii_case("fps_cap") {
+                if val.eq_ignore_ascii_case("unlimited") || val.eq_ignore_ascii_case("unl") {
+                    self.fps_cap = Some(0);
+                } else if val.eq_ignore_ascii_case("default") || val.eq_ignore_ascii_case("none") {
+                    self.fps_cap = None;
+                } else if let Ok(n) = val.parse::<u32>() {
+                    self.fps_cap = Some(sanitize_fps_cap(n));
                 }
             }
         }
@@ -1052,18 +1132,32 @@ pub fn snapshot() -> MapSettings {
     store().lock().map(|g| g.clone()).unwrap_or_default()
 }
 
-/// Updates settings in memory without touching disk (used for smooth 144Hz minimap drag/resize).
+/// Updates settings in memory without touching disk (used for smooth 144Hz minimap/slider drag).
 pub fn set_in_memory(cfg: MapSettings) {
-    if let Ok(mut g) = store().lock() {
+    let fps_changed = if let Ok(mut g) = store().lock() {
+        let changed = g.fps_cap != cfg.fps_cap;
         *g = cfg;
+        changed
+    } else {
+        false
+    };
+    if fps_changed {
+        crate::graphics::notify_fps_cap_changed(false);
     }
 }
 
 /// Replaces settings in memory and persists atomically to both `ark-map-settings.json` and
 /// `ark-map-settings.ini`.
 pub fn save_all(cfg: MapSettings) {
-    if let Ok(mut g) = store().lock() {
+    let fps_changed = if let Ok(mut g) = store().lock() {
+        let changed = g.fps_cap != cfg.fps_cap || cfg.fps_cap.is_some();
         *g = cfg.clone();
+        changed
+    } else {
+        false
+    };
+    if fps_changed {
+        crate::graphics::notify_fps_cap_changed(true);
     }
     let _ = cfg.save_to(&settings_path());
     let _ = cfg.save_ini_to(&settings_ini_path());
@@ -1072,12 +1166,17 @@ pub fn save_all(cfg: MapSettings) {
 /// Mutates settings in memory and persists atomically to `<exe_dir>/ark-map-settings.json`
 /// and `<exe_dir>/ark-map-settings.ini`.
 pub fn update(f: impl FnOnce(&mut MapSettings)) {
-    let snap = if let Ok(mut g) = store().lock() {
+    let (snap, fps_changed) = if let Ok(mut g) = store().lock() {
+        let prev = g.fps_cap;
         f(&mut g);
-        Some(g.clone())
+        let changed = g.fps_cap != prev;
+        (Some(g.clone()), changed)
     } else {
-        None
+        (None, false)
     };
+    if fps_changed {
+        crate::graphics::notify_fps_cap_changed(true);
+    }
     if let Some(cfg) = snap {
         let _ = cfg.save_to(&settings_path());
         let _ = cfg.save_ini_to(&settings_ini_path());
@@ -1305,5 +1404,72 @@ mod tests {
         let kept_off = MapSettings::from_json(v1_both_false);
         assert_eq!(kept_off.version, SETTINGS_VERSION);
         assert_eq!(kept_off.player_overlay_mode, ClientPlayerMode::Off);
+    }
+
+    #[test]
+    fn fps_cap_json_roundtrip_legacy_compat_and_clamping() {
+        // Default untouched state is `None` and serializes as `"fps_cap": null`.
+        let def = MapSettings::default();
+        assert_eq!(def.fps_cap, None);
+        let def_json = def.to_json();
+        assert!(def_json.contains("\"fps_cap\": null"));
+        assert_eq!(MapSettings::from_json(&def_json).fps_cap, None);
+
+        // Legacy JSON without `"fps_cap"` field stays `None` (never unexpectedly uncapping).
+        let legacy = r#"{"version": 2, "minimap_enabled": true}"#;
+        assert_eq!(MapSettings::from_json(legacy).fps_cap, None);
+
+        // Explicit cap `144` round-trips cleanly.
+        let mut s144 = MapSettings::default();
+        s144.fps_cap = Some(144);
+        let j144 = s144.to_json();
+        assert!(j144.contains("\"fps_cap\": 144"));
+        assert_eq!(MapSettings::from_json(&j144).fps_cap, Some(144));
+
+        // Explicit Unlimited (`0`) round-trips cleanly and stays distinct from `None`.
+        let mut s0 = MapSettings::default();
+        s0.fps_cap = Some(0);
+        let j0 = s0.to_json();
+        assert!(j0.contains("\"fps_cap\": 0"));
+        assert_eq!(MapSettings::from_json(&j0).fps_cap, Some(0));
+
+        // Out-of-range caps clamp to `30..=360`; `0` remains Unlimited.
+        assert_eq!(MapSettings::from_json(r#"{"fps_cap": 10}"#).fps_cap, Some(FPS_CAP_MIN));
+        assert_eq!(MapSettings::from_json(r#"{"fps_cap": 29}"#).fps_cap, Some(FPS_CAP_MIN));
+        assert_eq!(MapSettings::from_json(r#"{"fps_cap": 30}"#).fps_cap, Some(30));
+        assert_eq!(MapSettings::from_json(r#"{"fps_cap": 999}"#).fps_cap, Some(FPS_CAP_MAX));
+        assert_eq!(MapSettings::from_json(r#"{"fps_cap": 0}"#).fps_cap, Some(0));
+
+        // Optional INI override supports numeric, `unlimited`, and `default`.
+        let mut ini = MapSettings::default();
+        ini.apply_ini("fps_cap = 165\n");
+        assert_eq!(ini.fps_cap, Some(165));
+        ini.apply_ini("fps_cap = unlimited\n");
+        assert_eq!(ini.fps_cap, Some(0));
+        ini.apply_ini("fps_cap = default\n");
+        assert_eq!(ini.fps_cap, None);
+    }
+
+    #[test]
+    fn fps_cap_slider_fraction_roundtrips_every_value_and_unlimited() {
+        // Every integer cap in `30..=360` round-trips exactly through slider fraction!
+        for cap in FPS_CAP_MIN..=FPS_CAP_MAX {
+            let frac = fps_cap_to_slider_frac(Some(cap));
+            assert!((0.0..=FPS_SLIDER_CAP_MAX_FRAC + 1e-6).contains(&frac), "cap={cap} frac={frac}");
+            assert_eq!(slider_frac_to_fps_cap(frac), cap, "roundtrip failed for cap={cap}");
+        }
+        // Explicit Unlimited (`0`) and Default (`None`) sit at 1.0 and decode to Unlimited (`0`).
+        assert!((fps_cap_to_slider_frac(Some(0)) - 1.0).abs() < 1e-6);
+        assert!((fps_cap_to_slider_frac(None) - 1.0).abs() < 1e-6);
+        assert_eq!(slider_frac_to_fps_cap(1.0), 0);
+        assert_eq!(slider_frac_to_fps_cap(FPS_SLIDER_UNLIMITED_THRESHOLD), 0);
+        // Out-of-bounds / NaN fractions clamp safely.
+        assert_eq!(slider_frac_to_fps_cap(-0.5), FPS_CAP_MIN);
+        assert_eq!(slider_frac_to_fps_cap(1.5), 0);
+        assert_eq!(slider_frac_to_fps_cap(f32::NAN), 0);
+        // Labels read cleanly in plain English.
+        assert_eq!(fps_cap_label(None), "Default");
+        assert_eq!(fps_cap_label(Some(0)), "Unlimited");
+        assert_eq!(fps_cap_label(Some(144)), "144 FPS");
     }
 }
