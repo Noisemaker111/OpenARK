@@ -24,9 +24,10 @@ use crate::hud::widgets::{WorldHudSnapshot, draw_minimap_widgets};
 use crate::map::atlas::{LandmarkKind, MapAtlas};
 use crate::map::coords;
 use crate::map::protocol::{
-    DrawStroke, EntityPinKind, MapEntityPin, ShareScope, Waypoint, WaypointIcon, encode_draw_cmd,
-    encode_draw_del_cmd, encode_waypoint_cmd, encode_waypoint_del_cmd, should_display_shared,
-    simplify_stroke,
+    DrawStroke, EntityPinKind, MAX_WIRE_DRAW_POINTS, MapEntityPin, ShareScope, Waypoint,
+    WaypointIcon, clip_segment_to_rect, encode_draw_cmd, encode_draw_del_cmd, encode_waypoint_cmd,
+    encode_waypoint_del_cmd, point_to_stroke_dist_px, resample_stroke_capped,
+    should_display_shared, simplify_stroke,
 };
 use crate::map::regions;
 use crate::map::settings::{
@@ -180,6 +181,13 @@ fn fullmap_screen_to_uv(mx: f32, my: f32, vp: FullMapViewport) -> Option<(f32, f
 pub const COLOR_SWATCHES: [&str; 6] = ["FFB020", "3DA66B", "4C94D6", "D95848", "E8EEF5", "C084FC"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawTool {
+    Pen,
+    Line,
+    Eraser,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpawnTab {
     Dinos,
     Resources,
@@ -207,11 +215,14 @@ pub enum UiEvent {
     LeftDown { x: f32, y: f32, shift: bool },
     LeftUp { x: f32, y: f32 },
     RightDown { x: f32, y: f32 },
+    RightUp { x: f32, y: f32 },
     MiddleDown { x: f32, y: f32 },
     Wheel { x: f32, y: f32, delta: i32 },
     Char(char),
     Backspace,
     Enter,
+    KeyUndo,
+    KeyRedo,
     CancelDrags,
 }
 
@@ -255,11 +266,15 @@ enum HitId {
     TopUnlockMinimap,
     TopInteractive,
     TopClose,
+    DrawToolPen,
+    DrawToolLine,
+    DrawToolEraser,
     DrawColor(usize),
     DrawWidthMinus,
     DrawWidthPlus,
     DrawScope,
     DrawUndo,
+    DrawRedo,
     DrawClear,
     WpNameBox,
     WpIconCycle,
@@ -339,12 +354,19 @@ pub struct MapUiState {
     pub zoom: f32,
     pub cursor: [f32; 2],
     pub dragging_pan: bool,
+    pub right_dragging_pan: bool,
+    right_drag_origin: [f32; 2],
+    right_drag_moved: bool,
     pub last_drag: [f32; 2],
     pub draw_mode: bool,
+    pub draw_tool: DrawTool,
     pub draw_color_idx: usize,
     pub draw_width: f32,
     pub draw_scope: ShareScope,
     pub active_stroke: Vec<[f32; 2]>,
+    pub redo_strokes: Vec<DrawStroke>,
+    pub erasing_drag: bool,
+    pub hovered_stroke_id: Option<String>,
     pub spawns_open: bool,
     pub spawn_tab: SpawnTab,
     pub spawn_search: String,
@@ -402,12 +424,19 @@ impl Default for MapUiState {
             zoom: 1.0,
             cursor: [640.0, 360.0],
             dragging_pan: false,
+            right_dragging_pan: false,
+            right_drag_origin: [0.0, 0.0],
+            right_drag_moved: false,
             last_drag: [0.0, 0.0],
             draw_mode: false,
+            draw_tool: DrawTool::Pen,
             draw_color_idx: 0,
             draw_width: 2.5,
             draw_scope: ShareScope::Everyone,
             active_stroke: Vec::new(),
+            redo_strokes: Vec::new(),
+            erasing_drag: false,
+            hovered_stroke_id: None,
             spawns_open: false,
             spawn_tab: SpawnTab::Dinos,
             spawn_search: String::new(),
@@ -510,6 +539,9 @@ impl MapUiState {
 
     pub fn cancel_drags(&mut self) {
         self.dragging_pan = false;
+        self.right_dragging_pan = false;
+        self.right_drag_moved = false;
+        self.erasing_drag = false;
         self.dragging_minimap = false;
         self.resizing_minimap = false;
         self.inspect.dragging_orbit = false;
@@ -719,6 +751,25 @@ impl MapUiState {
                     self.inspect.orbit_pitch_deg = (self.inspect.orbit_pitch_deg - dy * 0.4).clamp(-42.0, 42.0);
                     return actions;
                 }
+                if self.right_dragging_pan {
+                    let dist = (x - self.right_drag_origin[0]).hypot(y - self.right_drag_origin[1]);
+                    if !self.right_drag_moved && dist > 4.0 {
+                        self.right_drag_moved = true;
+                    }
+                    if self.right_drag_moved {
+                        let dx = x - self.last_drag[0];
+                        let dy = y - self.last_drag[1];
+                        self.last_drag = [x, y];
+                        self.following_player_id = None;
+                        let vp = self.last_viewport;
+                        if vp.w > 1.0 && vp.h > 1.0 {
+                            self.pan_u -= dx / (vp.w * self.zoom.max(1.0));
+                            self.pan_v -= dy / (vp.h * self.zoom.max(1.0));
+                            self.clamp_pan();
+                        }
+                    }
+                    return actions;
+                }
                 if self.dragging_pan {
                     let dx = x - self.last_drag[0];
                     let dy = y - self.last_drag[1];
@@ -730,16 +781,55 @@ impl MapUiState {
                         self.pan_v -= dy / (vp.h * self.zoom.max(1.0));
                         self.clamp_pan();
                     }
-                } else if self.draw_mode && !self.active_stroke.is_empty() {
-                    if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
-                        let pt = [u * 10_000.0, v * 10_000.0];
-                        if let Some(last) = self.active_stroke.last() {
-                            let d2 = (pt[0] - last[0]).powi(2) + (pt[1] - last[1]).powi(2);
-                            if d2 >= 64.0 {
-                                self.active_stroke.push(pt);
+                } else if self.draw_mode {
+                    match self.draw_tool {
+                        DrawTool::Pen => {
+                            self.hovered_stroke_id = None;
+                            if !self.active_stroke.is_empty() {
+                                if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
+                                    if let Some(last) = self.active_stroke.last() {
+                                        let [lsx, lsy] = uv_to_fullmap_screen(
+                                            last[0] / 10_000.0,
+                                            last[1] / 10_000.0,
+                                            self.last_viewport,
+                                        );
+                                        if (x - lsx).hypot(y - lsy) >= 3.5 {
+                                            self.active_stroke.push([u * 10_000.0, v * 10_000.0]);
+                                        }
+                                    }
+                                }
                             }
                         }
+                        DrawTool::Line => {
+                            self.hovered_stroke_id = None;
+                            if !self.active_stroke.is_empty() {
+                                if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
+                                    let pt = [u * 10_000.0, v * 10_000.0];
+                                    if self.active_stroke.len() >= 2 {
+                                        self.active_stroke[1] = pt;
+                                    } else {
+                                        self.active_stroke.push(pt);
+                                    }
+                                }
+                            }
+                        }
+                        DrawTool::Eraser => {
+                            if self.erasing_drag && self.full_open && !self.glance_mode && self.point_in_map_canvas(x, y) {
+                                while self.erase_stroke_at(x, y, cfg, snap, strokes, &mut actions) {}
+                            }
+                            self.hovered_stroke_id = if self.full_open
+                                && !self.glance_mode
+                                && self.point_in_map_canvas(x, y)
+                            {
+                                self.pick_editable_stroke(x, y, cfg, snap, strokes)
+                                    .map(|i| strokes[i].id.clone())
+                            } else {
+                                None
+                            };
+                        }
                     }
+                } else {
+                    self.hovered_stroke_id = None;
                 }
             }
             UiEvent::LeftDown { x, y, shift } => {
@@ -895,9 +985,26 @@ impl MapUiState {
                             actions.push(UiAction::QueueWorldPing([wx, wy, snap.player_pos[2]]));
                         }
                     } else if self.draw_mode {
-                        if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
-                            self.active_stroke.clear();
-                            self.active_stroke.push([u * 10_000.0, v * 10_000.0]);
+                        match self.draw_tool {
+                            DrawTool::Pen => {
+                                if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
+                                    self.active_stroke.clear();
+                                    self.active_stroke.push([u * 10_000.0, v * 10_000.0]);
+                                }
+                            }
+                            DrawTool::Line => {
+                                if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
+                                    let pt = [u * 10_000.0, v * 10_000.0];
+                                    self.active_stroke = vec![pt, pt];
+                                }
+                            }
+                            DrawTool::Eraser => {
+                                self.erasing_drag = true;
+                                self.erase_stroke_at(x, y, cfg, snap, strokes, &mut actions);
+                                self.hovered_stroke_id = self
+                                    .pick_editable_stroke(x, y, cfg, snap, strokes)
+                                    .map(|i| strokes[i].id.clone());
+                            }
                         }
                     } else if let Some(bed) = self.pick_bed(x, y, cfg, snap, beds) {
                         self.bed_modal.open_for(bed);
@@ -918,36 +1025,76 @@ impl MapUiState {
                     actions.push(UiAction::SaveMinimapSettings);
                 }
                 self.dragging_pan = false;
+                self.erasing_drag = false;
                 self.inspect.dragging_orbit = false;
-                if self.draw_mode && self.active_stroke.len() >= 2 {
-                    let raw_u16: Vec<[u16; 2]> = self
-                        .active_stroke
-                        .iter()
-                        .map(|p| [p[0].clamp(0.0, 10_000.0) as u16, p[1].clamp(0.0, 10_000.0) as u16])
-                        .collect();
-                    let mut simplified = simplify_stroke(&raw_u16, 18.0);
-                    if simplified.len() > 64 {
-                        simplified = simplify_stroke(&raw_u16, 48.0);
-                        simplified.truncate(64);
-                    }
-                    self.active_stroke.clear();
-                    if simplified.len() >= 2 {
-                        let id = self.alloc_id("drw", snap.steam_id);
-                        let stroke = DrawStroke {
-                            id,
-                            owner_steam_id: snap.steam_id,
-                            owner_name: "You".into(),
-                            tribe_id: snap.tribe_id,
-                            scope: self.draw_scope,
-                            color_hex: COLOR_SWATCHES[self.draw_color_idx % COLOR_SWATCHES.len()].into(),
-                            width_px: self.draw_width,
-                            points: simplified,
-                        };
-                        if stroke.scope != ShareScope::Private {
-                            actions.push(UiAction::SendWire(encode_draw_cmd(&stroke)));
+                if self.draw_mode && !self.active_stroke.is_empty() {
+                    match self.draw_tool {
+                        DrawTool::Pen => {
+                            if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
+                                if let Some(last) = self.active_stroke.last() {
+                                    let [lsx, lsy] = uv_to_fullmap_screen(
+                                        last[0] / 10_000.0,
+                                        last[1] / 10_000.0,
+                                        self.last_viewport,
+                                    );
+                                    if (x - lsx).hypot(y - lsy) >= 1.0 {
+                                        self.active_stroke.push([u * 10_000.0, v * 10_000.0]);
+                                    }
+                                }
+                            }
+                            let raw_u16: Vec<[u16; 2]> = self
+                                .active_stroke
+                                .iter()
+                                .map(|p| {
+                                    [
+                                        p[0].round().clamp(0.0, 10_000.0) as u16,
+                                        p[1].round().clamp(0.0, 10_000.0) as u16,
+                                    ]
+                                })
+                                .collect();
+                            self.active_stroke.clear();
+                            let points = if raw_u16.len() <= 1 || raw_u16.iter().all(|&p| p == raw_u16[0]) {
+                                let p0 = raw_u16[0];
+                                let p1 = if p0[0] < 10_000 { [p0[0] + 1, p0[1]] } else { [9_999, p0[1]] };
+                                vec![p0, p1]
+                            } else {
+                                let eps = (4.5 / self.zoom.max(1.0)).clamp(1.5, 10.0);
+                                let mut simplified = simplify_stroke(&raw_u16, eps);
+                                if simplified.len() > MAX_WIRE_DRAW_POINTS {
+                                    simplified = resample_stroke_capped(&simplified, MAX_WIRE_DRAW_POINTS);
+                                }
+                                simplified
+                            };
+                            self.commit_new_stroke(points, snap, strokes, &mut actions);
                         }
-                        strokes.push(stroke);
-                        actions.push(UiAction::PersistLocalData);
+                        DrawTool::Line => {
+                            if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
+                                let pt = [u * 10_000.0, v * 10_000.0];
+                                if self.active_stroke.len() >= 2 {
+                                    self.active_stroke[1] = pt;
+                                } else {
+                                    self.active_stroke.push(pt);
+                                }
+                            }
+                            let a = self.active_stroke[0];
+                            let b = *self.active_stroke.last().unwrap_or(&a);
+                            self.active_stroke.clear();
+                            let p0 = [
+                                a[0].round().clamp(0.0, 10_000.0) as u16,
+                                a[1].round().clamp(0.0, 10_000.0) as u16,
+                            ];
+                            let mut p1 = [
+                                b[0].round().clamp(0.0, 10_000.0) as u16,
+                                b[1].round().clamp(0.0, 10_000.0) as u16,
+                            ];
+                            if p1 == p0 {
+                                p1 = if p0[0] < 10_000 { [p0[0] + 1, p0[1]] } else { [9_999, p0[1]] };
+                            }
+                            self.commit_new_stroke(vec![p0, p1], snap, strokes, &mut actions);
+                        }
+                        DrawTool::Eraser => {
+                            self.active_stroke.clear();
+                        }
                     }
                 } else {
                     self.active_stroke.clear();
@@ -960,26 +1107,32 @@ impl MapUiState {
                     return actions;
                 }
                 if self.full_open && !self.glance_mode && self.point_in_map_canvas(x, y) {
-                    // Right-clicking a live player opens the player context menu!
-                    if let Some(player) = self.pick_live_player(x, y, cfg, snap, live_players) {
+                    if self.draw_mode {
+                        self.player_menu.close();
                         self.map_menu.close();
-                        self.player_menu.open_at(x, y, player);
+                        self.right_dragging_pan = true;
+                        self.right_drag_origin = [x, y];
+                        self.right_drag_moved = false;
+                        self.last_drag = [x, y];
                         return actions;
                     }
-                    self.player_menu.close();
-                    if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
-                        let (wx, wy) = snap.gps.uv_to_world(u, v);
-                        let (lat, lon) = snap.gps.world_to_lat_lon(wx, wy);
-                        if self.is_admin_session || snap.is_admin {
-                            self.map_menu.open_at(x, y, [wx, wy], (lat, lon));
-                        } else {
-                            self.map_menu.close();
-                            self.create_pin_at([wx, wy], (lat, lon), snap, waypoints, &mut actions);
-                        }
-                    }
+                    self.handle_map_right_click(x, y, cfg, snap, waypoints, live_players, &mut actions);
                 } else {
                     self.player_menu.close();
                     self.map_menu.close();
+                }
+            }
+            UiEvent::RightUp { x, y } => {
+                self.cursor = [x, y];
+                if self.right_dragging_pan {
+                    let moved = self.right_drag_moved;
+                    self.right_dragging_pan = false;
+                    self.right_drag_moved = false;
+                    if !moved && self.full_open && !self.glance_mode && self.point_in_map_canvas(x, y) {
+                        if !self.erase_stroke_at(x, y, cfg, snap, strokes, &mut actions) {
+                            self.handle_map_right_click(x, y, cfg, snap, waypoints, live_players, &mut actions);
+                        }
+                    }
                 }
             }
             UiEvent::MiddleDown { x, y } => {
@@ -1126,11 +1279,236 @@ impl MapUiState {
                 }
                 self.text_focus = TextFocus::None;
             }
+            UiEvent::KeyUndo => {
+                if self.full_open && !self.glance_mode && !self.any_modal_open() {
+                    self.undo_last_stroke(snap, strokes, &mut actions);
+                }
+            }
+            UiEvent::KeyRedo => {
+                if self.full_open && !self.glance_mode && !self.any_modal_open() {
+                    self.redo_last_stroke(strokes, &mut actions);
+                }
+            }
             UiEvent::CancelDrags => {
                 self.cancel_drags();
             }
         }
         actions
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn handle_map_right_click(
+        &mut self,
+        x: f32,
+        y: f32,
+        cfg: &MapSettings,
+        snap: &WorldHudSnapshot,
+        waypoints: &mut Vec<Waypoint>,
+        live_players: &[LivePlayerEntry],
+        actions: &mut Vec<UiAction>,
+    ) {
+        // Right-clicking a live player opens the player context menu!
+        if let Some(player) = self.pick_live_player(x, y, cfg, snap, live_players) {
+            self.map_menu.close();
+            self.player_menu.open_at(x, y, player);
+            return;
+        }
+        self.player_menu.close();
+        if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
+            let (wx, wy) = snap.gps.uv_to_world(u, v);
+            let (lat, lon) = snap.gps.world_to_lat_lon(wx, wy);
+            if self.is_admin_session || snap.is_admin {
+                self.map_menu.open_at(x, y, [wx, wy], (lat, lon));
+            } else {
+                self.map_menu.close();
+                self.create_pin_at([wx, wy], (lat, lon), snap, waypoints, actions);
+            }
+        }
+    }
+
+    fn commit_new_stroke(
+        &mut self,
+        points: Vec<[u16; 2]>,
+        snap: &WorldHudSnapshot,
+        strokes: &mut Vec<DrawStroke>,
+        actions: &mut Vec<UiAction>,
+    ) {
+        if points.len() < 2 {
+            return;
+        }
+        self.redo_strokes.clear();
+        let id = self.alloc_id("drw", snap.steam_id);
+        let stroke = DrawStroke {
+            id,
+            owner_steam_id: snap.steam_id,
+            owner_name: "You".into(),
+            tribe_id: snap.tribe_id,
+            scope: self.draw_scope,
+            color_hex: COLOR_SWATCHES[self.draw_color_idx % COLOR_SWATCHES.len()].into(),
+            width_px: self.draw_width,
+            points,
+        };
+        if stroke.scope != ShareScope::Private {
+            actions.push(UiAction::SendWire(encode_draw_cmd(&stroke)));
+        }
+        strokes.push(stroke);
+        actions.push(UiAction::PersistLocalData);
+    }
+
+    fn push_redo_stroke(&mut self, stroke: DrawStroke) {
+        self.redo_strokes.push(stroke);
+        if self.redo_strokes.len() > 32 {
+            let overflow = self.redo_strokes.len() - 32;
+            self.redo_strokes.drain(0..overflow);
+        }
+    }
+
+    fn undo_last_stroke(
+        &mut self,
+        snap: &WorldHudSnapshot,
+        strokes: &mut Vec<DrawStroke>,
+        actions: &mut Vec<UiAction>,
+    ) {
+        if let Some(pos) = strokes
+            .iter()
+            .rposition(|s| can_edit_stroke(s, snap, self.is_admin_session))
+        {
+            let removed = strokes.remove(pos);
+            if self.hovered_stroke_id.as_deref() == Some(removed.id.as_str()) {
+                self.hovered_stroke_id = None;
+            }
+            if removed.scope != ShareScope::Private {
+                actions.push(UiAction::SendWire(encode_draw_del_cmd(&removed.id)));
+            }
+            self.push_redo_stroke(removed);
+            actions.push(UiAction::PersistLocalData);
+        } else {
+            self.show_toast("Nothing to undo", false);
+        }
+    }
+
+    fn redo_last_stroke(&mut self, strokes: &mut Vec<DrawStroke>, actions: &mut Vec<UiAction>) {
+        if let Some(stroke) = self.redo_strokes.pop() {
+            if stroke.scope != ShareScope::Private {
+                actions.push(UiAction::SendWire(encode_draw_cmd(&stroke)));
+            }
+            if let Some(existing) = strokes.iter_mut().find(|s| s.id == stroke.id) {
+                *existing = stroke;
+            } else {
+                strokes.push(stroke);
+            }
+            actions.push(UiAction::PersistLocalData);
+        } else {
+            self.show_toast("Nothing to redo", false);
+        }
+    }
+
+    fn clear_editable_strokes(
+        &mut self,
+        snap: &WorldHudSnapshot,
+        strokes: &mut Vec<DrawStroke>,
+        actions: &mut Vec<UiAction>,
+    ) {
+        let mut removed_count = 0usize;
+        let mut i = 0;
+        while i < strokes.len() {
+            if can_edit_stroke(&strokes[i], snap, self.is_admin_session) {
+                let rem = strokes.remove(i);
+                if self.hovered_stroke_id.as_deref() == Some(rem.id.as_str()) {
+                    self.hovered_stroke_id = None;
+                }
+                if rem.scope != ShareScope::Private {
+                    actions.push(UiAction::SendWire(encode_draw_del_cmd(&rem.id)));
+                }
+                removed_count += 1;
+            } else {
+                i += 1;
+            }
+        }
+        if removed_count > 0 {
+            actions.push(UiAction::PersistLocalData);
+            self.show_toast(format!("Cleared {removed_count} drawing(s)"), false);
+        } else {
+            self.show_toast("No drawings to clear", false);
+        }
+    }
+
+    fn pick_editable_stroke(
+        &self,
+        x: f32,
+        y: f32,
+        cfg: &MapSettings,
+        snap: &WorldHudSnapshot,
+        strokes: &[DrawStroke],
+    ) -> Option<usize> {
+        if !cfg.fullmap_layers.drawings {
+            return None;
+        }
+        let vp = self.last_viewport;
+        let min_x = vp.x;
+        let min_y = vp.y;
+        let max_x = vp.x + vp.w;
+        let max_y = vp.y + vp.h;
+        let mut best: Option<(f32, usize)> = None;
+        for (idx, stroke) in strokes.iter().enumerate().rev() {
+            if !should_display_shared(
+                stroke.scope,
+                stroke.owner_steam_id,
+                stroke.tribe_id,
+                snap.steam_id,
+                snap.tribe_id,
+                &crate::map::protocol::is_steam_friend,
+            ) {
+                continue;
+            }
+            if !can_edit_stroke(stroke, snap, self.is_admin_session) {
+                continue;
+            }
+            let screen_pts: Vec<[f32; 2]> = stroke
+                .points
+                .iter()
+                .map(|p| uv_to_fullmap_screen(p[0] as f32 / 10_000.0, p[1] as f32 / 10_000.0, vp))
+                .collect();
+            let mut min_d = f32::INFINITY;
+            for w in screen_pts.windows(2) {
+                if let Some((ca, cb)) = clip_segment_to_rect(w[0], w[1], min_x, min_y, max_x, max_y) {
+                    let d = point_to_stroke_dist_px([x, y], &[ca, cb]);
+                    if d < min_d {
+                        min_d = d;
+                    }
+                }
+            }
+            let thresh = (stroke.width_px * 0.5 + 10.0).max(12.0);
+            if min_d <= thresh && best.is_none_or(|(bd, _)| min_d < bd) {
+                best = Some((min_d, idx));
+            }
+        }
+        best.map(|(_, idx)| idx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn erase_stroke_at(
+        &mut self,
+        x: f32,
+        y: f32,
+        cfg: &MapSettings,
+        snap: &WorldHudSnapshot,
+        strokes: &mut Vec<DrawStroke>,
+        actions: &mut Vec<UiAction>,
+    ) -> bool {
+        let Some(idx) = self.pick_editable_stroke(x, y, cfg, snap, strokes) else {
+            return false;
+        };
+        let removed = strokes.remove(idx);
+        if self.hovered_stroke_id.as_deref() == Some(removed.id.as_str()) {
+            self.hovered_stroke_id = None;
+        }
+        if removed.scope != ShareScope::Private {
+            actions.push(UiAction::SendWire(encode_draw_del_cmd(&removed.id)));
+        }
+        self.push_redo_stroke(removed);
+        actions.push(UiAction::PersistLocalData);
+        true
     }
 
     fn create_pin_at(
@@ -1368,6 +1746,13 @@ impl MapUiState {
             HitId::TopDraw => {
                 self.full_open = true;
                 self.draw_mode = !self.draw_mode;
+                if !self.draw_mode {
+                    self.active_stroke.clear();
+                    self.erasing_drag = false;
+                    self.hovered_stroke_id = None;
+                    self.right_dragging_pan = false;
+                    self.right_drag_moved = false;
+                }
             }
             HitId::TopSettings => {
                 self.full_open = true;
@@ -1399,33 +1784,34 @@ impl MapUiState {
             }
             HitId::TopInteractive => actions.push(UiAction::ToggleInteractive),
             HitId::TopClose => actions.push(UiAction::CloseFullMap),
-            HitId::DrawColor(i) => self.draw_color_idx = i % COLOR_SWATCHES.len(),
+            HitId::DrawToolPen => {
+                self.draw_tool = DrawTool::Pen;
+                self.erasing_drag = false;
+                self.hovered_stroke_id = None;
+            }
+            HitId::DrawToolLine => {
+                self.draw_tool = DrawTool::Line;
+                self.erasing_drag = false;
+                self.hovered_stroke_id = None;
+            }
+            HitId::DrawToolEraser => {
+                self.draw_tool = DrawTool::Eraser;
+                self.active_stroke.clear();
+            }
+            HitId::DrawColor(i) => {
+                self.draw_color_idx = i % COLOR_SWATCHES.len();
+                if self.draw_tool == DrawTool::Eraser {
+                    self.draw_tool = DrawTool::Pen;
+                    self.erasing_drag = false;
+                    self.hovered_stroke_id = None;
+                }
+            }
             HitId::DrawWidthMinus => self.draw_width = (self.draw_width - 0.5).clamp(1.0, 8.0),
             HitId::DrawWidthPlus => self.draw_width = (self.draw_width + 0.5).clamp(1.0, 8.0),
             HitId::DrawScope => self.draw_scope = self.draw_scope.next(),
-            HitId::DrawUndo => {
-                if let Some(pos) = strokes.iter().rposition(|s| s.owner_steam_id == snap.steam_id) {
-                    let removed = strokes.remove(pos);
-                    if removed.scope != ShareScope::Private {
-                        actions.push(UiAction::SendWire(encode_draw_del_cmd(&removed.id)));
-                    }
-                    actions.push(UiAction::PersistLocalData);
-                }
-            }
-            HitId::DrawClear => {
-                let mut i = 0;
-                while i < strokes.len() {
-                    if strokes[i].owner_steam_id == snap.steam_id {
-                        let rem = strokes.remove(i);
-                        if rem.scope != ShareScope::Private {
-                            actions.push(UiAction::SendWire(encode_draw_del_cmd(&rem.id)));
-                        }
-                    } else {
-                        i += 1;
-                    }
-                }
-                actions.push(UiAction::PersistLocalData);
-            }
+            HitId::DrawUndo => self.undo_last_stroke(snap, strokes, actions),
+            HitId::DrawRedo => self.redo_last_stroke(strokes, actions),
+            HitId::DrawClear => self.clear_editable_strokes(snap, strokes, actions),
             HitId::WpNameBox => self.text_focus = TextFocus::WaypointName,
             HitId::WpIconCycle => {
                 if let Some(wp) = self.selected_wp_mut(waypoints) {
@@ -1974,26 +2360,57 @@ impl MapUiState {
         }
 
         if layers.drawings {
+            let clip_r = (rect.half_size - 2.5).max(1.0);
+            let sq_clip = [x + 2.0, y + 2.0, x + size - 2.0, y + size - 2.0];
             for stroke in strokes {
                 if !should_display_shared(stroke.scope, stroke.owner_steam_id, stroke.tribe_id, snap.steam_id, snap.tribe_id, is_friend) {
                     continue;
                 }
-                let col = Color::from_hex(&stroke.color_hex, 0.85);
-                let mut seg = Vec::new();
-                for p in &stroke.points {
-                    let u = p[0] as f32 / 10_000.0;
-                    let v = p[1] as f32 / 10_000.0;
-                    if let Some(sp) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
-                        seg.push(sp);
-                    } else if seg.len() >= 2 {
-                        ctx.draw_polyline(&seg, (stroke.width_px * 0.7).max(1.2), col);
-                        seg.clear();
-                    } else {
-                        seg.clear();
+                let col = Color::from_hex(&stroke.color_hex, 0.90);
+                let w = (stroke.width_px * 0.7).max(1.3);
+                let pts: Vec<[f32; 2]> = stroke
+                    .points
+                    .iter()
+                    .map(|p| {
+                        project_to_minimap_unclamped(
+                            p[0] as f32 / 10_000.0,
+                            p[1] as f32 / 10_000.0,
+                            pu,
+                            pv,
+                            cfg.minimap.zoom,
+                            cfg.minimap.heading_up,
+                            snap.player_yaw_deg,
+                            rect,
+                        )
+                    })
+                    .collect();
+                if rect.circular {
+                    let mut cur: Vec<[f32; 2]> = Vec::new();
+                    for seg in pts.windows(2) {
+                        if let Some((ca, cb)) = clip_segment_to_circle(seg[0], seg[1], rect.cx, rect.cy, clip_r) {
+                            let cont = cur.last().is_some_and(|p| (p[0] - ca[0]).hypot(p[1] - ca[1]) <= 0.5);
+                            if cont {
+                                cur.push(cb);
+                            } else {
+                                if cur.len() >= 2 {
+                                    draw_styled_stroke(ctx, &cur, None, w, col, 0.62);
+                                }
+                                cur.clear();
+                                cur.push(ca);
+                                cur.push(cb);
+                            }
+                        } else if cur.len() >= 2 {
+                            draw_styled_stroke(ctx, &cur, None, w, col, 0.62);
+                            cur.clear();
+                        } else {
+                            cur.clear();
+                        }
                     }
-                }
-                if seg.len() >= 2 {
-                    ctx.draw_polyline(&seg, (stroke.width_px * 0.7).max(1.2), col);
+                    if cur.len() >= 2 {
+                        draw_styled_stroke(ctx, &cur, None, w, col, 0.62);
+                    }
+                } else {
+                    draw_styled_stroke(ctx, &pts, Some(sq_clip), w, col, 0.62);
                 }
             }
         }
@@ -2426,19 +2843,18 @@ impl MapUiState {
             regions::draw_region_labels(ctx, &placed);
         }
         if layers.drawings {
+            let clip = [map_x + 1.0, map_y + 1.0, map_x + side - 1.0, map_y + side - 1.0];
             for stroke in strokes {
                 if !should_display_shared(stroke.scope, stroke.owner_steam_id, stroke.tribe_id, snap.steam_id, snap.tribe_id, is_friend) {
                     continue;
                 }
-                let col = Color::from_hex(&stroke.color_hex, 0.85);
+                let col = Color::from_hex(&stroke.color_hex, 0.90);
                 let pts: Vec<[f32; 2]> = stroke
                     .points
                     .iter()
                     .map(|p| uv_to_fullmap_screen(p[0] as f32 / 10_000.0, p[1] as f32 / 10_000.0, vp))
                     .collect();
-                if pts.len() >= 2 {
-                    ctx.draw_polyline(&pts, (stroke.width_px * 0.8).max(1.2), col);
-                }
+                draw_styled_stroke(ctx, &pts, Some(clip), (stroke.width_px * 0.8).max(1.3), col, 0.65);
             }
         }
         if layers.obelisks {
@@ -2775,37 +3191,45 @@ impl MapUiState {
             regions::draw_region_labels(ctx, &placed);
         }
 
-        // Drawings
+        // Drawings (clipped smoothly to map rect with dark casing + round joins + eraser hover highlight)
         if layers.drawings {
+            let clip = [map_x + 1.0, map_y + 1.0, map_x + map_w - 1.0, map_y + map_h - 1.0];
             for stroke in strokes {
                 if !should_display_shared(stroke.scope, stroke.owner_steam_id, stroke.tribe_id, snap.steam_id, snap.tribe_id, is_friend) {
                     continue;
                 }
-                let col = Color::from_hex(&stroke.color_hex, 0.92);
-                let mut pts = Vec::with_capacity(stroke.points.len());
-                for p in &stroke.points {
-                    let s = uv_to_fullmap_screen(p[0] as f32 / 10_000.0, p[1] as f32 / 10_000.0, vp);
-                    if point_in_rect(s[0], s[1], map_x, map_y, map_w, map_h) {
-                        pts.push(s);
-                    } else if pts.len() >= 2 {
-                        ctx.draw_polyline(&pts, stroke.width_px, col);
-                        pts.clear();
-                    } else {
-                        pts.clear();
-                    }
-                }
-                if pts.len() >= 2 {
-                    ctx.draw_polyline(&pts, stroke.width_px, col);
-                }
+                let hovered_erase = self.draw_mode
+                    && self.draw_tool == DrawTool::Eraser
+                    && self.hovered_stroke_id.as_deref() == Some(stroke.id.as_str());
+                let (col, width) = if hovered_erase {
+                    (Color::hex(0xFF5A5F, 0.98), stroke.width_px + 1.5)
+                } else {
+                    (Color::from_hex(&stroke.color_hex, 0.94), stroke.width_px)
+                };
+                let pts: Vec<[f32; 2]> = stroke
+                    .points
+                    .iter()
+                    .map(|p| uv_to_fullmap_screen(p[0] as f32 / 10_000.0, p[1] as f32 / 10_000.0, vp))
+                    .collect();
+                draw_styled_stroke(ctx, &pts, Some(clip), width, col, 0.70);
             }
-            if self.active_stroke.len() >= 2 {
-                let col = Color::from_hex(COLOR_SWATCHES[self.draw_color_idx % COLOR_SWATCHES.len()], 0.95);
+            if !self.active_stroke.is_empty() {
+                let col = Color::from_hex(COLOR_SWATCHES[self.draw_color_idx % COLOR_SWATCHES.len()], 0.96);
                 let pts: Vec<[f32; 2]> = self
                     .active_stroke
                     .iter()
                     .map(|p| uv_to_fullmap_screen(p[0] / 10_000.0, p[1] / 10_000.0, vp))
                     .collect();
-                ctx.draw_polyline(&pts, self.draw_width, col);
+                draw_styled_stroke(ctx, &pts, Some(clip), self.draw_width, col, 0.70);
+            }
+            if self.draw_mode
+                && self.draw_tool == DrawTool::Eraser
+                && self.is_cursor_active()
+                && self.point_in_map_canvas(self.cursor[0], self.cursor[1])
+            {
+                let [cx, cy] = self.cursor;
+                ctx.fill_circle(cx, cy, 12.0, 20, Color::hex(0xFF5A5F, 0.14));
+                ctx.stroke_circle(cx, cy, 12.0, 1.5, 20, Color::hex(0xFF6B6B, 0.85));
             }
         }
 
@@ -2965,7 +3389,11 @@ impl MapUiState {
         }
 
         let hint = if self.draw_mode {
-            "Left-drag: draw  |  Wheel: zoom  |  WASD: walk"
+            match self.draw_tool {
+                DrawTool::Pen => "Left-drag: draw  |  Right-drag: pan  |  Right-click stroke: erase  |  Ctrl+Z/Y",
+                DrawTool::Line => "Left-drag: line  |  Right-drag: pan  |  Right-click stroke: erase  |  Ctrl+Z/Y",
+                DrawTool::Eraser => "Left-click/drag: erase  |  Right-drag: pan  |  Ctrl+Z/Y: undo/redo",
+            }
         } else if self.is_admin_session || extras.is_admin || snap.is_admin {
             "Click bed: teleport  |  Right-click map: teleport / pin  |  Right-click player: actions"
         } else {
@@ -2990,7 +3418,7 @@ impl MapUiState {
             let sy = map_y + map_h;
             draw_ark_box(ctx, px + 2.0, sy, total_w - 4.0, sub_bar_h, false);
             if self.draw_mode {
-                self.draw_drawing_bar(ctx, px + 8.0, sy + 4.0);
+                self.draw_drawing_bar(ctx, px + 8.0, sy + 4.0, total_w - 16.0);
             } else if let Some(wp) = self.selected_wp_id.as_deref().and_then(|id| waypoints.iter().find(|w| w.id == id)) {
                 self.draw_waypoint_bar(ctx, px + 8.0, sy + 4.0, total_w - 16.0, wp);
             }
@@ -3027,28 +3455,107 @@ impl MapUiState {
         self.hit_boxes.push(HitBox { x, y, w, h, id: HitId::TopSuicide });
     }
 
-    fn draw_drawing_bar(&mut self, ctx: &mut DrawList, mut x: f32, y: f32) {
-        ctx.draw_text(x, y + 3.0, "Brush:", FontKind::Small, 0.78, palette::TEXT_MUTED);
-        x += 44.0;
+    fn draw_drawing_bar(&mut self, ctx: &mut DrawList, mut x: f32, y: f32, avail_w: f32) {
+        let narrow = avail_w < 430.0;
+        let compact = avail_w < 540.0;
+
+        // Tool selector: Pen | Line | Eraser
+        let (pen_lbl, line_lbl, erase_lbl, pen_w, line_w, erase_w, gap) = if narrow {
+            ("P", "L", "E", 20.0, 20.0, 20.0, 2.0)
+        } else if compact {
+            ("Pen", "Line", "Erase", 28.0, 30.0, 38.0, 2.0)
+        } else {
+            ("Pen", "Line", "Eraser", 34.0, 36.0, 48.0, 3.0)
+        };
+        self.draw_btn(ctx, x, y, pen_w, 20.0, pen_lbl, self.draw_tool == DrawTool::Pen, HitId::DrawToolPen);
+        x += pen_w + gap;
+        self.draw_btn(ctx, x, y, line_w, 20.0, line_lbl, self.draw_tool == DrawTool::Line, HitId::DrawToolLine);
+        x += line_w + gap;
+        self.draw_btn(ctx, x, y, erase_w, 20.0, erase_lbl, self.draw_tool == DrawTool::Eraser, HitId::DrawToolEraser);
+        x += erase_w + if compact { 4.0 } else { 6.0 };
+
+        // 6 color swatches
+        let (sw_sz, sw_step) = if narrow {
+            (11.0, 13.0)
+        } else if compact {
+            (12.0, 15.0)
+        } else {
+            (14.0, 18.0)
+        };
+        let sw_y = y + (20.0 - sw_sz) * 0.5;
         for (i, hex) in COLOR_SWATCHES.iter().enumerate() {
-            ctx.fill_rect(x, y + 2.0, 16.0, 16.0, Color::from_hex(hex, 1.0));
-            let bcol = if i == self.draw_color_idx { palette::TEXT_PRIMARY } else { palette::BORDER };
-            ctx.stroke_rect(x, y + 2.0, 16.0, 16.0, if i == self.draw_color_idx { 2.0 } else { 1.0 }, bcol);
-            self.hit_boxes.push(HitBox { x, y: y + 2.0, w: 16.0, h: 16.0, id: HitId::DrawColor(i) });
-            x += 20.0;
+            let active = i == self.draw_color_idx && self.draw_tool != DrawTool::Eraser;
+            ctx.fill_rect(x, sw_y, sw_sz, sw_sz, Color::from_hex(hex, 1.0));
+            let bcol = if active { palette::TEXT_PRIMARY } else { palette::BORDER };
+            ctx.stroke_rect(x, sw_y, sw_sz, sw_sz, if active { 2.0 } else { 1.0 }, bcol);
+            self.hit_boxes.push(HitBox { x, y: sw_y, w: sw_sz, h: sw_sz, id: HitId::DrawColor(i) });
+            x += sw_step;
         }
-        x += 8.0;
-        self.draw_btn(ctx, x, y, 22.0, 20.0, "-", false, HitId::DrawWidthMinus);
-        x += 24.0;
-        ctx.draw_text_centered(x + 16.0, y + 10.0, &format!("{:.1}", self.draw_width), FontKind::Small, 0.76, palette::TEXT_PRIMARY, true, true);
-        x += 34.0;
-        self.draw_btn(ctx, x, y, 22.0, 20.0, "+", false, HitId::DrawWidthPlus);
-        x += 30.0;
-        self.draw_btn(ctx, x, y, 86.0, 20.0, &format!("Share: {}", self.draw_scope.label()), self.draw_scope != ShareScope::Private, HitId::DrawScope);
-        x += 92.0;
-        self.draw_btn(ctx, x, y, 44.0, 20.0, "Undo", false, HitId::DrawUndo);
-        x += 48.0;
-        self.draw_btn(ctx, x, y, 48.0, 20.0, "Clear", false, HitId::DrawClear);
+        x += if compact { 3.0 } else { 4.0 };
+
+        // Stroke width stepper: - 2.5 +
+        let (pm_w, val_w) = if narrow {
+            (15.0, 18.0)
+        } else if compact {
+            (16.0, 20.0)
+        } else {
+            (18.0, 24.0)
+        };
+        self.draw_btn(ctx, x, y, pm_w, 20.0, "-", false, HitId::DrawWidthMinus);
+        x += pm_w + 1.0;
+        ctx.draw_text_centered(
+            x + val_w * 0.5,
+            y + 10.0,
+            &format!("{:.1}", self.draw_width),
+            FontKind::Small,
+            if narrow { 0.68 } else { 0.74 },
+            palette::TEXT_PRIMARY,
+            true,
+            true,
+        );
+        x += val_w + 1.0;
+        self.draw_btn(ctx, x, y, pm_w, 20.0, "+", false, HitId::DrawWidthPlus);
+        x += pm_w + if compact { 4.0 } else { 6.0 };
+
+        // Share scope button
+        let scope_short = match self.draw_scope {
+            ShareScope::Everyone => "All",
+            ShareScope::Tribe => if narrow { "Trb" } else { "Tribe" },
+            ShareScope::Friends => if narrow { "Frd" } else { "Friends" },
+            ShareScope::Private => if narrow { "Prv" } else if compact { "Priv" } else { "Private" },
+        };
+        let (scope_lbl, scope_w) = if narrow {
+            (scope_short.to_string(), 36.0)
+        } else if compact {
+            (scope_short.to_string(), 54.0)
+        } else {
+            (format!("Share: {scope_short}"), 86.0)
+        };
+        self.draw_btn(
+            ctx,
+            x,
+            y,
+            scope_w,
+            20.0,
+            &scope_lbl,
+            self.draw_scope != ShareScope::Private,
+            HitId::DrawScope,
+        );
+        x += scope_w + if compact { 3.0 } else { 6.0 };
+
+        // Undo | Redo | Clear
+        let (undo_lbl, redo_lbl, clr_lbl, undo_w, redo_w, clr_w) = if narrow {
+            ("Und", "Red", "Clr", 28.0, 28.0, 28.0)
+        } else if compact {
+            ("Undo", "Redo", "Clr", 34.0, 34.0, 30.0)
+        } else {
+            ("Undo", "Redo", "Clear", 40.0, 40.0, 44.0)
+        };
+        self.draw_btn(ctx, x, y, undo_w, 20.0, undo_lbl, false, HitId::DrawUndo);
+        x += undo_w + gap;
+        self.draw_btn(ctx, x, y, redo_w, 20.0, redo_lbl, !self.redo_strokes.is_empty(), HitId::DrawRedo);
+        x += redo_w + gap;
+        self.draw_btn(ctx, x, y, clr_w, 20.0, clr_lbl, false, HitId::DrawClear);
     }
 
     fn draw_waypoint_bar(&mut self, ctx: &mut DrawList, mut x: f32, y: f32, avail_w: f32, wp: &Waypoint) {
@@ -3524,6 +4031,158 @@ impl MapUiState {
         ctx.draw_text_centered(x + w - 43.0, *cy + 9.0, val, FontKind::Small, 0.74, palette::TEXT_PRIMARY, true, true);
         self.draw_btn(ctx, x + w - 20.0, *cy, 20.0, 18.0, "+", false, plus_id);
         *cy += 21.0;
+    }
+}
+
+/// Bulletproof drawing ownership predicate used by Undo, Clear, Eraser, and right-click delete.
+/// Allows editing own strokes (by Steam64 or `drw_<tail>_` ID prefix to heal legacy `owner_steam64 == 0`
+/// drawings already in `map-shared.json`), same-tribe drawings (`tribe_id >= 50_000`), and any stroke as admin.
+pub fn can_edit_stroke(s: &DrawStroke, snap: &WorldHudSnapshot, is_admin: bool) -> bool {
+    if is_admin || snap.is_admin {
+        return true;
+    }
+    if snap.steam_id != 0 && s.owner_steam_id == snap.steam_id {
+        return true;
+    }
+    if snap.steam_id != 0 {
+        let prefix = format!("drw_{:05}_", snap.steam_id % 100_000);
+        if s.id.starts_with(&prefix) {
+            return true;
+        }
+    }
+    if s.owner_steam_id == 0
+        && (s.owner_name == "You" || (snap.tribe_id >= 50_000 && s.tribe_id == snap.tribe_id))
+    {
+        return true;
+    }
+    snap.tribe_id >= 50_000 && s.tribe_id == snap.tribe_id
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn project_to_minimap_unclamped(
+    u: f32,
+    v: f32,
+    pu: f32,
+    pv: f32,
+    zoom: f32,
+    heading_up: bool,
+    yaw_deg: f32,
+    rect: MinimapRect,
+) -> [f32; 2] {
+    let uv_half = (0.5 / zoom.max(1.0)).min(0.5).max(1e-5);
+    let rot_rad = if heading_up { coords::heading_up_rot_rad(yaw_deg) } else { 0.0 };
+    let du = (u - pu) / uv_half;
+    let dv = (v - pv) / uv_half;
+    let (s, c) = (-rot_rad).sin_cos();
+    let rx = du * c - dv * s;
+    let ry = du * s + dv * c;
+    [rect.cx + rx * rect.half_size, rect.cy + ry * rect.half_size]
+}
+
+fn clip_segment_to_circle(
+    a: [f32; 2],
+    b: [f32; 2],
+    cx: f32,
+    cy: f32,
+    r: f32,
+) -> Option<([f32; 2], [f32; 2])> {
+    if r <= 0.0 {
+        return None;
+    }
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    let fx = a[0] - cx;
+    let fy = a[1] - cy;
+    let aq = dx * dx + dy * dy;
+    let r2 = r * r;
+    if aq < 1e-6 {
+        return (fx * fx + fy * fy <= r2).then_some((a, b));
+    }
+    let bq = 2.0 * (fx * dx + fy * dy);
+    let cq = fx * fx + fy * fy - r2;
+    let disc = bq * bq - 4.0 * aq * cq;
+    if disc < 0.0 {
+        return None;
+    }
+    let sd = disc.sqrt();
+    let t0 = ((-bq - sd) / (2.0 * aq)).max(0.0);
+    let t1 = ((-bq + sd) / (2.0 * aq)).min(1.0);
+    if t0 > t1 {
+        return None;
+    }
+    Some(([a[0] + t0 * dx, a[1] + t0 * dy], [a[0] + t1 * dx, a[1] + t1 * dy]))
+}
+
+/// Renders a smooth, high-contrast polyline with a dark casing, round interior joins, and round
+/// endcaps, optionally clipped cleanly to `[min_x, min_y, max_x, max_y]`.
+fn draw_styled_stroke(
+    ctx: &mut DrawList,
+    screen_pts: &[[f32; 2]],
+    clip_rect: Option<[f32; 4]>,
+    width: f32,
+    col: Color,
+    casing_alpha: f32,
+) {
+    if screen_pts.is_empty() {
+        return;
+    }
+    if screen_pts.len() == 1 {
+        let p = screen_pts[0];
+        let inside = clip_rect.is_none_or(|[x0, y0, x1, y1]| {
+            p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1
+        });
+        if inside {
+            let r = (width * 0.5).max(1.0);
+            let casing_col = Color::hex(0x00080D, casing_alpha);
+            ctx.fill_circle(p[0], p[1], r + 1.1, 10, casing_col);
+            ctx.fill_circle(p[0], p[1], r, 10, col);
+        }
+        return;
+    }
+    let mut chains: Vec<Vec<[f32; 2]>> = Vec::new();
+    if let Some([min_x, min_y, max_x, max_y]) = clip_rect {
+        let mut cur: Vec<[f32; 2]> = Vec::new();
+        for w in screen_pts.windows(2) {
+            if let Some((ca, cb)) = clip_segment_to_rect(w[0], w[1], min_x, min_y, max_x, max_y) {
+                let cont = cur.last().is_some_and(|p| (p[0] - ca[0]).hypot(p[1] - ca[1]) <= 0.5);
+                if cont {
+                    cur.push(cb);
+                } else {
+                    if cur.len() >= 2 {
+                        chains.push(std::mem::take(&mut cur));
+                    } else {
+                        cur.clear();
+                    }
+                    cur.push(ca);
+                    cur.push(cb);
+                }
+            } else if cur.len() >= 2 {
+                chains.push(std::mem::take(&mut cur));
+            } else {
+                cur.clear();
+            }
+        }
+        if cur.len() >= 2 {
+            chains.push(cur);
+        }
+    } else {
+        chains.push(screen_pts.to_vec());
+    }
+
+    let casing_col = Color::hex(0x00080D, casing_alpha);
+    let casing_w = width + 2.2;
+    let casing_r = casing_w * 0.5;
+    let main_r = width * 0.5;
+    for chain in &chains {
+        ctx.draw_polyline(chain, casing_w, casing_col);
+        for pt in chain {
+            ctx.fill_circle(pt[0], pt[1], casing_r, 8, casing_col);
+        }
+        ctx.draw_polyline(chain, width, col);
+        for pt in chain {
+            ctx.fill_circle(pt[0], pt[1], main_r, 8, col);
+        }
     }
 }
 
@@ -4954,5 +5613,228 @@ mod tests {
         let full_btns = ui.hit_boxes.iter().filter(|b| matches!(b.id, HitId::SetLayerFull(_))).count();
         assert_eq!(mini_btns, 14);
         assert_eq!(full_btns, 14);
+    }
+
+    #[test]
+    fn legacy_zero_steam64_strokes_support_undo_redo_clear_and_eraser() {
+        let mut ui = MapUiState::default();
+        ui.full_open = true;
+        ui.interactive = true;
+        ui.draw_mode = true;
+        ui.last_viewport = FullMapViewport {
+            x: 100.0,
+            y: 100.0,
+            w: 500.0,
+            h: 500.0,
+            center_u: 0.5,
+            center_v: 0.5,
+            zoom: 1.0,
+        };
+        let snap = WorldHudSnapshot {
+            steam_id: 76561198090749127,
+            tribe_id: 100_001,
+            ..Default::default()
+        };
+        let atlas = builtin_fallback_atlas("TheIsland");
+        let mut cfg = MapSettings::default();
+        let mut wps = Vec::new();
+        let legacy_a = DrawStroke {
+            id: "drw_49127_1".into(),
+            owner_steam_id: 0,
+            owner_name: "Jon".into(),
+            tribe_id: 100_001,
+            scope: ShareScope::Everyone,
+            color_hex: "FFB020".into(),
+            width_px: 3.0,
+            points: vec![[2000, 2000], [8000, 2000]],
+        };
+        let legacy_b = DrawStroke {
+            id: "drw_49127_2".into(),
+            owner_steam_id: 0,
+            owner_name: "Jon".into(),
+            tribe_id: 100_001,
+            scope: ShareScope::Everyone,
+            color_hex: "3DA66B".into(),
+            width_px: 3.0,
+            points: vec![[2000, 5000], [8000, 5000]],
+        };
+        let rival_stroke = DrawStroke {
+            id: "drw_99999_1".into(),
+            owner_steam_id: 76561198000099999,
+            owner_name: "Rival".into(),
+            tribe_id: 200_002,
+            scope: ShareScope::Everyone,
+            color_hex: "D95848".into(),
+            width_px: 3.0,
+            points: vec![[2000, 8000], [8000, 8000]],
+        };
+        let mut strokes = vec![rival_stroke.clone(), legacy_a.clone(), legacy_b.clone()];
+
+        // 1. Undo removes legacy_b (NOT rival), pushes onto redo_strokes, emits mapdraw_del!
+        let mut undo_acts = Vec::new();
+        ui.apply_hit(HitId::DrawUndo, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut undo_acts);
+        assert_eq!(strokes.len(), 2);
+        assert!(!strokes.iter().any(|s| s.id == "drw_49127_2"));
+        assert_eq!(ui.redo_strokes.len(), 1);
+        assert!(undo_acts.iter().any(|a| matches!(a, UiAction::SendWire(s) if s == "mapdraw_del drw_49127_2")));
+
+        // 2. Redo restores legacy_b and re-syncs mapdraw!
+        let mut redo_acts = Vec::new();
+        ui.apply_hit(HitId::DrawRedo, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut redo_acts);
+        assert_eq!(strokes.len(), 3);
+        assert!(strokes.iter().any(|s| s.id == "drw_49127_2"));
+        assert!(ui.redo_strokes.is_empty());
+        assert!(redo_acts.iter().any(|a| matches!(a, UiAction::SendWire(s) if s.starts_with("mapdraw drw_49127_2|"))));
+
+        // 3. Eraser hovers and erases legacy_a at midpoint UV (0.5, 0.2) -> screen (350, 200), pushing to redo_strokes!
+        ui.draw_tool = DrawTool::Eraser;
+        ui.handle_event_with_settings(
+            UiEvent::MouseMove { x: 350.0, y: 200.0 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert_eq!(ui.hovered_stroke_id.as_deref(), Some("drw_49127_1"));
+        let erase_acts = ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: 350.0, y: 200.0, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        ui.handle_event_with_settings(
+            UiEvent::LeftUp { x: 350.0, y: 200.0 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(!strokes.iter().any(|s| s.id == "drw_49127_1"));
+        assert_eq!(ui.redo_strokes.len(), 1);
+        assert!(erase_acts.iter().any(|a| matches!(a, UiAction::SendWire(s) if s == "mapdraw_del drw_49127_1")));
+
+        // 4. Ctrl+Y restores erased stroke, then Clear deletes BOTH legacy strokes while keeping rival's untouched!
+        let ky_acts = ui.handle_event_with_settings(
+            UiEvent::KeyRedo,
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(strokes.iter().any(|s| s.id == "drw_49127_1"));
+        assert!(ky_acts.iter().any(|a| matches!(a, UiAction::SendWire(s) if s.starts_with("mapdraw drw_49127_1|"))));
+
+        let mut clear_acts = Vec::new();
+        ui.apply_hit(HitId::DrawClear, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut clear_acts);
+        assert_eq!(strokes.len(), 1);
+        assert_eq!(strokes[0].id, "drw_99999_1");
+        assert!(clear_acts.iter().any(|a| matches!(a, UiAction::SendWire(s) if s == "mapdraw_del drw_49127_1")));
+        assert!(clear_acts.iter().any(|a| matches!(a, UiAction::SendWire(s) if s == "mapdraw_del drw_49127_2")));
+        assert!(ui.toast.as_ref().is_some_and(|(m, _, _)| m == "Cleared 2 drawing(s)"));
+    }
+
+    #[test]
+    fn line_tool_pen_full_length_and_right_drag_pan_in_draw_mode() {
+        let mut ui = MapUiState::default();
+        ui.full_open = true;
+        ui.interactive = true;
+        ui.draw_mode = true;
+        ui.zoom = 2.0;
+        ui.pan_u = 0.5;
+        ui.pan_v = 0.5;
+        ui.last_viewport = FullMapViewport {
+            x: 100.0,
+            y: 100.0,
+            w: 500.0,
+            h: 500.0,
+            center_u: 0.5,
+            center_v: 0.5,
+            zoom: 2.0,
+        };
+        let snap = WorldHudSnapshot { steam_id: 76561198000000001, tribe_id: 50001, ..Default::default() };
+        let atlas = builtin_fallback_atlas("TheIsland");
+        let mut cfg = MapSettings::default();
+        let mut wps = Vec::new();
+        let mut strokes = Vec::new();
+
+        // 1. Line tool commits a crisp 2-point straight stroke from start to end.
+        ui.draw_tool = DrawTool::Line;
+        ui.handle_event_with_settings(UiEvent::LeftDown { x: 150.0, y: 150.0, shift: false }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        ui.handle_event_with_settings(UiEvent::MouseMove { x: 300.0, y: 250.0 }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        ui.handle_event_with_settings(UiEvent::MouseMove { x: 550.0, y: 450.0 }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        ui.handle_event_with_settings(UiEvent::LeftUp { x: 550.0, y: 450.0 }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        assert_eq!(strokes.len(), 1);
+        assert_eq!(strokes[0].points.len(), 2);
+
+        // 2. Pen tool draws a long wavy curve (>150 sampled points) and preserves the tail without truncating!
+        ui.draw_tool = DrawTool::Pen;
+        ui.handle_event_with_settings(UiEvent::LeftDown { x: 120.0, y: 300.0, shift: false }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        for i in 1..=180 {
+            let x = 120.0 + (i as f32) * 2.5;
+            let y = 300.0 + ((i as f32) * 0.55).sin() * 40.0;
+            ui.handle_event_with_settings(UiEvent::MouseMove { x, y }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        }
+        let end_x = 120.0 + 180.0 * 2.5;
+        let end_y = 300.0 + (180.0f32 * 0.55).sin() * 40.0;
+        ui.handle_event_with_settings(UiEvent::LeftUp { x: end_x, y: end_y }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        assert_eq!(strokes.len(), 2);
+        let pen_stroke = &strokes[1];
+        assert!(pen_stroke.points.len() <= MAX_WIRE_DRAW_POINTS);
+        let (exp_u, exp_v) = fullmap_screen_to_uv(end_x, end_y, ui.last_viewport).unwrap();
+        let last = pen_stroke.points.last().unwrap();
+        assert!((last[0] as f32 - exp_u * 10_000.0).abs() <= 5.0, "pen tail was truncated: {last:?}");
+        assert!((last[1] as f32 - exp_v * 10_000.0).abs() <= 5.0, "pen tail was truncated: {last:?}");
+
+        // 3. Right-drag in draw_mode pans cleanly without creating a stroke or waypoint!
+        let pan_u_before = ui.pan_u;
+        let pan_v_before = ui.pan_v;
+        ui.handle_event_with_settings(UiEvent::RightDown { x: 350.0, y: 350.0 }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        assert!(ui.right_dragging_pan);
+        ui.handle_event_with_settings(UiEvent::MouseMove { x: 420.0, y: 390.0 }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        ui.handle_event_with_settings(UiEvent::RightUp { x: 420.0, y: 390.0 }, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        assert!(!ui.right_dragging_pan);
+        assert!(ui.pan_u < pan_u_before && ui.pan_v < pan_v_before, "right-drag should pan map");
+        assert_eq!(strokes.len(), 2, "right-drag pan must not create a stroke");
+        assert!(wps.is_empty(), "right-drag pan must not create a waypoint");
+
+        // 4. Drawing toolbar fits cleanly inside a narrow map panel without clipping past its right edge!
+        let mut narrow_list = DrawList::new(640.0, 480.0);
+        ui.draw_to_list(&mut narrow_list, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &MapDrawExtras::default(), &|_| false);
+        let panel_right = ui.last_panel_rect[0] + ui.last_panel_rect[2];
+        for hb in &ui.hit_boxes {
+            if matches!(
+                hb.id,
+                HitId::DrawToolPen
+                    | HitId::DrawToolLine
+                    | HitId::DrawToolEraser
+                    | HitId::DrawColor(_)
+                    | HitId::DrawWidthMinus
+                    | HitId::DrawWidthPlus
+                    | HitId::DrawScope
+                    | HitId::DrawUndo
+                    | HitId::DrawRedo
+                    | HitId::DrawClear
+            ) {
+                assert!(
+                    hb.x + hb.w <= panel_right + 1.0,
+                    "draw toolbar button {:?} overflowed panel right edge ({} > {panel_right})",
+                    hb.id,
+                    hb.x + hb.w
+                );
+            }
+        }
     }
 }
