@@ -10,8 +10,11 @@ use crate::{BIT_RAM_OPT, active};
 use ark_contracts::kv::{atomic_write_logged, json_escape};
 use ark_contracts::paths::resolve_state_dir;
 use ark_server_abi::offsets::{
-    FMEMORY_FREE, GUOBJECT_CHUNKS, GUOBJECT_NUM, NAMES_PTR, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME, RF_PENDING_KILL,
-    STRUCT_SCRIPT,
+    ANIM_SEQ_SERIALIZE as ANIM_SEQ_SERIALIZE_ADDR, ANIM_SEQ_SERIALIZE_PROLOGUE, FMEMORY_FREE, GUOBJECT_CHUNKS,
+    GUOBJECT_NUM, HISM_SERIALIZE_TREE as HISM_SERIALIZE_TREE_ADDR, HISM_SERIALIZE_TREE_PROLOGUE,
+    ISM_SERIALIZE as ISM_SERIALIZE_ADDR, ISM_SERIALIZE_PROLOGUE, NAMES_PTR, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME,
+    PHYSX_HF_LOAD as HF_LOAD_ADDR, PHYSX_HF_LOAD_PROLOGUE as HF_LOAD_PROLOGUE, RF_PENDING_KILL, STRUCT_SCRIPT,
+    TELEMETRY_STARTUP as TELEMETRY_STARTUP_ADDR, TELEMETRY_STARTUP_PROLOGUE,
 };
 use ark_server_abi::reflect::name as fname_name;
 use ark_server_abi::watch::DirWatch;
@@ -46,26 +49,14 @@ const FEXPANDED_OCTREE_NODE_SIZE: usize = 0x4c;
 /// Verified Linux `UInstancedStaticMeshComponent::PerInstanceSMData` (+0x6e8, stride 0x50).
 const ISM_PER_INSTANCE_DATA: usize = 0x6e8;
 const ISM_INSTANCE_ELEM_SIZE: usize = 0x50;
-/// Verified Linux `FArchive::ArIsLoading` (+0x38) and `ArIsPersistent` (+0x4b).
+/// Verified Linux `FArchive::ArIsLoading` (+0x38) and `ArIsSaving` (+0x39).
 const ARCHIVE_IS_LOADING: usize = 0x38;
-const ARCHIVE_IS_PERSISTENT: usize = 0x4b;
+const ARCHIVE_IS_SAVING: usize = 0x39;
 /// Verified Linux `physx::Gu::HeightField` fields (`0x3c3a3e3`, `0x3c39840`).
 const HF_FLAGS_OFF: usize = 0x0a;
 const HF_COLS_OFF: usize = 0x38;
 const HF_ROWS_OFF: usize = 0x3c;
 const HF_SAMPLES_OFF: usize = 0x50;
-
-/// Verified Linux hook addresses & prologues.
-const ANIM_SEQ_SERIALIZE_ADDR: usize = 0x2a7cf20;
-const ANIM_SEQ_SERIALIZE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53];
-const HF_LOAD_ADDR: usize = 0x3c3a180;
-const HF_LOAD_PROLOGUE: &[u8] = &[0x55, 0x41, 0x57, 0x41, 0x56, 0x53];
-const HISM_SERIALIZE_TREE_ADDR: usize = 0x2660ae0;
-const HISM_SERIALIZE_TREE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
-const ISM_SERIALIZE_ADDR: usize = 0x2699490;
-const ISM_SERIALIZE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50];
-const TELEMETRY_STARTUP_ADDR: usize = 0x3e09a80;
-const TELEMETRY_STARTUP_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
 
 static ANIM_SEQ_SERIALIZE_ORIG: AtomicUsize = AtomicUsize::new(0);
 static HF_LOAD_ORIG: AtomicUsize = AtomicUsize::new(0);
@@ -196,7 +187,7 @@ extern "C" fn hook_ism_serialize(this: usize, ar: usize) {
         return;
     }
     if unsafe { *((ar + ARCHIVE_IS_LOADING) as *const u8) } == 0
-        || unsafe { *((ar + ARCHIVE_IS_PERSISTENT) as *const u8) } == 0
+        || unsafe { *((ar + ARCHIVE_IS_SAVING) as *const u8) } != 0
     {
         return;
     }
@@ -407,10 +398,14 @@ pub(crate) fn on_tick(_gm: usize) {
     {
         let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
         let anims = unsafe { trim::trim_all_stasised_wild_dino_anims() };
+        let (total_trimmed, _) = trim::stats();
+        if anims == 0 && total_trimmed > 0 {
+            unsafe { trim::collect_garbage_full() };
+        }
         cas::drop_cold_pages_global();
         purge_jemalloc_arenas();
         eprintln!(
-            "arkfix: ram post-stasis trim: anims_trimmed={anims} ov_slack_freed={:.1}M; scheduling cold reclaim (+5s clear, +25s observe)",
+            "arkfix: ram post-stasis trim: anims_trimmed={anims} (total={total_trimmed}) ov_slack_freed={:.1}M; scheduling cold reclaim (+5s clear, +25s observe)",
             mb(ov_b),
         );
         cold::schedule_post_boot_reclaim(5, 25);

@@ -7,16 +7,13 @@
 //! and true in-place `realloc`, AND give us a 2-instruction `is_cas_ptr(ptr)` guard so any
 //! `ArkCas` file-backed buffer can be safely passed to `FMemory::Free` or `FMemory::Realloc`.
 use super::cas;
+use ark_server_abi::offsets::{
+    FMALLOC_ANSI_FREE as ANSI_FREE_ADDR, FMALLOC_ANSI_FREE_PROLOGUE as ANSI_FREE_PROLOGUE,
+    FMALLOC_ANSI_MALLOC as ANSI_MALLOC_ADDR, FMALLOC_ANSI_MALLOC_PROLOGUE as ANSI_MALLOC_PROLOGUE,
+    FMALLOC_ANSI_REALLOC as ANSI_REALLOC_ADDR, FMALLOC_ANSI_REALLOC_PROLOGUE as ANSI_REALLOC_PROLOGUE, GMALLOC_PTR,
+};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
-
-const GMALLOC_PTR: usize = 0x59208c8;
-const ANSI_MALLOC_ADDR: usize = 0x1b54180;
-const ANSI_MALLOC_PROLOGUE: [u8; 12] = [0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x41, 0x89];
-const ANSI_REALLOC_ADDR: usize = 0x1b54200;
-const ANSI_REALLOC_PROLOGUE: [u8; 12] = [0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54];
-const ANSI_FREE_ADDR: usize = 0x1b542e0;
-const ANSI_FREE_PROLOGUE: [u8; 12] = [0x48, 0x85, 0xf6, 0x74, 0x09, 0x48, 0x8b, 0x7e, 0xf8, 0xe9, 0xb2, 0x37];
 
 /// Exported by gen 1 so hot-swapped generations know whether `FMallocAnsi` has the zero-header + CAS guard.
 #[unsafe(no_mangle)]
