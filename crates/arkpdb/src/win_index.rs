@@ -1,20 +1,22 @@
 //! Persistent Win64 PE+PDB binary index model, builder, and disk cache.
 use crate::codec::{write_str, write_u32, write_u64, Cursor};
 pub use crate::scan::{
-    clean_base_name, demangle_full, demangle_name_only, hash_file_128, hex_short, index_dir,
-    is_f32_load_mnemonic, is_f64_load_mnemonic, is_notable_f32, is_notable_f64,
-    is_notable_int_const, pe_read_bytes, pe_string_at, pdb_fingerprint,
+    clean_base_name, demangle_full, demangle_name_only, hash_file_128, hash_file_128_cached,
+    hex_short, index_dir, is_f32_load_mnemonic, is_f64_load_mnemonic, is_notable_f32,
+    is_notable_f64, is_notable_int_const, pe_read_bytes, pe_string_at, pdb_fingerprint,
 };
 use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 use object::{Object, ObjectSection, SectionKind};
 use pdb::{FallibleIterator, PDB};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-const MAGIC: &[u8; 8] = b"ARKWIN03";
-const VERSION: u32 = 3;
+const MAGIC: &[u8; 8] = b"ARKWIN04";
+const VERSION: u32 = 4;
+const HEADER_OFFSETS_POS: u64 = 52;
+const HEADER_LEN: u64 = 68;
 
 pub const RW_READ: u8 = 1;
 pub const RW_WRITE: u8 = 2;
@@ -173,6 +175,12 @@ impl WinIndex {
         out
     }
 
+    /// Resolve a vtable query (exact mangled `??_7...`, plain class name, UE prefix fallback,
+    /// case-insensitive name, or unambiguous substring) against this index's vtable table.
+    pub fn resolve_vtables(&self, query: &str) -> VtableResolution {
+        resolve_vtables_in(&self.vtables, query)
+    }
+
     /// Resolve a user query (0xRVA, exact pretty name, exact mangled name, or substring) to matching func IDs.
     pub fn resolve_funcs(&self, query: &str, max: usize) -> Vec<usize> {
         if let Some(hex) = query.strip_prefix("0x").or_else(|| query.strip_prefix("0X")) {
@@ -262,6 +270,193 @@ fn vtable_class_name(mangled: &str) -> String {
     mangled.to_string()
 }
 
+/// Result of resolving a `pdbscan vtable` query against indexed vtables.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VtableResolution {
+    /// Exact or unambiguous vtable indices (multiple when the class uses multiple inheritance).
+    Matched(Vec<usize>),
+    /// Query only matched as an ambiguous substring across multiple distinct classes.
+    Ambiguous(Vec<usize>),
+    /// No match; carries up to 3 fuzzy class-name suggestions.
+    NotFound(Vec<String>),
+}
+
+/// Fully hydrated vtable returned by [`query_vtables_fast`] without loading all 400k functions.
+#[derive(Clone, Debug)]
+pub struct ResolvedVtable {
+    pub rva: u32,
+    pub name: String,
+    pub class_name: String,
+    /// Mangled symbol names for each slot in slot order.
+    pub slot_mangled: Vec<String>,
+}
+
+/// Output of [`query_vtables_fast`].
+#[derive(Clone, Debug)]
+pub enum FastVtableResult {
+    Matched(Vec<ResolvedVtable>),
+    Ambiguous(Vec<VtableEntry>),
+    NotFound(Vec<String>),
+}
+
+fn extract_vtable_class_from_query(query: &str) -> String {
+    let dem = vtable_class_name(query);
+    if dem != query {
+        return dem;
+    }
+    if let Some(rest) = query.strip_prefix("??_7") {
+        if let Some(end) = rest.find("@@") {
+            let parts: Vec<&str> = rest[..end].split('@').filter(|p| !p.is_empty()).collect();
+            if !parts.is_empty() {
+                return parts.into_iter().rev().collect::<Vec<_>>().join("::");
+            }
+        }
+    }
+    query.to_string()
+}
+
+/// Resolve a `vtable` query against a slice of [`VtableEntry`] records.
+/// Supports exact mangled symbols (`??_7...`), plain class names (`AShooterHUD`, `UPendingNetGame`),
+/// UE prefix fallback (`ShooterHUD` -> `AShooterHUD`), multiple-inheritance base vtables, and
+/// guessed mangled symbols (`??_7UPendingNetGame@@6B@` -> all `UPendingNetGame` base vtables).
+pub fn resolve_vtables_in(vtables: &[VtableEntry], query: &str) -> VtableResolution {
+    let q = query.trim();
+    if q.is_empty() {
+        return VtableResolution::NotFound(Vec::new());
+    }
+
+    // 1. Exact mangled symbol match.
+    let exact_mangled: Vec<usize> = vtables
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.name == q)
+        .map(|(i, _)| i)
+        .collect();
+    if !exact_mangled.is_empty() {
+        return VtableResolution::Matched(exact_mangled);
+    }
+
+    // 2. If user passed a `??_7...` symbol that didn't match verbatim (e.g. multiple-inheritance
+    //    `??_7UPendingNetGame@@6B@`), extract the class name and resolve all of its base vtables.
+    let cls_owned = if q.starts_with("??_7") {
+        extract_vtable_class_from_query(q)
+    } else {
+        clean_base_name(q)
+    };
+    let cls = cls_owned.as_str();
+
+    // 3. Exact case-sensitive class_name match (returns all base vtables for multiple inheritance).
+    let exact_cls: Vec<usize> = vtables
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.class_name == cls)
+        .map(|(i, _)| i)
+        .collect();
+    if !exact_cls.is_empty() {
+        return VtableResolution::Matched(exact_cls);
+    }
+
+    // 4. Exact UE prefix fallback (A/U/F/S/I).
+    for prefix in ["A", "U", "F", "S", "I"] {
+        let cand = format!("{prefix}{cls}");
+        let hits: Vec<usize> = vtables
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.class_name == cand)
+            .map(|(i, _)| i)
+            .collect();
+        if !hits.is_empty() {
+            return VtableResolution::Matched(hits);
+        }
+    }
+
+    // 5. Namespace suffix match (`NS::Class`).
+    let suffix = format!("::{cls}");
+    let suffix_hits: Vec<usize> = vtables
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.class_name.ends_with(&suffix))
+        .map(|(i, _)| i)
+        .collect();
+    if !suffix_hits.is_empty() {
+        return VtableResolution::Matched(suffix_hits);
+    }
+
+    // 6. Case-insensitive exact match (with UE prefix fallback and namespace suffix).
+    let cl = cls.to_ascii_lowercase();
+    let ci_exact: Vec<usize> = vtables
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.class_name.to_ascii_lowercase() == cl)
+        .map(|(i, _)| i)
+        .collect();
+    if !ci_exact.is_empty() {
+        return VtableResolution::Matched(ci_exact);
+    }
+    for prefix in ["a", "u", "f", "s", "i"] {
+        let cand = format!("{prefix}{cl}");
+        let hits: Vec<usize> = vtables
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.class_name.to_ascii_lowercase() == cand)
+            .map(|(i, _)| i)
+            .collect();
+        if !hits.is_empty() {
+            return VtableResolution::Matched(hits);
+        }
+    }
+    let suffix_l = format!("::{cl}");
+    let ci_suffix: Vec<usize> = vtables
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.class_name.to_ascii_lowercase().ends_with(&suffix_l))
+        .map(|(i, _)| i)
+        .collect();
+    if !ci_suffix.is_empty() {
+        return VtableResolution::Matched(ci_suffix);
+    }
+
+    // 7. Substring fallback: unambiguous single-class match resolves directly; multi-class returns Ambiguous.
+    let mut sub_hits: Vec<usize> = vtables
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| {
+            v.class_name.to_ascii_lowercase().contains(&cl)
+                || v.name.to_ascii_lowercase().contains(&cl)
+        })
+        .map(|(i, _)| i)
+        .collect();
+    if !sub_hits.is_empty() {
+        let distinct_classes: HashSet<&str> = sub_hits
+            .iter()
+            .map(|&i| vtables[i].class_name.as_str())
+            .collect();
+        if distinct_classes.len() == 1 {
+            return VtableResolution::Matched(sub_hits);
+        }
+        sub_hits.sort_by(|&a, &b| {
+            let an = &vtables[a].class_name;
+            let bn = &vtables[b].class_name;
+            let a_pre = an.to_ascii_lowercase().starts_with(&cl);
+            let b_pre = bn.to_ascii_lowercase().starts_with(&cl);
+            b_pre
+                .cmp(&a_pre)
+                .then(an.len().cmp(&bn.len()))
+                .then(an.cmp(bn))
+                .then(vtables[a].rva.cmp(&vtables[b].rva))
+        });
+        return VtableResolution::Ambiguous(sub_hits);
+    }
+
+    // 8. Not found: return top-3 fuzzy class-name suggestions.
+    let suggestions = crate::filter::suggest_similar(
+        cls,
+        vtables.iter().map(|v| v.class_name.as_str()),
+        3,
+    );
+    VtableResolution::NotFound(suggestions)
+}
+
 
 fn classify_mem_rw_fast(ins: &Instruction) -> u8 {
     let m = ins.mnemonic();
@@ -319,13 +514,13 @@ fn classify_mem_rw_fast(ins: &Instruction) -> u8 {
 
 /// Load a valid cached WinIndex for `(pdb_path, exe_path)`, or build and save it atomically.
 pub fn load_or_build(pdb_path: &Path, exe_path: &Path, force_rebuild: bool) -> io::Result<WinIndex> {
-    let exe_hash = hash_file_128(exe_path)?;
+    let dir = index_dir();
+    let exe_hash = hash_file_128_cached(exe_path, &dir)?;
     let pdb_fp = pdb_fingerprint(pdb_path)?;
     let stem = exe_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("binary");
-    let dir = index_dir();
     let idx_path = dir.join(format!("{stem}-{}.winidx", hex_short(&exe_hash)));
 
     if !force_rebuild && idx_path.exists() {
@@ -522,7 +717,7 @@ fn build_win_index(
             break;
         }
         let len = vtable_slots.len() as u32 - start_slot;
-        if len >= 2 {
+        if len >= 1 {
             let class_name = vtable_class_name(vname);
             vtables.push(VtableEntry {
                 rva: *vrva,
@@ -770,8 +965,11 @@ fn save_to_file(idx: &WinIndex, path: &Path) -> io::Result<()> {
         w.write_all(&idx.exe_hash)?;
         w.write_all(&idx.pdb_fp)?;
         write_u64(&mut w, idx.image_base)?;
+        // Placeholder section offsets patched below once written.
+        write_u64(&mut w, 0)?; // funcs_end_off at byte 52
+        write_u64(&mut w, 0)?; // vtables_off at byte 60
 
-        // Funcs
+        // Funcs (starts at HEADER_LEN = 68)
         write_u32(&mut w, idx.funcs.len() as u32)?;
         for f in &idx.funcs {
             write_u32(&mut w, f.rva)?;
@@ -787,6 +985,7 @@ fn save_to_file(idx: &WinIndex, path: &Path) -> io::Result<()> {
             write_str(&mut w, &f.mangled)?;
             write_str(&mut w, &f.pretty)?;
         }
+        let funcs_end_off = w.stream_position()?;
 
         // Callees / callers / func_strings
         write_u32(&mut w, idx.callees.len() as u32)?;
@@ -839,6 +1038,7 @@ fn save_to_file(idx: &WinIndex, path: &Path) -> io::Result<()> {
         }
 
         // Vtables
+        let vtables_off = w.stream_position()?;
         write_u32(&mut w, idx.vtables.len() as u32)?;
         for v in &idx.vtables {
             write_u32(&mut w, v.rva)?;
@@ -851,6 +1051,11 @@ fn save_to_file(idx: &WinIndex, path: &Path) -> io::Result<()> {
         for &s in &idx.vtable_slots {
             write_u32(&mut w, s)?;
         }
+
+        // Patch section offsets into the header.
+        w.seek(SeekFrom::Start(HEADER_OFFSETS_POS))?;
+        write_u64(&mut w, funcs_end_off)?;
+        write_u64(&mut w, vtables_off)?;
         w.flush()?;
     }
     if path.exists() {
@@ -858,6 +1063,183 @@ fn save_to_file(idx: &WinIndex, path: &Path) -> io::Result<()> {
     }
     std::fs::rename(&tmp, path)?;
     Ok(())
+}
+
+/// Fast vtable lookup (<20 ms) reading ONLY the vtable section and the matched slot function names
+/// directly from the cached `.winidx` file (builds the index automatically on first run).
+pub fn query_vtables_fast(
+    pdb_path: &Path,
+    exe_path: &Path,
+    query: &str,
+) -> io::Result<FastVtableResult> {
+    let dir = index_dir();
+    let exe_hash = hash_file_128_cached(exe_path, &dir)?;
+    let pdb_fp = pdb_fingerprint(pdb_path)?;
+    let stem = exe_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("binary");
+    let idx_path = dir.join(format!("{stem}-{}.winidx", hex_short(&exe_hash)));
+
+    if idx_path.exists() {
+        if let Ok(res) = query_vtables_from_file(&idx_path, &exe_hash, &pdb_fp, query) {
+            return Ok(res);
+        }
+    }
+
+    let idx = load_or_build(pdb_path, exe_path, false)?;
+    Ok(resolve_fast_from_index(&idx, query))
+}
+
+fn resolve_fast_from_index(idx: &WinIndex, query: &str) -> FastVtableResult {
+    match idx.resolve_vtables(query) {
+        VtableResolution::Matched(ids) => {
+            let out = ids
+                .into_iter()
+                .map(|vi| {
+                    let vt = &idx.vtables[vi];
+                    let slot_mangled = idx
+                        .vtable_slots(vi)
+                        .iter()
+                        .map(|&fid| idx.funcs[fid as usize].mangled.clone())
+                        .collect();
+                    ResolvedVtable {
+                        rva: vt.rva,
+                        name: vt.name.clone(),
+                        class_name: vt.class_name.clone(),
+                        slot_mangled,
+                    }
+                })
+                .collect();
+            FastVtableResult::Matched(out)
+        }
+        VtableResolution::Ambiguous(ids) => {
+            FastVtableResult::Ambiguous(ids.into_iter().map(|i| idx.vtables[i].clone()).collect())
+        }
+        VtableResolution::NotFound(sugg) => FastVtableResult::NotFound(sugg),
+    }
+}
+
+fn query_vtables_from_file(
+    path: &Path,
+    expected_exe: &[u8; 16],
+    expected_pdb: &[u8; 16],
+    query: &str,
+) -> io::Result<FastVtableResult> {
+    let mut f = File::open(path)?;
+    let mut hdr = [0u8; HEADER_LEN as usize];
+    f.read_exact(&mut hdr)?;
+    let mut hc = Cursor::new(&hdr);
+    if hc.take(8)? != MAGIC {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "bad magic"));
+    }
+    if hc.u32()? != VERSION {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "version mismatch"));
+    }
+    let exe_hash: [u8; 16] = hc.take(16)?.try_into().unwrap();
+    let pdb_fp: [u8; 16] = hc.take(16)?.try_into().unwrap();
+    if &exe_hash != expected_exe || &pdb_fp != expected_pdb {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "hash mismatch"));
+    }
+    let _image_base = hc.u64()?;
+    let funcs_end_off = hc.u64()?;
+    let vtables_off = hc.u64()?;
+    if funcs_end_off < HEADER_LEN || vtables_off < funcs_end_off {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid section offsets"));
+    }
+
+    // 1. Seek straight to vtables section and read only vtables + vtable_slots.
+    f.seek(SeekFrom::Start(vtables_off))?;
+    let mut vt_buf = Vec::new();
+    f.read_to_end(&mut vt_buf)?;
+    let mut vc = Cursor::new(&vt_buf);
+    let nvt = vc.u32()? as usize;
+    let mut vtables = Vec::with_capacity(nvt);
+    for _ in 0..nvt {
+        vtables.push(VtableEntry {
+            rva: vc.u32()?,
+            slots_start: vc.u32()?,
+            slots_len: vc.u32()?,
+            name: vc.str()?,
+            class_name: vc.str()?,
+        });
+    }
+    let nslots = vc.u32()? as usize;
+    let slots_raw = vc.take(nslots * 4)?;
+    let vtable_slots: Vec<u32> = slots_raw
+        .chunks_exact(4)
+        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .collect();
+
+    let matched_ids = match resolve_vtables_in(&vtables, query) {
+        VtableResolution::Matched(ids) => ids,
+        VtableResolution::Ambiguous(ids) => {
+            return Ok(FastVtableResult::Ambiguous(
+                ids.into_iter().map(|i| vtables[i].clone()).collect(),
+            ));
+        }
+        VtableResolution::NotFound(sugg) => return Ok(FastVtableResult::NotFound(sugg)),
+    };
+
+    // 2. Collect only the function IDs referenced by matched vtables.
+    let mut needed: HashMap<u32, String> = HashMap::new();
+    let mut max_fid: u32 = 0;
+    for &vi in &matched_ids {
+        let v = &vtables[vi];
+        let s = v.slots_start as usize;
+        let e = s + v.slots_len as usize;
+        if e > vtable_slots.len() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "vtable slot range OOB"));
+        }
+        for &fid in &vtable_slots[s..e] {
+            needed.insert(fid, String::new());
+            if fid > max_fid {
+                max_fid = fid;
+            }
+        }
+    }
+
+    // 3. Scan only the funcs region (skipping strings without allocation for non-needed funcs).
+    if !needed.is_empty() {
+        let funcs_len = (funcs_end_off - HEADER_LEN) as usize;
+        let mut fbuf = vec![0u8; funcs_len];
+        f.seek(SeekFrom::Start(HEADER_LEN))?;
+        f.read_exact(&mut fbuf)?;
+        let mut fc = Cursor::new(&fbuf);
+        let nfuncs = fc.u32()? as usize;
+        let stop_at = (max_fid as usize + 1).min(nfuncs);
+        for fid in 0..stop_at {
+            // 10 x u32 fixed fields = 40 bytes
+            let _ = fc.take(40)?;
+            let mlen = fc.u32()? as usize;
+            let mbytes = fc.take(mlen)?;
+            if let Some(slot) = needed.get_mut(&(fid as u32)) {
+                *slot = String::from_utf8_lossy(mbytes).into_owned();
+            }
+            let plen = fc.u32()? as usize;
+            let _ = fc.take(plen)?;
+        }
+    }
+
+    let out = matched_ids
+        .into_iter()
+        .map(|vi| {
+            let v = &vtables[vi];
+            let s = v.slots_start as usize;
+            let e = s + v.slots_len as usize;
+            let slot_mangled = vtable_slots[s..e]
+                .iter()
+                .map(|fid| needed.get(fid).cloned().unwrap_or_default())
+                .collect();
+            ResolvedVtable {
+                rva: v.rva,
+                name: v.name.clone(),
+                class_name: v.class_name.clone(),
+                slot_mangled,
+            }
+        })
+        .collect();
+    Ok(FastVtableResult::Matched(out))
 }
 
 
@@ -876,6 +1258,8 @@ fn load_from_file(path: &Path, expected_exe: &[u8; 16], expected_pdb: &[u8; 16])
         return Err(io::Error::new(io::ErrorKind::InvalidData, "hash mismatch"));
     }
     let image_base = c.u64()?;
+    let _funcs_end_off = c.u64()?;
+    let _vtables_off = c.u64()?;
 
     let nfuncs = c.u32()? as usize;
     let mut funcs = Vec::with_capacity(nfuncs);
@@ -1059,6 +1443,79 @@ mod tests {
         // Hash mismatch must invalidate
         let bad_exe_h = [9u8; 16];
         assert!(load_from_file(&tmp, &bad_exe_h, &pdb_h).is_err());
+
+        // Fast vtable reader must resolve plain class name directly from v4 .winidx
+        let fast = query_vtables_from_file(&tmp, &exe_h, &pdb_h, "ANPCZoneManager")
+            .expect("fast vtable query");
+        match fast {
+            FastVtableResult::Matched(vts) => {
+                assert_eq!(vts.len(), 1);
+                assert_eq!(vts[0].class_name, "ANPCZoneManager");
+                assert_eq!(vts[0].slot_mangled, vec!["?BeginPlay@ANPCZoneManager@@UEAAXXZ"]);
+            }
+            other => panic!("expected Matched, got {other:?}"),
+        }
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn resolve_vtables_supports_plain_class_multiple_inheritance_and_mangled() {
+        let vts = vec![
+            VtableEntry {
+                rva: 0x1000,
+                name: "??_7AShooterHUD@@6B@".into(),
+                class_name: "AShooterHUD".into(),
+                slots_start: 0,
+                slots_len: 3,
+            },
+            VtableEntry {
+                rva: 0x2000,
+                name: "??_7UPendingNetGame@@6BUObject@@@".into(),
+                class_name: "UPendingNetGame".into(),
+                slots_start: 3,
+                slots_len: 4,
+            },
+            VtableEntry {
+                rva: 0x2080,
+                name: "??_7UPendingNetGame@@6BFExec@@@".into(),
+                class_name: "UPendingNetGame".into(),
+                slots_start: 7,
+                slots_len: 1,
+            },
+            VtableEntry {
+                rva: 0x3000,
+                name: "??_7FWindowsPlatformFile@@6B@".into(),
+                class_name: "FWindowsPlatformFile".into(),
+                slots_start: 8,
+                slots_len: 5,
+            },
+        ];
+
+        // Exact mangled match returns only that single base vtable.
+        assert_eq!(
+            resolve_vtables_in(&vts, "??_7UPendingNetGame@@6BFExec@@@"),
+            VtableResolution::Matched(vec![2])
+        );
+        // Plain class name with multiple inheritance returns ALL base vtables.
+        assert_eq!(
+            resolve_vtables_in(&vts, "UPendingNetGame"),
+            VtableResolution::Matched(vec![1, 2])
+        );
+        // Guessed single-inheritance mangled symbol falls back to all UPendingNetGame vtables!
+        assert_eq!(
+            resolve_vtables_in(&vts, "??_7UPendingNetGame@@6B@"),
+            VtableResolution::Matched(vec![1, 2])
+        );
+        // Plain class name, UE prefix fallback, and case-insensitive match.
+        assert_eq!(resolve_vtables_in(&vts, "AShooterHUD"), VtableResolution::Matched(vec![0]));
+        assert_eq!(resolve_vtables_in(&vts, "ShooterHUD"), VtableResolution::Matched(vec![0]));
+        assert_eq!(resolve_vtables_in(&vts, "fwindowsplatformfile"), VtableResolution::Matched(vec![3]));
+        // Misspelled class name returns NotFound with fuzzy suggestion (never panics).
+        match resolve_vtables_in(&vts, "AShooterHudX") {
+            VtableResolution::NotFound(sugg) => {
+                assert_eq!(sugg.first().map(String::as_str), Some("AShooterHUD"));
+            }
+            other => panic!("expected NotFound with suggestions, got {other:?}"),
+        }
     }
 }

@@ -2,8 +2,8 @@
 use crate::codec::{write_str, write_u32, write_u64, Cursor};
 pub use crate::matcher::{disasm_linux_func, format_const, match_win_to_linux, MatchCandidate};
 use crate::scan::{
-    clean_base_name, demangle_name_only, elf_read_bytes, elf_string_at, hash_file_128, hex_short,
-    index_dir, is_f32_load_mnemonic as is_f32_load, is_f64_load_mnemonic as is_f64_load,
+    clean_base_name, demangle_name_only, elf_read_bytes, elf_string_at, hash_file_128_cached,
+    hex_short, index_dir, is_f32_load_mnemonic as is_f32_load, is_f64_load_mnemonic as is_f64_load,
     is_notable_f32, is_notable_f64, is_notable_int_const,
 };
 use crate::win_index::{ConstEntry, CONST_F32, CONST_F64, CONST_INT};
@@ -18,6 +18,8 @@ use std::process::Command;
 const MAGIC: &[u8; 8] = b"ARKELF02";
 const VERSION: u32 = 2;
 
+const LOCAL_MAP: &str = "/srv/ark/ShooterGameServer.map";
+const LOCAL_ELF: &str = "/srv/ark/server/ShooterGame/Binaries/Linux/ShooterGameServer";
 const REMOTE_MAP: &str = "ark:/srv/ark/ShooterGameServer.map";
 const REMOTE_ELF: &str = "ark:/srv/ark/server/ShooterGame/Binaries/Linux/ShooterGameServer";
 
@@ -115,10 +117,18 @@ impl LinuxMap {
 }
 
 pub fn default_map_path() -> PathBuf {
+    let local = Path::new(LOCAL_MAP);
+    if local.exists() {
+        return local.to_path_buf();
+    }
     index_dir().join("ShooterGameServer.map")
 }
 
 pub fn default_elf_path() -> PathBuf {
+    let local = Path::new(LOCAL_ELF);
+    if local.exists() {
+        return local.to_path_buf();
+    }
     index_dir().join("ShooterGameServer.elf")
 }
 
@@ -151,7 +161,11 @@ pub fn ensure_map(override_path: Option<&Path>, refresh: bool) -> io::Result<Pat
     if let Some(p) = override_path {
         return Ok(p.to_path_buf());
     }
-    let p = default_map_path();
+    let local = Path::new(LOCAL_MAP);
+    if local.exists() {
+        return Ok(local.to_path_buf());
+    }
+    let p = index_dir().join("ShooterGameServer.map");
     if refresh || !p.exists() {
         scp_fetch(REMOTE_MAP, &p)?;
     }
@@ -162,7 +176,11 @@ pub fn ensure_elf(override_path: Option<&Path>, refresh: bool) -> io::Result<Pat
     if let Some(p) = override_path {
         return Ok(p.to_path_buf());
     }
-    let p = default_elf_path();
+    let local = Path::new(LOCAL_ELF);
+    if local.exists() {
+        return Ok(local.to_path_buf());
+    }
+    let p = index_dir().join("ShooterGameServer.elf");
     if refresh || !p.exists() {
         scp_fetch(REMOTE_ELF, &p)?;
     }
@@ -170,8 +188,8 @@ pub fn ensure_elf(override_path: Option<&Path>, refresh: bool) -> io::Result<Pat
 }
 
 pub fn load_or_build_linux(elf_path: &Path, force_rebuild: bool) -> io::Result<LinuxIndex> {
-    let elf_hash = hash_file_128(elf_path)?;
     let dir = index_dir();
+    let elf_hash = hash_file_128_cached(elf_path, &dir)?;
     let idx_path = dir.join(format!("ShooterGameServer-{}.elfidx", hex_short(&elf_hash)));
     if !force_rebuild && idx_path.exists() {
         if let Ok(idx) = load_linux_index(&idx_path, &elf_hash) {
