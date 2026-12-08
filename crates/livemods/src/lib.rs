@@ -10,6 +10,7 @@
 //! priority first); `live-mods.json` is the receipt: phase, who is still downloading,
 //! what is loaded and how long the server and each client stood still for it.
 
+pub mod census_plan;
 pub mod hitreg;
 pub mod live_settings;
 pub mod netrate;

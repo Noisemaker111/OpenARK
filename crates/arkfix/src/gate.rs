@@ -251,6 +251,15 @@ fn verify_library_load(kind: &str, good_key: &str, lib_name: &str, lib_path: &Pa
     Ok(hash)
 }
 
+/// True when a `libarkfix.so` image exports both hot-swap entry points. A pre-hotswap build
+/// lacks them, and `dlopen`ing one would run its `.init_array` (re-hooking every function and
+/// logging a `skipped` warning per hook) before `dlsym` could refuse it, so the host checks
+/// the file bytes first. Same test as `crates/panel/src/gate.rs::bytes_have_hotswap_symbols`.
+pub fn bytes_have_hotswap_symbols(bytes: &[u8]) -> bool {
+    let has = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+    has(b"\0arkfix_activate_v1\0") && has(b"\0arkfix_deactivate_v1\0")
+}
+
 /// Checks whether `lib_path` (`liblivemods.so`) is allowed to be `dlopen()`ed into this server process.
 pub fn verify_livemods_load(lib_path: &Path, map_dir: Option<&Path>) -> Result<String, String> {
     verify_library_load("livemods", "livemods_hash", "liblivemods.so", lib_path, map_dir)
