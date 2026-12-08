@@ -21,7 +21,7 @@ Updated: 2026-12-07 | Branch: `rust-renderer` (PR #1) | Lead: single long-lived 
 
 ## Standing Constraints (Do Not Violate)
 
-- **No local `cargo build` / `cargo test` or agent GPU tests on Jon's PC:** Route all builds and tests to the VPS (`bun tools/vps.ts test`, `bun tools/vps.ts build dll`, or `compute run --need cpu`).
+- **Compute routing (idle PC first for Windows builds/tests; VPS when gaming or for Linux):** Run native Windows DLL builds & unit tests via `compute run --need cpu` (runs on idle PC with automatic yield if Jon starts a game); route Linux `.so` builds, live proofs, and any builds while Jon is gaming to the VPS (`bun tools/vps.ts test`, `bun tools/vps.ts build dll`).
 - **Hold on Jon's live playable Steam ARK `d3d11.dll`:** Do not touch Jon's playable Steam folder directly (he has v1 loader installed; client updates ship via signed `publish-client-dll.ts` hot-reload).
 - **Zero stray VPS testmaps or Wine clients:** Always clean up testmaps and Wine clients when done.
 - **Keep Lead context clean:** Delegate hands-on execution via `delegate_task` (`isolation: "worktree"`, Gemini 4 Neon `thought_level: "high"` or Opus 5.5 `effort: "high"`).
