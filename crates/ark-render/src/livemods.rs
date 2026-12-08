@@ -148,11 +148,38 @@ fn ids(s: &str) -> Vec<u64> {
     s.split(',').filter_map(|x| x.trim().parse().ok()).collect()
 }
 
+/// Decides whether a freshly loaded hot-swap payload should immediately announce `hello v<N>`
+/// and re-arm `SPEAKS` on its first tick: only when it hot-swapped while ALREADY connected to
+/// a server (`live_pc.is_some()` on the first tick). If it hot-swapped in the main menu
+/// (`live_pc.is_none()`), marks the one-shot flag consumed so a later join to a non-arkmods
+/// server won't falsely send `hello` or arm `SPEAKS`.
+fn should_announce_hotswap(
+    is_hotswap: bool,
+    payload_version: u64,
+    live_pc: bool,
+    announced: &std::sync::atomic::AtomicBool,
+) -> bool {
+    if !live_pc {
+        if is_hotswap {
+            announced.store(true, std::sync::atomic::Ordering::Release);
+        }
+        return false;
+    }
+    is_hotswap && payload_version > 0 && !announced.swap(true, std::sync::atomic::Ordering::AcqRel)
+}
+
 /// Game thread, every tick: runs what the server sent and follows the download.
 /// `live_pc` is the current joined player controller; stale pointers from an earlier
 /// connection are dropped instead of dereferenced.
 pub fn tick(live_pc: Option<*mut c_void>) {
     static HOTSWAP_ANNOUNCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let my_ver = crate::host::payload_version();
+    let announce = should_announce_hotswap(
+        crate::host::is_hotswap(),
+        my_ver,
+        live_pc.is_some(),
+        &HOTSWAP_ANNOUNCED,
+    );
     let Some(cur_pc) = live_pc.map(|p| p as usize) else {
         INBOX.lock().unwrap().clear();
         *DOWNLOAD.lock().unwrap() = None;
@@ -162,12 +189,9 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         }
         return;
     };
-    if crate::host::is_hotswap() && !HOTSWAP_ANNOUNCED.swap(true, std::sync::atomic::Ordering::AcqRel) {
-        let my_ver = crate::host::payload_version();
-        if my_ver > 0 {
-            *SPEAKS.lock().unwrap() = cur_pc;
-            answer(cur_pc, &format!("hello v{my_ver}"));
-        }
+    if announce {
+        *SPEAKS.lock().unwrap() = cur_pc;
+        answer(cur_pc, &format!("hello v{my_ver}"));
     }
     let inbox = std::mem::take(&mut *INBOX.lock().unwrap());
     for (pc, cmd) in inbox {
@@ -287,4 +311,27 @@ fn mount(wanted: &[u64]) -> Result<(), String> {
     };
     unsafe { free_mods(&mut mods) };
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn hotswap_announces_once_in_server_and_suppresses_after_main_menu_swap() {
+        // Mid-server hot-swap: first tick has live_pc=true -> announces once, never twice.
+        let flag = AtomicBool::new(false);
+        assert!(should_announce_hotswap(true, 7, true, &flag));
+        assert!(!should_announce_hotswap(true, 7, true, &flag));
+
+        // Main-menu hot-swap: first tick has live_pc=false -> does not announce later when joining a server.
+        let menu_flag = AtomicBool::new(false);
+        assert!(!should_announce_hotswap(true, 7, false, &menu_flag));
+        assert!(!should_announce_hotswap(true, 7, true, &menu_flag));
+
+        // Cold boot (not a hotswap): never self-announces before server `ping`.
+        let boot_flag = AtomicBool::new(false);
+        assert!(!should_announce_hotswap(false, 7, true, &boot_flag));
+    }
 }

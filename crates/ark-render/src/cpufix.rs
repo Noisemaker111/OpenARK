@@ -184,23 +184,28 @@ pub const PROLOGUE_FIND_FLOOR: &[u8] = &[
 // Detours and trampoline allocation live in `ark-loader::hook_registry` (`crate::host`).
 
 /// Like `install_detour`, routing through the loader's atomic hook registry so hot-swaps
-/// reuse the trampoline and flip the stub target atomically.
+/// reuse the trampoline and flip the stub target atomically AFTER publishing `orig_slot`.
 unsafe fn install_detour_rip(
     target: usize,
     expected_prologue: &[u8],
     rip_disp_off: usize,
     rip_insn_end: usize,
     replacement: usize,
+    orig_slot: &AtomicUsize,
 ) -> Result<usize, &'static str> {
-    let slot = AtomicUsize::new(0);
-    unsafe { crate::host::hook_detour_rip(target, expected_prologue, rip_disp_off, rip_insn_end, replacement, &slot) }
+    unsafe { crate::host::hook_detour_rip(target, expected_prologue, rip_disp_off, rip_insn_end, replacement, orig_slot) }
 }
 
 /// Verifies `expected_prologue` (>= 14 RIP-independent bytes) at `target` and routes the
-/// detour through the loader's atomic hook registry for hot-swap safety.
-pub(crate) unsafe fn install_detour(target: usize, expected_prologue: &[u8], replacement: usize) -> Result<usize, &'static str> {
-    let slot = AtomicUsize::new(0);
-    unsafe { crate::host::hook_detour(target, expected_prologue, replacement, &slot) }
+/// detour through the loader's atomic hook registry for hot-swap safety, publishing the
+/// trampoline into `orig_slot` (Release) BEFORE flipping the jump stub to `replacement`.
+pub(crate) unsafe fn install_detour(
+    target: usize,
+    expected_prologue: &[u8],
+    replacement: usize,
+    orig_slot: &AtomicUsize,
+) -> Result<usize, &'static str> {
+    unsafe { crate::host::hook_detour(target, expected_prologue, replacement, orig_slot) }
 }
 
 // ---------------------------------------------------------------------------
@@ -600,7 +605,7 @@ unsafe extern "system" fn fname_find_or_add_ansi(
     }
     count(C_FNAME_ANSI, true);
     let orig: unsafe extern "system" fn(*const u8, i32, i32, *mut i32) -> bool =
-        unsafe { core::mem::transmute(FNAME_ANSI_ORIG.load(Ordering::Relaxed)) };
+        unsafe { core::mem::transmute(FNAME_ANSI_ORIG.load(Ordering::Acquire)) };
     let r = unsafe { orig(name, find_type, name_case, out_idx) };
     if let Some(before) = checked_synced {
         if r && !out_idx.is_null() && unsafe { *out_idx } < before {
@@ -640,7 +645,7 @@ unsafe extern "system" fn fname_find_or_add_wide(
     }
     count(C_FNAME_WIDE, true);
     let orig: unsafe extern "system" fn(*const u16, i32, i32, *mut i32) -> bool =
-        unsafe { core::mem::transmute(FNAME_WIDE_ORIG.load(Ordering::Relaxed)) };
+        unsafe { core::mem::transmute(FNAME_WIDE_ORIG.load(Ordering::Acquire)) };
     unsafe { orig(name, find_type, name_case, out_idx) }
 }
 
@@ -765,7 +770,7 @@ impl FuncDispatchTable {
 
 unsafe extern "system" fn find_function_by_name(class: usize, fname: u64, include_super: i32) -> usize {
     let orig: unsafe extern "system" fn(usize, u64, i32) -> usize =
-        unsafe { core::mem::transmute(FIND_FUNC_ORIG.load(Ordering::Relaxed)) };
+        unsafe { core::mem::transmute(FIND_FUNC_ORIG.load(Ordering::Acquire)) };
     if class == 0 || gframe_counter() < 10 {
         count(C_FIND_FUNC, true);
         return unsafe { orig(class, fname, include_super) };
@@ -2705,6 +2710,8 @@ pub fn install() {
     ];
 
     let mut ok = 0usize;
+    let hotswap = crate::host::is_hotswap();
+    let unused_orig = AtomicUsize::new(0);
     for (label, sym, prologue, hook, orig_slot) in specs {
         if !risky && label != "FName ANSI index" {
             continue;
@@ -2713,9 +2720,8 @@ pub fn install() {
             crate::log(&format!("cpufix: {label}: symbol not found"));
             continue;
         };
-        match unsafe { install_detour(addr, prologue, hook) } {
-            Ok(tramp) => {
-                orig_slot.store(tramp, Ordering::Release);
+        match unsafe { install_detour(addr, prologue, hook, orig_slot) } {
+            Ok(_) => {
                 ok += 1;
                 crate::log(&format!("cpufix: {label} installed"));
             }
@@ -2727,7 +2733,7 @@ pub fn install() {
     crate::log(&format!("cpufix: {ok} core game-thread patches active"));
 
     if let Some(ub_addr) = at(SYM_UPDATE_BUFFER) {
-        match unsafe { install_detour(ub_addr, PROLOGUE_UPDATE_BUFFER, fast_update_buffer as *const () as usize) } {
+        match unsafe { install_detour(ub_addr, PROLOGUE_UPDATE_BUFFER, fast_update_buffer as *const () as usize, &unused_orig) } {
             Ok(_) => crate::log("cpufix: FogOfWar UpdateBuffer fast row-major LUT installed"),
             Err(e) => crate::log(&format!("cpufix: UpdateBuffer skipped ({e})")),
         }
@@ -2742,9 +2748,8 @@ pub fn install() {
     ];
     for (label, sym, prologue, hook, orig_slot) in extra_specs.into_iter().filter(|_| risky) {
         if let Some(addr) = at(sym) {
-            match unsafe { install_detour(addr, prologue, hook) } {
-                Ok(tramp) => {
-                    orig_slot.store(tramp, Ordering::Release);
+            match unsafe { install_detour(addr, prologue, hook, orig_slot) } {
+                Ok(_) => {
                     crate::log(&format!("cpufix: {label} installed"));
                 }
                 Err(e) => crate::log(&format!("cpufix: {label} skipped ({e})")),
@@ -2757,8 +2762,7 @@ pub fn install() {
     let enable_slate_fix = risky && crate::has_switch("-arkslatefix");
     if enable_slate_fix {
         if let Some(addr) = at(SYM_POPULATE_WIDGET_GEOM) {
-            if let Ok(tramp) = unsafe { install_detour(addr, PROLOGUE_POPULATE_WIDGET_GEOM, populate_widget_geom as *const () as usize) } {
-                POPULATE_GEOM_ORIG.store(tramp, Ordering::Release);
+            if unsafe { install_detour(addr, PROLOGUE_POPULATE_WIDGET_GEOM, populate_widget_geom as *const () as usize, &POPULATE_GEOM_ORIG) }.is_ok() {
                 crate::log("cpufix: PopulateWidgetGeometryCache gate installed (-arkslatefix)");
             }
         }
@@ -2769,8 +2773,7 @@ pub fn install() {
         ) {
             GET_CACHED_WIDGET_ADDR.store(gcw_addr, Ordering::Relaxed);
             SHARED_SWIDGET_DTOR_ADDR.store(sp_dtor, Ordering::Relaxed);
-            if let Ok(tramp) = unsafe { install_detour(gwg_addr, PROLOGUE_GET_WIDGET_GEOM, get_widget_geom_lazy as *const () as usize) } {
-                GET_WIDGET_GEOM_ORIG.store(tramp, Ordering::Release);
+            if unsafe { install_detour(gwg_addr, PROLOGUE_GET_WIDGET_GEOM, get_widget_geom_lazy as *const () as usize, &GET_WIDGET_GEOM_ORIG) }.is_ok() {
                 crate::log("cpufix: UPrimalUI::GetWidgetGeometry lazy on-demand rebuild installed (-arkslatefix)");
             }
         }
@@ -2784,18 +2787,15 @@ pub fn install() {
         at(SYM_HF_DESC_ASSIGN),
         at(SYM_VIEW_INFO_DTOR),
     ) {
-        let ok1 = unsafe { std::slice::from_raw_parts(shf_addr as *const u8, PROLOGUE_SETUP_VISIBLE_HF.len()) == PROLOGUE_SETUP_VISIBLE_HF };
-        let ok2 = unsafe { std::slice::from_raw_parts(hfa_addr as *const u8, PROLOGUE_HF_DESC_ASSIGN.len()) == PROLOGUE_HF_DESC_ASSIGN };
-        let ok3 = unsafe { std::slice::from_raw_parts(vid_addr as *const u8, PROLOGUE_VIEW_INFO_DTOR.len()) == PROLOGUE_VIEW_INFO_DTOR };
+        let ok1 = hotswap || unsafe { std::slice::from_raw_parts(shf_addr as *const u8, PROLOGUE_SETUP_VISIBLE_HF.len()) == PROLOGUE_SETUP_VISIBLE_HF };
+        let ok2 = hotswap || unsafe { std::slice::from_raw_parts(hfa_addr as *const u8, PROLOGUE_HF_DESC_ASSIGN.len()) == PROLOGUE_HF_DESC_ASSIGN };
+        let ok3 = hotswap || unsafe { std::slice::from_raw_parts(vid_addr as *const u8, PROLOGUE_VIEW_INFO_DTOR.len()) == PROLOGUE_VIEW_INFO_DTOR };
         if ok1 && ok2 && ok3 {
-            if let (Ok(t1), Ok(t2), Ok(t3)) = (
-                unsafe { install_detour(shf_addr, PROLOGUE_SETUP_VISIBLE_HF, setup_visible_hf_hook as *const () as usize) },
-                unsafe { install_detour(hfa_addr, PROLOGUE_HF_DESC_ASSIGN, hf_desc_assign_hook as *const () as usize) },
-                unsafe { install_detour(vid_addr, PROLOGUE_VIEW_INFO_DTOR, view_info_dtor_hook as *const () as usize) },
+            if let (Ok(_), Ok(_), Ok(_)) = (
+                unsafe { install_detour(shf_addr, PROLOGUE_SETUP_VISIBLE_HF, setup_visible_hf_hook as *const () as usize, &SETUP_HF_ORIG) },
+                unsafe { install_detour(hfa_addr, PROLOGUE_HF_DESC_ASSIGN, hf_desc_assign_hook as *const () as usize, &HF_ASSIGN_ORIG) },
+                unsafe { install_detour(vid_addr, PROLOGUE_VIEW_INFO_DTOR, view_info_dtor_hook as *const () as usize, &VIEW_INFO_DTOR_ORIG) },
             ) {
-                SETUP_HF_ORIG.store(t1, Ordering::Release);
-                HF_ASSIGN_ORIG.store(t2, Ordering::Release);
-                VIEW_INFO_DTOR_ORIG.store(t3, Ordering::Release);
                 crate::log("cpufix: FHeightfieldDescription zero-copy RenderThread borrow installed");
             }
         }
@@ -2811,7 +2811,7 @@ pub fn install() {
             SWIDGET_EMPTY_TICK_ADDR.store(empty_tick, Ordering::Relaxed);
             EVISIBILITY_ALL_ADDR.store(evis_all, Ordering::Relaxed);
             SHARED_SWIDGET_DTOR_ADDR.store(sp_dtor, Ordering::Relaxed);
-            if unsafe { install_detour(twr_addr, PROLOGUE_TICK_WIDGETS_REC, tick_widgets_recursively_fast as *const () as usize) }.is_ok() {
+            if unsafe { install_detour(twr_addr, PROLOGUE_TICK_WIDGETS_REC, tick_widgets_recursively_fast as *const () as usize, &unused_orig) }.is_ok() {
                 crate::log("cpufix: SWidget::TickWidgetsRecursively subtree-pruned zero-alloc rewrite installed (-arkslatefix)");
             }
         }
@@ -2825,36 +2825,33 @@ pub fn install() {
     ) {
         SKINNED_GET_BONE_IDX_ADDR.store(get_bone, Ordering::Relaxed);
         AGG_GEOM_CALC_AABB_ADDR.store(agg_aabb, Ordering::Relaxed);
-        if let Ok(tramp) = unsafe { install_detour(calc_aabb, PROLOGUE_PHYS_ASSET_CALC_AABB, phys_asset_calc_aabb_hook as *const () as usize) } {
-            PHYS_CALC_AABB_ORIG.store(tramp, Ordering::Release);
+        if unsafe { install_detour(calc_aabb, PROLOGUE_PHYS_ASSET_CALC_AABB, phys_asset_calc_aabb_hook as *const () as usize, &PHYS_CALC_AABB_ORIG) }.is_ok() {
             crate::log("cpufix: UPhysicsAsset::CalcAABB cached-bone fast path installed");
         }
     }
 
     if let Some(guobj) = at(SYM_GUOBJECT_ARRAY) {
-        GUOBJECT_ARRAY_ADDR.store(guobj, Ordering::Relaxed);
+        GUOBJECT_ARRAY_ADDR.store(guobj, Ordering::Release);
         if let Some(is_valid_addr) = at(SYM_WEAK_PTR_IS_VALID) {
-            if unsafe { install_detour(is_valid_addr, PROLOGUE_WEAK_PTR_IS_VALID, fast_weak_ptr_is_valid as *const () as usize) }.is_ok() {
+            if unsafe { install_detour(is_valid_addr, PROLOGUE_WEAK_PTR_IS_VALID, fast_weak_ptr_is_valid as *const () as usize, &unused_orig) }.is_ok() {
                 crate::log("cpufix: FWeakObjectPtr::IsValid zero-assert leaf replacement installed");
             }
         }
         if let Some(get_addr) = at(SYM_WEAK_PTR_GET) {
-            if unsafe { install_detour(get_addr, PROLOGUE_WEAK_PTR_GET, fast_weak_ptr_get as *const () as usize) }.is_ok() {
+            if unsafe { install_detour(get_addr, PROLOGUE_WEAK_PTR_GET, fast_weak_ptr_get as *const () as usize, &unused_orig) }.is_ok() {
                 crate::log("cpufix: FWeakObjectPtr::Get zero-assert leaf replacement installed");
             }
         }
     }
 
     if let Some(iface_addr) = at(SYM_GET_INTERFACE_ADDR).filter(|_| risky) {
-        if let Ok(tramp) = unsafe { install_detour(iface_addr, PROLOGUE_GET_INTERFACE_ADDR, get_interface_addr_hook as *const () as usize) } {
-            GET_INTERFACE_ORIG.store(tramp, Ordering::Release);
+        if unsafe { install_detour(iface_addr, PROLOGUE_GET_INTERFACE_ADDR, get_interface_addr_hook as *const () as usize, &GET_INTERFACE_ORIG) }.is_ok() {
             crate::log("cpufix: UObjectBaseUtility::GetInterfaceAddress 256-slot cache installed");
         }
     }
 
     if let Some(ff_addr) = at(SYM_FIND_FLOOR).filter(|_| risky) {
-        if let Ok(tramp) = unsafe { install_detour(ff_addr, PROLOGUE_FIND_FLOOR, find_floor_hook as *const () as usize) } {
-            FIND_FLOOR_ORIG.store(tramp, Ordering::Release);
+        if unsafe { install_detour(ff_addr, PROLOGUE_FIND_FLOOR, find_floor_hook as *const () as usize, &FIND_FLOOR_ORIG) }.is_ok() {
             crate::log("cpufix: UCharacterMovementComponent::FindFloor stationary cache installed");
         }
     }
@@ -2868,15 +2865,13 @@ pub fn install() {
     ) {
         FMEM_MALLOC_ADDR.store(fmalloc, Ordering::Relaxed);
         FMEM_FREE_ADDR.store(ffree, Ordering::Relaxed);
-        let hud_ok = unsafe { std::slice::from_raw_parts(hud_addr as *const u8, PROLOGUE_DRAW_UI_HUD.len()) == PROLOGUE_DRAW_UI_HUD };
-        let ov_ok = unsafe { std::slice::from_raw_parts(ov_addr as *const u8, PROLOGUE_OVERLAPPING_ACTORS.len()) == PROLOGUE_OVERLAPPING_ACTORS };
+        let hud_ok = hotswap || unsafe { std::slice::from_raw_parts(hud_addr as *const u8, PROLOGUE_DRAW_UI_HUD.len()) == PROLOGUE_DRAW_UI_HUD };
+        let ov_ok = hotswap || unsafe { std::slice::from_raw_parts(ov_addr as *const u8, PROLOGUE_OVERLAPPING_ACTORS.len()) == PROLOGUE_OVERLAPPING_ACTORS };
         if hud_ok && ov_ok {
-            if let (Ok(t_hud), Ok(t_ov)) = (
-                unsafe { install_detour(hud_addr, PROLOGUE_DRAW_UI_HUD, draw_ui_hud as *const () as usize) },
-                unsafe { install_detour(ov_addr, PROLOGUE_OVERLAPPING_ACTORS, overlapping_actors_hook as *const () as usize) },
+            if let (Ok(_), Ok(_)) = (
+                unsafe { install_detour(hud_addr, PROLOGUE_DRAW_UI_HUD, draw_ui_hud as *const () as usize, &DRAW_UI_HUD_ORIG) },
+                unsafe { install_detour(ov_addr, PROLOGUE_OVERLAPPING_ACTORS, overlapping_actors_hook as *const () as usize, &OVERLAPPING_ACTORS_ORIG) },
             ) {
-                DRAW_UI_HUD_ORIG.store(t_hud, Ordering::Release);
-                OVERLAPPING_ACTORS_ORIG.store(t_ov, Ordering::Release);
                 crate::log("cpufix: DrawUIHUD OverlappingActors 100ms/50cm cache installed");
             }
         }
@@ -2921,16 +2916,14 @@ pub fn install() {
     if let Some(weak_get) = at(SYM_WEAK_PTR_GET) {
         WEAK_PTR_GET_ADDR.store(weak_get, Ordering::Relaxed);
         if let (true, Some(set_addr), Some(tick_addr)) = (risky, at(SYM_SET_NEXT_TICK), at(SYM_TIMER_TICK)) {
-            let set_ok = unsafe { std::slice::from_raw_parts(set_addr as *const u8, PROLOGUE_SET_NEXT_TICK.len()) == PROLOGUE_SET_NEXT_TICK };
-            let tick_ok = unsafe { std::slice::from_raw_parts(tick_addr as *const u8, PROLOGUE_TIMER_TICK.len()) == PROLOGUE_TIMER_TICK };
+            let set_ok = hotswap || unsafe { std::slice::from_raw_parts(set_addr as *const u8, PROLOGUE_SET_NEXT_TICK.len()) == PROLOGUE_SET_NEXT_TICK };
+            let tick_ok = hotswap || unsafe { std::slice::from_raw_parts(tick_addr as *const u8, PROLOGUE_TIMER_TICK.len()) == PROLOGUE_TIMER_TICK };
             if set_ok && tick_ok {
                 match (
-                    unsafe { install_detour_rip(set_addr, PROLOGUE_SET_NEXT_TICK, 15, 20, set_timer_for_next_tick as *const () as usize) },
-                    unsafe { install_detour_rip(tick_addr, PROLOGUE_TIMER_TICK, 13, 17, timer_manager_tick as *const () as usize) },
+                    unsafe { install_detour_rip(set_addr, PROLOGUE_SET_NEXT_TICK, 15, 20, set_timer_for_next_tick as *const () as usize, &SET_NEXT_TICK_ORIG) },
+                    unsafe { install_detour_rip(tick_addr, PROLOGUE_TIMER_TICK, 13, 17, timer_manager_tick as *const () as usize, &TIMER_TICK_ORIG) },
                 ) {
-                    (Ok(t_set), Ok(t_tick)) => {
-                        SET_NEXT_TICK_ORIG.store(t_set, Ordering::Release);
-                        TIMER_TICK_ORIG.store(t_tick, Ordering::Release);
+                    (Ok(_), Ok(_)) => {
                         crate::log("cpufix: FTimerManager stasis next-tick parking installed (2/2 RIP-relocated detours)");
                     }
                     (r1, r2) => {
@@ -3042,8 +3035,8 @@ mod tests {
         let f: unsafe extern "system" fn(u64, u64) -> u64 = unsafe { core::mem::transmute(mem) };
         assert_eq!(unsafe { f(3, 4) }, 17); // 3 + 4 + 10
 
-        let tramp = unsafe { install_detour(mem as usize, &code[..15], hook as *const () as usize) }.expect("detour");
-        ORIG.store(tramp, Ordering::Release);
+        let tramp = unsafe { install_detour(mem as usize, &code[..15], hook as *const () as usize, &ORIG) }.expect("detour");
+        assert_eq!(ORIG.load(Ordering::Acquire), tramp);
         assert_eq!(unsafe { f(3, 4) }, 117); // (3 + 4 + 10) + 100
     }
 
@@ -3111,9 +3104,9 @@ mod tests {
         let f: unsafe extern "system" fn(u32) -> u32 = unsafe { core::mem::transmute(mem) };
         assert_eq!(unsafe { f(2) }, 42); // 40 + 2
 
-        let tramp = unsafe { install_detour_rip(mem as usize, &code[..17], 11, 15, hook as *const () as usize) }
+        let tramp = unsafe { install_detour_rip(mem as usize, &code[..17], 11, 15, hook as *const () as usize, &ORIG) }
             .expect("rip detour");
-        ORIG.store(tramp, Ordering::Release);
+        assert_eq!(ORIG.load(Ordering::Acquire), tramp);
         assert_eq!(unsafe { f(2) }, 84); // (40 + 2) * 2
     }
 
@@ -3177,13 +3170,14 @@ mod tests {
             FUObjectItem16 { object: core::ptr::null_mut(), serial_number: 55, _pad: 0 },
         ];
         let chunks = [chunk.as_ptr()];
-        let mut guobj = [0u8; 64];
+        let mut guobj = [0u64; 8];
+        let guobj_ptr = guobj.as_mut_ptr() as *mut u8;
         unsafe {
-            *(guobj.as_mut_ptr().add(0x10) as *mut usize) = chunks.as_ptr() as usize;
-            *(guobj.as_mut_ptr().add(0x24) as *mut i32) = 4;
-            *(guobj.as_mut_ptr().add(0x2C) as *mut i32) = 1;
+            *(guobj_ptr.add(0x10) as *mut usize) = chunks.as_ptr() as usize;
+            *(guobj_ptr.add(0x24) as *mut i32) = 4;
+            *(guobj_ptr.add(0x2C) as *mut i32) = 1;
         }
-        let base = guobj.as_ptr() as usize;
+        let base = guobj_ptr as usize;
 
         unsafe {
             // Alive object: valid + Get returns ptr.

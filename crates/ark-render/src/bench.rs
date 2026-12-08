@@ -511,7 +511,7 @@ pub fn note_impact(hit: *const u8, actor: usize, own: bool) {
 
 unsafe extern "system" fn melee_fx_hook(this: *mut u8, a: *const c_void, b: *const c_void) {
     MELEE_FX.fetch_add(1, Relaxed);
-    unsafe { std::mem::transmute::<usize, MeleeFx>(MELEE_FX_ORIG.load(Relaxed))(this, a, b) }
+    unsafe { std::mem::transmute::<usize, MeleeFx>(MELEE_FX_ORIG.load(Acquire))(this, a, b) }
 }
 
 /// Hooks the client's melee hit effect once
@@ -524,11 +524,8 @@ fn install_hit_hooks(e: &Engine) -> bool {
             say("fight: ClientSpawnMeleeEffects not in the PDB");
             return false;
         };
-        match unsafe { crate::cpufix::install_detour(fx, &MELEE_FX_PROLOGUE, melee_fx_hook as *const () as usize) } {
-            Ok(t) => {
-                MELEE_FX_ORIG.store(t, Relaxed);
-                true
-            }
+        match unsafe { crate::cpufix::install_detour(fx, &MELEE_FX_PROLOGUE, melee_fx_hook as *const () as usize, &MELEE_FX_ORIG) } {
+            Ok(_) => true,
             Err(err) => {
                 say(&format!("fight: hook at {fx:#x} not installed ({err})"));
                 false
@@ -2126,9 +2123,15 @@ pub fn install() {
     let auto_join = !is_bench_mode();
     let path = crate::exe_dir().join("ark-bench.txt");
     let steps = if auto_join {
-        match auto_join_url() {
-            Some(url) => Ok(vec![Step::Join(url)]),
-            None => Ok(Vec::new()),
+        // On a mid-game hot-swap, do not re-arm startup `-arkjoin`/`+connect` from the
+        // process command line (any unfinished join is restored via `take_carryover_join`).
+        if crate::host::is_hotswap() {
+            Ok(Vec::new())
+        } else {
+            match auto_join_url() {
+                Some(url) => Ok(vec![Step::Join(url)]),
+                None => Ok(Vec::new()),
+            }
         }
     } else if crate::has_switch("-arkbenchwatch") {
         Ok(Vec::new())
@@ -2393,15 +2396,34 @@ fn accept_ipc_join_line(trimmed: &str, source: &str) {
     IPC_JOIN_PENDING.store(true, Release);
 }
 
-/// Saves any in-flight join target into loader RAM before a between-frames hot-swap so
-/// the newly activated payload completes the join seamlessly.
+/// Saves any in-flight join target into loader RAM and stops any active sampler threads
+/// before a between-frames hot-swap so the newly activated payload resumes cleanly.
 pub(crate) fn on_deactivate() {
+    let mut carried = false;
     if let Ok(mut g) = PENDING_JOIN.lock() {
         if let Some(line) = g.take() {
             crate::host::set_carryover_join(&line);
+            carried = true;
         }
     }
     IPC_JOIN_PENDING.store(false, Release);
+    if let Ok(mut run) = RUN.lock() {
+        if let Some(mut r) = run.take() {
+            if !carried && r.auto_join {
+                if let Some(Step::Join(url)) = r.steps.get(r.next) {
+                    let (clean, pw) = split_join_password(url);
+                    let qport = match IPC_QPORT.load(Relaxed) {
+                        0 => switch_value("-arkqport=").and_then(|s| s.parse::<u16>().ok()).unwrap_or(27015),
+                        q => q,
+                    };
+                    let line = format!("{clean}|{qport}|{}", pw.as_deref().unwrap_or(""));
+                    crate::host::set_carryover_join(&line);
+                }
+            }
+            // Drop any active 1 kHz bench sampler so old payload threads terminate immediately.
+            r.sampler = None;
+        }
+    }
 }
 
 static JOIN_PAYLOAD_EPOCH: AtomicU64 = AtomicU64::new(0);

@@ -550,6 +550,9 @@ pub(crate) fn enqueue_profile_write() {
 /// Queues a `hitch` event for >100 ms frames (after the first 15 s of boot) and a 10 s heartbeat
 /// onto the background logger thread without touching disk or symbols on the RHI thread.
 pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_frames: u64) {
+    if crate::host::is_deactivated() {
+        return;
+    }
     let now = elapsed_ms();
     if now > 15_000 && frame_ms >= 100 {
         let prev = LAST_HITCH_MS.load(Relaxed);
@@ -655,6 +658,14 @@ unsafe extern "system" fn diag_pre_exit(this: *mut c_void) {
     if orig != 0 {
         let f: PreExitFn = unsafe { std::mem::transmute(orig) };
         unsafe { f(this) };
+    }
+}
+
+/// Stops the live PDB sampling profiler threads when this payload generation deactivates
+/// for a between-frames hot-swap so old generations never keep suspending game/render threads.
+pub fn on_deactivate() {
+    if let Ok(mut g) = LIVE_SAMPLER.lock() {
+        *g = None;
     }
 }
 

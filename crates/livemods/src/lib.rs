@@ -186,13 +186,24 @@ mod tick {
     }
 
     fn pass(st: &mut State, gm: usize, now: Instant, ch: &Changed) {
-        crate::payload_ver::tick(&st.dir);
+        let payload_changed = crate::payload_ver::tick(&st.dir, ch);
+        let wanted_payload = crate::payload_ver::current_wanted();
         let on = players::connected(gm);
         if on != st.on {
             st.on = on.clone();
-            let out = st.sync.players_with_payload(&on, crate::payload_ver::current_wanted());
+            let out = st.sync.players_with_payload(&on, wanted_payload);
             send(&out);
             receipt(st);
+        } else if payload_changed {
+            let out = st.sync.set_wanted_payload(wanted_payload);
+            if !out.is_empty() {
+                eprintln!(
+                    "livemods: broadcasting payload v{} to {} connected player(s)",
+                    wanted_payload.unwrap_or(0),
+                    out.len()
+                );
+                send(&out);
+            }
         }
         if ch.has("live-mods.txt") {
             check_list(st, now);
