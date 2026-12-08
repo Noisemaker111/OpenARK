@@ -11,7 +11,7 @@ pub(crate) static PHYS_START_ASYNC_ORIG: AtomicUsize = AtomicUsize::new(0);
 pub(crate) static PX_CREATE_SCENE_ORIG: AtomicUsize = AtomicUsize::new(0);
 
 #[inline]
-unsafe fn lookup_px_scene(scene_idx: u32) -> usize {
+pub(crate) unsafe fn lookup_px_scene(scene_idx: u32) -> usize {
     let hash_size = unsafe { *(GPHYSX_SCENE_MAP_HASH_SIZE as *const i32) };
     if hash_size <= 0 {
         return 0;

@@ -509,6 +509,20 @@ pub const WORLD_LEVELS_DATA: usize = 0x270;
 pub const WORLD_LEVELS_NUM: usize = 0x278;
 pub const LEVEL_ACTIVE_MOVIE_PLAYERS_NUM: usize = 0x328;
 
+// Verified Linux Wave 21 hook sites (v361.7, objdump-verified).
+/// `UWorld::RemoveActor(AActor*, bool)` (0x2980d30): replaces O(45k-90k) forward linear scans of
+/// `Level->Actors` (+0x88) and `World->NetworkActors` (+0x280) with reverse scans when `GUndo == 0`.
+pub const WORLD_REMOVE_ACTOR: usize = 0x2980d30;
+pub const WORLD_REMOVE_ACTOR_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+];
+pub const GUNDO_PTR: usize = 0x59208b8;
+pub const ACTOR_GET_LEVEL: usize = 0x2517140;
+pub const WORLD_NETWORK_ACTORS: usize = 0x280;
+pub const TARRAY_REMOVE_AT_SWAP: usize = 0x857e20;
+pub const ACTOR_FLAGS_78: usize = 0x78;
+pub const ACTOR_FLAGS_8A: usize = 0x8a;
+
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
 /// # Safety
