@@ -125,8 +125,9 @@ mod runtime {
     const RF_CLASS_DEFAULT_OBJECT: u32 = 0x10;
     /// `RF_Unreachable | RF_PendingKill | RF_BeginDestroyed | RF_FinishDestroyed`.
     const DESTROYED_FLAGS: u32 = DEAD_FLAGS | 0x8000 | 0x10000;
-    /// Interval between lightweight world actor scans and GameMode/GameState re-enforcement.
-    const RESCAN_INTERVAL: Duration = Duration::from_secs(2);
+    /// Interval between lightweight GameMode/GameState flag re-enforcement (newly spawned
+    /// structures and CDOs are patched incrementally via `GUObjectArray` range scans in O(new)).
+    const RULES_RECHECK_INTERVAL: Duration = Duration::from_secs(30);
     /// Upper cap on cached actor pointers before clearing so long-lived maps stay bounded.
     const MAX_TRACKED_ACTORS: usize = 100_000;
 
@@ -198,33 +199,45 @@ mod runtime {
         }
     }
 
-    fn scan_cdo_range(st: &mut State, start_idx: i32, end_idx: i32, plan: &BuildFlagPlan) -> usize {
+    fn scan_uobject_range(st: &mut State, start_idx: i32, end_idx: i32, plan: &BuildFlagPlan, include_live: bool) -> (usize, usize) {
         let chunks = unsafe { *(GUOBJECT_CHUNKS as *const usize) };
         if !is_canonical_ptr(chunks) || end_idx <= start_idx {
-            return 0;
+            return (0, 0);
         }
-        let mut patched = 0usize;
+        if st.patched_actors.len() >= MAX_TRACKED_ACTORS {
+            st.patched_actors.clear();
+        }
+        let mut patched_cdos = 0usize;
+        let mut patched_live = 0usize;
         for idx in start_idx..end_idx {
             let obj = uobject_at(chunks, idx, end_idx);
             if !is_canonical_ptr(obj) {
                 continue;
             }
             let flags = unsafe { *((obj + OBJ_FLAGS) as *const u32) };
-            if (flags & RF_CLASS_DEFAULT_OBJECT) == 0 || (flags & DESTROYED_FLAGS) != 0 {
+            if (flags & DESTROYED_FLAGS) != 0 {
                 continue;
             }
-            if st.patched_cdos.contains(&obj) {
-                continue;
-            }
-            if !reflect::is_a(obj, "PrimalStructure") {
-                continue;
-            }
-            st.patched_cdos.insert(obj);
-            if patch_structure_object(obj, plan) {
-                patched += 1;
+            let is_cdo = (flags & RF_CLASS_DEFAULT_OBJECT) != 0;
+            if is_cdo {
+                if st.patched_cdos.contains(&obj) || !reflect::is_a(obj, "PrimalStructure") {
+                    continue;
+                }
+                st.patched_cdos.insert(obj);
+                if patch_structure_object(obj, plan) {
+                    patched_cdos += 1;
+                }
+            } else if include_live {
+                if st.patched_actors.contains(&obj) || !reflect::is_a(obj, "PrimalStructure") {
+                    continue;
+                }
+                st.patched_actors.insert(obj);
+                if patch_structure_object(obj, plan) {
+                    patched_live += 1;
+                }
             }
         }
-        patched
+        (patched_cdos, patched_live)
     }
 
     fn scan_live_structures(st: &mut State, world: usize, plan: &BuildFlagPlan) -> (usize, usize) {
@@ -280,7 +293,7 @@ mod runtime {
             if !st.initialized {
                 st.initialized = true;
                 apply_game_rules(world, gm, &plan);
-                let cdo_n = scan_cdo_range(&mut st, 0, cur_num, &plan);
+                let (cdo_n, _) = scan_uobject_range(&mut st, 0, cur_num, &plan, false);
                 st.last_uobject_num = cur_num;
                 let (extra_cdos, actor_n) = scan_live_structures(&mut st, world, &plan);
                 st.last_actor_scan = Some(now);
@@ -294,11 +307,11 @@ mod runtime {
 
             if cur_num > st.last_uobject_num {
                 let prev = st.last_uobject_num;
-                let cdo_n = scan_cdo_range(&mut st, prev, cur_num, &plan);
+                let (cdo_n, live_n) = scan_uobject_range(&mut st, prev, cur_num, &plan, true);
                 st.last_uobject_num = cur_num;
                 if cdo_n > 0 {
                     eprintln!(
-                        "livemods/build_rules: patched {cdo_n} newly loaded structure CDO(s)"
+                        "livemods/build_rules: patched {cdo_n} newly loaded structure CDO(s) and {live_n} live structure(s)"
                     );
                 }
             } else if cur_num < st.last_uobject_num {
@@ -307,11 +320,10 @@ mod runtime {
 
             if st
                 .last_actor_scan
-                .is_none_or(|t| now.duration_since(t) >= RESCAN_INTERVAL)
+                .is_none_or(|t| now.duration_since(t) >= RULES_RECHECK_INTERVAL)
             {
                 st.last_actor_scan = Some(now);
                 apply_game_rules(world, gm, &plan);
-                let _ = scan_live_structures(&mut st, world, &plan);
             }
         });
     }

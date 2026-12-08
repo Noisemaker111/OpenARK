@@ -5,7 +5,6 @@ use ark_server_abi::reflect;
 use ark_server_abi::ue::{FVector, gframe_counter, read_tarray};
 use ark_server_abi::world::{actor_root_location, game_world};
 use std::cell::RefCell;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 // Movement/distance-gated AShooterPlayerController::TickStasisForCharacter (0xf4e8c0):
@@ -30,6 +29,7 @@ struct StasisEntry {
 struct StasisCache {
     world: usize,
     entries: [StasisEntry; 256],
+    used_len: usize,
     next_evict: usize,
 }
 
@@ -38,6 +38,7 @@ impl StasisCache {
         Self {
             world: 0,
             entries: [StasisEntry { character: 0, x: 0.0, y: 0.0, z: 0.0, last_time: 0.0, valid: false }; 256],
+            used_len: 0,
             next_evict: 0,
         }
     }
@@ -67,20 +68,22 @@ pub(crate) extern "C" fn tick_stasis_for_character(world: usize, character: usiz
     };
 
     const MAX_DIST_SQ: f32 = 250.0 * 250.0;
-    const REFRESH_SECS: f64 = 0.75; // 1.33 Hz stationary refresh vs 10-15 s stasis grace period
+    const REFRESH_SECS: f64 = 3.0; // 0.33 Hz stationary refresh vs 10-15 s stasis grace period (instant on >2.5 m move)
 
     let should_skip = STASIS_CACHE.with(|cell| {
         let mut sc = cell.borrow_mut();
         if sc.world != world {
             sc.world = world;
-            for e in &mut sc.entries {
+            let used = sc.used_len;
+            for e in &mut sc.entries[..used] {
                 e.valid = false;
             }
+            sc.used_len = 0;
             sc.next_evict = 0;
         }
         let mut match_idx: Option<usize> = None;
         let mut free_idx: Option<usize> = None;
-        for (i, e) in sc.entries.iter().enumerate() {
+        for (i, e) in sc.entries[..sc.used_len].iter().enumerate() {
             if !e.valid {
                 if free_idx.is_none() {
                     free_idx = Some(i);
@@ -113,11 +116,17 @@ pub(crate) extern "C" fn tick_stasis_for_character(world: usize, character: usiz
             e.last_time = world_time;
             return false;
         }
-        let slot = free_idx.unwrap_or_else(|| {
+        let slot = if let Some(i) = free_idx {
+            i
+        } else if sc.used_len < sc.entries.len() {
+            let i = sc.used_len;
+            sc.used_len += 1;
+            i
+        } else {
             let s = sc.next_evict;
             sc.next_evict = (s + 1) & 255;
             s
-        });
+        };
         sc.entries[slot] = StasisEntry { character, x: loc.x, y: loc.y, z: loc.z, last_time: world_time, valid: true };
         false
     });
@@ -127,21 +136,94 @@ pub(crate) extern "C" fn tick_stasis_for_character(world: usize, character: usiz
     }
 }
 
-struct Viewer {
-    at: FVector,
-    frame: u64,
-}
 const VIEWER_SLOTS: usize = 128;
 const VIEWER_FRAMES: u64 = 30;
-static VIEWERS: Mutex<([Viewer; VIEWER_SLOTS], usize)> =
-    Mutex::new(([const { Viewer { at: FVector { x: 0.0, y: 0.0, z: 0.0 }, frame: 0 } }; VIEWER_SLOTS], 0));
+
+/// Zero-alloc, deduplicated per-frame viewer cache on the game thread so `adaptive` and
+/// `cpu_matinee` scan only unique active players (~1-30) instead of 128 ring-buffer duplicates.
+struct DedupViewers {
+    cur_frame: u64,
+    cur: Vec<FVector>,
+    prev_frame: u64,
+    prev: Vec<FVector>,
+}
+
+impl DedupViewers {
+    const fn new() -> Self {
+        Self { cur_frame: 0, cur: Vec::new(), prev_frame: 0, prev: Vec::new() }
+    }
+
+    #[inline]
+    fn record(&mut self, frame: u64, at: FVector) {
+        if frame != self.cur_frame {
+            if !self.cur.is_empty() {
+                std::mem::swap(&mut self.prev, &mut self.cur);
+                self.prev_frame = self.cur_frame;
+                self.cur.clear();
+            }
+            self.cur_frame = frame;
+        }
+        // Deduplicate positions within 10 cm (e.g. multiple calls for same character in one frame).
+        for existing in &self.cur {
+            let dx = existing.x - at.x;
+            let dy = existing.y - at.y;
+            if dx * dx + dy * dy < 100.0 {
+                return;
+            }
+        }
+        if self.cur.len() < VIEWER_SLOTS {
+            self.cur.push(at);
+        }
+    }
+
+    #[inline]
+    fn fill(&self, frame: u64, out: &mut Vec<FVector>) {
+        out.clear();
+        if !self.cur.is_empty() && frame.wrapping_sub(self.cur_frame) <= VIEWER_FRAMES {
+            out.extend_from_slice(&self.cur);
+            if frame == self.cur_frame
+                && !self.prev.is_empty()
+                && frame.wrapping_sub(self.prev_frame) <= VIEWER_FRAMES
+                && self.prev.len() > self.cur.len()
+            {
+                // Mid-frame: include viewers seen on the previous frame not yet reported this frame.
+                for p in &self.prev {
+                    if !out.iter().any(|c| {
+                        let dx = c.x - p.x;
+                        let dy = c.y - p.y;
+                        dx * dx + dy * dy < 2500.0
+                    }) {
+                        out.push(*p);
+                    }
+                }
+            }
+        } else if !self.prev.is_empty() && frame.wrapping_sub(self.prev_frame) <= VIEWER_FRAMES {
+            out.extend_from_slice(&self.prev);
+        }
+    }
+
+    #[inline]
+    fn any_within(&self, frame: u64, at: FVector, d2: f32) -> bool {
+        let check = |list: &[FVector]| {
+            list.iter().any(|v| {
+                let (dx, dy, dz) = (at.x - v.x, at.y - v.y, at.z - v.z);
+                dx * dx + dy * dy + dz * dz < d2
+            })
+        };
+        if !self.cur.is_empty() && frame.wrapping_sub(self.cur_frame) <= VIEWER_FRAMES && check(&self.cur) {
+            return true;
+        }
+        !self.prev.is_empty() && frame.wrapping_sub(self.prev_frame) <= VIEWER_FRAMES && check(&self.prev)
+    }
+}
+
+thread_local! {
+    static DEDUP_VIEWERS: RefCell<DedupViewers> = const { RefCell::new(DedupViewers::new()) };
+}
 
 fn note_viewer(at: FVector) {
     let frame = gframe_counter();
-    let mut v = VIEWERS.lock().unwrap_or_else(|e| e.into_inner());
-    let i = v.1;
-    v.0[i] = Viewer { at, frame };
-    v.1 = (i + 1) % VIEWER_SLOTS;
+    DEDUP_VIEWERS.with(|cell| cell.borrow_mut().record(frame, at));
 }
 
 /// Fallback player-pawn positions from `GameState->PlayerArray` when `TickStasisForCharacter`
@@ -173,16 +255,19 @@ fn fallback_player_positions() -> Vec<FVector> {
     out
 }
 
-pub(crate) fn active_viewer_positions() -> Vec<FVector> {
+pub(crate) fn fill_active_viewer_positions(out: &mut Vec<FVector>) {
     if !STASIS_HOOK_ACTIVE.load(Ordering::Acquire) {
-        return fallback_player_positions();
+        *out = fallback_player_positions();
+        return;
     }
     let frame = gframe_counter();
-    let v = VIEWERS.lock().unwrap_or_else(|e| e.into_inner());
-    v.0.iter()
-        .filter(|e| e.frame != 0 && frame.wrapping_sub(e.frame) <= VIEWER_FRAMES)
-        .map(|e| e.at)
-        .collect()
+    DEDUP_VIEWERS.with(|cell| cell.borrow().fill(frame, out));
+}
+
+pub(crate) fn active_viewer_positions() -> Vec<FVector> {
+    let mut out = Vec::with_capacity(32);
+    fill_active_viewer_positions(&mut out);
+    out
 }
 
 pub(crate) fn nearest_viewer_dist_cm(at: FVector) -> Option<f32> {
@@ -207,14 +292,8 @@ fn viewer_within(at: FVector, dist: f32) -> bool {
         });
     }
     let frame = gframe_counter();
-    let v = VIEWERS.lock().unwrap_or_else(|e| e.into_inner());
     let d2 = dist * dist;
-    v.0.iter().any(|e| {
-        e.frame != 0 && frame.wrapping_sub(e.frame) <= VIEWER_FRAMES && {
-            let (dx, dy, dz) = (at.x - e.at.x, at.y - e.at.y, at.z - e.at.z);
-            dx * dx + dy * dy + dz * dz < d2
-        }
-    })
+    DEDUP_VIEWERS.with(|cell| cell.borrow().any_within(frame, at, d2))
 }
 
 // ---------------------------------------------------------------------------

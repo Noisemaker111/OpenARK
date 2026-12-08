@@ -4,6 +4,10 @@
 mod adaptive;
 mod bootprof;
 mod census;
+mod cpu_matinee;
+mod cpu_wave10;
+mod cpu_wave12;
+mod cpu_wave14;
 mod crashlog;
 mod find_func;
 mod fname;
@@ -62,7 +66,42 @@ pub(crate) const BIT_FAR_BUFFS: u64 = 1 << 21;
 pub(crate) const BIT_ADAPTIVE_TICK: u64 = 1 << 22;
 pub(crate) const BIT_FAST_REPOP: u64 = 1 << 23;
 pub(crate) const BIT_LOADFIX: u64 = 1 << 24;
-pub(crate) const BIT_RAM_OPT: u64 = 1 << 25;
+pub(crate) const BIT_PHYSX_INLINE: u64 = 1 << 25;
+pub(crate) const BIT_NO_RENDER_SYNC: u64 = 1 << 26;
+pub(crate) const BIT_FAST_LATENT: u64 = 1 << 27;
+pub(crate) const BIT_ADAPTIVE_MATINEE: u64 = 1 << 28;
+pub(crate) const BIT_STATIONARY_MOVE: u64 = 1 << 29;
+pub(crate) const BIT_STATIONARY_DINO_ACTOR: u64 = 1 << 30;
+pub(crate) const BIT_PHYSX_30HZ: u64 = 1 << 31;
+pub(crate) const BIT_IDLE_EVENT_POLL: u64 = 1 << 32;
+pub(crate) const BIT_ADAPTIVE_LEVEL_BP: u64 = 1 << 33;
+pub(crate) const BIT_THROTTLE_RCON: u64 = 1 << 34;
+pub(crate) const BIT_THROTTLE_WORLD_LOOPS: u64 = 1 << 35;
+pub(crate) const BIT_RAM_OPT: u64 = 1 << 36;
+
+/// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
+/// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
+/// overhead in `-fPIC` cdylib) for hot game-thread hooks.
+static GT_FRAME_MASK: AtomicU64 = AtomicU64::new(u64::MAX);
+
+#[inline]
+pub(crate) fn refresh_gt_frame_mask() -> u64 {
+    let h = hotswap::host();
+    let m = unsafe {
+        if (*h.enabled).load(Ordering::Relaxed) {
+            (*h.mask).load(Ordering::Relaxed)
+        } else {
+            0
+        }
+    };
+    GT_FRAME_MASK.store(m, Ordering::Relaxed);
+    m
+}
+
+#[inline(always)]
+pub(crate) fn active_gt_fast(bit: u64) -> bool {
+    (GT_FRAME_MASK.load(Ordering::Relaxed) & bit) != 0
+}
 
 #[inline]
 pub(crate) fn host_mask() -> u64 {
@@ -164,7 +203,9 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
         }
     }
     let original: extern "C" fn(usize, f32) = unsafe { std::mem::transmute(GAME_MODE_TICK_ORIG.load(Ordering::Relaxed)) };
+    cpu_wave14::enter_game_mode_tick(delta);
     original(gm, delta);
+    cpu_wave14::exit_game_mode_tick();
     if gm != 0 {
         save::tick(gm);
         ram::on_tick(gm);
@@ -434,6 +475,90 @@ fn fixes() -> Vec<Fix> {
             prologue: Prologue(loadfix::GET_OBJECTS_OF_CLASS_PROLOGUE),
             replacement: loadfix::get_objects_of_class as *const () as usize,
             original: &loadfix::GET_OBJECTS_OF_CLASS_ORIG,
+        },
+        Fix {
+            name: "PhysX DefaultCpuDispatcher::submitTask runs inline to eliminate worker futex storms",
+            addr: ark_server_abi::offsets::PX_DISPATCHER_SUBMIT_TASK,
+            prologue: Prologue(ark_server_abi::offsets::PX_DISPATCHER_SUBMIT_TASK_PROLOGUE),
+            replacement: cpu_wave10::px_submit_task_inline as *const () as usize,
+            original: &cpu_wave10::PX_SUBMIT_TASK_ORIG,
+        },
+        Fix {
+            name: "FFrameEndSync::Sync skipped on headless server (stops waking dead RenderThread 0)",
+            addr: ark_server_abi::offsets::FRAME_END_SYNC,
+            prologue: Prologue(ark_server_abi::offsets::FRAME_END_SYNC_PROLOGUE),
+            replacement: cpu_wave10::frame_end_sync as *const () as usize,
+            original: &cpu_wave10::FRAME_END_SYNC_ORIG,
+        },
+        Fix {
+            name: "FLatentActionManager::ProcessLatentActions exact O(1) probe skips FWeakObjectPtr churn",
+            addr: ark_server_abi::offsets::PROCESS_LATENT_ACTIONS,
+            prologue: Prologue(ark_server_abi::offsets::PROCESS_LATENT_ACTIONS_PROLOGUE),
+            replacement: cpu_wave10::fast_process_latent_actions as *const () as usize,
+            original: &cpu_wave10::PROCESS_LATENT_ORIG,
+        },
+        Fix {
+            name: "AMatineeActorManager::Tick steps managed Matinees at 15 Hz with exact accumulated dt",
+            addr: ark_server_abi::offsets::MATINEE_MANAGER_TICK,
+            prologue: Prologue(ark_server_abi::offsets::MATINEE_MANAGER_TICK_PROLOGUE),
+            replacement: cpu_matinee::matinee_manager_tick as *const () as usize,
+            original: &cpu_matinee::MATINEE_MANAGER_TICK_ORIG,
+        },
+        Fix {
+            name: "FPhysScene::TickPhysScene runs rigid-body PST_Sync at 30 Hz with exact accumulated dt",
+            addr: ark_server_abi::offsets::PHYS_TICK_SCENE,
+            prologue: Prologue(ark_server_abi::offsets::PHYS_TICK_SCENE_PROLOGUE),
+            replacement: cpu_wave12::phys_tick_scene as *const () as usize,
+            original: &cpu_wave12::PHYS_TICK_SCENE_ORIG,
+        },
+        Fix {
+            name: "FPhysScene::EndFrame skips ProcessPhysScene on skipped PST_Sync frames",
+            addr: ark_server_abi::offsets::PHYS_END_FRAME,
+            prologue: Prologue(ark_server_abi::offsets::PHYS_END_FRAME_PROLOGUE),
+            replacement: cpu_wave12::phys_end_frame as *const () as usize,
+            original: &cpu_wave12::PHYS_END_FRAME_ORIG,
+        },
+        Fix {
+            name: "FEventPThread::Wait widens idle OnlineAsyncTaskManager/FMessageBus 1ms polls to 25ms",
+            addr: ark_server_abi::offsets::FEVENT_WAIT,
+            prologue: Prologue(ark_server_abi::offsets::FEVENT_WAIT_PROLOGUE),
+            replacement: cpu_wave12::fevent_wait as *const () as usize,
+            original: &cpu_wave12::FEVENT_WAIT_ORIG,
+        },
+        Fix {
+            name: "URCONServer::Tick polls idle listen socket at 10 Hz instead of 120 Hz (active clients full rate)",
+            addr: ark_server_abi::offsets::RCON_SERVER_TICK,
+            prologue: Prologue(ark_server_abi::offsets::RCON_SERVER_TICK_PROLOGUE),
+            replacement: cpu_wave14::fast_rcon_tick as *const () as usize,
+            original: &cpu_wave14::RCON_TICK_ORIG,
+        },
+        Fix {
+            name: "ANPCZoneManager::UpdateZone normalizes GameMode::Tick zone cadence to stock 30 Hz",
+            addr: ark_server_abi::offsets::UPDATE_ZONE,
+            prologue: Prologue(ark_server_abi::offsets::UPDATE_ZONE_PROLOGUE),
+            replacement: cpu_wave14::fast_update_zone as *const () as usize,
+            original: &cpu_wave14::UPDATE_ZONE_ORIG,
+        },
+        Fix {
+            name: "APrimalCharacter::TagFriendlyStructures normalizes GameMode::Tick cadence to stock 30 Hz",
+            addr: ark_server_abi::offsets::TAG_FRIENDLY_STRUCTURES,
+            prologue: Prologue(ark_server_abi::offsets::TAG_FRIENDLY_STRUCTURES_PROLOGUE),
+            replacement: cpu_wave14::fast_tag_friendly_structures as *const () as usize,
+            original: &cpu_wave14::TAG_FRIENDLY_ORIG,
+        },
+        Fix {
+            name: "AActor::ThrottledTick normalizes GameState::Tick cadence to stock 30 Hz",
+            addr: ark_server_abi::offsets::ACTOR_THROTTLED_TICK,
+            prologue: Prologue(ark_server_abi::offsets::ACTOR_THROTTLED_TICK_PROLOGUE),
+            replacement: cpu_wave14::fast_throttled_tick as *const () as usize,
+            original: &cpu_wave14::THROTTLED_TICK_ORIG,
+        },
+        Fix {
+            name: "AActor::PerformanceThrottledTick skips empty stubs and fixes quadratic 10/dt 120 Hz inflation",
+            addr: ark_server_abi::offsets::ACTOR_PERF_THROTTLED_TICK,
+            prologue: Prologue(ark_server_abi::offsets::ACTOR_PERF_THROTTLED_TICK_PROLOGUE),
+            replacement: cpu_wave14::fast_perf_throttled_tick as *const () as usize,
+            original: &cpu_wave14::PERF_THROTTLED_TICK_ORIG,
         },
     ]
 }
