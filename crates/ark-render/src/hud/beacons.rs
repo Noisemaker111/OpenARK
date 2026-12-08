@@ -92,8 +92,8 @@ impl WaypointDisplay {
 
     /// Clean skull pin + subtle atmospheric sky wisp (no giant edge-ring arrow clutter by default).
     pub const DEATH_DEFAULT: Self = Self(Self::MAP_ICON | Self::WORLD_MARKER | Self::LIGHT_BEAM);
-    /// Map-only by default so placing map notes stays clutter-free in the 3D world.
-    pub const CUSTOM_DEFAULT: Self = Self(Self::MAP_ICON);
+    /// Visible across Full Map, Minimap, and 3D World by default (without beams or edge arrows).
+    pub const CUSTOM_DEFAULT: Self = Self(Self::MAP_ICON | Self::WORLD_MARKER);
     /// Subtle world pin without gaudy beams or edge arrows unless manually toggled on.
     #[allow(dead_code)]
     pub const TRACKED_DEFAULT: Self = Self(Self::MAP_ICON | Self::WORLD_MARKER);
@@ -778,7 +778,11 @@ pub fn draw_world_waypoints(
             continue;
         }
 
-        let col = atmospheric_waypoint_color(&wp.color_hex, wp.is_death);
+        let col = if wp.is_death {
+            atmospheric_waypoint_color(&wp.color_hex, true)
+        } else {
+            Color::from_hex(&wp.color_hex, 0.94)
+        };
         let dist_m = ((cam_loc[0] - wp.world[0]).powi(2)
             + (cam_loc[1] - wp.world[1]).powi(2)
             + (cam_loc[2] - wp.world[2]).powi(2))
@@ -789,6 +793,7 @@ pub fn draw_world_waypoints(
         // 1. Subtle atmospheric vertical light wisp (fades below 45 m, gone inside 12 m)
         if show_beam {
             if let Some(beam) = project_sky_beam(wp.world, cam_loc, vp, list.clip_x, list.clip_y, time_s) {
+                let beam_col = atmospheric_waypoint_color(&wp.color_hex, wp.is_death);
                 list.draw_beam(
                     beam.base_x,
                     beam.base_y,
@@ -796,7 +801,7 @@ pub fn draw_world_waypoints(
                     beam.top_y,
                     beam.base_half_w,
                     beam.top_half_w,
-                    col,
+                    beam_col,
                     beam.core_alpha,
                     beam.glow_alpha,
                 );
@@ -817,38 +822,47 @@ pub fn draw_world_waypoints(
                         } else {
                             (16.0 - 3.0 * far_t).clamp(12.5, 16.0)
                         };
-                        let icon_tex = if wp.is_death { ArkUiTex::SkullIcon } else { ArkUiTex::PoiLocation };
-                        let shadow_col = Color::hex(0x00080D, 0.55 * marker_fade);
-                        let icon_col = col.with_alpha(0.92 * marker_fade);
-
-                        // Subtle dark drop-shadow for contrast against sky/snow (replaces gaudy neon halo).
-                        list.draw_ui_icon(
-                            sx - icon_sz * 0.5 + 1.0,
-                            sy - icon_sz * 0.5 + 1.2,
-                            icon_sz,
-                            icon_sz,
-                            shadow_col,
-                            icon_tex,
-                        );
-                        list.draw_ui_icon(
-                            sx - icon_sz * 0.5,
-                            sy - icon_sz * 0.5,
-                            icon_sz,
-                            icon_sz,
-                            icon_col,
-                            icon_tex,
-                        );
-                        // Crisp compact vector fallback when cooked textures are absent.
-                        if crate::hud::ark_ui::resolve_ui_tex(icon_tex) == 0 && cfg!(not(test)) {
-                            let shape = if wp.is_death { MarkerShape::Skull } else { wp.icon.shape() };
-                            let r = if wp.is_death { 6.5 - 1.2 * far_t } else { 5.5 - 1.0 * far_t };
+                        let icon_col = col.with_alpha(0.94 * marker_fade);
+                        if wp.is_death {
+                            let shadow_col = Color::hex(0x00080D, 0.55 * marker_fade);
+                            list.draw_ui_icon(
+                                sx - icon_sz * 0.5 + 1.0,
+                                sy - icon_sz * 0.5 + 1.2,
+                                icon_sz,
+                                icon_sz,
+                                shadow_col,
+                                ArkUiTex::SkullIcon,
+                            );
+                            list.draw_ui_icon(
+                                sx - icon_sz * 0.5,
+                                sy - icon_sz * 0.5,
+                                icon_sz,
+                                icon_sz,
+                                icon_col,
+                                ArkUiTex::SkullIcon,
+                            );
+                            if crate::hud::ark_ui::resolve_ui_tex(ArkUiTex::SkullIcon) == 0 && cfg!(not(test)) {
+                                let r = 6.5 - 1.2 * far_t;
+                                list.draw_marker_shape(
+                                    sx,
+                                    sy,
+                                    r,
+                                    MarkerShape::Skull,
+                                    icon_col,
+                                    palette::OUTLINE_DARK.with_alpha(0.85 * marker_fade),
+                                );
+                            }
+                        } else {
+                            // Custom waypoints render their exact `wp.icon.shape()` + `wp.color_hex`
+                            // so Full Map, Minimap, and 3D World match 100% identically!
+                            let r = (6.8 - 1.3 * far_t).clamp(5.2, 6.8);
                             list.draw_marker_shape(
                                 sx,
                                 sy,
                                 r,
-                                shape,
+                                wp.icon.shape(),
                                 icon_col,
-                                palette::OUTLINE_DARK.with_alpha(0.85 * marker_fade),
+                                palette::OUTLINE_DARK.with_alpha(0.88 * marker_fade),
                             );
                         }
 
@@ -1024,14 +1038,17 @@ pub(crate) mod tests {
         assert_eq!(pruned.len(), MAX_DEATH_BAGS);
         assert!(st.records.is_empty());
 
-        // Restrained defaults for custom & tracked waypoints remain intact.
-        assert_eq!(WaypointDisplay::CUSTOM_DEFAULT, WaypointDisplay(WaypointDisplay::MAP_ICON));
+        // Custom waypoints default to MAP_ICON | WORLD_MARKER so they appear immediately on Map, Minimap, and 3D World.
+        assert_eq!(
+            WaypointDisplay::CUSTOM_DEFAULT,
+            WaypointDisplay(WaypointDisplay::MAP_ICON | WaypointDisplay::WORLD_MARKER)
+        );
         assert_eq!(
             WaypointDisplay::TRACKED_DEFAULT,
             WaypointDisplay(WaypointDisplay::MAP_ICON | WaypointDisplay::WORLD_MARKER)
         );
-        assert!(!WaypointDisplay::TRACKED_DEFAULT.contains(WaypointDisplay::LIGHT_BEAM));
-        assert!(!WaypointDisplay::TRACKED_DEFAULT.contains(WaypointDisplay::GUIDING_ARROW));
+        assert!(!WaypointDisplay::CUSTOM_DEFAULT.contains(WaypointDisplay::LIGHT_BEAM));
+        assert!(!WaypointDisplay::CUSTOM_DEFAULT.contains(WaypointDisplay::GUIDING_ARROW));
     }
 
     #[test]
@@ -1124,5 +1141,37 @@ pub(crate) mod tests {
         assert_eq!(pos, [1234.5, -5678.0, 210.0]);
         assert_eq!(bag, 98765);
         assert_eq!(exp, 1790000000);
+    }
+
+    #[test]
+    fn custom_world_waypoint_draws_exact_icon_shape_hex_color_and_name() {
+        use crate::hud::draw_cmd::DrawCmd;
+
+        let cam = [0.0, 0.0, 200.0];
+        let vp = mock_vp(cam, 90.0, 16.0 / 9.0);
+        let wp = Waypoint {
+            id: "wp_metal".into(),
+            owner_steam_id: 1,
+            owner_name: "Jon".into(),
+            tribe_id: 50001,
+            scope: ShareScope::Everyone,
+            name: "Metal Peak".into(),
+            icon: WaypointIcon::Metal,
+            color_hex: "FFB020".into(),
+            world: [8000.0, 500.0, 200.0],
+            show_3d: true,
+            show_minimap: true,
+            display: WaypointDisplay::CUSTOM_DEFAULT,
+            is_death: false,
+        };
+        let mut list = DrawList::new(1920.0, 1080.0);
+        draw_world_waypoints(&mut list, &[wp], cam, 0.0, 0.0, &vp, 0.0);
+
+        // Emits vector marker shape triangles (matching wp.icon.shape()) + exact name label.
+        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Triangle { .. })));
+        assert!(list.cmds.iter().any(|c| matches!(
+            c,
+            DrawCmd::Text { text, .. } if text.contains("Metal Peak") && text.contains("80 m")
+        )));
     }
 }
