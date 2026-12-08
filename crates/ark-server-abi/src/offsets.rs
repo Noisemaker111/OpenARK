@@ -349,6 +349,22 @@ pub const MATINEE_MANAGER_LIST_DATA: usize = 0x470;
 pub const MATINEE_MANAGER_LIST_NUM: usize = 0x478;
 pub const MATINEE_ACTOR_MANAGER_PTR: usize = 0x4e8;
 
+// Verified Linux Wave 12 hook sites (v361.7, objdump-verified).
+/// `FPhysScene::TickPhysScene(uint32 SceneType, FGraphEventRef& InOutCompletionEvent)` (0x2c79ab0).
+pub const PHYS_TICK_SCENE: usize = 0x2c79ab0;
+pub const PHYS_TICK_SCENE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+/// `FPhysScene::EndFrame()` (0x2c76b90), called from `UWorld::FinishPhysicsSim` (0x2c76b80).
+pub const PHYS_END_FRAME: usize = 0x2c76b90;
+pub const PHYS_END_FRAME_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb];
+pub const PHYS_SCENE_RUNNING_SYNC: usize = 0x2c;
+pub const PHYS_SCENE_FRAME_TIME: usize = 0x58;
+pub const PHYS_SCENE_MAX_DELTA: usize = 0x5c;
+pub const PHYS_SCENE_COMPLETION_END: usize = 0xa0;
+
+/// `FEventPThread::Wait(uint32 WaitTimeMs, bool bIgnoreThreadIdleStats)` (0x1b10d40).
+pub const FEVENT_WAIT: usize = 0x1b10d40;
+pub const FEVENT_WAIT_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
 /// # Safety
