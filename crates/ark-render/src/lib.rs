@@ -28,10 +28,12 @@ mod headless;
 mod hitreg;
 mod hooks;
 pub(crate) mod host;
+mod hud;
 mod hud_toast;
 mod livemods;
 mod loadfix;
 mod mallocfix;
+mod map;
 mod modsync;
 mod pings;
 mod quietwindow;
@@ -246,7 +248,9 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             visfix::install();
             browserfix::install();
             livemods::install();
+            hud::install();
             pings::install();
+            map::install();
             hitreg::install();
         }
         if exe().is_some() {
@@ -303,6 +307,8 @@ pub unsafe extern "C" fn ark_payload_self_check_v1(_host: *const LoaderHostV1) -
 pub unsafe extern "C" fn ark_payload_deactivate_v1() {
     let _ = std::panic::catch_unwind(|| {
         host::mark_deactivated();
+        map::on_deactivate();
+        pings::forget();
         diag::on_deactivate();
         bench::on_deactivate();
         log(&format!("payload: v{} deactivated for hot-swap", host::payload_version()));
