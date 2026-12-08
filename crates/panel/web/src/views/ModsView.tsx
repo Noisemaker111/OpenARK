@@ -26,6 +26,7 @@ const LIVE_PHASE: Record<string, string> = {
   "server downloading": "downloading to the server",
   "players downloading": "players downloading",
   mounting: "loading into the map",
+  disabling: "removing from the map",
 };
 
 // What the server says a map needs, in the owner's words.
@@ -227,8 +228,18 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
     );
   };
 
-  const optionsFor = (id: string) =>
-    (CURATED_MODS.find((c) => c.id === id)?.options || []).map((o) => (
+  const setHideVanillaReusables = (hide: boolean) =>
+    track(
+      "Saving engram rule…",
+      async () => {
+        await putSettings({ hide_vanilla_reusable_engrams: hide });
+        await onRefreshSettings();
+      },
+      hide ? "Hiding vanilla non-reusable engrams in Game.ini" : "Keeping vanilla non-reusable engrams visible",
+    );
+
+  const optionsFor = (id: string) => {
+    const base = (CURATED_MODS.find((c) => c.id === id)?.options || []).map((o) => (
       <div key={o.section} className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="text-xs text-fg">{o.title}</div>
@@ -237,6 +248,27 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
         <Segmented value={optionValue(o)} onChange={(v) => void setOption(o, v)} options={o.choices.map(([v, label]) => [v, label] as [string, string])} />
       </div>
     ));
+    if (id === "1967741708") {
+      const hidden = cfg.hide_vanilla_reusable_engrams !== false;
+      base.push(
+        <div key="hide-vanilla-reusables" className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-xs text-fg">Vanilla non-reusable engrams</div>
+            <div className="text-xs text-subtle">Hide duplicate vanilla Bola, Parachute, Grappling Hook, Torch, Scuba, Hazard Suit, etc.</div>
+          </div>
+          <Segmented
+            value={hidden ? "hide" : "keep"}
+            onChange={(v) => void setHideVanillaReusables(v === "hide")}
+            options={[
+              ["hide", "Hide vanilla"],
+              ["keep", "Keep both"],
+            ]}
+          />
+        </div>,
+      );
+    }
+    return base;
+  };
 
   const totalMb = installed.reduce((n, id) => n + (details[id]?.size_mb || 0), 0);
   const playersOn = status.maps.filter((m) => restartNeeded.some((r) => r.map === m.map)).reduce((a, m) => a + m.players.length, 0);

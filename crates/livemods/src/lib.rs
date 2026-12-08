@@ -2,6 +2,7 @@
 pub mod atlas;
 pub mod census;
 pub mod hitreg;
+pub mod item_remap;
 pub mod live_settings;
 pub mod map_beds;
 pub mod map_inspect;
@@ -13,6 +14,7 @@ pub mod payload_ver;
 pub mod pings;
 pub mod plan;
 pub mod sdk_dump;
+pub mod skin_wardrobe;
 pub mod spawns;
 pub mod sync;
 pub mod telemetry;
@@ -46,7 +48,7 @@ mod tick {
         LIVE_RECONNECT_DONE, LIVE_RECONNECT_TXT, is_testmap_env,
     };
     use ark_server_abi::watch::{Changed, DirWatch};
-    use ark_server_abi::world::{active_mod_ids, mount_mods};
+    use ark_server_abi::world::{active_mod_ids, mount_mods, update_published_session};
     use std::cell::RefCell;
     use std::ffi::{CStr, c_char};
     use std::path::{Path, PathBuf};
@@ -199,6 +201,36 @@ mod tick {
             });
             return true;
         }
+        if crate::item_remap::parse_convert_stacks_command(&text) {
+            let allowed = STATE.with(|s| {
+                let b = s.borrow();
+                let Some(st) = b.as_ref() else { return false };
+                pc == 0
+                    || st
+                        .on
+                        .iter()
+                        .find(|p| p.pc == pc)
+                        .is_some_and(|&p| players::is_admin(p) == Some(true))
+            });
+            if allowed {
+                let _ = crate::item_remap::convert_world_items("command");
+            } else {
+                eprintln!("livemods: ignored convert_stacks from non-admin {pc:#x}");
+            }
+            return true;
+        }
+        if crate::skin_wardrobe::parse_wardrobe_command(&text).is_some() {
+            let ctx = STATE.with(|s| {
+                let b = s.borrow();
+                let st = b.as_ref()?;
+                let p = *st.on.iter().find(|p| p.pc == pc)?;
+                Some((st.gm, p))
+            });
+            if let Some((gm, p)) = ctx {
+                crate::skin_wardrobe::client_command(gm, p, &text);
+            }
+            return true;
+        }
         if let Some(mod_id) = crate::mod_disable::parse_disable_command(&text) {
             STATE.with(|s| {
                 let mut s = s.borrow_mut();
@@ -327,6 +359,8 @@ mod tick {
         crate::netrate::tick(&st.dir, gm, ch);
         crate::sampler::tick(&st.dir, ch);
         crate::live_settings::tick(&st.dir, gm, ch);
+        crate::skin_wardrobe::tick(&st.dir, gm);
+        crate::item_remap::tick(now);
         crate::wild_levels::tick(&st.dir, ch);
         crate::sdk_dump::tick(&st.dir, ch);
         crate::spawns::tick(&st.dir, ch);
@@ -357,6 +391,11 @@ mod tick {
                             Ok(ms) => {
                                 eprintln!("livemods: mounted [{}] in {:.0} ms", sync::ids(&wanted), ms);
                                 st.freeze_ms = Some(ms);
+                                if let Err(why) = update_published_session(st.gm) {
+                                    eprintln!("livemods: post-mount UpdatePublishedSession skipped ({why})");
+                                }
+                                let _ = crate::payload_ver::force_refresh();
+                                let _ = crate::item_remap::convert_world_items("post_mount");
                             }
                             Err(e) => eprintln!("livemods: mount failed: {e}"),
                         }
@@ -417,6 +456,7 @@ mod tick {
             Ok(ms) => {
                 eprintln!("livemods: reloaded [{}] (req {id}) in {:.0} ms", sync::ids(&wanted), ms);
                 st.freeze_ms = Some(ms);
+                let _ = crate::item_remap::convert_world_items("post_mount");
                 let body = format!("{{\"id\":\"{}\",\"ok\":true,\"ms\":{:.1}}}\n", json_clean(&id), ms);
                 atomic_write_logged("livemods", &st.dir.join(LIVE_MOD_RELOAD_RES), &body);
             }

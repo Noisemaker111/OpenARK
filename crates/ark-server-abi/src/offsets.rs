@@ -140,6 +140,43 @@ pub const MESH_RELEVANT_LOAD_BYTES: &[u8] = &[0xf2, 0x0f, 0x10, 0x81, 0xa8, 0x09
 pub const PRIMAL_ITEM_ID: usize = 0x254;
 pub const ZONE_USE_DESIRED_DELTA: usize = 0xb4;
 
+/// `UPrimalGameData` Linux/PDB offsets for item remapping, AppID spawn items, and Genesis Season Pass items.
+pub const PGD_APP_ID_ITEMS: usize = 0x0ac8;
+pub const PGD_REMAP_ENGRAMS: usize = 0x19e0;
+pub const PGD_REMAP_ITEMS: usize = 0x19f0;
+pub const PGD_GENESIS_SEASON_PASS_ITEMS: usize = 0x1fa0;
+
+/// `FClassRemapping` (`FromClass` +0x00, `ToClass` +0x08).
+pub const FCLASS_REMAPPING_SIZE: usize = 0x10;
+
+/// `FAppIDItem` (size `0x60`) inside `UPrimalGameData::AppIDItems`.
+pub const FAPPID_ITEM_SIZE: usize = 0x60;
+pub const FAPPID_ACHIEVEMENT_ID: usize = 0x00;
+pub const FAPPID_ACHIEVEMENT_IDS: usize = 0x10;
+pub const FAPPID_EMOTE_NAME: usize = 0x20;
+pub const FAPPID_APP_ID: usize = 0x28;
+pub const FAPPID_FORCE_NEW_COSMETIC: usize = 0x30;
+pub const FAPPID_PLAYER_ID_STRINGS: usize = 0x38;
+pub const FAPPID_ITEM_CLASS: usize = 0x48;
+pub const FAPPID_ITEM_CLASSES: usize = 0x50;
+
+/// Verified Linux `AShooterPlayerController`, `AShooterPlayerState`, `AShooterCharacter`,
+/// `UPrimalInventoryComponent`, and `UPrimalItem` field offsets (v361.7).
+pub const LINUX_PC_PLAYER_STATE: usize = 0x0488;
+pub const LINUX_PC_UNLOCKED_ACHIEVEMENTS: usize = 0x0e98;
+pub const LINUX_PC_PREVENT_DEFAULT_ITEMS: usize = 0x1040;
+pub const LINUX_PS_MY_PLAYER_DATA: usize = 0x0520;
+pub const LINUX_CHAR_MY_INVENTORY: usize = 0x0cf0;
+pub const LINUX_INV_ITEMS: usize = 0x0110;
+pub const LINUX_INV_EQUIPPED_ITEMS: usize = 0x0120;
+
+pub const PRIMAL_ITEM_FLAGS_50: usize = 0x0050;
+pub const PRIMAL_ITEM_FLAGS_54: usize = 0x0054;
+pub const PRIMAL_ITEM_FLAGS_58: usize = 0x0058;
+pub const PRIMAL_ITEM_SKIN_USE_ON: usize = 0x00e8;
+pub const PRIMAL_ITEM_TYPE: usize = 0x0198;
+pub const PRIMAL_ITEM_EQUIP_TYPE: usize = 0x019a;
+
 /// Native `ANPCZoneVolume` fields (`ANPCZoneManager::Report` 0x972ef2..0x973110).
 pub const VOL_HIBERNATED_WEIGHTS: usize = 0x4e0;
 pub const VOL_OVERLAPPED_DINOS: usize = 0x4e8;
@@ -207,6 +244,32 @@ pub const GET_MAX_ITEM_QUANTITY: usize = 0xb781c0;
 pub const GET_MAX_ITEM_QUANTITY_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53];
 pub const SERVER_SPLIT_ITEM_STACK: usize = 0xb5e3b0;
 pub const SERVER_SPLIT_ITEM_STACK_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53];
+
+// Verified Linux item, inventory, remap, and wardrobe RPC addresses & prologues (v361.7).
+pub const PRIMAL_GAME_DATA_GET_REMAPPED_CLASS: usize = 0x00b272d0;
+pub const PRIMAL_GAME_DATA_GET_REMAPPED_CLASS_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x18,
+];
+pub const PRIMAL_ITEM_ADD_NEW_ITEM: usize = 0x00b790d0;
+pub const PRIMAL_ITEM_ADD_NEW_ITEM_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x18, 0x02, 0x00, 0x00,
+];
+pub const PRIMAL_INV_REMOVE_ITEM: usize = 0x00b43a50;
+pub const PRIMAL_INV_REMOVE_ITEM_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xb8, 0x03, 0x00, 0x00,
+];
+pub const PRIMAL_INV_FIND_ITEM: usize = 0x00b43d70;
+pub const PRIMAL_INV_SERVER_REQUEST_ITEMS: usize = 0x00b47f80;
+pub const PRIMAL_INV_SERVER_REQUEST_ITEMS_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x78, 0x05, 0x00, 0x00,
+];
+pub const TSET_FSTRING_FIND_ID: usize = 0x0084d2c0;
+pub const TSET_FSTRING_FIND_ID_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x18,
+];
+pub const SERVER_SET_SUBSCRIBED_APP_IMPL: usize = 0x00f99900;
+pub const SERVER_ADD_ACHIEVEMENT_ID_IMPL: usize = 0x00f9eb70;
+pub const SERVER_TRANSFER_FROM_REMOTE_INV_IMPL: usize = 0x00f5dfc0;
 
 pub const UPDATE_ZONE: usize = 0x970e30;
 pub const UPDATE_ZONE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x50];
