@@ -13,6 +13,7 @@ mod hotswap;
 mod loadfix;
 mod physx;
 mod platform;
+mod ram;
 mod rejoin;
 mod save;
 mod stasis;
@@ -61,6 +62,7 @@ pub(crate) const BIT_FAR_BUFFS: u64 = 1 << 21;
 pub(crate) const BIT_ADAPTIVE_TICK: u64 = 1 << 22;
 pub(crate) const BIT_FAST_REPOP: u64 = 1 << 23;
 pub(crate) const BIT_LOADFIX: u64 = 1 << 24;
+pub(crate) const BIT_RAM_OPT: u64 = 1 << 25;
 
 #[inline]
 pub(crate) fn host_mask() -> u64 {
@@ -154,6 +156,7 @@ extern "C" fn game_mode_begin_play(gm: usize) {
 extern "C" fn game_mode_tick(gm: usize, delta: f32) {
     if !FIRST_TICK_LOGGED.swap(true, Ordering::Relaxed) {
         loadfix::on_boot_complete();
+        ram::on_boot_complete();
         bootprof::finish_and_dump();
         handover::wait_at_first_tick();
         if handover::boot_timing() {
@@ -164,6 +167,7 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
     original(gm, delta);
     if gm != 0 {
         save::tick(gm);
+        ram::on_tick(gm);
         unsafe { (hotswap::host().tick_livemods_fn)(gm) };
     }
 }
@@ -488,6 +492,7 @@ pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
     let taps_ok = taps::install();
     hooks_ok += save::install();
     hooks_ok += loadfix::install();
+    hooks_ok += ram::activate();
     match unsafe { platform::install_ansi_threadsafe() } {
         Ok(()) => eprintln!("arkfix: FMallocAnsi marked thread-safe (skips global FMallocThreadSafeProxy mutex)"),
         Err(e) => eprintln!("arkfix: skipped FMallocAnsi thread-safe patch: {e}"),
@@ -515,6 +520,7 @@ pub unsafe extern "C" fn arkfix_deactivate_v1() {
     stasis_timers::flush_parked_timers();
     save::deactivate();
     loadfix::deactivate();
+    ram::deactivate();
 }
 
 extern "C" fn install() {
@@ -538,6 +544,7 @@ extern "C" fn install() {
         eprintln!("arkfix: ARKFIX_MASK={m:x}");
     }
     crashlog::install();
+    ram::init_gen1();
     bootprof::start_if_enabled();
     handover::init();
     hotswap::init_host_and_activate();

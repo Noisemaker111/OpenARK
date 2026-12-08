@@ -1,0 +1,1026 @@
+//! Server RAM audit, jemalloc stats/profile trigger, and Wave 1–3 root memory reduction (`crates/arkfix/src/ram`).
+pub mod cas;
+pub mod cold;
+pub mod malloc_opt;
+pub mod trim;
+
+use crate::hook::Prologue;
+use crate::hotswap::attach_hook;
+use crate::{BIT_RAM_OPT, active};
+use ark_contracts::kv::{atomic_write_logged, json_escape};
+use ark_contracts::paths::resolve_state_dir;
+use ark_server_abi::offsets::{
+    ANIM_SEQ_SERIALIZE as ANIM_SEQ_SERIALIZE_ADDR, ANIM_SEQ_SERIALIZE_PROLOGUE, FMEMORY_FREE, GUOBJECT_CHUNKS,
+    GUOBJECT_NUM, HISM_SERIALIZE_TREE as HISM_SERIALIZE_TREE_ADDR, HISM_SERIALIZE_TREE_PROLOGUE,
+    ISM_SERIALIZE as ISM_SERIALIZE_ADDR, ISM_SERIALIZE_PROLOGUE, NAMES_PTR, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME,
+    PHYSX_HF_LOAD as HF_LOAD_ADDR, PHYSX_HF_LOAD_PROLOGUE as HF_LOAD_PROLOGUE, RF_PENDING_KILL, STRUCT_SCRIPT,
+    TELEMETRY_STARTUP as TELEMETRY_STARTUP_ADDR, TELEMETRY_STARTUP_PROLOGUE,
+};
+use ark_server_abi::reflect::name as fname_name;
+use ark_server_abi::watch::DirWatch;
+use std::collections::HashMap;
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+const RAM_AUDIT_REQ: &str = "ram-audit.req";
+const RAM_AUDIT_TXT: &str = "ram-audit.txt";
+const RAM_AUDIT_JSON: &str = "ram-audit.json";
+const RAM_AUDIT_JEPROF: &str = "ram-audit.jeprof";
+
+/// Verified Linux struct offsets.
+const STRUCT_PROPERTIES_SIZE: usize = 0x40;
+const ANIM_COMPRESSED_BYTES: usize = 0x100;
+const ANIM_COMPRESSED_TRACK_OFFSETS: usize = 0xd8;
+const BODY_SETUP_TRIMESH: usize = 0x268;
+const BODY_SETUP_TRIMESH_NEGX: usize = 0x270;
+const BODY_SETUP_HAS_COOKED: usize = 0x279;
+const LINKER_IMPORT_MAP: usize = 0x28;
+const LINKER_EXPORT_MAP: usize = 0x38;
+const LINKER_DEPENDS_MAP: usize = 0x48;
+/// Verified Linux `UHierarchicalInstancedStaticMeshComponent` `ClusterTreePtr` (+0x800) & `OctreePtr` (+0x810).
+const HISM_CLUSTER_TREE_PTR: usize = 0x800;
+const HISM_OCTREE_PTR: usize = 0x810;
+const FCLUSTER_NODE_SIZE: usize = 0x28;
+const FEXPANDED_OCTREE_NODE_SIZE: usize = 0x4c;
+/// Verified Linux `UInstancedStaticMeshComponent::PerInstanceSMData` (+0x6e8, stride 0x50).
+const ISM_PER_INSTANCE_DATA: usize = 0x6e8;
+const ISM_INSTANCE_ELEM_SIZE: usize = 0x50;
+/// Verified Linux `FArchive::ArIsLoading` (+0x38) and `ArIsSaving` (+0x39).
+const ARCHIVE_IS_LOADING: usize = 0x38;
+const ARCHIVE_IS_SAVING: usize = 0x39;
+/// Verified Linux `physx::Gu::HeightField` fields (`0x3c3a3e3`, `0x3c39840`).
+const HF_FLAGS_OFF: usize = 0x0a;
+const HF_COLS_OFF: usize = 0x38;
+const HF_ROWS_OFF: usize = 0x3c;
+const HF_SAMPLES_OFF: usize = 0x50;
+
+static ANIM_SEQ_SERIALIZE_ORIG: AtomicUsize = AtomicUsize::new(0);
+static HF_LOAD_ORIG: AtomicUsize = AtomicUsize::new(0);
+static HISM_SERIALIZE_TREE_ORIG: AtomicUsize = AtomicUsize::new(0);
+static ISM_SERIALIZE_ORIG: AtomicUsize = AtomicUsize::new(0);
+static TELEMETRY_STARTUP_ORIG: AtomicUsize = AtomicUsize::new(0);
+
+static OFFLOAD_ANIM_BYTES: AtomicU64 = AtomicU64::new(0);
+static OFFLOAD_HF_BYTES: AtomicU64 = AtomicU64::new(0);
+static OFFLOAD_HISM_BYTES: AtomicU64 = AtomicU64::new(0);
+static OFFLOAD_ISM_BYTES: AtomicU64 = AtomicU64::new(0);
+static OFFLOAD_SCRIPT_BYTES: AtomicU64 = AtomicU64::new(0);
+static TELEMETRY_SKIPPED: AtomicBool = AtomicBool::new(false);
+static BOOT_CLEANUP_DONE: AtomicBool = AtomicBool::new(false);
+static POST_STASIS_TRIM_DONE: AtomicBool = AtomicBool::new(false);
+static BOOT_DONE_INSTANT: OnceLock<Instant> = OnceLock::new();
+
+fn cas_enabled() -> bool {
+    active(BIT_RAM_OPT)
+        && malloc_opt::is_cas_free_safe()
+        && !std::env::var("ARKFIX_NO_CAS")
+            .ok()
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
+#[inline]
+unsafe fn ue_free(ptr: usize) {
+    let free_fn: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+    free_fn(ptr);
+}
+
+/// Relocates a UE4 `TArray<T>`'s backing buffer into `ArkCas` (`MAP_PRIVATE` file-backed) and sets
+/// `Max = Num` so any future append triggers `FMallocAnsi::Realloc` (transparent CoW to heap).
+unsafe fn offload_tarray_to_cas(tarray_addr: usize, elem_size: usize, min_bytes: usize) -> u64 {
+    if tarray_addr < 0x10000 || elem_size == 0 {
+        return 0;
+    }
+    let data = unsafe { *(tarray_addr as *const usize) };
+    let num = unsafe { *((tarray_addr + 8) as *const i32) };
+    let max = unsafe { *((tarray_addr + 12) as *const i32) };
+    if data < 0x10000 || cas::is_cas_ptr(data) || num <= 0 || max < num || num > 100_000_000 {
+        return 0;
+    }
+    let Some(bytes) = (num as usize).checked_mul(elem_size) else { return 0 };
+    if bytes < min_bytes {
+        return 0;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(data as *const u8, bytes) };
+    let Some(cas_ptr) = cas::store_global(slice) else { return 0 };
+    unsafe {
+        *(tarray_addr as *mut usize) = cas_ptr as usize;
+        *((tarray_addr + 12) as *mut i32) = num;
+        ue_free(data);
+    }
+    bytes as u64
+}
+
+extern "C" fn hook_anim_seq_serialize(this: usize, ar: usize) {
+    let orig: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(ANIM_SEQ_SERIALIZE_ORIG.load(Ordering::Relaxed)) };
+    orig(this, ar);
+    if !cas_enabled() || this < 0x10000 || ar < 0x10000 {
+        return;
+    }
+    if unsafe { *((ar + ARCHIVE_IS_LOADING) as *const u8) } == 0 {
+        return;
+    }
+    let b1 = unsafe { offload_tarray_to_cas(this + ANIM_COMPRESSED_BYTES, 1, 512) };
+    let b2 = unsafe { offload_tarray_to_cas(this + ANIM_COMPRESSED_TRACK_OFFSETS, 4, 512) };
+    if b1 + b2 > 0 {
+        OFFLOAD_ANIM_BYTES.fetch_add(b1 + b2, Ordering::Relaxed);
+    }
+}
+
+extern "C" fn hook_hf_load(this: usize, stream: usize) -> bool {
+    let orig: extern "C" fn(usize, usize) -> bool = unsafe { std::mem::transmute(HF_LOAD_ORIG.load(Ordering::Relaxed)) };
+    let ok = orig(this, stream);
+    if !ok || !cas_enabled() || this < 0x10000 {
+        return ok;
+    }
+    if (unsafe { *((this + HF_FLAGS_OFF) as *const u8) } & 1) == 0 {
+        return ok;
+    }
+    let cols = unsafe { *((this + HF_COLS_OFF) as *const u32) } as usize;
+    let rows = unsafe { *((this + HF_ROWS_OFF) as *const u32) } as usize;
+    let samples = unsafe { *((this + HF_SAMPLES_OFF) as *const usize) };
+    let Some(bytes) = cols.checked_mul(rows).and_then(|n| n.checked_mul(4)) else { return ok };
+    if samples < 0x10000 || cas::is_cas_ptr(samples) || bytes < 4096 || bytes > 256 * 1024 * 1024 {
+        return ok;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(samples as *const u8, bytes) };
+    if let Some(cas_ptr) = cas::store_global(slice) {
+        unsafe {
+            *((this + HF_SAMPLES_OFF) as *mut usize) = cas_ptr as usize;
+            ue_free(samples);
+        }
+        OFFLOAD_HF_BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
+    }
+    ok
+}
+
+extern "C" fn hook_hism_serialize_tree(this: usize, ar: usize) {
+    let orig: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(HISM_SERIALIZE_TREE_ORIG.load(Ordering::Relaxed)) };
+    orig(this, ar);
+    if !cas_enabled() || this < 0x10000 || ar < 0x10000 {
+        return;
+    }
+    if unsafe { *((ar + ARCHIVE_IS_LOADING) as *const u8) } == 0 {
+        return;
+    }
+    let mut moved = 0u64;
+    let cluster_arr = unsafe { *((this + HISM_CLUSTER_TREE_PTR) as *const usize) };
+    if cluster_arr >= 0x10000 {
+        moved += unsafe { offload_tarray_to_cas(cluster_arr, FCLUSTER_NODE_SIZE, 4096) };
+    }
+    let octree_arr = unsafe { *((this + HISM_OCTREE_PTR) as *const usize) };
+    if octree_arr >= 0x10000 {
+        moved += unsafe { offload_tarray_to_cas(octree_arr, FEXPANDED_OCTREE_NODE_SIZE, 4096) };
+    }
+    if moved > 0 {
+        OFFLOAD_HISM_BYTES.fetch_add(moved, Ordering::Relaxed);
+    }
+}
+
+extern "C" fn hook_ism_serialize(this: usize, ar: usize) {
+    let orig: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(ISM_SERIALIZE_ORIG.load(Ordering::Relaxed)) };
+    orig(this, ar);
+    if !cas_enabled() || this < 0x10000 || ar < 0x10000 {
+        return;
+    }
+    if unsafe { *((ar + ARCHIVE_IS_LOADING) as *const u8) } == 0
+        || unsafe { *((ar + ARCHIVE_IS_SAVING) as *const u8) } != 0
+    {
+        return;
+    }
+    let moved = unsafe { offload_tarray_to_cas(this + ISM_PER_INSTANCE_DATA, ISM_INSTANCE_ELEM_SIZE, 4096) };
+    if moved > 0 {
+        OFFLOAD_ISM_BYTES.fetch_add(moved, Ordering::Relaxed);
+    }
+}
+
+extern "C" fn hook_telemetry_startup(this: usize) {
+    if active(BIT_RAM_OPT) {
+        let wants_tm = std::fs::read("/proc/self/cmdline")
+            .ok()
+            .is_some_and(|b| b.windows(12).any(|w| w.eq_ignore_ascii_case(b"-tmserverip=")));
+        if !wants_tm {
+            TELEMETRY_SKIPPED.store(true, Ordering::Relaxed);
+            eprintln!("arkfix: ram/telemetry skipped unused 8 MB RAD Telemetry buffer");
+            return;
+        }
+    }
+    let orig: extern "C" fn(usize) = unsafe { std::mem::transmute(TELEMETRY_STARTUP_ORIG.load(Ordering::Relaxed)) };
+    orig(this);
+}
+
+/// Installs permanent gen-1 allocator replacement before `GMalloc` exists.
+pub(crate) fn init_gen1() {
+    malloc_opt::install_once_at_boot();
+}
+
+pub(crate) fn activate() -> u32 {
+    let mut ok = 0u32;
+    let specs: &[(&str, usize, &[u8], usize, &AtomicUsize)] = &[
+        (
+            "UAnimSequence::Serialize offloads CompressedByteStream+Tracks to ArkCas",
+            ANIM_SEQ_SERIALIZE_ADDR,
+            ANIM_SEQ_SERIALIZE_PROLOGUE,
+            hook_anim_seq_serialize as *const () as usize,
+            &ANIM_SEQ_SERIALIZE_ORIG,
+        ),
+        (
+            "physx::Gu::HeightField::load offloads heightfield samples to ArkCas",
+            HF_LOAD_ADDR,
+            HF_LOAD_PROLOGUE,
+            hook_hf_load as *const () as usize,
+            &HF_LOAD_ORIG,
+        ),
+        (
+            "UHierarchicalInstancedStaticMeshComponent::SerializeTree offloads Octree/ClusterTree to ArkCas",
+            HISM_SERIALIZE_TREE_ADDR,
+            HISM_SERIALIZE_TREE_PROLOGUE,
+            hook_hism_serialize_tree as *const () as usize,
+            &HISM_SERIALIZE_TREE_ORIG,
+        ),
+        (
+            "UInstancedStaticMeshComponent::Serialize offloads PerInstanceSMData to ArkCas",
+            ISM_SERIALIZE_ADDR,
+            ISM_SERIALIZE_PROLOGUE,
+            hook_ism_serialize as *const () as usize,
+            &ISM_SERIALIZE_ORIG,
+        ),
+        (
+            "FTelemetryModule::StartupModule skips unused 8 MB RAD Telemetry buffer",
+            TELEMETRY_STARTUP_ADDR,
+            TELEMETRY_STARTUP_PROLOGUE,
+            hook_telemetry_startup as *const () as usize,
+            &TELEMETRY_STARTUP_ORIG,
+        ),
+    ];
+    for &(name, addr, prologue, replacement, orig) in specs {
+        match unsafe { attach_hook(addr, &Prologue(prologue), replacement, orig) } {
+            Ok(()) => {
+                ok += 1;
+                eprintln!("arkfix: {name}");
+            }
+            Err(e) => eprintln!("arkfix: skipped \"{name}\": {e}"),
+        }
+    }
+    ok += trim::activate();
+    ok
+}
+
+pub(crate) fn deactivate() {}
+
+/// Called once on the first live `GameMode::Tick` after boot finishes.
+pub(crate) fn on_boot_complete() {
+    if BOOT_CLEANUP_DONE.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let _ = BOOT_DONE_INSTANT.set(Instant::now());
+    let hot_arena = if active(BIT_RAM_OPT) { cold::switch_thread_to_hot_arena() } else { None };
+    if cas_enabled() {
+        let script_moved = unsafe { offload_all_struct_scripts() };
+        OFFLOAD_SCRIPT_BYTES.fetch_add(script_moved, Ordering::Relaxed);
+        cas::drop_cold_pages_global();
+    }
+    let mut anims_cleared = 0u64;
+    let mut ov_freed = 0u64;
+    if active(BIT_RAM_OPT) {
+        let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
+        ov_freed = ov_b;
+        anims_cleared = unsafe { trim::trim_all_stasised_wild_dino_anims() };
+        if anims_cleared == 0 {
+            unsafe { trim::collect_garbage_full() };
+        }
+        purge_jemalloc_arenas();
+    }
+    let cs = cas::stats();
+    eprintln!(
+        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M cas(anim={:.1}M hf={:.1}M hism={:.1}M ism={:.1}M script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
+        malloc_opt::is_cas_free_safe(),
+        hot_arena,
+        TELEMETRY_SKIPPED.load(Ordering::Relaxed),
+        anims_cleared,
+        mb(ov_freed),
+        mb(OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_HF_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_HISM_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_ISM_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_SCRIPT_BYTES.load(Ordering::Relaxed)),
+        mb(cs.offloaded_bytes),
+        cs.hits,
+        cs.calls,
+        mb(cs.file_bytes),
+    );
+}
+
+unsafe fn offload_all_struct_scripts() -> u64 {
+    let total_num = unsafe { *(GUOBJECT_NUM as *const i32) };
+    let chunks_ptr = unsafe { *(GUOBJECT_CHUNKS as *const *const *const usize) };
+    if chunks_ptr.is_null() || total_num <= 0 {
+        return 0;
+    }
+    let mut is_script_cls: HashMap<usize, bool> = HashMap::with_capacity(256);
+    let mut moved = 0u64;
+    let mut i = 0i32;
+    while i < total_num {
+        let ci = (i as usize) >> 16;
+        let ei = (i as usize) & 0xffff;
+        let chunk = unsafe { *chunks_ptr.add(ci) };
+        if !chunk.is_null() {
+            let obj = unsafe { *chunk.add(ei * 2) };
+            if obj >= 0x10000 {
+                let cls = unsafe { *((obj + OBJ_CLASS) as *const usize) };
+                if cls >= 0x10000 {
+                    let yes = *is_script_cls.entry(cls).or_insert_with(|| {
+                        let name_idx = unsafe { *((cls + OBJ_NAME) as *const i32) };
+                        matches!(
+                            fname_name(name_idx).as_deref(),
+                            Some("Class" | "BlueprintGeneratedClass" | "Function" | "ScriptStruct" | "Struct")
+                        )
+                    });
+                    if yes {
+                        moved += unsafe { offload_tarray_to_cas(obj + STRUCT_SCRIPT, 1, 512) };
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    moved
+}
+
+/// Flushes thread cache and purges dirty/muzzy pages across all jemalloc arenas (`MALLCTL_ARENAS_ALL = 4096`).
+pub fn purge_jemalloc_arenas() {
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"mallctl".as_ptr()) };
+    if sym.is_null() {
+        return;
+    }
+    let mallctl: MallctlFn = unsafe { std::mem::transmute(sym) };
+    unsafe {
+        let _ = mallctl(c"thread.tcache.flush".as_ptr(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), 0);
+        let _ = mallctl(c"arena.4096.purge".as_ptr(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), 0);
+        let _ = mallctl(c"arena.4096.decay".as_ptr(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), 0);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// On-demand RAM audit (`ram-audit.req` -> `ram-audit.txt` / `.json` / `.jeprof`)
+// ---------------------------------------------------------------------------
+
+struct RamRuntime {
+    state_dir: Option<PathBuf>,
+    watcher: Option<DirWatch>,
+    last_poll: Instant,
+}
+
+static RAM_RT: OnceLock<Mutex<RamRuntime>> = OnceLock::new();
+
+fn ram_rt() -> &'static Mutex<RamRuntime> {
+    RAM_RT.get_or_init(|| {
+        Mutex::new(RamRuntime {
+            state_dir: None,
+            watcher: None,
+            last_poll: Instant::now() - Duration::from_secs(10),
+        })
+    })
+}
+
+/// Called once per server tick from `game_mode_tick`; zero-cost when idle (`inotify` throttled to 100 ms).
+pub(crate) fn on_tick(_gm: usize) {
+    // One-shot +25 s post-stasis trim: catches wild dinos that entered stasis after LoadWorld
+    // finished, shrinks any late overlap slack, purges jemalloc, and kicks off background cold reclaim.
+    if !POST_STASIS_TRIM_DONE.load(Ordering::Relaxed)
+        && active(BIT_RAM_OPT)
+        && let Some(t0) = BOOT_DONE_INSTANT.get()
+        && t0.elapsed() >= Duration::from_secs(25)
+        && !POST_STASIS_TRIM_DONE.swap(true, Ordering::AcqRel)
+    {
+        let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
+        let anims = unsafe { trim::trim_all_stasised_wild_dino_anims() };
+        let (total_trimmed, _) = trim::stats();
+        if anims == 0 && total_trimmed > 0 {
+            unsafe { trim::collect_garbage_full() };
+        }
+        cas::drop_cold_pages_global();
+        purge_jemalloc_arenas();
+        eprintln!(
+            "arkfix: ram post-stasis trim: anims_trimmed={anims} (total={total_trimmed}) ov_slack_freed={:.1}M; scheduling cold reclaim (+5s clear, +25s observe)",
+            mb(ov_b),
+        );
+        cold::schedule_post_boot_reclaim(5, 25);
+    }
+
+    let Ok(mut rt) = ram_rt().try_lock() else { return };
+    if rt.state_dir.is_none() {
+        rt.state_dir = resolve_state_dir();
+        if let Some(ref d) = rt.state_dir {
+            rt.watcher = Some(DirWatch::new(d));
+        }
+    }
+    let Some(dir) = rt.state_dir.clone() else { return };
+    let now = Instant::now();
+    let check = match rt.watcher {
+        Some(ref mut w) if !w.needs_polling() => w.drain_any_throttled(now, Duration::from_millis(100)),
+        _ => {
+            if now.duration_since(rt.last_poll) >= Duration::from_millis(500) {
+                rt.last_poll = now;
+                true
+            } else {
+                false
+            }
+        }
+    };
+    if !check {
+        return;
+    }
+    let req = dir.join(RAM_AUDIT_REQ);
+    if !req.exists() {
+        return;
+    }
+    let body = std::fs::read_to_string(&req).unwrap_or_default();
+    let _ = std::fs::remove_file(&req);
+    drop(rt);
+    run_audit(&dir, body.trim());
+}
+
+#[derive(Default, Debug, Clone)]
+pub struct SmapsRollup {
+    pub rss_kb: u64,
+    pub pss_kb: u64,
+    pub shared_clean_kb: u64,
+    pub shared_dirty_kb: u64,
+    pub private_clean_kb: u64,
+    pub private_dirty_kb: u64,
+    pub referenced_kb: u64,
+    pub anonymous_kb: u64,
+    pub swap_kb: u64,
+    pub swap_pss_kb: u64,
+}
+
+pub fn parse_smaps_rollup(text: &str) -> SmapsRollup {
+    let mut out = SmapsRollup::default();
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(key) = parts.next() else { continue };
+        let Some(val) = parts.next().and_then(|v| v.parse::<u64>().ok()) else { continue };
+        match key {
+            "Rss:" => out.rss_kb = val,
+            "Pss:" => out.pss_kb = val,
+            "Shared_Clean:" => out.shared_clean_kb = val,
+            "Shared_Dirty:" => out.shared_dirty_kb = val,
+            "Private_Clean:" => out.private_clean_kb = val,
+            "Private_Dirty:" => out.private_dirty_kb = val,
+            "Referenced:" => out.referenced_kb = val,
+            "Anonymous:" => out.anonymous_kb = val,
+            "Swap:" => out.swap_kb = val,
+            "SwapPss:" => out.swap_pss_kb = val,
+            _ => {}
+        }
+    }
+    out
+}
+
+#[derive(Default, Debug, Clone)]
+struct JemallocStats {
+    available: bool,
+    allocated: u64,
+    active: u64,
+    metadata: u64,
+    resident: u64,
+    mapped: u64,
+    retained: u64,
+    narenas: u32,
+    prof_enabled: bool,
+    prof_dumped: bool,
+}
+
+type MallctlFn = unsafe extern "C" fn(*const c_char, *mut c_void, *mut usize, *mut c_void, usize) -> c_int;
+
+fn read_jemalloc_stats(jeprof_path: Option<&PathBuf>) -> JemallocStats {
+    let mut st = JemallocStats::default();
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"mallctl".as_ptr()) };
+    if sym.is_null() {
+        return st;
+    }
+    st.available = true;
+    let mallctl: MallctlFn = unsafe { std::mem::transmute(sym) };
+
+    let mut epoch: u64 = 1;
+    let mut esz = std::mem::size_of::<u64>();
+    let _ = unsafe {
+        mallctl(
+            c"epoch".as_ptr(),
+            &mut epoch as *mut u64 as *mut c_void,
+            &mut esz,
+            &mut epoch as *mut u64 as *mut c_void,
+            std::mem::size_of::<u64>(),
+        )
+    };
+
+    let read_usize = |name: &CStr| -> u64 {
+        let mut val: usize = 0;
+        let mut sz = std::mem::size_of::<usize>();
+        let rc = unsafe { mallctl(name.as_ptr(), &mut val as *mut usize as *mut c_void, &mut sz, std::ptr::null_mut(), 0) };
+        if rc == 0 { val as u64 } else { 0 }
+    };
+    let read_u32 = |name: &CStr| -> u32 {
+        let mut val: u32 = 0;
+        let mut sz = std::mem::size_of::<u32>();
+        let rc = unsafe { mallctl(name.as_ptr(), &mut val as *mut u32 as *mut c_void, &mut sz, std::ptr::null_mut(), 0) };
+        if rc == 0 { val } else { 0 }
+    };
+    let read_bool = |name: &CStr| -> bool {
+        let mut val: bool = false;
+        let mut sz = std::mem::size_of::<bool>();
+        let rc = unsafe { mallctl(name.as_ptr(), &mut val as *mut bool as *mut c_void, &mut sz, std::ptr::null_mut(), 0) };
+        rc == 0 && val
+    };
+
+    st.allocated = read_usize(c"stats.allocated");
+    st.active = read_usize(c"stats.active");
+    st.metadata = read_usize(c"stats.metadata");
+    st.resident = read_usize(c"stats.resident");
+    st.mapped = read_usize(c"stats.mapped");
+    st.retained = read_usize(c"stats.retained");
+    st.narenas = read_u32(c"arenas.narenas");
+    st.prof_enabled = read_bool(c"opt.prof");
+
+    if st.prof_enabled
+        && let Some(p) = jeprof_path
+        && let Ok(cpath) = CString::new(p.as_os_str().as_encoded_bytes())
+    {
+        let mut ptr = cpath.as_ptr();
+        let rc = unsafe {
+            mallctl(
+                c"prof.dump".as_ptr(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut ptr as *mut *const c_char as *mut c_void,
+                std::mem::size_of::<*const c_char>(),
+            )
+        };
+        st.prof_dumped = rc == 0;
+    }
+    st
+}
+
+#[derive(Default)]
+struct ClassMem {
+    name: String,
+    count: u64,
+    prop_size: u32,
+    shallow_bytes: u64,
+}
+
+#[derive(Default)]
+struct SubsystemSummary {
+    total_slots: i32,
+    live_objects: u64,
+    pending_kill_objects: u64,
+    total_shallow_bytes: u64,
+    anim_count: u64,
+    anim_compressed_bytes: u64,
+    anim_compressed_cap_bytes: u64,
+    anim_track_offsets_bytes: u64,
+    body_setup_count: u64,
+    body_setup_with_trimesh: u64,
+    body_setup_with_trimesh_negx: u64,
+    body_setup_has_cooked: u64,
+    linker_count: u64,
+    linker_export_bytes: u64,
+    linker_import_bytes: u64,
+    linker_depends_bytes: u64,
+    script_owner_count: u64,
+    script_bytecode_bytes: u64,
+    fname_chunks: u64,
+    fname_entries: u64,
+    fname_bytes_est: u64,
+}
+
+unsafe fn walk_fname_pool() -> (u64, u64, u64) {
+    let table = unsafe { *(NAMES_PTR as *const *const *const usize) };
+    if table.is_null() {
+        return (0, 0, 0);
+    }
+    let mut chunks = 0u64;
+    let mut entries = 0u64;
+    let mut bytes = 0u64;
+    for ci in 0..256usize {
+        let chunk = unsafe { *table.add(ci) };
+        if chunk.is_null() {
+            continue;
+        }
+        chunks += 1;
+        bytes += 16_384 * 8;
+        for ei in 0..16_384usize {
+            let entry = unsafe { *chunk.add(ei) };
+            if entry == 0 {
+                continue;
+            }
+            entries += 1;
+            let wide = (unsafe { *(entry as *const i32) } & 1) != 0;
+            let mut len = 0usize;
+            if wide {
+                let p = (entry + 0x10) as *const u32;
+                while len < 1024 && unsafe { *p.add(len) } != 0 {
+                    len += 1;
+                }
+                bytes += 0x10 + (len as u64 + 1) * 4;
+            } else {
+                let p = (entry + 0x10) as *const u8;
+                while len < 1024 && unsafe { *p.add(len) } != 0 {
+                    len += 1;
+                }
+                bytes += 0x10 + (len as u64 + 1);
+            }
+        }
+    }
+    (chunks, entries, bytes)
+}
+
+#[inline]
+unsafe fn read_tarray_len_cap(addr: usize) -> (u64, u64) {
+    let data = unsafe { *(addr as *const usize) };
+    let num = unsafe { *((addr + 8) as *const i32) };
+    let max = unsafe { *((addr + 12) as *const i32) };
+    if data < 0x10000 || num < 0 || max < 0 || num > 100_000_000 || max > 100_000_000 {
+        return (0, 0);
+    }
+    (num as u64, max as u64)
+}
+
+unsafe fn walk_uobjects() -> (SubsystemSummary, Vec<ClassMem>) {
+    let mut sum = SubsystemSummary::default();
+    let (fc, fe, fb) = unsafe { walk_fname_pool() };
+    sum.fname_chunks = fc;
+    sum.fname_entries = fe;
+    sum.fname_bytes_est = fb;
+
+    let total_num = unsafe { *(GUOBJECT_NUM as *const i32) };
+    sum.total_slots = total_num;
+    let chunks_ptr = unsafe { *(GUOBJECT_CHUNKS as *const *const *const usize) };
+    if chunks_ptr.is_null() || total_num <= 0 {
+        return (sum, Vec::new());
+    }
+
+    let mut by_class: HashMap<usize, ClassMem> = HashMap::with_capacity(4096);
+    let mut class_kind: HashMap<usize, u8> = HashMap::with_capacity(4096);
+
+    let mut i = 0i32;
+    while i < total_num {
+        let ci = (i as usize) >> 16;
+        let ei = (i as usize) & 0xffff;
+        let chunk = unsafe { *chunks_ptr.add(ci) };
+        if !chunk.is_null() {
+            let obj = unsafe { *chunk.add(ei * 2) };
+            if obj >= 0x10000 {
+                sum.live_objects += 1;
+                let flags = unsafe { *((obj + OBJ_FLAGS) as *const u32) };
+                if (flags & RF_PENDING_KILL) != 0 {
+                    sum.pending_kill_objects += 1;
+                }
+                let cls = unsafe { *((obj + OBJ_CLASS) as *const usize) };
+                if cls >= 0x10000 {
+                    let entry = by_class.entry(cls).or_insert_with(|| {
+                        let name_idx = unsafe { *((cls + OBJ_NAME) as *const i32) };
+                        let cname = fname_name(name_idx).unwrap_or_else(|| format!("cls_{cls:#x}"));
+                        let psize = unsafe { *((cls + STRUCT_PROPERTIES_SIZE) as *const i32) }.clamp(0, 1_000_000) as u32;
+                        let kind = match cname.as_str() {
+                            "AnimSequence" => 1,
+                            "BodySetup" => 2,
+                            "LinkerLoad" => 3,
+                            "Class" | "BlueprintGeneratedClass" | "Function" | "ScriptStruct" | "Struct" => 4,
+                            _ => 0,
+                        };
+                        class_kind.insert(cls, kind);
+                        ClassMem { name: cname, count: 0, prop_size: psize, shallow_bytes: 0 }
+                    });
+                    entry.count += 1;
+                    let sz = entry.prop_size as u64;
+                    entry.shallow_bytes += sz;
+                    sum.total_shallow_bytes += sz;
+
+                    match class_kind.get(&cls).copied().unwrap_or(0) {
+                        1 => {
+                            sum.anim_count += 1;
+                            let (n, m) = unsafe { read_tarray_len_cap(obj + ANIM_COMPRESSED_BYTES) };
+                            sum.anim_compressed_bytes += n;
+                            sum.anim_compressed_cap_bytes += m;
+                            let (tn, _) = unsafe { read_tarray_len_cap(obj + ANIM_COMPRESSED_TRACK_OFFSETS) };
+                            sum.anim_track_offsets_bytes += tn * 4;
+                        }
+                        2 => {
+                            sum.body_setup_count += 1;
+                            if unsafe { *((obj + BODY_SETUP_TRIMESH) as *const usize) } >= 0x10000 {
+                                sum.body_setup_with_trimesh += 1;
+                            }
+                            if unsafe { *((obj + BODY_SETUP_TRIMESH_NEGX) as *const usize) } >= 0x10000 {
+                                sum.body_setup_with_trimesh_negx += 1;
+                            }
+                            if unsafe { *((obj + BODY_SETUP_HAS_COOKED) as *const u8) } != 0 {
+                                sum.body_setup_has_cooked += 1;
+                            }
+                        }
+                        3 => {
+                            sum.linker_count += 1;
+                            let (_, em) = unsafe { read_tarray_len_cap(obj + LINKER_EXPORT_MAP) };
+                            let (_, im) = unsafe { read_tarray_len_cap(obj + LINKER_IMPORT_MAP) };
+                            let (_, dm) = unsafe { read_tarray_len_cap(obj + LINKER_DEPENDS_MAP) };
+                            sum.linker_export_bytes += em * 0x60;
+                            sum.linker_import_bytes += im * 0x38;
+                            sum.linker_depends_bytes += dm * 0x10;
+                        }
+                        4 => {
+                            let (sn, _) = unsafe { read_tarray_len_cap(obj + STRUCT_SCRIPT) };
+                            if sn > 0 {
+                                sum.script_owner_count += 1;
+                                sum.script_bytecode_bytes += sn;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+
+    let mut classes: Vec<ClassMem> = by_class.into_values().collect();
+    classes.sort_by(|a, b| b.shallow_bytes.cmp(&a.shallow_bytes));
+    (sum, classes)
+}
+
+fn mb(bytes: u64) -> f64 {
+    bytes as f64 / (1024.0 * 1024.0)
+}
+
+fn kb_to_mb(kb: u64) -> f64 {
+    kb as f64 / 1024.0
+}
+
+fn run_audit(dir: &PathBuf, args: &str) {
+    let t0 = Instant::now();
+    if args.trim() == "clock" {
+        let world = ark_server_abi::world::game_world();
+        let (wtime, day, dtime) = if world >= 0x10000 {
+            let wt = unsafe { *((world + ark_server_abi::offsets::WORLD_TIME_SECONDS) as *const f64) };
+            let gs = unsafe { *((world + ark_server_abi::offsets::WORLD_GAME_STATE) as *const usize) };
+            if gs >= 0x10000 {
+                let d = unsafe { *((gs + 0x590) as *const i32) };
+                let dt = unsafe { *((gs + 0x594) as *const f32) };
+                (wt, d, dt)
+            } else {
+                (wt, 0, 0.0)
+            }
+        } else {
+            (0.0, 0, 0.0)
+        };
+        let line = format!("{wtime:.6} {day} {dtime:.6}\n");
+        atomic_write_logged("arkfix", &dir.join(RAM_AUDIT_TXT), &line);
+        atomic_write_logged("arkfix", &dir.join(RAM_AUDIT_JSON), &format!("{{\"world_time\":{wtime:.6},\"day\":{day},\"day_time\":{dtime:.6}}}\n"));
+        return;
+    }
+    let mut action_log = String::new();
+    for tok in args.split_whitespace() {
+        match tok {
+            "trim_anims" => {
+                let n = unsafe { trim::trim_all_stasised_wild_dino_anims() };
+                purge_jemalloc_arenas();
+                let _ = write!(action_log, "trim_anims={n} ");
+            }
+            "shrink_overlaps" => {
+                let (c, b) = unsafe { trim::shrink_all_overlapping_infos() };
+                purge_jemalloc_arenas();
+                let _ = write!(action_log, "shrink_overlaps={c}({:.1}M) ", mb(b));
+            }
+            "gc" => {
+                unsafe { trim::collect_garbage_full() };
+                purge_jemalloc_arenas();
+                action_log.push_str("gc=ok ");
+            }
+            "purge" => {
+                purge_jemalloc_arenas();
+                cas::drop_cold_pages_global();
+                action_log.push_str("purge=ok ");
+            }
+            "clear_refs" => {
+                let ok = cold::clear_soft_dirty();
+                let _ = write!(action_log, "clear_refs={ok} ");
+            }
+            "cold_reclaim" => {
+                let st = cold::reclaim_cold_pages(false);
+                let _ = write!(
+                    action_log,
+                    "cold_reclaim(out={:.1}M hot={:.1}M swp={:.1}M calls={} ms={:.0}) ",
+                    mb(st.paged_out_bytes),
+                    mb(st.hot_dirty_bytes),
+                    mb(st.already_swapped_bytes),
+                    st.madvise_calls,
+                    st.elapsed_ms,
+                );
+            }
+            _ => {}
+        }
+    }
+    let insp = unsafe { trim::inspect_trimmable() };
+    let (cr_runs, cr_out, cr_hot, cr_swp) = cold::last_stats();
+    let (stasis_cleared, ov_freed) = trim::stats();
+    let smaps_raw = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
+    let smaps = parse_smaps_rollup(&smaps_raw);
+    let jeprof_path = dir.join(RAM_AUDIT_JEPROF);
+    let je = read_jemalloc_stats(Some(&jeprof_path));
+    let cs = cas::stats();
+    let (sum, classes) = unsafe { walk_uobjects() };
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let mut txt = String::with_capacity(16384);
+    let _ = writeln!(txt, "RAM Audit (pid={}, elapsed={elapsed_ms:.1} ms) {}", std::process::id(), action_log.trim());
+    let _ = writeln!(
+        txt,
+        "smaps_rollup: Rss={:.1} MB  Pss={:.1} MB  PrivDirty={:.1} MB  PrivClean={:.1} MB  SharedClean={:.1} MB  Swap={:.1} MB  SwapPss={:.1} MB  Ref={:.1} MB  Total(Rss+Swap)={:.1} MB",
+        kb_to_mb(smaps.rss_kb),
+        kb_to_mb(smaps.pss_kb),
+        kb_to_mb(smaps.private_dirty_kb),
+        kb_to_mb(smaps.private_clean_kb),
+        kb_to_mb(smaps.shared_clean_kb),
+        kb_to_mb(smaps.swap_kb),
+        kb_to_mb(smaps.swap_pss_kb),
+        kb_to_mb(smaps.referenced_kb),
+        kb_to_mb(smaps.rss_kb + smaps.swap_kb),
+    );
+    if je.available {
+        let _ = writeln!(
+            txt,
+            "jemalloc: allocated={:.1} MB  active={:.1} MB  resident={:.1} MB  metadata={:.1} MB  mapped={:.1} MB  retained={:.1} MB  narenas={}  prof={} dumped={}",
+            mb(je.allocated),
+            mb(je.active),
+            mb(je.resident),
+            mb(je.metadata),
+            mb(je.mapped),
+            mb(je.retained),
+            je.narenas,
+            je.prof_enabled,
+            je.prof_dumped,
+        );
+    }
+    let _ = writeln!(
+        txt,
+        "ram_opt: zero_hdr={} telemetry_skip={} cas_active={} offloaded={:.1} MB (anim={:.1} hf={:.1} hism={:.1} ism={:.1} script={:.1}) hits={}/{} file={:.1} MB ({} entries)",
+        malloc_opt::is_cas_free_safe(),
+        TELEMETRY_SKIPPED.load(Ordering::Relaxed),
+        cs.active,
+        mb(cs.offloaded_bytes),
+        mb(OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_HF_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_HISM_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_ISM_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_SCRIPT_BYTES.load(Ordering::Relaxed)),
+        cs.hits,
+        cs.calls,
+        mb(cs.file_bytes),
+        cs.entries,
+    );
+    let _ = writeln!(
+        txt,
+        "wave2_3: anims_trimmed={} ov_slack_freed={:.1}M | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} out={:.1}M hot={:.1}M swp={:.1}M)",
+        stasis_cleared,
+        mb(ov_freed),
+        insp.skel_with_anim,
+        insp.skel_total,
+        insp.wild_dino_stasised_with_anim,
+        insp.wild_dino_awake_with_anim,
+        insp.tamed_dino_with_anim,
+        insp.overlap_comps,
+        mb(insp.overlap_num_bytes),
+        mb(insp.overlap_max_bytes),
+        mb(insp.overlap_slack_bytes),
+        cr_runs,
+        mb(cr_out),
+        mb(cr_hot),
+        mb(cr_swp),
+    );
+    let _ = writeln!(
+        txt,
+        "UObjects: slots={} live={} pending_kill={} shallow={:.1} MB",
+        sum.total_slots,
+        sum.live_objects,
+        sum.pending_kill_objects,
+        mb(sum.total_shallow_bytes),
+    );
+    let _ = writeln!(
+        txt,
+        "Subsystems: AnimSeq={} ({:.1} MB data / {:.1} MB cap, {:.1} MB tracks) | BodySetup={} (tri={} negx={} cooked={}) | LinkerLoad={} (exp={:.1} MB imp={:.1} MB dep={:.1} MB) | Script={} ({:.1} MB) | FNames={} ({} chunks, ~{:.1} MB)",
+        sum.anim_count,
+        mb(sum.anim_compressed_bytes),
+        mb(sum.anim_compressed_cap_bytes),
+        mb(sum.anim_track_offsets_bytes),
+        sum.body_setup_count,
+        sum.body_setup_with_trimesh,
+        sum.body_setup_with_trimesh_negx,
+        sum.body_setup_has_cooked,
+        sum.linker_count,
+        mb(sum.linker_export_bytes),
+        mb(sum.linker_import_bytes),
+        mb(sum.linker_depends_bytes),
+        sum.script_owner_count,
+        mb(sum.script_bytecode_bytes),
+        sum.fname_entries,
+        sum.fname_chunks,
+        mb(sum.fname_bytes_est),
+    );
+    let _ = writeln!(txt, "\nTop 40 UClasses by shallow struct bytes:");
+    let _ = writeln!(txt, "{:<48} {:>9} {:>8} {:>10}", "class", "count", "size_B", "shallow_MB");
+    for c in classes.iter().take(40) {
+        let _ = writeln!(txt, "{:<48} {:>9} {:>8} {:>10.2}", c.name, c.count, c.prop_size, mb(c.shallow_bytes));
+    }
+
+    let mut json = String::with_capacity(16384);
+    let _ = write!(
+        json,
+        "{{\"pid\":{},\"elapsed_ms\":{:.2},\"smaps\":{{\"rss_kb\":{},\"pss_kb\":{},\"private_dirty_kb\":{},\"private_clean_kb\":{},\"shared_clean_kb\":{},\"swap_kb\":{},\"swap_pss_kb\":{},\"referenced_kb\":{}}},\"jemalloc\":{{\"available\":{},\"allocated\":{},\"active\":{},\"metadata\":{},\"resident\":{},\"mapped\":{},\"retained\":{},\"narenas\":{},\"prof_enabled\":{},\"prof_dumped\":{}}},\"ram_opt\":{{\"zero_hdr\":{},\"telemetry_skip\":{},\"cas_active\":{},\"offloaded_bytes\":{},\"anim_bytes\":{},\"hf_bytes\":{},\"hism_bytes\":{},\"ism_bytes\":{},\"script_bytes\":{},\"cas_hits\":{},\"cas_calls\":{},\"cas_file_bytes\":{},\"cas_entries\":{}}},\"uobjects\":{{\"slots\":{},\"live\":{},\"pending_kill\":{},\"shallow_bytes\":{}}},\"top_classes\":[",
+        std::process::id(),
+        elapsed_ms,
+        smaps.rss_kb,
+        smaps.pss_kb,
+        smaps.private_dirty_kb,
+        smaps.private_clean_kb,
+        smaps.shared_clean_kb,
+        smaps.swap_kb,
+        smaps.swap_pss_kb,
+        smaps.referenced_kb,
+        je.available,
+        je.allocated,
+        je.active,
+        je.metadata,
+        je.resident,
+        je.mapped,
+        je.retained,
+        je.narenas,
+        je.prof_enabled,
+        je.prof_dumped,
+        malloc_opt::is_cas_free_safe(),
+        TELEMETRY_SKIPPED.load(Ordering::Relaxed),
+        cs.active,
+        cs.offloaded_bytes,
+        OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed),
+        OFFLOAD_HF_BYTES.load(Ordering::Relaxed),
+        OFFLOAD_HISM_BYTES.load(Ordering::Relaxed),
+        OFFLOAD_ISM_BYTES.load(Ordering::Relaxed),
+        OFFLOAD_SCRIPT_BYTES.load(Ordering::Relaxed),
+        cs.hits,
+        cs.calls,
+        cs.file_bytes,
+        cs.entries,
+        sum.total_slots,
+        sum.live_objects,
+        sum.pending_kill_objects,
+        sum.total_shallow_bytes,
+    );
+    for (idx, c) in classes.iter().take(50).enumerate() {
+        if idx > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            json,
+            "{{\"name\":\"{}\",\"count\":{},\"prop_size\":{},\"shallow_bytes\":{}}}",
+            json_escape(&c.name),
+            c.count,
+            c.prop_size,
+            c.shallow_bytes,
+        );
+    }
+    json.push_str("]}\n");
+
+    atomic_write_logged("arkfix", &dir.join(RAM_AUDIT_TXT), &txt);
+    atomic_write_logged("arkfix", &dir.join(RAM_AUDIT_JSON), &json);
+    eprintln!("arkfix: ram-audit wrote {} (jeprof={})", dir.join(RAM_AUDIT_TXT).display(), je.prof_dumped);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_smaps_rollup_fields() {
+        let sample = "\
+00400000-7fff00000000 ---p 00000000 00:00 0 [rollup]
+Rss:             4150596 kB
+Pss:             4084368 kB
+Shared_Clean:      76940 kB
+Shared_Dirty:          0 kB
+Private_Clean:     21660 kB
+Private_Dirty:   4051996 kB
+Referenced:      2150148 kB
+Anonymous:       4053776 kB
+Swap:             260124 kB
+SwapPss:          260124 kB
+";
+        let r = parse_smaps_rollup(sample);
+        assert_eq!(r.rss_kb, 4_150_596);
+        assert_eq!(r.pss_kb, 4_084_368);
+        assert_eq!(r.shared_clean_kb, 76_940);
+        assert_eq!(r.private_dirty_kb, 4_051_996);
+        assert_eq!(r.swap_pss_kb, 260_124);
+    }
+}
