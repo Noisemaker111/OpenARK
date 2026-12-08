@@ -797,11 +797,29 @@
   {
     "file": "GameUserSettings.ini",
     "section": "ServerSettings",
+    "name": "PreventFloatingFoundationsInAir",
+    "kind": "bool",
+    "default": "False",
+    "topic": "Structures",
+    "apply_mode": "restart"
+  },
+  {
+    "file": "GameUserSettings.ini",
+    "section": "ServerSettings",
     "name": "PreventSpawnAnimations",
     "kind": "bool",
     "default": "False",
     "topic": "Creatures",
     "apply_mode": "live"
+  },
+  {
+    "file": "GameUserSettings.ini",
+    "section": "ServerSettings",
+    "name": "PreventStructurePainting",
+    "kind": "bool",
+    "default": "False",
+    "topic": "Structures",
+    "apply_mode": "restart"
   },
   {
     "file": "GameUserSettings.ini",
@@ -2749,6 +2767,15 @@
   {
     "file": "Game.ini",
     "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_Player[2]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
     "name": "PerLevelStatsMultiplier_Player[3]",
     "kind": "number",
     "default": "1.0",
@@ -2768,6 +2795,15 @@
     "file": "Game.ini",
     "section": "/script/shootergame.shootergamemode",
     "name": "PerLevelStatsMultiplier_Player[5]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_Player[6]",
     "kind": "number",
     "default": "1.0",
     "topic": "Survivors",
@@ -2821,7 +2857,61 @@
   {
     "file": "Game.ini",
     "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed[0]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
     "name": "PerLevelStatsMultiplier_DinoTamed[1]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed[2]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed[3]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed[4]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed[5]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed[6]",
     "kind": "number",
     "default": "1.0",
     "topic": "Creatures",
@@ -2834,6 +2924,438 @@
     "kind": "number",
     "default": "1.0",
     "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed[8]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed[9]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed[10]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[0]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[1]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[2]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[3]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[4]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[5]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[6]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[7]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[8]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[9]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Add[10]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[0]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[1]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[2]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[3]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[4]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[5]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[6]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[7]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[8]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[9]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoTamed_Affinity[10]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[0]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[1]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[2]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[3]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[4]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[5]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[6]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[7]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[8]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[9]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PerLevelStatsMultiplier_DinoWild[10]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Creatures",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[0]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[1]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[2]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[3]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[4]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[5]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[6]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[7]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[8]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[9]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[10]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
+    "apply_mode": "live"
+  },
+  {
+    "file": "Game.ini",
+    "section": "/script/shootergame.shootergamemode",
+    "name": "PlayerBaseStatMultipliers[11]",
+    "kind": "number",
+    "default": "1.0",
+    "topic": "Survivors",
     "apply_mode": "live"
   }
 ]
