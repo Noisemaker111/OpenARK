@@ -4,6 +4,7 @@
 mod adaptive;
 mod bootprof;
 mod census;
+mod cpu_wave10;
 mod crashlog;
 mod find_func;
 mod fname;
@@ -61,6 +62,9 @@ pub(crate) const BIT_FAR_BUFFS: u64 = 1 << 21;
 pub(crate) const BIT_ADAPTIVE_TICK: u64 = 1 << 22;
 pub(crate) const BIT_FAST_REPOP: u64 = 1 << 23;
 pub(crate) const BIT_LOADFIX: u64 = 1 << 24;
+pub(crate) const BIT_PHYSX_INLINE: u64 = 1 << 25;
+pub(crate) const BIT_NO_RENDER_SYNC: u64 = 1 << 26;
+pub(crate) const BIT_FAST_LATENT: u64 = 1 << 27;
 
 #[inline]
 pub(crate) fn host_mask() -> u64 {
@@ -430,6 +434,27 @@ fn fixes() -> Vec<Fix> {
             prologue: Prologue(loadfix::GET_OBJECTS_OF_CLASS_PROLOGUE),
             replacement: loadfix::get_objects_of_class as *const () as usize,
             original: &loadfix::GET_OBJECTS_OF_CLASS_ORIG,
+        },
+        Fix {
+            name: "PhysX DefaultCpuDispatcher::submitTask runs inline to eliminate worker futex storms",
+            addr: ark_server_abi::offsets::PX_DISPATCHER_SUBMIT_TASK,
+            prologue: Prologue(ark_server_abi::offsets::PX_DISPATCHER_SUBMIT_TASK_PROLOGUE),
+            replacement: cpu_wave10::px_submit_task_inline as *const () as usize,
+            original: &cpu_wave10::PX_SUBMIT_TASK_ORIG,
+        },
+        Fix {
+            name: "FFrameEndSync::Sync skipped on headless server (stops waking dead RenderThread 0)",
+            addr: ark_server_abi::offsets::FRAME_END_SYNC,
+            prologue: Prologue(ark_server_abi::offsets::FRAME_END_SYNC_PROLOGUE),
+            replacement: cpu_wave10::frame_end_sync as *const () as usize,
+            original: &cpu_wave10::FRAME_END_SYNC_ORIG,
+        },
+        Fix {
+            name: "FLatentActionManager::ProcessLatentActions exact O(1) probe skips FWeakObjectPtr churn",
+            addr: ark_server_abi::offsets::PROCESS_LATENT_ACTIONS,
+            prologue: Prologue(ark_server_abi::offsets::PROCESS_LATENT_ACTIONS_PROLOGUE),
+            replacement: cpu_wave10::fast_process_latent_actions as *const () as usize,
+            original: &cpu_wave10::PROCESS_LATENT_ORIG,
         },
     ]
 }
