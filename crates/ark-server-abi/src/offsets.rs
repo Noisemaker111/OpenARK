@@ -97,6 +97,8 @@ pub const ACTOR_TEAM: usize = 0x210;
 pub const ACTOR_ROOT_COMPONENT: usize = 0x248;
 /// Verified Linux `AActor::OwnedComponents` `TArray<UActorComponent*>` (from `AActor::GetComponentsByClass` 0x251ef20: Data +0x430, Num +0x438).
 pub const ACTOR_OWNED_COMPONENTS: usize = 0x430;
+/// Verified Linux `ACharacter::CharacterMovement` (`TSubobjectPtr<UCharacterMovementComponent>`, from `ACharacter::DoJump` 0x2563fb0: `[rbx+0x500]`).
+pub const CHAR_MOVEMENT_COMP: usize = 0x500;
 
 pub const SCENE_COMP_QUAT: usize = 0xd0;
 pub const SCENE_COMP_LOC: usize = 0xe0;

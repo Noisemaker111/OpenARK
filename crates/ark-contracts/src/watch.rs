@@ -62,7 +62,6 @@ mod os {
     use super::{Changed, parse_events};
     use std::collections::HashMap;
     use std::ffi::{CString, c_void};
-    use std::os::unix::fs::MetadataExt;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
@@ -71,9 +70,9 @@ mod os {
     const POLL_MASK: u32 =
         libc::IN_MODIFY | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_CREATE | libc::IN_DELETE;
     /// Fallback metadata-diff poll interval when `inotify` is unavailable (`max_user_instances`
-    /// exhausted). Diffing directory entries at 2 Hz avoids spamming `Changed::everything()`
-    /// across 20+ server modules on every 100 ms / 25 ms tick.
-    const FALLBACK_POLL_INTERVAL: Duration = Duration::from_millis(500);
+    /// exhausted). `fstat(dir_fd)` already catches creates/renames/deletes immediately; this
+    /// interval only bounds rare in-place overwrites without rename.
+    const FALLBACK_POLL_INTERVAL: Duration = Duration::from_millis(2000);
 
     type EntrySig = (i64, i64, u64); // (mtime_sec, mtime_nsec, size)
     type DirSig = (i64, i64, i64); // (mtime_sec, mtime_nsec, st_size)
@@ -245,14 +244,49 @@ mod os {
             changed
         }
 
-        fn snapshot_dirs(&self) -> HashMap<String, EntrySig> {
+        /// Stack-buffered `getdents64` + `fstatat` directory snapshot avoiding glibc `opendir`/
+        /// `closedir` 32 KB `malloc`/`free` churn (which triggered jemalloc `madvise` IPI TLB
+        /// shootdowns across all cores under polling fallback).
+        fn snapshot_dirs(&mut self) -> HashMap<String, EntrySig> {
+            self.ensure_dir_fds();
             let mut map = HashMap::new();
-            for dir in &self.watched_dirs {
-                let Ok(rd) = std::fs::read_dir(dir) else { continue };
-                for entry in rd.flatten() {
-                    let Some(name) = entry.file_name().to_str().map(str::to_string) else { continue };
-                    if let Ok(md) = entry.metadata() {
-                        map.insert(name, (md.mtime(), md.mtime_nsec(), md.size()));
+            let mut buf = [0u8; 4096];
+            for &(dfd, _) in &self.dir_fds {
+                if dfd < 0 {
+                    continue;
+                }
+                unsafe { libc::lseek(dfd, 0, libc::SEEK_SET) };
+                loop {
+                    let n = unsafe { libc::syscall(libc::SYS_getdents64, dfd, buf.as_mut_ptr(), buf.len()) };
+                    if n <= 0 {
+                        break;
+                    }
+                    let mut pos = 0usize;
+                    let limit = n as usize;
+                    while pos + 19 <= limit {
+                        let reclen = u16::from_ne_bytes([buf[pos + 16], buf[pos + 17]]) as usize;
+                        if reclen < 19 || pos + reclen > limit {
+                            break;
+                        }
+                        let raw_name = &buf[pos + 19..pos + reclen];
+                        let nul = raw_name.iter().position(|&b| b == 0).unwrap_or(raw_name.len());
+                        let name_bytes = &raw_name[..nul];
+                        if !name_bytes.is_empty() && name_bytes != b"." && name_bytes != b".." {
+                            if let Ok(name) = std::str::from_utf8(name_bytes) {
+                                let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                                // `raw_name` is NUL-terminated by the kernel `linux_dirent64` ABI.
+                                if unsafe {
+                                    libc::fstatat(dfd, raw_name.as_ptr() as *const libc::c_char, &mut st, 0)
+                                } == 0
+                                {
+                                    map.insert(
+                                        name.to_string(),
+                                        (st.st_mtime, st.st_mtime_nsec, st.st_size.max(0) as u64),
+                                    );
+                                }
+                            }
+                        }
+                        pos += reclen;
                     }
                 }
             }
