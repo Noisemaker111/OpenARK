@@ -9,11 +9,12 @@ Makes ARK: Survival Evolved cheaper to run, on both sides:
   friends: start any map, travel between them, players, settings, backups, console
   ([docs/panel.md](docs/panel.md)).
 
-It is a mod for your own install, not a copy of the game. It ships as one `d3d11.dll`
-that both `ShooterGame.exe` and `ShooterGameServer.exe` load from their own folder.
-Everything it needs (code layouts, shader formats, function addresses) is read at build
-or load time from the exes and the PDBs Wildcard ships next to them. Nothing from the
-game is ever committed here.
+It is a mod for your own install, not a copy of the game. On Windows, players install a
+tiny one-time `d3d11.dll` loader (`crates/ark-loader`) next to `ShooterGame.exe` (or
+`ShooterGameServer.exe`) that verifies and hot-swaps signed `ark_payload.dll` updates
+(`crates/ark-render`) between frames with zero disconnect. Everything it needs (code
+layouts, shader formats, function addresses) is read at build or load time from the exes
+and the PDBs Wildcard ships next to them. Nothing from the game is ever committed here.
 
 ## Where it stands
 
@@ -21,12 +22,14 @@ game is ever committed here.
 | --- | --- |
 | Shader translation (D3D11 bytecode to Vulkan SPIR-V) | All 271,200 shaders in the game translate. Checked on the GPU against D3D11: compute 93/93, global pixel 477/477, vertex 72/72, a 1-in-20 slice of every material shader (82.2M values identical), plus 4-instance GPU instancing `difftest` across a 1-in-30 slice of all material vertex shaders (1,511/1,511 passed, 19.3M identical values, 0 different). |
 | Converted shaders read by the game's own code | 287,641 of 287,641 (`enginecheck`). |
-| Vulkan renderer & client CPU fixes (`-vulkan`) | Built and patched in with wait-free bind remapping, zero-alloc order-independent opaque-pass GPU instancing (up to 240 static meshes/draw across interleaved bases; `-noarkinstancing` to disable), and 6 PDB-verified client game-thread detours (`FName`, `FindFunctionByName`, `TickStasisForCharacter`, stasis `SetTimerForNextTick` parking; `-noarkcpufix` to disable). Verified offline (`benchcheck`, `enginecheck`, `samplercheck`, 10/10 unit tests); live client fps run pending. |
-| Benchmark that plays itself, client and server | Built and checked offline (`benchcheck`, `samplercheck`); live Linux server bench running on the VPS across all 6 maps. |
-| Server resource cuts | Live on the VPS (`crates/arkfix` Wave 9 + lock-free `jemalloc5` + `zswap` `zstd` cold-page reclaim): empty server 72% -> 2–6% CPU (`-nitradotest2`); busy server (30 fake players @ 120 Hz) **5.2× faster game thread on The Island** (5.44 -> 1.05 ms, CPU 66–73% -> 21%, p99 171 -> 13.6 ms), **3.8–4.2× faster on Ragnarok** (6.32 -> 1.52–1.67 ms, CPU 86% -> 28–30%, p99 178 -> 10.3 ms), **2.8× faster on Gen2** (6.43 -> 2.27–2.62 ms, CPU 89% -> 36–41%); **all 6 maps online simultaneously cut from ~45.1 GB (+swap) to 21.48 GB physical RAM** (-52.4%, 22.5 GB free). Details in [docs/PERF.md](docs/PERF.md) and [docs/server.md](docs/server.md). |
-| Cluster and panel | Live on the VPS: all 12 maps in one cluster, 6 maps running side by side with lock-free `jemalloc5`, and `zswap` (`zstd` + `zsmalloc`) + `ark-reclaim-cold`. See [docs/panel.md](docs/panel.md). |
+| Vulkan renderer & client CPU/render fixes | Built and patched in: wait-free Vulkan bind remapping + order-independent opaque-pass GPU instancing (up to 240 meshes/draw; `-noarkinstancing`), 32 m static base `chunkmerge` (D3D11 + Vulkan), lock-free slab `GMalloc`, O(1) `FTickTaskManager`, fused-SSE2 `FrustumCull`, Slate subtree pruning, and PDB-verified `cpufix` (`-noarkcpufix`). Live 0-GPU headless A/B (`docs/PERF.md` #23): open world **162 -> 204 CPU fps (+25.9%)**, 3,000-piece base **90 -> 194 CPU fps (2.16×, 2,903 pieces -> 16 chunks)**, 300 tames **-41.9% RT cycles**, cold load **62.5–83.5 s** (~2.4–3× faster). Live RTX 3070 GPU-bound fps run pending. |
+| Client auto-updater, join & server list | One-time `d3d11.dll` loader + Ed25519/SHA-256 signed `ark_payload.dll` with anti-downgrade, 5-frame crash rollback, and **~1–5 s live in-server hot-reload** (zero disconnect). Our servers list in **0.6 s**, scrolling fetches on demand without a 5,000-server router flood, mods auto-install before join, handover refreshes Steam `OWNINGID`, and crash-during-load rejoins work immediately (no 5-min lockout). |
+| Combat sync, animated hitboxes & reload fixes | Live on the server (`crates/livemods`): **1 MB/s** client net speed + **1000 Hz** replication within 150 m, unfrozen dedicated-server animated skeletal hitboxes (`LastMeshGameplayRelevantTime` + mesh tick/kinematic flags), crossbow/longneck reload-stuck fix (**0/50** and **0/20** stuck vs 5/70 and 1/20 stock), and client-assisted arrow hit judge with packmate hit hold. |
+| Benchmark that plays itself, client and server | Built and checked offline (`benchcheck`, `samplercheck`); live Linux server bench (`tools/bench/bench.sh`, `trial-ab.sh`) running on the VPS across all 6 maps. |
+| Server resource cuts | Live on the VPS (`crates/arkfix` + `crates/livemods` zero-poll inotify + lock-free `jemalloc5` + `zswap` `zstd` cold-page reclaim): empty server 72% -> 2–6% CPU (`-nitradotest2`); busy server (30 fake players @ 120 Hz) **5.2× faster game thread on The Island** (5.44 -> 1.05 ms, CPU 66–73% -> 21%, p99 171 -> 13.6 ms), **3.8–4.2× faster on Ragnarok** (6.32 -> 1.52–1.67 ms), **2.8× faster on Gen2** (6.43 -> 2.27–2.62 ms); observation-driven **adaptive tick** (120 Hz within 150 m, full-rate Matinees, 15–60 Hz 150–240 m) + **10 Hz repopulation** cut another **~40% game-thread instructions/tick** (0.78M vs 1.30M, ~44% with active dinos; worst-tick spikes 25–93 ms vs 67–442 ms); **all 6 maps online cut from ~45.1 GB (+swap) to 21.48 GB physical RAM** (-52.4%, 22.5 GB free). Details in [docs/PERF.md](docs/PERF.md) and [docs/server.md](docs/server.md). |
+| Cluster, panel & 1-command rollout | Live on the VPS: all 12 maps in one cluster, 6 running side by side, managed from [docs/panel.md](docs/panel.md). One command (`bun tools/vps.ts ship`) builds, stages (`ark stage all`), hot-swap promotes (`ark promote all`), and pushes live signed client updates with zero restarts. |
 
-No client fps numbers yet: those runs need the PC with no other game open.
+GPU-bound RTX 3070 client fps runs need the PC with no other game open; CPU-side headless client numbers are already measured in [docs/PERF.md](docs/PERF.md).
 
 ## Quick start
 
@@ -46,23 +49,28 @@ Each run builds the DLL, installs it with a script, launches, waits for the scri
 quit, copies the results to `target\bench\`, removes the DLL and prints a table.
 [docs/benchmark.md](docs/benchmark.md) has the scripts and what every number means.
 
-To play with it yourself: copy `target\release\d3d11.dll` into
-`ShooterGame\Binaries\Win64\`, add `-vulkan` to the launch options for the Vulkan
-renderer, and delete the file to go back. Single-player and servers without BattlEye
-only: BattlEye may kick or ban for an extra DLL. Logs land next to the exe
-(`ark-render.log`, `ark-render-profile.txt`).
+To play on our cluster: download the one-time **JonsPatch** loader (`d3d11.dll`) from
+the panel ([docs/panel.md](docs/panel.md)) into `ShooterGame\Binaries\Win64\`; signed
+`ark_payload.dll` updates then hot-load automatically on launch and in-game (~1–5 s, zero
+disconnect). For local dev builds, copy `target\release\d3d11.dll` (from `ark-loader`) and
+sign `ark_payload.dll` locally with `bun tools/publish-client-dll.ts --sign-local <Win64>/ark-payload`.
+Add `-vulkan` for the Vulkan renderer; delete `d3d11.dll` to go back. Single-player and
+servers without BattlEye only: BattlEye may kick or ban for an extra DLL. Logs land next
+to the exe (`ark-render.log`, `ark-render-profile.txt`, `ark-render-diag.jsonl`).
 
-## Fast VPS workflow & mod suite
+## Fast VPS workflow, 1-command rollout & mod suite
 
-For server/panel/mod iteration without 130 s restarts or PowerShell/SSH quoting bugs ([docs/modding.md](docs/modding.md)):
+One command ships server, panel, and client changes end to end (zero map restarts, ~1–5 s
+live client hot-reload), and the warm-pair loop iterates on edits in ~3–5 s ([docs/server.md](docs/server.md), [docs/modding.md](docs/modding.md)):
 
 ```
-bun tools/vps.ts build [livemods|arkfix|panel|modharness] --fast [--testmap <name>]
+bun tools/vps.ts ship [--dry-run] [--skip-client] [--keep-warm] [--maps <list>|all] [--note "..."]
+bun tools/vps.ts warm up --map TheIsland           # start warm testmap + client once
+bun tools/vps.ts prove <arkfix|livemods|mod>       # hot-swap & prove against warm pair (~3–5 s)
+bun tools/vps.ts warm down --map TheIsland         # tear down warm pair when done
+bun tools/vps.ts build [livemods|arkfix|panel|dll] --fast [--testmap <name>]
 bun tools/vps.ts exec <script.sh> [args...]        # run a saved script on the VPS, no quoting layers
-bun tools/vps.ts deploy                            # deploy committed HEAD only (never dirty files)
-bun tools/vps.ts testmap up <name> --owner <you> --wait
-bun tools/vps.ts wait <map|testmap> ready|stopped|players
-bun tools/vps.ts run <map|testmap> <command>       # real output (log delta + StaticExec/reflection)
+bun tools/vps.ts rollback web|<map>                # instant rollback (<1 s hot-swap on maps)
 
 bun tools/mod/mod.ts new <dir> --id 123456789 --name "MyMod"
 bun tools/mod/mod.ts build <dir>                   # cooked data-only .uasset + .mod (~10 ms, no Dev Kit)
@@ -91,30 +99,32 @@ Read from the shipped binaries (details and proof in [docs/findings.md](docs/fin
 
 [docs/architecture.md](docs/architecture.md) has the full picture. In short:
 
-1. Windows loads `d3d11.dll` from the exe's folder first, so ours loads into the game.
-2. It reads the exe's PDB and finds the renderer object (`GDynamicRHI`) and the engine.
-3. Renderer: it swaps the renderer's two method tables (171 and 266 methods) for copies
-   that time every call. With `-vulkan` it turns on the Vulkan renderer Unreal already
-   linked into the exe and feeds it our translation of ARK's D3D11 shaders.
-4. Benchmark: with `-arkbench` it hooks the engine's tick and plays a script on the
-   game thread, records, and profiles with a 1 kHz sampler.
+1. Windows loads our one-time `d3d11.dll` loader (`crates/ark-loader`) from the exe's folder first; it forwards all 51 D3D11 exports to System32, owns the atomic hook registry, and loads the latest Ed25519-signed `ark_payload.dll` (`crates/ark-render`), hot-swapping newer versions between frames without disconnecting.
+2. The payload reads the exe's PDB to resolve `GDynamicRHI`, engine/UI/network hooks, and client CPU/visibility/browser fixes.
+3. Renderer: with `-vulkan` it activates Unreal's linked Vulkan renderer and feeds it our DXBC-to-SPIR-V translation with opaque-pass GPU instancing; on both D3D11 and Vulkan, `chunkmerge` collapses static base walls into 32 m meshes.
+4. Server & live ops: `libarkfix.so` and `liblivemods.so` hot-swap in-process on Linux cluster maps (~50–80 ms, zero restarts) for CPU/RAM cuts, adaptive tick, high-rate combat sync with animated hitboxes, hit judging, live mod mounting, and instant client payload broadcasts.
+5. Benchmark: with `-arkbench` it hooks the engine's tick and plays a script on the game thread, records, and profiles with a 1 kHz sampler.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `crates/ark-render` | The DLL: loading, renderer hooks, Vulkan patching, benchmark, sampler. |
+| `crates/ark-loader`, `crates/ark-loader-abi` | One-time `d3d11.dll` D3D11 proxy, atomic Windows x64 hook registry, Ed25519/SHA-256 HTTPS updater, 5-frame crash rollback, and loader/payload ABI. |
+| `crates/ark-render` | Hot-swappable `ark_payload.dll`: Vulkan & `chunkmerge`, `cpufix`/`visfix`/`mallocfix`/`tickfix`, `browserfix`, `modsync`, `hitreg`, benchmark, sampler. |
 | `crates/dxbc` | DXBC reader and the DXBC to SPIR-V translator, plus Unreal's shader formats. |
 | `crates/vkrhi` | Our own Vulkan core with D3D11 binding slots (fallback renderer). |
 | `crates/arkpdb` | Reads the PDBs; generates the renderer interface; `pdbscan` tool. |
-| `crates/panel` | The server website (`ark-panel`) and its setup script. |
-| `crates/arkfix` | Linux dedicated server `LD_PRELOAD` performance patches (`libarkfix.so`). |
+| `crates/panel` | The server website (`ark-panel`), `ark` CLI, staging/promotion gate, and setup script. |
+| `crates/arkfix` | Hot-swappable Linux dedicated server `LD_PRELOAD` performance, adaptive-tick, forked-save & rejoin patches (`libarkfix.so`). |
+| `crates/livemods` | Hot-swappable Linux server live mod mounting, high-rate combat sync/animated hitboxes, hit judge, weapon-sync, census, analytics & client payload broadcast (`liblivemods.so`). |
+| `crates/arkhook` | Atomic indirect-jump hook registry shared by hot-swappable Linux server libraries. |
 | `crates/modharness` | Hot-reloading in-process test & reflection harness for warm VPS testmaps (`libmodharness.so`). |
+| `crates/offpc` | Testmap-only library for off-PC Wine staging clients. |
 | `crates/arkrcon` | RCON client shared by the benchmark and the panel. |
 | `crates/difftest`, `crates/vkcheck` | Run translated shaders against D3D11 and the Vulkan driver. |
-| `tools/bench` | Benchmark runner and scripts. |
-| `tools/vps.ts` | Zero-quoting VPS runner: `exec`, incremental `--fast` `build`, HEAD-only `deploy`, `testmap`/`wait`/`run`. |
+| `tools/bench` | Benchmark runner, warm-exec FIFO runner, and scripts. |
+| `tools/vps.ts`, `tools/publish-client-dll.ts` | Zero-quoting VPS runner (`ship`, `warm`, `prove`, `build`, `deploy`, `rollback`, `testmap`) and Ed25519 client payload signer/publisher. |
 | `tools/mod` | Mod suite: `mod.ts` (`new`/`build`/`test`/`watch`/`cook`/`inspect`), cooked `.uasset`/`.mod` writer (`uasset.ts`), warm test runner (`test.ts`). |
-| `docs/` | Findings, server plan, architecture, benchmark, modding & fast VPS loop (`docs/modding.md`). |
+| `docs/` | Findings, server & rollout ([docs/server.md](docs/server.md)), panel ([docs/panel.md](docs/panel.md)), architecture ([docs/architecture.md](docs/architecture.md)), perf ledger ([docs/PERF.md](docs/PERF.md)), benchmark ([docs/benchmark.md](docs/benchmark.md)), modding ([docs/modding.md](docs/modding.md)), analytics ([docs/analytics.md](docs/analytics.md)). |
 
 Agents working here: read [AGENTS.md](AGENTS.md) first.

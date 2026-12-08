@@ -26,11 +26,11 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 
 - **Nothing from the game is committed:** no exes, PDBs, shaders, assets or dumps.
   `.gitignore` covers the usual files; check `git status` before committing.
-- **The PC is the owner's gaming machine.** Builds and in-game proofs run on the VPS:
-  `bun tools/vps.ts build dll`, and `bun tools/vps.ts warm up --map <Map>` once followed by
-  `bun tools/vps.ts prove <arkfix|livemods|mod>` (~3–5 s hot-swap against the warm pair;
-  `warm down` when done; docs/server.md, "Changing a live map"). Only GPU work and speed
-  numbers need the PC, and never while a game runs (`run.ts` refuses on its own).
+- **The PC is the owner's gaming machine.** Builds, in-game proofs, and rollouts run on the
+  VPS: `bun tools/vps.ts warm up --map <Map>` once, then `bun tools/vps.ts prove <arkfix|livemods|mod>`
+  (~3–5 s hot-swap; `warm down` when done), and `bun tools/vps.ts ship` for full rollouts
+  (docs/server.md, "Shipping & changing a live map"). Only GPU work and speed numbers need the
+  PC, and never while a game runs (`run.ts` refuses on its own).
 - **Launching ARK or its server is for proof, through `bun tools/bench/run.ts`,** which
   installs the DLL, runs a script, and removes the DLL. Never leave the DLL in the game
   folder. The server run uses its own save folder (`-AltSaveDirectoryName=ArkBench`);
@@ -56,11 +56,13 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
   functions). A change that doesn't move the limiting thread doesn't help.
 - **Fix by removing work**, not by caching or rationing it: fewer draws, cheaper ticks,
   less memory per object. No caps, queues or timers standing in for a faster design.
-- **Live maps only take changes through `ark stage` then `ark promote`.** People play
-  on the VPS cluster (`ssh ark`, home `/srv/ark`, box rules in `/srv/README.md`), so
-  experiments go on `ark testmap` copies; the tools refuse everything else
-  (docs/server.md, "Changing a live map"). `git push ark` deploys the website from the
-  pushed commit only. Long runs go in `systemd-run --user` jobs, not a held SSH session.
+- **Ship to live maps with `bun tools/vps.ts ship`** (detects changes, parallel-builds server
+  & client, runs `ark stage all` then `ark promote all`, and signs/publishes `ark_payload.dll`
+  for ~1–5 s in-game client hot-reload). People play on the VPS cluster (`ssh ark`, `/srv/ark`,
+  box rules in `/srv/README.md`), so experiments go on `ark testmap` copies and live maps refuse
+  un-staged changes (docs/server.md). Low-level escape hatches: `ark stage`, `ark promote`,
+  `ark rollback`, `ark gate`, `bun tools/publish-client-dll.ts`, `git push ark`. Long runs go in
+  `systemd-run --user` jobs, not a held SSH session.
 - **One goal, one PR.** Write the approach and the numbers in the PR description and
   keep it current.
 
@@ -95,15 +97,13 @@ cargo run --release -p difftest -- --sample 20 "<ARK dir>/ShooterGame/Content"  
 
 ## Where things are
 
-- `crates/ark-render/src/lib.rs`: DLL entry, which exe we're in, PDB loading, D3D11 forwarding.
-- `hooks.rs`: timing wrappers on every renderer method, frame stats, `ark-render-profile.txt`.
-- `vulkan.rs`: turns on the engine's Vulkan renderer and feeds it translated shaders.
-- `bench.rs`, `bench_script.rs`: the `-arkbench` script player; `rcon.rs` for server commands.
-- `sampler.rs`: the in-process sampling profiler. `headless.rs`: `-arkheadless`, the client on the null renderer.
-- `crates/dxbc/src/spirv.rs`: the translator; `unreal.rs`: Unreal's shader code formats.
-- `docs/findings.md`: what the binaries say about performance, with how each was found.
-- `docs/server.md`: the server plan. `docs/benchmark.md`: scripts and result fields.
-  `docs/PERF.md`: performance ledger and physics floors.
-- `crates/panel`: the server website; `docs/panel.md` for roles, buttons and the box layout;
-  `docs/analytics.md` for the player analytics (server taps, client timeline, the page).
-  The Linux server build is stripped: PDB-based tools don't apply to it (docs/server.md).
+- `crates/ark-loader`: one-time signed-update `d3d11.dll` loader, D3D11 proxy, atomic hook registry.
+- `crates/ark-render/src/lib.rs`: hot-swappable `ark_payload.dll` (`hooks.rs`, `vulkan.rs`,
+  `cpufix.rs`, `visfix.rs`, `chunkmerge.rs`, `browserfix.rs`, `modsync.rs`, `hitreg.rs`,
+  `bench.rs`, `bench_script.rs`, `sampler.rs`, `headless.rs`). `crates/arkrcon`: RCON client.
+- `crates/dxbc/src/spirv.rs`: DXBC-to-SPIR-V translator; `crates/dxbc/src/unreal.rs`: Unreal shader formats.
+- `crates/arkfix`: Linux server hot-swappable perf/adaptive-tick/rejoin patches (`libarkfix.so`).
+- `crates/livemods`: live mod mounting, high-rate sync/animated hitboxes, hit judge, payload broadcast (`liblivemods.so`).
+- `crates/panel`: cluster website & `ark` CLI (`docs/panel.md`); `docs/analytics.md`: player analytics.
+- `docs/findings.md` (binary facts), `docs/server.md` (server & rollout), `docs/architecture.md`,
+  `docs/benchmark.md`, `docs/PERF.md` (ledger & floors). Linux server is stripped: no PDBs.
