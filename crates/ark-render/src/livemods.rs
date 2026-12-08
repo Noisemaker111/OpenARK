@@ -210,6 +210,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             crate::hitreg::forget();
             crate::mod_disable::forget();
             crate::buildfix::forget();
+            crate::dino_collision::forget();
         }
         return;
     };
@@ -325,13 +326,15 @@ pub fn tick(live_pc: Option<*mut c_void>) {
     while let Some(reply) = crate::mod_disable::pop_reply() {
         answer(cur_pc, &reply);
     }
-    if *SPEAKS.lock().unwrap() == cur_pc {
+    let speaks = *SPEAKS.lock().unwrap() == cur_pc;
+    if speaks {
         raise_client_netspeed(cur_pc);
         crate::pings::tick(cur_pc as *mut c_void, |t| answer(cur_pc, t));
         crate::map::tick_server(|t| answer(cur_pc, t));
         crate::hitreg::tick(|t| answer(cur_pc, t));
         crate::buildfix::tick(cur_pc as *mut c_void);
     }
+    crate::dino_collision::tick(cur_pc as *mut c_void, speaks);
     let mut d = DOWNLOAD.lock().unwrap();
     if let Some((pc, install)) = d.as_mut() {
         if *pc != cur_pc {

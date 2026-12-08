@@ -21,6 +21,7 @@ mod call_sites;
 pub mod chunkmerge;
 mod cpufix;
 mod diag;
+mod dino_collision;
 mod focusfix;
 #[allow(dead_code, non_snake_case)]
 mod game {
@@ -258,6 +259,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             map::install();
             hitreg::install();
             buildfix::install();
+            dino_collision::install();
             join_overlay::install();
         }
         if exe().is_some() {
@@ -322,6 +324,7 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         map::on_deactivate();
         pings::forget();
         buildfix::forget();
+        dino_collision::on_deactivate();
         diag::on_deactivate();
         bench::on_deactivate();
         log(&format!("payload: v{} deactivated for hot-swap", host::payload_version()));

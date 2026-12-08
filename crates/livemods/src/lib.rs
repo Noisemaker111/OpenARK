@@ -2,6 +2,7 @@
 pub mod atlas;
 pub mod build_rules;
 pub mod census;
+pub mod dino_collision;
 pub mod hitreg;
 pub mod item_remap;
 pub mod live_settings;
@@ -226,6 +227,7 @@ mod tick {
     /// Entry point called by `arkfix` before hot-swapping out `liblivemods.so` (game thread).
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn livemods_deactivate_v1() {
+        crate::dino_collision::deactivate();
         crate::wild_levels::deactivate();
         crate::telemetry::deactivate();
     }
@@ -529,6 +531,7 @@ mod tick {
         crate::item_remap::tick(now);
         crate::wild_levels::tick(&st.dir, ch);
         crate::build_rules::tick(gm, now);
+        crate::dino_collision::tick(&st.dir, gm, ch);
         crate::sdk_dump::tick(&st.dir, ch);
         crate::spawns::tick(&st.dir, ch);
         crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch);
