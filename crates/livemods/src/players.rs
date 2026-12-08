@@ -75,14 +75,50 @@ pub fn tribe_name(p: Player) -> String {
     String::new()
 }
 
-/// Resolves the player's 64-bit SteamID from `APlayerState::UniqueId` (`FUniqueNetIdSteamOrEOS`).
+/// Steam64 individual account high-32 prefix (`k_EUniversePublic | k_EAccountTypeIndividual | instance 1`).
+const STEAM64_HI: u64 = 0x0110_0001;
+
+#[inline]
+fn is_steam64(v: u64) -> bool {
+    (v >> 32) == STEAM64_HI
+}
+
+/// Resolves the player's 64-bit SteamID from `APlayerState::UniqueId` (`FUniqueNetIdRepl`).
+/// Handles both Linux `FUniqueNetIdSteam` (`+0x08`) and `FUniqueNetIdSteamOrEOS` (`+0x50`) layouts,
+/// plus fallback via `AShooterGameMode::GetSteamIDForPlayerID` (`0xe93e00`).
 pub fn steam_id(p: Player) -> u64 {
-    let Some(off) = reflect::offset(p.state, "UniqueId") else { return 0 };
-    let net_id = unsafe { *((p.state + off) as *const usize) };
-    if net_id < 0x10000 {
+    if let Some(off) = reflect::offset(p.state, "UniqueId") {
+        let net_id = unsafe { *((p.state + off) as *const usize) };
+        if net_id >= 0x10000 && net_id < 0x0000_8000_0000_0000 && (net_id & 7) == 0 {
+            for field_off in [0x08usize, UNIQUE_NET_ID_UINT64_OFF, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40, 0x48] {
+                let v = unsafe { *((net_id + field_off) as *const u64) };
+                if is_steam64(v) {
+                    return v;
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Resolves a player's Steam64 via `steam_id(p)` with fallback to Linux `AShooterGameMode::GetSteamIDForPlayerID`
+/// (`0xe93e00`, verified against `ShooterGameServer` binary).
+pub fn steam_id_with_gm(gm: usize, p: Player) -> u64 {
+    let direct = steam_id(p);
+    if direct != 0 {
+        return direct;
+    }
+    if !unsafe { is_valid_uobj(gm) } {
         return 0;
     }
-    unsafe { *((net_id + UNIQUE_NET_ID_UINT64_OFF) as *const u64) }
+    let pid = player_data_id(p);
+    if pid <= 0 || pid > i32::MAX as i64 {
+        return 0;
+    }
+    const LINUX_GM_GET_STEAM_ID_FOR_PLAYER_ID: usize = 0x00e9_3e00;
+    let f: extern "C" fn(usize, i32) -> u64 = unsafe { std::mem::transmute(LINUX_GM_GET_STEAM_ID_FOR_PLAYER_ID) };
+    let sid = f(gm, pid as i32);
+    if is_steam64(sid) { sid } else { 0 }
 }
 
 /// Resolves the player's ARK `LinkedPlayerID` / `PlayerDataID` (non-zero once character is created).
@@ -117,10 +153,14 @@ pub fn parse_allowed_cheaters(raw: &str) -> Vec<u64> {
         .collect()
 }
 
+/// Verified from Linux `UShooterCheatManager::ListPlayers` (`0xda3cee`: `test byte ptr [rax+5D0h], 10h`).
+const LINUX_PC_IS_ADMIN_BYTE_OFF: usize = 0x5d0;
+const LINUX_PC_IS_ADMIN_MASK: u8 = 0x10;
+
 /// Live-grants official ARK admin (`bCheatEnabled` + `bIsAdmin` + `ClientNotifyAdmin`) to any
 /// connected player whose Steam64 is listed in `AllowedCheaterSteamIDs.txt` — no relog or
 /// `enablecheats` password required. Cached by file mtime so steady-state cost is a single `stat`.
-pub fn sync_allowed_admins(on: &[Player]) {
+pub fn sync_allowed_admins(gm: usize, on: &[Player]) {
     use std::cell::RefCell;
     use std::path::Path;
     use std::time::SystemTime;
@@ -165,18 +205,30 @@ pub fn sync_allowed_admins(on: &[Player]) {
         return;
     }
     for &p in on {
-        let sid = steam_id(p);
+        let sid = steam_id_with_gm(gm, p);
         if sid == 0 || !ids.contains(&sid) {
-            continue;
-        }
-        if is_admin(p) == Some(true) && reflect::get_bool(p.pc, "bIsAdmin") == Some(true) {
             continue;
         }
         if !unsafe { is_valid_uobj(p.pc) } {
             continue;
         }
+        let has_cheat = is_admin(p) == Some(true);
+        let has_is_admin = reflect::get_bool(p.pc, "bIsAdmin").unwrap_or_else(|| {
+            (unsafe { *((p.pc + LINUX_PC_IS_ADMIN_BYTE_OFF) as *const u8) } & LINUX_PC_IS_ADMIN_MASK) != 0
+        });
+        if has_cheat && has_is_admin {
+            continue;
+        }
         let ok_cheat = reflect::set_bool(p.pc, "bCheatEnabled", true);
-        let ok_admin = reflect::set_bool(p.pc, "bIsAdmin", true);
+        let ok_admin = if reflect::set_bool(p.pc, "bIsAdmin", true) {
+            true
+        } else {
+            unsafe {
+                let ptr = (p.pc + LINUX_PC_IS_ADMIN_BYTE_OFF) as *mut u8;
+                *ptr |= LINUX_PC_IS_ADMIN_MASK;
+            }
+            true
+        };
         let ok_rpc = call_on(p.pc, "ClientNotifyAdmin");
         eprintln!(
             "livemods: auto-granted live admin to {} ({sid}) [bCheatEnabled={ok_cheat}, bIsAdmin={ok_admin}, ClientNotifyAdmin={ok_rpc}]",
