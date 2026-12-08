@@ -189,11 +189,16 @@ const SD_TC_ID: usize = 0xa8;
 const SD_IDENTIFIER: usize = 0xb0;
 
 const UI_SLOT_TEMPLATE: usize = 0x610;
+const UI_B_FIND_SESSIONS: usize = 0x71a;
 const UI_SHOW_BUILD_COL: usize = 0x71b;
 const UI_SORT_ASC: usize = 0x71e;
 const UI_JOIN_BUTTON: usize = 0x810;
 const UI_PASSWORD_ACCEPT_BTN: usize = 0x818;
+const UI_FAVORITES_BUTTON: usize = 0x828;
 const UI_JOIN_LAST_PLAYED_BTN: usize = 0x830;
+const UI_REFRESH_BUTTON: usize = 0x838;
+const UI_CANCEL_BUTTON: usize = 0x840;
+const UI_SEARCHING_TEXT_BLOCK: usize = 0x850;
 const UI_FAV_BTN_LABEL: usize = 0x860;
 const UI_JOIN_LABEL: usize = 0x880;
 const UI_FAV_LABEL: usize = 0x890;
@@ -205,6 +210,8 @@ const UI_ENTRY_WIDGETS: usize = 0x928;
 const UI_MY_SCROLLBOX: usize = 0x938;
 const UI_PASSWORD_PANEL: usize = 0x940;
 const UI_SHOW_PROTECTED_CB: usize = 0x950;
+const UI_SHOW_AVAILABLE_CB: usize = 0x968;
+const UI_SHOW_SERVERS_TYPE_CB: usize = 0x980;
 const UI_WAITING_TO_JOIN: usize = 0xa4d;
 const UI_SELECTED_IDX_FOR_PW: usize = 0xae8;
 const UI_LAST_PLAYED_IDX: usize = 0xaec;
@@ -216,6 +223,7 @@ const UI_VT_CLICKED_BUTTON: usize = 0x390;
 const UI_VT_SET_CONTROLS_ENABLED: usize = 0x4e0;
 const UI_VT_GET_GAME_SESSION: usize = 0x4e8;
 const UI_VT_GET_DLC_SEARCH_TYPE: usize = 0x4f8;
+const BUTTON_VT_SET_STRING: usize = 0x270;
 
 const ROW_UNIQUE_ID: usize = 0x5a8;
 const ROW_GAME_NAME: usize = 0x5b8;
@@ -366,8 +374,8 @@ static FAV_REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static FAV_BOOT_WARMED: AtomicBool = AtomicBool::new(false);
 static FAV_STAR_SYNC_NEEDED: AtomicBool = AtomicBool::new(false);
 
-/// Per-`AShooterGameSession` raw `SearchResults` watermark.
-static GS_RAW_CURSORS: Mutex<Option<HashMap<usize, i32>>> = Mutex::new(None);
+/// Per-`AShooterGameSession` `(search_settings_ptr, raw_results_watermark)`.
+static GS_RAW_CURSORS: Mutex<Option<HashMap<usize, (usize, i32)>>> = Mutex::new(None);
 
 /// Per-`UUI_ListSessions` incremental state.
 #[derive(Default)]
@@ -413,6 +421,53 @@ static LIVE_UI: AtomicUsize = AtomicUsize::new(0);
 /// A search started since the last join stopped one.
 static SEARCHING: AtomicBool = AtomicBool::new(false);
 
+/// Resets all per-session browser statics cleanly (used on close, hot-swap teardown, and tests).
+pub(super) fn reset_browser_session_state() {
+    ACTIVE_UI.store(0, Ordering::Release);
+    LIVE_UI.store(0, Ordering::Release);
+    PENDING_UI.store(0, Ordering::Release);
+    DEFERRED_UI_WIDGET.store(0, Ordering::Release);
+    IN_INCREMENTAL_GS_FOUND.store(false, Ordering::Release);
+    SEARCHING.store(false, Ordering::Release);
+    SEARCH_START_MS.store(0, Ordering::Release);
+    SEARCH_QUERY_MS.store(0, Ordering::Release);
+    SEARCH_HAS_TEXT.store(false, Ordering::Release);
+    LIST_SEEN.store(0, Ordering::Release);
+    LIST_SHOWN.store(0, Ordering::Release);
+    LIST_WANT.store(3 * FIRST_SCREEN_ROWS, Ordering::Release);
+    let pauses = LIST_PAUSES.load(Ordering::Acquire);
+    LIST_PAUSES_SORTED.store(pauses, Ordering::Release);
+    SEARCH_NAME.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    QUERY_NAME_FILTER.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    PIN_PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *FEED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if let Ok(mut g) = UI_STATES.lock() {
+        if let Some(m) = g.as_mut() {
+            m.clear();
+        }
+    }
+    if let Ok(mut g) = GS_RAW_CURSORS.lock() {
+        if let Some(m) = g.as_mut() {
+            m.clear();
+        }
+    }
+}
+
+/// Hot-swap teardown: releases any live Steam pinned-host query (so Steam cannot invoke our
+/// static `PIN_RESPONSE` callback after payload unload) and resets all browser statics.
+#[allow(dead_code)]
+pub(crate) fn on_deactivate() {
+    ENABLED.store(false, Ordering::Release);
+    if let Some(q) = PIN_QUERY.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        unsafe { release_pin_query(&q) };
+    }
+    FAV_STAR_SYNC_NEEDED.store(false, Ordering::Release);
+    if let Ok(mut g) = FAV_CACHE.lock() {
+        *g = None;
+    }
+    reset_browser_session_state();
+}
+
 /// Stops the server list's search as soon as a join starts, before it asks the server
 /// anything. Its thousands of server pings
 /// fill the router's table of open UDP routes, and a new route (the join's own connection,
@@ -423,6 +478,10 @@ pub(crate) fn stop_search_for_join() {
     let ui = LIVE_UI.load(Ordering::Acquire) as *mut c_void;
     let Some(h) = HELPERS.get() else { return };
     if ui.is_null() || !on_game_thread() || !SEARCHING.swap(false, Ordering::AcqRel) {
+        return;
+    }
+    let _ = ACTIVE_UI.compare_exchange(ui as usize, 0, Ordering::AcqRel, Ordering::Relaxed);
+    if unsafe { ui_get_game_session(ui) }.is_null() {
         return;
     }
     let cancel: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(h.ui_cancel_find) };

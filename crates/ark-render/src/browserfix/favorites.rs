@@ -104,21 +104,31 @@ pub(super) fn trigger_favorites_refresh_async() {
 /// favorites read once Steam is up so the set is already warm before Join ARK opens.
 pub(crate) fn on_game_tick() {
     GAME_TID.store(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }, Ordering::Relaxed);
+    let enabled = ENABLED.load(Ordering::Relaxed);
+    let live = LIVE_UI.load(Ordering::Acquire);
     let pending = PENDING_UI.swap(0, Ordering::AcqRel) as *mut c_void;
-    if !pending.is_null() && ENABLED.load(Ordering::Relaxed) {
+    if !pending.is_null() && enabled && live != 0 && pending as usize == live {
         unsafe { ui_on_found_impl(pending) };
     }
-    let active = ACTIVE_UI.load(Ordering::Relaxed) as *mut c_void;
-    if let (false, true, Some(h)) = (active.is_null(), ENABLED.load(Ordering::Relaxed), HELPERS.get()) {
-        // The Steam search paused with a screen to spare: sort what is in, as the end of a
-        // stock search does.
+    let active = ACTIVE_UI.load(Ordering::Acquire) as *mut c_void;
+    if let (false, true, Some(h)) = (active.is_null() || live == 0 || active as usize != live, enabled, HELPERS.get()) {
+        // Apply background Steam favorites snapshot to already-rendered rows even if the
+        // feed is paused and no further OnFoundSession callbacks are arriving.
+        if FAV_STAR_SYNC_NEEDED.swap(false, Ordering::AcqRel) {
+            unsafe { sync_existing_row_fav_stars(h, active) };
+        }
+        // The Steam search paused with a screen to spare: sort what is in, unlock Refresh
+        // ("REFRESH" instead of "SEARCHING..."), and ensure all filter/nav controls are clickable.
         let paused = LIST_PAUSES.load(Ordering::Acquire);
         if LIST_PAUSES_SORTED.swap(paused, Ordering::AcqRel) != paused {
-            unsafe { hook_ui_refresh_slots(active) };
+            unsafe {
+                hook_ui_refresh_slots(active);
+                enable_navigation_controls(h, active, true);
+            }
         }
         unsafe { grow_rows(h, active) };
     }
-    if !ENABLED.load(Ordering::Relaxed) || FAV_BOOT_WARMED.load(Ordering::Relaxed) {
+    if !enabled || FAV_BOOT_WARMED.load(Ordering::Relaxed) {
         return;
     }
     let imp = IMP_STEAM_MATCHMAKING_ADDR.load(Ordering::Relaxed);
