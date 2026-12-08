@@ -638,6 +638,19 @@ pub const WORLD_LEVELS_DATA: usize = 0x270;
 pub const WORLD_LEVELS_NUM: usize = 0x278;
 pub const LEVEL_ACTIVE_MOVIE_PLAYERS_NUM: usize = 0x328;
 
+/// Wave 7B verified Linux offsets for headless visual component & editor-only cleanup:
+/// - `USceneComponent::DestroyComponent` (0x27dc150, verified from `UParticleSystemComponent` vtable slot +0x3b8)
+/// - `USceneComponent::AttachChildren` (+0x130 Data, +0x138 Num; verified by Linux `DestroyComponent` & live reflection)
+/// - `UParticleSystemComponent::bPreserveOnDedicatedServer` (+0x679 bit 2 = 0x04; verified from `0x2bc7140`)
+/// - `UMaterialExpression::MenuCategories` (+0x58 `TArray<FString>`, stride 0x10; verified from `0x2b4e828..0x2b4e859`)
+/// - `UAnimSequence::TrackToSkeletonMapTable` (+0x70 `TArray<FTrackToSkeletonMap>`, stride 8)
+pub const SCENE_COMP_DESTROY_COMPONENT: usize = 0x27dc150;
+pub const SCENE_COMP_ATTACH_CHILDREN: usize = 0x130;
+pub const PSC_PRESERVE_DEDI_BYTE_OFF: usize = 0x679;
+pub const PSC_PRESERVE_DEDI_BIT: u8 = 0x04;
+pub const MAT_EXPR_MENU_CATEGORIES_OFF: usize = 0x58;
+pub const ANIM_TRACK_TO_SKEL_MAP_OFF: usize = 0x70;
+
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
 /// # Safety
