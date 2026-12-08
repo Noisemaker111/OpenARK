@@ -1003,6 +1003,131 @@ pub mod tests {
     }
 
     #[test]
+    fn tamed_dino_stats_build_anywhere_and_drain_settings_are_in_catalog_and_live_kv() {
+        let cat = catalog();
+        let mut seen = std::collections::HashSet::new();
+        for s in &cat {
+            let k = setting_key(&s.file, &s.section, &s.name).to_ascii_lowercase();
+            assert!(seen.insert(k), "duplicate catalog entry: {}|{}|{}", s.file, s.section, s.name);
+        }
+
+        let assert_live = |file: &str, section: &str, name: &str| {
+            let entry = cat
+                .iter()
+                .find(|s| s.name == name && s.file == file && s.section == section)
+                .unwrap_or_else(|| panic!("missing {file}|{section}|{name} in catalog"));
+            assert_eq!(entry.apply_mode, "live", "{name} should hot-apply live");
+            assert!(!setting_needs_restart(&setting_key(file, section, name)));
+        };
+
+        for idx in 0..=11 {
+            assert_live(GAME_INI, GAME_MODE, &format!("PerLevelStatsMultiplier_Player[{idx}]"));
+            assert_live(GAME_INI, GAME_MODE, &format!("PlayerBaseStatMultipliers[{idx}]"));
+        }
+        for prefix in [
+            "PerLevelStatsMultiplier_DinoTamed",
+            "PerLevelStatsMultiplier_DinoTamed_Add",
+            "PerLevelStatsMultiplier_DinoTamed_Affinity",
+            "PerLevelStatsMultiplier_DinoWild",
+        ] {
+            for idx in 0..=10 {
+                assert_live(GAME_INI, GAME_MODE, &format!("{prefix}[{idx}]"));
+            }
+        }
+
+        let build_anywhere = [
+            (GAME_INI, GAME_MODE, "bDisableStructurePlacementCollision"),
+            (GAME_INI, GAME_MODE, "bIgnoreStructuresPreventionVolumes"),
+            (GUS, SERVER_SETTINGS, "PvEAllowStructuresAtSupplyDrops"),
+            (GUS, SERVER_SETTINGS, "AllowCaveBuildingPvE"),
+            (GUS, SERVER_SETTINGS, "AllowCrateSpawnsOnTopOfStructures"),
+            (GUS, SERVER_SETTINGS, "OverrideStructurePlatformPrevention"),
+            (GAME_INI, GAME_MODE, "bAllowPlatformSaddleMultiFloors"),
+            (GAME_INI, GAME_MODE, "bFlyerPlatformAllowUnalignedDinoBasing"),
+        ];
+        for (file, section, name) in build_anywhere {
+            assert_live(file, section, name);
+        }
+
+        let drain_and_survival = [
+            (GUS, SERVER_SETTINGS, "PlayerCharacterFoodDrainMultiplier"),
+            (GUS, SERVER_SETTINGS, "PlayerCharacterWaterDrainMultiplier"),
+            (GUS, SERVER_SETTINGS, "PlayerCharacterStaminaDrainMultiplier"),
+            (GUS, SERVER_SETTINGS, "PlayerCharacterHealthRecoveryMultiplier"),
+            (GUS, SERVER_SETTINGS, "OxygenSwimSpeedStatMultiplier"),
+            (GUS, SERVER_SETTINGS, "DinoCharacterFoodDrainMultiplier"),
+            (GAME_INI, GAME_MODE, "TamedDinoCharacterFoodDrainMultiplier"),
+            (GUS, SERVER_SETTINGS, "DinoCharacterStaminaDrainMultiplier"),
+            (GUS, SERVER_SETTINGS, "DinoCharacterHealthRecoveryMultiplier"),
+            (GAME_INI, GAME_MODE, "bAllowFlyerSpeedLeveling"),
+            (GUS, SERVER_SETTINGS, "AllowFlyingStaminaRecovery"),
+        ];
+        for (file, section, name) in drain_and_survival {
+            assert_live(file, section, name);
+        }
+
+        let mut c = sample_config();
+        for (name, val) in [
+            ("PerLevelStatsMultiplier_DinoTamed[0]", "2.5"),
+            ("PerLevelStatsMultiplier_DinoTamed[1]", "2.0"),
+            ("PerLevelStatsMultiplier_DinoTamed[3]", "1.5"),
+            ("PerLevelStatsMultiplier_DinoTamed[4]", "1.25"),
+            ("PerLevelStatsMultiplier_DinoTamed[7]", "3.0"),
+            ("PerLevelStatsMultiplier_DinoTamed[8]", "2.2"),
+            ("PerLevelStatsMultiplier_DinoTamed[9]", "1.4"),
+            ("PerLevelStatsMultiplier_DinoTamed_Add[0]", "1.5"),
+            ("PerLevelStatsMultiplier_DinoTamed_Add[8]", "1.6"),
+            ("PerLevelStatsMultiplier_DinoTamed_Affinity[0]", "1.7"),
+            ("PerLevelStatsMultiplier_DinoTamed_Affinity[8]", "1.8"),
+            ("bDisableStructurePlacementCollision", "True"),
+            ("bIgnoreStructuresPreventionVolumes", "True"),
+            ("TamedDinoCharacterFoodDrainMultiplier", "0.5"),
+        ] {
+            c.settings.insert(setting_key(GAME_INI, GAME_MODE, name), val.into());
+        }
+        for (name, val) in [
+            ("PvEAllowStructuresAtSupplyDrops", "True"),
+            ("AllowCaveBuildingPvE", "True"),
+            ("OverrideStructurePlatformPrevention", "True"),
+            ("PlayerCharacterFoodDrainMultiplier", "0.5"),
+            ("PlayerCharacterWaterDrainMultiplier", "0.5"),
+            ("PlayerCharacterStaminaDrainMultiplier", "0.7"),
+            ("OxygenSwimSpeedStatMultiplier", "2.0"),
+            ("DinoCharacterStaminaDrainMultiplier", "0.6"),
+        ] {
+            c.settings.insert(setting_key(GUS, SERVER_SETTINGS, name), val.into());
+        }
+
+        let kv = live_settings_kv(&c, "TheIsland");
+        for expected in [
+            "PerLevelStatsMultiplier_DinoTamed[0]=2.5",
+            "PerLevelStatsMultiplier_DinoTamed[1]=2.0",
+            "PerLevelStatsMultiplier_DinoTamed[3]=1.5",
+            "PerLevelStatsMultiplier_DinoTamed[4]=1.25",
+            "PerLevelStatsMultiplier_DinoTamed[7]=3.0",
+            "PerLevelStatsMultiplier_DinoTamed[8]=2.2",
+            "PerLevelStatsMultiplier_DinoTamed[9]=1.4",
+            "PerLevelStatsMultiplier_DinoTamed_Add[0]=1.5",
+            "PerLevelStatsMultiplier_DinoTamed_Add[8]=1.6",
+            "PerLevelStatsMultiplier_DinoTamed_Affinity[0]=1.7",
+            "PerLevelStatsMultiplier_DinoTamed_Affinity[8]=1.8",
+            "bDisableStructurePlacementCollision=True",
+            "bIgnoreStructuresPreventionVolumes=True",
+            "PvEAllowStructuresAtSupplyDrops=True",
+            "AllowCaveBuildingPvE=True",
+            "OverrideStructurePlatformPrevention=True",
+            "PlayerCharacterFoodDrainMultiplier=0.5",
+            "PlayerCharacterWaterDrainMultiplier=0.5",
+            "PlayerCharacterStaminaDrainMultiplier=0.7",
+            "OxygenSwimSpeedStatMultiplier=2.0",
+            "DinoCharacterStaminaDrainMultiplier=0.6",
+            "TamedDinoCharacterFoodDrainMultiplier=0.5",
+        ] {
+            assert!(kv.contains(expected), "live_settings_kv missing {expected}");
+        }
+    }
+
+    #[test]
     fn lethals_reusables_hides_verified_vanilla_engrams_when_active() {
         let mut c = sample_config();
         assert!(lethals_reusables_hide_engram_lines(&c).is_empty(), "should not emit when 1967741708 is inactive");
