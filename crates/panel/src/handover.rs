@@ -17,6 +17,12 @@ use crate::arksplit;
 use crate::config::{Config, ports};
 use crate::gate;
 use crate::server::{is_active, job_log, rcon_with_timeout, start, stop, write_server_files, write_start_script};
+use crate::util::read_live_pid;
+use ark_contracts::kv::atomic_write;
+use ark_contracts::paths::{
+    CHILD_PID, HANDOVER_ABORT, HANDOVER_ERROR, HANDOVER_GO, HANDOVER_READY, LIVE_RECONNECT_DONE,
+    LIVE_RECONNECT_TXT,
+};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -154,7 +160,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
     }
 
     let sup_pid = map_dir.join("supervisor.pid");
-    let child_pid_file = map_dir.join("child.pid");
+    let child_pid_file = map_dir.join(CHILD_PID);
     let run_script = &t.run_script;
     let hdir = &t.hdir;
     let _ = std::fs::write(&sup_pid, format!("{}\n", std::process::id()));
@@ -433,8 +439,8 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             if let Ok(Some(status)) = sb.try_wait() {
                 standby = None;
                 let _ = std::fs::remove_file(hdir.join("standby.pid"));
-                if !hdir.join("error").exists() {
-                    let _ = std::fs::write(hdir.join("error"), format!("standby exited early ({status})\n"));
+                if !hdir.join(HANDOVER_ERROR).exists() {
+                    let _ = std::fs::write(hdir.join(HANDOVER_ERROR), format!("standby exited early ({status})\n"));
                 }
             }
         }
@@ -443,7 +449,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
             let req = hdir.join("request");
             if let Ok(raw) = std::fs::read_to_string(&req) {
                 let _ = std::fs::remove_file(&req);
-                for f in ["ready", "go", "swap", "swapped", "error", "abort", "standby.pid"] {
+                for f in [HANDOVER_READY, HANDOVER_GO, "swap", "swapped", HANDOVER_ERROR, HANDOVER_ABORT, "standby.pid"] {
                     let _ = std::fs::remove_file(hdir.join(f));
                 }
                 let mut mode = "loadworld";
@@ -469,13 +475,13 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                         standby = Some(sb);
                     }
                     Err(e) => {
-                        let _ = std::fs::write(hdir.join("error"), format!("{e}\n"));
+                        let _ = std::fs::write(hdir.join(HANDOVER_ERROR), format!("{e}\n"));
                     }
                 }
             }
         } else {
-            if hdir.join("abort").exists() {
-                let _ = std::fs::remove_file(hdir.join("abort"));
+            if hdir.join(HANDOVER_ABORT).exists() {
+                let _ = std::fs::remove_file(hdir.join(HANDOVER_ABORT));
                 if let Some(mut sb) = standby.take() {
                     let _ = sb.kill();
                     let _ = sb.wait();
@@ -487,7 +493,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                 // server sockets in <0.1 ms before _exit(0), so we signal `go` immediately
                 // and reap the old process's 6.8 GB exit_mmap asynchronously.
                 unsafe { libc::kill(active.id() as libc::pid_t, libc::SIGUSR2) };
-                let _ = std::fs::write(hdir.join("go"), "go\n");
+                let _ = std::fs::write(hdir.join(HANDOVER_GO), "go\n");
                 let old = std::mem::replace(&mut active, standby.take().expect("standby checked above"));
                 active_since = gate::now_unix();
                 reaping.push((old, Instant::now()));
@@ -520,9 +526,7 @@ pub fn supervise_testmap(_c: &Config, _name: &str) -> ! {
 }
 
 fn pid_alive(path: &Path) -> bool {
-    let Ok(raw) = std::fs::read_to_string(path) else { return false };
-    let Ok(pid) = raw.trim().parse::<u32>() else { return false };
-    Path::new(&format!("/proc/{pid}")).exists()
+    read_live_pid(path).is_some()
 }
 
 async fn has_players_online(c: &Config, map: &str) -> bool {
@@ -571,7 +575,7 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
 
     let hdir = c.handover_dir(map);
     std::fs::create_dir_all(&hdir).map_err(|e| e.to_string())?;
-    for f in ["ready", "go", "swap", "swapped", "error", "abort", "warm.ark", "delta.ark"] {
+    for f in [HANDOVER_READY, HANDOVER_GO, "swap", "swapped", HANDOVER_ERROR, HANDOVER_ABORT, "warm.ark", "delta.ark"] {
         let _ = std::fs::remove_file(hdir.join(f));
     }
 
@@ -618,8 +622,8 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
 
     // Wait for standby to signal ready via inotify (fail fast if standby exits or reports error).
     let standby_pid = hdir.join("standby.pid");
-    let ready_file = hdir.join("ready");
-    let error_file = hdir.join("error");
+    let ready_file = hdir.join(HANDOVER_READY);
+    let error_file = hdir.join(HANDOVER_ERROR);
     let warm_start = Instant::now();
     let hdir_w = hdir.clone();
     let map_owned = map.to_string();
@@ -659,7 +663,7 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     // warm-up, abort and re-run in `loadworld` mode so zero progress is ever lost.
     if !split_mode && mode == "tick" && has_players_online(c, map).await {
         job_log(format!("{map}: a player joined during warm-up; switching to zero-loss handover"));
-        let _ = std::fs::write(hdir.join("abort"), "abort\n");
+        let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
         let hd = hdir.clone();
         let sp = standby_pid.clone();
         let _ = tokio::task::spawn_blocking(move || {
@@ -684,7 +688,7 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
             job_log(format!("{map}: empty map (skipped SaveWorld)"));
         }
         Err(e) => {
-            let _ = std::fs::write(hdir.join("abort"), "abort\n");
+            let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
             return Err(format!("{map}: aborted handover because SaveWorld failed with players online: {e}"));
         }
     }
@@ -710,16 +714,15 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         let (port, qport, _) = ports(&c.game, info.index);
         let host = if c.public_host.is_empty() { "play.ark.noisemakerjon.com" } else { &c.public_host };
         let line = format!("{host}:{port}|{qport}|{}\n", c.game.server_password);
-        let map_dir = c.ark_dir.join("maps").join(map);
-        let done_path = map_dir.join("live-reconnect.done");
+        let map_dir = c.map_dir(map);
+        let done_path = map_dir.join(LIVE_RECONNECT_DONE);
         let _ = std::fs::remove_file(&done_path);
-        let req_path = map_dir.join("live-reconnect.txt");
-        let tmp = map_dir.join("live-reconnect.txt.tmp");
-        if std::fs::write(&tmp, &line).is_ok() && std::fs::rename(&tmp, &req_path).is_ok() {
+        let req_path = map_dir.join(LIVE_RECONNECT_TXT);
+        if atomic_write(&req_path, &line).is_ok() {
             let md = map_dir.clone();
             let dp = done_path.clone();
             let got_done = tokio::task::spawn_blocking(move || {
-                crate::wait::wait_until_in_dir(&md, &[ark_contracts::paths::LIVE_RECONNECT_DONE], Duration::from_secs(1), || {
+                crate::wait::wait_until_in_dir(&md, &[LIVE_RECONNECT_DONE], Duration::from_secs(1), || {
                     dp.exists().then_some(())
                 })
                 .is_some()

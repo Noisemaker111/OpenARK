@@ -19,12 +19,11 @@ use ark_loader_abi::shared::{
     PANEL_HOST, PANEL_PORT, json_escape, read_telemetry_config, sanitize_machine_name, wide,
 };
 use crate::verify::{
-    self, Manifest, extract_json_u64, extract_json_u64_array, parse_manifest_json,
+    self, MAX_PAYLOAD_BYTES, Manifest, extract_json_u64, extract_json_u64_array, parse_manifest_json,
     serialize_manifest_json,
 };
 
 pub const MIN_PAYLOAD_VERSION: u64 = 1;
-const MAX_PAYLOAD_BYTES: usize = 32 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

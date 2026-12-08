@@ -14,13 +14,13 @@ use super::store::{
 };
 use crate::config::{self, Config};
 use crate::testmap;
-use crate::util::{now_unix, read_json_file, stamp};
+use crate::util::{now_unix, read_json_file, read_live_pid, stamp};
 use crate::wait::{self, DirWatch};
 use ark_contracts::gate::pass_is_per_build;
 use ark_contracts::kv::atomic_write;
 use ark_contracts::paths::{
-    ARKFIX_LOADED_JSON, FAST_SPAWNS_MODE, LIVE_MODS_TXT, LIVEMODS_LOADED_JSON, good_dir,
-    staging_dir,
+    ARKFIX_LOADED_JSON, CHILD_PID, FAST_SPAWNS_MODE, LIVE_MODS_TXT, LIVEMODS_LOADED_JSON,
+    good_dir, staging_dir,
 };
 use ark_contracts::sha256::{
     hash_mod, hash_spawns_mode, normalize_spawns_mode, sha256_file as hash_file, short_hash,
@@ -84,10 +84,7 @@ impl PromoteTarget {
     }
 
     fn pid(&self, c: &Config) -> Option<u32> {
-        let from_file = std::fs::read_to_string(self.map_dir.join("child.pid"))
-            .ok()
-            .and_then(|s| s.trim().parse::<u32>().ok())
-            .filter(|p| Path::new(&format!("/proc/{p}")).exists());
+        let from_file = read_live_pid(&self.map_dir.join(CHILD_PID));
         match &self.tm {
             Some(tm) => from_file.or_else(|| testmap_pid_sync(&tm.unit)),
             None => from_file.or_else(|| map_pid_sync(c, &self.key)),

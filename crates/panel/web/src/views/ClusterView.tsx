@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { ClientInfo, ClientPlayerVersion, LogsResp, MapStatus, SettingsResp, StatusResp } from "../lib/types";
 import { durSec, formatGb, post } from "../lib/api";
-import { arkJoinLink, readHasSpeedupPack, steamLink as buildSteamLink, steamQueryAddr, writeHasSpeedupPack } from "../lib/format";
+import { arkJoinLink, pickPrimaryMap, readHasSpeedupPack, steamLink as buildSteamLink, steamQueryAddr, writeHasSpeedupPack } from "../lib/format";
 import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
 import { Button, Card, CardHeader, Input, LinkButton, Switch } from "../components/ui";
@@ -70,7 +70,6 @@ export function ClusterView({
   const [consoleLogs, setConsoleLogs] = useState<Record<string, string[]>>({});
   const [confirmStop, setConfirmStop] = useState<string | null>(null);
 
-  const online = status.maps.filter((m) => m.state === "online");
   const running = status.maps.filter((m) => m.state !== "stopped");
   const totalPlayers = running.reduce((a, m) => a + m.players.length, 0);
   const totalCpu = running.reduce((a, m) => a + (m.stats?.cpu_percent || 0), 0);
@@ -78,7 +77,7 @@ export function ClusterView({
   const busyAll = status.jobs.some((j) => j.running);
   const busyMap = (m: string) => status.jobs.some((j) => j.running && (!j.map || j.map === m));
 
-  const primaryMap = online.find((m) => m.map === "TheIsland") || online[0] || status.maps[0];
+  const primaryMap = pickPrimaryMap(status.maps);
   const latestPayloadVer = clientInfo?.payload?.version ?? 0;
   const playerVersions = new Map<string, ClientPlayerVersion>();
   for (const cp of clientInfo?.players ?? []) {

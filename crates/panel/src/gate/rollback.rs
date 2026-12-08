@@ -12,6 +12,8 @@ use ark_contracts::kv::atomic_write;
 use ark_contracts::paths::ARKFIX_LOADED_JSON;
 use ark_contracts::sha256::{bytes_have_hotswap_symbols, sha256_file as hash_file, short_hash};
 use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -131,6 +133,46 @@ pub fn cmd_rollback(c: &Config, args: &[&str]) -> Result<(), String> {
     }
 }
 
+fn http_get_ok(listen: &str, path: &str, timeout: Duration) -> bool {
+    let Ok(mut addrs) = listen.to_socket_addrs() else { return false };
+    let Some(addr) = addrs.next() else { return false };
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, timeout) else { return false };
+    let _ = s.set_read_timeout(Some(timeout));
+    let _ = s.set_write_timeout(Some(timeout));
+    let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    if s.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut head = [0u8; 64];
+    let Ok(n) = s.read(&mut head) else { return false };
+    let line = std::str::from_utf8(&head[..n]).unwrap_or("").lines().next().unwrap_or("");
+    line.split_whitespace().nth(1).is_some_and(|code| code.starts_with('2'))
+}
+
+fn wait_http_ready(listen: &str, path: &str, timeout: Duration) -> bool {
+    let url = format!("http://{listen}{path}");
+    let stall = timeout.as_secs().max(1).to_string();
+    match Command::new("watch-run")
+        .args(["wait", "--http", &url, "--stall", &stall, "--quiet"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+    {
+        Ok(st) => return st.success(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return false,
+    }
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if http_get_ok(listen, path, Duration::from_secs(2)) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    false
+}
+
 pub fn rollback_web(c: &Config, by: &str) -> Result<(), String> {
     let rel_dir = c.releases_dir();
     let prev = rel_dir.join("ark.prev");
@@ -153,23 +195,7 @@ pub fn rollback_web(c: &Config, by: &str) -> Result<(), String> {
     if !st.success() {
         return Err("systemctl restart ark-panel failed after rollback".into());
     }
-    let deadline = Instant::now() + Duration::from_secs(8);
-    let mut healthy = false;
-    while Instant::now() < deadline {
-        if Command::new("curl")
-            .args(["-sf", "--max-time", "2", &format!("http://{}/api/auth/info", c.listen)])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            healthy = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    if !healthy {
+    if !wait_http_ready(&c.listen, "/api/auth/info", Duration::from_secs(8)) {
         return Err("ark-panel did not answer /api/auth/info after rollback".into());
     }
     if rel_dir.join("prev.json").exists() {

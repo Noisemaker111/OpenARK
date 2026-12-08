@@ -1,228 +1,12 @@
-//! Isolated, named testmaps on the VPS (`ark testmap up|down|list|status`).
-//!
-//! Each testmap gets its own systemd `--user` unit (`ark-test-<name>.service`),
-//! collision-free ports (game, raw, query, RCON), isolated save folder (`TestMap_<name>`),
-//! log file (`TestMap_<name>.log`), state folder (`/srv/ark/testmaps/<name>/state/`), and
-//! its own hot-reloading `liblivemods.so` copy so parallel agent threads never collide.
-use crate::config::{self, Config};
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use std::net::{TcpListener, UdpSocket};
+//! Testmap provisioning (`up`/`down`), save-folder cloning, launch script generation, and off-PC timeout patching.
+use super::registry::{
+    TestMapEntry, allocate_ports, is_unit_running_state, load_registry, lock_registry,
+    port_free_tcp, port_free_udp, root_dir, save_registry, user_unit_state, valid_name,
+};
+use crate::config::Config;
+use ark_contracts::paths::{FAST_SPAWNS_MODE, LIVE_MODS_TXT, LIVE_SETTINGS_KV};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-
-const BASE_GAME_PORT: u16 = 7821;
-const BASE_QUERY_PORT: u16 = 27042;
-const BASE_RCON_PORT: u16 = 32353;
-
-/// Legacy hard-coded test server ports used by older thread scripts; never allocate them.
-const RESERVED_PORTS: &[u16] = &[
-    7813, 7814, 27034, 32345, // ark-livemod
-    7815, 7816, 27036, 32347, // ark-census / ark-spawns
-    7817, 7818, 27038, 32349, // ark-settings
-    7819, 7820, 27040, 32351, // spare legacy slot
-];
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TestMapEntry {
-    pub name: String,
-    pub owner: String,
-    pub map: String,
-    pub unit: String,
-    pub game_port: u16,
-    pub query_port: u16,
-    pub rcon_port: u16,
-    pub save_dir_name: String,
-    pub log_file: String,
-    pub dir: PathBuf,
-    pub state_dir: PathBuf,
-    pub livemods_so: PathBuf,
-    pub arkfix_so: PathBuf,
-    pub admin_password: String,
-    pub server_password: String,
-    #[serde(default)]
-    pub mods: Vec<String>,
-    #[serde(default)]
-    pub no_dinos: bool,
-    /// Lets in the off-PC test client (tools/bench/winclient.sh): preloads crates/offpc,
-    /// which keeps it connected though its emulated Steam ticket fails, and waits 30 min
-    /// for its first join (`set_offpc_timeouts`).
-    #[serde(default)]
-    pub offpc_client: bool,
-    /// When created with `--from-save <Map>`, records which production map's save was copied.
-    #[serde(default)]
-    pub source_save_map: Option<String>,
-    /// When true, the testmap runs under `ark supervise --testmap <name>`.
-    #[serde(default)]
-    pub supervised: bool,
-    /// Runs with the production gate on (its own store in `<dir>/gate`), so it can stand in
-    /// for a live map in `ark promote --testmap` proofs.
-    #[serde(default)]
-    pub prod_gate: bool,
-    pub created_unix: u64,
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct Registry {
-    pub maps: BTreeMap<String, TestMapEntry>,
-}
-
-pub fn root_dir(ark_dir: &Path) -> PathBuf {
-    ark_dir.join("testmaps")
-}
-
-pub fn registry_path(ark_dir: &Path) -> PathBuf {
-    root_dir(ark_dir).join("registry.json")
-}
-
-pub fn load_registry(ark_dir: &Path) -> Registry {
-    let p = registry_path(ark_dir);
-    std::fs::read_to_string(&p)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
-}
-
-fn save_registry(ark_dir: &Path, reg: &Registry) -> Result<(), String> {
-    let dir = root_dir(ark_dir);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
-    let p = registry_path(ark_dir);
-    let tmp = p.with_extension("json.tmp");
-    let body = serde_json::to_string_pretty(reg).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, format!("{body}\n")).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &p).map_err(|e| format!("rename {}: {e}", p.display()))
-}
-
-#[cfg(unix)]
-struct RegistryLock(std::fs::File);
-
-#[cfg(unix)]
-impl Drop for RegistryLock {
-    fn drop(&mut self) {
-        use std::os::unix::io::AsRawFd;
-        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
-    }
-}
-
-#[cfg(unix)]
-fn lock_registry(ark_dir: &Path) -> Result<RegistryLock, String> {
-    use std::os::unix::io::AsRawFd;
-    let dir = root_dir(ark_dir);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
-    let f = std::fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .open(dir.join("registry.lock"))
-        .map_err(|e| format!("open registry.lock: {e}"))?;
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
-        return Err(format!("flock registry.lock: {}", std::io::Error::last_os_error()));
-    }
-    Ok(RegistryLock(f))
-}
-
-#[cfg(not(unix))]
-fn lock_registry(_ark_dir: &Path) -> Result<(), String> {
-    Ok(())
-}
-
-pub fn valid_name(name: &str) -> Result<(), String> {
-    if name.is_empty() || name.len() > 32 {
-        return Err("testmap name must be 1..32 characters".into());
-    }
-    if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-        return Err("testmap name may contain only ASCII letters, digits, '-' and '_'".into());
-    }
-    if name.starts_with('-') {
-        return Err(format!("'{name}' looks like a switch, not a name: ark testmap up <name> [--owner ...] [--map ...] [--livemods <so>] [--no-dinos] [--wait]"));
-    }
-    let low = name.to_ascii_lowercase();
-    if matches!(low.as_str(), "all" | "running" | "list" | "up" | "down" | "status") {
-        return Err(format!("'{name}' is a reserved word; pick a descriptive testmap name"));
-    }
-    for (m, t) in config::MAPS {
-        let norm = |s: &str| s.to_ascii_lowercase().replace([' ', '_', '-'], "");
-        if norm(name) == norm(m) || norm(name) == norm(t) {
-            return Err(format!("'{name}' collides with cluster map '{t}'; pick another testmap name"));
-        }
-    }
-    Ok(())
-}
-
-pub fn user_unit_state(unit: &str) -> String {
-    Command::new("systemctl")
-        .args(["--user", "is-active", unit])
-        .stdin(Stdio::null())
-        .output()
-        .ok()
-        .map(|o| {
-            let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            if s.is_empty() {
-                String::from_utf8_lossy(&o.stderr).trim().to_string()
-            } else {
-                s
-            }
-        })
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "inactive".into())
-}
-
-pub fn is_unit_running_state(state: &str) -> bool {
-    matches!(state, "active" | "activating" | "reloading" | "deactivating")
-}
-
-fn port_free_udp(p: u16) -> bool {
-    UdpSocket::bind(("0.0.0.0", p)).is_ok()
-}
-
-fn port_free_tcp(p: u16) -> bool {
-    TcpListener::bind(("0.0.0.0", p)).is_ok()
-}
-
-fn allocate_ports(c: &Config, reg: &Registry, check_os_bind: bool) -> Result<(u16, u16, u16), String> {
-    let mut used = std::collections::HashSet::<u16>::new();
-    for &p in RESERVED_PORTS {
-        used.insert(p);
-    }
-    for m in c.cluster_maps() {
-        let (g, q, r) = config::ports(&c.game, m.index);
-        used.extend([g, g + 1, q, r]);
-    }
-    for e in reg.maps.values() {
-        used.extend([e.game_port, e.game_port + 1, e.query_port, e.rcon_port]);
-    }
-    for slot in 0u16..100 {
-        let g = BASE_GAME_PORT + slot * 2;
-        let q = BASE_QUERY_PORT + slot;
-        let r = BASE_RCON_PORT + slot;
-        if [g, g + 1, q, r].iter().any(|p| used.contains(p)) {
-            continue;
-        }
-        if !check_os_bind || (port_free_udp(g) && port_free_udp(g + 1) && port_free_udp(q) && port_free_tcp(r)) {
-            return Ok((g, q, r));
-        }
-    }
-    Err("no free port triple available for a new testmap (all 100 slots in use)".into())
-}
-
-pub fn find(ark_dir: &Path, name: &str) -> Option<TestMapEntry> {
-    let reg = load_registry(ark_dir);
-    reg.maps.get(name).cloned()
-}
-
-pub fn cmd(c: &Config, args: &[&str]) -> Result<(), String> {
-    match args {
-        ["list"] | [] => list(c),
-        ["up", name, rest @ ..] => up(c, name, rest, None),
-        ["hold", name, rest @ ..] => hold(c, name, rest),
-        ["down", name, rest @ ..] => down(c, name, rest),
-        ["status", name, rest @ ..] => status_one(c, name, rest),
-        _ => Err(
-            "usage:\n  ark testmap hold <name> [up options]   up for as long as this command's input stays open\n  ark testmap up <name> [--owner <who>] [--map <Map>] [--from-save <Map>] [--mods <id,id>] [--livemods <so>] [--arkfix <so>] [--no-dinos] [--offpc-client] [--supervised] [--prod-gate] [--wait] [--force]\n  ark testmap down <name> [--purge] [--force]\n  ark testmap list\n  ark testmap status <name> [--json]"
-                .into(),
-        ),
-    }
-}
 
 fn default_owner() -> String {
     std::env::var("ARK_OWNER")
@@ -232,64 +16,7 @@ fn default_owner() -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
-/// `ark testmap hold <name> [up options]`: the testmap lives exactly as long as its user.
-/// Brings it up unless it is already running, then waits for this command's input to close,
-/// which happens when the ssh session, tool run or agent session that started it ends, and
-/// stops the testmap it started. The hold runs in its own systemd scope and the testmap's
-/// unit is bound to that scope, so a killed hold stops the testmap too. A testmap left up
-/// by plain `up` holds 2-4 GB until someone runs `down`.
-fn hold(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
-    use std::io::{Read, Write};
-    valid_name(name)?;
-    let scope = format!("ark-hold-{name}.scope");
-    if !opts.contains(&"--in-scope") {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let status = Command::new("systemd-run")
-            .args(["--user", "--scope", "--quiet", "--collect", &format!("--unit={scope}")])
-            .arg(exe)
-            .args(["testmap", "hold", name, "--in-scope"])
-            .args(opts)
-            .status()
-            .map_err(|e| format!("systemd-run failed: {e}"))?;
-        return if status.success() { Ok(()) } else { Err(format!("hold of testmap '{name}' failed (is it already held? systemctl --user status {scope})")) };
-    }
-    let mut up_opts: Vec<&str> = opts.iter().copied().filter(|o| *o != "--in-scope").collect();
-    let running = find(&c.ark_dir, name).is_some_and(|e| is_unit_running_state(&user_unit_state(&e.unit)));
-    if !running {
-        if !up_opts.contains(&"--wait") {
-            up_opts.push("--wait");
-        }
-        up(c, name, &up_opts, Some(&scope))?;
-    }
-    println!("holding testmap '{name}'{}: it stops when this command's input closes", if running { " (already running; left up after)" } else { "" });
-    let _ = std::io::stdout().flush();
-    #[cfg(unix)]
-    unsafe {
-        // A hangup or stop interrupts the read below instead of killing the hold before
-        // it has taken its testmap down.
-        extern "C" fn wake(_: libc::c_int) {}
-        let mut sa: libc::sigaction = std::mem::zeroed();
-        sa.sa_sigaction = wake as *const () as usize;
-        for sig in [libc::SIGHUP, libc::SIGTERM, libc::SIGINT] {
-            libc::sigaction(sig, &sa, std::ptr::null_mut());
-        }
-    }
-    let mut buf = [0u8; 4096];
-    let mut stdin = std::io::stdin().lock();
-    while matches!(stdin.read(&mut buf), Ok(n) if n > 0) {}
-    #[cfg(unix)]
-    unsafe {
-        // The session that held it is gone, and with it the terminal: printing must not fail.
-        let null = libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY);
-        if null >= 0 {
-            libc::dup2(null, 1);
-            libc::dup2(null, 2);
-        }
-    }
-    if running { Ok(()) } else { down(c, name, &[]) }
-}
-
-fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<(), String> {
+pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<(), String> {
     valid_name(name)?;
     let mut owner = default_owner();
     let mut map = "TheIsland".to_string();
@@ -457,11 +184,11 @@ fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<()
             // Mirror current live-settings.kv and fast-spawns.mode from the source map if present.
             let src_kv = c.live_settings_file(src_map);
             if src_kv.exists() {
-                let _ = std::fs::copy(&src_kv, state_dir.join("live-settings.kv"));
+                let _ = std::fs::copy(&src_kv, state_dir.join(LIVE_SETTINGS_KV));
             }
-            let src_spawns = c.map_dir(src_map).join("fast-spawns.mode");
+            let src_spawns = c.map_dir(src_map).join(FAST_SPAWNS_MODE);
             if src_spawns.exists() {
-                let _ = std::fs::copy(&src_spawns, state_dir.join("fast-spawns.mode"));
+                let _ = std::fs::copy(&src_spawns, state_dir.join(FAST_SPAWNS_MODE));
             }
         }
 
@@ -479,11 +206,14 @@ fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<()
         std::fs::write(dir.join("url.txt"), format!("{url}\n")).map_err(|e| e.to_string())?;
 
         // Seed empty state files so livemods/arkfix have a clean directory from tick 0.
-        let kv_path = state_dir.join("live-settings.kv");
+        let kv_path = state_dir.join(LIVE_SETTINGS_KV);
         if !kv_path.exists() {
             let _ = std::fs::write(&kv_path, "");
         }
-        let _ = std::fs::write(state_dir.join("live-mods.txt"), if mods.is_empty() { String::new() } else { format!("{}\n", mods.join("\n")) });
+        let _ = std::fs::write(
+            state_dir.join(LIVE_MODS_TXT),
+            if mods.is_empty() { String::new() } else { format!("{}\n", mods.join("\n")) },
+        );
 
         let extra_flags = format!(
             "{}{}",
@@ -638,7 +368,7 @@ fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<()
     Ok(())
 }
 
-fn down(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
+pub(crate) fn down(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
     let purge = opts.contains(&"--purge");
     let force = opts.contains(&"--force");
     let mut caller_owner: Option<&str> = None;
@@ -701,78 +431,6 @@ fn down(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-fn list(c: &Config) -> Result<(), String> {
-    let reg = load_registry(&c.ark_dir);
-    if reg.maps.is_empty() {
-        println!("No managed testmaps registered. Create one with: ark testmap up <name> --owner <you>");
-    } else {
-        println!("{:<14} {:<10} {:<16} {:<12} {:<18} {}", "NAME", "STATE", "OWNER", "MAP", "PORTS(G/Q/R)", "UNIT");
-        for e in reg.maps.values() {
-            let st = user_unit_state(&e.unit);
-            let live = if st == "active" {
-                if arkrcon::command_at("127.0.0.1", e.rcon_port, &e.admin_password, "ListPlayers", std::time::Duration::from_millis(800)).is_ok() {
-                    "online"
-                } else {
-                    "starting"
-                }
-            } else {
-                st.as_str()
-            };
-            let ports = format!("{}/{}/{}", e.game_port, e.query_port, e.rcon_port);
-            println!("{:<14} {:<10} {:<16} {:<12} {:<18} {}", e.name, live, e.owner, e.map, ports, e.unit);
-        }
-    }
-
-    // Also surface any unmanaged legacy `ark-*` user units so no thread blindly collides with them.
-    if let Ok(out) = Command::new("systemctl")
-        .args(["--user", "list-units", "--all", "ark-*", "--no-legend", "--plain"])
-        .stdin(Stdio::null())
-        .output()
-    {
-        let text = String::from_utf8_lossy(&out.stdout);
-        let legacy: Vec<&str> = text
-            .lines()
-            .filter(|l| !l.trim().is_empty() && !l.starts_with("ark-test-") && !l.starts_with("ark-hold-"))
-            .collect();
-        if !legacy.is_empty() {
-            println!("\nLegacy user units (not managed by testmap):");
-            for l in legacy {
-                println!("  {l}");
-            }
-        }
-    }
-    Ok(())
-}
-
-fn status_one(c: &Config, name: &str, opts: &[&str]) -> Result<(), String> {
-    let as_json = opts.contains(&"--json");
-    let Some(e) = find(&c.ark_dir, name) else {
-        return Err(format!("no testmap called '{name}'"));
-    };
-    let st = user_unit_state(&e.unit);
-    let rcon_ok = st == "active"
-        && arkrcon::command_at("127.0.0.1", e.rcon_port, &e.admin_password, "ListPlayers", std::time::Duration::from_secs(2)).is_ok();
-    let state = if rcon_ok { "online" } else if st == "active" { "starting" } else { st.as_str() };
-    if as_json {
-        let mut v = serde_json::to_value(&e).unwrap();
-        v["state"] = serde_json::json!(state);
-        v["rcon_ready"] = serde_json::json!(rcon_ok);
-        println!("{}", serde_json::to_string_pretty(&v).unwrap());
-    } else {
-        println!("testmap:  {} ({state})", e.name);
-        println!("owner:    {}", e.owner);
-        println!("unit:     {}", e.unit);
-        println!("map:      {}{}", e.map, if e.no_dinos { " (-NoDinos)" } else { "" });
-        println!("ports:    game={} raw={} query={} rcon={}", e.game_port, e.game_port + 1, e.query_port, e.rcon_port);
-        println!("state:    {}", e.state_dir.display());
-        println!("livemods: {}", e.livemods_so.display());
-        println!("log:      {}/ShooterGame/Saved/Logs/{}", c.server_dir().display(), e.log_file);
-    }
-    Ok(())
-}
-
-/// Copies a map's live save with the profiles and tribes beside it from `src_dir`, and its
-/// ini files from `cfg_dir` (the map's own folder under `Saved/`).
 /// The off-PC client loads a map for about 6 minutes under Wine without sending a packet,
 /// and the server drops a connection silent for `ConnectionTimeout` (300 s in the game's
 /// DefaultEngine.ini): its first join always failed (PendingConnectionFailure, 2026-12-07).
@@ -807,6 +465,8 @@ fn set_offpc_timeouts(engine_ini: &Path) -> Result<(), String> {
     std::fs::write(engine_ini, out.join("\n") + "\n").map_err(|e| format!("write {}: {e}", engine_ini.display()))
 }
 
+/// Copies a map's live save with the profiles and tribes beside it from `src_dir`, and its
+/// ini files from `cfg_dir` (the map's own folder under `Saved/`).
 fn copy_save_folder(src_dir: &Path, cfg_dir: &Path, dst_dir: &Path, map_name: &str) -> Result<usize, String> {
     let mut copied = 0usize;
     let main_ark = format!("{map_name}.ark");
@@ -862,53 +522,5 @@ mod tests {
         assert_eq!(s.matches("ConnectionTimeout=1800.0").count(), 1, "{s}");
         assert!(!s.contains("=300.0") && s.contains("NetServerMaxTickRate=120") && s.contains("[Core.System]\nPaths=x"), "{s}");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn validates_names_and_rejects_cluster_collisions() {
-        assert!(valid_name("modtest").is_ok());
-        assert!(valid_name("spawns-2").is_ok());
-        assert!(valid_name("bad name").is_err());
-        assert!(valid_name("all").is_err());
-        assert!(valid_name("--help").is_err(), "a mistyped switch once started a testmap called --help");
-        assert!(valid_name("TheIsland").is_err());
-        assert!(valid_name("ragnarok").is_err());
-    }
-
-    #[test]
-    fn allocates_unique_non_colliding_ports() {
-        let cfg = crate::config::tests::sample_config();
-        let mut reg = Registry::default();
-        let (g1, q1, r1) = allocate_ports(&cfg, &reg, false).unwrap();
-        assert_eq!((g1, q1, r1), (BASE_GAME_PORT, BASE_QUERY_PORT, BASE_RCON_PORT));
-        reg.maps.insert(
-            "a".into(),
-            TestMapEntry {
-                name: "a".into(),
-                owner: "t1".into(),
-                map: "TheIsland".into(),
-                unit: "ark-test-a.service".into(),
-                game_port: g1,
-                query_port: q1,
-                rcon_port: r1,
-                save_dir_name: "TestMap_a".into(),
-                log_file: "TestMap_a.log".into(),
-                dir: PathBuf::from("/tmp/a"),
-                state_dir: PathBuf::from("/tmp/a/state"),
-                livemods_so: PathBuf::from("/tmp/a/liblivemods.so"),
-                arkfix_so: PathBuf::from("/tmp/libarkfix.so"),
-                admin_password: "pw".into(),
-                server_password: "pw".into(),
-                mods: vec![],
-                no_dinos: false,
-                offpc_client: false,
-                source_save_map: None,
-                supervised: false,
-                prod_gate: false,
-                created_unix: 0,
-            },
-        );
-        let (g2, q2, r2) = allocate_ports(&cfg, &reg, false).unwrap();
-        assert_eq!((g2, q2, r2), (BASE_GAME_PORT + 2, BASE_QUERY_PORT + 1, BASE_RCON_PORT + 1));
     }
 }
