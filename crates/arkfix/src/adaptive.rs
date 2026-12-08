@@ -1,11 +1,12 @@
 //! Observation-driven continuous adaptive tick engine (`BIT_ADAPTIVE_TICK`) preserving exact DeltaSeconds.
 use crate::{
-    BIT_ADAPTIVE_LEVEL_BP, BIT_ADAPTIVE_MATINEE, BIT_STATIONARY_DINO_ACTOR, BIT_STATIONARY_MOVE, active_gt_fast,
+    BIT_ADAPTIVE_LEVEL_BP, BIT_ADAPTIVE_MATINEE, BIT_STATIONARY_DINO_ACTOR, BIT_STATIONARY_MOVE, BIT_WAVE18_OPT,
+    BIT_WAVE20_OPT, active_gt_fast,
 };
 use ark_server_abi::hash::{FastPtrMap, fast_hash};
 use ark_server_abi::offsets::{
     ACTOR_NET_DIRTY_BYTE, ACTOR_TEAM, CHAR_MOVEMENT_COMP, COMBAT_RADIUS_CM, COMP_CACHED_OWNER,
-    COMP_HAS_CACHED_OWNER, MATINEE_ACTOR_MANAGER_PTR, MOVE_ACCEL, MOVE_MODE, MOVE_PENDING_FORCE,
+    COMP_HAS_CACHED_OWNER, CONTROLLER_PAWN, MATINEE_ACTOR_MANAGER_PTR, MOVE_ACCEL, MOVE_MODE, MOVE_PENDING_FORCE,
     MOVE_PENDING_IMPULSE, MOVE_PENDING_LAUNCH, MOVE_VELOCITY, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, STRUCT_SUPER,
     WILD_TEAM_MAX,
 };
@@ -25,14 +26,19 @@ pub const STATIONARY_ACTOR_NEAR_CM: f32 = 5_000.0;
 
 pub const MAX_ACCUM_DT: f32 = 0.20;
 pub const MAX_SINGLE_DT: f32 = 0.25;
+/// Single stock-30Hz step cap for provably stationary / buried-idle wild `CharacterMovementComponent`s
+/// (`vel~0, accel~0, no force/impulse/launch`): avoids 4-8x wasted `PhysWalking`/`PhysFalling` substeps.
+pub const STATIONARY_MOVE_MAX_DT: f32 = 1.0 / 30.0;
 
-const CLASS_FULL_RATE: u8 = 1 << 0;
-const CLASS_MOVE_COMP: u8 = 1 << 1;
-const CLASS_CHAR_MOVE: u8 = 1 << 2;
-const CLASS_ACTOR: u8 = 1 << 3;
-const CLASS_MATINEE: u8 = 1 << 4;
-const CLASS_LEVEL_BP: u8 = 1 << 5;
-const CLASS_CHARACTER: u8 = 1 << 6;
+const CLASS_FULL_RATE: u16 = 1 << 0;
+const CLASS_MOVE_COMP: u16 = 1 << 1;
+const CLASS_CHAR_MOVE: u16 = 1 << 2;
+const CLASS_ACTOR: u16 = 1 << 3;
+const CLASS_MATINEE: u16 = 1 << 4;
+const CLASS_LEVEL_BP: u16 = 1 << 5;
+const CLASS_CHARACTER: u16 = 1 << 6;
+const CLASS_BUFF: u16 = 1 << 7;
+const CLASS_AI_CTRL: u16 = 1 << 8;
 
 /// Stride for empty/distant sublevel `LevelScriptActor` Blueprints (120 Hz -> 15 Hz with exact dt).
 pub const LEVEL_BP_STRIDE: u16 = 8;
@@ -109,6 +115,67 @@ pub fn compute_stationary_actor_stride(dist_cm: f32, is_player_team: bool) -> u1
     24
 }
 
+/// Wave 18: ambient unmanaged `MatineeActor` stride (15 Hz near, 5 Hz far; exact accumulated dt).
+#[inline]
+pub fn compute_unmanaged_matinee_stride(dist_cm: f32) -> u16 {
+    if dist_cm < FULL_RATE_DIST_CM { 8 } else { 24 }
+}
+
+/// Wave 18: wild dino `AAIController` / `UBehaviorTreeComponent` stride. Stock ARK runs all AI at
+/// 30 Hz; we run <30 m at 60 Hz (2x stock), 30-150 m at stock 30 Hz, 150-200 m at 10 Hz, >200 m at 5 Hz.
+#[inline]
+pub fn compute_wild_ai_stride(dist_cm: f32) -> u16 {
+    if dist_cm < 3_000.0 {
+        2
+    } else if dist_cm < FULL_RATE_DIST_CM {
+        4
+    } else if dist_cm < MID_DIST_CM {
+        12
+    } else {
+        24
+    }
+}
+
+/// Wave 18: wild dino `Actor::Tick` (hunger/torpor/status timers, not movement) stride.
+/// <30 m: 120 Hz, 30-60 m: 60 Hz (2x stock), 60-150 m: stock 30 Hz, 150-200 m: 10 Hz, >200 m: 5 Hz.
+#[inline]
+pub fn compute_wild_actor_stride(dist_cm: f32) -> u16 {
+    if dist_cm < 3_000.0 {
+        1
+    } else if dist_cm < 6_000.0 {
+        2
+    } else if dist_cm < FULL_RATE_DIST_CM {
+        4
+    } else if dist_cm < MID_DIST_CM {
+        12
+    } else {
+        24
+    }
+}
+
+/// Wave 18: wild dino `ShooterCharacterMovement` stride.
+/// <50 m: full 120 Hz; 50-150 m: 60 Hz (2x stock, halves PhysX sweeps); 150-200 m: 20 Hz (exact
+/// 0.05s `MaxSimulationTimeStep` -> zero wasted substeps); >=200 m: 10 Hz moving / 5 Hz idle.
+/// Distant buried/stationary dinos (`buried_idle_far`: >=150 m, vel~0, accel~0 even if `MOVE_Falling`)
+/// step at 5 Hz (fixes buried Purlovia 60 Hz falling-sweep burn).
+#[inline]
+pub fn compute_wild_move_stride(dist_cm: f32, active_motion: bool, buried_idle_far: bool) -> u16 {
+    if buried_idle_far && dist_cm >= FULL_RATE_DIST_CM {
+        return 24;
+    }
+    if dist_cm < 5_000.0 {
+        1
+    } else if dist_cm < FULL_RATE_DIST_CM {
+        2
+    } else if dist_cm < MID_DIST_CM {
+        if active_motion { 6 } else { 12 }
+    } else if active_motion {
+        12
+    } else {
+        24
+    }
+}
+
 #[inline]
 fn vec3_sq(v: [f32; 3]) -> f32 {
     v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
@@ -137,16 +204,36 @@ pub fn is_char_move_provably_stationary(
         && vec3_sq(pending_launch) == 0.0
 }
 
+const STRIDE_MASK: u8 = 0x7f;
+const FLAG_RECHECK_LIVE: u8 = 0x80;
+
+/// Compact 16-byte slot (4 slots/cacheline; 2048 slots = 32 KiB L1d-resident).
 #[derive(Clone, Copy, Default)]
 struct AccumSlot {
     tf: usize,
     accum_dt: f32,
-    skipped: u16,
-    cached_stride: u16,
-    last_frame: u64,
-    /// When true, `try_fast_skip` refuses to blind-skip so live movement/combat state is
-    /// re-verified every frame (0-frame wakeup latency inside combat radius).
-    recheck_live: bool,
+    skipped: u8,
+    /// Low 7 bits: cached_stride (0..=127); bit 7: `recheck_live` (refuses blind fast-skip).
+    stride_flags: u8,
+    last_frame_lo: u16,
+}
+
+impl AccumSlot {
+    #[inline(always)]
+    fn cached_stride(self) -> u16 {
+        (self.stride_flags & STRIDE_MASK) as u16
+    }
+
+    #[inline(always)]
+    fn recheck_live(self) -> bool {
+        (self.stride_flags & FLAG_RECHECK_LIVE) != 0
+    }
+
+    #[inline(always)]
+    fn set_stride_flags(&mut self, stride: u16, recheck_live: bool) {
+        let s = (stride.min(STRIDE_MASK as u16)) as u8;
+        self.stride_flags = s | if recheck_live { FLAG_RECHECK_LIVE } else { 0 };
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -166,7 +253,7 @@ pub struct AccumTable {
 
 impl AccumTable {
     pub fn new() -> Self {
-        let cap = 4096;
+        let cap = 2048;
         Self {
             slots: vec![AccumSlot::default(); cap],
             mask: cap - 1,
@@ -177,23 +264,25 @@ impl AccumTable {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn find_slot(&self, tf: usize) -> Option<usize> {
         let mut idx = fast_hash(tf) & self.mask;
+        let slots = self.slots.as_ptr();
+        let mask = self.mask;
         loop {
-            let cur = self.slots[idx].tf;
+            let cur = unsafe { (*slots.add(idx)).tf };
             if cur == tf {
                 return Some(idx);
             }
             if cur == 0 {
                 return None;
             }
-            idx = (idx + 1) & self.mask;
+            idx = (idx + 1) & mask;
         }
     }
 
     #[inline]
-    fn get_or_insert_slot(&mut self, tf: usize) -> usize {
+    fn get_or_insert_slot(&mut self, tf: usize, initial_stride_stagger: u16) -> usize {
         if self.len * 2 >= self.slots.len() {
             self.rehash(self.slots.len() * 2);
         }
@@ -204,7 +293,20 @@ impl AccumTable {
                 return idx;
             }
             if cur == 0 {
-                self.slots[idx] = AccumSlot { tf, accum_dt: 0.0, skipped: 0, cached_stride: 1, last_frame: 0, recheck_live: false };
+                // Stagger initial phase once on insert so slots spread evenly across frames while
+                // every steady-state cycle runs at the true full `stride` (no `stride / 2` halving).
+                let init_skip = if initial_stride_stagger > 1 {
+                    (((tf >> 4) as u16) % initial_stride_stagger).min(STRIDE_MASK as u16) as u8
+                } else {
+                    0
+                };
+                self.slots[idx] = AccumSlot {
+                    tf,
+                    accum_dt: 0.0,
+                    skipped: init_skip,
+                    stride_flags: 1,
+                    last_frame_lo: 0,
+                };
                 self.len += 1;
                 return idx;
             }
@@ -214,7 +316,7 @@ impl AccumTable {
 
     #[cold]
     fn rehash(&mut self, new_cap: usize) {
-        let cap = new_cap.next_power_of_two().max(4096);
+        let cap = new_cap.next_power_of_two().max(2048);
         let mut new_slots = vec![AccumSlot::default(); cap];
         let new_mask = cap - 1;
         let mut new_len = 0usize;
@@ -236,12 +338,13 @@ impl AccumTable {
     #[cold]
     fn sweep(&mut self, frame: u64) {
         self.last_sweep_frame = frame;
+        let frame_lo = frame as u16;
         let cap = self.slots.len();
         let old = std::mem::replace(&mut self.slots, vec![AccumSlot::default(); cap]);
         self.len = 0;
         let mask = self.mask;
         for s in old {
-            if s.tf != 0 && frame.wrapping_sub(s.last_frame) < 4096 {
+            if s.tf != 0 && frame_lo.wrapping_sub(s.last_frame_lo) < 4096 {
                 let mut idx = fast_hash(s.tf) & mask;
                 while self.slots[idx].tf != 0 {
                     idx = (idx + 1) & mask;
@@ -252,69 +355,121 @@ impl AccumTable {
         }
     }
 
-    #[inline]
-    pub fn try_fast_skip(&mut self, tf: usize, delta: f32, frame: u64) -> bool {
-        if let Some(idx) = self.find_slot(tf) {
-            let s = &mut self.slots[idx];
-            if s.cached_stride > 1 && !s.recheck_live {
-                let next_skipped = s.skipped.saturating_add(1);
-                let next_dt = s.accum_dt + delta;
-                if next_skipped < s.cached_stride && next_dt < MAX_ACCUM_DT {
-                    s.skipped = next_skipped;
-                    s.accum_dt = next_dt;
-                    s.last_frame = frame;
-                    self.total_skipped += 1;
-                    return true;
-                }
+    /// Probes the table once: returns `None` when fast-skipped, or `Some(slot_hint)` (`-1` if absent,
+    /// `>= 0` if present at that index) so the subsequent `step_with_hint` needs zero hash probes.
+    #[inline(always)]
+    pub fn try_fast_skip_or_hint(&mut self, tf: usize, delta: f32, frame: u64) -> Option<i32> {
+        let Some(idx) = self.find_slot(tf) else {
+            return Some(-1);
+        };
+        let s = &mut self.slots[idx];
+        let cs = s.cached_stride();
+        if cs > 1 && !s.recheck_live() {
+            let next_skipped = s.skipped.saturating_add(1);
+            let next_dt = s.accum_dt + delta;
+            if (next_skipped as u16) < cs && next_dt < MAX_ACCUM_DT {
+                s.skipped = next_skipped;
+                s.accum_dt = next_dt;
+                s.last_frame_lo = frame as u16;
+                self.total_skipped += 1;
+                return None;
             }
         }
-        false
+        Some(idx as i32)
     }
 
+    #[inline]
+    pub fn try_fast_skip(&mut self, tf: usize, delta: f32, frame: u64) -> bool {
+        self.try_fast_skip_or_hint(tf, delta, frame).is_none()
+    }
+
+    #[cfg(test)]
     #[inline]
     pub fn step(&mut self, tf: usize, delta: f32, stride: u16, frame: u64) -> TickAction {
-        self.step_with_recheck(tf, delta, stride, frame, false)
+        self.step_with_hint(tf, delta, stride, frame, false, None)
+    }
+
+    #[cfg(test)]
+    #[inline]
+    pub fn step_with_recheck(&mut self, tf: usize, delta: f32, stride: u16, frame: u64, recheck_live: bool) -> TickAction {
+        self.step_with_hint(tf, delta, stride, frame, recheck_live, None)
+    }
+
+    /// Single-probe step: when `slot_hint` is `Some(-1)` (known absent) or `Some(idx)` (known slot),
+    /// avoids re-hashing `tf`. Falls back to `find_slot`/`get_or_insert_slot` if a sweep/rehash moved it.
+    #[inline]
+    pub fn step_with_hint(
+        &mut self,
+        tf: usize,
+        delta: f32,
+        stride: u16,
+        frame: u64,
+        recheck_live: bool,
+        slot_hint: Option<i32>,
+    ) -> TickAction {
+        let exact_full_stride = active_gt_fast(BIT_WAVE20_OPT);
+        self.step_with_hint_mode(tf, delta, stride, frame, recheck_live, slot_hint, exact_full_stride)
     }
 
     #[inline]
-    pub fn step_with_recheck(&mut self, tf: usize, delta: f32, stride: u16, frame: u64, recheck_live: bool) -> TickAction {
+    pub fn step_with_hint_mode(
+        &mut self,
+        tf: usize,
+        delta: f32,
+        stride: u16,
+        frame: u64,
+        recheck_live: bool,
+        mut slot_hint: Option<i32>,
+        exact_full_stride: bool,
+    ) -> TickAction {
         if frame.wrapping_sub(self.last_sweep_frame) >= 4096 {
             self.sweep(frame);
+            slot_hint = None;
         }
+        let frame_lo = frame as u16;
         if stride <= 1 {
             self.total_ran += 1;
-            if let Some(idx) = self.find_slot(tf) {
+            let found = match slot_hint {
+                Some(h) if h < 0 => None,
+                Some(h) if (h as usize) < self.slots.len() && self.slots[h as usize].tf == tf => Some(h as usize),
+                _ => self.find_slot(tf),
+            };
+            if let Some(idx) = found {
                 let s = &mut self.slots[idx];
                 let total = (s.accum_dt + delta).min(MAX_SINGLE_DT);
                 s.accum_dt = 0.0;
                 s.skipped = 0;
-                s.cached_stride = 1;
-                s.recheck_live = false;
-                s.last_frame = frame;
+                s.set_stride_flags(1, false);
+                s.last_frame_lo = frame_lo;
                 return TickAction::Run(total);
             }
             return TickAction::Run(delta);
         }
-        let idx = self.get_or_insert_slot(tf);
+        let idx = match slot_hint {
+            Some(h) if h >= 0 && (h as usize) < self.slots.len() && self.slots[h as usize].tf == tf => h as usize,
+            _ => self.get_or_insert_slot(tf, if exact_full_stride { stride } else { 0 }),
+        };
         let s = &mut self.slots[idx];
-        s.last_frame = frame;
-        s.recheck_live = recheck_live;
+        s.last_frame_lo = frame_lo;
         let next_dt = s.accum_dt + delta;
         let next_skipped = s.skipped.saturating_add(1);
-        let phase_hit = ((frame.wrapping_add((tf >> 4) as u64)) % (stride as u64)) == 0;
-        let due = next_skipped >= stride
-            || next_dt >= MAX_ACCUM_DT
-            || (s.skipped > 0 && phase_hit && next_skipped >= (stride / 2).max(1));
+        let due = if exact_full_stride {
+            (next_skipped as u16) >= stride || next_dt >= MAX_ACCUM_DT
+        } else {
+            let phase_hit = ((frame.wrapping_add((tf >> 4) as u64)) % (stride as u64)) == 0;
+            (next_skipped as u16) >= stride
+                || next_dt >= MAX_ACCUM_DT
+                || (s.skipped > 0 && phase_hit && (next_skipped as u16) >= (stride / 2).max(1))
+        };
+        s.set_stride_flags(stride, recheck_live);
         if due {
             s.accum_dt = 0.0;
             s.skipped = 0;
-            s.cached_stride = stride;
             self.total_ran += 1;
             TickAction::Run(next_dt.min(MAX_SINGLE_DT))
         } else {
             s.accum_dt = next_dt;
             s.skipped = next_skipped;
-            s.cached_stride = stride;
             self.total_skipped += 1;
             TickAction::Skip
         }
@@ -324,10 +479,14 @@ impl AccumTable {
 pub struct AdaptiveState {
     cached_frame: u64,
     viewers: Vec<FVector>,
-    class_flags: FastPtrMap<u8>,
+    class_flags: FastPtrMap<u16>,
     /// Maps `ACharacter*` -> its `UCharacterMovementComponent*` (observed in `eval_comp_tick`)
     /// so `eval_actor_tick` can verify live stationary state in O(1) with zero extra offsets.
     actor_char_move: FastPtrMap<usize>,
+    /// One-shot hint passed from `exec_batch_prefiltered` so `eval_*_tick` skips both the
+    /// duplicate `try_fast_skip` probe and the `step` hash probe.
+    prefilter_tf: usize,
+    prefilter_slot: i32,
     pub accum: AccumTable,
 }
 
@@ -338,7 +497,25 @@ impl AdaptiveState {
             viewers: Vec::with_capacity(64),
             class_flags: FastPtrMap::new(1024),
             actor_char_move: FastPtrMap::new(2048),
+            prefilter_tf: 0,
+            prefilter_slot: -1,
             accum: AccumTable::new(),
+        }
+    }
+
+    #[inline(always)]
+    pub fn set_prefilter_hint(&mut self, tf: usize, slot: i32) {
+        self.prefilter_tf = tf;
+        self.prefilter_slot = slot;
+    }
+
+    #[inline(always)]
+    fn take_prefilter_hint(&mut self, tf: usize) -> Option<i32> {
+        if self.prefilter_tf == tf {
+            self.prefilter_tf = 0;
+            Some(self.prefilter_slot)
+        } else {
+            None
         }
     }
 
@@ -368,7 +545,7 @@ impl AdaptiveState {
     }
 
     #[inline]
-    fn get_class_flags(&mut self, obj: usize) -> u8 {
+    fn get_class_flags(&mut self, obj: usize) -> u16 {
         if obj < 0x10000 {
             return CLASS_FULL_RATE;
         }
@@ -383,9 +560,9 @@ impl AdaptiveState {
     }
 
     #[cold]
-    fn compute_class_flags(&mut self, cls: usize) -> u8 {
+    fn compute_class_flags(&mut self, cls: usize) -> u16 {
         let mut cur = cls;
-        let mut flags = 0u8;
+        let mut flags = 0u16;
         for _ in 0..32 {
             if cur < 0x10000 {
                 break;
@@ -401,11 +578,16 @@ impl AdaptiveState {
                 || fname_eq_ascii(name_idx, b"GameSession")
                 || fname_eq_ascii(name_idx, b"ShooterProjectile")
                 || fname_eq_ascii(name_idx, b"PrimalProjectile")
-                || fname_eq_ascii(name_idx, b"PrimalBuff")
                 // MatineeActorManager is handled by exact-time `cpu_matinee::matinee_manager_tick`.
                 || fname_eq_ascii(name_idx, b"MatineeActorManager")
             {
                 flags |= CLASS_FULL_RATE;
+            }
+            if fname_eq_ascii(name_idx, b"PrimalBuff") {
+                flags |= CLASS_BUFF;
+            }
+            if fname_eq_ascii(name_idx, b"AIController") {
+                flags |= CLASS_AI_CTRL;
             }
             if fname_eq_ascii(name_idx, b"LevelScriptActor") {
                 flags |= CLASS_LEVEL_BP;
@@ -429,6 +611,16 @@ impl AdaptiveState {
         }
         self.class_flags.insert(cls, flags);
         flags
+    }
+
+    /// Resolves `(location, is_player_team)` for an `AAIController` via its possessed `Pawn` (+0x490).
+    #[inline]
+    unsafe fn ai_ctrl_loc_and_team(&self, ai_ctrl: usize) -> Option<(FVector, bool)> {
+        let pawn = unsafe { *((ai_ctrl + CONTROLLER_PAWN) as *const usize) };
+        let target = if is_canonical_ptr(pawn) { pawn } else { ai_ctrl };
+        let at = actor_root_location(target)?;
+        let team = unsafe { *((target + ACTOR_TEAM) as *const i32) };
+        Some((at, team >= WILD_TEAM_MAX))
     }
 
     #[inline]
@@ -461,23 +653,53 @@ impl AdaptiveState {
     #[inline]
     pub unsafe fn eval_actor_tick(&mut self, tf: usize, actor: usize, delta: f32) -> TickAction {
         let frame = gframe_counter();
-        if self.accum.try_fast_skip(tf, delta, frame) {
+        let hint = self.take_prefilter_hint(tf);
+        if hint.is_none() && self.accum.try_fast_skip(tf, delta, frame) {
             return TickAction::Skip;
         }
         let aflags = self.get_class_flags(actor);
         if (aflags & CLASS_FULL_RATE) != 0 {
             return TickAction::Run(delta);
         }
+        let wave18 = active_gt_fast(BIT_WAVE18_OPT);
+        if (aflags & CLASS_BUFF) != 0 && !wave18 {
+            return TickAction::Run(delta);
+        }
         if (aflags & CLASS_LEVEL_BP) != 0 {
             let stride = if active_gt_fast(BIT_ADAPTIVE_LEVEL_BP) { LEVEL_BP_STRIDE } else { 1 };
-            return self.accum.step(tf, delta, stride, frame);
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
+        }
+        if (aflags & CLASS_AI_CTRL) != 0 && wave18 {
+            let Some((at, is_player_team)) = (unsafe { self.ai_ctrl_loc_and_team(actor) }) else {
+                return self.accum.step_with_hint(tf, delta, 4, frame, false, hint);
+            };
+            self.refresh_viewers(frame);
+            let dist_cm = self.nearest_viewer_xy_cm(at);
+            let stride = if !is_player_team {
+                compute_wild_ai_stride(dist_cm)
+            } else if dist_cm < FULL_RATE_DIST_CM {
+                1
+            } else {
+                compute_wild_ai_stride(dist_cm)
+            };
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
         }
         if (aflags & CLASS_MATINEE) != 0 {
             // Managed Matinees (`MatineeActorManager != null`) only push themselves onto the
             // manager's tick list (5 ns); `cpu_matinee` accumulates & steps the manager cleanly.
-            // Unmanaged Matinees (e.g. 25 distant `MatineeActor1_Blueprint_C`s) take `delta` directly.
+            // Unmanaged Matinees (e.g. distant `MatineeActor1_Blueprint_C`s) take `delta` directly.
             if !active_gt_fast(BIT_ADAPTIVE_MATINEE) || unsafe { *((actor + MATINEE_ACTOR_MANAGER_PTR) as *const usize) } != 0 {
-                return self.accum.step(tf, delta, 1, frame);
+                return self.accum.step_with_hint(tf, delta, 1, frame, false, hint);
+            }
+            if wave18 {
+                let dist_cm = if let Some(at) = actor_root_location(actor) {
+                    self.refresh_viewers(frame);
+                    self.nearest_viewer_xy_cm(at)
+                } else {
+                    f32::INFINITY
+                };
+                let stride = compute_unmanaged_matinee_stride(dist_cm);
+                return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
             }
         }
         let Some(at) = actor_root_location(actor) else {
@@ -488,6 +710,13 @@ impl AdaptiveState {
         let net_dirty = (unsafe { *((actor + ACTOR_NET_DIRTY_BYTE) as *const u8) } & 1) != 0;
         let team = unsafe { *((actor + ACTOR_TEAM) as *const i32) };
         let is_player_team = team >= WILD_TEAM_MAX;
+        if (aflags & CLASS_BUFF) != 0 {
+            if dist_cm < FULL_RATE_DIST_CM || (is_player_team && dist_cm < MID_DIST_CM) {
+                return self.accum.step_with_hint(tf, delta, 1, frame, false, hint);
+            }
+            let stride = if dist_cm < MID_DIST_CM { 8 } else { 24 };
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
+        }
         if !is_player_team
             && !net_dirty
             && active_gt_fast(BIT_STATIONARY_DINO_ACTOR)
@@ -508,26 +737,40 @@ impl AdaptiveState {
                 && unsafe { self.char_move_is_stationary(mc, actor, net_dirty) }
             {
                 let stride = compute_stationary_actor_stride(dist_cm, is_player_team);
-                let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
-                return self.accum.step_with_recheck(tf, delta, stride, frame, recheck_live);
+                let recheck_limit = if wave18 { STATIONARY_ACTOR_NEAR_CM } else { FULL_RATE_DIST_CM };
+                let recheck_live = dist_cm < recheck_limit && stride > 1;
+                return self.accum.step_with_hint(tf, delta, stride, frame, recheck_live, hint);
             }
         }
+        if wave18 && !is_player_team && (aflags & CLASS_CHARACTER) != 0 {
+            let stride = compute_wild_actor_stride(dist_cm);
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
+        }
+        let far_non_char = wave18 && dist_cm >= FULL_RATE_DIST_CM && (aflags & CLASS_CHARACTER) == 0;
         let obs = TickObs {
             dist_cm,
             speed_sq: 0.0,
             accel_sq: 0.0,
-            net_dirty,
+            net_dirty: if (wave18 && !is_player_team && dist_cm >= FULL_RATE_DIST_CM) || far_non_char {
+                false
+            } else {
+                net_dirty
+            },
             is_walking_or_idle: true,
             is_player_team,
         };
-        let stride = compute_stride(&obs);
-        self.accum.step(tf, delta, stride, frame)
+        let mut stride = compute_stride(&obs);
+        if wave18 && net_dirty && ((!is_player_team && dist_cm >= FULL_RATE_DIST_CM) || far_non_char) {
+            stride = stride.min(4);
+        }
+        self.accum.step_with_hint(tf, delta, stride, frame, false, hint)
     }
 
     #[inline]
     pub unsafe fn eval_comp_tick(&mut self, tf: usize, comp: usize, delta: f32) -> TickAction {
         let frame = gframe_counter();
-        if self.accum.try_fast_skip(tf, delta, frame) {
+        let hint = self.take_prefilter_hint(tf);
+        if hint.is_none() && self.accum.try_fast_skip(tf, delta, frame) {
             return TickAction::Skip;
         }
         let has_cached = (unsafe { *((comp + COMP_HAS_CACHED_OWNER) as *const u8) } & 1) != 0;
@@ -537,8 +780,28 @@ impl AdaptiveState {
         let Some(actor) = component_owner(has_cached, cached, outer, outer_is_actor) else {
             return TickAction::Run(delta);
         };
-        if (self.get_class_flags(actor) & CLASS_FULL_RATE) != 0 {
+        let owner_flags = self.get_class_flags(actor);
+        if (owner_flags & CLASS_FULL_RATE) != 0 {
             return TickAction::Run(delta);
+        }
+        let wave18 = active_gt_fast(BIT_WAVE18_OPT);
+        if (owner_flags & CLASS_BUFF) != 0 && !wave18 {
+            return TickAction::Run(delta);
+        }
+        if (owner_flags & CLASS_AI_CTRL) != 0 && wave18 {
+            let Some((at, is_player_team)) = (unsafe { self.ai_ctrl_loc_and_team(actor) }) else {
+                return self.accum.step_with_hint(tf, delta, 4, frame, false, hint);
+            };
+            self.refresh_viewers(frame);
+            let dist_cm = self.nearest_viewer_xy_cm(at);
+            let stride = if !is_player_team {
+                compute_wild_ai_stride(dist_cm)
+            } else if dist_cm < FULL_RATE_DIST_CM {
+                1
+            } else {
+                compute_wild_ai_stride(dist_cm)
+            };
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
         }
         let Some(at) = actor_root_location(actor) else {
             return TickAction::Run(delta);
@@ -561,12 +824,34 @@ impl AdaptiveState {
             let mode = unsafe { *((comp + MOVE_MODE) as *const u8) };
             let sp2 = vec3_sq(vel);
             let ac2 = vec3_sq(accel);
+            let wave20 = active_gt_fast(BIT_WAVE20_OPT);
             if active_gt_fast(BIT_STATIONARY_MOVE)
                 && is_char_move_provably_stationary(vel, accel, force, impulse, launch, mode, net_dirty)
             {
                 let stride = compute_stationary_move_stride(dist_cm, is_player_team);
-                let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
-                return self.accum.step_with_recheck(tf, delta, stride, frame, recheck_live);
+                let recheck_limit = if wave18 && !is_player_team { 5_000.0 } else { FULL_RATE_DIST_CM };
+                let recheck_live = dist_cm < recheck_limit && stride > 1;
+                return match self.accum.step_with_hint(tf, delta, stride, frame, recheck_live, hint) {
+                    TickAction::Run(d) if wave20 && !is_player_team && stride > 1 => {
+                        TickAction::Run(d.min(STATIONARY_MOVE_MAX_DT))
+                    }
+                    other => other,
+                };
+            }
+            if wave18 && !is_player_team {
+                let buried_idle_far = sp2 < 25.0
+                    && ac2 < 0.25
+                    && vec3_sq(force) == 0.0
+                    && vec3_sq(impulse) == 0.0
+                    && vec3_sq(launch) == 0.0;
+                let active_motion = sp2 > 25.0 || ac2 > 1.0 || mode == 2;
+                let stride = compute_wild_move_stride(dist_cm, active_motion, buried_idle_far);
+                return match self.accum.step_with_hint(tf, delta, stride, frame, false, hint) {
+                    TickAction::Run(d) if wave20 && buried_idle_far && dist_cm >= FULL_RATE_DIST_CM => {
+                        TickAction::Run(d.min(STATIONARY_MOVE_MAX_DT))
+                    }
+                    other => other,
+                };
             }
             let obs = TickObs {
                 dist_cm,
@@ -577,7 +862,7 @@ impl AdaptiveState {
                 is_player_team,
             };
             let stride = compute_stride(&obs);
-            return self.accum.step(tf, delta, stride, frame);
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
         }
         let speed_sq = if (cflags & CLASS_MOVE_COMP) != 0 {
             vec3_sq(unsafe { *((comp + MOVE_VELOCITY) as *const [f32; 3]) })
@@ -588,12 +873,15 @@ impl AdaptiveState {
             dist_cm,
             speed_sq,
             accel_sq: 0.0,
-            net_dirty,
+            net_dirty: if wave18 && !is_player_team && dist_cm >= FULL_RATE_DIST_CM { false } else { net_dirty },
             is_walking_or_idle: true,
             is_player_team,
         };
-        let stride = compute_stride(&obs);
-        self.accum.step(tf, delta, stride, frame)
+        let mut stride = compute_stride(&obs);
+        if wave18 && net_dirty && !is_player_team && dist_cm >= FULL_RATE_DIST_CM {
+            stride = stride.min(4);
+        }
+        self.accum.step_with_hint(tf, delta, stride, frame, false, hint)
     }
 }
 
@@ -714,5 +1002,75 @@ mod tests {
         assert!(!tbl.try_fast_skip(0x4000, dt, 2), "recheck_live slot must not blind-skip");
         // Instant wake on frame 2 flushes accumulated dt exactly (2 * dt)!
         assert_eq!(tbl.step_with_recheck(0x4000, dt, 1, 2, false), TickAction::Run(2.0 * dt));
+    }
+
+    #[test]
+    fn accum_slot_is_16_bytes_and_hint_path_matches_exact_time() {
+        assert_eq!(std::mem::size_of::<AccumSlot>(), 16);
+        let mut tbl = AccumTable::new();
+        let dt = 1.0 / 120.0;
+        let mut integrated = 0.0f32;
+        for f in 1..=600u64 {
+            let stride = if f < 300 { 16 } else { 1 };
+            if let Some(hint) = tbl.try_fast_skip_or_hint(0x5000, dt, f) {
+                if let TickAction::Run(d) = tbl.step_with_hint(0x5000, dt, stride, f, false, Some(hint)) {
+                    integrated += d;
+                }
+            }
+        }
+        if let TickAction::Run(d) = tbl.step_with_hint(0x5000, dt, 1, 601, false, None) {
+            integrated += d;
+        }
+        assert!((integrated - 601.0 * dt).abs() < 1e-3);
+    }
+
+    #[test]
+    fn wave18_wild_ai_actor_move_and_matinee_strides_preserve_combat_and_cut_distant_work() {
+        // Wild AI: <30 m -> 60 Hz (2x stock), 30-150 m -> stock 30 Hz, >200 m -> 5 Hz.
+        assert_eq!(compute_wild_ai_stride(2_999.0), 2);
+        assert_eq!(compute_wild_ai_stride(3_000.0), 4);
+        assert_eq!(compute_wild_ai_stride(14_999.0), 4);
+        assert_eq!(compute_wild_ai_stride(17_500.0), 12);
+        assert_eq!(compute_wild_ai_stride(25_000.0), 24);
+
+        // Wild Actor::Tick: <30 m -> 120 Hz, 30-60 m -> 60 Hz, 60-150 m -> stock 30 Hz.
+        assert_eq!(compute_wild_actor_stride(2_500.0), 1);
+        assert_eq!(compute_wild_actor_stride(4_500.0), 2);
+        assert_eq!(compute_wild_actor_stride(10_000.0), 4);
+        assert_eq!(compute_wild_actor_stride(25_000.0), 24);
+
+        // Wild CharacterMovement: <50 m full 120 Hz; 50-150 m 60 Hz; distant buried Purlovia 5 Hz!
+        assert_eq!(compute_wild_move_stride(4_999.0, true, false), 1);
+        assert_eq!(compute_wild_move_stride(5_000.0, true, false), 2);
+        assert_eq!(compute_wild_move_stride(16_000.0, true, false), 6);
+        assert_eq!(compute_wild_move_stride(16_000.0, true, true), 24);
+        assert_eq!(compute_wild_move_stride(25_000.0, true, false), 12);
+        assert_eq!(compute_wild_move_stride(25_000.0, false, false), 24);
+
+        // Ambient unmanaged MatineeActor: 15 Hz near, 5 Hz far.
+        assert_eq!(compute_unmanaged_matinee_stride(5_000.0), 8);
+        assert_eq!(compute_unmanaged_matinee_stride(16_000.0), 24);
+    }
+
+    #[test]
+    fn wave20_exact_full_stride_staggers_on_insert_and_conserves_exact_dt_without_halving() {
+        let mut tbl = AccumTable::new();
+        let dt = 1.0 / 120.0;
+        let mut integrated = 0.0f32;
+        let mut runs = 0u32;
+        for f in 1..=1200u64 {
+            if let Some(h) = tbl.try_fast_skip_or_hint(0x7050, dt, f) {
+                if let TickAction::Run(d) = tbl.step_with_hint_mode(0x7050, dt, 24, f, false, Some(h), true) {
+                    integrated += d;
+                    runs += 1;
+                }
+            }
+        }
+        if let TickAction::Run(d) = tbl.step_with_hint_mode(0x7050, dt, 1, 1201, false, None, true) {
+            integrated += d;
+        }
+        // True stride 24 over 1200 frames = ~50 runs (not ~90-100 from stride/2 halving!) and exact dt.
+        assert!((49..=52).contains(&runs), "expected ~50 runs at true stride 24, got {runs}");
+        assert!((integrated - 1201.0 * dt).abs() < 1e-3, "integrated={integrated}");
     }
 }

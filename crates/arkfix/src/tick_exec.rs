@@ -1,4 +1,5 @@
 //! Direct game-thread execution hooks for FTickTaskManager StartFrame, RunTickGroup, and EndFrame.
+use crate::gt_cell::{GtLazyCell, is_game_thread, register_game_thread};
 use crate::stasis_timers::actor_is_stasised;
 use crate::tick_diag::ServerTickDiag;
 use crate::tick_lists::{
@@ -8,14 +9,14 @@ use crate::tick_lists::{
 };
 use crate::{
     BIT_ACTIVE_LEVELS_ONLY, BIT_ADAPTIVE_TICK, BIT_CACHED_PREREQS, BIT_DIRECT_CHAINS, BIT_DIRECT_TICK,
-    BIT_FAST_RUNTICKGROUP, BIT_FAST_STARTFRAME, BIT_HEADLESS_VISUAL_SKIP, BIT_INCREMENTAL_TICKS,
-    BIT_PERSISTENT_TICKS, BIT_POSTPHYSICS_DIRECT, BIT_SKIP_SUBLEVEL_WS, active, adaptive, census, host_mask,
+    BIT_FAST_RUNTICKGROUP, BIT_FAST_STARTFRAME, BIT_GT_FAST_PATH, BIT_HEADLESS_VISUAL_SKIP, BIT_INCREMENTAL_TICKS,
+    BIT_PERSISTENT_TICKS, BIT_POSTPHYSICS_DIRECT, BIT_SKIP_SUBLEVEL_WS, BIT_WAVE20_OPT, BIT_WORLD_TICK_OPT,
+    active_gt_fast, adaptive, census,
 };
 use ark_server_abi::offsets::{TICK_MANAGER, WORLD_LEVELS};
 use ark_server_abi::ue::gframe_counter;
 use ark_server_abi::world::persistent_world_settings;
-use std::cell::RefCell;
-use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 
 const QUEUE_TICK_FN_ADDR: usize = 0x2919f90;
 const SEQUENCER_START_FRAME_ADDR: usize = 0x2971750;
@@ -36,13 +37,40 @@ pub(crate) static ACTOR_EXEC_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 pub(crate) static COMP_EXEC_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
 
 static REMOVED_COUNT: AtomicUsize = AtomicUsize::new(0);
+static DIRECT_BUSY: AtomicBool = AtomicBool::new(false);
+static DUE_BUSY: AtomicBool = AtomicBool::new(false);
 
-thread_local! {
-    static DIRECT_STATE: RefCell<DirectTickState> = RefCell::new(DirectTickState::new());
-    static SERVER_DIAG: RefCell<ServerTickDiag> = RefCell::new(ServerTickDiag::new());
-    static CENSUS: RefCell<census::CensusState> = RefCell::new(census::CensusState::new());
-    static ADAPTIVE: RefCell<adaptive::AdaptiveState> = RefCell::new(adaptive::AdaptiveState::new());
-    static DUE_SCRATCH: RefCell<Vec<*mut TickFunction>> = RefCell::new(Vec::with_capacity(512));
+static DIRECT_STATE: GtLazyCell<DirectTickState> = GtLazyCell::new();
+static SERVER_DIAG: GtLazyCell<ServerTickDiag> = GtLazyCell::new();
+static CENSUS: GtLazyCell<census::CensusState> = GtLazyCell::new();
+static ADAPTIVE: GtLazyCell<adaptive::AdaptiveState> = GtLazyCell::new();
+static DUE_SCRATCH: GtLazyCell<Vec<(*mut TickFunction, i32)>> = GtLazyCell::new();
+
+#[inline(always)]
+fn with_direct<R>(f: impl FnOnce(&mut DirectTickState) -> R) -> R {
+    DIRECT_BUSY.store(true, Ordering::Relaxed);
+    let st = unsafe { DIRECT_STATE.get_or_init(DirectTickState::new) };
+    let r = f(st);
+    DIRECT_BUSY.store(false, Ordering::Relaxed);
+    r
+}
+
+#[inline(always)]
+fn try_with_direct(f: impl FnOnce(&mut DirectTickState)) -> bool {
+    if !is_game_thread() || DIRECT_BUSY.load(Ordering::Relaxed) {
+        return false;
+    }
+    DIRECT_BUSY.store(true, Ordering::Relaxed);
+    let st = unsafe { DIRECT_STATE.get_or_init(DirectTickState::new) };
+    f(st);
+    DIRECT_BUSY.store(false, Ordering::Relaxed);
+    true
+}
+
+#[inline(always)]
+fn with_adaptive<R>(f: impl FnOnce(&mut adaptive::AdaptiveState) -> R) -> R {
+    let ad = unsafe { ADAPTIVE.get_or_init(adaptive::AdaptiveState::new) };
+    f(ad)
 }
 
 #[inline]
@@ -68,7 +96,7 @@ unsafe fn exec_tick_fn(
     skip_idle_end_physx: bool,
 ) -> bool {
     if REMOVED_COUNT.load(Ordering::Relaxed) != 0
-        && DIRECT_STATE.with(|cell| cell.borrow().removed.contains(&(func as usize)))
+        && with_direct(|st| st.removed.contains(&(func as usize)))
     {
         return false;
     }
@@ -127,20 +155,31 @@ unsafe fn exec_batch_prefiltered(
         return false;
     }
     if crate::active_gt_fast(BIT_ADAPTIVE_TICK) && !census::is_active() {
-        let mut due = DUE_SCRATCH.with(|c| {
-            let mut v = std::mem::take(&mut *c.borrow_mut());
-            v.clear();
-            v
-        });
-        ADAPTIVE.with(|a| {
-            let mut ad = a.borrow_mut();
+        let fuse_hint = crate::active_gt_fast(BIT_GT_FAST_PATH);
+        let skip_disabled = crate::active_gt_fast(BIT_WAVE20_OPT);
+        let reused = !DUE_BUSY.swap(true, Ordering::Relaxed);
+        let mut local_due;
+        let due: &mut Vec<(*mut TickFunction, i32)> = if reused {
+            unsafe { DUE_SCRATCH.get_or_init(|| Vec::with_capacity(512)) }
+        } else {
+            local_due = Vec::with_capacity(n.min(512));
+            &mut local_due
+        };
+        due.clear();
+        with_adaptive(|ad| {
             for i in 0..n {
-                if i + 8 < n {
+                let tf = batch[i];
+                if !skip_disabled && i + 8 < n {
                     unsafe { prefetch_t0(batch[i + 8] as *const u8) };
                 }
-                let tf = batch[i];
-                if !ad.accum.try_fast_skip(tf as usize, delta, frame) {
-                    due.push(tf);
+                if let Some(hint) = ad.accum.try_fast_skip_or_hint(tf as usize, delta, frame) {
+                    if skip_disabled {
+                        let tfr = unsafe { &*tf };
+                        if (tfr.flags_0a & 1) == 0 || (tfr.flags_09 & 0x80) == 0 {
+                            continue;
+                        }
+                    }
+                    due.push((tf, hint));
                 }
             }
         });
@@ -148,17 +187,22 @@ unsafe fn exec_batch_prefiltered(
         let dn = due.len();
         for i in 0..dn {
             if i + 4 < dn {
-                unsafe { prefetch_t0(due[i + 4] as *const u8) };
+                unsafe { prefetch_t0(due[i + 4].0 as *const u8) };
             }
-            if unsafe { exec_tick_fn(due[i], delta, tick_type, Some((frame, group_opt)), check_parent, skip_vis) } {
+            let (tf, hint) = due[i];
+            if fuse_hint {
+                with_adaptive(|ad| ad.set_prefilter_hint(tf as usize, hint));
+            }
+            if unsafe { exec_tick_fn(tf, delta, tick_type, Some((frame, group_opt)), check_parent, skip_vis) } {
                 ran_any = true;
             }
         }
-        DUE_SCRATCH.with(|c| {
-            if c.borrow().is_empty() {
-                *c.borrow_mut() = due;
-            }
-        });
+        if fuse_hint {
+            with_adaptive(|ad| ad.set_prefilter_hint(0, -1));
+        }
+        if reused {
+            DUE_BUSY.store(false, Ordering::Relaxed);
+        }
         return ran_any;
     }
     let mut ran_any = false;
@@ -192,7 +236,7 @@ fn partition_level(
     }
     st.scan_scratch.clear();
     unsafe { collect_tset_ptrs(level + 0x08, &mut st.scan_scratch) };
-    let post_direct = active(BIT_POSTPHYSICS_DIRECT);
+    let post_direct = active_gt_fast(BIT_POSTPHYSICS_DIRECT);
     let n = st.scan_scratch.len();
     for i in 0..n {
         if i + 8 < n {
@@ -233,11 +277,12 @@ fn partition_level(
 /// persistent incremental dense tick lists across all streaming levels and skips dead sublevel
 /// `AWorldSettings` ticks.
 pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_type: i32) {
-    crate::refresh_gt_frame_mask();
-    SERVER_DIAG.with(|d| d.borrow_mut().on_start());
+    register_game_thread();
+    let mask = crate::refresh_gt_frame_mask();
+    unsafe { SERVER_DIAG.get_or_init(ServerTickDiag::new).on_start() };
     let original: extern "C" fn(usize, usize, f32, i32) =
         unsafe { std::mem::transmute(START_FRAME_ORIG.load(Ordering::Relaxed)) };
-    if !active(BIT_FAST_STARTFRAME) {
+    if (mask & BIT_FAST_STARTFRAME) == 0 {
         original(mgr, world, delta, tick_type);
         return;
     }
@@ -254,13 +299,12 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
         seq_start(seq);
     }
     let frame = gframe_counter();
-    let inc_mode = active(BIT_INCREMENTAL_TICKS);
+    let inc_mode = (mask & BIT_INCREMENTAL_TICKS) != 0;
     let mut cached_sig_ready: Option<usize> = None;
     if inc_mode && world != 0 {
         let w_levels_data = unsafe { *((world + WORLD_LEVELS) as *const usize) };
         let w_levels_num = unsafe { *((world + WORLD_LEVELS + 8) as *const i32) };
-        let used_cached = DIRECT_STATE.with(|cell| {
-            let st = cell.borrow();
+        let used_cached = with_direct(|st| {
             let fresh = st.cached_world == world
                 && st.cached_world_levels_num == w_levels_num
                 && st.cached_world_levels_data == w_levels_data
@@ -292,8 +336,7 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
             let lo_num = unsafe { *((mgr + 0x30) as *const i32) };
             if !ll_data.is_null() && ll_num > 0 && !lo_data.is_null() && lo_num > 0 {
                 let ll_sig = unsafe { level_list_sig(ll_data, ll_num) };
-                DIRECT_STATE.with(|cell| {
-                    let mut st = cell.borrow_mut();
+                with_direct(|st| {
                     st.cached_world = world;
                     st.cached_world_levels_num = w_levels_num;
                     st.cached_world_levels_data = w_levels_data;
@@ -315,7 +358,9 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
     if ll_data.is_null() || ll_num <= 0 {
         return;
     }
-    let active_levels_only = active(BIT_DIRECT_TICK) && active(BIT_PERSISTENT_TICKS) && active(BIT_ACTIVE_LEVELS_ONLY);
+    let direct_on = (mask & BIT_DIRECT_TICK) != 0;
+    let persistent_on = (mask & BIT_PERSISTENT_TICKS) != 0;
+    let active_levels_only = direct_on && persistent_on && (mask & BIT_ACTIVE_LEVELS_ONLY) != 0;
     if !active_levels_only {
         for li in 0..(ll_num as usize) {
             let lvl = unsafe { *ll_data.add(li) };
@@ -328,25 +373,25 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
             }
         }
     }
-    if active(BIT_DIRECT_TICK) && active(BIT_PERSISTENT_TICKS) {
+    if direct_on && persistent_on {
         let queue_one: extern "C" fn(*mut TickFunction, usize) = unsafe { std::mem::transmute(QUEUE_TICK_FN_ADDR) };
-        let mask_sig = (host_mask() as usize)
+        let mask_sig = (mask as usize)
             & ((BIT_POSTPHYSICS_DIRECT
                 | BIT_SKIP_SUBLEVEL_WS
                 | BIT_PERSISTENT_TICKS
                 | BIT_INCREMENTAL_TICKS
                 | BIT_ACTIVE_LEVELS_ONLY
                 | BIT_DIRECT_CHAINS
-                | BIT_HEADLESS_VISUAL_SKIP) as usize);
+                | BIT_HEADLESS_VISUAL_SKIP
+                | BIT_WORLD_TICK_OPT) as usize);
         let raw_ll_sig = cached_sig_ready.unwrap_or_else(|| unsafe { level_list_sig(ll_data, ll_num) });
         let sig = raw_ll_sig ^ mask_sig.wrapping_mul(0x517cc1b727220a95);
-        let use_cached_prereqs = active(BIT_CACHED_PREREQS);
-        let post_direct = active(BIT_POSTPHYSICS_DIRECT);
-        let skip_sub_ws = active(BIT_SKIP_SUBLEVEL_WS);
-        let skip_vis = active(BIT_HEADLESS_VISUAL_SKIP);
+        let use_cached_prereqs = (mask & BIT_CACHED_PREREQS) != 0;
+        let post_direct = (mask & BIT_POSTPHYSICS_DIRECT) != 0;
+        let skip_sub_ws = (mask & BIT_SKIP_SUBLEVEL_WS) != 0;
+        let skip_vis = (mask & BIT_HEADLESS_VISUAL_SKIP) != 0;
         let (pws, ws_cls) = if skip_sub_ws { unsafe { persistent_world_settings(world) } } else { (0, 0) };
-        let (fallback, fast_a, fast_b, end_physx) = DIRECT_STATE.with(|cell| {
-            let mut st = cell.borrow_mut();
+        let (fallback, fast_a, fast_b, end_physx) = with_direct(|st| {
             st.frame = frame;
             st.in_frame = true;
             st.cur_delta = delta;
@@ -358,7 +403,7 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
             }
             let prereqs_need = !use_cached_prereqs || PREREQS_DIRTY.load(Ordering::Relaxed) || sig != st.depended_ll_sig;
             if prereqs_need {
-                rebuild_depended_on(&mut st, ll_data, ll_num, sig);
+                rebuild_depended_on(st, ll_data, ll_num, sig);
             }
             let heal_mask = if inc_mode { 1023 } else { 63 };
             let need_rebuild = !st.cached_valid
@@ -367,7 +412,7 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
                 || sig != st.cached_sig
                 || (frame & heal_mask) == 0;
             if need_rebuild {
-                rebuild_persistent_ticks(&mut st, ll_data, ll_num, sig, pws, ws_cls);
+                rebuild_persistent_ticks(st, ll_data, ll_num, sig, pws, ws_cls);
             } else if inc_mode && (!st.pending_removes.is_empty() || !st.pending_adds.is_empty()) {
                 let removes = std::mem::take(&mut st.pending_removes);
                 for tf_addr in removes {
@@ -410,8 +455,7 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
         let ep_ran = end_physx
             .as_deref()
             .is_some_and(|ep_slice| unsafe { exec_fast_slice(ep_slice, frame, delta, tick_type, true) });
-        DIRECT_STATE.with(|cell| {
-            let mut st = cell.borrow_mut();
+        with_direct(|st| {
             if st.cached_fallback.is_empty() {
                 st.cached_fallback = fallback;
             }
@@ -432,12 +476,11 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
         });
         return;
     }
-    if active(BIT_DIRECT_TICK) {
+    if direct_on {
         let queue_one: extern "C" fn(*mut TickFunction, usize) = unsafe { std::mem::transmute(QUEUE_TICK_FN_ADDR) };
         let sig = unsafe { level_list_sig(ll_data, ll_num) };
-        let use_cached = active(BIT_CACHED_PREREQS);
-        let fallback = DIRECT_STATE.with(|cell| {
-            let mut st = cell.borrow_mut();
+        let use_cached = (mask & BIT_CACHED_PREREQS) != 0;
+        let fallback = with_direct(|st| {
             st.frame = frame;
             st.in_frame = true;
             st.cur_delta = delta;
@@ -449,14 +492,14 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
                 g.clear();
             }
             if !use_cached || PREREQS_DIRTY.load(Ordering::Relaxed) || sig != st.depended_ll_sig {
-                rebuild_depended_on(&mut st, ll_data, ll_num, sig);
+                rebuild_depended_on(st, ll_data, ll_num, sig);
             }
             let mut fb = std::mem::take(&mut st.fallback_scratch);
             fb.clear();
             for li in 0..(ll_num as usize) {
                 let lvl = unsafe { *ll_data.add(li) };
                 if lvl != 0 {
-                    partition_level(&mut st, lvl, frame, delta, tick_type, &mut fb);
+                    partition_level(st, lvl, frame, delta, tick_type, &mut fb);
                 }
             }
             fb
@@ -464,10 +507,9 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
         for &(tf, ctx_ptr) in &fallback {
             queue_one(tf, ctx_ptr);
         }
-        DIRECT_STATE.with(|cell| cell.borrow_mut().fallback_scratch = fallback);
+        with_direct(|st| st.fallback_scratch = fallback);
     } else {
-        DIRECT_STATE.with(|cell| {
-            let mut st = cell.borrow_mut();
+        with_direct(|st| {
             st.in_frame = true;
             st.cached_valid = false;
             st.removed.clear();
@@ -487,22 +529,21 @@ pub(crate) extern "C" fn start_frame(mgr: usize, world: usize, delta: f32, tick_
             if unsafe { tset_is_empty(lvl + set_off) } {
                 continue;
             }
-            let batch = DIRECT_STATE.with(|cell| {
-                let mut st = cell.borrow_mut();
+            let batch = with_direct(|st| {
                 let mut v = std::mem::take(&mut st.fast_scratch);
                 v.clear();
                 unsafe { collect_tset_ptrs(lvl + set_off, &mut v) };
                 v
             });
             unsafe { exec_fast_slice(&batch, frame, delta, tick_type, false) };
-            DIRECT_STATE.with(|cell| cell.borrow_mut().fast_scratch = batch);
+            with_direct(|st| st.fast_scratch = batch);
         }
     }
 }
 
 pub(crate) extern "C" fn queue_all_ticks(level: usize) {
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(QUEUE_ALL_TICKS_ORIG.load(Ordering::Relaxed)) };
-    if !active(BIT_DIRECT_TICK) {
+    if !active_gt_fast(BIT_DIRECT_TICK) {
         original(level);
         return;
     }
@@ -511,10 +552,9 @@ pub(crate) extern "C" fn queue_all_ticks(level: usize) {
     let context_ptr = level + 0x1e8;
     let delta = unsafe { *(context_ptr as *const f32) };
     let tick_type = unsafe { *((context_ptr + 4) as *const i32) };
-    let use_cached = active(BIT_CACHED_PREREQS);
+    let use_cached = active_gt_fast(BIT_CACHED_PREREQS);
 
-    DIRECT_STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
+    let fallback = with_direct(|st| {
         if st.frame != frame {
             st.frame = frame;
             st.in_frame = true;
@@ -527,32 +567,31 @@ pub(crate) extern "C" fn queue_all_ticks(level: usize) {
             let ll_num = unsafe { *((TICK_MANAGER + 0x20) as *const i32) };
             let sig = unsafe { level_list_sig(ll_data, ll_num) };
             if !use_cached || PREREQS_DIRTY.load(Ordering::Relaxed) || sig != st.depended_ll_sig {
-                rebuild_depended_on(&mut st, ll_data, ll_num, sig);
+                rebuild_depended_on(st, ll_data, ll_num, sig);
             }
         }
-        let mut fallback = std::mem::take(&mut st.fallback_scratch);
-        fallback.clear();
-        partition_level(&mut st, level, frame, delta, tick_type, &mut fallback);
-        drop(st);
-        for &(tf, ctx_ptr) in &fallback {
-            queue_one(tf, ctx_ptr);
-        }
-        cell.borrow_mut().fallback_scratch = fallback;
+        let mut fb = std::mem::take(&mut st.fallback_scratch);
+        fb.clear();
+        partition_level(st, level, frame, delta, tick_type, &mut fb);
+        fb
     });
+    for &(tf, ctx_ptr) in &fallback {
+        queue_one(tf, ctx_ptr);
+    }
+    with_direct(|st| st.fallback_scratch = fallback);
 }
 
 pub(crate) extern "C" fn run_tick_group(mgr: usize, group: i32, block: u8) {
     let t0 = census::rdtsc();
     run_tick_group_inner(mgr, group, block);
-    SERVER_DIAG.with(|d| d.borrow_mut().on_group_tsc(group, census::rdtsc().wrapping_sub(t0)));
+    unsafe { SERVER_DIAG.get_or_init(ServerTickDiag::new).on_group_tsc(group, census::rdtsc().wrapping_sub(t0)) };
 }
 
 fn run_tick_group_inner(mgr: usize, group: i32, block: u8) {
     let original: extern "C" fn(usize, i32, u8) = unsafe { std::mem::transmute(RUN_TICK_GROUP_ORIG.load(Ordering::Relaxed)) };
     if (0..9).contains(&group) {
         let g = group as usize;
-        let cached_run = DIRECT_STATE.with(|cell| {
-            let mut st = cell.borrow_mut();
+        let cached_run = with_direct(|st| {
             if st.cached_valid {
                 let v = std::mem::take(&mut st.cached_groups[g]);
                 if v.is_empty() {
@@ -567,8 +606,7 @@ fn run_tick_group_inner(mgr: usize, group: i32, block: u8) {
         });
         if let Some((batch, frame, delta, tick_type)) = cached_run {
             unsafe { exec_batch_prefiltered(&batch, frame, delta, tick_type, Some(group as u8), true, false) };
-            DIRECT_STATE.with(|cell| {
-                let mut st = cell.borrow_mut();
+            with_direct(|st| {
                 if st.cached_groups[g].is_empty() {
                     st.cached_groups[g] = batch;
                 }
@@ -576,29 +614,30 @@ fn run_tick_group_inner(mgr: usize, group: i32, block: u8) {
             finish_run_tick_group(mgr, group, block, original);
             return;
         }
-        let mut batch = DIRECT_STATE.with(|cell| std::mem::take(&mut cell.borrow_mut().groups[g]));
+        let mut batch = with_direct(|st| std::mem::take(&mut st.groups[g]));
         let n = batch.len();
-        for i in 0..n {
-            if i + 8 < n {
-                unsafe { prefetch_t0(batch[i + 8].func as *const u8) };
+        if n > 0 {
+            for i in 0..n {
+                if i + 8 < n {
+                    unsafe { prefetch_t0(batch[i + 8].func as *const u8) };
+                }
+                let item = &batch[i];
+                unsafe { exec_tick_fn(item.func, item.delta, item.tick_type, None, true, false) };
             }
-            let item = &batch[i];
-            unsafe { exec_tick_fn(item.func, item.delta, item.tick_type, None, true, false) };
+            batch.clear();
+            with_direct(|st| {
+                if st.groups[g].is_empty() {
+                    st.groups[g] = batch;
+                }
+            });
         }
-        batch.clear();
-        DIRECT_STATE.with(|cell| {
-            let mut st = cell.borrow_mut();
-            if st.groups[g].is_empty() {
-                st.groups[g] = batch;
-            }
-        });
     }
     finish_run_tick_group(mgr, group, block, original);
 }
 
 #[inline]
 fn finish_run_tick_group(mgr: usize, group: i32, block: u8, original: extern "C" fn(usize, i32, u8)) {
-    if !active(BIT_FAST_RUNTICKGROUP) || unsafe { *((mgr + 0x78) as *const i32) } != 0 {
+    if !active_gt_fast(BIT_FAST_RUNTICKGROUP) || unsafe { *((mgr + 0x78) as *const i32) } != 0 {
         original(mgr, group, block);
         return;
     }
@@ -644,10 +683,9 @@ fn finish_run_tick_group(mgr: usize, group: i32, block: u8, original: extern "C"
 pub(crate) extern "C" fn end_frame(mgr: usize) {
     let world = if mgr != 0 { unsafe { *((mgr + 0x10) as *const usize) } } else { 0 };
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(END_FRAME_ORIG.load(Ordering::Relaxed)) };
-    let fast_end = active(BIT_DIRECT_TICK) && active(BIT_PERSISTENT_TICKS) && active(BIT_ACTIVE_LEVELS_ONLY);
+    let fast_end = active_gt_fast(BIT_DIRECT_TICK) && active_gt_fast(BIT_PERSISTENT_TICKS) && active_gt_fast(BIT_ACTIVE_LEVELS_ONLY);
     let mut did_fast = false;
-    DIRECT_STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
+    with_direct(|st| {
         st.in_frame = false;
         for g in &mut st.groups {
             g.clear();
@@ -678,35 +716,33 @@ pub(crate) extern "C" fn end_frame(mgr: usize) {
     if !did_fast {
         original(mgr);
     }
-    SERVER_DIAG.with(|d| d.borrow_mut().on_end());
-    CENSUS.with(|c| c.borrow_mut().on_frame_end(world));
+    unsafe { SERVER_DIAG.get_or_init(ServerTickDiag::new).on_end() };
+    unsafe { CENSUS.get_or_init(census::CensusState::new).on_frame_end(world) };
 }
 
 pub(crate) extern "C" fn remove_tick_function(level: usize, tf: usize) {
     let original: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(REMOVE_TICK_FN_ORIG.load(Ordering::Relaxed)) };
-    let inc = active(BIT_INCREMENTAL_TICKS);
+    let inc = active_gt_fast(BIT_INCREMENTAL_TICKS);
     let mut need_prereq = false;
-    DIRECT_STATE.with(|cell| {
-        if let Ok(mut st) = cell.try_borrow_mut() {
-            if st.in_frame {
-                st.removed.push(tf);
-                REMOVED_COUNT.fetch_add(1, Ordering::Relaxed);
-            }
-            // Only removing a tick function that OTHER ticks depend on invalidates `depended_on`.
-            // Removing a leaf tick (even with `prereq_num > 0`, e.g. a stasising dino's MovementComponent)
-            // is a pure O(1) swap-remove without rebuilding all 272 sublevels!
-            if st.depended_on.contains(tf) {
-                need_prereq = true;
-            }
-            if inc && st.cached_valid && !need_prereq {
-                st.pending_removes.push(tf);
-            } else {
-                TICKS_DIRTY.store(true, Ordering::Relaxed);
-            }
+    if !try_with_direct(|st| {
+        if st.in_frame {
+            st.removed.push(tf);
+            REMOVED_COUNT.fetch_add(1, Ordering::Relaxed);
+        }
+        // Only removing a tick function that OTHER ticks depend on invalidates `depended_on`.
+        // Removing a leaf tick (even with `prereq_num > 0`, e.g. a stasising dino's MovementComponent)
+        // is a pure O(1) swap-remove without rebuilding all 272 sublevels!
+        if st.depended_on.contains(tf) {
+            need_prereq = true;
+        }
+        if inc && st.cached_valid && !need_prereq {
+            st.pending_removes.push(tf);
         } else {
             TICKS_DIRTY.store(true, Ordering::Relaxed);
         }
-    });
+    }) {
+        TICKS_DIRTY.store(true, Ordering::Relaxed);
+    }
     if need_prereq {
         PREREQS_DIRTY.store(true, Ordering::Relaxed);
         TICKS_DIRTY.store(true, Ordering::Relaxed);
@@ -716,18 +752,15 @@ pub(crate) extern "C" fn remove_tick_function(level: usize, tf: usize) {
 
 pub(crate) extern "C" fn add_tick_function(level: usize, tf: usize) {
     let original: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(ADD_TICK_FN_ORIG.load(Ordering::Relaxed)) };
-    let inc = active(BIT_INCREMENTAL_TICKS);
+    let inc = active_gt_fast(BIT_INCREMENTAL_TICKS);
     let (fast_before, fast_after_before) = if inc && level != 0 {
         unsafe { (*((level + 0x58 + 8) as *const i32), *((level + 0xa8 + 8) as *const i32)) }
     } else {
         (0, 0)
     };
-    if level != 0 && active(BIT_ACTIVE_LEVELS_ONLY) {
-        DIRECT_STATE.with(|cell| {
-            if let Ok(mut st) = cell.try_borrow_mut()
-                && st.in_frame
-                && unsafe { *((level + 0x1f8) as *const u8) } == 0
-            {
+    if level != 0 && active_gt_fast(BIT_ACTIVE_LEVELS_ONLY) {
+        let _ = try_with_direct(|st| {
+            if st.in_frame && unsafe { *((level + 0x1f8) as *const u8) } == 0 {
                 unsafe {
                     *((level + 0x1e8) as *mut f32) = st.cur_delta;
                     *((level + 0x1ec) as *mut i32) = st.cur_tick_type;
@@ -746,51 +779,46 @@ pub(crate) extern "C" fn add_tick_function(level: usize, tf: usize) {
     if fast_changed {
         TICKS_DIRTY.store(true, Ordering::Relaxed);
     }
-    DIRECT_STATE.with(|cell| {
-        if let Ok(mut st) = cell.try_borrow_mut() {
-            if st.in_frame {
-                NEWLY_SPAWNED_DIRTY.store(true, Ordering::Relaxed);
-            }
-            if inc && st.cached_valid && !fast_changed && tf != 0 {
-                // O(1) incremental prerequisite update: record each prereq target in `depended_on`
-                // and demote it from `cached_groups` -> `cached_fallback` if needed, instead of
-                // triggering a full 272-sublevel rebuild every time one dino unstasis-adds a component.
-                let tf_ptr = tf as *mut TickFunction;
-                let pnum = unsafe { (*tf_ptr).prereq_num };
-                let pdata = unsafe { (*tf_ptr).prereq_data };
-                let mut need_full = false;
-                if pnum > 0 && !pdata.is_null() {
-                    for pi in 0..(pnum as usize) {
-                        let target = unsafe { *(pdata.add(pi * 16 + 8) as *const usize) };
-                        if target != 0 && !st.depended_on.contains(target) {
-                            st.depended_on.insert(target);
-                            if st.cached_loc.contains_key(&target) {
-                                st.pending_removes.push(target);
-                                st.pending_adds.push(target as *mut TickFunction);
-                            } else if pnum > 16 {
-                                need_full = true;
-                            }
+    if !try_with_direct(|st| {
+        if st.in_frame {
+            NEWLY_SPAWNED_DIRTY.store(true, Ordering::Relaxed);
+        }
+        if inc && st.cached_valid && !fast_changed && tf != 0 {
+            let tf_ptr = tf as *mut TickFunction;
+            let pnum = unsafe { (*tf_ptr).prereq_num };
+            let pdata = unsafe { (*tf_ptr).prereq_data };
+            let mut need_full = false;
+            if pnum > 0 && !pdata.is_null() {
+                for pi in 0..(pnum as usize) {
+                    let target = unsafe { *(pdata.add(pi * 16 + 8) as *const usize) };
+                    if target != 0 && !st.depended_on.contains(target) {
+                        st.depended_on.insert(target);
+                        if st.cached_loc.contains_key(&target) {
+                            st.pending_removes.push(target);
+                            st.pending_adds.push(target as *mut TickFunction);
+                        } else if pnum > 16 {
+                            need_full = true;
                         }
                     }
                 }
-                if need_full {
-                    PREREQS_DIRTY.store(true, Ordering::Relaxed);
-                    TICKS_DIRTY.store(true, Ordering::Relaxed);
-                } else {
-                    st.pending_adds.push(tf_ptr);
-                }
-            } else if !inc {
-                let has_prereq = tf != 0 && unsafe { (*(tf as *const TickFunction)).prereq_num > 0 };
-                if has_prereq {
-                    PREREQS_DIRTY.store(true, Ordering::Relaxed);
-                }
-                TICKS_DIRTY.store(true, Ordering::Relaxed);
             }
-        } else {
+            if need_full {
+                PREREQS_DIRTY.store(true, Ordering::Relaxed);
+                TICKS_DIRTY.store(true, Ordering::Relaxed);
+            } else {
+                st.pending_adds.push(tf_ptr);
+            }
+        } else if !inc {
+            let has_prereq = tf != 0 && unsafe { (*(tf as *const TickFunction)).prereq_num > 0 };
+            if has_prereq {
+                PREREQS_DIRTY.store(true, Ordering::Relaxed);
+            }
             TICKS_DIRTY.store(true, Ordering::Relaxed);
-            NEWLY_SPAWNED_DIRTY.store(true, Ordering::Relaxed);
         }
-    });
+    }) {
+        TICKS_DIRTY.store(true, Ordering::Relaxed);
+        NEWLY_SPAWNED_DIRTY.store(true, Ordering::Relaxed);
+    }
 }
 
 pub(crate) extern "C" fn add_prerequisite(this: usize, target_obj: usize, target_tf: usize) {
@@ -803,7 +831,7 @@ pub(crate) extern "C" fn add_prerequisite(this: usize, target_obj: usize, target
 pub(crate) extern "C" fn set_tick_function_enable(this: usize, enabled: u8) {
     let original: extern "C" fn(usize, u8) = unsafe { std::mem::transmute(SET_TICK_ENABLE_ORIG.load(Ordering::Relaxed)) };
     original(this, enabled);
-    if !active(BIT_INCREMENTAL_TICKS) {
+    if !active_gt_fast(BIT_INCREMENTAL_TICKS) {
         TICKS_DIRTY.store(true, Ordering::Relaxed);
         return;
     }
@@ -811,15 +839,13 @@ pub(crate) extern "C" fn set_tick_function_enable(this: usize, enabled: u8) {
     if enabled == 0 || this == 0 {
         return;
     }
-    DIRECT_STATE.with(|cell| {
-        if let Ok(mut st) = cell.try_borrow_mut() {
-            if st.cached_valid && !st.cached_loc.contains_key(&this) {
-                st.pending_adds.push(this as *mut TickFunction);
-            }
-        } else {
-            TICKS_DIRTY.store(true, Ordering::Relaxed);
+    if !try_with_direct(|st| {
+        if st.cached_valid && !st.cached_loc.contains_key(&this) {
+            st.pending_adds.push(this as *mut TickFunction);
         }
-    });
+    }) {
+        TICKS_DIRTY.store(true, Ordering::Relaxed);
+    }
 }
 
 pub(crate) extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tick_type: i32, thread: i32, comp_ev: usize) {
@@ -836,7 +862,7 @@ pub(crate) extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tic
         return;
     }
     if adapt_on {
-        match ADAPTIVE.with(|a| unsafe { a.borrow_mut().eval_actor_tick(tf, actor, delta) }) {
+        match with_adaptive(|ad| unsafe { ad.eval_actor_tick(tf, actor, delta) }) {
             adaptive::TickAction::Skip => return,
             adaptive::TickAction::Run(eff_dt) => delta = eff_dt,
         }
@@ -846,9 +872,9 @@ pub(crate) extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tic
         return;
     }
     let grp = unsafe { *((tf + 8) as *const u8) };
-    let prep = CENSUS.with(|c| unsafe { c.borrow_mut().before_actor_tick(tf, actor, grp) });
+    let prep = unsafe { CENSUS.get_or_init(census::CensusState::new).before_actor_tick(tf, actor, grp) };
     original(tf, delta, tick_type, thread, comp_ev);
-    CENSUS.with(|c| unsafe { c.borrow_mut().after_tick(prep) });
+    unsafe { CENSUS.get_or_init(census::CensusState::new).after_tick(prep) };
 }
 
 pub(crate) extern "C" fn adaptive_comp_exec_tick(comp: usize, tick_type: i32, tf: usize, comp_ev: usize, mut delta: f32) {
@@ -856,12 +882,12 @@ pub(crate) extern "C" fn adaptive_comp_exec_tick(comp: usize, tick_type: i32, tf
         unsafe { std::mem::transmute(COMP_EXEC_TICK_ORIG.load(Ordering::Relaxed)) };
     let adapt_on = crate::active_gt_fast(BIT_ADAPTIVE_TICK);
     let census_on = census::is_active();
-    if comp < 0x10000 || tf < 0x10000 || (!adapt_on && !census_on) {
+    if comp < 0x10000 || tf < 0x10000 || (!adapt_on && !census_on) || !is_game_thread() {
         original(comp, tick_type, tf, comp_ev, delta);
         return;
     }
     if adapt_on {
-        match ADAPTIVE.with(|a| unsafe { a.borrow_mut().eval_comp_tick(tf, comp, delta) }) {
+        match with_adaptive(|ad| unsafe { ad.eval_comp_tick(tf, comp, delta) }) {
             adaptive::TickAction::Skip => return,
             adaptive::TickAction::Run(eff_dt) => delta = eff_dt,
         }
@@ -871,7 +897,7 @@ pub(crate) extern "C" fn adaptive_comp_exec_tick(comp: usize, tick_type: i32, tf
         return;
     }
     let grp = unsafe { *((tf + 8) as *const u8) };
-    let prep = CENSUS.with(|c| unsafe { c.borrow_mut().before_comp_tick(tf, comp, grp) });
+    let prep = unsafe { CENSUS.get_or_init(census::CensusState::new).before_comp_tick(tf, comp, grp) };
     original(comp, tick_type, tf, comp_ev, delta);
-    CENSUS.with(|c| unsafe { c.borrow_mut().after_tick(prep) });
+    unsafe { CENSUS.get_or_init(census::CensusState::new).after_tick(prep) };
 }

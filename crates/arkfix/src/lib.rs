@@ -8,9 +8,12 @@ mod cpu_matinee;
 mod cpu_wave10;
 mod cpu_wave12;
 mod cpu_wave14;
+mod cpu_wave17;
+mod cpu_wave19;
 mod crashlog;
 mod find_func;
 mod fname;
+mod gt_cell;
 mod handover;
 use arkhook as hook;
 mod hotswap;
@@ -78,6 +81,11 @@ pub(crate) const BIT_ADAPTIVE_LEVEL_BP: u64 = 1 << 33;
 pub(crate) const BIT_THROTTLE_RCON: u64 = 1 << 34;
 pub(crate) const BIT_THROTTLE_WORLD_LOOPS: u64 = 1 << 35;
 pub(crate) const BIT_RAM_OPT: u64 = 1 << 36;
+pub(crate) const BIT_GT_FAST_PATH: u64 = 1 << 37;
+pub(crate) const BIT_WORLD_TICK_OPT: u64 = 1 << 38;
+pub(crate) const BIT_WAVE18_OPT: u64 = 1 << 39;
+pub(crate) const BIT_WAVE19_OPT: u64 = 1 << 40;
+pub(crate) const BIT_WAVE20_OPT: u64 = 1 << 41;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -101,11 +109,6 @@ pub(crate) fn refresh_gt_frame_mask() -> u64 {
 #[inline(always)]
 pub(crate) fn active_gt_fast(bit: u64) -> bool {
     (GT_FRAME_MASK.load(Ordering::Relaxed) & bit) != 0
-}
-
-#[inline]
-pub(crate) fn host_mask() -> u64 {
-    unsafe { (*hotswap::host().mask).load(Ordering::Relaxed) }
 }
 
 #[inline]
@@ -203,9 +206,12 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
         }
     }
     let original: extern "C" fn(usize, f32) = unsafe { std::mem::transmute(GAME_MODE_TICK_ORIG.load(Ordering::Relaxed)) };
-    cpu_wave14::enter_game_mode_tick(delta);
-    original(gm, delta);
-    cpu_wave14::exit_game_mode_tick();
+    let gm_eff = cpu_wave17::step_game_mode_tick(gm, delta, active_gt_fast(BIT_WAVE19_OPT));
+    if let Some(eff_dt) = gm_eff {
+        cpu_wave14::enter_game_mode_tick(eff_dt);
+        original(gm, eff_dt);
+        cpu_wave14::exit_game_mode_tick();
+    }
     if gm != 0 {
         save::tick(gm);
         ram::on_tick(gm);
@@ -560,11 +566,47 @@ fn fixes() -> Vec<Fix> {
             replacement: cpu_wave14::fast_perf_throttled_tick as *const () as usize,
             original: &cpu_wave14::PERF_THROTTLED_TICK_ORIG,
         },
+        Fix {
+            name: "AWorldSettings::Tick normalizes stasis timeout sweeps to stock 30 Hz with exact accumulated dt",
+            addr: ark_server_abi::offsets::WORLD_SETTINGS_TICK,
+            prologue: Prologue(ark_server_abi::offsets::WORLD_SETTINGS_TICK_PROLOGUE),
+            replacement: cpu_wave17::fast_world_settings_tick as *const () as usize,
+            original: &cpu_wave17::WORLD_SETTINGS_TICK_ORIG,
+        },
+        Fix {
+            name: "AShooterGameState::Tick runs at stock 30 Hz with exact dt (16x fewer PerformanceThrottledActors DRAM misses)",
+            addr: ark_server_abi::offsets::SHOOTER_GAME_STATE_TICK,
+            prologue: Prologue(ark_server_abi::offsets::SHOOTER_GAME_STATE_TICK_PROLOGUE),
+            replacement: cpu_wave17::fast_game_state_tick as *const () as usize,
+            original: &cpu_wave17::GAME_STATE_TICK_ORIG,
+        },
+        Fix {
+            name: "AShooterGameSession::Tick polls idle session queues at 10 Hz (instant 120 Hz when non-empty)",
+            addr: ark_server_abi::offsets::SESSION_TICK_ADDR,
+            prologue: Prologue(ark_server_abi::offsets::SESSION_TICK_PROLOGUE),
+            replacement: cpu_wave17::fast_game_session_tick as *const () as usize,
+            original: &cpu_wave17::GAME_SESSION_TICK_ORIG,
+        },
+        Fix {
+            name: "UWorld::ProcessLevelStreamingVolumes runs per-tick streaming volume checks at 15 Hz",
+            addr: ark_server_abi::offsets::PROCESS_LEVEL_STREAMING_VOLUMES,
+            prologue: Prologue(ark_server_abi::offsets::PROCESS_LEVEL_STREAMING_VOLUMES_PROLOGUE),
+            replacement: cpu_wave17::fast_process_streaming_volumes as *const () as usize,
+            original: &cpu_wave17::STREAMING_VOLUMES_ORIG,
+        },
+        Fix {
+            name: "ADayCycleManager::Tick runs at stock 30 Hz with exact accumulated dt",
+            addr: ark_server_abi::offsets::DAY_CYCLE_MANAGER_TICK,
+            prologue: Prologue(ark_server_abi::offsets::DAY_CYCLE_MANAGER_TICK_PROLOGUE),
+            replacement: cpu_wave17::fast_day_cycle_tick as *const () as usize,
+            original: &cpu_wave17::DAY_CYCLE_TICK_ORIG,
+        },
     ]
 }
 
 pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
     hotswap::set_current_host(host_ptr);
+    refresh_gt_frame_mask();
     let mut hooks_ok = 0u32;
     for f in fixes() {
         match unsafe { attach_hook(f.addr, &f.prologue, f.replacement, f.original) } {
@@ -613,6 +655,13 @@ pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
             eprintln!("arkfix: AWorldSettings::Tick unstasis sweep skips dead entries instead of crashing");
         }
         Err(e) => eprintln!("arkfix: skipped unstasis sweep guard: {e}"),
+    }
+    match cpu_wave19::install_movie_scene_guard() {
+        Ok(()) => {
+            hooks_ok += 1;
+            eprintln!("arkfix: UWorld::Tick ActiveRuntimeMovieScenePlayers 272-level scan probes at 4 Hz when idle");
+        }
+        Err(e) => eprintln!("arkfix: skipped movie scene level-scan guard: {e}"),
     }
     let taps_ok = taps::install();
     hooks_ok += save::install();

@@ -1,5 +1,8 @@
 //! Persistent incremental FTickFunction buckets and same-group prerequisite chain promotion.
-use crate::{BIT_DIRECT_CHAINS, BIT_HEADLESS_VISUAL_SKIP, BIT_POSTPHYSICS_DIRECT, BIT_SKIP_SUBLEVEL_WS, active};
+use crate::{
+    BIT_DIRECT_CHAINS, BIT_HEADLESS_VISUAL_SKIP, BIT_POSTPHYSICS_DIRECT, BIT_SKIP_SUBLEVEL_WS, BIT_WORLD_TICK_OPT,
+    active_gt_fast,
+};
 use ark_server_abi::hash::FastPtrSet;
 use ark_server_abi::offsets::{OBJ_CLASS, OBJ_NAME};
 use ark_server_abi::reflect::fname_eq_ascii;
@@ -391,9 +394,9 @@ pub(crate) fn rebuild_persistent_ticks(
         st.note_active_context_level(unsafe { *ll_data });
     }
 
-    let post_direct = active(BIT_POSTPHYSICS_DIRECT);
-    let skip_sub_ws = active(BIT_SKIP_SUBLEVEL_WS);
-    let skip_vis = active(BIT_HEADLESS_VISUAL_SKIP);
+    let post_direct = active_gt_fast(BIT_POSTPHYSICS_DIRECT);
+    let skip_sub_ws = active_gt_fast(BIT_SKIP_SUBLEVEL_WS);
+    let skip_vis = active_gt_fast(BIT_HEADLESS_VISUAL_SKIP);
 
     for li in 0..(ll_num as usize) {
         let lvl = unsafe { *ll_data.add(li) };
@@ -437,8 +440,8 @@ pub(crate) fn rebuild_persistent_ticks(
         }
     }
 
-    if active(BIT_DIRECT_CHAINS) && !st.cached_fallback.is_empty() {
-        promote_same_group_chains(st, post_direct);
+    if active_gt_fast(BIT_DIRECT_CHAINS) && !st.cached_fallback.is_empty() {
+        promote_direct_chains(st, post_direct, active_gt_fast(BIT_WORLD_TICK_OPT));
     }
 
     st.cached_sig = sig;
@@ -447,8 +450,11 @@ pub(crate) fn rebuild_persistent_ticks(
 }
 
 /// Promotes game-thread-only ticks in `cached_fallback` whose entire prerequisite closure stays
-/// inside the same direct-dispatched tick group into `cached_groups[tg]` in topological order.
-pub(crate) fn promote_same_group_chains(st: &mut DirectTickState, post_direct: bool) {
+/// inside direct-dispatched tick groups into `cached_groups[tg]` in topological order.
+/// When `allow_earlier_groups` is true, prerequisites in strictly earlier direct tick groups
+/// (`groups_of[ti] < groups_of[i]`) are also promoted because earlier tick groups always complete
+/// on the game thread before later tick groups start.
+pub(crate) fn promote_direct_chains(st: &mut DirectTickState, post_direct: bool, allow_earlier_groups: bool) {
     let fb = std::mem::take(&mut st.cached_fallback);
     let mut fb_idx: HashMap<usize, usize> = HashMap::with_capacity(fb.len() * 2);
     for (i, &(tf, _)) in fb.iter().enumerate() {
@@ -463,7 +469,7 @@ pub(crate) fn promote_same_group_chains(st: &mut DirectTickState, post_direct: b
             eligible[i] = ((*tf).flags_09 & 0x10) == 0 && group_is_direct(tg, post_direct);
         }
     }
-    // Fixed-point disqualification: any cross-group or ineligible prerequisite/dependant keeps
+    // Fixed-point disqualification: any ineligible or reverse-group prerequisite/dependant keeps
     // the entire connected component in `cached_fallback` so no fallback task waits on a direct tick.
     loop {
         let mut changed = false;
@@ -479,7 +485,12 @@ pub(crate) fn promote_same_group_chains(st: &mut DirectTickState, post_direct: b
                     continue;
                 }
                 if let Some(&ti) = fb_idx.get(&target) {
-                    if groups_of[ti] != groups_of[i] || !eligible[i] || !eligible[ti] {
+                    let group_ok = if allow_earlier_groups {
+                        groups_of[ti] <= groups_of[i]
+                    } else {
+                        groups_of[ti] == groups_of[i]
+                    };
+                    if !group_ok || !eligible[i] || !eligible[ti] {
                         if eligible[i] {
                             eligible[i] = false;
                             changed = true;
@@ -490,8 +501,12 @@ pub(crate) fn promote_same_group_chains(st: &mut DirectTickState, post_direct: b
                         }
                     }
                 } else {
-                    let ok = st.cached_loc.get(&target).is_some_and(|&(b, _)| b == TickBucket::Group(groups_of[i]))
-                        || unsafe { ((*(target as *const TickFunction)).flags_0a & 1) == 0 };
+                    let ok = st.cached_loc.get(&target).is_some_and(|&(b, _)| match b {
+                        TickBucket::Group(g_t) => {
+                            if allow_earlier_groups { g_t <= groups_of[i] } else { g_t == groups_of[i] }
+                        }
+                        _ => false,
+                    }) || unsafe { ((*(target as *const TickFunction)).flags_0a & 1) == 0 };
                     if !ok && eligible[i] {
                         eligible[i] = false;
                         changed = true;
@@ -517,6 +532,7 @@ pub(crate) fn promote_same_group_chains(st: &mut DirectTickState, post_direct: b
                 let target = unsafe { *(pdata.add(pi * 16 + 8) as *const usize) };
                 if let Some(&ti) = fb_idx.get(&target)
                     && eligible[ti]
+                    && groups_of[ti] == groups_of[i]
                 {
                     adj[ti].push(i);
                     indeg[i] += 1;
@@ -615,22 +631,36 @@ mod tests {
         st.cached_fallback.push((pc, 0x2000));
         st.cached_fallback.push((pb, 0x2000));
         st.cached_fallback.push((pa, 0x2000));
-        promote_same_group_chains(&mut st, false);
+        promote_direct_chains(&mut st, false, false);
 
         assert!(st.cached_fallback.is_empty());
         assert_eq!(st.cached_groups[0], vec![pa, pb, pc]);
     }
 
     #[test]
-    fn disqualifies_cross_group_chain_and_keeps_cycles_in_fallback() {
-        // Cross-group: x (group 0) -> y (group 2) must BOTH stay in fallback.
+    fn promotes_monotonic_cross_group_chain_and_rejects_reverse_or_cycles() {
+        // Forward cross-group: x (group 0) -> y (group 2) -> z (group 4) promotes when allowed!
         let mut x = fake_tf(0, false);
         let mut y = fake_tf(2, false);
+        let mut z = fake_tf(4, false);
         let px = &mut *x as *mut TickFunction;
         let py = &mut *y as *mut TickFunction;
+        let pz = &mut *z as *mut TickFunction;
         let y_pre = prereq_buf(&[px]);
+        let z_pre = prereq_buf(&[py]);
         y.prereq_data = y_pre.as_ptr();
         y.prereq_num = 1;
+        z.prereq_data = z_pre.as_ptr();
+        z.prereq_num = 1;
+
+        // Reverse cross-group: r0 (group 0) depends on r2 (group 2) -> must STAY in fallback.
+        let mut r0 = fake_tf(0, false);
+        let mut r2 = fake_tf(2, false);
+        let pr0 = &mut *r0 as *mut TickFunction;
+        let pr2 = &mut *r2 as *mut TickFunction;
+        let r0_pre = prereq_buf(&[pr2]);
+        r0.prereq_data = r0_pre.as_ptr();
+        r0.prereq_num = 1;
 
         // Cycle: p <-> q (group 0) must stay in fallback.
         let mut p = fake_tf(0, false);
@@ -645,14 +675,23 @@ mod tests {
         q.prereq_num = 1;
 
         let mut st = DirectTickState::new();
-        st.cached_fallback.push((px, 0x2000));
-        st.cached_fallback.push((py, 0x2000));
-        st.cached_fallback.push((pp, 0x2000));
-        st.cached_fallback.push((pq, 0x2000));
-        promote_same_group_chains(&mut st, false);
+        for tf in [px, py, pz, pr0, pr2, pp, pq] {
+            st.cached_fallback.push((tf, 0x2000));
+        }
+        promote_direct_chains(&mut st, false, true);
 
-        assert!(st.cached_groups[0].is_empty());
-        assert!(st.cached_groups[2].is_empty());
+        assert_eq!(st.cached_groups[0], vec![px]);
+        assert_eq!(st.cached_groups[2], vec![py]);
+        assert_eq!(st.cached_groups[4], vec![pz]);
         assert_eq!(st.cached_fallback.len(), 4);
+
+        // When allow_earlier_groups is false, x -> y -> z stays in fallback.
+        let mut st2 = DirectTickState::new();
+        for tf in [px, py, pz] {
+            st2.cached_fallback.push((tf, 0x2000));
+        }
+        promote_direct_chains(&mut st2, false, false);
+        assert!(st2.cached_groups[0].is_empty());
+        assert_eq!(st2.cached_fallback.len(), 3);
     }
 }
