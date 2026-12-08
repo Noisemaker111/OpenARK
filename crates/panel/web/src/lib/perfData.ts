@@ -61,6 +61,18 @@ export interface ClientGpuBaselineRow {
 // Chronological log of every shipped performance & smoothness update (newest first).
 export const PERF_UPDATES: PerfUpdate[] = [
   {
+    id: "server-ram-wave-8",
+    date: "2026-12-08",
+    area: "server",
+    scope: "Server RAM & Boot · Wave 8 (Lazy QueryOnly PhysX)",
+    title: "Cut Gen2 uncompressed RAM by 9.56 GB (-70%) & boot by 68 s",
+    headline: "Gen2 13,730 → 4,172 MB RSS (-70%) · Island 79.5 s boot",
+    detail:
+      "Eliminated all 1,832,260 query-only ISM PhysX bodies on Gen2 (917k deferred behind a hot-swap-persistent 2D grid + BVH spatial query bridge, plus 945k zero-shape dead body shells skipped) while keeping 100% of solid collision bodies native in PhysX (256/256 ray/overlap/sweep parity, 0 mismatches). Cut Gen2 uncompressed heap by another 1.73 GB to 3,614 MB alloc / 4,172 MB RSS and sped up cold boot 27–32% (Gen2 252 → 185 s, Island 116 → 79.5 s).",
+    outcome: "hosting_economics",
+    commit: "854a144",
+  },
+  {
     id: "server-ram-wave-7",
     date: "2026-12-08",
     area: "server",
@@ -304,7 +316,7 @@ export const ECONOMICS_COMPARE: Compare[] = [
     unit: "MiB",
     stock: 5871,
     ours: 638,
-    how: "Waves 1–7 on live The Island save + mods: 638 MiB settled idle (~515–580 MiB without bench harness); uncompressed Island cut -56.8% (2,537 MB) and Gen2 cut -57.3% (13,730 → 5,869 MB RSS)",
+    how: "Waves 1–8 on live saves + 4 mods: Island 638 MiB settled physical (~515–580 MiB without bench) & 2,335 MB RSS uncompressed (-60.2%); Gen2 uncompressed cut -69.6% (13,730 → 4,172 MB RSS / 3,614 MB alloc)",
   },
   {
     what: "Active 30-player map CPU (all threads)",
@@ -338,8 +350,8 @@ export const ECONOMICS_WINS: WinRow[] = [
   {
     what: "Cold server boot (The Island, 4 mods)",
     before: "159 s (~200 s stock)",
-    after: "90 s (1.8× faster)",
-    outcome: "Zero-header allocator, trimmed stasised dino anims, and faster startup cut cold boot time nearly in half.",
+    after: "79.5 s (2.0× faster; Gen2 252 → 185 s)",
+    outcome: "Zero-header allocator, lazy foliage, and skipping 1.83M query-only PhysX bodies cut cold boot time in half.",
   },
   {
     what: "Live 6-map idle CPU draw",
@@ -538,8 +550,8 @@ export const DAY30_WINS: WinRow[] = [
   {
     what: "Uncompressed server memory before zswap",
     before: "5,871 MiB Island · 13,730 MB Gen2 stock",
-    after: "2,470 MiB Island (-58%) · 5,802 MB Gen2 (-58%)",
-    outcome: "Lazy foliage harvesting, 68k dead server particle/audio components destroyed, zone/CDO array dedup, stasised dino anim trims, and 4 GB ArkCas sharing cut uncompressed heap more than in half before zswap even runs.",
+    after: "2,268 MiB Island (-61%) · 4,105 MB Gen2 (-70%)",
+    outcome: "Lazy QueryOnly ISM PhysX (1.83M bodies removed, 100% solid bodies kept), lazy foliage harvesting, 68k dead server particle/audio components destroyed, and 4 GB ArkCas sharing slash uncompressed RAM 61–70% before zswap even runs.",
   },
   {
     what: "Live-mod layer CPU & file-watch hygiene",
@@ -572,8 +584,8 @@ export const TIMETOFUN_WINS: WinRow[] = [
   {
     what: "Cold server boot (The Island, 4 mods)",
     before: "159 s (~200 s stock)",
-    after: "90 s (1.8× faster)",
-    outcome: "Faster startup allocator and trimmed boot path bring a cold server online nearly twice as fast.",
+    after: "79.5 s (2.0× faster)",
+    outcome: "Faster startup allocator, lazy foliage, and deferring query-only PhysX bodies bring a cold server online twice as fast.",
   },
   {
     what: "Finding our servers & scrolling the browser",
