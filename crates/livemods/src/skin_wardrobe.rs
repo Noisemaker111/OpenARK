@@ -191,6 +191,7 @@ pub struct OwnedSkin {
 pub struct OwnedSkinsRecord {
     pub steam64: String,
     pub updated_s: u64,
+    pub initial_pocket_swept: bool,
     pub skins: Vec<OwnedSkin>,
 }
 
@@ -199,6 +200,7 @@ impl OwnedSkinsRecord {
         Self {
             steam64: steam64.to_string(),
             updated_s,
+            initial_pocket_swept: false,
             skins: Vec::new(),
         }
     }
@@ -219,6 +221,7 @@ impl OwnedSkinsRecord {
         let doc = json!({
             "steam64": self.steam64,
             "updated_s": self.updated_s,
+            "initial_pocket_swept": self.initial_pocket_swept,
             "skins": skins,
         });
         serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".into())
@@ -228,6 +231,7 @@ impl OwnedSkinsRecord {
         let v: Value = serde_json::from_str(raw).ok()?;
         let steam64 = v.get("steam64")?.as_str()?.to_string();
         let updated_s = v.get("updated_s").and_then(Value::as_u64).unwrap_or(0);
+        let initial_pocket_swept = v.get("initial_pocket_swept").and_then(Value::as_bool).unwrap_or(false);
         let mut skins = Vec::new();
         if let Some(arr) = v.get("skins").and_then(Value::as_array) {
             for item in arr {
@@ -240,7 +244,7 @@ impl OwnedSkinsRecord {
                 skins.push(OwnedSkin { bp: bp.to_string(), name, cat, icon });
             }
         }
-        Some(Self { steam64, updated_s, skins })
+        Some(Self { steam64, updated_s, initial_pocket_swept, skins })
     }
 }
 
@@ -303,6 +307,24 @@ pub fn persist_owned_skins_union(
         let body = format!("{}\n", rec.to_json_pretty());
         atomic_write_logged("skin_wardrobe", &path, &body);
     }
+    (delta, rec.skins.len())
+}
+
+/// Marks `initial_pocket_swept = true` and union-merges any skins captured from the player's
+/// existing pocket into `<dir>/<steam64>.json` atomically BEFORE removing them from inventory.
+pub fn mark_initial_pocket_swept(
+    dir: &Path,
+    steam64: u64,
+    captured: &[OwnedSkin],
+    now_s: u64,
+) -> (usize, usize) {
+    let path = owned_skins_path(dir, steam64);
+    let mut rec = load_owned_skins(dir, steam64);
+    let delta = union_merge_skins(&mut rec.skins, captured);
+    rec.initial_pocket_swept = true;
+    rec.updated_s = now_s;
+    let body = format!("{}\n", rec.to_json_pretty());
+    atomic_write_logged("skin_wardrobe", &path, &body);
     (delta, rec.skins.len())
 }
 
@@ -405,6 +427,7 @@ mod live {
         gm: usize,
         class_cache: HashMap<String, usize>,
         limiter: ClaimRateLimiter,
+        swept_checked: HashSet<u64>,
     }
 
     thread_local! {
@@ -414,6 +437,7 @@ mod live {
             gm: 0,
             class_cache: HashMap::new(),
             limiter: ClaimRateLimiter::new(CLAIM_COOLDOWN_MS),
+            swept_checked: HashSet::new(),
         });
     }
 
@@ -476,6 +500,85 @@ mod live {
                 true
             });
         });
+        sweep_existing_pockets_once(gm);
+    }
+
+    /// One-time automatic pocket cleanup per player (persisted via `initial_pocket_swept`):
+    /// captures every safe unequipped cosmetic already sitting in a player's pocket into
+    /// `owned-skins/<steam64>.json` FIRST, then removes them from the pocket so existing
+    /// characters are cleaned up immediately when the feature activates — without ever
+    /// stripping skins the player intentionally claims from their wardrobe later.
+    fn sweep_existing_pockets_once(gm: usize) {
+        if !unsafe { is_valid_uobj(gm) } {
+            return;
+        }
+        let skins_dir = STATE.with(|s| s.borrow().skins_dir.clone());
+        let on = players::connected(gm);
+        for p in on {
+            let steam64 = players::steam_id_with_gm(gm, p);
+            if steam64 == 0 {
+                continue;
+            }
+            let already_checked = STATE.with(|s| s.borrow().swept_checked.contains(&steam64));
+            if already_checked {
+                continue;
+            }
+            let rec = load_owned_skins(&skins_dir, steam64);
+            if rec.initial_pocket_swept {
+                STATE.with(|s| {
+                    s.borrow_mut().swept_checked.insert(steam64);
+                });
+                continue;
+            }
+            let inv = resolve_player_inventory(p.pc);
+            if inv == 0 {
+                continue;
+            }
+            let off = reflect::offset(inv, "InventoryItems").unwrap_or(LINUX_INV_ITEMS);
+            let (data, num) = unsafe { read_tarray(inv + off) };
+            let mut candidates: Vec<([u32; 2], OwnedSkin)> = Vec::new();
+            if !data.is_null() && num > 0 && num <= 10_000 {
+                let ptrs = data as *const usize;
+                for i in 0..num {
+                    let item = unsafe { *ptrs.add(i) };
+                    if !unsafe { is_valid_uobj(item) } {
+                        continue;
+                    }
+                    let cls = reflect::obj_class(item);
+                    let Some((_, skin)) = cosmetic_candidate_for_class(cls) else {
+                        continue;
+                    };
+                    let id_off = reflect::offset(item, "ItemID").unwrap_or(PRIMAL_ITEM_ID);
+                    let item_id = unsafe { std::ptr::read_unaligned((item + id_off) as *const [u32; 2]) };
+                    if item_id != [0, 0] {
+                        candidates.push((item_id, skin));
+                    }
+                }
+            }
+            let captured: Vec<OwnedSkin> = candidates.iter().map(|(_, s)| s.clone()).collect();
+            let (_, total_owned) = mark_initial_pocket_swept(&skins_dir, steam64, &captured, now_unix_s());
+            let mut stripped = 0usize;
+            for (item_id, _) in candidates {
+                if remove_item(inv, item_id, true, false) {
+                    stripped += 1;
+                }
+            }
+            STATE.with(|s| {
+                s.borrow_mut().swept_checked.insert(steam64);
+            });
+            if stripped > 0 {
+                send_hud_notice(
+                    p.pc,
+                    &format!(
+                        "Moved {stripped} skin(s) out of your pocket — claim anytime free in a Cooking Pot or Smithy"
+                    ),
+                );
+            }
+            eprintln!(
+                "livemods: skin_wardrobe: initial pocket sweep for {} ({steam64}): moved={stripped} total_owned={total_owned}",
+                players::name(p)
+            );
+        }
     }
 
     fn resolve_pc_steam64(pc: usize) -> u64 {
