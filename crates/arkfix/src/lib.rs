@@ -72,14 +72,12 @@ pub(crate) const BIT_STATIONARY_MOVE: u64 = 1 << 29;
 pub(crate) const BIT_STATIONARY_DINO_ACTOR: u64 = 1 << 30;
 pub(crate) const BIT_PHYSX_30HZ: u64 = 1 << 31;
 pub(crate) const BIT_IDLE_EVENT_POLL: u64 = 1 << 32;
+pub(crate) const BIT_ADAPTIVE_LEVEL_BP: u64 = 1 << 33;
 
-thread_local! {
-    /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed in `start_frame` so hot
-    /// game-thread hooks (`adaptive_*`, `fast_process_latent_actions`, `phys_tick_scene`) check
-    /// feature bits in 1 TLS load instead of chasing atomic host pointers 40,000x/s.
-    static GT_FRAME_MASK: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
-    static GT_FRAME_MASK_INIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
+/// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
+/// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
+/// overhead in `-fPIC` cdylib) for hot game-thread hooks.
+static GT_FRAME_MASK: AtomicU64 = AtomicU64::new(u64::MAX);
 
 #[inline]
 pub(crate) fn refresh_gt_frame_mask() -> u64 {
@@ -91,20 +89,13 @@ pub(crate) fn refresh_gt_frame_mask() -> u64 {
             0
         }
     };
-    GT_FRAME_MASK.with(|c| c.set(m));
-    GT_FRAME_MASK_INIT.with(|c| c.set(true));
+    GT_FRAME_MASK.store(m, Ordering::Relaxed);
     m
 }
 
-#[inline]
+#[inline(always)]
 pub(crate) fn active_gt_fast(bit: u64) -> bool {
-    GT_FRAME_MASK_INIT.with(|init| {
-        if init.get() {
-            GT_FRAME_MASK.with(|c| (c.get() & bit) != 0)
-        } else {
-            active(bit)
-        }
-    })
+    (GT_FRAME_MASK.load(Ordering::Relaxed) & bit) != 0
 }
 
 #[inline]
