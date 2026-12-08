@@ -1,5 +1,6 @@
 //! Direct and transitive call-graph traversal (`calls`, `callers`, `cg`).
 use super::is_boilerplate;
+use crate::outln;
 use crate::win_index::WinIndex;
 use std::collections::HashSet;
 
@@ -21,10 +22,10 @@ pub fn cmd_callgraph(
 
     for (hi, &fid) in hits.iter().take(4).enumerate() {
         if hi > 0 {
-            println!();
+            outln!();
         }
         let f = &idx.funcs[fid];
-        println!("{:08x}  {}  (size {:#x})", f.rva, f.pretty, f.size);
+        outln!("{:08x}  {}  (size {:#x})", f.rva, f.pretty, f.size);
 
         if want_callers {
             let vts = idx.vtables_for_func(fid as u32);
@@ -37,12 +38,12 @@ pub fn cmd_callgraph(
                 if vts.len() > 6 {
                     vt_strs.push(format!("+{} more", vts.len() - 6));
                 }
-                println!("  vtable: {}", vt_strs.join(", "));
+                outln!("  vtable: {}", vt_strs.join(", "));
             }
             let direct = idx.func_callers(fid);
-            println!("  callers ({}):", direct.len());
+            outln!("  callers ({}):", direct.len());
             if direct.is_empty() {
-                println!("    (none direct)");
+                outln!("    (none direct)");
             } else {
                 let mut visited = HashSet::new();
                 visited.insert(fid);
@@ -52,9 +53,9 @@ pub fn cmd_callgraph(
 
         if want_callees {
             let direct = idx.func_callees(fid);
-            println!("  callees ({}):", direct.len());
+            outln!("  callees ({}):", direct.len());
             if direct.is_empty() {
-                println!("    (none direct)");
+                outln!("    (none direct)");
             } else {
                 let mut visited = HashSet::new();
                 visited.insert(fid);
@@ -63,7 +64,7 @@ pub fn cmd_callgraph(
         }
     }
     if hits.len() > 4 {
-        println!("\n... ({} total functions matched {query:?}; narrow query for exact match)", hits.len());
+        outln!("\n... ({} total functions matched {query:?}; narrow query for exact match)", hits.len());
     }
 }
 
@@ -94,13 +95,13 @@ fn print_cg_tree(
             continue;
         }
         if shown >= limit {
-            println!("{indent}... (+{} more)", list.len() - shown - hidden_bp);
+            outln!("{indent}... (+{} more)", list.len() - shown - hidden_bp);
             break;
         }
         shown += 1;
         let arrow = if is_callers { "<-" } else { "->" };
         let cycle = visited.contains(&next);
-        println!(
+        outln!(
             "{indent}{arrow} {:08x}  {}{}",
             nf.rva,
             nf.pretty,
@@ -113,7 +114,7 @@ fn print_cg_tree(
         }
     }
     if hidden_bp > 0 && cur_depth == 1 {
-        println!("{indent}(+ {hidden_bp} runtime/container helpers hidden; pass --all to include)");
+        outln!("{indent}(+ {hidden_bp} runtime/container helpers hidden; pass --all to include)");
     }
 }
 

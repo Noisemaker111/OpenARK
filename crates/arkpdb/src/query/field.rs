@@ -1,5 +1,6 @@
 //! PDB class/field offset xref query across indexed Win64 functions.
 use super::{exact_mem_rw, format_rw, func_class, parse_hex_or_dec, pe_func_slice};
+use crate::outln;
 use crate::types::{InheritedField, Types};
 use crate::win_index::{WinIndex, RW_WRITE};
 use iced_x86::{Decoder, DecoderOptions, Formatter, Instruction, InstructionInfoFactory, IntelFormatter, Register};
@@ -74,9 +75,9 @@ pub fn cmd_field(
                 if subs.len() == 1 {
                     Some(subs[0])
                 } else if subs.len() > 1 {
-                    println!("Multiple fields on {class_name} match {fname:?}:");
+                    outln!("Multiple fields on {class_name} match {fname:?}:");
                     for s in subs.iter().take(20) {
-                        println!("  +{:#06x}  {} {}  [{}]", s.offset, s.ty_name, s.name, s.owner);
+                        outln!("  +{:#06x}  {} {}  [{}]", s.offset, s.ty_name, s.name, s.owner);
                     }
                     std::process::exit(0);
                 } else {
@@ -99,11 +100,11 @@ pub fn cmd_field(
         )
     };
 
-    println!("{header_desc}{}", bitfield_note.as_deref().unwrap_or(""));
+    outln!("{header_desc}{}", bitfield_note.as_deref().unwrap_or(""));
 
     let raw_hits = idx.field_refs_range(disp, disp + span);
     if raw_hits.is_empty() {
-        println!("no functions access +{disp:#x}..+{:#x}", disp + span);
+        outln!("no functions access +{disp:#x}..+{:#x}", disp + span);
         return;
     }
 
@@ -155,7 +156,7 @@ pub fn cmd_field(
     sort_tier(&mut tier2);
     sort_tier(&mut tier3);
 
-    println!(
+    outln!(
         "hits: {} own/derived, {} related, {} other  (offset +{disp:#x}{})",
         tier1.len(),
         tier2.len(),
@@ -176,10 +177,10 @@ pub fn cmd_field(
         if list.is_empty() {
             return;
         }
-        println!("\n[{label}]");
+        outln!("\n[{label}]");
         for &(fid, flags) in list.iter().take(limit) {
             let f = &idx.funcs[fid];
-            println!("  {}  {:08x}  {}", format_rw(flags), f.rva, f.pretty);
+            outln!("  {}  {:08x}  {}", format_rw(flags), f.rva, f.pretty);
             if show_insns {
                 if let Some(ref pe) = pe {
                     if let Some(code) = pe_func_slice(pe, idx.image_base, f.rva, f.size) {
@@ -215,20 +216,20 @@ pub fn cmd_field(
                                     text.clear();
                                     fmt.format(&ins, &mut text);
                                     let off_in_fn = ins.ip().wrapping_sub(idx.image_base) as u32 - f.rva;
-                                    println!("        {} +{:#05x}  {text}", format_rw(rw), off_in_fn);
+                                    outln!("        {} +{:#05x}  {text}", format_rw(rw), off_in_fn);
                                     shown += 1;
                                 }
                             }
                         }
                         if total > shown {
-                            println!("        ... (+{} more accesses in this function)", total - shown);
+                            outln!("        ... (+{} more accesses in this function)", total - shown);
                         }
                     }
                 }
             }
         }
         if list.len() > limit {
-            println!("  ... (+{} more in [{label}]; pass --all to list)", list.len() - limit);
+            outln!("  ... (+{} more in [{label}]; pass --all to list)", list.len() - limit);
         }
     };
 
@@ -242,7 +243,7 @@ pub fn cmd_field(
         let lim3 = if show_all { 200 } else { 20 };
         print_group("other functions at same offset", &tier3, lim3, tier1.len() + tier2.len() < 5);
     } else if !tier3.is_empty() {
-        println!(
+        outln!(
             "\n(+ {} other unrelated functions touch +{disp:#x}; pass --all to show)",
             tier3.len()
         );

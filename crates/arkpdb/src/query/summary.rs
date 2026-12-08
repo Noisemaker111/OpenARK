@@ -1,6 +1,7 @@
 //! Single-function typed register, field, callee, and branch dataflow summary.
 use super::{exact_mem_rw, format_rw, func_class, is_boilerplate, norm_reg, pe_func_slice};
 use crate::linux_index::{default_map_path, LinuxMap};
+use crate::outln;
 use crate::scan::{demangle_full, is_notable_f32, is_notable_f64, is_notable_int_const, pe_read_bytes, pe_string_at};
 use crate::types::{InheritedField, Types};
 use crate::win_index::{WinIndex, RW_READ};
@@ -216,7 +217,7 @@ pub fn cmd_summary(
 
     for (hi, &fid) in hits.iter().take(2).enumerate() {
         if hi > 0 {
-            println!("\n{}", "=".repeat(72));
+            outln!("\n{}", "=".repeat(72));
         }
         let f = &idx.funcs[fid];
         let full_sig = demangle_full(&f.mangled);
@@ -670,8 +671,8 @@ pub fn cmd_summary(
         }
 
         // ---- Print concise summary ----
-        println!("{:08x}  {full_sig}", f.rva);
-        println!(
+        outln!("{:08x}  {full_sig}", f.rva);
+        outln!(
             "  size: {:#x} ({} insns, {} branches, {} loops)",
             f.size,
             insns.len(),
@@ -684,7 +685,7 @@ pub fn cmd_summary(
                     .iter()
                     .map(|(a, sz)| format!("{a:#x} (size {sz:#x})"))
                     .collect();
-                println!("  linux map: {}", s.join(", "));
+                outln!("  linux map: {}", s.join(", "));
             }
         }
 
@@ -697,7 +698,7 @@ pub fn cmd_summary(
                 .take(4)
                 .map(|&(vi, slot)| format!("{}[{slot}]", idx.vtables[vi].class_name))
                 .collect();
-            println!("  vtable: {}", s.join(", "));
+            outln!("  vtable: {}", s.join(", "));
         }
         if !callers.is_empty() {
             let names: Vec<&str> = callers
@@ -710,37 +711,37 @@ pub fn cmd_summary(
             } else {
                 String::new()
             };
-            println!("  callers ({}): {}{more}", callers.len(), names.join(", "));
+            outln!("  callers ({}): {}{more}", callers.len(), names.join(", "));
         }
 
         // Strings
         if !strings_seen.is_empty() {
-            println!("\n  strings ({}):", strings_seen.len());
+            outln!("\n  strings ({}):", strings_seen.len());
             for (off, s) in strings_seen.iter().take(if show_all { 100 } else { 16 }) {
-                println!("    +{off:#05x}  {s}");
+                outln!("    +{off:#05x}  {s}");
             }
             if !show_all && strings_seen.len() > 16 {
-                println!("    ... (+{} more)", strings_seen.len() - 16);
+                outln!("    ... (+{} more)", strings_seen.len() - 16);
             }
         }
 
         // Constants
         if !consts_seen.is_empty() {
-            println!("\n  constants ({}):", consts_seen.len());
+            outln!("\n  constants ({}):", consts_seen.len());
             let items: Vec<String> = consts_seen
                 .iter()
                 .take(if show_all { 60 } else { 18 })
                 .map(|(off, s)| format!("{s} @+{off:#x}"))
                 .collect();
-            println!("    {}", items.join(", "));
+            outln!("    {}", items.join(", "));
         }
 
         // Field accesses by name
         if !field_accesses.is_empty() {
-            println!("\n  fields ({}):", field_accesses.len());
+            outln!("\n  fields ({}):", field_accesses.len());
             for ((owner, disp), (rw, lbl, offs)) in &field_accesses {
                 let off_s: Vec<String> = offs.iter().map(|o| format!("+{o:#x}")).collect();
-                println!(
+                outln!(
                     "    {}  {owner}  +{disp:#06x}  {lbl}  @ {}",
                     format_rw(*rw),
                     off_s.join(",")
@@ -754,7 +755,7 @@ pub fn cmd_summary(
                 .take(lim)
                 .map(|(d, (rw, _))| format!("{}+{d:#x}", format_rw(*rw).trim()))
                 .collect();
-            println!(
+            outln!(
                 "\n  untyped offsets ({}, pass --class <Type> to name): {}",
                 untyped_accesses.len(),
                 items.join(", ")
@@ -775,25 +776,25 @@ pub fn cmd_summary(
             .collect();
         let hidden_bp = call_order.len() - visible_calls.len();
         if !visible_calls.is_empty() || hidden_bp > 0 {
-            println!("\n  calls ({} shown, {hidden_bp} boilerplate hidden):", visible_calls.len());
+            outln!("\n  calls ({} shown, {hidden_bp} boilerplate hidden):", visible_calls.len());
             let lim = if show_all { 200 } else { 35 };
             for (cname, off, cnt) in visible_calls.iter().take(lim) {
                 let mult = if *cnt > 1 { format!("  x{cnt}") } else { String::new() };
-                println!("    +{off:#05x}  {cname}{mult}");
+                outln!("    +{off:#05x}  {cname}{mult}");
             }
             if visible_calls.len() > lim {
-                println!("    ... (+{} more; pass --all)", visible_calls.len() - lim);
+                outln!("    ... (+{} more; pass --all)", visible_calls.len() - lim);
             }
         }
 
         // Loops & branch guards
         if !loops.is_empty() || !guards.is_empty() {
-            println!("\n  control flow:");
+            outln!("\n  control flow:");
             for (hdr, back) in loops.iter().take(8) {
-                println!("    loop  +{hdr:#05x}..+{back:#05x}");
+                outln!("    loop  +{hdr:#05x}..+{back:#05x}");
             }
             for g in guards.iter().take(if show_all { 30 } else { 10 }) {
-                println!("    {g}");
+                outln!("    {g}");
             }
         }
     }
