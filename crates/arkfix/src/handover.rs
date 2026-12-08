@@ -1,8 +1,10 @@
 //! Background-prepared standby handover: stages fixed-port sockets, gates on inotify, and swaps via dup2.
 use ark_contracts::kv::atomic_write;
 use ark_contracts::paths::{HANDOVER_ABORT, HANDOVER_ERROR, HANDOVER_GO, HANDOVER_READY};
-use ark_server_abi::offsets::{SORT_ACTOR_LIST, WORLD_FLAGS, WORLD_PERSISTENT_LEVEL};
-use ark_server_abi::ue::{FString, make_fstring};
+use ark_server_abi::offsets::{
+    FMEMORY_FREE, LEVEL_ACTORS, SORT_ACTOR_LIST, WORLD_FLAGS, WORLD_PERSISTENT_LEVEL,
+};
+use ark_server_abi::ue::{FString, TArray, make_fstring};
 use ark_server_abi::watch::DirWatch;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -365,6 +367,76 @@ fn activate_sockets() -> Result<(), String> {
     Ok(())
 }
 
+pub const HANDOVER_LIVE: &str = "live";
+
+const FMEMORY_REALLOC_ADDR: usize = 0x1affe70;
+const STEAM_B_LOGGED_ON_SLOT: usize = 8;
+const STEAM_GET_STEAM_ID_SLOT: usize = 10;
+
+/// Sanity check for a Steam GameServer / AnonGameServer `CSteamID`
+/// (universe 1..=4, account type 3 = GameServer or 4 = AnonGameServer, non-zero account id).
+pub(crate) fn is_valid_steam_server_id(id: u64) -> bool {
+    let universe = (id >> 56) & 0xff;
+    let acct_type = (id >> 52) & 0xf;
+    let acct_id = id & 0xffff_ffff;
+    (1..=4).contains(&universe) && matches!(acct_type, 3 | 4) && acct_id != 0
+}
+
+fn query_steam_owning_id() -> Option<u64> {
+    type SteamGameServerFn = unsafe extern "C" fn() -> *mut c_void;
+    type FlatGetSteamIdFn = unsafe extern "C" fn(*mut c_void) -> u64;
+    type BLoggedOnFn = unsafe extern "C" fn(*mut c_void) -> bool;
+    type GetSteamIdFn = unsafe extern "C" fn(*mut c_void) -> u64;
+
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"SteamGameServer".as_ptr()) };
+    if sym.is_null() {
+        return None;
+    }
+    let get_gs: SteamGameServerFn = unsafe { std::mem::transmute(sym) };
+    let gs = unsafe { get_gs() };
+    if gs.is_null() {
+        return None;
+    }
+
+    let flat = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"SteamAPI_ISteamGameServer_GetSteamID".as_ptr()) };
+    if !flat.is_null() {
+        let flat_fn: FlatGetSteamIdFn = unsafe { std::mem::transmute(flat) };
+        let id = unsafe { flat_fn(gs) };
+        return is_valid_steam_server_id(id).then_some(id);
+    }
+
+    let vt = unsafe { *(gs as *const *const usize) };
+    if vt.is_null() {
+        return None;
+    }
+    let logged_on_ptr = unsafe { *vt.add(STEAM_B_LOGGED_ON_SLOT) };
+    let get_id_ptr = unsafe { *vt.add(STEAM_GET_STEAM_ID_SLOT) };
+    if logged_on_ptr == 0 || get_id_ptr == 0 {
+        return None;
+    }
+    let b_logged_on: BLoggedOnFn = unsafe { std::mem::transmute(logged_on_ptr) };
+    if !unsafe { b_logged_on(gs) } {
+        return None;
+    }
+    let get_id: GetSteamIdFn = unsafe { std::mem::transmute(get_id_ptr) };
+    let id = unsafe { get_id(gs) };
+    is_valid_steam_server_id(id).then_some(id)
+}
+
+pub(crate) fn format_handover_ready(pid: u32, owning_id: Option<u64>) -> String {
+    match owning_id {
+        Some(id) => format!("pid={pid}\nowning_id={id}\n"),
+        None => format!("pid={pid}\n"),
+    }
+}
+
+pub(crate) fn format_handover_live(pid: u32, owning_id: Option<u64>, resume_ms: f64) -> String {
+    match owning_id {
+        Some(id) => format!("pid={pid}\nowning_id={id}\nresume_ms={resume_ms:.1}\n"),
+        None => format!("pid={pid}\nresume_ms={resume_ms:.1}\n"),
+    }
+}
+
 fn wait_at_gate(point: GatePoint) {
     let Some(dir) = gate_dir() else { return };
     if !STANDBY.load(Ordering::Acquire) {
@@ -374,12 +446,18 @@ fn wait_at_gate(point: GatePoint) {
         eprintln!("arkfix: handover could not create gate dir {}: {e}", dir.display());
         std::process::exit(1);
     }
-    let body = format!("{}\n", std::process::id());
+    let ready_owning = query_steam_owning_id();
+    let body = format_handover_ready(std::process::id(), ready_owning);
     if let Err(e) = atomic_write(&dir.join(HANDOVER_READY), &body) {
         eprintln!("arkfix: handover could not write ready marker: {e}");
         std::process::exit(1);
     }
-    eprintln!("arkfix: handover ready at {} (boot {:.1} s); waiting for go", point.label(), since_boot_ms() / 1000.0);
+    eprintln!(
+        "arkfix: handover ready at {} (boot {:.1} s, owning_id={}); waiting for go",
+        point.label(),
+        since_boot_ms() / 1000.0,
+        ready_owning.map(|v| v.to_string()).unwrap_or_else(|| "none".into())
+    );
     let signal = DirWatch::wait_for_file(dir, &[HANDOVER_GO, HANDOVER_ABORT]);
     if signal == HANDOVER_ABORT {
         eprintln!("arkfix: handover aborted while waiting");
@@ -400,7 +478,11 @@ fn wait_at_gate(point: GatePoint) {
         std::process::exit(1);
     }
     crate::hotswap::write_boot_receipt_now();
-    eprintln!("arkfix: handover resumed at {} after {:.1} ms", point.label(), t0.elapsed().as_secs_f64() * 1000.0);
+    let resume_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let live_owning = query_steam_owning_id().or(ready_owning);
+    let live_body = format_handover_live(std::process::id(), live_owning, resume_ms);
+    let _ = atomic_write(&dir.join(HANDOVER_LIVE), &live_body);
+    eprintln!("arkfix: handover resumed at {} after {resume_ms:.1} ms", point.label());
 }
 
 pub fn on_load_from_file(world: usize, map_file: usize, orig: extern "C" fn(usize, usize) -> bool) -> bool {
@@ -427,6 +509,121 @@ pub fn on_load_from_file(world: usize, map_file: usize, orig: extern "C" fn(usiz
     orig(world, map_file)
 }
 
+struct RouteInitGuard;
+
+impl RouteInitGuard {
+    fn enter() -> Self {
+        crate::loadfix::enter_route_actor_init();
+        Self
+    }
+}
+
+impl Drop for RouteInitGuard {
+    fn drop(&mut self) {
+        crate::loadfix::exit_route_actor_init();
+    }
+}
+
+/// Runs `route` over ONLY the newly appended delta actor slice `[old_num..new_num]` inside
+/// `actors` by temporarily swapping `actors` to a freshly allocated buffer containing
+/// `[old_num..new_num]`, then restoring the original backing array and merging back any slot
+/// mutations or child actors spawned during `RouteActorInitialize`.
+///
+/// Never places an interior pointer into `actors.data`, so `Level->Actors.Add()` reallocations
+/// inside `BeginPlay` remain safe. Returns `(delta_actors_initialized, extra_spawned)`.
+unsafe fn run_delta_slice_route_init<Alloc, Free, Route>(
+    actors: *mut TArray<usize>,
+    old_num: i32,
+    mut alloc: Alloc,
+    mut free: Free,
+    mut route: Route,
+) -> (usize, usize)
+where
+    Alloc: FnMut(*mut c_void, usize) -> *mut c_void,
+    Free: FnMut(*mut c_void),
+    Route: FnMut(*mut TArray<usize>),
+{
+    let orig_data = unsafe { (*actors).data };
+    let orig_num = unsafe { (*actors).num };
+    let orig_max = unsafe { (*actors).max };
+    if old_num <= 0 || orig_num <= old_num || orig_data.is_null() {
+        route(actors);
+        return (orig_num.max(0) as usize, 0);
+    }
+
+    let delta_len = (orig_num - old_num) as usize;
+    let temp_cap = delta_len.saturating_add(256).max(64);
+    let temp_raw = alloc(std::ptr::null_mut(), temp_cap * std::mem::size_of::<usize>()) as *mut usize;
+    if temp_raw.is_null() {
+        route(actors);
+        return (orig_num as usize, 0);
+    }
+
+    unsafe {
+        std::ptr::copy_nonoverlapping(orig_data.add(old_num as usize), temp_raw, delta_len);
+        (*actors).data = temp_raw;
+        (*actors).num = delta_len as i32;
+        (*actors).max = temp_cap as i32;
+    }
+
+    route(actors);
+
+    let after_data = unsafe { (*actors).data };
+    let after_num = unsafe { (*actors).num }.max(0) as usize;
+
+    unsafe {
+        (*actors).data = orig_data;
+        (*actors).num = orig_num;
+        (*actors).max = orig_max;
+    }
+
+    let mut extra_spawned = 0usize;
+    if !after_data.is_null() {
+        let copy_back = after_num.min(delta_len);
+        if copy_back > 0 {
+            unsafe {
+                std::ptr::copy_nonoverlapping(after_data, (*actors).data.add(old_num as usize), copy_back);
+            }
+        }
+        if after_num < delta_len {
+            unsafe { (*actors).num = old_num + after_num as i32 };
+        } else if after_num > delta_len {
+            extra_spawned = after_num - delta_len;
+            let needed = (orig_num as usize).saturating_add(extra_spawned);
+            if needed > unsafe { (*actors).max } as usize {
+                let new_cap = needed.saturating_add(64);
+                let grown = alloc(
+                    unsafe { (*actors).data } as *mut c_void,
+                    new_cap * std::mem::size_of::<usize>(),
+                ) as *mut usize;
+                if !grown.is_null() {
+                    unsafe {
+                        (*actors).data = grown;
+                        (*actors).max = new_cap as i32;
+                    }
+                } else {
+                    extra_spawned = (unsafe { (*actors).max } as usize).saturating_sub(orig_num as usize);
+                }
+            }
+            if extra_spawned > 0 {
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        after_data.add(delta_len),
+                        (*actors).data.add(orig_num as usize),
+                        extra_spawned,
+                    );
+                    (*actors).num = orig_num + extra_spawned as i32;
+                }
+            }
+        }
+        if after_data != unsafe { (*actors).data } {
+            free(after_data as *mut c_void);
+        }
+    }
+
+    (delta_len, extra_spawned)
+}
+
 fn apply_delta_save() -> Result<(), String> {
     let Ok(delta) = std::env::var("ARKFIX_HANDOVER_DELTA") else { return Ok(()) };
     if delta.is_empty() {
@@ -449,6 +646,17 @@ fn apply_delta_save() -> Result<(), String> {
     let sort_fn: extern "C" fn(usize) = unsafe { std::mem::transmute(SORT_ACTOR_LIST) };
 
     let persistent_level = unsafe { *((world + WORLD_PERSISTENT_LEVEL) as *const usize) };
+    let actors_ptr = if persistent_level != 0 {
+        (persistent_level + LEVEL_ACTORS) as *mut TArray<usize>
+    } else {
+        std::ptr::null_mut()
+    };
+    let old_actors_num = if !actors_ptr.is_null() {
+        unsafe { (*actors_ptr).num }
+    } else {
+        0
+    };
+
     let flags_ptr = (world + WORLD_FLAGS) as *mut u32;
     let live_flags = unsafe { *flags_ptr };
     let warm_flags = LOAD_WORLD_FLAGS.load(Ordering::Acquire);
@@ -460,9 +668,23 @@ fn apply_delta_save() -> Result<(), String> {
     let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
     let t1 = Instant::now();
-    if ok && persistent_level != 0 {
-        route_fn(persistent_level);
-    }
+    let (delta_in, extra_spawned) = if ok && !actors_ptr.is_null() {
+        let _guard = RouteInitGuard::enter();
+        let realloc_fn: extern "C" fn(*mut c_void, usize, u32) -> *mut c_void =
+            unsafe { std::mem::transmute(FMEMORY_REALLOC_ADDR) };
+        let free_fn: extern "C" fn(*mut c_void) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+        unsafe {
+            run_delta_slice_route_init(
+                actors_ptr,
+                old_actors_num,
+                |ptr, bytes| realloc_fn(ptr, bytes, 0),
+                |ptr| free_fn(ptr),
+                |_| route_fn(persistent_level),
+            )
+        }
+    } else {
+        (0, 0)
+    };
     let init_ms = t1.elapsed().as_secs_f64() * 1000.0;
     unsafe { *flags_ptr = live_flags };
 
@@ -474,7 +696,7 @@ fn apply_delta_save() -> Result<(), String> {
 
     crate::invalidate_tick_caches();
     eprintln!(
-        "arkfix: handover delta applied ({delta}): load={load_ms:.1} ms, init={init_ms:.1} ms, sort={sort_ms:.1} ms, ok={ok}"
+        "arkfix: handover delta applied ({delta}): load={load_ms:.1} ms, init={init_ms:.1} ms (slice={delta_in}, +{extra_spawned} spawned, warm_base={old_actors_num}), sort={sort_ms:.1} ms, ok={ok}"
     );
     if !ok {
         return Err(format!("UWorld::LoadFromFile({delta}) returned false"));
@@ -491,5 +713,81 @@ pub fn wait_at_load_world() {
 pub fn wait_at_first_tick() {
     if GATE_AT_TICK.load(Ordering::Relaxed) {
         wait_at_gate(GatePoint::FirstTick);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_steam_gameserver_ids_and_formats_ready_live_markers() {
+        // Public universe (1), AnonGameServer (4), non-zero account id
+        let anon_gs: u64 = (1u64 << 56) | (4u64 << 52) | 0x0012_3456;
+        // Public universe (1), Persistent GameServer (3), non-zero account id
+        let pers_gs: u64 = (1u64 << 56) | (3u64 << 52) | 0x00ab_cdef;
+        // Individual player account (1) -> must be rejected as server OWNINGID
+        let player_id: u64 = (1u64 << 56) | (1u64 << 52) | 0x0012_3456;
+
+        assert!(is_valid_steam_server_id(anon_gs));
+        assert!(is_valid_steam_server_id(pers_gs));
+        assert!(!is_valid_steam_server_id(player_id));
+        assert!(!is_valid_steam_server_id(0));
+        assert!(!is_valid_steam_server_id((1u64 << 56) | (4u64 << 52)));
+
+        assert_eq!(
+            format_handover_ready(4242, Some(anon_gs)),
+            format!("pid=4242\nowning_id={anon_gs}\n")
+        );
+        assert_eq!(format_handover_ready(4242, None), "pid=4242\n");
+        assert_eq!(
+            format_handover_live(4242, Some(anon_gs), 342.6),
+            format!("pid=4242\nowning_id={anon_gs}\nresume_ms=342.6\n")
+        );
+    }
+
+    #[test]
+    fn delta_slice_route_init_only_visits_new_actors_and_merges_spawned_children() {
+        // Use libc::realloc / libc::free to simulate UE4 FMemory::Realloc / FMemory::Free.
+        let init_cap = 8usize;
+        let orig_buf = unsafe { libc::malloc(init_cap * std::mem::size_of::<usize>()) as *mut usize };
+        assert!(!orig_buf.is_null());
+        // Warm actors [0..4] = 100..104; delta actors [4..6] = 200, 201.
+        let seed = [100usize, 101, 102, 103, 200, 201];
+        for (i, &v) in seed.iter().enumerate() {
+            unsafe { *orig_buf.add(i) = v };
+        }
+        let mut arr = TArray { data: orig_buf, num: 6, max: init_cap as i32 };
+        let mut visited: Vec<usize> = Vec::new();
+
+        let (delta_in, spawned) = unsafe {
+            run_delta_slice_route_init(
+                &mut arr as *mut TArray<usize>,
+                4,
+                |ptr, bytes| unsafe { libc::realloc(ptr, bytes) },
+                |ptr| unsafe { libc::free(ptr) },
+                |a| unsafe {
+                    let slice = std::slice::from_raw_parts_mut((*a).data, (*a).num as usize);
+                    visited.extend_from_slice(slice);
+                    // Simulate actor 201 destroying itself (null slot) and actor 200 spawning 3 child actors.
+                    slice[1] = 0;
+                    for child in [300usize, 301, 302] {
+                        let idx = (*a).num as usize;
+                        *(*a).data.add(idx) = child;
+                        (*a).num += 1;
+                    }
+                },
+            )
+        };
+
+        assert_eq!(visited, vec![200, 201], "warm actors [0..4] must NOT be re-scanned");
+        assert_eq!(delta_in, 2);
+        assert_eq!(spawned, 3);
+        assert_eq!(arr.num, 9);
+        let final_slice = unsafe { std::slice::from_raw_parts(arr.data, arr.num as usize) };
+        assert_eq!(final_slice, &[100, 101, 102, 103, 200, 0, 300, 301, 302]);
+
+        assert!(arr.max as usize >= 9);
+        unsafe { libc::free(arr.data as *mut c_void) };
     }
 }
