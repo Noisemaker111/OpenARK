@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const BASE_GAME_PORT: u16 = 7821;
 const BASE_QUERY_PORT: u16 = 27042;
@@ -66,10 +65,6 @@ pub struct TestMapEntry {
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Registry {
     pub maps: BTreeMap<String, TestMapEntry>,
-}
-
-fn now_unix() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 pub fn root_dir(ark_dir: &Path) -> PathBuf {
@@ -373,13 +368,9 @@ fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<()
 
     // Resolve `--from-save <Map>` to a real cluster map name and inherit its mods if not overridden.
     let source_save_map = if let Some(ref raw_src) = from_save {
-        let norm = |x: &str| x.to_lowercase().replace([' ', '_', '-'], "");
-        let want = norm(raw_src);
         let found = c
-            .cluster_maps()
-            .into_iter()
-            .find(|m| norm(&m.map) == want || norm(&m.title) == want)
-            .ok_or_else(|| format!("--from-save '{raw_src}' did not match any cluster map"))?;
+            .resolve_map(raw_src)
+            .map_err(|_| format!("--from-save '{raw_src}' did not match any cluster map"))?;
         map = found.map.clone();
         if !mods_explicit {
             mods = c.mods.clone();
@@ -596,7 +587,7 @@ fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -> Result<()
             source_save_map,
             supervised,
             prod_gate,
-            created_unix: now_unix(),
+            created_unix: crate::util::now_unix(),
         };
         reg.maps.insert(name.to_string(), entry.clone());
         save_registry(&c.ark_dir, &reg)?;

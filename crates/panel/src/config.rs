@@ -300,6 +300,29 @@ impl Config {
         self.cluster_maps().into_iter().find(|m| m.map == map)
     }
 
+    /// Resolves a loose map name (exact or unique substring match on map key or display title,
+    /// ignoring case, spaces, underscores, and hyphens).
+    pub fn resolve_map(&self, name: &str) -> Result<MapInfo, String> {
+        let norm = |x: &str| x.to_lowercase().replace([' ', '_', '-'], "");
+        let want = norm(name);
+        let maps = self.cluster_maps();
+        if let Some(m) = maps.iter().find(|m| norm(&m.map) == want || norm(&m.title) == want) {
+            return Ok(MapInfo { map: m.map.clone(), title: m.title.clone(), mod_id: m.mod_id.clone(), index: m.index });
+        }
+        let hits: Vec<&MapInfo> = maps
+            .iter()
+            .filter(|m| norm(&m.map).contains(&want) || norm(&m.title).contains(&want))
+            .collect();
+        match hits[..] {
+            [one] => Ok(MapInfo { map: one.map.clone(), title: one.title.clone(), mod_id: one.mod_id.clone(), index: one.index }),
+            [] => Err(format!("no cluster map called '{name}'")),
+            _ => Err(format!(
+                "'{name}' could be {}",
+                hits.iter().map(|m| m.title.as_str()).collect::<Vec<_>>().join(" or ")
+            )),
+        }
+    }
+
     pub fn server_dir(&self) -> PathBuf {
         self.ark_dir.join("server")
     }
