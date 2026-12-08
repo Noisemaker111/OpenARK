@@ -1,5 +1,5 @@
 //! Connected player discovery, tribe/Steam64/admin identity, survivor resolution, and client console/travel RPC wrappers.
-use ark_server_abi::offsets::{FIELD_NAME, PROP_LINK_NEXT, PROP_OFFSET, SLOT_PROCESS_EVENT, STRUCT_PROPERTY_LINK, STRUCT_SUPER, WILD_TEAM_MAX};
+use ark_server_abi::offsets::{FIELD_NAME, FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, PROP_LINK_NEXT, PROP_OFFSET, SLOT_PROCESS_EVENT, STRUCT_PROPERTY_LINK, STRUCT_SUPER, WILD_TEAM_MAX, prologue_ok};
 use ark_server_abi::reflect;
 use ark_server_abi::ue::{FString, WeakPtr, is_valid_uobj, make_fstring, read_fstring, weak_get};
 use ark_server_abi::world::{call_by_name, find_function};
@@ -83,14 +83,51 @@ fn is_steam64(v: u64) -> bool {
     (v >> 32) == STEAM64_HI
 }
 
+#[inline]
+fn is_valid_ptr(p: usize) -> bool {
+    p >= 0x10000 && p < 0x0000_8000_0000_0000 && (p & 7) == 0
+}
+
+/// Calls Linux `FUniqueNetId::ToString()` (vtable slot 6 `+0x30`, verified in `UShooterCheatManager::ListPlayers`
+/// `0xda3d8f..0xda3dd6`) and parses the resulting Steam64 decimal string.
+unsafe fn funique_net_id_to_steam64(net_id: usize) -> u64 {
+    if !is_valid_ptr(net_id) || !prologue_ok(FMEMORY_FREE, FMEMORY_FREE_PROLOGUE) {
+        return 0;
+    }
+    let vt = unsafe { *(net_id as *const usize) };
+    if !is_valid_ptr(vt) {
+        return 0;
+    }
+    let to_string_fn = unsafe { *((vt + 0x30) as *const usize) };
+    if to_string_fn < 0x0040_0000 || to_string_fn >= 0x0000_8000_0000_0000 {
+        return 0;
+    }
+    let to_string: extern "C" fn(*mut FString, usize) = unsafe { std::mem::transmute(to_string_fn) };
+    let free: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+    let mut out = FString { data: std::ptr::null(), num: 0, max: 0 };
+    to_string(&mut out, net_id);
+    let s = if !out.data.is_null() && out.num > 1 && out.num <= 64 {
+        unsafe { read_fstring((&out as *const FString) as usize) }
+    } else {
+        String::new()
+    };
+    if !out.data.is_null() {
+        free(out.data as usize);
+    }
+    s.trim().parse::<u64>().ok().filter(|&v| is_steam64(v)).unwrap_or(0)
+}
+
 /// Resolves the player's 64-bit SteamID from `APlayerState::UniqueId` (`FUniqueNetIdRepl`).
-/// Handles both Linux `FUniqueNetIdSteam` (`+0x08`) and `FUniqueNetIdSteamOrEOS` (`+0x50`) layouts,
-/// plus fallback via `AShooterGameMode::GetSteamIDForPlayerID` (`0xe93e00`).
+/// Calls `FUniqueNetId::ToString()` (vtable `+0x30`, exact `ListPlayers` path) with u64 layout fallback.
 pub fn steam_id(p: Player) -> u64 {
     if let Some(off) = reflect::offset(p.state, "UniqueId") {
         let net_id = unsafe { *((p.state + off) as *const usize) };
-        if net_id >= 0x10000 && net_id < 0x0000_8000_0000_0000 && (net_id & 7) == 0 {
-            for field_off in [0x08usize, UNIQUE_NET_ID_UINT64_OFF, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0x40, 0x48] {
+        if is_valid_ptr(net_id) {
+            let s = unsafe { funique_net_id_to_steam64(net_id) };
+            if s != 0 {
+                return s;
+            }
+            for field_off in [0x08usize, UNIQUE_NET_ID_UINT64_OFF] {
                 let v = unsafe { *((net_id + field_off) as *const u64) };
                 if is_steam64(v) {
                     return v;
@@ -101,8 +138,9 @@ pub fn steam_id(p: Player) -> u64 {
     0
 }
 
-/// Resolves a player's Steam64 via `steam_id(p)` with fallback to Linux `AShooterGameMode::GetSteamIDForPlayerID`
-/// (`0xe93e00`, verified against `ShooterGameServer` binary).
+/// Resolves a player's Steam64 via `steam_id(p)`, falling back to `AShooterGameMode`'s `ListPlayers`
+/// connected-player table (`gm + 0xC00`, count `+0xC08`, entry name `+0x50`, `FUniqueNetId*` `+0x30`,
+/// verified in `UShooterCheatManager::ListPlayers` `0xda3d42..0xda3d9a`).
 pub fn steam_id_with_gm(gm: usize, p: Player) -> u64 {
     let direct = steam_id(p);
     if direct != 0 {
@@ -111,14 +149,30 @@ pub fn steam_id_with_gm(gm: usize, p: Player) -> u64 {
     if !unsafe { is_valid_uobj(gm) } {
         return 0;
     }
-    let pid = player_data_id(p);
-    if pid <= 0 || pid > i32::MAX as i64 {
+    let want_name = name(p);
+    if want_name.is_empty() {
         return 0;
     }
-    const LINUX_GM_GET_STEAM_ID_FOR_PLAYER_ID: usize = 0x00e9_3e00;
-    let f: extern "C" fn(usize, i32) -> u64 = unsafe { std::mem::transmute(LINUX_GM_GET_STEAM_ID_FOR_PLAYER_ID) };
-    let sid = f(gm, pid as i32);
-    if is_steam64(sid) { sid } else { 0 }
+    let count = unsafe { *((gm + 0x0c08) as *const i32) };
+    let data = unsafe { *((gm + 0x0c00) as *const usize) };
+    if count <= 0 || count > 256 || !is_valid_ptr(data) {
+        return 0;
+    }
+    for i in 0..(count as usize) {
+        let entry = unsafe { *((data + i * 8) as *const usize) };
+        if !is_valid_ptr(entry) {
+            continue;
+        }
+        let ename = unsafe { read_fstring(entry + 0x50) };
+        if ename == want_name {
+            let net_id = unsafe { *((entry + 0x30) as *const usize) };
+            let sid = unsafe { funique_net_id_to_steam64(net_id) };
+            if sid != 0 {
+                return sid;
+            }
+        }
+    }
+    0
 }
 
 /// Resolves the player's ARK `LinkedPlayerID` / `PlayerDataID` (non-zero once character is created).
