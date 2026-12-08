@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Run saved scripts, fast incremental VPS builds, HEAD-only deploys, and isolated testmaps without PowerShell/SSH quoting bugs.
+// Run saved scripts, fast incremental VPS builds, HEAD-only deploys, one-command ship (deploy, stage, promote all, client publish), and isolated testmaps without PowerShell/SSH quoting bugs.
 /**
  * Zero-quoting VPS workflow tool for ark-render.
  *
