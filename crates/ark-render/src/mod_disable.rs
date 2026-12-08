@@ -71,8 +71,8 @@ const SLOT_CONVERT_IDS: usize = 2;
 
 /// `ESlateVisibility::Collapsed = 1`: immediately stops Slate layout, paint & input hit-testing.
 const SLATE_VISIBILITY_COLLAPSED: u8 = 1;
-/// `RF_ClassDefaultObject | RF_Unreachable | RF_PendingKill | RF_BeginDestroyed | RF_FinishDestroyed`.
-const INVALID_OBJ_FLAGS: u32 = 0x1c110;
+/// `RF_ClassDefaultObject | RF_ArchetypeObject | RF_Unreachable | RF_PendingKill | RF_BeginDestroyed | RF_FinishDestroyed`.
+const INVALID_OBJ_FLAGS: u32 = 0x1c130;
 
 /// Verified Windows `UObjectBase` / `UStruct` / `APrimalBuff` / `UPrimalGameData` offsets.
 const OBJ_FLAGS_OFF: usize = 0x08;
@@ -122,7 +122,9 @@ type NameToStringFn = unsafe extern "system" fn(*const u8, *mut FString);
 type FreeFn = unsafe extern "system" fn(*mut c_void);
 type IsChildOfFn = unsafe extern "system" fn(*const c_void, *const c_void) -> bool;
 type StaticClassFn = unsafe extern "system" fn() -> *const c_void;
-type SetVisibilityFn = unsafe extern "system" fn(*mut c_void, u8);
+/// MSVC Win64 ABI passes non-trivial `TEnumAsByte<ESlateVisibility::Type>` by pointer in `rdx`
+/// (verified at `ShooterGame.exe!UWidget::SetVisibility+0x0a`: `movzx eax, byte ptr [rdx]`).
+type SetVisibilityFn = unsafe extern "system" fn(*mut c_void, *const u8);
 type VoidMethodFn = unsafe extern "system" fn(*mut c_void);
 type IsVisibleFn = unsafe extern "system" fn(*mut c_void) -> bool;
 type SetActorTickFn = unsafe extern "system" fn(*mut c_void, bool);
@@ -828,7 +830,8 @@ fn sweep_and_detach(
         }
         let ptr = obj as *mut c_void;
         if let Some(set_vis) = fns.set_visibility {
-            unsafe { set_vis(ptr, SLATE_VISIBILITY_COLLAPSED) };
+            let collapsed = SLATE_VISIBILITY_COLLAPSED;
+            unsafe { set_vis(ptr, &collapsed as *const u8) };
         }
         // Virtual `UUserWidget::RemoveFromViewport` (dispatches to `UPrimalUI::RemoveFromViewport`).
         let vt = unsafe { *(obj as *const *const usize) };
