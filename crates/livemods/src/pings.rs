@@ -101,7 +101,7 @@ mod live {
         broadcast(l, &msgs);
     }
 
-    /// Game thread, every tick: expires pings and catches up DLL players who just joined.
+    /// Game thread, every 100 ms pass: expires pings and catches up DLL players who just joined.
     pub fn tick(capable: &HashSet<Player>) {
         let Ok(mut g) = LIVE.lock() else { return };
         let l = g.get_or_insert_with(|| Live { board: Board::default(), synced: HashSet::new() });

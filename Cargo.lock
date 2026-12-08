@@ -21,6 +21,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-contracts"
+version = "0.1.0"
+
+[[package]]
 name = "ark-loader"
 version = "0.1.0"
 dependencies = [
@@ -68,9 +72,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-server-abi"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "arkfix"
 version = "0.1.0"
 dependencies = [
+ "ark-contracts",
+ "ark-server-abi",
  "arkhook",
  "libc",
 ]
@@ -574,6 +587,11 @@ dependencies = [
 [[package]]
 name = "livemods"
 version = "0.1.0"
+dependencies = [
+ "ark-contracts",
+ "ark-server-abi",
+ "libc",
+]
 
 [[package]]
 name = "log"
@@ -623,6 +641,10 @@ dependencies = [
 [[package]]
 name = "modharness"
 version = "0.1.0"
+dependencies = [
+ "ark-contracts",
+ "ark-server-abi",
+]
 
 [[package]]
 name = "msvc-demangler"
@@ -646,6 +668,7 @@ dependencies = [
 name = "offpc"
 version = "0.1.0"
 dependencies = [
+ "ark-server-abi",
  "arkhook",
  "libc",
 ]

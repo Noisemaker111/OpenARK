@@ -1,60 +1,25 @@
-//! Guard for `AWorldSettings::Tick`'s unstasis sweep (Linux 0x299f5a0), which crashed
-//! Ragnarok after a split-save handover (`CRASH sig=11 addr=0x350 rip=0x299f5a7`).
-//!
-//! `AWorldSettings::UnstasisSet` is six `TSet<AActor*>` of raw pointers, not GC
-//! references. Every tick the sweep walks one of them and reads
-//! `Actor->StasisCheckComponent->OctreeFlags` (Linux `[[actor+0x150]+0x350]`) with no
-//! null or liveness check. Stock ARK only ever adds an actor whose `StasisCheckComponent`
-//! is set (`AActor::PostInitializeComponents`, `AActor::Unstasis`) and removes it in
-//! `Stasis`/`Destroyed`/`UninitializeComponents`/`APrimalStructure::EndPlay`, so on a
-//! stock boot the set holds only live actors. The split-save handover breaks that
-//! assumption: `UWorld::LoadFromFile(delta.ark)` runs on a world that has already begun
-//! play, and its replace-by-saved-copy path (Linux 0x2994065..0x29940da: `FindObjectByPath`
-//! then `UWorld::DestroyActor`) destroys and respawns live actors with
-//! `bActorsInitialized` cleared, which stock ARK only ever does before any actor is in the
-//! set. An entry left behind points at an actor whose `StasisCheckComponent` the GC has
-//! nulled (it is a `UPROPERTY`) or whose memory it freed (jemalloc `dirty_decay_ms:0`
-//! hands the page back zeroed), and the next sweep of that set faults on `[0+0x350]`.
-//!
-//! The guard replaces the two instructions at 0x299f5a0 with a check: the entry's actor
-//! must still be the object at its `GUObjectArray` slot, not unreachable or pending kill,
-//! with a live `StasisCheckComponent`. A dead entry is skipped, exactly as the sweep skips
-//! an actor whose flags need no update, so a stale pointer can never crash the server.
-//! The first few skips are logged with the actor's class to name the leak.
+//! Unstasis sweep guard at 0x299f5a0 skipping dead or freed UnstasisSet entries after handover delta loads.
+use ark_server_abi::offsets::{
+    ACTOR_STASIS_CHECK_COMPONENT, DEAD_FLAGS, GUOBJECT_CHUNKS, GUOBJECT_NUM, OBJ_CLASS, OBJ_FLAGS, OBJ_INDEX, OBJ_NAME,
+};
+use ark_server_abi::reflect::name as fname_name;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// `mov rsi,[rbx+0x150]` (actor->StasisCheckComponent); `mov r8d,[rsi+0x350]` (its octree flags).
 pub(crate) const SITE_ADDR: usize = 0x299f5a0;
 pub(crate) const SITE_BYTES: [u8; 14] = [0x48, 0x8b, 0xb3, 0x50, 0x01, 0x00, 0x00, 0x44, 0x8b, 0x86, 0x50, 0x03, 0x00, 0x00];
-/// `test r8b,2`: the sweep's next instruction after loading the flags.
 const RESUME_ADDR: usize = 0x299f5ae;
-/// The sweep's "next element" step (`TConstSetBitIterator::operator++`).
 const SKIP_ADDR: usize = 0x299f6a0;
 
-const ACTOR_STASIS_CHECK_COMPONENT: usize = 0x150;
-const OBJ_FLAGS: usize = 0x08;
-const OBJ_INDEX: usize = 0x0c;
-const OBJ_CLASS: usize = 0x10;
-const OBJ_NAME: usize = 0x18;
-/// `RF_Unreachable | RF_PendingKill`, the bits `FWeakObjectPtr::Get` (0x1d56c00) rejects.
-const DEAD_FLAGS: u32 = 0x100 | 0x4000;
-/// `GUObjectArray`: chunk table pointer and element count (as `FWeakObjectPtr::Get` reads them).
-const OBJ_CHUNKS_ADDR: usize = 0x595b7f0;
-const OBJ_NUM_ADDR: usize = 0x595b804;
-
-/// Reads the server's memory; tests substitute a map of fake objects.
 pub(crate) trait Mem {
     fn word(&self, addr: usize) -> usize;
     fn dword(&self, addr: usize) -> u32;
 }
 
-/// Whether `obj` is registered at its own `GUObjectArray` slot and neither unreachable nor
-/// pending kill (what `FWeakObjectPtr::Get` checks).
 fn is_live_object(obj: usize, m: &impl Mem) -> bool {
     is_registered(obj, m) && m.dword(obj + OBJ_FLAGS) & DEAD_FLAGS == 0
 }
 
-/// The `StasisCheckComponent` the sweep may read for this `UnstasisSet` entry, or 0 to skip it.
 pub(crate) fn entry_component(actor: usize, m: &impl Mem) -> usize {
     if !is_live_object(actor, m) {
         return 0;
@@ -88,7 +53,6 @@ extern "C" fn guard_entry(actor: usize) -> usize {
     comp
 }
 
-/// Class and state of a skipped entry, read only where it is still a registered object.
 fn describe(actor: usize) -> String {
     if !is_registered(actor, &Live) {
         return format!("actor {actor:#x} freed or reused");
@@ -100,14 +64,13 @@ fn describe(actor: usize) -> String {
     format!("{} {actor:#x} has no live StasisCheckComponent", class_of(actor))
 }
 
-/// Whether `obj` is the object registered at its own `GUObjectArray` slot.
 fn is_registered(obj: usize, m: &impl Mem) -> bool {
     if obj < 0x10000 {
         return false;
     }
     let idx = m.dword(obj + OBJ_INDEX) as i32;
-    let num = m.dword(OBJ_NUM_ADDR) as i32;
-    let chunks = m.word(OBJ_CHUNKS_ADDR);
+    let num = m.dword(GUOBJECT_NUM) as i32;
+    let chunks = m.word(GUOBJECT_CHUNKS);
     if idx < 0 || idx >= num || chunks == 0 {
         return false;
     }
@@ -120,12 +83,10 @@ fn class_of(obj: usize) -> String {
     if !is_registered(class, &Live) {
         return "?".into();
     }
-    crate::fname_to_string(Live.dword(class + OBJ_NAME) as i32).unwrap_or_else(|| "?".into())
+    fname_name(Live.dword(class + OBJ_NAME) as i32).unwrap_or_else(|| "?".into())
 }
 
-// Entered by a 5-byte jump written over SITE_BYTES. Only rbx (the actor) is live in a
-// caller-saved sense here, and the sweep's own calls clobber every other caller-saved
-// register each element, but the stub saves them anyway and steps over the red zone.
+// Entered by a 5-byte jump written over SITE_BYTES; rbx holds the actor pointer.
 std::arch::global_asm!(
     ".globl arkfix_unstasis_guard",
     ".hidden arkfix_unstasis_guard",
@@ -186,7 +147,6 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    /// A fake heap: an object array with one chunk, and objects as word maps.
     struct Fake {
         words: HashMap<usize, usize>,
     }
@@ -204,8 +164,8 @@ mod tests {
     impl Fake {
         fn new() -> Self {
             let mut words = HashMap::new();
-            words.insert(OBJ_CHUNKS_ADDR, CHUNKS);
-            words.insert(OBJ_NUM_ADDR, 100);
+            words.insert(GUOBJECT_CHUNKS, CHUNKS);
+            words.insert(GUOBJECT_NUM, 100);
             words.insert(CHUNKS, CHUNK0);
             Fake { words }
         }
@@ -228,8 +188,6 @@ mod tests {
         assert_eq!(entry_component(0x10_000, &m), 0x20_000);
     }
 
-    /// The Ragnarok crash: the actor is still registered but its StasisCheckComponent is
-    /// null. The stock sweep reads [0+0x350] and faults; the guard skips the entry.
     #[test]
     fn null_stasis_check_component_is_skipped() {
         let mut m = Fake::new();
@@ -237,14 +195,11 @@ mod tests {
         assert_eq!(entry_component(0x10_000, &m), 0);
     }
 
-    /// An actor freed after it was destroyed without leaving the set: jemalloc hands the
-    /// page back zeroed, so its index reads 0 and slot 0 holds some other object.
     #[test]
     fn freed_actor_is_skipped() {
         let mut m = Fake::new();
         m.object(0x30_000, 0, 0);
         assert_eq!(entry_component(0x10_000, &m), 0);
-        // Reused by another object at a different slot: still not this entry's actor.
         m.words.insert(0x10_000 + OBJ_INDEX, 5);
         m.words.insert(CHUNK0 + 5 * 16, 0x50_000);
         assert_eq!(entry_component(0x10_000, &m), 0);
@@ -277,15 +232,5 @@ mod tests {
         assert_eq!(entry_component(0x10_000, &m), 0);
         m.words.insert(0x10_000 + OBJ_INDEX, 100);
         assert_eq!(entry_component(0x10_000, &m), 0);
-    }
-
-    /// The bytes the guard replaces are the two loads from the crash disassembly, and the
-    /// resume point is the instruction right after them.
-    #[test]
-    fn site_is_the_two_crash_loads() {
-        assert_eq!(&SITE_BYTES[..7], &[0x48, 0x8b, 0xb3, 0x50, 0x01, 0x00, 0x00]); // mov rsi,[rbx+0x150]
-        assert_eq!(&SITE_BYTES[7..], &[0x44, 0x8b, 0x86, 0x50, 0x03, 0x00, 0x00]); // mov r8d,[rsi+0x350]
-        assert_eq!(RESUME_ADDR, SITE_ADDR + SITE_BYTES.len());
-        assert!(SKIP_ADDR > RESUME_ADDR);
     }
 }

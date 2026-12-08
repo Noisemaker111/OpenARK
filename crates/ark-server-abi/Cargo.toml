@@ -1,0 +1,8 @@
+[package]
+name = "ark-server-abi"
+version = "0.1.0"
+edition = "2024"
+description = "Single source of truth for Linux ShooterGameServer addresses, UE4 reflection, world helpers, inotify watching, and cross-DSO C-ABI"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
