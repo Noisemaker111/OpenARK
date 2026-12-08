@@ -182,7 +182,6 @@ pub fn good_dir(gate_dir: &Path, map: &str) -> PathBuf {
     gate_dir.join("good").join(map)
 }
 
-#[allow(dead_code)]
 pub fn staging_dir(gate_dir: &Path) -> PathBuf {
     gate_dir.join("staging")
 }
@@ -951,10 +950,86 @@ fn discover_warm_client_dir(ark_dir: &Path, tm_name: &str) -> Option<PathBuf> {
     }
 }
 
+/// A complete staging pass for a library build on any map (library passes are per build,
+/// so `read_pass` finds one under any map name).
+fn build_passed(gate_dir: &Path, kind: &str, hash: &str) -> bool {
+    read_pass(gate_dir, kind, "", hash).is_some_and(|p| p.client_connected && p.save_copied)
+}
+
+/// Which staged libraries still need a staging pass: (kind, path, hash). A build already
+/// passed (on any map: library passes are per build) or blocked is not staged again; a
+/// blocked one is an error, since promote would refuse it anyway.
+fn stage_all_todo(gate_dir: &Path, libs: &[(&str, String)]) -> Result<Vec<(String, String, String)>, String> {
+    let mut todo = Vec::new();
+    for (kind, path) in libs {
+        let hash = hash_file(Path::new(path))?;
+        if let Some(blk) = check_blocked(gate_dir, &hash) {
+            return Err(format!("REFUSED: {kind} {} is BLOCKED ({}); build a fixed one first", short_hash(&hash), blk.reason));
+        }
+        if build_passed(gate_dir, kind, &hash) {
+            println!("[stage] {kind} {} already passed staging; skipped", short_hash(&hash));
+        } else {
+            todo.push((kind.to_string(), path.clone(), hash));
+        }
+    }
+    Ok(todo)
+}
+
+/// `ark stage all [--livemods <so>] [--arkfix <so>] --map <Map> ...`: stages both staged
+/// libraries on one testmap and client in one command, livemods first (arkfix may restart an
+/// older testmap), skipping any build that already has a pass.
+fn cmd_stage_all(c: &Config, args: &[&str]) -> Result<(), String> {
+    let t0 = Instant::now();
+    let staging = staging_dir(&c.gate_dir());
+    let mut livemods = staging.join("liblivemods.so").display().to_string();
+    let mut arkfix = staging.join("libarkfix.so").display().to_string();
+    let mut dry_run = false;
+    let mut forward: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match (args[i], args.get(i + 1)) {
+            ("--livemods", Some(v)) => {
+                livemods = v.to_string();
+                i += 2;
+            }
+            ("--arkfix", Some(v)) => {
+                arkfix = v.to_string();
+                i += 2;
+            }
+            ("--dry-run", _) => {
+                dry_run = true;
+                i += 1;
+            }
+            (a, _) => {
+                forward.push(a);
+                i += 1;
+            }
+        }
+    }
+    let todo = stage_all_todo(&c.gate_dir(), &[("livemods", livemods), ("arkfix", arkfix)])?;
+    if dry_run || todo.is_empty() {
+        for (kind, _, hash) in &todo {
+            println!("[stage] would stage {kind} {}", short_hash(hash));
+        }
+        println!("[stage] {}", if todo.is_empty() { "nothing to stage: every staged library already passed" } else { "--dry-run: nothing changed" });
+        return Ok(());
+    }
+    for (kind, path, _) in &todo {
+        let mut a: Vec<&str> = vec![kind.as_str(), path.as_str()];
+        a.extend(forward.iter().copied());
+        cmd_stage(c, &a)?;
+    }
+    println!("[stage] all: {} librar{} passed in {} ms", todo.len(), if todo.len() == 1 { "y" } else { "ies" }, t0.elapsed().as_millis());
+    Ok(())
+}
+
 pub fn cmd_stage(c: &Config, args: &[&str]) -> Result<(), String> {
+    if let ["all", rest @ ..] = args {
+        return cmd_stage_all(c, rest);
+    }
     if args.len() < 2 {
         return Err(
-            "usage:\n  ark stage livemods <path.so> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]\n  ark stage arkfix <path.so> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]\n  ark stage mod <workshop-id> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]\n  ark stage spawns <mode-spec> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]"
+            "usage:\n  ark stage all [--livemods <so>] [--arkfix <so>] --map <Map> [--testmap <name>] [--wait-client] [--dry-run]   (both staged libraries; skips builds that already passed)\n  ark stage livemods <path.so> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]\n  ark stage arkfix <path.so> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]\n  ark stage mod <workshop-id> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]\n  ark stage spawns <mode-spec> --map <Map> [--testmap <name>] [--wait-client] [--soak <secs>] [--client-dir <win64>] [--by <who>]"
                 .into(),
         );
     }
@@ -1640,81 +1715,135 @@ impl PromoteTarget {
     }
 }
 
-pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
-    if args.len() < 2 {
-        return Err(
-            "usage:\n  ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--window <secs>] [--empty-only] [--by <who>]\n  ark promote <livemods|arkfix|mod|spawns> <artifact> --testmap <prod-gate testmap> [--soak <secs>] [--window <secs>]   (proof on a stand-in live map)"
-                .into(),
-        );
-    }
-    let kind = args[0];
-    let artifact = args[1];
-    if !matches!(kind, "livemods" | "arkfix" | "mod" | "spawns") {
-        return Err(format!("unknown promote kind '{kind}'; expected livemods, arkfix, mod, or spawns"));
-    }
-    let mut maps_spec: Option<String> = None;
-    let mut canary_opt: Option<String> = None;
-    let mut testmap_name: Option<String> = None;
-    let mut soak_secs: u64 = 1;
-    let mut canary_window_opt: Option<u64> = None;
-    let mut by = default_actor();
-    // Touch only maps nobody is on, checked again right before each map; the rest wait.
-    let mut empty_only = false;
+/// One change `ark promote` rolls out: a library build, a Workshop mod or a spawn mode.
+#[derive(Debug, Clone)]
+struct Change {
+    kind: String,
+    artifact: String,
+    hash: String,
+    mod_id: Option<String>,
+    what: String,
+}
 
-    let mut i = 2;
+impl Change {
+    fn resolve(c: &Config, kind: &str, artifact: &str) -> Result<Self, String> {
+        let (hash, mod_id, what) = match kind {
+            "livemods" | "arkfix" => (hash_file(Path::new(artifact))?, None, format!("promote {kind} {}", Path::new(artifact).display())),
+            "mod" => {
+                if !config::valid_mod_id(artifact) {
+                    return Err(format!("invalid mod id '{artifact}'"));
+                }
+                let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
+                (hash_mod(&mods_dir, artifact)?, Some(artifact.to_string()), format!("promote mod {artifact}"))
+            }
+            "spawns" => {
+                let norm = normalize_spawns_mode(artifact);
+                (hash_spawns_mode(&norm), None, format!("promote spawns '{norm}'"))
+            }
+            _ => return Err(format!("unknown promote kind '{kind}'; expected livemods, arkfix, mod, spawns, or all")),
+        };
+        Ok(Self { kind: kind.to_string(), artifact: artifact.to_string(), hash, mod_id, what })
+    }
+
+    fn is_library(&self) -> bool {
+        pass_is_per_build(&self.kind)
+    }
+
+    /// Order within one map: arkfix last, since it may hand the map over to a new process.
+    fn order(&self) -> u8 {
+        match self.kind.as_str() {
+            "livemods" => 0,
+            "mod" => 1,
+            "spawns" => 2,
+            _ => 3,
+        }
+    }
+
+    fn receipt_file(&self) -> &'static str {
+        if self.kind == "arkfix" { "arkfix-loaded.json" } else { "livemods-loaded.json" }
+    }
+
+    fn ping_key(&self) -> &'static str {
+        if self.kind == "arkfix" { "arkfix_sha256" } else { "livemods_sha256" }
+    }
+}
+
+#[derive(Debug, Default)]
+struct PromoteOpts {
+    maps_spec: Option<String>,
+    canary: Option<String>,
+    testmap: Option<String>,
+    soak_secs: u64,
+    window: Option<u64>,
+    by: String,
+    /// Touch only maps nobody is on, checked again right before each map; the rest wait.
+    empty_only: bool,
+    /// Print the plan (what differs, passes, canary, waves) and change nothing.
+    dry_run: bool,
+    json: bool,
+    arkfix: Option<String>,
+    livemods: Option<String>,
+}
+
+fn parse_promote_opts(c: &Config, args: &[&str], allow_libs: bool) -> Result<PromoteOpts, String> {
+    let mut o = PromoteOpts { soak_secs: 1, by: default_actor(), ..Default::default() };
+    let mut i = 0;
     while i < args.len() {
-        match args[i] {
-            "--maps" if i + 1 < args.len() => {
-                maps_spec = Some(args[i + 1].to_string());
-                i += 2;
-            }
-            "--canary" if i + 1 < args.len() => {
-                canary_opt = Some(resolve_cluster_map(c, args[i + 1])?);
-                i += 2;
-            }
-            "--testmap" if i + 1 < args.len() => {
-                testmap_name = Some(args[i + 1].to_string());
-                i += 2;
-            }
-            "--soak" if i + 1 < args.len() => {
-                soak_secs = args[i + 1].parse().map_err(|_| "invalid --soak seconds")?;
-                i += 2;
-            }
-            "--window" if i + 1 < args.len() => {
-                canary_window_opt = Some(args[i + 1].parse().map_err(|_| "invalid --window seconds")?);
-                i += 2;
-            }
-            "--empty-only" => {
-                empty_only = true;
+        let val = args.get(i + 1).map(|v| v.to_string());
+        match (args[i], val) {
+            ("--maps", Some(v)) => o.maps_spec = Some(v),
+            ("--testmap", Some(v)) => o.testmap = Some(v),
+            ("--by", Some(v)) => o.by = v,
+            ("--arkfix", Some(v)) if allow_libs => o.arkfix = Some(v),
+            ("--livemods", Some(v)) if allow_libs => o.livemods = Some(v),
+            ("--canary", Some(v)) => o.canary = Some(resolve_cluster_map(c, &v)?),
+            ("--soak", Some(v)) => o.soak_secs = v.parse().map_err(|_| "invalid --soak seconds")?,
+            ("--window", Some(v)) => o.window = Some(v.parse().map_err(|_| "invalid --window seconds")?),
+            (flag @ ("--empty-only" | "--dry-run" | "--json"), _) => {
+                match flag {
+                    "--empty-only" => o.empty_only = true,
+                    "--dry-run" => o.dry_run = true,
+                    _ => o.json = true,
+                }
                 i += 1;
+                continue;
             }
-            "--by" if i + 1 < args.len() => {
-                by = args[i + 1].to_string();
-                i += 2;
-            }
-            other => return Err(format!("unknown option '{other}' for 'ark promote'")),
+            (other, _) => return Err(format!("unknown option '{other}' for 'ark promote'")),
         }
+        i += 2;
     }
+    Ok(o)
+}
 
-    let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
-    let (hash, mod_id_opt, what_desc) = match kind {
-        "livemods" => (hash_file(Path::new(artifact))?, None, format!("promote livemods {}", Path::new(artifact).display())),
-        "arkfix" => (hash_file(Path::new(artifact))?, None, format!("promote arkfix {}", Path::new(artifact).display())),
-        "mod" => {
-            if !config::valid_mod_id(artifact) {
-                return Err(format!("invalid mod id '{artifact}'"));
-            }
-            (hash_mod(&mods_dir, artifact)?, Some(artifact.to_string()), format!("promote mod {artifact}"))
-        }
-        "spawns" => {
-            let norm = normalize_spawns_mode(artifact);
-            (hash_spawns_mode(&norm), None, format!("promote spawns '{norm}'"))
-        }
-        _ => unreachable!(),
-    };
+const PROMOTE_USAGE: &str = "usage:
+  ark promote all [--livemods <so>] [--arkfix <so>] [--maps <m1,m2>|all] [--canary <empty-map>] [--empty-only] [--dry-run [--json]] [--by <who>]
+      both libraries (default /srv/ark/gate/staging/), only on maps not already running them: one canary, then every other map at once
+  ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <m1,m2>|all] [--canary <empty-map>] [--soak <secs>] [--window <secs>] [--empty-only] [--dry-run] [--by <who>]
+  ark promote <kind> <artifact> | all --testmap <prod-gate testmap> [--soak <secs>] [--window <secs>]   (proof on a stand-in live map)";
 
-    let targets: Vec<PromoteTarget> = if let Some(name) = &testmap_name {
-        if maps_spec.is_some() || canary_opt.is_some() {
+pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
+    match args {
+        ["all", rest @ ..] => {
+            let o = parse_promote_opts(c, rest, true)?;
+            let staging = staging_dir(&c.gate_dir());
+            let path = |given: &Option<String>, file: &str| given.clone().unwrap_or_else(|| staging.join(file).display().to_string());
+            let changes = vec![
+                Change::resolve(c, "livemods", &path(&o.livemods, "liblivemods.so"))?,
+                Change::resolve(c, "arkfix", &path(&o.arkfix, "libarkfix.so"))?,
+            ];
+            run_promote(c, changes, &o)
+        }
+        [kind, artifact, rest @ ..] if !kind.starts_with('-') => {
+            let o = parse_promote_opts(c, rest, false)?;
+            run_promote(c, vec![Change::resolve(c, kind, artifact)?], &o)
+        }
+        _ => Err(PROMOTE_USAGE.into()),
+    }
+}
+
+fn promote_targets(c: &Config, o: &PromoteOpts) -> Result<Vec<PromoteTarget>, String> {
+    let targets: Vec<PromoteTarget> = if let Some(name) = &o.testmap {
+        if o.maps_spec.is_some() || o.canary.is_some() {
             return Err("--testmap cannot be combined with --maps or --canary".into());
         }
         let tm = testmap::find(&c.ark_dir, name).ok_or_else(|| format!("no testmap called '{name}'"))?;
@@ -1725,7 +1854,7 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
         }
         vec![PromoteTarget::testmap(c, tm)]
     } else {
-        let names: Vec<String> = match maps_spec.as_deref() {
+        let names: Vec<String> = match o.maps_spec.as_deref() {
             None | Some("all") => c.cluster_maps().into_iter().map(|m| m.map).filter(|m| unit_active_sync(&c.unit(m))).collect(),
             Some(list) => {
                 let mut v = Vec::new();
@@ -1748,60 +1877,194 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             return Err(format!("{} is not running", t.label));
         }
     }
+    Ok(targets)
+}
 
-    // 1. Staging gate check for every target before touching any.
-    for t in &targets {
-        if let Err(e) = check_pass(&t.gate_dir, kind, &t.key, &hash, mod_id_opt.as_deref()) {
-            t.record(c, &by, "gate_refused", &what_desc, &hash, "refused", &e);
-            return Err(e);
-        }
+/// The staging gate's answer without writing anything (for `--dry-run`).
+fn pass_refusal(gate_dir: &Path, ch: &Change, map: &str) -> Option<String> {
+    if let Some(blk) = check_blocked(gate_dir, &ch.hash) {
+        return Some(format!("{} {} is BLOCKED ({})", ch.kind, short_hash(&ch.hash), blk.reason));
     }
+    match read_pass(gate_dir, &ch.kind, map, &ch.hash) {
+        None => Some(format!("{} {} has no staging pass", ch.kind, short_hash(&ch.hash))),
+        Some(p) if !p.client_connected || !p.save_copied => Some(format!("{} {} staging pass is incomplete", ch.kind, short_hash(&ch.hash))),
+        Some(p) if ch.mod_id.is_some() && p.mod_id != ch.mod_id => Some(format!("mod pass for {} has another mod id", short_hash(&ch.hash))),
+        Some(_) => None,
+    }
+}
 
-    // 2. Empty maps first (canary), then maps with players (probe all maps in parallel).
-    let with_counts: Vec<(String, usize)> = std::thread::scope(|s| {
+/// Writes a change's files into a target (libraries, the mod list, the spawn mode).
+fn apply_change_files(c: &Config, t: &PromoteTarget, ch: &Change) -> Result<(), String> {
+    let map_dir = &t.map_dir;
+    match ch.kind.as_str() {
+        "livemods" => {
+            atomic_copy(Path::new(&ch.artifact), &t.livemods_dst)?;
+            if t.tm.is_some() {
+                let _ = atomic_copy(Path::new(&ch.artifact), &map_dir.join("liblivemods.so"));
+            }
+        }
+        "arkfix" => atomic_copy(Path::new(&ch.artifact), &t.arkfix_dst)?,
+        "mod" => match &t.tm {
+            Some(_) => {
+                let path = map_dir.join("live-mods.txt");
+                let mut list: Vec<String> =
+                    std::fs::read_to_string(&path).unwrap_or_default().lines().map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
+                if !list.iter().any(|x| *x == ch.artifact) {
+                    list.push(ch.artifact.clone());
+                }
+                atomic_write(&path, &format!("{}\n", list.join("\n")))?;
+            }
+            None => {
+                let mut list = c.mods.clone();
+                if !list.iter().any(|x| *x == ch.artifact) {
+                    list.push(ch.artifact.clone());
+                }
+                crate::modinstall::write_live_mods(c, &t.key, &list)?;
+            }
+        },
+        "spawns" => {
+            let norm = normalize_spawns_mode(&ch.artifact);
+            atomic_write(&map_dir.join("fast-spawns.mode"), &format!("{norm}\n"))?;
+        }
+        other => return Err(format!("unknown change kind '{other}'")),
+    }
+    Ok(())
+}
+
+/// Why a target's change failed, and whether its hash earned a block (a crash, a failed
+/// load, a dead server) or only a rollback (the server never confirmed in time).
+struct Failure {
+    why: String,
+    block: bool,
+}
+
+fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<(), String> {
+    let t_start = Instant::now();
+    changes.sort_by_key(Change::order);
+    let targets = promote_targets(c, o)?;
+    let new_arkfix_hotswap = changes.iter().find(|ch| ch.kind == "arkfix").is_none_or(|ch| arkfix_so_supports_hotswap(Path::new(&ch.artifact)));
+
+    // 1. What each target already runs, how it would take the change, and who is on (in parallel).
+    let states: Vec<TargetState> = std::thread::scope(|s| {
         let handles: Vec<_> = targets
             .iter()
-            .map(|t| s.spawn(move || (t.label.clone(), t.players(c).unwrap_or(0))))
+            .map(|t| {
+                let changes = &changes;
+                s.spawn(move || {
+                    let pid = t.pid(c);
+                    let needed: Vec<String> = changes
+                        .iter()
+                        .filter(|ch| {
+                            !ch.is_library() || {
+                                let dst = if ch.kind == "arkfix" { &t.arkfix_dst } else { &t.livemods_dst };
+                                let receipt = read_json_file(&t.map_dir.join(ch.receipt_file()));
+                                !library_is_current(&ch.hash, hash_file(dst).ok().as_deref(), receipt.as_ref(), pid)
+                            }
+                        })
+                        .map(|ch| ch.kind.clone())
+                        .collect();
+                    let kinds: Vec<&str> = needed.iter().map(String::as_str).collect();
+                    let mode = plan_apply_mode(&kinds, target_supports_hotswap(&t.map_dir, pid), new_arkfix_hotswap);
+                    let players = if needed.is_empty() { 0 } else { t.players(c).unwrap_or(0) };
+                    TargetState { label: t.label.clone(), players, needed, mode }
+                })
+            })
             .collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    let canary_label = canary_opt.clone();
-    let (empty_maps, populated_maps) = if testmap_name.is_some() {
-        // A single stand-in has no other map to canary on; its staging pass is the canary.
-        let (e, p): (Vec<_>, Vec<_>) = with_counts.iter().partition(|(_, n)| *n == 0);
-        (e.into_iter().map(|(m, _)| m.clone()).collect(), p.into_iter().map(|(m, _)| m.clone()).collect())
-    } else {
-        plan_canary_order(&with_counts, canary_label.as_deref())?
+
+    // 2. Staging gate for every change on every target that needs it, before touching any.
+    let mut refusals: Vec<String> = Vec::new();
+    for (t, st) in targets.iter().zip(&states) {
+        for ch in changes.iter().filter(|ch| st.needed.contains(&ch.kind)) {
+            if o.dry_run {
+                if let Some(why) = pass_refusal(&t.gate_dir, ch, &t.key) {
+                    if !refusals.contains(&why) {
+                        refusals.push(why);
+                    }
+                }
+            } else if let Err(e) = check_pass(&t.gate_dir, &ch.kind, &t.key, &ch.hash, ch.mod_id.as_deref()) {
+                t.record(c, &o.by, "gate_refused", &ch.what, &ch.hash, "refused", &e);
+                return Err(e);
+            }
+        }
+    }
+
+    // 3. Canaries that together cover every changing kind (usually one map), then the rest.
+    let explicit = o.canary.as_deref().filter(|m| states.iter().any(|s| s.label == *m && !s.needed.is_empty()));
+    let plan = plan_rollout(&states, explicit, o.testmap.is_none());
+    let t_plan = t_start.elapsed().as_millis() as u64;
+    let maps_for = |kind: &str| states.iter().filter(|s| s.needed.iter().any(|k| k == kind)).map(|s| s.label.clone()).collect::<Vec<_>>();
+    let describe = |ch: &Change| {
+        let maps = maps_for(&ch.kind);
+        format!(
+            "{} {}: {}",
+            ch.kind,
+            short_hash(&ch.hash),
+            if maps.is_empty() { "every target already runs it".to_string() } else { format!("changes on [{}]", maps.join(", ")) }
+        )
     };
-    println!(
-        "[promote] {} ({}) — canary/empty first: [{}], then populated: [{}]",
-        what_desc,
-        short_hash(&hash),
-        empty_maps.join(", "),
-        populated_maps.join(", ")
-    );
-    let ordered: Vec<(&PromoteTarget, bool)> = empty_maps
-        .iter()
-        .map(|l| (l, false))
-        .chain(populated_maps.iter().map(|l| (l, true)))
-        .filter_map(|(l, p)| targets.iter().find(|t| &t.label == l).map(|t| (t, p)))
-        .collect();
+    if o.dry_run {
+        let (plan_ok, plan_err) = match &plan {
+            Ok(p) => (Some(p), None),
+            Err(e) => (None, Some(e.clone())),
+        };
+        if o.json {
+            let gdir = targets.first().map(|t| t.gate_dir.clone()).unwrap_or_else(|| c.gate_dir());
+            let v = json!({
+                "changes": changes.iter().map(|ch| json!({
+                    "kind": ch.kind,
+                    "artifact": ch.artifact,
+                    "hash": ch.hash,
+                    "maps": maps_for(&ch.kind),
+                    "blocked": check_blocked(&gdir, &ch.hash).is_some(),
+                    "passed": maps_for(&ch.kind).first().is_none_or(|m| pass_refusal(&gdir, ch, m).is_none()),
+                })).collect::<Vec<_>>(),
+                "canaries": plan_ok.map(|p| p.canaries.clone()).unwrap_or_default(),
+                "in_place": plan_ok.map(|p| p.in_place.clone()).unwrap_or_default(),
+                "handover": plan_ok.map(|p| p.handover.clone()).unwrap_or_default(),
+                "current": plan_ok.map(|p| p.current.clone()).unwrap_or_default(),
+                "refusals": refusals.iter().cloned().chain(plan_err.clone()).collect::<Vec<_>>(),
+                "plan_ms": t_plan,
+            });
+            println!("{v}");
+        } else {
+            for ch in &changes {
+                println!("[promote] {}", describe(ch));
+            }
+            if let Some(p) = plan_ok {
+                print_plan(p);
+            }
+            for r in refusals.iter().chain(plan_err.iter()) {
+                println!("[promote] REFUSED: {r}");
+            }
+            println!("[promote] --dry-run: nothing changed (planned in {t_plan} ms)");
+        }
+        return Ok(());
+    }
+    let plan = plan?;
+    for ch in &changes {
+        println!("[promote] {}", describe(ch));
+    }
+    print_plan(&plan);
 
     let started = now_unix();
-    let library = matches!(kind, "livemods" | "arkfix");
-    let apply_one = |t: &PromoteTarget, has_players: bool, is_canary: bool| -> Result<Option<String>, String> {
+    let apply_target = |label: &str, is_canary: bool| -> Result<Option<String>, String> {
+        let (t, st) = targets.iter().zip(&states).find(|(t, _)| t.label == label).ok_or_else(|| format!("no target {label}"))?;
+        let needed: Vec<&Change> = changes.iter().filter(|ch| st.needed.contains(&ch.kind)).collect();
+        let has_players = st.players > 0;
         // A rollback anywhere in the rollout (by the supervisor or by hand) stops it here.
         if let Some((m, why)) = targets.iter().find_map(|x| rolled_back_since(&x.map_dir, started).map(|w| (x.label.clone(), w))) {
             return Err(format!("PROMOTE HALTED before {}: {m} rolled back during this rollout ({why})", t.label));
         }
-        let save_note = if empty_only {
+        let save_note = if o.empty_only {
             if t.players(c).map_or(true, |n| n > 0) {
                 println!("[promote] {}: skipped, players on (--empty-only); promote it again once empty", t.label);
                 return Ok(Some(t.label.clone()));
             }
             "empty map".to_string()
         } else {
-            // 3. Save before change when players are on; a failed save aborts.
+            // Save before change when players are on; a failed save aborts.
             match t.save_if_players(c)? {
                 SaveOutcome::Empty => "empty map".to_string(),
                 SaveOutcome::Saved { players, ms, reply } => {
@@ -1814,158 +2077,136 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
             seed_map_libraries(c, &t.key)?;
         }
         let map_dir = &t.map_dir;
-
         let pid_before = t.pid(c);
         let mut active_log = wait::resolve_active_log_path(&t.log_path, pid_before);
         let mut log_off = std::fs::metadata(&active_log).map(|m| m.len()).unwrap_or(0);
         let arkfix_before = read_json_file(&map_dir.join("arkfix-loaded.json"));
         let livemods_before = read_json_file(&map_dir.join("livemods-loaded.json"));
-        let supports_hotswap = target_supports_hotswap(map_dir, pid_before);
-        let arkfix_will_hotswap = kind == "arkfix" && supports_hotswap;
+        let host_hotswap = target_supports_hotswap(map_dir, pid_before);
+        let has_arkfix = needed.iter().any(|ch| ch.kind == "arkfix");
+        let library = needed.iter().any(|ch| ch.is_library());
+        let what = needed.iter().map(|ch| ch.what.as_str()).collect::<Vec<_>>().join(" + ");
+        let primary = needed.iter().find(|ch| ch.kind == "arkfix").or(needed.first()).copied().ok_or("nothing to apply")?;
 
-        // 4. Known-good snapshot + pending change, which the supervisor rolls back on a crash.
+        // Known-good snapshot + pending change, which the supervisor rolls back on a crash.
         snapshot_known_good(&t.gate_dir, map_dir, &t.key, &c.mods.clone(), false)?;
         write_pending_change(
             map_dir,
             &PendingChange {
                 ts: now_unix(),
-                kind: kind.to_string(),
-                what: what_desc.clone(),
-                hash: hash.clone(),
-                mod_id: mod_id_opt.clone(),
-                by: by.clone(),
+                kind: primary.kind.clone(),
+                what: what.clone(),
+                hash: primary.hash.clone(),
+                mod_id: primary.mod_id.clone(),
+                by: o.by.clone(),
                 prev_good_dir: good_dir(&t.gate_dir, &t.key).display().to_string(),
-                hot_swapped: arkfix_will_hotswap,
+                hot_swapped: has_arkfix && st.mode == ApplyMode::InPlace,
             },
         )?;
 
-        // 5. Apply to this target only — hot-swapping both livemods and arkfix in place (~80 ms)
-        //    whenever the running server supports it, falling back to handover only once for
-        //    legacy pre-hotswap arkfix builds.
-        let mut arkfix_restarted = false;
-        let mut swap_note = String::new();
-        match kind {
-            "livemods" => {
-                atomic_copy(Path::new(artifact), &t.livemods_dst)?;
-                if t.tm.is_some() {
-                    let _ = atomic_copy(Path::new(artifact), &map_dir.join("liblivemods.so"));
-                }
-                if supports_hotswap {
-                    let (new_gen, load_ms) = wait_hotswap_receipt(map_dir, "livemods-loaded.json", &hash, pid_before, livemods_before.as_ref(), Duration::from_secs(8))?;
-                    swap_note = format!("hot-reloaded gen {new_gen} in {load_ms}ms");
-                    println!("[promote] {}: livemods {} {swap_note}", t.label, short_hash(&hash));
-                }
+        // Apply: in place (hot-reload / hot-swap, each library's receipt confirmed), or one
+        // handover onto all the new files when either arkfix side can't hot-swap.
+        let mut failure: Option<Failure> = None;
+        let restarted = st.mode == ApplyMode::Handover;
+        if restarted {
+            for ch in &needed {
+                apply_change_files(c, t, ch)?;
             }
-            "arkfix" => {
-                atomic_copy(Path::new(artifact), &t.arkfix_dst)?;
-                if arkfix_will_hotswap {
-                    let (new_gen, swap_ms) = wait_hotswap_receipt(map_dir, "arkfix-loaded.json", &hash, pid_before, arkfix_before.as_ref(), Duration::from_secs(8))?;
-                    swap_note = format!("hot-swapped gen {new_gen} in {swap_ms}ms");
-                    println!("[promote] {}: arkfix {} {swap_note} (0 restart)", t.label, short_hash(&hash));
-                } else {
-                    // Legacy pre-hotswap process: hand over once so future updates & rollbacks hot-swap in <100 ms.
-                    arkfix_restarted = true;
-                    hand_over_or_restore(c, t)?;
-                    // Handover may rotate UE's log to `<Map>_2.log`; re-resolve active log for post-switch checks.
-                    active_log = wait::resolve_active_log_path(&t.log_path, t.pid(c));
-                    log_off = std::fs::metadata(&active_log).map(|m| m.len()).unwrap_or(0);
-                    println!("[promote] {}: upgraded to hot-swappable libarkfix.so", t.label);
+            hand_over_or_restore(c, t)?;
+            // Handover may rotate UE's log to `<Map>_2.log`; re-resolve active log for post-switch checks.
+            active_log = wait::resolve_active_log_path(&t.log_path, t.pid(c));
+            log_off = std::fs::metadata(&active_log).map(|m| m.len()).unwrap_or(0);
+            println!("[promote] {}: handed over to a new server on the new files (hot-swappable from now on)", t.label);
+        } else {
+            for ch in &needed {
+                apply_change_files(c, t, ch)?;
+                if !(ch.is_library() && host_hotswap) {
+                    continue;
                 }
-            }
-            "mod" => match &t.tm {
-                Some(_) => {
-                    let path = map_dir.join("live-mods.txt");
-                    let mut list: Vec<String> =
-                        std::fs::read_to_string(&path).unwrap_or_default().lines().map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
-                    if !list.iter().any(|x| x == artifact) {
-                        list.push(artifact.to_string());
+                let before = if ch.kind == "arkfix" { arkfix_before.as_ref() } else { livemods_before.as_ref() };
+                match wait_hotswap_receipt(map_dir, ch.receipt_file(), &ch.hash, pid_before, before, Duration::from_secs(8)) {
+                    Ok((new_gen, ms)) => println!("[promote] {}: {} {} live in gen {new_gen} after {ms} ms (0 restart)", t.label, ch.kind, short_hash(&ch.hash)),
+                    Err(e) => {
+                        // A load the server reported failing is the build's fault; silence is
+                        // not proof against it, so a timeout rolls back without blocking.
+                        let block = !e.starts_with("timed out");
+                        failure = Some(Failure { why: e, block });
+                        break;
                     }
-                    atomic_write(&path, &format!("{}\n", list.join("\n")))?;
                 }
-                None => {
-                    let mut list = c.mods.clone();
-                    if !list.iter().any(|x| x == artifact) {
-                        list.push(artifact.to_string());
-                    }
-                    crate::modinstall::write_live_mods(c, &t.key, &list)?;
-                }
-            },
-            "spawns" => {
-                let norm = normalize_spawns_mode(artifact);
-                atomic_write(&map_dir.join("fast-spawns.mode"), &format!("{norm}\n"))?;
             }
-            _ => unreachable!(),
         }
 
-        // 6. Fast health proof: canary triggers SaveWorld + short live-tick check (~3 s);
-        //    remaining hot-swapped maps verify live ticks via arkfix-ping (~100 ms).
-        //    Every map still keeps the passive 10-min supervisor auto-rollback watch.
-        let wait_s = if is_canary { soak_secs.max(1) } else if supports_hotswap { 0 } else { 1 };
+        // Health proof: the canary saves and watches a short live window; every map checks it
+        // stayed up, kept its pid, logged nothing fatal, runs the new hashes and answers RCON.
+        let wait_s = if is_canary { o.soak_secs.max(1) } else if host_hotswap { 0 } else { 1 };
         let deadline = Instant::now() + Duration::from_secs(wait_s);
-        let mut fail_reason: Option<String> = None;
-        if is_canary && library {
+        let fail = |why: String| Some(Failure { why, block: true });
+        if failure.is_none() && is_canary && library {
             let wt = match &t.tm {
                 Some(tm) => wait::target_from_testmap(c, tm),
                 None => wait::target_from_cluster_map(c, &t.key)?,
             };
-            let win_s = canary_window_opt.unwrap_or_else(canary_window_secs);
-            println!(
-                "[promote] {}: canary triggers SaveWorld + {} s live check (passive {} s supervisor rollback active)",
-                t.label,
-                win_s,
-                crash_window_secs()
-            );
+            let win_s = o.window.unwrap_or_else(canary_window_secs);
+            println!("[promote] {}: canary triggers SaveWorld + {win_s} s live check (passive {} s supervisor rollback active)", t.label, crash_window_secs());
             if let Err(e) = wait::watch_canary(&wt, Duration::from_secs(win_s), Duration::from_secs(CANARY_AUTOSAVE_LIMIT_SECS), true) {
-                fail_reason = Some(e);
+                failure = fail(e);
             }
         }
-        while fail_reason.is_none() && Instant::now() < deadline {
+        while failure.is_none() && Instant::now() < deadline {
             if !t.active(c) {
-                fail_reason = Some(read_tail_crash_reason(&active_log));
+                failure = fail(read_tail_crash_reason(&active_log));
                 break;
             }
-            if !arkfix_restarted {
+            if !restarted {
                 if let (Some(b), Some(a)) = (pid_before, t.pid(c)) {
                     if a != b {
-                        fail_reason = Some(format!("server process restarted during rollout ({b} -> {a})"));
+                        failure = fail(format!("server process restarted during rollout ({b} -> {a})"));
                         break;
                     }
                 }
             }
             let fatals = find_fatal_log_lines(&read_log_from(&active_log, log_off));
             if !fatals.is_empty() {
-                fail_reason = Some(fatals.into_iter().take(2).collect::<Vec<_>>().join(" | "));
+                failure = fail(fatals.into_iter().take(2).collect::<Vec<_>>().join(" | "));
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        if fail_reason.is_none() && supports_hotswap && library {
-            if let Some(ping) = ping_arkfix(map_dir, Duration::from_secs(3)) {
-                let expected_key = if kind == "arkfix" { "arkfix_sha256" } else { "livemods_sha256" };
-                if ping[expected_key].as_str() != Some(hash.as_str()) {
-                    fail_reason = Some(format!("active {kind} hash mismatch after hot-swap"));
+        if failure.is_none() && host_hotswap && library && !restarted {
+            match ping_arkfix(map_dir, Duration::from_secs(3)) {
+                Some(ping) => {
+                    if let Some(ch) = needed.iter().find(|ch| ch.is_library() && ping[ch.ping_key()].as_str() != Some(ch.hash.as_str())) {
+                        failure = fail(format!("active {} hash mismatch after hot-swap", ch.kind));
+                    }
                 }
-            } else {
-                fail_reason = Some("server game thread did not answer arkfix-ping after hot-swap".into());
+                None => failure = fail("server game thread did not answer arkfix-ping after hot-swap".into()),
             }
         }
-        let _ = swap_note;
         // The supervisor rolls a crash back and restarts before this loop looks, so the map
         // is up again on known-good (Ragnarok on 297c2874, 2026-12-07, was logged "applied").
-        if fail_reason.is_none() {
-            fail_reason = rolled_back_since(map_dir, started).map(|w| format!("crashed and was rolled back by its supervisor: {w}"));
+        if failure.is_none() {
+            failure = rolled_back_since(map_dir, started).map(|w| Failure { why: format!("crashed and was rolled back by its supervisor: {w}"), block: true });
         }
-        if fail_reason.is_none() && t.players(c).is_err() {
-            fail_reason = Some("RCON stopped answering after live change".into());
+        // RCON last, after the receipts confirmed the load, with retries: a 6 s page-in or an
+        // autosave must not roll back a healthy build (Gen2, 2026-12-07).
+        if failure.is_none() {
+            if let Err(e) = retry_rcon(RCON_CHECK_ATTEMPTS, RCON_CHECK_GAP, std::thread::sleep, |_| t.players(c)) {
+                failure = fail(format!("RCON stopped answering after live change: {e}"));
+            }
         }
 
-        if let Some(why) = fail_reason {
-            // The supervisor may already have rolled back and restarted; blocking twice is harmless.
-            let _ = block_artifact(&t.gate_dir, kind, &hash, &t.key, &why, wait_s);
+        if let Some(Failure { why, block }) = failure {
+            if block {
+                // The supervisor may already have rolled back and restarted; blocking twice is harmless.
+                for ch in &needed {
+                    let _ = block_artifact(&t.gate_dir, &ch.kind, &ch.hash, &t.key, &why, wait_s);
+                }
+            }
             if read_pending_change(map_dir).is_some() {
                 let active_now = t.active(c);
                 let pid_now = t.pid(c);
-                let host_hotswap = active_now && target_supports_hotswap(map_dir, pid_now);
+                let host_now = active_now && target_supports_hotswap(map_dir, pid_now);
                 let arkfix_now = read_json_file(&map_dir.join("arkfix-loaded.json"));
                 let restored = restore_known_good(&t.gate_dir, map_dir, &t.key).ok();
                 if t.tm.is_some() {
@@ -1978,26 +2219,21 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
                     }
                 }
                 clear_pending_change(map_dir);
-                if kind == "arkfix" {
+                if has_arkfix {
                     let restored_hash = restored.as_ref().map(|m| m.arkfix_hash.as_str()).unwrap_or("");
                     let restored_hotswap = !restored_hash.is_empty() && arkfix_so_supports_hotswap(&t.arkfix_dst);
                     let mut rolled_back_live = false;
-                    match plan_arkfix_rollback(active_now, true, host_hotswap, restored_hotswap) {
+                    match plan_arkfix_rollback(active_now, true, host_now, restored_hotswap) {
                         RollbackAction::NoRestartNeeded => rolled_back_live = true,
                         RollbackAction::TryHotSwapThenRestart => {
                             if wait_hotswap_receipt(map_dir, "arkfix-loaded.json", restored_hash, pid_now, arkfix_now.as_ref(), Duration::from_secs(5)).is_ok() {
-                                rolled_back_live = ping_arkfix(map_dir, Duration::from_secs(3))
-                                    .is_some_and(|p| p["arkfix_sha256"].as_str() == Some(restored_hash));
+                                rolled_back_live = ping_arkfix(map_dir, Duration::from_secs(3)).is_some_and(|p| p["arkfix_sha256"].as_str() == Some(restored_hash));
                             }
                         }
                         RollbackAction::Restart => {}
                     }
                     if !rolled_back_live {
-                        println!(
-                            "[promote] {}: restored libarkfix.so ({}) cannot hot-swap in place; restarting cleanly",
-                            t.label,
-                            short_hash(restored_hash)
-                        );
+                        println!("[promote] {}: restored libarkfix.so ({}) cannot hot-swap in place; restarting cleanly", t.label, short_hash(restored_hash));
                         let _ = restart_promote_target(c, t);
                         if !restored_hotswap {
                             let _ = std::fs::remove_file(map_dir.join("arkfix-loaded.json"));
@@ -2005,89 +2241,243 @@ pub fn cmd_promote(c: &Config, args: &[&str]) -> Result<(), String> {
                     }
                 }
             }
-            t.record(c, &by, kind, &what_desc, &hash, "rolled_back_and_blocked", &why);
+            let (tag, note) = if block {
+                ("rolled_back_and_blocked", "rolled back & blocked")
+            } else {
+                ("rolled_back", "rolled back, not blocked (retry once the map is healthy)")
+            };
+            for ch in &needed {
+                t.record(c, &o.by, &ch.kind, &ch.what, &ch.hash, tag, &why);
+            }
             return Err(format!(
-                "PROMOTE HALTED on {} ({}): {why} — rolled back & blocked hash {}. Maps with players untouched.",
+                "PROMOTE HALTED on {} ({}): {why} — {note}: {}. Maps with players untouched.",
                 t.label,
                 if is_canary { "CANARY" } else { "map" },
-                short_hash(&hash)
+                needed.iter().map(|ch| short_hash(&ch.hash)).collect::<Vec<_>>().join(" + ")
             ));
         }
 
         let res_tag = if is_canary { "canary_ok" } else if has_players { "saved_and_applied" } else { "applied" };
-        t.record(c, &by, kind, &what_desc, &hash, res_tag, &save_note);
+        for ch in &needed {
+            t.record(c, &o.by, &ch.kind, &ch.what, &ch.hash, res_tag, &save_note);
+        }
         println!("[promote] {}: {res_tag} ({save_note})", t.label);
         Ok(None)
     };
 
-    // Run maps until the canary succeeds, then apply remaining maps in parallel unless
-    // legacy pre-hotswap arkfix needs sequential standby handovers (avoiding 5x boot RAM).
-    let mut skipped: Vec<String> = Vec::new();
+    // 4. Canaries one by one; a failure stops everything before any populated map.
     let mut applied = 0usize;
-    let mut rest_idx = ordered.len();
-    for (idx, (t, has_players)) in ordered.iter().enumerate() {
-        let is_canary = applied == 0 && !*has_players;
-        if let Some(skip_label) = apply_one(t, *has_players, is_canary)? {
-            skipped.push(skip_label);
-            continue;
+    for label in &plan.canaries {
+        if let Some(s) = apply_target(label, true)? {
+            return Err(format!("PROMOTE HALTED: canary {s} got players before its change (--empty-only); nothing else was touched"));
         }
         applied += 1;
-        if is_canary {
-            rest_idx = idx + 1;
-            break;
-        }
     }
-    let remaining = &ordered[rest_idx..];
-    if !remaining.is_empty() {
-        let can_parallel = kind != "arkfix"
-            || remaining.iter().all(|(t, _)| target_supports_hotswap(&t.map_dir, t.pid(c)));
-        if can_parallel && remaining.len() > 1 {
-            let results: Vec<Result<Option<String>, String>> = std::thread::scope(|s| {
-                let handles: Vec<_> = remaining
-                    .iter()
-                    .map(|&(t, has_players)| s.spawn(move || apply_one(t, has_players, false)))
-                    .collect();
-                handles.into_iter().map(|h| h.join().unwrap()).collect()
-            });
-            let mut first_err: Option<String> = None;
-            for r in results {
-                match r {
-                    Ok(Some(skip_label)) => skipped.push(skip_label),
-                    Ok(None) => applied += 1,
-                    Err(e) => {
-                        if first_err.is_none() {
-                            first_err = Some(e);
-                        }
-                    }
-                }
-            }
-            if let Some(e) = first_err {
-                return Err(e);
-            }
-        } else {
-            for &(t, has_players) in remaining {
-                match apply_one(t, has_players, false)? {
-                    Some(skip_label) => skipped.push(skip_label),
-                    None => applied += 1,
-                }
-            }
-        }
-    }
+    let t_canary = t_start.elapsed().as_millis() as u64;
 
-    // A cluster-wide library promote also becomes the default for maps started later.
+    // 5. Every other map at once: in-place swaps all together, handovers (a second server
+    //    booting beside each) at most HANDOVER_CONCURRENCY at a time.
+    let results: Vec<Result<Option<String>, String>> = std::thread::scope(|s| {
+        let apply_target = &apply_target;
+        let in_place: Vec<_> = plan.in_place.iter().map(|l| s.spawn(move || apply_target(l, false))).collect();
+        let handovers = run_bounded(&plan.handover, HANDOVER_CONCURRENCY, |l| apply_target(l, false));
+        in_place.into_iter().map(|h| h.join().unwrap()).chain(handovers).collect()
+    });
+    let mut skipped: Vec<String> = Vec::new();
+    let mut first_err: Option<String> = None;
+    for r in results {
+        match r {
+            Ok(Some(label)) => skipped.push(label),
+            Ok(None) => applied += 1,
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    let total = t_start.elapsed().as_millis() as u64;
+    println!("[promote] timing: plan={t_plan}ms canary={}ms rollout={}ms total={total}ms", t_canary - t_plan, total - t_canary);
+    if let Some(e) = first_err {
+        return Err(e);
+    }
     if !skipped.is_empty() {
         println!("[promote] complete on {applied} map(s); waiting for players to leave: {}", skipped.join(", "));
         return Ok(());
     }
-    if testmap_name.is_none() && (maps_spec.is_none() || maps_spec.as_deref() == Some("all")) {
-        if kind == "livemods" {
-            let _ = atomic_copy(Path::new(artifact), &c.ark_dir.join("bin/liblivemods.so"));
-        } else if kind == "arkfix" {
-            let _ = atomic_copy(Path::new(artifact), &c.ark_dir.join("bin/libarkfix.so"));
+    // A cluster-wide library promote also becomes the default for maps started later.
+    if o.testmap.is_none() && o.maps_spec.as_deref().is_none_or(|m| m == "all") {
+        for ch in changes.iter().filter(|ch| ch.is_library()) {
+            let _ = atomic_copy(Path::new(&ch.artifact), &c.ark_dir.join("bin").join(format!("lib{}.so", ch.kind)));
         }
     }
-    println!("[promote] complete: {} ({}) applied to {} target(s)", what_desc, short_hash(&hash), ordered.len());
+    println!(
+        "[promote] complete: {} applied on {applied} map(s), {} already current",
+        changes.iter().map(|ch| format!("{} {}", ch.kind, short_hash(&ch.hash))).collect::<Vec<_>>().join(" + "),
+        plan.current.len()
+    );
     Ok(())
+}
+
+fn print_plan(p: &RolloutPlan) {
+    let list = |v: &[String]| if v.is_empty() { "-".to_string() } else { v.join(", ") };
+    println!(
+        "[promote] plan: canary [{}] -> in place at once [{}], handover {HANDOVER_CONCURRENCY} at a time [{}]; already current [{}]",
+        list(&p.canaries),
+        list(&p.in_place),
+        list(&p.handover),
+        list(&p.current)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Rollout planning (pure & unit-tested)
+// ---------------------------------------------------------------------------
+
+/// Handovers boot a second server beside each map being switched; two at a time keeps the
+/// 47 GiB box out of swap with six maps up.
+pub const HANDOVER_CONCURRENCY: usize = 2;
+/// RCON health check after a live change: 3 tries of up to 5 s each, 500 ms apart.
+pub const RCON_CHECK_ATTEMPTS: usize = 3;
+pub const RCON_CHECK_GAP: Duration = Duration::from_millis(500);
+
+/// How a target takes its changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApplyMode {
+    /// Hot-reload / hot-swap inside the running process (~100 ms, no restart).
+    InPlace,
+    /// A new server process on the new files: the running arkfix, or the new one, can't hot-swap.
+    Handover,
+}
+
+/// What `ark promote` found on one target.
+#[derive(Debug, Clone)]
+pub struct TargetState {
+    pub label: String,
+    pub players: usize,
+    /// Kinds of change this target doesn't already run.
+    pub needed: Vec<String>,
+    pub mode: ApplyMode,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RolloutPlan {
+    /// Empty maps proven one by one first; together they cover every changing kind.
+    pub canaries: Vec<String>,
+    /// After the canaries, all at once.
+    pub in_place: Vec<String>,
+    /// After the canaries, `HANDOVER_CONCURRENCY` at a time.
+    pub handover: Vec<String>,
+    /// Already running everything; untouched.
+    pub current: Vec<String>,
+}
+
+/// A library build is current on a map when the map's file is that build and the running
+/// process confirmed loading it (`ok: true` in its receipt, same pid).
+pub fn library_is_current(staged_hash: &str, on_disk_hash: Option<&str>, receipt: Option<&Value>, pid: Option<u32>) -> bool {
+    on_disk_hash == Some(staged_hash) && hotswap_receipt_matches(receipt, staged_hash, pid)
+}
+
+/// A handover only when arkfix changes and either side can't hot-swap: the running host
+/// (pre-hotswap build) or the new file (no `arkfix_activate_v1`, which the host refuses).
+pub fn plan_apply_mode(needed: &[&str], host_hotswap: bool, new_arkfix_hotswap: bool) -> ApplyMode {
+    if needed.contains(&"arkfix") && !(host_hotswap && new_arkfix_hotswap) { ApplyMode::Handover } else { ApplyMode::InPlace }
+}
+
+/// Orders a rollout: targets already current are left alone; empty maps go first and the
+/// fewest of them that cover every changing kind are canaries; the rest split into in-place
+/// and handover waves. With `require_canary`, a populated map never gets a kind no canary
+/// proved first.
+pub fn plan_rollout(targets: &[TargetState], explicit_canary: Option<&str>, require_canary: bool) -> Result<RolloutPlan, String> {
+    let mut plan = RolloutPlan::default();
+    let mut active: Vec<&TargetState> = Vec::new();
+    for t in targets {
+        if t.needed.is_empty() {
+            plan.current.push(t.label.clone());
+        } else {
+            active.push(t);
+        }
+    }
+    if active.is_empty() {
+        return Ok(plan);
+    }
+    let counts: Vec<(String, usize)> = active.iter().map(|t| (t.label.clone(), t.players)).collect();
+    let (empty, populated) = if require_canary {
+        plan_canary_order(&counts, explicit_canary)?
+    } else {
+        let (e, p): (Vec<_>, Vec<_>) = counts.into_iter().partition(|(_, n)| *n == 0);
+        (e.into_iter().map(|(m, _)| m).collect(), p.into_iter().map(|(m, _)| m).collect())
+    };
+    let by_label = |l: &str| active.iter().find(|t| t.label == l).copied();
+    let mut uncovered: Vec<&str> = Vec::new();
+    for t in &active {
+        for k in &t.needed {
+            if !uncovered.contains(&k.as_str()) {
+                uncovered.push(k);
+            }
+        }
+    }
+    let mut rest: Vec<String> = Vec::new();
+    for label in &empty {
+        let Some(t) = by_label(label) else { continue };
+        if t.needed.iter().any(|k| uncovered.contains(&k.as_str())) {
+            uncovered.retain(|k| !t.needed.iter().any(|n| n == k));
+            plan.canaries.push(label.clone());
+        } else {
+            rest.push(label.clone());
+        }
+    }
+    if require_canary {
+        if let Some(t) = populated.iter().filter_map(|l| by_label(l)).find(|t| t.needed.iter().any(|k| uncovered.contains(&k.as_str()))) {
+            return Err(format!(
+                "REFUSED: no empty map to canary {} on before {} (players online). Start an empty map or wait for one to empty.",
+                uncovered.join(" + "),
+                t.label
+            ));
+        }
+    }
+    rest.extend(populated);
+    for label in rest {
+        match by_label(&label).map(|t| t.mode) {
+            Some(ApplyMode::Handover) => plan.handover.push(label),
+            _ => plan.in_place.push(label),
+        }
+    }
+    Ok(plan)
+}
+
+/// Runs `f` over `items` on at most `limit` threads at once; results keep the items' order.
+pub fn run_bounded<T: Sync, R: Send>(items: &[T], limit: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out: std::sync::Mutex<Vec<Option<R>>> = std::sync::Mutex::new((0..items.len()).map(|_| None).collect());
+    std::thread::scope(|s| {
+        for _ in 0..limit.max(1).min(items.len()) {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(item) = items.get(i) else { break };
+                    let r = f(item);
+                    out.lock().unwrap()[i] = Some(r);
+                }
+            });
+        }
+    });
+    out.into_inner().unwrap().into_iter().map(|r| r.expect("every item ran")).collect()
+}
+
+/// Tries an RCON check up to `attempts` times, `gap` apart, so one slow answer (a page-in,
+/// an autosave) is not read as a dead server.
+pub fn retry_rcon<T>(attempts: usize, gap: Duration, mut sleep: impl FnMut(Duration), mut f: impl FnMut(usize) -> Result<T, String>) -> Result<T, String> {
+    let attempts = attempts.max(1);
+    let mut last = String::new();
+    for i in 0..attempts {
+        match f(i) {
+            Ok(v) => return Ok(v),
+            Err(e) => last = e,
+        }
+        if i + 1 < attempts {
+            sleep(gap);
+        }
+    }
+    Err(format!("{attempts} attempt(s) failed, last: {last}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -2343,7 +2733,11 @@ pub fn check_hotswap_receipt(
     let prev_gen = prev_receipt.and_then(|v| v["gen"].as_u64()).unwrap_or(0);
     let already_loaded = hotswap_receipt_matches(prev_receipt, expected_hash, pid);
     let generation = receipt["gen"].as_u64().unwrap_or(0);
-    if receipt["ok"].as_bool() == Some(true) && (generation > prev_gen || already_loaded) {
+    // A rewritten receipt for the running generation (same gen, new `ticks`/`at`) also counts:
+    // arkfix refreshes it when promote copies the build it already runs, e.g. after a failed
+    // rollback left `ok: false` for that same hash (TheIsland, 2026-12-07).
+    let rewritten = prev_receipt != Some(receipt);
+    if receipt["ok"].as_bool() == Some(true) && (generation > prev_gen || already_loaded || rewritten) {
         return ReceiptCheck::Loaded { generation };
     }
     ReceiptCheck::Pending
@@ -2931,5 +3325,183 @@ mod tests {
         let h3 = hash_mod(&root, "999").unwrap();
         assert_ne!(h1, h3);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn st(label: &str, players: usize, needed: &[&str], mode: ApplyMode) -> TargetState {
+        TargetState { label: label.into(), players, needed: needed.iter().map(|s| s.to_string()).collect(), mode }
+    }
+
+    #[test]
+    fn unchanged_libraries_are_skipped_only_when_the_running_process_confirmed_them() {
+        let receipt = json!({"pid": 77, "sha256": "aaa", "gen": 3, "ok": true});
+        // Same file on disk and the running pid loaded it: nothing to do on this map.
+        assert!(library_is_current("aaa", Some("aaa"), Some(&receipt), Some(77)));
+        // New build staged: changes.
+        assert!(!library_is_current("bbb", Some("aaa"), Some(&receipt), Some(77)));
+        // File already copied but the process never confirmed (failed rollback left ok:false).
+        let failed = json!({"pid": 77, "sha256": "aaa", "gen": 3, "ok": false});
+        assert!(!library_is_current("aaa", Some("aaa"), Some(&failed), Some(77)));
+        // Receipt from an older process: the new one hasn't confirmed anything yet.
+        assert!(!library_is_current("aaa", Some("aaa"), Some(&receipt), Some(78)));
+        // No receipt (pre-hotswap host) or no file: can't call it current.
+        assert!(!library_is_current("aaa", Some("aaa"), None, Some(77)));
+        assert!(!library_is_current("aaa", None, Some(&receipt), Some(77)));
+    }
+
+    #[test]
+    fn only_arkfix_without_hotswap_on_both_sides_needs_a_handover() {
+        assert_eq!(plan_apply_mode(&["livemods"], false, false), ApplyMode::InPlace);
+        assert_eq!(plan_apply_mode(&["livemods", "arkfix"], true, true), ApplyMode::InPlace);
+        assert_eq!(plan_apply_mode(&["arkfix"], false, true), ApplyMode::Handover);
+        // A pre-hotswap new build is never dlopened live; it goes in with a handover.
+        assert_eq!(plan_apply_mode(&["arkfix"], true, false), ApplyMode::Handover);
+        assert_eq!(plan_apply_mode(&[], false, false), ApplyMode::InPlace);
+    }
+
+    #[test]
+    fn unified_rollout_one_canary_then_everything_else_at_once() {
+        let targets = vec![
+            st("TheIsland", 0, &["livemods", "arkfix"], ApplyMode::InPlace),
+            st("Ragnarok", 3, &["livemods", "arkfix"], ApplyMode::InPlace),
+            st("Aberration", 0, &[], ApplyMode::InPlace),
+            st("Extinction", 1, &["livemods"], ApplyMode::InPlace),
+            st("Genesis", 0, &["arkfix"], ApplyMode::Handover),
+            st("Gen2", 2, &["arkfix", "livemods"], ApplyMode::Handover),
+        ];
+        let p = plan_rollout(&targets, None, true).unwrap();
+        // One empty map proves both libraries; the map already current is untouched.
+        assert_eq!(p.canaries, vec!["TheIsland"]);
+        assert_eq!(p.current, vec!["Aberration"]);
+        // Empty maps before populated ones in each wave.
+        assert_eq!(p.in_place, vec!["Ragnarok", "Extinction"]);
+        assert_eq!(p.handover, vec!["Genesis", "Gen2"]);
+
+        // An explicit canary wins when it is empty and changing.
+        let p = plan_rollout(&targets, Some("Genesis"), true).unwrap();
+        // Genesis proves arkfix first, TheIsland then proves livemods.
+        assert_eq!(p.canaries, vec!["Genesis", "TheIsland"]);
+        assert!(p.handover.iter().all(|m| m != "Genesis"));
+    }
+
+    #[test]
+    fn canaries_cover_every_changing_kind_or_populated_maps_are_refused() {
+        // No single empty map changes both: two canaries, one per library.
+        let targets = vec![
+            st("TheIsland", 0, &["livemods"], ApplyMode::InPlace),
+            st("Genesis", 0, &["arkfix"], ApplyMode::InPlace),
+            st("Ragnarok", 4, &["livemods", "arkfix"], ApplyMode::InPlace),
+        ];
+        let p = plan_rollout(&targets, None, true).unwrap();
+        assert_eq!(p.canaries, vec!["TheIsland", "Genesis"]);
+        assert_eq!(p.in_place, vec!["Ragnarok"]);
+
+        // arkfix changes only on a populated map: nothing proved it first, so refuse.
+        let targets = vec![
+            st("TheIsland", 0, &["livemods"], ApplyMode::InPlace),
+            st("Ragnarok", 4, &["livemods", "arkfix"], ApplyMode::InPlace),
+        ];
+        let err = plan_rollout(&targets, None, true).unwrap_err();
+        assert!(err.contains("arkfix") && err.contains("Ragnarok"), "{err}");
+
+        // A stand-in testmap with a player has no canary requirement.
+        let targets = vec![st("testmap:tm", 1, &["arkfix"], ApplyMode::InPlace)];
+        let p = plan_rollout(&targets, None, false).unwrap();
+        assert!(p.canaries.is_empty());
+        assert_eq!(p.in_place, vec!["testmap:tm"]);
+
+        // Everything already current: nothing to do and no canary needed even with players.
+        let targets = vec![st("Ragnarok", 4, &[], ApplyMode::InPlace)];
+        assert_eq!(plan_rollout(&targets, None, true).unwrap().current, vec!["Ragnarok"]);
+    }
+
+    #[test]
+    fn handovers_run_at_most_two_at_a_time_and_hotswaps_all_together() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let peak = |limit: usize, n: usize| {
+            let live = AtomicUsize::new(0);
+            let max = AtomicUsize::new(0);
+            let items: Vec<usize> = (0..n).collect();
+            let out = run_bounded(&items, limit, |i| {
+                let now = live.fetch_add(1, Ordering::SeqCst) + 1;
+                max.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(30));
+                live.fetch_sub(1, Ordering::SeqCst);
+                i * 10
+            });
+            assert_eq!(out, items.iter().map(|i| i * 10).collect::<Vec<_>>(), "results keep item order");
+            max.load(Ordering::SeqCst)
+        };
+        let t0 = Instant::now();
+        assert_eq!(peak(HANDOVER_CONCURRENCY, 5), 2);
+        // 5 handovers in 3 waves instead of 5 serial ones.
+        assert!(t0.elapsed() < Duration::from_millis(5 * 30), "{:?}", t0.elapsed());
+        assert_eq!(peak(usize::MAX, 5), 5);
+        assert_eq!(peak(2, 0), 0);
+    }
+
+    #[test]
+    fn rcon_check_retries_a_slow_answer_before_calling_the_server_dead() {
+        let mut slept = Vec::new();
+        // Two timeouts (page-in, autosave), then an answer: healthy.
+        let mut calls = 0;
+        let r = retry_rcon(RCON_CHECK_ATTEMPTS, RCON_CHECK_GAP, |d| slept.push(d), |_| {
+            calls += 1;
+            if calls < 3 { Err("timed out".to_string()) } else { Ok(2usize) }
+        });
+        assert_eq!(r, Ok(2));
+        assert_eq!(slept, vec![RCON_CHECK_GAP, RCON_CHECK_GAP]);
+        // Dead for all three: fails with the last error, no sleep after the last try.
+        slept.clear();
+        let r: Result<usize, String> = retry_rcon(RCON_CHECK_ATTEMPTS, RCON_CHECK_GAP, |d| slept.push(d), |i| Err(format!("refused {i}")));
+        assert_eq!(r.unwrap_err(), "3 attempt(s) failed, last: refused 2");
+        assert_eq!(slept.len(), 2);
+        // Worst case stays within 15 s of RCON timeouts plus 1 s of gaps.
+        assert!(RCON_CHECK_GAP * (RCON_CHECK_ATTEMPTS as u32 - 1) <= Duration::from_secs(1));
+    }
+
+    #[test]
+    fn rewritten_receipt_for_the_running_build_confirms_a_same_hash_promote() {
+        // TheIsland 2026-12-07: a failed rollback left ok:false for the running 94240a161a18;
+        // promoting it again made arkfix rewrite the receipt (same gen, new ticks/at).
+        let prev = json!({"pid": 9, "sha256": "94240a161a18", "gen": 4, "ok": false, "ticks": 100, "at": 1});
+        let refreshed = json!({"pid": 9, "sha256": "94240a161a18", "gen": 4, "ok": true, "ticks": 180, "at": 2});
+        assert_eq!(check_hotswap_receipt(&refreshed, Some(&prev), "94240a161a18", Some(9)), ReceiptCheck::Loaded { generation: 4 });
+        // The unchanged receipt is still waiting, and another pid's receipt never counts.
+        assert_eq!(check_hotswap_receipt(&prev, Some(&prev), "94240a161a18", Some(9)), ReceiptCheck::Pending);
+        assert_eq!(check_hotswap_receipt(&refreshed, Some(&prev), "94240a161a18", Some(10)), ReceiptCheck::Pending);
+    }
+
+    #[test]
+    fn stage_all_skips_builds_that_already_passed() {
+        let g = tmp_dir("stage-all");
+        let lm = g.join("liblivemods.so");
+        let af = g.join("libarkfix.so");
+        std::fs::write(&lm, b"livemods-build").unwrap();
+        std::fs::write(&af, b"arkfix-build").unwrap();
+        let lm_hash = hash_file(&lm).unwrap();
+        let libs = [("livemods", lm.display().to_string()), ("arkfix", af.display().to_string())];
+        assert_eq!(stage_all_todo(&g, &libs).unwrap().len(), 2);
+        record_pass(
+            &g,
+            &PassRecord {
+                kind: "livemods".into(),
+                map: "Gen2".into(),
+                hash: lm_hash,
+                mod_id: None,
+                client_connected: true,
+                save_copied: true,
+                testmap: "stage-gen2".into(),
+                passed_at: 1,
+                by: "test".into(),
+                detail: "ok".into(),
+            },
+        )
+        .unwrap();
+        let todo = stage_all_todo(&g, &libs).unwrap();
+        assert_eq!(todo.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), vec!["arkfix"]);
+        // A blocked build is refused outright.
+        block_artifact(&g, "arkfix", &todo[0].2, "Gen2", "crashed", 3).unwrap();
+        assert!(stage_all_todo(&g, &libs).unwrap_err().contains("BLOCKED"));
+        let _ = std::fs::remove_dir_all(&g);
     }
 }
