@@ -26,9 +26,15 @@ ark testmap list | status <name> [--json]
                              isolated test servers (own unit, ports, save, log, owner lock)
 ark stage <livemods|arkfix|mod|spawns> <artifact> --map <Map> [--testmap <name>] [--wait-client]
                              verify a change on a staging copy of <Map>'s save with a client connected
-ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <list>|all] [--canary <empty-map>] [--empty-only] | --testmap <name>
-                             roll out a staging-passed change (empty map canary first, save populated maps);
-                             --testmap targets a --prod-gate --supervised testmap standing in for a live map
+ark stage all --map <Map> [--livemods <so>] [--arkfix <so>] [--dry-run]
+                             both staged libraries (/srv/ark/gate/staging) in one go; builds that passed are skipped
+ark promote <livemods|arkfix|mod|spawns> <artifact> [--maps <list>|all] [--canary <empty-map>] [--empty-only] [--dry-run] | --testmap <name>
+                             roll out a staging-passed change (empty map canary first, save populated maps,
+                             then every other map at once); --testmap targets a --prod-gate --supervised
+                             testmap standing in for a live map
+ark promote all [--livemods <so>] [--arkfix <so>] [--maps <list>|all] [--dry-run [--json]]
+                             both staged libraries, only where a map doesn't run them yet: one canary
+                             proves both, then in-place maps all at once, handovers two at a time
 ark rollback web | <map>     roll back the website or restore a map to its last known-good state
 ark gate [status | log [N] | unblock <sha256> | reset-breaker <map>]
                              inspect staging passes, blocked hashes, and live-map change audit log
