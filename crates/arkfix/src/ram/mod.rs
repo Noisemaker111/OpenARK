@@ -10,14 +10,18 @@ use crate::{BIT_RAM_OPT, active};
 use ark_contracts::kv::{atomic_write_logged, json_escape};
 use ark_contracts::paths::{LIVEMODS_LOADED_JSON, resolve_state_dir};
 use ark_server_abi::offsets::{
-    ANIM_SEQ_SERIALIZE as ANIM_SEQ_SERIALIZE_ADDR, ANIM_SEQ_SERIALIZE_PROLOGUE, FMEMORY_FREE, GAMEMODE_LAST_SAVE_TIME,
-    GUOBJECT_CHUNKS, GUOBJECT_NUM, HISM_SERIALIZE_TREE as HISM_SERIALIZE_TREE_ADDR, HISM_SERIALIZE_TREE_PROLOGUE,
-    ISM_SERIALIZE as ISM_SERIALIZE_ADDR, ISM_SERIALIZE_PROLOGUE, NAMES_PTR, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME,
+    ANIM_SEQ_SERIALIZE as ANIM_SEQ_SERIALIZE_ADDR, ANIM_SEQ_SERIALIZE_PROLOGUE, DT_FREE_FUNC_PTR, FMEMORY_FREE,
+    GAMEMODE_LAST_SAVE_TIME, GOBJ_LINKER_ARRAY, GUOBJECT_CHUNKS, GUOBJECT_NUM,
+    HISM_SERIALIZE_TREE as HISM_SERIALIZE_TREE_ADDR, HISM_SERIALIZE_TREE_PROLOGUE,
+    ISM_CREATE_ALL_INSTANCE_BODIES as ISM_CREATE_BODIES_ADDR,
+    ISM_CREATE_ALL_INSTANCE_BODIES_PROLOGUE as ISM_CREATE_BODIES_PROLOGUE, ISM_SERIALIZE as ISM_SERIALIZE_ADDR,
+    ISM_SERIALIZE_PROLOGUE, NAMES_PTR, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME,
     PHYSX_CONVEX_MESH_LOAD as CONVEX_LOAD_ADDR, PHYSX_CONVEX_MESH_LOAD_PROLOGUE as CONVEX_LOAD_PROLOGUE,
     PHYSX_CREATE_TRIANGLE_MESH as CREATE_TM_ADDR, PHYSX_CREATE_TRIANGLE_MESH_PROLOGUE as CREATE_TM_PROLOGUE,
     PHYSX_HF_LOAD as HF_LOAD_ADDR, PHYSX_HF_LOAD_PROLOGUE as HF_LOAD_PROLOGUE,
-    PHYSX_RTREE_LOAD as RTREE_LOAD_ADDR, PHYSX_RTREE_LOAD_PROLOGUE as RTREE_LOAD_PROLOGUE, RF_PENDING_KILL,
-    STRUCT_SCRIPT, TELEMETRY_STARTUP as TELEMETRY_STARTUP_ADDR, TELEMETRY_STARTUP_PROLOGUE,
+    PHYSX_RTREE_LOAD as RTREE_LOAD_ADDR, PHYSX_RTREE_LOAD_PROLOGUE as RTREE_LOAD_PROLOGUE,
+    RECAST_NAV_SERIALIZE as RECAST_NAV_SERIALIZE_ADDR, RECAST_NAV_SERIALIZE_PROLOGUE, RF_PENDING_KILL, STRUCT_SCRIPT,
+    TELEMETRY_STARTUP as TELEMETRY_STARTUP_ADDR, TELEMETRY_STARTUP_PROLOGUE,
 };
 use ark_server_abi::reflect::name as fname_name;
 use ark_server_abi::watch::DirWatch;
@@ -49,11 +53,44 @@ const HISM_CLUSTER_TREE_PTR: usize = 0x800;
 const HISM_OCTREE_PTR: usize = 0x810;
 const FCLUSTER_NODE_SIZE: usize = 0x28;
 const FEXPANDED_OCTREE_NODE_SIZE: usize = 0x4c;
-/// Verified Linux `UInstancedStaticMeshComponent::PerInstanceSMData` (+0x6e8, stride 0x50)
-/// and `InstanceReorderTableBulk` (+0x718, stride 4).
+/// Verified Linux `UInstancedStaticMeshComponent::PerInstanceSMData` (+0x6e8, stride 0x50),
+/// `InstanceReorderTableBulk` (+0x718, stride 4), `InstanceBodies` (+0x7b8, stride 8), and
+/// `InstanceAttachedComponents` (+0x7c8, stride 8).
 const ISM_PER_INSTANCE_DATA: usize = 0x6e8;
 const ISM_INSTANCE_ELEM_SIZE: usize = 0x50;
 const ISM_REORDER_TABLE_BULK: usize = 0x718;
+const ISM_INSTANCE_BODIES: usize = 0x7b8;
+const ISM_INSTANCE_ATTACHED: usize = 0x7c8;
+/// Verified Linux `FBodyInstance` fields (`0x2c8aac0`, `0x2ae2620`):
+/// `+0x60`: `CollisionEnabled`, `+0x88`: `CollisionResponses.ResponseArray` (`TArray<FResponseChannel>`, stride 12 B),
+/// `+0x108`? (Win `+0x110`, checked via `RigidActorSync`).
+const BODY_INST_COLLISION_ENABLED: usize = 0x60;
+const BODY_INST_RESPONSE_ARRAY: usize = 0x88;
+const FRESPONSE_CHANNEL_SIZE: usize = 12;
+/// Verified Linux `FPImplRecastNavMesh` (`0x29de5e0`), `dtNavMesh` (`0x2221790`), and `dtMeshTile` (`0x2221d10`, `0x22216b0`).
+const PIMPL_RECAST_DETOUR_NAVMESH: usize = 0x10;
+const DT_NAVMESH_MAX_TILES: usize = 0x30;
+const DT_NAVMESH_TILES_PTR: usize = 0x50;
+const DT_MESH_TILE_SIZE: usize = 0xb0;
+const DT_TILE_DATA_OFF: usize = 0x58;
+const DT_TILE_DATA_SIZE_OFF: usize = 0x60;
+const DT_TILE_FLAGS_OFF: usize = 0x64;
+const DT_TILE_FREE_DATA: i32 = 1;
+/// All 12 interior pointer fields inside `dtMeshTile` (`0xB0` B) pointing into `tile->data`.
+const DT_TILE_INTERIOR_PTR_OFFS: [usize; 12] = [
+    0x08, // header
+    0x10, // polys
+    0x18, // verts
+    0x20, // links
+    0x28, // detailMeshes
+    0x30, // detailVerts
+    0x38, // detailTris
+    0x40, // bvTree (0 when bvNodeCount == 0)
+    0x48, // offMeshCons
+    0x50, // offMeshSeg
+    0x70, // clusters
+    0x78, // polyClusters
+];
 /// Verified Linux `FArchive::ArIsLoading` (+0x38) and `ArIsSaving` (+0x39).
 const ARCHIVE_IS_LOADING: usize = 0x38;
 const ARCHIVE_IS_SAVING: usize = 0x39;
@@ -95,6 +132,8 @@ static CREATE_TM_ORIG: AtomicUsize = AtomicUsize::new(0);
 static CONVEX_LOAD_ORIG: AtomicUsize = AtomicUsize::new(0);
 static HISM_SERIALIZE_TREE_ORIG: AtomicUsize = AtomicUsize::new(0);
 static ISM_SERIALIZE_ORIG: AtomicUsize = AtomicUsize::new(0);
+static ISM_CREATE_BODIES_ORIG: AtomicUsize = AtomicUsize::new(0);
+static RECAST_NAV_SERIALIZE_ORIG: AtomicUsize = AtomicUsize::new(0);
 static TELEMETRY_STARTUP_ORIG: AtomicUsize = AtomicUsize::new(0);
 
 static OFFLOAD_ANIM_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -105,6 +144,9 @@ static OFFLOAD_CONVEX_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_HISM_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_ISM_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_SCRIPT_BYTES: AtomicU64 = AtomicU64::new(0);
+static OFFLOAD_NAVMESH_BYTES: AtomicU64 = AtomicU64::new(0);
+static OFFLOAD_NAVMESH_TILES: AtomicU64 = AtomicU64::new(0);
+static ISM_RESP_FREED_BYTES: AtomicU64 = AtomicU64::new(0);
 static TELEMETRY_SKIPPED: AtomicBool = AtomicBool::new(false);
 static IS_GEN1: AtomicBool = AtomicBool::new(false);
 static BOOT_CLEANUP_DONE: AtomicBool = AtomicBool::new(false);
@@ -259,6 +301,141 @@ extern "C" fn hook_ism_serialize(this: usize, ar: usize) {
         + unsafe { offload_tarray_to_cas(this + ISM_REORDER_TABLE_BULK, 4, 4096) };
     if moved > 0 {
         OFFLOAD_ISM_BYTES.fetch_add(moved, Ordering::Relaxed);
+    }
+}
+
+/// Relocates all 12 interior pointers of a `dtMeshTile` from `[old_data, old_data + data_size]`
+/// into `[new_data, new_data + data_size]`, updates `tile->data`, and clears `DT_TILE_FREE_DATA`
+/// so Detour never calls `dtFree` on an `ArkCas` pointer during teardown or `removeTile`.
+pub unsafe fn relocate_dt_tile_pointers(tile_addr: usize, old_data: usize, data_size: usize, new_data: usize) {
+    let old_end = old_data.saturating_add(data_size);
+    for off in DT_TILE_INTERIOR_PTR_OFFS {
+        let p = unsafe { *((tile_addr + off) as *const usize) };
+        if p >= old_data && p <= old_end {
+            unsafe { *((tile_addr + off) as *mut usize) = new_data + (p - old_data) };
+        }
+    }
+    unsafe {
+        *((tile_addr + DT_TILE_DATA_OFF) as *mut usize) = new_data;
+        let flags = *((tile_addr + DT_TILE_FLAGS_OFF) as *const i32);
+        *((tile_addr + DT_TILE_FLAGS_OFF) as *mut i32) = flags & !DT_TILE_FREE_DATA;
+    }
+}
+
+extern "C" fn hook_recast_nav_serialize(this: usize, ar: usize) {
+    let orig: extern "C" fn(usize, usize) =
+        unsafe { std::mem::transmute(RECAST_NAV_SERIALIZE_ORIG.load(Ordering::Relaxed)) };
+    orig(this, ar);
+    if !cas_enabled() || this < 0x10000 || ar < 0x10000 {
+        return;
+    }
+    if unsafe { *((ar + ARCHIVE_IS_LOADING) as *const u8) } == 0
+        || unsafe { *((ar + ARCHIVE_IS_SAVING) as *const u8) } != 0
+    {
+        return;
+    }
+    let nav = unsafe { *((this + PIMPL_RECAST_DETOUR_NAVMESH) as *const usize) };
+    if nav < 0x10000 {
+        return;
+    }
+    let max_tiles = unsafe { *((nav + DT_NAVMESH_MAX_TILES) as *const i32) };
+    let tiles_base = unsafe { *((nav + DT_NAVMESH_TILES_PTR) as *const usize) };
+    if tiles_base < 0x10000 || max_tiles <= 0 || max_tiles > 4_000_000 {
+        return;
+    }
+    let dt_free_addr = unsafe { *(DT_FREE_FUNC_PTR as *const usize) };
+    if dt_free_addr < 0x10000 {
+        return;
+    }
+    let dt_free: extern "C" fn(usize) = unsafe { std::mem::transmute(dt_free_addr) };
+
+    let mut tile_meta: Vec<(usize, usize, usize)> = Vec::new();
+    let mut slices: Vec<&[u8]> = Vec::new();
+    for idx in 0..(max_tiles as usize) {
+        let t = tiles_base + idx * DT_MESH_TILE_SIZE;
+        let data = unsafe { *((t + DT_TILE_DATA_OFF) as *const usize) };
+        let data_size = unsafe { *((t + DT_TILE_DATA_SIZE_OFF) as *const i32) };
+        let flags = unsafe { *((t + DT_TILE_FLAGS_OFF) as *const i32) };
+        if data >= 0x10000
+            && !cas::is_cas_ptr(data)
+            && data_size >= 256
+            && data_size <= 64 * 1024 * 1024
+            && (flags & DT_TILE_FREE_DATA) != 0
+        {
+            let sz = data_size as usize;
+            tile_meta.push((t, data, sz));
+            slices.push(unsafe { std::slice::from_raw_parts(data as *const u8, sz) });
+        }
+    }
+    if slices.is_empty() {
+        return;
+    }
+    let t0 = Instant::now();
+    let Some(cas_ptrs) = cas::store_batch_global(&slices, 16) else {
+        return;
+    };
+    let mut moved_bytes = 0u64;
+    let mut moved_tiles = 0u64;
+    for ((t, old_data, sz), maybe_ptr) in tile_meta.into_iter().zip(cas_ptrs.into_iter()) {
+        if let Some(cas_ptr) = maybe_ptr {
+            unsafe {
+                relocate_dt_tile_pointers(t, old_data, sz, cas_ptr as usize);
+                dt_free(old_data);
+            }
+            moved_bytes += sz as u64;
+            moved_tiles += 1;
+        }
+    }
+    if moved_bytes > 0 {
+        OFFLOAD_NAVMESH_BYTES.fetch_add(moved_bytes, Ordering::Relaxed);
+        OFFLOAD_NAVMESH_TILES.fetch_add(moved_tiles, Ordering::Relaxed);
+        cas::drop_cold_pages_global();
+        eprintln!(
+            "arkfix: ram/navmesh offloaded {} Detour tiles ({:.1} MB) to ArkCas in {:.0} ms",
+            moved_tiles,
+            mb(moved_bytes),
+            t0.elapsed().as_secs_f64() * 1000.0,
+        );
+    }
+}
+
+/// Frees dead duplicated `FBodyInstance::CollisionResponses.ResponseArray` (`+0x88`, stride 12 B)
+/// on runtime-created ISM `InstanceBodies` right after `CreateAllInstanceBodies`.
+/// `ResponseToChannels` (`+0x68`, 32 B) already holds the exact runtime PhysX filter table, and
+/// ISM instance bodies are never serialized.
+extern "C" fn hook_ism_create_all_instance_bodies(this: usize) {
+    let orig: extern "C" fn(usize) =
+        unsafe { std::mem::transmute(ISM_CREATE_BODIES_ORIG.load(Ordering::Relaxed)) };
+    orig(this);
+    if !active(BIT_RAM_OPT) || this < 0x10000 {
+        return;
+    }
+    let bodies_data = unsafe { *((this + ISM_INSTANCE_BODIES) as *const usize) };
+    let bodies_num = unsafe { *((this + ISM_INSTANCE_BODIES + 8) as *const i32) };
+    if bodies_data < 0x10000 || bodies_num <= 0 || bodies_num > 10_000_000 {
+        return;
+    }
+    let mut freed = 0u64;
+    for i in 0..(bodies_num as usize) {
+        let body = unsafe { *((bodies_data + i * 8) as *const usize) };
+        if body < 0x10000 {
+            continue;
+        }
+        let r_data = unsafe { *((body + BODY_INST_RESPONSE_ARRAY) as *const usize) };
+        let r_num = unsafe { *((body + BODY_INST_RESPONSE_ARRAY + 8) as *const i32) };
+        let r_max = unsafe { *((body + BODY_INST_RESPONSE_ARRAY + 12) as *const i32) };
+        if r_data >= 0x10000 && !cas::is_cas_ptr(r_data) && r_num >= 0 && r_max >= r_num && r_max <= 64 {
+            unsafe {
+                ue_free(r_data);
+                *((body + BODY_INST_RESPONSE_ARRAY) as *mut usize) = 0;
+                *((body + BODY_INST_RESPONSE_ARRAY + 8) as *mut i32) = 0;
+                *((body + BODY_INST_RESPONSE_ARRAY + 12) as *mut i32) = 0;
+            }
+            freed += (r_max as u64) * (FRESPONSE_CHANNEL_SIZE as u64);
+        }
+    }
+    if freed > 0 {
+        ISM_RESP_FREED_BYTES.fetch_add(freed, Ordering::Relaxed);
     }
 }
 
@@ -461,6 +638,20 @@ pub(crate) fn activate() -> u32 {
             &ISM_SERIALIZE_ORIG,
         ),
         (
+            "FPImplRecastNavMesh::Serialize offloads Detour NavMesh tiles to ArkCas",
+            RECAST_NAV_SERIALIZE_ADDR,
+            RECAST_NAV_SERIALIZE_PROLOGUE,
+            hook_recast_nav_serialize as *const () as usize,
+            &RECAST_NAV_SERIALIZE_ORIG,
+        ),
+        (
+            "UInstancedStaticMeshComponent::CreateAllInstanceBodies frees dead ISM ResponseArray copies",
+            ISM_CREATE_BODIES_ADDR,
+            ISM_CREATE_BODIES_PROLOGUE,
+            hook_ism_create_all_instance_bodies as *const () as usize,
+            &ISM_CREATE_BODIES_ORIG,
+        ),
+        (
             "FTelemetryModule::StartupModule skips unused 8 MB RAD Telemetry buffer",
             TELEMETRY_STARTUP_ADDR,
             TELEMETRY_STARTUP_PROLOGUE,
@@ -515,11 +706,16 @@ pub(crate) fn on_boot_complete() {
     let mut anims_cleared = 0u64;
     let mut ov_freed = 0u64;
     let mut mat_freed = 0u64;
+    let mut linker_freed = 0u64;
+    let mut zone_freed = 0u64;
     if active(BIT_RAM_OPT) {
         let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
         ov_freed = ov_b;
         let (_mat_c, mat_b) = unsafe { trim::trim_material_expression_editor_buffers() };
         mat_freed = mat_b;
+        linker_freed = unsafe { trim::shrink_gobj_linker_array() };
+        let (_zc, zb) = unsafe { trim::shrink_npc_zone_floor_arrays() };
+        zone_freed = zb;
         anims_cleared = unsafe { trim::trim_all_stasised_wild_dino_anims() };
         if anims_cleared == 0 {
             unsafe { trim::collect_garbage_full() };
@@ -528,13 +724,16 @@ pub(crate) fn on_boot_complete() {
     }
     let cs = cas::stats();
     eprintln!(
-        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
+        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
         malloc_opt::is_cas_free_safe(),
         hot_arena,
         TELEMETRY_SKIPPED.load(Ordering::Relaxed),
         anims_cleared,
         mb(ov_freed),
         mb(mat_freed),
+        mb(ISM_RESP_FREED_BYTES.load(Ordering::Relaxed)),
+        mb(linker_freed),
+        mb(zone_freed),
         mb(OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HF_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_TRIMESH_BYTES.load(Ordering::Relaxed)),
@@ -542,6 +741,8 @@ pub(crate) fn on_boot_complete() {
         mb(OFFLOAD_CONVEX_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HISM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_ISM_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_NAVMESH_BYTES.load(Ordering::Relaxed)),
+        OFFLOAD_NAVMESH_TILES.load(Ordering::Relaxed),
         mb(OFFLOAD_SCRIPT_BYTES.load(Ordering::Relaxed)),
         mb(cs.offloaded_bytes),
         cs.hits,
@@ -879,6 +1080,14 @@ struct SubsystemSummary {
     fname_chunks: u64,
     fname_entries: u64,
     fname_bytes_est: u64,
+    ism_comps: u64,
+    ism_instances: u64,
+    ism_bodies: u64,
+    ism_bodies_nocoll: u64,
+    ism_bodies_resp_bytes: u64,
+    ism_attached: u64,
+    linker_arr_num: i32,
+    linker_arr_max: i32,
 }
 
 unsafe fn walk_fname_pool() -> (u64, u64, u64) {
@@ -939,6 +1148,8 @@ unsafe fn walk_uobjects() -> (SubsystemSummary, Vec<ClassMem>) {
     sum.fname_chunks = fc;
     sum.fname_entries = fe;
     sum.fname_bytes_est = fb;
+    sum.linker_arr_num = unsafe { *((GOBJ_LINKER_ARRAY + 8) as *const i32) };
+    sum.linker_arr_max = unsafe { *((GOBJ_LINKER_ARRAY + 12) as *const i32) };
 
     let total_num = unsafe { *(GUOBJECT_NUM as *const i32) };
     sum.total_slots = total_num;
@@ -974,6 +1185,8 @@ unsafe fn walk_uobjects() -> (SubsystemSummary, Vec<ClassMem>) {
                             "BodySetup" => 2,
                             "LinkerLoad" => 3,
                             "Class" | "BlueprintGeneratedClass" | "Function" | "ScriptStruct" | "Struct" => 4,
+                            "InstancedStaticMeshComponent" | "HierarchicalInstancedStaticMeshComponent"
+                            | "FoliageInstancedStaticMeshComponent" => 5,
                             _ => 0,
                         };
                         class_kind.insert(cls, kind);
@@ -1019,6 +1232,30 @@ unsafe fn walk_uobjects() -> (SubsystemSummary, Vec<ClassMem>) {
                             if sn > 0 {
                                 sum.script_owner_count += 1;
                                 sum.script_bytecode_bytes += sn;
+                            }
+                        }
+                        5 => {
+                            sum.ism_comps += 1;
+                            let (in_n, _) = unsafe { read_tarray_len_cap(obj + ISM_PER_INSTANCE_DATA) };
+                            sum.ism_instances += in_n;
+                            let (att_n, _) = unsafe { read_tarray_len_cap(obj + ISM_INSTANCE_ATTACHED) };
+                            sum.ism_attached += att_n;
+                            let b_data = unsafe { *((obj + ISM_INSTANCE_BODIES) as *const usize) };
+                            let b_num = unsafe { *((obj + ISM_INSTANCE_BODIES + 8) as *const i32) };
+                            if b_data >= 0x10000 && b_num > 0 && b_num <= 10_000_000 {
+                                sum.ism_bodies += b_num as u64;
+                                for bi in 0..(b_num as usize) {
+                                    let body = unsafe { *((b_data + bi * 8) as *const usize) };
+                                    if body >= 0x10000 {
+                                        if unsafe { *((body + BODY_INST_COLLISION_ENABLED) as *const u8) } == 0 {
+                                            sum.ism_bodies_nocoll += 1;
+                                        }
+                                        let (_, rmax) = unsafe { read_tarray_len_cap(body + BODY_INST_RESPONSE_ARRAY) };
+                                        if rmax > 0 && rmax <= 64 {
+                                            sum.ism_bodies_resp_bytes += rmax * FRESPONSE_CHANNEL_SIZE as u64;
+                                        }
+                                    }
+                                }
                             }
                         }
                         _ => {}
@@ -1151,7 +1388,7 @@ fn run_audit(dir: &PathBuf, args: &str) {
     }
     let _ = writeln!(
         txt,
-        "ram_opt: zero_hdr={} telemetry_skip={} cas_active={} offloaded={:.1} MB (anim={:.1} hf={:.1} tri={:.1} rtree={:.1} cvx={:.1} hism={:.1} ism={:.1} script={:.1}) hits={}/{} file={:.1} MB ({} entries)",
+        "ram_opt: zero_hdr={} telemetry_skip={} cas_active={} offloaded={:.1} MB (anim={:.1} hf={:.1} tri={:.1} rtree={:.1} cvx={:.1} hism={:.1} ism={:.1} nav={:.1}/{:0}t script={:.1}) hits={}/{} file={:.1} MB ({} entries)",
         malloc_opt::is_cas_free_safe(),
         TELEMETRY_SKIPPED.load(Ordering::Relaxed),
         cs.active,
@@ -1163,18 +1400,24 @@ fn run_audit(dir: &PathBuf, args: &str) {
         mb(OFFLOAD_CONVEX_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HISM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_ISM_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_NAVMESH_BYTES.load(Ordering::Relaxed)),
+        OFFLOAD_NAVMESH_TILES.load(Ordering::Relaxed),
         mb(OFFLOAD_SCRIPT_BYTES.load(Ordering::Relaxed)),
         cs.hits,
         cs.calls,
         mb(cs.file_bytes),
         cs.entries,
     );
+    let (linker_freed, zone_freed) = trim::wave5_trim_stats();
     let _ = writeln!(
         txt,
-        "wave2_4: anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} save_runs={} swap_skips={} base_rss={:.1}M out={:.1}M hot={:.1}M swp={:.1}M)",
+        "wave2_5: anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M linker_slack={:.1}M zone_slack={:.1}M | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} save_runs={} swap_skips={} base_rss={:.1}M out={:.1}M hot={:.1}M swp={:.1}M)",
         stasis_cleared,
         mb(ov_freed),
         mb(trim::mat_expr_freed_bytes()),
+        mb(ISM_RESP_FREED_BYTES.load(Ordering::Relaxed)),
+        mb(linker_freed),
+        mb(zone_freed),
         insp.skel_with_anim,
         insp.skel_total,
         insp.wild_dino_stasised_with_anim,
@@ -1191,6 +1434,19 @@ fn run_audit(dir: &PathBuf, args: &str) {
         mb(cr_out),
         mb(cr_hot),
         mb(cr_swp),
+    );
+    let _ = writeln!(
+        txt,
+        "wave6_probe: ism(comps={} inst={} bodies={} nocoll={} resp_left={:.1}M attached={}) | linker_arr={}/{} ({:.1}M)",
+        sum.ism_comps,
+        sum.ism_instances,
+        sum.ism_bodies,
+        sum.ism_bodies_nocoll,
+        mb(sum.ism_bodies_resp_bytes),
+        sum.ism_attached,
+        sum.linker_arr_num,
+        sum.linker_arr_max,
+        mb((sum.linker_arr_max.max(0) as u64) * 16),
     );
     let _ = writeln!(
         txt,
@@ -1329,5 +1585,44 @@ SwapPss:          260124 kB
         // Same with bit 15 (edge8 flag) + unaligned indices (25):
         // 288 + 1 + 12*4 = 337 -> rounded up to 4 = 340
         assert_eq!(convex_hull_data_size(8, 6, 0x8000 | 12, 25), 340);
+    }
+
+    #[test]
+    fn relocate_dt_tile_pointers_updates_all_interior_fields_and_clears_free_flag() {
+        let mut tile = [0u8; DT_MESH_TILE_SIZE];
+        let base = tile.as_mut_ptr() as usize;
+        let old_data: usize = 0x1000_0000;
+        let new_data: usize = 0x7000_0000;
+        let data_size: usize = 4096;
+        // Set interior pointers at known byte offsets inside old_data, with bvTree (+0x40) = NULL.
+        let test_offs: [(usize, usize); 12] = [
+            (0x08, old_data),
+            (0x10, old_data + 0x74),
+            (0x18, old_data + 0x120),
+            (0x20, old_data + 0x300),
+            (0x28, old_data + 0x500),
+            (0x30, old_data + 0x600),
+            (0x38, old_data + 0x700),
+            (0x40, 0), // bvTree = NULL must stay NULL
+            (0x48, old_data + 0x800),
+            (0x50, old_data + 0x900),
+            (0x70, old_data + 0xa00),
+            (0x78, old_data + data_size), // end-of-buffer empty sub-slice must relocate too
+        ];
+        unsafe {
+            for (off, val) in test_offs {
+                *((base + off) as *mut usize) = val;
+            }
+            *((base + DT_TILE_DATA_OFF) as *mut usize) = old_data;
+            *((base + DT_TILE_DATA_SIZE_OFF) as *mut i32) = data_size as i32;
+            *((base + DT_TILE_FLAGS_OFF) as *mut i32) = 0x05; // DT_TILE_FREE_DATA | bit 2
+            relocate_dt_tile_pointers(base, old_data, data_size, new_data);
+            assert_eq!(*((base + DT_TILE_DATA_OFF) as *const usize), new_data);
+            assert_eq!(*((base + DT_TILE_FLAGS_OFF) as *const i32), 0x04);
+            assert_eq!(*((base + 0x08) as *const usize), new_data);
+            assert_eq!(*((base + 0x10) as *const usize), new_data + 0x74);
+            assert_eq!(*((base + 0x40) as *const usize), 0);
+            assert_eq!(*((base + 0x78) as *const usize), new_data + data_size);
+        }
     }
 }

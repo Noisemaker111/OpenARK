@@ -15,18 +15,22 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-pub const CAS_RESERVE_LEN: usize = 4 * 1024 * 1024 * 1024; // 4 GiB virtual reservation (0 bytes RSS)
+pub const CAS_RESERVE_LEN: usize = 16 * 1024 * 1024 * 1024; // 16 GiB virtual reservation (0 bytes RSS)
+const LEGACY_CAS_RESERVE_LEN: usize = 4 * 1024 * 1024 * 1024;
 const CAS_CHUNK_SIZE: usize = 64 * 1024 * 1024; // map growth granularity (64 MiB)
 const CAS_PAGE_SIZE: usize = 4096;
 const CAS_HEADER_LEN: usize = 16;
 const CAS_MAGIC: u64 = 0x4152_4B43_4153_3031; // "ARKCAS01"
 const IDX_REC_LEN: usize = 32; // (h1: u64, h2: u64, data_off: u64, len: u64)
 
-/// Process-wide CAS window base exported by gen 1 so hot-swapped generations share the exact same window.
+/// Process-wide CAS window base & reserve length exported by gen 1 so hot-swapped generations share the exact same window.
 #[unsafe(no_mangle)]
 pub static arkfix_cas_base: AtomicUsize = AtomicUsize::new(0);
+#[unsafe(no_mangle)]
+pub static arkfix_cas_reserve_len: AtomicUsize = AtomicUsize::new(0);
 
 static LOCAL_CAS_BASE: AtomicUsize = AtomicUsize::new(0);
+static LOCAL_CAS_RESERVE_LEN: AtomicUsize = AtomicUsize::new(0);
 static STAT_STORE_CALLS: AtomicU64 = AtomicU64::new(0);
 static STAT_STORE_HITS: AtomicU64 = AtomicU64::new(0);
 static STAT_OFFLOADED_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -49,19 +53,44 @@ pub fn cas_base_ptr() -> usize {
     val
 }
 
-fn publish_cas_base(base: usize) {
+#[inline]
+pub fn cas_reserve_len() -> usize {
+    let local = LOCAL_CAS_RESERVE_LEN.load(Ordering::Relaxed);
+    if local != 0 {
+        return local;
+    }
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_cas_reserve_len".as_ptr()) };
+    let val = if !sym.is_null() {
+        unsafe { (*(sym as *const AtomicUsize)).load(Ordering::Acquire) }
+    } else {
+        arkfix_cas_reserve_len.load(Ordering::Acquire)
+    };
+    let eff = if val != 0 { val } else { LEGACY_CAS_RESERVE_LEN };
+    if val != 0 {
+        LOCAL_CAS_RESERVE_LEN.store(eff, Ordering::Relaxed);
+    }
+    eff
+}
+
+fn publish_cas_base(base: usize, reserve_len: usize) {
     let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_cas_base".as_ptr()) };
     if !sym.is_null() {
         unsafe { (*(sym as *const AtomicUsize)).store(base, Ordering::Release) };
     }
+    let sym_len = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_cas_reserve_len".as_ptr()) };
+    if !sym_len.is_null() {
+        unsafe { (*(sym_len as *const AtomicUsize)).store(reserve_len, Ordering::Release) };
+    }
     arkfix_cas_base.store(base, Ordering::Release);
+    arkfix_cas_reserve_len.store(reserve_len, Ordering::Release);
     LOCAL_CAS_BASE.store(base, Ordering::Release);
+    LOCAL_CAS_RESERVE_LEN.store(reserve_len, Ordering::Release);
 }
 
 #[inline]
 pub fn is_cas_ptr(ptr: usize) -> bool {
     let base = cas_base_ptr();
-    base != 0 && ptr.wrapping_sub(base) < CAS_RESERVE_LEN
+    base != 0 && ptr.wrapping_sub(base) < cas_reserve_len()
 }
 
 /// Returns the original byte length of a CAS-backed pointer from its inline 16-byte header.
@@ -229,7 +258,7 @@ impl CasStore {
         let target = ((needed + CAS_CHUNK_SIZE - 1) / CAS_CHUNK_SIZE) * CAS_CHUNK_SIZE;
         let target = target.min(CAS_RESERVE_LEN);
         if target <= self.mapped_len {
-            return Err(std::io::Error::new(std::io::ErrorKind::OutOfMemory, "ArkCas 4 GiB virtual window full"));
+            return Err(std::io::Error::new(std::io::ErrorKind::OutOfMemory, "ArkCas virtual window full"));
         }
         let delta = target - self.mapped_len;
         let addr = (self.base + self.mapped_len) as *mut libc::c_void;
@@ -335,6 +364,168 @@ impl CasStore {
         res
     }
 
+    /// Batch-stores many slices (e.g. 230k Detour NavMesh tiles) with ONE exclusive `flock`,
+    /// buffered sequential `pwrite`s, and ONE `ensure_mapped` call at the end.
+    pub fn store_batch(&mut self, slices: &[&[u8]], align: usize) -> IoResult<Vec<Option<*mut u8>>> {
+        if slices.is_empty() {
+            return Ok(Vec::new());
+        }
+        let req_align = align.max(16).next_power_of_two() as u64;
+        let mut results: Vec<Option<*mut u8>> = vec![None; slices.len()];
+        let mut misses: Vec<(usize, ContentKey)> = Vec::new();
+        let mut max_hit_end: usize = 0;
+        let mut hit_count: u64 = 0;
+        let mut hit_bytes: u64 = 0;
+
+        // Pass 1: fast in-memory lookup (0 syscalls on warm cache!).
+        for (i, &bytes) in slices.iter().enumerate() {
+            if bytes.is_empty() {
+                continue;
+            }
+            let key = hash_bytes(bytes);
+            if let Some(&off) = self.index.get(&key)
+                && (off & (req_align - 1)) == 0
+            {
+                results[i] = Some((self.base + off as usize) as *mut u8);
+                max_hit_end = max_hit_end.max((off + key.len) as usize);
+                hit_count += 1;
+                hit_bytes += bytes.len() as u64;
+            } else {
+                misses.push((i, key));
+            }
+        }
+        if max_hit_end > 0 {
+            self.ensure_mapped(max_hit_end)?;
+        }
+        if hit_count > 0 {
+            STAT_STORE_CALLS.fetch_add(hit_count, Ordering::Relaxed);
+            STAT_STORE_HITS.fetch_add(hit_count, Ordering::Relaxed);
+            STAT_OFFLOADED_BYTES.fetch_add(hit_bytes, Ordering::Relaxed);
+        }
+        if misses.is_empty() {
+            return Ok(results);
+        }
+
+        // Pass 2: single exclusive lock + buffered sequential writes for all cache misses.
+        self.lock_exclusive()?;
+        let res = (|| -> IoResult<()> {
+            self.sync_from_disk_locked()?;
+            let mut data_buf: Vec<u8> = Vec::with_capacity(4 * 1024 * 1024);
+            let mut data_buf_start: u64 = self.data_len.max(CAS_PAGE_SIZE as u64);
+            let mut cur_data_pos: u64 = data_buf_start;
+            let mut idx_buf: Vec<u8> = Vec::with_capacity(64 * 1024);
+            let mut idx_buf_start: u64 = self.idx_loaded_bytes;
+
+            let flush_data = |fd: libc::c_int, buf: &mut Vec<u8>, start: &mut u64, cur: u64| -> IoResult<()> {
+                if !buf.is_empty() {
+                    pwrite_all(fd, buf, *start)?;
+                    buf.clear();
+                }
+                *start = cur;
+                Ok(())
+            };
+            let flush_idx = |fd: libc::c_int, buf: &mut Vec<u8>, start: &mut u64| -> IoResult<()> {
+                if !buf.is_empty() {
+                    pwrite_all(fd, buf, *start)?;
+                    *start += buf.len() as u64;
+                    buf.clear();
+                }
+                Ok(())
+            };
+
+            let data_fd = self.data_file.as_raw_fd();
+            let idx_fd = self.idx_file.as_raw_fd();
+            let mut batch_calls: u64 = 0;
+            let mut batch_hits: u64 = 0;
+            let mut batch_bytes: u64 = 0;
+            let mut max_end: usize = 0;
+
+            for (i, key) in misses {
+                let bytes = slices[i];
+                if let Some(&off) = self.index.get(&key)
+                    && (off & (req_align - 1)) == 0
+                {
+                    results[i] = Some((self.base + off as usize) as *mut u8);
+                    max_end = max_end.max((off + key.len) as usize);
+                    batch_calls += 1;
+                    batch_hits += 1;
+                    batch_bytes += bytes.len() as u64;
+                    continue;
+                }
+                let data_off = if bytes.len() >= CAS_PAGE_SIZE {
+                    let page_off = (cur_data_pos + CAS_PAGE_SIZE as u64 - 1) & !(CAS_PAGE_SIZE as u64 - 1);
+                    let hdr_pad = req_align.max(CAS_HEADER_LEN as u64);
+                    page_off + hdr_pad
+                } else {
+                    let min_data = cur_data_pos + CAS_HEADER_LEN as u64;
+                    (min_data + req_align - 1) & !(req_align - 1)
+                };
+                let hdr_off = data_off - CAS_HEADER_LEN as u64;
+                let end_off = data_off + bytes.len() as u64;
+                let padded_end = (end_off + 15) & !15;
+                if padded_end as usize > CAS_RESERVE_LEN {
+                    // Stop storing further misses cleanly instead of aborting already-stored items.
+                    break;
+                }
+                // Pad gap inside buffer up to hdr_off (if gap > 1 MiB or buffer full, flush first).
+                let needed_total = (padded_end - cur_data_pos) as usize;
+                if !data_buf.is_empty() && data_buf.len() + needed_total > 4 * 1024 * 1024 {
+                    flush_data(data_fd, &mut data_buf, &mut data_buf_start, cur_data_pos)?;
+                }
+                if hdr_off > cur_data_pos {
+                    let gap = (hdr_off - cur_data_pos) as usize;
+                    if data_buf.is_empty() {
+                        data_buf_start = hdr_off;
+                    } else {
+                        data_buf.resize(data_buf.len() + gap, 0);
+                    }
+                }
+                let mut hdr = [0u8; CAS_HEADER_LEN];
+                hdr[0..8].copy_from_slice(&CAS_MAGIC.to_le_bytes());
+                hdr[8..16].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
+                data_buf.extend_from_slice(&hdr);
+                data_buf.extend_from_slice(bytes);
+                if padded_end > end_off {
+                    data_buf.resize(data_buf.len() + (padded_end - end_off) as usize, 0);
+                }
+                cur_data_pos = padded_end;
+
+                let mut rec = [0u8; IDX_REC_LEN];
+                rec[0..8].copy_from_slice(&key.h1.to_le_bytes());
+                rec[8..16].copy_from_slice(&key.h2.to_le_bytes());
+                rec[16..24].copy_from_slice(&data_off.to_le_bytes());
+                rec[24..32].copy_from_slice(&key.len.to_le_bytes());
+                idx_buf.extend_from_slice(&rec);
+                if idx_buf.len() >= 64 * 1024 {
+                    flush_idx(idx_fd, &mut idx_buf, &mut idx_buf_start)?;
+                }
+
+                self.index.insert(key, data_off);
+                results[i] = Some((self.base + data_off as usize) as *mut u8);
+                max_end = max_end.max(padded_end as usize);
+                batch_calls += 1;
+                batch_bytes += bytes.len() as u64;
+            }
+
+            flush_data(data_fd, &mut data_buf, &mut data_buf_start, cur_data_pos)?;
+            flush_idx(idx_fd, &mut idx_buf, &mut idx_buf_start)?;
+            self.data_len = self.data_len.max(cur_data_pos);
+            self.idx_loaded_bytes = idx_buf_start;
+            if max_end > 0 {
+                self.ensure_mapped(max_end)?;
+            }
+            if batch_calls > 0 {
+                STAT_STORE_CALLS.fetch_add(batch_calls, Ordering::Relaxed);
+                STAT_STORE_HITS.fetch_add(batch_hits, Ordering::Relaxed);
+                STAT_OFFLOADED_BYTES.fetch_add(batch_bytes, Ordering::Relaxed);
+            }
+            Ok(())
+        })();
+        self.unlock();
+        res?;
+        Ok(results)
+    }
+
     /// Advises the kernel to drop clean PTEs & page-cache pages from the backing file so unused
     /// entries cost 0 bytes RSS until actually read by gameplay.
     pub fn drop_cold_pages(&self) {
@@ -405,11 +596,12 @@ pub fn init_global() -> bool {
             let dir = default_cas_dir();
             match CasStore::open_in(&dir) {
                 Ok(store) => {
-                    publish_cas_base(store.base());
+                    publish_cas_base(store.base(), CAS_RESERVE_LEN);
                     eprintln!(
-                        "arkfix: ram/cas ready at {} (base={:#x}, existing={} entries, {:.1} MB)",
+                        "arkfix: ram/cas ready at {} (base={:#x}, reserve={:.0} GB, existing={} entries, {:.1} MB)",
                         dir.display(),
                         store.base(),
+                        CAS_RESERVE_LEN as f64 / (1024.0 * 1024.0 * 1024.0),
                         store.entry_count(),
                         store.data_len() as f64 / (1024.0 * 1024.0)
                     );
@@ -440,6 +632,15 @@ pub fn store_aligned_global(bytes: &[u8], align: usize) -> Option<*mut u8> {
     let lock = GLOBAL_CAS.get()?.as_ref()?;
     let mut g = lock.lock().ok()?;
     g.store_aligned(bytes, align).ok()
+}
+
+pub fn store_batch_global(slices: &[&[u8]], align: usize) -> Option<Vec<Option<*mut u8>>> {
+    if !init_global() {
+        return None;
+    }
+    let lock = GLOBAL_CAS.get()?.as_ref()?;
+    let mut g = lock.lock().ok()?;
+    g.store_batch(slices, align).ok()
 }
 
 pub fn drop_cold_pages_global() {
@@ -534,6 +735,32 @@ mod tests {
         assert_eq!(s2.data_len(), len_before);
         assert_eq!((p_big2 as usize) & 127, 0);
         assert_eq!(p_big as usize - s1.base(), p_big2 as usize - s2.base());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cas_store_batch_deduplicates_within_batch_and_across_stores() {
+        let dir = std::env::temp_dir().join(format!("ark-cas-batch-test-{}-{}", std::process::id(), line!()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s1 = CasStore::open_in(&dir).expect("open s1");
+        let a: Vec<u8> = (0..5000u32).map(|i| (i * 11) as u8).collect();
+        let b: Vec<u8> = (0..300u32).map(|i| (i * 7 + 3) as u8).collect();
+        let c: Vec<u8> = (0..12000u32).map(|i| (i * 29) as u8).collect();
+        let ptrs1 = s1.store_batch(&[&a, &b, &a, &c], 16).expect("batch 1");
+        assert_eq!(ptrs1.len(), 4);
+        let (p0, p1, p2, p3) = (ptrs1[0].unwrap(), ptrs1[1].unwrap(), ptrs1[2].unwrap(), ptrs1[3].unwrap());
+        assert_eq!(p0, p2, "duplicate inside same batch must share identical CAS pointer");
+        assert_eq!(unsafe { std::slice::from_raw_parts(p0, a.len()) }, a.as_slice());
+        assert_eq!(unsafe { std::slice::from_raw_parts(p1, b.len()) }, b.as_slice());
+        assert_eq!(unsafe { std::slice::from_raw_parts(p3, c.len()) }, c.as_slice());
+
+        let len_after_1 = s1.data_len();
+        let mut s2 = CasStore::open_in(&dir).expect("open s2");
+        let ptrs2 = s2.store_batch(&[&a, &b, &c], 16).expect("batch 2");
+        assert_eq!(s2.data_len(), len_after_1, "warm batch must not grow backing file");
+        assert_eq!(ptrs2[0].unwrap() as usize - s2.base(), p0 as usize - s1.base());
+        assert_eq!(ptrs2[1].unwrap() as usize - s2.base(), p1 as usize - s1.base());
+        assert_eq!(ptrs2[2].unwrap() as usize - s2.base(), p3 as usize - s1.base());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -401,6 +401,19 @@ pub const PHYSX_CREATE_TRIANGLE_MESH: usize = 0x3c00620;
 pub const PHYSX_CREATE_TRIANGLE_MESH_PROLOGUE: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x18];
 pub const PHYSX_CONVEX_MESH_LOAD: usize = 0x3c2ee20;
 pub const PHYSX_CONVEX_MESH_LOAD_PROLOGUE: &[u8] = &[0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53];
+/// Verified Linux Wave 5 RAM hooks: `FPImplRecastNavMesh::Serialize` (0x29de5e0), Detour `sFreeFunc`
+/// pointer (0x5829d00), `UInstancedStaticMeshComponent::CreateAllInstanceBodies` (0x2698930), and
+/// `GObjLinkerArray` (`TArray<FObjectLinkerInfo>`, stride 16 B, at 0x595dfd8).
+pub const RECAST_NAV_SERIALIZE: usize = 0x29de5e0;
+pub const RECAST_NAV_SERIALIZE_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x78,
+];
+pub const DT_FREE_FUNC_PTR: usize = 0x5829d00;
+pub const ISM_CREATE_ALL_INSTANCE_BODIES: usize = 0x2698930;
+pub const ISM_CREATE_ALL_INSTANCE_BODIES_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x49, 0x89, 0xff,
+];
+pub const GOBJ_LINKER_ARRAY: usize = 0x595dfd8;
 
 // Verified Linux Wave 10+ CPU optimization hook sites (v361.7, objdump-verified).
 /// `physx::Ext::DefaultCpuDispatcher::submitTask(PxBaseTask&)` — inline 0-thread path when `mRunProfiled` (+0x3d) == 0.
