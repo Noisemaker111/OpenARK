@@ -101,6 +101,7 @@ mod tick {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn livemods_deactivate_v1() {
         crate::wild_levels::deactivate();
+        crate::telemetry::deactivate();
     }
 
     /// Entry point called by `arkfix` for `ServerGlobalCommand` / `ServerCheat` (game thread).
