@@ -5,6 +5,8 @@ import { join, resolve } from "node:path";
 import { muxHealthy, readMuxState, REPO, shQuote, SSH_HOST, sshRun } from "./ssh.ts";
 
 export const WINCLIENT = "/srv/ark/winclient";
+export const WINCLIENT_TS = `${WINCLIENT}/winclient.ts`;
+export const STAGING_ARKFIX_SO = "/srv/ark/gate/staging/libarkfix.so";
 export const DEFAULT_ARK_DIR = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK";
 export const DEFAULT_VPS_IP = "77.216.152.253";
 
@@ -170,7 +172,7 @@ mem_total = mem.get("MemTotal")
 mem_avail = mem.get("MemAvailable")
 swap_used = (mem["SwapTotal"] - mem["SwapFree"]) if ("SwapTotal" in mem and "SwapFree" in mem) else None
 
-# 2. Installed Wine client maps (same dynamic rules as winclient.sh)
+# 2. Installed Wine client maps (same dynamic rules as winclient.ts)
 game = "/srv/ark/winclient/game"
 ignored_dirs = re.compile(r"^(TestMaps|PGARK|.*_sharedassets)$", re.I)
 ignored_stems = re.compile(r"^(Staging|Grid|Perimeter|Obelisks|MasterIBL|Landscape|Persistent|RiversAndLakes|BossArena|MainMenu|ShooterEntry)", re.I)
@@ -285,6 +287,7 @@ payload = None if not pl else {
 
 # 6. Tool PATH check
 tools = {
+    "bun": shutil.which("bun"),
     "cargo": shutil.which("cargo"),
     "watch_run": shutil.which("watch-run"),
     "ark": shutil.which("ark") or ("/srv/ark/bin/ark" if os.path.isfile("/srv/ark/bin/ark") else None),
