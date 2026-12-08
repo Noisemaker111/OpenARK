@@ -176,11 +176,19 @@ const CLIENT_CPUFIX_NEEDED: &[&str] = &[
     "?GetBoneLocation@USkinnedMeshComponent@@QEBA?AVFVector@@VFName@@H@Z",
     "??$OnUseItemSlot@$0A@@AShooterPlayerController@@QEAAXXZ",
     "??$OnUseItemSlot@$08@AShooterPlayerController@@QEAAXXZ",
+    // dino_collision.rs
+    "?Realloc@FMemory@@SAPEAXPEAX_KI@Z",
+    "?GetNetMode@UWorld@@QEBA?AW4ENetMode@@XZ",
+    "?StaticClass@APrimalRaft@@SAPEAVUClass@@XZ",
+    "?StaticClass@APrimalWheeledVehicleCharacter@@SAPEAVUClass@@XZ",
+    "?SetCollisionResponseToChannel@UPrimitiveComponent@@QEAAXW4ECollisionChannel@@W4ECollisionResponse@@@Z",
+    "?ClientAdjustPosition_Implementation@UCharacterMovementComponent@@UEAAXMVFVector@@0PEAVUPrimitiveComponent@@VFName@@_N3E@Z",
 ];
 const CLIENT_CPUFIX_PROLOGUES: &[(&str, &[u8])] = &[
-    // hitreg.rs arrow impacts, bench.rs `fight` melee hit effects
+    // hitreg.rs arrow impacts, bench.rs `fight` melee hit effects, dino_collision.rs rubberband telemetry
     ("?OnImpact_Implementation@AShooterProjectile@@UEAAXAEBUFHitResult@@_N@Z", &[0x44, 0x88, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56]),
     ("?ClientSpawnMeleeEffects_Implementation@AShooterWeapon@@UEAAXVFVector@@0@Z", &[0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56]),
+    ("?ClientAdjustPosition_Implementation@UCharacterMovementComponent@@UEAAXMVFVector@@0PEAVUPrimitiveComponent@@VFName@@_N3E@Z", &[0x40, 0x55, 0x53, 0x57, 0x41, 0x55, 0x48, 0x8d, 0x6c, 0x24, 0xe9, 0x48, 0x81, 0xec, 0xf8, 0x00, 0x00, 0x00]),
     (
         "?FindFunctionByName@UClass@@QEBAPEAVUFunction@@VFName@@W4Type@EIncludeSuperFlag@@@Z",
         &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x44, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10],
