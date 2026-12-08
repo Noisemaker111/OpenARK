@@ -1,8 +1,9 @@
 # Working in ark-render
 
 The goal is ARK: Survival Evolved that runs fast on the client and cheap on the dedicated
-server, on the owner's own install. The README says where things stand; `docs/` holds
-what we know and why. Read this file before changing anything.
+server, on the owner's own install. `STATE.md` holds live cluster status, active tracks,
+and constraints; README says where things stand; `docs/` holds what we know and why. Read
+`STATE.md` and this file before changing anything.
 
 ## What the game is, and where facts come from
 
@@ -26,11 +27,13 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 
 - **Nothing from the game is committed:** no exes, PDBs, shaders, assets or dumps.
   `.gitignore` covers the usual files; check `git status` before committing.
-- **The PC is the owner's gaming machine.** Builds, in-game proofs, and rollouts run on the
-  VPS: `bun tools/vps.ts warm up --map <Map>` once, then `bun tools/vps.ts prove <arkfix|livemods|mod>`
-  (~3–5 s hot-swap; `warm down` when done), and `bun tools/vps.ts ship` for full rollouts
-  (docs/server.md, "Shipping & changing a live map"). Only GPU work and speed numbers need the
-  PC, and never while a game runs (`run.ts` refuses on its own).
+- **The PC is the owner's gaming machine — never run local `cargo build`, `cargo test`, or
+  agent GPU tests on Jon's PC.** Route all Rust builds and tests to the VPS: `bun tools/vps.ts test`
+  (every Linux crate in one call, ~1.1 s warm), `bun tools/vps.ts build dll` (Windows client DLLs),
+  or `compute run --need cpu`. Use `watch-run` (on PATH on `ssh ark`) instead of `tail -f`,
+  `pgrep`, or sleep poll loops. For live proofs and rollouts: `bun tools/vps.ts warm up --map <Map>`,
+  `bun tools/vps.ts prove <arkfix|livemods|mod>`, and `bun tools/vps.ts ship` (`docs/server.md`).
+  Hold on touching `d3d11.dll` in Jon's live playable Steam ARK folder until Jon approves.
 - **Launching ARK or its server is for proof, through `bun tools/bench/run.ts`,** which
   installs the DLL, runs a script, and removes the DLL. Never leave the DLL in the game
   folder. The server run uses its own save folder (`-AltSaveDirectoryName=ArkBench`);
@@ -69,12 +72,10 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 ## Build and checks
 
 ```
-cargo build --release                                   # the DLL and all tools
 bun tools/vps.ts test                                   # every Linux crate's tests on the VPS, one call
-cargo run --release -p ark-render --example benchcheck -- "<ARK dir>" tools/bench/*.txt
-cargo run --release -p ark-render --example samplercheck
-cargo run --release -p ark-render --example enginecheck -- "<ARK dir>"
-cargo run --release -p difftest -- --sample 20 "<ARK dir>/ShooterGame/Content"   # GPU
+bun tools/vps.ts build dll                              # cross-build Windows d3d11.dll + ark_payload.dll on VPS
+bun test tools/vps.test.ts                              # local Bun unit tests (pure TS, no cargo/GPU)
+bun tools/vps.ts ship [--dry-run]                       # unified build, stage, promote & client publish
 ```
 
 `ARK_DIR` overrides the default Steam path for the build script.
