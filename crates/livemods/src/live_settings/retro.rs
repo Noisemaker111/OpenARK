@@ -3,12 +3,14 @@ use super::expand::{f32_of, parse_bool};
 use ark_server_abi::offsets::{
     CLASS_CDO, GET_MAX_ITEM_QUANTITY, GET_MAX_ITEM_QUANTITY_PROLOGUE, OBJ_CLASS, PRIMAL_ITEM_ID,
     RECALC_SPOILING_TIME, RECALC_SPOILING_TIME_PROLOGUE, RESCALE_ALL_STATS, RESCALE_ALL_STATS_PROLOGUE,
-    SERVER_SPLIT_ITEM_STACK, SERVER_SPLIT_ITEM_STACK_PROLOGUE, WILD_TEAM_MAX, ZONE_USE_DESIRED_DELTA, prologue_ok,
+    SERVER_SPLIT_ITEM_STACK, SERVER_SPLIT_ITEM_STACK_PROLOGUE, SLOT_PROCESS_EVENT, STRUCT_SUPER, WILD_TEAM_MAX,
+    ZONE_USE_DESIRED_DELTA, prologue_ok,
 };
 use ark_server_abi::reflect;
-use ark_server_abi::ue::is_valid_uobj;
-use ark_server_abi::world::call_by_name;
+use ark_server_abi::ue::{TArray, is_valid_uobj};
+use ark_server_abi::world::{call_by_name, find_function};
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 #[derive(Default)]
 pub struct RetroCounts {
@@ -59,6 +61,7 @@ impl RetroPlan {
         let is_first = prev_raw.is_none();
         let do_rescale_stats = is_first
             || any_prefix_changed(prev_eff, effective, "perlevelstatsmultiplier_")
+            || any_prefix_changed(prev_eff, effective, "playerbasestatmultipliers")
             || value_changed(prev_eff, effective, "babyimprintingstatscalemultiplier")
             || value_changed(prev_eff, effective, "disableimprintdinobuff")
             || value_changed(prev_raw, raw, "busesingleplayersettings");
@@ -218,7 +221,62 @@ fn split_item_stack(inv: usize, item_id: u64, amount_to_split: i32) -> bool {
     true
 }
 
-fn sync_replicated_status_arrays(sc: usize) {
+#[repr(C)]
+struct SyncMaxStatusParams {
+    new_max: TArray<f32>,
+    new_base: TArray<f32>,
+}
+
+fn find_status_rpc(sc: usize, name: &str) -> usize {
+    let mut cls = unsafe { *((sc + OBJ_CLASS) as *const usize) };
+    for _ in 0..16 {
+        if cls < 0x10000 {
+            break;
+        }
+        let func = find_function(cls, name);
+        if func >= 0x10000 {
+            return func;
+        }
+        cls = unsafe { *((cls + STRUCT_SUPER) as *const usize) };
+    }
+    0
+}
+
+/// Pushes recalculated `MaxStatusValues` + `BaseLevelMaxStatusValues` directly to connected clients
+/// via ARK's native `ClientSyncMaxStatusValues` (players) / `NetSyncMaxStatusValues` (tamed dinos)
+/// RPCs, matching `UPrimalCharacterStatusComponent::ServerApplyLevelUp` (`0x57d4df..0x57d51b`).
+fn push_max_status_rpc(sc: usize, is_player: bool) -> bool {
+    static CLIENT_SYNC_FN: OnceLock<usize> = OnceLock::new();
+    static NET_SYNC_FN: OnceLock<usize> = OnceLock::new();
+    let (Some(max_vals), Some(base_vals)) =
+        (read_f32_12(sc, "MaxStatusValues"), read_f32_12(sc, "BaseLevelMaxStatusValues"))
+    else {
+        return false;
+    };
+    let func = if is_player {
+        *CLIENT_SYNC_FN.get_or_init(|| find_status_rpc(sc, "ClientSyncMaxStatusValues"))
+    } else {
+        *NET_SYNC_FN.get_or_init(|| find_status_rpc(sc, "NetSyncMaxStatusValues"))
+    };
+    if func < 0x10000 {
+        return false;
+    }
+    let mut params = SyncMaxStatusParams {
+        new_max: TArray { data: max_vals.as_ptr() as *mut f32, num: 12, max: 12 },
+        new_base: TArray { data: base_vals.as_ptr() as *mut f32, num: 12, max: 12 },
+    };
+    unsafe {
+        let vt = *(sc as *const *const usize);
+        if vt.is_null() {
+            return false;
+        }
+        let process: extern "C" fn(usize, usize, usize) = std::mem::transmute(*vt.add(SLOT_PROCESS_EVENT));
+        process(sc, func, (&mut params as *mut SyncMaxStatusParams) as usize);
+    }
+    true
+}
+
+fn sync_replicated_status_arrays(sc: usize, is_player: bool, push_rpc: bool) {
     let _ = call_by_name(sc, "ServerSyncReplicatedValues");
     for (src_name, dst_name) in [
         ("MaxStatusValues", "ReplicatedGlobalMaxStatusValues"),
@@ -230,9 +288,12 @@ fn sync_replicated_status_arrays(sc: usize) {
             unsafe { std::ptr::copy_nonoverlapping((sc + so) as *const f32, (sc + do_) as *mut f32, 12) };
         }
     }
+    if push_rpc {
+        let _ = push_max_status_rpc(sc, is_player);
+    }
 }
 
-fn rescale_character_stats(actor: usize, sc: usize, is_player: bool) -> bool {
+fn rescale_character_stats(actor: usize, sc: usize, is_player: bool, is_tamed: bool) -> bool {
     let old_max = read_f32_12(sc, "MaxStatusValues");
     let old_cur = read_f32_12(sc, "CurrentStatusValues");
     if !rescale_all_stats(sc) {
@@ -255,7 +316,9 @@ fn rescale_character_stats(actor: usize, sc: usize, is_player: bool) -> bool {
             unsafe { *cur_ptr.add(10) = nm[10] };
         }
     }
-    sync_replicated_status_arrays(sc);
+    // Only send ClientSyncMaxStatusValues / NetSyncMaxStatusValues RPCs for players and tamed dinos
+    // (never flood the network with 27,000+ wild dino multicast RPCs).
+    sync_replicated_status_arrays(sc, is_player, is_player || is_tamed);
     force_net_update(actor);
     true
 }
@@ -367,7 +430,7 @@ pub fn run_actor_passes(actors: &[usize], world_time: f64, plan: &RetroPlan, ret
             if unsafe { is_valid_uobj(sc) } {
                 if plan.do_rescale_stats
                     && (is_player || is_tamed || !plan.is_first)
-                    && rescale_character_stats(a, sc, is_player)
+                    && rescale_character_stats(a, sc, is_player, is_tamed)
                 {
                     if is_player {
                         retro.players_rescaled += 1;
@@ -515,5 +578,32 @@ pub fn unlock_player_engrams(gs: usize, retro: &mut RetroCounts) {
         if pc != 0 && call_by_name(pc, "GiveEngrams") {
             retro.engrams_unlocked += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_max_status_params_matches_ue4_two_tarray_abi_and_plan_detects_stat_changes() {
+        assert_eq!(std::mem::size_of::<SyncMaxStatusParams>(), 32);
+        assert_eq!(std::mem::offset_of!(SyncMaxStatusParams, new_max), 0);
+        assert_eq!(std::mem::offset_of!(SyncMaxStatusParams, new_base), 16);
+
+        let mut prev = BTreeMap::new();
+        prev.insert("perlevelstatsmultiplier_dinotamed[7]".into(), "3.0".into());
+        let mut cur = prev.clone();
+        let unchanged = RetroPlan::build(Some(&prev), Some(&prev), &cur, &cur, None);
+        assert!(!unchanged.do_rescale_stats);
+
+        cur.insert("perlevelstatsmultiplier_dinotamed[7]".into(), "4.0".into());
+        let tamed_changed = RetroPlan::build(Some(&prev), Some(&prev), &cur, &cur, None);
+        assert!(tamed_changed.do_rescale_stats);
+
+        let mut base_cur = prev.clone();
+        base_cur.insert("playerbasestatmultipliers[7]".into(), "2.0".into());
+        let base_changed = RetroPlan::build(Some(&prev), Some(&prev), &base_cur, &base_cur, None);
+        assert!(base_changed.do_rescale_stats);
     }
 }
