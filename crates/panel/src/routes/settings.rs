@@ -318,6 +318,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
                     continue;
                 }
             }
+            let _ = server::backup_map_fast(&c, m, "pre-mod").await;
             let _ = gate::snapshot_known_good(&c.gate_dir(), &c.map_dir(m), m, &old.mods.clone(), false);
             let _ = gate::write_pending_change(
                 &c.map_dir(m),
@@ -351,6 +352,26 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
         for m in &mod_plan.live_disable_maps {
             let already_wrote = live_mod_order.iter().any(|(added_map, _)| added_map == m);
             if !already_wrote {
+                let has_players = server::rcon_with_timeout(&c, m, "ListPlayers", Duration::from_secs(3))
+                    .await
+                    .map(|r| !arkrcon::parse_players(&r).is_empty())
+                    .unwrap_or(false);
+                if has_players {
+                    if let Err(e) = gate::save_world_and_wait(&c, m).await {
+                        gate::record_live_change(
+                            &c,
+                            &s.name,
+                            m,
+                            "mod_disable",
+                            &format!("live disable mods {:?}", mod_plan.live_disable_ids),
+                            "",
+                            "refused",
+                            &e,
+                        );
+                        continue;
+                    }
+                }
+                let _ = server::backup_map_fast(&c, m, "pre-mod").await;
                 let _ = modinstall::write_live_mods(&c, m, &c.mods);
             }
             gate::record_live_change(
