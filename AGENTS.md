@@ -27,13 +27,15 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 
 - **Nothing from the game is committed:** no exes, PDBs, shaders, assets or dumps.
   `.gitignore` covers the usual files; check `git status` before committing.
-- **The PC is the owner's gaming machine — never run local `cargo build`, `cargo test`, or
-  agent GPU tests on Jon's PC.** Route all Rust builds and tests to the VPS: `bun tools/vps.ts test`
-  (every Linux crate in one call, ~1.1 s warm), `bun tools/vps.ts build dll` (Windows client DLLs),
-  or `compute run --need cpu`. Use `watch-run` (on PATH on `ssh ark`) instead of `tail -f`,
-  `pgrep`, or sleep poll loops. For live proofs and rollouts: `bun tools/vps.ts warm up --map <Map>`,
-  `bun tools/vps.ts prove <arkfix|livemods|mod>`, and `bun tools/vps.ts ship` (`docs/server.md`).
-  Hold on touching `d3d11.dll` in Jon's live playable Steam ARK folder until Jon approves.
+- **Idle PC first for native Windows builds/tests; VPS for Linux & while gaming.** When Jon's PC
+  is idle (no game running), run native Windows DLL builds and unit tests locally via
+  `compute run --need cpu` (automatically yields if Jon launches a game); route Linux `.so` server
+  builds, live proofs, and any builds while Jon is gaming to the VPS (`bun tools/vps.ts test`,
+  `bun tools/vps.ts test dll`, `bun tools/vps.ts build dll`). Use `watch-run` (on PATH on `ssh ark`)
+  instead of `tail -f`, `pgrep`, or sleep poll loops. For live proofs and rollouts:
+  `bun tools/vps.ts warm up --map <Map>`, `bun tools/vps.ts prove <arkfix|livemods|mod>`, and
+  `bun tools/vps.ts ship` (`docs/server.md`). Hold on touching `d3d11.dll` in Jon's live playable
+  Steam ARK folder until Jon approves.
 - **Launching ARK or its server is for proof, through `bun tools/bench/run.ts`,** which
   installs the DLL, runs a script, and removes the DLL. Never leave the DLL in the game
   folder. The server run uses its own save folder (`-AltSaveDirectoryName=ArkBench`);
