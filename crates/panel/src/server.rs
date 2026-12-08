@@ -374,7 +374,7 @@ pub async fn backup(c: &Config, reason: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     std::fs::create_dir_all(c.backups_dir()).map_err(|e| e.to_string())?;
-    let name = format!("saves-{}-{reason}.tar.gz", crate::stamp());
+    let name = format!("saves-{}-{reason}.tar.gz", crate::util::stamp());
     let out = c.backups_dir().join(&name).display().to_string();
     let mut args: Vec<String> = vec!["-czf".into(), out, "-C".into(), saved.display().to_string()];
     args.extend(parts);
@@ -518,32 +518,30 @@ pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<Stri
             let _ = std::fs::rename(&tmp, &kv_path);
         }
         let dyn_ok = rcon(c, &map, "ForceUpdateDynamicConfig").await.is_ok();
-        // Wait up to 2.0 s for liblivemods.so's live-settings pass to write live-retro.json
-        // (falling back to libarkfix.so's live-applied.json on maps without livemods).
-        let mut live_count = 0usize;
-        let mut hot_active = false;
-        for _ in 0..20 {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            if let Ok(cur) = std::fs::read_to_string(&retro_path) {
-                if prev_retro.as_deref() != Some(cur.as_str()) {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&cur) {
-                        live_count = v.get("count").and_then(|n| n.as_u64()).unwrap_or(0) as usize;
-                        hot_active = true;
-                    }
-                    break;
+        // Wait up to 2.0 s via inotify for liblivemods.so's live-retro.json (or libarkfix.so's live-applied.json).
+        let map_dir = c.map_dir(&map);
+        let rp = retro_path.clone();
+        let ap = applied_path.clone();
+        let pr = prev_retro.clone();
+        let pa = prev_applied.clone();
+        let (live_count, hot_active) = tokio::task::spawn_blocking(move || {
+            let names = [ark_contracts::paths::LIVE_RETRO_JSON, ark_contracts::paths::LIVE_APPLIED_JSON];
+            let parse_count = |p: &std::path::Path, prev: Option<&str>| -> Option<usize> {
+                let cur = std::fs::read_to_string(p).ok()?;
+                if prev == Some(cur.as_str()) {
+                    return None;
                 }
-            }
-        }
-        if !hot_active {
-            if let Ok(cur) = std::fs::read_to_string(&applied_path) {
-                if prev_applied.as_deref() != Some(cur.as_str()) {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&cur) {
-                        live_count = v.get("count").and_then(|n| n.as_u64()).unwrap_or(0) as usize;
-                        hot_active = true;
-                    }
-                }
-            }
-        }
+                let v: serde_json::Value = serde_json::from_str(&cur).ok()?;
+                Some(v.get("count").and_then(|n| n.as_u64()).unwrap_or(0) as usize)
+            };
+            crate::wait::wait_until_in_dir(&map_dir, &names, Duration::from_secs(2), || {
+                parse_count(&rp, pr.as_deref()).or_else(|| parse_count(&ap, pa.as_deref()))
+            })
+            .map(|n| (n, true))
+            .unwrap_or((0, false))
+        })
+        .await
+        .unwrap_or((0, false));
         let res_tag = if player_count > 0 { "saved_and_applied" } else { "applied" };
         crate::gate::record_live_change(
             c,

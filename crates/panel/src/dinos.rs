@@ -1,27 +1,16 @@
-//! Live wild dino census reader for the panel API and `ark dinos <map>` CLI.
-//! Requests an on-demand single-pass scan from `liblivemods.so` via `dino-census.req`
-//! in the map's state directory and reads back `dino-census.json`.
+//! Live wild dino census reader via `liblivemods.so` (`dino-census.req` -> `dino-census.json`) using inotify.
 use crate::config::Config;
+use crate::util;
+use crate::wait::wait_until_in_dir;
+use ark_contracts::kv::file_mtime;
+use ark_contracts::paths::{DINO_CENSUS_JSON, DINO_CENSUS_REQ};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 const FRESH_SECS: u64 = 5;
 const WAIT_TIMEOUT: Duration = Duration::from_secs(4);
-const POLL_STEP: Duration = Duration::from_millis(50);
 
-fn mtime(p: &Path) -> Option<(u64, u32)> {
-    let d = std::fs::metadata(p).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-    Some((d.as_secs(), d.subsec_nanos()))
-}
-
-fn now_unix_s() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-}
-
-/// Reads a fresh wild dino census from a running map's state directory, triggering an
-/// on-demand scan in `liblivemods.so` when `force_refresh` is set or the cached file is
-/// older than `FRESH_SECS`.
 pub async fn read_census(c: &Config, map: &str, force_refresh: bool) -> Result<Value, String> {
     let info = c.map_info(map).ok_or_else(|| format!("unknown map {map}"))?;
     let running = crate::server::running(c).await;
@@ -33,26 +22,27 @@ pub async fn read_census(c: &Config, map: &str, force_refresh: bool) -> Result<V
 }
 
 async fn read_from_dir(dir: &Path, map: &str, title: &str, force_refresh: bool) -> Result<Value, String> {
-    let census_path = dir.join("dino-census.json");
-    let req_path = dir.join("dino-census.req");
+    let census_path = dir.join(DINO_CENSUS_JSON);
+    let req_path = dir.join(DINO_CENSUS_REQ);
 
-    let prev = mtime(&census_path);
-    let is_fresh = prev.is_some_and(|(s, _)| now_unix_s().saturating_sub(s) <= FRESH_SECS);
+    let prev = file_mtime(&census_path);
+    let is_fresh = prev.is_some_and(|(s, _)| util::now_unix().saturating_sub(s) <= FRESH_SECS);
     let mut stale = false;
 
     if force_refresh || !is_fresh {
-        let _ = std::fs::write(&req_path, format!("{}\n", now_unix_s()));
-        let deadline = Instant::now() + WAIT_TIMEOUT;
-        let mut updated = false;
-        while Instant::now() < deadline {
-            if let Some(cur) = mtime(&census_path) {
-                if prev != Some(cur) {
-                    updated = true;
-                    break;
-                }
-            }
-            tokio::time::sleep(POLL_STEP).await;
-        }
+        let _ = std::fs::write(&req_path, format!("{}\n", util::now_unix()));
+        let dir_owned = dir.to_path_buf();
+        let census_owned = census_path.clone();
+        let updated = tokio::task::spawn_blocking(move || {
+            wait_until_in_dir(&dir_owned, &[DINO_CENSUS_JSON], WAIT_TIMEOUT, || {
+                let cur = file_mtime(&census_owned)?;
+                (prev != Some(cur)).then_some(())
+            })
+            .is_some()
+        })
+        .await
+        .unwrap_or(false);
+
         if !updated {
             let _ = std::fs::remove_file(&req_path);
             if prev.is_some() {
@@ -89,16 +79,17 @@ mod tests {
 
         let responder_dir = dir.clone();
         let handle = tokio::spawn(async move {
-            let req = responder_dir.join("dino-census.req");
-            let dst = responder_dir.join("dino-census.json");
-            for _ in 0..40 {
-                if req.exists() {
-                    let _ = std::fs::remove_file(&req);
-                    std::fs::write(&dst, r#"{"total_wild":42,"species":[],"zones":[]}"#).unwrap();
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
+            let req = responder_dir.join(DINO_CENSUS_REQ);
+            let dst = responder_dir.join(DINO_CENSUS_JSON);
+            let d = responder_dir.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                wait_until_in_dir(&d, &[DINO_CENSUS_REQ], Duration::from_secs(2), || {
+                    req.exists().then_some(())
+                })
+            })
+            .await;
+            let _ = std::fs::remove_file(responder_dir.join(DINO_CENSUS_REQ));
+            std::fs::write(&dst, r#"{"total_wild":42,"species":[],"zones":[]}"#).unwrap();
         });
 
         let v = read_from_dir(&dir, "TheIsland", "The Island", true).await.unwrap();

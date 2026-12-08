@@ -88,7 +88,7 @@ pub async fn active_mods(c: &Config, map: &str) -> (Vec<String>, Option<u64>, Op
 pub async fn status(c: &Config) -> Value {
     let running = crate::server::running(c).await;
     let ids: Vec<String> = c.mods.clone();
-    let workshop = crate::workshop_details(ids.clone()).await.unwrap_or_default();
+    let workshop = crate::steam::workshop_details(ids.clone()).await.unwrap_or_default();
     let updated = |id: &str| workshop.iter().find(|w| w["id"].as_str() == Some(id)).and_then(|w| w["updated"].as_u64());
     let server_copy = |id: &str| mtime(&c.server_dir().join(format!("ShooterGame/Content/Mods/{id}.mod")));
 
