@@ -3411,12 +3411,13 @@ pub fn install() {
             (ok1 && ok2, at(SYM_VT_FS_RESPONSE), at(SYM_FS_SERVER_RESPONDED), at(SYM_FS_SERVER_FAILED))
         {
             FS_FAILED_ORIG.store(fail, Ordering::Release);
+            FS_RESPONDED_ORIG.store(resp, Ordering::Release);
             let ok3 = unsafe { patch_vtable_fn(rvt, 3, fail, hook_fs_failed as *const () as usize) };
             let ok4 = ok3 && unsafe { patch_vtable_fn(rvt, 3, resp, hook_fs_responded as *const () as usize) };
             if ok4 {
-                FS_RESPONDED_ORIG.store(resp, Ordering::Release);
                 installed += 2;
             } else {
+                FS_RESPONDED_ORIG.store(0, Ordering::Release);
                 crate::log("browserfix: FindServers answers not in their vtable; Steam asks every server at once");
             }
         }
@@ -3480,9 +3481,8 @@ pub fn install() {
     let mut detour_ok = 0usize;
     for (sym, prologue, slot, hook_fn) in detours {
         if let Some(addr) = at(sym) {
-            match unsafe { crate::cpufix::install_detour(addr, prologue, hook_fn) } {
-                Ok(tramp) => {
-                    slot.store(tramp, Ordering::Release);
+            match unsafe { crate::cpufix::install_detour(addr, prologue, hook_fn, slot) } {
+                Ok(_) => {
                     detour_ok += 1;
                 }
                 Err(e) => {
