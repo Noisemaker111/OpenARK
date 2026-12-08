@@ -36,6 +36,7 @@ mod livemods;
 mod loadfix;
 mod mallocfix;
 mod map;
+mod mod_disable;
 mod modsync;
 mod pings;
 mod quietwindow;
@@ -313,6 +314,8 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         host::mark_deactivated();
         join_overlay::on_deactivate();
         loadfix::on_deactivate();
+        browserfix::on_deactivate();
+        mod_disable::forget();
         timeline::on_deactivate();
         map::on_deactivate();
         pings::forget();
