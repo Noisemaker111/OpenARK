@@ -947,7 +947,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
               </Card>
             )}
 
-            {browsing || page === "all" ? browseBody : pageBody(page)}
+            {page === "all" || browsing ? browseBody : pageBody(page)}
           </div>
         </div>
       </div>
