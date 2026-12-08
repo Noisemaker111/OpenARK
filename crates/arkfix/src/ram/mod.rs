@@ -2,6 +2,7 @@
 pub mod cas;
 pub mod cold;
 pub mod foliage;
+pub mod ism_physx;
 pub mod malloc_opt;
 pub mod trim;
 
@@ -15,8 +16,7 @@ use ark_server_abi::offsets::{
     ANIM_TRACK_TO_SKEL_MAP_OFF, ARRAY_INNER, BOOL_BYTE_MASK, BOOL_BYTE_OFFSET, CLASS_CDO, DT_ALLOC_FUNC_PTR,
     DT_FREE_FUNC_PTR, FMEMORY_FREE, GAMEMODE_LAST_SAVE_TIME, GOBJ_LINKER_ARRAY, GUOBJECT_CHUNKS, GUOBJECT_NUM,
     HISM_SERIALIZE_TREE as HISM_SERIALIZE_TREE_ADDR, HISM_SERIALIZE_TREE_PROLOGUE, INVALID_OBJ_FLAGS,
-    ISM_CREATE_ALL_INSTANCE_BODIES as ISM_CREATE_BODIES_ADDR,
-    ISM_CREATE_ALL_INSTANCE_BODIES_PROLOGUE as ISM_CREATE_BODIES_PROLOGUE, ISM_SERIALIZE as ISM_SERIALIZE_ADDR,
+    ISM_SERIALIZE as ISM_SERIALIZE_ADDR,
     ISM_SERIALIZE_PROLOGUE, NAMES_PTR, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME, OBJ_OUTER,
     PHYSX_CONVEX_MESH_LOAD as CONVEX_LOAD_ADDR, PHYSX_CONVEX_MESH_LOAD_PROLOGUE as CONVEX_LOAD_PROLOGUE,
     PHYSX_CREATE_TRIANGLE_MESH as CREATE_TM_ADDR, PHYSX_CREATE_TRIANGLE_MESH_PROLOGUE as CREATE_TM_PROLOGUE,
@@ -138,7 +138,6 @@ static CREATE_TM_ORIG: AtomicUsize = AtomicUsize::new(0);
 static CONVEX_LOAD_ORIG: AtomicUsize = AtomicUsize::new(0);
 static HISM_SERIALIZE_TREE_ORIG: AtomicUsize = AtomicUsize::new(0);
 static ISM_SERIALIZE_ORIG: AtomicUsize = AtomicUsize::new(0);
-static ISM_CREATE_BODIES_ORIG: AtomicUsize = AtomicUsize::new(0);
 static RECAST_NAV_SERIALIZE_ORIG: AtomicUsize = AtomicUsize::new(0);
 static TELEMETRY_STARTUP_ORIG: AtomicUsize = AtomicUsize::new(0);
 
@@ -153,7 +152,6 @@ static OFFLOAD_SCRIPT_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_NAVMESH_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_NAVMESH_TILES: AtomicU64 = AtomicU64::new(0);
 static NAVMESH_LINKS_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
-static ISM_RESP_FREED_BYTES: AtomicU64 = AtomicU64::new(0);
 static TELEMETRY_SKIPPED: AtomicBool = AtomicBool::new(false);
 static IS_GEN1: AtomicBool = AtomicBool::new(false);
 static BOOT_CLEANUP_DONE: AtomicBool = AtomicBool::new(false);
@@ -449,46 +447,6 @@ extern "C" fn hook_recast_nav_serialize(this: usize, ar: usize) {
     }
 }
 
-/// Frees dead duplicated `FBodyInstance::CollisionResponses.ResponseArray` (`+0x88`, stride 12 B)
-/// on runtime-created ISM `InstanceBodies` right after `CreateAllInstanceBodies`.
-/// `ResponseToChannels` (`+0x68`, 32 B) already holds the exact runtime PhysX filter table, and
-/// ISM instance bodies are never serialized.
-extern "C" fn hook_ism_create_all_instance_bodies(this: usize) {
-    let orig: extern "C" fn(usize) =
-        unsafe { std::mem::transmute(ISM_CREATE_BODIES_ORIG.load(Ordering::Relaxed)) };
-    orig(this);
-    if !active(BIT_RAM_OPT) || this < 0x10000 {
-        return;
-    }
-    let bodies_data = unsafe { *((this + ISM_INSTANCE_BODIES) as *const usize) };
-    let bodies_num = unsafe { *((this + ISM_INSTANCE_BODIES + 8) as *const i32) };
-    if bodies_data < 0x10000 || bodies_num <= 0 || bodies_num > 10_000_000 {
-        return;
-    }
-    let mut freed = 0u64;
-    for i in 0..(bodies_num as usize) {
-        let body = unsafe { *((bodies_data + i * 8) as *const usize) };
-        if body < 0x10000 {
-            continue;
-        }
-        let r_data = unsafe { *((body + BODY_INST_RESPONSE_ARRAY) as *const usize) };
-        let r_num = unsafe { *((body + BODY_INST_RESPONSE_ARRAY + 8) as *const i32) };
-        let r_max = unsafe { *((body + BODY_INST_RESPONSE_ARRAY + 12) as *const i32) };
-        if r_data >= 0x10000 && !cas::is_cas_ptr(r_data) && r_num >= 0 && r_max >= r_num && r_max <= 64 {
-            unsafe {
-                ue_free(r_data);
-                *((body + BODY_INST_RESPONSE_ARRAY) as *mut usize) = 0;
-                *((body + BODY_INST_RESPONSE_ARRAY + 8) as *mut i32) = 0;
-                *((body + BODY_INST_RESPONSE_ARRAY + 12) as *mut i32) = 0;
-            }
-            freed += (r_max as u64) * (FRESPONSE_CHANNEL_SIZE as u64);
-        }
-    }
-    if freed > 0 {
-        ISM_RESP_FREED_BYTES.fetch_add(freed, Ordering::Relaxed);
-    }
-}
-
 /// Exact PhysX 3.4 `Gu::ConvexMesh::load` (`0x3c2ef20..0x3c2ef94`) hull data allocation size.
 pub fn convex_hull_data_size(nb_verts: u8, nb_polys: u8, nb_edges_raw: u16, nb_indices: u32) -> usize {
     let nb_edges = (nb_edges_raw & 0x7fff) as usize;
@@ -695,13 +653,6 @@ pub(crate) fn activate() -> u32 {
             &RECAST_NAV_SERIALIZE_ORIG,
         ),
         (
-            "UInstancedStaticMeshComponent::CreateAllInstanceBodies frees dead ISM ResponseArray copies",
-            ISM_CREATE_BODIES_ADDR,
-            ISM_CREATE_BODIES_PROLOGUE,
-            hook_ism_create_all_instance_bodies as *const () as usize,
-            &ISM_CREATE_BODIES_ORIG,
-        ),
-        (
             "FTelemetryModule::StartupModule skips unused 8 MB RAD Telemetry buffer",
             TELEMETRY_STARTUP_ADDR,
             TELEMETRY_STARTUP_PROLOGUE,
@@ -720,6 +671,7 @@ pub(crate) fn activate() -> u32 {
     }
     ok += trim::activate();
     ok += foliage::activate();
+    ok += ism_physx::activate();
     ok
 }
 
@@ -794,15 +746,17 @@ pub(crate) fn on_boot_complete() {
     let hot_arena = if active(BIT_RAM_OPT) { cold::switch_thread_to_hot_arena() } else { None };
     let cs = cas::stats();
     let fs = foliage::stats();
+    let ip = ism_physx::stats();
+    let (px_statics, px_dynamics) = unsafe { ism_physx::game_world_px_actor_counts() };
     eprintln!(
-        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_freed={:.1}M hash_slack={:.1}M spawn_log_freed={:.1}M wave7b(psc_del={} audio_del={} snap_freed={:.1}M cdo_arr_freed={:.1}M) foliage(lazy_isms={} octree_isms={} deferred={} mat={} grid={}) cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
+        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M ism_resp_freed={:.1}M nav_links_freed={:.1}M linker_slack={:.1}M zone_freed={:.1}M hash_slack={:.1}M spawn_log_freed={:.1}M wave7b(psc_del={} audio_del={} snap_freed={:.1}M cdo_arr_freed={:.1}M) foliage(lazy_isms={} octree_isms={} deferred={} mat={} grid={}) ism_physx(isms={} pure={} mixed={} deferred={} solid={} det={} bvh={} grid={} px_static={} px_dyn={}) cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M nav={:.1}M/{}t script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
         malloc_opt::is_cas_free_safe(),
         hot_arena,
         TELEMETRY_SKIPPED.load(Ordering::Relaxed),
         anims_cleared,
         mb(ov_freed),
         mb(mat_freed),
-        mb(ISM_RESP_FREED_BYTES.load(Ordering::Relaxed)),
+        mb(ip.resp_freed_bytes),
         mb(NAVMESH_LINKS_SLACK_FREED.load(Ordering::Relaxed)),
         mb(linker_freed),
         mb(zone_freed),
@@ -817,6 +771,16 @@ pub(crate) fn on_boot_complete() {
         fs.deferred_instances,
         fs.materialized_instances,
         fs.grid_cells,
+        ip.isms_registered,
+        ip.isms_pure,
+        ip.isms_mixed,
+        ip.deferred_bodies,
+        ip.solid_bodies,
+        ip.detached_materialized,
+        ip.bvh_nodes,
+        ip.grid_cells,
+        px_statics,
+        px_dynamics,
         mb(OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HF_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_TRIMESH_BYTES.load(Ordering::Relaxed)),
@@ -1463,6 +1427,31 @@ fn run_audit(dir: &PathBuf, args: &str) {
                 let (checked, mismatches) = unsafe { foliage::self_check_spatial_index(256) };
                 let _ = write!(action_log, "foliage_check(checked={checked} mismatches={mismatches}) ");
             }
+            "ism_physx_check" => {
+                let rep = unsafe { ism_physx::self_check_query_parity(256) };
+                let _ = write!(
+                    action_log,
+                    "ism_physx_check(samples={} ray={}/{}/err={} ov={}/{}/err={} sw={}/{}/err={} e2e={}/err={} grid_err={} accel_err={} mismatches={}) ",
+                    rep.samples,
+                    rep.raycast_hits,
+                    rep.raycast_checks,
+                    rep.raycast_mismatches,
+                    rep.overlap_hits,
+                    rep.overlap_checks,
+                    rep.overlap_mismatches,
+                    rep.sweep_hits,
+                    rep.sweep_checks,
+                    rep.sweep_mismatches,
+                    rep.e2e_scene_checks,
+                    rep.e2e_scene_mismatches,
+                    rep.grid_mismatches,
+                    rep.accel_mismatches,
+                    rep.total_mismatches,
+                );
+                if !rep.first_error.is_empty() {
+                    let _ = writeln!(extra_sections, "\n=== ism_physx_check first_error ===\n{}", rep.first_error);
+                }
+            }
             "wave7b_probe" => {
                 let report = unsafe { run_wave7b_probe() };
                 extra_sections.push_str(&report);
@@ -1543,7 +1532,7 @@ fn run_audit(dir: &PathBuf, args: &str) {
         stasis_cleared,
         mb(ov_freed),
         mb(trim::mat_expr_freed_bytes()),
-        mb(ISM_RESP_FREED_BYTES.load(Ordering::Relaxed)),
+        mb(ism_physx::stats().resp_freed_bytes),
         mb(NAVMESH_LINKS_SLACK_FREED.load(Ordering::Relaxed)),
         mb(linker_freed),
         mb(zone_freed),
@@ -1568,8 +1557,31 @@ fn run_audit(dir: &PathBuf, args: &str) {
         mb(cr_swp),
     );
     let fs = foliage::stats();
+    let ip = ism_physx::stats();
+    let (px_statics, px_dynamics) = unsafe { ism_physx::game_world_px_actor_counts() };
     let (ld_calls, ld_hits, ld_uniq, ld_saved) = cas::local_dedup_stats();
     let (w7_psc_del, w7_aud_del, w7_mc_freed, w7_snap_freed, w7_cdo_freed) = trim::wave7b_trim_stats();
+    let _ = writeln!(
+        txt,
+        "wave8_ism_physx: isms={} (pure={} mixed={}) deferred={} solid={} detached_mat={} bvh_nodes={} grid_cells={} queries(ray={}/{} ov={}/{} sw={}/{}) prefilter_skips={} | px_scene(static={} dynamic={})",
+        ip.isms_registered,
+        ip.isms_pure,
+        ip.isms_mixed,
+        ip.deferred_bodies,
+        ip.solid_bodies,
+        ip.detached_materialized,
+        ip.bvh_nodes,
+        ip.grid_cells,
+        ip.raycast_hits,
+        ip.raycast_queries,
+        ip.overlap_hits,
+        ip.overlap_queries,
+        ip.sweep_hits,
+        ip.sweep_queries,
+        ip.prefilter_skips,
+        px_statics,
+        px_dynamics,
+    );
     let _ = writeln!(
         txt,
         "wave6_probe: ism(comps={} inst={} bodies={} nocoll={} resp_left={:.1}M attached={}) | linker_arr={}/{} ({:.1}M) | wave7_foliage(lazy_isms={} octree_isms={} deferred={} mat={} queries={} hits={} cluster={} linear={} grid_cells={} freed={}) | wave7_dedup(zone_freed={:.1}M calls={} hits={} uniq={:.1}M saved={:.1}M) | wave7b(psc_del={} audio_del={} menu_cat={:.1}M snap={:.1}M cdo_arr={:.1}M) | wave7_visual(psc={}/unreg={}/repl={}/cdo={} {:.1}M | audio={}/unreg={} {:.1}M)",
