@@ -10,6 +10,8 @@ mod cpu_wave12;
 mod cpu_wave14;
 mod cpu_wave17;
 mod cpu_wave19;
+mod cpu_wave21;
+mod cpu_wave23;
 mod crashlog;
 mod find_func;
 mod fname;
@@ -86,6 +88,10 @@ pub(crate) const BIT_WORLD_TICK_OPT: u64 = 1 << 38;
 pub(crate) const BIT_WAVE18_OPT: u64 = 1 << 39;
 pub(crate) const BIT_WAVE19_OPT: u64 = 1 << 40;
 pub(crate) const BIT_WAVE20_OPT: u64 = 1 << 41;
+pub(crate) const BIT_WAVE21_OPT: u64 = 1 << 42;
+pub(crate) const BIT_WAVE22_OPT: u64 = 1 << 43;
+pub(crate) const BIT_WAVE23_OPT: u64 = 1 << 44;
+pub(crate) const BIT_WAVE25_OPT: u64 = 1 << 45;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -213,8 +219,13 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
         cpu_wave14::exit_game_mode_tick();
     }
     if gm != 0 {
-        save::tick(gm);
-        ram::on_tick(gm);
+        let frame = ark_server_abi::ue::gframe_counter();
+        if !active_gt_fast(BIT_WAVE23_OPT) || (frame & 15) == 0 {
+            save::tick(gm);
+        }
+        if !active_gt_fast(BIT_WAVE21_OPT) || (frame & 31) == 0 {
+            ram::on_tick(gm);
+        }
         unsafe { (hotswap::host().tick_livemods_fn)(gm) };
     }
 }
@@ -400,8 +411,8 @@ fn fixes() -> Vec<Fix> {
         },
         Fix {
             name: "FTimerManager::Tick resumes parked next-tick timers on exact unstasis tick",
-            addr: 0x2921250,
-            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]),
+            addr: 0x2921310,
+            prologue: Prologue(&[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54]),
             replacement: stasis_timers::timer_manager_tick as *const () as usize,
             original: &stasis_timers::TIMER_TICK_ORIG,
         },
@@ -600,6 +611,48 @@ fn fixes() -> Vec<Fix> {
             prologue: Prologue(ark_server_abi::offsets::DAY_CYCLE_MANAGER_TICK_PROLOGUE),
             replacement: cpu_wave17::fast_day_cycle_tick as *const () as usize,
             original: &cpu_wave17::DAY_CYCLE_TICK_ORIG,
+        },
+        Fix {
+            name: "UWorld::RemoveActor uses reverse scan on Level->Actors and NetworkActors",
+            addr: ark_server_abi::offsets::WORLD_REMOVE_ACTOR,
+            prologue: Prologue(ark_server_abi::offsets::WORLD_REMOVE_ACTOR_PROLOGUE),
+            replacement: cpu_wave21::fast_world_remove_actor as *const () as usize,
+            original: &cpu_wave21::WORLD_REMOVE_ACTOR_ORIG,
+        },
+        Fix {
+            name: "USceneComponent::UpdatePhysicsVolume uses L1 AABB pre-index over non-default PhysicsVolumes",
+            addr: ark_server_abi::offsets::UPDATE_PHYSICS_VOLUME,
+            prologue: Prologue(ark_server_abi::offsets::UPDATE_PHYSICS_VOLUME_PROLOGUE),
+            replacement: cpu_wave23::fast_update_physics_volume as *const () as usize,
+            original: &cpu_wave23::UPDATE_PHYSICS_VOLUME_ORIG,
+        },
+        Fix {
+            name: "APrimalCharacter::CheckIsInUnderwaterBase uses L1 Tek Vacuum Compartment AABB pre-index",
+            addr: ark_server_abi::offsets::PRIMAL_CHAR_CHECK_UNDERWATER_BASE,
+            prologue: Prologue(ark_server_abi::offsets::PRIMAL_CHAR_CHECK_UNDERWATER_BASE_PROLOGUE),
+            replacement: cpu_wave23::fast_check_underwater_base as *const () as usize,
+            original: &cpu_wave23::CHECK_UNDERWATER_BASE_ORIG,
+        },
+        Fix {
+            name: "IsPointInsidePrimalShip uses L1 APrimalShip AABB pre-index instead of per-tick PhysX sphere overlap",
+            addr: ark_server_abi::offsets::CHECK_POINT_IN_PRIMAL_SHIP,
+            prologue: Prologue(ark_server_abi::offsets::CHECK_POINT_IN_PRIMAL_SHIP_PROLOGUE),
+            replacement: cpu_wave23::fast_check_point_in_primal_ship as *const () as usize,
+            original: &cpu_wave23::CHECK_PRIMAL_SHIP_ORIG,
+        },
+        Fix {
+            name: "FUnixPlatformTime::UpdateCPUTime samples clock_gettime/getrusage at 2 Hz instead of 120 Hz",
+            addr: ark_server_abi::offsets::UNIX_UPDATE_CPU_TIME,
+            prologue: Prologue(ark_server_abi::offsets::UNIX_UPDATE_CPU_TIME_PROLOGUE),
+            replacement: cpu_wave23::fast_update_cpu_time as *const () as usize,
+            original: &cpu_wave23::UPDATE_CPU_TIME_ORIG,
+        },
+        Fix {
+            name: "FUnixPlatformMisc::NumberOfCoresIncludingHyperthreads caches CPU affinity count",
+            addr: ark_server_abi::offsets::UNIX_NUM_CORES_HT,
+            prologue: Prologue(ark_server_abi::offsets::UNIX_NUM_CORES_HT_PROLOGUE),
+            replacement: cpu_wave23::fast_num_cores_ht as *const () as usize,
+            original: &cpu_wave23::NUM_CORES_HT_ORIG,
         },
     ]
 }
