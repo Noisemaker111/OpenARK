@@ -1,6 +1,6 @@
 //! Bridge between `ark_payload.dll` (`ark-render`) and `d3d11.dll` (`ark-loader`).
 //!
-//! All detours, vtable hooks, static byte patches, and `UGameEngine::Tick` go through
+//! All detours, vtable hooks, static byte patches, logging, and `UGameEngine::Tick` go through
 //! the loader-owned `LoaderHostV1` table so hot-swapping to a newer signed payload
 //! redirects every hook atomically between frames.
 
@@ -8,6 +8,8 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 pub use ark_loader_abi::{LoaderHostV1, UPDATE_CHECKING, UPDATE_IDLE, UPDATE_SWAPPING};
+#[cfg(test)]
+pub use ark_loader_abi::UPDATE_READY;
 
 static CURRENT_HOST: AtomicUsize = AtomicUsize::new(0);
 static DEACTIVATED: AtomicBool = AtomicBool::new(false);
@@ -63,18 +65,22 @@ pub fn elapsed_ms() -> Option<u64> {
     host().map(|h| unsafe { (h.elapsed_ms_fn)() })
 }
 
+/// Writes a line through the loader's single synchronized log writer when hosted by `d3d11.dll`.
+pub fn log(line: &str) -> bool {
+    let Some(h) = host() else {
+        return false;
+    };
+    unsafe { (h.log_fn)(line.as_ptr(), line.len()) };
+    true
+}
+
 pub unsafe fn hook_detour(
     addr: usize,
     expected: &[u8],
     replacement: usize,
     orig_slot: &AtomicUsize,
 ) -> Result<usize, &'static str> {
-    let Some(h) = host() else {
-        #[cfg(test)]
-        return unsafe { d3d11::hook_registry::hook_detour(addr, expected, replacement, orig_slot) };
-        #[cfg(not(test))]
-        return Err("no loader host");
-    };
+    let h = host().ok_or("no loader host")?;
     let rc = unsafe { (h.hook_detour_fn)(addr, expected.as_ptr(), expected.len(), replacement, orig_slot) };
     if rc == 0 {
         HOOKS_INSTALLED.fetch_add(1, Ordering::Relaxed);
@@ -92,14 +98,7 @@ pub unsafe fn hook_detour_rip(
     replacement: usize,
     orig_slot: &AtomicUsize,
 ) -> Result<usize, &'static str> {
-    let Some(h) = host() else {
-        #[cfg(test)]
-        return unsafe {
-            d3d11::hook_registry::hook_detour_rip(addr, expected, rip_disp_off, rip_insn_end, replacement, orig_slot)
-        };
-        #[cfg(not(test))]
-        return Err("no loader host");
-    };
+    let h = host().ok_or("no loader host")?;
     let rc = unsafe {
         (h.hook_detour_rip_fn)(
             addr,
@@ -139,6 +138,23 @@ pub unsafe fn hook_vtable(
 ) -> Result<(), &'static str> {
     let h = host().ok_or("no loader host")?;
     let rc = unsafe { (h.hook_vtable_fn)(vt_addr, max_slots, orig_fn, replacement, orig_slot) };
+    if rc == 0 {
+        HOOKS_INSTALLED.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    } else {
+        Err("loader hook_vtable failed")
+    }
+}
+
+/// Hooks a vtable slot matching `orig_fn` when the caller already caches `orig_fn` itself.
+pub unsafe fn hook_vtable_cached(
+    vt_addr: usize,
+    max_slots: usize,
+    orig_fn: usize,
+    replacement: usize,
+) -> Result<(), &'static str> {
+    let h = host().ok_or("no loader host")?;
+    let rc = unsafe { (h.hook_vtable_fn)(vt_addr, max_slots, orig_fn, replacement, std::ptr::null()) };
     if rc == 0 {
         HOOKS_INSTALLED.fetch_add(1, Ordering::Relaxed);
         Ok(())

@@ -1,0 +1,556 @@
+//! Boot candidate selection, DLL load/self-check/cleanup, between-frame hot-swap, VEH crash probe, and rollback.
+
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+use ark_loader_abi::shared::{json_escape, pe_image_size, wide};
+use ark_loader_abi::{
+    LOADER_ABI_V1, LOADER_VERSION, PayloadActivateFn, PayloadDeactivateFn, PayloadInfoV1,
+    PayloadSelfCheckFn, SYM_PAYLOAD_ACTIVATE, SYM_PAYLOAD_DEACTIVATE, SYM_PAYLOAD_SELF_CHECK,
+    UPDATE_FAILED, UPDATE_READY, UPDATE_SWAPPING,
+};
+use windows_sys::Win32::Foundation::FreeLibrary;
+use windows_sys::Win32::System::Diagnostics::Debug::{
+    AddVectoredExceptionHandler, EXCEPTION_POINTERS,
+};
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+use crate::host_abi::{
+    ACTIVE_ENGINE_TICK, ACTIVE_VERSION, HAS_PENDING_SWAP, ON_DEVICE_CB, PROBE_CONFIRMED,
+    TICKS_SINCE_ACTIVATION, UPDATE_COORD, UPDATE_STATE, host_request_update, prepare_host,
+};
+use crate::updater::{FetchOutcome, LoaderState, VerifiedPayload};
+use crate::{BOOT, diag_event, exe, exe_dir, has_switch, hook_registry, log, updater, verify};
+
+static ACTIVE_GEN: AtomicU32 = AtomicU32::new(0);
+
+/// Range `[base, base + size)` of the currently loaded payload DLL, for VEH crash attribution.
+static ACTIVE_MODULE_BASE: AtomicUsize = AtomicUsize::new(0);
+static ACTIVE_MODULE_END: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) struct Runtime {
+    pub(crate) state: LoaderState,
+    pub(crate) active_payload: Option<VerifiedPayload>,
+    pub(crate) active_deactivate: Option<PayloadDeactivateFn>,
+    pub(crate) prev_payload: Option<VerifiedPayload>,
+    pub(crate) staged_swap: Option<VerifiedPayload>,
+    pub(crate) player_name: String,
+    pub(crate) carryover_join: Option<String>,
+}
+
+static RUNTIME: OnceLock<Mutex<Runtime>> = OnceLock::new();
+
+pub(crate) fn runtime() -> &'static Mutex<Runtime> {
+    RUNTIME.get_or_init(|| {
+        Mutex::new(Runtime {
+            state: LoaderState::default(),
+            active_payload: None,
+            active_deactivate: None,
+            prev_payload: None,
+            staged_swap: None,
+            player_name: String::new(),
+            carryover_join: None,
+        })
+    })
+}
+
+/// First-chance VEH: if a fatal hardware exception fires inside the active payload DLL,
+/// marks `pending_probe` on disk so the next launch automatically rolls back to the
+/// previous good payload and reports the crash. Always returns CONTINUE_SEARCH.
+unsafe extern "system" fn on_payload_exception(info: *mut EXCEPTION_POINTERS) -> i32 {
+    if info.is_null() {
+        return 0;
+    }
+    let rec = unsafe { &*(*info).ExceptionRecord };
+    let code = rec.ExceptionCode as u32;
+    if code < 0xC000_0000 || code == 0xE06D_7363 {
+        return 0;
+    }
+    let base = ACTIVE_MODULE_BASE.load(Ordering::Acquire);
+    let end = ACTIVE_MODULE_END.load(Ordering::Acquire);
+    let pc = rec.ExceptionAddress as usize;
+    if base != 0 && pc >= base && pc < end {
+        let ver = ACTIVE_VERSION.load(Ordering::Acquire);
+        if ver > 0 {
+            let pdir = updater::payload_dir(&exe_dir());
+            if let Ok(mut rt) = runtime().try_lock() {
+                rt.state.pending_probe = ver;
+                rt.state.save(&pdir);
+            }
+        }
+    }
+    0
+}
+
+fn tag_str(info: &PayloadInfoV1) -> String {
+    let end = info.tag.iter().position(|&b| b == 0).unwrap_or(info.tag.len());
+    String::from_utf8_lossy(&info.tag[..end]).into_owned()
+}
+
+struct Activated {
+    deactivate: PayloadDeactivateFn,
+    info: PayloadInfoV1,
+}
+
+fn load_and_activate_dll(payload: &VerifiedPayload, is_hotswap: bool) -> Result<Activated, String> {
+    let pdir = updater::payload_dir(&exe_dir());
+    let generation = ACTIVE_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    let run_copy = pdir.join(format!("run-v{}-g{}-{}.dll", payload.manifest.version, generation, std::process::id()));
+    std::fs::copy(&payload.dll_path, &run_copy).map_err(|e| format!("copy runtime dll: {e}"))?;
+
+    let wide_path = wide(&run_copy.to_string_lossy());
+    let hmod = unsafe { LoadLibraryW(wide_path.as_ptr()) };
+    if hmod.is_null() {
+        let _ = std::fs::remove_file(&run_copy);
+        return Err(format!("LoadLibraryW failed for {}", run_copy.display()));
+    }
+
+    let cleanup = |hmod| {
+        ACTIVE_MODULE_BASE.store(0, Ordering::Release);
+        ACTIVE_MODULE_END.store(0, Ordering::Release);
+        unsafe { FreeLibrary(hmod) };
+        let _ = std::fs::remove_file(&run_copy);
+    };
+
+    let mod_base = hmod as usize;
+    let mod_size = unsafe { pe_image_size(mod_base) };
+    ACTIVE_MODULE_BASE.store(mod_base, Ordering::Release);
+    ACTIVE_MODULE_END.store(mod_base + mod_size, Ordering::Release);
+
+    let sym = |name: &[u8], label: &str| {
+        unsafe { GetProcAddress(hmod, name.as_ptr()) }.ok_or_else(|| format!("missing {label}"))
+    };
+    let (act_p, chk_p, deact_p) = match (
+        sym(SYM_PAYLOAD_ACTIVATE, "ark_payload_activate_v1"),
+        sym(SYM_PAYLOAD_SELF_CHECK, "ark_payload_self_check_v1"),
+        sym(SYM_PAYLOAD_DEACTIVATE, "ark_payload_deactivate_v1"),
+    ) {
+        (Ok(a), Ok(c), Ok(d)) => (a, c, d),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
+            cleanup(hmod);
+            return Err(e);
+        }
+    };
+
+    let activate: PayloadActivateFn = unsafe { std::mem::transmute(act_p) };
+    let self_check: PayloadSelfCheckFn = unsafe { std::mem::transmute(chk_p) };
+    let deactivate: PayloadDeactivateFn = unsafe { std::mem::transmute(deact_p) };
+
+    let host = prepare_host(payload.manifest.version, &payload.manifest.sha256);
+    let mut info = PayloadInfoV1::default();
+
+    let rc = unsafe { activate(host, if is_hotswap { 1 } else { 0 }, &mut info) };
+    if rc != 0 {
+        unsafe { deactivate() };
+        hook_registry::detach_all();
+        cleanup(hmod);
+        return Err(format!("ark_payload_activate_v1 returned {rc}"));
+    }
+
+    let chk = unsafe { self_check(host) };
+    if chk != 0 {
+        unsafe { deactivate() };
+        hook_registry::detach_all();
+        cleanup(hmod);
+        return Err(format!("ark_payload_self_check_v1 failed ({chk})"));
+    }
+
+    Ok(Activated { deactivate, info })
+}
+
+pub(crate) fn check_remote_for_hotswap(wanted_version: u64) -> i32 {
+    let Ok(pubkey) = verify::baked_pubkey() else {
+        log("loader: baked public key is invalid; refusing remote updates");
+        return UPDATE_FAILED;
+    };
+    let pdir = updater::payload_dir(&exe_dir());
+    let (state, active_ver, player) = {
+        let rt = runtime().lock().unwrap();
+        (rt.state.clone(), ACTIVE_VERSION.load(Ordering::Acquire), rt.player_name.clone())
+    };
+    match updater::fetch_remote_payload(
+        &pdir,
+        &state,
+        wanted_version,
+        active_ver,
+        &pubkey,
+        LOADER_VERSION,
+        LOADER_ABI_V1,
+        2_500,
+        5_000,
+    ) {
+        FetchOutcome::UpToDate(v) => {
+            log(&format!("loader: join check — already on latest payload v{v}"));
+            UPDATE_READY
+        }
+        FetchOutcome::Ready(verified) => {
+            let new_ver = verified.manifest.version;
+            log(&format!(
+                "loader: verified signed payload v{new_ver} (sha256 {}); staging between-frames hot-swap",
+                &verified.manifest.sha256[..12]
+            ));
+            let mut rt = runtime().lock().unwrap();
+            if new_ver > rt.state.highest_version {
+                rt.state.highest_version = new_ver;
+                rt.state.save(&pdir);
+            }
+            rt.staged_swap = Some(verified);
+            UPDATE_STATE.store(UPDATE_SWAPPING, Ordering::Release);
+            HAS_PENDING_SWAP.store(true, Ordering::Release);
+            UPDATE_SWAPPING
+        }
+        FetchOutcome::Offline(why) => {
+            log(&format!("loader: join update check skipped (offline/unreachable): {why}"));
+            diag_event("payload_offline", &why, &format!("\"active_version\":{active_ver}"));
+            UPDATE_FAILED
+        }
+        FetchOutcome::Refused(why) => {
+            log(&format!("loader: REFUSED remote payload during join check: {why}"));
+            diag_event("payload_refused", &why, &format!("\"active_version\":{active_ver}"));
+            updater::report_status_async(exe_dir(), player, LOADER_VERSION, active_ver, String::new(), "refused", why);
+            UPDATE_FAILED
+        }
+    }
+}
+
+pub(crate) fn perform_hotswap_between_frames() {
+    if !HAS_PENDING_SWAP.swap(false, Ordering::AcqRel) {
+        return;
+    }
+    let t0 = Instant::now();
+    let pdir = updater::payload_dir(&exe_dir());
+    let (candidate, old_payload, old_deactivate, player) = {
+        let mut rt = runtime().lock().unwrap();
+        let Some(cand) = rt.staged_swap.take() else {
+            return;
+        };
+        (cand, rt.active_payload.clone(), rt.active_deactivate.take(), rt.player_name.clone())
+    };
+    let old_ver = old_payload.as_ref().map_or(0, |p| p.manifest.version);
+    let new_ver = candidate.manifest.version;
+
+    if let Some(deact) = old_deactivate {
+        unsafe { deact() };
+    }
+    ACTIVE_ENGINE_TICK.store(0, Ordering::Release);
+    ON_DEVICE_CB.store(0, Ordering::Release);
+    hook_registry::detach_all();
+
+    {
+        let mut rt = runtime().lock().unwrap();
+        rt.state.pending_probe = new_ver;
+        rt.state.save(&pdir);
+    }
+
+    match load_and_activate_dll(&candidate, true) {
+        Ok(act) => {
+            let swap_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let tag = tag_str(&act.info);
+            ACTIVE_VERSION.store(new_ver, Ordering::Release);
+            TICKS_SINCE_ACTIVATION.store(0, Ordering::Release);
+            PROBE_CONFIRMED.store(false, Ordering::Release);
+            {
+                let mut rt = runtime().lock().unwrap();
+                if old_ver > 0 && old_ver != new_ver {
+                    rt.state.prev_version = old_ver;
+                    rt.prev_payload = old_payload;
+                }
+                rt.state.active_version = new_ver;
+                if new_ver > rt.state.highest_version {
+                    rt.state.highest_version = new_ver;
+                }
+                rt.state.save(&pdir);
+                rt.active_payload = Some(candidate.clone());
+                rt.active_deactivate = Some(act.deactivate);
+            }
+            let startup_note = if act.info.startup_only_skipped > 0 {
+                "; startup-only renderer/allocator changes apply on next launch"
+            } else {
+                ""
+            };
+            log(&format!(
+                "loader: hot-swapped payload v{old_ver} -> v{new_ver} (sha256 {}, {} hooks, tag={tag}) in {swap_ms:.2} ms{startup_note}",
+                &candidate.manifest.sha256[..12],
+                act.info.hooks_installed
+            ));
+            diag_event(
+                "payload_hotswapped",
+                &format!("v{old_ver} -> v{new_ver} ({tag})"),
+                &format!(
+                    "\"from\":{old_ver},\"version\":{new_ver},\"sha256\":\"{}\",\"tag\":\"{}\",\"swap_ms\":{swap_ms:.2},\"hooks\":{}",
+                    &candidate.manifest.sha256[..12],
+                    json_escape(&tag),
+                    act.info.hooks_installed
+                ),
+            );
+            updater::report_status_async(
+                exe_dir(),
+                player,
+                LOADER_VERSION,
+                new_ver,
+                candidate.manifest.sha256.clone(),
+                "hotswap",
+                format!("v{old_ver} -> v{new_ver} ({tag}) in {swap_ms:.1} ms"),
+            );
+            UPDATE_STATE.store(UPDATE_READY, Ordering::Release);
+            let next = UPDATE_COORD.lock().unwrap().take_queued_after_swap(new_ver);
+            if let Some(queued) = next {
+                unsafe { host_request_update(queued) };
+            }
+        }
+        Err(why) => {
+            log(&format!("loader: hot-swap to v{new_ver} FAILED ({why}); rolling back to v{old_ver}"));
+            diag_event("payload_rollback", &why, &format!("\"failed_version\":{new_ver},\"rollback_to\":{old_ver}"));
+            {
+                let mut rt = runtime().lock().unwrap();
+                rt.state.mark_failed(new_ver);
+                rt.state.pending_probe = 0;
+                rt.state.active_version = old_ver;
+                rt.state.save(&pdir);
+            }
+            updater::report_status_async(
+                exe_dir(),
+                player,
+                LOADER_VERSION,
+                old_ver,
+                old_payload.as_ref().map(|p| p.manifest.sha256.clone()).unwrap_or_default(),
+                "rollback",
+                format!("v{new_ver} failed hot-swap ({why}); rolled back to v{old_ver}"),
+            );
+            if let Some(prev) = old_payload {
+                if let Ok(act) = load_and_activate_dll(&prev, true) {
+                    ACTIVE_VERSION.store(prev.manifest.version, Ordering::Release);
+                    let mut rt = runtime().lock().unwrap();
+                    rt.active_payload = Some(prev);
+                    rt.active_deactivate = Some(act.deactivate);
+                    log(&format!("loader: rollback to payload v{old_ver} succeeded"));
+                }
+            }
+            UPDATE_STATE.store(UPDATE_FAILED, Ordering::Release);
+        }
+    }
+}
+
+/// Runs once per process outside the Windows loader lock, BEFORE `ShooterGame.exe`'s
+/// `WinMainCRTStartup` executes a single instruction.
+pub(crate) fn init_loader_once() {
+    static INIT: OnceLock<()> = OnceLock::new();
+    if INIT.set(()).is_err() {
+        return;
+    }
+    BOOT.get_or_init(Instant::now);
+    unsafe { AddVectoredExceptionHandler(1, Some(on_payload_exception)) };
+
+    let dir = exe_dir();
+    let pdir = updater::payload_dir(&dir);
+    let _ = std::fs::create_dir_all(&pdir);
+    updater::cleanup_stale_runtime_copies(&pdir);
+
+    let pubkey = match verify::baked_pubkey() {
+        Ok(k) => k,
+        Err(e) => {
+            log(&format!("loader: invalid baked public key ({e}); starting stock game"));
+            return;
+        }
+    };
+
+    let mut state = LoaderState::load(&pdir);
+    log(&format!(
+        "loader: v{LOADER_VERSION} attached ({:?}, highest=v{}, active=v{}, prev=v{}, pending_probe=v{})",
+        exe(),
+        state.highest_version,
+        state.active_version,
+        state.prev_version,
+        state.pending_probe
+    ));
+
+    if state.pending_probe > 0 {
+        let bad = state.pending_probe;
+        let fallback = if state.prev_version > 0 && state.prev_version != bad {
+            state.prev_version
+        } else {
+            0
+        };
+        log(&format!("loader: previous launch crashed on payload v{bad}; rolling back to v{fallback}"));
+        diag_event("payload_rollback", &format!("boot crash on v{bad}; rolling back to v{fallback}"), &format!("\"failed_version\":{bad},\"rollback_to\":{fallback}"));
+        state.mark_failed(bad);
+        state.pending_probe = 0;
+        state.active_version = fallback;
+        state.save(&pdir);
+        updater::report_status_async(
+            dir.clone(),
+            String::new(),
+            LOADER_VERSION,
+            fallback,
+            String::new(),
+            "rollback",
+            format!("boot crash on v{bad}; rolled back to v{fallback}"),
+        );
+    }
+
+    let mut remote_candidate: Option<VerifiedPayload> = None;
+    if has_switch("-arkoffline") {
+        log("loader: -arkoffline set; skipping remote check and using local verified payload");
+        diag_event("payload_offline", "forced offline by -arkoffline", &format!("\"active_version\":{}", state.active_version));
+    } else {
+        match updater::fetch_remote_payload(
+            &pdir,
+            &state,
+            0,
+            state.active_version,
+            &pubkey,
+            LOADER_VERSION,
+            LOADER_ABI_V1,
+            2_500,
+            4_000,
+        ) {
+            FetchOutcome::Ready(v) => {
+                if v.manifest.version > state.highest_version {
+                    state.highest_version = v.manifest.version;
+                    state.save(&pdir);
+                }
+                log(&format!(
+                    "loader: verified remote payload v{} (sha256 {}, note={})",
+                    v.manifest.version,
+                    &v.manifest.sha256[..12],
+                    v.manifest.note
+                ));
+                remote_candidate = Some(v);
+            }
+            FetchOutcome::UpToDate(v) => {
+                log(&format!("loader: local payload v{v} is up to date"));
+            }
+            FetchOutcome::Offline(why) => {
+                log(&format!("loader: offline/unreachable ({why}); falling back to last good local payload"));
+                diag_event("payload_offline", &why, &format!("\"active_version\":{}", state.active_version));
+            }
+            FetchOutcome::Refused(why) => {
+                log(&format!("loader: REFUSED remote payload: {why}; falling back to last good local payload"));
+                diag_event("payload_refused", &why, &format!("\"active_version\":{}", state.active_version));
+                updater::report_status_async(
+                    dir.clone(),
+                    String::new(),
+                    LOADER_VERSION,
+                    state.active_version,
+                    String::new(),
+                    "refused",
+                    why,
+                );
+            }
+        }
+    }
+
+    let mut candidates: Vec<VerifiedPayload> = Vec::new();
+    if let Some(c) = remote_candidate {
+        candidates.push(c);
+    }
+    for v in [state.active_version, state.prev_version, state.highest_version] {
+        if v == 0 || state.is_failed(v) || candidates.iter().any(|c| c.manifest.version == v) {
+            continue;
+        }
+        match updater::load_local_verified(&pdir, v, &pubkey, LOADER_VERSION, LOADER_ABI_V1) {
+            Ok(local) => candidates.push(local),
+            Err(why) => {
+                log(&format!("loader: REFUSED local cached payload v{v}: {why}"));
+                diag_event("payload_refused", &format!("local v{v}: {why}"), &format!("\"version\":{v}"));
+            }
+        }
+    }
+
+    runtime().lock().unwrap().state = state.clone();
+
+    let mut activated_any = false;
+    for cand in candidates {
+        let ver = cand.manifest.version;
+        let prev = state.active_version;
+        let needs_probe = ver != prev;
+        if needs_probe {
+            state.pending_probe = ver;
+            state.save(&pdir);
+            runtime().lock().unwrap().state = state.clone();
+        }
+
+        match load_and_activate_dll(&cand, false) {
+            Ok(act) => {
+                let tag = tag_str(&act.info);
+                ACTIVE_VERSION.store(ver, Ordering::Release);
+                TICKS_SINCE_ACTIVATION.store(0, Ordering::Release);
+                PROBE_CONFIRMED.store(!needs_probe, Ordering::Release);
+                if prev > 0 && prev != ver {
+                    state.prev_version = prev;
+                }
+                state.active_version = ver;
+                if ver > state.highest_version {
+                    state.highest_version = ver;
+                }
+                state.save(&pdir);
+                {
+                    let mut rt = runtime().lock().unwrap();
+                    rt.state = state.clone();
+                    rt.active_payload = Some(cand.clone());
+                    rt.active_deactivate = Some(act.deactivate);
+                    if state.prev_version > 0 && state.prev_version != ver {
+                        rt.prev_payload = updater::load_local_verified(
+                            &pdir,
+                            state.prev_version,
+                            &pubkey,
+                            LOADER_VERSION,
+                            LOADER_ABI_V1,
+                        )
+                        .ok();
+                    }
+                }
+                log(&format!(
+                    "loader: payload v{ver} active (sha256 {}, {} hooks, tag={tag})",
+                    &cand.manifest.sha256[..12],
+                    act.info.hooks_installed
+                ));
+                diag_event(
+                    "payload_loaded",
+                    &format!("payload v{ver} active ({tag})"),
+                    &format!(
+                        "\"version\":{ver},\"loader_version\":{LOADER_VERSION},\"sha256\":\"{}\",\"tag\":\"{}\",\"hooks\":{}",
+                        &cand.manifest.sha256[..12],
+                        json_escape(&tag),
+                        act.info.hooks_installed
+                    ),
+                );
+                updater::report_status_async(
+                    dir.clone(),
+                    String::new(),
+                    LOADER_VERSION,
+                    ver,
+                    cand.manifest.sha256.clone(),
+                    "boot",
+                    tag,
+                );
+                activated_any = true;
+                break;
+            }
+            Err(why) => {
+                log(&format!("loader: payload v{ver} failed activation/self-check ({why}); trying fallback"));
+                diag_event("payload_rollback", &why, &format!("\"failed_version\":{ver}"));
+                state.mark_failed(ver);
+                state.pending_probe = 0;
+                state.save(&pdir);
+                updater::report_status_async(
+                    dir.clone(),
+                    String::new(),
+                    LOADER_VERSION,
+                    state.prev_version,
+                    String::new(),
+                    "rollback",
+                    format!("v{ver} failed boot activation ({why})"),
+                );
+            }
+        }
+    }
+
+    if !activated_any {
+        state.pending_probe = 0;
+        state.save(&pdir);
+        log("loader: no verified payload available; starting stock ARK cleanly");
+        diag_event("payload_none", "starting stock ARK without payload", "");
+    }
+}

@@ -15,13 +15,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
+use ark_loader_abi::shared::{
+    PANEL_HOST, PANEL_PORT, json_escape, read_telemetry_config, sanitize_machine_name, wide,
+};
 use crate::verify::{
-    self, Manifest, extract_json_u64, extract_json_u64_array, json_escape, parse_manifest_json,
+    self, Manifest, extract_json_u64, extract_json_u64_array, parse_manifest_json,
     serialize_manifest_json,
 };
 
-pub const PANEL_HOST: &str = "gameservers.noisemakerjon.com";
-pub const PANEL_PORT: u16 = 443;
 pub const MIN_PAYLOAD_VERSION: u64 = 1;
 const MAX_PAYLOAD_BYTES: usize = 32 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
@@ -255,28 +256,6 @@ pub fn fetch_remote_payload(
     FetchOutcome::Ready(VerifiedPayload { manifest, dll_path: dpath })
 }
 
-/// Reads `(token, label)` from `<exe_dir>\ark-telemetry.txt` (if installed via JonsPatch.zip).
-pub fn read_telemetry_token(exe_dir: &Path) -> Option<(String, Option<String>)> {
-    let raw = std::fs::read_to_string(exe_dir.join("ark-telemetry.txt")).ok()?;
-    let mut token = String::new();
-    let mut label = None;
-    for line in raw.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Some((k, v)) = line.split_once('=') {
-            let v = v.trim();
-            match k.trim().to_ascii_lowercase().as_str() {
-                "token" => token = v.to_string(),
-                "label" if !v.is_empty() => label = Some(v.to_string()),
-                _ => {}
-            }
-        }
-    }
-    if token.is_empty() { None } else { Some((token, label)) }
-}
-
 /// Best-effort HTTPS POST to `https://gameservers.noisemakerjon.com/api/client/status`
 /// so the website immediately shows which player/PC runs which payload version and any rollbacks.
 pub fn report_status_async(
@@ -288,16 +267,10 @@ pub fn report_status_async(
     event: &'static str,
     detail: String,
 ) {
-    let Some((token, label)) = read_telemetry_token(&exe_dir) else {
+    let Some(cfg) = read_telemetry_config(&exe_dir).filter(|c| !c.token.is_empty()) else {
         return;
     };
-    let raw_host = label.unwrap_or_else(|| std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into()));
-    let machine: String = raw_host
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '-' | '_' | ' '))
-        .take(32)
-        .collect();
-    let machine = if machine.is_empty() { "PC".into() } else { machine };
+    let machine = sanitize_machine_name(cfg.label.as_deref());
     let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let body = format!(
         "{{\"machine\":\"{}\",\"player\":\"{}\",\"loader_version\":{},\"payload_version\":{},\"payload_sha256\":\"{}\",\"event\":\"{}\",\"detail\":\"{}\",\"at\":{}}}",
@@ -310,18 +283,16 @@ pub fn report_status_async(
         json_escape(&detail),
         at,
     );
+    let token = cfg.token;
     let _ = std::thread::Builder::new().name("ark-loader-status".into()).spawn(move || {
-        let _ = https_post_json(PANEL_HOST, PANEL_PORT, "/api/client/status", &token, body.as_bytes(), 3_000, 5_000);
+        let headers = format!("Content-Type: application/json\r\nX-Ark-Report-Token: {token}\r\n");
+        let _ = https_request(PANEL_HOST, PANEL_PORT, "POST", "/api/client/status", &headers, Some(body.as_bytes()), 3_000, 5_000, 0);
     });
 }
 
 // ---------------------------------------------------------------------------
 // Strict HTTPS-only WinHTTP client (dynamically loaded outside DllMain)
 // ---------------------------------------------------------------------------
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
 
 type HInternet = *mut c_void;
 type OpenFn = unsafe extern "system" fn(*const u16, u32, *const u16, *const u16, u32) -> HInternet;
@@ -393,6 +364,20 @@ fn https_get(
     recv_timeout_ms: i32,
     max_bytes: usize,
 ) -> Result<Vec<u8>, String> {
+    https_request(host, port, "GET", path, "Cache-Control: no-cache\r\n", None, connect_timeout_ms, recv_timeout_ms, max_bytes)
+}
+
+fn https_request(
+    host: &str,
+    port: u16,
+    verb: &str,
+    path: &str,
+    headers: &str,
+    body: Option<&[u8]>,
+    connect_timeout_ms: i32,
+    recv_timeout_ms: i32,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
     let w = load_winhttp()?;
     let ua = wide("ark-loader/1");
     let session = unsafe { (w.open)(ua.as_ptr(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, std::ptr::null(), std::ptr::null(), 0) };
@@ -408,7 +393,7 @@ fn https_get(
         return Err(format!("WinHttpConnect({host}:{port}) failed"));
     }
 
-    let method = wide("GET");
+    let method = wide(verb);
     let path_w = wide(path);
     let req = unsafe {
         (w.open_req)(
@@ -434,12 +419,16 @@ fn https_get(
     unsafe { (w.set_option)(req, WINHTTP_OPTION_DISABLE_FEATURE, (&no_redir as *const u32).cast(), 4) };
 
     let res = (|| -> Result<Vec<u8>, String> {
-        let headers = wide("Cache-Control: no-cache\r\n");
-        if unsafe { (w.send_req)(req, headers.as_ptr(), u32::MAX, std::ptr::null(), 0, 0, 0) } == 0 {
-            return Err(format!("HTTPS request to https://{host}{path} failed"));
+        let headers_w = wide(headers);
+        let (ptr, len) = body.map_or((std::ptr::null(), 0u32), |b| (b.as_ptr().cast(), b.len() as u32));
+        if unsafe { (w.send_req)(req, headers_w.as_ptr(), u32::MAX, ptr, len, len, 0) } == 0 {
+            return Err(format!("HTTPS {verb} https://{host}{path} failed"));
         }
         if unsafe { (w.recv_resp)(req, std::ptr::null_mut()) } == 0 {
             return Err(format!("HTTPS response from https://{host}{path} failed"));
+        }
+        if max_bytes == 0 {
+            return Ok(Vec::new());
         }
         let mut status = 0u32;
         let mut status_len = std::mem::size_of::<u32>() as u32;
@@ -491,71 +480,6 @@ fn https_get(
         (w.close)(session);
     }
     res
-}
-
-fn https_post_json(
-    host: &str,
-    port: u16,
-    path: &str,
-    token: &str,
-    body: &[u8],
-    connect_timeout_ms: i32,
-    recv_timeout_ms: i32,
-) -> bool {
-    let Ok(w) = load_winhttp() else { return false };
-    let ua = wide("ark-loader/1");
-    let session = unsafe { (w.open)(ua.as_ptr(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, std::ptr::null(), std::ptr::null(), 0) };
-    if session.is_null() {
-        return false;
-    }
-    unsafe { (w.set_timeouts)(session, connect_timeout_ms, connect_timeout_ms, recv_timeout_ms, recv_timeout_ms) };
-    let host_w = wide(host);
-    let conn = unsafe { (w.connect)(session, host_w.as_ptr(), port, 0) };
-    if conn.is_null() {
-        unsafe { (w.close)(session) };
-        return false;
-    }
-    let method = wide("POST");
-    let path_w = wide(path);
-    let req = unsafe {
-        (w.open_req)(
-            conn,
-            method.as_ptr(),
-            path_w.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            WINHTTP_FLAG_SECURE,
-        )
-    };
-    if req.is_null() {
-        unsafe {
-            (w.close)(conn);
-            (w.close)(session);
-        }
-        return false;
-    }
-    let no_redir = WINHTTP_DISABLE_REDIRECTS;
-    unsafe { (w.set_option)(req, WINHTTP_OPTION_DISABLE_FEATURE, (&no_redir as *const u32).cast(), 4) };
-    let headers = wide(&format!("Content-Type: application/json\r\nX-Ark-Report-Token: {token}\r\n"));
-    let ok = unsafe {
-        (w.send_req)(
-            req,
-            headers.as_ptr(),
-            u32::MAX,
-            body.as_ptr().cast(),
-            body.len() as u32,
-            body.len() as u32,
-            0,
-        ) != 0
-            && (w.recv_resp)(req, std::ptr::null_mut()) != 0
-    };
-    unsafe {
-        (w.close)(req);
-        (w.close)(conn);
-        (w.close)(session);
-    }
-    ok
 }
 
 #[cfg(test)]

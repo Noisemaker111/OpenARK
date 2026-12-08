@@ -6,6 +6,7 @@
 //! makes for the mod list (ConvertIdsToModInfos, ActiveMods, LoadGameMods,
 //! PostLoadedMods) without loading a map.
 use crate::modsync::{self, Install, Progress};
+use crate::ue::{FString, TArray, read_fstring, sym, wide};
 use core::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -27,25 +28,10 @@ const SLOT_CONVERT_IDS: usize = 2;
 type RunLocal = unsafe extern "system" fn(*mut c_void, *const FString, bool);
 type ServerRpc = unsafe extern "system" fn(*mut c_void, *const FString);
 
-#[repr(C)]
-pub struct FString {
-    data: *const u16,
-    num: i32,
-    max: i32,
-}
-
-#[repr(C)]
-struct TArray {
-    data: *mut u8,
-    num: i32,
-    max: i32,
-}
-
 struct Fns {
     run_local: RunLocal,
     global_command: Option<ServerRpc>,
     cheat: Option<ServerRpc>,
-    at: Box<dyn Fn(&str) -> Option<usize> + Send + Sync>,
 }
 
 static FNS: OnceLock<Fns> = OnceLock::new();
@@ -88,35 +74,24 @@ fn raise_client_netspeed(pc: usize) {
 
 /// Puts our function in `ClientRunLocalConsoleCommand_Implementation`'s vtable slot.
 pub fn install() {
-    let at = move |n: &str| crate::symbols().and_then(|s| s.rva(n)).map(|r| crate::exe_base() + r as usize);
-    let (Some(run_local), Some(vt)) = (at(SYM_RUN_LOCAL), at(SYM_PC_VTABLE)) else {
+    let (Some(run_local), Some(vt)) = (sym(SYM_RUN_LOCAL), sym(SYM_PC_VTABLE)) else {
         crate::log("livemods: symbols missing");
         return;
     };
     let _ = FNS.set(Fns {
         run_local: unsafe { std::mem::transmute::<usize, RunLocal>(run_local) },
-        global_command: at(SYM_GLOBAL_COMMAND).map(|a| unsafe { std::mem::transmute::<usize, ServerRpc>(a) }),
-        cheat: at(SYM_CHEAT).map(|a| unsafe { std::mem::transmute::<usize, ServerRpc>(a) }),
-        at: Box::new(at),
+        global_command: sym(SYM_GLOBAL_COMMAND).map(|a| unsafe { std::mem::transmute::<usize, ServerRpc>(a) }),
+        cheat: sym(SYM_CHEAT).map(|a| unsafe { std::mem::transmute::<usize, ServerRpc>(a) }),
     });
-    let orig_slot = std::sync::atomic::AtomicUsize::new(0);
-    if unsafe { crate::host::hook_vtable(vt, 1200, run_local, run_local_hook as RunLocal as usize, &orig_slot) }.is_ok() {
+    if unsafe { crate::host::hook_vtable_cached(vt, 1200, run_local, run_local_hook as RunLocal as usize) }.is_ok() {
         crate::log("livemods: listening for the server's live mod installs");
     } else {
         crate::log("livemods: ClientRunLocalConsoleCommand_Implementation isn't in the player controller's vtable");
     }
 }
 
-fn text(s: *const FString) -> String {
-    let s = unsafe { &*s };
-    if s.data.is_null() || s.num <= 1 {
-        return String::new();
-    }
-    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(s.data, s.num as usize - 1) })
-}
-
 unsafe extern "system" fn run_local_hook(pc: *mut c_void, cmd: *const FString, write_to_log: bool) {
-    let t = text(cmd);
+    let t = read_fstring(cmd);
     if let Some(rest) = t.strip_prefix("arkmods ") {
         INBOX.lock().unwrap().push((pc as usize, rest.to_string()));
         return;
@@ -133,8 +108,8 @@ fn answer(pc: usize, text: &str) {
     if let Some(why) = text.strip_prefix("failed") {
         crate::diag::event("livemods_failed", why.trim(), "");
     }
-    let msg: Vec<u16> = format!("arkmods {text}").encode_utf16().chain([0]).collect();
-    let arg = FString { data: msg.as_ptr(), num: msg.len() as i32, max: msg.len() as i32 };
+    let msg = wide(&format!("arkmods {text}"));
+    let arg = FString::from_wide_buf(&msg);
     let (name, stub) = match (f.global_command, f.cheat) {
         (Some(s), _) => ("ServerGlobalCommand", s),
         (None, Some(s)) => ("ServerCheat", s),
@@ -286,8 +261,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
 
 fn mount(wanted: &[u64]) -> Result<(), String> {
     crate::loadfix::invalidate_file_index();
-    let f = FNS.get().ok_or("not installed")?;
-    let need = |n: &str| (f.at)(n).ok_or_else(|| format!("missing {n}"));
+    let need = |n: &str| sym(n).ok_or_else(|| format!("missing {n}"));
     let engine = unsafe { *(need(SYM_GENGINE)? as *const *mut c_void) };
     let active = need(SYM_ACTIVE_MODS)? as *mut TArray;
     let assign: unsafe extern "system" fn(*mut TArray, *const TArray) -> *mut TArray = unsafe { std::mem::transmute(need(SYM_ASSIGN)?) };
@@ -298,7 +272,7 @@ fn mount(wanted: &[u64]) -> Result<(), String> {
     let convert: unsafe extern "system" fn(*mut c_void, *const TArray, *mut TArray) =
         unsafe { std::mem::transmute(*(*(sub as *const *const usize)).add(SLOT_CONVERT_IDS)) };
     let ids = TArray { data: wanted.as_ptr() as *mut u8, num: wanted.len() as i32, max: wanted.len() as i32 };
-    let mut mods = TArray { data: std::ptr::null_mut(), num: 0, max: 0 };
+    let mut mods = TArray::empty();
     unsafe { convert(sub, &ids, &mut mods) };
     let got: Vec<u64> = (0..mods.num.max(0) as usize).map(|i| unsafe { *(mods.data.add(i * 0x30) as *const u64) }).collect();
     let r = if got != wanted {

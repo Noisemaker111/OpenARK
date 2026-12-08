@@ -291,24 +291,27 @@ pub fn frames_between(a: &Snapshot, b: &Snapshot) -> u64 {
     b.frames - a.frames
 }
 
+fn hist_percentile(hist: &[u64], p: f64) -> usize {
+    let n: u64 = hist.iter().sum();
+    if n == 0 {
+        return 0;
+    }
+    let target = (n as f64 * p) as u64;
+    let mut acc = 0;
+    hist.iter()
+        .position(|&c| {
+            acc += c;
+            acc > target
+        })
+        .unwrap_or(250)
+}
+
 /// What the renderer did between two snapshots: a readable report and `key=value`
 /// fields for the benchmark's `result` line.
 pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)>) {
     let frames = (b.frames - a.frames).max(1);
     let hist: Vec<u64> = b.hist.iter().zip(&a.hist).map(|(y, x)| y - x).collect();
-    let n: u64 = hist.iter().sum();
-    let pct = |p: f64| {
-        if n == 0 {
-            return 0;
-        }
-        let target = (n as f64 * p) as u64;
-        let mut acc = 0;
-        hist.iter().position(|&c| {
-            acc += c;
-            acc > target
-        })
-        .unwrap_or(250)
-    };
+    let pct = |p: f64| hist_percentile(&hist, p);
     let mut rows = vec![];
     let (mut rhi_ns, mut draws, mut queries, mut rhi_calls) = (0u64, 0u64, 0u64, 0u64);
     for (t, table) in TABLES.iter().enumerate() {
@@ -360,17 +363,7 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
         out += &format!("{name}  {:.1}  {:.1}\n", per_frame(*calls), per_frame(*ns) / 1e3);
     }
     let fields = vec![
-        (
-            "renderer",
-            if crate::headless::requested() {
-                "null"
-            } else if crate::vulkan::requested() {
-                "vulkan"
-            } else {
-                "d3d11"
-            }
-            .to_string(),
-        ),
+        ("renderer", crate::ue::renderer_name().to_string()),
         ("frames", frames.to_string()),
         ("fps_median", format!("{:.1}", 1000.0 / pct(0.5).max(1) as f64)),
         ("ms_p50", pct(0.5).to_string()),
@@ -412,21 +405,7 @@ pub struct SessionRhiSummary {
 pub fn session_rhi_summary() -> SessionRhiSummary {
     let b = snapshot();
     let frames = b.frames.max(1);
-    let n: u64 = b.hist.iter().sum();
-    let pct = |p: f64| {
-        if n == 0 {
-            return 0;
-        }
-        let target = (n as f64 * p) as u64;
-        let mut acc = 0;
-        b.hist
-            .iter()
-            .position(|&c| {
-                acc += c;
-                acc > target
-            })
-            .unwrap_or(250)
-    };
+    let pct = |p: f64| hist_percentile(&b.hist, p);
     let mut rows = vec![];
     let (mut rhi_ns, mut draws, mut queries) = (0u64, 0u64, 0u64);
     for (t, table) in TABLES.iter().enumerate() {
@@ -449,13 +428,7 @@ pub fn session_rhi_summary() -> SessionRhiSummary {
     let pf = |v: u64| v as f64 / frames as f64;
     let p50 = pct(0.5);
     SessionRhiSummary {
-        renderer: if crate::headless::requested() {
-            "null"
-        } else if crate::vulkan::requested() {
-            "vulkan"
-        } else {
-            "d3d11"
-        },
+        renderer: crate::ue::renderer_name(),
         frames: b.frames,
         ms_p50: p50,
         ms_p95: pct(0.95),
@@ -517,22 +490,18 @@ pub fn window(prev: &mut Option<WindowBase>) -> Option<Window> {
     let Some(p) = prev.replace(now) else { return None };
     let now = prev.as_ref().unwrap();
     let hist: [u64; 251] = std::array::from_fn(|i| now.hist[i] - p.hist[i]);
-    let n: u64 = hist.iter().sum();
-    let at = |q: f64| {
-        let target = (n as f64 * q) as u64;
-        let mut acc = 0;
-        hist.iter().position(|&c| {
-            acc += c;
-            acc > target
-        }).unwrap_or(250) as u64
-    };
+    let has_samples = hist.iter().any(|&c| c > 0);
     let max = hist.iter().rposition(|&c| c > 0).unwrap_or(0) as u64;
     let frames = now.frames - p.frames;
     let per = |i: usize| if frames == 0 { 0.0 } else { (now.thread_ns[i] - p.thread_ns[i]) as f64 / frames as f64 / 1e6 };
     Some(Window {
         secs: (now.at_ns - p.at_ns) as f64 / 1e9,
         frames,
-        pct: if n == 0 { [0; 4] } else { [at(0.5), at(0.95), at(0.99), max] },
+        pct: if !has_samples {
+            [0; 4]
+        } else {
+            [hist_percentile(&hist, 0.5) as u64, hist_percentile(&hist, 0.95) as u64, hist_percentile(&hist, 0.99) as u64, max]
+        },
         thread_ms: [per(0), per(1), per(2)],
         bound: std::array::from_fn(|i| now.bound[i] - p.bound[i]),
     })

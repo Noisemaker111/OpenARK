@@ -45,28 +45,8 @@ impl Strings {
     }
 }
 
-/// Text at `bytes`: wide (2- or 4-byte units) or ASCII, at least 4 printable characters.
 fn read_text(bytes: &[u8], unit: usize) -> Option<String> {
-    let printable = |c: u32| (0x20..0x7f).contains(&c) || c == 9 || c == 10;
-    let mut out = String::new();
-    for ch in bytes.chunks(unit).take(400) {
-        if ch.len() < unit {
-            return None;
-        }
-        let c = match unit {
-            1 => ch[0] as u32,
-            2 => u16::from_le_bytes([ch[0], ch[1]]) as u32,
-            _ => u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]),
-        };
-        if c == 0 {
-            return (out.len() >= 4).then_some(out);
-        }
-        if !printable(c) {
-            return None;
-        }
-        out.push(c as u8 as char);
-    }
-    None
+    arkpdb::scan::read_text_unit(bytes, unit, 4, 400)
 }
 
 struct Image<'a> {
@@ -129,17 +109,8 @@ fn link_callers(funcs: &mut [Func]) {
     }
 }
 
-/// Itanium or MSVC name to `Namespace::Class::Function`, for comparing names.
 fn base_name(n: &str) -> String {
-    let s = if n.starts_with("_Z") {
-        cpp_demangle::Symbol::new(n).ok().and_then(|s| s.demangle(&cpp_demangle::DemangleOptions::new().no_params().no_return_type()).ok()).unwrap_or_else(|| n.to_string())
-    } else if n.starts_with('?') {
-        msvc_demangler::demangle(n, msvc_demangler::DemangleFlags::NAME_ONLY).unwrap_or_else(|_| n.to_string())
-    } else {
-        n.to_string()
-    };
-    // MSVC spells template arguments `class X`/`struct X` and puts no space after commas.
-    s.split('@').next().unwrap_or("").replace("class ", "").replace("struct ", "").replace(", ", ",").replace(" >", ">").trim().to_string()
+    arkpdb::scan::demangle_name_only(n)
 }
 
 fn main() {
