@@ -13,6 +13,9 @@
  *       --testmap <name>          after building livemods, install into testmap <name>'s hot-reload .so
  *       --test                    also run cargo test for the target crate
  *   bun tools/vps.ts deploy [--dry-run]                  deploy ONLY committed HEAD from a clean tree (refuses dirty tree & checks "Users see:")
+ *   bun tools/vps.ts ship [--dry-run [--offline]] [--skip-client] [--keep-warm] [--maps <list>|all] [--stage-map <Map>] [--note "..."]
+ *                                                        HEAD to every live map and client: deploy + client build in parallel,
+ *                                                        stage only unpassed libraries, ark promote all, publish the payload
  *   bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
  *                                                        verify a change on a staging copy of <Map>'s save with a real headless client connected
  *   bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
@@ -510,13 +513,14 @@ function usage(): never {
   bun tools/vps.ts cmd <program> [args...]
   bun tools/vps.ts build [livemods|arkfix|offpc|panel|modharness|dll|all] [--fast|--release] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test]
   bun tools/vps.ts deploy [--dry-run]
-  bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
+  bun tools/vps.ts ship [--dry-run [--offline]] [--skip-client] [--keep-warm] [--maps <list>|all] [--stage-map <Map>] [--note "..."]
+  bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] | all --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
   bun tools/vps.ts warm <up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]
   bun tools/vps.ts prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]
   bun tools/vps.ts mux <start|status|stop>
   bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
   bun tools/vps.ts client-sync
-  bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> [args...]
+  bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> | all [args...]
   bun tools/vps.ts rollback <web|map>
   bun tools/vps.ts gate [status|log|unblock|reset-breaker]
   bun tools/vps.ts testmap <up|down|list|status> [args...]
@@ -927,17 +931,9 @@ function cmdDeploy(args: string[]) {
   }
 
   // Enforce the "Users see:" rule on all commits being deployed (or HEAD).
-  const arkTip = git(["rev-parse", "--verify", "refs/remotes/ark/rust-renderer"]);
-  const checkArgs = [join(REPO, "tools", "check-users-see.ts")];
-  if (arkTip.status === 0 && arkTip.stdout.trim()) {
-    checkArgs.push("--range", `${arkTip.stdout.trim()}..HEAD`);
-  } else {
-    checkArgs.push("--commit", "HEAD");
-  }
-  const chk = spawnSync("bun", checkArgs, { cwd: REPO, stdio: "inherit" });
-  if (chk.status !== 0) {
+  if (!usersSeeCheck()) {
     console.error("[deploy] REFUSED: user-visible change check failed.");
-    process.exit(chk.status ?? 1);
+    process.exit(1);
   }
 
   console.log("[deploy] deploying committed HEAD only (git push ark HEAD:rust-renderer)");
@@ -968,10 +964,14 @@ async function cmdStage(args: string[]) {
   const firstOpt = rest.findIndex((a) => a.startsWith("--"));
   const positional = firstOpt < 0 ? rest : rest.slice(0, firstOpt);
   const forwardArgs = firstOpt < 0 ? [] : rest.slice(firstOpt);
-  if (positional.length < 2 || positional.length % 2) usage();
-  const changes: [string, string][] = [];
-  for (let i = 0; i < positional.length; i += 2) changes.push([positional[i], positional[i + 1]]);
-  changes.sort((a, b) => Number(a[0] === "arkfix") - Number(b[0] === "arkfix"));
+  // `all`: both libraries staged by the last deploy, in one `ark stage all` (passed builds skipped).
+  const changes: [string, string | null][] = [];
+  if (positional.length === 1 && positional[0] === "all") changes.push(["all", null]);
+  else {
+    if (positional.length < 2 || positional.length % 2) usage();
+    for (let i = 0; i < positional.length; i += 2) changes.push([positional[i], positional[i + 1]]);
+    changes.sort((a, b) => Number(a[0] === "arkfix") - Number(b[0] === "arkfix"));
+  }
 
   const mapIdx = forwardArgs.indexOf("--map");
   if (mapIdx < 0 || !forwardArgs[mapIdx + 1]) {
@@ -1069,9 +1069,9 @@ async function cmdStage(args: string[]) {
 
   let code: number | null = 0;
   for (const [kind, artifact] of changes) {
-    const stageCmd = [ARK_BIN, "stage", kind, artifact, ...forwardArgs, "--testmap", tmName];
+    const stageCmd = [ARK_BIN, "stage", kind, ...(artifact === null ? [] : [artifact]), ...forwardArgs, "--testmap", tmName];
     if (needClient && !forwardArgs.includes("--wait-client")) stageCmd.push("--wait-client");
-    console.log(`[stage] ${kind} ${artifact} on ${tmName}`);
+    console.log(`[stage] ${kind} ${artifact ?? "(staged libraries)"} on ${tmName}`);
     const stage = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });
     code = await new Promise<number | null>((res) => stage.on("exit", res));
     if (code !== 0) break;
@@ -1714,6 +1714,283 @@ function cmdClientSync() {
   })();
 }
 
+// ---------------------------------------------------------------------------
+// ship: one command from a committed HEAD to every live map and every player's client.
+// ---------------------------------------------------------------------------
+
+/** Source whose change means a new client payload (ark_payload.dll). */
+export const CLIENT_PATHS = ["crates/ark-render/", "crates/ark-loader/", "crates/ark-loader-abi/", "crates/arkpdb/", "crates/dxbc/"];
+
+export interface ShipFacts {
+  headSha: string;
+  /** Commit the VPS deployed last (`ark/rust-renderer`), if known. */
+  liveSha: string | null;
+  /** Commit the live client payload was built from (`git=` in its note), if known. */
+  clientSha: string | null;
+  /** Files changed between `clientSha` and HEAD; null when that can't be told. */
+  changedSinceClient: string[] | null;
+  skipClient: boolean;
+}
+
+export interface ShipPlan {
+  deploy: boolean;
+  buildClient: boolean;
+  why: string[];
+}
+
+/** What `ship` has to do before staging: a deploy when HEAD isn't live, a client build when client crates changed. */
+export function planShip(f: ShipFacts): ShipPlan {
+  const why: string[] = [];
+  const deploy = f.liveSha !== f.headSha;
+  why.push(deploy ? `deploy: VPS runs ${f.liveSha?.slice(0, 9) ?? "unknown"}, HEAD is ${f.headSha.slice(0, 9)}` : "deploy: HEAD already live");
+  let clientChanged: boolean;
+  if (f.changedSinceClient === null) {
+    clientChanged = true;
+    why.push("client: live payload's commit unknown; build and compare bytes");
+  } else {
+    const touched = f.changedSinceClient.filter((p) => CLIENT_PATHS.some((c) => p.replace(/\\/g, "/").startsWith(c)));
+    clientChanged = touched.length > 0;
+    why.push(clientChanged ? `client: ${touched.length} client file(s) changed since payload ${f.clientSha?.slice(0, 9)}` : `client: unchanged since payload ${f.clientSha?.slice(0, 9)}`);
+  }
+  const buildClient = clientChanged && !f.skipClient;
+  if (clientChanged && f.skipClient) why.push("client: --skip-client");
+  return { deploy, buildClient, why };
+}
+
+/** The commit a published payload was built from, as `ship` records it in the note. */
+export function payloadGitSha(note: string | undefined): string | null {
+  return /\bgit=([0-9a-f]{7,40})\b/.exec(note ?? "")?.[1] ?? null;
+}
+
+export interface PromotePlanJson {
+  changes: { kind: string; hash: string; maps: string[]; blocked: boolean; passed: boolean }[];
+  canaries: string[];
+  in_place: string[];
+  handover: string[];
+  current: string[];
+  refusals: string[];
+}
+
+/** The last JSON object line of `ark promote all --dry-run --json` output. */
+export function parsePromotePlan(out: string): PromotePlanJson | null {
+  const line = out.split("\n").reverse().find((l) => l.trim().startsWith("{"));
+  if (!line) return null;
+  try {
+    return JSON.parse(line) as PromotePlanJson;
+  } catch {
+    return null;
+  }
+}
+
+/** Libraries that change on some map but have no staging pass yet; blocked ones stop the ship. */
+export function stagingNeeds(p: PromotePlanJson): { stage: string[]; blocked: string[] } {
+  const changing = p.changes.filter((c) => c.maps.length > 0);
+  return {
+    stage: changing.filter((c) => !c.passed && !c.blocked).map((c) => c.kind),
+    blocked: changing.filter((c) => c.blocked).map((c) => `${c.kind} ${c.hash.slice(0, 12)}`),
+  };
+}
+
+export function formatTimings(rows: [string, number | null][]): string {
+  const w = Math.max(...rows.map(([n]) => n.length));
+  return rows.map(([n, ms]) => `  ${n.padEnd(w)}  ${ms === null ? "skipped" : `${(ms / 1000).toFixed(2)} s`}`).join("\n");
+}
+
+/** Runs a local command with every output line prefixed, so parallel steps stay readable. */
+function runPrefixed(label: string, cmd: string, args: string[]): Promise<number> {
+  const p = spawn(cmd, args, { cwd: REPO, stdio: ["ignore", "pipe", "pipe"] });
+  const pipe = (src: NodeJS.ReadableStream, dst: NodeJS.WriteStream) => {
+    let buf = "";
+    src.on("data", (d) => {
+      buf += String(d);
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() ?? "";
+      for (const l of lines) dst.write(`[${label}] ${l}\n`);
+    });
+    src.on("end", () => buf && dst.write(`[${label}] ${buf}\n`));
+  };
+  pipe(p.stdout!, process.stdout);
+  pipe(p.stderr!, process.stderr);
+  return new Promise((done) => p.on("exit", (c) => done(c ?? 1)));
+}
+
+/** Runs the "Users see:" check over what a deploy would push; true when it passes. */
+function usersSeeCheck(): boolean {
+  const arkTip = spawnSync("git", ["rev-parse", "--verify", "refs/remotes/ark/rust-renderer"], { cwd: REPO, encoding: "utf8" });
+  const checkArgs = [join(REPO, "tools", "check-users-see.ts")];
+  if (arkTip.status === 0 && arkTip.stdout.trim()) checkArgs.push("--range", `${arkTip.stdout.trim()}..HEAD`);
+  else checkArgs.push("--commit", "HEAD");
+  return spawnSync("bun", checkArgs, { cwd: REPO, stdio: "inherit" }).status === 0;
+}
+
+/**
+ * `ship [--dry-run [--offline]] [--skip-client] [--keep-warm] [--maps <list>|all] [--stage-map <Map>] [--note "..."]`
+ * Deploy and client build in parallel, stage only libraries without a pass (one warm
+ * testmap, one `ark stage all`), `ark promote all` (one canary, then every map at once),
+ * then publish the client payload, which every online player hot-reloads in game.
+ */
+async function cmdShip(args: string[]) {
+  const has = (f: string) => args.includes(f);
+  const opt = (n: string) => {
+    const i = args.indexOf(n);
+    return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined;
+  };
+  const dryRun = has("--dry-run");
+  const offline = has("--offline");
+  if (offline && !dryRun) {
+    console.error("--offline only goes with --dry-run");
+    process.exit(1);
+  }
+  const skipClient = has("--skip-client");
+  const keepWarm = has("--keep-warm");
+  const maps = opt("--maps");
+  const stageMap = opt("--stage-map") ?? "TheIsland";
+  const note = opt("--note");
+  const t0 = performance.now();
+  const timings: [string, number | null][] = [];
+  const timed = async <T>(name: string, f: () => Promise<T>): Promise<T> => {
+    const s = performance.now();
+    const r = await f();
+    timings.push([name, performance.now() - s]);
+    return r;
+  };
+  const git = (g: string[]) => spawnSync("git", g, { cwd: REPO, encoding: "utf8" });
+  const fail = (msg: string): never => {
+    console.error(`[ship] ${msg}`);
+    process.exit(1);
+  };
+
+  // 1. Clean committed HEAD with its "Users see:" lines.
+  const headSha = git(["rev-parse", "HEAD"]).stdout.trim();
+  const dirty = git(["status", "--porcelain"]).stdout.trim();
+  if (dirty) {
+    const msg = `working tree has uncommitted files; ship deploys committed HEAD only:\n${dirty.split("\n").slice(0, 12).join("\n")}`;
+    if (!dryRun) fail(`REFUSED: ${msg}`);
+    console.log(`[ship] (dry run) would refuse: ${msg}`);
+  }
+  if (!usersSeeCheck()) {
+    if (!dryRun) fail("REFUSED: user-visible change check failed");
+    console.log("[ship] (dry run) would refuse: user-visible change check failed");
+  }
+
+  // 2. What changed against the live VPS and the live client payload.
+  let liveSha: string | null = null;
+  let payload: { version?: number; sha256?: string; note?: string } = {};
+  if (offline) {
+    liveSha = git(["rev-parse", "--verify", "refs/remotes/ark/rust-renderer"]).stdout.trim() || null;
+  } else {
+    const [remote, latest] = await Promise.all([
+      Promise.resolve(git(["ls-remote", "ark", "refs/heads/rust-renderer"])),
+      sshRun("cat /srv/ark/client/payload-latest.json 2>/dev/null || true", { capture: true }),
+    ]);
+    liveSha = remote.stdout.trim().split(/\s+/)[0] || null;
+    try {
+      payload = JSON.parse(String(latest.stdout).trim() || "{}");
+    } catch {}
+  }
+  const clientSha = payloadGitSha(payload.note);
+  let changedSinceClient: string[] | null = null;
+  if (clientSha) {
+    const d = git(["diff", "--name-only", clientSha, "HEAD"]);
+    if (d.status === 0) changedSinceClient = d.stdout.split("\n").filter(Boolean);
+  }
+  const plan = planShip({ headSha, liveSha, clientSha, changedSinceClient, skipClient });
+  for (const w of plan.why) console.log(`[ship] ${w}`);
+
+  // 3. Deploy (VPS builds + stages both libraries + restarts the website) and the client
+  //    cross-build at the same time.
+  const payloadDll = join(REPO, "target", "vps", "ark_payload.dll");
+  if (dryRun) {
+    console.log(`[ship] would run in parallel: ${[plan.deploy && "git push ark HEAD:rust-renderer", plan.buildClient && "bun tools/vps.ts build dll"].filter(Boolean).join(" + ") || "nothing"}`);
+  } else {
+    await timed("build", async () => {
+      const jobs: Promise<void>[] = [];
+      if (plan.deploy)
+        jobs.push(timed("  deploy", () => runPrefixed("deploy", "git", ["push", "ark", "HEAD:rust-renderer"])).then((c) => void (c && fail(`deploy failed (exit ${c})`))));
+      if (plan.buildClient)
+        jobs.push(timed("  client_build", () => runPrefixed("client", "bun", [join(REPO, "tools", "vps.ts"), "build", "dll"])).then((c) => void (c && fail(`client build failed (exit ${c})`))));
+      await Promise.all(jobs);
+    });
+  }
+
+  // 4. Which libraries differ from the live maps, and which of those still need a pass.
+  const mapArgs = maps ? ["--maps", maps] : [];
+  let promotePlan: PromotePlanJson | null = null;
+  if (!offline) {
+    const r = await sshRun([ARK_BIN, "promote", "all", ...mapArgs, "--dry-run", "--json"].map(shQuote).join(" "), { capture: true });
+    promotePlan = parsePromotePlan(String(r.stdout));
+    if (!promotePlan) {
+      const why = String(r.stderr || r.stdout).trim().split("\n").pop();
+      if (!dryRun) fail(`could not read the rollout plan from the VPS: ${why}`);
+      console.log(`[ship] rollout plan unavailable (${why}); the VPS's ark predates 'promote all' until the first deploy`);
+    }
+  } else {
+    console.log("[ship] --offline: rollout plan not read from the VPS");
+  }
+  const needs = promotePlan ? stagingNeeds(promotePlan) : { stage: [], blocked: [] };
+  if (promotePlan) {
+    for (const c of promotePlan.changes)
+      console.log(`[ship] ${c.kind} ${c.hash.slice(0, 12)}: ${c.maps.length ? `changes on ${c.maps.join(", ")}` : "already on every map"}${c.blocked ? " (BLOCKED)" : c.maps.length && !c.passed ? " (needs staging)" : ""}`);
+    console.log(`[ship] rollout: canary [${promotePlan.canaries.join(", ")}] -> in place [${promotePlan.in_place.join(", ")}], handover [${promotePlan.handover.join(", ")}]`);
+    if (dryRun && plan.deploy) console.log("[ship] (dry run) the plan above is for the libraries staged now; the deploy would stage HEAD's");
+  }
+  if (needs.blocked.length) fail(`REFUSED: blocked build(s) ${needs.blocked.join(", ")}; fix and ship a new build`);
+
+  // 5. Stage what has no pass yet, on a warm testmap + client (reused if already up).
+  if (needs.stage.length) {
+    const tm = `stage-${stageMap.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+    if (dryRun) {
+      console.log(`[ship] would stage ${needs.stage.join(" + ")} with 'ark stage all' on warm testmap ${tm}${keepWarm ? " (kept warm)" : ""}`);
+    } else {
+      await timed("stage", async () => {
+        const ws = await sshRun(`${WINCLIENT}/winclient.sh warm-status ${shQuote(tm)} 2>/dev/null || true`, { capture: true });
+        let warm = false;
+        try {
+          const w = JSON.parse(String(ws.stdout).trim());
+          warm = !!(w.active && w.status?.serving && w.status?.in_body);
+        } catch {}
+        if (!warm) {
+          const c = await timed("  warm_up", () => runPrefixed("warm", "bun", [join(REPO, "tools", "vps.ts"), "warm", "up", "--map", stageMap]));
+          if (c) fail(`warm up failed (exit ${c})`);
+        }
+        const c = await runPrefixed("stage", "bun", [join(REPO, "tools", "vps.ts"), "stage", "all", "--map", stageMap, "--testmap", tm]);
+        if (!warm && !keepWarm) await runPrefixed("warm", "bun", [join(REPO, "tools", "vps.ts"), "warm", "down", "--map", stageMap]);
+        if (c) fail(`staging failed (exit ${c}); nothing was promoted`);
+      });
+    }
+  } else timings.push(["stage", null]);
+
+  // 6. One canary for both libraries, then every other map at once.
+  const promoteNeeded = !promotePlan || promotePlan.changes.some((c) => c.maps.length > 0) || plan.deploy;
+  if (dryRun) {
+    console.log(promoteNeeded ? `[ship] would run: ark promote all${maps ? ` --maps ${maps}` : ""}` : "[ship] every map already runs both libraries; no promote");
+  } else if (promoteNeeded) {
+    const c = await timed("promote", async () => (await sshRun([ARK_BIN, "promote", "all", ...mapArgs].map(shQuote).join(" "))).status ?? 1);
+    if (c) fail(`promote failed (exit ${c}); see the lines above for which map and why`);
+  } else timings.push(["promote", null]);
+
+  // 7. The client payload: every online player hot-reloads it in game.
+  if (!plan.buildClient) timings.push(["client_publish", null]);
+  else if (dryRun) console.log(`[ship] would publish ${relative(REPO, payloadDll)} (signed; live v${payload.version ?? "?"} -> next), note "git=${headSha.slice(0, 12)}"`);
+  else {
+    const bytes = readFileSync(payloadDll);
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    if (sha === payload.sha256) {
+      console.log(`[ship] client payload ${sha.slice(0, 12)} is already live (v${payload.version}); not publishing`);
+      timings.push(["client_publish", null]);
+    } else {
+      const fullNote = `${note ?? `ship ${headSha.slice(0, 9)}`} git=${headSha.slice(0, 12)}`;
+      const c = await timed("client_publish", () =>
+        runPrefixed("publish", "bun", [join(REPO, "tools", "publish-client-dll.ts"), "--no-build", "--dll", payloadDll, "--note", fullNote]),
+      );
+      if (c) fail(`client publish failed (exit ${c})`);
+    }
+  }
+
+  timings.push(["total", performance.now() - t0]);
+  console.log(`[ship] ${dryRun ? "dry run (nothing changed)" : "shipped"} ${headSha.slice(0, 9)}\n${formatTimings(timings)}`);
+}
+
 async function cmdArkForward(sub: string, args: string[]) {
   const t0 = performance.now();
   const cmd = [ARK_BIN, sub, ...args].map(shQuote).join(" ");
@@ -1751,6 +2028,9 @@ if (import.meta.main) {
       break;
     case "deploy":
       cmdDeploy(rest);
+      break;
+    case "ship":
+      await cmdShip(rest);
       break;
     case "stage":
       await cmdStage(rest);
