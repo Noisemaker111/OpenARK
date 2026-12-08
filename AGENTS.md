@@ -70,6 +70,7 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 
 ```
 cargo build --release                                   # the DLL and all tools
+bun tools/vps.ts test                                   # every Linux crate's tests on the VPS, one call
 cargo run --release -p ark-render --example benchcheck -- "<ARK dir>" tools/bench/*.txt
 cargo run --release -p ark-render --example samplercheck
 cargo run --release -p ark-render --example enginecheck -- "<ARK dir>"

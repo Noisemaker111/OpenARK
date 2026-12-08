@@ -268,6 +268,42 @@ pub struct PendingChange {
     /// crash window starts immediately at `ts` instead of waiting for a newer process PID.
     #[serde(default)]
     pub hot_swapped: bool,
+    /// The other parts of a combined change (`ark promote all` putting arkfix and livemods
+    /// down together, several mods mounted at once). A crash blocks every part, not just
+    /// `kind`/`hash`, since any of them may be the cause and all of them are rolled back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<ChangePart>,
+}
+
+/// One artifact of a combined pending change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangePart {
+    pub kind: String,
+    pub hash: String,
+    #[serde(default)]
+    pub mod_id: Option<String>,
+}
+
+impl PendingChange {
+    /// Every artifact this change put on the map, the primary one first, each hash once.
+    pub fn parts(&self) -> Vec<ChangePart> {
+        let mut out = vec![ChangePart { kind: self.kind.clone(), hash: self.hash.clone(), mod_id: self.mod_id.clone() }];
+        for p in &self.also {
+            if !out.iter().any(|o| o.hash == p.hash) {
+                out.push(p.clone());
+            }
+        }
+        out
+    }
+}
+
+/// Blocks every part of `pc` after a crash or rollback; returns the hashes blocked.
+pub fn block_pending_change(gate_dir: &Path, pc: &PendingChange, map: &str, reason: &str, crash_uptime_s: u64) -> Vec<String> {
+    pc.parts()
+        .into_iter()
+        .filter(|p| block_artifact(gate_dir, &p.kind, &p.hash, map, reason, crash_uptime_s).is_ok())
+        .map(|p| p.hash)
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2101,6 +2137,11 @@ fn run_promote(c: &Config, mut changes: Vec<Change>, o: &PromoteOpts) -> Result<
                 by: o.by.clone(),
                 prev_good_dir: good_dir(&t.gate_dir, &t.key).display().to_string(),
                 hot_swapped: has_arkfix && st.mode == ApplyMode::InPlace,
+                also: needed
+                    .iter()
+                    .filter(|ch| ch.hash != primary.hash)
+                    .map(|ch| ChangePart { kind: ch.kind.clone(), hash: ch.hash.clone(), mod_id: ch.mod_id.clone() })
+                    .collect(),
             },
         )?;
 
@@ -2582,9 +2623,7 @@ pub fn rollback_files(gate_dir: &Path, map_dir: &Path, map: &str, why: &str, run
     let disk_before = hash_file(&arkfix).unwrap_or_default();
     let running_replaced = running_maps.is_some_and(|m| m.lines().any(|l| l.contains(&*arkfix.to_string_lossy()) && l.ends_with("(deleted)")));
     let pending = read_pending_change(map_dir);
-    if let Some(pc) = &pending {
-        let _ = block_artifact(gate_dir, &pc.kind, &pc.hash, map, why, now_unix().saturating_sub(pc.ts));
-    }
+    let blocked = pending.as_ref().map(|pc| block_pending_change(gate_dir, pc, map, why, now_unix().saturating_sub(pc.ts))).unwrap_or_default();
     let manifest = restore_known_good(gate_dir, map_dir, map)?;
     clear_pending_change(map_dir);
     let _ = std::fs::remove_file(map_dir.join("crash-breaker.json"));
@@ -2593,6 +2632,7 @@ pub fn rollback_files(gate_dir: &Path, map_dir: &Path, map: &str, why: &str, run
         "map": map,
         "reason": why,
         "blocked_hash": pending.as_ref().map(|p| p.hash.clone()).unwrap_or_default(),
+        "blocked_hashes": blocked,
         "restored_livemods_hash": manifest.livemods_hash,
         "restored_arkfix_hash": manifest.arkfix_hash,
     });
@@ -3149,6 +3189,7 @@ mod tests {
                 by: "agent".into(),
                 prev_good_dir: good_dir(&g, "TheIsland").display().to_string(),
                 hot_swapped: false,
+                also: vec![],
             },
         )
         .unwrap();
@@ -3163,6 +3204,54 @@ mod tests {
         restore_known_good(&g, &mdir, "TheIsland").unwrap();
         assert_eq!(std::fs::read(mdir.join("liblivemods.so")).unwrap(), b"good-v1");
         assert_eq!(std::fs::read_to_string(mdir.join("live-mods.txt")).unwrap(), "1404697612\n");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_crash_after_a_combined_promote_blocks_every_library_it_put_down() {
+        // Track A, 2026-12-07: `promote all` put arkfix and livemods down together, and a crash
+        // blocked only the arkfix hash although both were rolled back.
+        let root = tmp_dir("combined");
+        let g = root.join("gate");
+        let mdir = root.join("maps/Ragnarok");
+        std::fs::create_dir_all(&mdir).unwrap();
+        std::fs::write(mdir.join("libarkfix.so"), b"arkfix-good").unwrap();
+        std::fs::write(mdir.join("liblivemods.so"), b"livemods-good").unwrap();
+        snapshot_known_good(&g, &mdir, "Ragnarok", &[], true).unwrap();
+        let (af, lm) = (hash_bytes(b"arkfix-new"), hash_bytes(b"livemods-new"));
+        let pc = PendingChange {
+            ts: now_unix(),
+            kind: "arkfix".into(),
+            what: "promote livemods + promote arkfix".into(),
+            hash: af.clone(),
+            mod_id: None,
+            by: "test".into(),
+            prev_good_dir: String::new(),
+            hot_swapped: false,
+            also: vec![ChangePart { kind: "livemods".into(), hash: lm.clone(), mod_id: None }],
+        };
+        write_pending_change(&mdir, &pc).unwrap();
+        let back = read_pending_change(&mdir).unwrap();
+        assert_eq!(back.parts().iter().map(|p| p.hash.as_str()).collect::<Vec<_>>(), [af.as_str(), lm.as_str()]);
+
+        // The supervisor's crash path.
+        let blocked = block_pending_change(&g, &back, "Ragnarok", "SIGSEGV", 5);
+        assert_eq!(blocked, [af.clone(), lm.clone()]);
+        assert_eq!(check_blocked(&g, &lm).unwrap().kind, "livemods");
+        assert!(check_blocked(&g, &af).is_some());
+
+        // A manual rollback blocks every part too, and says so.
+        unblock_artifact(&g, &af).unwrap();
+        unblock_artifact(&g, &lm).unwrap();
+        rollback_files(&g, &mdir, "Ragnarok", "manual rollback", None).unwrap();
+        assert!(check_blocked(&g, &af).is_some() && check_blocked(&g, &lm).is_some());
+        let note: Value = serde_json::from_str(&std::fs::read_to_string(mdir.join("last-rollback.json")).unwrap()).unwrap();
+        assert_eq!(note["blocked_hashes"].as_array().unwrap().len(), 2);
+
+        // A pending change written before `also` existed still reads, as one part.
+        let old = r#"{"ts":1,"kind":"mod","what":"m","hash":"h","mod_id":"42","by":"x","prev_good_dir":"","hot_swapped":false}"#;
+        let pc_old: PendingChange = serde_json::from_str(old).unwrap();
+        assert_eq!(pc_old.parts(), [ChangePart { kind: "mod".into(), hash: "h".into(), mod_id: Some("42".into()) }]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -3191,6 +3280,7 @@ mod tests {
                 by: "test".into(),
                 prev_good_dir: String::new(),
                 hot_swapped: false,
+                also: vec![],
             },
         )
         .unwrap();
@@ -3239,6 +3329,7 @@ mod tests {
             by: "test".into(),
             prev_good_dir: String::new(),
             hot_swapped: false,
+            also: vec![],
         };
         write_pending_change(&mdir, &pc).unwrap();
         std::fs::write(mdir.join("libarkfix.so"), b"arkfix-new").unwrap();

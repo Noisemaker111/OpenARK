@@ -14,6 +14,7 @@ use arkhook as hook;
 mod hotswap;
 mod save;
 mod taps;
+mod unstasis;
 
 use hook::Prologue;
 use hotswap::{attach_hook, attach_hook_rel32, attach_hook_replace};
@@ -3847,6 +3848,13 @@ pub(crate) fn activate_with_host(host_ptr: *const hotswap::ArkfixHostV1) -> (u32
             eprintln!("arkfix: syscall(SYS_gettid) cached in TLS across all 53 engine call sites");
         }
         Err(e) => eprintln!("arkfix: skipped fast gettid: {e}"),
+    }
+    match unstasis::install() {
+        Ok(()) => {
+            hooks_ok += 1;
+            eprintln!("arkfix: AWorldSettings::Tick unstasis sweep skips dead entries instead of crashing");
+        }
+        Err(e) => eprintln!("arkfix: skipped unstasis sweep guard: {e}"),
     }
     let taps_ok = taps::install();
     hooks_ok += save::install();

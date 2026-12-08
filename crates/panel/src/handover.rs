@@ -283,8 +283,9 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                     pc.what,
                     gate::short_hash(&pc.hash)
                 );
-                // 1. Block the offending artifact hash so it cannot be re-applied until fixed.
-                let _ = gate::block_artifact(&t.gate_dir, &pc.kind, &pc.hash, map, &crash_reason, dt);
+                // 1. Block every artifact of the change (all parts of a combined promote) so
+                //    none can be re-applied until fixed.
+                let blocked = gate::block_pending_change(&t.gate_dir, &pc, map, &crash_reason, dt);
 
                 // 2. Restore last known-good library/mod/settings set.
                 let restored = gate::restore_known_good(&t.gate_dir, map_dir, map);
@@ -301,8 +302,8 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                     }
                 }
 
-                // 3. If the crashing change was a mod, remove it from boot args / panel.json so the respawn does not reload it.
-                if let Some(ref bad_mod) = pc.mod_id {
+                // 3. If the crashing change mounted mods, remove them from boot args / panel.json so the respawn does not reload them.
+                for bad_mod in pc.parts().iter().filter_map(|p| p.mod_id.as_ref()) {
                     if let Some(ref url_p) = t.testmap_url {
                         strip_mod_from_url_file(url_p, bad_mod);
                     }
@@ -331,6 +332,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                     "kind": pc.kind,
                     "what": pc.what,
                     "blocked_hash": pc.hash,
+                    "blocked_hashes": blocked,
                     "reason": crash_reason,
                     "crash_uptime_s": dt,
                     "restored_livemods_hash": restored_lm,
@@ -344,7 +346,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                     who: "supervisor".into(),
                     map: map.clone(),
                     kind: "rollback".into(),
-                    what: format!("auto-rollback {} (blocked {})", pc.what, gate::short_hash(&pc.hash)),
+                    what: format!("auto-rollback {} (blocked {})", pc.what, blocked.iter().map(|h| gate::short_hash(h)).collect::<Vec<_>>().join(", ")),
                     hash: pc.hash.clone(),
                     result: "rolled_back_and_blocked".into(),
                     detail: format!("crashed {dt}s after change: {crash_reason}"),
