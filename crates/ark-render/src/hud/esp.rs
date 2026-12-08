@@ -224,6 +224,7 @@ pub fn show_friendly_esp(server: ServerPlayerVisibility, client: ClientPlayerMod
 
 /// Decodes one `mapplayers` (canonical `<seq>/<total> steam64|player_id|tribe_id|x|y|z|yaw|hp_pct|flags|name`)
 /// or legacy `plist` wire payload into `Vec<LivePlayerEntry>` using the shared `ark_contracts::map_social` contract.
+#[allow(dead_code)]
 pub fn decode_players_msg(arg: &str, local_tribe_id: i32) -> Vec<LivePlayerEntry> {
     decode_mapplayers_chunk(arg)
         .players

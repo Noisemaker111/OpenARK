@@ -200,6 +200,7 @@ pub fn decode_full(arg: &str) -> Option<DecodedPing> {
 
 /// Decodes either the legacy 5-field (`id|x|y|z|by`) or extended 7-field
 /// (`id|x|y|z|by|rrggbb|dur_s`) server ping payload.
+#[allow(dead_code)]
 pub fn decode(arg: &str) -> Option<Ping> {
     decode_full(arg).map(|d| d.ping)
 }
@@ -893,6 +894,7 @@ pub fn draw_render_pings_to_list(
 }
 
 /// Backward-compatible wrapper rendering plain `ActivePing` slices into `DrawList`.
+#[allow(dead_code)]
 pub fn draw_pings_to_list(
     list: &mut DrawList,
     pings: &[ActivePing],
