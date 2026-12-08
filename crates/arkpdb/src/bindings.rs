@@ -85,57 +85,124 @@ fn ident(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect()
 }
 
-/// Virtual methods the benchmark calls on the client's player controller, as (class
-/// that declares it, method). Field offsets are read at runtime from the PDB of the exe
-/// the DLL is in, because the benchmark also runs in server builds this DLL wasn't
-/// built against.
-pub const GAME_VIRTUALS: [(&str, &str); 3] =
-    [("UEngine", "Tick"), ("APlayerController", "ConsoleCommand"), ("AController", "SetControlRotation")];
+/// Virtual methods resolved from `ShooterGame.pdb` into `slot::Class_Method`.
+/// Field offsets for server builds are still read at runtime from `ShooterGameServer.pdb`,
+/// because the client DLL isn't compiled against the server PDB.
+pub const GAME_VIRTUALS: &[(&str, &str)] = &[
+    ("UEngine", "Tick"),
+    ("APlayerController", "ConsoleCommand"),
+    ("AController", "SetControlRotation"),
+    ("AHUD", "DrawHUD"),
+];
 
-/// Client fields the DLL reads in normal play, emitted as byte offsets so nothing parses
-/// the PDB's type stream on the game thread (that cost 0.7 s at the menu).
+/// Core ARK SDK class byte sizes emitted into `size::<ClassName>` at build time.
+pub const GAME_SIZES: &[&str] = &[
+    "UObjectBase",
+    "UObject",
+    "UWorld",
+    "UEngine",
+    "UGameViewportClient",
+    "UPlayer",
+    "ULocalPlayer",
+    "AActor",
+    "APawn",
+    "ACharacter",
+    "AController",
+    "APlayerController",
+    "APlayerState",
+    "AHUD",
+    "AShooterHUD",
+    "UCanvas",
+    "UPreviewImage",
+    "UUI_Inventory",
+    "UUI_Hub",
+    "UUI_MapMarkersEntry",
+    "APrimalCharacter",
+    "APrimalDinoCharacter",
+    "AShooterCharacter",
+    "AShooterPlayerController",
+    "AShooterPlayerState",
+    "AShooterGameState",
+    "AShooterWeapon",
+    "UPrimalCharacterStatusComponent",
+    "UPrimalInventoryComponent",
+    "UPrimalItem",
+    "UPrimalGameData",
+    "FPrimalItemQuality",
+    "APrimalStructure",
+    "APrimalStructureItemContainer",
+    "APrimalStructureBed",
+    "APrimalWorldSettings",
+    "ANPCZoneManager",
+    "UNetDriver",
+    "UNetConnection",
+];
+
+/// Curated ARK SDK client fields auto-resolved from `ShooterGame.pdb` at build time into
+/// `field::Class_Field` (plus `field::Class_Field_MASK` for bitfields). Supports both direct
+/// fields and inherited fields so callers never hand-type hex offsets or parse the PDB on
+/// the game thread.
 pub const GAME_FIELDS: &[(&str, &str)] = &[
-    ("AController", "Pawn"),
-    ("AController", "ControlRotation"),
-    ("AActor", "RootComponent"),
-    ("USceneComponent", "RelativeLocation"),
-    ("USceneComponent", "RelativeRotation"),
-    ("AController", "PlayerState"),
-    ("AShooterPlayerState", "MyPlayerData"),
-    ("APlayerController", "Player"),
-    ("APlayerController", "NetConnection"),
+    // --- Engine / World / Viewport / LocalPlayer ---
+    ("UObjectBase", "ObjectFlags"),
+    ("UEngine", "GameViewport"),
+    ("UGameViewportClient", "ViewportConsole"),
+    ("UWorld", "PersistentLevel"),
+    ("UWorld", "NetDriver"),
+    ("UWorld", "GameState"),
+    ("UWorld", "AuthorityGameMode"),
+    ("UWorld", "Levels"),
+    ("UWorld", "OwningGameInstance"),
+    ("UWorld", "TimeSeconds"),
+    ("UWorld", "RealTimeSeconds"),
     ("UPlayer", "CurrentNetSpeed"),
     ("UPlayer", "ConfiguredInternetSpeed"),
     ("UPlayer", "ConfiguredLanSpeed"),
     ("ULocalPlayer", "PasswordToEnter"),
-    ("FPrimalPlayerCharacterConfigStructReplicated", "PlayerCharacterName"),
-    ("UEngine", "GameViewport"),
-    ("UGameViewportClient", "ViewportConsole"),
+
+    // --- Actors, Pawns, Components & Movement ---
+    ("AActor", "RootComponent"),
+    ("AActor", "TargetingTeam"),
+    ("AActor", "Role"),
+    ("USceneComponent", "RelativeLocation"),
+    ("USceneComponent", "RelativeRotation"),
+    ("USceneComponent", "RelativeScale3D"),
     ("USceneComponent", "ComponentToWorld"),
-    ("APlayerState", "PlayerName"),
-    // Pings, HUD toast, custom minimap/full-map, and live world HUD widgets.
-    ("AHUD", "Canvas"),
-    ("AHUD", "PlayerOwner"),
-    ("AShooterHUD", "BigFont"),
-    ("AShooterHUD", "NormalFont"),
-    ("AShooterHUD", "SmallFont"),
-    ("AShooterHUD", "ShadowedFont"),
-    ("AShooterHUD", "CurrentOpenedInventory"),
-    ("AShooterHUD", "CurrentlyOpenedHubUI"),
-    ("AShooterHUD", "bChatVisible"),
-    ("AShooterHUD", "CurrentRadialSelector"),
-    ("UCanvas", "DrawColor"),
-    ("UCanvas", "ClipX"),
-    ("UCanvas", "ClipY"),
-    ("UCanvas", "Canvas"),
-    ("UCanvas", "SceneView"),
-    ("UCanvas", "ViewProjectionMatrix"),
+    ("ACharacter", "Mesh"),
+    ("ACharacter", "CapsuleComponent"),
+    ("ACharacter", "CharacterMovement"),
+    ("USkinnedMeshComponent", "SpaceBases"),
+    ("UCapsuleComponent", "CapsuleRadius"),
+    ("UCapsuleComponent", "CapsuleHalfHeight"),
+    ("UCharacterMovementComponent", "MovementMode"),
+
+    // --- Controllers, PlayerState & Tribe ---
+    ("AController", "Pawn"),
+    ("AController", "ControlRotation"),
+    ("AController", "PlayerState"),
+    ("APlayerController", "Player"),
+    ("APlayerController", "NetConnection"),
     ("APlayerController", "bShowMouseCursor"),
     ("APlayerController", "PlayerCameraManager"),
-    ("AShooterCharacter", "bIsRiding"),
-    ("AShooterCharacter", "RidingDino"),
-    ("UWorld", "GameState"),
+    ("ABasePlayerController", "bCheatEnabled"),
+    ("AShooterPlayerController", "LastDeathLocation"),
+    ("AShooterPlayerController", "LastDeathTime"),
+    ("AShooterPlayerController", "LastDeathPrimalCharacter"),
+    ("AShooterPlayerController", "SpawnAtBed"),
+    ("AShooterPlayerController", "bIsFastTravelling"),
+    ("AShooterPlayerController", "LinkedPlayerID"),
+    ("APlayerState", "PlayerName"),
+    ("APlayerState", "UniqueId"),
+    ("AShooterPlayerState", "MyPlayerData"),
+    ("AShooterPlayerState", "MyTribeData"),
+    ("AShooterPlayerState", "CachedSpawnPointInfos"),
+    ("FPrimalPlayerCharacterConfigStructReplicated", "PlayerCharacterName"),
+    ("FUniqueNetIdSteamOrEOS", "UniqueIdAsUint64"),
+    ("FTribeData", "TribeID"),
+
+    // --- World Settings, GameState, DayCycle, Biomes & Spawners ---
     ("AShooterGameState", "DayNumber"),
+    ("AShooterGameState", "NetworkTime"),
     ("ADayCycleManager", "CurrentTime"),
     ("ADayCycleManager", "DayTimeStart"),
     ("ADayCycleManager", "DayTimeEnd"),
@@ -150,26 +217,98 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("APrimalWorldSettings", "OverrideUIMapTextureEmpty"),
     ("APrimalWorldSettings", "OverrideWeaponMapTextureFilled"),
     ("APrimalWorldSettings", "OverrideUIMapTextureSmall"),
-    ("UTexture", "Resource"),
-    ("UObjectBase", "ObjectFlags"),
-    ("APlayerState", "UniqueId"),
-    ("FUniqueNetIdSteamOrEOS", "UniqueIdAsUint64"),
-    ("AShooterPlayerState", "MyTribeData"),
-    ("FTribeData", "TribeID"),
-    // The bench's `attack` step: a creature's team, size and health as replicated.
-    ("AActor", "TargetingTeam"),
-    ("AActor", "Role"),
-    ("ACharacter", "Mesh"),
-    ("USkinnedMeshComponent", "SpaceBases"),
-    ("USceneComponent", "RelativeScale3D"),
-    ("ACharacter", "CapsuleComponent"),
-    ("UCapsuleComponent", "CapsuleRadius"),
-    ("UCapsuleComponent", "CapsuleHalfHeight"),
+    ("APrimalWorldSettings", "bAllowRidingFliers"),
+    ("APrimalWorldSettings", "ActiveEventOverrides"),
+    ("ANPCZoneManager", "LinkedZoneVolumes"),
+    ("ANPCZoneManager", "NPCSpawnEntries"),
+    ("ANPCZoneManager", "NPCSpawnLimits"),
+    ("ANPCZoneManager", "NumNPCSpawned"),
+    ("ANPCZoneManager", "NumSpawnFailures"),
+    ("ANPCZoneManager", "LastIncreaseNPCTime"),
+    ("ANPCZoneManager", "LastDecreaseNPCTime"),
+
+    // --- Primal Character & Shooter Character ---
+    ("APrimalCharacter", "TribeName"),
+    ("APrimalCharacter", "DescriptiveName"),
     ("APrimalCharacter", "MyCharacterStatusComponent"),
+    ("APrimalCharacter", "MyInventoryComponent"),
     ("APrimalCharacter", "ReplicatedCurrentHealth"),
+    ("APrimalCharacter", "ReplicatedMaxHealth"),
     ("APrimalCharacter", "LastRunningTime"),
-    ("UPrimalCharacterStatusComponent", "ReplicatedCurrentStatusValues"),
+    ("APrimalCharacter", "MountedDino"),
+    ("APrimalCharacter", "CarryingDino"),
+    ("AShooterCharacter", "PlayerName"),
+    ("AShooterCharacter", "bIsRiding"),
+    ("AShooterCharacter", "bIsFemale"),
+    ("AShooterCharacter", "RidingDino"),
+    ("AShooterCharacter", "MountedDino"),
     ("AShooterCharacter", "CurrentWeapon"),
+    ("AShooterCharacter", "MyCharacterStatusComponent"),
+    ("AShooterCharacter", "MyInventoryComponent"),
+    ("AShooterCharacter", "TribeName"),
+    ("AShooterCharacter", "TargetingTeam"),
+    ("AShooterCharacter", "LinkedPlayerDataID"),
+
+    // --- Primal Dino Character (requires LF_INDEX fieldlist support in arkpdb::types) ---
+    ("APrimalDinoCharacter", "DinoNameTag"),
+    ("APrimalDinoCharacter", "TamedName"),
+    ("APrimalDinoCharacter", "TamerString"),
+    ("APrimalDinoCharacter", "ColorSetIndices"),
+    ("APrimalDinoCharacter", "bIsFemale"),
+    ("APrimalDinoCharacter", "bIsBaby"),
+    ("APrimalDinoCharacter", "BabyAge"),
+    ("APrimalDinoCharacter", "Rider"),
+    ("APrimalDinoCharacter", "MountedDino"),
+    ("APrimalDinoCharacter", "SaddleItemClass"),
+    ("APrimalDinoCharacter", "SaddleStruct"),
+    ("APrimalDinoCharacter", "DinoID1"),
+    ("APrimalDinoCharacter", "DinoID2"),
+    ("APrimalDinoCharacter", "MyCharacterStatusComponent"),
+    ("APrimalDinoCharacter", "MyInventoryComponent"),
+
+    // --- Character Status Component ---
+    ("UPrimalCharacterStatusComponent", "MaxStatusValues"),
+    ("UPrimalCharacterStatusComponent", "BaseLevelMaxStatusValues"),
+    ("UPrimalCharacterStatusComponent", "CurrentStatusValues"),
+    ("UPrimalCharacterStatusComponent", "ReplicatedCurrentStatusValues"),
+    ("UPrimalCharacterStatusComponent", "NumberOfLevelUpPointsApplied"),
+    ("UPrimalCharacterStatusComponent", "NumberOfLevelUpPointsAppliedTamed"),
+    ("UPrimalCharacterStatusComponent", "DinoImprintingQuality"),
+    ("UPrimalCharacterStatusComponent", "BaseCharacterLevel"),
+    ("UPrimalCharacterStatusComponent", "ExtraCharacterLevel"),
+    ("UPrimalCharacterStatusComponent", "ExperiencePoints"),
+    ("UPrimalCharacterStatusComponent", "ReplicatedExperiencePoints"),
+    ("UPrimalCharacterStatusComponent", "MaxExperiencePoints"),
+
+    // --- Inventory, Items, Weapons & GameData ---
+    ("UPrimalInventoryComponent", "InventoryItems"),
+    ("UPrimalInventoryComponent", "EquippedItems"),
+    ("UPrimalInventoryComponent", "ItemSlots"),
+    ("UPrimalInventoryComponent", "MaxInventoryItems"),
+    ("UPrimalInventoryComponent", "MaxInventoryWeight"),
+    ("UPrimalInventoryComponent", "AbsoluteMaxInventoryItems"),
+    ("UPrimalItem", "ItemID"),
+    ("UPrimalItem", "ItemIcon"),
+    ("UPrimalItem", "ItemQualityIndex"),
+    ("UPrimalItem", "ItemRating"),
+    ("UPrimalItem", "ItemDurability"),
+    ("UPrimalItem", "SavedDurability"),
+    ("UPrimalItem", "ItemStatValues"),
+    ("UPrimalItem", "CustomItemName"),
+    ("UPrimalItem", "DescriptiveNameBase"),
+    ("UPrimalItem", "MyEquipmentType"),
+    ("UPrimalItem", "SlotIndex"),
+    ("UPrimalItem", "ItemQuantity"),
+    ("UPrimalItem", "bEquippedItem"),
+    ("UPrimalItem", "bIsBlueprint"),
+    ("UPrimalItem", "bIsEngram"),
+    ("UPrimalGameData", "ItemQualityDefinitions"),
+    ("UPrimalGameData", "StatusValueModifierDescriptions"),
+    ("UPrimalGameData", "EngramBlueprintClasses"),
+    ("UPrimalGameData", "MasterItemList"),
+    ("FPrimalItemQuality", "QualityColor"),
+    ("FPrimalItemQuality", "QualityName"),
+    ("FPrimalItemQuality", "QualityRandomMultiplierThreshold"),
     ("AShooterWeapon", "CurrentAmmoInClip"),
     ("AShooterWeapon", "CurrentAmmo"),
     ("AShooterWeapon", "CurrentState"),
@@ -180,73 +319,146 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("AShooterWeapon", "AutoReloadTimer"),
     ("AShooterWeapon", "LastFireTime"),
     ("AShooterWeapon", "bIsEquipped"),
-    ("ACharacter", "CharacterMovement"),
     ("AShooterWeapon", "bIsInMeleeSwing"),
     ("AShooterWeapon", "bBPDoClientCheckCanFire"),
     ("AShooterWeapon", "bCanFire"),
-    ("UCharacterMovementComponent", "MovementMode"),
-    ("APrimalCharacter", "MyInventoryComponent"),
-    ("UPrimalInventoryComponent", "InventoryItems"),
-    ("UPrimalItem", "ItemID"),
     ("AShooterWeapon", "AssociatedPrimalItem"),
-    // v2 Map / HUD / Death Waypoint / Beds / Social / 3D Inspect bindings.
-    ("AShooterHUD", "DeathIcon"),
-    ("AShooterPlayerController", "LastDeathLocation"),
-    ("AShooterPlayerController", "LastDeathTime"),
-    ("AShooterPlayerController", "LastDeathPrimalCharacter"),
-    ("AShooterPlayerController", "SpawnAtBed"),
-    ("AShooterPlayerController", "bIsFastTravelling"),
-    ("AShooterPlayerController", "LinkedPlayerID"),
-    ("ABasePlayerController", "bCheatEnabled"),
-    ("AShooterPlayerState", "CachedSpawnPointInfos"),
-    ("AShooterGameState", "NetworkTime"),
-    ("APrimalCharacter", "MountedDino"),
-    ("APrimalCharacter", "CarryingDino"),
-    ("APrimalCharacter", "DescriptiveName"),
-    ("APrimalCharacter", "ReplicatedMaxHealth"),
-    ("AShooterCharacter", "LinkedPlayerDataID"),
+
+    // --- Structures & Beds ---
+    ("APrimalStructure", "StructureTag"),
+    ("APrimalStructure", "OwningPlayerName"),
+    ("APrimalStructure", "OwnerName"),
+    ("APrimalStructure", "DecayDestructionPeriod"),
+    ("APrimalStructure", "LastHealthPercentage"),
     ("APrimalStructureItemContainer", "DeathCacheCharacterID"),
     ("APrimalStructureItemContainer", "DeathCacheCreationTime"),
-    ("UPrimalInventoryComponent", "EquippedItems"),
-    ("UPrimalInventoryComponent", "ItemSlots"),
-    ("UPrimalItem", "MyEquipmentType"),
-    ("UPrimalItem", "SlotIndex"),
-    ("UPrimalItem", "ItemRating"),
-    ("UPrimalItem", "CustomItemName"),
-    ("UPrimalItem", "ItemQualityIndex"),
-    ("UPrimalItem", "DescriptiveNameBase"),
-    ("UPrimalItem", "ItemDurability"),
-    ("UPrimalItem", "ItemIcon"),
-    ("UPrimalItem", "ItemQuantity"),
+    ("APrimalStructureBed", "BedName"),
+    ("APrimalStructureBed", "LinkedPlayerID"),
+    ("APrimalStructureBed", "LinkedPlayerName"),
+    ("APrimalStructureBed", "UseCooldownTime"),
+    ("APrimalStructureBed", "NextAllowedUseTime"),
+    ("APrimalStructureBed", "bDestroyAfterRespawnUse"),
+
+    // --- HUD, Canvas, Textures, Preview & UI Widgets ---
+    ("AHUD", "Canvas"),
+    ("AHUD", "PlayerOwner"),
+    ("AShooterHUD", "BigFont"),
+    ("AShooterHUD", "NormalFont"),
+    ("AShooterHUD", "SmallFont"),
+    ("AShooterHUD", "ShadowedFont"),
+    ("AShooterHUD", "CurrentOpenedInventory"),
+    ("AShooterHUD", "CurrentlyOpenedHubUI"),
+    ("AShooterHUD", "bChatVisible"),
+    ("AShooterHUD", "CurrentRadialSelector"),
+    ("AShooterHUD", "DeathIcon"),
+    ("AShooterHUD", "MyPlayerHUD"),
+    ("AShooterHUD", "ChatBoxUI"),
+    ("AShooterHUD", "AllPlayersData"),
+    ("AShooterHUD", "MyOverlayHUD"),
+    ("UCanvas", "OrgX"),
+    ("UCanvas", "OrgY"),
+    ("UCanvas", "ClipX"),
+    ("UCanvas", "ClipY"),
+    ("UCanvas", "DrawColor"),
+    ("UCanvas", "SizeX"),
+    ("UCanvas", "SizeY"),
+    ("UCanvas", "ColorModulate"),
+    ("UCanvas", "DefaultTexture"),
+    ("UCanvas", "Canvas"),
+    ("UCanvas", "SceneView"),
+    ("UCanvas", "ViewProjectionMatrix"),
+    ("UTexture", "Resource"),
     ("UPreviewImage", "PreviewScene"),
     ("UPreviewImage", "FOV"),
     ("UPreviewImage", "RenderTarget"),
+    ("UPreviewImage", "MeshScale"),
+    ("UPreviewImage", "MeshRotation"),
     ("UPreviewImage", "CameraLocation"),
     ("UPreviewImage", "CameraRotation"),
+    ("UPreviewImage", "GameWorld"),
+    ("UPreviewImage", "PreviewComponents"),
     ("UPreviewImage", "PreviewMesh"),
     ("UPreviewImage", "PreviewWorld"),
     ("UPreviewImage", "CaptureComponent"),
+    ("UUI_Inventory", "ViewingInventoryComp"),
+    ("UUI_Inventory", "bHasRemoteInventory"),
+    ("UUI_Inventory", "PlayerCharacterPanel"),
+    ("UUI_Inventory", "PlayerInventoryPanel"),
+    ("UUI_Inventory", "RemoteInventoryPanel"),
+    ("UUI_Inventory", "StatsPanel"),
+    ("UUI_Hub", "InventoryUITemplate"),
+    ("UUI_Hub", "TribeManagerUITemplate"),
+    ("UUI_Hub", "EngramsMenuUITemplate"),
+    ("UUI_MapMarkersEntry", "ColorSetMarkers"),
+    ("UUI_MapMarkersEntry", "MaxOpenTime"),
+
+    // --- Networking ---
+    ("UNetDriver", "ServerConnection"),
+    ("UNetDriver", "ClientConnections"),
+    ("UNetDriver", "World"),
+    ("UNetDriver", "NetDriverName"),
+    ("UNetDriver", "NetServerMaxTickRate"),
+    ("UNetDriver", "Time"),
+    ("UNetDriver", "InBytesPerSecond"),
+    ("UNetDriver", "OutBytesPerSecond"),
+    ("UNetDriver", "InPacketsLost"),
+    ("UNetConnection", "Driver"),
+    ("UNetConnection", "PackageMap"),
+    ("UNetConnection", "OpenChannels"),
+    ("UNetConnection", "Viewer"),
+    ("UNetConnection", "OwningActor"),
+    ("UNetConnection", "State"),
+    ("UNetConnection", "PlayerId"),
+    ("UNetConnection", "LastReceiveTime"),
+    ("UNetConnection", "LastSendTime"),
+    ("UNetConnection", "QueuedBytes"),
 ];
 
-/// Vtable slots of the game classes the benchmark calls, named `Class_member`, and the
-/// offsets of [`GAME_FIELDS`] in `field`. Free of other generated code so offline checks
-/// can include it.
+/// Vtable slots of the game classes (`slot::Class_Method`), curated SDK field offsets
+/// (`field::Class_Field` + `_MASK` for bitfields), and class sizes (`size::Class`).
+/// Free of other generated code so offline checks can include it.
 pub fn generate_game(t: &Types) -> Result<String, String> {
     let mut o = String::from("// Generated by arkpdb from ShooterGame.pdb. Do not edit.\n#[allow(non_upper_case_globals)]\npub mod slot {\n");
-    for (class, name) in GAME_VIRTUALS {
+    for &(class, name) in GAME_VIRTUALS {
         let c = t.def(class).ok_or_else(|| format!("class {class} not in PDB"))?;
         let m: Vec<VMethod> = t.introduced_virtuals(c).into_iter().filter(|m| m.name == name).collect();
         let [m] = &m[..] else { return Err(format!("{class}::{name}: {} virtual declarations, want 1", m.len())) };
         writeln!(o, "    pub const {class}_{name}: usize = {};", m.slot).unwrap();
     }
-    o += "}\n#[allow(non_upper_case_globals)]\npub mod field {\n";
-    for &(class, name) in GAME_FIELDS {
+    o += "}\n#[allow(non_upper_case_globals)]\npub mod size {\n";
+    let mut seen_sizes = std::collections::HashSet::new();
+    for &class in GAME_SIZES {
+        if !seen_sizes.insert(class) {
+            continue;
+        }
         let c = t.def(class).ok_or_else(|| format!("class {class} not in PDB"))?;
-        let f = t.fields(c).into_iter().find(|f| f.name == name).ok_or_else(|| format!("no field {class}::{name}"))?;
-        writeln!(o, "    pub const {class}_{name}: usize = {};", f.offset).unwrap();
+        let sz = t.size(c).ok_or_else(|| format!("class {class} has no size in PDB"))?;
+        writeln!(o, "    pub const {class}: usize = {sz};").unwrap();
+    }
+    o += "}\n#[allow(non_upper_case_globals)]\npub mod field {\n";
+    let mut seen_fields = std::collections::HashSet::new();
+    let mut inherited_cache: std::collections::HashMap<&str, Vec<crate::types::InheritedField>> =
+        std::collections::HashMap::new();
+    for &(class, name) in GAME_FIELDS {
+        if !seen_fields.insert((class, name)) {
+            continue;
+        }
+        let c = t.def(class).ok_or_else(|| format!("class {class} not in PDB"))?;
+        let (offset, bitfield) = if let Some(f) = t.fields(c).into_iter().find(|f| f.name == name) {
+            (f.offset, t.bitfield_info(f.ty))
+        } else {
+            let all = inherited_cache.entry(class).or_insert_with(|| t.all_fields(c));
+            let f = all
+                .iter()
+                .rev()
+                .find(|f| f.name == name)
+                .ok_or_else(|| format!("no field {class}::{name}"))?;
+            (f.offset, f.bitfield)
+        };
+        writeln!(o, "    pub const {class}_{name}: usize = {offset};").unwrap();
         // A bitfield also gets its mask within the 32-bit word at that offset.
-        if let Some(TypeData::Bitfield(b)) = t.get(f.ty) {
-            writeln!(o, "    pub const {class}_{name}_MASK: u32 = {:#x};", ((1u64 << b.length) - 1) << b.position).unwrap();
+        if let Some((position, length)) = bitfield {
+            writeln!(o, "    pub const {class}_{name}_MASK: u32 = {:#x};", ((1u64 << length) - 1) << position).unwrap();
         }
     }
     o += "}\n";
@@ -362,4 +574,57 @@ pub fn generate(t: &Types) -> Result<String, String> {
         writeln!(w, "}}").unwrap();
     }
     Ok(o)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn curated_sdk_tables_have_no_duplicates_and_valid_idents() {
+        let mut fields = HashSet::new();
+        for &(class, field) in GAME_FIELDS {
+            assert!(
+                fields.insert((class, field)),
+                "duplicate GAME_FIELDS entry: {class}::{field}"
+            );
+            assert!(!class.is_empty() && class.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+            assert!(!field.is_empty() && field.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+        }
+        let mut virtuals = HashSet::new();
+        for &(class, method) in GAME_VIRTUALS {
+            assert!(
+                virtuals.insert((class, method)),
+                "duplicate GAME_VIRTUALS entry: {class}::{method}"
+            );
+        }
+        let mut sizes = HashSet::new();
+        for &class in GAME_SIZES {
+            assert!(sizes.insert(class), "duplicate GAME_SIZES entry: {class}");
+        }
+        // Core classes requested by the SDK generator must all be represented.
+        for required in [
+            "UPrimalCharacterStatusComponent",
+            "UPrimalInventoryComponent",
+            "UPrimalItem",
+            "APrimalDinoCharacter",
+            "AShooterCharacter",
+            "UPrimalGameData",
+            "UUI_Inventory",
+            "UPreviewImage",
+            "UCanvas",
+            "AShooterHUD",
+            "UNetDriver",
+            "UNetConnection",
+            "APrimalWorldSettings",
+            "ANPCZoneManager",
+        ] {
+            assert!(
+                GAME_FIELDS.iter().any(|&(c, _)| c == required),
+                "missing curated fields for {required}"
+            );
+            assert!(sizes.contains(required), "missing GAME_SIZES entry for {required}");
+        }
+    }
 }
