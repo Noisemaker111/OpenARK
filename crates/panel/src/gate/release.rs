@@ -1170,26 +1170,17 @@ fn execute_release(
         &manifest,
     )?;
 
-    // Phase 3a & 3b: Canary + remaining cluster maps (if server libs changed and maps are running).
+    // Phase 3a & 3b: Canary + remaining cluster maps via one unified promote pass
+    // (cmd_promote automatically picks an empty running map as canary even when players are on
+    // TheIsland, saves populated maps, and hot-swaps all remaining maps in parallel).
     let mut touched_maps: Vec<String> = Vec::new();
     if manifest.has_server_libs() && !running_maps.is_empty() {
-        let canary_map = if running_maps.iter().any(|m| m == stage_map) {
-            stage_map.to_string()
-        } else {
-            running_maps[0].clone()
-        };
-        let rest_maps: Vec<String> = running_maps
-            .iter()
-            .filter(|m| *m != &canary_map)
-            .cloned()
-            .collect();
-
         let lm_path = rel_dir.join("liblivemods.so");
         let af_path = rel_dir.join("libarkfix.so");
         let lm_s = lm_path.display().to_string();
         let af_s = af_path.display().to_string();
 
-        let promote_subset = |maps_csv: &str| -> Result<(), String> {
+        let promote_all_running = |maps_csv: &str| -> Result<(), String> {
             if lm_path.is_file() && af_path.is_file() {
                 cmd_promote(
                     c,
@@ -1202,68 +1193,38 @@ fn execute_release(
             }
         };
 
-        // 3a: Canary map.
-        let t_canary = Instant::now();
+        let t_cluster = Instant::now();
         state.transition_to(ReleasePhase::PromotingCanary, now_unix_ms())?;
         save_release_state(&releases_dir, &state)?;
+        let csv = running_maps.join(",");
         append_release_event(
             &releases_dir,
             sha,
             ReleasePhase::PromotingCanary,
-            &format!("promoting canary {canary_map}"),
+            &format!("promoting cluster ({} map(s), auto-selecting empty canary)", running_maps.len()),
         );
-        if let Err(e) = promote_subset(&canary_map) {
-            return fail_and_err(&mut state, format!("canary {canary_map} failed (panel & clients untouched): {e}"));
+        if let Err(e) = promote_all_running(&csv) {
+            let _ = state.transition_to(ReleasePhase::RolledBack, now_unix_ms());
+            state.error = Some(format!("cluster promote failed (panel & clients untouched): {e}"));
+            let _ = save_release_state(&releases_dir, &state);
+            append_release_event(&releases_dir, sha, ReleasePhase::RolledBack, "cluster promote halted");
+            return Err(state.error.clone().unwrap());
         }
-        touched_maps.push(canary_map.clone());
+        state.transition_to(ReleasePhase::PromotingCluster, now_unix_ms())?;
+        save_release_state(&releases_dir, &state)?;
+        touched_maps.extend(running_maps.iter().cloned());
         append_release_timing(
             &releases_dir,
             sha,
             &ReleaseTimingEvent {
                 run: sha.into(),
-                stage: "promoting_canary".into(),
-                ms: t_canary.elapsed().as_millis() as u64,
-                items: 1,
-                detail: canary_map.clone(),
+                stage: "promoting_cluster".into(),
+                ms: t_cluster.elapsed().as_millis() as u64,
+                items: running_maps.len() as u64,
+                detail: csv,
                 ..Default::default()
             },
         );
-
-        // 3b: Parallel rollout of remaining cluster maps with barrier & full rollback on any failure.
-        if !rest_maps.is_empty() {
-            let t_cluster = Instant::now();
-            state.transition_to(ReleasePhase::PromotingCluster, now_unix_ms())?;
-            save_release_state(&releases_dir, &state)?;
-            append_release_event(
-                &releases_dir,
-                sha,
-                ReleasePhase::PromotingCluster,
-                &format!("promoting remaining {} map(s)", rest_maps.len()),
-            );
-            let csv = rest_maps.join(",");
-            if let Err(e) = promote_subset(&csv) {
-                touched_maps.extend(rest_maps.iter().cloned());
-                rollback_maps_parallel(c, &touched_maps, &by);
-                let _ = state.transition_to(ReleasePhase::RolledBack, now_unix_ms());
-                state.error = Some(format!("cluster promote failed; rolled back all maps (panel & clients untouched): {e}"));
-                let _ = save_release_state(&releases_dir, &state);
-                append_release_event(&releases_dir, sha, ReleasePhase::RolledBack, "rolled back maps after cluster failure");
-                return Err(state.error.clone().unwrap());
-            }
-            touched_maps.extend(rest_maps.iter().cloned());
-            append_release_timing(
-                &releases_dir,
-                sha,
-                &ReleaseTimingEvent {
-                    run: sha.into(),
-                    stage: "promoting_cluster".into(),
-                    ms: t_cluster.elapsed().as_millis() as u64,
-                    items: rest_maps.len() as u64,
-                    detail: csv,
-                    ..Default::default()
-                },
-            );
-        }
     }
 
     // Phase 3c: Atomic cutover of panel binary + client payload + live.json.
