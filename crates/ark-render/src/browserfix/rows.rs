@@ -1384,6 +1384,12 @@ pub(super) unsafe extern "system" fn hook_ui_get_session_result(
     data: *mut c_void,
 ) -> *mut c_void {
     let t0 = Instant::now();
+    if !data.is_null() {
+        let host = read_fstring(unsafe { data.byte_add(SD_HOST_ADDR_PORT) as *const FString });
+        let name = read_fstring(unsafe { data.byte_add(SD_GAME_NAME) as *const FString });
+        let target = if !host.is_empty() { host } else { name };
+        crate::join_overlay::on_connecting(&target);
+    }
     if ENABLED.load(Ordering::Relaxed) && !ui.is_null() && !out_sret.is_null() && !data.is_null() {
         if let Some(h) = HELPERS.get() {
             let gs = unsafe { ui_get_game_session(ui) };

@@ -363,6 +363,8 @@ fn build_reports(exit_reason: &str) -> (String, String) {
     let info = machine_info();
     let dur_s = crate::diag::elapsed_ms() / 1000;
     let rhi = hooks::session_rhi_summary();
+    let lf = crate::loadfix::file_index_stats();
+    let join_ms = crate::join_overlay::last_milestones();
     let st = state().lock().unwrap_or_else(|e| e.into_inner());
 
     // Build JSON + clean plain-text report in one pass.
@@ -372,7 +374,8 @@ fn build_reports(exit_reason: &str) -> (String, String) {
          Session:  {}\r\n\
          PC / GPU: {} | {} | {} CPU cores | {} GB RAM (peak {} MB)\r\n\
          Duration: {}m {}s | Renderer: {} | Maps: {}\r\n\
-         Overall:  {} frames | p50 {}ms ({:.0} FPS) | p95 {}ms | p99 {}ms | GT {:.1}ms | RT {:.1}ms | GPU {:.1}ms\r\n\
+         Overall:  {} frames | p50 {}ms ({:.0} FPS) | p95 {}ms | p99 {}ms | p99.9 {:.1}ms | 1% low {:.1} FPS | 0.1% low {:.1} FPS | GT {:.1}ms | RT {:.1}ms | GPU {:.1}ms\r\n\
+         Pacing:   stutters(>2x) {} | hitches >=33ms {} | >=100ms {} | freezes >=500ms {} | LoadFix: {} fast-misses, {} prewarmed\r\n\
          RHI/f:    {:.0} draws ({:.0} mergeable), {:.0} queries, {:.2}ms RHI CPU | Hitches (>100ms): {}\r\n",
         info.session_id,
         info.machine,
@@ -389,9 +392,18 @@ fn build_reports(exit_reason: &str) -> (String, String) {
         rhi.fps_median,
         rhi.ms_p95,
         rhi.ms_p99,
+        rhi.pacing.p99_9_ms,
+        rhi.pacing.one_pct_low_fps,
+        rhi.pacing.point_one_pct_low_fps,
         rhi.game_ms,
         rhi.render_ms,
         rhi.gpu_ms,
+        rhi.pacing.stutter_frames,
+        rhi.pacing.hitches_33ms,
+        rhi.pacing.hitches_100ms,
+        rhi.pacing.freezes_500ms,
+        lf.open_read_fast_misses,
+        lf.prewarm_completed,
         rhi.draws_pf,
         rhi.mergeable_pf,
         rhi.queries_pf,
@@ -529,17 +541,30 @@ fn build_reports(exit_reason: &str) -> (String, String) {
         json_escape(rhi.renderer),
         fmt_str_array(&st.maps),
     );
+    let join_ms_json = join_ms
+        .as_ref()
+        .map(|m| format!(",\"join_phase_ms\":{}", m.to_json()))
+        .unwrap_or_default();
     let json = format!(
         "{json}\
-         \"overall\":{{\"frames\":{},\"p50_ms\":{},\"p95_ms\":{},\"p99_ms\":{},\"fps_median\":{:.1},\
+         \"overall\":{{\"frames\":{},\"p50_ms\":{},\"p95_ms\":{},\"p99_ms\":{},\"p99_9_ms\":{:.2},\"fps_median\":{:.1},\
+         \"one_pct_low_fps\":{:.1},\"point_one_pct_low_fps\":{:.1},\"stutter_frames\":{},\"hitches_33ms\":{},\"hitches_100ms\":{},\"freezes_500ms\":{},\
          \"gt_ms\":{:.2},\"rt_ms\":{:.2},\"gpu_ms\":{:.2},\"bound_gt_pct\":{:.0},\"bound_rt_pct\":{:.0},\"bound_gpu_pct\":{:.0},\
          \"draws_pf\":{:.0},\"mergeable_pf\":{:.0},\"queries_pf\":{:.0},\"rhi_ms\":{:.2},\"hitches\":{}}},\
+         \"loadfix\":{{\"open_read_fast_misses\":{},\"prewarm_enqueued\":{},\"prewarm_completed\":{}}}{join_ms_json},\
          \"phases\":{phases_json},\"top_rhi\":{top_rhi_json},\"worst_hitches\":{hitches_json},\"errors\":{}}}",
         rhi.frames,
         rhi.ms_p50,
         rhi.ms_p95,
         rhi.ms_p99,
+        rhi.pacing.p99_9_ms,
         rhi.fps_median,
+        rhi.pacing.one_pct_low_fps,
+        rhi.pacing.point_one_pct_low_fps,
+        rhi.pacing.stutter_frames,
+        rhi.pacing.hitches_33ms,
+        rhi.pacing.hitches_100ms,
+        rhi.pacing.freezes_500ms,
         rhi.game_ms,
         rhi.render_ms,
         rhi.gpu_ms,
@@ -551,6 +576,9 @@ fn build_reports(exit_reason: &str) -> (String, String) {
         rhi.queries_pf,
         rhi.rhi_ms,
         st.hitch_total,
+        lf.open_read_fast_misses,
+        lf.prewarm_enqueued,
+        lf.prewarm_completed,
         fmt_str_array(&st.errors),
     );
 

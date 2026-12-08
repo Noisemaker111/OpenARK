@@ -20,6 +20,7 @@ mod call_sites;
 pub mod chunkmerge;
 mod cpufix;
 mod diag;
+mod focusfix;
 #[allow(dead_code, non_snake_case)]
 mod game {
     include!(concat!(env!("OUT_DIR"), "/game.rs"));
@@ -30,6 +31,7 @@ mod hooks;
 pub(crate) mod host;
 mod hud;
 mod hud_toast;
+mod join_overlay;
 mod livemods;
 mod loadfix;
 mod mallocfix;
@@ -240,6 +242,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
 
         diag::install();
         if in_shootergame() {
+            focusfix::record_game_thread();
             cpufix::install();
             if !hotswap && risky {
                 tickfix::install();
@@ -252,6 +255,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             pings::install();
             map::install();
             hitreg::install();
+            join_overlay::install();
         }
         if exe().is_some() {
             loadfix::install();
@@ -307,6 +311,9 @@ pub unsafe extern "C" fn ark_payload_self_check_v1(_host: *const LoaderHostV1) -
 pub unsafe extern "C" fn ark_payload_deactivate_v1() {
     let _ = std::panic::catch_unwind(|| {
         host::mark_deactivated();
+        join_overlay::on_deactivate();
+        loadfix::on_deactivate();
+        timeline::on_deactivate();
         map::on_deactivate();
         pings::forget();
         diag::on_deactivate();

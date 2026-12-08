@@ -5,7 +5,9 @@ pub mod file_index;
 use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Release}};
 use crate::call_sites::{Add, adds_to};
 
-pub use file_index::invalidate_file_index;
+pub use file_index::{
+    invalidate_file_index, on_deactivate, stats as file_index_stats, trigger_menu_prewarm,
+};
 
 const SYM_CREATE_EXPORT: &str = "?CreateExport@ULinkerLoad@@AEAAPEAVUObject@@H@Z";
 const SYM_OBJ_LOADED: &str = "?GObjLoaded@@3V?$TArray@PEAVUObject@@V?$TSizedDefaultAllocator@$0CA@@@@@A";

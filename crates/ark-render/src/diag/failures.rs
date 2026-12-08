@@ -39,6 +39,7 @@ fn record_failure(event_kind: &str, code: i32, kname: &str, error: *const FStrin
     let summary = redact_secrets(&format!("{kname}: {}", read_fstring(error)));
     crate::log(&format!("diag: {} {summary}", event_kind.to_ascii_uppercase()));
     crate::report::record_error(&format!("{event_kind}: {summary}"));
+    crate::join_overlay::on_join_failed(&summary);
     event(event_kind, &summary, &format!("\"code\":{code},\"type\":\"{kname}\""));
     if let Ok(mut g) = LAST_FAILURE.lock() {
         g.get_or_insert(summary);
