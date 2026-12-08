@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 
-use crate::diag::{json_escape, top_chains, top_k_names};
+use crate::diag::{json_escape, top_chains, top_k_inclusive_names, top_k_names};
 use crate::hooks;
 use crate::sampler::Counts;
 use crate::ue::redact_secrets;
@@ -375,7 +375,7 @@ fn build_reports(exit_reason: &str) -> (String, String) {
          PC / GPU: {} | {} | {} CPU cores | {} GB RAM (peak {} MB)\r\n\
          Duration: {}m {}s | Renderer: {} | Maps: {}\r\n\
          Overall:  {} frames | p50 {}ms ({:.0} FPS) | p95 {}ms | p99 {}ms | p99.9 {:.1}ms | 1% low {:.1} FPS | 0.1% low {:.1} FPS | GT {:.1}ms | RT {:.1}ms | GPU {:.1}ms\r\n\
-         Pacing:   stutters(>2x) {} | hitches >=33ms {} | >=100ms {} | freezes >=500ms {} | LoadFix: {} fast-misses, {} prewarmed\r\n\
+         Pacing:   stutters(>2x) {} | hitches >=33ms {} | >=100ms {} | freezes >=500ms {} | LoadFix: {} fast-misses, {} prewarmed, {} mem-hits ({} unique, {:.0} MB read, {} mod-skips)\r\n\
          RHI/f:    {:.0} draws ({:.0} mergeable), {:.0} queries, {:.2}ms RHI CPU | Hitches (>100ms): {}\r\n",
         info.session_id,
         info.machine,
@@ -404,6 +404,10 @@ fn build_reports(exit_reason: &str) -> (String, String) {
         rhi.pacing.freezes_500ms,
         lf.open_read_fast_misses,
         lf.prewarm_completed,
+        lf.mem_cache_hits,
+        lf.unique_assets_opened,
+        lf.total_bytes_read as f64 / (1024.0 * 1024.0),
+        lf.same_mod_skips,
         rhi.draws_pf,
         rhi.mergeable_pf,
         rhi.queries_pf,
@@ -426,17 +430,27 @@ fn build_reports(exit_reason: &str) -> (String, String) {
         let dom = p.dominant_bottleneck();
         let gt_chains = top_chains(&p.gt_counts, 8);
         let rt_chains = top_chains(&p.rt_counts, 6);
-        let gt_top = top_k_names(&p.gt_counts, 8);
+        let gt_top = top_k_names(&p.gt_counts, if *phase == Phase::Loading { 20 } else { 8 });
+        let gt_incl = if *phase == Phase::Loading {
+            top_k_inclusive_names(&p.gt_counts, 15)
+        } else {
+            Vec::new()
+        };
         let rt_top = top_k_names(&p.rt_counts, 6);
 
         if idx > 0 {
             phases_json.push(',');
         }
+        let gt_incl_json = if gt_incl.is_empty() {
+            String::new()
+        } else {
+            format!(",\"top_gt_incl\":{}", fmt_str_array(&gt_incl))
+        };
         phases_json.push_str(&format!(
             "\"{}\":{{\"heartbeats\":{},\"approx_s\":{},\"p50_ms\":{p50},\"p95_ms\":{p95},\"p99_ms\":{p99},\"max_ms\":{max_ms},\
              \"gt_ms\":{gt_avg:.2},\"rt_ms\":{rt_avg:.2},\"gpu_ms\":{gpu_avg:.2},\"bottleneck\":\"{dom}\",\
              \"draws_pf\":{draws_avg:.0},\"mergeable_pf\":{merge_avg:.0},\"resolves_pf\":{res_avg:.0},\"queries_pf\":{qry_avg:.0},\
-             \"gt_samples\":{},\"rt_samples\":{},\"gt_chains\":{},\"rt_chains\":{},\"top_gt\":{},\"top_rt\":{}}}",
+             \"gt_samples\":{},\"rt_samples\":{},\"gt_chains\":{},\"rt_chains\":{},\"top_gt\":{}{gt_incl_json},\"top_rt\":{}}}",
             phase.name(),
             p.heartbeats,
             p.heartbeats * 10,
@@ -551,7 +565,7 @@ fn build_reports(exit_reason: &str) -> (String, String) {
          \"one_pct_low_fps\":{:.1},\"point_one_pct_low_fps\":{:.1},\"stutter_frames\":{},\"hitches_33ms\":{},\"hitches_100ms\":{},\"freezes_500ms\":{},\
          \"gt_ms\":{:.2},\"rt_ms\":{:.2},\"gpu_ms\":{:.2},\"bound_gt_pct\":{:.0},\"bound_rt_pct\":{:.0},\"bound_gpu_pct\":{:.0},\
          \"draws_pf\":{:.0},\"mergeable_pf\":{:.0},\"queries_pf\":{:.0},\"rhi_ms\":{:.2},\"hitches\":{}}},\
-         \"loadfix\":{{\"open_read_fast_misses\":{},\"prewarm_enqueued\":{},\"prewarm_completed\":{}}}{join_ms_json},\
+         \"loadfix\":{{\"open_read_fast_misses\":{},\"prewarm_enqueued\":{},\"prewarm_completed\":{},\"assets_opened\":{},\"unique_assets_opened\":{},\"mem_cache_hits\":{},\"mem_cache_misses\":{},\"mem_cache_sync_reads\":{},\"total_bytes_read\":{},\"finish_incremental_sweeps\":{},\"finish_full_sweeps\":{},\"same_mod_skips\":{}}}{join_ms_json},\
          \"phases\":{phases_json},\"top_rhi\":{top_rhi_json},\"worst_hitches\":{hitches_json},\"errors\":{}}}",
         rhi.frames,
         rhi.ms_p50,
@@ -579,6 +593,15 @@ fn build_reports(exit_reason: &str) -> (String, String) {
         lf.open_read_fast_misses,
         lf.prewarm_enqueued,
         lf.prewarm_completed,
+        lf.assets_opened,
+        lf.unique_assets_opened,
+        lf.mem_cache_hits,
+        lf.mem_cache_misses,
+        lf.mem_cache_sync_reads,
+        lf.total_bytes_read,
+        lf.finish_incremental_sweeps,
+        lf.finish_full_sweeps,
+        lf.same_mod_skips,
         fmt_str_array(&st.errors),
     );
 
