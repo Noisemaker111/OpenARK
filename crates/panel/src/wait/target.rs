@@ -103,14 +103,8 @@ pub(crate) fn unit_main_pid(t: &Target) -> Option<u32> {
 
 /// Returns the running game server's PID (`child.pid` under `ark supervise`, else `MainPID`).
 pub fn target_child_pid(t: &Target) -> Option<u32> {
-    if let Ok(raw) = std::fs::read_to_string(t.state_dir.join("child.pid")) {
-        if let Ok(p) = raw.trim().parse::<u32>() {
-            if p > 0 && Path::new(&format!("/proc/{p}")).exists() {
-                return Some(p);
-            }
-        }
-    }
-    unit_main_pid(t)
+    crate::util::read_live_pid(&t.state_dir.join(ark_contracts::paths::CHILD_PID))
+        .or_else(|| unit_main_pid(t))
 }
 
 fn rotated_log_index(base_stem: &str, base_ext: &str, file_name: &str) -> Option<u64> {

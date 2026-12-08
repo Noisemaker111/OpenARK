@@ -194,21 +194,7 @@ pub unsafe fn hook_bytes(addr: usize, p: &[u8], replacement: usize) -> Result<us
     unsafe { hook_bytes_into(addr, p, replacement, std::ptr::null()) }
 }
 
-/// Every argument register at a tapped function's entry, as the tap stub saved them; the
-/// function's stack arguments start at `stack`.
-#[repr(C)]
-pub struct Regs {
-    pub xmm: [[f32; 4]; 8],
-    _pad: u64,
-    pub r9: usize,
-    pub r8: usize,
-    pub rcx: usize,
-    pub rdx: usize,
-    pub rsi: usize,
-    pub rdi: usize,
-    pub ret: usize,
-    pub stack: [usize; 4],
-}
+pub use ark_server_abi::abi::Regs;
 
 fn build_tap_stub(kind: u32, tap: extern "C" fn(*const Regs, u32), original: usize) -> Result<(usize, usize, usize), String> {
     let mut code: Vec<u8> = vec![0x57, 0x56, 0x52, 0x51, 0x41, 0x50, 0x41, 0x51]; // push rdi rsi rdx rcx r8 r9

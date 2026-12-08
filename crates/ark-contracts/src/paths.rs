@@ -10,6 +10,8 @@ pub const GLOBAL_PAYLOAD_MANIFEST: &str = "/srv/ark/client/payload-latest.json";
 pub const SERVER_SYMBOL_MAP: &str = "/srv/ark/ShooterGameServer.map";
 
 // Shared map-state IPC filenames.
+pub const CHILD_PID: &str = "child.pid";
+pub const MAP_ATLAS_JSON: &str = "map-atlas.json";
 pub const GATE_REFUSAL_JSON: &str = "gate-refusal.json";
 pub const ARKFIX_LOADED_JSON: &str = "arkfix-loaded.json";
 pub const LIVEMODS_LOADED_JSON: &str = "livemods-loaded.json";

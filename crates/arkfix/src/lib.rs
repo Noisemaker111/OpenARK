@@ -21,14 +21,10 @@ mod tick_exec;
 mod tick_lists;
 mod unstasis;
 
-use ark_server_abi::abi::{ArkfixHostV1, HOST_ABI_V1, Regs};
+use ark_server_abi::abi::{ArkfixHostV1, HOST_ABI_V1};
 use hook::Prologue;
 use hotswap::{attach_hook, attach_hook_rel32, attach_hook_replace};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-
-// ABI guard: `ark_server_abi::abi::Regs` and `arkhook::Regs` must match byte-for-byte.
-const _: () = assert!(std::mem::size_of::<Regs>() == std::mem::size_of::<hook::Regs>());
-const _: () = assert!(std::mem::align_of::<Regs>() == std::mem::align_of::<hook::Regs>());
 
 /// Global toggle for A/B benches (`fixes 0|1` in the bench control file).
 #[unsafe(no_mangle)]

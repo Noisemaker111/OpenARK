@@ -7,6 +7,9 @@
 use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
+/// Maximum accepted signed payload DLL size (enforced by both manifest verification and HTTPS download).
+pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
+
 /// Signed payload manifest served by `https://gameservers.noisemakerjon.com/api/client/payload/...`
 /// and cached alongside every local `payload-v<N>.dll`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,7 +96,7 @@ pub fn verify_manifest(
             m.version, min_version
         ));
     }
-    if m.size == 0 || m.size > 64 * 1024 * 1024 {
+    if m.size == 0 || m.size > MAX_PAYLOAD_BYTES as u64 {
         return Err(format!("payload size {} out of bounds", m.size));
     }
     let msg = canonical_message(m)?;

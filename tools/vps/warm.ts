@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, w
 import { join, resolve } from "node:path";
 import { BENCH_FILES, pingPcWarmClient, readPcWarmStatus, requestPcWarmQuit, waitPcWarmReady } from "../lib/bench-ipc.ts";
 import { arkWin64Dir, resolveArkDir, resolveVpsIp, stageTestmapName, STAGING_ARKFIX_SO, WINCLIENT_TS } from "../lib/env.ts";
-import { ARK_BIN, packDeltaFiles, REPO, shQuote, spawnPersistent, sshRun, winQuote } from "../lib/ssh.ts";
+import { ARK_BIN, BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, spawnPersistent, sshRun, winQuote } from "../lib/ssh.ts";
 import { cargoEnv, collectFiles, defaultWorkspace, linuxMembers, syncPrelude, targetSpec } from "./build.ts";
 import { syncWinclient } from "./stage.ts";
 
@@ -326,63 +326,10 @@ echo "[prove] remote timing: unpack=\${t_sync}ms build=$((t2-t1))ms stage=$((t3-
     const { buf: wire, rawBytes } = packDeltaFiles(distDir, modFiles);
     const packMs = Math.round(performance.now() - tBuild0);
 
-    const pyModUnpack = [
-      "import hashlib, io, json, os, struct, sys, zlib",
-      "root, mod_id, tm_name = sys.argv[1], sys.argv[2], sys.argv[3]",
-      "raw = zlib.decompress(sys.stdin.buffer.read())",
-      "inp = io.BytesIO(raw)",
-      "keep = set()",
-      "written = skipped = 0",
-      "def rx(n):",
-      "  b = inp.read(n)",
-      "  if len(b) != n: raise EOFError('eof')",
-      "  return b",
-      "files = []",
-      "while True:",
-      "  plen = struct.unpack('<I', rx(4))[0]",
-      "  if plen == 0: break",
-      "  rel = rx(plen).decode('utf-8')",
-      "  dig = rx(32)",
-      "  dlen = struct.unpack('<I', rx(4))[0]",
-      "  data = rx(dlen)",
-      "  keep.add(rel)",
-      "  files.append((rel, dig, data))",
-      "roots = [root]",
-      "meta = f'/srv/ark/winclient/warm/{tm_name}.json'",
-      "if os.path.isfile(meta):",
-      "  try:",
-      "    w64 = json.load(open(meta)).get('win64', '')",
-      "    cmods = os.path.normpath(os.path.join(w64, '..', '..', 'Content', 'Mods'))",
-      "    if os.path.isdir(cmods) and os.path.realpath(cmods) != os.path.realpath(root):",
-      "      roots.append(cmods)",
-      "  except Exception: pass",
-      "for target_root in roots:",
-      "  for rel, dig, data in files:",
-      "    dst = os.path.join(target_root, rel)",
-      "    if os.path.isfile(dst):",
-      "      with open(dst, 'rb') as f:",
-      "        if hashlib.sha256(f.read()).digest() == dig:",
-      "          if target_root == root: skipped += 1",
-      "          continue",
-      "    os.makedirs(os.path.dirname(dst), exist_ok=True)",
-      "    tmp = dst + '.tmp'",
-      "    with open(tmp, 'wb') as f: f.write(data)",
-      "    os.replace(tmp, dst)",
-      "    if target_root == root: written += 1",
-      "  mdir = os.path.join(target_root, mod_id)",
-      "  if os.path.isdir(mdir):",
-      "    for dp, _, fns in os.walk(mdir):",
-      "      for fn in fns:",
-      "        full = os.path.join(dp, fn)",
-      "        rel = os.path.relpath(full, target_root).replace('\\\\', '/')",
-      "        if rel not in keep: os.remove(full)",
-      "print(f'[prove] mod {mod_id} sync: {written} changed, {skipped} unchanged (roots={len(roots)})', flush=True)",
-    ].join("\n");
-
     const modsRoot = "/srv/ark/server/ShooterGame/Content/Mods";
     const remoteScript = `set -euo pipefail
 t0=$(date +%s%3N)
-python3 -c ${shQuote(pyModUnpack)} ${shQuote(modsRoot)} ${shQuote(modId)} ${shQuote(tmName)}
+bun -e ${shQuote(BUN_DELTA_UNPACK)} -- mod ${shQuote(modsRoot)} ${shQuote(modId)} ${shQuote(tmName)}
 t1=$(date +%s%3N)
 ${shQuote(ARK_BIN)} stage mod ${shQuote(modId)} --map ${shQuote(mapArg)} --testmap ${shQuote(tmName)} --soak ${shQuote(soakSecs)}
 t2=$(date +%s%3N)

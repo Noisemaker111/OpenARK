@@ -7,6 +7,11 @@ export function formatBytes(b: number, gbDecimals = 1): string {
   return `${Math.round(b / (1024 * 1024))} MB`;
 }
 
+/** Picks the primary map to focus by default: first online cluster map, falling back to the first map. */
+export function pickPrimaryMap(maps: MapStatus[]): MapStatus | undefined {
+  return maps.find((m) => m.state === "online") ?? maps[0];
+}
+
 export function queryAddr(m: MapStatus): string {
   return m.query_address || m.address;
 }

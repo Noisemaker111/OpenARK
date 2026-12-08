@@ -4,15 +4,15 @@ pub mod rcon;
 pub mod stream;
 pub mod target;
 
-pub use inotify::{DirWatch, wait_dir_file_event, wait_file_modified, wait_until_in_dir};
+pub use inotify::{DirWatch, spawn_pid_watch, wait_until_in_dir};
 pub use rcon::run_with_output;
 pub use stream::{
-    CanaryEvent, canary_event, rcon_save_succeeded, save_file_advanced, snapshot_save_files,
-    wait_players, wait_ready, wait_save_file_advanced, wait_stopped, watch_canary,
+    snapshot_save_files, wait_players, wait_ready, wait_save_file_advanced, wait_stopped,
+    watch_canary,
 };
 pub use target::{
-    Target, log_sibling_paths, read_log_delta, resolve_active_log_path, resolve_target,
-    strip_ark_ts, target_child_pid, target_from_cluster_map, target_from_testmap,
+    log_sibling_paths, resolve_active_log_path, resolve_target, target_from_cluster_map,
+    target_from_testmap,
 };
 
 use crate::config::Config;

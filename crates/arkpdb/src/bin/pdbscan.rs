@@ -1,6 +1,6 @@
 //! Reads ShooterGame.pdb / ShooterGameServer.pdb + exe + Linux ELF to answer binary questions in seconds.
 //! Run with no arguments for the list of commands.
-use arkpdb::{analysis, index, linux_index, types};
+use arkpdb::{linux_index, query, types, win_index};
 use pdb::{FallibleIterator, PDB};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -96,7 +96,7 @@ fn main() -> pdb::Result<()> {
             let (exe_path, flags) = split_optional_exe(&pdb_path, rest);
             let rebuild = flags.iter().any(|a| a == "--rebuild" || a == "--refresh");
             let want_linux = flags.iter().any(|a| a == "--linux");
-            let widx = index::load_or_build(&pdb_path, &exe_path, rebuild).unwrap_or_else(|e| {
+            let widx = win_index::load_or_build(&pdb_path, &exe_path, rebuild).unwrap_or_else(|e| {
                 eprintln!("index failed: {e}");
                 std::process::exit(1);
             });
@@ -106,7 +106,7 @@ fn main() -> pdb::Result<()> {
                 widx.literals.len(),
                 widx.field_buckets.len(),
                 widx.vtables.len(),
-                index::hex_short(&widx.exe_hash)
+                win_index::hex_short(&widx.exe_hash)
             );
             if want_linux {
                 let map_p = linux_index::ensure_map(None, rebuild).expect("linux map");
@@ -119,7 +119,7 @@ fn main() -> pdb::Result<()> {
                     lidx.literals.len(),
                     lidx.vtables.len(),
                     lmap.by_addr.len(),
-                    index::hex_short(&lidx.elf_hash)
+                    win_index::hex_short(&lidx.elf_hash)
                 );
             }
         }
@@ -138,14 +138,14 @@ fn main() -> pdb::Result<()> {
                 eprintln!("usage: pdbscan <pdb|server|client> field [exe] <Class::Field|Class+0xOff> [--all]");
                 std::process::exit(2);
             }
-            let widx = index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
+            let widx = win_index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
             });
             let mut pdb = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
             let t = types::Types::new(&info)?;
-            analysis::cmd_field(&widx, &t, &exe_path, pos[0], pos.get(1).copied(), show_all);
+            query::cmd_field(&widx, &t, &exe_path, pos[0], pos.get(1).copied(), show_all);
         }
         "calls" | "callers" | "cg" => {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
@@ -171,13 +171,13 @@ fn main() -> pdb::Result<()> {
                 eprintln!("usage: pdbscan <pdb|server|client> {cmd} [exe] <fn> [--depth N] [--all]");
                 std::process::exit(2);
             };
-            let widx = index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
+            let widx = win_index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
             });
             let want_callers = cmd == "callers" || cmd == "cg";
             let want_callees = cmd == "calls" || cmd == "cg";
-            analysis::cmd_callgraph(&widx, q, want_callers, want_callees, depth, show_all);
+            query::cmd_callgraph(&widx, q, want_callers, want_callees, depth, show_all);
         }
         "ini" => {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
@@ -194,14 +194,14 @@ fn main() -> pdb::Result<()> {
                 eprintln!("usage: pdbscan <pdb|server|client> ini [exe] <key> [--all]");
                 std::process::exit(2);
             };
-            let widx = index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
+            let widx = win_index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
             });
             let mut pdb = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
             let t = types::Types::new(&info)?;
-            analysis::cmd_ini(&widx, &t, q, show_all);
+            query::cmd_ini(&widx, &t, q, show_all);
         }
         "summary" => {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
@@ -232,14 +232,14 @@ fn main() -> pdb::Result<()> {
                 eprintln!("usage: pdbscan <pdb|server|client> summary [exe] <fn> [--class A,B] [--all]");
                 std::process::exit(2);
             };
-            let widx = index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
+            let widx = win_index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
             });
             let mut pdb = load_types_from_pdb(&pdb_path)?;
             let info = pdb.type_information()?;
             let t = types::Types::new(&info)?;
-            analysis::cmd_summary(&widx, &t, &exe_path, q, &extra_classes, show_all);
+            query::cmd_summary(&widx, &t, &exe_path, q, &extra_classes, show_all);
         }
         "linux" => {
             let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
@@ -284,11 +284,11 @@ fn main() -> pdb::Result<()> {
                 eprintln!("usage: pdbscan <pdb|server> linux [exe] <fn|0xaddr> [--disasm [N]] [--map P] [--elf P] [--refresh]");
                 std::process::exit(2);
             };
-            let widx = index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
+            let widx = win_index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
             });
-            analysis::cmd_linux(
+            query::cmd_linux(
                 &widx,
                 q,
                 map_ov.as_deref(),
@@ -327,7 +327,7 @@ fn main() -> pdb::Result<()> {
             let use_index = exe_path.exists()
                 && (needle.contains("::") || {
                     let stem = exe_path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                    index::index_dir()
+                    win_index::index_dir()
                         .read_dir()
                         .ok()
                         .into_iter()
@@ -340,7 +340,7 @@ fn main() -> pdb::Result<()> {
                         })
                 });
             if use_index {
-                if let Ok(widx) = index::load_or_build(&pdb_path, &exe_path, false) {
+                if let Ok(widx) = win_index::load_or_build(&pdb_path, &exe_path, false) {
                     let nl = needle.to_ascii_lowercase();
                     let mut count = 0usize;
                     for f in &widx.funcs {
@@ -500,7 +500,7 @@ fn main() -> pdb::Result<()> {
             use iced_x86::{Decoder, DecoderOptions, Formatter, Instruction, IntelFormatter};
             use object::{Object, ObjectSection};
             let max: usize = rem.get(1).and_then(|m| m.parse().ok()).unwrap_or(4);
-            let widx = index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
+            let widx = win_index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
             });
@@ -523,7 +523,7 @@ fn main() -> pdb::Result<()> {
                 let d = sec.data().expect("section");
                 let off = (rva - (sec.address() - base) as u32) as usize;
                 let len = (f.size as usize).min(d.len().saturating_sub(off));
-                println!("\n{rva:08x} {}  (size {:#x})", index::demangle_full(&f.mangled), f.size);
+                println!("\n{rva:08x} {}  (size {:#x})", win_index::demangle_full(&f.mangled), f.size);
                 let mut dec = Decoder::with_ip(64, &d[off..off + len], base + rva as u64, DecoderOptions::NONE);
                 let mut fmt = IntelFormatter::new();
                 let mut text = String::new();
@@ -575,7 +575,7 @@ fn main() -> pdb::Result<()> {
                 std::process::exit(2);
             }
             let needle = rem[0].as_str();
-            let widx = index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
+            let widx = win_index::load_or_build(&pdb_path, &exe_path, false).unwrap_or_else(|e| {
                 eprintln!("index error: {e}");
                 std::process::exit(1);
             });

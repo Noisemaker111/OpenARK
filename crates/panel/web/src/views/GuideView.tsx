@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import type { ClientInfo, MapStatus, StatusResp } from "../lib/types";
-import { arkJoinLink, readHasSpeedupPack, steamLink as buildSteamLink, steamQueryAddr, writeHasSpeedupPack } from "../lib/format";
+import { arkJoinLink, pickPrimaryMap, readHasSpeedupPack, steamLink as buildSteamLink, steamQueryAddr, writeHasSpeedupPack } from "../lib/format";
 import { notify } from "../lib/notify";
 import { Button, Card, CardHeader, LinkButton } from "../components/ui";
 import { MapThumb } from "../components/ArkIcon";
@@ -49,7 +49,7 @@ export function GuideView({ status, clientInfo, onJumpTab }: Props) {
   const [hasPack, setHasPack] = useState(() => readHasSpeedupPack());
 
   const online = status.maps.filter((m) => m.state === "online");
-  const primary = online.find((m) => m.map === "TheIsland") || online[0] || status.maps[0];
+  const primary = pickPrimaryMap(status.maps);
   const pw = status.join.password || "";
   const fastJoin = (m: MapStatus) => arkJoinLink(m, pw);
   const steamLink = (m: MapStatus) => buildSteamLink(m, pw);

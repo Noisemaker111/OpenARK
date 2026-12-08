@@ -3,12 +3,11 @@ pub mod catalog;
 pub mod servers;
 pub mod whitelist;
 
-pub use catalog::{play_address, play_domain, play_slug_for_egg};
 pub use servers::{
-    CreateServerReq, EggCatalogItem, HubEgg, HubEggVariable, HubNodeSummary, HubServerSummary,
-    create_server, delete_server, fetch_egg_index, fetch_overview, import_egg_from_url, list_eggs,
-    server_command, server_create_backup, server_delete_backup, server_detail, server_list_files,
-    server_power, server_read_file, server_update_variable, server_websocket, server_write_file,
+    CreateServerReq, create_server, delete_server, fetch_egg_index, fetch_overview,
+    import_egg_from_url, list_eggs, server_command, server_create_backup, server_delete_backup,
+    server_detail, server_list_files, server_power, server_read_file, server_update_variable,
+    server_websocket, server_write_file,
 };
 pub use whitelist::{GameWhitelistAction, server_whitelist_action, server_whitelist_get};
 

@@ -274,9 +274,7 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap()).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+        ark_contracts::kv::atomic_write(path, &serde_json::to_string_pretty(self).unwrap())
     }
 
     /// The maps of the cluster, official ones in `MAPS` order, then custom ones.
@@ -382,23 +380,23 @@ impl Config {
     }
 
     pub fn live_settings_file(&self, map: &str) -> PathBuf {
-        self.ark_dir.join("maps").join(map).join("live-settings.kv")
+        self.map_dir(map).join(ark_contracts::paths::LIVE_SETTINGS_KV)
     }
 
     pub fn live_applied_file(&self, map: &str) -> PathBuf {
-        self.ark_dir.join("maps").join(map).join("live-applied.json")
+        self.map_dir(map).join(ark_contracts::paths::LIVE_APPLIED_JSON)
     }
 
     pub fn live_retro_file(&self, map: &str) -> PathBuf {
-        self.ark_dir.join("maps").join(map).join("live-retro.json")
+        self.map_dir(map).join(ark_contracts::paths::LIVE_RETRO_JSON)
     }
 
     pub fn live_mods_file(&self, map: &str) -> PathBuf {
-        self.ark_dir.join("maps").join(map).join("live-mods.txt")
+        self.map_dir(map).join(ark_contracts::paths::LIVE_MODS_TXT)
     }
 
     pub fn live_mods_receipt(&self, map: &str) -> PathBuf {
-        self.ark_dir.join("maps").join(map).join("live-mods.json")
+        self.map_dir(map).join(ark_contracts::paths::LIVE_MODS_JSON)
     }
 
     pub fn handover_dir(&self, map: &str) -> PathBuf {
@@ -449,7 +447,7 @@ impl Config {
     }
 
     pub fn client_payload_latest(&self) -> PathBuf {
-        self.ark_dir.join("client/payload-latest.json")
+        self.ark_dir.join("client").join(ark_contracts::paths::GLOBAL_PAYLOAD_NAME)
     }
 
     pub fn client_status_dir(&self) -> PathBuf {

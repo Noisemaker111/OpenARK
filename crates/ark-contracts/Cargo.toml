@@ -2,6 +2,9 @@
 name = "ark-contracts"
 version = "0.1.0"
 edition = "2024"
-description = "Shared zero-dependency staging gate hashes, KV parsing, map-state paths, and JSON receipts for server and panel"
+description = "Shared staging gate hashes, KV parsing, map-state paths, JSON receipts, and Linux inotify watching for server and panel"
 
 [dependencies]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
