@@ -884,7 +884,7 @@ pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
          ALLOC_FLAG=\"\"\n\
          if [ -f /usr/lib/x86_64-linux-gnu/libjemalloc.so.2 ]; then\n\
            export LD_PRELOAD=\"/usr/lib/x86_64-linux-gnu/libjemalloc.so.2${{LD_PRELOAD:+:$LD_PRELOAD}}\"\n\
-           export MALLOC_CONF=\"${{MALLOC_CONF:-dirty_decay_ms:0,muzzy_decay_ms:0}}\"\n\
+           export MALLOC_CONF=\"${{MALLOC_CONF:-dirty_decay_ms:0,muzzy_decay_ms:0,narenas:2,tcache_max:4096}}\"\n\
            ALLOC_FLAG=\"-ansimalloc\"\n\
          fi\n\
          # Line-buffer stdout/stderr so Saved/Logs/<map>.log streams live instead of buffering 8 KB.\n\
@@ -1207,5 +1207,16 @@ pub mod tests {
         assert!(s2.contains("?GameModIds=761535755,569786012"));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn run_server_script_wires_two_arena_jemalloc_malloc_conf() {
+        let c = sample_config();
+        let info = c.map_info("TheIsland").unwrap();
+        let script = run_server_script(&c, &info);
+        assert!(
+            script.contains(r#"export MALLOC_CONF="${MALLOC_CONF:-dirty_decay_ms:0,muzzy_decay_ms:0,narenas:2,tcache_max:4096}""#),
+            "run_server_script must set 2-arena jemalloc MALLOC_CONF with env override"
+        );
     }
 }
