@@ -32,13 +32,17 @@ function hasCrate(repoDir: string, crateName: string): boolean {
   return existsSync(join(repoDir, "crates", crateName, "Cargo.toml"));
 }
 
-/** Shared crates from Wave 1A (`ark-contracts`, `ark-server-abi`) included automatically when present. */
+/** Shared crates (`ark-contracts`, `ark-metrics`, `ark-server-abi`) included automatically when present. */
 function optionalSharedCrates(repoDir: string, includeServerAbi: boolean): { members: string[]; paths: string[] } {
   const members: string[] = [];
   const paths: string[] = [];
   if (hasCrate(repoDir, "ark-contracts")) {
     members.push("crates/ark-contracts");
     paths.push(...cratePaths("ark-contracts", ["crates/ark-contracts/tests"]));
+  }
+  if (hasCrate(repoDir, "ark-metrics")) {
+    members.push("crates/ark-metrics");
+    paths.push(...cratePaths("ark-metrics", ["crates/ark-metrics/tests"]));
   }
   if (includeServerAbi && hasCrate(repoDir, "ark-server-abi")) {
     members.push("crates/ark-server-abi");
@@ -84,6 +88,14 @@ export function targetSpec(name: string, repoDir = REPO): TargetSpec {
         packages: ["ark-contracts"],
         members: ["crates/ark-contracts"],
         paths: [...basePaths, ...cratePaths("ark-contracts", ["crates/ark-contracts/tests"])],
+        artifacts: [],
+        framePointers: true,
+      };
+    case "ark-metrics":
+      return {
+        packages: ["ark-metrics"],
+        members: ["crates/ark-metrics"],
+        paths: [...basePaths, ...cratePaths("ark-metrics", ["crates/ark-metrics/tests"])],
         artifacts: [],
         framePointers: true,
       };
@@ -440,6 +452,7 @@ export const DEFAULT_TEST_TARGETS = ["arkfix", "livemods", "panel"];
 export function defaultTestTargets(repoDir = REPO): string[] {
   const targets: string[] = [];
   if (hasCrate(repoDir, "ark-contracts")) targets.push("ark-contracts");
+  if (hasCrate(repoDir, "ark-metrics")) targets.push("ark-metrics");
   if (hasCrate(repoDir, "ark-server-abi")) targets.push("ark-server-abi");
   targets.push(...DEFAULT_TEST_TARGETS);
   return targets;
