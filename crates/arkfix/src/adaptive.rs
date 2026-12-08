@@ -137,16 +137,36 @@ pub fn is_char_move_provably_stationary(
         && vec3_sq(pending_launch) == 0.0
 }
 
+const STRIDE_MASK: u8 = 0x7f;
+const FLAG_RECHECK_LIVE: u8 = 0x80;
+
+/// Compact 16-byte slot (4 slots/cacheline; 2048 slots = 32 KiB L1d-resident).
 #[derive(Clone, Copy, Default)]
 struct AccumSlot {
     tf: usize,
     accum_dt: f32,
-    skipped: u16,
-    cached_stride: u16,
-    last_frame: u64,
-    /// When true, `try_fast_skip` refuses to blind-skip so live movement/combat state is
-    /// re-verified every frame (0-frame wakeup latency inside combat radius).
-    recheck_live: bool,
+    skipped: u8,
+    /// Low 7 bits: cached_stride (0..=127); bit 7: `recheck_live` (refuses blind fast-skip).
+    stride_flags: u8,
+    last_frame_lo: u16,
+}
+
+impl AccumSlot {
+    #[inline(always)]
+    fn cached_stride(self) -> u16 {
+        (self.stride_flags & STRIDE_MASK) as u16
+    }
+
+    #[inline(always)]
+    fn recheck_live(self) -> bool {
+        (self.stride_flags & FLAG_RECHECK_LIVE) != 0
+    }
+
+    #[inline(always)]
+    fn set_stride_flags(&mut self, stride: u16, recheck_live: bool) {
+        let s = (stride.min(STRIDE_MASK as u16)) as u8;
+        self.stride_flags = s | if recheck_live { FLAG_RECHECK_LIVE } else { 0 };
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -166,7 +186,7 @@ pub struct AccumTable {
 
 impl AccumTable {
     pub fn new() -> Self {
-        let cap = 4096;
+        let cap = 2048;
         Self {
             slots: vec![AccumSlot::default(); cap],
             mask: cap - 1,
@@ -177,18 +197,20 @@ impl AccumTable {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn find_slot(&self, tf: usize) -> Option<usize> {
         let mut idx = fast_hash(tf) & self.mask;
+        let slots = self.slots.as_ptr();
+        let mask = self.mask;
         loop {
-            let cur = self.slots[idx].tf;
+            let cur = unsafe { (*slots.add(idx)).tf };
             if cur == tf {
                 return Some(idx);
             }
             if cur == 0 {
                 return None;
             }
-            idx = (idx + 1) & self.mask;
+            idx = (idx + 1) & mask;
         }
     }
 
@@ -204,7 +226,13 @@ impl AccumTable {
                 return idx;
             }
             if cur == 0 {
-                self.slots[idx] = AccumSlot { tf, accum_dt: 0.0, skipped: 0, cached_stride: 1, last_frame: 0, recheck_live: false };
+                self.slots[idx] = AccumSlot {
+                    tf,
+                    accum_dt: 0.0,
+                    skipped: 0,
+                    stride_flags: 1,
+                    last_frame_lo: 0,
+                };
                 self.len += 1;
                 return idx;
             }
@@ -214,7 +242,7 @@ impl AccumTable {
 
     #[cold]
     fn rehash(&mut self, new_cap: usize) {
-        let cap = new_cap.next_power_of_two().max(4096);
+        let cap = new_cap.next_power_of_two().max(2048);
         let mut new_slots = vec![AccumSlot::default(); cap];
         let new_mask = cap - 1;
         let mut new_len = 0usize;
@@ -236,12 +264,13 @@ impl AccumTable {
     #[cold]
     fn sweep(&mut self, frame: u64) {
         self.last_sweep_frame = frame;
+        let frame_lo = frame as u16;
         let cap = self.slots.len();
         let old = std::mem::replace(&mut self.slots, vec![AccumSlot::default(); cap]);
         self.len = 0;
         let mask = self.mask;
         for s in old {
-            if s.tf != 0 && frame.wrapping_sub(s.last_frame) < 4096 {
+            if s.tf != 0 && frame_lo.wrapping_sub(s.last_frame_lo) < 4096 {
                 let mut idx = fast_hash(s.tf) & mask;
                 while self.slots[idx].tf != 0 {
                     idx = (idx + 1) & mask;
@@ -252,69 +281,102 @@ impl AccumTable {
         }
     }
 
-    #[inline]
-    pub fn try_fast_skip(&mut self, tf: usize, delta: f32, frame: u64) -> bool {
-        if let Some(idx) = self.find_slot(tf) {
-            let s = &mut self.slots[idx];
-            if s.cached_stride > 1 && !s.recheck_live {
-                let next_skipped = s.skipped.saturating_add(1);
-                let next_dt = s.accum_dt + delta;
-                if next_skipped < s.cached_stride && next_dt < MAX_ACCUM_DT {
-                    s.skipped = next_skipped;
-                    s.accum_dt = next_dt;
-                    s.last_frame = frame;
-                    self.total_skipped += 1;
-                    return true;
-                }
+    /// Probes the table once: returns `None` when fast-skipped, or `Some(slot_hint)` (`-1` if absent,
+    /// `>= 0` if present at that index) so the subsequent `step_with_hint` needs zero hash probes.
+    #[inline(always)]
+    pub fn try_fast_skip_or_hint(&mut self, tf: usize, delta: f32, frame: u64) -> Option<i32> {
+        let Some(idx) = self.find_slot(tf) else {
+            return Some(-1);
+        };
+        let s = &mut self.slots[idx];
+        let cs = s.cached_stride();
+        if cs > 1 && !s.recheck_live() {
+            let next_skipped = s.skipped.saturating_add(1);
+            let next_dt = s.accum_dt + delta;
+            if (next_skipped as u16) < cs && next_dt < MAX_ACCUM_DT {
+                s.skipped = next_skipped;
+                s.accum_dt = next_dt;
+                s.last_frame_lo = frame as u16;
+                self.total_skipped += 1;
+                return None;
             }
         }
-        false
+        Some(idx as i32)
     }
 
+    #[inline]
+    pub fn try_fast_skip(&mut self, tf: usize, delta: f32, frame: u64) -> bool {
+        self.try_fast_skip_or_hint(tf, delta, frame).is_none()
+    }
+
+    #[cfg(test)]
     #[inline]
     pub fn step(&mut self, tf: usize, delta: f32, stride: u16, frame: u64) -> TickAction {
-        self.step_with_recheck(tf, delta, stride, frame, false)
+        self.step_with_hint(tf, delta, stride, frame, false, None)
     }
 
+    #[cfg(test)]
     #[inline]
     pub fn step_with_recheck(&mut self, tf: usize, delta: f32, stride: u16, frame: u64, recheck_live: bool) -> TickAction {
+        self.step_with_hint(tf, delta, stride, frame, recheck_live, None)
+    }
+
+    /// Single-probe step: when `slot_hint` is `Some(-1)` (known absent) or `Some(idx)` (known slot),
+    /// avoids re-hashing `tf`. Falls back to `find_slot`/`get_or_insert_slot` if a sweep/rehash moved it.
+    #[inline]
+    pub fn step_with_hint(
+        &mut self,
+        tf: usize,
+        delta: f32,
+        stride: u16,
+        frame: u64,
+        recheck_live: bool,
+        mut slot_hint: Option<i32>,
+    ) -> TickAction {
         if frame.wrapping_sub(self.last_sweep_frame) >= 4096 {
             self.sweep(frame);
+            slot_hint = None;
         }
+        let frame_lo = frame as u16;
         if stride <= 1 {
             self.total_ran += 1;
-            if let Some(idx) = self.find_slot(tf) {
+            let found = match slot_hint {
+                Some(h) if h < 0 => None,
+                Some(h) if (h as usize) < self.slots.len() && self.slots[h as usize].tf == tf => Some(h as usize),
+                _ => self.find_slot(tf),
+            };
+            if let Some(idx) = found {
                 let s = &mut self.slots[idx];
                 let total = (s.accum_dt + delta).min(MAX_SINGLE_DT);
                 s.accum_dt = 0.0;
                 s.skipped = 0;
-                s.cached_stride = 1;
-                s.recheck_live = false;
-                s.last_frame = frame;
+                s.set_stride_flags(1, false);
+                s.last_frame_lo = frame_lo;
                 return TickAction::Run(total);
             }
             return TickAction::Run(delta);
         }
-        let idx = self.get_or_insert_slot(tf);
+        let idx = match slot_hint {
+            Some(h) if h >= 0 && (h as usize) < self.slots.len() && self.slots[h as usize].tf == tf => h as usize,
+            _ => self.get_or_insert_slot(tf),
+        };
         let s = &mut self.slots[idx];
-        s.last_frame = frame;
-        s.recheck_live = recheck_live;
+        s.last_frame_lo = frame_lo;
         let next_dt = s.accum_dt + delta;
         let next_skipped = s.skipped.saturating_add(1);
         let phase_hit = ((frame.wrapping_add((tf >> 4) as u64)) % (stride as u64)) == 0;
-        let due = next_skipped >= stride
+        let due = (next_skipped as u16) >= stride
             || next_dt >= MAX_ACCUM_DT
-            || (s.skipped > 0 && phase_hit && next_skipped >= (stride / 2).max(1));
+            || (s.skipped > 0 && phase_hit && (next_skipped as u16) >= (stride / 2).max(1));
+        s.set_stride_flags(stride, recheck_live);
         if due {
             s.accum_dt = 0.0;
             s.skipped = 0;
-            s.cached_stride = stride;
             self.total_ran += 1;
             TickAction::Run(next_dt.min(MAX_SINGLE_DT))
         } else {
             s.accum_dt = next_dt;
             s.skipped = next_skipped;
-            s.cached_stride = stride;
             self.total_skipped += 1;
             TickAction::Skip
         }
@@ -328,6 +390,10 @@ pub struct AdaptiveState {
     /// Maps `ACharacter*` -> its `UCharacterMovementComponent*` (observed in `eval_comp_tick`)
     /// so `eval_actor_tick` can verify live stationary state in O(1) with zero extra offsets.
     actor_char_move: FastPtrMap<usize>,
+    /// One-shot hint passed from `exec_batch_prefiltered` so `eval_*_tick` skips both the
+    /// duplicate `try_fast_skip` probe and the `step` hash probe.
+    prefilter_tf: usize,
+    prefilter_slot: i32,
     pub accum: AccumTable,
 }
 
@@ -338,7 +404,25 @@ impl AdaptiveState {
             viewers: Vec::with_capacity(64),
             class_flags: FastPtrMap::new(1024),
             actor_char_move: FastPtrMap::new(2048),
+            prefilter_tf: 0,
+            prefilter_slot: -1,
             accum: AccumTable::new(),
+        }
+    }
+
+    #[inline(always)]
+    pub fn set_prefilter_hint(&mut self, tf: usize, slot: i32) {
+        self.prefilter_tf = tf;
+        self.prefilter_slot = slot;
+    }
+
+    #[inline(always)]
+    fn take_prefilter_hint(&mut self, tf: usize) -> Option<i32> {
+        if self.prefilter_tf == tf {
+            self.prefilter_tf = 0;
+            Some(self.prefilter_slot)
+        } else {
+            None
         }
     }
 
@@ -461,7 +545,8 @@ impl AdaptiveState {
     #[inline]
     pub unsafe fn eval_actor_tick(&mut self, tf: usize, actor: usize, delta: f32) -> TickAction {
         let frame = gframe_counter();
-        if self.accum.try_fast_skip(tf, delta, frame) {
+        let hint = self.take_prefilter_hint(tf);
+        if hint.is_none() && self.accum.try_fast_skip(tf, delta, frame) {
             return TickAction::Skip;
         }
         let aflags = self.get_class_flags(actor);
@@ -470,14 +555,14 @@ impl AdaptiveState {
         }
         if (aflags & CLASS_LEVEL_BP) != 0 {
             let stride = if active_gt_fast(BIT_ADAPTIVE_LEVEL_BP) { LEVEL_BP_STRIDE } else { 1 };
-            return self.accum.step(tf, delta, stride, frame);
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
         }
         if (aflags & CLASS_MATINEE) != 0 {
             // Managed Matinees (`MatineeActorManager != null`) only push themselves onto the
             // manager's tick list (5 ns); `cpu_matinee` accumulates & steps the manager cleanly.
             // Unmanaged Matinees (e.g. 25 distant `MatineeActor1_Blueprint_C`s) take `delta` directly.
             if !active_gt_fast(BIT_ADAPTIVE_MATINEE) || unsafe { *((actor + MATINEE_ACTOR_MANAGER_PTR) as *const usize) } != 0 {
-                return self.accum.step(tf, delta, 1, frame);
+                return self.accum.step_with_hint(tf, delta, 1, frame, false, hint);
             }
         }
         let Some(at) = actor_root_location(actor) else {
@@ -509,7 +594,7 @@ impl AdaptiveState {
             {
                 let stride = compute_stationary_actor_stride(dist_cm, is_player_team);
                 let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
-                return self.accum.step_with_recheck(tf, delta, stride, frame, recheck_live);
+                return self.accum.step_with_hint(tf, delta, stride, frame, recheck_live, hint);
             }
         }
         let obs = TickObs {
@@ -521,13 +606,14 @@ impl AdaptiveState {
             is_player_team,
         };
         let stride = compute_stride(&obs);
-        self.accum.step(tf, delta, stride, frame)
+        self.accum.step_with_hint(tf, delta, stride, frame, false, hint)
     }
 
     #[inline]
     pub unsafe fn eval_comp_tick(&mut self, tf: usize, comp: usize, delta: f32) -> TickAction {
         let frame = gframe_counter();
-        if self.accum.try_fast_skip(tf, delta, frame) {
+        let hint = self.take_prefilter_hint(tf);
+        if hint.is_none() && self.accum.try_fast_skip(tf, delta, frame) {
             return TickAction::Skip;
         }
         let has_cached = (unsafe { *((comp + COMP_HAS_CACHED_OWNER) as *const u8) } & 1) != 0;
@@ -566,7 +652,7 @@ impl AdaptiveState {
             {
                 let stride = compute_stationary_move_stride(dist_cm, is_player_team);
                 let recheck_live = dist_cm < FULL_RATE_DIST_CM && stride > 1;
-                return self.accum.step_with_recheck(tf, delta, stride, frame, recheck_live);
+                return self.accum.step_with_hint(tf, delta, stride, frame, recheck_live, hint);
             }
             let obs = TickObs {
                 dist_cm,
@@ -577,7 +663,7 @@ impl AdaptiveState {
                 is_player_team,
             };
             let stride = compute_stride(&obs);
-            return self.accum.step(tf, delta, stride, frame);
+            return self.accum.step_with_hint(tf, delta, stride, frame, false, hint);
         }
         let speed_sq = if (cflags & CLASS_MOVE_COMP) != 0 {
             vec3_sq(unsafe { *((comp + MOVE_VELOCITY) as *const [f32; 3]) })
@@ -593,7 +679,7 @@ impl AdaptiveState {
             is_player_team,
         };
         let stride = compute_stride(&obs);
-        self.accum.step(tf, delta, stride, frame)
+        self.accum.step_with_hint(tf, delta, stride, frame, false, hint)
     }
 }
 
@@ -714,5 +800,25 @@ mod tests {
         assert!(!tbl.try_fast_skip(0x4000, dt, 2), "recheck_live slot must not blind-skip");
         // Instant wake on frame 2 flushes accumulated dt exactly (2 * dt)!
         assert_eq!(tbl.step_with_recheck(0x4000, dt, 1, 2, false), TickAction::Run(2.0 * dt));
+    }
+
+    #[test]
+    fn accum_slot_is_16_bytes_and_hint_path_matches_exact_time() {
+        assert_eq!(std::mem::size_of::<AccumSlot>(), 16);
+        let mut tbl = AccumTable::new();
+        let dt = 1.0 / 120.0;
+        let mut integrated = 0.0f32;
+        for f in 1..=600u64 {
+            let stride = if f < 300 { 16 } else { 1 };
+            if let Some(hint) = tbl.try_fast_skip_or_hint(0x5000, dt, f) {
+                if let TickAction::Run(d) = tbl.step_with_hint(0x5000, dt, stride, f, false, Some(hint)) {
+                    integrated += d;
+                }
+            }
+        }
+        if let TickAction::Run(d) = tbl.step_with_hint(0x5000, dt, 1, 601, false, None) {
+            integrated += d;
+        }
+        assert!((integrated - 601.0 * dt).abs() < 1e-3);
     }
 }

@@ -1,10 +1,10 @@
 //! Viewer position tracker, TickStasisForCharacter octree throttle, and ownerless far-buff skip.
-use crate::{BIT_FAR_BUFFS, BIT_STASIS_THROTTLE, active};
+use crate::gt_cell::GtConstCell;
+use crate::{BIT_FAR_BUFFS, BIT_STASIS_THROTTLE, active_gt_fast};
 use ark_server_abi::offsets::{WORLD_GAME_STATE, WORLD_TIME_SECONDS};
 use ark_server_abi::reflect;
 use ark_server_abi::ue::{FVector, gframe_counter, read_tarray};
 use ark_server_abi::world::{actor_root_location, game_world};
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 // Movement/distance-gated AShooterPlayerController::TickStasisForCharacter (0xf4e8c0):
@@ -44,16 +44,14 @@ impl StasisCache {
     }
 }
 
-thread_local! {
-    static STASIS_CACHE: RefCell<StasisCache> = const { RefCell::new(StasisCache::new()) };
-}
+static STASIS_CACHE: GtConstCell<StasisCache> = GtConstCell::new(StasisCache::new());
 
 pub(crate) extern "C" fn tick_stasis_for_character(world: usize, character: usize, at: FVector) {
     let original: extern "C" fn(usize, usize, FVector) =
         unsafe { std::mem::transmute(TICK_STASIS_ORIG.load(Ordering::Relaxed)) };
     let root_loc = if character == 0 { None } else { actor_root_location(character) };
     note_viewer(root_loc.unwrap_or(at));
-    if !active(BIT_STASIS_THROTTLE) || world == 0 {
+    if !active_gt_fast(BIT_STASIS_THROTTLE) || world == 0 {
         original(world, character, at);
         return;
     }
@@ -70,8 +68,8 @@ pub(crate) extern "C" fn tick_stasis_for_character(world: usize, character: usiz
     const MAX_DIST_SQ: f32 = 250.0 * 250.0;
     const REFRESH_SECS: f64 = 3.0; // 0.33 Hz stationary refresh vs 10-15 s stasis grace period (instant on >2.5 m move)
 
-    let should_skip = STASIS_CACHE.with(|cell| {
-        let mut sc = cell.borrow_mut();
+    let should_skip = {
+        let sc = unsafe { STASIS_CACHE.get_mut() };
         if sc.world != world {
             sc.world = world;
             let used = sc.used_len;
@@ -108,28 +106,30 @@ pub(crate) extern "C" fn tick_stasis_for_character(world: usize, character: usiz
             let (dx, dy, dz) = (loc.x - e.x, loc.y - e.y, loc.z - e.z);
             let dt = world_time - e.last_time;
             if dt >= 0.0 && dt < REFRESH_SECS && (dx * dx + dy * dy + dz * dz) < MAX_DIST_SQ {
-                return true;
+                true
+            } else {
+                e.x = loc.x;
+                e.y = loc.y;
+                e.z = loc.z;
+                e.last_time = world_time;
+                false
             }
-            e.x = loc.x;
-            e.y = loc.y;
-            e.z = loc.z;
-            e.last_time = world_time;
-            return false;
-        }
-        let slot = if let Some(i) = free_idx {
-            i
-        } else if sc.used_len < sc.entries.len() {
-            let i = sc.used_len;
-            sc.used_len += 1;
-            i
         } else {
-            let s = sc.next_evict;
-            sc.next_evict = (s + 1) & 255;
-            s
-        };
-        sc.entries[slot] = StasisEntry { character, x: loc.x, y: loc.y, z: loc.z, last_time: world_time, valid: true };
-        false
-    });
+            let slot = if let Some(i) = free_idx {
+                i
+            } else if sc.used_len < sc.entries.len() {
+                let i = sc.used_len;
+                sc.used_len += 1;
+                i
+            } else {
+                let s = sc.next_evict;
+                sc.next_evict = (s + 1) & 255;
+                s
+            };
+            sc.entries[slot] = StasisEntry { character, x: loc.x, y: loc.y, z: loc.z, last_time: world_time, valid: true };
+            false
+        }
+    };
 
     if !should_skip {
         original(world, character, at);
@@ -217,13 +217,11 @@ impl DedupViewers {
     }
 }
 
-thread_local! {
-    static DEDUP_VIEWERS: RefCell<DedupViewers> = const { RefCell::new(DedupViewers::new()) };
-}
+static DEDUP_VIEWERS: GtConstCell<DedupViewers> = GtConstCell::new(DedupViewers::new());
 
 fn note_viewer(at: FVector) {
     let frame = gframe_counter();
-    DEDUP_VIEWERS.with(|cell| cell.borrow_mut().record(frame, at));
+    unsafe { DEDUP_VIEWERS.get_mut().record(frame, at) };
 }
 
 /// Fallback player-pawn positions from `GameState->PlayerArray` when `TickStasisForCharacter`
@@ -261,7 +259,7 @@ pub(crate) fn fill_active_viewer_positions(out: &mut Vec<FVector>) {
         return;
     }
     let frame = gframe_counter();
-    DEDUP_VIEWERS.with(|cell| cell.borrow().fill(frame, out));
+    unsafe { DEDUP_VIEWERS.get().fill(frame, out) };
 }
 
 pub(crate) fn active_viewer_positions() -> Vec<FVector> {
@@ -293,7 +291,7 @@ fn viewer_within(at: FVector, dist: f32) -> bool {
     }
     let frame = gframe_counter();
     let d2 = dist * dist;
-    DEDUP_VIEWERS.with(|cell| cell.borrow().any_within(frame, at, d2))
+    unsafe { DEDUP_VIEWERS.get().any_within(frame, at, d2) }
 }
 
 // ---------------------------------------------------------------------------
@@ -310,7 +308,7 @@ const BUFF_NEAR_CM: f32 = 100_000.0;
 
 pub(crate) extern "C" fn primal_buff_tick(buff: usize, dt: f32) {
     let original: extern "C" fn(usize, f32) = unsafe { std::mem::transmute(BUFF_TICK_ORIG.load(Ordering::Relaxed)) };
-    if active(BIT_FAR_BUFFS) && ownerless_buff(buff) {
+    if active_gt_fast(BIT_FAR_BUFFS) && ownerless_buff(buff) {
         if let Some(at) = actor_root_location(buff)
             && !viewer_within(at, BUFF_NEAR_CM)
         {

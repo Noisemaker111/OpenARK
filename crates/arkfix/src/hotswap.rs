@@ -68,6 +68,8 @@ static ACTIVE_END_FRAME: AtomicUsize = AtomicUsize::new(0);
 static TICKS_TOTAL: AtomicU64 = AtomicU64::new(0);
 static HOST_LIVEMODS_CMD: AtomicUsize = AtomicUsize::new(0);
 static HOST_LIVEMODS_TAP: AtomicUsize = AtomicUsize::new(0);
+static HOST_LIVEMODS_TICK: AtomicUsize = AtomicUsize::new(0);
+static HOST_LIVEMODS_DIR_PTR: AtomicUsize = AtomicUsize::new(0);
 static HOST_LIVE_WS: AtomicUsize = AtomicUsize::new(0);
 
 /// Gen-1 thread-safe registry of original UFunction::Func pointers for `livemods` RPC hooks.
@@ -111,7 +113,7 @@ struct LiveModsFns {
 
 type ActivateFn = unsafe extern "C" fn(*const ArkfixHostV1, *mut u32, *mut u32) -> i32;
 
-const WATCH_EVERY: Duration = Duration::from_millis(5);
+const WATCH_EVERY: Duration = Duration::from_millis(50);
 const PERIODIC_STAT_FALLBACK: Duration = Duration::from_millis(1000);
 
 struct HostRuntime {
@@ -411,16 +413,21 @@ extern "C" fn host_end_frame(mgr: usize) {
         }
     }
     let ticks = TICKS_TOTAL.fetch_add(1, Ordering::Relaxed) + 1;
-    poll_host_events(ticks);
+    // Check host hot-swap / ping events every 4th tick (~30 Hz = <=33 ms response, 0 mutex on 3/4 ticks).
+    if (ticks & 3) == 0 {
+        poll_host_events(ticks);
+    }
 }
 
 /// Runs strictly between frames (after `EndFrame` returns) to answer pings and hot-swap `libarkfix.so`.
 fn poll_host_events(ticks: u64) {
     let Ok(mut rt) = host_rt().try_lock() else { return };
-    let dir = resolve_state_dir(&mut rt);
+    if !rt.state_dir_init {
+        let _ = resolve_state_dir(&mut rt);
+    }
 
     if !rt.boot_receipt_written
-        && let Some(ref d) = dir
+        && let Some(ref d) = rt.state_dir
     {
         write_arkfix_receipt(
             d,
@@ -449,6 +456,7 @@ fn poll_host_events(ticks: u64) {
         return;
     }
     rt.last_arkfix_poll = now;
+    let dir = rt.state_dir.clone();
 
     // 1. Check for `libarkfix.so` hot-swap first so a ping immediately after sees the new hash.
     if hotswap_allowed()
@@ -627,6 +635,16 @@ pub fn plan_arkfix_reload(candidate_sha: &str, active_sha: &str, has_hotswap_sym
 
 /// Host-owned `livemods` hot-reloader & ticker, called from `game_mode_tick` via `ArkfixHostV1`.
 unsafe extern "C" fn host_tick_livemods(gm: usize) {
+    // Steady-state zero-mutex fast path: 7 out of 8 ticks (~15 Hz hot-reload poll) dispatch directly
+    // to the loaded `livemods_tick_v2` without locking `HOST_RT` or calling `Instant::now()`.
+    let fast_tick = HOST_LIVEMODS_TICK.load(Ordering::Acquire);
+    let fast_dir = HOST_LIVEMODS_DIR_PTR.load(Ordering::Acquire);
+    if fast_tick != 0 && fast_dir != 0 && (TICKS_TOTAL.load(Ordering::Relaxed) & 7) != 0 {
+        let f: unsafe extern "C" fn(*const c_char, usize) = unsafe { std::mem::transmute(fast_tick) };
+        unsafe { f(fast_dir as *const c_char, gm) };
+        return;
+    }
+
     let fns_opt: Option<LiveModsFns>;
     let dir_ptr: *const c_char;
     // Defer writing the success receipt until after the first `(fns.tick)` completes so callers
@@ -707,6 +725,7 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
                                     rt.livemods_gen += 1;
                                     rt.livemods_sha256 = hash.clone();
                                     rt.livemods_fns = Some(fns);
+                                    HOST_LIVEMODS_TICK.store(fns.tick as usize, Ordering::Release);
                                     HOST_LIVEMODS_CMD.store(fns.command as usize, Ordering::Release);
                                     HOST_LIVEMODS_TAP.store(fns.tap, Ordering::Release);
                                     eprintln!(
@@ -736,6 +755,9 @@ unsafe extern "C" fn host_tick_livemods(gm: usize) {
             && let Some(d) = resolve_state_dir(&mut rt)
         {
             rt.livemods_dir_cstr = CString::new(d.as_os_str().as_encoded_bytes()).ok();
+            if let Some(ref c) = rt.livemods_dir_cstr {
+                HOST_LIVEMODS_DIR_PTR.store(c.as_ptr() as usize, Ordering::Release);
+            }
         }
         fns_opt = rt.livemods_fns;
         dir_ptr = rt.livemods_dir_cstr.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());

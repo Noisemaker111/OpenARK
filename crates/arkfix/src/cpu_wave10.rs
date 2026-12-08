@@ -1,5 +1,5 @@
 //! Wave 10 CPU optimizations: inline PhysX task dispatch, headless render-fence skip, and exact O(1) latent-action probe.
-use crate::{BIT_FAST_LATENT, BIT_NO_RENDER_SYNC, BIT_PHYSX_INLINE, active};
+use crate::{BIT_FAST_LATENT, BIT_NO_RENDER_SYNC, BIT_PHYSX_INLINE, active_gt_fast};
 use ark_server_abi::offsets::{
     GUOBJECT_CHUNKS, GUOBJECT_NUM, LATENT_ACTIONS_HASH_SIZE, LATENT_ACTIONS_INLINE_HASH, LATENT_ACTIONS_SEC_HASH,
     LATENT_DEAD_OBJECTS_NUM, LATENT_PAIR_NEXT_ID, LATENT_PAIR_STRIDE, OBJ_INDEX, PX_DISPATCHER_RUN_PROFILED,
@@ -15,7 +15,7 @@ pub(crate) static PROCESS_LATENT_ORIG: AtomicUsize = AtomicUsize::new(0);
 /// matching PhysX's own `mNumThreads == 0` path at 0x3b36b54..0x3b36ba4) instead of waking
 /// worker threads via `SyncImpl::set` (`pthread_cond_broadcast` / `futex_wake`).
 pub(crate) extern "C" fn px_submit_task_inline(dispatcher: usize, task: usize) {
-    if active(BIT_PHYSX_INLINE) && dispatcher >= 0x10000 && task >= 0x10000 {
+    if active_gt_fast(BIT_PHYSX_INLINE) && dispatcher >= 0x10000 && task >= 0x10000 {
         unsafe {
             if *((dispatcher + PX_DISPATCHER_RUN_PROFILED) as *const u8) == 0 {
                 let vt = *(task as *const *const usize);
@@ -37,7 +37,7 @@ pub(crate) extern "C" fn px_submit_task_inline(dispatcher: usize, task: usize) {
 /// Skips `FFrameEndSync::Sync` (0x294d5f0) on the headless dedicated server so the game thread
 /// stops enqueuing a `FRenderCommandFence` and waking `RenderThread 0` via `futex_wake` 120x/s.
 pub(crate) extern "C" fn frame_end_sync(this: usize, allow_one_frame_lag: u8) {
-    if active(BIT_NO_RENDER_SYNC) {
+    if active_gt_fast(BIT_NO_RENDER_SYNC) {
         return;
     }
     let original: extern "C" fn(usize, u8) = unsafe { std::mem::transmute(FRAME_END_SYNC_ORIG.load(Ordering::Relaxed)) };

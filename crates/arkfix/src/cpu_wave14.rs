@@ -1,6 +1,7 @@
 //! Wave 14/15 active-CPU wins: idle RCON `select()` throttling (`BIT_THROTTLE_RCON`) and
 //! lock-free, TLS-free stock-30Hz rate normalization for high-tick-rate world maintenance loops
 //! (`BIT_THROTTLE_WORLD_LOOPS`).
+use crate::gt_cell::GtLazyCell;
 use crate::{BIT_THROTTLE_RCON, BIT_THROTTLE_WORLD_LOOPS, active_gt_fast};
 use ark_server_abi::hash::FastPtrMap;
 use ark_server_abi::offsets::{
@@ -8,7 +9,6 @@ use ark_server_abi::offsets::{
     UFUNCTION_FLAGS, UOBJECT_FIND_FUNCTION_CHECKED,
 };
 use ark_server_abi::ue::gframe_counter;
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 pub(crate) static RCON_TICK_ORIG: AtomicUsize = AtomicUsize::new(0);
@@ -34,11 +34,9 @@ static TAG_FRIENDLY_SEQ: AtomicU64 = AtomicU64::new(0);
 static THROTTLED_TICK_SEQ: AtomicU64 = AtomicU64::new(0);
 static PERF_THROTTLED_SEQ: AtomicU64 = AtomicU64::new(0);
 
-thread_local! {
-    /// Per-`UClass*` cache for `AActor::PerformanceThrottledTick`:
-    /// `0` = empty non-native `BlueprintImplementableEvent` stub (no-op), `1` = has script/native body.
-    static PERF_TICK_CLASS_CACHE: RefCell<FastPtrMap<u8>> = RefCell::new(FastPtrMap::new(1024));
-}
+/// Per-`UClass*` cache for `AActor::PerformanceThrottledTick`:
+/// `0` = empty non-native `BlueprintImplementableEvent` stub (no-op), `1` = has script/native body.
+static PERF_TICK_CLASS_CACHE: GtLazyCell<FastPtrMap<u8>> = GtLazyCell::new();
 
 #[inline]
 pub(crate) fn enter_game_mode_tick(delta: f32) {
@@ -133,23 +131,22 @@ pub(crate) extern "C" fn fast_throttled_tick(actor: usize) {
 
 #[inline]
 unsafe fn class_has_perf_throttled_impl(actor: usize, cls: usize) -> bool {
-    PERF_TICK_CLASS_CACHE.with(|cell| {
-        if let Some(v) = cell.borrow().get(cls) {
-            return v != 0;
-        }
-        let fname = unsafe { *(NAME_PERF_THROTTLED_TICK_SLOT as *const u64) };
-        let find_fn: extern "C" fn(usize, u64) -> usize = unsafe { std::mem::transmute(UOBJECT_FIND_FUNCTION_CHECKED) };
-        let func = find_fn(actor, fname);
-        let has_impl = if func < 0x10000 {
-            false
-        } else {
-            let flags = unsafe { *((func + UFUNCTION_FLAGS) as *const u32) };
-            let script_num = unsafe { *((func + STRUCT_SCRIPT + 8) as *const i32) };
-            (flags & FUNC_NATIVE) != 0 || script_num > 0
-        };
-        cell.borrow_mut().insert(cls, u8::from(has_impl));
-        has_impl
-    })
+    let cache = unsafe { PERF_TICK_CLASS_CACHE.get_or_init(|| FastPtrMap::new(1024)) };
+    if let Some(v) = cache.get(cls) {
+        return v != 0;
+    }
+    let fname = unsafe { *(NAME_PERF_THROTTLED_TICK_SLOT as *const u64) };
+    let find_fn: extern "C" fn(usize, u64) -> usize = unsafe { std::mem::transmute(UOBJECT_FIND_FUNCTION_CHECKED) };
+    let func = find_fn(actor, fname);
+    let has_impl = if func < 0x10000 {
+        false
+    } else {
+        let flags = unsafe { *((func + UFUNCTION_FLAGS) as *const u32) };
+        let script_num = unsafe { *((func + STRUCT_SCRIPT + 8) as *const i32) };
+        (flags & FUNC_NATIVE) != 0 || script_num > 0
+    };
+    cache.insert(cls, u8::from(has_impl));
+    has_impl
 }
 
 pub(crate) extern "C" fn fast_perf_throttled_tick(actor: usize) {
