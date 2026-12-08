@@ -1,176 +1,25 @@
-//! Map-load speedups for `ShooterGame.exe` (both PC and Wine on the VPS):
+//! FWindowsPlatformFile read-only asset directory index, OpenRead fast-miss hook, and mutation invalidation.
 //!
-//! 1. `ULinkerLoad::CreateExport`: swaps `GObjLoaded.AddUnique` -> `Emplace` (eliminates
-//!    O(N²) 212 s first-join freeze; `-noarkloadfix` disables all load fixes).
-//! 2. `TCString<wchar_t>::Stristr`: folds ASCII inline instead of calling CRT `towupper`
-//!    through the IAT for every character (15–24% of game thread during map load;
-//!    `-noarkstristrfix` disables).
-//! 3. `FWindowsPlatformFile` directory index: indexes read-only game asset folders
-//!    (`\seekfreecontent\`, `\content\`) via one `FindFirstFileW` per directory so the
-//!    ~280,866 `FileExists` checks per map load (202,440 for missing files — especially
-//!    brutal under Wine on Linux ext4 where every missing file triggers a case-insensitive
-//!    `opendir`+`readdir` scan over `wineserver`) become ~40 ns hash lookups. Any write,
-//!    delete, rename, or mkdir on `FWindowsPlatformFile`, plus mod installs/mounts,
-//!    invalidates the index (`-noarkfileindex` disables).
+//! Indexes read-only game asset folders (`\shootergame\seekfreecontent\`, `\shootergame\content\`,
+//! `\engine\content\`) via one `FindFirstFileW` per directory so missing-file probes in
+//! `FileExists`, `DirectoryExists`, and `OpenRead` resolve in ~40 ns without calling `CreateFileW`
+//! (eliminating multi-ten-second menu & map-load stalls). Any write, delete, rename, mkdir, or
+//! live-mod mount invalidates the index.
+
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
 use std::sync::{OnceLock, RwLock};
 
-use crate::call_sites::{Add, adds_to};
-
-const SYM_CREATE_EXPORT: &str = "?CreateExport@ULinkerLoad@@AEAAPEAVUObject@@H@Z";
-const SYM_OBJ_LOADED: &str = "?GObjLoaded@@3V?$TArray@PEAVUObject@@V?$TSizedDefaultAllocator@$0CA@@@@@A";
-
-pub fn install() {
-    if crate::has_switch("-noarkloadfix") {
-        return;
-    }
-    if !crate::has_switch("-noarkstristrfix") {
-        install_stristr();
-    }
-    if !crate::has_switch("-noarkfileindex") {
-        install_file_index();
-    }
-    install_create_export();
-}
-
-fn install_create_export() {
-    let Some(s) = crate::symbols() else { return };
-    let base = crate::exe_base();
-    let (Some(f), Some(list)) = (s.rva(SYM_CREATE_EXPORT), s.rva(SYM_OBJ_LOADED)) else {
-        crate::log("loadfix: CreateExport or GObjLoaded not in the PDB");
-        return;
-    };
-    let start = base + f as usize;
-    // The function's end: the next symbol after it.
-    let len = s.iter().map(|(_, r)| r).filter(|&r| r > f).min().map_or(0x1000, |r| (r - f) as usize).min(0x4000);
-    let code = unsafe { std::slice::from_raw_parts(start as *const u8, len) };
-    let adds = adds_to(code, start, base + list as usize);
-    let name = |target: usize| s.iter().find(|(_, r)| base + *r as usize == target).map(|(n, _)| n.to_string()).unwrap_or_default();
-    let unique: Vec<&Add> = adds.iter().filter(|a| name(a.target).contains("AddUniqueImpl")).collect();
-    let Some(emplace) = adds.iter().map(|a| a.target).find(|&t| name(t).contains("Emplace")) else {
-        crate::log(&format!("loadfix: no plain add to GObjLoaded in CreateExport ({} adds); left as is", adds.len()));
-        return;
-    };
-    let [site] = unique[..] else {
-        if unique.is_empty() && crate::host::is_hotswap() {
-            crate::log("loadfix: CreateExport already patched");
-            return;
-        }
-        crate::log(&format!("loadfix: {} AddUnique calls to GObjLoaded in CreateExport, expected 1; left as is", unique.len()));
-        return;
-    };
-    let call = start + site.at;
-    let rel = (emplace as isize - (call + 5) as isize) as i32;
-    let expected = unsafe { std::slice::from_raw_parts((call + 1) as *const u8, 4) };
-    if unsafe { crate::host::patch_bytes_once(call + 1, expected, &rel.to_le_bytes()) }.is_err() {
-        crate::log("loadfix: patch_bytes_once failed on CreateExport");
-        return;
-    }
-    crate::log("loadfix: CreateExport adds to GObjLoaded without searching it");
-}
-
-// ---------------------------------------------------------------------------
-// 2. Inline ASCII TCString<wchar_t>::Stristr
-// ---------------------------------------------------------------------------
-
-const SYM_STRISTR: &str = "?Stristr@?$TCString@_W@@SAPEB_WPEB_W0@Z";
-static TOWUPPER: AtomicUsize = AtomicUsize::new(0);
-static WCSNICMP: AtomicUsize = AtomicUsize::new(0);
-
-type Towupper = unsafe extern "C" fn(u16) -> u16;
-type Wcsnicmp = unsafe extern "C" fn(*const u16, *const u16, usize) -> i32;
-
-#[inline]
-fn upper(c: u16) -> u16 {
-    if c < 128 {
-        if (b'a' as u16..=b'z' as u16).contains(&c) { c - 32 } else { c }
-    } else {
-        unsafe { std::mem::transmute::<usize, Towupper>(TOWUPPER.load(Acquire))(c) }
-    }
-}
-
-unsafe fn nicmp(a: *const u16, b: *const u16, n: usize) -> i32 {
-    for i in 0..n {
-        let (x, y) = unsafe { (*a.add(i), *b.add(i)) };
-        if x >= 128 || y >= 128 {
-            return unsafe { std::mem::transmute::<usize, Wcsnicmp>(WCSNICMP.load(Acquire))(a.add(i), b.add(i), n - i) };
-        }
-        if upper(x) != upper(y) {
-            return 1;
-        }
-        if x == 0 {
-            return 0;
-        }
-    }
-    0
-}
-
-unsafe extern "system" fn stristr(s: *const u16, find: *const u16) -> *const u16 {
-    if s.is_null() {
-        return std::ptr::null();
-    }
-    let first = upper(unsafe { *find });
-    if first == 0 {
-        return std::ptr::null();
-    }
-    let mut rest = 0;
-    while unsafe { *find.add(rest + 1) } != 0 {
-        rest += 1;
-    }
-    let mut p = s;
-    loop {
-        let c = unsafe { *p };
-        if c == 0 {
-            return std::ptr::null();
-        }
-        if upper(c) == first && unsafe { nicmp(p.add(1), find.add(1), rest) } == 0 {
-            return p;
-        }
-        p = unsafe { p.add(1) };
-    }
-}
-
-fn install_stristr() {
-    let Some(s) = crate::symbols() else { return };
-    let base = crate::exe_base();
-    let at = |n: &str| s.rva(n).map(|r| base + r as usize);
-    let (Some(f), Some(iat_up), Some(iat_cmp)) = (at(SYM_STRISTR), at("__imp_towupper"), at("__imp__wcsnicmp")) else {
-        crate::log("loadfix: Stristr or its CRT imports not in the PDB");
-        return;
-    };
-    let rva = (f - base) as u32;
-    let len = s.iter().map(|(_, r)| r).filter(|&r| r > rva).min().map_or(0, |r| (r - rva) as usize).min(0x400);
-    let code = unsafe { std::slice::from_raw_parts(f as *const u8, len) };
-    let calls: Vec<usize> = (0..len.saturating_sub(6))
-        .filter(|&i| code[i] == 0xFF && code[i + 1] == 0x15)
-        .map(|i| (f + i + 6).wrapping_add_signed(i32::from_le_bytes(code[i + 2..i + 6].try_into().unwrap()) as isize))
-        .collect();
-    let (ups, cmps) = (calls.iter().filter(|&&a| a == iat_up).count(), calls.iter().filter(|&&a| a == iat_cmp).count());
-    if len < 14 || ups != 2 || cmps != 1 || calls.len() != 3 {
-        crate::log(&format!("loadfix: Stristr is not the expected code ({} import calls: {ups} towupper, {cmps} _wcsnicmp); left as is", calls.len()));
-        return;
-    }
-    TOWUPPER.store(unsafe { *(iat_up as *const usize) }, Release);
-    WCSNICMP.store(unsafe { *(iat_cmp as *const usize) }, Release);
-    if unsafe { crate::host::hook_replace(f, &code[..14], stristr as *const () as usize) }.is_err() {
-        crate::log("loadfix: hook_replace failed on Stristr");
-        return;
-    }
-    crate::log("loadfix: Stristr folds ASCII itself instead of calling towupper per character");
-}
-
-// ---------------------------------------------------------------------------
-// 3. FWindowsPlatformFile Directory Index for Content / SeekFreeContent
-// ---------------------------------------------------------------------------
+use crate::ue::wide_ptr_to_string;
 
 type PathBoolFn = unsafe extern "system" fn(*mut c_void, *const u16) -> bool;
 type MoveFileFn = unsafe extern "system" fn(*mut c_void, *const u16, *const u16) -> bool;
+type OpenReadFn = unsafe extern "system" fn(*mut c_void, *const u16) -> *mut c_void;
 type OpenWriteFn = unsafe extern "system" fn(*mut c_void, *const u16, bool, bool) -> *mut c_void;
 
 static ORIG_FILE_EXISTS: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_DIR_EXISTS: OnceLock<PathBoolFn> = OnceLock::new();
+static ORIG_OPEN_READ: OnceLock<OpenReadFn> = OnceLock::new();
 static ORIG_DELETE_FILE: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_MOVE_FILE: OnceLock<MoveFileFn> = OnceLock::new();
 static ORIG_OPEN_WRITE: OnceLock<OpenWriteFn> = OnceLock::new();
@@ -185,8 +34,6 @@ enum DirEntry {
 }
 
 static DIR_INDEX: OnceLock<RwLock<HashMap<String, DirEntry>>> = OnceLock::new();
-static IDX_HITS: AtomicU64 = AtomicU64::new(0);
-static IDX_SCANS: AtomicU64 = AtomicU64::new(0);
 
 fn dir_index() -> &'static RwLock<HashMap<String, DirEntry>> {
     DIR_INDEX.get_or_init(|| RwLock::new(HashMap::with_capacity(2048)))
@@ -203,8 +50,8 @@ pub fn invalidate_file_index() {
 
 /// Normalizes a Windows/UE4 path (relative to `base_dir` if not drive-rooted) into
 /// lowercase `\`-separated form with `.` and `..` collapsed. Returns `None` for UNC or
-/// unusual paths we should pass straight through to Windows.
-fn normalize_path(raw: &str, base_dir: &str) -> Option<String> {
+/// unusual paths that should pass straight through to Windows.
+pub(crate) fn normalize_path(raw: &str, base_dir: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
         return None;
@@ -254,7 +101,7 @@ fn normalize_path(raw: &str, base_dir: &str) -> Option<String> {
 
 /// Only index read-only game asset trees (`\shootergame\content\`, `\shootergame\seekfreecontent\`,
 /// `\engine\content\`) — never `\saved\`, `\config\`, or `\binaries\`.
-fn is_indexable_asset_path(norm_lower: &str) -> bool {
+pub(crate) fn is_indexable_asset_path(norm_lower: &str) -> bool {
     norm_lower.contains(r"\shootergame\content\")
         || norm_lower.contains(r"\shootergame\seekfreecontent\")
         || norm_lower.ends_with(r"\shootergame\seekfreecontent")
@@ -262,12 +109,30 @@ fn is_indexable_asset_path(norm_lower: &str) -> bool {
 }
 
 /// Returns `(parent_dir, leaf_name)` for a normalized path.
-fn split_parent_leaf(norm: &str) -> Option<(&str, &str)> {
+pub(crate) fn split_parent_leaf(norm: &str) -> Option<(&str, &str)> {
     let idx = norm.rfind('\\')?;
     if idx < 2 || idx + 1 >= norm.len() {
         return None;
     }
     Some((&norm[..idx], &norm[idx + 1..]))
+}
+
+/// Pure fast-miss decision for `FWindowsPlatformFile::OpenRead`: returns `true` only when
+/// `raw_path` resolves inside a read-only asset folder and the directory index proves the
+/// file does not exist (`Some(false)`), allowing `OpenRead` to return `null_mut()` without
+/// invoking `CreateFileW`.
+pub(crate) fn should_fast_miss_open_read(
+    raw_path: &str,
+    base_dir: &str,
+    lookup: impl FnOnce(&str) -> Option<bool>,
+) -> bool {
+    let Some(norm) = normalize_path(raw_path, base_dir) else {
+        return false;
+    };
+    if !is_indexable_asset_path(&norm) {
+        return false;
+    }
+    lookup(&norm) == Some(false)
 }
 
 #[repr(C)]
@@ -291,11 +156,9 @@ unsafe extern "system" {
     fn FindClose(find_file: *mut c_void) -> i32;
 }
 
-/// Scans one directory with `FindFirstFileW("<dir>\\*")` to build its exact file + subdir sets.
 fn scan_dir(dir: &str) -> DirEntry {
     const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
     const INVALID_HANDLE: *mut c_void = -1isize as *mut c_void;
-    IDX_SCANS.fetch_add(1, Relaxed);
     let mut pattern: Vec<u16> = dir.encode_utf16().collect();
     pattern.push(b'\\' as u16);
     pattern.push(b'*' as u16);
@@ -325,25 +188,12 @@ fn scan_dir(dir: &str) -> DirEntry {
     DirEntry::Present { files, dirs }
 }
 
-fn wide_to_string(p: *const u16) -> Option<String> {
-    if p.is_null() {
-        return None;
-    }
-    let len = (0..1024).take_while(|&i| unsafe { *p.add(i) } != 0).count();
-    if len == 0 || len == 1024 {
-        return None;
-    }
-    Some(String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, len) }))
-}
-
-/// Checks if `parent` or any indexable ancestor is already cached as `Missing`, or scans `parent` once.
 fn lookup_indexed(norm: &str, want_dir: bool) -> Option<bool> {
     let (parent, leaf) = split_parent_leaf(norm)?;
     let map_lock = dir_index();
     {
         let map = map_lock.read().ok()?;
         if let Some(entry) = map.get(parent) {
-            IDX_HITS.fetch_add(1, Relaxed);
             return Some(match entry {
                 DirEntry::Missing => false,
                 DirEntry::Present { files, dirs } => {
@@ -351,14 +201,12 @@ fn lookup_indexed(norm: &str, want_dir: bool) -> Option<bool> {
                 }
             });
         }
-        // Check if an ancestor directory (e.g. `...\shootergame\seekfreecontent`) is already known missing!
         let mut cur = parent;
         while let Some((anc, _)) = split_parent_leaf(cur) {
             if !is_indexable_asset_path(cur) {
                 break;
             }
             if let Some(DirEntry::Missing) = map.get(anc) {
-                IDX_HITS.fetch_add(1, Relaxed);
                 return Some(false);
             }
             cur = anc;
@@ -394,7 +242,7 @@ fn lookup_indexed(norm: &str, want_dir: bool) -> Option<bool> {
 }
 
 unsafe extern "system" fn file_exists_hook(this: *mut c_void, path: *const u16) -> bool {
-    if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_to_string(path)) {
+    if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
         if let Some(norm) = normalize_path(&raw, base) {
             if is_indexable_asset_path(&norm) {
                 if let Some(ans) = lookup_indexed(&norm, false) {
@@ -407,7 +255,7 @@ unsafe extern "system" fn file_exists_hook(this: *mut c_void, path: *const u16) 
 }
 
 unsafe extern "system" fn dir_exists_hook(this: *mut c_void, path: *const u16) -> bool {
-    if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_to_string(path)) {
+    if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
         if let Some(norm) = normalize_path(&raw, base) {
             if is_indexable_asset_path(&norm) {
                 if let Some(ans) = lookup_indexed(&norm, true) {
@@ -419,8 +267,17 @@ unsafe extern "system" fn dir_exists_hook(this: *mut c_void, path: *const u16) -
     unsafe { ORIG_DIR_EXISTS.get().unwrap()(this, path) }
 }
 
+unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) -> *mut c_void {
+    if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
+        if should_fast_miss_open_read(&raw, base, |norm| lookup_indexed(norm, false)) {
+            return std::ptr::null_mut();
+        }
+    }
+    unsafe { ORIG_OPEN_READ.get().unwrap()(this, path) }
+}
+
 fn maybe_invalidate_path(path: *const u16) {
-    if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_to_string(path)) {
+    if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
         if let Some(norm) = normalize_path(&raw, base) {
             if is_indexable_asset_path(&norm) {
                 invalidate_file_index();
@@ -455,11 +312,8 @@ unsafe extern "system" fn delete_dir_hook(this: *mut c_void, path: *const u16) -
     unsafe { ORIG_DELETE_DIR.get().unwrap()(this, path) }
 }
 
-fn install_file_index() {
-    let Some(s) = crate::symbols() else { return };
-    let base = crate::exe_base();
-    let at = |n: &str| s.rva(n).map(|r| base + r as usize);
-    let Some(vt) = at("??_7FWindowsPlatformFile@@6B@") else {
+pub(super) fn install() {
+    let Some(vt) = crate::ue::sym("??_7FWindowsPlatformFile@@6B@") else {
         crate::log("loadfix: no FWindowsPlatformFile vtable for file index");
         return;
     };
@@ -468,11 +322,10 @@ fn install_file_index() {
     let _ = dir_index();
 
     let mut patched = 0usize;
-    let mut patch = |sym: &str, hook: usize, keep: &dyn Fn(usize)| {
-        let Some(f) = at(sym) else { return };
+    let mut patch = |sym_name: &str, hook: usize, keep: &dyn Fn(usize)| {
+        let Some(f) = crate::ue::sym(sym_name) else { return };
         keep(f);
-        let slot = AtomicUsize::new(0);
-        if unsafe { crate::host::hook_vtable(vt, 64, f, hook, &slot) }.is_ok() {
+        if unsafe { crate::host::hook_vtable_cached(vt, 64, f, hook) }.is_ok() {
             patched += 1;
         }
     };
@@ -483,6 +336,9 @@ fn install_file_index() {
         });
         patch("?DirectoryExists@FWindowsPlatformFile@@UEAA_NPEB_W@Z", dir_exists_hook as PathBoolFn as usize, &|f| {
             let _ = ORIG_DIR_EXISTS.set(std::mem::transmute::<usize, PathBoolFn>(f));
+        });
+        patch("?OpenRead@FWindowsPlatformFile@@UEAAPEAVIFileHandle@@PEB_W@Z", open_read_hook as OpenReadFn as usize, &|f| {
+            let _ = ORIG_OPEN_READ.set(std::mem::transmute::<usize, OpenReadFn>(f));
         });
         patch("?DeleteFile@FWindowsPlatformFile@@UEAA_NPEB_W@Z", delete_file_hook as PathBoolFn as usize, &|f| {
             let _ = ORIG_DELETE_FILE.set(std::mem::transmute::<usize, PathBoolFn>(f));
@@ -507,60 +363,6 @@ fn install_file_index() {
 mod tests {
     use super::*;
 
-    unsafe extern "C" fn crt_upper(c: u16) -> u16 {
-        char::from_u32(c as u32).map_or(c, |ch| {
-            let mut u = ch.to_uppercase();
-            match (u.next(), u.next()) {
-                (Some(x), None) if (x as u32) < 0x10000 => x as u16,
-                _ => c,
-            }
-        })
-    }
-    unsafe extern "C" fn crt_nicmp(a: *const u16, b: *const u16, n: usize) -> i32 {
-        for i in 0..n {
-            let (x, y) = unsafe { (crt_upper(*a.add(i)), crt_upper(*b.add(i))) };
-            if x != y {
-                return x as i32 - y as i32;
-            }
-            if x == 0 {
-                return 0;
-            }
-        }
-        0
-    }
-
-    fn reference(s: &[u16], find: &[u16]) -> Option<usize> {
-        let first = unsafe { crt_upper(find[0]) };
-        let rest = find.iter().position(|&c| c == 0).unwrap() as isize - 1;
-        let mut i = 0;
-        while s[i] != 0 {
-            if unsafe { crt_upper(s[i]) } == first && unsafe { crt_nicmp(s[i + 1..].as_ptr(), find[1..].as_ptr(), rest as usize) } == 0 {
-                return Some(i);
-            }
-            i += 1;
-        }
-        None
-    }
-
-    #[test]
-    fn stristr_matches_engine_reference() {
-        TOWUPPER.store(crt_upper as Towupper as usize, Relaxed);
-        WCSNICMP.store(crt_nicmp as Wcsnicmp as usize, Relaxed);
-        let w = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        let hay = ["/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP_C", "Engine-INI:Foo", "ÄÖÜäöü/ünder", "", "aaab", ":"];
-        let needles = [".", ":", "rex_c", "REX_CHARACTER_BP.", "engine-ini:", "äö", "ÜNDER", "aab", "b", "zz", "x"];
-        for h in hay {
-            for n in needles {
-                let (hw, nw) = (w(h), w(n));
-                let got = unsafe { stristr(hw.as_ptr(), nw.as_ptr()) };
-                let got = (!got.is_null()).then(|| unsafe { got.offset_from(hw.as_ptr()) } as usize);
-                assert_eq!(got, reference(&hw, &nw), "{h:?} / {n:?}");
-            }
-        }
-        let empty = w("");
-        assert!(unsafe { stristr(w("abc").as_ptr(), empty.as_ptr()) }.is_null());
-    }
-
     #[test]
     fn normalize_path_and_indexable_filter() {
         let base = r"z:\srv\ark\winclient\slots\1\game\shootergame\binaries\win64";
@@ -575,5 +377,30 @@ mod tests {
         let (p, l) = split_parent_leaf(&norm).unwrap();
         assert_eq!(p, r"z:\srv\ark\winclient\slots\1\game\shootergame\seekfreecontent\maps");
         assert_eq!(l, "theisland.umap");
+    }
+
+    #[test]
+    fn open_read_fast_miss_skips_only_definitely_missing_indexed_assets() {
+        let base = r"c:\steam\ark\shootergame\binaries\win64";
+
+        // Missing asset in SeekFreeContent or Content -> fast-miss (skip CreateFileW).
+        assert!(should_fast_miss_open_read("../../../ShooterGame/SeekFreeContent/Mods/123/Missing.uasset", base, |_| Some(false)));
+        assert!(should_fast_miss_open_read("../../../ShooterGame/Content/PrimalEarth/Missing.uasset", base, |_| Some(false)));
+
+        // Present or uncertain asset -> never fast-miss, fall through to CreateFileW.
+        assert!(!should_fast_miss_open_read("../../../ShooterGame/Content/PrimalEarth/Exists.uasset", base, |_| Some(true)));
+        assert!(!should_fast_miss_open_read("../../../ShooterGame/Content/PrimalEarth/Unknown.uasset", base, |_| None));
+
+        // Non-asset paths (Saved, Config, UNC) must never query the index or fast-miss.
+        let mut called = false;
+        assert!(!should_fast_miss_open_read("../../../ShooterGame/Saved/Config/GameUserSettings.ini", base, |_| {
+            called = true;
+            Some(false)
+        }));
+        assert!(!should_fast_miss_open_read(r"\\fileserver\share\ShooterGame\Content\x.uasset", base, |_| {
+            called = true;
+            Some(false)
+        }));
+        assert!(!called);
     }
 }

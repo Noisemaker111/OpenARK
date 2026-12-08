@@ -1,9 +1,24 @@
-//! Shared UE4 FFI types, vtable/code patching primitives, and secret redaction.
+//! Shared UE4 FFI types, PDB symbol resolver, frame counter, actor/pawn location readers, code patching, and secret redaction.
 
+pub mod fstring;
+pub mod win;
+
+pub use fstring::{FString, TArray, read_fstring, wide, wide_ptr_to_string};
+pub use win::{ark_has_focus, is_key_down, pe_image_size, renderer_name, switch_value};
+
+use core::ffi::c_void;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering::Acquire};
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+use crate::game::field::{AActor_RootComponent, AController_Pawn, USceneComponent_ComponentToWorld};
+
+/// Resolves a public symbol name to its live virtual address in the current exe.
+pub fn sym(name: &str) -> Option<usize> {
+    crate::symbols()?.addr_of(crate::exe_base(), name)
+}
 
 /// Demangled public symbol name for an RVA in the current exe's PDB.
 pub fn function_name(rva: u32) -> String {
@@ -28,23 +43,49 @@ pub fn function_name(rva: u32) -> String {
     }
 }
 
-#[repr(C)]
-pub struct FString {
-    pub data: *mut u16,
-    pub num: i32,
-    pub max: i32,
+static GFRAME_COUNTER_ADDR: OnceLock<usize> = OnceLock::new();
+
+/// Engine global `GFrameCounter` (u64 in UE4, low 32 bits returned; 0 if unresolved).
+#[inline]
+pub fn gframe_counter() -> u32 {
+    let addr = *GFRAME_COUNTER_ADDR.get_or_init(|| sym("?GFrameCounter@@3_KA").unwrap_or(0));
+    if addr == 0 {
+        return 0;
+    }
+    unsafe { *(addr as *const u64) as u32 }
 }
 
-pub fn read_fstring(s: *const FString) -> String {
-    if s.is_null() {
-        return String::new();
+/// Reads a `Copy` field at byte offset `off` inside a UE4 UObject/struct pointer.
+#[inline]
+pub unsafe fn read<T: Copy>(base: *const c_void, off: usize) -> T {
+    unsafe { *((base as *const u8).add(off) as *const T) }
+}
+
+#[inline]
+pub fn pawn_of(pc: *mut c_void) -> *mut c_void {
+    if pc.is_null() {
+        return std::ptr::null_mut();
     }
-    let (data, num) = unsafe { ((*s).data, (*s).num) };
-    if data.is_null() || num <= 1 {
-        return String::new();
+    unsafe { read(pc, AController_Pawn) }
+}
+
+/// Reads an `AActor`'s world translation (`RootComponent->ComponentToWorld.Translation`).
+#[inline]
+pub fn actor_location(actor: *const c_void) -> Option<[f32; 3]> {
+    if (actor as usize) < 0x10000 {
+        return None;
     }
-    let n = (num - 1).min(1024) as usize;
-    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(data, n) })
+    let root: *const c_void = unsafe { read(actor, AActor_RootComponent) };
+    if (root as usize) < 0x10000 {
+        return None;
+    }
+    Some(unsafe { read::<[f32; 3]>(root, USceneComponent_ComponentToWorld + 16) })
+}
+
+/// Reads the local player's world location from their `APlayerController`'s possessed pawn.
+#[inline]
+pub fn player_location(pc: *mut c_void) -> Option<[f32; 3]> {
+    actor_location(pawn_of(pc))
 }
 
 pub unsafe fn patch_bytes(dst: *mut u8, bytes: &[u8]) -> bool {
@@ -61,6 +102,19 @@ pub unsafe fn patch_bytes(dst: *mut u8, bytes: &[u8]) -> bool {
     true
 }
 
+/// Disables TrueSky's D3D11 overlay/frame callbacks (used by both headless and Vulkan modes).
+pub fn disable_truesky(tag: &str) {
+    for name in [
+        "?RenderFrame@FTrueSkyPlugin@@QEAAXAEAVFPostOpaqueRenderParameters@@@Z",
+        "?RenderOverlays@FTrueSkyPlugin@@QEAAXAEAVFPostOpaqueRenderParameters@@@Z",
+    ] {
+        match sym(name) {
+            Some(f) if unsafe { patch_bytes(f as *mut u8, &[0xc3]) } => {}
+            _ => crate::log(&format!("{tag}: could not skip {name}")),
+        }
+    }
+}
+
 /// Replaces every vtable entry equal to `original` in `UShooterEngine` / `UGameEngine`
 /// with `replacement`, routed through the loader's hook registry so hot-swaps swap the
 /// indirect stub target atomically.
@@ -68,7 +122,7 @@ pub fn patch_engine_vtables(
     at: &dyn Fn(&str) -> Option<usize>,
     original: usize,
     replacement: usize,
-    orig_slot: &std::sync::atomic::AtomicUsize,
+    orig_slot: &AtomicUsize,
 ) -> usize {
     let mut patched = 0;
     for vt in ["??_7UShooterEngine@@6BUObject@@@", "??_7UGameEngine@@6BUObject@@@"]
@@ -79,6 +133,7 @@ pub fn patch_engine_vtables(
             patched += 1;
         }
     }
+    let _ = orig_slot.load(Acquire);
     patched
 }
 

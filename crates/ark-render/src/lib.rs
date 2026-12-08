@@ -1,13 +1,15 @@
 //! Signed, hot-swappable client payload (`ark_payload.dll`) loaded by `d3d11.dll` (`ark-loader`).
 //!
 //! All detours, vtable hooks, and `UGameEngine::Tick` register through `LoaderHostV1` so
-//! newer signed payloads swap in between frames without restarting ARK. Addresses come
-//! from `ShooterGame.pdb` at load time, never hard-coded offsets.
+//! newer signed payloads swap in between frames without restarting ARK. Public function
+//! addresses are resolved from `ShooterGame.pdb` at load time.
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
+use ark_loader_abi::shared::{classify_exe_path, has_switch_in};
+pub(crate) use ark_loader_abi::shared::Exe;
 use ark_loader_abi::{LOADER_ABI_V1, LoaderHostV1, PayloadInfoV1};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
 
@@ -26,13 +28,14 @@ mod headless;
 mod hitreg;
 mod hooks;
 pub(crate) mod host;
+mod hud_toast;
 mod livemods;
 mod loadfix;
 mod mallocfix;
 mod modsync;
 mod pings;
 mod quietwindow;
-mod report;
+pub(crate) use diag::report;
 #[allow(dead_code, non_snake_case, clippy::all)]
 mod rhi {
     include!(concat!(env!("OUT_DIR"), "/rhi.rs"));
@@ -67,8 +70,11 @@ pub(crate) fn exe_dir() -> PathBuf {
     PathBuf::from(String::from_utf16_lossy(&buf[..n as usize])).parent().unwrap().to_path_buf()
 }
 
-/// Each exe logs to its own file: a client and a local server can run from one folder.
+/// Each exe logs to its own file: routes through the loader's single writer when hosted.
 pub(crate) fn log(line: &str) {
+    if host::log(line) {
+        return;
+    }
     let name = if exe() == Some(Exe::Server) { "ark-render-server.log" } else { "ark-render.log" };
     let ms = diag::elapsed_ms();
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(exe_dir().join(name)) {
@@ -76,7 +82,7 @@ pub(crate) fn log(line: &str) {
     }
 }
 
-fn exe_base() -> usize {
+pub(crate) fn exe_base() -> usize {
     unsafe { GetModuleHandleW(std::ptr::null()) as usize }
 }
 
@@ -91,33 +97,16 @@ pub(crate) fn command_line() -> String {
 
 /// Whether the game was started with this launch option (case-insensitive, exact word).
 pub(crate) fn has_switch(name: &str) -> bool {
-    command_line().to_ascii_lowercase().split_whitespace().any(|a| a == name)
-}
-
-/// Which of the game's two exes this DLL loaded into. Both import d3d11.dll from their
-/// own folder; each ships its own PDB, and addresses only mean anything with that one.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Exe {
-    Client,
-    Server,
+    has_switch_in(&command_line(), name)
 }
 
 pub(crate) fn exe() -> Option<Exe> {
     static E: std::sync::OnceLock<Option<Exe>> = std::sync::OnceLock::new();
-    *E.get_or_init(exe_uncached)
-}
-
-fn exe_uncached() -> Option<Exe> {
-    let mut buf = [0u16; 1024];
-    let n = unsafe { GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
-    let path = String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase();
-    if path.ends_with("\\shootergame.exe") {
-        Some(Exe::Client)
-    } else if path.ends_with("\\shootergameserver.exe") {
-        Some(Exe::Server)
-    } else {
-        None
-    }
+    *E.get_or_init(|| {
+        let mut buf = [0u16; 1024];
+        let n = unsafe { GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
+        classify_exe_path(&String::from_utf16_lossy(&buf[..n as usize]))
+    })
 }
 
 /// The renderer side is generated from ShooterGame.pdb, so it only goes into the client.
@@ -165,13 +154,10 @@ unsafe extern "C" fn on_device() {
     if SWAPPED.get().is_some() {
         return;
     }
-    let Some(s) = symbols() else { return };
-    let base = exe_base();
-    let at = |name: &str| s.rva(name).map(|r| base + r as usize);
     let (Some(g), Some(dyn_vt), Some(ctx_vt)) = (
-        at("?GDynamicRHI@@3PEAVFDynamicRHI@@EA"),
-        at("??_7FD3D11DynamicRHI@@6BFDynamicRHI@@@"),
-        at("??_7FD3D11DynamicRHI@@6BIRHICommandContext@@@"),
+        ue::sym("?GDynamicRHI@@3PEAVFDynamicRHI@@EA"),
+        ue::sym("??_7FD3D11DynamicRHI@@6BFDynamicRHI@@@"),
+        ue::sym("??_7FD3D11DynamicRHI@@6BIRHICommandContext@@@"),
     ) else {
         log("RHI symbols missing");
         return;

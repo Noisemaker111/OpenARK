@@ -60,13 +60,9 @@ pub fn install() {
         return;
     };
     let (je, flag) = ((base + je as usize) as *mut u8, (base + flag as usize) as *mut u8);
-    if writable(je, 2).is_none() || writable(flag, 1).is_none() {
+    if !unsafe { crate::ue::patch_bytes(je, &[0x90, 0x90]) } || !unsafe { crate::ue::patch_bytes(flag, &[0]) } {
         crate::log("headless: RHIInit not writable");
         return;
-    }
-    unsafe {
-        je.cast::<[u8; 2]>().write([0x90, 0x90]);
-        flag.write(0);
     }
     // The scene renderer asserts a GPU vendor (`ShouldPrepareDistanceFieldScene`) and
     // picks vendor-specific paths by it; the null renderer never sets one. NVIDIA, as in
@@ -88,7 +84,7 @@ pub fn install() {
             crate::rhi_init::find_check_skip(code, 1790, a, f).map(|o| (base + f as usize + o) as *mut u8)
         });
         match skip {
-            Some(j) if writable(j, 1).is_some() => unsafe { j.write(0xeb) },
+            Some(j) if unsafe { crate::ue::patch_bytes(j, &[0xeb]) } => {}
             _ => crate::log(&format!("headless: double-lock check not found in {name}")),
         }
     }
@@ -107,15 +103,7 @@ pub fn install() {
     // TrueSky (the sky and clouds) renders in its own D3D11 DLL from the native texture
     // pointers of the engine's render targets, which the null renderer doesn't have. Its
     // per-frame calls return at once, so headless numbers leave out the sky's own cost.
-    for name in [
-        "?RenderFrame@FTrueSkyPlugin@@QEAAXAEAVFPostOpaqueRenderParameters@@@Z",
-        "?RenderOverlays@FTrueSkyPlugin@@QEAAXAEAVFPostOpaqueRenderParameters@@@Z",
-    ] {
-        match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
-            Some(f) if writable(f, 1).is_some() => unsafe { f.write(0xc3) },
-            _ => crate::log(&format!("headless: could not skip {name}")),
-        }
-    }
+    crate::ue::disable_truesky("headless");
     // The music player (loading-screen music, movies) runs XAudio2 on its own thread
     // whatever -nosound says. Under Wine with no sound device that thread allocates until
     // the process is killed (8 GB in 20 s, 2026-12-07). A headless client plays no sound:
@@ -125,7 +113,7 @@ pub fn install() {
     // the render thread asserts. The streamer's `Init` saying no means "no movie".
     for name in ["?Init@FThreadedMusicPlayer@@UEAA_NXZ", "?Init@FMediaFoundationMovieStreamer@@UEAA_NAEBV?$TArray@VFString@@V?$TSizedDefaultAllocator@$0CA@@@@@M_N@Z"] {
         match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
-            Some(f) if writable(f, 3).is_some() => unsafe { f.cast::<[u8; 3]>().write([0x31, 0xc0, 0xc3]) },
+            Some(f) if unsafe { crate::ue::patch_bytes(f, &[0x31, 0xc0, 0xc3]) } => {}
             _ => crate::log(&format!("headless: could not turn off {name}")),
         }
     }
@@ -149,7 +137,7 @@ pub fn install() {
             "?InitRHI@FRawStaticIndexBuffer@@UEAAXXZ",
         ] {
             match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
-                Some(f) if writable(f, 1).is_some() => unsafe { f.write(0xc3) },
+                Some(f) if unsafe { crate::ue::patch_bytes(f, &[0xc3]) } => {}
                 _ => crate::log(&format!("headless: could not skip {name}")),
             }
         }
@@ -164,7 +152,7 @@ pub fn install() {
         // too (`UCanvas::K2_DrawTexture` asserts in `AShooterHUD::DrawHUD`).
         DRAW_NOTHING.store(true, std::sync::atomic::Ordering::Relaxed);
         match s.rva("?ShouldComponentAddToScene@UPrimitiveComponent@@UEBA_NXZ").map(|r| (base + r as usize) as *mut u8) {
-            Some(f) if writable(f, 3).is_some() => unsafe { f.cast::<[u8; 3]>().write([0x31, 0xc0, 0xc3]) },
+            Some(f) if unsafe { crate::ue::patch_bytes(f, &[0x31, 0xc0, 0xc3]) } => {}
             _ => crate::log("headless: could not turn off UPrimitiveComponent::ShouldComponentAddToScene"),
         }
         // Scene captures (map and camera render targets) and material tiles drawn on a
@@ -177,7 +165,7 @@ pub fn install() {
             "?UpdateSceneCaptureContents@FScene@@UEAAXPEAVUSceneCaptureComponentCube@@@Z",
         ] {
             match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
-                Some(f) if writable(f, 1).is_some() => unsafe { f.write(0xc3) },
+                Some(f) if unsafe { crate::ue::patch_bytes(f, &[0xc3]) } => {}
                 _ => crate::log(&format!("headless: could not skip {name}")),
             }
         }

@@ -1,17 +1,12 @@
-//! End-of-session performance report.
-//!
-//! Accumulates per-phase (`menu`, `loading`, `in_body`) frame/thread/RHI metrics (plus
-//! caller chains when `-arkprofile` runs the sampler) and writes `ark-session-report.txt`
-//! and `.json` when the game closes (`UGameEngine::PreExit`). Closing never waits on the
-//! network: the JSON is queued in `ark-reports/` and the next launch posts it to the
-//! cluster panel from a background thread, if `ark-telemetry.txt` is next to `d3d11.dll`.
-
-use std::ffi::c_void;
+//! Per-phase session performance accumulator, hardware detection, and TXT/JSON report writer.
+pub(crate) use super::telemetry::{post_json, telemetry_url};
+pub use super::telemetry::upload_pending;
+use super::telemetry::read_telemetry_config;
+use ark_loader_abi::shared::sanitize_machine_name;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 use crate::diag::{json_escape, top_chains, top_k_names};
 use crate::hooks;
@@ -240,52 +235,11 @@ fn detect_ram_gb() -> u64 {
     }
 }
 
-fn read_telemetry_config() -> Option<(String, String, Option<String>)> {
-    let raw = std::fs::read_to_string(crate::exe_dir().join("ark-telemetry.txt")).ok()?;
-    let mut url = String::new();
-    let mut token = String::new();
-    let mut label = None;
-    for line in raw.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Some((k, v)) = line.split_once('=') {
-            let v = v.trim();
-            match k.trim().to_ascii_lowercase().as_str() {
-                "url" => url = v.to_string(),
-                "token" => token = v.to_string(),
-                "label" if !v.is_empty() => label = Some(v.to_string()),
-                _ => {}
-            }
-        }
-    }
-    if url.is_empty() || token.is_empty() {
-        None
-    } else {
-        Some((url, token, label))
-    }
-}
-
-/// `(url, token)` for one of the panel's endpoints (`client-report`, `client-timeline`),
-/// from `ark-telemetry.txt`; None when telemetry isn't set up.
-pub(crate) fn telemetry_url(endpoint: &str) -> Option<(String, String)> {
-    static CFG: OnceLock<Option<(String, String)>> = OnceLock::new();
-    let (url, token) = CFG.get_or_init(|| read_telemetry_config().map(|(u, t, _)| (u, t))).clone()?;
-    let base = url.rsplit_once("/api/").map_or(url.as_str(), |(b, _)| b).trim_end_matches('/').to_string();
-    Some((format!("{base}/api/{endpoint}"), token))
-}
 
 /// The session's identity fields, as JSON members (no braces).
 pub(crate) fn machine_json() -> String {
     let info = machine_info();
-    let renderer = if crate::headless::requested() {
-        "null"
-    } else if crate::vulkan::requested() {
-        "vulkan"
-    } else {
-        "d3d11"
-    };
+    let renderer = crate::ue::renderer_name();
     format!(
         "\"session_id\":\"{}\",\"machine\":\"{}\",\"gpu\":\"{}\",\"renderer\":\"{renderer}\",\"loader_version\":{},\"payload_version\":{}",
         json_escape(&info.session_id),
@@ -294,10 +248,6 @@ pub(crate) fn machine_json() -> String {
         crate::host::loader_version(),
         crate::host::payload_version(),
     )
-}
-
-pub(crate) fn post_json(url: &str, token: &str, body: &[u8]) -> bool {
-    post_json_winhttp(url, token, body, 10_000)
 }
 
 /// Keeps `body` in `ark-reports/` for the next launch's `upload_pending`.
@@ -316,16 +266,10 @@ fn machine_info() -> &'static MachineInfo {
         let mut h = secs.wrapping_mul(0x9E3779B97F4A7C15) ^ pid.wrapping_mul(0xBF58476D1CE4E5B9);
         h ^= h >> 30;
         let session_id = format!("{secs:08x}-{:08x}", (h & 0xFFFF_FFFF) as u32);
-        let label = read_telemetry_config().and_then(|(_, _, l)| l);
-        let raw_host = label.unwrap_or_else(|| std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into()));
-        let machine: String = raw_host
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == ' ')
-            .take(32)
-            .collect();
+        let label = read_telemetry_config().and_then(|c| c.label);
         MachineInfo {
             session_id,
-            machine: if machine.is_empty() { "PC".into() } else { machine },
+            machine: sanitize_machine_name(label.as_deref()),
             gpu: detect_gpu(),
             cpu_cores: std::thread::available_parallelism().map_or(0, |n| n.get()),
             total_ram_gb: detect_ram_gb(),
@@ -613,154 +557,7 @@ fn build_reports(exit_reason: &str) -> (String, String) {
     (txt, json)
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct ParsedUrl {
-    https: bool,
-    host: String,
-    port: u16,
-    path: String,
-}
 
-fn parse_url(url: &str) -> Option<ParsedUrl> {
-    let (https, rest) = if let Some(r) = url.strip_prefix("https://") {
-        (true, r)
-    } else if let Some(r) = url.strip_prefix("http://") {
-        (false, r)
-    } else {
-        return None;
-    };
-    let (host_port, path) = match rest.find('/') {
-        Some(i) => (&rest[..i], &rest[i..]),
-        None => (rest, "/"),
-    };
-    let (host, port) = match host_port.rsplit_once(':') {
-        Some((h, p)) => (h, p.parse::<u16>().ok()?),
-        None => (host_port, if https { 443 } else { 80 }),
-    };
-    if host.is_empty() {
-        return None;
-    }
-    Some(ParsedUrl {
-        https,
-        host: host.to_string(),
-        port,
-        path: path.to_string(),
-    })
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-/// Best-effort HTTPS POST via dynamically loaded `winhttp.dll` (never called in `DllMain`).
-fn post_json_winhttp(url: &str, token: &str, body: &[u8], timeout_ms: i32) -> bool {
-    let Some(parsed) = parse_url(url) else {
-        return false;
-    };
-    let dll_name = wide("winhttp.dll");
-    let hmod = unsafe { LoadLibraryW(dll_name.as_ptr()) };
-    if hmod.is_null() {
-        return false;
-    }
-    macro_rules! sym {
-        ($name:literal, $ty:ty) => {{
-            let p = unsafe { GetProcAddress(hmod, concat!($name, "\0").as_ptr()) };
-            let Some(f) = p else { return false };
-            unsafe { std::mem::transmute::<_, $ty>(f) }
-        }};
-    }
-    type HInternet = *mut c_void;
-    type OpenFn = unsafe extern "system" fn(*const u16, u32, *const u16, *const u16, u32) -> HInternet;
-    type TimeoutFn = unsafe extern "system" fn(HInternet, i32, i32, i32, i32) -> i32;
-    type ConnectFn = unsafe extern "system" fn(HInternet, *const u16, u16, u32) -> HInternet;
-    type OpenReqFn = unsafe extern "system" fn(HInternet, *const u16, *const u16, *const u16, *const u16, *const *const u16, u32) -> HInternet;
-    type SendReqFn = unsafe extern "system" fn(HInternet, *const u16, u32, *const c_void, u32, u32, usize) -> i32;
-    type RecvRespFn = unsafe extern "system" fn(HInternet, *mut c_void) -> i32;
-    type QueryHeadersFn = unsafe extern "system" fn(HInternet, u32, *const u16, *mut c_void, *mut u32, *mut u32) -> i32;
-    type CloseFn = unsafe extern "system" fn(HInternet) -> i32;
-
-    let open = sym!("WinHttpOpen", OpenFn);
-    let set_timeouts = sym!("WinHttpSetTimeouts", TimeoutFn);
-    let connect = sym!("WinHttpConnect", ConnectFn);
-    let open_req = sym!("WinHttpOpenRequest", OpenReqFn);
-    let send_req = sym!("WinHttpSendRequest", SendReqFn);
-    let recv_resp = sym!("WinHttpReceiveResponse", RecvRespFn);
-    let query_headers = sym!("WinHttpQueryHeaders", QueryHeadersFn);
-    let close = sym!("WinHttpCloseHandle", CloseFn);
-
-    const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
-    const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
-    const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
-    const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
-
-    let ua = wide("ark-render/1.0");
-    let session = unsafe { open(ua.as_ptr(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, std::ptr::null(), std::ptr::null(), 0) };
-    if session.is_null() {
-        return false;
-    }
-    unsafe { set_timeouts(session, timeout_ms, timeout_ms, timeout_ms, timeout_ms) };
-
-    let host_w = wide(&parsed.host);
-    let conn = unsafe { connect(session, host_w.as_ptr(), parsed.port, 0) };
-    if conn.is_null() {
-        unsafe { close(session) };
-        return false;
-    }
-
-    let method = wide("POST");
-    let path_w = wide(&parsed.path);
-    let flags = if parsed.https { WINHTTP_FLAG_SECURE } else { 0 };
-    let req = unsafe { open_req(conn, method.as_ptr(), path_w.as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null(), flags) };
-    if req.is_null() {
-        unsafe {
-            close(conn);
-            close(session);
-        }
-        return false;
-    }
-
-    let headers = wide(&format!("Content-Type: application/json\r\nX-Ark-Report-Token: {token}\r\n"));
-    let sent = unsafe {
-        send_req(
-            req,
-            headers.as_ptr(),
-            u32::MAX,
-            body.as_ptr() as *const c_void,
-            body.len() as u32,
-            body.len() as u32,
-            0,
-        ) != 0
-            && recv_resp(req, std::ptr::null_mut()) != 0
-    };
-    let mut status = 0u32;
-    let mut status_len = std::mem::size_of::<u32>() as u32;
-    let ok = if sent
-        && unsafe {
-            query_headers(
-                req,
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                std::ptr::null(),
-                (&mut status as *mut u32).cast(),
-                &mut status_len,
-                std::ptr::null_mut(),
-            ) != 0
-        } {
-        (200..300).contains(&status)
-    } else {
-        false
-    };
-    if !ok {
-        crate::log(&format!("telemetry: POST {url} failed (sent={sent}, status={status})"));
-    }
-    unsafe {
-        close(req);
-        close(conn);
-        close(session);
-    }
-    ok
-}
-
-/// Writes the session report next to the exe and queues its JSON for the next launch.
 fn write(exit_reason: &str) {
     let (txt, json) = build_reports(exit_reason);
     let dir = crate::exe_dir();
@@ -787,57 +584,9 @@ pub fn finalize(exit_reason: &str) {
     crate::timeline::finalize();
 }
 
-/// Posts reports earlier sessions queued, from a background thread, once per launch.
-pub fn upload_pending() {
-    static STARTED: AtomicBool = AtomicBool::new(false);
-    if STARTED.swap(true, Relaxed) || (crate::bench::is_bench_mode() && !crate::has_switch("-arktimeline")) {
-        return;
-    }
-    let (Some((url, token)), Some((timeline_url, _))) = (telemetry_url("client-report"), telemetry_url("client-timeline")) else { return };
-    let rep_dir = crate::exe_dir().join("ark-reports");
-    std::thread::spawn(move || {
-        let Ok(dir) = std::fs::read_dir(&rep_dir) else { return };
-        for e in dir.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let Some(id) = name.strip_prefix("pending-") else { continue };
-            let Ok(body) = std::fs::read(e.path()) else { continue };
-            if let Some(rest) = id.strip_prefix("timeline-") {
-                if post_json_winhttp(&timeline_url, &token, &body, 10_000) {
-                    let _ = std::fs::rename(e.path(), rep_dir.join(format!("sent-timeline-{rest}")));
-                }
-            } else if post_json_winhttp(&url, &token, &body, 10_000) {
-                let _ = std::fs::rename(e.path(), rep_dir.join(format!("session-{id}")));
-            }
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parses_https_and_http_urls() {
-        assert_eq!(
-            parse_url("https://gameservers.noisemakerjon.com/api/client-report"),
-            Some(ParsedUrl {
-                https: true,
-                host: "gameservers.noisemakerjon.com".into(),
-                port: 443,
-                path: "/api/client-report".into(),
-            })
-        );
-        assert_eq!(
-            parse_url("http://127.0.0.1:8080/api/client-report"),
-            Some(ParsedUrl {
-                https: false,
-                host: "127.0.0.1".into(),
-                port: 8080,
-                path: "/api/client-report".into(),
-            })
-        );
-        assert_eq!(parse_url("ftp://example.com/a"), None);
-    }
 
     #[test]
     fn phase_accum_computes_percentiles_and_dominant_bottleneck() {

@@ -7,7 +7,7 @@
 /// `mov o0.xyzw, rN.xyzw` then `ret`, inserted after instruction `after` (numbered as
 /// `Program::instructions` and the `dump` example count them).
 pub fn cut(container: &[u8], after: usize, reg: u32) -> Option<Vec<u8>> {
-    let chunks = chunks(container)?;
+    let chunks = crate::container::chunks(container)?;
     let mut out_chunks = vec![];
     for (fourcc, body) in chunks {
         if &fourcc != b"SHEX" && &fourcc != b"SHDR" {
@@ -42,22 +42,6 @@ pub fn cut(container: &[u8], after: usize, reg: u32) -> Option<Vec<u8>> {
         out_chunks.push((fourcc, w.iter().flat_map(|x| x.to_le_bytes()).collect()));
     }
     Some(build(&out_chunks))
-}
-
-fn u32_at(b: &[u8], o: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?))
-}
-
-fn chunks(b: &[u8]) -> Option<Vec<([u8; 4], &[u8])>> {
-    let n = u32_at(b, 28)? as usize;
-    (0..n)
-        .map(|i| {
-            let off = u32_at(b, 32 + i * 4)? as usize;
-            let fourcc: [u8; 4] = b.get(off..off + 4)?.try_into().ok()?;
-            let size = u32_at(b, off + 4)? as usize;
-            Some((fourcc, b.get(off + 8..off + 8 + size)?))
-        })
-        .collect()
 }
 
 /// Lays chunks out the way the compiler does and signs the container.
@@ -142,23 +126,41 @@ fn md5_block(s: &mut [u32; 4], block: &[u8; 64]) {
 
 #[cfg(test)]
 mod tests {
-    /// The game's own shaders carry checksums the compiler made; ours must agree.
+    use super::*;
+
+    fn embedded_checksum(c: &[u8]) -> [u32; 4] {
+        [
+            u32::from_le_bytes(c[4..8].try_into().unwrap()),
+            u32::from_le_bytes(c[8..12].try_into().unwrap()),
+            u32::from_le_bytes(c[12..16].try_into().unwrap()),
+            u32::from_le_bytes(c[16..20].try_into().unwrap()),
+        ]
+    }
+
     #[test]
-    fn checksum_matches_the_compiler() {
-        let path = std::env::var("ARK_DIR").unwrap_or_else(|_| r"C:\Program Files (x86)\Steam\steamapps\common\ARK".into());
-        let Ok(b) = std::fs::read(format!(r"{path}\Engine\GlobalShaderCache-PCD3D_SM5.bin")) else { return };
-        let mut at = 0;
-        let mut checked = 0;
-        while let Some(i) = b[at..].windows(4).position(|w| w == b"DXBC") {
-            let s = at + i;
-            at = s + 4;
-            let Some(len) = crate::container_len(&b[s..]) else { continue };
-            let c = &b[s..s + len];
-            let want: Vec<u32> = c[4..20].chunks_exact(4).map(|x| u32::from_le_bytes(x.try_into().unwrap())).collect();
-            assert_eq!(super::checksum(c).to_vec(), want);
-            checked += 1;
-            at = s + len;
-        }
-        assert!(checked > 100);
+    fn build_checksum_and_cut_roundtrip_both_padding_paths() {
+        // Minimal SM5 pixel shader: nop; ret (tests `< 56` remainder path).
+        let short_words: [u32; 4] = [0x0000_0050, 4, 0x3a | (1 << 24), 0x3e | (1 << 24)];
+        let short_body: Vec<u8> = short_words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let short_blob = build(&[(*b"SHEX", short_body)]);
+        assert_eq!(crate::container_len(&short_blob), Some(short_blob.len()));
+        assert_eq!(checksum(&short_blob), embedded_checksum(&short_blob));
+
+        // Flip one payload byte and verify the checksum catches tampering.
+        let mut tampered = short_blob.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert_ne!(checksum(&tampered), embedded_checksum(&tampered));
+
+        // Longer chunk exercising the `rest.len() >= 56` two-block MD5 finalization branch (24 + 36 = 60).
+        let long_blob = build(&[(*b"STAT", vec![0x5au8; 36])]);
+        assert!((long_blob.len() - 20) % 64 >= 56);
+        assert_eq!(checksum(&long_blob), embedded_checksum(&long_blob));
+
+        // Cutting after instruction 0 injects `mov o0, r2; ret` and re-signs cleanly.
+        let cut_blob = cut(&short_blob, 0, 2).expect("cut after instruction 0");
+        assert_eq!(checksum(&cut_blob), embedded_checksum(&cut_blob));
+        let prog = crate::program(&cut_blob).expect("program after cut");
+        let ops: Vec<u32> = prog.instructions().map(|i| i.opcode).collect();
+        assert_eq!(ops, vec![0x3a, 0x36, 0x3e, 0x3e]);
     }
 }
