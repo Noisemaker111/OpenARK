@@ -9,7 +9,7 @@
  * to exact `[0..100]` GPS -> `[0..1]` UV alignment, removes margin UI clutter (`LAT`/`LON`/tabs/brackets),
  * and writes both:
  *   - `<Map>_stylized.png` (crisp rectified warm hand-drawn ARK map)
- *   - `<Map>_terrain.png`  (high-contrast dark-slate shaded topographic relief map)
+ *   - `<Map>_terrain.png`  (vibrant full-color topographic relief map with bathymetric ocean)
  *
  * Falls back cleanly to deterministic procedural map art when `ARK_DIR` or a texture is absent.
  */
@@ -85,7 +85,8 @@ export const MAP_ART_SPECS: Record<ClusterMapSlug, MapArtSpec> = {
     cleanTemplateRel: DEFAULT_CLEAN_TEMPLATE,
     bgKind: "ocean",
     terrainMaskMode: "painted-ocean",
-    playableRect: { u0: 0.088, u1: 0.922, v0: 0.062, v1: 0.908 },
+    // Tightened inside Wildcard's painted teal watercolor perimeter so zero outer parchment or L-bracket leaks.
+    playableRect: { u0: 0.096, u1: 0.872, v0: 0.095, v1: 0.903 },
     gpsRect: PARCHMENT_GPS_RECT,
   },
   Ragnarok: {
@@ -431,30 +432,73 @@ function pngChunk(type: string, data: Uint8Array): Buffer {
   return b;
 }
 
-/** Encodes opaque RGBA8 pixels into a compact 24-bit RGB PNG using Sub scanline filtering. */
-export function encodePngRgb(rgba: Uint8Array, width: number, height: number, level = 6): Buffer {
-  const stride = width * 3 + 1;
+function paethPredictor(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+/**
+ * Encodes opaque RGBA8 pixels into a compact 24-bit RGB PNG using per-scanline adaptive
+ * filtering (None / Sub / Up / Average / Paeth) and deflate compression.
+ */
+export function encodePngRgb(rgba: Uint8Array, width: number, height: number, level = 9): Buffer {
+  const rowBytes = width * 3;
+  const stride = rowBytes + 1;
   const raw = Buffer.allocUnsafe(stride * height);
+  const prevRow = new Uint8Array(rowBytes);
+  const currRow = new Uint8Array(rowBytes);
+  const candidates = [
+    new Uint8Array(rowBytes),
+    new Uint8Array(rowBytes),
+    new Uint8Array(rowBytes),
+    new Uint8Array(rowBytes),
+    new Uint8Array(rowBytes),
+  ];
+
   for (let y = 0; y < height; y++) {
-    const rowOff = y * stride;
-    raw[rowOff] = 1; // PNG filter type 1: Sub
-    let pr = 0;
-    let pg = 0;
-    let pb = 0;
     const srcRow = y * width * 4;
     for (let x = 0; x < width; x++) {
       const si = srcRow + x * 4;
-      const r = rgba[si];
-      const g = rgba[si + 1];
-      const b = rgba[si + 2];
-      const di = rowOff + 1 + x * 3;
-      raw[di] = (r - pr) & 0xff;
-      raw[di + 1] = (g - pg) & 0xff;
-      raw[di + 2] = (b - pb) & 0xff;
-      pr = r;
-      pg = g;
-      pb = b;
+      const di = x * 3;
+      currRow[di] = rgba[si];
+      currRow[di + 1] = rgba[si + 1];
+      currRow[di + 2] = rgba[si + 2];
     }
+
+    let bestFilter = 0;
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (let f = 0; f < 5; f++) {
+      const cand = candidates[f];
+      let score = 0;
+      for (let i = 0; i < rowBytes; i++) {
+        const cur = currRow[i];
+        const a = i >= 3 ? currRow[i - 3] : 0;
+        const b = prevRow[i];
+        const c = i >= 3 ? prevRow[i - 3] : 0;
+        let pred = 0;
+        if (f === 1) pred = a;
+        else if (f === 2) pred = b;
+        else if (f === 3) pred = (a + b) >> 1;
+        else if (f === 4) pred = paethPredictor(a, b, c);
+        const diff = (cur - pred) & 0xff;
+        cand[i] = diff;
+        score += diff < 128 ? diff : 256 - diff;
+      }
+      if (score < bestScore) {
+        bestScore = score;
+        bestFilter = f;
+      }
+    }
+
+    const rowOff = y * stride;
+    raw[rowOff] = bestFilter;
+    raw.set(candidates[bestFilter], rowOff + 1);
+    prevRow.set(currRow);
   }
 
   const ihdr = Buffer.alloc(13);
@@ -900,19 +944,29 @@ export function renderStylizedMap(
   return out;
 }
 
+/** Soft elliptical Gaussian mask in normalized GPS UV space `(u = lon/100, v = lat/100)`. */
+function biomeBlob(u: number, v: number, cu: number, cv: number, rx: number, ry: number): number {
+  const dx = (u - cu) / rx;
+  const dy = (v - cv) / ry;
+  const d2 = dx * dx + dy * dy;
+  return Math.exp(-d2 * 1.85);
+}
+
 /**
- * Renders the high-contrast dark-slate topographic `<Map>_terrain.png` variant:
- * - Uses map-accurate `terrainMaskMode` so land, snow domes, and arctic biomes stay 100% solid
- * - Computes multi-scale NW directional hillshade relief + sharp hand-drawn contour ink
- * - Maps real biome hues onto a refined dark tactical GIS topographic palette
- * - Adds subtle 10-degree lat/lon graticule ticks aligned dead-on with `ui.rs`
+ * Renders the vibrant full-color topographic `<Map>_terrain.png` variant:
+ * - Uses map-accurate `terrainMaskMode` + edge flood-fill & grid-line suppression so oceans have
+ *   zero boxy parchment borders or speckled grid artifacts
+ * - Deep bathymetric ocean blues with seafloor ridges & bright turquoise coastal shelves
+ * - Bright golden sandy beaches along non-snow coastlines & riverbanks
+ * - Lush full-color biome relief (jungles, plains, Redwoods, swamps, volcanic slate peaks, snowy summits)
+ * - Smooth 2-pass Gaussian hillshade & contour relief without baked grid lines (grid is dynamic in `ui.rs`)
  */
 export function renderTerrainMap(
   rectified: Uint8Array,
   cleanRectified: Uint8Array | null,
   w: number,
   h: number,
-  spec: Pick<MapArtSpec, "bgKind" | "terrainMaskMode" | "playableRect">,
+  spec: Pick<MapArtSpec, "bgKind" | "terrainMaskMode" | "playableRect"> & { slug?: ClusterMapSlug },
 ): Uint8Array {
   const { rgba: cleaned, chromeMask } = cleanTemplateChrome(rectified, cleanRectified, w, h);
   const n = w * h;
@@ -921,6 +975,19 @@ export function renderTerrainMap(
   const rawWater = new Float32Array(n);
 
   const pr = spec.playableRect;
+  const scalePx = w / 1024;
+  const isIsland = spec.slug === "TheIsland";
+
+  // Helper: detects pixels lying right on Wildcard's baked 10..90 red/black parchment grid lines
+  // so baked grid ink never turns into fake ocean sandbars or hillshade stripes.
+  const gridTol = Math.max(0.0045, 2.5 / Math.max(w, 1));
+  const onBakedGrid = (u: number, v: number): boolean => {
+    const gu = Math.abs(u * 10 - Math.round(u * 10));
+    const gv = Math.abs(v * 10 - Math.round(v * 10));
+    const inLon = u > 0.08 && u < 0.92;
+    const inLat = v > 0.08 && v < 0.92;
+    return (inLon && gu < gridTol * 10) || (inLat && gv < gridTol * 10);
+  };
 
   for (let y = 0; y < h; y++) {
     const v = (y + 0.5) / h;
@@ -934,33 +1001,29 @@ export function renderTerrainMap(
       const l = lumOf(r, g, b);
       lum[i] = l;
 
-      // Soft feathered factor for whether (u, v) lies inside the map's playable bounding box
       const insideBox =
         smoothstep(pr.u0 - 0.012, pr.u0 + 0.008, u) *
         smoothstep(pr.u1 + 0.012, pr.u1 - 0.008, u) *
         smoothstep(pr.v0 - 0.012, pr.v0 + 0.008, v) *
         smoothstep(pr.v1 + 0.012, pr.v1 - 0.008, v);
 
-      // Suppress far-right 0.8% UV clamp strip cleanly
       const edgeFade = smoothstep(0.996, 0.986, u);
 
       let paintAmt = 1.0;
       let paintedWater = 0.0;
 
       if (spec.terrainMaskMode === "painted-ocean") {
-        // TheIsland: inside playableRect, ALL non-teal pixels are solid land/snow (zero parchment-diff holes!).
-        // Teal ocean & rivers have g > r + 5 and b > r - 2 with moderate luminance (never white snow).
-        const tealExcess = Math.min(g - r, b - r + 10);
-        const notBrightSnow = smoothstep(172, 142, r);
-        const isTealWater = smoothstep(3, 15, tealExcess) * notBrightSnow;
-        // Outside playableRect, bare warm parchment becomes deep ocean cleanly
+        // TheIsland: inside playableRect, real land is bright warm tan (`r > 175`) or white snow;
+        // muted gray-teal watercolor ocean (`r < 170`, `g >= r - 4`, `b >= r - 18`) is water.
+        const tealExcess = Math.min(g - r, b - r + 12);
+        const notBrightLand = smoothstep(178, 148, r);
+        const isWatercolorOcean = smoothstep(-4, 9, tealExcess) * notBrightLand;
+        const isDarkMottledSea = smoothstep(152, 132, l) * smoothstep(26, 8, r - b);
+        const isTealWater = Math.max(isWatercolorOcean, isDarkMottledSea);
         paintAmt = insideBox * edgeFade;
         paintedWater = isTealWater;
       } else if (spec.terrainMaskMode === "frame-void") {
-        // Extinction, Genesis, Gen2: entire playableRect interior is solid painted map art!
-        // Only outer parchment margin outside playableRect fades to dark tactical slate-void.
         paintAmt = insideBox * edgeFade;
-        // Gen2 central space gap between Rockwell & Eden rings (u in 0.456..0.526) where bare parchment shows
         if (spec.bgKind === "ship" && u > 0.452 && u < 0.528 && cleanRectified) {
           const diff = Math.abs(rectified[p] - cleanRectified[p]) +
             Math.abs(rectified[p + 1] - cleanRectified[p + 1]) +
@@ -969,14 +1032,10 @@ export function renderTerrainMap(
           const isGapParchment = (1.0 - smoothstep(38, 92, diff)) * gapFade;
           paintAmt *= 1.0 - isGapParchment;
         }
-        // Detect true saturated water (Gen1 Ocean biome, Gen2 Eden lakes & central canal)
-        // NEVER trigger on Extinction's pale blue-gray Snow Dome or Gen1's bright Arctic ice!
         const blueExcess = (g * 0.42 + b * 0.58) - r;
         const notIceOrSnow = smoothstep(138, 102, r) * smoothstep(168, 132, l);
         paintedWater = smoothstep(16, 36, blueExcess) * notIceOrSnow;
       } else {
-        // `parchment-ocean` (Ragnarok) & `parchment-void` (Aberration_P):
-        // Unpainted blank parchment outside the map art is ocean / cavern void.
         if (cleanRectified) {
           const inOuterChrome = chromeMask[i] && (u < 0.088 || v > 0.906);
           if (inOuterChrome) {
@@ -991,14 +1050,12 @@ export function renderTerrainMap(
             const diff = Math.abs(or - cr) + Math.abs(og - cg) + Math.abs(ob - cb);
             const inOuterFrame = u < 0.085 || u > 0.93 || v < 0.06 || v > 0.905;
             paintAmt = (inOuterFrame ? smoothstep(68, 125, diff) : smoothstep(42, 92, diff)) * edgeFade;
-            // Protect Ragnarok's bright white snow glaciers from being mistaken for pale parchment
             if (spec.bgKind === "ocean" && u > 0.22 && u < 0.80 && v > 0.16 && v < 0.58) {
               const isGlacier = smoothstep(172, 200, l) * smoothstep(24, 10, Math.abs(r - b));
               paintAmt = Math.max(paintAmt, isGlacier);
             }
           }
         }
-        // Detect rivers & lakes without tagging white snow glaciers
         const blueExcess = (g * 0.35 + b * 0.65) - r;
         const notSnow = smoothstep(125, 92, r) * smoothstep(155, 118, l);
         paintedWater = smoothstep(16, 36, blueExcess) * notSnow;
@@ -1009,9 +1066,32 @@ export function renderTerrainMap(
     }
   }
 
-  // Mildly smooth masks to eliminate single-pixel grain while preserving crisp shorelines
-  const smoothPaint = boxBlurScalar(rawPaint, w, h, 2);
-  const smoothWater = boxBlurScalar(rawWater, w, h, 1);
+  // On `painted-ocean` (TheIsland), bridge 1-2px baked grid lines across water so red grid lines
+  // never turn into yellow sandbars inside the ocean or rivers.
+  if (spec.terrainMaskMode === "painted-ocean") {
+    const bridged = new Float32Array(rawWater);
+    const step = Math.max(2, Math.round(4 * scalePx));
+    for (let y = 0; y < h; y++) {
+      const v = (y + 0.5) / h;
+      for (let x = 0; x < w; x++) {
+        const u = (x + 0.5) / w;
+        const i = y * w + x;
+        if (onBakedGrid(u, v) && rawWater[i] < 0.75) {
+          const wl = rawWater[y * w + Math.max(0, x - step)];
+          const wr = rawWater[y * w + Math.min(w - 1, x + step)];
+          const wt = rawWater[Math.max(0, y - step) * w + x];
+          const wb = rawWater[Math.min(h - 1, y + step) * w + x];
+          if ((wl > 0.45 && wr > 0.45) || (wt > 0.45 && wb > 0.45)) {
+            bridged[i] = 1.0;
+          }
+        }
+      }
+    }
+    rawWater.set(bridged);
+  }
+
+  const smoothPaint = boxBlurScalar(rawPaint, w, h, Math.max(1, Math.round(2 * scalePx)));
+  const smoothWater = boxBlurScalar(rawWater, w, h, Math.max(1, Math.round(1.5 * scalePx)));
 
   const landMask = new Float32Array(n);
   const waterMask = new Float32Array(n);
@@ -1020,7 +1100,7 @@ export function renderTerrainMap(
       spec.terrainMaskMode === "frame-void" || spec.terrainMaskMode === "painted-ocean"
         ? rawPaint[i]
         : smoothstep(0.22, 0.65, rawPaint[i] * 0.45 + smoothPaint[i] * 0.55);
-    const pw = smoothstep(0.22, 0.70, rawWater[i] * 0.55 + smoothWater[i] * 0.45);
+    const pw = smoothstep(0.25, 0.72, rawWater[i] * 0.5 + smoothWater[i] * 0.5);
     if (spec.bgKind === "ocean") {
       waterMask[i] = clamp01(Math.max(pw, 1.0 - paint));
       landMask[i] = clamp01(1.0 - waterMask[i]);
@@ -1030,75 +1110,268 @@ export function renderTerrainMap(
     }
   }
 
-  // Smooth fields for relief hillshade, contour extraction, and coastal bathymetry shelf
-  const localMean = boxBlurScalar(lum, w, h, 3);
-  const elevSmooth = boxBlurScalar(lum, w, h, 7);
-  const landShelf = boxBlurScalar(landMask, w, h, 10);
-  const landEdge = boxBlurScalar(landMask, w, h, 2);
+  // Remove isolated 1-3px watercolor noise speckles in ocean while keeping real islands/peninsulas crisp
+  if (spec.bgKind === "ocean") {
+    const cleanLand = boxBlurScalar(landMask, w, h, Math.max(1, Math.round(2.5 * scalePx)));
+    for (let i = 0; i < n; i++) {
+      if (cleanLand[i] < 0.36) {
+        landMask[i] = 0.0;
+        waterMask[i] = 1.0;
+      }
+    }
+  }
 
-  // Void & water palette by environment
+  // Multi-scale fields for 3D hillshade, mountain contour relief, coastal beaches, and bathymetric shelf
+  // Suppress baked 10..90 parchment grid lines from `inkField` by bridging across non-grid neighbors
+  // so baked lines vanish cleanly with zero dip/seam!
+  const localMean = boxBlurScalar(lum, w, h, Math.max(1, Math.round(3 * scalePx)));
+  const rawInk = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    rawInk[i] = clamp01((localMean[i] - lum[i] - 5.0) / 44.0) * landMask[i];
+  }
+  const inkField = new Float32Array(rawInk);
+  const inkStep = Math.max(2, Math.round(4 * scalePx));
+  for (let y = 0; y < h; y++) {
+    const v = (y + 0.5) / h;
+    for (let x = 0; x < w; x++) {
+      const u = (x + 0.5) / w;
+      const i = y * w + x;
+      if (onBakedGrid(u, v)) {
+        const il = rawInk[y * w + Math.max(0, x - inkStep)];
+        const ir = rawInk[y * w + Math.min(w - 1, x + inkStep)];
+        const it = rawInk[Math.max(0, y - inkStep) * w + x];
+        const ib = rawInk[Math.min(h - 1, y + inkStep) * w + x];
+        inkField[i] = Math.min(Math.max(il, ir), Math.max(it, ib));
+      }
+    }
+  }
+
+  // 2-pass Gaussian-like blurs eliminate box-filter streaking completely
+  const gaussBlur = (src: Float32Array, rad: number): Float32Array =>
+    boxBlurScalar(boxBlurScalar(src, w, h, rad), w, h, rad);
+
+  const mountainDome = gaussBlur(inkField, Math.max(2, Math.round(14 * scalePx)));
+  const mountainFine = gaussBlur(inkField, Math.max(1, Math.round(4 * scalePx)));
+  const landShelfNear = gaussBlur(landMask, Math.max(2, Math.round(8 * scalePx)));
+  const landShelfWide = gaussBlur(landMask, Math.max(3, Math.round(22 * scalePx)));
+  const waterNear = gaussBlur(waterMask, Math.max(2, Math.round(7 * scalePx)));
+  const landEdge = boxBlurScalar(landMask, w, h, Math.max(1, Math.round(1.5 * scalePx)));
+
+  // Build composite elevation heightfield so mountains & coastal slopes catch dramatic 3D NW sunlight
+  const elevField = new Float32Array(n);
+  const seed = spec.slug === "Ragnarok" ? 409 : spec.slug === "TheIsland" ? 101 : 733;
+  for (let y = 0; y < h; y++) {
+    const v = (y + 0.5) / h;
+    for (let x = 0; x < w; x++) {
+      const u = (x + 0.5) / w;
+      const idx = y * w + x;
+      const micro = fbm2d(u * 20, v * 20, seed + 37);
+      const ridge = Math.abs(fbm2d(u * 10, v * 10, seed + 83) * 2.0 - 1.0);
+      if (landMask[idx] > 0.35) {
+        let e = landShelfWide[idx] * 0.25 + mountainDome[idx] * 2.1 + mountainFine[idx] * 0.45 + micro * 0.20 + (1.0 - ridge) * 0.14;
+        if (isIsland) {
+          // Reinforce iconic Island summits so Volcano crater, Frozen Tooth, Far's Peak, Whitesky & Winter's Mouth pop
+          const volcanoDist = Math.hypot((u - 0.395) / 0.085, (v - 0.425) / 0.085);
+          const volcanoCone = Math.exp(-volcanoDist * volcanoDist * 1.4) * 1.25 - Math.exp(-volcanoDist * volcanoDist * 16.0) * 0.48;
+          e += Math.max(0, volcanoCone);
+          e += biomeBlob(u, v, 0.23, 0.24, 0.11, 0.10) * 0.95; // Whitesky Peak
+          e += biomeBlob(u, v, 0.52, 0.22, 0.10, 0.09) * 0.90; // Winter's Mouth
+          e += biomeBlob(u, v, 0.58, 0.36, 0.07, 0.07) * 0.72; // Frozen Tooth
+          e += biomeBlob(u, v, 0.79, 0.34, 0.07, 0.07) * 0.68; // Far's Peak
+          e += biomeBlob(u, v, 0.49, 0.57, 0.06, 0.06) * 0.48; // Red Peak
+        }
+        elevField[idx] = e;
+      } else {
+        // Bathymetric ocean floor ridges & trenches
+        const seaFloor = fbm2d(u * 14, v * 14, seed + 17) * 0.45 + fbm2d(u * 30, v * 30, seed + 61) * 0.25;
+        elevField[idx] = landShelfWide[idx] * 0.32 + seaFloor * 0.42;
+      }
+    }
+  }
+  const elevSmooth = gaussBlur(elevField, Math.max(1, Math.round(2.5 * scalePx)));
+
+  // Rich environment backdrops
   const voidBg: [number, number, number] =
     spec.bgKind === "cavern"
-      ? [16, 20, 29]
+      ? [18, 24, 42]
       : spec.bgKind === "wasteland"
-        ? [19, 22, 29]
+        ? [24, 27, 38]
         : spec.bgKind === "simulation"
-          ? [14, 21, 30]
+          ? [14, 28, 46]
           : spec.bgKind === "ship"
-            ? [14, 18, 26]
-            : [14, 30, 44];
+            ? [14, 20, 34]
+            : [16, 74, 188];
 
-  const deepWater: [number, number, number] = [14, 32, 48];
-  const shallowWater: [number, number, number] = [27, 64, 86];
+  // Deep bathymetric royal-cobalt ocean -> bright turquoise coastal shallows (matches Jon's reference)
+  const abyssWater: [number, number, number] = [13, 66, 178];
+  const midWater: [number, number, number] = [26, 114, 224];
+  const shallowWater: [number, number, number] = [60, 178, 238];
 
   const out = new Uint8Array(n * 4);
   for (let y = 0; y < h; y++) {
     const ym = Math.max(0, y - 1);
     const yp = Math.min(h - 1, y + 1);
+    const v = (y + 0.5) / h;
     for (let x = 0; x < w; x++) {
       const xm = Math.max(0, x - 1);
       const xp = Math.min(w - 1, x + 1);
+      const u = (x + 0.5) / w;
       const idx = y * w + x;
       const p = idx * 4;
 
-      const r = cleaned[p];
-      const g = cleaned[p + 1];
-      const b = cleaned[p + 2];
-
-      // Multi-scale NW directional hillshade from smoothed elevation proxy
-      const gx = elevSmooth[y * w + xp] - elevSmooth[y * w + xm];
-      const gy = elevSmooth[yp * w + x] - elevSmooth[ym * w + x];
-      const shade = Math.max(-0.32, Math.min(0.32, (-gx * 0.707 - gy * 0.707) * 0.032));
-
-      // Hand-drawn elevation contour / cliff / canyon / river ink signal
-      const ink = clamp01((localMean[idx] - lum[idx] - 3.5) / 48);
-
-      // Map real biome hue into refined dark tactical topographic colors
-      const [hue, sat, light] = rgbToHsl(r, g, b);
-      // Snow peaks, Extinction Snow Dome, and Genesis Arctic ice stay crisp cool frost-slate
-      const isSnowOrIce =
-        (light > 0.66 && sat < 0.24) ||
-        (light > 0.60 && g >= r - 4 && b >= r - 6 && sat < 0.36);
-      let topoL: number;
-      let topoS: number;
-      let topoH = hue;
-      if (isSnowOrIce) {
-        topoH = 0.56;
-        topoS = 0.17;
-        topoL = 0.44 + clamp01((light - 0.60) / 0.34) * 0.22;
-      } else {
-        // Compress bright parchment land tones into rich tactical dark-mode terrain (0.17..0.44)
-        topoL = 0.17 + clamp01((light - 0.14) / 0.72) * 0.28;
-        topoS = clamp01(sat * 0.78 + 0.04);
+      // For pixels right on Wildcard's baked 10..90 grid lines, sample clean neighbor color
+      // so red/black parchment grid lines disappear cleanly from the terrain tile!
+      let r = cleaned[p];
+      let g = cleaned[p + 1];
+      let b = cleaned[p + 2];
+      if (!isIsland && onBakedGrid(u, v)) {
+        const sx = Math.min(w - 1, x + Math.max(2, Math.round(4 * scalePx)));
+        const sy = Math.min(h - 1, y + Math.max(2, Math.round(4 * scalePx)));
+        const sp = (sy * w + sx) * 4;
+        r = cleaned[sp];
+        g = cleaned[sp + 1];
+        b = cleaned[sp + 2];
       }
-      topoL = clamp01(topoL + shade * 0.42 - ink * 0.18);
-      const [tr, tg, tb] = hslToRgb(topoH, topoS, topoL);
 
-      // Bathymetric ocean/river shading with coastal shelf glow near shorelines
-      const shelf = clamp01(landShelf[idx] * 1.45);
-      const wr = deepWater[0] + (shallowWater[0] - deepWater[0]) * shelf + shade * 10;
-      const wg = deepWater[1] + (shallowWater[1] - deepWater[1]) * shelf + shade * 14;
-      const wb = deepWater[2] + (shallowWater[2] - deepWater[2]) * shelf + shade * 18;
+      // Sharp NW directional hillshade
+      const gx = (elevSmooth[y * w + xp] - elevSmooth[y * w + xm]) * 6.5;
+      const gy = (elevSmooth[yp * w + x] - elevSmooth[ym * w + x]) * 6.5;
+      const shade = Math.max(-0.42, Math.min(0.42, -gx * 0.707 - gy * 0.707));
+      const ink = inkField[idx];
+
+      const [hue, sat, light] = rgbToHsl(r, g, b);
+      // Detect snow & glacial ice cleanly from cooked pixels
+      const isSnowPixel =
+        (light > 0.67 && sat < 0.24) ||
+        (light > 0.61 && g >= r - 5 && b >= r - 8 && sat < 0.34);
+      let snowAmt = isSnowPixel ? smoothstep(0.60, 0.74, light) : 0.0;
+      if (isIsland) {
+        // Keep snow strictly in northern/NW arctic biomes (Whitesky Peak + Winter's Mouth)
+        const northSnowZone =
+          biomeBlob(u, v, 0.24, 0.22, 0.19, 0.15) +
+          biomeBlob(u, v, 0.52, 0.20, 0.14, 0.12);
+        snowAmt = clamp01(Math.max(snowAmt, smoothstep(0.32, 0.68, northSnowZone)) * smoothstep(0.44, 0.30, v));
+      }
+
+      let tr: number;
+      let tg: number;
+      let tb: number;
+
+      if (isIsland) {
+        // Vibrant biome-accurate relief for The Island (matches Jon's reference palette)
+        const foliageNoise = fbm2d(u * 26, v * 26, 202);
+        const detailNoise = fbm2d(u * 52, v * 52, 509);
+
+        // 1. Base lush green jungle & sunlit meadows
+        const lushT = clamp01(foliageNoise * 0.75 + detailNoise * 0.25);
+        tr = 68 + lushT * 52;
+        tg = 122 + lushT * 52;
+        tb = 42 + lushT * 20;
+
+        // 2. The Writhing Swamps (mossy emerald-teal lowlands south/east of Redwoods)
+        const swampZone = clamp01(
+          biomeBlob(u, v, 0.48, 0.69, 0.24, 0.07) +
+          biomeBlob(u, v, 0.68, 0.66, 0.12, 0.07) +
+          biomeBlob(u, v, 0.28, 0.72, 0.09, 0.06),
+        );
+        const swampAmt = smoothstep(0.28, 0.72, swampZone) * smoothstep(0.45, 0.15, mountainDome[idx]);
+        tr = tr * (1 - swampAmt) + (74 + foliageNoise * 22) * swampAmt;
+        tg = tg * (1 - swampAmt) + (128 + foliageNoise * 24) * swampAmt;
+        tb = tb * (1 - swampAmt) + (72 + foliageNoise * 16) * swampAmt;
+
+        // 3. Redwood Forests (rich reddish-brown cedar canopy mottled with deep forest pine)
+        const redwoodZone = clamp01(
+          biomeBlob(u, v, 0.44, 0.58, 0.17, 0.09) +
+          biomeBlob(u, v, 0.56, 0.56, 0.10, 0.07),
+        );
+        const rwAmt = smoothstep(0.28, 0.68, redwoodZone);
+        const rwMottle = smoothstep(0.32, 0.68, detailNoise * 0.65 + foliageNoise * 0.35);
+        const rwr = 98 + rwMottle * 56;
+        const rwg = 84 + (1 - rwMottle) * 34;
+        const rwb = 42 + rwMottle * 14;
+        tr = tr * (1 - rwAmt) + rwr * rwAmt;
+        tg = tg * (1 - rwAmt) + rwg * rwAmt;
+        tb = tb * (1 - rwAmt) + rwb * rwAmt;
+
+        // 4. The Dead Island (Carno Island, NE) — drier rocky ochre-olive
+        const carnoAmt = smoothstep(0.35, 0.75, biomeBlob(u, v, 0.85, 0.16, 0.09, 0.08));
+        tr = tr * (1 - carnoAmt) + 148 * carnoAmt;
+        tg = tg * (1 - carnoAmt) + 132 * carnoAmt;
+        tb = tb * (1 - carnoAmt) + 72 * carnoAmt;
+
+        // 5. Volcanic & alpine rock slopes (Volcano crater, Frozen Tooth, Far's Peak, Red Peak)
+        const volcanoRock = smoothstep(0.25, 0.72, biomeBlob(u, v, 0.395, 0.425, 0.085, 0.085));
+        const peakRock = clamp01(
+          volcanoRock +
+          smoothstep(0.18, 0.48, mountainDome[idx]) * 0.82 +
+          biomeBlob(u, v, 0.58, 0.36, 0.055, 0.055) * 0.65 +
+          biomeBlob(u, v, 0.79, 0.34, 0.055, 0.055) * 0.62,
+        );
+        const rockGray = 114 + detailNoise * 28;
+        tr = tr * (1 - peakRock) + (rockGray + 4) * peakRock;
+        tg = tg * (1 - peakRock) + (rockGray + 6) * peakRock;
+        tb = tb * (1 - peakRock) + (rockGray + 2) * peakRock;
+
+        // 6. Bright golden sandy beaches along non-snow coastlines & riverbanks
+        const beachAmt =
+          smoothstep(0.12, 0.46, waterNear[idx]) *
+          (1.0 - snowAmt) *
+          (1.0 - peakRock * 0.85) *
+          (1.0 - swampAmt * 0.45);
+        tr = tr * (1 - beachAmt) + 234 * beachAmt;
+        tg = tg * (1 - beachAmt) + 216 * beachAmt;
+        tb = tb * (1 - beachAmt) + 94 * beachAmt;
+
+        // 7. Crisp bright snowy northern summits with cool slate shadows
+        if (snowAmt > 0.01) {
+          const snowBaseR = 236 - ink * 42;
+          const snowBaseG = 242 - ink * 36;
+          const snowBaseB = 248 - ink * 24;
+          tr = tr * (1 - snowAmt) + snowBaseR * snowAmt;
+          tg = tg * (1 - snowAmt) + snowBaseG * snowAmt;
+          tb = tb * (1 - snowAmt) + snowBaseB * snowAmt;
+        }
+
+        // Apply crisp 3D directional hillshade + warm sunlit / cool shadow tint
+        const lightMul = 1.0 + shade * 0.62;
+        tr = tr * lightMul + (shade > 0 ? shade * 24 : shade * 18);
+        tg = tg * lightMul + (shade > 0 ? shade * 20 : shade * 10);
+        tb = tb * lightMul + (shade > 0 ? shade * 8 : -shade * 14);
+      } else {
+        // Ragnarok, Aberration, Extinction, Genesis 1, Genesis 2:
+        // Keep their rich authentic cooked biome hues and elevate into vibrant sunlit 3D topographic relief!
+        let topoH = hue;
+        let topoS: number;
+        let topoL: number;
+        if (snowAmt > 0.45) {
+          topoH = 0.57;
+          topoS = 0.14;
+          topoL = 0.78 + clamp01((light - 0.62) / 0.34) * 0.16;
+        } else {
+          topoL = 0.30 + clamp01((light - 0.12) / 0.78) * 0.42;
+          topoS = clamp01(sat * 1.32 + 0.08);
+        }
+        topoL = clamp01(topoL + shade * 0.36 - ink * 0.12);
+        [tr, tg, tb] = hslToRgb(topoH, topoS, topoL);
+
+        // Add golden coastal beaches on ocean maps (Ragnarok) outside snowy glaciers
+        if (spec.bgKind === "ocean") {
+          const beachAmt = smoothstep(0.14, 0.46, waterNear[idx]) * (1.0 - snowAmt) * smoothstep(0.45, 0.15, mountainDome[idx]);
+          tr = tr * (1 - beachAmt) + 228 * beachAmt;
+          tg = tg * (1 - beachAmt) + 208 * beachAmt;
+          tb = tb * (1 - beachAmt) + 98 * beachAmt;
+        }
+      }
+
+      // Deep bathymetric ocean blues with seafloor topography & glowing turquoise coastal shelf
+      const shelfNear = clamp01(landShelfNear[idx] * 1.35);
+      const shelfWide = clamp01(landShelfWide[idx] * 1.25);
+      const wrBase = abyssWater[0] + (midWater[0] - abyssWater[0]) * shelfWide;
+      const wgBase = abyssWater[1] + (midWater[1] - abyssWater[1]) * shelfWide;
+      const wbBase = abyssWater[2] + (midWater[2] - abyssWater[2]) * shelfWide;
+      const wr = wrBase + (shallowWater[0] - wrBase) * shelfNear * 0.78 + shade * 38;
+      const wg = wgBase + (shallowWater[1] - wgBase) * shelfNear * 0.78 + shade * 52;
+      const wb = wbBase + (shallowWater[2] - wbBase) * shelfNear * 0.78 + shade * 62;
 
       const lm = landMask[idx];
       const wm = waterMask[idx];
@@ -1108,51 +1381,31 @@ export function renderTerrainMap(
       let fg = tg * lm + wg * wm + voidBg[1] * vm;
       let fb = tb * lm + wb * wm + voidBg[2] * vm;
 
-      // Crisp shoreline contour highlight right where land meets water/void
+      // Crisp coastline contrast edge where land meets water/void
       const edgeBand = 1.0 - Math.abs(landEdge[idx] * 2.0 - 1.0);
-      const shoreBoost = smoothstep(0.55, 0.98, edgeBand) * (spec.bgKind === "ocean" ? 24 : 12);
-      fr += shoreBoost * 0.55;
-      fg += shoreBoost * 0.85;
-      fb += shoreBoost * 1.0;
+      const shoreLine = smoothstep(0.58, 0.96, edgeBand);
+      if (spec.bgKind === "ocean") {
+        fr += shoreLine * 16;
+        fg += shoreLine * 22;
+        fb += shoreLine * 18;
+      } else {
+        fr += shoreLine * 10;
+        fg += shoreLine * 18;
+        fb += shoreLine * 24;
+      }
 
-      // Etch crisp dark topographic contour lines on top of land
-      if (ink > 0.15 && lm > 0.2) {
-        const etch = (ink - 0.15) * 0.68 * lm;
-        fr = fr * (1 - etch) + 10 * etch;
-        fg = fg * (1 - etch) + 15 * etch;
-        fb = fb * (1 - etch) + 21 * etch;
+      // Gentle topographic contour etching on elevated land ridges
+      if (ink > 0.18 && lm > 0.25) {
+        const etch = (ink - 0.18) * 0.42 * lm;
+        fr = fr * (1 - etch) + 26 * etch;
+        fg = fg * (1 - etch) + 34 * etch;
+        fb = fb * (1 - etch) + 36 * etch;
       }
 
       out[p] = clampByte(fr);
       out[p + 1] = clampByte(fg);
       out[p + 2] = clampByte(fb);
       out[p + 3] = 255;
-    }
-  }
-
-  // Subtle 10-degree tactical GIS graticule lines aligned to exact u/v = 0.1..0.9
-  for (let deg = 10; deg <= 90; deg += 10) {
-    const gx = Math.round((deg / 100) * w);
-    const gy = Math.round((deg / 100) * h);
-    const alpha = deg === 50 ? 0.16 : 0.10;
-    const gr = 135;
-    const gg = 170;
-    const gb = 195;
-    if (gx >= 0 && gx < w) {
-      for (let y = 0; y < h; y++) {
-        const p = (y * w + gx) * 4;
-        out[p] = clampByte(out[p] * (1 - alpha) + gr * alpha);
-        out[p + 1] = clampByte(out[p + 1] * (1 - alpha) + gg * alpha);
-        out[p + 2] = clampByte(out[p + 2] * (1 - alpha) + gb * alpha);
-      }
-    }
-    if (gy >= 0 && gy < h) {
-      for (let x = 0; x < w; x++) {
-        const p = (gy * w + x) * 4;
-        out[p] = clampByte(out[p] * (1 - alpha) + gr * alpha);
-        out[p + 1] = clampByte(out[p + 1] * (1 - alpha) + gg * alpha);
-        out[p + 2] = clampByte(out[p + 2] * (1 - alpha) + gb * alpha);
-      }
     }
   }
 
@@ -1172,16 +1425,16 @@ function hash2d(ix: number, iy: number, seed: number): number {
 function fbm2d(x: number, y: number, seed: number): number {
   let val = 0;
   let amp = 0.5;
-  let freq = 1;
+  let px = x;
+  let py = y;
   for (let o = 0; o < 5; o++) {
-    const fx = x * freq;
-    const fy = y * freq;
-    const ix = Math.floor(fx);
-    const iy = Math.floor(fy);
-    const tx = fx - ix;
-    const ty = fy - iy;
-    const sx = tx * tx * (3 - 2 * tx);
-    const sy = ty * ty * (3 - 2 * ty);
+    const ix = Math.floor(px);
+    const iy = Math.floor(py);
+    const tx = px - ix;
+    const ty = py - iy;
+    // Quintic Ken Perlin fade (zero 1st & 2nd derivative at cell edges)
+    const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
+    const sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
     const n00 = hash2d(ix, iy, seed + o * 17);
     const n10 = hash2d(ix + 1, iy, seed + o * 17);
     const n01 = hash2d(ix, iy + 1, seed + o * 17);
@@ -1190,7 +1443,11 @@ function fbm2d(x: number, y: number, seed: number): number {
     const nx1 = n01 + (n11 - n01) * sx;
     val += (nx0 + (nx1 - nx0) * sy) * amp;
     amp *= 0.5;
-    freq *= 2;
+    // Rotate & scale between octaves (eliminates axis-aligned plaid bands under hillshade)
+    const nx = (px * 0.8 - py * 0.6) * 2.02 + 13.7;
+    const ny = (px * 0.6 + py * 0.8) * 2.02 + 7.3;
+    px = nx;
+    py = ny;
   }
   return val;
 }
@@ -1241,14 +1498,24 @@ export function renderProceduralFallbackMap(mapSlug: string, mode: MapArtMode, s
       } else {
         if (e < 0.28) {
           const s = e / 0.28;
-          out[p] = clampByte(15 + s * 14);
-          out[p + 1] = clampByte(32 + s * 28);
-          out[p + 2] = clampByte(47 + s * 36);
+          out[p] = clampByte(16 + s * 40 + shade * 18);
+          out[p + 1] = clampByte(74 + s * 96 + shade * 26);
+          out[p + 2] = clampByte(184 + s * 52 + shade * 32);
+        } else if (e < 0.34) {
+          // Golden sandy beach
+          out[p] = clampByte(228 + shade * 24);
+          out[p + 1] = clampByte(212 + shade * 22);
+          out[p + 2] = clampByte(96 + shade * 14);
+        } else if (e > 0.78) {
+          // Crisp snowy peak
+          out[p] = clampByte(232 + shade * 22 - contour * 24);
+          out[p + 1] = clampByte(238 + shade * 20 - contour * 22);
+          out[p + 2] = clampByte(246 + shade * 16 - contour * 18);
         } else {
-          const t = (e - 0.28) / 0.72;
-          out[p] = clampByte(46 + t * 62 + shade * 45 - contour * 26);
-          out[p + 1] = clampByte(66 + t * 52 + shade * 42 - contour * 28);
-          out[p + 2] = clampByte(56 + t * 60 + shade * 46 - contour * 22);
+          const t = (e - 0.34) / 0.44;
+          out[p] = clampByte(76 + t * 56 + shade * 45 - contour * 24);
+          out[p + 1] = clampByte(138 - t * 18 + shade * 42 - contour * 26);
+          out[p + 2] = clampByte(48 + t * 38 + shade * 32 - contour * 20);
         }
       }
       out[p + 3] = 255;
