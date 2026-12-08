@@ -14,6 +14,7 @@ pub mod plan;
 pub mod spawns;
 pub mod sync;
 pub mod telemetry;
+pub mod wild_levels;
 #[cfg(target_os = "linux")]
 mod analytics;
 #[cfg(target_os = "linux")]
@@ -93,6 +94,12 @@ mod tick {
             st.gm = game_mode;
             tick(st, game_mode);
         });
+    }
+
+    /// Entry point called by `arkfix` before hot-swapping out `liblivemods.so` (game thread).
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn livemods_deactivate_v1() {
+        crate::wild_levels::deactivate();
     }
 
     /// Entry point called by `arkfix` for `ServerGlobalCommand` / `ServerCheat` (game thread).
@@ -268,6 +275,7 @@ mod tick {
         crate::netrate::tick(&st.dir, gm, ch);
         crate::sampler::tick(&st.dir, ch);
         crate::live_settings::tick(&st.dir, gm, ch);
+        crate::wild_levels::tick(&st.dir, ch);
         crate::spawns::tick(&st.dir, ch);
         crate::telemetry::tick(&st.dir, gm, st.on.len() as u32, st.sync.capable.len() as u32, now, ch);
     }
