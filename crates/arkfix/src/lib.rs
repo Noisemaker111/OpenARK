@@ -10,6 +10,7 @@ mod cpu_wave12;
 mod cpu_wave14;
 mod cpu_wave17;
 mod cpu_wave19;
+mod cpu_wave21;
 mod crashlog;
 mod find_func;
 mod fname;
@@ -86,6 +87,7 @@ pub(crate) const BIT_WORLD_TICK_OPT: u64 = 1 << 38;
 pub(crate) const BIT_WAVE18_OPT: u64 = 1 << 39;
 pub(crate) const BIT_WAVE19_OPT: u64 = 1 << 40;
 pub(crate) const BIT_WAVE20_OPT: u64 = 1 << 41;
+pub(crate) const BIT_WAVE21_OPT: u64 = 1 << 42;
 
 /// Per-frame snapshot of `if enabled { mask } else { 0 }` refreshed once per tick in `start_frame`.
 /// Stored in a plain static `AtomicU64` (single RIP-relative `mov`, zero `__tls_get_addr@PLT`
@@ -214,7 +216,9 @@ extern "C" fn game_mode_tick(gm: usize, delta: f32) {
     }
     if gm != 0 {
         save::tick(gm);
-        ram::on_tick(gm);
+        if !active_gt_fast(BIT_WAVE21_OPT) || (ark_server_abi::ue::gframe_counter() & 31) == 0 {
+            ram::on_tick(gm);
+        }
         unsafe { (hotswap::host().tick_livemods_fn)(gm) };
     }
 }
@@ -600,6 +604,13 @@ fn fixes() -> Vec<Fix> {
             prologue: Prologue(ark_server_abi::offsets::DAY_CYCLE_MANAGER_TICK_PROLOGUE),
             replacement: cpu_wave17::fast_day_cycle_tick as *const () as usize,
             original: &cpu_wave17::DAY_CYCLE_TICK_ORIG,
+        },
+        Fix {
+            name: "UWorld::RemoveActor uses reverse scan on Level->Actors and NetworkActors",
+            addr: ark_server_abi::offsets::WORLD_REMOVE_ACTOR,
+            prologue: Prologue(ark_server_abi::offsets::WORLD_REMOVE_ACTOR_PROLOGUE),
+            replacement: cpu_wave21::fast_world_remove_actor as *const () as usize,
+            original: &cpu_wave21::WORLD_REMOVE_ACTOR_ORIG,
         },
     ]
 }
