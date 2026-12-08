@@ -10,6 +10,18 @@ import { runBuild } from "./build.ts";
 import { runStage, usersSeeCheck } from "./stage.ts";
 import { runWarm } from "./warm.ts";
 
+/**
+ * One-command ship (`vps.ts ship`):
+ *   Aligned release order:
+ *     1. Parallel: `git push ark HEAD:rust-renderer` (post-receive builds & stages `libarkfix.so` /
+ *        `liblivemods.so` into `/srv/ark/gate/staging/` without touching live maps, and health-checks
+ *        the restarted panel with automatic rollback) + `vps.ts build dll --release` (size-shrunk LTO).
+ *     2. `ark stage all` on isolated warm testmap (proves staged server libs before any live map changes).
+ *     3. `ark promote all` (canary -> in-place / handover across live maps).
+ *     4. `publish-client-dll.ts` (Ed25519-signed `ark_payload.dll` published only after server promote succeeds).
+ */
+export const SHIP_DLL_BUILD_ARGS = ["dll", "--release"] as const;
+
 /** Source whose change means a new client payload (ark_payload.dll). */
 export const CLIENT_PATHS = [
   "crates/ark-contracts/",
@@ -178,7 +190,7 @@ export async function cmdShip(args: string[]) {
   const payloadDll = join(REPO, "target", "vps", "ark_payload.dll");
   if (dryRun) {
     console.log(
-      `[ship] would run in parallel: ${[plan.deploy && "git push ark HEAD:rust-renderer", plan.buildClient && "bun tools/vps.ts build dll"].filter(Boolean).join(" + ") || "nothing"}`,
+      `[ship] would run in parallel: ${[plan.deploy && "git push ark HEAD:rust-renderer", plan.buildClient && `bun tools/vps.ts build ${SHIP_DLL_BUILD_ARGS.join(" ")}`].filter(Boolean).join(" + ") || "nothing"}`,
     );
   } else {
     await timed("build", async () => {
@@ -189,7 +201,7 @@ export async function cmdShip(args: string[]) {
         );
       if (plan.buildClient)
         jobs.push(
-          timed("  client_build", () => runBuild(["dll"])).then((c) => void (c && fail(`client build failed (exit ${c})`))),
+          timed("  client_build", () => runBuild([...SHIP_DLL_BUILD_ARGS])).then((c) => void (c && fail(`client build failed (exit ${c})`))),
         );
       await Promise.all(jobs);
     });
