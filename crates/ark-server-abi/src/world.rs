@@ -1,15 +1,17 @@
 //! Shared UWorld/ULevel traversal, actor transforms, socket bone lookup, CallFunctionByNameWithArguments, and live mod mounting.
 use crate::offsets::{
-    ACTIVE_MODS, ACTOR_ROOT_COMPONENT, CALL_BY_NAME, CALL_BY_NAME_PROLOGUE, FMEMORY_FREE, FMEMORY_FREE_PROLOGUE,
-    FMODINFO_SIZE, FNAME_INIT_ANSI, FNAME_INIT_ANSI_PROLOGUE, GENGINE, GET_GAME_WORLD, GET_GAME_WORLD_PROLOGUE,
-    GWARN, LEVEL_ACTORS, LOAD_GAME_MODS, LOAD_GAME_MODS_PROLOGUE, LOAD_INSTALLED_MODS, LOAD_INSTALLED_MODS_PROLOGUE,
-    OBJ_CLASS, OBJ_NAME, PROP_OFFSET, SCENE_COMP_CUSTOM_LOC_BYTE, SCENE_COMP_LOC, SET_MODS, SET_MODS_PROLOGUE,
-    SLOT_CONVERT_IDS, SLOT_LOAD_GAME_MODS, SLOT_POST_LOADED_MODS, SLOT_PROCESS_EVENT, STATIC_FIND_OBJECT,
-    STATIC_LOAD_CLASS, STEAM_CONVERT_IDS, STRUCT_CHILDREN, STRUCT_SUPER, SUBSYSTEM_GET, SUBSYSTEM_GET_PROLOGUE,
-    SUBSYSTEM_WORKSHOP, WORLD_LEVELS, WORLD_PERSISTENT_LEVEL, FIELD_NEXT, prologue_ok,
+    ACTIVE_MODS, ACTOR_ROOT_COMPONENT, CALL_BY_NAME, CALL_BY_NAME_PROLOGUE, DESTROY_ACTOR, EXE_END, FIELD_NEXT,
+    FMEMORY_FREE, FMEMORY_FREE_PROLOGUE, FMODINFO_SIZE, FNAME_INIT_ANSI, FNAME_INIT_ANSI_PROLOGUE, GENGINE,
+    GET_GAME_WORLD, GET_GAME_WORLD_PROLOGUE, GWARN, LEVEL_ACTORS, LOAD_GAME_MODS, LOAD_GAME_MODS_PROLOGUE,
+    LOAD_INSTALLED_MODS, LOAD_INSTALLED_MODS_PROLOGUE, OBJ_CLASS, OBJ_NAME, OBJ_OUTER, PROP_OFFSET,
+    SCENE_COMP_CUSTOM_LOC_BYTE, SCENE_COMP_LOC, SET_MODS, SET_MODS_PROLOGUE, SLOT_CONVERT_IDS,
+    SLOT_LOAD_GAME_MODS, SLOT_POST_LOADED_MODS, SLOT_PRIMAL_BUFF_DEACTIVATE, SLOT_PROCESS_EVENT,
+    STATIC_FIND_OBJECT, STATIC_LOAD_CLASS, STEAM_CONVERT_IDS, STRUCT_CHILDREN, STRUCT_SUPER, SUBSYSTEM_GET,
+    SUBSYSTEM_GET_PROLOGUE, SUBSYSTEM_WORKSHOP, UPDATE_PUBLISHED_SESSION, UPDATE_PUBLISHED_SESSION_PROLOGUE,
+    WORLD_LEVELS, WORLD_PERSISTENT_LEVEL, prologue_ok,
 };
 use crate::reflect;
-use crate::ue::{FVector, SharedPtr, TArray, is_valid_uobj, read_tarray, to_wide};
+use crate::ue::{FVector, SharedPtr, TArray, is_canonical_ptr, is_valid_uobj, read_tarray, to_wide};
 use std::ffi::{CString, c_char};
 use std::time::Instant;
 
@@ -372,9 +374,13 @@ pub fn mount_mods(wanted: &[u64], always_rescan: bool) -> Result<f64, String> {
     }
     sub.release();
 
-    let loaded: Vec<u64> = (0..mods.num.max(0) as usize)
-        .map(|i| unsafe { *(mods.data.add(i * FMODINFO_SIZE) as *const u64) })
-        .collect();
+    let loaded: Vec<u64> = if !mods.data.is_null() && mods.num > 0 {
+        (0..mods.num as usize)
+            .map(|i| unsafe { *(mods.data.add(i * FMODINFO_SIZE) as *const u64) })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let result = if loaded != wanted {
         let missing: Vec<String> = wanted.iter().filter(|id| !loaded.contains(id)).map(u64::to_string).collect();
         Err(format!("not installed on the server: {}", missing.join(",")))
@@ -392,4 +398,156 @@ pub fn mount_mods(wanted: &[u64], always_rescan: bool) -> Result<f64, String> {
     };
     free_mod_infos(&mut mods, free);
     result
+}
+
+/// Walks `UObject::Outer` (`+0x20`) to the outermost `UPackage` and returns its `FName` text
+/// (e.g. `"/Game/Mods/ReworkedMinimap/Buff_RM"` or `"/Script/ShooterGame"`).
+pub fn outermost_package_name(obj: usize) -> Option<String> {
+    if !is_canonical_ptr(obj) {
+        return None;
+    }
+    let mut cur = obj;
+    for _ in 0..32 {
+        let next = unsafe { *((cur + OBJ_OUTER) as *const usize) };
+        if next == 0 {
+            let idx = unsafe { *((cur + OBJ_NAME) as *const i32) };
+            return reflect::name(idx);
+        }
+        if !is_canonical_ptr(next) {
+            return None;
+        }
+        cur = next;
+    }
+    None
+}
+
+/// Calls `UWorld::DestroyActor(world, actor, bNetForce=false, bShouldModifyLevel=true)`
+/// (`0x26f5310`) on the game thread with defensive pointer validation.
+pub fn destroy_actor(world: usize, actor: usize) -> bool {
+    if !is_canonical_ptr(world) || !unsafe { is_valid_uobj(actor) } {
+        return false;
+    }
+    let destroy: extern "C" fn(usize, usize, bool, bool) -> bool = unsafe { std::mem::transmute(DESTROY_ACTOR) };
+    destroy(world, actor, false, true)
+}
+
+/// Calls virtual `APrimalBuff::Deactivate()` (Linux vtable slot 331 / `0x9b0cf0`) on the game
+/// thread so ARK's own `NetDeactivate` + `Instigator->Buffs` + delegate unbind runs cleanly.
+pub fn deactivate_primal_buff(buff: usize) -> bool {
+    if !unsafe { is_valid_uobj(buff) } || !reflect::is_a(buff, "PrimalBuff") {
+        return false;
+    }
+    let vt = unsafe { *(buff as *const *const usize) };
+    if !is_canonical_ptr(vt as usize) {
+        return false;
+    }
+    let fn_ptr = unsafe { *vt.add(SLOT_PRIMAL_BUFF_DEACTIVATE) };
+    if !(0x40_0000..EXE_END).contains(&fn_ptr) {
+        return false;
+    }
+    let deactivate: extern "C" fn(usize) = unsafe { std::mem::transmute(fn_ptr) };
+    deactivate(buff);
+    true
+}
+
+fn set_mods_prologues_match(non_empty: bool) -> bool {
+    if !unsafe { prologue_ok(SET_MODS, SET_MODS_PROLOGUE) } {
+        return false;
+    }
+    if !non_empty {
+        return true;
+    }
+    const CHECKS: [(usize, &[u8]); 4] = [
+        (LOAD_INSTALLED_MODS, LOAD_INSTALLED_MODS_PROLOGUE),
+        (SUBSYSTEM_GET, SUBSYSTEM_GET_PROLOGUE),
+        (FMEMORY_FREE, FMEMORY_FREE_PROLOGUE),
+        (FNAME_INIT_ANSI, FNAME_INIT_ANSI_PROLOGUE),
+    ];
+    CHECKS.iter().all(|&(at, bytes)| unsafe { prologue_ok(at, bytes) })
+}
+
+/// Replaces `FPackageName::ActiveMods` via `FPackageName::SetMods` (`0x1caeeb0`) WITHOUT calling
+/// `LoadGameMods` / `PostLoadedMods`. Used for zero-restart live mod removal so `WelcomePlayer`
+/// and `UpdatePublishedSettings` stop advertising the removed mod immediately.
+pub fn set_active_mods(wanted: &[u64]) -> Result<Vec<u64>, String> {
+    if !set_mods_prologues_match(!wanted.is_empty()) {
+        return Err("another server build: SetMods / mod helper prologues don't match".into());
+    }
+    let set_mods: extern "C" fn(*const TArray<u8>) = unsafe { std::mem::transmute(SET_MODS) };
+    if wanted.is_empty() {
+        let empty: TArray<u8> = TArray { data: std::ptr::null_mut(), num: 0, max: 0 };
+        set_mods(&empty);
+        return Ok(Vec::new());
+    }
+
+    let get: extern "C" fn(*mut SharedPtr, *const u64) = unsafe { std::mem::transmute(SUBSYSTEM_GET) };
+    let fname_init: extern "C" fn(*mut u64, *const c_char, i32, i32) = unsafe { std::mem::transmute(FNAME_INIT_ANSI) };
+    let free: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+
+    let mut steam_name = 0u64;
+    fname_init(&mut steam_name, c"Steam".as_ptr(), 1, 1);
+    let mut sub = SharedPtr { obj: 0, rc: std::ptr::null_mut() };
+    get(&mut sub, &steam_name);
+    if sub.obj == 0 {
+        let none = 0u64;
+        get(&mut sub, &none);
+    }
+    if !is_canonical_ptr(sub.obj) {
+        return Err("no online subsystem".into());
+    }
+
+    let ids = TArray { data: wanted.as_ptr() as *mut u64, num: wanted.len() as i32, max: wanted.len() as i32 };
+    let mut mods: TArray<u8> = TArray { data: std::ptr::null_mut(), num: 0, max: 0 };
+    let vt = unsafe { *(sub.obj as *const *const usize) };
+    if !is_canonical_ptr(vt as usize) {
+        sub.release();
+        return Err("invalid online subsystem vtable".into());
+    }
+    let convert: extern "C" fn(usize, *const TArray<u64>, *mut TArray<u8>) =
+        unsafe { std::mem::transmute(*vt.byte_add(SLOT_CONVERT_IDS)) };
+    convert(sub.obj, &ids, &mut mods);
+    if mods.num as usize != wanted.len() && convert as usize == STEAM_CONVERT_IDS {
+        let workshop = unsafe { *((sub.obj + SUBSYSTEM_WORKSHOP) as *const usize) };
+        if is_canonical_ptr(workshop) {
+            let rescan: extern "C" fn(usize) = unsafe { std::mem::transmute(LOAD_INSTALLED_MODS) };
+            rescan(workshop);
+            free_mod_infos(&mut mods, free);
+            convert(sub.obj, &ids, &mut mods);
+        }
+    }
+    sub.release();
+
+    let loaded: Vec<u64> = if !mods.data.is_null() && mods.num > 0 {
+        (0..mods.num as usize)
+            .map(|i| unsafe { *(mods.data.add(i * FMODINFO_SIZE) as *const u64) })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let result = if loaded != wanted {
+        let missing: Vec<String> = wanted.iter().filter(|id| !loaded.contains(id)).map(u64::to_string).collect();
+        Err(format!("remaining mods not resolved by Steam subsystem: {}", missing.join(",")))
+    } else {
+        set_mods(&mods);
+        Ok(loaded)
+    };
+    free_mod_infos(&mut mods, free);
+    result
+}
+
+/// Calls `AShooterGameSession::UpdatePublishedSession` (`0xec2600`) on `game_mode->GameSession`
+/// so Steam's `A2S_RULES` (`MOD0_s..MOD3_s`, `HASACTIVEMODS_i`) refresh from `ActiveMods`.
+pub fn update_published_session(game_mode: usize) -> Result<(), String> {
+    if !is_canonical_ptr(game_mode) {
+        return Err("invalid GameMode pointer".into());
+    }
+    let Some(gs) = reflect::get::<usize>(game_mode, "GameSession").filter(|&p| unsafe { is_valid_uobj(p) }) else {
+        return Err("GameMode->GameSession is null or invalid".into());
+    };
+    if !unsafe { prologue_ok(UPDATE_PUBLISHED_SESSION, UPDATE_PUBLISHED_SESSION_PROLOGUE) } {
+        return Err("AShooterGameSession::UpdatePublishedSession prologue mismatch".into());
+    }
+    let update: extern "C" fn(usize) = unsafe { std::mem::transmute(UPDATE_PUBLISHED_SESSION) };
+    update(gs);
+    Ok(())
 }
