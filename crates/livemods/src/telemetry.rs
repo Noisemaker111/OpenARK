@@ -13,6 +13,18 @@ pub const TELEMETRY_HIRES_FILE: &str = "telemetry-hires";
 pub const TELEMETRY_DIR: &str = "telemetry";
 pub const DEFAULT_CADENCE: Duration = Duration::from_secs(10);
 pub const HIRES_CADENCE: Duration = Duration::from_secs(1);
+pub const DEFAULT_TARGET_HZ: f64 = 30.0;
+pub const MIN_TARGET_HZ: i32 = 1;
+pub const MAX_TARGET_HZ: i32 = 240;
+
+/// Converts `UNetDriver::NetServerMaxTickRate` (`i32` in UE4, NOT `f32`) into a validated target Hz.
+/// Rejects zero, negative, or corrupted values and falls back to `DEFAULT_TARGET_HZ`.
+pub fn decode_net_server_max_tick_rate(raw_i32: Option<i32>) -> f64 {
+    raw_i32
+        .filter(|&hz| (MIN_TARGET_HZ..=MAX_TARGET_HZ).contains(&hz))
+        .map(f64::from)
+        .unwrap_or(DEFAULT_TARGET_HZ)
+}
 
 /// Pre-allocated rolling tick-delta collector (zero per-tick heap allocations after warmup).
 pub struct TickWindow {
@@ -530,12 +542,10 @@ mod live {
             .flatten()
             .filter(|&d| d >= 0x10000)
         else {
-            return 30.0;
+            return DEFAULT_TARGET_HZ;
         };
-        reflect::get::<f32>(driver, "NetServerMaxTickRate")
-            .filter(|&hz| hz.is_finite() && hz > 0.0)
-            .map(f64::from)
-            .unwrap_or(30.0)
+        // UNetDriver::NetServerMaxTickRate (+0x48) is an I32 in UE4, not F32.
+        decode_net_server_max_tick_rate(reflect::get::<i32>(driver, "NetServerMaxTickRate"))
     }
 
     fn sample_proc(dir: &Path, clk_tck: f64, page_size: u64) -> ProcSample {
@@ -955,5 +965,25 @@ nonvoluntary_ctxt_switches:\t1200
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn net_server_max_tick_rate_decodes_i32_and_never_emits_subnormal_f32_bits() {
+        // Reproduces the live TheIsland bug: reading i32(120) as f32 produced 1.6815581571897805e-43.
+        let buggy_f32 = f32::from_bits(120u32) as f64;
+        assert!(buggy_f32 < 1e-40);
+
+        for raw in [3i32, 30, 60, 120, 240] {
+            let hz = decode_net_server_max_tick_rate(Some(raw));
+            assert!((1.0..=240.0).contains(&hz), "expected sane Hz for {raw}, got {hz}");
+            assert!((hz - f64::from(raw)).abs() < 1e-9);
+        }
+
+        // Invalid / missing / float-bit-garbage values fall back cleanly to 30.0 Hz.
+        for bad in [None, Some(0), Some(-10), Some(1_123_024_896), Some(500)] {
+            let hz = decode_net_server_max_tick_rate(bad);
+            assert!((1.0..=240.0).contains(&hz));
+            assert!((hz - DEFAULT_TARGET_HZ).abs() < 1e-9);
+        }
     }
 }
