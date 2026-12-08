@@ -1,7 +1,18 @@
-//! Minimal, non-neon FCanvas UI for the compact top-right minimap, transparent full map,
-//! interactive drawing & waypoint tools, built-in Dino & Resource Spawn Explorer, and settings drawer.
+//! Minimal, non-neon `DrawList` UI for the compact top-right minimap, transparent full map,
+//! interactive drawing & per-waypoint display toggles (`Map`/`World`/`Beam`/`Arrow`), Death Skull,
+//! Skull Suicide 4-click modal, clickable Bed Wake-Up modal, live players + right-click context menu,
+//! Loadout & 3D Inspect panel, Spawn Explorer, and Settings drawer.
 
-use crate::hud::canvas::{CanvasCtx, Color, FontKind, MarkerShape, palette};
+use crate::hud::beacons::{DEATH_WAYPOINT_ID, WaypointDisplay};
+use crate::hud::canvas::{Color, FontKind, MarkerShape, palette, solid_tri};
+use crate::hud::draw_cmd::{BlendMode, DrawList, TextureRef};
+use crate::hud::esp::{ClientPlayerMode, LivePlayerEntry, ServerPlayerVisibility, show_players_on_map};
+use crate::hud::inspect::{InspectPanelHit, InspectPanelState, InspectViewMode, draw_inspect_panel};
+use crate::hud::modals::{
+    BedWakeModalHit, BedWakeModalState, MapBedPin, PlayerContextMenu, PlayerContextMenuHit,
+    PlayerMenuAction, SuicideModalHit, SuicideModalState, SuicideOutcome, draw_bed_wake_modal,
+    draw_player_context_menu, draw_suicide_modal,
+};
 use crate::hud::widgets::{ButtonRect, QuickButton, WorldHudSnapshot, draw_minimap_widgets};
 use crate::map::atlas::{LandmarkKind, MapAtlas};
 use crate::map::coords;
@@ -16,7 +27,6 @@ use crate::map::settings::{
 };
 use crate::map::tiles::{self, TileMeta};
 use crate::pings::ActivePing;
-use core::ffi::c_void;
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug)]
@@ -106,13 +116,16 @@ pub enum UiEvent {
     Enter,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum UiAction {
     SendWire(String),
     PersistLocalData,
     QueueWorldPing([f32; 3]),
     CloseFullMap,
     ToggleInteractive,
+    DismissDeathWaypoint,
+    ToggleDeathDisplay(u8),
+    CloseInspect,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -133,6 +146,8 @@ impl HitBox {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HitId {
     Quick(QuickButton),
+    TopSuicide,
+    TopPlayersMode,
     TopTerrain,
     TopDraw,
     TopSpawns,
@@ -149,7 +164,10 @@ enum HitId {
     WpIconCycle,
     WpColorCycle,
     WpScopeCycle,
-    WpMinimapToggle,
+    WpToggleMap,
+    WpToggleWorld,
+    WpToggleBeam,
+    WpToggleArrow,
     WpDelete,
     SpawnTabDinos,
     SpawnTabResources,
@@ -159,7 +177,6 @@ enum HitId {
     SpawnScrollUp,
     SpawnScrollDown,
     SetTab(SettingsTab),
-    // Settings actions
     SetMinimapToggle,
     SetMinimapSizeMinus,
     SetMinimapSizePlus,
@@ -173,6 +190,7 @@ enum HitId {
     SetFullmapOpacityMinus,
     SetFullmapOpacityPlus,
     SetFullmapInteractiveDefault,
+    SetPlayerOverlayMode,
     SetLayerMini(usize),
     SetLayerFull(usize),
     SetPingEnabled,
@@ -218,7 +236,16 @@ pub struct MapUiState {
     pub text_focus: TextFocus,
     pub last_viewport: FullMapViewport,
     pub last_panel_rect: [f32; 4],
+    pub suicide_modal: SuicideModalState,
+    pub bed_modal: BedWakeModalState,
+    pub player_menu: PlayerContextMenu,
+    pub inspect: InspectPanelState,
+    pub following_player_id: Option<u64>,
     hit_boxes: Vec<HitBox>,
+    last_suicide_hit: Option<SuicideModalHit>,
+    last_bed_hit: Option<BedWakeModalHit>,
+    last_menu_hit: Option<PlayerContextMenuHit>,
+    last_inspect_hit: Option<InspectPanelHit>,
     next_id_seq: u64,
 }
 
@@ -249,10 +276,50 @@ impl Default for MapUiState {
             settings_tab: SettingsTab::Map,
             selected_wp_id: None,
             text_focus: TextFocus::None,
-            last_viewport: FullMapViewport { x: 200.0, y: 100.0, w: 600.0, h: 600.0, center_u: 0.5, center_v: 0.5, zoom: 1.0 },
+            last_viewport: FullMapViewport {
+                x: 200.0,
+                y: 100.0,
+                w: 600.0,
+                h: 600.0,
+                center_u: 0.5,
+                center_v: 0.5,
+                zoom: 1.0,
+            },
             last_panel_rect: [200.0, 100.0, 600.0, 600.0],
+            suicide_modal: SuicideModalState::default(),
+            bed_modal: BedWakeModalState::default(),
+            player_menu: PlayerContextMenu::default(),
+            inspect: InspectPanelState::default(),
+            following_player_id: None,
             hit_boxes: Vec::new(),
+            last_suicide_hit: None,
+            last_bed_hit: None,
+            last_menu_hit: None,
+            last_inspect_hit: None,
             next_id_seq: 1,
+        }
+    }
+}
+
+/// Optional extra scene inputs passed into `draw_to_list` (kept grouped so call sites stay clean).
+pub struct MapDrawExtras<'a> {
+    pub beds: &'a [MapBedPin],
+    pub live_players: &'a [LivePlayerEntry],
+    pub server_policy: ServerPlayerVisibility,
+    pub is_admin: bool,
+    pub inspect_rt_res: usize,
+    pub force_map_tile_tex: Option<TextureRef>,
+}
+
+impl<'a> Default for MapDrawExtras<'a> {
+    fn default() -> Self {
+        Self {
+            beds: &[],
+            live_players: &[],
+            server_policy: ServerPlayerVisibility::Tribe,
+            is_admin: false,
+            inspect_rt_res: 0,
+            force_map_tile_tex: None,
         }
     }
 }
@@ -279,7 +346,33 @@ impl MapUiState {
         self.full_open && self.interactive && self.text_focus != TextFocus::None
     }
 
+    /// Dismisses topmost modal/overlay on Escape; returns `true` if Escape was consumed by an overlay.
+    pub fn handle_escape(&mut self) -> bool {
+        if self.suicide_modal.open {
+            self.suicide_modal.cancel();
+            return true;
+        }
+        if self.bed_modal.is_open() {
+            self.bed_modal.close();
+            return true;
+        }
+        if self.player_menu.open {
+            self.player_menu.close();
+            return true;
+        }
+        if self.inspect.open {
+            self.inspect.close();
+            return true;
+        }
+        if self.text_focus != TextFocus::None {
+            self.text_focus = TextFocus::None;
+            return true;
+        }
+        false
+    }
+
     /// Processes a single queued input event from `ProcessMessage` and returns side-effect actions.
+    #[allow(clippy::too_many_arguments)]
     pub fn handle_event(
         &mut self,
         ev: UiEvent,
@@ -287,15 +380,26 @@ impl MapUiState {
         atlas: &MapAtlas,
         waypoints: &mut Vec<Waypoint>,
         strokes: &mut Vec<DrawStroke>,
+        beds: &[MapBedPin],
+        live_players: &[LivePlayerEntry],
     ) -> Vec<UiAction> {
         let mut actions = Vec::new();
         match ev {
             UiEvent::MouseMove { x, y } => {
                 self.cursor = [x, y];
+                if self.inspect.open && self.inspect.dragging_orbit {
+                    let dx = x - self.inspect.last_orbit_cursor[0];
+                    let dy = y - self.inspect.last_orbit_cursor[1];
+                    self.inspect.last_orbit_cursor = [x, y];
+                    self.inspect.orbit_yaw_deg = (self.inspect.orbit_yaw_deg + dx * 0.65).rem_euclid(360.0);
+                    self.inspect.orbit_pitch_deg = (self.inspect.orbit_pitch_deg - dy * 0.4).clamp(-42.0, 42.0);
+                    return actions;
+                }
                 if self.dragging_pan {
                     let dx = x - self.last_drag[0];
                     let dy = y - self.last_drag[1];
                     self.last_drag = [x, y];
+                    self.following_player_id = None;
                     let vp = self.last_viewport;
                     if vp.w > 1.0 && vp.h > 1.0 {
                         self.pan_u -= dx / (vp.w * self.zoom.max(1.0));
@@ -316,11 +420,89 @@ impl MapUiState {
             }
             UiEvent::LeftDown { x, y, shift } => {
                 self.cursor = [x, y];
-                // Hit-test buttons & drawers first (top-most first).
+                // 1. Suicide modal captures all clicks while open.
+                if self.suicide_modal.open {
+                    if let Some(hit) = self.last_suicide_hit {
+                        if hit.confirm_btn.contains(x, y) {
+                            if self.suicide_modal.click_confirm() == SuicideOutcome::TriggerSuicide {
+                                actions.push(UiAction::SendWire("suicide".into()));
+                                actions.push(UiAction::CloseFullMap);
+                            }
+                            return actions;
+                        }
+                        if hit.cancel_btn.contains(x, y) || !hit.panel.contains(x, y) {
+                            self.suicide_modal.cancel();
+                        }
+                    } else {
+                        self.suicide_modal.cancel();
+                    }
+                    return actions;
+                }
+                // 2. Bed wake-up modal captures clicks while open.
+                if self.bed_modal.is_open() {
+                    if let Some(hit) = self.last_bed_hit {
+                        if hit.confirm_btn.contains(x, y) {
+                            if let Some(wire) = self.bed_modal.confirm() {
+                                actions.push(UiAction::SendWire(wire));
+                                actions.push(UiAction::CloseFullMap);
+                            }
+                            return actions;
+                        }
+                        if hit.cancel_btn.contains(x, y) || !hit.panel.contains(x, y) {
+                            self.bed_modal.close();
+                        }
+                    } else {
+                        self.bed_modal.close();
+                    }
+                    return actions;
+                }
+                // 3. Player right-click context menu captures clicks while open.
+                if self.player_menu.open {
+                    if let Some(hit) = self.last_menu_hit.clone() {
+                        if let Some((_, act)) = hit.rows.iter().find(|(r, _)| r.contains(x, y)) {
+                            if let Some(target) = self.player_menu.target.clone() {
+                                self.apply_player_menu_action(*act, &target, snap, waypoints, &mut actions);
+                            }
+                            self.player_menu.close();
+                            return actions;
+                        }
+                    }
+                    self.player_menu.close();
+                    return actions;
+                }
+                // 4. Inspect panel captures clicks inside its bounds.
+                if self.inspect.open {
+                    if let Some(hit) = self.last_inspect_hit {
+                        if hit.close_btn.contains(x, y) {
+                            self.inspect.close();
+                            actions.push(UiAction::CloseInspect);
+                            return actions;
+                        }
+                        if hit.tab_char.is_some_and(|r| r.contains(x, y)) {
+                            self.inspect.view_mode = InspectViewMode::Character;
+                            return actions;
+                        }
+                        if hit.tab_mount.is_some_and(|r| r.contains(x, y)) {
+                            self.inspect.view_mode = InspectViewMode::Mount;
+                            return actions;
+                        }
+                        if hit.viewport.contains(x, y) {
+                            self.inspect.dragging_orbit = true;
+                            self.inspect.last_orbit_cursor = [x, y];
+                            return actions;
+                        }
+                        if hit.panel.contains(x, y) {
+                            return actions;
+                        }
+                    }
+                }
+
+                // 5. Hit-test toolbar / drawers (top-most first).
                 if let Some(hit) = self.hit_boxes.iter().rev().find(|b| b.contains(x, y)).copied() {
                     self.apply_hit(hit.id, snap, atlas, waypoints, strokes, &mut actions);
                     return actions;
                 }
+
                 self.text_focus = TextFocus::None;
                 if self.full_open && self.point_in_map_canvas(x, y) {
                     if shift {
@@ -333,21 +515,21 @@ impl MapUiState {
                             self.active_stroke.clear();
                             self.active_stroke.push([u * 10_000.0, v * 10_000.0]);
                         }
+                    } else if let Some(bed) = self.pick_bed(x, y, snap, beds) {
+                        self.bed_modal.open_for(bed);
+                    } else if let Some(wp_id) = self.pick_waypoint(x, y, snap, waypoints) {
+                        self.selected_wp_id = Some(wp_id);
                     } else {
-                        // Check if clicking an existing waypoint to select it.
-                        if let Some(wp_id) = self.pick_waypoint(x, y, snap, waypoints) {
-                            self.selected_wp_id = Some(wp_id);
-                        } else {
-                            self.selected_wp_id = None;
-                            self.dragging_pan = true;
-                            self.last_drag = [x, y];
-                        }
+                        self.selected_wp_id = None;
+                        self.dragging_pan = true;
+                        self.last_drag = [x, y];
                     }
                 }
             }
             UiEvent::LeftUp { x, y } => {
                 self.cursor = [x, y];
                 self.dragging_pan = false;
+                self.inspect.dragging_orbit = false;
                 if self.draw_mode && self.active_stroke.len() >= 2 {
                     let raw_u16: Vec<[u16; 2]> = self
                         .active_stroke
@@ -385,7 +567,16 @@ impl MapUiState {
             UiEvent::RightDown { x, y } => {
                 self.cursor = [x, y];
                 self.text_focus = TextFocus::None;
+                if self.suicide_modal.open || self.bed_modal.is_open() {
+                    return actions;
+                }
                 if self.full_open && self.point_in_map_canvas(x, y) {
+                    // Right-clicking a live player opens the player context menu!
+                    if let Some(player) = self.pick_live_player(x, y, snap, live_players) {
+                        self.player_menu.open_at(x, y, player);
+                        return actions;
+                    }
+                    self.player_menu.close();
                     if let Some((u, v)) = fullmap_screen_to_uv(x, y, self.last_viewport) {
                         let (wx, wy) = snap.gps.uv_to_world(u, v);
                         let (lat, lon) = snap.gps.world_to_lat_lon(wx, wy);
@@ -402,6 +593,8 @@ impl MapUiState {
                             world: [wx, wy, snap.player_pos[2]],
                             show_3d: false,
                             show_minimap: true,
+                            display: WaypointDisplay::CUSTOM_DEFAULT,
+                            is_death: false,
                         };
                         if wp.scope != ShareScope::Private {
                             actions.push(UiAction::SendWire(encode_waypoint_cmd(&wp)));
@@ -410,6 +603,8 @@ impl MapUiState {
                         self.selected_wp_id = Some(id);
                         actions.push(UiAction::PersistLocalData);
                     }
+                } else {
+                    self.player_menu.close();
                 }
             }
             UiEvent::MiddleDown { x, y } => {
@@ -423,7 +618,10 @@ impl MapUiState {
             }
             UiEvent::Wheel { x, y, delta } => {
                 self.cursor = [x, y];
-                if self.spawns_open && x < self.last_viewport.x {
+                if self.inspect.open && self.last_inspect_hit.is_some_and(|h| h.viewport.contains(x, y)) {
+                    let step = if delta > 0 { -18.0 } else { 18.0 };
+                    self.inspect.zoom_dist = (self.inspect.zoom_dist + step).clamp(110.0, 360.0);
+                } else if self.spawns_open && x < self.last_viewport.x {
                     if delta > 0 {
                         self.spawn_scroll = self.spawn_scroll.saturating_sub(2);
                     } else {
@@ -445,7 +643,7 @@ impl MapUiState {
                         }
                         TextFocus::WaypointName => {
                             if let Some(wp) = self.selected_wp_mut(waypoints) {
-                                if wp.name.len() < 28 {
+                                if !wp.is_death && wp.name.len() < 28 {
                                     wp.name.push(ch);
                                     actions.push(UiAction::PersistLocalData);
                                 }
@@ -462,8 +660,10 @@ impl MapUiState {
                 }
                 TextFocus::WaypointName => {
                     if let Some(wp) = self.selected_wp_mut(waypoints) {
-                        wp.name.pop();
-                        actions.push(UiAction::PersistLocalData);
+                        if !wp.is_death {
+                            wp.name.pop();
+                            actions.push(UiAction::PersistLocalData);
+                        }
                     }
                 }
                 TextFocus::None => {}
@@ -471,7 +671,7 @@ impl MapUiState {
             UiEvent::Enter => {
                 if self.text_focus == TextFocus::WaypointName {
                     if let Some(wp) = self.selected_wp_mut(waypoints) {
-                        if wp.scope != ShareScope::Private {
+                        if !wp.is_death && wp.scope != ShareScope::Private {
                             actions.push(UiAction::SendWire(encode_waypoint_cmd(wp)));
                         }
                         actions.push(UiAction::PersistLocalData);
@@ -481,6 +681,76 @@ impl MapUiState {
             }
         }
         actions
+    }
+
+    fn apply_player_menu_action(
+        &mut self,
+        act: PlayerMenuAction,
+        target: &LivePlayerEntry,
+        snap: &WorldHudSnapshot,
+        waypoints: &mut Vec<Waypoint>,
+        actions: &mut Vec<UiAction>,
+    ) {
+        let qid = target.query_id();
+        match act {
+            PlayerMenuAction::InspectLoadout => {
+                self.inspect.open_for(qid.clone(), target.name.clone());
+                actions.push(UiAction::SendWire(format!("inspect {qid}")));
+            }
+            PlayerMenuAction::SetWaypoint => {
+                let id = self.alloc_id("wp", snap.steam_id);
+                let wp = Waypoint {
+                    id: id.clone(),
+                    owner_steam_id: snap.steam_id,
+                    owner_name: "You".into(),
+                    tribe_id: snap.tribe_id,
+                    scope: ShareScope::Private,
+                    name: target.name.clone(),
+                    icon: WaypointIcon::Pin,
+                    color_hex: "52B788".into(),
+                    world: target.world,
+                    show_3d: true,
+                    show_minimap: true,
+                    display: WaypointDisplay(WaypointDisplay::MAP_ICON | WaypointDisplay::WORLD_MARKER),
+                    is_death: false,
+                };
+                waypoints.push(wp);
+                self.selected_wp_id = Some(id);
+                actions.push(UiAction::PersistLocalData);
+            }
+            PlayerMenuAction::TrackGuidingArrow => {
+                let id = format!("track_{qid}");
+                waypoints.retain(|w| w.id != id);
+                let wp = Waypoint {
+                    id: id.clone(),
+                    owner_steam_id: snap.steam_id,
+                    owner_name: "Track".into(),
+                    tribe_id: snap.tribe_id,
+                    scope: ShareScope::Private,
+                    name: format!("Track {}", target.name),
+                    icon: WaypointIcon::Pin,
+                    color_hex: "5DA9E9".into(),
+                    world: target.world,
+                    show_3d: true,
+                    show_minimap: true,
+                    display: WaypointDisplay::TRACKED_DEFAULT,
+                    is_death: false,
+                };
+                waypoints.push(wp);
+                self.selected_wp_id = Some(id);
+            }
+            PlayerMenuAction::ToggleFollow => {
+                let key = if target.steam_id != 0 { target.steam_id } else { target.pid as u64 };
+                if self.following_player_id == Some(key) {
+                    self.following_player_id = None;
+                } else {
+                    self.following_player_id = Some(key);
+                }
+            }
+            PlayerMenuAction::AdminTeleport => {
+                actions.push(UiAction::SendWire(format!("admintp {qid}")));
+            }
+        }
     }
 
     fn selected_wp_mut<'a>(&self, waypoints: &'a mut [Waypoint]) -> Option<&'a mut Waypoint> {
@@ -504,6 +774,41 @@ impl MapUiState {
             }
         }
         best.map(|(_, id)| id)
+    }
+
+    fn pick_bed(&self, x: f32, y: f32, snap: &WorldHudSnapshot, beds: &[MapBedPin]) -> Option<MapBedPin> {
+        let mut best: Option<(f32, MapBedPin)> = None;
+        for b in beds {
+            let [u, v] = snap.gps.world_to_uv(b.world[0], b.world[1]);
+            let [sx, sy] = uv_to_fullmap_screen(u, v, self.last_viewport);
+            let d2 = (sx - x).powi(2) + (sy - y).powi(2);
+            if d2 <= 16.0 * 16.0 && best.as_ref().is_none_or(|(bd, _)| d2 < *bd) {
+                best = Some((d2, b.clone()));
+            }
+        }
+        best.map(|(_, b)| b)
+    }
+
+    fn pick_live_player(
+        &self,
+        x: f32,
+        y: f32,
+        snap: &WorldHudSnapshot,
+        live_players: &[LivePlayerEntry],
+    ) -> Option<LivePlayerEntry> {
+        let mut best: Option<(f32, LivePlayerEntry)> = None;
+        for p in live_players {
+            if snap.steam_id != 0 && p.steam_id == snap.steam_id {
+                continue;
+            }
+            let [u, v] = snap.gps.world_to_uv(p.world[0], p.world[1]);
+            let [sx, sy] = uv_to_fullmap_screen(u, v, self.last_viewport);
+            let d2 = (sx - x).powi(2) + (sy - y).powi(2);
+            if d2 <= 18.0 * 18.0 && best.as_ref().is_none_or(|(bd, _)| d2 < *bd) {
+                best = Some((d2, p.clone()));
+            }
+        }
+        best.map(|(_, p)| p)
     }
 
     fn apply_hit(
@@ -545,6 +850,12 @@ impl MapUiState {
                 self.full_open = true;
                 self.settings_open = !self.settings_open;
             }
+            HitId::TopSuicide => {
+                self.suicide_modal.open_fresh();
+            }
+            HitId::TopPlayersMode | HitId::SetPlayerOverlayMode => {
+                settings::update(|s| s.player_overlay_mode = s.player_overlay_mode.next());
+            }
             HitId::TopInteractive => actions.push(UiAction::ToggleInteractive),
             HitId::TopClose => actions.push(UiAction::CloseFullMap),
             HitId::DrawColor(i) => self.draw_color_idx = i % COLOR_SWATCHES.len(),
@@ -577,44 +888,56 @@ impl MapUiState {
             HitId::WpNameBox => self.text_focus = TextFocus::WaypointName,
             HitId::WpIconCycle => {
                 if let Some(wp) = self.selected_wp_mut(waypoints) {
-                    wp.icon = wp.icon.next();
-                    if wp.scope != ShareScope::Private {
-                        actions.push(UiAction::SendWire(encode_waypoint_cmd(wp)));
+                    if !wp.is_death {
+                        wp.icon = wp.icon.next();
+                        if wp.scope != ShareScope::Private {
+                            actions.push(UiAction::SendWire(encode_waypoint_cmd(wp)));
+                        }
+                        actions.push(UiAction::PersistLocalData);
                     }
-                    actions.push(UiAction::PersistLocalData);
                 }
             }
             HitId::WpColorCycle => {
                 if let Some(wp) = self.selected_wp_mut(waypoints) {
-                    let cur = COLOR_SWATCHES.iter().position(|c| c.eq_ignore_ascii_case(&wp.color_hex)).unwrap_or(0);
-                    wp.color_hex = COLOR_SWATCHES[(cur + 1) % COLOR_SWATCHES.len()].into();
-                    if wp.scope != ShareScope::Private {
-                        actions.push(UiAction::SendWire(encode_waypoint_cmd(wp)));
+                    if !wp.is_death {
+                        let cur = COLOR_SWATCHES
+                            .iter()
+                            .position(|c| c.eq_ignore_ascii_case(&wp.color_hex))
+                            .unwrap_or(0);
+                        wp.color_hex = COLOR_SWATCHES[(cur + 1) % COLOR_SWATCHES.len()].into();
+                        if wp.scope != ShareScope::Private {
+                            actions.push(UiAction::SendWire(encode_waypoint_cmd(wp)));
+                        }
+                        actions.push(UiAction::PersistLocalData);
                     }
-                    actions.push(UiAction::PersistLocalData);
                 }
             }
             HitId::WpScopeCycle => {
                 if let Some(wp) = self.selected_wp_mut(waypoints) {
-                    let was_shared = wp.scope != ShareScope::Private;
-                    wp.scope = wp.scope.next();
-                    if wp.scope == ShareScope::Private && was_shared {
-                        actions.push(UiAction::SendWire(encode_waypoint_del_cmd(&wp.id)));
-                    } else if wp.scope != ShareScope::Private {
-                        actions.push(UiAction::SendWire(encode_waypoint_cmd(wp)));
+                    if !wp.is_death {
+                        let was_shared = wp.scope != ShareScope::Private;
+                        wp.scope = wp.scope.next();
+                        if wp.scope == ShareScope::Private && was_shared {
+                            actions.push(UiAction::SendWire(encode_waypoint_del_cmd(&wp.id)));
+                        } else if wp.scope != ShareScope::Private {
+                            actions.push(UiAction::SendWire(encode_waypoint_cmd(wp)));
+                        }
+                        actions.push(UiAction::PersistLocalData);
                     }
-                    actions.push(UiAction::PersistLocalData);
                 }
             }
-            HitId::WpMinimapToggle => {
-                if let Some(wp) = self.selected_wp_mut(waypoints) {
-                    wp.show_minimap = !wp.show_minimap;
-                    actions.push(UiAction::PersistLocalData);
-                }
-            }
+            HitId::WpToggleMap => self.toggle_wp_display(waypoints, WaypointDisplay::MAP_ICON, actions),
+            HitId::WpToggleWorld => self.toggle_wp_display(waypoints, WaypointDisplay::WORLD_MARKER, actions),
+            HitId::WpToggleBeam => self.toggle_wp_display(waypoints, WaypointDisplay::LIGHT_BEAM, actions),
+            HitId::WpToggleArrow => self.toggle_wp_display(waypoints, WaypointDisplay::GUIDING_ARROW, actions),
             HitId::WpDelete => {
                 if let Some(id) = self.selected_wp_id.take() {
-                    if let Some(pos) = waypoints.iter().position(|w| w.id == id) {
+                    if id == DEATH_WAYPOINT_ID
+                        || waypoints.iter().any(|w| w.id == id && w.is_death)
+                    {
+                        waypoints.retain(|w| !w.is_death && w.id != id);
+                        actions.push(UiAction::DismissDeathWaypoint);
+                    } else if let Some(pos) = waypoints.iter().position(|w| w.id == id) {
                         let rem = waypoints.remove(pos);
                         if rem.scope != ShareScope::Private {
                             actions.push(UiAction::SendWire(encode_waypoint_del_cmd(&rem.id)));
@@ -701,11 +1024,30 @@ impl MapUiState {
         }
     }
 
-    /// Renders the compact minimap, docked HUD widgets, optional transparent full map, and cursor.
+    fn toggle_wp_display(&mut self, waypoints: &mut [Waypoint], flag: u8, actions: &mut Vec<UiAction>) {
+        if let Some(wp) = self.selected_wp_mut(waypoints) {
+            if wp.is_death {
+                wp.display.toggle(flag);
+                wp.show_minimap = wp.display.contains(WaypointDisplay::MAP_ICON);
+                wp.show_3d = wp.display.contains(WaypointDisplay::WORLD_MARKER);
+                actions.push(UiAction::ToggleDeathDisplay(flag));
+            } else {
+                wp.display.toggle(flag);
+                wp.show_minimap = wp.display.contains(WaypointDisplay::MAP_ICON);
+                wp.show_3d = wp.display.contains(WaypointDisplay::WORLD_MARKER);
+                if wp.scope != ShareScope::Private {
+                    actions.push(UiAction::SendWire(encode_waypoint_cmd(wp)));
+                }
+                actions.push(UiAction::PersistLocalData);
+            }
+        }
+    }
+
+    /// Pure platform-independent `DrawList` renderer used identically by UE4 HUD and the offline HTML5 preview!
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(
+    pub fn draw_to_list(
         &mut self,
-        ctx: &CanvasCtx,
+        list: &mut DrawList,
         snap: &WorldHudSnapshot,
         cfg: &MapSettings,
         atlas: &MapAtlas,
@@ -713,26 +1055,74 @@ impl MapUiState {
         waypoints: &[Waypoint],
         strokes: &[DrawStroke],
         entities: &[MapEntityPin],
+        extras: &MapDrawExtras<'_>,
         is_friend: &dyn Fn(u64) -> bool,
     ) {
         self.hit_boxes.clear();
+        self.last_suicide_hit = None;
+        self.last_bed_hit = None;
+        self.last_menu_hit = None;
+        self.last_inspect_hit = None;
+
+        // If following a player on the map, smoothly lock camera pan onto their live UV.
+        if let Some(fid) = self.following_player_id {
+            if let Some(p) = extras
+                .live_players
+                .iter()
+                .find(|p| (p.steam_id != 0 && p.steam_id == fid) || (p.pid as u64 == fid))
+            {
+                let [u, v] = snap.gps.world_to_uv(p.world[0], p.world[1]);
+                self.pan_u = u;
+                self.pan_v = v;
+                self.clamp_pan();
+            }
+        }
 
         if cfg.minimap.enabled {
-            self.draw_minimap(ctx, snap, cfg, atlas, pings, waypoints, strokes, entities, is_friend);
+            self.draw_minimap(list, snap, cfg, atlas, pings, waypoints, strokes, entities, extras, is_friend);
         }
 
         if self.full_open {
-            self.draw_full_map(ctx, snap, cfg, atlas, pings, waypoints, strokes, entities, is_friend);
-            if self.interactive {
-                draw_custom_cursor(ctx, self.cursor[0], self.cursor[1]);
-            }
+            self.draw_full_map(list, snap, cfg, atlas, pings, waypoints, strokes, entities, extras, is_friend);
+        }
+
+        // Topmost modal / inspect overlays
+        if self.inspect.open {
+            self.last_inspect_hit = draw_inspect_panel(list, &self.inspect, extras.inspect_rt_res, self.cursor);
+        }
+        if self.player_menu.open {
+            let following = self
+                .player_menu
+                .target
+                .as_ref()
+                .is_some_and(|t| {
+                    let k = if t.steam_id != 0 { t.steam_id } else { t.pid as u64 };
+                    self.following_player_id == Some(k)
+                });
+            self.last_menu_hit = draw_player_context_menu(
+                list,
+                &self.player_menu,
+                extras.is_admin || snap.is_admin,
+                following,
+                self.cursor,
+            );
+        }
+        if self.bed_modal.is_open() {
+            self.last_bed_hit = draw_bed_wake_modal(list, &self.bed_modal, snap.gps, self.cursor);
+        }
+        if self.suicide_modal.open {
+            self.last_suicide_hit = draw_suicide_modal(list, &self.suicide_modal, self.cursor);
+        }
+
+        if self.full_open && self.interactive {
+            draw_custom_cursor(list, self.cursor[0], self.cursor[1]);
         }
     }
 
     #[allow(clippy::too_many_arguments)]
     fn draw_minimap(
         &mut self,
-        ctx: &CanvasCtx,
+        ctx: &mut DrawList,
         snap: &WorldHudSnapshot,
         cfg: &MapSettings,
         atlas: &MapAtlas,
@@ -740,6 +1130,7 @@ impl MapUiState {
         waypoints: &[Waypoint],
         strokes: &[DrawStroke],
         entities: &[MapEntityPin],
+        extras: &MapDrawExtras<'_>,
         is_friend: &dyn Fn(u64) -> bool,
     ) {
         let size = cfg.minimap.size_px.clamp(130.0, 360.0);
@@ -766,21 +1157,33 @@ impl MapUiState {
 
         let [pu, pv] = snap.gps.world_to_uv(snap.player_pos[0], snap.player_pos[1]);
         let uv_half = (0.5 / cfg.minimap.zoom.clamp(1.0, 12.0)).min(0.5);
-        let tile = tiles::resolve_texture_resource(&snap.map_name, cfg.minimap.imagery, snap.native_map_tex_res);
-        // Heading-up rotates map opposite to player heading so "forward" points straight up (-90 deg).
         let rot_rad = if cfg.minimap.heading_up {
             (snap.player_yaw_deg + 90.0).to_radians()
         } else {
             0.0
         };
 
-        if tile.tex_res >= 0x10000 {
-            let (tu, tv, thw, thh) = remap_tile_uv(pu, pv, uv_half, tile.meta);
+        let forced_tex = extras.force_map_tile_tex;
+        let tile = if forced_tex.is_none() {
+            Some(tiles::resolve_texture_resource(&snap.map_name, cfg.minimap.imagery, snap.native_map_tex_res))
+        } else {
+            None
+        };
+        if let Some(tex_ref) = forced_tex {
             let tint = Color::rgba(1.0, 1.0, 1.0, alpha);
             if circular {
-                ctx.draw_textured_circle(cx, cy, radius - 1.0, tu, tv, thw.min(thh), rot_rad, tint, tile.tex_res as *const c_void);
+                ctx.draw_textured_circle(cx, cy, radius - 1.0, pu, pv, uv_half, rot_rad, tint, tex_ref);
             } else {
-                ctx.draw_textured_rect(x + 1.0, y + 1.0, size - 2.0, size - 2.0, tu, tv, thw, thh, rot_rad, tint, tile.tex_res as *const c_void);
+                ctx.draw_textured_rect(x + 1.0, y + 1.0, size - 2.0, size - 2.0, pu, pv, uv_half, uv_half, rot_rad, tint, tex_ref);
+            }
+        } else if let Some(tile) = tile.filter(|t| t.tex_res >= 0x10000) {
+            let (tu, tv, thw, thh) = remap_tile_uv(pu, pv, uv_half, tile.meta);
+            let tint = Color::rgba(1.0, 1.0, 1.0, alpha);
+            let tex_ref = TextureRef::MapTile { native_res: tile.tex_res };
+            if circular {
+                ctx.draw_textured_circle(cx, cy, radius - 1.0, tu, tv, thw.min(thh), rot_rad, tint, tex_ref);
+            } else {
+                ctx.draw_textured_rect(x + 1.0, y + 1.0, size - 2.0, size - 2.0, tu, tv, thw, thh, rot_rad, tint, tex_ref);
             }
         } else {
             draw_minimap_vector_grid(ctx, rect, pu, pv, uv_half, cfg.minimap.heading_up, snap.player_yaw_deg, alpha);
@@ -788,22 +1191,13 @@ impl MapUiState {
 
         let layers = cfg.minimap_layers;
 
-        // Spawn Explorer overlay pinned to minimap
         if layers.spawns || self.pin_spawns_to_minimap {
             self.draw_spawn_overlays_minimap(ctx, snap, atlas, rect, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up);
         }
 
-        // Drawings layer
         if layers.drawings {
             for stroke in strokes {
-                if !should_display_shared(
-                    stroke.scope,
-                    stroke.owner_steam_id,
-                    stroke.tribe_id,
-                    snap.steam_id,
-                    snap.tribe_id,
-                    is_friend,
-                ) {
+                if !should_display_shared(stroke.scope, stroke.owner_steam_id, stroke.tribe_id, snap.steam_id, snap.tribe_id, is_friend) {
                     continue;
                 }
                 let col = Color::from_hex(&stroke.color_hex, 0.85);
@@ -811,16 +1205,7 @@ impl MapUiState {
                 for p in &stroke.points {
                     let u = p[0] as f32 / 10_000.0;
                     let v = p[1] as f32 / 10_000.0;
-                    if let Some(sp) = project_to_minimap(
-                        u,
-                        v,
-                        pu,
-                        pv,
-                        cfg.minimap.zoom,
-                        cfg.minimap.heading_up,
-                        snap.player_yaw_deg,
-                        rect,
-                    ) {
+                    if let Some(sp) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
                         seg.push(sp);
                     } else if seg.len() >= 2 {
                         ctx.draw_polyline(&seg, (stroke.width_px * 0.7).max(1.2), col);
@@ -835,7 +1220,6 @@ impl MapUiState {
             }
         }
 
-        // Landmarks (Obelisks / Caves)
         if layers.obelisks || layers.caves {
             for lm in &atlas.landmarks {
                 let show = match lm.kind {
@@ -854,7 +1238,18 @@ impl MapUiState {
             }
         }
 
-        // Server-synced entities (Players / Tribe / Tames / Beds)
+        // Beds on minimap (when enabled in minimap layer filter)
+        if layers.beds {
+            for b in extras.beds {
+                let [u, v] = snap.gps.world_to_uv(b.world[0], b.world[1]);
+                if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
+                    let col = if b.is_ready() { palette::BED } else { palette::TEXT_MUTED };
+                    ctx.draw_marker_shape(sx, sy, 4.2, MarkerShape::Bed, col, palette::OUTLINE);
+                }
+            }
+        }
+
+        // Legacy entity pins
         for ent in entities {
             if !entity_visible(ent, layers) {
                 continue;
@@ -865,23 +1260,41 @@ impl MapUiState {
             }
         }
 
-        // Waypoints
-        if layers.waypoints {
-            for wp in waypoints {
-                if !wp.show_minimap {
+        // Live players on minimap
+        if show_players_on_map(extras.server_policy, cfg.player_overlay_mode) && (layers.players || layers.tribe) {
+            for p in extras.live_players {
+                if !p.alive || (snap.steam_id != 0 && p.steam_id == snap.steam_id) {
                     continue;
                 }
-                if !should_display_shared(wp.scope, wp.owner_steam_id, wp.tribe_id, snap.steam_id, snap.tribe_id, is_friend) {
-                    continue;
-                }
-                let [u, v] = snap.gps.world_to_uv(wp.world[0], wp.world[1]);
+                let [u, v] = snap.gps.world_to_uv(p.world[0], p.world[1]);
                 if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
-                    ctx.draw_marker_shape(sx, sy, 4.5, wp.icon.shape(), Color::from_hex(&wp.color_hex, 0.96), palette::OUTLINE);
+                    let col = if p.is_tribe { palette::TRIBE } else { palette::ALLY };
+                    ctx.draw_chevron(sx, sy, coords::yaw_to_screen_angle_rad(p.yaw_deg, rot_rad), 4.8, col, palette::OUTLINE);
                 }
             }
         }
 
-        // Live pings (with smooth end-of-life fade)
+        // Waypoints (including Death Skull)
+        if layers.waypoints {
+            for wp in waypoints {
+                if !wp.show_minimap && !wp.display.contains(WaypointDisplay::MAP_ICON) {
+                    continue;
+                }
+                if !wp.is_death
+                    && !should_display_shared(wp.scope, wp.owner_steam_id, wp.tribe_id, snap.steam_id, snap.tribe_id, is_friend)
+                {
+                    continue;
+                }
+                let [u, v] = snap.gps.world_to_uv(wp.world[0], wp.world[1]);
+                if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
+                    let shape = if wp.is_death { MarkerShape::Skull } else { wp.icon.shape() };
+                    let sz = if wp.is_death { 5.8 } else { 4.5 };
+                    ctx.draw_marker_shape(sx, sy, sz, shape, Color::from_hex(&wp.color_hex, 0.96), palette::OUTLINE);
+                }
+            }
+        }
+
+        // Live pings
         if layers.pings {
             for p in pings {
                 let [u, v] = snap.gps.world_to_uv(p.ping.pos[0], p.ping.pos[1]);
@@ -892,13 +1305,12 @@ impl MapUiState {
             }
         }
 
-        // Player heading chevron & subtle camera look direction (instant 0 ms every frame)
+        // Local player heading & look line
         let arrow_rad = coords::yaw_to_screen_angle_rad(snap.player_yaw_deg, rot_rad);
         let cam_rad = coords::yaw_to_screen_angle_rad(snap.camera_yaw_deg, rot_rad);
         ctx.draw_line(cx, cy, cx + cam_rad.cos() * 14.0, cy + cam_rad.sin() * 14.0, 1.5, palette::ACCENT.with_alpha(0.45));
         ctx.draw_chevron(cx, cy, arrow_rad, 6.5, palette::TEXT_PRIMARY, palette::OUTLINE);
 
-        // Crisp subtle 1 px border + minimal North indicator
         if circular {
             ctx.stroke_circle(cx, cy, radius, 1.0, 64, palette::BORDER);
         } else {
@@ -913,7 +1325,6 @@ impl MapUiState {
         let ny = cy + n_angle.sin() * (radius - 9.0);
         ctx.draw_text_centered(nx, ny, "N", FontKind::Small, 0.72, palette::TEXT_MUTED, true, true);
 
-        // Docked HUD widgets below minimap
         let hover = if self.interactive { Some(self.cursor) } else { None };
         let btns: Vec<ButtonRect> = draw_minimap_widgets(
             ctx,
@@ -936,7 +1347,7 @@ impl MapUiState {
     #[allow(clippy::too_many_arguments)]
     fn draw_full_map(
         &mut self,
-        ctx: &CanvasCtx,
+        ctx: &mut DrawList,
         snap: &WorldHudSnapshot,
         cfg: &MapSettings,
         atlas: &MapAtlas,
@@ -944,6 +1355,7 @@ impl MapUiState {
         waypoints: &[Waypoint],
         strokes: &[DrawStroke],
         entities: &[MapEntityPin],
+        extras: &MapDrawExtras<'_>,
         is_friend: &dyn Fn(u64) -> bool,
     ) {
         let frac = cfg.fullmap.screen_fraction.clamp(0.45, 0.90);
@@ -979,8 +1391,8 @@ impl MapUiState {
         ctx.fill_rect(px, py, total_w, total_h, palette::BG_PANEL.with_alpha(alpha));
         ctx.stroke_rect(px, py, total_w, total_h, 1.0, palette::BORDER);
 
-        // Top toolbar (flat, crisp, zero clutter)
-        ctx.fill_rect(px, py, total_w, top_bar_h, palette::BG_SURFACE.with_alpha(0.94));
+        // Top toolbar
+        ctx.fill_rect(px, py, total_w, top_bar_h, palette::BG_SURFACE.with_alpha(0.95));
         ctx.draw_line(px, py + top_bar_h, px + total_w, py + top_bar_h, 1.0, palette::BORDER);
 
         let cursor_label = if let Some((cu, cv)) = fullmap_screen_to_uv(self.cursor[0], self.cursor[1], vp) {
@@ -990,57 +1402,77 @@ impl MapUiState {
         } else {
             format!("{}   {:.1}, {:.1}   {:.1}x", snap.map_name, snap.lat, snap.lon, self.zoom)
         };
-        ctx.draw_text(px + 10.0, py + 7.0, &cursor_label, FontKind::Small, 0.86, palette::TEXT_PRIMARY);
+        ctx.draw_text(px + 10.0, py + 7.0, &cursor_label, FontKind::Small, 0.84, palette::TEXT_PRIMARY);
 
-        // Right-aligned toolbar buttons
-        let buttons = [
-            ("Close", HitId::TopClose, false, 48.0),
-            (if self.interactive { "Walk (Tab)" } else { "Cursor (Tab)" }, HitId::TopInteractive, !self.interactive, 84.0),
-            ("Settings", HitId::TopSettings, self.settings_open, 64.0),
-            ("Spawns", HitId::TopSpawns, self.spawns_open, 58.0),
-            ("Draw", HitId::TopDraw, self.draw_mode, 48.0),
+        // Right-aligned toolbar buttons (including Skull Suicide button & Players/ESP toggle)
+        let mut bx = px + total_w - 6.0;
+        let players_lbl = format!("Players: {}", cfg.player_overlay_mode.label());
+        let buttons: [(&str, HitId, bool, f32); 7] = [
+            ("Close", HitId::TopClose, false, 44.0),
+            (if self.interactive { "Walk" } else { "Cursor" }, HitId::TopInteractive, !self.interactive, 52.0),
+            ("Settings", HitId::TopSettings, self.settings_open, 58.0),
+            ("Spawns", HitId::TopSpawns, self.spawns_open, 54.0),
+            ("Draw", HitId::TopDraw, self.draw_mode, 44.0),
+            (&players_lbl, HitId::TopPlayersMode, cfg.player_overlay_mode != ClientPlayerMode::Off, 92.0),
             (
-                if cfg.fullmap.imagery == MapImageryMode::Terrain { "Terrain" } else { "Stylized" },
+                if cfg.fullmap.imagery == MapImageryMode::Terrain { "Terrain" } else { "Map" },
                 HitId::TopTerrain,
                 cfg.fullmap.imagery == MapImageryMode::Terrain,
-                64.0,
+                52.0,
             ),
         ];
-        let mut bx = px + total_w - 6.0;
         for (label, hid, active, bw) in buttons {
             bx -= bw;
             self.draw_btn(ctx, bx, py + 4.0, bw, 22.0, label, active, hid);
             bx -= 4.0;
         }
+        // Crisp Skull Suicide icon button on toolbar
+        let skull_w = 26.0;
+        bx -= skull_w;
+        self.draw_skull_btn(ctx, bx, py + 4.0, skull_w, 22.0, self.suicide_modal.open);
 
         // Map imagery or clean vector grid
-        let tile = tiles::resolve_texture_resource(&snap.map_name, cfg.fullmap.imagery, snap.native_map_tex_res);
         let uv_half = (0.5 / self.zoom.max(1.0)).min(0.5);
-        if tile.tex_res >= 0x10000 {
-            let (tu, tv, thw, thh) = remap_tile_uv(self.pan_u, self.pan_v, uv_half, tile.meta);
+        if let Some(tex_ref) = extras.force_map_tile_tex {
             ctx.draw_textured_rect(
                 map_x,
                 map_y,
                 map_w,
                 map_h,
-                tu,
-                tv,
-                thw,
-                thh,
+                self.pan_u,
+                self.pan_v,
+                uv_half,
+                uv_half,
                 0.0,
                 Color::rgba(1.0, 1.0, 1.0, alpha),
-                tile.tex_res as *const c_void,
+                tex_ref,
             );
         } else {
-            draw_fullmap_vector_grid(ctx, vp);
+            let tile = tiles::resolve_texture_resource(&snap.map_name, cfg.fullmap.imagery, snap.native_map_tex_res);
+            if tile.tex_res >= 0x10000 {
+                let (tu, tv, thw, thh) = remap_tile_uv(self.pan_u, self.pan_v, uv_half, tile.meta);
+                ctx.draw_textured_rect(
+                    map_x,
+                    map_y,
+                    map_w,
+                    map_h,
+                    tu,
+                    tv,
+                    thw,
+                    thh,
+                    0.0,
+                    Color::rgba(1.0, 1.0, 1.0, alpha),
+                    TextureRef::MapTile { native_res: tile.tex_res },
+                );
+            } else {
+                draw_fullmap_vector_grid(ctx, vp);
+            }
         }
 
-        // Subtle GPS grid lines every 10 Lat/Lon
         draw_fullmap_gps_ticks(ctx, vp, snap);
 
         let layers = cfg.fullmap_layers;
 
-        // Spawn Explorer zones & resource heat circles
         if layers.spawns {
             self.draw_spawn_overlays_fullmap(ctx, snap, atlas, vp);
         }
@@ -1079,7 +1511,7 @@ impl MapUiState {
             }
         }
 
-        // Landmarks (Obelisks & Caves)
+        // Landmarks
         if layers.obelisks || layers.caves {
             for lm in &atlas.landmarks {
                 let show = match lm.kind {
@@ -1103,7 +1535,31 @@ impl MapUiState {
             }
         }
 
-        // Entities (Players / Tribe / Tames / Beds)
+        // Clickable Beds on full map (with cooldown visual indicator)
+        if layers.beds {
+            for b in extras.beds {
+                let [u, v] = snap.gps.world_to_uv(b.world[0], b.world[1]);
+                let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
+                if !point_in_rect(sx, sy, map_x + 6.0, map_y + 6.0, map_w - 12.0, map_h - 12.0) {
+                    continue;
+                }
+                let ready = b.is_ready();
+                let col = if ready { palette::BED } else { palette::TEXT_MUTED };
+                let hovered = (self.cursor[0] - sx).powi(2) + (self.cursor[1] - sy).powi(2) <= 15.0 * 15.0;
+                if hovered {
+                    ctx.stroke_circle(sx, sy, 11.0, 1.5, 24, palette::ACCENT_AMBER);
+                }
+                ctx.draw_marker_shape(sx, sy, 6.2, MarkerShape::Bed, col, palette::OUTLINE);
+                let lbl = if ready {
+                    b.name.clone()
+                } else {
+                    format!("{} ({})", b.name, b.cooldown_label())
+                };
+                ctx.draw_text_centered(sx, sy + 10.0, &lbl, FontKind::Small, 0.70, col, true, false);
+            }
+        }
+
+        // Legacy entity pins
         for ent in entities {
             if !entity_visible(ent, layers) {
                 continue;
@@ -1115,10 +1571,36 @@ impl MapUiState {
             }
         }
 
-        // Waypoints
+        // Live players on full map (right-clickable!)
+        if show_players_on_map(extras.server_policy, cfg.player_overlay_mode) && (layers.players || layers.tribe) {
+            for p in extras.live_players {
+                if !p.alive || (snap.steam_id != 0 && p.steam_id == snap.steam_id) {
+                    continue;
+                }
+                let [u, v] = snap.gps.world_to_uv(p.world[0], p.world[1]);
+                let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
+                if !point_in_rect(sx, sy, map_x + 4.0, map_y + 4.0, map_w - 8.0, map_h - 8.0) {
+                    continue;
+                }
+                let col = if p.is_tribe { palette::TRIBE } else { palette::ALLY };
+                let key = if p.steam_id != 0 { p.steam_id } else { p.pid as u64 };
+                if self.following_player_id == Some(key) {
+                    ctx.stroke_circle(sx, sy, 11.0, 1.5, 24, palette::ACCENT_AMBER);
+                }
+                ctx.draw_chevron(sx, sy, p.yaw_deg.to_radians(), 6.2, col, palette::OUTLINE);
+                ctx.draw_text_centered(sx, sy - 13.0, &p.name, FontKind::Small, 0.74, col, true, false);
+            }
+        }
+
+        // Waypoints (including Death Skull)
         if layers.waypoints {
             for wp in waypoints {
-                if !should_display_shared(wp.scope, wp.owner_steam_id, wp.tribe_id, snap.steam_id, snap.tribe_id, is_friend) {
+                if !wp.display.contains(WaypointDisplay::MAP_ICON) && !wp.is_death {
+                    continue;
+                }
+                if !wp.is_death
+                    && !should_display_shared(wp.scope, wp.owner_steam_id, wp.tribe_id, snap.steam_id, snap.tribe_id, is_friend)
+                {
                     continue;
                 }
                 let [u, v] = snap.gps.world_to_uv(wp.world[0], wp.world[1]);
@@ -1128,10 +1610,12 @@ impl MapUiState {
                 }
                 let selected = self.selected_wp_id.as_deref() == Some(wp.id.as_str());
                 if selected {
-                    ctx.stroke_circle(sx, sy, 10.0, 1.5, 24, palette::ACCENT);
+                    ctx.stroke_circle(sx, sy, 11.0, 1.5, 24, palette::ACCENT);
                 }
-                ctx.draw_marker_shape(sx, sy, 6.5, wp.icon.shape(), Color::from_hex(&wp.color_hex, 0.98), palette::OUTLINE);
-                ctx.draw_text_centered(sx, sy - 14.0, &wp.name, FontKind::Small, 0.76, palette::TEXT_PRIMARY, true, false);
+                let shape = if wp.is_death { MarkerShape::Skull } else { wp.icon.shape() };
+                let sz = if wp.is_death { 8.0 } else { 6.5 };
+                ctx.draw_marker_shape(sx, sy, sz, shape, Color::from_hex(&wp.color_hex, 0.98), palette::OUTLINE);
+                ctx.draw_text_centered(sx, sy - 15.0, &wp.name, FontKind::Small, 0.76, palette::TEXT_PRIMARY, true, false);
             }
         }
 
@@ -1156,18 +1640,17 @@ impl MapUiState {
             ctx.draw_chevron(psx, psy, snap.player_yaw_deg.to_radians(), 8.0, palette::TEXT_PRIMARY, palette::OUTLINE);
         }
 
-        // Subtle hint at bottom-left of map canvas
         let hint = if self.draw_mode {
             "Left-drag: draw  |  Wheel: zoom  |  WASD: walk"
         } else {
-            "Drag: pan  |  Right-click: waypoint  |  Shift+Click / Middle: ping  |  WASD: walk"
+            "Click bed: wake up  |  Right-click player: actions  |  Right-click map: waypoint  |  WASD: walk"
         };
-        ctx.draw_text(map_x + 8.0, map_y + map_h - 17.0, hint, FontKind::Small, 0.72, palette::TEXT_MUTED);
+        ctx.draw_text(map_x + 8.0, map_y + map_h - 17.0, hint, FontKind::Small, 0.70, palette::TEXT_MUTED);
 
-        // Optional bottom sub-bar (Draw controls or selected Waypoint editor)
+        // Optional bottom sub-bar (Draw controls or selected Waypoint editor with Map/World/Beam/Arrow toggles)
         if sub_bar_h > 0.0 {
             let sy = map_y + map_h;
-            ctx.fill_rect(px, sy, total_w, sub_bar_h, palette::BG_SURFACE.with_alpha(0.95));
+            ctx.fill_rect(px, sy, total_w, sub_bar_h, palette::BG_SURFACE.with_alpha(0.96));
             ctx.draw_line(px, sy, px + total_w, sy, 1.0, palette::BORDER);
             if self.draw_mode {
                 self.draw_drawing_bar(ctx, px + 8.0, sy + 4.0);
@@ -1176,18 +1659,42 @@ impl MapUiState {
             }
         }
 
-        // Left Spawn Explorer drawer
         if self.spawns_open {
             self.draw_spawns_drawer(ctx, px, map_y, left_w, map_h, atlas);
         }
-
-        // Right Settings drawer
         if self.settings_open {
             self.draw_settings_drawer(ctx, map_x + map_w, map_y, right_w, map_h, cfg);
         }
     }
 
-    fn draw_drawing_bar(&mut self, ctx: &CanvasCtx, mut x: f32, y: f32) {
+    fn draw_skull_btn(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, active: bool) {
+        let hover = self.interactive
+            && self.cursor[0] >= x
+            && self.cursor[0] <= x + w
+            && self.cursor[1] >= y
+            && self.cursor[1] <= y + h;
+        let bg = if active {
+            palette::DANGER_BG
+        } else if hover {
+            palette::DANGER_HOVER
+        } else {
+            palette::BG_PANEL
+        };
+        let border = if active || hover { palette::DANGER } else { palette::BORDER };
+        ctx.fill_rect(x, y, w, h, bg);
+        ctx.stroke_rect(x, y, w, h, 1.0, border);
+        ctx.draw_marker_shape(
+            x + w * 0.5,
+            y + h * 0.5,
+            6.0,
+            MarkerShape::Skull,
+            palette::DEATH_SKULL,
+            palette::OUTLINE_DARK,
+        );
+        self.hit_boxes.push(HitBox { x, y, w, h, id: HitId::TopSuicide });
+    }
+
+    fn draw_drawing_bar(&mut self, ctx: &mut DrawList, mut x: f32, y: f32) {
         ctx.draw_text(x, y + 3.0, "Brush:", FontKind::Small, 0.78, palette::TEXT_MUTED);
         x += 44.0;
         for (i, hex) in COLOR_SWATCHES.iter().enumerate() {
@@ -1211,29 +1718,42 @@ impl MapUiState {
         self.draw_btn(ctx, x, y, 48.0, 20.0, "Clear", false, HitId::DrawClear);
     }
 
-    fn draw_waypoint_bar(&mut self, ctx: &CanvasCtx, mut x: f32, y: f32, wp: &Waypoint) {
-        let focused = self.text_focus == TextFocus::WaypointName;
-        ctx.fill_rect(x, y, 146.0, 20.0, palette::BG_PANEL);
-        ctx.stroke_rect(x, y, 146.0, 20.0, 1.0, if focused { palette::ACCENT } else { palette::BORDER });
+    fn draw_waypoint_bar(&mut self, ctx: &mut DrawList, mut x: f32, y: f32, wp: &Waypoint) {
+        let focused = self.text_focus == TextFocus::WaypointName && !wp.is_death;
+        ctx.fill_rect(x, y, 120.0, 20.0, palette::BG_PANEL);
+        ctx.stroke_rect(x, y, 120.0, 20.0, 1.0, if focused { palette::ACCENT } else { palette::BORDER });
         let txt = if focused { format!("{}_", wp.name) } else { wp.name.clone() };
-        ctx.draw_text(x + 5.0, y + 3.0, &txt, FontKind::Small, 0.78, palette::TEXT_PRIMARY);
-        self.hit_boxes.push(HitBox { x, y, w: 146.0, h: 20.0, id: HitId::WpNameBox });
-        x += 152.0;
+        ctx.draw_text(x + 5.0, y + 3.0, &txt, FontKind::Small, 0.76, palette::TEXT_PRIMARY);
+        if !wp.is_death {
+            self.hit_boxes.push(HitBox { x, y, w: 120.0, h: 20.0, id: HitId::WpNameBox });
+        }
+        x += 124.0;
 
-        self.draw_btn(ctx, x, y, 68.0, 20.0, &format!("Icon: {}", wp.icon.wire()), false, HitId::WpIconCycle);
-        x += 72.0;
-        ctx.fill_rect(x, y + 2.0, 18.0, 16.0, Color::from_hex(&wp.color_hex, 1.0));
-        ctx.stroke_rect(x, y + 2.0, 18.0, 16.0, 1.0, palette::BORDER);
-        self.hit_boxes.push(HitBox { x, y, w: 18.0, h: 20.0, id: HitId::WpColorCycle });
-        x += 24.0;
-        self.draw_btn(ctx, x, y, 88.0, 20.0, &format!("Share: {}", wp.scope.label()), wp.scope != ShareScope::Private, HitId::WpScopeCycle);
-        x += 92.0;
-        self.draw_btn(ctx, x, y, 66.0, 20.0, if wp.show_minimap { "Mini: On" } else { "Mini: Off" }, wp.show_minimap, HitId::WpMinimapToggle);
-        x += 70.0;
-        self.draw_btn(ctx, x, y, 52.0, 20.0, "Delete", false, HitId::WpDelete);
+        if !wp.is_death {
+            self.draw_btn(ctx, x, y, 58.0, 20.0, wp.icon.wire(), false, HitId::WpIconCycle);
+            x += 62.0;
+            ctx.fill_rect(x, y + 2.0, 16.0, 16.0, Color::from_hex(&wp.color_hex, 1.0));
+            ctx.stroke_rect(x, y + 2.0, 16.0, 16.0, 1.0, palette::BORDER);
+            self.hit_boxes.push(HitBox { x, y, w: 16.0, h: 20.0, id: HitId::WpColorCycle });
+            x += 20.0;
+            self.draw_btn(ctx, x, y, 64.0, 20.0, wp.scope.label(), wp.scope != ShareScope::Private, HitId::WpScopeCycle);
+            x += 68.0;
+        }
+
+        // Independent per-waypoint display mode toggles: Map / World / Beam / Arrow
+        self.draw_btn(ctx, x, y, 42.0, 20.0, "Map", wp.display.contains(WaypointDisplay::MAP_ICON), HitId::WpToggleMap);
+        x += 45.0;
+        self.draw_btn(ctx, x, y, 48.0, 20.0, "World", wp.display.contains(WaypointDisplay::WORLD_MARKER), HitId::WpToggleWorld);
+        x += 51.0;
+        self.draw_btn(ctx, x, y, 46.0, 20.0, "Beam", wp.display.contains(WaypointDisplay::LIGHT_BEAM), HitId::WpToggleBeam);
+        x += 49.0;
+        self.draw_btn(ctx, x, y, 48.0, 20.0, "Arrow", wp.display.contains(WaypointDisplay::GUIDING_ARROW), HitId::WpToggleArrow);
+        x += 52.0;
+
+        self.draw_btn(ctx, x, y, 54.0, 20.0, if wp.is_death { "Dismiss" } else { "Delete" }, false, HitId::WpDelete);
     }
 
-    fn draw_spawns_drawer(&mut self, ctx: &CanvasCtx, x: f32, y: f32, w: f32, h: f32, atlas: &MapAtlas) {
+    fn draw_spawns_drawer(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, atlas: &MapAtlas) {
         ctx.fill_rect(x, y, w, h, palette::BG_SURFACE.with_alpha(0.95));
         ctx.draw_line(x + w, y, x + w, y + h, 1.0, palette::BORDER);
 
@@ -1241,13 +1761,11 @@ impl MapUiState {
         let iw = w - pad * 2.0;
         let mut cy = y + 8.0;
 
-        // Tabs: Dinos | Resources
         let tw = (iw - 4.0) * 0.5;
         self.draw_btn(ctx, x + pad, cy, tw, 20.0, "Dinos", self.spawn_tab == SpawnTab::Dinos, HitId::SpawnTabDinos);
         self.draw_btn(ctx, x + pad + tw + 4.0, cy, tw, 20.0, "Resources", self.spawn_tab == SpawnTab::Resources, HitId::SpawnTabResources);
         cy += 26.0;
 
-        // Search box
         let focused = self.text_focus == TextFocus::SpawnSearch;
         ctx.fill_rect(x + pad, cy, iw, 22.0, palette::BG_PANEL);
         ctx.stroke_rect(x + pad, cy, iw, 22.0, 1.0, if focused { palette::ACCENT } else { palette::BORDER });
@@ -1263,7 +1781,6 @@ impl MapUiState {
         self.hit_boxes.push(HitBox { x: x + pad, y: cy, w: iw, h: 22.0, id: HitId::SpawnSearchBox });
         cy += 28.0;
 
-        // Pin to Minimap toggle
         self.draw_btn(
             ctx,
             x + pad,
@@ -1276,7 +1793,6 @@ impl MapUiState {
         );
         cy += 26.0;
 
-        // Reserve bottom space for selected dino stat strip + scroll controls
         let stat_h = if self.spawn_tab == SpawnTab::Dinos && self.selected_dino.is_some() { 92.0 } else { 24.0 };
         let list_h = (y + h - cy - stat_h - 8.0).max(40.0);
         let row_h = 22.0;
@@ -1332,7 +1848,6 @@ impl MapUiState {
             }
         }
 
-        // Scroll up / down buttons
         let sby = y + h - 22.0;
         if !(self.spawn_tab == SpawnTab::Dinos && self.selected_dino.is_some()) {
             self.draw_btn(ctx, x + pad, sby, tw, 18.0, "Up", false, HitId::SpawnScrollUp);
@@ -1340,7 +1855,7 @@ impl MapUiState {
         }
     }
 
-    fn draw_settings_drawer(&mut self, ctx: &CanvasCtx, x: f32, y: f32, w: f32, h: f32, cfg: &MapSettings) {
+    fn draw_settings_drawer(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, cfg: &MapSettings) {
         ctx.fill_rect(x, y, w, h, palette::BG_SURFACE.with_alpha(0.95));
         ctx.draw_line(x, y, x, y + h, 1.0, palette::BORDER);
 
@@ -1379,6 +1894,7 @@ impl MapUiState {
                 self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Custom M Map", cfg.fullmap.enabled, HitId::SetFullmapToggle);
                 self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Map Opacity", &format!("{:.0}%", cfg.fullmap.opacity * 100.0), HitId::SetFullmapOpacityMinus, HitId::SetFullmapOpacityPlus);
                 self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Open Cursor", cfg.fullmap.open_interactive, HitId::SetFullmapInteractiveDefault);
+                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Players/ESP", cfg.player_overlay_mode.label(), HitId::SetPlayerOverlayMode);
             }
             SettingsTab::Layers => {
                 ctx.draw_text(x + pad, cy, "Layer", FontKind::Small, 0.76, palette::TEXT_MUTED);
@@ -1414,7 +1930,7 @@ impl MapUiState {
         }
     }
 
-    fn draw_spawn_overlays_fullmap(&self, ctx: &CanvasCtx, snap: &WorldHudSnapshot, atlas: &MapAtlas, vp: FullMapViewport) {
+    fn draw_spawn_overlays_fullmap(&self, ctx: &mut DrawList, snap: &WorldHudSnapshot, atlas: &MapAtlas, vp: FullMapViewport) {
         if let Some(d) = self.selected_dino.and_then(|i| atlas.dinos.get(i)) {
             for z in &d.zones {
                 let (wx1, wy1) = snap.gps.lat_lon_to_world(z.lat_min, z.lon_min);
@@ -1444,7 +1960,7 @@ impl MapUiState {
                 let [u, v] = snap.gps.world_to_uv(wx, wy);
                 let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
                 if point_in_rect(sx, sy, vp.x + 4.0, vp.y + 4.0, vp.w - 8.0, vp.h - 8.0) {
-                    let r = (3.0 + (dens as f32).min(8.0) * 1.4) * (vp.zoom.sqrt());
+                    let r = (3.0 + (dens as f32).min(8.0) * 1.4) * vp.zoom.sqrt();
                     ctx.fill_circle(sx, sy, r, 16, base);
                     ctx.stroke_circle(sx, sy, r, 1.0, 16, ring);
                 }
@@ -1455,7 +1971,7 @@ impl MapUiState {
     #[allow(clippy::too_many_arguments)]
     fn draw_spawn_overlays_minimap(
         &self,
-        ctx: &CanvasCtx,
+        ctx: &mut DrawList,
         snap: &WorldHudSnapshot,
         atlas: &MapAtlas,
         rect: MinimapRect,
@@ -1492,8 +2008,13 @@ impl MapUiState {
         }
     }
 
-    fn draw_btn(&mut self, ctx: &CanvasCtx, x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, id: HitId) {
-        let hover = self.interactive && self.cursor[0] >= x && self.cursor[0] <= x + w && self.cursor[1] >= y && self.cursor[1] <= y + h;
+    #[allow(clippy::too_many_arguments)]
+    fn draw_btn(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, id: HitId) {
+        let hover = self.interactive
+            && self.cursor[0] >= x
+            && self.cursor[0] <= x + w
+            && self.cursor[1] >= y
+            && self.cursor[1] <= y + h;
         let bg = if active {
             palette::BG_ACTIVE
         } else if hover {
@@ -1504,12 +2025,17 @@ impl MapUiState {
         let border = if active { palette::ACCENT } else { palette::BORDER };
         ctx.fill_rect(x, y, w, h, bg);
         ctx.stroke_rect(x, y, w, h, 1.0, border);
-        ctx.draw_text_centered(x + w * 0.5, y + h * 0.5, label, FontKind::Small, 0.74, palette::TEXT_PRIMARY, true, true);
+        ctx.draw_text_centered(x + w * 0.5, y + h * 0.5, label, FontKind::Small, 0.72, palette::TEXT_PRIMARY, true, true);
         self.hit_boxes.push(HitBox { x, y, w, h, id });
     }
 
-    fn draw_list_row(&mut self, ctx: &CanvasCtx, x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, id: HitId) {
-        let hover = self.interactive && self.cursor[0] >= x && self.cursor[0] <= x + w && self.cursor[1] >= y && self.cursor[1] <= y + h;
+    #[allow(clippy::too_many_arguments)]
+    fn draw_list_row(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, id: HitId) {
+        let hover = self.interactive
+            && self.cursor[0] >= x
+            && self.cursor[0] <= x + w
+            && self.cursor[1] >= y
+            && self.cursor[1] <= y + h;
         if active || hover {
             ctx.fill_rect(x, y, w, h, if active { palette::BG_ACTIVE } else { palette::BG_HOVER });
         }
@@ -1517,21 +2043,24 @@ impl MapUiState {
         self.hit_boxes.push(HitBox { x, y, w, h, id });
     }
 
-    fn draw_toggle_row(&mut self, ctx: &CanvasCtx, x: f32, cy: &mut f32, w: f32, label: &str, on: bool, id: HitId) {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_toggle_row(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, label: &str, on: bool, id: HitId) {
         ctx.draw_text(x, *cy + 3.0, label, FontKind::Small, 0.78, palette::TEXT_PRIMARY);
         self.draw_btn(ctx, x + w - 54.0, *cy, 54.0, 20.0, if on { "On" } else { "Off" }, on, id);
         *cy += 24.0;
     }
 
-    fn draw_cycle_row(&mut self, ctx: &CanvasCtx, x: f32, cy: &mut f32, w: f32, label: &str, val: &str, id: HitId) {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_cycle_row(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, label: &str, val: &str, id: HitId) {
         ctx.draw_text(x, *cy + 3.0, label, FontKind::Small, 0.78, palette::TEXT_PRIMARY);
         self.draw_btn(ctx, x + w - 82.0, *cy, 82.0, 20.0, val, false, id);
         *cy += 24.0;
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_stepper_row(
         &mut self,
-        ctx: &CanvasCtx,
+        ctx: &mut DrawList,
         x: f32,
         cy: &mut f32,
         w: f32,
@@ -1569,7 +2098,7 @@ fn entity_visible(ent: &MapEntityPin, layers: LayerFilter) -> bool {
     }
 }
 
-fn draw_entity_pin(ctx: &CanvasCtx, sx: f32, sy: f32, ent: &MapEntityPin, show_label: bool) {
+fn draw_entity_pin(ctx: &mut DrawList, sx: f32, sy: f32, ent: &MapEntityPin, show_label: bool) {
     match ent.kind {
         EntityPinKind::Player | EntityPinKind::TribeMember => {
             let col = if ent.is_tribe || ent.kind == EntityPinKind::TribeMember {
@@ -1589,7 +2118,7 @@ fn draw_entity_pin(ctx: &CanvasCtx, sx: f32, sy: f32, ent: &MapEntityPin, show_l
             }
         }
         EntityPinKind::Bed => {
-            ctx.draw_marker_shape(sx, sy, 4.5, MarkerShape::Base, palette::BED, palette::OUTLINE);
+            ctx.draw_marker_shape(sx, sy, 4.5, MarkerShape::Bed, palette::BED, palette::OUTLINE);
             if show_label && !ent.name.is_empty() {
                 ctx.draw_text_centered(sx, sy + 9.0, &ent.name, FontKind::Small, 0.68, palette::BED, true, false);
             }
@@ -1597,8 +2126,9 @@ fn draw_entity_pin(ctx: &CanvasCtx, sx: f32, sy: f32, ent: &MapEntityPin, show_l
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_minimap_vector_grid(
-    ctx: &CanvasCtx,
+    ctx: &mut DrawList,
     rect: MinimapRect,
     pu: f32,
     pv: f32,
@@ -1611,7 +2141,6 @@ fn draw_minimap_vector_grid(
     let step = 0.1f32;
     for i in 1..10 {
         let g = i as f32 * step;
-        // Vertical line u = g
         let mut pts_v = Vec::new();
         for s in 0..=8 {
             let vv = (pv - uv_half) + (2.0 * uv_half) * (s as f32 / 8.0);
@@ -1622,7 +2151,6 @@ fn draw_minimap_vector_grid(
         if pts_v.len() >= 2 {
             ctx.draw_polyline(&pts_v, 1.0, grid_col);
         }
-        // Horizontal line v = g
         let mut pts_h = Vec::new();
         for s in 0..=8 {
             let uu = (pu - uv_half) + (2.0 * uv_half) * (s as f32 / 8.0);
@@ -1636,11 +2164,11 @@ fn draw_minimap_vector_grid(
     }
 }
 
-fn draw_fullmap_vector_grid(ctx: &CanvasCtx, vp: FullMapViewport) {
+fn draw_fullmap_vector_grid(ctx: &mut DrawList, vp: FullMapViewport) {
     ctx.fill_rect(vp.x, vp.y, vp.w, vp.h, palette::MAP_FALLBACK_BG);
 }
 
-fn draw_fullmap_gps_ticks(ctx: &CanvasCtx, vp: FullMapViewport, snap: &WorldHudSnapshot) {
+fn draw_fullmap_gps_ticks(ctx: &mut DrawList, vp: FullMapViewport, snap: &WorldHudSnapshot) {
     let grid_col = palette::GRID_LINE;
     for g in (10..=90).step_by(10) {
         let gf = g as f32;
@@ -1658,12 +2186,12 @@ fn draw_fullmap_gps_ticks(ctx: &CanvasCtx, vp: FullMapViewport, snap: &WorldHudS
     }
 }
 
-fn draw_custom_cursor(ctx: &CanvasCtx, x: f32, y: f32) {
-    let mut tris = [
-        crate::hud::canvas::solid_tri([x - 1.0, y - 1.0], [x + 14.0, y + 6.0], [x + 5.0, y + 14.0], palette::OUTLINE),
-        crate::hud::canvas::solid_tri([x, y], [x + 12.0, y + 5.5], [x + 4.8, y + 12.0], palette::TEXT_PRIMARY),
+fn draw_custom_cursor(ctx: &mut DrawList, x: f32, y: f32) {
+    let tris = vec![
+        solid_tri([x - 1.0, y - 1.0], [x + 14.0, y + 6.0], [x + 5.0, y + 14.0], palette::OUTLINE),
+        solid_tri([x, y], [x + 12.0, y + 5.5], [x + 4.8, y + 12.0], palette::TEXT_PRIMARY),
     ];
-    ctx.draw_tris(&mut tris, None);
+    ctx.draw_fcanvas_tris(tris, TextureRef::White, BlendMode::Translucent);
 }
 
 #[inline]
@@ -1696,7 +2224,7 @@ mod tests {
         let mut wps = Vec::new();
         let mut strokes = Vec::new();
 
-        let actions = ui.handle_event(UiEvent::RightDown { x: 350.0, y: 350.0 }, &snap, &atlas, &mut wps, &mut strokes);
+        let actions = ui.handle_event(UiEvent::RightDown { x: 350.0, y: 350.0 }, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
         assert_eq!(wps.len(), 1);
         assert!(ui.selected_wp_id.is_some());
         assert!(actions.iter().any(|a| matches!(a, UiAction::SendWire(s) if s.starts_with("mapwp "))));
@@ -1724,18 +2252,80 @@ mod tests {
         let mut wps = Vec::new();
         let mut strokes = Vec::new();
 
-        ui.handle_event(UiEvent::LeftDown { x: 150.0, y: 150.0, shift: false }, &snap, &atlas, &mut wps, &mut strokes);
-        ui.handle_event(UiEvent::MouseMove { x: 250.0, y: 200.0 }, &snap, &atlas, &mut wps, &mut strokes);
-        ui.handle_event(UiEvent::MouseMove { x: 350.0, y: 250.0 }, &snap, &atlas, &mut wps, &mut strokes);
-        let actions = ui.handle_event(UiEvent::LeftUp { x: 350.0, y: 250.0 }, &snap, &atlas, &mut wps, &mut strokes);
+        ui.handle_event(UiEvent::LeftDown { x: 150.0, y: 150.0, shift: false }, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        ui.handle_event(UiEvent::MouseMove { x: 250.0, y: 200.0 }, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        ui.handle_event(UiEvent::MouseMove { x: 350.0, y: 250.0 }, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
+        let actions = ui.handle_event(UiEvent::LeftUp { x: 350.0, y: 250.0 }, &snap, &atlas, &mut wps, &mut strokes, &[], &[]);
         assert_eq!(strokes.len(), 1);
         assert!(actions.iter().any(|a| matches!(a, UiAction::SendWire(s) if s.starts_with("mapdraw "))));
 
-        // Undo removes our stroke and emits mapdraw_del
         let mut undo_actions = Vec::new();
         ui.apply_hit(HitId::DrawUndo, &snap, &atlas, &mut wps, &mut strokes, &mut undo_actions);
         assert!(strokes.is_empty());
         assert!(undo_actions.iter().any(|a| matches!(a, UiAction::SendWire(s) if s.starts_with("mapdraw_del "))));
+    }
+
+    #[test]
+    fn clicking_bed_opens_wakeup_modal_and_right_clicking_player_opens_context_menu() {
+        let mut ui = MapUiState::default();
+        ui.full_open = true;
+        ui.interactive = true;
+        let snap = WorldHudSnapshot { steam_id: 76561198000000001, tribe_id: 50001, ..Default::default() };
+        let atlas = builtin_fallback_atlas("TheIsland");
+        let cfg = MapSettings::default();
+        let beds = vec![MapBedPin {
+            bed_id: 55,
+            name: "Redwoods Outpost".into(),
+            world: [0.0, 0.0, 100.0],
+            cooldown_s: 0.0,
+            is_sleeping_bag: false,
+            allowed: true,
+        }];
+        let players = vec![LivePlayerEntry {
+            steam_id: 76561198000000002,
+            pid: 99,
+            name: "Sam".into(),
+            tribe: "Apex".into(),
+            tribe_id: 50001,
+            world: [80000.0, 0.0, 100.0],
+            yaw_deg: 0.0,
+            hp_pct: 90.0,
+            alive: true,
+            riding: false,
+            has_shoulder_pet: false,
+            is_tribe: true,
+            is_ally: false,
+            from_local_pawn: false,
+        }];
+        let mut wps = Vec::new();
+        let mut strokes = Vec::new();
+        let extras = MapDrawExtras {
+            beds: &beds,
+            live_players: &players,
+            server_policy: ServerPlayerVisibility::Tribe,
+            is_admin: true,
+            inspect_rt_res: 0,
+            force_map_tile_tex: None,
+        };
+
+        // Render once so `last_viewport` is populated accurately.
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+
+        // Left-click bed at (0, 0) -> UV (0.5, 0.5) -> center of viewport
+        let bed_pt = uv_to_fullmap_screen(0.5, 0.5, ui.last_viewport);
+        ui.handle_event(UiEvent::LeftDown { x: bed_pt[0], y: bed_pt[1], shift: false }, &snap, &atlas, &mut wps, &mut strokes, &beds, &players);
+        assert!(ui.bed_modal.is_open());
+        assert_eq!(ui.bed_modal.target.as_ref().unwrap().name, "Redwoods Outpost");
+        ui.bed_modal.close();
+
+        // Right-click Sam at (80000, 0) -> UV (0.6, 0.5) -> opens context menu instead of creating a pin
+        let [pu, pv] = snap.gps.world_to_uv(80000.0, 0.0);
+        let p_pt = uv_to_fullmap_screen(pu, pv, ui.last_viewport);
+        ui.handle_event(UiEvent::RightDown { x: p_pt[0], y: p_pt[1] }, &snap, &atlas, &mut wps, &mut strokes, &beds, &players);
+        assert!(ui.player_menu.open);
+        assert_eq!(ui.player_menu.target.as_ref().unwrap().name, "Sam");
+        assert!(wps.is_empty());
     }
 
     #[test]

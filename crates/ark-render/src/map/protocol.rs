@@ -2,6 +2,7 @@
 //! `Friends` / `Everyone`), `livemods` wire serialization, local JSON storage, and
 //! `ISteamFriends::GetFriendRelationship` verification.
 
+use crate::hud::beacons::WaypointDisplay;
 use crate::hud::canvas::MarkerShape;
 use core::ffi::c_void;
 use std::collections::HashMap;
@@ -65,6 +66,7 @@ pub enum WaypointIcon {
     Boss,
     Tame,
     Danger,
+    Skull,
 }
 
 impl WaypointIcon {
@@ -78,6 +80,7 @@ impl WaypointIcon {
             Self::Boss => "boss",
             Self::Tame => "tame",
             Self::Danger => "danger",
+            Self::Skull => "skull",
         }
     }
 
@@ -90,6 +93,7 @@ impl WaypointIcon {
             "boss" => Self::Boss,
             "tame" => Self::Tame,
             "danger" => Self::Danger,
+            "skull" | "death" => Self::Skull,
             _ => Self::Pin,
         }
     }
@@ -103,7 +107,8 @@ impl WaypointIcon {
             Self::Cave => Self::Boss,
             Self::Boss => Self::Tame,
             Self::Tame => Self::Danger,
-            Self::Danger => Self::Pin,
+            Self::Danger => Self::Skull,
+            Self::Skull => Self::Pin,
         }
     }
 
@@ -117,6 +122,7 @@ impl WaypointIcon {
             Self::Boss => MarkerShape::Boss,
             Self::Tame => MarkerShape::Tame,
             Self::Danger => MarkerShape::Danger,
+            Self::Skull => MarkerShape::Skull,
         }
     }
 }
@@ -134,6 +140,8 @@ pub struct Waypoint {
     pub world: [f32; 3],
     pub show_3d: bool,
     pub show_minimap: bool,
+    pub display: WaypointDisplay,
+    pub is_death: bool,
 }
 
 /// Freehand drawing stroke stored in fixed-point map UV space `[0..10000]`.
@@ -295,6 +303,10 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
         let show_3d = f[9].trim() != "0";
         let name = f[10].trim().to_string();
         let owner_name = f.get(11).map(|s| s.trim().to_string()).unwrap_or_default();
+        let mut display = WaypointDisplay::CUSTOM_DEFAULT;
+        if show_3d {
+            display.set(WaypointDisplay::WORLD_MARKER, true);
+        }
         return Some(Waypoint {
             id,
             owner_steam_id,
@@ -307,6 +319,8 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
             world,
             show_3d,
             show_minimap: true,
+            display,
+            is_death: icon == WaypointIcon::Skull,
         });
     }
     // Blueprint `wp_set` layout: id|owner_steam|owner_name|scope|icon|rrggbb|x|y|z|show3d|name[|tribe_id]
@@ -321,6 +335,10 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
         let show_3d = f[9].trim() != "0";
         let name = f[10].trim().to_string();
         let tribe_id = f.get(11).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+        let mut display = WaypointDisplay::CUSTOM_DEFAULT;
+        if show_3d {
+            display.set(WaypointDisplay::WORLD_MARKER, true);
+        }
         return Some(Waypoint {
             id,
             owner_steam_id,
@@ -333,6 +351,8 @@ pub fn decode_waypoint_msg(arg: &str) -> Option<Waypoint> {
             world,
             show_3d,
             show_minimap: true,
+            display,
+            is_death: icon == WaypointIcon::Skull,
         });
     }
     None
@@ -592,6 +612,8 @@ mod tests {
             world: [12000.0, -34000.0, 520.0],
             show_3d: true,
             show_minimap: true,
+            display: WaypointDisplay::CUSTOM_DEFAULT,
+            is_death: false,
         };
         let wire = encode_waypoint_cmd(&wp);
         assert!(wire.starts_with("mapwp "));
@@ -673,6 +695,8 @@ mod tests {
             world: [1.0, 2.0, 3.0],
             show_3d: true,
             show_minimap: true,
+            display: WaypointDisplay::CUSTOM_DEFAULT,
+            is_death: false,
         }];
         let strokes = vec![DrawStroke {
             id: "s1".into(),

@@ -1,6 +1,13 @@
 //! Unified `AShooterHUD::DrawHUD` owner rendering update toasts, 3D pings, compact minimap, HUD widgets, and transparent full map.
 
+pub mod beacons;
 pub mod canvas;
+pub mod draw_cmd;
+pub mod esp;
+pub mod inspect;
+pub mod modals;
+#[cfg(test)]
+pub mod preview_html;
 pub mod widgets;
 
 use crate::ue::sym;
@@ -19,6 +26,7 @@ static ORIG_DRAW_HUD: OnceLock<DrawHudFn> = OnceLock::new();
 pub fn install() {
     let _ = canvas::init();
     widgets::init();
+    beacons::install();
     let (Some(vt), Some(draw_hud)) = (sym(SYM_HUD_VTABLE), sym(SYM_DRAW_HUD)) else {
         crate::log("hud: AShooterHUD vtable or DrawHUD symbol missing");
         return;

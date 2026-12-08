@@ -4,12 +4,14 @@
 //! `UCanvas::K2_DrawTriangle` (which frees its by-value `TArray` via `FMemory::Free`).
 
 use crate::game::field::*;
+use crate::hud::draw_cmd::{BlendMode, DrawCmd, DrawList, TextAlign, TextureRef, beam_to_fcanvas_tris};
 use crate::ue::{FString, read, sym, wide};
 use core::ffi::c_void;
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
 
 const SYM_TRI_DRAW: &str = "?Draw@FCanvasTriangleItem@@UEAAXPEAVFCanvas@@@Z";
+const SYM_FCANVAS_DRAW_ITEM: &str = "?DrawItem@FCanvas@@QEAAXAEAVFCanvasItem@@@Z";
 const SYM_TRI_VTABLE: &str = "??_7FCanvasTriangleItem@@6B@";
 const SYM_WHITE_TEX: &str = "?GWhiteTexture@@3PEAVFTexture@@EA";
 const SYM_DRAW_TEXT_CENTERED: &str =
@@ -18,9 +20,6 @@ const SYM_DRAW_TEXT: &str =
     "?DrawText@UCanvas@@QEAAMPEAVUFont@@AEBVFString@@MMMMAEBUFFontRenderInfo@@@Z";
 const SYM_TEXT_SIZE: &str = "?TextSize@UCanvas@@QEAAXPEAVUFont@@AEBVFString@@AEAM2MM@Z";
 const SYM_FONT_INFO: &str = "??0FFontRenderInfo@@QEAA@XZ";
-
-/// `ESimpleElementBlendMode::SE_BLEND_Translucent`.
-const SE_BLEND_TRANSLUCENT: u32 = 2;
 
 /// Exact 96-byte UE4 `FCanvasUVTri` layout verified in `ShooterGame.pdb`.
 #[repr(C)]
@@ -130,6 +129,16 @@ pub mod palette {
     pub const RARITY_VERY_RARE: Color = Color::hex(0xCC4B4B, 0.92);
     pub const GRID_LINE: Color = Color::hex(0x334155, 0.38);
     pub const MAP_FALLBACK_BG: Color = Color::hex(0x111A24, 0.92);
+    pub const DANGER: Color = Color::hex(0xC94A4A, 0.96);
+    pub const DANGER_BG: Color = Color::hex(0x3B181C, 0.95);
+    pub const DANGER_HOVER: Color = Color::hex(0x5A2026, 0.98);
+    pub const DEATH_SKULL: Color = Color::hex(0xDC5858, 0.98);
+    pub const QUALITY_PRIMITIVE: Color = Color::hex(0x94A3B8, 0.95);
+    pub const QUALITY_RAMSHACKLE: Color = Color::hex(0x4CA66B, 0.96);
+    pub const QUALITY_APPRENTICE: Color = Color::hex(0x4C94D6, 0.96);
+    pub const QUALITY_JOURNEYMAN: Color = Color::hex(0x9B72CF, 0.96);
+    pub const QUALITY_MASTERCRAFT: Color = Color::hex(0xD9A243, 0.96);
+    pub const QUALITY_ASCENDANT: Color = Color::hex(0x52B4D4, 0.96);
 }
 
 /// Parses `"#RRGGBB"` or `"RRGGBB"` into a `Color` with the given alpha.
@@ -146,6 +155,8 @@ pub fn parse_hex_color(s: &str, alpha: f32) -> Option<Color> {
 pub enum FontKind {
     Small,
     Normal,
+    #[allow(dead_code)]
+    Big,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,6 +169,8 @@ pub enum MarkerShape {
     Boss,
     Tame,
     Danger,
+    Skull,
+    Bed,
 }
 
 pub(crate) type DrawTextCenteredFn = unsafe extern "system" fn(
@@ -186,9 +199,11 @@ type TextSizeFn =
     unsafe extern "system" fn(*mut c_void, *mut c_void, *const FString, *mut f32, *mut f32, f32, f32);
 pub(crate) type FontInfoCtorFn = unsafe extern "system" fn(*mut u8) -> *mut u8;
 type TriDrawFn = unsafe extern "system" fn(*mut FCanvasTriangleItem, *mut c_void);
+type FCanvasDrawItemFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
 
 pub(crate) struct CanvasFns {
     pub tri_draw: TriDrawFn,
+    pub fcanvas_draw_item: Option<FCanvasDrawItemFn>,
     pub tri_vtable: usize,
     pub white_tex_global: usize,
     pub draw_text_centered: DrawTextCenteredFn,
@@ -218,9 +233,13 @@ pub(crate) fn init() -> Option<&'static CanvasFns> {
         return None;
     }
     let a: Vec<usize> = got.into_iter().map(Option::unwrap).collect();
+    let fcanvas_draw_item = sym(SYM_FCANVAS_DRAW_ITEM).map(|addr| unsafe {
+        std::mem::transmute::<usize, FCanvasDrawItemFn>(addr)
+    });
     let _ = FNS.set(unsafe {
         CanvasFns {
             tri_draw: std::mem::transmute::<usize, TriDrawFn>(a[0]),
+            fcanvas_draw_item,
             tri_vtable: a[1],
             white_tex_global: a[2],
             draw_text_centered: std::mem::transmute::<usize, DrawTextCenteredFn>(a[3]),
@@ -245,6 +264,7 @@ pub struct CanvasCtx {
     pub clip_y: f32,
     font_small: *mut c_void,
     font_normal: *mut c_void,
+    font_big: *mut c_void,
     shadow_info_ptr: *const u8,
     fns: &'static CanvasFns,
     white_tex: *const c_void,
@@ -279,6 +299,7 @@ impl CanvasCtx {
         }
         let font_normal: *mut c_void = unsafe { read(hud, AShooterHUD_NormalFont) };
         let font_small: *mut c_void = unsafe { read(hud, AShooterHUD_SmallFont) };
+        let font_big: *mut c_void = unsafe { read(hud, AShooterHUD_BigFont) };
         let shadow_info_ptr = unsafe { (hud as *const u8).add(AShooterHUD_ShadowedFont) };
         Some(Self {
             hud,
@@ -288,6 +309,7 @@ impl CanvasCtx {
             clip_y,
             font_small: if font_small.is_null() { font_normal } else { font_small },
             font_normal,
+            font_big: if font_big.is_null() { font_normal } else { font_big },
             shadow_info_ptr,
             fns,
             white_tex,
@@ -298,6 +320,7 @@ impl CanvasCtx {
         match kind {
             FontKind::Small => self.font_small,
             FontKind::Normal => self.font_normal,
+            FontKind::Big => self.font_big,
         }
     }
 
@@ -317,8 +340,14 @@ impl CanvasCtx {
         }
     }
 
-    /// Submits a slice of triangles directly via `FCanvasTriangleItem::Draw`.
-    pub fn draw_tris(&self, tris: &mut [FCanvasUVTri], texture: Option<*const c_void>) {
+    /// Submits a slice of triangles via `FCanvas::DrawItem` (falling back to `FCanvasTriangleItem::Draw`)
+    /// with an explicit `ESimpleElementBlendMode` (`Opaque`, `Translucent`, `Additive`).
+    pub fn draw_tris_blend(
+        &self,
+        tris: &mut [FCanvasUVTri],
+        texture: Option<*const c_void>,
+        blend: BlendMode,
+    ) {
         if tris.is_empty() {
             return;
         }
@@ -327,7 +356,7 @@ impl CanvasCtx {
             vtable: self.fns.tri_vtable,
             position: [0.0, 0.0],
             stereo_depth: 0,
-            blend_mode: SE_BLEND_TRANSLUCENT,
+            blend_mode: blend.to_ue4(),
             b_freeze_time: 0,
             _pad19: [0; 7],
             base_batched_params: std::ptr::null_mut(),
@@ -339,106 +368,169 @@ impl CanvasCtx {
             tri_num: tris.len() as i32,
             tri_max: tris.len() as i32,
         };
-        unsafe { (self.fns.tri_draw)(&mut item, self.fcanvas) };
-    }
-
-    pub fn fill_rect(&self, x: f32, y: f32, w: f32, h: f32, color: Color) {
-        let mut tris = quad_tris(x, y, w, h, 0.0, 0.0, 1.0, 1.0, color);
-        self.draw_tris(&mut tris, None);
-    }
-
-    pub fn stroke_rect(&self, x: f32, y: f32, w: f32, h: f32, thickness: f32, color: Color) {
-        let t = thickness.max(1.0);
-        let mut tris = Vec::with_capacity(8);
-        tris.extend_from_slice(&quad_tris(x, y, w, t, 0.0, 0.0, 1.0, 1.0, color));
-        tris.extend_from_slice(&quad_tris(x, y + h - t, w, t, 0.0, 0.0, 1.0, 1.0, color));
-        tris.extend_from_slice(&quad_tris(x, y + t, t, (h - 2.0 * t).max(0.0), 0.0, 0.0, 1.0, 1.0, color));
-        tris.extend_from_slice(&quad_tris(x + w - t, y + t, t, (h - 2.0 * t).max(0.0), 0.0, 0.0, 1.0, 1.0, color));
-        self.draw_tris(&mut tris, None);
-    }
-
-    pub fn fill_circle(&self, cx: f32, cy: f32, r: f32, segments: usize, color: Color) {
-        let mut tris = circle_fan_tris(cx, cy, r, segments, color);
-        self.draw_tris(&mut tris, None);
-    }
-
-    pub fn stroke_circle(&self, cx: f32, cy: f32, r: f32, thickness: f32, segments: usize, color: Color) {
-        let mut tris = circle_ring_tris(cx, cy, (r - thickness * 0.5).max(0.5), r + thickness * 0.5, segments, color);
-        self.draw_tris(&mut tris, None);
-    }
-
-    /// Draws a textured rectangle with optional UV crop and rotation (for square map / heading-up minimap).
-    pub fn draw_textured_rect(
-        &self,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        u_center: f32,
-        v_center: f32,
-        uv_half_w: f32,
-        uv_half_h: f32,
-        rot_rad: f32,
-        tint: Color,
-        tex_resource: *const c_void,
-    ) {
-        if tex_resource.is_null() {
-            return;
+        if let Some(draw_item) = self.fns.fcanvas_draw_item {
+            unsafe { draw_item(self.fcanvas, (&mut item as *mut FCanvasTriangleItem).cast()) };
+        } else {
+            unsafe { (self.fns.tri_draw)(&mut item, self.fcanvas) };
         }
-        let mut tris = rotated_textured_quad_tris(x, y, w, h, u_center, v_center, uv_half_w, uv_half_h, rot_rad, tint);
-        self.draw_tris(&mut tris, Some(tex_resource));
     }
 
-    /// Draws a 64-segment circular UV-mapped texture mask (circular minimap, north-up or heading-up).
-    pub fn draw_textured_circle(
-        &self,
-        cx: f32,
-        cy: f32,
-        r: f32,
-        u_center: f32,
-        v_center: f32,
-        uv_radius: f32,
-        rot_rad: f32,
-        tint: Color,
-        tex_resource: *const c_void,
-    ) {
-        if tex_resource.is_null() {
-            return;
+    /// Executes an entire pure-Rust `DrawList`, batching contiguous triangle primitives sharing
+    /// the same `(TextureRef, BlendMode)` into minimal `FCanvas::DrawItem` calls.
+    pub fn submit_draw_list(&self, list: &DrawList) {
+        let mut batch: Vec<FCanvasUVTri> = Vec::with_capacity(64);
+        let mut batch_key: Option<(TextureRef, BlendMode)> = None;
+
+        let flush = |batch: &mut Vec<FCanvasUVTri>, key: &mut Option<(TextureRef, BlendMode)>| {
+            if let Some((tex, blend)) = key.take() {
+                if !batch.is_empty() {
+                    self.draw_tris_blend(batch, tex.native_ptr(), blend);
+                    batch.clear();
+                }
+            }
+        };
+
+        let push_tris = |batch: &mut Vec<FCanvasUVTri>,
+                         key: &mut Option<(TextureRef, BlendMode)>,
+                         tex: TextureRef,
+                         blend: BlendMode,
+                         src: &[FCanvasUVTri]| {
+            if src.is_empty() {
+                return;
+            }
+            if *key != Some((tex, blend)) {
+                flush(batch, key);
+                *key = Some((tex, blend));
+            }
+            batch.extend_from_slice(src);
+        };
+
+        for cmd in &list.cmds {
+            match cmd {
+                DrawCmd::Rect { x, y, w, h, color, blend } => {
+                    let q = quad_tris(*x, *y, *w, *h, 0.0, 0.0, 1.0, 1.0, *color);
+                    push_tris(&mut batch, &mut batch_key, TextureRef::White, *blend, &q);
+                }
+                DrawCmd::Line { x0, y0, x1, y1, thickness, color, blend } => {
+                    let s = segment_tris([*x0, *y0], [*x1, *y1], *thickness, *color);
+                    push_tris(&mut batch, &mut batch_key, TextureRef::White, *blend, &s);
+                }
+                DrawCmd::Triangle { tex, blend, tris } => {
+                    let mut tmp = Vec::with_capacity(tris.len());
+                    for t in tris {
+                        tmp.push(FCanvasUVTri {
+                            v0_pos: [t[0].x, t[0].y],
+                            v0_uv: [t[0].u, t[0].v],
+                            v0_color: t[0].color.to_linear(),
+                            v1_pos: [t[1].x, t[1].y],
+                            v1_uv: [t[1].u, t[1].v],
+                            v1_color: t[1].color.to_linear(),
+                            v2_pos: [t[2].x, t[2].y],
+                            v2_uv: [t[2].u, t[2].v],
+                            v2_color: t[2].color.to_linear(),
+                        });
+                    }
+                    push_tris(&mut batch, &mut batch_key, *tex, *blend, &tmp);
+                }
+                DrawCmd::TexturedQuad {
+                    x,
+                    y,
+                    w,
+                    h,
+                    u_center,
+                    v_center,
+                    uv_half_w,
+                    uv_half_h,
+                    rot_rad,
+                    circular,
+                    tint,
+                    tex,
+                    blend,
+                } => {
+                    if tex.native_ptr().is_none() {
+                        continue;
+                    }
+                    if *circular {
+                        let r = (*w).min(*h) * 0.5;
+                        let tris = textured_circle_tris(
+                            *x + *w * 0.5,
+                            *y + *h * 0.5,
+                            r,
+                            *u_center,
+                            *v_center,
+                            (*uv_half_w).min(*uv_half_h),
+                            *rot_rad,
+                            64,
+                            *tint,
+                        );
+                        push_tris(&mut batch, &mut batch_key, *tex, *blend, &tris);
+                    } else {
+                        let q = rotated_textured_quad_tris(
+                            *x,
+                            *y,
+                            *w,
+                            *h,
+                            *u_center,
+                            *v_center,
+                            *uv_half_w,
+                            *uv_half_h,
+                            *rot_rad,
+                            *tint,
+                        );
+                        push_tris(&mut batch, &mut batch_key, *tex, *blend, &q);
+                    }
+                }
+                DrawCmd::Beam {
+                    base_x,
+                    base_y,
+                    top_x,
+                    top_y,
+                    base_half_w,
+                    top_half_w,
+                    color,
+                    core_alpha,
+                    glow_alpha,
+                    blend,
+                } => {
+                    let tris = beam_to_fcanvas_tris(
+                        *base_x,
+                        *base_y,
+                        *top_x,
+                        *top_y,
+                        *base_half_w,
+                        *top_half_w,
+                        *color,
+                        *core_alpha,
+                        *glow_alpha,
+                    );
+                    push_tris(&mut batch, &mut batch_key, TextureRef::White, *blend, &tris);
+                }
+                DrawCmd::Text { x, y, text, font, scale, color, align, center_y, .. } => {
+                    flush(&mut batch, &mut batch_key);
+                    match align {
+                        TextAlign::Left => {
+                            if *center_y {
+                                self.draw_text_centered(*x, *y, text, *font, *scale, *color, false, true);
+                            } else {
+                                self.draw_text(*x, *y, text, *font, *scale, *color);
+                            }
+                        }
+                        TextAlign::Center => {
+                            self.draw_text_centered(*x, *y, text, *font, *scale, *color, true, *center_y);
+                        }
+                        TextAlign::Right => {
+                            let (tw, _) = self.measure_text(text, *font, *scale);
+                            if *center_y {
+                                self.draw_text_centered(*x - tw, *y, text, *font, *scale, *color, false, true);
+                            } else {
+                                self.draw_text(*x - tw, *y, text, *font, *scale, *color);
+                            }
+                        }
+                    }
+                }
+            }
         }
-        let mut tris = textured_circle_tris(cx, cy, r, u_center, v_center, uv_radius, rot_rad, 64, tint);
-        self.draw_tris(&mut tris, Some(tex_resource));
-    }
-
-    pub fn draw_line(&self, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, color: Color) {
-        let mut tris = segment_tris([x0, y0], [x1, y1], thickness, color);
-        self.draw_tris(&mut tris, None);
-    }
-
-    /// Draws a continuous screen-space polyline as a smooth triangle ribbon.
-    pub fn draw_polyline(&self, pts: &[[f32; 2]], width: f32, color: Color) {
-        if pts.len() < 2 {
-            return;
-        }
-        let mut tris = polyline_tris(pts, width, color);
-        self.draw_tris(&mut tris, None);
-    }
-
-    /// Draws a crisp downward-pointing ping chevron + subtle dark outline anchored above `(tip_x, tip_y)`.
-    pub fn draw_ping_arrow(&self, tip_x: f32, tip_y: f32, scale: f32, fill: Color, outline: Color) {
-        let mut tris = ping_arrow_tris(tip_x, tip_y, scale, fill, outline);
-        self.draw_tris(&mut tris, None);
-    }
-
-    /// Draws a rotated directional chevron (player heading arrow or off-screen ping edge indicator).
-    pub fn draw_chevron(&self, cx: f32, cy: f32, angle_rad: f32, size: f32, fill: Color, outline: Color) {
-        let mut tris = chevron_tris(cx, cy, angle_rad, size, fill, outline);
-        self.draw_tris(&mut tris, None);
-    }
-
-    /// Draws a crisp vector waypoint icon centered at `(cx, cy)`.
-    pub fn draw_marker_shape(&self, cx: f32, cy: f32, size: f32, shape: MarkerShape, fill: Color, outline: Color) {
-        let mut tris = marker_shape_tris(cx, cy, size, shape, fill, outline);
-        self.draw_tris(&mut tris, None);
+        flush(&mut batch, &mut batch_key);
     }
 
     pub fn measure_text(&self, text: &str, font: FontKind, scale: f32) -> (f32, f32) {
@@ -863,6 +955,72 @@ pub fn marker_shape_tris(
         MarkerShape::Pin | MarkerShape::Tame => {
             out.extend(circle_fan_tris(cx, cy, o, 10, outline));
             out.extend(circle_fan_tris(cx, cy, s, 10, fill));
+        }
+        MarkerShape::Skull => {
+            // Clean minimal vector skull: cranium + jaw + two eye sockets.
+            let cranium_y = cy - s * 0.16;
+            out.extend(circle_fan_tris(cx, cranium_y, o * 0.88, 12, outline));
+            out.extend_from_slice(&quad_tris(
+                cx - o * 0.52,
+                cy + s * 0.15,
+                o * 1.04,
+                o * 0.72,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                outline,
+            ));
+            out.extend(circle_fan_tris(cx, cranium_y, s * 0.86, 12, fill));
+            out.extend_from_slice(&quad_tris(
+                cx - s * 0.46,
+                cy + s * 0.16,
+                s * 0.92,
+                s * 0.64,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                fill,
+            ));
+            // Eye sockets in outline color
+            out.extend(circle_fan_tris(cx - s * 0.30, cranium_y + s * 0.04, s * 0.22, 8, outline));
+            out.extend(circle_fan_tris(cx + s * 0.30, cranium_y + s * 0.04, s * 0.22, 8, outline));
+            // Subtle jaw teeth notch
+            out.extend_from_slice(&quad_tris(
+                cx - s * 0.08,
+                cy + s * 0.48,
+                s * 0.16,
+                s * 0.32,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                outline,
+            ));
+        }
+        MarkerShape::Bed => {
+            // Crisp side-profile bed: headboard + mattress + pillow + legs.
+            let bw = s * 1.75;
+            let bh = s * 1.1;
+            let bx = cx - bw * 0.5;
+            let by = cy - bh * 0.45;
+            // Outline backdrop
+            out.extend_from_slice(&quad_tris(bx - 1.2, by - 1.2, bw + 2.4, bh + 2.4, 0.0, 0.0, 1.0, 1.0, outline));
+            // Mattress bar
+            out.extend_from_slice(&quad_tris(bx, by + bh * 0.42, bw, bh * 0.42, 0.0, 0.0, 1.0, 1.0, fill));
+            // Headboard (left)
+            out.extend_from_slice(&quad_tris(bx, by, bw * 0.18, bh, 0.0, 0.0, 1.0, 1.0, fill));
+            // Footboard leg (right)
+            out.extend_from_slice(&quad_tris(bx + bw * 0.86, by + bh * 0.42, bw * 0.14, bh * 0.58, 0.0, 0.0, 1.0, 1.0, fill));
+            // Pillow highlight
+            let pillow = Color::rgba(
+                (fill.r * 0.5 + 0.5).min(1.0),
+                (fill.g * 0.5 + 0.5).min(1.0),
+                (fill.b * 0.5 + 0.5).min(1.0),
+                fill.a,
+            );
+            out.extend_from_slice(&quad_tris(bx + bw * 0.22, by + bh * 0.16, bw * 0.28, bh * 0.24, 0.0, 0.0, 1.0, 1.0, pillow));
         }
     }
     out
