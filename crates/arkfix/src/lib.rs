@@ -4,6 +4,7 @@
 mod adaptive;
 mod bootprof;
 mod census;
+mod cpu_matinee;
 mod cpu_wave10;
 mod crashlog;
 mod find_func;
@@ -65,6 +66,9 @@ pub(crate) const BIT_LOADFIX: u64 = 1 << 24;
 pub(crate) const BIT_PHYSX_INLINE: u64 = 1 << 25;
 pub(crate) const BIT_NO_RENDER_SYNC: u64 = 1 << 26;
 pub(crate) const BIT_FAST_LATENT: u64 = 1 << 27;
+pub(crate) const BIT_ADAPTIVE_MATINEE: u64 = 1 << 28;
+pub(crate) const BIT_STATIONARY_MOVE: u64 = 1 << 29;
+pub(crate) const BIT_STATIONARY_DINO_ACTOR: u64 = 1 << 30;
 
 #[inline]
 pub(crate) fn host_mask() -> u64 {
@@ -455,6 +459,13 @@ fn fixes() -> Vec<Fix> {
             prologue: Prologue(ark_server_abi::offsets::PROCESS_LATENT_ACTIONS_PROLOGUE),
             replacement: cpu_wave10::fast_process_latent_actions as *const () as usize,
             original: &cpu_wave10::PROCESS_LATENT_ORIG,
+        },
+        Fix {
+            name: "AMatineeActorManager::Tick steps managed Matinees at 15 Hz with exact accumulated dt",
+            addr: ark_server_abi::offsets::MATINEE_MANAGER_TICK,
+            prologue: Prologue(ark_server_abi::offsets::MATINEE_MANAGER_TICK_PROLOGUE),
+            replacement: cpu_matinee::matinee_manager_tick as *const () as usize,
+            original: &cpu_matinee::MATINEE_MANAGER_TICK_ORIG,
         },
     ]
 }

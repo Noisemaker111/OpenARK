@@ -16,7 +16,6 @@ use ark_server_abi::ue::gframe_counter;
 use ark_server_abi::world::persistent_world_settings;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
-use std::time::Instant;
 
 const QUEUE_TICK_FN_ADDR: usize = 0x2919f90;
 const SEQUENCER_START_FRAME_ADDR: usize = 0x2971750;
@@ -488,9 +487,9 @@ pub(crate) extern "C" fn queue_all_ticks(level: usize) {
 }
 
 pub(crate) extern "C" fn run_tick_group(mgr: usize, group: i32, block: u8) {
-    let tg_t0 = Instant::now();
+    let t0 = census::rdtsc();
     run_tick_group_inner(mgr, group, block);
-    SERVER_DIAG.with(|d| d.borrow_mut().on_group(group, tg_t0.elapsed().as_nanos() as u64));
+    SERVER_DIAG.with(|d| d.borrow_mut().on_group_tsc(group, census::rdtsc().wrapping_sub(t0)));
 }
 
 fn run_tick_group_inner(mgr: usize, group: i32, block: u8) {
@@ -637,13 +636,16 @@ pub(crate) extern "C" fn end_frame(mgr: usize) {
 pub(crate) extern "C" fn remove_tick_function(level: usize, tf: usize) {
     let original: extern "C" fn(usize, usize) = unsafe { std::mem::transmute(REMOVE_TICK_FN_ORIG.load(Ordering::Relaxed)) };
     let inc = active(BIT_INCREMENTAL_TICKS);
-    let mut need_prereq = tf != 0 && unsafe { (*(tf as *const TickFunction)).prereq_num > 0 };
+    let mut need_prereq = false;
     DIRECT_STATE.with(|cell| {
         if let Ok(mut st) = cell.try_borrow_mut() {
             if st.in_frame {
                 st.removed.push(tf);
                 REMOVED_COUNT.fetch_add(1, Ordering::Relaxed);
             }
+            // Only removing a tick function that OTHER ticks depend on invalidates `depended_on`.
+            // Removing a leaf tick (even with `prereq_num > 0`, e.g. a stasising dino's MovementComponent)
+            // is a pure O(1) swap-remove without rebuilding all 272 sublevels!
             if st.depended_on.contains(tf) {
                 need_prereq = true;
             }
@@ -689,11 +691,6 @@ pub(crate) extern "C" fn add_tick_function(level: usize, tf: usize) {
         });
     }
     original(level, tf);
-    let has_prereq = tf != 0 && unsafe { (*(tf as *const TickFunction)).prereq_num > 0 };
-    if has_prereq {
-        PREREQS_DIRTY.store(true, Ordering::Relaxed);
-        TICKS_DIRTY.store(true, Ordering::Relaxed);
-    }
     let fast_changed = inc
         && level != 0
         && unsafe { *((level + 0x58 + 8) as *const i32) != fast_before || *((level + 0xa8 + 8) as *const i32) != fast_after_before };
@@ -705,9 +702,39 @@ pub(crate) extern "C" fn add_tick_function(level: usize, tf: usize) {
             if st.in_frame {
                 NEWLY_SPAWNED_DIRTY.store(true, Ordering::Relaxed);
             }
-            if inc && st.cached_valid && !has_prereq && !fast_changed && tf != 0 {
-                st.pending_adds.push(tf as *mut TickFunction);
+            if inc && st.cached_valid && !fast_changed && tf != 0 {
+                // O(1) incremental prerequisite update: record each prereq target in `depended_on`
+                // and demote it from `cached_groups` -> `cached_fallback` if needed, instead of
+                // triggering a full 272-sublevel rebuild every time one dino unstasis-adds a component.
+                let tf_ptr = tf as *mut TickFunction;
+                let pnum = unsafe { (*tf_ptr).prereq_num };
+                let pdata = unsafe { (*tf_ptr).prereq_data };
+                let mut need_full = false;
+                if pnum > 0 && !pdata.is_null() {
+                    for pi in 0..(pnum as usize) {
+                        let target = unsafe { *(pdata.add(pi * 16 + 8) as *const usize) };
+                        if target != 0 && !st.depended_on.contains(target) {
+                            st.depended_on.insert(target);
+                            if st.cached_loc.contains_key(&target) {
+                                st.pending_removes.push(target);
+                                st.pending_adds.push(target as *mut TickFunction);
+                            } else if pnum > 16 {
+                                need_full = true;
+                            }
+                        }
+                    }
+                }
+                if need_full {
+                    PREREQS_DIRTY.store(true, Ordering::Relaxed);
+                    TICKS_DIRTY.store(true, Ordering::Relaxed);
+                } else {
+                    st.pending_adds.push(tf_ptr);
+                }
             } else if !inc {
+                let has_prereq = tf != 0 && unsafe { (*(tf as *const TickFunction)).prereq_num > 0 };
+                if has_prereq {
+                    PREREQS_DIRTY.store(true, Ordering::Relaxed);
+                }
                 TICKS_DIRTY.store(true, Ordering::Relaxed);
             }
         } else {
@@ -749,7 +776,9 @@ pub(crate) extern "C" fn set_tick_function_enable(this: usize, enabled: u8) {
 pub(crate) extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tick_type: i32, thread: i32, comp_ev: usize) {
     let original: extern "C" fn(usize, f32, i32, i32, usize) =
         unsafe { std::mem::transmute(ACTOR_EXEC_TICK_ORIG.load(Ordering::Relaxed)) };
-    if thread != 2 || tf < 0x10000 || (!active(BIT_ADAPTIVE_TICK) && !census::is_active()) {
+    let adapt_on = active(BIT_ADAPTIVE_TICK);
+    let census_on = census::is_active();
+    if thread != 2 || tf < 0x10000 || (!adapt_on && !census_on) {
         original(tf, delta, tick_type, thread, comp_ev);
         return;
     }
@@ -757,13 +786,13 @@ pub(crate) extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tic
     if actor < 0x10000 || (unsafe { *((actor + 9) as *const u8) } & 0x41) != 0 || unsafe { actor_is_stasised(actor) } {
         return;
     }
-    if active(BIT_ADAPTIVE_TICK) {
+    if adapt_on {
         match ADAPTIVE.with(|a| unsafe { a.borrow_mut().eval_actor_tick(tf, actor, delta) }) {
             adaptive::TickAction::Skip => return,
             adaptive::TickAction::Run(eff_dt) => delta = eff_dt,
         }
     }
-    if !census::is_active() {
+    if !census_on {
         original(tf, delta, tick_type, thread, comp_ev);
         return;
     }
@@ -776,17 +805,19 @@ pub(crate) extern "C" fn adaptive_actor_exec_tick(tf: usize, mut delta: f32, tic
 pub(crate) extern "C" fn adaptive_comp_exec_tick(comp: usize, tick_type: i32, tf: usize, comp_ev: usize, mut delta: f32) {
     let original: extern "C" fn(usize, i32, usize, usize, f32) =
         unsafe { std::mem::transmute(COMP_EXEC_TICK_ORIG.load(Ordering::Relaxed)) };
-    if comp < 0x10000 || tf < 0x10000 || (!active(BIT_ADAPTIVE_TICK) && !census::is_active()) {
+    let adapt_on = active(BIT_ADAPTIVE_TICK);
+    let census_on = census::is_active();
+    if comp < 0x10000 || tf < 0x10000 || (!adapt_on && !census_on) {
         original(comp, tick_type, tf, comp_ev, delta);
         return;
     }
-    if active(BIT_ADAPTIVE_TICK) {
+    if adapt_on {
         match ADAPTIVE.with(|a| unsafe { a.borrow_mut().eval_comp_tick(tf, comp, delta) }) {
             adaptive::TickAction::Skip => return,
             adaptive::TickAction::Run(eff_dt) => delta = eff_dt,
         }
     }
-    if !census::is_active() {
+    if !census_on {
         original(comp, tick_type, tf, comp_ev, delta);
         return;
     }
