@@ -253,11 +253,20 @@ impl CasStore {
     /// Stores `bytes` into the content-addressed file (deduplicated across processes) and returns
     /// a 16-byte-aligned pointer inside the `MAP_PRIVATE` window.
     pub fn store(&mut self, bytes: &[u8]) -> IoResult<*mut u8> {
+        self.store_aligned(bytes, 16)
+    }
+
+    /// Stores `bytes` into the content-addressed file with `align`-byte payload alignment
+    /// (power of two, >= 16; e.g. 128 for PhysX SIMD `RTreePage` arrays).
+    pub fn store_aligned(&mut self, bytes: &[u8], align: usize) -> IoResult<*mut u8> {
         if bytes.is_empty() {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "empty slice"));
         }
+        let req_align = align.max(16).next_power_of_two() as u64;
         let key = hash_bytes(bytes);
-        if let Some(&off) = self.index.get(&key) {
+        if let Some(&off) = self.index.get(&key)
+            && (off & (req_align - 1)) == 0
+        {
             self.ensure_mapped((off + key.len) as usize)?;
             STAT_STORE_CALLS.fetch_add(1, Ordering::Relaxed);
             STAT_STORE_HITS.fetch_add(1, Ordering::Relaxed);
@@ -268,7 +277,9 @@ impl CasStore {
         self.lock_exclusive()?;
         let res = (|| -> IoResult<*mut u8> {
             self.sync_from_disk_locked()?;
-            if let Some(&off) = self.index.get(&key) {
+            if let Some(&off) = self.index.get(&key)
+                && (off & (req_align - 1)) == 0
+            {
                 self.ensure_mapped((off + key.len) as usize)?;
                 STAT_STORE_CALLS.fetch_add(1, Ordering::Relaxed);
                 STAT_STORE_HITS.fetch_add(1, Ordering::Relaxed);
@@ -276,10 +287,17 @@ impl CasStore {
                 return Ok((self.base + off as usize) as *mut u8);
             }
 
-            // Entries >= 4 KB start on a 4 KB page boundary so unread entries never share a page with hot ones.
-            let align = if bytes.len() >= CAS_PAGE_SIZE { CAS_PAGE_SIZE as u64 } else { 16 };
-            let hdr_off = (self.data_len.max(CAS_PAGE_SIZE as u64) + align - 1) & !(align - 1);
-            let data_off = hdr_off + CAS_HEADER_LEN as u64;
+            // Entries >= 4 KB start in a fresh 4 KB page so unread entries never share a page with hot ones.
+            // Both the 16-byte CAS header (`data_off - 16`) and the `req_align`-aligned payload sit in that page.
+            let data_off = if bytes.len() >= CAS_PAGE_SIZE {
+                let page_off = (self.data_len.max(CAS_PAGE_SIZE as u64) + CAS_PAGE_SIZE as u64 - 1) & !(CAS_PAGE_SIZE as u64 - 1);
+                let hdr_pad = req_align.max(CAS_HEADER_LEN as u64);
+                page_off + hdr_pad
+            } else {
+                let min_data = self.data_len.max(CAS_PAGE_SIZE as u64) + CAS_HEADER_LEN as u64;
+                (min_data + req_align - 1) & !(req_align - 1)
+            };
+            let hdr_off = data_off - CAS_HEADER_LEN as u64;
             let end_off = data_off + bytes.len() as u64;
             if end_off as usize > CAS_RESERVE_LEN {
                 return Err(std::io::Error::new(std::io::ErrorKind::OutOfMemory, "ArkCas full"));
@@ -415,6 +433,15 @@ pub fn store_global(bytes: &[u8]) -> Option<*mut u8> {
     g.store(bytes).ok()
 }
 
+pub fn store_aligned_global(bytes: &[u8], align: usize) -> Option<*mut u8> {
+    if !init_global() {
+        return None;
+    }
+    let lock = GLOBAL_CAS.get()?.as_ref()?;
+    let mut g = lock.lock().ok()?;
+    g.store_aligned(bytes, align).ok()
+}
+
 pub fn drop_cold_pages_global() {
     if let Some(Some(lock)) = GLOBAL_CAS.get()
         && let Ok(g) = lock.lock()
@@ -482,6 +509,31 @@ mod tests {
         unsafe { *p1 = payload[0].wrapping_add(1) };
         assert_eq!(unsafe { *p2 }, payload[0], "CoW write in s1 must not leak to s2");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cas_store_aligned_enforces_128_byte_alignment_and_deduplicates() {
+        let dir = std::env::temp_dir().join(format!("ark-cas-align-test-{}-{}", std::process::id(), line!()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s1 = CasStore::open_in(&dir).expect("open s1");
+        let small: Vec<u8> = (0..560u32).map(|i| (i * 13) as u8).collect();
+        let big: Vec<u8> = (0..11200u32).map(|i| (i * 17) as u8).collect();
+        let p_small = s1.store_aligned(&small, 128).expect("store small");
+        let p_big = s1.store_aligned(&big, 128).expect("store big");
+        assert_eq!((p_small as usize) & 127, 0, "small aligned entry must be 128B aligned");
+        assert_eq!((p_big as usize) & 127, 0, "big aligned entry must be 128B aligned");
+        assert_eq!(unsafe { *((p_small as usize - 16) as *const u64) }, CAS_MAGIC);
+        assert_eq!(unsafe { *((p_big as usize - 8) as *const u64) } as usize, big.len());
+        assert_eq!(unsafe { std::slice::from_raw_parts(p_big, big.len()) }, big.as_slice());
+
+        // Second store reuses the exact same 128-byte aligned offset.
+        let mut s2 = CasStore::open_in(&dir).expect("open s2");
+        let len_before = s2.data_len();
+        let p_big2 = s2.store_aligned(&big, 128).expect("store big2");
+        assert_eq!(s2.data_len(), len_before);
+        assert_eq!((p_big2 as usize) & 127, 0);
+        assert_eq!(p_big as usize - s1.base(), p_big2 as usize - s2.base());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
