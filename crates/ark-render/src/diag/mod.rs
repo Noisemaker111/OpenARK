@@ -266,12 +266,29 @@ fn open_console(engine: *mut c_void) {
     crate::log("diag: opened console via F1 hotkey");
 }
 
+const LONG_HITCH_THRESHOLD_MS: u64 = 2_000;
+
 pub(crate) fn top_k_names(c: &Counts, k: usize) -> Vec<String> {
     if c.samples == 0 {
         return Vec::new();
     }
     let mut rows: Vec<(u32, u64)> = c.exclusive.iter().map(|(&r, &n)| (r, n)).collect();
-    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    rows.into_iter()
+        .take(k)
+        .map(|(rva, n)| {
+            let pct = (n as f64 * 100.0) / c.samples as f64;
+            format!("{} ({pct:.0}%)", function_name(rva))
+        })
+        .collect()
+}
+
+pub(crate) fn top_k_inclusive_names(c: &Counts, k: usize) -> Vec<String> {
+    if c.samples == 0 {
+        return Vec::new();
+    }
+    let mut rows: Vec<(u32, u64)> = c.inclusive.iter().map(|(&r, &n)| (r, n)).collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     rows.into_iter()
         .take(k)
         .map(|(rva, n)| {
@@ -362,34 +379,52 @@ pub(crate) fn flush_final_sample() {
     crate::report::record_heartbeat(&map, loading, in_body, 0, 0.0, 0.0, 0.0, "unknown", process_ram_mb(), (0, 0, 0, 0), &gt_diff, &rt_diff);
 }
 
-fn format_hotspots(gt_diff: &Counts, rt_diff: &Counts, include_names: bool) -> (String, String, String) {
+fn format_hotspots(
+    gt_diff: &Counts,
+    rt_diff: &Counts,
+    include_names: bool,
+    frame_ms: u64,
+) -> (String, String, String) {
     if !include_names {
         return (String::new(), String::new(), String::new());
     }
-    let gt_top = top_k_names(gt_diff, 5);
-    let rt_top = top_k_names(rt_diff, 5);
-    let gt_chains = top_chains(gt_diff, 3);
+    let deep = frame_ms >= LONG_HITCH_THRESHOLD_MS;
+    let gt_top = top_k_names(gt_diff, if deep { 20 } else { 5 });
+    let gt_incl = if deep { top_k_inclusive_names(gt_diff, 15) } else { Vec::new() };
+    let rt_top = top_k_names(rt_diff, if deep { 10 } else { 5 });
+    let gt_chains = top_chains(gt_diff, if deep { 8 } else { 3 });
     let rt_chains = top_chains(rt_diff, 3);
-    if gt_top.is_empty() && rt_top.is_empty() {
+    if gt_top.is_empty() && rt_top.is_empty() && gt_incl.is_empty() {
         return (String::new(), String::new(), String::new());
     }
     let fmt_arr = |v: &[String]| -> String {
         let items: Vec<String> = v.iter().map(|s| format!("\"{}\"", json_escape(s))).collect();
         format!("[{}]", items.join(","))
     };
+    let incl_json = if gt_incl.is_empty() {
+        String::new()
+    } else {
+        format!(",\"top_gt_incl\":{}", fmt_arr(&gt_incl))
+    };
     let json = format!(
-        ",\"top_gt\":{},\"top_rt\":{},\"gt_chains\":{},\"rt_chains\":{}",
+        ",\"top_gt\":{}{incl_json},\"top_rt\":{},\"gt_chains\":{},\"rt_chains\":{}",
         fmt_arr(&gt_top),
         fmt_arr(&rt_top),
         fmt_arr(&gt_chains),
         fmt_arr(&rt_chains),
     );
+    let leaf_limit = if deep { 6 } else { 3 };
     let leaves = if gt_top.is_empty() {
         String::new()
     } else {
-        format!(" | GT leaves: {}", gt_top.iter().take(3).cloned().collect::<Vec<_>>().join(", "))
+        format!(" | GT leaves: {}", gt_top.iter().take(leaf_limit).cloned().collect::<Vec<_>>().join(", "))
     };
-    let summary = format!(" | GT: {}{leaves} | RT: {}", gt_chains.join("; "), rt_chains.join("; "));
+    let incl_txt = if gt_incl.is_empty() {
+        String::new()
+    } else {
+        format!(" | GT incl: {}", gt_incl.iter().take(5).cloned().collect::<Vec<_>>().join(", "))
+    };
+    let summary = format!(" | GT: {}{leaves}{incl_txt} | RT: {}", gt_chains.join("; "), rt_chains.join("; "));
     let primary_chain = gt_chains
         .first()
         .or_else(|| rt_chains.first())
@@ -446,7 +481,7 @@ fn handle_bg_task(task: BgTask) {
         BgTask::Hitch { now, hitch_num, frame_ms, gt_ms, rt_ms, gpu_ms, total_frames } => {
             let ctx = capture_context_and_rhi(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
             let (gt_diff, rt_diff) = take_sampler_diff();
-            let (hot_json, hot_txt, primary_chain) = format_hotspots(&gt_diff, &rt_diff, true);
+            let (hot_json, hot_txt, primary_chain) = format_hotspots(&gt_diff, &rt_diff, true, frame_ms);
             crate::report::record_hitch(
                 now,
                 frame_ms,
@@ -461,8 +496,25 @@ fn handle_bg_task(task: BgTask) {
                 &gt_diff,
                 &rt_diff,
             );
+            let lf_json = if frame_ms >= LONG_HITCH_THRESHOLD_MS {
+                let lf = crate::loadfix::file_index_stats();
+                format!(
+                    ",\"assets_opened\":{},\"unique_assets\":{},\"mem_cache_hits\":{},\"mem_cache_misses\":{},\"mem_cache_sync_reads\":{},\"mem_cache_mb\":{:.1},\"bytes_read_mb\":{:.1},\"finish_inc\":{},\"finish_full\":{}",
+                    lf.assets_opened,
+                    lf.unique_assets_opened,
+                    lf.mem_cache_hits,
+                    lf.mem_cache_misses,
+                    lf.mem_cache_sync_reads,
+                    lf.mem_cache_bytes as f64 / (1024.0 * 1024.0),
+                    lf.total_bytes_read as f64 / (1024.0 * 1024.0),
+                    lf.finish_incremental_sweeps,
+                    lf.finish_full_sweeps,
+                )
+            } else {
+                String::new()
+            };
             let extra = format!(
-                "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{hitch_num}{}{hot_json}",
+                "\"frame_ms\":{frame_ms},\"gt_ms\":{gt_ms:.2},\"rt_ms\":{rt_ms:.2},\"gpu_ms\":{gpu_ms:.2},\"frames\":{total_frames},\"hitch_num\":{hitch_num}{}{lf_json}{hot_json}",
                 ctx.json,
             );
             event(
@@ -477,7 +529,7 @@ fn handle_bg_task(task: BgTask) {
         BgTask::Heartbeat { hitches, frame_ms, gt_ms, rt_ms, gpu_ms, total_frames } => {
             let ctx = capture_context_and_rhi(total_frames, frame_ms, gt_ms, rt_ms, gpu_ms);
             let (gt_diff, rt_diff) = take_sampler_diff();
-            let (hot_json, hot_txt, _) = format_hotspots(&gt_diff, &rt_diff, gt_ms >= 5.0 || rt_ms >= 5.0);
+            let (hot_json, hot_txt, _) = format_hotspots(&gt_diff, &rt_diff, gt_ms >= 5.0 || rt_ms >= 5.0, 0);
             crate::report::record_heartbeat(
                 &ctx.map,
                 ctx.loading,
@@ -646,8 +698,48 @@ mod tests {
         );
 
         let empty = Counts::default();
-        let (_json, txt, _primary) = format_hotspots(&c, &empty, true);
+        let (_json, txt, _primary) = format_hotspots(&c, &empty, true, 500);
         assert!(txt.contains("GT leaves:"), "expected GT leaves in text summary: {txt}");
         assert!(txt.contains("0xa000 (95%)"), "expected top_gt leaf in text summary: {txt}");
+    }
+
+    #[test]
+    fn long_hitch_emits_top_20_exclusive_and_top_15_inclusive_frames() {
+        let mut c = Counts {
+            samples: 1_000,
+            exclusive: Default::default(),
+            inclusive: Default::default(),
+            calls: Default::default(),
+        };
+        for i in 1..=25u32 {
+            c.exclusive.insert(i * 0x100, (30 - i) as u64);
+        }
+        for i in 1..=20u32 {
+            c.inclusive.insert(0x10000 + i * 0x100, (50 - i) as u64 * 10);
+        }
+        let empty = Counts::default();
+
+        // Short hitch (< 2 s): compact top-5 exclusive, no top_gt_incl.
+        let (short_json, short_txt, _) = format_hotspots(&c, &empty, true, 500);
+        assert!(!short_json.contains("\"top_gt_incl\":"));
+        assert!(!short_txt.contains("GT incl:"));
+        assert_eq!(top_k_names(&c, 5).len(), 5);
+
+        // Long hitch (>= 2 s): top-20 exclusive + top-15 inclusive.
+        let (long_json, long_txt, _) = format_hotspots(&c, &empty, true, 2_500);
+        assert!(long_json.contains("\"top_gt_incl\":["), "missing top_gt_incl in {long_json}");
+        assert!(long_txt.contains("GT incl:"), "missing GT incl summary in {long_txt}");
+        assert_eq!(top_k_names(&c, 20).len(), 20);
+        assert_eq!(top_k_inclusive_names(&c, 15).len(), 15);
+        // Count comma-separated quoted items inside `"top_gt":[...]` and `"top_gt_incl":[...]`.
+        let count_items = |hay: &str, key: &str| -> usize {
+            let start = hay.find(key).unwrap() + key.len();
+            let rest = &hay[start..];
+            let end = rest.find(']').unwrap();
+            let inner = &rest[..end];
+            if inner.is_empty() { 0 } else { inner.split("\",\"").count() }
+        };
+        assert_eq!(count_items(&long_json, "\"top_gt\":["), 20);
+        assert_eq!(count_items(&long_json, "\"top_gt_incl\":["), 15);
     }
 }
