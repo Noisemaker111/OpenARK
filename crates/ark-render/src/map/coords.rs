@@ -1,0 +1,223 @@
+//! Exact ARK `World <-> Lat/Lon <-> Map UV <-> Screen` coordinate transforms verified against
+//! `UVictoryCore::CalculateGPSCoordinates` (`APrimalWorldSettings` origins & scales).
+
+/// Per-map GPS coordinate bounds read from `APrimalWorldSettings` (defaults to The Island).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GpsConfig {
+    pub lon_origin: f32,
+    pub lat_origin: f32,
+    pub lon_scale: f32,
+    pub lat_scale: f32,
+    /// Optional tile UV bounds in GPS degrees `(lat_min, lon_min)` -> `(lat_max, lon_max)`.
+    pub uv_min: [f32; 2],
+    pub uv_max: [f32; 2],
+}
+
+impl Default for GpsConfig {
+    fn default() -> Self {
+        Self {
+            lon_origin: -400_000.0,
+            lat_origin: -400_000.0,
+            lon_scale: 800.0,
+            lat_scale: 800.0,
+            uv_min: [0.0, 0.0],
+            uv_max: [100.0, 100.0],
+        }
+    }
+}
+
+impl GpsConfig {
+    /// Converts UE4 world `(X, Y)` to continuous ARK GPS `(lat, lon)` (`0.0..100.0`).
+    #[inline]
+    pub fn world_to_lat_lon(&self, world_x: f32, world_y: f32) -> (f32, f32) {
+        let lon = (world_x - self.lon_origin) / (self.lon_scale * 10.0);
+        let lat = (world_y - self.lat_origin) / (self.lat_scale * 10.0);
+        (lat, lon)
+    }
+
+    /// Inverse conversion from ARK GPS `(lat, lon)` to UE4 world `(X, Y)`.
+    #[inline]
+    pub fn lat_lon_to_world(&self, lat: f32, lon: f32) -> (f32, f32) {
+        let world_x = self.lon_origin + lon * self.lon_scale * 10.0;
+        let world_y = self.lat_origin + lat * self.lat_scale * 10.0;
+        (world_x, world_y)
+    }
+
+    /// Converts GPS `(lat, lon)` to normalized map texture UV `(u, v)` in `[0..1]`.
+    #[inline]
+    pub fn lat_lon_to_uv(&self, lat: f32, lon: f32) -> [f32; 2] {
+        let lon_span = (self.uv_max[1] - self.uv_min[1]).max(1.0);
+        let lat_span = (self.uv_max[0] - self.uv_min[0]).max(1.0);
+        let u = (lon - self.uv_min[1]) / lon_span;
+        let v = (lat - self.uv_min[0]) / lat_span;
+        [u, v]
+    }
+
+    /// Converts normalized map UV `(u, v)` back to GPS `(lat, lon)`.
+    #[inline]
+    pub fn uv_to_lat_lon(&self, u: f32, v: f32) -> (f32, f32) {
+        let lon = self.uv_min[1] + u * (self.uv_max[1] - self.uv_min[1]);
+        let lat = self.uv_min[0] + v * (self.uv_max[0] - self.uv_min[0]);
+        (lat, lon)
+    }
+
+    #[inline]
+    pub fn world_to_uv(&self, world_x: f32, world_y: f32) -> [f32; 2] {
+        let (lat, lon) = self.world_to_lat_lon(world_x, world_y);
+        self.lat_lon_to_uv(lat, lon)
+    }
+
+    #[inline]
+    pub fn uv_to_world(&self, u: f32, v: f32) -> (f32, f32) {
+        let (lat, lon) = self.uv_to_lat_lon(u, v);
+        self.lat_lon_to_world(lat, lon)
+    }
+}
+
+/// Projects a map UV point onto a minimap viewport centered at `(cx, cy)` with half-size `half_r`.
+/// `rot_rad` is the map rotation in radians (`0.0` for North-Up; `-(yaw_deg + 90).to_radians()`
+/// for Heading-Up so player forward points straight up `-Y`).
+/// Returns `Some([sx, sy])` when inside the circular or square clip region.
+pub fn project_to_minimap(
+    uv: [f32; 2],
+    center_uv: [f32; 2],
+    uv_half_span: f32,
+    cx: f32,
+    cy: f32,
+    half_r: f32,
+    rot_rad: f32,
+    circular: bool,
+) -> Option<[f32; 2]> {
+    if uv_half_span <= 1e-5 || half_r <= 1.0 {
+        return None;
+    }
+    let du = (uv[0] - center_uv[0]) / uv_half_span;
+    let dv = (uv[1] - center_uv[1]) / uv_half_span;
+    // Rotate map space into screen space (inverse of texture UV rotation).
+    let (s, c) = (-rot_rad).sin_cos();
+    let rx = du * c - dv * s;
+    let ry = du * s + dv * c;
+    if circular {
+        if rx * rx + ry * ry > 0.94 * 0.94 {
+            return None;
+        }
+    } else if rx.abs() > 0.98 || ry.abs() > 0.98 {
+        return None;
+    }
+    Some([cx + rx * half_r, cy + ry * half_r])
+}
+
+/// Converts UE4 actor yaw (degrees, where 0 = +X East, +90 = +Y South in ARK world)
+/// into a screen-space arrow angle (radians, where 0 = +X right, +PI/2 = +Y down).
+/// In North-Up mode UE4 world (+X East, +Y South) matches screen (+X right, +Y down) directly!
+#[inline]
+pub fn yaw_to_screen_angle_rad(yaw_deg: f32, map_rot_rad: f32) -> f32 {
+    yaw_deg.to_radians() - map_rot_rad
+}
+
+/// Computes the UV rotation angle (radians) for Heading-Up mode so the player's facing direction
+/// always points straight up (`-PI/2` on screen).
+#[inline]
+pub fn heading_up_rot_rad(yaw_deg: f32) -> f32 {
+    (yaw_deg + 90.0).to_radians()
+}
+
+/// Projects a map UV point onto a rectangular full-map viewport (`x, y, w, h`) centered on
+/// `center_uv` with half-span `uv_half_w` / `uv_half_h`.
+#[inline]
+pub fn uv_to_fullmap_screen(
+    uv: [f32; 2],
+    center_uv: [f32; 2],
+    uv_half_w: f32,
+    uv_half_h: f32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+) -> [f32; 2] {
+    let sx = x + ((uv[0] - center_uv[0]) / (uv_half_w * 2.0) + 0.5) * w;
+    let sy = y + ((uv[1] - center_uv[1]) / (uv_half_h * 2.0) + 0.5) * h;
+    [sx, sy]
+}
+
+/// Inverse of `uv_to_fullmap_screen`: converts a screen click `(mx, my)` inside the full-map
+/// viewport to normalized map UV `(u, v)`.
+#[inline]
+pub fn fullmap_screen_to_uv(
+    mx: f32,
+    my: f32,
+    center_uv: [f32; 2],
+    uv_half_w: f32,
+    uv_half_h: f32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+) -> [f32; 2] {
+    let u = center_uv[0] + ((mx - x) / w.max(1.0) - 0.5) * (uv_half_w * 2.0);
+    let v = center_uv[1] + ((my - y) / h.max(1.0) - 0.5) * (uv_half_h * 2.0);
+    [u, v]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::FRAC_PI_2;
+
+    #[test]
+    fn island_gps_roundtrip_matches_ue4_calculate_gps_coordinates() {
+        let gps = GpsConfig::default();
+        // World origin (0, 0) on The Island is exact center (Lat 50.0, Lon 50.0) -> UV (0.5, 0.5)
+        let (lat, lon) = gps.world_to_lat_lon(0.0, 0.0);
+        assert!((lat - 50.0).abs() < 1e-4 && (lon - 50.0).abs() < 1e-4);
+        assert_eq!(gps.world_to_uv(0.0, 0.0), [0.5, 0.5]);
+
+        // Arbitrary point round-trip
+        let (wx, wy) = gps.lat_lon_to_world(72.4, 18.6);
+        let (lat2, lon2) = gps.world_to_lat_lon(wx, wy);
+        assert!((lat2 - 72.4).abs() < 1e-3 && (lon2 - 18.6).abs() < 1e-3);
+        let uv = gps.world_to_uv(wx, wy);
+        let (wx2, wy2) = gps.uv_to_world(uv[0], uv[1]);
+        assert!((wx2 - wx).abs() < 1.0 && (wy2 - wy).abs() < 1.0);
+    }
+
+    #[test]
+    fn custom_map_bounds_and_uv_crop_roundtrip() {
+        let rag = GpsConfig {
+            lon_origin: -655_000.0,
+            lat_origin: -655_000.0,
+            lon_scale: 1310.0,
+            lat_scale: 1310.0,
+            uv_min: [5.0, 2.0],
+            uv_max: [95.0, 98.0],
+        };
+        let uv = rag.world_to_uv(12345.0, -67890.0);
+        let (wx, wy) = rag.uv_to_world(uv[0], uv[1]);
+        assert!((wx - 12345.0).abs() < 2.0 && (wy - (-67890.0)).abs() < 2.0);
+    }
+
+    #[test]
+    fn minimap_projection_handles_north_up_heading_up_and_circular_clip() {
+        // North-Up: point directly East of center (+du) maps to +X on screen.
+        let p = project_to_minimap([0.6, 0.5], [0.5, 0.5], 0.2, 100.0, 100.0, 100.0, 0.0, true).unwrap();
+        assert!((p[0] - 150.0).abs() < 1e-2 && (p[1] - 100.0).abs() < 1e-2);
+
+        // Point outside circular radius is clipped.
+        assert!(project_to_minimap([0.8, 0.8], [0.5, 0.5], 0.2, 100.0, 100.0, 100.0, 0.0, true).is_none());
+
+        // Heading-Up facing East (yaw = 0 deg): point directly East of player appears straight UP (-Y)!
+        let rot = heading_up_rot_rad(0.0);
+        let ahead = project_to_minimap([0.6, 0.5], [0.5, 0.5], 0.2, 100.0, 100.0, 100.0, rot, true).unwrap();
+        assert!((ahead[0] - 100.0).abs() < 1e-2 && (ahead[1] - 50.0).abs() < 1e-2);
+        // Player arrow itself points straight up (-PI/2) in Heading-Up mode.
+        assert!((yaw_to_screen_angle_rad(0.0, rot) - (-FRAC_PI_2)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn fullmap_screen_uv_roundtrip() {
+        let uv = [0.37, 0.64];
+        let s = uv_to_fullmap_screen(uv, [0.5, 0.5], 0.25, 0.25, 300.0, 150.0, 800.0, 800.0);
+        let uv2 = fullmap_screen_to_uv(s[0], s[1], [0.5, 0.5], 0.25, 0.25, 300.0, 150.0, 800.0, 800.0);
+        assert!((uv2[0] - uv[0]).abs() < 1e-4 && (uv2[1] - uv[1]).abs() < 1e-4);
+    }
+}
