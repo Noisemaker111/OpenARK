@@ -91,7 +91,7 @@ fn is_valid_ptr(p: usize) -> bool {
 /// Calls Linux `FUniqueNetId::ToString()` (vtable slot 6 `+0x30`, verified in `UShooterCheatManager::ListPlayers`
 /// `0xda3d8f..0xda3dd6`) and parses the resulting Steam64 decimal string.
 unsafe fn funique_net_id_to_steam64(net_id: usize) -> u64 {
-    if !is_valid_ptr(net_id) || !prologue_ok(FMEMORY_FREE, FMEMORY_FREE_PROLOGUE) {
+    if !is_valid_ptr(net_id) || !unsafe { prologue_ok(FMEMORY_FREE, FMEMORY_FREE_PROLOGUE) } {
         return 0;
     }
     let vt = unsafe { *(net_id as *const usize) };
@@ -189,12 +189,22 @@ pub fn player_data_id(p: Player) -> i64 {
     reflect::get::<i32>(p.state, "PlayerId").map(i64::from).unwrap_or(0)
 }
 
+/// Verified from Linux `AShooterPlayerController::CheckCheatsPassword_Implementation` (`0xf39017`):
+/// `or byte ptr [rbx+85Ch], 1` (`ABasePlayerController::bCheatEnabled`, not a reflected UPROPERTY on Linux)
+/// and `0xf3901e`: `or byte ptr [rbx+5D0h], 10h` (`APlayerController::bIsAdmin`).
+const LINUX_PC_CHEAT_ENABLED_OFF: usize = 0x85c;
+const LINUX_PC_CHEAT_ENABLED_MASK: u8 = 0x01;
+const LINUX_PC_IS_ADMIN_BYTE_OFF: usize = 0x5d0;
+const LINUX_PC_IS_ADMIN_MASK: u8 = 0x10;
+
 /// Strict server-side admin check (`ABasePlayerController::bCheatEnabled`).
 pub fn is_admin(p: Player) -> Option<bool> {
     if !unsafe { is_valid_uobj(p.pc) } {
         return None;
     }
-    reflect::get_bool(p.pc, "bCheatEnabled")
+    reflect::get_bool(p.pc, "bCheatEnabled").or_else(|| {
+        Some((unsafe { *((p.pc + LINUX_PC_CHEAT_ENABLED_OFF) as *const u8) } & LINUX_PC_CHEAT_ENABLED_MASK) != 0)
+    })
 }
 
 /// Parses Steam64 IDs from `AllowedCheaterSteamIDs.txt` (one ID per line, ignores blanks/comments).
@@ -206,10 +216,6 @@ pub fn parse_allowed_cheaters(raw: &str) -> Vec<u64> {
         })
         .collect()
 }
-
-/// Verified from Linux `UShooterCheatManager::ListPlayers` (`0xda3cee`: `test byte ptr [rax+5D0h], 10h`).
-const LINUX_PC_IS_ADMIN_BYTE_OFF: usize = 0x5d0;
-const LINUX_PC_IS_ADMIN_MASK: u8 = 0x10;
 
 /// Live-grants official ARK admin (`bCheatEnabled` + `bIsAdmin` + `ClientNotifyAdmin`) to any
 /// connected player whose Steam64 is listed in `AllowedCheaterSteamIDs.txt` — no relog or
@@ -273,7 +279,15 @@ pub fn sync_allowed_admins(gm: usize, on: &[Player]) {
         if has_cheat && has_is_admin {
             continue;
         }
-        let ok_cheat = reflect::set_bool(p.pc, "bCheatEnabled", true);
+        let ok_cheat = if reflect::set_bool(p.pc, "bCheatEnabled", true) {
+            true
+        } else {
+            unsafe {
+                let ptr = (p.pc + LINUX_PC_CHEAT_ENABLED_OFF) as *mut u8;
+                *ptr |= LINUX_PC_CHEAT_ENABLED_MASK;
+            }
+            true
+        };
         let ok_admin = if reflect::set_bool(p.pc, "bIsAdmin", true) {
             true
         } else {
