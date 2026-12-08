@@ -244,7 +244,7 @@ stacks.sort(reverse=True)
 mb = lambda b: b / (1024*1024)
 print(f"\\n=== jemalloc scaled live heap profile (period={sample_period}): {mb(total):.1f} MB ({len(stacks)} stacks) ===")
 
-SKIP_RE = re.compile(r"^(so_0x|exe_0x1b54|FMalloc|FMemory|operator new|physx::shdfnd::BroadcastingAllocator|physx::shdfnd::NonTrackingAllocator|physx::shdfnd::ReflectionAllocator|physx::shdfnd::VirtualAllocator|physx::shdfnd::Array<|TArray<|FHeapAllocator|TSized)")
+SKIP_RE = re.compile(r"^(so_0x|exe_0x1b54|exe_0xebc2c|exe_0xebc2e|FMalloc|FMemory|operator new|physx::shdfnd::BroadcastingAllocator|physx::shdfnd::NonTrackingAllocator|physx::shdfnd::ReflectionAllocator|physx::shdfnd::VirtualAllocator|physx::shdfnd::Array<|TArray<|FHeapAllocator|TSized)")
 buckets = {}
 owners = {}
 for b, o, addrs in stacks:

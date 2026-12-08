@@ -8,13 +8,16 @@ use crate::hook::Prologue;
 use crate::hotswap::attach_hook;
 use crate::{BIT_RAM_OPT, active};
 use ark_contracts::kv::{atomic_write_logged, json_escape};
-use ark_contracts::paths::resolve_state_dir;
+use ark_contracts::paths::{LIVEMODS_LOADED_JSON, resolve_state_dir};
 use ark_server_abi::offsets::{
-    ANIM_SEQ_SERIALIZE as ANIM_SEQ_SERIALIZE_ADDR, ANIM_SEQ_SERIALIZE_PROLOGUE, FMEMORY_FREE, GUOBJECT_CHUNKS,
-    GUOBJECT_NUM, HISM_SERIALIZE_TREE as HISM_SERIALIZE_TREE_ADDR, HISM_SERIALIZE_TREE_PROLOGUE,
+    ANIM_SEQ_SERIALIZE as ANIM_SEQ_SERIALIZE_ADDR, ANIM_SEQ_SERIALIZE_PROLOGUE, FMEMORY_FREE, GAMEMODE_LAST_SAVE_TIME,
+    GUOBJECT_CHUNKS, GUOBJECT_NUM, HISM_SERIALIZE_TREE as HISM_SERIALIZE_TREE_ADDR, HISM_SERIALIZE_TREE_PROLOGUE,
     ISM_SERIALIZE as ISM_SERIALIZE_ADDR, ISM_SERIALIZE_PROLOGUE, NAMES_PTR, OBJ_CLASS, OBJ_FLAGS, OBJ_NAME,
-    PHYSX_HF_LOAD as HF_LOAD_ADDR, PHYSX_HF_LOAD_PROLOGUE as HF_LOAD_PROLOGUE, RF_PENDING_KILL, STRUCT_SCRIPT,
-    TELEMETRY_STARTUP as TELEMETRY_STARTUP_ADDR, TELEMETRY_STARTUP_PROLOGUE,
+    PHYSX_CONVEX_MESH_LOAD as CONVEX_LOAD_ADDR, PHYSX_CONVEX_MESH_LOAD_PROLOGUE as CONVEX_LOAD_PROLOGUE,
+    PHYSX_CREATE_TRIANGLE_MESH as CREATE_TM_ADDR, PHYSX_CREATE_TRIANGLE_MESH_PROLOGUE as CREATE_TM_PROLOGUE,
+    PHYSX_HF_LOAD as HF_LOAD_ADDR, PHYSX_HF_LOAD_PROLOGUE as HF_LOAD_PROLOGUE,
+    PHYSX_RTREE_LOAD as RTREE_LOAD_ADDR, PHYSX_RTREE_LOAD_PROLOGUE as RTREE_LOAD_PROLOGUE, RF_PENDING_KILL,
+    STRUCT_SCRIPT, TELEMETRY_STARTUP as TELEMETRY_STARTUP_ADDR, TELEMETRY_STARTUP_PROLOGUE,
 };
 use ark_server_abi::reflect::name as fname_name;
 use ark_server_abi::watch::DirWatch;
@@ -46,9 +49,11 @@ const HISM_CLUSTER_TREE_PTR: usize = 0x800;
 const HISM_OCTREE_PTR: usize = 0x810;
 const FCLUSTER_NODE_SIZE: usize = 0x28;
 const FEXPANDED_OCTREE_NODE_SIZE: usize = 0x4c;
-/// Verified Linux `UInstancedStaticMeshComponent::PerInstanceSMData` (+0x6e8, stride 0x50).
+/// Verified Linux `UInstancedStaticMeshComponent::PerInstanceSMData` (+0x6e8, stride 0x50)
+/// and `InstanceReorderTableBulk` (+0x718, stride 4).
 const ISM_PER_INSTANCE_DATA: usize = 0x6e8;
 const ISM_INSTANCE_ELEM_SIZE: usize = 0x50;
+const ISM_REORDER_TABLE_BULK: usize = 0x718;
 /// Verified Linux `FArchive::ArIsLoading` (+0x38) and `ArIsSaving` (+0x39).
 const ARCHIVE_IS_LOADING: usize = 0x38;
 const ARCHIVE_IS_SAVING: usize = 0x39;
@@ -57,15 +62,46 @@ const HF_FLAGS_OFF: usize = 0x0a;
 const HF_COLS_OFF: usize = 0x38;
 const HF_ROWS_OFF: usize = 0x3c;
 const HF_SAMPLES_OFF: usize = 0x50;
+/// Verified Linux `physx::Gu::RTree` fields (`0x3c64080`, `0x3c6c900`).
+const RTREE_TOTAL_PAGES_OFF: usize = 0x50;
+const RTREE_FLAGS_OFF: usize = 0x54;
+const RTREE_PAGES_OFF: usize = 0x58;
+const RTREE_PAGE_STRIDE: usize = 0x70;
+const RTREE_FLAG_USER_ALLOCATED: u32 = 1;
+/// Verified Linux `physx::Gu::TriangleMesh` fields (`0x3c00620`, `0x3c69f10`, `0x3c6a090`, `0x3c6c180`).
+const TM_BASE_FLAGS_OFF: usize = 0x0a;
+const TM_NB_VERTICES_OFF: usize = 0x1c;
+const TM_NB_TRIANGLES_OFF: usize = 0x20;
+const TM_VERTICES_OFF: usize = 0x28;
+const TM_TRIANGLES_OFF: usize = 0x30;
+const TM_EXTRA_TRIG_OFF: usize = 0x50;
+const TM_MESH_FLAGS_OFF: usize = 0x5c;
+const TM_MATERIAL_INDICES_OFF: usize = 0x60;
+const TM_FACE_REMAP_OFF: usize = 0x68;
+const TM_ADJACENCIES_OFF: usize = 0x70;
+const TM_FLAG_16BIT_INDICES: u8 = 2;
+/// Verified Linux `physx::Gu::ConvexMesh` fields (`0x3c2ee20`, `0x3c2ea00`).
+const CM_BASE_FLAGS_OFF: usize = 0x0a;
+const CM_NB_EDGES_RAW_OFF: usize = 0x44;
+const CM_NB_VERTS_OFF: usize = 0x46;
+const CM_NB_POLYS_OFF: usize = 0x47;
+const CM_HULL_DATA_OFF: usize = 0x48;
+const CM_NB_INDICES_OFF: usize = 0x68;
 
 static ANIM_SEQ_SERIALIZE_ORIG: AtomicUsize = AtomicUsize::new(0);
 static HF_LOAD_ORIG: AtomicUsize = AtomicUsize::new(0);
+static RTREE_LOAD_ORIG: AtomicUsize = AtomicUsize::new(0);
+static CREATE_TM_ORIG: AtomicUsize = AtomicUsize::new(0);
+static CONVEX_LOAD_ORIG: AtomicUsize = AtomicUsize::new(0);
 static HISM_SERIALIZE_TREE_ORIG: AtomicUsize = AtomicUsize::new(0);
 static ISM_SERIALIZE_ORIG: AtomicUsize = AtomicUsize::new(0);
 static TELEMETRY_STARTUP_ORIG: AtomicUsize = AtomicUsize::new(0);
 
 static OFFLOAD_ANIM_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_HF_BYTES: AtomicU64 = AtomicU64::new(0);
+static OFFLOAD_TRIMESH_BYTES: AtomicU64 = AtomicU64::new(0);
+static OFFLOAD_RTREE_BYTES: AtomicU64 = AtomicU64::new(0);
+static OFFLOAD_CONVEX_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_HISM_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_ISM_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_SCRIPT_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -74,6 +110,33 @@ static IS_GEN1: AtomicBool = AtomicBool::new(false);
 static BOOT_CLEANUP_DONE: AtomicBool = AtomicBool::new(false);
 static POST_STASIS_TRIM_DONE: AtomicBool = AtomicBool::new(false);
 static BOOT_DONE_INSTANT: OnceLock<Instant> = OnceLock::new();
+/// Exported by gen 1 so hot-swapped generations never re-run one-time boot cleanup / GC.
+#[unsafe(no_mangle)]
+pub static arkfix_ram_boot_done: AtomicBool = AtomicBool::new(false);
+
+fn shared_ram_boot_done() -> &'static AtomicBool {
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_ram_boot_done".as_ptr()) };
+    if !sym.is_null() {
+        unsafe { &*(sym as *const AtomicBool) }
+    } else {
+        &arkfix_ram_boot_done
+    }
+}
+
+/// Exported by gen 1 so hot-swapped generations share the exact last-seen `SaveWorld` timestamp.
+#[unsafe(no_mangle)]
+pub static arkfix_last_save_time_bits: AtomicU64 = AtomicU64::new(0);
+
+fn shared_last_save_time_slot() -> &'static AtomicU64 {
+    let sym = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"arkfix_last_save_time_bits".as_ptr()) };
+    if !sym.is_null() {
+        unsafe { &*(sym as *const AtomicU64) }
+    } else {
+        &arkfix_last_save_time_bits
+    }
+}
+
+static SAVE_TIME_INIT: AtomicBool = AtomicBool::new(false);
 
 fn cas_enabled() -> bool {
     active(BIT_RAM_OPT)
@@ -192,10 +255,136 @@ extern "C" fn hook_ism_serialize(this: usize, ar: usize) {
     {
         return;
     }
-    let moved = unsafe { offload_tarray_to_cas(this + ISM_PER_INSTANCE_DATA, ISM_INSTANCE_ELEM_SIZE, 4096) };
+    let moved = unsafe { offload_tarray_to_cas(this + ISM_PER_INSTANCE_DATA, ISM_INSTANCE_ELEM_SIZE, 4096) }
+        + unsafe { offload_tarray_to_cas(this + ISM_REORDER_TABLE_BULK, 4, 4096) };
     if moved > 0 {
         OFFLOAD_ISM_BYTES.fetch_add(moved, Ordering::Relaxed);
     }
+}
+
+/// Exact PhysX 3.4 `Gu::ConvexMesh::load` (`0x3c2ef20..0x3c2ef94`) hull data allocation size.
+pub fn convex_hull_data_size(nb_verts: u8, nb_polys: u8, nb_edges_raw: u16, nb_indices: u32) -> usize {
+    let nb_edges = (nb_edges_raw & 0x7fff) as usize;
+    let has_edge8 = (nb_edges_raw & 0x8000) != 0;
+    let raw = (nb_polys as usize) * 20
+        + (nb_verts as usize) * 15
+        + (nb_indices as usize)
+        + nb_edges * 2
+        + if has_edge8 { nb_edges * 4 } else { 0 };
+    (raw + 3) & !3
+}
+
+/// Offloads a single heap buffer pointer field at `field_addr` into `ArkCas` (if >= `min_bytes`).
+unsafe fn offload_raw_buf_to_cas(field_addr: usize, bytes: usize, min_bytes: usize) -> u64 {
+    if field_addr < 0x10000 || bytes < min_bytes || bytes > 256 * 1024 * 1024 {
+        return 0;
+    }
+    let ptr = unsafe { *(field_addr as *const usize) };
+    if ptr < 0x10000 || cas::is_cas_ptr(ptr) {
+        return 0;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(ptr as *const u8, bytes) };
+    let Some(cas_ptr) = cas::store_global(slice) else { return 0 };
+    unsafe {
+        *(field_addr as *mut usize) = cas_ptr as usize;
+        ue_free(ptr);
+    }
+    bytes as u64
+}
+
+extern "C" fn hook_rtree_load(this: usize, stream: usize, version: u32) -> bool {
+    let orig: extern "C" fn(usize, usize, u32) -> bool = unsafe { std::mem::transmute(RTREE_LOAD_ORIG.load(Ordering::Relaxed)) };
+    let ok = orig(this, stream, version);
+    if !ok || !cas_enabled() || this < 0x10000 {
+        return ok;
+    }
+    let flags = unsafe { *((this + RTREE_FLAGS_OFF) as *const u32) };
+    if (flags & RTREE_FLAG_USER_ALLOCATED) != 0 {
+        return ok;
+    }
+    let total_pages = unsafe { *((this + RTREE_TOTAL_PAGES_OFF) as *const u32) } as usize;
+    let pages_ptr = unsafe { *((this + RTREE_PAGES_OFF) as *const usize) };
+    let Some(bytes) = total_pages.checked_mul(RTREE_PAGE_STRIDE) else { return ok };
+    if pages_ptr < 0x10000 || cas::is_cas_ptr(pages_ptr) || bytes < 512 || bytes > 256 * 1024 * 1024 {
+        return ok;
+    }
+    // PhysX aligns `mPages` to 128 bytes and stores `(aligned - raw)` at `[mPages - 8]`.
+    let raw_delta = unsafe { *((pages_ptr - 8) as *const usize) };
+    if raw_delta == 0 || raw_delta > 0x100 || pages_ptr <= raw_delta {
+        return ok;
+    }
+    let raw_alloc = pages_ptr - raw_delta;
+    let slice = unsafe { std::slice::from_raw_parts(pages_ptr as *const u8, bytes) };
+    if let Some(cas_ptr) = cas::store_aligned_global(slice, 128) {
+        unsafe {
+            *((this + RTREE_PAGES_OFF) as *mut usize) = cas_ptr as usize;
+            *((this + RTREE_FLAGS_OFF) as *mut u32) = flags | RTREE_FLAG_USER_ALLOCATED;
+            ue_free(raw_alloc);
+        }
+        OFFLOAD_RTREE_BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
+    }
+    ok
+}
+
+extern "C" fn hook_create_triangle_mesh(factory: usize, data: usize) -> usize {
+    let orig: extern "C" fn(usize, usize) -> usize = unsafe { std::mem::transmute(CREATE_TM_ORIG.load(Ordering::Relaxed)) };
+    let tm = orig(factory, data);
+    if tm < 0x10000 || !cas_enabled() {
+        return tm;
+    }
+    if (unsafe { *((tm + TM_BASE_FLAGS_OFF) as *const u8) } & 1) == 0 {
+        return tm;
+    }
+    let nb_verts = unsafe { *((tm + TM_NB_VERTICES_OFF) as *const u32) } as usize;
+    let nb_tris = unsafe { *((tm + TM_NB_TRIANGLES_OFF) as *const u32) } as usize;
+    if nb_verts == 0 || nb_tris == 0 || nb_verts > 10_000_000 || nb_tris > 10_000_000 {
+        return tm;
+    }
+    let flags = unsafe { *((tm + TM_MESH_FLAGS_OFF) as *const u8) };
+    let idx_stride = if (flags & TM_FLAG_16BIT_INDICES) != 0 { 6 } else { 12 };
+    let mut moved = 0u64;
+    // PhysX allocates `(nb_verts + 1) * 12` bytes for SIMD 16-byte over-read safety on the final vertex.
+    if let Some(vbytes) = nb_verts.checked_add(1).and_then(|n| n.checked_mul(12)) {
+        moved += unsafe { offload_raw_buf_to_cas(tm + TM_VERTICES_OFF, vbytes, 512) };
+    }
+    if let Some(tbytes) = nb_tris.checked_mul(idx_stride) {
+        moved += unsafe { offload_raw_buf_to_cas(tm + TM_TRIANGLES_OFF, tbytes, 512) };
+    }
+    moved += unsafe { offload_raw_buf_to_cas(tm + TM_EXTRA_TRIG_OFF, nb_tris, 512) };
+    if let Some(mbytes) = nb_tris.checked_mul(2) {
+        moved += unsafe { offload_raw_buf_to_cas(tm + TM_MATERIAL_INDICES_OFF, mbytes, 512) };
+    }
+    if let Some(rbytes) = nb_tris.checked_mul(4) {
+        moved += unsafe { offload_raw_buf_to_cas(tm + TM_FACE_REMAP_OFF, rbytes, 512) };
+    }
+    if let Some(abytes) = nb_tris.checked_mul(12) {
+        moved += unsafe { offload_raw_buf_to_cas(tm + TM_ADJACENCIES_OFF, abytes, 512) };
+    }
+    if moved > 0 {
+        OFFLOAD_TRIMESH_BYTES.fetch_add(moved, Ordering::Relaxed);
+    }
+    tm
+}
+
+extern "C" fn hook_convex_mesh_load(this: usize, stream: usize) -> bool {
+    let orig: extern "C" fn(usize, usize) -> bool = unsafe { std::mem::transmute(CONVEX_LOAD_ORIG.load(Ordering::Relaxed)) };
+    let ok = orig(this, stream);
+    if !ok || !cas_enabled() || this < 0x10000 {
+        return ok;
+    }
+    if (unsafe { *((this + CM_BASE_FLAGS_OFF) as *const u8) } & 1) == 0 {
+        return ok;
+    }
+    let nb_verts = unsafe { *((this + CM_NB_VERTS_OFF) as *const u8) };
+    let nb_polys = unsafe { *((this + CM_NB_POLYS_OFF) as *const u8) };
+    let nb_edges_raw = unsafe { *((this + CM_NB_EDGES_RAW_OFF) as *const u16) };
+    let nb_indices = unsafe { *((this + CM_NB_INDICES_OFF) as *const u32) };
+    let bytes = convex_hull_data_size(nb_verts, nb_polys, nb_edges_raw, nb_indices);
+    let moved = unsafe { offload_raw_buf_to_cas(this + CM_HULL_DATA_OFF, bytes, 512) };
+    if moved > 0 {
+        OFFLOAD_CONVEX_BYTES.fetch_add(moved, Ordering::Relaxed);
+    }
+    ok
 }
 
 extern "C" fn hook_telemetry_startup(this: usize) {
@@ -237,6 +426,27 @@ pub(crate) fn activate() -> u32 {
             &HF_LOAD_ORIG,
         ),
         (
+            "physx::Gu::RTree::load offloads 128B-aligned RTree pages to ArkCas",
+            RTREE_LOAD_ADDR,
+            RTREE_LOAD_PROLOGUE,
+            hook_rtree_load as *const () as usize,
+            &RTREE_LOAD_ORIG,
+        ),
+        (
+            "physx::GuMeshFactory::createTriangleMesh offloads mesh buffers to ArkCas",
+            CREATE_TM_ADDR,
+            CREATE_TM_PROLOGUE,
+            hook_create_triangle_mesh as *const () as usize,
+            &CREATE_TM_ORIG,
+        ),
+        (
+            "physx::Gu::ConvexMesh::load offloads convex hull buffers to ArkCas",
+            CONVEX_LOAD_ADDR,
+            CONVEX_LOAD_PROLOGUE,
+            hook_convex_mesh_load as *const () as usize,
+            &CONVEX_LOAD_ORIG,
+        ),
+        (
             "UHierarchicalInstancedStaticMeshComponent::SerializeTree offloads Octree/ClusterTree to ArkCas",
             HISM_SERIALIZE_TREE_ADDR,
             HISM_SERIALIZE_TREE_PROLOGUE,
@@ -272,6 +482,7 @@ pub(crate) fn activate() -> u32 {
 }
 
 pub(crate) fn deactivate() {
+    cold::shutdown();
     if let Some(m) = RAM_RT.get()
         && let Ok(mut rt) = m.try_lock()
     {
@@ -284,11 +495,14 @@ pub(crate) fn on_boot_complete() {
     if BOOT_CLEANUP_DONE.swap(true, Ordering::AcqRel) {
         return;
     }
-    if !IS_GEN1.load(Ordering::Acquire) {
-        // Hot-swapped into an already-running server: skip the multi-second full UObject walk
-        // and synchronous CollectGarbage on the game thread so live maps see 0 ms stall.
+    if !IS_GEN1.load(Ordering::Acquire) || shared_ram_boot_done().swap(true, Ordering::AcqRel) {
+        // Hot-swapped generation into an already-booted server: skip boot sweep/GC so we don't
+        // fault cold pages back out of zswap or stall the game thread; keep SaveWorld reclaim active.
         POST_STASIS_TRIM_DONE.store(true, Ordering::Release);
-        eprintln!("arkfix: ram hotswap active (skipped boot-time full UObject walk/GC)");
+        if active(BIT_RAM_OPT) {
+            cold::ensure_steady_state_worker();
+        }
+        eprintln!("arkfix: ram hotswap active (skipped boot-time full UObject walk/GC; steady-state reclaim worker armed)");
         return;
     }
     let _ = BOOT_DONE_INSTANT.set(Instant::now());
@@ -300,9 +514,12 @@ pub(crate) fn on_boot_complete() {
     }
     let mut anims_cleared = 0u64;
     let mut ov_freed = 0u64;
+    let mut mat_freed = 0u64;
     if active(BIT_RAM_OPT) {
         let (_ov_c, ov_b) = unsafe { trim::shrink_all_overlapping_infos() };
         ov_freed = ov_b;
+        let (_mat_c, mat_b) = unsafe { trim::trim_material_expression_editor_buffers() };
+        mat_freed = mat_b;
         anims_cleared = unsafe { trim::trim_all_stasised_wild_dino_anims() };
         if anims_cleared == 0 {
             unsafe { trim::collect_garbage_full() };
@@ -311,14 +528,18 @@ pub(crate) fn on_boot_complete() {
     }
     let cs = cas::stats();
     eprintln!(
-        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M cas(anim={:.1}M hf={:.1}M hism={:.1}M ism={:.1}M script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
+        "arkfix: ram boot summary: zero_hdr={} hot_arena={:?} telemetry_skip={} anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M cas(anim={:.1}M hf={:.1}M tri={:.1}M rtree={:.1}M cvx={:.1}M hism={:.1}M ism={:.1}M script={:.1}M total={:.1}M hits={}/{} file={:.1}M)",
         malloc_opt::is_cas_free_safe(),
         hot_arena,
         TELEMETRY_SKIPPED.load(Ordering::Relaxed),
         anims_cleared,
         mb(ov_freed),
+        mb(mat_freed),
         mb(OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HF_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_TRIMESH_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_RTREE_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_CONVEX_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HISM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_ISM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_SCRIPT_BYTES.load(Ordering::Relaxed)),
@@ -402,7 +623,41 @@ fn ram_rt() -> &'static Mutex<RamRuntime> {
 }
 
 /// Called once per server tick from `game_mode_tick`; zero-cost when idle (`inotify` throttled to 100 ms).
-pub(crate) fn on_tick(_gm: usize) {
+pub(crate) fn on_tick(gm: usize) {
+    // Hot-swap safety: if this generation was hot-swapped into an already-booted server,
+    // `on_boot_complete` already ran in gen 1, so enable post-SaveWorld/reload re-reclaim right away.
+    if BOOT_DONE_INSTANT.get().is_none() && !POST_STASIS_TRIM_DONE.load(Ordering::Relaxed) {
+        POST_STASIS_TRIM_DONE.store(true, Ordering::Release);
+    }
+
+    // Event-driven SaveWorld completion detection: `AShooterGameMode::SaveWorld` (0xe64830) updates
+    // `[gm + 0xbc0]` (`GetRealTimeSeconds`) on every RCON, cheat, autosave, and handover save.
+    // On the first tick after SaveWorld returns, schedule a debounced, zero-hitch re-reclaim pass
+    // (+3 s settle, +8 s live-tick observe, 2 MiB micro-batched MADV_PAGEOUT -> done ~14–16 s post-save).
+    if active(BIT_RAM_OPT) && gm >= 0x10000 {
+        let save_t = unsafe { *((gm + GAMEMODE_LAST_SAVE_TIME) as *const f64) };
+        let bits = save_t.to_bits();
+        let slot = shared_last_save_time_slot();
+        if !SAVE_TIME_INIT.swap(true, Ordering::AcqRel) {
+            let prev = slot.load(Ordering::Acquire);
+            if prev == 0 {
+                slot.store(bits, Ordering::Release);
+            } else if save_t > 0.0 && bits != prev {
+                slot.store(bits, Ordering::Release);
+                if POST_STASIS_TRIM_DONE.load(Ordering::Relaxed) {
+                    eprintln!("arkfix: ram/cold detected SaveWorld completion (t={save_t:.1}s); scheduling zero-drift re-reclaim");
+                    cold::notify_reclaim_needed(cold::ReclaimReason::SaveWorld, 3, 5);
+                }
+            }
+        } else if save_t > 0.0 && bits != slot.load(Ordering::Acquire) {
+            slot.store(bits, Ordering::Release);
+            if POST_STASIS_TRIM_DONE.load(Ordering::Relaxed) {
+                eprintln!("arkfix: ram/cold detected SaveWorld completion (t={save_t:.1}s); scheduling zero-drift re-reclaim");
+                cold::notify_reclaim_needed(cold::ReclaimReason::SaveWorld, 3, 5);
+            }
+        }
+    }
+
     // One-shot +25 s post-stasis trim: catches wild dinos that entered stasis after LoadWorld
     // finished, shrinks any late overlap slack, purges jemalloc, and kicks off background cold reclaim.
     if !POST_STASIS_TRIM_DONE.load(Ordering::Relaxed)
@@ -420,10 +675,10 @@ pub(crate) fn on_tick(_gm: usize) {
         cas::drop_cold_pages_global();
         purge_jemalloc_arenas();
         eprintln!(
-            "arkfix: ram post-stasis trim: anims_trimmed={anims} (total={total_trimmed}) ov_slack_freed={:.1}M; scheduling cold reclaim (+5s clear, +25s observe)",
+            "arkfix: ram post-stasis trim: anims_trimmed={anims} (total={total_trimmed}) ov_slack_freed={:.1}M; scheduling cold reclaim (+5s clear, +15s observe)",
             mb(ov_b),
         );
-        cold::schedule_post_boot_reclaim(5, 25);
+        cold::schedule_post_boot_reclaim(5, 15);
     }
 
     let Ok(mut rt) = ram_rt().try_lock() else { return };
@@ -435,18 +690,31 @@ pub(crate) fn on_tick(_gm: usize) {
     }
     let Some(dir) = rt.state_dir.clone() else { return };
     let now = Instant::now();
-    let check = match rt.watcher {
-        Some(ref mut w) if !w.needs_polling() => w.drain_any_throttled(now, Duration::from_millis(100)),
-        _ => {
-            if now.duration_since(rt.last_poll) >= Duration::from_millis(500) {
-                rt.last_poll = now;
-                true
+    let rt_ref = &mut *rt;
+    let (check_audit, livemods_reloaded) = match rt_ref.watcher {
+        Some(ref mut w) if !w.needs_polling() => {
+            if now.duration_since(rt_ref.last_poll) >= Duration::from_millis(100) {
+                rt_ref.last_poll = now;
+                let ch = w.drain();
+                (ch.has(RAM_AUDIT_REQ), ch.has(LIVEMODS_LOADED_JSON))
             } else {
-                false
+                (false, false)
+            }
+        }
+        _ => {
+            if now.duration_since(rt_ref.last_poll) >= Duration::from_millis(500) {
+                rt_ref.last_poll = now;
+                (true, false)
+            } else {
+                (false, false)
             }
         }
     };
-    if !check {
+    if livemods_reloaded && active(BIT_RAM_OPT) && POST_STASIS_TRIM_DONE.load(Ordering::Relaxed) {
+        eprintln!("arkfix: ram/cold detected livemods reload; scheduling zero-drift re-reclaim");
+        cold::notify_reclaim_needed(cold::ReclaimReason::LivemodsReload, 4, 8);
+    }
+    if !check_audit {
         return;
     }
     let req = dir.join(RAM_AUDIT_REQ);
@@ -840,6 +1108,7 @@ fn run_audit(dir: &PathBuf, args: &str) {
     }
     let insp = unsafe { trim::inspect_trimmable() };
     let (cr_runs, cr_out, cr_hot, cr_swp) = cold::last_stats();
+    let (cr_save_runs, cr_base_rss) = cold::save_reclaim_stats();
     let (stasis_cleared, ov_freed) = trim::stats();
     let smaps_raw = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
     let smaps = parse_smaps_rollup(&smaps_raw);
@@ -881,13 +1150,16 @@ fn run_audit(dir: &PathBuf, args: &str) {
     }
     let _ = writeln!(
         txt,
-        "ram_opt: zero_hdr={} telemetry_skip={} cas_active={} offloaded={:.1} MB (anim={:.1} hf={:.1} hism={:.1} ism={:.1} script={:.1}) hits={}/{} file={:.1} MB ({} entries)",
+        "ram_opt: zero_hdr={} telemetry_skip={} cas_active={} offloaded={:.1} MB (anim={:.1} hf={:.1} tri={:.1} rtree={:.1} cvx={:.1} hism={:.1} ism={:.1} script={:.1}) hits={}/{} file={:.1} MB ({} entries)",
         malloc_opt::is_cas_free_safe(),
         TELEMETRY_SKIPPED.load(Ordering::Relaxed),
         cs.active,
         mb(cs.offloaded_bytes),
         mb(OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HF_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_TRIMESH_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_RTREE_BYTES.load(Ordering::Relaxed)),
+        mb(OFFLOAD_CONVEX_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_HISM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_ISM_BYTES.load(Ordering::Relaxed)),
         mb(OFFLOAD_SCRIPT_BYTES.load(Ordering::Relaxed)),
@@ -898,9 +1170,10 @@ fn run_audit(dir: &PathBuf, args: &str) {
     );
     let _ = writeln!(
         txt,
-        "wave2_3: anims_trimmed={} ov_slack_freed={:.1}M | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} out={:.1}M hot={:.1}M swp={:.1}M)",
+        "wave2_4: anims_trimmed={} ov_slack_freed={:.1}M mat_expr_freed={:.1}M | live_inspect(skel={}/{} wild_stasised_anim={} wild_awake_anim={} tamed_anim={} | overlaps={} num={:.1}M max={:.1}M slack={:.1}M) | cold_reclaim(runs={} save_runs={} base_rss={:.1}M out={:.1}M hot={:.1}M swp={:.1}M)",
         stasis_cleared,
         mb(ov_freed),
+        mb(trim::mat_expr_freed_bytes()),
         insp.skel_with_anim,
         insp.skel_total,
         insp.wild_dino_stasised_with_anim,
@@ -911,6 +1184,8 @@ fn run_audit(dir: &PathBuf, args: &str) {
         mb(insp.overlap_max_bytes),
         mb(insp.overlap_slack_bytes),
         cr_runs,
+        cr_save_runs,
+        mb(cr_base_rss),
         mb(cr_out),
         mb(cr_hot),
         mb(cr_swp),
@@ -953,7 +1228,7 @@ fn run_audit(dir: &PathBuf, args: &str) {
     let mut json = String::with_capacity(16384);
     let _ = write!(
         json,
-        "{{\"pid\":{},\"elapsed_ms\":{:.2},\"smaps\":{{\"rss_kb\":{},\"pss_kb\":{},\"private_dirty_kb\":{},\"private_clean_kb\":{},\"shared_clean_kb\":{},\"swap_kb\":{},\"swap_pss_kb\":{},\"referenced_kb\":{}}},\"jemalloc\":{{\"available\":{},\"allocated\":{},\"active\":{},\"metadata\":{},\"resident\":{},\"mapped\":{},\"retained\":{},\"narenas\":{},\"prof_enabled\":{},\"prof_dumped\":{}}},\"ram_opt\":{{\"zero_hdr\":{},\"telemetry_skip\":{},\"cas_active\":{},\"offloaded_bytes\":{},\"anim_bytes\":{},\"hf_bytes\":{},\"hism_bytes\":{},\"ism_bytes\":{},\"script_bytes\":{},\"cas_hits\":{},\"cas_calls\":{},\"cas_file_bytes\":{},\"cas_entries\":{}}},\"uobjects\":{{\"slots\":{},\"live\":{},\"pending_kill\":{},\"shallow_bytes\":{}}},\"top_classes\":[",
+        "{{\"pid\":{},\"elapsed_ms\":{:.2},\"smaps\":{{\"rss_kb\":{},\"pss_kb\":{},\"private_dirty_kb\":{},\"private_clean_kb\":{},\"shared_clean_kb\":{},\"swap_kb\":{},\"swap_pss_kb\":{},\"referenced_kb\":{}}},\"jemalloc\":{{\"available\":{},\"allocated\":{},\"active\":{},\"metadata\":{},\"resident\":{},\"mapped\":{},\"retained\":{},\"narenas\":{},\"prof_enabled\":{},\"prof_dumped\":{}}},\"ram_opt\":{{\"zero_hdr\":{},\"telemetry_skip\":{},\"cas_active\":{},\"offloaded_bytes\":{},\"anim_bytes\":{},\"hf_bytes\":{},\"trimesh_bytes\":{},\"rtree_bytes\":{},\"convex_bytes\":{},\"hism_bytes\":{},\"ism_bytes\":{},\"script_bytes\":{},\"cas_hits\":{},\"cas_calls\":{},\"cas_file_bytes\":{},\"cas_entries\":{},\"cold_reclaim_runs\":{},\"save_reclaim_runs\":{}}},\"uobjects\":{{\"slots\":{},\"live\":{},\"pending_kill\":{},\"shallow_bytes\":{}}},\"top_classes\":[",
         std::process::id(),
         elapsed_ms,
         smaps.rss_kb,
@@ -980,6 +1255,9 @@ fn run_audit(dir: &PathBuf, args: &str) {
         cs.offloaded_bytes,
         OFFLOAD_ANIM_BYTES.load(Ordering::Relaxed),
         OFFLOAD_HF_BYTES.load(Ordering::Relaxed),
+        OFFLOAD_TRIMESH_BYTES.load(Ordering::Relaxed),
+        OFFLOAD_RTREE_BYTES.load(Ordering::Relaxed),
+        OFFLOAD_CONVEX_BYTES.load(Ordering::Relaxed),
         OFFLOAD_HISM_BYTES.load(Ordering::Relaxed),
         OFFLOAD_ISM_BYTES.load(Ordering::Relaxed),
         OFFLOAD_SCRIPT_BYTES.load(Ordering::Relaxed),
@@ -987,6 +1265,8 @@ fn run_audit(dir: &PathBuf, args: &str) {
         cs.calls,
         cs.file_bytes,
         cs.entries,
+        cr_runs,
+        cr_save_runs,
         sum.total_slots,
         sum.live_objects,
         sum.pending_kill_objects,
@@ -1037,5 +1317,15 @@ SwapPss:          260124 kB
         assert_eq!(r.shared_clean_kb, 76_940);
         assert_eq!(r.private_dirty_kb, 4_051_996);
         assert_eq!(r.swap_pss_kb, 260_124);
+    }
+
+    #[test]
+    fn convex_hull_data_size_matches_physx_formula() {
+        // 8 verts, 6 polys, 12 edges (no edge8 flag), 24 indices:
+        // 6*20 + 8*15 + 24 + 12*2 = 120 + 120 + 24 + 24 = 288
+        assert_eq!(convex_hull_data_size(8, 6, 12, 24), 288);
+        // Same with bit 15 (edge8 flag) + unaligned indices (25):
+        // 288 + 1 + 12*4 = 337 -> rounded up to 4 = 340
+        assert_eq!(convex_hull_data_size(8, 6, 0x8000 | 12, 25), 340);
     }
 }

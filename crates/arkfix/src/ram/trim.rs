@@ -32,9 +32,17 @@ const OVERLAP_NUM_OFF: usize = 0x500;
 const OVERLAP_MAX_OFF: usize = 0x504;
 const OVERLAP_STRIDE: usize = 0x98;
 
+/// Verified Linux `UMaterialExpression` destructor (`0x2b4e700`, unwind `0x2b4e7f8..0x2b4e865`):
+/// - `+0x40`: `FString Desc` (editor comment, never read on headless dedicated server)
+/// - `+0x68`: `TArray<FExpressionOutput> Outputs` (stride `0x28`, `+0x00` is `FString OutputName`)
+const MAT_EXPR_DESC_OFF: usize = 0x40;
+const MAT_EXPR_OUTPUTS_OFF: usize = 0x68;
+const MAT_EXPR_OUTPUT_STRIDE: usize = 0x28;
+
 static DINO_STASIS_ORIG: AtomicUsize = AtomicUsize::new(0);
 static STAT_STASIS_ANIMS_CLEARED: AtomicU64 = AtomicU64::new(0);
 static STAT_OVERLAP_SLACK_FREED: AtomicU64 = AtomicU64::new(0);
+static STAT_MAT_EXPR_FREED: AtomicU64 = AtomicU64::new(0);
 
 #[inline]
 unsafe fn set_anim_instance_class(mesh: usize, new_class: usize) {
@@ -321,9 +329,99 @@ pub unsafe fn shrink_all_overlapping_infos() -> (u64, u64) {
     (shrunk_comps, freed_bytes)
 }
 
+/// Frees dead editor-only `UMaterialExpression::Outputs` and `Desc` arrays on headless servers.
+/// Matches the exact destructor cleanup in Linux `0x2b4e7f8..0x2b4e865` (`~UMaterialExpression`).
+pub unsafe fn trim_material_expression_editor_buffers() -> (u64, u64) {
+    let total_num = unsafe { *(GUOBJECT_NUM as *const i32) };
+    let chunks_ptr = unsafe { *(GUOBJECT_CHUNKS as *const *const *const usize) };
+    if chunks_ptr.is_null() || total_num <= 0 {
+        return (0, 0);
+    }
+    let free_fn: extern "C" fn(usize) = unsafe { std::mem::transmute(FMEMORY_FREE) };
+    let mut is_mat_expr: HashMap<usize, bool> = HashMap::with_capacity(512);
+    let mut trimmed = 0u64;
+    let mut freed_bytes = 0u64;
+
+    let mut i = 0i32;
+    while i < total_num {
+        let ci = (i as usize) >> 16;
+        let ei = (i as usize) & 0xffff;
+        let chunk = unsafe { *chunks_ptr.add(ci) };
+        if !chunk.is_null() {
+            let obj = unsafe { *chunk.add(ei * 2) };
+            if obj >= 0x10000 {
+                let flags = unsafe { *((obj + OBJ_FLAGS) as *const u32) };
+                if (flags & INVALID_OBJ_FLAGS) == 0 {
+                    let cls = unsafe { *((obj + OBJ_CLASS) as *const usize) };
+                    if cls >= 0x10000 && class_is_a(cls, b"MaterialExpression", &mut is_mat_expr) {
+                        let mut did = false;
+                        // 1. Free `Outputs` (`TArray<FExpressionOutput>` at +0x68, stride 0x28, OutputName FString at +0x00).
+                        let out_data = unsafe { *((obj + MAT_EXPR_OUTPUTS_OFF) as *const usize) };
+                        let out_num = unsafe { *((obj + MAT_EXPR_OUTPUTS_OFF + 8) as *const i32) };
+                        let out_max = unsafe { *((obj + MAT_EXPR_OUTPUTS_OFF + 12) as *const i32) };
+                        if out_data >= 0x10000
+                            && !cas::is_cas_ptr(out_data)
+                            && out_num >= 0
+                            && out_max >= out_num
+                            && out_max <= 4096
+                        {
+                            for k in 0..(out_num as usize) {
+                                let elem = out_data + k * MAT_EXPR_OUTPUT_STRIDE;
+                                let s_data = unsafe { *(elem as *const usize) };
+                                let s_max = unsafe { *((elem + 12) as *const i32) };
+                                if s_data >= 0x10000 && !cas::is_cas_ptr(s_data) && s_max > 0 && s_max <= 4096 {
+                                    free_fn(s_data);
+                                    freed_bytes += (s_max as u64) * 4;
+                                }
+                            }
+                            free_fn(out_data);
+                            freed_bytes += (out_max as u64) * (MAT_EXPR_OUTPUT_STRIDE as u64);
+                            unsafe {
+                                *((obj + MAT_EXPR_OUTPUTS_OFF) as *mut usize) = 0;
+                                *((obj + MAT_EXPR_OUTPUTS_OFF + 8) as *mut i32) = 0;
+                                *((obj + MAT_EXPR_OUTPUTS_OFF + 12) as *mut i32) = 0;
+                            }
+                            did = true;
+                        }
+                        // 2. Free `Desc` (`FString` at +0x40).
+                        let desc_data = unsafe { *((obj + MAT_EXPR_DESC_OFF) as *const usize) };
+                        let desc_num = unsafe { *((obj + MAT_EXPR_DESC_OFF + 8) as *const i32) };
+                        let desc_max = unsafe { *((obj + MAT_EXPR_DESC_OFF + 12) as *const i32) };
+                        if desc_data >= 0x10000
+                            && !cas::is_cas_ptr(desc_data)
+                            && desc_num >= 0
+                            && desc_max >= desc_num
+                            && desc_max <= 65536
+                        {
+                            free_fn(desc_data);
+                            freed_bytes += (desc_max as u64) * 4;
+                            unsafe {
+                                *((obj + MAT_EXPR_DESC_OFF) as *mut usize) = 0;
+                                *((obj + MAT_EXPR_DESC_OFF + 8) as *mut i32) = 0;
+                                *((obj + MAT_EXPR_DESC_OFF + 12) as *mut i32) = 0;
+                            }
+                            did = true;
+                        }
+                        if did {
+                            trimmed += 1;
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    STAT_MAT_EXPR_FREED.fetch_add(freed_bytes, Ordering::Relaxed);
+    (trimmed, freed_bytes)
+}
+
 pub fn stats() -> (u64, u64) {
     (
         STAT_STASIS_ANIMS_CLEARED.load(Ordering::Relaxed),
         STAT_OVERLAP_SLACK_FREED.load(Ordering::Relaxed),
     )
+}
+
+pub fn mat_expr_freed_bytes() -> u64 {
+    STAT_MAT_EXPR_FREED.load(Ordering::Relaxed)
 }
