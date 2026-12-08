@@ -260,15 +260,30 @@ fn fetch_and_decode(slug: &str, mode: MapImageryMode, cache_dir: &Path) {
     }
 }
 
-/// Resolves the best available map texture on the Game Thread, draining any finished async
-/// tile decode into `CreateMiniMapTexture`, and falling back automatically to the native
-/// `APrimalWorldSettings` texture or clean vector grid.
+/// Resolves the best available map texture on the Game Thread with 0 bytes downloaded from VPS:
+/// 1. Local cooked ARK official map texture (`pagesTopSnow_Drawn_MAP_BC`, `RagMap_SE_REV`,
+///    `MapAberrationTwitchCon`, `T_PagesTop_GPSExtinction_D_1024x1024`, `GenesisHandmadeMapV1`, `Gen2_Map`, etc.)
+/// 2. Live `APrimalWorldSettings` native map texture pointer
+/// 3. Optional cached custom uploaded tile (if present) or clean vector grid.
 pub fn resolve_texture_resource(
     map_name: &str,
     mode: MapImageryMode,
     native_fallback_res: usize,
 ) -> ResolvedTile {
     if !crate::hud::custom_map_ui_enabled() {
+        return fallback_tile(native_fallback_res);
+    }
+    let want_terrain = mode == MapImageryMode::Terrain;
+    // Zero-network local cooked ARK map texture first!
+    let cooked_res = crate::hud::ark_ui::resolve_local_map_tex(map_name, want_terrain);
+    if cooked_res >= 0x10000 {
+        return ResolvedTile {
+            tex_res: cooked_res,
+            meta: TileMeta::default(),
+            source: TileSource::NativeMap,
+        };
+    }
+    if native_fallback_res >= 0x10000 {
         return fallback_tile(native_fallback_res);
     }
     let slug = sanitize_map_slug(map_name);

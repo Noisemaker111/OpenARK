@@ -3,8 +3,9 @@
 //! screen-edge clamping, and crisp `FCanvasTriangleItem` downward chevron markers.
 
 use crate::game::field::*;
+use crate::hud::ark_ui::ArkUiTex;
 use crate::hud::canvas::{CanvasCtx, FontKind, palette, parse_hex_color};
-use crate::hud::draw_cmd::DrawList;
+use crate::hud::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle};
 use crate::map::settings::{self, PingSettings};
 use crate::ue::{ark_has_focus, is_key_down, pawn_of, player_location, read, sym};
 use core::ffi::c_void;
@@ -406,43 +407,42 @@ pub fn draw_pings_to_list(
         match proj {
             ProjectedPing::OnScreen { x, y } => {
                 let bob = (age * 4.5).sin().abs() * 3.5 * scale;
+                // Soft ARK additive glow halo + crisp downward chevron arrow (ZERO dark webpage box!)
+                list.draw_ui_icon_blend(
+                    x - 16.0 * scale,
+                    y - bob - 16.0 * scale,
+                    32.0 * scale,
+                    32.0 * scale,
+                    fill.with_alpha(0.28 * fade),
+                    ArkUiTex::CircleGlow,
+                    BlendMode::Additive,
+                );
                 list.draw_ping_arrow(x, y - bob, scale, fill, outline);
 
-                let arrow_top_y = y - bob - 22.0 * scale;
+                let arrow_top_y = y - bob - 24.0 * scale;
                 if !p.by.is_empty() {
-                    let (tw, th) = list.measure_text(&p.by, FontKind::Normal, 0.85 * scale);
-                    let pad_x = 5.0 * scale;
-                    let pad_y = 2.0 * scale;
-                    let box_w = tw.max(24.0) + pad_x * 2.0;
-                    let box_h = th.max(14.0) + pad_y * 2.0;
-                    let box_y = arrow_top_y - box_h - 4.0 * scale;
-                    list.fill_rect(
-                        x - box_w * 0.5,
-                        box_y,
-                        box_w,
-                        box_h,
-                        palette::BG_SURFACE.with_alpha(0.76 * fade),
-                    );
-                    list.draw_text_centered(
+                    list.draw_styled_text(
                         x,
-                        box_y + box_h * 0.5,
+                        arrow_top_y - 9.0 * scale,
                         &p.by,
+                        TextStyle::UiSemiBold,
                         FontKind::Normal,
-                        0.85 * scale,
+                        0.84 * scale,
                         text_col,
-                        true,
+                        TextAlign::Center,
                         true,
                     );
                 }
 
-                list.draw_text_centered(
+                list.draw_styled_text(
                     x,
-                    y + 12.0 * scale,
+                    y + 13.0 * scale,
                     &dist_text,
+                    TextStyle::HudShadowed,
                     FontKind::Small,
-                    0.82 * scale,
+                    0.80 * scale,
                     dist_col,
-                    true,
+                    TextAlign::Center,
                     true,
                 );
                 drawn.push((p.clone(), x, y, dist_text));
@@ -459,7 +459,17 @@ pub fn draw_pings_to_list(
                     } else {
                         format!("{}  {}", p.by, dist_text)
                     };
-                    list.draw_text_centered(lx, ly, &edge_lbl, FontKind::Small, 0.78 * scale, text_col, true, true);
+                    list.draw_styled_text(
+                        lx,
+                        ly,
+                        &edge_lbl,
+                        TextStyle::UiSemiBold,
+                        FontKind::Small,
+                        0.78 * scale,
+                        text_col,
+                        TextAlign::Center,
+                        true,
+                    );
                 }
                 drawn.push((p.clone(), x, y, dist_text));
             }

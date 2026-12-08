@@ -1,8 +1,8 @@
 //! Live UE4 world state reader and compact WoW-style customizable HUD widgets docked around the minimap.
 
 use crate::game::field::*;
-use crate::hud::canvas::{Color, FontKind, palette};
-use crate::hud::draw_cmd::DrawList;
+use crate::hud::canvas::{FontKind, palette};
+use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::map::coords::GpsConfig;
 use crate::map::settings::WidgetSettings;
 use crate::ue::{FString, actor_location, pawn_of, read, read_fstring, sym};
@@ -286,6 +286,7 @@ pub fn normalize_map_name(raw: &str) -> String {
 }
 
 /// Formats UE4 `CurrentTime` (`0.0..24.0`) into `HH:MM` and daytime label.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn format_clock(time_hours: f32, day_start: f32, day_end: f32, day_number: i32, is_raining: bool) -> String {
     let clamped = time_hours.rem_euclid(24.0);
     let total_mins = (clamped * 60.0).floor() as u32;
@@ -303,6 +304,7 @@ pub fn format_clock(time_hours: f32, day_start: f32, day_end: f32, day_number: i
 }
 
 /// Formats `Lat, Lon` plus optional biome & temperature (`°C` or `°F`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn format_coords_biome(
     lat: f32,
     lon: f32,
@@ -328,33 +330,43 @@ pub fn format_coords_biome(
     s
 }
 
-/// Action triggered by clicking one of the compact quick buttons docked below the minimap.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QuickButton {
-    Map,
-    Terrain,
-    Spawns,
-    Draw,
-    Settings,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ButtonRect {
-    pub action: QuickButton,
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
-impl ButtonRect {
-    pub fn contains(&self, mx: f32, my: f32) -> bool {
-        mx >= self.x && mx <= self.x + self.w && my >= self.y && my <= self.y + self.h
+/// Formats the single borderless ARK-native HUD telemetry line shown beneath the minimap
+/// (e.g. `54.2, 48.7 · Redwoods · 22°C · Day 42 14:30`).
+pub fn format_ark_hud_telemetry(snap: &WorldHudSnapshot, widgets: &WidgetSettings) -> String {
+    let mut parts: Vec<String> = Vec::with_capacity(4);
+    if widgets.show_coords {
+        parts.push(format!("{:04.1}, {:04.1}", snap.lat, snap.lon));
     }
+    if widgets.show_biome && !snap.biome_name.is_empty() {
+        let short: String = snap.biome_name.chars().take(18).collect();
+        parts.push(short);
+    }
+    if widgets.show_temp {
+        if let Some(c) = snap.temp_c {
+            if widgets.use_fahrenheit {
+                parts.push(format!("{:.0}°F", c * 1.8 + 32.0));
+            } else {
+                parts.push(format!("{:.0}°C", c));
+            }
+        }
+    }
+    if widgets.show_clock {
+        let clamped = snap.time_hours.rem_euclid(24.0);
+        let total_mins = (clamped * 60.0).floor() as u32;
+        let h = (total_mins / 60) % 24;
+        let m = total_mins % 60;
+        let day_txt = if snap.is_raining {
+            format!("Day {} {:02}:{:02} Rain", snap.day_number.max(1), h, m)
+        } else {
+            format!("Day {} {:02}:{:02}", snap.day_number.max(1), h, m)
+        };
+        parts.push(day_txt);
+    }
+    parts.join(" · ")
 }
 
-/// Draws the customizable HUD info strip & compact quick-action buttons docked cleanly under the minimap.
-/// Returns the interactive button hit rects so clicks work immediately in interactive mode.
+/// Draws the ultra-clean borderless ARK-HUD shadowed telemetry line beneath the minimap
+/// (zero dark rectangle boxes, zero 5-button webpage strip — matches ARK's native H-key HUD).
 #[allow(clippy::too_many_arguments)]
 pub fn draw_minimap_widgets(
     ctx: &mut DrawList,
@@ -363,112 +375,23 @@ pub fn draw_minimap_widgets(
     map_x: f32,
     map_bottom_y: f32,
     map_w: f32,
-    terrain_active: bool,
-    spawns_active: bool,
-    draw_active: bool,
-    settings_active: bool,
-    hover_pos: Option<[f32; 2]>,
-) -> Vec<ButtonRect> {
-    let mut cur_y = map_bottom_y + 4.0;
-    let strip_h = 20.0;
-
-    if widgets.show_coords || widgets.show_biome {
-        let text = if widgets.show_coords {
-            format_coords_biome(
-                snap.lat,
-                snap.lon,
-                &snap.biome_name,
-                if widgets.show_temp { snap.temp_c } else { None },
-                widgets.use_fahrenheit,
-                widgets.show_biome,
-            )
-        } else {
-            snap.biome_name.clone()
-        };
-        if !text.is_empty() {
-            ctx.fill_rect(map_x, cur_y, map_w, strip_h, palette::BG_SURFACE);
-            ctx.stroke_rect(map_x, cur_y, map_w, strip_h, 1.0, palette::BORDER);
-            ctx.draw_text_centered(
-                map_x + map_w * 0.5,
-                cur_y + strip_h * 0.5,
-                &text,
-                FontKind::Small,
-                0.78,
-                palette::TEXT_PRIMARY,
-                true,
-                true,
-            );
-            cur_y += strip_h + 3.0;
-        }
-    }
-
-    if widgets.show_clock {
-        let clock = format_clock(snap.time_hours, snap.day_start, snap.day_end, snap.day_number, snap.is_raining);
-        ctx.fill_rect(map_x, cur_y, map_w, strip_h, palette::BG_SURFACE);
-        ctx.stroke_rect(map_x, cur_y, map_w, strip_h, 1.0, palette::BORDER);
-        let accent = if snap.is_raining {
-            palette::ACCENT_BLUE
-        } else if snap.time_hours >= snap.day_start && snap.time_hours < snap.day_end {
-            palette::ACCENT_AMBER
-        } else {
-            palette::TEXT_MUTED
-        };
-        // Small crisp 4 px day/night indicator square on left edge (no pulsing dot).
-        ctx.fill_rect(map_x + 6.0, cur_y + 7.0, 5.0, 5.0, accent);
-        ctx.draw_text_centered(
-            map_x + map_w * 0.5 + 3.0,
-            cur_y + strip_h * 0.5,
-            &clock,
+) {
+    let line = format_ark_hud_telemetry(snap, widgets);
+    if !line.is_empty() {
+        let text_y = map_bottom_y + 11.0;
+        // Single clean borderless ARK HUD shadowed line aligned under the minimap.
+        ctx.draw_styled_text(
+            map_x + map_w * 0.5,
+            text_y,
+            &line,
+            TextStyle::HudShadowed,
             FontKind::Small,
-            0.78,
-            palette::TEXT_PRIMARY,
-            true,
+            0.74,
+            palette::ARK_UI_TEXT,
+            TextAlign::Center,
             true,
         );
-        cur_y += strip_h + 3.0;
     }
-
-    let mut rects = Vec::new();
-    if widgets.show_quick_buttons {
-        let items: [(QuickButton, &str, bool); 5] = [
-            (QuickButton::Map, "Map", false),
-            (QuickButton::Terrain, "Ter", terrain_active),
-            (QuickButton::Spawns, "Spn", spawns_active),
-            (QuickButton::Draw, "Drw", draw_active),
-            (QuickButton::Settings, "Set", settings_active),
-        ];
-        let gap = 2.0;
-        let btn_w = (map_w - gap * (items.len() as f32 - 1.0)) / items.len() as f32;
-        let btn_h = 20.0;
-        for (i, (action, label, active)) in items.iter().enumerate() {
-            let bx = map_x + i as f32 * (btn_w + gap);
-            let rect = ButtonRect { action: *action, x: bx, y: cur_y, w: btn_w, h: btn_h };
-            let hovered = hover_pos.is_some_and(|[mx, my]| rect.contains(mx, my));
-            let bg: Color = if *active {
-                palette::BG_ACTIVE
-            } else if hovered {
-                palette::BG_HOVER
-            } else {
-                palette::BG_SURFACE
-            };
-            let border = if *active { palette::ACCENT_AMBER } else { palette::BORDER };
-            let fg = if *active { palette::ACCENT_AMBER } else { palette::TEXT_PRIMARY };
-            ctx.fill_rect(bx, cur_y, btn_w, btn_h, bg);
-            ctx.stroke_rect(bx, cur_y, btn_w, btn_h, 1.0, border);
-            ctx.draw_text_centered(
-                bx + btn_w * 0.5,
-                cur_y + btn_h * 0.5,
-                label,
-                FontKind::Small,
-                0.74,
-                fg,
-                true,
-                true,
-            );
-            rects.push(rect);
-        }
-    }
-    rects
 }
 
 #[cfg(test)]
