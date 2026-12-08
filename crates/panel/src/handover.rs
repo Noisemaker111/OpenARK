@@ -579,36 +579,46 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(hdir.join(f));
     }
 
-    // Split-save warm-up: pre-load ~95% wild dinos in the background so switch-over loads
-    // only the fresh ~1 MB player/tame/structure delta in <1 s with zero lost progress.
+    // Split-save warm-up is only needed when players are online (so switch-over reloads only the
+    // fresh player/tame/structure delta after SaveWorld). On an empty map, booting the standby
+    // directly with the full save in `tick` mode eliminates the 7-8 s delta.ark LoadFromFile at
+    // switch-over while keeping the player-joined-during-warmup safety check below.
     let save_file = c.map_save_file(map);
+    let save_sig_before = save_file
+        .as_ref()
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| Some((m.len(), m.modified().ok()?)));
     let warm_path = hdir.join("warm.ark");
     let delta_path = hdir.join("delta.ark");
+    let initial_players = has_players_online(c, map).await;
     let mut split_mode = false;
-    let mode = if let Some(ref src) = save_file {
-        let src_c = src.clone();
-        let warm_c = warm_path.clone();
-        match tokio::task::spawn_blocking(move || arksplit::split_save(&src_c, Some(&warm_c), None)).await {
-            Ok(Ok(st)) => {
-                split_mode = true;
-                job_log(format!(
-                    "{map}: split-save warm-up ({}/{} wild objects pre-loaded; delta will carry {} player/world objects)",
-                    st.warm_objects, st.total_objects, st.delta_objects
-                ));
-                "tick"
+    let mode = if initial_players {
+        if let Some(ref src) = save_file {
+            let src_c = src.clone();
+            let warm_c = warm_path.clone();
+            match tokio::task::spawn_blocking(move || arksplit::split_save(&src_c, Some(&warm_c), None)).await {
+                Ok(Ok(st)) => {
+                    split_mode = true;
+                    job_log(format!(
+                        "{map}: split-save warm-up ({}/{} wild objects pre-loaded; delta will carry {} player/world objects)",
+                        st.warm_objects, st.total_objects, st.delta_objects
+                    ));
+                    "tick"
+                }
+                Ok(Err(e)) => {
+                    job_log(format!("{map}: split-save unavailable ({e}); falling back to standard gate"));
+                    "loadworld"
+                }
+                Err(e) => {
+                    job_log(format!("{map}: split-save task failed ({e}); falling back to standard gate"));
+                    "loadworld"
+                }
             }
-            Ok(Err(e)) => {
-                job_log(format!("{map}: split-save unavailable ({e}); falling back to standard gate"));
-                if has_players_online(c, map).await { "loadworld" } else { "tick" }
-            }
-            Err(e) => {
-                job_log(format!("{map}: split-save task failed ({e}); falling back to standard gate"));
-                if has_players_online(c, map).await { "loadworld" } else { "tick" }
-            }
+        } else {
+            "loadworld"
         }
-    } else if has_players_online(c, map).await {
-        "loadworld"
     } else {
+        job_log(format!("{map}: empty map — full-save standby warm-up (0 ms delta at switch-over)"));
         "tick"
     };
 
@@ -659,10 +669,16 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     .map_err(|e| e.to_string())??;
     job_log(format!("{map}: standby ready after {:.1} s; saving world and switching over", warm_start.elapsed().as_secs_f64()));
 
-    // Fallback safety: if split-save wasn't used on an empty map and a player joined during
-    // warm-up, abort and re-run in `loadworld` mode so zero progress is ever lost.
-    if !split_mode && mode == "tick" && has_players_online(c, map).await {
-        job_log(format!("{map}: a player joined during warm-up; switching to zero-loss handover"));
+    // Check players once after standby is ready: if an empty-map standby got a player (or a
+    // player joined, saved, and left) during warm-up, abort and re-run with zero-loss handover.
+    let players_now = has_players_online(c, map).await;
+    let save_changed = save_file
+        .as_ref()
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| Some((m.len(), m.modified().ok()?)))
+        != save_sig_before;
+    if !split_mode && mode == "tick" && (players_now || save_changed) {
+        job_log(format!("{map}: world state changed during empty-map warm-up; switching to zero-loss handover"));
         let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
         let hd = hdir.clone();
         let sp = standby_pid.clone();
@@ -676,22 +692,39 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
     }
 
     // If players are online, announce a 5-second countdown before SaveWorld so nobody is
-    // surprised and zero data is lost. Empty maps skip straight to switch-over.
-    announce_handover(c, map, "Server update in 5 seconds - saving world (no data lost), reconnecting automatically.").await;
+    // surprised and zero data is lost. Empty maps skip directly to switch-over.
+    if players_now {
+        let _ = rcon_with_timeout(
+            c,
+            map,
+            "Broadcast Server update in 5 seconds - saving world (no data lost), reconnecting automatically.",
+            Duration::from_secs(5),
+        )
+        .await;
+        job_log(format!("{map}: announced update to online players (5 s countdown before SaveWorld)"));
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
 
     // Save the world while players are still connected and wait for save completion.
-    match gate::save_world_and_wait(c, map).await {
-        Ok(gate::SaveOutcome::Saved { players, ms, reply }) => {
-            job_log(format!("{map}: SaveWorld completed ({players} player(s) online, {ms} ms): {reply}"));
+    let had_players_at_save = if players_now || split_mode {
+        match gate::save_world_and_wait(c, map).await {
+            Ok(gate::SaveOutcome::Saved { players, ms, reply }) => {
+                job_log(format!("{map}: SaveWorld completed ({players} player(s) online, {ms} ms): {reply}"));
+                true
+            }
+            Ok(gate::SaveOutcome::Empty) => {
+                job_log(format!("{map}: empty map (skipped SaveWorld)"));
+                false
+            }
+            Err(e) => {
+                let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
+                return Err(format!("{map}: aborted handover because SaveWorld failed with players online: {e}"));
+            }
         }
-        Ok(gate::SaveOutcome::Empty) => {
-            job_log(format!("{map}: empty map (skipped SaveWorld)"));
-        }
-        Err(e) => {
-            let _ = std::fs::write(hdir.join(HANDOVER_ABORT), "abort\n");
-            return Err(format!("{map}: aborted handover because SaveWorld failed with players online: {e}"));
-        }
-    }
+    } else {
+        job_log(format!("{map}: empty map (skipped SaveWorld)"));
+        false
+    };
 
     // In split-save mode, build the fresh delta.ark while the old server is still live.
     if split_mode {
@@ -709,8 +742,9 @@ pub async fn handover_map(c: &Config, map: &str) -> Result<(), String> {
         ));
     }
 
-    // Tell any connected players to auto-reconnect right before switch-over.
-    if let Some(info) = c.map_info(map) {
+    // Tell any connected players to auto-reconnect right before switch-over; skip on empty maps
+    // so we don't burn 150-1000 ms waiting for LIVE_RECONNECT_DONE with nobody online.
+    if had_players_at_save && let Some(info) = c.map_info(map) {
         let (port, qport, _) = ports(&c.game, info.index);
         let host = if c.public_host.is_empty() { "play.ark.noisemakerjon.com" } else { &c.public_host };
         let line = format!("{host}:{port}|{qport}|{}\n", c.game.server_password);

@@ -2,6 +2,7 @@
 #![cfg(target_os = "linux")]
 
 mod adaptive;
+mod bootprof;
 mod census;
 mod crashlog;
 mod find_func;
@@ -9,6 +10,7 @@ mod fname;
 mod handover;
 use arkhook as hook;
 mod hotswap;
+mod loadfix;
 mod physx;
 mod platform;
 mod rejoin;
@@ -58,6 +60,7 @@ pub(crate) const BIT_FORK_SAVE: u64 = 1 << 20;
 pub(crate) const BIT_FAR_BUFFS: u64 = 1 << 21;
 pub(crate) const BIT_ADAPTIVE_TICK: u64 = 1 << 22;
 pub(crate) const BIT_FAST_REPOP: u64 = 1 << 23;
+pub(crate) const BIT_LOADFIX: u64 = 1 << 24;
 
 #[inline]
 pub(crate) fn host_mask() -> u64 {
@@ -99,6 +102,7 @@ extern "C" fn world_load_from_file(world: usize, map_file: usize) -> bool {
 }
 
 extern "C" fn game_mode_load_world(gm: usize) -> bool {
+    bootprof::set_phase(bootprof::PHASE_LOAD_WORLD);
     let timing = handover::boot_timing();
     if timing {
         eprintln!("arkfix: boot +{:.0} ms: LoadWorld enter", handover::since_boot_ms());
@@ -107,6 +111,7 @@ extern "C" fn game_mode_load_world(gm: usize) -> bool {
     let t0 = std::time::Instant::now();
     let original: extern "C" fn(usize) -> bool = unsafe { std::mem::transmute(LOAD_WORLD_ORIG.load(Ordering::Relaxed)) };
     let ok = original(gm);
+    bootprof::set_phase(bootprof::PHASE_POST_LOAD);
     if timing {
         eprintln!(
             "arkfix: boot +{:.0} ms: LoadWorld exit ({:.1} ms, ok={ok})",
@@ -120,8 +125,10 @@ extern "C" fn game_mode_load_world(gm: usize) -> bool {
 extern "C" fn level_route_actor_init(level: usize) {
     let timing = handover::boot_timing();
     let t0 = std::time::Instant::now();
+    loadfix::enter_route_actor_init();
     let original: extern "C" fn(usize) = unsafe { std::mem::transmute(ROUTE_ACTOR_INIT_ORIG.load(Ordering::Relaxed)) };
     original(level);
+    loadfix::exit_route_actor_init();
     if timing {
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         if ms >= 50.0 {
@@ -146,6 +153,8 @@ extern "C" fn game_mode_begin_play(gm: usize) {
 
 extern "C" fn game_mode_tick(gm: usize, delta: f32) {
     if !FIRST_TICK_LOGGED.swap(true, Ordering::Relaxed) {
+        loadfix::on_boot_complete();
+        bootprof::finish_and_dump();
         handover::wait_at_first_tick();
         if handover::boot_timing() {
             eprintln!("arkfix: boot +{:.0} ms: first GameMode::Tick (live)", handover::since_boot_ms());
@@ -408,6 +417,20 @@ fn fixes() -> Vec<Fix> {
             replacement: world_load_from_file as *const () as usize,
             original: &LOAD_FROM_FILE_ORIG,
         },
+        Fix {
+            name: "ANPCZoneManager::BeginPlay uses cached tagged-actor list during RouteActorInitialize",
+            addr: loadfix::NPC_ZONE_BEGIN_PLAY_ADDR,
+            prologue: Prologue(loadfix::NPC_ZONE_BEGIN_PLAY_PROLOGUE),
+            replacement: loadfix::npc_zone_begin_play as *const () as usize,
+            original: &loadfix::NPC_ZONE_BEGIN_PLAY_ORIG,
+        },
+        Fix {
+            name: "GetObjectsOfClass returns cached tagged actors for ANPCZoneManager::BeginPlay",
+            addr: loadfix::GET_OBJECTS_OF_CLASS_ADDR,
+            prologue: Prologue(loadfix::GET_OBJECTS_OF_CLASS_PROLOGUE),
+            replacement: loadfix::get_objects_of_class as *const () as usize,
+            original: &loadfix::GET_OBJECTS_OF_CLASS_ORIG,
+        },
     ]
 }
 
@@ -464,6 +487,7 @@ pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
     }
     let taps_ok = taps::install();
     hooks_ok += save::install();
+    hooks_ok += loadfix::install();
     match unsafe { platform::install_ansi_threadsafe() } {
         Ok(()) => eprintln!("arkfix: FMallocAnsi marked thread-safe (skips global FMallocThreadSafeProxy mutex)"),
         Err(e) => eprintln!("arkfix: skipped FMallocAnsi thread-safe patch: {e}"),
@@ -490,6 +514,7 @@ pub unsafe extern "C" fn arkfix_activate_v1(host_ptr: *const ArkfixHostV1, out_h
 pub unsafe extern "C" fn arkfix_deactivate_v1() {
     stasis_timers::flush_parked_timers();
     save::deactivate();
+    loadfix::deactivate();
 }
 
 extern "C" fn install() {
@@ -513,6 +538,7 @@ extern "C" fn install() {
         eprintln!("arkfix: ARKFIX_MASK={m:x}");
     }
     crashlog::install();
+    bootprof::start_if_enabled();
     handover::init();
     hotswap::init_host_and_activate();
 }
