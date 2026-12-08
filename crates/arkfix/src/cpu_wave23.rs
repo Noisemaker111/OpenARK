@@ -34,11 +34,6 @@ static LAST_CPU_TIME_BITS: AtomicU64 = AtomicU64::new(0);
 static LAST_CPU_TIME_FRAME: AtomicU64 = AtomicU64::new(0);
 static CPU_TIME_INIT: AtomicU32 = AtomicU32::new(0);
 
-/// Full-scan safety interval in game frames (~15 s at 120 Hz). Structural spawns in
-/// `PersistentLevel` are checked incrementally on frame 0 (`O(new)`), sublevel streams
-/// trigger an immediate full rebuild via `levels_num`/`levels_data`, and volume/base removals
-/// trigger an immediate rebuild via filtered `note_actor_removed(actor)`.
-const REFRESH_INTERVAL_FRAMES: u64 = 1800;
 /// Generous safety margin (cm) added around every `APhysicsVolume` world AABB.
 const VOLUME_MARGIN_CM: f32 = 50.0;
 /// Margin (cm) around every `APrimalStructureUnderwaterBase` (engine queries a 1000 cm sphere).
@@ -150,8 +145,6 @@ pub fn classify_index_refresh(
     plevel_num: i32,
     cached_remove_epoch: u64,
     remove_epoch: u64,
-    last_frame: u64,
-    now_frame: u64,
 ) -> IndexRefresh {
     if cached_world != world
         || cached_levels_data != levels_data
@@ -159,7 +152,6 @@ pub fn classify_index_refresh(
         || cached_remove_epoch != remove_epoch
         || cached_plevel_num < 0
         || plevel_num < cached_plevel_num
-        || now_frame.wrapping_sub(last_frame) >= REFRESH_INTERVAL_FRAMES
     {
         return IndexRefresh::Full;
     }
@@ -208,7 +200,6 @@ struct SpatialWorldIndex {
     levels_num: i32,
     plevel_num: i32,
     remove_epoch: u64,
-    last_refresh_frame: u64,
     volumes_complete: bool,
     underwater_complete: bool,
     ships_complete: bool,
@@ -233,7 +224,6 @@ impl SpatialWorldIndex {
             levels_num: -1,
             plevel_num: -1,
             remove_epoch: u64::MAX,
-            last_refresh_frame: 0,
             volumes_complete: false,
             underwater_complete: false,
             ships_complete: false,
@@ -336,7 +326,6 @@ unsafe fn ensure_spatial_index(st: &mut SpatialWorldIndex, world: usize) {
         -1
     };
     let rem_epoch = REMOVE_EPOCH.load(Ordering::Relaxed);
-    let now = gframe_counter();
     let action = classify_index_refresh(
         st.world,
         world,
@@ -348,8 +337,6 @@ unsafe fn ensure_spatial_index(st: &mut SpatialWorldIndex, world: usize) {
         plevel_num,
         st.remove_epoch,
         rem_epoch,
-        st.last_refresh_frame,
-        now,
     );
     match action {
         IndexRefresh::None => return,
@@ -410,7 +397,6 @@ unsafe fn ensure_spatial_index(st: &mut SpatialWorldIndex, world: usize) {
     st.levels_num = levels_num;
     st.plevel_num = plevel_num;
     st.remove_epoch = rem_epoch;
-    st.last_refresh_frame = now;
     st.volumes.clear();
     st.underwater_bases.clear();
     st.ships.clear();
@@ -745,37 +731,32 @@ mod tests {
     #[test]
     fn spatial_index_refresh_triggers_immediately_on_topology_or_interval() {
         assert_eq!(
-            classify_index_refresh(1, 1, 2, 2, 3, 3, 100, 100, 5, 5, 1000, 2799),
+            classify_index_refresh(1, 1, 2, 2, 3, 3, 100, 100, 5, 5),
             IndexRefresh::None
-        );
-        // Frame interval reached -> Full.
-        assert_eq!(
-            classify_index_refresh(1, 1, 2, 2, 3, 3, 100, 100, 5, 5, 1000, 2800),
-            IndexRefresh::Full
         );
         // PersistentLevel actor count grew -> O(new) incremental tail scan on frame 0!
         assert_eq!(
-            classify_index_refresh(1, 1, 2, 2, 3, 3, 100, 103, 5, 5, 1000, 1000),
+            classify_index_refresh(1, 1, 2, 2, 3, 3, 100, 103, 5, 5),
             IndexRefresh::IncrementalTail { from: 100, to: 103 }
         );
         // PersistentLevel shrank -> Full.
         assert_eq!(
-            classify_index_refresh(1, 1, 2, 2, 3, 3, 100, 99, 5, 5, 1000, 1000),
+            classify_index_refresh(1, 1, 2, 2, 3, 3, 100, 99, 5, 5),
             IndexRefresh::Full
         );
         // Relevant volume/base removed -> Full on frame 0!
         assert_eq!(
-            classify_index_refresh(1, 1, 2, 2, 3, 3, 100, 100, 5, 6, 1000, 1000),
+            classify_index_refresh(1, 1, 2, 2, 3, 3, 100, 100, 5, 6),
             IndexRefresh::Full
         );
         // Sublevel streamed in -> Full on frame 0!
         assert_eq!(
-            classify_index_refresh(1, 1, 2, 2, 3, 4, 100, 100, 5, 5, 1000, 1000),
+            classify_index_refresh(1, 1, 2, 2, 3, 4, 100, 100, 5, 5),
             IndexRefresh::Full
         );
         // World changed -> Full.
         assert_eq!(
-            classify_index_refresh(1, 9, 2, 2, 3, 3, 100, 100, 5, 5, 1000, 1000),
+            classify_index_refresh(1, 9, 2, 2, 3, 3, 100, 100, 5, 5),
             IndexRefresh::Full
         );
     }
