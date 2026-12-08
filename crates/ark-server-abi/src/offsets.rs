@@ -523,6 +523,57 @@ pub const TARRAY_REMOVE_AT_SWAP: usize = 0x857e20;
 pub const ACTOR_FLAGS_78: usize = 0x78;
 pub const ACTOR_FLAGS_8A: usize = 0x8a;
 
+// Verified Linux Wave 23 hook sites & offsets (v361.7, objdump-verified).
+/// `UWorld::DefaultPhysicsVolume` (+0x180, verified in `UWorld::GetDefaultPhysicsVolume` 0x2987460).
+pub const WORLD_DEFAULT_PHYSICS_VOLUME: usize = 0x180;
+/// `USceneComponent::Bounds` (`FBoxSphereBounds`: Origin +0x104, BoxExtent +0x110, verified in `UpdateBounds` 0x27dc230).
+pub const SCENE_COMP_BOUNDS_ORIGIN: usize = 0x104;
+pub const SCENE_COMP_BOUNDS_EXTENT: usize = 0x110;
+/// `USceneComponent::bShouldUpdatePhysicsVolume` bit 1 (0x02) at +0x101 (`0x27ded4a`).
+pub const SCENE_COMP_FLAGS_101: usize = 0x101;
+/// `USceneComponent::PhysicsVolume` raw pointer (+0x198, verified in `GetPhysicsVolume` 0x27decc0 / `SetPhysicsVolume` 0x27df170).
+pub const SCENE_COMP_PHYSICS_VOLUME: usize = 0x198;
+/// `AVolume::BrushComponent` (+0x488, verified in `UCharacterMovementComponent::ImmersionDepth` 0x2575d2f).
+pub const VOLUME_BRUSH_COMPONENT: usize = 0x488;
+/// `APrimalCharacter` bitfield byte holding `bIsInUnderwaterBase` at bit 7 (0x80) (`0xa125ed`/`0xa12759`).
+pub const PRIMAL_CHAR_FLAGS_8D9: usize = 0x8d9;
+/// `AActor::GetActorBounds(bool bOnlyCollidingComponents, FVector& Origin, FVector& BoxExtent)` (0x2521ad0).
+pub const ACTOR_GET_ACTOR_BOUNDS: usize = 0x2521ad0;
+/// `USceneComponent::SetPhysicsVolume(APhysicsVolume* NewVolume, bool bTriggerNotifiers)` (0x27df170).
+pub const SET_PHYSICS_VOLUME: usize = 0x27df170;
+/// Global `UClass*` pointers for `APhysicsVolume` (`0x2d1fcb0`), `APrimalStructureUnderwaterBase`
+/// (`0x191b532`), `APrimalShip` (`0x13ad870`), and `APrimalStingerShip` (`0x13aec40`).
+pub const APHYSICS_VOLUME_STATIC_CLASS_PTR: usize = 0x59a81b8;
+pub const UNDERWATER_BASE_STATIC_CLASS_PTR: usize = 0x58fd200;
+pub const PRIMAL_SHIP_STATIC_CLASS_PTR: usize = 0x58f09d0;
+pub const PRIMAL_STINGER_SHIP_STATIC_CLASS_PTR: usize = 0x58f0a10;
+
+/// `USceneComponent::UpdatePhysicsVolume(bool bTriggerNotifiers)` (`0x27ded30`).
+pub const UPDATE_PHYSICS_VOLUME_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+];
+/// `APrimalCharacter::CheckIsInUnderwaterBase()` (`0xa123e0`).
+pub const PRIMAL_CHAR_CHECK_UNDERWATER_BASE: usize = 0xa123e0;
+pub const PRIMAL_CHAR_CHECK_UNDERWATER_BASE_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+];
+/// `IsPointInsidePrimalShip(UWorld*, FVector)` (`0x857220`), called per-tick by `APrimalCharacter::IsSubmerged`
+/// (`0xa12374`): runs a 300 cm PhysX sphere overlap looking exclusively for `APrimalShip` (not `APrimalStingerShip`).
+pub const CHECK_POINT_IN_PRIMAL_SHIP: usize = 0x857220;
+pub const CHECK_POINT_IN_PRIMAL_SHIP_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53,
+];
+/// `FUnixPlatformTime::UpdateCPUTime(float)` (`0x1b84690`).
+pub const UNIX_UPDATE_CPU_TIME: usize = 0x1b84690;
+pub const UNIX_UPDATE_CPU_TIME_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec, 0x40, 0x01, 0x00, 0x00,
+];
+/// `FUnixPlatformMisc::NumberOfCoresIncludingHyperthreads()` (`0x1b7c830`).
+pub const UNIX_NUM_CORES_HT: usize = 0x1b7c830;
+pub const UNIX_NUM_CORES_HT_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec, 0x80, 0x00, 0x00, 0x00,
+];
+
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
 /// # Safety
