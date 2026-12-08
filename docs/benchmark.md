@@ -110,8 +110,8 @@ bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--ext
 `build dll` cross-compiles for `x86_64-pc-windows-msvc` with `rust-lld` and the MSVC
 libraries from `xwin splat` in `/srv/ark/xwin`; its build script reads the client PDB
 from `/srv/ark/winclient/game` (`ARK_DIR`). `client` builds the DLL, puts
-`tools/bench/winclient.sh` and the script on the VPS, starts testmap `offpc` (The Island,
-no mods) unless `--testmap` names a running one, and runs `winclient.sh run`: the
+`tools/bench/winclient.ts` (with `winclient.sh` as a 3-line `exec bun` shim) and the script on the VPS, starts testmap `offpc` (The Island,
+no mods) unless `--testmap` names a running one, and runs `bun /srv/ark/winclient/winclient.ts run`: the
 Windows client under Wine (`/srv/ark/winclient/prefix`, Wine's null display and sound
 drivers, so no X server) in a `systemd-run --user` job with 5 GB of RAM and no swap (it
 peaks at 3.4 GB in a modded The Island), so a runaway client is killed instead of pushing
@@ -122,7 +122,7 @@ before it, and its `{admin-password}` is filled in), the steps print as they hap
 
 What makes it work without a second copy of the game:
 - The game files are the server install's (`/srv/ark/server`), which are the client's
-  minus mesh, texture and sound data; `winclient.sh setup` links them into
+  minus mesh, texture and sound data; `bun /srv/ark/winclient/winclient.ts setup` links them into
   `/srv/ark/winclient/game` and adds the client exe, PDB, config folders and global
   shader caches, copied once from the PC by `bun tools/vps.ts client-sync` (470 MB).
 - `-arkoffpc` (see `src/headless.rs`) makes the client live with those files: no
