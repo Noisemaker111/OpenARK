@@ -2,10 +2,11 @@
 use crate::config::Config;
 use crate::gate;
 use crate::testmap;
-use crate::util::{now_unix, read_json_file};
+use crate::util::{now_unix, read_json_file, read_live_pid};
 use crate::wait;
 use ark_contracts::paths::{
-    ARKFIX_LOADED_JSON, LIVEMODS_LOADED_JSON, PENDING_CHANGE_JSON, blocked_dir, passes_dir,
+    ARKFIX_LOADED_JSON, CHILD_PID, LIVEMODS_LOADED_JSON, PENDING_CHANGE_JSON, blocked_dir,
+    passes_dir,
 };
 use ark_contracts::sha256::short_hash;
 use serde_json::{Value, json};
@@ -43,9 +44,32 @@ pub fn parse_meminfo(raw: &str) -> (Option<u64>, Option<u64>, Option<u64>) {
     (mem_avail, mem_total, swap_used)
 }
 
-fn pid_from_file(path: &Path) -> Option<u32> {
-    let p = std::fs::read_to_string(path).ok()?.trim().parse::<u32>().ok()?;
-    (p > 0 && Path::new(&format!("/proc/{p}")).exists()).then_some(p)
+fn find_in_path(name: &str) -> Option<String> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let cand = dir.join(name);
+        if cand.is_file() {
+            return Some(cand.display().to_string());
+        }
+    }
+    None
+}
+
+fn collect_tools(ark_dir: &Path) -> Value {
+    let ark_fallback = ark_dir.join("bin/ark");
+    let wine_preferred = ark_dir.join("winclient/wine/bin/wine");
+    json!({
+        "bun": find_in_path("bun"),
+        "cargo": find_in_path("cargo"),
+        "watch_run": find_in_path("watch-run"),
+        "ark": find_in_path("ark").or_else(|| ark_fallback.is_file().then(|| ark_fallback.display().to_string())),
+        "jq": find_in_path("jq"),
+        "wine": if wine_preferred.is_file() {
+            Some(wine_preferred.display().to_string())
+        } else {
+            find_in_path("wine")
+        },
+    })
 }
 
 fn is_ignored_wine_dir(name: &str) -> bool {
@@ -175,7 +199,7 @@ pub fn build_snapshot(c: &Config) -> Value {
     let mut missing_cluster = Vec::new();
     for info in c.cluster_maps() {
         let mdir = c.map_dir(&info.map);
-        let pid = pid_from_file(&mdir.join("child.pid"));
+        let pid = read_live_pid(&mdir.join(CHILD_PID));
         let active = pid.is_some();
         let af = read_json_file(&mdir.join(ARKFIX_LOADED_JSON)).map(|v| {
             json!({
@@ -221,7 +245,7 @@ pub fn build_snapshot(c: &Config) -> Value {
         .maps
         .values()
         .map(|tm| {
-            let pid = pid_from_file(&tm.state_dir.join("child.pid"));
+            let pid = read_live_pid(&tm.state_dir.join(CHILD_PID));
             json!({
                 "name": tm.name,
                 "map": tm.map,
@@ -269,6 +293,7 @@ pub fn build_snapshot(c: &Config) -> Value {
         "missing_cluster_maps": missing_cluster,
         "warm_clients": collect_warm_clients(&c.ark_dir),
         "payload": payload,
+        "tools": collect_tools(&c.ark_dir),
         "gate": {
             "passes": passes_count,
             "blocked": blocked_count,
@@ -426,6 +451,9 @@ mod tests {
         assert_eq!(snap["missing_cluster_maps"], json!(["Ragnarok"]));
         assert_eq!(snap["live_maps"][0]["arkfix"]["sha256"], "abcdef123456");
         assert_eq!(snap["live_maps"][0]["arkfix"]["gen"], 4);
+        assert!(snap["tools"].is_object());
+        assert!(snap["tools"].get("bun").is_some());
+        assert!(snap["tools"].get("watch_run").is_some());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

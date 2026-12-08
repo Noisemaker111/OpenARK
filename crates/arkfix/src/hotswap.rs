@@ -263,10 +263,7 @@ unsafe extern "C" fn host_hook_tap_fn(
     tap: extern "C" fn(*const Regs, u32),
 ) -> i32 {
     let slice = unsafe { std::slice::from_raw_parts(p, plen) };
-    // SAFETY: `ark_server_abi::abi::Regs` and `arkhook::Regs` have identical `#[repr(C)]` layout
-    // (compile-time asserted in `lib.rs`).
-    let tap_hook: extern "C" fn(*const hook::Regs, u32) = unsafe { std::mem::transmute(tap) };
-    match unsafe { hook::hook_tap_bytes(addr, slice, kind, tap_hook) } {
+    match unsafe { hook::hook_tap_bytes(addr, slice, kind, tap) } {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("arkfix: hook_tap {addr:#x}: {e}");

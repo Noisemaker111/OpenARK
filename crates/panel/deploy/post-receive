@@ -7,6 +7,7 @@
 # 4. Stages newly built liblivemods.so & libarkfix.so under /srv/ark/gate/staging/ — NEVER hot-swaps
 #    running production maps without `ark stage` + `ark promote`.
 set -euo pipefail
+export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
 A=/srv/ark
 NEW_REV=""
 NEW_REF=""
@@ -93,13 +94,9 @@ fi
 # Restart website and verify HTTP health; automatically roll back to ark.prev on failure.
 systemctl restart ark-panel
 healthy=0
-for _ in $(seq 1 30); do
-  if systemctl is-active --quiet ark-panel && curl -sf --max-time 2 http://127.0.0.1:8080/api/auth/info >/dev/null 2>&1; then
-    healthy=1
-    break
-  fi
-  sleep 0.3
-done
+if watch-run wait --http http://127.0.0.1:8080/api/auth/info --stall 10 --quiet && systemctl is-active --quiet ark-panel; then
+  healthy=1
+fi
 
 if [ "$healthy" -ne 1 ]; then
   echo "ERROR: new website ($sha) failed health check; rolling back to previous build!" >&2
@@ -113,34 +110,30 @@ if [ "$healthy" -ne 1 ]; then
   exit 1
 fi
 
-python3 - "$A/releases/current.json" "$sha" "$full_sha" "$subj" "$stamp" "$ark_hash" <<'PY'
-import json, sys
-path, sha, full_sha, subj, stamp, ark_hash = sys.argv[1:]
-with open(path + ".tmp", "w") as f:
-    json.dump({"sha": sha, "full_sha": full_sha, "subject": subj, "deployed_at": stamp, "sha256": ark_hash}, f, indent=2)
-    f.write("\n")
-import os
-os.replace(path + ".tmp", path)
-PY
+bun -e '
+  const fs = require("node:fs");
+  const [path, sha, full_sha, subject, deployed_at, sha256] = process.argv.slice(1);
+  fs.writeFileSync(path + ".tmp", JSON.stringify({ sha, full_sha, subject, deployed_at, sha256 }, null, 2) + "\n");
+  fs.renameSync(path + ".tmp", path);
+' -- "$A/releases/current.json" "$sha" "$full_sha" "$subj" "$stamp" "$ark_hash"
 
 # Record deploy in live-changes.jsonl.
-python3 - "$A/gate/live-changes.jsonl" "$stamp" "$sha" "$subj" "$ark_hash" "$lm_hash" <<'PY'
-import json, sys, time
-path, stamp, sha, subj, ark_hash, lm_hash = sys.argv[1:]
-entry = {
-    "ts": stamp,
-    "ts_unix": int(time.time()),
-    "who": "git-deploy",
-    "map": "web",
-    "kind": "web_deploy",
-    "what": f"deploy {sha}: {subj}",
-    "hash": ark_hash,
-    "result": "applied",
-    "detail": f"website healthy (rollback ready); staged liblivemods.so={lm_hash[:12]} (live maps untouched)",
-}
-with open(path, "a") as f:
-    f.write(json.dumps(entry) + "\n")
-PY
+bun -e '
+  const fs = require("node:fs");
+  const [path, ts, sha, subj, hash, lm_hash] = process.argv.slice(1);
+  const entry = {
+    ts,
+    ts_unix: Math.floor(Date.now() / 1000),
+    who: "git-deploy",
+    map: "web",
+    kind: "web_deploy",
+    what: `deploy ${sha}: ${subj}`,
+    hash,
+    result: "applied",
+    detail: `website healthy (rollback ready); staged liblivemods.so=${lm_hash.slice(0, 12)} (live maps untouched)`,
+  };
+  fs.appendFileSync(path, JSON.stringify(entry) + "\n");
+' -- "$A/gate/live-changes.jsonl" "$stamp" "$sha" "$subj" "$ark_hash" "$lm_hash"
 
 # Keep newest 5 timestamped website binaries in releases/.
 ls -1t "$A/releases"/ark-*-* 2>/dev/null | tail -n +6 | xargs -r rm -f || true

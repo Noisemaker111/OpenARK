@@ -217,19 +217,43 @@ pub async fn stop(c: &Config, map: &str) -> Result<(), String> {
             return Ok(());
         }
     }
+    // Resolve and arm a pidfd exit watcher BEFORE DoExit so we never race a fast exit or poll.
+    let child_pid = crate::util::read_live_pid(&c.map_dir(map).join(ark_contracts::paths::CHILD_PID))
+        .or_else(|| None);
+    let watch_pid = match child_pid {
+        Some(p) => Some(p),
+        None => systemctl(&["show", "-p", "MainPID", "--value", &unit])
+            .await
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .filter(|&p| p > 0),
+    };
+    let pid_rx = watch_pid.map(|pid| {
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        crate::wait::spawn_pid_watch(pid, move || {
+            let _ = tx.send(());
+        });
+        rx
+    });
     // The supervisor treats any other exit as a crash (rollback, restart, crash-loop breaker).
     let _ = std::fs::write(crate::gate::stop_marker(&c.map_dir(map)), "stop\n");
     let _ = rcon(c, map, "DoExit").await;
-    for _ in 0..60 {
-        if !is_active(&unit).await {
+    if let Some(rx) = pid_rx {
+        if tokio::time::timeout(Duration::from_secs(60), rx).await.is_ok() {
             // Cancel any pending systemd Restart=on-failure timer triggered by DoExit's non-zero exit code.
             let _ = systemctl(&["stop", &unit]).await;
             job_log(format!("{map}: stopped"));
             return Ok(());
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        job_log(format!("{map}: didn't exit in 60 s; stopping the unit"));
+        return systemctl(&["stop", &unit]).await.map(|_| ());
     }
-    job_log(format!("{map}: didn't exit in 60 s; stopping the unit"));
+    if !is_active(&unit).await {
+        let _ = systemctl(&["stop", &unit]).await;
+        job_log(format!("{map}: stopped"));
+        return Ok(());
+    }
+    job_log(format!("{map}: stopping the unit"));
     systemctl(&["stop", &unit]).await.map(|_| ())
 }
 

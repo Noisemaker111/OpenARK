@@ -84,7 +84,7 @@ function usage(): never {
   bun tools/vps.ts warm <up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]
   bun tools/vps.ts prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]
   bun tools/vps.ts mux <start|status|stop>
-  bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
+  bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
   bun tools/vps.ts client-sync
   bun tools/vps.ts promote <livemods|arkfix|mod|spawns> <artifact> | all [args...]
   bun tools/vps.ts rollback <web|map>

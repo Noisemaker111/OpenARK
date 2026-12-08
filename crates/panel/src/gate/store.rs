@@ -1,14 +1,14 @@
 //! Disk persistence for gate passes, blocks, known-good snapshots, receipts, SaveWorld, and live-changes log.
 use super::plan::{ReceiptCheck, check_hotswap_receipt};
 use crate::config::{self, Config};
-use crate::util::{now_unix, read_json_file, stamp};
+use crate::util::{now_unix, read_json_file, read_live_pid, stamp};
 use crate::wait;
 use ark_contracts::gate::pass_is_per_build;
 use ark_contracts::kv::{atomic_write, parse_kv};
 use ark_contracts::paths::{
-    ARKFIX_LOADED_JSON, ARKFIX_PING_REQ, ARKFIX_PING_RES, FAST_SPAWNS_MODE, LIVE_MODS_TXT,
-    LIVE_SETTINGS_KV, PENDING_CHANGE_JSON, block_file, good_dir, good_manifest_file,
-    live_changes_log, pass_file, passes_dir,
+    ARKFIX_LOADED_JSON, ARKFIX_PING_REQ, ARKFIX_PING_RES, CHILD_PID, FAST_SPAWNS_MODE,
+    LIVE_MODS_TXT, LIVE_SETTINGS_KV, PENDING_CHANGE_JSON, block_file, good_dir,
+    good_manifest_file, live_changes_log, pass_file, passes_dir,
 };
 use ark_contracts::sha256::{hash_spawns_mode, sha256_file as hash_file, short_hash};
 use serde::{Deserialize, Serialize};
@@ -623,13 +623,8 @@ pub(crate) fn unit_active_sync(unit: &str) -> bool {
 }
 
 pub(crate) fn map_pid_sync(c: &Config, map: &str) -> Option<u32> {
-    let cp = c.map_dir(map).join("child.pid");
-    if let Ok(raw) = std::fs::read_to_string(&cp) {
-        if let Ok(p) = raw.trim().parse::<u32>() {
-            if Path::new(&format!("/proc/{p}")).exists() {
-                return Some(p);
-            }
-        }
+    if let Some(p) = read_live_pid(&c.map_dir(map).join(CHILD_PID)) {
+        return Some(p);
     }
     let out = Command::new("systemctl")
         .args(["show", "-p", "MainPID", "--value", &c.unit(map)])

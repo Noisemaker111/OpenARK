@@ -258,11 +258,11 @@ export async function cmdStage(args: string[]) {
 }
 
 export async function cmdClient(args: string[]) {
-  const valued = ["--testmap", "--extra"];
+  const valued = ["--testmap", "--map", "--extra"];
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   const scriptArg = args.find((a, i) => !a.startsWith("--") && !valued.includes(args[i - 1]));
   if (!scriptArg) {
-    console.error("Usage: bun tools/vps.ts client <script> [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"]");
+    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"]");
     process.exit(1);
   }
   const scriptPath = existsSync(scriptArg) ? resolve(scriptArg) : join(REPO, "tools", "bench", `${scriptArg}.txt`);
@@ -271,6 +271,7 @@ export async function cmdClient(args: string[]) {
     process.exit(1);
   }
   const name = scriptPath.replace(/\\/g, "/").split("/").pop()!.replace(/\.txt$/, "");
+  const mapArg = opt("--map") ?? "TheIsland";
   const tm = opt("--testmap") ?? "offpc";
 
   if (!args.includes("--no-build")) {
@@ -285,15 +286,15 @@ export async function cmdClient(args: string[]) {
   const ark = (...a: string[]) => [ARK_BIN, ...a].map(shQuote).join(" ");
   let held: { release: () => Promise<void> } | null = null;
   if (!opt("--testmap")) {
-    const pf = await sshRun(`bun ${shQuote(WINCLIENT_TS)} preflight TheIsland ${shQuote(tm)}`);
+    const pf = await sshRun(`bun ${shQuote(WINCLIENT_TS)} preflight ${shQuote(mapArg)} ${shQuote(tm)}`);
     if (pf.status !== 0) process.exit(pf.status ?? 2);
-    const upArgs = ["--owner", "offpc-client", "--map", "TheIsland", "--mods", "", "--offpc-client"];
+    const upArgs = ["--owner", "offpc-client", "--map", mapArg, "--mods", "", "--offpc-client"];
     if (args.includes("--keep")) {
       const r = await sshRun(ark("testmap", "status", tm, "--json"), { capture: true });
       const online = r.status === 0 && String(r.stdout).includes('"online"');
       if (!online && (await sshRun(ark("testmap", "up", tm, ...upArgs, "--wait"))).status) process.exit(1);
     } else {
-      console.log(`[client] holding testmap ${tm} (The Island, no mods, lets the off-PC client in)`);
+      console.log(`[client] holding testmap ${tm} (${mapArg}, no mods, lets the off-PC client in)`);
       held = await holdTestmap(tm, upArgs).catch((e) => {
         console.error(String(e));
         process.exit(1);

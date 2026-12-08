@@ -17,15 +17,9 @@ export const BENCH_FILES = {
   script: "ark-bench.txt",
 } as const;
 
-/** Everything the DLL or bench runner leaves next to ShooterGame.exe; removed before and after runs. */
-export const BENCH_ARTIFACTS = [
-  "d3d11.dll",
-  BENCH_FILES.script,
+/** Output logs, diagnostics, and reports copied out of Win64 after each bench run. */
+export const BENCH_REPORT_FILES = [
   BENCH_FILES.resultsTxt,
-  BENCH_FILES.status,
-  BENCH_FILES.target,
-  BENCH_FILES.req,
-  BENCH_FILES.res,
   "ark-render.log",
   "ark-render-server.log",
   "ark-render-profile.txt",
@@ -33,6 +27,17 @@ export const BENCH_ARTIFACTS = [
   BENCH_FILES.serverDiag,
   "ark-session-report.txt",
   "ark-session-report.json",
+] as const;
+
+/** Everything the DLL or bench runner leaves next to ShooterGame.exe; removed before and after runs. */
+export const BENCH_ARTIFACTS = [
+  "d3d11.dll",
+  BENCH_FILES.script,
+  BENCH_FILES.status,
+  BENCH_FILES.target,
+  BENCH_FILES.req,
+  BENCH_FILES.res,
+  ...BENCH_REPORT_FILES,
   "ark-join-now.txt",
 ] as const;
 

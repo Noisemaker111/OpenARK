@@ -1,6 +1,7 @@
-//! Single source of truth for ARK server/panel staging gate hashes, KV parsing, map-state paths, and JSON receipts.
+//! Single source of truth for ARK server/panel staging gate hashes, KV parsing, map-state paths, JSON receipts, and inotify watching.
 pub mod gate;
 pub mod kv;
 pub mod paths;
 pub mod receipts;
 pub mod sha256;
+pub mod watch;

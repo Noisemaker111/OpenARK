@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { DinoCensusResp, StatusResp } from "../lib/types";
 import { api } from "../lib/api";
+import { pickPrimaryMap } from "../lib/format";
 import { Button, Card, Input, Segmented, Select, Tabs } from "../components/ui";
 
 type PanelTab = "species" | "zones";
@@ -33,16 +34,12 @@ function formatTracked(secs: number): string {
 
 export function DinosView({ status }: { status: StatusResp }) {
   const onlineMaps = useMemo(() => status.maps.filter((m) => m.state === "online"), [status.maps]);
-  const [selectedMap, setSelectedMap] = useState<string>(() => {
-    const island = status.maps.find((m) => m.map === "TheIsland" && m.state === "online");
-    return island?.map || onlineMaps[0]?.map || status.maps[0]?.map || "TheIsland";
-  });
+  const [selectedMap, setSelectedMap] = useState<string>(() => pickPrimaryMap(status.maps)?.map ?? "");
 
   useEffect(() => {
     if (!onlineMaps.length) return;
     if (!onlineMaps.some((m) => m.map === selectedMap)) {
-      const island = onlineMaps.find((m) => m.map === "TheIsland");
-      setSelectedMap(island?.map || onlineMaps[0].map);
+      setSelectedMap(pickPrimaryMap(onlineMaps)?.map ?? onlineMaps[0].map);
     }
   }, [onlineMaps, selectedMap]);
 

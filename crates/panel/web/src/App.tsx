@@ -22,6 +22,7 @@ import type {
   StatusResp,
 } from "./lib/types";
 import { AuthRequiredError, api, post, putSettings } from "./lib/api";
+import { pickPrimaryMap } from "./lib/format";
 import { notify, track } from "./lib/notify";
 import { ARK_TABS, SERVER_TABS, parseLocation, type ArkTabId, type Scope } from "./lib/routes";
 import { Input, buttonClass } from "./components/ui";
@@ -54,7 +55,8 @@ export function App() {
   const [clientInfo, setClientInfo] = useState<ClientInfo | null>(null);
   const [backups, setBackups] = useState<BackupItem[]>([]);
   const [logs, setLogs] = useState<LogsResp | null>(null);
-  const [expandedMap, setExpandedMap] = useState<string | null>("TheIsland");
+  const [expandedMap, setExpandedMap] = useState<string | null>(null);
+  const expandedInit = useRef(false);
   const [ratesScope, setRatesScope] = useState("cluster");
   const [ratesSearch, setRatesSearch] = useState("");
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -107,6 +109,13 @@ export function App() {
     setServerTab(next);
     window.history.replaceState(null, "", `/server/${scope.id}#${next}`);
   };
+
+  // Initialize default expanded map once status arrives (without fighting manual collapse).
+  useEffect(() => {
+    if (!status || expandedInit.current) return;
+    expandedInit.current = true;
+    setExpandedMap((cur) => cur ?? pickPrimaryMap(status.maps)?.map ?? null);
+  }, [status]);
 
   // Background jobs (backups, updates, restarts) report when they finish, once.
   const runningJobs = useRef<Map<number, string> | null>(null);

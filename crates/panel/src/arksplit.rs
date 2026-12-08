@@ -661,15 +661,10 @@ mod tests {
         out
     }
 
-    /// `ARKSPLIT_SAVE=<path.ark> cargo test -p ark-panel overlap_of_real_save -- --ignored --nocapture`
     #[test]
-    #[ignore]
-    fn overlap_of_real_save() {
-        let path = std::env::var("ARKSPLIT_SAVE").expect("ARKSPLIT_SAVE");
-        let data = std::fs::read(&path).unwrap();
-        for (class, n) in overlap_classes(&data) {
-            println!("{n:6}  {class}");
-        }
+    fn overlap_classes_reports_only_shared_singletons() {
+        let save = build_synthetic_v9();
+        assert_eq!(overlap_classes(&save), std::collections::BTreeMap::from([("ShooterGameState".to_string(), 1)]));
     }
 
     #[test]

@@ -20,6 +20,8 @@ const RECIPES_JSON: &str = include_str!("../static/recipes.json");
 #[derive(Clone, Deserialize)]
 pub struct Creature {
     pub name: String,
+    #[serde(default)]
+    pub icon: String,
     pub diet: String,
     pub flyer: bool,
     #[serde(default)]

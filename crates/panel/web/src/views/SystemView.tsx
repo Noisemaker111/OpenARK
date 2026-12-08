@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, DownloadCloud, RefreshCw, ShieldCheck } from "lucide-react";
 import type { ClientInfo, GateStatusResp, LogsResp, MapRuntimeStatus, SettingsResp, StatusResp } from "../lib/types";
 import { api, post, putSettings } from "../lib/api";
+import { pickPrimaryMap } from "../lib/format";
 import { notify, track } from "../lib/notify";
 import { MapThumb } from "../components/ArkIcon";
 import { Button, Card, CardHeader, Empty, Input, Switch } from "../components/ui";
@@ -177,7 +178,7 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
   const [confirmUpdate, setConfirmUpdate] = useState(false);
   const [diag, setDiag] = useState<DiagResp | null>(null);
   const [gate, setGate] = useState<GateStatusResp | null>(null);
-  const [diagMap, setDiagMap] = useState("TheIsland");
+  const [diagMap, setDiagMap] = useState(() => pickPrimaryMap(status.maps)?.map ?? "");
 
   const loadDiag = useCallback(async () => {
     try {
@@ -542,24 +543,25 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
           <Empty>Loading server diagnostics…</Empty>
         ) : (
           <div className="p-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {diag.maps.map((m) => (
-                <Button
-                  key={m.map}
-                  size="sm"
-                  variant={diagMap === m.map ? "primary" : "secondary"}
-                  onClick={() => setDiagMap(m.map)}
-                >
-                  {m.title}
-                  {m.rcon_ms != null ? ` · ${m.rcon_ms}ms` : m.running ? " · starting" : " · off"}
-                </Button>
-              ))}
-            </div>
             {(() => {
-              const sel = diag.maps.find((m) => m.map === diagMap);
+              const sel = diag.maps.find((m) => m.map === diagMap) ?? diag.maps[0];
+              const activeDiagMap = sel?.map ?? diagMap;
               const t = sel?.tick;
               return (
                 <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {diag.maps.map((m) => (
+                      <Button
+                        key={m.map}
+                        size="sm"
+                        variant={activeDiagMap === m.map ? "primary" : "secondary"}
+                        onClick={() => setDiagMap(m.map)}
+                      >
+                        {m.title}
+                        {m.rcon_ms != null ? ` · ${m.rcon_ms}ms` : m.running ? " · starting" : " · off"}
+                      </Button>
+                    ))}
+                  </div>
                   {t && (
                     <div className="rounded-md border border-line bg-surface-2 px-3 py-2 font-mono text-xs text-fg-2 flex flex-wrap gap-x-4 gap-y-1">
                       <span>{t.tick_hz != null ? `${t.tick_hz} Hz` : "hitch"}</span>

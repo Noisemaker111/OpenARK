@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { muxHealthy, readMuxState, REPO, shQuote, SSH_HOST, sshRun } from "./ssh.ts";
+import { ARK_BIN, muxHealthy, readMuxState, REPO, shQuote, SSH_HOST, sshRun } from "./ssh.ts";
 
 export const WINCLIENT = "/srv/ark/winclient";
 export const WINCLIENT_TS = `${WINCLIENT}/winclient.ts`;
@@ -142,170 +142,56 @@ export interface VpsInfoSnapshot {
   };
 }
 
-const PY_VPS_INFO = `
-import json, os, re, shutil, time
-
-def read_json(p):
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return None
-
-def pid_alive(pid):
-    try:
-        return pid > 0 and os.path.isdir(f"/proc/{pid}")
-    except Exception:
-        return False
-
-# 1. Free RAM from /proc/meminfo
-mem = {}
-try:
-    with open("/proc/meminfo") as f:
-        for line in f:
-            parts = line.split()
-            if len(parts) >= 2:
-                mem[parts[0].rstrip(":")] = int(parts[1]) // 1024
-except Exception:
-    pass
-mem_total = mem.get("MemTotal")
-mem_avail = mem.get("MemAvailable")
-swap_used = (mem["SwapTotal"] - mem["SwapFree"]) if ("SwapTotal" in mem and "SwapFree" in mem) else None
-
-# 2. Installed Wine client maps (same dynamic rules as winclient.ts)
-game = "/srv/ark/winclient/game"
-ignored_dirs = re.compile(r"^(TestMaps|PGARK|.*_sharedassets)$", re.I)
-ignored_stems = re.compile(r"^(Staging|Grid|Perimeter|Obelisks|MasterIBL|Landscape|Persistent|RiversAndLakes|BossArena|MainMenu|ShooterEntry)", re.I)
-wine_maps = set()
-for root, is_mods in [
-    (os.path.join(game, "ShooterGame", "Content", "Maps"), False),
-    (os.path.join(game, "ShooterGame", "Content", "Mods"), True),
-    (os.path.join(game, "ShooterGame", "SeekFreeContent", "Maps"), False),
-]:
-    if not os.path.isdir(root):
-        continue
-    for name in os.listdir(root):
-        sub = os.path.join(root, name)
-        if not os.path.isdir(sub) or ignored_dirs.match(name):
-            continue
-        umaps = sorted(f for f in os.listdir(sub) if f.lower().endswith(".umap") and os.path.isfile(os.path.join(sub, f)))
-        if not umaps:
-            continue
-        if is_mods and name.isdigit() and len(umaps) <= 1:
-            continue
-        base = re.sub(r"(SubMaps|Official)$", "", name, flags=re.I)
-        exact = None
-        cand = None
-        for f in umaps:
-            stem = f[:-5]
-            sl = stem.lower()
-            if sl in (name.lower(), name.lower() + "_p", base.lower(), base.lower() + "_p"):
-                exact = stem
-                break
-            if cand is None and "_" not in stem and not ignored_stems.match(stem):
-                cand = stem
-        wine_maps.add(exact or cand or base)
-wine_installed = sorted(wine_maps)
-wine_lower = {m.lower() for m in wine_installed}
-wine_stems = {m[:-2].lower() if m.lower().endswith("_p") else m.lower() for m in wine_installed}
-
-# 3. Live cluster maps
-live_maps = []
-maps_root = "/srv/ark/maps"
-if os.path.isdir(maps_root):
-    for m in sorted(os.listdir(maps_root)):
-        mdir = os.path.join(maps_root, m)
-        if not os.path.isdir(mdir):
-            continue
-        pid = None
-        try:
-            pid = int(open(os.path.join(mdir, "child.pid")).read().strip())
-        except Exception:
-            pass
-        active = pid_alive(pid) if pid else False
-        af = read_json(os.path.join(mdir, "arkfix-loaded.json"))
-        lm = read_json(os.path.join(mdir, "livemods-loaded.json"))
-        live_maps.append({
-            "map": m,
-            "active": active,
-            "pid": pid if active else None,
-            "arkfix": None if not af else {
-                "sha256": (af.get("sha256") or "")[:12],
-                "gen": af.get("gen"),
-                "ok": af.get("ok"),
-                "hot_swap": af.get("hot_swap"),
-                "hot_swapped": af.get("hot_swapped"),
-                "error": af.get("error"),
-            },
-            "livemods": None if not lm else {
-                "sha256": (lm.get("sha256") or "")[:12],
-                "gen": lm.get("gen"),
-                "ok": lm.get("ok"),
-            },
-            "pending_change": os.path.isfile(os.path.join(mdir, "pending-change.json")),
-            "last_rollback": os.path.isfile(os.path.join(mdir, "last-rollback.json")),
-        })
-
-missing_cluster = []
-for lm in live_maps:
-    ml = lm["map"].lower()
-    ms = ml[:-2] if ml.endswith("_p") else ml
-    if ml not in wine_lower and ms not in wine_stems:
-        missing_cluster.append(lm["map"])
-
-# 4. Warm clients
-warm_clients = []
-warm_root = "/srv/ark/winclient/warm"
-now_s = int(time.time())
-if os.path.isdir(warm_root):
-    for fn in sorted(os.listdir(warm_root)):
-        if not fn.endswith(".json"):
-            continue
-        meta = read_json(os.path.join(warm_root, fn))
-        if not meta:
-            continue
-        w64 = meta.get("win64", "")
-        st = read_json(os.path.join(w64, "ark-bench-status.json")) if w64 else None
-        age = (now_s - int(st.get("unix_s", 0))) if (st and st.get("unix_s")) else None
-        warm_clients.append({
-            "testmap": meta.get("testmap") or fn[:-5],
-            "unit": meta.get("unit") or "",
-            "serving": bool(st and st.get("serving") and age is not None and age <= 20),
-            "in_body": bool(st and st.get("in_body")),
-            "map": st.get("map") if st else None,
-            "age_s": age,
-        })
-
-# 5. Active client payload
-pl = read_json("/srv/ark/client/payload-latest.json")
-payload = None if not pl else {
-    "version": pl.get("version"),
-    "sha256": (pl.get("sha256") or "")[:12] or None,
-    "note": pl.get("note"),
-    "size": pl.get("size"),
+/** Parses `ark env --json` output into `VpsRemoteInfo`, tolerating older binaries that omit newer fields. */
+export function parseVpsEnvJson(raw: string, fallbackHost: string): VpsRemoteInfo | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const p = JSON.parse(trimmed) as Partial<VpsRemoteInfo>;
+    return {
+      host: p.host || fallbackHost,
+      mem_available_mb: p.mem_available_mb ?? null,
+      mem_total_mb: p.mem_total_mb ?? null,
+      swap_used_mb: p.swap_used_mb ?? null,
+      wine_installed_maps: Array.isArray(p.wine_installed_maps) ? p.wine_installed_maps : [],
+      missing_cluster_maps: Array.isArray(p.missing_cluster_maps) ? p.missing_cluster_maps : [],
+      live_maps: Array.isArray(p.live_maps) ? p.live_maps : [],
+      warm_clients: Array.isArray(p.warm_clients) ? p.warm_clients : [],
+      payload: p.payload ?? null,
+      tools: p.tools && typeof p.tools === "object" ? p.tools : {},
+    };
+  } catch {
+    return null;
+  }
 }
 
-# 6. Tool PATH check
-tools = {
-    "bun": shutil.which("bun"),
-    "cargo": shutil.which("cargo"),
-    "watch_run": shutil.which("watch-run"),
-    "ark": shutil.which("ark") or ("/srv/ark/bin/ark" if os.path.isfile("/srv/ark/bin/ark") else None),
-    "jq": shutil.which("jq"),
-    "wine": "/srv/ark/winclient/wine/bin/wine" if os.path.isfile("/srv/ark/winclient/wine/bin/wine") else shutil.which("wine"),
-}
-
-print(json.dumps({
-    "mem_available_mb": mem_avail,
-    "mem_total_mb": mem_total,
-    "swap_used_mb": swap_used,
-    "wine_installed_maps": wine_installed,
-    "missing_cluster_maps": missing_cluster,
-    "live_maps": live_maps,
-    "warm_clients": warm_clients,
-    "payload": payload,
-    "tools": tools,
-}))
+/** Minimal fallback used only when the deployed `/srv/ark/bin/ark` predates `ark env --json`. */
+const BUN_VPS_INFO_FALLBACK = `
+const fs = require("node:fs");
+const mem = {};
+try {
+  for (const l of fs.readFileSync("/proc/meminfo", "utf8").split("\\n")) {
+    const p = l.trim().split(/\\s+/);
+    if (p.length >= 2) mem[p[0].replace(/:$/, "")] = Math.floor(Number(p[1]) / 1024);
+  }
+} catch {}
+const rj = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
+const pl = rj("/srv/ark/client/payload-latest.json");
+const tools = {
+  bun: Bun.which("bun"),
+  cargo: Bun.which("cargo"),
+  watch_run: Bun.which("watch-run"),
+  ark: Bun.which("ark") || (fs.existsSync("/srv/ark/bin/ark") ? "/srv/ark/bin/ark" : null),
+  jq: Bun.which("jq"),
+  wine: fs.existsSync("/srv/ark/winclient/wine/bin/wine") ? "/srv/ark/winclient/wine/bin/wine" : Bun.which("wine"),
+};
+console.log(JSON.stringify({
+  mem_available_mb: mem.MemAvailable ?? null,
+  mem_total_mb: mem.MemTotal ?? null,
+  swap_used_mb: mem.SwapTotal != null && mem.SwapFree != null ? mem.SwapTotal - mem.SwapFree : null,
+  payload: pl ? { version: pl.version ?? null, sha256: (pl.sha256 || "").slice(0, 12) || null, note: pl.note ?? null, size: pl.size ?? null } : null,
+  tools,
+}));
 `.trim();
 
 export async function collectVpsInfo(opts?: { offline?: boolean }): Promise<VpsInfoSnapshot> {
@@ -318,10 +204,12 @@ export async function collectVpsInfo(opts?: { offline?: boolean }): Promise<VpsI
 
   let vps: VpsRemoteInfo | null = null;
   if (!opts?.offline) {
-    const r = await sshRun(`python3 -c ${shQuote(PY_VPS_INFO)}`, { capture: true });
-    if (r.status === 0 && String(r.stdout).trim()) {
-      const parsed = JSON.parse(String(r.stdout).trim()) as Omit<VpsRemoteInfo, "host">;
-      vps = { host: resolveVpsIp(), ...parsed };
+    const r = await sshRun(`${shQuote(ARK_BIN)} env --json`, { capture: true });
+    if (r.status === 0) {
+      vps = parseVpsEnvJson(String(r.stdout), resolveVpsIp());
+    } else {
+      const fb = await sshRun(`bun -e ${shQuote(BUN_VPS_INFO_FALLBACK)}`, { capture: true });
+      if (fb.status === 0) vps = parseVpsEnvJson(String(fb.stdout), resolveVpsIp());
     }
   }
 

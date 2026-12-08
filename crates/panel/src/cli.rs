@@ -2,7 +2,7 @@
 //! It talks to the running panel over localhost with the token in `/srv/ark/.token`, so
 //! the website and the command share one set of jobs, backups and activity log.
 use serde_json::{Value, json};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
 
@@ -98,26 +98,87 @@ impl Panel {
         }
     }
 
-    /// Prints the log of the job a request started as it runs, until it finishes.
+    fn check_job(&self, id: &Value, shown: &mut usize) -> Result<Option<Result<(), String>>, String> {
+        let s = self.get("/api/status")?;
+        // A job that vanished never reported its end (the website restarted under it):
+        // that is not a success.
+        let Some(job) = s["jobs"].as_array().and_then(|j| j.iter().find(|j| j["id"] == *id)).cloned() else {
+            return Err(format!("job {id} disappeared before it finished (website restarted?); check the map with `ark`"));
+        };
+        let log = job["log"].as_array().cloned().unwrap_or_default();
+        for l in log.iter().skip(*shown) {
+            println!("  {}", l.as_str().unwrap_or(""));
+        }
+        *shown = log.len();
+        if job["running"] != true {
+            return Ok(Some(if job["ok"] == true {
+                Ok(())
+            } else {
+                Err(format!("{} failed", job["name"].as_str().unwrap_or("job")))
+            }));
+        }
+        Ok(None)
+    }
+
+    fn open_events_stream(&self) -> Result<BufReader<TcpStream>, String> {
+        let mut s = TcpStream::connect(&self.listen).map_err(|e| e.to_string())?;
+        let req = format!(
+            "GET /api/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {}\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n",
+            self.token
+        );
+        s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+        let mut reader = BufReader::new(s);
+        let mut status_line = String::new();
+        reader.read_line(&mut status_line).map_err(|e| e.to_string())?;
+        if !status_line.split_whitespace().nth(1).is_some_and(|c| c.starts_with('2')) {
+            return Err(format!("SSE /api/events returned {}", status_line.trim()));
+        }
+        loop {
+            let mut hdr = String::new();
+            let n = reader.read_line(&mut hdr).map_err(|e| e.to_string())?;
+            if n == 0 || hdr == "\r\n" || hdr == "\n" {
+                break;
+            }
+        }
+        Ok(reader)
+    }
+
+    /// Prints the log of the job a request started as it runs, streaming `/api/events` SSE
+    /// with a clean fallback if the SSE stream closes early.
     fn follow(&self, started: Value) -> Result<(), String> {
         let id = started["job"].clone();
         let mut shown = 0;
+        if let Some(done) = self.check_job(&id, &mut shown)? {
+            return done;
+        }
         loop {
-            let s = self.get("/api/status")?;
-            // A job that vanished never reported its end (the website restarted under it):
-            // that is not a success.
-            let Some(job) = s["jobs"].as_array().and_then(|j| j.iter().find(|j| j["id"] == id)).cloned() else {
-                return Err(format!("job {id} disappeared before it finished (website restarted?); check the map with `ark`"));
-            };
-            let log = job["log"].as_array().cloned().unwrap_or_default();
-            for l in log.iter().skip(shown) {
-                println!("  {}", l.as_str().unwrap_or(""));
+            if let Ok(mut reader) = self.open_events_stream() {
+                if let Some(done) = self.check_job(&id, &mut shown)? {
+                    return done;
+                }
+                let mut saw_data = false;
+                let mut line = String::new();
+                while let Ok(n) = reader.read_line(&mut line) {
+                    if n == 0 {
+                        break;
+                    }
+                    let trimmed = line.trim_end_matches(['\r', '\n']);
+                    if trimmed.starts_with("data:") {
+                        saw_data = true;
+                    } else if trimmed.is_empty() && saw_data {
+                        saw_data = false;
+                        if let Some(done) = self.check_job(&id, &mut shown)? {
+                            return done;
+                        }
+                    }
+                    line.clear();
+                }
             }
-            shown = log.len();
-            if job["running"] != true {
-                return if job["ok"] == true { Ok(()) } else { Err(format!("{} failed", job["name"].as_str().unwrap_or("job"))) };
+            // Fallback if SSE stream closed early or could not be opened.
+            if let Some(done) = self.check_job(&id, &mut shown)? {
+                return done;
             }
-            std::thread::sleep(std::time::Duration::from_secs(2));
+            std::thread::sleep(std::time::Duration::from_secs(1));
         }
     }
 }

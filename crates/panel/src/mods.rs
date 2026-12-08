@@ -44,14 +44,11 @@ pub fn plan_ids(active: &[String], wanted: &[String]) -> ModPlan {
 /// (checking `child.pid` first when running under `ark supervise`).
 async fn process(c: &Config, map: &str) -> (Vec<String>, Option<u64>) {
     let unit = c.unit(map);
-    let child_pid_path = c.ark_dir.join("maps").join(map).join("child.pid");
-    if let Ok(raw) = std::fs::read_to_string(&child_pid_path) {
-        let pid = raw.trim();
-        if !pid.is_empty() {
-            if let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) {
-                let started = mtime(&child_pid_path);
-                return (started_with(&String::from_utf8_lossy(&cmdline)), started);
-            }
+    let child_pid_path = c.map_dir(map).join(ark_contracts::paths::CHILD_PID);
+    if let Some(pid) = crate::util::read_live_pid(&child_pid_path) {
+        if let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) {
+            let started = mtime(&child_pid_path);
+            return (started_with(&String::from_utf8_lossy(&cmdline)), started);
         }
     }
     let show = crate::server::systemctl(&["show", &unit, "-p", "MainPID", "-p", "ExecMainStartTimestamp", "--timestamp=unix"]).await.unwrap_or_default();

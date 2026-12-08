@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { mainCheckout, WINDOWS_ONLY_TESTS } from "../lib/env.ts";
-import { packDeltaFiles, REPO, shQuote, sshRun } from "../lib/ssh.ts";
+import { BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, sshRun } from "../lib/ssh.ts";
 
 export interface TargetSpec {
   packages: string[];
@@ -257,61 +257,6 @@ export function defaultWorkspace(flavor: "" | "dll" = ""): string {
   return devWorkspace(REPO, mainCheckout(REPO), flavor);
 }
 
-function pyUnpack(label: string): string {
-  return [
-    "import hashlib, io, os, struct, sys, zlib",
-    "ws = sys.argv[1]",
-    "raw = zlib.decompress(sys.stdin.buffer.read())",
-    "inp = io.BytesIO(raw)",
-    "written = skipped = removed = bytes_written = 0",
-    "seen = set()",
-    "src_roots = set()",
-    "def rx(n):",
-    "  b = inp.read(n)",
-    "  if len(b) != n: raise EOFError('eof')",
-    "  return b",
-    "while True:",
-    "  plen = struct.unpack('<I', rx(4))[0]",
-    "  if plen == 0: break",
-    "  rel = rx(plen).decode('utf-8')",
-    "  dig = rx(32)",
-    "  dlen = struct.unpack('<I', rx(4))[0]",
-    "  data = rx(dlen)",
-    "  seen.add(rel)",
-    "  parts = rel.split('/')",
-    "  if len(parts) >= 3 and parts[0] == 'crates' and parts[2] in ('src', 'examples', 'tests'):",
-    "    src_roots.add('/'.join(parts[:3]))",
-    "  dst = os.path.join(ws, rel)",
-    "  if rel == 'Cargo.lock' and os.path.isfile(dst):",
-    "    skipped += 1",
-    "    continue",
-    "  if os.path.isfile(dst):",
-    "    with open(dst, 'rb') as f:",
-    "      if hashlib.sha256(f.read()).digest() == dig:",
-    "        skipped += 1",
-    "        continue",
-    "  os.makedirs(os.path.dirname(dst), exist_ok=True)",
-    "  tmp = dst + '.tmp'",
-    "  with open(tmp, 'wb') as f: f.write(data)",
-    "  os.replace(tmp, dst)",
-    "  written += 1",
-    "  bytes_written += dlen",
-    "for root in src_roots:",
-    "  full_root = os.path.join(ws, root)",
-    "  if not os.path.isdir(full_root): continue",
-    "  for dp, _, fns in os.walk(full_root, topdown=False):",
-    "    for fn in fns:",
-    "      fp = os.path.join(dp, fn)",
-    "      rel = os.path.relpath(fp, ws).replace(os.sep, '/')",
-    "      if rel not in seen:",
-    "        os.remove(fp)",
-    "        removed += 1",
-    "    if dp != full_root and not os.listdir(dp):",
-    "      os.rmdir(dp)",
-    `print(f'[${label}] sync: {written} changed ({bytes_written} B), {skipped} unchanged, {removed} pruned', flush=True)`,
-  ].join("\n");
-}
-
 /**
  * Bash that enters `workspace`, prunes idle worktree workspaces, seeds a new one's target/
  * from the main workspace (registry crates then don't rebuild), unpacks the delta payload
@@ -335,7 +280,7 @@ fi
 mkdir -p "$WS"
 cd "$WS"
 touch .last-used
-python3 -c ${shQuote(pyUnpack(label))} "$WS"
+bun -e ${shQuote(BUN_DELTA_UNPACK)} -- workspace "$WS" ${shQuote(label)}
 MEMBERS=""
 for m in ${members.join(" ")}; do
   if [ -f "$m/Cargo.toml" ]; then MEMBERS="$MEMBERS\${MEMBERS:+, }\\"$m\\""; fi

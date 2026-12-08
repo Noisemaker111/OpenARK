@@ -1,7 +1,9 @@
 //! Axum router assembly, SPA shell pages, and sanitized static asset serving (`/icons/`, `/maps-art/`).
 pub mod client;
 pub mod cluster;
+pub mod diagnostics;
 pub mod pelican;
+pub mod settings;
 
 use crate::auth;
 use crate::state::{Shared, events_stream};
@@ -24,7 +26,7 @@ pub fn router(app: Shared) -> Router {
         .route("/maps-art/{file}", get(serve_map_art))
         .route("/auth/google", get(auth::google_start))
         .route("/auth/google/callback", get(auth::google_callback))
-        .route("/internal/dynamic-config", get(cluster::internal_dynamic_config))
+        .route("/internal/dynamic-config", get(settings::internal_dynamic_config))
         .route("/api/auth/info", get(auth::auth_info))
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
@@ -37,13 +39,13 @@ pub fn router(app: Shared) -> Router {
         .route("/api/console", post(cluster::console))
         .route("/api/broadcast", post(cluster::broadcast))
         .route("/api/player/{what}", post(cluster::player))
-        .route("/api/workshop", post(cluster::workshop))
-        .route("/api/workshop/search", get(cluster::workshop_search))
-        .route("/api/mods/status", get(cluster::mods_status))
-        .route("/api/settings", get(cluster::get_settings).put(cluster::put_settings))
+        .route("/api/workshop", post(settings::workshop))
+        .route("/api/workshop/search", get(settings::workshop_search))
+        .route("/api/mods/status", get(settings::mods_status))
+        .route("/api/settings", get(settings::get_settings).put(settings::put_settings))
         .route("/api/access", post(auth::update_access))
-        .route("/api/templates", post(cluster::save_template))
-        .route("/api/templates/{id}/delete", post(cluster::delete_template))
+        .route("/api/templates", post(settings::save_template))
+        .route("/api/templates/{id}/delete", post(settings::delete_template))
         .route("/api/client/info", get(client::client_info))
         .route("/api/client/dll", get(client::client_dll))
         .route("/api/client/pack.zip", get(client::client_pack_zip))
@@ -57,10 +59,10 @@ pub fn router(app: Shared) -> Router {
         .route("/api/analytics", get(client::analytics_view))
         .route("/api/backups", get(cluster::backups))
         .route("/api/backups/{name}/{what}", post(cluster::backup_action))
-        .route("/api/logs", get(cluster::logs))
-        .route("/api/gate", get(cluster::gate_status))
-        .route("/api/diagnostics", get(cluster::diagnostics))
-        .route("/api/bob", get(cluster::bob_ask))
+        .route("/api/logs", get(diagnostics::logs))
+        .route("/api/gate", get(diagnostics::gate_status))
+        .route("/api/diagnostics", get(diagnostics::diagnostics))
+        .route("/api/bob", get(diagnostics::bob_ask))
         .route("/api/passwords", post(auth::passwords))
         .route("/api/hub/overview", get(pelican::hub_overview))
         .route("/api/hub/eggs", get(pelican::hub_eggs))

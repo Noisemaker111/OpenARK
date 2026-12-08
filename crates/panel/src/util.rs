@@ -3,7 +3,7 @@ use rand::RngCore;
 use std::path::Path;
 
 pub use ark_contracts::kv::now_unix_s as now_unix;
-pub use ark_contracts::sha256::{Sha256, hex_lower as hex, sha256_bytes, sha256_file, short_hash};
+pub use ark_contracts::sha256::{Sha256, hex_lower as hex};
 
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     let mut s = Sha256::new();
@@ -11,21 +11,34 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     s.finish_bytes()
 }
 
-/// UTC time as `YYYYMMDD-HHMMSS`, for file names and audit entries.
-pub fn stamp() -> String {
-    let s = now_unix() as i64;
-    let (days, rem) = (s.div_euclid(86400), s.rem_euclid(86400));
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+/// Converts UTC Unix seconds into `(year, month, day)` via Howard Hinnant's civil-date algorithm.
+pub fn utc_ymd(unix_secs: i64) -> (i64, i64, i64) {
+    let days = unix_secs.div_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + (m <= 2) as i64;
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
+}
+
+/// UTC time as `YYYYMMDD-HHMMSS`, for file names and audit entries.
+pub fn stamp() -> String {
+    let s = now_unix() as i64;
+    let rem = s.rem_euclid(86_400);
+    let (y, m, d) = utc_ymd(s);
     format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// Reads a PID file (such as `child.pid` or `supervisor.pid`) and returns `Some(pid)` only
+/// when `pid > 0` and `/proc/<pid>` currently exists.
+pub fn read_live_pid(path: &Path) -> Option<u32> {
+    let p = std::fs::read_to_string(path).ok()?.trim().parse::<u32>().ok()?;
+    (p > 0 && Path::new(&format!("/proc/{p}")).exists()).then_some(p)
 }
 
 pub fn random_token(bytes: usize) -> String {
@@ -176,14 +189,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sha256_and_base64url_match_rfc_vectors() {
-        assert_eq!(
-            hex(&sha256(b"abc")),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
+    fn base64url_matches_rfc7636_pkce_vector() {
         // RFC 7636 PKCE S256 test vector
         let verifier = b"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
         assert_eq!(base64url(&sha256(verifier)), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+    }
+
+    #[test]
+    fn utc_ymd_converts_epoch_and_leap_dates() {
+        assert_eq!(utc_ymd(0), (1970, 1, 1));
+        assert_eq!(utc_ymd(1_796_601_600), (2026, 12, 7));
+        assert_eq!(utc_ymd(1_709_164_800), (2024, 2, 29));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn read_live_pid_accepts_current_process_and_rejects_missing_or_zero() {
+        let dir = std::env::temp_dir().join(format!("ark-util-pid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pf = dir.join("child.pid");
+        assert_eq!(read_live_pid(&pf), None);
+        std::fs::write(&pf, "0\n").unwrap();
+        assert_eq!(read_live_pid(&pf), None);
+        std::fs::write(&pf, format!("{}\n", std::process::id())).unwrap();
+        assert_eq!(read_live_pid(&pf), Some(std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

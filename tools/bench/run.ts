@@ -42,7 +42,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { acquireFifoLock, BENCH_ARTIFACTS, BENCH_FILES } from "../lib/bench-ipc.ts";
+import { acquireFifoLock, BENCH_ARTIFACTS, BENCH_FILES, BENCH_REPORT_FILES } from "../lib/bench-ipc.ts";
 import { arkWin64Dir, resolveArkDir, resolveVpsIp } from "../lib/env.ts";
 import { runBuild } from "../vps/build.ts";
 
@@ -313,10 +313,10 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
   // `{admin-password}` in a script is the server's, given with --admin-password, so it
   // stays out of the script file.
   if (script.includes("{admin-password}") && !adminPassword) die("this script needs --admin-password");
-  writeFileSync(join(bin, "ark-bench.txt"), script.replaceAll("{admin-password}", adminPassword));
+  writeFileSync(join(bin, BENCH_FILES.script), script.replaceAll("{admin-password}", adminPassword));
   if (connect) {
     writeFileSync(
-      join(bin, "ark-bench-target.json"),
+      join(bin, BENCH_FILES.target),
       JSON.stringify({ connect, host_port: connect.split("?")[0], query_port: queryPort, started_unix: Math.floor(Date.now() / 1000) }),
     );
   }
@@ -340,7 +340,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     lastPrinted = Date.now();
   };
   const probe = flag("udp-probe") ? startProbe(say) : undefined;
-  const diagFile = join(bin, r === "server" ? "ark-render-server-diag.jsonl" : "ark-render-diag.jsonl");
+  const diagFile = join(bin, r === "server" ? BENCH_FILES.serverDiag : BENCH_FILES.diag);
   const f = follow(diagFile, (e) => {
     events.push(e);
     lastEvent = Date.now();
@@ -414,7 +414,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
   if (host && host.exitCode === null) spawnSync("taskkill", ["/F", "/T", "/PID", String(host.pid)]);
 
   writeFileSync(join(dir, "events.jsonl"), events.map((e) => JSON.stringify(e)).join("\n") + "\n");
-  for (const n of ["ark-bench-results.txt", "ark-render.log", "ark-render-server.log", "ark-render-profile.txt", "ark-render-diag.jsonl", "ark-render-server-diag.jsonl", "ark-session-report.txt", "ark-session-report.json"]) {
+  for (const n of BENCH_REPORT_FILES) {
     if (existsSync(join(bin, n))) copyFileSync(join(bin, n), join(dir, n));
   }
   const gameLog = join(game, "ShooterGame", "Saved", "Logs", "ShooterGame.log");
@@ -498,7 +498,7 @@ try {
 
 // The result rows, one per recording.
 const rows = runs
-  .map((r) => join(outRoot, r, "ark-bench-results.txt"))
+  .map((r) => join(outRoot, r, BENCH_FILES.resultsTxt))
   .filter(existsSync)
   .flatMap((f) => readFileSync(f, "utf8").split(/\r?\n/))
   .filter((l) => l.startsWith("result "))
