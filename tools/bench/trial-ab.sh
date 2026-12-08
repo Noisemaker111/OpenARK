@@ -18,7 +18,9 @@ M="test-$T"
 pid=$(map_pid "$M")
 [ -n "$pid" ] && [ "$pid" != 0 ] || { echo "testmap $T isn't running"; exit 1; }
 ALL=0xffffffffffffffff
-setmask() { sudo gdb -q -batch -p "$pid" -ex "set var *(unsigned long*)&arkfix_mask = $1" -ex "print/x *(unsigned long*)&arkfix_mask" 2>&1 | grep -q "= $1" || { echo "could not set arkfix_mask in $pid"; exit 1; }; }
+setmask1() { sudo gdb -q -batch -p "$pid" -ex "set var *(unsigned long*)&arkfix_mask = $1" -ex "print/x *(unsigned long*)&arkfix_mask" 2>&1 | grep -q "= $1"; }
+# A gdb attach now and then fails while perf is still letting go of the thread; once more.
+setmask() { setmask1 "$1" || setmask1 "$1" || { echo "could not set arkfix_mask in $pid"; exit 1; }; }
 mask_without() { # comma-separated bits
   local m=$(( ALL )) b
   for b in ${1//,/ }; do m=$(( m & ~(1 << b) )); done
@@ -62,5 +64,5 @@ done | tee "$OUT/rows"
 # Per set: what turning it off costs, mean of its off rows minus mean of its on rows.
 echo; echo "turning off      gt_cpu ms/tick   Minsn/tick   (positive = the fix saves this)"
 awk '{ k = $2; s = ($3 == "off") ? 1 : -1; n[k] += ($3 == "off"); dg[k] += s * $(NF-2); dm[k] += s * $NF }
-     END { for (k in n) printf "%-16s %+15.2f %+12.2f   (%d rounds)\n", k, dg[k] / n[k], dm[k] / n[k], n[k] / 2 }' "$OUT/rows"
+     END { for (k in n) if (n[k]) printf "%-16s %+15.2f %+12.2f   (%d rounds)\n", k, dg[k] / n[k], dm[k] / n[k], n[k] / 2 }' "$OUT/rows"
 sudo rm -rf "$OUT"
