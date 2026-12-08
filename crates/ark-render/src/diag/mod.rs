@@ -177,20 +177,13 @@ pub fn event(kind: &str, msg: &str, extra_json_fields: &str) {
     }
 }
 
-/// How often the profiler samples the game and render threads: 50 Hz with `-arkprofile`;
-/// 10 Hz whenever the play-session timeline is sent (`ark-telemetry.txt`), so each slow
-/// stretch on the Analytics page names its hottest functions (`profile=0` in that file
-/// turns it off); otherwise not at all. Its cost is reported with every stretch
-/// (`prof_us_per_s`, time the two threads spent suspended).
+/// How often the live `SuspendThread` profiler samples the game and render threads:
+/// opt-in only via `-arkprofile` (50 Hz). Normal play never suspends Game/Render threads
+/// (eliminating `RtlLookupFunctionEntry` lock-inversion stutters and watchdog resume races).
+/// Benchmark mode starts its own 1000 Hz sampler via `bench::record::start_sampler()`.
 fn sampler_period_ms() -> Option<u32> {
     static P: OnceLock<Option<u32>> = OnceLock::new();
-    *P.get_or_init(|| {
-        if crate::has_switch("-arkprofile") {
-            return Some(20);
-        }
-        let off = std::fs::read_to_string(crate::exe_dir().join("ark-telemetry.txt")).is_ok_and(|t| t.lines().any(|l| l.trim().replace(' ', "") == "profile=0"));
-        (crate::report::telemetry_url("client-timeline").is_some() && !off).then_some(100)
-    })
+    *P.get_or_init(|| crate::has_switch("-arkprofile").then_some(20))
 }
 
 /// Time the profiler has held the sampled threads suspended so far.
@@ -202,6 +195,7 @@ fn sampler_cost_ns() -> u64 {
 /// `sampler_period_ms` asks for it and handles the `F1` console hotkey.
 pub fn on_game_tick(engine: *mut c_void) {
     if crate::in_shootergame() {
+        crate::graphics::on_game_tick();
         crate::report::upload_pending();
     }
     if crate::in_shootergame()

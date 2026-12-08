@@ -251,7 +251,16 @@ pub unsafe fn read_world_snapshot(pc: *mut c_void) -> Option<WorldHudSnapshot> {
 
     let world = f.get_world.map(|g| unsafe { g(pc) }).unwrap_or(std::ptr::null_mut());
     if (world as usize) >= 0x10000 {
-        if let (Some(gmn), Some(free)) = (f.get_map_name, f.free) {
+        // Cache normalized map name per UWorld* so we don't allocate + FMemory::Free an FString 60-144x/s.
+        static WORLD_MAP_CACHE: std::sync::Mutex<(usize, String)> = std::sync::Mutex::new((0, String::new()));
+        let waddr = world as usize;
+        let cached_name = WORLD_MAP_CACHE
+            .try_lock()
+            .ok()
+            .and_then(|g| (g.0 == waddr && !g.1.is_empty()).then(|| g.1.clone()));
+        if let Some(name) = cached_name {
+            snap.map_name = name;
+        } else if let (Some(gmn), Some(free)) = (f.get_map_name, f.free) {
             let mut fs = FString::empty();
             unsafe { gmn(world, &mut fs) };
             let name = read_fstring(&fs);
@@ -259,7 +268,11 @@ pub unsafe fn read_world_snapshot(pc: *mut c_void) -> Option<WorldHudSnapshot> {
                 unsafe { free(fs.data as *mut c_void) };
             }
             if !name.is_empty() {
-                snap.map_name = normalize_map_name(&name);
+                let norm = normalize_map_name(&name);
+                if let Ok(mut g) = WORLD_MAP_CACHE.try_lock() {
+                    *g = (waddr, norm.clone());
+                }
+                snap.map_name = norm;
             }
         }
 

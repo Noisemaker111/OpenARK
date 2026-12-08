@@ -78,6 +78,8 @@ pub(super) unsafe extern "system" fn diag_travel_failure(
 }
 
 pub(super) unsafe extern "system" fn diag_pre_exit(this: *mut c_void) {
+    // Stop any live profiler threads cleanly before ExitProcess/D3D11 shutdown.
+    super::on_deactivate();
     crate::report::finalize("clean");
     let orig = ORIG_PRE_EXIT.load(std::sync::atomic::Ordering::Acquire);
     if orig != 0 {

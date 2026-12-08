@@ -123,7 +123,6 @@ const VIEW_FAMILY_OFF: usize = 0x0000; // const FSceneViewFamily*
 const VIEW_ORIGIN_OFF: usize = 0x0190; // FVector
 const VIEW_FRUSTUM_PERMUTED_OFF: usize = 0x06F0; // FViewInfo::ViewFrustum (+0x670) + PermutedPlanes (+0x80)
 const VIEW_VIS_MAP_OFF: usize = 0x0D40; // TBitArray PrimitiveVisibilityMap
-const VIEW_FADE_MAP_OFF: usize = 0x0D80; // TBitArray PotentiallyFadingPrimitiveMap
 const VIEW_FAMILY_SHOW_FLAGS_3C_OFF: usize = 0x003C; // bit 0x40 = ignore non-detail cull distance
 
 const PRIM_INFO_REPL_OFF: usize = 0x0018; // UPrimitiveComponent* ReplacementPrimitive

@@ -6,7 +6,7 @@ use crate::map::coords::GpsConfig;
 use crate::map::tiles::{cache_dir_for, https_get, sanitize_map_slug};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const MAX_ATLAS_BYTES: usize = 8 * 1024 * 1024;
@@ -198,7 +198,7 @@ impl MapAtlas {
 }
 
 struct AtlasStore {
-    by_map: HashMap<String, MapAtlas>,
+    by_map: HashMap<String, Arc<MapAtlas>>,
     in_flight: HashSet<String>,
     last_attempt: HashMap<String, Instant>,
 }
@@ -232,20 +232,21 @@ fn should_start_fetch(
     true
 }
 
-/// Returns a snapshot of the map's atlas (creating offline fallback landmarks immediately and
-/// triggering a background HTTPS fetch for `/api/map/<Map>/atlas.json`, with 30s retry cooldown
-/// if a previous fetch failed).
-pub fn get_or_fetch(map_name: &str) -> MapAtlas {
+/// Returns a zero-copy `Arc<MapAtlas>` handle for the map's atlas (creating offline fallback
+/// landmarks immediately and triggering a background HTTPS fetch for `/api/map/<Map>/atlas.json`,
+/// with 30s retry cooldown if a previous fetch failed). Returning `Arc` avoids deep-cloning the
+/// ~1.85 MB atlas (hundreds of heap `Vec`/`String`s) on every single HUD frame (60-144 Hz).
+pub fn get_or_fetch(map_name: &str) -> Arc<MapAtlas> {
     let slug = sanitize_map_slug(map_name);
     if !crate::hud::custom_map_ui_enabled() {
-        return builtin_fallback_atlas(&slug);
+        return Arc::new(builtin_fallback_atlas(&slug));
     }
     let mut should_spawn = false;
     let now = Instant::now();
     let out = {
         let mut s = match store().lock() {
             Ok(g) => g,
-            Err(_) => return builtin_fallback_atlas(&slug),
+            Err(_) => return Arc::new(builtin_fallback_atlas(&slug)),
         };
         let loaded = s.by_map.get(&slug).is_some_and(|a| a.loaded_from_server);
         let in_fl = s.in_flight.contains(&slug);
@@ -255,10 +256,11 @@ pub fn get_or_fetch(map_name: &str) -> MapAtlas {
             s.last_attempt.insert(slug.clone(), now);
             should_spawn = true;
         }
-        s.by_map
-            .entry(slug.clone())
-            .or_insert_with(|| builtin_fallback_atlas(&slug))
-            .clone()
+        Arc::clone(
+            s.by_map
+                .entry(slug.clone())
+                .or_insert_with(|| Arc::new(builtin_fallback_atlas(&slug))),
+        )
     };
 
     if should_spawn {
@@ -272,7 +274,7 @@ pub fn get_or_fetch(map_name: &str) -> MapAtlas {
                     if let Some(parsed) = parse_atlas_json(&slug_bg, &raw, false) {
                         if let Ok(mut s) = store().lock() {
                             if !s.by_map.get(&slug_bg).is_some_and(|a| a.loaded_from_server) {
-                                s.by_map.insert(slug_bg.clone(), parsed);
+                                s.by_map.insert(slug_bg.clone(), Arc::new(parsed));
                             }
                         }
                     }
@@ -289,7 +291,7 @@ pub fn get_or_fetch(map_name: &str) -> MapAtlas {
                     }
                     let _ = std::fs::write(&cache_path, &bytes);
                     if let Ok(mut s) = store().lock() {
-                        s.by_map.insert(slug_bg.clone(), parsed);
+                        s.by_map.insert(slug_bg.clone(), Arc::new(parsed));
                         s.in_flight.remove(&slug_bg);
                     }
                 } else if let Ok(mut s) = store().lock() {

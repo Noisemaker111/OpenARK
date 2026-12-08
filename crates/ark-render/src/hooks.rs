@@ -343,6 +343,7 @@ fn save_shader(array: *mut core::ffi::c_void) {
 pub struct Snapshot {
     at_ns: u64,
     frames: u64,
+    ring_pos: u64,
     hist: Vec<u64>,
     thread_ns: [u64; 3],
     bound: [u64; 3],
@@ -359,6 +360,7 @@ pub fn snapshot() -> Snapshot {
     Snapshot {
         at_ns: now_ns(),
         frames: FRAMES.load(Relaxed),
+        ring_pos: FRAME_RING_POS.load(Relaxed),
         hist: FRAME_MS.iter().map(|a| a.load(Relaxed)).collect(),
         thread_ns: THREAD_NS.each_ref().map(|a| a.load(Relaxed)),
         bound: BOUND_BY.each_ref().map(|a| a.load(Relaxed)),
@@ -374,6 +376,7 @@ fn zero() -> Snapshot {
     Snapshot {
         at_ns: 0,
         frames: 0,
+        ring_pos: 0,
         hist: vec![0; FRAME_MS.len()],
         thread_ns: [0; 3],
         bound: [0; 3],
@@ -431,12 +434,19 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
     }
     rows.sort_by(|x, y| y.0.cmp(&x.0));
     let wall_ms = (b.at_ns - a.at_ns) as f64 / 1e6;
+    let fps_avg = if wall_ms > 0.0 { frames as f64 * 1000.0 / wall_ms } else { 0.0 };
+    let ring = read_ring_slice(a.ring_pos, b.ring_pos);
+    let gt25 = ring.iter().filter(|&&us| us > 25_000).count() as u64;
+    let gt50 = ring.iter().filter(|&&us| us > 50_000).count() as u64;
+    let gt100 = ring.iter().filter(|&&us| us > 100_000).count() as u64;
+    let max_ms = ring.iter().copied().max().unwrap_or(0) as f64 / 1000.0;
+    let pacing = compute_frame_pacing(&ring, 0, gt100, 0);
     let per_frame = |v: u64| v as f64 / frames as f64;
     let thread_ms: [f64; 3] = std::array::from_fn(|i| per_frame(b.thread_ns[i] - a.thread_ns[i]) / 1e6);
     let inst_batches = b.inst_batches - a.inst_batches;
     let inst_saved = b.inst_saved - a.inst_saved;
     let mut out = format!(
-        "frames {frames}, over {:.0} s\nframe time: median {} ms, 95th {} ms, 99th {} ms (fps median {:.0})\n\
+        "frames {frames}, over {:.0} s\nframe time: median {} ms, 95th {} ms, 99th {} ms, 99.9th {:.1} ms, max {:.1} ms (fps avg {fps_avg:.1}, median {:.0}, 1% low {:.1}; >25ms: {gt25}, >50ms: {gt50}, >100ms: {gt100})\n\
          renderer calls: {:.2} ms per frame of {:.2} ms per frame, {:.0} draws per frame\n\
          {:.0} draws per frame change only per-object constants since the draw before (what instancing could merge)\n\
          auto-instancing: {:.1} batches/frame, {:.1} draws saved/frame ({inst_batches} batches, {inst_saved} draws saved)\n",
@@ -444,7 +454,10 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
         pct(0.5),
         pct(0.95),
         pct(0.99),
+        pacing.p99_9_ms,
+        max_ms,
         1000.0 / pct(0.5).max(1) as f64,
+        pacing.one_pct_low_fps,
         per_frame(rhi_ns) / 1e6,
         wall_ms / frames as f64,
         per_frame(draws),
@@ -465,10 +478,17 @@ pub fn report(a: &Snapshot, b: &Snapshot) -> (String, Vec<(&'static str, String)
     let fields = vec![
         ("renderer", crate::ue::renderer_name().to_string()),
         ("frames", frames.to_string()),
+        ("fps_avg", format!("{fps_avg:.1}")),
         ("fps_median", format!("{:.1}", 1000.0 / pct(0.5).max(1) as f64)),
+        ("fps_1pct_low", format!("{:.1}", pacing.one_pct_low_fps)),
         ("ms_p50", pct(0.5).to_string()),
         ("ms_p95", pct(0.95).to_string()),
         ("ms_p99", pct(0.99).to_string()),
+        ("ms_p99_9", format!("{:.1}", pacing.p99_9_ms)),
+        ("ms_max", format!("{max_ms:.1}")),
+        ("gt25ms", gt25.to_string()),
+        ("gt50ms", gt50.to_string()),
+        ("gt100ms", gt100.to_string()),
         ("game_ms", format!("{:.2}", thread_ms[0])),
         ("render_ms", format!("{:.2}", thread_ms[1])),
         ("gpu_ms", format!("{:.2}", thread_ms[2])),
