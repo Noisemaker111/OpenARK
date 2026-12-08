@@ -148,6 +148,19 @@ fn short_tag(s: &str, max_chars: usize) -> String {
     s.chars().take(max_chars).collect()
 }
 
+/// Draws a custom waypoint identically across minimap, glance map, and full map using the exact
+/// same `WaypointIcon::shape()` and `color_hex` rendered in 3D world (`hud/beacons.rs`).
+#[inline]
+fn draw_unified_waypoint_icon(ctx: &mut DrawList, sx: f32, sy: f32, wp: &Waypoint, radius: f32) {
+    let col = Color::from_hex(&wp.color_hex, 0.98);
+    if wp.icon == WaypointIcon::Pin {
+        let sz = (radius * 2.3).clamp(13.0, 22.0);
+        ctx.draw_ui_icon(sx - sz * 0.5, sy - sz * 0.5, sz, sz, col, ArkUiTex::IconMapMarker);
+    } else {
+        ctx.draw_marker_shape(sx, sy, radius, wp.icon.shape(), col, palette::OUTLINE);
+    }
+}
+
 #[inline]
 fn uv_to_fullmap_screen(u: f32, v: f32, vp: FullMapViewport) -> [f32; 2] {
     let uv_half = (0.5 / vp.zoom.max(1.0)).min(0.5);
@@ -185,6 +198,7 @@ pub enum TextFocus {
     None,
     SpawnSearch,
     WaypointName,
+    QuickWaypointName,
 }
 
 #[derive(Clone, Debug)]
@@ -341,6 +355,8 @@ pub struct MapUiState {
     pub settings_open: bool,
     pub settings_tab: SettingsTab,
     pub selected_wp_id: Option<String>,
+    pub quick_wp_id: Option<String>,
+    pub quick_wp_default: String,
     pub text_focus: TextFocus,
     pub last_viewport: FullMapViewport,
     pub last_panel_rect: [f32; 4],
@@ -390,7 +406,7 @@ impl Default for MapUiState {
             draw_mode: false,
             draw_color_idx: 0,
             draw_width: 2.5,
-            draw_scope: ShareScope::Tribe,
+            draw_scope: ShareScope::Everyone,
             active_stroke: Vec::new(),
             spawns_open: false,
             spawn_tab: SpawnTab::Dinos,
@@ -402,6 +418,8 @@ impl Default for MapUiState {
             settings_open: false,
             settings_tab: SettingsTab::Map,
             selected_wp_id: None,
+            quick_wp_id: None,
+            quick_wp_default: String::new(),
             text_focus: TextFocus::None,
             last_viewport: FullMapViewport {
                 x: 200.0,
@@ -540,7 +558,40 @@ impl MapUiState {
     }
 
     pub fn wants_text_input(&self) -> bool {
-        self.full_open && self.interactive && !self.glance_mode && self.text_focus != TextFocus::None
+        (self.full_open && self.interactive && !self.glance_mode && self.text_focus != TextFocus::None)
+            || (self.quick_wp_id.is_some() && self.text_focus == TextFocus::QuickWaypointName)
+    }
+
+    /// Creates a draft shared waypoint at `world` and focuses the inline quick-name box (double
+    /// middle-click in world). Pressing Enter saves & broadcasts; Esc cancels and removes the draft.
+    pub fn open_quick_waypoint(
+        &mut self,
+        world: [f32; 3],
+        default_name: &str,
+        snap: &WorldHudSnapshot,
+        waypoints: &mut Vec<Waypoint>,
+    ) -> String {
+        let id = self.alloc_id("wp", snap.steam_id);
+        let wp = Waypoint {
+            id: id.clone(),
+            owner_steam_id: snap.steam_id,
+            owner_name: "You".into(),
+            tribe_id: snap.tribe_id,
+            scope: self.draw_scope,
+            name: String::new(),
+            icon: WaypointIcon::Pin,
+            color_hex: COLOR_SWATCHES[self.draw_color_idx % COLOR_SWATCHES.len()].into(),
+            world,
+            show_3d: WaypointDisplay::CUSTOM_DEFAULT.contains(WaypointDisplay::WORLD_MARKER),
+            show_minimap: WaypointDisplay::CUSTOM_DEFAULT.contains(WaypointDisplay::MAP_ICON),
+            display: WaypointDisplay::CUSTOM_DEFAULT,
+            is_death: false,
+        };
+        waypoints.push(wp);
+        self.quick_wp_id = Some(id.clone());
+        self.quick_wp_default = default_name.to_string();
+        self.text_focus = TextFocus::QuickWaypointName;
+        id
     }
 
     /// Dismisses topmost modal/overlay on Escape; returns `true` if Escape was consumed by an overlay.
@@ -1014,6 +1065,15 @@ impl MapUiState {
                                 }
                             }
                         }
+                        TextFocus::QuickWaypointName => {
+                            if let Some(qid) = self.quick_wp_id.as_deref() {
+                                if let Some(wp) = waypoints.iter_mut().find(|w| w.id == qid) {
+                                    if !wp.is_death && wp.name.len() < 28 {
+                                        wp.name.push(ch);
+                                    }
+                                }
+                            }
+                        }
                         TextFocus::None => {}
                     }
                 }
@@ -1031,10 +1091,32 @@ impl MapUiState {
                         }
                     }
                 }
+                TextFocus::QuickWaypointName => {
+                    if let Some(qid) = self.quick_wp_id.as_deref() {
+                        if let Some(wp) = waypoints.iter_mut().find(|w| w.id == qid) {
+                            if !wp.is_death {
+                                wp.name.pop();
+                            }
+                        }
+                    }
+                }
                 TextFocus::None => {}
             },
             UiEvent::Enter => {
-                if self.text_focus == TextFocus::WaypointName {
+                if self.text_focus == TextFocus::QuickWaypointName {
+                    if let Some(qid) = self.quick_wp_id.take() {
+                        if let Some(wp) = waypoints.iter_mut().find(|w| w.id == qid) {
+                            if wp.name.trim().is_empty() {
+                                wp.name = self.quick_wp_default.clone();
+                            }
+                            if wp.scope != ShareScope::Private {
+                                actions.push(UiAction::SendWire(encode_waypoint_cmd(wp)));
+                            }
+                            self.show_toast(format!("Waypoint '{}' shared", wp.name), false);
+                            actions.push(UiAction::PersistLocalData);
+                        }
+                    }
+                } else if self.text_focus == TextFocus::WaypointName {
                     if let Some(wp) = self.selected_wp_mut(waypoints) {
                         if !wp.is_death && wp.scope != ShareScope::Private {
                             actions.push(UiAction::SendWire(encode_waypoint_cmd(wp)));
@@ -1071,8 +1153,8 @@ impl MapUiState {
             icon: WaypointIcon::Pin,
             color_hex: COLOR_SWATCHES[self.draw_color_idx % COLOR_SWATCHES.len()].into(),
             world: [world_xy[0], world_xy[1], snap.player_pos[2]],
-            show_3d: false,
-            show_minimap: true,
+            show_3d: WaypointDisplay::CUSTOM_DEFAULT.contains(WaypointDisplay::WORLD_MARKER),
+            show_minimap: WaypointDisplay::CUSTOM_DEFAULT.contains(WaypointDisplay::MAP_ICON),
             display: WaypointDisplay::CUSTOM_DEFAULT,
             is_death: false,
         };
@@ -1105,7 +1187,7 @@ impl MapUiState {
                     owner_steam_id: snap.steam_id,
                     owner_name: "You".into(),
                     tribe_id: snap.tribe_id,
-                    scope: ShareScope::Private,
+                    scope: self.draw_scope,
                     name: target.name.clone(),
                     icon: WaypointIcon::Pin,
                     color_hex: "52B788".into(),
@@ -1115,6 +1197,9 @@ impl MapUiState {
                     display: WaypointDisplay(WaypointDisplay::MAP_ICON | WaypointDisplay::WORLD_MARKER),
                     is_death: false,
                 };
+                if wp.scope != ShareScope::Private {
+                    actions.push(UiAction::SendWire(encode_waypoint_cmd(&wp)));
+                }
                 waypoints.push(wp);
                 self.selected_wp_id = Some(id);
                 actions.push(UiAction::PersistLocalData);
@@ -1707,6 +1792,48 @@ impl MapUiState {
             }
         }
 
+        if let Some(qid) = self.quick_wp_id.as_deref() {
+            if let Some(wp) = waypoints.iter().find(|w| w.id == qid) {
+                let box_w = 320.0f32.min((list.clip_x - 32.0).max(220.0));
+                let box_h = 62.0;
+                let bx = ((list.clip_x - box_w) * 0.5).floor();
+                let by = (list.clip_y * 0.60).clamp(64.0, (list.clip_y - box_h - 32.0).max(64.0));
+                draw_ark_panel(list, bx, by, box_w, box_h, 0.90, true);
+                list.draw_styled_text(
+                    bx + 10.0,
+                    by + 12.0,
+                    &format!("NAME WAYPOINT ({})", wp.scope.label().to_ascii_uppercase()),
+                    TextStyle::HeaderGoBold,
+                    FontKind::Small,
+                    0.72,
+                    palette::ARK_HEADER_TEXT,
+                    TextAlign::Left,
+                    true,
+                );
+                let ix = bx + 10.0;
+                let iy = by + 23.0;
+                let iw = box_w - 20.0;
+                draw_ark_box(list, ix, iy, iw, 22.0, true);
+                let (txt, tcol) = if wp.name.is_empty() {
+                    (format!("{} (Enter to use, or type name)_", self.quick_wp_default), palette::TEXT_MUTED)
+                } else {
+                    (format!("{}_", wp.name), palette::TEXT_PRIMARY)
+                };
+                list.draw_text(ix + 6.0, iy + 4.0, &truncate_chars(&txt, 34), FontKind::Small, 0.78, tcol);
+                list.draw_styled_text(
+                    bx + box_w * 0.5,
+                    by + 53.0,
+                    "Enter: Save & Share   |   Esc: Cancel",
+                    TextStyle::HudShadowed,
+                    FontKind::Small,
+                    0.66,
+                    palette::ARK_MUTED_TEXT,
+                    TextAlign::Center,
+                    true,
+                );
+            }
+        }
+
         if let Some((msg, is_err, rem)) = &self.toast {
             let fade = (*rem / 0.6).clamp(0.0, 1.0);
             let col = if *is_err {
@@ -2065,7 +2192,7 @@ impl MapUiState {
                     if wp.is_death {
                         ctx.draw_ui_icon(sx - 8.0, sy - 8.0, 16.0, 16.0, Color::rgba(1.0, 1.0, 1.0, 0.98), ArkUiTex::IconPlayerCorpse);
                     } else {
-                        ctx.draw_ui_icon(sx - 7.0, sy - 7.0, 14.0, 14.0, Color::from_hex(&wp.color_hex, 0.96), ArkUiTex::IconMapMarker);
+                        draw_unified_waypoint_icon(ctx, sx, sy, wp, 6.0);
                     }
                 }
             }
@@ -2380,7 +2507,7 @@ impl MapUiState {
                     if wp.is_death {
                         ctx.draw_ui_icon(sx - 10.0, sy - 10.0, 20.0, 20.0, Color::rgba(1.0, 1.0, 1.0, 0.96), ArkUiTex::IconPlayerCorpse);
                     } else {
-                        ctx.draw_ui_icon(sx - 8.0, sy - 8.0, 16.0, 16.0, Color::from_hex(&wp.color_hex, 0.96), ArkUiTex::IconMapMarker);
+                        draw_unified_waypoint_icon(ctx, sx, sy, wp, 7.0);
                     }
                 }
             }
@@ -2809,7 +2936,7 @@ impl MapUiState {
                         self.hit_boxes.push(HitBox { x: dx, y: dy, w: ds, h: ds, id: HitId::DismissDeathBag(idx) });
                     }
                 } else {
-                    ctx.draw_ui_icon(sx - 10.0, sy - 10.0, 20.0, 20.0, Color::from_hex(&wp.color_hex, 0.98), ArkUiTex::IconMapMarker);
+                    draw_unified_waypoint_icon(ctx, sx, sy, wp, 8.5);
                 }
                 let wcol = if wp.is_death { palette::DEATH_SKULL } else { palette::ARK_UI_TEXT };
                 ctx.draw_styled_text(sx, sy - 17.0, &wp.name, TextStyle::UiSemiBold, FontKind::Small, 0.76, wcol, TextAlign::Center, false);
