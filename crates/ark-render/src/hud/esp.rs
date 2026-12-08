@@ -1,11 +1,44 @@
-//! Live players map tracking (server policy + client toggle) and distance-scaled through-walls
-//! friendly overhead ESP (prominent at 200–500 m, smoothly shrinking up close inside 0–15 m).
+//! Live players map tracking (compiler-checked `ark_contracts::map_social` wire contract,
+//! multi-chunk reassembly, 60–144 Hz local replicated pawn fusion, smooth remote dead-reckoning,
+//! and clean always-visible through-rocks/ground ARK-native overhead friend blips).
 
-use crate::hud::canvas::{FontKind, MarkerShape, palette};
+use crate::hud::canvas::{Color, FontKind, MarkerShape, palette};
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::pings::format_distance;
+use ark_contracts::map_social::{
+    FLAG_ALIVE, FLAG_ALLY, FLAG_RIDING, FLAG_SHOULDER_PET, MapMeta, MapPlayersAssembler,
+    PlayersVisible, WILD_TEAM_MAX, WirePlayer, decode_mapmeta, decode_mapplayers_chunk,
+};
+use core::ffi::c_void;
+use std::collections::{HashMap, HashSet};
 
-/// Authoritative server player visibility policy (`map_policy <off|tribe|all>`).
+/// Teleport snap threshold (`150 m`): skips interpolation on bed fast-travel or admin TP.
+#[allow(dead_code)]
+const TELEPORT_SNAP_UU: f32 = 15_000.0;
+/// Maximum dead-reckoning extrapolation window between server ticks (`250 ms`).
+#[allow(dead_code)]
+const MAX_PREDICT_DT_S: f32 = 0.25;
+/// Maximum clamped prediction speed (`60 m/s`, covers fast flyers without runaway overshoot).
+#[allow(dead_code)]
+const MAX_PREDICT_SPEED_UU_S: f32 = 6_000.0;
+/// Exponential smoothing convergence rate (`1 - exp(-k * dt)`) for remote server updates.
+#[allow(dead_code)]
+const SMOOTH_RATE: f32 = 14.0;
+/// Maximum proximity fallback radius (`6 m`) when matching local actors without ID/name.
+#[allow(dead_code)]
+const LOCAL_PROXIMITY_MATCH_UU: f32 = 600.0;
+/// Hold local pawn binding briefly so transient single-frame skips don't flicker.
+#[allow(dead_code)]
+const LOCAL_HOLD_S: f64 = 0.25;
+
+/// Clean soft ARK tribe green (readable through terrain/sky without harsh neon glare).
+const FRIEND_TRIBE_COLOR: Color = Color::hex(0x6EDB83, 1.0);
+/// Clean soft ARK sky-cyan for non-tribe friends under `ServerPlayerVisibility::All` or allies.
+const FRIEND_SKY_COLOR: Color = Color::hex(0x88D8EE, 1.0);
+/// Subtle muted stone tint for genuinely dead/respawning friends.
+const FRIEND_DEAD_COLOR: Color = Color::hex(0xB8B2A8, 1.0);
+
+/// Authoritative server player visibility policy (`mapmeta` / `map_policy`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServerPlayerVisibility {
     Off,
@@ -13,14 +46,26 @@ pub enum ServerPlayerVisibility {
     All,
 }
 
-impl ServerPlayerVisibility {
-    pub fn parse(s: &str) -> Self {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "off" | "0" | "none" => Self::Off,
-            "all" | "2" | "everyone" => Self::All,
-            _ => Self::Tribe,
+impl From<PlayersVisible> for ServerPlayerVisibility {
+    fn from(v: PlayersVisible) -> Self {
+        match v {
+            PlayersVisible::Off => Self::Off,
+            PlayersVisible::Tribe => Self::Tribe,
+            PlayersVisible::All => Self::All,
         }
     }
+}
+
+impl ServerPlayerVisibility {
+    pub fn parse(s: &str) -> Self {
+        PlayersVisible::parse(s).map_or(Self::Tribe, Self::from)
+    }
+}
+
+/// Decodes a server `mapmeta <policy>|<is_admin>|<bed_remote_wake>` message via `ark_contracts`.
+#[allow(dead_code)]
+pub fn decode_mapmeta_msg(arg: &str) -> Option<MapMeta> {
+    decode_mapmeta(arg)
 }
 
 /// Client-side display preference (can narrow server policy, never expand it).
@@ -88,7 +133,7 @@ impl LivePlayerEntry {
     pub fn is_friendly(&self, local_tribe_id: i32) -> bool {
         self.is_tribe
             || self.is_ally
-            || (local_tribe_id >= 50_000 && self.tribe_id == local_tribe_id)
+            || (local_tribe_id >= WILD_TEAM_MAX && self.tribe_id == local_tribe_id)
     }
 
     pub fn query_id(&self) -> String {
@@ -97,6 +142,30 @@ impl LivePlayerEntry {
         } else {
             self.pid.to_string()
         }
+    }
+}
+
+fn entry_from_wire(w: WirePlayer, local_tribe_id: i32) -> LivePlayerEntry {
+    let alive = (w.flags & FLAG_ALIVE) != 0;
+    let riding = (w.flags & FLAG_RIDING) != 0;
+    let has_shoulder_pet = (w.flags & FLAG_SHOULDER_PET) != 0;
+    let is_ally = (w.flags & FLAG_ALLY) != 0;
+    let is_tribe = local_tribe_id >= WILD_TEAM_MAX && w.tribe_id == local_tribe_id;
+    LivePlayerEntry {
+        steam_id: w.steam64,
+        pid: w.player_id,
+        name: w.name,
+        tribe: w.tribe,
+        tribe_id: w.tribe_id,
+        world: w.pos,
+        yaw_deg: w.yaw,
+        hp_pct: w.hp_pct as f32,
+        alive,
+        riding,
+        has_shoulder_pet,
+        is_tribe,
+        is_ally,
+        from_local_pawn: false,
     }
 }
 
@@ -111,9 +180,9 @@ pub struct EspStyle {
     pub vertical_offset_uu: f32,
 }
 
-/// Smoothstep distance-scaling curve from Jon's blueprint:
-/// large & crystal-clear from afar (200–500 m), smoothly shrinking as you walk closer
-/// (0–15 m: tiny subtle dot; name fades out below 3.5 m so close-up combat & building stay clean).
+/// Smoothstep distance-scaling curve: clear through rocks/terrain at mid & long range
+/// (staying readable even across the island), smoothly shrinking up close (< 4 m) so
+/// side-by-side combat and building stay unobstructed.
 pub fn friendly_esp_style(dist_m: f32) -> EspStyle {
     let d = dist_m.max(0.0);
     let smooth = |a: f32, b: f32, x: f32| -> f32 {
@@ -133,7 +202,7 @@ pub fn friendly_esp_style(dist_m: f32) -> EspStyle {
         font_scale,
         alpha,
         show_name: d >= 3.5,
-        show_distance: d >= 15.0,
+        show_distance: d >= 10.0,
         vertical_offset_uu: 38.0 + 18.0 * far_t,
     }
 }
@@ -150,95 +219,17 @@ pub fn show_friendly_esp(server: ServerPlayerVisibility, client: ClientPlayerMod
     server != ServerPlayerVisibility::Off && client == ClientPlayerMode::MapAndEsp
 }
 
-/// Decodes `mapplayers` or `plist` server wire payloads into `Vec<LivePlayerEntry>`.
-/// Accepts both:
-/// - `mapplayers`: `steam64|name|tribe|tribe_id|x|y|z|yaw|hp_pct|flags;...`
-/// - `plist` (blueprint): `pid|team|x|y|z|yaw|hp_pct|flags|name|tribe;...`
+/// Decodes one `mapplayers` (canonical `<seq>/<total> steam64|player_id|tribe_id|x|y|z|yaw|hp_pct|flags|name`)
+/// or legacy `plist` wire payload into `Vec<LivePlayerEntry>` using the shared `ark_contracts::map_social` contract.
 pub fn decode_players_msg(arg: &str, local_tribe_id: i32) -> Vec<LivePlayerEntry> {
-    let mut out = Vec::new();
-    for entry in arg.split(';') {
-        let e = entry.trim();
-        if e.is_empty() {
-            continue;
-        }
-        let cols: Vec<&str> = e.split('|').collect();
-        if cols.len() < 9 {
-            continue;
-        }
-        // Distinguish `plist` (cols[1] is numeric team ID, cols[2..=4] are x/y/z) vs
-        // `mapplayers` (cols[1] is player name, cols[4..=6] are x/y/z).
-        let is_plist = cols[1].trim().parse::<i32>().is_ok()
-            && cols[2].trim().parse::<f32>().is_ok()
-            && cols[3].trim().parse::<f32>().is_ok()
-            && cols[4].trim().parse::<f32>().is_ok();
-
-        let parsed = if is_plist {
-            let pid = cols[0].trim().parse::<i64>().unwrap_or(0);
-            let steam_id = if pid > 76561190000000000 { pid as u64 } else { 0 };
-            let tribe_id = cols[1].trim().parse::<i32>().unwrap_or(0);
-            let (Ok(x), Ok(y), Ok(z), Ok(yaw)) = (
-                cols[2].trim().parse::<f32>(),
-                cols[3].trim().parse::<f32>(),
-                cols[4].trim().parse::<f32>(),
-                cols[5].trim().parse::<f32>(),
-            ) else {
-                continue;
-            };
-            let hp_pct = cols[6].trim().parse::<f32>().unwrap_or(100.0).clamp(0.0, 100.0);
-            let flags = cols[7].trim().parse::<u32>().unwrap_or(1);
-            let name = cols[8].trim().to_string();
-            let tribe = cols.get(9).map(|s| s.trim().to_string()).unwrap_or_default();
-            (steam_id, pid, name, tribe, tribe_id, [x, y, z], yaw, hp_pct, flags)
-        } else if cols.len() >= 10 {
-            let steam_id = cols[0].trim().parse::<u64>().unwrap_or(0);
-            let name = cols[1].trim().to_string();
-            let tribe = cols[2].trim().to_string();
-            let tribe_id = cols[3].trim().parse::<i32>().unwrap_or(0);
-            let (Ok(x), Ok(y), Ok(z), Ok(yaw)) = (
-                cols[4].trim().parse::<f32>(),
-                cols[5].trim().parse::<f32>(),
-                cols[6].trim().parse::<f32>(),
-                cols[7].trim().parse::<f32>(),
-            ) else {
-                continue;
-            };
-            let hp_pct = cols[8].trim().parse::<f32>().unwrap_or(100.0).clamp(0.0, 100.0);
-            let flags = cols[9].trim().parse::<u32>().unwrap_or(1);
-            (steam_id, steam_id as i64, name, tribe, tribe_id, [x, y, z], yaw, hp_pct, flags)
-        } else {
-            continue;
-        };
-
-        let (steam_id, pid, name, tribe, tribe_id, world, yaw_deg, hp_pct, flags) = parsed;
-        if !world.iter().all(|v| v.is_finite()) {
-            continue;
-        }
-        let alive = (flags & 1) != 0;
-        let riding = (flags & 2) != 0;
-        let has_shoulder_pet = (flags & 4) != 0;
-        let is_ally = (flags & 16) != 0;
-        let is_tribe = local_tribe_id >= 50_000 && tribe_id == local_tribe_id;
-        out.push(LivePlayerEntry {
-            steam_id,
-            pid,
-            name,
-            tribe,
-            tribe_id,
-            world,
-            yaw_deg,
-            hp_pct,
-            alive,
-            riding,
-            has_shoulder_pet,
-            is_tribe,
-            is_ally,
-            from_local_pawn: false,
-        });
-    }
-    out
+    decode_mapplayers_chunk(arg)
+        .players
+        .into_iter()
+        .map(|w| entry_from_wire(w, local_tribe_id))
+        .collect()
 }
 
-/// Blends smooth 60/144 Hz local replicated pawn coordinates over server-streamed positions when in range.
+/// Blends smooth 60–144 Hz local replicated pawn coordinates over server-streamed positions when in range.
 #[allow(dead_code)]
 pub fn merge_local_pawn_position(
     players: &mut [LivePlayerEntry],
@@ -259,6 +250,719 @@ pub fn merge_local_pawn_position(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Stateful Friend ESP Tracker: Multi-Chunk Reassembly + 60–144 Hz Local Actor
+// Fusion + Smooth Bounded Dead-Reckoning
+// ---------------------------------------------------------------------------
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PlayerKey {
+    Steam(u64),
+    Pid(i64),
+    NameHash(u64),
+}
+
+#[allow(dead_code)]
+fn key_for_entry(e: &LivePlayerEntry) -> PlayerKey {
+    if e.steam_id != 0 {
+        PlayerKey::Steam(e.steam_id)
+    } else if e.pid > 0 {
+        PlayerKey::Pid(e.pid)
+    } else {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for b in e.name.bytes() {
+            h ^= u64::from(b.to_ascii_lowercase());
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        PlayerKey::NameHash(h)
+    }
+}
+
+/// Live replicated `AShooterCharacter` transform & identity sample read on the Game Thread at 60–144 Hz.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct LocalPawnSample {
+    pub linked_player_id: u64,
+    pub name: String,
+    pub tribe_id: i32,
+    pub world: [f32; 3],
+    pub yaw_deg: f32,
+    pub head_z_offset_uu: f32,
+    pub riding: bool,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+struct TrackedFriend {
+    entry: LivePlayerEntry,
+    server_pos: [f32; 3],
+    server_vel: [f32; 3],
+    server_yaw_deg: f32,
+    last_server_s: f64,
+    smoothed_pos: [f32; 3],
+    local_head_z_offset: Option<f32>,
+    local_bound_until_s: f64,
+    local_updated_this_frame: bool,
+}
+
+/// Pure mounted-vs-on-foot head anchor calculation (offline unit-testable).
+/// Ensures a friend riding a giant dino (Rex, Giga, Wyvern, Bronto) always has their overhead
+/// blip floating cleanly above the rider/mount instead of buried inside the dino mesh.
+#[allow(dead_code)]
+pub fn compute_mounted_head_position(
+    survivor_loc: Option<[f32; 3]>,
+    survivor_half_h: f32,
+    dino_loc: Option<[f32; 3]>,
+    dino_half_h: f32,
+) -> Option<([f32; 3], f32)> {
+    let sh = if survivor_half_h.is_finite() { survivor_half_h.clamp(40.0, 220.0) } else { 96.0 };
+    let dh = if dino_half_h.is_finite() { dino_half_h.clamp(40.0, 1200.0) } else { 140.0 };
+    match (survivor_loc, dino_loc) {
+        (Some(sl), Some(dl)) if sl.iter().all(|v| v.is_finite()) && dl.iter().all(|v| v.is_finite()) => {
+            let hdist = ((sl[0] - dl[0]).powi(2) + (sl[1] - dl[1]).powi(2)).sqrt();
+            if hdist <= 2_500.0 {
+                let top_z = (sl[2] + sh + 24.0).max(dl[2] + dh + 28.0);
+                let z_off = (top_z - sl[2]).clamp(95.0, 560.0);
+                Some((sl, z_off))
+            } else {
+                let z_off = (dh + 68.0).clamp(130.0, 560.0);
+                Some((dl, z_off))
+            }
+        }
+        (Some(sl), None) if sl.iter().all(|v| v.is_finite()) => {
+            Some((sl, (sh + 24.0).clamp(95.0, 220.0)))
+        }
+        (None, Some(dl)) if dl.iter().all(|v| v.is_finite()) => {
+            Some((dl, (dh + 68.0).clamp(130.0, 560.0)))
+        }
+        _ => None,
+    }
+}
+
+#[inline]
+fn vec_dist(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+#[allow(dead_code)]
+#[inline]
+fn lerp_angle_deg(from: f32, to: f32, alpha: f32) -> f32 {
+    let diff = (to - from + 540.0).rem_euclid(360.0) - 180.0;
+    (from + diff * alpha).rem_euclid(360.0)
+}
+
+/// Complete, self-contained friend tracker for `map/mod.rs`:
+/// - Multi-chunk `mapplayers` reassembly without mid-transfer flicker.
+/// - `mapmeta` / `map_policy` policy & admin state decoding.
+/// - 60–144 Hz local replicated `AShooterCharacter` + `RidingDino` fusion.
+/// - Critically-damped interpolation + bounded velocity prediction + teleport snap for distant friends.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct FriendEspTracker {
+    assembler: MapPlayersAssembler,
+    server_policy: ServerPlayerVisibility,
+    server_admin: bool,
+    bed_remote_wake: bool,
+    tracks: HashMap<PlayerKey, TrackedFriend>,
+    order: Vec<PlayerKey>,
+    cached_players: Vec<LivePlayerEntry>,
+    clock_s: f64,
+}
+
+impl Default for FriendEspTracker {
+    fn default() -> Self {
+        Self {
+            assembler: MapPlayersAssembler::default(),
+            server_policy: ServerPlayerVisibility::Tribe,
+            server_admin: false,
+            bed_remote_wake: false,
+            tracks: HashMap::new(),
+            order: Vec::new(),
+            cached_players: Vec::new(),
+            clock_s: 0.0,
+        }
+    }
+}
+
+#[allow(dead_code)]
+impl FriendEspTracker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn clear(&mut self) {
+        self.assembler.reset();
+        self.tracks.clear();
+        self.order.clear();
+        self.cached_players.clear();
+        self.server_admin = false;
+        self.bed_remote_wake = false;
+    }
+
+    pub fn server_policy(&self) -> ServerPlayerVisibility {
+        self.server_policy
+    }
+
+    pub fn server_admin(&self) -> bool {
+        self.server_admin
+    }
+
+    pub fn bed_remote_wake(&self) -> bool {
+        self.bed_remote_wake
+    }
+
+    pub fn players(&self) -> &[LivePlayerEntry] {
+        &self.cached_players
+    }
+
+    /// Applies a `mapmeta <policy>|<is_admin>|<bed_remote_wake>` server message.
+    pub fn on_mapmeta(&mut self, arg: &str) -> bool {
+        let Some(meta) = decode_mapmeta(arg) else {
+            return false;
+        };
+        self.server_policy = ServerPlayerVisibility::from(meta.players_visible);
+        self.server_admin = meta.is_admin;
+        self.bed_remote_wake = meta.bed_remote_wake;
+        true
+    }
+
+    /// Applies a legacy `map_policy <off|tribe|all>` message.
+    pub fn on_map_policy(&mut self, arg: &str) {
+        self.server_policy = ServerPlayerVisibility::parse(arg);
+    }
+
+    /// Feeds one `mapplayers` (or legacy `plist`) wire payload. Multi-chunk snapshots commit
+    /// atomically once all chunks arrive, returning `true` when the roster updated.
+    pub fn on_mapplayers(&mut self, arg: &str, local_tribe_id: i32) -> bool {
+        let Some(wire_players) = self.assembler.push(arg) else {
+            return false;
+        };
+        let mut next_order = Vec::with_capacity(wire_players.len());
+        let mut seen = HashSet::with_capacity(wire_players.len());
+
+        for wp in wire_players {
+            let entry = entry_from_wire(wp, local_tribe_id);
+            let key = key_for_entry(&entry);
+            if !seen.insert(key) {
+                continue;
+            }
+            next_order.push(key);
+
+            if let Some(tr) = self.tracks.get_mut(&key) {
+                let dt_srv = (self.clock_s - tr.last_server_s) as f32;
+                let jump = vec_dist(entry.world, tr.server_pos);
+                if jump > TELEPORT_SNAP_UU {
+                    tr.smoothed_pos = entry.world;
+                    tr.server_vel = [0.0; 3];
+                } else if dt_srv > 0.02 && dt_srv < 1.5 {
+                    let mut vx = (entry.world[0] - tr.server_pos[0]) / dt_srv;
+                    let mut vy = (entry.world[1] - tr.server_pos[1]) / dt_srv;
+                    let mut vz = (entry.world[2] - tr.server_pos[2]) / dt_srv;
+                    let spd = (vx * vx + vy * vy + vz * vz).sqrt();
+                    if spd > MAX_PREDICT_SPEED_UU_S {
+                        let s = MAX_PREDICT_SPEED_UU_S / spd;
+                        vx *= s;
+                        vy *= s;
+                        vz *= s;
+                    }
+                    tr.server_vel = [
+                        0.65 * vx + 0.35 * tr.server_vel[0],
+                        0.65 * vy + 0.35 * tr.server_vel[1],
+                        0.65 * vz + 0.35 * tr.server_vel[2],
+                    ];
+                } else {
+                    tr.server_vel = [0.0; 3];
+                }
+
+                let keep_local = tr.entry.from_local_pawn && self.clock_s <= tr.local_bound_until_s;
+                tr.server_pos = entry.world;
+                tr.server_yaw_deg = entry.yaw_deg;
+                tr.last_server_s = self.clock_s;
+
+                tr.entry.steam_id = entry.steam_id;
+                tr.entry.pid = entry.pid;
+                if !entry.name.is_empty() {
+                    tr.entry.name = entry.name;
+                }
+                if !entry.tribe.is_empty() {
+                    tr.entry.tribe = entry.tribe;
+                }
+                tr.entry.tribe_id = entry.tribe_id;
+                tr.entry.hp_pct = entry.hp_pct;
+                tr.entry.alive = entry.alive;
+                tr.entry.has_shoulder_pet = entry.has_shoulder_pet;
+                tr.entry.is_tribe = entry.is_tribe;
+                tr.entry.is_ally = entry.is_ally;
+                if !keep_local {
+                    tr.entry.riding = entry.riding;
+                    tr.entry.world = tr.smoothed_pos;
+                }
+            } else {
+                let pos = entry.world;
+                let yaw = entry.yaw_deg;
+                self.tracks.insert(
+                    key,
+                    TrackedFriend {
+                        entry,
+                        server_pos: pos,
+                        server_vel: [0.0; 3],
+                        server_yaw_deg: yaw,
+                        last_server_s: self.clock_s,
+                        smoothed_pos: pos,
+                        local_head_z_offset: None,
+                        local_bound_until_s: -1.0,
+                        local_updated_this_frame: false,
+                    },
+                );
+            }
+        }
+
+        self.tracks.retain(|k, _| seen.contains(k));
+        self.order = next_order;
+        self.rebuild_cache();
+        true
+    }
+
+    /// Pure offline-testable fusion of 60–144 Hz local replicated `AShooterCharacter` samples
+    /// onto tracked friends (matched by `LinkedPlayerDataID` -> `PlayerName` -> 6 m proximity).
+    pub fn apply_local_pawns(&mut self, samples: &[LocalPawnSample], local_tribe_id: i32) -> usize {
+        if samples.is_empty() || self.tracks.is_empty() {
+            return 0;
+        }
+        let mut claimed: HashSet<PlayerKey> = HashSet::new();
+        let mut matched = 0usize;
+
+        for s in samples {
+            if !s.world.iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            // 1. Primary match: exact ARK LinkedPlayerDataID == pid.
+            let mut target_key = if s.linked_player_id > 0 {
+                self.order.iter().copied().find(|k| {
+                    !claimed.contains(k)
+                        && self
+                            .tracks
+                            .get(k)
+                            .is_some_and(|t| t.entry.pid > 0 && t.entry.pid as u64 == s.linked_player_id)
+                })
+            } else {
+                None
+            };
+            // 2. Secondary match: case-insensitive PlayerName.
+            if target_key.is_none() && !s.name.is_empty() {
+                target_key = self.order.iter().copied().find(|k| {
+                    !claimed.contains(k)
+                        && self
+                            .tracks
+                            .get(k)
+                            .is_some_and(|t| !t.entry.name.is_empty() && t.entry.name.eq_ignore_ascii_case(&s.name))
+                });
+            }
+            // 3. Tertiary match: closest unclaimed player within 6 m (matching tribe if known).
+            if target_key.is_none() {
+                let mut best: Option<(f32, PlayerKey)> = None;
+                for &k in &self.order {
+                    if claimed.contains(&k) {
+                        continue;
+                    }
+                    let Some(tr) = self.tracks.get(&k) else { continue };
+                    if s.tribe_id >= WILD_TEAM_MAX && tr.entry.tribe_id >= WILD_TEAM_MAX && s.tribe_id != tr.entry.tribe_id {
+                        continue;
+                    }
+                    let d = vec_dist(tr.smoothed_pos, s.world);
+                    if d <= LOCAL_PROXIMITY_MATCH_UU && best.is_none_or(|(bd, _)| d < bd) {
+                        best = Some((d, k));
+                    }
+                }
+                target_key = best.map(|(_, k)| k);
+            }
+
+            if let Some(key) = target_key {
+                claimed.insert(key);
+                if let Some(tr) = self.tracks.get_mut(&key) {
+                    tr.smoothed_pos = s.world;
+                    tr.entry.world = s.world;
+                    if s.yaw_deg.is_finite() {
+                        tr.entry.yaw_deg = s.yaw_deg;
+                        tr.server_yaw_deg = s.yaw_deg;
+                    }
+                    tr.entry.riding = s.riding;
+                    tr.entry.from_local_pawn = true;
+                    if local_tribe_id >= WILD_TEAM_MAX && s.tribe_id == local_tribe_id {
+                        tr.entry.is_tribe = true;
+                    }
+                    tr.local_head_z_offset = Some(s.head_z_offset_uu.clamp(95.0, 560.0));
+                    tr.local_bound_until_s = self.clock_s + LOCAL_HOLD_S;
+                    tr.local_updated_this_frame = true;
+                    matched += 1;
+                }
+            }
+        }
+
+        if matched > 0 {
+            self.rebuild_cache();
+        }
+        matched
+    }
+
+    /// Scans live replicated `AShooterCharacter` actors in `UWorld` on the Game Thread every frame
+    /// (60–144 Hz) and fuses their exact transforms and mounted dino clearances onto tracked friends.
+    ///
+    /// # Safety
+    /// Must be called on the Game Thread with a valid `AShooterPlayerController*`.
+    pub unsafe fn sync_local_pawns(&mut self, pc: *mut c_void, local_tribe_id: i32) -> usize {
+        if self.tracks.is_empty() || (pc as usize) < 0x10000 {
+            return 0;
+        }
+        let samples = unsafe { local_scan::read_local_replicated_pawns(pc) };
+        self.apply_local_pawns(&samples, local_tribe_id)
+    }
+
+    /// Advances smooth interpolation and bounded velocity dead-reckoning for remote friends.
+    /// Call once per frame after `sync_local_pawns`.
+    pub fn step_smoothing(&mut self, dt_s: f32) {
+        let dt = if dt_s.is_finite() { dt_s.clamp(0.0, 0.1) } else { 0.016 };
+        self.clock_s += dt as f64;
+        let alpha = 1.0 - (-SMOOTH_RATE * dt).exp();
+
+        for tr in self.tracks.values_mut() {
+            if tr.local_updated_this_frame {
+                tr.local_updated_this_frame = false;
+                continue;
+            }
+            if self.clock_s > tr.local_bound_until_s {
+                tr.entry.from_local_pawn = false;
+                tr.local_head_z_offset = None;
+            }
+            if !tr.entry.from_local_pawn {
+                let extrap_dt = ((self.clock_s - tr.last_server_s) as f32).clamp(0.0, MAX_PREDICT_DT_S);
+                let target = [
+                    tr.server_pos[0] + tr.server_vel[0] * extrap_dt,
+                    tr.server_pos[1] + tr.server_vel[1] * extrap_dt,
+                    tr.server_pos[2] + tr.server_vel[2] * extrap_dt,
+                ];
+                if vec_dist(target, tr.smoothed_pos) > TELEPORT_SNAP_UU {
+                    tr.smoothed_pos = target;
+                } else {
+                    tr.smoothed_pos[0] += (target[0] - tr.smoothed_pos[0]) * alpha;
+                    tr.smoothed_pos[1] += (target[1] - tr.smoothed_pos[1]) * alpha;
+                    tr.smoothed_pos[2] += (target[2] - tr.smoothed_pos[2]) * alpha;
+                }
+                tr.entry.world = tr.smoothed_pos;
+                tr.entry.yaw_deg = lerp_angle_deg(tr.entry.yaw_deg, tr.server_yaw_deg, alpha);
+            }
+        }
+        self.rebuild_cache();
+    }
+
+    /// Draws smoothed & locally-fused through-rocks/ground friend blips into `DrawList`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &self,
+        list: &mut DrawList,
+        local_steam_id: u64,
+        local_tribe_id: i32,
+        cam_loc: [f32; 3],
+        vp: &[[f32; 4]; 4],
+        client_mode: ClientPlayerMode,
+    ) {
+        if !show_friendly_esp(self.server_policy, client_mode) {
+            return;
+        }
+        for key in &self.order {
+            let Some(tr) = self.tracks.get(key) else { continue };
+            draw_one_friend(
+                list,
+                &tr.entry,
+                tr.local_head_z_offset,
+                local_steam_id,
+                local_tribe_id,
+                cam_loc,
+                vp,
+                self.server_policy,
+            );
+        }
+    }
+
+    fn rebuild_cache(&mut self) {
+        self.cached_players.clear();
+        self.cached_players.reserve(self.order.len());
+        for key in &self.order {
+            if let Some(tr) = self.tracks.get(key) {
+                self.cached_players.push(tr.entry.clone());
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Live Game Thread `AShooterCharacter` Scanner (PDB-Verified Offsets Only)
+// ---------------------------------------------------------------------------
+
+#[allow(dead_code)]
+mod local_scan {
+    use super::{LocalPawnSample, compute_mounted_head_position};
+    use crate::game::field::{
+        AActor_RootComponent, AActor_TargetingTeam, ACharacter_CapsuleComponent,
+        AShooterCharacter_LinkedPlayerDataID, AShooterCharacter_PlayerName,
+        AShooterCharacter_RidingDino, UCapsuleComponent_CapsuleHalfHeight,
+        USceneComponent_RelativeRotation, USceneComponent_RelativeScale3D,
+    };
+    use crate::ue::{FString, TArray, actor_location, pawn_of, read, read_fstring, sym};
+    use core::ffi::c_void;
+    use std::sync::OnceLock;
+
+    const SYM_GET_WORLD: &str = "?GetWorld@AActor@@UEBAPEAVUWorld@@XZ";
+    const SYM_GET_PLAYER_CHAR: &str =
+        "?GetPlayerCharacter@AShooterPlayerController@@QEBAPEAVAShooterCharacter@@XZ";
+    const SYM_GET_ALL_ACTORS: &str = "?GetAllActorsOfClass@UGameplayStatics@@SAXPEAVUObject@@V?$TSubclassOf@VAActor@@@@AEAV?$TArray@PEAVAActor@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z";
+    const SYM_SHOOTER_CHAR_CLASS: &str = "?StaticClass@AShooterCharacter@@SAPEAVUClass@@XZ";
+    const SYM_WEAK_PTR_GET: &str = "?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ";
+    const SYM_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
+
+    type GetWorldFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
+    type GetPlayerCharFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
+    type StaticClassFn = unsafe extern "system" fn() -> *mut c_void;
+    type GetAllActorsFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut TArray<*mut c_void>);
+    type WeakGetFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
+    type FreeFn = unsafe extern "system" fn(*mut c_void);
+
+    struct LocalPawnFns {
+        get_world: GetWorldFn,
+        get_player_char: Option<GetPlayerCharFn>,
+        shooter_char_class: StaticClassFn,
+        get_all_actors: GetAllActorsFn,
+        weak_get: Option<WeakGetFn>,
+        free: FreeFn,
+    }
+
+    static LOCAL_PAWN_FNS: OnceLock<Option<LocalPawnFns>> = OnceLock::new();
+
+    fn local_pawn_fns() -> Option<&'static LocalPawnFns> {
+        LOCAL_PAWN_FNS
+            .get_or_init(|| {
+                let (Some(gw), Some(cls), Some(get_all), Some(free)) = (
+                    sym(SYM_GET_WORLD),
+                    sym(SYM_SHOOTER_CHAR_CLASS),
+                    sym(SYM_GET_ALL_ACTORS),
+                    sym(SYM_FREE),
+                ) else {
+                    return None;
+                };
+                Some(unsafe {
+                    LocalPawnFns {
+                        get_world: std::mem::transmute(gw),
+                        get_player_char: sym(SYM_GET_PLAYER_CHAR).map(|a| std::mem::transmute(a)),
+                        shooter_char_class: std::mem::transmute(cls),
+                        get_all_actors: std::mem::transmute(get_all),
+                        weak_get: sym(SYM_WEAK_PTR_GET).map(|a| std::mem::transmute(a)),
+                        free: std::mem::transmute(free),
+                    }
+                })
+            })
+            .as_ref()
+    }
+
+    unsafe fn read_fstring_safe(base: *const c_void, off: usize) -> String {
+        let fs = unsafe { &*((base as *const u8).add(off) as *const FString) };
+        if (fs.data as usize) < 0x10000 || fs.num <= 1 || fs.num > 128 || fs.max < fs.num || fs.max > 512 {
+            return String::new();
+        }
+        read_fstring(fs)
+    }
+
+    unsafe fn actor_capsule_half_height(actor: *const c_void, fallback: f32) -> f32 {
+        if (actor as usize) < 0x10000 {
+            return fallback;
+        }
+        let cap: *const c_void = unsafe { read(actor, ACharacter_CapsuleComponent) };
+        if (cap as usize) < 0x10000 {
+            return fallback;
+        }
+        let half_h: f32 = unsafe { read(cap, UCapsuleComponent_CapsuleHalfHeight) };
+        let scale: [f32; 3] = unsafe { read(cap, USceneComponent_RelativeScale3D) };
+        if half_h.is_finite() && half_h > 10.0 && half_h < 2_000.0 && scale[2].is_finite() {
+            (half_h * scale[2].abs().clamp(0.1, 10.0)).clamp(30.0, 1_200.0)
+        } else {
+            fallback
+        }
+    }
+
+    unsafe fn actor_yaw_deg(actor: *const c_void) -> f32 {
+        if (actor as usize) < 0x10000 {
+            return 0.0;
+        }
+        let root: *const c_void = unsafe { read(actor, AActor_RootComponent) };
+        if (root as usize) < 0x10000 {
+            return 0.0;
+        }
+        let rot: [f32; 3] = unsafe { read(root, USceneComponent_RelativeRotation) };
+        if rot[1].is_finite() { rot[1] } else { 0.0 }
+    }
+
+    pub(super) unsafe fn read_local_replicated_pawns(pc: *mut c_void) -> Vec<LocalPawnSample> {
+        let Some(f) = local_pawn_fns() else {
+            return Vec::new();
+        };
+        let world = unsafe { (f.get_world)(pc) };
+        if (world as usize) < 0x10000 {
+            return Vec::new();
+        }
+        let cls = unsafe { (f.shooter_char_class)() };
+        if (cls as usize) < 0x10000 {
+            return Vec::new();
+        }
+        let local_pawn = pawn_of(pc) as usize;
+        let local_surv = f
+            .get_player_char
+            .map(|g| unsafe { g(pc) } as usize)
+            .filter(|&p| p >= 0x10000)
+            .unwrap_or(local_pawn);
+
+        let mut arr = TArray::<*mut c_void>::empty();
+        unsafe { (f.get_all_actors)(world, cls, &mut arr) };
+
+        let mut out = Vec::new();
+        if (arr.data as usize) >= 0x10000 && arr.num > 0 && arr.num <= 256 {
+            for i in 0..arr.num as usize {
+                let actor = unsafe { *arr.data.add(i) };
+                let addr = actor as usize;
+                if addr < 0x10000 || addr == local_surv || addr == local_pawn {
+                    continue;
+                }
+                let surv_loc = actor_location(actor);
+                let surv_half_h = unsafe { actor_capsule_half_height(actor, 96.0) };
+                let dino = f
+                    .weak_get
+                    .map(|wg| unsafe { wg((actor as *const u8).add(AShooterCharacter_RidingDino).cast()) })
+                    .filter(|&d| (d as usize) >= 0x10000);
+                let riding = dino.is_some();
+                let dino_loc = dino.and_then(|d| actor_location(d));
+                let dino_half_h = dino.map_or(140.0, |d| unsafe { actor_capsule_half_height(d, 140.0) });
+
+                let Some((world_pos, head_z_offset_uu)) =
+                    compute_mounted_head_position(surv_loc, surv_half_h, dino_loc, dino_half_h)
+                else {
+                    continue;
+                };
+                let yaw_deg = if let Some(d) = dino {
+                    unsafe { actor_yaw_deg(d) }
+                } else {
+                    unsafe { actor_yaw_deg(actor) }
+                };
+                let linked_player_id: u64 = unsafe { read(actor, AShooterCharacter_LinkedPlayerDataID) };
+                let tribe_id: i32 = unsafe { read(actor, AActor_TargetingTeam) };
+                let name = unsafe { read_fstring_safe(actor, AShooterCharacter_PlayerName) };
+
+                out.push(LocalPawnSample {
+                    linked_player_id,
+                    name,
+                    tribe_id,
+                    world: world_pos,
+                    yaw_deg,
+                    head_z_offset_uu,
+                    riding,
+                });
+            }
+        }
+
+        if !arr.data.is_null() {
+            unsafe { (f.free)(arr.data.cast()) };
+        }
+        out
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Clean Always-Visible Through-Rocks/Ground Overhead Friend Renderer
+// ---------------------------------------------------------------------------
+
+#[allow(clippy::too_many_arguments)]
+fn draw_one_friend(
+    list: &mut DrawList,
+    p: &LivePlayerEntry,
+    local_head_z_offset: Option<f32>,
+    local_steam_id: u64,
+    local_tribe_id: i32,
+    cam_loc: [f32; 3],
+    vp: &[[f32; 4]; 4],
+    server_policy: ServerPlayerVisibility,
+) {
+    if local_steam_id != 0 && p.steam_id == local_steam_id {
+        return;
+    }
+    if server_policy == ServerPlayerVisibility::Tribe && !p.is_friendly(local_tribe_id) {
+        return;
+    }
+    // Skip unspawned origin entries with no valid location yet.
+    if !p.world.iter().all(|v| v.is_finite())
+        || (!p.alive && p.world[0] == 0.0 && p.world[1] == 0.0 && p.world[2] == 0.0)
+    {
+        return;
+    }
+
+    let dist_m = vec_dist(cam_loc, p.world) / 100.0;
+    let style = friendly_esp_style(dist_m);
+    let head_z = match local_head_z_offset {
+        Some(local_z) => p.world[2] + local_z + (style.vertical_offset_uu - 38.0).max(0.0),
+        None => {
+            let base_head = if p.riding { 185.0 } else { 110.0 };
+            p.world[2] + base_head + style.vertical_offset_uu
+        }
+    };
+    let head = [p.world[0], p.world[1], head_z];
+
+    let cx = head[0] * vp[0][0] + head[1] * vp[1][0] + head[2] * vp[2][0] + vp[3][0];
+    let cy = head[0] * vp[0][1] + head[1] * vp[1][1] + head[2] * vp[2][1] + vp[3][1];
+    let cw = head[0] * vp[0][3] + head[1] * vp[1][3] + head[2] * vp[2][3] + vp[3][3];
+    if !cw.is_finite() || cw <= 1.0 {
+        return;
+    }
+    let sx = ((cx / cw) * 0.5 + 0.5) * list.clip_x;
+    let sy = (0.5 - (cy / cw) * 0.5) * list.clip_y;
+    if sx < -40.0 || sx > list.clip_x + 40.0 || sy < -40.0 || sy > list.clip_y + 40.0 {
+        return;
+    }
+
+    let alpha = if p.alive { style.alpha } else { style.alpha * 0.58 };
+    let base_col = if !p.alive {
+        FRIEND_DEAD_COLOR
+    } else if p.is_tribe {
+        FRIEND_TRIBE_COLOR
+    } else {
+        FRIEND_SKY_COLOR
+    };
+    let marker_col = base_col.with_alpha(alpha);
+    let out_col = palette::OUTLINE_DARK.with_alpha(alpha * 0.85);
+
+    // Compact ARK-native diamond pip with 1 px dark outline (zero neon glow blob, zero webpage box!).
+    let marker_sz = (style.dot_radius_px * 1.12).clamp(2.4, 8.4);
+    list.draw_marker_shape(sx, sy, marker_sz, MarkerShape::Metal, marker_col, out_col);
+
+    if style.show_name && !p.name.is_empty() {
+        let label = match (p.alive, style.show_distance) {
+            (true, true) => format!("{}  {}", p.name, format_distance(dist_m)),
+            (true, false) => p.name.clone(),
+            (false, true) => format!("{} (Dead)  {}", p.name, format_distance(dist_m)),
+            (false, false) => format!("{} (Dead)", p.name),
+        };
+        let text_y = sy - marker_sz - 10.0 * style.font_scale;
+        // Pure shadowed ARK HUD text matching native tribe nameplates (always visible through rocks & ground).
+        list.draw_styled_text(
+            sx,
+            text_y,
+            &label,
+            TextStyle::UiSemiBold,
+            FontKind::Small,
+            style.font_scale,
+            base_col.with_alpha((alpha * 1.04).min(1.0)),
+            TextAlign::Center,
+            true,
+        );
+    }
+}
+
 /// Projects and draws distance-scaled through-walls friendly overhead ESP into `DrawList`.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_friendly_esp(
@@ -275,69 +979,16 @@ pub fn draw_friendly_esp(
         return;
     }
     for p in players {
-        if !p.alive {
-            continue;
-        }
-        if local_steam_id != 0 && p.steam_id == local_steam_id {
-            continue;
-        }
-        if server_policy == ServerPlayerVisibility::Tribe && !p.is_friendly(local_tribe_id) {
-            continue;
-        }
-        let dist_m = ((cam_loc[0] - p.world[0]).powi(2)
-            + (cam_loc[1] - p.world[1]).powi(2)
-            + (cam_loc[2] - p.world[2]).powi(2))
-        .sqrt()
-            / 100.0;
-        let style = friendly_esp_style(dist_m);
-        let head = [p.world[0], p.world[1], p.world[2] + 110.0 + style.vertical_offset_uu];
-
-        let cx = head[0] * vp[0][0] + head[1] * vp[1][0] + head[2] * vp[2][0] + vp[3][0];
-        let cy = head[0] * vp[0][1] + head[1] * vp[1][1] + head[2] * vp[2][1] + vp[3][1];
-        let cw = head[0] * vp[0][3] + head[1] * vp[1][3] + head[2] * vp[2][3] + vp[3][3];
-        if !cw.is_finite() || cw <= 1.0 {
-            continue;
-        }
-        let sx = ((cx / cw) * 0.5 + 0.5) * list.clip_x;
-        let sy = (0.5 - (cy / cw) * 0.5) * list.clip_y;
-        if sx < -40.0 || sx > list.clip_x + 40.0 || sy < -40.0 || sy > list.clip_y + 40.0 {
-            continue;
-        }
-
-        let base_col = if p.is_tribe { palette::TRIBE } else { palette::ALLY };
-        let marker_col = base_col.with_alpha(style.alpha);
-        let out_col = palette::OUTLINE_DARK.with_alpha(style.alpha * 0.85);
-
-        // Native ARK tribe/ally overhead diamond marker (distance-scaled, zero dark webpage pill boxes!).
-        let marker_sz = (style.dot_radius_px * 1.15).clamp(2.4, 8.6);
-        list.draw_marker_shape(sx, sy, marker_sz, MarkerShape::Metal, marker_col, out_col);
-
-        if style.show_name && !p.name.is_empty() {
-            let label = if style.show_distance {
-                format!("{}  {}", p.name, format_distance(dist_m))
-            } else {
-                p.name.clone()
-            };
-            let text_y = sy - marker_sz - 10.0 * style.font_scale;
-            // Pure shadowed ARK HUD text matching native tribe nameplates (ZERO rectangle box!).
-            list.draw_styled_text(
-                sx,
-                text_y,
-                &label,
-                TextStyle::UiSemiBold,
-                FontKind::Small,
-                style.font_scale,
-                base_col.with_alpha((style.alpha * 1.04).min(1.0)),
-                TextAlign::Center,
-                true,
-            );
-        }
+        draw_one_friend(list, p, None, local_steam_id, local_tribe_id, cam_loc, vp, server_policy);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hud::beacons::tests::mock_vp;
+    use crate::hud::draw_cmd::DrawCmd;
+    use ark_contracts::map_social::{encode_mapmeta, encode_mapplayers_chunks};
 
     #[test]
     fn smoothstep_friendly_esp_scales_large_afar_and_tiny_up_close() {
@@ -345,6 +996,7 @@ mod tests {
         let s15 = friendly_esp_style(15.0);
         let s100 = friendly_esp_style(100.0);
         let s350 = friendly_esp_style(350.0);
+        let s2000 = friendly_esp_style(2000.0);
 
         // Up close (< 3.5 m): tiny subtle dot, name hidden, low alpha.
         assert!(!s3.show_name);
@@ -364,17 +1016,35 @@ mod tests {
         assert!((s350.dot_radius_px - 7.5).abs() < 0.05);
         assert!((s350.font_scale - 1.08).abs() < 0.02);
         assert!((s350.alpha - 0.96).abs() < 0.02);
+
+        // Across the map (2 km): still clearly readable through mountains/terrain!
+        assert!(s2000.show_name && s2000.show_distance);
+        assert!(s2000.alpha >= 0.74);
+        assert!(s2000.dot_radius_px >= 4.8);
     }
 
     #[test]
-    fn server_policy_gates_client_visibility_and_decodes_both_wire_formats() {
+    fn server_policy_gates_client_visibility_and_decodes_canonical_and_legacy_formats() {
         assert!(!show_players_on_map(ServerPlayerVisibility::Off, ClientPlayerMode::MapAndEsp));
         assert!(!show_friendly_esp(ServerPlayerVisibility::Off, ClientPlayerMode::MapAndEsp));
         assert!(show_players_on_map(ServerPlayerVisibility::Tribe, ClientPlayerMode::MapOnly));
         assert!(!show_friendly_esp(ServerPlayerVisibility::Tribe, ClientPlayerMode::MapOnly));
         assert!(show_friendly_esp(ServerPlayerVisibility::Tribe, ClientPlayerMode::MapAndEsp));
 
-        // Decode `mapplayers` format
+        // Canonical server `mapplayers <seq>/<total> steam64|pid|tribe|x|y|z|yaw|hp|flags|name`
+        let p0 = decode_players_msg(
+            "1/1 76561198000000002|102|50001|1250|-3400|210|45|95|3|Sismeel",
+            50001,
+        );
+        assert_eq!(p0.len(), 1);
+        assert_eq!(p0[0].steam_id, 76561198000000002);
+        assert_eq!(p0[0].pid, 102);
+        assert_eq!(p0[0].tribe_id, 50001);
+        assert_eq!(p0[0].world, [1250.0, -3400.0, 210.0]);
+        assert_eq!(p0[0].name, "Sismeel");
+        assert!(p0[0].is_tribe && p0[0].alive && p0[0].riding);
+
+        // Legacy `mapplayers` named format
         let p1 = decode_players_msg(
             "76561198000000002|Sam|Apex|50001|1000|-2000|300|45|92|7",
             50001,
@@ -383,11 +1053,104 @@ mod tests {
         assert_eq!(p1[0].name, "Sam");
         assert!(p1[0].is_tribe && p1[0].alive && p1[0].riding && p1[0].has_shoulder_pet);
 
-        // Decode blueprint `plist` format
+        // Legacy `plist` format
         let p2 = decode_players_msg("42|50001|500|600|120|-30|80|1|Kira|Apex", 50001);
         assert_eq!(p2.len(), 1);
         assert_eq!(p2[0].name, "Kira");
         assert_eq!(p2[0].tribe, "Apex");
         assert!(p2[0].is_tribe && p2[0].alive && !p2[0].riding);
+    }
+
+    #[test]
+    fn tracker_reassembles_chunks_applies_mapmeta_smooths_snaps_and_fuses_local_pawns() {
+        let mut tracker = FriendEspTracker::new();
+        assert_eq!(tracker.server_policy(), ServerPlayerVisibility::Tribe);
+
+        // 1. Server sends `mapmeta all|1|0` -> unlocks non-tribe friend visibility & admin flag.
+        let meta_wire = encode_mapmeta(MapMeta {
+            players_visible: PlayersVisible::All,
+            is_admin: true,
+            bed_remote_wake: false,
+        });
+        assert!(tracker.on_mapmeta(meta_wire.strip_prefix("mapmeta ").unwrap()));
+        assert_eq!(tracker.server_policy(), ServerPlayerVisibility::All);
+        assert!(tracker.server_admin());
+        assert!(!tracker.bed_remote_wake());
+
+        // 2. Multi-chunk `mapplayers` round-trip (proves Sismeel is NOT put in outer space!).
+        let roster: Vec<WirePlayer> = (1..=10)
+            .map(|i| WirePlayer {
+                steam64: 76561198000000000 + i,
+                player_id: 200 + i as i64,
+                tribe_id: if i == 1 { 50001 } else { 90000 + i as i32 },
+                pos: [5000.0 + i as f32 * 200.0, -1000.0, 220.0],
+                yaw: 90.0,
+                hp_pct: 100,
+                flags: FLAG_ALIVE,
+                name: if i == 1 { "Sismeel".into() } else { format!("Friend_{i}") },
+                tribe: String::new(),
+            })
+            .collect();
+        let chunks = encode_mapplayers_chunks(&roster, 260);
+        assert!(chunks.len() >= 2);
+
+        for (idx, msg) in chunks.iter().enumerate() {
+            let committed = tracker.on_mapplayers(msg.strip_prefix("mapplayers ").unwrap(), 50001);
+            assert_eq!(committed, idx + 1 == chunks.len());
+        }
+        assert_eq!(tracker.players().len(), 10);
+        assert_eq!(tracker.players()[0].name, "Sismeel");
+        assert_eq!(tracker.players()[0].world, [5200.0, -1000.0, 220.0]);
+
+        // 3. Smooth remote interpolation between server ticks (no jarring jump on small movement).
+        tracker.step_smoothing(0.1);
+        let moved_msg = "1/1 76561198000000001|201|50001|5400|-1000|220|90|100|1|Sismeel";
+        assert!(tracker.on_mapplayers(moved_msg, 50001));
+        assert_eq!(tracker.players().len(), 1);
+        // Right after server update, smoothed_pos hasn't jumped discontinuously yet.
+        let before_step = tracker.players()[0].world[0];
+        tracker.step_smoothing(0.016);
+        let after_one_frame = tracker.players()[0].world[0];
+        assert!(after_one_frame > before_step && after_one_frame < 5480.0);
+
+        // 4. Teleport > 150 m snaps immediately instead of sliding across the island.
+        let tp_msg = "1/1 76561198000000001|201|50001|35000|-1000|220|90|100|1|Sismeel";
+        assert!(tracker.on_mapplayers(tp_msg, 50001));
+        assert!((tracker.players()[0].world[0] - 35000.0).abs() < 1.0);
+
+        // 5. 60–144 Hz Local replicated pawn fusion overrides position immediately with exact mount clearance!
+        let (mount_pos, mount_head_z) = compute_mounted_head_position(
+            Some([35120.0, -980.0, 360.0]),
+            96.0,
+            Some([35120.0, -980.0, 260.0]),
+            340.0,
+        )
+        .unwrap();
+        assert!(mount_head_z >= 260.0, "giant dino clearance must sit above dino top, got {mount_head_z}");
+        let fused = tracker.apply_local_pawns(
+            &[LocalPawnSample {
+                linked_player_id: 201,
+                name: "Sismeel".into(),
+                tribe_id: 50001,
+                world: mount_pos,
+                yaw_deg: 135.0,
+                head_z_offset_uu: mount_head_z,
+                riding: true,
+            }],
+            50001,
+        );
+        assert_eq!(fused, 1);
+        assert!(tracker.players()[0].from_local_pawn);
+        assert!(tracker.players()[0].riding);
+        assert_eq!(tracker.players()[0].world, mount_pos);
+
+        // 6. Through-rocks/ground draw renders crisp diamond + shadowed name + distance for friend!
+        let cam = [30000.0, -980.0, 260.0];
+        let vp = mock_vp(cam, 90.0, 16.0 / 9.0);
+        let mut list = DrawList::new(1920.0, 1080.0);
+        tracker.draw(&mut list, 76561198000000099, 50001, cam, &vp, ClientPlayerMode::MapAndEsp);
+        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text.contains("Sismeel") && text.contains("51 m"))));
+        // Verify ZERO dark webpage box rects behind friend nameplates.
+        assert!(!list.cmds.iter().any(|c| matches!(c, DrawCmd::Rect { .. })));
     }
 }

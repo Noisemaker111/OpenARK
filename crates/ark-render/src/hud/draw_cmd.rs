@@ -722,8 +722,15 @@ pub fn nine_slice_tris(
     out
 }
 
-/// Lowers a `DrawCmd::Beam` into a 2-pass Gaussian-falloff triangle strip (outer glow ribbon + bright inner core)
-/// for `SE_BLEND_Additive` rendering with zero textures.
+/// Number of vertical fade segments for `beam_to_fcanvas_tris` so the spire dissolves cleanly to 0 alpha.
+pub const BEAM_VERTICAL_BANDS: usize = 8;
+/// Outer aura width multiplier applied to `base_half_w`/`top_half_w` (keeps wisp hairline & restrained).
+pub const BEAM_OUTER_WIDTH_MULT: f32 = 1.15;
+/// Inner filament core width multiplier applied to `base_half_w`/`top_half_w`.
+pub const BEAM_CORE_WIDTH_MULT: f32 = 0.30;
+
+/// Lowers a `DrawCmd::Beam` into a restrained, multi-segment 2-pass atmospheric light wisp
+/// (narrow soft outer aura + razor-thin tapered filament core) dissolving cleanly to 0 alpha at the top.
 #[allow(clippy::too_many_arguments)]
 pub fn beam_to_fcanvas_tris(
     base_x: f32,
@@ -746,8 +753,8 @@ pub fn beam_to_fcanvas_tris(
     let nx = -dy / len;
     let ny = dx / len;
 
-    let mut out = Vec::with_capacity(24);
-    let bands = 4usize;
+    let bands = BEAM_VERTICAL_BANDS;
+    let mut out = Vec::with_capacity(bands * 8);
     let make_tri = |p0: [f32; 2], c0: Color, p1: [f32; 2], c1: Color, p2: [f32; 2], c2: Color| FCanvasUVTri {
         v0_pos: p0,
         v0_uv: [0.0, 0.0],
@@ -760,7 +767,7 @@ pub fn beam_to_fcanvas_tris(
         v2_color: c2.to_linear(),
     };
 
-    let mut push_ribbon = |width_mult: f32, peak_alpha: f32, base_col: Color| {
+    let mut push_ribbon = |width_mult: f32, peak_alpha: f32, falloff_pow: f32, base_col: Color| {
         if peak_alpha <= 0.001 {
             return;
         }
@@ -768,9 +775,9 @@ pub fn beam_to_fcanvas_tris(
         for i in 0..bands {
             let t0 = i as f32 / bands as f32;
             let t1 = (i + 1) as f32 / bands as f32;
-            // Smooth vertical decay: strongest at base, gently tapering to 0 at sky top.
-            let a0 = peak_alpha * (1.0 - t0).powf(1.55);
-            let a1 = peak_alpha * (1.0 - t1).powf(1.55);
+            // Smooth atmospheric vertical dissolve reaching exact 0 alpha at the spire tip (t = 1).
+            let a0 = peak_alpha * (1.0 - t0).powf(falloff_pow);
+            let a1 = if i + 1 == bands { 0.0 } else { peak_alpha * (1.0 - t1).powf(falloff_pow) };
             let hw0 = (base_half_w + (top_half_w - base_half_w) * t0) * width_mult;
             let hw1 = (base_half_w + (top_half_w - base_half_w) * t1) * width_mult;
 
@@ -793,16 +800,16 @@ pub fn beam_to_fcanvas_tris(
         }
     };
 
-    // Pass 1: Wide soft outer glow ribbon.
-    push_ribbon(2.4, glow_alpha, color);
-    // Pass 2: Bright white-tinted inner filament core.
+    // Pass 1: Narrow, low-opacity atmospheric outer aura.
+    push_ribbon(BEAM_OUTER_WIDTH_MULT, glow_alpha, 2.15, color);
+    // Pass 2: Subtle warm-tinted hairline filament core.
     let core_col = Color::rgba(
-        (color.r * 0.45 + 0.55).min(1.0),
-        (color.g * 0.45 + 0.55).min(1.0),
-        (color.b * 0.45 + 0.55).min(1.0),
+        (color.r * 0.68 + 0.28).min(1.0),
+        (color.g * 0.68 + 0.28).min(1.0),
+        (color.b * 0.68 + 0.26).min(1.0),
         1.0,
     );
-    push_ribbon(0.45, core_alpha, core_col);
+    push_ribbon(BEAM_CORE_WIDTH_MULT, core_alpha, 1.85, core_col);
     out
 }
 
@@ -819,20 +826,39 @@ mod tests {
     }
 
     #[test]
-    fn draw_list_records_commands_and_beam_lowers_to_finite_additive_tris() {
+    fn draw_list_records_commands_and_beam_lowers_to_restrained_atmospheric_tris() {
         let mut list = DrawList::new(1920.0, 1080.0);
         list.fill_rect(10.0, 20.0, 100.0, 40.0, palette::BG_SURFACE);
-        list.draw_beam(960.0, 720.0, 960.0, 120.0, 14.0, 6.0, palette::ACCENT_AMBER, 0.65, 0.38);
+        list.draw_beam(960.0, 720.0, 960.0, 320.0, 2.6, 0.55, Color::hex(0xD88A7E, 1.0), 0.38, 0.17);
         list.draw_text_centered(60.0, 40.0, "Hello", FontKind::Normal, 1.0, palette::TEXT_PRIMARY, true, true);
         assert_eq!(list.cmds.len(), 3);
 
-        let tris = beam_to_fcanvas_tris(960.0, 720.0, 960.0, 120.0, 14.0, 6.0, palette::ACCENT_AMBER, 0.65, 0.38);
-        // 2 passes * 4 bands * 4 triangles = 32 triangles
-        assert_eq!(tris.len(), 32);
+        let tris = beam_to_fcanvas_tris(
+            960.0,
+            720.0,
+            960.0,
+            320.0,
+            2.6,
+            0.55,
+            Color::hex(0xD88A7E, 1.0),
+            0.38,
+            0.17,
+        );
+        // 2 passes * 8 bands * 4 triangles = 64 triangles
+        assert_eq!(tris.len(), BEAM_VERTICAL_BANDS * 8);
         assert!(tris.iter().all(|t| t.v0_pos[0].is_finite() && t.v1_pos[1].is_finite() && t.v2_color[3].is_finite()));
-        // Edge vertices fade to zero alpha for soft Gaussian look.
-        assert!((tris[0].v0_color[3]).abs() < 1e-6);
-        assert!(tris[0].v1_color[3] > 0.3);
+        // Outer edge vertices fade to exact 0 alpha, spine starts at low atmospheric alpha.
+        assert!(tris[0].v0_color[3].abs() < 1e-6);
+        assert!((tris[0].v1_color[3] - 0.17).abs() < 1e-4);
+        // Outer ribbon full width stays <= 8 px (restrained wisp, never a fat neon laser).
+        let min_x = tris.iter().flat_map(|t| [t.v0_pos[0], t.v1_pos[0], t.v2_pos[0]]).fold(f32::INFINITY, f32::min);
+        let max_x = tris.iter().flat_map(|t| [t.v0_pos[0], t.v1_pos[0], t.v2_pos[0]]).fold(f32::NEG_INFINITY, f32::max);
+        assert!(max_x - min_x <= 8.0, "outer beam width {} exceeded 8 px", max_x - min_x);
+        // Top band fades cleanly to exact 0 alpha at the top of the spire (no hard cutoff).
+        let outer_top_tri = &tris[(BEAM_VERTICAL_BANDS - 1) * 4];
+        assert!(outer_top_tri.v2_color[3].abs() < 1e-6, "outer top tip must reach 0 alpha");
+        let core_top_tri = &tris[BEAM_VERTICAL_BANDS * 4 + (BEAM_VERTICAL_BANDS - 1) * 4];
+        assert!(core_top_tri.v2_color[3].abs() < 1e-6, "core top tip must reach 0 alpha");
 
         // 9-slice produces 18 finite triangles covering the full bounds with unstretched corners.
         let ns = nine_slice_tris(100.0, 50.0, 240.0, 80.0, 6.0, 0.333, Color::rgba(1.0, 1.0, 1.0, 0.95));
