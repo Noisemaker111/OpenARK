@@ -2,8 +2,9 @@
 //! per-waypoint display flags, vertical additive sky light beams, through-walls world markers, and HUD guiding arrows.
 
 use crate::game::field::*;
+use crate::hud::ark_ui::ArkUiTex;
 use crate::hud::canvas::{FontKind, MarkerShape, palette, parse_hex_color};
-use crate::hud::draw_cmd::DrawList;
+use crate::hud::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle};
 use crate::map::protocol::{ShareScope, Waypoint, WaypointIcon};
 use crate::pings::{format_distance, forward_from_rotator};
 use crate::ue::{actor_location, read, sym};
@@ -567,59 +568,116 @@ pub fn draw_world_waypoints(
             }
         }
 
-        // 2. Through-walls world marker (icon + name + distance)
+        // 2. Through-walls ARK world marker (real SkullIcon / POI icon + subtle additive halo + pure shadowed HUD text, ZERO dark pill box!)
         if show_world {
             let clip = transform_clip(wp.world, vp);
             if clip[3] > 1.0 {
                 let [sx, sy] = clip_to_screen(clip, list.clip_x, list.clip_y);
                 if sx >= -40.0 && sx <= list.clip_x + 40.0 && sy >= -40.0 && sy <= list.clip_y + 40.0 {
-                    let shape = if wp.is_death { MarkerShape::Skull } else { wp.icon.shape() };
-                    let icon_size = if wp.is_death { 9.5 } else { 7.5 };
-                    list.draw_marker_shape(sx, sy, icon_size, shape, col, palette::OUTLINE_DARK);
+                    let icon_sz = if wp.is_death { 24.0 } else { 20.0 };
+                    // Soft ARK additive halo (`T_CircleGlow`)
+                    list.draw_ui_icon_blend(
+                        sx - icon_sz * 0.9,
+                        sy - icon_sz * 0.9,
+                        icon_sz * 1.8,
+                        icon_sz * 1.8,
+                        col.with_alpha(0.32),
+                        ArkUiTex::CircleGlow,
+                        BlendMode::Additive,
+                    );
+                    if wp.is_death {
+                        list.draw_ui_icon(
+                            sx - icon_sz * 0.5,
+                            sy - icon_sz * 0.5,
+                            icon_sz,
+                            icon_sz,
+                            col,
+                            ArkUiTex::SkullIcon,
+                        );
+                    } else {
+                        list.draw_ui_icon(
+                            sx - icon_sz * 0.5,
+                            sy - icon_sz * 0.5,
+                            icon_sz,
+                            icon_sz,
+                            col,
+                            ArkUiTex::PoiLocation,
+                        );
+                    }
+                    // Subtle crisp fallback vector core when textures are absent in non-textured contexts
+                    if crate::hud::ark_ui::resolve_ui_tex(if wp.is_death { ArkUiTex::SkullIcon } else { ArkUiTex::PoiLocation }) == 0 && cfg!(not(test)) {
+                        let shape = if wp.is_death { MarkerShape::Skull } else { wp.icon.shape() };
+                        list.draw_marker_shape(sx, sy, if wp.is_death { 8.5 } else { 6.5 }, shape, col, palette::OUTLINE_DARK);
+                    }
 
                     let label = if wp.name.is_empty() {
                         dist_lbl.clone()
                     } else {
                         format!("{}  {}", wp.name, dist_lbl)
                     };
-                    let (tw, th) = list.measure_text(&label, FontKind::Small, 0.80);
-                    let bw = tw + 10.0;
-                    let bh = th + 4.0;
-                    let by = sy - icon_size - bh - 5.0;
-                    list.fill_rect(sx - bw * 0.5, by, bw, bh, palette::BG_SURFACE.with_alpha(0.74));
-                    list.stroke_rect(sx - bw * 0.5, by, bw, bh, 1.0, col.with_alpha(0.65));
-                    list.draw_text_centered(sx, by + bh * 0.5, &label, FontKind::Small, 0.80, palette::TEXT_PRIMARY, true, true);
+                    let label_col = if wp.is_death { palette::DEATH_SKULL } else { palette::ARK_UI_TEXT };
+                    list.draw_styled_text(
+                        sx,
+                        sy - icon_sz * 0.5 - 11.0,
+                        &label,
+                        TextStyle::UiSemiBold,
+                        FontKind::Small,
+                        0.82,
+                        label_col,
+                        TextAlign::Center,
+                        true,
+                    );
                 }
             }
         }
 
-        // 3. HUD Guiding Arrow on elliptical ring
+        // 3. HUD Guiding Arrow on elliptical ring (real ARK POI PointerArrow + pure shadowed text, ZERO dark box!)
         if show_arrow {
             if let Some(arrow) =
                 compute_guiding_arrow(wp.world, cam_loc, cam_pitch_deg, cam_yaw_deg, vp, list.clip_x, list.clip_y)
             {
                 match arrow {
                     GuidingArrow::OnScreen { x, y } => {
-                        // Subtle compact downward indicator right above on-screen marker if world marker off.
                         if !show_world {
                             list.draw_chevron(x, y - 16.0, FRAC_PI_2, 7.0, col, palette::OUTLINE_DARK);
                         }
                     }
                     GuidingArrow::EdgeRing { x, y, angle_rad, .. } => {
-                        list.draw_chevron(x, y, angle_rad, 10.5, col, palette::OUTLINE_DARK);
-                        // Tuck icon + distance inward toward screen center along radial direction.
+                        list.draw_textured_rect(
+                            x - 13.0,
+                            y - 13.0,
+                            26.0,
+                            26.0,
+                            0.5,
+                            0.5,
+                            0.5,
+                            0.5,
+                            angle_rad + FRAC_PI_2,
+                            col,
+                            crate::hud::ark_ui::tex_ref(ArkUiTex::PoiArrow),
+                        );
+                        if crate::hud::ark_ui::resolve_ui_tex(ArkUiTex::PoiArrow) == 0 && cfg!(not(test)) {
+                            list.draw_chevron(x, y, angle_rad, 10.0, col, palette::OUTLINE_DARK);
+                        }
                         let (st, ct) = angle_rad.sin_cos();
-                        let lx = (x - ct * 34.0).clamp(54.0, list.clip_x - 54.0);
-                        let ly = (y - st * 22.0).clamp(24.0, list.clip_y - 24.0);
+                        let lx = (x - ct * 42.0).clamp(58.0, list.clip_x - 58.0);
+                        let ly = (y - st * 26.0).clamp(24.0, list.clip_y - 24.0);
                         let tag = if wp.name.is_empty() {
                             dist_lbl.clone()
                         } else {
                             format!("{}  {}", wp.name, dist_lbl)
                         };
-                        let (tw, th) = list.measure_text(&tag, FontKind::Small, 0.76);
-                        list.fill_rect(lx - tw * 0.5 - 5.0, ly - th * 0.5 - 2.0, tw + 10.0, th + 4.0, palette::BG_SURFACE.with_alpha(0.78));
-                        list.stroke_rect(lx - tw * 0.5 - 5.0, ly - th * 0.5 - 2.0, tw + 10.0, th + 4.0, 1.0, col.with_alpha(0.65));
-                        list.draw_text_centered(lx, ly, &tag, FontKind::Small, 0.76, palette::TEXT_PRIMARY, true, true);
+                        list.draw_styled_text(
+                            lx,
+                            ly,
+                            &tag,
+                            TextStyle::UiSemiBold,
+                            FontKind::Small,
+                            0.78,
+                            palette::ARK_UI_TEXT,
+                            TextAlign::Center,
+                            true,
+                        );
                     }
                 }
             }

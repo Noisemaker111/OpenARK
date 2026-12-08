@@ -113,6 +113,7 @@ struct MapRuntime {
     zoom_in_was_down: bool,
     zoom_out_was_down: bool,
     tab_was_down: bool,
+    terrain_key_was_down: bool,
     started_at: Instant,
     last_frame_at: Instant,
 }
@@ -142,6 +143,7 @@ impl Default for MapRuntime {
             zoom_in_was_down: false,
             zoom_out_was_down: false,
             tab_was_down: false,
+            terrain_key_was_down: false,
             started_at: now,
             last_frame_at: now,
         }
@@ -428,6 +430,21 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
         sync_atomic_flags(&rt.ui);
     }
 
+    // Quiet `T` hotkey to toggle Stylized / Terrain imagery while the full map is open.
+    let t_down = rt.ui.full_open && key_down(b'T' as i32);
+    let t_pressed = t_down && !rt.terrain_key_was_down;
+    rt.terrain_key_was_down = t_down;
+    if t_pressed {
+        settings::update(|s| {
+            let next = match s.fullmap.imagery {
+                settings::MapImageryMode::Stylized => settings::MapImageryMode::Terrain,
+                settings::MapImageryMode::Terrain => settings::MapImageryMode::Stylized,
+            };
+            s.fullmap.imagery = next;
+            s.minimap.imagery = next;
+        });
+    }
+
     // Zoom In / Zoom Out keybinds (`[` / `]` and `-` / `=`) for Full Map or Minimap.
     let zi = key_down(cfg.fullmap.zoom_in_vk) || key_down(cfg.fullmap.alt_zoom_in_vk);
     let zo = key_down(cfg.fullmap.zoom_out_vk) || key_down(cfg.fullmap.alt_zoom_out_vk);
@@ -529,14 +546,20 @@ pub fn on_message(verb: &str, arg: &str) {
             let t = arg.trim();
             rt.server_admin = t == "1" || t.eq_ignore_ascii_case("true");
         }
-        "inspect_data" => {
+        "inspect_data" | "inspect_res" => {
             if let Some(loadout) = parse_inspect_json(arg) {
+                if loadout.mount.is_some() {
+                    rt.ui.inspect.view_mode = crate::hud::inspect::InspectViewMode::Mount;
+                }
                 rt.ui.inspect.loadout = Some(loadout);
             }
         }
         "inspect_part" => {
             if let Some(joined) = rt.inspect_assembler.push_part(arg) {
                 if let Some(loadout) = parse_inspect_json(&joined) {
+                    if loadout.mount.is_some() {
+                        rt.ui.inspect.view_mode = crate::hud::inspect::InspectViewMode::Mount;
+                    }
                     rt.ui.inspect.loadout = Some(loadout);
                 }
             }
@@ -844,6 +867,7 @@ pub fn on_deactivate() {
         rt.outbox.clear();
     }
     tiles::release_all();
+    crate::hud::ark_ui::on_deactivate();
 }
 
 #[cfg(test)]

@@ -1,8 +1,9 @@
 //! Pure platform-independent `DrawCmd` intermediate representation and `DrawList` builder shared identically by UE4 `FCanvas` and the offline HTML5 preview renderer.
 
+use crate::hud::ark_ui::{ArkUiTex, tex_ref};
 use crate::hud::canvas::{
     Color, FCanvasUVTri, FontKind, MarkerShape, chevron_tris, circle_fan_tris, circle_ring_tris,
-    marker_shape_tris, ping_arrow_tris, polyline_tris,
+    marker_shape_tris, ping_arrow_tris, polyline_tris, quad_tris,
 };
 use core::ffi::c_void;
 
@@ -39,16 +40,64 @@ impl BlendMode {
     }
 }
 
-/// Logical texture binding carried by `DrawCmd` so UE4 binds real `FTexture*` while HTML5 renders procedural/mock textures.
+/// Semantic ARK typography role mapping to official cooked `UFont` assets
+/// (`GoBoldRegular30`, `OpenSansSemiBold30-em34`, `OpenSansRegular30-em34`) with clean fallback to `AShooterHUD`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextStyle {
+    /// Condensed uppercase panel & dialog headers (`GoBoldRegular30`).
+    HeaderGoBold,
+    /// Buttons, tab headers, item names, stat labels (`OpenSansSemiBold30-em34`).
+    UiSemiBold,
+    /// Borderless shadowed HUD telemetry, world labels, body copy (`OpenSansRegular30-em34`).
+    HudShadowed,
+    /// Crisp numeric stat readouts (`OpenSansSemiBold30-em34` tabular numerals).
+    StatValue,
+}
+
+impl TextStyle {
+    #[inline]
+    pub const fn cache_idx(self) -> u8 {
+        match self {
+            Self::HeaderGoBold => 0,
+            Self::UiSemiBold => 1,
+            Self::HudShadowed => 2,
+            Self::StatValue => 3,
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::HeaderGoBold => "header",
+            Self::UiSemiBold => "semibold",
+            Self::HudShadowed => "hud",
+            Self::StatValue => "stat",
+        }
+    }
+
+    /// Relative font scale adjustment when drawing 30pt cooked ARK `UFont`s vs `AShooterHUD` fonts.
+    #[inline]
+    pub const fn ue4_font_scalar(self) -> f32 {
+        match self {
+            Self::HeaderGoBold => 0.78,
+            Self::UiSemiBold => 0.56,
+            Self::HudShadowed => 0.54,
+            Self::StatValue => 0.55,
+        }
+    }
+}
+
+/// Logical texture binding carried by `DrawCmd` so UE4 binds real `FTexture*` while HTML5 binds real decoded ARK PNGs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TextureRef {
     White,
     MapTile { native_res: usize },
     InspectRenderTarget { native_res: usize },
+    ArkUi { tex: ArkUiTex, native_res: usize },
     #[allow(dead_code)]
     DeathSkull { native_res: usize },
-    #[allow(dead_code)]
-    ItemIcon { key: u32, native_res: usize },
+    ItemIcon { key: &'static str, native_res: usize },
 }
 
 impl TextureRef {
@@ -58,6 +107,7 @@ impl TextureRef {
             Self::White => 0,
             Self::MapTile { native_res }
             | Self::InspectRenderTarget { native_res }
+            | Self::ArkUi { native_res, .. }
             | Self::DeathSkull { native_res }
             | Self::ItemIcon { native_res, .. } => native_res,
         };
@@ -71,8 +121,18 @@ impl TextureRef {
             Self::White => "white",
             Self::MapTile { .. } => "map_tile",
             Self::InspectRenderTarget { .. } => "inspect_rt",
-            Self::DeathSkull { .. } => "death_skull",
-            Self::ItemIcon { .. } => "item_icon",
+            Self::ArkUi { tex, .. } => tex.key(),
+            Self::DeathSkull { .. } => "skull_icon",
+            Self::ItemIcon { key, .. } => key,
+        }
+    }
+
+    #[inline]
+    pub const fn ark_tex(self) -> Option<ArkUiTex> {
+        match self {
+            Self::ArkUi { tex, .. } => Some(tex),
+            Self::DeathSkull { .. } => Some(ArkUiTex::SkullIcon),
+            _ => None,
         }
     }
 }
@@ -142,11 +202,22 @@ pub enum DrawCmd {
         y: f32,
         text: String,
         font: FontKind,
+        style: TextStyle,
         scale: f32,
         color: Color,
         align: TextAlign,
         center_y: bool,
         shadow: bool,
+    },
+    NineSlice {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        border_px: f32,
+        tint: Color,
+        tex: TextureRef,
+        blend: BlendMode,
     },
     TexturedQuad {
         x: f32,
@@ -401,6 +472,121 @@ impl DrawList {
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_nine_slice(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        border_px: f32,
+        tint: Color,
+        tex: TextureRef,
+    ) {
+        self.draw_nine_slice_blend(x, y, w, h, border_px, tint, tex, BlendMode::Translucent);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_nine_slice_blend(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        border_px: f32,
+        tint: Color,
+        tex: TextureRef,
+        blend: BlendMode,
+    ) {
+        if w <= 0.0 || h <= 0.0 || tint.a <= 0.001 {
+            return;
+        }
+        self.cmds.push(DrawCmd::NineSlice {
+            x,
+            y,
+            w,
+            h,
+            border_px: border_px.max(1.0),
+            tint,
+            tex,
+            blend,
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_ui_icon(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        tint: Color,
+        tex: ArkUiTex,
+    ) {
+        self.draw_ui_icon_blend(x, y, w, h, tint, tex, BlendMode::Translucent);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_ui_icon_blend(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        tint: Color,
+        tex: ArkUiTex,
+        blend: BlendMode,
+    ) {
+        if w <= 0.0 || h <= 0.0 || tint.a <= 0.001 {
+            return;
+        }
+        self.cmds.push(DrawCmd::TexturedQuad {
+            x,
+            y,
+            w,
+            h,
+            u_center: 0.5,
+            v_center: 0.5,
+            uv_half_w: 0.5,
+            uv_half_h: 0.5,
+            rot_rad: 0.0,
+            circular: false,
+            tint,
+            tex: tex_ref(tex),
+            blend,
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_styled_text(
+        &mut self,
+        x: f32,
+        y: f32,
+        text: &str,
+        style: TextStyle,
+        font: FontKind,
+        scale: f32,
+        color: Color,
+        align: TextAlign,
+        center_y: bool,
+    ) {
+        if text.is_empty() || color.a <= 0.001 {
+            return;
+        }
+        self.cmds.push(DrawCmd::Text {
+            x,
+            y,
+            text: text.to_string(),
+            font,
+            style,
+            scale,
+            color,
+            align,
+            center_y,
+            shadow: true,
+        });
+    }
+
     pub fn draw_text(&mut self, x: f32, y: f32, text: &str, font: FontKind, scale: f32, color: Color) {
         if text.is_empty() || color.a <= 0.001 {
             return;
@@ -410,6 +596,7 @@ impl DrawList {
             y,
             text: text.to_string(),
             font,
+            style: TextStyle::HudShadowed,
             scale,
             color,
             align: TextAlign::Left,
@@ -438,6 +625,7 @@ impl DrawList {
             y: cy,
             text: text.to_string(),
             font,
+            style: TextStyle::UiSemiBold,
             scale,
             color,
             align: if center_x { TextAlign::Center } else { TextAlign::Left },
@@ -446,6 +634,7 @@ impl DrawList {
         });
     }
 
+    #[allow(dead_code)]
     pub fn draw_text_right(&mut self, right_x: f32, y: f32, text: &str, font: FontKind, scale: f32, color: Color) {
         if text.is_empty() || color.a <= 0.001 {
             return;
@@ -455,6 +644,7 @@ impl DrawList {
             y,
             text: text.to_string(),
             font,
+            style: TextStyle::StatValue,
             scale,
             color,
             align: TextAlign::Right,
@@ -480,6 +670,56 @@ pub fn estimate_text_size(text: &str, font: FontKind, scale: f32) -> (f32, f32) 
         FontKind::Big => (11.2, 22.0),
     };
     (text.chars().count() as f32 * char_w * scale, line_h * scale)
+}
+
+/// Lowers a `DrawCmd::NineSlice` into 9 textured quads (18 triangles) with unstretched corners
+/// so ARK's 9x9 / 16x16 bevel textures (`BorderBg`, `BaseBorderNormal`, `StatsButtonNormal`) stay razor sharp at any size.
+pub fn nine_slice_tris(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    border_px: f32,
+    uv_border: f32,
+    tint: Color,
+) -> Vec<FCanvasUVTri> {
+    if w <= 0.0 || h <= 0.0 {
+        return Vec::new();
+    }
+    let bx = border_px.clamp(0.0, w * 0.45);
+    let by = border_px.clamp(0.0, h * 0.45);
+    let ub = uv_border.clamp(0.02, 0.48);
+
+    let xs = [x, x + bx, x + w - bx, x + w];
+    let ys = [y, y + by, y + h - by, y + h];
+    let us = [0.0, ub, 1.0 - ub, 1.0];
+    let vs = [0.0, ub, 1.0 - ub, 1.0];
+
+    let mut out = Vec::with_capacity(18);
+    for row in 0..3 {
+        let qh = ys[row + 1] - ys[row];
+        if qh <= 0.001 {
+            continue;
+        }
+        for col in 0..3 {
+            let qw = xs[col + 1] - xs[col];
+            if qw <= 0.001 {
+                continue;
+            }
+            out.extend_from_slice(&quad_tris(
+                xs[col],
+                ys[row],
+                qw,
+                qh,
+                us[col],
+                vs[row],
+                us[col + 1],
+                vs[row + 1],
+                tint,
+            ));
+        }
+    }
+    out
 }
 
 /// Lowers a `DrawCmd::Beam` into a 2-pass Gaussian-falloff triangle strip (outer glow ribbon + bright inner core)
@@ -593,5 +833,10 @@ mod tests {
         // Edge vertices fade to zero alpha for soft Gaussian look.
         assert!((tris[0].v0_color[3]).abs() < 1e-6);
         assert!(tris[0].v1_color[3] > 0.3);
+
+        // 9-slice produces 18 finite triangles covering the full bounds with unstretched corners.
+        let ns = nine_slice_tris(100.0, 50.0, 240.0, 80.0, 6.0, 0.333, Color::rgba(1.0, 1.0, 1.0, 0.95));
+        assert_eq!(ns.len(), 18);
+        assert!(ns.iter().all(|t| t.v0_pos[0].is_finite() && t.v2_uv[1].is_finite()));
     }
 }
