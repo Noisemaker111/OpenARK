@@ -68,12 +68,18 @@ pub fn index_dir() -> PathBuf {
                 return anc.join("pdbscan-index");
             }
         }
+        if exe.starts_with("/srv/ark/bin") {
+            return PathBuf::from("/srv/ark/pdbscan-index");
+        }
     }
     if let Some(common_root) = git_common_repo_root() {
         let candidate = common_root.join("target").join("pdbscan-index");
         if candidate.exists() || !Path::new("target/pdbscan-index").exists() {
             return candidate;
         }
+    }
+    if Path::new("/srv/ark").is_dir() {
+        return PathBuf::from("/srv/ark/pdbscan-index");
     }
     PathBuf::from("target").join("pdbscan-index")
 }
@@ -123,6 +129,59 @@ pub fn hash_file_128(path: &Path) -> io::Result<[u8; 16]> {
     out[0..8].copy_from_slice(&h1.to_le_bytes());
     out[8..16].copy_from_slice(&h2.to_le_bytes());
     Ok(out)
+}
+
+/// Cached 128-bit file hash keyed by `(file_len, mtime_sec, mtime_nsec, path_hash)` inside `cache_dir`.
+/// Avoids re-reading 80-120 MB binaries on every query while staying 100% identical to [`hash_file_128`].
+pub fn hash_file_128_cached(path: &Path, cache_dir: &Path) -> io::Result<[u8; 16]> {
+    use std::time::UNIX_EPOCH;
+    let meta = std::fs::metadata(path)?;
+    let len = meta.len();
+    let (mtime_sec, mtime_nsec) = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| (d.as_secs(), d.subsec_nanos()))
+        .unwrap_or((0, 0));
+
+    let path_str = path.to_string_lossy();
+    let mut path_hash: u64 = 0xcbf29ce484222325;
+    for &b in path_str.as_bytes() {
+        path_hash = (path_hash ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+
+    let stem = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("binary");
+    let cache_path = cache_dir.join(format!("{stem}-{:08x}.fhash", (path_hash as u32)));
+
+    if let Ok(raw) = std::fs::read(&cache_path) {
+        if raw.len() == 44 {
+            let c_len = u64::from_le_bytes(raw[0..8].try_into().unwrap());
+            let c_sec = u64::from_le_bytes(raw[8..16].try_into().unwrap());
+            let c_nsec = u32::from_le_bytes(raw[16..20].try_into().unwrap());
+            let c_ph = u64::from_le_bytes(raw[20..28].try_into().unwrap());
+            if c_len == len && c_sec == mtime_sec && c_nsec == mtime_nsec && c_ph == path_hash {
+                return Ok(raw[28..44].try_into().unwrap());
+            }
+        }
+    }
+
+    let hash = hash_file_128(path)?;
+    if std::fs::create_dir_all(cache_dir).is_ok() {
+        let mut buf = [0u8; 44];
+        buf[0..8].copy_from_slice(&len.to_le_bytes());
+        buf[8..16].copy_from_slice(&mtime_sec.to_le_bytes());
+        buf[16..20].copy_from_slice(&mtime_nsec.to_le_bytes());
+        buf[20..28].copy_from_slice(&path_hash.to_le_bytes());
+        buf[28..44].copy_from_slice(&hash);
+        let tmp = cache_path.with_extension(format!("fhash.tmp.{}", std::process::id()));
+        if std::fs::write(&tmp, buf).is_ok() {
+            let _ = std::fs::rename(&tmp, &cache_path);
+        }
+    }
+    Ok(hash)
 }
 
 /// Fast fingerprint for huge PDBs (MSF header + file size + first/last 64 KB).

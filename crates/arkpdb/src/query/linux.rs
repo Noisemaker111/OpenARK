@@ -1,6 +1,8 @@
 //! Cross-platform Windows-to-Linux function lookup and disassembly query.
+use crate::filter::DisasmFilter;
 use crate::linux_index::{ensure_elf, ensure_map, load_or_build_linux, LinuxMap};
-use crate::matcher::{disasm_linux_func, format_const, match_win_to_linux};
+use crate::matcher::{disasm_linux_func_filtered, format_const, match_win_to_linux};
+use crate::outln;
 use crate::win_index::WinIndex;
 use std::path::Path;
 
@@ -9,7 +11,7 @@ pub fn cmd_linux(
     query: &str,
     map_override: Option<&Path>,
     elf_override: Option<&Path>,
-    disasm_lines: Option<usize>,
+    disasm_filter: Option<&DisasmFilter>,
     refresh: bool,
 ) {
     let map_path = ensure_map(map_override, refresh).unwrap_or_else(|e| {
@@ -40,7 +42,7 @@ pub fn cmd_linux(
                     .map(|(_, n)| n.as_str())
                     .or_else(|| (!lf.exported.is_empty()).then_some(lf.exported.as_str()))
                     .unwrap_or("<unmapped>");
-                println!(
+                outln!(
                     "Linux {:#x} (size {:#x})  {}",
                     lf.addr, lf.size, mname
                 );
@@ -51,7 +53,7 @@ pub fn cmd_linux(
                     .map(|&lid| lidx.literals[lid as usize].as_str())
                     .collect();
                 if !strs.is_empty() {
-                    println!("  strings: {:?}", strs);
+                    outln!("  strings: {:?}", strs);
                 }
                 let mapped_callees: Vec<String> = lidx
                     .func_callees(lfid)
@@ -63,7 +65,7 @@ pub fn cmd_linux(
                     .take(15)
                     .collect();
                 if !mapped_callees.is_empty() {
-                    println!("  mapped callees: {}", mapped_callees.join(", "));
+                    outln!("  mapped callees: {}", mapped_callees.join(", "));
                 }
                 let mapped_callers: Vec<String> = lidx
                     .func_callers(lfid)
@@ -75,11 +77,11 @@ pub fn cmd_linux(
                     .take(15)
                     .collect();
                 if !mapped_callers.is_empty() {
-                    println!("  mapped callers: {}", mapped_callers.join(", "));
+                    outln!("  mapped callers: {}", mapped_callers.join(", "));
                 }
-                if let Some(n) = disasm_lines {
-                    match disasm_linux_func(&elf_path, &lidx, &lmap, lf.addr, n) {
-                        Ok(d) => println!("\n{d}"),
+                if let Some(df) = disasm_filter {
+                    match disasm_linux_func_filtered(&elf_path, &lidx, &lmap, lf.addr, df) {
+                        Ok(d) => outln!("\n{d}"),
                         Err(e) => eprintln!("disasm error: {e}"),
                     }
                 }
@@ -105,19 +107,19 @@ pub fn cmd_linux(
             eprintln!("no Windows or Linux map function matches {query:?}");
             std::process::exit(1);
         }
-        println!("Linux map substring matches for {query:?}:");
+        outln!("Linux map substring matches for {query:?}:");
         for (n, a, sz) in map_hits.iter().take(25) {
-            println!("  {a:x}  size {sz:#x}  {n}");
+            outln!("  {a:x}  size {sz:#x}  {n}");
         }
         return;
     }
 
     for (hi, &wfid) in whits.iter().take(2).enumerate() {
         if hi > 0 {
-            println!();
+            outln!();
         }
         let wf = &widx.funcs[wfid];
-        println!(
+        outln!(
             "Win  {:08x} (size {:#x})  {}  [{} strings, {} callees, {} callers, {} consts]",
             wf.rva,
             wf.size,
@@ -130,7 +132,7 @@ pub fn cmd_linux(
 
         let cands = match_win_to_linux(widx, wfid, &lidx, &lmap, 5);
         if cands.is_empty() {
-            println!("  no Linux candidates found (no shared strings, mapped calls, vtable anchors, or constants)");
+            outln!("  no Linux candidates found (no shared strings, mapped calls, vtable anchors, or constants)");
             continue;
         }
         for (ci, c) in cands.iter().enumerate() {
@@ -141,7 +143,7 @@ pub fn cmd_linux(
             } else {
                 "[UNMAPPED]".to_string()
             };
-            println!(
+            outln!(
                 "  #{}  Linux {:#x} (size {:#x})  score={:.1}  {status}",
                 ci + 1,
                 c.addr,
@@ -172,15 +174,15 @@ pub fn cmd_linux(
                 ev.push(format!("consts({}): {}", c.shared_consts.len(), s.join(", ")));
             }
             if !ev.is_empty() {
-                println!("      evidence: {}", ev.join(" | "));
+                outln!("      evidence: {}", ev.join(" | "));
             }
         }
 
-        if let Some(n) = disasm_lines {
+        if let Some(df) = disasm_filter {
             if let Some(best) = cands.first() {
-                println!("\n--- Linux disasm of top match {:#x} ---", best.addr);
-                match disasm_linux_func(&elf_path, &lidx, &lmap, best.addr, n) {
-                    Ok(d) => println!("{d}"),
+                outln!("\n--- Linux disasm of top match {:#x} ---", best.addr);
+                match disasm_linux_func_filtered(&elf_path, &lidx, &lmap, best.addr, df) {
+                    Ok(d) => outln!("{d}"),
                     Err(e) => eprintln!("disasm error: {e}"),
                 }
             }

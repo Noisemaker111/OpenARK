@@ -1478,7 +1478,7 @@ fn cmd_sdk_dump(pdb_path: &Path, args: &[String]) {
             t0.elapsed().as_millis()
         );
     } else {
-        let _ = io::stdout().write_all(text.as_bytes());
+        crate::out::write_str_stdout(&text);
     }
 }
 
@@ -1544,7 +1544,7 @@ fn cmd_sdk_diff(pdb_path: &Path, args: &[String], resolve_arg: impl Fn(&str) -> 
     } else {
         format_diff_text(&diff, show_all)
     };
-    let _ = io::stdout().write_all(out.as_bytes());
+    crate::out::write_str_stdout(&out);
 }
 
 fn cmd_sdk_search(pdb_path: &Path, args: &[String]) {
@@ -1597,7 +1597,7 @@ fn cmd_sdk_search(pdb_path: &Path, args: &[String]) {
     } else {
         format_search_text(&hits, limit)
     };
-    let _ = io::stdout().write_all(out.as_bytes());
+    crate::out::write_str_stdout(&out);
 }
 
 #[cfg(test)]
