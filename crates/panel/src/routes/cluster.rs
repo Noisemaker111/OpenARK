@@ -10,7 +10,7 @@ use crate::state::{Shared, collect_maps_status, err, spawn_job};
 use crate::wait;
 use ark_contracts::paths::MAP_ATLAS_JSON;
 use axum::extract::{Path as UrlPath, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
@@ -85,7 +85,7 @@ pub async fn map_atlas(State(app): State<Shared>, h: HeaderMap, UrlPath(map): Ur
         None => return err(StatusCode::NOT_FOUND, "that map isn't in the cluster"),
     };
     match load_map_atlas(&c.map_dir(&info.map), &info.map, &info.title) {
-        Ok(Some(v)) => ([(header::CACHE_CONTROL, "no-cache")], Json(v)).into_response(),
+        Ok(Some(v)) => crate::routes::gzip_json(&h, "no-cache", &v),
         Ok(None) => err(StatusCode::NOT_FOUND, format!("map atlas not yet generated for {}", info.title)),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }

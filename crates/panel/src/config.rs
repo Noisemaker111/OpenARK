@@ -454,6 +454,10 @@ impl Config {
         self.ark_dir.join("client-status")
     }
 
+    pub fn metrics_dir(&self) -> PathBuf {
+        self.ark_dir.join("metrics")
+    }
+
     /// Cluster-wide settings merged with any per-map overrides for `map`.
     pub fn effective_settings(&self, map: &str) -> BTreeMap<String, String> {
         let mut out = self.settings.clone();

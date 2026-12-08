@@ -192,32 +192,32 @@ pub fn load_recent_client_reports(dir: &Path, limit: usize) -> Vec<Value> {
     files.into_iter().take(limit).filter_map(|(_, p)| util::read_json_file(&p)).collect()
 }
 
-pub async fn client_payload_latest(State(app): State<Shared>) -> Response {
+pub async fn client_payload_latest(State(app): State<Shared>, h: HeaderMap) -> Response {
     let path = app.cfg().client_payload_latest();
     match std::fs::read(&path) {
-        Ok(bytes) => ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Ok(bytes) => crate::routes::gzip_response(&h, "application/json", "no-store", bytes),
         Err(_) => err(StatusCode::NOT_FOUND, "no signed client payload published yet"),
     }
 }
 
-pub async fn client_payload_manifest(State(app): State<Shared>, UrlPath(ver): UrlPath<String>) -> Response {
+pub async fn client_payload_manifest(State(app): State<Shared>, h: HeaderMap, UrlPath(ver): UrlPath<String>) -> Response {
     if ver.is_empty() || ver.len() > 12 || !ver.bytes().all(|b| b.is_ascii_digit()) {
         return err(StatusCode::BAD_REQUEST, "invalid payload version");
     }
     let path = app.cfg().client_payloads_dir().join(format!("v{ver}.json"));
     match std::fs::read(&path) {
-        Ok(bytes) => ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Ok(bytes) => crate::routes::gzip_response(&h, "application/json", "no-store", bytes),
         Err(_) => err(StatusCode::NOT_FOUND, "payload manifest not found"),
     }
 }
 
-pub async fn client_payload_dll(State(app): State<Shared>, UrlPath(ver): UrlPath<String>) -> Response {
+pub async fn client_payload_dll(State(app): State<Shared>, h: HeaderMap, UrlPath(ver): UrlPath<String>) -> Response {
     if ver.is_empty() || ver.len() > 12 || !ver.bytes().all(|b| b.is_ascii_digit()) {
         return err(StatusCode::BAD_REQUEST, "invalid payload version");
     }
     let path = app.cfg().client_payloads_dir().join(format!("v{ver}.dll"));
     match std::fs::read(&path) {
-        Ok(bytes) => ([(header::CONTENT_TYPE, "application/octet-stream"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Ok(bytes) => crate::routes::gzip_response(&h, "application/octet-stream", "no-store", bytes),
         Err(_) => err(StatusCode::NOT_FOUND, "payload DLL not found"),
     }
 }

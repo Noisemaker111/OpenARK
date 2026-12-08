@@ -517,3 +517,287 @@ export interface DinoCensusResp {
   species: DinoSpeciesRow[];
   zones: DinoZoneRow[];
 }
+
+export interface ServerTickStats {
+  target_hz: number;
+  tick_hz: number;
+  sample_count: number;
+  mean_ms: number;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  p99_9_ms: number;
+  max_ms: number;
+  over_8_33ms: number;
+  over_16_67ms: number;
+  over_33_33ms: number;
+  hitches_50ms: number;
+  hitches_100ms: number;
+  hitches_250ms: number;
+  hitches_500ms: number;
+  world_clock_rate: number | null;
+  uptime_s: number;
+}
+
+export interface ServerWorldStats {
+  online_players: number;
+  capable_players: number;
+  wild_dinos: number | null;
+  tamed_dinos: number | null;
+  total_actors: number | null;
+  uobject_count: number | null;
+  open_beds: number | null;
+  active_mods: number;
+}
+
+export interface ServerCombatStats {
+  shots_judged: number;
+  client_assisted_hits: number;
+  server_counted_hits: number;
+  redirected_hits: number;
+  instant_settles: number;
+  multi_arrow_waits: number;
+  broken_arrow_fallbacks: number;
+  rejected_hits: number;
+  reload_lock_resyncs: number;
+  weapon_fire_dropped: number;
+  weapon_reload_dropped: number;
+  netrate_synced_targets: number;
+  netrate_animated_targets: number;
+  netrate_tick_ms: number;
+}
+
+export interface ServerProcessStats {
+  pid: number;
+  rss_mb: number;
+  pss_mb: number | null;
+  private_dirty_mb: number | null;
+  shared_clean_mb: number | null;
+  swap_mb: number;
+  zswap_stored_mb: number | null;
+  zswap_pool_mb: number | null;
+  zswap_ratio: number | null;
+  major_faults_per_sec: number;
+  minor_faults_per_sec: number;
+  voluntary_ctx_switches_per_sec: number;
+  involuntary_ctx_switches_per_sec: number;
+  threads: number;
+  cpu_user_pct: number;
+  cpu_sys_pct: number;
+  cpu_total_pct: number;
+  disk_read_bps: number;
+  disk_write_bps: number;
+  save_size_mb: number | null;
+  last_autosave_freeze_ms: number | null;
+  last_autosave_wall_ms: number | null;
+  last_autosave_ok: boolean | null;
+}
+
+export interface ServerTelemetryFrame {
+  schema_version: number;
+  timestamp_ms: number;
+  map: string;
+  hires: boolean;
+  cadence_s: number;
+  tick: ServerTickStats;
+  world: ServerWorldStats;
+  combat: ServerCombatStats;
+  process: ServerProcessStats;
+  telemetry_us_per_min: number;
+  telemetry_overhead_pct: number;
+}
+
+export interface TelemetryHistoryPoint {
+  timestamp_ms: number;
+  tick_hz: number;
+  target_hz: number;
+  mean_ms: number;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  max_ms: number;
+  hitches_50ms: number;
+  online_players: number;
+  rss_mb: number;
+  cpu_total_pct: number;
+}
+
+export interface HostZswapInfo {
+  enabled: boolean | null;
+  compressor: string | null;
+  zpool: string | null;
+  max_pool_percent: number | null;
+  stored_mb: number | null;
+  pool_mb: number | null;
+  ratio: number | null;
+}
+
+export interface TelemetryMapEntry {
+  map: string;
+  title: string;
+  running: boolean;
+  state: string;
+  age_s: number | null;
+  latest: ServerTelemetryFrame | null;
+  history: TelemetryHistoryPoint[];
+  legacy_tick: {
+    tick_hz?: number;
+    mean_ms?: number;
+    p95_ms?: number;
+    max_ms?: number;
+    hitches?: number;
+  } | null;
+}
+
+export interface ClusterTelemetryResp {
+  generated_at_ms: number;
+  utc_day: string;
+  host: {
+    loadavg: string;
+    mem_total_mb: number;
+    mem_avail_mb: number;
+    mem_used_mb: number;
+    swap_used_mb: number;
+    disk_free_gb: number | null;
+    disk_total_gb: number | null;
+    zswap: HostZswapInfo;
+  };
+  maps: TelemetryMapEntry[];
+}
+
+export type HumanOutcomeId =
+  | "player_capacity"
+  | "hosting_economics"
+  | "client_smoothness"
+  | "combat_fairness"
+  | "day30_longevity"
+  | "time_to_fun";
+
+export type PillarId =
+  | "server_sim"
+  | "capacity"
+  | "memory_storage"
+  | "network_combat"
+  | "client_gpu_cpu"
+  | "player_journey"
+  | "ops_reliability";
+
+export interface CatalogMetricEntry {
+  key: string;
+  label: string;
+  pillar: PillarId;
+  pillar_label: string;
+  outcome: HumanOutcomeId;
+  outcome_label: string;
+  direction: "higher_better" | "lower_better" | "target_parity";
+  unit: string;
+  unit_suffix: string;
+  why_it_matters: string;
+  status: "live_server" | "live_client" | "benchmark" | "planned";
+  live_now: boolean;
+}
+
+export interface MetricsCatalogResp {
+  total_metrics: number;
+  live_now_count: number;
+  counts: {
+    live_server: number;
+    live_client: number;
+    benchmark: number;
+    planned: number;
+  };
+  outcomes: Array<{
+    id: HumanOutcomeId;
+    label: string;
+    question: string;
+    metric_count: number;
+    live_count: number;
+    metrics: CatalogMetricEntry[];
+  }>;
+  pillars: Array<{
+    id: PillarId;
+    label: string;
+    metric_count: number;
+    live_count: number;
+  }>;
+}
+
+export interface ScalingPoint {
+  player_count: number;
+  variant: "stock" | "ours";
+  achieved_hz: number;
+  tick_mean_ms: number;
+  tick_p99_ms: number;
+  rss_mb: number;
+  net_kbps_per_player: number;
+  cpu_pct: number;
+}
+
+export interface CompareMetricRow {
+  scenario: string;
+  map: string;
+  player_count: number;
+  metric: string;
+  label: string;
+  pillar: PillarId;
+  outcome: HumanOutcomeId;
+  direction: "higher_better" | "lower_better" | "target_parity";
+  unit: string;
+  unit_suffix: string;
+  stock: number;
+  ours: number;
+  delta: number;
+  pct_change: number | null;
+  gain_factor: number | null;
+  status: "improved" | "neutral" | "regressed";
+  summary: string;
+}
+
+export interface ClientMatrixRun {
+  id: string;
+  variant: "stock" | "ours";
+  renderer: "d3d11" | "vulkan" | "headless" | "server";
+  gpu: string | null;
+  resolution: string | null;
+  quality: string | null;
+  map: string;
+  scenario: string;
+  avg_fps: number | null;
+  one_pct_low_fps: number | null;
+  point_one_pct_low_fps: number | null;
+  gt_ms: number | null;
+  rt_ms: number | null;
+  gpu_ms: number | null;
+  vram_used_mb: number | null;
+  draw_calls: number | null;
+  merge_ratio: number | null;
+}
+
+export interface MetricsCompareResp {
+  source: "store" | "verified_baseline";
+  store: {
+    store_dir: string;
+    total_runs: number;
+    stock_runs: number;
+    ours_runs: number;
+    server_frames: number;
+    client_frames: number;
+    maps: string[];
+    scenarios: string[];
+    latest_run_ms: number | null;
+  };
+  scaling: {
+    scenario: string;
+    source: "store" | "verified_baseline";
+    ladder_targets: number[];
+    stock: ScalingPoint[];
+    ours: ScalingPoint[];
+    cliffs: {
+      stock: { hz30: number | null; hz60: number | null; hz120: number | null };
+      ours: { hz30: number | null; hz60: number | null; hz120: number | null };
+    };
+  };
+  by_outcome: Record<HumanOutcomeId, CompareMetricRow[]>;
+  client_matrix: ClientMatrixRun[];
+  runs_count: number;
+}
