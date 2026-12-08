@@ -197,6 +197,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             crate::pings::forget();
             crate::map::forget();
             crate::hitreg::forget();
+            crate::mod_disable::forget();
         }
         return;
     };
@@ -266,6 +267,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
                     }
                 }
             }
+            "mod_disable" => crate::mod_disable::handle_mod_disable(arg),
             "reconnect" => {
                 let shown = arg.split('|').next().unwrap_or("");
                 crate::log(&format!("livemods: server handover; reconnecting to {shown}"));
@@ -274,6 +276,10 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             }
             _ => crate::log(&format!("livemods: unknown server message '{cmd}'")),
         }
+    }
+    crate::mod_disable::tick_pending_disables();
+    while let Some(reply) = crate::mod_disable::pop_reply() {
+        answer(cur_pc, &reply);
     }
     if *SPEAKS.lock().unwrap() == cur_pc {
         raise_client_netspeed(cur_pc);
