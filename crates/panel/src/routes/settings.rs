@@ -41,6 +41,7 @@ pub async fn get_settings(State(app): State<Shared>, h: HeaderMap) -> Response {
         "official_maps": config::MAPS.iter().map(|(m, t)| json!({ "map": m, "title": t, "installed": installed.contains(m), "on": c.maps.iter().any(|x| x == m) })).collect::<Vec<_>>(),
         "custom_maps": c.custom_maps,
         "mods": c.mods,
+        "hide_vanilla_reusable_engrams": c.hide_vanilla_reusable_engrams,
         "admins": c.admins,
         "settings": c.settings,
         "map_settings": c.map_settings,
@@ -127,6 +128,9 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
     if let Some(mods) = list("mods") {
         c.mods = mods;
     }
+    if let Some(b) = v.get("hide_vanilla_reusable_engrams").and_then(|b| b.as_bool()) {
+        c.hide_vanilla_reusable_engrams = b;
+    }
     if let Some(admins) = list("admins") {
         c.admins = admins;
     }
@@ -167,64 +171,24 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
     }
     let mut restart_reasons = Vec::new();
     let mut difficulty_changed = false;
-    let mut live_mod_maps: Vec<String> = Vec::new();
-    let mut live_mod_ids: Vec<u64> = Vec::new();
-    let mut live_disable_maps: Vec<String> = Vec::new();
-    let mut live_disable_ids: Vec<u64> = Vec::new();
+    let mut mod_plan = mods::LiveModUpdatePlan::default();
     if serde_json::to_value(&old.game).unwrap() != serde_json::to_value(&c.game).unwrap() {
         restart_reasons.push("server basics (name/password/ports/tick rate)".into());
     }
     if old.mods != c.mods {
         let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
+        let mut running_states: Vec<(String, Vec<String>, bool)> = Vec::new();
         for m in server::running(&c).await {
             let (active, _started, receipt) = mods::active_mods(&c, &m).await;
-            match mods::plan_ids_with_mods_dir(&active, &c.mods, Some(&mods_dir)) {
-                mods::ModPlan::Nothing => {}
-                mods::ModPlan::Add(new_ids) => {
-                    if receipt.is_some() {
-                        live_mod_maps.push(m);
-                        for id in new_ids {
-                            if !live_mod_ids.contains(&id) {
-                                live_mod_ids.push(id);
-                            }
-                        }
-                    } else {
-                        restart_reasons.push(format!("{m}: mods list (needs one handover to enable live mods)"));
-                    }
-                }
-                mods::ModPlan::Disable(gone_ids) => {
-                    if receipt.is_some() {
-                        live_disable_maps.push(m);
-                        for id in gone_ids {
-                            if !live_disable_ids.contains(&id) {
-                                live_disable_ids.push(id);
-                            }
-                        }
-                    } else {
-                        restart_reasons.push(format!("{m}: mod removal (needs one handover to enable live mods)"));
-                    }
-                }
-                mods::ModPlan::AddAndDisable { add, disable } => {
-                    if receipt.is_some() {
-                        live_mod_maps.push(m.clone());
-                        live_disable_maps.push(m);
-                        for id in add {
-                            if !live_mod_ids.contains(&id) {
-                                live_mod_ids.push(id);
-                            }
-                        }
-                        for id in disable {
-                            if !live_disable_ids.contains(&id) {
-                                live_disable_ids.push(id);
-                            }
-                        }
-                    } else {
-                        restart_reasons.push(format!("{m}: mods list (needs one handover to enable live mods)"));
-                    }
-                }
-                mods::ModPlan::NeedsRestart(why) => restart_reasons.push(format!("{m}: {why}")),
-            }
+            running_states.push((m, active, receipt.is_some()));
         }
+        mod_plan = mods::plan_live_mod_updates(&running_states, &c.mods, Some(&mods_dir));
+        restart_reasons.extend(mod_plan.restart_reasons.iter().cloned());
+    }
+    if old.hide_vanilla_reusable_engrams != c.hide_vanilla_reusable_engrams
+        && c.mods.iter().any(|m| m == config::LETHALS_REUSABLES_MOD_ID)
+    {
+        restart_reasons.push("hide vanilla reusable engrams (Game.ini)".into());
     }
     if old.maps != c.maps || serde_json::to_value(&old.custom_maps).unwrap() != serde_json::to_value(&c.custom_maps).unwrap() {
         restart_reasons.push("cluster map list".into());
@@ -263,25 +227,31 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
         }
     }
 
-    // Staging gate + canary check BEFORE saving panel.json when adding mods live.
+    // Download any newly added mods BEFORE staging gate check so zero-restart live adds
+    // (including simultaneous remove + add) unpack `<id>.mod` onto the server automatically.
     let mut live_mod_order: Vec<(String, bool)> = Vec::new();
-    if !live_mod_maps.is_empty() && !live_mod_ids.is_empty() {
+    if mod_plan.needs_download() {
+        if let Err(e) = modinstall::ensure_installed(&c, &mod_plan.live_mod_ids).await {
+            let msg = format!("failed to download added mod(s) {:?}: {e}", mod_plan.live_mod_ids);
+            gate::record_live_change(&c, &s.name, &mod_plan.live_mod_maps[0], "mod", "live mod download", "", "failed", &msg);
+            return err(StatusCode::BAD_GATEWAY, msg);
+        }
         let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
         let gdir = c.gate_dir();
-        for &id in &live_mod_ids {
+        for &id in &mod_plan.live_mod_ids {
             let id_s = id.to_string();
             let mod_hash = match gate::hash_mod(&mods_dir, &id_s) {
                 Ok(h) => h,
                 Err(_) => {
                     let msg = format!(
                         "REFUSED: mod {id_s} is not installed and staged yet. Download and verify it on a staging copy with a client connected first: ark stage mod {id_s} --map {}",
-                        live_mod_maps[0]
+                        mod_plan.live_mod_maps[0]
                     );
-                    gate::record_live_change(&c, &s.name, &live_mod_maps[0], "gate_refused", &format!("live mount mod {id_s}"), "", "refused", &msg);
+                    gate::record_live_change(&c, &s.name, &mod_plan.live_mod_maps[0], "gate_refused", &format!("live mount mod {id_s}"), "", "refused", &msg);
                     return err(StatusCode::CONFLICT, msg);
                 }
             };
-            for m in &live_mod_maps {
+            for m in &mod_plan.live_mod_maps {
                 if let Err(e) = gate::check_pass(&gdir, "mod", m, &mod_hash, Some(&id_s)) {
                     gate::record_live_change(&c, &s.name, m, "gate_refused", &format!("live mount mod {id_s}"), &mod_hash, "refused", &e);
                     return err(StatusCode::CONFLICT, e);
@@ -289,7 +259,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
             }
         }
         let mut with_counts: Vec<(String, usize)> = Vec::new();
-        for m in &live_mod_maps {
+        for m in &mod_plan.live_mod_maps {
             let cnt = server::rcon_with_timeout(&c, m, "ListPlayers", Duration::from_secs(3))
                 .await
                 .map(|r| arkrcon::parse_players(&r).len())
@@ -299,7 +269,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
         let (empty_maps, pop_maps) = match gate::plan_canary_order(&with_counts, None) {
             Ok(pair) => pair,
             Err(e) => {
-                gate::record_live_change(&c, &s.name, &live_mod_maps[0], "gate_refused", "live mount canary check", "", "refused", &e);
+                gate::record_live_change(&c, &s.name, &mod_plan.live_mod_maps[0], "gate_refused", "live mount canary check", "", "refused", &e);
                 return err(StatusCode::CONFLICT, e);
             }
         };
@@ -316,12 +286,13 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
     let live = server::apply_live_settings(&c, &s.name, restart_reasons, difficulty_changed).await;
     if !live_mod_order.is_empty() {
         let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
-        let first_mod_id = live_mod_ids.first().map(u64::to_string);
+        let first_mod_id = mod_plan.live_mod_ids.first().map(u64::to_string);
         let first_hash = first_mod_id
             .as_deref()
             .and_then(|id| gate::hash_mod(&mods_dir, id).ok())
             .unwrap_or_default();
-        let other_mods: Vec<gate::ChangePart> = live_mod_ids
+        let other_mods: Vec<gate::ChangePart> = mod_plan
+            .live_mod_ids
             .iter()
             .skip(1)
             .map(|id| gate::ChangePart { kind: "mod".into(), hash: gate::hash_mod(&mods_dir, &id.to_string()).unwrap_or_default(), mod_id: Some(id.to_string()) })
@@ -340,7 +311,7 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
                 &gate::PendingChange {
                     ts: gate::now_unix(),
                     kind: "mod".into(),
-                    what: format!("live mount mods {:?}", live_mod_ids),
+                    what: format!("live mount mods {:?}", mod_plan.live_mod_ids),
                     hash: first_hash.clone(),
                     mod_id: first_mod_id.clone(),
                     by: s.name.clone(),
@@ -356,41 +327,46 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
                 &s.name,
                 m,
                 "mod",
-                &format!("live mount mods {:?}", live_mod_ids),
+                &format!("live mount mods {:?}", mod_plan.live_mod_ids),
                 &first_hash,
                 res_tag,
                 if *has_players { "saved before mount" } else { "empty map canary" },
             );
         }
     }
-    if !live_disable_maps.is_empty() {
-        for m in &live_disable_maps {
-            if live_mod_order.iter().any(|(added_map, _)| added_map == m) {
-                continue;
+    if !mod_plan.live_disable_maps.is_empty() {
+        for m in &mod_plan.live_disable_maps {
+            let already_wrote = live_mod_order.iter().any(|(added_map, _)| added_map == m);
+            if !already_wrote {
+                let _ = modinstall::write_live_mods(&c, m, &c.mods);
             }
-            let _ = modinstall::write_live_mods(&c, m, &c.mods);
             gate::record_live_change(
                 &c,
                 &s.name,
                 m,
                 "mod_disable",
-                &format!("live disable mods {:?}", live_disable_ids),
+                &format!("live disable mods {:?}", mod_plan.live_disable_ids),
                 "",
                 "applied",
-                "zero-restart live mod removal",
+                if already_wrote {
+                    "zero-restart simultaneous live mod removal + mount"
+                } else {
+                    "zero-restart live mod removal"
+                },
             );
         }
     }
+    let live_mod_total = mod_plan.maps_needing_live_write().len();
     let note = if live.maps.is_empty() {
         "Saved. Maps will use these settings when started.".to_string()
     } else if !live.restart_reasons.is_empty() {
         format!("Saved. Switch over running maps for: {}.", live.restart_reasons.join(", "))
-    } else if !live_disable_maps.is_empty() && live_mod_maps.is_empty() {
-        format!("Removing mods live on {} running map(s) — zero-restart, no disconnect.", live_disable_maps.len())
-    } else if !live_disable_maps.is_empty() && !live_mod_maps.is_empty() {
-        format!("Updating mods live on {} running map(s) — no restart needed.", live_mod_maps.len().max(live_disable_maps.len()))
-    } else if !live_mod_maps.is_empty() {
-        format!("Installing mods live on {} running map(s) — no restart needed.", live_mod_maps.len())
+    } else if !mod_plan.live_disable_maps.is_empty() && mod_plan.live_mod_maps.is_empty() {
+        format!("Removing mods live on {} running map(s) — zero-restart, no disconnect.", mod_plan.live_disable_maps.len())
+    } else if !mod_plan.live_disable_maps.is_empty() && !mod_plan.live_mod_maps.is_empty() {
+        format!("Updating mods live on {live_mod_total} running map(s) — no restart needed.")
+    } else if !mod_plan.live_mod_maps.is_empty() {
+        format!("Installing mods live on {} running map(s) — no restart needed.", mod_plan.live_mod_maps.len())
     } else if live.maps.iter().any(|m| m.hot_reload_active) {
         format!("Applied live on {} running map(s) — no restart needed.", live.maps.len())
     } else if live.maps.iter().any(|m| m.dynamic_config_ok) {
@@ -421,6 +397,7 @@ fn settings_changes(old: &Config, new: &Config) -> Vec<String> {
         ("maps", json!(old.maps), json!(new.maps)),
         ("custom maps", serde_json::to_value(&old.custom_maps).unwrap(), serde_json::to_value(&new.custom_maps).unwrap()),
         ("mods", json!(old.mods), json!(new.mods)),
+        ("hide vanilla reusable engrams", json!(old.hide_vanilla_reusable_engrams), json!(new.hide_vanilla_reusable_engrams)),
         ("map overrides", json!(old.map_settings), json!(new.map_settings)),
         ("in-game admins", json!(old.admins), json!(new.admins)),
         ("extra ini lines", json!(old.extra_ini), json!(new.extra_ini)),
