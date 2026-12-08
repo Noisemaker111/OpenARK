@@ -71,19 +71,10 @@ fn string_at(pe: &object::read::pe::PeFile64, base: u64, rva: u32) -> Option<Str
     })?;
     let d = sec.data().ok()?;
     let b = d.get((rva - (sec.address() - base) as u32) as usize..)?;
-    let printable = |c: u32| (0x20..0x7f).contains(&c) || c == 9 || c == 10;
-    let wide: Vec<u16> = b
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .take_while(|&c| c != 0)
-        .take(200)
-        .collect();
-    if wide.len() >= 3 && wide.iter().all(|&c| printable(c as u32)) {
-        return Some(format!("L\"{}\"", String::from_utf16_lossy(&wide)));
+    if let Some(w) = arkpdb::scan::read_text_unit(b, 2, 3, 200) {
+        return Some(format!("L\"{w}\""));
     }
-    let narrow: Vec<u8> = b.iter().copied().take_while(|&c| c != 0).take(200).collect();
-    (narrow.len() >= 3 && narrow.iter().all(|&c| printable(c as u32)))
-        .then(|| format!("\"{}\"", String::from_utf8_lossy(&narrow)))
+    arkpdb::scan::read_text_unit(b, 1, 3, 200).map(|s| format!("\"{s}\""))
 }
 
 fn load_types_from_pdb(pdb_path: &Path) -> pdb::Result<pdb::PDB<'static, File>> {

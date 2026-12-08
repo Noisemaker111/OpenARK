@@ -2,11 +2,14 @@
 //! container, the shader stage, and the instruction stream. This is the input side of
 //! the DXBC -> SPIR-V translator, and what `dxbcscan` uses to measure what it must cover.
 
+pub mod container;
 pub mod decode;
 pub mod patch;
 pub mod sig;
 pub mod spirv;
 pub mod unreal;
+
+pub use container::container_len;
 
 pub const STAGES: [&str; 6] = ["pixel", "vertex", "geometry", "hull", "domain", "compute"];
 
@@ -70,40 +73,18 @@ pub fn each_shader(paths: impl IntoIterator<Item = impl AsRef<std::path::Path>>,
     }
 }
 
-fn u32_at(b: &[u8], o: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?))
-}
-
-/// Length of a DXBC container starting at `b`, if its header is sane.
-pub fn container_len(b: &[u8]) -> Option<usize> {
-    if b.get(0..4)? != b"DXBC" || u32_at(b, 20)? != 1 {
-        return None;
-    }
-    let total = u32_at(b, 24)? as usize;
-    (total >= 32 && total <= b.len()).then_some(total)
-}
-
 /// The SHEX/SHDR program inside a container.
 pub fn program(b: &[u8]) -> Option<Program> {
-    let n = u32_at(b, 28)? as usize;
-    for i in 0..n.min(64) {
-        let off = u32_at(b, 32 + i * 4)? as usize;
-        let fourcc = b.get(off..off + 4)?;
-        if fourcc == b"SHEX" || fourcc == b"SHDR" {
-            let size = u32_at(b, off + 4)? as usize;
-            let body = b.get(off + 8..off + 8 + size)?;
-            let words: Vec<u32> = body.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
-            let v = *words.first()?;
-            let len = (*words.get(1)? as usize).min(words.len());
-            return Some(Program {
-                stage: ((v >> 16) & 0xffff) as usize,
-                major: (v >> 4) & 0xf,
-                minor: v & 0xf,
-                tokens: words[2..len].to_vec(),
-            });
-        }
-    }
-    None
+    let body = container::chunk(b, b"SHEX").or_else(|| container::chunk(b, b"SHDR"))?;
+    let words: Vec<u32> = body.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    let v = *words.first()?;
+    let len = (*words.get(1)? as usize).min(words.len());
+    Some(Program {
+        stage: ((v >> 16) & 0xffff) as usize,
+        major: (v >> 4) & 0xf,
+        minor: v & 0xf,
+        tokens: words[2..len].to_vec(),
+    })
 }
 
 impl Program {

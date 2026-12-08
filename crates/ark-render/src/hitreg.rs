@@ -16,6 +16,7 @@
 //! creature differs, and why. The server decides whether
 //! it counts.
 use crate::game::field::*;
+use crate::ue::{FString, read_fstring, sym};
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering::Acquire};
 use std::sync::{Mutex, OnceLock};
@@ -41,13 +42,6 @@ type Free = unsafe extern "system" fn(*mut c_void);
 /// `GetBoneLocation(FName, EBoneSpaces)`: the vector comes back through the hidden pointer.
 type BoneLocation = unsafe extern "system" fn(*const u8, *mut [f32; 3], u64, i32) -> *mut [f32; 3];
 
-#[repr(C)]
-struct FString {
-    data: *mut u16,
-    num: i32,
-    max: i32,
-}
-
 struct Fns {
     get_actor: GetActor,
     dino_class: StaticClass,
@@ -63,9 +57,8 @@ static ORIG: AtomicUsize = AtomicUsize::new(0);
 static OUTBOX: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub fn install() {
-    let at = |n: &str| crate::symbols().and_then(|s| s.rva(n)).map(|r| crate::exe_base() + r as usize);
     let need = [SYM_ON_IMPACT, SYM_GET_ACTOR, SYM_DINO_CLASS, SYM_IS_A, SYM_NAME_TO_STRING, SYM_FREE, SYM_BONE_LOCATION];
-    let got: Vec<Option<usize>> = need.iter().map(|n| at(n)).collect();
+    let got: Vec<Option<usize>> = need.iter().map(|n| sym(n)).collect();
     if let Some(i) = got.iter().position(Option::is_none) {
         crate::log(&format!("hitreg: symbol missing: {}", need[i]));
         return;
@@ -81,7 +74,7 @@ pub fn install() {
             bone_location: std::mem::transmute::<usize, BoneLocation>(a[6]),
         }
     });
-    match unsafe { crate::cpufix::install_detour(a[0], &ON_IMPACT_PROLOGUE, on_impact_hook as *const () as usize, &ORIG) } {
+    match unsafe { crate::host::hook_detour(a[0], &ON_IMPACT_PROLOGUE, on_impact_hook as *const () as usize, &ORIG) } {
         Ok(_) => {
             crate::log("hitreg: telling our servers where this player's own arrows strike");
         }
@@ -151,13 +144,9 @@ pub fn to_local(d: [f32; 3], yaw: f32) -> [f32; 3] {
 }
 
 fn name(f: &Fns, fname: *const u8) -> String {
-    let mut out = FString { data: std::ptr::null_mut(), num: 0, max: 0 };
+    let mut out = FString::empty();
     unsafe { (f.name_to_string)(fname, &mut out) };
-    let s = if out.data.is_null() || out.num <= 1 {
-        String::new()
-    } else {
-        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(out.data, out.num as usize - 1) })
-    };
+    let s = read_fstring(&out);
     if !out.data.is_null() {
         unsafe { (f.free)(out.data as *mut c_void) };
     }

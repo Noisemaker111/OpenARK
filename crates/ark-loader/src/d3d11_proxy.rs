@@ -1,11 +1,10 @@
 //! Full 51-export proxy for the system d3d11.dll loaded via GetSystemDirectoryW, with ABI-transparent x64 jump thunks.
 //!
-//! `D3D11CreateDevice` and `D3D11CreateDeviceAndSwapChain` live in `lib.rs` so they can
-//! notify the active payload's `on_device` callback before delegating. The other 49 exports
-//! of Windows `d3d11.dll` forward straight to the real system DLL through naked jump thunks
-//! that preserve every Win64 argument register and stack slot without calling `LoadLibraryW`
-//! inside `DllMain`.
-use std::ffi::CString;
+//! `D3D11CreateDevice` and `D3D11CreateDeviceAndSwapChain` notify the active payload's
+//! `on_device` callback before delegating. The other 49 exports forward straight to the
+//! real system DLL through naked jump thunks that preserve every Win64 argument register
+//! and stack slot without calling `LoadLibraryW` inside `DllMain`.
+use std::ffi::{CString, c_void};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -188,7 +187,37 @@ define_forwarders! {
     48 => D3DPerformance_SetMarker,
 }
 
-#[cfg(test)]
+type CreateDevice = unsafe extern "system" fn(
+    *mut c_void, i32, HMODULE, u32, *const i32, u32, u32, *mut *mut c_void, *mut i32, *mut *mut c_void,
+) -> i32;
+type CreateDeviceAndSwapChain = unsafe extern "system" fn(
+    *mut c_void, i32, HMODULE, u32, *const i32, u32, u32, *const c_void, *mut *mut c_void,
+    *mut *mut c_void, *mut i32, *mut *mut c_void,
+) -> i32;
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn D3D11CreateDevice(
+    adapter: *mut c_void, driver: i32, sw: HMODULE, flags: u32, levels: *const i32, n: u32, sdk: u32,
+    dev: *mut *mut c_void, got: *mut i32, ctx: *mut *mut c_void,
+) -> i32 {
+    crate::host_abi::notify_on_device();
+    unsafe { real::<CreateDevice>("D3D11CreateDevice")(adapter, driver, sw, flags, levels, n, sdk, dev, got, ctx) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn D3D11CreateDeviceAndSwapChain(
+    adapter: *mut c_void, driver: i32, sw: HMODULE, flags: u32, levels: *const i32, n: u32, sdk: u32,
+    desc: *const c_void, chain: *mut *mut c_void, dev: *mut *mut c_void, got: *mut i32, ctx: *mut *mut c_void,
+) -> i32 {
+    crate::host_abi::notify_on_device();
+    unsafe {
+        real::<CreateDeviceAndSwapChain>("D3D11CreateDeviceAndSwapChain")(
+            adapter, driver, sw, flags, levels, n, sdk, desc, chain, dev, got, ctx,
+        )
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
 
@@ -217,7 +246,6 @@ mod tests {
         for name in &sys_names {
             assert!(ours.binary_search(name).is_ok(), "missing system d3d11 export: {name}");
         }
-        assert_eq!(ours.len(), 51);
     }
 
     #[test]

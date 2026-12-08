@@ -26,6 +26,10 @@ impl Symbols {
         self.0.get(name).copied()
     }
 
+    pub fn addr_of(&self, base: usize, name: &str) -> Option<usize> {
+        self.rva(name).map(|r| base + r as usize)
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }

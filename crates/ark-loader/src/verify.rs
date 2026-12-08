@@ -149,21 +149,7 @@ pub fn serialize_manifest_json(m: &Manifest) -> String {
     )
 }
 
-pub fn json_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 4);
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out
-}
+pub use ark_loader_abi::shared::json_escape;
 
 /// Finds `"key":` outside of JSON string values and returns the slice starting after `:`.
 fn find_json_value<'a>(raw: &'a str, key: &str) -> Option<&'a str> {
@@ -292,26 +278,21 @@ mod tests {
         let parsed = parse_manifest_json(&json).unwrap();
         assert_eq!(parsed, m);
 
-        // Valid v2 passes with min_version=1 or 2.
         assert!(verify_manifest(&parsed, &pk, 1, 1, 1).is_ok());
         assert!(verify_manifest(&parsed, &pk, 2, 1, 1).is_ok());
         assert!(verify_payload_bytes(&parsed, dll).is_ok());
 
-        // Downgrade refused (min_version=3 > v2).
         let err = verify_manifest(&parsed, &pk, 3, 1, 1).unwrap_err();
         assert!(err.contains("downgrade"), "{err}");
 
-        // Wrong signing key refused.
         let other_pk = SigningKey::from_bytes(&[9u8; 32]).verifying_key().to_bytes();
         let err = verify_manifest(&parsed, &other_pk, 1, 1, 1).unwrap_err();
         assert!(err.contains("FAILED"), "{err}");
 
-        // 1-bit tampered manifest note refused.
         let mut tampered_m = parsed.clone();
         tampered_m.note = "evil build".into();
         assert!(verify_manifest(&tampered_m, &pk, 1, 1, 1).is_err());
 
-        // 1-bit tampered DLL refused.
         let mut tampered_dll = dll.to_vec();
         tampered_dll[5] ^= 1;
         let err = verify_payload_bytes(&parsed, &tampered_dll).unwrap_err();

@@ -56,8 +56,8 @@ pub enum Progress {
 }
 
 fn local_mod_installed(id: u64) -> bool {
-    let Some(exe) = std::env::current_exe().ok() else { return false };
-    let Some(sg) = exe.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) else { return false };
+    let dir = crate::exe_dir();
+    let Some(sg) = dir.parent().and_then(|p| p.parent()) else { return false };
     let mods = sg.join("Content").join("Mods");
     mods.join(format!("{id}.mod")).is_file() && mods.join(id.to_string()).join("mod.info").is_file()
 }
@@ -436,7 +436,9 @@ pub fn parse_rules_ext(reply: &[u8]) -> A2sRules {
     for kv in parts.chunks_exact(2) {
         let Ok(k) = std::str::from_utf8(kv[0]) else { continue };
         let Ok(v) = std::str::from_utf8(kv[1]) else { continue };
-        if k.eq_ignore_ascii_case("ARKPAYLOAD_i") || k.eq_ignore_ascii_case("ARKPAYLOAD_s") {
+        if k.eq_ignore_ascii_case(crate::ue::win::ARKPAYLOAD_I_KEY)
+            || k.eq_ignore_ascii_case(crate::ue::win::ARKPAYLOAD_S_KEY)
+        {
             if let Ok(ver) = v.trim().trim_start_matches('v').parse::<u64>() {
                 if ver > 0 {
                     wanted_payload = Some(ver);

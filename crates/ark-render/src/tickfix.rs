@@ -24,7 +24,8 @@ use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-use crate::cpufix::{SYM_GFRAME_COUNTER, install_detour};
+use crate::cpufix::SYM_GFRAME_COUNTER;
+use crate::host::hook_detour as install_detour;
 
 pub const SYM_TICK_MGR_VT: &str = "??_7FTickTaskManager@@6B@";
 pub const SYM_FILL_LEVEL_LIST: &str = "?FillLevelList@FTickTaskManager@@AEAAXXZ";
@@ -114,8 +115,7 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 #[inline]
 fn gframe_counter() -> u64 {
-    let a = GFRAME_COUNTER_ADDR.load(Ordering::Relaxed);
-    if a == 0 { 0 } else { unsafe { *(a as *const u64) } }
+    crate::ue::gframe_counter() as u64
 }
 
 #[inline]
@@ -1148,7 +1148,7 @@ pub fn install() {
     }
     let Some(s) = crate::symbols() else { return };
     let base = crate::exe_base();
-    let at = |name: &str| s.rva(name).map(|r| base + r as usize);
+    let at = |name: &str| s.addr_of(base, name);
 
     let (
         Some(vt),

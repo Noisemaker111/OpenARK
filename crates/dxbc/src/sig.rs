@@ -40,22 +40,8 @@ pub mod sv {
     pub const COVERAGE: u32 = 66;
 }
 
-fn u32_at(b: &[u8], o: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?))
-}
-
-/// Finds a chunk by fourcc and returns its body.
-pub fn chunk<'a>(container: &'a [u8], fourcc: &[u8; 4]) -> Option<&'a [u8]> {
-    let n = u32_at(container, 28)? as usize;
-    for i in 0..n.min(64) {
-        let off = u32_at(container, 32 + i * 4)? as usize;
-        if container.get(off..off + 4)? == fourcc {
-            let size = u32_at(container, off + 4)? as usize;
-            return container.get(off + 8..off + 8 + size);
-        }
-    }
-    None
-}
+use crate::container::u32_at;
+pub use crate::container::chunk;
 
 /// Parses a signature chunk. `stride` 24 for ISGN/OSGN/PCSG, 28 for OSG5 (stream first).
 pub fn parse(body: &[u8], with_stream: bool) -> Option<Vec<Element>> {
