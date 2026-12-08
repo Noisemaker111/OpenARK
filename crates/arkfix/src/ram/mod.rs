@@ -70,6 +70,7 @@ static OFFLOAD_HISM_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_ISM_BYTES: AtomicU64 = AtomicU64::new(0);
 static OFFLOAD_SCRIPT_BYTES: AtomicU64 = AtomicU64::new(0);
 static TELEMETRY_SKIPPED: AtomicBool = AtomicBool::new(false);
+static IS_GEN1: AtomicBool = AtomicBool::new(false);
 static BOOT_CLEANUP_DONE: AtomicBool = AtomicBool::new(false);
 static POST_STASIS_TRIM_DONE: AtomicBool = AtomicBool::new(false);
 static BOOT_DONE_INSTANT: OnceLock<Instant> = OnceLock::new();
@@ -214,6 +215,7 @@ extern "C" fn hook_telemetry_startup(this: usize) {
 
 /// Installs permanent gen-1 allocator replacement before `GMalloc` exists.
 pub(crate) fn init_gen1() {
+    IS_GEN1.store(true, Ordering::Release);
     malloc_opt::install_once_at_boot();
 }
 
@@ -269,11 +271,24 @@ pub(crate) fn activate() -> u32 {
     ok
 }
 
-pub(crate) fn deactivate() {}
+pub(crate) fn deactivate() {
+    if let Some(m) = RAM_RT.get()
+        && let Ok(mut rt) = m.try_lock()
+    {
+        rt.watcher = None;
+    }
+}
 
 /// Called once on the first live `GameMode::Tick` after boot finishes.
 pub(crate) fn on_boot_complete() {
     if BOOT_CLEANUP_DONE.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if !IS_GEN1.load(Ordering::Acquire) {
+        // Hot-swapped into an already-running server: skip the multi-second full UObject walk
+        // and synchronous CollectGarbage on the game thread so live maps see 0 ms stall.
+        POST_STASIS_TRIM_DONE.store(true, Ordering::Release);
+        eprintln!("arkfix: ram hotswap active (skipped boot-time full UObject walk/GC)");
         return;
     }
     let _ = BOOT_DONE_INSTANT.set(Instant::now());
