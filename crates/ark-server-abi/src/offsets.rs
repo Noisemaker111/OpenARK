@@ -339,6 +339,17 @@ pub const ISM_SERIALIZE: usize = 0x2699490;
 pub const ISM_SERIALIZE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50];
 pub const TELEMETRY_STARTUP: usize = 0x3e09a80;
 pub const TELEMETRY_STARTUP_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56];
+/// Verified Linux `AShooterGameMode::SaveWorld` (0xe64830): updates `[gm + 0xbc0]` (`GetRealTimeSeconds`)
+/// and `[GameState + 0x6a0]` (`LastServerSaveTime`) on every RCON, cheat, autosave, and handover save.
+pub const GAMEMODE_LAST_SAVE_TIME: usize = 0xbc0;
+pub const GAMESTATE_LAST_SERVER_SAVE_TIME: usize = 0x6a0;
+/// Verified Linux PhysX mesh loaders for Wave 4 `ArkCas` cross-server sharing.
+pub const PHYSX_RTREE_LOAD: usize = 0x3c64080;
+pub const PHYSX_RTREE_LOAD_PROLOGUE: &[u8] = &[0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53];
+pub const PHYSX_CREATE_TRIANGLE_MESH: usize = 0x3c00620;
+pub const PHYSX_CREATE_TRIANGLE_MESH_PROLOGUE: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x18];
+pub const PHYSX_CONVEX_MESH_LOAD: usize = 0x3c2ee20;
+pub const PHYSX_CONVEX_MESH_LOAD_PROLOGUE: &[u8] = &[0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53];
 
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
