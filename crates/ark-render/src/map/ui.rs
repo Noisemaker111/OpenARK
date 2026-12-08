@@ -161,8 +161,8 @@ pub enum UiAction {
     QueueWorldPing([f32; 3]),
     CloseFullMap,
     ToggleInteractive,
-    DismissDeathWaypoint,
-    ToggleDeathDisplay(u8),
+    DismissDeathWaypoint(String),
+    ToggleDeathDisplay(String, u8),
     CloseInspect,
     MinimapSettingsChanged,
     SaveMinimapSettings,
@@ -209,6 +209,7 @@ enum HitId {
     WpToggleBeam,
     WpToggleArrow,
     WpDelete,
+    DismissDeathBag(usize),
     SpawnTabDinos,
     SpawnTabResources,
     SpawnSearchBox,
@@ -301,6 +302,7 @@ pub struct MapUiState {
     pub is_admin_session: bool,
     pub toast: Option<(String, bool, f32)>,
     hit_boxes: Vec<HitBox>,
+    death_dismiss_ids: Vec<String>,
     last_suicide_hit: Option<SuicideModalHit>,
     last_bed_hit: Option<BedWakeModalHit>,
     last_menu_hit: Option<PlayerContextMenuHit>,
@@ -369,6 +371,7 @@ impl Default for MapUiState {
             is_admin_session: false,
             toast: None,
             hit_boxes: Vec::new(),
+            death_dismiss_ids: Vec::new(),
             last_suicide_hit: None,
             last_bed_hit: None,
             last_menu_hit: None,
@@ -1327,8 +1330,8 @@ impl MapUiState {
                     if id == DEATH_WAYPOINT_ID
                         || waypoints.iter().any(|w| w.id == id && w.is_death)
                     {
-                        waypoints.retain(|w| !w.is_death && w.id != id);
-                        actions.push(UiAction::DismissDeathWaypoint);
+                        waypoints.retain(|w| w.id != id);
+                        actions.push(UiAction::DismissDeathWaypoint(id));
                     } else if let Some(pos) = waypoints.iter().position(|w| w.id == id) {
                         let rem = waypoints.remove(pos);
                         if rem.scope != ShareScope::Private {
@@ -1336,6 +1339,15 @@ impl MapUiState {
                         }
                         actions.push(UiAction::PersistLocalData);
                     }
+                }
+            }
+            HitId::DismissDeathBag(idx) => {
+                if let Some(id) = self.death_dismiss_ids.get(idx).cloned() {
+                    waypoints.retain(|w| w.id != id);
+                    if self.selected_wp_id.as_deref() == Some(id.as_str()) {
+                        self.selected_wp_id = None;
+                    }
+                    actions.push(UiAction::DismissDeathWaypoint(id));
                 }
             }
             HitId::SpawnTabDinos => {
@@ -1505,7 +1517,7 @@ impl MapUiState {
                 wp.display.toggle(flag);
                 wp.show_minimap = wp.display.contains(WaypointDisplay::MAP_ICON);
                 wp.show_3d = wp.display.contains(WaypointDisplay::WORLD_MARKER);
-                actions.push(UiAction::ToggleDeathDisplay(flag));
+                actions.push(UiAction::ToggleDeathDisplay(wp.id.clone(), flag));
             } else {
                 wp.display.toggle(flag);
                 wp.show_minimap = wp.display.contains(WaypointDisplay::MAP_ICON);
@@ -1534,6 +1546,7 @@ impl MapUiState {
         is_friend: &dyn Fn(u64) -> bool,
     ) {
         self.hit_boxes.clear();
+        self.death_dismiss_ids.clear();
         self.last_suicide_hit = None;
         self.last_bed_hit = None;
         self.last_menu_hit = None;
@@ -1839,13 +1852,13 @@ impl MapUiState {
             }
         }
 
-        // Live pings
+        // Live pings (including live moving creature pings!)
         if layers.pings {
             for p in pings {
                 let [u, v] = snap.gps.world_to_uv(p.ping.pos[0], p.ping.pos[1]);
                 if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 10.0) {
                     let fade = ((p.ping.duration_s - p.age_s) / 2.0).clamp(0.15, 1.0);
-                    ctx.draw_ping_arrow(sx, sy, 0.65, Color::from_hex(&p.ping.color_hex, 0.98 * fade), palette::OUTLINE.with_alpha(fade));
+                    draw_map_ping_pin(ctx, sx, sy, 0.65, fade, p, false);
                 }
             }
         }
@@ -2121,7 +2134,8 @@ impl MapUiState {
                 let [u, v] = snap.gps.world_to_uv(p.ping.pos[0], p.ping.pos[1]);
                 let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
                 if point_in_rect(sx, sy, map_x + 4.0, map_y + 4.0, side - 8.0, side - 8.0) {
-                    ctx.draw_ping_arrow(sx, sy, 0.78, Color::from_hex(&p.ping.color_hex, 0.98), palette::OUTLINE);
+                    let fade = ((p.ping.duration_s - p.age_s) / 2.0).clamp(0.15, 1.0);
+                    draw_map_ping_pin(ctx, sx, sy, 0.78, fade, p, false);
                 }
             }
         }
@@ -2513,6 +2527,25 @@ impl MapUiState {
                 }
                 if wp.is_death {
                     ctx.draw_ui_icon(sx - 12.0, sy - 12.0, 24.0, 24.0, Color::rgba(1.0, 1.0, 1.0, 0.98), ArkUiTex::IconPlayerCorpse);
+                    let near_bag = self.interactive
+                        && (selected
+                            || (self.cursor[0] - sx).powi(2) + (self.cursor[1] - sy).powi(2) <= 30.0 * 30.0);
+                    if near_bag {
+                        let dx = sx + 12.0;
+                        let dy = sy - 12.0;
+                        let ds = 13.0;
+                        let hover_x = point_in_rect(self.cursor[0], self.cursor[1], dx, dy, ds, ds);
+                        let x_col = if hover_x {
+                            palette::DEATH_SKULL
+                        } else {
+                            Color::hex(0xE8EEF5, 0.88)
+                        };
+                        let idx = self.death_dismiss_ids.len();
+                        self.death_dismiss_ids.push(wp.id.clone());
+                        ctx.draw_line(dx + 3.0, dy + 3.0, dx + ds - 3.0, dy + ds - 3.0, 1.6, x_col);
+                        ctx.draw_line(dx + ds - 3.0, dy + 3.0, dx + 3.0, dy + ds - 3.0, 1.6, x_col);
+                        self.hit_boxes.push(HitBox { x: dx, y: dy, w: ds, h: ds, id: HitId::DismissDeathBag(idx) });
+                    }
                 } else {
                     ctx.draw_ui_icon(sx - 10.0, sy - 10.0, 20.0, 20.0, Color::from_hex(&wp.color_hex, 0.98), ArkUiTex::IconMapMarker);
                 }
@@ -2521,16 +2554,14 @@ impl MapUiState {
             }
         }
 
-        // Pings
+        // Pings (including live moving creature pings!)
         if layers.pings {
             for p in pings {
                 let [u, v] = snap.gps.world_to_uv(p.ping.pos[0], p.ping.pos[1]);
                 let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
                 if point_in_rect(sx, sy, map_x + 4.0, map_y + 4.0, map_w - 8.0, map_h - 8.0) {
-                    ctx.draw_ping_arrow(sx, sy, 0.9, Color::from_hex(&p.ping.color_hex, 0.98), palette::OUTLINE);
-                    if !p.ping.by.is_empty() {
-                        ctx.draw_text_centered(sx, sy - 20.0, &p.ping.by, FontKind::Small, 0.75, palette::TEXT_PRIMARY, true, false);
-                    }
+                    let fade = ((p.ping.duration_s - p.age_s) / 2.0).clamp(0.15, 1.0);
+                    draw_map_ping_pin(ctx, sx, sy, 0.9, fade, p, true);
                 }
             }
         }
@@ -3328,6 +3359,75 @@ fn draw_custom_cursor(ctx: &mut DrawList, x: f32, y: f32) {
     ctx.draw_fcanvas_tris(tris, TextureRef::White, BlendMode::Translucent);
 }
 
+/// Chooses the map label for a ping: creature species/level when tracking a dino, else sender name.
+pub fn ping_map_label(ping: &crate::pings::Ping, creature_label: Option<&str>) -> String {
+    if let Some(cl) = creature_label.map(str::trim).filter(|s| !s.is_empty()) {
+        cl.to_string()
+    } else {
+        ping.by.clone()
+    }
+}
+
+/// Renders a ground or live moving creature ping pin on minimap, glance map, or full map.
+/// Creature pins draw crisp hairline corner ticks + compact downward chevron (ZERO solid box / glow).
+fn draw_map_ping_pin(
+    ctx: &mut DrawList,
+    sx: f32,
+    sy: f32,
+    scale: f32,
+    fade: f32,
+    p: &ActivePing,
+    show_label: bool,
+) {
+    let creature = crate::pings::creature_summary(p.ping.id);
+    let accent_hex = creature
+        .as_ref()
+        .map_or(p.ping.color_hex.as_str(), |(_, k)| k.accent_hex());
+    let col = Color::from_hex(accent_hex, 0.96 * fade);
+    let out = palette::OUTLINE.with_alpha(fade);
+
+    if creature.is_some() {
+        let r = 7.5 * scale;
+        let arm = (3.4 * scale).max(2.2);
+        let x0 = sx - r;
+        let x1 = sx + r;
+        let y0 = sy - r;
+        let y1 = sy + r;
+        for (ax, ay, bx, by) in [
+            (x0, y0, x0 + arm, y0),
+            (x0, y0, x0, y0 + arm),
+            (x1, y0, x1 - arm, y0),
+            (x1, y0, x1, y0 + arm),
+            (x0, y1, x0 + arm, y1),
+            (x0, y1, x0, y1 - arm),
+            (x1, y1, x1 - arm, y1),
+            (x1, y1, x1, y1 - arm),
+        ] {
+            ctx.draw_line(ax, ay, bx, by, 1.4, col);
+        }
+        ctx.draw_ping_arrow(sx, sy - r - 1.0, scale * 0.72, col, out);
+    } else {
+        ctx.draw_ping_arrow(sx, sy, scale, col, out);
+    }
+
+    if show_label {
+        let lbl = ping_map_label(&p.ping, creature.as_ref().map(|(l, _)| l.as_str()));
+        if !lbl.is_empty() {
+            let lbl_y = if creature.is_some() { sy - 24.0 } else { sy - 20.0 };
+            ctx.draw_text_centered(
+                sx,
+                lbl_y,
+                &lbl,
+                FontKind::Small,
+                0.75,
+                if creature.is_some() { col } else { palette::TEXT_PRIMARY },
+                true,
+                false,
+            );
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_dashed_rect(
     ctx: &mut DrawList,
@@ -4079,5 +4179,62 @@ mod tests {
         assert!(!ui.map_menu.open);
         assert!(acts.iter().any(|a| matches!(a, UiAction::SendWire(s) if s.starts_with("maptp_xy "))));
         assert!(acts.contains(&UiAction::CloseFullMap));
+    }
+
+    #[test]
+    fn multi_death_bags_render_and_dismiss_individually_and_creature_ping_labels_format() {
+        use crate::hud::beacons::DeathWaypointState;
+
+        let mut death = DeathWaypointState::default();
+        let now = 1_700_000_000u64;
+        death.on_death("bag_a".into(), [0.0, 0.0, 100.0], 10.0, 1, now + 840);
+        death.on_death("bag_b".into(), [120_000.0, -80_000.0, 100.0], 20.0, 1, now + 45);
+        let mut wps = death.as_waypoints_at(1, 50001, now);
+        assert_eq!(wps.len(), 2);
+
+        let mut ui = MapUiState::default();
+        ui.full_open = true;
+        ui.interactive = true;
+        ui.selected_wp_id = Some("bag_a".into());
+        let mut cfg = MapSettings::default();
+        let snap = WorldHudSnapshot::default();
+        let atlas = builtin_fallback_atlas("TheIsland");
+        let extras = MapDrawExtras::default();
+        let mut strokes = Vec::new();
+
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+
+        // Clicking 1-click Dismiss on bag_a removes ONLY bag_a and leaves bag_b intact!
+        let dismiss_hb = ui
+            .hit_boxes
+            .iter()
+            .find(|b| matches!(b.id, HitId::DismissDeathBag(_)))
+            .copied()
+            .expect("selected death bag should expose 1-click dismiss hitbox");
+        let acts = ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: dismiss_hb.x + 4.0, y: dismiss_hb.y + 4.0, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(acts.contains(&UiAction::DismissDeathWaypoint("bag_a".into())));
+        assert_eq!(wps.len(), 1);
+        assert_eq!(wps[0].id, "bag_b");
+
+        // Creature ping label helper prefers creature species/level over plain sender name.
+        let p = crate::pings::Ping {
+            id: 7,
+            pos: [0.0; 3],
+            by: "Jon".into(),
+            color_hex: "D9A441".into(),
+            duration_s: 20.0,
+        };
+        assert_eq!(ping_map_label(&p, Some("Lv 145 Rex")), "Lv 145 Rex");
+        assert_eq!(ping_map_label(&p, None), "Jon");
     }
 }

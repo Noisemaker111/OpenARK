@@ -13,6 +13,8 @@ pub const MAP_POLICY_TXT: &str = "map-policy.txt";
 pub const SUICIDE_COOLDOWN_MS: u64 = 5_000;
 pub const MOVE_EPSILON_UU: f32 = 15.0;
 pub const YAW_EPSILON_DEG: f32 = 3.0;
+pub const MAX_DEATH_BAGS: usize = 16;
+pub const DEATH_BAG_LIFESPAN_S: u64 = 1_800;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum BedRemoteWake {
@@ -208,6 +210,193 @@ pub fn encode_death_wp(id: u32, loc: [f32; 3], has_bag: bool, expires_unix_s: u6
     )
 }
 
+/// Computes Unix expiration timestamp for a death bag using ARK's `NetworkTime`,
+/// `DeathCacheCreationTime`, and `DecayDestructionPeriod` when available, falling back
+/// safely to `now_unix_s + DEATH_BAG_LIFESPAN_S`.
+pub fn compute_bag_expires_unix_s(
+    now_unix_s: u64,
+    network_time: Option<f64>,
+    creation_time: Option<f64>,
+    decay_period_s: Option<f32>,
+) -> u64 {
+    let period = decay_period_s
+        .filter(|p| p.is_finite() && *p >= 30.0 && *p <= 604_800.0)
+        .map(f64::from)
+        .unwrap_or(DEATH_BAG_LIFESPAN_S as f64);
+    if let (Some(nt), Some(ct)) = (network_time, creation_time)
+        && nt.is_finite()
+        && ct.is_finite()
+        && ct > 0.0
+        && nt >= ct
+    {
+        let age = nt - ct;
+        if age < period * 2.0 {
+            let rem = (period - age).max(1.0).round() as u64;
+            return now_unix_s.saturating_add(rem);
+        }
+    }
+    now_unix_s.saturating_add(period.round() as u64)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiveBagSample {
+    pub bag_key: u64,
+    pub loc: [f32; 3],
+    pub expires_unix_s: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeathBagEntry {
+    pub wp_id: u32,
+    /// Stable `WeakPtr::key()` of the live `APrimalStructureItemContainer` death cache, or `0` if bagless.
+    pub bag_key: u64,
+    pub loc: [f32; 3],
+    pub expires_unix_s: u64,
+    pub dismissed: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PlayerDeathBags {
+    pub last_death_time: f64,
+    pub bags: Vec<DeathBagEntry>,
+}
+
+#[inline]
+fn dist_sq3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    let dz = a[2] - b[2];
+    dx * dx + dy * dy + dz * dz
+}
+
+impl PlayerDeathBags {
+    /// Reconciles tracked entries against all currently alive death cache containers for this player.
+    /// Returns `(newly_added_or_upgraded, cleared_wp_ids)` so each bag appears and clears independently.
+    pub fn sync_live_bags(
+        &mut self,
+        live: &[LiveBagSample],
+        next_id: &mut u32,
+    ) -> (Vec<DeathBagEntry>, Vec<u32>) {
+        let mut cleared = Vec::new();
+        self.bags.retain(|entry| {
+            if entry.bag_key == 0 {
+                return true;
+            }
+            if live.iter().any(|s| s.bag_key == entry.bag_key) {
+                true
+            } else {
+                if !entry.dismissed {
+                    cleared.push(entry.wp_id);
+                }
+                false
+            }
+        });
+
+        let mut added = Vec::new();
+        for sample in live {
+            if sample.bag_key == 0 || !sample.loc.iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            if let Some(existing) = self.bags.iter_mut().find(|e| e.bag_key == sample.bag_key) {
+                existing.loc = sample.loc;
+                existing.expires_unix_s = sample.expires_unix_s;
+                continue;
+            }
+            // Upgrade a nearby bagless death placeholder (within 6 m) once its container spawns.
+            if let Some(placeholder) = self
+                .bags
+                .iter_mut()
+                .rev()
+                .find(|e| e.bag_key == 0 && dist_sq3(e.loc, sample.loc) <= 600.0 * 600.0)
+            {
+                placeholder.bag_key = sample.bag_key;
+                placeholder.loc = sample.loc;
+                placeholder.expires_unix_s = sample.expires_unix_s;
+                if !placeholder.dismissed {
+                    added.push(placeholder.clone());
+                }
+                continue;
+            }
+            let id = *next_id;
+            *next_id = next_id.wrapping_add(1).max(1);
+            let entry = DeathBagEntry {
+                wp_id: id,
+                bag_key: sample.bag_key,
+                loc: sample.loc,
+                expires_unix_s: sample.expires_unix_s,
+                dismissed: false,
+            };
+            self.bags.push(entry.clone());
+            added.push(entry);
+        }
+
+        while self.bags.len() > MAX_DEATH_BAGS {
+            let evicted = self.bags.remove(0);
+            if !evicted.dismissed {
+                cleared.push(evicted.wp_id);
+            }
+        }
+        (added, cleared)
+    }
+
+    /// Records a bagless death marker (e.g. empty inventory or bag not yet spawned) if no tracked
+    /// bag already sits within 6 m of `loc`.
+    pub fn record_bagless_death(
+        &mut self,
+        loc: [f32; 3],
+        expires_unix_s: u64,
+        next_id: &mut u32,
+    ) -> Option<DeathBagEntry> {
+        if !loc.iter().all(|v| v.is_finite()) || (loc[0] == 0.0 && loc[1] == 0.0 && loc[2] == 0.0) {
+            return None;
+        }
+        if self.bags.iter().any(|e| dist_sq3(e.loc, loc) <= 600.0 * 600.0) {
+            return None;
+        }
+        let id = *next_id;
+        *next_id = next_id.wrapping_add(1).max(1);
+        let entry = DeathBagEntry {
+            wp_id: id,
+            bag_key: 0,
+            loc,
+            expires_unix_s,
+            dismissed: false,
+        };
+        self.bags.push(entry.clone());
+        while self.bags.len() > MAX_DEATH_BAGS {
+            self.bags.remove(0);
+        }
+        Some(entry)
+    }
+
+    /// Dismisses a single bag by `wp_id` (or all bags if `None`). Live container entries stay
+    /// tombstoned (`dismissed = true`) until the bag decomposes so rejoin won't resurrect them.
+    pub fn dismiss(&mut self, wp_id: Option<u32>) -> Vec<u32> {
+        let mut out = Vec::new();
+        self.bags.retain_mut(|entry| {
+            let matches = wp_id.is_none_or(|id| entry.wp_id == id);
+            if !matches {
+                return true;
+            }
+            if !entry.dismissed {
+                out.push(entry.wp_id);
+            }
+            if entry.bag_key == 0 {
+                false
+            } else {
+                entry.dismissed = true;
+                true
+            }
+        });
+        out
+    }
+
+    /// Returns all currently active (non-dismissed) death bags for `hello` / rejoin sync.
+    pub fn active_entries(&self) -> Vec<DeathBagEntry> {
+        self.bags.iter().filter(|e| !e.dismissed).cloned().collect()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Command parsing, suicide target safety, and admin teleport gating
 // ---------------------------------------------------------------------------
@@ -216,7 +405,7 @@ pub fn encode_death_wp(id: u32, loc: [f32; 3], has_bag: bool, expires_unix_s: u6
 pub enum SocialCmd {
     Suicide,
     PlayersReq,
-    DeathWpClear,
+    DeathWpClear { id: Option<u32> },
     AdminTp { target_id: u64 },
     AdminBring { target_id: u64 },
     AdminTpXY { x: f32, y: f32 },
@@ -243,8 +432,12 @@ pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
     if rest == "players_req" {
         return Some(SocialCmd::PlayersReq);
     }
-    if rest == "death_wp_clear" || rest.starts_with("death_wp_clear ") {
-        return Some(SocialCmd::DeathWpClear);
+    if rest == "death_wp_clear" {
+        return Some(SocialCmd::DeathWpClear { id: None });
+    }
+    if let Some(arg) = rest.strip_prefix("death_wp_clear ") {
+        let id = arg.trim().parse::<u32>().ok().filter(|&v| v > 0);
+        return Some(SocialCmd::DeathWpClear { id });
     }
     let (verb, arg) = rest.split_once(' ')?;
     let arg = arg.trim();
@@ -489,14 +682,7 @@ mod live {
     // friends move smoothly; idle players produce zero wire messages between 5 s keepalives.
     const STREAM_INTERVAL: Duration = Duration::from_millis(100);
     const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(5);
-    const DEATH_BAG_LIFESPAN_S: u64 = 1_800;
-
-    struct DeathTracker {
-        last_death_time: f64,
-        wp_id: u32,
-        bag_wp: Option<WeakPtr>,
-        active: bool,
-    }
+    const BAG_RESCAN_INTERVAL: Duration = Duration::from_secs(2);
 
     struct ViewerState {
         last_sent: Vec<PlayerSnapshot>,
@@ -508,9 +694,11 @@ mod live {
         policy_loaded: bool,
         policy: MapPolicy,
         last_stream: Option<Instant>,
+        last_bag_rescan: Option<Instant>,
         viewers: HashMap<Player, ViewerState>,
         suicide_last_ms: HashMap<usize, u64>,
-        deaths: HashMap<Player, DeathTracker>,
+        /// Keyed by character data ID (falling back to `pc`) so bags survive reconnects seamlessly.
+        deaths: HashMap<u64, PlayerDeathBags>,
         next_death_id: u32,
     }
 
@@ -520,6 +708,7 @@ mod live {
                 policy_loaded: false,
                 policy: MapPolicy::default(),
                 last_stream: None,
+                last_bag_rescan: None,
                 viewers: HashMap::new(),
                 suicide_last_ms: HashMap::new(),
                 deaths: HashMap::new(),
@@ -1017,22 +1206,20 @@ mod live {
         }
     }
 
-    fn find_death_bag(world: usize, char_data_id: u64) -> Option<WeakPtr> {
-        if world < 0x10000 || char_data_id == 0 {
+    fn death_owner_key(p: Player) -> u64 {
+        let cid = players::player_data_id(p);
+        if cid > 0 { cid as u64 } else { p.pc as u64 }
+    }
+
+    fn world_network_time(world: usize) -> Option<f64> {
+        if world < 0x10000 {
             return None;
         }
-        let mut found = 0usize;
-        for_each_actor_while(world, |a| {
-            if unsafe { is_valid_uobj(a) }
-                && reflect::is_a(a, "PrimalStructureItemContainer")
-                && reflect::get::<u64>(a, "DeathCacheCharacterID") == Some(char_data_id)
-            {
-                found = a;
-                return false;
-            }
-            true
-        });
-        (found != 0).then(|| ark_server_abi::ue::weak_of(found))
+        let gs = reflect::get::<usize>(world, "GameState").filter(|&g| g >= 0x10000)?;
+        if !unsafe { is_valid_uobj(gs) } {
+            return None;
+        }
+        reflect::get::<f64>(gs, "NetworkTime").filter(|t| t.is_finite() && *t > 0.0)
     }
 
     fn death_bag_has_items(bag: usize) -> bool {
@@ -1049,40 +1236,129 @@ mod live {
         num > 0
     }
 
-    fn poll_deaths(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
-        l.deaths.retain(|p, _| capable.contains(p));
-        let world = if gm >= 0x10000 { unsafe { get_world_from_actor(gm) } } else { game_world() };
-        for &p in capable {
-            let last_dt = reflect::get::<f64>(p.pc, "LastDeathTime").unwrap_or(0.0);
-            let entry = l.deaths.entry(p).or_insert(DeathTracker {
-                last_death_time: last_dt,
-                wp_id: 0,
-                bag_wp: None,
-                active: false,
-            });
-            if last_dt > entry.last_death_time + 0.01 {
-                entry.last_death_time = last_dt;
-                let loc = reflect::get::<[f32; 3]>(p.pc, "LastDeathLocation").unwrap_or([0.0; 3]);
-                let char_id = players::player_data_id(p).max(0) as u64;
-                let bag = find_death_bag(world, char_id);
-                let id = l.next_death_id;
-                l.next_death_id = l.next_death_id.wrapping_add(1).max(1);
-                entry.wp_id = id;
-                entry.bag_wp = bag;
-                entry.active = true;
-                let expires = now_unix_s().saturating_add(DEATH_BAG_LIFESPAN_S);
-                players::send(p, &encode_death_wp(id, loc, bag.is_some(), expires));
-            } else if entry.active
-                && let Some(wp) = entry.bag_wp
+    /// Scans `UWorld` for ALL currently alive, non-empty `APrimalStructureItemContainer` death bags
+    /// belonging to `char_data_id`.
+    fn find_all_death_bags(world: usize, char_data_id: u64, now_s: u64) -> Vec<LiveBagSample> {
+        let mut out = Vec::new();
+        if world < 0x10000 || char_data_id == 0 {
+            return out;
+        }
+        let net_time = world_network_time(world);
+        for_each_actor_while(world, |a| {
+            if unsafe { is_valid_uobj(a) }
+                && reflect::is_a(a, "PrimalStructureItemContainer")
+                && reflect::get::<u64>(a, "DeathCacheCharacterID") == Some(char_data_id)
+                && death_bag_has_items(a)
+                && let Some((loc, _)) = world_location_yaw(a)
             {
-                let bag = weak_get(&wp);
-                if bag == 0 || !death_bag_has_items(bag) {
-                    let cleared_id = entry.wp_id;
-                    entry.active = false;
-                    entry.bag_wp = None;
-                    players::send(p, &format!("death_wp_clear {cleared_id}"));
+                let created = reflect::get::<f64>(a, "DeathCacheCreationTime");
+                let decay = reflect::get::<f32>(a, "DecayDestructionPeriod");
+                let expires_unix_s = compute_bag_expires_unix_s(now_s, net_time, created, decay);
+                out.push(LiveBagSample {
+                    bag_key: ark_server_abi::ue::weak_of(a).key(),
+                    loc,
+                    expires_unix_s,
+                });
+                if out.len() >= MAX_DEATH_BAGS {
+                    return false;
                 }
             }
+            true
+        });
+        out
+    }
+
+    /// Scans and pushes ALL active death bags to `p` (used on `hello` / rejoin so reconnects
+    /// immediately restore every live unlooted death bag on the map).
+    fn sync_player_deaths(l: &mut Live, world: usize, p: Player) {
+        let key = death_owner_key(p);
+        let char_id = players::player_data_id(p).max(0) as u64;
+        let now_s = now_unix_s();
+        let last_dt = reflect::get::<f64>(p.pc, "LastDeathTime").unwrap_or(0.0);
+        let live_bags = find_all_death_bags(world, char_id, now_s);
+        let next_id = &mut l.next_death_id;
+        let entry = l.deaths.entry(key).or_default();
+        if last_dt.is_finite() && last_dt > entry.last_death_time {
+            entry.last_death_time = last_dt;
+        }
+        let _ = entry.sync_live_bags(&live_bags, next_id);
+        for bag in entry.active_entries() {
+            players::send(p, &encode_death_wp(bag.wp_id, bag.loc, bag.bag_key != 0, bag.expires_unix_s));
+        }
+    }
+
+    fn poll_deaths(l: &mut Live, gm: usize, capable: &HashSet<Player>, now: Instant) {
+        let world = if gm >= 0x10000 { unsafe { get_world_from_actor(gm) } } else { game_world() };
+        let now_s = now_unix_s();
+        let allow_rescan = l.last_bag_rescan.is_none_or(|t| now.duration_since(t) >= BAG_RESCAN_INTERVAL);
+        let mut did_rescan = false;
+
+        for &p in capable {
+            let key = death_owner_key(p);
+            let char_id = players::player_data_id(p).max(0) as u64;
+            let last_dt = reflect::get::<f64>(p.pc, "LastDeathTime").unwrap_or(0.0);
+
+            // Fast O(1) per-bag liveness check for every tracked live death cache container.
+            let mut cleared_ids = Vec::new();
+            let mut has_bagless = false;
+            let mut died_now = false;
+            {
+                let entry = l.deaths.entry(key).or_insert_with(|| PlayerDeathBags {
+                    last_death_time: last_dt,
+                    bags: Vec::new(),
+                });
+                if last_dt.is_finite() && last_dt > entry.last_death_time + 0.01 {
+                    entry.last_death_time = last_dt;
+                    died_now = true;
+                }
+                entry.bags.retain(|b| {
+                    if b.bag_key != 0 {
+                        let bag_ptr = weak_get(&WeakPtr::from_key(b.bag_key));
+                        if bag_ptr == 0 || !death_bag_has_items(bag_ptr) {
+                            if !b.dismissed {
+                                cleared_ids.push(b.wp_id);
+                            }
+                            return false;
+                        }
+                    } else if b.expires_unix_s > 0 && now_s >= b.expires_unix_s {
+                        if !b.dismissed {
+                            cleared_ids.push(b.wp_id);
+                        }
+                        return false;
+                    } else {
+                        has_bagless = true;
+                    }
+                    true
+                });
+            }
+            for cid in cleared_ids {
+                players::send(p, &format!("death_wp_clear {cid}"));
+            }
+
+            // Full bag scan ONLY when a player just died OR has a bagless placeholder waiting for its container.
+            if died_now || (has_bagless && allow_rescan) {
+                did_rescan = true;
+                let live_bags = find_all_death_bags(world, char_id, now_s);
+                let next_id = &mut l.next_death_id;
+                let entry = l.deaths.entry(key).or_default();
+                let (added, cleared) = entry.sync_live_bags(&live_bags, next_id);
+                for cid in cleared {
+                    players::send(p, &format!("death_wp_clear {cid}"));
+                }
+                for bag in added {
+                    players::send(p, &encode_death_wp(bag.wp_id, bag.loc, true, bag.expires_unix_s));
+                }
+                if died_now {
+                    let loc = reflect::get::<[f32; 3]>(p.pc, "LastDeathLocation").unwrap_or([0.0; 3]);
+                    let expires = now_s.saturating_add(DEATH_BAG_LIFESPAN_S);
+                    if let Some(bagless) = entry.record_bagless_death(loc, expires, next_id) {
+                        players::send(p, &encode_death_wp(bagless.wp_id, bagless.loc, false, bagless.expires_unix_s));
+                    }
+                }
+            }
+        }
+        if did_rescan {
+            l.last_bag_rescan = Some(now);
         }
     }
 
@@ -1103,11 +1379,11 @@ mod live {
                     push_players_to(&mut l, p, &all, true, now);
                 });
             }
-            SocialCmd::DeathWpClear => {
+            SocialCmd::DeathWpClear { id } => {
+                let key = death_owner_key(p);
                 LIVE.with(|cell| {
-                    if let Some(d) = cell.borrow_mut().deaths.get_mut(&p) {
-                        d.active = false;
-                        d.bag_wp = None;
+                    if let Some(d) = cell.borrow_mut().deaths.get_mut(&key) {
+                        d.dismiss(id);
                     }
                 });
             }
@@ -1117,14 +1393,17 @@ mod live {
         }
     }
 
-    /// Immediately sends policy metadata and visible player positions to a newly capable client on `hello`.
-    pub fn sync_player(dir: &Path, _gm: usize, p: Player, on: &[Player]) {
+    /// Immediately sends policy metadata, visible player positions, and ALL active death bags
+    /// to a newly capable client on `hello` / rejoin.
+    pub fn sync_player(dir: &Path, gm: usize, p: Player, on: &[Player]) {
         let all = collect_snapshots(on);
         let now = Instant::now();
+        let world = if gm >= 0x10000 { unsafe { get_world_from_actor(gm) } } else { game_world() };
         LIVE.with(|cell| {
             let mut l = cell.borrow_mut();
             ensure_policy(&mut l, dir, false);
             push_players_to(&mut l, p, &all, true, now);
+            sync_player_deaths(&mut l, world, p);
         });
     }
 
@@ -1139,15 +1418,12 @@ mod live {
                 if !l.viewers.is_empty() {
                     l.viewers.clear();
                 }
-                if !l.deaths.is_empty() {
-                    l.deaths.clear();
-                }
                 return;
             }
             l.viewers.retain(|p, _| capable.contains(p));
             l.suicide_last_ms.retain(|pc, _| on.iter().any(|p| p.pc == *pc));
 
-            poll_deaths(&mut l, gm, capable);
+            poll_deaths(&mut l, gm, capable, now);
 
             if !policy_changed && l.last_stream.is_some_and(|t| now.duration_since(t) < STREAM_INTERVAL) {
                 return;
@@ -1327,7 +1603,7 @@ mod tests {
     fn encodes_and_chunks_mapplayers_and_parses_social_commands() {
         assert_eq!(parse_social_command("arkmods suicide"), Some(SocialCmd::Suicide));
         assert_eq!(parse_social_command("arkmods players_req"), Some(SocialCmd::PlayersReq));
-        assert_eq!(parse_social_command("arkmods death_wp_clear"), Some(SocialCmd::DeathWpClear));
+        assert_eq!(parse_social_command("arkmods death_wp_clear"), Some(SocialCmd::DeathWpClear { id: None }));
         assert_eq!(
             parse_social_command("arkmods maptp 76561198000000042"),
             Some(SocialCmd::AdminTp { target_id: 76561198000000042 })
@@ -1416,7 +1692,7 @@ mod tests {
             parse_social_command("arkmods maptp_xy 12500 -43000"),
             Some(SocialCmd::AdminTpXY { x: 12500.0, y: -43000.0 })
         );
-        assert_eq!(parse_social_command("arkmods death_wp_clear 42"), Some(SocialCmd::DeathWpClear));
+        assert_eq!(parse_social_command("arkmods death_wp_clear 42"), Some(SocialCmd::DeathWpClear { id: Some(42) }));
         assert!(parse_social_command("arkmods maptp_xy 12500").is_none());
         assert!(parse_social_command("arkmods maptp_xy 1 2 3").is_none());
         assert!(parse_social_command("arkmods maptp_xy NaN 0").is_none());
@@ -1450,5 +1726,53 @@ mod tests {
         assert!(!can_see_other_or_ally(PlayersVisible::Tribe, jon, ally_tribe, false));
         assert!(can_see_other_or_ally(PlayersVisible::Tribe, jon, ally_tribe, true));
         assert!(!can_see_other_or_ally(PlayersVisible::Off, jon, ally_tribe, true));
+    }
+
+    #[test]
+    fn multi_death_bag_tracker_preserves_all_bags_handles_loot_dismiss_and_rejoin() {
+        let mut bags = PlayerDeathBags::default();
+        let mut next_id = 1u32;
+        let now = 1_700_000_000u64;
+
+        // 3 simultaneous live bags all get unique IDs.
+        let b1 = LiveBagSample { bag_key: 0x101, loc: [1000.0, 2000.0, 100.0], expires_unix_s: now + 1800 };
+        let b2 = LiveBagSample { bag_key: 0x202, loc: [5000.0, -3000.0, 200.0], expires_unix_s: now + 1500 };
+        let b3 = LiveBagSample { bag_key: 0x303, loc: [-8000.0, 4000.0, 300.0], expires_unix_s: now + 900 };
+        let (added, cleared) = bags.sync_live_bags(&[b1, b2, b3], &mut next_id);
+        assert_eq!(added.len(), 3);
+        assert!(cleared.is_empty());
+        assert_eq!(bags.active_entries().len(), 3);
+
+        // Bag #2 gets looted -> ONLY bag #2 is cleared; bags #1 and #3 remain live!
+        let (added2, cleared2) = bags.sync_live_bags(&[b1, b3], &mut next_id);
+        assert!(added2.is_empty());
+        assert_eq!(cleared2, vec![2]);
+        let active = bags.active_entries();
+        assert_eq!(active.len(), 2);
+        assert_eq!(active[0].wp_id, 1);
+        assert_eq!(active[1].wp_id, 3);
+
+        // Player manually dismisses bag #1 -> tombstoned so re-sync on reconnect won't resurrect it!
+        assert_eq!(bags.dismiss(Some(1)), vec![1]);
+        let (added3, cleared3) = bags.sync_live_bags(&[b1, b3], &mut next_id);
+        assert!(added3.is_empty());
+        assert!(cleared3.is_empty());
+        assert_eq!(bags.active_entries().len(), 1);
+        assert_eq!(bags.active_entries()[0].wp_id, 3);
+
+        // Bagless placeholder upgrades cleanly when its container spawns nearby.
+        let ph = bags.record_bagless_death([9000.0, 9000.0, 50.0], now + 1800, &mut next_id).unwrap();
+        assert_eq!(ph.bag_key, 0);
+        let b4 = LiveBagSample { bag_key: 0x404, loc: [9150.0, 9020.0, 50.0], expires_unix_s: now + 1795 };
+        let (upgraded, _) = bags.sync_live_bags(&[b1, b3, b4], &mut next_id);
+        assert_eq!(upgraded.len(), 1);
+        assert_eq!(upgraded[0].wp_id, ph.wp_id);
+        assert_eq!(upgraded[0].bag_key, 0x404);
+
+        // Accurate decay expiration from NetworkTime + DeathCacheCreationTime + DecayDestructionPeriod.
+        let exp = compute_bag_expires_unix_s(now, Some(10_500.0), Some(10_000.0), Some(1_800.0));
+        assert_eq!(exp, now + 1_300);
+        // Fallback when timestamps are unavailable.
+        assert_eq!(compute_bag_expires_unix_s(now, None, None, None), now + DEATH_BAG_LIFESPAN_S);
     }
 }

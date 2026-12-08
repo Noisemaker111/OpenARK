@@ -19,6 +19,49 @@ const SYM_GET_VIEW_POINT: &str =
     "?GetPlayerViewPoint@AShooterPlayerController@@UEBAXAEAVFVector@@AEAVFRotator@@@Z";
 
 pub const DEATH_WAYPOINT_ID: &str = "death_skull";
+/// Maximum simultaneous active death bags tracked per player so unbounded deaths stay safe.
+pub const MAX_DEATH_BAGS: usize = 16;
+
+/// Current Unix wall-clock timestamp in seconds (0 if system clock is pre-epoch).
+pub fn current_unix_s() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Formats remaining decay time until `expires_unix_s` as compact ARK-style text (`24m`, `5m`, `42s`).
+pub fn format_decay_remaining(expires_unix_s: u64, now_unix_s: u64) -> Option<String> {
+    if expires_unix_s == 0 || now_unix_s == 0 {
+        return None;
+    }
+    let rem = expires_unix_s.saturating_sub(now_unix_s);
+    if rem >= 3600 {
+        let h = rem / 3600;
+        let m = (rem % 3600) / 60;
+        if m > 0 {
+            Some(format!("{h}h {m}m"))
+        } else {
+            Some(format!("{h}h"))
+        }
+    } else if rem >= 60 {
+        Some(format!("{}m", rem / 60))
+    } else {
+        Some(format!("{rem}s"))
+    }
+}
+
+#[inline]
+fn dist_sq3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    let dz = a[2] - b[2];
+    dx * dx + dy * dy + dz * dz
+}
+
+#[inline]
+fn is_local_death_id(id: &str) -> bool {
+    id.is_empty() || id == DEATH_WAYPOINT_ID || id.starts_with("local_death_")
+}
 
 /// Restrained atmospheric death accent (muted warm bone-rose, never neon red).
 const DEATH_ATMOSPHERIC_HEX: &str = "D88A7E";
@@ -92,12 +135,13 @@ impl Default for WaypointDisplay {
     }
 }
 
-/// Pure offline-testable state machine for the automatic Death Skull waypoint.
+/// Pure offline-testable multi-bag state machine for automatic Death Bag waypoints.
+/// Tracks up to `MAX_DEATH_BAGS` simultaneous unlooted death bags independently.
 #[derive(Clone, Debug, Default)]
 pub struct DeathWaypointState {
-    pub active: Option<DeathRecord>,
+    pub records: Vec<DeathRecord>,
     pub last_seen_death_time: f64,
-    pub proximity_hold_s: f32,
+    next_local_seq: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,10 +152,13 @@ pub struct DeathRecord {
     pub cache_actor_id: u64,
     pub expires_unix_s: u64,
     pub display: WaypointDisplay,
+    pub proximity_hold_s: f32,
 }
 
 impl DeathWaypointState {
-    /// Records a new player death (from client hook, `LastDeathLocation` poll, or server `death_wp`).
+    /// Records a player death (from client hook, `LastDeathLocation` poll, or server `death_wp`).
+    /// Preserves all earlier unlooted bags while merging a server `death_wp` into a matching
+    /// local placeholder within 6 m so one death never creates duplicate markers.
     pub fn on_death(
         &mut self,
         id: String,
@@ -123,110 +170,221 @@ impl DeathWaypointState {
         if !world.iter().all(|v| v.is_finite()) {
             return false;
         }
-        // Ignore duplicate polling of the same timestamp unless a new server cache_actor_id arrives.
-        if death_time > 0.0
-            && (death_time - self.last_seen_death_time).abs() < 1e-3
-            && self.active.as_ref().is_some_and(|a| a.cache_actor_id == cache_actor_id)
-        {
-            return false;
+        let incoming_is_local = is_local_death_id(&id);
+
+        if !incoming_is_local {
+            // Update existing server-tracked bag in-place (preserving user display flags).
+            if let Some(existing) = self.records.iter_mut().find(|r| r.id == id) {
+                existing.world = world;
+                existing.cache_actor_id = cache_actor_id;
+                existing.expires_unix_s = expires_unix_s;
+                if death_time > 0.0 {
+                    existing.death_time = death_time;
+                    self.last_seen_death_time = self.last_seen_death_time.max(death_time);
+                }
+                existing.proximity_hold_s = 0.0;
+                return true;
+            }
+            // Upgrade a recent local-hook placeholder at the same death location (within 6 m).
+            if let Some(local) = self
+                .records
+                .iter_mut()
+                .rev()
+                .find(|r| is_local_death_id(&r.id) && dist_sq3(r.world, world) <= 600.0 * 600.0)
+            {
+                local.id = id;
+                local.world = world;
+                local.cache_actor_id = cache_actor_id;
+                local.expires_unix_s = expires_unix_s;
+                local.proximity_hold_s = 0.0;
+                return true;
+            }
+        } else {
+            // Ignore duplicate polling of the same client `LastDeathTime`.
+            if death_time > 0.0
+                && (death_time - self.last_seen_death_time).abs() < 1e-3
+                && self.records.iter().any(|r| {
+                    (r.death_time > 0.0 && (r.death_time - death_time).abs() < 1e-3)
+                        || dist_sq3(r.world, world) <= 600.0 * 600.0
+                })
+            {
+                return false;
+            }
+            if death_time <= 0.0
+                && self.records.iter().any(|r| dist_sq3(r.world, world) <= 200.0 * 200.0)
+            {
+                return false;
+            }
         }
+
+        let final_id = if !incoming_is_local {
+            id
+        } else if id == DEATH_WAYPOINT_ID && !self.records.iter().any(|r| r.id == DEATH_WAYPOINT_ID) {
+            DEATH_WAYPOINT_ID.to_string()
+        } else {
+            self.next_local_seq = self.next_local_seq.wrapping_add(1).max(1);
+            format!("local_death_{}", self.next_local_seq)
+        };
+
         if death_time > 0.0 {
-            self.last_seen_death_time = death_time;
+            self.last_seen_death_time = self.last_seen_death_time.max(death_time);
         }
-        self.proximity_hold_s = 0.0;
-        let display = self
-            .active
-            .as_ref()
-            .map_or(WaypointDisplay::DEATH_DEFAULT, |a| a.display);
-        self.active = Some(DeathRecord {
-            id: if id.is_empty() { DEATH_WAYPOINT_ID.into() } else { id },
+
+        self.records.push(DeathRecord {
+            id: final_id,
             world,
             death_time,
             cache_actor_id,
             expires_unix_s,
-            display,
+            display: WaypointDisplay::DEATH_DEFAULT,
+            proximity_hold_s: 0.0,
         });
+        while self.records.len() > MAX_DEATH_BAGS {
+            self.records.remove(0);
+        }
         true
     }
 
-    /// Updates death bag state (from server `death_wp_clear` or client `DeathCacheCharacterID` check).
-    /// Auto-clears the Death Skull once the bag is looted or decomposed.
+    /// Updates a specific death bag's status; auto-clears only that bag when looted or decomposed.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub fn on_bag_status(&mut self, bag_alive_with_items: bool) -> bool {
-        if !bag_alive_with_items && self.active.is_some() {
-            self.active = None;
-            self.proximity_hold_s = 0.0;
-            return true;
+    pub fn on_bag_status_for(&mut self, id: &str, bag_alive_with_items: bool) -> bool {
+        if !bag_alive_with_items {
+            self.clear_by_id(id)
+        } else {
+            false
         }
-        false
     }
 
-    /// Clears by explicit ID (e.g. server `death_wp_clear <id>`).
+    /// Single-bag helper: clears the most recent death bag when looted or decomposed.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn on_bag_status(&mut self, bag_alive_with_items: bool) -> bool {
+        if !bag_alive_with_items {
+            self.records.pop().is_some()
+        } else {
+            false
+        }
+    }
+
+    /// Clears a single bag by explicit ID (e.g. server `death_wp_clear <id>`), or clears all
+    /// bags when `id` is empty or `"*"`.
     pub fn clear_by_id(&mut self, id: &str) -> bool {
-        let matches = self
-            .active
-            .as_ref()
-            .is_some_and(|a| id.is_empty() || a.id == id || id == DEATH_WAYPOINT_ID);
-        if matches {
-            self.active = None;
-            self.proximity_hold_s = 0.0;
+        let trimmed = id.trim();
+        if trimmed.is_empty() || trimmed == "*" {
+            let had = !self.records.is_empty();
+            self.records.clear();
+            return had;
+        }
+        let before = self.records.len();
+        self.records.retain(|r| r.id != trimmed);
+        self.records.len() != before
+    }
+
+    /// Removes bags whose server decay countdown (`expires_unix_s`) has elapsed.
+    pub fn prune_expired(&mut self, now_unix_s: u64) -> Vec<String> {
+        if now_unix_s == 0 {
+            return Vec::new();
+        }
+        let mut expired = Vec::new();
+        self.records.retain(|r| {
+            if r.expires_unix_s > 0 && now_unix_s >= r.expires_unix_s {
+                expired.push(r.id.clone());
+                false
+            } else {
+                true
+            }
+        });
+        expired
+    }
+
+    /// Proximity auto-clear fallback for bags with no tracked server cache actor (`cache_actor_id == 0`):
+    /// standing within 3.5 m (`350 uu`) of a bag for 2.0 s while alive clears ONLY that bag.
+    pub fn tick_proximity_autoclear(&mut self, player_pos: [f32; 3], is_alive: bool, dt_s: f32) -> Vec<String> {
+        let mut cleared = Vec::new();
+        for rec in &mut self.records {
+            if !is_alive || rec.cache_actor_id != 0 {
+                rec.proximity_hold_s = 0.0;
+                continue;
+            }
+            if dist_sq3(player_pos, rec.world) <= 350.0 * 350.0 {
+                rec.proximity_hold_s += dt_s.max(0.0);
+                if rec.proximity_hold_s >= 2.0 {
+                    cleared.push(rec.id.clone());
+                }
+            } else {
+                rec.proximity_hold_s = 0.0;
+            }
+        }
+        if !cleared.is_empty() {
+            self.records.retain(|r| !cleared.contains(&r.id));
+        }
+        cleared
+    }
+
+    /// Toggles a display flag (`MAP_ICON`/`WORLD_MARKER`/`LIGHT_BEAM`/`GUIDING_ARROW`) for one bag.
+    pub fn toggle_display(&mut self, id: &str, flag: u8) -> bool {
+        let target = if id.is_empty() {
+            self.records.last_mut()
+        } else {
+            self.records.iter_mut().find(|r| r.id == id)
+        };
+        if let Some(rec) = target {
+            rec.display.toggle(flag);
             true
         } else {
             false
         }
     }
 
-    /// Proximity auto-clear fallback when no cache actor is tracked (e.g. corpse harvested or offline):
-    /// clears once the alive survivor stands within 3.5 m (`350 uu`) for at least 2.0 s.
-    pub fn tick_proximity_autoclear(&mut self, player_pos: [f32; 3], is_alive: bool, dt_s: f32) -> bool {
-        let Some(rec) = &self.active else {
-            self.proximity_hold_s = 0.0;
-            return false;
-        };
-        if !is_alive || rec.cache_actor_id != 0 {
-            self.proximity_hold_s = 0.0;
-            return false;
-        }
-        let d2 = (player_pos[0] - rec.world[0]).powi(2)
-            + (player_pos[1] - rec.world[1]).powi(2)
-            + (player_pos[2] - rec.world[2]).powi(2);
-        if d2 <= 350.0 * 350.0 {
-            self.proximity_hold_s += dt_s.max(0.0);
-            if self.proximity_hold_s >= 2.0 {
-                self.active = None;
-                self.proximity_hold_s = 0.0;
-                return true;
-            }
-        } else {
-            self.proximity_hold_s = 0.0;
-        }
-        false
+    /// Manual per-bag dismiss from map UI.
+    pub fn dismiss_id(&mut self, id: &str) -> bool {
+        self.clear_by_id(id)
     }
 
-    /// Manual dismiss from map UI.
+    /// Clears all active death bags (used on disconnect / reset).
     pub fn dismiss(&mut self) -> bool {
-        self.proximity_hold_s = 0.0;
-        self.active.take().is_some()
+        let had = !self.records.is_empty();
+        self.records.clear();
+        had
     }
 
-    /// Projects the active death record into a `Waypoint` so map, minimap, beam, and arrow treat it uniformly.
+    /// Projects EVERY active death record into a `Waypoint` using `now_unix_s` for the decay timer
+    /// (e.g. `Death Bag (14m)`), so map, minimap, sky wisp, and world markers render all active bags.
+    pub fn as_waypoints_at(&self, steam_id: u64, tribe_id: i32, now_unix_s: u64) -> Vec<Waypoint> {
+        self.records
+            .iter()
+            .map(|rec| {
+                let name = match format_decay_remaining(rec.expires_unix_s, now_unix_s) {
+                    Some(rem) => format!("Death Bag ({rem})"),
+                    None => "Death Bag".into(),
+                };
+                Waypoint {
+                    id: rec.id.clone(),
+                    owner_steam_id: steam_id,
+                    owner_name: "Death".into(),
+                    tribe_id,
+                    scope: ShareScope::Private,
+                    name,
+                    icon: WaypointIcon::Skull,
+                    color_hex: DEATH_ATMOSPHERIC_HEX.into(),
+                    world: rec.world,
+                    show_3d: rec.display.contains(WaypointDisplay::WORLD_MARKER),
+                    show_minimap: rec.display.contains(WaypointDisplay::MAP_ICON),
+                    display: rec.display,
+                    is_death: true,
+                }
+            })
+            .collect()
+    }
+
+    /// Projects every active death bag using the live system clock for decay countdowns.
+    pub fn as_waypoints(&self, steam_id: u64, tribe_id: i32) -> Vec<Waypoint> {
+        self.as_waypoints_at(steam_id, tribe_id, current_unix_s())
+    }
+
+    /// Compatibility helper returning the newest active death bag waypoint (if any).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn as_waypoint(&self, steam_id: u64, tribe_id: i32) -> Option<Waypoint> {
-        let rec = self.active.as_ref()?;
-        Some(Waypoint {
-            id: rec.id.clone(),
-            owner_steam_id: steam_id,
-            owner_name: "Death".into(),
-            tribe_id,
-            scope: ShareScope::Private,
-            name: "Death".into(),
-            icon: WaypointIcon::Skull,
-            color_hex: DEATH_ATMOSPHERIC_HEX.into(),
-            world: rec.world,
-            show_3d: rec.display.contains(WaypointDisplay::WORLD_MARKER),
-            show_minimap: rec.display.contains(WaypointDisplay::MAP_ICON),
-            display: rec.display,
-            is_death: true,
-        })
+        self.as_waypoints(steam_id, tribe_id).into_iter().last()
     }
 }
 
@@ -306,7 +464,7 @@ unsafe extern "system" fn client_notify_death_hook(pc: *mut c_void, pawn: *mut c
 pub unsafe fn poll_client_death(pc: *mut c_void, state: &mut DeathWaypointState) {
     if let Ok(mut q) = PENDING_HOOK_DEATHS.lock() {
         for (loc, dt) in q.drain(..) {
-            state.on_death(DEATH_WAYPOINT_ID.into(), loc, dt, 0, 0);
+            state.on_death(String::new(), loc, dt, 0, 0);
         }
     }
     if (pc as usize) < 0x10000 {
@@ -316,7 +474,7 @@ pub unsafe fn poll_client_death(pc: *mut c_void, state: &mut DeathWaypointState)
     if death_time.is_finite() && death_time > 0.0 && (death_time - state.last_seen_death_time).abs() > 1e-3 {
         let loc: [f32; 3] = unsafe { read(pc, AShooterPlayerController_LastDeathLocation) };
         if loc.iter().all(|v| v.is_finite()) && (loc[0] != 0.0 || loc[1] != 0.0) {
-            state.on_death(DEATH_WAYPOINT_ID.into(), loc, death_time, 0, 0);
+            state.on_death(String::new(), loc, death_time, 0, 0);
         }
     }
 }
@@ -790,21 +948,82 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn death_waypoint_creates_on_death_and_autoclears_when_looted_or_near() {
+    fn death_waypoint_tracks_multiple_bags_independently_with_decay_timers_and_proximity() {
         let mut st = DeathWaypointState::default();
-        assert!(st.active.is_none());
+        assert!(st.records.is_empty());
 
-        assert!(st.on_death("death_1".into(), [12000.0, -8000.0, 450.0], 100.5, 999, 1700000000));
-        let wp = st.as_waypoint(76561198000000001, 50001).unwrap();
-        assert!(wp.is_death);
-        assert_eq!(wp.icon, WaypointIcon::Skull);
-        assert!(wp.display.contains(WaypointDisplay::MAP_ICON));
-        assert!(wp.display.contains(WaypointDisplay::WORLD_MARKER));
-        assert!(wp.display.contains(WaypointDisplay::LIGHT_BEAM));
-        assert!(!wp.display.contains(WaypointDisplay::GUIDING_ARROW));
-        assert_eq!(WaypointDisplay::from_bits(wp.display.bits()), WaypointDisplay::DEATH_DEFAULT);
+        let now = 1_700_000_000u64;
+        // 3 simultaneous deaths stay tracked independently!
+        assert!(st.on_death("101".into(), [12000.0, -8000.0, 450.0], 100.5, 1, now + 1440)); // 24m
+        assert!(st.on_death("102".into(), [2000.0, 3000.0, 120.0], 210.0, 1, now + 300)); // 5m
+        assert!(st.on_death("103".into(), [-5000.0, 9000.0, 80.0], 320.0, 0, now + 42)); // 42s
+        assert_eq!(st.records.len(), 3);
 
-        // Restrained defaults for custom & tracked waypoints.
+        // `as_waypoints_at` emits ALL 3 active bags with accurate decay countdowns.
+        let wps = st.as_waypoints_at(76561198000000001, 50001, now);
+        assert_eq!(wps.len(), 3);
+        assert!(wps.iter().all(|w| w.is_death && w.icon == WaypointIcon::Skull));
+        assert_eq!(wps[0].id, "101");
+        assert_eq!(wps[0].name, "Death Bag (24m)");
+        assert_eq!(wps[1].id, "102");
+        assert_eq!(wps[1].name, "Death Bag (5m)");
+        assert_eq!(wps[2].id, "103");
+        assert_eq!(wps[2].name, "Death Bag (42s)");
+
+        // Decay formatting covers hours, minutes, seconds, zero, and unset.
+        assert_eq!(format_decay_remaining(now + 1440, now).as_deref(), Some("24m"));
+        assert_eq!(format_decay_remaining(now + 300, now).as_deref(), Some("5m"));
+        assert_eq!(format_decay_remaining(now + 42, now).as_deref(), Some("42s"));
+        assert_eq!(format_decay_remaining(now + 3660, now).as_deref(), Some("1h 1m"));
+        assert_eq!(format_decay_remaining(now, now).as_deref(), Some("0s"));
+        assert_eq!(format_decay_remaining(0, now), None);
+
+        // Clearing bag #2 leaves bags #1 and #3 completely intact!
+        assert!(st.clear_by_id("102"));
+        assert_eq!(st.records.len(), 2);
+        assert_eq!(st.records[0].id, "101");
+        assert_eq!(st.records[1].id, "103");
+
+        // Standing on bag #3 (`cache_actor_id == 0`) for 2s clears ONLY bag #3, leaving bag #1 intact!
+        assert!(st.tick_proximity_autoclear([-4900.0, 9000.0, 80.0], true, 1.2).is_empty());
+        assert_eq!(st.records.len(), 2);
+        let cleared = st.tick_proximity_autoclear([-4900.0, 9000.0, 80.0], true, 1.0);
+        assert_eq!(cleared, vec!["103".to_string()]);
+        assert_eq!(st.records.len(), 1);
+        assert_eq!(st.records[0].id, "101");
+
+        // Bag #1 has `cache_actor_id == 1`, so proximity does NOT prematurely clear it before loot.
+        assert!(st.tick_proximity_autoclear([12000.0, -8000.0, 450.0], true, 5.0).is_empty());
+        assert_eq!(st.records.len(), 1);
+
+        // Per-bag display toggle only affects that bag; bag status clears only that bag.
+        assert!(st.toggle_display("101", WaypointDisplay::LIGHT_BEAM));
+        assert!(!st.records[0].display.contains(WaypointDisplay::LIGHT_BEAM));
+        assert!(!st.on_bag_status_for("101", true));
+        assert!(st.on_bag_status_for("101", false));
+        assert!(st.records.is_empty());
+
+        // Local client placeholder merges cleanly into incoming server `death_wp` within 6 m.
+        assert!(st.on_death(String::new(), [4000.0, 4000.0, 100.0], 500.0, 0, 0));
+        assert_eq!(st.records.len(), 1);
+        assert!(st.on_death("205".into(), [4120.0, 4050.0, 100.0], 0.0, 1, now + 1800));
+        assert_eq!(st.records.len(), 1, "server bag should upgrade local placeholder without duplicating");
+        assert_eq!(st.records[0].id, "205");
+        assert_eq!(st.records[0].cache_actor_id, 1);
+
+        // Bounded at MAX_DEATH_BAGS (16): oldest evicted when exceeding 16.
+        for i in 0..20u32 {
+            assert!(st.on_death(format!("cap_{i}"), [i as f32 * 1000.0, 0.0, 0.0], 0.0, 1, now + 900));
+        }
+        assert_eq!(st.records.len(), MAX_DEATH_BAGS);
+        assert_eq!(st.records.last().unwrap().id, "cap_19");
+
+        // Expired bags prune automatically.
+        let pruned = st.prune_expired(now + 900);
+        assert_eq!(pruned.len(), MAX_DEATH_BAGS);
+        assert!(st.records.is_empty());
+
+        // Restrained defaults for custom & tracked waypoints remain intact.
         assert_eq!(WaypointDisplay::CUSTOM_DEFAULT, WaypointDisplay(WaypointDisplay::MAP_ICON));
         assert_eq!(
             WaypointDisplay::TRACKED_DEFAULT,
@@ -812,19 +1031,6 @@ pub(crate) mod tests {
         );
         assert!(!WaypointDisplay::TRACKED_DEFAULT.contains(WaypointDisplay::LIGHT_BEAM));
         assert!(!WaypointDisplay::TRACKED_DEFAULT.contains(WaypointDisplay::GUIDING_ARROW));
-
-        // Bag still alive -> stays active; bag looted/destroyed -> auto-clears!
-        assert!(!st.on_bag_status(true));
-        assert!(st.active.is_some());
-        assert!(st.on_bag_status(false));
-        assert!(st.active.is_none());
-
-        // No cache actor -> proximity fallback clears after 2s within 3.5m while alive.
-        assert!(st.on_death("death_2".into(), [1000.0, 1000.0, 100.0], 200.0, 0, 0));
-        assert!(!st.tick_proximity_autoclear([1100.0, 1000.0, 100.0], true, 1.2));
-        assert!(st.active.is_some());
-        assert!(st.tick_proximity_autoclear([1100.0, 1000.0, 100.0], true, 1.0));
-        assert!(st.active.is_none());
     }
 
     #[test]
