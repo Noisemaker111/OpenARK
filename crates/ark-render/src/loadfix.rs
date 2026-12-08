@@ -14,7 +14,7 @@
 //!    invalidates the index (`-noarkfileindex` disables).
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
 use std::sync::{OnceLock, RwLock};
 
 use crate::call_sites::{Add, adds_to};
@@ -87,7 +87,7 @@ fn upper(c: u16) -> u16 {
     if c < 128 {
         if (b'a' as u16..=b'z' as u16).contains(&c) { c - 32 } else { c }
     } else {
-        unsafe { std::mem::transmute::<usize, Towupper>(TOWUPPER.load(Relaxed))(c) }
+        unsafe { std::mem::transmute::<usize, Towupper>(TOWUPPER.load(Acquire))(c) }
     }
 }
 
@@ -95,7 +95,7 @@ unsafe fn nicmp(a: *const u16, b: *const u16, n: usize) -> i32 {
     for i in 0..n {
         let (x, y) = unsafe { (*a.add(i), *b.add(i)) };
         if x >= 128 || y >= 128 {
-            return unsafe { std::mem::transmute::<usize, Wcsnicmp>(WCSNICMP.load(Relaxed))(a.add(i), b.add(i), n - i) };
+            return unsafe { std::mem::transmute::<usize, Wcsnicmp>(WCSNICMP.load(Acquire))(a.add(i), b.add(i), n - i) };
         }
         if upper(x) != upper(y) {
             return 1;
@@ -152,8 +152,8 @@ fn install_stristr() {
         crate::log(&format!("loadfix: Stristr is not the expected code ({} import calls: {ups} towupper, {cmps} _wcsnicmp); left as is", calls.len()));
         return;
     }
-    TOWUPPER.store(unsafe { *(iat_up as *const usize) }, Relaxed);
-    WCSNICMP.store(unsafe { *(iat_cmp as *const usize) }, Relaxed);
+    TOWUPPER.store(unsafe { *(iat_up as *const usize) }, Release);
+    WCSNICMP.store(unsafe { *(iat_cmp as *const usize) }, Release);
     if unsafe { crate::host::hook_replace(f, &code[..14], stristr as *const () as usize) }.is_err() {
         crate::log("loadfix: hook_replace failed on Stristr");
         return;

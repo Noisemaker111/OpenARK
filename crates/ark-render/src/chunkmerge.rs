@@ -1748,8 +1748,8 @@ pub fn install() {
         ("UWorld::Tick", world_tick, PROLOGUE_WORLD_TICK, hook_world_tick as *const () as usize, &ORIG_WORLD_TICK),
     ];
     for (name, addr, want, hook, slot) in detours {
-        match unsafe { install_detour(addr, want, hook) } {
-            Ok(tramp) => slot.store(tramp, Ordering::Release),
+        match unsafe { install_detour(addr, want, hook, slot) } {
+            Ok(_) => {}
             Err(e) => {
                 crate::log(&format!("chunkmerge: {name} detour failed ({e})"));
                 return;

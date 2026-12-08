@@ -1020,50 +1020,53 @@ pub fn install() {
         at(SYM_GROUND_CLUTTER_DTOR),
     ) {
         let frustum_target = (is_dist + OFF_FRUSTUM_CULL_FROM_IS_DIST_CULLED) as *mut u8;
-        let frustum_actual =
-            unsafe { std::slice::from_raw_parts(frustum_target, PROLOGUE_FRUSTUM_CULL.len()) };
-        if frustum_actual == PROLOGUE_FRUSTUM_CULL {
-            if let (Some(_), Some(_)) = (
-                unsafe {
-                    install_trampoline(
-                        gc_ctor as *mut u8,
-                        PROLOGUE_GROUND_CLUTTER_CTOR,
-                        hook_ground_clutter_ctor as *const () as usize,
-                        &ORIG_GROUND_CLUTTER_CTOR,
-                    )
-                },
-                unsafe {
-                    install_trampoline(
-                        gc_dtor as *mut u8,
-                        PROLOGUE_GROUND_CLUTTER_DTOR,
-                        hook_ground_clutter_dtor as *const () as usize,
-                        &ORIG_GROUND_CLUTTER_DTOR,
-                    )
-                },
-            ) {
-                GET_SCALABILITY.store(get_scal, Ordering::Relaxed);
-                PARALLEL_FOR.store(pfor, Ordering::Relaxed);
-                SHOULD_USE_THREADING.store(use_thr, Ordering::Relaxed);
-                DEFAULT_IS_DETAIL.store(def_detail, Ordering::Relaxed);
-                DEFAULT_IS_VIEW_DEP.store(def_view_dep, Ordering::Relaxed);
+        if let (Some(_), Some(_)) = (
+            unsafe {
+                install_trampoline(
+                    gc_ctor as *mut u8,
+                    PROLOGUE_GROUND_CLUTTER_CTOR,
+                    hook_ground_clutter_ctor as *const () as usize,
+                    &ORIG_GROUND_CLUTTER_CTOR,
+                )
+            },
+            unsafe {
+                install_trampoline(
+                    gc_dtor as *mut u8,
+                    PROLOGUE_GROUND_CLUTTER_DTOR,
+                    hook_ground_clutter_dtor as *const () as usize,
+                    &ORIG_GROUND_CLUTTER_DTOR,
+                )
+            },
+        ) {
+            GET_SCALABILITY.store(get_scal, Ordering::Release);
+            PARALLEL_FOR.store(pfor, Ordering::Release);
+            SHOULD_USE_THREADING.store(use_thr, Ordering::Release);
+            DEFAULT_IS_DETAIL.store(def_detail, Ordering::Release);
+            DEFAULT_IS_VIEW_DEP.store(def_view_dep, Ordering::Release);
 
-                if unsafe {
-                    crate::host::hook_replace(
-                        frustum_target as usize,
-                        PROLOGUE_FRUSTUM_CULL,
-                        hook_frustum_cull as *const () as usize,
-                    )
-                }
-                .is_ok()
-                {
-                    frustum_ok = true;
-                    crate::log("visfix: installed fused SSE2 parallel FrustumCull + GroundClutter tracker");
-                }
+            // Use RIP-relocated detour (bytes 8..15 are `cmp byte ptr [rip+disp32], 0`:
+            // disp32 at 10..14, insn end at 15) so detach_all/hotswap flips the 8-byte stub
+            // target atomically without ever rewriting live RenderThread `.text`.
+            let unused_orig = AtomicUsize::new(0);
+            if unsafe {
+                crate::host::hook_detour_rip(
+                    frustum_target as usize,
+                    PROLOGUE_FRUSTUM_CULL,
+                    10,
+                    15,
+                    hook_frustum_cull as *const () as usize,
+                    &unused_orig,
+                )
+            }
+            .is_ok()
+            {
+                frustum_ok = true;
+                crate::log("visfix: installed fused SSE2 parallel FrustumCull + GroundClutter tracker");
             } else {
-                crate::log("visfix: skipped FrustumCull (GroundClutter ctor/dtor prologue mismatch)");
+                crate::log("visfix: skipped FrustumCull (prologue mismatch)");
             }
         } else {
-            crate::log("visfix: skipped FrustumCull (prologue mismatch)");
+            crate::log("visfix: skipped FrustumCull (GroundClutter ctor/dtor prologue mismatch)");
         }
     }
 
@@ -1093,8 +1096,11 @@ pub fn install() {
                 let exp = &PROLOGUE_IS_IN_GAME_THREAD;
                 let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, exp.len()) };
                 let cur_stub = unsafe { std::slice::from_raw_parts(addr as *const u8, stub.len()) };
-                if cur_stub == &stub[..] || actual == *exp {
-                    let _ = unsafe { crate::host::patch_bytes_once(addr, std::slice::from_raw_parts(addr as *const u8, stub.len()), &stub) };
+                if cur_stub == &stub[..] {
+                    cvar_patched += 1;
+                } else if actual == *exp
+                    && unsafe { crate::host::patch_bytes_once(addr, cur_stub, &stub) }.is_ok()
+                {
                     cvar_patched += 1;
                 }
             }
@@ -1104,8 +1110,11 @@ pub fn install() {
                 let exp = &PROLOGUE_CVAR_FLOAT_SHADOW_IDX;
                 let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, exp.len()) };
                 let cur_stub = unsafe { std::slice::from_raw_parts(addr as *const u8, stub.len()) };
-                if cur_stub == &stub[..] || actual == *exp {
-                    let _ = unsafe { crate::host::patch_bytes_once(addr, std::slice::from_raw_parts(addr as *const u8, stub.len()), &stub) };
+                if cur_stub == &stub[..] {
+                    cvar_patched += 1;
+                } else if actual == *exp
+                    && unsafe { crate::host::patch_bytes_once(addr, cur_stub, &stub) }.is_ok()
+                {
                     cvar_patched += 1;
                 }
             }
@@ -1115,8 +1124,11 @@ pub fn install() {
                 let exp = &PROLOGUE_CVAR_INT_ANY;
                 let actual = unsafe { std::slice::from_raw_parts(addr as *const u8, exp.len()) };
                 let cur_stub = unsafe { std::slice::from_raw_parts(addr as *const u8, stub.len()) };
-                if cur_stub == &stub[..] || actual == *exp {
-                    let _ = unsafe { crate::host::patch_bytes_once(addr, std::slice::from_raw_parts(addr as *const u8, stub.len()), &stub) };
+                if cur_stub == &stub[..] {
+                    cvar_patched += 1;
+                } else if actual == *exp
+                    && unsafe { crate::host::patch_bytes_once(addr, cur_stub, &stub) }.is_ok()
+                {
                     cvar_patched += 1;
                 }
             }
@@ -1316,5 +1328,59 @@ mod tests {
             assert_eq!(shadow_idx(), 0);
             assert_eq!(any_val(cvar_ptr), 111);
         }
+    }
+
+    #[test]
+    fn frustum_cull_rip_detour_relocates_detaches_and_reattaches_without_text_rewrite() {
+        // Mirrors PROLOGUE_FRUSTUM_CULL layout:
+        //   0..3:  mov r11, rsp            (4c 8b dc)
+        //   3..4:  push rbx                (53)
+        //   4..8:  sub rsp, 0x70           (48 83 ec 70)
+        //   8..15: cmp byte ptr [rip+d], 0 (80 3d <disp32> 00) -> disp_off=10, insn_end=15
+        //  15..29: setne al; movzx eax, al; add rsp, 0x70; pop rbx; ret
+        let mem = unsafe { VirtualAlloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) } as *mut u8;
+        assert!(!mem.is_null());
+        let flag_ptr = unsafe { mem.add(128) };
+        let disp = (128i32 - 15i32).to_le_bytes();
+        let mut code = [0u8; 32];
+        code[0..10].copy_from_slice(&PROLOGUE_FRUSTUM_CULL[0..10]);
+        code[10..14].copy_from_slice(&disp);
+        code[14] = 0x00;
+        // setne al (0f 95 c0); movzx eax, al (0f b6 c0); add rsp, 0x70 (48 83 c4 70); pop rbx (5b); ret (c3)
+        code[15..27].copy_from_slice(&[0x0f, 0x95, 0xc0, 0x0f, 0xb6, 0xc0, 0x48, 0x83, 0xc4, 0x70, 0x5b, 0xc3]);
+
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), mem, code.len());
+            *flag_ptr = 1;
+            FlushInstructionCache(GetCurrentProcess(), mem.cast(), 256);
+        }
+
+        unsafe extern "C" fn v1() -> i32 {
+            101
+        }
+        unsafe extern "C" fn v2() -> i32 {
+            202
+        }
+
+        let orig_slot = AtomicUsize::new(0);
+        let f: unsafe extern "C" fn() -> i32 = unsafe { std::mem::transmute(mem) };
+        assert_eq!(unsafe { f() }, 1);
+
+        // First install (boot): patches target once and directs stub to v1.
+        unsafe { crate::host::hook_detour_rip(mem as usize, &code[..15], 10, 15, v1 as *const () as usize, &orig_slot) }.unwrap();
+        assert_eq!(unsafe { f() }, 101);
+        let patched_bytes = unsafe { std::slice::from_raw_parts(mem, 15) }.to_vec();
+
+        // Detach between frames: target .text stays identical, trampoline runs relocated cmp!
+        d3d11::hook_registry::detach_all();
+        assert_eq!(unsafe { std::slice::from_raw_parts(mem, 15) }, patched_bytes.as_slice());
+        assert_eq!(unsafe { f() }, 1);
+        unsafe { *flag_ptr = 0 };
+        assert_eq!(unsafe { f() }, 0);
+
+        // Hot-swap re-attach (v2): atomic stub flip, target .text still untouched!
+        unsafe { crate::host::hook_detour_rip(mem as usize, &code[..15], 10, 15, v2 as *const () as usize, &orig_slot) }.unwrap();
+        assert_eq!(unsafe { std::slice::from_raw_parts(mem, 15) }, patched_bytes.as_slice());
+        assert_eq!(unsafe { f() }, 202);
     }
 }

@@ -17,7 +17,7 @@
 //! it counts.
 use crate::game::field::*;
 use core::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicUsize, Ordering::Acquire};
 use std::sync::{Mutex, OnceLock};
 
 pub const SYM_ON_IMPACT: &str = "?OnImpact_Implementation@AShooterProjectile@@UEAAXAEBUFHitResult@@_N@Z";
@@ -81,9 +81,8 @@ pub fn install() {
             bone_location: std::mem::transmute::<usize, BoneLocation>(a[6]),
         }
     });
-    match unsafe { crate::cpufix::install_detour(a[0], &ON_IMPACT_PROLOGUE, on_impact_hook as *const () as usize) } {
-        Ok(t) => {
-            ORIG.store(t, Relaxed);
+    match unsafe { crate::cpufix::install_detour(a[0], &ON_IMPACT_PROLOGUE, on_impact_hook as *const () as usize, &ORIG) } {
+        Ok(_) => {
             crate::log("hitreg: telling our servers where this player's own arrows strike");
         }
         Err(e) => crate::log(&format!("hitreg: OnImpact not hooked ({e})")),
@@ -108,7 +107,7 @@ unsafe extern "system" fn on_impact_hook(this: *mut u8, hit: *const u8, from_rep
             out.push(line);
         }
     }
-    unsafe { std::mem::transmute::<usize, OnImpact>(ORIG.load(Relaxed))(this, hit, from_replication) }
+    unsafe { std::mem::transmute::<usize, OnImpact>(ORIG.load(Acquire))(this, hit, from_replication) }
 }
 
 unsafe fn claim(f: &Fns, actor: *const u8, hit: *const u8) -> Option<String> {

@@ -385,11 +385,11 @@ pub unsafe fn patch_bytes_once(addr: usize, expected: &[u8], replacement: &[u8])
     }
     with_registry(|reg| {
         if let Some(entry) = reg.static_patches.get_mut(&addr) {
+            if entry.current == replacement && (entry.expected == expected || entry.current == expected) {
+                return Ok(());
+            }
             if entry.expected != expected {
                 return Err("static patch expected mismatch");
-            }
-            if entry.current == replacement {
-                return Ok(());
             }
             unsafe { patch_code(addr as *mut u8, replacement)? };
             entry.current = replacement.to_vec();
@@ -528,6 +528,9 @@ mod tests {
         assert_eq!(mem, [0xaa, 0xbb, 0xcc, 0xdd]);
         // Calling again with same expected + replacement succeeds on hot-swap.
         unsafe { patch_bytes_once(addr, &[0x11, 0x22, 0x33, 0x44], &[0xaa, 0xbb, 0xcc, 0xdd]) }.unwrap();
+        assert_eq!(mem, [0xaa, 0xbb, 0xcc, 0xdd]);
+        // Calling again with already-patched bytes as expected also succeeds idempotently.
+        unsafe { patch_bytes_once(addr, &[0xaa, 0xbb, 0xcc, 0xdd], &[0xaa, 0xbb, 0xcc, 0xdd]) }.unwrap();
         assert_eq!(mem, [0xaa, 0xbb, 0xcc, 0xdd]);
     }
 }

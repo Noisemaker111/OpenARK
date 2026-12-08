@@ -154,6 +154,9 @@ static ACTIVE_MODULE_END: AtomicUsize = AtomicUsize::new(0);
 static HAS_PENDING_SWAP: AtomicBool = AtomicBool::new(false);
 static UPDATE_STATE: AtomicI32 = AtomicI32::new(UPDATE_IDLE);
 static UPDATE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+/// Highest payload version requested while an update check or swap was already in flight,
+/// so a rapid v6 -> v7 -> v8 bump is never dropped.
+static QUEUED_WANTED_VERSION: AtomicU64 = AtomicU64::new(0);
 
 struct Runtime {
     state: LoaderState,
@@ -395,25 +398,45 @@ unsafe extern "C" fn host_request_update(wanted_version: u64) -> i32 {
         return UPDATE_READY;
     }
     let cur = ACTIVE_VERSION.load(Ordering::Acquire);
-    if wanted_version > 0 && cur == wanted_version {
+    if wanted_version > 0 && cur >= wanted_version {
         UPDATE_STATE.store(UPDATE_READY, Ordering::Release);
         return UPDATE_READY;
     }
     if HAS_PENDING_SWAP.load(Ordering::Acquire) {
+        if wanted_version > 0 {
+            QUEUED_WANTED_VERSION.fetch_max(wanted_version, Ordering::AcqRel);
+        }
         return UPDATE_SWAPPING;
     }
     if UPDATE_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+        if wanted_version > 0 {
+            QUEUED_WANTED_VERSION.fetch_max(wanted_version, Ordering::AcqRel);
+        }
         return UPDATE_STATE.load(Ordering::Acquire);
     }
     UPDATE_STATE.store(UPDATE_CHECKING, Ordering::Release);
-    std::thread::Builder::new()
+    if std::thread::Builder::new()
         .name("ark-loader-update".into())
         .spawn(move || {
             let outcome = check_remote_for_hotswap(wanted_version);
-            UPDATE_STATE.store(outcome, Ordering::Release);
+            if outcome != UPDATE_SWAPPING {
+                UPDATE_STATE.store(outcome, Ordering::Release);
+            }
             UPDATE_IN_FLIGHT.store(false, Ordering::Release);
+            if outcome != UPDATE_SWAPPING {
+                let queued = QUEUED_WANTED_VERSION.swap(0, Ordering::AcqRel);
+                let active = ACTIVE_VERSION.load(Ordering::Acquire);
+                if queued > active {
+                    unsafe { host_request_update(queued) };
+                }
+            }
         })
-        .ok();
+        .is_err()
+    {
+        UPDATE_STATE.store(UPDATE_FAILED, Ordering::Release);
+        UPDATE_IN_FLIGHT.store(false, Ordering::Release);
+        return UPDATE_FAILED;
+    }
     UPDATE_CHECKING
 }
 
@@ -606,6 +629,7 @@ fn check_remote_for_hotswap(wanted_version: u64) -> i32 {
                 rt.state.save(&pdir);
             }
             rt.staged_swap = Some(verified);
+            UPDATE_STATE.store(UPDATE_SWAPPING, Ordering::Release);
             HAS_PENDING_SWAP.store(true, Ordering::Release);
             UPDATE_SWAPPING
         }
@@ -705,6 +729,10 @@ fn perform_hotswap_between_frames() {
                 format!("v{old_ver} -> v{new_ver} ({tag}) in {swap_ms:.1} ms"),
             );
             UPDATE_STATE.store(UPDATE_READY, Ordering::Release);
+            let queued = QUEUED_WANTED_VERSION.swap(0, Ordering::AcqRel);
+            if queued > new_ver {
+                unsafe { host_request_update(queued) };
+            }
         }
         Err(why) => {
             log(&format!("loader: hot-swap to v{new_ver} FAILED ({why}); rolling back to v{old_ver}"));
@@ -1095,4 +1123,45 @@ pub extern "system" fn DllMain(_module: HMODULE, reason: u32, _reserved: *mut c_
         }
     }
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_update_handles_current_or_newer_and_queues_higher_versions_during_swap() {
+        // Save/reset globals so this test stays deterministic.
+        ACTIVE_VERSION.store(7, Ordering::Release);
+        HAS_PENDING_SWAP.store(false, Ordering::Release);
+        UPDATE_IN_FLIGHT.store(false, Ordering::Release);
+        UPDATE_STATE.store(UPDATE_IDLE, Ordering::Release);
+        QUEUED_WANTED_VERSION.store(0, Ordering::Release);
+
+        // Already on wanted version or newer -> immediate UPDATE_READY, no background fetch.
+        assert_eq!(unsafe { host_request_update(7) }, UPDATE_READY);
+        assert_eq!(unsafe { host_request_update(6) }, UPDATE_READY);
+        assert!(!UPDATE_IN_FLIGHT.load(Ordering::Acquire));
+
+        // While a swap (v7 -> v8) is pending between frames, requesting v9 queues v9 instead of dropping it.
+        HAS_PENDING_SWAP.store(true, Ordering::Release);
+        UPDATE_STATE.store(UPDATE_SWAPPING, Ordering::Release);
+        assert_eq!(unsafe { host_request_update(8) }, UPDATE_SWAPPING);
+        assert_eq!(unsafe { host_request_update(9) }, UPDATE_SWAPPING);
+        assert_eq!(QUEUED_WANTED_VERSION.load(Ordering::Acquire), 9);
+
+        // While a download is in flight, requesting an even higher version keeps the max.
+        HAS_PENDING_SWAP.store(false, Ordering::Release);
+        UPDATE_IN_FLIGHT.store(true, Ordering::Release);
+        UPDATE_STATE.store(UPDATE_CHECKING, Ordering::Release);
+        assert_eq!(unsafe { host_request_update(11) }, UPDATE_CHECKING);
+        assert_eq!(unsafe { host_request_update(10) }, UPDATE_CHECKING);
+        assert_eq!(QUEUED_WANTED_VERSION.load(Ordering::Acquire), 11);
+
+        // Clean up static state.
+        UPDATE_IN_FLIGHT.store(false, Ordering::Release);
+        UPDATE_STATE.store(UPDATE_IDLE, Ordering::Release);
+        QUEUED_WANTED_VERSION.store(0, Ordering::Release);
+        ACTIVE_VERSION.store(0, Ordering::Release);
+    }
 }
