@@ -4,7 +4,8 @@
 
 use crate::game::field::*;
 use crate::hud::canvas::{CanvasCtx, FontKind, palette, parse_hex_color};
-use crate::map::settings;
+use crate::hud::draw_cmd::DrawList;
+use crate::map::settings::{self, PingSettings};
 use crate::ue::{ark_has_focus, is_key_down, pawn_of, player_location, read, sym};
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -365,57 +366,32 @@ pub fn install() {
     crate::log("pings: crosshair UWorld::LineTraceSingle + SceneView chevron markers ready");
 }
 
-/// Renders all active world pings cleanly onto the active HUD canvas.
-///
-/// # Safety
-/// Called on the Game Thread from `crate::hud::draw_hud_hook`.
-pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
-    let cfg = settings::snapshot().ping;
-    if !cfg.enabled {
-        return;
-    }
-    let pings: Vec<(Ping, f32)> = {
-        let Ok(st) = STATE.try_lock() else {
-            return;
-        };
-        if st.pings.is_empty() {
-            return;
-        }
-        st.pings
-            .iter()
-            .filter_map(|(p, got)| {
-                let age = got.elapsed().as_secs_f32();
-                (age <= p.duration_s).then(|| (p.clone(), age))
-            })
-            .collect()
-    };
-    if pings.is_empty() {
-        return;
-    }
-    let pc: *mut c_void = unsafe { read(ctx.hud, AHUD_PlayerOwner) };
-    if (pc as usize) < 0x10000 {
-        return;
-    }
-    let Some(vp) = ctx.view_projection_matrix() else {
-        return;
-    };
-    let me = player_location(pc);
-    let mut drew_any = false;
+/// Pure platform-independent ping renderer emitting `DrawCmd` primitives into `DrawList`
+/// (shared identically between live UE4 `AShooterHUD::DrawHUD` and offline HTML5 preview!).
+pub fn draw_pings_to_list(
+    list: &mut DrawList,
+    pings: &[ActivePing],
+    vp: &[[f32; 4]; 4],
+    player_pos: Option<[f32; 3]>,
+    cfg: &PingSettings,
+) -> Vec<(Ping, f32, f32, String)> {
+    let mut drawn = Vec::new();
     let scale = cfg.scale.clamp(0.6, 2.0);
-
-    for (p, age) in &pings {
-        let fade = if p.duration_s - *age < 1.5 {
-            ((p.duration_s - *age) / 1.5).clamp(0.0, 1.0)
+    for ap in pings {
+        let p = &ap.ping;
+        let age = ap.age_s;
+        let fade = if p.duration_s - age < 1.5 {
+            ((p.duration_s - age) / 1.5).clamp(0.0, 1.0)
         } else {
             1.0
         };
         if fade <= 0.01 {
             continue;
         }
-        let Some(proj) = project_world_point(p.pos, &vp, ctx.clip_x, ctx.clip_y, 38.0) else {
+        let Some(proj) = project_world_point(p.pos, vp, list.clip_x, list.clip_y, 38.0) else {
             continue;
         };
-        let metres = me.map_or(0.0, |m| {
+        let metres = player_pos.map_or(0.0, |m| {
             ((m[0] - p.pos[0]).powi(2) + (m[1] - p.pos[1]).powi(2) + (m[2] - p.pos[2]).powi(2))
                 .sqrt()
                 / 100.0
@@ -429,28 +405,25 @@ pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
 
         match proj {
             ProjectedPing::OnScreen { x, y } => {
-                drew_any = true;
-                // Subtle gentle vertical bob above the exact ground anchor.
                 let bob = (age * 4.5).sin().abs() * 3.5 * scale;
-                ctx.draw_ping_arrow(x, y - bob, scale, fill, outline);
+                list.draw_ping_arrow(x, y - bob, scale, fill, outline);
 
-                // Player name cleanly ABOVE the downward arrow.
                 let arrow_top_y = y - bob - 22.0 * scale;
                 if !p.by.is_empty() {
-                    let (tw, th) = ctx.measure_text(&p.by, FontKind::Normal, 0.85 * scale);
+                    let (tw, th) = list.measure_text(&p.by, FontKind::Normal, 0.85 * scale);
                     let pad_x = 5.0 * scale;
                     let pad_y = 2.0 * scale;
                     let box_w = tw.max(24.0) + pad_x * 2.0;
                     let box_h = th.max(14.0) + pad_y * 2.0;
                     let box_y = arrow_top_y - box_h - 4.0 * scale;
-                    ctx.fill_rect(
+                    list.fill_rect(
                         x - box_w * 0.5,
                         box_y,
                         box_w,
                         box_h,
                         palette::BG_SURFACE.with_alpha(0.76 * fade),
                     );
-                    ctx.draw_text_centered(
+                    list.draw_text_centered(
                         x,
                         box_y + box_h * 0.5,
                         &p.by,
@@ -462,8 +435,7 @@ pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
                     );
                 }
 
-                // Distance (`48 m`) cleanly BELOW the anchor dot.
-                ctx.draw_text_centered(
+                list.draw_text_centered(
                     x,
                     y + 12.0 * scale,
                     &dist_text,
@@ -473,31 +445,60 @@ pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
                     true,
                     true,
                 );
-
-                record_drawn_if_new(p, x, y, &dist_text);
+                drawn.push((p.clone(), x, y, dist_text));
             }
             ProjectedPing::OffScreenEdge { x, y, angle_rad } => {
-                drew_any = true;
                 if cfg.show_offscreen_edge {
-                    ctx.draw_chevron(x, y, angle_rad, 9.0 * scale, fill, outline);
-                    let nudge_x = (ctx.clip_x * 0.5 - x).signum() * 34.0;
-                    let nudge_y = (ctx.clip_y * 0.5 - y).signum() * 14.0;
-                    let lx = (x + nudge_x).clamp(48.0, ctx.clip_x - 48.0);
-                    let ly = (y + nudge_y).clamp(24.0, ctx.clip_y - 24.0);
+                    list.draw_chevron(x, y, angle_rad, 9.0 * scale, fill, outline);
+                    let nudge_x = (list.clip_x * 0.5 - x).signum() * 34.0;
+                    let nudge_y = (list.clip_y * 0.5 - y).signum() * 14.0;
+                    let lx = (x + nudge_x).clamp(48.0, list.clip_x - 48.0);
+                    let ly = (y + nudge_y).clamp(24.0, list.clip_y - 24.0);
                     let edge_lbl = if p.by.is_empty() {
                         dist_text.clone()
                     } else {
                         format!("{}  {}", p.by, dist_text)
                     };
-                    ctx.draw_text_centered(lx, ly, &edge_lbl, FontKind::Small, 0.78 * scale, text_col, true, true);
+                    list.draw_text_centered(lx, ly, &edge_lbl, FontKind::Small, 0.78 * scale, text_col, true, true);
                 }
-                record_drawn_if_new(p, x, y, &dist_text);
+                drawn.push((p.clone(), x, y, dist_text));
             }
         }
     }
+    drawn
+}
 
-    if !drew_any {
-        let newest = pings.last().map(|(p, _)| p.id).unwrap_or(0);
+/// Renders all active world pings cleanly onto the active HUD canvas.
+///
+/// # Safety
+/// Called on the Game Thread from `crate::hud::draw_hud_hook`.
+pub unsafe fn draw_on_hud(ctx: &CanvasCtx) {
+    let cfg = settings::snapshot().ping;
+    if !cfg.enabled {
+        return;
+    }
+    let pings = active_pings();
+    if pings.is_empty() {
+        return;
+    }
+    let pc: *mut c_void = unsafe { read(ctx.hud, AHUD_PlayerOwner) };
+    if (pc as usize) < 0x10000 {
+        return;
+    }
+    let Some(vp) = ctx.view_projection_matrix() else {
+        return;
+    };
+    let me = player_location(pc);
+    let mut list = DrawList::new(ctx.clip_x, ctx.clip_y);
+    let drawn = draw_pings_to_list(&mut list, &pings, &vp, me, &cfg);
+    ctx.submit_draw_list(&list);
+
+    for (p, x, y, dist_text) in &drawn {
+        record_drawn_if_new(p, *x, *y, dist_text);
+    }
+
+    if drawn.is_empty() {
+        let newest = pings.last().map(|ap| ap.ping.id).unwrap_or(0);
         if newest != 0
             && LAST_DRAWN_ID.load(Relaxed) != newest
             && HUD_FRAMES_UNPROJECTED.fetch_add(1, Relaxed) + 1 == 60

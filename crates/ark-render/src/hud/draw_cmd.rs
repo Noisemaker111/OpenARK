@@ -1,0 +1,597 @@
+//! Pure platform-independent `DrawCmd` intermediate representation and `DrawList` builder shared identically by UE4 `FCanvas` and the offline HTML5 preview renderer.
+
+use crate::hud::canvas::{
+    Color, FCanvasUVTri, FontKind, MarkerShape, chevron_tris, circle_fan_tris, circle_ring_tris,
+    marker_shape_tris, ping_arrow_tris, polyline_tris,
+};
+use core::ffi::c_void;
+
+/// Explicit blend state matching UE4 `ESimpleElementBlendMode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BlendMode {
+    /// `SE_BLEND_Opaque` (0)
+    #[allow(dead_code)]
+    Opaque,
+    /// `SE_BLEND_Translucent` (2)
+    Translucent,
+    /// `SE_BLEND_Additive` (3)
+    Additive,
+}
+
+impl BlendMode {
+    #[inline]
+    pub const fn to_ue4(self) -> u32 {
+        match self {
+            Self::Opaque => 0,
+            Self::Translucent => 2,
+            Self::Additive => 3,
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Opaque => "opaque",
+            Self::Translucent => "translucent",
+            Self::Additive => "additive",
+        }
+    }
+}
+
+/// Logical texture binding carried by `DrawCmd` so UE4 binds real `FTexture*` while HTML5 renders procedural/mock textures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextureRef {
+    White,
+    MapTile { native_res: usize },
+    InspectRenderTarget { native_res: usize },
+    #[allow(dead_code)]
+    DeathSkull { native_res: usize },
+    #[allow(dead_code)]
+    ItemIcon { key: u32, native_res: usize },
+}
+
+impl TextureRef {
+    #[inline]
+    pub fn native_ptr(self) -> Option<*const c_void> {
+        let p = match self {
+            Self::White => 0,
+            Self::MapTile { native_res }
+            | Self::InspectRenderTarget { native_res }
+            | Self::DeathSkull { native_res }
+            | Self::ItemIcon { native_res, .. } => native_res,
+        };
+        (p >= 0x10000).then_some(p as *const c_void)
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[inline]
+    pub const fn tag_str(self) -> &'static str {
+        match self {
+            Self::White => "white",
+            Self::MapTile { .. } => "map_tile",
+            Self::InspectRenderTarget { .. } => "inspect_rt",
+            Self::DeathSkull { .. } => "death_skull",
+            Self::ItemIcon { .. } => "item_icon",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextAlign {
+    Left,
+    Center,
+    Right,
+}
+
+impl TextAlign {
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Center => "center",
+            Self::Right => "right",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TriVert {
+    pub x: f32,
+    pub y: f32,
+    pub u: f32,
+    pub v: f32,
+    pub color: Color,
+}
+
+impl TriVert {
+    #[inline]
+    pub const fn new(x: f32, y: f32, u: f32, v: f32, color: Color) -> Self {
+        Self { x, y, u, v, color }
+    }
+}
+
+/// Single render primitive emitted by every HUD, map, ping, ESP, modal, and inspect renderer.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DrawCmd {
+    Rect {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        color: Color,
+        blend: BlendMode,
+    },
+    Line {
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        thickness: f32,
+        color: Color,
+        blend: BlendMode,
+    },
+    Triangle {
+        tex: TextureRef,
+        blend: BlendMode,
+        tris: Vec<[TriVert; 3]>,
+    },
+    Text {
+        x: f32,
+        y: f32,
+        text: String,
+        font: FontKind,
+        scale: f32,
+        color: Color,
+        align: TextAlign,
+        center_y: bool,
+        shadow: bool,
+    },
+    TexturedQuad {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        u_center: f32,
+        v_center: f32,
+        uv_half_w: f32,
+        uv_half_h: f32,
+        rot_rad: f32,
+        circular: bool,
+        tint: Color,
+        tex: TextureRef,
+        blend: BlendMode,
+    },
+    Beam {
+        base_x: f32,
+        base_y: f32,
+        top_x: f32,
+        top_y: f32,
+        base_half_w: f32,
+        top_half_w: f32,
+        color: Color,
+        core_alpha: f32,
+        glow_alpha: f32,
+        blend: BlendMode,
+    },
+}
+
+/// Ordered command buffer lowered to UE4 `FCanvasTriangleItem` + `FCanvas::DrawItem` or HTML5 Canvas JSON.
+#[derive(Clone, Debug)]
+pub struct DrawList {
+    pub clip_x: f32,
+    pub clip_y: f32,
+    pub cmds: Vec<DrawCmd>,
+}
+
+impl DrawList {
+    pub fn new(clip_x: f32, clip_y: f32) -> Self {
+        Self { clip_x, clip_y, cmds: Vec::with_capacity(256) }
+    }
+
+    pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color) {
+        self.fill_rect_blend(x, y, w, h, color, BlendMode::Translucent);
+    }
+
+    pub fn fill_rect_blend(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color, blend: BlendMode) {
+        if w <= 0.0 || h <= 0.0 || color.a <= 0.001 {
+            return;
+        }
+        self.cmds.push(DrawCmd::Rect { x, y, w, h, color, blend });
+    }
+
+    pub fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, thickness: f32, color: Color) {
+        let t = thickness.max(1.0);
+        if w <= 0.0 || h <= 0.0 || color.a <= 0.001 {
+            return;
+        }
+        self.fill_rect(x, y, w, t, color);
+        self.fill_rect(x, y + h - t, w, t, color);
+        let ih = (h - 2.0 * t).max(0.0);
+        if ih > 0.0 {
+            self.fill_rect(x, y + t, t, ih, color);
+            self.fill_rect(x + w - t, y + t, t, ih, color);
+        }
+    }
+
+    pub fn draw_line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, color: Color) {
+        self.draw_line_blend(x0, y0, x1, y1, thickness, color, BlendMode::Translucent);
+    }
+
+    pub fn draw_line_blend(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        thickness: f32,
+        color: Color,
+        blend: BlendMode,
+    ) {
+        if color.a <= 0.001 {
+            return;
+        }
+        self.cmds.push(DrawCmd::Line { x0, y0, x1, y1, thickness: thickness.max(1.0), color, blend });
+    }
+
+    pub fn draw_fcanvas_tris(&mut self, tris: Vec<FCanvasUVTri>, tex: TextureRef, blend: BlendMode) {
+        if tris.is_empty() {
+            return;
+        }
+        let converted = tris
+            .into_iter()
+            .map(|t| {
+                [
+                    TriVert::new(
+                        t.v0_pos[0],
+                        t.v0_pos[1],
+                        t.v0_uv[0],
+                        t.v0_uv[1],
+                        Color::rgba(t.v0_color[0], t.v0_color[1], t.v0_color[2], t.v0_color[3]),
+                    ),
+                    TriVert::new(
+                        t.v1_pos[0],
+                        t.v1_pos[1],
+                        t.v1_uv[0],
+                        t.v1_uv[1],
+                        Color::rgba(t.v1_color[0], t.v1_color[1], t.v1_color[2], t.v1_color[3]),
+                    ),
+                    TriVert::new(
+                        t.v2_pos[0],
+                        t.v2_pos[1],
+                        t.v2_uv[0],
+                        t.v2_uv[1],
+                        Color::rgba(t.v2_color[0], t.v2_color[1], t.v2_color[2], t.v2_color[3]),
+                    ),
+                ]
+            })
+            .collect();
+        self.cmds.push(DrawCmd::Triangle { tex, blend, tris: converted });
+    }
+
+    pub fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, segments: usize, color: Color) {
+        if r <= 0.0 || color.a <= 0.001 {
+            return;
+        }
+        let tris = circle_fan_tris(cx, cy, r, segments, color);
+        self.draw_fcanvas_tris(tris, TextureRef::White, BlendMode::Translucent);
+    }
+
+    pub fn stroke_circle(&mut self, cx: f32, cy: f32, r: f32, thickness: f32, segments: usize, color: Color) {
+        if r <= 0.0 || color.a <= 0.001 {
+            return;
+        }
+        let tris = circle_ring_tris(cx, cy, (r - thickness * 0.5).max(0.5), r + thickness * 0.5, segments, color);
+        self.draw_fcanvas_tris(tris, TextureRef::White, BlendMode::Translucent);
+    }
+
+    pub fn draw_polyline(&mut self, pts: &[[f32; 2]], width: f32, color: Color) {
+        if pts.len() < 2 || color.a <= 0.001 {
+            return;
+        }
+        let tris = polyline_tris(pts, width, color);
+        self.draw_fcanvas_tris(tris, TextureRef::White, BlendMode::Translucent);
+    }
+
+    pub fn draw_ping_arrow(&mut self, tip_x: f32, tip_y: f32, scale: f32, fill: Color, outline: Color) {
+        let tris = ping_arrow_tris(tip_x, tip_y, scale, fill, outline);
+        self.draw_fcanvas_tris(tris, TextureRef::White, BlendMode::Translucent);
+    }
+
+    pub fn draw_chevron(&mut self, cx: f32, cy: f32, angle_rad: f32, size: f32, fill: Color, outline: Color) {
+        let tris = chevron_tris(cx, cy, angle_rad, size, fill, outline);
+        self.draw_fcanvas_tris(tris, TextureRef::White, BlendMode::Translucent);
+    }
+
+    pub fn draw_marker_shape(&mut self, cx: f32, cy: f32, size: f32, shape: MarkerShape, fill: Color, outline: Color) {
+        let tris = marker_shape_tris(cx, cy, size, shape, fill, outline);
+        self.draw_fcanvas_tris(tris, TextureRef::White, BlendMode::Translucent);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_beam(
+        &mut self,
+        base_x: f32,
+        base_y: f32,
+        top_x: f32,
+        top_y: f32,
+        base_half_w: f32,
+        top_half_w: f32,
+        color: Color,
+        core_alpha: f32,
+        glow_alpha: f32,
+    ) {
+        if glow_alpha <= 0.001 && core_alpha <= 0.001 {
+            return;
+        }
+        self.cmds.push(DrawCmd::Beam {
+            base_x,
+            base_y,
+            top_x,
+            top_y,
+            base_half_w,
+            top_half_w,
+            color,
+            core_alpha,
+            glow_alpha,
+            blend: BlendMode::Additive,
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_textured_rect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        u_center: f32,
+        v_center: f32,
+        uv_half_w: f32,
+        uv_half_h: f32,
+        rot_rad: f32,
+        tint: Color,
+        tex: TextureRef,
+    ) {
+        self.cmds.push(DrawCmd::TexturedQuad {
+            x,
+            y,
+            w,
+            h,
+            u_center,
+            v_center,
+            uv_half_w,
+            uv_half_h,
+            rot_rad,
+            circular: false,
+            tint,
+            tex,
+            blend: BlendMode::Translucent,
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_textured_circle(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        r: f32,
+        u_center: f32,
+        v_center: f32,
+        uv_radius: f32,
+        rot_rad: f32,
+        tint: Color,
+        tex: TextureRef,
+    ) {
+        self.cmds.push(DrawCmd::TexturedQuad {
+            x: cx - r,
+            y: cy - r,
+            w: r * 2.0,
+            h: r * 2.0,
+            u_center,
+            v_center,
+            uv_half_w: uv_radius,
+            uv_half_h: uv_radius,
+            rot_rad,
+            circular: true,
+            tint,
+            tex,
+            blend: BlendMode::Translucent,
+        });
+    }
+
+    pub fn draw_text(&mut self, x: f32, y: f32, text: &str, font: FontKind, scale: f32, color: Color) {
+        if text.is_empty() || color.a <= 0.001 {
+            return;
+        }
+        self.cmds.push(DrawCmd::Text {
+            x,
+            y,
+            text: text.to_string(),
+            font,
+            scale,
+            color,
+            align: TextAlign::Left,
+            center_y: false,
+            shadow: true,
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_text_centered(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        text: &str,
+        font: FontKind,
+        scale: f32,
+        color: Color,
+        center_x: bool,
+        center_y: bool,
+    ) {
+        if text.is_empty() || color.a <= 0.001 {
+            return;
+        }
+        self.cmds.push(DrawCmd::Text {
+            x: cx,
+            y: cy,
+            text: text.to_string(),
+            font,
+            scale,
+            color,
+            align: if center_x { TextAlign::Center } else { TextAlign::Left },
+            center_y,
+            shadow: true,
+        });
+    }
+
+    pub fn draw_text_right(&mut self, right_x: f32, y: f32, text: &str, font: FontKind, scale: f32, color: Color) {
+        if text.is_empty() || color.a <= 0.001 {
+            return;
+        }
+        self.cmds.push(DrawCmd::Text {
+            x: right_x,
+            y,
+            text: text.to_string(),
+            font,
+            scale,
+            color,
+            align: TextAlign::Right,
+            center_y: false,
+            shadow: true,
+        });
+    }
+
+    /// Deterministic offline text bounds estimate matching UE4 Small/Normal/Big HUD fonts.
+    pub fn measure_text(&self, text: &str, font: FontKind, scale: f32) -> (f32, f32) {
+        estimate_text_size(text, font, scale)
+    }
+}
+
+/// Pure text dimension estimate used when laying out backgrounds in `DrawList` (UE4 & HTML5 identical).
+pub fn estimate_text_size(text: &str, font: FontKind, scale: f32) -> (f32, f32) {
+    if text.is_empty() {
+        return (0.0, 0.0);
+    }
+    let (char_w, line_h) = match font {
+        FontKind::Small => (7.2, 14.0),
+        FontKind::Normal => (8.4, 17.0),
+        FontKind::Big => (11.2, 22.0),
+    };
+    (text.chars().count() as f32 * char_w * scale, line_h * scale)
+}
+
+/// Lowers a `DrawCmd::Beam` into a 2-pass Gaussian-falloff triangle strip (outer glow ribbon + bright inner core)
+/// for `SE_BLEND_Additive` rendering with zero textures.
+#[allow(clippy::too_many_arguments)]
+pub fn beam_to_fcanvas_tris(
+    base_x: f32,
+    base_y: f32,
+    top_x: f32,
+    top_y: f32,
+    base_half_w: f32,
+    top_half_w: f32,
+    color: Color,
+    core_alpha: f32,
+    glow_alpha: f32,
+) -> Vec<FCanvasUVTri> {
+    let dx = top_x - base_x;
+    let dy = top_y - base_y;
+    let len = (dx * dx + dy * dy).sqrt();
+    if !len.is_finite() || len < 2.0 {
+        return Vec::new();
+    }
+    // Perpendicular unit vector across the beam width.
+    let nx = -dy / len;
+    let ny = dx / len;
+
+    let mut out = Vec::with_capacity(24);
+    let bands = 4usize;
+    let make_tri = |p0: [f32; 2], c0: Color, p1: [f32; 2], c1: Color, p2: [f32; 2], c2: Color| FCanvasUVTri {
+        v0_pos: p0,
+        v0_uv: [0.0, 0.0],
+        v0_color: c0.to_linear(),
+        v1_pos: p1,
+        v1_uv: [0.0, 0.0],
+        v1_color: c1.to_linear(),
+        v2_pos: p2,
+        v2_uv: [0.0, 0.0],
+        v2_color: c2.to_linear(),
+    };
+
+    let mut push_ribbon = |width_mult: f32, peak_alpha: f32, base_col: Color| {
+        if peak_alpha <= 0.001 {
+            return;
+        }
+        let edge_col = base_col.with_alpha(0.0);
+        for i in 0..bands {
+            let t0 = i as f32 / bands as f32;
+            let t1 = (i + 1) as f32 / bands as f32;
+            // Smooth vertical decay: strongest at base, gently tapering to 0 at sky top.
+            let a0 = peak_alpha * (1.0 - t0).powf(1.55);
+            let a1 = peak_alpha * (1.0 - t1).powf(1.55);
+            let hw0 = (base_half_w + (top_half_w - base_half_w) * t0) * width_mult;
+            let hw1 = (base_half_w + (top_half_w - base_half_w) * t1) * width_mult;
+
+            let c0 = [base_x + dx * t0, base_y + dy * t0];
+            let c1 = [base_x + dx * t1, base_y + dy * t1];
+            let l0 = [c0[0] - nx * hw0, c0[1] - ny * hw0];
+            let r0 = [c0[0] + nx * hw0, c0[1] + ny * hw0];
+            let l1 = [c1[0] - nx * hw1, c1[1] - ny * hw1];
+            let r1 = [c1[0] + nx * hw1, c1[1] + ny * hw1];
+
+            let col0 = base_col.with_alpha(a0);
+            let col1 = base_col.with_alpha(a1);
+
+            // Left half: edge (0 alpha) -> center spine (peak alpha)
+            out.push(make_tri(l0, edge_col, c0, col0, c1, col1));
+            out.push(make_tri(l0, edge_col, c1, col1, l1, edge_col));
+            // Right half: center spine (peak alpha) -> edge (0 alpha)
+            out.push(make_tri(c0, col0, r0, edge_col, r1, edge_col));
+            out.push(make_tri(c0, col0, r1, edge_col, c1, col1));
+        }
+    };
+
+    // Pass 1: Wide soft outer glow ribbon.
+    push_ribbon(2.4, glow_alpha, color);
+    // Pass 2: Bright white-tinted inner filament core.
+    let core_col = Color::rgba(
+        (color.r * 0.45 + 0.55).min(1.0),
+        (color.g * 0.45 + 0.55).min(1.0),
+        (color.b * 0.45 + 0.55).min(1.0),
+        1.0,
+    );
+    push_ribbon(0.45, core_alpha, core_col);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hud::canvas::palette;
+
+    #[test]
+    fn blend_mode_matches_ue4_simple_element_enum() {
+        assert_eq!(BlendMode::Opaque.to_ue4(), 0);
+        assert_eq!(BlendMode::Translucent.to_ue4(), 2);
+        assert_eq!(BlendMode::Additive.to_ue4(), 3);
+    }
+
+    #[test]
+    fn draw_list_records_commands_and_beam_lowers_to_finite_additive_tris() {
+        let mut list = DrawList::new(1920.0, 1080.0);
+        list.fill_rect(10.0, 20.0, 100.0, 40.0, palette::BG_SURFACE);
+        list.draw_beam(960.0, 720.0, 960.0, 120.0, 14.0, 6.0, palette::ACCENT_AMBER, 0.65, 0.38);
+        list.draw_text_centered(60.0, 40.0, "Hello", FontKind::Normal, 1.0, palette::TEXT_PRIMARY, true, true);
+        assert_eq!(list.cmds.len(), 3);
+
+        let tris = beam_to_fcanvas_tris(960.0, 720.0, 960.0, 120.0, 14.0, 6.0, palette::ACCENT_AMBER, 0.65, 0.38);
+        // 2 passes * 4 bands * 4 triangles = 32 triangles
+        assert_eq!(tris.len(), 32);
+        assert!(tris.iter().all(|t| t.v0_pos[0].is_finite() && t.v1_pos[1].is_finite() && t.v2_color[3].is_finite()));
+        // Edge vertices fade to zero alpha for soft Gaussian look.
+        assert!((tris[0].v0_color[3]).abs() < 1e-6);
+        assert!(tris[0].v1_color[3] > 0.3);
+    }
+}

@@ -8,19 +8,29 @@ pub mod settings;
 pub mod tiles;
 pub mod ui;
 
+use crate::hud::beacons::{
+    DeathWaypointState, decode_death_wp_msg, draw_world_waypoints, poll_client_death,
+};
 use crate::hud::canvas::CanvasCtx;
+use crate::hud::draw_cmd::DrawList;
+use crate::hud::esp::{
+    LivePlayerEntry, ServerPlayerVisibility, decode_players_msg, draw_friendly_esp,
+};
+use crate::hud::inspect::{InspectChunkAssembler, Preview3DHost, parse_inspect_json};
+use crate::hud::modals::{MapBedPin, decode_beds_msg, read_cached_spawn_points};
 use crate::hud::widgets::{WorldHudSnapshot, read_world_snapshot};
 use crate::map::protocol::{
     DrawStroke, MapEntityPin, Waypoint, decode_draw_msg, decode_entities_msg, decode_waypoint_msg,
     is_steam_friend, load_local_map_data, save_local_map_data,
 };
-use crate::map::ui::{MapUiState, UiAction, UiEvent};
+use crate::map::ui::{MapDrawExtras, MapUiState, UiAction, UiEvent};
 use crate::ue::sym;
 use core::ffi::c_void;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 // PDB-verified symbols & RIP-independent prologues (ShooterGame.exe)
 const SYM_TOGGLE_MAP: &str = "?ToggleMap@AShooterPlayerController@@QEAAXXZ";
@@ -87,6 +97,14 @@ struct MapRuntime {
     waypoints: Vec<Waypoint>,
     strokes: Vec<DrawStroke>,
     entities: Vec<MapEntityPin>,
+    death_state: DeathWaypointState,
+    beds: Vec<MapBedPin>,
+    has_server_beds: bool,
+    live_players: Vec<LivePlayerEntry>,
+    server_policy: ServerPlayerVisibility,
+    server_admin: bool,
+    inspect_assembler: InspectChunkAssembler,
+    preview_3d: Preview3DHost,
     events: VecDeque<UiEvent>,
     outbox: VecDeque<String>,
     last_snap: WorldHudSnapshot,
@@ -95,16 +113,27 @@ struct MapRuntime {
     zoom_in_was_down: bool,
     zoom_out_was_down: bool,
     tab_was_down: bool,
+    started_at: Instant,
+    last_frame_at: Instant,
 }
 
 impl Default for MapRuntime {
     fn default() -> Self {
+        let now = Instant::now();
         Self {
             ui: MapUiState::default(),
             active_map: String::new(),
             waypoints: Vec::new(),
             strokes: Vec::new(),
             entities: Vec::new(),
+            death_state: DeathWaypointState::default(),
+            beds: Vec::new(),
+            has_server_beds: false,
+            live_players: Vec::new(),
+            server_policy: ServerPlayerVisibility::Tribe,
+            server_admin: false,
+            inspect_assembler: InspectChunkAssembler::default(),
+            preview_3d: Preview3DHost::default(),
             events: VecDeque::new(),
             outbox: VecDeque::new(),
             last_snap: WorldHudSnapshot::default(),
@@ -113,6 +142,8 @@ impl Default for MapRuntime {
             zoom_in_was_down: false,
             zoom_out_was_down: false,
             tab_was_down: false,
+            started_at: now,
+            last_frame_at: now,
         }
     }
 }
@@ -266,9 +297,7 @@ unsafe extern "system" fn process_message_hook(
                 }
                 WM_KEYDOWN => {
                     if wparam == VK_ESCAPE {
-                        if rt.ui.text_focus != ui::TextFocus::None {
-                            rt.ui.text_focus = ui::TextFocus::None;
-                        } else {
+                        if !rt.ui.handle_escape() {
                             rt.ui.full_open = false;
                             rt.ui.interactive = false;
                             rt.ui.dragging_pan = false;
@@ -440,11 +469,47 @@ pub fn on_message(verb: &str, arg: &str) {
         "allies" | "entities" => {
             rt.entities = decode_entities_msg(arg);
         }
+        "death_wp" => {
+            if let Some((id, world, bag_id, exp)) = decode_death_wp_msg(arg) {
+                rt.death_state.on_death(id, world, 0.0, bag_id, exp);
+            }
+        }
+        "death_wp_clear" => {
+            rt.death_state.clear_by_id(arg.trim());
+        }
+        "mapbeds" | "beds" => {
+            rt.beds = decode_beds_msg(arg);
+            rt.has_server_beds = true;
+        }
+        "mapplayers" | "plist" => {
+            let local_tribe = rt.last_snap.tribe_id;
+            rt.live_players = decode_players_msg(arg, local_tribe);
+        }
+        "map_policy" => {
+            rt.server_policy = ServerPlayerVisibility::parse(arg);
+        }
+        "admin" => {
+            let t = arg.trim();
+            rt.server_admin = t == "1" || t.eq_ignore_ascii_case("true");
+        }
+        "inspect_data" => {
+            if let Some(loadout) = parse_inspect_json(arg) {
+                rt.ui.inspect.loadout = Some(loadout);
+            }
+        }
+        "inspect_part" => {
+            if let Some(joined) = rt.inspect_assembler.push_part(arg) {
+                if let Some(loadout) = parse_inspect_json(&joined) {
+                    rt.ui.inspect.loadout = Some(loadout);
+                }
+            }
+        }
         _ => {}
     }
 }
 
-/// Draws minimap, HUD widgets, and transparent full map inside `AShooterHUD::DrawHUD`.
+/// Draws world-space waypoints (light beams, through-walls markers, guiding arrows),
+/// distance-scaled friendly ESP, minimap, HUD widgets, full map, and modals inside `AShooterHUD::DrawHUD`.
 pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
     let Some(snap) = (unsafe { read_world_snapshot(pc) }) else {
         return;
@@ -458,6 +523,11 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         Err(_) => return,
     };
 
+    let now = Instant::now();
+    let dt_s = now.duration_since(rt.last_frame_at).as_secs_f32().clamp(0.001, 0.1);
+    rt.last_frame_at = now;
+    let time_s = now.duration_since(rt.started_at).as_secs_f32();
+
     // Load per-map local waypoints & drawings when entering a new map.
     if rt.active_map != snap.map_name {
         rt.active_map = snap.map_name.clone();
@@ -465,16 +535,39 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         rt.waypoints = wps;
         rt.strokes = drws;
         rt.ui.selected_wp_id = None;
+        rt.beds.clear();
+        rt.has_server_beds = false;
     }
     rt.last_snap = snap.clone();
+
+    // Poll client-side death hook / LastDeathLocation + proximity auto-clear fallback.
+    unsafe { poll_client_death(pc, &mut rt.death_state) };
+    rt.death_state.tick_proximity_autoclear(snap.player_pos, true, dt_s);
+
+    // Fallback to client `CachedSpawnPointInfos` when server hasn't sent `mapbeds`.
+    if !rt.has_server_beds && rt.ui.full_open {
+        let cached = unsafe { read_cached_spawn_points(pc, snap.network_time) };
+        if !cached.is_empty() {
+            rt.beds = cached;
+        }
+    }
+
+    // Build combined waypoint view including active Death Skull waypoint.
+    let mut all_waypoints = rt.waypoints.clone();
+    if let Some(death_wp) = rt.death_state.as_waypoint(snap.steam_id, snap.tribe_id) {
+        all_waypoints.push(death_wp);
+    }
 
     // Drain queued UI input events on Game Thread.
     let queued: Vec<UiEvent> = rt.events.drain(..).collect();
     let mut actions = Vec::new();
     for ev in queued {
-        let MapRuntime { ui, waypoints, strokes, .. } = &mut *rt;
-        actions.extend(ui.handle_event(ev, &snap, &atlas, waypoints, strokes));
+        let MapRuntime { ui, strokes, beds, live_players, .. } = &mut *rt;
+        actions.extend(ui.handle_event(ev, &snap, &atlas, &mut all_waypoints, strokes, beds, live_players));
     }
+
+    // Sync non-death waypoint mutations back into persistent `rt.waypoints`.
+    rt.waypoints = all_waypoints.iter().filter(|w| !w.is_death).cloned().collect();
 
     let mut persist = false;
     for act in actions {
@@ -488,6 +581,9 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
                 rt.ui.text_focus = ui::TextFocus::None;
                 rt.ui.dragging_pan = false;
                 rt.ui.active_stroke.clear();
+                rt.ui.suicide_modal.cancel();
+                rt.ui.bed_modal.close();
+                rt.ui.player_menu.close();
             }
             UiAction::ToggleInteractive => {
                 rt.ui.interactive = !rt.ui.interactive;
@@ -495,6 +591,17 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
                     rt.ui.text_focus = ui::TextFocus::None;
                     rt.ui.dragging_pan = false;
                 }
+            }
+            UiAction::DismissDeathWaypoint => {
+                rt.death_state.dismiss();
+            }
+            UiAction::ToggleDeathDisplay(flag) => {
+                if let Some(rec) = &mut rt.death_state.active {
+                    rec.display.toggle(flag);
+                }
+            }
+            UiAction::CloseInspect => {
+                rt.preview_3d.cleanup();
             }
         }
     }
@@ -508,14 +615,159 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         let _ = save_local_map_data(&path, &local_wps, &local_drws);
     }
 
-    let MapRuntime { ui, waypoints, strokes, entities, .. } = &mut *rt;
-    ui.draw(ctx, &snap, &cfg, &atlas, &pings, waypoints, strokes, entities, &is_steam_friend);
+    // Re-sync death waypoint into render slice after actions
+    all_waypoints.retain(|w| !w.is_death);
+    if let Some(death_wp) = rt.death_state.as_waypoint(snap.steam_id, snap.tribe_id) {
+        all_waypoints.push(death_wp);
+    }
+
+    let mut list = DrawList::new(ctx.clip_x, ctx.clip_y);
+
+    // 1. World-space overlays (behind map panels): vertical sky light beams, world markers, guiding arrows, & friendly ESP
+    if let Some(vp) = ctx.view_projection_matrix() {
+        draw_world_waypoints(
+            &mut list,
+            &all_waypoints,
+            snap.player_pos,
+            snap.camera_pitch_deg,
+            snap.camera_yaw_deg,
+            &vp,
+            time_s,
+        );
+        draw_friendly_esp(
+            &mut list,
+            &rt.live_players,
+            snap.steam_id,
+            snap.tribe_id,
+            snap.player_pos,
+            &vp,
+            rt.server_policy,
+            cfg.player_overlay_mode,
+        );
+    }
+
+    // 2. Minimap, HUD widgets, full map, and modals
+    let MapRuntime {
+        ui,
+        strokes,
+        entities,
+        beds,
+        live_players,
+        preview_3d,
+        server_policy,
+        server_admin,
+        ..
+    } = &mut *rt;
+    let inspect_rt_res = if ui.inspect.open {
+        unsafe { tick_inspect_3d_preview(pc, preview_3d, &ui.inspect, dt_s) }
+    } else {
+        0
+    };
+    let extras = MapDrawExtras {
+        beds,
+        live_players,
+        server_policy: *server_policy,
+        is_admin: *server_admin || snap.is_admin,
+        inspect_rt_res,
+        force_map_tile_tex: None,
+    };
+    ui.draw_to_list(
+        &mut list,
+        &snap,
+        &cfg,
+        &atlas,
+        &pings,
+        &all_waypoints,
+        strokes,
+        entities,
+        &extras,
+        &is_steam_friend,
+    );
+    ctx.submit_draw_list(&list);
+}
+
+/// Drives the isolated live animated 3D `UPreviewImage` scene on the Game Thread while the
+/// Inspect panel is open, resolving the survivor mesh + optional shoulder pet / mount mesh.
+///
+/// # Safety
+/// Must only be called on the Game Thread with a valid `AShooterPlayerController*`.
+unsafe fn tick_inspect_3d_preview(
+    pc: *mut c_void,
+    host: &mut Preview3DHost,
+    inspect: &crate::hud::inspect::InspectPanelState,
+    dt_s: f32,
+) -> usize {
+    use crate::game::field::{ACharacter_Mesh, APrimalCharacter_MountedDino, AShooterCharacter_RidingDino};
+    type GetWorldFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
+    type GetPlayerCharFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
+    type WeakGetFn = unsafe extern "system" fn(*const c_void) -> *mut c_void;
+
+    static SYMS: OnceLock<(Option<GetWorldFn>, Option<GetPlayerCharFn>, Option<WeakGetFn>)> = OnceLock::new();
+    let &(get_world, get_char, weak_get) = SYMS.get_or_init(|| unsafe {
+        (
+            sym("?GetWorld@AActor@@UEBAPEAVUWorld@@XZ").map(|a| std::mem::transmute(a)),
+            sym("?GetPlayerCharacter@AShooterPlayerController@@QEBAPEAVAShooterCharacter@@XZ")
+                .map(|a| std::mem::transmute(a)),
+            sym("?Get@FWeakObjectPtr@@QEBAPEAVUObject@@XZ").map(|a| std::mem::transmute(a)),
+        )
+    });
+    let Some(gw) = get_world else {
+        return host.render_target_res();
+    };
+    let world = unsafe { gw(pc) };
+    if (world as usize) < 0x10000 {
+        return host.render_target_res();
+    }
+    let survivor = get_char
+        .map(|g| unsafe { g(pc) })
+        .filter(|p| (*p as usize) >= 0x10000)
+        .unwrap_or_else(|| crate::ue::pawn_of(pc));
+    if (survivor as usize) < 0x10000 {
+        return host.render_target_res();
+    }
+    let primary_mesh: *mut c_void = unsafe { crate::ue::read(survivor, ACharacter_Mesh) };
+    let extra_mesh = weak_get.and_then(|wg| {
+        let field_off = if inspect.view_mode == crate::hud::inspect::InspectViewMode::Mount {
+            AShooterCharacter_RidingDino
+        } else {
+            APrimalCharacter_MountedDino
+        };
+        let dino = unsafe { wg((survivor as *const u8).add(field_off).cast()) };
+        if (dino as usize) >= 0x10000 {
+            let m: *mut c_void = unsafe { crate::ue::read(dino, ACharacter_Mesh) };
+            ((m as usize) >= 0x10000).then_some(m)
+        } else {
+            None
+        }
+    });
+    unsafe {
+        host.update_and_tick(
+            world,
+            primary_mesh,
+            extra_mesh,
+            inspect.orbit_yaw_deg,
+            inspect.orbit_pitch_deg,
+            inspect.zoom_dist,
+            dt_s,
+        )
+    }
 }
 
 /// Clears server-session pins & shared items on disconnect.
 pub fn forget() {
+    crate::hud::beacons::forget();
     if let Ok(mut rt) = runtime().lock() {
         rt.entities.clear();
+        rt.beds.clear();
+        rt.has_server_beds = false;
+        rt.live_players.clear();
+        rt.server_admin = false;
+        rt.death_state.dismiss();
+        rt.preview_3d.cleanup();
+        rt.ui.inspect.close();
+        rt.ui.suicide_modal.cancel();
+        rt.ui.bed_modal.close();
+        rt.ui.player_menu.close();
         rt.outbox.clear();
         let my_id = rt.last_snap.steam_id;
         rt.waypoints.retain(|w| w.owner_steam_id == my_id);
@@ -524,11 +776,12 @@ pub fn forget() {
 }
 
 /// Full hot-swap cleanup called in `ark_payload_deactivate_v1`.
-/// Restores `SetIgnoreLookInput(false)`, releases `ClipCursor`, clears `RF_RootSet` pins on
-/// transient map textures, and resets interactive state cleanly.
+/// Restores `SetIgnoreLookInput(false)`, releases `ClipCursor`, cleans up `UPreviewImage`,
+/// clears `RF_RootSet` pins on transient map textures, and resets interactive state cleanly.
 pub fn on_deactivate() {
     INTERACTIVE_FLAG.store(false, Ordering::Release);
     TEXT_FOCUS_FLAG.store(false, Ordering::Release);
+    crate::hud::beacons::forget();
     if let Ok(mut rt) = runtime().lock() {
         if rt.ignore_look_applied && rt.last_pc >= 0x10000 {
             if let Some(f) = HOOKS.get().and_then(|h| h.set_ignore_look) {
@@ -537,11 +790,16 @@ pub fn on_deactivate() {
         }
         unsafe { ClipCursor(std::ptr::null()) };
         rt.ignore_look_applied = false;
+        rt.preview_3d.cleanup();
         rt.ui.full_open = false;
         rt.ui.interactive = false;
         rt.ui.text_focus = ui::TextFocus::None;
         rt.ui.dragging_pan = false;
         rt.ui.active_stroke.clear();
+        rt.ui.suicide_modal.cancel();
+        rt.ui.bed_modal.close();
+        rt.ui.player_menu.close();
+        rt.ui.inspect.close();
         rt.events.clear();
         rt.outbox.clear();
     }

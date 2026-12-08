@@ -1,7 +1,8 @@
 //! Live UE4 world state reader and compact WoW-style customizable HUD widgets docked around the minimap.
 
 use crate::game::field::*;
-use crate::hud::canvas::{CanvasCtx, Color, FontKind, palette};
+use crate::hud::canvas::{Color, FontKind, palette};
+use crate::hud::draw_cmd::DrawList;
 use crate::map::coords::GpsConfig;
 use crate::map::settings::WidgetSettings;
 use crate::ue::{FString, actor_location, pawn_of, read, read_fstring, sym};
@@ -60,6 +61,7 @@ pub struct WorldHudSnapshot {
     pub map_name: String,
     pub player_pos: [f32; 3],
     pub player_yaw_deg: f32,
+    pub camera_pitch_deg: f32,
     pub camera_yaw_deg: f32,
     pub lat: f32,
     pub lon: f32,
@@ -68,12 +70,14 @@ pub struct WorldHudSnapshot {
     pub day_start: f32,
     pub day_end: f32,
     pub day_number: i32,
+    pub network_time: f64,
     pub is_raining: bool,
     pub biome_name: String,
     pub temp_c: Option<f32>,
     pub native_map_tex_res: usize,
     pub steam_id: u64,
     pub tribe_id: i32,
+    pub is_admin: bool,
 }
 
 impl Default for WorldHudSnapshot {
@@ -82,6 +86,7 @@ impl Default for WorldHudSnapshot {
             map_name: "TheIsland".into(),
             player_pos: [0.0; 3],
             player_yaw_deg: 0.0,
+            camera_pitch_deg: 0.0,
             camera_yaw_deg: 0.0,
             lat: 50.0,
             lon: 50.0,
@@ -90,12 +95,14 @@ impl Default for WorldHudSnapshot {
             day_start: 5.5,
             day_end: 21.5,
             day_number: 1,
+            network_time: 0.0,
             is_raining: false,
             biome_name: String::new(),
             temp_c: None,
             native_map_tex_res: 0,
             steam_id: 0,
             tribe_id: 0,
+            is_admin: false,
         }
     }
 }
@@ -126,7 +133,10 @@ pub unsafe fn read_world_snapshot(pc: *mut c_void) -> Option<WorldHudSnapshot> {
         }
     }
     let ctrl_rot: [f32; 3] = unsafe { read(pc, AController_ControlRotation) };
+    snap.camera_pitch_deg = if ctrl_rot[0].is_finite() { ctrl_rot[0] } else { 0.0 };
     snap.camera_yaw_deg = if ctrl_rot[1].is_finite() { ctrl_rot[1] } else { snap.player_yaw_deg };
+    let cheat_word: u32 = unsafe { read(pc, ABasePlayerController_bCheatEnabled) };
+    snap.is_admin = (cheat_word & ABasePlayerController_bCheatEnabled_MASK) != 0;
 
     // Player identity (Steam64 ID + TribeID) for 4-tier sharing
     let ps: *const c_void = unsafe { read(pc, AController_PlayerState) };
@@ -201,12 +211,16 @@ pub unsafe fn read_world_snapshot(pc: *mut c_void) -> Option<WorldHudSnapshot> {
             }
         }
 
-        // Day number from AShooterGameState
+        // Day number & NetworkTime from AShooterGameState
         let gs: *const c_void = unsafe { read(world, UWorld_GameState) };
         if (gs as usize) >= 0x10000 {
             let day: i32 = unsafe { read(gs, AShooterGameState_DayNumber) };
             if (0..=1_000_000).contains(&day) {
                 snap.day_number = day;
+            }
+            let nt: f64 = unsafe { read(gs, AShooterGameState_NetworkTime) };
+            if nt.is_finite() && nt >= 0.0 {
+                snap.network_time = nt;
             }
         }
 
@@ -341,8 +355,9 @@ impl ButtonRect {
 
 /// Draws the customizable HUD info strip & compact quick-action buttons docked cleanly under the minimap.
 /// Returns the interactive button hit rects so clicks work immediately in interactive mode.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_minimap_widgets(
-    ctx: &CanvasCtx,
+    ctx: &mut DrawList,
     snap: &WorldHudSnapshot,
     widgets: &WidgetSettings,
     map_x: f32,
