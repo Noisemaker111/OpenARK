@@ -110,7 +110,7 @@ pub fn effective_bone_channel_response(
 }
 
 #[cfg(target_os = "linux")]
-pub use runtime::{deactivate, tick};
+pub use runtime::{deactivate, notify_tamed, tick};
 
 #[cfg(target_os = "linux")]
 mod runtime {
@@ -118,38 +118,62 @@ mod runtime {
         DINO_COLLISION_KV, is_non_blocking_appendage_bone, needs_custom_ignore_channel,
         needs_player_channel_ignore, parse_enabled, should_ignore_player_collision,
     };
-    use crate::players;
     use ark_server_abi::offsets::{
         BIT_USES_SKEL_CUSTOM_IGNORE, BODY_INST_BODY_SETUP, BODY_INST_COLLISION_RESPONSES,
-        BODY_SETUP_FLAGS_1F0, COMBAT_RADIUS_CM, ECC_PLAYER_PAWN, ECR_IGNORE, FMEMORY_REALLOC,
+        BODY_SETUP_FLAGS_1F0, DEAD_FLAGS, ECC_PLAYER_PAWN, ECR_IGNORE, FMEMORY_REALLOC,
         FMEMORY_REALLOC_PROLOGUE, GET_SKEL_CUSTOM_IGNORES, GET_SKEL_CUSTOM_IGNORES_PROLOGUE,
-        PGD_SKEL_CUSTOM_IGNORES, PRIM_COMP_BODY_INSTANCE, PRIM_SET_COLLISION_RESPONSE_TO_CHANNEL,
+        GUOBJECT_CHUNKS, GUOBJECT_NUM, OBJ_CLASS, OBJ_FLAGS, PGD_SKEL_CUSTOM_IGNORES,
+        PRIM_COMP_BODY_INSTANCE, PRIM_SET_COLLISION_RESPONSE_TO_CHANNEL,
         PRIM_SET_COLLISION_RESPONSE_TO_CHANNEL_PROLOGUE, SKEL_MESH_BODIES,
-        VOFF_ON_COMP_COLLISION_SETTINGS_CHANGED, prologue_ok,
+        VOFF_ON_COMP_COLLISION_SETTINGS_CHANGED, WILD_TEAM_MAX, prologue_ok,
     };
     use ark_server_abi::reflect;
     use ark_server_abi::ue::{TArray, WeakPtr, is_canonical_ptr, is_valid_uobj, weak_get};
     use ark_server_abi::watch::Changed;
-    use ark_server_abi::world::{
-        active_primal_game_data, actor_location_arr, for_each_actor, game_world,
-    };
+    use ark_server_abi::world::{active_primal_game_data, for_each_actor, game_world};
     use std::cell::RefCell;
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::path::Path;
     use std::time::{Duration, Instant};
 
-    /// Full-world fallback rescan cadence so newly spawned/tamed dinos anywhere on the map
-    /// are covered even when no player was within 150 m on spawn.
-    const FULL_SWEEP_INTERVAL: Duration = Duration::from_secs(2);
+    /// `RF_ClassDefaultObject` (`0x10`).
+    const RF_CLASS_DEFAULT_OBJECT: u32 = 0x10;
+    /// `RF_Unreachable | RF_PendingKill | RF_BeginDestroyed | RF_FinishDestroyed`.
+    const DESTROYED_FLAGS: u32 = DEAD_FLAGS | 0x8000 | 0x10000;
+    /// Ultra-light tamed-only fallback rescan (catches admin ForceTame/GiveToMe without touching wild dinos).
+    const TAMED_FALLBACK_INTERVAL: Duration = Duration::from_secs(30);
+    /// Upper bound on cached mesh pointers (well above Gen2's ~55k dinos so it never thrashes).
+    const MAX_REFRESHED_MESHES: usize = 131_072;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum DinoClassKind {
+        NotDino,
+        Dino,
+        VehicleOrRaft,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct DinoOffsets {
+        mesh_off: usize,
+        capsule_off: usize,
+        team_off: usize,
+        dead_byte_off: usize,
+        dead_byte_mask: u8,
+    }
 
     #[derive(Default)]
     struct State {
         enabled: Option<bool>,
         prologues_ok: Option<bool>,
         patched_pgd: usize,
+        initial_sweep_done: bool,
+        last_uobject_num: i32,
+        last_tamed_fallback: Option<Instant>,
+        offsets: Option<DinoOffsets>,
+        class_kinds: HashMap<usize, DinoClassKind>,
         checked_setups: HashSet<usize>,
         refreshed_meshes: HashSet<usize>,
-        last_full_sweep: Option<Instant>,
+        pending_tamed: Vec<usize>,
         total_setups_flagged: usize,
         total_meshes_refreshed: usize,
         total_tamed_patched: usize,
@@ -157,6 +181,32 @@ mod runtime {
 
     thread_local! {
         static STATE: RefCell<State> = RefCell::new(State::default());
+    }
+
+    #[inline]
+    fn uobject_at(chunks: usize, idx: i32, num: i32) -> usize {
+        if idx < 0 || idx >= num || !is_canonical_ptr(chunks) {
+            return 0;
+        }
+        let chunk = unsafe { *((chunks + ((idx as usize) >> 16) * 8) as *const usize) };
+        if !is_canonical_ptr(chunk) {
+            return 0;
+        }
+        unsafe { *((chunk + ((idx as usize) & 0xffff) * 16) as *const usize) }
+    }
+
+    /// Queues a newly tamed dino (from `TAP_TAME`) for immediate Layer 2 pass-through patching.
+    pub fn notify_tamed(dino: usize) {
+        if !is_canonical_ptr(dino) {
+            return;
+        }
+        STATE.with(|cell| {
+            if let Ok(mut st) = cell.try_borrow_mut() {
+                if st.pending_tamed.len() < 256 {
+                    st.pending_tamed.push(dino);
+                }
+            }
+        });
     }
 
     fn verify_prologues() -> bool {
@@ -300,23 +350,76 @@ mod runtime {
         (newly_flagged, needs_refresh)
     }
 
-    unsafe fn patch_dino(st: &mut State, dino: usize) -> (usize, usize, usize) {
-        if !unsafe { is_valid_uobj(dino) } || !reflect::is_a(dino, "PrimalDinoCharacter") {
+    #[inline]
+    fn classify_dino_class(st: &mut State, actor: usize) -> DinoClassKind {
+        let cls = unsafe { *((actor + OBJ_CLASS) as *const usize) };
+        if !is_canonical_ptr(cls) {
+            return DinoClassKind::NotDino;
+        }
+        if let Some(&k) = st.class_kinds.get(&cls) {
+            return k;
+        }
+        let kind = if !reflect::is_a(actor, "PrimalDinoCharacter") {
+            DinoClassKind::NotDino
+        } else if reflect::is_a(actor, "PrimalRaft") || reflect::is_a(actor, "PrimalWheeledVehicleCharacter") {
+            DinoClassKind::VehicleOrRaft
+        } else {
+            DinoClassKind::Dino
+        };
+        st.class_kinds.insert(cls, kind);
+        kind
+    }
+
+    #[inline]
+    fn resolve_dino_offsets(st: &mut State, dino: usize) -> Option<DinoOffsets> {
+        if let Some(off) = st.offsets {
+            return Some(off);
+        }
+        let mesh_off = reflect::offset(dino, "Mesh")?;
+        let capsule_off = reflect::offset(dino, "CapsuleComponent")?;
+        let team_off = reflect::offset(dino, "TargetingTeam")?;
+        let (dead_byte_off, dead_byte_mask) = reflect::bool_spec(dino, "bIsDead")?;
+        let off = DinoOffsets {
+            mesh_off,
+            capsule_off,
+            team_off,
+            dead_byte_off,
+            dead_byte_mask,
+        };
+        st.offsets = Some(off);
+        Some(off)
+    }
+
+    unsafe fn patch_dino(st: &mut State, dino: usize, tamed_only: bool) -> (usize, usize, usize) {
+        if !unsafe { is_valid_uobj(dino) } {
             return (0, 0, 0);
         }
-        let is_vehicle_or_raft =
-            reflect::is_a(dino, "PrimalRaft") || reflect::is_a(dino, "PrimalWheeledVehicleCharacter");
-        let is_dead = reflect::get_bool(dino, "bIsDead") == Some(true);
-        let team = reflect::get::<i32>(dino, "TargetingTeam").unwrap_or(0);
+        let flags = unsafe { *((dino + OBJ_FLAGS) as *const u32) };
+        if (flags & (DESTROYED_FLAGS | RF_CLASS_DEFAULT_OBJECT)) != 0 {
+            return (0, 0, 0);
+        }
+        let kind = classify_dino_class(st, dino);
+        if kind == DinoClassKind::NotDino {
+            return (0, 0, 0);
+        }
+        let Some(off) = resolve_dino_offsets(st, dino) else {
+            return (0, 0, 0);
+        };
+        let is_vehicle_or_raft = kind == DinoClassKind::VehicleOrRaft;
+        let team = unsafe { *((dino + off.team_off) as *const i32) };
+        if tamed_only && (team < WILD_TEAM_MAX || is_vehicle_or_raft) {
+            return (0, 0, 0);
+        }
+        let is_dead = (unsafe { *((dino + off.dead_byte_off) as *const u8) } & off.dead_byte_mask) != 0;
 
         let mut setups_flagged = 0usize;
         let mut meshes_refreshed = 0usize;
         let mut tamed_patched = 0usize;
 
-        let mesh = reflect::get::<usize>(dino, "Mesh").unwrap_or(0);
-        let capsule = reflect::get::<usize>(dino, "CapsuleComponent").unwrap_or(0);
+        let mesh = unsafe { *((dino + off.mesh_off) as *const usize) };
+        let capsule = unsafe { *((dino + off.capsule_off) as *const usize) };
 
-        if unsafe { is_valid_uobj(mesh) } && !is_vehicle_or_raft {
+        if !tamed_only && unsafe { is_valid_uobj(mesh) } && !is_vehicle_or_raft {
             let (f, r) = unsafe { patch_dino_tail_bones(st, mesh) };
             setups_flagged += f;
             if r {
@@ -344,7 +447,7 @@ mod runtime {
         (setups_flagged, meshes_refreshed, tamed_patched)
     }
 
-    pub fn tick(dir: &Path, gm: usize, ch: &Changed) {
+    pub fn tick(dir: &Path, _gm: usize, ch: &Changed) {
         STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             if st.enabled.is_none() || ch.has(DINO_COLLISION_KV) {
@@ -358,6 +461,7 @@ mod runtime {
                 }
             }
             if st.enabled != Some(true) {
+                st.pending_tamed.clear();
                 return;
             }
             let ok = *st.prologues_ok.get_or_insert_with(verify_prologues);
@@ -379,56 +483,68 @@ mod runtime {
             }
 
             let now = Instant::now();
-            let do_full = force_full
-                || st
-                    .last_full_sweep
-                    .is_none_or(|t| now.duration_since(t) >= FULL_SWEEP_INTERVAL);
-
             let mut setups_n = 0usize;
             let mut refresh_n = 0usize;
             let mut tamed_n = 0usize;
 
-            if do_full {
-                st.last_full_sweep = Some(now);
-                // Keep mesh refresh cache bounded across long server uptimes.
-                if st.refreshed_meshes.len() > 8192 {
-                    st.refreshed_meshes.clear();
-                }
+            let total_num = unsafe { *(GUOBJECT_NUM as *const i32) };
+            let chunks = unsafe { *(GUOBJECT_CHUNKS as *const usize) };
+
+            if force_full || !st.initial_sweep_done {
+                st.initial_sweep_done = true;
+                st.last_uobject_num = total_num.max(0);
+                st.last_tamed_fallback = Some(now);
                 for_each_actor(world, |actor| {
-                    let (s, r, t) = unsafe { patch_dino(&mut st, actor) };
+                    let (s, r, t) = unsafe { patch_dino(&mut st, actor, false) };
                     setups_n += s;
                     refresh_n += r;
                     tamed_n += t;
                 });
             } else {
-                // Fast 100 ms nearby sweep around connected players so newly spawned/tamed dinos
-                // near any player are patched within one 100 ms pass.
-                let mut player_locs = Vec::new();
-                for p in players::connected(gm) {
-                    let pawn = reflect::get::<usize>(p.pc, "Pawn").unwrap_or(0);
-                    if let Some(loc) = actor_location_arr(pawn) {
-                        player_locs.push(loc);
+                // 1. Immediate O(1) patch for any dino newly tamed via TAP_TAME.
+                if !st.pending_tamed.is_empty() {
+                    let pending = std::mem::take(&mut st.pending_tamed);
+                    for dino in pending {
+                        let (s, r, t) = unsafe { patch_dino(&mut st, dino, false) };
+                        setups_n += s;
+                        refresh_n += r;
+                        tamed_n += t;
                     }
                 }
-                if !player_locs.is_empty() {
-                    let r2 = COMBAT_RADIUS_CM * COMBAT_RADIUS_CM;
+
+                // 2. Incremental O(new) GUObjectArray scan for newly spawned wild/tamed dinos.
+                if total_num > st.last_uobject_num && is_canonical_ptr(chunks) {
+                    if st.refreshed_meshes.len() > MAX_REFRESHED_MESHES {
+                        st.refreshed_meshes.clear();
+                    }
+                    let start = st.last_uobject_num.max(0);
+                    st.last_uobject_num = total_num;
+                    for idx in start..total_num {
+                        let obj = uobject_at(chunks, idx, total_num);
+                        if obj == 0 {
+                            continue;
+                        }
+                        let (s, r, t) = unsafe { patch_dino(&mut st, obj, false) };
+                        setups_n += s;
+                        refresh_n += r;
+                        tamed_n += t;
+                    }
+                } else if total_num < st.last_uobject_num {
+                    st.last_uobject_num = total_num.max(0);
+                }
+
+                // 3. Lightweight 30 s tamed-only fallback (catches ForceTame/GiveToMe/unpodding;
+                //    skips 99.9% of wild dinos in 2 memory loads with zero reflection).
+                let due_fallback = st
+                    .last_tamed_fallback
+                    .is_none_or(|t| now.duration_since(t) >= TAMED_FALLBACK_INTERVAL);
+                if due_fallback {
+                    st.last_tamed_fallback = Some(now);
                     for_each_actor(world, |actor| {
-                        if !reflect::is_a(actor, "PrimalDinoCharacter") {
-                            return;
-                        }
-                        let Some(loc) = actor_location_arr(actor) else { return };
-                        let near = player_locs.iter().any(|p| {
-                            let dx = loc[0] - p[0];
-                            let dy = loc[1] - p[1];
-                            let dz = loc[2] - p[2];
-                            dx * dx + dy * dy + dz * dz <= r2
-                        });
-                        if near {
-                            let (s, r, t) = unsafe { patch_dino(&mut st, actor) };
-                            setups_n += s;
-                            refresh_n += r;
-                            tamed_n += t;
-                        }
+                        let (s, r, t) = unsafe { patch_dino(&mut st, actor, true) };
+                        setups_n += s;
+                        refresh_n += r;
+                        tamed_n += t;
                     });
                 }
             }

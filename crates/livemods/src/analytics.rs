@@ -352,6 +352,7 @@ pub unsafe extern "C" fn livemods_tap_v1(kind: u32, regs: *const Regs) {
             TAP_DAMAGE => damage(st, r),
             TAP_DIE => die(st, r),
             TAP_TAME => {
+                crate::dino_collision::notify_tamed(r.rdi);
                 if let Some(Who::Player { name, .. }) = who_controller(r.rsi) {
                     let f = format!(",\"p\":\"{}\",\"c\":\"{}\",\"l\":{}", json_escape(&name), json_escape(&creature_name(r.rdi)), level(r.rdi));
                     line(st, "tame", &f);

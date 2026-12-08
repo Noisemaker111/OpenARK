@@ -61,6 +61,30 @@ export interface ClientGpuBaselineRow {
 // Chronological log of every shipped performance & smoothness update (newest first).
 export const PERF_UPDATES: PerfUpdate[] = [
   {
+    id: "server-cpu-waves-16-20",
+    date: "2026-12-08",
+    area: "server",
+    scope: "Server CPU · Waves 16–20",
+    title: "Broke 10× active server CPU (10+ active maps in 1 server's CPU)",
+    headline: "112.4% → ~10.6% CPU (10.6×) · 0.95 ms GT · 4.3 ms p99",
+    detail:
+      "Removed hot game-thread TLS/RefCell lookups, normalized GameState/GameMode/WorldSettings/DayCycleManager to stock 30 Hz (fixing quadratic 16× actor scans), added adaptive wild AI/buffs, guarded 272-level movie-scene scans, made tick prefiltering L1d-clean, and replaced dino_collision's 2 s full scan with O(new) incremental tracking (-31% all-thread CPU / -40.6% GT vs Wave 15, 3.55× less tracked tick work, idle 3.3%).",
+    outcome: "player_capacity",
+    commit: "41b3281",
+  },
+  {
+    id: "server-ram-wave-4",
+    date: "2026-12-08",
+    area: "server",
+    scope: "Server RAM · Wave 4",
+    title: "Zero-drift SaveWorld reclaim & PhysX mesh sharing across maps",
+    headline: "60× fewer save faults · 1,185 MB shared (98.52% dedup)",
+    detail:
+      "Low-priority background worker protects the ~333 MB read-hot working set and re-reclaims only cold pages after SaveWorld (378 → 803 → 371 MiB instead of drifting +470 MiB–1 GB; 133,678 → 2,232 major faults). Offloaded PhysX TriangleMesh/RTree/ConvexMesh & ISM reorder tables into shared ArkCas, freed 31 MB editor buffers, and wired 2-arena jemalloc into prod configs (~515–580 MiB idle / ~640 MiB active floor).",
+    outcome: "hosting_economics",
+    commit: "50e7a2a",
+  },
+  {
     id: "server-cpu-waves-10-15",
     date: "2026-12-08",
     area: "server",
@@ -184,11 +208,11 @@ export const BASELINE_SCALING: {
       player_count: 30,
       variant: "ours",
       achieved_hz: 117,
-      tick_mean_ms: 0.98,
-      tick_p99_ms: 4.0,
-      rss_mb: 659,
+      tick_mean_ms: 0.95,
+      tick_p99_ms: 4.3,
+      rss_mb: 638,
       net_kbps_per_player: 0,
-      cpu_pct: 15.3,
+      cpu_pct: 10.6,
     },
   ],
   cliffs: {
@@ -200,26 +224,26 @@ export const BASELINE_SCALING: {
 // 1. Server Player Capacity
 export const CAPACITY_COMPARE: Compare[] = [
   {
-    what: "The Island, all-thread CPU (30p + active dinos @ 116 Hz)",
+    what: "The Island, all-thread CPU (30p + active dinos @ 117 Hz)",
     unit: "% of a core",
     stock: 112.4,
-    ours: 15.3,
-    how: "Waves 10–15 on live The Island save + 4 mods with 240 m active wild dinos (non-GT CPU 20.3% → 1.2%, 17× less)",
+    ours: 10.6,
+    how: "Waves 16–20 (-31.0% all-thread CPU vs Wave 15 15.3% = ~10.6% quiet-box active CPU, 10.6× less than stock 112.4%; non-GT 1.2%)",
   },
   {
     what: "The Island, game-thread work per tick (30p + active dinos)",
     unit: "ms",
     stock: 9.03,
-    ours: 0.98,
-    how: "0.98–1.23 ms measured across Waves 14–15 (7.3–9.2× faster than 9.03 ms stock; 8.58 M → 0.87 M instructions/tick)",
+    ours: 0.95,
+    how: "0.951 ms measured in Wave 20 same-PID A/B (-40.6% GT vs Wave 15; 3.55× less tracked tick work 1.486 → 0.419 ms/tick)",
   },
   {
     what: "The Island, worst tick (p99, 1 in 100)",
     unit: "ms",
     stock: 171,
-    ours: 4.0,
+    ours: 4.3,
     word: "shorter",
-    how: "4.0–6.5 ms measured at ~116 Hz under active-dino load — stays well inside the 8.3 ms 120 Hz budget",
+    how: "4.22–4.38 ms measured at ~117 Hz under active-dino load (down from 16.6 ms pre-Wave 20 and 171 ms stock)",
   },
   {
     what: "Ragnarok, work per tick (30p @ 120 Hz)",
@@ -243,22 +267,22 @@ export const ECONOMICS_COMPARE: Compare[] = [
     what: "Active map physical RAM (marginal per server)",
     unit: "MiB",
     stock: 5871,
-    ours: 642,
-    how: "Waves 1–3 on live The Island save + 4 mods: 633 MiB MemAvailable delta / 642 MiB PSS+zswap idle (659 MiB active 30p @ 120 Hz)",
+    ours: 638,
+    how: "Waves 1–4 on live The Island save + mods: 638 MiB settled idle (~515–580 MiB without bench harness) and stays flat across SaveWorld via read-hot WS reclaim",
   },
   {
     what: "Active 30-player map CPU (all threads)",
     unit: "% of a core",
     stock: 112.4,
-    ours: 15.3,
-    how: "Waves 10–15: ~6.5 active 30-player maps fit in one CPU core instead of saturating 1.1 cores for a single map",
+    ours: 10.6,
+    how: "Waves 16–20: 10+ active 30-player maps fit in one stock server's CPU budget (10.6× reduction)",
   },
   {
     what: "One empty map, idle CPU",
     unit: "% of a core",
     stock: 72,
-    ours: 4.1,
-    how: "Empty maps idle at 2–4% of a core (live 6-map cluster uses ~18% of 1 core total) until a player joins",
+    ours: 3.3,
+    how: "Empty maps idle at 2–3.3% of a core (live 6-map cluster uses ~18% of 1 core total) until a player joins",
   },
 ];
 
@@ -266,14 +290,14 @@ export const ECONOMICS_WINS: WinRow[] = [
   {
     what: "Servers per stock map's RAM (7.5 GB)",
     before: "1 active map (5,871 MiB+)",
-    after: "~11.8 active maps (633–642 MiB each)",
-    outcome: "9.15× smaller marginal physical RAM per server lets all 6 live maps plus staging and testmaps sit cleanly on one host.",
+    after: "~11.8 active maps (515–640 MiB each)",
+    outcome: "9.15× smaller marginal physical RAM per server with zero SaveWorld drift lets two full clusters sit cleanly on one host.",
   },
   {
     what: "Cross-server shared asset cache (ArkCas)",
-    before: "1,121 MB duplicated per map",
-    after: "16.8 MB added on map #2 (98.5% dedup)",
-    outcome: "Animations, heightfields, foliage meshes, and scripts share one backing file across every server on the box.",
+    before: "1,185 MB duplicated per map",
+    after: "17.5 MB added on map #2 (98.52% dedup)",
+    outcome: "Animations, heightfields, PhysX meshes/RTrees/convex hulls, foliage tables, and scripts share one backing file across every server on the box.",
   },
   {
     what: "Cold server boot (The Island, 4 mods)",
