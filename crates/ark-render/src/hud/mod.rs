@@ -22,16 +22,17 @@ type DrawHudFn = unsafe extern "system" fn(*mut c_void);
 
 static ORIG_DRAW_HUD: OnceLock<DrawHudFn> = OnceLock::new();
 
-/// Parses the explicit opt-in gate for the unfinished custom Map/Minimap/HUD/Social/Inspect UI.
-/// Returns `true` ONLY when `ARK_CUSTOM_MAP_UI` is `1`/`true` OR `ark-map-settings.ini` sets
-/// `map_ui = 1`/`true` (ignoring `#`/`;` comments). Explicit `ARK_CUSTOM_MAP_UI=0`/`false` wins.
-pub fn parse_custom_map_ui_opt_in(env_val: Option<&str>, ini_contents: Option<&str>) -> bool {
+/// Parses the default-ON gate for the ARK-native Map/Minimap/HUD/Social/Inspect UI.
+/// Returns `true` by default; opt out explicitly via `ARK_CUSTOM_MAP_UI=0`/`false`/`off` OR
+/// `map_ui = 0`/`false`/`off` in `ark-map-settings.ini` (ignoring `#`/`;` comments).
+/// Explicit `ARK_CUSTOM_MAP_UI` env var always overrides `ark-map-settings.ini`.
+pub fn parse_custom_map_ui_enabled(env_val: Option<&str>, ini_contents: Option<&str>) -> bool {
     if let Some(v) = env_val {
         let t = v.trim();
-        if t == "1" || t.eq_ignore_ascii_case("true") {
+        if t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("on") {
             return true;
         }
-        if t == "0" || t.eq_ignore_ascii_case("false") {
+        if t == "0" || t.eq_ignore_ascii_case("false") || t.eq_ignore_ascii_case("off") {
             return false;
         }
     }
@@ -44,30 +45,29 @@ pub fn parse_custom_map_ui_opt_in(env_val: Option<&str>, ini_contents: Option<&s
             if let Some((k, v)) = trimmed.split_once('=') {
                 if k.trim().eq_ignore_ascii_case("map_ui") {
                     let val = v.split(['#', ';']).next().unwrap_or("").trim();
-                    if val == "1" || val.eq_ignore_ascii_case("true") {
+                    if val == "1" || val.eq_ignore_ascii_case("true") || val.eq_ignore_ascii_case("on") {
                         return true;
                     }
-                    if val == "0" || val.eq_ignore_ascii_case("false") {
+                    if val == "0" || val.eq_ignore_ascii_case("false") || val.eq_ignore_ascii_case("off") {
                         return false;
                     }
                 }
             }
         }
     }
-    false
+    true
 }
 
-/// Single runtime gate for the unfinished custom Map / Minimap / HUD widgets / Social / Inspect UI.
+/// Single runtime gate for the ARK-native Map / Minimap / HUD widgets / Social / Inspect UI.
 ///
-/// OFF (`false`) by default so vanilla ARK's `M` map stays 100% untouched and zero map tiles or
-/// atlas files are downloaded. Opt in explicitly with `ARK_CUSTOM_MAP_UI=1` or `map_ui = 1` in
-/// `<exe_dir>/ark-map-settings.ini`.
+/// ON (`true`) by default. Opt out explicitly with `ARK_CUSTOM_MAP_UI=0` (or `false`/`off`)
+/// or `map_ui = 0` in `<exe_dir>/ark-map-settings.ini`.
 pub fn custom_map_ui_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
         let env = std::env::var("ARK_CUSTOM_MAP_UI").ok();
         let ini = std::fs::read_to_string(crate::exe_dir().join("ark-map-settings.ini")).ok();
-        parse_custom_map_ui_opt_in(env.as_deref(), ini.as_deref())
+        parse_custom_map_ui_enabled(env.as_deref(), ini.as_deref())
     })
 }
 
@@ -132,45 +132,53 @@ mod tests {
     use super::*;
     use crate::host::{UPDATE_CHECKING, UPDATE_IDLE};
     use crate::hud::draw_cmd::DrawList;
-    use crate::map::settings::{MapImageryMode, PingSettings};
+    use crate::map::settings::PingSettings;
     use crate::pings::{ActivePing, Ping, PingGateState, draw_pings_to_list, is_ping_blocked};
 
     #[test]
-    fn custom_map_ui_is_off_by_default_and_requires_explicit_opt_in() {
-        // Default runtime gate in clean environment is OFF.
-        assert!(!custom_map_ui_enabled());
+    fn custom_map_ui_is_on_by_default_and_respects_explicit_opt_out() {
+        // Default runtime gate in clean environment is ON.
+        assert!(custom_map_ui_enabled());
 
-        // Pure parser checks for env var + ark-map-settings.ini opt-in.
-        assert!(!parse_custom_map_ui_opt_in(None, None));
-        assert!(!parse_custom_map_ui_opt_in(Some(""), Some("")));
-        assert!(!parse_custom_map_ui_opt_in(Some("0"), Some("map_ui = 1")));
-        assert!(!parse_custom_map_ui_opt_in(Some("false"), Some("map_ui = true")));
-        assert!(!parse_custom_map_ui_opt_in(None, Some("# map_ui = 1\n; map_ui = true\nmap_ui = 0\n")));
-        assert!(parse_custom_map_ui_opt_in(Some("1"), None));
-        assert!(parse_custom_map_ui_opt_in(Some("TRUE"), None));
-        assert!(parse_custom_map_ui_opt_in(None, Some("[CustomMap]\nmap_ui = 1 # opt in\n")));
-        assert!(parse_custom_map_ui_opt_in(None, Some("map_ui=true")));
+        // Pure parser checks for default-ON + explicit opt-out (`0`/`false`/`off`).
+        assert!(parse_custom_map_ui_enabled(None, None));
+        assert!(parse_custom_map_ui_enabled(Some(""), Some("")));
+        assert!(!parse_custom_map_ui_enabled(Some("0"), None));
+        assert!(!parse_custom_map_ui_enabled(Some("false"), None));
+        assert!(!parse_custom_map_ui_enabled(Some("OFF"), None));
+        assert!(!parse_custom_map_ui_enabled(Some("0"), Some("map_ui = 1")));
+        assert!(!parse_custom_map_ui_enabled(Some("false"), Some("map_ui = true")));
+        assert!(!parse_custom_map_ui_enabled(Some("off"), Some("map_ui = 1")));
+        assert!(parse_custom_map_ui_enabled(Some("1"), Some("map_ui = 0")));
+        assert!(parse_custom_map_ui_enabled(Some("TRUE"), Some("map_ui = off")));
+        assert!(parse_custom_map_ui_enabled(Some("on"), Some("map_ui = false")));
+        assert!(!parse_custom_map_ui_enabled(None, Some("# map_ui = 1\n; map_ui = true\nmap_ui = 0\n")));
+        assert!(!parse_custom_map_ui_enabled(None, Some("[CustomMap]\nmap_ui = false # opt out\n")));
+        assert!(!parse_custom_map_ui_enabled(None, Some("map_ui=off")));
+        assert!(parse_custom_map_ui_enabled(None, Some("[CustomMap]\nmap_ui = 1\n")));
+        assert!(parse_custom_map_ui_enabled(None, Some("# map_ui = 0\nminimap_shape = circle\n")));
     }
 
     #[test]
-    fn toggle_map_not_intercepted_and_zero_tiles_downloaded_when_disabled() {
-        assert!(!custom_map_ui_enabled());
-        assert!(!crate::map::should_intercept_toggle_map(custom_map_ui_enabled(), true));
+    fn toggle_map_intercept_and_tile_gate_respect_enabled_flag() {
+        assert!(custom_map_ui_enabled());
+        assert!(crate::map::should_intercept_toggle_map(custom_map_ui_enabled(), true));
         assert!(!crate::map::should_intercept_toggle_map(custom_map_ui_enabled(), false));
-        assert!(crate::map::should_intercept_toggle_map(true, true));
-        assert!(!crate::map::should_intercept_toggle_map(true, false));
+        assert!(!crate::map::should_intercept_toggle_map(false, true));
+        assert!(!crate::map::should_intercept_toggle_map(false, false));
 
-        // Tile downloads must stay completely idle (0 bytes / 0 in-flight requests) when disabled.
-        crate::map::tiles::ensure_requested("TheIsland", MapImageryMode::Stylized);
+        // Tile fetch gate blocks downloads when custom map UI is opted out.
+        assert!(!crate::map::tiles::should_fetch_tiles(false));
+        assert!(crate::map::tiles::should_fetch_tiles(true));
         assert_eq!(crate::map::tiles::in_flight_count(), 0);
     }
 
     #[test]
-    fn pings_and_hud_toast_still_render_cleanly_when_custom_map_ui_disabled() {
-        assert!(!custom_map_ui_enabled());
+    fn pings_and_hud_toast_still_render_cleanly_when_custom_map_ui_enabled() {
+        assert!(custom_map_ui_enabled());
         assert!(!crate::map::is_interactive_open());
 
-        // Crosshair pings remain unblocked on foot & on flyers when custom map UI is OFF.
+        // Crosshair pings remain unblocked on foot & on flyers when map is closed and minimap locked.
         let gate = PingGateState {
             enabled: true,
             pawn_present: true,

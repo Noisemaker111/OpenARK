@@ -171,10 +171,15 @@ fn extract_pair(raw: &str, key: &str) -> Option<[f32; 2]> {
     if a.is_finite() && b.is_finite() { Some([a, b]) } else { None }
 }
 
+/// Pure gate determining whether remote tile fetches are permitted.
+pub fn should_fetch_tiles(map_ui_enabled: bool) -> bool {
+    map_ui_enabled
+}
+
 /// Requests async download/decode for `(map_name, mode)` if not already loaded or in flight.
-/// No-op when custom map UI is gated OFF (guarantees 0 bytes of map tiles downloaded).
+/// No-op when custom map UI is opted out (guarantees 0 bytes of map tiles downloaded).
 pub fn ensure_requested(map_name: &str, mode: MapImageryMode) {
-    if !crate::hud::custom_map_ui_enabled() {
+    if !should_fetch_tiles(crate::hud::custom_map_ui_enabled()) {
         return;
     }
     let slug = sanitize_map_slug(map_name);
