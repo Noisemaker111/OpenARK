@@ -169,13 +169,16 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
     let mut difficulty_changed = false;
     let mut live_mod_maps: Vec<String> = Vec::new();
     let mut live_mod_ids: Vec<u64> = Vec::new();
+    let mut live_disable_maps: Vec<String> = Vec::new();
+    let mut live_disable_ids: Vec<u64> = Vec::new();
     if serde_json::to_value(&old.game).unwrap() != serde_json::to_value(&c.game).unwrap() {
         restart_reasons.push("server basics (name/password/ports/tick rate)".into());
     }
     if old.mods != c.mods {
+        let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
         for m in server::running(&c).await {
             let (active, _started, receipt) = mods::active_mods(&c, &m).await;
-            match mods::plan_ids(&active, &c.mods) {
+            match mods::plan_ids_with_mods_dir(&active, &c.mods, Some(&mods_dir)) {
                 mods::ModPlan::Nothing => {}
                 mods::ModPlan::Add(new_ids) => {
                     if receipt.is_some() {
@@ -183,6 +186,36 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
                         for id in new_ids {
                             if !live_mod_ids.contains(&id) {
                                 live_mod_ids.push(id);
+                            }
+                        }
+                    } else {
+                        restart_reasons.push(format!("{m}: mods list (needs one handover to enable live mods)"));
+                    }
+                }
+                mods::ModPlan::Disable(gone_ids) => {
+                    if receipt.is_some() {
+                        live_disable_maps.push(m);
+                        for id in gone_ids {
+                            if !live_disable_ids.contains(&id) {
+                                live_disable_ids.push(id);
+                            }
+                        }
+                    } else {
+                        restart_reasons.push(format!("{m}: mod removal (needs one handover to enable live mods)"));
+                    }
+                }
+                mods::ModPlan::AddAndDisable { add, disable } => {
+                    if receipt.is_some() {
+                        live_mod_maps.push(m.clone());
+                        live_disable_maps.push(m);
+                        for id in add {
+                            if !live_mod_ids.contains(&id) {
+                                live_mod_ids.push(id);
+                            }
+                        }
+                        for id in disable {
+                            if !live_disable_ids.contains(&id) {
+                                live_disable_ids.push(id);
                             }
                         }
                     } else {
@@ -330,10 +363,32 @@ pub async fn put_settings(State(app): State<Shared>, h: HeaderMap, Json(v): Json
             );
         }
     }
+    if !live_disable_maps.is_empty() {
+        for m in &live_disable_maps {
+            if live_mod_order.iter().any(|(added_map, _)| added_map == m) {
+                continue;
+            }
+            let _ = modinstall::write_live_mods(&c, m, &c.mods);
+            gate::record_live_change(
+                &c,
+                &s.name,
+                m,
+                "mod_disable",
+                &format!("live disable mods {:?}", live_disable_ids),
+                "",
+                "applied",
+                "zero-restart live mod removal",
+            );
+        }
+    }
     let note = if live.maps.is_empty() {
         "Saved. Maps will use these settings when started.".to_string()
     } else if !live.restart_reasons.is_empty() {
         format!("Saved. Switch over running maps for: {}.", live.restart_reasons.join(", "))
+    } else if !live_disable_maps.is_empty() && live_mod_maps.is_empty() {
+        format!("Removing mods live on {} running map(s) — zero-restart, no disconnect.", live_disable_maps.len())
+    } else if !live_disable_maps.is_empty() && !live_mod_maps.is_empty() {
+        format!("Updating mods live on {} running map(s) — no restart needed.", live_mod_maps.len().max(live_disable_maps.len()))
     } else if !live_mod_maps.is_empty() {
         format!("Installing mods live on {} running map(s) — no restart needed.", live_mod_maps.len())
     } else if live.maps.iter().any(|m| m.hot_reload_active) {

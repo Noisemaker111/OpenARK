@@ -5,10 +5,80 @@
 //! the Workshop than the server's copy).
 use crate::config::Config;
 use serde_json::{Value, json};
+use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-fn mtime(p: &std::path::Path) -> Option<u64> {
+fn mtime(p: &Path) -> Option<u64> {
     std::fs::metadata(p).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs())
+}
+
+fn read_ue_fstring(data: &[u8], at: &mut usize) -> Option<String> {
+    let hdr = data.get(*at..*at + 4)?;
+    let raw_len = i32::from_le_bytes(hdr.try_into().ok()?);
+    *at += 4;
+    if raw_len == 0 {
+        return Some(String::new());
+    }
+    if raw_len > 0 {
+        let n = usize::try_from(raw_len).ok()?;
+        let bytes = data.get(*at..*at + n)?;
+        *at += n;
+        let stripped = bytes.strip_suffix(&[0]).unwrap_or(bytes);
+        Some(String::from_utf8_lossy(stripped).into_owned())
+    } else {
+        let units = usize::try_from(raw_len.checked_neg()?).ok()?;
+        let byte_len = units.checked_mul(2)?;
+        let bytes = data.get(*at..*at + byte_len)?;
+        *at += byte_len;
+        let mut u16s: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        if u16s.last() == Some(&0) {
+            u16s.pop();
+        }
+        Some(String::from_utf16_lossy(&u16s))
+    }
+}
+
+/// Parses key/value string pairs from a binary `modmeta.info` file.
+pub fn parse_modmeta_kv(meta: &[u8]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if meta.len() < 4 {
+        return out;
+    }
+    let count = u32::from_le_bytes([meta[0], meta[1], meta[2], meta[3]]) as usize;
+    if count > 1024 {
+        return out;
+    }
+    let mut at = 4usize;
+    for _ in 0..count {
+        let Some(k) = read_ue_fstring(meta, &mut at) else { break };
+        let Some(v) = read_ue_fstring(meta, &mut at) else { break };
+        out.push((k, v));
+    }
+    out
+}
+
+/// Returns `true` when `id` is a stackable HUD/buff/QoL/singleton mod that `liblivemods.so` can
+/// remove live with 0 s interruption, and `false` for Total Conversion (`ModType=2`) or Map
+/// (`ModType=3`) mods that require a map handover/restart.
+pub fn is_live_removable_mod(mods_dir: &Path, id: &str) -> bool {
+    let meta_path = mods_dir.join(id).join("modmeta.info");
+    let Ok(meta) = std::fs::read(&meta_path) else {
+        return true;
+    };
+    for (k, v) in parse_modmeta_kv(&meta) {
+        if k.eq_ignore_ascii_case("ModType") && matches!(v.trim(), "2" | "3") {
+            return false;
+        }
+        if (k.eq_ignore_ascii_case("TotalConversion") || k.eq_ignore_ascii_case("MapExtension"))
+            && (v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// The `ActiveMods=` list in a server command line.
@@ -25,19 +95,42 @@ pub fn started_with(cmdline: &str) -> Vec<String> {
 pub enum ModPlan {
     Nothing,
     Add(Vec<u64>),
+    Disable(Vec<u64>),
+    AddAndDisable { add: Vec<u64>, disable: Vec<u64> },
     NeedsRestart(String),
 }
 
+#[allow(dead_code)]
 pub fn plan_ids(active: &[String], wanted: &[String]) -> ModPlan {
-    if let Some(gone) = active.iter().find(|id| !wanted.contains(id)) {
-        return ModPlan::NeedsRestart(format!("mod {gone} would be removed"));
-    }
-    let kept: Vec<&String> = wanted.iter().filter(|id| active.contains(id)).collect();
-    if kept.len() != active.len() || kept.iter().zip(active.iter()).any(|(a, b)| *a != b) {
+    plan_ids_with_mods_dir(active, wanted, None)
+}
+
+pub fn plan_ids_with_mods_dir(active: &[String], wanted: &[String], mods_dir: Option<&Path>) -> ModPlan {
+    let kept_active: Vec<&String> = active.iter().filter(|id| wanted.contains(id)).collect();
+    let kept_wanted: Vec<&String> = wanted.iter().filter(|id| active.contains(id)).collect();
+    if kept_active != kept_wanted {
         return ModPlan::NeedsRestart("loaded mods would change order".into());
     }
-    let new: Vec<u64> = wanted.iter().filter(|id| !active.contains(id)).filter_map(|id| id.parse().ok()).collect();
-    if new.is_empty() { ModPlan::Nothing } else { ModPlan::Add(new) }
+    let removed_raw: Vec<&String> = active.iter().filter(|id| !wanted.contains(id)).collect();
+    let mut disable: Vec<u64> = Vec::new();
+    for id in removed_raw {
+        if let Some(dir) = mods_dir
+            && !is_live_removable_mod(dir, id)
+        {
+            return ModPlan::NeedsRestart(format!("mod {id} is a map/total-conversion mod and needs a restart to remove"));
+        }
+        let Ok(parsed) = id.parse::<u64>() else {
+            return ModPlan::NeedsRestart(format!("mod {id} would be removed"));
+        };
+        disable.push(parsed);
+    }
+    let add: Vec<u64> = wanted.iter().filter(|id| !active.contains(id)).filter_map(|id| id.parse().ok()).collect();
+    match (add.is_empty(), disable.is_empty()) {
+        (true, true) => ModPlan::Nothing,
+        (false, true) => ModPlan::Add(add),
+        (true, false) => ModPlan::Disable(disable),
+        (false, false) => ModPlan::AddAndDisable { add, disable },
+    }
 }
 
 /// A running map's mods and start time (unix seconds), from its active server process
@@ -95,17 +188,22 @@ pub async fn status(c: &Config) -> Value {
         let is_running = running.contains(&m.map);
         let (loaded, started, live) = if is_running { active_mods(c, &m.map).await } else { (vec![], None, None) };
         let live_phase = live.as_ref().and_then(|r| r.get("phase").and_then(|p| p.as_str())).unwrap_or("");
-        let in_progress = matches!(live_phase, "server downloading" | "players downloading" | "mounting");
+        let in_progress = matches!(live_phase, "server downloading" | "players downloading" | "mounting" | "disabling");
         // A newer Workshop version than the copy this map loaded: the next handover updates it.
         let stale: Vec<&String> = loaded.iter().filter(|id| matches!((updated(id), started), (Some(u), Some(s)) if u > s)).collect();
+        let mods_dir = c.server_dir().join("ShooterGame/Content/Mods");
         let reason = if !is_running || in_progress {
             None
         } else if loaded != wanted {
-            match plan_ids(&loaded, &wanted) {
+            match plan_ids_with_mods_dir(&loaded, &wanted, Some(&mods_dir)) {
                 ModPlan::NeedsRestart(why) => Some(why),
                 ModPlan::Add(_) if live_phase == "failed" => Some("live mod install failed".into()),
-                ModPlan::Add(_) if live.is_none() => Some("its mod list changed".into()),
-                ModPlan::Add(_) | ModPlan::Nothing => None,
+                ModPlan::Disable(_) if live_phase == "failed" => Some("live mod removal failed".into()),
+                ModPlan::AddAndDisable { .. } if live_phase == "failed" => Some("live mod update failed".into()),
+                ModPlan::Add(_) | ModPlan::Disable(_) | ModPlan::AddAndDisable { .. } if live.is_none() => {
+                    Some("its mod list changed".into())
+                }
+                ModPlan::Add(_) | ModPlan::Disable(_) | ModPlan::AddAndDisable { .. } | ModPlan::Nothing => None,
             }
         } else if !stale.is_empty() {
             Some(if stale.len() == 1 { "a mod has a newer version on Steam".into() } else { format!("{} mods have newer versions on Steam", stale.len()) })
@@ -138,12 +236,61 @@ mod tests {
     }
 
     #[test]
-    fn plans_live_adds_versus_restarts() {
+    fn plans_live_adds_removals_and_restarts() {
         let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert_eq!(super::plan_ids(&v(&["1", "2"]), &v(&["1", "2"])), super::ModPlan::Nothing);
         assert_eq!(super::plan_ids(&v(&[]), &v(&["1404697612"])), super::ModPlan::Add(vec![1404697612]));
         assert_eq!(super::plan_ids(&v(&["1", "2"]), &v(&["1", "3", "2"])), super::ModPlan::Add(vec![3]));
+        assert_eq!(super::plan_ids(&v(&["1", "2863707757"]), &v(&["1"])), super::ModPlan::Disable(vec![2863707757]));
+        assert_eq!(
+            super::plan_ids(&v(&["1", "2"]), &v(&["1", "3"])),
+            super::ModPlan::AddAndDisable { add: vec![3], disable: vec![2] }
+        );
         assert!(matches!(super::plan_ids(&v(&["1", "2"]), &v(&["2", "1"])), super::ModPlan::NeedsRestart(_)));
-        assert!(matches!(super::plan_ids(&v(&["1", "2"]), &v(&["1"])), super::ModPlan::NeedsRestart(_)));
+    }
+
+    #[test]
+    fn classifies_stackable_vs_total_conversion_or_map_mods() {
+        fn push_fstr(buf: &mut Vec<u8>, s: &str) {
+            buf.extend_from_slice(&(s.len() as i32 + 1).to_le_bytes());
+            buf.extend_from_slice(s.as_bytes());
+            buf.push(0);
+        }
+        let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("ark-panel-mods-removable-{ns}"));
+
+        // Stackable HUD mod (ModType=1, e.g. 2863707757 Better Map) -> live removable
+        let hud_dir = root.join("2863707757");
+        std::fs::create_dir_all(&hud_dir).unwrap();
+        let mut meta1 = Vec::new();
+        meta1.extend_from_slice(&2u32.to_le_bytes());
+        push_fstr(&mut meta1, "ModType");
+        push_fstr(&mut meta1, "1");
+        push_fstr(&mut meta1, "PrimalGameData");
+        push_fstr(&mut meta1, "/Game/Mods/ReworkedMinimap/PrimalGameDataBP_BetterMap");
+        std::fs::write(hud_dir.join("modmeta.info"), &meta1).unwrap();
+        assert!(super::is_live_removable_mod(&root, "2863707757"));
+
+        // Total Conversion (ModType=2) -> requires restart
+        let tc_dir = root.join("9990001");
+        std::fs::create_dir_all(&tc_dir).unwrap();
+        let mut meta2 = Vec::new();
+        meta2.extend_from_slice(&1u32.to_le_bytes());
+        push_fstr(&mut meta2, "ModType");
+        push_fstr(&mut meta2, "2");
+        std::fs::write(tc_dir.join("modmeta.info"), &meta2).unwrap();
+        assert!(!super::is_live_removable_mod(&root, "9990001"));
+
+        let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            super::plan_ids_with_mods_dir(&v(&["1", "2863707757"]), &v(&["1"]), Some(&root)),
+            super::ModPlan::Disable(vec![2863707757])
+        );
+        assert!(matches!(
+            super::plan_ids_with_mods_dir(&v(&["1", "9990001"]), &v(&["1"]), Some(&root)),
+            super::ModPlan::NeedsRestart(_)
+        ));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
