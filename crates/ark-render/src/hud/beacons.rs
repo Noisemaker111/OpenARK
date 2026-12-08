@@ -97,13 +97,13 @@ impl WaypointDisplay {
     /// Subtle world pin without gaudy beams or edge arrows unless manually toggled on.
     pub const TRACKED_DEFAULT: Self = Self(Self::MAP_ICON | Self::WORLD_MARKER);
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)]
     #[inline]
     pub const fn bits(self) -> u8 {
         self.0
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)]
     #[inline]
     pub const fn from_bits(bits: u8) -> Self {
         Self(bits & 0x0F)
@@ -256,7 +256,7 @@ impl DeathWaypointState {
     }
 
     /// Single-bag helper: clears the most recent death bag when looted or decomposed.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)]
     pub fn on_bag_status(&mut self, bag_alive_with_items: bool) -> bool {
         if !bag_alive_with_items {
             self.records.pop().is_some()
