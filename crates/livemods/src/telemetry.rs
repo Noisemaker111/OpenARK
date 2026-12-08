@@ -1,18 +1,24 @@
 //! Continuous <0.1% overhead live server telemetry collector emitting `telemetry-latest.json` and daily JSONL.
 use ark_contracts::kv::atomic_write;
 use ark_metrics::{
-    ServerProcessStats, ServerTelemetryFrame, ServerTickStats, compute_distribution, utc_day_from_ms,
+    ServerCombatStats, ServerProcessStats, ServerTelemetryFrame, ServerTickStats, ServerWorldStats,
+    TELEMETRY_SCHEMA_VERSION, compute_distribution, utc_day_from_ms,
 };
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::Path;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 pub const TELEMETRY_LATEST_JSON: &str = "telemetry-latest.json";
 pub const TELEMETRY_HIRES_FILE: &str = "telemetry-hires";
 pub const TELEMETRY_DIR: &str = "telemetry";
 pub const DEFAULT_CADENCE: Duration = Duration::from_secs(10);
 pub const HIRES_CADENCE: Duration = Duration::from_secs(1);
+/// Minimum interval between `/proc/self/smaps_rollup` walks on the background thread.
+/// Normal 10 s frames stay fresh while 1 s hires mode avoids hammering `mmap_read_lock`.
+pub const SMAPS_MIN_INTERVAL: Duration = Duration::from_secs(10);
 pub const DEFAULT_TARGET_HZ: f64 = 30.0;
 pub const MIN_TARGET_HZ: i32 = 1;
 pub const MAX_TARGET_HZ: i32 = 240;
@@ -94,6 +100,18 @@ impl TickWindow {
         self.deltas_us.is_empty()
     }
 
+    /// Resets collected samples and hitch counters while preserving buffer capacity.
+    pub fn clear(&mut self) {
+        self.deltas_us.clear();
+        self.over_8_33ms = 0;
+        self.over_16_67ms = 0;
+        self.over_33_33ms = 0;
+        self.hitches_50ms = 0;
+        self.hitches_100ms = 0;
+        self.hitches_250ms = 0;
+        self.hitches_500ms = 0;
+    }
+
     /// Computes tick percentiles and resets the window while preserving buffer capacity.
     pub fn finish(
         &mut self,
@@ -130,14 +148,7 @@ impl TickWindow {
             world_clock_rate,
             uptime_s,
         };
-        self.deltas_us.clear();
-        self.over_8_33ms = 0;
-        self.over_16_67ms = 0;
-        self.over_33_33ms = 0;
-        self.hitches_50ms = 0;
-        self.hitches_100ms = 0;
-        self.hitches_250ms = 0;
-        self.hitches_500ms = 0;
+        self.clear();
         stats
     }
 }
@@ -444,8 +455,205 @@ pub fn write_frame(state_dir: &Path, frame: &ServerTelemetryFrame) -> Result<(),
         .map_err(|e| format!("append {}: {e}", day_path.display()))
 }
 
+/// Throttles `/proc/self/smaps_rollup` page-table walks on the background thread so 1 s hires
+/// mode reuses `pss_mb`/`private_dirty_mb`/`shared_clean_mb` while reading O(1) `VmRSS`/`VmSwap`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SmapsCache {
+    last_read: Option<Instant>,
+    cached: SmapsRollup,
+}
+
+impl SmapsCache {
+    pub fn sample_or_cached<F>(&mut self, now: Instant, read_smaps: F) -> SmapsRollup
+    where
+        F: FnOnce() -> SmapsRollup,
+    {
+        let due = self
+            .last_read
+            .is_none_or(|t| now.saturating_duration_since(t) >= SMAPS_MIN_INTERVAL);
+        if due {
+            let fresh = read_smaps();
+            self.last_read = Some(now);
+            self.cached = fresh;
+            fresh
+        } else {
+            SmapsRollup {
+                rss_mb: None,
+                swap_mb: None,
+                ..self.cached
+            }
+        }
+    }
+}
+
+/// Game-thread counter snapshot handed off to the background telemetry worker.
+/// Contains only in-memory counters and raw tick deltas (zero `/proc`, `/sys`, or disk I/O).
+pub struct TelemetrySnapshot {
+    pub timestamp_ms: u64,
+    pub elapsed_s: f64,
+    pub cadence_s: f64,
+    pub hires: bool,
+    pub target_hz: f64,
+    pub world_clock_rate: Option<f64>,
+    pub uptime_s: f64,
+    pub ticks: TickWindow,
+    pub world: ServerWorldStats,
+    pub combat: ServerCombatStats,
+    pub telemetry_us_per_min: f64,
+    pub telemetry_overhead_pct: f64,
+}
+
+struct Mailbox {
+    pending: Option<TelemetrySnapshot>,
+    recycled_ticks: Option<TickWindow>,
+    stop: bool,
+}
+
+struct Shared {
+    mailbox: Mutex<Mailbox>,
+    cv: Condvar,
+}
+
+/// Dedicated background OS thread owning all `/proc/self/*`, `/sys/kernel/debug/zswap`, `.ark`
+/// `stat()`, tick percentile sorting, JSON serialization, and disk writes so the game thread
+/// never blocks on kernel page-table walks (`smaps_rollup`) or filesystem I/O.
+pub struct TelemetryWorker {
+    shared: Arc<Shared>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl TelemetryWorker {
+    pub fn spawn<F>(state_dir: PathBuf, map: String, mut sample_proc: F) -> std::io::Result<Self>
+    where
+        F: FnMut(&Path) -> ProcSample + Send + 'static,
+    {
+        let shared = Arc::new(Shared {
+            mailbox: Mutex::new(Mailbox {
+                pending: None,
+                recycled_ticks: Some(TickWindow::default()),
+                stop: false,
+            }),
+            cv: Condvar::new(),
+        });
+        let bg = Arc::clone(&shared);
+        let handle = thread::Builder::new()
+            .name("livemods-telemetry".into())
+            .spawn(move || {
+                let mut proc_delta = ProcDeltaTracker::default();
+                loop {
+                    let snap = {
+                        let mut guard = match bg.mailbox.lock() {
+                            Ok(g) => g,
+                            Err(e) => e.into_inner(),
+                        };
+                        while guard.pending.is_none() && !guard.stop {
+                            guard = match bg.cv.wait(guard) {
+                                Ok(g) => g,
+                                Err(e) => e.into_inner(),
+                            };
+                        }
+                        match guard.pending.take() {
+                            Some(s) => s,
+                            None => break,
+                        }
+                    };
+
+                    let mut ticks = snap.ticks;
+                    let tick_stats = ticks.finish(
+                        snap.elapsed_s,
+                        snap.target_hz,
+                        snap.world_clock_rate,
+                        snap.uptime_s,
+                    );
+                    if let Ok(mut guard) = bg.mailbox.lock()
+                        && guard.recycled_ticks.is_none()
+                    {
+                        guard.recycled_ticks = Some(ticks);
+                    }
+
+                    let sample = sample_proc(&state_dir);
+                    let process_stats = proc_delta.build_stats(&sample, snap.elapsed_s);
+                    let frame = ServerTelemetryFrame {
+                        schema_version: TELEMETRY_SCHEMA_VERSION,
+                        timestamp_ms: snap.timestamp_ms,
+                        map: map.clone(),
+                        hires: snap.hires,
+                        cadence_s: snap.cadence_s,
+                        tick: tick_stats,
+                        world: snap.world,
+                        combat: snap.combat,
+                        process: process_stats,
+                        telemetry_us_per_min: snap.telemetry_us_per_min,
+                        telemetry_overhead_pct: snap.telemetry_overhead_pct,
+                    };
+                    if let Err(e) = write_frame(&state_dir, &frame) {
+                        eprintln!("livemods: telemetry write failed: {e}");
+                    }
+                }
+            })?;
+        Ok(Self {
+            shared,
+            handle: Some(handle),
+        })
+    }
+
+    /// Non-blocking handoff from the game thread via `try_lock`. Never waits on the worker;
+    /// returns `Ok(recycled_tick_window)` on success or `Err(snap)` if the mailbox is busy/stopped.
+    pub fn try_submit(&self, snap: TelemetrySnapshot) -> Result<Option<TickWindow>, TelemetrySnapshot> {
+        let Ok(mut guard) = self.shared.mailbox.try_lock() else {
+            return Err(snap);
+        };
+        if guard.stop {
+            return Err(snap);
+        }
+        let mut recycled = guard.recycled_ticks.take();
+        if let Some(mut old) = guard.pending.replace(snap)
+            && recycled.is_none()
+        {
+            old.ticks.clear();
+            recycled = Some(old.ticks);
+        }
+        drop(guard);
+        self.shared.cv.notify_one();
+        Ok(recycled)
+    }
+
+    /// Signals the background worker to stop without blocking on `join`.
+    /// When `drain` is true, any queued snapshot is flushed before exit; when false (hot-swap
+    /// deactivate), queued snapshots are discarded immediately.
+    pub fn request_shutdown(&self, drain: bool) {
+        {
+            let mut guard = match self.shared.mailbox.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            if !drain {
+                guard.pending = None;
+            }
+            guard.stop = true;
+        }
+        self.shared.cv.notify_all();
+    }
+
+    /// Signals the background worker to stop and joins its OS thread.
+    /// When `drain` is true, any queued snapshot is flushed before exit; when false (hot-swap
+    /// deactivate), queued snapshots are discarded so shutdown returns immediately.
+    pub fn shutdown(&mut self, drain: bool) {
+        self.request_shutdown(drain);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for TelemetryWorker {
+    fn drop(&mut self) {
+        self.shutdown(false);
+    }
+}
+
 #[cfg(target_os = "linux")]
-pub use live::{on_tick, tick};
+pub use live::{deactivate, on_tick, tick};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -453,14 +661,12 @@ mod live {
     use crate::{census, hitreg, map_beds, netrate, weapons};
     use ark_contracts::kv::now_unix_ms;
     use ark_contracts::paths::{BACKGROUND_SAVE_JSON, map_name};
-    use ark_metrics::{ServerCombatStats, ServerWorldStats, TELEMETRY_SCHEMA_VERSION};
     use ark_server_abi::offsets::{GUOBJECT_NUM, LEVEL_ACTORS, WORLD_TIME_SECONDS};
     use ark_server_abi::reflect;
     use ark_server_abi::ue::read_tarray;
     use ark_server_abi::watch::Changed;
     use ark_server_abi::world::{active_mod_ids, game_world, world_levels};
     use std::cell::RefCell;
-    use std::time::Instant;
 
     const ZSWAP_DEBUG_DIR: &str = "/sys/kernel/debug/zswap";
 
@@ -469,13 +675,14 @@ mod live {
         window_start: Instant,
         last_tick: Option<Instant>,
         ticks: TickWindow,
-        proc_delta: ProcDeltaTracker,
         prev_world_time: Option<f64>,
         hires: bool,
         hires_checked: bool,
         cost_ns: u64,
         clk_tck: f64,
         page_size: u64,
+        worker: Option<TelemetryWorker>,
+        worker_failed: bool,
     }
 
     impl State {
@@ -487,19 +694,32 @@ mod live {
                 window_start: now,
                 last_tick: None,
                 ticks: TickWindow::default(),
-                proc_delta: ProcDeltaTracker::default(),
                 prev_world_time: None,
                 hires: false,
                 hires_checked: false,
                 cost_ns: 0,
                 clk_tck: if clk_tck > 0 { clk_tck as f64 } else { 100.0 },
                 page_size: if page_size > 0 { page_size as u64 } else { 4096 },
+                worker: None,
+                worker_failed: false,
             }
         }
     }
 
     thread_local! {
         static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    }
+
+    /// Cleanly signals and joins the background telemetry worker before `liblivemods.so` hot-swap.
+    pub fn deactivate() {
+        STATE.with(|cell| {
+            if let Ok(mut guard) = cell.try_borrow_mut()
+                && let Some(mut st) = guard.take()
+                && let Some(mut worker) = st.worker.take()
+            {
+                worker.shutdown(false);
+            }
+        });
     }
 
     /// Hot-path per-tick recorder (reuses `now` already captured in `livemods_tick_v2`; zero syscalls, zero allocs).
@@ -548,14 +768,17 @@ mod live {
         decode_net_server_max_tick_rate(reflect::get::<i32>(driver, "NetServerMaxTickRate"))
     }
 
-    fn sample_proc(dir: &Path, clk_tck: f64, page_size: u64) -> ProcSample {
+    /// Runs exclusively on the background telemetry OS thread (never on the game thread).
+    fn sample_proc(dir: &Path, clk_tck: f64, page_size: u64, smaps_cache: &mut SmapsCache) -> ProcSample {
         let stat = fs::read_to_string("/proc/self/stat")
             .ok()
             .and_then(|s| parse_proc_stat(&s));
-        let smaps = fs::read_to_string("/proc/self/smaps_rollup")
-            .ok()
-            .map(|s| parse_smaps_rollup(&s))
-            .unwrap_or_default();
+        let smaps = smaps_cache.sample_or_cached(Instant::now(), || {
+            fs::read_to_string("/proc/self/smaps_rollup")
+                .ok()
+                .map(|s| parse_smaps_rollup(&s))
+                .unwrap_or_default()
+        });
         let status = fs::read_to_string("/proc/self/status")
             .ok()
             .map(|s| parse_proc_status(&s))
@@ -585,7 +808,8 @@ mod live {
         }
     }
 
-    /// Called on the 100 ms `livemods` pass; emits once every 10 s (or 1 s when `<state_dir>/telemetry-hires` exists).
+    /// Called on the 100 ms `livemods` pass; snapshots in-memory counters once every 10 s
+    /// (or 1 s when `<state_dir>/telemetry-hires` exists) and hands off to the background thread.
     pub fn tick(
         dir: &Path,
         gm: usize,
@@ -598,6 +822,21 @@ mod live {
         STATE.with(|cell| {
             let Ok(mut guard) = cell.try_borrow_mut() else { return };
             let st = guard.get_or_insert_with(|| State::new(now));
+
+            if st.worker.is_none() && !st.worker_failed {
+                let clk_tck = st.clk_tck;
+                let page_size = st.page_size;
+                let mut smaps_cache = SmapsCache::default();
+                match TelemetryWorker::spawn(dir.to_path_buf(), map_name(Some(dir)), move |d| {
+                    sample_proc(d, clk_tck, page_size, &mut smaps_cache)
+                }) {
+                    Ok(w) => st.worker = Some(w),
+                    Err(e) => {
+                        st.worker_failed = true;
+                        eprintln!("livemods: telemetry worker spawn failed: {e}");
+                    }
+                }
+            }
 
             if !st.hires_checked || ch.has(TELEMETRY_HIRES_FILE) {
                 st.hires_checked = true;
@@ -625,7 +864,6 @@ mod live {
 
             let target_hz = read_target_hz(world);
             let uptime_s = now.duration_since(st.boot).as_secs_f64();
-            let tick_stats = st.ticks.finish(elapsed_s, target_hz, world_clock_rate, uptime_s);
 
             let census_snap = census::telemetry_snapshot();
             let total_actors = count_level_actors(world).or(census_snap.total_actors);
@@ -660,9 +898,6 @@ mod live {
                 netrate_tick_ms: nr.last_tick_ms,
             };
 
-            let sample = sample_proc(dir, st.clk_tck, st.page_size);
-            let process_stats = st.proc_delta.build_stats(&sample, elapsed_s);
-
             let emit_ns = t0.elapsed().as_nanos() as u64;
             let total_window_ns = st.cost_ns.saturating_add(emit_ns);
             st.cost_ns = 0;
@@ -678,24 +913,28 @@ mod live {
                 0.0
             };
 
-            let frame = ServerTelemetryFrame {
-                schema_version: TELEMETRY_SCHEMA_VERSION,
+            let ticks = std::mem::replace(&mut st.ticks, TickWindow::with_capacity(0));
+            let snap = TelemetrySnapshot {
                 timestamp_ms: now_unix_ms(),
-                map: map_name(Some(dir)),
-                hires: st.hires,
+                elapsed_s,
                 cadence_s: cadence.as_secs_f64(),
-                tick: tick_stats,
+                hires: st.hires,
+                target_hz,
+                world_clock_rate,
+                uptime_s,
+                ticks,
                 world: world_stats,
                 combat: combat_stats,
-                process: process_stats,
                 telemetry_us_per_min,
                 telemetry_overhead_pct,
             };
 
-            if let Err(e) = write_frame(dir, &frame) {
-                eprintln!("livemods: telemetry write failed: {e}");
+            if let Some(ref worker) = st.worker {
+                st.ticks = worker.try_submit(snap).ok().flatten().unwrap_or_default();
+            } else {
+                st.ticks = TickWindow::default();
             }
-            // Fold disk-write time into the next window's self-accounting so overhead stays 100% honest.
+            // Fold non-blocking try_submit cost into the next window's self-accounting.
             st.cost_ns += t0.elapsed().as_nanos().saturating_sub(emit_ns as u128) as u64;
         });
     }
@@ -704,9 +943,6 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ark_metrics::{
-        ServerCombatStats, ServerWorldStats, TELEMETRY_SCHEMA_VERSION,
-    };
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn tmp_dir(tag: &str) -> std::path::PathBuf {
@@ -985,5 +1221,231 @@ nonvoluntary_ctxt_switches:\t1200
             assert!((1.0..=240.0).contains(&hz));
             assert!((hz - DEFAULT_TARGET_HZ).abs() < 1e-9);
         }
+    }
+
+    fn make_test_snapshot(timestamp_ms: u64, tick_us: u32) -> TelemetrySnapshot {
+        let mut ticks = TickWindow::with_capacity(64);
+        for _ in 0..20 {
+            ticks.record_us(tick_us);
+        }
+        TelemetrySnapshot {
+            timestamp_ms,
+            elapsed_s: 10.0,
+            cadence_s: 10.0,
+            hires: false,
+            target_hz: 120.0,
+            world_clock_rate: Some(1.0),
+            uptime_s: 60.0,
+            ticks,
+            world: ServerWorldStats {
+                online_players: 2,
+                capable_players: 2,
+                wild_dinos: Some(27_000),
+                tamed_dinos: Some(1),
+                total_actors: Some(52_000),
+                uobject_count: Some(1_600_000),
+                open_beds: Some(3),
+                active_mods: 4,
+            },
+            combat: ServerCombatStats::default(),
+            telemetry_us_per_min: 120.0,
+            telemetry_overhead_pct: 0.0002,
+        }
+    }
+
+    #[test]
+    fn background_worker_runs_off_game_thread_writes_frames_and_shuts_down_cleanly() {
+        let dir = tmp_dir("bg_worker");
+        let caller_tid = thread::current().id();
+        let worker_tids = Arc::new(Mutex::new(Vec::new()));
+        let worker_tids_bg = Arc::clone(&worker_tids);
+        let (tx, rx) = std::sync::mpsc::channel::<usize>();
+        let mut call_idx = 0usize;
+
+        let mut worker = TelemetryWorker::spawn(dir.clone(), "TheIsland".into(), move |_d| {
+            call_idx += 1;
+            worker_tids_bg.lock().unwrap().push(thread::current().id());
+            let sample = ProcSample {
+                pid: 4242,
+                stat: Some(ProcStat {
+                    minflt: 1000 * call_idx as u64,
+                    majflt: 5 * call_idx as u64,
+                    utime_ticks: 500 * call_idx as u64,
+                    stime_ticks: 100 * call_idx as u64,
+                    num_threads: 20,
+                    rss_pages: 524_288,
+                }),
+                smaps: SmapsRollup {
+                    rss_mb: Some(2048.0),
+                    pss_mb: Some(2000.0),
+                    private_dirty_mb: Some(1950.0),
+                    shared_clean_mb: Some(50.0),
+                    swap_mb: Some(128.0),
+                },
+                status: ProcStatus {
+                    threads: Some(20),
+                    vm_rss_mb: Some(2048.0),
+                    vm_swap_mb: Some(128.0),
+                    voluntary_ctxt_switches: Some(1000 * call_idx as u64),
+                    nonvoluntary_ctxt_switches: Some(100 * call_idx as u64),
+                },
+                io: Some(ProcIo {
+                    read_bytes: 0,
+                    write_bytes: 4096 * call_idx as u64,
+                }),
+                zswap: None,
+                save: None,
+                save_file_bytes: Some(36 * 1024 * 1024),
+                clk_tck: 100.0,
+                page_size: 4096,
+            };
+            let _ = tx.send(call_idx);
+            sample
+        })
+        .expect("spawn telemetry worker");
+
+        let submit = |w: &TelemetryWorker, mut snap: TelemetrySnapshot| -> Option<TickWindow> {
+            loop {
+                match w.try_submit(snap) {
+                    Ok(recycled) => return recycled,
+                    Err(returned) => {
+                        snap = returned;
+                        thread::yield_now();
+                    }
+                }
+            }
+        };
+
+        // Frame 1: verify non-blocking submit + recycled TickWindow buffer.
+        let recycled1 = submit(&worker, make_test_snapshot(1_796_688_000_000, 8_000));
+        assert!(recycled1.is_some());
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).expect("frame 1 sampled"), 1);
+
+        // Frame 2: drained cleanly by shutdown(true).
+        let _ = submit(&worker, make_test_snapshot(1_796_688_010_000, 8_500));
+        worker.shutdown(true);
+        // Second shutdown is a safe no-op.
+        worker.shutdown(false);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).expect("frame 2 sampled"), 2);
+
+        let tids = worker_tids.lock().unwrap();
+        assert_eq!(tids.len(), 2);
+        assert!(tids.iter().all(|&tid| tid != caller_tid), "sampling must run off the game thread");
+
+        let latest_raw = fs::read_to_string(dir.join(TELEMETRY_LATEST_JSON)).expect("read latest");
+        let latest: ServerTelemetryFrame = serde_json::from_str(&latest_raw).expect("decode latest");
+        assert_eq!(latest.map, "TheIsland");
+        assert_eq!(latest.tick.sample_count, 20);
+        assert!((latest.tick.p50_ms - 8.5).abs() < 1e-6);
+        assert!((latest.process.cpu_user_pct - 50.0).abs() < 1e-6);
+        assert!((latest.process.cpu_sys_pct - 10.0).abs() < 1e-6);
+        assert!(latest.telemetry_overhead_pct < 0.1);
+
+        let hist_raw = fs::read_to_string(dir.join(TELEMETRY_DIR).join("2026-12-08.jsonl")).expect("read jsonl");
+        assert_eq!(hist_raw.lines().count(), 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn background_worker_try_submit_never_blocks_and_fast_shutdown_discards_pending() {
+        let dir = tmp_dir("bg_nonblock");
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let calls_bg = Arc::clone(&calls);
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+
+        let mut worker = TelemetryWorker::spawn(dir.clone(), "TheIsland".into(), move |_d| {
+            let n = calls_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            if n == 1 {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            }
+            ProcSample::default()
+        })
+        .expect("spawn telemetry worker");
+
+        // While mailbox mutex is held, try_submit returns Err immediately without blocking.
+        {
+            let _guard = worker.shared.mailbox.lock().unwrap();
+            assert!(worker.try_submit(make_test_snapshot(1_796_688_000_000, 8_000)).is_err());
+        }
+
+        // Submit frame 1 and wait until the worker is parked inside sampler #1 (mailbox unlocked).
+        let submit = |w: &TelemetryWorker, mut snap: TelemetrySnapshot| -> Option<TickWindow> {
+            loop {
+                match w.try_submit(snap) {
+                    Ok(recycled) => return recycled,
+                    Err(returned) => {
+                        snap = returned;
+                        thread::yield_now();
+                    }
+                }
+            }
+        };
+        let _ = submit(&worker, make_test_snapshot(1_796_688_000_000, 8_000));
+        entered_rx.recv_timeout(Duration::from_secs(5)).expect("worker entered sampler #1");
+
+        // Submit frame 2 & frame 3 while sampler #1 is blocked: coalesces cleanly and recycles TickWindow.
+        let _ = submit(&worker, make_test_snapshot(1_796_688_010_000, 8_000));
+        let recycled3 = submit(&worker, make_test_snapshot(1_796_688_020_000, 8_000));
+        assert!(recycled3.is_some());
+
+        // Fast shutdown discards queued frame 3 before releasing sampler #1; thread joins cleanly.
+        worker.request_shutdown(false);
+        let _ = release_tx.send(());
+        worker.shutdown(false);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // After shutdown, try_submit refuses new snapshots cleanly.
+        assert!(worker.try_submit(make_test_snapshot(1_796_688_030_000, 8_000)).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn smaps_cache_throttles_hires_reads_while_preserving_pss_and_fresh_status_rss() {
+        let mut cache = SmapsCache::default();
+        let t0 = Instant::now();
+        let mut reads = 0usize;
+
+        let first = cache.sample_or_cached(t0, || {
+            reads += 1;
+            SmapsRollup {
+                rss_mb: Some(4096.0),
+                pss_mb: Some(3900.0),
+                private_dirty_mb: Some(3800.0),
+                shared_clean_mb: Some(100.0),
+                swap_mb: Some(512.0),
+            }
+        });
+        assert_eq!(reads, 1);
+        assert_eq!(first.rss_mb, Some(4096.0));
+        assert_eq!(first.pss_mb, Some(3900.0));
+
+        // 1 s later (hires mode): skips smaps_rollup walk, clears rss/swap so /proc/self/status fills them.
+        let cached = cache.sample_or_cached(t0 + Duration::from_secs(1), || {
+            reads += 1;
+            SmapsRollup::default()
+        });
+        assert_eq!(reads, 1);
+        assert_eq!(cached.rss_mb, None);
+        assert_eq!(cached.swap_mb, None);
+        assert_eq!(cached.pss_mb, Some(3900.0));
+        assert_eq!(cached.private_dirty_mb, Some(3800.0));
+
+        // At SMAPS_MIN_INTERVAL (10 s): refreshes smaps_rollup.
+        let refreshed = cache.sample_or_cached(t0 + SMAPS_MIN_INTERVAL, || {
+            reads += 1;
+            SmapsRollup {
+                rss_mb: Some(4200.0),
+                pss_mb: Some(4050.0),
+                private_dirty_mb: Some(3950.0),
+                shared_clean_mb: Some(100.0),
+                swap_mb: Some(256.0),
+            }
+        });
+        assert_eq!(reads, 2);
+        assert_eq!(refreshed.rss_mb, Some(4200.0));
+        assert_eq!(refreshed.pss_mb, Some(4050.0));
     }
 }

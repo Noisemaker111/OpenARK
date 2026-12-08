@@ -7,6 +7,12 @@ pub const LAG_ALLOWANCE_CM: f32 = 1_000.0;
 pub const SHORT_ALLOWANCE_CM: f32 = 300.0;
 pub const PAIR_WINDOW_S: f32 = 1.2;
 pub const SETTLE_S: f32 = 0.3;
+/// Maximum time (s) a non-character landing may precede a claim and still pair with it.
+/// Older non-character landings belong to a previous missed shot, never the current arrow.
+pub const PRE_CLAIM_GROUND_WINDOW_S: f32 = 0.35;
+/// A non-character landing older than this before the claim waits up to `SETTLE_S` instead of
+/// 0 ms instant-settling so the current shot's server arrow still has time to spawn and land.
+pub const PRE_CLAIM_INSTANT_S: f32 = 0.15;
 /// Minimum deferred lifespan (s) stamped on non-character arrow impacts so broken arrows
 /// survive `DisableAndDestroy` long enough for claim replay (> `PAIR_WINDOW_S`).
 pub const KEEP_ALIVE_MIN_S: f32 = 1.5;
@@ -17,11 +23,37 @@ pub fn clamp_keep_alive(current: f32) -> f32 {
     if current.is_finite() { current.max(KEEP_ALIVE_MIN_S) } else { KEEP_ALIVE_MIN_S }
 }
 
+/// Whether a server landing at `landing_minus_claim_s` (`l.at - c.at`, negative if the server
+/// landing happened before the client claim arrived) is within the causal pairing window.
+pub fn is_pairable_landing(on_character: bool, landing_minus_claim_s: f32) -> bool {
+    if !landing_minus_claim_s.is_finite() {
+        return false;
+    }
+    if landing_minus_claim_s >= 0.0 {
+        landing_minus_claim_s <= PAIR_WINDOW_S
+    } else {
+        let before = -landing_minus_claim_s;
+        if on_character {
+            before <= PAIR_WINDOW_S
+        } else {
+            before <= PRE_CLAIM_GROUND_WINDOW_S
+        }
+    }
+}
+
 /// Whether a paired landing should settle immediately instead of waiting for a later direct hit.
-/// Direct character hits and pawns with no other un-impacted arrow in flight settle in 0 ms;
-/// only rapid-fire shots with another arrow genuinely airborne wait up to `SETTLE_S`.
-pub fn should_settle_landing(on_character: bool, claim_age_s: f32, has_in_flight_arrow: bool) -> bool {
-    on_character || !has_in_flight_arrow || claim_age_s >= SETTLE_S
+/// Direct character hits and fresh post-claim/near-simultaneous ground hits with no other
+/// un-impacted arrow in flight settle in 0 ms; rapid-fire shots with another arrow genuinely
+/// airborne or an older pre-claim ground landing wait up to `SETTLE_S`.
+pub fn should_settle_landing(
+    on_character: bool,
+    claim_age_s: f32,
+    has_in_flight_arrow: bool,
+    landing_before_claim_s: f32,
+) -> bool {
+    on_character
+        || claim_age_s >= SETTLE_S
+        || (!has_in_flight_arrow && landing_before_claim_s <= PRE_CLAIM_INSTANT_S)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -86,6 +118,15 @@ pub struct Claim {
     pub mesh_local: Option<[f32; 3]>,
 }
 
+impl Claim {
+    /// True when the client reported no skeletal-mesh bone hit (`bone == "None"` and no bone pose).
+    /// Non-arrow `AShooterProjectile`s (e.g. client-local wild Dilo spit, bolas, slingshot rocks)
+    /// collide against capsules and always produce boneless claims.
+    pub fn is_boneless(&self) -> bool {
+        self.bone == "None" && self.bone_local.is_none()
+    }
+}
+
 pub fn parse(text: &str) -> Option<Claim> {
     let rest = text.trim().strip_prefix("arkmods hit ")?;
     let v: Vec<&str> = rest.split(' ').collect();
@@ -123,6 +164,7 @@ pub enum Verdict {
     OtherCharacter,
     Blocked,
     NoServerArrow,
+    IgnoredNonArrow,
     Redirected,
 }
 
@@ -137,8 +179,21 @@ impl Verdict {
             Verdict::OtherCharacter => "other_character",
             Verdict::Blocked => "blocked",
             Verdict::NoServerArrow => "no_server_arrow",
+            Verdict::IgnoredNonArrow => "ignored_non_arrow",
             Verdict::Redirected => "redirected",
         }
+    }
+}
+
+/// Verdict when a claim could not be paired with any server `PrimalProjectileArrow` (landed or in flight).
+/// Boneless claims with no server arrow come from non-arrow `AShooterProjectile`s (e.g. wild Dilo spit,
+/// bolas, slingshots) and are ignored rather than counted as rejected arrow shots; real boned arrow
+/// claims still report `NoServerArrow` so real hitreg failures stay visible.
+pub fn unpaired_verdict(claim: &Claim) -> Verdict {
+    if claim.is_boneless() {
+        Verdict::IgnoredNonArrow
+    } else {
+        Verdict::NoServerArrow
     }
 }
 
@@ -279,17 +334,58 @@ mod tests {
 
     #[test]
     fn single_arrow_hitting_landscape_settles_in_0_ms() {
-        assert!(should_settle_landing(false, 0.0, false));
-        assert!(should_settle_landing(true, 0.0, false));
-        assert!(should_settle_landing(true, 0.0, true));
+        assert!(should_settle_landing(false, 0.0, false, 0.0));
+        assert!(should_settle_landing(false, 0.0, false, 0.05));
+        assert!(should_settle_landing(true, 0.0, false, 0.0));
+        assert!(should_settle_landing(true, 0.0, true, 0.5));
     }
 
     #[test]
     fn two_arrows_in_flight_still_wait_up_to_settle_s_before_taking_ground_hit() {
-        assert!(!should_settle_landing(false, 0.0, true));
-        assert!(!should_settle_landing(false, SETTLE_S - 0.001, true));
-        assert!(should_settle_landing(false, SETTLE_S, true));
-        assert!(should_settle_landing(false, SETTLE_S + 0.1, true));
+        assert!(!should_settle_landing(false, 0.0, true, 0.0));
+        assert!(!should_settle_landing(false, SETTLE_S - 0.001, true, 0.0));
+        assert!(should_settle_landing(false, SETTLE_S, true, 0.0));
+        assert!(should_settle_landing(false, SETTLE_S + 0.1, true, 0.0));
+    }
+
+    #[test]
+    fn stale_prior_ground_landing_does_not_hijack_new_shot_in_0_ms() {
+        // Prior missed shot that hit ground 0.8 s before the new claim is outside the causal window.
+        assert!(!is_pairable_landing(false, -0.8));
+        assert!(!is_pairable_landing(false, -(PRE_CLAIM_GROUND_WINDOW_S + 0.01)));
+        // Arrow flying past dino and hitting landscape up to PAIR_WINDOW_S later pairs normally.
+        assert!(is_pairable_landing(false, 0.0));
+        assert!(is_pairable_landing(false, 0.8));
+        assert!(is_pairable_landing(false, PAIR_WINDOW_S));
+        assert!(!is_pairable_landing(false, PAIR_WINDOW_S + 0.01));
+        // Direct character hits remain pairable across the full window even with client RPC lag.
+        assert!(is_pairable_landing(true, -0.8));
+        assert!(is_pairable_landing(true, 0.8));
+        assert!(!is_pairable_landing(false, f32::NAN));
+
+        // Ambiguous pre-claim ground landing (between PRE_CLAIM_INSTANT_S and PRE_CLAIM_GROUND_WINDOW_S)
+        // waits up to SETTLE_S instead of 0 ms instant-settling so the new shot's server arrow can arrive.
+        assert!(is_pairable_landing(false, -0.25));
+        assert!(!should_settle_landing(false, 0.0, false, 0.25));
+        assert!(!should_settle_landing(false, SETTLE_S - 0.01, false, 0.25));
+        assert!(should_settle_landing(false, SETTLE_S, false, 0.25));
+    }
+
+    #[test]
+    fn unpaired_boneless_non_arrow_claim_is_ignored_while_boned_arrow_stays_no_server_arrow() {
+        // Live TheIsland spurious wild-Dilo-spit claims observed from client v8:
+        let iguanodon = parse("arkmods hit Iguanodon_Character_BP_C -123373 173158 -9218 -83 115 -67 None").unwrap();
+        let achatina = parse("arkmods hit Achatina_Character_BP_C -172558 143085 -14401 -53 -10 -11 None").unwrap();
+        assert!(iguanodon.is_boneless());
+        assert!(achatina.is_boneless());
+        assert_eq!(unpaired_verdict(&iguanodon), Verdict::IgnoredNonArrow);
+        assert_eq!(unpaired_verdict(&achatina).key(), "ignored_non_arrow");
+        assert_eq!(held_hit(Verdict::IgnoredNonArrow), HeldHit::Stands);
+
+        // Real bow/crossbow arrow claim with a hit bone still reports NoServerArrow when unpaired.
+        let trike = parse("arkmods hit Trike_Character_BP_C -114384 182543 -7991 25 118 58 c_back2 -57 67 52 -0 0 -188").unwrap();
+        assert!(!trike.is_boneless());
+        assert_eq!(unpaired_verdict(&trike), Verdict::NoServerArrow);
     }
 
     #[test]
