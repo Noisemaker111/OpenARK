@@ -15,7 +15,7 @@ use crate::game::field::{
     UEngine_GameViewport,
 };
 use crate::hud::beacons::{
-    DEATH_WAYPOINT_ID, DeathWaypointState, WaypointDisplay, camera_world_location,
+    DeathWaypointState, WaypointDisplay, camera_world_location, current_unix_s,
     decode_death_wp_msg, draw_world_waypoints, poll_client_death,
 };
 use crate::hud::canvas::CanvasCtx;
@@ -1271,21 +1271,12 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
     rt.ui.is_admin_session = is_admin;
     rt.ui.bed_remote_wake = rt.esp.bed_remote_wake() || is_admin;
 
-    // Poll client-side death hook / LastDeathLocation WITHOUT overwriting an active server death ID!
-    let has_server_death_id = rt
-        .death_state
-        .active
-        .as_ref()
-        .is_some_and(|rec| !rec.id.is_empty() && rec.id != DEATH_WAYPOINT_ID);
-    if !has_server_death_id {
-        unsafe { poll_client_death(pc, &mut rt.death_state) };
-    }
+    // Poll client-side death hook / LastDeathLocation (merges cleanly into multi-bag server IDs).
+    unsafe { poll_client_death(pc, &mut rt.death_state) };
+    rt.death_state.prune_expired(current_unix_s());
     let is_alive = unsafe { is_local_player_alive(pc) };
-    let active_death_id_before = rt.death_state.active.as_ref().map(|r| r.id.clone());
-    if rt.death_state.tick_proximity_autoclear(snap.player_pos, is_alive, dt_s) {
-        if let Some(id) = active_death_id_before {
-            rt.outbox.push_back(format!("death_wp_clear {id}"));
-        }
+    for cleared_id in rt.death_state.tick_proximity_autoclear(snap.player_pos, is_alive, dt_s) {
+        rt.outbox.push_back(format!("death_wp_clear {cleared_id}"));
     }
 
     // Fallback to client `CachedSpawnPointInfos` when server hasn't sent `mapbeds`.
@@ -1300,9 +1291,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
     let queued: Vec<UiEvent> = rt.events.drain(..).collect();
     if !queued.is_empty() {
         let mut all_wps_edit = rt.waypoints.clone();
-        if let Some(death_wp) = rt.death_state.as_waypoint(snap.steam_id, snap.tribe_id) {
-            all_wps_edit.push(death_wp);
-        }
+        all_wps_edit.extend(rt.death_state.as_waypoints(snap.steam_id, snap.tribe_id));
         let mut actions = Vec::new();
         for ev in queued {
             let MapRuntime { ui, strokes, beds, esp, .. } = &mut *rt;
@@ -1340,17 +1329,13 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
                         rt.ui.cursor = pos;
                     }
                 }
-                UiAction::DismissDeathWaypoint => {
-                    let dismissed_id = rt.death_state.active.as_ref().map(|r| r.id.clone());
-                    rt.death_state.dismiss();
-                    if let Some(id) = dismissed_id {
+                UiAction::DismissDeathWaypoint(id) => {
+                    if rt.death_state.dismiss_id(&id) {
                         rt.outbox.push_back(format!("death_wp_clear {id}"));
                     }
                 }
-                UiAction::ToggleDeathDisplay(flag) => {
-                    if let Some(rec) = &mut rt.death_state.active {
-                        rec.display.toggle(flag);
-                    }
+                UiAction::ToggleDeathDisplay(id, flag) => {
+                    rt.death_state.toggle_display(&id, flag);
                 }
                 UiAction::CloseInspect => {
                     rt.preview_3d.cleanup();
@@ -1383,11 +1368,9 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         settings::save_all(cfg.clone());
     }
 
-    // Build render waypoint list: persistent waypoints + Death Skull + dynamic live tracked player.
+    // Build render waypoint list: persistent waypoints + ALL active Death Bags + dynamic live tracked player.
     let mut render_waypoints = rt.waypoints.clone();
-    if let Some(death_wp) = rt.death_state.as_waypoint(snap.steam_id, snap.tribe_id) {
-        render_waypoints.push(death_wp);
-    }
+    render_waypoints.extend(rt.death_state.as_waypoints(snap.steam_id, snap.tribe_id));
     if let Some(track_key) = rt.ui.tracked_player_key {
         let roster = rt.esp.players();
         if let Some(p) = roster
@@ -1837,10 +1820,20 @@ mod tests {
 
         on_message("wp_del", "wp_test1");
         on_message("draw_del", "drw_test1");
+        on_message("death_wp", "11|1000|2000|300|1|1900000000");
+        on_message("death_wp", "12|-4000|5000|200|1|1900000600");
+        on_message("death_wp", "13|9000|-1000|100|1|1900001200");
         {
             let rt = runtime().lock().unwrap();
             assert!(!rt.waypoints.iter().any(|w| w.id == "wp_test1"));
             assert!(!rt.strokes.iter().any(|s| s.id == "drw_test1"));
+            assert_eq!(rt.death_state.records.len(), 3);
+        }
+        on_message("death_wp_clear", "12");
+        {
+            let rt = runtime().lock().unwrap();
+            let ids: Vec<&str> = rt.death_state.records.iter().map(|r| r.id.as_str()).collect();
+            assert_eq!(ids, vec!["11", "13"]);
         }
         forget();
     }
