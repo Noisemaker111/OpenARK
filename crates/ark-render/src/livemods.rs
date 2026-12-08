@@ -129,6 +129,8 @@ fn is_map_ui_verb(verb: &str) -> bool {
         verb,
         "mapwp"
             | "mapwp_sync"
+            | "mapwp_sync_begin"
+            | "mapwp_sync_end"
             | "wp_set"
             | "mapwp_del"
             | "wp_del"
@@ -137,6 +139,7 @@ fn is_map_ui_verb(verb: &str) -> bool {
             | "draw_add"
             | "mapdraw_del"
             | "draw_del"
+            | "server_activity"
             | "allies"
             | "entities"
             | "death_wp"

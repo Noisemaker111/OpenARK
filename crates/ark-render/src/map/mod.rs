@@ -78,6 +78,7 @@ const WM_KEYUP: u32 = 0x0101;
 const WM_CHAR: u32 = 0x0102;
 const WM_SYSKEYDOWN: u32 = 0x0104;
 const WM_SYSKEYUP: u32 = 0x0105;
+const WM_SYSCHAR: u32 = 0x0106;
 const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
@@ -100,12 +101,14 @@ const RID_HEADER: u32 = 0x1000_0005;
 const RIM_TYPEMOUSE: u32 = 0;
 
 const VK_BACK: usize = 0x08;
+const VK_TAB_KEY: usize = 0x09;
 const VK_RETURN: usize = 0x0D;
 const VK_SHIFT: usize = 0x10;
 const VK_MENU: i32 = 0x12; // Alt key
 const VK_ESCAPE: usize = 0x1B;
 #[cfg(test)]
 const VK_SPACE: usize = 0x20;
+const VK_F4_KEY: usize = 0x73;
 const VK_LSHIFT: usize = 0xA0;
 const VK_RSHIFT: usize = 0xA1;
 
@@ -149,6 +152,7 @@ unsafe extern "system" {
     fn GetClientRect(hwnd: *mut c_void, rect: *mut WinRect) -> i32;
     fn GetCursorPos(pt: *mut WinPoint) -> i32;
     fn ScreenToClient(hwnd: *mut c_void, pt: *mut WinPoint) -> i32;
+    fn ClientToScreen(hwnd: *mut c_void, pt: *mut WinPoint) -> i32;
     fn GetRawInputData(
         h_raw_input: *mut c_void,
         ui_command: u32,
@@ -156,6 +160,31 @@ unsafe extern "system" {
         pcb_size: *mut u32,
         cb_size_header: u32,
     ) -> u32;
+}
+
+/// Confines the OS cursor strictly to ARK's focused client rectangle so opening/closing the map
+/// or hot-reloading NEVER leaves the cursor unclipped across multiple monitors (preventing
+/// accidental clicks outside ARK / tab-outs). Releases to null only when ARK is unfocused.
+fn clip_cursor_to_ark_window() {
+    if !crate::ue::ark_has_focus() {
+        return;
+    }
+    let hwnd = crate::focusfix::ark_hwnd();
+    if hwnd.is_null() {
+        return;
+    }
+    let mut rc = WinRect { left: 0, top: 0, right: 0, bottom: 0 };
+    if unsafe { GetClientRect(hwnd, &mut rc) } == 0 || rc.right <= rc.left || rc.bottom <= rc.top {
+        return;
+    }
+    let mut tl = WinPoint { x: rc.left, y: rc.top };
+    let mut br = WinPoint { x: rc.right, y: rc.bottom };
+    unsafe {
+        if ClientToScreen(hwnd, &mut tl) != 0 && ClientToScreen(hwnd, &mut br) != 0 {
+            let screen = WinRect { left: tl.x, top: tl.y, right: br.x, bottom: br.y };
+            ClipCursor((&screen as *const WinRect).cast());
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -314,8 +343,11 @@ impl InputCaptureState {
         }
 
         // Keyboard DOWN / UP with strict pairing so ARK never sees stuck keys.
+        // Never swallow Alt+Tab, Alt+F4, or bare Alt (WM_SYSKEYDOWN) so Windows task switching stays clean.
         if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
-            if should_consume_keydown(wparam, interactive, text_focused, has_focus) {
+            let is_sys_nav = msg == WM_SYSKEYDOWN
+                && matches!(wparam, VK_TAB_KEY | VK_F4_KEY | 0x12);
+            if !is_sys_nav && should_consume_keydown(wparam, interactive, text_focused, has_focus) {
                 self.set_key(wparam, true);
                 let ev = if text_focused && wparam == VK_BACK {
                     Some(UiEvent::Backspace)
@@ -335,8 +367,15 @@ impl InputCaptureState {
             }
             return (InputDecision::PassThrough, false);
         }
+        // Silence Windows' default DefWindowProc beep ("ding") on Alt+M minimap unlock shortcut.
+        if msg == WM_SYSCHAR {
+            if has_focus && matches!(wparam, 0x4D | 0x6D) {
+                return (InputDecision::Consume(None), false);
+            }
+            return (InputDecision::PassThrough, false);
+        }
         if msg == WM_CHAR {
-            if has_focus && interactive && text_focused {
+            if has_focus && text_focused {
                 let ev = char::from_u32(wparam as u32).map(UiEvent::Char);
                 return (InputDecision::Consume(ev), false);
             }
@@ -368,10 +407,16 @@ pub fn is_ark_ui_menu_key(vk: usize) -> bool {
 
 #[inline]
 fn should_consume_keydown(wparam: usize, interactive: bool, text_focused: bool, has_focus: bool) -> bool {
-    if !has_focus || !interactive {
+    if !has_focus {
         return false;
     }
-    wparam == VK_ESCAPE || text_focused || is_ark_ui_menu_key(wparam)
+    if text_focused {
+        return true;
+    }
+    if !interactive {
+        return false;
+    }
+    wparam == VK_ESCAPE || is_ark_ui_menu_key(wparam)
 }
 
 /// Stateless summary of our selective routing policy (movement keys `WASD`/`Space`/`Shift`/`C`
@@ -852,7 +897,9 @@ unsafe extern "system" fn process_message_hook(
         let text_focus = TEXT_FOCUS_FLAG.load(Ordering::Acquire);
         let has_focus = crate::ue::ark_has_focus();
 
-        if msg == WM_SETFOCUS && interactive {
+        if msg == WM_SETFOCUS {
+            clip_cursor_to_ark_window();
+        } else if msg == WM_KILLFOCUS || (msg == WM_ACTIVATE && (wparam & 0xFFFF) == WA_INACTIVE) {
             unsafe { ClipCursor(std::ptr::null()) };
         }
 
@@ -900,7 +947,10 @@ unsafe extern "system" fn process_message_hook(
                 if msg == WM_KEYDOWN && wparam == VK_ESCAPE {
                     let was_unlocked = rt.ui.minimap_unlocked;
                     let was_inspect = rt.ui.inspect.open;
-                    if !rt.ui.handle_escape() {
+                    if let Some(draft_id) = rt.ui.quick_wp_id.take() {
+                        rt.waypoints.retain(|w| w.id != draft_id);
+                        rt.ui.text_focus = crate::map::ui::TextFocus::None;
+                    } else if !rt.ui.handle_escape() {
                         close_full_map_runtime(&mut rt);
                     } else if was_inspect && !rt.ui.inspect.open {
                         rt.preview_3d.cleanup();
@@ -980,14 +1030,14 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
     }
 
     // Sync `SetIgnoreLookInput` ONLY (never `SetIgnoreMoveInput` so WASD/Space/Shift/flying work!).
+    // Keep cursor clipped strictly inside ARK's window in both states so closing the map never
+    // leaves the mouse free to drift onto another monitor and accidentally tab out.
     let want_ignore_look = rt.ui.is_cursor_active();
     if want_ignore_look != rt.ignore_look_applied {
         if let Some(f) = HOOKS.get().and_then(|h| h.set_ignore_look) {
             unsafe { f(pc, want_ignore_look) };
         }
-        if want_ignore_look {
-            unsafe { ClipCursor(std::ptr::null()) };
-        }
+        clip_cursor_to_ark_window();
         rt.ignore_look_applied = want_ignore_look;
         rt.ignore_look_pc = if want_ignore_look { pc as usize } else { 0 };
     }
@@ -1832,6 +1882,31 @@ pub fn forget() {
     }
 }
 
+/// Opens a quick inline shared waypoint naming box at `world` (triggered by double middle-click
+/// in the 3D world) without opening the full map. Pressing Enter saves & broadcasts the shared
+/// waypoint immediately across minimap, full map, and 3D world; Esc cancels cleanly.
+pub fn open_quick_waypoint_at(world: [f32; 3], default_name: &str) {
+    if !crate::hud::custom_map_ui_enabled() {
+        return;
+    }
+    if let Ok(mut rt) = runtime().lock() {
+        if let Some(prev_draft) = rt.ui.quick_wp_id.take() {
+            rt.waypoints.retain(|w| w.id != prev_draft);
+        }
+        let snap = rt.last_snap.clone();
+        let (lat, lon) = snap.gps.world_to_lat_lon(world[0], world[1]);
+        let fallback = if default_name.trim().is_empty() {
+            format!("Pin {lat:.0},{lon:.0}")
+        } else {
+            default_name.trim().to_string()
+        };
+        let mut wps = std::mem::take(&mut rt.waypoints);
+        rt.ui.open_quick_waypoint(world, &fallback, &snap, &mut wps);
+        rt.waypoints = wps;
+        sync_atomic_flags(&rt.ui);
+    }
+}
+
 /// Full hot-swap cleanup called in `ark_payload_deactivate_v1`.
 /// Restores `SetIgnoreLookInput(false)`, releases `ClipCursor`, cleans up `UPreviewImage`,
 /// clears `RF_RootSet` pins on transient map textures, and resets interactive state cleanly.
@@ -1850,7 +1925,11 @@ pub fn on_deactivate() {
                 unsafe { f(rt.ignore_look_pc as *mut c_void, false) };
             }
         }
-        unsafe { ClipCursor(std::ptr::null()) };
+        if crate::ue::ark_has_focus() {
+            clip_cursor_to_ark_window();
+        } else {
+            unsafe { ClipCursor(std::ptr::null()) };
+        }
         rt.ignore_look_applied = false;
         rt.ignore_look_pc = 0;
         rt.input.reset();

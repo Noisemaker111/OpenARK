@@ -1122,13 +1122,17 @@ struct State {
     /// CustomDepth on, so we cleanly restore `SetRenderCustomDepth(false)` on expiry/replace/hot-swap.
     outlined_meshes: Vec<[i32; 2]>,
     key_down: bool,
+    last_press_at: Option<Instant>,
     queued_map_pings: Vec<[f32; 3]>,
 }
+
+const DOUBLE_MIDDLE_CLICK_WP_MS: u128 = 360;
 
 static STATE: Mutex<State> = Mutex::new(State {
     pings: Vec::new(),
     outlined_meshes: Vec::new(),
     key_down: false,
+    last_press_at: None,
     queued_map_pings: Vec::new(),
 });
 static BENCH_TRIGGER: AtomicBool = AtomicBool::new(false);
@@ -2492,10 +2496,24 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
     }
 
     let down = cfg.enabled && cfg.key_vk > 0 && is_key_down(cfg.key_vk);
-    let pressed = {
+    let (pressed, is_double_click) = {
         let mut st = STATE.lock().unwrap();
         let was = std::mem::replace(&mut st.key_down, down);
-        down && !was
+        let p = down && !was;
+        let mut dbl = false;
+        if p {
+            let now = Instant::now();
+            if st
+                .last_press_at
+                .is_some_and(|prev| now.duration_since(prev).as_millis() <= DOUBLE_MIDDLE_CLICK_WP_MS)
+            {
+                dbl = true;
+                st.last_press_at = None;
+            } else {
+                st.last_press_at = Some(now);
+            }
+        }
+        (p, dbl)
     };
 
     if let Ok(mut sent) = BENCH_SENT_AT.try_lock() {
@@ -2535,6 +2553,22 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
     }
 
     let (hit, creature) = unsafe { trace_crosshair(f, pc) };
+    if is_double_click && !bench_req {
+        let fallback = player_location(pc);
+        let wp_pos_and_name = if let Some(c) = &creature {
+            Some((c.center, format!("{} Lv{}", c.display, c.level)))
+        } else {
+            resolve_ping_position(hit, fallback).map(|(pos, _)| (pos, String::new()))
+        };
+        if let Some((pos, def_name)) = wp_pos_and_name {
+            crate::log(&format!(
+                "pings: double middle-click -> opening quick shared waypoint at {:.0} {:.0} {:.0}",
+                pos[0], pos[1], pos[2]
+            ));
+            crate::map::open_quick_waypoint_at(pos, &def_name);
+            return;
+        }
+    }
     if let Some(c) = creature {
         crate::log(&format!(
             "pings: creature ping Lv {} {} (status={}, color=#{}, via {}) dino={}:{} at {:.0} {:.0} {:.0}",
@@ -2603,6 +2637,7 @@ pub fn forget() {
         st.pings.clear();
         st.queued_map_pings.clear();
         st.key_down = false;
+        st.last_press_at = None;
         std::mem::take(&mut st.outlined_meshes)
     } else {
         Vec::new()
