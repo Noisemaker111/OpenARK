@@ -21,7 +21,7 @@ use crate::hud::beacons::{
 };
 use crate::hud::canvas::CanvasCtx;
 use crate::hud::draw_cmd::DrawList;
-use crate::hud::esp::FriendEspTracker;
+use crate::hud::esp::{FriendEspTracker, ServerPlayerVisibility};
 use crate::hud::inspect::{InspectChunkAssembler, Preview3DHost, parse_inspect_response};
 use crate::hud::modals::{MapBedPin, MapBedsAssembler, read_cached_spawn_points};
 use crate::hud::widgets::{
@@ -626,6 +626,8 @@ struct MapRuntime {
     beds_assembler: MapBedsAssembler,
     has_server_beds: bool,
     esp: FriendEspTracker,
+    last_logged_friends_count: Option<usize>,
+    last_logged_friends_policy: Option<ServerPlayerVisibility>,
     legacy_admin: bool,
     inspect_assembler: InspectChunkAssembler,
     preview_3d: Preview3DHost,
@@ -667,6 +669,8 @@ impl Default for MapRuntime {
             beds_assembler: MapBedsAssembler::default(),
             has_server_beds: false,
             esp: FriendEspTracker::default(),
+            last_logged_friends_count: None,
+            last_logged_friends_policy: None,
             legacy_admin: false,
             inspect_assembler: InspectChunkAssembler::default(),
             preview_3d: Preview3DHost::default(),
@@ -1179,6 +1183,22 @@ fn format_action_toast(verb: &str, arg: &str) -> (String, bool) {
     (msg, is_err)
 }
 
+fn log_friends_roster_if_changed(rt: &mut MapRuntime) {
+    let count = rt.esp.players().len();
+    let policy = rt.esp.server_policy();
+    if rt.last_logged_friends_count != Some(count)
+        || rt.last_logged_friends_policy != Some(policy)
+    {
+        rt.last_logged_friends_count = Some(count);
+        rt.last_logged_friends_policy = Some(policy);
+        crate::log(&format!(
+            "map: friends roster updated count={count} policy={policy:?} admin={} bed_wake={}",
+            rt.esp.server_admin(),
+            rt.esp.bed_remote_wake(),
+        ));
+    }
+}
+
 /// Authoritative snapshot reconciliation: retains ONLY local `ShareScope::Private` waypoints &
 /// strokes and replaces all shared (`Tribe` / `Friends` / `Everyone`) entries with the server's
 /// authoritative snapshot so server-deleted shared pins NEVER resurrect from stale local caches.
@@ -1320,13 +1340,18 @@ pub fn on_message(verb: &str, arg: &str) {
         }
         "mapplayers" | "plist" => {
             let local_tribe = rt.last_snap.tribe_id;
-            rt.esp.on_mapplayers(arg, local_tribe);
+            if rt.esp.on_mapplayers(arg, local_tribe) {
+                log_friends_roster_if_changed(&mut rt);
+            }
         }
         "mapmeta" => {
-            rt.esp.on_mapmeta(arg);
+            if rt.esp.on_mapmeta(arg) {
+                log_friends_roster_if_changed(&mut rt);
+            }
         }
         "map_policy" => {
             rt.esp.on_map_policy(arg);
+            log_friends_roster_if_changed(&mut rt);
         }
         "admin" => {
             let t = arg.trim();
@@ -1864,6 +1889,8 @@ pub fn forget() {
         rt.beds_assembler.reset();
         rt.has_server_beds = false;
         rt.esp.clear();
+        rt.last_logged_friends_count = None;
+        rt.last_logged_friends_policy = None;
         rt.legacy_admin = false;
         rt.death_state.dismiss();
         rt.ui.tracked_player_key = None;
@@ -1942,6 +1969,8 @@ pub fn on_deactivate() {
         rt.ui.following_player_id = None;
         rt.ui.toast = None;
         rt.pending_save_settings = false;
+        rt.last_logged_friends_count = None;
+        rt.last_logged_friends_policy = None;
         rt.events.clear();
         rt.outbox.clear();
     }
