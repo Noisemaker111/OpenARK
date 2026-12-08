@@ -59,6 +59,45 @@ impl Default for TileMeta {
     }
 }
 
+/// Exact UV bounds of GPS `(Lon 0..100, Lat 0..100)` inside Wildcard's shared `pagesTop`
+/// parchment map template (`pagesTopSnow_Drawn_MAP_BC`, `RagMap_SE_REV`, `MapAberrationTwitchCon`,
+/// `T_PagesTop_GPSExtinction_D_1024x1024`, `GenesisHandmadeMapV1`, `Gen2_Map`):
+///   Lon 10..90 = 0.1143..0.9048 (step 0.09881/10 deg) => Lon 0 = 0.0155, Lon 100 = 1.0036
+///   Lat 10..90 = 0.1162..0.8926 (step 0.09705/10 deg) => Lat 0 = 0.0191, Lat 100 = 0.9897
+/// Mirrors `PARCHMENT_GPS_RECT` in `tools/gen-map-art.ts`.
+pub const PARCHMENT_TILE_META: TileMeta = TileMeta {
+    uv_min: [0.0155, 0.0191],
+    uv_max: [1.0036, 0.9897],
+};
+
+/// Returns the calibrated `TileMeta` mapping rectified `[0..1]` GPS UV (`0..100` deg) onto the
+/// raw cooked ARK `NativeMap` texture for `map_name` so players, beds, death bags, grid lines,
+/// and region labels align with `0.0°` error on both raw parchment and rectified terrain tiles.
+pub fn native_map_tile_meta(map_name: &str) -> TileMeta {
+    let lower = map_name.trim().to_ascii_lowercase();
+    if lower.is_empty()
+        || lower == "theisland"
+        || lower.starts_with("theisland_")
+        || lower.contains("ragnarok")
+        || lower.contains("aberration")
+        || lower.contains("extinction")
+        || lower.contains("genesis")
+        || lower.contains("gen2")
+    {
+        PARCHMENT_TILE_META
+    } else {
+        TileMeta::default()
+    }
+}
+
+/// Maps normalized GPS UV `(u, v)` (`lon/100`, `lat/100`) into texture-space UV using `meta`.
+#[inline]
+pub fn map_gps_uv_to_tile_uv(u: f32, v: f32, meta: TileMeta) -> [f32; 2] {
+    let su = meta.uv_max[0] - meta.uv_min[0];
+    let sv = meta.uv_max[1] - meta.uv_min[1];
+    [meta.uv_min[0] + u * su, meta.uv_min[1] + v * sv]
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TileSource {
     CustomStylized,
@@ -211,7 +250,8 @@ pub fn ensure_requested(map_name: &str, mode: MapImageryMode) {
 fn fetch_and_decode(slug: &str, mode: MapImageryMode, cache_dir: &Path) {
     let suffix = mode_suffix(mode);
     let _ = std::fs::create_dir_all(cache_dir);
-    let img_path = cache_dir.join(format!("{slug}_{suffix}.png"));
+    // Versioned local cache filename invalidates older dark-slate tiles automatically after v9 upgrade.
+    let img_path = cache_dir.join(format!("{slug}_{suffix}_v2.png"));
     let meta_path = cache_dir.join(format!("{slug}_meta.json"));
 
     let meta = if let Ok(s) = std::fs::read_to_string(&meta_path) {
@@ -265,31 +305,21 @@ fn fetch_and_decode(slug: &str, mode: MapImageryMode, cache_dir: &Path) {
     }
 }
 
-/// Resolves the best available map texture on the Game Thread with 0 bytes downloaded from VPS:
-/// 1. Local cooked ARK official map texture (`pagesTopSnow_Drawn_MAP_BC`, `RagMap_SE_REV`,
-///    `MapAberrationTwitchCon`, `T_PagesTop_GPSExtinction_D_1024x1024`, `GenesisHandmadeMapV1`, `Gen2_Map`, etc.)
-/// 2. Live `APrimalWorldSettings` native map texture pointer
-/// 3. Optional cached custom uploaded tile (if present) or clean vector grid.
+/// Resolves the best available map texture on the Game Thread:
+/// 1. Requested rectified custom tile (`CustomTerrain` vibrant relief or `CustomStylized` clean parchment)
+///    fetched asynchronously once and cached on disk (`[0..1]` exact GPS alignment).
+/// 2. Immediate zero-hitch fallback to local cooked ARK official `pagesTop` map texture
+///    (`pagesTopSnow_Drawn_MAP_BC`, `RagMap_SE_REV`, `MapAberrationTwitchCon`,
+///    `T_PagesTop_GPSExtinction_D_1024x1024`, `GenesisHandmadeMapV1`, `Gen2_Map`) calibrated via
+///    `native_map_tile_meta(map_name)` for `0.0°` GPS alignment.
+/// 3. Live `APrimalWorldSettings` native map texture pointer (also GPS-calibrated) or vector grid.
 pub fn resolve_texture_resource(
     map_name: &str,
     mode: MapImageryMode,
     native_fallback_res: usize,
 ) -> ResolvedTile {
     if !crate::hud::custom_map_ui_enabled() {
-        return fallback_tile(native_fallback_res);
-    }
-    let want_terrain = mode == MapImageryMode::Terrain;
-    // Zero-network local cooked ARK map texture first!
-    let cooked_res = crate::hud::ark_ui::resolve_local_map_tex(map_name, want_terrain);
-    if cooked_res >= 0x10000 {
-        return ResolvedTile {
-            tex_res: cooked_res,
-            meta: TileMeta::default(),
-            source: TileSource::NativeMap,
-        };
-    }
-    if native_fallback_res >= 0x10000 {
-        return fallback_tile(native_fallback_res);
+        return fallback_tile(map_name, native_fallback_res);
     }
     let slug = sanitize_map_slug(map_name);
     ensure_requested(&slug, mode);
@@ -297,7 +327,7 @@ pub fn resolve_texture_resource(
     let mut mgr = match manager().lock() {
         Ok(g) => g,
         Err(_) => {
-            return fallback_tile(native_fallback_res);
+            return local_or_fallback_tile(map_name, native_fallback_res);
         }
     };
 
@@ -339,21 +369,42 @@ pub fn resolve_texture_resource(
         };
     }
     let other = 1 - want;
-    if let Some(u) = mgr.uploaded.get(&other) {
-        return ResolvedTile {
-            tex_res: u.tex_res,
-            meta: u.meta,
-            source: if other == 0 { TileSource::CustomStylized } else { TileSource::CustomTerrain },
-        };
+    let other_tile = mgr.uploaded.get(&other).map(|u| ResolvedTile {
+        tex_res: u.tex_res,
+        meta: u.meta,
+        source: if other == 0 { TileSource::CustomStylized } else { TileSource::CustomTerrain },
+    });
+    drop(mgr);
+
+    // Immediate calibrated local cooked ARK parchment fallback (zero hitch while custom tile loads,
+    // and guarantees toggling `T` to Stylized never stays stuck showing Terrain).
+    let local = local_or_fallback_tile(map_name, native_fallback_res);
+    if local.tex_res >= 0x10000 {
+        return local;
     }
-    fallback_tile(native_fallback_res)
+
+    other_tile.unwrap_or(local)
 }
 
-fn fallback_tile(native_fallback_res: usize) -> ResolvedTile {
+fn local_or_fallback_tile(map_name: &str, native_fallback_res: usize) -> ResolvedTile {
+    // Always pass `terrain = true` to `resolve_local_map_tex` so The Island resolves the 2048x2048
+    // `pagesTopSnow_Drawn_MAP_BC` texture matching `PARCHMENT_TILE_META` (not the 768x768 `SpawnMapFilled`).
+    let cooked_res = crate::hud::ark_ui::resolve_local_map_tex(map_name, true);
+    if cooked_res >= 0x10000 {
+        return ResolvedTile {
+            tex_res: cooked_res,
+            meta: native_map_tile_meta(map_name),
+            source: TileSource::NativeMap,
+        };
+    }
+    fallback_tile(map_name, native_fallback_res)
+}
+
+fn fallback_tile(map_name: &str, native_fallback_res: usize) -> ResolvedTile {
     if native_fallback_res >= 0x10000 {
         ResolvedTile {
             tex_res: native_fallback_res,
-            meta: TileMeta::default(),
+            meta: native_map_tile_meta(map_name),
             source: TileSource::NativeMap,
         }
     } else {
@@ -802,8 +853,44 @@ mod tests {
 
     #[test]
     fn fallback_chain_prefers_native_over_vector_grid() {
-        assert_eq!(fallback_tile(0x1234_5678).source, TileSource::NativeMap);
-        assert_eq!(fallback_tile(0).source, TileSource::VectorGrid);
+        let native = fallback_tile("TheIsland", 0x1234_5678);
+        assert_eq!(native.source, TileSource::NativeMap);
+        assert_eq!(native.meta, PARCHMENT_TILE_META);
+
+        let grid = fallback_tile("TheIsland", 0);
+        assert_eq!(grid.source, TileSource::VectorGrid);
+        assert_eq!(grid.meta, TileMeta::default());
+    }
+
+    #[test]
+    fn native_map_tile_meta_calibrates_all_six_maps_and_aligns_10_to_90_grid() {
+        for map in ["TheIsland", "Ragnarok", "Aberration_P", "Extinction", "Genesis", "Gen2"] {
+            assert_eq!(
+                native_map_tile_meta(map),
+                PARCHMENT_TILE_META,
+                "expected calibrated pagesTop TileMeta for {map}"
+            );
+        }
+        assert_eq!(native_map_tile_meta("CustomModArena"), TileMeta::default());
+
+        // Verify exact 10..90 grid alignment on The Island's raw pagesTopSnow_Drawn_MAP_BC:
+        // Measured Lon 10..90 = 0.1143..0.9048, Lat 10..90 = 0.1162..0.8926.
+        let meta = native_map_tile_meta("TheIsland");
+        let [u10, v10] = map_gps_uv_to_tile_uv(0.1, 0.1, meta);
+        let [u50, v50] = map_gps_uv_to_tile_uv(0.5, 0.5, meta);
+        let [u90, v90] = map_gps_uv_to_tile_uv(0.9, 0.9, meta);
+        assert!((u10 - 0.11431).abs() < 1e-4, "Lon 10 UV mismatch: {u10}");
+        assert!((v10 - 0.11616).abs() < 1e-4, "Lat 10 UV mismatch: {v10}");
+        assert!((u50 - 0.50955).abs() < 1e-4, "Lon 50 UV mismatch: {u50}");
+        assert!((v50 - 0.50440).abs() < 1e-4, "Lat 50 UV mismatch: {v50}");
+        assert!((u90 - 0.90479).abs() < 1e-4, "Lon 90 UV mismatch: {u90}");
+        assert!((v90 - 0.89264).abs() < 1e-4, "Lat 90 UV mismatch: {v90}");
+
+        // Rectified custom terrain PNGs use identity [0..1] TileMeta so GPS 10..90 -> 0.1..0.9 directly.
+        let [ru10, rv10] = map_gps_uv_to_tile_uv(0.1, 0.1, TileMeta::default());
+        let [ru90, rv90] = map_gps_uv_to_tile_uv(0.9, 0.9, TileMeta::default());
+        assert!((ru10 - 0.1).abs() < 1e-6 && (rv10 - 0.1).abs() < 1e-6);
+        assert!((ru90 - 0.9).abs() < 1e-6 && (rv90 - 0.9).abs() < 1e-6);
     }
 
     #[test]

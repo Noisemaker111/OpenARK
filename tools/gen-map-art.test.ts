@@ -160,16 +160,18 @@ describe("PNG encoding, header validation, and GPS rectification", () => {
     }
     const sty = renderStylizedMap(src, null, w, h);
     const ter = renderTerrainMap(src, null, w, h, MAP_ART_SPECS.TheIsland);
-    let meanSty = 0;
-    let meanTer = 0;
+    // Ocean corner (x=1, y=1) in vibrant Terrain mode must be rich bathymetric blue (B >> R)
+    const oceanP = (1 * w + 1) * 4;
+    expect(ter[oceanP + 2]).toBeGreaterThan(140);
+    expect(ter[oceanP + 2] - ter[oceanP]).toBeGreaterThan(90);
+    // Land center (x=16, y=16) in Terrain mode must differ strongly from warm beige Stylized parchment
+    let meanDiff = 0;
     for (let i = 0; i < w * h; i++) {
-      meanSty += (sty[i * 4] + sty[i * 4 + 1] + sty[i * 4 + 2]) / 3;
-      meanTer += (ter[i * 4] + ter[i * 4 + 1] + ter[i * 4 + 2]) / 3;
+      const p = i * 4;
+      meanDiff += Math.abs(sty[p] - ter[p]) + Math.abs(sty[p + 1] - ter[p + 1]) + Math.abs(sty[p + 2] - ter[p + 2]);
     }
-    meanSty /= w * h;
-    meanTer /= w * h;
-    // Terrain mode is significantly darker dark-slate than warm parchment stylized mode
-    expect(meanSty - meanTer).toBeGreaterThan(40);
+    meanDiff /= w * h;
+    expect(meanDiff).toBeGreaterThan(80);
   });
 });
 
