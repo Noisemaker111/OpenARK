@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { gzipSync } from "node:zlib";
 import { mainCheckout, WINDOWS_ONLY_TESTS } from "../lib/env.ts";
 import { BUN_DELTA_UNPACK, packDeltaFiles, REPO, shQuote, sshRun } from "../lib/ssh.ts";
 
@@ -14,7 +15,25 @@ export interface TargetSpec {
   /** Cross-compile for this target (the client DLL: Windows, linked by rust-lld against xwin's MSVC libs). */
   triple?: string;
   env?: string;
+  /** Extra Cargo CLI arguments applied to `cargo build --release` (not `cargo test`). */
+  buildCargoArgs?: string[];
 }
+
+/** Release-only Cargo overrides that shrink Windows client DLLs without affecting test harnesses. */
+export const DLL_RELEASE_CARGO_ARGS = [
+  "--config",
+  'profile.release.opt-level="s"',
+  "--config",
+  'profile.release.lto="thin"',
+  "--config",
+  'profile.release.strip="symbols"',
+  "--config",
+  "profile.release.codegen-units=1",
+  "--config",
+  'profile.release.panic="abort"',
+  "--config",
+  "profile.release.debug=false",
+];
 
 /** MSVC import libraries on the VPS, from `xwin splat` (see docs/benchmark.md, "Off the PC"). */
 const XWIN = "/srv/ark/xwin";
@@ -164,6 +183,7 @@ export function targetSpec(name: string, repoDir = REPO): TargetSpec {
         framePointers: false,
         triple: "x86_64-pc-windows-msvc",
         env: WIN_ENV,
+        buildCargoArgs: DLL_RELEASE_CARGO_ARGS,
       };
     }
     case "panel":
@@ -361,6 +381,10 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
   const pkgFlags = spec.packages.map((p) => `-p ${shQuote(p)}`).join(" ");
   const profileDir = (spec.triple ? `${spec.triple}/` : "") + (profile === "release" ? "release" : "fast");
   const profileFlag = (profile === "release" ? "--release" : "--profile fast") + (spec.triple ? ` --target ${spec.triple}` : "");
+  const buildExtraFlags =
+    profile === "release" && spec.buildCargoArgs?.length
+      ? " " + spec.buildCargoArgs.map((a) => shQuote(a)).join(" ")
+      : "";
   const extraPrefix = extraEnv
     ? Object.entries(extraEnv)
         .map(([k, v]) => `${k}=${shQuote(v)} `)
@@ -416,7 +440,7 @@ echo "[vps] cargo test: $((t_tst1 - t_tst0)) ms"
   const remoteScript = `${syncPrelude(workspace, wsMembers, "vps")}echo "[vps] unpack: $t_sync ms"
 
 t2=$(date +%s%3N)
-${env} nice -n 5 cargo build ${profileFlag} ${pkgFlags}
+${env} nice -n 5 cargo build ${profileFlag}${buildExtraFlags} ${pkgFlags}
 t3=$(date +%s%3N)
 echo "[vps] build (${profileFlag} ${spec.packages.join(",")}): $((t3 - t2)) ms"
 ${testCmd}${installCmd}
@@ -430,8 +454,12 @@ ${lsCmd}
       if (got.status !== 0) return got.status ?? 1;
       const local = join(REPO, "target", "vps", a.file);
       mkdirSync(join(REPO, "target", "vps"), { recursive: true });
-      writeFileSync(local, got.stdout as Buffer);
-      console.log(`[vps.ts] ${a.file} -> ${relative(REPO, local)} sha256 ${createHash("sha256").update(got.stdout as Buffer).digest("hex")}`);
+      const bufOut = got.stdout as Buffer;
+      writeFileSync(local, bufOut);
+      const gzOut = gzipSync(bufOut, { level: 9 });
+      console.log(
+        `[vps.ts] ${a.file} -> ${relative(REPO, local)} (${(bufOut.length / 1024).toFixed(1)} KB raw -> ${(gzOut.length / 1024).toFixed(1)} KB gzip, ${(bufOut.length / Math.max(1, gzOut.length)).toFixed(2)}x) sha256 ${createHash("sha256").update(bufOut).digest("hex")}`,
+      );
     }
   }
   const tEnd = performance.now();

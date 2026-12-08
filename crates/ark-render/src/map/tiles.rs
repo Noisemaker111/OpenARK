@@ -172,7 +172,11 @@ fn extract_pair(raw: &str, key: &str) -> Option<[f32; 2]> {
 }
 
 /// Requests async download/decode for `(map_name, mode)` if not already loaded or in flight.
+/// No-op when custom map UI is gated OFF (guarantees 0 bytes of map tiles downloaded).
 pub fn ensure_requested(map_name: &str, mode: MapImageryMode) {
+    if !crate::hud::custom_map_ui_enabled() {
+        return;
+    }
     let slug = sanitize_map_slug(map_name);
     let mk = mode_key(mode);
     let mut mgr = match manager().lock() {
@@ -264,6 +268,9 @@ pub fn resolve_texture_resource(
     mode: MapImageryMode,
     native_fallback_res: usize,
 ) -> ResolvedTile {
+    if !crate::hud::custom_map_ui_enabled() {
+        return fallback_tile(native_fallback_res);
+    }
     let slug = sanitize_map_slug(map_name);
     ensure_requested(&slug, mode);
 
@@ -347,6 +354,11 @@ pub fn release_all() {
         mgr.in_flight.clear();
         mgr.active_map.clear();
     }
+}
+
+#[cfg(test)]
+pub(crate) fn in_flight_count() -> usize {
+    manager().lock().map(|m| m.in_flight.len()).unwrap_or(0)
 }
 
 unsafe fn unpin_uploaded(map: &mut HashMap<u8, UploadedTile>) {

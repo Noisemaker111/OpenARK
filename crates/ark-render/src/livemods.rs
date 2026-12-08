@@ -205,7 +205,9 @@ pub fn tick(live_pc: Option<*mut c_void>) {
             | "mapdraw_del" | "draw_del" | "allies" | "entities" | "death_wp"
             | "death_wp_clear" | "mapbeds" | "beds" | "mapplayers" | "plist"
             | "map_policy" | "admin" | "inspect_data" | "inspect_part" => {
-                crate::map::on_message(verb, arg)
+                if crate::hud::custom_map_ui_enabled() {
+                    crate::map::on_message(verb, arg);
+                }
             }
             "get" => {
                 let mods = ids(arg);

@@ -352,6 +352,10 @@ const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
 const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
 const WINHTTP_OPTION_DISABLE_FEATURE: u32 = 63;
 const WINHTTP_DISABLE_REDIRECTS: u32 = 0x0000_0002;
+const WINHTTP_OPTION_DECOMPRESSION: u32 = 118;
+const WINHTTP_DECOMPRESSION_FLAG_GZIP: u32 = 0x0000_0001;
+const WINHTTP_DECOMPRESSION_FLAG_DEFLATE: u32 = 0x0000_0002;
+const WINHTTP_DECOMPRESSION_ALL: u32 = WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE;
 const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
 const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
 
@@ -416,6 +420,12 @@ fn https_request(
     // Never follow HTTP redirects (prevents redirect to HTTP or another host).
     let no_redir = WINHTTP_DISABLE_REDIRECTS;
     unsafe { (w.set_option)(req, WINHTTP_OPTION_DISABLE_FEATURE, (&no_redir as *const u32).cast(), 4) };
+
+    // Request transparent gzip/deflate decompression from WinHTTP (automatically sends
+    // `Accept-Encoding: gzip, deflate` and decompresses responses before SHA-256 + Ed25519 checks).
+    // Uncompressed servers and older WinHTTP builds fall back seamlessly.
+    let decomp = WINHTTP_DECOMPRESSION_ALL;
+    unsafe { (w.set_option)(req, WINHTTP_OPTION_DECOMPRESSION, (&decomp as *const u32).cast(), 4) };
 
     let res = (|| -> Result<Vec<u8>, String> {
         let headers_w = wide(headers);
@@ -539,5 +549,13 @@ mod tests {
         assert!(validate_payload_path("https://evil.com/x.dll").is_err());
         assert!(validate_payload_path("/api/client/payload/../../etc/passwd").is_err());
         assert!(validate_payload_path("/api/client/payload/v/2/dll?redir=1").is_err());
+    }
+
+    #[test]
+    fn winhttp_decompression_constants_match_sdk() {
+        assert_eq!(WINHTTP_OPTION_DECOMPRESSION, 118);
+        assert_eq!(WINHTTP_DECOMPRESSION_FLAG_GZIP, 0x0000_0001);
+        assert_eq!(WINHTTP_DECOMPRESSION_FLAG_DEFLATE, 0x0000_0002);
+        assert_eq!(WINHTTP_DECOMPRESSION_ALL, 0x0000_0003);
     }
 }

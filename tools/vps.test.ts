@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import {
   classifyFailure,
   createPhaseWatchdog,
@@ -36,6 +37,8 @@ import {
   targetSpec,
   withCargoPath,
 } from "./vps.ts";
+import { compressDllGzip9, formatGzipRatio } from "./publish-client-dll.ts";
+import { DLL_RELEASE_CARGO_ARGS } from "./vps/build.ts";
 import { buildWarmTestmapUpSnippet, hasArkfixHotSwapSymbol } from "./vps/warm.ts";
 
 const HEAD = "4f69639aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -755,5 +758,24 @@ describe("shared Bun delta unpacker & ark env parser", () => {
     expect(legacy?.tools).toEqual({});
     expect(legacy?.live_maps).toEqual([]);
     expect(parseVpsEnvJson("not json", "1.2.3.4")).toBeNull();
+  });
+
+  test("client DLL release build spec enables opt-level=s, thin LTO, strip, cgu=1, panic=abort, debug=false and publish gzip helper roundtrips", () => {
+    const dll = targetSpec("dll");
+    expect(dll.buildCargoArgs).toEqual(DLL_RELEASE_CARGO_ARGS);
+    expect(dll.buildCargoArgs).toContain('profile.release.opt-level="s"');
+    expect(dll.buildCargoArgs).toContain('profile.release.lto="thin"');
+    expect(dll.buildCargoArgs).toContain('profile.release.strip="symbols"');
+    expect(dll.buildCargoArgs).toContain("profile.release.codegen-units=1");
+    expect(dll.buildCargoArgs).toContain('profile.release.panic="abort"');
+    expect(dll.buildCargoArgs).toContain("profile.release.debug=false");
+    expect(targetSpec("livemods").buildCargoArgs).toBeUndefined();
+    expect(targetSpec("arkfix").buildCargoArgs).toBeUndefined();
+
+    const sample = Buffer.from("ARK_PAYLOAD_BYTES_".repeat(256), "utf8");
+    const gz = compressDllGzip9(sample);
+    expect(gz.length).toBeLessThan(sample.length);
+    expect(gunzipSync(gz).equals(sample)).toBe(true);
+    expect(formatGzipRatio(1024 * 1000, 1024 * 400)).toBe("1000.0 KB raw -> 400.0 KB gzip (2.50x)");
   });
 });
