@@ -1,6 +1,7 @@
 // Offline tests for `tools/vps.ts`, `tools/lib/*`, `tools/vps/*`, and the real `tools/bench/winclient.ts` preflight & watchdog.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,7 +16,8 @@ import {
   runPreflightChecks,
 } from "./bench/winclient.ts";
 import { pingPcWarmClient, waitPcWarmReady } from "./lib/bench-ipc.ts";
-import { resolvePdbscanPath, stageTestmapName, STAGING_ARKFIX_SO } from "./lib/env.ts";
+import { parseVpsEnvJson, resolvePdbscanPath, stageTestmapName, STAGING_ARKFIX_SO } from "./lib/env.ts";
+import { BUN_DELTA_UNPACK, packDeltaFiles } from "./lib/ssh.ts";
 import {
   defaultTestTargets,
   devWorkspace,
@@ -663,5 +665,95 @@ describe("warm up staging hot-swap --arkfix auto-selection", () => {
     });
     expect(snippet).toContain("'--arkfix' '/tmp/custom-arkfix.so'");
     expect(snippet).not.toContain("auto_arkfix");
+  });
+});
+
+describe("shared Bun delta unpacker & ark env parser", () => {
+  test("BUN_DELTA_UNPACK workspace mode syncs deltas, skips unchanged, keeps Cargo.lock, and prunes deleted files", () => {
+    const root = mkdtempSync(join(tmpdir(), "ark-bun-delta-"));
+    try {
+      const src = join(root, "src");
+      const ws = join(root, "ws");
+      mkdirSync(join(src, "crates", "panel", "src", "testmap"), { recursive: true });
+      writeFileSync(join(src, "Cargo.lock"), "new-lock");
+      writeFileSync(join(src, "crates", "panel", "src", "main.rs"), "fn main() {}");
+      writeFileSync(join(src, "crates", "panel", "src", "testmap", "mod.rs"), "// new");
+
+      // Pre-seed workspace with existing Cargo.lock, unchanged main.rs, and a deleted file + nested dir.
+      mkdirSync(join(ws, "crates", "panel", "src", "olddir"), { recursive: true });
+      writeFileSync(join(ws, "Cargo.lock"), "existing-lock");
+      writeFileSync(join(ws, "crates", "panel", "src", "main.rs"), "fn main() {}");
+      writeFileSync(join(ws, "crates", "panel", "src", "testmap.rs"), "// deleted");
+      writeFileSync(join(ws, "crates", "panel", "src", "olddir", "dead.rs"), "// dead");
+
+      const { buf } = packDeltaFiles(src, ["Cargo.lock", "crates/panel/src/main.rs", "crates/panel/src/testmap/mod.rs"]);
+      const r = spawnSync(process.execPath, ["-e", BUN_DELTA_UNPACK, "--", "workspace", ws, "vps"], {
+        input: buf,
+        encoding: "utf8",
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("[vps] sync: 1 changed");
+      expect(r.stdout).toContain("2 unchanged");
+      expect(r.stdout).toContain("2 pruned");
+      expect(readFileSync(join(ws, "Cargo.lock"), "utf8")).toBe("existing-lock");
+      expect(readFileSync(join(ws, "crates", "panel", "src", "testmap", "mod.rs"), "utf8")).toBe("// new");
+      expect(existsSync(join(ws, "crates", "panel", "src", "testmap.rs"))).toBe(false);
+      expect(existsSync(join(ws, "crates", "panel", "src", "olddir"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("BUN_DELTA_UNPACK mod mode syncs mod files and prunes stale files inside mod folder", () => {
+    const root = mkdtempSync(join(tmpdir(), "ark-bun-mod-delta-"));
+    try {
+      const dist = join(root, "dist");
+      const mods = join(root, "mods");
+      mkdirSync(join(dist, "12345"), { recursive: true });
+      mkdirSync(join(mods, "12345"), { recursive: true });
+      writeFileSync(join(dist, "12345.mod"), "hdr");
+      writeFileSync(join(dist, "12345", "keep.uasset"), "v2");
+      writeFileSync(join(mods, "12345", "keep.uasset"), "v1");
+      writeFileSync(join(mods, "12345", "stale.uasset"), "old");
+
+      const { buf } = packDeltaFiles(dist, ["12345.mod", "12345/keep.uasset"]);
+      const r = spawnSync(process.execPath, ["-e", BUN_DELTA_UNPACK, "--", "mod", mods, "12345", "nonexistent-tm"], {
+        input: buf,
+        encoding: "utf8",
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("[prove] mod 12345 sync: 2 changed, 0 unchanged");
+      expect(readFileSync(join(mods, "12345", "keep.uasset"), "utf8")).toBe("v2");
+      expect(existsSync(join(mods, "12345", "stale.uasset"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("parseVpsEnvJson parses ark env --json payload and defaults missing optional fields", () => {
+    const parsed = parseVpsEnvJson(
+      JSON.stringify({
+        host: "play.example.com",
+        mem_available_mb: 12000,
+        mem_total_mb: 32000,
+        swap_used_mb: 0,
+        wine_installed_maps: ["TheIsland"],
+        missing_cluster_maps: [],
+        live_maps: [],
+        warm_clients: [],
+        payload: { version: 7, sha256: "abcdef123456", note: "ok", size: 999 },
+        tools: { bun: "/usr/local/bin/bun", watch_run: "/usr/local/bin/watch-run" },
+      }),
+      "1.2.3.4",
+    );
+    expect(parsed?.host).toBe("play.example.com");
+    expect(parsed?.tools.bun).toBe("/usr/local/bin/bun");
+    expect(parsed?.payload?.version).toBe(7);
+
+    const legacy = parseVpsEnvJson(JSON.stringify({ mem_available_mb: 8000 }), "1.2.3.4");
+    expect(legacy?.host).toBe("1.2.3.4");
+    expect(legacy?.tools).toEqual({});
+    expect(legacy?.live_maps).toEqual([]);
+    expect(parseVpsEnvJson("not json", "1.2.3.4")).toBeNull();
   });
 });

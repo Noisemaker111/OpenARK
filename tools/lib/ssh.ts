@@ -53,8 +53,8 @@ export function sshExec(remoteCmd: string, opts?: { input?: string | Buffer; cap
  * Packs files relative to `baseDir` into a framed deflate stream:
  *   4-byte u32 pathLen, path UTF-8, 32-byte sha256, 4-byte u32 dataLen, raw bytes
  *   terminated by 4-byte 0.
- * Paired remote Python unpackers compare sha256 against disk and write only changed files,
- * preserving mtimes so Cargo incremental builds stay hot.
+ * Paired remote Bun unpacker (`BUN_DELTA_UNPACK`) compares sha256 against disk and writes
+ * only changed files, preserving mtimes so Cargo incremental builds stay hot.
  */
 export function packDeltaFiles(baseDir: string, relFiles: string[]): { buf: Buffer; rawBytes: number; wireBytes: number } {
   const chunks: Buffer[] = [];
@@ -75,6 +75,126 @@ export function packDeltaFiles(baseDir: string, relFiles: string[]): { buf: Buff
   const wire = deflateSync(raw, { level: 1 });
   return { buf: wire, rawBytes, wireBytes: wire.length };
 }
+
+/**
+ * Shared Bun delta unpacker run on the VPS (`/usr/local/bin/bun`) for both:
+ *   - `workspace <ws> <label>`: syncs crate sources, preserves Cargo.lock & mtimes, and prunes
+ *     deleted files + empty dirs under synced `crates/<pkg>/{src,examples,tests}` roots.
+ *   - `mod <modsRoot> <modId> <tmName>`: syncs dev mod files to server + warm Wine client
+ *     roots and prunes stale files under `<root>/<modId>`.
+ */
+export const BUN_DELTA_UNPACK = `
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const zlib = require("node:zlib");
+const [mode, root, arg2, arg3] = process.argv.slice(1);
+const raw = zlib.inflateSync(fs.readFileSync(0));
+let off = 0;
+const rx = (n) => {
+  if (off + n > raw.length) throw new Error("eof");
+  const s = raw.subarray(off, off + n);
+  off += n;
+  return s;
+};
+const files = [];
+const seen = new Set();
+const srcRoots = new Set();
+while (true) {
+  const plen = rx(4).readUInt32LE(0);
+  if (plen === 0) break;
+  const rel = rx(plen).toString("utf8");
+  const dig = rx(32);
+  const dlen = rx(4).readUInt32LE(0);
+  const data = rx(dlen);
+  seen.add(rel);
+  files.push([rel, dig, data]);
+  const parts = rel.split("/");
+  if (parts.length >= 3 && parts[0] === "crates" && (parts[2] === "src" || parts[2] === "examples" || parts[2] === "tests")) {
+    srcRoots.add(parts.slice(0, 3).join("/"));
+  }
+}
+const shaEq = (dst, dig) => {
+  if (!fs.existsSync(dst) || !fs.statSync(dst).isFile()) return false;
+  return crypto.createHash("sha256").update(fs.readFileSync(dst)).digest().equals(dig);
+};
+const writeAtomic = (dst, data) => {
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  const tmp = dst + ".tmp";
+  fs.writeFileSync(tmp, data);
+  fs.renameSync(tmp, dst);
+};
+const pruneTree = (baseRoot, dir, keepEmptyRoot) => {
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return 0;
+  let removed = 0;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fp = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      removed += pruneTree(baseRoot, fp, false);
+    } else {
+      const rel = path.relative(baseRoot, fp).replace(/\\\\/g, "/");
+      if (!seen.has(rel)) {
+        fs.unlinkSync(fp);
+        removed += 1;
+      }
+    }
+  }
+  if (!keepEmptyRoot && fs.readdirSync(dir).length === 0) {
+    fs.rmdirSync(dir);
+  }
+  return removed;
+};
+if (mode === "workspace") {
+  let written = 0, skipped = 0, removed = 0, bytesWritten = 0;
+  for (const [rel, dig, data] of files) {
+    const dst = path.join(root, rel);
+    if (rel === "Cargo.lock" && fs.existsSync(dst) && fs.statSync(dst).isFile()) {
+      skipped += 1;
+      continue;
+    }
+    if (shaEq(dst, dig)) {
+      skipped += 1;
+      continue;
+    }
+    writeAtomic(dst, data);
+    written += 1;
+    bytesWritten += data.length;
+  }
+  for (const sr of srcRoots) {
+    removed += pruneTree(root, path.join(root, sr), true);
+  }
+  console.log(\`[\${arg2}] sync: \${written} changed (\${bytesWritten} B), \${skipped} unchanged, \${removed} pruned\`);
+} else if (mode === "mod") {
+  const modId = arg2, tmName = arg3;
+  const roots = [root];
+  const meta = \`/srv/ark/winclient/warm/\${tmName}.json\`;
+  if (fs.existsSync(meta)) {
+    try {
+      const w64 = JSON.parse(fs.readFileSync(meta, "utf8")).win64 || "";
+      const cmods = path.resolve(w64, "..", "..", "Content", "Mods");
+      if (w64 && fs.existsSync(cmods) && fs.realpathSync(cmods) !== fs.realpathSync(root)) {
+        roots.push(cmods);
+      }
+    } catch {}
+  }
+  let written = 0, skipped = 0;
+  for (const targetRoot of roots) {
+    for (const [rel, dig, data] of files) {
+      const dst = path.join(targetRoot, rel);
+      if (shaEq(dst, dig)) {
+        if (targetRoot === root) skipped += 1;
+        continue;
+      }
+      writeAtomic(dst, data);
+      if (targetRoot === root) written += 1;
+    }
+    pruneTree(targetRoot, path.join(targetRoot, modId), true);
+  }
+  console.log(\`[prove] mod \${modId} sync: \${written} changed, \${skipped} unchanged (roots=\${roots.length})\`);
+} else {
+  throw new Error("unknown delta unpack mode: " + mode);
+}
+`.trim();
 
 // ---------------------------------------------------------------------------
 // Persistent SSH multiplexer (removes ~2.2-2.6 s cold Windows ssh.exe handshake

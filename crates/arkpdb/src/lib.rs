@@ -8,6 +8,3 @@ pub mod query;
 pub mod scan;
 pub mod types;
 pub mod win_index;
-
-pub use query as analysis;
-pub use win_index as index;
