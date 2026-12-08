@@ -105,17 +105,25 @@ impl Identity {
     }
 }
 
-/// True when `viewer` may see another player `target` on the map / overhead ESP.
-/// Excludes `viewer` themselves so clients do not receive duplicate self-markers.
-pub fn can_see_other(policy: PlayersVisible, viewer: Identity, target: Identity) -> bool {
+/// True when `viewer` may see another player `target` on the map / overhead ESP,
+/// accounting for tribe alliances (`FTribeData::TribeAlliances`) under `PlayersVisible::Tribe`.
+pub fn can_see_other_or_ally(policy: PlayersVisible, viewer: Identity, target: Identity, is_ally: bool) -> bool {
     if viewer.same_player(target) {
         return false;
     }
     match policy {
         PlayersVisible::Off => false,
-        PlayersVisible::Tribe => viewer.tribe_id >= WILD_TEAM_MAX && viewer.tribe_id == target.tribe_id,
+        PlayersVisible::Tribe => {
+            is_ally || (viewer.tribe_id >= WILD_TEAM_MAX && viewer.tribe_id == target.tribe_id)
+        }
         PlayersVisible::All => true,
     }
+}
+
+/// True when `viewer` may see another player `target` on the map / overhead ESP.
+/// Excludes `viewer` themselves so clients do not receive duplicate self-markers.
+pub fn can_see_other(policy: PlayersVisible, viewer: Identity, target: Identity) -> bool {
+    can_see_other_or_ally(policy, viewer, target, false)
 }
 
 /// True when `viewer` is permitted to inspect `target`'s live loadout and pets/mount.
@@ -186,7 +194,7 @@ pub fn encode_mapmeta(policy: MapPolicy, is_admin: bool) -> String {
     ark_contracts::map_social::encode_mapmeta(MapMeta {
         players_visible: policy.players_visible,
         is_admin,
-        bed_remote_wake: policy.bed_remote_wake.is_enabled(),
+        bed_remote_wake: policy.bed_remote_wake.is_enabled() || is_admin,
     })
 }
 
@@ -204,13 +212,14 @@ pub fn encode_death_wp(id: u32, loc: [f32; 3], has_bag: bool, expires_unix_s: u6
 // Command parsing, suicide target safety, and admin teleport gating
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SocialCmd {
     Suicide,
     PlayersReq,
     DeathWpClear,
     AdminTp { target_id: u64 },
     AdminBring { target_id: u64 },
+    AdminTpXY { x: f32, y: f32 },
 }
 
 pub fn is_social_command(text: &str) -> bool {
@@ -218,6 +227,8 @@ pub fn is_social_command(text: &str) -> bool {
     t == "arkmods suicide"
         || t == "arkmods players_req"
         || t == "arkmods death_wp_clear"
+        || t.starts_with("arkmods death_wp_clear ")
+        || t.starts_with("arkmods maptp_xy ")
         || t.starts_with("arkmods maptp ")
         || t.starts_with("arkmods admintp ")
         || t.starts_with("arkmods mapbring ")
@@ -232,11 +243,20 @@ pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
     if rest == "players_req" {
         return Some(SocialCmd::PlayersReq);
     }
-    if rest == "death_wp_clear" {
+    if rest == "death_wp_clear" || rest.starts_with("death_wp_clear ") {
         return Some(SocialCmd::DeathWpClear);
     }
     let (verb, arg) = rest.split_once(' ')?;
     let arg = arg.trim();
+    if verb == "maptp_xy" {
+        let mut it = arg.split_whitespace();
+        let x = it.next()?.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7)?;
+        let y = it.next()?.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7)?;
+        if it.next().is_some() {
+            return None;
+        }
+        return Some(SocialCmd::AdminTpXY { x, y });
+    }
     if arg.is_empty() || arg.contains(char::is_whitespace) {
         return None;
     }
@@ -389,6 +409,44 @@ pub fn authorize_admin_tp(
     Ok(TeleportPlan { dest, yaw: target_yaw })
 }
 
+/// Fail-closed admin click-anywhere map teleport authorization (`arkmods maptp_xy <x> <y>`).
+/// Strictly requires `is_admin == Some(true)`. Uses traced ground Z when available, or
+/// falls back safely to `+250 uu` above water (`Z=0`) / current player Z.
+#[allow(clippy::too_many_arguments)]
+pub fn authorize_admin_tp_xy(
+    is_admin: Option<bool>,
+    sender_alive: bool,
+    x: f32,
+    y: f32,
+    ground_z: Option<f32>,
+    fallback_z: f32,
+    extra_z: f32,
+    yaw: f32,
+) -> Result<TeleportPlan, AdminTpError> {
+    if is_admin != Some(true) {
+        return Err(AdminTpError::NotAdmin);
+    }
+    if !sender_alive {
+        return Err(AdminTpError::SenderNotAlive);
+    }
+    if !x.is_finite() || !y.is_finite() || x.abs() >= 1e7 || y.abs() >= 1e7 {
+        return Err(AdminTpError::InvalidTarget);
+    }
+    let base_z = match ground_z {
+        Some(gz) if gz.is_finite() && gz.abs() < 1e6 => gz + 120.0,
+        _ => {
+            let safe_fb = if fallback_z.is_finite() && fallback_z.abs() < 1e6 {
+                fallback_z.max(0.0)
+            } else {
+                0.0
+            };
+            safe_fb + 250.0
+        }
+    };
+    let safe_yaw = if yaw.is_finite() { yaw } else { 0.0 };
+    Ok(TeleportPlan { dest: [x, y, base_z + extra_z.max(0.0)], yaw: safe_yaw })
+}
+
 #[cfg(target_os = "linux")]
 pub use live::{client_command, current_policy, sync_player, tick};
 
@@ -412,6 +470,20 @@ mod live {
     const LINUX_PRIMAL_CHAR_SUICIDE: usize = 0xa020d0;
     const LINUX_PRIMAL_CHAR_SUICIDE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x89, 0xfb];
     const LINUX_PRIMAL_CHAR_SUICIDE_VSLOT: usize = 616;
+
+    /// Verified Linux `UWorld::LineTraceSingle` (`0x2aad860`), `FCollisionQueryParams` ctor
+    /// (`0x2a9d7d0`), and `FCollisionResponseParams::DefaultResponseParam` (`0x5999008`).
+    const LINUX_WORLD_LINE_TRACE_SINGLE: usize = 0x2aad860;
+    const LINUX_WORLD_LINE_TRACE_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x10, 0x0f, 0x28, 0xe0];
+    const LINUX_QUERY_PARAMS_CTOR: usize = 0x2a9d7d0;
+    const LINUX_QUERY_PARAMS_CTOR_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50];
+    const LINUX_DEFAULT_RESPONSE_PARAM: usize = 0x5999008;
+    const HIT_IMPACT_POINT_OFF: usize = 0x20;
+
+    /// Verified `FTribeData::TribeAlliances` (+0x70) and `FTribeAlliance` layout (size 72, MembersTribeID +0x28).
+    const TRIBE_DATA_ALLIANCES_OFF: usize = 0x70;
+    const TRIBE_ALLIANCE_SIZE: usize = 72;
+    const TRIBE_ALLIANCE_MEMBERS_ID_OFF: usize = 0x28;
 
     // Delta-only stream up to 10 Hz (matches livemods' 100 ms pass) so out-of-relevancy
     // friends move smoothly; idle players produce zero wire messages between 5 s keepalives.
@@ -511,6 +583,51 @@ mod live {
         0
     }
 
+    /// Reads world-space location (`ComponentToWorld.Translation` at `+0xe0`) FIRST so mounted,
+    /// carried, chair, or raft actors never report local `(0, 0, 0)`, falling back to
+    /// `RelativeLocation` only when `ComponentToWorld` is unavailable or uninitialized.
+    fn world_location_yaw(actor: usize) -> Option<([f32; 3], f32)> {
+        let rel = actor_location_yaw(actor);
+        let yaw = rel.map_or(0.0, |(_, y)| if y.is_finite() { y } else { 0.0 });
+        if let Some(v) = actor_root_location(actor) {
+            let arr = [v.x, v.y, v.z];
+            if arr.iter().all(|c| c.is_finite()) && (arr[0] != 0.0 || arr[1] != 0.0 || arr[2] != 0.0) {
+                return Some((arr, yaw));
+            }
+        }
+        rel.filter(|(p, _)| p.iter().all(|c| c.is_finite()))
+    }
+
+    /// Reads the player's allied tribe IDs from `AShooterPlayerState::MyTribeData.TribeAlliances` (`+0x70`).
+    fn allied_tribe_ids(p: Player) -> HashSet<i32> {
+        let mut out = HashSet::new();
+        if !unsafe { is_valid_uobj(p.state) } {
+            return out;
+        }
+        let Some(td_off) = reflect::offset(p.state, "MyTribeData") else {
+            return out;
+        };
+        let (alliances_ptr, num) = unsafe { read_tarray(p.state + td_off + TRIBE_DATA_ALLIANCES_OFF) };
+        if alliances_ptr.is_null() || num == 0 || num > 128 {
+            return out;
+        }
+        for i in 0..num {
+            let entry = (alliances_ptr as usize) + i * TRIBE_ALLIANCE_SIZE;
+            let (members_ptr, m_num) = unsafe { read_tarray(entry + TRIBE_ALLIANCE_MEMBERS_ID_OFF) };
+            if members_ptr.is_null() || m_num == 0 || m_num > 256 {
+                continue;
+            }
+            let ids = members_ptr as *const u32;
+            for j in 0..m_num {
+                let tid = unsafe { *ids.add(j) } as i32;
+                if tid >= WILD_TEAM_MAX {
+                    out.insert(tid);
+                }
+            }
+        }
+        out
+    }
+
     fn snapshot_player(p: Player) -> Option<PlayerSnapshot> {
         let id = identity_of(p);
         let name = clean_wire_name(&players::name(p), 32);
@@ -519,9 +636,7 @@ mod live {
         let alive = !dead && survivor != 0;
         let loc_actor = if dino != 0 { dino } else { survivor };
         let (pos, yaw) = if loc_actor != 0 {
-            actor_location_yaw(loc_actor)
-                .or_else(|| actor_root_location(loc_actor).map(|v| ([v.x, v.y, v.z], 0.0)))
-                .unwrap_or(([0.0; 3], 0.0))
+            world_location_yaw(loc_actor).unwrap_or(([0.0; 3], 0.0))
         } else {
             let last = reflect::get::<[f32; 3]>(p.pc, "LastDeathLocation").unwrap_or([0.0; 3]);
             (last, 0.0)
@@ -558,13 +673,29 @@ mod live {
         out
     }
 
-    fn visible_for(policy: PlayersVisible, viewer: Identity, all: &[(Player, PlayerSnapshot)]) -> Vec<PlayerSnapshot> {
+    fn visible_for(
+        policy: PlayersVisible,
+        viewer: Identity,
+        allies: &HashSet<i32>,
+        all: &[(Player, PlayerSnapshot)],
+    ) -> Vec<PlayerSnapshot> {
         if policy == PlayersVisible::Off {
             return Vec::new();
         }
         all.iter()
-            .filter(|(_, s)| can_see_other(policy, viewer, s.id))
-            .map(|(_, s)| s.clone())
+            .filter_map(|(_, s)| {
+                let is_ally = s.id.tribe_id >= WILD_TEAM_MAX
+                    && s.id.tribe_id != viewer.tribe_id
+                    && allies.contains(&s.id.tribe_id);
+                if !can_see_other_or_ally(policy, viewer, s.id, is_ally) {
+                    return None;
+                }
+                let mut copy = s.clone();
+                if is_ally {
+                    copy.flags |= FLAG_ALLY;
+                }
+                Some(copy)
+            })
             .collect()
     }
 
@@ -588,7 +719,8 @@ mod live {
     fn push_players_to(l: &mut Live, p: Player, all: &[(Player, PlayerSnapshot)], force: bool, now: Instant) {
         send_meta_if_needed(l, p, force);
         let viewer_id = identity_of(p);
-        let visible = visible_for(l.policy.players_visible, viewer_id, all);
+        let allies = allied_tribe_ids(p);
+        let visible = visible_for(l.policy.players_visible, viewer_id, &allies, all);
         let should_send = match l.viewers.get(&p) {
             None => true,
             Some(v) => {
@@ -709,6 +841,105 @@ mod live {
         f(actor, &v, &r, false, true)
     }
 
+    /// Traces straight down from high sky (`Z = +35,000` -> `-15,000`) via Linux
+    /// `UWorld::LineTraceSingle` (`0x2aad860`) to find safe ground Z for click-anywhere admin TP.
+    fn find_ground_z(world: usize, x: f32, y: f32) -> Option<f32> {
+        if world < 0x10000
+            || !unsafe { prologue_ok(LINUX_WORLD_LINE_TRACE_SINGLE, LINUX_WORLD_LINE_TRACE_PROLOGUE) }
+            || !unsafe { prologue_ok(LINUX_QUERY_PARAMS_CTOR, LINUX_QUERY_PARAMS_CTOR_PROLOGUE) }
+        {
+            return None;
+        }
+        type ParamsCtorFn = extern "C" fn(*mut u8, u64, bool, usize);
+        type LineTraceFn = extern "C" fn(
+            usize,
+            *mut u8,
+            *const FVector,
+            *const FVector,
+            i32,
+            *const u8,
+            usize,
+            bool,
+            f32,
+        ) -> bool;
+
+        let params_ctor: ParamsCtorFn = unsafe { std::mem::transmute(LINUX_QUERY_PARAMS_CTOR) };
+        let line_trace: LineTraceFn = unsafe { std::mem::transmute(LINUX_WORLD_LINE_TRACE_SINGLE) };
+
+        #[repr(C, align(16))]
+        struct ParamsBuf([u8; 128]);
+        #[repr(C, align(16))]
+        struct HitBuf([u8; 160]);
+
+        let mut params = ParamsBuf([0u8; 128]);
+        // Passing IgnoreActor = 0 keeps FCollisionQueryParams heap-free (no destructor needed).
+        params_ctor(params.0.as_mut_ptr(), 0, false, 0);
+
+        let start = FVector { x, y, z: 35_000.0 };
+        let end = FVector { x, y, z: -15_000.0 };
+        // Try ECC_WorldStatic (0) first for terrain/structures, falling back to ECC_Visibility (2).
+        for channel in [0i32, 2i32] {
+            let mut hit = HitBuf([0u8; 160]);
+            if line_trace(
+                world,
+                hit.0.as_mut_ptr(),
+                &start,
+                &end,
+                channel,
+                params.0.as_ptr(),
+                LINUX_DEFAULT_RESPONSE_PARAM,
+                false,
+                0.0,
+            ) {
+                let pt = unsafe { *(hit.0.as_ptr().add(HIT_IMPACT_POINT_OFF) as *const [f32; 3]) };
+                if pt[2].is_finite() && pt[2].abs() < 1e6 {
+                    return Some(pt[2]);
+                }
+            }
+        }
+        None
+    }
+
+    fn handle_admin_tp_xy(gm: usize, p: Player, x: f32, y: f32) {
+        let is_adm = players::is_admin(p);
+        let (ssurv, sdino) = players::resolve_survivor(p.pc);
+        let sender_alive = ssurv != 0 && !reflect::get_bool(ssurv, "bIsDead").unwrap_or(false);
+        let actor_to_move = if sdino != 0 { sdino } else { ssurv };
+        let (cur_pos, cur_yaw) = if actor_to_move != 0 {
+            world_location_yaw(actor_to_move).unwrap_or(([0.0; 3], 0.0))
+        } else {
+            ([0.0; 3], 0.0)
+        };
+        let world = if gm >= 0x10000 { unsafe { get_world_from_actor(gm) } } else { game_world() };
+        let ground_z = if is_adm == Some(true) && sender_alive {
+            find_ground_z(world, x, y)
+        } else {
+            None
+        };
+        let extra_z = if sdino != 0 { 160.0 } else { 0.0 };
+        let plan = match authorize_admin_tp_xy(is_adm, sender_alive, x, y, ground_z, cur_pos[2], extra_z, cur_yaw) {
+            Ok(pl) => pl,
+            Err(e) => {
+                players::send(p, &format!("maptp_res err|{}", e.as_str()));
+                return;
+            }
+        };
+        if teleport_actor(actor_to_move, plan.dest, plan.yaw) {
+            eprintln!(
+                "livemods: map_social: admin {} teleported {} to ({:.0}, {:.0}, {:.0}) [traced={}]",
+                players::name(p),
+                if sdino != 0 { "mounted" } else { "on-foot" },
+                plan.dest[0],
+                plan.dest[1],
+                plan.dest[2],
+                ground_z.is_some(),
+            );
+            players::send(p, "maptp_res ok|xy");
+        } else {
+            players::send(p, "maptp_res err|teleport_failed");
+        }
+    }
+
     fn handle_admin_tp(p: Player, on: &[Player], target_query: u64, bring: bool) {
         let sender_id = identity_of(p);
         let is_adm = players::is_admin(p);
@@ -719,10 +950,7 @@ mod live {
                 let alive = tsurv != 0 && !reflect::get_bool(tsurv, "bIsDead").unwrap_or(false);
                 let anchor = if tdino != 0 { tdino } else { tsurv };
                 let (loc, yaw) = if anchor != 0 {
-                    actor_location_yaw(anchor)
-                        .or_else(|| actor_root_location(anchor).map(|v| ([v.x, v.y, v.z], 0.0)))
-                        .map(|(l, y)| (Some(l), y))
-                        .unwrap_or((None, 0.0))
+                    world_location_yaw(anchor).map(|(l, y)| (Some(l), y)).unwrap_or((None, 0.0))
                 } else {
                     (None, 0.0)
                 };
@@ -736,10 +964,7 @@ mod live {
         let (anchor_loc, anchor_yaw, extra_z) = if bring {
             let s_actor = if sdino != 0 { sdino } else { ssurv };
             let (sloc, syaw) = if s_actor != 0 {
-                actor_location_yaw(s_actor)
-                    .or_else(|| actor_root_location(s_actor).map(|v| ([v.x, v.y, v.z], 0.0)))
-                    .map(|(l, y)| (Some(l), y))
-                    .unwrap_or((None, 0.0))
+                world_location_yaw(s_actor).map(|(l, y)| (Some(l), y)).unwrap_or((None, 0.0))
             } else {
                 (None, 0.0)
             };
@@ -861,8 +1086,8 @@ mod live {
         }
     }
 
-    /// Handles `arkmods suicide`, `maptp`/`admintp`, `mapbring`/`adminbring`, `players_req`, `death_wp_clear`.
-    pub fn client_command(dir: &Path, _gm: usize, p: Player, on: &[Player], text: &str) {
+    /// Handles `arkmods suicide`, `maptp`/`admintp`, `maptp_xy`, `mapbring`/`adminbring`, `players_req`, `death_wp_clear`.
+    pub fn client_command(dir: &Path, gm: usize, p: Player, on: &[Player], text: &str) {
         let Some(cmd) = parse_social_command(text) else {
             eprintln!("livemods: map_social: ignored malformed command: {text}");
             return;
@@ -888,6 +1113,7 @@ mod live {
             }
             SocialCmd::AdminTp { target_id } => handle_admin_tp(p, on, target_id, false),
             SocialCmd::AdminBring { target_id } => handle_admin_tp(p, on, target_id, true),
+            SocialCmd::AdminTpXY { x, y } => handle_admin_tp_xy(gm, p, x, y),
         }
     }
 
@@ -1157,11 +1383,11 @@ mod tests {
         assert_eq!(decoded[0].flags, FLAG_ALIVE);
         assert_eq!(decoded[0].name, "Survivor_1bad");
 
-        // Round-trip `mapmeta` through shared contract.
+        // Round-trip `mapmeta` through shared contract (admin automatically gets keep-inventory bed teleport).
         let meta_wire = encode_mapmeta(
             MapPolicy {
                 players_visible: PlayersVisible::All,
-                bed_remote_wake: BedRemoteWake::Teleport,
+                bed_remote_wake: BedRemoteWake::Off,
             },
             true,
         );
@@ -1169,5 +1395,60 @@ mod tests {
         assert_eq!(parsed_meta.players_visible, PlayersVisible::All);
         assert!(parsed_meta.is_admin);
         assert!(parsed_meta.bed_remote_wake);
+
+        // Non-admin with BedRemoteWake::Off keeps bed_remote_wake=false.
+        let non_admin_wire = encode_mapmeta(
+            MapPolicy {
+                players_visible: PlayersVisible::All,
+                bed_remote_wake: BedRemoteWake::Off,
+            },
+            false,
+        );
+        let parsed_non_admin = ark_contracts::map_social::decode_mapmeta(&non_admin_wire).unwrap();
+        assert!(!parsed_non_admin.is_admin && !parsed_non_admin.bed_remote_wake);
+    }
+
+    #[test]
+    fn parses_and_authorizes_admin_maptp_xy_and_death_wp_clear_with_id() {
+        assert!(is_social_command("arkmods maptp_xy 12500 -43000"));
+        assert!(is_social_command("arkmods death_wp_clear 1"));
+        assert_eq!(
+            parse_social_command("arkmods maptp_xy 12500 -43000"),
+            Some(SocialCmd::AdminTpXY { x: 12500.0, y: -43000.0 })
+        );
+        assert_eq!(parse_social_command("arkmods death_wp_clear 42"), Some(SocialCmd::DeathWpClear));
+        assert!(parse_social_command("arkmods maptp_xy 12500").is_none());
+        assert!(parse_social_command("arkmods maptp_xy 1 2 3").is_none());
+        assert!(parse_social_command("arkmods maptp_xy NaN 0").is_none());
+
+        // Fail-closed: non-admin rejected.
+        assert_eq!(
+            authorize_admin_tp_xy(Some(false), true, 100.0, 200.0, Some(500.0), 0.0, 0.0, 0.0),
+            Err(AdminTpError::NotAdmin)
+        );
+        assert_eq!(
+            authorize_admin_tp_xy(None, true, 100.0, 200.0, Some(500.0), 0.0, 0.0, 0.0),
+            Err(AdminTpError::NotAdmin)
+        );
+        assert_eq!(
+            authorize_admin_tp_xy(Some(true), false, 100.0, 200.0, Some(500.0), 0.0, 0.0, 0.0),
+            Err(AdminTpError::SenderNotAlive)
+        );
+
+        // Traced ground Z adds +120 uu (+ extra_z for mounts).
+        let traced = authorize_admin_tp_xy(Some(true), true, 12500.0, -43000.0, Some(800.0), 100.0, 160.0, 45.0).unwrap();
+        assert_eq!(traced.dest, [12500.0, -43000.0, 1080.0]);
+        assert_eq!(traced.yaw, 45.0);
+
+        // Fallback when ground trace misses: +250 uu above max(0, player Z).
+        let fb = authorize_admin_tp_xy(Some(true), true, 1000.0, 2000.0, None, -500.0, 0.0, 90.0).unwrap();
+        assert_eq!(fb.dest, [1000.0, 2000.0, 250.0]);
+
+        // Allied tribe visibility under PlayersVisible::Tribe.
+        let jon = id(1, 1, 100_001);
+        let ally_tribe = id(2, 2, 200_002);
+        assert!(!can_see_other_or_ally(PlayersVisible::Tribe, jon, ally_tribe, false));
+        assert!(can_see_other_or_ally(PlayersVisible::Tribe, jon, ally_tribe, true));
+        assert!(!can_see_other_or_ally(PlayersVisible::Off, jon, ally_tribe, true));
     }
 }

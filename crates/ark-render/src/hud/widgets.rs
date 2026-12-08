@@ -107,6 +107,80 @@ impl Default for WorldHudSnapshot {
     }
 }
 
+/// PDB-verified offsets (`ShooterGame.pdb`):
+/// - `APlayerCameraManager::CameraCache` (`+0x04e0`) + `FCameraCacheEntry::POV` (`+0x0008`)
+///   -> `FMinimalViewInfo::Location` (`+0x04e8`) and `Rotation` (`+0x04f4`).
+/// - `APrimalCharacter::bIsDead` (`+0x08b8`, `UChar:1@bit5`, mask `0x20`).
+const CAM_CACHE_POV_LOC_OFF: usize = 0x04e8;
+const CAM_CACHE_POV_ROT_OFF: usize = 0x04f4;
+const APRIMAL_CHAR_B_IS_DEAD_OFF: usize = 0x08b8;
+const APRIMAL_CHAR_B_IS_DEAD_MASK: u8 = 0x20;
+
+/// Reads the live camera POV `(location, pitch_deg, yaw_deg)` from
+/// `APlayerController::PlayerCameraManager->CameraCache.POV` for accurate 3rd-person and
+/// `K`-camera orbit world projection.
+///
+/// # Safety
+/// Must be called on the Game Thread with a valid `AShooterPlayerController*`.
+pub unsafe fn read_camera_pov(pc: *mut c_void) -> Option<([f32; 3], f32, f32)> {
+    if (pc as usize) < 0x10000 {
+        return None;
+    }
+    let cam_mgr: *const c_void = unsafe { read(pc, APlayerController_PlayerCameraManager) };
+    if (cam_mgr as usize) < 0x10000 {
+        return None;
+    }
+    let loc: [f32; 3] = unsafe { read(cam_mgr, CAM_CACHE_POV_LOC_OFF) };
+    let rot: [f32; 3] = unsafe { read(cam_mgr, CAM_CACHE_POV_ROT_OFF) };
+    if loc.iter().all(|v| v.is_finite())
+        && (loc[0] != 0.0 || loc[1] != 0.0 || loc[2] != 0.0)
+        && rot[0].is_finite()
+        && rot[1].is_finite()
+    {
+        Some((loc, rot[0], rot[1]))
+    } else {
+        None
+    }
+}
+
+/// Returns `true` when the local survivor pawn exists and `APrimalCharacter::bIsDead` (`+0x08b8` bit 5) is clear.
+/// Prevents Death Skull proximity auto-clear from deleting the skull while dead on the respawn screen!
+///
+/// # Safety
+/// Must be called on the Game Thread with a valid `AShooterPlayerController*`.
+pub unsafe fn is_local_player_alive(pc: *mut c_void) -> bool {
+    if (pc as usize) < 0x10000 {
+        return false;
+    }
+    let pawn = pawn_of(pc);
+    let survivor = FNS
+        .get()
+        .and_then(|f| f.get_player_char)
+        .map(|g| unsafe { g(pc) })
+        .filter(|p| (*p as usize) >= 0x10000)
+        .unwrap_or(pawn);
+    if (survivor as usize) < 0x10000 {
+        return false;
+    }
+    let flags: u8 = unsafe { read(survivor, APRIMAL_CHAR_B_IS_DEAD_OFF) };
+    (flags & APRIMAL_CHAR_B_IS_DEAD_MASK) == 0
+}
+
+/// Pure fallback chain for resolving local `tribe_id` when mounted on a dino or in a tribe.
+pub fn resolve_local_tribe_id(
+    my_tribe_data_id: i32,
+    ps_targeting_team: i32,
+    survivor_targeting_team: i32,
+    pawn_targeting_team: i32,
+) -> i32 {
+    for cand in [my_tribe_data_id, ps_targeting_team, survivor_targeting_team, pawn_targeting_team] {
+        if cand >= 50_000 {
+            return cand;
+        }
+    }
+    0
+}
+
 /// Reads the live UE4 world state on the Game Thread in microseconds with zero allocations on hot paths.
 ///
 /// # Safety
@@ -133,26 +207,47 @@ pub unsafe fn read_world_snapshot(pc: *mut c_void) -> Option<WorldHudSnapshot> {
         }
     }
     let ctrl_rot: [f32; 3] = unsafe { read(pc, AController_ControlRotation) };
-    snap.camera_pitch_deg = if ctrl_rot[0].is_finite() { ctrl_rot[0] } else { 0.0 };
-    snap.camera_yaw_deg = if ctrl_rot[1].is_finite() { ctrl_rot[1] } else { snap.player_yaw_deg };
+    if let Some((_, pitch, yaw)) = unsafe { read_camera_pov(pc) } {
+        snap.camera_pitch_deg = pitch;
+        snap.camera_yaw_deg = yaw;
+    } else {
+        snap.camera_pitch_deg = if ctrl_rot[0].is_finite() { ctrl_rot[0] } else { 0.0 };
+        snap.camera_yaw_deg = if ctrl_rot[1].is_finite() { ctrl_rot[1] } else { snap.player_yaw_deg };
+    }
     let cheat_word: u32 = unsafe { read(pc, ABasePlayerController_bCheatEnabled) };
     snap.is_admin = (cheat_word & ABasePlayerController_bCheatEnabled_MASK) != 0;
 
-    // Player identity (Steam64 ID + TribeID) for 4-tier sharing
+    // Live survivor character (needed both for mounted tribe fallback and biome/temperature)
+    let survivor = f
+        .get_player_char
+        .map(|g| unsafe { g(pc) })
+        .filter(|p| (*p as usize) >= 0x10000)
+        .unwrap_or(pawn);
+
+    // Player identity (Steam64 ID + TribeID) for 4-tier sharing:
+    // MyTribeData.TribeID -> ps->TargetingTeam -> survivor->TargetingTeam -> pawn->TargetingTeam
     let ps: *const c_void = unsafe { read(pc, AController_PlayerState) };
+    let mut td_id = 0i32;
+    let mut ps_team = 0i32;
     if (ps as usize) >= 0x10000 {
         let uid_ptr: *const c_void = unsafe { read(ps, APlayerState_UniqueId) };
         if (uid_ptr as usize) >= 0x10000 {
             snap.steam_id = unsafe { read(uid_ptr, FUniqueNetIdSteamOrEOS_UniqueIdAsUint64) };
         }
-        snap.tribe_id = unsafe { read(ps, AShooterPlayerState_MyTribeData + FTribeData_TribeID) };
-        if snap.tribe_id == 0 {
-            let team: i32 = unsafe { read(pawn, AActor_TargetingTeam) };
-            if team >= 50_000 {
-                snap.tribe_id = team;
-            }
-        }
+        td_id = unsafe { read(ps, AShooterPlayerState_MyTribeData + FTribeData_TribeID) };
+        ps_team = unsafe { read(ps, AActor_TargetingTeam) };
     }
+    let surv_team = if (survivor as usize) >= 0x10000 {
+        unsafe { read::<i32>(survivor, AActor_TargetingTeam) }
+    } else {
+        0
+    };
+    let pawn_team = if (pawn as usize) >= 0x10000 {
+        unsafe { read::<i32>(pawn, AActor_TargetingTeam) }
+    } else {
+        0
+    };
+    snap.tribe_id = resolve_local_tribe_id(td_id, ps_team, surv_team, pawn_team);
 
     let world = f.get_world.map(|g| unsafe { g(pc) }).unwrap_or(std::ptr::null_mut());
     if (world as usize) >= 0x10000 {
@@ -224,13 +319,7 @@ pub unsafe fn read_world_snapshot(pc: *mut c_void) -> Option<WorldHudSnapshot> {
             }
         }
 
-        // Live survivor character for biome & temperature
-        let survivor = f
-            .get_player_char
-            .map(|g| unsafe { g(pc) })
-            .filter(|p| (*p as usize) >= 0x10000)
-            .unwrap_or(pawn);
-
+        // Live survivor biome & temperature (reuses `survivor` resolved above)
         if let Some(gb) = f.get_biome {
             let vol = unsafe { gb(survivor) };
             if (vol as usize) >= 0x10000 {
@@ -418,5 +507,11 @@ mod tests {
             format_coords_biome(54.2, 48.7, "Redwoods", Some(22.0), true, false),
             "54.2, 48.7  72F"
         );
+        // Mounted tribe_id fallback prefers MyTribeData -> PlayerState -> Survivor -> Pawn.
+        assert_eq!(resolve_local_tribe_id(100_001, 200_002, 300_003, 400_004), 100_001);
+        assert_eq!(resolve_local_tribe_id(0, 200_002, 300_003, 400_004), 200_002);
+        assert_eq!(resolve_local_tribe_id(0, 0, 300_003, 400_004), 300_003);
+        assert_eq!(resolve_local_tribe_id(0, 0, 0, 400_004), 400_004);
+        assert_eq!(resolve_local_tribe_id(0, 10, 20, 30), 0);
     }
 }

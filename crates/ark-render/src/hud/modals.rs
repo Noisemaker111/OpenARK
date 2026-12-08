@@ -230,11 +230,39 @@ impl MapBedPin {
     }
 }
 
-/// Decodes `mapbeds` / `beds` from `livemods`:
-/// accepts both `id|x|y|z|cooldown_s|is_bag|name;...` (blueprint) and `id|name|x|y|z|cooldown_s|is_bag;...`.
+/// Parses an optional leading `<seq>/<total> ` chunk prefix (e.g. `"1/1 "` or `"2/3 "`).
+fn parse_beds_chunk_header(raw: &str) -> (usize, usize, &str) {
+    let trimmed = raw.trim_start();
+    let stripped = trimmed
+        .strip_prefix("mapbeds ")
+        .or_else(|| trimmed.strip_prefix("beds "))
+        .unwrap_or(trimmed)
+        .trim_start();
+    if let Some((head, rest)) = stripped.split_once(char::is_whitespace) {
+        if let Some((seq_s, tot_s)) = head.split_once('/') {
+            if let (Ok(seq), Ok(tot)) = (seq_s.parse::<usize>(), tot_s.parse::<usize>()) {
+                if seq >= 1 && tot >= seq && tot <= 64 {
+                    return (seq, tot, rest.trim());
+                }
+            }
+        }
+    } else if let Some((seq_s, tot_s)) = stripped.split_once('/') {
+        if let (Ok(seq), Ok(tot)) = (seq_s.parse::<usize>(), tot_s.parse::<usize>()) {
+            if seq >= 1 && tot >= seq && tot <= 64 {
+                return (seq, tot, "");
+            }
+        }
+    }
+    (1, 1, stripped.trim())
+}
+
+/// Decodes `mapbeds` / `beds` from `livemods`, stripping any `<seq>/<total> ` chunk prefix so
+/// Bed #1 is NEVER dropped: accepts both `id|x|y|z|cooldown_s|is_bag|name;...` and
+/// `id|name|x|y|z|cooldown_s|is_bag;...`.
 pub fn decode_beds_msg(arg: &str) -> Vec<MapBedPin> {
+    let (_, _, body) = parse_beds_chunk_header(arg);
     let mut out = Vec::new();
-    for entry in arg.split(';') {
+    for entry in body.split(';') {
         let e = entry.trim();
         if e.is_empty() {
             continue;
@@ -288,6 +316,53 @@ pub fn decode_beds_msg(arg: &str) -> Vec<MapBedPin> {
         });
     }
     out
+}
+
+/// Stateful multi-chunk reassembler for `mapbeds <seq>/<total> <entries>` so multi-chunk bed lists
+/// commit atomically without dropping Bed #1 or overwriting prior chunks.
+#[derive(Clone, Debug, Default)]
+pub struct MapBedsAssembler {
+    expected_total: usize,
+    received: Vec<bool>,
+    chunks: Vec<Vec<MapBedPin>>,
+}
+
+impl MapBedsAssembler {
+    pub fn reset(&mut self) {
+        self.expected_total = 0;
+        self.received.clear();
+        self.chunks.clear();
+    }
+
+    pub fn push(&mut self, arg: &str) -> Option<Vec<MapBedPin>> {
+        let (seq, total, _) = parse_beds_chunk_header(arg);
+        let pins = decode_beds_msg(arg);
+        if total <= 1 {
+            self.reset();
+            return Some(pins);
+        }
+        if seq == 0 || seq > total || total > 64 {
+            return None;
+        }
+        if seq == 1 || total != self.expected_total {
+            self.expected_total = total;
+            self.received = vec![false; total];
+            self.chunks = vec![Vec::new(); total];
+        }
+        let idx = seq - 1;
+        self.chunks[idx] = pins;
+        self.received[idx] = true;
+        if self.received.iter().all(|&ok| ok) {
+            let mut merged = Vec::new();
+            for mut part in self.chunks.drain(..) {
+                merged.append(&mut part);
+            }
+            self.reset();
+            Some(merged)
+        } else {
+            None
+        }
+    }
 }
 
 /// Exact 72-byte `FSpawnPointInfo` layout verified in `ShooterGame.pdb` (Section 4.1).
@@ -385,11 +460,22 @@ pub struct BedWakeModalHit {
     pub confirm_btn: ModalRect,
 }
 
+#[allow(dead_code)]
 pub fn draw_bed_wake_modal(
     list: &mut DrawList,
     state: &BedWakeModalState,
     gps: GpsConfig,
     cursor: [f32; 2],
+) -> Option<BedWakeModalHit> {
+    draw_bed_wake_modal_with_mode(list, state, gps, cursor, false)
+}
+
+pub fn draw_bed_wake_modal_with_mode(
+    list: &mut DrawList,
+    state: &BedWakeModalState,
+    gps: GpsConfig,
+    cursor: [f32; 2],
+    teleport_mode: bool,
 ) -> Option<BedWakeModalHit> {
     let bed = state.target.as_ref()?;
 
@@ -401,10 +487,20 @@ pub fn draw_bed_wake_modal(
     let y = ((list.clip_y - h) * 0.5).floor();
 
     draw_ark_panel(list, x, y, w, h, 0.92, true);
-    draw_ark_header_centered(list, x + w * 0.5, y + 25.0, "FAST TRAVEL", 0.95);
+    draw_ark_header_centered(
+        list,
+        x + w * 0.5,
+        y + 25.0,
+        if teleport_mode { "TELEPORT TO BED" } else { "FAST TRAVEL" },
+        0.95,
+    );
     draw_ark_divider(list, x + 22.0, y + 46.0, w - 44.0);
 
-    let title = format!("Wake up at {}?", bed.name);
+    let title = if teleport_mode {
+        format!("Teleport to {}?", bed.name)
+    } else {
+        format!("Wake up at {}?", bed.name)
+    };
     let (lat, lon) = gps.world_to_lat_lon(bed.world[0], bed.world[1]);
     let kind_lbl = if bed.is_sleeping_bag { "Sleeping Bag (single use)" } else { "Bed" };
     let status = bed.cooldown_label();
@@ -475,10 +571,16 @@ pub fn draw_bed_wake_modal(
         confirm_btn.y,
         confirm_btn.w,
         confirm_btn.h,
-        if ready { "WAKE UP" } else { "ON COOLDOWN" },
+        if !ready {
+            "ON COOLDOWN"
+        } else if teleport_mode {
+            "TELEPORT TO BED"
+        } else {
+            "WAKE UP"
+        },
         confirm_st,
         false,
-        0.80,
+        0.76,
     );
 
     Some(BedWakeModalHit {
@@ -614,6 +716,130 @@ pub fn draw_player_context_menu(
         } else {
             palette::ARK_UI_TEXT
         };
+        let row_label: String = if act == PlayerMenuAction::AdminTeleport {
+            format!("Teleport to {}", player.name)
+        } else {
+            label.to_string()
+        };
+        list.draw_styled_text(
+            rect.x + 10.0,
+            rect.y + rect.h * 0.5,
+            &row_label,
+            TextStyle::UiSemiBold,
+            FontKind::Small,
+            0.78,
+            fg,
+            TextAlign::Left,
+            true,
+        );
+        rows.push((rect, act));
+    }
+
+    Some(PlayerContextMenuHit { rows })
+}
+
+// ---------------------------------------------------------------------------
+// 4. Right-Click Full-Map Context Menu (Admin Teleport Here + Waypoint + Ping)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapContextAction {
+    AdminTeleportHere,
+    SetWaypoint,
+    PingLocation,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MapContextMenu {
+    pub open: bool,
+    pub anchor: [f32; 2],
+    pub world_xy: [f32; 2],
+    pub lat_lon: (f32, f32),
+}
+
+impl MapContextMenu {
+    pub fn open_at(&mut self, x: f32, y: f32, world_xy: [f32; 2], lat_lon: (f32, f32)) {
+        self.open = true;
+        self.anchor = [x, y];
+        self.world_xy = world_xy;
+        self.lat_lon = lat_lon;
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+    }
+
+    pub fn items(&self, is_admin: bool) -> Vec<(MapContextAction, &'static str)> {
+        let mut items = Vec::with_capacity(3);
+        if is_admin {
+            items.push((MapContextAction::AdminTeleportHere, "Teleport Here"));
+        }
+        items.push((MapContextAction::SetWaypoint, "Set Waypoint"));
+        items.push((MapContextAction::PingLocation, "Ping Location"));
+        items
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MapContextMenuHit {
+    pub rows: Vec<(ModalRect, MapContextAction)>,
+}
+
+pub fn draw_map_context_menu(
+    list: &mut DrawList,
+    menu: &MapContextMenu,
+    is_admin: bool,
+    cursor: [f32; 2],
+) -> Option<MapContextMenuHit> {
+    if !menu.open {
+        return None;
+    }
+    let items = menu.items(is_admin);
+    let w = 196.0;
+    let header_h = 26.0;
+    let row_h = 26.0;
+    let h = header_h + items.len() as f32 * row_h + 8.0;
+    let x = menu.anchor[0].clamp(8.0, (list.clip_x - w - 8.0).max(8.0));
+    let y = menu.anchor[1].clamp(8.0, (list.clip_y - h - 8.0).max(8.0));
+
+    draw_ark_tooltip_frame(list, x, y, w, h);
+    let hdr = format!("{:04.1}, {:04.1}", menu.lat_lon.0, menu.lat_lon.1);
+    list.draw_styled_text(
+        x + 12.0,
+        y + header_h * 0.5,
+        &hdr,
+        TextStyle::HeaderGoBold,
+        FontKind::Small,
+        0.76,
+        palette::ARK_HEADER_TEXT,
+        TextAlign::Left,
+        true,
+    );
+    draw_ark_divider(list, x + 8.0, y + header_h, w - 16.0);
+
+    let mut rows = Vec::with_capacity(items.len());
+    for (i, (act, label)) in items.into_iter().enumerate() {
+        let ry = y + header_h + 4.0 + i as f32 * row_h;
+        let rect = ModalRect { x: x + 5.0, y: ry, w: w - 10.0, h: row_h - 2.0 };
+        let hovered = rect.contains(cursor[0], cursor[1]);
+        if hovered {
+            list.draw_nine_slice(
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                4.0,
+                Color::rgba(1.0, 1.0, 1.0, 0.95),
+                tex_ref(ArkUiTex::StatsBtnHover),
+            );
+        }
+        let fg = if act == MapContextAction::AdminTeleportHere {
+            Color::hex(0xFFD166, 1.0)
+        } else if hovered {
+            Color::hex(0xE6FBFF, 1.0)
+        } else {
+            palette::ARK_UI_TEXT
+        };
         list.draw_styled_text(
             rect.x + 10.0,
             rect.y + rect.h * 0.5,
@@ -628,7 +854,7 @@ pub fn draw_player_context_menu(
         rows.push((rect, act));
     }
 
-    Some(PlayerContextMenuHit { rows })
+    Some(MapContextMenuHit { rows })
 }
 
 #[cfg(test)]
@@ -683,6 +909,22 @@ mod tests {
         modal.open_for(beds[0].clone());
         assert_eq!(modal.confirm(), Some("bedwake 101".into()));
         assert!(!modal.is_open());
+
+        // Server chunked `1/1 ` prefix must NEVER drop Bed #1, and multi-chunk reassembles atomically!
+        let prefixed = decode_beds_msg("1/1 101|40000|-25000|300|0|0|Main Base;102|-10000|15000|120|60|1|Bag");
+        assert_eq!(prefixed.len(), 2);
+        assert_eq!(prefixed[0].bed_id, 101);
+        assert_eq!(prefixed[0].name, "Main Base");
+        assert_eq!(prefixed[1].bed_id, 102);
+
+        let mut asm = MapBedsAssembler::default();
+        assert!(asm.push("1/2 10|100|200|50|0|0|North").is_none());
+        let all = asm.push("2/2 20|300|400|60|15|1|South").expect("commits on final chunk");
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].bed_id, 10);
+        assert_eq!(all[1].bed_id, 20);
+        // Empty clearing frame returns empty vec.
+        assert_eq!(asm.push("1/1 "), Some(Vec::new()));
     }
 
     #[test]

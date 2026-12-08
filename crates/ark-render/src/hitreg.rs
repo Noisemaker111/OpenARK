@@ -26,12 +26,15 @@ pub const SYM_ON_IMPACT: &str = "?OnImpact_Implementation@AShooterProjectile@@UE
 pub const ON_IMPACT_PROLOGUE: [u8; 16] = [0x44, 0x88, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56];
 const SYM_GET_ACTOR: &str = "?GetActor@FHitResult@@QEBAPEAVAActor@@XZ";
 const SYM_DINO_CLASS: &str = "?StaticClass@APrimalDinoCharacter@@SAPEAVUClass@@XZ";
+const SYM_ARROW_CLASS: &str = "?StaticClass@APrimalProjectileArrow@@SAPEAVUClass@@XZ";
 const SYM_IS_A: &str = "?IsA@UObjectBaseUtility@@QEBA_NPEBVUClass@@@Z";
 const SYM_NAME_TO_STRING: &str = "?ToString@FName@@QEBAXAEAVFString@@@Z";
 const SYM_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
 const SYM_BONE_LOCATION: &str = "?GetBoneLocation@USkinnedMeshComponent@@QEBA?AVFVector@@VFName@@H@Z";
 /// Teams below this are wild creatures (ARK's split: tribes and players are above).
 const WILD_TEAM_MAX: i32 = 50_000;
+/// `AActor::Instigator` (`APawn*`) byte offset (PDB-verified on `ShooterGame.pdb`).
+const AACTOR_INSTIGATOR_OFF: usize = 0x0220;
 
 type OnImpact = unsafe extern "system" fn(*mut u8, *const u8, u8);
 type GetActor = unsafe extern "system" fn(*const u8) -> *const u8;
@@ -45,6 +48,7 @@ type BoneLocation = unsafe extern "system" fn(*const u8, *mut [f32; 3], u64, i32
 struct Fns {
     get_actor: GetActor,
     dino_class: StaticClass,
+    arrow_class: Option<StaticClass>,
     is_a: IsA,
     name_to_string: NameToString,
     free: Free,
@@ -53,8 +57,33 @@ struct Fns {
 
 static FNS: OnceLock<Fns> = OnceLock::new();
 static ORIG: AtomicUsize = AtomicUsize::new(0);
+static LOCAL_PAWN: AtomicUsize = AtomicUsize::new(0);
 /// Hits waiting for the next game tick to go to the server.
 static OUTBOX: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Records the local player's active pawn pointer (called from `livemods::tick`) so
+/// `on_impact_hook` rejects wild dino projectiles (e.g. Dilophosaur spit `ProjDilo`).
+pub fn set_local_pawn(pawn: usize) {
+    LOCAL_PAWN.store(pawn, std::sync::atomic::Ordering::Release);
+}
+
+/// Pure projectile filter deciding whether an `AShooterProjectile::OnImpact` event should emit
+/// an `arkmods hit` claim to the server. Rejects wild creature spit (`ProjDilo`) and other
+/// players' projectiles so they never trigger 52k-actor server scans or false `rejected_hits`.
+pub fn should_emit_hit_claim(
+    role_is_authority: bool,
+    is_arrow_class: bool,
+    instigator: usize,
+    local_pawn: usize,
+) -> bool {
+    if !role_is_authority {
+        return false;
+    }
+    if instigator >= 0x10000 && local_pawn >= 0x10000 && instigator != local_pawn {
+        return false;
+    }
+    is_arrow_class || (instigator >= 0x10000 && local_pawn >= 0x10000 && instigator == local_pawn)
+}
 
 pub fn install() {
     let need = [SYM_ON_IMPACT, SYM_GET_ACTOR, SYM_DINO_CLASS, SYM_IS_A, SYM_NAME_TO_STRING, SYM_FREE, SYM_BONE_LOCATION];
@@ -68,6 +97,7 @@ pub fn install() {
         Fns {
             get_actor: std::mem::transmute::<usize, GetActor>(a[1]),
             dino_class: std::mem::transmute::<usize, StaticClass>(a[2]),
+            arrow_class: sym(SYM_ARROW_CLASS).map(|p| std::mem::transmute::<usize, StaticClass>(p)),
             is_a: std::mem::transmute::<usize, IsA>(a[3]),
             name_to_string: std::mem::transmute::<usize, NameToString>(a[4]),
             free: std::mem::transmute::<usize, Free>(a[5]),
@@ -87,9 +117,11 @@ pub fn install() {
 unsafe extern "system" fn on_impact_hook(this: *mut u8, hit: *const u8, from_replication: u8) {
     if let Some(f) = FNS.get().filter(|_| !hit.is_null()) {
         let actor = unsafe { (f.get_actor)(hit) };
-        // A projectile this machine has authority over is the one this player fired; the
-        // server's copy arrives as a simulated proxy.
-        let own = unsafe { *this.add(AActor_Role) } == 3;
+        let role_auth = unsafe { *this.add(AActor_Role) } == 3;
+        let instigator = unsafe { *(this.add(AACTOR_INSTIGATOR_OFF) as *const usize) };
+        let local_pawn = LOCAL_PAWN.load(Acquire);
+        let is_arrow = f.arrow_class.is_some_and(|ac| unsafe { (f.is_a)(this, ac()) });
+        let own = should_emit_hit_claim(role_auth, is_arrow, instigator, local_pawn);
         crate::bench::note_impact(hit, actor as usize, own);
         if own
             && !actor.is_null()
@@ -170,12 +202,35 @@ pub fn forget() {
 
 #[cfg(test)]
 mod tests {
-    use super::to_local;
+    use super::{should_emit_hit_claim, to_local};
 
     #[test]
     fn local_frame_follows_the_creatures_yaw() {
         // A creature facing +Y (yaw 90): a point 100 cm in +Y is 100 cm ahead of it.
         let l = to_local([0.0, 100.0, 5.0], 90f32.to_radians());
         assert!((l[0] - 100.0).abs() < 1e-3 && l[1].abs() < 1e-3 && l[2] == 5.0);
+    }
+
+    #[test]
+    fn projectile_filter_rejects_wild_dilo_spit_and_foreign_arrows() {
+        let me = 0x0000_0200_1000_0000usize;
+        let wild_dilo = 0x0000_0200_2000_0000usize;
+        let other_player = 0x0000_0200_3000_0000usize;
+
+        // Wild Dilophosaur spit (`ProjDilo`, not arrow, instigator = wild dilo or null): REJECTED!
+        assert!(!should_emit_hit_claim(true, false, wild_dilo, me));
+        assert!(!should_emit_hit_claim(true, false, 0, me));
+        assert!(!should_emit_hit_claim(false, false, wild_dilo, me));
+
+        // Local player's arrow (both with Instigator == me and client-spawned with Instigator == 0): ACCEPTED!
+        assert!(should_emit_hit_claim(true, true, me, me));
+        assert!(should_emit_hit_claim(true, true, 0, me));
+
+        // Local player's own non-arrow projectile (`Instigator == local_pawn`): ACCEPTED!
+        assert!(should_emit_hit_claim(true, false, me, me));
+
+        // Another player's arrow (`Instigator != local_pawn`) or non-authority proxy: REJECTED!
+        assert!(!should_emit_hit_claim(true, true, other_player, me));
+        assert!(!should_emit_hit_claim(false, true, me, me));
     }
 }
