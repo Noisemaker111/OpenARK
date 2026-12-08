@@ -44,16 +44,20 @@ export interface TargetSpec {
   testBins?: Record<string, string>;
 }
 
-/** Release-only Cargo overrides that shrink Windows client DLLs (applied ONLY with `--release` / `--shrink`, e.g. `ship` & `publish-client-dll`). */
+/**
+ * Release-only Cargo overrides for Windows client DLLs (applied ONLY with `--release` / `--shrink`, e.g. `ship` & `publish-client-dll`).
+ * Measured on 12-vCPU EPYC VPS with `kache`: `cgu=16, lto=false` compiles a real `ark-render` edit in 13.18 s (0.42 s kache hit)
+ * at 2,122.0 KB raw / 886.4 KB gzip (+6.2% over the 834.7 KB `cgu=1` baseline — faster and 1.5 KB smaller gzip than `cgu=16, lto="thin"`).
+ */
 export const DLL_RELEASE_CARGO_ARGS = [
   "--config",
   'profile.release.opt-level="s"',
   "--config",
-  'profile.release.lto="thin"',
+  "profile.release.lto=false",
   "--config",
   'profile.release.strip="symbols"',
   "--config",
-  "profile.release.codegen-units=1",
+  "profile.release.codegen-units=16",
   "--config",
   'profile.release.panic="abort"',
   "--config",
@@ -132,6 +136,14 @@ function buildSpecFromRoots(
 export function targetSpec(name: string, repoDir = REPO): TargetSpec {
   const graph = discoverWorkspace(repoDir);
 
+  if (name === "ark-payload") {
+    const found = graph.byName.get("ark-render");
+    if (!found) {
+      throw new Error(`Target 'ark-payload' requires crates/ark-render in ${repoDir}`);
+    }
+    return buildSpecFromRoots(graph, [found], { forceWindows: true, enableDllShrink: true });
+  }
+
   if (name === "dll") {
     const roots = ["ark-loader", "ark-render"]
       .map((n) => graph.byName.get(n))
@@ -155,7 +167,7 @@ export function targetSpec(name: string, repoDir = REPO): TargetSpec {
     return buildSpecFromRoots(graph, [found]);
   }
 
-  const known = [...new Set([...graph.members.map((m) => m.pkg), "dll", "all"])].sort();
+  const known = [...new Set([...graph.members.map((m) => m.pkg), "ark-payload", "dll", "all"])].sort();
   throw new Error(`Unknown build target '${name}'. Discovered workspace targets: ${known.join(", ")}`);
 }
 
@@ -316,11 +328,26 @@ function formatExtraExports(extraEnv?: Record<string, string>): string {
   );
 }
 
+/** Computes the deterministic VPS path of a target's primary built artifact. */
+export function remoteArtifactPath(
+  target: string,
+  opts?: { profile?: "fast" | "release"; workspace?: string; repoDir?: string },
+): string {
+  const spec = targetSpec(target, opts?.repoDir ?? REPO);
+  const profile = opts?.profile ?? (spec.triple ? "release" : "fast");
+  const ws = opts?.workspace || defaultWorkspace(spec.triple ? "dll" : "");
+  const profileDir = (spec.triple ? `${spec.triple}/` : "") + (profile === "release" ? "release" : "fast");
+  const file = spec.artifacts[0]?.file ?? "ark_payload.dll";
+  return `${ws}/target/${profileDir}/${file}`;
+}
+
 /** Runs `vps.ts build` in-process and returns its exit code (0 on success). */
 export async function runBuild(args: string[], extraEnv?: Record<string, string>): Promise<number> {
   let target = "livemods";
   let profile: "fast" | "release" | "" = "";
   let shrink = false;
+  let payloadOnly = false;
+  let noDownload = false;
   let workspace = "";
   let installTo = "";
   let testmap = "";
@@ -334,7 +361,9 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
     } else if (a === "--release" || a === "--shrink") {
       profile = "release";
       shrink = true;
-    } else if (a === "--test") runTests = true;
+    } else if (a === "--payload-only") payloadOnly = true;
+    else if (a === "--no-download") noDownload = true;
+    else if (a === "--test") runTests = true;
     else if (a === "--workspace" && i + 1 < args.length) workspace = args[++i];
     else if (a === "--install-to" && i + 1 < args.length) installTo = args[++i];
     else if (a === "--testmap" && i + 1 < args.length) testmap = args[++i];
@@ -344,6 +373,8 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
       return 1;
     }
   }
+
+  if (payloadOnly && target === "dll") target = "ark-payload";
 
   const tStart = performance.now();
   let spec: TargetSpec;
@@ -424,6 +455,16 @@ echo "[vps] cargo test: $((t_tst1 - t_tst0)) ms"
     ? `ls -lh ${spec.artifacts.map((a) => shQuote(`target/${profileDir}/${a.file}`)).join(" ")}`
     : "";
 
+  const remoteStatsCmd =
+    noDownload && spec.triple && spec.artifacts.length
+      ? spec.artifacts
+          .map(
+            (a) =>
+              `f=${shQuote(`target/${profileDir}/${a.file}`)}; raw=$(stat -c%s "$f"); gz=$(gzip -9 -c "$f" | wc -c); sha=$(sha256sum "$f" | cut -d' ' -f1); echo "[vps] ${a.file} @ ${workspace}/$f ($(awk "BEGIN{printf \\"%.1f\\", $raw/1024}") KB raw -> $(awk "BEGIN{printf \\"%.1f\\", $gz/1024}") KB gzip) sha256 $sha"`,
+          )
+          .join("\n")
+      : "";
+
   const remoteScript = `${syncPrelude(workspace, wsMembers, "vps")}echo "[vps] unpack: $t_sync ms"
 ${formatExtraExports(extraEnv)}
 t2=$(date +%s%3N)
@@ -431,11 +472,11 @@ ${env} nice -n 5 cargo build ${profileFlag}${buildExtraFlags} ${pkgFlags}
 t3=$(date +%s%3N)
 echo "[vps] build (${profileFlag}${extraCargoArgs.length ? " +shrink" : ""} ${spec.packages.join(",")}): $((t3 - t2)) ms"
 ${testCmd}${installCmd}
-${lsCmd}
+${remoteStatsCmd || lsCmd}
 `;
 
   const r = await sshRun(`bash -c ${shQuote(remoteScript)}`, { input: buf });
-  if (r.status === 0 && spec.triple) {
+  if (r.status === 0 && spec.triple && !noDownload) {
     for (const a of spec.artifacts) {
       const got = await sshRun(`cat ${shQuote(`${workspace}/target/${profileDir}/${a.file}`)}`, { capture: true, binary: true });
       if (got.status !== 0) return got.status ?? 1;

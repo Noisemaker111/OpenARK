@@ -1,6 +1,7 @@
 // Offline tests for `tools/vps.ts`, `tools/lib/*`, `tools/vps/*`, and the real `tools/bench/winclient.ts` preflight & watchdog.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,10 +33,15 @@ import {
   isNonRetryableClientFailure,
   isProgressLine,
   linuxMembers,
+  parsePreflightSnapshot,
+  parsePrepareJson,
   parsePromotePlan,
+  parseReleaseStatusJson,
   payloadGitSha,
   planShip,
+  remoteArtifactPath,
   resolveBuildCargoArgs,
+  selectShipMode,
   SHIP_DLL_BUILD_ARGS,
   shouldRetryClientLaunch,
   stagingNeeds,
@@ -46,7 +52,15 @@ import {
   withCargoPath,
   WORKSPACE_IDLE_HOURS,
 } from "./vps.ts";
-import { compressDllGzip9, formatGzipRatio } from "./publish-client-dll.ts";
+import {
+  buildCanonicalChallenge,
+  compressDllGzip9,
+  createSigningChallenge,
+  formatGzipRatio,
+  signChallenge,
+  signReleaseChallenges,
+  verifySignedManifest,
+} from "./publish-client-dll.ts";
 import { DLL_RELEASE_CARGO_ARGS, WORKSPACE_TOML } from "./vps/build.ts";
 import { buildWarmTestmapUpSnippet, hasArkfixHotSwapSymbol } from "./vps/warm.ts";
 
@@ -890,18 +904,31 @@ describe("shared Bun delta unpacker & ark env parser", () => {
     expect(parseVpsEnvJson("not json", "1.2.3.4")).toBeNull();
   });
 
-  test("client DLL applies LTO/size-shrink ONLY with --release/--shrink, keeping inner-loop build dll fast", () => {
+  test("client DLL applies size-shrink ONLY with --release/--shrink, keeping inner-loop build dll fast, and ark-payload skips ark-loader", () => {
     const dll = targetSpec("dll");
     expect(dll.buildCargoArgs).toEqual(DLL_RELEASE_CARGO_ARGS);
     expect(resolveBuildCargoArgs(dll, { profile: "release", shrink: false })).toEqual([]);
     expect(resolveBuildCargoArgs(dll, { profile: "fast", shrink: false })).toEqual([]);
     expect(resolveBuildCargoArgs(dll, { profile: "release", shrink: true })).toEqual(DLL_RELEASE_CARGO_ARGS);
-    expect(SHIP_DLL_BUILD_ARGS).toEqual(["dll", "--release"]);
+    expect(SHIP_DLL_BUILD_ARGS).toEqual(["ark-payload", "--release"]);
+
+    // ark-payload compiles ONLY ark-render (skipping unchanged ark-loader d3d11.dll).
+    const payload = targetSpec("ark-payload");
+    expect(payload.packages).toEqual(["ark-render"]);
+    expect(payload.triple).toBe("x86_64-pc-windows-msvc");
+    expect(payload.artifacts).toEqual([{ pkg: "ark-render", file: "ark_payload.dll" }]);
+    expect(payload.members).not.toContain("crates/ark-loader");
+    expect(payload.members).toContain("crates/ark-render");
+    expect(payload.members).toContain("crates/ark-loader-abi");
+    expect(payload.buildCargoArgs).toEqual(DLL_RELEASE_CARGO_ARGS);
+    expect(remoteArtifactPath("ark-payload", { profile: "release", workspace: "/srv/ark/dev-build-dll" })).toBe(
+      "/srv/ark/dev-build-dll/target/x86_64-pc-windows-msvc/release/ark_payload.dll",
+    );
 
     expect(dll.buildCargoArgs).toContain('profile.release.opt-level="s"');
-    expect(dll.buildCargoArgs).toContain('profile.release.lto="thin"');
+    expect(dll.buildCargoArgs).toContain("profile.release.lto=false");
     expect(dll.buildCargoArgs).toContain('profile.release.strip="symbols"');
-    expect(dll.buildCargoArgs).toContain("profile.release.codegen-units=1");
+    expect(dll.buildCargoArgs).toContain("profile.release.codegen-units=16");
     expect(dll.buildCargoArgs).toContain('profile.release.panic="abort"');
     expect(dll.buildCargoArgs).toContain("profile.release.debug=false");
     expect(resolveBuildCargoArgs(targetSpec("livemods"), { profile: "release", shrink: true })).toEqual([]);
@@ -924,5 +951,181 @@ describe("shared Bun delta unpacker & ark env parser", () => {
     expect(gz.length).toBeLessThan(sample.length);
     expect(gunzipSync(gz).equals(sample)).toBe(true);
     expect(formatGzipRatio(1024 * 1000, 1024 * 400)).toBe("1000.0 KB raw -> 400.0 KB gzip (2.50x)");
+  });
+});
+
+describe("atomic release challenge-sign, preflight parser, and ship dry-run", () => {
+  test("SigningChallenge Ed25519 round-trip and pre-signed forward-rollback v(N+1) verification", () => {
+    const kp = generateKeyPairSync("ed25519");
+    const wrongKp = generateKeyPairSync("ed25519");
+    const keys = { priv: kp.privateKey, pub: kp.publicKey };
+
+    const v8Sha = createHash("sha256").update(Buffer.from("known-good-v8-payload")).digest("hex");
+    const v9Sha = createHash("sha256").update(Buffer.from("new-release-v9-payload")).digest("hex");
+
+    const chV9 = createSigningChallenge({
+      version: 9,
+      sha256: v9Sha,
+      size: 2_172_928,
+      abi: 1,
+      min_loader: 1,
+      built_at: 1_796_670_000,
+      note: "ship 6608b05\nline2",
+    });
+    // Exact byte-for-byte match with crates/ark-contracts/src/release.rs::SigningChallenge::new.
+    expect(chV9.canonical).toBe(
+      `ark-render-payload-v1\nversion=9\nsha256=${v9Sha}\nsize=2172928\nabi=1\nmin_loader=1\nbuilt_at=1796670000\nnote=ship 6608b05 line2\n`,
+    );
+    expect(buildCanonicalChallenge(chV9)).toBe(chV9.canonical);
+
+    const chRollbackV10 = createSigningChallenge({
+      version: 10,
+      sha256: v8Sha,
+      size: 1_995_500,
+      abi: 1,
+      min_loader: 1,
+      built_at: 1_796_670_000,
+      note: "rollback to v8 (from release 6608b05)",
+    });
+
+    // Sign single JSON challenge string (~180 B) and verify signature.
+    const single = signChallenge(JSON.stringify(chV9), keys);
+    expect(single.sig).toMatch(/^[0-9a-f]{128}$/);
+    expect(single.manifest.url).toBe("/api/client/payload/v/9/dll");
+    expect(verifySignedManifest(single.manifest, kp.publicKey)).toBe(true);
+    expect(verifySignedManifest(single.manifest, wrongKp.publicKey)).toBe(false);
+    expect(verifySignedManifest({ ...single.manifest, note: "tampered" }, kp.publicKey)).toBe(false);
+
+    // Sign both v9 + forward-rollback v10 from `ark release prepare --json` shape.
+    const prepareJson = JSON.stringify({
+      manifest: {
+        release_sha: "6608b05",
+        signing_challenge: chV9,
+        rollback_signing_challenge: chRollbackV10,
+      },
+      state: { release_sha: "6608b05", phase: "prepared" },
+    });
+    const pair = signReleaseChallenges(prepareJson, keys);
+    expect(pair.primary?.challenge.version).toBe(9);
+    expect(pair.rollback?.challenge.version).toBe(10);
+    expect(pair.rollback?.manifest.sha256).toBe(v8Sha);
+    expect(pair.rollback?.manifest.url).toBe("/api/client/payload/v/10/dll");
+    expect(verifySignedManifest(pair.primary!.manifest, kp.publicKey)).toBe(true);
+    expect(verifySignedManifest(pair.rollback!.manifest, kp.publicKey)).toBe(true);
+
+    // Tampered canonical string or non-monotonic rollback version must be rejected.
+    expect(() => signChallenge({ ...chV9, canonical: `${chV9.canonical}extra` }, keys)).toThrow(/canonical string/i);
+    expect(() => signChallenge({ ...chV9, sha256: "not-a-sha" }, keys)).toThrow(/sha256/i);
+    expect(() =>
+      signReleaseChallenges(
+        { signing_challenge: chV9, rollback_signing_challenge: { ...chRollbackV10, version: 9, canonical: undefined as never } },
+        keys,
+      ),
+    ).toThrow(/forward-rollback version/i);
+  });
+
+  test("batched preflight parser, release prepare/status parsers, and atomic vs legacy mode selection", () => {
+    const rawPreflight = [
+      "some ssh banner line",
+      JSON.stringify({
+        repoTip: HEAD,
+        liveRelease: { release_sha: "671146f", full_sha: LIVE, client_version: 8, client_sha256: "a".repeat(64) },
+        payloadLatest: { version: 8, sha256: "a".repeat(64), note: "ship 671146f git=671146fbbbb", size: 2_000_000 },
+        supportsRelease: true,
+        supportsStaging: true,
+        supportsThinPush: true,
+        advertisePushOptions: true,
+      }),
+    ].join("\n");
+    const snap = parsePreflightSnapshot(rawPreflight)!;
+    expect(snap.repoTip).toBe(HEAD);
+    expect(snap.liveRelease?.release_sha).toBe("671146f");
+    expect(snap.payloadLatest?.version).toBe(8);
+    expect(snap.supportsRelease).toBe(true);
+    expect(snap.supportsStaging).toBe(true);
+    expect(snap.supportsThinPush).toBe(true);
+    expect(snap.advertisePushOptions).toBe(true);
+
+    expect(parsePreflightSnapshot("no json here")).toBeNull();
+    expect(parsePreflightSnapshot("{bad json")).toBeNull();
+
+    // Mode selection: atomic when VPS supports ark release + thin push (or HEAD already pushed); legacy fallback otherwise.
+    expect(selectShipMode(snap, { headSha: HEAD }).atomic).toBe(true);
+    expect(selectShipMode({ ...snap, supportsRelease: false }, { headSha: HEAD }).atomic).toBe(false);
+    expect(selectShipMode({ ...snap, repoTip: LIVE, supportsThinPush: false }, { headSha: HEAD }).atomic).toBe(false);
+    // Already pushed -> no git push needed, so supportsThinPush=false still uses atomic release!
+    expect(selectShipMode({ ...snap, repoTip: HEAD, supportsThinPush: false }, { headSha: HEAD }).atomic).toBe(true);
+    expect(selectShipMode(snap, { headSha: HEAD, forceLegacy: true }).atomic).toBe(false);
+    expect(selectShipMode(snap, { headSha: HEAD, maps: "TheIsland,Gen2" }).atomic).toBe(false);
+    expect(selectShipMode(snap, { headSha: HEAD, maps: "all" }).atomic).toBe(true);
+
+    // Prepare JSON parser tolerates preceding Cargo / sync stdout lines.
+    const prepOut = [
+      "[release] synced release-build: 2 changed, 140 unchanged (mtimes kept), 0 removed",
+      "    Finished `release` profile [optimized] target(s) in 4.12s",
+      JSON.stringify(
+        {
+          manifest: { release_sha: "6608b05", client_version: 9 },
+          state: { release_sha: "6608b05", phase: "prepared", phase_elapsed_ms: {} },
+        },
+        null,
+        2,
+      ),
+    ].join("\n");
+    const prep = parsePrepareJson(prepOut);
+    expect(prep?.manifest.release_sha).toBe("6608b05");
+    expect(prep?.state.phase).toBe("prepared");
+    expect(parsePrepareJson("no json")).toBeNull();
+
+    const status = parseReleaseStatusJson(
+      JSON.stringify(
+        {
+          state: {
+            release_sha: "6608b05",
+            phase: "live",
+            phase_elapsed_ms: { staging: 1500, promoting_canary: 3400, promoting_cluster: 1200, cutting_over: 550 },
+          },
+          live: { release_sha: "6608b05" },
+        },
+        null,
+        2,
+      ),
+    );
+    expect(status?.state.phase).toBe("live");
+    expect(status?.state.phase_elapsed_ms?.staging).toBe(1500);
+    expect(status?.state.phase_elapsed_ms?.cutting_over).toBe(550);
+  });
+
+  test("ship --dry-run --offline and ship rollback --dry-run --offline emit aligned atomic release steps", () => {
+    const r = spawnSync(process.execPath, [join(import.meta.dir, "vps.ts"), "ship", "--dry-run", "--offline"], {
+      encoding: "utf8",
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("mode: atomic (ark release)");
+    expect(r.stdout).toContain("git push ark -o release=1 HEAD:rust-renderer");
+    expect(r.stdout).toContain("ark release prepare --sha ");
+    expect(r.stdout).toContain("ark-payload --release --no-download");
+    expect(r.stdout).toContain("challenge-sign on PC (<1 ms, 0 MB WAN)");
+    expect(r.stdout).toContain("ark release start --sha ");
+    expect(r.stdout).toContain("--client-mode swarm --skip-build");
+    expect(r.stdout).toContain("ark release watch --sha ");
+    expect(r.stdout).toContain("dry run (nothing changed)");
+
+    const rWarm = spawnSync(
+      process.execPath,
+      [join(import.meta.dir, "vps.ts"), "ship", "--dry-run", "--offline", "--with-client"],
+      { encoding: "utf8" },
+    );
+    expect(rWarm.status).toBe(0);
+    expect(rWarm.stdout).toContain("--with-client: would ensure warm ShooterGame.exe");
+    expect(rWarm.stdout).toContain("--client-mode warm --skip-build");
+
+    const rRb = spawnSync(
+      process.execPath,
+      [join(import.meta.dir, "vps.ts"), "ship", "rollback", "--dry-run", "--offline", "--to", "6608b05"],
+      { encoding: "utf8" },
+    );
+    expect(rRb.status).toBe(0);
+    expect(rRb.stdout).toContain("release rollback --to 6608b05");
   });
 });
