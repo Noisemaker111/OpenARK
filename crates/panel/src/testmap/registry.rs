@@ -3,9 +3,10 @@ use crate::config::{self, Config};
 use ark_contracts::kv::atomic_write;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::net::{TcpListener, UdpSocket};
+use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 pub(crate) const BASE_GAME_PORT: u16 = 7821;
 pub(crate) const BASE_QUERY_PORT: u16 = 27042;
@@ -141,9 +142,49 @@ pub fn valid_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Resolves `(XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS)` overrides for `systemctl --user`
+/// when invoked from a systemd system service (e.g. `ark-panel.service` running as `User=ark`
+/// without a PAM login session). Only injects missing/empty vars when their paths exist.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub fn user_systemd_env_overrides(
+    cur_xdg: Option<&str>,
+    cur_dbus: Option<&str>,
+    runtime_dir: &Path,
+) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    if cur_xdg.is_none_or(|s| s.trim().is_empty()) && runtime_dir.is_dir() {
+        out.push(("XDG_RUNTIME_DIR", runtime_dir.display().to_string()));
+    }
+    if cur_dbus.is_none_or(|s| s.trim().is_empty()) {
+        let bus = runtime_dir.join("bus");
+        if bus.exists() {
+            out.push(("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}", bus.display())));
+        }
+    }
+    out
+}
+
+/// Builds a `systemctl --user` command with `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`
+/// populated from `/run/user/<euid>` when running under a system service without user session env.
+pub fn systemctl_user_cmd() -> Command {
+    let mut cmd = Command::new("systemctl");
+    cmd.arg("--user");
+    #[cfg(unix)]
+    {
+        let uid = unsafe { libc::geteuid() };
+        let runtime_dir = PathBuf::from(format!("/run/user/{uid}"));
+        let cur_xdg = std::env::var("XDG_RUNTIME_DIR").ok();
+        let cur_dbus = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok();
+        for (k, v) in user_systemd_env_overrides(cur_xdg.as_deref(), cur_dbus.as_deref(), &runtime_dir) {
+            cmd.env(k, v);
+        }
+    }
+    cmd
+}
+
 pub fn user_unit_state(unit: &str) -> String {
-    Command::new("systemctl")
-        .args(["--user", "is-active", unit])
+    systemctl_user_cmd()
+        .args(["is-active", unit])
         .stdin(Stdio::null())
         .output()
         .ok()
@@ -161,6 +202,64 @@ pub fn user_unit_state(unit: &str) -> String {
 
 pub fn is_unit_running_state(state: &str) -> bool {
     matches!(state, "active" | "activating" | "reloading" | "deactivating")
+}
+
+fn is_pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        pid == std::process::id()
+    }
+}
+
+/// Reads a live PID from `<state_dir>/arkfix-loaded.json` when present and alive.
+pub fn receipt_live_pid(state_dir: &Path) -> Option<u32> {
+    let v = crate::util::read_json_file(&state_dir.join(ark_contracts::paths::ARKFIX_LOADED_JSON))?;
+    let pid = v["pid"].as_u64().and_then(|n| u32::try_from(n).ok())?;
+    is_pid_alive(pid).then_some(pid)
+}
+
+/// Returns `true` when testmap `e` is running: checks `systemctl --user is-active` first,
+/// falling back to a live PID in `arkfix-loaded.json` or local RCON TCP reachability when
+/// the user systemd bus is unavailable.
+pub fn is_entry_running(e: &TestMapEntry) -> bool {
+    if is_unit_running_state(&user_unit_state(&e.unit)) {
+        return true;
+    }
+    if receipt_live_pid(&e.state_dir).is_some() {
+        return true;
+    }
+    if e.rcon_port > 0 {
+        let addr = SocketAddr::from(([127, 0, 0, 1], e.rcon_port));
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+impl TestMapEntry {
+    pub fn systemctl_user_cmd() -> Command {
+        systemctl_user_cmd()
+    }
+
+    pub fn is_running(&self) -> bool {
+        is_entry_running(self)
+    }
+
+    pub fn receipt_live_pid(&self) -> Option<u32> {
+        receipt_live_pid(&self.state_dir)
+    }
 }
 
 pub(crate) fn port_free_udp(p: u16) -> bool {
@@ -252,5 +351,83 @@ mod tests {
         );
         let (g2, q2, r2) = allocate_ports(&cfg, &reg, false).unwrap();
         assert_eq!((g2, q2, r2), (BASE_GAME_PORT + 2, BASE_QUERY_PORT + 1, BASE_RCON_PORT + 1));
+    }
+
+    #[test]
+    fn user_systemd_env_overrides_injects_missing_runtime_dir_and_bus() {
+        let dir = std::env::temp_dir().join(format!("ark-xdg-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bus = dir.join("bus");
+        std::fs::write(&bus, b"").unwrap();
+
+        let overrides = user_systemd_env_overrides(None, None, &dir);
+        assert_eq!(overrides.len(), 2);
+        assert_eq!(overrides[0], ("XDG_RUNTIME_DIR", dir.display().to_string()));
+        assert_eq!(overrides[1], ("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}", bus.display())));
+
+        // Preserves caller env when already set.
+        let already = user_systemd_env_overrides(Some("/run/user/1000"), Some("unix:path=/run/user/1000/bus"), &dir);
+        assert!(already.is_empty());
+
+        // Injects empty-string env overrides too.
+        let empty_env = user_systemd_env_overrides(Some(""), Some("  "), &dir);
+        assert_eq!(empty_env.len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn is_entry_running_falls_back_to_live_receipt_pid_and_rcon_tcp() {
+        let dir = std::env::temp_dir().join(format!("ark-tm-running-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state_dir = dir.join("state");
+        std::fs::create_dir_all(&state_dir).unwrap();
+
+        let mut entry = TestMapEntry {
+            name: "stage-test".into(),
+            owner: "test".into(),
+            map: "TheIsland".into(),
+            unit: "ark-test-nonexistent-unit-999999.service".into(),
+            game_port: 0,
+            query_port: 0,
+            rcon_port: 0,
+            save_dir_name: "TestMap_stage".into(),
+            log_file: "TestMap_stage.log".into(),
+            dir: dir.clone(),
+            state_dir: state_dir.clone(),
+            livemods_so: dir.join("liblivemods.so"),
+            arkfix_so: dir.join("libarkfix.so"),
+            admin_password: "pw".into(),
+            server_password: "pw".into(),
+            mods: vec![],
+            no_dinos: false,
+            offpc_client: false,
+            source_save_map: Some("TheIsland".into()),
+            supervised: false,
+            prod_gate: false,
+            created_unix: 0,
+        };
+
+        // Missing unit, no receipt, port 0 -> not running.
+        assert!(!entry.is_running());
+
+        // Live PID in arkfix-loaded.json -> running even without systemd --user bus.
+        std::fs::write(
+            state_dir.join(ark_contracts::paths::ARKFIX_LOADED_JSON),
+            format!("{{\"pid\": {}}}", std::process::id()),
+        )
+        .unwrap();
+        assert_eq!(entry.receipt_live_pid(), Some(std::process::id()));
+        assert!(entry.is_running());
+
+        // Remove receipt and bind a local RCON TCP listener -> running via TCP fallback.
+        let _ = std::fs::remove_file(state_dir.join(ark_contracts::paths::ARKFIX_LOADED_JSON));
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        entry.rcon_port = listener.local_addr().unwrap().port();
+        assert!(entry.is_running());
+        drop(listener);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

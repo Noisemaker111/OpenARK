@@ -2,12 +2,15 @@
 //! disk cache, zero-dependency JSON parser, offline landmark fallback, and live search.
 
 use crate::hud::canvas::{Color, palette};
+use crate::map::coords::GpsConfig;
 use crate::map::tiles::{cache_dir_for, https_get, sanitize_map_slug};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const MAX_ATLAS_BYTES: usize = 8 * 1024 * 1024;
+const FETCH_RETRY_COOLDOWN: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpawnRarity {
@@ -25,6 +28,18 @@ impl SpawnRarity {
             "rare" | "low" => Self::Rare,
             "very_rare" | "very rare" | "veryrare" | "ultra" => Self::VeryRare,
             _ => Self::Uncommon,
+        }
+    }
+
+    pub fn from_weight(weight: f32) -> Self {
+        if weight >= 0.20 {
+            Self::Common
+        } else if weight >= 0.08 {
+            Self::Uncommon
+        } else if weight >= 0.025 {
+            Self::Rare
+        } else {
+            Self::VeryRare
         }
     }
 
@@ -65,12 +80,51 @@ pub struct DinoSpawnEntry {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ResourceHotspot {
+    pub lat: f32,
+    pub lon: f32,
+    pub count: u32,
+    pub radius_deg: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct ResourceLayer {
     pub id: String,
     pub name: String,
     pub color_hex: String,
+    pub total_nodes: u32,
+    pub hotspots: Vec<ResourceHotspot>,
     /// `[lat_x2, lon_x2, density]` (`lat = cell[0] * 0.5`, `lon = cell[1] * 0.5`).
     pub cells: Vec<[u16; 3]>,
+}
+
+fn default_resource_color_hex(id: &str) -> &'static str {
+    match id.trim().to_ascii_lowercase().as_str() {
+        "rich_metal" => "E0B44C",
+        "metal" => "B89A62",
+        "crystal" => "74C0FC",
+        "obsidian" => "8B7EC8",
+        "oil" => "7B8494",
+        "silica_pearls" | "silica" => "E2E8F0",
+        "black_pearls" => "6B5CA5",
+        "organic_polymer" => "F4A261",
+        "beaver_dam" => "C08552",
+        "element" => "C084FC",
+        "blue_gem" => "4DA6FF",
+        "green_gem" => "4ADE80",
+        "red_gem" => "F87171",
+        "sulfur" => "EAB308",
+        "salt" => "CBD5E1",
+        "sap" => "D97706",
+        "water_vein" => "38BDF8",
+        "gas_vein" => "A3E635",
+        "charge_node" => "22D3EE",
+        "obelisk" => "5DA9E9",
+        "artifact" => "FACC15",
+        "explorer_note" => "FDE68A",
+        "loot_crate" => "F97316",
+        _ => "C9A25B",
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,28 +200,59 @@ impl MapAtlas {
 struct AtlasStore {
     by_map: HashMap<String, MapAtlas>,
     in_flight: HashSet<String>,
+    last_attempt: HashMap<String, Instant>,
 }
 
 static STORE: OnceLock<Mutex<AtlasStore>> = OnceLock::new();
 
 fn store() -> &'static Mutex<AtlasStore> {
-    STORE.get_or_init(|| Mutex::new(AtlasStore { by_map: HashMap::new(), in_flight: HashSet::new() }))
+    STORE.get_or_init(|| {
+        Mutex::new(AtlasStore {
+            by_map: HashMap::new(),
+            in_flight: HashSet::new(),
+            last_attempt: HashMap::new(),
+        })
+    })
+}
+
+fn should_start_fetch(
+    loaded_from_server: bool,
+    in_flight: bool,
+    last_attempt: Option<Instant>,
+    now: Instant,
+) -> bool {
+    if loaded_from_server || in_flight {
+        return false;
+    }
+    if let Some(prev) = last_attempt {
+        if now.saturating_duration_since(prev) < FETCH_RETRY_COOLDOWN {
+            return false;
+        }
+    }
+    true
 }
 
 /// Returns a snapshot of the map's atlas (creating offline fallback landmarks immediately and
-/// triggering a background HTTPS fetch for `/api/map/<Map>/atlas.json`).
+/// triggering a background HTTPS fetch for `/api/map/<Map>/atlas.json`, with 30s retry cooldown
+/// if a previous fetch failed).
 pub fn get_or_fetch(map_name: &str) -> MapAtlas {
     let slug = sanitize_map_slug(map_name);
     if !crate::hud::custom_map_ui_enabled() {
         return builtin_fallback_atlas(&slug);
     }
     let mut should_spawn = false;
+    let now = Instant::now();
     let out = {
         let mut s = match store().lock() {
             Ok(g) => g,
             Err(_) => return builtin_fallback_atlas(&slug),
         };
-        if s.in_flight.insert(slug.clone()) {
+        let loaded = s.by_map.get(&slug).is_some_and(|a| a.loaded_from_server);
+        let in_fl = s.in_flight.contains(&slug);
+        let prev = s.last_attempt.get(&slug).copied();
+        if should_start_fetch(loaded, in_fl, prev, now) {
+            s.in_flight.insert(slug.clone());
+            s.last_attempt.insert(slug.clone(), now);
             should_spawn = true;
         }
         s.by_map
@@ -184,25 +269,31 @@ pub fn get_or_fetch(map_name: &str) -> MapAtlas {
             .spawn(move || {
                 // Load disk cache first so UI populates immediately even offline.
                 if let Ok(raw) = std::fs::read_to_string(&cache_path) {
-                    if let Some(parsed) = parse_atlas_json(&slug_bg, &raw, true) {
+                    if let Some(parsed) = parse_atlas_json(&slug_bg, &raw, false) {
                         if let Ok(mut s) = store().lock() {
-                            s.by_map.insert(slug_bg.clone(), parsed);
+                            if !s.by_map.get(&slug_bg).is_some_and(|a| a.loaded_from_server) {
+                                s.by_map.insert(slug_bg.clone(), parsed);
+                            }
                         }
                     }
                 }
                 // Refresh from live panel API.
                 let path = format!("/api/map/{slug_bg}/atlas.json");
-                if let Ok(bytes) = https_get(&path, MAX_ATLAS_BYTES) {
+                let live = https_get(&path, MAX_ATLAS_BYTES).ok().and_then(|bytes| {
                     let raw = String::from_utf8_lossy(&bytes);
-                    if let Some(parsed) = parse_atlas_json(&slug_bg, &raw, true) {
-                        if let Some(parent) = cache_path.parent() {
-                            let _ = std::fs::create_dir_all(parent);
-                        }
-                        let _ = std::fs::write(&cache_path, &bytes);
-                        if let Ok(mut s) = store().lock() {
-                            s.by_map.insert(slug_bg, parsed);
-                        }
+                    parse_atlas_json(&slug_bg, &raw, true).map(|parsed| (bytes, parsed))
+                });
+                if let Some((bytes, parsed)) = live {
+                    if let Some(parent) = cache_path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
                     }
+                    let _ = std::fs::write(&cache_path, &bytes);
+                    if let Ok(mut s) = store().lock() {
+                        s.by_map.insert(slug_bg.clone(), parsed);
+                        s.in_flight.remove(&slug_bg);
+                    }
+                } else if let Ok(mut s) = store().lock() {
+                    s.in_flight.remove(&slug_bg);
                 }
             });
     }
@@ -240,30 +331,40 @@ pub fn builtin_fallback_atlas(map_name: &str) -> MapAtlas {
                 id: "metal".into(),
                 name: "Rich Metal".into(),
                 color_hex: "C9A25B".into(),
+                total_nodes: 0,
+                hotspots: Vec::new(),
                 cells: vec![[76, 84, 5], [82, 114, 5], [72, 134, 4], [148, 86, 3], [52, 52, 4]],
             },
             ResourceLayer {
                 id: "obsidian".into(),
                 name: "Obsidian".into(),
                 color_hex: "7B6FA8".into(),
+                total_nodes: 0,
+                hotspots: Vec::new(),
                 cells: vec![[76, 86, 5], [70, 118, 4], [62, 136, 4], [52, 54, 4]],
             },
             ResourceLayer {
                 id: "crystal".into(),
                 name: "Crystal".into(),
                 color_hex: "74C0FC".into(),
+                total_nodes: 0,
+                hotspots: Vec::new(),
                 cells: vec![[76, 82, 4], [52, 52, 5], [148, 86, 3], [70, 116, 4]],
             },
             ResourceLayer {
                 id: "silica".into(),
                 name: "Silica Pearls".into(),
                 color_hex: "E2E8F0".into(),
+                total_nodes: 0,
+                hotspots: Vec::new(),
                 cells: vec![[44, 18, 4], [62, 18, 4], [178, 128, 3], [22, 50, 4]],
             },
             ResourceLayer {
                 id: "oil".into(),
                 name: "Oil Rocks".into(),
                 color_hex: "6B7280".into(),
+                total_nodes: 0,
+                hotspots: Vec::new(),
                 cells: vec![[32, 22, 5], [22, 34, 5], [24, 56, 4], [180, 148, 3]],
             },
         ]);
@@ -544,15 +645,51 @@ impl<'a> Parser<'a> {
 }
 
 /// Parses `https://gameservers.noisemakerjon.com/api/map/<Map>/atlas.json`.
+/// Supports both server v2 (`species`/`name`, `zones[{x,y,radius,weight,lat_min..lon_max,rarity}]`,
+/// `resources[{id,label,name,color,total_nodes,hotspots}]`) and legacy cell-based formats.
 pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<MapAtlas> {
     let root = Parser::new(raw).parse_val(0)?;
+    if root.get("error").is_some() {
+        return None;
+    }
+
+    let mut gps = GpsConfig::default();
+    if let Some(g) = root.get("gps") {
+        if let Some(v) = g.get("lon_origin").and_then(JsonVal::as_f32).filter(|v| v.is_finite()) {
+            gps.lon_origin = v;
+        }
+        if let Some(v) = g.get("lat_origin").and_then(JsonVal::as_f32).filter(|v| v.is_finite()) {
+            gps.lat_origin = v;
+        }
+        if let Some(v) = g.get("lon_scale").and_then(JsonVal::as_f32).filter(|v| v.is_finite() && *v > 0.0) {
+            gps.lon_scale = v;
+        }
+        if let Some(v) = g.get("lat_scale").and_then(JsonVal::as_f32).filter(|v| v.is_finite() && *v > 0.0) {
+            gps.lat_scale = v;
+        }
+    }
+    let lon_div = (gps.lon_scale * 10.0).max(1.0);
+    let lat_div = (gps.lat_scale * 10.0).max(1.0);
+
     let mut atlas = builtin_fallback_atlas(map_name);
     atlas.loaded_from_server = from_server;
+    let mut parsed_any = false;
 
-    if let Some(dinos_arr) = root.get("dinos").or_else(|| root.get("creatures")).and_then(JsonVal::as_arr) {
+    if let Some(dinos_arr) = root
+        .get("dinos")
+        .or_else(|| root.get("creatures"))
+        .or_else(|| root.get("species"))
+        .and_then(JsonVal::as_arr)
+    {
         let mut parsed = Vec::with_capacity(dinos_arr.len());
         for d in dinos_arr {
-            let name = d.get("name").and_then(JsonVal::as_str).unwrap_or("").trim().to_string();
+            let name = d
+                .get("name")
+                .or_else(|| d.get("species"))
+                .and_then(JsonVal::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
             if name.is_empty() {
                 continue;
             }
@@ -579,21 +716,36 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
             let mut zones = Vec::new();
             if let Some(zarr) = d.get("zones").or_else(|| d.get("spawns")).and_then(JsonVal::as_arr) {
                 for z in zarr {
-                    let lat_min = z.get("lat_min").or_else(|| z.get("y1")).and_then(JsonVal::as_f32);
-                    let lon_min = z.get("lon_min").or_else(|| z.get("x1")).and_then(JsonVal::as_f32);
-                    let lat_max = z.get("lat_max").or_else(|| z.get("y2")).and_then(JsonVal::as_f32);
-                    let lon_max = z.get("lon_max").or_else(|| z.get("x2")).and_then(JsonVal::as_f32);
                     let rarity = z
                         .get("rarity")
                         .and_then(JsonVal::as_str)
                         .map(SpawnRarity::parse)
+                        .or_else(|| z.get("weight").and_then(JsonVal::as_f32).map(SpawnRarity::from_weight))
                         .unwrap_or(SpawnRarity::Uncommon);
+                    let lat_min = z.get("lat_min").or_else(|| z.get("y1")).and_then(JsonVal::as_f32);
+                    let lon_min = z.get("lon_min").or_else(|| z.get("x1")).and_then(JsonVal::as_f32);
+                    let lat_max = z.get("lat_max").or_else(|| z.get("y2")).and_then(JsonVal::as_f32);
+                    let lon_max = z.get("lon_max").or_else(|| z.get("x2")).and_then(JsonVal::as_f32);
                     if let (Some(la1), Some(lo1), Some(la2), Some(lo2)) = (lat_min, lon_min, lat_max, lon_max) {
                         zones.push(SpawnZoneBox {
                             lat_min: la1.min(la2),
                             lon_min: lo1.min(lo2),
                             lat_max: la1.max(la2),
                             lon_max: lo1.max(lo2),
+                            rarity,
+                        });
+                    } else if let (Some(wx), Some(wy)) =
+                        (z.get("x").and_then(JsonVal::as_f32), z.get("y").and_then(JsonVal::as_f32))
+                    {
+                        let (lat_c, lon_c) = gps.world_to_lat_lon(wx, wy);
+                        let radius = z.get("radius").and_then(JsonVal::as_f32).unwrap_or(8_000.0);
+                        let d_lat = (radius / lat_div).max(0.4);
+                        let d_lon = (radius / lon_div).max(0.4);
+                        zones.push(SpawnZoneBox {
+                            lat_min: (lat_c - d_lat).clamp(0.0, 100.0),
+                            lon_min: (lon_c - d_lon).clamp(0.0, 100.0),
+                            lat_max: (lat_c + d_lat).clamp(0.0, 100.0),
+                            lon_max: (lon_c + d_lon).clamp(0.0, 100.0),
                             rarity,
                         });
                     }
@@ -616,13 +768,20 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
         }
         if !parsed.is_empty() {
             atlas.dinos = parsed;
+            parsed_any = true;
         }
     }
 
     if let Some(res_arr) = root.get("resources").and_then(JsonVal::as_arr) {
         let mut parsed = Vec::with_capacity(res_arr.len());
         for r in res_arr {
-            let name = r.get("name").and_then(JsonVal::as_str).unwrap_or("").trim().to_string();
+            let name = r
+                .get("name")
+                .or_else(|| r.get("label"))
+                .and_then(JsonVal::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
             if name.is_empty() {
                 continue;
             }
@@ -635,9 +794,42 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
                 .get("color")
                 .or_else(|| r.get("color_hex"))
                 .and_then(JsonVal::as_str)
-                .unwrap_or("C9A25B")
+                .unwrap_or_else(|| default_resource_color_hex(&id))
                 .trim_start_matches('#')
                 .to_string();
+
+            let mut hotspots = Vec::new();
+            if let Some(harr) = r.get("hotspots").and_then(JsonVal::as_arr) {
+                let min_div = lon_div.min(lat_div);
+                for h in harr {
+                    let coords = if let (Some(la), Some(lo)) =
+                        (h.get("lat").and_then(JsonVal::as_f32), h.get("lon").and_then(JsonVal::as_f32))
+                    {
+                        Some((la, lo))
+                    } else if let (Some(wx), Some(wy)) =
+                        (h.get("x").and_then(JsonVal::as_f32), h.get("y").and_then(JsonVal::as_f32))
+                    {
+                        Some(gps.world_to_lat_lon(wx, wy))
+                    } else {
+                        None
+                    };
+                    if let Some((lat, lon)) = coords {
+                        let count = h.get("count").and_then(JsonVal::as_u32).unwrap_or(1).max(1);
+                        let radius_deg = h
+                            .get("radius")
+                            .and_then(JsonVal::as_f32)
+                            .map(|rad| (rad / min_div).clamp(0.15, 4.0))
+                            .unwrap_or(0.4);
+                        hotspots.push(ResourceHotspot {
+                            lat: lat.clamp(0.0, 100.0),
+                            lon: lon.clamp(0.0, 100.0),
+                            count,
+                            radius_deg,
+                        });
+                    }
+                }
+            }
+
             let mut cells = Vec::new();
             if let Some(carr) = r.get("cells").and_then(JsonVal::as_arr) {
                 for c in carr {
@@ -651,10 +843,19 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
                     }
                 }
             }
-            parsed.push(ResourceLayer { id, name, color_hex, cells });
+
+            let total_nodes = r.get("total_nodes").and_then(JsonVal::as_u32).unwrap_or_else(|| {
+                if !hotspots.is_empty() {
+                    hotspots.iter().map(|h| h.count).sum()
+                } else {
+                    cells.iter().map(|c| c[2] as u32).sum()
+                }
+            });
+            parsed.push(ResourceLayer { id, name, color_hex, total_nodes, hotspots, cells });
         }
         if !parsed.is_empty() {
             atlas.resources = parsed;
+            parsed_any = true;
         }
     }
 
@@ -680,9 +881,13 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
         }
         if !parsed.is_empty() {
             atlas.landmarks = parsed;
+            parsed_any = true;
         }
     }
 
+    if !parsed_any {
+        return None;
+    }
     Some(atlas)
 }
 
@@ -760,5 +965,74 @@ mod tests {
         assert!(a.landmarks.iter().any(|l| l.kind == LandmarkKind::Cave));
         assert!(!a.resources.is_empty());
         assert!(!a.dinos.is_empty());
+    }
+
+    #[test]
+    fn parses_server_v2_atlas_json_with_species_world_zones_and_hotspots() {
+        let server_v2 = r##"{
+            "version": 2,
+            "generated_at": 1796601600,
+            "gps": {"lon_origin": -400000.0, "lat_origin": -400000.0, "lon_scale": 800.0, "lat_scale": 800.0},
+            "dinos": [
+                {
+                    "species": "Rex",
+                    "class_name": "Rex_Character_BP_C",
+                    "wild_count": 37,
+                    "max_level": 150,
+                    "diet": "carnivore",
+                    "rideable": true,
+                    "flyer": false,
+                    "zones": [
+                        {"x": 0.0, "y": -80000.0, "z": 500.0, "radius": 16000.0, "weight": 0.25, "count": 4},
+                        {"x": 80000.0, "y": 80000.0, "z": 200.0, "radius": 8000.0, "weight": 0.01, "count": 1}
+                    ]
+                }
+            ],
+            "resources": [
+                {
+                    "id": "rich_metal",
+                    "label": "Rich Metal",
+                    "total_nodes": 1482,
+                    "hotspots": [
+                        {"x": 40000.0, "y": -60000.0, "z": 12000.0, "count": 42, "radius": 4000.0},
+                        {"x": -40000.0, "y": -40000.0, "z": 9000.0, "lat": 45.0, "lon": 45.0, "count": 18, "radius": 3200.0}
+                    ]
+                }
+            ]
+        }"##;
+        let atlas = parse_atlas_json("TheIsland", server_v2, true).expect("server v2 atlas must parse");
+        assert!(atlas.loaded_from_server);
+        assert_eq!(atlas.dinos.len(), 1);
+        assert_eq!(atlas.dinos[0].name, "Rex");
+        assert_eq!(atlas.dinos[0].wild_count, 37);
+        assert_eq!(atlas.dinos[0].zones.len(), 2);
+        // Zone 0: x=0 -> lon=50, y=-80000 -> lat=40, radius=16000 -> +-2 deg, weight=0.25 -> Common
+        let z0 = &atlas.dinos[0].zones[0];
+        assert_eq!(z0.rarity, SpawnRarity::Common);
+        assert!((z0.lat_min - 38.0).abs() < 1e-2 && (z0.lat_max - 42.0).abs() < 1e-2);
+        assert!((z0.lon_min - 48.0).abs() < 1e-2 && (z0.lon_max - 52.0).abs() < 1e-2);
+        assert_eq!(atlas.dinos[0].zones[1].rarity, SpawnRarity::VeryRare);
+
+        assert_eq!(atlas.resources.len(), 1);
+        let r0 = &atlas.resources[0];
+        assert_eq!(r0.id, "rich_metal");
+        assert_eq!(r0.name, "Rich Metal");
+        assert_eq!(r0.color_hex, "E0B44C");
+        assert_eq!(r0.total_nodes, 1482);
+        assert_eq!(r0.hotspots.len(), 2);
+        assert!((r0.hotspots[0].lat - 42.5).abs() < 1e-2 && (r0.hotspots[0].lon - 55.0).abs() < 1e-2);
+        assert_eq!(r0.hotspots[0].count, 42);
+        assert!((r0.hotspots[1].lat - 45.0).abs() < 1e-2 && (r0.hotspots[1].lon - 45.0).abs() < 1e-2);
+
+        // Error payloads (e.g. HTTP 401 JSON) must return None so retry cooldown triggers.
+        assert!(parse_atlas_json("TheIsland", r#"{"error":"sign in first"}"#, true).is_none());
+
+        // Retry cooldown policy allows retrying after cooldown if previous attempt did not load.
+        let t0 = Instant::now();
+        assert!(should_start_fetch(false, false, None, t0));
+        assert!(!should_start_fetch(false, true, Some(t0), t0 + Duration::from_secs(60)));
+        assert!(!should_start_fetch(false, false, Some(t0), t0 + Duration::from_secs(5)));
+        assert!(should_start_fetch(false, false, Some(t0), t0 + FETCH_RETRY_COOLDOWN));
+        assert!(!should_start_fetch(true, false, Some(t0), t0 + FETCH_RETRY_COOLDOWN));
     }
 }

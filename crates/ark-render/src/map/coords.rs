@@ -98,6 +98,61 @@ pub fn clamp_marker_to_circle(
 }
 
 /// Projects a map UV point onto a minimap viewport centered at `(cx, cy)` with half-size `half_r`.
+/// Always returns `Some(([sx, sy], bearing_rad, is_clamped_to_edge))` when `uv_half_span > 1e-5`
+/// and `half_r > 1.0`:
+/// - Inside the minimap crop: returns `(pos, bearing_rad, false)`, clamped to `margin` inside the
+///   border so icons never spill outside the frame.
+/// - Outside the minimap crop: projects the ray `(rx, ry)` smoothly onto the circular rim
+///   (`half_r - margin`) or square border (`[cx ± (half_r - margin), cy ± (half_r - margin)]`)
+///   and returns `(rim_pos, bearing_rad, true)`.
+/// `bearing_rad` is the screen-space angle from minimap center toward the target (`0` = right `+X`,
+/// `+PI/2` = down `+Y`, `-PI/2` = up `-Y`).
+#[allow(clippy::too_many_arguments)]
+pub fn project_to_minimap_edge(
+    uv: [f32; 2],
+    center_uv: [f32; 2],
+    uv_half_span: f32,
+    cx: f32,
+    cy: f32,
+    half_r: f32,
+    rot_rad: f32,
+    circular: bool,
+    margin: f32,
+) -> Option<([f32; 2], f32, bool)> {
+    if uv_half_span <= 1e-5 || half_r <= 1.0 {
+        return None;
+    }
+    let du = (uv[0] - center_uv[0]) / uv_half_span;
+    let dv = (uv[1] - center_uv[1]) / uv_half_span;
+    let (s, c) = (-rot_rad).sin_cos();
+    let rx = du * c - dv * s;
+    let ry = du * s + dv * c;
+    let bearing_rad = ry.atan2(rx);
+    let max_r = (half_r - margin).max(0.0);
+
+    if circular {
+        let r2 = rx * rx + ry * ry;
+        if r2 <= 1.0 {
+            let pos = clamp_marker_to_circle(cx + rx * half_r, cy + ry * half_r, cx, cy, half_r, margin);
+            Some((pos, bearing_rad, false))
+        } else {
+            let inv = max_r / r2.sqrt();
+            Some(([cx + rx * inv, cy + ry * inv], bearing_rad, true))
+        }
+    } else if rx.abs() <= 1.0 && ry.abs() <= 1.0 {
+        let pos = [
+            (cx + rx * half_r).clamp(cx - max_r, cx + max_r),
+            (cy + ry * half_r).clamp(cy - max_r, cy + max_r),
+        ];
+        Some((pos, bearing_rad, false))
+    } else {
+        let dom = rx.abs().max(ry.abs()).max(1e-6);
+        let scale = max_r / dom;
+        Some(([cx + rx * scale, cy + ry * scale], bearing_rad, true))
+    }
+}
+
+/// Projects a map UV point onto a minimap viewport centered at `(cx, cy)` with half-size `half_r`.
 /// `rot_rad` is the map rotation in radians (`0.0` for North-Up; `(yaw_deg + 90).to_radians()`
 /// for Heading-Up so player forward points straight up `-Y`).
 /// Returns `Some([sx, sy])` when inside the circular or square clip region, clamping markers near
@@ -309,5 +364,53 @@ mod tests {
 
         // Point strictly outside circle is rejected cleanly.
         assert!(project_to_minimap_clamped([0.75, 0.75], [0.5, 0.5], 0.2, cx, cy, radius, 0.0, true, margin).is_none());
+    }
+
+    #[test]
+    fn minimap_edge_projection_handles_inside_circular_square_and_heading_up() {
+        let cx = 400.0;
+        let cy = 200.0;
+        let half_r = 100.0;
+        let margin = 10.0;
+        let max_r = half_r - margin;
+
+        // 1. Inside minimap crop -> is_edge = false, exact position and bearing.
+        let (pos_in, ang_in, edge_in) =
+            project_to_minimap_edge([0.6, 0.5], [0.5, 0.5], 0.2, cx, cy, half_r, 0.0, true, margin).unwrap();
+        assert!(!edge_in);
+        assert!((pos_in[0] - (cx + 50.0)).abs() < 1e-2 && (pos_in[1] - cy).abs() < 1e-2);
+        assert!(ang_in.abs() < 1e-4);
+
+        // 2. Far off-map target on circular minimap -> clamped smoothly onto rim (r = half_r - margin).
+        let (pos_c, ang_c, edge_c) =
+            project_to_minimap_edge([0.9, 0.8], [0.5, 0.5], 0.16, cx, cy, half_r, 0.0, true, margin).unwrap();
+        assert!(edge_c);
+        let dist_c = (pos_c[0] - cx).hypot(pos_c[1] - cy);
+        assert!((dist_c - max_r).abs() < 1e-2, "expected rim radius {max_r}, got {dist_c}");
+        let expected_ang = (0.3f32).atan2(0.4);
+        assert!((ang_c - expected_ang).abs() < 1e-4);
+        assert!((pos_c[0] - (cx + expected_ang.cos() * max_r)).abs() < 1e-2);
+        assert!((pos_c[1] - (cy + expected_ang.sin() * max_r)).abs() < 1e-2);
+
+        // 3. Far off-map target on square minimap -> ray-intersected onto border (not corner-piled).
+        // Ray (du=0.4, dv=0.2) hits right edge at x = cx + max_r, y = cy + 0.5 * max_r.
+        let (pos_s, ang_s, edge_s) =
+            project_to_minimap_edge([0.9, 0.7], [0.5, 0.5], 0.16, cx, cy, half_r, 0.0, false, margin).unwrap();
+        assert!(edge_s);
+        assert!((pos_s[0] - (cx + max_r)).abs() < 1e-2);
+        assert!((pos_s[1] - (cy + 0.5 * max_r)).abs() < 1e-2);
+        assert!((ang_s - (0.2f32).atan2(0.4)).abs() < 1e-4);
+
+        // 4. Heading-Up facing East (yaw = 0 deg): far East target pins straight UP on the top rim (-PI/2).
+        let rot = heading_up_rot_rad(0.0);
+        let (pos_h, ang_h, edge_h) =
+            project_to_minimap_edge([0.95, 0.5], [0.5, 0.5], 0.16, cx, cy, half_r, rot, true, margin).unwrap();
+        assert!(edge_h);
+        assert!((pos_h[0] - cx).abs() < 1e-2);
+        assert!((pos_h[1] - (cy - max_r)).abs() < 1e-2);
+        assert!((ang_h - (-FRAC_PI_2)).abs() < 1e-4);
+
+        // 5. Degenerate viewport returns None.
+        assert!(project_to_minimap_edge([0.6, 0.5], [0.5, 0.5], 0.0, cx, cy, half_r, 0.0, true, margin).is_none());
     }
 }
