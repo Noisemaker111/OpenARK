@@ -15,6 +15,7 @@
 //! (`AShooterHUD::DrawPlayerInfo`): `ProjectWorldLocationToScreen`, then
 //! `UCanvas::DrawTextCentered` with the HUD's font.
 use crate::game::field::*;
+use crate::ue::{FString, ark_has_focus, is_key_down, pawn_of, player_location, read, sym, wide};
 use core::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
@@ -32,13 +33,6 @@ const SYM_IS_A: &str = "?IsA@UObjectBaseUtility@@QEBA_NPEBVUClass@@@Z";
 
 /// A ping the server never took back (a lost message, a left server) still goes away.
 const PING_SECS: f32 = 30.0;
-
-#[repr(C)]
-struct FString {
-    data: *const u16,
-    num: i32,
-    max: i32,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ping {
@@ -89,11 +83,10 @@ pub fn request_bench_ping() {
     BENCH_TRIGGER.store(true, Relaxed);
 }
 
-/// Puts our draw after `AShooterHUD::DrawHUD`; runs in DllMain (patches memory only).
+/// Hooks `AShooterHUD::DrawHUD` so pings and update toasts render cleanly over the HUD.
 pub fn install() {
-    let at = |n: &str| crate::symbols().and_then(|s| s.rva(n)).map(|r| crate::exe_base() + r as usize);
     let need = [SYM_HUD_VTABLE, SYM_DRAW_HUD, SYM_PROJECT, SYM_DRAW_TEXT_CENTERED, SYM_FONT_INFO, SYM_PING_TRACE, SYM_PING_LOCATION, SYM_CHARACTER_CLASS, SYM_IS_A];
-    let got: Vec<Option<usize>> = need.iter().map(|n| at(n)).collect();
+    let got: Vec<Option<usize>> = need.iter().map(|n| sym(n)).collect();
     if let Some(i) = got.iter().position(Option::is_none) {
         crate::log(&format!("pings: symbol missing: {}", need[i]));
         return;
@@ -112,39 +105,17 @@ pub fn install() {
             is_a: std::mem::transmute(a[8]),
         }
     });
-    let orig_slot = std::sync::atomic::AtomicUsize::new(0);
-    if unsafe { crate::host::hook_vtable(vt, 1200, draw_hud, draw_hud_hook as unsafe extern "system" fn(*mut c_void) as usize, &orig_slot) }.is_ok() {
+    if unsafe { crate::host::hook_vtable_cached(vt, 1200, draw_hud, draw_hud_hook as unsafe extern "system" fn(*mut c_void) as usize) }.is_ok() {
         crate::log("pings: drawing pings after AShooterHUD::DrawHUD");
     } else {
         crate::log("pings: AShooterHUD::DrawHUD isn't in its vtable");
     }
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
-
-unsafe fn read<T: Copy>(base: *const c_void, off: usize) -> T {
-    unsafe { *((base as *const u8).add(off) as *const T) }
-}
-
-fn pawn(pc: *mut c_void) -> *mut c_void {
-    unsafe { read(pc, AController_Pawn) }
-}
-
-/// The local player's world position: their pawn root's `ComponentToWorld` translation.
-fn player_pos(pc: *mut c_void) -> Option<[f32; 3]> {
-    let pawn = pawn(pc);
-    if pawn.is_null() {
-        return None;
-    }
-    let root: *mut c_void = unsafe { read(pawn, AActor_RootComponent) };
-    (!root.is_null()).then(|| unsafe { read::<[f32; 3]>(root, USceneComponent_ComponentToWorld + 16) })
-}
-
 unsafe extern "system" fn draw_hud_hook(hud: *mut c_void) {
     let f = FNS.get().expect("hooked only after FNS is set");
     unsafe { (f.draw_hud)(hud) };
+    unsafe { crate::hud_toast::draw(hud, f.draw_text, f.font_info) };
     if let Ok(st) = STATE.try_lock() {
         if !st.pings.is_empty() {
             let drew = unsafe { draw(f, hud, &st.pings) };
@@ -166,7 +137,7 @@ unsafe fn draw(f: &Fns, hud: *mut c_void, pings: &[(Ping, Instant)]) -> bool {
     if canvas.is_null() || pc.is_null() || font.is_null() {
         return false;
     }
-    let me = player_pos(pc);
+    let me = player_location(pc);
     #[repr(C, align(16))]
     struct Info([u8; 64]);
     let mut info = Info([0; 64]);
@@ -186,7 +157,7 @@ unsafe fn draw(f: &Fns, hud: *mut c_void, pings: &[(Ping, Instant)]) -> bool {
         let metres = me.map_or(0.0, |m| ((m[0] - p.pos[0]).powi(2) + (m[1] - p.pos[1]).powi(2) + (m[2] - p.pos[2]).powi(2)).sqrt() / 100.0);
         let label_text = label(p, metres);
         let text = wide(&label_text);
-        let s = FString { data: text.as_ptr(), num: text.len() as i32, max: text.len() as i32 };
+        let s = FString::from_wide_buf(&text);
         // FColor is B, G, R, A in memory: orange.
         unsafe { *color_at = 0xFF_FF_A0_30 };
         unsafe { (f.draw_text)(canvas, font, &s, at[0], at[1], 1.0, 1.0, true, true, info.0.as_ptr()) };
@@ -238,7 +209,7 @@ fn blocked(f: &Fns, pc: *mut c_void) -> Option<&'static str> {
     if cursor & APlayerController_bShowMouseCursor_MASK != 0 {
         return Some("a menu or map is open");
     }
-    let pawn = pawn(pc);
+    let pawn = pawn_of(pc);
     if pawn.is_null() || !unsafe { (f.is_a)(pawn, (f.character_class)()) } {
         return Some("not on foot as a survivor");
     }
@@ -249,14 +220,8 @@ fn blocked(f: &Fns, pc: *mut c_void) -> Option<&'static str> {
 /// Game thread, every tick while joined to a server that speaks our channel.
 pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
     let Some(f) = FNS.get() else { return };
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn GetAsyncKeyState(key: i32) -> i16;
-        fn GetForegroundWindow() -> *mut c_void;
-        fn GetWindowThreadProcessId(hwnd: *mut c_void, pid: *mut u32) -> u32;
-    }
     const VK_MBUTTON: i32 = 4;
-    let down = unsafe { GetAsyncKeyState(VK_MBUTTON) } as u16 & 0x8000 != 0;
+    let down = is_key_down(VK_MBUTTON);
     let pressed = {
         let mut st = STATE.lock().unwrap();
         let was = std::mem::replace(&mut st.mmb_down, down);
@@ -280,12 +245,8 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
     if !pressed && !bench_req {
         return;
     }
-    if !bench_req {
-        let mut pid = 0u32;
-        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
-        if pid != std::process::id() {
-            return;
-        }
+    if !bench_req && !ark_has_focus() {
+        return;
     }
     if let Some(why) = blocked(f, pc) {
         crate::log(&format!("pings: middle mouse ignored: {why}"));
@@ -307,7 +268,7 @@ pub fn tick(pc: *mut c_void, send: impl Fn(&str)) {
         unsafe { (f.ping_location)(ping.0.as_ptr(), &mut out) };
         Some(out)
     } else {
-        player_pos(pc)
+        player_location(pc)
     };
     if let Some([x, y, z]) = pos.filter(|p| p.iter().all(|v| v.is_finite())) {
         crate::log(&format!("pings: ping at {x:.0} {y:.0} {z:.0} ({})", if hit { "where I look" } else { "where I stand" }));

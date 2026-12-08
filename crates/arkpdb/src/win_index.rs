@@ -1,17 +1,17 @@
-//! Persistent, hash-invalidated binary index for Win64 PE + PDB files.
-//!
-//! Indexes functions (.pdata + PDB publics), pre-demangled names, bidirectional call graph,
-//! string literals and xrefs, notable float/int constants, vtables, and field-offset accesses
-//! once per exe build and saves the result under `target/pdbscan-index/`.
-
+//! Persistent Win64 PE+PDB binary index model, builder, and disk cache.
+use crate::codec::{write_str, write_u32, write_u64, Cursor};
+pub use crate::scan::{
+    clean_base_name, demangle_full, demangle_name_only, hash_file_128, hex_short, index_dir,
+    is_f32_load_mnemonic, is_f64_load_mnemonic, is_notable_f32, is_notable_f64,
+    is_notable_int_const, pe_read_bytes, pe_string_at, pdb_fingerprint,
+};
 use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 use object::{Object, ObjectSection, SectionKind};
 use pdb::{FallibleIterator, PDB};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::io::{self, BufWriter, Write};
+use std::path::Path;
 
 const MAGIC: &[u8; 8] = b"ARKWIN03";
 const VERSION: u32 = 3;
@@ -247,51 +247,7 @@ impl WinIndex {
 }
 
 /// Normalize a demangled C++ function name to `Namespace::Class::Function` matching `symxfer.rs`.
-pub fn clean_base_name(s: &str) -> String {
-    s.split('@')
-        .next()
-        .unwrap_or("")
-        .replace("class ", "")
-        .replace("struct ", "")
-        .replace(", ", ",")
-        .replace(" >", ">")
-        .trim()
-        .to_string()
-}
 
-pub fn demangle_name_only(mangled: &str) -> String {
-    if mangled.starts_with('?') {
-        let s = msvc_demangler::demangle(mangled, msvc_demangler::DemangleFlags::NAME_ONLY)
-            .unwrap_or_else(|_| mangled.to_string());
-        clean_base_name(&s)
-    } else if mangled.starts_with("_Z") {
-        let s = cpp_demangle::Symbol::new(mangled)
-            .ok()
-            .and_then(|s| {
-                s.demangle(
-                    &cpp_demangle::DemangleOptions::new()
-                        .no_params()
-                        .no_return_type(),
-                )
-                .ok()
-            })
-            .unwrap_or_else(|| mangled.to_string());
-        clean_base_name(&s)
-    } else {
-        mangled.to_string()
-    }
-}
-
-pub fn demangle_full(mangled: &str) -> String {
-    if mangled.starts_with('?') {
-        msvc_demangler::demangle(mangled, msvc_demangler::DemangleFlags::llvm())
-            .unwrap_or_else(|_| mangled.to_string())
-    } else {
-        mangled.to_string()
-    }
-}
-
-/// Extract owning class name from a demangled `??_7` vtable symbol.
 fn vtable_class_name(mangled: &str) -> String {
     let full = demangle_full(mangled);
     // e.g. "const ANPCZoneManager::`vftable'" or "const AShooterPlayerController::`vftable'{for `AActor'}"
@@ -306,244 +262,7 @@ fn vtable_class_name(mangled: &str) -> String {
     mangled.to_string()
 }
 
-/// Directory for saved binary indexes: `<target>/pdbscan-index` (next to the target dir / inside target).
-pub fn index_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("PDBSCAN_INDEX_DIR") {
-        if !d.is_empty() {
-            return PathBuf::from(d);
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        for anc in exe.ancestors() {
-            if anc.file_name().and_then(|n| n.to_str()) == Some("target") {
-                return anc.join("pdbscan-index");
-            }
-        }
-    }
-    PathBuf::from("target").join("pdbscan-index")
-}
 
-/// Fast 128-bit full-content hash of a file (two independent 64-bit lanes mixed per 8-byte word).
-pub fn hash_file_128(path: &Path) -> io::Result<[u8; 16]> {
-    let mut f = File::open(path)?;
-    let len = f.metadata()?.len();
-    let mut h1: u64 = 0xcbf29ce484222325 ^ len;
-    let mut h2: u64 = 0x9e3779b97f4a7c15 ^ len.rotate_left(31);
-    let mut buf = vec![0u8; 256 * 1024];
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        let slice = &buf[..n];
-        let chunks = slice.chunks_exact(8);
-        let rem = chunks.remainder();
-        for c in chunks {
-            let w = u64::from_le_bytes(c.try_into().unwrap());
-            h1 = (h1 ^ w).wrapping_mul(0x100000001b3);
-            h2 = h2.wrapping_add(w).wrapping_mul(0x9e3779b97f4a7c15);
-            h2 ^= h2 >> 29;
-        }
-        if !rem.is_empty() {
-            let mut tail = [0u8; 8];
-            tail[..rem.len()].copy_from_slice(rem);
-            let w = u64::from_le_bytes(tail);
-            h1 = (h1 ^ w).wrapping_mul(0x100000001b3);
-            h2 = h2.wrapping_add(w).wrapping_mul(0x9e3779b97f4a7c15);
-        }
-    }
-    h1 ^= h1 >> 33;
-    h1 = h1.wrapping_mul(0xff51afd7ed558ccd);
-    h1 ^= h1 >> 33;
-    h2 ^= h2 >> 33;
-    h2 = h2.wrapping_mul(0xc4ceb9fe1a85ec53);
-    h2 ^= h2 >> 33;
-    let mut out = [0u8; 16];
-    out[..8].copy_from_slice(&h1.to_le_bytes());
-    out[8..].copy_from_slice(&h2.to_le_bytes());
-    Ok(out)
-}
-
-/// Fast fingerprint for a huge PDB (size + mtime + first & last 64 KiB).
-pub fn pdb_fingerprint(path: &Path) -> io::Result<[u8; 16]> {
-    let mut f = File::open(path)?;
-    let meta = f.metadata()?;
-    let len = meta.len();
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let mut h1: u64 = 0xcbf29ce484222325 ^ len;
-    let mut h2: u64 = 0x9e3779b97f4a7c15 ^ mtime;
-    let mut buf = vec![0u8; 65536];
-    let n1 = f.read(&mut buf)?;
-    for c in buf[..n1].chunks_exact(8) {
-        let w = u64::from_le_bytes(c.try_into().unwrap());
-        h1 = (h1 ^ w).wrapping_mul(0x100000001b3);
-        h2 = h2.wrapping_add(w).wrapping_mul(0x9e3779b97f4a7c15);
-    }
-    if len > 65536 {
-        f.seek(SeekFrom::End(-65536))?;
-        let n2 = f.read(&mut buf)?;
-        for c in buf[..n2].chunks_exact(8) {
-            let w = u64::from_le_bytes(c.try_into().unwrap());
-            h1 = (h1 ^ w).wrapping_mul(0x100000001b3);
-            h2 = h2.wrapping_add(w).wrapping_mul(0x9e3779b97f4a7c15);
-        }
-    }
-    let mut out = [0u8; 16];
-    out[..8].copy_from_slice(&h1.to_le_bytes());
-    out[8..].copy_from_slice(&h2.to_le_bytes());
-    Ok(out)
-}
-
-pub fn hex_short(h: &[u8; 16]) -> String {
-    let mut s = String::with_capacity(16);
-    for b in &h[..8] {
-        use std::fmt::Write;
-        let _ = write!(&mut s, "{b:02x}");
-    }
-    s
-}
-
-/// String literal at RVA in PE data sections (UTF-16LE or ASCII, >= 3 printable chars).
-pub fn pe_string_at(data_secs: &[(u32, &[u8])], rva: u32) -> Option<(String, bool)> {
-    let &(sec_rva, bytes) = data_secs
-        .iter()
-        .find(|&&(a, b)| rva >= a && (rva - a) < b.len() as u32)?;
-    let b = &bytes[(rva - sec_rva) as usize..];
-    let printable = |c: u32| (0x20..0x7f).contains(&c) || c == 9 || c == 10;
-
-    // Try UTF-16LE first (UE4 TCHAR on Windows)
-    let mut wide = Vec::new();
-    for ch in b.chunks_exact(2).take(240) {
-        let c = u16::from_le_bytes([ch[0], ch[1]]);
-        if c == 0 {
-            if wide.len() >= 3 {
-                return Some((String::from_utf16_lossy(&wide), true));
-            }
-            break;
-        }
-        if !printable(c as u32) {
-            break;
-        }
-        wide.push(c);
-    }
-
-    // Fallback to ASCII
-    let mut narrow = Vec::new();
-    for &c in b.iter().take(240) {
-        if c == 0 {
-            if narrow.len() >= 3 {
-                return Some((String::from_utf8_lossy(&narrow).into_owned(), false));
-            }
-            break;
-        }
-        if !printable(c as u32) {
-            break;
-        }
-        narrow.push(c);
-    }
-    None
-}
-
-pub fn pe_read_bytes<'a>(secs: &'a [(u32, &'a [u8])], rva: u32, len: usize) -> Option<&'a [u8]> {
-    let &(sec_rva, bytes) = secs
-        .iter()
-        .find(|&&(a, b)| rva >= a && ((rva - a) as usize + len) <= b.len())?;
-    let off = (rva - sec_rva) as usize;
-    Some(&bytes[off..off + len])
-}
-
-fn is_f32_load_mnemonic(m: Mnemonic) -> bool {
-    matches!(
-        m,
-        Mnemonic::Movss
-            | Mnemonic::Addss
-            | Mnemonic::Subss
-            | Mnemonic::Mulss
-            | Mnemonic::Divss
-            | Mnemonic::Comiss
-            | Mnemonic::Ucomiss
-            | Mnemonic::Maxss
-            | Mnemonic::Minss
-            | Mnemonic::Sqrtss
-            | Mnemonic::Cvtss2sd
-            | Mnemonic::Vmovss
-            | Mnemonic::Vaddss
-            | Mnemonic::Vsubss
-            | Mnemonic::Vmulss
-            | Mnemonic::Vdivss
-            | Mnemonic::Vcomiss
-            | Mnemonic::Vucomiss
-            | Mnemonic::Vmaxss
-            | Mnemonic::Vminss
-    )
-}
-
-fn is_f64_load_mnemonic(m: Mnemonic) -> bool {
-    matches!(
-        m,
-        Mnemonic::Movsd
-            | Mnemonic::Addsd
-            | Mnemonic::Subsd
-            | Mnemonic::Mulsd
-            | Mnemonic::Divsd
-            | Mnemonic::Comisd
-            | Mnemonic::Ucomisd
-            | Mnemonic::Maxsd
-            | Mnemonic::Minsd
-            | Mnemonic::Sqrtsd
-            | Mnemonic::Cvtsd2ss
-            | Mnemonic::Vmovsd
-            | Mnemonic::Vaddsd
-            | Mnemonic::Vsubsd
-            | Mnemonic::Vmulsd
-            | Mnemonic::Vdivsd
-            | Mnemonic::Vcomisd
-            | Mnemonic::Vucomisd
-            | Mnemonic::Vmaxsd
-            | Mnemonic::Vminsd
-    )
-}
-
-pub fn is_notable_int_const(v: u64) -> bool {
-    let signed = v as i64;
-    if (-16..=64).contains(&signed) {
-        return false;
-    }
-    // Skip common powers of two / alignments / page sizes <= 65536
-    if v <= 65536 && v.is_power_of_two() {
-        return false;
-    }
-    // Skip common sign-mask / 32-bit all-ones / debug fill
-    if matches!(
-        v,
-        0x7fff_ffff
-            | 0x8000_0000
-            | 0xffff_ffff
-            | 0xffff_ffff_ffff_ffff
-            | 0x7fff_ffff_ffff_ffff
-            | 0x8000_0000_0000_0000
-            | 0xcccc_cccc
-            | 0xcccc_cccc_cccc_cccc
-    ) {
-        return false;
-    }
-    true
-}
-
-pub fn is_notable_f32(f: f32) -> bool {
-    f.is_finite() && f != 0.0 && f.abs() >= 1e-7 && f.abs() <= 1e15
-}
-
-pub fn is_notable_f64(f: f64) -> bool {
-    f.is_finite() && f != 0.0 && f.abs() >= 1e-12 && f.abs() <= 1e18
-}
-
-/// Fast approximate read/write/addr classification for indexing (exact classification uses `InstructionInfoFactory` at query time).
 fn classify_mem_rw_fast(ins: &Instruction) -> u8 {
     let m = ins.mnemonic();
     if m == Mnemonic::Lea {
@@ -1041,21 +760,6 @@ fn build_win_index(
     })
 }
 
-// ---- Binary serialization ----
-
-fn write_u32(w: &mut impl Write, v: u32) -> io::Result<()> {
-    w.write_all(&v.to_le_bytes())
-}
-
-fn write_u64(w: &mut impl Write, v: u64) -> io::Result<()> {
-    w.write_all(&v.to_le_bytes())
-}
-
-fn write_str(w: &mut impl Write, s: &str) -> io::Result<()> {
-    let b = s.as_bytes();
-    write_u32(w, b.len() as u32)?;
-    w.write_all(b)
-}
 
 fn save_to_file(idx: &WinIndex, path: &Path) -> io::Result<()> {
     let tmp = path.with_extension(format!("winidx.tmp.{}", std::process::id()));
@@ -1156,43 +860,10 @@ fn save_to_file(idx: &WinIndex, path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-struct Cursor<'a> {
-    buf: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Cursor<'a> {
-    fn take(&mut self, n: usize) -> io::Result<&'a [u8]> {
-        if self.pos + n > self.buf.len() {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "truncated index"));
-        }
-        let s = &self.buf[self.pos..self.pos + n];
-        self.pos += n;
-        Ok(s)
-    }
-
-    fn u8(&mut self) -> io::Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-
-    fn u32(&mut self) -> io::Result<u32> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-
-    fn u64(&mut self) -> io::Result<u64> {
-        Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
-    }
-
-    fn str(&mut self) -> io::Result<String> {
-        let len = self.u32()? as usize;
-        let b = self.take(len)?;
-        Ok(String::from_utf8_lossy(b).into_owned())
-    }
-}
 
 fn load_from_file(path: &Path, expected_exe: &[u8; 16], expected_pdb: &[u8; 16]) -> io::Result<WinIndex> {
     let data = std::fs::read(path)?;
-    let mut c = Cursor { buf: &data, pos: 0 };
+    let mut c = Cursor::new(&data);
     if c.take(8)? != MAGIC {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "bad magic"));
     }

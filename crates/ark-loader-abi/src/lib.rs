@@ -7,6 +7,8 @@
 use core::ffi::c_void;
 use core::sync::atomic::AtomicUsize;
 
+pub mod shared;
+
 pub const LOADER_ABI_V1: u32 = 1;
 pub const LOADER_VERSION: u32 = 1;
 
