@@ -25,8 +25,9 @@ use crate::map::protocol::{
     simplify_stroke,
 };
 use crate::map::settings::{
-    self, LayerFilter, MapImageryMode, MapSettings, MinimapAnchor, MinimapShape, next_accent_hex,
-    next_ping_vk, vk_label,
+    self, LayerFilter, MINIMAP_MAX_SIZE, MINIMAP_MIN_SIZE, MapImageryMode, MapSettings,
+    MinimapAnchor, MinimapShape, clamp_minimap_pos_to_fracs, minimap_bounds_for_viewport,
+    next_accent_hex, next_ping_vk, vk_label,
 };
 use crate::map::tiles::{self, TileMeta};
 use crate::pings::ActivePing;
@@ -65,6 +66,34 @@ fn project_to_minimap(
     let uv_half = (0.5 / zoom.max(1.0)).min(0.5);
     let rot_rad = if heading_up { coords::heading_up_rot_rad(yaw_deg) } else { 0.0 };
     coords::project_to_minimap([u, v], [pu, pv], uv_half, rect.cx, rect.cy, rect.half_size, rot_rad, rect.circular)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn project_to_minimap_marker(
+    u: f32,
+    v: f32,
+    pu: f32,
+    pv: f32,
+    zoom: f32,
+    heading_up: bool,
+    yaw_deg: f32,
+    rect: MinimapRect,
+    margin: f32,
+) -> Option<[f32; 2]> {
+    let uv_half = (0.5 / zoom.max(1.0)).min(0.5);
+    let rot_rad = if heading_up { coords::heading_up_rot_rad(yaw_deg) } else { 0.0 };
+    coords::project_to_minimap_clamped(
+        [u, v],
+        [pu, pv],
+        uv_half,
+        rect.cx,
+        rect.cy,
+        rect.half_size,
+        rot_rad,
+        rect.circular,
+        margin,
+    )
 }
 
 #[inline]
@@ -129,6 +158,8 @@ pub enum UiAction {
     DismissDeathWaypoint,
     ToggleDeathDisplay(u8),
     CloseInspect,
+    MinimapSettingsChanged,
+    SaveMinimapSettings,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -154,6 +185,7 @@ enum HitId {
     TopDraw,
     TopSpawns,
     TopSettings,
+    TopUnlockMinimap,
     TopInteractive,
     TopClose,
     DrawColor(usize),
@@ -180,6 +212,8 @@ enum HitId {
     SpawnScrollDown,
     SetTab(SettingsTab),
     SetMinimapToggle,
+    SetMinimapUnlock,
+    SetMinimapReset,
     SetMinimapSizeMinus,
     SetMinimapSizePlus,
     SetMinimapOpacityMinus,
@@ -209,11 +243,23 @@ enum HitId {
     SetHudTemp,
     SetHudFahrenheit,
     SetHudQuickButtons,
+    MiniEditShape,
+    MiniEditLock,
 }
 
 pub struct MapUiState {
     pub full_open: bool,
     pub interactive: bool,
+    /// Runtime-only minimap edit mode (always starts `false` on launch).
+    pub minimap_unlocked: bool,
+    pub dragging_minimap: bool,
+    pub resizing_minimap: bool,
+    pub minimap_drag_offset: [f32; 2],
+    pub minimap_resize_origin: [f32; 3],
+    pub minimap_resize_cursor: [f32; 2],
+    pub last_minimap_rect: [f32; 4],
+    pub last_minimap_resize_hit: [f32; 4],
+    pub last_screen_size: [f32; 2],
     pub pan_u: f32,
     pub pan_v: f32,
     pub zoom: f32,
@@ -256,6 +302,15 @@ impl Default for MapUiState {
         Self {
             full_open: false,
             interactive: false,
+            minimap_unlocked: false,
+            dragging_minimap: false,
+            resizing_minimap: false,
+            minimap_drag_offset: [0.0, 0.0],
+            minimap_resize_origin: [0.0, 0.0, 210.0],
+            minimap_resize_cursor: [0.0, 0.0],
+            last_minimap_rect: [1696.0, 14.0, 210.0, 210.0],
+            last_minimap_resize_hit: [0.0, 0.0, 0.0, 0.0],
+            last_screen_size: [1920.0, 1080.0],
             pan_u: 0.5,
             pan_v: 0.5,
             zoom: 1.0,
@@ -344,12 +399,40 @@ impl MapUiState {
         format!("{prefix}_{tail:05}_{}", self.next_id_seq)
     }
 
+    pub fn is_cursor_active(&self) -> bool {
+        (self.full_open && self.interactive) || self.minimap_unlocked
+    }
+
+    pub fn unlock_minimap(&mut self) {
+        self.minimap_unlocked = true;
+        self.dragging_minimap = false;
+        self.resizing_minimap = false;
+        self.full_open = false;
+        self.interactive = false;
+        self.text_focus = TextFocus::None;
+        self.dragging_pan = false;
+        self.active_stroke.clear();
+        self.suicide_modal.cancel();
+        self.bed_modal.close();
+        self.player_menu.close();
+    }
+
+    pub fn lock_minimap(&mut self) {
+        self.minimap_unlocked = false;
+        self.dragging_minimap = false;
+        self.resizing_minimap = false;
+    }
+
     pub fn wants_text_input(&self) -> bool {
         self.full_open && self.interactive && self.text_focus != TextFocus::None
     }
 
     /// Dismisses topmost modal/overlay on Escape; returns `true` if Escape was consumed by an overlay.
     pub fn handle_escape(&mut self) -> bool {
+        if self.minimap_unlocked {
+            self.lock_minimap();
+            return true;
+        }
         if self.suicide_modal.open {
             self.suicide_modal.cancel();
             return true;
@@ -373,11 +456,36 @@ impl MapUiState {
         false
     }
 
-    /// Processes a single queued input event from `ProcessMessage` and returns side-effect actions.
+    /// Processes a single queued input event from `ProcessMessage` against the global settings store.
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn handle_event(
         &mut self,
         ev: UiEvent,
+        snap: &WorldHudSnapshot,
+        atlas: &MapAtlas,
+        waypoints: &mut Vec<Waypoint>,
+        strokes: &mut Vec<DrawStroke>,
+        beds: &[MapBedPin],
+        live_players: &[LivePlayerEntry],
+    ) -> Vec<UiAction> {
+        let mut cfg = settings::snapshot();
+        let actions = self.handle_event_with_settings(ev, &mut cfg, snap, atlas, waypoints, strokes, beds, live_players);
+        if actions.iter().any(|a| matches!(a, UiAction::SaveMinimapSettings)) {
+            settings::save_all(cfg);
+        } else if actions.iter().any(|a| matches!(a, UiAction::MinimapSettingsChanged)) {
+            settings::set_in_memory(cfg);
+        }
+        actions
+    }
+
+    /// Pure event handler operating on an explicit `&mut MapSettings` (used by `draw_on_hud` and
+    /// deterministic offline unit tests with zero global state mutation).
+    #[allow(clippy::too_many_arguments)]
+    pub fn handle_event_with_settings(
+        &mut self,
+        ev: UiEvent,
+        cfg: &mut MapSettings,
         snap: &WorldHudSnapshot,
         atlas: &MapAtlas,
         waypoints: &mut Vec<Waypoint>,
@@ -389,6 +497,49 @@ impl MapUiState {
         match ev {
             UiEvent::MouseMove { x, y } => {
                 self.cursor = [x, y];
+                if self.minimap_unlocked {
+                    if self.resizing_minimap {
+                        let dx = x - self.minimap_resize_cursor[0];
+                        let dy = y - self.minimap_resize_cursor[1];
+                        let delta = if dx.abs() >= dy.abs() { dx } else { dy };
+                        let new_size = (self.minimap_resize_origin[2] + delta)
+                            .clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE);
+                        let [sw, sh] = self.last_screen_size;
+                        let (cx, cy, fx, fy) = clamp_minimap_pos_to_fracs(
+                            sw,
+                            sh,
+                            new_size,
+                            cfg.minimap.margin_px,
+                            self.minimap_resize_origin[0],
+                            self.minimap_resize_origin[1],
+                        );
+                        cfg.minimap.size_px = new_size;
+                        cfg.minimap.x_frac = fx;
+                        cfg.minimap.y_frac = fy;
+                        self.last_minimap_rect = [cx, cy, new_size, new_size];
+                        actions.push(UiAction::MinimapSettingsChanged);
+                        return actions;
+                    }
+                    if self.dragging_minimap {
+                        let raw_x = x - self.minimap_drag_offset[0];
+                        let raw_y = y - self.minimap_drag_offset[1];
+                        let [sw, sh] = self.last_screen_size;
+                        let size = cfg.minimap.size_px.clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE);
+                        let (cx, cy, fx, fy) = clamp_minimap_pos_to_fracs(
+                            sw,
+                            sh,
+                            size,
+                            cfg.minimap.margin_px,
+                            raw_x,
+                            raw_y,
+                        );
+                        cfg.minimap.x_frac = fx;
+                        cfg.minimap.y_frac = fy;
+                        self.last_minimap_rect = [cx, cy, size, size];
+                        actions.push(UiAction::MinimapSettingsChanged);
+                        return actions;
+                    }
+                }
                 if self.inspect.open && self.inspect.dragging_orbit {
                     let dx = x - self.inspect.last_orbit_cursor[0];
                     let dy = y - self.inspect.last_orbit_cursor[1];
@@ -503,9 +654,30 @@ impl MapUiState {
                     }
                 }
 
-                // 5. Hit-test toolbar / drawers (top-most first).
+                // 5. Hit-test toolbar / drawers / unlocked minimap corner pills (top-most first).
                 if let Some(hit) = self.hit_boxes.iter().rev().find(|b| b.contains(x, y)).copied() {
-                    self.apply_hit(hit.id, snap, atlas, waypoints, strokes, &mut actions);
+                    self.apply_hit(hit.id, cfg, snap, atlas, waypoints, strokes, &mut actions);
+                    return actions;
+                }
+
+                // 6. Unlocked minimap corner resize grip & body move drag.
+                if self.minimap_unlocked {
+                    let [rx, ry, rw, rh] = self.last_minimap_resize_hit;
+                    if rw > 0.0 && rh > 0.0 && point_in_rect(x, y, rx, ry, rw, rh) {
+                        let [mx, my, ms, _] = self.last_minimap_rect;
+                        self.resizing_minimap = true;
+                        self.dragging_minimap = false;
+                        self.minimap_resize_origin = [mx, my, ms];
+                        self.minimap_resize_cursor = [x, y];
+                        return actions;
+                    }
+                    let [mx, my, mw, mh] = self.last_minimap_rect;
+                    if mw > 0.0 && mh > 0.0 && point_in_rect(x, y, mx, my, mw, mh) {
+                        self.dragging_minimap = true;
+                        self.resizing_minimap = false;
+                        self.minimap_drag_offset = [x - mx, y - my];
+                        return actions;
+                    }
                     return actions;
                 }
 
@@ -534,6 +706,11 @@ impl MapUiState {
             }
             UiEvent::LeftUp { x, y } => {
                 self.cursor = [x, y];
+                if self.dragging_minimap || self.resizing_minimap {
+                    self.dragging_minimap = false;
+                    self.resizing_minimap = false;
+                    actions.push(UiAction::SaveMinimapSettings);
+                }
                 self.dragging_pan = false;
                 self.inspect.dragging_orbit = false;
                 if self.draw_mode && self.active_stroke.len() >= 2 {
@@ -624,6 +801,32 @@ impl MapUiState {
             }
             UiEvent::Wheel { x, y, delta } => {
                 self.cursor = [x, y];
+                if self.minimap_unlocked {
+                    let [mx, my, mw, mh] = self.last_minimap_rect;
+                    if mw > 0.0
+                        && mh > 0.0
+                        && point_in_rect(x, y, mx - 8.0, my - 8.0, mw + 16.0, mh + 16.0)
+                    {
+                        let step = if delta > 0 { 16.0 } else { -16.0 };
+                        let new_size = (cfg.minimap.size_px + step)
+                            .clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE);
+                        let [sw, sh] = self.last_screen_size;
+                        let (cx, cy, fx, fy) = clamp_minimap_pos_to_fracs(
+                            sw,
+                            sh,
+                            new_size,
+                            cfg.minimap.margin_px,
+                            mx,
+                            my,
+                        );
+                        cfg.minimap.size_px = new_size;
+                        cfg.minimap.x_frac = fx;
+                        cfg.minimap.y_frac = fy;
+                        self.last_minimap_rect = [cx, cy, new_size, new_size];
+                        actions.push(UiAction::SaveMinimapSettings);
+                        return actions;
+                    }
+                }
                 if self.inspect.open && self.last_inspect_hit.is_some_and(|h| h.viewport.contains(x, y)) {
                     let step = if delta > 0 { -18.0 } else { 18.0 };
                     self.inspect.zoom_dist = (self.inspect.zoom_dist + step).clamp(110.0, 360.0);
@@ -817,9 +1020,11 @@ impl MapUiState {
         best.map(|(_, p)| p)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn apply_hit(
         &mut self,
         id: HitId,
+        cfg: &mut MapSettings,
         snap: &WorldHudSnapshot,
         atlas: &MapAtlas,
         waypoints: &mut Vec<Waypoint>,
@@ -829,14 +1034,13 @@ impl MapUiState {
         self.text_focus = TextFocus::None;
         match id {
             HitId::TopTerrain => {
-                settings::update(|s| {
-                    let next = match s.fullmap.imagery {
-                        MapImageryMode::Stylized => MapImageryMode::Terrain,
-                        MapImageryMode::Terrain => MapImageryMode::Stylized,
-                    };
-                    s.fullmap.imagery = next;
-                    s.minimap.imagery = next;
-                });
+                let next = match cfg.fullmap.imagery {
+                    MapImageryMode::Stylized => MapImageryMode::Terrain,
+                    MapImageryMode::Terrain => MapImageryMode::Stylized,
+                };
+                cfg.fullmap.imagery = next;
+                cfg.minimap.imagery = next;
+                actions.push(UiAction::SaveMinimapSettings);
             }
             HitId::TopSpawns => {
                 self.full_open = true;
@@ -850,11 +1054,29 @@ impl MapUiState {
                 self.full_open = true;
                 self.settings_open = !self.settings_open;
             }
+            HitId::TopUnlockMinimap | HitId::SetMinimapUnlock => {
+                if self.minimap_unlocked {
+                    self.lock_minimap();
+                } else {
+                    cfg.minimap.enabled = true;
+                    self.unlock_minimap();
+                }
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapReset => {
+                cfg.minimap.reset_layout();
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::MiniEditLock => {
+                self.lock_minimap();
+                actions.push(UiAction::SaveMinimapSettings);
+            }
             HitId::TopSuicide => {
                 self.suicide_modal.open_fresh();
             }
             HitId::TopPlayersMode | HitId::SetPlayerOverlayMode => {
-                settings::update(|s| s.player_overlay_mode = s.player_overlay_mode.next());
+                cfg.player_overlay_mode = cfg.player_overlay_mode.next();
+                actions.push(UiAction::SaveMinimapSettings);
             }
             HitId::TopInteractive => actions.push(UiAction::ToggleInteractive),
             HitId::TopClose => actions.push(UiAction::CloseFullMap),
@@ -957,8 +1179,8 @@ impl MapUiState {
             HitId::SpawnSearchBox => self.text_focus = TextFocus::SpawnSearch,
             HitId::SpawnPinMinimap => {
                 self.pin_spawns_to_minimap = !self.pin_spawns_to_minimap;
-                let pinned = self.pin_spawns_to_minimap;
-                settings::update(|s| s.minimap_layers.spawns = pinned);
+                cfg.minimap_layers.spawns = self.pin_spawns_to_minimap;
+                actions.push(UiAction::SaveMinimapSettings);
             }
             HitId::SpawnItem(idx) => match self.spawn_tab {
                 SpawnTab::Dinos => {
@@ -975,52 +1197,139 @@ impl MapUiState {
             HitId::SpawnScrollUp => self.spawn_scroll = self.spawn_scroll.saturating_sub(4),
             HitId::SpawnScrollDown => self.spawn_scroll = self.spawn_scroll.saturating_add(4),
             HitId::SetTab(t) => self.settings_tab = t,
-            HitId::SetMinimapToggle => settings::update(|s| s.minimap.enabled = !s.minimap.enabled),
-            HitId::SetMinimapSizeMinus => settings::update(|s| s.minimap.size_px = (s.minimap.size_px - 15.0).clamp(130.0, 360.0)),
-            HitId::SetMinimapSizePlus => settings::update(|s| s.minimap.size_px = (s.minimap.size_px + 15.0).clamp(130.0, 360.0)),
-            HitId::SetMinimapOpacityMinus => settings::update(|s| s.minimap.opacity = (s.minimap.opacity - 0.1).clamp(0.25, 1.0)),
-            HitId::SetMinimapOpacityPlus => settings::update(|s| s.minimap.opacity = (s.minimap.opacity + 0.1).clamp(0.25, 1.0)),
-            HitId::SetMinimapShape => settings::update(|s| {
-                s.minimap.shape = match s.minimap.shape {
+            HitId::SetMinimapToggle => {
+                cfg.minimap.enabled = !cfg.minimap.enabled;
+                if !cfg.minimap.enabled && self.minimap_unlocked {
+                    self.lock_minimap();
+                }
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapSizeMinus => {
+                cfg.minimap.size_px = (cfg.minimap.size_px - 15.0).clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapSizePlus => {
+                cfg.minimap.size_px = (cfg.minimap.size_px + 15.0).clamp(MINIMAP_MIN_SIZE, MINIMAP_MAX_SIZE);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapOpacityMinus => {
+                cfg.minimap.opacity = (cfg.minimap.opacity - 0.1).clamp(0.25, 1.0);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapOpacityPlus => {
+                cfg.minimap.opacity = (cfg.minimap.opacity + 0.1).clamp(0.25, 1.0);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapShape | HitId::MiniEditShape => {
+                cfg.minimap.shape = match cfg.minimap.shape {
                     MinimapShape::Square => MinimapShape::Circle,
                     MinimapShape::Circle => MinimapShape::Square,
                 };
-            }),
-            HitId::SetMinimapRotation => settings::update(|s| s.minimap.heading_up = !s.minimap.heading_up),
-            HitId::SetMinimapAnchor => settings::update(|s| {
-                s.minimap.anchor = match s.minimap.anchor {
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapRotation => {
+                cfg.minimap.heading_up = !cfg.minimap.heading_up;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapAnchor => {
+                cfg.minimap.anchor = match cfg.minimap.anchor {
                     MinimapAnchor::TopRight => MinimapAnchor::TopLeft,
                     MinimapAnchor::TopLeft => MinimapAnchor::BottomLeft,
                     MinimapAnchor::BottomLeft => MinimapAnchor::BottomRight,
                     MinimapAnchor::BottomRight => MinimapAnchor::TopRight,
                 };
-            }),
-            HitId::SetMinimapImagery => settings::update(|s| {
-                s.minimap.imagery = match s.minimap.imagery {
+                let (fx, fy) = cfg.minimap.anchor.default_fracs();
+                cfg.minimap.x_frac = fx;
+                cfg.minimap.y_frac = fy;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetMinimapImagery => {
+                cfg.minimap.imagery = match cfg.minimap.imagery {
                     MapImageryMode::Stylized => MapImageryMode::Terrain,
                     MapImageryMode::Terrain => MapImageryMode::Stylized,
                 };
-            }),
-            HitId::SetFullmapToggle => settings::update(|s| s.fullmap.enabled = !s.fullmap.enabled),
-            HitId::SetFullmapOpacityMinus => settings::update(|s| s.fullmap.opacity = (s.fullmap.opacity - 0.08).clamp(0.30, 0.98)),
-            HitId::SetFullmapOpacityPlus => settings::update(|s| s.fullmap.opacity = (s.fullmap.opacity + 0.08).clamp(0.30, 0.98)),
-            HitId::SetFullmapInteractiveDefault => settings::update(|s| s.fullmap.open_interactive = !s.fullmap.open_interactive),
-            HitId::SetLayerMini(idx) => settings::update(|s| s.minimap_layers.toggle(idx)),
-            HitId::SetLayerFull(idx) => settings::update(|s| s.fullmap_layers.toggle(idx)),
-            HitId::SetPingEnabled => settings::update(|s| s.ping.enabled = !s.ping.enabled),
-            HitId::SetPingKeyCycle => settings::update(|s| s.ping.key_vk = next_ping_vk(s.ping.key_vk)),
-            HitId::SetPingColorCycle => settings::update(|s| s.ping.color_hex = next_accent_hex(&s.ping.color_hex).into()),
-            HitId::SetPingDurMinus => settings::update(|s| s.ping.duration_s = s.ping.duration_s.saturating_sub(5).clamp(5, 120)),
-            HitId::SetPingDurPlus => settings::update(|s| s.ping.duration_s = s.ping.duration_s.saturating_add(5).clamp(5, 120)),
-            HitId::SetPingScaleMinus => settings::update(|s| s.ping.scale = (s.ping.scale - 0.1).clamp(0.6, 2.0)),
-            HitId::SetPingScalePlus => settings::update(|s| s.ping.scale = (s.ping.scale + 0.1).clamp(0.6, 2.0)),
-            HitId::SetPingEdgeToggle => settings::update(|s| s.ping.show_offscreen_edge = !s.ping.show_offscreen_edge),
-            HitId::SetHudCoords => settings::update(|s| s.widgets.show_coords = !s.widgets.show_coords),
-            HitId::SetHudClock => settings::update(|s| s.widgets.show_clock = !s.widgets.show_clock),
-            HitId::SetHudBiome => settings::update(|s| s.widgets.show_biome = !s.widgets.show_biome),
-            HitId::SetHudTemp => settings::update(|s| s.widgets.show_temp = !s.widgets.show_temp),
-            HitId::SetHudFahrenheit => settings::update(|s| s.widgets.use_fahrenheit = !s.widgets.use_fahrenheit),
-            HitId::SetHudQuickButtons => settings::update(|s| s.widgets.show_quick_buttons = !s.widgets.show_quick_buttons),
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetFullmapToggle => {
+                cfg.fullmap.enabled = !cfg.fullmap.enabled;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetFullmapOpacityMinus => {
+                cfg.fullmap.opacity = (cfg.fullmap.opacity - 0.08).clamp(0.30, 0.98);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetFullmapOpacityPlus => {
+                cfg.fullmap.opacity = (cfg.fullmap.opacity + 0.08).clamp(0.30, 0.98);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetFullmapInteractiveDefault => {
+                cfg.fullmap.open_interactive = !cfg.fullmap.open_interactive;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetLayerMini(idx) => {
+                cfg.minimap_layers.toggle(idx);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetLayerFull(idx) => {
+                cfg.fullmap_layers.toggle(idx);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetPingEnabled => {
+                cfg.ping.enabled = !cfg.ping.enabled;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetPingKeyCycle => {
+                cfg.ping.key_vk = next_ping_vk(cfg.ping.key_vk);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetPingColorCycle => {
+                cfg.ping.color_hex = next_accent_hex(&cfg.ping.color_hex).into();
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetPingDurMinus => {
+                cfg.ping.duration_s = cfg.ping.duration_s.saturating_sub(5).clamp(5, 120);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetPingDurPlus => {
+                cfg.ping.duration_s = cfg.ping.duration_s.saturating_add(5).clamp(5, 120);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetPingScaleMinus => {
+                cfg.ping.scale = (cfg.ping.scale - 0.1).clamp(0.6, 2.0);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetPingScalePlus => {
+                cfg.ping.scale = (cfg.ping.scale + 0.1).clamp(0.6, 2.0);
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetPingEdgeToggle => {
+                cfg.ping.show_offscreen_edge = !cfg.ping.show_offscreen_edge;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetHudCoords => {
+                cfg.widgets.show_coords = !cfg.widgets.show_coords;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetHudClock => {
+                cfg.widgets.show_clock = !cfg.widgets.show_clock;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetHudBiome => {
+                cfg.widgets.show_biome = !cfg.widgets.show_biome;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetHudTemp => {
+                cfg.widgets.show_temp = !cfg.widgets.show_temp;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetHudFahrenheit => {
+                cfg.widgets.use_fahrenheit = !cfg.widgets.use_fahrenheit;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
+            HitId::SetHudQuickButtons => {
+                cfg.widgets.show_quick_buttons = !cfg.widgets.show_quick_buttons;
+                actions.push(UiAction::SaveMinimapSettings);
+            }
         }
     }
 
@@ -1114,7 +1423,7 @@ impl MapUiState {
             self.last_suicide_hit = draw_suicide_modal(list, &self.suicide_modal, self.cursor);
         }
 
-        if self.full_open && self.interactive {
+        if self.is_cursor_active() {
             draw_custom_cursor(list, self.cursor[0], self.cursor[1]);
         }
     }
@@ -1133,14 +1442,16 @@ impl MapUiState {
         extras: &MapDrawExtras<'_>,
         is_friend: &dyn Fn(u64) -> bool,
     ) {
-        let size = cfg.minimap.size_px.clamp(130.0, 360.0);
-        let margin = cfg.minimap.margin_px.clamp(4.0, 64.0);
-        let (x, y) = match cfg.minimap.anchor {
-            MinimapAnchor::TopRight => (ctx.clip_x - size - margin, margin),
-            MinimapAnchor::TopLeft => (margin, margin),
-            MinimapAnchor::BottomRight => (ctx.clip_x - size - margin, ctx.clip_y - size - margin - 74.0),
-            MinimapAnchor::BottomLeft => (margin, ctx.clip_y - size - margin - 74.0),
-        };
+        self.last_screen_size = [ctx.clip_x, ctx.clip_y];
+        let (x, y, size) = minimap_bounds_for_viewport(
+            ctx.clip_x,
+            ctx.clip_y,
+            cfg.minimap.size_px,
+            cfg.minimap.margin_px,
+            cfg.minimap.x_frac,
+            cfg.minimap.y_frac,
+        );
+        self.last_minimap_rect = [x, y, size, size];
         let cx = x + size * 0.5;
         let cy = y + size * 0.5;
         let radius = size * 0.5;
@@ -1231,7 +1542,7 @@ impl MapUiState {
                 }
                 let (wx, wy) = snap.gps.lat_lon_to_world(lm.lat, lm.lon);
                 let [u, v] = snap.gps.world_to_uv(wx, wy);
-                if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
+                if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 7.0) {
                     let shape = if lm.kind == LandmarkKind::Obelisk { MarkerShape::Boss } else { MarkerShape::Cave };
                     ctx.draw_marker_shape(sx, sy, 4.5, shape, Color::from_hex(&lm.color_hex, 0.95), palette::OUTLINE);
                 }
@@ -1242,7 +1553,7 @@ impl MapUiState {
         if layers.beds {
             for b in extras.beds {
                 let [u, v] = snap.gps.world_to_uv(b.world[0], b.world[1]);
-                if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
+                if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 9.0) {
                     let btex = if b.is_ready() { ArkUiTex::IconBedSelected } else { ArkUiTex::IconBedUnavailable };
                     ctx.draw_ui_icon(sx - 7.0, sy - 7.0, 14.0, 14.0, Color::rgba(1.0, 1.0, 1.0, 0.96), btex);
                 }
@@ -1255,7 +1566,7 @@ impl MapUiState {
                 continue;
             }
             let [u, v] = snap.gps.world_to_uv(ent.world[0], ent.world[1]);
-            if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
+            if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 7.0) {
                 draw_entity_pin(ctx, sx, sy, ent, false);
             }
         }
@@ -1267,7 +1578,7 @@ impl MapUiState {
                     continue;
                 }
                 let [u, v] = snap.gps.world_to_uv(p.world[0], p.world[1]);
-                if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
+                if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 7.0) {
                     let col = if p.is_tribe { palette::TRIBE } else { palette::ALLY };
                     ctx.draw_chevron(sx, sy, coords::yaw_to_screen_angle_rad(p.yaw_deg, rot_rad), 4.8, col, palette::OUTLINE);
                 }
@@ -1286,7 +1597,8 @@ impl MapUiState {
                     continue;
                 }
                 let [u, v] = snap.gps.world_to_uv(wp.world[0], wp.world[1]);
-                if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
+                let icon_margin = if wp.is_death { 10.0 } else { 9.0 };
+                if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, icon_margin) {
                     if wp.is_death {
                         ctx.draw_ui_icon(sx - 8.0, sy - 8.0, 16.0, 16.0, Color::rgba(1.0, 1.0, 1.0, 0.98), ArkUiTex::IconPlayerCorpse);
                     } else {
@@ -1300,7 +1612,7 @@ impl MapUiState {
         if layers.pings {
             for p in pings {
                 let [u, v] = snap.gps.world_to_uv(p.ping.pos[0], p.ping.pos[1]);
-                if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect) {
+                if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 10.0) {
                     let fade = ((p.ping.duration_s - p.age_s) / 2.0).clamp(0.15, 1.0);
                     ctx.draw_ping_arrow(sx, sy, 0.65, Color::from_hex(&p.ping.color_hex, 0.98 * fade), palette::OUTLINE.with_alpha(fade));
                 }
@@ -1313,11 +1625,31 @@ impl MapUiState {
         ctx.draw_line(cx, cy, cx + cam_rad.cos() * 14.0, cy + cam_rad.sin() * 14.0, 1.5, palette::ARK_HIGHLIGHT.with_alpha(0.45));
         ctx.draw_chevron(cx, cy, arrow_rad, 6.5, palette::ARK_HEADER_TEXT, palette::OUTLINE);
 
-        // Authentic ARK translucent cyan-teal bezel (`BorderBg` + `BaseBorderNormal` + subtle vignette)
+        // Authentic ARK translucent cyan-teal bezel (`BorderBg` + `BaseBorderNormal` or circular compass ring)
+        let base_rot = if cfg.minimap.heading_up {
+            -(snap.player_yaw_deg + 90.0).to_radians()
+        } else {
+            0.0
+        };
         if circular {
-            ctx.stroke_circle(cx, cy, radius, 3.0, 64, Color::hex(0x001D29, 0.72));
-            ctx.stroke_circle(cx, cy, radius, 1.4, 64, palette::ARK_BEVEL);
-            ctx.stroke_circle(cx, cy, radius - 2.0, 1.0, 64, palette::ARK_HIGHLIGHT.with_alpha(0.42));
+            // Crisp cyan-teal ARK circular compass ring (`#117F9A` rim + `#80E7FF` outer glow)
+            ctx.stroke_circle(cx, cy, radius + 1.0, 3.6, 64, Color::hex(0x001D29, 0.78));
+            ctx.stroke_circle(cx, cy, radius, 2.2, 64, palette::ARK_RIM);
+            ctx.stroke_circle(cx, cy, radius + 1.4, 1.1, 64, palette::ARK_HIGHLIGHT.with_alpha(0.58));
+            ctx.stroke_circle(cx, cy, radius - 2.0, 1.0, 64, palette::ARK_HIGHLIGHT.with_alpha(0.38));
+            for (ang, major) in [
+                (-std::f32::consts::FRAC_PI_2, true),
+                (0.0, false),
+                (std::f32::consts::FRAC_PI_2, false),
+                (std::f32::consts::PI, false),
+            ] {
+                let a = ang + base_rot;
+                let (s, c) = a.sin_cos();
+                let r0 = radius - 3.5;
+                let r1 = radius + 2.5;
+                let col = if major { palette::ARK_HIGHLIGHT } else { palette::ARK_RIM };
+                ctx.draw_line(cx + c * r0, cy + s * r0, cx + c * r1, cy + s * r1, if major { 2.0 } else { 1.4 }, col);
+            }
         } else {
             // Subtle inner dark vignette strip along minimap edges
             ctx.stroke_rect(x + 1.0, y + 1.0, size - 2.0, size - 2.0, 4.0, Color::hex(0x00141E, 0.42));
@@ -1326,11 +1658,6 @@ impl MapUiState {
             ctx.stroke_rect(x, y, size, size, 1.0, palette::ARK_HIGHLIGHT.with_alpha(0.35));
         }
         // Subtle ARK compass ticks (`N / E / S / W`) in shadowed `#80E7FF`
-        let base_rot = if cfg.minimap.heading_up {
-            -(snap.player_yaw_deg + 90.0).to_radians()
-        } else {
-            0.0
-        };
         for (lbl, ang, col) in [
             ("N", -std::f32::consts::FRAC_PI_2, palette::ARK_HEADER_TEXT),
             ("E", 0.0, palette::ARK_MUTED_TEXT),
@@ -1338,10 +1665,69 @@ impl MapUiState {
             ("W", std::f32::consts::PI, palette::ARK_MUTED_TEXT),
         ] {
             let a = ang + base_rot;
-            let dist_r = if circular { radius - 10.0 } else { radius - 11.0 };
+            let dist_r = if circular { radius - 12.0 } else { radius - 11.0 };
             let lx = (cx + a.cos() * dist_r).clamp(x + 9.0, x + size - 9.0);
             let ly = (cy + a.sin() * dist_r).clamp(y + 9.0, y + size - 9.0);
             ctx.draw_styled_text(lx, ly, lbl, TextStyle::UiSemiBold, FontKind::Small, 0.68, col, TextAlign::Center, true);
+        }
+
+        // Runtime-only unlocked minimap edit chrome (0 extra widgets while locked!)
+        if self.minimap_unlocked {
+            ctx.draw_nine_slice(
+                x - 3.0,
+                y - 3.0,
+                size + 6.0,
+                size + 6.0,
+                4.0,
+                Color::rgba(1.0, 1.0, 1.0, 0.92),
+                tex_ref(ArkUiTex::PanelBorderHighlight),
+            );
+            draw_dashed_rect(ctx, x - 4.0, y - 4.0, size + 8.0, size + 8.0, 8.0, 5.0, 1.4, palette::ARK_HIGHLIGHT.with_alpha(0.80));
+            if circular {
+                ctx.stroke_circle(cx, cy, radius + 3.0, 1.5, 64, palette::ARK_HIGHLIGHT.with_alpha(0.70));
+            }
+
+            // Two compact ARK-styled corner pills on the edit frame (`SQUARE`/`CIRCLE` + `LOCK`)
+            let shape_lbl = if circular { "CIRCLE" } else { "SQUARE" };
+            self.draw_btn(ctx, x + 4.0, y + 4.0, 52.0, 18.0, shape_lbl, circular, HitId::MiniEditShape);
+            self.draw_btn(ctx, x + size - 46.0, y + 4.0, 42.0, 18.0, "LOCK", false, HitId::MiniEditLock);
+
+            // Subtle size readout at bottom-left
+            ctx.draw_styled_text(
+                x + 6.0,
+                y + size - 11.0,
+                &format!("{:.0}px", size),
+                TextStyle::StatValue,
+                FontKind::Small,
+                0.66,
+                palette::ARK_HEADER_TEXT,
+                TextAlign::Left,
+                true,
+            );
+
+            // Bottom-right corner resize grip handle (`18x18 px`)
+            let grip = 18.0;
+            let gx = x + size - grip;
+            let gy = y + size - grip;
+            self.last_minimap_resize_hit = [gx, gy, grip, grip];
+            let grip_hover = self.resizing_minimap || point_in_rect(self.cursor[0], self.cursor[1], gx, gy, grip, grip);
+            let grip_bg = if grip_hover { palette::ARK_BTN_PRESSED } else { palette::ARK_BTN_NORMAL.with_alpha(0.88) };
+            let grip_fg = if grip_hover { palette::ARK_HIGHLIGHT } else { palette::ARK_UI_TEXT };
+            ctx.fill_rect(gx, gy, grip, grip, grip_bg);
+            ctx.stroke_rect(gx, gy, grip, grip, 1.0, grip_fg.with_alpha(0.85));
+            // 3 diagonal resize grip lines
+            for off in [5.0f32, 9.5, 14.0] {
+                ctx.draw_line(
+                    gx + grip - off,
+                    gy + grip - 2.0,
+                    gx + grip - 2.0,
+                    gy + grip - off,
+                    1.3,
+                    grip_fg,
+                );
+            }
+        } else {
+            self.last_minimap_resize_hit = [0.0; 4];
         }
 
         draw_minimap_widgets(ctx, snap, &cfg.widgets, x, y + size, size);
@@ -1440,6 +1826,14 @@ impl MapUiState {
         for (label, hid, active, bw) in buttons {
             bx -= bw;
             self.draw_btn(ctx, bx, py + 4.0, bw, 22.0, label, active, hid);
+            bx -= 4.0;
+        }
+        // Top Settings strip quick Unlock Minimap button when viewport width allows
+        if total_w >= 650.0 {
+            let unlock_w = 54.0;
+            bx -= unlock_w;
+            let unlock_lbl = if self.minimap_unlocked { "Lock" } else { "Unlock" };
+            self.draw_btn(ctx, bx, py + 4.0, unlock_w, 22.0, unlock_lbl, self.minimap_unlocked, HitId::TopUnlockMinimap);
             bx -= 4.0;
         }
         // Crisp Skull Suicide icon button on toolbar
@@ -1689,7 +2083,7 @@ impl MapUiState {
     }
 
     fn draw_skull_btn(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, active: bool) {
-        let hover = self.interactive
+        let hover = self.is_cursor_active()
             && self.cursor[0] >= x
             && self.cursor[0] <= x + w
             && self.cursor[1] >= y
@@ -1886,9 +2280,15 @@ impl MapUiState {
         match self.settings_tab {
             SettingsTab::Map => {
                 self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Minimap", cfg.minimap.enabled, HitId::SetMinimapToggle);
+                let shape_val = if cfg.minimap.shape == MinimapShape::Circle { "Circle" } else { "Square" };
+                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Minimap:", shape_val, HitId::SetMinimapShape);
+                let half_btn = (iw - 4.0) * 0.5;
+                let unlock_lbl = if self.minimap_unlocked { "Lock Minimap" } else { "Unlock Minimap" };
+                self.draw_btn(ctx, x + pad, cy, half_btn, 21.0, unlock_lbl, self.minimap_unlocked, HitId::SetMinimapUnlock);
+                self.draw_btn(ctx, x + pad + half_btn + 4.0, cy, half_btn, 21.0, "Reset Minimap", false, HitId::SetMinimapReset);
+                cy += 25.0;
                 self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Mini Size", &format!("{:.0}px", cfg.minimap.size_px), HitId::SetMinimapSizeMinus, HitId::SetMinimapSizePlus);
                 self.draw_stepper_row(ctx, x + pad, &mut cy, iw, "Mini Opacity", &format!("{:.0}%", cfg.minimap.opacity * 100.0), HitId::SetMinimapOpacityMinus, HitId::SetMinimapOpacityPlus);
-                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Shape", if cfg.minimap.shape == MinimapShape::Circle { "Circle" } else { "Square" }, HitId::SetMinimapShape);
                 self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Rotation", if cfg.minimap.heading_up { "Heading" } else { "North-Up" }, HitId::SetMinimapRotation);
                 let anchor_lbl = match cfg.minimap.anchor {
                     MinimapAnchor::TopRight => "Top-R",
@@ -2018,7 +2418,7 @@ impl MapUiState {
 
     #[allow(clippy::too_many_arguments)]
     fn draw_btn(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, id: HitId) {
-        let hover = self.interactive
+        let hover = self.is_cursor_active()
             && self.cursor[0] >= x
             && self.cursor[0] <= x + w
             && self.cursor[1] >= y
@@ -2036,7 +2436,7 @@ impl MapUiState {
 
     #[allow(clippy::too_many_arguments)]
     fn draw_list_row(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, id: HitId) {
-        let hover = self.interactive
+        let hover = self.is_cursor_active()
             && self.cursor[0] >= x
             && self.cursor[0] <= x + w
             && self.cursor[1] >= y
@@ -2202,6 +2602,35 @@ fn draw_custom_cursor(ctx: &mut DrawList, x: f32, y: f32) {
     ctx.draw_fcanvas_tris(tris, TextureRef::White, BlendMode::Translucent);
 }
 
+#[allow(clippy::too_many_arguments)]
+fn draw_dashed_rect(
+    ctx: &mut DrawList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    dash: f32,
+    gap: f32,
+    thickness: f32,
+    color: Color,
+) {
+    let step = (dash + gap).max(2.0);
+    let mut t = 0.0f32;
+    while t < w {
+        let end = (t + dash).min(w);
+        ctx.draw_line(x + t, y, x + end, y, thickness, color);
+        ctx.draw_line(x + t, y + h, x + end, y + h, thickness, color);
+        t += step;
+    }
+    let mut ty = 0.0f32;
+    while ty < h {
+        let end = (ty + dash).min(h);
+        ctx.draw_line(x, y + ty, x, y + end, thickness, color);
+        ctx.draw_line(x + w, y + ty, x + w, y + end, thickness, color);
+        ty += step;
+    }
+}
+
 #[inline]
 fn point_in_rect(x: f32, y: f32, rx: f32, ry: f32, rw: f32, rh: f32) -> bool {
     x >= rx && x <= rx + rw && y >= ry && y <= ry + rh
@@ -2268,7 +2697,8 @@ mod tests {
         assert!(actions.iter().any(|a| matches!(a, UiAction::SendWire(s) if s.starts_with("mapdraw "))));
 
         let mut undo_actions = Vec::new();
-        ui.apply_hit(HitId::DrawUndo, &snap, &atlas, &mut wps, &mut strokes, &mut undo_actions);
+        let mut cfg = MapSettings::default();
+        ui.apply_hit(HitId::DrawUndo, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut undo_actions);
         assert!(strokes.is_empty());
         assert!(undo_actions.iter().any(|a| matches!(a, UiAction::SendWire(s) if s.starts_with("mapdraw_del "))));
     }
@@ -2347,5 +2777,271 @@ mod tests {
         ui.zoom_fullmap(0.01);
         assert!((ui.zoom - 1.0).abs() < 1e-5);
         assert!((ui.pan_u - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn minimap_circle_vs_square_emits_correct_draw_cmds_and_clamps_circular_markers() {
+        use crate::hud::draw_cmd::DrawCmd;
+
+        let mut ui = MapUiState::default();
+        assert!(!ui.minimap_unlocked, "minimap must start locked on launch");
+
+        let snap = WorldHudSnapshot {
+            lat: 50.0,
+            lon: 50.0,
+            biome_name: "Redwoods".into(),
+            temp_c: Some(22.0),
+            steam_id: 76561198000000001,
+            tribe_id: 50001,
+            ..Default::default()
+        };
+        let atlas = builtin_fallback_atlas("TheIsland");
+        let extras = MapDrawExtras {
+            force_map_tile_tex: Some(TextureRef::MapTile { native_res: 0x20000 }),
+            ..Default::default()
+        };
+
+        // Place a waypoint right near the edge of the minimap (zoom = 3.0 -> uv_half = 0.1667).
+        let (wx, wy) = snap.gps.uv_to_world(0.5 + 0.160, 0.5);
+        let wps = vec![Waypoint {
+            id: "wp_edge".into(),
+            owner_steam_id: snap.steam_id,
+            owner_name: "Jon".into(),
+            tribe_id: snap.tribe_id,
+            scope: ShareScope::Private,
+            name: "Edge".into(),
+            icon: WaypointIcon::Pin,
+            color_hex: "FFB020".into(),
+            world: [wx, wy, 0.0],
+            show_3d: false,
+            show_minimap: true,
+            display: WaypointDisplay::CUSTOM_DEFAULT,
+            is_death: false,
+        }];
+
+        // Square mode: emits non-circular TexturedQuad + ARK BorderBg/BaseBorderNormal NineSlices + zero edit pills.
+        let mut cfg = MapSettings::default();
+        cfg.minimap.shape = MinimapShape::Square;
+        let mut sq_list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut sq_list, &snap, &cfg, &atlas, &[], &wps, &[], &[], &extras, &|_| false);
+        assert!(sq_list.cmds.iter().any(|c| matches!(
+            c,
+            DrawCmd::TexturedQuad { circular: false, tex: TextureRef::MapTile { .. }, .. }
+        )));
+        assert!(sq_list.cmds.iter().any(|c| matches!(
+            c,
+            DrawCmd::NineSlice { tex: TextureRef::ArkUi { tex: ArkUiTex::BorderBg, .. }, .. }
+        )));
+        assert!(!sq_list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "LOCK")));
+        assert!(ui.hit_boxes.is_empty(), "locked minimap must be 100% click-through");
+
+        // Circle mode: emits circular TexturedQuad + 64-seg circular compass ring + clamps edge icon inside `r <= radius - margin`.
+        cfg.minimap.shape = MinimapShape::Circle;
+        let mut ci_list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut ci_list, &snap, &cfg, &atlas, &[], &wps, &[], &[], &extras, &|_| false);
+        assert!(ci_list.cmds.iter().any(|c| matches!(
+            c,
+            DrawCmd::TexturedQuad { circular: true, tex: TextureRef::MapTile { .. }, .. }
+        )));
+        assert!(ci_list.cmds.iter().any(|c| matches!(
+            c,
+            DrawCmd::Text { text, .. } if text.contains("50.0, 50.0") && text.contains("Redwoods")
+        )));
+
+        let [mx, my, msize, _] = ui.last_minimap_rect;
+        let mcx = mx + msize * 0.5;
+        let mcy = my + msize * 0.5;
+        let radius = msize * 0.5;
+        let marker = ci_list.cmds.iter().find_map(|c| match c {
+            DrawCmd::TexturedQuad { x, y, w, h, tex: TextureRef::ArkUi { tex: ArkUiTex::IconMapMarker, .. }, .. } => {
+                Some([x + w * 0.5, y + h * 0.5])
+            }
+            _ => None,
+        }).expect("waypoint marker should be drawn on circular minimap");
+        let dist = (marker[0] - mcx).hypot(marker[1] - mcy);
+        assert!(dist <= radius - 8.9, "circular marker spilled past margin: {dist} > {}", radius - 9.0);
+    }
+
+    #[test]
+    fn minimap_unlock_drag_move_resize_shape_toggle_and_lock_roundtrips_ini() {
+        let mut ui = MapUiState::default();
+        let mut cfg = MapSettings::default();
+        let snap = WorldHudSnapshot::default();
+        let atlas = builtin_fallback_atlas("TheIsland");
+        let extras = MapDrawExtras::default();
+        let mut wps = Vec::new();
+        let mut strokes = Vec::new();
+
+        // Unlock minimap -> emits edit border, `SQUARE`/`CIRCLE` pill, `LOCK` pill, and resize grip.
+        ui.unlock_minimap();
+        assert!(ui.minimap_unlocked && ui.is_cursor_active());
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+        assert!(ui.hit_boxes.iter().any(|b| b.id == HitId::MiniEditShape));
+        assert!(ui.hit_boxes.iter().any(|b| b.id == HitId::MiniEditLock));
+
+        // Click `SQUARE` corner pill -> switches to Circle and requests save.
+        let shape_box = ui.hit_boxes.iter().find(|b| b.id == HitId::MiniEditShape).copied().unwrap();
+        let acts = ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: shape_box.x + 5.0, y: shape_box.y + 5.0, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert_eq!(cfg.minimap.shape, MinimapShape::Circle);
+        assert!(acts.contains(&UiAction::SaveMinimapSettings));
+
+        // Drag minimap body to extreme top-left (-500, -500) -> clamped strictly to (margin, margin).
+        let [mx, my, ms, _] = ui.last_minimap_rect;
+        ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: mx + ms * 0.5, y: my + ms * 0.5, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(ui.dragging_minimap);
+        ui.handle_event_with_settings(
+            UiEvent::MouseMove { x: -500.0, y: -500.0 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!((ui.last_minimap_rect[0] - cfg.minimap.margin_px).abs() < 1e-2);
+        assert!((ui.last_minimap_rect[1] - cfg.minimap.margin_px).abs() < 1e-2);
+        assert!((cfg.minimap.x_frac - 0.0).abs() < 1e-4 && (cfg.minimap.y_frac - 0.0).abs() < 1e-4);
+
+        // Move to a mid-screen custom position and release drag.
+        ui.handle_event_with_settings(
+            UiEvent::MouseMove { x: 400.0 + ms * 0.5, y: 260.0 + ms * 0.5 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        let up_acts = ui.handle_event_with_settings(
+            UiEvent::LeftUp { x: 400.0 + ms * 0.5, y: 260.0 + ms * 0.5 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(!ui.dragging_minimap);
+        assert!(up_acts.contains(&UiAction::SaveMinimapSettings));
+
+        // Re-render to refresh resize grip coordinates, then drag bottom-right corner past max (420px) and min (140px).
+        let mut list2 = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list2, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+        let [gx, gy, gw, gh] = ui.last_minimap_resize_hit;
+        ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: gx + gw * 0.5, y: gy + gh * 0.5, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(ui.resizing_minimap);
+        ui.handle_event_with_settings(
+            UiEvent::MouseMove { x: gx + 500.0, y: gy + 500.0 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!((cfg.minimap.size_px - MINIMAP_MAX_SIZE).abs() < 1e-3);
+        ui.handle_event_with_settings(
+            UiEvent::MouseMove { x: gx - 500.0, y: gy - 500.0 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!((cfg.minimap.size_px - MINIMAP_MIN_SIZE).abs() < 1e-3);
+        // Settle at +80px from 210px = 290px and release.
+        ui.handle_event_with_settings(
+            UiEvent::MouseMove { x: gx + gw * 0.5 + 80.0, y: gy + gh * 0.5 + 80.0 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        ui.handle_event_with_settings(
+            UiEvent::LeftUp { x: gx + gw * 0.5 + 80.0, y: gy + gh * 0.5 + 80.0 },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!((cfg.minimap.size_px - 290.0).abs() < 1e-2);
+
+        // Re-render and click `LOCK` pill -> locks immediately and emits SaveMinimapSettings.
+        let mut list3 = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list3, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
+        let lock_box = ui.hit_boxes.iter().find(|b| b.id == HitId::MiniEditLock).copied().unwrap();
+        let lock_acts = ui.handle_event_with_settings(
+            UiEvent::LeftDown { x: lock_box.x + 5.0, y: lock_box.y + 5.0, shift: false },
+            &mut cfg,
+            &snap,
+            &atlas,
+            &mut wps,
+            &mut strokes,
+            &[],
+            &[],
+        );
+        assert!(!ui.minimap_unlocked && !ui.is_cursor_active());
+        assert!(lock_acts.contains(&UiAction::SaveMinimapSettings));
+
+        // Persist to `ark-map-settings.ini` and prove round-trip of shape, size, x, y.
+        let dir = std::env::temp_dir().join(format!("ark-minimap-lock-test-{}", std::process::id()));
+        let ini_path = dir.join("ark-map-settings.ini");
+        cfg.save_ini_to(&ini_path).unwrap();
+        let reloaded = MapSettings::load_with_ini(&dir.join("none.json"), &ini_path);
+        assert_eq!(reloaded.minimap.shape, MinimapShape::Circle);
+        assert!((reloaded.minimap.size_px - 290.0).abs() < 0.1);
+        assert!((reloaded.minimap.x_frac - cfg.minimap.x_frac).abs() < 1e-3);
+        assert!((reloaded.minimap.y_frac - cfg.minimap.y_frac).abs() < 1e-3);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Esc also locks an unlocked minimap, and Reset Minimap snaps back to top-right 210px.
+        ui.unlock_minimap();
+        assert!(ui.handle_escape());
+        assert!(!ui.minimap_unlocked);
+        let mut reset_acts = Vec::new();
+        ui.apply_hit(HitId::SetMinimapReset, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut reset_acts);
+        assert!((cfg.minimap.size_px - 210.0).abs() < 1e-3);
+        assert!((cfg.minimap.x_frac - 1.0).abs() < 1e-5 && (cfg.minimap.y_frac - 0.0).abs() < 1e-5);
+        assert!(reset_acts.contains(&UiAction::SaveMinimapSettings));
     }
 }

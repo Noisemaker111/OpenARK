@@ -379,9 +379,14 @@ pub fn draw_minimap_widgets(
     let line = format_ark_hud_telemetry(snap, widgets);
     if !line.is_empty() {
         let text_y = map_bottom_y + 11.0;
-        // Single clean borderless ARK HUD shadowed line aligned under the minimap.
+        let (est_w, _) = ctx.measure_text(&line, FontKind::Small, 0.74);
+        let half_w = est_w * 0.5;
+        let min_cx = half_w + 8.0;
+        let max_cx = (ctx.clip_x - half_w - 8.0).max(min_cx);
+        let center_x = (map_x + map_w * 0.5).clamp(min_cx, max_cx);
+        // Single clean borderless ARK HUD shadowed line centered neatly beneath the minimap.
         ctx.draw_styled_text(
-            map_x + map_w * 0.5,
+            center_x,
             text_y,
             &line,
             TextStyle::HudShadowed,

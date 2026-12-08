@@ -74,6 +74,73 @@ impl GpsConfig {
     }
 }
 
+/// Clamps a screen-space minimap marker position inside the circular bezel
+/// (`r <= radius - margin`) so icons never spill outside the circular minimap.
+#[inline]
+pub fn clamp_marker_to_circle(
+    sx: f32,
+    sy: f32,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    margin: f32,
+) -> [f32; 2] {
+    let max_r = (radius - margin).max(0.0);
+    let dx = sx - cx;
+    let dy = sy - cy;
+    let d2 = dx * dx + dy * dy;
+    if d2 <= max_r * max_r || d2 <= 1e-6 {
+        [sx, sy]
+    } else {
+        let scale = max_r / d2.sqrt();
+        [cx + dx * scale, cy + dy * scale]
+    }
+}
+
+/// Projects a map UV point onto a minimap viewport centered at `(cx, cy)` with half-size `half_r`.
+/// `rot_rad` is the map rotation in radians (`0.0` for North-Up; `(yaw_deg + 90).to_radians()`
+/// for Heading-Up so player forward points straight up `-Y`).
+/// Returns `Some([sx, sy])` when inside the circular or square clip region, clamping markers near
+/// the edge to `r <= half_r - margin` (circle) or `[cx ± (half_r - margin)]` (square) so icons
+/// never spill outside the frame.
+#[allow(clippy::too_many_arguments)]
+pub fn project_to_minimap_clamped(
+    uv: [f32; 2],
+    center_uv: [f32; 2],
+    uv_half_span: f32,
+    cx: f32,
+    cy: f32,
+    half_r: f32,
+    rot_rad: f32,
+    circular: bool,
+    margin: f32,
+) -> Option<[f32; 2]> {
+    if uv_half_span <= 1e-5 || half_r <= 1.0 {
+        return None;
+    }
+    let du = (uv[0] - center_uv[0]) / uv_half_span;
+    let dv = (uv[1] - center_uv[1]) / uv_half_span;
+    // Rotate map space into screen space (inverse of texture UV rotation).
+    let (s, c) = (-rot_rad).sin_cos();
+    let rx = du * c - dv * s;
+    let ry = du * s + dv * c;
+    if circular {
+        if rx * rx + ry * ry > 1.0 {
+            return None;
+        }
+        Some(clamp_marker_to_circle(cx + rx * half_r, cy + ry * half_r, cx, cy, half_r, margin))
+    } else {
+        if rx.abs() > 1.0 || ry.abs() > 1.0 {
+            return None;
+        }
+        let max_r = (half_r - margin).max(0.0);
+        Some([
+            (cx + rx * half_r).clamp(cx - max_r, cx + max_r),
+            (cy + ry * half_r).clamp(cy - max_r, cy + max_r),
+        ])
+    }
+}
+
 /// Projects a map UV point onto a minimap viewport centered at `(cx, cy)` with half-size `half_r`.
 /// `rot_rad` is the map rotation in radians (`0.0` for North-Up; `-(yaw_deg + 90).to_radians()`
 /// for Heading-Up so player forward points straight up `-Y`).
@@ -219,5 +286,28 @@ mod tests {
         let s = uv_to_fullmap_screen(uv, [0.5, 0.5], 0.25, 0.25, 300.0, 150.0, 800.0, 800.0);
         let uv2 = fullmap_screen_to_uv(s[0], s[1], [0.5, 0.5], 0.25, 0.25, 300.0, 150.0, 800.0, 800.0);
         assert!((uv2[0] - uv[0]).abs() < 1e-4 && (uv2[1] - uv[1]).abs() < 1e-4);
+    }
+
+    #[test]
+    fn circular_marker_clamping_keeps_icons_inside_radius_minus_margin() {
+        let cx = 500.0;
+        let cy = 300.0;
+        let radius = 105.0;
+        let margin = 10.0;
+
+        // Direct clamp pulls rim-hugging marker strictly inside `r <= radius - margin`.
+        let clamped = clamp_marker_to_circle(cx + 104.0, cy, cx, cy, radius, margin);
+        let dist = (clamped[0] - cx).hypot(clamped[1] - cy);
+        assert!((dist - (radius - margin)).abs() < 1e-3);
+
+        // Diagonal point near circle edge is projected & clamped to `r <= radius - margin`.
+        let uv_near_edge = [0.5 + 0.135, 0.5 + 0.135]; // r_norm ~ 0.955 inside unit circle
+        let pt = project_to_minimap_clamped(uv_near_edge, [0.5, 0.5], 0.2, cx, cy, radius, 0.0, true, margin)
+            .expect("point inside unit circle should project");
+        let pt_dist = (pt[0] - cx).hypot(pt[1] - cy);
+        assert!(pt_dist <= radius - margin + 1e-3, "marker spilled outside circle: {pt_dist} > {}", radius - margin);
+
+        // Point strictly outside circle is rejected cleanly.
+        assert!(project_to_minimap_clamped([0.75, 0.75], [0.5, 0.5], 0.2, cx, cy, radius, 0.0, true, margin).is_none());
     }
 }
