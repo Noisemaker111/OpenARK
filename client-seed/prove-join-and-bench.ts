@@ -3,7 +3,7 @@
 //   bun client-seed/prove-join-and-bench.ts join [--connect-mode url|plus|sp] [--hold-sec 45]
 //   bun client-seed/prove-join-and-bench.ts bench <baseline|zero-downgrade> [--target TheIsland_WP|127.0.0.1:7777] [--sample-sec 35]
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
@@ -374,6 +374,11 @@ function killAllAsa() {
   Bun.spawnSync(["taskkill", "/IM", "CrashReportClient.exe", "/F"]);
 }
 
+function killClientOnly() {
+  Bun.spawnSync(["taskkill", "/IM", "ArkAscended.exe", "/F"]);
+  Bun.spawnSync(["taskkill", "/IM", "CrashReportClient.exe", "/F"]);
+}
+
 function writeHighScalabilityAndCvars(cvars: Record<string, string>): () => void {
   validateZeroDowngrade(cvars);
   mkdirSync(CLIENT_CFG_DIR, { recursive: true });
@@ -417,6 +422,13 @@ function writeHighScalabilityAndCvars(cvars: Record<string, string>): () => void
     gus += "\n[/Script/Engine.GameUserSettings]\nbUseVSync=False\nFrameRateLimit=0.000000\n";
   }
   gus = gus.replace(/^bUseVSync=.*/m, "bUseVSync=False");
+  // Disable FSR3 Frame Interpolation & Auto-FSR 42.5% override for clean 1920x1080 real-frame A/B measurement
+  gus = gus.replace(/^FrameGenerationMethod=.*/m, "FrameGenerationMethod=0");
+  gus = gus.replace(/^SuperResolutionSystem=.*/m, "SuperResolutionSystem=0");
+  gus = gus.replace(/^SuperResolutionQualityLevel=.*/m, "SuperResolutionQualityLevel=3");
+  gus = gus.replace(/^ScreenPercentage=.*/m, "ScreenPercentage=1.000000");
+  gus = gus.replace(/^ResolutionSizeX=.*/m, "ResolutionSizeX=1920");
+  gus = gus.replace(/^ResolutionSizeY=.*/m, "ResolutionSizeY=1080");
   writeFileSync(gusPath, gus, "utf8");
 
   return () => {
@@ -428,8 +440,11 @@ function writeHighScalabilityAndCvars(cvars: Record<string, string>): () => void
 function summarizeProfJsonl(jsonlPath: string) {
   if (!existsSync(jsonlPath)) return null;
   const lines = readFileSync(jsonlPath, "utf8").split(/\r?\n/).filter(Boolean);
-  const windows = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((x) => x && x.event === "window");
-  return { totalLines: lines.length, windows };
+  const parsed = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const init = parsed.find((x) => x.event === "prof_init") ?? null;
+  const windows = parsed.filter((x) => x.event === "window");
+  const heartbeats = parsed.filter((x) => x.event === "heartbeat");
+  return { totalLines: lines.length, init, windows, heartbeats };
 }
 
 async function runJoinProof(connectMode: string, holdSec: number) {
@@ -651,23 +666,48 @@ async function runJoinProof(connectMode: string, holdSec: number) {
   }
 }
 
-async function runBench(mode: "baseline" | "zero-downgrade" | "zero-downgrade-dlss", target: string, sampleSec: number) {
+type BenchMode =
+  | "baseline"
+  | "zero-downgrade"
+  | "zero-downgrade-dlss"
+  | "stock-hooks0"
+  | "native-hooks1"
+  | "native-hooks1-nodlss";
+
+async function runBench(mode: BenchMode, target: string, sampleSec: number, extraEnv: Record<string, string> = {}) {
   checkPcIdleGate();
-  killAllAsa();
+  killClientOnly();
 
   const cvars =
-    mode === "baseline"
+    mode === "baseline" || mode === "stock-hooks0"
       ? BASELINE_CVARS
-      : mode === "zero-downgrade-dlss"
+      : mode === "zero-downgrade-dlss" || mode === "native-hooks1"
         ? ZERO_DOWNGRADE_DLSS_CVARS
         : ZERO_DOWNGRADE_NATIVE_CVARS;
-  const restoreInis = writeHighScalabilityAndCvars(cvars);
+  // For pure stock-hooks0 vs native-hooks1 A/B, keep Engine.ini minimal (only uncapped framerate/vsync)
+  // so `ASA_CLIENT_HOOKS=0` is stock UE 5.8.3 and `ASA_CLIENT_HOOKS=1` proves the native DLL hooks alone!
+  const iniCvars =
+    mode === "stock-hooks0" || mode === "native-hooks1" || mode === "native-hooks1-nodlss"
+      ? { "t.MaxFPS": "0", "r.VSync": "0" }
+      : cvars;
+  const restoreInis = writeHighScalabilityAndCvars(iniCvars);
   copyFileSync(PROF_SRC, path.join(CLIENT_WIN64, "VERSION.dll"));
 
   const profOut = path.join(RUNS_DIR, `bench-${mode}.jsonl`);
   const shotOut = path.join(RUNS_DIR, `theisland_${mode}.png`);
   rmSync(profOut, { force: true });
   rmSync(shotOut, { force: true });
+
+  const hooksEnv: Record<string, string> = {};
+  if (mode === "baseline" || mode === "stock-hooks0") {
+    hooksEnv.ASA_CLIENT_HOOKS = "0";
+  } else if (mode === "native-hooks1") {
+    hooksEnv.ASA_CLIENT_HOOKS = "1";
+    hooksEnv.ASA_CLIENT_DLSS = "1";
+  } else if (mode === "native-hooks1-nodlss") {
+    hooksEnv.ASA_CLIENT_HOOKS = "1";
+    hooksEnv.ASA_CLIENT_DLSS = "0";
+  }
 
   const initCrashes = countCrashstacks();
   const cliArgs = [
@@ -680,25 +720,28 @@ async function runBench(mode: "baseline" | "zero-downgrade" | "zero-downgrade-dl
     "-NOSPLASH",
     "-unattended",
   ];
-  console.log(`[bench:${mode}] Launching (target=${target}, sample=${sampleSec}s):`, cliArgs.join(" "));
+  console.log(`[bench:${mode}] Launching (target=${target}, sample=${sampleSec}s, env=${JSON.stringify({ ...hooksEnv, ...extraEnv })}):`, cliArgs.join(" "));
   const t0 = performance.now();
   const proc = Bun.spawn(cliArgs, {
     cwd: CLIENT_WIN64,
     stdout: "ignore",
     stderr: "ignore",
-    env: { ...process.env, ASA_PROF_OUT: profOut, ASA_PROF_RUN: `bench_${mode}` },
+    env: { ...process.env, ASA_PROF_OUT: profOut, ASA_PROF_RUN: `bench_${mode}`, ...hooksEnv, ...extraEnv },
   });
   let exited = false;
   proc.exited.then(() => { exited = true; });
 
   try {
     const hasLocalProfile = existsSync(path.join(CLIENT_DIR, "ShooterGame", "Saved", "SavedArksLocal", "TheIsland_WP", "LocalPlayer.arkprofile"));
-    const warmupSec = hasLocalProfile ? 25 : 45;
-    const totalTargetSec = warmupSec + sampleSec;
+    let firstWinAt: number | null = null;
     let clickedCreate = hasLocalProfile;
     let clickedSpawn = hasLocalProfile;
+    let spawnDoneAt: number | null = hasLocalProfile ? 25 : null;
+    let steadyStartSec: number | null = hasLocalProfile ? 25 : null;
     let shotTaken = false;
-    while (!exited && (performance.now() - t0) / 1000 < totalTargetSec) {
+    const maxWallSec = 180;
+
+    while (!exited && (performance.now() - t0) / 1000 < maxWallSec) {
       await Bun.sleep(2500);
       const elapsedNum = (performance.now() - t0) / 1000;
       const elapsed = elapsedNum.toFixed(1);
@@ -706,35 +749,59 @@ async function runBench(mode: "baseline" | "zero-downgrade" | "zero-downgrade-dl
         console.log(`[bench:${mode} @ ${elapsed}s] CRASH detected!`);
         break;
       }
-      if (!clickedCreate && elapsedNum >= 24) {
+      const prof = summarizeProfJsonl(profOut);
+      const wins = prof?.windows ?? [];
+      if (firstWinAt === null && wins.length >= 1) {
+        firstWinAt = elapsedNum;
+      }
+      if (!clickedCreate && firstWinAt !== null && elapsedNum >= firstWinAt + 2) {
         clickedCreate = true;
+        captureWindowScreenshot(proc.pid, path.join(RUNS_DIR, `theisland_${mode}_charcreate.png`));
         sendWindowClickAndKeys(proc.pid, "click", 0.87, 0.89); // CREATE button on Char Creation
       }
-      if (clickedCreate && !clickedSpawn && elapsedNum >= 31) {
+      if (clickedCreate && !clickedSpawn && firstWinAt !== null && elapsedNum >= firstWinAt + 9) {
         clickedSpawn = true;
         captureWindowScreenshot(proc.pid, path.join(RUNS_DIR, `theisland_${mode}_pre_spawn.png`));
         sendWindowClickAndKeys(proc.pid, "click", 0.87, 0.90); // SPAWN SURVIVOR if map screen appears
+        spawnDoneAt = elapsedNum;
+        steadyStartSec = elapsedNum + 28; // allow 28s post-spawn world streaming & DX12 PSO settle
       }
-      const prof = summarizeProfJsonl(profOut);
-      const lastW = prof?.windows.at(-1);
-      console.log(`[bench:${mode} @ ${elapsed}s] wins=${prof?.windows.length ?? 0}${lastW ? ` fps=${lastW.mean_fps} p50=${lastW.p50_ms}ms 1%low=${lastW.low_1pct_fps} gt=${lastW.gt_ms} rt=${lastW.rt_ms} gpu=${lastW.gpu_ms} draws=${lastW.draws} vram=${lastW.vram_local_mb}/${lastW.vram_budget_mb}MB spill=${lastW.vram_spill_mb}MB` : ""}`);
-      if (!shotTaken && elapsedNum >= warmupSec + 10) {
+      const lastW = wins.at(-1);
+      const cv = lastW?.cvars;
+      const hk = lastW?.hooks;
+      const steadyCount = steadyStartSec !== null
+        ? wins.filter((w) => w.t_sec >= steadyStartSec! && w.frames >= 10).length
+        : 0;
+      console.log(
+        `[bench:${mode} @ ${elapsed}s] wins=${wins.length} steady=${steadyCount}/7` +
+          (lastW
+            ? ` fps=${lastW.mean_fps} p50=${lastW.p50_ms}ms 1%low=${lastW.low_1pct_fps} gt=${lastW.gt_ms} rt=${lastW.rt_ms} gpu=${lastW.gpu_ms} vram=${lastW.vram_local_mb}/${lastW.vram_budget_mb}MB` +
+              (cv ? ` sp=${cv.screen_pct}% dlss=${cv.dlss_en}(sup=${cv.dlss_sup}) hzb=${cv.hzb} ess=${cv.cloud_ess} ab=${cv.anim_budget} mp=${cv.mesh_pool_mb}` : "") +
+              (hk ? ` hk=${hk.installed}(ap=${hk.apply_calls},ro=${hk.res_overrides},db=${hk.dlss_blocks},ce=${hk.cvar_enforces})` : "")
+            : ""),
+      );
+      if (!shotTaken && steadyStartSec !== null && elapsedNum >= steadyStartSec + 10) {
         shotTaken = captureWindowScreenshot(proc.pid, shotOut);
+      }
+      const targetWins = Math.max(1, Math.round(sampleSec / 5));
+      if (steadyCount >= targetWins) {
+        break;
       }
     }
     if (!shotTaken && !exited) {
       captureWindowScreenshot(proc.pid, shotOut);
     }
+    (proc as any).__steadyStartSec = steadyStartSec ?? (spawnDoneAt !== null ? spawnDoneAt + 18 : 45);
   } finally {
     Bun.spawnSync(["taskkill", "/PID", String(proc.pid), "/T", "/F"]);
-    killAllAsa();
+    killClientOnly();
     restoreInis();
     console.log(`[bench:${mode}] Cleanly stopped & restored client INIs`);
   }
 
   const prof = summarizeProfJsonl(profOut);
-  const steadyMinSec = existsSync(path.join(CLIENT_DIR, "ShooterGame", "Saved", "SavedArksLocal", "TheIsland_WP", "LocalPlayer.arkprofile")) ? 25 : 45;
-  const steady = (prof?.windows ?? []).filter((w) => w.t_sec >= steadyMinSec && w.frames >= 10);
+  const steadyMinSec: number = (proc as any).__steadyStartSec ?? 45;
+  const steady = (prof?.windows ?? []).filter((w) => w.t_sec >= steadyMinSec && w.frames >= 10).slice(0, Math.max(1, Math.round(sampleSec / 5)));
   if (steady.length === 0) {
     console.log(`[bench:${mode}] No steady windows captured (total windows=${prof?.windows.length ?? 0})`);
     return;
@@ -762,9 +829,11 @@ async function runBench(mode: "baseline" | "zero-downgrade" | "zero-downgrade-dl
     .slice(0, 8)
     .map(([rva, n]) => ({ rva, n, pct: Number(((n / Math.max(totalSamples, 1)) * 100).toFixed(1)) }));
 
+  const lastSteady = steady.at(-1);
   const summary = {
     mode,
     target,
+    profInit: prof?.init ?? null,
     steadyWindows: steady.length,
     totalFrames: steady.reduce((a, w) => a + w.frames, 0),
     meanFps: Number(avg((w) => w.mean_fps).toFixed(2)),
@@ -782,6 +851,15 @@ async function runBench(mode: "baseline" | "zero-downgrade" | "zero-downgrade-dl
     vramBudgetMb: Number(avg((w) => w.vram_budget_mb).toFixed(1)),
     vramSpillMb: Number(avg((w) => w.vram_spill_mb).toFixed(1)),
     hitches25ms: steady.reduce((a, w) => a + w.hitches_25ms, 0),
+    hooks: lastSteady?.hooks ?? null,
+    cvars: lastSteady?.cvars ?? null,
+    vucas: {
+      reads: lastSteady?.vucas_reads ?? 0,
+      bytes: lastSteady?.vucas_bytes ?? 0,
+      p50_us: lastSteady?.vucas_p50_us ?? 0,
+      p95_us: lastSteady?.vucas_p95_us ?? 0,
+      errors: lastSteady?.vucas_errors ?? 0,
+    },
     topRvas,
     topLeaf,
     screenshot: existsSync(shotOut) ? shotOut : null,
@@ -792,6 +870,219 @@ async function runBench(mode: "baseline" | "zero-downgrade" | "zero-downgrade-dl
   console.log(JSON.stringify(summary, null, 2));
 }
 
+async function runVirtualUcasProof(sampleSec: number, originPort = 8089, proxyPort = 8088) {
+  checkPcIdleGate();
+  killClientOnly();
+
+  const ORIGIN_SCRIPT = path.join(REPO, "client-seed", "on-demand-cdn.ts");
+  const STREAM_EXE = path.join(REPO, "client-stream", "target", "release", "asa-client-stream.exe");
+  const PAK99_UTOC = path.join(CLIENT_DIR, "ShooterGame", "Content", "Paks", "pakchunk99-Windows.utoc");
+  const PAK99_UCAS = path.join(CLIENT_DIR, "ShooterGame", "Content", "Paks", "pakchunk99-Windows.ucas");
+  const CACHE_DIR = "C:\\Users\\Jk101\\asa-server\\stream-cache";
+  const VIRTUAL_UCAS_SIZE = 59_049_790_432;
+  // Last 11 compression blocks (717,136 B = 700.3 KiB) are the repacked synthetic FIoContainerHeader (EIoChunkType::ContainerHeader=6),
+  // which does not exist in Depot 2399831. Extract as a tiny standalone sidecar so all 1,990,992 asset blocks (99.999%) stream 100% live from Valve Steam CDN.
+  const OVERLAY_OFFSET = 59_049_073_296;
+  const OVERLAY_LEN = VIRTUAL_UCAS_SIZE - OVERLAY_OFFSET;
+  const OVERLAY_PATH = path.join(RUNS_DIR, "pakchunk99-Windows.hdr");
+  if (!existsSync(OVERLAY_PATH) || statSync(OVERLAY_PATH).size !== OVERLAY_LEN) {
+    const fd = openSync(PAK99_UCAS, "r");
+    try {
+      const hdrBuf = Buffer.alloc(OVERLAY_LEN);
+      let got = 0;
+      while (got < OVERLAY_LEN) {
+        const n = readSync(fd, hdrBuf, got, OVERLAY_LEN - got, OVERLAY_OFFSET + got);
+        if (n <= 0) break;
+        got += n;
+      }
+      writeFileSync(OVERLAY_PATH, hdrBuf.subarray(0, got));
+      console.log(`[vucas] Extracted ${got} B FIoContainerHeader sidecar -> ${OVERLAY_PATH} (offset=${OVERLAY_OFFSET})`);
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  const originUrl = `http://127.0.0.1:${originPort}`;
+  const proxyUrl = `http://127.0.0.1:${proxyPort}`;
+  const vucasUrl = `${proxyUrl}/ucas/pakchunk99-Windows`;
+
+  console.log(`[vucas] Starting on-demand-cdn.ts on :${originPort}...`);
+  const originProc = Bun.spawn(
+    ["bun", ORIGIN_SCRIPT, "--host", "127.0.0.1", "--port", String(originPort), "--pak99-utoc", PAK99_UTOC],
+    { cwd: REPO, stdout: "ignore", stderr: "ignore" },
+  );
+  let proxyProc: ReturnType<typeof Bun.spawn> | null = null;
+  let cliProc: ReturnType<typeof Bun.spawn> | null = null;
+  // Raise gc.MaxTimeForFinishDestroyGC from 10s -> 120s so cold WAN SteamPipe CDN bursts
+  // during LoadMap's "Attempted GC & Defrag" never trip UE 5.8.3's 10s IncrementalPurgeGarbage timeout.
+  const restoreInis = writeHighScalabilityAndCvars({
+    "t.MaxFPS": "0",
+    "r.VSync": "0",
+    "gc.MaxTimeForFinishDestroyGC": "120",
+  });
+
+  try {
+    // Wait for origin /health
+    const origDeadline = Date.now() + 60_000;
+    let origReady = false;
+    while (Date.now() < origDeadline) {
+      try {
+        const r = await fetch(`${originUrl}/health`, { signal: AbortSignal.timeout(1000) });
+        if (r.ok) { origReady = true; break; }
+      } catch {}
+      await Bun.sleep(500);
+    }
+    if (!origReady) throw new Error(`on-demand-cdn.ts failed to come up on :${originPort}`);
+    console.log(`[vucas] Origin ready on ${originUrl}`);
+
+    // Start asa-client-stream.exe proxy
+    console.log(`[vucas] Starting asa-client-stream.exe proxy on :${proxyPort}...`);
+    proxyProc = Bun.spawn(
+      [
+        STREAM_EXE,
+        "proxy",
+        "--utoc", PAK99_UTOC,
+        "--origin", originUrl,
+        "--cache-dir", CACHE_DIR,
+        "--cache-mb", "3072",
+        "--ram-mb", "128",
+        "--bind", `127.0.0.1:${proxyPort}`,
+        "--force-origin",
+      ],
+      { cwd: REPO, stdout: "ignore", stderr: "ignore" },
+    );
+    const proxyDeadline = Date.now() + 30_000;
+    let proxyReady = false;
+    while (Date.now() < proxyDeadline) {
+      try {
+        const r = await fetch(`${proxyUrl}/health`, { signal: AbortSignal.timeout(1000) });
+        if (r.ok) { proxyReady = true; break; }
+      } catch {}
+      await Bun.sleep(500);
+    }
+    if (!proxyReady) throw new Error(`asa-client-stream.exe proxy failed to come up on :${proxyPort}`);
+    console.log(`[vucas] Proxy ready on ${proxyUrl}`);
+
+    copyFileSync(PROF_SRC, path.join(CLIENT_WIN64, "VERSION.dll"));
+    const profOut = path.join(RUNS_DIR, "bench-virtual-ucas.jsonl");
+    const shotOut = path.join(RUNS_DIR, "theisland_virtual_ucas.png");
+    rmSync(profOut, { force: true });
+    rmSync(shotOut, { force: true });
+    const initCrashes = countCrashstacks();
+
+    const cliArgs = [
+      CLIENT_EXE,
+      "TheIsland_WP",
+      "-NoBattlEye",
+      "-NoHangDetection",
+      "-Windowed",
+      "-ResX=1920",
+      "-ResY=1080",
+      "-NOSPLASH",
+      "-unattended",
+    ];
+    console.log(`[vucas] Launching ArkAscended.exe with ASA_VIRTUAL_UCAS_URL=${vucasUrl} SIZE=${VIRTUAL_UCAS_SIZE}`);
+    const t0 = performance.now();
+    cliProc = Bun.spawn(cliArgs, {
+      cwd: CLIENT_WIN64,
+      stdout: "ignore",
+      stderr: "ignore",
+      env: {
+        ...process.env,
+        ASA_PROF_OUT: profOut,
+        ASA_PROF_RUN: "live_virtual_ucas",
+        ASA_CLIENT_HOOKS: "1",
+        ASA_CLIENT_DLSS: "1",
+        ASA_VIRTUAL_UCAS_URL: vucasUrl,
+        ASA_VIRTUAL_UCAS_FILE: "pakchunk99-Windows.ucas",
+        ASA_VIRTUAL_UCAS_SIZE: String(VIRTUAL_UCAS_SIZE),
+        ASA_VIRTUAL_UCAS_OVERLAY_PATH: OVERLAY_PATH,
+        ASA_VIRTUAL_UCAS_OVERLAY_OFFSET: String(OVERLAY_OFFSET),
+      },
+    });
+    let exited = false;
+    cliProc.exited.then(() => { exited = true; });
+
+    const hasLocalProfile = existsSync(path.join(CLIENT_DIR, "ShooterGame", "Saved", "SavedArksLocal", "TheIsland_WP", "LocalPlayer.arkprofile"));
+    let firstWinAt: number | null = null;
+    let clickedCreate = hasLocalProfile;
+    let clickedSpawn = hasLocalProfile;
+    let steadyStartSec: number | null = hasLocalProfile ? 30 : null;
+    let shotTaken = false;
+    const maxWallSec = 240;
+
+    while (!exited && (performance.now() - t0) / 1000 < maxWallSec) {
+      await Bun.sleep(2500);
+      const elapsedNum = (performance.now() - t0) / 1000;
+      const elapsed = elapsedNum.toFixed(1);
+      if (countCrashstacks() > initCrashes) {
+        console.log(`[vucas @ ${elapsed}s] CRASH detected!`);
+        break;
+      }
+      const prof = summarizeProfJsonl(profOut);
+      const wins = prof?.windows ?? [];
+      // Wait until the 3D Character Creation screen is actually rendering smoothly (>=10 FPS) before clicking CREATE!
+      if (firstWinAt === null && wins.some((w) => w.mean_fps >= 10)) {
+        firstWinAt = elapsedNum;
+      }
+      if (!clickedCreate && firstWinAt !== null && elapsedNum >= firstWinAt + 2) {
+        clickedCreate = true;
+        sendWindowClickAndKeys(cliProc.pid, "click", 0.87, 0.89); // CREATE
+      }
+      if (clickedCreate && !clickedSpawn && firstWinAt !== null && elapsedNum >= firstWinAt + 9) {
+        clickedSpawn = true;
+        sendWindowClickAndKeys(cliProc.pid, "click", 0.87, 0.90); // SPAWN
+        steadyStartSec = elapsedNum + 24;
+      }
+      const last = wins.at(-1) ?? prof?.heartbeats.at(-1);
+      const steadyCount = steadyStartSec !== null
+        ? wins.filter((w) => w.t_sec >= steadyStartSec! && w.frames >= 10).length
+        : 0;
+      console.log(
+        `[vucas @ ${elapsed}s] init=${prof?.init ? `active=${prof.init.vucas_active},hooks=${prof.init.vucas_hooks}` : "pending"} wins=${wins.length} steady=${steadyCount}` +
+          (last
+            ? ` reads=${last.vucas_reads} bytes=${last.vucas_bytes} p50=${last.vucas_p50_us}us p95=${last.vucas_p95_us}us err=${last.vucas_errors}` +
+              (last.mean_fps ? ` fps=${last.mean_fps} gpu=${last.gpu_ms}ms vram=${last.vram_local_mb}MB` : "")
+            : ""),
+      );
+      if (!shotTaken && steadyStartSec !== null && elapsedNum >= steadyStartSec + 10) {
+        shotTaken = captureWindowScreenshot(cliProc.pid, shotOut);
+      }
+      const targetWins = Math.max(1, Math.round(sampleSec / 5));
+      if (steadyCount >= targetWins) {
+        break;
+      }
+    }
+    if (!shotTaken && !exited) {
+      captureWindowScreenshot(cliProc.pid, shotOut);
+    }
+
+    const proxyStats = await (await fetch(`${proxyUrl}/stats`)).json().catch(() => null);
+    const originStats = await (await fetch(`${originUrl}/health`)).json().catch(() => null);
+    const prof = summarizeProfJsonl(profOut);
+    const lastWin = prof?.windows.at(-1) ?? prof?.heartbeats.at(-1);
+    const summary = {
+      profInit: prof?.init ?? null,
+      windows: prof?.windows.length ?? 0,
+      lastWindow: lastWin ?? null,
+      proxyStats,
+      originStats,
+      screenshot: existsSync(shotOut) ? shotOut : null,
+      crashes: countCrashstacks() - initCrashes,
+    };
+    writeFileSync(path.join(RUNS_DIR, "summary-virtual-ucas.json"), JSON.stringify(summary, null, 2));
+    console.log("\n=== VIRTUAL UCAS LIVE PROOF SUMMARY ===");
+    console.log(JSON.stringify(summary, null, 2));
+  } finally {
+    if (cliProc) Bun.spawnSync(["taskkill", "/PID", String(cliProc.pid), "/T", "/F"]);
+    killClientOnly();
+    if (proxyProc) Bun.spawnSync(["taskkill", "/PID", String(proxyProc.pid), "/T", "/F"]);
+    Bun.spawnSync(["taskkill", "/PID", String(originProc.pid), "/T", "/F"]);
+    restoreInis();
+    console.log("[vucas] Cleanly stopped client, proxy, origin & restored INIs");
+  }
+}
+
 const cmd = process.argv[2];
 if (cmd === "join") {
   const cmIdx = process.argv.indexOf("--connect-mode");
@@ -800,16 +1091,28 @@ if (cmd === "join") {
   const holdSec = hsIdx >= 0 ? Number(process.argv[hsIdx + 1]) : 45;
   await runJoinProof(connectMode, holdSec);
 } else if (cmd === "bench") {
-  const mode = process.argv[3] as "baseline" | "zero-downgrade" | "zero-downgrade-dlss";
-  if (mode !== "baseline" && mode !== "zero-downgrade" && mode !== "zero-downgrade-dlss") {
-    throw new Error("mode must be baseline|zero-downgrade|zero-downgrade-dlss");
+  const mode = process.argv[3] as BenchMode;
+  const valid: BenchMode[] = [
+    "baseline",
+    "zero-downgrade",
+    "zero-downgrade-dlss",
+    "stock-hooks0",
+    "native-hooks1",
+    "native-hooks1-nodlss",
+  ];
+  if (!valid.includes(mode)) {
+    throw new Error(`mode must be ${valid.join("|")}`);
   }
   const tIdx = process.argv.indexOf("--target");
   const target = tIdx >= 0 ? process.argv[tIdx + 1] : "TheIsland_WP";
   const sIdx = process.argv.indexOf("--sample-sec");
   const sampleSec = sIdx >= 0 ? Number(process.argv[sIdx + 1]) : 35;
   await runBench(mode, target, sampleSec);
+} else if (cmd === "virtual-ucas") {
+  const sIdx = process.argv.indexOf("--sample-sec");
+  const sampleSec = sIdx >= 0 ? Number(process.argv[sIdx + 1]) : 30;
+  await runVirtualUcasProof(sampleSec);
 } else {
-  console.log("Usage: bun client-seed/prove-join-and-bench.ts <join|bench> ...");
+  console.log("Usage: bun client-seed/prove-join-and-bench.ts <join|bench|virtual-ucas> ...");
   process.exit(1);
 }

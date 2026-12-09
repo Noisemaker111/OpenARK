@@ -203,6 +203,10 @@ pub struct VirtualUcasConfig {
     pub target_filename: String,
     pub explicit_size: Option<u64>,
     pub pool_size: usize,
+    /// Optional synthetic container-metadata sidecar overlay (e.g. the 700 KiB repacked `FIoContainerHeader`
+    /// tail that does not exist in original Steam Depot 2399831) served in-memory for `[offset, offset+len)`.
+    pub overlay_path: Option<String>,
+    pub overlay_offset: Option<u64>,
 }
 
 impl VirtualUcasConfig {
@@ -229,12 +233,19 @@ impl VirtualUcasConfig {
         let pool_size = get("ASA_VIRTUAL_UCAS_POOL")
             .and_then(|s| s.trim().parse::<usize>().ok())
             .map(|n| n.clamp(1, 32))
-            .unwrap_or(8);
+            .unwrap_or(16);
+        let overlay_path = get("ASA_VIRTUAL_UCAS_OVERLAY_PATH")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let overlay_offset = get("ASA_VIRTUAL_UCAS_OVERLAY_OFFSET")
+            .and_then(|s| s.trim().parse::<u64>().ok());
         Some(Self {
             endpoint,
             target_filename,
             explicit_size,
             pool_size,
+            overlay_path,
+            overlay_offset,
         })
     }
 }
@@ -404,7 +415,7 @@ impl HttpRangeClient {
             pool: Mutex::new(Vec::with_capacity(max_pool)),
             max_pool: max_pool.max(1),
             connect_timeout: Duration::from_secs(5),
-            io_timeout: Duration::from_secs(20),
+            io_timeout: Duration::from_secs(45),
         })
     }
 
@@ -676,6 +687,16 @@ pub enum ReadAtOutcome {
     Error(u32),
 }
 
+struct OverlaySpec {
+    path: String,
+    offset: u64,
+}
+
+struct LoadedOverlay {
+    offset: u64,
+    bytes: Vec<u8>,
+}
+
 /// Core virtual `.ucas` handle table + HTTP Range engine.
 /// Thread-safe: concurrent overlapped `ReadFile` calls on the same handle execute HTTP requests in parallel.
 pub struct VirtualUcasEngine {
@@ -684,6 +705,8 @@ pub struct VirtualUcasEngine {
     cached_size: AtomicU64,
     size_probe_lock: Mutex<()>,
     handles: RwLock<Vec<HandleSlot>>,
+    overlay_spec: Option<OverlaySpec>,
+    overlay_loaded: std::sync::OnceLock<Option<LoadedOverlay>>,
     pub telemetry: VirtualUcasTelemetry,
 }
 
@@ -696,14 +719,33 @@ impl VirtualUcasEngine {
         slots.push(HandleSlot::inactive());
         let telemetry = VirtualUcasTelemetry::default();
         telemetry.set_active(true);
+        let overlay_spec = match (config.overlay_path, config.overlay_offset) {
+            (Some(path), Some(offset)) => Some(OverlaySpec { path, offset }),
+            _ => None,
+        };
         Ok(Self {
             target_filename: config.target_filename,
             client,
             cached_size: AtomicU64::new(initial_size),
             size_probe_lock: Mutex::new(()),
             handles: RwLock::new(slots),
+            overlay_spec,
+            overlay_loaded: std::sync::OnceLock::new(),
             telemetry,
         })
+    }
+
+    /// Lazily load optional synthetic overlay sidecar outside DllMain loader lock (once, cached in RAM).
+    fn get_overlay(&self) -> Option<&LoadedOverlay> {
+        let spec = self.overlay_spec.as_ref()?;
+        self.overlay_loaded
+            .get_or_init(|| {
+                std::fs::read(&spec.path).ok().map(|bytes| LoadedOverlay {
+                    offset: spec.offset,
+                    bytes,
+                })
+            })
+            .as_ref()
     }
 
     pub fn matches_path(&self, path: &str) -> bool {
@@ -922,6 +964,59 @@ impl VirtualUcasEngine {
         }
         let avail = (total_size - offset).min(dst.len() as u64) as usize;
         let t0 = Instant::now();
+
+        // Check optional synthetic container-header overlay (e.g. 700 KiB repacked FIoContainerHeader tail).
+        // Handles full-overlay, prefix-HTTP + suffix-overlay straddle, and mid-overlay straddle cleanly.
+        if let Some(ov) = self.get_overlay() {
+            let ov_start = ov.offset;
+            let ov_end = ov.offset.saturating_add(ov.bytes.len() as u64);
+            let req_end = offset.saturating_add(avail as u64);
+            if req_end > ov_start && offset < ov_end {
+                let mut filled = 0usize;
+                // 1. Prefix before overlay -> fetch via HTTP Range
+                if offset < ov_start {
+                    let pre_len = (ov_start - offset) as usize;
+                    match self.client.read_range_into(offset, &mut dst[..pre_len]) {
+                        Ok(n) => {
+                            filled += n;
+                            if n < pre_len {
+                                let elapsed_us = t0.elapsed().as_micros() as u64;
+                                self.telemetry.record_read(filled, elapsed_us);
+                                return ReadAtOutcome::Bytes(filled);
+                            }
+                        }
+                        Err(_) => {
+                            self.telemetry.record_error();
+                            return ReadAtOutcome::Error(WIN32_ERROR_READ_FAULT);
+                        }
+                    }
+                }
+                // 2. Overlap inside synthetic overlay -> copy from RAM
+                let copy_start = offset.max(ov_start);
+                let copy_end = req_end.min(ov_end);
+                let copy_len = (copy_end - copy_start) as usize;
+                let src_off = (copy_start - ov_start) as usize;
+                let dst_off = (copy_start - offset) as usize;
+                dst[dst_off..dst_off + copy_len].copy_from_slice(&ov.bytes[src_off..src_off + copy_len]);
+                filled += copy_len;
+                // 3. Suffix after overlay -> fetch via HTTP Range
+                if req_end > ov_end {
+                    let post_off = ov_end;
+                    let post_dst = (ov_end - offset) as usize;
+                    match self.client.read_range_into(post_off, &mut dst[post_dst..avail]) {
+                        Ok(n) => filled += n,
+                        Err(_) => {
+                            self.telemetry.record_error();
+                            return ReadAtOutcome::Error(WIN32_ERROR_READ_FAULT);
+                        }
+                    }
+                }
+                let elapsed_us = t0.elapsed().as_micros() as u64;
+                self.telemetry.record_read(filled, elapsed_us);
+                return ReadAtOutcome::Bytes(filled);
+            }
+        }
+
         match self.client.read_range_into(offset, &mut dst[..avail]) {
             Ok(n) => {
                 let elapsed_us = t0.elapsed().as_micros() as u64;
@@ -1735,6 +1830,8 @@ mod tests {
             target_filename: DEFAULT_VIRTUAL_UCAS_FILE.to_string(),
             explicit_size: None, // Probe from server!
             pool_size: 8,
+            overlay_path: None,
+            overlay_offset: None,
         };
         let engine = Arc::new(VirtualUcasEngine::new(cfg).unwrap());
 
@@ -1857,6 +1954,8 @@ mod tests {
             target_filename: DEFAULT_VIRTUAL_UCAS_FILE.to_string(),
             explicit_size: None,
             pool_size: 2,
+            overlay_path: None,
+            overlay_offset: None,
         };
         let engine = VirtualUcasEngine::new(cfg).unwrap();
         assert_eq!(engine.file_size().unwrap(), 12_345_678_901);
@@ -1997,5 +2096,140 @@ mod tests {
                 "{label} @ 0x{call_rva:08X} resolves to 0x{target:08X}, expected IAT 0x{expected_iat_rva:08X}"
             );
         }
+    }
+
+    #[test]
+    fn synthetic_overlay_serves_repacked_container_header_and_straddles_cleanly() {
+        let virtual_size: u64 = 59_049_790_432;
+        let overlay_offset: u64 = 59_049_073_296;
+        let overlay_bytes: Vec<u8> = (0..1024usize).map(|i| ((i * 37 + 11) & 0xFF) as u8).collect();
+        let tmp_path = std::env::temp_dir().join(format!(
+            "asa_vucas_overlay_test_{}.hdr",
+            std::process::id()
+        ));
+        std::fs::write(&tmp_path, &overlay_bytes).expect("write temp overlay");
+
+        // Loopback server refuses requests at >= overlay_offset (simulating unmapped synthetic FIoContainerHeader in Depot 2399831).
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().unwrap();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let stop_bg = stop.clone();
+        let srv = std::thread::spawn(move || {
+            listener.set_nonblocking(true).unwrap();
+            while !stop_bg.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+                        let mut writer = stream.try_clone().unwrap();
+                        let mut reader = BufReader::new(stream);
+                        loop {
+                            let mut line = String::new();
+                            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                                break;
+                            }
+                            let mut range: Option<(u64, u64)> = None;
+                            loop {
+                                line.clear();
+                                let n = reader.read_line(&mut line).unwrap_or(0);
+                                if n == 0 || line == "\r\n" || line == "\n" {
+                                    break;
+                                }
+                                if let Some(rest) = line
+                                    .trim()
+                                    .strip_prefix("Range: bytes=")
+                                    .or_else(|| line.trim().strip_prefix("range: bytes="))
+                                {
+                                    if let Some((s, e)) = rest.split_once('-') {
+                                        if let (Ok(sv), Ok(ev)) = (s.parse::<u64>(), e.parse::<u64>()) {
+                                            range = Some((sv, ev));
+                                        }
+                                    }
+                                }
+                            }
+                            let Some((s, e)) = range else {
+                                break;
+                            };
+                            if e >= overlay_offset {
+                                let _ = writer.write_all(
+                                    b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 8\r\nConnection: close\r\n\r\nunmapped",
+                                );
+                                break;
+                            }
+                            let len = (e - s + 1) as usize;
+                            let body: Vec<u8> = (0..len)
+                                .map(|i| (((s + i as u64) * 13 + 7) & 0xFF) as u8)
+                                .collect();
+                            let hdr = format!(
+                                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {s}-{e}/{virtual_size}\r\nContent-Length: {len}\r\nConnection: keep-alive\r\n\r\n"
+                            );
+                            if writer.write_all(hdr.as_bytes()).is_err()
+                                || writer.write_all(&body).is_err()
+                                || writer.flush().is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let cfg = VirtualUcasConfig {
+            endpoint: parse_http_url(&format!("http://{addr}/ucas/pakchunk99-Windows")).unwrap(),
+            target_filename: DEFAULT_VIRTUAL_UCAS_FILE.into(),
+            explicit_size: Some(virtual_size),
+            pool_size: 4,
+            overlay_path: Some(tmp_path.to_string_lossy().into_owned()),
+            overlay_offset: Some(overlay_offset),
+        };
+        let eng = VirtualUcasEngine::new(cfg).expect("engine init");
+        let OpenOutcome::Opened(h) = eng.open(r"C:\Game\pakchunk99-Windows.ucas", 0x8000_0000, 0x4000_0000) else {
+            panic!("expected Opened");
+        };
+
+        // 1. Pure CDN read before overlay -> served over HTTP 206
+        let mut buf_cdn = vec![0u8; 256];
+        assert_eq!(eng.read_at(h, 4096, &mut buf_cdn), ReadAtOutcome::Bytes(256));
+        for (i, &b) in buf_cdn.iter().enumerate() {
+            assert_eq!(b, (((4096u64 + i as u64) * 13 + 7) & 0xFF) as u8);
+        }
+
+        // 2. Pure overlay read inside synthetic FIoContainerHeader -> served in-memory, never hits 500!
+        let mut buf_ov = vec![0u8; 512];
+        assert_eq!(
+            eng.read_at(h, overlay_offset + 128, &mut buf_ov),
+            ReadAtOutcome::Bytes(512)
+        );
+        assert_eq!(&buf_ov[..], &overlay_bytes[128..640]);
+
+        // 3. Straddling read across [overlay_offset - 64 .. overlay_offset + 64) -> spliced HTTP + overlay bit-exact!
+        let mut buf_straddle = vec![0u8; 128];
+        assert_eq!(
+            eng.read_at(h, overlay_offset - 64, &mut buf_straddle),
+            ReadAtOutcome::Bytes(128)
+        );
+        for i in 0..64 {
+            assert_eq!(
+                buf_straddle[i],
+                ((((overlay_offset - 64) + i as u64) * 13 + 7) & 0xFF) as u8
+            );
+        }
+        assert_eq!(&buf_straddle[64..128], &overlay_bytes[0..64]);
+
+        let stats = eng.telemetry.snapshot();
+        assert_eq!(stats.reads, 3);
+        assert_eq!(stats.bytes, 256 + 512 + 128);
+        assert_eq!(stats.errors, 0);
+
+        drop(eng);
+        stop.store(true, Ordering::Relaxed);
+        let _ = TcpStream::connect(addr);
+        let _ = srv.join();
+        let _ = std::fs::remove_file(&tmp_path);
     }
 }

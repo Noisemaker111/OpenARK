@@ -69,6 +69,9 @@ export const DEFAULT_STREAM_EXE = path.join(
 export const DEFAULT_ORIGIN_SCRIPT = path.join(REPO_ROOT, "client-seed", "on-demand-cdn.ts");
 export const DEFAULT_CACHE_DIR = "C:\\Users\\Jk101\\asa-server\\stream-cache";
 export const DEFAULT_MIN_FREE_VRAM_MIB = 5000;
+export const DEFAULT_GPU_BROKER_URL =
+  process.env.COMPUTE_GPU_BROKER_URL ||
+  `http://127.0.0.1:${Number(process.env.COMPUTE_GPU_BROKER_PORT) || 3778}`;
 
 export const MP_INI_BEGIN_MARKER = "; >>> ASA-MP-LOCAL-OVERRIDE-BEGIN <<<";
 export const MP_INI_END_MARKER = "; >>> ASA-MP-LOCAL-OVERRIDE-END <<<";
@@ -106,6 +109,7 @@ export interface LaunchOptions {
   cacheMb: number;
   ramMb: number;
   minFreeVramMib: number;
+  brokerUrl: string;
   clientExe: string;
   engineIni: string;
   utocPath: string;
@@ -113,6 +117,8 @@ export interface LaunchOptions {
   streamExe: string;
   containerName: string;
   virtualFile: string;
+  overlayPath?: string;
+  overlayOffset?: number;
   resX: number;
   resY: number;
   windowed: boolean;
@@ -125,6 +131,28 @@ export interface VramGateStatus {
   usedMib: number;
   freeMib: number;
   raw: string;
+}
+
+export interface GpuBrokerStatus {
+  reachable: boolean;
+  url: string;
+  holder: { id?: string; tier?: number; label?: string; pid?: number } | null;
+  jonGame: Array<{ pid?: number; name?: string }> | null;
+  tenants: Array<{ id: string; vramGb?: number | null; parked?: unknown }>;
+  error?: string;
+}
+
+export type GpuLaunchStrategy =
+  | "compute-run-rtx3070"
+  | "broker-inherited"
+  | "direct-vram-fallback"
+  | "blocked";
+
+export interface GpuAccessDecision {
+  allowed: boolean;
+  strategy: GpuLaunchStrategy;
+  brokerReachable: boolean;
+  reason: string;
 }
 
 export interface ClientLaunchSpec {
@@ -147,6 +175,7 @@ export function parseArgs(argv: string[]): LaunchOptions {
   let cacheMb = 3072;
   let ramMb = 128;
   let minFreeVramMib = DEFAULT_MIN_FREE_VRAM_MIB;
+  let brokerUrl = DEFAULT_GPU_BROKER_URL;
   let clientExe = DEFAULT_CLIENT_EXE;
   let engineIni = DEFAULT_CLIENT_ENGINE_INI;
   let utocPath = DEFAULT_PAK99_UTOC;
@@ -154,6 +183,8 @@ export function parseArgs(argv: string[]): LaunchOptions {
   let streamExe = DEFAULT_STREAM_EXE;
   let containerName = "pakchunk99-Windows";
   let virtualFile = "pakchunk99-Windows.ucas";
+  let overlayPath: string | undefined;
+  let overlayOffset: number | undefined;
   let resX = 1920;
   let resY = 1080;
   let windowed = true;
@@ -197,6 +228,8 @@ export function parseArgs(argv: string[]): LaunchOptions {
       ramMb = Number(next());
     } else if (a === "--min-free-vram-mib") {
       minFreeVramMib = Number(next());
+    } else if (a === "--broker-url") {
+      brokerUrl = next().replace(/\/+$/, "");
     } else if (a === "--client-exe") {
       clientExe = next();
     } else if (a === "--engine-ini") {
@@ -211,6 +244,10 @@ export function parseArgs(argv: string[]): LaunchOptions {
       containerName = next();
     } else if (a === "--virtual-file") {
       virtualFile = next();
+    } else if (a === "--overlay-path") {
+      overlayPath = next();
+    } else if (a === "--overlay-offset") {
+      overlayOffset = Number(next());
     } else if (a === "--res-x") {
       resX = Number(next());
     } else if (a === "--res-y") {
@@ -248,6 +285,7 @@ export function parseArgs(argv: string[]): LaunchOptions {
     cacheMb,
     ramMb,
     minFreeVramMib,
+    brokerUrl,
     clientExe,
     engineIni,
     utocPath,
@@ -255,6 +293,8 @@ export function parseArgs(argv: string[]): LaunchOptions {
     streamExe,
     containerName,
     virtualFile,
+    overlayPath,
+    overlayOffset,
     resX,
     resY,
     windowed,
@@ -325,6 +365,137 @@ export function queryNvidiaVram(): VramGateStatus {
     };
   }
   return parseNvidiaSmiCsv(res.stdout.toString());
+}
+
+/** Query the Compute RTX 3070 GPU Tenant Broker (`http://127.0.0.1:3778/status`). */
+export async function queryGpuBrokerStatus(
+  brokerUrl = DEFAULT_GPU_BROKER_URL,
+  fetchImpl: typeof fetch = fetch,
+): Promise<GpuBrokerStatus> {
+  const base = brokerUrl.replace(/\/+$/, "");
+  try {
+    const res = await fetchImpl(`${base}/status`, { signal: AbortSignal.timeout(1500) });
+    if (!res.ok) {
+      return {
+        reachable: false,
+        url: base,
+        holder: null,
+        jonGame: null,
+        tenants: [],
+        error: `HTTP ${res.status}`,
+      };
+    }
+    const body = (await res.json()) as {
+      ok?: boolean;
+      holder?: GpuBrokerStatus["holder"];
+      jonGame?: GpuBrokerStatus["jonGame"];
+      tenants?: GpuBrokerStatus["tenants"];
+    };
+    if (!body || body.ok === false) {
+      return {
+        reachable: false,
+        url: base,
+        holder: null,
+        jonGame: null,
+        tenants: [],
+        error: "broker returned ok=false",
+      };
+    }
+    return {
+      reachable: true,
+      url: base,
+      holder: body.holder ?? null,
+      jonGame: Array.isArray(body.jonGame) && body.jonGame.length > 0 ? body.jonGame : null,
+      tenants: Array.isArray(body.tenants) ? body.tenants : [],
+    };
+  } catch (err) {
+    return {
+      reachable: false,
+      url: base,
+      holder: null,
+      jonGame: null,
+      tenants: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/**
+ * Decide how to acquire the RTX 3070:
+ * - Broker reachable + Jon gaming -> BLOCK (Tier 0 always wins)
+ * - Broker reachable + held by current `COMPUTE_JOB_ID` -> ALLOW (`broker-inherited`, already leased)
+ * - Broker reachable + held by another job -> BLOCK
+ * - Broker reachable + card free -> ALLOW (`compute-run-rtx3070`, yields resident Qwen4 & auto-resumes on exit)
+ * - Broker unreachable -> fall back to `nvidia-smi` free-VRAM safety gate (`direct-vram-fallback`)
+ */
+export function evaluateGpuAccess(
+  broker: GpuBrokerStatus,
+  vramFallback: VramGateStatus | null,
+  minFreeMib = DEFAULT_MIN_FREE_VRAM_MIB,
+  envComputeJobId = process.env.COMPUTE_JOB_ID,
+): GpuAccessDecision {
+  if (broker.reachable) {
+    if (broker.jonGame && broker.jonGame.length > 0) {
+      const names = broker.jonGame.map((g) => g.name || `pid ${g.pid ?? "?"}`).join(", ");
+      return {
+        allowed: false,
+        strategy: "blocked",
+        brokerReachable: true,
+        reason: `GPU broker Tier 0 active: Jon is playing ${names}`,
+      };
+    }
+    if (broker.holder) {
+      if (envComputeJobId && broker.holder.id === envComputeJobId) {
+        return {
+          allowed: true,
+          strategy: "broker-inherited",
+          brokerReachable: true,
+          reason: `RTX 3070 lease already held by active compute job ${envComputeJobId} (${broker.holder.label ?? "rtx3070"})`,
+        };
+      }
+      return {
+        allowed: false,
+        strategy: "blocked",
+        brokerReachable: true,
+        reason: `RTX 3070 currently held by ${broker.holder.label ?? broker.holder.id ?? "another job"} (pid ${broker.holder.pid ?? "?"})`,
+      };
+    }
+    const tenantList = broker.tenants.map((t) => t.id).join(", ");
+    return {
+      allowed: true,
+      strategy: "compute-run-rtx3070",
+      brokerReachable: true,
+      reason: `GPU broker ready on ${broker.url} (card free${tenantList ? `; will yield ${tenantList}` : ""}; leasing via compute run --need rtx3070)`,
+    };
+  }
+
+  const vram = vramFallback ?? {
+    available: false,
+    gpuName: "unavailable",
+    totalMib: 0,
+    usedMib: 0,
+    freeMib: 0,
+    raw: "skipped",
+  };
+  const gate = evaluateVramGate(vram, minFreeMib);
+  return {
+    allowed: gate.allowed,
+    strategy: gate.allowed ? "direct-vram-fallback" : "blocked",
+    brokerReachable: false,
+    reason: `GPU broker unreachable (${broker.error ?? "offline"}); fallback: ${gate.reason}`,
+  };
+}
+
+/** Build the final OS command line, wrapping with `compute run --need rtx3070` when leasing via broker. */
+export function buildExecutionCommand(
+  spec: ClientLaunchSpec,
+  strategy: GpuLaunchStrategy,
+  computeBin = process.platform === "win32" ? "compute.cmd" : "compute",
+): string[] {
+  if (strategy === "compute-run-rtx3070") {
+    return [computeBin, "run", "--need", "rtx3070", "--", spec.exe, ...spec.args];
+  }
+  return [spec.exe, ...spec.args];
 }
 
 /** Strip any previous managed ASA-MP-LOCAL-OVERRIDE block cleanly without touching user INI lines. */
@@ -405,6 +576,9 @@ export function buildClientLaunchSpec(opts: LaunchOptions, virtualUcasSize?: num
     args.push(opts.target);
   }
   args.push("-NoBattlEye", "-NOSPLASH", "-unattended");
+  if (opts.virtualUcas) {
+    args.push("-NoHangDetection");
+  }
   if (opts.windowed) {
     args.push("-Windowed", `-ResX=${opts.resX}`, `-ResY=${opts.resY}`);
   }
@@ -417,6 +591,10 @@ export function buildClientLaunchSpec(opts: LaunchOptions, virtualUcasSize?: num
     env.ASA_VIRTUAL_UCAS_FILE = opts.virtualFile;
     if (virtualUcasSize && virtualUcasSize > 0) {
       env.ASA_VIRTUAL_UCAS_SIZE = String(virtualUcasSize);
+    }
+    if (opts.overlayPath && typeof opts.overlayOffset === "number" && opts.overlayOffset > 0) {
+      env.ASA_VIRTUAL_UCAS_OVERLAY_PATH = opts.overlayPath;
+      env.ASA_VIRTUAL_UCAS_OVERLAY_OFFSET = String(opts.overlayOffset);
     }
   }
   return { exe: opts.clientExe, args, env };
@@ -564,11 +742,16 @@ async function runCli(argv: string[]): Promise<void> {
     }
   });
 
-  const vramStatus = await step("check RTX 3070 VRAM gate", () => queryNvidiaVram());
-  const vramGate = evaluateVramGate(vramStatus, opts.minFreeVramMib);
+  const brokerStatus = await step("check RTX 3070 GPU broker", () =>
+    queryGpuBrokerStatus(opts.brokerUrl),
+  );
+  const vramStatus = brokerStatus.reachable
+    ? null
+    : await step("fallback: check RTX 3070 VRAM gate", () => queryNvidiaVram());
+  const gpuAccess = evaluateGpuAccess(brokerStatus, vramStatus, opts.minFreeVramMib);
 
-  if (!opts.dryRun && !vramGate.allowed) {
-    throw new Failure(`RTX 3070 VRAM SAFETY GATE BLOCKED LAUNCH: ${vramGate.reason}`, 2);
+  if (!opts.dryRun && !gpuAccess.allowed) {
+    throw new Failure(`RTX 3070 GPU GATE BLOCKED LAUNCH: ${gpuAccess.reason}`, 2);
   }
 
   let virtualUcasSize: number | undefined;
@@ -648,6 +831,7 @@ async function runCli(argv: string[]): Promise<void> {
   }
 
   const launchSpec = buildClientLaunchSpec(opts, virtualUcasSize);
+  const execCommand = buildExecutionCommand(launchSpec, gpuAccess.strategy);
 
   if (opts.dryRun) {
     await verify("dry-run launch spec & gates verified without starting ArkAscended.exe", () =>
@@ -662,8 +846,11 @@ async function runCli(argv: string[]): Promise<void> {
           event: "dry_run_ok",
           mode: opts.mode,
           target: opts.target,
-          vramGate: { ...vramGate, ...vramStatus },
+          gpuAccess,
+          brokerStatus,
+          vramFallback: vramStatus,
           launchSpec,
+          execCommand,
           proxyProbe: proxyProbeSummary,
         },
         null,
@@ -673,7 +860,7 @@ async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // Real launch path (only reached when !dryRun AND RTX 3070 free VRAM >= 5,000 MiB).
+  // Real launch path (leased via GPU broker `compute run --need rtx3070`, inherited lease, or >=5 GiB free VRAM fallback).
   const win64Dir = path.dirname(opts.clientExe);
   const installedVersionDll = path.join(win64Dir, "VERSION.dll");
   await step("install VERSION.dll client bridge for session", () => {
@@ -685,9 +872,9 @@ async function runCli(argv: string[]): Promise<void> {
     });
   });
 
-  await step("launch ArkAscended.exe (-NoBattlEye)", async () => {
+  await step(`launch ArkAscended.exe (${gpuAccess.strategy})`, async () => {
     const logsDir = path.join(REPO_ROOT, ".runs", "launch-mp-thin");
-    const proc = spawn([launchSpec.exe, ...launchSpec.args], {
+    const proc = spawn(execCommand, {
       log: path.join(logsDir, "client.log"),
       cwd: win64Dir,
       env: launchSpec.env,
