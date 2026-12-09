@@ -7,6 +7,7 @@ pub mod metrics;
 pub mod runtime;
 pub mod sampler;
 pub mod version_proxy;
+pub mod virtual_ucas;
 pub mod visibility;
 pub mod vram;
 
@@ -71,6 +72,8 @@ mod win_entry {
             crate::runtime::record_main_thread_id();
             if check_gate_in_process() == GateDecision::Allowed {
                 ACTIVE.store(true, Ordering::Release);
+                // Loader-lock safe: no-op unless ASA_VIRTUAL_UCAS_URL is set; patches KERNEL32 IAT only (zero DLL loads/threads/I/O).
+                crate::virtual_ucas::ensure_installed();
             }
         } else if reason == DLL_PROCESS_DETACH {
             ACTIVE.store(false, Ordering::Release);

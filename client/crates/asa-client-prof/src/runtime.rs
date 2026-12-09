@@ -13,6 +13,7 @@ mod win_runtime {
     use crate::hooks::read_telemetry_snapshot;
     use crate::metrics::{FrameSample, FrameWindow, json_escape};
     use crate::sampler::{AlignedContext, RvaFrame, RvaHistogram};
+    use crate::virtual_ucas::{hooked_slot_count, read_stats_snapshot as read_vucas_stats};
     use crate::vram::query_vram_snapshot;
     use crate::win_entry::asa_client_prof_is_active;
 
@@ -190,14 +191,17 @@ mod win_runtime {
         };
 
         let init_snap = read_telemetry_snapshot();
+        let init_vucas = read_vucas_stats();
         let _ = writeln!(
             log_file,
-            "{{\"event\":\"prof_init\",\"run\":\"{}\",\"exe_base\":\"0x{:x}\",\"main_tid\":{},\"hooks_installed\":{},\"dlss_lock\":{}}}",
+            "{{\"event\":\"prof_init\",\"run\":\"{}\",\"exe_base\":\"0x{:x}\",\"main_tid\":{},\"hooks_installed\":{},\"dlss_lock\":{},\"vucas_active\":{},\"vucas_hooks\":{}}}",
             json_escape(&run_id),
             exe_base,
             MAIN_TID.load(Ordering::Acquire),
             init_snap.hooks_installed,
-            init_snap.dlss_lock_active
+            init_snap.dlss_lock_active,
+            init_vucas.active,
+            hooked_slot_count()
         );
         let _ = log_file.flush();
 
@@ -314,9 +318,10 @@ mod win_runtime {
                         .collect();
 
                     let hsnap = read_telemetry_snapshot();
+                    let vsnap = read_vucas_stats();
                     let _ = writeln!(
                         log_file,
-                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"samples\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"dlss_en\":{},\"dlss_sup\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}]}}",
+                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"dlss_en\":{},\"dlss_sup\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}]}}",
                         win_idx,
                         elapsed_s,
                         json_escape(&run_id),
@@ -344,6 +349,11 @@ mod win_runtime {
                         v_budget,
                         v_spill,
                         hist.total_samples,
+                        vsnap.reads,
+                        vsnap.bytes,
+                        vsnap.p50_us,
+                        vsnap.p95_us,
+                        vsnap.errors,
                         hsnap.hooks_installed,
                         hsnap.dlss_lock_active,
                         hsnap.apply_settings_calls,
@@ -365,9 +375,10 @@ mod win_runtime {
                     );
                     let _ = log_file.flush();
                 } else {
+                    let vsnap = read_vucas_stats();
                     let _ = writeln!(
                         log_file,
-                        "{{\"event\":\"heartbeat\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frame_counter\":{},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1}}}",
+                        "{{\"event\":\"heartbeat\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frame_counter\":{},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{}}}",
                         win_idx,
                         elapsed_s,
                         json_escape(&run_id),
@@ -375,6 +386,11 @@ mod win_runtime {
                         v_local,
                         v_budget,
                         v_spill,
+                        vsnap.reads,
+                        vsnap.bytes,
+                        vsnap.p50_us,
+                        vsnap.p95_us,
+                        vsnap.errors,
                     );
                     let _ = log_file.flush();
                 }
