@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 ark-contracts = { path = "../ark-contracts" }
 ark-loader-abi = { path = "../ark-loader-abi" }
+ark-stream = { path = "../ark-stream" }
 arkpdb = { path = "../arkpdb" }
 arkrcon = { path = "../arkrcon" }
 dxbc = { path = "../dxbc" }
@@ -35,6 +36,7 @@ msvc-demangler = "0.10"
 
 [dev-dependencies]
 object = { version = "0.36", default-features = false, features = ["read_core", "pe", "std"] }
+sha2 = "0.10"
 
 [build-dependencies]
 arkpdb = { path = "../arkpdb" }

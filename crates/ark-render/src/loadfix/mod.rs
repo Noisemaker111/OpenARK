@@ -7,6 +7,7 @@ pub mod fast_paths;
 pub mod file_index;
 pub mod mem_file;
 pub mod mod_cache;
+pub mod stream_file;
 
 use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Release}};
 use crate::call_sites::{Add, adds_to};
@@ -29,14 +30,16 @@ pub fn install() {
         install_stristr();
     }
     if !crate::has_switch("-noarkfileindex") {
+        stream_file::install();
         file_index::install();
     }
     fast_paths::install();
     install_create_export();
 }
 
-/// Cleans up background pre-reader threads, RAM cache, mod cache, and fast-path state on hot-swap.
+/// Cleans up background pre-reader threads, RAM cache, mod cache, streaming client, and fast-path state on hot-swap.
 pub fn on_deactivate() {
+    stream_file::on_deactivate();
     file_index::on_deactivate();
     mod_cache::invalidate();
     fast_paths::on_deactivate();
