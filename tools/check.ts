@@ -1,0 +1,102 @@
+// check.ts — Repeatable offline verification runner for asa-render: Rust workspace tests, asatool verify server, Bun unit tests, and stray process check.
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { exec, fresh, main, step, verify } from "../lib/run";
+
+const BUN_TEST_CANDIDATES = [
+  "gcp-node/deploy.test.ts",
+  "client/tools/depot-filter.test.ts",
+  "client-seed/seed.test.ts",
+];
+
+function parseArgs(args: string[]) {
+  let allowRunning = false;
+  for (const a of args) {
+    if (a === "--allow-running") allowRunning = true;
+    else if (a === "--help" || a === "-h") {
+      console.log("Usage: bun tools/check.ts [--allow-running]");
+      process.exit(0);
+    }
+  }
+  return { allowRunning };
+}
+
+async function listRunningAsaProcesses(): Promise<string[]> {
+  if (process.platform !== "win32") return [];
+  const res = await exec(
+    [
+      "powershell",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "Get-Process -Name 'ArkAscended*' -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.ProcessName) (PID $($_.Id))\" }",
+    ],
+    { quiet: true, ok: [0, 1] },
+  );
+  return res.out
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
+
+main("check", async (args) => {
+  const cfg = parseArgs(args);
+  const asatool = path.resolve("target/release/asatool.exe");
+  const serverExe =
+    process.env.ASA_SERVER_EXE ??
+    "C:\\Users\\Jk101\\asa-server\\server\\ShooterGame\\Binaries\\Win64\\ArkAscendedServer.exe";
+
+  let cargoOk = false;
+  let verifyOk = false;
+  let bunOk = false;
+
+  await step("cargo-test-workspace", async () => {
+    await exec(["cargo", "test", "--workspace"]);
+    cargoOk = true;
+  });
+
+  if (fresh(asatool, "crates/asatool/src", "crates/asatool/Cargo.toml", "crates/asa-abi/src") !== true) {
+    await step("build-asatool-release", async () => {
+      await exec(["cargo", "build", "--release", "-p", "asatool"]);
+    });
+  }
+
+  await step("asatool-verify-server", async () => {
+    if (!existsSync(serverExe)) {
+      console.log(`  skip: ArkAscendedServer.exe not found at ${serverExe}`);
+      verifyOk = true;
+      return;
+    }
+    await exec([asatool, "verify", "server"]);
+    verifyOk = true;
+  });
+
+  await step("bun-unit-tests", async () => {
+    const existing = BUN_TEST_CANDIDATES.filter((p) => existsSync(path.resolve(p)));
+    if (existing.length === 0) {
+      console.log("  no Bun unit test files found");
+      bunOk = true;
+      return;
+    }
+    await exec(["bun", "test", ...existing]);
+    bunOk = true;
+  });
+
+  await step("process-check", async () => {
+    const running = await listRunningAsaProcesses();
+    if (running.length === 0) {
+      console.log("  no ArkAscended* processes running");
+    } else if (cfg.allowRunning) {
+      console.log(`  info (--allow-running): ${running.join(", ")}`);
+    } else {
+      console.log(`  WARN: running ASA process(es) detected: ${running.join(", ")} (non-fatal; pass --allow-running to silence)`);
+    }
+  });
+
+  await verify("all check suites passed", () => {
+    if (!cargoOk) return "cargo test --workspace did not pass";
+    if (!verifyOk) return "asatool verify server did not pass";
+    if (!bunOk) return "bun unit tests did not pass";
+    return true;
+  });
+});
