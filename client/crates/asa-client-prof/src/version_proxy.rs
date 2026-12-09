@@ -24,6 +24,7 @@ mod win_proxy {
 
     fn real() -> &'static RealVersion {
         crate::hooks::ensure_hooks_installed();
+        crate::virtual_ucas::ensure_installed();
         crate::runtime::ensure_started();
         REAL.get_or_init(|| unsafe {
             let path: Vec<u16> = "C:\\Windows\\System32\\version.dll\0"

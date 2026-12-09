@@ -1,0 +1,174 @@
+// launch-mp-thin.test.ts — Offline unit tests for ASA thin-client & Wave 7 MP-local launcher (arg parsing, VRAM gate, INI apply/restore, launch spec).
+
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  MP_INI_BEGIN_MARKER,
+  MP_INI_END_MARKER,
+  applyMpLocalIniContent,
+  applyMpLocalIniFile,
+  buildClientLaunchSpec,
+  defaultBackupPathForIni,
+  evaluateVramGate,
+  parseArgs,
+  parseNvidiaSmiCsv,
+  restoreMpLocalIniFile,
+  stripMpLocalIniBlock,
+} from "./launch-mp-thin";
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "asa-launch-mp-thin-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("launch-mp-thin CLI argument parsing", () => {
+  test("parses defaults and mode-specific targets", () => {
+    const mp = parseArgs([]);
+    expect(mp.mode).toBe("mp-local");
+    expect(mp.target).toBe("127.0.0.1:7777");
+    expect(mp.virtualUcas).toBe(false);
+    expect(mp.dryRun).toBe(false);
+    expect(mp.proxyPort).toBe(8088);
+    expect(mp.originPort).toBe(8089);
+
+    const sp = parseArgs(["--mode", "singleplayer", "--virtual-ucas", "--dry-run"]);
+    expect(sp.mode).toBe("singleplayer");
+    expect(sp.target).toBe("TheIsland_WP");
+    expect(sp.virtualUcas).toBe(true);
+    expect(sp.dryRun).toBe(true);
+  });
+
+  test("rejects conflicting INI flags and invalid modes", () => {
+    expect(() => parseArgs(["--mp-ini-apply", "--mp-ini-restore"])).toThrow();
+    expect(() => parseArgs(["--mode", "invalid"])).toThrow();
+    expect(() => parseArgs(["--proxy-port", "99999"])).toThrow();
+    expect(() => parseArgs(["--unknown-flag"])).toThrow();
+  });
+});
+
+describe("RTX 3070 VRAM safety gate", () => {
+  test("blocks real launch when free VRAM < 5,000 MiB (e.g. Qwen4 active)", () => {
+    const status = parseNvidiaSmiCsv("NVIDIA GeForce RTX 3070, 8192, 6878, 1141\n");
+    expect(status.available).toBe(true);
+    expect(status.gpuName).toBe("NVIDIA GeForce RTX 3070");
+    expect(status.totalMib).toBe(8192);
+    expect(status.usedMib).toBe(6878);
+    expect(status.freeMib).toBe(1141);
+
+    const gate = evaluateVramGate(status, 5000);
+    expect(gate.allowed).toBe(false);
+    expect(gate.reason).toContain("1141 MiB");
+  });
+
+  test("allows launch when free VRAM >= 5,000 MiB and rejects missing nvidia-smi", () => {
+    const free = parseNvidiaSmiCsv("NVIDIA GeForce RTX 3070, 8192, 950, 7242\n");
+    expect(evaluateVramGate(free, 5000).allowed).toBe(true);
+
+    const broken = parseNvidiaSmiCsv("");
+    expect(evaluateVramGate(broken, 5000).allowed).toBe(false);
+  });
+});
+
+describe("Symmetrical MP-local Engine.ini apply & restore", () => {
+  test("applies idempotently and restores byte-exact original via backup", () => {
+    const dir = makeTempDir();
+    const iniPath = path.join(dir, "Engine.ini");
+    const original = [
+      "[Core.System]",
+      "Paths=../../../Engine/Content",
+      "",
+      "[/Script/Engine.RendererSettings]",
+      "r.DefaultFeature.AutoExposure=True",
+      "",
+    ].join("\r\n");
+    writeFileSync(iniPath, original, "utf8");
+
+    const r1 = applyMpLocalIniFile(iniPath);
+    expect(r1.applied).toBe(true);
+    expect(r1.createdBackup).toBe(true);
+    expect(existsSync(defaultBackupPathForIni(iniPath))).toBe(true);
+
+    const appliedOnce = readFileSync(iniPath, "utf8");
+    expect(appliedOnce).toContain("[Core.System]");
+    expect(appliedOnce).toContain("r.DefaultFeature.AutoExposure=True");
+    expect(appliedOnce).toContain("DefaultPlatformService=Null");
+    expect(appliedOnce).toContain(
+      "OnlineEngineInterfaceClassName=/Script/OnlineSubsystemUtils.OnlineEngineInterfaceImpl",
+    );
+    expect(appliedOnce).toContain("!NetDriverDefinitions=ClearArray");
+    expect(appliedOnce).toContain("IpNetDriver");
+    expect(appliedOnce).toContain("net.AllowEncryption=0");
+    expect(appliedOnce).toContain("net.IgnoreNetworkChecksumMismatch=1");
+
+    // Second apply is idempotent (no duplicate block, backup remains pristine original)
+    const r2 = applyMpLocalIniFile(iniPath);
+    expect(r2.createdBackup).toBe(false);
+    const appliedTwice = readFileSync(iniPath, "utf8");
+    expect(appliedTwice).toBe(appliedOnce);
+    expect(appliedTwice.split(MP_INI_BEGIN_MARKER).length - 1).toBe(1);
+    expect(appliedTwice.split(MP_INI_END_MARKER).length - 1).toBe(1);
+
+    // Restore brings back exact original bytes and removes backup file
+    const rr = restoreMpLocalIniFile(iniPath);
+    expect(rr).toEqual({ restored: true, method: "backup" });
+    expect(readFileSync(iniPath, "utf8")).toBe(original);
+    expect(existsSync(defaultBackupPathForIni(iniPath))).toBe(false);
+  });
+
+  test("falls back to marker-block stripping if backup file was deleted", () => {
+    const dir = makeTempDir();
+    const iniPath = path.join(dir, "Engine.ini");
+    const original = "[UserCustom]\r\nFoo=Bar\r\n";
+    writeFileSync(iniPath, applyMpLocalIniContent(original), "utf8");
+
+    const rr = restoreMpLocalIniFile(iniPath);
+    expect(rr).toEqual({ restored: true, method: "strip-block" });
+    const restored = readFileSync(iniPath, "utf8");
+    expect(restored).toBe(original);
+    expect(stripMpLocalIniBlock(restored)).toBe(original);
+  });
+});
+
+describe("buildClientLaunchSpec", () => {
+  test("wires -NoBattlEye, -autoconnect, and ASA_VIRTUAL_UCAS_* env vars cleanly", () => {
+    const mpVirtual = parseArgs([
+      "--mode",
+      "mp-local",
+      "--target",
+      "127.0.0.1:7777",
+      "--virtual-ucas",
+      "--proxy-port",
+      "8088",
+    ]);
+    const spec = buildClientLaunchSpec(mpVirtual, 59_049_730_288);
+    expect(spec.args).toContain("127.0.0.1:7777");
+    expect(spec.args).toContain("-autoconnect=127.0.0.1:7777");
+    expect(spec.args).toContain("-NoBattlEye");
+    expect(spec.env.ASA_VIRTUAL_UCAS_URL).toBe(
+      "http://127.0.0.1:8088/ucas/pakchunk99-Windows",
+    );
+    expect(spec.env.ASA_VIRTUAL_UCAS_SIZE).toBe("59049730288");
+    expect(spec.env.ASA_VIRTUAL_UCAS_FILE).toBe("pakchunk99-Windows.ucas");
+
+    // Without --virtual-ucas, zero ASA_VIRTUAL_UCAS_* env vars are set
+    const spLocal = parseArgs(["--mode", "singleplayer"]);
+    const spSpec = buildClientLaunchSpec(spLocal);
+    expect(spSpec.args).toContain("TheIsland_WP");
+    expect(spSpec.args).not.toContain("-autoconnect=127.0.0.1:7777");
+    expect(spSpec.args).toContain("-NoBattlEye");
+    expect(spSpec.env.ASA_VIRTUAL_UCAS_URL).toBeUndefined();
+    expect(spSpec.env.ASA_VIRTUAL_UCAS_SIZE).toBeUndefined();
+  });
+});
