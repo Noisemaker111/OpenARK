@@ -968,6 +968,7 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
     {
         flush_stats();
         crate::visibility::flush_stats();
+        crate::mem_fixes::flush_stats(true);
     }
 
     // When WorldPartition server streaming is active and 0 players are connected, terrain cells

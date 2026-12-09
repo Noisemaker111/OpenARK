@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use asa_abi::{HostApi, ABI_VERSION, EXPECTED_IMAGE_SIZE, EXPECTED_TIMESTAMP};
 
+pub mod mem_audit;
+pub mod mem_fixes;
 pub mod perf_fixes;
 pub mod profiler;
 pub mod telemetry;
@@ -46,10 +48,15 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
         h.exe_base, h.exe_size, h.exe_timestamp, h.main_tid
     ));
 
+    if build_match && std::env::var("ASA_MEM_AUDIT").ok().as_deref() == Some("1") {
+        mem_audit::install(h);
+    }
+
     let enable_fixes = build_match && std::env::var("ASA_NO_FIXES").ok().as_deref() != Some("1");
     if enable_fixes {
         perf_fixes::install(h);
         visibility::install(h);
+        mem_fixes::install(h);
     }
 
     if build_match && std::env::var("ASA_TELEMETRY").ok().as_deref() == Some("1") {
@@ -91,8 +98,10 @@ pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     log("asa_payload_shutdown");
     perf_fixes::flush_stats();
     visibility::flush_stats();
+    mem_fixes::flush_stats(false);
     telemetry::flush();
     profiler::stop_profiler();
+    mem_audit::shutdown();
     0
 }
 

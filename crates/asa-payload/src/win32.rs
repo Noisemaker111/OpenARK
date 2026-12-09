@@ -112,9 +112,17 @@ pub struct MEMORY_BASIC_INFORMATION {
 }
 
 pub const MEM_COMMIT: DWORD = 0x1000;
+pub const MEM_RESERVE: DWORD = 0x2000;
+pub const MEM_DECOMMIT: DWORD = 0x4000;
+pub const MEM_RELEASE: DWORD = 0x8000;
+pub const MEM_PRIVATE: DWORD = 0x20000;
+pub const MEM_MAPPED: DWORD = 0x40000;
+pub const MEM_IMAGE: DWORD = 0x1000000;
+pub const PAGE_READWRITE: DWORD = 0x04;
 
 #[link(name = "kernel32")]
 extern "system" {
+    pub fn GetCurrentProcess() -> HANDLE;
     pub fn GetCurrentProcessId() -> DWORD;
     pub fn OpenThread(access: DWORD, inherit: BOOL, tid: DWORD) -> HANDLE;
     pub fn CloseHandle(h: HANDLE) -> BOOL;
@@ -148,6 +156,18 @@ extern "system" {
         buf: *mut MEMORY_BASIC_INFORMATION,
         len: usize,
     ) -> usize;
+    pub fn VirtualProtect(
+        addr: PVOID,
+        size: usize,
+        new_protect: DWORD,
+        old_protect: *mut DWORD,
+    ) -> BOOL;
+    pub fn RtlCaptureStackBackTrace(
+        frames_to_skip: u32,
+        frames_to_capture: u32,
+        back_trace: *mut PVOID,
+        back_trace_hash: *mut u32,
+    ) -> u16;
     pub fn RtlVirtualUnwind(
         handler_type: u32,
         image_base: u64,
@@ -158,4 +178,14 @@ extern "system" {
         establisher_frame: *mut u64,
         ctx_ptrs: PVOID,
     ) -> PVOID;
+}
+
+#[link(name = "psapi")]
+extern "system" {
+    pub fn GetMappedFileNameW(
+        h_proc: HANDLE,
+        lpv: PVOID,
+        lp_filename: PWSTR,
+        n_size: DWORD,
+    ) -> DWORD;
 }

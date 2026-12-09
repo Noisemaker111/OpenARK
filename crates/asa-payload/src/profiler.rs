@@ -643,6 +643,10 @@ fn run_sampler(cfg: ProfilerConfig) {
                 if !census_done {
                     census_done = true;
                     census = crate::uobject_census::run_census(cfg.exe_base);
+                    if crate::mem_audit::is_active() {
+                        let audit_path = cfg.out_path.with_file_name("mem-audit.json");
+                        crate::mem_audit::dump_report(&audit_path);
+                    }
                 }
                 steady.record(is_active, delta_cycles, frames);
 

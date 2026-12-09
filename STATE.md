@@ -12,17 +12,21 @@
   1. Completed full 5-domain UE `5.8.3` forensic audit (`docs/VISIBILITY_ARCHITECTURE.md`) across Data, Position, Computations, Graphics, and Animations with PE `.data` CVar default verification and official UE 5.x doc fact-check.
   2. Server `crates/asa-payload/src/visibility.rs`: unlocked native multiplayer `StructureHibernation` (`0x05B47C07`, `Param=1 Manager=1`), added `AShooterGameState::UpdatePlayerHeatMap` dirty-clean skip (`0x0558CEB0`, `1,140/1,141` empty ticks skipped -> `-20.2%` GameThread CPU: `3.07% -> 2.45%`), and armed headless dedicated-server `FNiagaraWorldManager::Tick` guard (`0x04959840`).
   3. Client `client/crates/asa-client-prof/src/visibility.rs` + rewritten `client/CLIENT_PERF.md`: built unified 6-bit `VisMask` `VisibilityOracle` driving all 5 domains with 0-frame wake-on-visible, `FurthestHZB` cloud tile gate, `<0.5 px` VSM WPO gate, and runtime Zero-Downgrade Validator (`20/20` client tests passing).
+- **Phase 2D Complete (Wave 6 — Zero-Drawback Server RAM Floor):**
+  1. Built 100%-reconciled live memory auditor (`ASA_MEM_AUDIT=1` in `crates/asa-payload/src/mem_audit.rs` + enriched `uobject_census.rs`) via IAT `VirtualAlloc`/`VirtualFree` hooks + full `VirtualQuery` walk (`vm_commit_private` + `MEM_IMAGE` + `MEM_MAPPED`).
+  2. Landed 8 disassembly-verified zero-drawback cuts in `crates/asa-payload/src/mem_fixes.rs` (`asatool verify`: `41/41` targets matched, `26/26` workspace tests passing): `dtNavMesh::init` tile pool cap (`524,288 -> 8,192`, `-334.8 MB`), `BackupOOMMemoryPool` (`64 -> 1 MB`, `-63 MB`), `AShooterWorldSettings` UnStasis scratch (`5M -> 131k`, `-37.2 MB`), `TaskGraph` standby queues (`44 -> 11`, `-20.7 MB`), headless skip for `NNERuntimeORT` & `DiscordPartnerSDK` (`-50 MB` image/private), `FMallocBinned2::CachedOSPageAllocator` cap (`64 -> 4 MB`), `s.IoDispatcherCacheSizeMB` (`8 -> 2 MB`), and `r.StaticMesh.StripDistanceFieldDataDuringLoad=1`.
+  3. Pushed `TheIsland_WP` steady RAM from **`1.23 GB` Private / `1.22 GB` WS (`1.26 GB` pk) -> `0.75 GB` Private / `0.82 GB` WS (`0.84 GB` pk)** (**`13.6×` Private / `12.2×` WS below `10.22 GB` stock**), with `0` log errors, `0` crashes, and bit-exact `1,907`-row warm-reboot SQLite parity.
 - **Next Phase (Phase 3):**
   1. **Live-client join & cell-streaming proof:** Connect a real ASA client to verify seamless `WorldPartition` cell streaming + `AHibernationManager` wild-dino wakeup + on-demand `ANPCZoneManager` population and zero terrain fall-through.
   2. **Phase 2 `Full Startup` (`13.6 s`):** Profile & cut `Full Startup` IoStore/PrimalGameData/config init (`13.6 s -> ~3–5 s`).
   3. **Populated-server async / dirty-row SQLite `SaveWorld`:** Empty save is now `18.5 ms`, but populated servers with 100k+ structures/tames will still benefit from dirty-row incremental SQLite WAL commits on a background writer thread.
 
 ## Verified `TheIsland_WP` Snapshot (0 players, BuildID `27074209`, 30s steady cold runs)
-- **Cold Boot (`advertising`):** `135.52 s` stock -> `74.73 s` Wave 2 -> **`22.43 s`** (`6.04×` faster; Phase 3 `106.0 s -> 48.7 s -> 7.75 s`, `13.7×` faster; warm reboot `21.13 s`)
-- **RAM:** `9.98 GB` WS (`10.46 GB` pk) / `10.22 GB` Private (`131,732` VM regions) -> **`1.21 GB` WS (`1.26 GB` pk) / `1.21 GB` Private (`8,226` VM regions)** (`8.25×` WS / `8.45×` Private reduction; `16.0×` fewer VM regions!)
-- **CPU (steady state, 0 players):** `35.73%` (`33.91%` GT) -> `13.91%` (`11.20%` GT) -> `4.64%` (`3.07%` GT) -> **`4.53%` (`2.45%` GT)** (`7.89×` all-thread / `13.8×` GameThread reduction)
-- **Tick Pacing:** `25.71 FPS` (`38.90 ms` avg, `60.88 ms` p95, `460 ms` stalls) -> **`29.85–29.95 FPS` (`33.38–33.50 ms` avg, `33.55–33.70 ms` p95, `0` stalls)**
-- **SaveWorld:** `387.1 ms` log (`437.7 ms` RCON) -> **`16.7 ms` log (`37.8 ms` RCON)** (`23.2×` faster; cold & warm SQLite round-trip parity verified, `0` errors)
+- **Cold Boot (`advertising`):** `135.52 s` stock -> `74.73 s` Wave 2 -> **`23.06 s`** (`5.88×` faster; warm reboot `21.42 s`)
+- **RAM:** `9.98 GB` WS (`10.46 GB` pk) / `10.22 GB` Private (`131,732` VM regions) -> `1.22 GB` / `1.23 GB` Wave 5 -> **`0.82 GB` WS (`0.84 GB` pk) / `0.75 GB` Private (`8,164` VM regions)** (**`12.2×` WS / `13.6×` Private reduction**, **`16.1×` fewer VM regions**, `-9.47 GB` PrivateBytes!)
+- **CPU (steady state, 0 players):** `35.73%` (`33.91%` GT) -> `13.91%` (`11.20%` GT) -> **`4.48–4.95%` (`2.71–3.44%` GT)** (`7.2–8.0×` all-thread / `9.9–12.5×` GameThread reduction)
+- **Tick Pacing:** `25.71 FPS` (`38.90 ms` avg, `60.88 ms` p95, `460 ms` stalls) -> **`29.76–29.86 FPS` (`33.49–33.60 ms` avg, `33.67–33.71 ms` p95, `0` stalls)**
+- **SaveWorld:** `387.1 ms` log (`437.7 ms` RCON) -> **`14.3 ms` log (`37.4 ms` RCON)** (`27.1×` faster; cold & warm SQLite round-trip parity bit-exact at `1,907` rows, `0` errors)
 
 ## Paths & Constraints
 - Repo: `C:\Users\Jk101\Projects\asa-render`

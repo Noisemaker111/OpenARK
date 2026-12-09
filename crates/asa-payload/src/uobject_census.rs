@@ -93,10 +93,43 @@ pub struct CensusReport {
     pub max_elements: u32,
     pub live_objects: u64,
     pub null_slots: u64,
-    pub top_classes: Vec<(String, u64)>,
+    pub uobject_array_bytes: u64,
+    pub fname_pool_blocks: u64,
+    pub fname_pool_bytes: u64,
+    pub total_shallow_bytes: u64,
+    pub top_classes: Vec<(String, u64, u32, u64)>, // (name, count, props_size, shallow_bytes)
+    pub sample_static_mesh_actors: Vec<String>,
 }
 
-/// Snapshot GUObjectArray (0xC2ECD80) and count every live UObject grouped by its UClass FName.
+/// Measure exact FNamePool (`0xC216000`) allocated block count and committed bytes.
+pub fn measure_fname_pool(exe_base: usize) -> (u64, u64) {
+    if exe_base == 0 {
+        return (0, 0);
+    }
+    let init_flag = (exe_base + globals::FNAME_POOL_INITIALIZED as usize) as *const u8;
+    if !is_readable_ptr(init_flag as usize, 1) || unsafe { *init_flag } == 0 {
+        return (0, 0);
+    }
+    let pool = exe_base + globals::FNAME_POOL as usize;
+    let mut blocks = 0u64;
+    let mut bytes = 0u64;
+    for b in 0..8192usize {
+        let slot = pool + 0x10 + b * 8;
+        if !is_readable_ptr(slot, 8) {
+            break;
+        }
+        let ptr = unsafe { *(slot as *const usize) };
+        if ptr == 0 {
+            continue;
+        }
+        blocks += 1;
+        // Each UE5 FNameEntryAllocator block is 65536 * 2 = 131072 bytes (128 KB).
+        bytes += 131_072;
+    }
+    (blocks, bytes)
+}
+
+/// Snapshot GUObjectArray (0xC2ECD80) and count every live UObject grouped by its UClass FName + PropertiesSize.
 pub fn run_census(exe_base: usize) -> Option<CensusReport> {
     if exe_base == 0 {
         return None;
@@ -127,6 +160,8 @@ pub fn run_census(exe_base: usize) -> Option<CensusReport> {
     let mut live_objects = 0u64;
     let mut null_slots = 0u64;
     let mut by_class_ptr: HashMap<usize, u64> = HashMap::with_capacity(4096);
+    let mut sample_sma_objs: Vec<usize> = Vec::new();
+    let mut sma_cls_ptr: usize = 0;
 
     for c in 0..num_chunks {
         let base_idx = c * ITEMS_PER_CHUNK;
@@ -151,49 +186,118 @@ pub fn run_census(exe_base: usize) -> Option<CensusReport> {
             if obj > 0x10000 && obj < 0x0000_7FFF_FFFF_0000 && (obj & 7) == 0 {
                 let cls = unsafe { *((obj + 0x10) as *const usize) };
                 if cls > 0x10000 && cls < 0x0000_7FFF_FFFF_0000 && (cls & 7) == 0 {
-                    *by_class_ptr.entry(cls).or_insert(0) += 1;
+                    let cnt = by_class_ptr.entry(cls).or_insert(0);
+                    *cnt += 1;
+                    if sma_cls_ptr == 0 && *cnt == 100 && is_readable_ptr(cls, 0x28) {
+                        let fidx = unsafe { *((cls + 0x18) as *const u32) };
+                        if resolve_fname(exe_base, fidx).as_deref() == Some("StaticMeshActor") {
+                            sma_cls_ptr = cls;
+                        }
+                    }
+                    if cls == sma_cls_ptr && sample_sma_objs.len() < 30 && (*cnt % 500 == 1) {
+                        sample_sma_objs.push(obj);
+                    }
                 }
             }
         }
     }
 
-    // Resolve each unique UClass* -> NamePrivate.ComparisonIndex (+0x18) -> FNamePool string
-    let mut by_name: HashMap<String, u64> = HashMap::with_capacity(by_class_ptr.len());
-    for (cls_ptr, cnt) in by_class_ptr {
-        let name = if is_readable_ptr(cls_ptr, 0x28) {
-            let fname_idx = unsafe { *((cls_ptr + 0x18) as *const u32) };
-            resolve_fname(exe_base, fname_idx).unwrap_or_else(|| format!("cls@0x{cls_ptr:X}"))
-        } else {
-            format!("unreadable@0x{cls_ptr:X}")
-        };
-        *by_name.entry(name).or_insert(0) += cnt;
+    let mut sample_static_mesh_actors = Vec::new();
+    for obj in sample_sma_objs {
+        if is_readable_ptr(obj, 0x28) {
+            let name_idx = unsafe { *((obj + 0x18) as *const u32) };
+            let outer = unsafe { *((obj + 0x20) as *const usize) };
+            let name = resolve_fname(exe_base, name_idx).unwrap_or_default();
+            let mut chain = name;
+            let mut cur = outer;
+            for _ in 0..3 {
+                if cur > 0x10000 && cur < 0x0000_7FFF_FFFF_0000 && (cur & 7) == 0 && is_readable_ptr(cur, 0x28) {
+                    let oname = resolve_fname(exe_base, unsafe { *((cur + 0x18) as *const u32) }).unwrap_or_default();
+                    chain = format!("{oname}::{chain}");
+                    cur = unsafe { *((cur + 0x20) as *const usize) };
+                } else {
+                    break;
+                }
+            }
+            sample_static_mesh_actors.push(chain);
+        }
     }
 
-    let mut top_classes: Vec<(String, u64)> = by_name.into_iter().collect();
-    top_classes.sort_unstable_by(|a, b| b.1.cmp(&a.1));
-    top_classes.truncate(50);
+    // Resolve each unique UClass* -> NamePrivate (+0x18) & UStruct::PropertiesSize (+0x58)
+    let mut by_name: HashMap<String, (u64, u32, u64)> = HashMap::with_capacity(by_class_ptr.len());
+    let mut total_shallow_bytes = 0u64;
+    for (cls_ptr, cnt) in by_class_ptr {
+        let (name, props_sz) = if is_readable_ptr(cls_ptr, 0x60) {
+            let fname_idx = unsafe { *((cls_ptr + 0x18) as *const u32) };
+            let raw_ps = unsafe { *((cls_ptr + 0x58) as *const i32) };
+            let ps = if raw_ps >= 0x28 && raw_ps <= 0x10_0000 {
+                raw_ps as u32
+            } else {
+                0
+            };
+            (
+                resolve_fname(exe_base, fname_idx).unwrap_or_else(|| format!("cls@0x{cls_ptr:X}")),
+                ps,
+            )
+        } else {
+            (format!("unreadable@0x{cls_ptr:X}"), 0)
+        };
+        let shallow = cnt.saturating_mul(props_sz as u64);
+        total_shallow_bytes += shallow;
+        let e = by_name.entry(name).or_insert((0, props_sz, 0));
+        e.0 += cnt;
+        if e.1 == 0 {
+            e.1 = props_sz;
+        }
+        e.2 += shallow;
+    }
+
+    let mut top_classes: Vec<(String, u64, u32, u64)> = by_name
+        .into_iter()
+        .map(|(n, (c, ps, sh))| (n, c, ps, sh))
+        .collect();
+    top_classes.sort_unstable_by(|a, b| b.3.cmp(&a.3).then_with(|| b.1.cmp(&a.1)));
+    top_classes.truncate(80);
+
+    let (fname_pool_blocks, fname_pool_bytes) = measure_fname_pool(exe_base);
+    let uobject_array_bytes = (num_chunks as u64) * (ITEMS_PER_CHUNK as u64) * (UOBJECT_ITEM_SIZE as u64);
 
     Some(CensusReport {
         num_chunks: num_chunks as u32,
         max_elements: max_elements.max(0) as u32,
         live_objects,
         null_slots,
+        uobject_array_bytes,
+        fname_pool_blocks,
+        fname_pool_bytes,
+        total_shallow_bytes,
         top_classes,
+        sample_static_mesh_actors,
     })
 }
 
 pub fn format_census_json(c: &CensusReport) -> String {
-    let mut s = String::with_capacity(2048);
+    let mut s = String::with_capacity(4096);
     s.push_str("  \"uobject_census\": {\n");
     s.push_str(&format!("    \"num_chunks\": {},\n", c.num_chunks));
     s.push_str(&format!("    \"max_elements\": {},\n", c.max_elements));
     s.push_str(&format!("    \"live_objects\": {},\n", c.live_objects));
     s.push_str(&format!("    \"null_slots\": {},\n", c.null_slots));
+    s.push_str(&format!("    \"uobject_array_bytes\": {},\n", c.uobject_array_bytes));
+    s.push_str(&format!("    \"fname_pool_blocks\": {},\n", c.fname_pool_blocks));
+    s.push_str(&format!("    \"fname_pool_bytes\": {},\n", c.fname_pool_bytes));
+    s.push_str(&format!("    \"total_shallow_bytes\": {},\n", c.total_shallow_bytes));
+    s.push_str("    \"sample_static_mesh_actors\": [\n");
+    for (i, nm) in c.sample_static_mesh_actors.iter().enumerate() {
+        let comma = if i + 1 < c.sample_static_mesh_actors.len() { "," } else { "" };
+        s.push_str(&format!("      \"{}\"{comma}\n", json_escape(nm)));
+    }
+    s.push_str("    ],\n");
     s.push_str("    \"top_classes\": [\n");
-    for (i, (name, cnt)) in c.top_classes.iter().enumerate() {
+    for (i, (name, cnt, ps, sh)) in c.top_classes.iter().enumerate() {
         let comma = if i + 1 < c.top_classes.len() { "," } else { "" };
         s.push_str(&format!(
-            "      {{\"class\": \"{}\", \"count\": {cnt}}}{comma}\n",
+            "      {{\"class\": \"{}\", \"count\": {cnt}, \"props_size\": {ps}, \"shallow_bytes\": {sh}}}{comma}\n",
             json_escape(name)
         ));
     }
