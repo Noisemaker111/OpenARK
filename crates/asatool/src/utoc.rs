@@ -105,6 +105,7 @@ impl OffsetAndLength {
 
 #[derive(Debug, Clone, Copy)]
 pub struct CompressedBlockEntry {
+    pub offset: u64,
     pub compressed_size: u32,
     pub uncompressed_size: u32,
     pub compression_method_index: u8,
@@ -113,9 +114,15 @@ pub struct CompressedBlockEntry {
 impl CompressedBlockEntry {
     #[inline]
     fn decode(b: &[u8]) -> Self {
+        let offset = (b[0] as u64)
+            | ((b[1] as u64) << 8)
+            | ((b[2] as u64) << 16)
+            | ((b[3] as u64) << 24)
+            | ((b[4] as u64) << 32);
         let compressed_size = (b[5] as u32) | ((b[6] as u32) << 8) | ((b[7] as u32) << 16);
         let uncompressed_size = (b[8] as u32) | ((b[9] as u32) << 8) | ((b[10] as u32) << 16);
         Self {
+            offset,
             compressed_size,
             uncompressed_size,
             compression_method_index: b[11],
@@ -222,6 +229,15 @@ pub struct UtocView<'a> {
 
 impl<'a> UtocView<'a> {
     pub fn parse(buf: &'a [u8]) -> Result<Self, String> {
+        Self::parse_with_prefix(buf, true)
+    }
+
+    /// Zero-copy parse without scanning all compression blocks for prefix sums (<1 ms even on 90 MB .utoc).
+    pub fn parse_shallow(buf: &'a [u8]) -> Result<Self, String> {
+        Self::parse_with_prefix(buf, false)
+    }
+
+    fn parse_with_prefix(buf: &'a [u8], compute_prefix: bool) -> Result<Self, String> {
         let header = UtocHeader::parse(buf)?;
         let mut off = header.header_size as usize;
         if off > buf.len() {
@@ -309,22 +325,29 @@ impl<'a> UtocView<'a> {
             &[]
         };
 
-        // Single linear pass over compression blocks for totals + O(1) prefix sums
-        let mut block_comp_prefix = Vec::with_capacity(b_count + 1);
-        block_comp_prefix.push(0u64);
+        // Single linear pass over compression blocks for totals + O(1) prefix sums (skipped in shallow mode)
+        let mut block_comp_prefix = if compute_prefix {
+            let mut v = Vec::with_capacity(b_count + 1);
+            v.push(0u64);
+            v
+        } else {
+            Vec::new()
+        };
         let mut total_compressed_bytes = 0u64;
         let mut total_uncompressed_bytes = 0u64;
         // Method 0 is "None" (uncompressed), 1..=m_count index into compression_methods
         let mut codec_block_counts = vec![0u64; m_count + 1];
 
-        for i in 0..b_count {
-            let b = CompressedBlockEntry::decode(&blocks_raw[i * block_stride..]);
-            total_compressed_bytes += b.compressed_size as u64;
-            total_uncompressed_bytes += b.uncompressed_size as u64;
-            block_comp_prefix.push(total_compressed_bytes);
-            let mi = b.compression_method_index as usize;
-            if mi < codec_block_counts.len() {
-                codec_block_counts[mi] += 1;
+        if compute_prefix {
+            for i in 0..b_count {
+                let b = CompressedBlockEntry::decode(&blocks_raw[i * block_stride..]);
+                total_compressed_bytes += b.compressed_size as u64;
+                total_uncompressed_bytes += b.uncompressed_size as u64;
+                block_comp_prefix.push(total_compressed_bytes);
+                let mi = b.compression_method_index as usize;
+                if mi < codec_block_counts.len() {
+                    codec_block_counts[mi] += 1;
+                }
             }
         }
 
