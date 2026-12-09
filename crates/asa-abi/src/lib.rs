@@ -41,6 +41,8 @@ pub mod funcs {
     pub const CUSTOM_BP_DATA_DTOR: u32 = 0x04E0_D120;
     pub const PREFILTER_IGNORE_ACTORS_CONT: u32 = 0x02DF_6D6A;
     pub const GET_CURRENT_NUM_NPC: u32 = 0x05A1_E890;
+    pub const ACTOR_GET_CUSTOM_LIST_OWNER: u32 = 0x0260_93E0;
+    pub const GET_NUM_CUSTOM_ACTORS: u32 = 0x0264_A220;
 }
 
 /// A verified hook/patch target checked offline by `asatool verify` and at runtime before patching.
@@ -279,6 +281,57 @@ pub mod hooks {
             0x41, 0x57,
         ],
     };
+
+    /// `AShooterGameMode::InitGame` dedicated-server hibernation gate (`test eax, eax; jne +0x2A`).
+    /// Patching `75 2A -> 90 90` allows dedicated servers (`NM_DedicatedServer=1`) to use compiled-in
+    /// `AHibernationManager` for wild dinos (`Team < 50000`), while still honoring `-preventhibernation`.
+    pub const INIT_GAME_HIBERNATION_GATE: TargetSpec = TargetSpec {
+        name: "AShooterGameMode::InitGame_HibernationGate",
+        rva: 0x0551_0D09,
+        expected_bytes: &[0x85, 0xC0, 0x75, 0x2A],
+    };
+
+    /// `UWorldPartition::IsServerStreamingEnabled` mode check (`movzx eax, [rbx+39h]; test al, al; jne +0x45`).
+    /// Patching to `mov al, 2; nop; nop; test al, al; jne +0x45` forces `ServerStreamingMode::Enabled`
+    /// after `IsGameWorld()` succeeds so dedicated servers only stream cells around active players.
+    pub const WP_SERVER_STREAMING_GATE: TargetSpec = TargetSpec {
+        name: "UWorldPartition::IsServerStreamingEnabled_Gate",
+        rva: 0x0321_3D75,
+        expected_bytes: &[0x0F, 0xB6, 0x43, 0x39, 0x84, 0xC0, 0x75, 0x45],
+    };
+
+    /// `UWorldPartition::IsServerStreamingOutEnabled` mode check (`cmp [rbx+39h], dil; jne +0x28`).
+    /// Patching to `mov dil, 1; jmp +0x31; nop` enables server streaming-out after `IsServerStreamingEnabled()`.
+    pub const WP_SERVER_STREAMING_OUT_GATE: TargetSpec = TargetSpec {
+        name: "UWorldPartition::IsServerStreamingOutEnabled_Gate",
+        rva: 0x0321_3E61,
+        expected_bytes: &[0x40, 0x38, 0x7B, 0x39, 0x75, 0x28],
+    };
+
+    /// `AActor::GetCustomActorListOwner` (calls `GetWorld` -> `0x31CEF20(world, 0, 1)`).
+    pub const ACTOR_GET_CUSTOM_LIST_OWNER_FN: TargetSpec = TargetSpec {
+        name: "AActor::GetCustomActorListOwner",
+        rva: 0x0260_93E0,
+        expected_bytes: &[0x48, 0x83, 0xEC, 0x28, 0xE8, 0x67, 0xFF, 0xFF, 0xFF, 0x48, 0x85, 0xC0],
+    };
+
+    /// `GetNumCustomActors(owner, EActorListType)` (`type=8` returns live connected player count).
+    pub const GET_NUM_CUSTOM_ACTORS_FN: TargetSpec = TargetSpec {
+        name: "GetNumCustomActors",
+        rva: 0x0264_A220,
+        expected_bytes: &[
+            0x83, 0xFA, 0x2A, 0x73, 0x10, 0x48, 0x63, 0xC2, 0x48, 0x05, 0x4B, 0x01, 0x00, 0x00,
+        ],
+    };
+
+    /// `AShooterGameMode::InitGame` dedicated-server eager asset preload timer (`0x054F9AE0`).
+    /// ListenServer/Singleplayer never run this preload (`TSoftClassPtr` loads on demand).
+    /// Replacing `mov [rbp+5F0h], r13` (7B) with `jmp short +0x4E` -> `0x055198E4` skips `SetTimer`.
+    pub const INIT_GAME_PRELOAD_TIMER: TargetSpec = TargetSpec {
+        name: "AShooterGameMode::InitGame_PreloadTimer",
+        rva: 0x0551_9894,
+        expected_bytes: &[0x4C, 0x89, 0xAD, 0xF0, 0x05, 0x00, 0x00],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -302,6 +355,12 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::SPAWN_NPC_IGN_LOOP_8,
     hooks::BASE_ALLOCATOR_DEFAULT,
     hooks::GENE_TRAITS_CAN_ADD,
+    hooks::INIT_GAME_HIBERNATION_GATE,
+    hooks::WP_SERVER_STREAMING_GATE,
+    hooks::WP_SERVER_STREAMING_OUT_GATE,
+    hooks::ACTOR_GET_CUSTOM_LIST_OWNER_FN,
+    hooks::GET_NUM_CUSTOM_ACTORS_FN,
+    hooks::INIT_GAME_PRELOAD_TIMER,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.

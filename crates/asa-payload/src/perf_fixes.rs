@@ -816,6 +816,17 @@ static LAST_STATS_DUMP_MS: AtomicU64 = AtomicU64::new(0);
 static STAT_SPAWNER_CALLS: AtomicU64 = AtomicU64::new(0);
 static STAT_SPAWNER_SKIP_CHURN: AtomicU64 = AtomicU64::new(0);
 static STAT_SPAWNER_SKIP_FAILS: AtomicU64 = AtomicU64::new(0);
+static STAT_SPAWNER_DEFER_EMPTY: AtomicU64 = AtomicU64::new(0);
+static WP_STREAMING_ACTIVE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Pure predicate: defer wild-dino spawner ticks when WorldPartition server streaming is active
+/// and zero players are connected (terrain cells are unloaded; spawning resumes immediately when
+/// the first player connects and streams cells in).
+#[inline]
+pub fn should_defer_spawner_when_empty(wp_streaming_active: bool, num_players: i32) -> bool {
+    wp_streaming_active && num_players <= 0
+}
 
 #[derive(Debug, Default, Clone)]
 pub struct SpawnerHealth {
@@ -910,9 +921,28 @@ static SPAWNER_HEALTH: Mutex<Option<HashMap<usize, SpawnerHealth>>> = Mutex::new
 
 type FnCheckIncreaseNpc = unsafe extern "C" fn(this: usize) -> u8;
 type FnGetCurrentNumNpc = unsafe extern "C" fn(this: usize) -> i32;
+type FnGetCustomListOwner = unsafe extern "C" fn(actor: usize) -> usize;
+type FnGetNumCustomActors = unsafe extern "C" fn(owner: usize, list_type: u32) -> i32;
 
 fn now_ms() -> u64 {
     BOOT_INSTANT.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+#[inline]
+unsafe fn query_live_player_count(actor: usize) -> Option<i32> {
+    let base = EXE_BASE.load(Ordering::Acquire);
+    if base == 0 {
+        return None;
+    }
+    let get_owner: FnGetCustomListOwner =
+        unsafe { std::mem::transmute(base + funcs::ACTOR_GET_CUSTOM_LIST_OWNER as usize) };
+    let owner = unsafe { get_owner(actor) };
+    if !valid_ptr(owner) {
+        return None;
+    }
+    let get_num: FnGetNumCustomActors =
+        unsafe { std::mem::transmute(base + funcs::GET_NUM_CUSTOM_ACTORS as usize) };
+    Some(unsafe { get_num(owner, 8) })
 }
 
 unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
@@ -937,6 +967,18 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
             .is_ok()
     {
         flush_stats();
+    }
+
+    // When WorldPartition server streaming is active and 0 players are connected, terrain cells
+    // are intentionally unloaded — defer wild-dino spawning instead of raycasting empty space,
+    // loading dino assets synchronously, or triggering 20-failure spawner disablement.
+    if WP_STREAMING_ACTIVE.load(Ordering::Relaxed) {
+        if let Some(num_players) = unsafe { query_live_player_count(this) } {
+            if should_defer_spawner_when_empty(true, num_players) {
+                STAT_SPAWNER_DEFER_EMPTY.fetch_add(1, Ordering::Relaxed);
+                return 0;
+            }
+        }
     }
 
     let get_cur: FnGetCurrentNumNpc = unsafe {
@@ -1094,8 +1136,78 @@ pub fn install(h: &HostApi) {
         )
     };
 
+    // 6. Native AHibernationManager wild-dino hibernation on dedicated server (Team < 50000 only; honors -preventhibernation)
+    let rc_hib = if std::env::var("ASA_NO_HIBERNATION").ok().as_deref() != Some("1") {
+        let spec = hooks::INIT_GAME_HIBERNATION_GATE;
+        let repl: [u8; 4] = [0x85, 0xC0, 0x90, 0x90];
+        unsafe {
+            (h.patch_bytes_once)(
+                h.exe_base + spec.rva as usize,
+                spec.expected_bytes.as_ptr(),
+                spec.expected_bytes.len(),
+                repl.as_ptr(),
+                repl.len(),
+            )
+        }
+    } else {
+        99
+    };
+
+    // 7. WorldPartition Server Streaming + Streaming Out (default ON; opt-out via ASA_NO_WP_STREAMING=1)
+    let (rc_wps, rc_wpo) = if std::env::var("ASA_NO_WP_STREAMING").ok().as_deref() != Some("1") {
+        let s1 = hooks::WP_SERVER_STREAMING_GATE;
+        // mov al, 2; nop; nop; test al, al; jne +0x45 (jumps to cmp al, 2 -> edi = 1)
+        let r1: [u8; 8] = [0xB0, 0x02, 0x90, 0x90, 0x84, 0xC0, 0x75, 0x45];
+        let c1 = unsafe {
+            (h.patch_bytes_once)(
+                h.exe_base + s1.rva as usize,
+                s1.expected_bytes.as_ptr(),
+                s1.expected_bytes.len(),
+                r1.as_ptr(),
+                r1.len(),
+            )
+        };
+        let s2 = hooks::WP_SERVER_STREAMING_OUT_GATE;
+        // mov dil, 1; jmp short +0x31 (0x03213E66 + 0x31 = 0x03213E97); nop
+        let r2: [u8; 6] = [0x40, 0xB7, 0x01, 0xEB, 0x31, 0x90];
+        let c2 = unsafe {
+            (h.patch_bytes_once)(
+                h.exe_base + s2.rva as usize,
+                s2.expected_bytes.as_ptr(),
+                s2.expected_bytes.len(),
+                r2.as_ptr(),
+                r2.len(),
+            )
+        };
+        if c1 == 0 {
+            WP_STREAMING_ACTIVE.store(true, Ordering::Release);
+        }
+        (c1, c2)
+    } else {
+        WP_STREAMING_ACTIVE.store(false, Ordering::Release);
+        (99, 99)
+    };
+
+    // 8. Skip dedicated-server eager full-game asset preload timer (`0x054F9AE0`), matching ListenServer/SP lazy loading
+    let rc_pre = if std::env::var("ASA_NO_SKIP_PRELOAD").ok().as_deref() != Some("1") {
+        let spec = hooks::INIT_GAME_PRELOAD_TIMER;
+        // jmp short +0x4E (0x05519896 + 0x4E = 0x055198E4); nop*5
+        let repl: [u8; 7] = [0xEB, 0x4E, 0x90, 0x90, 0x90, 0x90, 0x90];
+        unsafe {
+            (h.patch_bytes_once)(
+                h.exe_base + spec.rva as usize,
+                spec.expected_bytes.as_ptr(),
+                spec.expected_bytes.len(),
+                repl.as_ptr(),
+                repl.len(),
+            )
+        }
+    } else {
+        99
+    };
+
     log(&format!(
-        "perf_fixes installed: Mimalloc={rc_mi} PreFilter={rc_pf} AddIgnBump={rc_aia} SpawnIgnLoops={spawn_ok}/8 GMGeneCache={rc_gm} DinoGeneCache={rc_dc} CanAddCache={rc_ca} SpawnerBackoff={rc_ci}"
+        "perf_fixes installed: Mimalloc={rc_mi} PreFilter={rc_pf} AddIgnBump={rc_aia} SpawnIgnLoops={spawn_ok}/8 GMGeneCache={rc_gm} DinoGeneCache={rc_dc} CanAddCache={rc_ca} SpawnerBackoff={rc_ci} Hibernation={rc_hib} WpStream={rc_wps}/{rc_wpo} SkipPreload={rc_pre}"
     ));
 }
 
@@ -1104,7 +1216,7 @@ pub fn flush_stats() {
         return;
     }
     log(&format!(
-        "PERF_STATS PreFilterLarge={} bulk_hits={} adhoc_hits={} adhoc_rebuilds={} | SpawnBulk={} hits={} misses={} | GeneCache en={} max_tr={} max_st={} can_add_hits={} can_add_miss={} | IsAllowedAudit={} mis={} | Spawner calls={} skip_churn={} skip_fails={}",
+        "PERF_STATS PreFilterLarge={} bulk_hits={} adhoc_hits={} adhoc_rebuilds={} | SpawnBulk={} hits={} misses={} | GeneCache en={} max_tr={} max_st={} can_add_hits={} can_add_miss={} | IsAllowedAudit={} mis={} | Spawner calls={} skip_churn={} skip_fails={} defer_empty={}",
         STAT_PREFILTER_LARGE_CALLS.load(Ordering::Relaxed),
         STAT_PREFILTER_BULK_HITS.load(Ordering::Relaxed),
         STAT_PREFILTER_ADHOC_HITS.load(Ordering::Relaxed),
@@ -1122,6 +1234,7 @@ pub fn flush_stats() {
         STAT_SPAWNER_CALLS.load(Ordering::Relaxed),
         STAT_SPAWNER_SKIP_CHURN.load(Ordering::Relaxed),
         STAT_SPAWNER_SKIP_FAILS.load(Ordering::Relaxed),
+        STAT_SPAWNER_DEFER_EMPTY.load(Ordering::Relaxed),
     ));
 }
 
@@ -1223,5 +1336,32 @@ mod tests {
         assert_eq!(cave.evaluate(30000, 19, 20, 19, 20), SpawnerDecision::SkipFails);
         assert_eq!(cave.evaluate(62000, 19, 20, 19, 20), SpawnerDecision::SkipFails);
         assert_eq!(cave.evaluate(185000, 19, 20, 20, 0), SpawnerDecision::Run);
+    }
+
+    #[test]
+    fn binary_patch_jump_offsets_match_verified_targets() {
+        // 1. InitGame hibernation gate: 4B replacement matches expected
+        assert_eq!(hooks::INIT_GAME_HIBERNATION_GATE.expected_bytes.len(), 4);
+        // 2. WP ServerStreaming gate: `jne +0x45` at rva+6 (end = rva+8) lands at 0x03213DC2 (`cmp al, 2`)
+        let s1 = hooks::WP_SERVER_STREAMING_GATE;
+        assert_eq!(s1.expected_bytes.len(), 8);
+        assert_eq!(s1.rva + 8 + 0x45, 0x0321_3DC2);
+        // 3. WP ServerStreamingOut gate: `mov dil,1` (3B) + `jmp +0x31` (2B) ends at rva+5 -> lands at 0x03213E97
+        let s2 = hooks::WP_SERVER_STREAMING_OUT_GATE;
+        assert_eq!(s2.expected_bytes.len(), 6);
+        assert_eq!(s2.rva + 5 + 0x31, 0x0321_3E97);
+        // 4. InitGame preload timer skip: `jmp short +0x4E` (2B) at 0x05519894 lands at 0x055198E4
+        let s3 = hooks::INIT_GAME_PRELOAD_TIMER;
+        assert_eq!(s3.expected_bytes.len(), 7);
+        assert_eq!(s3.rva + 2 + 0x4E, 0x0551_98E4);
+    }
+
+    #[test]
+    fn defer_spawner_predicate_only_defers_when_streaming_and_empty() {
+        assert!(should_defer_spawner_when_empty(true, 0));
+        assert!(!should_defer_spawner_when_empty(true, 1));
+        assert!(!should_defer_spawner_when_empty(true, 70));
+        assert!(!should_defer_spawner_when_empty(false, 0));
+        assert!(!should_defer_spawner_when_empty(false, 5));
     }
 }
