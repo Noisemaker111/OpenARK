@@ -5,7 +5,8 @@
 // decrypts AES-256-CBC + decompresses VSZa/VZa in memory, and serves HTTP/1.1 206 Partial Content / 200 OK
 // to client-stream's bounded persistent disk LRU cache.
 
-import { closeSync, existsSync, openSync, readFileSync, readSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import {
@@ -233,6 +234,76 @@ export function blocksForEntry(utoc: ParsedUtoc, entryIdx: number): [number, num
   return [first, Math.min(last + 1, utoc.blockCount)];
 }
 
+export interface SyntheticHeaderSidecarEntry {
+  blockIdx: number;
+  offset: number;
+  compressedSize: number;
+  binOffset: number;
+  sha256: string;
+}
+
+export interface SyntheticHeaderSidecarManifest {
+  version: 1;
+  container: string;
+  blockCount: number;
+  entries: SyntheticHeaderSidecarEntry[];
+}
+
+export function syntheticHeaderSidecarPaths(utocPath: string): { jsonPath: string; binPath: string } {
+  const base = utocPath.replace(/\.utoc$/i, "");
+  return {
+    jsonPath: `${base}.header-blocks.json`,
+    binPath: `${base}.header-blocks.bin`,
+  };
+}
+
+/**
+ * Extract the tiny (~700 KB) synthetic FIoContainerHeader blocks from a local `.ucas` into a
+ * verified `.header-blocks.{json,bin}` sidecar so the 55 GiB `.ucas` file can be deleted safely.
+ */
+export function extractSyntheticHeaderSidecar(
+  utocPath: string,
+  origUtocPath: string,
+  ucasPath: string,
+): { jsonPath: string; binPath: string; blockCount: number; totalBytes: number } {
+  const orig = parseUtocFile(origUtocPath);
+  const utoc = parseUtocFile(utocPath);
+  const idx = new VirtualContainerIndex(utoc, orig, ucasPath);
+  if (idx.syntheticBackedBlocks !== idx.unmappedBlocks) {
+    throw new Error(
+      `Only backed ${idx.syntheticBackedBlocks}/${idx.unmappedBlocks} synthetic blocks from ${ucasPath}`,
+    );
+  }
+  const { jsonPath, binPath } = syntheticHeaderSidecarPaths(utocPath);
+  const chunks: Buffer[] = [];
+  const entries: SyntheticHeaderSidecarEntry[] = [];
+  let binOffset = 0;
+  for (let b = 0; b < utoc.blockCount; b++) {
+    const data = idx.syntheticBlocks.get(b);
+    if (!data) continue;
+    const blk = utoc.compressionBlocks[b];
+    const sha256 = createHash("sha256").update(data).digest("hex");
+    entries.push({
+      blockIdx: b,
+      offset: blk.offset,
+      compressedSize: blk.compressedSize,
+      binOffset,
+      sha256,
+    });
+    chunks.push(data);
+    binOffset += data.length;
+  }
+  const manifest: SyntheticHeaderSidecarManifest = {
+    version: 1,
+    container: utoc.name,
+    blockCount: entries.length,
+    entries,
+  };
+  writeFileSync(binPath, Buffer.concat(chunks));
+  writeFileSync(jsonPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
+  return { jsonPath, binPath, blockCount: entries.length, totalBytes: binOffset };
+}
+
 /**
  * ContainerTranslator maps every compression block in a virtual container (either
  * `pakchunk99-Windows` or original `pakchunk0-Windows` itself) to its exact byte offset
@@ -251,7 +322,12 @@ export class VirtualContainerIndex {
   readonly unmappedBlocks: number;
   readonly syntheticBackedBlocks: number;
 
-  constructor(utoc: ParsedUtoc, origUtoc: ParsedUtoc | null, syntheticBackingUcasPath?: string) {
+  constructor(
+    utoc: ParsedUtoc,
+    origUtoc: ParsedUtoc | null,
+    syntheticBackingUcasPath?: string,
+    syntheticHeaderSidecarJsonPath?: string,
+  ) {
     this.name = utoc.name;
     this.utoc = utoc;
     this.blockToOrigOffset = new Float64Array(utoc.blockCount);
@@ -305,11 +381,32 @@ export class VirtualContainerIndex {
     this.unmappedBlocks = unmapped;
 
     let backed = 0;
-    if (unmapped > 0 && syntheticBackingUcasPath && existsSync(syntheticBackingUcasPath)) {
+    if (unmapped > 0 && syntheticHeaderSidecarJsonPath && existsSync(syntheticHeaderSidecarJsonPath)) {
+      const binPath = syntheticHeaderSidecarJsonPath.replace(/\.json$/i, ".bin");
+      if (existsSync(binPath)) {
+        const manifest = JSON.parse(
+          readFileSync(syntheticHeaderSidecarJsonPath, "utf8"),
+        ) as SyntheticHeaderSidecarManifest;
+        const binBuf = readFileSync(binPath);
+        for (const ent of manifest.entries ?? []) {
+          if (ent.blockIdx < 0 || ent.blockIdx >= utoc.blockCount) continue;
+          if (this.blockToOrigOffset[ent.blockIdx] >= 0) continue;
+          const blk = utoc.compressionBlocks[ent.blockIdx];
+          if (blk.offset !== ent.offset || blk.compressedSize !== ent.compressedSize) continue;
+          const slice = Buffer.from(binBuf.subarray(ent.binOffset, ent.binOffset + ent.compressedSize));
+          if (slice.length !== ent.compressedSize) continue;
+          const sha = createHash("sha256").update(slice).digest("hex");
+          if (sha !== ent.sha256) continue;
+          this.syntheticBlocks.set(ent.blockIdx, slice);
+          backed++;
+        }
+      }
+    }
+    if (backed < unmapped && syntheticBackingUcasPath && existsSync(syntheticBackingUcasPath)) {
       const fd = openSync(syntheticBackingUcasPath, "r");
       try {
         for (let b = 0; b < utoc.blockCount; b++) {
-          if (this.blockToOrigOffset[b] >= 0) continue;
+          if (this.blockToOrigOffset[b] >= 0 || this.syntheticBlocks.has(b)) continue;
           const blk = utoc.compressionBlocks[b];
           const buf = Buffer.alloc(blk.compressedSize);
           let got = 0;
@@ -957,6 +1054,13 @@ async function main() {
     else if (args[i] === "--depot-key-hex" && args[i + 1]) depotKeyHex = args[++i];
   }
 
+  if (args.includes("--extract-headers")) {
+    const companionUcas = pak99UtocPath.replace(/\.utoc$/i, ".ucas");
+    const res = extractSyntheticHeaderSidecar(pak99UtocPath, origUtocPath, companionUcas);
+    console.log(JSON.stringify({ event: "headers_extracted", ...res }, null, 2));
+    return;
+  }
+
   const t0 = performance.now();
   const steamChunks = parseSteamManifestUcasChunks(manifestPath);
   const origUtoc = parseUtocFile(origUtocPath);
@@ -965,8 +1069,14 @@ async function main() {
   if (pak99UtocPath && existsSync(pak99UtocPath)) {
     const p99Utoc = parseUtocFile(pak99UtocPath);
     const companionUcas = pak99UtocPath.replace(/\.utoc$/i, ".ucas");
+    const sidecar = syntheticHeaderSidecarPaths(pak99UtocPath);
     containers.push(
-      new VirtualContainerIndex(p99Utoc, origUtoc, existsSync(companionUcas) ? companionUcas : undefined),
+      new VirtualContainerIndex(
+        p99Utoc,
+        origUtoc,
+        existsSync(companionUcas) ? companionUcas : undefined,
+        existsSync(sidecar.jsonPath) ? sidecar.jsonPath : undefined,
+      ),
     );
   }
 
