@@ -55,8 +55,7 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 - **Measure before fixing.** The frame (or server tick) is limited by one thing at a
   time; the benchmark says which (game thread, render thread, GPU, and the hottest
   functions). A change that doesn't move the limiting thread doesn't help.
-- **Fix by removing work**, not by caching or rationing it: fewer draws, cheaper ticks,
-  less memory per object. No caps, queues or timers standing in for a faster design.
+- **Fix by removing work — unified `[!CanSee] -> Zero Work`, zero visual downgrades:** never add one-off symptom patches for unseen clouds/foliage/dinos and never cut visible graphics or features (`r.VolumetricCloud=0`, disabling Lumen/VSM) to buy fake FPS. Feed one visibility oracle into data, position, computations, graphics, and animations; fewer draws, cheaper ticks, less memory per object. No caps, queues or timers standing in for a faster design.
 - **Ship to live maps with `bun tools/vps.ts ship`** (detects changes, parallel-builds server
   & client, runs `ark stage all` then `ark promote all`, and signs/publishes `ark_payload.dll`
   for ~1–5 s in-game client hot-reload). People play on the VPS cluster (`ssh ark`, `/srv/ark`,
