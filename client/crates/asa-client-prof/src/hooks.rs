@@ -483,30 +483,10 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         value: CvarValue::Int(1),
         dlss_only: false,
     },
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.Shadow.Virtual.Clipmap.WPODisableDistance",
-        wrapper_rva: cvar_rvas::VSM_CLIPMAP_WPO_DISABLE_DIST,
-        ctor_rva: 0x011F_6580,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "fx.Niagara.Scalability.VisibilityCulling",
-        wrapper_rva: cvar_rvas::NIAGARA_VIS_CULLING,
-        ctor_rva: 0x012B_4150,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "fx.Niagara.AllowVisibilityCullingForDynamicBounds",
-        wrapper_rva: cvar_rvas::NIAGARA_DYNAMIC_BOUNDS_CULL,
-        ctor_rva: 0x012B_3F50,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
+    // Removed from CLIENT_CVAR_TABLE after live + binary audit:
+    // - `r.Shadow.Virtual.Clipmap.WPODisableDistance`: binary ctor `0x011F6580` confirms stock default is already `1`.
+    // - `fx.Niagara.Scalability.VisibilityCulling` & `fx.Niagara.AllowVisibilityCullingForDynamicBounds`:
+    //   cull ASA's dynamic-bounds Niagara foliage/fluid sims (freezing plants/grass); leave at Wildcard stock.
     // Domain 4: GRAPHICS (Unified GPU HZB + Async Compute + DLSS Quality; Clouds/Lumen/VSM/Nanite ALL ON)
     VerifiedClientCvar {
         domain: DomainTag::Graphics,
@@ -524,22 +504,10 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         value: CvarValue::Int(1),
         dlss_only: false,
     },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.VolumetricCloud.EmptySpaceSkipping",
-        wrapper_rva: cvar_rvas::CLOUD_EMPTY_SPACE_SKIPPING,
-        ctor_rva: 0x011F_80E0,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.VolumetricRenderTarget.Mode",
-        wrapper_rva: cvar_rvas::CLOUD_RT_MODE,
-        ctor_rva: 0x011F_A3F0,
-        value: CvarValue::Int(0),
-        dlss_only: false,
-    },
+    // Removed from CLIENT_CVAR_TABLE after live + binary audit:
+    // - `r.VolumetricCloud.EmptySpaceSkipping`: UE5 help string says EXPERIMENTAL (stock=0); causes blocky blue 4x4 cloud tiles.
+    // - `r.VolumetricRenderTarget.Mode`: setting 0 downgrades Wildcard's stock half-res Mode=1 to quarter-res 4x4 tiles.
+    // - `r.VolumetricFog.ConservativeDepth`: UE5 help string (`0x011F91B0`) says `[Experimental]`.
     VerifiedClientCvar {
         domain: DomainTag::Graphics,
         name: "r.VolumetricRenderTarget.PreferAsyncCompute",
@@ -553,14 +521,6 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         name: "r.VolumetricCloud.ApplyFogLate",
         wrapper_rva: cvar_rvas::CLOUD_APPLY_FOG_LATE,
         ctor_rva: 0x011F_7660,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.VolumetricFog.ConservativeDepth",
-        wrapper_rva: cvar_rvas::VOLFOG_CONSERVATIVE_DEPTH,
-        ctor_rva: 0x011F_91B0,
         value: CvarValue::Int(1),
         dlss_only: false,
     },
@@ -724,6 +684,83 @@ pub fn validate_client_cvar_table() -> Result<(), String> {
         });
     }
     validate_zero_downgrade_cvars(&specs)
+}
+
+/// Snapshot of a CVar's original stock value captured immediately BEFORE our payload first overrides it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SavedCvarEntry {
+    pub name: &'static str,
+    pub wrapper_rva: u32,
+    pub icvar_ptr: usize,
+    pub stock_value: CvarValue,
+    pub target_value: CvarValue,
+}
+
+/// Pure, offline-testable backup ledger guaranteeing that every CVar overridden by the payload
+/// is atomically restored to its original stock value on `asa_client_payload_detach`!
+#[derive(Debug, Default)]
+pub struct CvarStockBackup {
+    entries: Vec<SavedCvarEntry>,
+}
+
+impl CvarStockBackup {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record the original stock value ONCE (subsequent enforcements never clobber the true stock value).
+    /// Updates `target_value` if the payload's desired target changes while preserving `stock_value`.
+    pub fn save_once(
+        &mut self,
+        name: &'static str,
+        wrapper_rva: u32,
+        icvar_ptr: usize,
+        stock_value: CvarValue,
+        target_value: CvarValue,
+    ) -> bool {
+        if let Some(existing) = self.entries.iter_mut().find(|e| e.wrapper_rva == wrapper_rva) {
+            existing.icvar_ptr = icvar_ptr;
+            existing.target_value = target_value;
+            return false;
+        }
+        self.entries.push(SavedCvarEntry {
+            name,
+            wrapper_rva,
+            icvar_ptr,
+            stock_value,
+            target_value,
+        });
+        true
+    }
+
+    pub fn saved_count(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn entries(&self) -> &[SavedCvarEntry] {
+        &self.entries
+    }
+
+    /// Atomically restore every overridden CVar back to its original stock value (LIFO) and clear the ledger.
+    pub fn restore_all<F>(&mut self, mut restore_fn: F) -> usize
+    where
+        F: FnMut(&SavedCvarEntry),
+    {
+        let mut restored = 0usize;
+        for entry in self.entries.iter().rev() {
+            restore_fn(entry);
+            restored += 1;
+        }
+        self.entries.clear();
+        restored
+    }
+}
+
+/// Summary returned by `detach_hooks_and_restore_cvars` for live hot-reload verification.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DetachSummary {
+    pub cvars_restored: usize,
+    pub hooks_detached: usize,
 }
 
 /// Runtime hook configuration parsed from environment variables (safe defaults for A/B benchmarking).
@@ -1010,9 +1047,13 @@ pub fn read_telemetry_snapshot() -> HookTelemetrySnapshot {
 #[cfg(windows)]
 mod win_hooks {
     use std::ffi::c_void;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
 
     use super::*;
+    use crate::host_abi::ClientHostApi;
+    use crate::invariants::CvarDriftEvent;
 
     const MEM_COMMIT: u32 = 0x1000;
     const MEM_RESERVE: u32 = 0x2000;
@@ -1072,11 +1113,61 @@ mod win_hooks {
         }
     }
 
+    struct StandalonePatch {
+        target: usize,
+        orig_bytes: Vec<u8>,
+    }
+
     static INSTALLED_ONCE: AtomicBool = AtomicBool::new(false);
+    static HOST_API_PTR: AtomicUsize = AtomicUsize::new(0);
     static EXE_BASE: AtomicUsize = AtomicUsize::new(0);
     static TARGET_SCREEN_PCT_BITS: AtomicU32 = AtomicU32::new(66.7f32.to_bits());
     static HOOKS_ACTIVE: AtomicBool = AtomicBool::new(false);
     static TICK_COUNT: AtomicU64 = AtomicU64::new(0);
+    static ENGINE_TICK_SEEN: AtomicBool = AtomicBool::new(false);
+    static RESTORE_ON_TICK_PENDING: AtomicBool = AtomicBool::new(false);
+    static RESTORE_ON_TICK_DONE: AtomicBool = AtomicBool::new(false);
+    static IN_FLIGHT_DETOURS: AtomicUsize = AtomicUsize::new(0);
+
+    static CVAR_BACKUP: Mutex<CvarStockBackup> = Mutex::new(CvarStockBackup { entries: Vec::new() });
+    static CVAR_DRIFTS: Mutex<Vec<CvarDriftEvent>> = Mutex::new(Vec::new());
+    static STANDALONE_PATCHES: Mutex<Vec<StandalonePatch>> = Mutex::new(Vec::new());
+
+    struct InFlightGuard;
+    impl InFlightGuard {
+        #[inline]
+        fn enter() -> Self {
+            IN_FLIGHT_DETOURS.fetch_add(1, Ordering::AcqRel);
+            Self
+        }
+    }
+    impl Drop for InFlightGuard {
+        #[inline]
+        fn drop(&mut self) {
+            IN_FLIGHT_DETOURS.fetch_sub(1, Ordering::Release);
+        }
+    }
+
+    #[inline]
+    fn host_api() -> Option<&'static ClientHostApi> {
+        let p = HOST_API_PTR.load(Ordering::Acquire);
+        if p == 0 {
+            None
+        } else {
+            Some(unsafe { &*(p as *const ClientHostApi) })
+        }
+    }
+
+    fn record_standalone_patch(target: usize, orig_bytes: &[u8]) {
+        if let Ok(mut g) = STANDALONE_PATCHES.lock() {
+            if !g.iter().any(|p| p.target == target) {
+                g.push(StandalonePatch {
+                    target,
+                    orig_bytes: orig_bytes.to_vec(),
+                });
+            }
+        }
+    }
 
     static ORIG_APPLY_SETTINGS: AtomicUsize = AtomicUsize::new(0);
     static ORIG_SET_RES_SCALE: AtomicUsize = AtomicUsize::new(0);
@@ -1174,6 +1265,35 @@ mod win_hooks {
     ) -> bool {
         let target = base + spec.rva as usize;
         let n = spec.expected_bytes.len();
+        // When hosted by `asa-client-loader` (`VERSION.dll`), route detours through the loader's
+        // atomic indirect-jump stub registry so live hot-swaps never race on code bytes!
+        if let Some(host) = host_api() {
+            let rc = if let Some((disp_off, insn_end)) = spec.rip_rel {
+                unsafe {
+                    (host.hook_detour_rip)(
+                        target,
+                        spec.expected_bytes.as_ptr(),
+                        n,
+                        disp_off,
+                        insn_end,
+                        detour_fn,
+                        orig_slot as *const AtomicUsize,
+                    )
+                }
+            } else {
+                unsafe {
+                    (host.hook_detour)(
+                        target,
+                        spec.expected_bytes.as_ptr(),
+                        n,
+                        detour_fn,
+                        orig_slot as *const AtomicUsize,
+                    )
+                }
+            };
+            return rc == 0;
+        }
+
         let cur = unsafe { std::slice::from_raw_parts(target as *const u8, n) };
         if cur != spec.expected_bytes {
             return false;
@@ -1212,6 +1332,7 @@ mod win_hooks {
             if VirtualProtect(target as *const c_void, n, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
                 return false;
             }
+            record_standalone_patch(target, cur);
             std::ptr::copy_nonoverlapping(patch_bytes.as_ptr(), target as *mut u8, n);
             let mut _ign = 0u32;
             VirtualProtect(target as *const c_void, n, old, &mut _ign);
@@ -1267,6 +1388,7 @@ mod win_hooks {
             if VirtualProtect(target as *const c_void, n, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
                 return false;
             }
+            record_standalone_patch(target, cur);
             std::ptr::copy_nonoverlapping(patch_bytes.as_ptr(), target as *mut u8, n);
             let mut _ign = 0u32;
             VirtualProtect(target as *const c_void, n, old, &mut _ign);
@@ -1383,8 +1505,45 @@ mod win_hooks {
         unsafe { std::ptr::read_volatile((base + helpers::DLSS_SUPPORTED_FLAG_RVA as usize) as *const u8) != 0 }
     }
 
-    /// GameThread-only CVar enforcement + live telemetry snapshot refresh.
-    /// Fast-path reads current value first and only calls `IConsoleVariable::Set` if drifted.
+    fn record_cvar_drift(name: &str, expected: String, actual: String, reason: &str) {
+        if let Ok(mut g) = CVAR_DRIFTS.lock() {
+            if !g.iter().any(|e| e.name == name && e.actual == actual) && g.len() < 64 {
+                g.push(CvarDriftEvent {
+                    name: name.to_string(),
+                    expected,
+                    actual,
+                    reason: reason.to_string(),
+                });
+            }
+        }
+    }
+
+    /// Restore every CVar saved in `CVAR_BACKUP` back to its exact original stock value.
+    unsafe fn restore_saved_cvars_now() -> usize {
+        let base = EXE_BASE.load(Ordering::Acquire);
+        let Ok(mut backup) = CVAR_BACKUP.lock() else {
+            return 0;
+        };
+        if base == 0 {
+            let n = backup.saved_count();
+            backup.entries.clear();
+            return n;
+        }
+        backup.restore_all(|entry| {
+            let icvar = entry.icvar_ptr as *mut c_void;
+            if icvar.is_null() {
+                return;
+            }
+            match entry.stock_value {
+                CvarValue::Int(orig) => unsafe { cvar_set_int(base, icvar, orig) },
+                CvarValue::Float(orig) => unsafe { cvar_set_float(base, icvar, orig) },
+            }
+        })
+    }
+
+    /// GameThread-only CVar enforcement + stock backup capture + drift detection + live telemetry snapshot refresh.
+    /// Fast-path reads current value first, saves original stock value BEFORE overriding, and only calls
+    /// `IConsoleVariable::Set` if drifted.
     unsafe fn enforce_cvars_on_game_thread(force_all: bool) {
         let base = EXE_BASE.load(Ordering::Acquire);
         if base == 0 {
@@ -1409,8 +1568,29 @@ mod win_hooks {
                     CvarValue::Int(want) => {
                         let cur = unsafe { cvar_get_int(icvar) };
                         if force_all || cur != Some(want) {
+                            if let Some(stock) = cur {
+                                if let Ok(mut b) = CVAR_BACKUP.lock() {
+                                    b.save_once(
+                                        spec.name,
+                                        spec.wrapper_rva,
+                                        icvar as usize,
+                                        CvarValue::Int(stock),
+                                        CvarValue::Int(want),
+                                    );
+                                }
+                            }
                             unsafe { cvar_set_int(base, icvar, want) };
                             CVAR_ENFORCEMENTS.fetch_add(1, Ordering::Relaxed);
+                            if let Some(after) = unsafe { cvar_get_int(icvar) } {
+                                if after != want {
+                                    record_cvar_drift(
+                                        spec.name,
+                                        want.to_string(),
+                                        after.to_string(),
+                                        "readback mismatch immediately after IConsoleVariable::Set(int32)",
+                                    );
+                                }
+                            }
                         }
                     }
                     CvarValue::Float(default_want) => {
@@ -1422,8 +1602,29 @@ mod win_hooks {
                         let cur = unsafe { cvar_get_float(icvar) };
                         let drifted = cur.map(|v| (v - want).abs() > 0.05).unwrap_or(true);
                         if force_all || drifted {
+                            if let Some(stock) = cur {
+                                if let Ok(mut b) = CVAR_BACKUP.lock() {
+                                    b.save_once(
+                                        spec.name,
+                                        spec.wrapper_rva,
+                                        icvar as usize,
+                                        CvarValue::Float(stock),
+                                        CvarValue::Float(want),
+                                    );
+                                }
+                            }
                             unsafe { cvar_set_float(base, icvar, want) };
                             CVAR_ENFORCEMENTS.fetch_add(1, Ordering::Relaxed);
+                            if let Some(after) = unsafe { cvar_get_float(icvar) } {
+                                if (after - want).abs() > 0.1 {
+                                    record_cvar_drift(
+                                        spec.name,
+                                        format!("{want:.2}"),
+                                        format!("{after:.2}"),
+                                        "readback mismatch immediately after IConsoleVariable::Set(float)",
+                                    );
+                                }
+                            }
                         }
                     }
                 }
@@ -2136,10 +2337,18 @@ mod win_hooks {
         delta_seconds: f32,
         idle_mode: u8,
     ) {
+        let _guard = InFlightGuard::enter();
+        ENGINE_TICK_SEEN.store(true, Ordering::Release);
         let tick = TICK_COUNT.fetch_add(1, Ordering::Relaxed);
-        // Enforce once on first tick and verify every 60 frames (~1 Hz) on the GameThread
-        // (paused only while an opt-in diagnostic GPU pass probe is holding a temporary CVar toggle).
-        if (tick == 0 || (tick % 60) == 0) && !GPU_PROBE_OVERRIDE_IN_FLIGHT.load(Ordering::Acquire) {
+        if RESTORE_ON_TICK_PENDING.load(Ordering::Acquire) {
+            unsafe { restore_saved_cvars_now() };
+            RESTORE_ON_TICK_PENDING.store(false, Ordering::Release);
+            RESTORE_ON_TICK_DONE.store(true, Ordering::Release);
+        } else if (tick == 0 || (tick % 60) == 0)
+            && !GPU_PROBE_OVERRIDE_IN_FLIGHT.load(Ordering::Acquire)
+        {
+            // Enforce once on first tick and verify every 60 frames (~1 Hz) on the GameThread
+            // (paused only while an opt-in diagnostic GPU pass probe is holding a temporary CVar toggle).
             unsafe { enforce_cvars_on_game_thread(tick == 0) };
         }
         let orig_addr = ORIG_ENGINE_TICK.load(Ordering::Acquire);
@@ -2149,10 +2358,113 @@ mod win_hooks {
             unsafe { orig(this, delta_seconds, idle_mode) };
         }
         let base = EXE_BASE.load(Ordering::Acquire);
-        if base != 0 {
+        if base != 0 && !RESTORE_ON_TICK_DONE.load(Ordering::Acquire) {
             unsafe { gpu_pass_probe::tick(base) };
         }
-        unsafe { maybe_trigger_auto_connect(this, tick) };
+        if !RESTORE_ON_TICK_DONE.load(Ordering::Acquire) {
+            unsafe { maybe_trigger_auto_connect(this, tick) };
+        }
+    }
+
+    pub fn set_host_api(host: Option<&ClientHostApi>) {
+        let ptr = host.map(|h| h as *const ClientHostApi as usize).unwrap_or(0);
+        HOST_API_PTR.store(ptr, Ordering::Release);
+    }
+
+    pub fn take_cvar_drifts() -> Vec<CvarDriftEvent> {
+        if let Ok(mut g) = CVAR_DRIFTS.lock() {
+            std::mem::take(&mut *g)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Cleanly detach all hooks and atomically restore every overridden CVar back to its original stock value.
+    /// Safe to invoke during live in-world hot-reload (`asa_payload_detach` -> `FreeLibrary` -> reload v2).
+    pub fn detach_hooks_and_restore_cvars() -> DetachSummary {
+        HOOKS_ACTIVE.store(false, Ordering::Release);
+        DLSS_LOCK_ACTIVE.store(false, Ordering::Release);
+
+        // 1. Restore every overridden CVar back to its saved stock value (preferring GameThread tick when live).
+        let cvars_restored = if ENGINE_TICK_SEEN.load(Ordering::Acquire)
+            && ORIG_ENGINE_TICK.load(Ordering::Acquire) != 0
+        {
+            let before = CVAR_BACKUP.lock().map(|b| b.saved_count()).unwrap_or(0);
+            RESTORE_ON_TICK_DONE.store(false, Ordering::Release);
+            RESTORE_ON_TICK_PENDING.store(true, Ordering::Release);
+            let deadline = Instant::now() + Duration::from_millis(250);
+            while !RESTORE_ON_TICK_DONE.load(Ordering::Acquire) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            if RESTORE_ON_TICK_DONE.load(Ordering::Acquire) {
+                before
+            } else {
+                RESTORE_ON_TICK_PENDING.store(false, Ordering::Release);
+                unsafe { restore_saved_cvars_now() }
+            }
+        } else {
+            unsafe { restore_saved_cvars_now() }
+        };
+
+        // 2. Detach all hosted atomic indirect-jump stubs AND any standalone code patches/probes.
+        let mut hooks_detached = 0usize;
+        if let Some(host) = host_api() {
+            hooks_detached += (host.detach_all)();
+        }
+        if let Ok(mut patches) = STANDALONE_PATCHES.lock() {
+            for p in patches.drain(..).rev() {
+                let mut old = 0u32;
+                let ok = unsafe {
+                    VirtualProtect(
+                        p.target as *const c_void,
+                        p.orig_bytes.len(),
+                        PAGE_EXECUTE_READWRITE,
+                        &mut old,
+                    )
+                };
+                if ok != 0 {
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(
+                            p.orig_bytes.as_ptr(),
+                            p.target as *mut u8,
+                            p.orig_bytes.len(),
+                        );
+                        let mut _ign = 0u32;
+                        VirtualProtect(p.target as *const c_void, p.orig_bytes.len(), old, &mut _ign);
+                        FlushInstructionCache(
+                            GetCurrentProcess(),
+                            p.target as *const c_void,
+                            p.orig_bytes.len(),
+                        );
+                    }
+                    hooks_detached += 1;
+                }
+            }
+        }
+
+        // 3. Wait briefly for any in-flight detour callbacks to return before `FreeLibrary`.
+        let drain_deadline = Instant::now() + Duration::from_millis(100);
+        while IN_FLIGHT_DETOURS.load(Ordering::Acquire) > 0 && Instant::now() < drain_deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+
+        // 4. Reset generation state so a subsequent attach starts clean.
+        HOOKS_INSTALLED_COUNT.store(0, Ordering::Release);
+        INSTALLED_ONCE.store(false, Ordering::Release);
+        ENGINE_TICK_SEEN.store(false, Ordering::Release);
+        RESTORE_ON_TICK_PENDING.store(false, Ordering::Release);
+        RESTORE_ON_TICK_DONE.store(false, Ordering::Release);
+        TICK_COUNT.store(0, Ordering::Release);
+        EXE_BASE.store(0, Ordering::Release);
+        HOST_API_PTR.store(0, Ordering::Release);
+        if let Ok(mut d) = CVAR_DRIFTS.lock() {
+            d.clear();
+        }
+
+        DetachSummary {
+            cvars_restored,
+            hooks_detached,
+        }
     }
 
     /// Install verified hooks once (outside DllMain loader lock, gated on `-NoBattlEye` + PE identity + zero-downgrade validation).
@@ -2417,6 +2729,40 @@ pub fn ensure_hooks_installed() {
     win_hooks::ensure_hooks_installed();
 }
 
+pub fn attach_with_host(host: Option<&crate::host_abi::ClientHostApi>) {
+    #[cfg(windows)]
+    {
+        win_hooks::set_host_api(host);
+        win_hooks::ensure_hooks_installed();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = host;
+    }
+}
+
+pub fn detach_hooks_and_restore_cvars() -> DetachSummary {
+    #[cfg(windows)]
+    {
+        win_hooks::detach_hooks_and_restore_cvars()
+    }
+    #[cfg(not(windows))]
+    {
+        DetachSummary::default()
+    }
+}
+
+pub fn take_cvar_drifts() -> Vec<crate::invariants::CvarDriftEvent> {
+    #[cfg(windows)]
+    {
+        win_hooks::take_cvar_drifts()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 pub fn refresh_readonly_cvar_snapshot() {
     #[cfg(windows)]
     win_hooks::refresh_readonly_cvar_snapshot();
@@ -2435,13 +2781,27 @@ mod tests {
         assert!(validate_client_cvar_table().is_ok());
         assert!(CLIENT_CVAR_TABLE.len() >= 30);
 
+        // Explicitly prove removed visual-bug / experimental / stock-default CVars stay OUT of CLIENT_CVAR_TABLE.
+        let banned = [
+            "r.EarlyZPassMovable",
+            "r.VolumetricCloud.EmptySpaceSkipping",
+            "r.VolumetricRenderTarget.Mode",
+            "r.VolumetricFog.ConservativeDepth",
+            "fx.Niagara.Scalability.VisibilityCulling",
+            "fx.Niagara.AllowVisibilityCullingForDynamicBounds",
+            "r.Shadow.Virtual.Clipmap.WPODisableDistance",
+        ];
+
         let mut names = HashSet::new();
         let mut wrappers = HashSet::new();
         for c in CLIENT_CVAR_TABLE {
-            assert!(
-                !c.name.eq_ignore_ascii_case("r.EarlyZPassMovable"),
-                "r.EarlyZPassMovable was removed in UE 5.8.3"
-            );
+            for b in banned {
+                assert!(
+                    !c.name.eq_ignore_ascii_case(b),
+                    "CVar '{}' must NOT be in CLIENT_CVAR_TABLE",
+                    b
+                );
+            }
             assert!(names.insert(c.name), "duplicate CVar name: {}", c.name);
             assert!(
                 wrappers.insert(c.wrapper_rva),
@@ -2451,6 +2811,65 @@ mod tests {
             );
             assert!(c.ctor_rva > 0x0100_0000);
         }
+    }
+
+    #[test]
+    fn cvar_stock_backup_saves_once_and_restores_exact_stock_values_on_detach() {
+        // Simulate live CVar store: stock values before payload v1 attaches.
+        let mut live_store: HashMap<u32, CvarValue> = HashMap::new();
+        live_store.insert(cvar_rvas::HZB_OCCLUSION, CvarValue::Int(0));
+        live_store.insert(cvar_rvas::SCREEN_PERCENTAGE, CvarValue::Float(100.0));
+        live_store.insert(cvar_rvas::ANIM_BUDGET_ENABLED, CvarValue::Int(0));
+
+        let mut backup = CvarStockBackup::new();
+
+        // Payload v1 overrides all 3 CVars (first time captures stock values).
+        let v1_overrides = [
+            ("r.HZBOcclusion", cvar_rvas::HZB_OCCLUSION, CvarValue::Int(1)),
+            ("r.ScreenPercentage", cvar_rvas::SCREEN_PERCENTAGE, CvarValue::Float(66.7)),
+            ("a.Budget.Enabled", cvar_rvas::ANIM_BUDGET_ENABLED, CvarValue::Int(1)),
+        ];
+        for (name, rva, want) in v1_overrides {
+            let cur = live_store[&rva];
+            assert!(backup.save_once(name, rva, 0x1000 + rva as usize, cur, want));
+            live_store.insert(rva, want);
+        }
+        assert_eq!(backup.saved_count(), 3);
+
+        // Subsequent 1 Hz enforcement ticks must NOT overwrite the captured stock value!
+        assert!(!backup.save_once(
+            "r.ScreenPercentage",
+            cvar_rvas::SCREEN_PERCENTAGE,
+            0x1000 + cvar_rvas::SCREEN_PERCENTAGE as usize,
+            CvarValue::Float(66.7),
+            CvarValue::Float(66.7),
+        ));
+        assert_eq!(live_store[&cvar_rvas::HZB_OCCLUSION], CvarValue::Int(1));
+        assert_eq!(live_store[&cvar_rvas::SCREEN_PERCENTAGE], CvarValue::Float(66.7));
+        assert_eq!(live_store[&cvar_rvas::ANIM_BUDGET_ENABLED], CvarValue::Int(1));
+
+        // Payload v1 detaches -> EVERY overridden CVar is atomically restored to its stock value!
+        let restored = backup.restore_all(|entry| {
+            live_store.insert(entry.wrapper_rva, entry.stock_value);
+        });
+        assert_eq!(restored, 3);
+        assert_eq!(backup.saved_count(), 0);
+        assert_eq!(live_store[&cvar_rvas::HZB_OCCLUSION], CvarValue::Int(0));
+        assert_eq!(live_store[&cvar_rvas::SCREEN_PERCENTAGE], CvarValue::Float(100.0));
+        assert_eq!(live_store[&cvar_rvas::ANIM_BUDGET_ENABLED], CvarValue::Int(0));
+
+        // Payload v2 attaches without `a.Budget.Enabled` -> it stays at stock `0`!
+        let v2_overrides = [
+            ("r.HZBOcclusion", cvar_rvas::HZB_OCCLUSION, CvarValue::Int(1)),
+            ("r.ScreenPercentage", cvar_rvas::SCREEN_PERCENTAGE, CvarValue::Float(66.7)),
+        ];
+        for (name, rva, want) in v2_overrides {
+            let cur = live_store[&rva];
+            assert!(backup.save_once(name, rva, 0x1000 + rva as usize, cur, want));
+            live_store.insert(rva, want);
+        }
+        assert_eq!(live_store[&cvar_rvas::ANIM_BUDGET_ENABLED], CvarValue::Int(0));
+        assert_eq!(live_store[&cvar_rvas::HZB_OCCLUSION], CvarValue::Int(1));
     }
 
     #[test]

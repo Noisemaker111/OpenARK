@@ -160,8 +160,84 @@ pub extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *mut c_v
         }
     } else if reason == DLL_PROCESS_DETACH {
         if is_target_asa_exe() {
-            lifecycle::shutdown_payload();
+            let _ = lifecycle::shutdown_payload();
         }
     }
     1
+}
+
+/// Process-persistent state store exported by `VERSION.dll` (`asa_loader.dll`) so `asa_payload.dll`
+/// preserves `LandscapeGrid` handles & player session tracking seamlessly across hot-reloads.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asa_loader_persist_put(
+    key_ptr: *const u8,
+    key_len: usize,
+    val_ptr: *const u8,
+    val_len: usize,
+) -> i32 {
+    if key_ptr.is_null() || key_len == 0 || (val_len > 0 && val_ptr.is_null()) {
+        return -1;
+    }
+    let Ok(key) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(key_ptr, key_len) }) else {
+        return -2;
+    };
+    let val = if val_len == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(val_ptr, val_len) }
+    };
+    lifecycle::persist_put(key, val);
+    0
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asa_loader_persist_get(
+    key_ptr: *const u8,
+    key_len: usize,
+    out_buf: *mut u8,
+    buf_cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if key_ptr.is_null() || key_len == 0 || out_len.is_null() {
+        return -1;
+    }
+    let Ok(key) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(key_ptr, key_len) }) else {
+        return -2;
+    };
+    let Some(bytes) = lifecycle::persist_get(key) else {
+        unsafe { *out_len = 0 };
+        return 1; // not found
+    };
+    unsafe { *out_len = bytes.len() };
+    if bytes.len() > buf_cap || (bytes.len() > 0 && out_buf.is_null()) {
+        return 2; // buffer too small (caller can retry using *out_len)
+    }
+    if !bytes.is_empty() {
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out_buf, bytes.len()) };
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn asa_loader_generation() -> u32 {
+    lifecycle::current_generation()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asa_loader_swap_payload(path_utf8: *const u8, len: usize) -> i32 {
+    if path_utf8.is_null() || len == 0 {
+        return -1;
+    }
+    let Ok(s) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(path_utf8, len) }) else {
+        return -2;
+    };
+    match lifecycle::load_or_swap_payload_from(std::path::Path::new(s)) {
+        Ok(gen) => gen as i32,
+        Err(_) => -3,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn asa_loader_unload_payload() -> i32 {
+    if lifecycle::shutdown_payload() { 1 } else { 0 }
 }

@@ -510,9 +510,28 @@ pub const FORBIDDEN_FEATURE_CUT_CVARS: &[&str] = &[
     "r.ReflectionMethod",
 ];
 
-/// Validate a CVar list against the Zero-Downgrade Alignment Rule.
+/// CVars that MUST NEVER be overridden in any profile because they are UE5 EXPERIMENTAL or
+/// confirmed to cause live visual bugs in ASA (blue 4x4 cloud blocks, frozen Niagara foliage/fluid).
+pub const FORBIDDEN_EXPERIMENTAL_OR_BUGGY_CVARS: &[&str] = &[
+    "r.VolumetricCloud.EmptySpaceSkipping",
+    "r.VolumetricRenderTarget.Mode",
+    "r.VolumetricFog.ConservativeDepth",
+    "fx.Niagara.Scalability.VisibilityCulling",
+    "fx.Niagara.AllowVisibilityCullingForDynamicBounds",
+];
+
+/// Validate a CVar list against the Zero-Downgrade Alignment Rule and experimental/buggy CVar ban.
 pub fn validate_zero_downgrade_cvars(specs: &[VerifiedCvarSpec]) -> Result<(), String> {
     for s in specs {
+        if FORBIDDEN_EXPERIMENTAL_OR_BUGGY_CVARS
+            .iter()
+            .any(|&f| f.eq_ignore_ascii_case(s.name))
+        {
+            return Err(format!(
+                "VISUAL-BUG / EXPERIMENTAL CVAR VIOLATION: '{}' is forbidden (leave at Wildcard stock)",
+                s.name
+            ));
+        }
         if FORBIDDEN_FEATURE_CUT_CVARS
             .iter()
             .any(|&f| f.eq_ignore_ascii_case(s.name))
@@ -574,31 +593,14 @@ pub const UE583_ZERO_DOWNGRADE_CVARS: &[VerifiedCvarSpec] = &[
         name: "r.Shadow.Virtual.Cache.InvalidateUseHZB",
         stock_ue583_default: "1",
         target_value: "1",
-        reason: "Skip VSM cache invalidation for occluded moving/deformable instances (unlocked for bases once EarlyZPassMovable=1).",
+        reason: "Skip VSM cache invalidation for occluded moving/deformable instances.",
     },
-    VerifiedCvarSpec {
-        domain: DomainTag::Computations,
-        name: "r.Shadow.Virtual.Clipmap.WPODisableDistance",
-        stock_ue583_default: "1",
-        target_value: "1",
-        reason: "Stop sub-pixel wind WPO on distant foliage from invalidating cached VSM pages every frame.",
-    },
-    VerifiedCvarSpec {
-        domain: DomainTag::Computations,
-        name: "fx.Niagara.Scalability.VisibilityCulling",
-        stock_ue583_default: "1",
-        target_value: "1",
-        reason: "Keep Niagara visibility culling active for occluded particle systems.",
-    },
-    VerifiedCvarSpec {
-        domain: DomainTag::Computations,
-        name: "fx.Niagara.AllowVisibilityCullingForDynamicBounds",
-        stock_ue583_default: "1",
-        target_value: "1",
-        reason: "Allow dynamic-bounds Niagara systems to cull cleanly when occluded.",
-    },
+    // Note: `r.Shadow.Virtual.Clipmap.WPODisableDistance` stock default is already 1 (`0x011F6580`),
+    // and `fx.Niagara.Scalability.VisibilityCulling` / `fx.Niagara.AllowVisibilityCullingForDynamicBounds`
+    // are intentionally omitted so ASA's dynamic-bounds Niagara foliage/fluid sims NEVER freeze.
     // Domain 4: GRAPHICS (Unified GPU HZB + Async Compute; Clouds/Lumen/VSM/Nanite ALL stay ON!)
-    // Note: `r.EarlyZPassMovable` was removed in UE 5.8.3 (`asatool cvar client` = 0 matches); only binary-verified CVars below.
+    // Note: `r.EarlyZPassMovable` was removed in UE 5.8.3; `r.VolumetricCloud.EmptySpaceSkipping`,
+    // `r.VolumetricRenderTarget.Mode`, and `r.VolumetricFog.ConservativeDepth` are forbidden (experimental/blocky tiles).
     VerifiedCvarSpec {
         domain: DomainTag::Graphics,
         name: "r.HZBOcclusion",
@@ -612,13 +614,6 @@ pub const UE583_ZERO_DOWNGRADE_CVARS: &[VerifiedCvarSpec] = &[
         stock_ue583_default: "0",
         target_value: "1",
         reason: "Build scene depth HZB on async compute to overlap with opaque/lighting work.",
-    },
-    VerifiedCvarSpec {
-        domain: DomainTag::Graphics,
-        name: "r.VolumetricCloud.EmptySpaceSkipping",
-        stock_ue583_default: "0",
-        target_value: "1",
-        reason: "Skip empty cloud space while keeping 100% of visible Volumetric Clouds intact.",
     },
     VerifiedCvarSpec {
         domain: DomainTag::Graphics,
@@ -654,13 +649,6 @@ pub const UE583_ZERO_DOWNGRADE_CVARS: &[VerifiedCvarSpec] = &[
         stock_ue583_default: "0",
         target_value: "1",
         reason: "Cull back-facing/unseen Lumen SurfaceCache mesh cards.",
-    },
-    VerifiedCvarSpec {
-        domain: DomainTag::Graphics,
-        name: "r.VolumetricFog.ConservativeDepth",
-        stock_ue583_default: "1",
-        target_value: "1",
-        reason: "Terminate volumetric fog voxels at opaque depth.",
     },
     VerifiedCvarSpec {
         domain: DomainTag::Graphics,
@@ -975,6 +963,20 @@ mod tests {
             reason: "bad cut",
         }];
         assert!(validate_zero_downgrade_cvars(&bad_lumen).is_err());
+
+        for forbidden in FORBIDDEN_EXPERIMENTAL_OR_BUGGY_CVARS {
+            let bad_exp = [VerifiedCvarSpec {
+                domain: DomainTag::Graphics,
+                name: forbidden,
+                stock_ue583_default: "0",
+                target_value: "1",
+                reason: "must be rejected",
+            }];
+            assert!(
+                validate_zero_downgrade_cvars(&bad_exp).is_err(),
+                "validator must reject {forbidden}"
+            );
+        }
     }
 
     #[test]

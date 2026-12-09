@@ -334,12 +334,47 @@ impl LatencyRing {
     }
 }
 
+/// Default localhost HTTP proxy retry backoff schedule (3 retries: 50 ms, 150 ms, 400 ms)
+/// so restarting `asa-client-stream.exe` or `on-demand-cdn.ts` never causes a `vucas_error` or disconnect.
+pub const RETRY_BACKOFF_MS: [u64; 3] = [50, 150, 400];
+
+/// Classify whether an HTTP/socket error from the local virtual `.ucas` proxy is transient
+/// (e.g. proxy hot-restart: connection refused/reset/EOF or HTTP 502/503/504) and should retry with backoff.
+pub fn is_retryable_http_error(err: &str) -> bool {
+    let low = err.to_ascii_lowercase();
+    if low.contains("http 400")
+        || low.contains("http 403")
+        || low.contains("http 404")
+        || low.contains("http 416")
+        || low.contains("exceeds buffer")
+        || low.contains("byte range overflow")
+    {
+        return false;
+    }
+    low.contains("connect ")
+        || low.contains("refused")
+        || low.contains("reset")
+        || low.contains("aborted")
+        || low.contains("broken pipe")
+        || low.contains("unexpected eof")
+        || low.contains("timed out")
+        || low.contains("http 502")
+        || low.contains("http 503")
+        || low.contains("http 504")
+        || low.contains("write failed")
+        || low.contains("flush failed")
+        || low.contains("status read failed")
+        || low.contains("header read failed")
+        || low.contains("body read")
+}
+
 pub struct VirtualUcasTelemetry {
     active: AtomicBool,
     reads: AtomicU64,
     bytes: AtomicU64,
     errors: AtomicU64,
     latencies: Mutex<LatencyRing>,
+    last_error: Mutex<Option<String>>,
 }
 
 impl Default for VirtualUcasTelemetry {
@@ -350,6 +385,7 @@ impl Default for VirtualUcasTelemetry {
             bytes: AtomicU64::new(0),
             errors: AtomicU64::new(0),
             latencies: Mutex::new(LatencyRing::default()),
+            last_error: Mutex::new(None),
         }
     }
 }
@@ -369,6 +405,18 @@ impl VirtualUcasTelemetry {
 
     pub fn record_error(&self) {
         self.errors.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn record_error_detail(&self, detail: &str) {
+        self.errors.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut g) = self.last_error.lock() {
+            *g = Some(detail.to_string());
+        }
+        crate::invariants::trap_vucas_read_error(detail);
+    }
+
+    pub fn last_error(&self) -> Option<String> {
+        self.last_error.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn snapshot(&self) -> VirtualUcasStats {
@@ -400,6 +448,7 @@ pub struct HttpRangeClient {
     max_pool: usize,
     connect_timeout: Duration,
     io_timeout: Duration,
+    retry_backoff_ms: [u64; 3],
 }
 
 impl HttpRangeClient {
@@ -416,7 +465,17 @@ impl HttpRangeClient {
             max_pool: max_pool.max(1),
             connect_timeout: Duration::from_secs(5),
             io_timeout: Duration::from_secs(45),
+            retry_backoff_ms: RETRY_BACKOFF_MS,
         })
+    }
+
+    pub fn with_retry_backoff_ms(mut self, backoff_ms: [u64; 3]) -> Self {
+        self.retry_backoff_ms = backoff_ms;
+        self
+    }
+
+    pub fn retry_backoff_ms(&self) -> [u64; 3] {
+        self.retry_backoff_ms
     }
 
     fn take_or_connect(&self, force_fresh: bool) -> Result<(PooledConn, bool), String> {
@@ -514,7 +573,28 @@ impl HttpRangeClient {
 
     /// Discover remote virtual `.ucas` size: tries `HEAD` (`Content-Length`), then falls back to
     /// `GET Range: bytes=0-0` (`Content-Range: bytes 0-0/<total>`, supported by `client-stream` & `on-demand-cdn.ts`).
+    /// Retries transient proxy-restart errors with `[50 ms, 150 ms, 400 ms]` backoff.
     pub fn probe_size(&self) -> Result<u64, String> {
+        let mut last_err = String::new();
+        for retry_idx in 0..=self.retry_backoff_ms.len() {
+            if retry_idx > 0 {
+                std::thread::sleep(Duration::from_millis(self.retry_backoff_ms[retry_idx - 1]));
+            }
+            match self.probe_size_once() {
+                Ok(sz) => return Ok(sz),
+                Err(e) => {
+                    let retryable = is_retryable_http_error(&e);
+                    last_err = e;
+                    if !retryable {
+                        break;
+                    }
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    fn probe_size_once(&self) -> Result<u64, String> {
         // 1. Standard HTTP HEAD
         if let Ok((mut conn, _)) = self.take_or_connect(false) {
             let req = format!(
@@ -579,7 +659,8 @@ impl HttpRangeClient {
     }
 
     /// Execute one HTTP/1.1 `Range: bytes=offset-end` read directly into `dst`.
-    /// Reuses persistent keep-alive connections and retries once on stale-socket EOF.
+    /// Reuses persistent keep-alive connections and performs automatic short retry-with-backoff
+    /// (3 retries: 50 ms, 150 ms, 400 ms) on localhost proxy restart (connection refused / 502 / reset).
     pub fn read_range_into(&self, offset: u64, dst: &mut [u8]) -> Result<usize, String> {
         if dst.is_empty() {
             return Ok(0);
@@ -588,26 +669,48 @@ impl HttpRangeClient {
             .checked_add(dst.len() as u64 - 1)
             .ok_or_else(|| "byte range overflow".to_string())?;
 
-        for attempt in 0..2 {
-            let (mut conn, was_reused) = self.take_or_connect(attempt > 0)?;
-            let res = self.execute_range_on(&mut conn, offset, end, dst);
-            match res {
-                Ok((n, keep_alive)) => {
-                    if keep_alive {
-                        self.return_conn(conn);
+        // Fast path: try a pooled keep-alive socket first; if stale EOF/reset, retry fresh immediately.
+        let mut backoff_idx = 0usize;
+        let mut force_fresh = false;
+
+        loop {
+            match self.take_or_connect(force_fresh) {
+                Ok((mut conn, was_reused)) => {
+                    match self.execute_range_on(&mut conn, offset, end, dst) {
+                        Ok((n, keep_alive)) => {
+                            if keep_alive {
+                                self.return_conn(conn);
+                            }
+                            return Ok(n);
+                        }
+                        Err(e) => {
+                            // Stale keep-alive connection closed by server: retry fresh immediately once.
+                            if was_reused && !force_fresh {
+                                force_fresh = true;
+                                continue;
+                            }
+                            if !is_retryable_http_error(&e) || backoff_idx >= self.retry_backoff_ms.len() {
+                                return Err(e);
+                            }
+                        }
                     }
-                    return Ok(n);
                 }
                 Err(e) => {
-                    // Retry once with a fresh connection if a pooled keep-alive socket was closed by server.
-                    if attempt == 0 && was_reused {
-                        continue;
+                    if !is_retryable_http_error(&e) || backoff_idx >= self.retry_backoff_ms.len() {
+                        return Err(e);
                     }
-                    return Err(e);
                 }
             }
+
+            // Clear stale pooled sockets on proxy restart before backing off.
+            if let Ok(mut guard) = self.pool.lock() {
+                guard.clear();
+            }
+            let delay_ms = self.retry_backoff_ms[backoff_idx];
+            backoff_idx += 1;
+            force_fresh = true;
+            std::thread::sleep(Duration::from_millis(delay_ms));
         }
-        Err("exhausted HTTP range retries".into())
     }
 
     fn execute_range_on(
@@ -949,13 +1052,20 @@ impl VirtualUcasEngine {
         if !self.is_valid_open_handle(handle) {
             return ReadAtOutcome::Error(WIN32_ERROR_INVALID_HANDLE);
         }
+        self.read_at_unchecked(offset, dst)
+    }
+
+    /// Read `[offset, offset + dst.len())` directly (used both by `read_at` and by `asa-client-loader`
+    /// when the persistent handle table lives in `VERSION.dll` across client hot-reloads).
+    pub fn read_at_unchecked(&self, offset: u64, dst: &mut [u8]) -> ReadAtOutcome {
         if dst.is_empty() {
             return ReadAtOutcome::Bytes(0);
         }
         let total_size = match self.file_size() {
             Ok(sz) => sz,
-            Err(_) => {
-                self.telemetry.record_error();
+            Err(e) => {
+                self.telemetry
+                    .record_error_detail(&format!("probe_size failed at offset 0x{offset:x}: {e}"));
                 return ReadAtOutcome::Error(WIN32_ERROR_READ_FAULT);
             }
         };
@@ -985,8 +1095,10 @@ impl VirtualUcasEngine {
                                 return ReadAtOutcome::Bytes(filled);
                             }
                         }
-                        Err(_) => {
-                            self.telemetry.record_error();
+                        Err(e) => {
+                            self.telemetry.record_error_detail(&format!(
+                                "prefix read [0x{offset:x}..+0x{pre_len:x}] failed: {e}"
+                            ));
                             return ReadAtOutcome::Error(WIN32_ERROR_READ_FAULT);
                         }
                     }
@@ -1005,8 +1117,11 @@ impl VirtualUcasEngine {
                     let post_dst = (ov_end - offset) as usize;
                     match self.client.read_range_into(post_off, &mut dst[post_dst..avail]) {
                         Ok(n) => filled += n,
-                        Err(_) => {
-                            self.telemetry.record_error();
+                        Err(e) => {
+                            self.telemetry.record_error_detail(&format!(
+                                "suffix read [0x{post_off:x}..+0x{:x}] failed: {e}",
+                                avail - post_dst
+                            ));
                             return ReadAtOutcome::Error(WIN32_ERROR_READ_FAULT);
                         }
                     }
@@ -1023,8 +1138,9 @@ impl VirtualUcasEngine {
                 self.telemetry.record_read(n, elapsed_us);
                 ReadAtOutcome::Bytes(n)
             }
-            Err(_) => {
-                self.telemetry.record_error();
+            Err(e) => {
+                self.telemetry
+                    .record_error_detail(&format!("read [0x{offset:x}..+0x{avail:x}] failed: {e}"));
                 ReadAtOutcome::Error(WIN32_ERROR_READ_FAULT)
             }
         }
@@ -1579,21 +1695,144 @@ mod win_hooks {
         HOOKED_SLOTS.store(count, Ordering::Release);
     }
 
+    static HOSTED_ENGINE: std::sync::RwLock<Option<Box<VirtualUcasEngine>>> =
+        std::sync::RwLock::new(None);
+    static HOSTED_SLOT_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+    unsafe extern "C" fn hosted_read_at_cb(
+        ctx: *mut c_void,
+        offset: u64,
+        dst: *mut u8,
+        len: usize,
+        out_bytes_read: *mut usize,
+    ) -> i32 {
+        if ctx.is_null() {
+            return -(crate::virtual_ucas::WIN32_ERROR_INVALID_HANDLE as i32);
+        }
+        let eng = unsafe { &*(ctx as *const VirtualUcasEngine) };
+        let slice = if len == 0 || dst.is_null() {
+            &mut [][..]
+        } else {
+            unsafe { std::slice::from_raw_parts_mut(dst, len) }
+        };
+        match eng.read_at_unchecked(offset, slice) {
+            ReadAtOutcome::Bytes(n) => {
+                if !out_bytes_read.is_null() {
+                    unsafe { *out_bytes_read = n };
+                }
+                0
+            }
+            ReadAtOutcome::Eof => {
+                if !out_bytes_read.is_null() {
+                    unsafe { *out_bytes_read = 0 };
+                }
+                1
+            }
+            ReadAtOutcome::Error(err) => {
+                if !out_bytes_read.is_null() {
+                    unsafe { *out_bytes_read = 0 };
+                }
+                -(err as i32)
+            }
+        }
+    }
+
+    unsafe extern "C" fn hosted_probe_size_cb(ctx: *mut c_void, out_size: *mut u64) -> i32 {
+        if ctx.is_null() || out_size.is_null() {
+            return -1;
+        }
+        let eng = unsafe { &*(ctx as *const VirtualUcasEngine) };
+        match eng.file_size() {
+            Ok(sz) => {
+                unsafe { *out_size = sz };
+                0
+            }
+            Err(_) => -2,
+        }
+    }
+
+    /// Attach payload's HTTP Range reader onto `asa-client-loader`'s persistent `KERNEL32.dll` IAT handle table.
+    /// Open `pakchunk99-Windows.ucas` Win32 handles stay alive in `asa-client-loader` across hot-reloads!
+    pub fn attach_hosted(host: &crate::host_abi::ClientHostApi) {
+        let Some(cfg) = VirtualUcasConfig::from_env() else {
+            return;
+        };
+        let Ok(engine) = VirtualUcasEngine::new(cfg) else {
+            return;
+        };
+        let boxed = Box::new(engine);
+        let ctx_ptr = (&*boxed as *const VirtualUcasEngine) as *mut c_void;
+        if let Ok(mut g) = HOSTED_ENGINE.write() {
+            *g = Some(boxed);
+        }
+        HOSTED_SLOT_COUNT.store((host.vucas_hooked_slots)(), Ordering::Release);
+        unsafe {
+            (host.set_vucas_reader)(ctx_ptr, Some(hosted_read_at_cb), Some(hosted_probe_size_cb));
+        }
+    }
+
+    /// Unregister payload's reader callback from `asa-client-loader` and drop pooled TCP connections,
+    /// leaving `asa-client-loader`'s open Win32 virtual `.ucas` handles completely intact for v2!
+    pub fn detach_hosted(host: Option<&crate::host_abi::ClientHostApi>) {
+        if let Some(h) = host {
+            unsafe {
+                (h.set_vucas_reader)(std::ptr::null_mut(), None, None);
+            }
+        }
+        if let Ok(mut g) = HOSTED_ENGINE.write() {
+            *g = None;
+        }
+        HOSTED_SLOT_COUNT.store(0, Ordering::Release);
+    }
+
     pub fn read_stats_snapshot() -> VirtualUcasStats {
+        if let Ok(g) = HOSTED_ENGINE.read() {
+            if let Some(e) = g.as_deref() {
+                return e.telemetry.snapshot();
+            }
+        }
         match ENGINE.get() {
             Some(e) => e.telemetry.snapshot(),
             None => VirtualUcasStats::default(),
         }
     }
 
+    pub fn last_error_snapshot() -> Option<String> {
+        if let Ok(g) = HOSTED_ENGINE.read() {
+            if let Some(e) = g.as_deref() {
+                return e.telemetry.last_error();
+            }
+        }
+        ENGINE.get().and_then(|e| e.telemetry.last_error())
+    }
+
     pub fn hooked_slot_count() -> usize {
-        HOOKED_SLOTS.load(Ordering::Acquire)
+        let hosted = HOSTED_SLOT_COUNT.load(Ordering::Acquire);
+        if hosted > 0 {
+            hosted
+        } else {
+            HOOKED_SLOTS.load(Ordering::Acquire)
+        }
     }
 }
 
 pub fn ensure_installed() {
     #[cfg(windows)]
     win_hooks::ensure_installed();
+}
+
+pub fn attach_hosted(host: &crate::host_abi::ClientHostApi) {
+    #[cfg(windows)]
+    win_hooks::attach_hosted(host);
+    #[cfg(not(windows))]
+    let _ = host;
+}
+
+pub fn detach_hosted(host: Option<&crate::host_abi::ClientHostApi>) {
+    #[cfg(windows)]
+    win_hooks::detach_hosted(host);
+    #[cfg(not(windows))]
+    let _ = host;
 }
 
 pub fn read_stats_snapshot() -> VirtualUcasStats {
@@ -1604,6 +1843,17 @@ pub fn read_stats_snapshot() -> VirtualUcasStats {
     #[cfg(not(windows))]
     {
         VirtualUcasStats::default()
+    }
+}
+
+pub fn last_error_snapshot() -> Option<String> {
+    #[cfg(windows)]
+    {
+        win_hooks::last_error_snapshot()
+    }
+    #[cfg(not(windows))]
+    {
+        None
     }
 }
 
@@ -2231,5 +2481,129 @@ mod tests {
         let _ = TcpStream::connect(addr);
         let _ = srv.join();
         let _ = std::fs::remove_file(&tmp_path);
+    }
+
+    #[test]
+    fn retry_backoff_recovers_from_502_reset_and_proxy_hot_restart_with_zero_errors() {
+        assert_eq!(RETRY_BACKOFF_MS, [50, 150, 400]);
+        assert!(is_retryable_http_error("HTTP 502 for Range bytes=0-63"));
+        assert!(is_retryable_http_error("connect 127.0.0.1:8088 failed: connection refused"));
+        assert!(is_retryable_http_error("unexpected EOF reading HTTP status line"));
+        assert!(!is_retryable_http_error("HTTP 404 for Range bytes=0-63"));
+        assert!(!is_retryable_http_error("HTTP 416 for Range bytes=0-63"));
+
+        // 1. Server returns 502 on attempt 1, drops socket (EOF) on attempt 2, succeeds 206 on attempt 3!
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind flaky proxy");
+        let addr = listener.local_addr().unwrap();
+        let attempts = Arc::new(AtomicU64::new(0));
+        let attempts_bg = attempts.clone();
+        let srv = thread::spawn(move || {
+            for _ in 0..3 {
+                let Ok((stream, _)) = listener.accept() else {
+                    break;
+                };
+                let n = attempts_bg.fetch_add(1, Ordering::AcqRel) + 1;
+                let mut writer = stream.try_clone().unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                    if line == "\r\n" || line == "\n" {
+                        break;
+                    }
+                    line.clear();
+                }
+                if n == 1 {
+                    let _ = writer.write_all(
+                        b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                    let _ = writer.flush();
+                } else if n == 2 {
+                    // Simulate abrupt connection drop / proxy kill mid-request
+                    drop(writer);
+                } else {
+                    let body = expected_slice(4096, 128);
+                    let hdr = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4096-4223/1048576\r\nContent-Length: 128\r\nConnection: keep-alive\r\n\r\n"
+                    );
+                    let _ = writer.write_all(hdr.as_bytes());
+                    let _ = writer.write_all(&body);
+                    let _ = writer.flush();
+                }
+            }
+        });
+
+        let cfg = VirtualUcasConfig {
+            endpoint: parse_http_url(&format!("http://{addr}/ucas/pakchunk99-Windows")).unwrap(),
+            target_filename: DEFAULT_VIRTUAL_UCAS_FILE.into(),
+            explicit_size: Some(1_048_576),
+            pool_size: 2,
+            overlay_path: None,
+            overlay_offset: None,
+        };
+        let eng = VirtualUcasEngine::new(cfg).unwrap();
+        let OpenOutcome::Opened(h) =
+            eng.open(r"C:\Game\pakchunk99-Windows.ucas", 0x8000_0000, 0x4000_0000)
+        else {
+            panic!("expected Opened");
+        };
+
+        let t0 = Instant::now();
+        let mut buf = vec![0u8; 128];
+        assert_eq!(eng.read_at(h, 4096, &mut buf), ReadAtOutcome::Bytes(128));
+        let elapsed_ms = t0.elapsed().as_millis();
+        assert_eq!(buf, expected_slice(4096, 128));
+        assert_eq!(attempts.load(Ordering::Acquire), 3);
+        assert!(
+            elapsed_ms >= 150,
+            "expected >=150ms backoff across 2 retries (50ms + 150ms), got {elapsed_ms}ms"
+        );
+        let snap = eng.telemetry.snapshot();
+        assert_eq!(snap.errors, 0, "transient proxy restart must recover with 0 vucas_errors");
+        assert_eq!(snap.reads, 1);
+
+        let _ = srv.join();
+    }
+
+    #[test]
+    fn retry_exhaustion_records_error_detail_and_fails_cleanly() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind dead proxy");
+        let addr = listener.local_addr().unwrap();
+        let attempts = Arc::new(AtomicU64::new(0));
+        let attempts_bg = attempts.clone();
+        let srv = thread::spawn(move || {
+            for _ in 0..4 {
+                let Ok((stream, _)) = listener.accept() else {
+                    break;
+                };
+                attempts_bg.fetch_add(1, Ordering::AcqRel);
+                let mut writer = stream.try_clone().unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                    if line == "\r\n" || line == "\n" {
+                        break;
+                    }
+                    line.clear();
+                }
+                let _ = writer.write_all(
+                    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+                let _ = writer.flush();
+            }
+        });
+
+        let client = HttpRangeClient::new(
+            parse_http_url(&format!("http://{addr}/ucas/pakchunk99-Windows")).unwrap(),
+            2,
+        )
+        .unwrap()
+        .with_retry_backoff_ms([5, 10, 15]);
+
+        let mut buf = [0u8; 64];
+        let err = client.read_range_into(0, &mut buf).unwrap_err();
+        assert!(err.contains("HTTP 502"), "expected HTTP 502 error, got {err}");
+        // 1 initial attempt + 3 retries = 4 total attempts
+        assert_eq!(attempts.load(Ordering::Acquire), 4);
+        let _ = srv.join();
     }
 }

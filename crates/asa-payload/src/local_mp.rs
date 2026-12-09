@@ -334,7 +334,31 @@ unsafe fn read_player_pos(pc: usize) -> Option<(usize, f64, f64, f64)> {
     }
 }
 
+const PERSIST_KEY_LOCAL_MP_SESSION: &str = "local_mp::session_state_v1";
+
+pub fn save_persistent_state() {
+    let pc = LAST_PLAYER_CONTROLLER.load(Ordering::Acquire) as u64;
+    if pc != 0 {
+        let _ = crate::persist::save_bytes(PERSIST_KEY_LOCAL_MP_SESSION, &pc.to_le_bytes());
+    }
+}
+
+pub fn restore_persistent_state() -> usize {
+    let Some(blob) = crate::persist::load_bytes(PERSIST_KEY_LOCAL_MP_SESSION) else {
+        return 0;
+    };
+    if blob.len() < 8 {
+        return 0;
+    }
+    let pc = u64::from_le_bytes(blob[..8].try_into().unwrap()) as usize;
+    if pc != 0 {
+        LAST_PLAYER_CONTROLLER.store(pc, Ordering::Release);
+    }
+    pc
+}
+
 pub fn flush_stats() {
+    save_persistent_state();
     if host().is_none() || !ENABLED.load(Ordering::Relaxed) {
         return;
     }

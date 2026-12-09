@@ -359,8 +359,87 @@ unsafe extern "C" fn hook_update_streaming_state_internal(state: usize, out_para
     unsafe { orig(state, out_params) };
 }
 
+const PERSIST_KEY_LANDSCAPE_CACHE: &str = "world_pop::landscape_cells_v1";
+
+pub fn encode_landscape_cache(map: &HashMap<usize, Vec<usize>>) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&(map.len() as u32).to_le_bytes());
+    for (&hash_ptr, cells) in map {
+        out.extend_from_slice(&(hash_ptr as u64).to_le_bytes());
+        out.extend_from_slice(&(cells.len() as u32).to_le_bytes());
+        for &c in cells {
+            out.extend_from_slice(&(c as u64).to_le_bytes());
+        }
+    }
+    out
+}
+
+pub fn decode_landscape_cache(bytes: &[u8]) -> Option<HashMap<usize, Vec<usize>>> {
+    if bytes.len() < 4 {
+        return None;
+    }
+    let mut cur = 0usize;
+    let n_maps = u32::from_le_bytes(bytes[cur..cur + 4].try_into().ok()?) as usize;
+    cur += 4;
+    let mut map = HashMap::with_capacity(n_maps);
+    for _ in 0..n_maps {
+        if cur + 12 > bytes.len() {
+            return None;
+        }
+        let hash_ptr = u64::from_le_bytes(bytes[cur..cur + 8].try_into().ok()?) as usize;
+        cur += 8;
+        let n_cells = u32::from_le_bytes(bytes[cur..cur + 4].try_into().ok()?) as usize;
+        cur += 4;
+        if cur + n_cells * 8 > bytes.len() {
+            return None;
+        }
+        let mut cells = Vec::with_capacity(n_cells);
+        for _ in 0..n_cells {
+            let c = u64::from_le_bytes(bytes[cur..cur + 8].try_into().ok()?) as usize;
+            cur += 8;
+            cells.push(c);
+        }
+        map.insert(hash_ptr, cells);
+    }
+    Some(map)
+}
+
+pub fn save_persistent_state() {
+    if let Ok(g) = LANDSCAPE_CELL_CACHE.lock() {
+        if let Some(map) = g.as_ref() {
+            if !map.is_empty() {
+                let blob = encode_landscape_cache(map);
+                let _ = crate::persist::save_bytes(PERSIST_KEY_LANDSCAPE_CACHE, &blob);
+            }
+        }
+    }
+}
+
+pub fn restore_persistent_state() -> usize {
+    let Some(blob) = crate::persist::load_bytes(PERSIST_KEY_LANDSCAPE_CACHE) else {
+        return 0;
+    };
+    let Some(map) = decode_landscape_cache(&blob) else {
+        return 0;
+    };
+    let total_cells: usize = map.values().map(Vec::len).sum();
+    if let Ok(mut g) = LANDSCAPE_CELL_CACHE.lock() {
+        *g = Some(map);
+    }
+    if total_cells > 0 {
+        STAT_LANDSCAPE_CELL_COUNT.store(total_cells as u64, Ordering::Relaxed);
+    }
+    total_cells
+}
+
 pub fn install(h: &HostApi) {
     EXE_BASE.store(h.exe_base, Ordering::Release);
+    let restored = restore_persistent_state();
+    if restored > 0 {
+        log(&format!(
+            "world_pop restored {restored} persistent LandscapeGrid cell handles across hot-reload"
+        ));
+    }
 
     let wp_disabled = std::env::var("ASA_NO_WP_STREAMING").ok().as_deref() == Some("1");
     let landscape_disabled =
@@ -430,5 +509,14 @@ mod tests {
         assert_eq!(VTABLE_OFF_FOR_EACH_CELLS_SOURCES, 0x2F8);
         assert_eq!(VTABLE_SLOT_FOR_EACH_CELLS_SOURCES, 95);
         assert_eq!(hooks::WP_UPDATE_STREAMING_STATE_INTERNAL.expected_bytes.len(), 19);
+    }
+
+    #[test]
+    fn landscape_cache_round_trips_for_hot_reload_persistence() {
+        let mut map = HashMap::new();
+        map.insert(0x7FF0_1234_0000usize, vec![0x1000, 0x2000, 0x3000]);
+        let blob = encode_landscape_cache(&map);
+        let decoded = decode_landscape_cache(&blob).expect("decode cache");
+        assert_eq!(decoded, map);
     }
 }

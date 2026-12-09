@@ -7,17 +7,23 @@ mod win_runtime {
     use std::fs::{OpenOptions, create_dir_all};
     use std::io::Write;
     use std::path::PathBuf;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
-    use crate::hooks::{read_telemetry_snapshot, refresh_readonly_cvar_snapshot};
+    use crate::hooks::{read_telemetry_snapshot, refresh_readonly_cvar_snapshot, take_cvar_drifts};
+    use crate::invariants::{InvariantCheckInput, check_and_emit_global};
     use crate::mem_audit::{
         compute_cpu_usage, dump_report as dump_mem_audit_report, is_iat_active as mem_iat_active,
         logical_cpu_count, query_process_cpu_times, query_process_memory_mb,
     };
     use crate::metrics::{FrameSample, FrameWindow, json_escape};
     use crate::sampler::{AlignedContext, RvaFrame, RvaHistogram};
-    use crate::virtual_ucas::{hooked_slot_count, read_stats_snapshot as read_vucas_stats};
+    use crate::virtual_ucas::{
+        hooked_slot_count, last_error_snapshot as read_vucas_last_error,
+        read_stats_snapshot as read_vucas_stats,
+    };
     use crate::vram::query_vram_snapshot;
     use crate::win_entry::asa_client_prof_is_active;
 
@@ -55,7 +61,9 @@ mod win_runtime {
     const UNW_FLAG_NHANDLER: u32 = 0;
 
     static STARTED: AtomicBool = AtomicBool::new(false);
+    static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
     static MAIN_TID: AtomicU32 = AtomicU32::new(0);
+    static WORKER_HANDLE: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
     #[repr(C)]
     struct RuntimeFunction {
@@ -118,9 +126,27 @@ mod win_runtime {
         {
             return;
         }
-        let _ = std::thread::Builder::new()
+        STOP_REQUESTED.store(false, Ordering::Release);
+        if let Ok(handle) = std::thread::Builder::new()
             .name("asa-client-prof".into())
-            .spawn(worker_main);
+            .spawn(worker_main)
+        {
+            if let Ok(mut g) = WORKER_HANDLE.lock() {
+                *g = Some(handle);
+            }
+        } else {
+            STARTED.store(false, Ordering::Release);
+        }
+    }
+
+    /// Cleanly stop and join the profiler worker thread before `FreeLibrary` during live hot-reload.
+    pub fn stop_and_join() {
+        STOP_REQUESTED.store(true, Ordering::Release);
+        let handle = WORKER_HANDLE.lock().ok().and_then(|mut g| g.take());
+        if let Some(h) = handle {
+            let _ = h.join();
+        }
+        STARTED.store(false, Ordering::Release);
     }
 
     fn resolve_output_path() -> PathBuf {
@@ -337,7 +363,7 @@ mod win_runtime {
 
         let mut stack_buf = [const { RvaFrame { module_base: 0, rva: 0 } }; 24];
 
-        while asa_client_prof_is_active() {
+        while asa_client_prof_is_active() && !STOP_REQUESTED.load(Ordering::Acquire) {
             let fc = unsafe { std::ptr::read_volatile((exe_base + RVA_GFRAME_COUNTER) as *const u64) };
             let now = Instant::now();
 
@@ -492,6 +518,14 @@ mod win_runtime {
                     prev_tsr_calls = hsnap.tsr_add_passes_calls;
 
                     let vsnap = read_vucas_stats();
+                    // Check runtime silent-failure invariants (NGX_DLSS_INIT_FAILED, VIRTUAL_UCAS_READ_ERROR, CVAR_DRIFT).
+                    let _ = check_and_emit_global(&InvariantCheckInput {
+                        frame_counter: fc,
+                        hooks: hsnap,
+                        vucas: vsnap,
+                        vucas_last_error: read_vucas_last_error(),
+                        cvar_drifts: take_cvar_drifts(),
+                    });
                     let _ = writeln!(
                         log_file,
                         "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"dlss_is_active\":{},\"dlss_begin_view\":{},\"dlss_passes\":{},\"ngx_evals\":{},\"tsr_passes\":{},\"nvngx_core\":{},\"nvngx_loaded\":{},\"sl_interposer\":{},\"sl_dlss_loaded\":{},\"grhi_vendor\":\"0x{:x}\",\"ngx_proton\":{},\"dlss_d3d12\":{},\"ngx_init_calls\":{},\"ngx_init_rc\":\"0x{:08x}\",\"mem_patches\":{},\"navmesh_caps\":{},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"ngx_en\":{},\"dlss_en\":{},\"dlss_sup\":{},\"dlss_sup_enum\":{},\"dlss_mode_enum\":{},\"fsr_en\":{},\"fsr_fi\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{},\"tex_pool_mb\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}],\"top_rt_leaf\":[{}],\"top_rhi_leaf\":[{}]}}",
@@ -638,4 +672,9 @@ pub fn record_main_thread_id() {
 pub fn ensure_started() {
     #[cfg(windows)]
     win_runtime::ensure_started();
+}
+
+pub fn stop_and_join() {
+    #[cfg(windows)]
+    win_runtime::stop_and_join();
 }
