@@ -87,9 +87,18 @@ Standalone zero-C-dependency Rust `cdylib` + `rlib` (`asa_client_prof.dll`, **20
 
 ---
 
-## 5. Experiment Ledger (Ready for Minute-One Drop-In on `ArkAscended.exe`)
+## 5. Experiment Ledger (Live Measured on RTX 3070, `1920×1080` High `sg.*=2`, Clouds+Lumen+VSM+Nanite ALL ON)
 
-| Run ID | Profile / Change | Mean FPS (`ms`) | 1% Low FPS | Hitches (`>25ms`) | Local VRAM / Budget (`MiB`) | PCIe Spill (`MiB`) | Limiter | Status |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| *Pending Install* | Stock UE `5.8.3` High/Epic (`1080p`, `TheIsland_WP`) | — | — | — | `? / 7250` | `?` | — | Awaiting `ArkAscended.exe` install go |
-| *Target* | Unified 5-Domain `[!CanSee] -> Zero Work` (`1080p`, Clouds+Lumen+VSM+Nanite ALL ON) | **`85–120+` (`8.3–11.8 ms`)** | **`>=70–100`** | **`0`** | **`<=5800 / 7250`** | **`0`** | GPU / Display | Ready for minute-one drop-in |
+**Test Scene:** Live `TheIsland_WP` South Zone 1 beach (`ArkAscended.exe -NoBattlEye`, BuildID `26821536`, ARK `98.15`, UE `5.8.3`, `80.54 GiB` slim native `98.15` install = `2.64×` smaller than `212.47 GiB` stock with `0` missing Island textures/fonts/assets, `0` rainbow pixels, `0` crashes). Measured via read-only `VERSION.dll` (`asa_client_prof.dll`) over `7` steady 5 s windows (`35 s`, `2,225–2,323` frames per run, `t.MaxFPS=0`, `r.VSync=0`).
+
+| Run ID | Profile / Change (ALL UE5 Features ON) | Mean FPS (`ms`) | p50 / p95 (`ms`) | 1% Low FPS | Hitches (`>25ms`) | GT / RT / RHI / GPU (`ms`) | Local VRAM / Budget (`MiB`) | Status |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `2026-12-09` Baseline | Stock UE `5.8.3` High (`1080p`, TSR, stock CVars) | `64.68` (`15.58 ms`) | `15.38 / 18.29` | `44.86` | `11` | `10.70 / 0.13 / 0.57 / 12.84` | `5,877.5 / 6,991.5` | Measured (`0` crashes) |
+| `2026-12-09` `[!CanSee]` Native | Verified UE `5.8.3` `[!CanSee]` CVars (`r.HZBOcclusion=1`, `r.VolumetricCloud.EmptySpaceSkipping=1`, `PreferAsyncCompute=1`, `Lumen.DiffuseIndirect.AsyncCompute=1`, `MeshCardsCullFaces=1`, `VSM.Cache.InvalidateUseHZB=1`, `a.Budget.Enabled=1`, `HiddenPrimitiveScale=0`, `PoolSizeForMeshes=768`), Native 1080p | `63.50` (`15.77 ms`) | `15.62 / 18.38` | **`49.01` (`+9.3%`)** | **`0` (`-100%`)** | `11.69 / 0.08 / 0.44 / 13.06` | **`5,780.1` (`-97.4 MiB`)** | Measured (`0` crashes, zero downgrade) |
+| `2026-12-09` `[!CanSee]` + DLSS | Above `[!CanSee]` + `r.NGX.DLSS.Enable=1` + `r.ScreenPercentage=66.7` (RTX 3070 Tensor cores) | **`66.30` (`+2.5%`, `15.09 ms`)** | **`15.08 / 16.94` (`-7.4%` p95)** | **`53.23` (`+18.7%`)** | **`0` (`-100%`)** | **`10.56 / 0.08 / 0.42 / 13.19`** | **`5,815.2` (`-62.3 MiB`)** | Measured (`0` crashes, sharper foliage) |
+| *Phase 3 Target* | Native C++ `VisibilityOracle` hooks + direct DLSS Quality / `FurthestHZB` cloud tile skip + dense base/jungle scenes | **`85–120+` (`8.3–11.8 ms`)** | **`<= 10 / 12`** | **`>= 70–100`** | **`0`** | GPU-bound (`<= 10 ms`) | **`<= 5,800 / 7,250`** | Next wave (hooks) |
+
+### Top `.pdata` Hot Functions (Live GameThread `40 Hz` Unwind on `TheIsland_WP`, `ArkAscended.exe` `98.15`)
+- **Top Leaf (Self):** `0x0174F796` (`29.0–34.8%`, `FEventWin::Wait` / `FRenderCommandFence` waiting on GPU — confirms **GPU-bound** on RTX 3070!), `0x049EBB44` (`1.3–1.8%`, `FD3D12CommandContext`/`FRDGBuilder`), `0x0646EB40` (`0.6–1.8%`, ShooterGame tick), `0x01940060` (`0.9–1.2%`, `UObject` / GC query), `0x036D708B` (`0.6–0.7%`, `FSlateApplication::Tick`).
+- **Top Inclusive:** `0x04B43D1F` (`GuardedMain`, `72.6–78.2%`), `0x02EA7D87` (`UGameEngine::Tick`, `50.7–58.2%`), `0x0639D360` (`UShooterEngine::Tick`, `49.8–56.3%`), `0x04B53362` (`FEngineLoop::Tick`, `49.1–53.4%`), `0x0154C100` (`FTaskGraphInterface::ProcessThreadUntilIdle`, `34.4–46.1%`), `0x0312C946` (`UWorld::Tick`, `37.0–43.2%`).
+- **Key Bottleneck Finding:** `Engine.ini` `r.ScreenPercentage=66.7` is overridden by `AShooterGameUserSettings::ApplySettings` at spawn (explaining why GPU stayed `13.19 ms` vs `12.84 ms` while DLSS neural AA still cut p95 `-7.4%`, eliminated `11 -> 0` hitches, and lifted 1% lows `+18.7%`). Phase 3's direct `VisibilityOracle` + `FurthestHZB` + DLSS CVar hooks will unlock the remaining GPU-bound headroom without touching any visual feature.

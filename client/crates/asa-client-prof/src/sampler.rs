@@ -41,6 +41,16 @@ impl RvaHistogram {
             .map(|(f, &c)| (f.clone(), c, (c as f64 / denom) * 100.0))
             .collect()
     }
+
+    pub fn top_leaf(&self, n: usize) -> Vec<(RvaFrame, u64, f64)> {
+        let mut v: Vec<_> = self.leaf_counts.iter().collect();
+        v.sort_by(|a, b| b.1.cmp(a.1));
+        let denom = self.total_samples.max(1) as f64;
+        v.into_iter()
+            .take(n)
+            .map(|(f, &c)| (f.clone(), c, (c as f64 / denom) * 100.0))
+            .collect()
+    }
 }
 
 /// 16-byte aligned Win64 CONTEXT (required by `GetThreadContext` / `RtlCaptureContext` on x64).

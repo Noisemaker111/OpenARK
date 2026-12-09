@@ -1,6 +1,13 @@
-// seed.test.ts — Offline unit tests for ASA client-seed manifest filtering and Steam appmanifest_2399830.acf generation.
+// seed.test.ts — Offline unit tests for ASA client-seed manifest filtering, Steam CDN chunk planning/decryption, and Steam appmanifest_2399830.acf generation.
 import { describe, expect, test } from "bun:test";
+import crypto from "node:crypto";
 import { filterSmallClientFiles, parseDepotManifest } from "./download-small";
+import {
+  decryptAndDecompressSteamChunk,
+  planSteamChunkTargets,
+  type SteamChunk,
+  type WantedBlock,
+} from "./fetch-native-patch";
 import { buildAppManifestAcf } from "./steam-manifest";
 
 const SAMPLE_MANIFEST = `
@@ -37,5 +44,56 @@ describe("client-seed offline invariants", () => {
     expect(acf).toContain('"AutoUpdateBehavior"\t\t"1"');
     expect(acf).toContain('"manifest"\t\t"2361110110825778296"');
     expect(acf).toContain('"SizeOnDisk"\t\t"27400000000"');
+  });
+
+  test("planSteamChunkTargets splits straddling Oodle blocks accurately across 1 MiB Steam chunks", () => {
+    const steamChunks: SteamChunk[] = [
+      { sha: "aa", off: 0, end: 1000, orig: 1000, comp: 500 },
+      { sha: "bb", off: 1000, end: 2000, orig: 1000, comp: 500 },
+      { sha: "cc", off: 2000, end: 3000, orig: 1000, comp: 500 },
+    ];
+    const blocks: WantedBlock[] = [
+      { origOff: 900, compSize: 250, end: 1150 }, // straddles chunk 0 & 1
+      { origOff: 2100, compSize: 100, end: 2200 }, // inside chunk 2
+    ];
+    const planned = planSteamChunkTargets(steamChunks, blocks);
+    expect(planned.length).toBe(3);
+    // Simulate reassembly from raw Steam chunk payloads
+    const rawPayloads = [
+      Buffer.alloc(1000, 0x11),
+      Buffer.alloc(1000, 0x22),
+      Buffer.alloc(1000, 0x33),
+    ];
+    const out = blocks.map((b) => Buffer.alloc(b.compSize));
+    planned.forEach((p, idx) => {
+      for (const t of p.targets) {
+        rawPayloads[idx].copy(out[t.blockIdx], t.dstOff, t.srcOff, t.srcOff + t.len);
+      }
+    });
+    expect(out[0].subarray(0, 100).every((x) => x === 0x11)).toBe(true);
+    expect(out[0].subarray(100, 250).every((x) => x === 0x22)).toBe(true);
+    expect(out[1].every((x) => x === 0x33)).toBe(true);
+  });
+
+  test("decryptAndDecompressSteamChunk round-trips AES-256-ECB+CBC + VSZa zstd", () => {
+    const key = crypto.randomBytes(32);
+    const iv = crypto.randomBytes(16);
+    const plain = Buffer.alloc(4096);
+    for (let i = 0; i < plain.length; i++) plain[i] = (i * 37) & 0xff;
+    const zstd = Buffer.from(Bun.zstdCompressSync(plain));
+    const vsza = Buffer.concat([
+      Buffer.from("VSZa", "ascii"),
+      Buffer.alloc(4), // header crc placeholder
+      zstd,
+      Buffer.alloc(12), // footer crc/size/flags
+      Buffer.from("zsv", "ascii"),
+    ]);
+    const eIv = crypto.createCipheriv("aes-256-ecb", key, null);
+    eIv.setAutoPadding(false);
+    const encIv = Buffer.concat([eIv.update(iv), eIv.final()]);
+    const eBody = crypto.createCipheriv("aes-256-cbc", key, iv);
+    const encBody = Buffer.concat([eBody.update(vsza), eBody.final()]);
+    const decoded = decryptAndDecompressSteamChunk(Buffer.concat([encIv, encBody]), key, plain.length);
+    expect(decoded.equals(plain)).toBe(true);
   });
 });

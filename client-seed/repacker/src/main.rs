@@ -1,12 +1,16 @@
-// main.rs — Zero-decompress UE 5.8.3 IoStore v8 (.utoc/.ucas) Oodle-passthrough repacker (pure std, 0 crate deps).
+// main.rs — Zero-decompress UE 5.8.3 IoStore v8 (.utoc/.ucas) Oodle-passthrough repacker & FIoContainerHeader v5 patcher.
 // Copies raw Oodle-compressed 64 KiB blocks verbatim at NVMe speed, rebuilds v8 perfect hash + directory index,
-// emits cold-blocks.jsonl for dropped chunks, and verifies 100% perfect-hash lookups & block bounds.
+// filters & rebuilds FIoContainerHeader v5, emits cold-blocks.jsonl for dropped chunks, and verifies 100% integrity.
 
-use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+mod container_header;
+
+use std::collections::{HashMap, HashSet};
+use std::fs::{File, OpenOptions};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+use container_header::IoContainerHeader;
 
 const UTOC_MAGIC: [u8; 16] = *b"-==--==--==--==-";
 const UTOC_HEADER_SIZE: u32 = 144;
@@ -24,6 +28,9 @@ struct IoChunkId {
 }
 
 impl IoChunkId {
+    fn chunk_id_u64(&self) -> u64 {
+        u64::from_le_bytes(self.raw[0..8].try_into().unwrap())
+    }
     fn chunk_type(&self) -> u8 {
         self.raw[11]
     }
@@ -685,6 +692,415 @@ impl Utoc {
         f.flush().map_err(|e| e.to_string())?;
         Ok(())
     }
+
+    fn find_container_header_index(&self) -> Option<usize> {
+        self.chunk_ids.iter().position(|id| id.chunk_type() == 6)
+    }
+
+    fn read_chunk(&self, ucas: &mut File, entry_idx: usize) -> Result<Vec<u8>, String> {
+        let ol = self
+            .offset_lengths
+            .get(entry_idx)
+            .ok_or_else(|| format!("entry_idx {entry_idx} out of range"))?;
+        let bs = self.header.compression_block_size as u64;
+        if ol.length == 0 {
+            return Ok(Vec::new());
+        }
+        let fb = (ol.offset / bs) as usize;
+        let lb = ((ol.offset + ol.length - 1) / bs) as usize;
+        let mut out = Vec::with_capacity(ol.length as usize);
+        let mut offset_in_first = (ol.offset % bs) as usize;
+        let mut remaining = ol.length as usize;
+        let mut raw_buf = Vec::new();
+        for bi in fb..=lb {
+            if remaining == 0 {
+                break;
+            }
+            let blk = self
+                .compression_blocks
+                .get(bi)
+                .ok_or_else(|| format!("block {bi} out of range"))?;
+            raw_buf.resize(blk.compressed_size as usize, 0);
+            ucas.seek(SeekFrom::Start(blk.offset))
+                .map_err(|e| format!("seek ucas {}: {e}", blk.offset))?;
+            ucas.read_exact(&mut raw_buf)
+                .map_err(|e| format!("read ucas block {bi}: {e}"))?;
+            let decoded = if blk.compression_method_index == 0 {
+                if raw_buf.len() != blk.uncompressed_size as usize {
+                    return Err(format!(
+                        "raw block {bi} size mismatch: {} != {}",
+                        raw_buf.len(),
+                        blk.uncompressed_size
+                    ));
+                }
+                raw_buf.clone()
+            } else {
+                let method = self
+                    .compression_methods
+                    .get((blk.compression_method_index - 1) as usize)
+                    .map(String::as_str)
+                    .unwrap_or("unknown");
+                if !method.eq_ignore_ascii_case("oodle") {
+                    return Err(format!("unsupported compression method {method:?}"));
+                }
+                let mut dec = vec![0u8; blk.uncompressed_size as usize];
+                let mut extractor = oozextract::Extractor::new();
+                let written = extractor
+                    .read_from_slice(&raw_buf, &mut dec)
+                    .map_err(|e| format!("oodle decode block {bi}: {e:?}"))?;
+                if written != blk.uncompressed_size as usize {
+                    return Err(format!(
+                        "oodle block {bi} decoded {written} != {}",
+                        blk.uncompressed_size
+                    ));
+                }
+                dec
+            };
+            let take = remaining.min(decoded.len().saturating_sub(offset_in_first));
+            out.extend_from_slice(&decoded[offset_in_first..offset_in_first + take]);
+            remaining -= take;
+            offset_in_first = 0;
+        }
+        Ok(out)
+    }
+
+    fn verify_chunk_hash(&self, ucas: &mut File, entry_idx: usize) -> Result<bool, String> {
+        let data = self.read_chunk(ucas, entry_idx)?;
+        let computed = io_hash_blake3_160(&data);
+        let stored = self.metas.get(entry_idx).ok_or("missing meta")?.io_hash;
+        Ok(computed == stored)
+    }
+}
+
+fn io_hash_blake3_160(data: &[u8]) -> [u8; 20] {
+    let digest = blake3::hash(data);
+    let mut out = [0u8; 20];
+    out.copy_from_slice(&digest.as_bytes()[..20]);
+    out
+}
+
+/// Patch a slim `.utoc` + `.ucas` pair in place by filtering its `FIoContainerHeader` v5 chunk to
+/// ONLY packages whose `ExportBundleData` chunk is locally present.
+/// Writes uncompressed 16-byte-aligned blocks (compression_method_index=0) + 16-byte EOF padding,
+/// updates `OffsetAndLength`, `CompressedBlockEntry`s, and BLAKE3-160 `FIoHash`, and verifies 100% integrity.
+fn patch_container_header_in_place(
+    utoc_path: &Path,
+    ucas_path: &Path,
+    backup_dir: Option<&Path>,
+    from_header_path: Option<&Path>,
+) -> Result<(container_header::FilterStats, usize, usize), String> {
+    let mut utoc = Utoc::from_file(utoc_path)?;
+    let hdr_idx = utoc
+        .find_container_header_index()
+        .ok_or("no ContainerHeader chunk (type 6) found in utoc")?;
+
+    let orig_hdr_bytes = if let Some(fp) = from_header_path {
+        std::fs::read(fp).map_err(|e| format!("read from_header {}: {e}", fp.display()))?
+    } else {
+        let mut ucas = File::open(ucas_path).map_err(|e| format!("open ucas: {e}"))?;
+        let bytes = utoc.read_chunk(&mut ucas, hdr_idx)?;
+        let orig_hash = io_hash_blake3_160(&bytes);
+        if let Some(m) = utoc.metas.get(hdr_idx) {
+            if m.io_hash != orig_hash {
+                return Err(format!(
+                    "original ContainerHeader BLAKE3-160 mismatch: stored={} computed={}",
+                    hex_bytes(&m.io_hash),
+                    hex_bytes(&orig_hash)
+                ));
+            }
+        }
+        bytes
+    };
+
+    if let Some(bdir) = backup_dir {
+        std::fs::create_dir_all(bdir).map_err(|e| format!("mkdir backup: {e}"))?;
+        let bak_utoc = bdir.join("pakchunk0-Windows.pre-header-patch.utoc");
+        if !bak_utoc.exists() {
+            std::fs::copy(utoc_path, &bak_utoc).map_err(|e| format!("backup utoc: {e}"))?;
+        }
+        let bak_hdr = bdir.join("ContainerHeader.orig.bin");
+        if !bak_hdr.exists() {
+            std::fs::write(&bak_hdr, &orig_hdr_bytes).map_err(|e| format!("backup hdr: {e}"))?;
+        }
+    }
+
+    let parsed = IoContainerHeader::parse(&orig_hdr_bytes)?;
+    let present_pkgs: HashSet<u64> = utoc
+        .chunk_ids
+        .iter()
+        .filter(|id| id.chunk_type() == 1)
+        .map(|id| id.chunk_id_u64())
+        .collect();
+
+    let (filtered, stats) = parsed.filter_to_present(&present_pkgs);
+    let new_hdr_bytes = filtered.encode();
+    // Self-check round-trip before touching disk.
+    let reparsed_hdr = IoContainerHeader::parse(&new_hdr_bytes)?;
+    if reparsed_hdr != filtered {
+        return Err("filtered FIoContainerHeader round-trip mismatch".into());
+    }
+
+    let bs = utoc.header.compression_block_size as u64;
+    let old_ol = utoc.offset_lengths[hdr_idx];
+    let old_fb = (old_ol.offset / bs) as usize;
+    let old_lb = if old_ol.length == 0 {
+        old_fb
+    } else {
+        ((old_ol.offset + old_ol.length - 1) / bs) as usize
+    };
+    let old_is_last_blocks = old_ol.length > 0 && old_lb + 1 == utoc.compression_blocks.len();
+
+    let mut ucas_rw = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(ucas_path)
+        .map_err(|e| format!("open ucas rw: {e}"))?;
+
+    // If ContainerHeader is already the final chunk in compression_blocks AND at physical EOF,
+    // overwrite from its original first physical block offset and truncate cleanly (saves disk space!).
+    // Otherwise append cleanly to EOF.
+    let mut phys_off = if old_is_last_blocks {
+        let first_phys = utoc.compression_blocks[old_fb].offset;
+        utoc.compression_blocks.truncate(old_fb);
+        ucas_rw
+            .seek(SeekFrom::Start(first_phys))
+            .map_err(|e| format!("seek ucas: {e}"))?;
+        first_phys
+    } else {
+        let end = ucas_rw
+            .seek(SeekFrom::End(0))
+            .map_err(|e| format!("seek ucas end: {e}"))?;
+        end
+    };
+
+    let new_first_block = utoc.compression_blocks.len();
+    let new_logical_off = (new_first_block as u64) * bs;
+
+    // Write uncompressed 64 KiB blocks (compression_method_index = 0), each 16-byte aligned!
+    let mut cursor = 0usize;
+    let bs_usize = bs as usize;
+    while cursor < new_hdr_bytes.len() {
+        let pad = ((16 - (phys_off % 16)) % 16) as usize;
+        if pad > 0 {
+            ucas_rw
+                .write_all(&[0u8; 16][..pad])
+                .map_err(|e| format!("pad ucas block: {e}"))?;
+            phys_off += pad as u64;
+        }
+        let end = (cursor + bs_usize).min(new_hdr_bytes.len());
+        let slice = &new_hdr_bytes[cursor..end];
+        ucas_rw
+            .write_all(slice)
+            .map_err(|e| format!("write hdr block: {e}"))?;
+        utoc.compression_blocks.push(CompressedBlockEntry {
+            offset: phys_off,
+            compressed_size: slice.len() as u32,
+            uncompressed_size: slice.len() as u32,
+            compression_method_index: 0,
+        });
+        phys_off += slice.len() as u64;
+        cursor = end;
+    }
+
+    // Pad final EOF to 16-byte AES boundary!
+    let eof_pad = ((16 - (phys_off % 16)) % 16) as usize;
+    if eof_pad > 0 {
+        ucas_rw
+            .write_all(&[0u8; 16][..eof_pad])
+            .map_err(|e| format!("pad ucas eof: {e}"))?;
+        phys_off += eof_pad as u64;
+    }
+    ucas_rw
+        .set_len(phys_off)
+        .map_err(|e| format!("truncate ucas: {e}"))?;
+    ucas_rw.sync_all().map_err(|e| format!("sync ucas: {e}"))?;
+    drop(ucas_rw);
+
+    utoc.offset_lengths[hdr_idx] = OffsetAndLength {
+        offset: new_logical_off,
+        length: new_hdr_bytes.len() as u64,
+    };
+    if let Some(m) = utoc.metas.get_mut(hdr_idx) {
+        m.io_hash = io_hash_blake3_160(&new_hdr_bytes);
+        m.flags = 0; // uncompressed raw blocks
+    }
+
+    // Atomic-ish utoc write via tmp + rename
+    let tmp_utoc = utoc_path.with_extension("utoc.tmp");
+    utoc.write_to_file(&tmp_utoc)?;
+    std::fs::rename(&tmp_utoc, utoc_path).map_err(|e| format!("rename utoc: {e}"))?;
+
+    // Full post-patch verification
+    let verified = Utoc::from_file(utoc_path)?;
+    let ucas_len = std::fs::metadata(ucas_path)
+        .map_err(|e| e.to_string())?
+        .len();
+    if ucas_len % 16 != 0 {
+        return Err(format!("ucas_len {ucas_len} not 16-byte aligned!"));
+    }
+    for (i, id) in verified.chunk_ids.iter().enumerate() {
+        if verified.lookup_chunk_index(id) != Some(i) {
+            return Err(format!("perfect hash mismatch at chunk {i}"));
+        }
+    }
+    for (bi, blk) in verified.compression_blocks.iter().enumerate() {
+        if blk.offset % 16 != 0 {
+            return Err(format!("block {bi} offset {} not 16B aligned", blk.offset));
+        }
+        if blk.offset + blk.compressed_size as u64 > ucas_len {
+            return Err(format!("block {bi} exceeds ucas_len"));
+        }
+    }
+    let v_hdr_idx = verified
+        .find_container_header_index()
+        .ok_or("verified utoc missing ContainerHeader")?;
+    let mut v_ucas = File::open(ucas_path).map_err(|e| e.to_string())?;
+    if !verified.verify_chunk_hash(&mut v_ucas, v_hdr_idx)? {
+        return Err("verified ContainerHeader BLAKE3-160 hash mismatch".into());
+    }
+    let v_hdr_bytes = verified.read_chunk(&mut v_ucas, v_hdr_idx)?;
+    let v_parsed = IoContainerHeader::parse(&v_hdr_bytes)?;
+    if v_parsed != filtered {
+        return Err("verified ContainerHeader parse mismatch".into());
+    }
+
+    Ok((stats, orig_hdr_bytes.len(), new_hdr_bytes.len()))
+}
+
+fn cmd_inspect_header(utoc_path: &Path, orig_utoc_path: Option<&Path>) -> Result<(), String> {
+    let t0 = Instant::now();
+    let utoc = Utoc::from_file(utoc_path)?;
+    let ucas_path = utoc_path.with_extension("ucas");
+    let mut ucas = File::open(&ucas_path).map_err(|e| format!("open ucas: {e}"))?;
+    let hdr_idx = utoc
+        .find_container_header_index()
+        .ok_or("no ContainerHeader chunk found")?;
+    let ol = utoc.offset_lengths[hdr_idx];
+    let bs = utoc.header.compression_block_size as u64;
+    let fb = (ol.offset / bs) as usize;
+    let lb = ((ol.offset + ol.length - 1) / bs) as usize;
+    let hdr_bytes = utoc.read_chunk(&mut ucas, hdr_idx)?;
+    let hash_ok = utoc.metas.get(hdr_idx).map(|m| m.io_hash) == Some(io_hash_blake3_160(&hdr_bytes));
+
+    println!(
+        "ContainerHeader chunk idx={hdr_idx} len={} B blocks={fb}..={lb} (total_blocks={}) hash_ok={hash_ok}",
+        hdr_bytes.len(),
+        utoc.compression_blocks.len()
+    );
+    let hdr = IoContainerHeader::parse(&hdr_bytes)?;
+    println!(
+        "Parsed FIoContainerHeader v{} container_id=0x{:016x} packages={} opt_packages={} redirects_name_map={} B localized={} redirects={} soft_refs={}",
+        hdr.version,
+        hdr.container_id,
+        hdr.package_ids.len(),
+        hdr.optional_segment_package_ids.len(),
+        hdr.redirects_name_map_raw.len(),
+        hdr.localized_packages.len(),
+        hdr.package_redirects.len(),
+        hdr.soft_package_references
+            .as_ref()
+            .map(|s| format!("present={} ids={} idx_bytes={}", s.contains_soft_package_references, s.package_ids.len(), s.package_indices.len()))
+            .unwrap_or_else(|| "none".into()),
+    );
+
+    // Round-trip check
+    let reencoded = hdr.encode();
+    let reparsed = IoContainerHeader::parse(&reencoded)?;
+    println!(
+        "Round-trip: exact_bytes={} (orig={} B, reencoded={} B), struct_eq={}",
+        reencoded == hdr_bytes,
+        hdr_bytes.len(),
+        reencoded.len(),
+        reparsed == hdr
+    );
+
+    // Check local ExportBundleData coverage + dangling imports!
+    let present_pkgs: HashSet<u64> = utoc
+        .chunk_ids
+        .iter()
+        .filter(|id| id.chunk_type() == 1)
+        .map(|id| id.chunk_id_u64())
+        .collect();
+    let mut pkg_to_path: HashMap<u64, String> = HashMap::new();
+    if let Some(op) = orig_utoc_path {
+        let orig = Utoc::from_file(op)?;
+        for f in &orig.files {
+            if let Some(id) = orig.chunk_ids.get(f.toc_entry_index as usize) {
+                if id.chunk_type() == 1 {
+                    pkg_to_path.entry(id.chunk_id_u64()).or_insert_with(|| f.path.clone());
+                }
+            }
+        }
+    } else {
+        for f in &utoc.files {
+            if let Some(id) = utoc.chunk_ids.get(f.toc_entry_index as usize) {
+                if id.chunk_type() == 1 {
+                    pkg_to_path.entry(id.chunk_id_u64()).or_insert_with(|| f.path.clone());
+                }
+            }
+        }
+    }
+
+    let mut missing_imp_counts: HashMap<u64, (usize, Vec<String>)> = HashMap::new();
+    let mut kept_with_missing_imp = 0usize;
+    let mut total_missing_refs = 0usize;
+    for (&pkg_id, entry) in hdr.package_ids.iter().zip(hdr.store_entries.iter()) {
+        if !present_pkgs.contains(&pkg_id) {
+            continue;
+        }
+        let mut had_miss = false;
+        for &imp in &entry.imported_packages {
+            if !present_pkgs.contains(&imp) {
+                had_miss = true;
+                total_missing_refs += 1;
+                let e = missing_imp_counts.entry(imp).or_insert_with(|| (0, Vec::new()));
+                e.0 += 1;
+                if e.1.len() < 3 {
+                    let importer_path = pkg_to_path
+                        .get(&pkg_id)
+                        .cloned()
+                        .unwrap_or_else(|| format!("0x{pkg_id:016x}"));
+                    e.1.push(importer_path);
+                }
+            }
+        }
+        if had_miss {
+            kept_with_missing_imp += 1;
+        }
+    }
+
+    let (filtered, stats) = hdr.filter_to_present(&present_pkgs);
+    let filtered_bytes = filtered.encode();
+    println!(
+        "Filter preview: packages {} -> {} (dropped {}), imports kept={} pruned={}, localized {} -> {}, redirects {} -> {}, new_size={} B ({} ms)",
+        stats.orig_packages,
+        stats.kept_packages,
+        stats.dropped_packages,
+        stats.kept_imported_refs,
+        stats.pruned_imported_refs,
+        stats.orig_localized,
+        stats.kept_localized,
+        stats.orig_redirects,
+        stats.kept_redirects,
+        filtered_bytes.len(),
+        t0.elapsed().as_millis(),
+    );
+    println!(
+        "Dangling imports from KEPT packages: {} kept packages reference {} unique missing packages ({} total refs)",
+        kept_with_missing_imp,
+        missing_imp_counts.len(),
+        total_missing_refs
+    );
+    let mut top: Vec<_> = missing_imp_counts.into_iter().collect();
+    top.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+    for (imp_id, (cnt, sample_importers)) in top.into_iter().take(35) {
+        let p = pkg_to_path
+            .get(&imp_id)
+            .map(String::as_str)
+            .unwrap_or("<unknown>");
+        println!("  missing_refs={cnt:>5}  0x{imp_id:016x}  {p}  (e.g. from: {:?})", sample_importers);
+    }
+    Ok(())
 }
 
 const DROP_PREFIXES: &[&str] = &[
@@ -860,16 +1276,1426 @@ fn hex_bytes(b: &[u8]) -> String {
     s
 }
 
+fn cmd_check_server_compat(
+    slim_utoc_path: &Path,
+    orig_client_utoc_path: &Path,
+    server_utoc_path: &Path,
+    orig_hdr_path: &Path,
+) -> Result<(), String> {
+    let slim = Utoc::from_file(slim_utoc_path)?;
+    let orig_client = Utoc::from_file(orig_client_utoc_path)?;
+    let server = Utoc::from_file(server_utoc_path)?;
+    let orig_hdr = IoContainerHeader::parse(
+        &std::fs::read(orig_hdr_path).map_err(|e| format!("read orig hdr: {e}"))?,
+    )?;
+
+    // 1. Compare BLAKE3-160 io_hash of shared ExportBundleData chunks between Client and Server!
+    let mut client_hashes: HashMap<u64, ([u8; 20], u64)> = HashMap::new();
+    let mut client_paths: HashMap<u64, String> = HashMap::new();
+    for (i, id) in orig_client.chunk_ids.iter().enumerate() {
+        if id.chunk_type() == 1 {
+            client_hashes.insert(id.chunk_id_u64(), (orig_client.metas[i].io_hash, orig_client.offset_lengths[i].length));
+        }
+    }
+    for f in &orig_client.files {
+        if let Some(id) = orig_client.chunk_ids.get(f.toc_entry_index as usize) {
+            if id.chunk_type() == 1 {
+                client_paths.entry(id.chunk_id_u64()).or_insert_with(|| f.path.clone());
+            }
+        }
+    }
+
+    let mut server_pkgs: HashMap<u64, usize> = HashMap::new();
+    for (i, id) in server.chunk_ids.iter().enumerate() {
+        if id.chunk_type() == 1 {
+            server_pkgs.insert(id.chunk_id_u64(), i);
+        }
+    }
+
+    let mut total_shared = 0usize;
+    let mut exact_hash_match = 0usize;
+    let mut structs_shared = 0usize;
+    let mut structs_exact = 0usize;
+    for (&pkg_id, &si) in &server_pkgs {
+        if let Some(&(chash, _)) = client_hashes.get(&pkg_id) {
+            total_shared += 1;
+            let same = server.metas[si].io_hash == chash;
+            if same {
+                exact_hash_match += 1;
+            }
+            if let Some(p) = client_paths.get(&pkg_id) {
+                let base = p.rsplit('/').next().unwrap_or(p);
+                if base.starts_with("S_") || base.starts_with("E_") || base.contains("Struct") || base.contains("Enum") {
+                    structs_shared += 1;
+                    if same {
+                        structs_exact += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "Client vs Server ExportBundleData overlap: shared={total_shared}, exact_BLAKE3_identical={exact_hash_match} ({:.1}%)",
+        (exact_hash_match as f64 / total_shared.max(1) as f64) * 100.0
+    );
+    println!(
+        "  Structs/Enums (S_*/E_*/*Struct*/*Enum*): shared={structs_shared}, exact_BLAKE3_identical={structs_exact} ({:.1}%)",
+        (structs_exact as f64 / structs_shared.max(1) as f64) * 100.0
+    );
+
+    // 2. Compute transitive closure of missing imports starting from slim's kept ExportBundleData packages!
+    let present: HashSet<u64> = slim
+        .chunk_ids
+        .iter()
+        .filter(|id| id.chunk_type() == 1)
+        .map(|id| id.chunk_id_u64())
+        .collect();
+    let mut pkg_imports: HashMap<u64, &[u64]> = HashMap::new();
+    for (&pid, entry) in orig_hdr.package_ids.iter().zip(orig_hdr.store_entries.iter()) {
+        pkg_imports.insert(pid, &entry.imported_packages);
+    }
+
+    let mut needed: HashSet<u64> = HashSet::new();
+    let mut queue: Vec<u64> = present.iter().copied().collect();
+    while let Some(pid) = queue.pop() {
+        if let Some(imps) = pkg_imports.get(&pid) {
+            for &imp in *imps {
+                if !present.contains(&imp) && needed.insert(imp) {
+                    queue.push(imp);
+                }
+            }
+        }
+    }
+
+    let mut in_server = 0usize;
+    let mut in_server_exact_hash = 0usize;
+    let mut in_server_comp_bytes = 0u64;
+    let mut in_server_uncomp_bytes = 0u64;
+    let mut not_in_server = 0usize;
+    let bs = server.header.compression_block_size as u64;
+    let mut found_cloud_struct = false;
+
+    for &pid in &needed {
+        if let Some(&si) = server_pkgs.get(&pid) {
+            in_server += 1;
+            let ol = server.offset_lengths[si];
+            in_server_uncomp_bytes += ol.length;
+            if ol.length > 0 {
+                let fb = (ol.offset / bs) as usize;
+                let lb = ((ol.offset + ol.length - 1) / bs) as usize;
+                for bi in fb..=lb {
+                    in_server_comp_bytes += server.compression_blocks[bi].compressed_size as u64;
+                }
+            }
+            if let Some(&(chash, _)) = client_hashes.get(&pid) {
+                if server.metas[si].io_hash == chash {
+                    in_server_exact_hash += 1;
+                }
+            }
+            if let Some(p) = client_paths.get(&pid) {
+                if p.contains("S_SE_CloudMapSequence") {
+                    found_cloud_struct = true;
+                    let same = client_hashes.get(&pid).map(|&(ch, cl)| (server.metas[si].io_hash == ch, cl, ol.length));
+                    println!("  FOUND S_SE_CloudMapSequence in server! path={p} id=0x{pid:016x} client_match={same:?}");
+                }
+            }
+        } else {
+            not_in_server += 1;
+        }
+    }
+    println!(
+        "Transitive missing import closure: total_needed={} | found_in_server={} (exact_BLAKE3_match={}, {:.1}%) | not_in_server={} | server_comp={:.2} MB uncomp={:.2} MB | found_S_SE_CloudMapSequence={}",
+        needed.len(),
+        in_server,
+        in_server_exact_hash,
+        (in_server_exact_hash as f64 / in_server.max(1) as f64) * 100.0,
+        not_in_server,
+        in_server_comp_bytes as f64 / 1e6,
+        in_server_uncomp_bytes as f64 / 1e6,
+        found_cloud_struct,
+    );
+    Ok(())
+}
+
+/// Build a supplemental UE 5.8.3 IoStore v8 container (e.g. `pakchunk99-Windows.{utoc,ucas}`)
+/// containing missing `ExportBundleData` transitive imports sourced from local `WindowsServer` containers
+/// (0 GCP spend, raw Oodle block passthrough, 16-byte aligned, unique ContainerId, filtered FIoContainerHeader v5).
+fn is_schema_or_code_asset(path: &str) -> bool {
+    let base = path.rsplit('/').next().unwrap_or(path);
+    let l = path.to_ascii_lowercase();
+    let bl = base.to_ascii_lowercase();
+    // Exclude audio waves/cues, animations, meshes, textures, materials, and structure items.
+    if l.contains("/sounds/")
+        || l.contains("/sound/")
+        || l.contains("/sfx/")
+        || l.contains("/animation/")
+        || l.contains("/animations/")
+        || bl.contains("_cue.")
+        || bl.contains("montage")
+        || bl.contains("primalitemstructure")
+    {
+        return l.contains("/soundclassesandmixes/");
+    }
+    // Match true Blueprint UUserDefinedStruct / UEnum assets (case-sensitive S_/E_/ST_ prefixes).
+    base.starts_with("S_")
+        || base.starts_with("E_")
+        || base.starts_with("ST_")
+        || base.starts_with("Struct_")
+        || base.starts_with("Enum_")
+        || bl.contains("_struct")
+        || bl.contains("_enum")
+}
+
+fn build_supplement_container(
+    slim_utoc_path: &Path,
+    orig_hdr_path: &Path,
+    server_paks_dir: &Path,
+    out_dir: &Path,
+    stem: &str,
+    schemas_only: bool,
+) -> Result<(usize, usize, u64), String> {
+    let t0 = Instant::now();
+    let slim = Utoc::from_file(slim_utoc_path)?;
+    let orig_hdr = IoContainerHeader::parse(
+        &std::fs::read(orig_hdr_path).map_err(|e| format!("read orig hdr: {e}"))?,
+    )?;
+
+    let present: HashSet<u64> = slim
+        .chunk_ids
+        .iter()
+        .filter(|id| id.chunk_type() == 1)
+        .map(|id| id.chunk_id_u64())
+        .collect();
+
+    let mut pkg_imports: HashMap<u64, &[u64]> = HashMap::new();
+    for (&pid, entry) in orig_hdr.package_ids.iter().zip(orig_hdr.store_entries.iter()) {
+        pkg_imports.insert(pid, &entry.imported_packages);
+    }
+
+    let mut needed: HashSet<u64> = HashSet::new();
+    let mut queue: Vec<u64> = present.iter().copied().collect();
+    while let Some(pid) = queue.pop() {
+        if let Some(imps) = pkg_imports.get(&pid) {
+            for &imp in *imps {
+                if !present.contains(&imp) && needed.insert(imp) {
+                    queue.push(imp);
+                }
+            }
+        }
+    }
+
+    // Scan all pakchunk*-WindowsServer.utoc files in server_paks_dir (pakchunk0 first).
+    let mut srv_utocs: Vec<PathBuf> = std::fs::read_dir(server_paks_dir)
+        .map_err(|e| format!("read_dir {}: {e}", server_paks_dir.display()))?
+        .filter_map(|e| e.ok().map(|x| x.path()))
+        .filter(|p| {
+            p.extension().and_then(|s| s.to_str()) == Some("utoc")
+                && p.file_name()
+                    .and_then(|s| s.to_str())
+                    .map(|n| n.starts_with("pakchunk"))
+                    .unwrap_or(false)
+        })
+        .collect();
+    srv_utocs.sort();
+
+    let mut found_sources: HashMap<u64, (usize, usize)> = HashMap::new(); // pkg_id -> (utoc_idx, chunk_idx)
+    let mut loaded_utocs: Vec<(PathBuf, Utoc, IoContainerHeader)> = Vec::new();
+    let mut srv_entries_by_pkg: HashMap<u64, container_header::PackageStoreEntry> = HashMap::new();
+    let mut srv_paths_by_pkg: HashMap<u64, String> = HashMap::new();
+
+    for upath in srv_utocs {
+        let utoc = Utoc::from_file(&upath)?;
+        let hdr_idx = match utoc.find_container_header_index() {
+            Some(h) => h,
+            None => continue,
+        };
+        let mut ucas = File::open(upath.with_extension("ucas")).map_err(|e| format!("open ucas: {e}"))?;
+        let hdr_bytes = utoc.read_chunk(&mut ucas, hdr_idx)?;
+        let srv_hdr = IoContainerHeader::parse(&hdr_bytes)?;
+        let u_idx = loaded_utocs.len();
+
+        let mut idx_to_path: HashMap<u32, String> = HashMap::new();
+        for f in &utoc.files {
+            idx_to_path.entry(f.toc_entry_index).or_insert_with(|| f.path.clone());
+        }
+
+        let mut hdr_map: HashMap<u64, usize> = HashMap::with_capacity(srv_hdr.package_ids.len());
+        for (hi, &pid) in srv_hdr.package_ids.iter().enumerate() {
+            hdr_map.insert(pid, hi);
+        }
+
+        for (ci, id) in utoc.chunk_ids.iter().enumerate() {
+            if id.chunk_type() == 1 {
+                let pid = id.chunk_id_u64();
+                if needed.contains(&pid) && !found_sources.contains_key(&pid) {
+                    if schemas_only {
+                        let p = idx_to_path.get(&(ci as u32)).map(String::as_str).unwrap_or("");
+                        if !is_schema_or_code_asset(p) {
+                            continue;
+                        }
+                    }
+                    if let Some(&hi) = hdr_map.get(&pid) {
+                        found_sources.insert(pid, (u_idx, ci));
+                        srv_entries_by_pkg.insert(pid, srv_hdr.store_entries[hi].clone());
+                        if let Some(p) = idx_to_path.get(&(ci as u32)) {
+                            srv_paths_by_pkg.insert(pid, p.clone());
+                        }
+                    }
+                }
+            }
+        }
+        loaded_utocs.push((upath, utoc, srv_hdr));
+    }
+
+    // Also pull transitive imports of server-sourced packages (in case server 98.28 added any).
+    // Note: keep it single-pass deterministic on `found_sources` sorted by pkg_id.
+    let mut picked_pids: Vec<u64> = found_sources.keys().copied().collect();
+    picked_pids.sort_unstable();
+    if schemas_only && picked_pids.len() <= 80 {
+        for &pid in &picked_pids {
+            let p = srv_paths_by_pkg.get(&pid).map(String::as_str).unwrap_or("<unknown>");
+            println!("  [schema] 0x{pid:016x}  {p}");
+        }
+    }
+
+    let supp_container_id: u64 = 0x5355_5050_4153_4199;
+    let supp_hdr = IoContainerHeader {
+        version: container_header::CONTAINER_HEADER_VERSION_V5,
+        container_id: supp_container_id,
+        package_ids: picked_pids.clone(),
+        store_entries: picked_pids
+            .iter()
+            .map(|pid| srv_entries_by_pkg[pid].clone())
+            .collect(),
+        optional_segment_package_ids: Vec::new(),
+        optional_segment_store_entries: Vec::new(),
+        redirects_name_map_raw: 0u32.to_le_bytes().to_vec(),
+        localized_packages: Vec::new(),
+        package_redirects: Vec::new(),
+        soft_package_references: Some(container_header::SoftPackageReferences {
+            contains_soft_package_references: false,
+            package_ids: Vec::new(),
+            package_indices: Vec::new(),
+        }),
+    };
+    let supp_hdr_bytes = supp_hdr.encode();
+    assert_eq!(IoContainerHeader::parse(&supp_hdr_bytes)?, supp_hdr);
+
+    // Build chunk list: picked ExportBundleData chunks + 1 ContainerHeader chunk
+    let mut raw_ids: Vec<IoChunkId> = Vec::with_capacity(picked_pids.len() + 1);
+    for &pid in &picked_pids {
+        let (ui, ci) = found_sources[&pid];
+        raw_ids.push(loaded_utocs[ui].1.chunk_ids[ci]);
+    }
+    let mut hdr_id_raw = [0u8; 12];
+    hdr_id_raw[0..8].copy_from_slice(&supp_container_id.to_le_bytes());
+    hdr_id_raw[11] = 6; // ContainerHeader
+    let hdr_chunk_id = IoChunkId { raw: hdr_id_raw };
+    raw_ids.push(hdr_chunk_id);
+
+    let (perm, seeds, overflow) = build_perfect_hash_reordered(&raw_ids);
+    let n_chunks = perm.len();
+    let out_ids: Vec<IoChunkId> = perm.iter().map(|&p| raw_ids[p]).collect();
+    let mut out_ols: Vec<OffsetAndLength> = vec![OffsetAndLength { offset: 0, length: 0 }; n_chunks];
+    let mut out_metas: Vec<TocEntryMeta> = vec![TocEntryMeta { io_hash: [0u8; 20], flags: 0 }; n_chunks];
+    let mut out_files: Vec<DirectoryFile> = Vec::new();
+    let mut out_blocks: Vec<CompressedBlockEntry> = Vec::new();
+
+    std::fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
+    let out_utoc_path = out_dir.join(format!("{stem}.utoc"));
+    let out_ucas_path = out_dir.join(format!("{stem}.ucas"));
+
+    let mut out_ucas = BufWriter::with_capacity(
+        8 * 1024 * 1024,
+        File::create(&out_ucas_path).map_err(|e| e.to_string())?,
+    );
+    let mut srv_ucas_files: Vec<File> = loaded_utocs
+        .iter()
+        .map(|(p, _, _)| File::open(p.with_extension("ucas")).map_err(|e| e.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let bs = 65_536u64;
+    let mut phys_off = 0u64;
+    let mut logical_off = 0u64;
+    let mut copy_buf = vec![0u8; 128 * 1024];
+
+    // Write ExportBundleData chunks first, ContainerHeader last (sorted by source container + offset).
+    let mut hdr_new_idx = None;
+    let mut pkg_write_order: Vec<(usize, usize, usize, u64)> = Vec::with_capacity(picked_pids.len());
+    for (new_idx, &orig_pos) in perm.iter().enumerate() {
+        if orig_pos == picked_pids.len() {
+            hdr_new_idx = Some(new_idx);
+        } else {
+            let pid = picked_pids[orig_pos];
+            let (ui, ci) = found_sources[&pid];
+            let ol = loaded_utocs[ui].1.offset_lengths[ci];
+            let fb = if ol.length > 0 { (ol.offset / bs) as usize } else { 0 };
+            let phys = if ol.length > 0 {
+                loaded_utocs[ui].1.compression_blocks[fb].offset
+            } else {
+                0
+            };
+            pkg_write_order.push((new_idx, ui, ci, phys));
+            if let Some(p) = srv_paths_by_pkg.get(&pid) {
+                // Normalize mount path to "../../../" (matching pakchunk0-Windows.utoc)
+                let norm = if loaded_utocs[ui].1.mount_point.eq_ignore_ascii_case("../../../") {
+                    p.clone()
+                } else if p.to_ascii_lowercase().starts_with("shootergame/") {
+                    p.clone()
+                } else {
+                    format!("ShooterGame/Content/{p}")
+                };
+                out_files.push(DirectoryFile {
+                    path: norm,
+                    toc_entry_index: new_idx as u32,
+                });
+            }
+        }
+    }
+    pkg_write_order.sort_unstable_by_key(|&(_, ui, _, phys)| (ui, phys));
+
+    for (new_idx, ui, ci, _) in pkg_write_order {
+        let src_utoc = &loaded_utocs[ui].1;
+        let src_ucas = &mut srv_ucas_files[ui];
+        let ol = src_utoc.offset_lengths[ci];
+        let chunk_logical = logical_off;
+        if ol.length > 0 {
+            let fb = (ol.offset / bs) as usize;
+            let lb = ((ol.offset + ol.length - 1) / bs) as usize;
+            for bi in fb..=lb {
+                let blk = src_utoc.compression_blocks[bi];
+                let pad = ((16 - (phys_off % 16)) % 16) as usize;
+                if pad > 0 {
+                    out_ucas.write_all(&[0u8; 16][..pad]).map_err(|e| e.to_string())?;
+                    phys_off += pad as u64;
+                }
+                let sz = blk.compressed_size as usize;
+                if sz > copy_buf.len() {
+                    copy_buf.resize(sz, 0);
+                }
+                src_ucas.seek(SeekFrom::Start(blk.offset)).map_err(|e| e.to_string())?;
+                src_ucas.read_exact(&mut copy_buf[..sz]).map_err(|e| e.to_string())?;
+                out_ucas.write_all(&copy_buf[..sz]).map_err(|e| e.to_string())?;
+                out_blocks.push(CompressedBlockEntry {
+                    offset: phys_off,
+                    compressed_size: blk.compressed_size,
+                    uncompressed_size: blk.uncompressed_size,
+                    compression_method_index: blk.compression_method_index,
+                });
+                phys_off += blk.compressed_size as u64;
+                logical_off += bs;
+            }
+        }
+        out_ols[new_idx] = OffsetAndLength {
+            offset: chunk_logical,
+            length: ol.length,
+        };
+        out_metas[new_idx] = src_utoc.metas[ci];
+    }
+
+    // Write ContainerHeader uncompressed (method 0), 16-byte aligned.
+    let h_idx = hdr_new_idx.expect("ContainerHeader in perm");
+    let hdr_logical = logical_off;
+    let mut cur = 0usize;
+    while cur < supp_hdr_bytes.len() {
+        let pad = ((16 - (phys_off % 16)) % 16) as usize;
+        if pad > 0 {
+            out_ucas.write_all(&[0u8; 16][..pad]).map_err(|e| e.to_string())?;
+            phys_off += pad as u64;
+        }
+        let end = (cur + bs as usize).min(supp_hdr_bytes.len());
+        let slice = &supp_hdr_bytes[cur..end];
+        out_ucas.write_all(slice).map_err(|e| e.to_string())?;
+        out_blocks.push(CompressedBlockEntry {
+            offset: phys_off,
+            compressed_size: slice.len() as u32,
+            uncompressed_size: slice.len() as u32,
+            compression_method_index: 0,
+        });
+        phys_off += slice.len() as u64;
+        cur = end;
+    }
+    let eof_pad = ((16 - (phys_off % 16)) % 16) as usize;
+    if eof_pad > 0 {
+        out_ucas.write_all(&[0u8; 16][..eof_pad]).map_err(|e| e.to_string())?;
+    }
+    out_ucas.flush().map_err(|e| e.to_string())?;
+    drop(out_ucas);
+
+    out_ols[h_idx] = OffsetAndLength {
+        offset: hdr_logical,
+        length: supp_hdr_bytes.len() as u64,
+    };
+    out_metas[h_idx] = TocEntryMeta {
+        io_hash: io_hash_blake3_160(&supp_hdr_bytes),
+        flags: 0,
+    };
+
+    let mut hdr = slim.header.clone();
+    hdr.container_id = supp_container_id;
+    hdr.partition_count = 1;
+    hdr.partition_size = u64::MAX;
+    hdr.container_flags = CONTAINER_FLAG_COMPRESSED | CONTAINER_FLAG_INDEXED;
+
+    let out_utoc = Utoc {
+        header: hdr,
+        chunk_ids: out_ids,
+        offset_lengths: out_ols,
+        perfect_hash_seeds: seeds,
+        overflow_indices: overflow,
+        compression_blocks: out_blocks,
+        compression_methods: vec!["Oodle".into()],
+        mount_point: "../../../".into(),
+        files: out_files,
+        metas: out_metas,
+    };
+    out_utoc.write_to_file(&out_utoc_path)?;
+
+    // Verify 100% perfect-hash, block bounds, 16B alignment, and sample BLAKE3-160 hashes (incl ContainerHeader)!
+    let reparsed = Utoc::from_file(&out_utoc_path)?;
+    let ucas_len = std::fs::metadata(&out_ucas_path).map_err(|e| e.to_string())?.len();
+    assert_eq!(ucas_len % 16, 0);
+    for (i, id) in reparsed.chunk_ids.iter().enumerate() {
+        if reparsed.lookup_chunk_index(id) != Some(i) {
+            return Err(format!("supplement perfect hash mismatch at {i}"));
+        }
+    }
+    for (bi, blk) in reparsed.compression_blocks.iter().enumerate() {
+        if blk.offset % 16 != 0 || blk.offset + blk.compressed_size as u64 > ucas_len {
+            return Err(format!("supplement block {bi} invalid"));
+        }
+    }
+    let mut v_ucas = File::open(&out_ucas_path).map_err(|e| e.to_string())?;
+    let vh = reparsed.find_container_header_index().ok_or("missing supp hdr")?;
+    if !reparsed.verify_chunk_hash(&mut v_ucas, vh)? {
+        return Err("supplement ContainerHeader BLAKE3 mismatch".into());
+    }
+    for i in (0..reparsed.chunk_ids.len()).step_by((reparsed.chunk_ids.len() / 200).max(1)) {
+        if !reparsed.verify_chunk_hash(&mut v_ucas, i)? {
+            return Err(format!("supplement chunk {i} BLAKE3 mismatch"));
+        }
+    }
+
+    println!(
+        "SUPPLEMENT BUILT in {} ms: {stem}.{{utoc,ucas}} | packages={}/{} needed | ucas={:.2} MB | 100% perfect-hash + 16B-aligned + BLAKE3 verified",
+        t0.elapsed().as_millis(),
+        picked_pids.len(),
+        needed.len(),
+        ucas_len as f64 / 1e6,
+    );
+    Ok((picked_pids.len(), needed.len(), ucas_len))
+}
+
+fn cmd_compare_struct(
+    slim_utoc_path: &Path,
+    server_utoc_path: &Path,
+    orig_hdr_path: &Path,
+    target_pkg_hex: &str,
+) -> Result<(), String> {
+    let slim = Utoc::from_file(slim_utoc_path)?;
+    let server = Utoc::from_file(server_utoc_path)?;
+    let orig_hdr = IoContainerHeader::parse(
+        &std::fs::read(orig_hdr_path).map_err(|e| e.to_string())?,
+    )?;
+    let target_pid = u64::from_str_radix(target_pkg_hex.trim_start_matches("0x"), 16)
+        .map_err(|e| format!("bad hex: {e}"))?;
+
+    let mut slim_paths: HashMap<u64, String> = HashMap::new();
+    for f in &slim.files {
+        if let Some(id) = slim.chunk_ids.get(f.toc_entry_index as usize) {
+            if id.chunk_type() == 1 {
+                slim_paths.entry(id.chunk_id_u64()).or_insert_with(|| f.path.clone());
+            }
+        }
+    }
+    println!("Importers of 0x{target_pid:016x} among KEPT slim packages:");
+    for (&pid, entry) in orig_hdr.package_ids.iter().zip(orig_hdr.store_entries.iter()) {
+        if let Some(p) = slim_paths.get(&pid) {
+            if entry.imported_packages.contains(&target_pid) {
+                println!("  0x{pid:016x}  {p}");
+            }
+        }
+    }
+
+    // Compare 3 shared S_* structs between slim client and server!
+    let mut srv_map: HashMap<u64, usize> = HashMap::new();
+    for (i, id) in server.chunk_ids.iter().enumerate() {
+        if id.chunk_type() == 1 {
+            srv_map.insert(id.chunk_id_u64(), i);
+        }
+    }
+    let mut slim_ucas = File::open(slim_utoc_path.with_extension("ucas")).map_err(|e| e.to_string())?;
+    let mut srv_ucas = File::open(server_utoc_path.with_extension("ucas")).map_err(|e| e.to_string())?;
+
+    let mut shown = 0;
+    for (i, id) in slim.chunk_ids.iter().enumerate() {
+        if id.chunk_type() != 1 { continue; }
+        let pid = id.chunk_id_u64();
+        let Some(p) = slim_paths.get(&pid) else { continue };
+        let base = p.rsplit('/').next().unwrap_or(p);
+        if !base.starts_with("S_") { continue; }
+        let Some(&si) = srv_map.get(&pid) else { continue };
+        let cb = slim.read_chunk(&mut slim_ucas, i)?;
+        let sb = server.read_chunk(&mut srv_ucas, si)?;
+        println!("\nShared struct {p} (0x{pid:016x}): client={} B, server={} B", cb.len(), sb.len());
+        println!("  client[0..64]: {}", hex_bytes(&cb[..cb.len().min(64)]));
+        println!("  server[0..64]: {}", hex_bytes(&sb[..sb.len().min(64)]));
+        // Print printable ASCII runs in server vs client
+        let c_str: String = cb.iter().map(|&b| if b.is_ascii_graphic() { b as char } else { '.' }).collect();
+        let s_str: String = sb.iter().map(|&b| if b.is_ascii_graphic() { b as char } else { '.' }).collect();
+        println!("  client ascii[..180]: {}", &c_str[..c_str.len().min(180)]);
+        println!("  server ascii[..180]: {}", &s_str[..s_str.len().min(180)]);
+        shown += 1;
+        if shown >= 2 { break; }
+    }
+
+    if let Some(&si) = srv_map.get(&target_pid) {
+        let sb = server.read_chunk(&mut srv_ucas, si)?;
+        let s_str: String = sb.iter().map(|&b| if b.is_ascii_graphic() { b as char } else { '.' }).collect();
+        println!("\nTarget 0x{target_pid:016x} in server ({} B):", sb.len());
+        println!("  hex[0..64]: {}", hex_bytes(&sb[..sb.len().min(64)]));
+        println!("  ascii: {}", &s_str[..s_str.len().min(400)]);
+    }
+    Ok(())
+}
+
+fn is_other_dlc_map_path(lower: &str) -> bool {
+    const OTHER_MAP_PREFIXES: &[&str] = &[
+        "shootergame/content/maps/scorchedearth",
+        "shootergame/content/maps/aberration",
+        "shootergame/content/maps/extinction",
+        "shootergame/content/maps/genesis",
+        "shootergame/content/maps/lostcolony",
+        "shootergame/content/mods/astraeos/maps",
+        "shootergame/content/mods/thecenter/maps",
+        "shootergame/content/mods/ragnarok/maps",
+        "shootergame/content/mods/valguero/maps",
+        "shootergame/content/mods/lostisland/maps",
+        "shootergame/content/mods/crystalisles/maps",
+        "shootergame/content/mods/fjordur/maps",
+        "shootergame/content/scorchedearth/maps",
+        "shootergame/content/aberration/maps",
+        "shootergame/content/extinction/maps",
+        "shootergame/content/genesis/maps",
+        "shootergame/content/genesis2/maps",
+    ];
+    OTHER_MAP_PREFIXES.iter().any(|p| lower.starts_with(p)) || lower.ends_with(".umap")
+}
+
+fn is_island_core_ubulk_path(lower: &str) -> bool {
+    // Excludes known unused/test/non-Island folders that leaked past DROP_PREFIXES
+    // (Dragontopia, Test_Efecto, Test_Henrique, Simplygon, ProtectedContent, CitySampleVehicles,
+    // EndGame boss arena, other maps' minimaps).
+    if lower.contains("dragontopia/")
+        || lower.contains("test_efecto/")
+        || lower.contains("test_henrique/")
+        || lower.contains("simplygon/")
+        || lower.contains("protectedcontent/")
+        || lower.contains("citysamplevehicles/")
+        || lower.contains("/test/")
+        || lower.contains("endgame/test/")
+        || lower.contains("clubark/")
+        || (lower.contains("/minimap/") && !lower.contains("theisland"))
+    {
+        return false;
+    }
+    true
+}
+
+fn chunk_comp_stats(utoc: &Utoc, idx: usize) -> (usize, usize, u64, u64, u64) {
+    let ol = utoc.offset_lengths[idx];
+    if ol.length == 0 {
+        return (0, 0, 0, 0, 0);
+    }
+    let bs = utoc.header.compression_block_size as u64;
+    let first_blk = (ol.offset / bs) as usize;
+    let n_blks = ol.length.div_ceil(bs) as usize;
+    let mut min_off = u64::MAX;
+    let mut max_end = 0u64;
+    let mut comp_sum = 0u64;
+    for b in &utoc.compression_blocks[first_blk..first_blk + n_blks] {
+        min_off = min_off.min(b.offset);
+        max_end = max_end.max(b.offset + b.compressed_size as u64);
+        comp_sum += b.compressed_size as u64;
+    }
+    (first_blk, n_blks, min_off, max_end, comp_sum)
+}
+
+fn cmd_plan_patch(
+    slim_utoc_path: &Path,
+    orig_utoc_path: &Path,
+    orig_hdr_path: &Path,
+    profile: &str,
+    out_plan_dir: Option<&Path>,
+    extra_present_utoc: Option<&Path>,
+) -> Result<(), String> {
+    let t0 = Instant::now();
+    let slim = Utoc::from_file(slim_utoc_path)?;
+    let orig = Utoc::from_file(orig_utoc_path)?;
+    let orig_hdr = IoContainerHeader::parse(
+        &std::fs::read(orig_hdr_path).map_err(|e| format!("read orig_hdr: {e}"))?,
+    )?;
+
+    let mut present_chunks: HashSet<IoChunkId> = slim.chunk_ids.iter().copied().collect();
+    let mut present_pkgs: HashSet<u64> = slim
+        .chunk_ids
+        .iter()
+        .filter(|id| id.chunk_type() == 1)
+        .map(|id| id.chunk_id_u64())
+        .collect();
+    if let Some(ep) = extra_present_utoc {
+        let extra = Utoc::from_file(ep)?;
+        for &id in &extra.chunk_ids {
+            present_chunks.insert(id);
+            if id.chunk_type() == 1 {
+                present_pkgs.insert(id.chunk_id_u64());
+            }
+        }
+    }
+
+    let mut orig_idx_to_path: HashMap<usize, String> = HashMap::with_capacity(orig.files.len());
+    for f in &orig.files {
+        orig_idx_to_path.insert(f.toc_entry_index as usize, f.path.clone());
+    }
+    let mut orig_pkg_to_idx: HashMap<u64, usize> = HashMap::new();
+    let mut orig_pkg_to_bulks: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (i, id) in orig.chunk_ids.iter().enumerate() {
+        match id.chunk_type() {
+            1 => {
+                orig_pkg_to_idx.insert(id.chunk_id_u64(), i);
+            }
+            2 | 3 | 4 => {
+                orig_pkg_to_bulks.entry(id.chunk_id_u64()).or_default().push(i);
+            }
+            _ => {}
+        }
+    }
+    let orig_hdr_map: HashMap<u64, usize> = orig_hdr
+        .package_ids
+        .iter()
+        .enumerate()
+        .map(|(i, &pid)| (pid, i))
+        .collect();
+
+    // Tier 1: Missing UI / Fonts / Minimap / OldAssets/UI
+    let mut tier1_idxs: HashSet<usize> = HashSet::new();
+    let mut tier1_pkgs: HashSet<u64> = HashSet::new();
+    for (i, id) in orig.chunk_ids.iter().enumerate() {
+        if present_chunks.contains(id) {
+            continue;
+        }
+        let path = orig_idx_to_path.get(&i).map(String::as_str).unwrap_or("");
+        let lower = path.to_ascii_lowercase();
+        let want = lower.starts_with("shootergame/content/oldassets/ui/")
+            || (lower.contains("theisland_minimap") || lower.contains("asa/minimap/theisland"))
+            || (lower.contains("/fonts/") && !lower.contains("packs/") && !lower.contains("mods/"))
+            || (lower.contains("roboto") && lower.contains("oldassets/"));
+        if want {
+            tier1_idxs.insert(i);
+            if id.chunk_type() == 1 {
+                tier1_pkgs.insert(id.chunk_id_u64());
+            }
+        }
+    }
+
+    // Tier 2: Transitive dependency closure from KEPT slim packages + Tier 1 packages.
+    // Follows FIoContainerHeader::StoreEntries[i].imported_packages, skipping other DLC .umaps.
+    let mut direct_missing_pkgs: HashSet<u64> = HashSet::new();
+    let mut closure_missing_pkgs: HashSet<u64> = HashSet::new();
+    let mut queue: std::collections::VecDeque<(u64, usize)> = std::collections::VecDeque::new();
+    for &pid in present_pkgs.iter().chain(tier1_pkgs.iter()) {
+        queue.push_back((pid, 0));
+    }
+    let mut visited: HashSet<u64> = present_pkgs.union(&tier1_pkgs).copied().collect();
+    while let Some((pid, depth)) = queue.pop_front() {
+        let Some(&hi) = orig_hdr_map.get(&pid) else { continue };
+        for &imp in &orig_hdr.store_entries[hi].imported_packages {
+            if visited.contains(&imp) {
+                continue;
+            }
+            if let Some(&orig_ci) = orig_pkg_to_idx.get(&imp) {
+                let p = orig_idx_to_path.get(&orig_ci).map(String::as_str).unwrap_or("");
+                let lower = p.to_ascii_lowercase();
+                if is_other_dlc_map_path(&lower) {
+                    continue;
+                }
+                visited.insert(imp);
+                if depth == 0 {
+                    direct_missing_pkgs.insert(imp);
+                }
+                closure_missing_pkgs.insert(imp);
+                queue.push_back((imp, depth + 1));
+            }
+        }
+    }
+
+    // Companion BulkData for closure packages (meshes/audio/textures referenced by those missing Island cross-DLC packages)
+    let mut tier2_pkg_idxs: HashSet<usize> = HashSet::new();
+    let mut tier2_bulk_idxs: HashSet<usize> = HashSet::new();
+    for &pid in &closure_missing_pkgs {
+        if let Some(&ci) = orig_pkg_to_idx.get(&pid) {
+            if !present_chunks.contains(&orig.chunk_ids[ci]) {
+                tier2_pkg_idxs.insert(ci);
+            }
+        }
+        if let Some(bulks) = orig_pkg_to_bulks.get(&pid) {
+            for &bi in bulks {
+                if !present_chunks.contains(&orig.chunk_ids[bi]) {
+                    tier2_bulk_idxs.insert(bi);
+                }
+            }
+        }
+    }
+
+    // Tier 3: Missing BulkData chunks whose ExportBundleData IS ALREADY PRESENT in slim pakchunk0!
+    // (These are the EXACT textures causing rainbow pixels on Island foliage, grass, survivor skin, dinos, structures!)
+    let mut tier3_all_idxs: Vec<usize> = Vec::new();
+    let mut tier3_core_idxs: Vec<usize> = Vec::new();
+    let mut dir_stats: HashMap<String, (usize, u64, u64)> = HashMap::new();
+    for (i, id) in orig.chunk_ids.iter().enumerate() {
+        if present_chunks.contains(id) {
+            continue;
+        }
+        if !matches!(id.chunk_type(), 2 | 3 | 4) {
+            continue;
+        }
+        if !present_pkgs.contains(&id.chunk_id_u64()) {
+            continue;
+        }
+        let path = orig_idx_to_path.get(&i).map(String::as_str).unwrap_or("");
+        let lower = path.to_ascii_lowercase();
+        let (_, _, _, _, comp) = chunk_comp_stats(&orig, i);
+        let raw = orig.offset_lengths[i].length;
+        tier3_all_idxs.push(i);
+        if is_island_core_ubulk_path(&lower) {
+            tier3_core_idxs.push(i);
+        }
+        let rel = lower
+            .strip_prefix("shootergame/content/")
+            .or_else(|| lower.strip_prefix("engine/content/"))
+            .unwrap_or(&lower);
+        let dir = rel.split('/').take(2).collect::<Vec<_>>().join("/");
+        let e = dir_stats.entry(dir).or_insert((0, 0, 0));
+        e.0 += 1;
+        e.1 += comp;
+        e.2 += raw;
+    }
+
+    let summarize = |idxs: &HashSet<usize>| -> (usize, u64, u64) {
+        let mut comp = 0u64;
+        let mut raw = 0u64;
+        for &i in idxs {
+            let (_, _, _, _, c) = chunk_comp_stats(&orig, i);
+            comp += c;
+            raw += orig.offset_lengths[i].length;
+        }
+        (idxs.len(), comp, raw)
+    };
+    let (t1_n, t1_c, t1_r) = summarize(&tier1_idxs);
+    let (t2p_n, t2p_c, t2p_r) = summarize(&tier2_pkg_idxs);
+    let (t2b_n, t2b_c, t2b_r) = summarize(&tier2_bulk_idxs);
+    let t3_all_set: HashSet<usize> = tier3_all_idxs.iter().copied().collect();
+    let t3_core_set: HashSet<usize> = tier3_core_idxs.iter().copied().collect();
+    let (t3a_n, t3a_c, t3a_r) = summarize(&t3_all_set);
+    let (t3c_n, t3c_c, t3c_r) = summarize(&t3_core_set);
+
+    println!("=== NATIVE 98.15 PATCH PLAN ({:.0} ms) ===", t0.elapsed().as_millis());
+    println!("Tier 1 (OldAssets/UI fonts + TheIsland_Minimap + core fonts): {:>6} chunks | comp={:>6.2} MB | raw={:>7.2} MB", t1_n, t1_c as f64 / 1e6, t1_r as f64 / 1e6);
+    println!("Tier 2a (Transitive missing ExportBundleData, direct={} total={}): {:>6} chunks | comp={:>6.2} MB | raw={:>7.2} MB", direct_missing_pkgs.len(), closure_missing_pkgs.len(), t2p_n, t2p_c as f64 / 1e6, t2p_r as f64 / 1e6);
+    println!("Tier 2b (Companion BulkData for Tier 2a packages):            {:>6} chunks | comp={:>6.2} MB | raw={:>7.2} MB", t2b_n, t2b_c as f64 / 1e6, t2b_r as f64 / 1e6);
+    println!("Tier 3a (ALL missing BulkData for kept slim packages):        {:>6} chunks | comp={:>6.2} GB | raw={:>7.2} GB", t3a_n, t3a_c as f64 / 1e9, t3a_r as f64 / 1e9);
+    println!("Tier 3b (Island-core BulkData, excl Dragontopia/Test/etc):    {:>6} chunks | comp={:>6.2} GB | raw={:>7.2} GB", t3c_n, t3c_c as f64 / 1e9, t3c_r as f64 / 1e9);
+
+    let mut dirs_vec: Vec<(String, (usize, u64, u64))> = dir_stats.into_iter().collect();
+    dirs_vec.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
+    println!("\nTop Tier 3 folders by COMPRESSED size:");
+    for (dir, (n, c, r)) in dirs_vec.iter().take(25) {
+        println!("  {:<36} {:>5} chunks | comp={:>6.2} GB | raw={:>6.2} GB", dir, n, *c as f64 / 1e9, *r as f64 / 1e9);
+    }
+
+    if let Some(out_dir) = out_plan_dir {
+        let mut selected: HashSet<usize> = HashSet::new();
+        if profile == "skilltree" {
+            // Pull all missing SkillTree / Progression / Milestone / DataTable packages + their transitive ExportBundleData closure
+            let mut seeds: HashSet<u64> = HashSet::new();
+            for (i, id) in orig.chunk_ids.iter().enumerate() {
+                if present_chunks.contains(id) { continue; }
+                let p = orig_idx_to_path.get(&i).map(String::as_str).unwrap_or("").to_ascii_lowercase();
+                if id.chunk_type() == 1 && (p.contains("progression") || p.contains("skilltree") || p.contains("coreblueprints/skills") || p.contains("coreblueprints/milestones") || p.contains("datatable") || p.contains("/dt_") || p.contains("_dt.")) {
+                    selected.insert(i);
+                    seeds.insert(id.chunk_id_u64());
+                }
+            }
+            let mut q: std::collections::VecDeque<u64> = seeds.iter().copied().collect();
+            let mut vis: HashSet<u64> = present_pkgs.union(&seeds).copied().collect();
+            while let Some(pid) = q.pop_front() {
+                let Some(&hi) = orig_hdr_map.get(&pid) else { continue };
+                for &imp in &orig_hdr.store_entries[hi].imported_packages {
+                    if vis.contains(&imp) { continue; }
+                    if let Some(&ci) = orig_pkg_to_idx.get(&imp) {
+                        let p = orig_idx_to_path.get(&ci).map(String::as_str).unwrap_or("").to_ascii_lowercase();
+                        if is_other_dlc_map_path(&p) { continue; }
+                        vis.insert(imp);
+                        if !present_chunks.contains(&orig.chunk_ids[ci]) {
+                            selected.insert(ci);
+                        }
+                        q.push_back(imp);
+                    }
+                }
+            }
+        } else {
+            selected.extend(&tier1_idxs);
+            if profile != "tier1" {
+                selected.extend(&tier2_pkg_idxs);
+            }
+            match profile {
+                "tier1" => {}
+                "ui-deps" => {
+                    // UI + Fonts + Minimap + ALL transitive missing ExportBundleData + their small/mesh/audio BulkData (<=2MB or mesh/audio)
+                    for &bi in &tier2_bulk_idxs {
+                        let p = orig_idx_to_path.get(&bi).map(String::as_str).unwrap_or("").to_ascii_lowercase();
+                        let raw = orig.offset_lengths[bi].length;
+                        if raw <= 2 * 1024 * 1024 || p.contains("/meshes/") || p.contains("/mesh/") || p.contains("/sounds/") || p.contains("/sound/") || p.contains("/audio/") {
+                            selected.insert(bi);
+                        }
+                    }
+                }
+                "island-env-human" => {
+                    selected.extend(&tier2_bulk_idxs);
+                    for &i in &tier3_core_idxs {
+                        let p = orig_idx_to_path.get(&i).map(String::as_str).unwrap_or("").to_ascii_lowercase();
+                        if p.contains("primalearth/environment/")
+                            || p.contains("primalearth/human/")
+                            || p.contains("primalearth/dinos/")
+                            || p.contains("primalearth/items/")
+                            || p.contains("primalearth/effects/")
+                            || p.contains("asa/coretextures/")
+                            || p.contains("asa/minimap/")
+                            || p.contains("effects/")
+                            || p.contains("weathersystem/")
+                            || p.contains("maps/theisland")
+                        {
+                            selected.insert(i);
+                        }
+                    }
+                }
+                "island-full" => {
+                    selected.extend(&tier2_bulk_idxs);
+                    selected.extend(&tier3_core_idxs);
+                }
+                "all-kept" => {
+                    selected.extend(&tier2_bulk_idxs);
+                    selected.extend(&tier3_all_idxs);
+                }
+                other => return Err(format!("unknown profile '{other}' (use tier1|ui-deps|island-env-human|island-full|all-kept|skilltree)")),
+            }
+        }
+
+        let mut sel_vec: Vec<usize> = selected.into_iter().collect();
+        sel_vec.sort_unstable();
+        std::fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
+        let plan_path = out_dir.join("patch-plan.tsv");
+        let ranges_path = out_dir.join("patch-blocks.tsv");
+        let mut pf = BufWriter::new(File::create(&plan_path).map_err(|e| e.to_string())?);
+        let mut rf = BufWriter::new(File::create(&ranges_path).map_err(|e| e.to_string())?);
+
+        let mut total_comp = 0u64;
+        let mut total_blks = 0usize;
+        for &ci in &sel_vec {
+            let id = orig.chunk_ids[ci];
+            let ol = orig.offset_lengths[ci];
+            let (first_blk, n_blks, min_off, max_end, comp_sum) = chunk_comp_stats(&orig, ci);
+            let p = orig_idx_to_path.get(&ci).map(String::as_str).unwrap_or("");
+            writeln!(
+                pf,
+                "{ci}\t{}\t{}\t{first_blk}\t{n_blks}\t{min_off}\t{max_end}\t{comp_sum}\t{}\t{p}",
+                hex_bytes(&id.raw),
+                id.chunk_type(),
+                ol.length
+            ).map_err(|e| e.to_string())?;
+            for b in &orig.compression_blocks[first_blk..first_blk + n_blks] {
+                writeln!(rf, "{}\t{}\t{}\t{}", b.offset, b.compressed_size, b.uncompressed_size, b.compression_method_index)
+                    .map_err(|e| e.to_string())?;
+                total_blks += 1;
+            }
+            total_comp += comp_sum;
+        }
+        pf.flush().map_err(|e| e.to_string())?;
+        rf.flush().map_err(|e| e.to_string())?;
+        println!(
+            "\nWrote profile '{profile}' -> {} chunks, {} blocks, {:.2} GB comp ({} & {})",
+            sel_vec.len(),
+            total_blks,
+            total_comp as f64 / 1e9,
+            plan_path.display(),
+            ranges_path.display()
+        );
+    }
+    Ok(())
+}
+
+fn cmd_build_native_supplement(
+    orig_utoc_path: &Path,
+    orig_hdr_path: &Path,
+    plan_tsv_path: &Path,
+    blocks_pack_path: &Path,
+    out_dir: &Path,
+    stem: &str,
+) -> Result<(), String> {
+    let t0 = Instant::now();
+    let orig = Utoc::from_file(orig_utoc_path)?;
+    let orig_hdr = IoContainerHeader::parse(
+        &std::fs::read(orig_hdr_path).map_err(|e| format!("read orig_hdr: {e}"))?,
+    )?;
+    let orig_hdr_map: HashMap<u64, usize> = orig_hdr
+        .package_ids
+        .iter()
+        .enumerate()
+        .map(|(i, &pid)| (pid, i))
+        .collect();
+
+    // Parse plan-patch.tsv
+    let plan_txt = std::fs::read_to_string(plan_tsv_path).map_err(|e| e.to_string())?;
+    let mut plan_idxs: Vec<(usize, String)> = Vec::new();
+    for line in plan_txt.lines() {
+        if line.trim().is_empty() { continue; }
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 10 { continue; }
+        let ci: usize = parts[0].parse().map_err(|e| format!("bad ci: {e}"))?;
+        plan_idxs.push((ci, parts[9].to_string()));
+    }
+
+    // Index blocks.pack sequentially with a 16 MiB BufReader: repeated [u64 orig_ucas_offset][u32 comp_size][u8[comp_size] payload]
+    let pack_raw_f = File::open(blocks_pack_path).map_err(|e| format!("open blocks.pack: {e}"))?;
+    let pack_len = pack_raw_f.metadata().map_err(|e| e.to_string())?.len();
+    let mut pack_f = BufReader::with_capacity(16 * 1024 * 1024, pack_raw_f);
+    let mut blk_index: HashMap<u64, (u64, u32)> = HashMap::new();
+    let mut pos = 0u64;
+    let mut hdr12 = [0u8; 12];
+    while pos + 12 <= pack_len {
+        pack_f.read_exact(&mut hdr12).map_err(|e| e.to_string())?;
+        let orig_off = u64::from_le_bytes(hdr12[0..8].try_into().unwrap());
+        let comp_sz = u32::from_le_bytes(hdr12[8..12].try_into().unwrap());
+        let payload_pos = pos + 12;
+        if payload_pos + comp_sz as u64 > pack_len {
+            break;
+        }
+        blk_index.insert(orig_off, (payload_pos, comp_sz));
+        pack_f.seek_relative(comp_sz as i64).map_err(|e| e.to_string())?;
+        pos = payload_pos + comp_sz as u64;
+    }
+    println!("Indexed {} native Oodle blocks from {} ({:.2} GB)", blk_index.len(), blocks_pack_path.display(), pack_len as f64 / 1e9);
+
+    // Filter to chunks where ALL blocks are present in blocks.pack
+    let bs = orig.header.compression_block_size as u64;
+    let mut ready_chunks: Vec<(usize, String)> = Vec::new();
+    let mut missing_blks = 0usize;
+    for (ci, p) in plan_idxs {
+        let ol = orig.offset_lengths[ci];
+        let first_blk = if ol.length > 0 { (ol.offset / bs) as usize } else { 0 };
+        let n_blks = if ol.length > 0 { ol.length.div_ceil(bs) as usize } else { 0 };
+        let ok = (first_blk..first_blk + n_blks).all(|bi| {
+            let b = orig.compression_blocks[bi];
+            blk_index.get(&b.offset).map(|&(_, sz)| sz == b.compressed_size).unwrap_or(false)
+        });
+        if ok {
+            ready_chunks.push((ci, p));
+        } else {
+            missing_blks += 1;
+        }
+    }
+    if missing_blks > 0 {
+        return Err(format!("{missing_blks} planned chunks missing blocks in {}", blocks_pack_path.display()));
+    }
+
+    // Build FIoContainerHeader v5 for all ExportBundleData chunks in ready_chunks
+    let mut pkg_pids: Vec<u64> = Vec::new();
+    for &(ci, _) in &ready_chunks {
+        let id = orig.chunk_ids[ci];
+        if id.chunk_type() == 1 {
+            pkg_pids.push(id.chunk_id_u64());
+        }
+    }
+    pkg_pids.sort_unstable();
+    pkg_pids.dedup();
+    let mut store_entries = Vec::with_capacity(pkg_pids.len());
+    for &pid in &pkg_pids {
+        let hi = *orig_hdr_map.get(&pid).ok_or_else(|| format!("pkg 0x{pid:016x} missing in orig_hdr"))?;
+        store_entries.push(orig_hdr.store_entries[hi].clone());
+    }
+
+    let stem_hash = blake3::hash(stem.as_bytes());
+    let supp_container_id: u64 = u64::from_le_bytes(stem_hash.as_bytes()[0..8].try_into().unwrap()) | 1;
+    let supp_hdr = IoContainerHeader {
+        version: container_header::CONTAINER_HEADER_VERSION_V5,
+        container_id: supp_container_id,
+        package_ids: pkg_pids.clone(),
+        store_entries,
+        optional_segment_package_ids: Vec::new(),
+        optional_segment_store_entries: Vec::new(),
+        redirects_name_map_raw: 0u32.to_le_bytes().to_vec(),
+        localized_packages: Vec::new(),
+        package_redirects: Vec::new(),
+        soft_package_references: Some(container_header::SoftPackageReferences {
+            contains_soft_package_references: false,
+            package_ids: Vec::new(),
+            package_indices: Vec::new(),
+        }),
+    };
+    let supp_hdr_bytes = supp_hdr.encode();
+    assert_eq!(IoContainerHeader::parse(&supp_hdr_bytes)?, supp_hdr);
+
+    let mut raw_ids: Vec<IoChunkId> = ready_chunks.iter().map(|&(ci, _)| orig.chunk_ids[ci]).collect();
+    let mut hdr_id_raw = [0u8; 12];
+    hdr_id_raw[0..8].copy_from_slice(&supp_container_id.to_le_bytes());
+    hdr_id_raw[11] = 6;
+    raw_ids.push(IoChunkId { raw: hdr_id_raw });
+
+    let (perm, seeds, overflow) = build_perfect_hash_reordered(&raw_ids);
+    let n_chunks = perm.len();
+    let out_ids: Vec<IoChunkId> = perm.iter().map(|&p| raw_ids[p]).collect();
+    let mut out_ols = vec![OffsetAndLength { offset: 0, length: 0 }; n_chunks];
+    let mut out_metas = vec![TocEntryMeta { io_hash: [0u8; 20], flags: 0 }; n_chunks];
+    let mut out_files: Vec<DirectoryFile> = Vec::new();
+    let mut out_blocks: Vec<CompressedBlockEntry> = Vec::new();
+
+    std::fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
+    let out_utoc_path = out_dir.join(format!("{stem}.utoc"));
+    let out_ucas_path = out_dir.join(format!("{stem}.ucas"));
+    let mut out_ucas = BufWriter::with_capacity(16 * 1024 * 1024, File::create(&out_ucas_path).map_err(|e| e.to_string())?);
+
+    let mut phys_off = 0u64;
+    let mut logical_off = 0u64;
+    let mut hdr_new_idx = None;
+    let mut copy_buf = vec![0u8; 256 * 1024];
+
+    // Sort write order by blocks.pack file offset so we read 59 GB sequentially at NVMe speed!
+    let mut write_order: Vec<(u64, usize, usize)> = Vec::with_capacity(ready_chunks.len());
+    for (new_idx, &orig_pos) in perm.iter().enumerate() {
+        if orig_pos == ready_chunks.len() {
+            hdr_new_idx = Some(new_idx);
+            continue;
+        }
+        let (ci, ref path) = ready_chunks[orig_pos];
+        if !path.is_empty() {
+            out_files.push(DirectoryFile { path: path.clone(), toc_entry_index: new_idx as u32 });
+        }
+        let ol = orig.offset_lengths[ci];
+        let sort_key = if ol.length > 0 {
+            let first_blk = (ol.offset / bs) as usize;
+            let b = orig.compression_blocks[first_blk];
+            blk_index.get(&b.offset).map(|&(po, _)| po).unwrap_or(0)
+        } else {
+            0
+        };
+        write_order.push((sort_key, new_idx, ci));
+    }
+    write_order.sort_unstable_by_key(|&(k, _, _)| k);
+
+    for (_, new_idx, ci) in write_order {
+        let ol = orig.offset_lengths[ci];
+        out_ols[new_idx] = OffsetAndLength { offset: logical_off, length: ol.length };
+        out_metas[new_idx] = orig.metas[ci];
+        if ol.length > 0 {
+            let first_blk = (ol.offset / bs) as usize;
+            let n_blks = ol.length.div_ceil(bs) as usize;
+            for b in &orig.compression_blocks[first_blk..first_blk + n_blks] {
+                let pad = (16 - (phys_off % 16)) % 16;
+                if pad > 0 {
+                    out_ucas.write_all(&[0u8; 16][..pad as usize]).map_err(|e| e.to_string())?;
+                    phys_off += pad;
+                }
+                let &(p_off, p_sz) = blk_index.get(&b.offset).unwrap();
+                if copy_buf.len() < p_sz as usize {
+                    copy_buf.resize(p_sz as usize, 0);
+                }
+                pack_f.seek(SeekFrom::Start(p_off)).map_err(|e| e.to_string())?;
+                pack_f.read_exact(&mut copy_buf[..p_sz as usize]).map_err(|e| e.to_string())?;
+                out_ucas.write_all(&copy_buf[..p_sz as usize]).map_err(|e| e.to_string())?;
+                out_blocks.push(CompressedBlockEntry {
+                    offset: phys_off,
+                    compressed_size: b.compressed_size,
+                    uncompressed_size: b.uncompressed_size,
+                    compression_method_index: b.compression_method_index,
+                });
+                phys_off += b.compressed_size as u64;
+            }
+            logical_off += (n_blks as u64) * bs;
+        }
+    }
+
+    // Write ContainerHeader uncompressed at end
+    let h_idx = hdr_new_idx.ok_or("missing ContainerHeader slot")?;
+    let mut h_hash = [0u8; 20];
+    h_hash.copy_from_slice(&blake3::hash(&supp_hdr_bytes).as_bytes()[..20]);
+    out_ols[h_idx] = OffsetAndLength { offset: logical_off, length: supp_hdr_bytes.len() as u64 };
+    out_metas[h_idx] = TocEntryMeta { io_hash: h_hash, flags: 0 };
+    for chunk in supp_hdr_bytes.chunks(bs as usize) {
+        let pad = (16 - (phys_off % 16)) % 16;
+        if pad > 0 {
+            out_ucas.write_all(&[0u8; 16][..pad as usize]).map_err(|e| e.to_string())?;
+            phys_off += pad;
+        }
+        out_ucas.write_all(chunk).map_err(|e| e.to_string())?;
+        out_blocks.push(CompressedBlockEntry {
+            offset: phys_off,
+            compressed_size: chunk.len() as u32,
+            uncompressed_size: chunk.len() as u32,
+            compression_method_index: 0,
+        });
+        phys_off += chunk.len() as u64;
+    }
+    let eof_pad = (16 - (phys_off % 16)) % 16;
+    if eof_pad > 0 {
+        out_ucas.write_all(&[0u8; 16][..eof_pad as usize]).map_err(|e| e.to_string())?;
+        phys_off += eof_pad;
+    }
+    out_ucas.flush().map_err(|e| e.to_string())?;
+    drop(out_ucas);
+
+    let mut hdr_out = orig.header.clone();
+    hdr_out.entry_count = out_ids.len() as u32;
+    hdr_out.compressed_block_count = out_blocks.len() as u32;
+    hdr_out.container_id = supp_container_id;
+    hdr_out.perfect_hash_seeds_count = seeds.len() as u32;
+    hdr_out.overflow_count = overflow.len() as u32;
+    hdr_out.container_flags = CONTAINER_FLAG_COMPRESSED | CONTAINER_FLAG_INDEXED;
+    hdr_out.partition_count = 1;
+    hdr_out.partition_size = u64::MAX;
+
+    let out_utoc = Utoc {
+        header: hdr_out,
+        chunk_ids: out_ids,
+        offset_lengths: out_ols,
+        perfect_hash_seeds: seeds,
+        overflow_indices: overflow,
+        compression_blocks: out_blocks,
+        compression_methods: orig.compression_methods.clone(),
+        mount_point: orig.mount_point.clone(),
+        files: out_files,
+        metas: out_metas,
+    };
+    out_utoc.write_to_file(&out_utoc_path)?;
+
+    // Verify perfect hash, 16-byte alignment, and sampled + ContainerHeader BLAKE3-160!
+    let reparsed = Utoc::from_file(&out_utoc_path)?;
+    for (i, id) in reparsed.chunk_ids.iter().enumerate() {
+        if reparsed.lookup_chunk_index(id) != Some(i) {
+            return Err(format!("native supplement perfect hash mismatch at {i}"));
+        }
+    }
+    let mut v_ucas = File::open(&out_ucas_path).map_err(|e| e.to_string())?;
+    let vh = reparsed.find_container_header_index().ok_or("missing hdr")?;
+    if !reparsed.verify_chunk_hash(&mut v_ucas, vh)? {
+        return Err("native supplement ContainerHeader BLAKE3 mismatch".into());
+    }
+    let step = (reparsed.chunk_ids.len() / 300).max(1);
+    let mut verified = 0usize;
+    for i in (0..reparsed.chunk_ids.len()).step_by(step) {
+        if !reparsed.verify_chunk_hash(&mut v_ucas, i)? {
+            return Err(format!("native supplement chunk {i} BLAKE3-160 mismatch!"));
+        }
+        verified += 1;
+    }
+
+    println!(
+        "NATIVE 98.15 SUPPLEMENT BUILT in {} ms: {stem}.{{utoc,ucas}} | chunks={} (pkgs={}) | blocks={} | ucas={:.2} GB | {verified}/{verified} BLAKE3-160 + 100% perfect-hash verified!",
+        t0.elapsed().as_millis(),
+        reparsed.chunk_ids.len(),
+        pkg_pids.len(),
+        reparsed.compression_blocks.len(),
+        phys_off as f64 / 1e9,
+    );
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
         eprintln!("Usage:");
         eprintln!("  asa-seed-repack plan <in.utoc> [--max-tex-kib 512]");
         eprintln!("  asa-seed-repack repack <in.utoc> <out_dir> [--max-tex-kib 512] [--max-out-gb 24.8]");
+        eprintln!("  asa-seed-repack inspect-header <slim.utoc> [--orig-utoc <full.utoc>]");
+        eprintln!("  asa-seed-repack patch-header <slim.utoc> [--backup-dir <dir>]");
         std::process::exit(1);
     }
     let cmd = args[1].as_str();
     let in_utoc_path = PathBuf::from(&args[2]);
+
+    if cmd == "plan-patch" {
+        if args.len() < 5 {
+            eprintln!("Usage: asa-seed-repack plan-patch <slim.utoc> <orig.utoc> <orig_hdr.bin> [--profile ui-deps|island-env-human|island-full|all-kept] [--out-dir <dir>]");
+            std::process::exit(1);
+        }
+        let mut profile = "island-full".to_string();
+        let mut out_dir: Option<PathBuf> = None;
+        let mut extra_present: Option<PathBuf> = None;
+        let mut i = 5;
+        while i < args.len() {
+            if args[i] == "--profile" && i + 1 < args.len() {
+                profile = args[i + 1].clone();
+                i += 2;
+            } else if args[i] == "--out-dir" && i + 1 < args.len() {
+                out_dir = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            } else if args[i] == "--extra-present" && i + 1 < args.len() {
+                extra_present = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            } else {
+                eprintln!("unknown arg: {}", args[i]);
+                std::process::exit(1);
+            }
+        }
+        if let Err(e) = cmd_plan_patch(
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+            Path::new(&args[4]),
+            &profile,
+            out_dir.as_deref(),
+            extra_present.as_deref(),
+        ) {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if cmd == "build-native-supplement" {
+        if args.len() < 8 {
+            eprintln!("Usage: asa-seed-repack build-native-supplement <orig.utoc> <orig_hdr.bin> <plan.tsv> <blocks.pack> <out_dir> <stem>");
+            std::process::exit(1);
+        }
+        if let Err(e) = cmd_build_native_supplement(
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+            Path::new(&args[4]),
+            Path::new(&args[5]),
+            Path::new(&args[6]),
+            &args[7],
+        ) {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if cmd == "compare-struct" {
+        if let Err(e) = cmd_compare_struct(
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+            Path::new(&args[4]),
+            &args[5],
+        ) {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if cmd == "build-supplement" {
+        if args.len() < 7 {
+            eprintln!("Usage: asa-seed-repack build-supplement <slim.utoc> <orig_hdr.bin> <server_paks_dir> <out_dir> <stem> [--schemas-only]");
+            std::process::exit(1);
+        }
+        let schemas_only = args.iter().any(|a| a == "--schemas-only");
+        if let Err(e) = build_supplement_container(
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+            Path::new(&args[4]),
+            Path::new(&args[5]),
+            &args[6],
+            schemas_only,
+        ) {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if cmd == "check-server-compat" {
+        if args.len() < 6 {
+            eprintln!("Usage: asa-seed-repack check-server-compat <slim.utoc> <orig_client.utoc> <server.utoc> <orig_hdr.bin>");
+            std::process::exit(1);
+        }
+        if let Err(e) = cmd_check_server_compat(
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+            Path::new(&args[4]),
+            Path::new(&args[5]),
+        ) {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if cmd == "inspect-header" {
+        let mut orig_utoc: Option<PathBuf> = None;
+        let mut i = 3;
+        while i < args.len() {
+            if args[i] == "--orig-utoc" && i + 1 < args.len() {
+                orig_utoc = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            } else {
+                eprintln!("unknown arg: {}", args[i]);
+                std::process::exit(1);
+            }
+        }
+        if let Err(e) = cmd_inspect_header(&in_utoc_path, orig_utoc.as_deref()) {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if cmd == "patch-header" {
+        let mut backup_dir: Option<PathBuf> = None;
+        let mut from_header: Option<PathBuf> = None;
+        let mut i = 3;
+        while i < args.len() {
+            if args[i] == "--backup-dir" && i + 1 < args.len() {
+                backup_dir = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            } else if args[i] == "--from-header" && i + 1 < args.len() {
+                from_header = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            } else {
+                eprintln!("unknown arg: {}", args[i]);
+                std::process::exit(1);
+            }
+        }
+        let t0 = Instant::now();
+        let ucas_path = in_utoc_path.with_extension("ucas");
+        match patch_container_header_in_place(
+            &in_utoc_path,
+            &ucas_path,
+            backup_dir.as_deref(),
+            from_header.as_deref(),
+        ) {
+            Ok((stats, orig_len, new_len)) => {
+                println!(
+                    "PATCHED FIoContainerHeader v5 in {} ms: {} -> {} B | packages {} -> {} (dropped {}) | imports kept={} pruned={} | localized {} -> {} | redirects {} -> {} | 100% BLAKE3-160 + 16B-aligned + perfect-hash verified",
+                    t0.elapsed().as_millis(),
+                    orig_len,
+                    new_len,
+                    stats.orig_packages,
+                    stats.kept_packages,
+                    stats.dropped_packages,
+                    stats.kept_imported_refs,
+                    stats.pruned_imported_refs,
+                    stats.orig_localized,
+                    stats.kept_localized,
+                    stats.orig_redirects,
+                    stats.kept_redirects,
+                );
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let mut max_tex_kib: u64 = 512;
     let mut max_out_gb: f64 = 24.8;
     let mut keep_all_bulk = false;
@@ -1208,3 +3034,210 @@ fn main() {
         t0.elapsed().as_secs_f64()
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use container_header::{CONTAINER_HEADER_VERSION_V5, PackageStoreEntry, SoftPackageReferences};
+
+    fn make_chunk_id(id: u64, chunk_type: u8) -> IoChunkId {
+        let mut raw = [0u8; 12];
+        raw[0..8].copy_from_slice(&id.to_le_bytes());
+        raw[11] = chunk_type;
+        IoChunkId { raw }
+    }
+
+    #[test]
+    fn patch_container_header_in_place_end_to_end_16b_aligned_and_blake3_verified() {
+        let tmp = std::env::temp_dir().join("asa-seed-repack-patch-test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let utoc_path = tmp.join("test.utoc");
+        let ucas_path = tmp.join("test.ucas");
+        let backup_dir = tmp.join("backup");
+
+        // Build a synthetic slim container with 2 present ExportBundleData chunks + 1 ContainerHeader at EOF
+        // whose header lists 4 packages (2 present, 2 dropped).
+        let pkg_a_bytes = vec![0x11u8; 123];
+        let pkg_b_bytes = vec![0x22u8; 70_000]; // spans 2 blocks
+        let orig_hdr = IoContainerHeader {
+            version: CONTAINER_HEADER_VERSION_V5,
+            container_id: 0xdead_beef_cafe_babe,
+            package_ids: vec![0x101, 0x202, 0x303, 0x404],
+            store_entries: vec![
+                PackageStoreEntry {
+                    imported_packages: vec![0x202, 0x303],
+                    shader_map_hashes: vec![],
+                },
+                PackageStoreEntry {
+                    imported_packages: vec![0x404],
+                    shader_map_hashes: vec![],
+                },
+                PackageStoreEntry {
+                    imported_packages: vec![],
+                    shader_map_hashes: vec![],
+                },
+                PackageStoreEntry {
+                    imported_packages: vec![0x101],
+                    shader_map_hashes: vec![],
+                },
+            ],
+            optional_segment_package_ids: vec![],
+            optional_segment_store_entries: vec![],
+            redirects_name_map_raw: 0u32.to_le_bytes().to_vec(),
+            localized_packages: vec![],
+            package_redirects: vec![],
+            soft_package_references: Some(SoftPackageReferences {
+                contains_soft_package_references: false,
+                package_ids: vec![],
+                package_indices: vec![],
+            }),
+        };
+        let orig_hdr_bytes = orig_hdr.encode();
+
+        let raw_chunks: Vec<(IoChunkId, Vec<u8>)> = vec![
+            (make_chunk_id(0x101, 1), pkg_a_bytes),
+            (make_chunk_id(0x202, 1), pkg_b_bytes),
+            (make_chunk_id(0xdead_beef_cafe_babe, 6), orig_hdr_bytes.clone()),
+        ];
+
+        let raw_ids: Vec<IoChunkId> = raw_chunks.iter().map(|(id, _)| *id).collect();
+        let (perm, seeds, overflow) = build_perfect_hash_reordered(&raw_ids);
+
+        let bs = 65_536u64;
+        let mut ucas = File::create(&ucas_path).unwrap();
+        let mut blocks = Vec::new();
+        let mut ols = vec![OffsetAndLength { offset: 0, length: 0 }; raw_chunks.len()];
+        let mut metas = vec![TocEntryMeta { io_hash: [0u8; 20], flags: 0 }; raw_chunks.len()];
+        let mut ids = Vec::with_capacity(raw_chunks.len());
+        let mut phys = 0u64;
+        let mut logical = 0u64;
+
+        // Write ExportBundleData first, ContainerHeader last (matching real pakchunk0 layout).
+        let mut write_order: Vec<usize> = (0..perm.len()).collect();
+        write_order.sort_by_key(|&new_i| if raw_chunks[perm[new_i]].0.chunk_type() == 6 { 1 } else { 0 });
+
+        for &orig_i in &perm {
+            ids.push(raw_chunks[orig_i].0);
+        }
+        for new_i in write_order {
+            let (_, ref data) = raw_chunks[perm[new_i]];
+            let chunk_logical = logical;
+            let mut cur = 0usize;
+            while cur < data.len() {
+                let pad = ((16 - (phys % 16)) % 16) as usize;
+                if pad > 0 {
+                    ucas.write_all(&[0u8; 16][..pad]).unwrap();
+                    phys += pad as u64;
+                }
+                let end = (cur + bs as usize).min(data.len());
+                let slice = &data[cur..end];
+                ucas.write_all(slice).unwrap();
+                blocks.push(CompressedBlockEntry {
+                    offset: phys,
+                    compressed_size: slice.len() as u32,
+                    uncompressed_size: slice.len() as u32,
+                    compression_method_index: 0,
+                });
+                phys += slice.len() as u64;
+                logical += bs;
+                cur = end;
+            }
+            ols[new_i] = OffsetAndLength {
+                offset: chunk_logical,
+                length: data.len() as u64,
+            };
+            metas[new_i] = TocEntryMeta {
+                io_hash: io_hash_blake3_160(data),
+                flags: 0,
+            };
+        }
+        let eof_pad = ((16 - (phys % 16)) % 16) as usize;
+        if eof_pad > 0 {
+            ucas.write_all(&[0u8; 16][..eof_pad]).unwrap();
+        }
+        drop(ucas);
+
+        let utoc = Utoc {
+            header: UtocHeader {
+                raw_tail: [0u8; 144],
+                version: UTOC_VERSION_V8,
+                header_size: UTOC_HEADER_SIZE,
+                entry_count: ids.len() as u32,
+                compressed_block_count: blocks.len() as u32,
+                compressed_block_entry_size: COMPRESSED_BLOCK_ENTRY_SIZE,
+                compression_method_count: 1,
+                compression_method_name_len: COMPRESSION_METHOD_NAME_LEN,
+                compression_block_size: bs as u32,
+                directory_index_size: 0,
+                partition_count: 1,
+                container_id: 0xdead_beef_cafe_babe,
+                encryption_key_guid: [0u8; 16],
+                container_flags: CONTAINER_FLAG_COMPRESSED,
+                perfect_hash_seeds_count: seeds.len() as u32,
+                partition_size: u64::MAX,
+                overflow_count: overflow.len() as u32,
+            },
+            chunk_ids: ids,
+            offset_lengths: ols,
+            perfect_hash_seeds: seeds,
+            overflow_indices: overflow,
+            compression_blocks: blocks,
+            compression_methods: vec!["Oodle".into()],
+            mount_point: "../../../".into(),
+            files: vec![],
+            metas,
+        };
+        utoc.write_to_file(&utoc_path).unwrap();
+
+        let (stats, orig_len, new_len) =
+            patch_container_header_in_place(&utoc_path, &ucas_path, Some(&backup_dir), None)
+                .expect("patch_container_header_in_place");
+
+        assert_eq!(orig_len, orig_hdr_bytes.len());
+        assert!(new_len < orig_len);
+        assert_eq!(stats.orig_packages, 4);
+        assert_eq!(stats.kept_packages, 2);
+        assert_eq!(stats.dropped_packages, 2);
+        assert_eq!(stats.kept_imported_refs, 1);
+        assert_eq!(stats.pruned_imported_refs, 2);
+        assert!(backup_dir.join("pakchunk0-Windows.pre-header-patch.utoc").exists());
+        assert!(backup_dir.join("ContainerHeader.orig.bin").exists());
+
+        // Verify ALL chunks (not just ContainerHeader) remain 100% BLAKE3-160 intact & 16-byte aligned.
+        let reparsed = Utoc::from_file(&utoc_path).unwrap();
+        let mut r_ucas = File::open(&ucas_path).unwrap();
+        assert_eq!(std::fs::metadata(&ucas_path).unwrap().len() % 16, 0);
+        for i in 0..reparsed.chunk_ids.len() {
+            assert_eq!(reparsed.lookup_chunk_index(&reparsed.chunk_ids[i]), Some(i));
+            assert!(
+                reparsed.verify_chunk_hash(&mut r_ucas, i).unwrap(),
+                "chunk {i} BLAKE3-160 mismatch after patch"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn real_slim_pakchunk0_container_header_parses_and_roundtrips() {
+        let utoc_path = Path::new(
+            r"C:\Program Files (x86)\Steam\steamapps\common\ARK Survival Ascended\ShooterGame\Content\Paks\pakchunk0-Windows.utoc",
+        );
+        if !utoc_path.exists() {
+            return;
+        }
+        let utoc = Utoc::from_file(utoc_path).expect("parse real pakchunk0.utoc");
+        let hdr_idx = utoc.find_container_header_index().expect("find ContainerHeader");
+        let mut ucas = File::open(utoc_path.with_extension("ucas")).expect("open ucas");
+        assert!(utoc.verify_chunk_hash(&mut ucas, hdr_idx).expect("hash check"));
+        let bytes = utoc.read_chunk(&mut ucas, hdr_idx).expect("read ContainerHeader");
+        let hdr = IoContainerHeader::parse(&bytes).expect("parse real FIoContainerHeader v5");
+        assert_eq!(hdr.version, CONTAINER_HEADER_VERSION_V5);
+        assert!(!hdr.package_ids.is_empty());
+        assert_eq!(hdr.package_ids.len(), hdr.store_entries.len());
+        let reencoded = hdr.encode();
+        assert_eq!(reencoded, bytes, "real FIoContainerHeader v5 must round-trip byte-for-byte");
+    }
+}
+

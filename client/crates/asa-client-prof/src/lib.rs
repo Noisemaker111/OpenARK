@@ -3,6 +3,7 @@
 pub mod cold_store;
 pub mod gate;
 pub mod metrics;
+pub mod runtime;
 pub mod sampler;
 pub mod version_proxy;
 pub mod visibility;
@@ -66,6 +67,7 @@ mod win_entry {
     ) -> i32 {
         if reason == DLL_PROCESS_ATTACH {
             unsafe { DisableThreadLibraryCalls(hinst) };
+            crate::runtime::record_main_thread_id();
             if check_gate_in_process() == GateDecision::Allowed {
                 ACTIVE.store(true, Ordering::Release);
             }
