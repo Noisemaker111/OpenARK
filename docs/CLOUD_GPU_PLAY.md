@@ -5,7 +5,8 @@ Runs **both** the Wave 9 `TheIsland_WP` dedicated server (`1.21–1.89 GB` RAM, 
 - **Local RTX 3070 load:** **`0%` rendering** (~2% NVDEC decode only — RTX 3070 stays 100% free for Qwen4/local work).
 - **Server ↔ Client netcode:** **`127.0.0.1:7777` loopback (`<0.5 ms` RTT = `0 ms` trajectory desync)**.
 - **Zero Windows license tax:** Linux + GE-Proton (`PROTON_ENABLE_NVAPI=1` for L4 Tensor Core DLSS) saves **`$0.368/hr` (`43%`)** on `g2-standard-8` vs Windows Server.
-- **Persistent-disk stop/start:** `ark-cloud-play-disk` (`100 GB` `pd-balanced`) persists across VM stops so stopped GPU/CPU billing is **`$0.00/hr`** and next-session resume takes **`<45 s`** with zero re-downloads.
+- **Persistent-disk stop/start:** `ark-cloud-play-disk` (`140 GB` `pd-balanced`) persists across VM stops so stopped GPU/CPU billing is **`$0.00/hr`** and next-session resume takes **`<45 s`** with zero re-downloads (`~100 GB` used for Ubuntu + NVIDIA + GE-Proton + `11 GB` Wave 9 server + `80.54 GiB` slim ASA client, `~40 GB` free).
+- **Default `--network-tier=STANDARD`:** Includes **`200 GB/mo` free egress** (`29.6 h/mo` @ 15 Mbps AV1 or `22.2 h/mo` @ 20 Mbps HEVC at `$0.00` egress instead of `+$0.81/hr` Premium).
 
 ---
 
@@ -54,11 +55,14 @@ Measured read-only (`$0.00` GCP spend) from Jon's PC (Detroit) and queried live 
 
 ## 2. Moonlight Local Status
 
-Read-only check on Jon's PC (`2026-12-09`): **Moonlight (`moonlight-qt`) is NOT yet installed** (checked `Program Files`, `LocalAppData`, `PATH`, Uninstall Registry, `AppxPackage`, `Downloads`, and `winget list --name Moonlight`).
+**Installed (`2026-12-09`):** Portable **Moonlight-Qt `v6.2.0`** is installed with zero UAC at:
+- `C:\Users\Jk101\Apps\Moonlight\Moonlight.exe`
+- 1-click launcher helper: `C:\Users\Jk101\Apps\Moonlight\Launch-ARK-Cloud.cmd`
 
-When ready to connect for the first time (after `qwen4-smart0` finishes):
+Connect once `ark-cloud-play` is live:
 ```powershell
-winget install MoonlightGameStreamingProject.Moonlight
+C:\Users\Jk101\Apps\Moonlight\Moonlight.exe pair <VM_IP>
+C:\Users\Jk101\Apps\Moonlight\Launch-ARK-Cloud.cmd <VM_IP>
 ```
 
 ---
@@ -91,10 +95,11 @@ winget install MoonlightGameStreamingProject.Moonlight
 bun gcp-node/cloud-play.ts dry-run
 bun gcp-node/cloud-play.ts dry-run --zone us-east4-a --machine g2-standard-8 --max-hours 3 --idle-min 15
 
-# 2. First-time launch & provision (once 1/1 L4 quota is free after 4:30 PM EST)
+# 2. First-time launch & provision (defaults: --network-tier standard, --disk-gb 140, automatic zone failover us-east4-a -> us-east4-c -> us-central1-a/b/c)
 bun gcp-node/cloud-play.ts up --zone us-east4-a --machine g2-standard-8 --max-hours 3 --idle-min 15
-# Optional: use Standard Tier networking for 200 GB/mo free Moonlight egress:
-bun gcp-node/cloud-play.ts up --zone us-east4-a --network-tier standard
+
+# 2b. Single-pass $0-GCP SteamPipe CDN slim client reconstructor (86.2 MB local meta pack -> exact 80.54 GiB slim client on VM)
+bun gcp-node/seed-slim-client.ts pack-meta --out-dir gcp-node/.tmp/slim-meta
 
 # 3. Stop when done ($0/hr GPU, keeps 100 GB persistent disk + world save intact)
 bun gcp-node/cloud-play.ts stop

@@ -6,12 +6,14 @@ import {
   buildDryRunPlan,
   buildFirewallArgs,
   buildVmCreateArgs,
+  buildZoneFallbackOrder,
   calculateCostEstimate,
   DEFAULT_DISK_GB,
   DEFAULT_IDLE_MIN,
   DEFAULT_MACHINE,
   DEFAULT_MAX_HOURS,
   DEFAULT_MIN_CREDIT_USD,
+  DEFAULT_NETWORK_TIER,
   DEFAULT_ZONE,
   DISK_NAME,
   evaluateQuotaAndBudgetGuard,
@@ -214,9 +216,10 @@ describe("gcp-node cloud-play pricing, persistent disk, CLI args & dry-run plan"
 
   test("builds persistent-disk create, Spot STOP VM create, and compute gcp record args cleanly", () => {
     const opts = parseArgs(["up", "--zone", "us-east4-a", "--machine", "g2-standard-8", "--max-hours", "3"]);
+    expect(opts.networkTier).toBe("STANDARD");
     const diskArgs = buildDiskCreateArgs(opts, "noisemaker-compute");
     expect(diskArgs).toContain(DISK_NAME);
-    expect(diskArgs).toContain("--size=100GB");
+    expect(diskArgs).toContain(`--size=${DEFAULT_DISK_GB}GB`);
     expect(diskArgs).toContain("--type=pd-balanced");
     expect(diskArgs).toContain("--image-family=ubuntu-2404-lts-amd64");
 
@@ -224,11 +227,29 @@ describe("gcp-node cloud-play pricing, persistent disk, CLI args & dry-run plan"
     expect(vmArgs).toContain(VM_NAME);
     expect(vmArgs).toContain("--machine-type=g2-standard-8");
     expect(vmArgs).toContain("--provisioning-model=SPOT");
+    expect(vmArgs).toContain("--network-interface=network-tier=STANDARD,subnet=default");
     expect(vmArgs).toContain("--max-run-duration=3h");
     expect(vmArgs).toContain("--instance-termination-action=STOP");
     expect(vmArgs).toContain(`--disk=name=${DISK_NAME},boot=yes,auto-delete=no`);
     expect(vmArgs).toContain("--maintenance-policy=TERMINATE");
     expect(vmArgs.join(" ")).not.toContain("qwen4-heal");
+
+    // Atomic inline disk creation avoids orphan disks on Spot stockout failover
+    const inlineArgs = buildVmCreateArgs(opts, "noisemaker-compute", "/tmp/ssh-keys.txt", true);
+    expect(inlineArgs).toContain(
+      `--create-disk=name=${DISK_NAME},size=${DEFAULT_DISK_GB}GB,type=pd-balanced,image-family=ubuntu-2404-lts-amd64,image-project=ubuntu-os-cloud,boot=yes,auto-delete=no`,
+    );
+    expect(inlineArgs).toContain("--metadata-from-file=ssh-keys=/tmp/ssh-keys.txt");
+
+    // Zone fallback keeps preferred zone first and covers all low-latency Detroit L4 zones
+    expect(buildZoneFallbackOrder("us-east4-a")).toEqual([
+      "us-east4-a",
+      "us-east4-c",
+      "us-central1-a",
+      "us-central1-b",
+      "us-central1-c",
+    ]);
+    expect(buildZoneFallbackOrder("us-central1-b")[0]).toBe("us-central1-b");
 
     const recUp = buildCloudPlayRecordArgs("up", opts);
     expect(recUp).toContain("gcp");
@@ -283,6 +304,8 @@ describe("gcp-node cloud-play pricing, persistent disk, CLI args & dry-run plan"
     expect(d.maxHours).toBe(DEFAULT_MAX_HOURS);
     expect(d.idleMin).toBe(DEFAULT_IDLE_MIN);
     expect(d.diskGb).toBe(DEFAULT_DISK_GB);
+    expect(d.networkTier).toBe(DEFAULT_NETWORK_TIER);
+    expect(d.networkTier).toBe("STANDARD");
     expect(d.minCreditUsd).toBe(DEFAULT_MIN_CREDIT_USD);
     expect(regionFromZone("us-east4-a")).toBe("us-east4");
 
@@ -349,7 +372,11 @@ describe("gcp-node sunshine-provision headless NVENC, GE-Proton & idle watchdog 
     const units = buildIdleWatchdogSystemdUnits({ idleMin: 15 });
     expect(units.timer).toContain("OnUnitActiveSec=60s");
     expect(units.service).toContain("ARK_IDLE_MIN=15");
+    expect(units.xorgService).toContain("/etc/X11/xorg-nvidia-headless.conf");
+    expect(units.openboxService).toContain("After=ark-xorg.service");
     expect(units.sunshineService).toContain("After=ark-xorg.service");
+    expect(watchdog).toContain("/home/");
+    expect(watchdog).not.toContain("C:\\Users");
 
     // Symmetrical Engine.ini override must NEVER set DefaultPlatformService=Null
     expect(MP_LOCAL_ENGINE_INI_BLOCK).not.toContain("DefaultPlatformService=Null");
