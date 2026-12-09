@@ -63,6 +63,42 @@ describe("launch-mp-thin CLI argument parsing", () => {
     expect(sp.dryRun).toBe(true);
   });
 
+  test("supports --mode mp-remote --host <IP:7777> with and without --virtual-ucas", () => {
+    const remoteVirtual = parseArgs([
+      "--mode",
+      "mp-remote",
+      "--host",
+      "34.86.10.20:7777",
+      "--virtual-ucas",
+    ]);
+    expect(remoteVirtual.mode).toBe("mp-remote");
+    expect(remoteVirtual.target).toBe("34.86.10.20:7777");
+    expect(remoteVirtual.virtualUcas).toBe(true);
+
+    const spec = buildClientLaunchSpec(remoteVirtual, 59_049_790_432);
+    expect(spec.args).toContain("-NoBattlEye");
+    expect(spec.args).not.toContain("34.86.10.20:7777");
+    expect(spec.args).not.toContain("-autoconnect=34.86.10.20:7777");
+    expect(spec.env.ASA_ALLOW_LOCAL_MP).toBe("1");
+    expect(spec.env.ASA_CONNECT_URL).toBe("34.86.10.20:7777");
+    expect(spec.env.ASA_PROF_RUN).toBe("thin_mp-remote");
+    expect(spec.env.ASA_VIRTUAL_UCAS_URL).toBe("http://127.0.0.1:8088/ucas/pakchunk99-Windows");
+
+    // Default port 7777 appended if omitted
+    const bareIp = parseArgs(["--mode", "mp-remote", "--host", "34.86.10.20"]);
+    expect(bareIp.target).toBe("34.86.10.20:7777");
+    const localPaksSpec = buildClientLaunchSpec(bareIp);
+    expect(localPaksSpec.env.ASA_PROF_RUN).toBe("local_mp-remote");
+    expect(localPaksSpec.env.ASA_CONNECT_URL).toBe("34.86.10.20:7777");
+    expect(localPaksSpec.env.ASA_VIRTUAL_UCAS_URL).toBeUndefined();
+
+    // Missing --host or combining --with-server is rejected cleanly
+    expect(() => parseArgs(["--mode", "mp-remote"])).toThrow(/requires --host/i);
+    expect(() => parseArgs(["--mode", "mp-remote", "--host", "34.86.10.20:7777", "--with-server"])).toThrow(
+      /--with-server/i,
+    );
+  });
+
   test("rejects conflicting INI flags and invalid modes", () => {
     expect(() => parseArgs(["--mp-ini-apply", "--mp-ini-restore"])).toThrow();
     expect(() => parseArgs(["--mode", "invalid"])).toThrow();
@@ -112,8 +148,8 @@ describe("RTX 3070 GPU Tenant Broker integration", () => {
     const opts = parseArgs(["--mode", "singleplayer", "--virtual-ucas"]);
     const spec = buildClientLaunchSpec(opts, 59_049_790_432);
     const cmd = buildExecutionCommand(spec, decision.strategy, "compute.cmd");
-    expect(cmd.slice(0, 5)).toEqual(["compute.cmd", "run", "--need", "rtx3070", "--"]);
-    expect(cmd[5]).toBe(spec.exe);
+    expect(cmd.slice(0, 6)).toEqual(["compute.cmd", "run", "--here", "--need", "rtx3070", "--"]);
+    expect(cmd[6]).toBe(spec.exe);
     expect(cmd).toContain("-NoBattlEye");
   });
 

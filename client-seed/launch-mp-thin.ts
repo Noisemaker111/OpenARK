@@ -1,8 +1,9 @@
 // launch-mp-thin.ts — One-command ASA thin-client (virtual .ucas streaming) & 1-click Wave 9 local MP launcher.
 // Uses lib/run.ts (live timed steps, event-driven watch-run waits, crash cleanup, auto-logged failures).
 // Usage:
+//   bun client-seed/launch-mp-thin.ts --mode mp-remote --host <VM_IP>:7777 [--virtual-ucas]
 //   bun client-seed/launch-mp-thin.ts --mode mp-local --with-server [--save-dir ArkLocalPlay]
-//   bun client-seed/launch-mp-thin.ts --mode mp-local|singleplayer [--target 127.0.0.1:7777]
+//   bun client-seed/launch-mp-thin.ts --mode mp-local|mp-remote|singleplayer [--host <IP:7777>] [--target 127.0.0.1:7777]
 //     [--with-server] [--virtual-ucas] [--mp-ini-apply] [--mp-ini-restore] [--dry-run]
 //     [--origin-port 8089] [--proxy-port 8088] [--cache-dir <dir>] [--cache-mb 3072] [--ram-mb 128]
 
@@ -116,7 +117,27 @@ export const MP_LOCAL_ENGINE_INI_BLOCK = [
   MP_INI_END_MARKER,
 ].join("\r\n");
 
-export type LaunchMode = "singleplayer" | "mp-local";
+export type LaunchMode = "singleplayer" | "mp-local" | "mp-remote";
+
+export function isMultiplayerMode(mode: LaunchMode): boolean {
+  return mode === "mp-local" || mode === "mp-remote";
+}
+
+export function normalizeRemoteHost(rawHost: string, defaultPort = 7777): string {
+  const trimmed = rawHost.trim();
+  if (!trimmed) {
+    throw new Failure("--host cannot be empty", 2);
+  }
+  const hasPort = /:\d+$/.test(trimmed);
+  const full = hasPort ? trimmed : `${trimmed}:${defaultPort}`;
+  const lastColon = full.lastIndexOf(":");
+  const host = full.slice(0, lastColon).trim();
+  const port = Number(full.slice(lastColon + 1));
+  if (!host || /\s/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Failure(`invalid remote host '${rawHost}' (expected <IP_OR_HOST>[:port], e.g. 34.86.10.20:7777)`, 2);
+  }
+  return `${host}:${port}`;
+}
 
 export interface LaunchOptions {
   mode: LaunchMode;
@@ -252,11 +273,11 @@ export function parseArgs(argv: string[]): LaunchOptions {
     };
     if (a === "--mode") {
       const v = next();
-      if (v !== "singleplayer" && v !== "mp-local") {
-        throw new Failure(`invalid --mode '${v}' (expected singleplayer|mp-local)`, 2);
+      if (v !== "singleplayer" && v !== "mp-local" && v !== "mp-remote") {
+        throw new Failure(`invalid --mode '${v}' (expected singleplayer|mp-local|mp-remote)`, 2);
       }
       mode = v;
-    } else if (a === "--target") {
+    } else if (a === "--host" || a === "--target") {
       target = next();
     } else if (a === "--with-server") {
       withServer = true;
@@ -354,6 +375,16 @@ export function parseArgs(argv: string[]): LaunchOptions {
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
       throw new Failure(`invalid ${label}: ${port}`, 2);
     }
+  }
+
+  if (mode === "mp-remote") {
+    if (withServer) {
+      throw new Failure("--with-server cannot be combined with --mode mp-remote", 2);
+    }
+    if (!target) {
+      throw new Failure("--mode mp-remote requires --host <IP:7777>", 2);
+    }
+    target = normalizeRemoteHost(target, serverPort);
   }
 
   return {
@@ -589,7 +620,7 @@ export function buildExecutionCommand(
   computeBin = process.platform === "win32" ? "compute.cmd" : "compute",
 ): string[] {
   if (strategy === "compute-run-rtx3070") {
-    return [computeBin, "run", "--need", "rtx3070", "--", spec.exe, ...spec.args];
+    return [computeBin, "run", "--here", "--need", "rtx3070", "--", spec.exe, ...spec.args];
   }
   return [spec.exe, ...spec.args];
 }
@@ -718,7 +749,7 @@ export function buildClientLaunchSpec(opts: LaunchOptions, virtualUcasSize?: num
   const env: Record<string, string> = {
     ASA_PROF_RUN: opts.virtualUcas ? `thin_${opts.mode}` : `local_${opts.mode}`,
   };
-  if (opts.mode === "mp-local") {
+  if (isMultiplayerMode(opts.mode)) {
     env.ASA_ALLOW_LOCAL_MP = "1";
     env.ASA_CONNECT_URL = opts.target;
   }
@@ -1065,7 +1096,7 @@ async function runCli(argv: string[]): Promise<void> {
   if (opts.dryRun) {
     await verify("dry-run launch spec & gates verified without starting ArkAscended.exe", () =>
       launchSpec.args.includes("-NoBattlEye") &&
-      (opts.mode !== "mp-local" ||
+      (!isMultiplayerMode(opts.mode) ||
         (launchSpec.env.ASA_ALLOW_LOCAL_MP === "1" &&
           launchSpec.env.ASA_CONNECT_URL === opts.target &&
           !launchSpec.args.some((a) => a.startsWith("-autoconnect=")))) &&
@@ -1095,9 +1126,9 @@ async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // Auto-apply symmetrical MP-local Engine.ini for the session (and auto-restore on exit) when playing mp-local.
-  if (opts.mode === "mp-local" && !opts.mpIniApply && !opts.mpIniRestore) {
-    await step("apply session MP-local client Engine.ini (auto-restored on exit)", () => {
+  // Auto-apply symmetrical MP Engine.ini for the session (and auto-restore on exit) when playing mp-local or mp-remote.
+  if (isMultiplayerMode(opts.mode) && !opts.mpIniApply && !opts.mpIniRestore) {
+    await step(`apply session ${opts.mode} client Engine.ini (auto-restored on exit)`, () => {
       applyMpLocalIniFile(opts.engineIni);
       onCleanup(() => {
         try {

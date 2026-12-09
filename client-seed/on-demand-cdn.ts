@@ -5,7 +5,7 @@
 // decrypts AES-256-CBC + decompresses VSZa/VZa in memory, and serves HTTP/1.1 206 Partial Content / 200 OK
 // to client-stream's bounded persistent disk LRU cache.
 
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync } from "node:fs";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import {
@@ -82,6 +82,13 @@ export interface ByteCopyOp {
   origUcasOff: number;
   /** Number of bytes to copy. */
   len: number;
+}
+
+export interface SyntheticCopyOp {
+  /** Offset into caller's output slice buffer. */
+  dstOff: number;
+  /** In-memory slice from a synthetic/local-header block (e.g. FIoContainerHeader). */
+  data: Buffer;
 }
 
 export interface SteamFetchPlan {
@@ -236,12 +243,15 @@ export class VirtualContainerIndex {
   readonly utoc: ParsedUtoc;
   /** Parallel to `utoc.compressionBlocks`: original Depot 2399831 `.ucas` byte offset, or -1 if synthetic. */
   readonly blockToOrigOffset: Float64Array;
+  /** Read-only in-memory cache of synthetic/unmapped blocks (e.g. ~700 KB FIoContainerHeader tail). */
+  readonly syntheticBlocks = new Map<number, Buffer>();
   readonly chunkIdToEntryIdx = new Map<string, number>();
   readonly ioHashToEntryIdx = new Map<string, number>();
   readonly mappedBlocks: number;
   readonly unmappedBlocks: number;
+  readonly syntheticBackedBlocks: number;
 
-  constructor(utoc: ParsedUtoc, origUtoc: ParsedUtoc | null) {
+  constructor(utoc: ParsedUtoc, origUtoc: ParsedUtoc | null, syntheticBackingUcasPath?: string) {
     this.name = utoc.name;
     this.utoc = utoc;
     this.blockToOrigOffset = new Float64Array(utoc.blockCount);
@@ -293,14 +303,41 @@ export class VirtualContainerIndex {
 
     this.mappedBlocks = mapped;
     this.unmappedBlocks = unmapped;
+
+    let backed = 0;
+    if (unmapped > 0 && syntheticBackingUcasPath && existsSync(syntheticBackingUcasPath)) {
+      const fd = openSync(syntheticBackingUcasPath, "r");
+      try {
+        for (let b = 0; b < utoc.blockCount; b++) {
+          if (this.blockToOrigOffset[b] >= 0) continue;
+          const blk = utoc.compressionBlocks[b];
+          const buf = Buffer.alloc(blk.compressedSize);
+          let got = 0;
+          while (got < blk.compressedSize) {
+            const n = readSync(fd, buf, got, blk.compressedSize - got, blk.offset + got);
+            if (n <= 0) break;
+            got += n;
+          }
+          if (got === blk.compressedSize) {
+            this.syntheticBlocks.set(b, buf);
+            backed++;
+          }
+        }
+      } finally {
+        closeSync(fd);
+      }
+    }
+    this.syntheticBackedBlocks = backed;
   }
 
   /**
    * Plan exact byte copy operations from original Depot 2399831 `pakchunk0-Windows.ucas`
-   * to reconstruct the requested inclusive byte range `[start, end]` of this virtual `.ucas`.
-   * Inter-block 16-byte alignment padding bytes remain `0x00` in the zero-initialized output buffer.
+   * (plus any read-only cached synthetic FIoContainerHeader blocks) to reconstruct `[start, end]`.
    */
-  planVirtualRange(start: number, end: number): ByteCopyOp[] {
+  planVirtualRangeWithSynthetic(start: number, end: number): {
+    steamOps: ByteCopyOp[];
+    syntheticOps: SyntheticCopyOp[];
+  } {
     if (start < 0 || end < start || end >= this.utoc.virtualUcasSize) {
       throw new Error(
         `Range ${start}-${end} out of bounds for ${this.name} (size=${this.utoc.virtualUcasSize})`,
@@ -308,7 +345,6 @@ export class VirtualContainerIndex {
     }
 
     const blocks = this.utoc.compressionBlocks;
-    // Binary search for the first block whose (offset + compressedSize) > start.
     let lo = 0;
     let hi = blocks.length;
     while (lo < hi) {
@@ -321,7 +357,8 @@ export class VirtualContainerIndex {
       }
     }
 
-    const ops: ByteCopyOp[] = [];
+    const steamOps: ByteCopyOp[] = [];
+    const syntheticOps: SyntheticCopyOp[] = [];
     for (let i = lo; i < blocks.length; i++) {
       const b = blocks[i];
       if (b.offset > end) break;
@@ -332,17 +369,35 @@ export class VirtualContainerIndex {
 
       const origBase = this.blockToOrigOffset[i];
       if (origBase < 0) {
-        throw new Error(
-          `Block ${i} (offset=${b.offset}) in ${this.name} is synthetic/unmapped in Depot 2399831`,
-        );
+        const synth = this.syntheticBlocks.get(i);
+        if (!synth) {
+          throw new Error(
+            `Block ${i} (offset=${b.offset}) in ${this.name} is synthetic/unmapped in Depot 2399831`,
+          );
+        }
+        const sliceOff = ovStart - b.offset;
+        syntheticOps.push({
+          dstOff: ovStart - start,
+          data: synth.subarray(sliceOff, sliceOff + len),
+        });
+        continue;
       }
-      ops.push({
+      steamOps.push({
         dstOff: ovStart - start,
         origUcasOff: origBase + (ovStart - b.offset),
         len,
       });
     }
-    return ops;
+    return { steamOps, syntheticOps };
+  }
+
+  /**
+   * Plan exact byte copy operations from original Depot 2399831 `pakchunk0-Windows.ucas`
+   * to reconstruct the requested inclusive byte range `[start, end]` of this virtual `.ucas`.
+   * Inter-block 16-byte alignment padding bytes remain `0x00` in the zero-initialized output buffer.
+   */
+  planVirtualRange(start: number, end: number): ByteCopyOp[] {
+    return this.planVirtualRangeWithSynthetic(start, end).steamOps;
   }
 }
 
@@ -545,9 +600,13 @@ export class SteamCdnOrigin {
       throw new Error(`Unknown container '${containerName}'`);
     }
     const len = end - start + 1;
-    const ops = container.planVirtualRange(start, end);
-    const plan = planSteamChunksForCopyOps(this.steamChunks, ops);
+    const { steamOps, syntheticOps } = container.planVirtualRangeWithSynthetic(start, end);
+    const plan = planSteamChunksForCopyOps(this.steamChunks, steamOps);
     const out = Buffer.alloc(len); // zero-filled so 16-byte alignment padding is guaranteed 0x00
+
+    for (const s of syntheticOps) {
+      s.data.copy(out, s.dstOff);
+    }
 
     await Promise.all(
       plan.map(async (item) => {
@@ -905,7 +964,10 @@ async function main() {
 
   if (pak99UtocPath && existsSync(pak99UtocPath)) {
     const p99Utoc = parseUtocFile(pak99UtocPath);
-    containers.push(new VirtualContainerIndex(p99Utoc, origUtoc));
+    const companionUcas = pak99UtocPath.replace(/\.utoc$/i, ".ucas");
+    containers.push(
+      new VirtualContainerIndex(p99Utoc, origUtoc, existsSync(companionUcas) ? companionUcas : undefined),
+    );
   }
 
   const depotKey = depotKeyHex
@@ -931,6 +993,7 @@ async function main() {
         entries: c.utoc.entryCount,
         mappedBlocks: c.mappedBlocks,
         unmappedBlocks: c.unmappedBlocks,
+        syntheticBackedBlocks: c.syntheticBackedBlocks,
         virtualUcasGiB: Number((c.utoc.virtualUcasSize / 1073741824).toFixed(3)),
       })),
     }),
