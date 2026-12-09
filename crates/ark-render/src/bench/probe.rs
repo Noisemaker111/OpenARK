@@ -22,11 +22,19 @@ pub(super) fn poll_diag_context(e: &Engine) {
             };
             crate::diag::update_context(&cur.map, mode, cur.loading, cur.pawn);
             crate::join_overlay::on_game_context(&cur.map, cur.loading, cur.pawn);
+            crate::loadfix::stream_file::on_game_context(&cur.map, cur.loading, cur.pawn);
             *guard = Some(cur);
         }
     }
     if let (Some(f), Some(pc)) = (fields(), any_controller(e)) {
-        crate::timeline::set_place(place(f, pc), player_name(f, pc).as_deref());
+        let pos = place(f, pc);
+        crate::timeline::set_place(pos, player_name(f, pc).as_deref());
+        let active_map = LAST_CTX_SHOWN
+            .try_lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|s| s.map.clone()))
+            .unwrap_or_default();
+        crate::loadfix::stream_file::tick_spatial_prefetch(pos, &active_map);
     }
 }
 
