@@ -5,7 +5,7 @@ The goal is ARK: Survival Ascended (ASA) server & client performance, memory, bo
 ## Binary & Engine Truth
 
 - ASA Dedicated Server (`Steam AppID 2430930`, BuildID `27074209`, ARK `98.28`) runs **Unreal Engine `5.8.3`** (`5.8.3-843717+++ARK1+Rel-1.97`), **Chaos Physics**, **WorldPartition**, and **SQLite3** `.ark` saves.
-- **No PDBs ship** with `ArkAscendedServer.exe` (`205.62 MB`, `637,016` `.pdata` functions, MSVC RTTI disabled). All RVAs and globals are discovered reproducibly via `target/release/asatool.exe` (`bun tools/recon.ts` / `asatool globals`).
+- **No PDBs ship** with `ArkAscendedServer.exe` (`205.62 MB`, `637,016` `.pdata` functions, MSVC RTTI disabled) or `ArkAscended.exe` (`233.74 MB`, `722,575` `.pdata` functions). All RVAs, xrefs, call graphs, CVars, and crash sites are queried in `<50 ms` via `target/release/asatool.exe` backed by persistent mmap indexes in `target/asatool-index/` (keyed by PE `TimeDateStamp`; auto-built lazily in `~0.3 s`).
 - Cleanest proxy DLL loader hook: **`VERSION.dll`** (6 static imports); **`tbbmalloc.dll`** (4 static imports) is shipped side-by-side in `Win64\`.
 
 ## Rules
@@ -19,11 +19,29 @@ The goal is ARK: Survival Ascended (ASA) server & client performance, memory, bo
 
 ## Commands
 
+Check: `bun tools/check.ts` (runs `cargo test --workspace`, `asatool verify server`, Bun unit tests, and stray process check).
+
 ```
+bun tools/check.ts [--allow-running]                       # Full repeatable offline check (cargo test, asatool verify, bun tests)
 bun tools/setup-server.ts [--dir <path>] [--no-validate]   # Download/update ASA dedicated server (AppID 2430930)
 bun tools/recon.ts [--exe <path>]                          # PE64 recon, imports, UE5 version, allocators, globals, paks
 bun tools/bench.ts [--map TheIsland_WP] [--sample-sec 30]  # Cold boot, VM/RAM, thread CPU, tick pacing & SaveWorld profile
 bun tools/inspect-save.ts [<path-to-.ark>]                 # Inspect ASA SQLite3 .ark save tables & row/blob sizes
-target/release/asatool.exe globals <exe>                   # Find UE5.8.3 engine globals & entry points via RIP-rel xrefs
-target/release/asatool.exe strings <exe> <pat...>          # Fast UTF-16LE/ASCII string RVA search in ArkAscendedServer.exe
+```
+
+### Indexed Binary Queries (`target/release/asatool.exe`, target = `server` | `client` | `<exe>`)
+
+`server` resolves to `ArkAscendedServer.exe` (`ASA_SERVER_EXE`) and `client` resolves to `ArkAscended.exe` (`ASA_CLIENT_EXE`). All indexed queries run in `<50 ms` warm and auto-build `target/asatool-index/<stem>-<timestamp>.asaindex` if missing or stale:
+
+```
+asatool index <target> [--force]                           # Build/refresh persistent mmap index (~0.3 s per 234 MB exe)
+asatool find <target> <pattern...> [--limit N]             # Substring search (ASCII+UTF-16LE) + referencing function RVAs
+asatool fn <target> <rva_hex> [--disasm [N]]               # Function bounds, strings, direct calls, callers, optional disasm
+asatool crash <target> <rva_hex>                           # One-shot crash triage: fn, strings, callers, 30 centered insns (>>>)
+asatool calls <target> <rva_hex> [--depth 1|2]             # Direct CALL + tail-call JMP callee graph traversal
+asatool callers <target> <rva_hex> [--depth 1|2]           # Reverse caller graph traversal with string hints
+asatool cvar <target> <pattern> [--limit N]                # UE5 CVar lookup -> registering fns + .data global RVA candidates
+asatool abi-match <src> <dst> <src_rva_hex> [--top N]      # Cross-binary function matcher (strings + 1-hop call-graph shape)
+asatool verify <target>                                    # Verify all asa-abi prologue/patch specs offline
+asatool globals <target> | recon <target> | strings <target> <pat...>
 ```

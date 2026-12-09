@@ -1,25 +1,50 @@
-// main.rs — asatool CLI: PE64 binary recon, global finder, x64 disassembler/xref/verify, and live Win32 memory/thread profiler for ASA.
+// main.rs — asatool CLI: persistent PE64 index (functions, strings, xrefs, call graph, CVars, crash triage, abi-match),
+// recon, global finder, x64 disassembler/verify, and live Win32 memory/thread profiler for ARK: Survival Ascended.
 mod disasm;
 mod globals;
+mod index;
+mod mmap;
 mod pe;
 mod prof;
+mod query;
 mod recon;
 
 use std::env;
 use std::path::PathBuf;
 use std::process;
 
+use index::resolve_target;
+
 fn usage() -> ! {
-    eprintln!("Usage:");
-    eprintln!("  asatool recon <path-to-ArkAscendedServer.exe>");
-    eprintln!("  asatool globals <path-to-ArkAscendedServer.exe>");
-    eprintln!("  asatool strings <exe> <pat...>");
-    eprintln!("  asatool verify <exe>");
-    eprintln!("  asatool disasm <exe> <rva_hex> [--count N]");
-    eprintln!("  asatool fn-info <exe> [--callers] <rva_hex...>");
-    eprintln!("  asatool annotate <exe> <stack-profile.json>");
-    eprintln!("  asatool profile --pid <pid> [--duration <sec>] [--interval-ms <ms>] [--out <file.json>]");
+    eprintln!("Usage (target = server | client | <path-to-exe>):");
+    eprintln!("  Indexed (<50 ms warm; auto-builds index on first query):");
+    eprintln!("    asatool index <target> [--force]");
+    eprintln!("    asatool find <target> <pattern...> [--limit N]");
+    eprintln!("    asatool fn <target> <rva_hex> [--disasm [N]]");
+    eprintln!("    asatool crash <target> <rva_hex>");
+    eprintln!("    asatool calls <target> <rva_hex> [--depth 1|2]");
+    eprintln!("    asatool callers <target> <rva_hex> [--depth 1|2]");
+    eprintln!("    asatool cvar <target> <pattern> [--limit N]");
+    eprintln!("    asatool abi-match <src_target> <dst_target> <src_rva_hex> [--top N]");
+    eprintln!("  Direct / live:");
+    eprintln!("    asatool recon <target>");
+    eprintln!("    asatool globals <target>");
+    eprintln!("    asatool strings <target> <pat...>");
+    eprintln!("    asatool verify <target>");
+    eprintln!("    asatool disasm <target> <rva_hex> [--count N]");
+    eprintln!("    asatool fn-info <target> [--callers] <rva_hex...>");
+    eprintln!("    asatool annotate <target> <stack-profile.json>");
+    eprintln!("    asatool ptr-xref <target> <rva_hex...>");
+    eprintln!("    asatool rip-xref <target> <rva_hex...>");
+    eprintln!("    asatool profile --pid <pid> [--duration <sec>] [--interval-ms <ms>] [--out <file.json>]");
     process::exit(2);
+}
+
+fn parse_rva_or_exit(s: &str) -> u32 {
+    disasm::parse_hex_rva(s).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        process::exit(2);
+    })
 }
 
 fn main() {
@@ -28,34 +53,150 @@ fn main() {
         usage();
     }
     let res = match args[0].as_str() {
+        "index" => {
+            if args.len() < 2 {
+                usage();
+            }
+            let path = resolve_target(&args[1]);
+            let force = args[2..].iter().any(|a| a == "--force" || a == "-f");
+            query::run_index(&path, force)
+        }
+        "find" => {
+            if args.len() < 3 {
+                usage();
+            }
+            let path = resolve_target(&args[1]);
+            let mut limit = 30usize;
+            let mut patterns = Vec::new();
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--limit" {
+                    i += 1;
+                    limit = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(30);
+                } else {
+                    patterns.push(args[i].clone());
+                }
+                i += 1;
+            }
+            if patterns.is_empty() {
+                usage();
+            }
+            query::run_find(&path, &patterns, limit)
+        }
+        "fn" => {
+            if args.len() < 3 {
+                usage();
+            }
+            let path = resolve_target(&args[1]);
+            let rva = parse_rva_or_exit(&args[2]);
+            let mut disasm_n: Option<usize> = None;
+            let mut i = 3;
+            while i < args.len() {
+                if args[i] == "--disasm" {
+                    if let Some(next) = args.get(i + 1) {
+                        if let Ok(n) = next.parse::<usize>() {
+                            disasm_n = Some(n);
+                            i += 2;
+                            continue;
+                        }
+                    }
+                    disasm_n = Some(60);
+                }
+                i += 1;
+            }
+            query::run_fn(&path, rva, disasm_n)
+        }
+        "crash" => {
+            if args.len() < 3 {
+                usage();
+            }
+            let path = resolve_target(&args[1]);
+            let rva = parse_rva_or_exit(&args[2]);
+            query::run_crash(&path, rva)
+        }
+        "calls" | "callers" => {
+            if args.len() < 3 {
+                usage();
+            }
+            let reverse = args[0] == "callers";
+            let path = resolve_target(&args[1]);
+            let rva = parse_rva_or_exit(&args[2]);
+            let mut depth = 1usize;
+            let mut i = 3;
+            while i < args.len() {
+                if args[i] == "--depth" {
+                    i += 1;
+                    depth = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(1);
+                }
+                i += 1;
+            }
+            query::run_call_graph(&path, rva, depth, reverse)
+        }
+        "cvar" => {
+            if args.len() < 3 {
+                usage();
+            }
+            let path = resolve_target(&args[1]);
+            let mut limit = 50usize;
+            let mut pat_parts = Vec::new();
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--limit" {
+                    i += 1;
+                    limit = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(50);
+                } else {
+                    pat_parts.push(args[i].as_str());
+                }
+                i += 1;
+            }
+            if pat_parts.is_empty() {
+                usage();
+            }
+            query::run_cvar(&path, &pat_parts.join(" "), limit)
+        }
+        "abi-match" => {
+            if args.len() < 4 {
+                usage();
+            }
+            let src_path = resolve_target(&args[1]);
+            let dst_path = resolve_target(&args[2]);
+            let src_rva = parse_rva_or_exit(&args[3]);
+            let mut top_n = 10usize;
+            let mut i = 4;
+            while i < args.len() {
+                if args[i] == "--top" || args[i] == "--limit" {
+                    i += 1;
+                    top_n = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(10);
+                }
+                i += 1;
+            }
+            query::run_abi_match(&src_path, &dst_path, src_rva, top_n)
+        }
         "recon" => {
-            let path = args.get(1).map(PathBuf::from).unwrap_or_else(|| usage());
+            let path = args.get(1).map(|s| resolve_target(s)).unwrap_or_else(|| usage());
             recon::run_recon(&path)
         }
         "globals" => {
-            let path = args.get(1).map(PathBuf::from).unwrap_or_else(|| usage());
+            let path = args.get(1).map(|s| resolve_target(s)).unwrap_or_else(|| usage());
             globals::run_globals(&path)
         }
         "strings" => {
             if args.len() < 3 {
                 usage();
             }
-            let path = PathBuf::from(&args[1]);
+            let path = resolve_target(&args[1]);
             globals::run_strings(&path, &args[2..])
         }
         "verify" => {
-            let path = args.get(1).map(PathBuf::from).unwrap_or_else(|| usage());
+            let path = args.get(1).map(|s| resolve_target(s)).unwrap_or_else(|| usage());
             disasm::run_verify(&path)
         }
         "disasm" => {
             if args.len() < 3 {
                 usage();
             }
-            let path = PathBuf::from(&args[1]);
-            let rva = disasm::parse_hex_rva(&args[2]).unwrap_or_else(|e| {
-                eprintln!("{e}");
-                process::exit(2);
-            });
+            let path = resolve_target(&args[1]);
+            let rva = parse_rva_or_exit(&args[2]);
             let mut count = 80usize;
             let mut i = 3;
             while i < args.len() {
@@ -71,20 +212,14 @@ fn main() {
             if args.len() < 3 {
                 usage();
             }
-            let path = PathBuf::from(&args[1]);
+            let path = resolve_target(&args[1]);
             let mut show_callers = false;
             let mut rvas = Vec::new();
             for a in &args[2..] {
                 if a == "--callers" {
                     show_callers = true;
                 } else {
-                    match disasm::parse_hex_rva(a) {
-                        Ok(r) => rvas.push(r),
-                        Err(e) => {
-                            eprintln!("{e}");
-                            process::exit(2);
-                        }
-                    }
+                    rvas.push(parse_rva_or_exit(a));
                 }
             }
             if rvas.is_empty() {
@@ -96,40 +231,22 @@ fn main() {
             if args.len() < 3 {
                 usage();
             }
-            disasm::run_annotate_profile(&PathBuf::from(&args[1]), &PathBuf::from(&args[2]))
+            disasm::run_annotate_profile(&resolve_target(&args[1]), &PathBuf::from(&args[2]))
         }
         "ptr-xref" => {
             if args.len() < 3 {
                 usage();
             }
-            let path = PathBuf::from(&args[1]);
-            let mut rvas = Vec::new();
-            for a in &args[2..] {
-                match disasm::parse_hex_rva(a) {
-                    Ok(r) => rvas.push(r),
-                    Err(e) => {
-                        eprintln!("{e}");
-                        process::exit(2);
-                    }
-                }
-            }
+            let path = resolve_target(&args[1]);
+            let rvas: Vec<u32> = args[2..].iter().map(|a| parse_rva_or_exit(a)).collect();
             disasm::run_ptr_xref(&path, &rvas)
         }
         "rip-xref" => {
             if args.len() < 3 {
                 usage();
             }
-            let path = PathBuf::from(&args[1]);
-            let mut rvas = Vec::new();
-            for a in &args[2..] {
-                match disasm::parse_hex_rva(a) {
-                    Ok(r) => rvas.push(r),
-                    Err(e) => {
-                        eprintln!("{e}");
-                        process::exit(2);
-                    }
-                }
-            }
+            let path = resolve_target(&args[1]);
+            let rvas: Vec<u32> = args[2..].iter().map(|a| parse_rva_or_exit(a)).collect();
             disasm::run_rip_xref(&path, &rvas)
         }
         "profile" => {
