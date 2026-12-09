@@ -4,7 +4,6 @@ mod fetch_vis;
 mod frustum;
 
 
-use std::arch::x86_64::*;
 use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
