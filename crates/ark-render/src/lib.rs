@@ -131,17 +131,45 @@ pub(crate) fn pdb_path() -> Option<PathBuf> {
     }))
 }
 
+/// Compact pre-extracted symbol table (`ark_symbols.bin`, ~20–50 KB) used when the
+/// 336 MB `ShooterGame.pdb` is absent in thin-client installs.
+pub(crate) fn compact_symbols_path() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("ARK_SYMBOLS_PATH") {
+        let t = p.trim();
+        if !t.is_empty() {
+            return Some(PathBuf::from(t));
+        }
+    }
+    Some(exe_dir().join(match exe()? {
+        Exe::Client => "ark_symbols.bin",
+        Exe::Server => "ark_symbols_server.bin",
+    }))
+}
+
 fn symbols() -> Option<&'static symbols::Symbols> {
     static S: OnceLock<Option<symbols::Symbols>> = OnceLock::new();
     S.get_or_init(|| {
         let t = std::time::Instant::now();
-        match symbols::Symbols::load(&pdb_path()?) {
-            Ok(s) => {
+        let pdb = pdb_path();
+        let compact = compact_symbols_path();
+        let pe_id = unsafe { symbols::PeIdentity::from_module_base(exe_base()) };
+        match symbols::Symbols::load_with_fallback(pdb.as_deref(), compact.as_deref(), pe_id) {
+            Ok((s, symbols::SymbolSource::Pdb)) => {
                 log(&format!("pdb read in {:?}, {} publics", t.elapsed(), s.len()));
                 Some(s)
             }
+            Ok((s, symbols::SymbolSource::CompactTable(pe))) => {
+                log(&format!(
+                    "compact ark_symbols.bin loaded in {:?}, {} publics (PE ts={:#010x} img={:#010x})",
+                    t.elapsed(),
+                    s.len(),
+                    pe.time_date_stamp,
+                    pe.size_of_image,
+                ));
+                Some(s)
+            }
             Err(e) => {
-                log(&format!("pdb read failed: {e}"));
+                log(&format!("symbols load failed: {e}"));
                 None
             }
         }

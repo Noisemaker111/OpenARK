@@ -175,12 +175,12 @@ fn handle_client(
                 for h in hashes {
                     if let Some(ch) = cas.get_chunk(&h) {
                         wire_sum += ch.wire_bytes.len();
-                        out.push(WireChunk {
-                            hash: h,
-                            raw_len: ch.raw_len,
-                            is_zstd: ch.is_zstd,
-                            wire_bytes: ch.wire_bytes.clone(),
-                        });
+                        out.push(WireChunk::standard(
+                            h,
+                            ch.raw_len,
+                            ch.is_zstd,
+                            ch.wire_bytes.clone(),
+                        ));
                     }
                 }
                 net.simulate_delay(wire_sum);
@@ -230,12 +230,12 @@ fn handle_client(
                         if seen.insert(c.hash) {
                             if let Some(ch) = cas.get_chunk(&c.hash) {
                                 wire_sum += ch.wire_bytes.len();
-                                out.push(WireChunk {
-                                    hash: c.hash,
-                                    raw_len: ch.raw_len,
-                                    is_zstd: ch.is_zstd,
-                                    wire_bytes: ch.wire_bytes.clone(),
-                                });
+                                out.push(WireChunk::standard(
+                                    c.hash,
+                                    ch.raw_len,
+                                    ch.is_zstd,
+                                    ch.wire_bytes.clone(),
+                                ));
                             }
                         }
                     }
