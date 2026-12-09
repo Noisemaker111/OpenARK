@@ -3,6 +3,7 @@
 mod disasm;
 mod globals;
 mod index;
+mod lint;
 mod mmap;
 mod pe;
 mod prof;
@@ -35,6 +36,9 @@ fn usage() -> ! {
     eprintln!("    asatool class <server|client|path> <pattern> [--limit N]");
     eprintln!("    asatool field <server|client|path> <Class::Field|pattern> [--limit N]");
     eprintln!("    asatool ufunc <server|client|path> <Class::Func|pattern> [--limit N]");
+    eprintln!("  Static Contract Linter (<200 ms):");
+    eprintln!("    asatool lint cvar [client|server|<exe>] [--table <hooks.rs>] [--ini-dir <dir>] [--json]");
+    eprintln!("    asatool lint stream [--pak0 <utoc>] [--pak99 <utoc>] [--orig-pak0 <utoc>] [--overlay <json>] [--cold-blocks <jsonl[.gz]>] [--json]");
     eprintln!("  Direct / live:");
     eprintln!("    asatool recon <target>");
     eprintln!("    asatool globals <target>");
@@ -265,6 +269,86 @@ fn main() {
                 "class" => sdk::run_sdk_class(&sdk_path, &pat, limit),
                 "field" => sdk::run_sdk_field(&sdk_path, &pat, limit),
                 "ufunc" => sdk::run_sdk_ufunc(&sdk_path, &pat, limit),
+                _ => usage(),
+            }
+        }
+        "lint" => {
+            if args.len() < 2 {
+                usage();
+            }
+            match args[1].as_str() {
+                "cvar" => {
+                    let mut target_arg = "client".to_string();
+                    let mut table_path = PathBuf::from(lint::DEFAULT_CVAR_TABLE_PATH);
+                    let mut ini_dirs: Vec<PathBuf> = Vec::new();
+                    let mut json_mode = false;
+                    let mut i = 2;
+                    let mut target_set = false;
+                    while i < args.len() {
+                        match args[i].as_str() {
+                            "--table" => {
+                                i += 1;
+                                if let Some(v) = args.get(i) {
+                                    table_path = PathBuf::from(v);
+                                } else {
+                                    usage();
+                                }
+                            }
+                            "--ini-dir" => {
+                                i += 1;
+                                if let Some(v) = args.get(i) {
+                                    ini_dirs.push(PathBuf::from(v));
+                                } else {
+                                    usage();
+                                }
+                            }
+                            "--json" => json_mode = true,
+                            s if !s.starts_with('-') && !target_set => {
+                                target_arg = s.to_string();
+                                target_set = true;
+                            }
+                            _ => usage(),
+                        }
+                        i += 1;
+                    }
+                    let exe_path = resolve_target(&target_arg);
+                    lint::run_lint_cvar(&exe_path, &table_path, &ini_dirs, json_mode)
+                }
+                "stream" => {
+                    let mut sargs = lint::StreamLintArgs::defaults();
+                    let mut i = 2;
+                    while i < args.len() {
+                        match args[i].as_str() {
+                            "--pak0" => {
+                                i += 1;
+                                sargs.pak0 = PathBuf::from(args.get(i).unwrap_or_else(|| usage()));
+                            }
+                            "--pak99" => {
+                                i += 1;
+                                sargs.pak99 = PathBuf::from(args.get(i).unwrap_or_else(|| usage()));
+                            }
+                            "--orig-pak0" => {
+                                i += 1;
+                                sargs.orig_pak0 =
+                                    PathBuf::from(args.get(i).unwrap_or_else(|| usage()));
+                            }
+                            "--overlay" => {
+                                i += 1;
+                                sargs.overlay =
+                                    Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                            }
+                            "--cold-blocks" => {
+                                i += 1;
+                                sargs.cold_blocks =
+                                    Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                            }
+                            "--json" => sargs.json = true,
+                            _ => usage(),
+                        }
+                        i += 1;
+                    }
+                    lint::run_lint_stream(&sargs)
+                }
                 _ => usage(),
             }
         }

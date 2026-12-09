@@ -1,4 +1,4 @@
-// check.ts — Repeatable offline verification runner for asa-render: Rust workspace tests, asatool verify server, Bun unit tests, and stray process check.
+// check.ts — Repeatable offline verification runner for asa-render: Rust workspace tests, asatool verify + lint (cvar & stream), Bun unit tests, and stray process check.
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { exec, fresh, main, step, verify } from "../lib/run";
@@ -6,6 +6,9 @@ import { exec, fresh, main, step, verify } from "../lib/run";
 const BUN_TEST_CANDIDATES = [
   "tools/pulse.test.ts",
   "tools/issues.test.ts",
+  "tools/rcon.test.ts",
+  "tools/play.test.ts",
+  "tools/manifest.test.ts",
   "gcp-node/deploy.test.ts",
   "gcp-node/asa-server.test.ts",
   "client/tools/depot-filter.test.ts",
@@ -50,9 +53,18 @@ main("check", async (args) => {
   const serverExe =
     process.env.ASA_SERVER_EXE ??
     "C:\\Users\\Jk101\\asa-server\\server\\ShooterGame\\Binaries\\Win64\\ArkAscendedServer.exe";
+  const clientExe =
+    process.env.ASA_CLIENT_EXE ??
+    "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK Survival Ascended\\ShooterGame\\Binaries\\Win64\\ArkAscended.exe";
+  const clientPak0Utoc =
+    process.env.ASA_CLIENT_UTOC ??
+    "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK Survival Ascended\\ShooterGame\\Content\\Paks\\pakchunk0-Windows.utoc";
+  const clientPak99Utoc = path.join(path.dirname(clientPak0Utoc), "pakchunk99-Windows.utoc");
 
   let cargoOk = false;
   let verifyOk = false;
+  let lintCvarOk = false;
+  let lintStreamOk = false;
   let bunOk = false;
 
   await step("cargo-test-workspace", async () => {
@@ -74,6 +86,27 @@ main("check", async (args) => {
     }
     await exec([asatool, "verify", "server"]);
     verifyOk = true;
+  });
+
+  await step("asatool-lint-cvar", async () => {
+    const tablePath = path.resolve("client/crates/asa-client-prof/src/hooks.rs");
+    if (!existsSync(clientExe) || !existsSync(tablePath)) {
+      console.log(`  skip: client exe or hooks.rs not found (${clientExe})`);
+      lintCvarOk = true;
+      return;
+    }
+    await exec([asatool, "lint", "cvar", "client", "--table", tablePath]);
+    lintCvarOk = true;
+  });
+
+  await step("asatool-lint-stream", async () => {
+    if (!existsSync(clientPak0Utoc) || !existsSync(clientPak99Utoc)) {
+      console.log(`  skip: client .utoc files not found (${clientPak0Utoc})`);
+      lintStreamOk = true;
+      return;
+    }
+    await exec([asatool, "lint", "stream"]);
+    lintStreamOk = true;
   });
 
   await step("bun-unit-tests", async () => {
@@ -101,6 +134,8 @@ main("check", async (args) => {
   await verify("all check suites passed", () => {
     if (!cargoOk) return "cargo test --workspace did not pass";
     if (!verifyOk) return "asatool verify server did not pass";
+    if (!lintCvarOk) return "asatool lint cvar did not pass";
+    if (!lintStreamOk) return "asatool lint stream did not pass";
     if (!bunOk) return "bun unit tests did not pass";
     return true;
   });
