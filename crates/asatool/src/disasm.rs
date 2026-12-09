@@ -456,7 +456,7 @@ pub fn run_ptr_xref(exe_path: &Path, rvas: &[u32]) -> Result<(), String> {
             while off + 8 <= end {
                 if &pe.data[off..off + 8] == &va {
                     let hit_rva = pe.off_to_rva(off).unwrap_or(0);
-                    // Check adjacent QWORDs (-8 and +8) for string pointers (FNameNativeFuncPtr = { const char* NameUTF8; FNativeFuncPtr Pointer; })
+                    // Check adjacent QWORDs (-8 and +8) for string pointers or .text function pointers
                     let mut notes = Vec::new();
                     for delta in [-8isize, 8isize, -16isize, 16isize] {
                         let p = (off as isize + delta) as usize;
@@ -466,6 +466,8 @@ pub fn run_ptr_xref(exe_path: &Path, rvas: &[u32]) -> Result<(), String> {
                                 let nrva = (v - pe.image_base) as u32;
                                 if let Some(s) = try_read_string_at_rva(&pe, nrva) {
                                     notes.push(format!("[{delta:+}]={s}"));
+                                } else {
+                                    notes.push(format!("[{delta:+}]=0x{nrva:08X}"));
                                 }
                             }
                         }
@@ -481,6 +483,69 @@ pub fn run_ptr_xref(exe_path: &Path, rvas: &[u32]) -> Result<(), String> {
         }
         if hits == 0 {
             println!("  (no 8-byte VA references in data sections)");
+        }
+    }
+    Ok(())
+}
+
+/// Fast `.text` scan for RIP-relative LEA/MOV/CMP instructions referencing any target RVA.
+pub fn run_rip_xref(exe_path: &Path, rvas: &[u32]) -> Result<(), String> {
+    let data = fs::read(exe_path).map_err(|e| format!("read {}: {e}", exe_path.display()))?;
+    let pe = Pe64::parse(&data)?;
+    let fns = pe.runtime_functions();
+    let text = pe.section(".text").ok_or("missing .text")?;
+    let t_start = text.raw_ptr as usize;
+    let t_len = text.raw_size as usize;
+    let slice = &pe.data[t_start..t_start + t_len];
+    let t_va = text.virtual_addr as i64;
+    let targets: HashMap<u32, usize> = rvas.iter().enumerate().map(|(i, &r)| (r, i)).collect();
+    let mut results: Vec<Vec<(u32, Option<RuntimeFn>)>> = vec![Vec::new(); rvas.len()];
+
+    // Scan for RIP-relative ModRM (mod=00, rm=101 => (modrm & 0xC7) == 0x05) followed by disp32.
+    for i in 1..t_len.saturating_sub(5) {
+        let modrm = slice[i];
+        if (modrm & 0xC7) != 0x05 {
+            continue;
+        }
+        let op = slice[i - 1];
+        // Common RIP-rel opcodes: 8D (LEA), 8B/89 (MOV), 8A/88 (MOV8), 3B/39/38/80/81/83 (CMP), 0F xx, C6/C7, F6/F7, FF (CALL/JMP), 01/03/29/2B
+        if !matches!(
+            op,
+            0x8D | 0x8B | 0x89 | 0x8A | 0x88 | 0x3B | 0x39 | 0x38 | 0x80 | 0x81 | 0x83
+                | 0xC6 | 0xC7 | 0xF6 | 0xF7 | 0xFF | 0x01 | 0x03 | 0x29 | 0x2B
+                | 0xB6 | 0xB7 | 0xBE | 0xBF | 0x10 | 0x11 | 0x2E | 0x2F
+        ) {
+            continue;
+        }
+        let disp = i32::from_le_bytes(slice[i + 1..i + 5].try_into().unwrap()) as i64;
+        // For imm8/imm32 forms (e.g. C7 mov [rip+d], imm32), next_ip is i+5+imm_len, check both 0,1,4
+        let base_next = t_va + (i as i64) + 5;
+        for extra in [0i64, 1, 4] {
+            let tgt = base_next + extra + disp;
+            if tgt > 0 && tgt < pe.size_of_image as i64 {
+                if let Some(&idx) = targets.get(&(tgt as u32)) {
+                    let hit_rva = (t_va + i as i64 - 1) as u32;
+                    let rf = find_containing_fn(&fns, hit_rva);
+                    if results[idx].len() < 32 {
+                        results[idx].push((hit_rva, rf));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    for (idx, &rva) in rvas.iter().enumerate() {
+        println!("=== RIP-XREF 0x{rva:08X} ===");
+        if results[idx].is_empty() {
+            println!("  (no .text RIP-rel references found)");
+        } else {
+            for (hit, rf) in &results[idx] {
+                match rf {
+                    Some(f) => println!("  0x{hit:08X}  in fn [0x{:08X}..0x{:08X}] ({}B)", f.begin_rva, f.end_rva, f.end_rva - f.begin_rva),
+                    None => println!("  0x{hit:08X}  (no .pdata fn)"),
+                }
+            }
         }
     }
     Ok(())

@@ -115,6 +115,23 @@ fn main() {
             }
             disasm::run_ptr_xref(&path, &rvas)
         }
+        "rip-xref" => {
+            if args.len() < 3 {
+                usage();
+            }
+            let path = PathBuf::from(&args[1]);
+            let mut rvas = Vec::new();
+            for a in &args[2..] {
+                match disasm::parse_hex_rva(a) {
+                    Ok(r) => rvas.push(r),
+                    Err(e) => {
+                        eprintln!("{e}");
+                        process::exit(2);
+                    }
+                }
+            }
+            disasm::run_rip_xref(&path, &rvas)
+        }
         "profile" => {
             let mut pid: Option<u32> = None;
             let mut duration: u64 = 20;
