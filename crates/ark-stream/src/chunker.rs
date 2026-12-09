@@ -9,6 +9,8 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::texwire_meta::{TexWireMeta, WireCodec};
+
 /// Default Zstd compression level (level 3 = measured Pareto optimum on real ASE assets:
 /// ~2.56x–3.51x ratio, ~270–340 MB/s compress, ~1,100–1,430 MB/s single-core decompress).
 pub const DEFAULT_ZSTD_LEVEL: i32 = 3;
@@ -168,6 +170,21 @@ pub struct ChunkRef {
     pub raw_len: u32,
     pub wire_len: u32,
     pub is_zstd: bool,
+    /// Optional explicit wire codec tag (backward compatible: `None` means `Zstd` if `is_zstd` else `Raw`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codec: Option<WireCodec>,
+    /// Optional `ark-texwire` (`>40x` AV1/Hybrid-VL/BCn-RDO) texture chunk descriptor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texwire: Option<TexWireMeta>,
+}
+
+impl ChunkRef {
+    /// Effective wire codec, preserving full compatibility with legacy manifests.
+    #[inline]
+    pub fn effective_codec(&self) -> WireCodec {
+        self.codec
+            .unwrap_or(if self.is_zstd { WireCodec::Zstd } else { WireCodec::Raw })
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -380,6 +397,8 @@ impl CasStore {
                 raw_len: slice.len() as u32,
                 wire_len,
                 is_zstd,
+                codec: Some(if is_zstd { WireCodec::Zstd } else { WireCodec::Raw }),
+                texwire: None,
             });
         }
 
