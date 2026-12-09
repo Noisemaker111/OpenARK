@@ -1,5 +1,6 @@
-// asa-server.ts — 1-command CPU-only Wave 9 ASA Dedicated Server on GCP (Spot e2-standard-4, us-east4-a, STANDARD tier, persistent 40 GB disk, /32 firewall).
-// Usage: bun gcp-node/asa-server.ts <up|status|rcon|stop|start|down|dry-run> [options]
+// asa-server.ts — 1-command CPU-only Wave 9 ASA Dedicated Server on GCP (Spot e2-standard-4, us-east4-a, STANDARD tier, persistent 40 GB disk, /32 firewall, golden-image fast boot & <5s deploy-only).
+// Usage: bun gcp-node/asa-server.ts <up|status|rcon|stop|start|down|bake-image|dry-run> [options]
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -11,6 +12,8 @@ import { buildGcpRecordArgs, resolveGcpProject, sshBaseArgs } from "./deploy";
 export const VM_NAME = "ark-asa-server";
 export const DISK_NAME = "ark-asa-server-disk";
 export const FW_NAME = "ark-asa-server";
+export const DEFAULT_GOLDEN_IMAGE = "asa-wave9-golden";
+export const DEFAULT_GOLDEN_FAMILY = "asa-wave9-server";
 export const DEFAULT_ZONE = "us-east4-a";
 export const DEFAULT_MACHINE = "e2-standard-4";
 export const DEFAULT_NETWORK_TIER: NetworkTier = "STANDARD";
@@ -32,11 +35,27 @@ const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const GCP_DIR = import.meta.dir;
 const REMOTE_WORK_DIR = "/opt/ark-asa-server";
 
-export type AsaServerCmd = "up" | "status" | "rcon" | "stop" | "start" | "down" | "dry-run" | "help";
+export type AsaServerCmd =
+  | "up"
+  | "status"
+  | "rcon"
+  | "stop"
+  | "start"
+  | "down"
+  | "bake-image"
+  | "dry-run"
+  | "help";
 export type NetworkTier = "STANDARD" | "PREMIUM";
 
 export interface AsaServerOpts {
   cmd: AsaServerCmd;
+  name: string;
+  image: string;
+  noGolden: boolean;
+  sourceDisk: string;
+  sourceVm?: string;
+  deployOnly: boolean;
+  waitReady: boolean;
   zone: string;
   machine: string;
   networkTier: NetworkTier;
@@ -55,6 +74,43 @@ export interface AsaServerOpts {
   rconCommand: string;
   deleteDisk: boolean;
   json: boolean;
+}
+
+export interface ResourceNames {
+  vmName: string;
+  diskName: string;
+  fwName: string;
+}
+
+/** Validate a GCP resource name (lowercase RFC1035 label, 1-63 chars). */
+export function validateResourceName(raw: string, flag = "--name"): string {
+  const trimmed = raw.trim();
+  if (!/^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$/.test(trimmed)) {
+    throw new Failure(
+      `Invalid GCP resource name '${raw}' for ${flag} (expected lowercase letters, digits, hyphens; start with letter)`,
+      2,
+    );
+  }
+  return trimmed;
+}
+
+/** Derive isolated VM, persistent disk, and firewall rule names from a VM name. */
+export function deriveResourceNames(vmName = VM_NAME): ResourceNames {
+  const clean = validateResourceName(vmName, "--name");
+  return {
+    vmName: clean,
+    diskName: `${clean}-disk`,
+    fwName: clean,
+  };
+}
+
+/** Derive GCP region from a zone string (e.g. us-east4-a -> us-east4). */
+export function regionFromZone(zone: string): string {
+  const region = zone.replace(/-[a-z]$/, "");
+  if (!region || region === zone) {
+    throw new Failure(`Cannot derive GCP region from zone '${zone}'`, 2);
+  }
+  return region;
 }
 
 export interface VmInfo {
@@ -159,16 +215,32 @@ export function estimateHourlyCostUsd(machine: string, diskGb: number, zone: str
 
 export function parseArgs(argv: string[]): AsaServerOpts {
   const rawCmd = (argv[0] ?? "help") as AsaServerCmd;
-  const valid = new Set<AsaServerCmd>(["up", "status", "rcon", "stop", "start", "down", "dry-run", "help"]);
+  const valid = new Set<AsaServerCmd>([
+    "up",
+    "status",
+    "rcon",
+    "stop",
+    "start",
+    "down",
+    "bake-image",
+    "dry-run",
+    "help",
+  ]);
   if (!valid.has(rawCmd)) {
     throw new Failure(
-      `Unknown command '${rawCmd}'. Expected: up | status | rcon <cmd> | stop | start | down | dry-run`,
+      `Unknown command '${rawCmd}'. Expected: up | status | rcon <cmd> | stop | start | down | bake-image | dry-run`,
       2,
     );
   }
 
   const opts: AsaServerOpts = {
     cmd: rawCmd,
+    name: rawCmd === "bake-image" ? DEFAULT_GOLDEN_IMAGE : VM_NAME,
+    image: DEFAULT_GOLDEN_IMAGE,
+    noGolden: false,
+    sourceDisk: DISK_NAME,
+    deployOnly: false,
+    waitReady: false,
     zone: DEFAULT_ZONE,
     machine: DEFAULT_MACHINE,
     networkTier: DEFAULT_NETWORK_TIER,
@@ -196,7 +268,25 @@ export function parseArgs(argv: string[]): AsaServerOpts {
       if (v === undefined) throw new Failure(`Missing value for ${a}`, 2);
       return v;
     };
-    if (a === "--zone") {
+    if (a === "--name") {
+      const n = validateResourceName(next(), "--name");
+      opts.name = n;
+      if (rawCmd === "bake-image") opts.image = n;
+    } else if (a === "--image") {
+      const img = validateResourceName(next(), "--image");
+      opts.image = img;
+      if (rawCmd === "bake-image") opts.name = img;
+    } else if (a === "--no-golden") {
+      opts.noGolden = true;
+    } else if (a === "--source-disk") {
+      opts.sourceDisk = validateResourceName(next(), "--source-disk");
+    } else if (a === "--source-vm") {
+      opts.sourceVm = validateResourceName(next(), "--source-vm");
+    } else if (a === "--deploy-only") {
+      opts.deployOnly = true;
+    } else if (a === "--wait-ready") {
+      opts.waitReady = true;
+    } else if (a === "--zone") {
       opts.zone = next();
       if (!/^[a-z]+-[a-z0-9]+-[a-z]$/.test(opts.zone)) {
         throw new Failure(`Invalid GCP zone '${opts.zone}'`, 2);
@@ -282,6 +372,7 @@ export function buildFirewallArgs(
   action: "create" | "update",
   project: string,
   sourceCidrs: string[],
+  fwName = FW_NAME,
 ): string[] {
   if (sourceCidrs.length === 0) {
     throw new Failure("Firewall sourceCidrs cannot be empty", 2);
@@ -293,7 +384,7 @@ export function buildFirewallArgs(
       "compute",
       "firewall-rules",
       "update",
-      FW_NAME,
+      fwName,
       `--project=${project}`,
       `--source-ranges=${sourceRanges}`,
       `--rules=${ASA_SERVER_FIREWALL_RULES}`,
@@ -305,34 +396,38 @@ export function buildFirewallArgs(
     "compute",
     "firewall-rules",
     "create",
-    FW_NAME,
+    fwName,
     `--project=${project}`,
     "--direction=INGRESS",
     "--action=ALLOW",
     `--rules=${ASA_SERVER_FIREWALL_RULES}`,
     `--source-ranges=${sourceRanges}`,
-    `--target-tags=${FW_NAME}`,
-    "--description=Strict /32 Jon-IP firewall for CPU-only Wave 9 ASA Dedicated Server (SSH, RCON 27020, Game UDP 7777-7778/27015)",
+    `--target-tags=${fwName}`,
+    `--description=Strict /32 Jon-IP firewall for CPU-only Wave 9 ASA Dedicated Server (${fwName}: SSH, RCON 27020, Game UDP 7777-7778/27015)`,
     "--quiet",
   ];
 }
 
 export function buildVmCreateArgs(
-  opts: Pick<AsaServerOpts, "zone" | "machine" | "networkTier" | "diskGb" | "maxHours" | "spot">,
+  opts: Pick<AsaServerOpts, "zone" | "machine" | "networkTier" | "diskGb" | "maxHours" | "spot"> & { name?: string },
   project: string,
   createDiskInline: boolean,
   sshKeysFile?: string,
+  sourceImage?: string | null,
 ): string[] {
   validateCpuOnlyMachine(opts.machine);
+  const { vmName, diskName, fwName } = deriveResourceNames(opts.name ?? VM_NAME);
   const diskFlag = createDiskInline
-    ? `--create-disk=name=${DISK_NAME},size=${opts.diskGb}GB,type=pd-balanced,image-family=ubuntu-2404-lts-amd64,image-project=ubuntu-os-cloud,boot=yes,auto-delete=no`
-    : `--disk=name=${DISK_NAME},boot=yes,auto-delete=no`;
+    ? sourceImage
+      ? `--create-disk=name=${diskName},size=${opts.diskGb}GB,type=pd-balanced,image=projects/${project}/global/images/${sourceImage},boot=yes,auto-delete=no`
+      : `--create-disk=name=${diskName},size=${opts.diskGb}GB,type=pd-balanced,image-family=ubuntu-2404-lts-amd64,image-project=ubuntu-os-cloud,boot=yes,auto-delete=no`
+    : `--disk=name=${diskName},boot=yes,auto-delete=no`;
   const args = [
     GCLOUD,
     "compute",
     "instances",
     "create",
-    VM_NAME,
+    vmName,
     `--project=${project}`,
     `--zone=${opts.zone}`,
     `--machine-type=${opts.machine}`,
@@ -341,8 +436,9 @@ export function buildVmCreateArgs(
     "--instance-termination-action=STOP",
     diskFlag,
     `--network-interface=network-tier=${opts.networkTier},subnet=default`,
-    `--tags=${FW_NAME}`,
-    "--labels=app=ark-asa-server,owner=jon,gpu=none",
+    `--tags=${fwName}`,
+    `--labels=app=ark-asa-server,owner=jon,gpu=none`,
+    "--format=json",
     "--quiet",
   ];
   if (sshKeysFile) {
@@ -356,15 +452,61 @@ export function buildVmCreateArgs(
 
 export function buildServerRecordArgs(
   event: "up" | "down",
-  opts: Pick<AsaServerOpts, "zone" | "machine" | "diskGb">,
+  opts: Pick<AsaServerOpts, "zone" | "machine" | "diskGb"> & { name?: string },
 ): string[] {
   return buildGcpRecordArgs(event, {
-    name: VM_NAME,
+    name: opts.name ?? VM_NAME,
     zone: opts.zone,
     machine: opts.machine,
     diskGb: opts.diskGb,
     projectTag: "ark",
   });
+}
+
+/** Build gcloud args to create a crash-consistent regional snapshot of a live disk. */
+export function buildSnapshotCreateArgs(
+  snapName: string,
+  sourceDisk: string,
+  zone: string,
+  project: string,
+): string[] {
+  const region = regionFromZone(zone);
+  return [
+    GCLOUD,
+    "compute",
+    "snapshots",
+    "create",
+    snapName,
+    `--project=${project}`,
+    `--source-disk=${sourceDisk}`,
+    `--source-disk-zone=${zone}`,
+    `--storage-location=${region}`,
+    `--description=Temporary crash-consistent snapshot of ${sourceDisk} for golden image bake`,
+    "--quiet",
+  ];
+}
+
+/** Build gcloud args to create a regional custom GCP golden image from a snapshot. */
+export function buildImageCreateArgs(
+  imageName: string,
+  snapName: string,
+  region: string,
+  project: string,
+  family = DEFAULT_GOLDEN_FAMILY,
+): string[] {
+  return [
+    GCLOUD,
+    "compute",
+    "images",
+    "create",
+    imageName,
+    `--project=${project}`,
+    `--source-snapshot=${snapName}`,
+    `--family=${family}`,
+    `--storage-location=${region}`,
+    `--description=Golden Wave 9 ASA Dedicated Server image (Ubuntu 24.04 + GE-Proton + ASA 2430930 + 15k wild dino save)`,
+    "--quiet",
+  ];
 }
 
 /** Build a pipe-safe `watch-run ssh` command so detached Proton/wineserver/systemd daemons can NEVER hang OpenSSH. */
@@ -469,6 +611,54 @@ if (cmd === "save-and-exit") {
 `;
 }
 
+/** Generate clean ExecStop wrapper script (avoids systemd $HOME expansion bug & pgrep self-match). */
+export function buildStopServerScript(user = SSH_USER): string {
+  return `#!/usr/bin/env bash
+# Auto-generated by gcp-node/asa-server.ts — Graceful RCON SaveWorld + DoExit stop wrapper for systemd ExecStop.
+set -u
+BUN_BIN="/home/${user}/.bun/bin/bun"
+if [ ! -x "$BUN_BIN" ]; then
+  BUN_BIN="$(command -v bun || true)"
+fi
+if [ -n "$BUN_BIN" ] && [ -f "${REMOTE_WORK_DIR}/rcon.ts" ]; then
+  "$BUN_BIN" "${REMOTE_WORK_DIR}/rcon.ts" save-and-exit || true
+fi
+for _ in $(seq 1 50); do
+  pgrep -f '[A]rkAscendedServer.exe' >/dev/null 2>&1 || exit 0
+  sleep 0.5
+done
+exit 0
+`;
+}
+
+/** Generate clean ExecStopPost wrapper script (kills leftover wineserver without systemd $ expansion issues). */
+export function buildStopPostScript(): string {
+  return `#!/usr/bin/env bash
+# Auto-generated by gcp-node/asa-server.ts — Clean wineserver teardown for systemd ExecStopPost.
+set -u
+PROTON_DIR="$(xargs < "${REMOTE_WORK_DIR}/proton-path.txt" 2>/dev/null || true)"
+if [ -n "$PROTON_DIR" ] && [ -x "$PROTON_DIR/files/bin/wineserver" ]; then
+  WINEPREFIX=/opt/asa-proton-compat/2430930/pfx "$PROTON_DIR/files/bin/wineserver" -k || true
+fi
+exit 0
+`;
+}
+
+/** Extract runtime-affecting lines from a systemd unit (User, WorkingDirectory, Environment, ExecStart) to decide if reload needs restart. */
+export function extractUnitRuntimeSignature(unitText: string): string {
+  return unitText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(
+      (l) =>
+        l.startsWith("User=") ||
+        l.startsWith("WorkingDirectory=") ||
+        l.startsWith("Environment=") ||
+        l.startsWith("ExecStart="),
+    )
+    .join("\n");
+}
+
 /** Generate systemd unit for CPU-only Wave 9 ASA Dedicated Server under GE-Proton. */
 export function buildSystemdServiceUnit(
   opts: Pick<
@@ -499,8 +689,8 @@ Environment=PROTON_LOG=0
 Environment=ASA_ALLOW_LOCAL_MP=1
 Environment=AWS_EC2_METADATA_DISABLED=true
 ExecStart=/bin/bash -lc 'PROTON_DIR=$(xargs < ${REMOTE_WORK_DIR}/proton-path.txt); exec python3 "$PROTON_DIR/proton" waitforexitandrun ./ArkAscendedServer.exe "${mapUrl}" -AltSaveDirectoryName=${opts.saveDir} -NoBattlEye -ServerGameLog -unattended -NoHangDetection -noundermeshchecking'
-ExecStop=/bin/bash -lc '$HOME/.bun/bin/bun ${REMOTE_WORK_DIR}/rcon.ts save-and-exit || true; for i in $(seq 1 25); do pgrep -f ArkAscendedServer.exe >/dev/null || exit 0; sleep 1; done'
-ExecStopPost=/bin/bash -lc 'PROTON_DIR=$(xargs < ${REMOTE_WORK_DIR}/proton-path.txt 2>/dev/null || true); if [ -n "$PROTON_DIR" ] && [ -x "$PROTON_DIR/files/bin/wineserver" ]; then WINEPREFIX=/opt/asa-proton-compat/2430930/pfx "$PROTON_DIR/files/bin/wineserver" -k || true; fi'
+ExecStop=${REMOTE_WORK_DIR}/stop-server.sh
+ExecStopPost=${REMOTE_WORK_DIR}/stop-post.sh
 TimeoutStopSec=35
 Restart=on-failure
 RestartSec=4
@@ -555,6 +745,8 @@ export function buildRemoteProvisionScript(
 ): string {
   const serviceUnit = buildSystemdServiceUnit(opts, user);
   const rconScript = buildRemoteRconScript(opts.rconPort, opts.rconPassword);
+  const stopScript = buildStopServerScript(user);
+  const stopPostScript = buildStopPostScript();
   const idleScript = opts.idleMin > 0 ? buildIdleWatchdogScript(opts.idleMin) : "";
   const engineIniBlock = MP_LOCAL_ENGINE_INI_BLOCK;
 
@@ -757,8 +949,10 @@ function configureEngineIniAndDlls() {
 }
 
 async function installAndStartSystemd() {
-  log("Installing rcon.ts and asa-wave9-server.service...");
+  log("Installing rcon.ts, stop-server.sh, stop-post.sh, and asa-wave9-server.service...");
   writeFileSync(path.join(WORK_DIR, "rcon.ts"), ${JSON.stringify(rconScript)}, { mode: 0o755 });
+  writeFileSync(path.join(WORK_DIR, "stop-server.sh"), ${JSON.stringify(stopScript)}, { mode: 0o755 });
+  writeFileSync(path.join(WORK_DIR, "stop-post.sh"), ${JSON.stringify(stopPostScript)}, { mode: 0o755 });
   writeFileSync("/tmp/asa-wave9-server.service", ${JSON.stringify(serviceUnit)});
   await run(["sudo", "mv", "/tmp/asa-wave9-server.service", "/etc/systemd/system/asa-wave9-server.service"]);
 
@@ -1002,17 +1196,357 @@ async function pingHost(ip: string, count = 10): Promise<{ minMs: number; avgMs:
   };
 }
 
-async function describeVm(project: string, zone: string): Promise<VmInfo | null> {
-  const r = await exec(
-    [GCLOUD, "compute", "instances", "describe", VM_NAME, `--project=${project}`, `--zone=${zone}`, "--format=json"],
-    { quiet: true, ok: [0, 1] },
-  );
-  if (r.code !== 0) return null;
-  const d = JSON.parse(r.out);
+function sha256Text(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+function sha256File(filePath: string): string {
+  return createHash("sha256").update(readFileSync(filePath)).digest("hex");
+}
+
+function parseJsonTail(raw: string): Record<string, unknown> {
+  const firstBrace = raw.lastIndexOf("\n{");
+  const idx = firstBrace >= 0 ? firstBrace + 1 : raw.indexOf("{");
+  if (idx < 0) return { rawTail: raw.slice(-1000) };
+  try {
+    return JSON.parse(raw.slice(idx));
+  } catch {
+    return { rawTail: raw.slice(-1000) };
+  }
+}
+
+/** Generate compact remote Bun script for golden-image hash-checked fast sync & --deploy-only (<5s). */
+export function buildFastDeployScript(
+  opts: Pick<
+    AsaServerOpts,
+    "map" | "saveDir" | "sessionName" | "gamePort" | "queryPort" | "rconPort" | "rconPassword" | "idleMin"
+  >,
+  dllHashes: { loaderSha256: string; payloadSha256: string },
+  mode: "golden-up" | "deploy-only" | "apply-dlls",
+  waitReady: boolean,
+  user = SSH_USER,
+): string {
+  const serviceUnit = buildSystemdServiceUnit(opts, user);
+  const rconScript = buildRemoteRconScript(opts.rconPort, opts.rconPassword);
+  const stopScript = buildStopServerScript(user);
+  const stopPostScript = buildStopPostScript();
+  const engineIniBlock = MP_LOCAL_ENGINE_INI_BLOCK;
+  const runtimeSig = extractUnitRuntimeSignature(serviceUnit);
+
+  return `#!/usr/bin/env bun
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import path from "node:path";
+
+const T0 = performance.now();
+const WORK_DIR = ${JSON.stringify(REMOTE_WORK_DIR)};
+const ASA_DIR = "/opt/asa-server";
+const WIN64_DIR = path.join(ASA_DIR, "ShooterGame", "Binaries", "Win64");
+const ENGINE_INI = path.join(ASA_DIR, "ShooterGame", "Saved", "Config", "WindowsServer", "Engine.ini");
+const UE_LOG = path.join(ASA_DIR, "ShooterGame", "Saved", "Logs", "ShooterGame.log");
+const UNIT_PATH = "/etc/systemd/system/asa-wave9-server.service";
+const MODE = ${JSON.stringify(mode)};
+const WAIT_READY = ${JSON.stringify(waitReady)};
+const RCON_PORT = ${opts.rconPort};
+const RCON_PASS = ${JSON.stringify(opts.rconPassword)};
+const WANT_LOADER_SHA = ${JSON.stringify(dllHashes.loaderSha256)};
+const WANT_PAYLOAD_SHA = ${JSON.stringify(dllHashes.payloadSha256)};
+const WANT_UNIT = ${JSON.stringify(serviceUnit)};
+const WANT_RUNTIME_SIG = ${JSON.stringify(runtimeSig)};
+const WANT_RCON = ${JSON.stringify(rconScript)};
+const WANT_STOP = ${JSON.stringify(stopScript)};
+const WANT_STOP_POST = ${JSON.stringify(stopPostScript)};
+const INI_BLOCK = ${JSON.stringify(engineIniBlock)};
+
+const shaBuf = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+const shaFile = (p: string) => (existsSync(p) ? shaBuf(readFileSync(p)) : "");
+
+if (!existsSync(path.join(WIN64_DIR, "ArkAscendedServer.exe")) || !existsSync(path.join(WORK_DIR, "proton-path.txt"))) {
+  console.log(JSON.stringify({ needsFullProvision: true }));
+  process.exit(0);
+}
+
+function runSync(cmd: string[], ok: number[] = [0]): string {
+  const r = Bun.spawnSync(cmd);
+  if (!ok.includes(r.exitCode)) {
+    throw new Error(\`exit \${r.exitCode}: \${cmd.join(" ")}\\n\${r.stderr.toString()}\\n\${r.stdout.toString()}\`);
+  }
+  return r.stdout.toString();
+}
+
+function writeIfChanged(dest: string, content: string, mode?: number): boolean {
+  const prev = existsSync(dest) ? readFileSync(dest, "utf8") : null;
+  if (prev === content) return false;
+  mkdirSync(path.dirname(dest), { recursive: true });
+  writeFileSync(dest, content, mode ? { mode } : undefined);
+  return true;
+}
+
+function runtimeSig(unitTxt: string): string {
+  return unitTxt.split(/\\r?\\n/).map((l) => l.trim()).filter((l) =>
+    l.startsWith("User=") || l.startsWith("WorkingDirectory=") || l.startsWith("Environment=") || l.startsWith("ExecStart="),
+  ).join("\\n");
+}
+
+function sendLocalRcon(command: string, timeoutMs = 1500): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const sock = net.createConnection({ host: "127.0.0.1", port: RCON_PORT });
+    let buf = Buffer.alloc(0);
+    let authed = false;
+    let settled = false;
+    const done = (err: Error | null, reply = "") => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { sock.destroy(); } catch {}
+      if (err) reject(err);
+      else resolve(reply);
+    };
+    const sendPkt = (id: number, type: number, body: string) => {
+      const b = Buffer.from(body, "utf8");
+      const pkt = Buffer.alloc(14 + b.length);
+      pkt.writeInt32LE(10 + b.length, 0);
+      pkt.writeInt32LE(id, 4);
+      pkt.writeInt32LE(type, 8);
+      b.copy(pkt, 12);
+      sock.write(pkt);
+    };
+    const timer = setTimeout(() => done(new Error("rcon timeout")), timeoutMs);
+    sock.on("error", (e) => done(e));
+    sock.on("connect", () => sendPkt(1, 3, RCON_PASS));
+    sock.on("data", (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      while (buf.length >= 4) {
+        const len = buf.readInt32LE(0);
+        if (len < 10 || len > 1024 * 1024) return done(new Error("bad len"));
+        if (buf.length < 4 + len) break;
+        const id = buf.readInt32LE(4);
+        const type = buf.readInt32LE(8);
+        const body = buf.subarray(12, 4 + len - 2).toString("utf8");
+        buf = buf.subarray(4 + len);
+        if (!authed && type === 2) {
+          if (id === -1) return done(new Error("auth failed"));
+          authed = true;
+          sendPkt(2, 2, command);
+        } else if (authed && id === 2) {
+          if (body.trim() === "Keep Alive") continue;
+          return done(null, body.trim());
+        }
+      }
+    });
+  });
+}
+
+function readSystemdState() {
+  const props = runSync(["systemctl", "show", "-p", "ActiveState,SubState,NRestarts", "asa-wave9-server.service"], [0, 1, 3, 4]);
+  const failedRc = Bun.spawnSync(["systemctl", "is-failed", "--quiet", "asa-wave9-server.service"]).exitCode;
+  return {
+    activeState: /ActiveState=(\\S+)/.exec(props)?.[1] ?? "",
+    subState: /SubState=(\\S+)/.exec(props)?.[1] ?? "",
+    restarts: Number(/NRestarts=(\\d+)/.exec(props)?.[1] ?? "0"),
+    isFailed: failedRc === 0,
+  };
+}
+
+function assertNotFailed() {
+  const st = readSystemdState();
+  if (st.isFailed || st.activeState === "failed" || st.activeState === "inactive" || st.subState === "auto-restart" || st.restarts >= 1) {
+    const j = Bun.spawnSync(["sudo", "journalctl", "-u", "asa-wave9-server.service", "-n", "40", "--no-pager"]).stdout.toString();
+    throw new Error(\`asa-wave9-server.service failed (state=\${st.activeState}, sub=\${st.subState}, restarts=\${st.restarts}):\\n\${j}\`);
+  }
+  return st;
+}
+
+mkdirSync(WORK_DIR, { recursive: true });
+
+// 1. Sync lightweight scripts & Engine.ini only if changed
+const changedFiles: string[] = [];
+if (writeIfChanged(path.join(WORK_DIR, "rcon.ts"), WANT_RCON, 0o755)) changedFiles.push("rcon.ts");
+if (writeIfChanged(path.join(WORK_DIR, "stop-server.sh"), WANT_STOP, 0o755)) changedFiles.push("stop-server.sh");
+if (writeIfChanged(path.join(WORK_DIR, "stop-post.sh"), WANT_STOP_POST, 0o755)) changedFiles.push("stop-post.sh");
+
+const existingIni = existsSync(ENGINE_INI) ? readFileSync(ENGINE_INI, "utf8") : "";
+const begin = "; >>> ASA-MP-LOCAL-OVERRIDE-BEGIN <<<";
+const end = "; >>> ASA-MP-LOCAL-OVERRIDE-END <<<";
+let cleanIni = existingIni;
+const bi = cleanIni.indexOf(begin);
+if (bi !== -1) {
+  const ei = cleanIni.indexOf(end, bi);
+  if (ei !== -1) cleanIni = (cleanIni.slice(0, bi).trimEnd() + "\\r\\n" + cleanIni.slice(ei + end.length).trimStart()).trim();
+}
+const wantIni = cleanIni ? \`\${cleanIni}\\r\\n\\r\\n\${INI_BLOCK}\\r\\n\` : \`\${INI_BLOCK}\\r\\n\`;
+const iniChanged = writeIfChanged(ENGINE_INI, wantIni);
+if (iniChanged) changedFiles.push("Engine.ini");
+
+const prevUnit = existsSync(UNIT_PATH) ? readFileSync(UNIT_PATH, "utf8") : "";
+const unitChanged = prevUnit !== WANT_UNIT;
+const unitRuntimeChanged = runtimeSig(prevUnit) !== WANT_RUNTIME_SIG;
+if (unitChanged) {
+  writeFileSync("/tmp/asa-wave9-server.service", WANT_UNIT);
+  runSync(["sudo", "mv", "/tmp/asa-wave9-server.service", UNIT_PATH]);
+  runSync(["sudo", "systemctl", "daemon-reload"]);
+  changedFiles.push("asa-wave9-server.service");
+}
+
+// 2. Compare DLL SHA-256 hashes (0 bytes uploaded if identical!)
+const versionDllPath = path.join(WIN64_DIR, "VERSION.dll");
+const payloadDllPath = path.join(WIN64_DIR, "asa_payload.dll");
+const needsDlls: string[] = [];
+if (shaFile(versionDllPath) !== WANT_LOADER_SHA) needsDlls.push("asa_loader.dll");
+if (shaFile(payloadDllPath) !== WANT_PAYLOAD_SHA) needsDlls.push("asa_payload.dll");
+
+if (MODE !== "apply-dlls" && needsDlls.length > 0) {
+  console.log(JSON.stringify({
+    needsDlls,
+    changedFiles,
+    unitRuntimeChanged,
+    iniChanged,
+    syncSec: Number(((performance.now() - T0) / 1000).toFixed(2)),
+  }));
+  process.exit(0);
+}
+
+let restarted = false;
+if (MODE === "apply-dlls" && needsDlls.length > 0) {
+  runSync(["sudo", "systemctl", "stop", "asa-wave9-server.service"], [0, 1, 5]);
+  for (const ent of readdirSync(WIN64_DIR)) {
+    if (ent.startsWith("asa_payload.live.") && ent.endsWith(".dll")) rmSync(path.join(WIN64_DIR, ent), { force: true });
+  }
+  if (needsDlls.includes("asa_loader.dll")) copyFileSync(path.join(WORK_DIR, "asa_loader.dll"), versionDllPath);
+  if (needsDlls.includes("asa_payload.dll")) copyFileSync(path.join(WORK_DIR, "asa_payload.dll"), payloadDllPath);
+  changedFiles.push(...needsDlls);
+}
+
+const curState = readSystemdState();
+const shouldRestart =
+  MODE === "deploy-only" ||
+  MODE === "apply-dlls" ||
+  iniChanged ||
+  unitRuntimeChanged ||
+  curState.activeState !== "active";
+
+let minLogMtimeMs = 0;
+if (shouldRestart) {
+  restarted = true;
+  mkdirSync(path.dirname(UE_LOG), { recursive: true });
+  rmSync(UE_LOG, { force: true });
+  rmSync(path.join(WIN64_DIR, "asa-loader.log"), { force: true });
+  rmSync(path.join(WIN64_DIR, "asa-diag.jsonl"), { force: true });
+  minLogMtimeMs = Date.now() - 1000;
+  runSync(["sudo", "systemctl", "reset-failed", "asa-wave9-server.service"], [0, 1]);
+  runSync(["sudo", "systemctl", "enable", "asa-wave9-server.service"], [0, 1]);
+  runSync(["sudo", "systemctl", "restart", "asa-wave9-server.service"]);
+} else {
+  const statTxt = readFileSync("/proc/stat", "utf8");
+  const btimeM = /^btime\\s+(\\d+)/m.exec(statTxt);
+  minLogMtimeMs = btimeM ? Number(btimeM[1]) * 1000 : 0;
+}
+
+const syncSec = Number(((performance.now() - T0) / 1000).toFixed(2));
+
+if (MODE === "deploy-only" && !WAIT_READY) {
+  // Fast <1s fail-fast systemd verification
+  for (let i = 0; i < 4; i++) {
+    assertNotFailed();
+    await Bun.sleep(200);
+  }
+  const st = assertNotFailed();
+  console.log(JSON.stringify({
+    ok: true,
+    mode: MODE,
+    restarted,
+    changedFiles,
+    activeState: st.activeState,
+    subState: st.subState,
+    restarts: st.restarts,
+    syncSec,
+    elapsedTotalSec: Number(((performance.now() - T0) / 1000).toFixed(2)),
+  }, null, 2));
+  process.exit(0);
+}
+
+// Wait for live RCON ListPlayers + fresh ShooterGame.log Full Startup / advertising
+const deadline = Date.now() + 180_000;
+let rconReply = "";
+let firstRconAt = 0;
+let advertised = false;
+while (Date.now() < deadline) {
+  assertNotFailed();
+  if (!rconReply) {
+    try {
+      const reply = await sendLocalRcon("ListPlayers", 1500);
+      if (reply) {
+        rconReply = reply;
+        firstRconAt = Date.now();
+      }
+    } catch {}
+  }
+  if (existsSync(UE_LOG)) {
+    const st = statSync(UE_LOG);
+    if (st.mtimeMs >= minLogMtimeMs) {
+      const txt = readFileSync(UE_LOG, "utf8");
+      if (txt.includes("Server has completed startup and is now advertising for join")) {
+        advertised = true;
+      }
+    }
+  }
+  if (rconReply && (advertised || Date.now() - firstRconAt >= 2500)) break;
+  await Bun.sleep(400);
+}
+
+if (!rconReply) {
+  const tail = existsSync(UE_LOG) ? readFileSync(UE_LOG, "utf8").slice(-2000) : "(no ShooterGame.log)";
+  throw new Error(\`Timed out waiting for RCON ListPlayers after \${((performance.now() - T0) / 1000).toFixed(1)}s:\\n\${tail}\`);
+}
+
+let rssMb = 0;
+let asaPid = 0;
+for (const ent of readdirSync("/proc")) {
+  if (!/^\\d+$/.test(ent)) continue;
+  try {
+    const cmd = readFileSync(\`/proc/\${ent}/cmdline\`, "utf8").replace(/\\0/g, " ");
+    if (cmd.includes("ArkAscendedServer.exe") && !cmd.includes("proton") && !cmd.includes("steam.exe")) {
+      asaPid = Number(ent);
+      const st = readFileSync(\`/proc/\${ent}/status\`, "utf8");
+      const m = /^VmRSS:\\s+(\\d+)\\s+kB/m.exec(st);
+      if (m) rssMb = Number((Number(m[1]) / 1024).toFixed(1));
+      break;
+    }
+  } catch {}
+}
+
+const logTxt = existsSync(UE_LOG) && statSync(UE_LOG).mtimeMs >= minLogMtimeMs ? readFileSync(UE_LOG, "utf8") : "";
+const fullStartupM = /Full Startup:\\s*([0-9.]+)\\s*seconds/i.exec(logTxt);
+const hiberM = /HibernationLoad:[^\\r\\n]+/i.exec(logTxt);
+const loaderLog = existsSync(path.join(WIN64_DIR, "asa-loader.log"))
+  ? readFileSync(path.join(WIN64_DIR, "asa-loader.log"), "utf8")
+  : "";
+
+console.log(JSON.stringify({
+  ok: true,
+  mode: MODE,
+  restarted,
+  changedFiles,
+  asaPid,
+  advertised,
+  fullStartupSec: fullStartupM ? Number(fullStartupM[1]) : null,
+  hibernationLoad: hiberM ? hiberM[0].trim() : null,
+  rssMb,
+  rssGb: Number((rssMb / 1024).toFixed(2)),
+  rconListPlayers: rconReply,
+  wave9PayloadActive: loaderLog.includes("asa_payload gen"),
+  syncSec,
+  elapsedTotalSec: Number(((performance.now() - T0) / 1000).toFixed(2)),
+}, null, 2));
+`;
+}
+
+function parseGcloudInstanceObj(d: Record<string, any>, fallbackName: string, zone: string): VmInfo {
   const mt = typeof d?.machineType === "string" ? d.machineType.split("/").pop() ?? "" : "";
   const ac = d?.networkInterfaces?.[0]?.accessConfigs?.[0];
   return {
-    name: d?.name ?? VM_NAME,
+    name: d?.name ?? fallbackName,
     zone,
     status: d?.status ?? "UNKNOWN",
     machine: mt,
@@ -1022,24 +1556,69 @@ async function describeVm(project: string, zone: string): Promise<VmInfo | null>
   };
 }
 
-async function diskExists(project: string, zone: string): Promise<boolean> {
+async function describeVm(project: string, zone: string, vmName = VM_NAME): Promise<VmInfo | null> {
   const r = await exec(
-    [GCLOUD, "compute", "disks", "describe", DISK_NAME, `--project=${project}`, `--zone=${zone}`, "--format=value(name)"],
+    [GCLOUD, "compute", "instances", "describe", vmName, `--project=${project}`, `--zone=${zone}`, "--format=json"],
+    { quiet: true, ok: [0, 1] },
+  );
+  if (r.code !== 0) return null;
+  const d = JSON.parse(r.out);
+  return parseGcloudInstanceObj(d, vmName, zone);
+}
+
+async function diskExists(project: string, zone: string, diskName = DISK_NAME): Promise<boolean> {
+  const r = await exec(
+    [GCLOUD, "compute", "disks", "describe", diskName, `--project=${project}`, `--zone=${zone}`, "--format=value(name)"],
     { quiet: true, ok: [0, 1] },
   );
   return r.code === 0 && r.out.trim().length > 0;
 }
 
-async function ensureFirewall(project: string, cidrs: string[]) {
+async function imageExists(project: string, imageName: string): Promise<boolean> {
+  const r = await exec(
+    [GCLOUD, "compute", "images", "describe", imageName, `--project=${project}`, "--format=value(name)"],
+    { quiet: true, ok: [0, 1] },
+  );
+  return r.code === 0 && r.out.trim().length > 0;
+}
+
+async function ensureFirewall(project: string, cidrs: string[], fwName = FW_NAME) {
   const chk = await exec(
-    [GCLOUD, "compute", "firewall-rules", "describe", FW_NAME, `--project=${project}`, "--format=value(name)"],
+    [GCLOUD, "compute", "firewall-rules", "describe", fwName, `--project=${project}`, "--format=value(name)"],
     { quiet: true, ok: [0, 1] },
   );
   if (chk.code === 0) {
-    await exec(buildFirewallArgs("update", project, cidrs));
+    await exec(buildFirewallArgs("update", project, cidrs, fwName));
   } else {
-    await exec(buildFirewallArgs("create", project, cidrs));
+    await exec(buildFirewallArgs("create", project, cidrs, fwName));
   }
+}
+
+/** Fast TCP port readiness check (300ms poll, zero ssh subprocess overhead while kernel boots). */
+async function waitTcpPort(host: string, port: number, timeoutMs = 90_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const ok = await new Promise<boolean>((resolve) => {
+      const sock = net.createConnection({ host, port });
+      const timer = setTimeout(() => {
+        try { sock.destroy(); } catch {}
+        resolve(false);
+      }, 1500);
+      sock.once("connect", () => {
+        clearTimeout(timer);
+        try { sock.destroy(); } catch {}
+        resolve(true);
+      });
+      sock.once("error", () => {
+        clearTimeout(timer);
+        try { sock.destroy(); } catch {}
+        resolve(false);
+      });
+    });
+    if (ok) return;
+    await Bun.sleep(300);
+  }
+  throw new Failure(`Timed out waiting for TCP ${host}:${port}`, 1);
 }
 
 async function sshWatchRun(
@@ -1074,16 +1653,71 @@ async function resolveTargetCidrs(opts: AsaServerOpts): Promise<string[]> {
   return [myCidr];
 }
 
+/** Gzip+base64 encode fast-deploy script so it fits comfortably under Windows CreateProcess 32KB limit. */
+export function encodeFastDeployPayload(script: string): string {
+  return Buffer.from(Bun.gzipSync(Buffer.from(script, "utf8"))).toString("base64");
+}
+
+async function runFastDeployRemote(
+  ip: string,
+  opts: AsaServerOpts,
+  loaderDll: string,
+  payloadDll: string,
+  mode: "golden-up" | "deploy-only",
+): Promise<Record<string, unknown>> {
+  const dllHashes = {
+    loaderSha256: sha256File(loaderDll),
+    payloadSha256: sha256File(payloadDll),
+  };
+
+  const execRemoteScript = async (runMode: "golden-up" | "deploy-only" | "apply-dlls") => {
+    const script = buildFastDeployScript(opts, dllHashes, runMode, opts.waitReady, SSH_USER);
+    const gzB64 = encodeFastDeployPayload(script);
+    const cmd = [
+      `if [ ! -x "$HOME/.bun/bin/bun" ]; then echo '{"needsFullProvision":true}'; exit 0; fi`,
+      `if [ ! -w "${REMOTE_WORK_DIR}" ]; then sudo mkdir -p "${REMOTE_WORK_DIR}" && sudo chown "$USER:$USER" "${REMOTE_WORK_DIR}"; fi`,
+      `printf '%s' '${gzB64}' | base64 -d | gzip -d > "${REMOTE_WORK_DIR}/fast-deploy.ts"`,
+      `"$HOME/.bun/bin/bun" "${REMOTE_WORK_DIR}/fast-deploy.ts"`,
+    ].join(" && ");
+    const r = await sshWatchRun(ip, cmd, {
+      stallSec: 120,
+      timeoutSec: runMode === "deploy-only" && !opts.waitReady ? 60 : 240,
+    });
+    return parseJsonTail(r.out);
+  };
+
+  const first = await execRemoteScript(mode);
+  if (first.needsFullProvision) return first;
+
+  const needsDlls = Array.isArray(first.needsDlls) ? (first.needsDlls as string[]) : [];
+  if (needsDlls.length > 0) {
+    const files: string[] = [];
+    if (needsDlls.includes("asa_loader.dll")) files.push(loaderDll);
+    if (needsDlls.includes("asa_payload.dll")) files.push(payloadDll);
+    await scpUpload(ip, files, `${REMOTE_WORK_DIR}/`);
+    return execRemoteScript("apply-dlls");
+  }
+  return first;
+}
+
 async function cmdDryRun(opts: AsaServerOpts) {
   const project = resolveGcpProject();
-  const cidrs = await step("detect-public-ip-for-firewall", () => resolveTargetCidrs(opts));
+  const { vmName, diskName, fwName } = deriveResourceNames(opts.name);
+  const [cidrs, goldenAvailable] = await step("detect-public-ip-and-golden-image", () =>
+    Promise.all([
+      resolveTargetCidrs(opts),
+      opts.noGolden ? Promise.resolve(false) : imageExists(project, opts.image),
+    ]),
+  );
+  const sourceImage = goldenAvailable ? opts.image : null;
   const cost = estimateHourlyCostUsd(opts.machine, opts.diskGb, opts.zone);
   const plan = {
     dryRun: true,
     project,
-    vmName: VM_NAME,
-    diskName: DISK_NAME,
-    firewallName: FW_NAME,
+    vmName,
+    diskName,
+    firewallName: fwName,
+    goldenImage: sourceImage,
     zone: opts.zone,
     machine: opts.machine,
     gpuCount: 0,
@@ -1099,8 +1733,8 @@ async function cmdDryRun(opts: AsaServerOpts) {
     firewallRules: ASA_SERVER_FIREWALL_RULES,
     cost,
     plannedCommands: {
-      firewall: buildFirewallArgs("create", project, cidrs),
-      vmCreate: buildVmCreateArgs(opts, project, true),
+      firewall: buildFirewallArgs("create", project, cidrs, fwName),
+      vmCreate: buildVmCreateArgs(opts, project, true, undefined, sourceImage),
       computeRecordUp: buildServerRecordArgs("up", opts),
       computeRecordDown: buildServerRecordArgs("down", opts),
     },
@@ -1111,8 +1745,119 @@ async function cmdDryRun(opts: AsaServerOpts) {
   );
 }
 
-async function cmdUp(opts: AsaServerOpts) {
+async function cmdBakeImage(opts: AsaServerOpts) {
+  const tStart = performance.now();
   const project = resolveGcpProject();
+  const region = regionFromZone(opts.zone);
+  const imageName = opts.image;
+  const sourceDisk = opts.sourceDisk;
+  const sourceVm = opts.sourceVm ?? sourceDisk.replace(/-disk$/, "");
+  const stamp = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
+  const snapName = `${imageName}-tmp-${stamp}`.slice(0, 62);
+
+  await need(`source disk '${sourceDisk}' exists in ${opts.zone}`, () =>
+    diskExists(project, opts.zone, sourceDisk).then((ok) => ok || `disk '${sourceDisk}' not found in ${opts.zone}`),
+  );
+
+  // Zero-downtime quiesce on live source VM: RCON SaveWorld + SSH sync (NEVER stop or restart the VM!)
+  const vm = await describeVm(project, opts.zone, sourceVm);
+  let preSaveReply = "";
+  let preSaveMs = 0;
+  if (vm?.status === "RUNNING" && vm.ip) {
+    await step(`quiesce-live-${sourceVm}-zero-downtime`, async () => {
+      const sw = await sendRconCommand(vm.ip!, opts.rconPort, opts.rconPassword, "SaveWorld", 20_000);
+      preSaveReply = sw.reply;
+      preSaveMs = sw.ms;
+      await sshWatchRun(vm.ip!, "sync", { stallSec: 20, timeoutSec: 30, quiet: true });
+    });
+  }
+
+  let snapSec = 0;
+  let imgSec = 0;
+  let snapDeleted = false;
+  try {
+    await step(`create-crash-consistent-snapshot-${snapName}`, async () => {
+      const t0 = performance.now();
+      await exec(buildSnapshotCreateArgs(snapName, sourceDisk, opts.zone, project));
+      snapSec = Number(((performance.now() - t0) / 1000).toFixed(2));
+    });
+
+    await step(`create-golden-image-${imageName}`, async () => {
+      const t0 = performance.now();
+      if (await imageExists(project, imageName)) {
+        await exec([GCLOUD, "compute", "images", "delete", imageName, `--project=${project}`, "--quiet"]);
+      }
+      await exec(buildImageCreateArgs(imageName, snapName, region, project, DEFAULT_GOLDEN_FAMILY));
+      imgSec = Number(((performance.now() - t0) / 1000).toFixed(2));
+    });
+  } finally {
+    // Always delete temporary snapshot so we never pay double storage
+    const chk = await exec(
+      [GCLOUD, "compute", "snapshots", "describe", snapName, `--project=${project}`, "--format=value(name)"],
+      { quiet: true, ok: [0, 1] },
+    );
+    if (chk.code === 0 && chk.out.trim().length > 0) {
+      await step(`delete-temp-snapshot-${snapName}`, async () => {
+        await exec([GCLOUD, "compute", "snapshots", "delete", snapName, `--project=${project}`, "--quiet"]);
+      });
+      snapDeleted = true;
+    }
+  }
+
+  const desc = await exec(
+    [GCLOUD, "compute", "images", "describe", imageName, `--project=${project}`, "--format=json"],
+    { quiet: true },
+  );
+  const imgInfo = JSON.parse(desc.out);
+  const archiveBytes = Number(imgInfo?.archiveSizeBytes ?? 0);
+  const archiveGb = Number((archiveBytes / 1024 ** 3).toFixed(2));
+  const estStorageUsdMonth = Number((archiveGb * 0.05).toFixed(2));
+
+  let postHealth: { status: string; rconReply: string; rconMs: number } | null = null;
+  if (vm?.status === "RUNNING" && vm.ip) {
+    postHealth = await step(`verify-zero-downtime-${sourceVm}-still-healthy`, async () => {
+      const cur = await describeVm(project, opts.zone, sourceVm);
+      const lp = await sendRconCommand(vm.ip!, opts.rconPort, opts.rconPassword, "ListPlayers", 10_000);
+      return { status: cur?.status ?? "UNKNOWN", rconReply: lp.reply, rconMs: lp.ms };
+    });
+  }
+
+  const summary = {
+    ok: true,
+    project,
+    imageName,
+    family: imgInfo?.family ?? DEFAULT_GOLDEN_FAMILY,
+    storageLocations: imgInfo?.storageLocations ?? [region],
+    sourceDisk,
+    sourceVm,
+    diskSizeGb: Number(imgInfo?.diskSizeGb ?? opts.diskGb),
+    archiveSizeBytes: archiveBytes,
+    archiveSizeGb: archiveGb,
+    estimatedStorageUsdMonth: estStorageUsdMonth,
+    tempSnapshotDeleted: snapDeleted,
+    quiesce: vm?.status === "RUNNING" ? { saveWorldReply: preSaveReply, saveWorldMs: preSaveMs } : null,
+    sourceVmPostHealth: postHealth,
+    timings: {
+      snapshotSec: snapSec,
+      imageCreateSec: imgSec,
+      totalSec: Number(((performance.now() - tStart) / 1000).toFixed(2)),
+    },
+  };
+  console.log(JSON.stringify(summary, null, 2));
+
+  await verify(
+    `Golden image '${imageName}' ready (${archiveGb} GB compressed, ~$${estStorageUsdMonth}/mo) and temp snapshot removed`,
+    () =>
+      archiveBytes > 0 &&
+      snapDeleted &&
+      (!postHealth || (postHealth.status === "RUNNING" && Boolean(postHealth.rconReply))),
+  );
+}
+
+async function cmdUp(opts: AsaServerOpts) {
+  const tStart = performance.now();
+  const project = resolveGcpProject();
+  const { vmName, diskName, fwName } = deriveResourceNames(opts.name);
   const loaderDll = path.join(REPO_ROOT, "target", "release", "asa_loader.dll");
   const payloadDll = path.join(REPO_ROOT, "target", "release", "asa_payload.dll");
 
@@ -1121,96 +1866,179 @@ async function cmdUp(opts: AsaServerOpts) {
     (existsSync(loaderDll) && existsSync(payloadDll)) || "missing target/release/asa_{loader,payload}.dll",
   );
 
-  const cidrs = await step("resolve-32-firewall-cidrs", () => resolveTargetCidrs(opts));
-  await step("ensure-ark-asa-server-firewall", () => ensureFirewall(project, cidrs));
+  // Fast <5s --deploy-only path: skips VM/firewall creation & apt/Proton/SteamCMD completely
+  if (opts.deployOnly) {
+    const vm = await step(`describe-${vmName}`, () => describeVm(project, opts.zone, vmName));
+    await need(`VM ${vmName} is RUNNING with external IP`, () =>
+      (vm?.status === "RUNNING" && Boolean(vm.ip)) || `VM ${vmName} is ${vm?.status ?? "missing"}`,
+    );
+    const tDeploy = performance.now();
+    const deployResult = await step(`deploy-only-${vmName}`, () =>
+      runFastDeployRemote(vm!.ip!, opts, loaderDll, payloadDll, "deploy-only"),
+    );
+    if (deployResult.needsFullProvision) {
+      throw new Failure(`VM ${vmName} is not yet provisioned; run without --deploy-only first`, 1);
+    }
+    const totalSec = Number(((performance.now() - tStart) / 1000).toFixed(2));
+    const deploySec = Number(((performance.now() - tDeploy) / 1000).toFixed(2));
+    const summary = {
+      ok: true,
+      deployOnly: true,
+      project,
+      vm: vmName,
+      externalIp: vm!.ip,
+      timings: { deploySec, totalSec },
+      deploy: deployResult,
+    };
+    console.log(JSON.stringify(summary, null, 2));
+    await verify(`deploy-only finished on ${vmName} in ${totalSec}s`, () => Boolean(deployResult.ok));
+    return;
+  }
 
-  let vm = await describeVm(project, opts.zone);
-  const hasDisk = await diskExists(project, opts.zone);
+  // Parallel preflight: IP detection, VM/disk state, and golden-image auto-detection
+  const tPreflight = performance.now();
+  const [cidrs, initialVm, hasDisk, goldenExists] = await step("preflight-ip-vm-disk-and-golden-image", () =>
+    Promise.all([
+      resolveTargetCidrs(opts),
+      describeVm(project, opts.zone, vmName),
+      diskExists(project, opts.zone, diskName),
+      opts.noGolden ? Promise.resolve(false) : imageExists(project, opts.image),
+    ]),
+  );
+  const preflightSec = Number(((performance.now() - tPreflight) / 1000).toFixed(2));
+  const useGoldenImage = !hasDisk && goldenExists ? opts.image : null;
+
+  let vm = initialVm;
+  let vmCreateSec = 0;
+  let recordPromise: Promise<void> | null = null;
 
   if (!vm) {
-    await step("create-cpu-only-spot-vm", async () => {
-      const pubKeyPath = path.join(os.homedir(), ".ssh", "google_compute_engine.pub");
-      let sshKeysFile: string | undefined;
-      if (existsSync(pubKeyPath)) {
-        const tmpDir = path.join(GCP_DIR, ".tmp");
-        mkdirSync(tmpDir, { recursive: true });
-        sshKeysFile = path.join(tmpDir, "asa-server-ssh-keys.txt");
-        writeFileSync(sshKeysFile, `${SSH_USER}:${readFileSync(pubKeyPath, "utf8").trim()}\n`, "utf8");
-      }
-      await exec(buildVmCreateArgs(opts, project, !hasDisk, sshKeysFile));
-    });
-    await recordLifecycle("up", opts);
-    vm = await describeVm(project, opts.zone);
-  } else if (vm.status !== "RUNNING") {
-    await step("start-stopped-vm", async () => {
-      await exec([GCLOUD, "compute", "instances", "start", VM_NAME, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
-    });
-    await recordLifecycle("up", opts);
-    vm = await describeVm(project, opts.zone);
+    const tCreate = performance.now();
+    await step(
+      useGoldenImage ? `create-vm-from-golden-${useGoldenImage}` : "create-cpu-only-spot-vm",
+      async () => {
+        const pubKeyPath = path.join(os.homedir(), ".ssh", "google_compute_engine.pub");
+        let sshKeysFile: string | undefined;
+        if (existsSync(pubKeyPath)) {
+          const tmpDir = path.join(GCP_DIR, ".tmp");
+          mkdirSync(tmpDir, { recursive: true });
+          sshKeysFile = path.join(tmpDir, `asa-server-ssh-keys-${vmName}.txt`);
+          writeFileSync(sshKeysFile, `${SSH_USER}:${readFileSync(pubKeyPath, "utf8").trim()}\n`, "utf8");
+        }
+        // Run firewall ensure + VM create concurrently to shave ~3-5s
+        const [, createRes] = await Promise.all([
+          ensureFirewall(project, cidrs, fwName),
+          exec(buildVmCreateArgs(opts, project, !hasDisk, sshKeysFile, useGoldenImage), { quiet: true }),
+        ]);
+        try {
+          const parsed = JSON.parse(createRes.out);
+          const item = Array.isArray(parsed) ? parsed[0] : parsed;
+          if (item?.name) vm = parseGcloudInstanceObj(item, vmName, opts.zone);
+        } catch {}
+      },
+    );
+    vmCreateSec = Number(((performance.now() - tCreate) / 1000).toFixed(2));
+    if (!vm?.ip) vm = await describeVm(project, opts.zone, vmName);
+    recordPromise = recordLifecycle("up", opts);
+  } else {
+    await step(`ensure-${fwName}-firewall`, () => ensureFirewall(project, cidrs, fwName));
+    if (vm.status !== "RUNNING") {
+      const tStartVm = performance.now();
+      await step("start-stopped-vm", async () => {
+        await exec([GCLOUD, "compute", "instances", "start", vmName, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
+      });
+      vmCreateSec = Number(((performance.now() - tStartVm) / 1000).toFixed(2));
+      recordPromise = recordLifecycle("up", opts);
+      vm = await describeVm(project, opts.zone, vmName);
+    }
   }
 
   const ip = vm?.ip;
   await need("VM has external IPv4", () => Boolean(ip) || "VM has no external IPv4");
 
+  const tSshWait = performance.now();
   await step("wait-ssh-ready", async () => {
-    const deadline = Date.now() + 120_000;
+    await waitTcpPort(ip!, 22, 90_000);
+    const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
-      const r = await sshWatchRun(ip!, "echo ssh_ok", { quiet: true, ok: [0, 1, 255], stallSec: 20, timeoutSec: 25 });
+      const r = await sshWatchRun(ip!, "echo ssh_ok", { quiet: true, ok: [0, 1, 255], stallSec: 15, timeoutSec: 20 });
       if (r.code === 0 && r.out.includes("ssh_ok")) return;
-      await Bun.sleep(2000);
+      await Bun.sleep(500);
     }
-    throw new Failure("Timed out waiting for SSH on ark-asa-server", 1);
+    throw new Failure(`Timed out waiting for SSH on ${vmName}`, 1);
   });
-
-  const tmpDir = path.join(GCP_DIR, ".tmp");
-  mkdirSync(tmpDir, { recursive: true });
-  const provLocal = path.join(tmpDir, "remote-asa-server-provision.ts");
-  writeFileSync(provLocal, buildRemoteProvisionScript(opts, SSH_USER), "utf8");
-
-  await step("upload-provisioner-and-wave9-dlls", async () => {
-    await sshWatchRun(
-      ip!,
-      `sudo mkdir -p ${REMOTE_WORK_DIR} && sudo chown -R $USER:$USER ${REMOTE_WORK_DIR}`,
-      { stallSec: 30, timeoutSec: 60 },
-    );
-    await scpUpload(ip!, [provLocal, loaderDll, payloadDll], `${REMOTE_WORK_DIR}/`);
-  });
+  const sshReadySec = Number(((performance.now() - tSshWait) / 1000).toFixed(2));
+  const tAfterSsh = performance.now();
 
   let provResult: Record<string, unknown> = {};
-  await step("provision-ge-proton-steamcmd-and-wave9-server", async () => {
-    const r = await sshWatchRun(
-      ip!,
-      `if [ ! -x "$HOME/.bun/bin/bun" ]; then sudo apt-get update -qq && sudo apt-get install -y -qq unzip curl && curl -fsSL https://bun.sh/install | bash; fi && "$HOME/.bun/bin/bun" ${REMOTE_WORK_DIR}/remote-asa-server-provision.ts`,
-      { stallSec: 300, timeoutSec: 1200 },
-    );
-    const firstBrace = r.out.lastIndexOf("\n{");
-    const jsonSlice = firstBrace >= 0 ? r.out.slice(firstBrace + 1) : r.out.slice(r.out.indexOf("{"));
-    try {
-      provResult = JSON.parse(jsonSlice);
-    } catch {
-      provResult = { rawTail: r.out.slice(-1000) };
-    }
-  });
+  let usedFastPath = false;
 
-  const ping = await step("measure-detroit-icmp-rtt", () => pingHost(ip!, 10));
+  if (useGoldenImage || hasDisk) {
+    await step("golden-fast-sync-and-wait-ready", async () => {
+      provResult = await runFastDeployRemote(ip!, opts, loaderDll, payloadDll, "golden-up");
+    });
+    usedFastPath = !provResult.needsFullProvision;
+  }
+
+  if (!usedFastPath) {
+    const tmpDir = path.join(GCP_DIR, ".tmp");
+    mkdirSync(tmpDir, { recursive: true });
+    const provLocal = path.join(tmpDir, "remote-asa-server-provision.ts");
+    writeFileSync(provLocal, buildRemoteProvisionScript(opts, SSH_USER), "utf8");
+
+    await step("upload-provisioner-and-wave9-dlls", async () => {
+      await sshWatchRun(
+        ip!,
+        `sudo mkdir -p ${REMOTE_WORK_DIR} && sudo chown -R $USER:$USER ${REMOTE_WORK_DIR}`,
+        { stallSec: 30, timeoutSec: 60 },
+      );
+      await scpUpload(ip!, [provLocal, loaderDll, payloadDll], `${REMOTE_WORK_DIR}/`);
+    });
+
+    await step("provision-ge-proton-steamcmd-and-wave9-server", async () => {
+      const r = await sshWatchRun(
+        ip!,
+        `if [ ! -x "$HOME/.bun/bin/bun" ]; then sudo apt-get update -qq && sudo apt-get install -y -qq unzip curl && curl -fsSL https://bun.sh/install | bash; fi && "$HOME/.bun/bin/bun" ${REMOTE_WORK_DIR}/remote-asa-server-provision.ts`,
+        { stallSec: 300, timeoutSec: 1200 },
+      );
+      provResult = parseJsonTail(r.out);
+    });
+  }
+
   const rconDirect = await step("verify-remote-rcon-over-wan", () =>
     sendRconCommand(ip!, opts.rconPort, opts.rconPassword, "ListPlayers", 10_000),
   );
+  const sshToRconReadySec = Number(((performance.now() - tAfterSsh) / 1000).toFixed(2));
+  const totalToRconReadySec = Number(((performance.now() - tStart) / 1000).toFixed(2));
+
+  const [ping] = await Promise.all([
+    step("measure-detroit-icmp-rtt", () => pingHost(ip!, 4)),
+    recordPromise ?? Promise.resolve(),
+  ]);
   const cost = estimateHourlyCostUsd(opts.machine, opts.diskGb, opts.zone);
 
   const summary = {
     ok: true,
     project,
-    vm: VM_NAME,
+    vm: vmName,
     zone: opts.zone,
     machine: opts.machine,
     networkTier: vm?.networkTier ?? opts.networkTier,
-    disk: `${DISK_NAME} (${opts.diskGb} GB pd-balanced, persistent)`,
+    disk: `${diskName} (${opts.diskGb} GB pd-balanced, persistent)`,
+    goldenImageUsed: useGoldenImage,
+    usedFastPath,
     maxRunDuration: `${opts.maxHours}h (termination=STOP)`,
     firewallCidrs: cidrs,
     externalIp: ip,
     connectTarget: `${ip}:${opts.gamePort}`,
     rconTarget: `${ip}:${opts.rconPort}`,
+    timings: {
+      preflightSec,
+      vmCreateSec,
+      sshReadySec,
+      sshToRconReadySec,
+      totalToRconReadySec,
+    },
     detroitPingMs: ping,
     wanRconListPlayers: rconDirect,
     estimatedCost: cost,
@@ -1226,10 +2054,11 @@ async function cmdUp(opts: AsaServerOpts) {
 
 async function cmdStatus(opts: AsaServerOpts) {
   const project = resolveGcpProject();
-  const vm = await describeVm(project, opts.zone);
+  const { vmName } = deriveResourceNames(opts.name);
+  const vm = await describeVm(project, opts.zone, vmName);
   const cost = estimateHourlyCostUsd(opts.machine, opts.diskGb, opts.zone);
   if (!vm) {
-    console.log(JSON.stringify({ exists: false, project, vm: VM_NAME, zone: opts.zone, cost }, null, 2));
+    console.log(JSON.stringify({ exists: false, project, vm: vmName, zone: opts.zone, cost }, null, 2));
     await verify("status checked (no VM)", () => true);
     return;
   }
@@ -1273,9 +2102,10 @@ async function cmdStatus(opts: AsaServerOpts) {
 
 async function cmdRcon(opts: AsaServerOpts) {
   const project = resolveGcpProject();
-  const vm = await describeVm(project, opts.zone);
-  await need("ark-asa-server VM is RUNNING with external IP", () =>
-    (vm?.status === "RUNNING" && Boolean(vm.ip)) || `VM ${VM_NAME} is ${vm?.status ?? "missing"}`,
+  const { vmName } = deriveResourceNames(opts.name);
+  const vm = await describeVm(project, opts.zone, vmName);
+  await need(`${vmName} VM is RUNNING with external IP`, () =>
+    (vm?.status === "RUNNING" && Boolean(vm.ip)) || `VM ${vmName} is ${vm?.status ?? "missing"}`,
   );
   const res = await step(`rcon "${opts.rconCommand}"`, () =>
     sendRconCommand(vm!.ip!, opts.rconPort, opts.rconPassword, opts.rconCommand, 15_000),
@@ -1286,8 +2116,9 @@ async function cmdRcon(opts: AsaServerOpts) {
 
 async function cmdStop(opts: AsaServerOpts) {
   const project = resolveGcpProject();
-  const vm = await describeVm(project, opts.zone);
-  await need("ark-asa-server VM exists", () => Boolean(vm) || `VM ${VM_NAME} not found in ${opts.zone}`);
+  const { vmName } = deriveResourceNames(opts.name);
+  const vm = await describeVm(project, opts.zone, vmName);
+  await need(`${vmName} VM exists`, () => Boolean(vm) || `VM ${vmName} not found in ${opts.zone}`);
 
   if (vm!.status === "RUNNING" && vm!.ip) {
     await step("graceful-rcon-saveworld-and-stop-service", async () => {
@@ -1303,27 +2134,28 @@ async function cmdStop(opts: AsaServerOpts) {
   }
 
   await step("stop-gcp-vm-preserve-40gb-disk", async () => {
-    await exec([GCLOUD, "compute", "instances", "stop", VM_NAME, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
+    await exec([GCLOUD, "compute", "instances", "stop", vmName, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
   });
   await recordLifecycle("down", opts);
 
-  const after = await describeVm(project, opts.zone);
-  await verify("ark-asa-server stopped ($0/hr compute, persistent 40 GB save disk intact)", () =>
+  const after = await describeVm(project, opts.zone, vmName);
+  await verify(`${vmName} stopped ($0/hr compute, persistent ${opts.diskGb} GB save disk intact)`, () =>
     after?.status === "TERMINATED" || `unexpected status: ${after?.status}`,
   );
 }
 
 async function cmdStart(opts: AsaServerOpts) {
   const project = resolveGcpProject();
+  const { vmName, fwName } = deriveResourceNames(opts.name);
   const cidrs = await step("refresh-32-firewall-cidrs", () => resolveTargetCidrs(opts));
-  await step("ensure-ark-asa-server-firewall", () => ensureFirewall(project, cidrs));
+  await step(`ensure-${fwName}-firewall`, () => ensureFirewall(project, cidrs, fwName));
 
   await step("start-gcp-vm", async () => {
-    await exec([GCLOUD, "compute", "instances", "start", VM_NAME, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
+    await exec([GCLOUD, "compute", "instances", "start", vmName, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
   });
   await recordLifecycle("up", opts);
 
-  const vm = await describeVm(project, opts.zone);
+  const vm = await describeVm(project, opts.zone, vmName);
   const ip = vm?.ip;
   await need("started VM has external IPv4", () => Boolean(ip) || "started VM missing external IP");
 
@@ -1334,7 +2166,7 @@ async function cmdStart(opts: AsaServerOpts) {
         const res = await sendRconCommand(ip!, opts.rconPort, opts.rconPassword, "ListPlayers", 4_000);
         if (res.reply) return;
       } catch {}
-      await Bun.sleep(2000);
+      await Bun.sleep(1000);
     }
     throw new Failure("Timed out waiting for Wave 9 RCON after VM start", 1);
   });
@@ -1342,7 +2174,7 @@ async function cmdStart(opts: AsaServerOpts) {
   console.log(
     JSON.stringify(
       {
-        vm: VM_NAME,
+        vm: vmName,
         status: vm?.status,
         externalIp: ip,
         connectTarget: `${ip}:${opts.gamePort}`,
@@ -1353,12 +2185,13 @@ async function cmdStart(opts: AsaServerOpts) {
       2,
     ),
   );
-  await verify(`ark-asa-server started and advertising at ${ip}:${opts.gamePort}`, () => Boolean(ip));
+  await verify(`${vmName} started and advertising at ${ip}:${opts.gamePort}`, () => Boolean(ip));
 }
 
 async function cmdDown(opts: AsaServerOpts) {
   const project = resolveGcpProject();
-  const vm = await describeVm(project, opts.zone);
+  const { vmName, diskName, fwName } = deriveResourceNames(opts.name);
+  const vm = await describeVm(project, opts.zone, vmName);
 
   if (vm?.status === "RUNNING" && vm.ip) {
     await step("graceful-rcon-saveworld-before-delete", async () => {
@@ -1374,33 +2207,33 @@ async function cmdDown(opts: AsaServerOpts) {
   }
 
   if (vm) {
-    await step("delete-gcp-vm", async () => {
-      await exec([GCLOUD, "compute", "instances", "delete", VM_NAME, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
+    await step(`delete-gcp-vm-${vmName}`, async () => {
+      await exec([GCLOUD, "compute", "instances", "delete", vmName, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
     });
   }
 
-  await step("delete-firewall-rule", async () => {
+  await step(`delete-firewall-rule-${fwName}`, async () => {
     const chk = await exec(
-      [GCLOUD, "compute", "firewall-rules", "describe", FW_NAME, `--project=${project}`, "--format=value(name)"],
+      [GCLOUD, "compute", "firewall-rules", "describe", fwName, `--project=${project}`, "--format=value(name)"],
       { quiet: true, ok: [0, 1] },
     );
     if (chk.code === 0) {
-      await exec([GCLOUD, "compute", "firewall-rules", "delete", FW_NAME, `--project=${project}`, "--quiet"]);
+      await exec([GCLOUD, "compute", "firewall-rules", "delete", fwName, `--project=${project}`, "--quiet"]);
     }
   });
 
   if (opts.deleteDisk) {
-    await step("delete-persistent-disk", async () => {
-      if (await diskExists(project, opts.zone)) {
-        await exec([GCLOUD, "compute", "disks", "delete", DISK_NAME, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
+    await step(`delete-persistent-disk-${diskName}`, async () => {
+      if (await diskExists(project, opts.zone, diskName)) {
+        await exec([GCLOUD, "compute", "disks", "delete", diskName, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
       }
     });
   }
 
   await recordLifecycle("down", opts);
 
-  await verify("ark-asa-server VM and firewall removed", async () => {
-    const after = await describeVm(project, opts.zone);
+  await verify(`${vmName} VM and firewall removed`, async () => {
+    const after = await describeVm(project, opts.zone, vmName);
     return after === null || `VM still exists (${after.status})`;
   });
 }
@@ -1415,9 +2248,10 @@ if (import.meta.main) {
     else if (opts.cmd === "stop") await cmdStop(opts);
     else if (opts.cmd === "start") await cmdStart(opts);
     else if (opts.cmd === "down") await cmdDown(opts);
+    else if (opts.cmd === "bake-image") await cmdBakeImage(opts);
     else {
       console.log(
-        "Usage: bun gcp-node/asa-server.ts <up|status|rcon <cmd>|stop|start|down|dry-run> [--zone us-east4-a] [--machine e2-standard-4] [--disk-gb 40] [--max-hours 12] [--idle-min 0] [--network-tier STANDARD] [--allow-ips ip1,ip2] [--delete-disk]",
+        "Usage: bun gcp-node/asa-server.ts <up|status|rcon <cmd>|stop|start|down|bake-image|dry-run> [--name ark-asa-server] [--image asa-wave9-golden] [--no-golden] [--deploy-only] [--source-disk ark-asa-server-disk] [--zone us-east4-a] [--machine e2-standard-4] [--disk-gb 40] [--max-hours 12] [--idle-min 0] [--network-tier STANDARD] [--allow-ips ip1,ip2] [--delete-disk]",
       );
       await verify("help displayed", () => true);
     }
