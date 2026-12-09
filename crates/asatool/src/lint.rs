@@ -966,6 +966,31 @@ pub fn lint_cvar_row(
         });
     }
 
+    // Rule 4b: CVAR_STREAM_THRASH — prevent camera-turn VRAM/IO eviction loops (caused 25.35 GB re-reads in 3 min!)
+    let thrash_reason: Option<&str> = if lower == "r.streaming.dropmips" && row.value.as_f64() >= 1.0 {
+        Some("DropMips>=1 immediately destroys cached/hidden texture mips on camera turn, causing constant blurry pop-in and 25+ GB HTTP proxy thrashing")
+    } else if lower == "r.streaming.hiddenprimitivescale" && row.value.as_f64() < 0.5 {
+        Some("HiddenPrimitiveScale<0.5 evicts off-camera texture mips on every turn, causing blurry pop-in when looking back")
+    } else if lower == "s.iodispatchercachesizemb" && row.value.as_f64() < 16.0 {
+        Some("IoDispatcherCacheSizeMB<16 starves UE5's compressed block RAM cache and forces constant re-reads on camera turns")
+    } else if lower == "r.streaming.maxtempmemoryallowed" && row.value.as_f64() < 50.0 {
+        Some("MaxTempMemoryAllowed<50 throttles VRAM texture upload speed when turning the camera")
+    } else if lower == "r.streaming.poolsizeformeshes" && row.value.as_f64() > 0.0 && row.value.as_f64() < 1500.0 {
+        Some("Small PoolSizeForMeshes evicts models/meshes behind the camera and causes constant re-streaming")
+    } else {
+        None
+    };
+    if let Some(reason) = thrash_reason {
+        diags.push(LintDiagnostic {
+            code: "CVAR_STREAM_THRASH",
+            severity: "error",
+            target: row.name.clone(),
+            location: loc.clone(),
+            message: format!("CVar '{}'={} causes camera-turn texture/mesh thrashing: {}", row.name, row.value.display_str(), reason),
+            detail: "Keep HiddenPrimitiveScale>=0.5 (1.0 recommended), DropMips=0, and IoDispatcherCacheSizeMB>=32 so textures/models stay hot in VRAM/RAM.".into(),
+        });
+    }
+
     // Rule 3: CVAR_VISUAL_DOWNGRADE
     if let Some(reason) = detect_visual_downgrade(row, meta, ini_defaults) {
         diags.push(LintDiagnostic {
@@ -2065,7 +2090,7 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
                     name: "r.Streaming.HiddenPrimitiveScale".into(),
                     wrapper_rva: 0x0DDB_2128,
                     ctor_rva: 0x0115_6310,
-                    value: TableCvarValue::Float(0.0),
+                    value: TableCvarValue::Float(1.0),
                     dlss_only: false,
                 },
                 make_meta(
