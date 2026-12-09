@@ -74,6 +74,12 @@ pub mod helpers {
     pub const NGX_PROTON_FLAG_RVA: u32 = 0x0DF5_9079;
     /// `GetDefault<UDLSSSettings>() -> UDLSSSettings*` (`0x04C102B0`; `+0x31` = `bEnableDLSSD3D12`).
     pub const GET_DLSS_SETTINGS_RVA: u32 = 0x04C1_02B0;
+    /// `GTexturePoolSize` (`0x0DDBE890`, `i64` bytes — effective streaming pool size computed by UE 5.8.3).
+    pub const GTEXTURE_POOL_SIZE_RVA: u32 = 0x0DDB_E890;
+    /// `GAllocatedTexturePoolSize` (`0x0DDBE898`, `i64` bytes — current streaming pool allocation).
+    pub const GTEXTURE_POOL_ALLOC_RVA: u32 = 0x0DDB_E898;
+    /// `GPoolSizeVRAMPercentage` (`0x0DDBE8C0`, `i32` percent).
+    pub const GPOOL_SIZE_VRAM_PCT_RVA: u32 = 0x0DDB_E8C0;
 }
 
 /// Verified x64 inline detour specification checked offline (against `ArkAscended.exe`) and at runtime before patching.
@@ -331,9 +337,12 @@ pub mod cvar_rvas {
     pub const NGX_DLSS_ENABLE: u32 = 0x0DDD_9F78;
     pub const NGX_DLSS_PRESET: u32 = 0x0DDD_9F90;
     pub const STREAMING_POOL_SIZE: u32 = 0x0DDB_2008;
+    pub const STREAMING_USE_FIXED_POOL_SIZE: u32 = 0x0DDB_1FF0;
     pub const STREAMING_FRAMES_FOR_FULL_UPDATE: u32 = 0x0DDB_2290;
     pub const STREAMING_DROP_MIPS: u32 = 0x0DDB_20C8;
     pub const STREAMING_MAX_TEMP_MB: u32 = 0x0DDB_20B0;
+    pub const VT_POOL_SIZE_SCALE: u32 = 0x0DDB_2EA0;
+    pub const NANITE_STREAMING_POOL_SIZE: u32 = 0x0DDA_F4F0;
     pub const FSR_ENABLE: u32 = 0x0DDD_A0B8;
     pub const FSR_FI_ENABLE: u32 = 0x0DDD_A4A8;
     pub const AA_METHOD: u32 = 0x0DDA_FFB8;
@@ -360,6 +369,7 @@ pub mod cvar_rvas {
     pub const VSM_CLIPMAP_WPO_DISABLE_DIST: u32 = 0x0DDD_3D68;
     pub const STREAMING_HIDDEN_PRIM_SCALE: u32 = 0x0DDB_2128;
     pub const STREAMING_LIMIT_TO_VRAM: u32 = 0x0DDB_21B8;
+    pub const D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET: u32 = 0x0DDD_76F0;
     pub const STREAMING_POOL_MESHES: u32 = 0x0DDB_2080;
     pub const RENDER_TARGET_POOL_MIN: u32 = 0x0DD4_8258;
     pub const IO_DISPATCHER_CACHE_MB: u32 = 0x0DD3_D3A0;
@@ -400,20 +410,31 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         value: CvarValue::Int(3200),
         dlss_only: false,
     },
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "r.Streaming.FramesForFullUpdate",
-        wrapper_rva: cvar_rvas::STREAMING_FRAMES_FOR_FULL_UPDATE,
-        ctor_rva: 0x0115_67F0,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
+    // Removed `r.Streaming.FramesForFullUpdate=1` (stock=5) and fixed `r.Streaming.LimitPoolSizeToVRAM` to 0 (stock=0):
+    // Binary proof at `0x036702E3` (`FRenderAssetStreamingMipCalcTask::UpdateBudget`): when `LimitPoolSizeToVRAM=1`,
+    // UE5 overwrites `PoolBudget` every frame with `min(PoolSize, DedicatedVRAM - NonStreaming - RTs - Lumen - VSM - Nanite)`
+    // (~1,450 MB on 8 GB RTX 3070), ignoring `PoolSize=3200` and oscillating wildly as RTs/Lumen fluctuate, driving a
+    // 200-260 MB/s `.ubulk` eviction/re-stream loop (800-1000 x 256 KiB reads/s) with visible texture pop-in!
     VerifiedClientCvar {
         domain: DomainTag::Data,
         name: "r.Streaming.LimitPoolSizeToVRAM",
         wrapper_rva: cvar_rvas::STREAMING_LIMIT_TO_VRAM,
         ctor_rva: 0x0115_6500,
-        value: CvarValue::Int(1),
+        value: CvarValue::Int(0),
+        dlss_only: false,
+    },
+    // Binary proof at `0x04981091` + `0x04981199..0x049812CF` (`FD3D12DynamicRHI::RHIGetTextureMemoryStats`):
+    // Stock `D3D12.AdjustTexturePoolSizeBasedOnBudget=1` compares `CurrentUsage` against `0.90 * Budget`
+    // (~5,922 MB on an 8 GB RTX 3070). Crossing 5,922 MB by even 1 MB slashes `TexturePoolSize` by
+    // `-(0.05 * 0.90 * Budget + OverBudget)` (~300 MB/tick!), evicting 1+ GB of textures (`alloc: 1688 -> 382 MB`)
+    // and triggering an infinite 114-260 MB/s `.ubulk` sawtooth reload loop. Disabling it keeps `PoolSize`
+    // steady so visible textures stay resident instead of popping in and out!
+    VerifiedClientCvar {
+        domain: DomainTag::Data,
+        name: "D3D12.AdjustTexturePoolSizeBasedOnBudget",
+        wrapper_rva: cvar_rvas::D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET,
+        ctor_rva: 0x0122_5FC0,
+        value: CvarValue::Int(0),
         dlss_only: false,
     },
     VerifiedClientCvar {
@@ -925,6 +946,18 @@ pub struct HookTelemetrySnapshot {
     pub live_mesh_pool_mb: i32,
     pub live_ngx_enable: i32,
     pub live_tex_pool_mb: i32,
+    pub live_drop_mips: i32,
+    pub live_hidden_prim_scale: f32,
+    pub live_io_cache_mb: i32,
+    pub live_limit_to_vram: i32,
+    pub live_d3d12_adj_pool: i32,
+    pub live_frames_full_upd: i32,
+    pub live_fixed_pool: i32,
+    pub live_vt_pool_scale: f32,
+    pub live_nanite_pool_mb: i32,
+    pub live_eff_tex_pool_mb: i64,
+    pub live_alloc_tex_pool_mb: i64,
+    pub live_pool_vram_pct: i32,
     pub live_dlss_support_enum: u8,
     pub live_dlss_mode_enum: u8,
     pub grhi_vendor_id: u32,
@@ -965,6 +998,18 @@ static SNAP_ANIM_BUDGET: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_MESH_POOL_MB: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_NGX_ENABLE: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_TEX_POOL_MB: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_DROP_MIPS: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_HIDDEN_PRIM_SCALE_BITS: AtomicU32 = AtomicU32::new(0);
+static SNAP_IO_CACHE_MB: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_LIMIT_TO_VRAM: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_D3D12_ADJ_POOL: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_FRAMES_FULL_UPD: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_FIXED_POOL: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_VT_POOL_SCALE_BITS: AtomicU32 = AtomicU32::new(0);
+static SNAP_NANITE_POOL_MB: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_EFF_TEX_POOL_MB: AtomicU64 = AtomicU64::new(0);
+static SNAP_ALLOC_TEX_POOL_MB: AtomicU64 = AtomicU64::new(0);
+static SNAP_POOL_VRAM_PCT: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_DLSS_SUPPORT_ENUM: AtomicU32 = AtomicU32::new(0xFF);
 static SNAP_DLSS_MODE_ENUM: AtomicU32 = AtomicU32::new(0xFF);
 static SNAP_GRHI_VENDOR_ID: AtomicU32 = AtomicU32::new(0);
@@ -1015,6 +1060,18 @@ pub fn read_telemetry_snapshot() -> HookTelemetrySnapshot {
         live_mesh_pool_mb: SNAP_MESH_POOL_MB.load(Ordering::Acquire) as i32,
         live_ngx_enable: SNAP_NGX_ENABLE.load(Ordering::Acquire) as i32,
         live_tex_pool_mb: SNAP_TEX_POOL_MB.load(Ordering::Acquire) as i32,
+        live_drop_mips: SNAP_DROP_MIPS.load(Ordering::Acquire) as i32,
+        live_hidden_prim_scale: f32::from_bits(SNAP_HIDDEN_PRIM_SCALE_BITS.load(Ordering::Acquire)),
+        live_io_cache_mb: SNAP_IO_CACHE_MB.load(Ordering::Acquire) as i32,
+        live_limit_to_vram: SNAP_LIMIT_TO_VRAM.load(Ordering::Acquire) as i32,
+        live_d3d12_adj_pool: SNAP_D3D12_ADJ_POOL.load(Ordering::Acquire) as i32,
+        live_frames_full_upd: SNAP_FRAMES_FULL_UPD.load(Ordering::Acquire) as i32,
+        live_fixed_pool: SNAP_FIXED_POOL.load(Ordering::Acquire) as i32,
+        live_vt_pool_scale: f32::from_bits(SNAP_VT_POOL_SCALE_BITS.load(Ordering::Acquire)),
+        live_nanite_pool_mb: SNAP_NANITE_POOL_MB.load(Ordering::Acquire) as i32,
+        live_eff_tex_pool_mb: SNAP_EFF_TEX_POOL_MB.load(Ordering::Acquire) as i64,
+        live_alloc_tex_pool_mb: SNAP_ALLOC_TEX_POOL_MB.load(Ordering::Acquire) as i64,
+        live_pool_vram_pct: SNAP_POOL_VRAM_PCT.load(Ordering::Acquire) as i32,
         live_dlss_support_enum: SNAP_DLSS_SUPPORT_ENUM.load(Ordering::Acquire) as u8,
         live_dlss_mode_enum: SNAP_DLSS_MODE_ENUM.load(Ordering::Acquire) as u8,
         grhi_vendor_id: SNAP_GRHI_VENDOR_ID.load(Ordering::Acquire),
@@ -1687,6 +1744,39 @@ mod win_hooks {
             if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::STREAMING_POOL_SIZE)) {
                 SNAP_TEX_POOL_MB.store(v as u32, Ordering::Release);
             }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::STREAMING_DROP_MIPS)) {
+                SNAP_DROP_MIPS.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_float(cvar_ptr(base, cvar_rvas::STREAMING_HIDDEN_PRIM_SCALE)) {
+                SNAP_HIDDEN_PRIM_SCALE_BITS.store(v.to_bits(), Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::IO_DISPATCHER_CACHE_MB)) {
+                SNAP_IO_CACHE_MB.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::STREAMING_LIMIT_TO_VRAM)) {
+                SNAP_LIMIT_TO_VRAM.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET)) {
+                SNAP_D3D12_ADJ_POOL.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::STREAMING_FRAMES_FOR_FULL_UPDATE)) {
+                SNAP_FRAMES_FULL_UPD.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::STREAMING_USE_FIXED_POOL_SIZE)) {
+                SNAP_FIXED_POOL.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_float(cvar_ptr(base, cvar_rvas::VT_POOL_SIZE_SCALE)) {
+                SNAP_VT_POOL_SCALE_BITS.store(v.to_bits(), Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::NANITE_STREAMING_POOL_SIZE)) {
+                SNAP_NANITE_POOL_MB.store(v as u32, Ordering::Release);
+            }
+            let eff_pool_bytes = std::ptr::read_volatile((base + helpers::GTEXTURE_POOL_SIZE_RVA as usize) as *const i64);
+            let alloc_pool_bytes = std::ptr::read_volatile((base + helpers::GTEXTURE_POOL_ALLOC_RVA as usize) as *const i64);
+            let pool_vram_pct = std::ptr::read_volatile((base + helpers::GPOOL_SIZE_VRAM_PCT_RVA as usize) as *const i32);
+            SNAP_EFF_TEX_POOL_MB.store((eff_pool_bytes / (1024 * 1024)) as u64, Ordering::Release);
+            SNAP_ALLOC_TEX_POOL_MB.store((alloc_pool_bytes / (1024 * 1024)) as u64, Ordering::Release);
+            SNAP_POOL_VRAM_PCT.store(pool_vram_pct as u32, Ordering::Release);
             let sup_enum = std::ptr::read_volatile((base + helpers::DLSS_SUPPORT_ENUM_RVA as usize) as *const u8);
             let mode_enum = std::ptr::read_volatile((base + helpers::DLSS_MODE_ENUM_RVA as usize) as *const u8);
             let vendor = std::ptr::read_volatile((base + helpers::GRHI_VENDOR_ID_RVA as usize) as *const u32);
@@ -3106,6 +3196,51 @@ mod tests {
                 "CVar '{}' ctor @ 0x{:08X} does not reference wrapper_rva 0x{:08X}",
                 c.name, c.ctor_rva, c.wrapper_rva
             );
+        }
+
+        // 4. Verify the two UE 5.8.3 pool-thrashing gate instructions in `ArkAscended.exe`:
+        // - `0x036702E3`: `cmp byte ptr [r13+25Ch], 0` (`bLimitPoolSizeToVRAM` check in `UpdateBudget`)
+        // - `0x04981091`: `cmp dword ptr [rip+...], 0` (`D3D12.AdjustTexturePoolSizeBasedOnBudget` in `RHIGetTextureMemoryStats`)
+        assert_eq!(
+            read_at_rva(0x0367_02E3, 8),
+            [0x41, 0x80, 0xBD, 0x5C, 0x02, 0x00, 0x00, 0x00],
+            "UpdateBudget bLimitPoolSizeToVRAM gate mismatch at 0x036702E3"
+        );
+        assert_eq!(
+            read_at_rva(0x0498_1091, 7),
+            [0x83, 0x3D, 0x4C, 0x9F, 0x07, 0x09, 0x00],
+            "RHIGetTextureMemoryStats D3D12.AdjustTexturePoolSizeBasedOnBudget gate mismatch at 0x04981091"
+        );
+    }
+
+    #[test]
+    fn streaming_cvars_prevent_vram_budget_oscillation_thrash_loop() {
+        let find = |name: &str| {
+            CLIENT_CVAR_TABLE
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(name))
+        };
+        assert_eq!(
+            find("r.Streaming.LimitPoolSizeToVRAM").map(|c| c.value),
+            Some(CvarValue::Int(0)),
+            "LimitPoolSizeToVRAM must be 0 so UpdateBudget does not clamp PoolSize to oscillating free VRAM"
+        );
+        assert_eq!(
+            find("D3D12.AdjustTexturePoolSizeBasedOnBudget").map(|c| c.value),
+            Some(CvarValue::Int(0)),
+            "D3D12.AdjustTexturePoolSizeBasedOnBudget must be 0 so 0x04981199 does not slash pool -300MB/tick at 90% budget"
+        );
+        assert!(
+            find("r.Streaming.FramesForFullUpdate").is_none(),
+            "FramesForFullUpdate must stay at stock 5 (setting 1 amplifies per-frame eviction churn 5x)"
+        );
+        assert!(
+            find("r.Streaming.DropMips").is_none(),
+            "DropMips must stay at stock 0 (never evict cached/hidden mips)"
+        );
+        match find("r.Streaming.PoolSize").map(|c| c.value) {
+            Some(CvarValue::Int(mb)) if mb >= 2048 => {}
+            other => panic!("r.Streaming.PoolSize must be >= 2048 MB, got {other:?}"),
         }
     }
 }

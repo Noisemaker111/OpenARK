@@ -65,6 +65,44 @@ pub struct ServerCounters {
     pub cache_hits: AtomicU64,
     pub origin_fetches: AtomicU64,
     pub origin_bytes_fetched: AtomicU64,
+    pub hot_ranges: Mutex<HashMap<(u64, u32), u32>>,
+}
+
+const MAX_TRACKED_HOT_RANGES: usize = 16_384;
+
+impl ServerCounters {
+    pub fn record_ucas_range(&self, start: u64, len: usize) {
+        if let Ok(mut map) = self.hot_ranges.lock() {
+            let key = (start, len.min(u32::MAX as usize) as u32);
+            if let Some(c) = map.get_mut(&key) {
+                *c = c.saturating_add(1);
+            } else if map.len() < MAX_TRACKED_HOT_RANGES {
+                map.insert(key, 1);
+            }
+        }
+    }
+
+    pub fn snapshot_top_hot_ranges(&self, max_top: usize) -> (usize, Vec<serde_json::Value>) {
+        let Ok(map) = self.hot_ranges.lock() else {
+            return (0, Vec::new());
+        };
+        let unique = map.len();
+        let mut items: Vec<((u64, u32), u32)> = map.iter().map(|(&k, &v)| (k, v)).collect();
+        drop(map);
+        items.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.0.cmp(&b.0.0)));
+        items.truncate(max_top);
+        let json = items
+            .into_iter()
+            .map(|((off, len), n)| {
+                serde_json::json!({
+                    "off": format!("0x{:x}", off),
+                    "len": len,
+                    "n": n,
+                })
+            })
+            .collect();
+        (unique, json)
+    }
 }
 
 pub struct LiveIoStoreServer {
@@ -382,6 +420,7 @@ fn handle_connection(
         }
 
         if method == "GET" && path == "/stats" {
+            let (unique_ranges, top_hot_ranges) = counters.snapshot_top_hot_ranges(8);
             let body = serde_json::json!({
                 "requests": counters.requests.load(Ordering::Relaxed),
                 "blocks_served": counters.blocks_served.load(Ordering::Relaxed),
@@ -390,6 +429,8 @@ fn handle_connection(
                 "cache_hits": counters.cache_hits.load(Ordering::Relaxed),
                 "origin_fetches": counters.origin_fetches.load(Ordering::Relaxed),
                 "origin_bytes_fetched": counters.origin_bytes_fetched.load(Ordering::Relaxed),
+                "unique_ranges": unique_ranges,
+                "top_hot_ranges": top_hot_ranges,
                 "cache": proxy.as_ref().and_then(|p| p.cache_metrics()),
             })
             .to_string();
@@ -456,6 +497,7 @@ fn handle_connection(
                         counters.blocks_served.fetch_add(1, Ordering::Relaxed);
                         counters.raw_bytes_read.fetch_add(len as u64, Ordering::Relaxed);
                         counters.wire_bytes_sent.fetch_add(len as u64, Ordering::Relaxed);
+                        counters.record_ucas_range(start, len);
                         let hdr = format!(
                             "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
                             start, end, eff_size, len
@@ -759,5 +801,31 @@ impl StreamHttpClient {
         let mut body = vec![0u8; content_len];
         self.reader.read_exact(&mut body)?;
         Ok((encoding, body))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_counters_track_and_rank_top_hot_ucas_ranges() {
+        let counters = ServerCounters::default();
+        for _ in 0..4 {
+            counters.record_ucas_range(0x5135c0000, 262_144);
+        }
+        for _ in 0..2 {
+            counters.record_ucas_range(0x4c680000, 262_144);
+        }
+        counters.record_ucas_range(0x59040000, 262_144);
+
+        let (unique, top) = counters.snapshot_top_hot_ranges(2);
+        assert_eq!(unique, 3);
+        assert_eq!(top.len(), 2);
+        assert_eq!(top[0]["off"], "0x5135c0000");
+        assert_eq!(top[0]["len"], 262_144);
+        assert_eq!(top[0]["n"], 4);
+        assert_eq!(top[1]["off"], "0x4c680000");
+        assert_eq!(top[1]["n"], 2);
     }
 }

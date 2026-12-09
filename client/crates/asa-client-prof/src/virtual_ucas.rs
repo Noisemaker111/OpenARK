@@ -1,6 +1,7 @@
 // virtual_ucas.rs — Opt-in Win32 IAT Range bridge for virtual `.ucas` streaming (UE 5.8.3 FWindowsPlatformIoDispatcher -> local HTTP/1.1 Range proxy).
 // Activated ONLY when `ASA_VIRTUAL_UCAS_URL` is set AND the strict `-NoBattlEye` + `BEClient_x64.dll`-absent client gate passes. Zero overhead when unset.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -368,6 +369,16 @@ pub fn is_retryable_http_error(err: &str) -> bool {
         || low.contains("body read")
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HotOffsetEntry {
+    pub offset: u64,
+    pub len: u32,
+    pub count: u32,
+}
+
+/// Hard cap on tracked unique `(offset, len)` keys per 5-second telemetry window (bounded O(1) RAM).
+const MAX_TRACKED_OFFSETS_PER_WINDOW: usize = 16_384;
+
 pub struct VirtualUcasTelemetry {
     active: AtomicBool,
     reads: AtomicU64,
@@ -375,6 +386,7 @@ pub struct VirtualUcasTelemetry {
     errors: AtomicU64,
     latencies: Mutex<LatencyRing>,
     last_error: Mutex<Option<String>>,
+    window_offsets: Mutex<HashMap<(u64, u32), u32>>,
 }
 
 impl Default for VirtualUcasTelemetry {
@@ -386,6 +398,7 @@ impl Default for VirtualUcasTelemetry {
             errors: AtomicU64::new(0),
             latencies: Mutex::new(LatencyRing::default()),
             last_error: Mutex::new(None),
+            window_offsets: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -401,6 +414,38 @@ impl VirtualUcasTelemetry {
         if let Ok(mut ring) = self.latencies.try_lock() {
             ring.push(elapsed_us);
         }
+    }
+
+    pub fn record_read_at(&self, offset: u64, bytes: usize, elapsed_us: u64) {
+        self.record_read(bytes, elapsed_us);
+        if let Ok(mut map) = self.window_offsets.lock() {
+            let key = (offset, bytes.min(u32::MAX as usize) as u32);
+            if let Some(c) = map.get_mut(&key) {
+                *c = c.saturating_add(1);
+            } else if map.len() < MAX_TRACKED_OFFSETS_PER_WINDOW {
+                map.insert(key, 1);
+            }
+        }
+    }
+
+    /// Atomically drain per-window `(offset, len) -> count` frequencies and return
+    /// `(unique_offsets, top_k_by_count_desc)`.
+    pub fn drain_hot_offsets(&self, max_top: usize) -> (usize, Vec<HotOffsetEntry>) {
+        let map = match self.window_offsets.lock() {
+            Ok(mut g) => std::mem::take(&mut *g),
+            Err(_) => return (0, Vec::new()),
+        };
+        let unique = map.len();
+        if unique == 0 || max_top == 0 {
+            return (unique, Vec::new());
+        }
+        let mut entries: Vec<HotOffsetEntry> = map
+            .into_iter()
+            .map(|((offset, len), count)| HotOffsetEntry { offset, len, count })
+            .collect();
+        entries.sort_unstable_by(|a, b| b.count.cmp(&a.count).then_with(|| a.offset.cmp(&b.offset)));
+        entries.truncate(max_top);
+        (unique, entries)
     }
 
     pub fn record_error(&self) {
@@ -1091,7 +1136,7 @@ impl VirtualUcasEngine {
                             filled += n;
                             if n < pre_len {
                                 let elapsed_us = t0.elapsed().as_micros() as u64;
-                                self.telemetry.record_read(filled, elapsed_us);
+                                self.telemetry.record_read_at(offset, filled, elapsed_us);
                                 return ReadAtOutcome::Bytes(filled);
                             }
                         }
@@ -1127,7 +1172,7 @@ impl VirtualUcasEngine {
                     }
                 }
                 let elapsed_us = t0.elapsed().as_micros() as u64;
-                self.telemetry.record_read(filled, elapsed_us);
+                self.telemetry.record_read_at(offset, filled, elapsed_us);
                 return ReadAtOutcome::Bytes(filled);
             }
         }
@@ -1135,7 +1180,7 @@ impl VirtualUcasEngine {
         match self.client.read_range_into(offset, &mut dst[..avail]) {
             Ok(n) => {
                 let elapsed_us = t0.elapsed().as_micros() as u64;
-                self.telemetry.record_read(n, elapsed_us);
+                self.telemetry.record_read_at(offset, n, elapsed_us);
                 ReadAtOutcome::Bytes(n)
             }
             Err(e) => {
@@ -1797,6 +1842,18 @@ mod win_hooks {
         }
     }
 
+    pub fn drain_hot_offsets(max_top: usize) -> (usize, Vec<super::HotOffsetEntry>) {
+        if let Ok(g) = HOSTED_ENGINE.read() {
+            if let Some(e) = g.as_deref() {
+                return e.telemetry.drain_hot_offsets(max_top);
+            }
+        }
+        match ENGINE.get() {
+            Some(e) => e.telemetry.drain_hot_offsets(max_top),
+            None => (0, Vec::new()),
+        }
+    }
+
     pub fn last_error_snapshot() -> Option<String> {
         if let Ok(g) = HOSTED_ENGINE.read() {
             if let Some(e) = g.as_deref() {
@@ -1846,6 +1903,18 @@ pub fn read_stats_snapshot() -> VirtualUcasStats {
     }
 }
 
+pub fn drain_hot_offsets(max_top: usize) -> (usize, Vec<HotOffsetEntry>) {
+    #[cfg(windows)]
+    {
+        win_hooks::drain_hot_offsets(max_top)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = max_top;
+        (0, Vec::new())
+    }
+}
+
 pub fn last_error_snapshot() -> Option<String> {
     #[cfg(windows)]
     {
@@ -1871,7 +1940,6 @@ pub fn hooked_slot_count() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
     use std::fs::File;
     use std::io::{Seek, SeekFrom};
     use std::net::TcpListener;
@@ -2605,5 +2673,46 @@ mod tests {
         // 1 initial attempt + 3 retries = 4 total attempts
         assert_eq!(attempts.load(Ordering::Acquire), 4);
         let _ = srv.join();
+    }
+
+    #[test]
+    fn telemetry_hot_offsets_ranks_drains_and_bounds_window_memory() {
+        let tel = VirtualUcasTelemetry::default();
+        tel.set_active(true);
+        for _ in 0..5 {
+            tel.record_read_at(0x4c68_0000, 262_144, 420);
+        }
+        for _ in 0..3 {
+            tel.record_read_at(0x5904_0000, 262_144, 510);
+        }
+        tel.record_read_at(0x0001_0000, 65_536, 150);
+
+        let stats = tel.snapshot();
+        assert_eq!(stats.reads, 9);
+        assert_eq!(stats.bytes, 8 * 262_144 + 65_536);
+
+        let (unique, top) = tel.drain_hot_offsets(2);
+        assert_eq!(unique, 3);
+        assert_eq!(
+            top,
+            vec![
+                HotOffsetEntry {
+                    offset: 0x4c68_0000,
+                    len: 262_144,
+                    count: 5,
+                },
+                HotOffsetEntry {
+                    offset: 0x5904_0000,
+                    len: 262_144,
+                    count: 3,
+                },
+            ]
+        );
+
+        // Drain resets per-window tracking without resetting cumulative read/byte counters.
+        let (unique_after, top_after) = tel.drain_hot_offsets(8);
+        assert_eq!(unique_after, 0);
+        assert!(top_after.is_empty());
+        assert_eq!(tel.snapshot().reads, 9);
     }
 }

@@ -21,8 +21,8 @@ mod win_runtime {
     use crate::metrics::{FrameSample, FrameWindow, json_escape};
     use crate::sampler::{AlignedContext, RvaFrame, RvaHistogram};
     use crate::virtual_ucas::{
-        hooked_slot_count, last_error_snapshot as read_vucas_last_error,
-        read_stats_snapshot as read_vucas_stats,
+        drain_hot_offsets as drain_vucas_hot_offsets, hooked_slot_count,
+        last_error_snapshot as read_vucas_last_error, read_stats_snapshot as read_vucas_stats,
     };
     use crate::vram::query_vram_snapshot;
     use crate::win_entry::asa_client_prof_is_active;
@@ -354,6 +354,8 @@ mod win_runtime {
         let mut prev_dlss_calls = 0u64;
         let mut prev_ngx_calls = 0u64;
         let mut prev_tsr_calls = 0u64;
+        let mut prev_vucas_reads = 0u64;
+        let mut prev_vucas_bytes = 0u64;
         let mut last_mem_dump_sec = 0.0f64;
         let mut rhi_sum_ms = 0.0f64;
         let mut draws_sum = 0u64;
@@ -518,6 +520,19 @@ mod win_runtime {
                     prev_tsr_calls = hsnap.tsr_add_passes_calls;
 
                     let vsnap = read_vucas_stats();
+                    let d_vucas_reads = vsnap.reads.saturating_sub(prev_vucas_reads);
+                    let d_vucas_bytes = vsnap.bytes.saturating_sub(prev_vucas_bytes);
+                    prev_vucas_reads = vsnap.reads;
+                    prev_vucas_bytes = vsnap.bytes;
+                    let win_s = win_wall_s.max(0.001);
+                    let vucas_mb_s = (d_vucas_bytes as f64) / (1024.0 * 1024.0) / win_s;
+                    let vucas_reads_s = (d_vucas_reads as f64) / win_s;
+                    let (vucas_unique_offs, hot_offs) = drain_vucas_hot_offsets(8);
+                    let hot_offs_json = hot_offs
+                        .iter()
+                        .map(|h| format!("{{\"off\":\"0x{:x}\",\"len\":{},\"n\":{}}}", h.offset, h.len, h.count))
+                        .collect::<Vec<_>>()
+                        .join(",");
                     // Check runtime silent-failure invariants (NGX_DLSS_INIT_FAILED, VIRTUAL_UCAS_READ_ERROR, CVAR_DRIFT).
                     let _ = check_and_emit_global(&InvariantCheckInput {
                         frame_counter: fc,
@@ -528,7 +543,7 @@ mod win_runtime {
                     });
                     let _ = writeln!(
                         log_file,
-                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"dlss_is_active\":{},\"dlss_begin_view\":{},\"dlss_passes\":{},\"ngx_evals\":{},\"tsr_passes\":{},\"nvngx_core\":{},\"nvngx_loaded\":{},\"sl_interposer\":{},\"sl_dlss_loaded\":{},\"grhi_vendor\":\"0x{:x}\",\"ngx_proton\":{},\"dlss_d3d12\":{},\"ngx_init_calls\":{},\"ngx_init_rc\":\"0x{:08x}\",\"mem_patches\":{},\"navmesh_caps\":{},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"ngx_en\":{},\"dlss_en\":{},\"dlss_sup\":{},\"dlss_sup_enum\":{},\"dlss_mode_enum\":{},\"fsr_en\":{},\"fsr_fi\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{},\"tex_pool_mb\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}],\"top_rt_leaf\":[{}],\"top_rhi_leaf\":[{}]}}",
+                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"dlss_is_active\":{},\"dlss_begin_view\":{},\"dlss_passes\":{},\"ngx_evals\":{},\"tsr_passes\":{},\"nvngx_core\":{},\"nvngx_loaded\":{},\"sl_interposer\":{},\"sl_dlss_loaded\":{},\"grhi_vendor\":\"0x{:x}\",\"ngx_proton\":{},\"dlss_d3d12\":{},\"ngx_init_calls\":{},\"ngx_init_rc\":\"0x{:08x}\",\"mem_patches\":{},\"navmesh_caps\":{},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_mb_s\":{:.2},\"vucas_reads_s\":{:.1},\"vucas_unique_offs\":{},\"top_hot_offsets\":[{}],\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"ngx_en\":{},\"dlss_en\":{},\"dlss_sup\":{},\"dlss_sup_enum\":{},\"dlss_mode_enum\":{},\"fsr_en\":{},\"fsr_fi\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{},\"tex_pool_mb\":{},\"drop_mips\":{},\"hidden_prim_scale\":{:.2},\"io_cache_mb\":{},\"limit_to_vram\":{},\"d3d12_adj_pool\":{},\"frames_full_upd\":{},\"fixed_pool\":{},\"vt_pool_scale\":{:.2},\"nanite_pool_mb\":{},\"eff_tex_pool_mb\":{},\"alloc_tex_pool_mb\":{},\"pool_vram_pct\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}],\"top_rt_leaf\":[{}],\"top_rhi_leaf\":[{}]}}",
                         win_idx,
                         elapsed_s,
                         json_escape(&run_id),
@@ -579,6 +594,10 @@ mod win_runtime {
                         hist.total_samples,
                         vsnap.reads,
                         vsnap.bytes,
+                        vucas_mb_s,
+                        vucas_reads_s,
+                        vucas_unique_offs,
+                        hot_offs_json,
                         vsnap.p50_us,
                         vsnap.p95_us,
                         vsnap.errors,
@@ -605,6 +624,18 @@ mod win_runtime {
                         hsnap.live_anim_budget,
                         hsnap.live_mesh_pool_mb,
                         hsnap.live_tex_pool_mb,
+                        hsnap.live_drop_mips,
+                        hsnap.live_hidden_prim_scale,
+                        hsnap.live_io_cache_mb,
+                        hsnap.live_limit_to_vram,
+                        hsnap.live_d3d12_adj_pool,
+                        hsnap.live_frames_full_upd,
+                        hsnap.live_fixed_pool,
+                        hsnap.live_vt_pool_scale,
+                        hsnap.live_nanite_pool_mb,
+                        hsnap.live_eff_tex_pool_mb,
+                        hsnap.live_alloc_tex_pool_mb,
+                        hsnap.live_pool_vram_pct,
                         top_json,
                         leaf_json,
                         rt_leaf_json,
