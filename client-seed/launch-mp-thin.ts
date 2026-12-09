@@ -255,7 +255,7 @@ export function parseArgs(argv: string[]): LaunchOptions {
   let proxyPort = 8088;
   let cacheDir = DEFAULT_CACHE_DIR;
   let cacheMb = 3072;
-  let ramMb = 128;
+  let ramMb = 512;
   let minFreeVramMib = DEFAULT_MIN_FREE_VRAM_MIB;
   let brokerUrl = DEFAULT_GPU_BROKER_URL;
   let clientExe = DEFAULT_CLIENT_EXE;

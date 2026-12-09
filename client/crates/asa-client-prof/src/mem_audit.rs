@@ -224,6 +224,7 @@ mod win_mem_audit {
             user: *mut FileTime,
         ) -> i32;
         fn GetSystemInfo(lp_system_info: *mut SystemInfo);
+        fn GetSystemTimeAsFileTime(lp_system_time_as_file_time: *mut FileTime);
     }
 
     type FnVirtualAlloc =
@@ -585,6 +586,21 @@ mod win_mem_audit {
         }
     }
 
+    pub fn process_uptime_secs() -> f64 {
+        let mut c = FileTime::default();
+        let mut e = FileTime::default();
+        let mut k = FileTime::default();
+        let mut u = FileTime::default();
+        let mut now = FileTime::default();
+        if unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) } != 0 {
+            unsafe { GetSystemTimeAsFileTime(&mut now) };
+            let diff = now.to_u64().saturating_sub(c.to_u64());
+            (diff as f64) / 10_000_000.0
+        } else {
+            0.0
+        }
+    }
+
     pub fn logical_cpu_count() -> u32 {
         let mut si: SystemInfo = unsafe { zeroed() };
         unsafe { GetSystemInfo(&mut si) };
@@ -848,6 +864,17 @@ mod win_mem_audit {
         let ok = fs::write(out_path, j).is_ok();
         IN_HOOK.with(|c| c.set(false));
         ok
+    }
+}
+
+pub fn process_uptime_secs() -> f64 {
+    #[cfg(windows)]
+    {
+        win_mem_audit::process_uptime_secs()
+    }
+    #[cfg(not(windows))]
+    {
+        0.0
     }
 }
 

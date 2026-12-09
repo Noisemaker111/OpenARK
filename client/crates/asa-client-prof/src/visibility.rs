@@ -518,6 +518,7 @@ pub const FORBIDDEN_EXPERIMENTAL_OR_BUGGY_CVARS: &[&str] = &[
     "r.VolumetricFog.ConservativeDepth",
     "fx.Niagara.Scalability.VisibilityCulling",
     "fx.Niagara.AllowVisibilityCullingForDynamicBounds",
+    "r.Streaming.DropMips",
 ];
 
 /// Validate a CVar list against the Zero-Downgrade Alignment Rule and experimental/buggy CVar ban.
@@ -556,15 +557,8 @@ pub const UE583_ZERO_DOWNGRADE_CVARS: &[VerifiedCvarSpec] = &[
         domain: DomainTag::Data,
         name: "r.Streaming.HiddenPrimitiveScale",
         stock_ue583_default: "0.5",
-        target_value: "0.125",
-        reason: "Drop occluded primitive texture mips instead of holding 25% VRAM on hidden objects; visible mips stay 100% sharp.",
-    },
-    VerifiedCvarSpec {
-        domain: DomainTag::Data,
-        name: "r.Streaming.PoolSizeForMeshes",
-        stock_ue583_default: "-1 (unlimited in DefaultScalability @2/@3)",
-        target_value: "600",
-        reason: "Prevent unbounded off-camera mesh residency from overflowing 7.08 GiB RTX 3070 DXGI budget into PCIe spill.",
+        target_value: "1.0",
+        reason: "Keep off-camera textures resident in VRAM so turning around never triggers blurry texture pop-in or proxy re-read thrashing.",
     },
     VerifiedCvarSpec {
         domain: DomainTag::Data,

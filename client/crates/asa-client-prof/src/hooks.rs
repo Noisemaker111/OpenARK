@@ -331,6 +331,7 @@ pub mod cvar_rvas {
     pub const NGX_DLSS_ENABLE: u32 = 0x0DDD_9F78;
     pub const NGX_DLSS_PRESET: u32 = 0x0DDD_9F90;
     pub const STREAMING_POOL_SIZE: u32 = 0x0DDB_2008;
+    pub const STREAMING_FRAMES_FOR_FULL_UPDATE: u32 = 0x0DDB_2290;
     pub const STREAMING_DROP_MIPS: u32 = 0x0DDB_20C8;
     pub const STREAMING_MAX_TEMP_MB: u32 = 0x0DDB_20B0;
     pub const FSR_ENABLE: u32 = 0x0DDD_A0B8;
@@ -377,29 +378,34 @@ pub mod cvar_rvas {
 /// Every `wrapper_rva` & `ctor_rva` is verified directly from `ArkAscended.exe` (`asatool cvar client`).
 /// Note: `r.EarlyZPassMovable` was removed in UE 5.8.3 and is intentionally excluded; Clouds, Lumen, VSM & Nanite stay 100% ON.
 pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
-    // Domain 1: DATA (VRAM residency & zero PCIe spill)
+    // Domain 1: DATA (zero camera-turn texture/mesh thrashing; keep VRAM/IO caches warm without PCIe spill)
+    // Removed from CLIENT_CVAR_TABLE after live proxy proof (25.35 GB re-read in 3 min!):
+    // - `r.Streaming.DropMips=2` (evicted every behind-camera mip immediately, forcing 140 MB/s re-stream loops)
+    // - `r.Streaming.MaxTempMemoryAllowed=24` (throttled texture re-upload queue on camera turn)
+    // - `r.RenderTargetPoolMin=128` (below stock 400 MB, causing constant RT reallocation)
+    // - `r.Streaming.PoolSizeForMeshes=768` (evicted models/meshes behind camera on every turn)
     VerifiedClientCvar {
         domain: DomainTag::Data,
         name: "r.Streaming.HiddenPrimitiveScale",
         wrapper_rva: cvar_rvas::STREAMING_HIDDEN_PRIM_SCALE,
         ctor_rva: 0x0115_6310,
-        value: CvarValue::Float(0.0),
+        value: CvarValue::Float(0.75),
         dlss_only: false,
     },
     VerifiedClientCvar {
         domain: DomainTag::Data,
-        name: "r.Streaming.DropMips",
-        wrapper_rva: cvar_rvas::STREAMING_DROP_MIPS,
-        ctor_rva: 0x0115_61D0,
-        value: CvarValue::Int(2),
+        name: "r.Streaming.PoolSize",
+        wrapper_rva: cvar_rvas::STREAMING_POOL_SIZE,
+        ctor_rva: 0x0115_5EE0,
+        value: CvarValue::Int(3200),
         dlss_only: false,
     },
     VerifiedClientCvar {
         domain: DomainTag::Data,
-        name: "r.Streaming.MaxTempMemoryAllowed",
-        wrapper_rva: cvar_rvas::STREAMING_MAX_TEMP_MB,
-        ctor_rva: 0x0115_6180,
-        value: CvarValue::Int(24),
+        name: "r.Streaming.FramesForFullUpdate",
+        wrapper_rva: cvar_rvas::STREAMING_FRAMES_FOR_FULL_UPDATE,
+        ctor_rva: 0x0115_67F0,
+        value: CvarValue::Int(1),
         dlss_only: false,
     },
     VerifiedClientCvar {
@@ -412,26 +418,10 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
     },
     VerifiedClientCvar {
         domain: DomainTag::Data,
-        name: "r.RenderTargetPoolMin",
-        wrapper_rva: cvar_rvas::RENDER_TARGET_POOL_MIN,
-        ctor_rva: 0x0102_0600,
-        value: CvarValue::Int(128),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
         name: "s.IoDispatcherCacheSizeMB",
         wrapper_rva: cvar_rvas::IO_DISPATCHER_CACHE_MB,
         ctor_rva: 0x0101_BC50,
-        value: CvarValue::Int(2),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "r.Streaming.PoolSizeForMeshes",
-        wrapper_rva: cvar_rvas::STREAMING_POOL_MESHES,
-        ctor_rva: 0x0115_60C0,
-        value: CvarValue::Int(768),
+        value: CvarValue::Int(64),
         dlss_only: false,
     },
     VerifiedClientCvar {
@@ -2272,6 +2262,13 @@ mod win_hooks {
         if AUTO_CONNECT_SENT.load(Ordering::Acquire) {
             return;
         }
+        if std::env::var_os("ASA_AUTO_CONNECT_DONE").is_some()
+            || crate::mem_audit::process_uptime_secs() > 45.0
+        {
+            AUTO_CONNECT_SENT.store(true, Ordering::Release);
+            unsafe { std::env::set_var("ASA_AUTO_CONNECT_DONE", "1") };
+            return;
+        }
         let target = match std::env::var("ASA_CONNECT_URL") {
             Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
             _ => {
@@ -2329,6 +2326,8 @@ mod win_hooks {
             "[asa-client-prof] auto_connect invoking HandleOpenCommand(target='{target}', tick={tick}, world={world:p}, fn_rva=0x{rva:x})"
         );
         let rc = unsafe { handle_open(engine, wide.as_ptr(), glog, world) };
+        // Mark in the Win32 process environment so future live hot-reloads never re-travel an in-world player.
+        unsafe { std::env::set_var("ASA_AUTO_CONNECT_DONE", "1") };
         eprintln!("[asa-client-prof] auto_connect HandleOpenCommand returned rc={rc}");
     }
 
