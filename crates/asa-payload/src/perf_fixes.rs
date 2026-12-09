@@ -1,0 +1,1112 @@
+// perf_fixes.rs — Root-cause ASA server performance fixes:
+//   1. FChaosQueryFilterCallback::PreFilter O(N) IgnoreActors scan -> inline <=16 + O(1) hash set.
+//   2. ANPCZoneManager::SpawnNPC 8x AddIgnoredActor loops -> cached bulk copy + prebuilt hash set.
+//   3. GeneTraits BPGetCustomBlueprintData pure query cache (eliminates 784B struct marshal + BP VM storm).
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+use asa_abi::{funcs, hooks, HostApi};
+
+use crate::uobject_census::resolve_fname;
+use crate::{host, log};
+
+// ---------------------------------------------------------------------------
+// 1. Pure O(1) open-addressing u32 hash set (tested offline against linear scan)
+// ---------------------------------------------------------------------------
+
+const EMPTY_SLOT: u32 = u32::MAX;
+
+#[derive(Default, Clone)]
+pub struct FastU32Set {
+    slots: Vec<u32>,
+    shift: u32,
+    mask: usize,
+    has_max: bool,
+    len: usize,
+}
+
+impl FastU32Set {
+    pub fn from_slice(items: &[u32]) -> Self {
+        let mut s = Self::default();
+        s.rebuild(items);
+        s
+    }
+
+    pub fn rebuild(&mut self, items: &[u32]) {
+        let cap = (items.len().saturating_mul(2)).next_power_of_two().max(64);
+        self.slots.clear();
+        self.slots.resize(cap, EMPTY_SLOT);
+        self.shift = 32 - cap.trailing_zeros();
+        self.mask = cap - 1;
+        self.has_max = false;
+        self.len = 0;
+        for &v in items {
+            self.insert(v);
+        }
+    }
+
+    #[inline]
+    pub fn insert(&mut self, v: u32) -> bool {
+        if v == EMPTY_SLOT {
+            let is_new = !self.has_max;
+            self.has_max = true;
+            if is_new {
+                self.len += 1;
+            }
+            return is_new;
+        }
+        let mut idx = (v.wrapping_mul(0x9E37_79B9) >> self.shift) as usize;
+        loop {
+            let cur = unsafe { *self.slots.get_unchecked(idx) };
+            if cur == v {
+                return false;
+            }
+            if cur == EMPTY_SLOT {
+                unsafe { *self.slots.get_unchecked_mut(idx) = v };
+                self.len += 1;
+                return true;
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+
+    #[inline]
+    pub fn contains(&self, v: u32) -> bool {
+        if self.slots.is_empty() {
+            return false;
+        }
+        if v == EMPTY_SLOT {
+            return self.has_max;
+        }
+        let mut idx = (v.wrapping_mul(0x9E37_79B9) >> self.shift) as usize;
+        loop {
+            let cur = unsafe { *self.slots.get_unchecked(idx) };
+            if cur == v {
+                return true;
+            }
+            if cur == EMPTY_SLOT {
+                return false;
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+/// Deduplicate actor UniqueIDs while strictly preserving the first ID at index 0
+/// (PreFilter checks IgnoreActors[0] for ShouldIgnore at 0x02DF6E21).
+pub fn dedup_ids_preserving_first(raw_ids: &[u32]) -> (Vec<u32>, FastU32Set) {
+    let mut set = FastU32Set::default();
+    let cap = (raw_ids.len().saturating_mul(2))
+        .next_power_of_two()
+        .max(64);
+    set.slots.resize(cap, EMPTY_SLOT);
+    set.shift = 32 - cap.trailing_zeros();
+    set.mask = cap - 1;
+    let mut out = Vec::with_capacity(raw_ids.len());
+    for &id in raw_ids {
+        if set.insert(id) {
+            out.push(id);
+        }
+    }
+    (out, set)
+}
+
+// ---------------------------------------------------------------------------
+// 2. Thread-local cache for SpawnNPC bulk IgnoreActors & PreFilter O(1) lookup
+// ---------------------------------------------------------------------------
+
+static EXE_BASE: AtomicUsize = AtomicUsize::new(0);
+static PREFILTER_CONT_ADDR: AtomicUsize = AtomicUsize::new(0);
+static ORIG_ADD_IGNORED_BODY: AtomicUsize = AtomicUsize::new(0);
+static IGNORE_MUT_GEN: AtomicU64 = AtomicU64::new(1);
+
+static SPAWN_IGN_RET: [AtomicUsize; 8] = [
+    AtomicUsize::new(0),
+    AtomicUsize::new(0),
+    AtomicUsize::new(0),
+    AtomicUsize::new(0),
+    AtomicUsize::new(0),
+    AtomicUsize::new(0),
+    AtomicUsize::new(0),
+    AtomicUsize::new(0),
+];
+
+// Diagnostic counters (relaxed, zero contention)
+static STAT_PREFILTER_LARGE_CALLS: AtomicU64 = AtomicU64::new(0);
+static STAT_PREFILTER_BULK_HITS: AtomicU64 = AtomicU64::new(0);
+static STAT_PREFILTER_ADHOC_HITS: AtomicU64 = AtomicU64::new(0);
+static STAT_PREFILTER_ADHOC_REBUILDS: AtomicU64 = AtomicU64::new(0);
+static STAT_BULK_CALLS: AtomicU64 = AtomicU64::new(0);
+static STAT_BULK_CACHE_HITS: AtomicU64 = AtomicU64::new(0);
+static STAT_BULK_CACHE_MISSES: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BulkKey {
+    data_ptr: usize,
+    num: usize,
+    first: usize,
+    mid: usize,
+    last: usize,
+}
+
+struct BulkEntry {
+    key: BulkKey,
+    uses: u32,
+    ids: Vec<u32>,
+    set: FastU32Set,
+}
+
+#[derive(Default)]
+struct ThreadIgnoreCache {
+    bulk_entries: Vec<BulkEntry>,
+    active_bulk_ptr: usize,
+    active_bulk_len: usize,
+    active_bulk_gen: u64,
+    active_bulk_idx: usize,
+    adhoc_key: (usize, usize, u64, u32, u32, u32),
+    adhoc_set: FastU32Set,
+}
+
+thread_local! {
+    static TL_IGNORE: RefCell<ThreadIgnoreCache> = RefCell::new(ThreadIgnoreCache::default());
+}
+
+#[inline]
+fn valid_ptr(p: usize) -> bool {
+    p > 0x10000 && p < 0x0000_7FFF_FFFF_0000 && (p & 7) == 0
+}
+
+type FnResizeInline4 = unsafe extern "C" fn(
+    alloc_ptr: usize,
+    prev_num: i32,
+    new_max: i32,
+    elem_bytes: usize,
+    elem_align: u32,
+);
+
+/// Called from `PreFilter` naked stub ONLY when `IgnoreActors.Num() > 16`.
+/// Returns 1 if `actor_uid` is in `IgnoreActors`, 0 otherwise.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn asa_prefilter_contains_large(ignore_actors_ptr: usize, actor_uid: u32) -> u8 {
+    STAT_PREFILTER_LARGE_CALLS.fetch_add(1, Ordering::Relaxed);
+    let data_ptr = unsafe { *((ignore_actors_ptr + 0x10) as *const usize) };
+    let len = unsafe { *((ignore_actors_ptr + 0x18) as *const i32) };
+    if len <= 0 {
+        return 0;
+    }
+    let data = if data_ptr != 0 {
+        data_ptr
+    } else {
+        ignore_actors_ptr
+    };
+    let len_u = len as usize;
+    let slice = unsafe { std::slice::from_raw_parts(data as *const u32, len_u) };
+    let gen = IGNORE_MUT_GEN.load(Ordering::Relaxed);
+
+    TL_IGNORE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        // Fast path 1: matches the buffer just populated by bulk_add_ignored_actors
+        if cache.active_bulk_ptr == data
+            && cache.active_bulk_len == len_u
+            && cache.active_bulk_gen == gen
+            && cache.active_bulk_idx < cache.bulk_entries.len()
+        {
+            STAT_PREFILTER_BULK_HITS.fetch_add(1, Ordering::Relaxed);
+            return cache.bulk_entries[cache.active_bulk_idx]
+                .set
+                .contains(actor_uid) as u8;
+        }
+        // Fast path 2: ad-hoc thread-local hash cache for any other >16 IgnoreActors caller
+        let key = (data, len_u, gen, slice[0], slice[len_u >> 1], slice[len_u - 1]);
+        if cache.adhoc_key == key {
+            STAT_PREFILTER_ADHOC_HITS.fetch_add(1, Ordering::Relaxed);
+            return cache.adhoc_set.contains(actor_uid) as u8;
+        }
+        STAT_PREFILTER_ADHOC_REBUILDS.fetch_add(1, Ordering::Relaxed);
+        cache.adhoc_set.rebuild(slice);
+        cache.adhoc_key = key;
+        cache.adhoc_set.contains(actor_uid) as u8
+    })
+}
+
+/// Called from `SpawnNPC` 8x IgnoreActors loop replacements.
+/// Bulk-populates `params.IgnoreActors` (`params_ptr + 0x58`) from `actors_tarray_ptr` (`TArray<AActor*>`),
+/// caching the deduplicated UniqueID list and prebuilt `FastU32Set`.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn asa_spawn_bulk_add_ignored(params_ptr: usize, actors_tarray_ptr: usize) {
+    if actors_tarray_ptr == 0 {
+        return;
+    }
+    let num = unsafe { *((actors_tarray_ptr + 8) as *const i32) };
+    if num <= 0 {
+        return;
+    }
+    let data_ptr = unsafe { *(actors_tarray_ptr as *const usize) };
+    if !valid_ptr(data_ptr) {
+        return;
+    }
+    STAT_BULK_CALLS.fetch_add(1, Ordering::Relaxed);
+    let num_u = num as usize;
+    let actors = unsafe { std::slice::from_raw_parts(data_ptr as *const usize, num_u) };
+    let key = BulkKey {
+        data_ptr,
+        num: num_u,
+        first: actors[0],
+        mid: actors[num_u >> 1],
+        last: actors[num_u - 1],
+    };
+
+    TL_IGNORE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let entry_idx = if let Some(pos) = cache
+            .bulk_entries
+            .iter()
+            .position(|e| e.key == key && e.uses < 512)
+        {
+            cache.bulk_entries[pos].uses += 1;
+            STAT_BULK_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+            pos
+        } else {
+            STAT_BULK_CACHE_MISSES.fetch_add(1, Ordering::Relaxed);
+            let mut raw = Vec::with_capacity(num_u);
+            for &actor_ptr in actors {
+                if valid_ptr(actor_ptr) {
+                    let uid = unsafe { *((actor_ptr + 0x0C) as *const u32) };
+                    raw.push(uid);
+                }
+            }
+            let (ids, set) = dedup_ids_preserving_first(&raw);
+            let entry = BulkEntry {
+                key,
+                uses: 1,
+                ids,
+                set,
+            };
+            if let Some(pos) = cache.bulk_entries.iter().position(|e| e.key == key) {
+                cache.bulk_entries[pos] = entry;
+                pos
+            } else {
+                if cache.bulk_entries.len() >= 32 {
+                    cache.bulk_entries.remove(0);
+                }
+                cache.bulk_entries.push(entry);
+                cache.bulk_entries.len() - 1
+            }
+        };
+
+        let ids_len = cache.bulk_entries[entry_idx].ids.len();
+        if ids_len == 0 {
+            return;
+        }
+        let ids_src = cache.bulk_entries[entry_idx].ids.as_ptr();
+        let ign_ptr = params_ptr + 0x58;
+        let cur_num = unsafe { *((ign_ptr + 0x18) as *const i32) };
+        let cur_sec = unsafe { *((ign_ptr + 0x10) as *const usize) };
+
+        if cur_num == 0 && cur_sec == 0 {
+            if ids_len <= 4 {
+                unsafe {
+                    std::ptr::copy_nonoverlapping(ids_src, ign_ptr as *mut u32, ids_len);
+                    *((ign_ptr + 0x18) as *mut i32) = ids_len as i32;
+                }
+            } else {
+                let resize: FnResizeInline4 = unsafe {
+                    std::mem::transmute(EXE_BASE.load(Ordering::Acquire) + funcs::RESIZE_INLINE4_ALLOC as usize)
+                };
+                unsafe {
+                    resize(ign_ptr, 0, ids_len as i32, 4, 4);
+                }
+                let dst = unsafe { *((ign_ptr + 0x10) as *const usize) };
+                if dst != 0 {
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(ids_src, dst as *mut u32, ids_len);
+                        *((ign_ptr + 0x18) as *mut i32) = ids_len as i32;
+                        *((ign_ptr + 0x1C) as *mut i32) = ids_len as i32;
+                    }
+                    let gen = IGNORE_MUT_GEN.load(Ordering::Relaxed);
+                    cache.active_bulk_ptr = dst;
+                    cache.active_bulk_len = ids_len;
+                    cache.active_bulk_gen = gen;
+                    cache.active_bulk_idx = entry_idx;
+                }
+            }
+        } else {
+            // Unexpected pre-populated params: append via original resize safely
+            let new_num = (cur_num.max(0) as usize) + ids_len;
+            let resize: FnResizeInline4 = unsafe {
+                std::mem::transmute(EXE_BASE.load(Ordering::Acquire) + funcs::RESIZE_INLINE4_ALLOC as usize)
+            };
+            unsafe {
+                resize(ign_ptr, cur_num, new_num as i32, 4, 4);
+                let base_dst = {
+                    let s = *((ign_ptr + 0x10) as *const usize);
+                    if s != 0 { s } else { ign_ptr }
+                };
+                std::ptr::copy_nonoverlapping(
+                    ids_src,
+                    (base_dst as *mut u32).add(cur_num.max(0) as usize),
+                    ids_len,
+                );
+                *((ign_ptr + 0x18) as *mut i32) = new_num as i32;
+                *((ign_ptr + 0x1C) as *mut i32) = new_num as i32;
+            }
+            IGNORE_MUT_GEN.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Naked asm trampolines (100% ABI-safe, zero register clobbering)
+// ---------------------------------------------------------------------------
+
+/// Replaces `[0x02DF6D40..0x02DF6D6A]` inside `FChaosQueryFilterCallback::PreFilter`.
+/// Inputs: `rbx` = IgnoreActors*, `eax` = actor_uid, `dil` = EQueryHitType.
+/// RSP is already 16-byte aligned with 32B shadow space.
+#[unsafe(naked)]
+unsafe extern "C" fn prefilter_ignore_actors_stub() {
+    core::arch::naked_asm!(
+        "mov ecx, dword ptr [rbx + 0x18]",
+        "test ecx, ecx",
+        "jle 2f",
+        "cmp ecx, 16",
+        "ja 3f",
+        // Inline small scan (<= 16 elements): zero function call overhead
+        "mov rdx, qword ptr [rbx + 0x10]",
+        "test rdx, rdx",
+        "cmove rdx, rbx",
+        "lea r8, [rdx + rcx*4]",
+        "1:",
+        "cmp dword ptr [rdx], eax",
+        "je 4f",
+        "add rdx, 4",
+        "cmp rdx, r8",
+        "jne 1b",
+        "jmp 2f",
+        // Large scan (> 16 elements): O(1) thread-local hash lookup
+        "3:",
+        "mov rcx, rbx",
+        "mov edx, eax",
+        "call {contains_large}",
+        "test al, al",
+        "jz 2f",
+        "4:",
+        "xor dil, dil",
+        "2:",
+        "mov rax, qword ptr [rip + {cont}]",
+        "jmp rax",
+        contains_large = sym asa_prefilter_contains_large,
+        cont = sym PREFILTER_CONT_ADDR,
+    );
+}
+
+/// Tail-detour at `0x0282D52A` (`AddIgnoredActor` body after null check & stack setup).
+/// Bumps `IGNORE_MUT_GEN` whenever `IgnoreActors.Num() >= 16` so no cached hash set can ever go stale.
+#[unsafe(naked)]
+unsafe extern "C" fn add_ignored_actor_bump_stub() {
+    core::arch::naked_asm!(
+        "cmp dword ptr [rcx + 0x70], 16",
+        "jb 1f",
+        "lock inc qword ptr [rip + {gen}]",
+        "1:",
+        "mov rax, qword ptr [rip + {orig}]",
+        "jmp rax",
+        gen = sym IGNORE_MUT_GEN,
+        orig = sym ORIG_ADD_IGNORED_BODY,
+    );
+}
+
+macro_rules! def_spawn_ign_stub {
+    ($name:ident, $rbp_off:literal, $idx:literal) => {
+        #[unsafe(naked)]
+        unsafe extern "C" fn $name() {
+            core::arch::naked_asm!(
+                "lea rcx, [rbp + 0x690]",
+                concat!("mov rdx, qword ptr [rbp ", $rbp_off, "]"),
+                "call {bulk}",
+                "lea rax, [rip + {rets}]",
+                concat!("jmp qword ptr [rax + ", $idx, "*8]"),
+                bulk = sym asa_spawn_bulk_add_ignored,
+                rets = sym SPAWN_IGN_RET,
+            );
+        }
+    };
+}
+
+def_spawn_ign_stub!(spawn_ign_stub_0, "- 0x68", 0);
+def_spawn_ign_stub!(spawn_ign_stub_1, "- 0x68", 1);
+def_spawn_ign_stub!(spawn_ign_stub_2, "- 0x68", 2);
+def_spawn_ign_stub!(spawn_ign_stub_3, "- 0x68", 3);
+def_spawn_ign_stub!(spawn_ign_stub_4, "- 0x68", 4);
+def_spawn_ign_stub!(spawn_ign_stub_5, "- 0x70", 5);
+def_spawn_ign_stub!(spawn_ign_stub_6, "- 0x70", 6);
+def_spawn_ign_stub!(spawn_ign_stub_7, "- 0x70", 7);
+
+// ---------------------------------------------------------------------------
+// 3. GeneTraits pure query cache on BPGetCustomBlueprintData (0x04E40180 & 0x04E40040)
+// ---------------------------------------------------------------------------
+
+static ORIG_GM_CUSTOM_DATA: AtomicUsize = AtomicUsize::new(0);
+static ORIG_DINO_CUSTOM_DATA: AtomicUsize = AtomicUsize::new(0);
+
+static FNAME_ENABLED: AtomicU64 = AtomicU64::new(0);
+static FNAME_MAX_TRAITS: AtomicU64 = AtomicU64::new(0);
+static FNAME_MAX_STACKS: AtomicU64 = AtomicU64::new(0);
+static FNAME_IS_ALLOWED: AtomicU64 = AtomicU64::new(0);
+
+static STAT_GENE_ENABLED_HITS: AtomicU64 = AtomicU64::new(0);
+static STAT_GENE_MAX_TRAITS_HITS: AtomicU64 = AtomicU64::new(0);
+static STAT_GENE_MAX_STACKS_HITS: AtomicU64 = AtomicU64::new(0);
+static STAT_GENE_IS_ALLOWED_AUDITS: AtomicU64 = AtomicU64::new(0);
+static STAT_GENE_IS_ALLOWED_MISMATCH: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default)]
+struct GeneCache {
+    /// Key: `this` (GeneTraitDefinitions_Core_C*) -> (ret_al, out_bool)
+    enabled: HashMap<usize, (u8, u8)>,
+    /// Key: `(this, creature_class)` -> (ret_al, out_i32)
+    max_traits: HashMap<(usize, usize), (u8, i32)>,
+    /// Key: `this` (UTrait_*_C*) -> (ret_al, out_i32)
+    max_stacks: HashMap<usize, (u8, i32)>,
+    /// Audit map for `IsTraitAllowedToBeOnThisCreature`: checks whether output is 100% pure function of
+    /// `(this, creature_cls, i0..i4, trait_name, flag)` across all live spawns before enabling caching.
+    is_allowed_audit: HashMap<(usize, usize, [i32; 5], u64, u8), (u8, u8)>,
+}
+
+static GENE_CACHE: Mutex<Option<GeneCache>> = Mutex::new(None);
+
+type FnBpCustomData = unsafe extern "C" fn(
+    this: usize,
+    query_name: u64,
+    in_data: usize,
+    out_data: usize,
+) -> u8;
+
+type FnCustomDataDtor = unsafe extern "C" fn(this: usize);
+
+#[inline]
+unsafe fn destroy_in_data(in_data: usize) {
+    let dtor: FnCustomDataDtor =
+        unsafe { std::mem::transmute(EXE_BASE.load(Ordering::Acquire) + funcs::CUSTOM_BP_DATA_DTOR as usize) };
+    unsafe { dtor(in_data) };
+}
+
+fn classify_gm_query(exe_base: usize, query_name: u64) -> u8 {
+    let en = FNAME_ENABLED.load(Ordering::Relaxed);
+    if en != 0 && query_name == en {
+        return 1;
+    }
+    let mt = FNAME_MAX_TRAITS.load(Ordering::Relaxed);
+    if mt != 0 && query_name == mt {
+        return 2;
+    }
+    if en == 0 || mt == 0 {
+        if let Some(s) = resolve_fname(exe_base, query_name as u32) {
+            if s == "GeneTraits_AreGeneTraitsEnabled" {
+                FNAME_ENABLED.store(query_name, Ordering::Relaxed);
+                return 1;
+            }
+            if s == "GeneTraits_GetMaxAllowedTraitsForThisCreature" {
+                FNAME_MAX_TRAITS.store(query_name, Ordering::Relaxed);
+                return 2;
+            }
+        }
+    }
+    0
+}
+
+fn classify_dino_query(exe_base: usize, query_name: u64) -> u8 {
+    let ms = FNAME_MAX_STACKS.load(Ordering::Relaxed);
+    if ms != 0 && query_name == ms {
+        return 1;
+    }
+    let ia = FNAME_IS_ALLOWED.load(Ordering::Relaxed);
+    if ia != 0 && query_name == ia {
+        return 2;
+    }
+    if ms == 0 || ia == 0 {
+        if let Some(s) = resolve_fname(exe_base, query_name as u32) {
+            if s == "GetMaxAllowedStacksOfThisTraitThatCanExistOnACreature" {
+                FNAME_MAX_STACKS.store(query_name, Ordering::Relaxed);
+                return 1;
+            }
+            if s == "IsTraitAllowedToBeOnThisCreature" {
+                FNAME_IS_ALLOWED.store(query_name, Ordering::Relaxed);
+                return 2;
+            }
+        }
+    }
+    0
+}
+
+unsafe extern "C" fn hook_gm_custom_data_fast(
+    this: usize,
+    query_name: u64,
+    in_data: usize,
+    out_data: usize,
+) -> u8 {
+    let exe_base = EXE_BASE.load(Ordering::Relaxed);
+    let kind = classify_gm_query(exe_base, query_name);
+
+    if kind == 1 && valid_ptr(out_data) {
+        // GeneTraits_AreGeneTraitsEnabled: zero-input pure boolean of `this`
+        if let Ok(g) = GENE_CACHE.lock() {
+            if let Some(c) = g.as_ref() {
+                if let Some(&(ret_al, out_b)) = c.enabled.get(&this) {
+                    STAT_GENE_ENABLED_HITS.fetch_add(1, Ordering::Relaxed);
+                    unsafe {
+                        *(out_data as *mut u8) = out_b;
+                        destroy_in_data(in_data);
+                    }
+                    return ret_al;
+                }
+            }
+        }
+        let orig: FnBpCustomData =
+            unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
+        let res = unsafe { orig(this, query_name, in_data, out_data) };
+        let out_b = unsafe { *(out_data as *const u8) };
+        if let Ok(mut g) = GENE_CACHE.lock() {
+            g.get_or_insert_with(GeneCache::default)
+                .enabled
+                .insert(this, (res, out_b));
+        }
+        return res;
+    }
+
+    if kind == 2 && valid_ptr(in_data) && valid_ptr(out_data) {
+        // GeneTraits_GetMaxAllowedTraitsForThisCreature: pure per (this, creature UClass)
+        let creature = unsafe { *((in_data + 0x80) as *const usize) };
+        if valid_ptr(creature) {
+            let cls = unsafe { *((creature + 0x10) as *const usize) };
+            if valid_ptr(cls) {
+                if let Ok(g) = GENE_CACHE.lock() {
+                    if let Some(c) = g.as_ref() {
+                        if let Some(&(ret_al, out_i)) = c.max_traits.get(&(this, cls)) {
+                            STAT_GENE_MAX_TRAITS_HITS.fetch_add(1, Ordering::Relaxed);
+                            unsafe {
+                                *((out_data + 8) as *mut i32) = out_i;
+                                destroy_in_data(in_data);
+                            }
+                            return ret_al;
+                        }
+                    }
+                }
+                let orig: FnBpCustomData =
+                    unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
+                let res = unsafe { orig(this, query_name, in_data, out_data) };
+                let out_i = unsafe { *((out_data + 8) as *const i32) };
+                if let Ok(mut g) = GENE_CACHE.lock() {
+                    g.get_or_insert_with(GeneCache::default)
+                        .max_traits
+                        .insert((this, cls), (res, out_i));
+                }
+                return res;
+            }
+        }
+    }
+
+    let orig: FnBpCustomData =
+        unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
+    unsafe { orig(this, query_name, in_data, out_data) }
+}
+
+unsafe extern "C" fn hook_dino_custom_data_fast(
+    this: usize,
+    query_name: u64,
+    in_data: usize,
+    out_data: usize,
+) -> u8 {
+    let exe_base = EXE_BASE.load(Ordering::Relaxed);
+    let kind = classify_dino_query(exe_base, query_name);
+
+    if kind == 1 && valid_ptr(out_data) {
+        // GetMaxAllowedStacksOfThisTraitThatCanExistOnACreature: 100% zero-input pure function of `this`
+        if let Ok(g) = GENE_CACHE.lock() {
+            if let Some(c) = g.as_ref() {
+                if let Some(&(ret_al, out_i)) = c.max_stacks.get(&this) {
+                    STAT_GENE_MAX_STACKS_HITS.fetch_add(1, Ordering::Relaxed);
+                    unsafe {
+                        *((out_data + 8) as *mut i32) = out_i;
+                        destroy_in_data(in_data);
+                    }
+                    return ret_al;
+                }
+            }
+        }
+        let orig: FnBpCustomData =
+            unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
+        let res = unsafe { orig(this, query_name, in_data, out_data) };
+        let out_i = unsafe { *((out_data + 8) as *const i32) };
+        if let Ok(mut g) = GENE_CACHE.lock() {
+            g.get_or_insert_with(GeneCache::default)
+                .max_stacks
+                .insert(this, (res, out_i));
+        }
+        return res;
+    }
+
+    // Audit purity of IsTraitAllowedToBeOnThisCreature (when ASA_TELEMETRY=1 or ASA_AUDIT_IS_ALLOWED=1)
+    if kind == 2
+        && valid_ptr(in_data)
+        && valid_ptr(out_data)
+        && (std::env::var("ASA_TELEMETRY").ok().as_deref() == Some("1")
+            || std::env::var("ASA_AUDIT_IS_ALLOWED").ok().as_deref() == Some("1"))
+    {
+        let creature = unsafe { *((in_data + 0x80) as *const usize) };
+        let cls = if valid_ptr(creature) {
+            unsafe { *((creature + 0x10) as *const usize) }
+        } else {
+            0
+        };
+        let ints = unsafe {
+            [
+                *((in_data + 0x08) as *const i32),
+                *((in_data + 0x0C) as *const i32),
+                *((in_data + 0x10) as *const i32),
+                *((in_data + 0x14) as *const i32),
+                *((in_data + 0x18) as *const i32),
+            ]
+        };
+        let tname = unsafe { *((in_data + 0x68) as *const u64) };
+        let flag = unsafe { *((in_data + 0x308) as *const u8) };
+
+        let orig: FnBpCustomData =
+            unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
+        let res = unsafe { orig(this, query_name, in_data, out_data) };
+        let out_b = unsafe { *(out_data as *const u8) };
+        if valid_ptr(cls) {
+            STAT_GENE_IS_ALLOWED_AUDITS.fetch_add(1, Ordering::Relaxed);
+            if let Ok(mut g) = GENE_CACHE.lock() {
+                let map = &mut g.get_or_insert_with(GeneCache::default).is_allowed_audit;
+                if let Some(&prev) = map.get(&(this, cls, ints, tname, flag)) {
+                    if prev != (res, out_b) {
+                        STAT_GENE_IS_ALLOWED_MISMATCH.fetch_add(1, Ordering::Relaxed);
+                    }
+                } else if map.len() < 16384 {
+                    map.insert((this, cls, ints, tname, flag), (res, out_b));
+                }
+            }
+        }
+        return res;
+    }
+
+    let orig: FnBpCustomData =
+        unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
+    unsafe { orig(this, query_name, in_data, out_data) }
+}
+
+// ---------------------------------------------------------------------------
+// 4. ANPCZoneManager::CheckIncreaseNPC self-destruct churn & failure backoff
+// ---------------------------------------------------------------------------
+
+static ORIG_CHECK_INCREASE_NPC: AtomicUsize = AtomicUsize::new(0);
+static BOOT_INSTANT: OnceLock<Instant> = OnceLock::new();
+static LAST_STATS_DUMP_MS: AtomicU64 = AtomicU64::new(0);
+
+static STAT_SPAWNER_CALLS: AtomicU64 = AtomicU64::new(0);
+static STAT_SPAWNER_SKIP_CHURN: AtomicU64 = AtomicU64::new(0);
+static STAT_SPAWNER_SKIP_FAILS: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Default, Clone)]
+pub struct SpawnerHealth {
+    /// Total spawned count observed when `cur` was last > 0 and stayed alive (baseline for zero-survival churn).
+    pub last_alive_total: i32,
+    /// Earliest timestamp (ms) when `cur > 0` continuously.
+    pub alive_since_ms: Option<u64>,
+    /// Next timestamp (ms) when this spawner is allowed to retry.
+    pub backoff_until_ms: u64,
+    /// Current exponential backoff duration in seconds.
+    pub backoff_sec: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpawnerDecision {
+    Run,
+    SkipChurn,
+    SkipFails,
+}
+
+impl SpawnerHealth {
+    /// Evaluate whether `CheckIncreaseNPC` should run or back off.
+    /// Pure function — unit-tested against healthy spawners, pre-self-destruct ticks,
+    /// BeeZoneManager/BeeRedwood 0%-survival churn loops, and Cave/Water fails>=20 loops.
+    pub fn evaluate(&mut self, now_ms: u64, cur: i32, desired: i32, total_spawned: i32, fails: i32) -> SpawnerDecision {
+        // Track sustained survival (>= 5s with cur > 0) to distinguish healthy dinos from 1.5s self-destructors.
+        if cur > 0 {
+            let since = *self.alive_since_ms.get_or_insert(now_ms);
+            if now_ms.saturating_sub(since) >= 5_000 {
+                self.last_alive_total = total_spawned;
+                if cur >= desired {
+                    self.backoff_sec = 0;
+                    self.backoff_until_ms = 0;
+                }
+            }
+        } else {
+            self.alive_since_ms = None;
+        }
+
+        // Healthy / satisfied spawner: always let engine run (returns immediately or handles over-cap).
+        if cur >= desired {
+            return SpawnerDecision::Run;
+        }
+
+        // Currently in backoff window?
+        if now_ms < self.backoff_until_ms {
+            return if fails >= 20 {
+                SpawnerDecision::SkipFails
+            } else {
+                SpawnerDecision::SkipChurn
+            };
+        }
+
+        // Condition A: Post-spawn self-destruct churn (e.g. BeeZoneManager / BeeRedwood).
+        // Spawner has spawned >= threshold actors since last sustained survival, yet cur == 0 right now.
+        let churn_threshold = desired.clamp(4, 12);
+        let spawned_without_survival = total_spawned.saturating_sub(self.last_alive_total);
+        if cur == 0 && spawned_without_survival >= churn_threshold {
+            let next_sec = match self.backoff_sec {
+                0 => 30,
+                30 => 60,
+                60 => 120,
+                _ => 300,
+            };
+            self.backoff_sec = next_sec;
+            self.backoff_until_ms = now_ms + next_sec * 1000;
+            // Advance baseline so after the backoff expires we allow ONE retry wave before backing off again.
+            self.last_alive_total = total_spawned;
+            return SpawnerDecision::SkipChurn;
+        }
+
+        // Condition B: Infinite ConsecutiveSpawnFailures (>= 20) where Wildcard didn't disable the spawner
+        // (e.g. Cave / Water / Land spawners with bCheckFailures == 0 retrying 4,500+ times/min).
+        if fails >= 20 {
+            let next_sec = match self.backoff_sec {
+                0 => 10,
+                10 => 30,
+                30 => 60,
+                _ => 120,
+            };
+            self.backoff_sec = next_sec;
+            self.backoff_until_ms = now_ms + next_sec * 1000;
+            return SpawnerDecision::SkipFails;
+        }
+
+        // Failures recovered (< 20) and not churning -> reset backoff
+        self.backoff_sec = 0;
+        SpawnerDecision::Run
+    }
+}
+
+static SPAWNER_HEALTH: Mutex<Option<HashMap<usize, SpawnerHealth>>> = Mutex::new(None);
+
+type FnCheckIncreaseNpc = unsafe extern "C" fn(this: usize) -> u8;
+type FnGetCurrentNumNpc = unsafe extern "C" fn(this: usize) -> i32;
+
+fn now_ms() -> u64 {
+    BOOT_INSTANT.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
+    let orig: FnCheckIncreaseNpc =
+        unsafe { std::mem::transmute(ORIG_CHECK_INCREASE_NPC.load(Ordering::Acquire)) };
+    if !valid_ptr(this) {
+        return unsafe { orig(this) };
+    }
+    let enabled = unsafe { *((this + 0x520) as *const u8) };
+    if enabled == 0 {
+        return unsafe { orig(this) };
+    }
+
+    STAT_SPAWNER_CALLS.fetch_add(1, Ordering::Relaxed);
+    let now = now_ms();
+
+    // Periodic PERF_STATS dump every 15s (survives abrupt DoExit termination)
+    let last = LAST_STATS_DUMP_MS.load(Ordering::Relaxed);
+    if now.saturating_sub(last) >= 15_000
+        && LAST_STATS_DUMP_MS
+            .compare_exchange(last, now, Ordering::AcqRel, Ordering::Relaxed)
+            .is_ok()
+    {
+        flush_stats();
+    }
+
+    let get_cur: FnGetCurrentNumNpc = unsafe {
+        std::mem::transmute(EXE_BASE.load(Ordering::Acquire) + funcs::GET_CURRENT_NUM_NPC as usize)
+    };
+    let cur = unsafe { get_cur(this) };
+    let desired = unsafe { *((this + 0x610) as *const i32) };
+    let total_spawned = unsafe { *((this + 0x620) as *const i32) };
+    let fails = unsafe { *((this + 0x624) as *const i32) };
+
+    let decision = if let Ok(mut g) = SPAWNER_HEALTH.lock() {
+        let map = g.get_or_insert_with(|| HashMap::with_capacity(256));
+        let st = map.entry(this).or_default();
+        st.evaluate(now, cur, desired, total_spawned, fails)
+    } else {
+        SpawnerDecision::Run
+    };
+
+    match decision {
+        SpawnerDecision::Run => unsafe { orig(this) },
+        SpawnerDecision::SkipChurn => {
+            STAT_SPAWNER_SKIP_CHURN.fetch_add(1, Ordering::Relaxed);
+            0
+        }
+        SpawnerDecision::SkipFails => {
+            STAT_SPAWNER_SKIP_FAILS.fetch_add(1, Ordering::Relaxed);
+            0
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Install & Stats Dump
+// ---------------------------------------------------------------------------
+
+pub fn install(h: &HostApi) {
+    BOOT_INSTANT.get_or_init(Instant::now);
+    EXE_BASE.store(h.exe_base, Ordering::Release);
+    PREFILTER_CONT_ADDR.store(
+        h.exe_base + funcs::PREFILTER_IGNORE_ACTORS_CONT as usize,
+        Ordering::Release,
+    );
+
+    // 0. Optional FMallocMimalloc switch (must run before WinMain creates GMalloc)
+    let rc_mi = if std::env::var("ASA_MIMALLOC").ok().as_deref() == Some("1") {
+        let spec = hooks::BASE_ALLOCATOR_DEFAULT;
+        let repl: [u8; 10] = [0xC7, 0x05, 0x1D, 0x80, 0xA7, 0x0A, 0x09, 0x00, 0x00, 0x00];
+        unsafe {
+            (h.patch_bytes_once)(
+                h.exe_base + spec.rva as usize,
+                spec.expected_bytes.as_ptr(),
+                spec.expected_bytes.len(),
+                repl.as_ptr(),
+                repl.len(),
+            )
+        }
+    } else {
+        99
+    };
+
+    // 1. PreFilter O(1) IgnoreActors lookup
+    let pf = hooks::PREFILTER_IGNORE_ACTORS_LOOP;
+    let rc_pf = unsafe {
+        (h.hook_replace)(
+            h.exe_base + pf.rva as usize,
+            pf.expected_bytes.as_ptr(),
+            pf.expected_bytes.len(),
+            prefilter_ignore_actors_stub as *const () as usize,
+        )
+    };
+
+    // 2. AddIgnoredActor generation-bump tail detour
+    let aia = hooks::ADD_IGNORED_ACTOR_BODY;
+    let rc_aia = unsafe {
+        (h.hook_detour)(
+            h.exe_base + aia.rva as usize,
+            aia.expected_bytes.as_ptr(),
+            aia.expected_bytes.len(),
+            add_ignored_actor_bump_stub as *const () as usize,
+            &ORIG_ADD_IGNORED_BODY,
+        )
+    };
+
+    // 3. SpawnNPC 8x bulk IgnoreActors loops
+    let spawn_specs: [(asa_abi::TargetSpec, usize); 8] = [
+        (hooks::SPAWN_NPC_IGN_LOOP_1, spawn_ign_stub_0 as *const () as usize),
+        (hooks::SPAWN_NPC_IGN_LOOP_2, spawn_ign_stub_1 as *const () as usize),
+        (hooks::SPAWN_NPC_IGN_LOOP_3, spawn_ign_stub_2 as *const () as usize),
+        (hooks::SPAWN_NPC_IGN_LOOP_4, spawn_ign_stub_3 as *const () as usize),
+        (hooks::SPAWN_NPC_IGN_LOOP_5, spawn_ign_stub_4 as *const () as usize),
+        (hooks::SPAWN_NPC_IGN_LOOP_6, spawn_ign_stub_5 as *const () as usize),
+        (hooks::SPAWN_NPC_IGN_LOOP_7, spawn_ign_stub_6 as *const () as usize),
+        (hooks::SPAWN_NPC_IGN_LOOP_8, spawn_ign_stub_7 as *const () as usize),
+    ];
+    let mut spawn_ok = 0usize;
+    for (i, (spec, stub)) in spawn_specs.iter().enumerate() {
+        SPAWN_IGN_RET[i].store(
+            h.exe_base + spec.rva as usize + spec.expected_bytes.len(),
+            Ordering::Release,
+        );
+        let rc = unsafe {
+            (h.hook_replace)(
+                h.exe_base + spec.rva as usize,
+                spec.expected_bytes.as_ptr(),
+                spec.expected_bytes.len(),
+                *stub,
+            )
+        };
+        if rc == 0 {
+            spawn_ok += 1;
+        }
+    }
+
+    // 4. GeneTraits pure query cache
+    let gm = hooks::GAMEMODE_BP_CUSTOM_DATA;
+    let rc_gm = unsafe {
+        (h.hook_detour)(
+            h.exe_base + gm.rva as usize,
+            gm.expected_bytes.as_ptr(),
+            gm.expected_bytes.len(),
+            hook_gm_custom_data_fast as *const () as usize,
+            &ORIG_GM_CUSTOM_DATA,
+        )
+    };
+    let dc = hooks::DINO_BP_CUSTOM_DATA;
+    let rc_dc = unsafe {
+        (h.hook_detour)(
+            h.exe_base + dc.rva as usize,
+            dc.expected_bytes.as_ptr(),
+            dc.expected_bytes.len(),
+            hook_dino_custom_data_fast as *const () as usize,
+            &ORIG_DINO_CUSTOM_DATA,
+        )
+    };
+
+    // 5. ANPCZoneManager::CheckIncreaseNPC churn & failure backoff
+    let ci = hooks::CHECK_INCREASE_NPC;
+    let rc_ci = unsafe {
+        (h.hook_detour)(
+            h.exe_base + ci.rva as usize,
+            ci.expected_bytes.as_ptr(),
+            ci.expected_bytes.len(),
+            hook_check_increase_npc_smart as *const () as usize,
+            &ORIG_CHECK_INCREASE_NPC,
+        )
+    };
+
+    log(&format!(
+        "perf_fixes installed: Mimalloc={rc_mi} PreFilter={rc_pf} AddIgnBump={rc_aia} SpawnIgnLoops={spawn_ok}/8 GMGeneCache={rc_gm} DinoGeneCache={rc_dc} SpawnerBackoff={rc_ci}"
+    ));
+}
+
+pub fn flush_stats() {
+    if host().is_none() {
+        return;
+    }
+    log(&format!(
+        "PERF_STATS PreFilterLarge={} bulk_hits={} adhoc_hits={} adhoc_rebuilds={} | SpawnBulk={} hits={} misses={} | GeneCache en={} max_tr={} max_st={} | IsAllowedAudit={} mis={} | Spawner calls={} skip_churn={} skip_fails={}",
+        STAT_PREFILTER_LARGE_CALLS.load(Ordering::Relaxed),
+        STAT_PREFILTER_BULK_HITS.load(Ordering::Relaxed),
+        STAT_PREFILTER_ADHOC_HITS.load(Ordering::Relaxed),
+        STAT_PREFILTER_ADHOC_REBUILDS.load(Ordering::Relaxed),
+        STAT_BULK_CALLS.load(Ordering::Relaxed),
+        STAT_BULK_CACHE_HITS.load(Ordering::Relaxed),
+        STAT_BULK_CACHE_MISSES.load(Ordering::Relaxed),
+        STAT_GENE_ENABLED_HITS.load(Ordering::Relaxed),
+        STAT_GENE_MAX_TRAITS_HITS.load(Ordering::Relaxed),
+        STAT_GENE_MAX_STACKS_HITS.load(Ordering::Relaxed),
+        STAT_GENE_IS_ALLOWED_AUDITS.load(Ordering::Relaxed),
+        STAT_GENE_IS_ALLOWED_MISMATCH.load(Ordering::Relaxed),
+        STAT_SPAWNER_CALLS.load(Ordering::Relaxed),
+        STAT_SPAWNER_SKIP_CHURN.load(Ordering::Relaxed),
+        STAT_SPAWNER_SKIP_FAILS.load(Ordering::Relaxed),
+    ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fast_u32_set_matches_linear_scan_including_edge_values() {
+        let mut items: Vec<u32> = (1..4787).map(|i| i * 37 + 13).collect();
+        items.push(0);
+        items.push(u32::MAX);
+        items.push(42);
+        items.push(42); // duplicate
+
+        let set = FastU32Set::from_slice(&items);
+        assert_eq!(set.len(), 4789);
+        for &x in &items {
+            assert!(set.contains(x), "missing {x}");
+        }
+        for probe in [1u32, 2, 3, 999_999, u32::MAX - 1, 13] {
+            assert_eq!(set.contains(probe), items.contains(&probe), "mismatch on {probe}");
+        }
+    }
+
+    #[test]
+    fn dedup_preserves_first_element_for_should_ignore() {
+        let raw = [777u32, 10, 20, 777, 10, 0, u32::MAX, 20, 30];
+        let (ids, set) = dedup_ids_preserving_first(&raw);
+        assert_eq!(ids, vec![777, 10, 20, 0, u32::MAX, 30]);
+        assert_eq!(ids[0], 777);
+        for &v in &raw {
+            assert!(set.contains(v));
+        }
+        assert!(!set.contains(999));
+    }
+
+    #[test]
+    fn prefilter_large_lookup_handles_inline_and_heap_tarray() {
+        let mut raw: Vec<u32> = (100..4900).collect();
+        #[repr(C)]
+        struct FakeIgnoreActors {
+            inline: [u32; 4],
+            secondary: usize,
+            num: i32,
+            max: i32,
+        }
+        let fake = FakeIgnoreActors {
+            inline: [0; 4],
+            secondary: raw.as_mut_ptr() as usize,
+            num: raw.len() as i32,
+            max: raw.len() as i32,
+        };
+        let ptr = &fake as *const FakeIgnoreActors as usize;
+        unsafe {
+            assert_eq!(asa_prefilter_contains_large(ptr, 100), 1);
+            assert_eq!(asa_prefilter_contains_large(ptr, 2500), 1);
+            assert_eq!(asa_prefilter_contains_large(ptr, 4899), 1);
+            assert_eq!(asa_prefilter_contains_large(ptr, 99), 0);
+            assert_eq!(asa_prefilter_contains_large(ptr, 4900), 0);
+            // Mutate underlying buffer + bump generation -> cache must invalidate
+            raw[0] = 999_999;
+            IGNORE_MUT_GEN.fetch_add(1, Ordering::Relaxed);
+            assert_eq!(asa_prefilter_contains_large(ptr, 100), 0);
+            assert_eq!(asa_prefilter_contains_large(ptr, 999_999), 1);
+        }
+    }
+
+    #[test]
+    fn spawner_backoff_stops_bee_queen_churn_without_hurting_healthy_spawners() {
+        // 1. Healthy spawner (Land_C, desired=33): ramps up cleanly, never skips
+        let mut land = SpawnerHealth::default();
+        assert_eq!(land.evaluate(1000, 0, 33, 0, 0), SpawnerDecision::Run);
+        assert_eq!(land.evaluate(1100, 10, 33, 10, 0), SpawnerDecision::Run);
+        assert_eq!(land.evaluate(1200, 25, 33, 25, 0), SpawnerDecision::Run);
+        assert_eq!(land.evaluate(1300, 33, 33, 33, 0), SpawnerDecision::Run);
+        // Player kills 5 dinos 10s later -> respawns immediately
+        assert_eq!(land.evaluate(11300, 28, 33, 33, 0), SpawnerDecision::Run);
+
+        // 2. BeeZoneManager (desired=2): spawns 2, briefly alive at +100ms, then self-destructs by +2s
+        let mut bee = SpawnerHealth::default();
+        assert_eq!(bee.evaluate(1000, 0, 2, 0, 0), SpawnerDecision::Run);
+        // Briefly cur=2 before 1.5s Blueprint self-destruct -> must NOT reset last_alive_total!
+        assert_eq!(bee.evaluate(1100, 2, 2, 2, 0), SpawnerDecision::Run);
+        // After self-destruct (cur=0, total=2 < threshold 4): allowed 2nd wave
+        assert_eq!(bee.evaluate(3500, 0, 2, 2, 0), SpawnerDecision::Run);
+        // After 2nd wave self-destructs (cur=0, total=4 >= threshold 4): backs off 30s!
+        assert_eq!(bee.evaluate(7000, 0, 2, 4, 0), SpawnerDecision::SkipChurn);
+        assert_eq!(bee.evaluate(20000, 0, 2, 4, 0), SpawnerDecision::SkipChurn);
+        // After 30s backoff expires (t=37000), allows 1 retry wave cleanly!
+        assert_eq!(bee.evaluate(37000, 0, 2, 4, 0), SpawnerDecision::Run);
+
+        // 3. Cave spawner with fails>=20 (bCheckFailures=0): backs off 10s -> 30s, resets if fails drops
+        let mut cave = SpawnerHealth::default();
+        assert_eq!(cave.evaluate(1000, 19, 20, 19, 19), SpawnerDecision::Run);
+        assert_eq!(cave.evaluate(2000, 19, 20, 19, 20), SpawnerDecision::SkipFails);
+        assert_eq!(cave.evaluate(8000, 19, 20, 19, 20), SpawnerDecision::SkipFails);
+        assert_eq!(cave.evaluate(12000, 19, 20, 19, 20), SpawnerDecision::SkipFails);
+        assert_eq!(cave.evaluate(45000, 19, 20, 20, 0), SpawnerDecision::Run);
+    }
+}

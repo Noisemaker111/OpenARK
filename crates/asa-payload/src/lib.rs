@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use asa_abi::{HostApi, ABI_VERSION, EXPECTED_IMAGE_SIZE, EXPECTED_TIMESTAMP};
 
+pub mod perf_fixes;
 pub mod profiler;
 pub mod telemetry;
 pub mod uobject_census;
@@ -44,8 +45,13 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
         h.exe_base, h.exe_size, h.exe_timestamp, h.main_tid
     ));
 
+    let enable_fixes = build_match && std::env::var("ASA_NO_FIXES").ok().as_deref() != Some("1");
+    if enable_fixes {
+        perf_fixes::install(h);
+    }
+
     if build_match && std::env::var("ASA_TELEMETRY").ok().as_deref() == Some("1") {
-        telemetry::install(h);
+        telemetry::install(h, !enable_fixes);
     }
 
     // Start GameThread stack & stall profiler when ASA_PROFILE_OUT is set.
@@ -81,6 +87,7 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     log("asa_payload_shutdown");
+    perf_fixes::flush_stats();
     telemetry::flush();
     profiler::stop_profiler();
     0
