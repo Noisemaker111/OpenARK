@@ -14,9 +14,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use ark_stream::http_origin::{HttpOriginUrl, HttpRangeResponse, HttpRangeTransport};
 use ark_stream::origin::{
-    DirChild, OriginClient, OriginClientConfig, OriginClientMetrics, OriginFileHandle,
+    resolve_l2_disk_mb_from, DirChild, OriginClient, OriginClientConfig, OriginClientMetrics,
+    OriginFileHandle,
 };
+use ark_stream::texwire_meta::{TexWireMeta, WireCodec};
 
 use crate::vis_oracle::VisibilitySnapshot;
 
@@ -233,6 +236,256 @@ fn parse_mb_opt(switch_prefix: &str, env_key: &str, default_mb: usize) -> usize 
     default_mb
 }
 
+// ---------------------------------------------------------------------------
+// Zero-dependency Windows WinHTTP HTTPS Range transport (for `https://*.r2.dev`)
+// Dynamically loaded outside DllMain; RAII handle guard ensures zero handle leaks.
+// ---------------------------------------------------------------------------
+
+type HInternet = *mut c_void;
+type WinHttpOpenFn = unsafe extern "system" fn(*const u16, u32, *const u16, *const u16, u32) -> HInternet;
+type WinHttpSetTimeoutsFn = unsafe extern "system" fn(HInternet, i32, i32, i32, i32) -> i32;
+type WinHttpConnectFn = unsafe extern "system" fn(HInternet, *const u16, u16, u32) -> HInternet;
+type WinHttpOpenRequestFn = unsafe extern "system" fn(
+    HInternet,
+    *const u16,
+    *const u16,
+    *const u16,
+    *const u16,
+    *const *const u16,
+    u32,
+) -> HInternet;
+type WinHttpSendRequestFn = unsafe extern "system" fn(HInternet, *const u16, u32, *const c_void, u32, u32, usize) -> i32;
+type WinHttpReceiveResponseFn = unsafe extern "system" fn(HInternet, *mut c_void) -> i32;
+type WinHttpQueryHeadersFn = unsafe extern "system" fn(HInternet, u32, *const u16, *mut c_void, *mut u32, *mut u32) -> i32;
+type WinHttpQueryDataAvailableFn = unsafe extern "system" fn(HInternet, *mut u32) -> i32;
+type WinHttpReadDataFn = unsafe extern "system" fn(HInternet, *mut c_void, u32, *mut u32) -> i32;
+type WinHttpCloseHandleFn = unsafe extern "system" fn(HInternet) -> i32;
+
+const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
+const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
+const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
+const WINHTTP_QUERY_RAW_HEADERS_CRLF: u32 = 22;
+const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
+
+struct WinHttpApi {
+    open: WinHttpOpenFn,
+    set_timeouts: WinHttpSetTimeoutsFn,
+    connect: WinHttpConnectFn,
+    open_req: WinHttpOpenRequestFn,
+    send_req: WinHttpSendRequestFn,
+    recv_resp: WinHttpReceiveResponseFn,
+    query_headers: WinHttpQueryHeadersFn,
+    query_avail: WinHttpQueryDataAvailableFn,
+    read_data: WinHttpReadDataFn,
+    close: WinHttpCloseHandleFn,
+}
+
+struct WinHttpGuard<'a>(&'a WinHttpApi, HInternet);
+impl Drop for WinHttpGuard<'_> {
+    fn drop(&mut self) {
+        if !self.1.is_null() {
+            unsafe { (self.0.close)(self.1) };
+        }
+    }
+}
+
+fn load_winhttp_api() -> std::io::Result<&'static WinHttpApi> {
+    static API: OnceLock<Result<WinHttpApi, String>> = OnceLock::new();
+    let res = API.get_or_init(|| {
+        use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        let dll = crate::ue::wide("winhttp.dll");
+        let hmod = unsafe { LoadLibraryW(dll.as_ptr()) };
+        if hmod.is_null() {
+            return Err("LoadLibraryW(winhttp.dll) failed".into());
+        }
+        macro_rules! sym {
+            ($name:literal, $ty:ty) => {{
+                let p = unsafe { GetProcAddress(hmod, concat!($name, "\0").as_ptr()) }
+                    .ok_or_else(|| format!("missing winhttp symbol {}", $name))?;
+                unsafe { std::mem::transmute::<_, $ty>(p) }
+            }};
+        }
+        Ok(WinHttpApi {
+            open: sym!("WinHttpOpen", WinHttpOpenFn),
+            set_timeouts: sym!("WinHttpSetTimeouts", WinHttpSetTimeoutsFn),
+            connect: sym!("WinHttpConnect", WinHttpConnectFn),
+            open_req: sym!("WinHttpOpenRequest", WinHttpOpenRequestFn),
+            send_req: sym!("WinHttpSendRequest", WinHttpSendRequestFn),
+            recv_resp: sym!("WinHttpReceiveResponse", WinHttpReceiveResponseFn),
+            query_headers: sym!("WinHttpQueryHeaders", WinHttpQueryHeadersFn),
+            query_avail: sym!("WinHttpQueryDataAvailable", WinHttpQueryDataAvailableFn),
+            read_data: sym!("WinHttpReadData", WinHttpReadDataFn),
+            close: sym!("WinHttpCloseHandle", WinHttpCloseHandleFn),
+        })
+    });
+    res.as_ref()
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.clone()))
+}
+
+struct WinHttpRangeTransport;
+
+impl HttpRangeTransport for WinHttpRangeTransport {
+    fn get(
+        &self,
+        url: &HttpOriginUrl,
+        req_path: &str,
+        range: Option<(u64, u64)>,
+    ) -> std::io::Result<HttpRangeResponse> {
+        let api = load_winhttp_api()?;
+        let ua = crate::ue::wide("ark-stream/1.0");
+        let h_sess = unsafe {
+            (api.open)(
+                ua.as_ptr(),
+                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+            )
+        };
+        if h_sess.is_null() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "WinHttpOpen failed"));
+        }
+        let _sess_guard = WinHttpGuard(api, h_sess);
+        unsafe { (api.set_timeouts)(h_sess, 5_000, 5_000, 30_000, 30_000) };
+
+        let host_w = crate::ue::wide(&url.host);
+        let h_conn = unsafe { (api.connect)(h_sess, host_w.as_ptr(), url.port, 0) };
+        if h_conn.is_null() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "WinHttpConnect failed"));
+        }
+        let _conn_guard = WinHttpGuard(api, h_conn);
+
+        let verb_w = crate::ue::wide("GET");
+        let path_w = crate::ue::wide(req_path);
+        let flags = if url.https { WINHTTP_FLAG_SECURE } else { 0 };
+        let h_req = unsafe {
+            (api.open_req)(
+                h_conn,
+                verb_w.as_ptr(),
+                path_w.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                flags,
+            )
+        };
+        if h_req.is_null() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "WinHttpOpenRequest failed"));
+        }
+        let _req_guard = WinHttpGuard(api, h_req);
+
+        let extra_headers = range.map(|(s, e)| crate::ue::wide(&format!("Range: bytes={s}-{e}\r\n")));
+        let (hdr_ptr, hdr_len) = match &extra_headers {
+            Some(w) => (w.as_ptr(), (w.len() - 1) as u32),
+            None => (std::ptr::null(), 0),
+        };
+        if unsafe { (api.send_req)(h_req, hdr_ptr, hdr_len, std::ptr::null(), 0, 0, 0) } == 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "WinHttpSendRequest failed"));
+        }
+        if unsafe { (api.recv_resp)(h_req, std::ptr::null_mut()) } == 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "WinHttpReceiveResponse failed"));
+        }
+
+        let mut status: u32 = 0;
+        let mut status_len: u32 = std::mem::size_of::<u32>() as u32;
+        unsafe {
+            (api.query_headers)(
+                h_req,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                std::ptr::null(),
+                (&mut status as *mut u32).cast(),
+                &mut status_len,
+                std::ptr::null_mut(),
+            );
+        }
+
+        let mut raw_hdr_bytes: u32 = 0;
+        unsafe {
+            (api.query_headers)(
+                h_req,
+                WINHTTP_QUERY_RAW_HEADERS_CRLF,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                &mut raw_hdr_bytes,
+                std::ptr::null_mut(),
+            );
+        }
+        let mut content_range = None;
+        let mut codec_header = None;
+        let mut texwire_header = None;
+        let mut is_chunk_envelope = false;
+        if raw_hdr_bytes > 0 && raw_hdr_bytes <= 65536 {
+            let mut wbuf = vec![0u16; (raw_hdr_bytes as usize) / 2 + 1];
+            let mut len = raw_hdr_bytes;
+            if unsafe {
+                (api.query_headers)(
+                    h_req,
+                    WINHTTP_QUERY_RAW_HEADERS_CRLF,
+                    std::ptr::null(),
+                    wbuf.as_mut_ptr().cast(),
+                    &mut len,
+                    std::ptr::null_mut(),
+                )
+            } != 0
+            {
+                let text = String::from_utf16_lossy(&wbuf[..(len as usize / 2)]);
+                for line in text.lines() {
+                    if let Some((k, v)) = line.split_once(':') {
+                        let val = v.trim();
+                        match k.trim().to_ascii_lowercase().as_str() {
+                            "content-range" => content_range = Some(val.to_string()),
+                            "x-ark-codec" => codec_header = WireCodec::from_str_tag(val),
+                            "x-ark-texwire" => texwire_header = TexWireMeta::from_header_value(val).ok(),
+                            "x-ark-chunk-envelope" => {
+                                is_chunk_envelope = val == "1" || val.eq_ignore_ascii_case("true");
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut body = Vec::new();
+        loop {
+            let mut avail: u32 = 0;
+            if unsafe { (api.query_avail)(h_req, &mut avail) } == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::Other, "WinHttpQueryDataAvailable failed"));
+            }
+            if avail == 0 {
+                break;
+            }
+            let old_len = body.len();
+            body.resize(old_len + avail as usize, 0);
+            let mut got: u32 = 0;
+            if unsafe {
+                (api.read_data)(
+                    h_req,
+                    body[old_len..].as_mut_ptr().cast(),
+                    avail,
+                    &mut got,
+                )
+            } == 0
+            {
+                return Err(std::io::Error::new(std::io::ErrorKind::Other, "WinHttpReadData failed"));
+            }
+            body.truncate(old_len + got as usize);
+            if got == 0 {
+                break;
+            }
+        }
+
+        Ok(HttpRangeResponse {
+            status: status as u16,
+            body,
+            content_range,
+            codec_header,
+            texwire_header,
+            is_chunk_envelope,
+        })
+    }
+}
+
 /// Connects to the opt-in `ark-stream` origin server if `-arkstream=<url>` or `ARK_STREAM_URL` is set.
 /// Returns immediately with zero allocations and zero network I/O when disabled.
 pub(super) fn install() {
@@ -250,9 +503,19 @@ pub(super) fn install() {
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::exe_dir().join("ark-stream-cache"));
 
-    let max_disk_mb = parse_mb_opt("-arkstreamcachemb=", "ARK_STREAM_CACHE_MB", 1024);
+    let max_disk_mb = resolve_l2_disk_mb_from(
+        crate::ue::switch_value("-arkstreamcachemb=").as_deref(),
+        std::env::var("ARK_STREAM_L2_MB").ok().as_deref(),
+        std::env::var("ARK_STREAM_CACHE_MB").ok().as_deref(),
+    );
     let max_ram_mb = parse_mb_opt("-arkstreamrammb=", "ARK_STREAM_RAM_MB", 256);
     let base_dir = crate::exe_dir().to_string_lossy().replace('/', "\\");
+    let http_transport: Option<Arc<dyn HttpRangeTransport>> =
+        if server_url.trim().starts_with("https://") {
+            Some(Arc::new(WinHttpRangeTransport))
+        } else {
+            None
+        };
 
     let cfg = OriginClientConfig {
         server_addr: server_url.clone(),
@@ -262,6 +525,8 @@ pub(super) fn install() {
         max_disk_bytes: max_disk_mb.saturating_mul(1024 * 1024),
         read_ahead_blocks: 8,
         enable_bg_prefetch: true,
+        http_transport,
+        ..Default::default()
     };
 
     let t0 = std::time::Instant::now();
@@ -272,19 +537,21 @@ pub(super) fn install() {
             let _ = STREAM_CLIENT.set(client);
             STREAM_ACTIVE.store(true, Ordering::Release);
             crate::log(&format!(
-                "ark-stream: connected to {server_url} in {ms:.1} ms ({} virtual files, catalog {:.1} KiB wire, L1={} MiB RAM, L2={} MiB disk @ {})",
+                "ark-stream: connected to {server_url} in {ms:.1} ms ({} virtual files, catalog {:.1} KiB wire, L1={} MiB RAM, L2={} MiB disk [restored={} blks, recover={}] @ {})",
                 m.catalog_files,
                 m.catalog_wire_bytes as f64 / 1024.0,
                 max_ram_mb,
                 max_disk_mb,
+                m.l2_restored_blocks,
+                m.l2_corrupt_recoveries,
                 cache_dir.display(),
             ));
             crate::diag::event(
                 "stream_connected",
                 "ark-stream connected",
                 &format!(
-                    "\"catalog_files\":{},\"catalog_wire_bytes\":{},\"connect_ms\":{:.1},\"disk_cap_mb\":{},\"ram_cap_mb\":{}",
-                    m.catalog_files, m.catalog_wire_bytes, ms, max_disk_mb, max_ram_mb
+                    "\"catalog_files\":{},\"catalog_wire_bytes\":{},\"connect_ms\":{:.1},\"disk_cap_mb\":{},\"ram_cap_mb\":{},\"l2_restored_blocks\":{},\"l2_corrupt_recoveries\":{}",
+                    m.catalog_files, m.catalog_wire_bytes, ms, max_disk_mb, max_ram_mb, m.l2_restored_blocks, m.l2_corrupt_recoveries
                 ),
             );
         }
@@ -343,7 +610,7 @@ pub fn metrics() -> Option<OriginClientMetrics> {
 
 fn format_metrics_json(tag: &str, map: &str, m: &OriginClientMetrics, disk_fs_bytes: u64) -> String {
     format!(
-        "\"milestone\":\"{}\",\"map\":\"{}\",\"files_opened\":{},\"unique_files\":{},\"read_calls\":{},\"raw_served_bytes\":{},\"raw_fetched_bytes\":{},\"wire_fetched_bytes\":{},\"compression_ratio\":{:.2},\"hit_rate_pct\":{:.2},\"l1_hits\":{},\"l2_hits\":{},\"net_misses\":{},\"prefetch_blocks\":{},\"prefetch_hits\":{},\"l1_bytes\":{},\"l2_bytes\":{},\"l2_peak_bytes\":{},\"l2_fs_bytes\":{},\"l2_evictions\":{},\"rpc_rtts\":{},\"p50_us\":{},\"p95_us\":{},\"p99_us\":{},\"max_us\":{},\"spatial_hints\":{}",
+        "\"milestone\":\"{}\",\"map\":\"{}\",\"files_opened\":{},\"unique_files\":{},\"read_calls\":{},\"raw_served_bytes\":{},\"raw_fetched_bytes\":{},\"wire_fetched_bytes\":{},\"compression_ratio\":{:.2},\"hit_rate_pct\":{:.2},\"l1_hits\":{},\"l2_hits\":{},\"net_misses\":{},\"prefetch_blocks\":{},\"prefetch_hits\":{},\"l1_bytes\":{},\"l2_bytes\":{},\"l2_peak_bytes\":{},\"l2_fs_bytes\":{},\"l2_evictions\":{},\"l2_restored_blocks\":{},\"l2_corrupt_recoveries\":{},\"tcp_reconnects\":{},\"http_range_requests\":{},\"texwire_decoded_blocks\":{},\"rpc_rtts\":{},\"p50_us\":{},\"p95_us\":{},\"p99_us\":{},\"max_us\":{},\"spatial_hints\":{}",
         tag,
         map,
         m.files_opened,
@@ -364,6 +631,11 @@ fn format_metrics_json(tag: &str, map: &str, m: &OriginClientMetrics, disk_fs_by
         m.l2_peak_bytes,
         disk_fs_bytes,
         m.l2_evictions,
+        m.l2_restored_blocks,
+        m.l2_corrupt_recoveries,
+        m.tcp_reconnects,
+        m.http_range_requests,
+        m.texwire_decoded_blocks,
         m.rpc_round_trips,
         m.p50_us,
         m.p95_us,
@@ -565,7 +837,7 @@ pub(super) fn on_deactivate() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ark_stream::origin::{OriginIndex, OriginServerHandle};
+    use ark_stream::origin::{OriginIndex, OriginServerHandle, DEFAULT_L2_DISK_MB};
     use ark_stream::server::NetProfile;
     use crate::vis_oracle::math::PlaneGroup;
     use sha2::{Digest, Sha256};
@@ -602,6 +874,7 @@ mod tests {
             max_disk_bytes: cap_bytes,
             read_ahead_blocks: 2,
             enable_bg_prefetch: false,
+            ..Default::default()
         })
         .unwrap();
 
@@ -680,6 +953,9 @@ mod tests {
             Some("127.0.0.1:17780")
         );
         assert!(!is_active());
+        assert_eq!(DEFAULT_L2_DISK_MB, 3072);
+        assert_eq!(resolve_l2_disk_mb_from(None, None, None), 3072);
+        assert_eq!(resolve_l2_disk_mb_from(None, Some("4096"), Some("1024")), 4096);
         assert!(!file_exists(r"c:\ark\shootergame\content\missing.uasset"));
         assert_eq!(file_size(r"c:\ark\shootergame\content\missing.uasset"), None);
         assert!(open_read(r"c:\ark\shootergame\content\missing.uasset").is_null());

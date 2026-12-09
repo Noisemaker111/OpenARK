@@ -24,73 +24,59 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use crate::chunker::{compress_chunk, decompress_chunk, zstd_compress_bytes, zstd_decompress_bytes, DEFAULT_ZSTD_LEVEL};
+use crate::chunker::{zstd_compress_bytes, zstd_decompress_bytes, DEFAULT_ZSTD_LEVEL};
+use crate::http_origin::{Http1KeepAliveTransport, HttpOriginUrl, HttpRangeTransport, RetryPolicy};
 use crate::normalize_virtual_path;
 use crate::protocol::{read_i32, read_u32, write_i32, write_u32, RESP_ERR, RESP_OK};
 use crate::server::NetProfile;
+pub use crate::texwire_meta::{
+    compress_block_with, decompress_block_with, decompress_or_decode_block, ChunkEnvelope,
+    TexWireDecoder, TexWireMeta, TexWirePixelFormat, TexWireRole, WireCodec,
+};
+use sha2::{Digest, Sha256};
 
-/// Wire compression codec tag sent per block (1 byte).
-/// - `0` = Raw passthrough (incompressible audio/encrypted blocks)
-/// - `1` = Zstd (RFC 8878, best wire ratio for pre-packed CDN/R2 origin)
-/// - `2` = LZ4 block (1,500+ MB/s live compress, 4,000+ MB/s decompress for live origin serving)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum WireCodec {
-    Raw = 0,
-    Zstd = 1,
-    Lz4 = 2,
-}
+/// Default production L2 persistent ring cache cap (`3.0 GiB`, env-configurable via `ARK_STREAM_L2_MB`).
+pub const DEFAULT_L2_DISK_MB: usize = 3072;
+pub const L2_RING_FILE_NAME: &str = "ark-stream-l2.bin";
+pub const L2_INDEX_FILE_NAME: &str = "ark-stream-l2.idx";
+const L2_INDEX_MAGIC: [u8; 8] = *b"ARKL2IDX";
+const L2_INDEX_VERSION: u32 = 1;
+const L2_INDEX_HEADER_LEN: usize = 88;
+const L2_INDEX_ENTRY_LEN: usize = 28;
 
-impl WireCodec {
-    pub fn from_byte(b: u8) -> io::Result<Self> {
-        match b {
-            0 => Ok(Self::Raw),
-            1 => Ok(Self::Zstd),
-            2 => Ok(Self::Lz4),
-            other => Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unknown wire codec {other}"),
-            )),
+/// Parses `ARK_STREAM_L2_MB` (falling back to `ARK_STREAM_CACHE_MB`, then `DEFAULT_L2_DISK_MB = 3072`).
+pub fn resolve_l2_disk_mb_from(
+    cli_mb: Option<&str>,
+    l2_env: Option<&str>,
+    legacy_cache_env: Option<&str>,
+) -> usize {
+    for cand in [cli_mb, l2_env, legacy_cache_env].into_iter().flatten() {
+        if let Ok(n) = cand.trim().parse::<usize>() {
+            return n;
         }
     }
+    DEFAULT_L2_DISK_MB
 }
 
-/// Compresses a block with the requested codec, falling back to `WireCodec::Raw` if <2% saved.
-pub fn compress_block_with(raw: &[u8], preferred: WireCodec) -> io::Result<(Vec<u8>, WireCodec)> {
-    match preferred {
-        WireCodec::Raw => Ok((raw.to_vec(), WireCodec::Raw)),
-        WireCodec::Zstd => {
-            let (wire, is_zstd) = compress_chunk(raw, DEFAULT_ZSTD_LEVEL)?;
-            Ok((wire, if is_zstd { WireCodec::Zstd } else { WireCodec::Raw }))
+/// Deterministic 64-bit FNV-1a catalog fingerprint so persisted L2 ring indexes automatically
+/// invalidate if the origin catalog layout or file metadata changes.
+pub fn catalog_fingerprint(files: &[OriginFileMeta]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mix = |h: &mut u64, bytes: &[u8]| {
+        for &b in bytes {
+            *h ^= b as u64;
+            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
         }
-        WireCodec::Lz4 => {
-            let compressed = lz4_flex::block::compress(raw);
-            if compressed.len() + (raw.len() / 50) < raw.len() {
-                Ok((compressed, WireCodec::Lz4))
-            } else {
-                Ok((raw.to_vec(), WireCodec::Raw))
-            }
-        }
+    };
+    mix(&mut h, &(files.len() as u64).to_le_bytes());
+    for f in files {
+        mix(&mut h, &f.file_id.to_le_bytes());
+        mix(&mut h, &f.size.to_le_bytes());
+        mix(&mut h, &f.mtime_ticks.to_le_bytes());
+        mix(&mut h, f.lower_path.as_bytes());
+        mix(&mut h, &[0xff]);
     }
-}
-
-/// Decompresses a wire block verifying exact `raw_len`.
-pub fn decompress_block_with(wire: &[u8], raw_len: usize, codec: WireCodec) -> io::Result<Vec<u8>> {
-    match codec {
-        WireCodec::Raw => decompress_chunk(wire, raw_len, false),
-        WireCodec::Zstd => decompress_chunk(wire, raw_len, true),
-        WireCodec::Lz4 => {
-            let out = lz4_flex::block::decompress(wire, raw_len)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("lz4 decode: {e}")))?;
-            if out.len() != raw_len {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("lz4 len mismatch: got {} expected {raw_len}", out.len()),
-                ));
-            }
-            Ok(out)
-        }
-    }
+    h.max(1)
 }
 
 /// 64 KiB aligned streaming block size:
@@ -229,7 +215,7 @@ pub fn map_group_from_path(lower_path: &str) -> Option<String> {
     None
 }
 
-fn encode_file_table(files: &[OriginFileMeta]) -> io::Result<Vec<u8>> {
+pub(crate) fn encode_file_table(files: &[OriginFileMeta]) -> io::Result<Vec<u8>> {
     let mut raw = Vec::with_capacity(files.len() * 64);
     write_u32(&mut raw, files.len() as u32)?;
     for f in files {
@@ -359,6 +345,13 @@ impl OriginIndex {
                     }
                 }
             }
+        }
+
+        // Sort deterministically by lowercase virtual path so `file_id` assignments and
+        // persisted L2 ring cache keys `(file_id, block_idx)` remain 100% stable across restarts.
+        files.sort_unstable_by(|a, b| a.lower_path.cmp(&b.lower_path));
+        for (idx, f) in files.iter_mut().enumerate() {
+            f.file_id = idx as u32;
         }
 
         Ok(Self {
@@ -870,6 +863,11 @@ pub struct OriginClientMetrics {
     pub l1_bytes: usize,
     pub l2_bytes: usize,
     pub l2_peak_bytes: usize,
+    pub l2_restored_blocks: u64,
+    pub l2_corrupt_recoveries: u64,
+    pub tcp_reconnects: u64,
+    pub http_range_requests: u64,
+    pub texwire_decoded_blocks: u64,
     pub rpc_round_trips: u64,
     pub latency_samples: usize,
     pub p50_us: u64,
@@ -913,12 +911,129 @@ struct BlockDiskEntry {
     counted_prefetch_hit: bool,
 }
 
+struct LoadedRingIndex {
+    ring_write_pos: u64,
+    disk: HashMap<u64, BlockDiskEntry>,
+    ring_order: VecDeque<(u64, u64, usize)>,
+    disk_bytes: usize,
+}
+
+fn try_load_ring_index(
+    idx_path: &Path,
+    bin_path: &Path,
+    max_disk_bytes: usize,
+    expected_fingerprint: u64,
+) -> Option<LoadedRingIndex> {
+    let bytes = fs::read(idx_path).ok()?;
+    let bin_len = fs::metadata(bin_path).ok()?.len();
+    if bytes.len() < L2_INDEX_HEADER_LEN {
+        return None;
+    }
+    if &bytes[0..8] != L2_INDEX_MAGIC {
+        return None;
+    }
+    let version = u32::from_le_bytes(bytes[8..12].try_into().ok()?);
+    let block_size = u32::from_le_bytes(bytes[12..16].try_into().ok()?);
+    if version != L2_INDEX_VERSION || block_size != ORIGIN_BLOCK_SIZE as u32 {
+        return None;
+    }
+    let _saved_cap = u64::from_le_bytes(bytes[16..24].try_into().ok()?);
+    let ring_write_pos = u64::from_le_bytes(bytes[24..32].try_into().ok()?);
+    let saved_bin_len = u64::from_le_bytes(bytes[32..40].try_into().ok()?);
+    let saved_fp = u64::from_le_bytes(bytes[40..48].try_into().ok()?);
+    let entry_count = u32::from_le_bytes(bytes[48..52].try_into().ok()?) as usize;
+    let expected_sha = &bytes[56..88];
+
+    // Verify full SHA-256 over header metadata (bytes 8..56) + entire entry body (bytes 88..).
+    let body = &bytes[L2_INDEX_HEADER_LEN..];
+    if body.len() != entry_count.checked_mul(L2_INDEX_ENTRY_LEN)? {
+        return None;
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes[8..56]);
+    hasher.update(body);
+    let actual_sha: [u8; 32] = hasher.finalize().into();
+    if actual_sha.as_slice() != expected_sha {
+        return None;
+    }
+
+    // Validate catalog fingerprint (when caller specifies non-zero) and hard cap bounds.
+    if expected_fingerprint != 0 && saved_fp != expected_fingerprint {
+        return None;
+    }
+    let cap = max_disk_bytes as u64;
+    if cap == 0 || bin_len > cap || saved_bin_len > bin_len || ring_write_pos > cap {
+        return None;
+    }
+
+    let mut disk = HashMap::with_capacity(entry_count.max(64));
+    let mut ring_order = VecDeque::with_capacity(entry_count.max(64));
+    let mut intervals: Vec<(u64, u64)> = Vec::with_capacity(entry_count);
+    let mut disk_bytes: usize = 0;
+
+    for i in 0..entry_count {
+        let base = i * L2_INDEX_ENTRY_LEN;
+        let key = u64::from_le_bytes(body[base..base + 8].try_into().ok()?);
+        let offset = u64::from_le_bytes(body[base + 8..base + 16].try_into().ok()?);
+        let wire_len = u32::from_le_bytes(body[base + 16..base + 20].try_into().ok()?) as usize;
+        let raw_len = u32::from_le_bytes(body[base + 20..base + 24].try_into().ok()?) as usize;
+        let codec = WireCodec::from_byte(body[base + 24]).ok()?;
+        let flags = body[base + 25];
+
+        if wire_len == 0 || raw_len == 0 || raw_len > ORIGIN_BLOCK_SIZE || codec.is_texwire() {
+            return None;
+        }
+        let end = offset.checked_add(wire_len as u64)?;
+        if end > bin_len || end > cap {
+            return None;
+        }
+        if disk.contains_key(&key) {
+            return None;
+        }
+        disk_bytes = disk_bytes.checked_add(wire_len)?;
+        if disk_bytes > max_disk_bytes {
+            return None;
+        }
+        intervals.push((offset, end));
+        disk.insert(
+            key,
+            BlockDiskEntry {
+                offset,
+                wire_len,
+                raw_len,
+                codec,
+                from_prefetch: (flags & 1) != 0,
+                counted_prefetch_hit: true, // persisted blocks are already warm disk hits
+            },
+        );
+        ring_order.push_back((key, offset, wire_len));
+    }
+
+    // Verify no two live ring entries overlap in `ark-stream-l2.bin`.
+    intervals.sort_unstable_by_key(|&(s, _)| s);
+    for pair in intervals.windows(2) {
+        if pair[0].1 > pair[1].0 {
+            return None;
+        }
+    }
+
+    Some(LoadedRingIndex {
+        ring_write_pos,
+        disk,
+        ring_order,
+        disk_bytes,
+    })
+}
+
 pub struct BlockLruCache {
     disk_dir: Option<PathBuf>,
     ring_file: Option<File>,
     ring_write_pos: u64,
     max_ram_bytes: usize,
     max_disk_bytes: usize,
+    catalog_fingerprint: u64,
+    dirty_writes: u64,
+    last_index_flush: Instant,
 
     ram: HashMap<u64, BlockRamEntry>,
     ram_lru: VecDeque<(u64, u64)>,
@@ -940,40 +1055,89 @@ pub struct BlockLruCache {
     pub raw_bytes_fetched: u64,
     pub wire_bytes_fetched: u64,
     pub l2_peak_bytes: usize,
+    pub l2_restored_blocks: u64,
+    pub l2_corrupt_recoveries: u64,
 }
 
 impl BlockLruCache {
     pub fn new(disk_dir: Option<PathBuf>, max_ram_bytes: usize, max_disk_bytes: usize) -> io::Result<Self> {
-        let ring_file = if let Some(ref d) = disk_dir {
+        Self::open_with_fingerprint(disk_dir, max_ram_bytes, max_disk_bytes, 0)
+    }
+
+    /// Opens the single-file L2 ring cache (`ark-stream-l2.bin`) and reloads persisted entries
+    /// from `ark-stream-l2.idx` when valid & matching `catalog_fingerprint`. If the index is
+    /// missing, corrupt, truncated, or exceeds the configured cap, cleanly resets the ring.
+    pub fn open_with_fingerprint(
+        disk_dir: Option<PathBuf>,
+        max_ram_bytes: usize,
+        max_disk_bytes: usize,
+        catalog_fingerprint: u64,
+    ) -> io::Result<Self> {
+        let mut ring_file = None;
+        let mut ring_write_pos = 0u64;
+        let mut disk = HashMap::with_capacity(4096);
+        let mut ring_order = VecDeque::with_capacity(4096);
+        let mut disk_bytes = 0usize;
+        let mut l2_restored_blocks = 0u64;
+        let mut l2_corrupt_recoveries = 0u64;
+
+        if let Some(ref d) = disk_dir {
             fs::create_dir_all(d)?;
             if max_disk_bytes > 0 {
-                let p = d.join("ark-stream-l2.bin");
-                Some(
-                    OpenOptions::new()
-                        .create(true)
-                        .read(true)
-                        .write(true)
-                        .truncate(true)
-                        .open(p)?,
-                )
-            } else {
-                None
+                let bin_path = d.join(L2_RING_FILE_NAME);
+                let idx_path = d.join(L2_INDEX_FILE_NAME);
+                let idx_existed = idx_path.exists();
+
+                if idx_existed {
+                    if let Some(loaded) = try_load_ring_index(
+                        &idx_path,
+                        &bin_path,
+                        max_disk_bytes,
+                        catalog_fingerprint,
+                    ) {
+                        if let Ok(f) = OpenOptions::new().read(true).write(true).open(&bin_path) {
+                            l2_restored_blocks = loaded.disk.len() as u64;
+                            ring_write_pos = loaded.ring_write_pos;
+                            disk = loaded.disk;
+                            ring_order = loaded.ring_order;
+                            disk_bytes = loaded.disk_bytes;
+                            ring_file = Some(f);
+                        }
+                    }
+                    if ring_file.is_none() {
+                        l2_corrupt_recoveries = 1;
+                        let _ = fs::remove_file(&idx_path);
+                    }
+                }
+
+                if ring_file.is_none() {
+                    ring_file = Some(
+                        OpenOptions::new()
+                            .create(true)
+                            .read(true)
+                            .write(true)
+                            .truncate(true)
+                            .open(&bin_path)?,
+                    );
+                }
             }
-        } else {
-            None
-        };
+        }
+
         Ok(Self {
             disk_dir,
             ring_file,
-            ring_write_pos: 0,
+            ring_write_pos,
             max_ram_bytes: max_ram_bytes.max(4 * 1024 * 1024),
             max_disk_bytes,
+            catalog_fingerprint,
+            dirty_writes: 0,
+            last_index_flush: Instant::now(),
             ram: HashMap::with_capacity(1024),
             ram_lru: VecDeque::with_capacity(2048),
             ram_bytes: 0,
-            disk: HashMap::with_capacity(4096),
-            ring_order: VecDeque::with_capacity(4096),
-            disk_bytes: 0,
+            disk,
+            ring_order,
+            disk_bytes,
             next_gen: 1,
             l1_ram_hits: 0,
             l2_disk_hits: 0,
@@ -984,8 +1148,72 @@ impl BlockLruCache {
             l2_evictions: 0,
             raw_bytes_fetched: 0,
             wire_bytes_fetched: 0,
-            l2_peak_bytes: 0,
+            l2_peak_bytes: disk_bytes,
+            l2_restored_blocks,
+            l2_corrupt_recoveries,
         })
+    }
+
+    /// Atomically persists the live L2 ring index to `ark-stream-l2.idx` (temp file + rename)
+    /// so subsequent launches hit >95–100% warm L2 cache with zero cold re-fetches.
+    pub fn flush_index(&mut self) -> io::Result<()> {
+        let (Some(dir), Some(f)) = (&self.disk_dir, &mut self.ring_file) else {
+            return Ok(());
+        };
+        f.flush()?;
+        let bin_len = f.metadata()?.len();
+
+        // Emit only live entries in exact FIFO ring order.
+        let mut live: Vec<(u64, &BlockDiskEntry)> = Vec::with_capacity(self.disk.len());
+        let mut seen = HashSet::with_capacity(self.disk.len());
+        for &(k, off, _) in &self.ring_order {
+            if let Some(e) = self.disk.get(&k) {
+                if e.offset == off && seen.insert(k) {
+                    live.push((k, e));
+                }
+            }
+        }
+
+        let mut body = Vec::with_capacity(live.len() * L2_INDEX_ENTRY_LEN);
+        for (key, e) in &live {
+            body.extend_from_slice(&key.to_le_bytes());
+            body.extend_from_slice(&e.offset.to_le_bytes());
+            body.extend_from_slice(&(e.wire_len as u32).to_le_bytes());
+            body.extend_from_slice(&(e.raw_len as u32).to_le_bytes());
+            body.push(e.codec as u8);
+            body.push(u8::from(e.from_prefetch));
+            body.extend_from_slice(&[0u8; 2]);
+        }
+
+        let mut header = Vec::with_capacity(L2_INDEX_HEADER_LEN);
+        header.extend_from_slice(&L2_INDEX_MAGIC);
+        header.extend_from_slice(&L2_INDEX_VERSION.to_le_bytes());
+        header.extend_from_slice(&(ORIGIN_BLOCK_SIZE as u32).to_le_bytes());
+        header.extend_from_slice(&(self.max_disk_bytes as u64).to_le_bytes());
+        header.extend_from_slice(&self.ring_write_pos.to_le_bytes());
+        header.extend_from_slice(&bin_len.to_le_bytes());
+        header.extend_from_slice(&self.catalog_fingerprint.to_le_bytes());
+        header.extend_from_slice(&(live.len() as u32).to_le_bytes());
+        header.extend_from_slice(&0u32.to_le_bytes()); // reserved
+        let mut hasher = Sha256::new();
+        hasher.update(&header[8..56]);
+        hasher.update(&body);
+        let sha: [u8; 32] = hasher.finalize().into();
+        header.extend_from_slice(&sha);
+        debug_assert_eq!(header.len(), L2_INDEX_HEADER_LEN);
+
+        let tmp_path = dir.join("ark-stream-l2.idx.tmp");
+        let idx_path = dir.join(L2_INDEX_FILE_NAME);
+        {
+            let mut out = File::create(&tmp_path)?;
+            out.write_all(&header)?;
+            out.write_all(&body)?;
+            out.flush()?;
+        }
+        fs::rename(&tmp_path, &idx_path)?;
+        self.dirty_writes = 0;
+        self.last_index_flush = Instant::now();
+        Ok(())
     }
 
     fn alloc_gen(&mut self) -> u64 {
@@ -1017,6 +1245,8 @@ impl BlockLruCache {
     }
 
     /// Reads from L1 RAM or single-file L2 ring cache (promoting to L1 on L2 hit).
+    /// If a persisted L2 block fails read/decompression, evicts that entry and returns `Ok(None)`
+    /// so the caller transparently re-fetches from the origin.
     pub fn get(&mut self, key: u64) -> io::Result<Option<Arc<Vec<u8>>>> {
         if let Some(hit) = self.lookup_ram(key) {
             return Ok(Some(hit));
@@ -1031,15 +1261,29 @@ impl BlockLruCache {
         if let Some((offset, wire_len, raw_len, codec, was_prefetch)) = disk_hit {
             if let Some(ref mut f) = self.ring_file {
                 let mut wire = vec![0u8; wire_len];
-                f.seek(SeekFrom::Start(offset))?;
-                f.read_exact(&mut wire)?;
-                let raw = Arc::new(decompress_block_with(&wire, raw_len, codec)?);
-                self.insert_ram(key, Arc::clone(&raw), false);
-                self.l2_disk_hits += 1;
-                if was_prefetch {
-                    self.prefetch_hits += 1;
+                let decoded = f
+                    .seek(SeekFrom::Start(offset))
+                    .and_then(|_| f.read_exact(&mut wire))
+                    .and_then(|_| decompress_block_with(&wire, raw_len, codec));
+                match decoded {
+                    Ok(raw_vec) => {
+                        let raw = Arc::new(raw_vec);
+                        self.insert_ram(key, Arc::clone(&raw), false);
+                        self.l2_disk_hits += 1;
+                        if was_prefetch {
+                            self.prefetch_hits += 1;
+                        }
+                        return Ok(Some(raw));
+                    }
+                    Err(_) => {
+                        // Corrupt on-disk block: drop entry so caller transparently re-fetches.
+                        if let Some(removed) = self.disk.remove(&key) {
+                            self.disk_bytes = self.disk_bytes.saturating_sub(removed.wire_len);
+                            self.dirty_writes += 1;
+                        }
+                        return Ok(None);
+                    }
                 }
-                return Ok(Some(raw));
             }
         }
         Ok(None)
@@ -1061,7 +1305,14 @@ impl BlockLruCache {
         }
         self.raw_bytes_fetched += raw.len() as u64;
         self.wire_bytes_fetched += wire_bytes.len() as u64;
-        self.insert_disk(key, wire_bytes, raw.len(), codec, from_prefetch)?;
+        // Store native raw/LZ4/Zstd representation in L2 so persisted warm reads require 0 ms
+        // texture re-transcode (`docs/TEXTURE_WIRE_40X.md` Section 6).
+        if codec.is_texwire() {
+            let (l2_wire, l2_codec) = compress_block_with(&raw, WireCodec::Lz4)?;
+            self.insert_disk(key, &l2_wire, raw.len(), l2_codec, from_prefetch)?;
+        } else {
+            self.insert_disk(key, wire_bytes, raw.len(), codec, from_prefetch)?;
+        }
         self.insert_ram(key, raw, from_prefetch);
         Ok(())
     }
@@ -1170,6 +1421,13 @@ impl BlockLruCache {
             },
         );
         self.ring_order.push_back((key, start, wlen));
+        self.dirty_writes += 1;
+        // Periodically checkpoint index so unexpected process termination retains warm L2 cache.
+        if self.dirty_writes >= 256
+            || (self.dirty_writes > 0 && self.last_index_flush.elapsed() >= Duration::from_secs(5))
+        {
+            let _ = self.flush_index();
+        }
         Ok(())
     }
 
@@ -1196,14 +1454,31 @@ impl BlockLruCache {
 
     pub fn measure_disk_bytes_on_fs(&self) -> u64 {
         let Some(ref dir) = self.disk_dir else { return 0 };
-        let p = dir.join("ark-stream-l2.bin");
+        let p = dir.join(L2_RING_FILE_NAME);
         fs::metadata(p).map(|m| m.len()).unwrap_or(0)
     }
 }
 
-struct OriginRpcConn {
+impl Drop for BlockLruCache {
+    fn drop(&mut self) {
+        if self.dirty_writes > 0 {
+            let _ = self.flush_index();
+        }
+    }
+}
+
+struct TcpSocketPair {
     reader: BufReader<TcpStream>,
     writer: BufWriter<TcpStream>,
+}
+
+/// Auto-reconnecting persistent binary TCP RPC connection with exponential backoff.
+struct OriginRpcConn {
+    addr: SocketAddr,
+    conn: Option<TcpSocketPair>,
+    policy: RetryPolicy,
+    shutdown: Arc<AtomicBool>,
+    reconnects: u64,
 }
 
 struct WireBlock {
@@ -1211,50 +1486,107 @@ struct WireBlock {
     block_idx: u32,
     raw_len: u32,
     codec: WireCodec,
+    texwire: Option<TexWireMeta>,
     wire_bytes: Vec<u8>,
 }
 
 impl OriginRpcConn {
-    fn connect(addr: SocketAddr) -> io::Result<Self> {
-        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
-        stream.set_nodelay(true)?;
-        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(30)))?;
-        let read_s = stream.try_clone()?;
+    fn connect(addr: SocketAddr, policy: RetryPolicy, shutdown: Arc<AtomicBool>) -> io::Result<Self> {
+        let pair = Self::dial(addr, policy)?;
         Ok(Self {
+            addr,
+            conn: Some(pair),
+            policy,
+            shutdown,
+            reconnects: 0,
+        })
+    }
+
+    fn dial(addr: SocketAddr, policy: RetryPolicy) -> io::Result<TcpSocketPair> {
+        let stream = TcpStream::connect_timeout(&addr, policy.connect_timeout)?;
+        stream.set_nodelay(true)?;
+        stream.set_read_timeout(Some(policy.io_timeout))?;
+        stream.set_write_timeout(Some(policy.io_timeout))?;
+        let read_s = stream.try_clone()?;
+        Ok(TcpSocketPair {
             reader: BufReader::with_capacity(512 * 1024, read_s),
             writer: BufWriter::with_capacity(64 * 1024, stream),
         })
     }
 
+    fn execute_with_reconnect<T, F>(&mut self, mut op: F) -> io::Result<T>
+    where
+        F: FnMut(&mut TcpSocketPair) -> io::Result<T>,
+    {
+        let mut last_err: Option<io::Error> = None;
+        for attempt in 0..=self.policy.max_retries {
+            if attempt > 0 {
+                if self.shutdown.load(Ordering::Acquire) {
+                    break;
+                }
+                thread::sleep(self.policy.backoff_for(attempt - 1));
+            }
+            if self.conn.is_none() {
+                match Self::dial(self.addr, self.policy) {
+                    Ok(pair) => {
+                        if attempt > 0 {
+                            self.reconnects += 1;
+                        }
+                        self.conn = Some(pair);
+                    }
+                    Err(e) => {
+                        last_err = Some(e);
+                        continue;
+                    }
+                }
+            }
+            match op(self.conn.as_mut().unwrap()) {
+                Ok(v) => return Ok(v),
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                    self.conn = None;
+                    return Err(e);
+                }
+                Err(e) => {
+                    self.conn = None;
+                    last_err = Some(e);
+                }
+            }
+        }
+        Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "TCP origin disconnected")))
+    }
+
     fn fetch_file_table(&mut self) -> io::Result<(Vec<OriginFileMeta>, usize)> {
-        self.writer.write_all(&[OP_ORIGIN_FILE_TABLE])?;
-        self.writer.flush()?;
-        let mut status = [0u8; 1];
-        self.reader.read_exact(&mut status)?;
-        if status[0] != RESP_OK {
-            return Err(io::Error::new(io::ErrorKind::Other, "origin file table error"));
-        }
-        let raw_len = read_u32(&mut self.reader)? as usize;
-        let wire_len = read_u32(&mut self.reader)? as usize;
-        let mut zstd_buf = vec![0u8; wire_len];
-        self.reader.read_exact(&mut zstd_buf)?;
-        let raw = zstd_decompress_bytes(&zstd_buf)?;
-        if raw.len() != raw_len {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "file table size mismatch"));
-        }
-        Ok((decode_file_table(&raw)?, wire_len))
+        self.execute_with_reconnect(|pair| {
+            pair.writer.write_all(&[OP_ORIGIN_FILE_TABLE])?;
+            pair.writer.flush()?;
+            let mut status = [0u8; 1];
+            pair.reader.read_exact(&mut status)?;
+            if status[0] != RESP_OK {
+                return Err(io::Error::new(io::ErrorKind::Other, "origin file table error"));
+            }
+            let raw_len = read_u32(&mut pair.reader)? as usize;
+            let wire_len = read_u32(&mut pair.reader)? as usize;
+            let mut zstd_buf = vec![0u8; wire_len];
+            pair.reader.read_exact(&mut zstd_buf)?;
+            let raw = zstd_decompress_bytes(&zstd_buf)?;
+            if raw.len() != raw_len {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "file table size mismatch"));
+            }
+            Ok((decode_file_table(&raw)?, wire_len))
+        })
     }
 
     fn read_blocks(&mut self, reqs: &[(u32, u32)]) -> io::Result<Vec<WireBlock>> {
-        self.writer.write_all(&[OP_ORIGIN_READ_BLOCKS])?;
-        write_u32(&mut self.writer, reqs.len() as u32)?;
-        for &(fid, bidx) in reqs {
-            write_u32(&mut self.writer, fid)?;
-            write_u32(&mut self.writer, bidx)?;
-        }
-        self.writer.flush()?;
-        Self::read_wire_blocks(&mut self.reader)
+        self.execute_with_reconnect(|pair| {
+            pair.writer.write_all(&[OP_ORIGIN_READ_BLOCKS])?;
+            write_u32(&mut pair.writer, reqs.len() as u32)?;
+            for &(fid, bidx) in reqs {
+                write_u32(&mut pair.writer, fid)?;
+                write_u32(&mut pair.writer, bidx)?;
+            }
+            pair.writer.flush()?;
+            Self::read_wire_blocks(&mut pair.reader)
+        })
     }
 
     fn spatial_prefetch(
@@ -1267,18 +1599,20 @@ impl OriginRpcConn {
         max_blocks: u32,
         map_filter: &str,
     ) -> io::Result<Vec<WireBlock>> {
-        self.writer.write_all(&[OP_ORIGIN_SPATIAL_PREFETCH])?;
-        write_i32(&mut self.writer, x_cm)?;
-        write_i32(&mut self.writer, y_cm)?;
-        write_i32(&mut self.writer, vx_cm_s)?;
-        write_i32(&mut self.writer, vy_cm_s)?;
-        write_i32(&mut self.writer, radius_cm)?;
-        write_u32(&mut self.writer, max_blocks)?;
-        let mb = map_filter.as_bytes();
-        write_u16(&mut self.writer, mb.len().min(256) as u16)?;
-        self.writer.write_all(&mb[..mb.len().min(256)])?;
-        self.writer.flush()?;
-        Self::read_wire_blocks(&mut self.reader)
+        self.execute_with_reconnect(|pair| {
+            pair.writer.write_all(&[OP_ORIGIN_SPATIAL_PREFETCH])?;
+            write_i32(&mut pair.writer, x_cm)?;
+            write_i32(&mut pair.writer, y_cm)?;
+            write_i32(&mut pair.writer, vx_cm_s)?;
+            write_i32(&mut pair.writer, vy_cm_s)?;
+            write_i32(&mut pair.writer, radius_cm)?;
+            write_u32(&mut pair.writer, max_blocks)?;
+            let mb = map_filter.as_bytes();
+            write_u16(&mut pair.writer, mb.len().min(256) as u16)?;
+            pair.writer.write_all(&mb[..mb.len().min(256)])?;
+            pair.writer.flush()?;
+            Self::read_wire_blocks(&mut pair.reader)
+        })
     }
 
     fn read_wire_blocks(r: &mut impl Read) -> io::Result<Vec<WireBlock>> {
@@ -1296,6 +1630,13 @@ impl OriginRpcConn {
             let mut flag = [0u8; 1];
             r.read_exact(&mut flag)?;
             let codec = WireCodec::from_byte(flag[0])?;
+            let texwire = if codec.is_texwire() {
+                let mut raw_meta = [0u8; TexWireMeta::COMPACT_LEN];
+                r.read_exact(&mut raw_meta)?;
+                Some(TexWireMeta::decode_compact(&raw_meta)?)
+            } else {
+                None
+            };
             let wire_len = read_u32(r)? as usize;
             let mut wire_bytes = vec![0u8; wire_len];
             r.read_exact(&mut wire_bytes)?;
@@ -1304,6 +1645,7 @@ impl OriginRpcConn {
                 block_idx,
                 raw_len,
                 codec,
+                texwire,
                 wire_bytes,
             });
         }
@@ -1376,7 +1718,7 @@ impl LatencyReservoir {
 }
 
 /// Configuration for `OriginClient::connect`.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct OriginClientConfig {
     pub server_addr: String,
     pub base_dir: Option<String>,
@@ -1385,6 +1727,28 @@ pub struct OriginClientConfig {
     pub max_disk_bytes: usize,
     pub read_ahead_blocks: usize,
     pub enable_bg_prefetch: bool,
+    pub retry_policy: RetryPolicy,
+    /// Optional custom HTTP/HTTPS Range transport (e.g. WinHTTP TLS 1.3 for `https://` R2).
+    pub http_transport: Option<Arc<dyn HttpRangeTransport>>,
+    /// Optional `ark-texwire` decoder hook for AV1/Hybrid-VL/BCn-RDO texture chunk envelopes.
+    pub texwire_decoder: Option<Arc<dyn TexWireDecoder>>,
+}
+
+impl std::fmt::Debug for OriginClientConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OriginClientConfig")
+            .field("server_addr", &self.server_addr)
+            .field("base_dir", &self.base_dir)
+            .field("disk_cache_dir", &self.disk_cache_dir)
+            .field("max_ram_bytes", &self.max_ram_bytes)
+            .field("max_disk_bytes", &self.max_disk_bytes)
+            .field("read_ahead_blocks", &self.read_ahead_blocks)
+            .field("enable_bg_prefetch", &self.enable_bg_prefetch)
+            .field("retry_policy", &self.retry_policy)
+            .field("has_http_transport", &self.http_transport.is_some())
+            .field("has_texwire_decoder", &self.texwire_decoder.is_some())
+            .finish()
+    }
 }
 
 impl Default for OriginClientConfig {
@@ -1393,19 +1757,131 @@ impl Default for OriginClientConfig {
             server_addr: "127.0.0.1:17780".into(),
             base_dir: None,
             disk_cache_dir: None,
-            max_ram_bytes: 128 * 1024 * 1024,
-            max_disk_bytes: 1024 * 1024 * 1024, // 1 GiB default cap
-            read_ahead_blocks: 4,               // 1 MiB sequential read-ahead per RTT
+            max_ram_bytes: 256 * 1024 * 1024,
+            max_disk_bytes: DEFAULT_L2_DISK_MB * 1024 * 1024, // 3.0 GiB production default cap
+            read_ahead_blocks: 8,
             enable_bg_prefetch: true,
+            retry_policy: RetryPolicy::default(),
+            http_transport: None,
+            texwire_decoder: None,
         }
     }
+}
+
+enum OriginTransport {
+    Tcp(Mutex<OriginRpcConn>),
+    Http {
+        url: HttpOriginUrl,
+        transport: Arc<dyn HttpRangeTransport>,
+    },
+}
+
+enum BgTransport {
+    Tcp(OriginRpcConn),
+    Http {
+        url: HttpOriginUrl,
+        transport: Arc<dyn HttpRangeTransport>,
+        files: Arc<Vec<OriginFileMeta>>,
+    },
+}
+
+/// Fetches a contiguous block run `[first_blk..=last_blk]` of one file over HTTP `206` Range
+/// (or unpacks a `ChunkEnvelope` when the origin serves pre-packed / `ark-texwire` objects).
+fn fetch_http_block_run(
+    url: &HttpOriginUrl,
+    transport: &dyn HttpRangeTransport,
+    meta: &OriginFileMeta,
+    first_blk: u32,
+    last_blk: u32,
+    http_reqs: &AtomicU64,
+) -> io::Result<Vec<WireBlock>> {
+    let start_off = (first_blk as u64).saturating_mul(ORIGIN_BLOCK_SIZE as u64);
+    if start_off >= meta.size {
+        return Ok(Vec::new());
+    }
+    let end_off = ((last_blk as u64 + 1).saturating_mul(ORIGIN_BLOCK_SIZE as u64))
+        .min(meta.size)
+        .saturating_sub(1);
+    let req_path = url.request_path(&meta.rel_path);
+    http_reqs.fetch_add(1, Ordering::Relaxed);
+    let resp = transport.get(url, &req_path, Some((start_off, end_off)))?;
+    if resp.status != 206 && resp.status != 200 {
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            format!("HTTP {} for {} range {start_off}-{end_off}", resp.status, meta.rel_path),
+        ));
+    }
+
+    // Handle self-describing ChunkEnvelope objects (e.g. Cloudflare R2 `ark-texwire` textures).
+    if resp.is_chunk_envelope
+        || (resp.body.len() >= ChunkEnvelope::FIXED_HEADER_LEN
+            && &resp.body[0..4] == crate::texwire_meta::CHUNK_ENVELOPE_MAGIC
+            && resp.codec_header.is_some())
+    {
+        let env = ChunkEnvelope::decode(&resp.body)?;
+        return Ok(vec![WireBlock {
+            file_id: meta.file_id,
+            block_idx: first_blk,
+            raw_len: env.raw_len,
+            codec: env.codec,
+            texwire: env.texwire.or(resp.texwire_header),
+            wire_bytes: env.wire_bytes,
+        }]);
+    }
+
+    // Standard static HTTP Range object: slice body if origin responded 200 instead of 206.
+    let expected_len = (end_off - start_off + 1) as usize;
+    let slice: &[u8] = if resp.status == 206 {
+        if resp.body.len() < expected_len {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                format!(
+                    "short HTTP 206 range body for {}: got {} expected {expected_len}",
+                    meta.rel_path,
+                    resp.body.len()
+                ),
+            ));
+        }
+        &resp.body[..expected_len]
+    } else {
+        let s = start_off as usize;
+        let e = s.saturating_add(expected_len);
+        if resp.body.len() < e {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                format!("short HTTP 200 body for {}", meta.rel_path),
+            ));
+        }
+        &resp.body[s..e]
+    };
+
+    let mut out = Vec::with_capacity((last_blk - first_blk + 1) as usize);
+    let mut off = 0usize;
+    for bidx in first_blk..=last_blk {
+        if off >= slice.len() {
+            break;
+        }
+        let take = ORIGIN_BLOCK_SIZE.min(slice.len() - off);
+        let raw_chunk = &slice[off..off + take];
+        let (wire, codec) = compress_block_with(raw_chunk, WireCodec::Lz4)?;
+        out.push(WireBlock {
+            file_id: meta.file_id,
+            block_idx: bidx,
+            raw_len: take as u32,
+            codec,
+            texwire: None,
+            wire_bytes: wire,
+        });
+        off += take;
+    }
+    Ok(out)
 }
 
 /// Thread-safe streaming client shared across `FWindowsPlatformFile` hooks and all live
 /// `FStreamFileHandle` instances.
 pub struct OriginClient {
     base_dir: Option<String>,
-    files: Vec<OriginFileMeta>,
+    files: Arc<Vec<OriginFileMeta>>,
     by_lower: HashMap<String, u32>,
     dirs: HashSet<String>,
     dir_children: HashMap<String, Vec<DirChild>>,
@@ -1413,7 +1889,9 @@ pub struct OriginClient {
     catalog_wire_bytes: usize,
     read_ahead_blocks: usize,
 
-    fg_rpc: Mutex<OriginRpcConn>,
+    transport: OriginTransport,
+    texwire_decoder: Option<Arc<dyn TexWireDecoder>>,
+    shutdown_flag: Arc<AtomicBool>,
     cache: Arc<Mutex<BlockLruCache>>,
     latencies: Mutex<LatencyReservoir>,
     opened_unique: Mutex<HashSet<u32>>,
@@ -1425,6 +1903,9 @@ pub struct OriginClient {
     read_calls: AtomicU64,
     raw_bytes_served: AtomicU64,
     rpc_round_trips: AtomicU64,
+    http_range_requests: Arc<AtomicU64>,
+    texwire_decoded_blocks: Arc<AtomicU64>,
+    bg_tcp_reconnects: Arc<AtomicU64>,
 
     prefetch_q: Arc<(Mutex<(VecDeque<PrefetchTask>, bool)>, Condvar)>,
     prefetch_worker: Mutex<Option<JoinHandle<()>>>,
@@ -1432,27 +1913,71 @@ pub struct OriginClient {
 
 impl OriginClient {
     pub fn connect(cfg: OriginClientConfig) -> io::Result<Arc<Self>> {
-        let addr_str = cfg
-            .server_addr
-            .trim()
-            .trim_start_matches("tcp://")
-            .trim_start_matches("http://")
-            .trim_end_matches('/');
-        let addr = addr_str
-            .to_socket_addrs()?
-            .next()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("cannot resolve {addr_str}")))?;
+        let shutdown_flag = Arc::new(AtomicBool::new(false));
+        let http_range_requests = Arc::new(AtomicU64::new(0));
+        let texwire_decoded_blocks = Arc::new(AtomicU64::new(0));
+        let bg_tcp_reconnects = Arc::new(AtomicU64::new(0));
 
-        let mut fg_rpc = OriginRpcConn::connect(addr)?;
-        let (files, catalog_wire_bytes) = fg_rpc.fetch_file_table()?;
+        let (transport, files_vec, catalog_wire_bytes, bg_kind): (
+            OriginTransport,
+            Vec<OriginFileMeta>,
+            usize,
+            Option<SocketAddr>,
+        ) = if let Some(http_url) = HttpOriginUrl::parse(&cfg.server_addr) {
+            let http_t: Arc<dyn HttpRangeTransport> = cfg.http_transport.clone().unwrap_or_else(|| {
+                Arc::new(Http1KeepAliveTransport::new(
+                    cfg.retry_policy,
+                    Arc::clone(&shutdown_flag),
+                ))
+            });
+            let cat_path = http_url.request_path("catalog.bin.zst");
+            let resp = http_t.get(&http_url, &cat_path, None)?;
+            if resp.status != 200 {
+                return Err(io::Error::new(
+                    io::ErrorKind::Other,
+                    format!("HTTP {} fetching {cat_path}", resp.status),
+                ));
+            }
+            let wire_len = resp.body.len();
+            let raw = zstd_decompress_bytes(&resp.body)?;
+            let files_vec = decode_file_table(&raw)?;
+            (
+                OriginTransport::Http {
+                    url: http_url,
+                    transport: http_t,
+                },
+                files_vec,
+                wire_len,
+                None,
+            )
+        } else {
+            let addr_str = cfg
+                .server_addr
+                .trim()
+                .trim_start_matches("tcp://")
+                .trim_end_matches('/');
+            let addr = addr_str
+                .to_socket_addrs()?
+                .next()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("cannot resolve {addr_str}")))?;
+            let mut fg_rpc = OriginRpcConn::connect(addr, cfg.retry_policy, Arc::clone(&shutdown_flag))?;
+            let (files_vec, catalog_wire_bytes) = fg_rpc.fetch_file_table()?;
+            (
+                OriginTransport::Tcp(Mutex::new(fg_rpc)),
+                files_vec,
+                catalog_wire_bytes,
+                Some(addr),
+            )
+        };
 
-        let mut by_lower = HashMap::with_capacity(files.len());
+        let fp = catalog_fingerprint(&files_vec);
+        let mut by_lower = HashMap::with_capacity(files_vec.len());
         let mut dirs: HashSet<String> = HashSet::with_capacity(16_384);
         let mut dir_sets: HashMap<String, HashMap<String, DirChild>> = HashMap::with_capacity(16_384);
         let mut map_sublevels: HashMap<String, Vec<u32>> = HashMap::new();
         let mut dir_tiny_files: HashMap<String, Vec<u32>> = HashMap::with_capacity(8192);
 
-        for f in &files {
+        for f in &files_vec {
             by_lower.insert(f.lower_path.clone(), f.file_id);
             if let Some(group) = map_group_from_path(&f.lower_path) {
                 map_sublevels.entry(group).or_default().push(f.file_id);
@@ -1504,21 +2029,46 @@ impl OriginClient {
             })
             .collect();
 
-        let cache = Arc::new(Mutex::new(BlockLruCache::new(
+        let files = Arc::new(files_vec);
+        let cache = Arc::new(Mutex::new(BlockLruCache::open_with_fingerprint(
             cfg.disk_cache_dir,
             cfg.max_ram_bytes,
             cfg.max_disk_bytes,
+            fp,
         )?));
 
         let prefetch_q = Arc::new((Mutex::new((VecDeque::with_capacity(64), false)), Condvar::new()));
         let mut worker_handle = None;
         if cfg.enable_bg_prefetch {
-            if let Ok(bg_rpc) = OriginRpcConn::connect(addr) {
+            let bg_t = if let Some(addr) = bg_kind {
+                OriginRpcConn::connect(addr, cfg.retry_policy, Arc::clone(&shutdown_flag))
+                    .ok()
+                    .map(BgTransport::Tcp)
+            } else if let OriginTransport::Http { ref url, .. } = transport {
+                let t: Arc<dyn HttpRangeTransport> = cfg.http_transport.clone().unwrap_or_else(|| {
+                    Arc::new(Http1KeepAliveTransport::new(
+                        cfg.retry_policy,
+                        Arc::clone(&shutdown_flag),
+                    ))
+                });
+                Some(BgTransport::Http {
+                    url: url.clone(),
+                    transport: t,
+                    files: Arc::clone(&files),
+                })
+            } else {
+                None
+            };
+            if let Some(bg_transport) = bg_t {
                 let q = Arc::clone(&prefetch_q);
                 let c = Arc::clone(&cache);
+                let dec = cfg.texwire_decoder.clone();
+                let http_cnt = Arc::clone(&http_range_requests);
+                let tw_cnt = Arc::clone(&texwire_decoded_blocks);
+                let bg_rc = Arc::clone(&bg_tcp_reconnects);
                 if let Ok(h) = thread::Builder::new()
                     .name("ark-stream-prefetch".into())
-                    .spawn(move || bg_prefetch_loop(bg_rpc, q, c))
+                    .spawn(move || bg_prefetch_loop(bg_transport, q, c, dec, http_cnt, tw_cnt, bg_rc))
                 {
                     worker_handle = Some(h);
                 }
@@ -1534,7 +2084,9 @@ impl OriginClient {
             map_sublevels,
             catalog_wire_bytes,
             read_ahead_blocks: cfg.read_ahead_blocks,
-            fg_rpc: Mutex::new(fg_rpc),
+            transport,
+            texwire_decoder: cfg.texwire_decoder,
+            shutdown_flag,
             cache,
             latencies: Mutex::new(LatencyReservoir::new(16_384)),
             opened_unique: Mutex::new(HashSet::with_capacity(4096)),
@@ -1545,12 +2097,24 @@ impl OriginClient {
             read_calls: AtomicU64::new(0),
             raw_bytes_served: AtomicU64::new(0),
             rpc_round_trips: AtomicU64::new(1), // catalog fetch
+            http_range_requests,
+            texwire_decoded_blocks,
+            bg_tcp_reconnects,
             prefetch_q,
             prefetch_worker: Mutex::new(worker_handle),
         }))
     }
 
+    /// Explicitly persists the L2 ring cache index (`ark-stream-l2.idx`) to disk.
+    pub fn flush_cache_index(&self) -> io::Result<()> {
+        if let Ok(mut c) = self.cache.lock() {
+            c.flush_index()?;
+        }
+        Ok(())
+    }
+
     pub fn shutdown(&self) {
+        self.shutdown_flag.store(true, Ordering::Release);
         {
             let (lock, cvar) = &*self.prefetch_q;
             if let Ok(mut g) = lock.lock() {
@@ -1564,6 +2128,7 @@ impl OriginClient {
                 let _ = h.join();
             }
         }
+        let _ = self.flush_cache_index();
     }
 
     fn resolve_meta(&self, raw_path: &str) -> Option<&OriginFileMeta> {
@@ -1721,9 +2286,9 @@ impl OriginClient {
             .collect()
     }
 
-    /// Fetches missing blocks `[first_blk .. end_blk + adaptive_ra]` in ONE batched RPC,
-    /// decompresses outside the cache lock, and queues background lookahead ONLY on proven
-    /// sequential streams (eliminating read amplification on random `Seek`+`Read` mip/export fetches!).
+    /// Fetches missing blocks `[first_blk .. end_blk + adaptive_ra]` in ONE batched RPC or
+    /// coalesced HTTP `206` Range GET, decompresses/decodes outside the cache lock, and queues
+    /// background lookahead ONLY on proven sequential streams.
     fn fetch_blocks_batched(
         &self,
         file_id: u32,
@@ -1755,18 +2320,73 @@ impl OriginClient {
             return Ok(());
         }
 
-        let wire_blocks = {
-            let mut rpc = self.fg_rpc.lock().unwrap();
-            self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
-            rpc.read_blocks(&missing)?
+        let wire_blocks = match &self.transport {
+            OriginTransport::Tcp(rpc_mutex) => {
+                let mut rpc = rpc_mutex.lock().unwrap();
+                self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
+                rpc.read_blocks(&missing)?
+            }
+            OriginTransport::Http { url, transport } => {
+                let meta = self
+                    .files
+                    .get(file_id as usize)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "invalid file_id"))?;
+                // Coalesce contiguous missing block indices into minimal HTTP 206 Range GETs.
+                let mut all = Vec::with_capacity(missing.len());
+                let mut i = 0;
+                while i < missing.len() {
+                    let run_start = missing[i].1;
+                    let mut run_end = run_start;
+                    while i + 1 < missing.len() && missing[i + 1].1 == run_end + 1 {
+                        i += 1;
+                        run_end = missing[i].1;
+                    }
+                    self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
+                    let fetched = fetch_http_block_run(
+                        url,
+                        transport.as_ref(),
+                        meta,
+                        run_start,
+                        run_end,
+                        &self.http_range_requests,
+                    )?;
+                    all.extend(fetched);
+                    i += 1;
+                }
+                all
+            }
         };
 
-        // Decompress outside cache lock so background prefetch & other readers don't block.
+        // Decompress / decode outside cache lock so background prefetch & other readers don't block.
+        let dec_ref = self.texwire_decoder.as_deref();
         let mut decoded = Vec::with_capacity(wire_blocks.len());
         for wb in wire_blocks {
-            let raw = decompress_block_with(&wb.wire_bytes, wb.raw_len as usize, wb.codec)?;
-            let is_ra = wb.block_idx >= end_blk;
-            decoded.push((wb.file_id, wb.block_idx, Arc::new(raw), wb.wire_bytes, wb.codec, is_ra));
+            let raw = decompress_or_decode_block(
+                &wb.wire_bytes,
+                wb.raw_len as usize,
+                wb.codec,
+                wb.texwire.as_ref(),
+                dec_ref,
+            )?;
+            if wb.codec.is_texwire() {
+                self.texwire_decoded_blocks.fetch_add(1, Ordering::Relaxed);
+            }
+            // If an `ark-texwire` envelope decoded a multi-block texture, split into aligned 64 KiB blocks.
+            if wb.codec.is_texwire() && raw.len() > ORIGIN_BLOCK_SIZE {
+                let mut off = 0usize;
+                let mut bidx = wb.block_idx;
+                while off < raw.len() {
+                    let take = ORIGIN_BLOCK_SIZE.min(raw.len() - off);
+                    let slice = raw[off..off + take].to_vec();
+                    let is_ra = bidx >= end_blk;
+                    decoded.push((wb.file_id, bidx, Arc::new(slice), Vec::new(), wb.codec, is_ra));
+                    off += take;
+                    bidx += 1;
+                }
+            } else {
+                let is_ra = wb.block_idx >= end_blk;
+                decoded.push((wb.file_id, wb.block_idx, Arc::new(raw), wb.wire_bytes, wb.codec, is_ra));
+            }
         }
 
         {
@@ -1790,6 +2410,10 @@ impl OriginClient {
         let c = self.cache.lock().unwrap();
         let (samples, p50, p95, p99, max) = self.latencies.lock().unwrap().percentiles();
         let unique_opened = self.opened_unique.lock().map(|u| u.len() as u64).unwrap_or(0);
+        let fg_reconnects = match &self.transport {
+            OriginTransport::Tcp(rpc) => rpc.lock().map(|r| r.reconnects).unwrap_or(0),
+            OriginTransport::Http { transport, .. } => transport.reconnect_count(),
+        };
         OriginClientMetrics {
             catalog_files: self.files.len(),
             catalog_wire_bytes: self.catalog_wire_bytes,
@@ -1809,6 +2433,11 @@ impl OriginClient {
             l1_bytes: c.ram_bytes,
             l2_bytes: c.disk_bytes,
             l2_peak_bytes: c.l2_peak_bytes,
+            l2_restored_blocks: c.l2_restored_blocks,
+            l2_corrupt_recoveries: c.l2_corrupt_recoveries,
+            tcp_reconnects: fg_reconnects + self.bg_tcp_reconnects.load(Ordering::Relaxed),
+            http_range_requests: self.http_range_requests.load(Ordering::Relaxed),
+            texwire_decoded_blocks: self.texwire_decoded_blocks.load(Ordering::Relaxed),
             rpc_round_trips: self.rpc_round_trips.load(Ordering::Relaxed),
             latency_samples: samples,
             p50_us: p50,
@@ -1823,12 +2452,23 @@ impl OriginClient {
     }
 }
 
+impl Drop for OriginClient {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
 fn bg_prefetch_loop(
-    mut rpc: OriginRpcConn,
+    mut transport: BgTransport,
     queue: Arc<(Mutex<(VecDeque<PrefetchTask>, bool)>, Condvar)>,
     cache: Arc<Mutex<BlockLruCache>>,
+    texwire_decoder: Option<Arc<dyn TexWireDecoder>>,
+    http_range_requests: Arc<AtomicU64>,
+    texwire_decoded_blocks: Arc<AtomicU64>,
+    bg_tcp_reconnects: Arc<AtomicU64>,
 ) {
     let (lock, cvar) = &*queue;
+    let dec_ref = texwire_decoder.as_deref();
     loop {
         let task = {
             let Ok(mut g) = lock.lock() else { return };
@@ -1842,8 +2482,8 @@ fn bg_prefetch_loop(
             g.0.pop_front()
         };
         let Some(task) = task else { continue };
-        let wire_blocks = match task {
-            PrefetchTask::Blocks(reqs) => {
+        let wire_blocks = match (&mut transport, task) {
+            (BgTransport::Tcp(rpc), PrefetchTask::Blocks(reqs)) => {
                 let missing: Vec<(u32, u32)> = {
                     let Ok(c) = cache.lock() else { return };
                     reqs.into_iter()
@@ -1854,23 +2494,70 @@ fn bg_prefetch_loop(
                 if missing.is_empty() {
                     continue;
                 }
-                match rpc.read_blocks(&missing) {
+                let prev_rc = rpc.reconnects;
+                let res = rpc.read_blocks(&missing);
+                if rpc.reconnects > prev_rc {
+                    bg_tcp_reconnects.fetch_add(rpc.reconnects - prev_rc, Ordering::Relaxed);
+                }
+                match res {
                     Ok(v) => v,
-                    Err(_) => return,
+                    Err(_) => continue, // stay alive so later prefetch tasks recover after transient drop
                 }
             }
-            PrefetchTask::SpatialHint {
-                x_cm,
-                y_cm,
-                vx_cm_s,
-                vy_cm_s,
-                radius_cm,
-                max_blocks,
-                map_filter,
-            } => match rpc.spatial_prefetch(x_cm, y_cm, vx_cm_s, vy_cm_s, radius_cm, max_blocks, &map_filter) {
-                Ok(v) => v,
-                Err(_) => return,
-            },
+            (
+                BgTransport::Tcp(rpc),
+                PrefetchTask::SpatialHint {
+                    x_cm,
+                    y_cm,
+                    vx_cm_s,
+                    vy_cm_s,
+                    radius_cm,
+                    max_blocks,
+                    map_filter,
+                },
+            ) => {
+                let prev_rc = rpc.reconnects;
+                let res = rpc.spatial_prefetch(
+                    x_cm,
+                    y_cm,
+                    vx_cm_s,
+                    vy_cm_s,
+                    radius_cm,
+                    max_blocks,
+                    &map_filter,
+                );
+                if rpc.reconnects > prev_rc {
+                    bg_tcp_reconnects.fetch_add(rpc.reconnects - prev_rc, Ordering::Relaxed);
+                }
+                match res {
+                    Ok(v) => v,
+                    Err(_) => continue,
+                }
+            }
+            (BgTransport::Http { url, transport: ht, files }, PrefetchTask::Blocks(reqs)) => {
+                let missing: Vec<(u32, u32)> = {
+                    let Ok(c) = cache.lock() else { return };
+                    reqs.into_iter()
+                        .filter(|&(fid, bidx)| !c.contains_any(block_key(fid, bidx)))
+                        .take(16)
+                        .collect()
+                };
+                let mut out = Vec::new();
+                for (fid, bidx) in missing {
+                    if let Some(meta) = files.get(fid as usize) {
+                        if let Ok(v) =
+                            fetch_http_block_run(url, ht.as_ref(), meta, bidx, bidx, &http_range_requests)
+                        {
+                            out.extend(v);
+                        }
+                    }
+                }
+                out
+            }
+            (BgTransport::Http { .. }, PrefetchTask::SpatialHint { .. }) => {
+                // HTTP origins rank sublevels client-side via `sublevel_candidates` -> `Blocks`.
+                continue;
+            }
         };
 
         let mut decoded = Vec::with_capacity(wire_blocks.len());
@@ -1880,7 +2567,16 @@ fn bg_prefetch_loop(
             if already {
                 continue;
             }
-            if let Ok(raw) = decompress_block_with(&wb.wire_bytes, wb.raw_len as usize, wb.codec) {
+            if let Ok(raw) = decompress_or_decode_block(
+                &wb.wire_bytes,
+                wb.raw_len as usize,
+                wb.codec,
+                wb.texwire.as_ref(),
+                dec_ref,
+            ) {
+                if wb.codec.is_texwire() {
+                    texwire_decoded_blocks.fetch_add(1, Ordering::Relaxed);
+                }
                 decoded.push((key, Arc::new(raw), wb.wire_bytes, wb.codec));
             }
         }
@@ -2096,6 +2792,7 @@ mod tests {
             max_disk_bytes: cap_bytes,
             read_ahead_blocks: 2,
             enable_bg_prefetch: true,
+            ..Default::default()
         })
         .unwrap();
 
@@ -2164,5 +2861,445 @@ mod tests {
             map_group_from_path("shootergame/seekfreecontent/maps/theislandsubmaps/a1_far_wip.umap").as_deref(),
             Some("theislandsubmaps")
         );
+    }
+
+    fn make_test_corpus(root: &Path) -> Vec<(String, Vec<u8>)> {
+        let sub_dir = root.join("ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps");
+        let content_dir = root.join("ShooterGame/Content/PrimalEarth");
+        fs::create_dir_all(&sub_dir).unwrap();
+        fs::create_dir_all(&content_dir).unwrap();
+
+        let small: Vec<u8> = b"UE4_PACKAGE_HEADER_PERSIST_TEST".repeat(128);
+        let mut medium = vec![0u8; 320 * 1024 + 91];
+        for (i, b) in medium.iter_mut().enumerate() {
+            *b = ((i.wrapping_mul(29) ^ (i >> 3)) & 0xff) as u8;
+        }
+        let mut noisy = vec![0u8; 256 * 1024 + 17];
+        let mut rng: u64 = 0x1234_5678_9abc_def1;
+        for b in &mut noisy {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            *b = (rng & 0xff) as u8;
+        }
+
+        fs::write(sub_dir.join("A1_Far_WIP.umap"), &medium).unwrap();
+        fs::write(sub_dir.join("B2_Near_WIP.umap"), &noisy).unwrap();
+        fs::write(content_dir.join("Small.uasset"), &small).unwrap();
+
+        vec![
+            ("ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/A1_Far_WIP.umap".into(), medium),
+            ("ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/B2_Near_WIP.umap".into(), noisy),
+            ("ShooterGame/Content/PrimalEarth/Small.uasset".into(), small),
+        ]
+    }
+
+    fn read_all_4k(client: &Arc<OriginClient>, path: &str) -> Vec<u8> {
+        let mut fh = client.open_read(path).expect("missing virtual file");
+        let expected_len = fh.size() as usize;
+        let mut out = Vec::with_capacity(expected_len);
+        let mut buf = [0u8; 4096];
+        while (fh.tell() as usize) < expected_len {
+            let rem = expected_len - fh.tell() as usize;
+            let n = rem.min(buf.len());
+            assert!(fh.read(&mut buf[..n]), "read failed for {path} at {}", fh.tell());
+            out.extend_from_slice(&buf[..n]);
+        }
+        assert!(!fh.read(&mut [0u8; 1]));
+        out
+    }
+
+    #[test]
+    fn persistent_l2_ring_index_reloads_100pct_warm_hit_zero_origin_fetches_and_enforces_cap() {
+        let base = std::env::temp_dir().join(format!("ark-l2-persist-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("ARK");
+        let cache_dir = base.join("L2Cache");
+        let corpus = make_test_corpus(&root);
+
+        let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let mut srv1 = OriginServerHandle::start(Arc::clone(&idx), "127.0.0.1:0", NetProfile::LAN, 4 * 1024 * 1024).unwrap();
+
+        // Run 1 (cold): stream full corpus into a 2 MiB L2 cap, persist index on shutdown.
+        let cap_full = 2 * 1024 * 1024;
+        {
+            let c1 = OriginClient::connect(OriginClientConfig {
+                server_addr: srv1.addr.to_string(),
+                disk_cache_dir: Some(cache_dir.clone()),
+                max_ram_bytes: 4 * 1024 * 1024,
+                max_disk_bytes: cap_full,
+                read_ahead_blocks: 2,
+                enable_bg_prefetch: false,
+                ..Default::default()
+            })
+            .unwrap();
+            for (path, expected) in &corpus {
+                let got = read_all_4k(&c1, path);
+                assert_eq!(Sha256::digest(&got), Sha256::digest(expected));
+            }
+            assert!(c1.measure_disk_bytes_on_fs() <= cap_full as u64);
+            c1.shutdown();
+        }
+        assert!(cache_dir.join(L2_INDEX_FILE_NAME).exists(), "ark-stream-l2.idx must be persisted");
+        assert!(cache_dir.join(L2_RING_FILE_NAME).exists(), "ark-stream-l2.bin must exist");
+        srv1.stop();
+
+        // Run 2 (simulated fresh process restart against a fresh OriginServer):
+        // Expect 100% warm cache hit rate, ZERO origin block fetches, and bit-exact SHA-256!
+        let idx2 = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let mut srv2 = OriginServerHandle::start(idx2, "127.0.0.1:0", NetProfile::LAN, 4 * 1024 * 1024).unwrap();
+        {
+            let c2 = OriginClient::connect(OriginClientConfig {
+                server_addr: srv2.addr.to_string(),
+                disk_cache_dir: Some(cache_dir.clone()),
+                max_ram_bytes: 4 * 1024 * 1024,
+                max_disk_bytes: cap_full,
+                read_ahead_blocks: 2,
+                enable_bg_prefetch: false,
+                ..Default::default()
+            })
+            .unwrap();
+            let pre = c2.metrics();
+            assert!(pre.l2_restored_blocks >= 10, "expected persisted L2 blocks, got {}", pre.l2_restored_blocks);
+            assert_eq!(pre.l2_corrupt_recoveries, 0);
+
+            for (path, expected) in &corpus {
+                let got = read_all_4k(&c2, path);
+                assert_eq!(Sha256::digest(&got), Sha256::digest(expected));
+            }
+            let m2 = c2.metrics();
+            assert_eq!(m2.net_misses, 0, "warm restart must have 0 net misses");
+            assert_eq!(m2.hit_rate_pct(), 100.0, "warm restart must hit 100% cache");
+            assert!(m2.l2_disk_hits >= 10, "must serve persisted blocks from L2 disk");
+            assert_eq!(
+                srv2.stats.blocks_sent.load(Ordering::Relaxed),
+                0,
+                "warm restart must perform ZERO origin block fetches"
+            );
+            assert!(c2.measure_disk_bytes_on_fs() <= cap_full as u64);
+            c2.shutdown();
+        }
+
+        // Run 3: Shrinking hard disk cap below existing ring size cleanly resets & enforces new cap.
+        let small_cap = 160 * 1024;
+        {
+            let c3 = OriginClient::connect(OriginClientConfig {
+                server_addr: srv2.addr.to_string(),
+                disk_cache_dir: Some(cache_dir.clone()),
+                max_ram_bytes: 4 * 1024 * 1024,
+                max_disk_bytes: small_cap,
+                read_ahead_blocks: 0,
+                enable_bg_prefetch: false,
+                ..Default::default()
+            })
+            .unwrap();
+            for (path, expected) in &corpus {
+                let got = read_all_4k(&c3, path);
+                assert_eq!(Sha256::digest(&got), Sha256::digest(expected));
+            }
+            let on_fs = c3.measure_disk_bytes_on_fs();
+            assert!(on_fs <= small_cap as u64, "hard cap violated: {on_fs} > {small_cap}");
+            c3.shutdown();
+        }
+
+        srv2.stop();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn corrupt_l2_index_recovers_cleanly_without_dropping_reads() {
+        let base = std::env::temp_dir().join(format!("ark-l2-corrupt-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("ARK");
+        let cache_dir = base.join("L2Cache");
+        let corpus = make_test_corpus(&root);
+
+        let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let mut srv = OriginServerHandle::start(idx, "127.0.0.1:0", NetProfile::LAN, 4 * 1024 * 1024).unwrap();
+
+        let cap = 2 * 1024 * 1024;
+        // Seed valid L2 index first.
+        {
+            let c = OriginClient::connect(OriginClientConfig {
+                server_addr: srv.addr.to_string(),
+                disk_cache_dir: Some(cache_dir.clone()),
+                max_ram_bytes: 4 * 1024 * 1024,
+                max_disk_bytes: cap,
+                read_ahead_blocks: 0,
+                enable_bg_prefetch: false,
+                ..Default::default()
+            })
+            .unwrap();
+            let got = read_all_4k(&c, &corpus[0].0);
+            assert_eq!(Sha256::digest(&got), Sha256::digest(&corpus[0].1));
+            c.shutdown();
+        }
+
+        let idx_path = cache_dir.join(L2_INDEX_FILE_NAME);
+
+        // Corrupt mode A: single-bit flip in index body (SHA-256 mismatch)
+        {
+            let mut raw = fs::read(&idx_path).unwrap();
+            let last = raw.len() - 1;
+            raw[last] ^= 0x04;
+            fs::write(&idx_path, &raw).unwrap();
+
+            let c = OriginClient::connect(OriginClientConfig {
+                server_addr: srv.addr.to_string(),
+                disk_cache_dir: Some(cache_dir.clone()),
+                max_ram_bytes: 4 * 1024 * 1024,
+                max_disk_bytes: cap,
+                read_ahead_blocks: 0,
+                enable_bg_prefetch: false,
+                ..Default::default()
+            })
+            .unwrap();
+            assert_eq!(c.metrics().l2_corrupt_recoveries, 1);
+            assert_eq!(c.metrics().l2_restored_blocks, 0);
+            let got = read_all_4k(&c, &corpus[0].0);
+            assert_eq!(Sha256::digest(&got), Sha256::digest(&corpus[0].1));
+            c.shutdown();
+        }
+
+        // Corrupt mode B: truncated garbage index
+        {
+            fs::write(&idx_path, b"BADMAGIC_TRUNCATED").unwrap();
+            let c = OriginClient::connect(OriginClientConfig {
+                server_addr: srv.addr.to_string(),
+                disk_cache_dir: Some(cache_dir.clone()),
+                max_ram_bytes: 4 * 1024 * 1024,
+                max_disk_bytes: cap,
+                read_ahead_blocks: 0,
+                enable_bg_prefetch: false,
+                ..Default::default()
+            })
+            .unwrap();
+            assert_eq!(c.metrics().l2_corrupt_recoveries, 1);
+            let got = read_all_4k(&c, &corpus[1].0);
+            assert_eq!(Sha256::digest(&got), Sha256::digest(&corpus[1].1));
+            c.shutdown();
+        }
+
+        srv.stop();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn tcp_auto_reconnects_after_mid_stream_server_restart_with_zero_dropped_reads() {
+        let base = std::env::temp_dir().join(format!("ark-tcp-reconnect-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("ARK");
+        let sub_dir = root.join("ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps");
+        fs::create_dir_all(&sub_dir).unwrap();
+
+        // 768 KiB multi-block payload (12 distinct 64 KiB blocks)
+        let payload: Vec<u8> = (0usize..(768 * 1024 + 55))
+            .map(|i| ((i.wrapping_mul(37) ^ (i >> 6)) & 0xff) as u8)
+            .collect();
+        fs::write(sub_dir.join("A1_Reconnect.umap"), &payload).unwrap();
+
+        let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let mut srv1 = OriginServerHandle::start(Arc::clone(&idx), "127.0.0.1:0", NetProfile::LAN, 4 * 1024 * 1024).unwrap();
+        let bound_addr = srv1.addr;
+
+        let client = OriginClient::connect(OriginClientConfig {
+            server_addr: bound_addr.to_string(),
+            disk_cache_dir: None,
+            max_ram_bytes: 4 * 1024 * 1024,
+            max_disk_bytes: 0,
+            read_ahead_blocks: 0, // force distinct RPCs across halves
+            enable_bg_prefetch: false,
+            retry_policy: RetryPolicy {
+                max_retries: 6,
+                initial_backoff_ms: 40,
+                max_backoff_ms: 400,
+                connect_timeout: Duration::from_secs(2),
+                io_timeout: Duration::from_secs(5),
+            },
+            ..Default::default()
+        })
+        .unwrap();
+
+        let path = "ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/A1_Reconnect.umap";
+        let mut fh = client.open_read(path).unwrap();
+        let first_half = 256 * 1024usize;
+        let mut got = vec![0u8; payload.len()];
+        assert!(fh.read(&mut got[..first_half]));
+
+        // Kill the server completely mid-stream (breaks the persistent TCP socket!).
+        srv1.stop();
+
+        // Restart a brand-new server on the exact same port 90 ms later while the client is retrying!
+        let idx_bg = Arc::clone(&idx);
+        let restart_thread = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(90));
+            OriginServerHandle::start(idx_bg, &bound_addr.to_string(), NetProfile::LAN, 4 * 1024 * 1024)
+                .expect("failed to restart origin server on same port")
+        });
+
+        // Continue reading the rest of the file in 16 KiB slices -> MUST transparently reconnect with ZERO dropped reads!
+        let mut pos = first_half;
+        while pos < payload.len() {
+            let n = (payload.len() - pos).min(16 * 1024);
+            assert!(
+                fh.read(&mut got[pos..pos + n]),
+                "read dropped at offset {pos} during mid-stream server restart!"
+            );
+            pos += n;
+        }
+        assert_eq!(Sha256::digest(&got), Sha256::digest(&payload));
+
+        let m = client.metrics();
+        assert!(
+            m.tcp_reconnects >= 1,
+            "expected >=1 automatic TCP reconnect, got {}",
+            m.tcp_reconnects
+        );
+
+        let mut srv2 = restart_thread.join().unwrap();
+        client.shutdown();
+        srv2.stop();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    struct MockTexWireDecoder;
+    impl TexWireDecoder for MockTexWireDecoder {
+        fn decode_to_raw(
+            &self,
+            codec: WireCodec,
+            wire_bytes: &[u8],
+            raw_len: usize,
+            meta: &TexWireMeta,
+        ) -> io::Result<Vec<u8>> {
+            assert_eq!(codec, WireCodec::TexWireHybridVl);
+            assert_eq!(meta.pixel_format, TexWirePixelFormat::Bc5);
+            assert_eq!(meta.role, TexWireRole::NormalBc5);
+            let mut out = zstd_decompress_bytes(wire_bytes)?;
+            for b in &mut out {
+                *b ^= 0x5A;
+            }
+            if out.len() != raw_len {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "len mismatch"));
+            }
+            Ok(out)
+        }
+    }
+
+    #[test]
+    fn http_206_range_origin_client_bit_exact_parity_and_texwire_envelope() {
+        use crate::http_origin::HttpOriginServerHandle;
+
+        let base = std::env::temp_dir().join(format!("ark-http-range-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("ARK");
+        let cache_dir = base.join("HttpL2Cache");
+        let mut corpus = make_test_corpus(&root);
+
+        // Add a real-sized Texture2D placeholder whose R2 object is served as an `ark-texwire` ChunkEnvelope!
+        let tex_rel = "ShooterGame/Content/PrimalEarth/T_Rex_N.uasset";
+        let tex_raw: Vec<u8> = (0usize..(128 * 1024))
+            .map(|i| ((i.wrapping_mul(11) ^ (i >> 2)) & 0xff) as u8)
+            .collect();
+        fs::write(root.join(tex_rel), &tex_raw).unwrap();
+
+        let tex_transformed: Vec<u8> = tex_raw.iter().map(|b| b ^ 0x5A).collect();
+        let tex_wire = zstd_compress_bytes(&tex_transformed, DEFAULT_ZSTD_LEVEL).unwrap();
+        let tex_env = ChunkEnvelope {
+            codec: WireCodec::TexWireHybridVl,
+            raw_len: tex_raw.len() as u32,
+            texwire: Some(TexWireMeta {
+                pixel_format: TexWirePixelFormat::Bc5,
+                role: TexWireRole::NormalBc5,
+                mip_index: 0,
+                width: 512,
+                height: 256,
+                is_residual: false,
+                has_active_alpha: false,
+            }),
+            wire_bytes: tex_wire,
+        };
+        let mut envelopes = HashMap::new();
+        envelopes.insert(tex_rel.to_ascii_lowercase(), tex_env);
+
+        let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let mut http_srv = HttpOriginServerHandle::start_with_envelopes(idx, "127.0.0.1:0", envelopes).unwrap();
+
+        let cap = 2 * 1024 * 1024;
+        {
+            let client = OriginClient::connect(OriginClientConfig {
+                server_addr: http_srv.url.clone(),
+                disk_cache_dir: Some(cache_dir.clone()),
+                max_ram_bytes: 4 * 1024 * 1024,
+                max_disk_bytes: cap,
+                read_ahead_blocks: 4,
+                enable_bg_prefetch: false,
+                texwire_decoder: Some(Arc::new(MockTexWireDecoder)),
+                ..Default::default()
+            })
+            .unwrap();
+
+            // 1) Bit-exact HTTP 206 Range parity for regular multi-block assets
+            for (path, expected) in &corpus {
+                let got = read_all_4k(&client, path);
+                assert_eq!(Sha256::digest(&got), Sha256::digest(expected));
+            }
+            // Random Seek + SeekFromEnd on HTTP Range asset
+            let mut fh = client.open_read(&corpus[0].0).unwrap();
+            assert!(fh.seek_from_end(-2048));
+            let mut tail = vec![0u8; 2048];
+            assert!(fh.read(&mut tail));
+            assert_eq!(tail, corpus[0].1[corpus[0].1.len() - 2048..]);
+
+            // 2) `ark-texwire` ChunkEnvelope decode + bit-exact parity
+            let got_tex = read_all_4k(&client, tex_rel);
+            assert_eq!(Sha256::digest(&got_tex), Sha256::digest(&tex_raw));
+
+            let m = client.metrics();
+            assert!(http_srv.stats.range_206_requests.load(Ordering::Relaxed) >= 3);
+            assert!(m.http_range_requests >= 4);
+            assert_eq!(m.texwire_decoded_blocks, 1);
+            client.shutdown();
+        }
+
+        // 3) Restart HTTP client against same cache dir -> 100% warm L2 hit, 0 new HTTP Range GETs!
+        corpus.push((tex_rel.to_string(), tex_raw));
+        let before_reqs = http_srv.stats.requests.load(Ordering::Relaxed);
+        {
+            let client2 = OriginClient::connect(OriginClientConfig {
+                server_addr: http_srv.url.clone(),
+                disk_cache_dir: Some(cache_dir.clone()),
+                max_ram_bytes: 4 * 1024 * 1024,
+                max_disk_bytes: cap,
+                read_ahead_blocks: 4,
+                enable_bg_prefetch: false,
+                texwire_decoder: Some(Arc::new(MockTexWireDecoder)),
+                ..Default::default()
+            })
+            .unwrap();
+            for (path, expected) in &corpus {
+                let got = read_all_4k(&client2, path);
+                assert_eq!(Sha256::digest(&got), Sha256::digest(expected));
+            }
+            let m2 = client2.metrics();
+            assert_eq!(m2.net_misses, 0);
+            assert_eq!(m2.hit_rate_pct(), 100.0);
+            assert_eq!(m2.http_range_requests, 0);
+            // Only 1 catalog request on connect, 0 block range requests!
+            assert_eq!(http_srv.stats.requests.load(Ordering::Relaxed), before_reqs + 1);
+            client2.shutdown();
+        }
+
+        http_srv.stop();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn default_l2_cap_is_3_gib_and_env_configurable() {
+        assert_eq!(DEFAULT_L2_DISK_MB, 3072);
+        assert_eq!(OriginClientConfig::default().max_disk_bytes, 3 * 1024 * 1024 * 1024);
+        assert_eq!(resolve_l2_disk_mb_from(None, None, None), 3072);
+        assert_eq!(resolve_l2_disk_mb_from(None, Some("4096"), Some("1024")), 4096);
+        assert_eq!(resolve_l2_disk_mb_from(None, None, Some("2048")), 2048);
+        assert_eq!(resolve_l2_disk_mb_from(Some("512"), Some("4096"), None), 512);
     }
 }

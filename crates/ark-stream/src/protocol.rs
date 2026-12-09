@@ -6,6 +6,8 @@
 
 use std::io::{self, Read, Write};
 
+use crate::texwire_meta::{TexWireMeta, WireCodec};
+
 pub const OP_GET_CATALOG: u8 = 1;
 pub const OP_FETCH_CHUNKS: u8 = 2;
 pub const OP_SPATIAL_HINT: u8 = 3;
@@ -35,7 +37,22 @@ pub struct WireChunk {
     pub hash: [u8; 32],
     pub raw_len: u32,
     pub is_zstd: bool,
+    pub codec: WireCodec,
+    pub texwire: Option<TexWireMeta>,
     pub wire_bytes: Vec<u8>,
+}
+
+impl WireChunk {
+    pub fn standard(hash: [u8; 32], raw_len: u32, is_zstd: bool, wire_bytes: Vec<u8>) -> Self {
+        Self {
+            hash,
+            raw_len,
+            is_zstd,
+            codec: if is_zstd { WireCodec::Zstd } else { WireCodec::Raw },
+            texwire: None,
+            wire_bytes,
+        }
+    }
 }
 
 pub fn write_u32(w: &mut impl Write, v: u32) -> io::Result<()> {
@@ -130,7 +147,16 @@ pub fn write_chunks_response(w: &mut impl Write, chunks: &[WireChunk]) -> io::Re
     for c in chunks {
         w.write_all(&c.hash)?;
         write_u32(w, c.raw_len)?;
-        w.write_all(&[u8::from(c.is_zstd)])?;
+        w.write_all(&[c.codec as u8])?;
+        if c.codec.is_texwire() {
+            let meta = c.texwire.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "texwire chunk missing TexWireMeta",
+                )
+            })?;
+            w.write_all(&meta.encode_compact())?;
+        }
         write_u32(w, c.wire_bytes.len() as u32)?;
         w.write_all(&c.wire_bytes)?;
     }
@@ -151,13 +177,23 @@ pub fn read_chunks_response(r: &mut impl Read) -> io::Result<Vec<WireChunk>> {
         let raw_len = read_u32(r)?;
         let mut flag = [0u8; 1];
         r.read_exact(&mut flag)?;
+        let codec = WireCodec::from_byte(flag[0])?;
+        let texwire = if codec.is_texwire() {
+            let mut raw_meta = [0u8; TexWireMeta::COMPACT_LEN];
+            r.read_exact(&mut raw_meta)?;
+            Some(TexWireMeta::decode_compact(&raw_meta)?)
+        } else {
+            None
+        };
         let wire_len = read_u32(r)? as usize;
         let mut wire_bytes = vec![0u8; wire_len];
         r.read_exact(&mut wire_bytes)?;
         out.push(WireChunk {
             hash,
             raw_len,
-            is_zstd: flag[0] != 0,
+            is_zstd: codec == WireCodec::Zstd,
+            codec,
+            texwire,
             wire_bytes,
         });
     }

@@ -7,9 +7,11 @@
 
 pub mod cache;
 pub mod chunker;
+pub mod http_origin;
 pub mod origin;
 pub mod protocol;
 pub mod server;
+pub mod texwire_meta;
 pub mod vfs;
 
 use serde::{Deserialize, Serialize};
