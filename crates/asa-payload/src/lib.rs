@@ -9,6 +9,7 @@ pub mod perf_fixes;
 pub mod profiler;
 pub mod telemetry;
 pub mod uobject_census;
+pub mod visibility;
 mod win32;
 
 static HOST_PTR: AtomicUsize = AtomicUsize::new(0);
@@ -48,6 +49,7 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
     let enable_fixes = build_match && std::env::var("ASA_NO_FIXES").ok().as_deref() != Some("1");
     if enable_fixes {
         perf_fixes::install(h);
+        visibility::install(h);
     }
 
     if build_match && std::env::var("ASA_TELEMETRY").ok().as_deref() == Some("1") {
@@ -88,6 +90,7 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
 pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     log("asa_payload_shutdown");
     perf_fixes::flush_stats();
+    visibility::flush_stats();
     telemetry::flush();
     profiler::stop_profiler();
     0

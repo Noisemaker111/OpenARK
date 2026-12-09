@@ -332,6 +332,36 @@ pub mod hooks {
         rva: 0x0551_9894,
         expected_bytes: &[0x4C, 0x89, 0xAD, 0xF0, 0x05, 0x00, 0x00],
     };
+
+    /// `IsStructureHibernationEnabled` (`0x05B47BB0`) CLI check `call FParse::Param(cmdline, L"structurehibernation")`.
+    /// Patching `E8 E4 78 8C FB -> B0 01 90 90 90` (`mov al, 1; nop*3`) unlocks Wildcard's compiled-in
+    /// multiplayer `StructureHibernation` (while still honoring `-preventhibernation` / `-preventstructurehibernation`).
+    pub const STRUCTURE_HIBERNATION_GATE: TargetSpec = TargetSpec {
+        name: "IsStructureHibernationEnabled_Gate",
+        rva: 0x05B4_7C07,
+        expected_bytes: &[0xE8, 0xE4, 0x78, 0x8C, 0xFB],
+    };
+
+    /// `AShooterGameState::UpdatePlayerHeatMap` (`0x0558CEB0`, called 30 Hz from `AShooterGameState::Tick`).
+    /// 14 RIP-independent bytes: mov [rsp+10h],rbx; mov [rsp+18h],rbp; push rsi,rdi,r14
+    pub const UPDATE_PLAYER_HEATMAP: TargetSpec = TargetSpec {
+        name: "AShooterGameState::UpdatePlayerHeatMap",
+        rva: 0x0558_CEB0,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56,
+        ],
+    };
+
+    /// `FNiagaraWorldManager::Tick` (`0x04959840`, invoked across tick groups via `ExecuteTick` `0x049441A0`).
+    /// 15 RIP-independent bytes: mov [rsp+10h],edx; mov [rsp+8],rcx; push rbx,rdi,r12,r15
+    pub const NIAGARA_WORLD_MANAGER_TICK: TargetSpec = TargetSpec {
+        name: "FNiagaraWorldManager::Tick",
+        rva: 0x0495_9840,
+        expected_bytes: &[
+            0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4C, 0x24, 0x08, 0x53, 0x57, 0x41, 0x54, 0x41,
+            0x57,
+        ],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -361,6 +391,9 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::ACTOR_GET_CUSTOM_LIST_OWNER_FN,
     hooks::GET_NUM_CUSTOM_ACTORS_FN,
     hooks::INIT_GAME_PRELOAD_TIMER,
+    hooks::STRUCTURE_HIBERNATION_GATE,
+    hooks::UPDATE_PLAYER_HEATMAP,
+    hooks::NIAGARA_WORLD_MANAGER_TICK,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.
