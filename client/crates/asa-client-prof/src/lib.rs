@@ -3,6 +3,8 @@
 pub mod cold_store;
 pub mod gate;
 pub mod hooks;
+pub mod mem_audit;
+pub mod mem_fixes;
 pub mod metrics;
 pub mod runtime;
 pub mod sampler;
@@ -72,7 +74,9 @@ mod win_entry {
             crate::runtime::record_main_thread_id();
             if check_gate_in_process() == GateDecision::Allowed {
                 ACTIVE.store(true, Ordering::Release);
-                // Loader-lock safe: no-op unless ASA_VIRTUAL_UCAS_URL is set; patches KERNEL32 IAT only (zero DLL loads/threads/I/O).
+                // Loader-lock safe: no-op unless env vars are set; patches KERNEL32 IAT + verified byte-patches only (zero DLL loads/threads/I/O).
+                crate::mem_audit::ensure_installed_in_dllmain();
+                crate::mem_fixes::ensure_installed_in_dllmain();
                 crate::virtual_ucas::ensure_installed();
             }
         } else if reason == DLL_PROCESS_DETACH {

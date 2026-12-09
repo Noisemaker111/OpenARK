@@ -33,8 +33,12 @@ pub mod helpers {
     /// Offset of `IConsoleVariable*` inside both `TAutoConsoleVariable<T>` and `FAutoConsoleVariableRef`.
     pub const CVAR_WRAPPER_PTR_OFF: usize = 0x08;
 
-    /// `UDLSSLibrary::IsDLSSSupported` cached flag (`0x04C14954`).
+    /// `UDLSSLibrary::IsDLSSSupported` cached-queried flag (`0x04C14A90`, 1 = queried, NOT support status!).
     pub const DLSS_SUPPORTED_FLAG_RVA: u32 = 0x0DF5_9A31;
+    /// Actual `EDLSSSupport` enum (`0x04C14A3E`, `0 = Supported`, `1..7 = Unsupported/Driver/HW`).
+    pub const DLSS_SUPPORT_ENUM_RVA: u32 = 0x0D9F_C8D1;
+    /// Actual current `UDLSSMode` enum (`0x04C14757`).
+    pub const DLSS_MODE_ENUM_RVA: u32 = 0x0D9F_C8B8;
 
     /// `ECVF_SetByConsole` priority (matches `0x06494EE0` & `0x04C339B3` so GameSetting/Scalability cannot override).
     pub const ECVF_SET_BY_CONSOLE: u32 = 0x0E00_0000;
@@ -56,6 +60,20 @@ pub mod helpers {
     /// `UEngine::HandleOpenCommand(UEngine* this, const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld)`
     /// vtable byte offset verified at `0x03864BDA` (`call qword ptr [rax+4D0h]` under `L"OPEN"`).
     pub const UENGINE_VTABLE_HANDLE_OPEN_OFF: usize = 0x4D0;
+
+    /// `IConsoleManager::Get() -> IConsoleManager*` (`0x01560A10`, 20B, 14,025 callers).
+    pub const ICONSOLE_MANAGER_GET_RVA: u32 = 0x0156_0A10;
+    pub const ICONSOLE_MANAGER_GET_PROLOGUE: &[u8] = &[
+        0x48, 0x83, 0xEC, 0x38, 0x48, 0x8B, 0x05, 0xB5, 0x95, 0x7D, 0x0C, 0x48, 0x85, 0xC0,
+    ];
+    /// `IConsoleManager::FindConsoleVariable(const TCHAR* Name, bool bTrackFrequentCalls)` vtable offset (`0x04C0EF41`).
+    pub const ICONSOLE_MANAGER_FIND_CVAR_VTABLE_OFF: usize = 0xE0;
+    /// `GRHIVendorId` (`0x0DDBE7A8`, `0x10DE` = NVIDIA).
+    pub const GRHI_VENDOR_ID_RVA: u32 = 0x0DDB_E7A8;
+    /// `NGXD3D12RHI` Proton/Wine device QueryInterface flag (`0x0DF59079`).
+    pub const NGX_PROTON_FLAG_RVA: u32 = 0x0DF5_9079;
+    /// `GetDefault<UDLSSSettings>() -> UDLSSSettings*` (`0x04C102B0`; `+0x31` = `bEnableDLSSD3D12`).
+    pub const GET_DLSS_SETTINGS_RVA: u32 = 0x04C1_02B0;
 }
 
 /// Verified x64 inline detour specification checked offline (against `ArkAscended.exe`) and at runtime before patching.
@@ -120,6 +138,96 @@ pub const ALL_CLIENT_HOOKS: &[ClientDetourSpec] = &[
     HOOK_ENABLE_DLSS,
     HOOK_ENGINE_TICK,
 ];
+
+/// Read-only counter-trampoline probes (zero register/stack clobber) proving live DLSS vs TSR execution.
+/// `FDLSSSceneViewFamilyUpscaler::AddPasses` (`0x04C0CE90`, 15 RIP-free prologue bytes).
+pub const PROBE_DLSS_ADD_PASSES: ClientDetourSpec = ClientDetourSpec {
+    name: "FDLSSSceneViewFamilyUpscaler::AddPasses",
+    rva: 0x04C0_CE90,
+    expected_bytes: &[
+        0x48, 0x8B, 0xC4, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
+    ],
+    rip_rel: None,
+};
+
+/// `NVSDK_NGX_D3D12_EvaluateFeature` (`0x0A3636F0`, 14 bytes, RIP-rel load of fn ptr `[0x0DD1B2F0]` at `10..14`).
+pub const PROBE_NGX_EXEC_DLSS: ClientDetourSpec = ClientDetourSpec {
+    name: "NVSDK_NGX_D3D12_EvaluateFeature",
+    rva: 0x0A36_36F0,
+    expected_bytes: &[
+        0x48, 0x83, 0xEC, 0x38, 0x48, 0x8B, 0xC1, 0x48, 0x8B, 0x0D, 0xF2, 0x7B, 0x9B, 0x03,
+    ],
+    rip_rel: Some((10, 14)),
+};
+
+/// `AddTSRPasses` (`0x03F59D50`, 21 RIP-free prologue bytes — UE 5.8.3 Temporal Super Resolution shader upscaler).
+pub const PROBE_TSR_ADD_PASSES: ClientDetourSpec = ClientDetourSpec {
+    name: "AddTSRPasses",
+    rva: 0x03F5_9D50,
+    expected_bytes: &[
+        0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D,
+        0xAC, 0x24, 0x98, 0xD4, 0xFF, 0xFF,
+    ],
+    rip_rel: None,
+};
+
+/// `FDLSSUpscalerViewExtension::IsActiveThisFrame_Internal` (`0x04C0C750`, 19 RIP-free prologue bytes).
+pub const PROBE_DLSS_IS_ACTIVE: ClientDetourSpec = ClientDetourSpec {
+    name: "FDLSSUpscalerViewExtension::IsActiveThisFrame",
+    rva: 0x04C0_C750,
+    expected_bytes: &[
+        0x40, 0x53, 0x41, 0x54, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x40, 0x65, 0x48, 0x8B, 0x04, 0x25,
+        0x58, 0x00, 0x00, 0x00,
+    ],
+    rip_rel: None,
+};
+
+/// `FDLSSUpscalerViewExtension::BeginRenderViewFamily` (`0x04C0C960`, 16 bytes, RIP-rel cookie load at `12..16`).
+pub const PROBE_DLSS_BEGIN_VIEW: ClientDetourSpec = ClientDetourSpec {
+    name: "FDLSSUpscalerViewExtension::BeginRenderViewFamily",
+    rva: 0x04C0_C960,
+    expected_bytes: &[
+        0x40, 0x53, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x05, 0x90, 0x4F, 0xDD,
+        0x08,
+    ],
+    rip_rel: Some((12, 16)),
+};
+
+pub const ALL_COUNTER_PROBES: &[ClientDetourSpec] = &[
+    PROBE_DLSS_ADD_PASSES,
+    PROBE_NGX_EXEC_DLSS,
+    PROBE_TSR_ADD_PASSES,
+    PROBE_DLSS_IS_ACTIVE,
+    PROBE_DLSS_BEGIN_VIEW,
+];
+
+/// `NVSDK_NGX_D3D12_Init(AppId, AppDataPath, Device, Info, Version) -> u32` (`0x0A3637E0`, 15 RIP-free bytes).
+pub const HOOK_NGX_D3D12_INIT: ClientDetourSpec = ClientDetourSpec {
+    name: "NVSDK_NGX_D3D12_Init",
+    rva: 0x0A36_37E0,
+    expected_bytes: &[
+        0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20,
+    ],
+    rip_rel: None,
+};
+
+/// `NVSDK_NGX_D3D12_Init_with_ProjectID(ProjId, EngineType, EngineVer, AppDataPath, Device, Info, Version) -> u32` (`0x0A363900`, 15 RIP-free bytes).
+pub const HOOK_NGX_D3D12_INIT_PROJ: ClientDetourSpec = ClientDetourSpec {
+    name: "NVSDK_NGX_D3D12_Init_with_ProjectID",
+    rva: 0x0A36_3900,
+    expected_bytes: &[
+        0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56, 0x41, 0x54, 0x41, 0x55,
+    ],
+    rip_rel: None,
+};
+
+/// `dtNavMesh::init(dtNavMesh*, const dtNavMeshParams*)` (`0x04CEE1C0`, 19 RIP-free bytes).
+pub const HOOK_DT_NAVMESH_INIT: ClientDetourSpec = ClientDetourSpec {
+    name: "dtNavMesh::init",
+    rva: crate::mem_fixes::DT_NAVMESH_INIT_RVA,
+    expected_bytes: crate::mem_fixes::DT_NAVMESH_INIT_PROLOGUE,
+    rip_rel: None,
+};
 
 /// `FNetworkVersion::IsNetworkCompatible(uint32 LocalVer, uint32 RemoteVer)` (`0x016D7150`, 99B).
 /// Opt-in (`ASA_ALLOW_LOCAL_MP=1`) 3-byte patch (`B0 01 C3` = `mov al, 1; ret`) so the `98.15` slim
@@ -219,7 +327,12 @@ pub struct VerifiedClientCvar {
 /// Direct `.data` wrapper RVAs for key CVars read into telemetry snapshots.
 pub mod cvar_rvas {
     pub const SCREEN_PERCENTAGE: u32 = 0x0DDA_8A98;
+    pub const NGX_ENABLE: u32 = 0x0DDD_9E88;
     pub const NGX_DLSS_ENABLE: u32 = 0x0DDD_9F78;
+    pub const NGX_DLSS_PRESET: u32 = 0x0DDD_9F90;
+    pub const STREAMING_POOL_SIZE: u32 = 0x0DDB_2008;
+    pub const STREAMING_DROP_MIPS: u32 = 0x0DDB_20C8;
+    pub const STREAMING_MAX_TEMP_MB: u32 = 0x0DDB_20B0;
     pub const FSR_ENABLE: u32 = 0x0DDD_A0B8;
     pub const FSR_FI_ENABLE: u32 = 0x0DDD_A4A8;
     pub const AA_METHOD: u32 = 0x0DDA_FFB8;
@@ -228,6 +341,7 @@ pub mod cvar_rvas {
     pub const HZB_OCCLUSION: u32 = 0x0DDD_0050;
     pub const SCENE_DEPTH_HZB_ASYNC: u32 = 0x0DDB_FD00;
     pub const CLOUD_EMPTY_SPACE_SKIPPING: u32 = 0x0DDD_4420;
+    pub const CLOUD_RT_MODE: u32 = 0x0DDD_47D0;
     pub const CLOUD_PREFER_ASYNC: u32 = 0x0DDD_4818;
     pub const CLOUD_APPLY_FOG_LATE: u32 = 0x0DDD_4180;
     pub const VOLFOG_CONSERVATIVE_DEPTH: u32 = 0x0DDD_4600;
@@ -244,7 +358,11 @@ pub mod cvar_rvas {
     pub const VSM_NON_NANITE_HZB: u32 = 0x0DDD_3370;
     pub const VSM_CLIPMAP_WPO_DISABLE_DIST: u32 = 0x0DDD_3D68;
     pub const STREAMING_HIDDEN_PRIM_SCALE: u32 = 0x0DDB_2128;
+    pub const STREAMING_LIMIT_TO_VRAM: u32 = 0x0DDB_21B8;
     pub const STREAMING_POOL_MESHES: u32 = 0x0DDB_2080;
+    pub const RENDER_TARGET_POOL_MIN: u32 = 0x0DD4_8258;
+    pub const IO_DISPATCHER_CACHE_MB: u32 = 0x0DD3_D3A0;
+    pub const LUMEN_WAVE_OPS: u32 = 0x0DDC_3A40;
     pub const WP_FORCE_SPATIAL_Z_CULL: u32 = 0x0DDB_38D0;
     pub const NIAGARA_VIS_CULLING: u32 = 0x0DDE_0478;
     pub const NIAGARA_DYNAMIC_BOUNDS_CULL: u32 = 0x0DDE_0458;
@@ -266,6 +384,46 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         wrapper_rva: cvar_rvas::STREAMING_HIDDEN_PRIM_SCALE,
         ctor_rva: 0x0115_6310,
         value: CvarValue::Float(0.0),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Data,
+        name: "r.Streaming.DropMips",
+        wrapper_rva: cvar_rvas::STREAMING_DROP_MIPS,
+        ctor_rva: 0x0115_61D0,
+        value: CvarValue::Int(2),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Data,
+        name: "r.Streaming.MaxTempMemoryAllowed",
+        wrapper_rva: cvar_rvas::STREAMING_MAX_TEMP_MB,
+        ctor_rva: 0x0115_6180,
+        value: CvarValue::Int(24),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Data,
+        name: "r.Streaming.LimitPoolSizeToVRAM",
+        wrapper_rva: cvar_rvas::STREAMING_LIMIT_TO_VRAM,
+        ctor_rva: 0x0115_6500,
+        value: CvarValue::Int(1),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Data,
+        name: "r.RenderTargetPoolMin",
+        wrapper_rva: cvar_rvas::RENDER_TARGET_POOL_MIN,
+        ctor_rva: 0x0102_0600,
+        value: CvarValue::Int(128),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Data,
+        name: "s.IoDispatcherCacheSizeMB",
+        wrapper_rva: cvar_rvas::IO_DISPATCHER_CACHE_MB,
+        ctor_rva: 0x0101_BC50,
+        value: CvarValue::Int(2),
         dlss_only: false,
     },
     VerifiedClientCvar {
@@ -376,6 +534,14 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
     },
     VerifiedClientCvar {
         domain: DomainTag::Graphics,
+        name: "r.VolumetricRenderTarget.Mode",
+        wrapper_rva: cvar_rvas::CLOUD_RT_MODE,
+        ctor_rva: 0x011F_A3F0,
+        value: CvarValue::Int(0),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
         name: "r.VolumetricRenderTarget.PreferAsyncCompute",
         wrapper_rva: cvar_rvas::CLOUD_PREFER_ASYNC,
         ctor_rva: 0x011F_A510,
@@ -395,6 +561,14 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         name: "r.VolumetricFog.ConservativeDepth",
         wrapper_rva: cvar_rvas::VOLFOG_CONSERVATIVE_DEPTH,
         ctor_rva: 0x011F_91B0,
+        value: CvarValue::Int(1),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.Lumen.WaveOps",
+        wrapper_rva: cvar_rvas::LUMEN_WAVE_OPS,
+        ctor_rva: 0x011A_B8D0,
         value: CvarValue::Int(1),
         dlss_only: false,
     },
@@ -494,6 +668,14 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         wrapper_rva: cvar_rvas::NGX_DLSS_ENABLE,
         ctor_rva: 0x0123_F010,
         value: CvarValue::Int(1),
+        dlss_only: true,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.NGX.DLSS.Preset",
+        wrapper_rva: cvar_rvas::NGX_DLSS_PRESET,
+        ctor_rva: 0x0123_F070,
+        value: CvarValue::Int(3),
         dlss_only: true,
     },
     VerifiedClientCvar {
@@ -664,6 +846,34 @@ pub fn build_abs_jmp14_patch(target: usize, patch_len: usize) -> Result<Vec<u8>,
     Ok(buf)
 }
 
+/// Build an ABI-transparent x64 atomic counter trampoline (zero register/XMM/stack/EFLAGS clobber):
+/// `pushfq; lock inc qword ptr [rip + disp32]; popfq; <prologue>; jmp resume_addr`.
+/// The `u64` counter lives at `tramp_addr + counter_off` inside the same executable page.
+pub fn build_counter_trampoline_bytes(
+    orig_addr: usize,
+    tramp_addr: usize,
+    counter_off: usize,
+    prologue: &[u8],
+    rip_rel: Option<(usize, usize)>,
+) -> Result<Vec<u8>, &'static str> {
+    if prologue.len() < 14 {
+        return Err("prologue shorter than 14 bytes");
+    }
+    const PREFIX_LEN: usize = 10; // 1 (pushfq) + 8 (lock inc [rip+disp32]) + 1 (popfq)
+    if counter_off < PREFIX_LEN + prologue.len() + 14 || (counter_off & 7) != 0 {
+        return Err("counter_off must be 8-byte aligned and past stub end");
+    }
+    let disp = i32::try_from((counter_off as isize) - 9).map_err(|_| "disp overflow")?;
+    let mut out = Vec::with_capacity(PREFIX_LEN + prologue.len() + 14);
+    out.push(0x9C); // pushfq
+    out.extend_from_slice(&[0xF0, 0x48, 0xFF, 0x05]); // lock inc qword ptr [rip + disp32]
+    out.extend_from_slice(&disp.to_le_bytes());
+    out.push(0x9D); // popfq
+    let inner = build_trampoline_bytes(orig_addr, tramp_addr + PREFIX_LEN, prologue, rip_rel)?;
+    out.extend_from_slice(&inner);
+    Ok(out)
+}
+
 /// Lock-free live hook & CVar telemetry snapshot written on GameThread and read by `runtime.rs`.
 #[derive(Debug, Clone, Copy)]
 pub struct HookTelemetrySnapshot {
@@ -686,6 +896,24 @@ pub struct HookTelemetrySnapshot {
     pub live_lumen_cull_ug: i32,
     pub live_anim_budget: i32,
     pub live_mesh_pool_mb: i32,
+    pub live_ngx_enable: i32,
+    pub live_tex_pool_mb: i32,
+    pub live_dlss_support_enum: u8,
+    pub live_dlss_mode_enum: u8,
+    pub grhi_vendor_id: u32,
+    pub ngx_proton_flag: u8,
+    pub dlss_d3d12_setting: u8,
+    pub ngx_init_calls: u32,
+    pub ngx_init_rc: u32,
+    pub nvngx_core_loaded: bool,
+    pub nvngx_dlss_loaded: bool,
+    pub sl_interposer_loaded: bool,
+    pub sl_dlss_loaded: bool,
+    pub dlss_is_active_calls: u64,
+    pub dlss_begin_view_calls: u64,
+    pub dlss_add_passes_calls: u64,
+    pub ngx_exec_dlss_calls: u64,
+    pub tsr_add_passes_calls: u64,
 }
 
 static HOOKS_INSTALLED_COUNT: AtomicU32 = AtomicU32::new(0);
@@ -708,6 +936,34 @@ static SNAP_LUMEN_REFL_ASYNC: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_LUMEN_CULL_UG: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_ANIM_BUDGET: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_MESH_POOL_MB: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_NGX_ENABLE: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_TEX_POOL_MB: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_DLSS_SUPPORT_ENUM: AtomicU32 = AtomicU32::new(0xFF);
+static SNAP_DLSS_MODE_ENUM: AtomicU32 = AtomicU32::new(0xFF);
+static SNAP_GRHI_VENDOR_ID: AtomicU32 = AtomicU32::new(0);
+static SNAP_NGX_PROTON_FLAG: AtomicU32 = AtomicU32::new(0xFF);
+static SNAP_DLSS_D3D12_SETTING: AtomicU32 = AtomicU32::new(0xFF);
+static SNAP_NGX_INIT_CALLS: AtomicU32 = AtomicU32::new(0);
+static SNAP_NGX_INIT_RC: AtomicU32 = AtomicU32::new(0);
+static SNAP_NVNGX_CORE_LOADED: AtomicBool = AtomicBool::new(false);
+static SNAP_NVNGX_LOADED: AtomicBool = AtomicBool::new(false);
+static SNAP_SL_INTERPOSER_LOADED: AtomicBool = AtomicBool::new(false);
+static SNAP_SL_DLSS_LOADED: AtomicBool = AtomicBool::new(false);
+static PROBE_DLSS_IS_ACTIVE_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static PROBE_DLSS_BEGIN_VIEW_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static PROBE_DLSS_COUNTER_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static PROBE_NGX_COUNTER_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static PROBE_TSR_COUNTER_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[inline]
+fn read_probe_counter(addr: &std::sync::atomic::AtomicUsize) -> u64 {
+    let p = addr.load(Ordering::Acquire);
+    if p == 0 {
+        0
+    } else {
+        unsafe { (*(p as *const AtomicU64)).load(Ordering::Relaxed) }
+    }
+}
 
 pub fn read_telemetry_snapshot() -> HookTelemetrySnapshot {
     HookTelemetrySnapshot {
@@ -730,6 +986,24 @@ pub fn read_telemetry_snapshot() -> HookTelemetrySnapshot {
         live_lumen_cull_ug: SNAP_LUMEN_CULL_UG.load(Ordering::Acquire) as i32,
         live_anim_budget: SNAP_ANIM_BUDGET.load(Ordering::Acquire) as i32,
         live_mesh_pool_mb: SNAP_MESH_POOL_MB.load(Ordering::Acquire) as i32,
+        live_ngx_enable: SNAP_NGX_ENABLE.load(Ordering::Acquire) as i32,
+        live_tex_pool_mb: SNAP_TEX_POOL_MB.load(Ordering::Acquire) as i32,
+        live_dlss_support_enum: SNAP_DLSS_SUPPORT_ENUM.load(Ordering::Acquire) as u8,
+        live_dlss_mode_enum: SNAP_DLSS_MODE_ENUM.load(Ordering::Acquire) as u8,
+        grhi_vendor_id: SNAP_GRHI_VENDOR_ID.load(Ordering::Acquire),
+        ngx_proton_flag: SNAP_NGX_PROTON_FLAG.load(Ordering::Acquire) as u8,
+        dlss_d3d12_setting: SNAP_DLSS_D3D12_SETTING.load(Ordering::Acquire) as u8,
+        ngx_init_calls: SNAP_NGX_INIT_CALLS.load(Ordering::Acquire),
+        ngx_init_rc: SNAP_NGX_INIT_RC.load(Ordering::Acquire),
+        nvngx_core_loaded: SNAP_NVNGX_CORE_LOADED.load(Ordering::Acquire),
+        nvngx_dlss_loaded: SNAP_NVNGX_LOADED.load(Ordering::Acquire),
+        sl_interposer_loaded: SNAP_SL_INTERPOSER_LOADED.load(Ordering::Acquire),
+        sl_dlss_loaded: SNAP_SL_DLSS_LOADED.load(Ordering::Acquire),
+        dlss_is_active_calls: read_probe_counter(&PROBE_DLSS_IS_ACTIVE_ADDR),
+        dlss_begin_view_calls: read_probe_counter(&PROBE_DLSS_BEGIN_VIEW_ADDR),
+        dlss_add_passes_calls: read_probe_counter(&PROBE_DLSS_COUNTER_ADDR),
+        ngx_exec_dlss_calls: read_probe_counter(&PROBE_NGX_COUNTER_ADDR),
+        tsr_add_passes_calls: read_probe_counter(&PROBE_TSR_COUNTER_ADDR),
     }
 }
 
@@ -812,6 +1086,9 @@ mod win_hooks {
     static ORIG_BROADCAST_TRAVEL_FAILURE: AtomicUsize = AtomicUsize::new(0);
     static ORIG_BROADCAST_NETWORK_FAILURE: AtomicUsize = AtomicUsize::new(0);
     static ORIG_NET_CLOSE_RESULT: AtomicUsize = AtomicUsize::new(0);
+    static ORIG_DT_NAVMESH_INIT: AtomicUsize = AtomicUsize::new(0);
+    static ORIG_NGX_D3D12_INIT: AtomicUsize = AtomicUsize::new(0);
+    static ORIG_NGX_D3D12_INIT_PROJ: AtomicUsize = AtomicUsize::new(0);
 
     fn verify_pe64_identity(base: usize) -> bool {
         if base == 0 {
@@ -943,6 +1220,94 @@ mod win_hooks {
         true
     }
 
+    unsafe fn install_counter_probe(
+        base: usize,
+        spec: &ClientDetourSpec,
+        counter_addr_slot: &AtomicUsize,
+    ) -> bool {
+        let target = base + spec.rva as usize;
+        let n = spec.expected_bytes.len();
+        let cur = unsafe { std::slice::from_raw_parts(target as *const u8, n) };
+        if cur != spec.expected_bytes {
+            return false;
+        }
+        let page = if let Some((disp_off, insn_end)) = spec.rip_rel {
+            let old_disp = i32::from_le_bytes(cur[disp_off..disp_off + 4].try_into().unwrap());
+            let abs_target = (target + insn_end).wrapping_add_signed(old_disp as isize);
+            match alloc_exec_near(abs_target, 4096) {
+                Some(p) => p,
+                None => return false,
+            }
+        } else {
+            match alloc_exec_any(4096) {
+                Some(p) => p,
+                None => return false,
+            }
+        };
+        const COUNTER_OFF: usize = 128;
+        let Ok(tramp_bytes) = build_counter_trampoline_bytes(
+            target,
+            page as usize,
+            COUNTER_OFF,
+            cur,
+            spec.rip_rel,
+        ) else {
+            return false;
+        };
+        let Ok(patch_bytes) = build_abs_jmp14_patch(page as usize, n) else {
+            return false;
+        };
+        unsafe {
+            std::ptr::write_bytes(page, 0, 256);
+            std::ptr::copy_nonoverlapping(tramp_bytes.as_ptr(), page, tramp_bytes.len());
+            FlushInstructionCache(GetCurrentProcess(), page.cast(), tramp_bytes.len());
+            counter_addr_slot.store((page as usize) + COUNTER_OFF, Ordering::Release);
+
+            let mut old = 0u32;
+            if VirtualProtect(target as *const c_void, n, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+                return false;
+            }
+            std::ptr::copy_nonoverlapping(patch_bytes.as_ptr(), target as *mut u8, n);
+            let mut _ign = 0u32;
+            VirtualProtect(target as *const c_void, n, old, &mut _ign);
+            FlushInstructionCache(GetCurrentProcess(), target as *const c_void, n);
+        }
+        true
+    }
+
+    unsafe fn find_cvar_by_name(base: usize, name: &str) -> *mut c_void {
+        if base == 0 {
+            return std::ptr::null_mut();
+        }
+        let get_mgr: unsafe extern "C" fn() -> *mut c_void =
+            unsafe { std::mem::transmute(base + helpers::ICONSOLE_MANAGER_GET_RVA as usize) };
+        let mgr = unsafe { get_mgr() };
+        if mgr.is_null() {
+            return std::ptr::null_mut();
+        }
+        let vt = unsafe { *(mgr as *const usize) };
+        if vt < 0x10000 {
+            return std::ptr::null_mut();
+        }
+        let find_fn_addr = unsafe {
+            *((vt + helpers::ICONSOLE_MANAGER_FIND_CVAR_VTABLE_OFF) as *const usize)
+        };
+        if find_fn_addr < 0x10000 {
+            return std::ptr::null_mut();
+        }
+        let find_fn: unsafe extern "C" fn(*mut c_void, *const u16, u8) -> *mut c_void =
+            unsafe { std::mem::transmute(find_fn_addr) };
+        let mut wide: Vec<u16> = name.encode_utf16().collect();
+        wide.push(0);
+        unsafe { find_fn(mgr, wide.as_ptr(), 1) }
+    }
+
+    fn is_module_loaded(dll_name: &str) -> bool {
+        let mut wide: Vec<u16> = dll_name.encode_utf16().collect();
+        wide.push(0);
+        unsafe { !GetModuleHandleW(wide.as_ptr()).is_null() }
+    }
+
     #[inline]
     unsafe fn cvar_ptr(base: usize, wrapper_rva: u32) -> *mut c_void {
         let p = unsafe {
@@ -1065,6 +1430,16 @@ mod win_hooks {
             }
         }
 
+        // Read `GetDefault<UDLSSSettings>()->bEnableDLSSD3D12` (+0x31) safely on GameThread once engine is live.
+        if SNAP_DLSS_D3D12_SETTING.load(Ordering::Acquire) == 0xFF {
+            let get_cfg: unsafe extern "C" fn() -> *const u8 =
+                unsafe { std::mem::transmute(base + helpers::GET_DLSS_SETTINGS_RVA as usize) };
+            let cfg_ptr = unsafe { get_cfg() };
+            if !cfg_ptr.is_null() {
+                let b_d3d12 = unsafe { std::ptr::read_volatile(cfg_ptr.add(0x31)) };
+                SNAP_DLSS_D3D12_SETTING.store(b_d3d12 as u32, Ordering::Release);
+            }
+        }
         // Refresh lock-free telemetry snapshot on GameThread for runtime.rs JSONL emission.
         unsafe { refresh_cvar_snapshot_readonly_at(base) };
     }
@@ -1115,6 +1490,24 @@ mod win_hooks {
             if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::STREAMING_POOL_MESHES)) {
                 SNAP_MESH_POOL_MB.store(v as u32, Ordering::Release);
             }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::NGX_ENABLE)) {
+                SNAP_NGX_ENABLE.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::STREAMING_POOL_SIZE)) {
+                SNAP_TEX_POOL_MB.store(v as u32, Ordering::Release);
+            }
+            let sup_enum = std::ptr::read_volatile((base + helpers::DLSS_SUPPORT_ENUM_RVA as usize) as *const u8);
+            let mode_enum = std::ptr::read_volatile((base + helpers::DLSS_MODE_ENUM_RVA as usize) as *const u8);
+            let vendor = std::ptr::read_volatile((base + helpers::GRHI_VENDOR_ID_RVA as usize) as *const u32);
+            let proton = std::ptr::read_volatile((base + helpers::NGX_PROTON_FLAG_RVA as usize) as *const u8);
+            SNAP_DLSS_SUPPORT_ENUM.store(sup_enum as u32, Ordering::Release);
+            SNAP_DLSS_MODE_ENUM.store(mode_enum as u32, Ordering::Release);
+            SNAP_GRHI_VENDOR_ID.store(vendor, Ordering::Release);
+            SNAP_NGX_PROTON_FLAG.store(proton as u32, Ordering::Release);
+            SNAP_NVNGX_CORE_LOADED.store(is_module_loaded("_nvngx.dll"), Ordering::Release);
+            SNAP_NVNGX_LOADED.store(is_module_loaded("nvngx_dlss.dll"), Ordering::Release);
+            SNAP_SL_INTERPOSER_LOADED.store(is_module_loaded("sl.interposer.dll"), Ordering::Release);
+            SNAP_SL_DLSS_LOADED.store(is_module_loaded("sl.dlss.dll"), Ordering::Release);
         }
     }
 
@@ -1268,6 +1661,80 @@ mod win_hooks {
         }
     }
 
+    unsafe extern "C" fn detour_ngx_d3d12_init(
+        app_id: u64,
+        app_data_path: *const u16,
+        device: *mut c_void,
+        info: *const c_void,
+        version: u32,
+    ) -> u32 {
+        SNAP_NGX_INIT_CALLS.fetch_add(1, Ordering::Relaxed);
+        let orig_addr = ORIG_NGX_D3D12_INIT.load(Ordering::Acquire);
+        let rc = if orig_addr != 0 {
+            let orig: unsafe extern "C" fn(u64, *const u16, *mut c_void, *const c_void, u32) -> u32 =
+                unsafe { std::mem::transmute(orig_addr) };
+            unsafe { orig(app_id, app_data_path, device, info, version) }
+        } else {
+            0xBAD0_FFFF
+        };
+        SNAP_NGX_INIT_RC.store(rc, Ordering::Release);
+        rc
+    }
+
+    unsafe extern "C" fn detour_ngx_d3d12_init_proj(
+        proj_id: *const u8,
+        engine_type: i32,
+        engine_ver: *const u8,
+        app_data_path: *const u16,
+        device: *mut c_void,
+        info: *const c_void,
+        version: u32,
+    ) -> u32 {
+        SNAP_NGX_INIT_CALLS.fetch_add(1, Ordering::Relaxed);
+        let orig_addr = ORIG_NGX_D3D12_INIT_PROJ.load(Ordering::Acquire);
+        let rc = if orig_addr != 0 {
+            let orig: unsafe extern "C" fn(
+                *const u8,
+                i32,
+                *const u8,
+                *const u16,
+                *mut c_void,
+                *const c_void,
+                u32,
+            ) -> u32 = unsafe { std::mem::transmute(orig_addr) };
+            unsafe { orig(proj_id, engine_type, engine_ver, app_data_path, device, info, version) }
+        } else {
+            0xBAD0_FFFF
+        };
+        SNAP_NGX_INIT_RC.store(rc, Ordering::Release);
+        rc
+    }
+
+    unsafe extern "C" fn detour_dt_navmesh_init(
+        this: *mut c_void,
+        params: *const crate::mem_fixes::DtNavMeshParams,
+    ) -> u32 {
+        let orig_addr = ORIG_DT_NAVMESH_INIT.load(Ordering::Acquire);
+        if orig_addr == 0 {
+            return 0;
+        }
+        let orig: unsafe extern "C" fn(
+            *mut c_void,
+            *const crate::mem_fixes::DtNavMeshParams,
+        ) -> u32 = unsafe { std::mem::transmute(orig_addr) };
+        if params.is_null() {
+            return unsafe { orig(this, params) };
+        }
+        let raw = unsafe { std::ptr::read_unaligned(params) };
+        let (capped, changed) = crate::mem_fixes::cap_navmesh_params(raw);
+        if changed {
+            crate::mem_fixes::record_navmesh_cap();
+            unsafe { orig(this, &capped) }
+        } else {
+            unsafe { orig(this, params) }
+        }
+    }
+
     unsafe extern "C" fn detour_net_close_result(this: *mut c_void, reason: u32) -> *mut c_void {
         let base = EXE_BASE.load(Ordering::Acquire);
         let mut frames = [std::ptr::null_mut::<c_void>(); 6];
@@ -1292,6 +1759,309 @@ mod win_hooks {
 
     static AUTO_CONNECT_SENT: AtomicBool = AtomicBool::new(false);
     static AUTO_CONNECT_HELPERS_OK: AtomicBool = AtomicBool::new(false);
+    static GPU_PROBE_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static GPU_PROBE_OVERRIDE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+    /// Opt-in (`ASA_GPU_PASS_PROBE=1`) diagnostic-only pass-cost profiler on GameThread.
+    /// NEVER runs in production or A/B benchmarks; temporarily probes each render subsystem
+    /// for 3.5 s and IMMEDIATELY restores its exact original value before advancing.
+    mod gpu_pass_probe {
+        use std::ffi::c_void;
+        use std::fs::OpenOptions;
+        use std::io::Write;
+        use std::path::PathBuf;
+        use std::sync::Mutex;
+        use std::sync::atomic::Ordering;
+        use std::time::Instant;
+
+        use super::*;
+        use crate::vram::query_vram_snapshot;
+
+        // Verified read-only engine globals in ArkAscended.exe (matches runtime.rs)
+        const RVA_GSECONDS_PER_CYCLE: usize = 0x0DE7_AE10;
+        const RVA_GGAME_THREAD_TIME: usize = 0x0DEF_CCC0;
+        const RVA_GRHI_THREAD_TIME: usize = 0x0DEF_CCC4;
+        const RVA_GRENDER_THREAD_TIME: usize = 0x0DEF_CCC8;
+        const RVA_GGPU_FRAME_TIME: usize = 0x0DEF_FBF0;
+        const RVA_GNUM_DRAW_CALLS: usize = 0x0DEB_E058;
+        const RVA_GNUM_PRIMS_DRAWN: usize = 0x0DEB_E068;
+
+        #[derive(Clone, Copy)]
+        #[allow(dead_code)]
+        enum ProbeVal {
+            None,
+            Int(i32),
+            Float(f32),
+        }
+
+        #[derive(Clone, Copy)]
+        struct ProbeStep {
+            label: &'static str,
+            cvar: &'static str,
+            val: ProbeVal,
+        }
+
+        const PROBE_STEPS: &[ProbeStep] = &[
+            ProbeStep { label: "ALL_ON_DLSS_START", cvar: "", val: ProbeVal::None },
+            // 1. Direct DLSS vs TSR & DLSS Preset comparison (zero downgrade)
+            ProbeStep { label: "DLSS_OFF_TSR_66_7", cvar: "r.NGX.DLSS.Enable", val: ProbeVal::Int(0) },
+            ProbeStep { label: "DLSS_Preset_C_CNN", cvar: "r.NGX.DLSS.Preset", val: ProbeVal::Int(3) },
+            ProbeStep { label: "DLSS_Preset_E_CNN", cvar: "r.NGX.DLSS.Preset", val: ProbeVal::Int(5) },
+            ProbeStep { label: "DLSS_Preset_J_Transf", cvar: "r.NGX.DLSS.Preset", val: ProbeVal::Int(10) },
+            ProbeStep { label: "DLSS_Preset_K_Transf", cvar: "r.NGX.DLSS.Preset", val: ProbeVal::Int(11) },
+            // 2. Zero-downgrade GPU/Async/EarlyZ/HZB/Cloud/Lumen/Shadow efficiency checks
+            ProbeStep { label: "Cloud_PreferAsync_0", cvar: "r.VolumetricRenderTarget.PreferAsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "Cloud_Mode_Check_0", cvar: "r.VolumetricRenderTarget.Mode", val: ProbeVal::Int(0) },
+            ProbeStep { label: "Cloud_Mode_3", cvar: "r.VolumetricRenderTarget.Mode", val: ProbeVal::Int(3) },
+            ProbeStep { label: "Lumen_AsyncCompute_0", cvar: "r.Lumen.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "Lumen_DiffuseAsync_0", cvar: "r.Lumen.DiffuseIndirect.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "Lumen_ReflAsync_0", cvar: "r.Lumen.Reflections.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "RDG_AsyncCompute_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "EarlyZPass_2_Opaque", cvar: "r.EarlyZPass", val: ProbeVal::Int(2) },
+            ProbeStep { label: "EarlyZPass_3_Masked", cvar: "r.EarlyZPass", val: ProbeVal::Int(3) },
+            ProbeStep { label: "HZB_Occlusion_0", cvar: "r.HZBOcclusion", val: ProbeVal::Int(0) },
+            ProbeStep { label: "DropMips_2_Hidden", cvar: "r.Streaming.DropMips", val: ProbeVal::Int(2) },
+            ProbeStep { label: "StreamPool_1400MB", cvar: "r.Streaming.PoolSize", val: ProbeVal::Int(1400) },
+            ProbeStep { label: "StreamPool_1000MB", cvar: "r.Streaming.PoolSize", val: ProbeVal::Int(1000) },
+            // 3. Per-pass GPU cost decomposition under real Tensor DLSS
+            ProbeStep { label: "PASS_VolumetricCloud_0", cvar: "r.VolumetricCloud", val: ProbeVal::Int(0) },
+            ProbeStep { label: "PASS_ShadowQuality_0", cvar: "r.ShadowQuality", val: ProbeVal::Int(0) },
+            ProbeStep { label: "PASS_LumenDiffuse_0", cvar: "r.Lumen.DiffuseIndirect.Allow", val: ProbeVal::Int(0) },
+            ProbeStep { label: "PASS_LumenRefl_0", cvar: "r.Lumen.Reflections.Allow", val: ProbeVal::Int(0) },
+            ProbeStep { label: "PASS_DistFieldShadow_0", cvar: "r.DistanceFieldShadowing", val: ProbeVal::Int(0) },
+            ProbeStep { label: "PASS_VolumetricFog_0", cvar: "r.VolumetricFog", val: ProbeVal::Int(0) },
+            ProbeStep { label: "ALL_ON_DLSS_END", cvar: "", val: ProbeVal::None },
+        ];
+
+        struct ProbeState {
+            boot_t: Instant,
+            start_delay_sec: f64,
+            out_path: PathBuf,
+            step_idx: usize,
+            step_started: Option<Instant>,
+            saved_icvar: usize,
+            saved_val: ProbeVal,
+            frames: u64,
+            gpu_sum: f64,
+            gt_sum: f64,
+            rt_sum: f64,
+            rhi_sum: f64,
+            draws_sum: u64,
+            prims_sum: u64,
+            dlss_start: u64,
+            ngx_start: u64,
+            tsr_start: u64,
+            done: bool,
+        }
+
+        static STATE: Mutex<Option<ProbeState>> = Mutex::new(None);
+
+        pub fn init_if_requested() {
+            let want = matches!(
+                std::env::var("ASA_GPU_PASS_PROBE").ok().as_deref(),
+                Some("1" | "true" | "TRUE" | "yes" | "YES")
+            );
+            if !want {
+                return;
+            }
+            let delay = std::env::var("ASA_GPU_PASS_PROBE_START_SEC")
+                .ok()
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .unwrap_or(38.0);
+            let out_path = std::env::var("ASA_GPU_PASS_PROBE_OUT")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    std::env::var("ASA_PROF_OUT")
+                        .ok()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(|p| PathBuf::from(p).with_file_name("asa_gpu_pass_probe.jsonl"))
+                        .unwrap_or_else(|| std::env::temp_dir().join("asa_gpu_pass_probe.jsonl"))
+                });
+            if let Ok(mut g) = STATE.lock() {
+                *g = Some(ProbeState {
+                    boot_t: Instant::now(),
+                    start_delay_sec: delay,
+                    out_path,
+                    step_idx: 0,
+                    step_started: None,
+                    saved_icvar: 0,
+                    saved_val: ProbeVal::None,
+                    frames: 0,
+                    gpu_sum: 0.0,
+                    gt_sum: 0.0,
+                    rt_sum: 0.0,
+                    rhi_sum: 0.0,
+                    draws_sum: 0,
+                    prims_sum: 0,
+                    dlss_start: 0,
+                    ngx_start: 0,
+                    tsr_start: 0,
+                    done: false,
+                });
+                GPU_PROBE_ACTIVE.store(true, Ordering::Release);
+            }
+        }
+
+        pub unsafe fn tick(base: usize) {
+            if !GPU_PROBE_ACTIVE.load(Ordering::Acquire) {
+                return;
+            }
+            let Ok(mut guard) = STATE.lock() else {
+                return;
+            };
+            let Some(st) = guard.as_mut() else {
+                return;
+            };
+            if st.done {
+                return;
+            }
+            let now = Instant::now();
+            if now.duration_since(st.boot_t).as_secs_f64() < st.start_delay_sec {
+                return;
+            }
+
+            if st.step_started.is_none() {
+                if st.step_idx >= PROBE_STEPS.len() {
+                    st.done = true;
+                    GPU_PROBE_OVERRIDE_IN_FLIGHT.store(false, Ordering::Release);
+                    return;
+                }
+                let step = PROBE_STEPS[st.step_idx];
+                st.saved_icvar = 0;
+                st.saved_val = ProbeVal::None;
+                if !step.cvar.is_empty() {
+                    let icvar = unsafe { find_cvar_by_name(base, step.cvar) };
+                    if !icvar.is_null() {
+                        GPU_PROBE_OVERRIDE_IN_FLIGHT.store(true, Ordering::Release);
+                        match step.val {
+                            ProbeVal::Int(v) => {
+                                if let Some(orig) = unsafe { cvar_get_int(icvar) } {
+                                    st.saved_icvar = icvar as usize;
+                                    st.saved_val = ProbeVal::Int(orig);
+                                    unsafe { cvar_set_int(base, icvar, v) };
+                                }
+                            }
+                            ProbeVal::Float(v) => {
+                                if let Some(orig) = unsafe { cvar_get_float(icvar) } {
+                                    st.saved_icvar = icvar as usize;
+                                    st.saved_val = ProbeVal::Float(orig);
+                                    unsafe { cvar_set_float(base, icvar, v) };
+                                }
+                            }
+                            ProbeVal::None => {}
+                        }
+                    }
+                } else {
+                    GPU_PROBE_OVERRIDE_IN_FLIGHT.store(false, Ordering::Release);
+                }
+                st.step_started = Some(now);
+                st.frames = 0;
+                st.gpu_sum = 0.0;
+                st.gt_sum = 0.0;
+                st.rt_sum = 0.0;
+                st.rhi_sum = 0.0;
+                st.draws_sum = 0;
+                st.prims_sum = 0;
+                st.dlss_start = read_probe_counter(&PROBE_DLSS_COUNTER_ADDR);
+                st.ngx_start = read_probe_counter(&PROBE_NGX_COUNTER_ADDR);
+                st.tsr_start = read_probe_counter(&PROBE_TSR_COUNTER_ADDR);
+                return;
+            }
+
+            let elapsed = now.duration_since(st.step_started.unwrap()).as_secs_f64();
+            // Skip first 0.8s so GPU pipeline settles after CVar toggle; accumulate 0.8s..3.2s.
+            if elapsed >= 0.8 {
+                let spc = unsafe {
+                    std::ptr::read_volatile((base + RVA_GSECONDS_PER_CYCLE) as *const f64)
+                };
+                let cyc_to_ms = if spc.is_finite() && spc > 1e-12 && spc < 1e-3 {
+                    spc * 1000.0
+                } else {
+                    0.0
+                };
+                let gt_c = unsafe {
+                    std::ptr::read_volatile((base + RVA_GGAME_THREAD_TIME) as *const u32)
+                };
+                let rhi_c = unsafe {
+                    std::ptr::read_volatile((base + RVA_GRHI_THREAD_TIME) as *const u32)
+                };
+                let rt_c = unsafe {
+                    std::ptr::read_volatile((base + RVA_GRENDER_THREAD_TIME) as *const u32)
+                };
+                let gpu_c = unsafe {
+                    std::ptr::read_volatile((base + RVA_GGPU_FRAME_TIME) as *const u32)
+                };
+                let draws = unsafe {
+                    std::ptr::read_volatile((base + RVA_GNUM_DRAW_CALLS) as *const u32)
+                };
+                let prims = unsafe {
+                    std::ptr::read_volatile((base + RVA_GNUM_PRIMS_DRAWN) as *const u32)
+                };
+                st.frames += 1;
+                st.gpu_sum += (gpu_c as f64) * cyc_to_ms;
+                st.gt_sum += (gt_c as f64) * cyc_to_ms;
+                st.rt_sum += (rt_c as f64) * cyc_to_ms;
+                st.rhi_sum += (rhi_c as f64) * cyc_to_ms;
+                st.draws_sum += draws as u64;
+                st.prims_sum += prims as u64;
+            }
+
+            if elapsed >= 3.2 {
+                let step = PROBE_STEPS[st.step_idx];
+                let nf = st.frames.max(1) as f64;
+                let dlss_d = read_probe_counter(&PROBE_DLSS_COUNTER_ADDR).saturating_sub(st.dlss_start);
+                let ngx_d = read_probe_counter(&PROBE_NGX_COUNTER_ADDR).saturating_sub(st.ngx_start);
+                let tsr_d = read_probe_counter(&PROBE_TSR_COUNTER_ADDR).saturating_sub(st.tsr_start);
+                let vram = query_vram_snapshot().ok();
+                let (v_local, v_spill) = vram
+                    .map(|v| (v.local_usage_mb, v.nonlocal_usage_mb))
+                    .unwrap_or((0.0, 0.0));
+                let orig_s = match st.saved_val {
+                    ProbeVal::Int(v) => format!("{v}"),
+                    ProbeVal::Float(v) => format!("{v:.2}"),
+                    ProbeVal::None => "none".to_string(),
+                };
+                if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&st.out_path) {
+                    let _ = writeln!(
+                        f,
+                        "{{\"event\":\"gpu_probe\",\"idx\":{},\"label\":\"{}\",\"cvar\":\"{}\",\"orig\":\"{}\",\"frames\":{},\"gpu_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"draws\":{},\"prims\":{},\"dlss_calls\":{},\"ngx_calls\":{},\"tsr_calls\":{},\"vram_local_mb\":{:.1},\"vram_spill_mb\":{:.1}}}",
+                        st.step_idx,
+                        step.label,
+                        step.cvar,
+                        orig_s,
+                        st.frames,
+                        st.gpu_sum / nf,
+                        st.gt_sum / nf,
+                        st.rt_sum / nf,
+                        st.rhi_sum / nf,
+                        st.draws_sum / st.frames.max(1),
+                        st.prims_sum / st.frames.max(1),
+                        dlss_d,
+                        ngx_d,
+                        tsr_d,
+                        v_local,
+                        v_spill,
+                    );
+                    let _ = f.flush();
+                }
+
+                // Restore original CVar value immediately!
+                if st.saved_icvar != 0 {
+                    let icvar = st.saved_icvar as *mut c_void;
+                    match st.saved_val {
+                        ProbeVal::Int(orig) => unsafe { cvar_set_int(base, icvar, orig) },
+                        ProbeVal::Float(orig) => unsafe { cvar_set_float(base, icvar, orig) },
+                        ProbeVal::None => {}
+                    }
+                }
+                GPU_PROBE_OVERRIDE_IN_FLIGHT.store(false, Ordering::Release);
+                st.step_idx += 1;
+                st.step_started = None;
+            }
+        }
+    }
 
     unsafe fn maybe_trigger_auto_connect(engine: *mut c_void, tick: u64) {
         // Wait until MainMenu is ticking stably (~600 ticks, ~7s after boot) so Steam/EOS & viewport are ready.
@@ -1367,8 +2137,9 @@ mod win_hooks {
         idle_mode: u8,
     ) {
         let tick = TICK_COUNT.fetch_add(1, Ordering::Relaxed);
-        // Enforce once on first tick and verify every 60 frames (~1 Hz) on the GameThread.
-        if tick == 0 || (tick % 60) == 0 {
+        // Enforce once on first tick and verify every 60 frames (~1 Hz) on the GameThread
+        // (paused only while an opt-in diagnostic GPU pass probe is holding a temporary CVar toggle).
+        if (tick == 0 || (tick % 60) == 0) && !GPU_PROBE_OVERRIDE_IN_FLIGHT.load(Ordering::Acquire) {
             unsafe { enforce_cvars_on_game_thread(tick == 0) };
         }
         let orig_addr = ORIG_ENGINE_TICK.load(Ordering::Acquire);
@@ -1376,6 +2147,10 @@ mod win_hooks {
             let orig: unsafe extern "C" fn(*mut c_void, f32, u8) =
                 unsafe { std::mem::transmute(orig_addr) };
             unsafe { orig(this, delta_seconds, idle_mode) };
+        }
+        let base = EXE_BASE.load(Ordering::Acquire);
+        if base != 0 {
+            unsafe { gpu_pass_probe::tick(base) };
         }
         unsafe { maybe_trigger_auto_connect(this, tick) };
     }
@@ -1432,6 +2207,40 @@ mod win_hooks {
         HOOKS_ACTIVE.store(cfg.hooks_enabled, Ordering::Release);
         DLSS_LOCK_ACTIVE.store(cfg.dlss_quality_lock, Ordering::Release);
         TARGET_SCREEN_PCT_BITS.store(cfg.target_screen_pct.to_bits(), Ordering::Release);
+
+        // Opt-in diagnostic probes (`ASA_DLSS_PROBE=1` or `ASA_GPU_PASS_PROBE=1` or active hooks):
+        // ABI-transparent atomic counters proving live DLSS vs TSR execution per frame.
+        let want_dlss_probe = cfg.hooks_enabled
+            || matches!(
+                std::env::var("ASA_DLSS_PROBE").ok().as_deref(),
+                Some("1" | "true" | "TRUE" | "yes" | "YES")
+            )
+            || matches!(
+                std::env::var("ASA_GPU_PASS_PROBE").ok().as_deref(),
+                Some("1" | "true" | "TRUE" | "yes" | "YES")
+            );
+        if want_dlss_probe {
+            unsafe {
+                let _ = install_counter_probe(base, &PROBE_DLSS_IS_ACTIVE, &PROBE_DLSS_IS_ACTIVE_ADDR);
+                let _ = install_counter_probe(base, &PROBE_DLSS_BEGIN_VIEW, &PROBE_DLSS_BEGIN_VIEW_ADDR);
+                let _ = install_counter_probe(base, &PROBE_DLSS_ADD_PASSES, &PROBE_DLSS_COUNTER_ADDR);
+                let _ = install_counter_probe(base, &PROBE_NGX_EXEC_DLSS, &PROBE_NGX_COUNTER_ADDR);
+                let _ = install_counter_probe(base, &PROBE_TSR_ADD_PASSES, &PROBE_TSR_COUNTER_ADDR);
+                let _ = install_detour(
+                    base,
+                    &HOOK_NGX_D3D12_INIT,
+                    detour_ngx_d3d12_init as *const () as usize,
+                    &ORIG_NGX_D3D12_INIT,
+                );
+                let _ = install_detour(
+                    base,
+                    &HOOK_NGX_D3D12_INIT_PROJ,
+                    detour_ngx_d3d12_init_proj as *const () as usize,
+                    &ORIG_NGX_D3D12_INIT_PROJ,
+                );
+            }
+        }
+        gpu_pass_probe::init_if_requested();
 
         // Opt-in local direct-IP MP compat (`ASA_ALLOW_LOCAL_MP=1`): verify 17-byte prologue of
         // `FNetworkVersion::IsNetworkCompatible` (0x016D7150) and patch `mov al, 1; ret`.
@@ -1538,9 +2347,19 @@ mod win_hooks {
             }
         }
 
-        // Even when `ASA_CLIENT_HOOKS=0` (clean A/B baseline), install only `UShooterEngine::Tick`
-        // read-only observer if requested? No: for clean baseline keep ZERO code patches when `ASA_CLIENT_HOOKS=0`!
+        // For clean `ASA_CLIENT_HOOKS=0` baseline keep ZERO code patches unless opt-in `ASA_GPU_PASS_PROBE=1`
+        // needs GameThread tick scheduling to measure per-pass GPU costs.
         if !cfg.hooks_enabled {
+            if GPU_PROBE_ACTIVE.load(Ordering::Acquire) {
+                unsafe {
+                    let _ = install_detour(
+                        base,
+                        &HOOK_ENGINE_TICK,
+                        detour_engine_tick as *const () as usize,
+                        &ORIG_ENGINE_TICK,
+                    );
+                }
+            }
             return;
         }
 
@@ -1576,6 +2395,16 @@ mod win_hooks {
                 detour_engine_tick as *const () as usize,
                 &ORIG_ENGINE_TICK,
             ) {
+                installed += 1;
+            }
+            if crate::mem_fixes::MemFixConfig::from_env().enabled
+                && install_detour(
+                    base,
+                    &HOOK_DT_NAVMESH_INIT,
+                    detour_dt_navmesh_init as *const () as usize,
+                    &ORIG_DT_NAVMESH_INIT,
+                )
+            {
                 installed += 1;
             }
         }
@@ -1688,6 +2517,30 @@ mod tests {
     }
 
     #[test]
+    fn counter_trampoline_encodes_pushfq_lock_inc_popfq_and_resume() {
+        let orig_addr: usize = 0x1_44C0_CE90;
+        let tramp_addr: usize = 0x1_3F00_0000;
+        let counter_off: usize = 128;
+        let bytes = build_counter_trampoline_bytes(
+            orig_addr,
+            tramp_addr,
+            counter_off,
+            PROBE_DLSS_ADD_PASSES.expected_bytes,
+            None,
+        )
+        .expect("counter trampoline build");
+        assert_eq!(bytes[0], 0x9C); // pushfq
+        assert_eq!(&bytes[1..5], &[0xF0, 0x48, 0xFF, 0x05]); // lock inc [rip+disp32]
+        let disp = i32::from_le_bytes(bytes[5..9].try_into().unwrap());
+        assert_eq!((9isize + disp as isize) as usize, counter_off);
+        assert_eq!(bytes[9], 0x9D); // popfq
+        assert_eq!(&bytes[10..25], PROBE_DLSS_ADD_PASSES.expected_bytes);
+        assert_eq!(&bytes[25..31], &[0xFF, 0x25, 0, 0, 0, 0]);
+        let resume = u64::from_le_bytes(bytes[31..39].try_into().unwrap());
+        assert_eq!(resume, (orig_addr + PROBE_DLSS_ADD_PASSES.expected_bytes.len()) as u64);
+    }
+
+    #[test]
     fn abs_jmp14_patch_pads_to_exact_prologue_len() {
         let p = build_abs_jmp14_patch(0x7FFE_1234_5678, 16).unwrap();
         assert_eq!(p.len(), 16);
@@ -1761,8 +2614,8 @@ mod tests {
             buf
         };
 
-        // 1. Verify all 4 detour prologues + opt-in local-MP patches/hooks byte-for-byte.
-        for h in ALL_CLIENT_HOOKS.iter().chain(
+        // 1. Verify all 4 detour prologues + 3 counter probes + opt-in local-MP patches/hooks byte-for-byte.
+        for h in ALL_CLIENT_HOOKS.iter().chain(ALL_COUNTER_PROBES.iter()).chain(
             [
                 &PATCH_IS_NETWORK_COMPATIBLE,
                 &PATCH_EOS_IP_CONN_SKIP_CLOSE,
@@ -1802,6 +2655,13 @@ mod tests {
         assert_eq!(
             read_at_rva(helpers::GET_GLOG_RVA, helpers::GET_GLOG_PROLOGUE.len()),
             helpers::GET_GLOG_PROLOGUE
+        );
+        assert_eq!(
+            read_at_rva(
+                helpers::ICONSOLE_MANAGER_GET_RVA,
+                helpers::ICONSOLE_MANAGER_GET_PROLOGUE.len()
+            ),
+            helpers::ICONSOLE_MANAGER_GET_PROLOGUE
         );
         let mul_bytes = read_at_rva(0x0D04_AF98, 4);
         let mul_f32 = f32::from_le_bytes(mul_bytes.try_into().unwrap());

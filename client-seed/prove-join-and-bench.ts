@@ -379,7 +379,7 @@ function killClientOnly() {
   Bun.spawnSync(["taskkill", "/IM", "CrashReportClient.exe", "/F"]);
 }
 
-function writeHighScalabilityAndCvars(cvars: Record<string, string>): () => void {
+function writeHighScalabilityAndCvars(cvars: Record<string, string>, superRes = 0): () => void {
   validateZeroDowngrade(cvars);
   mkdirSync(CLIENT_CFG_DIR, { recursive: true });
   const engPath = path.join(CLIENT_CFG_DIR, "Engine.ini");
@@ -424,7 +424,7 @@ function writeHighScalabilityAndCvars(cvars: Record<string, string>): () => void
   gus = gus.replace(/^bUseVSync=.*/m, "bUseVSync=False");
   // Disable FSR3 Frame Interpolation & Auto-FSR 42.5% override for clean 1920x1080 real-frame A/B measurement
   gus = gus.replace(/^FrameGenerationMethod=.*/m, "FrameGenerationMethod=0");
-  gus = gus.replace(/^SuperResolutionSystem=.*/m, "SuperResolutionSystem=0");
+  gus = gus.replace(/^SuperResolutionSystem=.*/m, `SuperResolutionSystem=${superRes}`);
   gus = gus.replace(/^SuperResolutionQualityLevel=.*/m, "SuperResolutionQualityLevel=3");
   gus = gus.replace(/^ScreenPercentage=.*/m, "ScreenPercentage=1.000000");
   gus = gus.replace(/^ResolutionSizeX=.*/m, "ResolutionSizeX=1920");
@@ -674,7 +674,7 @@ type BenchMode =
   | "native-hooks1"
   | "native-hooks1-nodlss";
 
-async function runBench(mode: BenchMode, target: string, sampleSec: number, extraEnv: Record<string, string> = {}) {
+async function runBench(mode: BenchMode, target: string, sampleSec: number, extraEnv: Record<string, string> = {}, superRes = 0) {
   checkPcIdleGate();
   killClientOnly();
 
@@ -690,7 +690,7 @@ async function runBench(mode: BenchMode, target: string, sampleSec: number, extr
     mode === "stock-hooks0" || mode === "native-hooks1" || mode === "native-hooks1-nodlss"
       ? { "t.MaxFPS": "0", "r.VSync": "0" }
       : cvars;
-  const restoreInis = writeHighScalabilityAndCvars(iniCvars);
+  const restoreInis = writeHighScalabilityAndCvars(iniCvars, superRes);
   copyFileSync(PROF_SRC, path.join(CLIENT_WIN64, "VERSION.dll"));
 
   const profOut = path.join(RUNS_DIR, `bench-${mode}.jsonl`);
@@ -754,6 +754,9 @@ async function runBench(mode: BenchMode, target: string, sampleSec: number, extr
       if (firstWinAt === null && wins.length >= 1) {
         firstWinAt = elapsedNum;
       }
+      if (extraEnv.ASA_BOOT_ONLY === "1" && wins.length >= 1) {
+        break;
+      }
       if (!clickedCreate && firstWinAt !== null && elapsedNum >= firstWinAt + 2) {
         clickedCreate = true;
         captureWindowScreenshot(proc.pid, path.join(RUNS_DIR, `theisland_${mode}_charcreate.png`));
@@ -773,11 +776,10 @@ async function runBench(mode: BenchMode, target: string, sampleSec: number, extr
         ? wins.filter((w) => w.t_sec >= steadyStartSec! && w.frames >= 10).length
         : 0;
       console.log(
-        `[bench:${mode} @ ${elapsed}s] wins=${wins.length} steady=${steadyCount}/7` +
+        `[bench:${mode} @ ${elapsed}s] wins=${wins.length} steady=${steadyCount}/${Math.max(1, Math.round(sampleSec / 5))}` +
           (lastW
-            ? ` fps=${lastW.mean_fps} p50=${lastW.p50_ms}ms 1%low=${lastW.low_1pct_fps} gt=${lastW.gt_ms} rt=${lastW.rt_ms} gpu=${lastW.gpu_ms} vram=${lastW.vram_local_mb}/${lastW.vram_budget_mb}MB` +
-              (cv ? ` sp=${cv.screen_pct}% dlss=${cv.dlss_en}(sup=${cv.dlss_sup}) hzb=${cv.hzb} ess=${cv.cloud_ess} ab=${cv.anim_budget} mp=${cv.mesh_pool_mb}` : "") +
-              (hk ? ` hk=${hk.installed}(ap=${hk.apply_calls},ro=${hk.res_overrides},db=${hk.dlss_blocks},ce=${hk.cvar_enforces})` : "")
+            ? ` fps=${lastW.mean_fps} p50=${lastW.p50_ms}ms 1%low=${lastW.low_1pct_fps} gt=${lastW.gt_ms} rt=${lastW.rt_ms} rhi=${lastW.rhi_ms} gpu=${lastW.gpu_ms} ram=${lastW.priv_mb}/${lastW.ws_mb}MB cpu=${lastW.cpu_pct}% vram=${lastW.vram_local_mb}+${lastW.vram_spill_mb}MB dlss[act/beg/pass/ngx/tsr]=${lastW.dlss_is_active}/${lastW.dlss_begin_view}/${lastW.dlss_passes}/${lastW.ngx_evals}/${lastW.tsr_passes}` +
+              (cv ? ` sp=${cv.screen_pct}% dlss=${cv.dlss_en} supEnum=${cv.dlss_sup_enum} mode=${cv.dlss_mode_enum} vend=${lastW.grhi_vendor} d3d12=${lastW.dlss_d3d12} ngxInit=${lastW.ngx_init_calls}/${lastW.ngx_init_rc} nvngx=${lastW.nvngx_core}/${lastW.nvngx_loaded}` : "")
             : ""),
       );
       if (!shotTaken && steadyStartSec !== null && elapsedNum >= steadyStartSec + 10) {
@@ -795,8 +797,14 @@ async function runBench(mode: BenchMode, target: string, sampleSec: number, extr
   } finally {
     Bun.spawnSync(["taskkill", "/PID", String(proc.pid), "/T", "/F"]);
     killClientOnly();
+    await Bun.sleep(500);
+    for (let i = 0; i < 6; i++) {
+      try { rmSync(path.join(CLIENT_WIN64, "VERSION.dll"), { force: true }); } catch {}
+      if (!existsSync(path.join(CLIENT_WIN64, "VERSION.dll"))) break;
+      await Bun.sleep(250);
+    }
     restoreInis();
-    console.log(`[bench:${mode}] Cleanly stopped & restored client INIs`);
+    console.log(`[bench:${mode}] Cleanly stopped, removed VERSION.dll & restored client INIs`);
   }
 
   const prof = summarizeProfJsonl(profOut);
@@ -807,9 +815,11 @@ async function runBench(mode: BenchMode, target: string, sampleSec: number, extr
     return;
   }
   const avg = (fn: (w: any) => number) => steady.reduce((a, w) => a + fn(w), 0) / steady.length;
-  // Aggregate top .pdata RVAs (both inclusive and leaf/self) across steady windows
+  // Aggregate top .pdata RVAs (inclusive + GT/RT/RHI leaf) across steady windows
   const rvaCounts = new Map<string, number>();
   const leafCounts = new Map<string, number>();
+  const rtLeafCounts = new Map<string, number>();
+  const rhiLeafCounts = new Map<string, number>();
   let totalSamples = 0;
   for (const w of steady) {
     totalSamples += w.samples ?? 0;
@@ -819,15 +829,22 @@ async function runBench(mode: BenchMode, target: string, sampleSec: number, extr
     for (const r of (w.top_leaf ?? [])) {
       leafCounts.set(r.rva, (leafCounts.get(r.rva) ?? 0) + r.n);
     }
+    for (const r of (w.top_rt_leaf ?? [])) {
+      rtLeafCounts.set(r.rva, (rtLeafCounts.get(r.rva) ?? 0) + r.n);
+    }
+    for (const r of (w.top_rhi_leaf ?? [])) {
+      rhiLeafCounts.set(r.rva, (rhiLeafCounts.get(r.rva) ?? 0) + r.n);
+    }
   }
-  const topRvas = [...rvaCounts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 10)
-    .map(([rva, n]) => ({ rva, n, pct: Number(((n / Math.max(totalSamples, 1)) * 100).toFixed(1)) }));
-  const topLeaf = [...leafCounts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 8)
-    .map(([rva, n]) => ({ rva, n, pct: Number(((n / Math.max(totalSamples, 1)) * 100).toFixed(1)) }));
+  const rankMap = (m: Map<string, number>, nMax: number) =>
+    [...m.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, nMax)
+      .map(([rva, n]) => ({ rva, n, pct: Number(((n / Math.max(totalSamples, 1)) * 100).toFixed(1)) }));
+  const topRvas = rankMap(rvaCounts, 10);
+  const topLeaf = rankMap(leafCounts, 8);
+  const topRtLeaf = rankMap(rtLeafCounts, 8);
+  const topRhiLeaf = rankMap(rhiLeafCounts, 8);
 
   const lastSteady = steady.at(-1);
   const summary = {
@@ -847,9 +864,25 @@ async function runBench(mode: BenchMode, target: string, sampleSec: number, extr
     gpuMs: Number(avg((w) => w.gpu_ms).toFixed(2)),
     draws: Math.round(avg((w) => w.draws)),
     prims: Math.round(avg((w) => w.prims)),
+    privMb: Number(avg((w) => w.priv_mb ?? 0).toFixed(1)),
+    wsMb: Number(avg((w) => w.ws_mb ?? 0).toFixed(1)),
+    peakWsMb: Number(Math.max(...steady.map((w) => w.peak_ws_mb ?? 0)).toFixed(1)),
+    cpuPct: Number(avg((w) => w.cpu_pct ?? 0).toFixed(2)),
+    cpuCores: Number(avg((w) => w.cpu_cores ?? 0).toFixed(2)),
     vramLocalMb: Number(avg((w) => w.vram_local_mb).toFixed(1)),
     vramBudgetMb: Number(avg((w) => w.vram_budget_mb).toFixed(1)),
     vramSpillMb: Number(avg((w) => w.vram_spill_mb).toFixed(1)),
+    dlssIsActive: steady.reduce((a, w) => a + (w.dlss_is_active ?? 0), 0),
+    dlssBeginView: steady.reduce((a, w) => a + (w.dlss_begin_view ?? 0), 0),
+    dlssPasses: steady.reduce((a, w) => a + (w.dlss_passes ?? 0), 0),
+    ngxEvals: steady.reduce((a, w) => a + (w.ngx_evals ?? 0), 0),
+    tsrPasses: steady.reduce((a, w) => a + (w.tsr_passes ?? 0), 0),
+    nvngxCoreLoaded: Boolean(lastSteady?.nvngx_core),
+    nvngxLoaded: Boolean(lastSteady?.nvngx_loaded),
+    slInterposerLoaded: Boolean(lastSteady?.sl_interposer),
+    slDlssLoaded: Boolean(lastSteady?.sl_dlss_loaded),
+    memPatches: lastSteady?.mem_patches ?? 0,
+    navmeshCaps: lastSteady?.navmesh_caps ?? 0,
     hitches25ms: steady.reduce((a, w) => a + w.hitches_25ms, 0),
     hooks: lastSteady?.hooks ?? null,
     cvars: lastSteady?.cvars ?? null,
@@ -862,6 +895,8 @@ async function runBench(mode: BenchMode, target: string, sampleSec: number, extr
     },
     topRvas,
     topLeaf,
+    topRtLeaf,
+    topRhiLeaf,
     screenshot: existsSync(shotOut) ? shotOut : null,
     crashes: countCrashstacks() - initCrashes,
   };
@@ -1025,6 +1060,9 @@ async function runVirtualUcasProof(sampleSec: number, originPort = 8089, proxyPo
       if (firstWinAt === null && wins.some((w) => w.mean_fps >= 10)) {
         firstWinAt = elapsedNum;
       }
+      if (extraEnv.ASA_BOOT_ONLY === "1" && wins.length >= 1) {
+        break;
+      }
       if (!clickedCreate && firstWinAt !== null && elapsedNum >= firstWinAt + 2) {
         clickedCreate = true;
         sendWindowClickAndKeys(cliProc.pid, "click", 0.87, 0.89); // CREATE
@@ -1107,7 +1145,20 @@ if (cmd === "join") {
   const target = tIdx >= 0 ? process.argv[tIdx + 1] : "TheIsland_WP";
   const sIdx = process.argv.indexOf("--sample-sec");
   const sampleSec = sIdx >= 0 ? Number(process.argv[sIdx + 1]) : 35;
-  await runBench(mode, target, sampleSec);
+  const extraEnv: Record<string, string> = {};
+  if (process.argv.includes("--mem-audit")) extraEnv.ASA_CLIENT_MEM_AUDIT = "1";
+  if (process.argv.includes("--boot-only")) extraEnv.ASA_BOOT_ONLY = "1";
+  if (process.argv.includes("--dlss-probe")) extraEnv.ASA_DLSS_PROBE = "1";
+  if (process.argv.includes("--gpu-probe")) {
+    extraEnv.ASA_GPU_PASS_PROBE = "1";
+    extraEnv.ASA_GPU_PASS_PROBE_OUT = path.join(RUNS_DIR, `gpu-probe-${mode}.jsonl`);
+    rmSync(extraEnv.ASA_GPU_PASS_PROBE_OUT, { force: true });
+  }
+  const srIdx = process.argv.indexOf("--super-res");
+  const superRes = srIdx >= 0 ? Number(process.argv[srIdx + 1]) : 0;
+  const spIdx = process.argv.indexOf("--shader-preload");
+  if (spIdx >= 0) extraEnv.ASA_SHADER_PRELOAD = process.argv[spIdx + 1];
+  await runBench(mode, target, sampleSec, extraEnv, superRes);
 } else if (cmd === "virtual-ucas") {
   const sIdx = process.argv.indexOf("--sample-sec");
   const sampleSec = sIdx >= 0 ? Number(process.argv[sIdx + 1]) : 30;
