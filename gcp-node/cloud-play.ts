@@ -1,6 +1,7 @@
 // cloud-play.ts — 1-command co-located GCP NVIDIA L4 Cloud-GPU ASA (Wave 9 Server + Slim Client + Sunshine NVENC) launcher.
 // Usage: bun gcp-node/cloud-play.ts <up|stop|start|down|status|dry-run> [--zone us-east4-a|us-central1-a] [--machine g2-standard-8] [--max-hours 3] [--idle-min 15]
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { exec, Failure, main, need, step, verify } from "../lib/run";
 import {
@@ -15,10 +16,27 @@ export const VM_NAME = "ark-cloud-play";
 export const DISK_NAME = "ark-cloud-play-disk";
 export const FW_NAME = "ark-cloud-play";
 export const DEFAULT_ZONE = "us-east4-a";
+export const LOW_LATENCY_L4_ZONES = [
+  "us-east4-a",
+  "us-east4-c",
+  "us-central1-a",
+  "us-central1-b",
+  "us-central1-c",
+] as const;
+
+/** Return preferred zone first followed by other low-latency Detroit NVIDIA L4 zones for instant stockout failover. */
+export function buildZoneFallbackOrder(preferredZone: string): string[] {
+  const out = [preferredZone];
+  for (const z of LOW_LATENCY_L4_ZONES) {
+    if (!out.includes(z)) out.push(z);
+  }
+  return out;
+}
 export const DEFAULT_MACHINE: G2MachineType = "g2-standard-8";
 export const DEFAULT_MAX_HOURS = 3;
 export const DEFAULT_IDLE_MIN = 15;
-export const DEFAULT_DISK_GB = 100;
+export const DEFAULT_DISK_GB = 140;
+export const DEFAULT_NETWORK_TIER: NetworkTier = "STANDARD";
 export const DEFAULT_MIN_CREDIT_USD = 5;
 export const DEFAULT_SAVE_DIR = "ArkCloudPlay";
 export const DEFAULT_RCON_PASSWORD = "asacloudplay";
@@ -269,7 +287,7 @@ export function parseArgs(argv: string[]): CloudPlayOpts {
     idleMin: DEFAULT_IDLE_MIN,
     diskGb: DEFAULT_DISK_GB,
     spot: true,
-    networkTier: "PREMIUM",
+    networkTier: DEFAULT_NETWORK_TIER,
     saveDir: DEFAULT_SAVE_DIR,
     rconPassword: DEFAULT_RCON_PASSWORD,
     minCreditUsd: DEFAULT_MIN_CREDIT_USD,
@@ -601,9 +619,14 @@ export function buildDiskCreateArgs(
 }
 
 export function buildVmCreateArgs(
-  opts: Pick<CloudPlayOpts, "zone" | "machine" | "spot" | "maxHours" | "networkTier">,
+  opts: Pick<CloudPlayOpts, "zone" | "machine" | "spot" | "maxHours" | "networkTier"> & { diskGb?: number },
   project: string,
+  sshKeysFile?: string,
+  createDiskInline = false,
 ): string[] {
+  const diskFlag = createDiskInline
+    ? `--create-disk=name=${DISK_NAME},size=${opts.diskGb ?? DEFAULT_DISK_GB}GB,type=pd-balanced,image-family=ubuntu-2404-lts-amd64,image-project=ubuntu-os-cloud,boot=yes,auto-delete=no`
+    : `--disk=name=${DISK_NAME},boot=yes,auto-delete=no`;
   const args = [
     GCLOUD,
     "compute",
@@ -618,12 +641,15 @@ export function buildVmCreateArgs(
     `--max-run-duration=${opts.maxHours}h`,
     "--instance-termination-action=STOP",
     // Persistent boot/data disk survives stop/start and preemption ($0/hr GPU while stopped).
-    `--disk=name=${DISK_NAME},boot=yes,auto-delete=no`,
+    diskFlag,
     `--network-interface=network-tier=${opts.networkTier},subnet=default`,
     `--tags=${FW_NAME}`,
     "--labels=app=ark-cloud-play,owner=jon",
     "--quiet",
   ];
+  if (sshKeysFile) {
+    args.push(`--metadata-from-file=ssh-keys=${sshKeysFile}`);
+  }
   if (opts.spot) {
     args.push("--provisioning-model=SPOT");
   }
@@ -942,29 +968,77 @@ async function cmdUp(opts: CloudPlayOpts) {
 
   await step("ensure-locked-32-firewall", () => ensureFirewall(project, allowCidr));
 
-  await step("ensure-persistent-disk", async () => {
-    const chk = await exec(
-      [GCLOUD, "compute", "disks", "describe", DISK_NAME, `--project=${project}`, `--zone=${opts.zone}`, "--format=value(name)"],
-      { quiet: true, ok: [0, 1] },
-    );
-    if (chk.code !== 0) {
-      await exec(buildDiskCreateArgs(opts, project));
+  // Locate existing VM or persistent disk in any low-latency zone first.
+  const candidateZones = buildZoneFallbackOrder(opts.zone);
+  let activeZone = opts.zone;
+  let existingDiskZone: string | null = null;
+  let vm: GcpInstanceSummary | null = null;
+
+  await step("probe-existing-vm-and-disk", async () => {
+    for (const z of candidateZones) {
+      const foundVm = await describeOwnVm(project, z);
+      if (foundVm) {
+        vm = foundVm;
+        activeZone = z;
+        return;
+      }
+    }
+    for (const z of candidateZones) {
+      const chk = await exec(
+        [GCLOUD, "compute", "disks", "describe", DISK_NAME, `--project=${project}`, `--zone=${z}`, "--format=value(name)"],
+        { quiet: true, ok: [0, 1] },
+      );
+      if (chk.code === 0) {
+        existingDiskZone = z;
+        activeZone = z;
+        return;
+      }
     }
   });
 
-  let vm = await describeOwnVm(project, opts.zone);
   if (!vm) {
     await step("create-l4-spot-vm", async () => {
-      await exec(buildVmCreateArgs(opts, project));
+      const pubKeyPath = path.join(os.homedir(), ".ssh", "google_compute_engine.pub");
+      let sshKeysFile: string | undefined;
+      if (existsSync(pubKeyPath)) {
+        const tmpDir = path.join(GCP_DIR, ".tmp");
+        mkdirSync(tmpDir, { recursive: true });
+        sshKeysFile = path.join(tmpDir, "cloud-play-ssh-keys.txt");
+        writeFileSync(sshKeysFile, `${SSH_USER}:${readFileSync(pubKeyPath, "utf8").trim()}\n`, "utf8");
+      }
+      const tryZones = existingDiskZone ? [existingDiskZone] : candidateZones;
+      let lastErr = "";
+      for (const z of tryZones) {
+        const createArgs = buildVmCreateArgs(
+          { ...opts, zone: z },
+          project,
+          sshKeysFile,
+          existingDiskZone === null,
+        );
+        const r = await exec(createArgs, { ok: [0, 1] });
+        if (r.code === 0) {
+          activeZone = z;
+          opts.zone = z;
+          return;
+        }
+        lastErr = r.out;
+        if (/ZONE_RESOURCE_POOL_EXHAUSTED|stockout/i.test(r.out) && existingDiskZone === null) {
+          console.error(`[cloud-play] Spot L4 stockout in ${z}; failing over to next low-latency zone...`);
+          continue;
+        }
+        throw new Failure(`Failed to create ${VM_NAME} in ${z}: ${r.out.slice(-800)}`, 1);
+      }
+      throw new Failure(`All low-latency L4 zones stocked out (${tryZones.join(", ")}): ${lastErr.slice(-500)}`, 1);
     });
     await recordLifecycle("up", opts);
-    vm = await describeOwnVm(project, opts.zone);
+    vm = await describeOwnVm(project, activeZone);
   } else if (vm.status !== "RUNNING") {
+    opts.zone = activeZone;
     await step("start-existing-l4-vm", async () => {
-      await exec([GCLOUD, "compute", "instances", "start", VM_NAME, `--project=${project}`, `--zone=${opts.zone}`, "--quiet"]);
+      await exec([GCLOUD, "compute", "instances", "start", VM_NAME, `--project=${project}`, `--zone=${activeZone}`, "--quiet"]);
     });
     await recordLifecycle("up", opts);
-    vm = await describeOwnVm(project, opts.zone);
+    vm = await describeOwnVm(project, activeZone);
   }
 
   const ip = vm?.ip;
