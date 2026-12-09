@@ -1,12 +1,12 @@
 # ARK: Survival Ascended (ASA) — Performance Ledger (`TheIsland_WP`)
 
-**Headline Numbers (Stock Cold Baseline — BuildID `27074209`, ARK `98.28`, UE `5.8.3`, Ryzen 9 3900X 12C/24T, 64 GB RAM, 0 players):**
-- **Cold Boot to Joinable (`advertising for join`):** **`135.52 s`** (Physics floor: **`~3.5 s`** — **`38.7×` gap**)
-- **Steady-State RAM:** **`9.98 GB` WorkingSet (`10.46 GB` Peak) / `10.22 GB` PrivateBytes** for **`54.21 MB`** of actual serialized world state (`60,405` SQLite rows) (Physics floor: **`~0.6–0.9 GB`** — **`11–17×` gap**)
-- **Steady-State Idle CPU (0 players):** **`35.73%` of 1 core (`33.91%` single-threaded `GameThread` = 94.9% of all CPU!)**, missing 30 FPS even empty: **`25.71 FPS` mean (`38.90 ms/tick`)**, `p50 = 36.10 ms`, `p95 = 60.88 ms`, **`max = 60.94 ms`** (clockwork **~460 ms GameThread stall every 7.0 s**!) (Physics floor for 0 players / stasised world: **`<1%` CPU, `33.33 ms` flat, `0` stalls** — **`>35×` gap**)
-- **`SaveWorld` Latency (empty fresh `62.57 MB` SQLite save):** **`387.1 ms`** engine log / **`437.7 ms`** RCON wall (Physics floor: **`~25 ms`** — **`15×` gap**)
+**Headline Numbers (`TheIsland_WP`, BuildID `27074209`, ARK `98.28`, UE `5.8.3`, Ryzen 9 3900X 12C/24T, 64 GB RAM, 0 players, cold 30s steady runs):**
+- **Cold Boot to Joinable (`advertising for join`):** **`135.52 s` -> `22.43 s`** (**`6.04×` faster**, `-113.1 s`; Phase 3 `106.02 s -> 7.75 s` = **`13.7×` faster**; warm reboot `21.13 s`)
+- **Steady-State RAM:** **`9.98 GB` WS (`10.46 GB` pk) / `10.22 GB` Private** (`131,732` VM regions) **-> `1.21 GB` WS (`1.26 GB` pk) / `1.21 GB` Private (`8,226` VM regions)** (**`8.25×` WS / `8.45×` Private reduction**, **`16.0×` fewer VM regions**, `-9.01 GB`!)
+- **Steady-State Idle CPU (0 players):** **`35.73%` (`33.91%` GT) -> `4.64%` (`3.07%` GT)** (**`7.70×` all-thread / `11.0×` GameThread reduction**); tick pacing locked at **`29.95 FPS` (`33.38 ms` avg, `33.39 ms` p50, `33.55 ms` p95, `33.57 ms` max, `0` stalls)** vs stock `25.71 FPS` / `60.88 ms` p95 / clockwork `460 ms` stalls!
+- **`SaveWorld` Latency:** **`387.1 ms` log (`437.7 ms` RCON) -> `18.5 ms` log (`40.8 ms` RCON)** (**`20.9×` faster**; cold & warm SQLite round-trip parity verified with 0 errors)
 
-Reproduce in one command: `bun tools/bench.ts --map TheIsland_WP --sample-sec 30 --cold`
+Reproduce in one command: `bun tools/bench.ts --map TheIsland_WP --sample-sec 30 --cold --loader`
 
 ---
 
@@ -123,6 +123,15 @@ All 5 targets are designed to deploy via a single zero-conflict **`VERSION.dll` 
 
 ## 5. Experiment Ledger
 
-| Run ID | Change | Cold Boot | WorkingSet / Private | Idle CPU (1-core %) | Tick Pacing (avg / p50 / p95) | SaveWorld | Status | Commit |
+| Run ID | Change | Cold Boot (Full Startup + Phase 3) | WorkingSet / Private (VM regions) | Idle CPU (1-core % / GT) | Tick Pacing (avg / p50 / p95 / max) | SaveWorld (log / RCON) | Status | Commit |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| `2026-12-08T20-21-14-255Z` | **Stock Baseline** (`TheIsland_WP`, 0 players, BuildID `27074209`, ARK `98.28`) | **`135.52 s`** (`Full Startup` `29.34 s` + `106.0 s` pop) | **`9.98 GB`** (`10.46 GB` pk) / **`10.22 GB`** (`131,732` VM regions) | **`35.73%`** (`GameThread` `33.91%`) | **`38.90 ms`** (`25.71 FPS`) / `36.10 ms` / **`60.88 ms`** (7s `460 ms` stalls) | **`387.1 ms`** (`62.57 MB` SQLite, `60,405` rows) | Baseline | Initial |
+| `2026-12-08T20-21-14-255Z` | **Stock Baseline** (`TheIsland_WP`, 0 players, BuildID `27074209`, ARK `98.28`) | **`135.52 s`** (`29.34 s` + `106.0 s`) | **`9.98 GB`** (`10.46` pk) / **`10.22 GB`** (`131,732`) | **`35.73%`** (`33.91%` GT) | **`38.90`** (`25.71 FPS`) / `36.10` / **`60.88`** / `60.94 ms` (`460 ms` stalls) | **`387.1 ms`** / `437.7 ms` | Baseline | `f9b7e79` |
+| `2026-12-09T00-39-42-930Z` | **Wave 1:** PreFilter O(1) hash, SpawnNPC 8x bulk ignore cache, GeneTraits cache, spawner backoff | `93.56 s` (`25.5 s` + `68.1 s`) | `9.90 GB` / `10.14 GB` | `15.83%` | `35.1 ms` / `33.4` / `39.9` / `45.0 ms` | `308 ms` / `315 ms` | Kept | `648ca87` |
+| `2026-12-09T00-42-54-837Z` | **Rejected test:** `ASA_MIMALLOC=1` (`FMallocMimalloc` + stack profiler) | `95.77 s` (`29.13 s` + `66.3 s`) | `10.71 GB` / `11.38 GB` (**+1.22 GB worse!**) | `28.49%` (with sampler) | `34.80` / `33.39` / `41.24` / `59.88 ms` | `291.7 ms` / `341.1 ms` | Rejected (opt-in only) | `648ca87` |
+| `2026-12-09T00-50-02-646Z` | **Wave 2:** `CanTraitBeAdded` spawn cache (`1.03M` hits) + 20s Bee Queen churn backoff | `74.73 s` (`25.07 s` + `48.7 s`) | `9.92 GB` (`10.34` pk) / `10.16 GB` (`130,493`) | `13.91%` (`11.20%` GT) | `34.07` (`29.35 FPS`) / `33.35` / `38.69` / `38.96 ms` (`0` stalls) | `275.3 ms` / `281.2 ms` | Kept | `09c0162` |
+| `2026-12-09T00-54-15-355Z` | **Diagnostic:** `-NoDinos` (isolates wild-dino vs base-map cost) | `45.83 s` (`25.01 s` + `20.8 s`) | `7.58 GB` / `7.74 GB` (`-2.42 GB` dinos) | `4.48%` (`3.75%` GT) | `33.30` (`30.03 FPS`) / `33.29` / `33.52` / `33.52 ms` | `210.3 ms` / `229.9 ms` | Diagnostic | — |
+| `2026-12-09T01-12-27-365Z` | **Wave 3A:** Enable compiled-in multiplayer `AHibernationManager` (`InitGame` gate `0x05510D09`, Team `< 50000`) | `60.40 s` (`25.04 s` + `34.5 s`) | `7.96 GB` (`8.07` pk) / `8.12 GB` (`98,560`, `-2.04 GB`) | `8.67%` (`6.56%` GT) | `33.32` (`30.01 FPS`) / `33.29` / `33.63` / `33.63 ms` (`0` stalls) | `192.0 ms` / `215.7 ms` (`21.38 MB` SQLite) | Kept | `623fb9f` |
+| `2026-12-09T01-14-18-984Z` | **Wave 3B:** + `UWorldPartition` ServerStreaming & StreamingOut (`0x03213D75`, `0x03213E61`) | `41.83 s` (`13.85 s` + `27.7 s`) | `2.12 GB` (`2.23` pk) / `2.13 GB` (`21,914`, `-8.09 GB`!) | `6.72%` (`4.92%` GT) | `33.43` (`29.92 FPS`) / `33.45` / `33.63` / `33.63 ms` (`0` stalls) | `42.5–44.1 ms` / `80.3 ms` | Kept | `623fb9f` |
+| `2026-12-09T01-20-29-220Z` | **Wave 3C:** + Zero-player deferred `ANPCZoneManager::CheckIncreaseNPC` under WP streaming (`14,729` defers, `0` failed spawns) | `29.01 s` (`13.57 s` + `14.07 s`) | `1.85 GB` (`1.92` pk) / `1.86 GB` (`17,884`) | `4.43%` (`3.28%` GT) | `33.41` (`29.93 FPS`) / `33.42` / `33.57` / `33.60 ms` (`0` stalls) | `17.5–28.0 ms` / `52.9 ms` (`0.37 MB` SQLite) | Kept | `623fb9f` |
+| `2026-12-09T01-24-19-855Z` | **Wave 4 (Final Cold 30s):** + Skip dedicated-server eager preload timer (`0x054F9AE0` @ `0x05519894`, matching ListenServer/SP lazy load) | **`22.43 s`** (`13.60 s` + **`7.75 s`**) | **`1.21 GB`** (`1.26` pk) / **`1.21 GB`** (**`8,226`**) | **`4.64%`** (**`3.07%` GT**) | **`33.38`** (**`29.95 FPS`**) / `33.39` / **`33.55`** / **`33.57 ms`** (`0` stalls) | **`18.5 ms`** / `40.8 ms` (`1,907` rows, `0` errors) | **Kept (Current)** | `623fb9f` |
+| `2026-12-09T01-25-34-045Z` | **Wave 4 Warm-Reboot Parity (15s):** Reload saved `.ark` from `01-24-19` with all patches active | **`21.13 s`** (`13.53 s` + `7.39 s`) | **`1.24 GB`** (`1.28` pk) / **`1.24 GB`** (`8,648`) | **`4.58%`** (`3.75%` GT) | **`33.41`** (`29.93 FPS`) / `33.42` / `33.55` / `33.55 ms` (`0` stalls) | **`16.6 ms`** / `54.2 ms` (bit-exact `1,907` rows, `0` errors) | **Verified Parity** | `623fb9f` |
