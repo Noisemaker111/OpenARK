@@ -34,6 +34,8 @@ Updated: 2026-12-08 | Branch: `rust-renderer` (PR #1) | Lead: single long-lived 
   - Run the `2 MB` `DepotDownloader -manifest-only` Steam QR check to lock exact ASA client file sizes and build the slim local install via free GCP (enabling live ASA server join + zero-downgrade client FPS passes).
   - Applying the tested "Smart Beauty" `GameUserSettings.ini` on Jon's PC.
   - Installing `/etc/needrestart/conf.d/99-no-ark-restart.conf` + `zswap/exclusive_loads=Y` on VPS (needs sudo).
+- **Cross-Project Handoff Ready (`compute.noisemakerjon.com` + `noisemaker-compute`):**
+  - 4th Wall Lead shipped live GCP inventory & burn-rate streaming (`compute gcp ps` / `compute gcp record --event up|down ...`) and created clean shared GCP project `noisemaker-compute` (linked to the same free-credit billing account; [Compute Lead (Neon)] owns the default switch once `ark-gcp-proto` finishes). Once our GCP test sub-thread lands, wire `asa-render/gcp-node/deploy.ts` to read project ID dynamically from `~/.compute-fleet/gcp.json`, invoke `compute gcp record`, and ping Compute Lead that `qwen4-heal` is empty.
 - **Live on All 6 VPS Maps (`release 0998266`, `phase=live`, 2026-12-08 8:39 PM EST, 0 players):**
   - **Server RAM Wave 9 (`f14a04717b0d`, `gen=2`, `ok=true` on all 6 maps + fresh `stage-theisland`):** Shipped atomically in `30.6 s` with `0` downtime (`33 GiB` of `47 GiB` VPS RAM available, swap down to `14 GiB`); full `AHibernationManager` wild dino dehydration activates automatically per map on next boot/restart.
   - **Boot-only Server RAM Waves 1–8 LIVE on all 6 maps:** Zero-downtime standby handovers completed earlier today (`8.0 GB` shared `ArkCas`, `37–41` fds each).
