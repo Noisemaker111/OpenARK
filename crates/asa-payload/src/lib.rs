@@ -10,6 +10,7 @@ pub mod mem_audit;
 pub mod mem_fixes;
 pub mod perf_fixes;
 pub mod profiler;
+pub mod save_fixes;
 pub mod sdk_dump;
 pub mod telemetry;
 pub mod uobject_census;
@@ -58,6 +59,7 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
     let enable_fixes = build_match && std::env::var("ASA_NO_FIXES").ok().as_deref() != Some("1");
     if enable_fixes {
         boot_fixes::install(h);
+        save_fixes::install(h);
         world_pop::install(h);
         perf_fixes::install(h);
         visibility::install(h);
@@ -106,6 +108,7 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
 pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     log("asa_payload_shutdown");
     boot_fixes::flush_stats();
+    save_fixes::flush_stats(true);
     perf_fixes::flush_stats();
     world_pop::flush_stats();
     visibility::flush_stats();
