@@ -1,8 +1,9 @@
-// launch-mp-thin.ts — One-command ASA thin-client (virtual .ucas streaming) & direct local Wave 7 MP launcher.
+// launch-mp-thin.ts — One-command ASA thin-client (virtual .ucas streaming) & 1-click Wave 9 local MP launcher.
 // Uses lib/run.ts (live timed steps, event-driven watch-run waits, crash cleanup, auto-logged failures).
 // Usage:
+//   bun client-seed/launch-mp-thin.ts --mode mp-local --with-server [--save-dir ArkLocalPlay]
 //   bun client-seed/launch-mp-thin.ts --mode mp-local|singleplayer [--target 127.0.0.1:7777]
-//     [--virtual-ucas] [--mp-ini-apply] [--mp-ini-restore] [--dry-run]
+//     [--with-server] [--virtual-ucas] [--mp-ini-apply] [--mp-ini-restore] [--dry-run]
 //     [--origin-port 8089] [--proxy-port 8088] [--cache-dir <dir>] [--cache-mb 3072] [--ram-mb 128]
 
 import { createHash } from "node:crypto";
@@ -11,12 +12,14 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   readSync,
   rmSync,
   closeSync,
   writeFileSync,
 } from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { Failure, main, need, onCleanup, spawn, step, verify, waitFor } from "../lib/run";
 
@@ -68,6 +71,14 @@ export const DEFAULT_STREAM_EXE = path.join(
 );
 export const DEFAULT_ORIGIN_SCRIPT = path.join(REPO_ROOT, "client-seed", "on-demand-cdn.ts");
 export const DEFAULT_CACHE_DIR = "C:\\Users\\Jk101\\asa-server\\stream-cache";
+export const DEFAULT_SERVER_DIR = "C:\\Users\\Jk101\\asa-server\\server";
+export const DEFAULT_SERVER_LOADER_DLL = path.join(REPO_ROOT, "target", "release", "asa_loader.dll");
+export const DEFAULT_SERVER_PAYLOAD_DLL = path.join(
+  REPO_ROOT,
+  "target",
+  "release",
+  "asa_payload.dll",
+);
 export const DEFAULT_MIN_FREE_VRAM_MIB = 5000;
 export const DEFAULT_GPU_BROKER_URL =
   process.env.COMPUTE_GPU_BROKER_URL ||
@@ -76,16 +87,28 @@ export const DEFAULT_GPU_BROKER_URL =
 export const MP_INI_BEGIN_MARKER = "; >>> ASA-MP-LOCAL-OVERRIDE-BEGIN <<<";
 export const MP_INI_END_MARKER = "; >>> ASA-MP-LOCAL-OVERRIDE-END <<<";
 
+// Note: NEVER set DefaultPlatformService=Null or OnlineEngineInterfaceImpl here — those break
+// ArkAscendedServer.exe UDP binding and trigger an infinite 3s map reload loop. Direct IPv4 UDP
+// works cleanly over RedpointEOS + ASA_ALLOW_LOCAL_MP=1 on both client and server.
 export const MP_LOCAL_ENGINE_INI_BLOCK = [
   MP_INI_BEGIN_MARKER,
-  "[OnlineSubsystem]",
-  "DefaultPlatformService=Null",
-  "",
   "[/Script/Engine.Engine]",
-  "OnlineEngineInterfaceClassName=/Script/OnlineSubsystemUtils.OnlineEngineInterfaceImpl",
   "!NetDriverDefinitions=ClearArray",
   '+NetDriverDefinitions=(DefName="GameNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")',
   '+NetDriverDefinitions=(DefName="BeaconNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")',
+  "",
+  "[/Script/Engine.GameEngine]",
+  "!NetDriverDefinitions=ClearArray",
+  '+NetDriverDefinitions=(DefName="GameNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")',
+  '+NetDriverDefinitions=(DefName="BeaconNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")',
+  "",
+  "[/Script/ShooterGame.ShooterEngine]",
+  "!NetDriverDefinitions=ClearArray",
+  '+NetDriverDefinitions=(DefName="GameNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")',
+  '+NetDriverDefinitions=(DefName="BeaconNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")',
+  "",
+  "[/Script/OnlineSubsystemUtils.IpNetDriver]",
+  'NetConnectionClassName="/Script/OnlineSubsystemUtils.IpConnection"',
   "",
   "[SystemSettings]",
   "net.AllowEncryption=0",
@@ -98,6 +121,17 @@ export type LaunchMode = "singleplayer" | "mp-local";
 export interface LaunchOptions {
   mode: LaunchMode;
   target: string;
+  withServer: boolean;
+  serverDir: string;
+  serverMap: string;
+  saveDir: string;
+  serverPort: number;
+  queryPort: number;
+  rconPort: number;
+  rconPassword: string;
+  sessionName: string;
+  serverLoaderDll: string;
+  serverPayloadDll: string;
   virtualUcas: boolean;
   mpIniApply: boolean;
   mpIniRestore: boolean;
@@ -161,9 +195,29 @@ export interface ClientLaunchSpec {
   env: Record<string, string>;
 }
 
+export interface ServerLaunchSpec {
+  exe: string;
+  win64Dir: string;
+  engineIni: string;
+  logPath: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
 export function parseArgs(argv: string[]): LaunchOptions {
   let mode: LaunchMode = "mp-local";
   let target: string | null = null;
+  let withServer = false;
+  let serverDir = DEFAULT_SERVER_DIR;
+  let serverMap = "TheIsland_WP";
+  let saveDir = "ArkLocalPlay";
+  let serverPort = 7777;
+  let queryPort = 27015;
+  let rconPort = 32330;
+  let rconPassword = "asabench";
+  let sessionName = "JonWave9Local";
+  let serverLoaderDll = DEFAULT_SERVER_LOADER_DLL;
+  let serverPayloadDll = DEFAULT_SERVER_PAYLOAD_DLL;
   let virtualUcas = false;
   let mpIniApply = false;
   let mpIniRestore = false;
@@ -204,6 +258,28 @@ export function parseArgs(argv: string[]): LaunchOptions {
       mode = v;
     } else if (a === "--target") {
       target = next();
+    } else if (a === "--with-server") {
+      withServer = true;
+    } else if (a === "--server-dir") {
+      serverDir = next();
+    } else if (a === "--server-map") {
+      serverMap = next();
+    } else if (a === "--save-dir") {
+      saveDir = next();
+    } else if (a === "--server-port") {
+      serverPort = Number(next());
+    } else if (a === "--query-port") {
+      queryPort = Number(next());
+    } else if (a === "--rcon-port") {
+      rconPort = Number(next());
+    } else if (a === "--rcon-password") {
+      rconPassword = next();
+    } else if (a === "--session-name") {
+      sessionName = next();
+    } else if (a === "--server-loader-dll") {
+      serverLoaderDll = next();
+    } else if (a === "--server-payload-dll") {
+      serverPayloadDll = next();
     } else if (a === "--virtual-ucas") {
       virtualUcas = true;
     } else if (a === "--mp-ini-apply") {
@@ -270,10 +346,30 @@ export function parseArgs(argv: string[]): LaunchOptions {
   if (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535) {
     throw new Failure(`invalid --proxy-port: ${proxyPort}`, 2);
   }
+  for (const [label, port] of [
+    ["--server-port", serverPort],
+    ["--query-port", queryPort],
+    ["--rcon-port", rconPort],
+  ] as const) {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Failure(`invalid ${label}: ${port}`, 2);
+    }
+  }
 
   return {
     mode,
-    target: target ?? (mode === "mp-local" ? "127.0.0.1:7777" : "TheIsland_WP"),
+    target: target ?? (mode === "mp-local" ? `127.0.0.1:${serverPort}` : "TheIsland_WP"),
+    withServer,
+    serverDir,
+    serverMap,
+    saveDir,
+    serverPort,
+    queryPort,
+    rconPort,
+    rconPassword,
+    sessionName,
+    serverLoaderDll,
+    serverPayloadDll,
     virtualUcas,
     mpIniApply,
     mpIniRestore,
@@ -568,13 +664,49 @@ export function restoreMpLocalIniFile(
   return { restored: true, method: "strip-block" };
 }
 
+export function buildServerLaunchSpec(opts: LaunchOptions): ServerLaunchSpec {
+  const win64Dir = path.join(opts.serverDir, "ShooterGame", "Binaries", "Win64");
+  const exe = path.join(win64Dir, "ArkAscendedServer.exe");
+  const engineIni = path.join(
+    opts.serverDir,
+    "ShooterGame",
+    "Saved",
+    "Config",
+    "WindowsServer",
+    "Engine.ini",
+  );
+  const logPath = path.join(opts.serverDir, "ShooterGame", "Saved", "Logs", "ShooterGame.log");
+  const url = `${opts.serverMap}?listen?Port=${opts.serverPort}?QueryPort=${opts.queryPort}?RCONEnabled=True?RCONPort=${opts.rconPort}?AltSaveDirectoryName=${opts.saveDir}?SessionName=${opts.sessionName}?ServerAdminPassword=${opts.rconPassword}`;
+  return {
+    exe,
+    win64Dir,
+    engineIni,
+    logPath,
+    args: [
+      url,
+      `-AltSaveDirectoryName=${opts.saveDir}`,
+      "-NoBattlEye",
+      "-ServerGameLog",
+      "-unattended",
+      "-NoHangDetection",
+      "-noundermeshchecking",
+    ],
+    env: {
+      ASA_ALLOW_LOCAL_MP: "1",
+      ASA_PAYLOAD_DIR: win64Dir,
+    },
+  };
+}
+
 export function buildClientLaunchSpec(opts: LaunchOptions, virtualUcasSize?: number): ClientLaunchSpec {
   const args: string[] = [];
-  if (opts.mode === "mp-local") {
-    args.push(opts.target, `-autoconnect=${opts.target}`);
-  } else {
+  if (opts.mode === "singleplayer") {
     args.push(opts.target);
   }
+  // In mp-local mode, NEVER pass a positional IP or -autoconnect= on the CLI:
+  // - Positional IP causes UShooterGameInstance::StartGameInstance to hang waiting for a DLC map mount.
+  // - -autoconnect= opens the Official Server Browser UI and errors "Could not find official server".
+  // Instead, asa_client_prof.dll reads ASA_CONNECT_URL once MainMenu ticks and calls UEngine::HandleOpenCommand.
   args.push("-NoBattlEye", "-NOSPLASH", "-unattended");
   if (opts.virtualUcas) {
     args.push("-NoHangDetection");
@@ -586,6 +718,10 @@ export function buildClientLaunchSpec(opts: LaunchOptions, virtualUcasSize?: num
   const env: Record<string, string> = {
     ASA_PROF_RUN: opts.virtualUcas ? `thin_${opts.mode}` : `local_${opts.mode}`,
   };
+  if (opts.mode === "mp-local") {
+    env.ASA_ALLOW_LOCAL_MP = "1";
+    env.ASA_CONNECT_URL = opts.target;
+  }
   if (opts.virtualUcas) {
     env.ASA_VIRTUAL_UCAS_URL = `http://127.0.0.1:${opts.proxyPort}/ucas/${opts.containerName}`;
     env.ASA_VIRTUAL_UCAS_FILE = opts.virtualFile;
@@ -598,6 +734,87 @@ export function buildClientLaunchSpec(opts: LaunchOptions, virtualUcasSize?: num
     }
   }
   return { exe: opts.clientExe, args, env };
+}
+
+/** One-shot Source RCON command used for graceful SaveWorld / DoExit on server teardown. */
+async function sendRconCommand(
+  host: string,
+  port: number,
+  password: string,
+  command: string,
+  timeoutMs = 5_000,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const sock = net.createConnection({ host, port });
+    let buf = Buffer.alloc(0);
+    let authed = false;
+    let settled = false;
+    const finish = (err: Error | null, reply = "") => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        sock.destroy();
+      } catch {}
+      if (err) reject(err);
+      else resolve(reply);
+    };
+    const sendPkt = (id: number, type: number, body: string) => {
+      const b = Buffer.from(body, "utf8");
+      const pkt = Buffer.alloc(4 + 4 + 4 + b.length + 2);
+      pkt.writeInt32LE(4 + 4 + b.length + 2, 0);
+      pkt.writeInt32LE(id, 4);
+      pkt.writeInt32LE(type, 8);
+      b.copy(pkt, 12);
+      sock.write(pkt);
+    };
+    const timer = setTimeout(() => finish(new Error(`RCON timeout (${command})`)), timeoutMs);
+    sock.on("error", (err) => finish(err));
+    sock.on("connect", () => sendPkt(1, 3, password));
+    sock.on("data", (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      while (buf.length >= 4) {
+        const len = buf.readInt32LE(0);
+        if (len < 10 || len > 1024 * 1024) {
+          finish(new Error(`invalid RCON packet length ${len}`));
+          return;
+        }
+        if (buf.length < 4 + len) break;
+        const id = buf.readInt32LE(4);
+        const type = buf.readInt32LE(8);
+        const body = buf.subarray(12, 4 + len - 2).toString("utf8");
+        buf = buf.subarray(4 + len);
+        if (!authed && type === 2) {
+          if (id === -1) {
+            finish(new Error("RCON auth failed"));
+            return;
+          }
+          authed = true;
+          sendPkt(2, 2, command);
+        } else if (authed && id === 2) {
+          finish(null, body.trim());
+          return;
+        }
+      }
+    });
+  });
+}
+
+function cleanServerInjectedDlls(win64Dir: string): void {
+  for (const name of ["VERSION.dll", "asa_payload.dll"]) {
+    try {
+      rmSync(path.join(win64Dir, name), { force: true });
+    } catch {}
+  }
+  try {
+    for (const f of readdirSync(win64Dir)) {
+      if (f.startsWith("asa_payload.live.") && f.endsWith(".dll")) {
+        try {
+          rmSync(path.join(win64Dir, f), { force: true });
+        } catch {}
+      }
+    }
+  } catch {}
 }
 
 function sha256Hex(buf: Uint8Array): string {
@@ -715,20 +932,27 @@ async function runCli(argv: string[]): Promise<void> {
     const res = await step("apply symmetrical MP-local Engine.ini", () =>
       applyMpLocalIniFile(opts.engineIni),
     );
-    await verify("Engine.ini contains Null + IpNetDriver + no-encryption block", () => {
+    await verify("Engine.ini contains IpNetDriver + no-encryption block (without Null OSS)", () => {
       const txt = readFileSync(opts.engineIni, "utf8");
       return (
-        txt.includes("DefaultPlatformService=Null") &&
-        txt.includes("OnlineEngineInterfaceImpl") &&
+        !txt.includes("DefaultPlatformService=Null") &&
         txt.includes("IpNetDriver") &&
+        txt.includes('NetConnectionClassName="/Script/OnlineSubsystemUtils.IpConnection"') &&
         txt.includes("net.AllowEncryption=0")
       );
     });
     console.log(JSON.stringify({ event: "mp_ini_apply", iniPath: opts.engineIni, ...res }, null, 2));
-    if (!opts.virtualUcas && !opts.dryRun && argv.every((a) => a === "--mp-ini-apply" || a === "--engine-ini" || argv[argv.indexOf("--engine-ini") + 1] === a)) {
+    if (
+      !opts.virtualUcas &&
+      !opts.withServer &&
+      !opts.dryRun &&
+      argv.every((a) => a === "--mp-ini-apply" || a === "--engine-ini" || argv[argv.indexOf("--engine-ini") + 1] === a)
+    ) {
       return;
     }
   }
+
+  const serverSpec = opts.withServer ? buildServerLaunchSpec(opts) : null;
 
   await step("check prerequisites", async () => {
     await need("asa_client_prof.dll release build exists", () => existsSync(opts.profDll));
@@ -736,6 +960,11 @@ async function runCli(argv: string[]): Promise<void> {
       await need("on-demand-cdn.ts exists", () => existsSync(DEFAULT_ORIGIN_SCRIPT));
       await need("asa-client-stream.exe release build exists", () => existsSync(opts.streamExe));
       await need("pakchunk99-Windows.utoc exists", () => existsSync(opts.utocPath));
+    }
+    if (serverSpec) {
+      await need("asa_loader.dll release build exists", () => existsSync(opts.serverLoaderDll));
+      await need("asa_payload.dll release build exists", () => existsSync(opts.serverPayloadDll));
+      await need("ArkAscendedServer.exe exists", () => existsSync(serverSpec.exe));
     }
     if (!opts.dryRun) {
       await need("ArkAscended.exe exists", () => existsSync(opts.clientExe));
@@ -836,6 +1065,10 @@ async function runCli(argv: string[]): Promise<void> {
   if (opts.dryRun) {
     await verify("dry-run launch spec & gates verified without starting ArkAscended.exe", () =>
       launchSpec.args.includes("-NoBattlEye") &&
+      (opts.mode !== "mp-local" ||
+        (launchSpec.env.ASA_ALLOW_LOCAL_MP === "1" &&
+          launchSpec.env.ASA_CONNECT_URL === opts.target &&
+          !launchSpec.args.some((a) => a.startsWith("-autoconnect=")))) &&
       (!opts.virtualUcas ||
         (Boolean(launchSpec.env.ASA_VIRTUAL_UCAS_URL) &&
           Number(launchSpec.env.ASA_VIRTUAL_UCAS_SIZE) > 0)),
@@ -846,9 +1079,11 @@ async function runCli(argv: string[]): Promise<void> {
           event: "dry_run_ok",
           mode: opts.mode,
           target: opts.target,
+          withServer: opts.withServer,
           gpuAccess,
           brokerStatus,
           vramFallback: vramStatus,
+          serverLaunchSpec: serverSpec,
           launchSpec,
           execCommand,
           proxyProbe: proxyProbeSummary,
@@ -858,6 +1093,67 @@ async function runCli(argv: string[]): Promise<void> {
       ),
     );
     return;
+  }
+
+  // Auto-apply symmetrical MP-local Engine.ini for the session (and auto-restore on exit) when playing mp-local.
+  if (opts.mode === "mp-local" && !opts.mpIniApply && !opts.mpIniRestore) {
+    await step("apply session MP-local client Engine.ini (auto-restored on exit)", () => {
+      applyMpLocalIniFile(opts.engineIni);
+      onCleanup(() => {
+        try {
+          restoreMpLocalIniFile(opts.engineIni);
+        } catch {}
+      });
+    });
+  }
+
+  const logsDir = path.join(REPO_ROOT, ".runs", "launch-mp-thin");
+
+  // Optional 1-click Wave 9 dedicated server co-launch (boots in ~10.7s warm / ~15s cold, auto-saves & shuts down on exit).
+  if (serverSpec) {
+    await step(`boot Wave 9 server (${opts.serverMap}, save=${opts.saveDir})`, async () => {
+      applyMpLocalIniFile(serverSpec.engineIni);
+      onCleanup(() => {
+        try {
+          restoreMpLocalIniFile(serverSpec.engineIni);
+        } catch {}
+      });
+
+      cleanServerInjectedDlls(serverSpec.win64Dir);
+      copyFileSync(opts.serverLoaderDll, path.join(serverSpec.win64Dir, "VERSION.dll"));
+      copyFileSync(opts.serverPayloadDll, path.join(serverSpec.win64Dir, "asa_payload.dll"));
+      onCleanup(() => {
+        cleanServerInjectedDlls(serverSpec.win64Dir);
+      });
+
+      try {
+        rmSync(serverSpec.logPath, { force: true });
+      } catch {}
+
+      const srvProc = spawn([serverSpec.exe, ...serverSpec.args], {
+        log: path.join(logsDir, "server.log"),
+        cwd: serverSpec.win64Dir,
+        env: serverSpec.env,
+      });
+
+      onCleanup(async () => {
+        try {
+          await sendRconCommand("127.0.0.1", opts.rconPort, opts.rconPassword, "SaveWorld", 4_000);
+          await sendRconCommand("127.0.0.1", opts.rconPort, opts.rconPassword, "DoExit", 3_000);
+        } catch {}
+        await Promise.race([
+          srvProc.exited.catch(() => 0),
+          new Promise((r) => setTimeout(r, 8_000)),
+        ]);
+      });
+
+      await waitFor({
+        log: serverSpec.logPath,
+        until: /Server has completed startup and is now advertising for join/,
+        pid: srvProc.pid,
+        stall: 120,
+      });
+    });
   }
 
   // Real launch path (leased via GPU broker `compute run --need rtx3070`, inherited lease, or >=5 GiB free VRAM fallback).
@@ -873,7 +1169,6 @@ async function runCli(argv: string[]): Promise<void> {
   });
 
   await step(`launch ArkAscended.exe (${gpuAccess.strategy})`, async () => {
-    const logsDir = path.join(REPO_ROOT, ".runs", "launch-mp-thin");
     const proc = spawn(execCommand, {
       log: path.join(logsDir, "client.log"),
       cwd: win64Dir,

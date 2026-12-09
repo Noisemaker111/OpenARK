@@ -48,6 +48,12 @@ static CONTROLRIG_CACHE_SKIP_ADDR: AtomicUsize = AtomicUsize::new(0);
 
 static SPAWN_ACTIVITY_GEN: AtomicU64 = AtomicU64::new(0);
 static SPAWNER_TICK_COUNT: AtomicU64 = AtomicU64::new(0);
+static GM_TICK_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+#[inline]
+pub fn gm_tick_total() -> u64 {
+    GM_TICK_TOTAL.load(Ordering::Relaxed)
+}
 
 static STAT_AWS_IMDS_DISABLED: AtomicBool = AtomicBool::new(false);
 static STAT_FAST_FORWARD_SAVED_FRAMES: AtomicU64 = AtomicU64::new(0);
@@ -161,6 +167,7 @@ pub fn note_spawner_tick(spawned_any: bool) {
 }
 
 unsafe extern "C" fn hook_gamemode_tick(this: usize, delta_seconds: f32) {
+    GM_TICK_TOTAL.fetch_add(1, Ordering::Relaxed);
     let orig: FnGameModeTick =
         unsafe { std::mem::transmute(ORIG_GAMEMODE_TICK.load(Ordering::Acquire)) };
     unsafe { orig(this, delta_seconds) };

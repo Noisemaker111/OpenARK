@@ -101,47 +101,67 @@ Binary inspection of `ArkAscended.exe` (`98.15`) via `target/release/asatool.exe
 | `FNetworkVersion::IsNetworkCompatible` | **`0x0140CB00`** (99 B; override `0x0C20C530`/`0x0C20C538`, else `cmp edi, ebx; sete al; ret`) | **`0x016D7150`** (99 B; override `0x0E06B628`/`0x0E06B630`, else `cmp edi, ebx; sete al; ret`) | Called by `UWorld::NotifyControlMessage` (`0x031D2B54` server / `0x037818E1` client) on `NMT_Hello` |
 | `UWorld::NotifyControlMessage` version reject | **`0x031D31B6`** (`"ClosedConnectionsDueToIncompatibleVersion"`) | **`0x031DF901`** / **`0x0330C2E6`** (`"ClientOutdated"`) | Closes connection if `IsNetworkCompatible` returns `false` |
 
-### B. Root Cause of `RedpointEOS` Direct `127.0.0.1:7777` Join Block (and Exact Fix)
-Binary disassembly of `ArkAscendedServer.exe` (`0x031D2B54`, `0x04A1EB04`, `0x080AF5F9`) and `ArkAscended.exe` (`0x037818E1`, `0x055A73F5`, `0x094A862A`) reveals **three concrete facts**:
+### B. Root Cause of `RedpointEOS` Direct `127.0.0.1:7777` Join Block (Proven Live & Fixed)
+Disassembly + live `FNetCloseResult` stack traces on both `ArkAscendedServer.exe` (`98.28`) and `ArkAscended.exe` (`98.15`) proved **four concrete facts**:
 
-1. **`UEOSNetDriver` inherits directly from `UIpNetDriver`** (`EOSNetDriver : IpNetDriver : NetDriver : Object`, SDK size `0xAB0`) and uses `EOSIpNetConnection` (`0x054AB23C`) for IPv4 sockets — raw UDP `127.0.0.1:7777` IS supported by `IpNetDriver`, **provided both sides switch off `OnlineEngineInterfaceEOS` + `EOSNetDriver` session auth!**
-2. **Why `prove-join-and-bench.ts --connect-mode ipnet` previously failed:**
-   - It set `[OnlineSubsystem] DefaultPlatformService=Null` and replaced `NetDriverDefinitions` with `IpNetDriver`, **BUT** did NOT override `[/Script/Engine.Engine] OnlineEngineInterfaceClassName` (which Wildcard sets to `/Script/RedpointEOSUtils.OnlineEngineInterfaceEOS`, RVA `0x094A862A` client / `0x080AF5F9` server)!
-   - In `UWorld::NotifyControlMessage` (`0x031D3564` server, `0x037821D9` client), when `OnlineSubsystem` / `OnlineEngineInterfaceEOS` is active, `NMT_Login` checks `[UNetConnection+0x1808] == FName("RedpointEOS")` and requires an EOS `AuthToken=%s` / session ticket — otherwise it logs `"Join rejected."` (`0x031D38DF`) and drops the connection!
-   - Additionally, `net.AllowEncryption` (`0x0C34A5A0` server / `0x0E095FD8` client) defaults to `0`, but `RedpointEOS` sets `AutomaticEncryption` (`0x054DABC0`) unless `DefaultPlatformService=Null` + `OnlineEngineInterfaceImpl` is active on **both** server and client.
-   - Finally, if `GetLocalNetworkVersion` differs between `98.15` and `98.28` (different `NetCL` or override hash), `IsNetworkCompatible` (`0x0140CB00` server / `0x016D7150` client) triggers `"ClosedConnectionsDueToIncompatibleVersion"` (`0x031D31B6`) on `NMT_Hello` before `PreLogin` even runs.
+1. **NEVER set `[OnlineSubsystem] DefaultPlatformService=Null` or `OnlineEngineInterfaceClassName=...OnlineEngineInterfaceImpl` in `Engine.ini`:** Those cause `ArkAscendedServer.exe` to fail UDP binding and reload `TheIsland_WP` in an infinite 3-second loop.
+2. **RedpointEOS already speaks pure UDP over `UEOSNetDriver` / `UEOSIpNetConnection`**, which inherit directly from `UIpNetDriver` / `UIpConnection`. However, RedpointEOS aborts plain IPv4 connections when `RemoteAddr->EOSProductUserId == nullptr` in **three exact places**:
+   - **Client `UEOSIpNetConnection::InitRemoteConnection` (`0x054EE038`):** `test rbx, rbx; jne +8; mov rcx, rdi; call UNetConnection::Close(14)` -> opt-in `ASA_ALLOW_LOCAL_MP=1` patches `75 08 -> EB 08` (`jmp +8`).
+   - **Server `UEOSIpNetConnection::InitRemoteConnection` (`0x049E8AAF`):** `test rbx, rbx; jne +8; mov rcx, rdi; call UNetConnection::Close(14)` -> opt-in `ASA_ALLOW_LOCAL_MP=1` patches `75 08 -> EB 08`.
+   - **Server `FEOSNetConnectionAuth` (`0x049EF8DA`):** rejects IPv4 connections without an EOS P2P UID with `"Missing user ID during connection."` -> opt-in `ASA_ALLOW_LOCAL_MP=1` patches `75 0B -> 90 90`.
+   - **Version check (`98.15` vs `98.28`):** Both builds already hash to identical `NetCL = 0xEFD4ED9B` (`exact=true` in `IsNetworkCompatible`); opt-in `ASA_ALLOW_LOCAL_MP=1` also guards `FNetworkVersion::IsNetworkCompatible` (`0x0140CB00` server / `0x016D7150` client) against future minor-version drift.
+3. **NEVER pass a positional IP (`127.0.0.1:7777`) or `-autoconnect=127.0.0.1:7777` on `ArkAscended.exe`'s CLI:**
+   - Positional `127.0.0.1:7777` causes `UShooterGameInstance::StartGameInstance` to treat the IP as an uninstalled DLC map and hang on a black screen.
+   - `-autoconnect=127.0.0.1:7777` opens the Official Server Browser UI and errors `"Could not find official server '127.0.0.1:7777'"`.
+   - Instead, `asa_client_prof.dll` reads `ASA_CONNECT_URL=127.0.0.1:7777` on GameThread `tick >= 600` (once MainMenu is live) and invokes `[UEngine_vtable + 0x4D0]` (`UEngine::HandleOpenCommand`, `0x03869640`) directly.
 
-### C. Exact 1-Click Direct Local Wave 7 Server Join Recipe (Zero EOS Matchmaking)
+### C. Proven 1-Click Direct Local Wave 9 Server Join Command
 
-#### Step 1 — Symmetrical `Engine.ini` (BOTH `WindowsServer\Engine.ini` and `Windows\Engine.ini`)
+```powershell
+# 1-click: boots Wave 9 server (~10.7s warm / ~15s cold), applies symmetrical Engine.ini on both sides,
+# launches ArkAscended.exe via RTX 3070 GPU broker (yields Qwen4 & auto-resumes), auto-connects to 127.0.0.1:7777,
+# and on game exit runs RCON SaveWorld + DoExit, cleans VERSION.dll from both Win64 dirs, and restores both Engine.inis!
+bun client-seed/launch-mp-thin.ts --mode mp-local --with-server
+
+# Optional: join an existing isolated save (e.g. ArkBenchJoin) or combine with $0 SteamPipe CDN virtual .ucas streaming:
+bun client-seed/launch-mp-thin.ts --mode mp-local --with-server --save-dir ArkBenchJoin
+bun client-seed/launch-mp-thin.ts --mode mp-local --with-server --virtual-ucas
+```
+
+#### Symmetrical `Engine.ini` Applied Automatically by `launch-mp-thin.ts` (and Restored on Exit)
 ```ini
-[OnlineSubsystem]
-DefaultPlatformService=Null
-
 [/Script/Engine.Engine]
-OnlineEngineInterfaceClassName=/Script/OnlineSubsystemUtils.OnlineEngineInterfaceImpl
 !NetDriverDefinitions=ClearArray
 +NetDriverDefinitions=(DefName="GameNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")
 +NetDriverDefinitions=(DefName="BeaconNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")
+
+[/Script/Engine.GameEngine]
+!NetDriverDefinitions=ClearArray
++NetDriverDefinitions=(DefName="GameNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")
++NetDriverDefinitions=(DefName="BeaconNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")
+
+[/Script/ShooterGame.ShooterEngine]
+!NetDriverDefinitions=ClearArray
++NetDriverDefinitions=(DefName="GameNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")
++NetDriverDefinitions=(DefName="BeaconNetDriver",DriverClassName="/Script/OnlineSubsystemUtils.IpNetDriver",DriverClassNameFallback="/Script/OnlineSubsystemUtils.IpNetDriver")
+
+[/Script/OnlineSubsystemUtils.IpNetDriver]
+NetConnectionClassName="/Script/OnlineSubsystemUtils.IpConnection"
 
 [SystemSettings]
 net.AllowEncryption=0
 net.IgnoreNetworkChecksumMismatch=1
 ```
 
-#### Step 2 — Launch CLI Flags
-- **Wave 7 Dedicated Server:**
-  ```
-  ArkAscendedServer.exe TheIsland_WP?listen?Port=7777?QueryPort=27015?RCONEnabled=True?RCONPort=32330?AltSaveDirectoryName=ArkBenchJoin?SessionName=AsaWave7Local?ServerAdminPassword=asabench -AltSaveDirectoryName=ArkBenchJoin -NoBattlEye -ServerGameLog -unattended -NoHangDetection -noundermeshchecking
-  ```
-- **Slim Client (direct 1-click connect via compiled-in `-autoconnect=` `0x063BF7E0` or direct URL):**
-  ```
-  ArkAscended.exe 127.0.0.1:7777 -NoBattlEye -Windowed -ResX=1920 -ResY=1080 -NOSPLASH -unattended
-  ```
-  *(Alternative from MainMenu console: `open 127.0.0.1:7777`; or `-autoconnect=127.0.0.1:7777` parsed in `0x063BF7E0`.)*
+### D. Live Verified Multiplayer Proof (`98.15` Client <-> Wave 9 `98.28` Server on `TheIsland_WP`)
 
-#### Step 3 — Minimal 3-Byte Safety Hook (ONLY if `NMT_Hello` logs `ClosedConnectionsDueToIncompatibleVersion`)
-If `FNetworkVersion::GetLocalNetworkVersion` (`98.15` vs `98.28`) produces a different `NetCL` hash on `NMT_Hello`, a **3-byte patch** in `asa_payload.dll` (server-side only, `VERSION.dll` already loaded!) on `FNetworkVersion::IsNetworkCompatible` (`0x0140CB00`) bypasses minor-version rejection cleanly while keeping Major `98` protocol intact:
-- **Server RVA `0x0140CB00` (`FNetworkVersion::IsNetworkCompatible`):** `B0 01 C3` (`mov al, 1; ret`) — accepts `98.15` client on `98.28` Wave 7 local server!
-- *(Optional matching client RVA `0x016D7150`: `B0 01 C3` if client validates server version in `UPendingNetGame::NotifyControlMessage` `0x0330C2E6`.)*
-- *(Optional server RVA `0x0146D2D0` `GetMinorVersion`: `B8 0F 00 00 00 C3` -> reports `98.15` instead of `98.28` if any ShooterGame-layer minor version check runs in `PreLogin`.)*
+| Metric | Live Measured Result | Proof Source |
+| --- | --- | --- |
+| **Warm Server Boot (`ArkBenchJoin`, `15,376` wild dinos)** | **`10.10 s`** (`~1.26 GB` empty Private RAM) | `ShooterGame.log` (`advertising for join`) |
+| **Protocol Handshake (`127.0.0.1:7777` direct UDP)** | `NMT_Hello` (`0xEFD4ED9B exact=true`) -> `NMT_Login` -> `PreLogin err=""` -> `NMT_Netspeed` -> `NMT_Join` -> **`PostLogin NumPlayers=1`** | `asa_payload.log` (`LOCAL_MP`) |
+| **Player Identity & RCON Confirmation** | `Jon [UniqueNetId:0002f4b5802f4f83a856cba1ac06ed5f Platform:None] joined this ARK!` / RCON `ListPlayers`: `0. Jon, 0002f4b5802f4f83a856cba1ac06ed5f` | `ShooterGame.log` + RCON `ListPlayers` |
+| **Zero Terrain Fall-Through (South Zone 1 Beach)** | **`pos=(-105183.0, 225078.9, -14357.6)`** identical across 3 consecutive 15 s heartbeats (`0.0 cm` Z drift) | `asa_payload.log` (`LOCAL_MP_HEARTBEAT`) + live screenshot |
+| **Wave 7 `WorldPartition` On-Demand Streaming** | **`85` `MainGrid` cells streamed around player** on top of **`49` `LandscapeGrid` AlwaysLoaded cells** (`2,385` total) | `asa_payload.log` (`WP_PLAYER_STREAM` / `WORLD_POP_STATS`) |
+| **Wave 7 `AHibernationManager` Frame-0 Wild Dino Wakeup** | **`72` hibernated wild dinos woke up immediately** (`55` in `0.05 s` first wave; `NPC_CENSUS active 0 -> 74`, `hibernated_npc 13,092 -> 13,020`, `15,382` total) | `ShooterGame.log` + `asa_payload.log` |
+| **Server Tick Rate & RAM (`1` Spawned Player)** | **`30.11 FPS`** steady (`27.43 FPS` during spawn wave, `0` stalls), **`1.89 GB` Private RAM** (`1.94 GB` WS), **`30.47 ms` `SaveWorld`** (`24.20 ms` SQL, `ok=1`) | `asa_payload.log` + Win32 working set |
+| **Client RTX 3070 In-World MP (`1080p`, DLSS Quality, Full Visuals)** | **`55.30 FPS` steady** (`55.02–57.74 FPS`, **`50.21 FPS` 1% low**, `16.81 ms` GPU, `6.44 ms` GT, **`0` hitches >=25 ms**, **`5.73 GB` VRAM**, `0` crashes) | `asa_client_prof` JSONL telemetry |
