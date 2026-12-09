@@ -135,6 +135,7 @@ extern "system" {
     pub fn Thread32Next(snap: HANDLE, entry: *mut THREADENTRY32) -> BOOL;
     pub fn GetModuleHandleA(name: LPCSTR) -> HMODULE;
     pub fn GetProcAddress(h: HMODULE, name: LPCSTR) -> *const c_void;
+    pub fn SetEnvironmentVariableA(name: LPCSTR, val: LPCSTR) -> BOOL;
     pub fn LocalFree(ptr: PVOID) -> PVOID;
     pub fn CreateWaitableTimerExW(
         sec: PVOID,

@@ -1034,6 +1034,7 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
             .is_ok()
     {
         flush_stats();
+        crate::boot_fixes::flush_stats();
         crate::world_pop::flush_stats();
         crate::visibility::flush_stats();
         crate::mem_fixes::flush_stats(true);
@@ -1068,12 +1069,19 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
     };
 
     match decision {
-        SpawnerDecision::Run => unsafe { orig(this) },
+        SpawnerDecision::Run => {
+            let ret = unsafe { orig(this) };
+            let after_total = unsafe { *((this + 0x620) as *const i32) };
+            crate::boot_fixes::note_spawner_tick(ret != 0 || after_total != total_spawned);
+            ret
+        }
         SpawnerDecision::SkipChurn => {
+            crate::boot_fixes::note_spawner_tick(false);
             STAT_SPAWNER_SKIP_CHURN.fetch_add(1, Ordering::Relaxed);
             0
         }
         SpawnerDecision::SkipFails => {
+            crate::boot_fixes::note_spawner_tick(false);
             STAT_SPAWNER_SKIP_FAILS.fetch_add(1, Ordering::Relaxed);
             0
         }

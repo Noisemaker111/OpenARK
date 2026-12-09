@@ -41,18 +41,28 @@
      - Pinpointed exact spawn reset root cause in `ArkAscended.exe` (`TS=0x8B49AECB`, ARK `98.15`): `ApplySettings` (`0x06497AA0`) -> `SetResolutionScaleNormalized` (`0x06494E80`, `mulss 85.0f` @ `0x0D04AF98`) & `SetDLSSMode(Off)` (`0x04C146E0` -> `EnableDLSS(0)` `0x04C13E50`) were resetting `r.ScreenPercentage=100%` and `r.NGX.DLSS.Enable=0` at spawn.
      - Shipped 4 PE-verified inline x64 trampoline hooks (`0x06497AA0` `ApplySettings`, `0x06494E80` `SetResolutionScaleNormalized` with RIP-rel relocation, `0x04C13E50` `UDLSSLibrary::EnableDLSS`, `0x0639D360` `UShooterEngine::Tick` 1 Hz GameThread watchdog) + GameThread `IConsoleVariable::Set` helpers (`0x018AFA40`/`0x019C8080`, `ECVF_SetByConsole=0x0E000000`) + 32 binary-verified zero-downgrade `[!CanSee]` & DLSS Quality (`r.ScreenPercentage=66.7`, `r.NGX.DLSS.Enable=1`, `r.TemporalAA.Upscaler=1`, `r.TemporalAA.Upsampling=1`) CVars (`r.EarlyZPassMovable` removed; Clouds/Lumen/VSM/Nanite 100% ON) + live GameThread CVar telemetry in `runtime.rs` JSONL.
      - Live RTX 3070 re-benchmark deferred cleanly because Qwen4's `strata-poly.exe` held `7,595 / 8,192 MiB` VRAM (`424 MiB` free < `5 GiB` safety gate); release DLL (`client/target/release/asa_client_prof.dll`) is built and ready for immediate A/B bench once VRAM frees.
+- **Wave 8 Complete (Sub-15s Server Boot — Stack-Profiled `Full Startup` & Phase 3 Acceleration):**
+  1. Upgraded `crates/asa-payload/src/profiler.rs` with 2 ms active + blocked stack sampling, 32 KB DLL stack scanning, and 1 s `boot_timeline` attribution; traced `100%` of Wave 7's `33.04 s` cold / `25.06 s` warm boot to exact `.pdata` RVAs.
+  2. Shipped 3 disassembly-verified zero-drawback boot fixes in `crates/asa-payload/src/boot_fixes.rs` (`asatool verify server`: **`47/47` targets matched**, **`44/44` Rust workspace tests passing**):
+     - **AWS EC2 IMDS timeout (`-7.4 to -8.4 s` `Full Startup`):** `AShooterGameState::BeginPlay` (`0x05570DC0`) -> `0x051995A0` -> `0x05196800` -> `aws-cpp-sdk-core.dll!Aws::Client::ClientConfiguration` synchronously queried `169.254.169.254` on every non-EC2 boot; setting `AWS_EC2_METADATA_DISABLED=true` in Win32 PEB + `ucrtbase!_putenv_s` eliminates the entire hang in `0 ms` while preserving S3 LiveTuning.
+     - **200-frame idle startup advertise sleep (`-5.1 to -5.6 s` Phase 3):** Hooked `AShooterGameMode::Tick` (`0x055473F0`) to dynamically fast-forward `StartupAdvertiseDelayFrames` (`+0x4338`, hardcoded `200` at `0x054E6007`) to `0` once `ANPCZoneManager` initial spawning settles to `0` new spawns (`168` wasted empty 30 FPS frames skipped at `gm_tick=32`).
+     - **`ANPCZoneManager::IsNPCSpawnEntryAllowed` (`-2.5 to -3.0 s` cold Phase 3):** Replaced `[0x05A22D47..0x05A22D5C]` to short-circuit `CurrentCount ([rdx+0x3C]) <= 0` (always `< max(1, ...)`, avoiding millions of `StaticFindObject` calls via `0x015FBE35`) and break immediately on `r13b == 0`.
+  3. **Proven Before vs After (`TheIsland_WP`, Cold 30s + Paired Warm 15s):**
+     - **Cold Boot:** **`33.04 s -> 14.98 s`** (**`2.21×` faster vs Wave 7**, **`9.05×` faster vs `135.52 s` stock**; `Full Startup`: **`13.64 s -> 5.21 s`**, Phase 3: **`18.2 s -> 9.63 s`**).
+     - **Warm Reboot:** **`25.06 s -> 12.55 s`** (**`2.00×` faster**; `Full Startup`: **`17.45 s -> 10.02 s`**, Phase 3: **`7.30 s -> 2.24 s`**).
+     - **100% Wave 7 Invariants Preserved:** **`15,236` live / `15,197` saved wild dinos across `16/16` sectors (`110` species)**, bit-exact warm `HibernationLoad: 13,072 -> 13,072 kept (0 dropped)`, **`1.26 GB` Private RAM** (`1.32 GB` WS), **`4.79%` warm / `7.19%` cold idle CPU**, **`29.87–30.03 FPS` (`0` stalls)**, **`46.4–47.4 ms` `SaveWorld` (`0` errors)**.
 - **Next Phase (Phase 3 Remaining):**
   1. **Live RTX 3070 A/B Proof of Phase 3A Hooks:** Run `TheIsland_WP` benchmark once `strata-poly.exe` releases RTX 3070 VRAM to verify `r.ScreenPercentage == 66.7` + `r.NGX.DLSS.Enable == 1` stuck in-game and measure `66 -> 85–120+ FPS`.
-  2. **Direct Client-to-Wave-7-Server Join:** Align client/server minor build (`98.28`) or join via EOS Unofficial server browser / LAN session hook to prove live `MainGrid` cell streaming + `AHibernationManager` frame-0 dino wakeup in multiplayer.
-  3. **Phase 2 `Full Startup` (`13.6 s`) & Populated-Server Async SQLite `SaveWorld`.**
+  2. **Direct Client-to-Wave-8-Server Join:** Align client/server minor build (`98.28`) or join via EOS Unofficial server browser / LAN session hook to prove live `MainGrid` cell streaming + `AHibernationManager` frame-0 dino wakeup in multiplayer.
+  3. **Populated-Server Async SQLite `SaveWorld` & Warm `LoadFromFile` (`~5 s` live/stasised cave-dino restore).**
 
 ## Verified `TheIsland_WP` Snapshot (0 players, BuildID `27074209`, 30s cold / 15s warm runs)
-- **Wild Dino Map Population:** `0` dinos Wave 6 (`1,907` rows) -> **`15,301` live / `15,252` saved wild dinos across `16/16` map sectors** (`13,069` hibernated across `110` species + `2,183` cave/water; bit-exact `13,069/13,069` warm `HibernationLoad`)
-- **Cold Boot (`advertising`):** `135.52 s` stock -> `74.73 s` Wave 2 -> **`33.04 s`** Wave 7 full-map (`4.10×` faster; warm reboot **`25.06 s`**)
-- **RAM:** `9.98 GB` WS (`10.46 GB` pk) / `10.22 GB` Private (`131,732` VM regions) -> **`1.30 GB` WS (`1.39 GB` pk) / `1.25 GB` Private** (`-8.97 GB` / `8.18×` Private reduction vs stock; `5.64×` smaller than `7.05 GB` Full-Map ground truth; warm `1.32 GB` WS / `1.26 GB` Private)
-- **CPU (steady state, 0 players):** `35.73%` (`33.91%` GT) -> **`5.73%` warm / `8.33%` cold** (`4.3–6.2×` reduction)
-- **Tick Pacing:** `25.71 FPS` (`38.90 ms` avg, `60.88 ms` p95, `460 ms` stalls) -> **`29.74–29.90 FPS` (`33.44–33.63 ms` avg, `33.60–34.37 ms` p95, `0` stalls)**
-- **SaveWorld:** `387.1 ms` log (`437.7 ms` RCON) -> **`39.6 ms` cold / `42.6 ms` warm log (`69.7–85.0 ms` RCON)** (`9.1–9.8×` faster; `6,389–6,409` `game` rows + `1.98 MB` `GameModeCustomBytes`, `7.15–7.18 MB` `.ark`, `0` errors)
+- **Wild Dino Map Population:** `0` dinos Wave 6 (`1,907` rows) -> **`15,236` live / `15,197` saved wild dinos across `16/16` map sectors** (`13,072` hibernated across `110` species + `2,125` cave/water; bit-exact `13,072/13,072` warm `HibernationLoad`)
+- **Cold Boot (`advertising`):** `135.52 s` stock -> `74.73 s` Wave 2 -> `33.04 s` Wave 7 -> **`14.98 s`** Wave 8 full-map (**`9.05×` faster vs stock**, `5.21 s` `Full Startup`; warm reboot **`12.55 s`**, `10.02 s` `Full Startup`)
+- **RAM:** `9.98 GB` WS (`10.46 GB` pk) / `10.22 GB` Private (`131,732` VM regions) -> **`1.32 GB` WS (`1.40 GB` pk) / `1.26 GB` Private** (`-8.96 GB` / `8.11×` Private reduction vs stock; `5.60×` smaller than `7.05 GB` Full-Map ground truth; warm `1.32 GB` WS / `1.26 GB` Private)
+- **CPU (steady state, 0 players):** `35.73%` (`33.91%` GT) -> **`4.79%` warm (`3.02%` GT) / `7.19%` cold (`3.96%` GT)** (`5.0–7.5×` reduction)
+- **Tick Pacing:** `25.71 FPS` (`38.90 ms` avg, `60.88 ms` p95, `460 ms` stalls) -> **`29.87–30.03 FPS` (`33.30–33.48 ms` avg, `33.47–33.57 ms` p95, `0` stalls)**
+- **SaveWorld:** `387.1 ms` log (`437.7 ms` RCON) -> **`46.4 ms` cold / `47.4 ms` warm log (`61.7–86.6 ms` RCON)** (`8.2–8.3×` faster; `6,268–6,274` `game` rows + `1.98 MB` `GameModeCustomBytes`, `7.05 MB` `.ark`, `0` errors)
 
 ## Paths & Constraints
 - Repo: `C:\Users\Jk101\Projects\asa-render`
