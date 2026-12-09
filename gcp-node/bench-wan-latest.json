@@ -1,0 +1,134 @@
+{
+  "measuredAtUtc": "2026-12-09T02:36:26.636Z",
+  "zone": "us-central1-a",
+  "machine": "e2-standard-4",
+  "icmp": {
+    "gcpPing": {
+      "ip": "136.116.77.178",
+      "minMs": 22,
+      "avgMs": 22,
+      "maxMs": 23,
+      "lossPct": 0
+    },
+    "contaboPing": {
+      "ip": "77.216.152.253",
+      "minMs": 97,
+      "avgMs": 107,
+      "maxMs": 146,
+      "lossPct": 0
+    }
+  },
+  "stream": {
+    "target_addr": "136.116.77.178:8088",
+    "utoc_containers": 12,
+    "integrity_verified_blocks": 16,
+    "http_ttfb_rtt": {
+      "samples": 20,
+      "min_ms": 22.254900000000003,
+      "p50_ms": 22.4252,
+      "avg_ms": 22.46582,
+      "p95_ms": 22.624100000000002,
+      "max_ms": 23.6353
+    },
+    "wan_benchmarks": [
+      {
+        "label": "wan_http_keepalive_single_block_128",
+        "blocks": 128,
+        "total_mb": 0.48594093322753906,
+        "wall_ms": 2813.1797,
+        "throughput_mb_s": 0.1727372528770697,
+        "p50_ms": 21.657,
+        "p95_ms": 23.216,
+        "p99_ms": 27.158,
+        "max_ms": 43.977
+      },
+      {
+        "label": "wan_http_range_206_ue5_ias_128",
+        "blocks": 128,
+        "total_mb": 0.48594093322753906,
+        "wall_ms": 2775.0932000000003,
+        "throughput_mb_s": 0.175107968708056,
+        "p50_ms": 21.22,
+        "p95_ms": 22.828,
+        "p99_ms": 24.32,
+        "max_ms": 43.733
+      },
+      {
+        "label": "wan_http_1conn_coalesced_batch32_2048",
+        "blocks": 2048,
+        "total_mb": 47.083922386169434,
+        "wall_ms": 2060.6699000000003,
+        "throughput_mb_s": 22.84884269245134,
+        "p50_ms": 29.98,
+        "p95_ms": 48.447,
+        "p99_ms": 68.427,
+        "max_ms": 110.078
+      },
+      {
+        "label": "wan_http_8conn_parallel_batch32_2048",
+        "blocks": 2048,
+        "total_mb": 47.083922386169434,
+        "wall_ms": 1252.4155,
+        "throughput_mb_s": 37.5944903158492,
+        "p50_ms": 71.865,
+        "p95_ms": 295.325,
+        "p99_ms": 452.415,
+        "max_ms": 494.711
+      }
+    ],
+    "wan_traversals": [
+      {
+        "mode": "cold_demand_fetch",
+        "rtt_ms": 22,
+        "cells_visited": 20,
+        "total_block_reads": 2423,
+        "cache_hits": 0,
+        "prefetch_hits": 0,
+        "cache_misses": 2423,
+        "hit_rate_pct": 0,
+        "total_frame_stall_ms": 2564.5773,
+        "p50_cell_stall_ms": 140.8788,
+        "p95_cell_stall_ms": 155.72449999999998,
+        "max_cell_stall_ms": 185.3937,
+        "wire_bytes_fetched": 59555654,
+        "cache_used_mb": 56.78745460510254,
+        "cache_evictions": 0
+      },
+      {
+        "mode": "wan_predictive_lookahead_2_workers_4_travel250ms",
+        "rtt_ms": 22,
+        "cells_visited": 20,
+        "total_block_reads": 2423,
+        "cache_hits": 2423,
+        "prefetch_hits": 2423,
+        "cache_misses": 0,
+        "hit_rate_pct": 100,
+        "total_frame_stall_ms": 4.9106,
+        "p50_cell_stall_ms": 0.2438,
+        "p95_cell_stall_ms": 0.3885,
+        "max_cell_stall_ms": 0.5075999999999999,
+        "wire_bytes_fetched": 59555654,
+        "cache_used_mb": 56.78745460510254,
+        "cache_evictions": 0
+      },
+      {
+        "mode": "wan_predictive_lookahead_2_workers_4_travel500ms",
+        "rtt_ms": 22,
+        "cells_visited": 20,
+        "total_block_reads": 2423,
+        "cache_hits": 2423,
+        "prefetch_hits": 2423,
+        "cache_misses": 0,
+        "hit_rate_pct": 100,
+        "total_frame_stall_ms": 4.6593,
+        "p50_cell_stall_ms": 0.2519,
+        "p95_cell_stall_ms": 0.3192,
+        "max_cell_stall_ms": 0.33290000000000003,
+        "wire_bytes_fetched": 59555654,
+        "cache_used_mb": 56.78745460510254,
+        "cache_evictions": 0
+      }
+    ],
+    "total_egress_mib": 265.5338659286499
+  }
+}
