@@ -2,6 +2,7 @@
 // Canonical copy: ~/4thwall/tools/cli-kit/run.ts. `new-tool` vendors it into a repo as lib/run.ts. Zero dependencies; Bun only.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { recordIssue, type IssueKind } from "../tools/issues";
 
 const T0 = performance.now();
 const stamp = () => {
@@ -11,12 +12,61 @@ const stamp = () => {
 const log = (line: string) => process.stderr.write(`${stamp()} ${line}\n`);
 const steps: { name: string; s: number; ok: boolean }[] = [];
 const cleanups: (() => void | Promise<void>)[] = [];
+const loggedErrors = new WeakSet<object>();
 let verified = 0;
 let runDir = "";
+let currentRun = "";
+let currentStep = "";
+
+function scriptLabel(): string {
+  if (currentRun) return currentRun;
+  const entry = process.argv[1];
+  if (!entry) return "run";
+  const rel = path.relative(process.cwd(), entry).replace(/\\/g, "/");
+  return rel.startsWith("..") ? path.basename(entry) : rel;
+}
+
+function defaultHow(): string {
+  const entry = process.argv[1];
+  const args = process.argv.slice(2).join(" ");
+  if (!entry) return currentRun ? `bun tools/${currentRun}.ts` : "bun <script>";
+  const rel = path.relative(process.cwd(), entry).replace(/\\/g, "/");
+  const target = rel.startsWith("..") ? entry : rel;
+  return `bun ${target}${args ? ` ${args}` : ""}`;
+}
+
+function summarizeWhy(msg: string): string {
+  const lines = msg
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return (lines.slice(0, 3).join(" | ") || msg).slice(0, 320);
+}
+
+function autoLogIssue(kind: IssueKind, where: string, how: string, why: string): void {
+  if (process.env.ASA_NO_ISSUE_LOG === "1") return;
+  try {
+    recordIssue({ kind, where, how, why });
+  } catch {
+    // Never let issue logging mask or alter the real failure.
+  }
+}
+
+function isIssueLogged(e: unknown): boolean {
+  if (e instanceof Failure && e.issueLogged) return true;
+  if (typeof e === "object" && e !== null && loggedErrors.has(e)) return true;
+  return false;
+}
+
+function markIssueLogged(e: unknown): void {
+  if (e instanceof Failure) e.issueLogged = true;
+  if (typeof e === "object" && e !== null) loggedErrors.add(e);
+}
 
 /** A failure the kit already explains; `code` becomes the exit code (1 step, 2 precondition, 3 postcondition). */
 export class Failure extends Error {
   logged = false;
+  issueLogged = false;
   constructor(msg: string, public code = 1) {
     super(msg);
   }
@@ -30,6 +80,8 @@ const shout = (e: unknown, line: string) => {
 /** A named phase: prints start, then ok/FAIL with elapsed time, and records it for the summary. Never silent. */
 export async function step<T>(name: string, fn: () => T | Promise<T>): Promise<T> {
   const t = performance.now();
+  const prevStep = currentStep;
+  currentStep = name;
   log(`-> ${name}`);
   try {
     const v = await fn();
@@ -41,7 +93,19 @@ export async function step<T>(name: string, fn: () => T | Promise<T>): Promise<T
     const s = (performance.now() - t) / 1000;
     steps.push({ name, s, ok: false });
     shout(e, `FAIL ${name} (${s.toFixed(1)}s): ${message(e)}`);
+    if (!isIssueLogged(e)) {
+      const isCheck = e instanceof Failure && (e.code === 2 || e.code === 3);
+      autoLogIssue(
+        isCheck ? "check-fail" : "exec-fail",
+        `${scriptLabel()} :: ${name}`,
+        defaultHow(),
+        summarizeWhy(message(e)),
+      );
+      markIssueLogged(e);
+    }
     throw e;
+  } finally {
+    currentStep = prevStep;
   }
 }
 
@@ -50,7 +114,7 @@ export type ExecResult = { code: number; out: string; ms: number };
  *  with the command, cwd, exit code, elapsed time and the last 40 lines, so `2>/dev/null`, `| tail` and `|| true` have nothing to add. */
 export async function exec(
   argv: string[],
-  o: { cwd?: string; env?: Record<string, string>; quiet?: boolean; ok?: number[] } = {},
+  o: { cwd?: string; env?: Record<string, string>; quiet?: boolean; ok?: number[]; _noIssueLog?: boolean } = {},
 ): Promise<ExecResult> {
   const t = performance.now();
   const cwd = o.cwd ?? process.cwd();
@@ -76,7 +140,23 @@ export async function exec(
   cleanups.splice(cleanups.indexOf(kill), 1);
   if (!(o.ok ?? [0]).includes(code)) {
     const tail = out.trimEnd().split("\n").slice(-40).join("\n");
-    throw new Failure(`exit ${code} after ${(ms / 1000).toFixed(1)}s\n  cmd: ${argv.join(" ")}\n  cwd: ${cwd}\n  --- last 40 lines ---\n${tail}`);
+    const f = new Failure(`exit ${code} after ${(ms / 1000).toFixed(1)}s\n  cmd: ${argv.join(" ")}\n  cwd: ${cwd}\n  --- last 40 lines ---\n${tail}`);
+    if (!o._noIssueLog) {
+      const lastLines = tail
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(-2)
+        .join(" | ");
+      autoLogIssue(
+        "exec-fail",
+        `${scriptLabel()}${currentStep ? ` :: ${currentStep}` : ""} @ ${path.basename(argv[0])}`,
+        `${argv.join(" ")} (exit ${code})`,
+        (`exit ${code}${lastLines ? `: ${lastLines}` : ""}`).slice(0, 320),
+      );
+      f.issueLogged = true;
+    }
+    throw f;
   }
   return { code, out, ms };
 }
@@ -94,6 +174,13 @@ async function check(kind: string, what: string, fn: () => unknown, code: number
   }
   const f = new Failure(`${kind} failed: ${what}${typeof r === "string" ? ` (${r})` : ""}`, code);
   shout(f, `FAIL ${f.message}`);
+  autoLogIssue(
+    "check-fail",
+    `${scriptLabel()}${currentStep ? ` :: ${currentStep}` : ""} (${kind})`,
+    `${defaultHow()} # ${kind}: ${what}`,
+    summarizeWhy(f.message),
+  );
+  f.issueLogged = true;
   throw f;
 }
 /** Before acting: the inputs are what you think they are. `fn` returns true, or false / a reason string. Exit 2 on failure. */
@@ -160,10 +247,18 @@ export async function waitFor(o: {
   if (o.http) a.push("--http", o.http);
   if (o.stall !== undefined) a.push("--stall", String(o.stall));
   try {
-    return await exec(a, { quiet: true });
+    return await exec(a, { quiet: true, _noIssueLog: true });
   } catch (e) {
     const code = Number(/^exit (\d+)/.exec(message(e))?.[1]);
-    throw new Failure(`${WHY[code] ?? "wait failed"}: ${message(e)}`);
+    const f = new Failure(`${WHY[code] ?? "wait failed"}: ${message(e)}`);
+    autoLogIssue(
+      code === 125 ? "crash" : "exec-fail",
+      `${scriptLabel()}${currentStep ? ` :: ${currentStep}` : ""} @ waitFor`,
+      a.join(" "),
+      summarizeWhy(f.message),
+    );
+    f.issueLogged = true;
+    throw f;
   }
 }
 
@@ -206,6 +301,7 @@ export async function main(
   body: (args: string[]) => Promise<void>,
   o: { report?: boolean; sweep?: (dir: string) => void } = {},
 ): Promise<never> {
+  currentRun = name;
   const dir = (runDir = path.join(process.cwd(), ".runs", name));
   const pidFile = path.join(dir, "pid");
   const kidsFile = path.join(dir, "children");
@@ -259,6 +355,16 @@ export async function main(
   } catch (e) {
     code = e instanceof Failure ? e.code : 1;
     shout(e, `FAIL ${e instanceof Failure ? e.message : e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
+    if (!isIssueLogged(e)) {
+      const isCheck = e instanceof Failure && (e.code === 2 || e.code === 3);
+      autoLogIssue(
+        isCheck ? "check-fail" : "exec-fail",
+        currentStep ? `${name} :: ${currentStep}` : name,
+        defaultHow(),
+        summarizeWhy(message(e)),
+      );
+      markIssueLogged(e);
+    }
   }
   await finish();
   process.exit(code);

@@ -14,7 +14,7 @@ The goal is ARK: Survival Ascended (ASA) server & client performance, memory, bo
 - **Keep ASA binaries local only (`C:\Users\Jk101\asa-server\`).** Do NOT put ASA binaries on the VPS (runs live 6-map ASE cluster).
 - **Respect Jon's PC:** Check `compute status --fast` before launching `ArkAscendedServer.exe` or heavy builds. Never run while Jon is gaming, and always shut down `ArkAscendedServer.exe` cleanly when done.
 - **Isolated saves only:** Benchmarks always use `AltSaveDirectoryName=AsaBench` (with `ServerAdminPassword=` placed LAST in the URL because ARK parses it greedily!).
-- **Typed durable tools only:** Write tools/scanners/runners in Bun + TypeScript (`lib/run.ts`) or Rust (`crates/asatool`). Never bash or Python glue. Never use blind sleeps or wall-clock timeouts; use `watch-run` and real OS events.
+- **Typed durable tools only:** Write tools/scanners/runners in Bun + TypeScript (`lib/run.ts`) or Rust (`crates/asatool`). Never bash or Python glue. Never use blind sleeps or wall-clock timeouts; use `watch-run` and real OS events. Failures in `lib/run.ts` (`step`/`exec`/`need`/`verify`/`waitFor`) auto-log into `.runs/issues.jsonl` (opt-out via `ASA_NO_ISSUE_LOG=1` for negative tests).
 - **Measure before fixing, prove in code first:** Every claim has a real measured number from `ArkAscendedServer.exe` or a reproducible scanner/unit test.
 
 ## Commands
@@ -23,7 +23,13 @@ Check: `bun tools/check.ts` (runs `cargo test --workspace`, `asatool verify serv
 
 ```
 bun tools/check.ts [--allow-running]                       # Full repeatable offline check (cargo test, asatool verify, bun tests)
-bun tools/pulse.ts [--json] [--vps]                        # One-command (<1.5 s) Lead snapshot: repos, slim client/ACF, bench, procs, compute
+bun tools/pulse.ts [--json] [--vps]                        # One-command (<1.5 s) Lead snapshot: repos, slim client/ACF, bench, procs, compute, open issues
+bun tools/issues.ts list [--all] [--json]                  # Auto-populated issue ledger (.runs/issues.jsonl) — open or all issues
+bun tools/issues.ts show <id>                              # Full where/how/why + copy-pasteable repro & fix guidance
+bun tools/issues.ts log --kind <k> --where <w> --how <h> --why <y>
+bun tools/issues.ts fix <id> [--commit <sha>] [--note "..."]
+bun tools/issues.ts scan-logs [<dir>]                      # Scan .runs/ crash/error logs + non-zero last.json (enriches RVAs via asatool crash)
+bun tools/issues.ts check-html <file.html> [--widths 728,390] # Zero-image headless DOM/layout UI verifier (unshown UI, overflow, truncation, console errors)
 bun tools/setup-server.ts [--dir <path>] [--no-validate]   # Download/update ASA dedicated server (AppID 2430930)
 bun tools/recon.ts [--exe <path>]                          # PE64 recon, imports, UE5 version, allocators, globals, paks
 bun tools/bench.ts [--map TheIsland_WP] [--sample-sec 30]  # Cold boot, VM/RAM, thread CPU, tick pacing & SaveWorld profile
