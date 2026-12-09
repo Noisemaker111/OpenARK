@@ -10,12 +10,25 @@ const VERSION_DLL_DEST = path.join(WIN64_DIR, "VERSION.dll");
 const PROF_DLL_SRC = "C:\\Users\\Jk101\\Projects\\asa-render\\client\\target\\release\\asa_client_prof.dll";
 const LOG_PATH = path.join(INSTALL_DIR, "ShooterGame", "Saved", "Logs", "ShooterGame.log");
 
-const maxWaitSec = Number(process.argv[2] ?? "45");
+const maxWaitSec = Number(process.argv[2] ?? "90");
+const soakIdx = process.argv.indexOf("--soak-sec");
+const soakSec = soakIdx >= 0 ? Number(process.argv[soakIdx + 1] ?? "48") : 4;
+const CRASH_DIR = path.join(INSTALL_DIR, "ShooterGame", "Saved", "Crashes");
+const LOGS_DIR = path.join(INSTALL_DIR, "ShooterGame", "Saved", "Logs");
 
 // 1. Install asa_client_prof.dll as VERSION.dll
 if (!existsSync(PROF_DLL_SRC)) throw new Error(`Missing ${PROF_DLL_SRC}`);
 copyFileSync(PROF_DLL_SRC, VERSION_DLL_DEST);
 console.log(`[setup] Installed VERSION.dll (${statSync(VERSION_DLL_DEST).size} B) from asa_client_prof.dll`);
+
+// Snapshot existing crashstack count so we detect any new crash cleanly
+const countCrashFiles = () => {
+  try {
+    const ls = Bun.spawnSync(["pwsh", "-NoProfile", "-Command", `(Get-ChildItem '${LOGS_DIR}' -Filter '*.crashstack' -ErrorAction SilentlyContinue).Count`]);
+    return Number(ls.stdout.toString().trim() || "0");
+  } catch { return 0; }
+};
+const initialCrashCount = countCrashFiles();
 
 // Remove stale log so we read only this boot
 rmSync(LOG_PATH, { force: true });
@@ -34,7 +47,7 @@ console.log("[launch]", launchArgs.join(" "));
 const t0 = performance.now();
 const proc = Bun.spawn(launchArgs, { cwd: WIN64_DIR, stdout: "ignore", stderr: "ignore" });
 const pid = proc.pid;
-console.log(`[launch] PID=${pid}`);
+console.log(`[launch] PID=${pid} (soak target=${soakSec}s, maxWait=${maxWaitSec}s)`);
 
 let exitedEarly = false;
 let exitCode: number | null = null;
@@ -49,48 +62,78 @@ let sawFatal = false;
 let versionLoaded = false;
 let beLoaded = false;
 let wsMb = 0;
+let privMb = 0;
+let mainMenuAtSec: number | null = null;
+let mainMenuAliveSec = 0;
+let newCrashDetected = false;
 
 try {
   const deadline = Date.now() + maxWaitSec * 1000;
   let checkedMods = false;
+  let lastProbe = 0;
 
   while (Date.now() < deadline && !exitedEarly) {
     await Bun.sleep(1000);
-    const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+    const elapsedNum = (performance.now() - t0) / 1000;
+    const elapsed = elapsedNum.toFixed(1);
 
-    if (!checkedMods && Number(elapsed) >= 5) {
-      checkedMods = true;
+    if (countCrashFiles() > initialCrashCount) {
+      newCrashDetected = true;
+      sawFatal = true;
+      console.log(`[crash @ ${elapsed}s] New .crashstack detected!`);
+      break;
+    }
+
+    if ((!checkedMods && elapsedNum >= 5) || elapsedNum - lastProbe >= 10) {
+      lastProbe = elapsedNum;
       const ps = Bun.spawnSync([
         "pwsh", "-NoProfile", "-Command",
-        `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $mods = $p.Modules | Select-Object -ExpandProperty ModuleName; Write-Output ("WS_MB=" + [math]::Round($p.WorkingSet64/1MB,1)); Write-Output ("HAS_VERSION=" + ($mods -contains 'VERSION.dll')); Write-Output ("HAS_BE=" + (($mods | Where-Object { $_ -match 'BEClient' }).Count -gt 0)) }`,
+        `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $mods = $p.Modules | Select-Object -ExpandProperty ModuleName; Write-Output ("WS_MB=" + [math]::Round($p.WorkingSet64/1MB,1)); Write-Output ("PRIV_MB=" + [math]::Round($p.PrivateMemorySize64/1MB,1)); Write-Output ("TITLE=" + $p.MainWindowTitle); Write-Output ("HAS_VERSION=" + ($mods -contains 'VERSION.dll')); Write-Output ("HAS_BE=" + (($mods | Where-Object { $_ -match 'BEClient' }).Count -gt 0)) }`,
       ]);
       const txt = ps.stdout.toString();
       const wsM = /WS_MB=([\d.]+)/.exec(txt);
       if (wsM) wsMb = Number(wsM[1]);
+      const prM = /PRIV_MB=([\d.]+)/.exec(txt);
+      if (prM) privMb = Number(prM[1]);
+      const titleM = /TITLE=(.*)/.exec(txt);
+      const title = titleM ? titleM[1].trim() : "";
       if (txt.includes("HAS_VERSION=True")) versionLoaded = true;
       if (txt.includes("HAS_BE=True")) beLoaded = true;
-      console.log(`[probe @ ${elapsed}s] WS=${wsMb}MB VERSION.dll=${versionLoaded} BEClient=${beLoaded}`);
+      if (!checkedMods) checkedMods = true;
+      if (title.length > 0 && wsMb >= 1400 && mainMenuAtSec === null) {
+        // Shipping build suppresses ShooterGame.log; main window + >=1.4 GB WS means MainMenu is rendered.
+        sawMainMenu = true;
+        sawStartup = true;
+        mainMenuAtSec = elapsedNum;
+      }
+      console.log(`[probe @ ${elapsed}s] WS=${wsMb}MB Priv=${privMb}MB Title="${title}" VERSION.dll=${versionLoaded} BEClient=${beLoaded}`);
+      if (privMb > 16000) {
+        console.log(`[guard @ ${elapsed}s] Private RAM ${privMb}MB > 16GB! Sampling 3s stack profile and aborting...`);
+        const prof = Bun.spawnSync(["C:\\Users\\Jk101\\Projects\\asa-render\\target\\release\\asatool.exe", "profile", "--pid", String(pid), "--duration", "3", "--interval-ms", "10"]);
+        console.log(prof.stdout.toString());
+        sawFatal = true;
+        break;
+      }
     }
 
     if (existsSync(LOG_PATH)) {
       const log = readFileSync(LOG_PATH, "utf8");
       if (/Full Startup:/i.test(log)) sawStartup = true;
-      if (/MainMenu/i.test(log) && /LoadMap|Bringing World|SeamlessTravel|LogWorld/i.test(log)) sawMainMenu = true;
+      if (/MainMenu/i.test(log) && /LoadMap|Bringing World|SeamlessTravel|LogWorld/i.test(log)) {
+        sawMainMenu = true;
+        if (mainMenuAtSec === null) mainMenuAtSec = elapsedNum;
+      }
       if (/Fatal error|LowLevelFatalError|Assertion failed/i.test(log)) {
         sawFatal = true;
         console.log(`[log @ ${elapsed}s] FATAL detected!`);
         break;
       }
-      if (sawStartup && sawMainMenu) {
-        // Wait 4 more seconds in steady MainMenu to confirm no post-load crash, then sample RAM
-        await Bun.sleep(4000);
-        const ps = Bun.spawnSync([
-          "pwsh", "-NoProfile", "-Command",
-          `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { Write-Output ("WS_MB=" + [math]::Round($p.WorkingSet64/1MB,1)) }`,
-        ]);
-        const wsM = /WS_MB=([\d.]+)/.exec(ps.stdout.toString());
-        if (wsM) wsMb = Number(wsM[1]);
-        console.log(`[probe @ MainMenu] Alive! WS=${wsMb}MB`);
+    }
+
+    if (mainMenuAtSec !== null) {
+      mainMenuAliveSec = elapsedNum - mainMenuAtSec;
+      if (mainMenuAliveSec >= soakSec) {
+        console.log(`[soak @ ${elapsed}s] MainMenu crash-free for ${mainMenuAliveSec.toFixed(1)}s (>= ${soakSec}s target)! WS=${wsMb}MB Priv=${privMb}MB`);
         break;
       }
     }
@@ -101,8 +144,9 @@ try {
     Bun.spawnSync(["taskkill", "/PID", String(pid), "/T", "/F"]);
     await proc.exited;
   }
-  // Ensure zero stray ArkAscended.exe processes
+  // Ensure zero stray ArkAscended.exe or CrashReportClient processes
   Bun.spawnSync(["taskkill", "/IM", "ArkAscended.exe", "/F"]);
+  Bun.spawnSync(["taskkill", "/IM", "CrashReportClient.exe", "/F"]);
 }
 
 const totalSec = ((performance.now() - t0) / 1000).toFixed(1);
@@ -118,17 +162,21 @@ if (existsSync(LOG_PATH)) {
   console.log("\n=== Last 25 lines of ShooterGame.log ===");
   for (const l of lines.slice(-25)) console.log("  " + l);
 } else {
-  console.log("[warn] ShooterGame.log was not created!");
+  console.log("[info] ShooterGame.log not written (Shipping build).");
 }
 
 console.log("\n=== LAUNCH PROOF SUMMARY ===");
 console.log(JSON.stringify({
   elapsedSec: Number(totalSec),
+  mainMenuAtSec: mainMenuAtSec !== null ? Number(mainMenuAtSec.toFixed(1)) : null,
+  mainMenuAliveSec: Number(mainMenuAliveSec.toFixed(1)),
   exitedEarly,
   exitCode,
+  newCrashDetected,
   versionDllLoaded: versionLoaded,
   battlEyeLoaded: beLoaded,
   workingSetMb: wsMb,
+  privateMb: privMb,
   sawStartup,
   sawMainMenu,
   sawFatal,
