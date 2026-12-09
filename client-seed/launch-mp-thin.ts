@@ -56,6 +56,13 @@ export const DEFAULT_PAK99_UCAS = path.join(
   "Paks",
   "pakchunk99-Windows.ucas",
 );
+export const DEFAULT_CLIENT_LOADER_DLL = path.join(
+  REPO_ROOT,
+  "client",
+  "target",
+  "release",
+  "asa_client_loader.dll",
+);
 export const DEFAULT_PROF_DLL = path.join(
   REPO_ROOT,
   "client",
@@ -1190,14 +1197,38 @@ async function runCli(argv: string[]): Promise<void> {
   // Real launch path (leased via GPU broker `compute run --need rtx3070`, inherited lease, or >=5 GiB free VRAM fallback).
   const win64Dir = path.dirname(opts.clientExe);
   const installedVersionDll = path.join(win64Dir, "VERSION.dll");
-  await step("install VERSION.dll client bridge for session", () => {
-    copyFileSync(opts.profDll, installedVersionDll);
-    onCleanup(() => {
-      try {
-        rmSync(installedVersionDll, { force: true });
-      } catch {}
-    });
-  });
+  const installedPayloadDll = path.join(win64Dir, "asa_client_payload.dll");
+  const useHotReloadLoader = existsSync(DEFAULT_CLIENT_LOADER_DLL);
+  await step(
+    useHotReloadLoader
+      ? "install VERSION.dll hot-reload loader + asa_client_payload.dll for session"
+      : "install VERSION.dll client bridge for session",
+    () => {
+      if (useHotReloadLoader) {
+        copyFileSync(DEFAULT_CLIENT_LOADER_DLL, installedVersionDll);
+        copyFileSync(opts.profDll, installedPayloadDll);
+      } else {
+        copyFileSync(opts.profDll, installedVersionDll);
+      }
+      onCleanup(() => {
+        try {
+          rmSync(installedVersionDll, { force: true });
+        } catch {}
+        try {
+          rmSync(installedPayloadDll, { force: true });
+        } catch {}
+        try {
+          for (const f of readdirSync(win64Dir)) {
+            if (f.startsWith("asa_client_payload.active.") && f.endsWith(".dll")) {
+              try {
+                rmSync(path.join(win64Dir, f), { force: true });
+              } catch {}
+            }
+          }
+        } catch {}
+      });
+    },
+  );
 
   await step(`launch ArkAscended.exe (${gpuAccess.strategy})`, async () => {
     const proc = spawn(execCommand, {
