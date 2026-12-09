@@ -705,6 +705,60 @@ fn main() {
             .iter()
             .all(|f| resp_slots.iter().any(|s| s == f));
             check(resp_ok, format!("{stem}: server-list answers (ServerResponded/FailedToRespond) in their vtable"));
+            // vis_oracle: unified 5-domain `[!CanSee] -> Zero Work` symbols, vtables, and exact x64 prologues
+            let oracle_syms = [
+                "?TickComponent@USkeletalMeshComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z",
+                "?SendRenderDynamicData_Concurrent@USkinnedMeshComponent@@MEAAXXZ",
+                "??_7FSkeletalMeshComponentPreClothTickFunction@@6B@",
+                "?ExecuteTick@FSkeletalMeshComponentPreClothTickFunction@@UEAAXMW4ELevelTick@@W4Type@ENamedThreads@@AEBV?$TRefCountPtr@VFGraphEvent@@@@@Z",
+                "?UpdateIK@APrimalCharacter@@UEAAXXZ",
+                "?UpdateIK@APrimalDinoCharacter@@MEAAXXZ",
+                "??_7APrimalCharacter@@6BAActor@@@",
+                "??_7AShooterCharacter@@6BAActor@@@",
+                "??_7APrimalDinoCharacter@@6BAActor@@@",
+                "?UpdateStencilValues@APrimalCharacter@@UEAAXXZ",
+                "?DrawDinoFloatingHUD@APrimalDinoCharacter@@UEAAXPEAVAShooterHUD@@_N@Z",
+                "?TickComponent@UCharacterMovementComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z",
+                "?TickComponent@UParticleSystemComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z",
+                "?SendRenderDynamicData_Concurrent@UParticleSystemComponent@@MEAAXXZ",
+                "?GatherShadowPrimitives@FSceneRenderer@@IEAAXAEBV?$TArray@PEAVFProjectedShadowInfo@@VSceneRenderingAllocator@@@@0_N@Z",
+                "?GetWantedMips@FStreamingHandlerTextureStatic@@UEAA?AVFFloatMipLevel@@AEAUFStreamingManagerTexture@@AEAUFStreamingTexture@@AEAM@Z",
+                "?StaticClass@APrimalCharacter@@SAPEAVUClass@@XZ",
+                "?GUsingNullRHI@@3_NA",
+            ];
+            let omiss: Vec<&str> = oracle_syms.iter().copied().filter(|n| !img.by_name.contains_key(*n)).collect();
+            check(
+                omiss.is_empty(),
+                format!("{stem}: {} of {} vis_oracle symbols {omiss:?}", oracle_syms.len() - omiss.len(), oracle_syms.len()),
+            );
+            let oracle_prologues: [(&str, &[u8]); 9] = [
+                ("?TickComponent@USkeletalMeshComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z", &[0x44, 0x89, 0x44, 0x24, 0x18, 0x53, 0x57, 0x41, 0x55, 0x48, 0x81, 0xec, 0x80, 0x00, 0x00, 0x00]),
+                ("?SendRenderDynamicData_Concurrent@USkinnedMeshComponent@@MEAAXXZ", &[0x40, 0x53, 0x48, 0x83, 0xec, 0x50, 0xf6, 0x81, 0xc8, 0x00, 0x00, 0x00, 0x01, 0x48, 0x8b, 0xd9]),
+                ("?TickComponent@UCharacterMovementComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z", &[0x40, 0x55, 0x56, 0x57, 0x41, 0x56, 0x48, 0x8d, 0xac, 0x24, 0xd8, 0xfe, 0xff, 0xff, 0x48, 0x81, 0xec, 0x28, 0x02, 0x00, 0x00]),
+                ("?TickComponent@UParticleSystemComponent@@UEAAXMW4ELevelTick@@PEAUFActorComponentTickFunction@@@Z", &[0x40, 0x55, 0x53, 0x41, 0x55, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0xc1, 0x48, 0x81, 0xec, 0xf8, 0x00, 0x00, 0x00]),
+                ("?SendRenderDynamicData_Concurrent@UParticleSystemComponent@@MEAAXXZ", &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x83, 0xb9, 0x30, 0x08, 0x00, 0x00, 0x00, 0x48, 0x8b, 0xd9]),
+                ("?DrawDinoFloatingHUD@APrimalDinoCharacter@@UEAAXPEAVAShooterHUD@@_N@Z", &[0x44, 0x88, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x56, 0x57]),
+                ("?GatherShadowPrimitives@FSceneRenderer@@IEAAXAEBV?$TArray@PEAVFProjectedShadowInfo@@VSceneRenderingAllocator@@@@0_N@Z", &[0x44, 0x88, 0x4c, 0x24, 0x20, 0x4c, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08]),
+                ("?GetWantedMips@FStreamingHandlerTextureStatic@@UEAA?AVFFloatMipLevel@@AEAUFStreamingManagerTexture@@AEAUFStreamingTexture@@AEAM@Z", &[0x48, 0x8b, 0xc4, 0x55, 0x57, 0x41, 0x55, 0x41, 0x56, 0x48, 0x81, 0xec, 0x08, 0x01, 0x00, 0x00]),
+                ("?UpdateStencilValues@APrimalCharacter@@UEAAXXZ", &[0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0xe8, 0x01, 0x00, 0x00, 0x0f, 0xb6, 0x05, 0x09, 0xfd, 0x66, 0x04]),
+            ];
+            let mut op_ok = 0usize;
+            for (sym, want) in oracle_prologues {
+                if img.bytes_at(sym, want.len()).as_deref() == Some(want) {
+                    op_ok += 1;
+                }
+            }
+            check(op_ok == 9, format!("{stem}: vis_oracle x64 prologues ({op_ok}/9)"));
+            let pc_slot = img.slot("??_7FSkeletalMeshComponentPreClothTickFunction@@6B@", 1).unwrap_or_default();
+            check(pc_slot.contains("ExecuteTick@FSkeletalMeshComponentPreClothTickFunction"), format!("{stem}: PreClothTick slot 1: {}", short(&pc_slot)));
+            for (vt, want) in [
+                ("??_7APrimalCharacter@@6BAActor@@@", "?UpdateIK@APrimalCharacter@@UEAAXXZ"),
+                ("??_7AShooterCharacter@@6BAActor@@@", "?UpdateIK@APrimalCharacter@@UEAAXXZ"),
+                ("??_7APrimalDinoCharacter@@6BAActor@@@", "?UpdateIK@APrimalDinoCharacter@@MEAAXXZ"),
+            ] {
+                let got = img.slot(vt, 589).unwrap_or_default();
+                check(got == want, format!("{stem}: {vt} slot 589: {}", short(&got)));
+            }
         }
     }
     for f in &a[2..] {
