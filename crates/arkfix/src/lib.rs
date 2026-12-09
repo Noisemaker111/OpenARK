@@ -204,7 +204,7 @@ extern "C" fn game_mode_begin_play(gm: usize) {
 extern "C" fn game_mode_tick(gm: usize, delta: f32) {
     if !FIRST_TICK_LOGGED.swap(true, Ordering::Relaxed) {
         loadfix::on_boot_complete();
-        ram::on_boot_complete();
+        ram::on_boot_complete(gm);
         bootprof::finish_and_dump();
         handover::wait_at_first_tick();
         if handover::boot_timing() {

@@ -810,6 +810,88 @@ pub const WORLD_LINE_TRACE_SINGLE: usize = 0x2aaa2d0;
 pub const WORLD_OVERLAP_BLOCKING: usize = 0x2aac6d0;
 pub const WORLD_SWEEP_SINGLE: usize = 0x2aabc10;
 
+/// Wave 9 verified Linux addresses, prologues, and offsets for Sleeping Wild Dino Dehydration
+/// (`AHibernationManager`, `APrimalDinoCharacter` eligibility, `ANPCZoneVolume` accounting, `DestroyWildDinos`):
+/// - `AShooterGameMode::HibernationManager` (`+0x0e28`, verified in `InitGame` 0xe21790, `SerializeForSaveFile` 0xe96ff5,
+///   `Tick` 0xe7ea3b, `GetActorSaveGameTypes` 0xe86258, `DestroyWildDinos` 0xdcccac, `Dino::Stasis` 0xa9a5f0, `GameState::Tick` 0xed7f53).
+/// - `AShooterGameMode::InitGame` (`0xe217cc`) & `SerializeForSaveFile` (`0xe96fef`) 6-byte `je` skips after `FParse::Param("dedihibernation")`
+///   (`-preventhibernation` is checked immediately before both branches and remains respected).
+/// - `AHibernationManager::{Hibernate, Awaken, AwakenActorsForPlayers, SerializeForSaveFile, BeginPlay, StaticClass}`
+///   and `UShooterCheatManager::DestroyWildDinos` (`0xdcc9c0`).
+/// - `HIBERNATE_GC_COUNTER` (`0x586777c`): static `i32` incremented in `AHibernationManager::Hibernate` (`0x8d5a39`)
+///   triggering `FORCEGCHEAVY`/`FORCEGC`/`CollectGarbage(4, true)` every 300 hibernations.
+pub const GAMEMODE_HIBERNATION_MANAGER: usize = 0x0e28;
+pub const INIT_GAME_DEDI_HIBERNATION_BRANCH: usize = 0x0e217cc;
+pub const INIT_GAME_DEDI_HIBERNATION_ORIG: [u8; 6] = [0x0f, 0x84, 0xc6, 0x00, 0x00, 0x00];
+pub const INIT_GAME_DEDI_HIBERNATION_NOP: [u8; 6] = [0x90; 6];
+pub const SERIALIZE_DEDI_HIBERNATION_BRANCH: usize = 0x0e96fef;
+pub const SERIALIZE_DEDI_HIBERNATION_ORIG: [u8; 6] = [0x0f, 0x84, 0x33, 0x02, 0x00, 0x00];
+pub const SERIALIZE_DEDI_HIBERNATION_NOP: [u8; 6] = [0x90; 6];
+
+pub const HIBERNATION_MANAGER_STATIC_CLASS: usize = 0x137e520;
+pub const HIBERNATION_MANAGER_BEGIN_PLAY: usize = 0x08d48c0;
+pub const HIBERNATION_MANAGER_HIBERNATE: usize = 0x08d4a50;
+pub const HIBERNATION_MANAGER_HIBERNATE_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53,
+];
+pub const HIBERNATION_MANAGER_AWAKEN: usize = 0x08d5ea0;
+pub const HIBERNATION_MANAGER_AWAKEN_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53,
+];
+pub const HIBERNATION_MANAGER_AWAKEN_FOR_PLAYERS: usize = 0x08d6ea0;
+pub const HIBERNATION_MANAGER_AWAKEN_FOR_PLAYERS_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53,
+];
+pub const HIBERNATION_MANAGER_SERIALIZE: usize = 0x08d74c0;
+pub const HIBERNATION_MANAGER_SERIALIZE_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53,
+];
+pub const DESTROY_WILD_DINOS: usize = 0x0dcc9c0;
+pub const DESTROY_WILD_DINOS_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53,
+];
+pub const HIBERNATE_GC_COUNTER: usize = 0x586777c;
+pub const HIBERNATION_MGR_ENTITIES: usize = 0x04c0;
+pub const HIBERNATION_MGR_OCTREE: usize = 0x0510;
+pub const HIBERNATION_ENTITY_BOUNDS: usize = 0x0000;
+pub const HIBERNATION_ENTITY_RANGE_MULT: usize = 0x0034;
+pub const HIBERNATION_ENTITY_HEADER: usize = 0x0038;
+pub const HIBERNATION_ENTITY_RAWDATA: usize = 0x0048;
+pub const HIBERNATION_ENTITY_CLASS_ID: usize = 0x005c;
+pub const SHOOTER_GAME_SCRIPT_STR: usize = 0x3f63b7c;
+pub const WORLD_SETTINGS_PLAYER_CONTROLLERS: usize = 0x05f0;
+pub const ACTOR_GET_WORLD_SETTINGS: usize = 0x251b990;
+
+/// Verified Linux `APrimalCharacter` / `APrimalDinoCharacter` eligibility bitfields & functions (v361.7):
+/// - `bIsSleeping` (`+0x0894` bit 0, verified in `APrimalCharacter::IsConscious` 0xa25cdc & `Dino::Stasis` 0xa9a297)
+/// - `bIsCarried` / `bIsCarriedAsPassenger` (`+0x0897` bits 4..5, Win `+0x08a7 - 0x10`)
+/// - `bIsDead` (`+0x08a8` bit 5, verified in `APrimalCharacter::IsConscious` 0xa25cd0)
+/// - `bUseBPPreventStasis` (`+0x08da` bit 1) / `bDestroyOnStasis` (`+0x08da` bit 2, verified in `Dino::Stasis` 0xa9a180)
+/// - `bPreventStasis` (`+0x14d6` bit 0, verified in `Dino::Stasis` 0xa9a241)
+/// - `bPreventHibernation` (`+0x1eea` bit 6, verified in `Dino::Stasis` 0xa9a597)
+/// - `bPreventStasisOnDedi` (`+0x1f09` bit 0, verified in `Dino::Stasis` 0xa9a258)
+/// - `bUseOceanDinoManager` (`+0x1f0a` bit 4, verified in `Dino::Stasis` 0xa9a5b6 & 0xa9a61c)
+pub const PRIMAL_CHAR_SLEEPING_OFF: usize = 0x0894;
+pub const PRIMAL_CHAR_SLEEPING_BIT: u8 = 0x01;
+pub const PRIMAL_CHAR_CARRIED_OFF: usize = 0x0897;
+pub const PRIMAL_CHAR_CARRIED_MASK: u8 = 0x30;
+pub const PRIMAL_CHAR_DEAD_OFF: usize = 0x08a8;
+pub const PRIMAL_CHAR_DEAD_BIT: u8 = 0x20;
+pub const PRIMAL_CHAR_STASIS_FLAGS_8DA: usize = 0x08da;
+pub const PRIMAL_CHAR_USE_BP_PREVENT_STASIS_BIT: u8 = 0x02;
+pub const PRIMAL_CHAR_DESTROY_ON_STASIS_BIT: u8 = 0x04;
+pub const DINO_PREVENT_STASIS_OFF: usize = 0x14d6;
+pub const DINO_PREVENT_STASIS_BIT: u8 = 0x01;
+pub const DINO_PREVENT_HIBERNATION_OFF: usize = 0x1eea;
+pub const DINO_PREVENT_HIBERNATION_BIT: u8 = 0x40;
+pub const DINO_PREVENT_STASIS_DEDI_OFF: usize = 0x1f09;
+pub const DINO_PREVENT_STASIS_DEDI_BIT: u8 = 0x01;
+pub const DINO_OCEAN_MANAGED_OFF: usize = 0x1f0a;
+pub const DINO_OCEAN_MANAGED_BIT: u8 = 0x10;
+pub const DINO_IS_BOSS_FN: usize = 0x0b06f40;
+pub const CHAR_IS_CONSCIOUS_FN: usize = 0x0a25cd0;
+pub const VOL_HIBERNATED_ENTITIES: usize = 0x04d0;
+
 /// Checks whether the live server binary bytes at `addr` match `expected`.
 ///
 /// # Safety
