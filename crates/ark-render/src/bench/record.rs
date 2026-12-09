@@ -245,12 +245,17 @@ pub(super) fn end(e: &Engine, r: &Run, rec: Recording) {
     let fixes = crate::cpufix::report();
     let chunks = crate::chunkmerge::stats_summary();
     let vis = crate::visfix::stats_summary();
-    if !fixes.is_empty() || !chunks.is_empty() || !vis.is_empty() {
+    let oracle = crate::vis_oracle::stats_summary();
+    if !fixes.is_empty() || !chunks.is_empty() || !vis.is_empty() || !oracle.is_empty() {
         text += "\nour game-thread replacements during the recording:\n";
         text += &fixes;
         text += &chunks;
         if !vis.is_empty() {
             text += &vis;
+            text += "\n";
+        }
+        if !oracle.is_empty() {
+            text += &oracle;
             text += "\n";
         }
     }

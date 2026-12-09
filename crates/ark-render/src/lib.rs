@@ -55,6 +55,7 @@ mod symbols;
 mod tickfix;
 mod timeline;
 pub(crate) mod ue;
+pub mod vis_oracle;
 pub mod visfix;
 mod vulkan;
 
@@ -253,6 +254,7 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
                 chunkmerge::install();
             }
             visfix::install();
+            vis_oracle::install();
             graphics::install();
             browserfix::install();
             livemods::install();
@@ -327,6 +329,7 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         pings::forget();
         buildfix::forget();
         dino_collision::on_deactivate();
+        vis_oracle::on_deactivate();
         diag::on_deactivate();
         bench::on_deactivate();
         log(&format!("payload: v{} deactivated for hot-swap", host::payload_version()));
