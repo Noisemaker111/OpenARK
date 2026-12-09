@@ -5,6 +5,7 @@ pub mod gate;
 pub mod metrics;
 pub mod sampler;
 pub mod version_proxy;
+pub mod visibility;
 pub mod vram;
 
 #[cfg(windows)]
