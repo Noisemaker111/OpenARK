@@ -7,8 +7,11 @@ const BUN_TEST_CANDIDATES = [
   "tools/pulse.test.ts",
   "tools/issues.test.ts",
   "gcp-node/deploy.test.ts",
+  "gcp-node/asa-server.test.ts",
   "client/tools/depot-filter.test.ts",
   "client-seed/seed.test.ts",
+  "client-seed/launch-mp-thin.test.ts",
+  "client-seed/on-demand-cdn.test.ts",
 ];
 
 function parseArgs(args: string[]) {
