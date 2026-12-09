@@ -455,6 +455,7 @@ def_spawn_ign_stub!(spawn_ign_stub_7, "- 0x70", 7);
 
 static ORIG_GM_CUSTOM_DATA: AtomicUsize = AtomicUsize::new(0);
 static ORIG_DINO_CUSTOM_DATA: AtomicUsize = AtomicUsize::new(0);
+static ORIG_CAN_TRAIT_BE_ADDED: AtomicUsize = AtomicUsize::new(0);
 
 static FNAME_ENABLED: AtomicU64 = AtomicU64::new(0);
 static FNAME_MAX_TRAITS: AtomicU64 = AtomicU64::new(0);
@@ -464,6 +465,8 @@ static FNAME_IS_ALLOWED: AtomicU64 = AtomicU64::new(0);
 static STAT_GENE_ENABLED_HITS: AtomicU64 = AtomicU64::new(0);
 static STAT_GENE_MAX_TRAITS_HITS: AtomicU64 = AtomicU64::new(0);
 static STAT_GENE_MAX_STACKS_HITS: AtomicU64 = AtomicU64::new(0);
+static STAT_GENE_CAN_ADD_HITS: AtomicU64 = AtomicU64::new(0);
+static STAT_GENE_CAN_ADD_MISSES: AtomicU64 = AtomicU64::new(0);
 static STAT_GENE_IS_ALLOWED_AUDITS: AtomicU64 = AtomicU64::new(0);
 static STAT_GENE_IS_ALLOWED_MISMATCH: AtomicU64 = AtomicU64::new(0);
 
@@ -475,12 +478,104 @@ struct GeneCache {
     max_traits: HashMap<(usize, usize), (u8, i32)>,
     /// Key: `this` (UTrait_*_C*) -> (ret_al, out_i32)
     max_stacks: HashMap<usize, (u8, i32)>,
-    /// Audit map for `IsTraitAllowedToBeOnThisCreature`: checks whether output is 100% pure function of
-    /// `(this, creature_cls, i0..i4, trait_name, flag)` across all live spawns before enabling caching.
-    is_allowed_audit: HashMap<(usize, usize, [i32; 5], u64, u8), (u8, u8)>,
+    /// Key: `(this, creature_class, trait_id, baby_female_flags)` -> `can_add: u8`
+    /// Used when `bFromSpawn != 0`, `current_counts` is empty, and dino has 0 traits.
+    can_add_spawn: HashMap<(usize, usize, u64, u8), u8>,
+    /// Cached check whether a `UClass*` is an `APrimalDinoCharacter` subclass (>= 0x2AC0 bytes).
+    dino_cls_ok: HashMap<usize, bool>,
+    /// Audit map for `IsTraitAllowedToBeOnThisCreature`.
+    is_allowed_audit: HashMap<(usize, usize, [i32; 5], u64, u8, u8), (u8, u8)>,
 }
 
 static GENE_CACHE: Mutex<Option<GeneCache>> = Mutex::new(None);
+
+#[inline]
+unsafe fn read_dino_baby_female_flags(creature: usize) -> u8 {
+    // Verified from UE 5.8.3 reflection getters:
+    //   bIsBaby   @ 0x04ED3050: ([rcx + 0x2ABD] >> 5) & 1
+    //   bIsFemale @ 0x04ED2880: ([rcx + 0x2AB7] >> 3) & 1
+    let is_baby = (unsafe { *((creature + 0x2ABD) as *const u8) } >> 5) & 1;
+    let is_female = (unsafe { *((creature + 0x2AB7) as *const u8) } >> 3) & 1;
+    (is_baby << 1) | is_female
+}
+
+fn is_dino_class(cache: &mut GeneCache, cls: usize) -> bool {
+    if let Some(&ok) = cache.dino_cls_ok.get(&cls) {
+        return ok;
+    }
+    // UE5 UStruct::PropertiesSize is at offset +0x58 on UClass (verified for UE 5.x UObject/UField/UStruct).
+    // Even safer: check class FName contains "Character" or "Dino" (all APrimalDinoCharacter BPs end in Character_BP_C)
+    // AND check readable memory on the object before reading +0x2ABD.
+    let cidx = unsafe { *((cls + 0x18) as *const u32) };
+    let ok = resolve_fname(EXE_BASE.load(Ordering::Relaxed), cidx)
+        .map(|s| s.contains("_Character_") || s.contains("DinoCharacter"))
+        .unwrap_or(false);
+    cache.dino_cls_ok.insert(cls, ok);
+    ok
+}
+
+type FnCanTraitBeAdded = unsafe extern "C" fn(
+    this: usize,
+    creature: usize,
+    trait_id: u64,
+    current_counts: usize,
+    b_from_spawn: u8,
+    out_reason: usize,
+) -> u8;
+
+unsafe extern "C" fn hook_can_trait_be_added_fast(
+    this: usize,
+    creature: usize,
+    trait_id: u64,
+    current_counts: usize,
+    b_from_spawn: u8,
+    out_reason: usize,
+) -> u8 {
+    if b_from_spawn != 0 && valid_ptr(this) && valid_ptr(creature) && valid_ptr(current_counts) {
+        // Verified at 0x059D0628: TMap is empty iff ArrayNum (+0x08) == NumFreeIndices (+0x34)
+        let arr_num = unsafe { *((current_counts + 0x08) as *const i32) };
+        let free_num = unsafe { *((current_counts + 0x34) as *const i32) };
+        if arr_num == free_num {
+            let cls = unsafe { *((creature + 0x10) as *const usize) };
+            if valid_ptr(cls) {
+                let mut cache_key = None;
+                if let Ok(mut g) = GENE_CACHE.lock() {
+                    let c = g.get_or_insert_with(GeneCache::default);
+                    if is_dino_class(c, cls) {
+                        let num_traits = unsafe { *((creature + 0x1DD8) as *const i32) };
+                        if num_traits == 0 {
+                            let flags = unsafe { read_dino_baby_female_flags(creature) };
+                            let key = (this, cls, trait_id, flags);
+                            if let Some(&cached) = c.can_add_spawn.get(&key) {
+                                STAT_GENE_CAN_ADD_HITS.fetch_add(1, Ordering::Relaxed);
+                                return cached;
+                            }
+                            cache_key = Some(key);
+                        }
+                    }
+                }
+                if let Some(key) = cache_key {
+                    STAT_GENE_CAN_ADD_MISSES.fetch_add(1, Ordering::Relaxed);
+                    let orig: FnCanTraitBeAdded =
+                        unsafe { std::mem::transmute(ORIG_CAN_TRAIT_BE_ADDED.load(Ordering::Acquire)) };
+                    let res = unsafe {
+                        orig(this, creature, trait_id, current_counts, b_from_spawn, out_reason)
+                    };
+                    if let Ok(mut g) = GENE_CACHE.lock() {
+                        let c = g.get_or_insert_with(GeneCache::default);
+                        if c.can_add_spawn.len() < 65536 {
+                            c.can_add_spawn.insert(key, res);
+                        }
+                    }
+                    return res;
+                }
+            }
+        }
+    }
+    let orig: FnCanTraitBeAdded =
+        unsafe { std::mem::transmute(ORIG_CAN_TRAIT_BE_ADDED.load(Ordering::Acquire)) };
+    unsafe { orig(this, creature, trait_id, current_counts, b_from_spawn, out_reason) }
+}
 
 type FnBpCustomData = unsafe extern "C" fn(
     this: usize,
@@ -685,13 +780,20 @@ unsafe extern "C" fn hook_dino_custom_data_fast(
         if valid_ptr(cls) {
             STAT_GENE_IS_ALLOWED_AUDITS.fetch_add(1, Ordering::Relaxed);
             if let Ok(mut g) = GENE_CACHE.lock() {
-                let map = &mut g.get_or_insert_with(GeneCache::default).is_allowed_audit;
-                if let Some(&prev) = map.get(&(this, cls, ints, tname, flag)) {
+                let c = g.get_or_insert_with(GeneCache::default);
+                let bf = if valid_ptr(creature) && is_dino_class(c, cls) {
+                    unsafe { read_dino_baby_female_flags(creature) }
+                } else {
+                    0
+                };
+                let map = &mut c.is_allowed_audit;
+                let k = (this, cls, ints, tname, flag, bf);
+                if let Some(&prev) = map.get(&k) {
                     if prev != (res, out_b) {
                         STAT_GENE_IS_ALLOWED_MISMATCH.fetch_add(1, Ordering::Relaxed);
                     }
                 } else if map.len() < 16384 {
-                    map.insert((this, cls, ints, tname, flag), (res, out_b));
+                    map.insert(k, (res, out_b));
                 }
             }
         }
@@ -736,13 +838,14 @@ pub enum SpawnerDecision {
 
 impl SpawnerHealth {
     /// Evaluate whether `CheckIncreaseNPC` should run or back off.
-    /// Pure function — unit-tested against healthy spawners, pre-self-destruct ticks,
+    /// Pure function — unit-tested against healthy spawners, 5.1s Bee_Queen pre-self-destruct ticks,
     /// BeeZoneManager/BeeRedwood 0%-survival churn loops, and Cave/Water fails>=20 loops.
     pub fn evaluate(&mut self, now_ms: u64, cur: i32, desired: i32, total_spawned: i32, fails: i32) -> SpawnerDecision {
-        // Track sustained survival (>= 5s with cur > 0) to distinguish healthy dinos from 1.5s self-destructors.
+        // Track sustained survival (>= 20s with cur > 0) so 5.1s Blueprint self-destruct timers
+        // (e.g. Bee_Queen_Character_BP_C) never fool the survival detector.
         if cur > 0 {
             let since = *self.alive_since_ms.get_or_insert(now_ms);
-            if now_ms.saturating_sub(since) >= 5_000 {
+            if now_ms.saturating_sub(since) >= 20_000 {
                 self.last_alive_total = total_spawned;
                 if cur >= desired {
                     self.backoff_sec = 0;
@@ -773,15 +876,14 @@ impl SpawnerHealth {
         let spawned_without_survival = total_spawned.saturating_sub(self.last_alive_total);
         if cur == 0 && spawned_without_survival >= churn_threshold {
             let next_sec = match self.backoff_sec {
-                0 => 30,
-                30 => 60,
-                60 => 120,
-                _ => 300,
+                0 => 120,
+                120 => 300,
+                _ => 600,
             };
             self.backoff_sec = next_sec;
             self.backoff_until_ms = now_ms + next_sec * 1000;
-            // Advance baseline so after the backoff expires we allow ONE retry wave before backing off again.
-            self.last_alive_total = total_spawned;
+            // On retry after backoff expires, allow a single probe spawn instead of a full 12-bee burst.
+            self.last_alive_total = total_spawned.saturating_sub(churn_threshold - 1);
             return SpawnerDecision::SkipChurn;
         }
 
@@ -789,10 +891,9 @@ impl SpawnerHealth {
         // (e.g. Cave / Water / Land spawners with bCheckFailures == 0 retrying 4,500+ times/min).
         if fails >= 20 {
             let next_sec = match self.backoff_sec {
-                0 => 10,
-                10 => 30,
-                30 => 60,
-                _ => 120,
+                0 => 60,
+                60 => 120,
+                _ => 300,
             };
             self.backoff_sec = next_sec;
             self.backoff_until_ms = now_ms + next_sec * 1000;
@@ -970,6 +1071,16 @@ pub fn install(h: &HostApi) {
             &ORIG_DINO_CUSTOM_DATA,
         )
     };
+    let ca = hooks::GENE_TRAITS_CAN_ADD;
+    let rc_ca = unsafe {
+        (h.hook_detour)(
+            h.exe_base + ca.rva as usize,
+            ca.expected_bytes.as_ptr(),
+            ca.expected_bytes.len(),
+            hook_can_trait_be_added_fast as *const () as usize,
+            &ORIG_CAN_TRAIT_BE_ADDED,
+        )
+    };
 
     // 5. ANPCZoneManager::CheckIncreaseNPC churn & failure backoff
     let ci = hooks::CHECK_INCREASE_NPC;
@@ -984,7 +1095,7 @@ pub fn install(h: &HostApi) {
     };
 
     log(&format!(
-        "perf_fixes installed: Mimalloc={rc_mi} PreFilter={rc_pf} AddIgnBump={rc_aia} SpawnIgnLoops={spawn_ok}/8 GMGeneCache={rc_gm} DinoGeneCache={rc_dc} SpawnerBackoff={rc_ci}"
+        "perf_fixes installed: Mimalloc={rc_mi} PreFilter={rc_pf} AddIgnBump={rc_aia} SpawnIgnLoops={spawn_ok}/8 GMGeneCache={rc_gm} DinoGeneCache={rc_dc} CanAddCache={rc_ca} SpawnerBackoff={rc_ci}"
     ));
 }
 
@@ -993,7 +1104,7 @@ pub fn flush_stats() {
         return;
     }
     log(&format!(
-        "PERF_STATS PreFilterLarge={} bulk_hits={} adhoc_hits={} adhoc_rebuilds={} | SpawnBulk={} hits={} misses={} | GeneCache en={} max_tr={} max_st={} | IsAllowedAudit={} mis={} | Spawner calls={} skip_churn={} skip_fails={}",
+        "PERF_STATS PreFilterLarge={} bulk_hits={} adhoc_hits={} adhoc_rebuilds={} | SpawnBulk={} hits={} misses={} | GeneCache en={} max_tr={} max_st={} can_add_hits={} can_add_miss={} | IsAllowedAudit={} mis={} | Spawner calls={} skip_churn={} skip_fails={}",
         STAT_PREFILTER_LARGE_CALLS.load(Ordering::Relaxed),
         STAT_PREFILTER_BULK_HITS.load(Ordering::Relaxed),
         STAT_PREFILTER_ADHOC_HITS.load(Ordering::Relaxed),
@@ -1004,6 +1115,8 @@ pub fn flush_stats() {
         STAT_GENE_ENABLED_HITS.load(Ordering::Relaxed),
         STAT_GENE_MAX_TRAITS_HITS.load(Ordering::Relaxed),
         STAT_GENE_MAX_STACKS_HITS.load(Ordering::Relaxed),
+        STAT_GENE_CAN_ADD_HITS.load(Ordering::Relaxed),
+        STAT_GENE_CAN_ADD_MISSES.load(Ordering::Relaxed),
         STAT_GENE_IS_ALLOWED_AUDITS.load(Ordering::Relaxed),
         STAT_GENE_IS_ALLOWED_MISMATCH.load(Ordering::Relaxed),
         STAT_SPAWNER_CALLS.load(Ordering::Relaxed),
@@ -1088,25 +1201,27 @@ mod tests {
         // Player kills 5 dinos 10s later -> respawns immediately
         assert_eq!(land.evaluate(11300, 28, 33, 33, 0), SpawnerDecision::Run);
 
-        // 2. BeeZoneManager (desired=2): spawns 2, briefly alive at +100ms, then self-destructs by +2s
+        // 2. BeeZoneManager (desired=2): spawns 2, survives 5.1s Blueprint timer, then self-destructs!
         let mut bee = SpawnerHealth::default();
         assert_eq!(bee.evaluate(1000, 0, 2, 0, 0), SpawnerDecision::Run);
-        // Briefly cur=2 before 1.5s Blueprint self-destruct -> must NOT reset last_alive_total!
+        // Alive for 5.1s before Blueprint self-destruct -> must NOT reset last_alive_total (< 20s)!
         assert_eq!(bee.evaluate(1100, 2, 2, 2, 0), SpawnerDecision::Run);
+        assert_eq!(bee.evaluate(6200, 2, 2, 2, 0), SpawnerDecision::Run);
         // After self-destruct (cur=0, total=2 < threshold 4): allowed 2nd wave
-        assert_eq!(bee.evaluate(3500, 0, 2, 2, 0), SpawnerDecision::Run);
-        // After 2nd wave self-destructs (cur=0, total=4 >= threshold 4): backs off 30s!
-        assert_eq!(bee.evaluate(7000, 0, 2, 4, 0), SpawnerDecision::SkipChurn);
-        assert_eq!(bee.evaluate(20000, 0, 2, 4, 0), SpawnerDecision::SkipChurn);
-        // After 30s backoff expires (t=37000), allows 1 retry wave cleanly!
-        assert_eq!(bee.evaluate(37000, 0, 2, 4, 0), SpawnerDecision::Run);
+        assert_eq!(bee.evaluate(6500, 0, 2, 2, 0), SpawnerDecision::Run);
+        // After 2nd wave self-destructs (cur=0, total=4 >= threshold 4): backs off 120s!
+        assert_eq!(bee.evaluate(12000, 0, 2, 4, 0), SpawnerDecision::SkipChurn);
+        assert_eq!(bee.evaluate(90000, 0, 2, 4, 0), SpawnerDecision::SkipChurn);
+        // After 120s backoff expires (t=132000), allows 1 probe spawn cleanly, then immediately backs off 300s!
+        assert_eq!(bee.evaluate(132000, 0, 2, 4, 0), SpawnerDecision::Run);
+        assert_eq!(bee.evaluate(138000, 0, 2, 5, 0), SpawnerDecision::SkipChurn);
 
-        // 3. Cave spawner with fails>=20 (bCheckFailures=0): backs off 10s -> 30s, resets if fails drops
+        // 3. Cave spawner with fails>=20 (bCheckFailures=0): backs off 60s -> 120s, resets if fails drops
         let mut cave = SpawnerHealth::default();
         assert_eq!(cave.evaluate(1000, 19, 20, 19, 19), SpawnerDecision::Run);
         assert_eq!(cave.evaluate(2000, 19, 20, 19, 20), SpawnerDecision::SkipFails);
-        assert_eq!(cave.evaluate(8000, 19, 20, 19, 20), SpawnerDecision::SkipFails);
-        assert_eq!(cave.evaluate(12000, 19, 20, 19, 20), SpawnerDecision::SkipFails);
-        assert_eq!(cave.evaluate(45000, 19, 20, 20, 0), SpawnerDecision::Run);
+        assert_eq!(cave.evaluate(30000, 19, 20, 19, 20), SpawnerDecision::SkipFails);
+        assert_eq!(cave.evaluate(62000, 19, 20, 19, 20), SpawnerDecision::SkipFails);
+        assert_eq!(cave.evaluate(185000, 19, 20, 20, 0), SpawnerDecision::Run);
     }
 }

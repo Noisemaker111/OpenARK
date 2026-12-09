@@ -268,6 +268,17 @@ pub mod hooks {
         rva: 0x0145_4429,
         expected_bytes: &[0xC7, 0x05, 0x1D, 0x80, 0xA7, 0x0A, 0x05, 0x00, 0x00, 0x00],
     };
+
+    /// `UGeneTraitDefinitions::GeneTraits_CanTraitBeAdded_Implementation`.
+    /// 16 RIP-independent bytes: mov [rsp+18h],rbx; push rbp,rsi,rdi,r12,r13,r14,r15
+    pub const GENE_TRAITS_CAN_ADD: TargetSpec = TargetSpec {
+        name: "UGeneTraitDefinitions::CanTraitBeAdded",
+        rva: 0x059D_0190,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
+            0x41, 0x57,
+        ],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -290,6 +301,7 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::SPAWN_NPC_IGN_LOOP_7,
     hooks::SPAWN_NPC_IGN_LOOP_8,
     hooks::BASE_ALLOCATOR_DEFAULT,
+    hooks::GENE_TRAITS_CAN_ADD,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.
