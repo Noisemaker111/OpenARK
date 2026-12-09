@@ -24,6 +24,19 @@ pub mod globals {
     pub const TASKGRAPH_OVERSUBSCRIPTION_RATIO: u32 = 0x0BEC_C00C;
     pub const IODISPATCHER_CACHE_SIZE_MB: u32 = 0x0BEC_C01C;
     pub const G_HIBERNATION_ENABLED: u32 = 0x0C4D_8194;
+    /// `ControlRig.DisableExecutionInAnimNode` `TAutoConsoleVariable<int32>` -> `+0x08` is `IConsoleVariable*`.
+    pub const CONTROLRIG_DISABLE_EXEC_CVAR_PTR: u32 = 0x0C4F_8308;
+    /// Cached `APrimalDinoCharacter::StaticClass()` `UClass*` pointer (`0x04EF59BF`).
+    pub const CLASS_PRIMAL_DINO_CHAR: u32 = 0x0C4B_6C28;
+    /// Cached `UPrimalCharacterStatusComponent::StaticClass()` `UClass*` pointer (`0x04EBDE4F`).
+    pub const CLASS_PRIMAL_STATUS_COMP: u32 = 0x0C4B_5B60;
+    /// `AHibernationManager::Serialize` version flag byte (`0x05A1929C`) & last written version (`0x05A192B8`).
+    pub const HIBERNATION_SAVE_VER_FLAG: u32 = 0x0C20_B46D;
+    pub const HIBERNATION_LAST_VER: u32 = 0x0C4D_DD38;
+    /// `FPrimalSaveArchive` vtable RVA (`0x051A0D6C`), whose `TArray<u8>* Bytes` lives at `+0x98`.
+    pub const PRIMAL_SAVE_ARCHIVE_VT: u32 = 0x0A70_11E0;
+    /// `FAtlasSaveManager` singleton pointer (`0x051A689E`), whose `SavedNameTable` lives at `+0x58`.
+    pub const ATLAS_SAVE_MANAGER: u32 = 0x0C4D_42A8;
 }
 
 /// Verified IAT slot RVAs in ArkAscendedServer.exe (checked against GetProcAddress at runtime).
@@ -58,6 +71,17 @@ pub mod funcs {
     pub const IS_NPC_SPAWN_ALLOWED_CONT: u32 = 0x05A2_2D5C;
     pub const IS_NPC_SPAWN_ALLOWED_SKIP: u32 = 0x05A2_2FD3;
     pub const IS_NPC_SPAWN_ALLOWED_DONE: u32 = 0x05A2_2FE3;
+    pub const CONTROLRIG_INIT_CONT: u32 = 0x063C_8726;
+    pub const CONTROLRIG_INIT_SKIP: u32 = 0x063C_88B2;
+    pub const CONTROLRIG_CACHE_CONT: u32 = 0x063C_89D7;
+    pub const CONTROLRIG_CACHE_SKIP: u32 = 0x063C_8B6C;
+    pub const SAVE_SQL_VACUUM_AFTER: u32 = 0x051A_A122;
+    pub const SAVE_SQL_COPY_DONE: u32 = 0x051A_A18A;
+    pub const SAVE_PFOR4_ALLOC_CONT: u32 = 0x0537_6E2F;
+    pub const SAVE_PFOR4_SER_START: u32 = 0x0537_6E50;
+    pub const SAVE_PFOR4_UNCHANGED_NEXT: u32 = 0x0537_6E9A;
+    pub const NAMETABLE_COPY_ASSIGN: u32 = 0x018D_DDE0;
+    pub const SQLITE3_EXEC: u32 = 0x04BF_0A80;
 }
 
 /// A verified hook/patch target checked offline by `asatool verify` and at runtime before patching.
@@ -545,6 +569,275 @@ pub mod hooks {
             0x00, 0x0F, 0x84, 0x77, 0x02, 0x00, 0x00,
         ],
     };
+
+    /// `FAnimNode_ControlRig::Initialize_AnyThread` (`0x063C8660`) `GetControlRig()` check (`0x063C870E`, 24B).
+    /// Respects `ControlRig.DisableExecutionInAnimNode` (default `1` on server) to skip unused `URigVM::Execute`.
+    pub const CONTROLRIG_INIT_GET: TargetSpec = TargetSpec {
+        name: "FAnimNode_ControlRig::Initialize_GetControlRig",
+        rva: 0x063C_870E,
+        expected_bytes: &[
+            0x48, 0x8B, 0x07, 0x48, 0x8B, 0xCF, 0xFF, 0x90, 0xA0, 0x00, 0x00, 0x00, 0x48, 0x8B,
+            0xF0, 0x48, 0x85, 0xC0, 0x0F, 0x84, 0x8C, 0x01, 0x00, 0x00,
+        ],
+    };
+
+    /// `FAnimNode_ControlRig::CacheBones_AnyThread` (`0x063C89A0`) `GetControlRig()` check (`0x063C89BF`, 24B).
+    pub const CONTROLRIG_CACHE_GET: TargetSpec = TargetSpec {
+        name: "FAnimNode_ControlRig::CacheBones_GetControlRig",
+        rva: 0x063C_89BF,
+        expected_bytes: &[
+            0x48, 0x8B, 0x07, 0x48, 0x8B, 0xCF, 0xFF, 0x90, 0xA0, 0x00, 0x00, 0x00, 0x48, 0x8B,
+            0xF0, 0x48, 0x85, 0xC0, 0x0F, 0x84, 0x95, 0x01, 0x00, 0x00,
+        ],
+    };
+
+    /// `PrimalSaveWorld::SaveToFile` (`0x0537ACD0`) prologue (18 RIP-independent bytes).
+    pub const SAVE_TO_FILE: TargetSpec = TargetSpec {
+        name: "PrimalSaveWorld::SaveToFile",
+        rva: 0x0537_ACD0,
+        expected_bytes: &[
+            0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55,
+            0x41, 0x56, 0x41, 0x57,
+        ],
+    };
+
+    /// `FAtlasSaveManager::SaveOperationSql` (`0x051A99A0`) prologue (21 RIP-independent bytes).
+    pub const SAVE_OPERATION_SQL: TargetSpec = TargetSpec {
+        name: "FAtlasSaveManager::SaveOperationSql",
+        rva: 0x051A_99A0,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x56, 0x57, 0x41,
+            0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
+        ],
+    };
+
+    /// `FAtlasSaveManager::SaveOperationSql` unconditional post-COMMIT `VACUUM;` (`0x051AA0C6`, 16B).
+    /// Replaced with `jmp 0x051AA122` so saves skip full-DB rewrite while preserving SQLite integrity.
+    pub const SAVE_SQL_VACUUM: TargetSpec = TargetSpec {
+        name: "FAtlasSaveManager::SaveOperationSql_Vacuum",
+        rva: 0x051A_A0C6,
+        expected_bytes: &[
+            0x48, 0x8D, 0x45, 0x77, 0x48, 0x89, 0x44, 0x24, 0x20, 0x45, 0x33, 0xC9, 0x45, 0x33,
+            0xC0, 0x48,
+        ],
+    };
+
+    /// `FAtlasSaveManager::SaveOperationSql` synchronous `IFileManager::Copy(.ark -> backup)` (`0x051AA134`, 86B).
+    /// Offloaded to serialized background worker after `CloseDatabase` (`0x051AA12F`) finishes.
+    pub const SAVE_SQL_COPY_BACKUP: TargetSpec = TargetSpec {
+        name: "FAtlasSaveManager::SaveOperationSql_CopyBackup",
+        rva: 0x051A_A134,
+        expected_bytes: &[
+            0xE8, 0xD7, 0x6F, 0x13, 0xFC, 0x48, 0x8B, 0x08, 0x4C, 0x8B, 0x51, 0x38, 0x41, 0x83,
+            0xBD, 0x18, 0x01, 0x00, 0x00, 0x00, 0x74, 0x09, 0x4D, 0x8B, 0x85, 0x10, 0x01, 0x00,
+            0x00, 0xEB, 0x03, 0x4D, 0x8B, 0xC4, 0x41, 0x83, 0xBF, 0x88, 0x00, 0x00, 0x00, 0x00,
+            0x74, 0x07, 0x4D, 0x8B, 0xA7, 0x80, 0x00, 0x00, 0x00, 0x33, 0xC9, 0x89, 0x4C, 0x24,
+            0x40, 0x89, 0x4C, 0x24, 0x38, 0x48, 0x89, 0x4C, 0x24, 0x30, 0x88, 0x4C, 0x24, 0x28,
+            0x88, 0x4C, 0x24, 0x20, 0x41, 0xB1, 0x01, 0x49, 0x8B, 0xD4, 0x48, 0x8B, 0xC8, 0x41,
+            0xFF, 0xD2,
+        ],
+    };
+
+    /// `SaveOperationSql` `sqlite3_bind_blob(StmtDeleteGameKey, SQLITE_TRANSIENT)` (`0x051A9B6C`, 9B).
+    /// Buffers live for the whole transaction; patching to `SQLITE_STATIC` (`0`) avoids per-row copy.
+    pub const SAVE_SQL_BIND_DEL_TRANSIENT: TargetSpec = TargetSpec {
+        name: "FAtlasSaveManager::SaveSql_BindDelTransient",
+        rva: 0x051A_9B6C,
+        expected_bytes: &[0x48, 0xC7, 0x44, 0x24, 0x20, 0xFF, 0xFF, 0xFF, 0xFF],
+    };
+
+    /// `SaveOperationSql` `sqlite3_bind_blob(StmtGameUpsert key, SQLITE_TRANSIENT)` (`0x051A9CBB`, 9B).
+    pub const SAVE_SQL_BIND_UPS_TRANSIENT: TargetSpec = TargetSpec {
+        name: "FAtlasSaveManager::SaveSql_BindUpsTransient",
+        rva: 0x051A_9CBB,
+        expected_bytes: &[0x48, 0xC7, 0x44, 0x24, 0x20, 0xFF, 0xFF, 0xFF, 0xFF],
+    };
+
+    /// `FAtlasSaveManager::SetupSqlitePragmas` (`0x051AA1A0`) prologue (17 RIP-independent bytes).
+    pub const SETUP_SQLITE_PRAGMAS: TargetSpec = TargetSpec {
+        name: "FAtlasSaveManager::SetupSqlitePragmas",
+        rva: 0x051A_A1A0,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x55, 0x57, 0x41, 0x56,
+            0x48, 0x8B, 0xEC,
+        ],
+    };
+
+    /// `AShooterGameMode::SaveWorld` async completion wait sleep duration (`0x0553C80D`: `movss xmm6, [0.01f]`, 8B).
+    /// Patching to `xorps xmm6, xmm6; nop*5` calls `FPlatformProcess::Sleep(0.0f)` -> `SwitchToThread` instead of 15.6 ms timer sleep.
+    pub const SAVE_WORLD_WAIT_SLEEP: TargetSpec = TargetSpec {
+        name: "AShooterGameMode::SaveWorld_WaitSleep",
+        rva: 0x0553_C80D,
+        expected_bytes: &[0xF3, 0x0F, 0x10, 0x35, 0xFB, 0x77, 0xB5, 0x03],
+    };
+
+    /// `FAtlasSaveManager::CreateOrOpenDatabase` (`0x051A5B70..0x051A643E`, 2254B).
+    /// Hooked so `PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;` is applied *after* schema
+    /// creation (so SQLite persists WAL in the DB header bytes `[18..19] = 2, 2`).
+    pub const CREATE_OR_OPEN_DB: TargetSpec = TargetSpec {
+        name: "FAtlasSaveManager::CreateOrOpenDatabase",
+        rva: 0x051A_5B70,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
+            0x41, 0x57,
+        ],
+    };
+
+    /// `PrimalSaveWorld` prepare-batches helper (`0x051A2BA0..0x051A2BD8`, 56B), called right
+    /// after actor scan and before `ParallelFor #1` (`SaveObject`).
+    pub const SAVE_PREPARE_BATCHES: TargetSpec = TargetSpec {
+        name: "PrimalSaveWorld::PrepareBatches",
+        rva: 0x051A_2BA0,
+        expected_bytes: &[
+            0x48, 0x8B, 0xC4, 0x55, 0x41, 0x54, 0x41, 0x55, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x78,
+        ],
+    };
+
+    /// `PrimalSaveWorld` batch-loop predicate (`0x051A3790..0x051A37E0`, 80B), called right
+    /// after `ParallelFor #1` (`SaveObject`).
+    pub const SAVE_HAS_MORE_BATCHES: TargetSpec = TargetSpec {
+        name: "PrimalSaveWorld::HasMoreBatches",
+        rva: 0x051A_3790,
+        expected_bytes: &[
+            0x40, 0x55, 0x48, 0x83, 0xEC, 0x40, 0x48, 0x8B, 0x91, 0x60, 0x01, 0x00, 0x00, 0x48,
+            0x8B, 0xE9,
+        ],
+    };
+
+    /// `PrimalSaveWorld` stage-3 setup (`0x053770C0..0x0537726F`, 431B), called right after
+    /// `ParallelFor #2` and before `ParallelFor #3/#4` + `SaveGameModeCustomBytes`.
+    pub const SAVE_STAGE3_SETUP: TargetSpec = TargetSpec {
+        name: "PrimalSaveWorld::Stage3Setup",
+        rva: 0x0537_70C0,
+        expected_bytes: &[
+            0x48, 0x89, 0x54, 0x24, 0x10, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48,
+            0x83, 0xEC, 0x78,
+        ],
+    };
+
+    /// `FAtlasSaveManager::PushSaveOperation` (`0x051A9440..0x051A94D0`, 144B), called right
+    /// before `SaveToFile` cleanup and `"World Save Complete"`.
+    pub const SAVE_PUSH_OP: TargetSpec = TargetSpec {
+        name: "FAtlasSaveManager::PushSaveOperation",
+        rva: 0x051A_9440,
+        expected_bytes: &[
+            0x40, 0x53, 0x55, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x41, 0x8B, 0xF8, 0x48, 0x8B,
+            0xEA, 0x48, 0x8B, 0xD9,
+        ],
+    };
+
+    /// `FAtlasSaveManager::CreateOrOpenDatabase` conditional `VACUUM;` branch (`0x051A603D`, 6B:
+    /// `je 0x051A60CA`). Patching to unconditional `jmp 0x051A60CA; nop` skips the warm-boot open VACUUM.
+    pub const SAVE_OPEN_DB_VACUUM: TargetSpec = TargetSpec {
+        name: "FAtlasSaveManager::CreateOrOpenDatabase_Vacuum",
+        rva: 0x051A_603D,
+        expected_bytes: &[0x0F, 0x84, 0x87, 0x00, 0x00, 0x00],
+    };
+
+    /// `PrimalSaveWorld` `ParallelFor #4` (`0x05376CB0`) atomic work-stealing chunk size (`0x05376D87`:
+    /// `mov ebx, 0x400`). Reducing 1024 -> 64 lets all CPU cores work in parallel instead of 6 chunks.
+    pub const SAVE_PFOR4_CHUNK_1: TargetSpec = TargetSpec {
+        name: "PrimalSaveWorld::PFor4_ChunkAlloc",
+        rva: 0x0537_6D87,
+        expected_bytes: &[0xBB, 0x00, 0x04, 0x00, 0x00],
+    };
+
+    /// `PrimalSaveWorld` `ParallelFor #4` (`0x05376CB0`) chunk end bound (`0x05376DA0`:
+    /// `lea r13d, [rbx + 0x400]`). Must match `SAVE_PFOR4_CHUNK_1` (`0x40`).
+    pub const SAVE_PFOR4_CHUNK_2: TargetSpec = TargetSpec {
+        name: "PrimalSaveWorld::PFor4_ChunkEnd",
+        rva: 0x0537_6DA0,
+        expected_bytes: &[0x44, 0x8D, 0xAB, 0x00, 0x04, 0x00, 0x00],
+    };
+
+    /// `PrimalSaveWorld` `ParallelFor #4` (`0x05376CB0`) bottom-of-loop atomic work-stealing chunk
+    /// increment (`0x05376F71`: `mov ebx, 0x400`). Must match `SAVE_PFOR4_CHUNK_1` & `_2` (`0x40`).
+    pub const SAVE_PFOR4_CHUNK_3: TargetSpec = TargetSpec {
+        name: "PrimalSaveWorld::PFor4_ChunkNext",
+        rva: 0x0537_6F71,
+        expected_bytes: &[0xBB, 0x00, 0x04, 0x00, 0x00],
+    };
+
+    /// `FPrimalSaveArchive` deleting destructor (`0x05377020..0x05377054`, 52B).
+    /// Pure thread-safe `FMemory::Free` cleanup (`0x053766C0` + `operator delete`).
+    pub const SAVE_ARCHIVE_DTOR: TargetSpec = TargetSpec {
+        name: "PrimalSaveWorld::FPrimalSaveArchive_Dtor",
+        rva: 0x0537_7020,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0xDA, 0x48, 0x8B,
+            0xF9,
+        ],
+    };
+
+    /// `FSaveContext` vector/scalar deleting destructor (`0x05376FC0..0x0537701D`, 93B).
+    /// Pure thread-safe `FMemory::Free` cleanup; offloading when `(flags & 1) != 0` removes ~13-35 ms
+    /// from GameThread `SaveToFile` after `PushSaveOperation` has already moved all save data.
+    pub const SAVE_CONTEXT_DTOR: TargetSpec = TargetSpec {
+        name: "PrimalSaveWorld::FSaveContext_Dtor",
+        rva: 0x0537_6FC0,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0xFA, 0x48, 0x8B,
+            0xD9,
+        ],
+    };
+
+    /// `AShooterGameMode::SaveGameModeCustomBytes` (`0x0553E710..0x0553FFAA`, 6298B),
+    /// vtable slot `+0x11E0` called inside `SaveToFile` (`0x0537BBC1`).
+    pub const SAVE_GAMEMODE_CUSTOM_BYTES: TargetSpec = TargetSpec {
+        name: "AShooterGameMode::SaveGameModeCustomBytes",
+        rva: 0x0553_E710,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x10, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
+            0x41, 0x57,
+        ],
+    };
+
+    /// `AShooterGameSession::RegisterServer` `1.0f` retry timer rate load+store (`0x0555B8FE..0x0555B90C`, 14B).
+    /// When `StartupAdvertiseDelayFrames > 0`, ASA schedules a 1.0 s retry timer; patching `1.0f -> 0.05f`
+    /// eliminates ~1.0 s of dead wait after `StartupAdvertiseDelayFrames` reaches 0 on both cold and warm boots.
+    pub const REGISTER_SERVER_RETRY_RATE: TargetSpec = TargetSpec {
+        name: "AShooterGameSession::RegisterServer_RetryRate",
+        rva: 0x0555_B8FE,
+        expected_bytes: &[
+            0xF3, 0x0F, 0x10, 0x0D, 0x7A, 0x87, 0xB3, 0x03, 0xF3, 0x0F, 0x11, 0x4C, 0x24, 0x20,
+        ],
+    };
+
+    /// `AShooterGameMode::AddServerGameLog` (`0x05532C40`) synchronous `ServerGameLog.Flush()` call
+    /// (`0x05532D36..0x05532D47`, 17B: `mov rax,[rsi+1D00h]; lea rcx,[rsi+1D00h]; call [rax+20h]`).
+    /// Runs inside `SaveToFile` after `"World Save Complete"` stops its timer, stalling GameThread ~11 ms.
+    pub const ADD_SERVER_GAME_LOG_FLUSH: TargetSpec = TargetSpec {
+        name: "AShooterGameMode::AddServerGameLog_Flush",
+        rva: 0x0553_2D36,
+        expected_bytes: &[
+            0x48, 0x8B, 0x86, 0x00, 0x1D, 0x00, 0x00, 0x48, 0x8D, 0x8E, 0x00, 0x1D, 0x00, 0x00,
+            0xFF, 0x50, 0x20,
+        ],
+    };
+
+    /// `PrimalSaveWorld` `ParallelFor #4` (`0x05376CB0`) pre-serialize buffer check (`0x05376E1E..0x05376E2F`, 17B):
+    /// `lea rbp,[rdi+10h]; lea r14,[rbp+0Ch]; cmp dword ptr [r14],200h; jge 0x05376E50`.
+    /// Replaced with a check that marks unchanged wild stasised dinos + their StatusComponents as `status=3`
+    /// without re-serializing or re-hashing them.
+    pub const SAVE_PFOR4_PRE_SERIALIZE: TargetSpec = TargetSpec {
+        name: "PrimalSaveWorld::PFor4_PreSerialize",
+        rva: 0x0537_6E1E,
+        expected_bytes: &[
+            0x48, 0x8D, 0x6F, 0x10, 0x4C, 0x8D, 0x75, 0x0C, 0x41, 0x81, 0x3E, 0x00, 0x02, 0x00,
+            0x00, 0x7D, 0x21,
+        ],
+    };
+
+    /// `AHibernationManager::Serialize` (`0x05A17D80..0x05A19620`, 6304B), called from
+    /// `AShooterGameMode::SaveGameModeCustomBytes` (`0x0553FB21` / `0x0553FB31`).
+    pub const HIBERNATION_MGR_SERIALIZE: TargetSpec = TargetSpec {
+        name: "AHibernationManager::Serialize",
+        rva: 0x05A1_7D80,
+        expected_bytes: &[
+            0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55,
+            0x41, 0x56, 0x41, 0x57,
+        ],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -596,6 +889,32 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::GET_SHOOTER_GAME_MODE_FN,
     hooks::SHOOTER_GAMEMODE_TICK,
     hooks::IS_NPC_SPAWN_ALLOWED_LOOP,
+    hooks::CONTROLRIG_INIT_GET,
+    hooks::CONTROLRIG_CACHE_GET,
+    hooks::SAVE_TO_FILE,
+    hooks::SAVE_OPERATION_SQL,
+    hooks::SAVE_SQL_VACUUM,
+    hooks::SAVE_SQL_COPY_BACKUP,
+    hooks::SAVE_SQL_BIND_DEL_TRANSIENT,
+    hooks::SAVE_SQL_BIND_UPS_TRANSIENT,
+    hooks::SETUP_SQLITE_PRAGMAS,
+    hooks::SAVE_WORLD_WAIT_SLEEP,
+    hooks::CREATE_OR_OPEN_DB,
+    hooks::SAVE_PREPARE_BATCHES,
+    hooks::SAVE_HAS_MORE_BATCHES,
+    hooks::SAVE_STAGE3_SETUP,
+    hooks::SAVE_PUSH_OP,
+    hooks::SAVE_OPEN_DB_VACUUM,
+    hooks::SAVE_PFOR4_CHUNK_1,
+    hooks::SAVE_PFOR4_CHUNK_2,
+    hooks::SAVE_PFOR4_CHUNK_3,
+    hooks::SAVE_CONTEXT_DTOR,
+    hooks::SAVE_ARCHIVE_DTOR,
+    hooks::SAVE_GAMEMODE_CUSTOM_BYTES,
+    hooks::REGISTER_SERVER_RETRY_RATE,
+    hooks::ADD_SERVER_GAME_LOG_FLUSH,
+    hooks::SAVE_PFOR4_PRE_SERIALIZE,
+    hooks::HIBERNATION_MGR_SERIALIZE,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.
