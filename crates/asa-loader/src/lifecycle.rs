@@ -334,5 +334,20 @@ pub fn init_loader_once() {
         if let Err(e) = load_or_swap_payload() {
             log(&format!("payload load skipped/error: {e}"));
         }
+        if std::env::var("ASA_HOTSWAP_WATCH").ok().as_deref() == Some("1") {
+            let reload_flag = dir.join("asa_payload.reload");
+            let _ = std::thread::Builder::new()
+                .name("asa-hotswap-watch".into())
+                .spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    if reload_flag.exists() {
+                        let _ = std::fs::remove_file(&reload_flag);
+                        match load_or_swap_payload() {
+                            Ok(gen) => log(&format!("hot-swap watch succeeded: gen {gen}")),
+                            Err(e) => log(&format!("hot-swap watch failed: {e}")),
+                        }
+                    }
+                });
+        }
     });
 }
