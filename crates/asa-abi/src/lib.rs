@@ -21,6 +21,14 @@ pub mod globals {
     pub const CHAOS_ITER_POSITION: u32 = 0x0BF0_40B4;
     pub const CHAOS_ITER_VELOCITY: u32 = 0x0BF0_40B8;
     pub const CHAOS_ITER_PROJECTION: u32 = 0x0BF0_40BC;
+    pub const TASKGRAPH_OVERSUBSCRIPTION_RATIO: u32 = 0x0BEC_C00C;
+    pub const IODISPATCHER_CACHE_SIZE_MB: u32 = 0x0BEC_C01C;
+}
+
+/// Verified IAT slot RVAs in ArkAscendedServer.exe (checked against GetProcAddress at runtime).
+pub mod iat {
+    pub const VIRTUAL_ALLOC: u32 = 0x0904_64D8;
+    pub const VIRTUAL_FREE: u32 = 0x0904_64E8;
 }
 
 /// Known verified function RVAs in ArkAscendedServer.exe.
@@ -362,6 +370,107 @@ pub mod hooks {
             0x57,
         ],
     };
+
+    /// `dtNavMesh::init(dtNavMesh* this, const dtNavMeshParams* params)` (`0x04329A70`).
+    /// Stock `ARecastNavMesh` pre-allocates 4 × 524,288 empty `dtMeshTile` slots (340 MB!) at boot.
+    /// 19 RIP-independent bytes: mov [rsp+20h],rbx; push rdi; sub rsp,20h; movups xmm0,[rdx]; mov rbx,rcx; mov rdi,rdx
+    pub const DT_NAVMESH_INIT: TargetSpec = TargetSpec {
+        name: "dtNavMesh::init",
+        rva: 0x0432_9A70,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x20, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0x10, 0x02, 0x48,
+            0x8B, 0xD9, 0x48, 0x8B, 0xFA,
+        ],
+    };
+
+    /// `FGenericPlatformMemory::SetupMemoryPools` (`0x012C9170`) `BackupOOMMemoryPool` size (`mov ecx, 64MB`).
+    /// Only ever read in `OnOutOfMemory` (`0x012B8C60`); shrinking 64 MB -> 1 MB saves 63 MB PrivateBytes.
+    pub const BACKUP_OOM_POOL_SIZE: TargetSpec = TargetSpec {
+        name: "BackupOOMMemoryPool_Size",
+        rva: 0x012C_9174,
+        expected_bytes: &[0xB9, 0x00, 0x00, 0x00, 0x04],
+    };
+
+    /// `AShooterWorldSettings` UnStasis ParallelFor scratch array initial count (`0x02646B16`: `mov r8d, 5_000_000`).
+    /// Bounds-checked at `0x02637140` (`cmp edx, [rax+6E0h]`); normal batch is 35 actors/tick (131,072 = 3,700x headroom).
+    pub const STASIS_SCRATCH_COUNT: TargetSpec = TargetSpec {
+        name: "StasisUnstasisScratch_Count",
+        rva: 0x0264_6B16,
+        expected_bytes: &[0x41, 0xB8, 0x40, 0x4B, 0x4C, 0x00],
+    };
+
+    /// `AShooterWorldSettings` UnStasis ParallelFor scratch array `memset` size (`0x02646B33`: `mov r8d, 40_000_000`).
+    pub const STASIS_SCRATCH_MEMSET: TargetSpec = TargetSpec {
+        name: "StasisUnstasisScratch_Memset",
+        rva: 0x0264_6B33,
+        expected_bytes: &[0x41, 0xB8, 0x00, 0x5A, 0x62, 0x02],
+    };
+
+    /// `FNNERuntimeORTModule::StartupModule` (`0x08084DA8`): `test al,al; je 0x0808546B`.
+    /// Skipping ONNX/DirectML DLL loading on headless dedicated server avoids 44.5 MB of GPU/ML DLLs.
+    pub const NNE_ORT_SKIP_LOAD: TargetSpec = TargetSpec {
+        name: "FNNERuntimeORTModule::SkipLoad",
+        rva: 0x0808_4DA8,
+        expected_bytes: &[0x84, 0xC0, 0x0F, 0x84, 0xBB, 0x06, 0x00, 0x00],
+    };
+
+    /// `FDiscordPartnerSDKModule::StartupModule` (`0x042D21D4`): `call FPlatformProcess::GetDllHandle`.
+    pub const DISCORD_SDK_SKIP_LOAD: TargetSpec = TargetSpec {
+        name: "FDiscordPartnerSDKModule::SkipLoad",
+        rva: 0x042D_21D4,
+        expected_bytes: &[0xE8, 0x77, 0x61, 0x18, 0xFD],
+    };
+
+    /// `FDiscordPartnerSDKModule::StartupModule` (`0x042D21E6`): `jle 0x042D2228` (skip error dialog on null handle).
+    pub const DISCORD_SDK_SKIP_DIALOG: TargetSpec = TargetSpec {
+        name: "FDiscordPartnerSDKModule::SkipDialog",
+        rva: 0x042D_21E6,
+        expected_bytes: &[0x7E, 0x40],
+    };
+
+    /// `FMallocBinned2::MallocExternalLarge` (`0x012E34F5`): `mov r8d, 0x04000000` (CachedOSPageAllocator 64 MB cap).
+    pub const CACHED_OS_PAGE_ALLOC_LARGE: TargetSpec = TargetSpec {
+        name: "FMallocBinned2::CachedOSPage_AllocLarge",
+        rva: 0x012E_34F5,
+        expected_bytes: &[0x41, 0xB8, 0x00, 0x00, 0x00, 0x04],
+    };
+
+    /// `FMallocBinned2::AllocateBlockFromOS` (`0x012E4069`): `mov r8d, 0x04000000` (CachedOSPageAllocator 64 MB cap).
+    pub const CACHED_OS_PAGE_ALLOC_SMALL: TargetSpec = TargetSpec {
+        name: "FMallocBinned2::CachedOSPage_AllocSmall",
+        rva: 0x012E_4069,
+        expected_bytes: &[0x41, 0xB8, 0x00, 0x00, 0x00, 0x04],
+    };
+
+    /// `FMallocBinned2::FreeExternalLarge` (`0x012E0634`): `mov dword ptr [rsp+20h], 0x04000000` (64 MB cap).
+    pub const CACHED_OS_PAGE_FREE_LARGE: TargetSpec = TargetSpec {
+        name: "FMallocBinned2::CachedOSPage_FreeLarge",
+        rva: 0x012E_0634,
+        expected_bytes: &[0xC7, 0x44, 0x24, 0x20, 0x00, 0x00, 0x00, 0x04],
+    };
+
+    /// `FMallocBinned2::FreeBlockToOS` (`0x012E08BA`): `mov dword ptr [rsp+20h], 0x04000000` (64 MB cap).
+    pub const CACHED_OS_PAGE_FREE_SMALL: TargetSpec = TargetSpec {
+        name: "FMallocBinned2::CachedOSPage_FreeSmall",
+        rva: 0x012E_08BA,
+        expected_bytes: &[0xC7, 0x44, 0x24, 0x20, 0x00, 0x00, 0x00, 0x04],
+    };
+
+    /// `LowLevelTasks::FScheduler::StartWorkers` (`0x012844AA`): `addss xmm4, xmm4` (2x standby worker doubling).
+    /// NOPing removes redundant 2x multiplier so `TaskGraph.OversubscriptionRatio=1.0` spawns 11 standby queues (-6.9 MB).
+    pub const TASKGRAPH_OVERSUB_DOUBLE: TargetSpec = TargetSpec {
+        name: "LowLevelTasks::OversubDouble",
+        rva: 0x0128_44AA,
+        expected_bytes: &[0xF3, 0x0F, 0x58, 0xE4],
+    };
+
+    /// `r.StaticMesh.StripDistanceFieldDataDuringLoad` CVar static initializer (`0x010B87FB`: default `0`).
+    /// GPU-only mesh distance fields are never read by Chaos collision; setting default `1` discards them on load.
+    pub const STATIC_MESH_STRIP_DF_DEFAULT: TargetSpec = TargetSpec {
+        name: "StaticMesh::StripDistanceFieldDefault",
+        rva: 0x010B_87FB,
+        expected_bytes: &[0xC7, 0x44, 0x24, 0x40, 0x00, 0x00, 0x00, 0x00],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -394,6 +503,19 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::STRUCTURE_HIBERNATION_GATE,
     hooks::UPDATE_PLAYER_HEATMAP,
     hooks::NIAGARA_WORLD_MANAGER_TICK,
+    hooks::DT_NAVMESH_INIT,
+    hooks::BACKUP_OOM_POOL_SIZE,
+    hooks::STASIS_SCRATCH_COUNT,
+    hooks::STASIS_SCRATCH_MEMSET,
+    hooks::NNE_ORT_SKIP_LOAD,
+    hooks::DISCORD_SDK_SKIP_LOAD,
+    hooks::DISCORD_SDK_SKIP_DIALOG,
+    hooks::CACHED_OS_PAGE_ALLOC_LARGE,
+    hooks::CACHED_OS_PAGE_ALLOC_SMALL,
+    hooks::CACHED_OS_PAGE_FREE_LARGE,
+    hooks::CACHED_OS_PAGE_FREE_SMALL,
+    hooks::TASKGRAPH_OVERSUB_DOUBLE,
+    hooks::STATIC_MESH_STRIP_DF_DEFAULT,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.

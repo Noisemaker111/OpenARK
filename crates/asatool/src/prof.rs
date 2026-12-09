@@ -559,6 +559,15 @@ pub fn run_profile(pid: u32, duration_sec: u64, interval_ms: u64, out_json: Opti
         j.push_str(&format!("  \"peak_working_set_bytes\": {},\n", last_mem.peak_working_set_bytes));
         j.push_str(&format!("  \"private_bytes\": {},\n", last_mem.private_bytes));
         j.push_str(&format!("  \"vm_commit_private\": {},\n", vm.commit_private));
+        j.push_str(&format!("  \"vm_private_regions\": {},\n", vm.private_regions));
+        j.push_str(&format!(
+            "  \"vm_private_buckets\": {{\"gt64m\": [{}, {}], \"16_64m\": [{}, {}], \"1_16m\": [{}, {}], \"64k_1m\": [{}, {}], \"lt64k\": [{}, {}]}},\n",
+            vm.bucket_gt64m.0, vm.bucket_gt64m.1,
+            vm.bucket_16_64m.0, vm.bucket_16_64m.1,
+            vm.bucket_1_16m.0, vm.bucket_1_16m.1,
+            vm.bucket_64k_1m.0, vm.bucket_64k_1m.1,
+            vm.bucket_lt64k.0, vm.bucket_lt64k.1
+        ));
         j.push_str(&format!("  \"vm_commit_mapped\": {},\n", vm.commit_mapped));
         j.push_str(&format!("  \"vm_commit_image\": {},\n", vm.commit_image));
         j.push_str(&format!("  \"vm_reserve_total\": {},\n", vm.reserve_total));
