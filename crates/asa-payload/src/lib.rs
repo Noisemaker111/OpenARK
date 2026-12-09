@@ -10,6 +10,7 @@ pub mod local_mp;
 pub mod mem_audit;
 pub mod mem_fixes;
 pub mod perf_fixes;
+pub mod persist;
 pub mod profiler;
 pub mod save_fixes;
 pub mod sdk_dump;
@@ -52,6 +53,13 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
         "asa_payload_init: base=0x{:X} size=0x{:X} ts=0x{:08X} build_match={build_match} main_tid={}",
         h.exe_base, h.exe_size, h.exe_timestamp, h.main_tid
     ));
+
+    let restored_pc = local_mp::restore_persistent_state();
+    if restored_pc != 0 {
+        log(&format!(
+            "asa_payload_init: restored active player controller 0x{restored_pc:X} across hot-reload"
+        ));
+    }
 
     if build_match && std::env::var("ASA_MEM_AUDIT").ok().as_deref() == Some("1") {
         mem_audit::install(h);
@@ -109,6 +117,8 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     log("asa_payload_shutdown");
+    world_pop::save_persistent_state();
+    local_mp::save_persistent_state();
     boot_fixes::flush_stats();
     save_fixes::flush_stats(true);
     perf_fixes::flush_stats();
@@ -121,6 +131,18 @@ pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     sdk_dump::shutdown();
     mem_audit::shutdown();
     0
+}
+
+/// Alias export matching `asa_payload_attach` naming for unified client/server hot-reload tooling.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asa_payload_attach(host_ptr: *const HostApi) -> i32 {
+    unsafe { asa_payload_init(host_ptr) }
+}
+
+/// Alias export matching `asa_payload_detach` naming for unified client/server hot-reload tooling.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asa_payload_detach() -> i32 {
+    unsafe { asa_payload_shutdown() }
 }
 
 #[cfg(test)]

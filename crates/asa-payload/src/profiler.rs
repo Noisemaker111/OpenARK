@@ -22,6 +22,8 @@ use crate::win32::{
 const MAX_FRAMES: usize = 28;
 
 static STOP_FLAG: AtomicBool = AtomicBool::new(false);
+static SAMPLER_THREAD: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
+    std::sync::Mutex::new(None);
 
 pub struct ProfilerConfig {
     pub exe_base: usize,
@@ -577,13 +579,22 @@ fn read_phase_override(path: &Option<PathBuf>) -> Option<Phase> {
 
 pub fn start_profiler(cfg: ProfilerConfig) {
     STOP_FLAG.store(false, Ordering::Release);
-    let _ = std::thread::Builder::new()
+    if let Ok(handle) = std::thread::Builder::new()
         .name("AsaStackSampler".into())
-        .spawn(move || run_sampler(cfg));
+        .spawn(move || run_sampler(cfg))
+    {
+        if let Ok(mut g) = SAMPLER_THREAD.lock() {
+            *g = Some(handle);
+        }
+    }
 }
 
 pub fn stop_profiler() {
     STOP_FLAG.store(true, Ordering::Release);
+    let handle = SAMPLER_THREAD.lock().ok().and_then(|mut g| g.take());
+    if let Some(h) = handle {
+        let _ = h.join();
+    }
 }
 
 fn run_sampler(cfg: ProfilerConfig) {
