@@ -23,6 +23,7 @@ Check: `bun tools/check.ts` (runs `cargo test --workspace`, `asatool verify serv
 
 ```
 bun tools/check.ts [--allow-running]                       # Full repeatable offline check (cargo test, asatool verify, bun tests)
+bun tools/pulse.ts [--json] [--vps]                        # One-command (<1.5 s) Lead snapshot: repos, slim client/ACF, bench, procs, compute
 bun tools/setup-server.ts [--dir <path>] [--no-validate]   # Download/update ASA dedicated server (AppID 2430930)
 bun tools/recon.ts [--exe <path>]                          # PE64 recon, imports, UE5 version, allocators, globals, paks
 bun tools/bench.ts [--map TheIsland_WP] [--sample-sec 30]  # Cold boot, VM/RAM, thread CPU, tick pacing & SaveWorld profile
@@ -42,6 +43,10 @@ asatool calls <target> <rva_hex> [--depth 1|2]             # Direct CALL + tail-
 asatool callers <target> <rva_hex> [--depth 1|2]           # Reverse caller graph traversal with string hints
 asatool cvar <target> <pattern> [--limit N]                # UE5 CVar lookup -> registering fns + .data global RVA candidates
 asatool abi-match <src> <dst> <src_rva_hex> [--top N]      # Cross-binary function matcher (strings + 1-hop call-graph shape)
+asatool utoc <server|client|path> [summary|find <pat>]     # Instant (<100 ms) UE 5.8.3 .utoc v8 summary & directory path search
+asatool class <server|client|path> <pat> [--limit N]       # Instant (<20 ms) UE 5.8.3 UClass/UScriptStruct layout (from ASA_DUMP_SDK=1 JSON)
+asatool field <server|client|path> <Class::Field|pat>      # Instant (<20 ms) FProperty offset/size/type/bitmask lookup (walks SuperStruct chain)
+asatool ufunc <server|client|path> <Class::Func|pat>       # Instant (<20 ms) UFunction native RVA/flags/parms lookup (walks SuperStruct chain)
 asatool verify <target>                                    # Verify all asa-abi prologue/patch specs offline
 asatool globals <target> | recon <target> | strings <target> <pat...>
 ```
