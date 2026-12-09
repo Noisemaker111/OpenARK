@@ -55,6 +55,9 @@ pub mod funcs {
     pub const ACTOR_GET_WORLD: u32 = 0x0260_9350;
     pub const GET_SHOOTER_GAME_MODE: u32 = 0x051A_B220;
     pub const WP_HASHSET_FOR_EACH_STREAMING_DATA: u32 = 0x0321_1B30;
+    pub const IS_NPC_SPAWN_ALLOWED_CONT: u32 = 0x05A2_2D5C;
+    pub const IS_NPC_SPAWN_ALLOWED_SKIP: u32 = 0x05A2_2FD3;
+    pub const IS_NPC_SPAWN_ALLOWED_DONE: u32 = 0x05A2_2FE3;
 }
 
 /// A verified hook/patch target checked offline by `asatool verify` and at runtime before patching.
@@ -520,6 +523,28 @@ pub mod hooks {
             0x83, 0x3B, 0x00,
         ],
     };
+
+    /// `AShooterGameMode::Tick` (`0x055473F0`, decrements `StartupAdvertiseDelayFrames` at `+0x4338`).
+    /// 18 RIP-independent bytes: mov rax,rsp; mov [rax+10h],rbx; push rbp,rsi,rdi,r12..r15
+    pub const SHOOTER_GAMEMODE_TICK: TargetSpec = TargetSpec {
+        name: "AShooterGameMode::Tick",
+        rva: 0x0554_73F0,
+        expected_bytes: &[
+            0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55,
+            0x41, 0x56, 0x41, 0x57,
+        ],
+    };
+
+    /// `ANPCZoneManager::IsNPCSpawnEntryAllowed` (`0x05A22CB0`) outer `NPCSpawnLimits` loop head (`0x05A22D47`, 21B).
+    /// Skips entries with `CurrentCount ([rdx+0x3C]) <= 0` (always `< max(1, ...)`!) and breaks immediately once `r13b == 0`.
+    pub const IS_NPC_SPAWN_ALLOWED_LOOP: TargetSpec = TargetSpec {
+        name: "ANPCZoneManager::IsNPCSpawnEntryAllowed_Loop",
+        rva: 0x05A2_2D47,
+        expected_bytes: &[
+            0x49, 0x8B, 0x97, 0x00, 0x06, 0x00, 0x00, 0x49, 0x03, 0xD6, 0x48, 0x83, 0x7A, 0x08,
+            0x00, 0x0F, 0x84, 0x77, 0x02, 0x00, 0x00,
+        ],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -569,6 +594,8 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::WP_HASHSET_FOR_EACH_STREAMING_DATA_FN,
     hooks::ACTOR_GET_WORLD_FN,
     hooks::GET_SHOOTER_GAME_MODE_FN,
+    hooks::SHOOTER_GAMEMODE_TICK,
+    hooks::IS_NPC_SPAWN_ALLOWED_LOOP,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.

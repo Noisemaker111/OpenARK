@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use asa_abi::{HostApi, ABI_VERSION, EXPECTED_IMAGE_SIZE, EXPECTED_TIMESTAMP};
 
+pub mod boot_fixes;
 pub mod mem_audit;
 pub mod mem_fixes;
 pub mod perf_fixes;
@@ -56,6 +57,7 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
 
     let enable_fixes = build_match && std::env::var("ASA_NO_FIXES").ok().as_deref() != Some("1");
     if enable_fixes {
+        boot_fixes::install(h);
         world_pop::install(h);
         perf_fixes::install(h);
         visibility::install(h);
@@ -103,6 +105,7 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     log("asa_payload_shutdown");
+    boot_fixes::flush_stats();
     perf_fixes::flush_stats();
     world_pop::flush_stats();
     visibility::flush_stats();

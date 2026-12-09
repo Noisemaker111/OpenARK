@@ -45,10 +45,14 @@ enum Phase {
 struct PhaseBucket {
     total_samples: u64,
     active_samples: u64,
+    blocked_samples: u64,
     total_cycles: u64,
     leaf_counts: HashMap<u32, u64>,
     incl_counts: HashMap<u32, u64>,
     stack_counts: HashMap<Vec<u32>, u64>,
+    blocked_leaf_counts: HashMap<u32, u64>,
+    blocked_incl_counts: HashMap<u32, u64>,
+    blocked_stack_counts: HashMap<Vec<u32>, u64>,
 }
 
 impl PhaseBucket {
@@ -56,6 +60,28 @@ impl PhaseBucket {
         self.total_samples += 1;
         self.total_cycles += delta_cycles;
         if !active {
+            if !frames.is_empty() {
+                self.blocked_samples += 1;
+                if let Some(&leaf) = frames.first() {
+                    *self.blocked_leaf_counts.entry(leaf).or_insert(0) += 1;
+                }
+                let mut seen = [0u32; MAX_FRAMES];
+                let mut seen_len = 0usize;
+                for &rva in frames {
+                    if !seen[..seen_len].contains(&rva) {
+                        if seen_len < seen.len() {
+                            seen[seen_len] = rva;
+                            seen_len += 1;
+                        }
+                        *self.blocked_incl_counts.entry(rva).or_insert(0) += 1;
+                    }
+                }
+                let key_len = frames.len().min(18);
+                *self
+                    .blocked_stack_counts
+                    .entry(frames[..key_len].to_vec())
+                    .or_insert(0) += 1;
+            }
             return;
         }
         self.active_samples += 1;
@@ -82,6 +108,17 @@ impl PhaseBucket {
                 .or_insert(0) += 1;
         }
     }
+}
+
+struct TimelineSec {
+    sec: u64,
+    phase: &'static str,
+    total: u64,
+    active: u64,
+    blocked: u64,
+    top_active_leaf: Vec<(u32, u64)>,
+    top_active_incl: Vec<(u32, u64)>,
+    top_blocked_incl: Vec<(u32, u64)>,
 }
 
 struct StallEvent {
@@ -208,15 +245,16 @@ unsafe fn capture_stack_no_alloc(
     h_thread: HANDLE,
     pdata: &PdataView,
     out_frames: &mut [u32; MAX_FRAMES],
-) -> (usize, bool) {
+) -> (usize, bool, u64) {
     let mut ctx: CONTEXT = unsafe { zeroed() };
     ctx.ContextFlags = CONTEXT_FULL;
     if unsafe { GetThreadContext(h_thread, &mut ctx) } == 0 {
-        return (0, false);
+        return (0, false, 0);
     }
 
     let mut count = 0usize;
     let leaf_in_exe = ctx.Rip >= pdata.text_start && ctx.Rip < pdata.text_end;
+    let leaf_rip = ctx.Rip;
 
     // Query stack region bounds once via VirtualQuery? No: VirtualQuery is a syscall (zero user locks!)
     // and guarantees we never fault reading unmapped stack memory.
@@ -276,9 +314,9 @@ unsafe fn capture_stack_no_alloc(
             }
         }
     } else {
-        // Thread is inside a DLL (e.g. ntdll, tbbmalloc, KERNELBASE, ucrtbase).
-        // Scan committed stack up to 4 KB for verified ArkAscendedServer.exe CALL return addresses!
-        let scan_end = stack_end.min(ctx.Rsp.saturating_add(4096));
+        // Thread is inside a DLL (e.g. ntdll, tbbmalloc, KERNELBASE, EOSSDK, steamclient64).
+        // Scan committed stack up to 32 KB for verified ArkAscendedServer.exe CALL return addresses!
+        let scan_end = stack_end.min(ctx.Rsp.saturating_add(32768));
         let mut sp = (ctx.Rsp + 7) & !7;
         while sp + 8 <= scan_end && count < MAX_FRAMES {
             let cand = unsafe { *(sp as *const u64) };
@@ -294,7 +332,7 @@ unsafe fn capture_stack_no_alloc(
         }
     }
 
-    (count, leaf_in_exe)
+    (count, leaf_in_exe, leaf_rip)
 }
 
 type FnGetThreadDescription = unsafe extern "system" fn(HANDLE, *mut PWSTR) -> i32;
@@ -369,6 +407,7 @@ fn fmt_bucket_json(name: &str, b: &PhaseBucket) -> String {
     s.push_str(&format!("  \"{name}\": {{\n"));
     s.push_str(&format!("    \"total_samples\": {},\n", b.total_samples));
     s.push_str(&format!("    \"active_samples\": {},\n", b.active_samples));
+    s.push_str(&format!("    \"blocked_samples\": {},\n", b.blocked_samples));
     s.push_str(&format!("    \"total_cycles\": {},\n", b.total_cycles));
 
     s.push_str("    \"top_leaf\": [\n");
@@ -397,6 +436,26 @@ fn fmt_bucket_json(name: &str, b: &PhaseBucket) -> String {
             frames_str.join(", ")
         ));
     }
+    s.push_str("    ],\n");
+
+    s.push_str("    \"top_blocked_inclusive\": [\n");
+    let tbi = top_map(&b.blocked_incl_counts, 20);
+    for (i, (rva, cnt)) in tbi.iter().enumerate() {
+        let c = if i + 1 < tbi.len() { "," } else { "" };
+        s.push_str(&format!("      {{\"rva\": \"0x{rva:08X}\", \"samples\": {cnt}}}{c}\n"));
+    }
+    s.push_str("    ],\n");
+
+    s.push_str("    \"top_blocked_stacks\": [\n");
+    let tbs = top_stacks(&b.blocked_stack_counts, 12);
+    for (i, (stk, cnt)) in tbs.iter().enumerate() {
+        let c = if i + 1 < tbs.len() { "," } else { "" };
+        let frames_str: Vec<String> = stk.iter().map(|r| format!("\"0x{r:08X}\"")).collect();
+        s.push_str(&format!(
+            "      {{\"samples\": {cnt}, \"frames\": [{}]}}{c}\n",
+            frames_str.join(", ")
+        ));
+    }
     s.push_str("    ]\n  }");
     s
 }
@@ -409,6 +468,7 @@ fn flush_report(
     phase3: &PhaseBucket,
     steady: &PhaseBucket,
     stalls: &[StallEvent],
+    timeline: &[TimelineSec],
     census: Option<&crate::uobject_census::CensusReport>,
 ) {
     let mut out = String::with_capacity(32768);
@@ -427,7 +487,37 @@ fn flush_report(
     out.push_str(&fmt_bucket_json("boot_phase3", phase3));
     out.push_str(",\n");
     out.push_str(&fmt_bucket_json("steady", steady));
-    out.push_str(",\n  \"stalls\": [\n");
+    out.push_str(",\n  \"boot_timeline\": [\n");
+    for (i, tl) in timeline.iter().enumerate() {
+        let c = if i + 1 < timeline.len() { "," } else { "" };
+        let al: Vec<String> = tl
+            .top_active_leaf
+            .iter()
+            .map(|(r, n)| format!("{{\"rva\":\"0x{r:08X}\",\"n\":{n}}}"))
+            .collect();
+        let ai: Vec<String> = tl
+            .top_active_incl
+            .iter()
+            .map(|(r, n)| format!("{{\"rva\":\"0x{r:08X}\",\"n\":{n}}}"))
+            .collect();
+        let bi: Vec<String> = tl
+            .top_blocked_incl
+            .iter()
+            .map(|(r, n)| format!("{{\"rva\":\"0x{r:08X}\",\"n\":{n}}}"))
+            .collect();
+        out.push_str(&format!(
+            "    {{\"sec\": {}, \"phase\": \"{}\", \"total\": {}, \"active\": {}, \"blocked\": {}, \"active_leaf\": [{}], \"active_incl\": [{}], \"blocked_incl\": [{}]}}{c}\n",
+            tl.sec,
+            tl.phase,
+            tl.total,
+            tl.active,
+            tl.blocked,
+            al.join(","),
+            ai.join(","),
+            bi.join(",")
+        ));
+    }
+    out.push_str("  ],\n  \"stalls\": [\n");
     for (i, st) in stalls.iter().enumerate() {
         let c = if i + 1 < stalls.len() { "," } else { "" };
         let tl: Vec<String> = st
@@ -527,6 +617,10 @@ fn run_sampler(cfg: ProfilerConfig) {
     let mut phase3 = PhaseBucket::default();
     let mut steady = PhaseBucket::default();
     let mut stalls: Vec<StallEvent> = Vec::new();
+    let mut timeline: Vec<TimelineSec> = Vec::new();
+    let mut cur_sec: u64 = 0;
+    let mut cur_sec_phase: &'static str = "early";
+    let mut cur_sec_bucket = PhaseBucket::default();
     let mut active_burst: Option<ActiveBurst> = None;
     let mut census: Option<crate::uobject_census::CensusReport> = None;
     let mut census_done = false;
@@ -536,10 +630,13 @@ fn run_sampler(cfg: ProfilerConfig) {
 
     let mut last_flush_ms: u64 = 0;
     let mut last_tid_check_ms: u64 = 0;
+    let mut last_phase_check_ms: u64 = 0;
+    let mut cached_override: Option<Phase> = read_phase_override(&cfg.phase_file);
     let mut auto_steady = false;
     let mut sec_total = 0u32;
     let mut sec_active = 0u32;
     let mut low_cpu_secs = 0u32;
+    let mut boot_idle_tick: u32 = 0;
 
     let mut frame_buf = [0u32; MAX_FRAMES];
 
@@ -583,31 +680,56 @@ fn run_sampler(cfg: ProfilerConfig) {
             }
         }
 
+        if now_ms.saturating_sub(last_phase_check_ms) >= 50 {
+            last_phase_check_ms = now_ms;
+            cached_override = read_phase_override(&cfg.phase_file);
+        }
+
+        let phase = cached_override.unwrap_or_else(|| {
+            if auto_steady {
+                Phase::Steady
+            } else if now_ms < 29_000 {
+                Phase::BootEarly
+            } else {
+                Phase::BootPhase3
+            }
+        });
+
         // Measure exact hardware cycle delta BEFORE suspending
         let mut cur_cycles: u64 = prev_cycles;
         unsafe { QueryThreadCycleTime(h_thread, &mut cur_cycles) };
         let delta_cycles = cur_cycles.saturating_sub(prev_cycles);
         prev_cycles = cur_cycles;
 
-        // If thread burned essentially zero CPU cycles since last tick, skip SuspendThread completely (zero perturbation when idle!)
+        // If thread burned essentially zero CPU cycles since last tick, skip SuspendThread in Steady
+        // (zero perturbation when idle!). During BootEarly/BootPhase3, sample blocked stacks every 4th
+        // idle tick (~8 ms) so we see what GameThread is waiting on (I/O, AsyncLoading, Sleep, EOS)!
         let mut n_frames = 0usize;
         let mut leaf_in_exe = false;
+        let mut leaf_rip = 0u64;
         let is_active = delta_cycles >= 40_000; // ~10 µs on a 4 GHz core
+        let sample_blocked = !is_active
+            && matches!(phase, Phase::BootEarly | Phase::BootPhase3)
+            && {
+                boot_idle_tick = boot_idle_tick.wrapping_add(1);
+                (boot_idle_tick & 3) == 0
+            };
 
-        if is_active {
+        if is_active || sample_blocked {
             let susp = unsafe { SuspendThread(h_thread) };
             if susp != u32::MAX {
-                let (nf, in_exe) = unsafe { capture_stack_no_alloc(h_thread, &pdata, &mut frame_buf) };
+                let (nf, in_exe, rip) = unsafe { capture_stack_no_alloc(h_thread, &pdata, &mut frame_buf) };
                 unsafe { ResumeThread(h_thread) };
                 n_frames = nf;
                 leaf_in_exe = in_exe;
+                leaf_rip = rip;
             }
         }
 
         let frames = &frame_buf[..n_frames];
-        let _ = leaf_in_exe;
+        let _ = (leaf_in_exe, leaf_rip);
 
-        // Determine current phase
+        // Determine current phase auto-steady fallback
         sec_total += 1;
         if is_active {
             sec_active += 1;
@@ -625,15 +747,40 @@ fn run_sampler(cfg: ProfilerConfig) {
             sec_active = 0;
         }
 
-        let phase = read_phase_override(&cfg.phase_file).unwrap_or_else(|| {
-            if auto_steady {
-                Phase::Steady
-            } else if now_ms < 29_000 {
-                Phase::BootEarly
-            } else {
-                Phase::BootPhase3
+        // Record 1-second boot timeline buckets for wall-time attribution across BootEarly & BootPhase3
+        if matches!(phase, Phase::BootEarly | Phase::BootPhase3) && timeline.len() < 120 {
+            let sec_idx = now_ms / 1000;
+            if sec_idx != cur_sec {
+                if cur_sec_bucket.total_samples > 0 {
+                    timeline.push(TimelineSec {
+                        sec: cur_sec,
+                        phase: cur_sec_phase,
+                        total: cur_sec_bucket.total_samples,
+                        active: cur_sec_bucket.active_samples,
+                        blocked: cur_sec_bucket.blocked_samples,
+                        top_active_leaf: top_map(&cur_sec_bucket.leaf_counts, 4),
+                        top_active_incl: top_map(&cur_sec_bucket.incl_counts, 6),
+                        top_blocked_incl: top_map(&cur_sec_bucket.blocked_incl_counts, 6),
+                    });
+                }
+                cur_sec = sec_idx;
+                cur_sec_bucket = PhaseBucket::default();
             }
-        });
+            cur_sec_phase = if phase == Phase::BootEarly { "early" } else { "phase3" };
+            cur_sec_bucket.record(is_active, delta_cycles, frames);
+        } else if cur_sec_bucket.total_samples > 0 && timeline.len() < 120 {
+            timeline.push(TimelineSec {
+                sec: cur_sec,
+                phase: cur_sec_phase,
+                total: cur_sec_bucket.total_samples,
+                active: cur_sec_bucket.active_samples,
+                blocked: cur_sec_bucket.blocked_samples,
+                top_active_leaf: top_map(&cur_sec_bucket.leaf_counts, 4),
+                top_active_incl: top_map(&cur_sec_bucket.incl_counts, 6),
+                top_blocked_incl: top_map(&cur_sec_bucket.blocked_incl_counts, 6),
+            });
+            cur_sec_bucket = PhaseBucket::default();
+        }
 
         match phase {
             Phase::BootEarly => early.record(is_active, delta_cycles, frames),
@@ -685,7 +832,17 @@ fn run_sampler(cfg: ProfilerConfig) {
 
         if now_ms.saturating_sub(last_flush_ms) >= 3_000 {
             last_flush_ms = now_ms;
-            flush_report(&cfg, target_tid, now_ms, &early, &phase3, &steady, &stalls, census.as_ref());
+            flush_report(
+                &cfg,
+                target_tid,
+                now_ms,
+                &early,
+                &phase3,
+                &steady,
+                &stalls,
+                &timeline,
+                census.as_ref(),
+            );
         }
     }
 
@@ -712,6 +869,7 @@ fn run_sampler(cfg: ProfilerConfig) {
         &phase3,
         &steady,
         &stalls,
+        &timeline,
         census.as_ref(),
     );
 
@@ -730,11 +888,16 @@ mod tests {
         let mut b = PhaseBucket::default();
         b.record(true, 100_000, &[0x1000, 0x2000, 0x1000, 0x3000]);
         b.record(false, 0, &[]);
-        assert_eq!(b.total_samples, 2);
+        b.record(false, 5_000, &[0x4000, 0x5000, 0x4000]);
+        assert_eq!(b.total_samples, 3);
         assert_eq!(b.active_samples, 1);
+        assert_eq!(b.blocked_samples, 1);
         assert_eq!(b.leaf_counts.get(&0x1000), Some(&1));
         assert_eq!(b.incl_counts.get(&0x1000), Some(&1));
         assert_eq!(b.incl_counts.get(&0x2000), Some(&1));
         assert_eq!(b.incl_counts.get(&0x3000), Some(&1));
+        assert_eq!(b.blocked_leaf_counts.get(&0x4000), Some(&1));
+        assert_eq!(b.blocked_incl_counts.get(&0x4000), Some(&1));
+        assert_eq!(b.blocked_incl_counts.get(&0x5000), Some(&1));
     }
 }
