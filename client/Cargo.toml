@@ -1,0 +1,17 @@
+# Standalone Rust workspace for ASA client 10x disk-shrink (IoStore v8) and 10x FPS profiler/hook DLL.
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/asa-iostore",
+    "crates/asa-client-prof",
+]
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

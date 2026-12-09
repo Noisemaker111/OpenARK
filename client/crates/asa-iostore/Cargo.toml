@@ -1,0 +1,21 @@
+# asa-iostore — UE 5.8.3 IoStore v8 (.utoc/.ucas) and Pak v12 inspector, Oodle Kraken decoder, mip/DLC stripper, and repacker.
+
+[package]
+name = "asa-iostore"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+blake3 = "1.5"
+flate2 = "1.0"
+lz4_flex = "0.11"
+oozextract = "0.5"
+ruzstd = "0.9"
+
+[lib]
+name = "asa_iostore"
+path = "src/lib.rs"
+
+[[bin]]
+name = "asa-iostore"
+path = "src/main.rs"
