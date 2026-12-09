@@ -1,5 +1,6 @@
 //! Reads ShooterGame.pdb / ShooterGameServer.pdb + exe + Linux ELF to answer binary questions in seconds.
 //! Run with no arguments for the list of commands.
+use arkpdb::compact_symbols::{collect_referenced_symbols, extract_from_pdb};
 use arkpdb::filter::{DisasmFilter, LineSpec};
 use arkpdb::{linux_bin_index, linux_index, out, outln, query, sdk, types, win_index};
 use pdb::{FallibleIterator, PDB};
@@ -34,6 +35,8 @@ const USAGE: &str = "pdbscan <pdb|client|server> <command> [args...]
   disasm [exe] <symbol|0xRVA> [n] [--lines <N|a:b>] [--match <pat>] [--context N]
                                                 disassembly of up to n functions with calls/strings/floats named
   modules                                       object files grouped by engine module
+  export-symbols [exe] <out.bin> [--src <dir>] [--json <out.json>]
+                                                extract compact PE-keyed ark_symbols.bin from PDB
   gen                                           (build use) generated bindings";
 
 fn resolve_named_pdb(pdb_filename: &str, prefer_dir: &str) -> PathBuf {
@@ -386,7 +389,74 @@ fn main() -> pdb::Result<()> {
                         }
                     }
                     s if !s.starts_with('-') && query.is_none() => query = Some(s),
+                    "export-symbols" => {
+            let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
+            if rem.is_empty() {
+                eprintln!("{USAGE}");
+                std::process::exit(2);
+            }
+            let out_bin = PathBuf::from(&rem[0]);
+            let mut src_dirs: Vec<PathBuf> = Vec::new();
+            let mut out_json: Option<PathBuf> = None;
+            let mut i = 1usize;
+            while i < rem.len() {
+                match rem[i].as_str() {
+                    "--src" if i + 1 < rem.len() => {
+                        src_dirs.push(PathBuf::from(&rem[i + 1]));
+                        i += 2;
+                    }
+                    "--json" if i + 1 < rem.len() => {
+                        out_json = Some(PathBuf::from(&rem[i + 1]));
+                        i += 2;
+                    }
                     other => {
+                        eprintln!("unknown export-symbols flag {other}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            if src_dirs.is_empty() {
+                src_dirs.push(PathBuf::from("crates/ark-render/src"));
+                src_dirs.push(PathBuf::from("crates/ark-render/examples/benchcheck.rs"));
+            }
+            let src_refs: Vec<&Path> = src_dirs.iter().map(PathBuf::as_path).collect();
+            let (exact, prefixes) = collect_referenced_symbols(&src_refs).unwrap_or_else(|e| {
+                eprintln!("scan sources failed: {e}");
+                std::process::exit(1);
+            });
+            let t0 = std::time::Instant::now();
+            let table = extract_from_pdb(&exe_path, &pdb_path, &exact, &prefixes).unwrap_or_else(|e| {
+                eprintln!("extract symbols failed: {e}");
+                std::process::exit(1);
+            });
+            let bin_bytes = table.save_to_file(&out_bin).unwrap_or_else(|e| {
+                eprintln!("write {} failed: {e}", out_bin.display());
+                std::process::exit(1);
+            });
+            if let Some(jp) = out_json {
+                std::fs::write(&jp, table.to_json()).unwrap_or_else(|e| {
+                    eprintln!("write {} failed: {e}", jp.display());
+                    std::process::exit(1);
+                });
+            }
+            let pdb_bytes = std::fs::metadata(&pdb_path).map(|m| m.len()).unwrap_or(0);
+            let ratio = if bin_bytes > 0 { pdb_bytes as f64 / bin_bytes as f64 } else { 0.0 };
+            outln!(
+                "exported {} symbols (scanned {} exact + {} prefixes) -> {} ({} bytes / {:.2} KB vs {:.2} MB PDB = {:.0}x smaller, PE ts={:#010x} img={:#010x}) in {:?}",
+                table.symbols.len(),
+                exact.len(),
+                prefixes.len(),
+                out_bin.display(),
+                bin_bytes,
+                bin_bytes as f64 / 1024.0,
+                pdb_bytes as f64 / 1_048_576.0,
+                ratio,
+                table.pe.time_date_stamp,
+                table.pe.size_of_image,
+                t0.elapsed(),
+            );
+        }
+        other => {
                         eprintln!("unknown option {other:?}\nusage: pdbscan <pdb|server> linux [exe] <fn|0xaddr> [--disasm [N]] [--annotate] [--sdk P] [--lines <N|a:b>] [--match <pat>] [--context N] [--map P] [--elf P] [--refresh]");
                         std::process::exit(2);
                     }
@@ -868,6 +938,73 @@ fn main() -> pdb::Result<()> {
             if matched == 0 {
                 outln!("no string contains {needle:?}");
             }
+        }
+        "export-symbols" => {
+            let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
+            if rem.is_empty() {
+                eprintln!("{USAGE}");
+                std::process::exit(2);
+            }
+            let out_bin = PathBuf::from(&rem[0]);
+            let mut src_dirs: Vec<PathBuf> = Vec::new();
+            let mut out_json: Option<PathBuf> = None;
+            let mut i = 1usize;
+            while i < rem.len() {
+                match rem[i].as_str() {
+                    "--src" if i + 1 < rem.len() => {
+                        src_dirs.push(PathBuf::from(&rem[i + 1]));
+                        i += 2;
+                    }
+                    "--json" if i + 1 < rem.len() => {
+                        out_json = Some(PathBuf::from(&rem[i + 1]));
+                        i += 2;
+                    }
+                    other => {
+                        eprintln!("unknown export-symbols flag {other}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            if src_dirs.is_empty() {
+                src_dirs.push(PathBuf::from("crates/ark-render/src"));
+                src_dirs.push(PathBuf::from("crates/ark-render/examples/benchcheck.rs"));
+            }
+            let src_refs: Vec<&Path> = src_dirs.iter().map(PathBuf::as_path).collect();
+            let (exact, prefixes) = collect_referenced_symbols(&src_refs).unwrap_or_else(|e| {
+                eprintln!("scan sources failed: {e}");
+                std::process::exit(1);
+            });
+            let t0 = std::time::Instant::now();
+            let table = extract_from_pdb(&exe_path, &pdb_path, &exact, &prefixes).unwrap_or_else(|e| {
+                eprintln!("extract symbols failed: {e}");
+                std::process::exit(1);
+            });
+            let bin_bytes = table.save_to_file(&out_bin).unwrap_or_else(|e| {
+                eprintln!("write {} failed: {e}", out_bin.display());
+                std::process::exit(1);
+            });
+            if let Some(jp) = out_json {
+                std::fs::write(&jp, table.to_json()).unwrap_or_else(|e| {
+                    eprintln!("write {} failed: {e}", jp.display());
+                    std::process::exit(1);
+                });
+            }
+            let pdb_bytes = std::fs::metadata(&pdb_path).map(|m| m.len()).unwrap_or(0);
+            let ratio = if bin_bytes > 0 { pdb_bytes as f64 / bin_bytes as f64 } else { 0.0 };
+            outln!(
+                "exported {} symbols (scanned {} exact + {} prefixes) -> {} ({} bytes / {:.2} KB vs {:.2} MB PDB = {:.0}x smaller, PE ts={:#010x} img={:#010x}) in {:?}",
+                table.symbols.len(),
+                exact.len(),
+                prefixes.len(),
+                out_bin.display(),
+                bin_bytes,
+                bin_bytes as f64 / 1024.0,
+                pdb_bytes as f64 / 1_048_576.0,
+                ratio,
+                table.pe.time_date_stamp,
+                table.pe.size_of_image,
+                t0.elapsed(),
+            );
         }
         other => {
             eprintln!("unknown command {other}\n{USAGE}");
