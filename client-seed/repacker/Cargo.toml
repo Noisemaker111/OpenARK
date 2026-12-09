@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "asa-seed-repack"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "asa-seed-repack"
+path = "src/main.rs"
+
+[[bin]]
+name = "http-serve"
+path = "src/http_serve.rs"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
