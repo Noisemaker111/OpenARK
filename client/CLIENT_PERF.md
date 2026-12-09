@@ -1,10 +1,13 @@
 # ARK: Survival Ascended (ASA) — Client 10× Performance Plan (`$speed`, RTX 3070 8 GB VRAM)
 
-**Headline Number (User-Felt Metric):**
-- **Target Metrics on Jon's PC (`1920×1080`, RTX 3070 8 GB, Ryzen 9 3900X 12C/24T, 64 GB RAM):**
-  - **Mean FPS / Frame Time:** Stock UE 5.8 High/Epic **`~28–42 FPS` (`24–36 ms`)** (collapsing to **`12–22 FPS` (`45–83 ms`)** during 8 GB VRAM PCIe spill) -> Target **`120–180+ FPS` (`5.5–8.3 ms`)** with crisp 1080p visuals (**`4–10×` frame-time reduction!**)
-  - **1% Low FPS & Hitches:** Stock **`8–18 FPS`** with `100–500 ms` VRAM-spill / DX12 PSO / shader-cache hitches -> Target **`>=90–120 FPS` 1% lows, `0` hitches `>25 ms`** (**`5–10×` 1% low gain!**)
-  - **VRAM Residency (DXGI `QueryVideoMemoryInfo`):** Stock **`7.5–10.5 GiB` requested** vs **`7,250 MiB` (`7.08 GiB`)** live measured DXGI local budget -> Target **`<=4.8–5.5 GiB` local, `0 MiB` PCIe NonLocal spill**
+**Alignment Rule (Jon 2026-12-08 — Zero Visual/Feature Downgrades):**
+- **NEVER cut graphics or disable core visual features to buy fake FPS** (`r.VolumetricCloud=0`, disabling Lumen GI/Reflections, disabling Virtual Shadow Maps, or turning the game into flat mud are **REJECTED**). Every optimization must preserve **full Volumetric Clouds, Lumen GI & Reflections, Virtual Shadow Maps, Nanite, and crisp textures** — we get speed by removing **engine waste** (VRAM spill, off-screen/sub-pixel shadow re-rasterization, redundant surface-cache updates, occluded cloud ray-marching, O(N) CPU/UI/inventory bugs, GC/PSO hitches, and idle Tensor cores), never by stripping features.
+
+**Headline Number (User-Felt Metric — Zero Feature Cuts):**
+- **Target Metrics on Jon's PC (`1920×1080`, RTX 3070 8 GB, Ryzen 9 3900X 12C/24T, 64 GB RAM, ALL UE5 visual features ON):**
+  - **Mean FPS / Frame Time:** Stock UE 5.8 High/Epic **`~28–42 FPS` (`24–36 ms`)** (collapsing to **`12–22 FPS` (`45–83 ms`)** during 8 GB VRAM PCIe spill) -> Honest Zero-Downgrade Target **`~85–120+ FPS` (`8.3–11.8 ms`)** (**`3–4×` vs stock, `5–8×` vs VRAM spill**, with Clouds, Lumen, VSM & Nanite all ON!)
+  - **1% Low FPS & Hitches:** Stock **`8–18 FPS`** with `100–500 ms` VRAM-spill / DX12 PSO / shader-cache hitches -> Target **`>=70–100 FPS` 1% lows, `0` hitches `>25 ms`** (**`5–8×` 1% low gain!**)
+  - **VRAM Residency (DXGI `QueryVideoMemoryInfo`):** Stock **`7.5–10.5 GiB` requested** vs **`7,250 MiB` (`7.08 GiB`)** live measured DXGI local budget -> Target **`<=6.0 GiB` local, `0 MiB` PCIe NonLocal spill** (via proper off-camera eviction & bounded pools, NOT downgrading visible quality)
 
 Every hardware number, UE `5.8.3` engine setting, and DXGI budget below was **directly measured on Jon's PC and extracted from Wildcard's shipped `DefaultEngine.ini`, `DefaultScalability.ini`, `BaseScalability.ini`, `BaseWindowsEngine.ini`, and `ArkAscendedServer.exe`**.
 
@@ -51,7 +54,7 @@ Every stage below is bounded by RTX 3070 silicon physics (`448 GB/s` GDDR6, `20.
 | **Volumetric Fog + Water + Foliage/Fluid Niagara Sim** | **`~2.5–5.0 ms`** (`4.15M` fog voxels, SingleLayerWater VSM+Cloud, interactive foliage sim) | Coarse fog (`GridPixelSize=16`, `GridSizeZ=64`), simple water shadows, player-only foliage | **`~0.4–0.7 ms`** | **~6–8×** |
 | **Post-Process / DLSS Quality (`720p -> 1080p`) / TSR** | **`~1.5–2.5 ms`** (TSR on shader cores vs Tensor-core DLSS) | Tensor-core DLSS Quality (`0.92M` internal px -> `2.07M` out) | **`~0.6–0.9 ms`** | **~2.5×** |
 | **GameThread + RenderThread + RHI + DX12 PSO** | **`~8–18 ms`** (client actor/foliage/UI ticks, BP inventory bug, PSO hitches) | Compact client tick + precompiled PSO cache + async RHI | **`~2.0–3.5 ms`** | **~4–6×** |
-| **TOTAL FRAME TIME (End-to-End)** | **`~25–36 ms` (`28–40 FPS`) / `45–83 ms` under spill** | **Max(GT/RT, GPU) with `0` PCIe spill** | **`~4.5–6.5 ms` (`154–220 FPS`)** | **~5–10×** |
+| **TOTAL FRAME TIME (End-to-End, ALL UE5 Features ON)** | **`~25–36 ms` (`28–40 FPS`) / `45–83 ms` under spill** | **Max(GT/RT, GPU) with Clouds + Lumen + VSM + Nanite ON, `0` PCIe spill, DLSS Quality** | **`~8.3–11.8 ms` (`85–120 FPS`)** | **~3–4× (5–8× vs spill)** |
 
 ---
 
@@ -77,12 +80,12 @@ All hooks deploy through our **`-NoBattlEye`-gated `VERSION.dll` profiler/payloa
 - **Mechanism:** Combine `asa-iostore` Mip-0 stripping (capping textures at `2048×2048`, normals/masks/distant foliage at `1024×1024`) with bounded runtime pools (`r.Streaming.PoolSize=2200`, `r.Streaming.PoolSizeForMeshes=600` instead of `-1`, `r.LumenScene.SurfaceCache.AtlasSize=2048`, `r.Shadow.Virtual.MaxPhysicalPages=1024` or CSM).
 - **Live Proof Bar:** `asa-client-prof` `QueryVideoMemoryInfo` verifies `local_usage_mb <= 5500 MiB` (`<76%` of `7,250 MiB` DXGI budget) and **`nonlocal_usage_mb == 0 MiB`** throughout traversal & dense base flyovers.
 
-### #2 — Delete the Three Biggest GPU Frame-Time Sinks Without Muddy Visuals: Volumetric Clouds, VSM Foliage WPO Thrash & Heavy Lumen Passes (Target: **`3–4.5×` GPU Frame-Time Cut: `~28 ms -> ~6–8 ms`**)
-- **Mechanism:**
-  1. Disable per-frame volumetric cloud ray-marching (`r.VolumetricCloud=0`, `r.Water.SingleLayerWater.SupportCloudShadow=0`) -> **`~8–14 ms` saved** (nearly `2×` FPS alone!).
-  2. Replace VSM foliage WPO page thrashing (`r.Shadow.Virtual.Enable=0` clean 3-cascade CSM with sharp `2048` cascades + distance-field shadows, OR VSM with `MaxPhysicalPages=1024`, `SMRT.RayCountDirectional=2`, and WPO shadow cull beyond `25 m`) -> **`~4–6 ms` & `~550 MiB` VRAM saved**.
-  3. Redesign GI/Reflections: disable `r.Lumen.HardwareRayTracing=0`, `r.Lumen.TraceMeshSDFs.Allow=0`, `r.Lumen.SampleFog=0`, `r.Lumen.TranslucencyReflections.FrontLayer.Enable=0`, and A/B benchmark **(A) Tuned Lumen (`AtlasSize=2048`, `DownsampleFactor=16`, `RadianceCache=0` for zero turn-lag)** vs **(B) Crisp non-Lumen Skylight + GTAO + SSR (`r.DynamicGlobalIlluminationMethod=0`, `r.ReflectionMethod=2`)** with side-by-side 1080p screenshots + frame-time numbers so Jon picks his taste floor!
-  4. Coarse volumetric fog (`r.VolumetricFog.GridPixelSize=16`, `GridSizeZ=64`) + disable distant foliage/fluid Niagara physics (`10–15%` gain).
+### #2 — Eliminate GPU Engine Waste While Keeping ALL Visual Features ON (Volumetric Clouds, VSM, Lumen & Nanite Intact) (Target: **`2–3×` GPU Cut With Zero Feature Loss**)
+- **Mechanism (remove wasted work, NEVER turn features off):**
+  1. **Keep Volumetric Clouds ON:** Stop paying full ray-march cost on sky pixels occluded by terrain/trees/bases and use clean temporal reprojection (`r.VolumetricCloud.ViewRaySampleMaxCount`, conservative step-size/reprojection) instead of `r.VolumetricCloud=0` (rejected).
+  2. **Keep Virtual Shadow Maps ON:** Fix Wildcard's distant wind-WPO shadow-page invalidation bug — freeze/skip VSM page invalidation on distant foliage whose wind sway is `<0.5 px` on screen so static/distant VSM pages stay cached across frames instead of re-rasterizing every frame, while preserving razor-sharp VSM shadows everywhere.
+  3. **Keep Lumen GI & Reflections ON:** Eliminate redundant off-camera/static-structure `MeshSDF` updates and over-allocated off-screen surface-cache recaptures so Lumen stays vibrant and accurate without burning VRAM/ALU on unseen geometry.
+  4. **Eliminate unseen/off-screen Niagara & physics waste:** Skip foliage/fluid Niagara simulation for distant/occluded actors outside visible range (zero visible difference).
 
 ### #3 — Tensor-Core DLSS Quality (`720p -> 1080p`) + Nanite/Foliage Geometry Work Reduction (Target: **`1.8–2.2×` Multiplicative Shading Cut with Sharper-Than-TSR Image**)
 - **Mechanism:** RTX 3070's `184` dedicated Tensor cores sit idle under UE's default TSR (`EG.FGSRManager.SR.FallbackToFSR=0`). Switching to **DLSS Quality (`67%` scale = `1280×720` -> `1920×1080`)** cuts pixel shading work **`2.25×`** (`0.92M` vs `2.07M` px) while producing crisper foliage stability than TSR, paired with `r.Nanite.MaxPixelsPerEdge=2` (`+5%`) and `r.MaterialQualityLevel` / WPO distance culling on distant grass & trees (`grass.sizeScale`, `foliage.LODDistanceScale`).
@@ -112,4 +115,4 @@ Built as a standalone, zero-C-dependency Rust `cdylib` + `rlib` (`asa_client_pro
 | Run ID | Profile / Change | Mean FPS (`ms`) | 1% Low FPS | Hitches (`>25ms`) | Local VRAM / Budget (`MiB`) | PCIe Spill (`MiB`) | Limiter | Status |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
 | *Pending Install* | Stock UE `5.8.3` High/Epic (`1080p`, `TheIsland_WP`) | — | — | — | `? / 7250` | `?` | — | Blocked on Jon's call (install method) |
-| *Target* | Slim Mip-0 Strip + Top-5 Plan (`1080p`, crisp visuals) | **`120–180+` (`5.5–8.3 ms`)** | **`>=90–120`** | **`0`** | **`<=5500 / 7250`** | **`0`** | GPU / Display | Target |
+| *Target* | Zero-Downgrade Engine-Waste Plan (`1080p`, Clouds+Lumen+VSM+Nanite ON) | **`85–120+` (`8.3–11.8 ms`)** | **`>=70–100`** | **`0`** | **`<=6000 / 7250`** | **`0`** | GPU / Display | Target |
