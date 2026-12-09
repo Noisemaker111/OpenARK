@@ -11,6 +11,10 @@ mod win_runtime {
     use std::time::{Duration, Instant};
 
     use crate::hooks::{read_telemetry_snapshot, refresh_readonly_cvar_snapshot};
+    use crate::mem_audit::{
+        compute_cpu_usage, dump_report as dump_mem_audit_report, is_iat_active as mem_iat_active,
+        logical_cpu_count, query_process_cpu_times, query_process_memory_mb,
+    };
     use crate::metrics::{FrameSample, FrameWindow, json_escape};
     use crate::sampler::{AlignedContext, RvaFrame, RvaHistogram};
     use crate::virtual_ucas::{hooked_slot_count, read_stats_snapshot as read_vucas_stats};
@@ -18,6 +22,8 @@ mod win_runtime {
     use crate::win_entry::asa_client_prof_is_active;
 
     // Verified ArkAscended.exe (BuildID 26821536, ARK 98.15, UE 5.8.3) engine globals (read-only):
+    const RVA_GRENDER_THREAD_ID: usize = 0x0DEA_9108; // u32
+    const RVA_GGAME_THREAD_ID: usize = 0x0DEA_910C; // u32
     const RVA_GFRAME_COUNTER: usize = 0x0DEA_9110; // u64
     const RVA_GSECONDS_PER_CYCLE: usize = 0x0DE7_AE10; // f64
     const RVA_GGAME_THREAD_TIME: usize = 0x0DEF_CCC0; // u32 (cycles)
@@ -26,6 +32,19 @@ mod win_runtime {
     const RVA_GGPU_FRAME_TIME: usize = 0x0DEF_FBF0; // u32 (cycles)
     const RVA_GNUM_DRAW_CALLS: usize = 0x0DEB_E058; // u32
     const RVA_GNUM_PRIMS_DRAWN: usize = 0x0DEB_E068; // u32
+
+    const TH32CS_SNAPTHREAD: u32 = 0x0000_0004;
+
+    #[repr(C)]
+    struct ThreadEntry32 {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_thread_id: u32,
+        th32_owner_process_id: u32,
+        tp_base_pri: i32,
+        tp_delta_pri: i32,
+        dw_flags: u32,
+    }
 
     const CONTEXT_CONTROL: u32 = 0x0010_0001;
     const CONTEXT_INTEGER: u32 = 0x0010_0002;
@@ -49,12 +68,18 @@ mod win_runtime {
     unsafe extern "system" {
         fn GetModuleHandleW(lp_module_name: *const u16) -> *mut c_void;
         fn GetModuleFileNameW(h_module: *mut c_void, lp_filename: *mut u16, n_size: u32) -> u32;
+        fn GetCurrentProcessId() -> u32;
         fn GetCurrentThreadId() -> u32;
         fn OpenThread(dw_desired_access: u32, b_inherit_handle: i32, dw_thread_id: u32) -> *mut c_void;
         fn CloseHandle(h_object: *mut c_void) -> i32;
         fn SuspendThread(h_thread: *mut c_void) -> u32;
         fn ResumeThread(h_thread: *mut c_void) -> u32;
         fn GetThreadContext(h_thread: *mut c_void, lp_context: *mut AlignedContext) -> i32;
+        fn CreateToolhelp32Snapshot(dw_flags: u32, th32_process_id: u32) -> *mut c_void;
+        fn Thread32First(h_snapshot: *mut c_void, lpte: *mut ThreadEntry32) -> i32;
+        fn Thread32Next(h_snapshot: *mut c_void, lpte: *mut ThreadEntry32) -> i32;
+        fn GetThreadDescription(h_thread: *mut c_void, ppsz_thread_description: *mut *mut u16) -> i32;
+        fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
         fn RtlLookupFunctionEntry(
             control_pc: u64,
             image_base: *mut u64,
@@ -174,8 +199,70 @@ mod win_runtime {
         count
     }
 
+    /// Discover a sibling thread ID in the current process by Win32 `GetThreadDescription` substring match.
+    fn find_thread_id_by_name(needle: &str) -> u32 {
+        let my_pid = unsafe { GetCurrentProcessId() };
+        let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+        if snap.is_null() || snap as isize == -1 {
+            return 0;
+        }
+        let mut te: ThreadEntry32 = unsafe { std::mem::zeroed() };
+        te.dw_size = std::mem::size_of::<ThreadEntry32>() as u32;
+        let mut found = 0u32;
+        if unsafe { Thread32First(snap, &mut te) } != 0 {
+            loop {
+                if te.th32_owner_process_id == my_pid {
+                    let h = unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, te.th32_thread_id) };
+                    if !h.is_null() {
+                        let mut desc: *mut u16 = std::ptr::null_mut();
+                        let hr = unsafe { GetThreadDescription(h, &mut desc) };
+                        if hr >= 0 && !desc.is_null() {
+                            let mut len = 0usize;
+                            unsafe {
+                                while *desc.add(len) != 0 && len < 256 {
+                                    len += 1;
+                                }
+                            }
+                            let name = String::from_utf16_lossy(unsafe {
+                                std::slice::from_raw_parts(desc, len)
+                            });
+                            unsafe { LocalFree(desc.cast()) };
+                            if name.contains(needle) {
+                                found = te.th32_thread_id;
+                                unsafe { CloseHandle(h) };
+                                break;
+                            }
+                        }
+                        unsafe { CloseHandle(h) };
+                    }
+                }
+                if unsafe { Thread32Next(snap, &mut te) } == 0 {
+                    break;
+                }
+            }
+        }
+        unsafe { CloseHandle(snap) };
+        found
+    }
+
     fn worker_main() {
         let out_path = resolve_output_path();
+        let mem_audit_out: Option<PathBuf> = std::env::var("ASA_CLIENT_MEM_AUDIT_OUT")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                if mem_iat_active()
+                    || matches!(
+                        std::env::var("ASA_CLIENT_MEM_AUDIT").ok().as_deref(),
+                        Some("1" | "true" | "TRUE" | "yes" | "YES")
+                    )
+                {
+                    Some(out_path.with_file_name("asa_client_mem_audit.json"))
+                } else {
+                    None
+                }
+            });
         let run_id = std::env::var("ASA_PROF_RUN").unwrap_or_else(|_| "live".into());
         let exe_base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         if exe_base == 0 {
@@ -192,12 +279,16 @@ mod win_runtime {
 
         let init_snap = read_telemetry_snapshot();
         let init_vucas = read_vucas_stats();
+        let logical_cpus = logical_cpu_count();
         let _ = writeln!(
             log_file,
-            "{{\"event\":\"prof_init\",\"run\":\"{}\",\"exe_base\":\"0x{:x}\",\"main_tid\":{},\"hooks_installed\":{},\"dlss_lock\":{},\"vucas_active\":{},\"vucas_hooks\":{}}}",
+            "{{\"event\":\"prof_init\",\"run\":\"{}\",\"exe_base\":\"0x{:x}\",\"main_tid\":{},\"logical_cpus\":{},\"mem_iat\":{},\"mem_patches\":{},\"hooks_installed\":{},\"dlss_lock\":{},\"vucas_active\":{},\"vucas_hooks\":{}}}",
             json_escape(&run_id),
             exe_base,
             MAIN_TID.load(Ordering::Acquire),
+            logical_cpus,
+            mem_iat_active(),
+            crate::mem_fixes::mem_patches_applied(),
             init_snap.hooks_installed,
             init_snap.dlss_lock_active,
             init_vucas.active,
@@ -219,13 +310,25 @@ mod win_runtime {
         } else {
             std::ptr::null_mut()
         };
+        let mut rt_tid = 0u32;
+        let mut h_rt: *mut c_void = std::ptr::null_mut();
+        let mut h_rhi: *mut c_void = std::ptr::null_mut();
 
         let mut window = FrameWindow::with_capacity(2048);
         let mut hist = RvaHistogram::default();
+        let mut rt_hist = RvaHistogram::default();
+        let mut rhi_hist = RvaHistogram::default();
         let mut last_fc: u64 = unsafe { *((exe_base + RVA_GFRAME_COUNTER) as *const u64) };
         let mut last_frame_t = Instant::now();
         let mut window_start = Instant::now();
         let mut last_sample_t = Instant::now();
+        let mut prev_cpu = query_process_cpu_times();
+        let mut prev_dlss_is_active = 0u64;
+        let mut prev_dlss_begin_view = 0u64;
+        let mut prev_dlss_calls = 0u64;
+        let mut prev_ngx_calls = 0u64;
+        let mut prev_tsr_calls = 0u64;
+        let mut last_mem_dump_sec = 0.0f64;
         let mut rhi_sum_ms = 0.0f64;
         let mut draws_sum = 0u64;
         let mut prims_sum = 0u64;
@@ -278,19 +381,76 @@ mod win_runtime {
                 }
             }
 
-            // Sample GameThread .pdata stack at ~40 Hz (25 ms) — negligible overhead, high statistical resolution.
-            if !h_main.is_null() && now.duration_since(last_sample_t) >= Duration::from_millis(25) {
+            // Sample GT, RT & RHI `.pdata` stacks at ~40 Hz (25 ms) — negligible overhead, full 3-thread visibility.
+            if now.duration_since(last_sample_t) >= Duration::from_millis(25) {
                 last_sample_t = now;
-                let n = unsafe { sample_thread_stack_noalloc(h_main, exe_base, &mut stack_buf) };
-                if n > 0 {
-                    hist.record_stack(&stack_buf[..n]);
+                if !h_main.is_null() {
+                    let n = unsafe { sample_thread_stack_noalloc(h_main, exe_base, &mut stack_buf) };
+                    if n > 0 {
+                        hist.record_stack(&stack_buf[..n]);
+                    }
+                }
+                if !h_rt.is_null() {
+                    let n = unsafe { sample_thread_stack_noalloc(h_rt, exe_base, &mut stack_buf) };
+                    if n > 0 {
+                        rt_hist.record_stack(&stack_buf[..n]);
+                    }
+                }
+                if !h_rhi.is_null() {
+                    let n = unsafe { sample_thread_stack_noalloc(h_rhi, exe_base, &mut stack_buf) };
+                    if n > 0 {
+                        rhi_hist.record_stack(&stack_buf[..n]);
+                    }
                 }
             }
 
-            // Emit 5-second telemetry window (FPS, p50/p95/p99, 1% low, GT/RT/RHI/GPU ms, DXGI VRAM, top .pdata RVAs).
+            // Emit 5-second telemetry window (FPS, p50/p95/p99, 1% low, GT/RT/RHI/GPU ms, RAM/CPU%, DXGI VRAM, DLSS/TSR calls, top .pdata RVAs).
             if now.duration_since(window_start) >= Duration::from_secs(5) {
                 win_idx += 1;
                 let elapsed_s = boot_t.elapsed().as_secs_f64();
+                let win_wall_s = now.duration_since(window_start).as_secs_f64();
+
+                // Lazily resolve RenderThread (`GRenderThreadId`) and RHIThread handles once engine creates them.
+                let cur_rt = unsafe { std::ptr::read_volatile((exe_base + RVA_GRENDER_THREAD_ID) as *const u32) };
+                if cur_rt != 0 && cur_rt != rt_tid && cur_rt != main_tid {
+                    if !h_rt.is_null() {
+                        unsafe { CloseHandle(h_rt) };
+                    }
+                    rt_tid = cur_rt;
+                    h_rt = unsafe {
+                        OpenThread(
+                            THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_LIMITED_INFORMATION,
+                            0,
+                            rt_tid,
+                        )
+                    };
+                }
+                if h_rhi.is_null() && elapsed_s >= 5.0 {
+                    let found_rhi = find_thread_id_by_name("RHIThread");
+                    if found_rhi != 0 && found_rhi != main_tid && found_rhi != rt_tid {
+                        h_rhi = unsafe {
+                            OpenThread(
+                                THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_LIMITED_INFORMATION,
+                                0,
+                                found_rhi,
+                            )
+                        };
+                    }
+                }
+
+                // Auto-dump 100%-reconciled VirtualQuery + VirtualAlloc memory report once in steady state.
+                if let Some(ref mp) = mem_audit_out {
+                    if elapsed_s >= 42.0 && (last_mem_dump_sec == 0.0 || elapsed_s - last_mem_dump_sec >= 25.0) {
+                        last_mem_dump_sec = elapsed_s;
+                        let _ = dump_mem_audit_report(mp);
+                    }
+                }
+
+                let cur_cpu = query_process_cpu_times();
+                let (cpu_pct, cpu_cores) = compute_cpu_usage(prev_cpu, cur_cpu, win_wall_s, logical_cpus);
+                prev_cpu = cur_cpu;
+                let pmem = query_process_memory_mb();
+
                 let vram = query_vram_snapshot().ok();
                 let (v_local, v_budget, v_spill) = vram
                     .as_ref()
@@ -302,30 +462,39 @@ mod win_runtime {
                     let rhi_mean = rhi_sum_ms / nf;
                     let avg_draws = draws_sum / s.frames.max(1) as u64;
                     let avg_prims = prims_sum / s.frames.max(1) as u64;
-                    let top = hist.top_inclusive(10);
-                    let top_json: Vec<String> = top
-                        .iter()
-                        .map(|(f, cnt, pct)| {
-                            format!("{{\"rva\":\"0x{:08x}\",\"n\":{},\"pct\":{:.1}}}", f.rva, cnt, pct)
-                        })
-                        .collect();
-                    let leaf = hist.top_leaf(8);
-                    let leaf_json: Vec<String> = leaf
-                        .iter()
-                        .map(|(f, cnt, pct)| {
-                            format!("{{\"rva\":\"0x{:08x}\",\"n\":{},\"pct\":{:.1}}}", f.rva, cnt, pct)
-                        })
-                        .collect();
+                    let fmt_frames = |list: Vec<(RvaFrame, u64, f64)>| -> String {
+                        list.iter()
+                            .map(|(f, cnt, pct)| {
+                                format!("{{\"rva\":\"0x{:08x}\",\"n\":{},\"pct\":{:.1}}}", f.rva, cnt, pct)
+                            })
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    };
+                    let top_json = fmt_frames(hist.top_inclusive(10));
+                    let leaf_json = fmt_frames(hist.top_leaf(8));
+                    let rt_leaf_json = fmt_frames(rt_hist.top_leaf(6));
+                    let rhi_leaf_json = fmt_frames(rhi_hist.top_leaf(6));
 
                     let mut hsnap = read_telemetry_snapshot();
                     if hsnap.hooks_installed == 0 {
                         refresh_readonly_cvar_snapshot();
                         hsnap = read_telemetry_snapshot();
                     }
+                    let d_dlss_active = hsnap.dlss_is_active_calls.saturating_sub(prev_dlss_is_active);
+                    let d_dlss_begin = hsnap.dlss_begin_view_calls.saturating_sub(prev_dlss_begin_view);
+                    let d_dlss = hsnap.dlss_add_passes_calls.saturating_sub(prev_dlss_calls);
+                    let d_ngx = hsnap.ngx_exec_dlss_calls.saturating_sub(prev_ngx_calls);
+                    let d_tsr = hsnap.tsr_add_passes_calls.saturating_sub(prev_tsr_calls);
+                    prev_dlss_is_active = hsnap.dlss_is_active_calls;
+                    prev_dlss_begin_view = hsnap.dlss_begin_view_calls;
+                    prev_dlss_calls = hsnap.dlss_add_passes_calls;
+                    prev_ngx_calls = hsnap.ngx_exec_dlss_calls;
+                    prev_tsr_calls = hsnap.tsr_add_passes_calls;
+
                     let vsnap = read_vucas_stats();
                     let _ = writeln!(
                         log_file,
-                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"dlss_en\":{},\"dlss_sup\":{},\"fsr_en\":{},\"fsr_fi\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}]}}",
+                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"dlss_is_active\":{},\"dlss_begin_view\":{},\"dlss_passes\":{},\"ngx_evals\":{},\"tsr_passes\":{},\"nvngx_core\":{},\"nvngx_loaded\":{},\"sl_interposer\":{},\"sl_dlss_loaded\":{},\"grhi_vendor\":\"0x{:x}\",\"ngx_proton\":{},\"dlss_d3d12\":{},\"ngx_init_calls\":{},\"ngx_init_rc\":\"0x{:08x}\",\"mem_patches\":{},\"navmesh_caps\":{},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"ngx_en\":{},\"dlss_en\":{},\"dlss_sup\":{},\"dlss_sup_enum\":{},\"dlss_mode_enum\":{},\"fsr_en\":{},\"fsr_fi\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{},\"tex_pool_mb\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}],\"top_rt_leaf\":[{}],\"top_rhi_leaf\":[{}]}}",
                         win_idx,
                         elapsed_s,
                         json_escape(&run_id),
@@ -349,9 +518,30 @@ mod win_runtime {
                         s.hitches_50ms,
                         s.hitches_100ms,
                         s.limiter,
+                        pmem.private_mb,
+                        pmem.working_set_mb,
+                        pmem.peak_working_set_mb,
+                        cpu_pct,
+                        cpu_cores,
                         v_local,
                         v_budget,
                         v_spill,
+                        d_dlss_active,
+                        d_dlss_begin,
+                        d_dlss,
+                        d_ngx,
+                        d_tsr,
+                        hsnap.nvngx_core_loaded,
+                        hsnap.nvngx_dlss_loaded,
+                        hsnap.sl_interposer_loaded,
+                        hsnap.sl_dlss_loaded,
+                        hsnap.grhi_vendor_id,
+                        hsnap.ngx_proton_flag,
+                        hsnap.dlss_d3d12_setting,
+                        hsnap.ngx_init_calls,
+                        hsnap.ngx_init_rc,
+                        crate::mem_fixes::mem_patches_applied(),
+                        crate::mem_fixes::navmesh_caps_applied(),
                         hist.total_samples,
                         vsnap.reads,
                         vsnap.bytes,
@@ -365,8 +555,11 @@ mod win_runtime {
                         hsnap.dlss_disable_blocked,
                         hsnap.cvar_enforcements,
                         hsnap.live_screen_pct,
+                        hsnap.live_ngx_enable,
                         hsnap.live_dlss_enable,
                         hsnap.live_dlss_supported,
+                        hsnap.live_dlss_support_enum,
+                        hsnap.live_dlss_mode_enum,
                         hsnap.live_fsr_enable,
                         hsnap.live_fsr_fi_enable,
                         hsnap.live_aa_method,
@@ -377,19 +570,27 @@ mod win_runtime {
                         hsnap.live_lumen_cull_ug,
                         hsnap.live_anim_budget,
                         hsnap.live_mesh_pool_mb,
-                        top_json.join(","),
-                        leaf_json.join(","),
+                        hsnap.live_tex_pool_mb,
+                        top_json,
+                        leaf_json,
+                        rt_leaf_json,
+                        rhi_leaf_json,
                     );
                     let _ = log_file.flush();
                 } else {
                     let vsnap = read_vucas_stats();
                     let _ = writeln!(
                         log_file,
-                        "{{\"event\":\"heartbeat\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frame_counter\":{},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{}}}",
+                        "{{\"event\":\"heartbeat\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frame_counter\":{},\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{}}}",
                         win_idx,
                         elapsed_s,
                         json_escape(&run_id),
                         fc,
+                        pmem.private_mb,
+                        pmem.working_set_mb,
+                        pmem.peak_working_set_mb,
+                        cpu_pct,
+                        cpu_cores,
                         v_local,
                         v_budget,
                         v_spill,
@@ -404,6 +605,8 @@ mod win_runtime {
 
                 window.clear();
                 hist = RvaHistogram::default();
+                rt_hist = RvaHistogram::default();
+                rhi_hist = RvaHistogram::default();
                 rhi_sum_ms = 0.0;
                 draws_sum = 0;
                 prims_sum = 0;
@@ -416,6 +619,13 @@ mod win_runtime {
         if !h_main.is_null() {
             unsafe { CloseHandle(h_main) };
         }
+        if !h_rt.is_null() {
+            unsafe { CloseHandle(h_rt) };
+        }
+        if !h_rhi.is_null() {
+            unsafe { CloseHandle(h_rhi) };
+        }
+        let _ = RVA_GGAME_THREAD_ID;
         unsafe { timeEndPeriod(1) };
     }
 }
