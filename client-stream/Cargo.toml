@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "asa-client-stream"
+version = "0.1.0"
+edition = "2024"
+description = "Live UE 5.8.3 IoStore (.utoc/.ucas) HTTP block-streaming server, sparse LRU cache, and game-server predictive spatial prefetch prototype for ARK: Survival Ascended."
+
+[dependencies]
+blake3 = "1.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zenzstd = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
