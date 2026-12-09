@@ -597,20 +597,21 @@ pub const UE583_ZERO_DOWNGRADE_CVARS: &[VerifiedCvarSpec] = &[
         target_value: "1",
         reason: "Allow dynamic-bounds Niagara systems to cull cleanly when occluded.",
     },
-    // Domain 4: GRAPHICS (Unified Early-Z + HZB; Clouds/Lumen/VSM/Nanite ALL stay ON!)
-    VerifiedCvarSpec {
-        domain: DomainTag::Graphics,
-        name: "r.EarlyZPassMovable",
-        stock_ue583_default: "False (DefaultEngine.ini)",
-        target_value: "1",
-        reason: "ROOT FIX: populate Early-Z & HZB with movable player bases/dinos so Clouds, Fog, VSM & BasePass occlude behind them.",
-    },
+    // Domain 4: GRAPHICS (Unified GPU HZB + Async Compute; Clouds/Lumen/VSM/Nanite ALL stay ON!)
+    // Note: `r.EarlyZPassMovable` was removed in UE 5.8.3 (`asatool cvar client` = 0 matches); only binary-verified CVars below.
     VerifiedCvarSpec {
         domain: DomainTag::Graphics,
         name: "r.HZBOcclusion",
         stock_ue583_default: "0",
         target_value: "1",
         reason: "Switch from stalled hardware occlusion queries to unified GPU HZB occlusion culling.",
+    },
+    VerifiedCvarSpec {
+        domain: DomainTag::Graphics,
+        name: "r.SceneDepthHZBAsyncCompute",
+        stock_ue583_default: "0",
+        target_value: "1",
+        reason: "Build scene depth HZB on async compute to overlap with opaque/lighting work.",
     },
     VerifiedCvarSpec {
         domain: DomainTag::Graphics,
@@ -628,10 +629,38 @@ pub const UE583_ZERO_DOWNGRADE_CVARS: &[VerifiedCvarSpec] = &[
     },
     VerifiedCvarSpec {
         domain: DomainTag::Graphics,
+        name: "r.VolumetricCloud.ApplyFogLate",
+        stock_ue583_default: "1",
+        target_value: "1",
+        reason: "Recommended by UE 5.8.3 alongside PreferAsyncCompute=1 for exact volumetric fog on clouds.",
+    },
+    VerifiedCvarSpec {
+        domain: DomainTag::Graphics,
+        name: "r.Lumen.DiffuseIndirect.AsyncCompute",
+        stock_ue583_default: "1",
+        target_value: "1",
+        reason: "Overlap Lumen diffuse indirect GI passes on the GPU async compute pipe.",
+    },
+    VerifiedCvarSpec {
+        domain: DomainTag::Graphics,
+        name: "r.Lumen.Reflections.AsyncCompute",
+        stock_ue583_default: "0",
+        target_value: "1",
+        reason: "Overlap Lumen reflection passes on async compute (zero visual downgrade).",
+    },
+    VerifiedCvarSpec {
+        domain: DomainTag::Graphics,
+        name: "r.LumenScene.SurfaceCache.MeshCardsCullFaces",
+        stock_ue583_default: "0",
+        target_value: "1",
+        reason: "Cull back-facing/unseen Lumen SurfaceCache mesh cards.",
+    },
+    VerifiedCvarSpec {
+        domain: DomainTag::Graphics,
         name: "r.VolumetricFog.ConservativeDepth",
         stock_ue583_default: "1",
         target_value: "1",
-        reason: "Terminate volumetric fog voxels at opaque depth (now covers movable bases via EarlyZPassMovable=1).",
+        reason: "Terminate volumetric fog voxels at opaque depth.",
     },
     VerifiedCvarSpec {
         domain: DomainTag::Graphics,
@@ -653,6 +682,13 @@ pub const UE583_ZERO_DOWNGRADE_CVARS: &[VerifiedCvarSpec] = &[
         stock_ue583_default: "False (DefaultEngine.ini)",
         target_value: "1",
         reason: "Engage idle RTX Tensor cores for DLSS Quality (2.25x fewer shaded pixels, sharper foliage than TSR).",
+    },
+    VerifiedCvarSpec {
+        domain: DomainTag::Graphics,
+        name: "r.ScreenPercentage",
+        stock_ue583_default: "100",
+        target_value: "66.7",
+        reason: "Lock DLSS Quality internal resolution (1280x720 -> 1920x1080 Tensor upsample), defeating ApplySettings reset.",
     },
     // Domain 5: ANIMATIONS
     VerifiedCvarSpec {

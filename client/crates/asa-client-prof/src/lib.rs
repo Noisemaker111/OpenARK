@@ -2,6 +2,7 @@
 
 pub mod cold_store;
 pub mod gate;
+pub mod hooks;
 pub mod metrics;
 pub mod runtime;
 pub mod sampler;
@@ -81,4 +82,9 @@ mod win_entry {
     pub extern "C" fn asa_client_prof_is_active() -> bool {
         ACTIVE.load(Ordering::Acquire)
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn asa_client_prof_is_active_internal() -> bool {
+    win_entry::asa_client_prof_is_active()
 }
