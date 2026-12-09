@@ -27,11 +27,7 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 
 - **Nothing from the game is committed:** no exes, PDBs, shaders, assets or dumps.
   `.gitignore` covers the usual files; check `git status` before committing.
-- **Idle PC first for native Windows builds/tests; VPS for Linux & while gaming.** When Jon's PC
-  is idle (no game running), run native Windows DLL builds and unit tests locally via
-  `compute run --need cpu` (automatically yields if Jon launches a game); route Linux `.so` server
-  builds, live proofs, and any builds while Jon is gaming to the VPS (`bun tools/vps.ts test`,
-  `bun tools/vps.ts test dll`, `bun tools/vps.ts build dll`). Use `watch-run` (on PATH on `ssh ark`)
+- **Cloud-first compute routing (`compute <cmd>` / VPS); never pause by time of day or throttle with `BELOW_NORMAL`.** Route heavy builds, tests, Linux `.so` server builds, and live server proofs off Jon's PC via cloud-first `compute <cmd>` or the VPS (`bun tools/vps.ts test`, `bun tools/vps.ts test dll`, `bun tools/vps.ts build dll`). Run local Windows-only proofs only while no game is running, and never apply time-of-day bans or `BELOW_NORMAL` priority throttling. Use `watch-run` (on PATH on `ssh ark`)
   instead of `tail -f`, `pgrep`, or sleep poll loops. For live proofs and rollouts:
   `bun tools/vps.ts warm up --map <Map>`, `bun tools/vps.ts prove <arkfix|livemods|mod>`, and
   `bun tools/vps.ts ship` (`docs/server.md`). Hold on touching `d3d11.dll` in Jon's live playable
