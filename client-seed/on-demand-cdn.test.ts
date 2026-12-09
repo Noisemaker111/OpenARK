@@ -11,6 +11,7 @@ import {
   startOnDemandHttpServer,
   SteamCdnOrigin,
   SteamChunkLru,
+  syntheticHeaderSidecarPaths,
   VirtualContainerIndex,
   type ParsedUtoc,
 } from "./on-demand-cdn";
@@ -213,9 +214,20 @@ describe("on-demand-cdn pure planners & HTTP origin", () => {
     expect(ops[0].len).toBe(blk0.compressedSize);
     expect(crypto.createHash("sha256").update(JSON.stringify(ops)).digest("hex").length).toBe(64);
 
-    // When backed by read-only companion .ucas, all synthetic ContainerHeader tail blocks resolve cleanly (0 errors)
+    // When backed by tiny SHA-256 verified header sidecar OR companion .ucas, all synthetic ContainerHeader tail blocks resolve cleanly (0 errors)
     const companionUcas = DEFAULT_PAK99_UTOC_PATH.replace(/\.utoc$/i, ".ucas");
-    if (existsSync(companionUcas)) {
+    const sidecar = syntheticHeaderSidecarPaths(DEFAULT_PAK99_UTOC_PATH);
+    if (existsSync(sidecar.jsonPath)) {
+      const sidecarIdx = new VirtualContainerIndex(p99, orig, undefined, sidecar.jsonPath);
+      expect(sidecarIdx.syntheticBackedBlocks).toBe(sidecarIdx.unmappedBlocks);
+      const lastBlk = p99.compressionBlocks[p99.blockCount - 1];
+      const tailPlan = sidecarIdx.planVirtualRangeWithSynthetic(
+        lastBlk.offset,
+        lastBlk.offset + lastBlk.compressedSize - 1,
+      );
+      expect(tailPlan.syntheticOps.length).toBe(1);
+      expect(tailPlan.syntheticOps[0].data.length).toBe(lastBlk.compressedSize);
+    } else if (existsSync(companionUcas)) {
       const backedIdx = new VirtualContainerIndex(p99, orig, companionUcas);
       expect(backedIdx.syntheticBackedBlocks).toBe(backedIdx.unmappedBlocks);
       const lastBlk = p99.compressionBlocks[p99.blockCount - 1];
