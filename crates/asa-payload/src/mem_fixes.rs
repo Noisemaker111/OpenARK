@@ -84,7 +84,7 @@ pub fn cached_os_free_patch_bytes(cap_bytes: u32) -> [u8; 8] {
 }
 
 /// Check whether a virtual address range `[addr, addr + len)` is committed & readable right now.
-fn is_range_readable(addr: usize, len: usize) -> bool {
+pub(crate) fn is_range_readable(addr: usize, len: usize) -> bool {
     if addr < 0x10000 || len == 0 {
         return false;
     }

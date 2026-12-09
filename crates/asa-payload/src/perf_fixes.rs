@@ -817,8 +817,55 @@ static STAT_SPAWNER_CALLS: AtomicU64 = AtomicU64::new(0);
 static STAT_SPAWNER_SKIP_CHURN: AtomicU64 = AtomicU64::new(0);
 static STAT_SPAWNER_SKIP_FAILS: AtomicU64 = AtomicU64::new(0);
 static STAT_SPAWNER_DEFER_EMPTY: AtomicU64 = AtomicU64::new(0);
+static CACHED_GAME_MODE: AtomicUsize = AtomicUsize::new(0);
 static WP_STREAMING_ACTIVE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+static DEFER_SPAWN_WHEN_EMPTY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
+/// Pure predicate: when `LandscapeGrid` is AlwaysLoaded, full terrain collision is resident
+/// map-wide so `ANPCZoneManager` should NOT defer spawns at 0 players (it populates distant biomes
+/// directly into `AHibernationManager`). Only defer when terrain itself is unloaded.
+#[inline]
+pub fn default_defer_spawn_when_empty(landscape_always_loaded: bool) -> bool {
+    !landscape_always_loaded
+}
+
+/// Pure NPC census summary matching `AShooterGameMode` (`0x056C7A1A..0x056C7A44`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NpcCensus {
+    pub total: i32,
+    pub active: i32,
+    pub stasised: i32,
+    pub hibernated_npc: i32,
+    pub hibernated_struct: i32,
+    pub g_hiber: i32,
+}
+
+#[inline]
+pub fn compute_npc_census(
+    active: i32,
+    live_total: i32,
+    hiber_arr_num: i32,
+    hiber_struct: i32,
+    hiber_free: i32,
+    g_hiber: i32,
+) -> NpcCensus {
+    let stasised = live_total.saturating_sub(active);
+    let hibernated_npc = hiber_arr_num
+        .saturating_sub(hiber_struct)
+        .saturating_sub(hiber_free)
+        .max(0);
+    let total = live_total.saturating_add(hibernated_npc);
+    NpcCensus {
+        total,
+        active,
+        stasised,
+        hibernated_npc,
+        hibernated_struct: hiber_struct.max(0),
+        g_hiber,
+    }
+}
 
 /// Pure predicate: defer wild-dino spawner ticks when WorldPartition server streaming is active
 /// and zero players are connected (terrain cells are unloaded; spawning resumes immediately when
@@ -923,6 +970,8 @@ type FnCheckIncreaseNpc = unsafe extern "C" fn(this: usize) -> u8;
 type FnGetCurrentNumNpc = unsafe extern "C" fn(this: usize) -> i32;
 type FnGetCustomListOwner = unsafe extern "C" fn(actor: usize) -> usize;
 type FnGetNumCustomActors = unsafe extern "C" fn(owner: usize, list_type: u32) -> i32;
+type FnActorGetWorld = unsafe extern "C" fn(actor: usize) -> usize;
+type FnGetShooterGameMode = unsafe extern "C" fn(world: usize) -> usize;
 
 fn now_ms() -> u64 {
     BOOT_INSTANT.get_or_init(Instant::now).elapsed().as_millis() as u64
@@ -959,6 +1008,24 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
     STAT_SPAWNER_CALLS.fetch_add(1, Ordering::Relaxed);
     let now = now_ms();
 
+    // Capture AShooterGameMode* once via verified AActor::GetWorld -> GetShooterGameMode for live NPC census.
+    if CACHED_GAME_MODE.load(Ordering::Relaxed) == 0 {
+        let base = EXE_BASE.load(Ordering::Acquire);
+        if base != 0 {
+            let get_world: FnActorGetWorld =
+                unsafe { std::mem::transmute(base + funcs::ACTOR_GET_WORLD as usize) };
+            let world = unsafe { get_world(this) };
+            if valid_ptr(world) {
+                let get_gm: FnGetShooterGameMode =
+                    unsafe { std::mem::transmute(base + funcs::GET_SHOOTER_GAME_MODE as usize) };
+                let gm = unsafe { get_gm(world) };
+                if valid_ptr(gm) {
+                    CACHED_GAME_MODE.store(gm, Ordering::Release);
+                }
+            }
+        }
+    }
+
     // Periodic PERF_STATS dump every 15s (survives abrupt DoExit termination)
     let last = LAST_STATS_DUMP_MS.load(Ordering::Relaxed);
     if now.saturating_sub(last) >= 15_000
@@ -967,6 +1034,7 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
             .is_ok()
     {
         flush_stats();
+        crate::world_pop::flush_stats();
         crate::visibility::flush_stats();
         crate::mem_fixes::flush_stats(true);
     }
@@ -974,7 +1042,7 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
     // When WorldPartition server streaming is active and 0 players are connected, terrain cells
     // are intentionally unloaded — defer wild-dino spawning instead of raycasting empty space,
     // loading dino assets synchronously, or triggering 20-failure spawner disablement.
-    if WP_STREAMING_ACTIVE.load(Ordering::Relaxed) {
+    if WP_STREAMING_ACTIVE.load(Ordering::Relaxed) && DEFER_SPAWN_WHEN_EMPTY.load(Ordering::Relaxed) {
         if let Some(num_players) = unsafe { query_live_player_count(this) } {
             if should_defer_spawner_when_empty(true, num_players) {
                 STAT_SPAWNER_DEFER_EMPTY.fetch_add(1, Ordering::Relaxed);
@@ -1189,6 +1257,15 @@ pub fn install(h: &HostApi) {
         WP_STREAMING_ACTIVE.store(false, Ordering::Release);
         (99, 99)
     };
+    let landscape_loaded = crate::world_pop::is_landscape_always_loaded();
+    let defer_empty = if std::env::var("ASA_NO_DEFER_SPAWN").ok().as_deref() == Some("1") {
+        false
+    } else if std::env::var("ASA_DEFER_SPAWN").ok().as_deref() == Some("1") {
+        true
+    } else {
+        default_defer_spawn_when_empty(landscape_loaded)
+    };
+    DEFER_SPAWN_WHEN_EMPTY.store(defer_empty, Ordering::Release);
 
     // 8. Skip dedicated-server eager full-game asset preload timer (`0x054F9AE0`), matching ListenServer/SP lazy loading
     let rc_pre = if std::env::var("ASA_NO_SKIP_PRELOAD").ok().as_deref() != Some("1") {
@@ -1213,12 +1290,51 @@ pub fn install(h: &HostApi) {
     ));
 }
 
+/// Safely read live wild/active/stasised/hibernated NPC counts from `AShooterGameMode -> AHibernationManager`.
+/// Offsets verified from `0x056C7A1A..0x056C7A48` (`NPC Info: Total: %d Active: %d Stasised: %d Hibernated: %d`).
+fn read_live_npc_census(exe_base: usize) -> Option<NpcCensus> {
+    use crate::mem_fixes::is_range_readable;
+    if exe_base == 0 {
+        return None;
+    }
+    let gm = CACHED_GAME_MODE.load(Ordering::Acquire);
+    if !valid_ptr(gm) || !is_range_readable(gm + 0x39D4, 8) || !is_range_readable(gm + 0x1268, 8) {
+        return None;
+    }
+    let active = unsafe { *((gm + 0x39D4) as *const i32) };
+    let live_total = unsafe { *((gm + 0x39D8) as *const i32) };
+    let hiber_mgr = unsafe { *((gm + 0x1268) as *const usize) };
+    let (arr_num, struct_num, free_num) =
+        if valid_ptr(hiber_mgr) && is_range_readable(hiber_mgr + 0x540, 0xA8) {
+            let a = unsafe { *((hiber_mgr + 0x540) as *const i32) };
+            let f = unsafe { *((hiber_mgr + 0x56C) as *const i32) };
+            let s = unsafe { *((hiber_mgr + 0x5E0) as *const i32) };
+            (a, s, f)
+        } else {
+            (0, 0, 0)
+        };
+    let g_hiber_addr = exe_base + asa_abi::globals::G_HIBERNATION_ENABLED as usize;
+    let g_hiber = if is_range_readable(g_hiber_addr, 4) {
+        unsafe { *(g_hiber_addr as *const i32) }
+    } else {
+        -1
+    };
+    Some(compute_npc_census(active, live_total, arr_num, struct_num, free_num, g_hiber))
+}
+
 pub fn flush_stats() {
     if host().is_none() {
         return;
     }
+    let census = match read_live_npc_census(EXE_BASE.load(Ordering::Acquire)) {
+        Some(c) => format!(
+            " | NPC_CENSUS total={} active={} stasised={} hibernated_npc={} hibernated_struct={} g_hiber={}",
+            c.total, c.active, c.stasised, c.hibernated_npc, c.hibernated_struct, c.g_hiber
+        ),
+        None => String::new(),
+    };
     log(&format!(
-        "PERF_STATS PreFilterLarge={} bulk_hits={} adhoc_hits={} adhoc_rebuilds={} | SpawnBulk={} hits={} misses={} | GeneCache en={} max_tr={} max_st={} can_add_hits={} can_add_miss={} | IsAllowedAudit={} mis={} | Spawner calls={} skip_churn={} skip_fails={} defer_empty={}",
+        "PERF_STATS PreFilterLarge={} bulk_hits={} adhoc_hits={} adhoc_rebuilds={} | SpawnBulk={} hits={} misses={} | GeneCache en={} max_tr={} max_st={} can_add_hits={} can_add_miss={} | IsAllowedAudit={} mis={} | Spawner calls={} skip_churn={} skip_fails={} defer_empty={}{census}",
         STAT_PREFILTER_LARGE_CALLS.load(Ordering::Relaxed),
         STAT_PREFILTER_BULK_HITS.load(Ordering::Relaxed),
         STAT_PREFILTER_ADHOC_HITS.load(Ordering::Relaxed),
@@ -1365,5 +1481,19 @@ mod tests {
         assert!(!should_defer_spawner_when_empty(true, 70));
         assert!(!should_defer_spawner_when_empty(false, 0));
         assert!(!should_defer_spawner_when_empty(false, 5));
+        assert!(!default_defer_spawn_when_empty(true));
+        assert!(default_defer_spawn_when_empty(false));
+    }
+
+    #[test]
+    fn npc_census_matches_engine_hibernation_formula() {
+        // Matches 0x056C7A1A..0x056C7A44: hiber_npc = arr - struct - free, total = live + hiber_npc
+        let c = compute_npc_census(0, 2254, 12661, 0, 10, 1);
+        assert_eq!(c.active, 0);
+        assert_eq!(c.stasised, 2254);
+        assert_eq!(c.hibernated_npc, 12651);
+        assert_eq!(c.hibernated_struct, 0);
+        assert_eq!(c.total, 14905);
+        assert_eq!(c.g_hiber, 1);
     }
 }

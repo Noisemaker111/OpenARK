@@ -23,6 +23,7 @@ pub mod globals {
     pub const CHAOS_ITER_PROJECTION: u32 = 0x0BF0_40BC;
     pub const TASKGRAPH_OVERSUBSCRIPTION_RATIO: u32 = 0x0BEC_C00C;
     pub const IODISPATCHER_CACHE_SIZE_MB: u32 = 0x0BEC_C01C;
+    pub const G_HIBERNATION_ENABLED: u32 = 0x0C4D_8194;
 }
 
 /// Verified IAT slot RVAs in ArkAscendedServer.exe (checked against GetProcAddress at runtime).
@@ -51,6 +52,9 @@ pub mod funcs {
     pub const GET_CURRENT_NUM_NPC: u32 = 0x05A1_E890;
     pub const ACTOR_GET_CUSTOM_LIST_OWNER: u32 = 0x0260_93E0;
     pub const GET_NUM_CUSTOM_ACTORS: u32 = 0x0264_A220;
+    pub const ACTOR_GET_WORLD: u32 = 0x0260_9350;
+    pub const GET_SHOOTER_GAME_MODE: u32 = 0x051A_B220;
+    pub const WP_HASHSET_FOR_EACH_STREAMING_DATA: u32 = 0x0321_1B30;
 }
 
 /// A verified hook/patch target checked offline by `asatool verify` and at runtime before patching.
@@ -471,6 +475,51 @@ pub mod hooks {
         rva: 0x010B_87FB,
         expected_bytes: &[0xC7, 0x44, 0x24, 0x40, 0x00, 0x00, 0x00, 0x00],
     };
+
+    /// `FWorldPartitionUpdateStreamingCurrentState::UpdateStreamingStateInternal` (`0x0323D4F0`).
+    /// Dispatches `RuntimeHash->ForEachStreamingCellsSources` (`vtable + 0x2F8`) regardless of whether
+    /// the map uses `UWorldPartitionRuntimeSpatialHash` or `UWorldPartitionRuntimeHashSet`.
+    /// 19 RIP-independent bytes: push rbp,rdi,r13,r14; lea rbp,[rsp-58h]; sub rsp,158h
+    pub const WP_UPDATE_STREAMING_STATE_INTERNAL: TargetSpec = TargetSpec {
+        name: "WP::UpdateStreamingStateInternal",
+        rva: 0x0323_D4F0,
+        expected_bytes: &[
+            0x40, 0x55, 0x57, 0x41, 0x55, 0x41, 0x56, 0x48, 0x8D, 0x6C, 0x24, 0xA8, 0x48, 0x81,
+            0xEC, 0x58, 0x01, 0x00, 0x00,
+        ],
+    };
+
+    /// `UWorldPartitionRuntimeHashSet::ForEachStreamingData` (`0x03211B30`).
+    /// Iterates every `FRuntimePartitionStreamingData` (`+0x00` FName GridName, `+0x10` SpatiallyLoadedCells,
+    /// `+0x20` NonSpatiallyLoadedCells) across built-in and injected streaming objects.
+    pub const WP_HASHSET_FOR_EACH_STREAMING_DATA_FN: TargetSpec = TargetSpec {
+        name: "UWorldPartitionRuntimeHashSet::ForEachStreamingData",
+        rva: 0x0321_1B30,
+        expected_bytes: &[
+            0x40, 0x53, 0x55, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x58, 0x48, 0x8B, 0x99, 0x90, 0x00,
+            0x00, 0x00,
+        ],
+    };
+
+    /// `AActor::GetWorld` (`0x02609350`).
+    pub const ACTOR_GET_WORLD_FN: TargetSpec = TargetSpec {
+        name: "AActor::GetWorld",
+        rva: 0x0260_9350,
+        expected_bytes: &[
+            0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0x41, 0x08, 0x48, 0x8B, 0xD9, 0xA8, 0x10,
+            0x75, 0x70,
+        ],
+    };
+
+    /// `GetShooterGameMode(UWorld*)` (`0x051AB220`, Cast<AShooterGameMode>(world + 0x478)).
+    pub const GET_SHOOTER_GAME_MODE_FN: TargetSpec = TargetSpec {
+        name: "GetShooterGameMode",
+        rva: 0x051A_B220,
+        expected_bytes: &[
+            0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0x99, 0x78, 0x04, 0x00, 0x00, 0x48,
+            0x83, 0x3B, 0x00,
+        ],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -516,6 +565,10 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::CACHED_OS_PAGE_FREE_SMALL,
     hooks::TASKGRAPH_OVERSUB_DOUBLE,
     hooks::STATIC_MESH_STRIP_DF_DEFAULT,
+    hooks::WP_UPDATE_STREAMING_STATE_INTERNAL,
+    hooks::WP_HASHSET_FOR_EACH_STREAMING_DATA_FN,
+    hooks::ACTOR_GET_WORLD_FN,
+    hooks::GET_SHOOTER_GAME_MODE_FN,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.
