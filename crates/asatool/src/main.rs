@@ -8,6 +8,8 @@ mod pe;
 mod prof;
 mod query;
 mod recon;
+mod sdk;
+mod utoc;
 
 use std::env;
 use std::path::PathBuf;
@@ -26,6 +28,13 @@ fn usage() -> ! {
     eprintln!("    asatool callers <target> <rva_hex> [--depth 1|2]");
     eprintln!("    asatool cvar <target> <pattern> [--limit N]");
     eprintln!("    asatool abi-match <src_target> <dst_target> <src_rva_hex> [--top N]");
+    eprintln!("  IoStore (.utoc v8, <100 ms):");
+    eprintln!("    asatool utoc <server|client|path> [summary]");
+    eprintln!("    asatool utoc <server|client|path> find <pattern...> [--limit N]");
+    eprintln!("  UE 5.8.3 Runtime Reflection SDK (<20 ms; target/asatool-index/sdk-{{server,client}}.json):");
+    eprintln!("    asatool class <server|client|path> <pattern> [--limit N]");
+    eprintln!("    asatool field <server|client|path> <Class::Field|pattern> [--limit N]");
+    eprintln!("    asatool ufunc <server|client|path> <Class::Func|pattern> [--limit N]");
     eprintln!("  Direct / live:");
     eprintln!("    asatool recon <target>");
     eprintln!("    asatool globals <target>");
@@ -171,6 +180,93 @@ fn main() {
                 i += 1;
             }
             query::run_abi_match(&src_path, &dst_path, src_rva, top_n)
+        }
+        "utoc" => {
+            if args.len() < 2 {
+                usage();
+            }
+            let path = utoc::resolve_utoc_target(&args[1]);
+            let sub = args.get(2).map(|s| s.as_str()).unwrap_or("summary");
+            match sub {
+                "summary" => utoc::run_utoc_summary(&path),
+                "find" => {
+                    let mut limit = 50usize;
+                    let mut patterns = Vec::new();
+                    let mut i = 3;
+                    while i < args.len() {
+                        if args[i] == "--limit" {
+                            i += 1;
+                            limit = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(50);
+                        } else {
+                            patterns.push(args[i].clone());
+                        }
+                        i += 1;
+                    }
+                    if patterns.is_empty() {
+                        usage();
+                    }
+                    utoc::run_utoc_find(&path, &patterns, limit)
+                }
+                _ => usage(),
+            }
+        }
+        "class" | "field" | "ufunc" => {
+            if args.len() < 3 {
+                usage();
+            }
+            let cmd = args[0].as_str();
+            let sdk_path = sdk::resolve_sdk_target(&args[1]);
+            let mut limit = 40usize;
+            let mut pat_parts = Vec::new();
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--limit" {
+                    i += 1;
+                    limit = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(40);
+                } else {
+                    pat_parts.push(args[i].as_str());
+                }
+                i += 1;
+            }
+            if pat_parts.is_empty() {
+                usage();
+            }
+            let pat = pat_parts.join(" ");
+            match cmd {
+                "class" => sdk::run_sdk_class(&sdk_path, &pat, limit),
+                "field" => sdk::run_sdk_field(&sdk_path, &pat, limit),
+                "ufunc" => sdk::run_sdk_ufunc(&sdk_path, &pat, limit),
+                _ => unreachable!(),
+            }
+        }
+        "sdk" => {
+            if args.len() < 4 {
+                usage();
+            }
+            let sub = args[1].as_str();
+            let sdk_path = sdk::resolve_sdk_target(&args[2]);
+            let mut limit = 40usize;
+            let mut pat_parts = Vec::new();
+            let mut i = 3;
+            while i < args.len() {
+                if args[i] == "--limit" {
+                    i += 1;
+                    limit = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(40);
+                } else {
+                    pat_parts.push(args[i].as_str());
+                }
+                i += 1;
+            }
+            if pat_parts.is_empty() {
+                usage();
+            }
+            let pat = pat_parts.join(" ");
+            match sub {
+                "class" => sdk::run_sdk_class(&sdk_path, &pat, limit),
+                "field" => sdk::run_sdk_field(&sdk_path, &pat, limit),
+                "ufunc" => sdk::run_sdk_ufunc(&sdk_path, &pat, limit),
+                _ => usage(),
+            }
         }
         "recon" => {
             let path = args.get(1).map(|s| resolve_target(s)).unwrap_or_else(|| usage());

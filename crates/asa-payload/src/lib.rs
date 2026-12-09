@@ -9,6 +9,7 @@ pub mod mem_audit;
 pub mod mem_fixes;
 pub mod perf_fixes;
 pub mod profiler;
+pub mod sdk_dump;
 pub mod telemetry;
 pub mod uobject_census;
 pub mod visibility;
@@ -65,6 +66,10 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
         telemetry::install(h, !enable_fixes);
     }
 
+    if build_match && std::env::var("ASA_DUMP_SDK").ok().as_deref() == Some("1") {
+        sdk_dump::install(h);
+    }
+
     // Start GameThread stack & stall profiler when ASA_PROFILE_OUT is set.
     if let Ok(out_str) = std::env::var("ASA_PROFILE_OUT") {
         if !out_str.is_empty() {
@@ -104,6 +109,7 @@ pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     mem_fixes::flush_stats(false);
     telemetry::flush();
     profiler::stop_profiler();
+    sdk_dump::shutdown();
     mem_audit::shutdown();
     0
 }
