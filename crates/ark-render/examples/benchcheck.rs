@@ -183,6 +183,16 @@ const CLIENT_CPUFIX_NEEDED: &[&str] = &[
     "?StaticClass@APrimalWheeledVehicleCharacter@@SAPEAVUClass@@XZ",
     "?SetCollisionResponseToChannel@UPrimitiveComponent@@QEAAXW4ECollisionChannel@@W4ECollisionResponse@@@Z",
     "?ClientAdjustPosition_Implementation@UCharacterMovementComponent@@UEAAXMVFVector@@0PEAVUPrimitiveComponent@@VFName@@_N3E@Z",
+    // loadfix/stream_file.rs & file_index.rs (thin-client VFS streaming hooks)
+    "??_7FWindowsPlatformFile@@6B@",
+    "?FileExists@FWindowsPlatformFile@@UEAA_NPEB_W@Z",
+    "?DirectoryExists@FWindowsPlatformFile@@UEAA_NPEB_W@Z",
+    "?FileSize@FWindowsPlatformFile@@UEAA_JPEB_W@Z",
+    "?IsReadOnly@FWindowsPlatformFile@@UEAA_NPEB_W@Z",
+    "?GetTimeStamp@FWindowsPlatformFile@@UEAA?AUFDateTime@@PEB_W@Z",
+    "?GetAccessTimeStamp@FWindowsPlatformFile@@UEAA?AUFDateTime@@PEB_W@Z",
+    "?OpenRead@FWindowsPlatformFile@@UEAAPEAVIFileHandle@@PEB_W@Z",
+    "?IterateDirectory@FWindowsPlatformFile@@UEAA_NPEB_WAEAVFDirectoryVisitor@IPlatformFile@@@Z",
 ];
 const CLIENT_CPUFIX_PROLOGUES: &[(&str, &[u8])] = &[
     // hitreg.rs arrow impacts, bench.rs `fight` melee hit effects, dino_collision.rs rubberband telemetry

@@ -28,12 +28,20 @@ type FileSizeFn = unsafe extern "system" fn(*mut c_void, *const u16) -> i64;
 /// MSVC x64 `virtual FDateTime FWindowsPlatformFile::GetTimeStamp(const TCHAR*)`:
 /// 8-byte `FDateTime` is returned via hidden `sret` pointer in `RDX` (`out`), returning `out` in `RAX`.
 type GetTimeStampFn = unsafe extern "system" fn(*mut c_void, *mut i64, *const u16) -> *mut i64;
+/// `virtual bool FWindowsPlatformFile::IterateDirectory(const TCHAR* Directory, FDirectoryVisitor& Visitor)`.
+type IterateDirectoryFn = unsafe extern "system" fn(*mut c_void, *const u16, *mut c_void) -> bool;
+/// Verified in `ShooterGame.exe` (`022a3cd6: call qword ptr [r9]`): `IPlatformFile::FDirectoryVisitor::Visit`
+/// sits at vtable slot 0 (no virtual dtor slot in UE4.5!).
+type DirectoryVisitorVisitFn = unsafe extern "system" fn(*mut c_void, *const u16, bool) -> bool;
 
 static ORIG_FILE_EXISTS: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_DIR_EXISTS: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_FILE_SIZE: OnceLock<FileSizeFn> = OnceLock::new();
+static ORIG_IS_READ_ONLY: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_GET_TIMESTAMP: OnceLock<GetTimeStampFn> = OnceLock::new();
+static ORIG_GET_ACCESS_TIMESTAMP: OnceLock<GetTimeStampFn> = OnceLock::new();
 static ORIG_OPEN_READ: OnceLock<OpenReadFn> = OnceLock::new();
+static ORIG_ITERATE_DIRECTORY: OnceLock<IterateDirectoryFn> = OnceLock::new();
 static ORIG_DELETE_FILE: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_MOVE_FILE: OnceLock<MoveFileFn> = OnceLock::new();
 static ORIG_OPEN_WRITE: OnceLock<OpenWriteFn> = OnceLock::new();
@@ -226,6 +234,7 @@ pub(crate) fn split_parent_leaf(norm: &str) -> Option<(&str, &str)> {
 /// Pure fast-miss decision for `OpenRead`, `FileSize`, and `GetTimeStamp`: returns `true` only
 /// when `raw_path` resolves inside a read-only asset folder and the directory index proves the
 /// file does not exist (`Some(false)`).
+#[cfg(test)]
 pub(crate) fn should_fast_miss_open_read(
     raw_path: &str,
     base_dir: &str,
@@ -859,10 +868,16 @@ unsafe extern "system" fn file_exists_hook(this: *mut c_void, path: *const u16) 
         if let Some(norm) = normalize_path(&raw, base) {
             if is_indexable_asset_path(&norm) {
                 if let Some(ans) = lookup_indexed(&norm, false) {
-                    if ans && is_prewarmable_asset(&norm) {
-                        enqueue_prewarm(std::iter::once(norm));
+                    if ans {
+                        if is_prewarmable_asset(&norm) {
+                            enqueue_prewarm(std::iter::once(norm));
+                        }
+                        return true;
                     }
-                    return ans;
+                    if super::stream_file::is_active() && super::stream_file::file_exists(&norm) {
+                        return true;
+                    }
+                    return false;
                 }
             }
         }
@@ -875,7 +890,13 @@ unsafe extern "system" fn dir_exists_hook(this: *mut c_void, path: *const u16) -
         if let Some(norm) = normalize_path(&raw, base) {
             if is_indexable_asset_path(&norm) {
                 if let Some(ans) = lookup_indexed(&norm, true) {
-                    return ans;
+                    if ans {
+                        return true;
+                    }
+                    if super::stream_file::is_active() && super::stream_file::dir_exists(&norm) {
+                        return true;
+                    }
+                    return false;
                 }
             }
         }
@@ -891,6 +912,11 @@ unsafe extern "system" fn file_size_hook(this: *mut c_void, path: *const u16) ->
                     return len;
                 }
                 if lookup_indexed(&norm, false) == Some(false) {
+                    if super::stream_file::is_active() {
+                        if let Some(sz) = super::stream_file::file_size(&norm) {
+                            return sz;
+                        }
+                    }
                     FILE_SIZE_FAST_MISSES.fetch_add(1, Relaxed);
                     return -1;
                 }
@@ -900,21 +926,69 @@ unsafe extern "system" fn file_size_hook(this: *mut c_void, path: *const u16) ->
     unsafe { ORIG_FILE_SIZE.get().unwrap()(this, path) }
 }
 
+unsafe extern "system" fn is_read_only_hook(this: *mut c_void, path: *const u16) -> bool {
+    if super::stream_file::is_active() {
+        if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
+            if let Some(norm) = normalize_path(&raw, base) {
+                if is_indexable_asset_path(&norm)
+                    && lookup_indexed(&norm, false) == Some(false)
+                    && super::stream_file::file_exists(&norm)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    unsafe { ORIG_IS_READ_ONLY.get().unwrap()(this, path) }
+}
+
 unsafe extern "system" fn get_timestamp_hook(
     this: *mut c_void,
     out: *mut i64,
     path: *const u16,
 ) -> *mut i64 {
     if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
-        if should_fast_miss_open_read(&raw, base, |norm| lookup_indexed(norm, false)) {
-            TIMESTAMP_FAST_MISSES.fetch_add(1, Relaxed);
-            if !out.is_null() {
-                unsafe { *out = 0 };
+        if let Some(norm) = normalize_path(&raw, base) {
+            if is_indexable_asset_path(&norm) && lookup_indexed(&norm, false) == Some(false) {
+                if super::stream_file::is_active() {
+                    if let Some(ticks) = super::stream_file::get_timestamp(&norm) {
+                        if !out.is_null() {
+                            unsafe { *out = ticks };
+                        }
+                        return out;
+                    }
+                }
+                TIMESTAMP_FAST_MISSES.fetch_add(1, Relaxed);
+                if !out.is_null() {
+                    unsafe { *out = 0 };
+                }
+                return out;
             }
-            return out;
         }
     }
     unsafe { ORIG_GET_TIMESTAMP.get().unwrap()(this, out, path) }
+}
+
+unsafe extern "system" fn get_access_timestamp_hook(
+    this: *mut c_void,
+    out: *mut i64,
+    path: *const u16,
+) -> *mut i64 {
+    if super::stream_file::is_active() {
+        if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
+            if let Some(norm) = normalize_path(&raw, base) {
+                if is_indexable_asset_path(&norm) && lookup_indexed(&norm, false) == Some(false) {
+                    if let Some(ticks) = super::stream_file::get_timestamp(&norm) {
+                        if !out.is_null() {
+                            unsafe { *out = ticks };
+                        }
+                        return out;
+                    }
+                }
+            }
+        }
+    }
+    unsafe { ORIG_GET_ACCESS_TIMESTAMP.get().unwrap()(this, out, path) }
 }
 
 unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) -> *mut c_void {
@@ -923,6 +997,13 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
         if let Some(norm) = normalize_path(&raw, base) {
             if is_indexable_asset_path(&norm) {
                 if lookup_indexed(&norm, false) == Some(false) {
+                    if super::stream_file::is_active() {
+                        let handle = super::stream_file::open_read(&norm);
+                        if !handle.is_null() {
+                            record_asset_opened(&norm);
+                            return handle;
+                        }
+                    }
                     OPEN_READ_FAST_MISSES.fetch_add(1, Relaxed);
                     return std::ptr::null_mut();
                 }
@@ -948,6 +1029,124 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
         }
     }
     unsafe { ORIG_OPEN_READ.get().unwrap()(this, path) }
+}
+
+/// Scans a local directory preserving original Windows filename casing (returns `None` if absent).
+fn scan_dir_orig_case(dir: &str) -> Option<Vec<(String, bool)>> {
+    const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+    const INVALID_HANDLE: *mut c_void = -1isize as *mut c_void;
+    let mut pattern: Vec<u16> = dir.encode_utf16().collect();
+    pattern.push(b'\\' as u16);
+    pattern.push(b'*' as u16);
+    pattern.push(0);
+    let mut data: Win32FindDataW = unsafe { std::mem::zeroed() };
+    let h = unsafe { FindFirstFileW(pattern.as_ptr(), &mut data) };
+    if h == INVALID_HANDLE || h.is_null() {
+        return None;
+    }
+    let mut out = Vec::new();
+    loop {
+        let len = data
+            .file_name
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(data.file_name.len());
+        let name = String::from_utf16_lossy(&data.file_name[..len]);
+        if name != "." && name != ".." {
+            let is_dir = (data.file_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            out.push((name, is_dir));
+        }
+        if unsafe { FindNextFileW(h, &mut data) } == 0 {
+            break;
+        }
+    }
+    unsafe { FindClose(h) };
+    Some(out)
+}
+
+/// Invokes `IPlatformFile::FDirectoryVisitor::Visit(const TCHAR*, bool)` via verified vtable slot 0.
+#[inline]
+unsafe fn call_directory_visitor(visitor: *mut c_void, full_path: &str, is_dir: bool) -> bool {
+    if visitor.is_null() {
+        return false;
+    }
+    let vtable = unsafe { *(visitor as *const *const DirectoryVisitorVisitFn) };
+    if vtable.is_null() {
+        return false;
+    }
+    let visit_fn = unsafe { *vtable };
+    let wide: Vec<u16> = full_path.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { visit_fn(visitor, wide.as_ptr(), is_dir) }
+}
+
+/// Merges local and virtual directory entries without duplicates, preserving caller's prefix
+/// (`prefix/LeafName`) matching `FWindowsPlatformFile::IterateDirectory` (`022a36a0`).
+pub(crate) fn merge_and_visit_dir<F>(
+    raw_dir: &str,
+    local_entries: Option<&[(String, bool)]>,
+    virtual_entries: Option<&[ark_stream::origin::DirChild]>,
+    mut visit: F,
+) -> bool
+where
+    F: FnMut(&str, bool) -> bool,
+{
+    if local_entries.is_none() && virtual_entries.is_none() {
+        return false;
+    }
+    let prefix = raw_dir.trim_end_matches(['/', '\\']);
+    let mut seen: HashSet<String> = HashSet::new();
+    if let Some(locals) = local_entries {
+        for (name, is_dir) in locals {
+            if seen.insert(name.to_ascii_lowercase()) {
+                let full = if prefix.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{prefix}/{name}")
+                };
+                if !visit(&full, *is_dir) {
+                    return false;
+                }
+            }
+        }
+    }
+    if let Some(virts) = virtual_entries {
+        for child in virts {
+            if seen.insert(child.lower_name.clone()) {
+                let full = if prefix.is_empty() {
+                    child.name.clone()
+                } else {
+                    format!("{prefix}/{}", child.name)
+                };
+                if !visit(&full, child.is_dir) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+unsafe extern "system" fn iterate_directory_hook(
+    this: *mut c_void,
+    dir: *const u16,
+    visitor: *mut c_void,
+) -> bool {
+    if super::stream_file::is_active() {
+        if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(dir, 1024)) {
+            if let Some(norm) = normalize_path(&raw, base) {
+                if let Some(virts) = super::stream_file::list_dir(&norm) {
+                    let locals = scan_dir_orig_case(&norm);
+                    return merge_and_visit_dir(
+                        &raw,
+                        locals.as_deref(),
+                        Some(virts),
+                        |full, is_dir| unsafe { call_directory_visitor(visitor, full, is_dir) },
+                    );
+                }
+            }
+        }
+    }
+    unsafe { ORIG_ITERATE_DIRECTORY.get().unwrap()(this, dir, visitor) }
 }
 
 fn maybe_invalidate_path(path: *const u16) {
@@ -1014,11 +1213,20 @@ pub(super) fn install() {
         patch("?FileSize@FWindowsPlatformFile@@UEAA_JPEB_W@Z", file_size_hook as FileSizeFn as usize, &|f| {
             let _ = ORIG_FILE_SIZE.set(std::mem::transmute::<usize, FileSizeFn>(f));
         });
+        patch("?IsReadOnly@FWindowsPlatformFile@@UEAA_NPEB_W@Z", is_read_only_hook as PathBoolFn as usize, &|f| {
+            let _ = ORIG_IS_READ_ONLY.set(std::mem::transmute::<usize, PathBoolFn>(f));
+        });
         patch("?GetTimeStamp@FWindowsPlatformFile@@UEAA?AUFDateTime@@PEB_W@Z", get_timestamp_hook as GetTimeStampFn as usize, &|f| {
             let _ = ORIG_GET_TIMESTAMP.set(std::mem::transmute::<usize, GetTimeStampFn>(f));
         });
+        patch("?GetAccessTimeStamp@FWindowsPlatformFile@@UEAA?AUFDateTime@@PEB_W@Z", get_access_timestamp_hook as GetTimeStampFn as usize, &|f| {
+            let _ = ORIG_GET_ACCESS_TIMESTAMP.set(std::mem::transmute::<usize, GetTimeStampFn>(f));
+        });
         patch("?OpenRead@FWindowsPlatformFile@@UEAAPEAVIFileHandle@@PEB_W@Z", open_read_hook as OpenReadFn as usize, &|f| {
             let _ = ORIG_OPEN_READ.set(std::mem::transmute::<usize, OpenReadFn>(f));
+        });
+        patch("?IterateDirectory@FWindowsPlatformFile@@UEAA_NPEB_WAEAVFDirectoryVisitor@IPlatformFile@@@Z", iterate_directory_hook as IterateDirectoryFn as usize, &|f| {
+            let _ = ORIG_ITERATE_DIRECTORY.set(std::mem::transmute::<usize, IterateDirectoryFn>(f));
         });
         patch("?DeleteFile@FWindowsPlatformFile@@UEAA_NPEB_W@Z", delete_file_hook as PathBoolFn as usize, &|f| {
             let _ = ORIG_DELETE_FILE.set(std::mem::transmute::<usize, PathBoolFn>(f));
@@ -1149,5 +1357,91 @@ mod tests {
         assert!(q.push_front(mod_uexp.clone()));
         assert_eq!(q.pop().as_deref(), Some(mod_uexp.as_str()));
         assert_eq!(q.pop().as_deref(), Some(bg.as_str()));
+    }
+
+    #[test]
+    fn iterate_directory_merges_local_and_virtual_via_slot0_visitor_without_dups() {
+        #[repr(C)]
+        struct MockVisitorVtable {
+            visit: DirectoryVisitorVisitFn,
+        }
+        #[repr(C)]
+        struct MockVisitor {
+            vtable: *const MockVisitorVtable,
+            seen: Vec<(String, bool)>,
+            stop_after: usize,
+        }
+        unsafe extern "system" fn mock_visit(
+            this: *mut c_void,
+            path: *const u16,
+            is_dir: bool,
+        ) -> bool {
+            let v = unsafe { &mut *(this as *mut MockVisitor) };
+            let s = wide_ptr_to_string(path, 512).unwrap_or_default();
+            v.seen.push((s, is_dir));
+            v.seen.len() < v.stop_after
+        }
+        static VT: MockVisitorVtable = MockVisitorVtable { visit: mock_visit };
+
+        let locals = vec![
+            ("Cookinfo.bin".to_string(), false),
+            ("Splash".to_string(), true),
+        ];
+        let virts = vec![
+            ark_stream::origin::DirChild {
+                name: "cookinfo.bin".into(),
+                lower_name: "cookinfo.bin".into(),
+                is_dir: false,
+            },
+            ark_stream::origin::DirChild {
+                name: "PrimalEarth".into(),
+                lower_name: "primalearth".into(),
+                is_dir: true,
+            },
+            ark_stream::origin::DirChild {
+                name: "Maps".into(),
+                lower_name: "maps".into(),
+                is_dir: true,
+            },
+        ];
+
+        let mut visitor = MockVisitor {
+            vtable: &VT,
+            seen: Vec::new(),
+            stop_after: 100,
+        };
+        let vptr = (&mut visitor as *mut MockVisitor).cast::<c_void>();
+        let ok = merge_and_visit_dir(
+            "../../../ShooterGame/Content/",
+            Some(&locals),
+            Some(&virts),
+            |full, is_dir| unsafe { call_directory_visitor(vptr, full, is_dir) },
+        );
+        assert!(ok);
+        assert_eq!(
+            visitor.seen,
+            vec![
+                ("../../../ShooterGame/Content/Cookinfo.bin".into(), false),
+                ("../../../ShooterGame/Content/Splash".into(), true),
+                ("../../../ShooterGame/Content/PrimalEarth".into(), true),
+                ("../../../ShooterGame/Content/Maps".into(), true),
+            ]
+        );
+
+        // Early stop when Visit returns false must abort iteration and return false.
+        let mut stopper = MockVisitor {
+            vtable: &VT,
+            seen: Vec::new(),
+            stop_after: 2,
+        };
+        let sptr = (&mut stopper as *mut MockVisitor).cast::<c_void>();
+        let ok2 = merge_and_visit_dir(
+            "../../../ShooterGame/Content",
+            Some(&locals),
+            Some(&virts),
+            |full, is_dir| unsafe { call_directory_visitor(sptr, full, is_dir) },
+        );
+        assert!(!ok2);
+        assert_eq!(stopper.seen.len(), 2);
     }
 }
