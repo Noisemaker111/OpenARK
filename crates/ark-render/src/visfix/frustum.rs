@@ -1,80 +1,13 @@
-//! Fused SSE2 parallel FrustumCull replacement and FGroundClutterSceneProxy tracker.
+//! Fused SSE2 parallel FrustumCull replacement, camera-view oracle publisher, and FGroundClutterSceneProxy tracker.
 use super::*;
+use crate::vis_oracle::math::{PlaneGroup, frustum_intersect_sphere_box_sse2};
 
-#[derive(Clone, Copy)]
-struct PlaneGroup {
-    px: [f32; 4],
-    py: [f32; 4],
-    pz: [f32; 4],
-    pw: [f32; 4],
-    abs_px: [f32; 4],
-    abs_py: [f32; 4],
-    abs_pz: [f32; 4],
-}
-
-impl PlaneGroup {
-    #[inline]
-    fn from_permuted(px: [f32; 4], py: [f32; 4], pz: [f32; 4], pw: [f32; 4]) -> Self {
-        Self {
-            px,
-            py,
-            pz,
-            pw,
-            abs_px: [px[0].abs(), px[1].abs(), px[2].abs(), px[3].abs()],
-            abs_py: [py[0].abs(), py[1].abs(), py[2].abs(), py[3].abs()],
-            abs_pz: [pz[0].abs(), pz[1].abs(), pz[2].abs(), pz[3].abs()],
-        }
-    }
-}
-
-/// Fused SSE2 `IntersectSphere` + `IntersectBox` against pre-transposed 4-plane groups.
-/// Computes `dot = px*ox + py*oy + pz*oz - pw` ONCE per 4-plane group (instead of twice in UE4)
-/// and uses precomputed `|px|, |py|, |pz|`.
-#[inline]
-unsafe fn frustum_intersect_sphere_box_sse2(
-    groups: &[PlaneGroup],
-    origin: [f32; 3],
-    radius: f32,
-    extent: [f32; 3],
-) -> bool {
-    unsafe {
-        let ox = _mm_set1_ps(origin[0]);
-        let oy = _mm_set1_ps(origin[1]);
-        let oz = _mm_set1_ps(origin[2]);
-        let rad = _mm_set1_ps(radius);
-        let ex = _mm_set1_ps(extent[0].abs());
-        let ey = _mm_set1_ps(extent[1].abs());
-        let ez = _mm_set1_ps(extent[2].abs());
-
-        for g in groups {
-            let px = _mm_loadu_ps(g.px.as_ptr());
-            let py = _mm_loadu_ps(g.py.as_ptr());
-            let pz = _mm_loadu_ps(g.pz.as_ptr());
-            let pw = _mm_loadu_ps(g.pw.as_ptr());
-
-            let dot = _mm_sub_ps(
-                _mm_add_ps(_mm_add_ps(_mm_mul_ps(px, ox), _mm_mul_ps(py, oy)), _mm_mul_ps(pz, oz)),
-                pw,
-            );
-            // Sphere test: culled if any(radius < dot)
-            if _mm_movemask_ps(_mm_cmplt_ps(rad, dot)) != 0 {
-                return false;
-            }
-            // Box test reusing `dot` and precomputed `|px|, |py|, |pz|`
-            let apx = _mm_loadu_ps(g.abs_px.as_ptr());
-            let apy = _mm_loadu_ps(g.abs_py.as_ptr());
-            let apz = _mm_loadu_ps(g.abs_pz.as_ptr());
-            let pushout = _mm_add_ps(
-                _mm_add_ps(_mm_mul_ps(apx, ex), _mm_mul_ps(apy, ey)),
-                _mm_mul_ps(apz, ez),
-            );
-            if _mm_movemask_ps(_mm_cmplt_ps(pushout, dot)) != 0 {
-                return false;
-            }
-        }
-        true
-    }
-}
+// FSceneView / FSceneViewFamily offsets for primary-view oracle publishing (PDB-verified).
+const VIEW_CAMERA_CUT_OFF: usize = 0x07D8;
+const VIEW_IS_GAME_VIEW_OFF: usize = 0x07E4;
+const VIEW_IS_SCENE_CAPTURE_OFF: usize = 0x07E7;
+const VIEW_IS_REFLECTION_CAPTURE_OFF: usize = 0x0808;
+const FAMILY_CURRENT_WORLD_TIME_OFF: usize = 0x0040;
 
 // ---------------------------------------------------------------------------
 // FGroundClutterSceneProxy tracking (sole `IsViewDependentMesh() == true` class)
@@ -365,6 +298,31 @@ pub(super) unsafe extern "C" fn hook_frustum_cull(scene: *const u8, view: *mut u
                 unsafe { *p.add(3) },
             ));
         }
+    }
+
+    // Publish primary game view frustum to the unified `[!CanSee] -> Zero Work` visibility oracle.
+    let is_game_view = unsafe { *view.add(VIEW_IS_GAME_VIEW_OFF) } != 0;
+    let is_scene_capture = unsafe { *view.add(VIEW_IS_SCENE_CAPTURE_OFF) } != 0;
+    let is_refl_capture = unsafe { *view.add(VIEW_IS_REFLECTION_CAPTURE_OFF) } != 0;
+    if is_game_view && !is_scene_capture && !is_refl_capture && total_groups > 0 {
+        let world_time = if !family.is_null() {
+            unsafe { *(family.add(FAMILY_CURRENT_WORLD_TIME_OFF) as *const f64) }
+        } else {
+            0.0
+        };
+        let camera_cut = unsafe { *view.add(VIEW_CAMERA_CUT_OFF) } != 0;
+        let pub_groups: &[PlaneGroup] = if heap_groups.is_empty() {
+            &inline_groups[..total_groups.min(MAX_INLINE_PLANE_GROUPS)]
+        } else {
+            &heap_groups
+        };
+        crate::vis_oracle::publish_camera_view(
+            view_origin,
+            pub_groups,
+            world_time,
+            camera_cut,
+            crate::vis_oracle::hooks::using_null_rhi(),
+        );
     }
 
     let mut ctx = FrustumCullCtx {
