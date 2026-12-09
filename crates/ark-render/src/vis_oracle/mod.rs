@@ -266,6 +266,11 @@ impl SnapshotSeqlock {
 static SNAPSHOT: SnapshotSeqlock = SnapshotSeqlock::new();
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
+/// Lock-free read of the latest published camera + shadow frustum snapshot (~15 ns).
+pub fn latest_snapshot() -> VisibilitySnapshot {
+    SNAPSHOT.read()
+}
+
 /// Per-frame Game Thread cache of the snapshot + local-player exemption pointers so we read the
 /// seqlock and local-player chain ONCE per Game Thread frame rather than per component.
 pub(crate) struct GtFrameCache {

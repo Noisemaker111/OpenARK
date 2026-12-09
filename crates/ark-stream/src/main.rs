@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use ark_stream::chunker::{chunk_ranges, compress_chunk, CasStore, ChunkMode, DEFAULT_ZSTD_LEVEL};
+use ark_stream::origin::{OriginIndex, OriginServerHandle, WireCodec};
 use ark_stream::server::{AssetServerHandle, NetProfile};
 use ark_stream::vfs::VirtualPlatformFile;
 use ark_stream::{hex_hash, StageMetric};
@@ -484,6 +485,62 @@ fn run_bench(ark_root: &Path, max_mib: usize, cache_mib: usize) {
     let _ = fs::remove_dir_all(&tmp_cache);
 }
 
+fn run_serve(ark_root: &Path, bind: &str, skip_sm4: bool, server_cache_mb: usize, codec: WireCodec) {
+    let index = match OriginIndex::scan(ark_root, skip_sm4) {
+        Ok(i) => Arc::new(i),
+        Err(e) => {
+            eprintln!("ark-stream serve: failed to scan {}: {e}", ark_root.display());
+            std::process::exit(1);
+        }
+    };
+    let srv = match OriginServerHandle::start_with_codec(
+        index,
+        bind,
+        NetProfile::LAN,
+        server_cache_mb * 1024 * 1024,
+        codec,
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("ark-stream serve: failed to bind {bind}: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!(
+        "READY {} files={} raw_gb={:.2} catalog_kb={:.1} scan_ms={:.0} skip_sm4={} codec={:?}",
+        srv.addr,
+        srv.file_count,
+        srv.total_raw_bytes as f64 / 1e9,
+        srv.catalog_wire_bytes as f64 / 1024.0,
+        srv.scan_ms,
+        skip_sm4,
+        codec,
+    );
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+
+    // Keep serving until stdin closes or process is terminated; emit periodic stats when active.
+    let mut last_blocks = 0u64;
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let blks = srv.stats.blocks_sent.load(std::sync::atomic::Ordering::Relaxed);
+        if blks != last_blocks {
+            last_blocks = blks;
+            let rpcs = srv.stats.rpcs_handled.load(std::sync::atomic::Ordering::Relaxed);
+            let raw = srv.stats.raw_bytes_sent.load(std::sync::atomic::Ordering::Relaxed);
+            let wire = srv.stats.wire_bytes_sent.load(std::sync::atomic::Ordering::Relaxed);
+            let hits = srv.stats.cache_hits.load(std::sync::atomic::Ordering::Relaxed);
+            let hints = srv.stats.spatial_hints.load(std::sync::atomic::Ordering::Relaxed);
+            println!(
+                "STATS rpcs={rpcs} blocks={blks} raw_mb={:.2} wire_mb={:.2} ratio={:.2}x srv_hits={hits} spatial_hints={hints}",
+                raw as f64 / 1_048_576.0,
+                wire as f64 / 1_048_576.0,
+                raw as f64 / wire.max(1) as f64,
+            );
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).map(String::as_str).unwrap_or("bench");
@@ -491,6 +548,10 @@ fn main() {
     let mut max_mib = 160usize;
     let mut cache_mib = 24usize;
     let mut mb_per_group = 128usize;
+    let mut bind = String::from("127.0.0.1:17780");
+    let mut skip_sm4 = true;
+    let mut server_cache_mb = 128usize;
+    let mut codec = WireCodec::Lz4;
 
     let mut i = 2;
     while i < args.len() {
@@ -511,15 +572,40 @@ fn main() {
                 mb_per_group = args[i + 1].parse().unwrap_or(mb_per_group);
                 i += 2;
             }
+            "--bind" if i + 1 < args.len() => {
+                bind = args[i + 1].clone();
+                i += 2;
+            }
+            "--codec" if i + 1 < args.len() => {
+                codec = match args[i + 1].to_ascii_lowercase().as_str() {
+                    "zstd" => WireCodec::Zstd,
+                    "raw" => WireCodec::Raw,
+                    _ => WireCodec::Lz4,
+                };
+                i += 2;
+            }
+            "--include-sm4" => {
+                skip_sm4 = false;
+                i += 1;
+            }
+            "--skip-sm4" => {
+                skip_sm4 = true;
+                i += 1;
+            }
+            "--server-cache-mb" if i + 1 < args.len() => {
+                server_cache_mb = args[i + 1].parse().unwrap_or(server_cache_mb);
+                i += 2;
+            }
             _ => i += 1,
         }
     }
 
     match cmd {
+        "serve" => run_serve(&ark_root, &bind, skip_sm4, server_cache_mb, codec),
         "dedup" => run_dedup(&ark_root, mb_per_group),
         "bench" => run_bench(&ark_root, max_mib, cache_mib),
         _ => {
-            eprintln!("Usage: ark-stream <bench|dedup> [--ark-root PATH] [--max-mib 160] [--cache-mib 24] [--mb-per-group 128]");
+            eprintln!("Usage: ark-stream <serve|bench|dedup> [--ark-root PATH] [--bind 127.0.0.1:17780] [--skip-sm4|--include-sm4] [--max-mib 160] [--cache-mib 24] [--mb-per-group 128]");
             std::process::exit(2);
         }
     }

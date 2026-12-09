@@ -7,6 +7,7 @@
 
 pub mod cache;
 pub mod chunker;
+pub mod origin;
 pub mod protocol;
 pub mod server;
 pub mod vfs;

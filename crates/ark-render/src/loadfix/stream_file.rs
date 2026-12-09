@@ -1,0 +1,715 @@
+//! Opt-in live asset-streaming `IFileHandle` (`FStreamFileHandle`) backed by `ark_stream::origin`.
+//!
+//! Activated ONLY when `-arkstream=<host:port>` or `ARK_STREAM_URL=<host:port>` is set, so
+//! standard local installs pay a single predicted-not-taken `AtomicBool::load(Relaxed)` (0 overhead).
+//!
+//! When active, any asset missing from the local thin install (under `ShooterGame/Content`,
+//! `ShooterGame/SeekFreeContent`, `Engine/Content`, etc.) is served transparently via the
+//! verified 7-slot MSVC x64 `IFileHandle` vtable (`??_7FFileHandleWindows@@6B@`), backed by
+//! a bounded L1 RAM + L2 Zstd sparse disk LRU cache and `[!CanSee]`-prioritized predictive
+//! spatial prefetch fed from `crate::vis_oracle`.
+
+use std::ffi::c_void;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use ark_stream::origin::{
+    DirChild, OriginClient, OriginClientConfig, OriginClientMetrics, OriginFileHandle,
+};
+
+use crate::vis_oracle::VisibilitySnapshot;
+
+// ---------------------------------------------------------------------------
+// Exact 7-slot MSVC x64 `IFileHandle` vtable (verified via `pdbscan client vtable`)
+//
+// `??_7FFileHandleWindows@@6B@` (`0x04825d50`, 56 bytes = 7 slots):
+//   [0] void*   __vecDelDtor(unsigned int flags)
+//   [1] int64   Tell()
+//   [2] bool    Seek(int64 new_position)
+//   [3] bool    SeekFromEnd(int64 new_position_relative_to_end)
+//   [4] bool    Read(uint8* destination, int64 bytes_to_read)
+//   [5] bool    Write(const uint8* source, int64 bytes_to_write)
+//   [6] int64   Size()
+// ---------------------------------------------------------------------------
+
+#[repr(C)]
+struct IFileHandleVtable {
+    scalar_deleting_dtor: unsafe extern "system" fn(*mut FStreamFileHandle, u32) -> *mut c_void,
+    tell: unsafe extern "system" fn(*mut FStreamFileHandle) -> i64,
+    seek: unsafe extern "system" fn(*mut FStreamFileHandle, i64) -> bool,
+    seek_from_end: unsafe extern "system" fn(*mut FStreamFileHandle, i64) -> bool,
+    read: unsafe extern "system" fn(*mut FStreamFileHandle, *mut u8, i64) -> bool,
+    write: unsafe extern "system" fn(*mut FStreamFileHandle, *const u8, i64) -> bool,
+    size: unsafe extern "system" fn(*mut FStreamFileHandle) -> i64,
+}
+
+const _: () =
+    assert!(core::mem::size_of::<IFileHandleVtable>() == 7 * core::mem::size_of::<usize>());
+
+static STREAM_FILE_VTABLE: IFileHandleVtable = IFileHandleVtable {
+    scalar_deleting_dtor: stream_file_dtor,
+    tell: stream_file_tell,
+    seek: stream_file_seek,
+    seek_from_end: stream_file_seek_from_end,
+    read: stream_file_read,
+    write: stream_file_write,
+    size: stream_file_size,
+};
+
+static LIVE_STREAM_HANDLES: AtomicUsize = AtomicUsize::new(0);
+
+/// Rust-owned UE4 `IFileHandle` backed by `ark_stream::origin::OriginFileHandle`.
+///
+/// Matches the exact 7-slot MSVC x64 `FFileHandleWindows` ABI (`vtable` at offset 0).
+/// Live handles hold an `Arc<OriginClient>` inside `OriginFileHandle` so cache evictions
+/// or hot-swap deactivation never invalidate an in-flight UE4 reader.
+#[repr(C)]
+pub(crate) struct FStreamFileHandle {
+    vtable: *const IFileHandleVtable,
+    inner: Option<OriginFileHandle>,
+    counted: bool,
+}
+
+const _: () = assert!(core::mem::offset_of!(FStreamFileHandle, vtable) == 0);
+
+impl FStreamFileHandle {
+    pub(crate) fn into_raw(handle: OriginFileHandle) -> *mut c_void {
+        LIVE_STREAM_HANDLES.fetch_add(1, Ordering::Relaxed);
+        let boxed = Box::new(Self {
+            vtable: &STREAM_FILE_VTABLE,
+            inner: Some(handle),
+            counted: true,
+        });
+        Box::into_raw(boxed).cast::<c_void>()
+    }
+
+    #[inline]
+    fn release_accounting(&mut self) {
+        if self.counted {
+            self.counted = false;
+            LIVE_STREAM_HANDLES.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Drop for FStreamFileHandle {
+    fn drop(&mut self) {
+        self.release_accounting();
+    }
+}
+
+pub(crate) fn live_handle_count() -> usize {
+    LIVE_STREAM_HANDLES.load(Ordering::Relaxed)
+}
+
+unsafe extern "system" fn stream_file_dtor(this: *mut FStreamFileHandle, flags: u32) -> *mut c_void {
+    if this.is_null() {
+        return std::ptr::null_mut();
+    }
+    if (flags & 1) != 0 {
+        let boxed = unsafe { Box::from_raw(this) };
+        drop(boxed);
+    } else {
+        let h = unsafe { &mut *this };
+        h.inner = None;
+        h.release_accounting();
+    }
+    this.cast::<c_void>()
+}
+
+unsafe extern "system" fn stream_file_tell(this: *mut FStreamFileHandle) -> i64 {
+    if this.is_null() {
+        return -1;
+    }
+    unsafe { (*this).inner.as_ref().map_or(-1, OriginFileHandle::tell) }
+}
+
+unsafe extern "system" fn stream_file_seek(this: *mut FStreamFileHandle, new_pos: i64) -> bool {
+    if this.is_null() {
+        return false;
+    }
+    unsafe { (*this).inner.as_mut().is_some_and(|h| h.seek(new_pos)) }
+}
+
+unsafe extern "system" fn stream_file_seek_from_end(
+    this: *mut FStreamFileHandle,
+    rel_end: i64,
+) -> bool {
+    if this.is_null() {
+        return false;
+    }
+    unsafe { (*this).inner.as_mut().is_some_and(|h| h.seek_from_end(rel_end)) }
+}
+
+unsafe extern "system" fn stream_file_read(
+    this: *mut FStreamFileHandle,
+    dst: *mut u8,
+    bytes_to_read: i64,
+) -> bool {
+    if this.is_null() {
+        return false;
+    }
+    // Exact `FFileHandleWindows::Read` semantics: 0-byte read succeeds even with null dst.
+    if bytes_to_read == 0 {
+        return true;
+    }
+    if bytes_to_read < 0 || dst.is_null() {
+        return false;
+    }
+    let slice = unsafe { std::slice::from_raw_parts_mut(dst, bytes_to_read as usize) };
+    unsafe { (*this).inner.as_mut().is_some_and(|h| h.read(slice)) }
+}
+
+unsafe extern "system" fn stream_file_write(
+    _this: *mut FStreamFileHandle,
+    _src: *const u8,
+    _bytes_to_write: i64,
+) -> bool {
+    false
+}
+
+unsafe extern "system" fn stream_file_size(this: *mut FStreamFileHandle) -> i64 {
+    if this.is_null() {
+        return -1;
+    }
+    unsafe { (*this).inner.as_ref().map_or(-1, OriginFileHandle::size) }
+}
+
+// ---------------------------------------------------------------------------
+// Opt-in global streaming client lifecycle (0 overhead when disabled)
+// ---------------------------------------------------------------------------
+
+static STREAM_ACTIVE: AtomicBool = AtomicBool::new(false);
+static STREAM_CLIENT: OnceLock<Arc<OriginClient>> = OnceLock::new();
+static LAST_MILESTONE_MAP: OnceLock<Mutex<String>> = OnceLock::new();
+static LOGGED_MENU: AtomicBool = AtomicBool::new(false);
+static LOGGED_SPAWN: AtomicBool = AtomicBool::new(false);
+
+struct SpatialTracker {
+    last_pos: Option<[f32; 3]>,
+    last_ms: u64,
+}
+
+static SPATIAL_TRACKER: OnceLock<Mutex<SpatialTracker>> = OnceLock::new();
+static SPATIAL_HINTS_SENT: AtomicU64 = AtomicU64::new(0);
+
+#[inline]
+pub fn is_active() -> bool {
+    STREAM_ACTIVE.load(Ordering::Relaxed)
+}
+
+fn resolve_stream_url_from(cmd_switch: Option<String>, env_val: Option<String>) -> Option<String> {
+    for candidate in [cmd_switch, env_val].into_iter().flatten() {
+        let t = candidate.trim();
+        if !t.is_empty() && !t.eq_ignore_ascii_case("off") && !t.eq_ignore_ascii_case("0") {
+            return Some(t.to_string());
+        }
+    }
+    None
+}
+
+fn resolve_stream_url() -> Option<String> {
+    if crate::has_switch("-noarkstream") {
+        return None;
+    }
+    resolve_stream_url_from(
+        crate::ue::switch_value("-arkstream="),
+        std::env::var("ARK_STREAM_URL").ok(),
+    )
+}
+
+fn parse_mb_opt(switch_prefix: &str, env_key: &str, default_mb: usize) -> usize {
+    if let Some(v) = crate::ue::switch_value(switch_prefix) {
+        if let Ok(n) = v.trim().parse::<usize>() {
+            return n;
+        }
+    }
+    if let Ok(v) = std::env::var(env_key) {
+        if let Ok(n) = v.trim().parse::<usize>() {
+            return n;
+        }
+    }
+    default_mb
+}
+
+/// Connects to the opt-in `ark-stream` origin server if `-arkstream=<url>` or `ARK_STREAM_URL` is set.
+/// Returns immediately with zero allocations and zero network I/O when disabled.
+pub(super) fn install() {
+    let Some(server_url) = resolve_stream_url() else {
+        return;
+    };
+    if STREAM_CLIENT.get().is_some() {
+        STREAM_ACTIVE.store(true, Ordering::Release);
+        return;
+    }
+
+    let cache_dir = crate::ue::switch_value("-arkstreamcache=")
+        .or_else(|| std::env::var("ARK_STREAM_CACHE_DIR").ok())
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::exe_dir().join("ark-stream-cache"));
+
+    let max_disk_mb = parse_mb_opt("-arkstreamcachemb=", "ARK_STREAM_CACHE_MB", 1024);
+    let max_ram_mb = parse_mb_opt("-arkstreamrammb=", "ARK_STREAM_RAM_MB", 256);
+    let base_dir = crate::exe_dir().to_string_lossy().replace('/', "\\");
+
+    let cfg = OriginClientConfig {
+        server_addr: server_url.clone(),
+        base_dir: Some(base_dir),
+        disk_cache_dir: Some(cache_dir.clone()),
+        max_ram_bytes: max_ram_mb.saturating_mul(1024 * 1024),
+        max_disk_bytes: max_disk_mb.saturating_mul(1024 * 1024),
+        read_ahead_blocks: 8,
+        enable_bg_prefetch: true,
+    };
+
+    let t0 = std::time::Instant::now();
+    match OriginClient::connect(cfg) {
+        Ok(client) => {
+            let m = client.metrics();
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let _ = STREAM_CLIENT.set(client);
+            STREAM_ACTIVE.store(true, Ordering::Release);
+            crate::log(&format!(
+                "ark-stream: connected to {server_url} in {ms:.1} ms ({} virtual files, catalog {:.1} KiB wire, L1={} MiB RAM, L2={} MiB disk @ {})",
+                m.catalog_files,
+                m.catalog_wire_bytes as f64 / 1024.0,
+                max_ram_mb,
+                max_disk_mb,
+                cache_dir.display(),
+            ));
+            crate::diag::event(
+                "stream_connected",
+                "ark-stream connected",
+                &format!(
+                    "\"catalog_files\":{},\"catalog_wire_bytes\":{},\"connect_ms\":{:.1},\"disk_cap_mb\":{},\"ram_cap_mb\":{}",
+                    m.catalog_files, m.catalog_wire_bytes, ms, max_disk_mb, max_ram_mb
+                ),
+            );
+        }
+        Err(e) => {
+            crate::log(&format!(
+                "ark-stream: failed to connect to {server_url}: {e} (falling back to local disk)"
+            ));
+        }
+    }
+}
+
+#[inline]
+fn client() -> Option<&'static Arc<OriginClient>> {
+    if !is_active() {
+        return None;
+    }
+    STREAM_CLIENT.get()
+}
+
+pub(crate) fn file_exists(norm_path: &str) -> bool {
+    client().is_some_and(|c| c.file_exists(norm_path))
+}
+
+pub(crate) fn dir_exists(norm_path: &str) -> bool {
+    client().is_some_and(|c| c.dir_exists(norm_path))
+}
+
+pub(crate) fn file_size(norm_path: &str) -> Option<i64> {
+    let c = client()?;
+    let sz = c.file_size(norm_path);
+    (sz >= 0).then_some(sz)
+}
+
+pub(crate) fn get_timestamp(norm_path: &str) -> Option<i64> {
+    client()?.get_timestamp(norm_path)
+}
+
+pub(crate) fn list_dir(norm_dir: &str) -> Option<&'static [DirChild]> {
+    client()?.list_dir(norm_dir)
+}
+
+pub(crate) fn open_read(norm_path: &str) -> *mut c_void {
+    let Some(c) = client() else {
+        return std::ptr::null_mut();
+    };
+    match c.open_read(norm_path) {
+        Some(fh) => FStreamFileHandle::into_raw(fh),
+        None => std::ptr::null_mut(),
+    }
+}
+
+#[allow(dead_code)]
+pub fn metrics() -> Option<OriginClientMetrics> {
+    client().map(|c| c.metrics())
+}
+
+fn format_metrics_json(tag: &str, map: &str, m: &OriginClientMetrics, disk_fs_bytes: u64) -> String {
+    format!(
+        "\"milestone\":\"{}\",\"map\":\"{}\",\"files_opened\":{},\"unique_files\":{},\"read_calls\":{},\"raw_served_bytes\":{},\"raw_fetched_bytes\":{},\"wire_fetched_bytes\":{},\"compression_ratio\":{:.2},\"hit_rate_pct\":{:.2},\"l1_hits\":{},\"l2_hits\":{},\"net_misses\":{},\"prefetch_blocks\":{},\"prefetch_hits\":{},\"l1_bytes\":{},\"l2_bytes\":{},\"l2_peak_bytes\":{},\"l2_fs_bytes\":{},\"l2_evictions\":{},\"rpc_rtts\":{},\"p50_us\":{},\"p95_us\":{},\"p99_us\":{},\"max_us\":{},\"spatial_hints\":{}",
+        tag,
+        map,
+        m.files_opened,
+        m.unique_files_opened,
+        m.read_calls,
+        m.raw_bytes_served,
+        m.raw_bytes_fetched,
+        m.wire_bytes_fetched,
+        m.compression_ratio(),
+        m.hit_rate_pct(),
+        m.l1_ram_hits,
+        m.l2_disk_hits,
+        m.net_misses,
+        m.prefetch_blocks,
+        m.prefetch_hits,
+        m.l1_bytes,
+        m.l2_bytes,
+        m.l2_peak_bytes,
+        disk_fs_bytes,
+        m.l2_evictions,
+        m.rpc_round_trips,
+        m.p50_us,
+        m.p95_us,
+        m.p99_us,
+        m.max_us,
+        SPATIAL_HINTS_SENT.load(Ordering::Relaxed),
+    )
+}
+
+fn log_milestone(tag: &str, map: &str) {
+    let Some(c) = client() else { return };
+    let m = c.metrics();
+    let fs_bytes = c.measure_disk_bytes_on_fs();
+    crate::log(&format!(
+        "ark-stream [{tag} map={map}]: opened={} ({} uniq) | served={:.2} MiB | fetched={:.2} MiB raw -> {:.2} MiB wire ({:.2}x) | hit={:.1}% (L1={}, L2={}, Net={}, Prefetch={}/{}) | L2={:.2} MiB (peak {:.2}, fs {:.2}, evict={}) | RTTs={} | lat p50={}us p95={}us p99={}us max={}us",
+        m.files_opened,
+        m.unique_files_opened,
+        m.raw_bytes_served as f64 / 1_048_576.0,
+        m.raw_bytes_fetched as f64 / 1_048_576.0,
+        m.wire_bytes_fetched as f64 / 1_048_576.0,
+        m.compression_ratio(),
+        m.hit_rate_pct(),
+        m.l1_ram_hits,
+        m.l2_disk_hits,
+        m.net_misses,
+        m.prefetch_hits,
+        m.prefetch_blocks,
+        m.l2_bytes as f64 / 1_048_576.0,
+        m.l2_peak_bytes as f64 / 1_048_576.0,
+        fs_bytes as f64 / 1_048_576.0,
+        m.l2_evictions,
+        m.rpc_round_trips,
+        m.p50_us,
+        m.p95_us,
+        m.p99_us,
+        m.max_us,
+    ));
+    let extra = format_metrics_json(tag, map, &m, fs_bytes);
+    crate::diag::event("stream_stats", &format!("stream milestone {tag}"), &extra);
+}
+
+/// Called from `bench/probe.rs` when map / loading / pawn state transitions.
+/// Logs exact streamed bytes & latency milestones at MainMenu and world spawn.
+pub fn on_game_context(map: &str, loading: bool, has_pawn: bool) {
+    if !is_active() {
+        return;
+    }
+    let last = LAST_MILESTONE_MAP.get_or_init(|| Mutex::new(String::new()));
+    if let Ok(mut g) = last.lock() {
+        if *g != map {
+            *g = map.to_string();
+        }
+    }
+    if !loading && map.eq_ignore_ascii_case("MainMenu") {
+        if !LOGGED_MENU.swap(true, Ordering::AcqRel) {
+            log_milestone("main_menu", map);
+        }
+    }
+    if !loading && has_pawn && !map.is_empty() && !map.eq_ignore_ascii_case("MainMenu") {
+        if !LOGGED_SPAWN.swap(true, Ordering::AcqRel) {
+            log_milestone("world_spawn", map);
+        }
+    }
+}
+
+/// Pure, unit-testable visibility-prioritized sublevel scorer combining `[!CanSee]` frustum
+/// checks with distance & predicted velocity:
+/// - Visible inside camera frustum (`in_camera_frustum`) receives a `4x` priority boost over
+///   `[!CanSee]` behind-camera zones so streaming bandwidth focuses on what the player sees!
+pub fn score_sublevel_for_prefetch(
+    snap: &VisibilitySnapshot,
+    sublevel_xy: (i32, i32),
+    pred_xy: (f32, f32),
+) -> (bool, f32) {
+    let dx = sublevel_xy.0 as f32 - pred_xy.0;
+    let dy = sublevel_xy.1 as f32 - pred_xy.1;
+    let dist = (dx * dx + dy * dy).sqrt();
+    // Sublevel tile half-extent ~100,000 cm (1 km tile)
+    let tile_center = [sublevel_xy.0 as f32, sublevel_xy.1 as f32, snap.view_origin[2]];
+    let in_view = snap.in_camera_frustum(tile_center, 141_421.0, [100_000.0, 100_000.0, 50_000.0]);
+    let effective_score = if in_view { dist * 0.25 } else { dist };
+    (in_view, effective_score)
+}
+
+/// Called periodically (~500 ms) from Game Thread (`bench/probe.rs`): combines player position
+/// and `vis_oracle::latest_snapshot()` camera frustum to drive predictive spatial prefetch.
+pub fn tick_spatial_prefetch(player_pos: Option<[f32; 3]>, active_map: &str) {
+    let Some(c) = client() else { return };
+    if active_map.is_empty() || active_map.eq_ignore_ascii_case("MainMenu") {
+        return;
+    }
+    let snap = crate::vis_oracle::latest_snapshot();
+    let pos = if snap.valid {
+        snap.view_origin
+    } else if let Some(p) = player_pos {
+        p
+    } else {
+        return;
+    };
+    if !pos[0].is_finite() || !pos[1].is_finite() {
+        return;
+    }
+
+    let now_ms = crate::diag::elapsed_ms();
+    let tracker = SPATIAL_TRACKER.get_or_init(|| {
+        Mutex::new(SpatialTracker {
+            last_pos: None,
+            last_ms: 0,
+        })
+    });
+    let (vx, vy) = {
+        let Ok(mut t) = tracker.lock() else { return };
+        let dt_ms = now_ms.saturating_sub(t.last_ms);
+        if t.last_pos.is_some() && dt_ms < 2000 {
+            return;
+        }
+        let vel = match t.last_pos {
+            Some(prev) if dt_ms > 0 => {
+                let dt_s = (dt_ms as f32) / 1000.0;
+                ((pos[0] - prev[0]) / dt_s, (pos[1] - prev[1]) / dt_s)
+            }
+            _ => (0.0, 0.0),
+        };
+        t.last_pos = Some(pos);
+        t.last_ms = now_ms;
+        vel
+    };
+
+    // Rank active map sublevels using `vis_oracle` camera frustum (`[!CanSee]` deprioritization)
+    // + 3-second velocity lookahead, then enqueue top visible/near-camera blocks non-blockingly.
+    let map_filter = active_map.to_ascii_lowercase();
+    let pred_xy = (pos[0] + vx * 3.0, pos[1] + vy * 3.0);
+    let candidates = c.sublevel_candidates(&map_filter);
+    if !candidates.is_empty() {
+        let mut ranked: Vec<(bool, f32, u32, u32)> = candidates
+            .into_iter()
+            .filter_map(|(fid, xy, n_blk)| {
+                let (in_view, score) = score_sublevel_for_prefetch(&snap, xy, pred_xy);
+                // Prioritize visible in-frustum sublevels or near-camera (<3.5 km) tiles
+                if in_view || score <= 350_000.0 {
+                    Some((in_view, score, fid, n_blk))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        ranked.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let mut blocks = Vec::with_capacity(12);
+        for (_, _, fid, n_blk) in ranked {
+            for b in 0..n_blk {
+                if blocks.len() >= 12 {
+                    break;
+                }
+                blocks.push((fid, b));
+            }
+            if blocks.len() >= 12 {
+                break;
+            }
+        }
+        if !blocks.is_empty() {
+            c.enqueue_prefetch_blocks(blocks);
+            SPATIAL_HINTS_SENT.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+    }
+
+    c.enqueue_spatial_hint(
+        pos[0] as i32,
+        pos[1] as i32,
+        vx as i32,
+        vy as i32,
+        350_000,
+        12,
+        map_filter,
+    );
+    SPATIAL_HINTS_SENT.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Logs final streaming telemetry and stops background prefetch threads on deactivation/exit.
+pub(super) fn on_deactivate() {
+    if !is_active() {
+        return;
+    }
+    let map = LAST_MILESTONE_MAP
+        .get()
+        .and_then(|m| m.lock().ok().map(|s| s.clone()))
+        .unwrap_or_default();
+    log_milestone("final", &map);
+    let live = live_handle_count();
+    if live > 0 {
+        crate::log(&format!("ark-stream: {live} live FStreamFileHandle(s) still held by UE4 across deactivate"));
+    }
+    if let Some(c) = STREAM_CLIENT.get() {
+        c.shutdown();
+    }
+    STREAM_ACTIVE.store(false, Ordering::Release);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_stream::origin::{OriginIndex, OriginServerHandle};
+    use ark_stream::server::NetProfile;
+    use crate::vis_oracle::math::PlaneGroup;
+    use sha2::{Digest, Sha256};
+
+    unsafe fn vtable_of(raw: *mut c_void) -> &'static IFileHandleVtable {
+        let h = raw.cast::<FStreamFileHandle>();
+        unsafe { &*(*h).vtable }
+    }
+
+    #[test]
+    fn stream_file_handle_vtable_matches_ue4_ifilehandle_abi_and_sha256_parity() {
+        let base = std::env::temp_dir().join(format!("ark-render-stream-vtable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("ARK");
+        let cache_dir = base.join("L2Cache");
+        let content_dir = root.join("ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps");
+        std::fs::create_dir_all(&content_dir).unwrap();
+
+        let payload: Vec<u8> = (0usize..(512 * 1024 + 173))
+            .map(|i| ((i.wrapping_mul(31) ^ (i >> 5)) & 0xff) as u8)
+            .collect();
+        let want_sha: [u8; 32] = Sha256::digest(&payload).into();
+        std::fs::write(content_dir.join("A1_Near_WIP.umap"), &payload).unwrap();
+
+        let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let mut srv = OriginServerHandle::start(idx, "127.0.0.1:0", NetProfile::LAN, 4 * 1024 * 1024).unwrap();
+
+        let cap_bytes = 200 * 1024;
+        let cli = OriginClient::connect(OriginClientConfig {
+            server_addr: srv.addr.to_string(),
+            base_dir: Some(format!(r"{}\ShooterGame\Binaries\Win64", root.display())),
+            disk_cache_dir: Some(cache_dir.clone()),
+            max_ram_bytes: 4 * 1024 * 1024,
+            max_disk_bytes: cap_bytes,
+            read_ahead_blocks: 2,
+            enable_bg_prefetch: false,
+        })
+        .unwrap();
+
+        let rel = "../../../ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/A1_Near_WIP.umap";
+        let fh = cli.open_read(rel).unwrap();
+        let before_live = live_handle_count();
+        let raw = FStreamFileHandle::into_raw(fh);
+        assert_eq!(live_handle_count(), before_live + 1);
+
+        let h = raw.cast::<FStreamFileHandle>();
+        let vt = unsafe { vtable_of(raw) };
+
+        // Exact 7-slot MSVC x64 IFileHandle ABI verification
+        assert_eq!(unsafe { (vt.size)(h) }, payload.len() as i64);
+        assert_eq!(unsafe { (vt.tell)(h) }, 0);
+        // Write always returns false
+        let dummy = [1u8, 2, 3];
+        assert!(!unsafe { (vt.write)(h, dummy.as_ptr(), 3) });
+        // 0-byte read returns true even with null dst
+        assert!(unsafe { (vt.read)(h, std::ptr::null_mut(), 0) });
+        // Negative or null non-zero read fails
+        let mut tmp = [0u8; 16];
+        assert!(!unsafe { (vt.read)(h, tmp.as_mut_ptr(), -1) });
+        assert!(!unsafe { (vt.read)(h, std::ptr::null_mut(), 8) });
+
+        // Read entire 512+ KiB file in UE4 1 KiB InternalPrecache slices & verify SHA-256
+        let mut full = Vec::with_capacity(payload.len());
+        let mut chunk = [0u8; 1024];
+        while (unsafe { (vt.tell)(h) } as usize) < payload.len() {
+            let rem = payload.len() - unsafe { (vt.tell)(h) } as usize;
+            let n = rem.min(chunk.len());
+            assert!(unsafe { (vt.read)(h, chunk.as_mut_ptr(), n as i64) });
+            full.extend_from_slice(&chunk[..n]);
+        }
+        assert_eq!(Sha256::digest(&full).as_slice(), &want_sha);
+        // EOF returns false
+        assert!(!unsafe { (vt.read)(h, chunk.as_mut_ptr(), 1) });
+
+        // Seek & SeekFromEnd edge cases + partial read near EOF
+        assert!(!unsafe { (vt.seek)(h, -1) });
+        assert!(!unsafe { (vt.seek_from_end)(h, 1) });
+        assert!(!unsafe { (vt.seek_from_end)(h, -(payload.len() as i64) - 1) });
+        assert!(unsafe { (vt.seek_from_end)(h, -12) });
+        assert_eq!(unsafe { (vt.tell)(h) }, (payload.len() - 12) as i64);
+        let mut tail = [0xEEu8; 20];
+        assert!(!unsafe { (vt.read)(h, tail.as_mut_ptr(), 20) });
+        assert_eq!(&tail[..12], &payload[payload.len() - 12..]);
+        assert_eq!(&tail[12..], &[0xEEu8; 8]);
+        assert_eq!(unsafe { (vt.tell)(h) }, payload.len() as i64);
+
+        // Scalar deleting destructor (flags = 1) frees handle and decrements count
+        let ret = unsafe { (vt.scalar_deleting_dtor)(h, 1) };
+        assert_eq!(ret, raw);
+        assert_eq!(live_handle_count(), before_live);
+
+        // Verify hard disk LRU cap on real filesystem
+        let on_fs = cli.measure_disk_bytes_on_fs();
+        assert!(on_fs <= cap_bytes as u64, "L2 disk cap exceeded: {on_fs} > {cap_bytes}");
+
+        cli.shutdown();
+        srv.stop();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn graceful_fallback_when_stream_url_unset() {
+        assert_eq!(resolve_stream_url_from(None, None), None);
+        assert_eq!(resolve_stream_url_from(Some("".into()), Some("  ".into())), None);
+        assert_eq!(resolve_stream_url_from(Some("off".into()), None), None);
+        assert_eq!(
+            resolve_stream_url_from(Some("127.0.0.1:17780".into()), None).as_deref(),
+            Some("127.0.0.1:17780")
+        );
+        assert_eq!(
+            resolve_stream_url_from(None, Some("127.0.0.1:17780".into())).as_deref(),
+            Some("127.0.0.1:17780")
+        );
+        assert!(!is_active());
+        assert!(!file_exists(r"c:\ark\shootergame\content\missing.uasset"));
+        assert_eq!(file_size(r"c:\ark\shootergame\content\missing.uasset"), None);
+        assert!(open_read(r"c:\ark\shootergame\content\missing.uasset").is_null());
+    }
+
+    #[test]
+    fn visibility_oracle_prioritizes_visible_sublevels_over_unseen_behind_camera() {
+        // Camera at (0,0,0) looking along +X (outward-normal frustum planes: dot(n, p) - w > 0 = outside)
+        let mut snap = VisibilitySnapshot::EMPTY;
+        snap.valid = true;
+        snap.view_origin = [0.0, 0.0, 0.0];
+        snap.num_view_groups = 1;
+        // Plane 0: near plane at x >= 10 (outward normal -X, w = -10)
+        // Plane 1: far plane at x <= 500_000 (outward normal +X, w = 500_000)
+        // Plane 2/3: |y| <= x (left/right 90 deg FOV)
+        snap.view_groups[0] = PlaneGroup::from_permuted(
+            [-1.0, 1.0, -0.7071, -0.7071],
+            [0.0, 0.0, 0.7071, -0.7071],
+            [0.0, 0.0, 0.0, 0.0],
+            [-10.0, 500_000.0, 0.0, 0.0],
+        );
+
+        // Two equidistant sublevels: one in front (+X = +200k), one behind (-X = -200k = [!CanSee])
+        let (vis_front, score_front) = score_sublevel_for_prefetch(&snap, (200_000, 0), (0.0, 0.0));
+        let (vis_back, score_back) = score_sublevel_for_prefetch(&snap, (-200_000, 0), (0.0, 0.0));
+        assert!(vis_front, "sublevel ahead of camera must be visible");
+        assert!(!vis_back, "sublevel behind camera must be [!CanSee]");
+        assert!(
+            score_front < score_back,
+            "visible sublevel ({score_front}) must strictly outrank behind-camera [!CanSee] sublevel ({score_back})"
+        );
+    }
+}
