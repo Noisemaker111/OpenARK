@@ -1,16 +1,19 @@
 pub mod bench;
 pub mod cache;
+pub mod origin;
 pub mod prefetch;
 pub mod server;
 pub mod utoc;
 
 #[cfg(test)]
 mod tests {
-    use crate::cache::{BlockKey, SparseLruCache};
+    use crate::cache::{BlockKey, PersistentDiskLru, SparseLruCache};
+    use crate::origin::{coalesce_block_ranges, HttpOriginClient};
     use crate::prefetch::{build_island_wp_cells, run_traversal_experiment};
-    use crate::server::{LiveIoStoreServer, StreamHttpClient, WireCompression};
+    use crate::server::{LiveIoStoreServer, ProxyBackend, StreamHttpClient, WireCompression};
     use crate::utoc::{load_paks_dir, IoStoreContainer, TOC_MAGIC};
     use std::path::Path;
+    use std::sync::atomic::Ordering;
     use std::sync::Arc;
 
     const REAL_PAKS_DIR: &str = r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks";
@@ -119,5 +122,158 @@ mod tests {
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
         assert_eq!(TOC_MAGIC.len(), 16);
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn persistent_disk_lru_survives_restart_evicts_and_compacts() {
+        let dir = std::env::temp_dir().join(format!(
+            "asa_persistent_lru_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Cap = 200 bytes, RAM budget = 100 bytes
+        {
+            let mut lru = PersistentDiskLru::open(&dir, 200, 100).unwrap();
+            lru.insert("pakchunk99-Windows", 1, &[0x11u8; 80]).unwrap();
+            lru.insert("pakchunk99-Windows", 2, &[0x22u8; 80]).unwrap();
+            // Touch block 1 so block 2 becomes LRU
+            assert_eq!(lru.get("pakchunk99-Windows", 1).unwrap(), vec![0x11u8; 80]);
+            // Inserting block 3 (80B) must evict block 2 (80 + 80 + 80 > 200)
+            lru.insert("pakchunk99-Windows", 3, &[0x33u8; 80]).unwrap();
+            assert_eq!(lru.metrics.evictions, 1);
+            assert!(lru.contains("pakchunk99-Windows", 1));
+            assert!(!lru.contains("pakchunk99-Windows", 2));
+            assert!(lru.contains("pakchunk99-Windows", 3));
+            lru.compact().unwrap();
+            assert_eq!(lru.metrics.compactions, 1);
+            assert_eq!(lru.metrics.cas_file_bytes, 160);
+            lru.flush_index().unwrap();
+        }
+
+        // Reopen from disk (simulates process restart) and verify warm disk hits with BLAKE3-160 check
+        {
+            let mut lru2 = PersistentDiskLru::open(&dir, 200, 100).unwrap();
+            assert_eq!(lru2.metrics.restored_from_disk, 2);
+            assert_eq!(lru2.get("pakchunk99-Windows", 1).unwrap(), vec![0x11u8; 80]);
+            assert_eq!(lru2.get("pakchunk99-Windows", 3).unwrap(), vec![0x33u8; 80]);
+            assert_eq!(lru2.metrics.disk_hits, 2);
+            assert!(lru2.get("pakchunk99-Windows", 2).is_none());
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn coalesce_block_ranges_merges_adjacent_and_respects_gap_and_cap() {
+        let blocks = vec![
+            (0usize, 0u64, 100u32),
+            (1, 112, 100),        // 12B alignment gap <= 64B -> merge
+            (2, 1000, 100),       // 788B gap > 64B -> split
+            (3, 1104, 100),       // 4B gap <= 64B -> merge with block 2
+        ];
+        let groups = coalesce_block_ranges(&blocks, 64, 1024);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].start, 0);
+        assert_eq!(groups[0].end, 211);
+        assert_eq!(groups[0].blocks.len(), 2);
+        assert_eq!(groups[1].start, 1000);
+        assert_eq!(groups[1].end, 1203);
+        assert_eq!(groups[1].blocks.len(), 2);
+    }
+
+    #[test]
+    fn proxy_origin_mode_populates_persistent_lru_and_survives_restart() {
+        if !Path::new(REAL_PAKS_DIR).exists() {
+            return;
+        }
+        let containers = Arc::new(load_paks_dir(REAL_PAKS_DIR).expect("load paks"));
+        let p11_idx = containers
+            .iter()
+            .position(|c| c.name == "pakchunk11-WindowsServer")
+            .unwrap();
+        let p11 = &containers[p11_idx];
+
+        // Start a mock upstream HTTP origin backed by local paks
+        let origin_srv = LiveIoStoreServer::start(
+            containers.clone(),
+            "127.0.0.1:0",
+            WireCompression::Passthrough,
+            0,
+        )
+        .unwrap();
+        let origin_url = format!("http://{}", origin_srv.addr);
+
+        let cache_dir = std::env::temp_dir().join(format!(
+            "asa_proxy_origin_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+
+        // Compute multi-block range covering blocks 0..3
+        let b0 = p11.compression_blocks[0];
+        let b2 = p11.compression_blocks[2];
+        let range_start = b0.offset;
+        let range_end = b2.offset + b2.compressed_size as u64 - 1;
+
+        // Read ground truth directly from disk
+        let mut f = std::fs::File::open(&p11.ucas_path).unwrap();
+        use std::io::{Read, Seek, SeekFrom};
+        f.seek(SeekFrom::Start(range_start)).unwrap();
+        let mut expected = vec![0u8; (range_end - range_start + 1) as usize];
+        f.read_exact(&mut expected).unwrap();
+
+        // Pass 1: Cold proxy fetch -> hits origin once (coalesced), populates persistent LRU
+        {
+            let cache = PersistentDiskLru::open(&cache_dir, 16 * 1024 * 1024, 4 * 1024 * 1024).unwrap();
+            let origin_client = HttpOriginClient::new(&origin_url).unwrap();
+            let proxy = Arc::new(ProxyBackend::new(origin_client, cache, true));
+            let proxy_srv = LiveIoStoreServer::start_with_proxy(
+                containers.clone(),
+                "127.0.0.1:0",
+                WireCompression::Passthrough,
+                0,
+                Some(proxy),
+            )
+            .unwrap();
+
+            let mut client = StreamHttpClient::connect(proxy_srv.addr).unwrap();
+            let (cold_bytes, _) = client.fetch_ucas_range(p11_idx, range_start, range_end).unwrap();
+            assert_eq!(cold_bytes, expected);
+            assert_eq!(proxy_srv.counters.origin_fetches.load(Ordering::Relaxed), 1);
+
+            // Pass 2: Warm in-process fetch -> 0 extra origin fetches!
+            let (warm_bytes, _) = client.fetch_ucas_range(p11_idx, range_start, range_end).unwrap();
+            assert_eq!(warm_bytes, expected);
+            assert_eq!(proxy_srv.counters.origin_fetches.load(Ordering::Relaxed), 1);
+            assert!(proxy_srv.counters.cache_hits.load(Ordering::Relaxed) >= 3);
+
+            proxy_srv.shutdown();
+        }
+
+        // Pass 3: Restart proxy against same cache_dir -> 0 origin fetches even after restart!
+        {
+            let cache = PersistentDiskLru::open(&cache_dir, 16 * 1024 * 1024, 4 * 1024 * 1024).unwrap();
+            assert!(cache.metrics.restored_from_disk >= 3);
+            let origin_client = HttpOriginClient::new(&origin_url).unwrap();
+            let proxy = Arc::new(ProxyBackend::new(origin_client, cache, true));
+            let proxy_srv = LiveIoStoreServer::start_with_proxy(
+                containers.clone(),
+                "127.0.0.1:0",
+                WireCompression::Passthrough,
+                0,
+                Some(proxy),
+            )
+            .unwrap();
+
+            let mut client = StreamHttpClient::connect(proxy_srv.addr).unwrap();
+            let (restart_bytes, _) = client.fetch_ucas_range(p11_idx, range_start, range_end).unwrap();
+            assert_eq!(restart_bytes, expected);
+            assert_eq!(proxy_srv.counters.origin_fetches.load(Ordering::Relaxed), 0);
+            proxy_srv.shutdown();
+        }
+
+        origin_srv.shutdown();
+        let _ = std::fs::remove_dir_all(&cache_dir);
     }
 }

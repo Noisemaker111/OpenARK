@@ -3,15 +3,48 @@
 //! matching UE 5.8.3 `FOnDemandHttpIoDispatcher` semantics, with optional Zstd wire compression
 //! and optional calibrated WAN RTT simulation for real-network latency benchmarks.
 
+use crate::cache::{PersistentDiskLru, PersistentLruMetrics};
+use crate::origin::{coalesce_block_ranges, HttpOriginClient};
 use crate::utoc::IoStoreContainer;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+pub struct ProxyBackend {
+    pub origin: HttpOriginClient,
+    pub cache: Mutex<PersistentDiskLru>,
+    pub force_origin: bool,
+    pub max_merge_gap_bytes: u64,
+    pub max_range_bytes: u64,
+}
+
+impl ProxyBackend {
+    pub fn new(origin: HttpOriginClient, cache: PersistentDiskLru, force_origin: bool) -> Self {
+        Self {
+            origin,
+            cache: Mutex::new(cache),
+            force_origin,
+            max_merge_gap_bytes: 256 * 1024,
+            max_range_bytes: 8 * 1024 * 1024,
+        }
+    }
+
+    pub fn flush_cache(&self) -> io::Result<()> {
+        if let Ok(mut guard) = self.cache.lock() {
+            guard.flush_index()?;
+        }
+        Ok(())
+    }
+
+    pub fn cache_metrics(&self) -> Option<PersistentLruMetrics> {
+        self.cache.lock().ok().map(|g| g.metrics.clone())
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireCompression {
@@ -29,11 +62,15 @@ pub struct ServerCounters {
     pub blocks_served: AtomicU64,
     pub raw_bytes_read: AtomicU64,
     pub wire_bytes_sent: AtomicU64,
+    pub cache_hits: AtomicU64,
+    pub origin_fetches: AtomicU64,
+    pub origin_bytes_fetched: AtomicU64,
 }
 
 pub struct LiveIoStoreServer {
     pub addr: SocketAddr,
     pub counters: Arc<ServerCounters>,
+    pub proxy: Option<Arc<ProxyBackend>>,
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
@@ -45,6 +82,17 @@ impl LiveIoStoreServer {
         bind_addr: &str,
         wire_compression: WireCompression,
         simulated_rtt_ms: u64,
+    ) -> io::Result<Self> {
+        Self::start_with_proxy(containers, bind_addr, wire_compression, simulated_rtt_ms, None)
+    }
+
+    /// Start a live IoStore server with an optional upstream HTTP origin + persistent bounded disk LRU cache.
+    pub fn start_with_proxy(
+        containers: Arc<Vec<IoStoreContainer>>,
+        bind_addr: &str,
+        wire_compression: WireCompression,
+        simulated_rtt_ms: u64,
+        proxy: Option<Arc<ProxyBackend>>,
     ) -> io::Result<Self> {
         let listener = TcpListener::bind(bind_addr)?;
         listener.set_nonblocking(true)?;
@@ -60,6 +108,7 @@ impl LiveIoStoreServer {
 
         let stop_bg = stop.clone();
         let counters_bg = counters.clone();
+        let proxy_bg = proxy.clone();
         let handle = thread::spawn(move || {
             while !stop_bg.load(Ordering::Relaxed) {
                 match listener.accept() {
@@ -70,8 +119,18 @@ impl LiveIoStoreServer {
                         let nm = name_map.clone();
                         let cnt = counters_bg.clone();
                         let st = stop_bg.clone();
+                        let px = proxy_bg.clone();
                         thread::spawn(move || {
-                            let _ = handle_connection(stream, c, nm, cnt, st, wire_compression, simulated_rtt_ms);
+                            let _ = handle_connection(
+                                stream,
+                                c,
+                                nm,
+                                cnt,
+                                st,
+                                wire_compression,
+                                simulated_rtt_ms,
+                                px,
+                            );
                         });
                     }
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -85,6 +144,7 @@ impl LiveIoStoreServer {
         Ok(Self {
             addr,
             counters,
+            proxy,
             stop,
             handle: Some(handle),
         })
@@ -97,6 +157,9 @@ impl LiveIoStoreServer {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
+        if let Some(ref p) = self.proxy {
+            let _ = p.flush_cache();
+        }
     }
 }
 
@@ -106,6 +169,142 @@ impl Drop for LiveIoStoreServer {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
+        if let Some(ref p) = self.proxy {
+            let _ = p.flush_cache();
+        }
+    }
+}
+
+fn parse_hex_bytes<const N: usize>(hex: &str) -> Option<[u8; N]> {
+    if hex.len() != N * 2 {
+        return None;
+    }
+    let mut out = [0u8; N];
+    for i in 0..N {
+        out[i] = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+fn read_block_resolved(
+    container: &IoStoreContainer,
+    ci: usize,
+    bi: usize,
+    open_files: &mut HashMap<usize, File>,
+    proxy: &Option<Arc<ProxyBackend>>,
+    counters: &ServerCounters,
+) -> io::Result<Vec<u8>> {
+    let use_proxy = proxy
+        .as_ref()
+        .is_some_and(|p| p.force_origin || container.ucas_size == 0);
+    if use_proxy {
+        let px = proxy.as_ref().unwrap();
+        let blk = container.compression_blocks[bi];
+        let comp_len = blk.compressed_size as usize;
+        if let Ok(mut guard) = px.cache.lock() {
+            if let Some(bytes) = guard.get(&container.name, bi as u32) {
+                counters.cache_hits.fetch_add(1, Ordering::Relaxed);
+                return Ok(bytes[..comp_len.min(bytes.len())].to_vec());
+            }
+        }
+        let slot_len = container.block_slot_len(bi) as u64;
+        let raw_slot = px
+            .origin
+            .fetch_ucas_range(&container.name, blk.offset, blk.offset + slot_len - 1)?;
+        counters.origin_fetches.fetch_add(1, Ordering::Relaxed);
+        counters.origin_bytes_fetched.fetch_add(raw_slot.len() as u64, Ordering::Relaxed);
+        if let Ok(mut guard) = px.cache.lock() {
+            let _ = guard.insert(&container.name, bi as u32, &raw_slot);
+        }
+        return Ok(raw_slot[..comp_len.min(raw_slot.len())].to_vec());
+    }
+
+    let f = open_files
+        .entry(ci)
+        .or_insert_with(|| File::open(&container.ucas_path).expect("open ucas"));
+    container.read_raw_block(f, bi)
+}
+
+fn read_ucas_range_resolved(
+    container: &IoStoreContainer,
+    ci: usize,
+    start: u64,
+    end: u64,
+    open_files: &mut HashMap<usize, File>,
+    proxy: &Option<Arc<ProxyBackend>>,
+    counters: &ServerCounters,
+) -> io::Result<Vec<u8>> {
+    let len = (end - start + 1) as usize;
+    let use_proxy = proxy
+        .as_ref()
+        .is_some_and(|p| p.force_origin || container.ucas_size == 0);
+
+    if !use_proxy {
+        let f = open_files
+            .entry(ci)
+            .or_insert_with(|| File::open(&container.ucas_path).expect("open ucas"));
+        f.seek(SeekFrom::Start(start))?;
+        let mut raw = vec![0u8; len];
+        f.read_exact(&mut raw)?;
+        return Ok(raw);
+    }
+
+    let px = proxy.as_ref().unwrap();
+    let overlapping = container.blocks_overlapping_ucas_range(start, end);
+    let mut out = vec![0u8; len]; // zero-filled for exact 16-byte alignment padding
+    let mut missing: Vec<(usize, u64, u32)> = Vec::new();
+
+    {
+        let mut guard = px
+            .cache
+            .lock()
+            .map_err(|_| io::Error::new(io::ErrorKind::Other, "cache mutex poisoned"))?;
+        for &bi in &overlapping {
+            let blk = container.compression_blocks[bi];
+            let slot_len = container.block_slot_len(bi);
+            if let Some(cached) = guard.get(&container.name, bi as u32) {
+                counters.cache_hits.fetch_add(1, Ordering::Relaxed);
+                copy_block_overlap(&mut out, start, end, blk.offset, &cached);
+            } else {
+                missing.push((bi, blk.offset, slot_len));
+            }
+        }
+    }
+
+    if !missing.is_empty() {
+        let groups = coalesce_block_ranges(&missing, px.max_merge_gap_bytes, px.max_range_bytes);
+        for g in groups {
+            let fetched = px.origin.fetch_ucas_range(&container.name, g.start, g.end)?;
+            counters.origin_fetches.fetch_add(1, Ordering::Relaxed);
+            counters
+                .origin_bytes_fetched
+                .fetch_add(fetched.len() as u64, Ordering::Relaxed);
+
+            let mut guard = px
+                .cache
+                .lock()
+                .map_err(|_| io::Error::new(io::ErrorKind::Other, "cache mutex poisoned"))?;
+            for (bi, blk_off, blk_sz) in g.blocks {
+                let rel = (blk_off - g.start) as usize;
+                let slice = &fetched[rel..rel + blk_sz as usize];
+                let _ = guard.insert(&container.name, bi as u32, slice);
+                copy_block_overlap(&mut out, start, end, blk_off, slice);
+            }
+        }
+    }
+
+    Ok(out)
+}
+
+fn copy_block_overlap(out: &mut [u8], req_start: u64, req_end: u64, blk_off: u64, blk_bytes: &[u8]) {
+    let blk_end_excl = blk_off + blk_bytes.len() as u64;
+    let ov_start = req_start.max(blk_off);
+    let ov_end = (req_end + 1).min(blk_end_excl);
+    if ov_end > ov_start {
+        let copy_len = (ov_end - ov_start) as usize;
+        let dst_off = (ov_start - req_start) as usize;
+        let src_off = (ov_start - blk_off) as usize;
+        out[dst_off..dst_off + copy_len].copy_from_slice(&blk_bytes[src_off..src_off + copy_len]);
     }
 }
 
@@ -117,6 +316,7 @@ fn handle_connection(
     stop: Arc<AtomicBool>,
     wire_compression: WireCompression,
     simulated_rtt_ms: u64,
+    proxy: Option<Arc<ProxyBackend>>,
 ) -> io::Result<()> {
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::with_capacity(64 * 1024, stream);
@@ -181,7 +381,23 @@ fn handle_connection(
             continue;
         }
 
-        // GET /block/<container_idx>/<block_idx>
+        if method == "GET" && path == "/stats" {
+            let body = serde_json::json!({
+                "requests": counters.requests.load(Ordering::Relaxed),
+                "blocks_served": counters.blocks_served.load(Ordering::Relaxed),
+                "raw_bytes_read": counters.raw_bytes_read.load(Ordering::Relaxed),
+                "wire_bytes_sent": counters.wire_bytes_sent.load(Ordering::Relaxed),
+                "cache_hits": counters.cache_hits.load(Ordering::Relaxed),
+                "origin_fetches": counters.origin_fetches.load(Ordering::Relaxed),
+                "origin_bytes_fetched": counters.origin_bytes_fetched.load(Ordering::Relaxed),
+                "cache": proxy.as_ref().and_then(|p| p.cache_metrics()),
+            })
+            .to_string();
+            write_response(&mut writer, "200 OK", "application/json", "identity", body.as_bytes())?;
+            continue;
+        }
+
+        // GET /block/<container_idx|name>/<block_idx>
         if method == "GET" && path.starts_with("/block/") {
             let rest = &path["/block/".len()..];
             if let Some((c_str, b_str)) = rest.split_once('/') {
@@ -193,10 +409,14 @@ fn handle_connection(
                 if let (Some(ci), Some(bi)) = (c_idx, b_idx) {
                     if let Some(container) = containers.get(ci) {
                         if let Some(blk) = container.compression_blocks.get(bi) {
-                            let f = open_files
-                                .entry(ci)
-                                .or_insert_with(|| File::open(&container.ucas_path).expect("open ucas"));
-                            let raw = container.read_raw_block(f, bi)?;
+                            let raw = read_block_resolved(
+                                container,
+                                ci,
+                                bi,
+                                &mut open_files,
+                                &proxy,
+                                &counters,
+                            )?;
                             counters.blocks_served.fetch_add(1, Ordering::Relaxed);
                             counters.raw_bytes_read.fetch_add(raw.len() as u64, Ordering::Relaxed);
 
@@ -212,7 +432,7 @@ fn handle_connection(
             continue;
         }
 
-        // GET /ucas/<container_idx> with Range: bytes=start-end (matches UE5 FOnDemandHttpIoDispatcher!)
+        // GET /ucas/<container_idx|name> with Range: bytes=start-end (matches UE5 FOnDemandHttpIoDispatcher!)
         if method == "GET" && path.starts_with("/ucas/") {
             let c_str = &path["/ucas/".len()..];
             let c_idx = c_str
@@ -221,20 +441,24 @@ fn handle_connection(
                 .or_else(|| name_map.get(c_str).copied());
             if let (Some(ci), Some((start, end))) = (c_idx, range_header) {
                 if let Some(container) = containers.get(ci) {
-                    if end >= start && end < container.ucas_size {
+                    let eff_size = container.effective_ucas_size();
+                    if end >= start && end < eff_size {
                         let len = (end - start + 1) as usize;
-                        let f = open_files
-                            .entry(ci)
-                            .or_insert_with(|| File::open(&container.ucas_path).expect("open ucas"));
-                        f.seek(SeekFrom::Start(start))?;
-                        let mut raw = vec![0u8; len];
-                        f.read_exact(&mut raw)?;
+                        let raw = read_ucas_range_resolved(
+                            container,
+                            ci,
+                            start,
+                            end,
+                            &mut open_files,
+                            &proxy,
+                            &counters,
+                        )?;
                         counters.blocks_served.fetch_add(1, Ordering::Relaxed);
                         counters.raw_bytes_read.fetch_add(len as u64, Ordering::Relaxed);
                         counters.wire_bytes_sent.fetch_add(len as u64, Ordering::Relaxed);
                         let hdr = format!(
                             "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
-                            start, end, container.ucas_size, len
+                            start, end, eff_size, len
                         );
                         writer.write_all(hdr.as_bytes())?;
                         writer.write_all(&raw)?;
@@ -244,6 +468,69 @@ fn handle_connection(
                 }
             }
             write_response(&mut writer, "416 Range Not Satisfiable", "text/plain", "identity", b"bad range")?;
+            continue;
+        }
+
+        // GET /chunk/<container>/<chunk_id_hex> or GET /ias/<container>/<io_hash_hex>.iochunk
+        if method == "GET" && (path.starts_with("/chunk/") || path.starts_with("/ias/")) {
+            let is_ias = path.starts_with("/ias/");
+            let rest = &path[if is_ias { "/ias/".len() } else { "/chunk/".len() }..];
+            if let Some((c_str, raw_key)) = rest.split_once('/') {
+                let c_idx = c_str
+                    .parse::<usize>()
+                    .ok()
+                    .or_else(|| name_map.get(c_str).copied());
+                let key = raw_key.strip_suffix(".iochunk").unwrap_or(raw_key);
+                if let Some(ci) = c_idx {
+                    if let Some(container) = containers.get(ci) {
+                        let entry_idx = if is_ias {
+                            parse_hex_bytes::<20>(key).and_then(|h| container.find_entry_by_io_hash(h))
+                        } else {
+                            parse_hex_bytes::<12>(key).and_then(|id| container.find_entry_by_chunk_id(id))
+                        };
+                        if let Some(ei) = entry_idx {
+                            if let Some(blk_range) = container.blocks_for_entry(ei) {
+                                if blk_range.start < blk_range.end {
+                                    let first = container.compression_blocks[blk_range.start];
+                                    let last = container.compression_blocks[blk_range.end - 1];
+                                    let base = first.offset;
+                                    let span = last.offset + last.compressed_size as u64 - base;
+                                    let (sub_s, sub_e) = range_header
+                                        .map(|(s, e)| (s, e.min(span - 1)))
+                                        .unwrap_or((0, span - 1));
+                                    if sub_s <= sub_e && sub_e < span {
+                                        let raw = read_ucas_range_resolved(
+                                            container,
+                                            ci,
+                                            base + sub_s,
+                                            base + sub_e,
+                                            &mut open_files,
+                                            &proxy,
+                                            &counters,
+                                        )?;
+                                        counters.blocks_served.fetch_add(1, Ordering::Relaxed);
+                                        counters.raw_bytes_read.fetch_add(raw.len() as u64, Ordering::Relaxed);
+                                        counters.wire_bytes_sent.fetch_add(raw.len() as u64, Ordering::Relaxed);
+                                        if range_header.is_some() {
+                                            let hdr = format!(
+                                                "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+                                                sub_s, sub_e, span, raw.len()
+                                            );
+                                            writer.write_all(hdr.as_bytes())?;
+                                            writer.write_all(&raw)?;
+                                            writer.flush()?;
+                                        } else {
+                                            write_response(&mut writer, "200 OK", "application/octet-stream", "identity", &raw)?;
+                                        }
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            write_response(&mut writer, "404 Not Found", "text/plain", "identity", b"chunk not found")?;
             continue;
         }
 
@@ -258,10 +545,14 @@ fn handle_connection(
                 let bi = u32::from_le_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]) as usize;
                 if let Some(container) = containers.get(ci) {
                     if bi < container.compression_blocks.len() {
-                        let f = open_files
-                            .entry(ci)
-                            .or_insert_with(|| File::open(&container.ucas_path).expect("open ucas"));
-                        let raw = container.read_raw_block(f, bi)?;
+                        let raw = read_block_resolved(
+                            container,
+                            ci,
+                            bi,
+                            &mut open_files,
+                            &proxy,
+                            &counters,
+                        )?;
                         raw_total += raw.len() as u64;
                         out.extend_from_slice(&(raw.len() as u32).to_le_bytes());
                         out.extend_from_slice(&raw);

@@ -83,6 +83,8 @@ pub struct IoStoreContainer {
     pub ucas_path: PathBuf,
     pub utoc_size: u64,
     pub ucas_size: u64,
+    /// Logical `.ucas` size derived from `.utoc` compression blocks (16-byte aligned), valid even when `.ucas` is absent on disk.
+    pub virtual_ucas_size: u64,
     pub header: TocHeader,
     pub chunk_ids: Vec<IoChunkId>,
     pub offset_lengths: Vec<ChunkOffsetLength>,
@@ -269,12 +271,20 @@ impl IoStoreContainer {
             }
         }
 
+        let max_block_end = compression_blocks
+            .iter()
+            .map(|b| b.offset + b.compressed_size as u64)
+            .max()
+            .unwrap_or(0);
+        let virtual_ucas_size = (max_block_end + 15) & !15;
+
         Ok(Self {
             name,
             utoc_path,
             ucas_path,
             utoc_size,
             ucas_size,
+            virtual_ucas_size,
             header,
             chunk_ids,
             offset_lengths,
@@ -301,6 +311,70 @@ impl IoStoreContainer {
         } else {
             None
         }
+    }
+
+    /// Return the effective `.ucas` size (disk size if present, else `.utoc`-derived 16-byte aligned virtual size).
+    pub fn effective_ucas_size(&self) -> u64 {
+        if self.ucas_size > 0 {
+            self.ucas_size
+        } else {
+            self.virtual_ucas_size
+        }
+    }
+
+    /// Return the 16-byte aligned on-disk slot length for compression block `bi`
+    /// (preserves exact inter-block alignment bytes for bit-exact HTTP Range parity).
+    pub fn block_slot_len(&self, bi: usize) -> u32 {
+        let blk = self.compression_blocks[bi];
+        let aligned = (blk.compressed_size as u64 + 15) & !15;
+        let next_off = self
+            .compression_blocks
+            .get(bi + 1)
+            .map(|n| n.offset)
+            .unwrap_or_else(|| self.effective_ucas_size());
+        let max_avail = next_off.saturating_sub(blk.offset);
+        aligned.min(max_avail).max(blk.compressed_size as u64) as u32
+    }
+
+    /// Return all `compression_blocks` indices whose 16-byte aligned slot `[offset, offset + slot_len)` overlaps inclusive `[start, end]`.
+    pub fn blocks_overlapping_ucas_range(&self, start: u64, end: u64) -> Vec<usize> {
+        let blocks = &self.compression_blocks;
+        if blocks.is_empty() || end < start {
+            return Vec::new();
+        }
+        // Binary search for first block with (offset + slot_len) > start
+        let mut lo = 0usize;
+        let mut hi = blocks.len();
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let b = blocks[mid];
+            if b.offset + self.block_slot_len(mid) as u64 <= start {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        let mut out = Vec::new();
+        for i in lo..blocks.len() {
+            let b = blocks[i];
+            if b.offset > end {
+                break;
+            }
+            if b.offset + self.block_slot_len(i) as u64 > start {
+                out.push(i);
+            }
+        }
+        out
+    }
+
+    /// Find TOC entry index by 12-byte `FIoChunkId`.
+    pub fn find_entry_by_chunk_id(&self, id: [u8; 12]) -> Option<usize> {
+        self.chunk_ids.iter().position(|c| c.raw == id)
+    }
+
+    /// Find TOC entry index by 20-byte BLAKE3-160 `FIoHash`.
+    pub fn find_entry_by_io_hash(&self, hash: [u8; 20]) -> Option<usize> {
+        self.chunk_metas.iter().position(|m| m.io_hash == hash)
     }
 
     /// Read the exact raw stored bytes of a single `.ucas` compression block.
