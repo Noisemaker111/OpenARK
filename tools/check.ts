@@ -5,6 +5,7 @@ import { exec, fresh, main, step, verify } from "../lib/run";
 
 const BUN_TEST_CANDIDATES = [
   "tools/pulse.test.ts",
+  "tools/issues.test.ts",
   "gcp-node/deploy.test.ts",
   "client/tools/depot-filter.test.ts",
   "client-seed/seed.test.ts",

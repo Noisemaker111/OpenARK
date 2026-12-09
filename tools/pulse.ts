@@ -1,6 +1,7 @@
 // pulse.ts — One-command (<1.5 s) Lead snapshot: git repos, slim ASA Steam install & ACF, latest bench-history, stray ASA/ASE procs, compute status --fast, optional --vps.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { getOpenIssuesSummary, type OpenIssuesSummary } from "./issues";
 
 export interface RepoStatus {
   name: string;
@@ -74,6 +75,7 @@ export interface PulseReport {
     items: ProcEntry[];
   };
   compute: ComputeSummary;
+  issues?: OpenIssuesSummary;
   vps?: VpsSummary;
 }
 
@@ -498,6 +500,16 @@ export function formatPlainReport(r: PulseReport): string {
     lines.push(`Compute : unavailable (${r.compute.error ?? "no output"})`);
   }
 
+  if (r.issues) {
+    if (r.issues.openCount === 0) {
+      lines.push("Issues  : 0 open");
+    } else {
+      const ids = r.issues.topOpenIds.join(", ");
+      const more = r.issues.openCount > r.issues.topOpenIds.length ? ", ..." : "";
+      lines.push(`Issues  : ${r.issues.openCount} open [${ids}${more}] -> bun tools/issues.ts list`);
+    }
+  }
+
   if (r.vps) {
     lines.push(`VPS     : ${r.vps.ok ? r.vps.summary : `ERR ${r.vps.summary}`}`);
   }
@@ -523,6 +535,7 @@ export async function collectPulse(opts: { includeVps?: boolean } = {}): Promise
   const t0 = performance.now();
   const steamClient = scanSteamClient(DEFAULT_STEAM_CLIENT_DIR, DEFAULT_STEAM_MANIFEST);
   const latestBench = readLatestBench(DEFAULT_ASA_REPO);
+  const issues = getOpenIssuesSummary();
 
   const [asaRepo, arkRepo, procs, compute, vps] = await Promise.all([
     getRepoStatus("asa-render", DEFAULT_ASA_REPO),
@@ -544,6 +557,7 @@ export async function collectPulse(opts: { includeVps?: boolean } = {}): Promise
       items: procs,
     },
     compute,
+    issues,
   };
   if (vps !== undefined) {
     report.vps = vps;
