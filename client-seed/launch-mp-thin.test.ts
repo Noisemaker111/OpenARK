@@ -11,6 +11,7 @@ import {
   applyMpLocalIniFile,
   buildClientLaunchSpec,
   buildExecutionCommand,
+  buildServerLaunchSpec,
   defaultBackupPathForIni,
   evaluateGpuAccess,
   evaluateVramGate,
@@ -42,10 +43,18 @@ describe("launch-mp-thin CLI argument parsing", () => {
     const mp = parseArgs([]);
     expect(mp.mode).toBe("mp-local");
     expect(mp.target).toBe("127.0.0.1:7777");
+    expect(mp.withServer).toBe(false);
+    expect(mp.saveDir).toBe("ArkLocalPlay");
     expect(mp.virtualUcas).toBe(false);
     expect(mp.dryRun).toBe(false);
     expect(mp.proxyPort).toBe(8088);
     expect(mp.originPort).toBe(8089);
+
+    const mpWithSrv = parseArgs(["--mode", "mp-local", "--with-server", "--server-port", "7788", "--save-dir", "ArkBenchJoin"]);
+    expect(mpWithSrv.withServer).toBe(true);
+    expect(mpWithSrv.serverPort).toBe(7788);
+    expect(mpWithSrv.target).toBe("127.0.0.1:7788");
+    expect(mpWithSrv.saveDir).toBe("ArkBenchJoin");
 
     const sp = parseArgs(["--mode", "singleplayer", "--virtual-ucas", "--dry-run"]);
     expect(sp.mode).toBe("singleplayer");
@@ -182,12 +191,15 @@ describe("Symmetrical MP-local Engine.ini apply & restore", () => {
     const appliedOnce = readFileSync(iniPath, "utf8");
     expect(appliedOnce).toContain("[Core.System]");
     expect(appliedOnce).toContain("r.DefaultFeature.AutoExposure=True");
-    expect(appliedOnce).toContain("DefaultPlatformService=Null");
-    expect(appliedOnce).toContain(
-      "OnlineEngineInterfaceClassName=/Script/OnlineSubsystemUtils.OnlineEngineInterfaceImpl",
-    );
+    // Must NEVER inject DefaultPlatformService=Null or OnlineEngineInterfaceImpl (breaks server UDP bind).
+    expect(appliedOnce).not.toContain("DefaultPlatformService=Null");
+    expect(appliedOnce).not.toContain("OnlineEngineInterfaceImpl");
+    expect(appliedOnce).toContain("[/Script/Engine.Engine]");
+    expect(appliedOnce).toContain("[/Script/Engine.GameEngine]");
+    expect(appliedOnce).toContain("[/Script/ShooterGame.ShooterEngine]");
     expect(appliedOnce).toContain("!NetDriverDefinitions=ClearArray");
     expect(appliedOnce).toContain("IpNetDriver");
+    expect(appliedOnce).toContain('NetConnectionClassName="/Script/OnlineSubsystemUtils.IpConnection"');
     expect(appliedOnce).toContain("net.AllowEncryption=0");
     expect(appliedOnce).toContain("net.IgnoreNetworkChecksumMismatch=1");
 
@@ -220,8 +232,8 @@ describe("Symmetrical MP-local Engine.ini apply & restore", () => {
   });
 });
 
-describe("buildClientLaunchSpec", () => {
-  test("wires -NoBattlEye, -autoconnect, and ASA_VIRTUAL_UCAS_* env vars cleanly", () => {
+describe("buildClientLaunchSpec & buildServerLaunchSpec", () => {
+  test("wires ASA_ALLOW_LOCAL_MP + ASA_CONNECT_URL (never positional IP or -autoconnect=) and ASA_VIRTUAL_UCAS_* cleanly", () => {
     const mpVirtual = parseArgs([
       "--mode",
       "mp-local",
@@ -236,9 +248,11 @@ describe("buildClientLaunchSpec", () => {
       "59049073296",
     ]);
     const spec = buildClientLaunchSpec(mpVirtual, 59_049_790_432);
-    expect(spec.args).toContain("127.0.0.1:7777");
-    expect(spec.args).toContain("-autoconnect=127.0.0.1:7777");
+    expect(spec.args).not.toContain("127.0.0.1:7777");
+    expect(spec.args).not.toContain("-autoconnect=127.0.0.1:7777");
     expect(spec.args).toContain("-NoBattlEye");
+    expect(spec.env.ASA_ALLOW_LOCAL_MP).toBe("1");
+    expect(spec.env.ASA_CONNECT_URL).toBe("127.0.0.1:7777");
     expect(spec.env.ASA_VIRTUAL_UCAS_URL).toBe(
       "http://127.0.0.1:8088/ucas/pakchunk99-Windows",
     );
@@ -253,7 +267,31 @@ describe("buildClientLaunchSpec", () => {
     expect(spSpec.args).toContain("TheIsland_WP");
     expect(spSpec.args).not.toContain("-autoconnect=127.0.0.1:7777");
     expect(spSpec.args).toContain("-NoBattlEye");
+    expect(spSpec.env.ASA_ALLOW_LOCAL_MP).toBeUndefined();
+    expect(spSpec.env.ASA_CONNECT_URL).toBeUndefined();
     expect(spSpec.env.ASA_VIRTUAL_UCAS_URL).toBeUndefined();
     expect(spSpec.env.ASA_VIRTUAL_UCAS_SIZE).toBeUndefined();
+  });
+
+  test("builds Wave 9 server launch spec with ASA_ALLOW_LOCAL_MP=1 and isolated AltSaveDirectoryName", () => {
+    const opts = parseArgs([
+      "--mode",
+      "mp-local",
+      "--with-server",
+      "--save-dir",
+      "ArkLocalPlay",
+      "--server-port",
+      "7777",
+      "--rcon-port",
+      "32330",
+    ]);
+    const srv = buildServerLaunchSpec(opts);
+    expect(srv.exe).toContain("ArkAscendedServer.exe");
+    expect(srv.args[0]).toContain("TheIsland_WP?listen?Port=7777");
+    expect(srv.args[0]).toContain("AltSaveDirectoryName=ArkLocalPlay");
+    expect(srv.args).toContain("-AltSaveDirectoryName=ArkLocalPlay");
+    expect(srv.args).toContain("-NoBattlEye");
+    expect(srv.env.ASA_ALLOW_LOCAL_MP).toBe("1");
+    expect(srv.env.ASA_PAYLOAD_DIR).toBe(srv.win64Dir);
   });
 });

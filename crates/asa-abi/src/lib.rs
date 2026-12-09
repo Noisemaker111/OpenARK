@@ -838,6 +838,79 @@ pub mod hooks {
             0x41, 0x56, 0x41, 0x57,
         ],
     };
+
+    /// `FNetworkVersion::IsNetworkCompatible(uint32 LocalVer, uint32 RemoteVer)` (`0x0140CB00`, 99B).
+    /// Opt-in (`ASA_ALLOW_LOCAL_MP=1`) local LAN/direct-IP bridge allowing ARK `98.15` slim client
+    /// to join `98.28` Wave 9 dedicated server without silent `ClosedConnectionsDueToIncompatibleVersion`.
+    pub const IS_NETWORK_COMPATIBLE: TargetSpec = TargetSpec {
+        name: "FNetworkVersion::IsNetworkCompatible",
+        rva: 0x0140_CB00,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x3D, 0x27, 0xFA,
+            0xDF, 0x0A, 0x00,
+        ],
+    };
+
+    /// `GetMinorVersion` (`0x0146D2D0`, 6B: `mov eax, 0x1C; ret` -> `28`).
+    /// Optional (`ASA_LOCAL_MP_MINOR=<N>`) minor-version override for local client/server minor parity.
+    pub const GET_MINOR_VERSION: TargetSpec = TargetSpec {
+        name: "GetMinorVersion",
+        rva: 0x0146_D2D0,
+        expected_bytes: &[0xB8, 0x1C, 0x00, 0x00, 0x00, 0xC3],
+    };
+
+    /// `UWorld::NotifyControlMessage(UNetConnection*, uint8 MessageType, FInBunch&)` (`0x031D2880`).
+    /// 17 RIP-independent bytes: push rbp,rbx,rsi,rdi,r14,r15; lea rbp,[rsp-448h].
+    pub const WORLD_NOTIFY_CONTROL_MESSAGE: TargetSpec = TargetSpec {
+        name: "UWorld::NotifyControlMessage",
+        rva: 0x031D_2880,
+        expected_bytes: &[
+            0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0xB8,
+            0xFB, 0xFF, 0xFF,
+        ],
+    };
+
+    /// `AShooterGameMode::PreLogin` (`0x055324D0`, 1198B).
+    /// 17 RIP-independent bytes: push rbx,rbp,rsi,rdi,r12..r15; sub rsp,78h.
+    pub const SHOOTER_GAMEMODE_PRELOGIN: TargetSpec = TargetSpec {
+        name: "AShooterGameMode::PreLogin",
+        rva: 0x0553_24D0,
+        expected_bytes: &[
+            0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
+            0x83, 0xEC, 0x78,
+        ],
+    };
+
+    /// `AShooterGameMode::PostLogin` / `HandleNewPlayer` (`0x05544090`, 1295B, logs `"joined this ARK!"`).
+    /// 16 RIP-independent bytes: mov [rsp+18h],rbx; push rbp,rsi,rdi,r12..r15.
+    pub const SHOOTER_GAMEMODE_POSTLOGIN: TargetSpec = TargetSpec {
+        name: "AShooterGameMode::PostLogin",
+        rva: 0x0554_4090,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
+            0x41, 0x57,
+        ],
+    };
+
+    /// `UEOSIpNetConnection::InitRemoteConnection` (`0x049E8980` + `0x12F` = `0x049E8AAF`, 10B):
+    /// `jne +8; mov rcx,rdi; call UNetConnection::Close(14)`.
+    /// Opt-in (`ASA_ALLOW_LOCAL_MP=1`) patches `75 08` -> `EB 08` so direct IPv4 clients aren't closed.
+    pub const EOS_IP_CONN_SKIP_CLOSE: TargetSpec = TargetSpec {
+        name: "UEOSIpNetConnection::InitRemoteConnection_SkipClose",
+        rva: 0x049E_8AAF,
+        expected_bytes: &[0x75, 0x08, 0x48, 0x8B, 0xCF, 0xE8, 0xC7, 0x35, 0xDB, 0xFD],
+    };
+
+    /// `FEOSNetConnectionAuth` (`0x049EEE00` + `0xADA` = `0x049EF8DA`, 11B):
+    /// `jne +0x0B ("Missing user ID during connection."); mov rcx,[rdi]; mov rax,[rcx]; call [rax+10h]`.
+    /// Opt-in (`ASA_ALLOW_LOCAL_MP=1`) patches `75 0B` -> `90 90` so direct IPv4 clients pass auth cleanly.
+    pub const EOS_AUTH_SKIP_MISSING_UID: TargetSpec = TargetSpec {
+        name: "FEOSNetConnectionAuth::SkipMissingUserId",
+        rva: 0x049E_F8DA,
+        expected_bytes: &[
+            0x75, 0x0B, 0x48, 0x8B, 0x0F, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x10,
+        ],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -915,6 +988,13 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::ADD_SERVER_GAME_LOG_FLUSH,
     hooks::SAVE_PFOR4_PRE_SERIALIZE,
     hooks::HIBERNATION_MGR_SERIALIZE,
+    hooks::IS_NETWORK_COMPATIBLE,
+    hooks::GET_MINOR_VERSION,
+    hooks::WORLD_NOTIFY_CONTROL_MESSAGE,
+    hooks::SHOOTER_GAMEMODE_PRELOGIN,
+    hooks::SHOOTER_GAMEMODE_POSTLOGIN,
+    hooks::EOS_IP_CONN_SKIP_CLOSE,
+    hooks::EOS_AUTH_SKIP_MISSING_UID,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.

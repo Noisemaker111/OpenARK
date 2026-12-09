@@ -38,6 +38,24 @@ pub mod helpers {
 
     /// `ECVF_SetByConsole` priority (matches `0x06494EE0` & `0x04C339B3` so GameSetting/Scalability cannot override).
     pub const ECVF_SET_BY_CONSOLE: u32 = 0x0E00_0000;
+
+    /// `UEngine::GetCurrentPlayWorld(UEngine* this) -> UWorld*` (iterates `WorldList` at `+0x12C0`).
+    pub const ENGINE_GET_WORLD_RVA: u32 = 0x0386_FA40;
+    pub const ENGINE_GET_WORLD_PROLOGUE: &[u8] = &[
+        0x48, 0x8B, 0x91, 0xC0, 0x12, 0x00, 0x00, 0x45, 0x33, 0xC0, 0x48, 0x63, 0x81, 0xC8, 0x12,
+        0x00, 0x00,
+    ];
+
+    /// `FOutputDeviceRedirector::Get() -> FOutputDevice*` (`*GLog`, verified at `0x0639DCEC`).
+    pub const GET_GLOG_RVA: u32 = 0x016D_90B0;
+    pub const GET_GLOG_PROLOGUE: &[u8] = &[
+        0x48, 0x83, 0xEC, 0x28, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00, 0xB9, 0x04,
+        0x01,
+    ];
+
+    /// `UEngine::HandleOpenCommand(UEngine* this, const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld)`
+    /// vtable byte offset verified at `0x03864BDA` (`call qword ptr [rax+4D0h]` under `L"OPEN"`).
+    pub const UENGINE_VTABLE_HANDLE_OPEN_OFF: usize = 0x4D0;
 }
 
 /// Verified x64 inline detour specification checked offline (against `ArkAscended.exe`) and at runtime before patching.
@@ -102,6 +120,83 @@ pub const ALL_CLIENT_HOOKS: &[ClientDetourSpec] = &[
     HOOK_ENABLE_DLSS,
     HOOK_ENGINE_TICK,
 ];
+
+/// `FNetworkVersion::IsNetworkCompatible(uint32 LocalVer, uint32 RemoteVer)` (`0x016D7150`, 99B).
+/// Opt-in (`ASA_ALLOW_LOCAL_MP=1`) 3-byte patch (`B0 01 C3` = `mov al, 1; ret`) so the `98.15` slim
+/// client accepts `98.28` Wave 9 dedicated server during local direct-IP `NMT_Hello` / `UPendingNetGame`.
+pub const PATCH_IS_NETWORK_COMPATIBLE: ClientDetourSpec = ClientDetourSpec {
+    name: "FNetworkVersion::IsNetworkCompatible",
+    rva: 0x016D_7150,
+    expected_bytes: &[
+        0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x3D, 0xCF, 0x44, 0x99,
+        0x0C, 0x00,
+    ],
+    rip_rel: None,
+};
+
+/// `UShooterEngine::Browse(this, FWorldContext&, FURL, FString& Error)` (`0x063A91E0`).
+pub const HOOK_SHOOTER_BROWSE: ClientDetourSpec = ClientDetourSpec {
+    name: "UShooterEngine::Browse",
+    rva: 0x063A_91E0,
+    expected_bytes: &[
+        0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56, 0x48,
+        0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00,
+    ],
+    rip_rel: None,
+};
+
+/// `UEngine::BroadcastTravelFailure(this, UWorld*, ETravelFailure::Type, const FString&)` (`0x0379D2E0`).
+pub const HOOK_BROADCAST_TRAVEL_FAILURE: ClientDetourSpec = ClientDetourSpec {
+    name: "UEngine::BroadcastTravelFailure",
+    rva: 0x0379_D2E0,
+    expected_bytes: &[
+        0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8D,
+        0xB9, 0x10, 0x10, 0x00, 0x00,
+    ],
+    rip_rel: None,
+};
+
+/// `UEngine::BroadcastNetworkFailure(this, UWorld*, UNetDriver*, ENetworkFailure::Type, const FString&)` (`0x038675A0`).
+pub const HOOK_BROADCAST_NETWORK_FAILURE: ClientDetourSpec = ClientDetourSpec {
+    name: "UEngine::BroadcastNetworkFailure",
+    rva: 0x0386_75A0,
+    expected_bytes: &[
+        0x40, 0x53, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x4C, 0x89, 0x64, 0x24, 0x58, 0x48, 0x8D,
+        0xB9, 0x28, 0x10, 0x00, 0x00,
+    ],
+    rip_rel: None,
+};
+
+/// `FNetCloseResult::FNetCloseResult(ENetCloseResult)` (`0x02BAA770`, 16 RIP-free prologue bytes).
+pub const HOOK_NET_CLOSE_RESULT: ClientDetourSpec = ClientDetourSpec {
+    name: "FNetCloseResult::ctor",
+    rva: 0x02BA_A770,
+    expected_bytes: &[
+        0x40, 0x53, 0x55, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xD9, 0x8B, 0xEA, 0xB1,
+        0x01,
+    ],
+    rip_rel: None,
+};
+
+/// `UEOSIpNetConnection::InitRemoteConnection` (`0x054EDE80` + `0x1B8` = `0x054EE038`, 13 bytes):
+/// `test rbx,rbx; jne +8; mov rcx,rdi; call UNetConnection::Close(14)`.
+/// RedpointEOS closes IPv4-only direct connections when `RemoteAddr->EOSProductUserId == nullptr`.
+/// Opt-in (`ASA_ALLOW_LOCAL_MP=1`) patches `75 08` -> `EB 08` (`jmp +8`) to keep local IPv4 connections open.
+pub const PATCH_EOS_IP_CONN_SKIP_CLOSE: ClientDetourSpec = ClientDetourSpec {
+    name: "UEOSIpNetConnection::InitRemoteConnection_SkipClose",
+    rva: 0x054E_E038,
+    expected_bytes: &[
+        0x48, 0x85, 0xDB, 0x75, 0x08, 0x48, 0x8B, 0xCF, 0xE8, 0x5B, 0xFD, 0x6A, 0xFD,
+    ],
+    rip_rel: None,
+};
+
+pub const LOCAL_MP_COMPAT_PATCH: &[u8] = &[0xB0, 0x01, 0xC3];
+pub const EOS_IP_CONN_JMP_PATCH: &[u8] = &[0xEB, 0x08];
+
+pub fn is_local_mp_compat_requested(env_val: Option<&str>) -> bool {
+    matches!(env_val, Some("1" | "true" | "TRUE" | "yes" | "YES"))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CvarValue {
@@ -670,6 +765,12 @@ mod win_hooks {
             lp_base_address: *const c_void,
             dw_size: usize,
         ) -> i32;
+        fn RtlCaptureStackBackTrace(
+            frames_to_skip: u32,
+            frames_to_capture: u32,
+            back_trace: *mut *mut c_void,
+            back_trace_hash: *mut u32,
+        ) -> u16;
     }
 
     /// Exact 28-byte UE 5.8.3 `FConsoleVariableSetByFlags` stack struct passed to `0x018AFA40` / `0x019C8080`.
@@ -707,6 +808,10 @@ mod win_hooks {
     static ORIG_SET_RES_SCALE: AtomicUsize = AtomicUsize::new(0);
     static ORIG_ENABLE_DLSS: AtomicUsize = AtomicUsize::new(0);
     static ORIG_ENGINE_TICK: AtomicUsize = AtomicUsize::new(0);
+    static ORIG_SHOOTER_BROWSE: AtomicUsize = AtomicUsize::new(0);
+    static ORIG_BROADCAST_TRAVEL_FAILURE: AtomicUsize = AtomicUsize::new(0);
+    static ORIG_BROADCAST_NETWORK_FAILURE: AtomicUsize = AtomicUsize::new(0);
+    static ORIG_NET_CLOSE_RESULT: AtomicUsize = AtomicUsize::new(0);
 
     fn verify_pe64_identity(base: usize) -> bool {
         if base == 0 {
@@ -1082,6 +1187,180 @@ mod win_hooks {
         }
     }
 
+    unsafe fn read_fstring(fstr_ptr: *const c_void) -> String {
+        if fstr_ptr.is_null() {
+            return String::new();
+        }
+        let data = unsafe { *(fstr_ptr as *const *const u16) };
+        let num = unsafe { *((fstr_ptr as *const u8).add(8) as *const i32) };
+        if data.is_null() || num <= 1 || num > 4096 {
+            return String::new();
+        }
+        let slice = unsafe { std::slice::from_raw_parts(data, (num - 1) as usize) };
+        String::from_utf16_lossy(slice)
+    }
+
+    unsafe extern "C" fn detour_shooter_browse(
+        this: *mut c_void,
+        world_ctx: *mut c_void,
+        url: *const c_void,
+        error: *mut c_void,
+    ) -> i32 {
+        let proto = if !url.is_null() { unsafe { read_fstring(url) } } else { String::new() };
+        let host = if !url.is_null() { unsafe { read_fstring((url as *const u8).add(0x10).cast()) } } else { String::new() };
+        let port = if !url.is_null() { unsafe { *((url as *const u8).add(0x20) as *const i32) } } else { 0 };
+        let valid = if !url.is_null() { unsafe { *((url as *const u8).add(0x24) as *const i32) } } else { 0 };
+        let map = if !url.is_null() { unsafe { read_fstring((url as *const u8).add(0x28).cast()) } } else { String::new() };
+        let orig_addr = ORIG_SHOOTER_BROWSE.load(Ordering::Acquire);
+        let rc = if orig_addr != 0 {
+            let orig: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, *mut c_void) -> i32 =
+                unsafe { std::mem::transmute(orig_addr) };
+            unsafe { orig(this, world_ctx, url, error) }
+        } else {
+            1
+        };
+        let err = unsafe { read_fstring(error) };
+        eprintln!(
+            "[asa-client-prof] Browse(proto='{proto}', host='{host}', port={port}, valid={valid}, map='{map}') -> rc={rc} err='{err}'"
+        );
+        rc
+    }
+
+    unsafe extern "C" fn detour_broadcast_travel_failure(
+        this: *mut c_void,
+        world: *mut c_void,
+        failure_type: i32,
+        error: *const c_void,
+    ) {
+        let err = unsafe { read_fstring(error) };
+        eprintln!(
+            "[asa-client-prof] BroadcastTravelFailure(type={failure_type}, err='{err}')"
+        );
+        let orig_addr = ORIG_BROADCAST_TRAVEL_FAILURE.load(Ordering::Acquire);
+        if orig_addr != 0 {
+            let orig: unsafe extern "C" fn(*mut c_void, *mut c_void, i32, *const c_void) =
+                unsafe { std::mem::transmute(orig_addr) };
+            unsafe { orig(this, world, failure_type, error) };
+        }
+    }
+
+    unsafe extern "C" fn detour_broadcast_network_failure(
+        this: *mut c_void,
+        world: *mut c_void,
+        net_driver: *mut c_void,
+        failure_type: i32,
+        error: *const c_void,
+    ) {
+        let err = unsafe { read_fstring(error) };
+        eprintln!(
+            "[asa-client-prof] BroadcastNetworkFailure(type={failure_type}, net_driver={net_driver:p}, err='{err}')"
+        );
+        let orig_addr = ORIG_BROADCAST_NETWORK_FAILURE.load(Ordering::Acquire);
+        if orig_addr != 0 {
+            let orig: unsafe extern "C" fn(
+                *mut c_void,
+                *mut c_void,
+                *mut c_void,
+                i32,
+                *const c_void,
+            ) = unsafe { std::mem::transmute(orig_addr) };
+            unsafe { orig(this, world, net_driver, failure_type, error) };
+        }
+    }
+
+    unsafe extern "C" fn detour_net_close_result(this: *mut c_void, reason: u32) -> *mut c_void {
+        let base = EXE_BASE.load(Ordering::Acquire);
+        let mut frames = [std::ptr::null_mut::<c_void>(); 6];
+        let n = unsafe { RtlCaptureStackBackTrace(1, 6, frames.as_mut_ptr(), std::ptr::null_mut()) };
+        let mut stack_s = String::new();
+        for f in &frames[..n as usize] {
+            let addr = *f as usize;
+            if addr > base && addr - base < 0x1000_0000 {
+                stack_s.push_str(&format!("0x{:x} ", addr - base));
+            }
+        }
+        eprintln!("[asa-client-prof] FNetCloseResult(reason={reason}) callers=[{}]", stack_s.trim());
+        let orig_addr = ORIG_NET_CLOSE_RESULT.load(Ordering::Acquire);
+        if orig_addr != 0 {
+            let orig: unsafe extern "C" fn(*mut c_void, u32) -> *mut c_void =
+                unsafe { std::mem::transmute(orig_addr) };
+            unsafe { orig(this, reason) }
+        } else {
+            this
+        }
+    }
+
+    static AUTO_CONNECT_SENT: AtomicBool = AtomicBool::new(false);
+    static AUTO_CONNECT_HELPERS_OK: AtomicBool = AtomicBool::new(false);
+
+    unsafe fn maybe_trigger_auto_connect(engine: *mut c_void, tick: u64) {
+        // Wait until MainMenu is ticking stably (~600 ticks, ~7s after boot) so Steam/EOS & viewport are ready.
+        if tick < 600 || !AUTO_CONNECT_HELPERS_OK.load(Ordering::Acquire) {
+            return;
+        }
+        if AUTO_CONNECT_SENT.load(Ordering::Acquire) {
+            return;
+        }
+        let target = match std::env::var("ASA_CONNECT_URL") {
+            Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
+            _ => {
+                AUTO_CONNECT_SENT.store(true, Ordering::Release);
+                return;
+            }
+        };
+        let base = EXE_BASE.load(Ordering::Acquire);
+        if base == 0 || engine.is_null() {
+            return;
+        }
+        let get_world: unsafe extern "C" fn(*mut c_void) -> *mut c_void =
+            unsafe { std::mem::transmute(base + helpers::ENGINE_GET_WORLD_RVA as usize) };
+        let world = unsafe { get_world(engine) };
+        if world.is_null() {
+            if tick == 600 || (tick % 600) == 0 {
+                eprintln!("[asa-client-prof] auto_connect waiting: tick={tick} world=null");
+            }
+            return;
+        }
+        if AUTO_CONNECT_SENT
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let get_glog: unsafe extern "C" fn() -> *mut c_void =
+            unsafe { std::mem::transmute(base + helpers::GET_GLOG_RVA as usize) };
+        let glog = unsafe { get_glog() };
+        if glog.is_null() {
+            eprintln!("[asa-client-prof] auto_connect aborted: glog=null");
+            return;
+        }
+        let vt = unsafe { *(engine as *const usize) };
+        if vt == 0 {
+            eprintln!("[asa-client-prof] auto_connect aborted: vt=0");
+            return;
+        }
+        let handle_open_addr =
+            unsafe { *((vt + helpers::UENGINE_VTABLE_HANDLE_OPEN_OFF) as *const usize) };
+        if handle_open_addr == 0 {
+            eprintln!("[asa-client-prof] auto_connect aborted: handle_open_addr=0");
+            return;
+        }
+        let handle_open: unsafe extern "C" fn(
+            *mut c_void,
+            *const u16,
+            *mut c_void,
+            *mut c_void,
+        ) -> u8 = unsafe { std::mem::transmute(handle_open_addr) };
+        let mut wide: Vec<u16> = target.encode_utf16().collect();
+        wide.push(0);
+        let rva = handle_open_addr.saturating_sub(base);
+        eprintln!(
+            "[asa-client-prof] auto_connect invoking HandleOpenCommand(target='{target}', tick={tick}, world={world:p}, fn_rva=0x{rva:x})"
+        );
+        let rc = unsafe { handle_open(engine, wide.as_ptr(), glog, world) };
+        eprintln!("[asa-client-prof] auto_connect HandleOpenCommand returned rc={rc}");
+    }
+
     unsafe extern "C" fn detour_engine_tick(
         this: *mut c_void,
         delta_seconds: f32,
@@ -1098,6 +1377,7 @@ mod win_hooks {
                 unsafe { std::mem::transmute(orig_addr) };
             unsafe { orig(this, delta_seconds, idle_mode) };
         }
+        unsafe { maybe_trigger_auto_connect(this, tick) };
     }
 
     /// Install verified hooks once (outside DllMain loader lock, gated on `-NoBattlEye` + PE identity + zero-downgrade validation).
@@ -1131,6 +1411,20 @@ mod win_hooks {
             if sf != helpers::CVAR_SET_FLOAT_PROLOGUE || si != helpers::CVAR_SET_INT_PROLOGUE {
                 return;
             }
+            let gw = std::slice::from_raw_parts(
+                (base + helpers::ENGINE_GET_WORLD_RVA as usize) as *const u8,
+                helpers::ENGINE_GET_WORLD_PROLOGUE.len(),
+            );
+            let gl = std::slice::from_raw_parts(
+                (base + helpers::GET_GLOG_RVA as usize) as *const u8,
+                helpers::GET_GLOG_PROLOGUE.len(),
+            );
+            let auto_ok = gw == helpers::ENGINE_GET_WORLD_PROLOGUE
+                && gl == helpers::GET_GLOG_PROLOGUE;
+            AUTO_CONNECT_HELPERS_OK.store(auto_ok, Ordering::Release);
+            if std::env::var("ASA_CONNECT_URL").ok().as_deref().is_some_and(|s| !s.trim().is_empty()) {
+                eprintln!("[asa-client-prof] auto_connect helpers_ok={auto_ok}");
+            }
         }
 
         let cfg = HookConfig::from_env();
@@ -1138,6 +1432,111 @@ mod win_hooks {
         HOOKS_ACTIVE.store(cfg.hooks_enabled, Ordering::Release);
         DLSS_LOCK_ACTIVE.store(cfg.dlss_quality_lock, Ordering::Release);
         TARGET_SCREEN_PCT_BITS.store(cfg.target_screen_pct.to_bits(), Ordering::Release);
+
+        // Opt-in local direct-IP MP compat (`ASA_ALLOW_LOCAL_MP=1`): verify 17-byte prologue of
+        // `FNetworkVersion::IsNetworkCompatible` (0x016D7150) and patch `mov al, 1; ret`.
+        if is_local_mp_compat_requested(std::env::var("ASA_ALLOW_LOCAL_MP").ok().as_deref()) {
+            unsafe {
+                let target = base + PATCH_IS_NETWORK_COMPATIBLE.rva as usize;
+                let cur = std::slice::from_raw_parts(
+                    target as *const u8,
+                    PATCH_IS_NETWORK_COMPATIBLE.expected_bytes.len(),
+                );
+                let matched = cur == PATCH_IS_NETWORK_COMPATIBLE.expected_bytes;
+                let mut patched = false;
+                if matched {
+                    let mut old_prot = 0u32;
+                    if VirtualProtect(
+                        target as *const c_void,
+                        LOCAL_MP_COMPAT_PATCH.len(),
+                        PAGE_EXECUTE_READWRITE,
+                        &mut old_prot,
+                    ) != 0
+                    {
+                        std::ptr::copy_nonoverlapping(
+                            LOCAL_MP_COMPAT_PATCH.as_ptr(),
+                            target as *mut u8,
+                            LOCAL_MP_COMPAT_PATCH.len(),
+                        );
+                        VirtualProtect(
+                            target as *const c_void,
+                            LOCAL_MP_COMPAT_PATCH.len(),
+                            old_prot,
+                            &mut old_prot,
+                        );
+                        FlushInstructionCache(
+                            GetCurrentProcess(),
+                            target as *const c_void,
+                            LOCAL_MP_COMPAT_PATCH.len(),
+                        );
+                        patched = true;
+                    }
+                }
+                eprintln!("[asa-client-prof] local_mp IsNetworkCompatible matched={matched} patched={patched}");
+                let eos_target = base + PATCH_EOS_IP_CONN_SKIP_CLOSE.rva as usize;
+                let eos_cur = std::slice::from_raw_parts(
+                    eos_target as *const u8,
+                    PATCH_EOS_IP_CONN_SKIP_CLOSE.expected_bytes.len(),
+                );
+                let eos_matched = eos_cur == PATCH_EOS_IP_CONN_SKIP_CLOSE.expected_bytes;
+                let mut eos_patched = false;
+                if eos_matched {
+                    let jmp_addr = eos_target + 3;
+                    let mut old_prot = 0u32;
+                    if VirtualProtect(
+                        jmp_addr as *const c_void,
+                        EOS_IP_CONN_JMP_PATCH.len(),
+                        PAGE_EXECUTE_READWRITE,
+                        &mut old_prot,
+                    ) != 0
+                    {
+                        std::ptr::copy_nonoverlapping(
+                            EOS_IP_CONN_JMP_PATCH.as_ptr(),
+                            jmp_addr as *mut u8,
+                            EOS_IP_CONN_JMP_PATCH.len(),
+                        );
+                        VirtualProtect(
+                            jmp_addr as *const c_void,
+                            EOS_IP_CONN_JMP_PATCH.len(),
+                            old_prot,
+                            &mut old_prot,
+                        );
+                        FlushInstructionCache(
+                            GetCurrentProcess(),
+                            jmp_addr as *const c_void,
+                            EOS_IP_CONN_JMP_PATCH.len(),
+                        );
+                        eos_patched = true;
+                    }
+                }
+                eprintln!("[asa-client-prof] local_mp EosIpConnSkipClose matched={eos_matched} patched={eos_patched}");
+                let browse_ok = install_detour(
+                    base,
+                    &HOOK_SHOOTER_BROWSE,
+                    detour_shooter_browse as *const () as usize,
+                    &ORIG_SHOOTER_BROWSE,
+                );
+                let tf_ok = install_detour(
+                    base,
+                    &HOOK_BROADCAST_TRAVEL_FAILURE,
+                    detour_broadcast_travel_failure as *const () as usize,
+                    &ORIG_BROADCAST_TRAVEL_FAILURE,
+                );
+                let nf_ok = install_detour(
+                    base,
+                    &HOOK_BROADCAST_NETWORK_FAILURE,
+                    detour_broadcast_network_failure as *const () as usize,
+                    &ORIG_BROADCAST_NETWORK_FAILURE,
+                );
+                let nc_ok = install_detour(
+                    base,
+                    &HOOK_NET_CLOSE_RESULT,
+                    detour_net_close_result as *const () as usize,
+                    &ORIG_NET_CLOSE_RESULT,
+                );
+                eprintln!("[asa-client-prof] local_mp hooks browse_ok={browse_ok} travel_fail_ok={tf_ok} net_fail_ok={nf_ok} net_close_ok={nc_ok}");
+            }
+        }
 
         // Even when `ASA_CLIENT_HOOKS=0` (clean A/B baseline), install only `UShooterEngine::Tick`
         // read-only observer if requested? No: for clean baseline keep ZERO code patches when `ASA_CLIENT_HOOKS=0`!
@@ -1362,8 +1761,18 @@ mod tests {
             buf
         };
 
-        // 1. Verify all 4 detour prologues byte-for-byte.
-        for h in ALL_CLIENT_HOOKS {
+        // 1. Verify all 4 detour prologues + opt-in local-MP patches/hooks byte-for-byte.
+        for h in ALL_CLIENT_HOOKS.iter().chain(
+            [
+                &PATCH_IS_NETWORK_COMPATIBLE,
+                &PATCH_EOS_IP_CONN_SKIP_CLOSE,
+                &HOOK_SHOOTER_BROWSE,
+                &HOOK_BROADCAST_TRAVEL_FAILURE,
+                &HOOK_BROADCAST_NETWORK_FAILURE,
+                &HOOK_NET_CLOSE_RESULT,
+            ]
+            .into_iter(),
+        ) {
             let actual = read_at_rva(h.rva, h.expected_bytes.len());
             assert_eq!(
                 actual.as_slice(),
@@ -1382,6 +1791,17 @@ mod tests {
         assert_eq!(
             read_at_rva(helpers::CVAR_SET_INT_RVA, helpers::CVAR_SET_INT_PROLOGUE.len()),
             helpers::CVAR_SET_INT_PROLOGUE
+        );
+        assert_eq!(
+            read_at_rva(
+                helpers::ENGINE_GET_WORLD_RVA,
+                helpers::ENGINE_GET_WORLD_PROLOGUE.len()
+            ),
+            helpers::ENGINE_GET_WORLD_PROLOGUE
+        );
+        assert_eq!(
+            read_at_rva(helpers::GET_GLOG_RVA, helpers::GET_GLOG_PROLOGUE.len()),
+            helpers::GET_GLOG_PROLOGUE
         );
         let mul_bytes = read_at_rva(0x0D04_AF98, 4);
         let mul_f32 = f32::from_le_bytes(mul_bytes.try_into().unwrap());

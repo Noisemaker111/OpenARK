@@ -43,6 +43,11 @@ static STAT_SOURCES_CALLS: AtomicU64 = AtomicU64::new(0);
 static STAT_LANDSCAPE_EMITS: AtomicU64 = AtomicU64::new(0);
 static STAT_LANDSCAPE_CELL_COUNT: AtomicU64 = AtomicU64::new(0);
 static STAT_TOTAL_CELL_COUNT: AtomicU64 = AtomicU64::new(0);
+static STAT_MAX_PLAYER_SOURCES: AtomicU64 = AtomicU64::new(0);
+static STAT_LAST_PLAYER_SOURCES: AtomicU64 = AtomicU64::new(0);
+static STAT_LAST_PLAYER_CELLS: AtomicU64 = AtomicU64::new(0);
+static STAT_MAX_PLAYER_CELLS: AtomicU64 = AtomicU64::new(0);
+static STAT_PLAYER_STREAM_EMITS: AtomicU64 = AtomicU64::new(0);
 
 static HOOKED_VTABLES: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
 static LANDSCAPE_CELL_CACHE: Mutex<Option<HashMap<usize, Vec<usize>>>> = Mutex::new(None);
@@ -182,16 +187,69 @@ unsafe fn get_or_collect_landscape_cells(runtime_hash: usize) -> Vec<usize> {
     result
 }
 
+struct PlayerCellCounter {
+    orig_cb: FnSourcesCallback,
+    orig_storage: usize,
+    emitted: u64,
+}
+
+unsafe extern "C" fn count_player_cells_cb(
+    storage: usize,
+    cell_ptr: *const usize,
+    target_state: *const u8,
+) -> u8 {
+    let ctr = unsafe { &mut *(storage as *mut PlayerCellCounter) };
+    ctr.emitted += 1;
+    unsafe { (ctr.orig_cb)(ctr.orig_storage, cell_ptr, target_state) }
+}
+
 unsafe extern "C" fn hook_for_each_streaming_cells_sources(
     runtime_hash: usize,
     sources: usize,
     callback_ref: *const TFunctionRef,
     query_ctx: usize,
 ) {
+    let sources_num = if valid_ptr(sources) && is_range_readable(sources, 16) {
+        unsafe { *((sources + 8) as *const i32) }.max(0) as u64
+    } else {
+        0
+    };
+    STAT_LAST_PLAYER_SOURCES.store(sources_num, Ordering::Relaxed);
+    STAT_MAX_PLAYER_SOURCES.fetch_max(sources_num, Ordering::Relaxed);
+
     let orig_addr = ORIG_FOR_EACH_SOURCES.load(Ordering::Acquire);
     if orig_addr != 0 {
         let orig: FnForEachCellsSources = unsafe { std::mem::transmute(orig_addr) };
-        unsafe { orig(runtime_hash, sources, callback_ref, query_ctx) };
+        if sources_num > 0 && !callback_ref.is_null() {
+            let fref = unsafe { &*callback_ref };
+            if valid_ptr(fref.callable) {
+                let mut ctr = PlayerCellCounter {
+                    orig_cb: unsafe { std::mem::transmute(fref.callable) },
+                    orig_storage: fref.storage,
+                    emitted: 0,
+                };
+                let wrapped = TFunctionRef {
+                    callable: count_player_cells_cb as *const () as usize,
+                    storage: (&mut ctr as *mut PlayerCellCounter) as usize,
+                };
+                unsafe { orig(runtime_hash, sources, &wrapped, query_ctx) };
+                let prev = STAT_LAST_PLAYER_CELLS.swap(ctr.emitted, Ordering::Relaxed);
+                STAT_MAX_PLAYER_CELLS.fetch_max(ctr.emitted, Ordering::Relaxed);
+                STAT_PLAYER_STREAM_EMITS.fetch_add(ctr.emitted, Ordering::Relaxed);
+                if ctr.emitted != prev {
+                    log(&format!(
+                        "WP_PLAYER_STREAM sources={sources_num} player_stream_cells={} landscape_cells={}",
+                        ctr.emitted,
+                        STAT_LANDSCAPE_CELL_COUNT.load(Ordering::Relaxed),
+                    ));
+                }
+            } else {
+                unsafe { orig(runtime_hash, sources, callback_ref, query_ctx) };
+            }
+        } else {
+            STAT_LAST_PLAYER_CELLS.store(0, Ordering::Relaxed);
+            unsafe { orig(runtime_hash, sources, callback_ref, query_ctx) };
+        }
     }
 
     if !LANDSCAPE_ALWAYS_LOADED.load(Ordering::Relaxed)
@@ -337,13 +395,18 @@ pub fn flush_stats() {
         return;
     }
     log(&format!(
-        "WORLD_POP_STATS active={} updates={} sources_calls={} total_cells={} landscape_cells={} landscape_emits={}",
+        "WORLD_POP_STATS active={} updates={} sources_calls={} total_cells={} landscape_cells={} landscape_emits={} player_sources_last={} player_sources_max={} player_cells_last={} player_cells_max={} player_emits={}",
         LANDSCAPE_ALWAYS_LOADED.load(Ordering::Relaxed),
         STAT_UPDATE_CALLS.load(Ordering::Relaxed),
         STAT_SOURCES_CALLS.load(Ordering::Relaxed),
         STAT_TOTAL_CELL_COUNT.load(Ordering::Relaxed),
         STAT_LANDSCAPE_CELL_COUNT.load(Ordering::Relaxed),
         STAT_LANDSCAPE_EMITS.load(Ordering::Relaxed),
+        STAT_LAST_PLAYER_SOURCES.load(Ordering::Relaxed),
+        STAT_MAX_PLAYER_SOURCES.load(Ordering::Relaxed),
+        STAT_LAST_PLAYER_CELLS.load(Ordering::Relaxed),
+        STAT_MAX_PLAYER_CELLS.load(Ordering::Relaxed),
+        STAT_PLAYER_STREAM_EMITS.load(Ordering::Relaxed),
     ));
 }
 
