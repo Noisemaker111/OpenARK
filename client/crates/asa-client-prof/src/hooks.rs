@@ -125,6 +125,9 @@ pub struct VerifiedClientCvar {
 pub mod cvar_rvas {
     pub const SCREEN_PERCENTAGE: u32 = 0x0DDA_8A98;
     pub const NGX_DLSS_ENABLE: u32 = 0x0DDD_9F78;
+    pub const FSR_ENABLE: u32 = 0x0DDD_A0B8;
+    pub const FSR_FI_ENABLE: u32 = 0x0DDD_A4A8;
+    pub const AA_METHOD: u32 = 0x0DDA_FFB8;
     pub const TAA_UPSCALER: u32 = 0x0DDC_AB98;
     pub const TAA_UPSAMPLING: u32 = 0x0DDB_00D8;
     pub const HZB_OCCLUSION: u32 = 0x0DDD_0050;
@@ -578,6 +581,9 @@ pub struct HookTelemetrySnapshot {
     pub live_screen_pct: f32,
     pub live_dlss_enable: i32,
     pub live_dlss_supported: bool,
+    pub live_fsr_enable: i32,
+    pub live_fsr_fi_enable: i32,
+    pub live_aa_method: i32,
     pub live_hzb_occlusion: i32,
     pub live_cloud_ess: i32,
     pub live_cloud_async: i32,
@@ -597,6 +603,9 @@ static CVAR_ENFORCEMENTS: AtomicU64 = AtomicU64::new(0);
 static SNAP_SCREEN_PCT_BITS: AtomicU32 = AtomicU32::new(0);
 static SNAP_DLSS_ENABLE: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_DLSS_SUPPORTED: AtomicBool = AtomicBool::new(false);
+static SNAP_FSR_ENABLE: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_FSR_FI_ENABLE: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_AA_METHOD: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_HZB_OCCLUSION: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_CLOUD_ESS: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_CLOUD_ASYNC: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -616,6 +625,9 @@ pub fn read_telemetry_snapshot() -> HookTelemetrySnapshot {
         live_screen_pct: f32::from_bits(SNAP_SCREEN_PCT_BITS.load(Ordering::Acquire)),
         live_dlss_enable: SNAP_DLSS_ENABLE.load(Ordering::Acquire) as i32,
         live_dlss_supported: SNAP_DLSS_SUPPORTED.load(Ordering::Acquire),
+        live_fsr_enable: SNAP_FSR_ENABLE.load(Ordering::Acquire) as i32,
+        live_fsr_fi_enable: SNAP_FSR_FI_ENABLE.load(Ordering::Acquire) as i32,
+        live_aa_method: SNAP_AA_METHOD.load(Ordering::Acquire) as i32,
         live_hzb_occlusion: SNAP_HZB_OCCLUSION.load(Ordering::Acquire) as i32,
         live_cloud_ess: SNAP_CLOUD_ESS.load(Ordering::Acquire) as i32,
         live_cloud_async: SNAP_CLOUD_ASYNC.load(Ordering::Acquire) as i32,
@@ -949,12 +961,33 @@ mod win_hooks {
         }
 
         // Refresh lock-free telemetry snapshot on GameThread for runtime.rs JSONL emission.
+        unsafe { refresh_cvar_snapshot_readonly_at(base) };
+    }
+
+    /// Read-only CVar telemetry snapshot (zero writes, zero code patches).
+    /// Safe to invoke after engine startup even when `ASA_CLIENT_HOOKS=0` so stock A/B baselines
+    /// emit live `screen_pct`, `dlss_en`, `hzb`, `cloud_ess`, `anim_budget`, and `mesh_pool_mb`.
+    unsafe fn refresh_cvar_snapshot_readonly_at(base: usize) {
+        if base == 0 {
+            return;
+        }
         unsafe {
+            let dlss_sup = is_dlss_supported_flag(base);
+            SNAP_DLSS_SUPPORTED.store(dlss_sup, Ordering::Release);
             if let Some(v) = cvar_get_float(cvar_ptr(base, cvar_rvas::SCREEN_PERCENTAGE)) {
                 SNAP_SCREEN_PCT_BITS.store(v.to_bits(), Ordering::Release);
             }
             if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::NGX_DLSS_ENABLE)) {
                 SNAP_DLSS_ENABLE.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::FSR_ENABLE)) {
+                SNAP_FSR_ENABLE.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::FSR_FI_ENABLE)) {
+                SNAP_FSR_FI_ENABLE.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::AA_METHOD)) {
+                SNAP_AA_METHOD.store(v as u32, Ordering::Release);
             }
             if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::HZB_OCCLUSION)) {
                 SNAP_HZB_OCCLUSION.store(v as u32, Ordering::Release);
@@ -977,6 +1010,13 @@ mod win_hooks {
             if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::STREAMING_POOL_MESHES)) {
                 SNAP_MESH_POOL_MB.store(v as u32, Ordering::Release);
             }
+        }
+    }
+
+    pub fn refresh_readonly_cvar_snapshot() {
+        let base = EXE_BASE.load(Ordering::Acquire);
+        if base != 0 {
+            unsafe { refresh_cvar_snapshot_readonly_at(base) };
         }
     }
 
@@ -1147,6 +1187,11 @@ mod win_hooks {
 pub fn ensure_hooks_installed() {
     #[cfg(windows)]
     win_hooks::ensure_hooks_installed();
+}
+
+pub fn refresh_readonly_cvar_snapshot() {
+    #[cfg(windows)]
+    win_hooks::refresh_readonly_cvar_snapshot();
 }
 
 #[cfg(test)]

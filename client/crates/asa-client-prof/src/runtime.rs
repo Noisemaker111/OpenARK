@@ -10,7 +10,7 @@ mod win_runtime {
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::time::{Duration, Instant};
 
-    use crate::hooks::read_telemetry_snapshot;
+    use crate::hooks::{read_telemetry_snapshot, refresh_readonly_cvar_snapshot};
     use crate::metrics::{FrameSample, FrameWindow, json_escape};
     use crate::sampler::{AlignedContext, RvaFrame, RvaHistogram};
     use crate::virtual_ucas::{hooked_slot_count, read_stats_snapshot as read_vucas_stats};
@@ -317,11 +317,15 @@ mod win_runtime {
                         })
                         .collect();
 
-                    let hsnap = read_telemetry_snapshot();
+                    let mut hsnap = read_telemetry_snapshot();
+                    if hsnap.hooks_installed == 0 {
+                        refresh_readonly_cvar_snapshot();
+                        hsnap = read_telemetry_snapshot();
+                    }
                     let vsnap = read_vucas_stats();
                     let _ = writeln!(
                         log_file,
-                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"dlss_en\":{},\"dlss_sup\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}]}}",
+                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"dlss_en\":{},\"dlss_sup\":{},\"fsr_en\":{},\"fsr_fi\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}]}}",
                         win_idx,
                         elapsed_s,
                         json_escape(&run_id),
@@ -363,6 +367,9 @@ mod win_runtime {
                         hsnap.live_screen_pct,
                         hsnap.live_dlss_enable,
                         hsnap.live_dlss_supported,
+                        hsnap.live_fsr_enable,
+                        hsnap.live_fsr_fi_enable,
+                        hsnap.live_aa_method,
                         hsnap.live_hzb_occlusion,
                         hsnap.live_cloud_ess,
                         hsnap.live_cloud_async,

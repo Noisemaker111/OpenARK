@@ -10,12 +10,16 @@ import {
   applyMpLocalIniContent,
   applyMpLocalIniFile,
   buildClientLaunchSpec,
+  buildExecutionCommand,
   defaultBackupPathForIni,
+  evaluateGpuAccess,
   evaluateVramGate,
   parseArgs,
   parseNvidiaSmiCsv,
+  queryGpuBrokerStatus,
   restoreMpLocalIniFile,
   stripMpLocalIniBlock,
+  type GpuBrokerStatus,
 } from "./launch-mp-thin";
 
 const tempDirs: string[] = [];
@@ -78,6 +82,81 @@ describe("RTX 3070 VRAM safety gate", () => {
 
     const broken = parseNvidiaSmiCsv("");
     expect(evaluateVramGate(broken, 5000).allowed).toBe(false);
+  });
+});
+
+describe("RTX 3070 GPU Tenant Broker integration", () => {
+  test("leases via compute run --need rtx3070 when broker is reachable and card is free (even with resident Qwen4)", () => {
+    const broker: GpuBrokerStatus = {
+      reachable: true,
+      url: "http://127.0.0.1:3778",
+      holder: null,
+      jonGame: null,
+      tenants: [{ id: "qwen4", vramGb: 6.5, parked: null }],
+    };
+    const decision = evaluateGpuAccess(broker, null, 5000, undefined);
+    expect(decision.allowed).toBe(true);
+    expect(decision.strategy).toBe("compute-run-rtx3070");
+    expect(decision.brokerReachable).toBe(true);
+    expect(decision.reason).toContain("qwen4");
+
+    const opts = parseArgs(["--mode", "singleplayer", "--virtual-ucas"]);
+    const spec = buildClientLaunchSpec(opts, 59_049_790_432);
+    const cmd = buildExecutionCommand(spec, decision.strategy, "compute.cmd");
+    expect(cmd.slice(0, 5)).toEqual(["compute.cmd", "run", "--need", "rtx3070", "--"]);
+    expect(cmd[5]).toBe(spec.exe);
+    expect(cmd).toContain("-NoBattlEye");
+  });
+
+  test("inherits active lease when launched inside compute run --need rtx3070 and blocks other holders / Jon gaming", () => {
+    const heldBySelf: GpuBrokerStatus = {
+      reachable: true,
+      url: "http://127.0.0.1:3778",
+      holder: { id: "cj-1234", tier: 1, label: "asa-bench", pid: 4242 },
+      jonGame: null,
+      tenants: [],
+    };
+    const inherited = evaluateGpuAccess(heldBySelf, null, 5000, "cj-1234");
+    expect(inherited.allowed).toBe(true);
+    expect(inherited.strategy).toBe("broker-inherited");
+
+    const spec = buildClientLaunchSpec(parseArgs(["--mode", "singleplayer"]));
+    expect(buildExecutionCommand(spec, inherited.strategy, "compute.cmd")[0]).toBe(spec.exe);
+
+    const heldByOther = evaluateGpuAccess(heldBySelf, null, 5000, "cj-9999");
+    expect(heldByOther.allowed).toBe(false);
+    expect(heldByOther.strategy).toBe("blocked");
+
+    const jonPlaying: GpuBrokerStatus = {
+      reachable: true,
+      url: "http://127.0.0.1:3778",
+      holder: null,
+      jonGame: [{ pid: 9001, name: "Cyberpunk2077.exe" }],
+      tenants: [],
+    };
+    const blockedJon = evaluateGpuAccess(jonPlaying, null, 5000, undefined);
+    expect(blockedJon.allowed).toBe(false);
+    expect(blockedJon.strategy).toBe("blocked");
+    expect(blockedJon.reason).toContain("Cyberpunk2077.exe");
+  });
+
+  test("falls back to nvidia-smi VRAM gate only when broker is unreachable", async () => {
+    const offlineFetch = (async () => {
+      throw new Error("ECONNREFUSED");
+    }) as unknown as typeof fetch;
+    const offline = await queryGpuBrokerStatus("http://127.0.0.1:3778", offlineFetch);
+    expect(offline.reachable).toBe(false);
+
+    const busyVram = parseNvidiaSmiCsv("NVIDIA GeForce RTX 3070, 8192, 7400, 792\n");
+    const blocked = evaluateGpuAccess(offline, busyVram, 5000, undefined);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.strategy).toBe("blocked");
+    expect(blocked.brokerReachable).toBe(false);
+
+    const freeVram = parseNvidiaSmiCsv("NVIDIA GeForce RTX 3070, 8192, 900, 7292\n");
+    const allowed = evaluateGpuAccess(offline, freeVram, 5000, undefined);
+    expect(allowed.allowed).toBe(true);
+    expect(allowed.strategy).toBe("direct-vram-fallback");
   });
 });
 
@@ -151,16 +230,22 @@ describe("buildClientLaunchSpec", () => {
       "--virtual-ucas",
       "--proxy-port",
       "8088",
+      "--overlay-path",
+      "C:\\tmp\\pakchunk99-Windows.hdr",
+      "--overlay-offset",
+      "59049073296",
     ]);
-    const spec = buildClientLaunchSpec(mpVirtual, 59_049_730_288);
+    const spec = buildClientLaunchSpec(mpVirtual, 59_049_790_432);
     expect(spec.args).toContain("127.0.0.1:7777");
     expect(spec.args).toContain("-autoconnect=127.0.0.1:7777");
     expect(spec.args).toContain("-NoBattlEye");
     expect(spec.env.ASA_VIRTUAL_UCAS_URL).toBe(
       "http://127.0.0.1:8088/ucas/pakchunk99-Windows",
     );
-    expect(spec.env.ASA_VIRTUAL_UCAS_SIZE).toBe("59049730288");
+    expect(spec.env.ASA_VIRTUAL_UCAS_SIZE).toBe("59049790432");
     expect(spec.env.ASA_VIRTUAL_UCAS_FILE).toBe("pakchunk99-Windows.ucas");
+    expect(spec.env.ASA_VIRTUAL_UCAS_OVERLAY_PATH).toBe("C:\\tmp\\pakchunk99-Windows.hdr");
+    expect(spec.env.ASA_VIRTUAL_UCAS_OVERLAY_OFFSET).toBe("59049073296");
 
     // Without --virtual-ucas, zero ASA_VIRTUAL_UCAS_* env vars are set
     const spLocal = parseArgs(["--mode", "singleplayer"]);
