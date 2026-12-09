@@ -1,0 +1,14 @@
+# asa-client-prof — -NoBattlEye-gated ASA client profiler, DXGI VRAM spill monitor, .pdata stack sampler, and on-demand .ucas hook skeleton.
+
+[package]
+name = "asa-client-prof"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "asa_client_prof"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+ruzstd = "0.9"
