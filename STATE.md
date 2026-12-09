@@ -19,10 +19,11 @@ Updated: 2026-12-08 | Branch: `rust-renderer` (PR #1) | Lead: single long-lived 
 
 ## Active Tracks & Waiting on Jon (2026-12-08 8:05 PM EST)
 
-- **Running Sub-Threads (3):**
+- **Running Sub-Threads (4):**
   1. **ASA Server Phase 2B — Crush 10 GB RAM, <5% Idle CPU & <20 s Boot** (`C:\Users\Jk101\Projects\asa-render` `main`, resuming from `09c0162`: `74.7 s` boot, `13.9%` CPU, `0` stalls, `275 ms` `SaveWorld`, `10.16 GB` RAM untouched so far).
   2. **ASA Client 10× Disk Shrink (`212.5 GiB` -> `~15–30 GiB`) & 10× FPS (`$speed`)** (`C:\Users\Jk101\Projects\asa-render\client\`): inspecting real UE 5.8.3 `.utoc`/`.ucas` IoStore containers, building the Rust mip-capper/stripper + on-demand `.ucas` block-streaming `VERSION.dll` hook (private `-NoBattlEye` servers only), and mapping RTX 3070 8 GB VRAM physics floors & profiler.
   3. **ASA 100× Live Streaming Server — Research & Working Prototype** (`C:\Users\Jk101\Projects\asa-render\client-stream\`): evaluating & prototyping (A) live asset-streaming server + `~2–5 GB` thin local client (checking UE 5.8.3 native `IoStoreOnDemand` + game-server predictive spatial prefetch + progressive mips) vs (B) co-located cloud GPU render + game server (`0 GB` local, `0 ms` client-server trajectory desync, encode/decode/network RTT & cost physics) + hybrid.
+  4. **ASE 100× Live Streaming Server & Thin Client (`338 GB` -> `~3–5 GB`)** (`ark-render` worktree, `crates/ark-stream/` + `docs/ASE_100X_STREAMING.md`): read-only forensic breakdown of Jon's real `338 GB` ASE install, real Zstd compression/dedup & live streaming prototype matching `loadfix.rs` `FWindowsPlatformFile`, plus Architecture A vs B & trajectory lag analysis.
 - **Merged & Ready to Ship Live (`rust-renderer` `91f35e8`, `88/88` `arkfix` tests green):**
   - **ASE Server RAM Wave 9 (`b7618e1` — Sleeping Wild Dino Dehydration):** `Gen2` `0`-swap uncompressed dropped `4,172 -> 2,232 MB` RSS / `3,614 -> 1,973 MB` alloc (**`-1,940 MB` RSS vs Wave 8, `-83.7%` vs `13,730 MB` stock**, cold boot `184.6 -> 132.9 s`, `54,807` dinos dehydrated); `TheIsland` `2,335 -> 1,410 MB` RSS / `1,906 -> 1,125 MB` alloc (**`-925 MB` RSS, `-76.0%` vs stock**, cold boot `79.5 -> 60.0 s`, `27,103` dinos dehydrated); `16/16` live bit-for-bit parity, `zone_drift=0.0000`, `SaveWorld` `+0.3 MB`, `59.9 ms` hot-swap, `0.73 ms` GT CPU @ 30p/120Hz.
 - **Waiting on Jon's Go (Paused Until Approved):**
