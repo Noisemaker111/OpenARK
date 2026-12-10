@@ -109,10 +109,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-render-lint"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ark-renderer-host"
 version = "0.1.0"
 dependencies = [
  "ark-material-bridge",
+ "ark-render-lint",
  "ark-simd",
  "ark-subsystems",
  "ark-swapchain-interop",
@@ -121,6 +130,7 @@ dependencies = [
  "bytemuck",
  "png",
  "rayon",
+ "serde_json",
 ]
 
 [[package]]
@@ -151,6 +161,9 @@ dependencies = [
 [[package]]
 name = "ark-ue-bridge"
 version = "0.1.0"
+dependencies = [
+ "ark-render-lint",
+]
 
 [[package]]
 name = "ark-vk-renderer"
