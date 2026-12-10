@@ -5,11 +5,14 @@
 //! adapter (`vfs`) matching the verified 7-slot MSVC x64 `FMemFileHandle` contract in
 //! `crates/ark-render/src/loadfix/mem_file.rs`.
 
+pub mod bench_http;
 pub mod cache;
 pub mod chunker;
 pub mod http_origin;
+pub mod http_serve;
 pub mod maps;
 pub mod origin;
+pub mod prefetch;
 pub mod protocol;
 pub mod server;
 pub mod texwire_meta;

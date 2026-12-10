@@ -203,7 +203,7 @@ pub(crate) fn encode_file_table(files: &[OriginFileMeta]) -> io::Result<Vec<u8>>
     Ok(raw)
 }
 
-fn decode_file_table(raw: &[u8]) -> io::Result<Vec<OriginFileMeta>> {
+pub(crate) fn decode_file_table(raw: &[u8]) -> io::Result<Vec<OriginFileMeta>> {
     let mut cur = io::Cursor::new(raw);
     let count = read_u32(&mut cur)? as usize;
     let mut out = Vec::with_capacity(count);
@@ -345,13 +345,13 @@ pub struct OriginServerStats {
 }
 
 #[derive(Clone)]
-struct ServerCachedBlock {
-    raw_len: u32,
-    codec: WireCodec,
-    wire_bytes: Arc<Vec<u8>>,
+pub(crate) struct ServerCachedBlock {
+    pub(crate) raw_len: u32,
+    pub(crate) codec: WireCodec,
+    pub(crate) wire_bytes: Arc<Vec<u8>>,
 }
 
-struct ServerBlockCache {
+pub(crate) struct ServerBlockCache {
     map: HashMap<u64, ServerCachedBlock>,
     order: VecDeque<u64>,
     bytes: usize,
@@ -359,7 +359,7 @@ struct ServerBlockCache {
 }
 
 impl ServerBlockCache {
-    fn new(max_bytes: usize) -> Self {
+    pub(crate) fn new(max_bytes: usize) -> Self {
         Self {
             map: HashMap::with_capacity(512),
             order: VecDeque::with_capacity(512),
@@ -368,11 +368,19 @@ impl ServerBlockCache {
         }
     }
 
-    fn get(&self, key: u64) -> Option<ServerCachedBlock> {
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub(crate) fn get(&self, key: u64) -> Option<ServerCachedBlock> {
         self.map.get(&key).cloned()
     }
 
-    fn insert(&mut self, key: u64, blk: ServerCachedBlock) {
+    pub(crate) fn insert(&mut self, key: u64, blk: ServerCachedBlock) {
         let len = blk.wire_bytes.len();
         if self.max_bytes == 0 || len > self.max_bytes || self.map.contains_key(&key) {
             return;
@@ -1739,6 +1747,7 @@ enum OriginTransport {
     Http {
         url: HttpOriginUrl,
         transport: Arc<dyn HttpRangeTransport>,
+        blocks: Option<BlocksCaps>,
     },
 }
 
@@ -1748,7 +1757,128 @@ enum BgTransport {
         url: HttpOriginUrl,
         transport: Arc<dyn HttpRangeTransport>,
         files: Arc<Vec<OriginFileMeta>>,
+        blocks: Option<BlocksCaps>,
     },
+}
+
+/// Compressed-block capability of an `ark-stream serve --http-bind` origin (`/healthz` says
+/// `"blocks":"v1"` and the same catalog fingerprint). Static mirrors such as R2 never advertise it,
+/// so those keep using plain `206` Range GETs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlocksCaps {
+    pub fp: u64,
+    pub max_blocks: u32,
+}
+
+/// Reads `/healthz` once at connect; any failure, mismatch or non-JSON body means "no blocks".
+pub fn probe_blocks_caps(url: &HttpOriginUrl, transport: &dyn HttpRangeTransport, fp: u64) -> Option<BlocksCaps> {
+    let resp = transport.get(url, &url.request_path("healthz"), None).ok()?;
+    if resp.status != 200 {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_slice(&resp.body).ok()?;
+    if v.get("blocks")?.as_str()? != "v1" {
+        return None;
+    }
+    let server_fp = u64::from_str_radix(v.get("catalog_fingerprint")?.as_str()?, 16).ok()?;
+    if server_fp != fp {
+        return None;
+    }
+    let max_blocks = v.get("max_blocks").and_then(|m| m.as_u64()).unwrap_or(16).clamp(1, 1024) as u32;
+    Some(BlocksCaps { fp, max_blocks })
+}
+
+/// Fetches `[first_blk..=last_blk]` as Zstd `ChunkEnvelope`s from `/v1/blocks` (one per block).
+fn fetch_http_blocks_v1(
+    url: &HttpOriginUrl,
+    transport: &dyn HttpRangeTransport,
+    caps: BlocksCaps,
+    meta: &OriginFileMeta,
+    first_blk: u32,
+    last_blk: u32,
+    http_reqs: &AtomicU64,
+) -> io::Result<Vec<WireBlock>> {
+    let total = meta.size.div_ceil(ORIGIN_BLOCK_SIZE as u64);
+    if first_blk as u64 >= total {
+        return Ok(Vec::new());
+    }
+    let last_blk = (last_blk as u64).min(total - 1) as u32;
+    let rel = format!("v1/blocks/{:016x}/{}/{first_blk}-{last_blk}", caps.fp, meta.file_id);
+    http_reqs.fetch_add(1, Ordering::Relaxed);
+    let resp = transport.get(url, &url.request_path(&rel), None)?;
+    if resp.status != 200 {
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            format!("HTTP {} for /v1/blocks {} {first_blk}-{last_blk}", resp.status, meta.rel_path),
+        ));
+    }
+    if resp.is_chunk_envelope {
+        let env = ChunkEnvelope::decode(&resp.body)?;
+        return Ok(vec![WireBlock {
+            file_id: meta.file_id,
+            block_idx: first_blk,
+            raw_len: env.raw_len,
+            codec: env.codec,
+            texwire: env.texwire.or(resp.texwire_header),
+            wire_bytes: env.wire_bytes,
+        }]);
+    }
+    let want = (last_blk - first_blk + 1) as usize;
+    let mut out = Vec::with_capacity(want);
+    let mut pos = 0usize;
+    while pos < resp.body.len() {
+        let (env, used) = ChunkEnvelope::decode_prefix(&resp.body[pos..])?;
+        pos += used;
+        let bidx = first_blk + out.len() as u32;
+        let expect = (meta.size - bidx as u64 * ORIGIN_BLOCK_SIZE as u64).min(ORIGIN_BLOCK_SIZE as u64) as u32;
+        if env.raw_len != expect {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "block raw_len mismatch"));
+        }
+        out.push(WireBlock {
+            file_id: meta.file_id,
+            block_idx: bidx,
+            raw_len: env.raw_len,
+            codec: env.codec,
+            texwire: env.texwire,
+            wire_bytes: env.wire_bytes,
+        });
+    }
+    if out.len() != want {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            format!("/v1/blocks returned {} of {want} blocks", out.len()),
+        ));
+    }
+    Ok(out)
+}
+
+/// One contiguous block run over HTTP: compressed `/v1/blocks` chunks when the origin supports
+/// them (falling back to `206` Range per chunk on any error), plain Range otherwise.
+fn fetch_http_run(
+    url: &HttpOriginUrl,
+    transport: &dyn HttpRangeTransport,
+    blocks: Option<BlocksCaps>,
+    meta: &OriginFileMeta,
+    first_blk: u32,
+    last_blk: u32,
+    http_reqs: &AtomicU64,
+) -> io::Result<Vec<WireBlock>> {
+    let Some(caps) = blocks else {
+        return fetch_http_block_run(url, transport, meta, first_blk, last_blk, http_reqs);
+    };
+    let mut out = Vec::with_capacity((last_blk - first_blk + 1) as usize);
+    let mut a = first_blk;
+    loop {
+        let b = a.saturating_add(caps.max_blocks - 1).min(last_blk);
+        match fetch_http_blocks_v1(url, transport, caps, meta, a, b, http_reqs) {
+            Ok(v) => out.extend(v),
+            Err(_) => out.extend(fetch_http_block_run(url, transport, meta, a, b, http_reqs)?),
+        }
+        if b >= last_blk {
+            return Ok(out);
+        }
+        a = b + 1;
+    }
 }
 
 /// Fetches a contiguous block run `[first_blk..=last_blk]` of one file over HTTP `206` Range
@@ -1907,10 +2037,12 @@ impl OriginClient {
             let wire_len = resp.body.len();
             let raw = zstd_decompress_bytes(&resp.body)?;
             let files_vec = decode_file_table(&raw)?;
+            let blocks = probe_blocks_caps(&http_url, http_t.as_ref(), catalog_fingerprint(&files_vec));
             (
                 OriginTransport::Http {
                     url: http_url,
                     transport: http_t,
+                    blocks,
                 },
                 files_vec,
                 wire_len,
@@ -2010,7 +2142,7 @@ impl OriginClient {
                 OriginRpcConn::connect(addr, cfg.retry_policy, Arc::clone(&shutdown_flag))
                     .ok()
                     .map(BgTransport::Tcp)
-            } else if let OriginTransport::Http { ref url, .. } = transport {
+            } else if let OriginTransport::Http { ref url, blocks, .. } = transport {
                 let t: Arc<dyn HttpRangeTransport> = cfg.http_transport.clone().unwrap_or_else(|| {
                     Arc::new(Http1KeepAliveTransport::new(
                         cfg.retry_policy,
@@ -2021,6 +2153,7 @@ impl OriginClient {
                     url: url.clone(),
                     transport: t,
                     files: Arc::clone(&files),
+                    blocks,
                 })
             } else {
                 None
@@ -2326,7 +2459,7 @@ impl OriginClient {
                 self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
                 rpc.read_blocks(&missing)?
             }
-            OriginTransport::Http { url, transport } => {
+            OriginTransport::Http { url, transport, blocks } => {
                 let meta = self
                     .files
                     .get(file_id as usize)
@@ -2342,9 +2475,10 @@ impl OriginClient {
                         run_end = missing[i].1;
                     }
                     self.rpc_round_trips.fetch_add(1, Ordering::Relaxed);
-                    let fetched = fetch_http_block_run(
+                    let fetched = fetch_http_run(
                         url,
                         transport.as_ref(),
+                        *blocks,
                         meta,
                         run_start,
                         run_end,
@@ -2534,7 +2668,7 @@ fn bg_prefetch_loop(
                     Err(_) => continue,
                 }
             }
-            (BgTransport::Http { url, transport: ht, files }, PrefetchTask::Blocks(reqs)) => {
+            (BgTransport::Http { url, transport: ht, files, blocks }, PrefetchTask::Blocks(reqs)) => {
                 let missing: Vec<(u32, u32)> = {
                     let Ok(c) = cache.lock() else { return };
                     reqs.into_iter()
@@ -2542,12 +2676,19 @@ fn bg_prefetch_loop(
                         .take(16)
                         .collect()
                 };
+                // Coalesce contiguous same-file blocks into one request per run.
                 let mut out = Vec::new();
-                for (fid, bidx) in missing {
+                let mut i = 0;
+                while i < missing.len() {
+                    let (fid, start) = missing[i];
+                    let mut end = start;
+                    while i + 1 < missing.len() && missing[i + 1] == (fid, end + 1) {
+                        i += 1;
+                        end += 1;
+                    }
+                    i += 1;
                     if let Some(meta) = files.get(fid as usize) {
-                        if let Ok(v) =
-                            fetch_http_block_run(url, ht.as_ref(), meta, bidx, bidx, &http_range_requests)
-                        {
+                        if let Ok(v) = fetch_http_run(url, ht.as_ref(), *blocks, meta, start, end, &http_range_requests) {
                             out.extend(v);
                         }
                     }
@@ -3292,12 +3433,73 @@ mod tests {
             assert_eq!(m2.net_misses, 0);
             assert_eq!(m2.hit_rate_pct(), 100.0);
             assert_eq!(m2.http_range_requests, 0);
-            // Only 1 catalog request on connect, 0 block range requests!
-            assert_eq!(http_srv.stats.requests.load(Ordering::Relaxed), before_reqs + 1);
+            // Only the catalog + one `/healthz` capability probe on connect, 0 block range requests!
+            assert_eq!(http_srv.stats.requests.load(Ordering::Relaxed), before_reqs + 2);
             client2.shutdown();
         }
 
         http_srv.stop();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn production_http_origin_serves_zstd_blocks_with_bit_exact_parity_and_range_fallback() {
+        use crate::http_serve::{HttpServeConfig, HttpServeHandle};
+
+        let base = std::env::temp_dir().join(format!("ark-http-blocks-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("ARK");
+        let corpus = make_test_corpus(&root);
+        let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let mut srv = HttpServeHandle::start(Arc::clone(&idx), "127.0.0.1:0", HttpServeConfig::default()).unwrap();
+
+        let client = OriginClient::connect(OriginClientConfig {
+            server_addr: srv.url.clone(),
+            max_ram_bytes: 4 * 1024 * 1024,
+            max_disk_bytes: 0,
+            read_ahead_blocks: 4,
+            enable_bg_prefetch: false,
+            ..Default::default()
+        })
+        .unwrap();
+        for (path, expected) in &corpus {
+            let got = read_all_4k(&client, path);
+            assert_eq!(Sha256::digest(&got), Sha256::digest(expected), "{path}");
+        }
+        let m = client.metrics();
+        let blocks_reqs = srv.stats.blocks_requests.load(Ordering::Relaxed);
+        assert!(blocks_reqs >= 3, "client must use /v1/blocks, got {blocks_reqs}");
+        assert_eq!(srv.stats.range_206_requests.load(Ordering::Relaxed), 0, "no Range fallback needed");
+        // The patterned 320 KiB umap compresses; Zstd blocks cut wire below raw.
+        assert!(m.wire_bytes_fetched < m.raw_bytes_fetched, "wire {} raw {}", m.wire_bytes_fetched, m.raw_bytes_fetched);
+        let raw = srv.stats.blocks_raw_bytes.load(Ordering::Relaxed);
+        let wire = srv.stats.blocks_wire_bytes.load(Ordering::Relaxed);
+        assert!(raw > 0 && wire < raw);
+        client.shutdown();
+
+        // A static mirror never advertises blocks: the same client falls back to pure 206 Range.
+        let mut mirror = HttpServeHandle::start(Arc::clone(&idx), "127.0.0.1:0", HttpServeConfig::static_mirror()).unwrap();
+        let fp = catalog_fingerprint(&idx.files);
+        let url = HttpOriginUrl::parse(&mirror.url).unwrap();
+        // One transport per origin: a keep-alive transport pins its socket to the first host it dials.
+        let mirror_t = Http1KeepAliveTransport::new(RetryPolicy::default(), Arc::new(AtomicBool::new(false)));
+        assert_eq!(probe_blocks_caps(&url, &mirror_t, fp), None);
+        let t = Http1KeepAliveTransport::new(RetryPolicy::default(), Arc::new(AtomicBool::new(false)));
+        let prod_url = HttpOriginUrl::parse(&srv.url).unwrap();
+        assert_eq!(probe_blocks_caps(&prod_url, &t, fp), Some(BlocksCaps { fp, max_blocks: 64 }));
+        assert_eq!(probe_blocks_caps(&prod_url, &t, fp ^ 1), None, "fingerprint mismatch disables blocks");
+
+        // A stale fingerprint gets 409 and `fetch_http_run` silently falls back to Range.
+        let reqs = AtomicU64::new(0);
+        let meta = &idx.files[0];
+        let stale = BlocksCaps { fp: fp ^ 1, max_blocks: 64 };
+        let got = fetch_http_run(&prod_url, &t, Some(stale), meta, 0, 0, &reqs).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(reqs.load(Ordering::Relaxed), 2, "one 409 then one Range GET");
+        assert_eq!(srv.stats.range_206_requests.load(Ordering::Relaxed), 1);
+
+        mirror.stop();
+        srv.stop();
         let _ = fs::remove_dir_all(&base);
     }
 

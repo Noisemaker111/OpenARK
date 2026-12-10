@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|ship|info|client|deploy|cmd|exec|mux>`.
+// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|stream-origin|ship|info|client|deploy|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
@@ -68,6 +68,21 @@ import {
   parseProcStat,
   parseSmapsRollup,
 } from "./vps/bench-testmap.ts";
+import {
+  buildSmokeRemoteCommand,
+  buildStatusRemoteScript,
+  buildStreamOriginUnit,
+  cmdStreamOrigin,
+  extractMarkedJson,
+  formatBench,
+  formatStatus,
+  parseStreamOriginArgs,
+  planStreamOrigin,
+  portCollisions,
+  STREAM_ORIGIN_PORT,
+  STREAM_ORIGIN_UNIT,
+  statusVerdict,
+} from "./vps/stream-origin.ts";
 import { cmdWarm, cmdProve } from "./vps/warm.ts";
 import { cmdContext, cmdWeb, ensureWebNodeModules, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
 
@@ -125,6 +140,18 @@ export {
   targetSpec,
   VPS_PREFLIGHT_SCRIPT,
   withCargoPath,
+  buildSmokeRemoteCommand,
+  buildStatusRemoteScript,
+  buildStreamOriginUnit,
+  extractMarkedJson,
+  formatBench,
+  formatStatus,
+  parseStreamOriginArgs,
+  planStreamOrigin,
+  portCollisions,
+  STREAM_ORIGIN_PORT,
+  STREAM_ORIGIN_UNIT,
+  statusVerdict,
 };
 
 function usage(): never {
@@ -150,6 +177,7 @@ function usage(): never {
   bun tools/vps.ts warm <up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]
   bun tools/vps.ts prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]
   bun tools/vps.ts bench-testmap --map <name> [--testmap <alias>] [--cpu] [--ram] [--perf] [--dwell <sec>] [--json] [--dry-run]
+  bun tools/vps.ts stream-origin <plan|status|smoke> [--port 8792] [--json] [--dry-run]   (ASE thin-client HTTP origin; --help for all)
   bun tools/vps.ts mux <start|status|stop>
   bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
   bun tools/vps.ts client-sync
@@ -260,6 +288,9 @@ if (import.meta.main) {
       break;
     case "bench-testmap":
       await cmdBenchTestmap(rest);
+      break;
+    case "stream-origin":
+      await cmdStreamOrigin(rest);
       break;
     case "client":
       await cmdClient(rest);

@@ -71,7 +71,27 @@ import {
   signReleaseChallenges,
   verifySignedManifest,
 } from "./publish-client-dll.ts";
-import { DLL_RELEASE_CARGO_ARGS, WORKSPACE_TOML } from "./vps/build.ts";
+import { DLL_RELEASE_CARGO_ARGS, STANDALONE_TARGET_DIR, standaloneTestCommand, WORKSPACE_TOML } from "./vps/build.ts";
+import {
+  BENCH_JSON_MARKER,
+  buildSmokeRemoteCommand,
+  buildStatusRemoteScript,
+  buildStreamOriginUnit,
+  buildWatchRunSshArgs,
+  extractMarkedJson,
+  formatBench,
+  formatPlan,
+  formatStatus,
+  parseStreamOriginArgs,
+  planStreamOrigin,
+  portCollisions,
+  STREAM_ORIGIN_PORT,
+  STREAM_ORIGIN_UNIT,
+  STREAM_STATUS_MARKER,
+  statusVerdict,
+  type BenchReport,
+  type StreamOriginStatus,
+} from "./vps/stream-origin.ts";
 import { buildWarmTestmapUpSnippet, hasArkfixHotSwapSymbol } from "./vps/warm.ts";
 
 const HEAD = "4f69639aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -1137,7 +1157,7 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
     );
     expect(rRb.status).toBe(0);
     expect(rRb.stdout).toContain("release rollback --to 6608b05");
-  });
+  }, 20_000); // three cold `bun vps.ts` subprocesses; bun's 5 s default flakes when the box is busy
 });
 
 describe("bench-testmap CLI, watch-run command generation, and metric parsing", () => {
@@ -1387,5 +1407,165 @@ describe("bench-testmap CLI, watch-run command generation, and metric parsing", 
     expect(out.options.perf).toBe(true);
     expect(out.command[0]).toBe("watch-run");
     expect(out.command[1]).toBe("ssh");
+  });
+});
+
+describe("standalone crates (own [workspace]) such as ark-texwire", () => {
+  test("ark-texwire resolves to a --manifest-path spec that never joins the shared workspace", () => {
+    const tw = targetSpec("ark-texwire");
+    expect(tw.manifestPath).toBe("crates/ark-texwire/Cargo.toml");
+    expect(tw.packages).toEqual(["ark-texwire"]);
+    expect(tw.members).toEqual([]);
+    expect(tw.paths).toContain("crates/ark-texwire/Cargo.lock");
+    expect(tw.paths).toContain("crates/ark-texwire/src");
+    expect(tw.triple).toBeUndefined();
+    expect(linuxMembers()).not.toContain("crates/ark-texwire");
+    expect(targetSpec("ark-stream").manifestPath).toBeUndefined();
+  });
+
+  test("implicit src/main.rs binaries count as artifacts (ark-stream install path is the real binary)", () => {
+    expect(targetSpec("ark-stream").artifacts).toEqual([{ pkg: "ark-stream", file: "ark-stream" }]);
+    expect(remoteArtifactPath("ark-stream", { profile: "release" })).toMatch(/\/target\/release\/ark-stream$/);
+    expect(targetSpec("panel").artifacts).toEqual([{ pkg: "ark-panel", file: "ark" }]);
+  });
+
+  test("standalone test command uses its own manifest, shared standalone target dir and dev/release profiles", () => {
+    const tw = targetSpec("ark-texwire");
+    const dev = standaloneTestCommand(tw, "fast");
+    expect(dev).toContain("cargo test --manifest-path 'crates/ark-texwire/Cargo.toml' --no-fail-fast");
+    expect(dev).toContain(`CARGO_TARGET_DIR="$WS/${STANDALONE_TARGET_DIR}"`);
+    expect(dev).not.toContain("--profile fast");
+    expect(dev).toContain("CARGO_INCREMENTAL=0");
+    const rel = standaloneTestCommand(tw, "release", ["bcn"]);
+    expect(rel).toContain(" --release --no-fail-fast -- 'bcn'");
+    expect(() => standaloneTestCommand(targetSpec("ark-stream"), "fast")).toThrow();
+  });
+
+  test("synthetic repo: a crates/* package with its own [workspace] is discovered, others stay members", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ark-standalone-"));
+    try {
+      writeFileSync(join(dir, "Cargo.toml"), '[workspace]\nmembers = ["crates/core"]\n');
+      mkdirSync(join(dir, "crates", "core", "src"), { recursive: true });
+      writeFileSync(join(dir, "crates", "core", "Cargo.toml"), '[package]\nname = "core"\n');
+      mkdirSync(join(dir, "crates", "solo", "src"), { recursive: true });
+      writeFileSync(join(dir, "crates", "solo", "Cargo.toml"), '[workspace]\n\n[package]\nname = "solo-tool"\n');
+      mkdirSync(join(dir, "crates", "orphan", "src"), { recursive: true });
+      writeFileSync(join(dir, "crates", "orphan", "Cargo.toml"), '[package]\nname = "orphan"\n');
+      const solo = targetSpec("solo-tool", dir);
+      expect(solo.manifestPath).toBe("crates/solo/Cargo.toml");
+      expect(targetSpec("solo", dir).manifestPath).toBe("crates/solo/Cargo.toml");
+      expect(() => targetSpec("orphan", dir)).toThrow(/Unknown build target 'orphan'.*solo-tool/);
+      expect(linuxMembers(dir)).toEqual(["crates/core"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("stream-origin plan/status/smoke", () => {
+  test("default port 8792 clears every reserved map, ASA, panel, RCON and query port", () => {
+    expect(STREAM_ORIGIN_PORT).toBe(8792);
+    expect(portCollisions(8792)).toEqual([]);
+    expect(portCollisions(8080)[0]).toContain("ark-panel");
+    expect(portCollisions(8790)[0]).toContain("ASA");
+    expect(portCollisions(32335)[0]).toContain("RCON");
+    expect(portCollisions(7877, "udp")[0]).toContain("ASE map game ports");
+    expect(portCollisions(17780)[0]).toContain("TCP RPC");
+    expect(() => parseStreamOriginArgs(["plan", "--port", "8080"])).toThrow(/ark-panel/);
+    expect(() => parseStreamOriginArgs(["plan", "--port", "80"])).toThrow(/1024\.\.65535/);
+    expect(() => parseStreamOriginArgs(["deploy"])).toThrow(/plan\|status\|smoke/);
+    expect(() => parseStreamOriginArgs(["plan", "--bogus"])).toThrow(/unknown/);
+  });
+
+  test("args parse with defaults and overrides", () => {
+    const d = parseStreamOriginArgs(["smoke"]);
+    expect(d).toMatchObject({ sub: "smoke", port: 8792, corpusMib: 512, workers: 8, requests: 250, cacheMb: 1024, maxConns: 512, json: false });
+    const o = parseStreamOriginArgs(["status", "--port", "18792", "--json", "--dry-run", "--workers", "4"]);
+    expect(o).toMatchObject({ sub: "status", port: 18792, json: true, dryRun: true, workers: 4 });
+    expect(() => parseStreamOriginArgs(["plan", "--root", "relative/dir"])).toThrow(/absolute/);
+  });
+
+  test("unit is HTTP-only, isolated, capped, and never ordered against map units", () => {
+    const unit = buildStreamOriginUnit(parseStreamOriginArgs(["plan"]));
+    expect(unit).toContain(
+      "ExecStart=/srv/ark/bin/ark-stream serve --root /srv/ark/thin-origin --bind none --http-bind 0.0.0.0:8792 --server-cache-mb 1024 --max-conns 512 --skip-sm4",
+    );
+    expect(unit).toContain("Restart=on-failure");
+    expect(unit).toContain("MemoryMax=2304M");
+    expect(unit).toContain("TasksMax=576");
+    expect(unit).toContain("WantedBy=default.target");
+    expect(unit).not.toMatch(/Before=|Requires=|PartOf=|ark-map|ShooterGameServer/);
+    const v6 = buildStreamOriginUnit({ ...parseStreamOriginArgs(["plan"]), bindHost: "::" });
+    expect(v6).toContain("--http-bind [::]:8792");
+  });
+
+  test("plan lists build, install, unit write, enable and verify commands without running them", () => {
+    const p = planStreamOrigin(parseStreamOriginArgs(["plan"]), "ark");
+    expect(p.unit_name).toBe(STREAM_ORIGIN_UNIT);
+    expect(p.collisions).toEqual([]);
+    expect(p.install_steps[0]).toBe("bun tools/vps.ts build ark-stream --release");
+    expect(p.install_steps[1]).toContain("install -Dm755 ");
+    expect(p.install_steps[1]).toContain("/target/release/ark-stream /srv/ark/bin/ark-stream");
+    expect(p.install_steps[3]).toContain(`systemctl --user enable --now ${STREAM_ORIGIN_UNIT}`);
+    expect(p.verify_steps).toContain("bun tools/vps.ts stream-origin status --port 8792");
+    expect(formatPlan(p)).toContain("no collision");
+  });
+
+  test("status script is read-only and status verdicts cover free, foreign, unhealthy and healthy", () => {
+    const script = buildStatusRemoteScript(8792);
+    expect(script).toContain('"systemctl", ["--user", "show"');
+    expect(script).toContain("/healthz");
+    expect(script).not.toMatch(/\b(start|stop|restart|enable|disable|kill|writeFile|unlink)\b/);
+    const wr = buildWatchRunSshArgs("bun -e x", { stallSec: 20, timeoutSec: 30 }, "ark");
+    expect(wr.slice(0, 6)).toEqual(["ssh", "--stall", "20s", "--timeout", "30s", "--kill-after"]);
+    expect(wr.slice(-3)).toEqual(["ark", "--", "bun -e x"]);
+
+    const base: StreamOriginStatus = {
+      unit: STREAM_ORIGIN_UNIT, port: 8792, installed: false, active_state: "inactive", sub_state: "dead", main_pid: 0,
+      n_restarts: null, memory_current_mib: null, rss_mib: null, listeners: [], port_owner_is_unit: false,
+      healthz: null, metrics: null, http_error: null,
+    };
+    expect(statusVerdict(base)).toEqual({ ok: true, summary: "not installed; tcp/8792 is free" });
+    expect(statusVerdict({ ...base, listeners: ["LISTEN 0 128 0.0.0.0:8792 users:((\"x\",pid=9,fd=3))"] }).ok).toBe(false);
+    const live = { ...base, installed: true, active_state: "active", sub_state: "running", main_pid: 42, port_owner_is_unit: true };
+    expect(statusVerdict({ ...live, http_error: "/healthz HTTP 500" }).ok).toBe(false);
+    const healthy = {
+      ...live,
+      healthz: { ok: true, files: 3, catalog_sha256: "abcdef0123456789", blocks: "v1", active_conns: 1, max_conns: 512, uptime_s: 9 },
+      metrics: { requests: { total: 10, server_errors_5xx: 0 }, bytes_served: 2097152, latency_us: { p50: 80, p95: 400 }, block_cache: { hit_rate_pct: 75 }, per_map: [{ bucket: "theisland", requests: 7 }] },
+    };
+    expect(statusVerdict(healthy)).toEqual({ ok: true, summary: "active and healthy" });
+    const text = formatStatus(healthy);
+    expect(text).toContain("OK — active and healthy");
+    expect(text).toContain("p50=80us");
+    expect(text).toContain("theisland:7");
+
+    const out = `noise\n${STREAM_STATUS_MARKER}\n${JSON.stringify(healthy)}\ntrailing`;
+    expect(extractMarkedJson<StreamOriginStatus>(out, STREAM_STATUS_MARKER).main_pid).toBe(42);
+    expect(() => extractMarkedJson("no marker", STREAM_STATUS_MARKER)).toThrow(/missing/);
+  });
+
+  test("smoke runs the release bench-http on loopback and formats its report", () => {
+    const cmd = buildSmokeRemoteCommand({ corpusMib: 64, workers: 4, requests: 10 }, "/srv/ark/dev-build/target/release/ark-stream");
+    expect(cmd).toBe("'nice' '-n' '5' '/srv/ark/dev-build/target/release/ark-stream' 'bench-http' '--json' '--corpus-mib' '64' '--workers' '4' '--requests' '10'");
+    expect(BENCH_JSON_MARKER).toBe("___ARK_STREAM_BENCH_JSON___");
+    const rep: BenchReport = {
+      ok: true,
+      corpus: { files: 100, bytes: 64 << 20, gen_ms: 300, grid_tiles: 68, asset_pairs: 32, big_file_mib: 16 },
+      startup_ms: 12,
+      parity: { checks: 200, passed: 200, failures: [] },
+      phases: [{ name: "mixed", workers: 4, requests: 40, errors: 0, wall_ms: 10, rps: 4000, body_mib: 8, mb_s: 800, p50_ms: 0.5, p95_ms: 2, p99_ms: 3, max_ms: 4 }],
+      blocks_wire_ratio: 2.1,
+      warm_block_hit_rate_pct: 100,
+      server: { mode: "child-process", pid: 1, rss_mib: 30, hwm_mib: 60, threads: 9, alive_at_end: true },
+      crashes: 0,
+      healthz: {},
+      metrics: {},
+    };
+    const text = formatBench(rep);
+    expect(text).toContain("PASS | parity 200/200 | crashes 0");
+    expect(text).toContain("4000 req/s");
+    expect(text).toContain("server RSS 30 MiB (peak 60 MiB, 9 threads)");
+    expect(formatBench({ ...rep, ok: false, parity: { checks: 2, passed: 1, failures: ["416 x"] } })).toContain("PARITY FAIL: 416 x");
   });
 });

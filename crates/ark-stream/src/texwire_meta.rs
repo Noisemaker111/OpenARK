@@ -299,24 +299,69 @@ impl ChunkEnvelope {
     pub const FIXED_HEADER_LEN: usize = 16;
 
     pub fn encode(&self) -> Vec<u8> {
-        let has_tw = self.texwire.is_some();
-        let flags = if has_tw { ENVELOPE_FLAG_HAS_TEXWIRE } else { 0 };
         let cap = Self::FIXED_HEADER_LEN
-            + usize::from(has_tw) * TexWireMeta::COMPACT_LEN
+            + usize::from(self.texwire.is_some()) * TexWireMeta::COMPACT_LEN
             + self.wire_bytes.len();
         let mut out = Vec::with_capacity(cap);
+        Self::encode_parts_into(&mut out, self.codec, self.raw_len, self.texwire.as_ref(), &self.wire_bytes);
+        out
+    }
+
+    /// Appends one envelope built from borrowed parts (no payload clone), e.g. for `/v1/blocks` streams.
+    pub fn encode_parts_into(
+        out: &mut Vec<u8>,
+        codec: WireCodec,
+        raw_len: u32,
+        texwire: Option<&TexWireMeta>,
+        wire_bytes: &[u8],
+    ) {
+        let flags = if texwire.is_some() { ENVELOPE_FLAG_HAS_TEXWIRE } else { 0 };
         out.extend_from_slice(&CHUNK_ENVELOPE_MAGIC);
         out.push(CHUNK_ENVELOPE_VERSION);
-        out.push(self.codec as u8);
+        out.push(codec as u8);
         out.push(flags);
         out.push(0); // reserved
-        out.extend_from_slice(&self.raw_len.to_le_bytes());
-        out.extend_from_slice(&(self.wire_bytes.len() as u32).to_le_bytes());
-        if let Some(tw) = &self.texwire {
+        out.extend_from_slice(&raw_len.to_le_bytes());
+        out.extend_from_slice(&(wire_bytes.len() as u32).to_le_bytes());
+        if let Some(tw) = texwire {
             out.extend_from_slice(&tw.encode_compact());
         }
-        out.extend_from_slice(&self.wire_bytes);
-        out
+        out.extend_from_slice(wire_bytes);
+    }
+
+    /// Decodes the first envelope of a concatenated envelope stream, returning it plus the bytes it used.
+    pub fn decode_prefix(bytes: &[u8]) -> io::Result<(Self, usize)> {
+        let env = Self::decode(bytes)?;
+        let used = Self::FIXED_HEADER_LEN
+            + usize::from(env.texwire.is_some()) * TexWireMeta::COMPACT_LEN
+            + env.wire_bytes.len();
+        Ok((env, used))
+    }
+
+    /// Parses only the header of an envelope (codec, raw_len, texwire, header_len, wire_len)
+    /// so origins can index on-disk `.arkc` objects without loading their payloads.
+    pub fn decode_header(bytes: &[u8]) -> io::Result<(WireCodec, u32, Option<TexWireMeta>, usize, usize)> {
+        if bytes.len() < Self::FIXED_HEADER_LEN || bytes[0..4] != CHUNK_ENVELOPE_MAGIC {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "not a chunk envelope"));
+        }
+        if bytes[4] != CHUNK_ENVELOPE_VERSION {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("unsupported chunk envelope version {}", bytes[4]),
+            ));
+        }
+        let codec = WireCodec::from_byte(bytes[5])?;
+        let raw_len = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+        let wire_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        if (bytes[6] & ENVELOPE_FLAG_HAS_TEXWIRE) == 0 {
+            return Ok((codec, raw_len, None, Self::FIXED_HEADER_LEN, wire_len));
+        }
+        let end = Self::FIXED_HEADER_LEN + TexWireMeta::COMPACT_LEN;
+        if bytes.len() < end {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "truncated texwire metadata"));
+        }
+        let raw_meta: [u8; TexWireMeta::COMPACT_LEN] = bytes[Self::FIXED_HEADER_LEN..end].try_into().unwrap();
+        Ok((codec, raw_len, Some(TexWireMeta::decode_compact(&raw_meta)?), end, wire_len))
     }
 
     pub fn decode(bytes: &[u8]) -> io::Result<Self> {

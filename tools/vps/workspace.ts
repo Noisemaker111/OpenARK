@@ -20,11 +20,15 @@ export interface CrateMeta {
   localDeps: string[];
   /** True when the crate directly depends on `windows` or `windows-sys`. */
   directWindowsDep: boolean;
+  /** Declares its own `[workspace]` (e.g. `crates/ark-texwire`): built/tested via `--manifest-path`, never a member. */
+  standalone?: boolean;
 }
 
 export interface WorkspaceGraph {
   /** All workspace members in root `Cargo.toml` order. */
   members: CrateMeta[];
+  /** `crates/*` packages outside the root workspace that declare their own `[workspace]`. */
+  standalone: CrateMeta[];
   /** Lookup by repo-relative dir (`crates/panel`). */
   byDir: Map<string, CrateMeta>;
   /** Lookup by package name (`ark-panel`) or directory basename (`panel`). */
@@ -161,6 +165,10 @@ export function parseCrateToml(toml: string, relDir: string, repoDir: string): C
   if (!libName && existsSync(join(crateAbs, "src", "lib.rs"))) {
     libName = pkg.replace(/-/g, "_");
   }
+  // Cargo's implicit binary: `src/main.rs` builds a bin named after the package when no `[[bin]]` is declared.
+  if (bins.length === 0 && existsSync(join(crateAbs, "src", "main.rs"))) {
+    bins.push(pkg);
+  }
   const srcBinDir = join(crateAbs, "src", "bin");
   if (existsSync(srcBinDir)) {
     try {
@@ -222,7 +230,24 @@ export function discoverWorkspace(repoDir = REPO): WorkspaceGraph {
     if (!byName.has(meta.dirName)) byName.set(meta.dirName, meta);
   }
 
-  return { members, byDir, byName };
+  const standalone: CrateMeta[] = [];
+  const cratesRoot = join(repoDir, "crates");
+  if (existsSync(cratesRoot)) {
+    for (const ent of readdirSync(cratesRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const rel = `crates/${ent.name}`;
+      const tomlPath = join(cratesRoot, ent.name, "Cargo.toml");
+      if (!ent.isDirectory() || byDir.has(rel) || !existsSync(tomlPath)) continue;
+      const toml = readFileSync(tomlPath, "utf8");
+      if (!/^\s*\[workspace\]\s*$/m.test(toml)) continue;
+      const meta = { ...parseCrateToml(toml, rel, repoDir), standalone: true };
+      standalone.push(meta);
+      byDir.set(meta.dir, meta);
+      if (!byName.has(meta.pkg)) byName.set(meta.pkg, meta);
+      if (!byName.has(meta.dirName)) byName.set(meta.dirName, meta);
+    }
+  }
+
+  return { members, standalone, byDir, byName };
 }
 
 /** Collects `roots` plus every transitive local `path = "..."` dependency in stable topological order. */
@@ -283,6 +308,7 @@ export function pathsForCrate(meta: CrateMeta): string[] {
     `${meta.dir}/examples`,
     `${meta.dir}/benches`,
   ];
+  if (meta.standalone) paths.push(`${meta.dir}/Cargo.lock`);
   const extra = CRATE_EXTRA_PATHS[meta.pkg];
   if (extra) paths.push(...extra);
   return paths;

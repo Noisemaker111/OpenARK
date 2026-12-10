@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use ark_stream::bench_http::{self, BenchConfig};
 use ark_stream::chunker::{chunk_ranges, compress_chunk, CasStore, ChunkMode, DEFAULT_ZSTD_LEVEL};
+use ark_stream::http_serve::{HttpServeConfig, HttpServeHandle};
 use ark_stream::maps::lint_ark_root;
 use ark_stream::origin::{OriginIndex, OriginServerHandle, WireCodec};
 use ark_stream::server::{AssetServerHandle, NetProfile};
@@ -486,58 +488,130 @@ fn run_bench(ark_root: &Path, max_mib: usize, cache_mib: usize) {
     let _ = fs::remove_dir_all(&tmp_cache);
 }
 
-fn run_serve(ark_root: &Path, bind: &str, skip_sm4: bool, server_cache_mb: usize, codec: WireCodec) {
-    let index = match OriginIndex::scan(ark_root, skip_sm4) {
+struct ServeOpts {
+    /// Binary TCP RPC bind (`none` disables it).
+    bind: String,
+    /// HTTP/1.1 origin bind (`ark-stream-origin.service` uses `0.0.0.0:8792`).
+    http_bind: Option<String>,
+    skip_sm4: bool,
+    server_cache_mb: usize,
+    codec: WireCodec,
+    http: HttpServeConfig,
+}
+
+fn run_serve(ark_root: &Path, o: ServeOpts) {
+    let index = match OriginIndex::scan(ark_root, o.skip_sm4) {
         Ok(i) => Arc::new(i),
         Err(e) => {
             eprintln!("ark-stream serve: failed to scan {}: {e}", ark_root.display());
             std::process::exit(1);
         }
     };
-    let srv = match OriginServerHandle::start_with_codec(
-        index,
-        bind,
-        NetProfile::LAN,
-        server_cache_mb * 1024 * 1024,
-        codec,
-    ) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("ark-stream serve: failed to bind {bind}: {e}");
-            std::process::exit(1);
+    let tcp = if o.bind.eq_ignore_ascii_case("none") {
+        None
+    } else {
+        match OriginServerHandle::start_with_codec(
+            Arc::clone(&index),
+            &o.bind,
+            NetProfile::LAN,
+            o.server_cache_mb * 1024 * 1024,
+            o.codec,
+        ) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                eprintln!("ark-stream serve: failed to bind {}: {e}", o.bind);
+                std::process::exit(1);
+            }
         }
     };
+    let http = o.http_bind.as_deref().map(|hb| {
+        let cfg = HttpServeConfig { block_cache_bytes: o.server_cache_mb * 1024 * 1024, ..o.http.clone() };
+        match HttpServeHandle::start(Arc::clone(&index), hb, cfg) {
+            Ok(h) => h,
+            Err(e) => {
+                eprintln!("ark-stream serve: failed to start HTTP origin on {hb}: {e}");
+                std::process::exit(1);
+            }
+        }
+    });
+    if tcp.is_none() && http.is_none() {
+        eprintln!("ark-stream serve: nothing to serve (--bind none without --http-bind)");
+        std::process::exit(2);
+    }
     println!(
-        "READY {} files={} raw_gb={:.2} catalog_kb={:.1} scan_ms={:.0} skip_sm4={} codec={:?}",
-        srv.addr,
-        srv.file_count,
-        srv.total_raw_bytes as f64 / 1e9,
-        srv.catalog_wire_bytes as f64 / 1024.0,
-        srv.scan_ms,
-        skip_sm4,
-        codec,
+        "READY tcp={} http={} files={} raw_gb={:.2} scan_ms={:.0} skip_sm4={} codec={:?}",
+        tcp.as_ref().map_or_else(|| "off".to_string(), |s| s.addr.to_string()),
+        http.as_ref().map_or_else(|| "off".to_string(), |h| h.url.clone()),
+        index.files.len(),
+        index.total_raw_bytes as f64 / 1e9,
+        index.scan_ms,
+        o.skip_sm4,
+        o.codec,
     );
+    if let Some(h) = &http {
+        println!(
+            "HTTP_READY {} catalog_sha256={} fingerprint={:016x} envelopes={}",
+            h.url, h.catalog_sha256, h.catalog_fingerprint, h.envelope_count
+        );
+    }
     let _ = std::io::Write::flush(&mut std::io::stdout());
 
-    // Keep serving until stdin closes or process is terminated; emit periodic stats when active.
-    let mut last_blocks = 0u64;
+    // Serve until terminated; emit one STATS line per 5 s window that saw traffic.
+    let (mut last_blocks, mut last_reqs) = (0u64, 0u64);
     loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
-        let blks = srv.stats.blocks_sent.load(std::sync::atomic::Ordering::Relaxed);
-        if blks != last_blocks {
-            last_blocks = blks;
-            let rpcs = srv.stats.rpcs_handled.load(std::sync::atomic::Ordering::Relaxed);
-            let raw = srv.stats.raw_bytes_sent.load(std::sync::atomic::Ordering::Relaxed);
-            let wire = srv.stats.wire_bytes_sent.load(std::sync::atomic::Ordering::Relaxed);
-            let hits = srv.stats.cache_hits.load(std::sync::atomic::Ordering::Relaxed);
-            let hints = srv.stats.spatial_hints.load(std::sync::atomic::Ordering::Relaxed);
-            println!(
-                "STATS rpcs={rpcs} blocks={blks} raw_mb={:.2} wire_mb={:.2} ratio={:.2}x srv_hits={hits} spatial_hints={hints}",
-                raw as f64 / 1_048_576.0,
-                wire as f64 / 1_048_576.0,
-                raw as f64 / wire.max(1) as f64,
-            );
-            let _ = std::io::Write::flush(&mut std::io::stdout());
+        let ld = |a: &std::sync::atomic::AtomicU64| a.load(std::sync::atomic::Ordering::Relaxed);
+        if let Some(srv) = &tcp {
+            let blks = ld(&srv.stats.blocks_sent);
+            if blks != last_blocks {
+                last_blocks = blks;
+                let raw = ld(&srv.stats.raw_bytes_sent);
+                let wire = ld(&srv.stats.wire_bytes_sent);
+                println!(
+                    "STATS tcp rpcs={} blocks={blks} raw_mb={:.2} wire_mb={:.2} ratio={:.2}x srv_hits={} spatial_hints={}",
+                    ld(&srv.stats.rpcs_handled),
+                    raw as f64 / 1_048_576.0,
+                    wire as f64 / 1_048_576.0,
+                    raw as f64 / wire.max(1) as f64,
+                    ld(&srv.stats.cache_hits),
+                    ld(&srv.stats.spatial_hints),
+                );
+            }
+        }
+        if let Some(h) = &http {
+            let reqs = ld(&h.stats.requests);
+            if reqs != last_reqs {
+                last_reqs = reqs;
+                println!(
+                    "STATS http reqs={reqs} active={} mb={:.2} p50_us={} p95_us={} block_hits={} block_misses={}",
+                    h.stats.conns_active.load(std::sync::atomic::Ordering::Relaxed),
+                    ld(&h.stats.bytes_sent) as f64 / 1_048_576.0,
+                    h.stats.latency.percentile_us(0.50),
+                    h.stats.latency.percentile_us(0.95),
+                    ld(&h.stats.block_cache_hits),
+                    ld(&h.stats.block_cache_misses),
+                );
+            }
+        }
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+    }
+}
+
+fn run_bench_http(cfg: BenchConfig, json_out: bool) {
+    match bench_http::run(&cfg) {
+        Ok(r) => {
+            if json_out {
+                eprintln!("{}", bench_http::format_summary(&r));
+                println!("{}", bench_http::BENCH_JSON_MARKER);
+                println!("{}", serde_json::to_string(&r).unwrap_or_default());
+            } else {
+                println!("{}", bench_http::format_summary(&r));
+            }
+            std::process::exit(if r.ok { 0 } else { 1 });
+        }
+        Err(e) => {
+            eprintln!("ark-stream bench-http: {e}");
+            std::process::exit(1);
         }
     }
 }
@@ -651,9 +725,77 @@ fn main() {
     let mut server_cache_mb = 128usize;
     let mut codec = WireCodec::Lz4;
     let mut json_out = false;
+    let mut http_bind: Option<String> = None;
+    let mut http = HttpServeConfig::default();
+    let mut bench = BenchConfig::default();
+    let mut bench_in_process = false;
 
     let mut i = 2;
     while i < args.len() {
+        let next = args.get(i + 1).map(String::as_str);
+        match (args[i].as_str(), next) {
+            ("--http-bind", Some(v)) => {
+                http_bind = Some(v.to_string());
+                i += 2;
+                continue;
+            }
+            ("--max-conns", Some(v)) => {
+                http.max_conns = v.parse().unwrap_or(http.max_conns);
+                i += 2;
+                continue;
+            }
+            ("--idle-timeout-s", Some(v)) => {
+                http.idle_timeout = std::time::Duration::from_secs(v.parse().unwrap_or(30));
+                i += 2;
+                continue;
+            }
+            ("--envelope-dir", Some(v)) => {
+                http.envelope_dir = Some(PathBuf::from(v));
+                i += 2;
+                continue;
+            }
+            ("--http-codec", Some(v)) => {
+                http.block_codec = WireCodec::from_str_tag(v).unwrap_or(WireCodec::Zstd);
+                i += 2;
+                continue;
+            }
+            ("--static-mirror", _) => {
+                http = HttpServeConfig { envelope_dir: http.envelope_dir.clone(), ..HttpServeConfig::static_mirror() };
+                i += 1;
+                continue;
+            }
+            ("--corpus-mib", Some(v)) => {
+                bench.corpus_mib = v.parse().unwrap_or(bench.corpus_mib);
+                i += 2;
+                continue;
+            }
+            ("--workers", Some(v)) => {
+                bench.workers = v.parse().unwrap_or(bench.workers).max(1);
+                i += 2;
+                continue;
+            }
+            ("--requests", Some(v)) => {
+                bench.requests_per_worker = v.parse().unwrap_or(bench.requests_per_worker).max(1);
+                i += 2;
+                continue;
+            }
+            ("--bench-cache-mb", Some(v)) => {
+                bench.cache_mb = v.parse().unwrap_or(bench.cache_mb);
+                i += 2;
+                continue;
+            }
+            ("--in-process", _) => {
+                bench_in_process = true;
+                i += 1;
+                continue;
+            }
+            ("--keep", _) => {
+                bench.keep_corpus = true;
+                i += 1;
+                continue;
+            }
+            _ => {}
+        }
         match args[i].as_str() {
             "--ark-root" | "--root" if i + 1 < args.len() => {
                 ark_root = PathBuf::from(&args[i + 1]);
@@ -704,12 +846,24 @@ fn main() {
     }
 
     match cmd {
-        "serve" => run_serve(&ark_root, &bind, skip_sm4, server_cache_mb, codec),
+        "serve" => run_serve(
+            &ark_root,
+            ServeOpts { bind, http_bind, skip_sm4, server_cache_mb, codec, http },
+        ),
+        "bench-http" => {
+            if !bench_in_process {
+                bench.server_exe = std::env::current_exe().ok();
+            }
+            bench.block_codec = http.block_codec;
+            run_bench_http(bench, json_out)
+        }
         "lint" | "lint-maps" => run_lint(&ark_root, json_out),
         "dedup" => run_dedup(&ark_root, mb_per_group),
         "bench" => run_bench(&ark_root, max_mib, cache_mib),
         _ => {
-            eprintln!("Usage: ark-stream <serve|lint|lint-maps|bench|dedup> [--ark-root|--root PATH] [--json] [--bind 127.0.0.1:17780] [--skip-sm4|--include-sm4] [--max-mib 160] [--cache-mib 24] [--mb-per-group 128]");
+            eprintln!(
+                "Usage: ark-stream <serve|bench-http|lint|lint-maps|bench|dedup> [--ark-root|--root PATH] [--json]\n  serve: [--bind 127.0.0.1:17780|none] [--http-bind 0.0.0.0:8792] [--server-cache-mb 128] [--max-conns 512] [--idle-timeout-s 30] [--envelope-dir DIR] [--http-codec zstd|lz4] [--static-mirror] [--codec lz4|zstd|raw] [--skip-sm4|--include-sm4]\n  bench-http: [--corpus-mib 512] [--workers 16] [--requests 250] [--bench-cache-mb 256] [--in-process] [--keep] [--json]\n  bench: [--max-mib 160] [--cache-mib 24]   dedup: [--mb-per-group 128]"
+            );
             std::process::exit(2);
         }
     }

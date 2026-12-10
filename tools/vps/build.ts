@@ -42,6 +42,21 @@ export interface TargetSpec {
   buildCargoArgs?: string[];
   /** Maps Cargo test binary stems (e.g. `d3d11`, `ark_payload`, `ark`) back to their package name. */
   testBins?: Record<string, string>;
+  /** Standalone crate with its own `[workspace]` + `Cargo.lock` (e.g. `crates/ark-texwire/Cargo.toml`): tested via `--manifest-path`. */
+  manifestPath?: string;
+}
+
+/** Remote target dir shared by every standalone crate so their registry deps compile once. */
+export const STANDALONE_TARGET_DIR = "target-standalone";
+
+/** Bash that runs `cargo test` for one standalone crate in the synced workspace `$WS`. */
+export function standaloneTestCommand(spec: Pick<TargetSpec, "manifestPath">, profile: "fast" | "release", cargoTestExtra: string[] = []): string {
+  if (!spec.manifestPath) throw new Error("standaloneTestCommand needs a standalone spec");
+  // Standalone manifests define no `fast` profile: dev (lld-linked) for the inner loop, --release on request.
+  const env = cargoEnv({ framePointers: true }, profile);
+  const releaseFlag = profile === "release" ? " --release" : "";
+  const extraDash = cargoTestExtra.length ? " -- " + cargoTestExtra.map(shQuote).join(" ") : "";
+  return `CARGO_TARGET_DIR="$WS/${STANDALONE_TARGET_DIR}" ${env} nice -n 5 cargo test --manifest-path ${shQuote(spec.manifestPath)}${releaseFlag} --no-fail-fast${extraDash} 2>&1`;
 }
 
 /**
@@ -163,11 +178,24 @@ export function targetSpec(name: string, repoDir = REPO): TargetSpec {
   }
 
   const found = graph.byName.get(name);
+  if (found?.standalone) {
+    return {
+      packages: [found.pkg],
+      members: [],
+      paths: [...new Set([...BASE_SYNC_PATHS, ...pathsForCrate(found)])],
+      artifacts: crateArtifacts(found, false),
+      framePointers: true,
+      testBins: testBinPackageMap([found]),
+      manifestPath: `${found.dir}/Cargo.toml`,
+    };
+  }
   if (found) {
     return buildSpecFromRoots(graph, [found]);
   }
 
-  const known = [...new Set([...graph.members.map((m) => m.pkg), "ark-payload", "dll", "all"])].sort();
+  const known = [
+    ...new Set([...graph.members.map((m) => m.pkg), ...graph.standalone.map((m) => m.pkg), "ark-payload", "dll", "all"]),
+  ].sort();
   throw new Error(`Unknown build target '${name}'. Discovered workspace targets: ${known.join(", ")}`);
 }
 
@@ -382,6 +410,10 @@ export async function runBuild(args: string[], extraEnv?: Record<string, string>
     spec = targetSpec(target);
   } catch (e) {
     console.error(String(e instanceof Error ? e.message : e));
+    return 1;
+  }
+  if (spec.manifestPath) {
+    console.error(`'${target}' is a standalone crate (${spec.manifestPath}); only 'vps.ts test ${target}' supports it`);
     return 1;
   }
 
@@ -649,6 +681,47 @@ exit $rc
   return { ok: r.status === 0 && !missing.length, status: r.status ?? 1 };
 }
 
+/** Syncs the shared Linux workspace plus one standalone crate and runs its own `cargo test --manifest-path`. */
+async function runStandaloneTest(
+  spec: TargetSpec,
+  opts: { workspace: string; profile: "fast" | "release"; cargoTestExtra: string[] },
+): Promise<{ ok: boolean; status: number }> {
+  const ws = opts.workspace || defaultWorkspace("");
+  const files: string[] = [];
+  for (const p of spec.paths) collectFiles(p, files);
+  const { buf, wireBytes } = packDeltaFiles(REPO, files);
+  const pkg = spec.packages[0];
+  const remoteScript = `${syncPrelude(ws, linuxMembers(), "vps")}echo "[vps] ${ws}: sync ${(wireBytes / 1024).toFixed(0)} KB in $t_sync ms"
+t0=$(date +%s%3N)
+set +e
+${standaloneTestCommand(spec, opts.profile, opts.cargoTestExtra)}
+rc=$?
+echo "[vps] cargo test (${pkg}, standalone ${spec.manifestPath}): $(( $(date +%s%3N) - t0 )) ms, exit $rc"
+exit $rc
+`;
+  let pending = "";
+  const r = await sshRun(`bash -c ${shQuote(remoteScript)}`, {
+    input: buf,
+    capture: true,
+    onOutput: (chunk) => {
+      pending += chunk.toString("utf8");
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const l of lines) if (isProgressLine(l)) console.log(l.trimEnd());
+    },
+  });
+  const out = String(r.stdout) + String(r.stderr);
+  const summary = summarizeCargoTest(out, [pkg], spec.testBins ?? {});
+  const missing = !summary.crates.some((c) => c.crate === pkg);
+  if (r.status !== 0 || missing) {
+    console.log(out);
+    if (missing) console.log(`[vps.ts] no test results for: ${pkg}`);
+  }
+  const formatted = formatTestSummary(summary);
+  if (formatted) console.log(formatted);
+  return { ok: r.status === 0 && !missing, status: r.status ?? 1 };
+}
+
 export async function cmdTest(args: string[]) {
   const dashIdx = args.indexOf("--");
   const ownArgs = dashIdx >= 0 ? args.slice(0, dashIdx) : args;
@@ -685,12 +758,17 @@ export async function cmdTest(args: string[]) {
   }
 
   const tStart = performance.now();
-  const linuxSpecs = specs.filter((s) => !s.triple);
-  const winSpecs = specs.filter((s) => Boolean(s.triple));
+  const standaloneSpecs = specs.filter((s) => s.manifestPath);
+  const linuxSpecs = specs.filter((s) => !s.triple && !s.manifestPath);
+  const winSpecs = specs.filter((s) => Boolean(s.triple) && !s.manifestPath);
   let allOk = true;
 
   if (linuxSpecs.length) {
     const res = await runTestGroup(linuxSpecs, { isWin: false, workspace, profile, cargoTestExtra });
+    if (!res.ok) allOk = false;
+  }
+  for (const s of standaloneSpecs) {
+    const res = await runStandaloneTest(s, { workspace, profile, cargoTestExtra });
     if (!res.ok) allOk = false;
   }
   if (winSpecs.length) {
@@ -732,6 +810,11 @@ export async function cmdCheck(args: string[]) {
     specs = targets.map((t) => targetSpec(t));
   } catch (e) {
     console.error(String(e instanceof Error ? e.message : e));
+    process.exit(1);
+  }
+  const standaloneTargets = specs.filter((s) => s.manifestPath).map((s) => s.packages[0]);
+  if (standaloneTargets.length) {
+    console.error(`standalone crate(s) ${standaloneTargets.join(", ")} live outside the shared workspace; use 'vps.ts test ${standaloneTargets.join(" ")}'`);
     process.exit(1);
   }
 
@@ -790,6 +873,11 @@ export async function cmdSync(args: string[]) {
     specs = targets.map((t) => targetSpec(t));
   } catch (e) {
     console.error(String(e instanceof Error ? e.message : e));
+    process.exit(1);
+  }
+  const standaloneTargets = specs.filter((s) => s.manifestPath).map((s) => s.packages[0]);
+  if (standaloneTargets.length) {
+    console.error(`standalone crate(s) ${standaloneTargets.join(", ")} live outside the shared workspace; use 'vps.ts test ${standaloneTargets.join(" ")}'`);
     process.exit(1);
   }
 
