@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 use crate::asaindex::{CvarRustType, ResolvedCvar};
 use crate::sdk_json::{SdkDb, SdkField, SdkFunc, SdkType};
 
-/// Default curated set of core gameplay/perf/server/client UE 5.8.3 classes.
-/// Any subset (or additional classes from the 12,345 UClasses) can be selected via `--classes`.
+/// Default curated set of core gameplay/perf/server/client UE 5.8.3 classes (`--preset core`, default for `--target server`).
+/// Any subset (or additional classes from the 12,345 UClasses) can be selected via `--classes`, `--preset`, or `--all-classes`.
 pub const DEFAULT_CORE_CLASSES: &[&str] = &[
     "PrimalDinoCharacter",
     "PrimalActor",
@@ -26,6 +26,64 @@ pub const DEFAULT_CORE_CLASSES: &[&str] = &[
     "SkeletalMeshComponent",
     "RecastNavMesh",
     "PrimalStructure",
+];
+
+/// Full client rendering/world/streaming/animation/networking UE 5.8.3 preset (`--preset renderer`, default for `--target client`).
+/// Covers every reflected UObject class needed by the Vulkan renderer, scene extractor, animation/physics/net bridges, and settings UI.
+pub const DEFAULT_RENDERER_CLASSES: &[&str] = &[
+    // Engine, World, Level, Actor
+    "Engine",
+    "GameEngine",
+    "World",
+    "Level",
+    "Actor",
+    "WorldSettings",
+    "PrimalWorldSettings",
+    "WorldPartition",
+    // Scene & Primitive Components
+    "ActorComponent",
+    "SceneComponent",
+    "PrimitiveComponent",
+    "MeshComponent",
+    // Static & Instanced Meshes
+    "StaticMeshComponent",
+    "InstancedStaticMeshComponent",
+    "HierarchicalInstancedStaticMeshComponent",
+    "StaticMesh",
+    // Skeletal & Skinned Meshes + Animation
+    "SkinnedMeshComponent",
+    "SkeletalMeshComponent",
+    "SkeletalMesh",
+    "AnimInstance",
+    // Landscape & Water
+    "LandscapeProxy",
+    "LandscapeComponent",
+    "LandscapeHeightfieldCollisionComponent",
+    "WaterMeshComponent",
+    // Lighting
+    "LightComponentBase",
+    "LightComponent",
+    "LocalLightComponent",
+    "DirectionalLightComponent",
+    "PointLightComponent",
+    "SpotLightComponent",
+    "SkyLightComponent",
+    // Materials & Textures
+    "MaterialInterface",
+    "Material",
+    "MaterialInstance",
+    "Texture",
+    "Texture2D",
+    // Settings, Character, Movement, Networking
+    "GameUserSettings",
+    "ShooterGameUserSettings",
+    "CharacterMovementComponent",
+    "NetDriver",
+    "ActorChannel",
+    "PrimalActor",
+    "PrimalDinoCharacter",
+    "ShooterCharacter",
+    "ShooterPlayerController",
 ];
 
 /// Default core client CVars extracted directly from `ArkAscended-*.asaindex` (zero manual wrapper RVAs).
@@ -242,6 +300,9 @@ pub fn sanitize_type_ident(input: &str) -> String {
     if out.as_bytes()[0].is_ascii_digit() {
         out.insert(0, '_');
     }
+    if out == "Self" {
+        out.push('_');
+    }
     out
 }
 
@@ -355,7 +416,23 @@ fn collect_class_ufuncs<'a>(ty: &'a SdkType) -> Vec<&'a SdkFunc> {
     out
 }
 
-/// Generate all 4 deterministic Rust SDK source files in memory.
+/// Resolve a requested UE class name in `SdkDb`, accepting both reflection names (`StaticMeshComponent`)
+/// and C++ prefix names (`UStaticMeshComponent`, `ALandscapeProxy`).
+fn resolve_class_in_db<'a>(db: &'a SdkDb, requested: &str) -> Option<&'a SdkType> {
+    if let Some(ty) = db.get_exact(requested) {
+        return Some(ty);
+    }
+    let bytes = requested.as_bytes();
+    if bytes.len() >= 2
+        && matches!(bytes[0], b'U' | b'A')
+        && bytes[1].is_ascii_uppercase()
+    {
+        return db.get_exact(&requested[1..]);
+    }
+    None
+}
+
+/// Generate all 4 deterministic Rust SDK source files in memory (server target formatting).
 pub fn generate_sdk(
     db: &SdkDb,
     selected_classes: &[String],
@@ -363,13 +440,37 @@ pub fn generate_sdk(
     server_cvars: &[ResolvedCvar],
     fp: &BuildFingerprint,
 ) -> Result<GeneratedFiles, String> {
+    generate_sdk_for_target(db, selected_classes, false, client_cvars, server_cvars, fp, "server")
+}
+
+/// Generate all 4 deterministic Rust SDK source files in memory for `"server"` or `"client"`.
+/// When `all_classes` is `true`, emits every `kind == "class"` present in `db` in deterministic sorted order.
+pub fn generate_sdk_for_target(
+    db: &SdkDb,
+    selected_classes: &[String],
+    all_classes: bool,
+    client_cvars: &[ResolvedCvar],
+    server_cvars: &[ResolvedCvar],
+    fp: &BuildFingerprint,
+    target_name: &str,
+) -> Result<GeneratedFiles, String> {
     // Resolve requested classes in exact deterministic order (deduplicating case-insensitively).
     let mut classes: Vec<&SdkType> = Vec::new();
     let mut seen_cls = HashSet::new();
-    for name in selected_classes {
-        if let Some(ty) = db.get_exact(name) {
+    if all_classes {
+        let mut all: Vec<&SdkType> = db.types.iter().filter(|t| t.kind == "class").collect();
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        for ty in all {
             if seen_cls.insert(ty.name.to_ascii_lowercase()) {
                 classes.push(ty);
+            }
+        }
+    } else {
+        for name in selected_classes {
+            if let Some(ty) = resolve_class_in_db(db, name) {
+                if seen_cls.insert(ty.name.to_ascii_lowercase()) {
+                    classes.push(ty);
+                }
             }
         }
     }
@@ -384,7 +485,7 @@ pub fn generate_sdk(
     let classes_rs = emit_classes_rs(db, &classes, &mut stats);
     let ufuncs_rs = emit_ufuncs_rs(&classes, &mut stats);
     let cvars_rs = emit_cvars_rs(client_cvars, server_cvars);
-    let mod_rs = emit_mod_rs(fp, &stats);
+    let mod_rs = emit_mod_rs(fp, &stats, target_name);
 
     Ok(GeneratedFiles {
         mod_rs,
@@ -395,12 +496,20 @@ pub fn generate_sdk(
     })
 }
 
-fn emit_mod_rs(fp: &BuildFingerprint, stats: &GenStats) -> String {
+fn emit_mod_rs(fp: &BuildFingerprint, stats: &GenStats, target_name: &str) -> String {
     let mut s = String::with_capacity(2048);
+    let (regen_cmd, sdk_file) = if target_name == "client" {
+        (
+            "cargo run --release -p ark-sdk-gen -- --target client",
+            "sdk-client.json",
+        )
+    } else {
+        ("cargo run --release -p ark-sdk-gen", "sdk-server.json")
+    };
     writeln!(
         s,
         "// @generated by ark-sdk-gen — DO NOT EDIT BY HAND.\n\
-         // Regenerate in <1 s: `cargo run --release -p ark-sdk-gen`\n\
+         // Regenerate in <1 s: `{regen_cmd}`\n\
          \n\
          #![allow(dead_code, clippy::all)]\n\
          \n\
@@ -408,7 +517,7 @@ fn emit_mod_rs(fp: &BuildFingerprint, stats: &GenStats) -> String {
          pub mod cvars;\n\
          pub mod ufuncs;\n\
          \n\
-         /// Unreal Engine version string recorded in `sdk-server.json`.\n\
+         /// Unreal Engine version string recorded in `{sdk_file}`.\n\
          pub const UE_VERSION: &str = {:?};\n\
          /// PE32+ `TimeDateStamp` of `ArkAscendedServer.exe`.\n\
          pub const SERVER_EXE_TIMESTAMP: u32 = {};\n\
@@ -419,7 +528,7 @@ fn emit_mod_rs(fp: &BuildFingerprint, stats: &GenStats) -> String {
          /// PE32+ `SizeOfImage` of `ArkAscended.exe`.\n\
          pub const CLIENT_EXE_SIZE: u32 = {};\n\
          \n\
-         /// Total UE reflection inventory present in `sdk-server.json`.\n\
+         /// Total UE reflection inventory present in `{sdk_file}`.\n\
          pub const SDK_CLASS_COUNT: usize = {};\n\
          pub const SDK_STRUCT_COUNT: usize = {};\n\
          pub const SDK_PROP_COUNT: usize = {};\n\
@@ -460,8 +569,16 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
          #![allow(dead_code, non_snake_case, non_upper_case_globals, clippy::all)]\n\n",
     );
 
+    let mut used_structs: HashSet<String> = HashSet::with_capacity(classes.len());
     for &ty in classes {
-        let struct_ident = sanitize_type_ident(&ty.name);
+        let mut struct_ident = sanitize_type_ident(&ty.name);
+        if !used_structs.insert(struct_ident.clone()) {
+            let mut n = 2usize;
+            while !used_structs.insert(format!("{struct_ident}_{n}")) {
+                n += 1;
+            }
+            struct_ident = format!("{struct_ident}_{n}");
+        }
         let chain: Vec<&str> = db
             .super_chain(ty)
             .into_iter()
@@ -636,13 +753,23 @@ fn emit_ufuncs_rs(classes: &[&SdkType], stats: &mut GenStats) -> String {
     s.push_str(
         "// @generated by ark-sdk-gen — DO NOT EDIT BY HAND.\n\
          // Verified UE 5.8.3 native UFunction RVAs & signatures.\n\n\
-         #![allow(dead_code, non_snake_case, non_upper_case_globals, clippy::all)]\n\n\
-         use crate::UFuncSpec;\n\n",
+         #![allow(dead_code, non_snake_case, non_upper_case_globals, clippy::all)]\n\n",
     );
+    if !classes.is_empty() {
+        s.push_str("use crate::UFuncSpec;\n\n");
+    }
 
+    let mut used_structs: HashSet<String> = HashSet::with_capacity(classes.len());
     for &ty in classes {
         let ufuncs = collect_class_ufuncs(ty);
-        let struct_ident = sanitize_type_ident(&ty.name);
+        let mut struct_ident = sanitize_type_ident(&ty.name);
+        if !used_structs.insert(struct_ident.clone()) {
+            let mut n = 2usize;
+            while !used_structs.insert(format!("{struct_ident}_{n}")) {
+                n += 1;
+            }
+            struct_ident = format!("{struct_ident}_{n}");
+        }
         stats.ufuncs += ufuncs.len();
 
         writeln!(

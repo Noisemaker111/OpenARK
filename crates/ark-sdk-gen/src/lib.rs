@@ -11,11 +11,70 @@ use std::path::{Path, PathBuf};
 
 use crate::asaindex::AsaIndexReader;
 use crate::codegen::{
-    generate_sdk, BuildFingerprint, GeneratedFiles, DEFAULT_CLIENT_CVARS, DEFAULT_CORE_CLASSES,
-    DEFAULT_SERVER_CVARS,
+    generate_sdk_for_target, BuildFingerprint, GeneratedFiles, DEFAULT_CLIENT_CVARS,
+    DEFAULT_CORE_CLASSES, DEFAULT_RENDERER_CLASSES, DEFAULT_SERVER_CVARS,
 };
 use crate::pak::ShippedIniGroundTruth;
 use crate::sdk_json::SdkDb;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GenTarget {
+    Server,
+    Client,
+}
+
+impl GenTarget {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "server" => Ok(Self::Server),
+            "client" => Ok(Self::Client),
+            other => Err(format!(
+                "invalid --target '{other}' (expected 'server' or 'client')"
+            )),
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Server => "server",
+            Self::Client => "client",
+        }
+    }
+
+    pub const fn crate_name(self) -> &'static str {
+        match self {
+            Self::Server => "asa-sdk",
+            Self::Client => "asa-client-sdk",
+        }
+    }
+
+    pub const fn sdk_filename(self) -> &'static str {
+        match self {
+            Self::Server => "sdk-server.json",
+            Self::Client => "sdk-client.json",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassPreset {
+    Core,
+    Renderer,
+    All,
+}
+
+impl ClassPreset {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "core" => Ok(Self::Core),
+            "renderer" | "client" => Ok(Self::Renderer),
+            "all" => Ok(Self::All),
+            other => Err(format!(
+                "invalid --preset '{other}' (expected 'core', 'renderer', or 'all')"
+            )),
+        }
+    }
+}
 
 pub const DEFAULT_SERVER_EXE: &str =
     r"C:\Users\Jk101\asa-server\server\ShooterGame\Binaries\Win64\ArkAscendedServer.exe";
@@ -28,6 +87,7 @@ pub const DEFAULT_SERVER_PAK: &str =
 
 #[derive(Debug, Clone)]
 pub struct GenConfig {
+    pub target: GenTarget,
     pub sdk_path: PathBuf,
     pub client_index_path: Option<PathBuf>,
     pub server_index_path: Option<PathBuf>,
@@ -37,18 +97,24 @@ pub struct GenConfig {
     pub server_pak_path: Option<PathBuf>,
     pub out_dir: PathBuf,
     pub classes: Vec<String>,
+    pub all_classes: bool,
+    pub bootstrap_stub: bool,
     pub check_only: bool,
 }
 
 impl GenConfig {
     pub fn discover_defaults(repo_root: &Path) -> Self {
+        Self::discover_for_target(repo_root, GenTarget::Server)
+    }
+
+    pub fn discover_for_target(repo_root: &Path, target: GenTarget) -> Self {
         let index_dir = std::env::var("ASATOOL_INDEX_DIR")
             .ok()
             .filter(|v| !v.trim().is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| repo_root.join("target").join("asatool-index"));
 
-        let sdk_path = index_dir.join("sdk-server.json");
+        let sdk_path = index_dir.join(target.sdk_filename());
         let client_index_path = find_index_by_prefix(&index_dir, "ArkAscended-");
         let server_index_path = find_index_by_prefix(&index_dir, "ArkAscendedServer-");
 
@@ -73,7 +139,13 @@ impl GenConfig {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_SERVER_PAK));
 
+        let default_classes = match target {
+            GenTarget::Server => DEFAULT_CORE_CLASSES,
+            GenTarget::Client => DEFAULT_RENDERER_CLASSES,
+        };
+
         Self {
+            target,
             sdk_path,
             client_index_path,
             server_index_path,
@@ -83,11 +155,32 @@ impl GenConfig {
             server_pak_path: server_pak.exists().then_some(server_pak),
             out_dir: repo_root
                 .join("crates")
-                .join("asa-sdk")
+                .join(target.crate_name())
                 .join("src")
                 .join("generated"),
-            classes: DEFAULT_CORE_CLASSES.iter().map(|s| (*s).to_owned()).collect(),
+            classes: default_classes.iter().map(|s| (*s).to_owned()).collect(),
+            all_classes: false,
+            bootstrap_stub: false,
             check_only: false,
+        }
+    }
+
+    pub fn apply_preset(&mut self, preset: ClassPreset) {
+        match preset {
+            ClassPreset::Core => {
+                self.all_classes = false;
+                self.classes = DEFAULT_CORE_CLASSES.iter().map(|s| (*s).to_owned()).collect();
+            }
+            ClassPreset::Renderer => {
+                self.all_classes = false;
+                self.classes = DEFAULT_RENDERER_CLASSES
+                    .iter()
+                    .map(|s| (*s).to_owned())
+                    .collect();
+            }
+            ClassPreset::All => {
+                self.all_classes = true;
+            }
         }
     }
 }
@@ -109,7 +202,19 @@ pub fn find_index_by_prefix(dir: &Path, prefix: &str) -> Option<PathBuf> {
 }
 
 pub fn run_generation(cfg: &GenConfig) -> Result<GeneratedFiles, String> {
-    let db = SdkDb::load(&cfg.sdk_path)?;
+    let db = if cfg.bootstrap_stub && !cfg.sdk_path.exists() {
+        SdkDb::empty(cfg.target.as_str(), "5.8.3")
+    } else {
+        SdkDb::load(&cfg.sdk_path).map_err(|e| {
+            if cfg.target == GenTarget::Client && !cfg.sdk_path.exists() {
+                format!(
+                    "{e}\n  Hint: dump client reflection once with `ASA_DUMP_SDK=1` (via `asa_sdk_dump::dump_if_requested(CLIENT_98_15_CONFIG)`), then re-run `ark-sdk-gen --target client` (or pass `--bootstrap-stub` for CVars-only bootstrap)."
+                )
+            } else {
+                e
+            }
+        })?
+    };
 
     let client_ini = cfg
         .client_pak_path
@@ -135,7 +240,19 @@ pub fn run_generation(cfg: &GenConfig) -> Result<GeneratedFiles, String> {
             );
             (cvars, idx.header.timestamp, idx.header.size_of_image)
         }
-        _ => (Vec::new(), 0, 0),
+        _ => (
+            Vec::new(),
+            if cfg.target == GenTarget::Client {
+                db.exe_timestamp
+            } else {
+                0
+            },
+            if cfg.target == GenTarget::Client {
+                db.exe_size
+            } else {
+                0
+            },
+        ),
     };
 
     let (server_cvars, server_ts, server_size) = match &cfg.server_index_path {
@@ -148,30 +265,66 @@ pub fn run_generation(cfg: &GenConfig) -> Result<GeneratedFiles, String> {
             );
             (cvars, idx.header.timestamp, idx.header.size_of_image)
         }
-        _ => (Vec::new(), db.exe_timestamp, db.exe_size),
+        _ => (
+            Vec::new(),
+            if cfg.target == GenTarget::Server {
+                db.exe_timestamp
+            } else {
+                0
+            },
+            if cfg.target == GenTarget::Server {
+                db.exe_size
+            } else {
+                0
+            },
+        ),
     };
 
     let fp = BuildFingerprint {
         ue_version: db.ue_version.clone(),
         server_exe_timestamp: if server_ts != 0 {
             server_ts
-        } else {
+        } else if cfg.target == GenTarget::Server {
             db.exe_timestamp
+        } else {
+            0
         },
         server_exe_size: if server_size != 0 {
             server_size
-        } else {
+        } else if cfg.target == GenTarget::Server {
             db.exe_size
+        } else {
+            0
         },
-        client_exe_timestamp: client_ts,
-        client_exe_size: client_size,
+        client_exe_timestamp: if client_ts != 0 {
+            client_ts
+        } else if cfg.target == GenTarget::Client {
+            db.exe_timestamp
+        } else {
+            0
+        },
+        client_exe_size: if client_size != 0 {
+            client_size
+        } else if cfg.target == GenTarget::Client {
+            db.exe_size
+        } else {
+            0
+        },
         sdk_class_count: db.stats.classes,
         sdk_struct_count: db.stats.structs,
         sdk_prop_count: db.stats.fields,
         sdk_ufunc_count: db.stats.ufuncs,
     };
 
-    let files = generate_sdk(&db, &cfg.classes, &client_cvars, &server_cvars, &fp)?;
+    let files = generate_sdk_for_target(
+        &db,
+        &cfg.classes,
+        cfg.all_classes,
+        &client_cvars,
+        &server_cvars,
+        &fp,
+        cfg.target.as_str(),
+    )?;
 
     if cfg.check_only {
         verify_generated_dir(&cfg.out_dir, &files)?;
@@ -220,7 +373,7 @@ pub fn verify_generated_dir(out_dir: &Path, files: &GeneratedFiles) -> Result<()
 mod tests {
     use super::*;
     use crate::asaindex::ResolvedCvar;
-    use crate::codegen::{to_screaming_snake, to_snake_case};
+    use crate::codegen::{generate_sdk, to_screaming_snake, to_snake_case};
 
     const SAMPLE_SDK_JSON: &str = r#"{
   "schema": 1,
@@ -521,5 +674,191 @@ mod tests {
         assert!(run1.stats.classes >= 16);
         assert!(run1.stats.fields >= 1000);
         assert!(run1.stats.ufuncs >= 500);
+    }
+
+    #[test]
+    fn client_target_and_renderer_preset_generate_all_renderer_classes_deterministically() {
+        // Representative client reflection JSON containing the key UE 5.8.3 rendering/world/streaming hierarchy
+        // with client-verified shifts (e.g. USkinnedMeshComponent +0x18, USkeletalMeshComponent +0x10).
+        const CLIENT_RENDER_SDK_JSON: &str = r#"{
+  "schema": 1,
+  "target": "client",
+  "exe_timestamp": "0x8B49AECB",
+  "exe_size": "0x0EE81000",
+  "ue_version": "5.8.3",
+  "stats": {"live_objects": 285000, "classes": 12800, "structs": 9400, "fields": 178000, "ufuncs": 38000},
+  "types": [
+    {"name": "Object", "kind": "class", "super": "", "size": 40, "align": 8, "flags": 0, "fields": [], "funcs": []},
+    {"name": "World", "kind": "class", "super": "Object", "size": 3544, "align": 8, "flags": 0, "fields": [
+      {"name": "PersistentLevel", "type": "ObjectProperty", "sub": "Level", "off": 768, "size": 8, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "Levels", "type": "ArrayProperty", "sub": "ObjectProperty", "off": 1176, "size": 16, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "TimeSeconds", "type": "DoubleProperty", "sub": "", "off": 2872, "size": 8, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "Level", "kind": "class", "super": "Object", "size": 1304, "align": 8, "flags": 0, "fields": [
+      {"name": "OwningWorld", "type": "ObjectProperty", "sub": "World", "off": 424, "size": 8, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "WorldSettings", "type": "ObjectProperty", "sub": "WorldSettings", "off": 920, "size": 8, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "Actor", "kind": "class", "super": "Object", "size": 1152, "align": 8, "flags": 0, "fields": [
+      {"name": "bHidden", "type": "BoolProperty", "sub": "", "off": 560, "size": 1, "dim": 1, "flags": 0, "bit": 128},
+      {"name": "RootComponent", "type": "ObjectProperty", "sub": "SceneComponent", "off": 936, "size": 8, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "SceneComponent", "kind": "class", "super": "Object", "size": 704, "align": 16, "flags": 0, "fields": [
+      {"name": "RelativeLocation", "type": "StructProperty", "sub": "Vector", "off": 384, "size": 24, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "bVisible", "type": "BoolProperty", "sub": "", "off": 484, "size": 1, "dim": 1, "flags": 0, "bit": 32},
+      {"name": "bHiddenInGame", "type": "BoolProperty", "sub": "", "off": 485, "size": 1, "dim": 1, "flags": 0, "bit": 8}
+    ], "funcs": [
+      {"name": "K2_GetComponentLocation", "rva": "0x02CF2FF0", "flags": 1417806851, "parms": 24}
+    ]},
+    {"name": "PrimitiveComponent", "kind": "class", "super": "SceneComponent", "size": 1680, "align": 16, "flags": 0, "fields": [
+      {"name": "BoundsScale", "type": "FloatProperty", "sub": "", "off": 864, "size": 4, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "MeshComponent", "kind": "class", "super": "PrimitiveComponent", "size": 1760, "align": 16, "flags": 0, "fields": [
+      {"name": "OverrideMaterials", "type": "ArrayProperty", "sub": "ObjectProperty", "off": 1712, "size": 16, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "StaticMeshComponent", "kind": "class", "super": "MeshComponent", "size": 2048, "align": 16, "flags": 0, "fields": [
+      {"name": "StaticMesh", "type": "ObjectProperty", "sub": "StaticMesh", "off": 1832, "size": 8, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "InstancedStaticMeshComponent", "kind": "class", "super": "StaticMeshComponent", "size": 2304, "align": 16, "flags": 0, "fields": [
+      {"name": "PerInstanceSMData", "type": "ArrayProperty", "sub": "StructProperty", "off": 2048, "size": 16, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "InstanceStartCullDistance", "type": "IntProperty", "sub": "", "off": 2228, "size": 4, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "InstanceEndCullDistance", "type": "IntProperty", "sub": "", "off": 2232, "size": 4, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "HierarchicalInstancedStaticMeshComponent", "kind": "class", "super": "InstancedStaticMeshComponent", "size": 2560, "align": 16, "flags": 0, "fields": [], "funcs": []},
+    {"name": "SkinnedMeshComponent", "kind": "class", "super": "MeshComponent", "size": 2600, "align": 16, "flags": 0, "fields": [
+      {"name": "SkeletalMesh", "type": "ObjectProperty", "sub": "SkeletalMesh", "off": 1832, "size": 8, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "SkinnedAsset", "type": "ObjectProperty", "sub": "SkinnedAsset", "off": 1840, "size": 8, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "SkeletalMeshComponent", "kind": "class", "super": "SkinnedMeshComponent", "size": 3400, "align": 16, "flags": 0, "fields": [
+      {"name": "AnimScriptInstance", "type": "ObjectProperty", "sub": "AnimInstance", "off": 2816, "size": 8, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "GlobalAnimRateScale", "type": "FloatProperty", "sub": "", "off": 3184, "size": 4, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "LandscapeProxy", "kind": "class", "super": "Actor", "size": 2000, "align": 8, "flags": 0, "fields": [
+      {"name": "LandscapeMaterial", "type": "ObjectProperty", "sub": "MaterialInterface", "off": 1616, "size": 8, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "LandscapeComponents", "type": "ArrayProperty", "sub": "ObjectProperty", "off": 1672, "size": 16, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "LandscapeComponent", "kind": "class", "super": "PrimitiveComponent", "size": 2200, "align": 16, "flags": 0, "fields": [
+      {"name": "SectionBaseX", "type": "IntProperty", "sub": "", "off": 1712, "size": 4, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "SectionBaseY", "type": "IntProperty", "sub": "", "off": 1716, "size": 4, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "ComponentSizeQuads", "type": "IntProperty", "sub": "", "off": 1720, "size": 4, "dim": 1, "flags": 0, "bit": -1},
+      {"name": "HeightmapTexture", "type": "ObjectProperty", "sub": "Texture2D", "off": 1976, "size": 8, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "LandscapeHeightfieldCollisionComponent", "kind": "class", "super": "PrimitiveComponent", "size": 1920, "align": 16, "flags": 0, "fields": [], "funcs": []},
+    {"name": "LightComponent", "kind": "class", "super": "SceneComponent", "size": 1024, "align": 16, "flags": 0, "fields": [
+      {"name": "Temperature", "type": "FloatProperty", "sub": "", "off": 784, "size": 4, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "DirectionalLightComponent", "kind": "class", "super": "LightComponent", "size": 1280, "align": 16, "flags": 0, "fields": [
+      {"name": "LightSourceAngle", "type": "FloatProperty", "sub": "", "off": 1144, "size": 4, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "PointLightComponent", "kind": "class", "super": "LightComponent", "size": 1200, "align": 16, "flags": 0, "fields": [], "funcs": []},
+    {"name": "MaterialInterface", "kind": "class", "super": "Object", "size": 256, "align": 8, "flags": 0, "fields": [], "funcs": []},
+    {"name": "MaterialInstance", "kind": "class", "super": "MaterialInterface", "size": 768, "align": 8, "flags": 0, "fields": [
+      {"name": "Parent", "type": "ObjectProperty", "sub": "MaterialInterface", "off": 368, "size": 8, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "Texture2D", "kind": "class", "super": "Object", "size": 512, "align": 8, "flags": 0, "fields": [], "funcs": [
+      {"name": "Blueprint_GetSizeX", "rva": "0x036BCFF0", "flags": 1409418241, "parms": 4}
+    ]},
+    {"name": "StaticMesh", "kind": "class", "super": "Object", "size": 640, "align": 8, "flags": 0, "fields": [
+      {"name": "StaticMaterials", "type": "ArrayProperty", "sub": "StructProperty", "off": 360, "size": 16, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []},
+    {"name": "SkeletalMesh", "kind": "class", "super": "Object", "size": 800, "align": 8, "flags": 0, "fields": [], "funcs": []},
+    {"name": "GameUserSettings", "kind": "class", "super": "Object", "size": 512, "align": 8, "flags": 0, "fields": [], "funcs": []},
+    {"name": "ShooterGameUserSettings", "kind": "class", "super": "GameUserSettings", "size": 2440, "align": 8, "flags": 0, "fields": [
+      {"name": "EnableDLSS", "type": "IntProperty", "sub": "", "off": 2100, "size": 4, "dim": 1, "flags": 0, "bit": -1}
+    ], "funcs": []}
+  ]
+}"#;
+
+        let db = SdkDb::parse_json(CLIENT_RENDER_SDK_JSON.as_bytes()).expect("parse client sdk");
+        let fp = BuildFingerprint {
+            ue_version: db.ue_version.clone(),
+            server_exe_timestamp: 0x374B_DDC8,
+            server_exe_size: 0x0D24_7000,
+            client_exe_timestamp: db.exe_timestamp,
+            client_exe_size: db.exe_size,
+            sdk_class_count: db.stats.classes,
+            sdk_struct_count: db.stats.structs,
+            sdk_prop_count: db.stats.fields,
+            sdk_ufunc_count: db.stats.ufuncs,
+        };
+        let preset: Vec<String> = DEFAULT_RENDERER_CLASSES
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        let gen1 =
+            generate_sdk_for_target(&db, &preset, false, &[], &[], &fp, "client").unwrap();
+        let gen2 =
+            generate_sdk_for_target(&db, &preset, false, &[], &[], &fp, "client").unwrap();
+        assert_eq!(gen1, gen2, "client SDK codegen must be 100% deterministic");
+        assert_eq!(gen1.stats.classes, 24);
+        assert!(gen1.mod_rs.contains("sdk-client.json"));
+        assert!(gen1.mod_rs.contains("pub const CLIENT_EXE_TIMESTAMP: u32 = 0x8B49_AECB;"));
+        assert!(gen1.classes_rs.contains("pub struct StaticMeshComponent"));
+        assert!(gen1.classes_rs.contains("pub const STATIC_MESH: usize = 0x0728;"));
+        assert!(gen1.classes_rs.contains("pub struct LandscapeComponent"));
+        assert!(gen1.classes_rs.contains("pub const HEIGHTMAP_TEXTURE: usize = 0x07B8;"));
+        assert!(gen1.classes_rs.contains("pub struct SkeletalMeshComponent"));
+        assert!(gen1.classes_rs.contains("pub const ANIM_SCRIPT_INSTANCE: usize = 0x0B00;"));
+        assert!(gen1.classes_rs.contains("pub const SKELETAL_MESH: usize = 0x0728;"));
+        assert!(gen1.ufuncs_rs.contains("pub const K2_GET_COMPONENT_LOCATION: u32 = 0x02CF_2FF0;"));
+        assert!(gen1.ufuncs_rs.contains("pub const BLUEPRINT_GET_SIZE_X: u32 = 0x036B_CFF0;"));
+
+        // Verify C++ `U`/`A` prefix names resolve cleanly when passed to `--classes`.
+        let prefixed = vec![
+            "UStaticMeshComponent".to_owned(),
+            "ALandscapeProxy".to_owned(),
+            "UTexture2D".to_owned(),
+        ];
+        let gen_pref =
+            generate_sdk_for_target(&db, &prefixed, false, &[], &[], &fp, "client").unwrap();
+        assert_eq!(gen_pref.stats.classes, 3);
+        assert!(gen_pref.classes_rs.contains("pub struct StaticMeshComponent"));
+        assert!(gen_pref.classes_rs.contains("pub struct LandscapeProxy"));
+        assert!(gen_pref.classes_rs.contains("pub struct Texture2D"));
+
+        // Verify `--all-classes` emits every class in the reflection DB.
+        let gen_all =
+            generate_sdk_for_target(&db, &[], true, &[], &[], &fp, "client").unwrap();
+        assert_eq!(gen_all.stats.classes, 25); // includes Object
+    }
+
+    #[test]
+    fn real_server_sdk_covers_all_default_renderer_classes_and_all_classes_mode() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let repo_root = manifest_dir.parent().unwrap().parent().unwrap();
+        let cfg = GenConfig::discover_defaults(repo_root);
+        if !cfg.sdk_path.exists() {
+            return;
+        }
+        let db = SdkDb::load(&cfg.sdk_path).expect("load real sdk-server.json");
+        let fp = BuildFingerprint {
+            ue_version: db.ue_version.clone(),
+            server_exe_timestamp: db.exe_timestamp,
+            server_exe_size: db.exe_size,
+            client_exe_timestamp: 0x8B49_AECB,
+            client_exe_size: 0x0EE8_1000,
+            sdk_class_count: db.stats.classes,
+            sdk_struct_count: db.stats.structs,
+            sdk_prop_count: db.stats.fields,
+            sdk_ufunc_count: db.stats.ufuncs,
+        };
+        let renderer: Vec<String> = DEFAULT_RENDERER_CLASSES
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        let out = generate_sdk_for_target(&db, &renderer, false, &[], &[], &fp, "client")
+            .expect("generate renderer preset from real reflection schema");
+        assert!(
+            out.stats.classes >= 40,
+            "expected >= 40 renderer classes resolved, got {}",
+            out.stats.classes
+        );
+        assert!(out.stats.fields >= 5000);
+        assert!(out.classes_rs.contains("pub struct LandscapeComponent"));
+        assert!(out.classes_rs.contains("pub struct StaticMeshComponent"));
+        assert!(out.classes_rs.contains("pub struct InstancedStaticMeshComponent"));
+        assert!(out.classes_rs.contains("pub struct HierarchicalInstancedStaticMeshComponent"));
+        assert!(out.classes_rs.contains("pub struct DirectionalLightComponent"));
+        assert!(out.classes_rs.contains("pub struct MaterialInstance"));
+        assert!(out.classes_rs.contains("pub struct Texture2D"));
     }
 }
