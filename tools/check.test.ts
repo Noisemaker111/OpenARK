@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { findTestFiles, planSteps, summarizeBunTest, summarizeRepoCheck } from "./check.ts";
+import { findTestFiles, planSteps, repoCheckFindings, summarizeBunTest, summarizeRepoCheck } from "./check.ts";
 
 test("check.ts plans every tools test file as its own step, plus tsc and repo-check", () => {
   const files = findTestFiles();
@@ -14,6 +14,8 @@ test("check.ts plans every tools test file as its own step, plus tsc and repo-ch
 
 test("summaries read bun test and repo-check output", () => {
   expect(summarizeBunTest(" 58 pass\n 0 fail\n")).toBe("58 pass / 0 fail");
-  expect(summarizeRepoCheck('{"errors":[],"dumbWaits":0,"docsBroken":0}')).toBe("0 errors, 0 dumb waits, 0 broken doc refs");
+  expect(summarizeRepoCheck('{"errors":[],"warnings":[],"dumbWaits":0,"docsBroken":0}')).toBe("0 code findings, 0 dumb waits, 0 broken doc refs");
+  const j = JSON.stringify({ errors: ["stale worktree: /tmp/wt", "doc drift: a.md:1 -> x"], warnings: ["unmerged branch: b", "no LF line endings: x"] });
+  expect(repoCheckFindings(j)).toEqual({ code: ["doc drift: a.md:1 -> x", "no LF line endings: x"], hygiene: ["stale worktree: /tmp/wt"] });
   expect(summarizeRepoCheck("garbage")).toBe("unparsed output");
 });

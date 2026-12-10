@@ -20,6 +20,8 @@ export interface Step {
   skip?: string;
   /** Parse a pass/fail summary out of the output. */
   summarize?: (out: string) => string;
+  /** Pass/fail from the output instead of the exit code. */
+  judge?: (out: string, code: number) => boolean;
 }
 
 export interface StepResult {
@@ -53,14 +55,30 @@ export function summarizeBunTest(out: string): string {
   return `${pass} pass / ${fail} fail`;
 }
 
-/** "0 errors, 0 dumb waits" from `repo-check --json`. */
-export function summarizeRepoCheck(out: string): string {
+/**
+ * repo-check findings that are about the code in this commit (fail the check) vs the state of this
+ * machine's checkout (unmerged branches, extra worktrees, dirty files, lost T3 work: reported only, so
+ * the same commit passes in any worktree).
+ */
+const CODE_FINDING = /^(doc drift|dumb wait|no LF line endings|missing repeatable check command)/;
+
+export function repoCheckFindings(out: string): { code: string[]; hygiene: string[] } | null {
   try {
     const j = JSON.parse(out.slice(out.indexOf("{")));
-    return `${j.errors?.length ?? "?"} errors, ${j.dumbWaits ?? "?"} dumb waits, ${j.docsBroken ?? "?"} broken doc refs`;
+    const all: string[] = [...(j.errors ?? []), ...(j.warnings ?? [])];
+    return { code: all.filter((m) => CODE_FINDING.test(m)), hygiene: (j.errors ?? []).filter((m: string) => !CODE_FINDING.test(m)) };
   } catch {
-    return "unparsed output";
+    return null;
   }
+}
+
+/** "0 code findings, 0 dumb waits" from `repo-check --json`. */
+export function summarizeRepoCheck(out: string): string {
+  const f = repoCheckFindings(out);
+  if (!f) return "unparsed output";
+  const j = JSON.parse(out.slice(out.indexOf("{")));
+  const hyg = f.hygiene.length ? `; ${f.hygiene.length} checkout-hygiene errors not failing: ${f.hygiene.join("; ")}` : "";
+  return `${f.code.length} code findings, ${j.dumbWaits ?? "?"} dumb waits, ${j.docsBroken ?? "?"} broken doc refs${hyg}`;
 }
 
 const onPath = (bin: string) => Bun.which(bin) !== null;
@@ -88,6 +106,7 @@ export function planSteps(): Step[] {
       cmd: ["repo-check", "--json", "--no-lost-work", REPO],
       skip: onPath("repo-check") ? undefined : "repo-check not on PATH (it lives in ~/4thwall on Jon's PC)",
       summarize: summarizeRepoCheck,
+      judge: (out) => repoCheckFindings(out)?.code.length === 0,
     },
   ];
 }
@@ -98,7 +117,7 @@ async function runStep(s: Step): Promise<StepResult> {
   const p = Bun.spawn(s.cmd, { cwd: REPO, stdout: "pipe", stderr: "pipe", env: { ...process.env, FORCE_COLOR: "0" } });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   const output = out + err;
-  return { name: s.name, ok: code === 0, ms: performance.now() - t0, summary: s.summarize?.(output) ?? `exit ${code}`, output };
+  return { name: s.name, ok: s.judge ? s.judge(output, code) : code === 0, ms: performance.now() - t0, summary: s.summarize?.(output) ?? `exit ${code}`, output };
 }
 
 /** Runs steps with at most `limit` processes at once, in plan order of start. */
