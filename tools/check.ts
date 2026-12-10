@@ -12,6 +12,7 @@ const BUN_TEST_CANDIDATES = [
   "tools/ship.test.ts",
   "tools/grind.test.ts",
   "tools/pack-live.test.ts",
+  "tools/install-thin.test.ts",
   "gcp-node/deploy.test.ts",
   "gcp-node/asa-server.test.ts",
   "client/tools/depot-filter.test.ts",
