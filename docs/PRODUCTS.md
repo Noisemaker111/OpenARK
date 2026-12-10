@@ -1,8 +1,8 @@
-# ARK 4-Product Architecture (`asa-render` + `ark-render`)
+# ARK 5-Product Architecture (`asa-render` + `ark-render`)
 
-All ARK work across **ARK: Survival Ascended (ASA, UE 5.8.3)** and **ARK: Survival Evolved (ASE, UE 4.5)** is structured as **4 cleanly separated, independently runnable & testable products** sharing one platform, typed SDK generator, and developer toolchain.
+All ARK work across **ARK: Survival Ascended (ASA, UE 5.8.3)** and **ARK: Survival Evolved (ASE, UE 4.5)** is structured as **5 cleanly separated, independently runnable & testable products** sharing one platform, typed SDK generator, and developer toolchain.
 
-> **Core Invariant:** Every product runs and passes its own proof **standalone** (with zero hard dependency on the other 3), and layers cleanly when combined. Zero visual downgrades everywhere (`[!CanSee] -> Zero Work`).
+> **Core Invariant:** Every product runs and passes its own proof **standalone** (with zero hard dependency on the others), and layers cleanly when combined. Zero visual downgrades everywhere (`[!CanSee] -> Zero Work`).
 
 ---
 
@@ -14,6 +14,7 @@ All ARK work across **ARK: Survival Ascended (ASA, UE 5.8.3)** and **ARK: Surviv
 | **2** | **Thin-Client Live Streaming** (`live-stream`) | Runs standalone or layered onto Product 1; opt-in gate = `0` overhead when disabled | `client-stream/` (`asa-client-stream`), `client-seed/on-demand-cdn.ts`, `client/crates/asa-iostore`, `asatool lint stream` | `crates/ark-stream`, `crates/ark-texwire`, `crates/ark-render/src/loadfix/stream_file.rs`, `ark_symbols.bin` |
 | **3** | **Dedicated Server** (`dedicated-server`) | Runs completely standalone for both stock Steam clients and thin clients | `crates/asa-loader` + `crates/asa-payload` + `crates/asa-abi` + `gcp-node/asa-server.ts` (Wave 9) | `crates/arkfix` + `crates/livemods` + `crates/ark-server-abi` + `crates/panel` (6-map VPS cluster) |
 | **4** | **Shared Platform, SDK & Dev Tooling** (`ark-platform`) | Runs completely offline without launching any game binary | `crates/ark-sdk-gen`, `crates/asa-sdk`, `crates/asatool`, `tools/{manifest,check,ship,grind,perf,play,rcon,pulse,issues}.ts` | `crates/arkpdb` (`pdbscan`), `crates/ark-contracts`, `crates/ark-metrics`, `tools/vps.ts`, `tools/bench/run.ts` |
+| **5** | **Standalone Hot-Reload & Live Mod Sync** (`ark-live`) | Zero game-specific coupling; runs for **client only**, **server only**, or **both**, packaged as one self-contained `dist/ark-live/` bundle | `crates/ark-hotreload`, `crates/ark-modsync` (`ark-modsync.exe`), `tools/pack-live.ts` -> `dist/ark-live/` | Shared `crates/ark-hotreload` + `crates/ark-modsync` (`--game ase`, zero ASE-specific coupling) |
 
 ---
 
@@ -129,14 +130,49 @@ bun tools/pulse.ts
 
 ---
 
+## Product 5 — Standalone Hot-Reload & Live Mod Sync (`ark-live`)
+
+Completely independent, zero game-specific coupling — drops into **client only**, **server only**, or **both**, across **both ASA and ASE**, packaged as one distributable `dist/ark-live/` bundle:
+
+- **Standalone Hot-Reload Engine (`crates/ark-hotreload`):** Deterministic atomic shadow-copy swapper (`<name>.active.<pid>.<gen>.dll`/`.so`) with fail-closed SHA-256 + optional Ed25519 signature verification before loading, automatic rollback to last-known-good on load/`attach` failure, stale shadow cleanup, typed cross-reload persistent KV `StateBag` across `detach -> FreeLibrary -> LoadLibrary -> attach`, background watcher / `.reload` trigger, and clean C ABI (`ark_hotreload_abi`: `ark_payload_api_version`, `ark_payload_attach`, `ark_payload_detach`).
+- **Live Mod Server & Auto-Downloader (`crates/ark-modsync` / `ark-modsync.exe`):**
+  - **Server (`serve` + `pull-mod`):** Scans any mod folder (`.pak`/`.utoc`/`.ucas`/`.dll`/`.so`/arbitrary bundles), serves signed/versioned `GET /v1/manifest.json`, resumable HTTP `206 Partial Content` Range `GET /v1/blob/<sha256>`, live SSE `GET /v1/events` (`manifest_updated` push with zero polling delay), and `POST /v1/rescan` + automatic directory watcher. `pull-mod` pulls remote HTTP/HTTPS/R2 mods straight into `--mods-dir` and notifies connected players.
+  - **Client (`sync [--watch]`):** Diffs against local content-addressed store (`<out>/.cas/<sha256>`), downloads only missing/changed blobs (resumable, SHA-256 verified fail-closed, atomic hardlink/copy into `<out>/active/<modId>/`), emits structured JSONL progress events (`downloading`, `verified`, `mounted`, `up_to_date`, `error`) for launchers/overlays, and fires `--reload-trigger` on live updates (`<1 s` over SSE).
+- **One-Command Packager (`tools/pack-live.ts`):** Builds release `ark-modsync.exe`, packages client/server loaders & payloads when present into `dist/ark-live/` (`client/`, `server/`, `ark-modsync.exe`, `README.md`, verified `SHA256SUMS.txt`).
+
+### Standalone Commands & Independence Proof
+
+```bash
+# Offline & loopback proofs (zero game launch required)
+cargo test -p ark-hotreload
+cargo test -p ark-modsync
+bun test tools/pack-live.test.ts
+
+# Package standalone distributable bundle (dist/ark-live/ with verified SHA256SUMS.txt)
+bun tools/pack-live.ts
+bun tools/pack-live.ts --dry-run
+
+# Server side: serve live mods & pull remote mods into the live manifest
+ark-modsync.exe serve --mods-dir ./mods --bind 0.0.0.0:8790 --game asa
+ark-modsync.exe pull-mod --url https://example.com/MyMod.pak --id my_mod --mods-dir ./mods --notify-server http://127.0.0.1:8790
+
+# Client side: auto-download & live SSE watch with hot-reload trigger (<1 s push)
+ark-modsync.exe sync --server http://<SERVER_IP>:8790 --out ./ark-mods --watch --reload-trigger ./ark-mods/.reload
+```
+
+**Why it is independent:** Neither `ark-hotreload` nor `ark-modsync` links any Unreal, ASA, or ASE crate. Any server admin or player can deploy `dist/ark-live/` standalone for hot-reload only, mod auto-sync only, or both together.
+
+---
+
 ## ASE + ASA Unification Blueprint (Shared-Crate Extraction Roadmap)
 
-Both repos (`ark-render` for ASE and `asa-render` for ASA) solve the exact same 4 problems on UE 4.5 and UE 5.8.3. Rather than duplicating engine-agnostic infrastructure across two repos, shared capabilities extract cleanly into reusable crates:
+Both repos (`ark-render` for ASE and `asa-render` for ASA) solve the exact same 5 problems on UE 4.5 and UE 5.8.3. Rather than duplicating engine-agnostic infrastructure across two repos, shared capabilities extract cleanly into reusable crates:
 
 | Shared Crate | What It Unifies Across ASE & ASA | Current Implementations to Consolidate |
 | --- | --- | --- |
 | **`ark-sdk-gen`** | Multi-backend typed Rust SDK generator: **PDB backend** (ASE `ShooterGame.pdb` / `arkpdb`) + **UE5 reflection JSON & `.asaindex` backend** (ASA `sdk-server.json` + PE ctors) emitting identical typed field/ufunc/CVar APIs | `asa-render/crates/ark-sdk-gen` + `ark-render/crates/arkpdb` |
-| **`ark-hotreload`** | Atomic DLL / `.so` loader, versioned ABI handshake, Ed25519 signature verification, safe quiesce + live 2 s payload swap | `asa-render/crates/asa-loader`, `client/crates/asa-client-loader`, `ark-render/crates/ark-loader` |
+| **`ark-hotreload`** *(shipped)* | Standalone atomic DLL / `.so` shadow-copy swapper, versioned C ABI (`ark_hotreload_abi`), SHA-256 + Ed25519 verification, automatic rollback, persistent `StateBag` | `asa-render/crates/ark-hotreload` (target shared base for `asa-loader`, `asa-client-loader`, `ark-loader`) |
+| **`ark-modsync`** *(shipped)* | Standalone HTTP `206` Range + SSE live mod server, `pull-mod` stager, resumable CAS auto-downloader, JSONL progress & `--reload-trigger` (`dist/ark-live/`) | `asa-render/crates/ark-modsync` + `tools/pack-live.ts` (works standalone for both ASA and ASE) |
 | **`ark-cas`** | Bounded persistent single-file L2 ring cache (`ARKL2IDX` SHA-256 index), in-process `MapViewOfFile` zero-IPC fast path (`4.7 µs` p50), coalesced HTTP Range / SteamPipe / R2 origin client, `ark-texwire` codec framing | `asa-render/client-stream` + `client/crates/asa-iostore` + `ark-render/crates/ark-stream` + `ark-texwire` |
 | **`ark-telemetry`** | Lock-free 1 Hz JSONL metric snapshots, GPU/CPU pass histograms, VEH/signal crash RVA enrichment, and 6-cell grind ledger schema (`history/grind-ledger.jsonl`) | `asa-render/tools/{grind,perf,issues}.ts` + `ark-render/crates/ark-metrics` |
 
