@@ -11,7 +11,11 @@ pub const EXPECTED_ENTRY_RVA: u32 = 0x08E9_20DC;
 
 /// Known verified data globals (RVAs relative to ArkAscendedServer.exe ImageBase).
 pub mod globals {
+    /// Historically labelled `GWorld`, but this slot holds **`GEngine`**: `UGameplayStatics::GetTimeSeconds`
+    /// (`0x02A71842`) loads it into `rcx` and calls `UEngine::GetWorldFromContextObject` (`0x0328CAC0`).
+    /// Use `GENGINE`; reach the world via `UEngine::WorldList` (`layout::ENGINE_WORLD_LIST_*`).
     pub const GWORLD: u32 = 0x0C39_4688;
+    pub const GENGINE: u32 = 0x0C39_4688;
     pub const GCONFIG: u32 = 0x0C20_1310;
     pub const GUOBJECT_ARRAY: u32 = 0x0C2E_CD80;
     pub const FNAME_POOL: u32 = 0x0C21_6000;
@@ -101,6 +105,18 @@ pub mod vtables {
 /// Reflected UE 5.8.3 layouts not generated into `asa-sdk` (`asatool field server <Class::Field>`),
 /// cross-checked against disassembly where noted.
 pub mod layout {
+    /// `UEngine::WorldList` `TArray<FWorldContext*>` data / num (`GetMaxTickRate` `0x02A4A864`/`0x02A4A89F`).
+    pub const ENGINE_WORLD_LIST_DATA: usize = 0x1298;
+    pub const ENGINE_WORLD_LIST_NUM: usize = 0x12A0;
+    /// `FWorldContext::WorldType` byte (`EWorldType::Game == 1`, `cmp byte ptr [r8],1` at `0x02A4A8B4`).
+    pub const WORLD_CONTEXT_WORLD_TYPE: usize = 0x0;
+    pub const WORLD_TYPE_GAME: u8 = 1;
+    /// `FWorldContext::ThisCurrentWorld` (`mov rbx,[r8+2C0h]` at `0x02A4A8C8`).
+    pub const WORLD_CONTEXT_CURRENT_WORLD: usize = 0x2C0;
+    /// `UWorld::TimeSeconds` (double, clamped/dilated gameplay clock; `UGameplayStatics::GetTimeSeconds` `0x02A71853`).
+    pub const WORLD_TIME_SECONDS: usize = 0xB38;
+    /// `UWorld::RealTimeSeconds` (double, raw frame deltas; `UGameplayStatics::GetRealTimeSeconds` `0x02A71393`).
+    pub const WORLD_REAL_TIME_SECONDS: usize = 0xB48;
     /// `UWorld::NetDriver` (`+0x308`; also read by `GetMaxTickRate` at `0x02A4A8D4`).
     pub const WORLD_NET_DRIVER: usize = 0x308;
     /// `UWorld::AuthorityGameMode` (`+0x478`).

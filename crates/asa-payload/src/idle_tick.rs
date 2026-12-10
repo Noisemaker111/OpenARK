@@ -17,15 +17,16 @@
 //      connection (plus a 10 s grace after the last one leaves), with any active wild or tamed NPC,
 //      within 1 s of a game packet, when the frame itself ran long, or with Wildcard's
 //      `DynamicTargetFPS=` / fixed-timestep modes, whose logic depends on frame counts.
-//   4. A world-clock self-check (`ShooterGameState::ReplicatedWorldTimeSecondsDouble` vs QPC wall time)
-//      disables idle for the rest of the process if the clock rate ever drifts beyond 0.2%.
+//   4. A per-frame world-clock audit (`UWorld::RealTimeSeconds` vs QPC wall time, and
+//      `RealTimeSeconds - TimeSeconds` over idle frames) disables idle for the rest of the process if
+//      the world ever runs off 1.0x by more than 0.2% or an idle frame is ever clamped.
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use asa_abi::{funcs, globals, layout, vtables, HostApi};
-use asa_sdk::classes::{ShooterGameMode, ShooterGameState, WorldSettings};
+use asa_abi::{funcs, layout, vtables, HostApi};
+use asa_sdk::classes::{ShooterGameMode, WorldSettings};
 
 use crate::{host, log};
 
@@ -50,6 +51,8 @@ pub const UNDILATED_SAFETY: f64 = 0.9;
 /// Clock self-check tolerance and minimum window.
 pub const CLOCK_TOLERANCE: f64 = 0.002;
 pub const CLOCK_MIN_WINDOW_S: f64 = 20.0;
+/// Idle frames must never be clamped by `FixupDeltaSeconds`; any loss above float noise trips the check.
+pub const IDLE_CLAMP_LOSS_TRIP_S: f64 = 0.001;
 
 /// What the GameThread saw this frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -255,46 +258,87 @@ pub fn parse_game_port(cmdline: &str) -> u16 {
     7777
 }
 
-/// World-clock rate tracker: samples `(wall, world)` only when the replicated world time changes, so the
-/// rate is exact up to one frame's jitter regardless of the update cadence.
+/// Per-frame world-clock audit from `UWorld::TimeSeconds` (`+0xB38`, clamped/dilated gameplay clock) and
+/// `UWorld::RealTimeSeconds` (`+0xB48`, raw `DeltaSeconds`), both advanced inside the same `UWorld::Tick`
+/// (offsets from `UGameplayStatics::GetTimeSeconds` / `GetRealTimeSeconds`, `0x02A71853` / `0x02A71393`).
+///
+/// - `real_rate = ΣΔRealTimeSeconds / ΣΔwall` telescopes over the whole window: `1.0` proves every frame
+///   delta, idle waits included, reaches the world (the engine re-read its clock after our wait).
+/// - `idle_clamp_loss = Σ(ΔReal - ΔTime)` over frames whose delta was produced by an idle wait: `0` proves
+///   `FixupDeltaSeconds` never clamped an idle frame. Stock hitch clamps are counted separately.
 #[derive(Debug, Clone, Default)]
 pub struct ClockRateTracker {
-    first: Option<(f64, f64)>,
-    last: Option<(f64, f64)>,
-    last_world: f64,
+    prev: Option<(f64, f64, f64)>,
+    prev_idle: bool,
+    sum_wall: f64,
+    sum_real: f64,
+    sum_time: f64,
+    idle_real: f64,
+    idle_time: f64,
+    idle_frames: u64,
+    stock_clamp_loss: f64,
 }
 
 impl ClockRateTracker {
-    pub fn observe(&mut self, wall: f64, world: f64) {
-        if !world.is_finite() || world <= 0.0 || world == self.last_world {
+    /// One engine frame: wall clock, `TimeSeconds`, `RealTimeSeconds`, and whether *this* frame's
+    /// upcoming delta includes an idle wait (its world deltas are observed at the next call).
+    pub fn observe(&mut self, wall: f64, time: f64, real: f64, idle_now: bool) {
+        if !(time.is_finite() && real.is_finite()) || time <= 0.0 || real <= 0.0 {
+            self.prev = None;
             return;
         }
-        if world < self.last_world {
-            // World travel / reset: restart the window.
-            self.first = None;
+        if let Some((pw, pt, pr)) = self.prev {
+            let (dw, dt, dr) = (wall - pw, time - pt, real - pr);
+            if dt < 0.0 || dr < 0.0 || dw < 0.0 {
+                // World travel / reset: start over from this frame.
+                self.prev = Some((wall, time, real));
+                self.prev_idle = idle_now;
+                return;
+            }
+            self.sum_wall += dw;
+            self.sum_real += dr;
+            self.sum_time += dt;
+            if self.prev_idle {
+                self.idle_real += dr;
+                self.idle_time += dt;
+                self.idle_frames += 1;
+            } else {
+                self.stock_clamp_loss += (dr - dt).max(0.0);
+            }
         }
-        self.last_world = world;
-        if self.first.is_none() {
-            self.first = Some((wall, world));
-        }
-        self.last = Some((wall, world));
+        self.prev = Some((wall, time, real));
+        self.prev_idle = idle_now;
     }
 
     pub fn window_s(&self) -> f64 {
-        match (self.first, self.last) {
-            (Some(a), Some(b)) => b.0 - a.0,
-            _ => 0.0,
-        }
+        self.sum_wall
     }
 
-    /// `Δworld / Δwall` once the window spans at least `min_window_s`.
+    /// `ΣΔRealTimeSeconds / ΣΔwall` once the window spans `min_window_s`.
     pub fn rate(&self, min_window_s: f64) -> Option<f64> {
-        let (a, b) = (self.first?, self.last?);
-        let dw = b.0 - a.0;
-        if dw < min_window_s {
+        if self.sum_wall < min_window_s || self.sum_wall <= 0.0 {
             return None;
         }
-        Some((b.1 - a.1) / dw)
+        Some(self.sum_real / self.sum_wall)
+    }
+
+    /// World seconds lost to `FixupDeltaSeconds` clamps on idle frames (must be `0`).
+    pub fn idle_clamp_loss(&self) -> f64 {
+        (self.idle_real - self.idle_time).max(0.0)
+    }
+
+    /// `ΣΔTimeSeconds / ΣΔRealTimeSeconds` over idle frames (gameplay clock rate while idling).
+    pub fn idle_world_rate(&self) -> Option<f64> {
+        (self.idle_real > 0.0).then(|| self.idle_time / self.idle_real)
+    }
+
+    pub fn idle_frames(&self) -> u64 {
+        self.idle_frames
+    }
+
+    /// World seconds lost to stock hitch clamps (> `MaxUndilatedFrameTime` frames), for reference.
+    pub fn stock_clamp_loss(&self) -> f64 {
+        self.stock_clamp_loss
     }
 }
 
@@ -306,6 +350,9 @@ pub enum SockKind {
     Udp,
     /// TCP (RCON listen socket and RCON clients).
     Tcp,
+    /// Hung-up / errored socket the engine still holds (e.g. a failed outbound HTTP connect it keeps
+    /// `select`ing): known, so never recaptured, but never polled (it would end every wait at once).
+    Muted,
 }
 
 /// Small set of sockets the GameThread reads; polled during idle waits.
@@ -337,6 +384,17 @@ impl SocketSet {
 
     pub fn has_game(&self) -> bool {
         self.entries.iter().any(|&(_, k)| k == SockKind::Game)
+    }
+
+    /// Stop polling `s` but keep it known (see `SockKind::Muted`).
+    pub fn mute(&mut self, s: usize) -> bool {
+        match self.entries.iter_mut().find(|(x, _)| *x == s) {
+            Some(e) if e.1 != SockKind::Muted => {
+                e.1 = SockKind::Muted;
+                true
+            }
+            _ => false,
+        }
     }
 }
 
@@ -489,6 +547,9 @@ pub mod ws {
         ) -> i32;
         pub fn ioctlsocket(s: usize, cmd: i32, arg: *mut u32) -> i32;
         pub fn closesocket(s: usize) -> i32;
+        pub fn listen(s: usize, backlog: i32) -> i32;
+        pub fn accept(s: usize, addr: *mut u8, len: *mut i32) -> usize;
+        pub fn connect(s: usize, name: *const u8, len: i32) -> i32;
     }
 
     #[link(name = "kernel32")]
@@ -594,13 +655,19 @@ pub struct WaitOutcome {
     pub wake: bool,
     pub timed_out: bool,
     pub dead: Vec<usize>,
+    /// Sockets that were readable (diagnostics: which socket ended the wait).
+    pub readable: Vec<usize>,
 }
 
 /// Wait until any socket in `set` (or `wake_sock`) is readable, or `timeout_ms` elapses.
 /// Readiness is only observed (`WSAPoll`), never consumed: the engine still reads its own packets.
+/// `dead` lists hung-up/errored/closed handles: the caller mutes those that are still sockets
+/// (`SockKind::Muted`) and forgets the rest.
 pub fn wait_for_activity(set: &SocketSet, wake_sock: usize, timeout_ms: i32) -> WaitOutcome {
-    let mut fds: Vec<ws::WSAPOLLFD> = Vec::with_capacity(set.entries.len() + 1);
-    for &(s, _) in &set.entries {
+    let polled: Vec<(usize, SockKind)> =
+        set.entries.iter().copied().filter(|&(_, k)| k != SockKind::Muted).collect();
+    let mut fds: Vec<ws::WSAPOLLFD> = Vec::with_capacity(polled.len() + 1);
+    for &(s, _) in &polled {
         fds.push(ws::WSAPOLLFD { fd: s, events: ws::POLLRDNORM, revents: 0 });
     }
     if wake_sock != 0 {
@@ -608,6 +675,8 @@ pub fn wait_for_activity(set: &SocketSet, wake_sock: usize, timeout_ms: i32) -> 
     }
     let mut out = WaitOutcome::default();
     if fds.is_empty() {
+        // Nothing can wake us (production always polls the wake socket); keep the frame period.
+        std::thread::sleep(std::time::Duration::from_millis(timeout_ms.max(0) as u64));
         out.timed_out = true;
         return out;
     }
@@ -620,7 +689,7 @@ pub fn wait_for_activity(set: &SocketSet, wake_sock: usize, timeout_ms: i32) -> 
         // `WSAPoll` fails the whole call when one handle was closed by the engine (e.g. an RCON client):
         // run a stock frame and report every handle that is no longer a socket so the caller drops it.
         out.other = true;
-        for &(s, _) in &set.entries {
+        for &(s, _) in &polled {
             if ws::sock_type(s).is_none() {
                 out.dead.push(s);
             }
@@ -631,16 +700,17 @@ pub fn wait_for_activity(set: &SocketSet, wake_sock: usize, timeout_ms: i32) -> 
         if fd.revents == 0 {
             continue;
         }
-        if i == set.entries.len() {
+        if i == polled.len() {
             out.wake = true;
             continue;
         }
-        let (s, kind) = set.entries[i];
+        let (s, kind) = polled[i];
         if fd.revents & (ws::POLLNVAL | ws::POLLHUP | ws::POLLERR) != 0 {
             out.dead.push(s);
             out.other = true;
             continue;
         }
+        out.readable.push(s);
         if kind == SockKind::Game {
             out.game = true;
         } else {
@@ -672,8 +742,19 @@ static IN_HOOK: AtomicU32 = AtomicU32::new(0);
 static KNOWN: [AtomicUsize; SocketSet::MAX] = [const { AtomicUsize::new(0) }; SocketSet::MAX];
 static SOCKETS: Mutex<SocketSet> = Mutex::new(SocketSet { entries: Vec::new() });
 static GOVERNOR: Mutex<Option<IdleGovernor>> = Mutex::new(None);
-static CLOCK: Mutex<ClockRateTracker> =
-    Mutex::new(ClockRateTracker { first: None, last: None, last_world: 0.0 });
+static CLOCK: Mutex<ClockRateTracker> = Mutex::new(ClockRateTracker {
+    prev: None,
+    prev_idle: false,
+    sum_wall: 0.0,
+    sum_real: 0.0,
+    sum_time: 0.0,
+    idle_real: 0.0,
+    idle_time: 0.0,
+    idle_frames: 0,
+    stock_clamp_loss: 0.0,
+});
+/// QPC microseconds when boot settled (0 = not yet).
+static SETTLED_AT_US: AtomicU64 = AtomicU64::new(0);
 static T0: OnceLock<Instant> = OnceLock::new();
 
 static STAT_FRAMES: AtomicU64 = AtomicU64::new(0);
@@ -688,6 +769,9 @@ static STAT_CLOCK_PPM: AtomicI64 = AtomicI64::new(i64::MIN);
 static STAT_CLOCK_WINDOW_MS: AtomicU64 = AtomicU64::new(0);
 static STAT_CLOCK_TRIPPED: AtomicBool = AtomicBool::new(false);
 static STAT_HOOKS: AtomicU32 = AtomicU32::new(0);
+static STAT_MUTED: AtomicU64 = AtomicU64::new(0);
+/// Per-socket count of idle waits it ended (diagnostics).
+static WAKE_BY_SOCKET: Mutex<Vec<(usize, u64)>> = Mutex::new(Vec::new());
 static LAST_STATS_LOG_US: AtomicU64 = AtomicU64::new(0);
 
 fn now_s() -> f64 {
@@ -700,9 +784,35 @@ fn valid_ptr(p: usize) -> bool {
 }
 
 /// Per-role cache of the last pointer proven readable (`VirtualQuery` only when a pointer changes).
-/// Roles: 0 = UWorld, 1 = UNetDriver, 2 = AShooterGameMode, 3 = AGameState, 4 = ULevel, 5 = AWorldSettings.
-static OK_PTRS: [AtomicUsize; 6] = [const { AtomicUsize::new(0) }; 6];
-const OK_SPANS: [usize; 6] = [0x490, 0x120, 0x39E0, 0x4D0, 0x3A0, 0x1A08];
+/// Roles: 0 = UWorld, 1 = UNetDriver, 2 = AShooterGameMode, 3 = AGameState, 4 = ULevel,
+/// 5 = AWorldSettings, 6 = UGameEngine, 7 = WorldList data, 8 = FWorldContext.
+static OK_PTRS: [AtomicUsize; 9] = [const { AtomicUsize::new(0) }; 9];
+const OK_SPANS: [usize; 9] = [0xB50, 0x120, 0x39E0, 0x4D0, 0x3A0, 0x1A08, 0x12A8, 0x80, 0x2C8];
+static LOGGED_WORLD: AtomicUsize = AtomicUsize::new(0);
+
+/// The `EWorldType::Game` world, found exactly like `UGameEngine::GetMaxTickRate` does (`0x02A4A89F..0x02A4A8C8`).
+fn engine_game_world(engine: usize) -> usize {
+    let engine = checked(6, engine);
+    if engine == 0 {
+        return 0;
+    }
+    let n = unsafe { *((engine + layout::ENGINE_WORLD_LIST_NUM) as *const i32) };
+    let data = checked(7, unsafe { *((engine + layout::ENGINE_WORLD_LIST_DATA) as *const usize) });
+    if data == 0 || !(1..=16).contains(&n) {
+        return 0;
+    }
+    for i in 0..n as usize {
+        let ctx = unsafe { *((data + i * 8) as *const usize) };
+        let ctx = checked(8, ctx);
+        if ctx == 0 {
+            continue;
+        }
+        if unsafe { *((ctx + layout::WORLD_CONTEXT_WORLD_TYPE) as *const u8) } == layout::WORLD_TYPE_GAME {
+            return unsafe { *((ctx + layout::WORLD_CONTEXT_CURRENT_WORLD) as *const usize) };
+        }
+    }
+    0
+}
 
 /// `p` if it is a plausible, readable object pointer for `role` (0 when null / unreadable).
 fn checked(role: usize, p: usize) -> usize {
@@ -720,8 +830,8 @@ fn checked(role: usize, p: usize) -> usize {
     }
 }
 
-/// Read this frame's world observation from `GWorld`. Returns `(obs, replicated_world_time)`.
-fn observe_world(base: usize) -> (WorldObs, f64) {
+/// Read this frame's world observation from the engine's Game world. Returns `(obs, replicated_world_time)`.
+fn observe_world(engine: usize) -> (WorldObs, f64, f64) {
     let mut obs = WorldObs {
         startup_settled: crate::boot_fixes::startup_settled(),
         client_connections: -1,
@@ -729,9 +839,9 @@ fn observe_world(base: usize) -> (WorldObs, f64) {
         active_tamed_npcs: -1,
         max_undilated_frame_time: 0.0,
     };
-    let world = checked(0, unsafe { *((base + globals::GWORLD as usize) as *const usize) });
+    let world = checked(0, engine_game_world(engine));
     if world == 0 {
-        return (obs, 0.0);
+        return (obs, 0.0, 0.0);
     }
     let rd = |p: usize, off: usize| -> usize { unsafe { *((p + off) as *const usize) } };
     let net = checked(1, rd(world, layout::WORLD_NET_DRIVER));
@@ -739,6 +849,11 @@ fn observe_world(base: usize) -> (WorldObs, f64) {
     let gs = checked(3, rd(world, layout::WORLD_GAME_STATE));
     let lvl = checked(4, rd(world, layout::WORLD_PERSISTENT_LEVEL));
     let ws_ptr = if lvl != 0 { checked(5, rd(lvl, layout::LEVEL_WORLD_SETTINGS)) } else { 0 };
+    if LOGGED_WORLD.swap(world, Ordering::Relaxed) != world {
+        log(&format!(
+            "IDLE_TICK world=0x{world:X} net=0x{net:X} gm=0x{gm:X} gs=0x{gs:X} level=0x{lvl:X} ws=0x{ws_ptr:X}"
+        ));
+    }
     if net != 0 {
         obs.client_connections =
             unsafe { *((net + layout::NET_DRIVER_CLIENT_CONNECTIONS + 8) as *const i32) };
@@ -752,12 +867,9 @@ fn observe_world(base: usize) -> (WorldObs, f64) {
         obs.max_undilated_frame_time =
             unsafe { WorldSettings::max_undilated_frame_time(ws_ptr as *const u8) }.unwrap_or(0.0);
     }
-    let world_time = if gs != 0 {
-        unsafe { ShooterGameState::replicated_world_time_seconds_double(gs as *const u8) }.unwrap_or(0.0)
-    } else {
-        0.0
-    };
-    (obs, world_time)
+    let time = unsafe { *((world + layout::WORLD_TIME_SECONDS) as *const f64) };
+    let real = unsafe { *((world + layout::WORLD_REAL_TIME_SECONDS) as *const f64) };
+    (obs, time, real)
 }
 
 fn note_socket(s: usize) {
@@ -854,27 +966,30 @@ unsafe extern "system" fn hook_select(
 
 static LAST_IDLE_END_US: AtomicU64 = AtomicU64::new(0);
 
-fn idle_frame(engine_rate: f32, delta_pre: f32) {
+fn idle_frame(engine: usize, engine_rate: f32, delta_pre: f32) {
     let base = EXE_BASE.load(Ordering::Acquire);
     if base == 0 || SHUTTING_DOWN.load(Ordering::Relaxed) {
         return;
     }
     let now = now_s();
     STAT_FRAMES.fetch_add(1, Ordering::Relaxed);
-    let (obs, world_time) = observe_world(base);
+    let (obs, world_time, world_real) = observe_world(engine);
 
-    // World-clock self-check.
-    let clock_rate = if let Ok(mut c) = CLOCK.lock() {
-        c.observe(now, world_time);
-        STAT_CLOCK_WINDOW_MS.store((c.window_s() * 1000.0) as u64, Ordering::Relaxed);
-        c.rate(CLOCK_MIN_WINDOW_S)
+    // World-clock audit, measured identically with Wave 10 on or off, only once boot has settled.
+    let now_us = (now * 1e6) as u64;
+    let steady = if obs.startup_settled {
+        let at = match SETTLED_AT_US.load(Ordering::Relaxed) {
+            0 => {
+                SETTLED_AT_US.store(now_us.max(1), Ordering::Relaxed);
+                now_us
+            }
+            at => at,
+        };
+        now_us.saturating_sub(at) as f64 / 1e6 >= SETTLE_GRACE_S
     } else {
-        None
+        SETTLED_AT_US.store(0, Ordering::Relaxed);
+        false
     };
-    if let Some(r) = clock_rate {
-        STAT_CLOCK_PPM.store(((r - 1.0) * 1e6).round() as i64, Ordering::Relaxed);
-    }
-
     let (have_wake, set_snapshot) = match SOCKETS.lock() {
         Ok(s) => (s.has_game(), s.clone()),
         Err(_) => (false, SocketSet::default()),
@@ -883,13 +998,6 @@ fn idle_frame(engine_rate: f32, delta_pre: f32) {
     let decision = match GOVERNOR.lock() {
         Ok(mut g) => {
             let Some(gov) = g.as_mut() else { return };
-            if let Some(r) = clock_rate {
-                if (r - 1.0).abs() > CLOCK_TOLERANCE && gov.enabled {
-                    gov.disable();
-                    STAT_CLOCK_TRIPPED.store(true, Ordering::Relaxed);
-                    log(&format!("IDLE_TICK disabled: world clock rate {r:.6} outside 1.0 +/- {CLOCK_TOLERANCE}"));
-                }
-            }
             // One idle wait per engine frame at most.
             let last_end = LAST_IDLE_END_US.load(Ordering::Relaxed) as f64 / 1e6;
             if engine_rate > 0.0 && now - last_end < 0.5 / engine_rate as f64 {
@@ -900,6 +1008,35 @@ fn idle_frame(engine_rate: f32, delta_pre: f32) {
         }
         Err(_) => return,
     };
+
+    // Audit this frame, then trip idle off for good if the world clock ever disagrees with wall time.
+    let is_idle = matches!(decision, FrameDecision::Idle { .. });
+    let audit = match CLOCK.lock() {
+        Ok(mut c) if steady => {
+            c.observe(now, world_time, world_real, is_idle);
+            STAT_CLOCK_WINDOW_MS.store((c.window_s() * 1000.0) as u64, Ordering::Relaxed);
+            Some((c.rate(CLOCK_MIN_WINDOW_S), c.idle_clamp_loss()))
+        }
+        _ => None,
+    };
+    if let Some((rate, idle_loss)) = audit {
+        if let Some(r) = rate {
+            STAT_CLOCK_PPM.store(((r - 1.0) * 1e6).round() as i64, Ordering::Relaxed);
+        }
+        let bad_rate = rate.is_some_and(|r| (r - 1.0).abs() > CLOCK_TOLERANCE);
+        let bad_clamp = idle_loss > IDLE_CLAMP_LOSS_TRIP_S;
+        if bad_rate || bad_clamp {
+            if let Ok(mut g) = GOVERNOR.lock() {
+                if let Some(gov) = g.as_mut().filter(|g| g.enabled) {
+                    gov.disable();
+                    STAT_CLOCK_TRIPPED.store(true, Ordering::Relaxed);
+                    log(&format!(
+                        "IDLE_TICK disabled: real_rate={rate:?} idle_clamp_loss_s={idle_loss:.4} (tolerance {CLOCK_TOLERANCE}, {IDLE_CLAMP_LOSS_TRIP_S} s)"
+                    ));
+                }
+            }
+        }
+    }
 
     match decision {
         FrameDecision::Full(reason) => {
@@ -915,8 +1052,23 @@ fn idle_frame(engine_rate: f32, delta_pre: f32) {
             STAT_IDLE_WAIT_US.fetch_add(((t1 - t0) * 1e6) as u64, Ordering::Relaxed);
             let overshoot_us = (((t1 - t0) - timeout_ms as f64 / 1000.0) * 1e6).max(0.0) as u64;
             STAT_MAX_OVERSHOOT_US.fetch_max(overshoot_us, Ordering::Relaxed);
+            if let Ok(mut w) = WAKE_BY_SOCKET.lock() {
+                for s in &out.readable {
+                    if let Some(i) = w.iter().position(|(x, _)| x == s) {
+                        w[i].1 += 1;
+                    } else if w.len() < 64 {
+                        w.push((*s, 1));
+                    }
+                }
+            }
             for s in &out.dead {
-                forget_socket(*s);
+                if ws::sock_type(*s).is_some() {
+                    if SOCKETS.lock().map(|mut set| set.mute(*s)).unwrap_or(false) {
+                        STAT_MUTED.fetch_add(1, Ordering::Relaxed);
+                    }
+                } else {
+                    forget_socket(*s);
+                }
             }
             if out.wake {
                 ws::drain(WAKE_SOCK.load(Ordering::Relaxed));
@@ -937,7 +1089,6 @@ fn idle_frame(engine_rate: f32, delta_pre: f32) {
     }
 
     // Periodic stats line (bench logs survive abrupt exits).
-    let now_us = (now * 1e6) as u64;
     let last = LAST_STATS_LOG_US.load(Ordering::Relaxed);
     if now_us.saturating_sub(last) >= 15_000_000
         && LAST_STATS_LOG_US.compare_exchange(last, now_us, Ordering::AcqRel, Ordering::Relaxed).is_ok()
@@ -962,7 +1113,7 @@ unsafe extern "C" fn hook_get_max_tick_rate(this: usize, delta: f32, allow_smoot
     if GT_TID.load(Ordering::Relaxed) == 0 {
         GT_TID.store(unsafe { ws::GetCurrentThreadId() }, Ordering::Relaxed);
     }
-    idle_frame(rate, delta);
+    idle_frame(this, rate, delta);
     IN_HOOK.fetch_sub(1, Ordering::AcqRel);
     rate
 }
@@ -979,17 +1130,33 @@ fn log_stats(obs: &WorldObs) {
     }
     let ppm = STAT_CLOCK_PPM.load(Ordering::Relaxed);
     let clock = if ppm == i64::MIN { "n/a".to_string() } else { format!("{:.6}", 1.0 + ppm as f64 / 1e6) };
+    let wakes_by = WAKE_BY_SOCKET.lock().map(|w| w.clone()).unwrap_or_default();
     let socks = SOCKETS
         .lock()
-        .map(|s| s.entries.iter().map(|(x, k)| format!("{x:X}:{k:?}")).collect::<Vec<_>>().join(","))
+        .map(|s| {
+            s.entries
+                .iter()
+                .map(|(x, k)| {
+                    let n = wakes_by.iter().find(|(y, _)| y == x).map_or(0, |e| e.1);
+                    format!("{x:X}:{k:?}:{n}")
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        })
         .unwrap_or_default();
     let enabled = GOVERNOR.lock().ok().and_then(|g| g.as_ref().map(|g| g.enabled)).unwrap_or(false);
+    let (idle_rate, idle_loss, stock_loss, audited_idle) = CLOCK
+        .lock()
+        .map(|c| (c.idle_world_rate(), c.idle_clamp_loss(), c.stock_clamp_loss(), c.idle_frames()))
+        .unwrap_or((None, 0.0, 0.0, 0));
+    let idle_rate = idle_rate.map_or("n/a".to_string(), |r| format!("{r:.6}"));
     log(&format!(
-        "IDLE_STATS enabled={enabled} frames={frames} idle_frames={idle} idle_wait_s={:.2} wakes game={} other={} timeout={} max_overshoot_ms={:.2} world_clock_rate={clock} clock_window_s={:.1} clock_tripped={} conns={} active_npcs={} tamed_active={} max_undilated={:.3} sockets=[{socks}] full:{reasons}",
+        "IDLE_STATS enabled={enabled} frames={frames} idle_frames={idle} idle_wait_s={:.2} wakes game={} other={} timeout={} muted_sockets={} max_overshoot_ms={:.2} real_clock_rate={clock} clock_window_s={:.1} idle_world_rate={idle_rate} idle_clamp_loss_s={idle_loss:.4} audited_idle_frames={audited_idle} stock_clamp_loss_s={stock_loss:.3} clock_tripped={} conns={} active_npcs={} tamed_active={} max_undilated={:.3} sockets=[{socks}] full:{reasons}",
         STAT_IDLE_WAIT_US.load(Ordering::Relaxed) as f64 / 1e6,
         STAT_WAKE_GAME.load(Ordering::Relaxed),
         STAT_WAKE_OTHER.load(Ordering::Relaxed),
         STAT_WAKE_TIMEOUT.load(Ordering::Relaxed),
+        STAT_MUTED.load(Ordering::Relaxed),
         STAT_MAX_OVERSHOOT_US.load(Ordering::Relaxed) as f64 / 1000.0,
         STAT_CLOCK_WINDOW_MS.load(Ordering::Relaxed) as f64 / 1000.0,
         STAT_CLOCK_TRIPPED.load(Ordering::Relaxed),
@@ -1285,27 +1452,64 @@ mod tests {
         assert!(fps < 6.0, "idle fps {fps}");
     }
 
-    #[test]
-    fn clock_tracker_measures_rate_from_change_points() {
+    /// Simulates `UWorld::Tick`: `RealTimeSeconds += raw dt`, `TimeSeconds += min(dt, MaxUndilatedFrameTime)`.
+    fn run_world(frames: &[(f64, bool)], max_undilated: f64) -> ClockRateTracker {
         let mut c = ClockRateTracker::default();
-        // Replicated world time only updates every ~0.1 s while frames run every 0.333 s.
-        let mut wall = 0.0;
-        let mut world = 50.0;
-        for _ in 0..200 {
-            c.observe(wall, world);
-            c.observe(wall + 0.0005, world); // unchanged value -> ignored
-            wall += 1.0 / 3.0;
-            world += 1.0 / 3.0;
+        let (mut wall, mut time, mut real) = (100.0, 5.0, 5.0);
+        for &(dt, idle) in frames {
+            c.observe(wall, time, real, idle);
+            wall += dt;
+            real += dt;
+            time += dt.min(max_undilated);
         }
-        let r = c.rate(CLOCK_MIN_WINDOW_S).unwrap();
-        assert!((r - 1.0).abs() < 1e-9, "rate {r}");
+        c.observe(wall, time, real, false);
+        c
+    }
+
+    #[test]
+    fn clock_audit_exact_for_idle_frames() {
+        // 10 s at 30 Hz, then 100 s at 3 Hz idle.
+        let mut frames = vec![(1.0 / 30.0, false); 300];
+        frames.extend(vec![(1.0 / 3.0, true); 300]);
+        let c = run_world(&frames, 0.5);
+        assert!((c.rate(CLOCK_MIN_WINDOW_S).unwrap() - 1.0).abs() < 1e-9);
+        assert_eq!(c.idle_frames(), 300);
+        assert!(c.idle_clamp_loss() < 1e-9);
+        assert!((c.idle_world_rate().unwrap() - 1.0).abs() < 1e-9);
         assert_eq!(c.rate(1e9), None);
-        // A world that runs 10x slow is caught.
-        let mut slow = ClockRateTracker::default();
-        for i in 0..100 {
-            slow.observe(i as f64 * 0.333, 10.0 + i as f64 * 0.0333);
+    }
+
+    /// Live run `2026-12-10T04-55-05`: a stock boot hitch clamped by `MaxUndilatedFrameTime` lost world time
+    /// once and a replicated-time ruler misread it as idle drift. Stock clamps stay out of the idle numbers.
+    #[test]
+    fn clock_audit_separates_stock_hitch_clamps_from_idle() {
+        let mut frames = vec![(1.0 / 30.0, false); 100];
+        frames.push((8.0, false)); // stock hitch: 7.5 s clamped away
+        frames.extend(vec![(1.0 / 3.0, true); 100]);
+        let c = run_world(&frames, 0.5);
+        assert!((c.stock_clamp_loss() - 7.5).abs() < 1e-9);
+        assert!(c.idle_clamp_loss() < 1e-9);
+        assert!((c.idle_world_rate().unwrap() - 1.0).abs() < 1e-9);
+        // RealTimeSeconds still tracks wall time exactly through the hitch.
+        assert!((c.rate(1.0).unwrap() - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn clock_audit_catches_clamped_idle_frames_and_lost_waits() {
+        // Idle period longer than MaxUndilatedFrameTime would be clamped -> detected.
+        let frames = vec![(0.6, true); 60];
+        let c = run_world(&frames, 0.5);
+        assert!(c.idle_clamp_loss() > IDLE_CLAMP_LOSS_TRIP_S);
+        assert!(c.idle_world_rate().unwrap() < 0.9);
+        // If the engine had not re-read its clock after our wait, RealTimeSeconds would lag wall time.
+        let mut c = ClockRateTracker::default();
+        let (mut wall, mut real) = (0.0, 1.0);
+        for _ in 0..200 {
+            c.observe(wall, real, real, true);
+            wall += 1.0 / 3.0;
+            real += 1.0 / 30.0; // world only saw the engine's own 1/30 wait
         }
-        assert!((slow.rate(CLOCK_MIN_WINDOW_S).unwrap() - 0.1).abs() < 1e-6);
+        assert!((c.rate(CLOCK_MIN_WINDOW_S).unwrap() - 0.1).abs() < 1e-6);
     }
 
     #[test]
@@ -1393,6 +1597,46 @@ mod tests {
         for s in [game, wake, client] {
             unsafe { ws::closesocket(s) };
         }
+    }
+
+    /// Live run `2026-12-10T05-07-17`: a hung-up TCP socket the engine kept `select`ing ended ~320 idle
+    /// waits instantly. A hung-up socket that is still a socket is muted: known, never polled again.
+    #[test]
+    fn hung_up_tcp_socket_is_muted_not_polled() {
+        ws::startup();
+        let any = ws::SOCKADDR_IN {
+            sin_family: ws::AF_INET as u16,
+            sin_port: 0,
+            sin_addr: u32::from_ne_bytes([127, 0, 0, 1]),
+            sin_zero: [0; 8],
+        };
+        let l = unsafe { ws::socket(ws::AF_INET, ws::SOCK_STREAM, 6) };
+        assert_eq!(unsafe { ws::bind(l, (&any as *const ws::SOCKADDR_IN).cast(), 16) }, 0);
+        assert_eq!(unsafe { ws::listen(l, 4) }, 0);
+        let port = ws::local_port(l).unwrap();
+        let c = unsafe { ws::socket(ws::AF_INET, ws::SOCK_STREAM, 6) };
+        let to = ws::SOCKADDR_IN { sin_port: port.to_be(), ..any };
+        assert_eq!(unsafe { ws::connect(c, (&to as *const ws::SOCKADDR_IN).cast(), 16) }, 0);
+        let a = unsafe { ws::accept(l, std::ptr::null_mut(), std::ptr::null_mut()) };
+        assert_ne!(a, ws::INVALID_SOCKET);
+        unsafe { ws::closesocket(a) }; // peer hangs up
+
+        let mut set = SocketSet::default();
+        set.insert(c, SockKind::Tcp);
+        let out = wait_for_activity(&set, 0, 200);
+        assert!(!out.timed_out && !out.game, "hang-up must be visible: {out:?}");
+        assert_eq!(ws::sock_type(c), Some(ws::SOCK_STREAM), "still a socket -> mute, not forget");
+        assert!(set.mute(c));
+        assert!(!set.mute(c), "mute is idempotent");
+        assert!(set.contains(c), "muted socket stays known so it is not recaptured");
+        let t0 = Instant::now();
+        let out = wait_for_activity(&set, 0, 60);
+        assert!(out.timed_out, "muted socket must not end waits: {out:?}");
+        assert!(t0.elapsed().as_millis() >= 50);
+        for s in [c, l] {
+            unsafe { ws::closesocket(s) };
+        }
+        assert_eq!(purge_dead(&mut set), vec![c], "closed handle is finally forgotten");
     }
 
     fn put(buf: &mut [u8], at: usize, bytes: &[u8]) {
