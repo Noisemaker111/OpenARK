@@ -1,0 +1,22 @@
+# Standalone Cargo workspace for the universal UE5 & Workshop mod material translator.
+# Isolated via `[workspace]` so builds/tests never modify root Cargo.toml or Cargo.lock.
+
+[workspace]
+resolver = "2"
+members = ["."]
+
+[package]
+name = "ark-material-bridge"
+version = "0.1.0"
+edition = "2021"
+description = "Universal zero-unsafe black-box UE5 Material & Workshop Mod translator to GPU PBR descriptors and WGSL"
+
+[dependencies]
+
+[dev-dependencies]
+naga = { version = "30.0.2", features = ["wgsl-in"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
