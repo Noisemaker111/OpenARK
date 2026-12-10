@@ -57,9 +57,14 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain3;
 use windows_core::{IUnknown, Interface};
 
-use crate::host_abi::ClientHostApi;
+use crate::host_abi::{
+    CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
+    CUTOVER_SLATE_MODE_MISSING, ClientHostApi, LiveCutoverAuditPod, build_cutover_audit_pod,
+};
 use crate::opt_registry;
 use crate::renderer::RendererHost;
+
+pub use crate::host_abi::ArkHostInteropDescC;
 
 pub const CUTOVER_FLAG: &str = "ASA_RUST_RENDERER_CUTOVER";
 /// Opt-out flag for dedicated `R8G8B8A8_UNORM` Slate offscreen RT redirect (`1`/unset = ON, `0` = legacy backbuffer copy).
@@ -121,24 +126,73 @@ const PAGE_READWRITE: u32 = 0x04;
 const MAX_TRACKED_BACKBUFFERS: usize = 8;
 const SLATE_REDIRECT_MISS_FALLBACK_THRESHOLD: u32 = 4;
 
-/// C-ABI interop descriptor matching `ark_renderer_host::cabi::ArkHostInteropDescC`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct ArkHostInteropDescC {
-    pub magic: u32,
-    pub abi_version: u32,
-    pub d3d_adapter_luid: u64,
-    pub resize_epoch: u64,
-    pub width: u32,
-    pub height: u32,
-    pub backbuffer_count: u32,
-    pub backbuffer_dxgi_format: u32,
-    pub slate_handle: u64,
-    pub slate_dxgi_format: u32,
-    pub slate_blend_mode: u32,
-    pub timeline_fence_handle: u64,
-    pub timeline_initial_value: u64,
-    pub backbuffer_handles: [u64; 4],
+/// Maps `cutover.rs`'s live [`SlateCapturePath`] into the ABI-3 `LiveCutoverAuditPod` enum tag.
+#[inline]
+pub const fn slate_capture_path_to_abi_mode(path: Option<SlateCapturePath>) -> u32 {
+    match path {
+        Some(SlateCapturePath::DedicatedRgba8Redirect) => CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
+        Some(SlateCapturePath::BackbufferCopyFallback) => CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK,
+        None => CUTOVER_SLATE_MODE_MISSING,
+    }
+}
+
+/// Builds a live ABI-3 [`LiveCutoverAuditPod`] from `cutover.rs` runtime state so
+/// `ark_renderer_host` emits exact `SlateRtMode`, `redirect_hits`, and `fallback_reason`.
+pub fn build_live_cutover_audit_pod(
+    path: Option<SlateCapturePath>,
+    slate_dxgi_format: u32,
+    redirect_hits: u64,
+    interop_errors: u32,
+    fallback_reason: Option<&str>,
+) -> LiveCutoverAuditPod {
+    build_cutover_audit_pod(
+        slate_capture_path_to_abi_mode(path),
+        slate_dxgi_format,
+        redirect_hits,
+        interop_errors,
+        fallback_reason,
+    )
+}
+
+fn push_cutover_audit_from_bound(
+    host: &RendererHost,
+    bound: &BoundD3d12,
+    last_error: Option<&str>,
+    fallback_override: Option<&str>,
+) {
+    let (path, slate_dxgi_format) = match bound.exports.as_ref() {
+        Some(ex) => (Some(ex.slate_policy.path), ex.slate_policy.slate_format.as_dxgi()),
+        None => (
+            if bound.slate_lifecycle.failed_closed {
+                Some(SlateCapturePath::BackbufferCopyFallback)
+            } else {
+                None
+            },
+            0,
+        ),
+    };
+    let mut interop_errors = u32::from(last_error.is_some());
+    let mut stats = ArkInteropStatsC::default();
+    if unsafe { ark_interop_get_stats(bound.interop.0, &mut stats) } == ARK_INTEROP_OK {
+        interop_errors = interop_errors.max(stats.fallback_events.min(u64::from(u32::MAX)) as u32);
+    }
+    let effective_fallback = fallback_override.or(last_error).or_else(|| {
+        if bound.slate_lifecycle.failed_closed {
+            Some("dedicated RGBA8 Slate redirect failed closed -> BackbufferCopyFallback")
+        } else if path == Some(SlateCapturePath::BackbufferCopyFallback) {
+            Some("BackbufferCopyFallback active")
+        } else {
+            None
+        }
+    });
+    let pod = build_live_cutover_audit_pod(
+        path,
+        slate_dxgi_format,
+        SLATE_REDIRECT_HITS.load(Ordering::Relaxed),
+        interop_errors,
+        effective_fallback,
+    );
+    let _ = host.set_cutover_audit(&pod);
 }
 
 type PresentCheckedFn = unsafe extern "system" fn(*mut c_void, i32) -> i32;
@@ -1056,6 +1110,8 @@ pub fn detach() {
     if let Ok(mut guard) = INTEROP_STATE.lock() {
         if let Some(mut rt) = guard.take() {
             if let Some(mut bound) = rt.bound.take() {
+                push_cutover_audit_from_bound(&rt.host, &bound, rt.last_error.as_deref(), None);
+                let _ = rt.host.dump_parity_audit_if_configured();
                 bound.slate_lifecycle.on_detach();
                 if let Some(ex) = bound.exports.as_mut() {
                     if let Some(slate_rt) = ex.dedicated_slate_rt.as_mut() {
@@ -1065,6 +1121,8 @@ pub fn detach() {
                 let _ = bound.copier.drain(&bound.queue);
                 bound.exports = None;
                 rt.host.teardown_interop();
+            } else {
+                let _ = rt.host.dump_parity_audit_if_configured();
             }
         }
     }
@@ -1836,6 +1894,7 @@ fn build_and_configure_exports(
         backbuffers,
         shared_fence,
     });
+    push_cutover_audit_from_bound(host, bound, None, None);
     eprintln!(
         "asa-client-prof 2E: configured epoch={epoch} {}x{} bufs={} bb_fmt={} slate_fmt={} ({}b alpha) path={:?} seeded_rtvs={seeded_rtvs} direct_share={} blend_mode={}",
         sc_desc.Width,
@@ -1984,10 +2043,13 @@ unsafe extern "system" fn detour_dxgi_present(
             .on_pre_present(redirect_used, SLATE_DRAW_COUNT.load(Ordering::Relaxed));
 
         if pre_action == SlatePrePresentAction::TriggerFailClosedFallback {
-            eprintln!(
-                "asa-client-prof 2E: dedicated RGBA8 Slate redirect saw 0 hits across {} active Slate frames -> fail-closed BackbufferCopyFallback",
+            let reason = format!(
+                "dedicated RGBA8 Slate redirect saw 0 hits across {} active Slate frames",
                 SLATE_REDIRECT_MISS_FALLBACK_THRESHOLD
             );
+            eprintln!("asa-client-prof 2E: {reason} -> fail-closed BackbufferCopyFallback");
+            push_cutover_audit_from_bound(&rt.host, bound, rt.last_error.as_deref(), Some(&reason));
+            let _ = rt.host.dump_parity_audit_if_configured();
             BACKBUFFER_CLEARED_FOR_SLATE.store(false, Ordering::Release);
             return;
         }
@@ -2080,8 +2142,24 @@ unsafe extern "system" fn detour_dxgi_present(
             return;
         }
 
-        // 2. Render 5-pass HDR Vulkan scene + Pass 6 ACES + Slate alpha composite directly into
+        // 2. Sync live Slate cutover telemetry before Vulkan render (so automatic parity-audit
+        //    flushes inside `render_interop` observe real `SlateRtMode` & `redirect_hits`!), then
+        //    render 5-pass HDR Vulkan scene + Pass 6 ACES + Slate alpha composite directly into
         //    SharedTarget[bb_idx] (ZERO CPU staging readback, GPU timeline semaphore wait/signal!).
+        if !bound.logged_once || rt.win_frames % 30 == 0 {
+            let sync_pod = build_live_cutover_audit_pod(
+                Some(exports.slate_policy.path),
+                exports.slate_policy.slate_format.as_dxgi(),
+                SLATE_REDIRECT_HITS.load(Ordering::Relaxed),
+                u32::from(rt.last_error.is_some()),
+                if exports.slate_policy.path == SlateCapturePath::BackbufferCopyFallback {
+                    rt.last_error.as_deref().or(Some("BackbufferCopyFallback active"))
+                } else {
+                    None
+                },
+            );
+            let _ = rt.host.set_cutover_audit(&sync_pod);
+        }
         let render_rc = rt.host.render_interop_frame(
             bb_idx,
             d3d_to_vk,
@@ -2150,6 +2228,7 @@ unsafe extern "system" fn detour_dxgi_present(
                 rt.last_telemetry.gpu_render_ms,
                 rt.last_telemetry.avx2_cull_and_bvh_us / 1000.0
             );
+            let _ = rt.host.dump_parity_audit_if_configured();
         }
         clear_next_bb = true;
     }));

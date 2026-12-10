@@ -24,8 +24,15 @@ use ark_ue_bridge::{
 };
 
 use crate::cutover::{self, ArkHostInteropDescC};
-use crate::host_abi::ClientHostApi;
+use crate::host_abi::{
+    ClientHostApi, LiveCutoverAuditPod, RENDERER_HOST_ABI_VERSION, parity_audit_out_path,
+};
 use crate::opt_registry::{self, ids::RENDERER_3D};
+
+const _: () = {
+    assert!(HOST_ABI_VERSION == 3);
+    assert!(RENDERER_HOST_ABI_VERSION == HOST_ABI_VERSION);
+};
 
 const RENDERER_FLAG: &str = "ASA_RUST_RENDERER";
 const GGAME_THREAD_ID: u64 = 0x0DEA_910C;
@@ -107,6 +114,8 @@ type QueryVkLuid = unsafe extern "C" fn(Handle, *mut u64) -> i32;
 type RenderInteropFrame =
     unsafe extern "C" fn(Handle, u32, u64, u64, *mut HostTelemetry) -> i32;
 type UpdateCamera = unsafe extern "C" fn(Handle, *const CameraSnapshot, f64) -> i32;
+type SetCutoverAudit = unsafe extern "C" fn(Handle, *const LiveCutoverAuditPod) -> i32;
+type DumpParityAudit = unsafe extern "C" fn(Handle, *const u8, usize) -> i32;
 type GetWorld = unsafe extern "system" fn(u64) -> u64;
 
 #[link(name = "kernel32")]
@@ -168,6 +177,8 @@ pub(crate) struct RendererHost {
     query_vk_luid_fn: Option<QueryVkLuid>,
     render_interop_frame_fn: Option<RenderInteropFrame>,
     update_camera_fn: Option<UpdateCamera>,
+    set_cutover_audit_fn: Option<SetCutoverAudit>,
+    dump_parity_audit_fn: Option<DumpParityAudit>,
 }
 
 // `ArkHostHandle` internally synchronizes ingress (`pending_live`) and render (`state`) with
@@ -217,6 +228,14 @@ impl RendererHost {
             .symbol(c"ark_host_update_camera")
             .ok()
             .map(|p| unsafe { std::mem::transmute(p) });
+        let set_cutover_audit_fn: Option<SetCutoverAudit> = library
+            .symbol(c"ark_host_set_cutover_audit")
+            .ok()
+            .map(|p| unsafe { std::mem::transmute(p) });
+        let dump_parity_audit_fn: Option<DumpParityAudit> = library
+            .symbol(c"ark_host_dump_parity_audit")
+            .ok()
+            .map(|p| unsafe { std::mem::transmute(p) });
 
         let mut config = ArkHostConfigC::new(ASA_ENGINE_FLAVOR, 1920, 1080, true);
         config.mode = HOST_LIVE_INGRESS;
@@ -237,6 +256,8 @@ impl RendererHost {
             query_vk_luid_fn,
             render_interop_frame_fn,
             update_camera_fn,
+            set_cutover_audit_fn,
+            dump_parity_audit_fn,
         })
     }
 
@@ -301,6 +322,29 @@ impl RendererHost {
             return -6;
         };
         unsafe { f(self.handle, camera, time_seconds) }
+    }
+
+    pub(crate) fn set_cutover_audit(&self, audit: &LiveCutoverAuditPod) -> i32 {
+        let Some(f) = self.set_cutover_audit_fn else {
+            return -6;
+        };
+        unsafe { f(self.handle, audit) }
+    }
+
+    pub(crate) fn dump_parity_audit(&self, out_path: Option<&str>) -> i32 {
+        let Some(f) = self.dump_parity_audit_fn else {
+            return -6;
+        };
+        match out_path {
+            Some(p) if !p.is_empty() => unsafe { f(self.handle, p.as_ptr(), p.len()) },
+            _ => unsafe { f(self.handle, null(), 0) },
+        }
+    }
+
+    /// Invokes optional `ark_host_dump_parity_audit` cleanly when `ARK_PARITY_AUDIT_OUT` is set.
+    pub(crate) fn dump_parity_audit_if_configured(&self) -> Option<i32> {
+        let path = parity_audit_out_path()?;
+        Some(self.dump_parity_audit(Some(&path)))
     }
 }
 
@@ -556,12 +600,16 @@ pub fn detach() {
     OPTED_IN.store(false, Ordering::Release);
     opt_registry::set_enabled_live(RENDERER_3D, false);
     SAMPLE_PENDING.store(false, Ordering::Release);
+    let cutover_was_opted_in = cutover::is_process_opted_in();
     let old = std::mem::replace(&mut *STATE.lock().unwrap(), State::Disabled);
     if let State::Installed(installed) = old {
         if let Some(reg_cutover) = installed.cutover_register {
             unsafe { reg_cutover(null(), 0, 0, None) };
         }
         unsafe { (installed.register)(null(), 0, None) };
+        if !cutover_was_opted_in {
+            let _ = installed.host.dump_parity_audit_if_configured();
+        }
     }
     cutover::detach();
 }

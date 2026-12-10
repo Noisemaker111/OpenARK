@@ -17,8 +17,8 @@ use ark_swapchain_interop::{
     AdapterLuid, InteropFormat, INTEROP_ABI_MAGIC, INTEROP_ABI_VERSION,
 };
 use ark_ue_bridge::host_abi::{
-    CameraSnapshot, LiveSceneLightingPod, LiveSlice, LiveWorldSubmission,
-    HOST_ERR_PRESENT_UNAVAILABLE, HOST_LIVE_INGRESS,
+    CameraSnapshot, LiveCutoverAuditPod, LiveSceneLightingPod, LiveSlice, LiveWorldSubmission,
+    CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, HOST_ERR_PRESENT_UNAVAILABLE, HOST_LIVE_INGRESS,
 };
 use ark_ue_bridge::{
     InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, SkeletalMeshPod,
@@ -125,10 +125,6 @@ fn drain_pending_live(pending_lock: &Mutex<PendingLiveUpdate>, live: &mut LiveSt
         live.telemetry.cpu_prep_total_us = p.cpu_prep_total_us;
         p.has_counts = false;
     }
-    if p.has_scene_lighting {
-        live.scene_lighting = p.scene_lighting;
-        p.has_scene_lighting = false;
-    }
     if p.has_full_snapshot {
         if live.world_ptr != 0 && live.world_ptr != p.world_ptr {
             live.evict_world_caches();
@@ -145,6 +141,13 @@ fn drain_pending_live(pending_lock: &Mutex<PendingLiveUpdate>, live: &mut LiveSt
         core::mem::swap(&mut live.landscapes, &mut p.landscapes);
         live.scene_dirty = true;
         p.has_full_snapshot = false;
+    } else if p.has_water_level {
+        live.water_level_z = p.water_level_z;
+        live.has_water_level = true;
+    }
+    if p.has_scene_lighting {
+        live.apply_scene_lighting(p.scene_lighting);
+        p.has_scene_lighting = false;
     }
     if let Some(cam) = p.camera.take() {
         live.camera = Some(cam);
@@ -215,13 +218,13 @@ unsafe fn submit_live_staged(handle: &ArkHostHandle, world: &LiveWorldSubmission
     p.landscape_components = landscapes.len() as u32;
     p.scene_lighting = world.scene_lighting;
     p.has_scene_lighting = true;
+    p.water_level_z = world.water_level_z;
+    p.has_water_level = world.has_water_level != 0;
     p.has_counts = true;
     if handle.gpu_requested {
         p.world_ptr = world.world.world_ptr;
         p.exe_base = world.exe_base;
         p.time_seconds = world.world.time_seconds;
-        p.water_level_z = world.water_level_z;
-        p.has_water_level = world.has_water_level != 0;
         p.camera = Some(world.camera);
         p.statics.clear();
         p.statics.extend_from_slice(statics);
@@ -275,6 +278,24 @@ pub struct ArkWorldSubmissionC {
     pub slate_rgba_len: u32,
     pub _pad2: u32,
 }
+
+// Compile-time ABI-3 layout invariants guaranteeing byte-exact C-ABI parity with `asa-client-prof`.
+const _: () = {
+    assert!(HOST_ABI_VERSION == 3);
+    assert!(core::mem::size_of::<ArkHostInteropDescC>() == 104);
+    assert!(core::mem::offset_of!(ArkHostInteropDescC, magic) == 0);
+    assert!(core::mem::offset_of!(ArkHostInteropDescC, abi_version) == 4);
+    assert!(core::mem::offset_of!(ArkHostInteropDescC, d3d_adapter_luid) == 8);
+    assert!(core::mem::offset_of!(ArkHostInteropDescC, slate_handle) == 40);
+    assert!(core::mem::offset_of!(ArkHostInteropDescC, backbuffer_handles) == 72);
+
+    assert!(core::mem::offset_of!(ArkWorldSubmissionC, abi_version) == 0);
+    assert!(core::mem::offset_of!(ArkWorldSubmissionC, world_header) == 8);
+    assert!(core::mem::offset_of!(LiveWorldSubmission, abi_version) == 0);
+    assert!(core::mem::offset_of!(LiveWorldSubmission, world) == 8);
+    assert!(core::mem::size_of::<LiveSceneLightingPod>() == 192);
+    assert!(core::mem::size_of::<LiveCutoverAuditPod>() == 160);
+};
 
 #[inline]
 fn decode_engine_flavor(raw: u32) -> Option<EngineFlavor> {
@@ -924,6 +945,40 @@ pub unsafe extern "C" fn ark_host_update_camera(
     .unwrap_or(ARK_HOST_ERR_PANIC)
 }
 
+/// Records real live Slate cutover telemetry (`SlateRtMode`, `redirect_hits`, `fallback_reason`)
+/// pushed from `asa-client-prof/src/cutover.rs` so `parity-audit.json` reflects exact D3D12
+/// `OMSetRenderTargets` redirect state rather than inferring it from DXGI format alone.
+///
+/// # Safety
+/// - `handle` must be a live handle returned by [`ark_host_create`].
+/// - `audit` must point to a valid [`LiveCutoverAuditPod`].
+#[no_mangle]
+pub unsafe extern "C" fn ark_host_set_cutover_audit(
+    handle: *mut ArkHostHandle,
+    audit: *const LiveCutoverAuditPod,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() || audit.is_null() {
+            return ARK_HOST_ERR_NULL_PTR;
+        }
+        let pod = *audit;
+        if pod.abi_version != HOST_ABI_VERSION {
+            return ARK_HOST_ERR_ABI_MISMATCH;
+        }
+        if pod.slate_rt_mode > CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK {
+            return ARK_HOST_ERR_INVALID_ARG;
+        }
+        let h = &*handle;
+        let mut guard = h.state.lock().unwrap();
+        let HostState::Live(live) = &mut *guard else {
+            return ARK_HOST_ERR_INVALID_ARG;
+        };
+        live.set_cutover_audit(pod);
+        ARK_HOST_OK
+    }))
+    .unwrap_or(ARK_HOST_ERR_PANIC)
+}
+
 /// Writes a complete live `RenderParityAudit` JSON (`parity-audit.json`) from a live host handle
 /// to `out_path_utf8` (or falls back to `ARK_PARITY_AUDIT_OUT` env var when `out_path_utf8` is null
 /// or `out_path_len == 0`).
@@ -1198,6 +1253,18 @@ mod tests {
 
             let out_path = std::env::temp_dir().join("ark_host_cabi_parity_audit.json");
             let path_str = out_path.to_string_lossy().into_owned();
+            let cutover_pod = LiveCutoverAuditPod {
+                abi_version: HOST_ABI_VERSION,
+                slate_rt_mode: ark_ue_bridge::host_abi::CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
+                slate_dxgi_format: ark_swapchain_interop::dxgi_format::R8G8B8A8_UNORM,
+                redirect_hits: 32,
+                interop_errors: 0,
+                ..Default::default()
+            };
+            assert_eq!(
+                ark_host_set_cutover_audit(raw, &cutover_pod),
+                ARK_HOST_OK
+            );
             assert_eq!(
                 ark_host_dump_parity_audit(raw, path_str.as_ptr(), path_str.len()),
                 ARK_HOST_OK
@@ -1206,10 +1273,24 @@ mod tests {
             assert!((parsed.scene_lighting.ue_truth.sun_intensity - 11.4).abs() < 1e-3);
             assert!((parsed.scene_lighting.ue_truth.exposure_ev100 - 0.45).abs() < 1e-3);
             assert!((parsed.scene_lighting.ue_truth.water_level_z - (-14455.2)).abs() < 0.1);
+            assert!((parsed.scene_lighting.vulkan_uniforms.sun_intensity - 11.4).abs() < 1e-3);
+            assert!((parsed.scene_lighting.vulkan_uniforms.sky_intensity - 1.35).abs() < 1e-3);
+            assert!((parsed.scene_lighting.vulkan_uniforms.fog_density - 0.018).abs() < 1e-5);
+            assert!((parsed.scene_lighting.vulkan_uniforms.cloud_bottom_km - 1.6).abs() < 1e-3);
+            assert!((parsed.scene_lighting.vulkan_uniforms.cloud_height_km - 4.5).abs() < 1e-3);
+            assert!((parsed.scene_lighting.vulkan_uniforms.exposure_ev100 - 0.45).abs() < 1e-3);
+            assert!((parsed.scene_lighting.vulkan_uniforms.water_level_z - (-14455.2)).abs() < 0.1);
+            assert_eq!(parsed.cutover.slate_draws_redirected, 32);
             let lint = lint_audit(&parsed);
             assert!(
-                lint.diagnostics.iter().any(|d| d.code == "E006"),
-                "expected E006 lighting drift vs hardcoded Vulkan defaults"
+                !lint.diagnostics.iter().any(|d| d.code == "E006"),
+                "expected 0 E006 lighting drift errors once LiveSceneLightingPod drives LiveFrameParams, got: {:?}",
+                lint.diagnostics
+            );
+            assert!(
+                !lint.diagnostics.iter().any(|d| d.code == "E007"),
+                "expected 0 E007 Slate errors with DedicatedRgba8Redirect cutover audit, got: {:?}",
+                lint.diagnostics
             );
             let _ = std::fs::remove_file(&out_path);
             assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);

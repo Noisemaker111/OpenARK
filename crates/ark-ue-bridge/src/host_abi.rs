@@ -21,6 +21,81 @@ pub const SCENE_LIGHTING_HAS_HEIGHT_FOG: u32 = 1 << 4;
 pub const SCENE_LIGHTING_HAS_POST_PROCESS: u32 = 1 << 5;
 pub const SCENE_LIGHTING_HAS_WATER_LEVEL: u32 = 1 << 6;
 
+/// Live Slate cutover mode reported from `asa-client-prof/src/cutover.rs` to `ark-renderer-host`.
+pub const CUTOVER_SLATE_MODE_MISSING: u32 = 0;
+pub const CUTOVER_SLATE_MODE_DEDICATED_RGBA8: u32 = 1;
+pub const CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK: u32 = 2;
+
+/// C-ABI live Slate cutover telemetry pushed from `asa-client-prof` into `ark-renderer-host`
+/// so `RenderParityAudit::cutover` records real D3D12 `OMSetRenderTargets` redirect state,
+/// hit counts, and fail-closed fallback reasons (never guessed from DXGI format alone).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveCutoverAuditPod {
+    pub abi_version: u32,
+    /// One of `CUTOVER_SLATE_MODE_*` (`0` = Missing, `1` = DedicatedRgba8Redirect, `2` = BackbufferCopyFallback).
+    pub slate_rt_mode: u32,
+    /// Active Slate surface `DXGI_FORMAT` (`28` = `R8G8B8A8_UNORM`, `24` = `R10G10B10A2_UNORM`, `0` = unknown).
+    pub slate_dxgi_format: u32,
+    /// Cumulative `OMSetRenderTargets` redirect hit count observed by `cutover.rs`.
+    pub redirect_hits: u32,
+    /// Cumulative client-side interop/cutover error count.
+    pub interop_errors: u32,
+    /// Byte length of valid UTF-8 in `fallback_reason_utf8` (`0` = no fallback / `None`).
+    pub fallback_reason_len: u32,
+    /// Optional UTF-8 fallback reason message (truncated cleanly at 128 bytes).
+    pub fallback_reason_utf8: [u8; 128],
+    /// Explicit padding to keep struct size 16-byte aligned (160 bytes).
+    pub _pad: [u32; 2],
+}
+
+impl Default for LiveCutoverAuditPod {
+    fn default() -> Self {
+        Self {
+            abi_version: HOST_ABI_VERSION,
+            slate_rt_mode: CUTOVER_SLATE_MODE_MISSING,
+            slate_dxgi_format: 0,
+            redirect_hits: 0,
+            interop_errors: 0,
+            fallback_reason_len: 0,
+            fallback_reason_utf8: [0u8; 128],
+            _pad: [0; 2],
+        }
+    }
+}
+
+impl LiveCutoverAuditPod {
+    /// Stores an optional UTF-8 fallback reason, truncating cleanly on a UTF-8 char boundary.
+    pub fn set_fallback_reason(&mut self, reason: Option<&str>) {
+        self.fallback_reason_utf8 = [0u8; 128];
+        match reason {
+            Some(s) if !s.is_empty() => {
+                let mut end = s.len().min(self.fallback_reason_utf8.len());
+                while end > 0 && !s.is_char_boundary(end) {
+                    end -= 1;
+                }
+                self.fallback_reason_utf8[..end].copy_from_slice(&s.as_bytes()[..end]);
+                self.fallback_reason_len = end as u32;
+            }
+            _ => {
+                self.fallback_reason_len = 0;
+            }
+        }
+    }
+
+    /// Reads the UTF-8 fallback reason if present and non-empty.
+    #[inline]
+    pub fn fallback_reason(&self) -> Option<&str> {
+        let len = (self.fallback_reason_len as usize).min(self.fallback_reason_utf8.len());
+        if len == 0 {
+            return None;
+        }
+        core::str::from_utf8(&self.fallback_reason_utf8[..len])
+            .ok()
+            .filter(|s| !s.is_empty())
+    }
+}
+
 /// Live UE 5.8.3 (`ArkAscended.exe`, `ARK 98.15`, `TS=0x8B49AECB`) scene ground truth
 /// extracted directly from `UDirectionalLightComponent`, `USkyLightComponent`,
 /// `USkyAtmosphereComponent`, `UVolumetricCloudComponent`, `UExponentialHeightFogComponent`,
@@ -255,6 +330,56 @@ pub struct HostTelemetry {
     pub vt_textures_decoded: u32,
     pub skinned_skeletal_draws: u32,
 }
+
+// Compile-time ABI-3 wire-layout invariants shared between `asa-client-prof` and `ark-renderer-host`.
+const _: () = {
+    assert!(HOST_ABI_VERSION == 3);
+    assert!(core::mem::size_of::<LiveSceneLightingPod>() == 192);
+    assert!(core::mem::align_of::<LiveSceneLightingPod>() == 4);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, present_flags) == 0);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sun_dir) == 8);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sun_intensity) == 20);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sun_color) == 24);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sky_intensity) == 40);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sky_color) == 44);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sky_lower_hemisphere_color) == 56);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, fog_density) == 104);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, fog_height_falloff) == 108);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, fog_start_distance) == 116);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, fog_color) == 120);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, cloud_bottom_km) == 136);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, cloud_height_km) == 140);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, exposure_ev100) == 152);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, water_level_z) == 168);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, bloom_intensity) == 172);
+
+    assert!(core::mem::size_of::<LiveCutoverAuditPod>() == 160);
+    assert!(core::mem::align_of::<LiveCutoverAuditPod>() == 4);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, abi_version) == 0);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, slate_rt_mode) == 4);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, slate_dxgi_format) == 8);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, redirect_hits) == 12);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, interop_errors) == 16);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, fallback_reason_len) == 20);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, fallback_reason_utf8) == 24);
+
+    #[cfg(target_pointer_width = "64")]
+    {
+        assert!(core::mem::size_of::<LiveWorldSubmission>() == 648);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, abi_version) == 0);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, world) == 8);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, camera) == 72);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, statics) == 352);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, ism) == 368);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, skeletal) == 384);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, lights) == 400);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, landscapes) == 416);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, exe_base) == 432);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, water_level_z) == 440);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, has_water_level) == 448);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, scene_lighting) == 456);
+    }
+};
 
 #[cfg(test)]
 mod tests {
