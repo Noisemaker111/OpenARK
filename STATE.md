@@ -1,10 +1,19 @@
 # ark-render State
 
-Updated: 2026-12-08 | Branch: `rust-renderer` (PR #1) | Lead: single long-lived ARK Lead thread
+Updated: 2026-12-09 | Branch: `rust-renderer` (PR #1) | Lead: single long-lived ARK Lead thread
 
-## Live Cluster (`ssh ark`, `/srv/ark`, 6 maps)
+## Live Cluster (`ssh ark`, bare-metal `147.135.6.166` / `play.ark.noisemakerjon.com`, `/srv/ark`, 6 maps)
 
-- **Maps:** The Island, Ragnarok, Aberration, Extinction, Genesis Part 1, Genesis Part 2 (staying on Contabo VPS; revisit OVH move around 2026-12-14 per Jon's decision). Resident `stage-theisland` (zswap reclaimed) kept warm for ~2 s `arkswarm` staging.
+- **Host Specs (`baremetal-147.135.6.166-2026-12-09`):** Bare-metal `dev-box` (`147.135.6.166`), **Intel Xeon E3-1270 v6 @ 3.80GHz** (4c/8t, up to 4.20 GHz boost), **`62 GiB` RAM** (`56 GiB` available, `6.3 GiB` host-wide used), `63 GiB` swap (`9.8 GiB` zstd zswap active), `/dev/md4` `395 GiB` (`148 GiB` used, **`227 GiB` free**; `/srv/ark/server` `26 GiB`), **`22 ms` Detroit ICMP RTT** (`22–23 ms`, `0%` loss — **`4.9×` lower ping** than Contabo EU `107–110 ms`!).
+- **Live 6-Map Cluster Health (Read-Only Audit, 2026-12-09 9:28 PM EST, `0` players, 6 active mods/map, `libarkfix.so` `f14a04717b0d` gen 1 `ok=true` `126` hooks + `liblivemods.so` `a626d8d28971` gen 1 `ok=true` on all 6 maps):**
+  - **All 6 Maps Combined:** **`1,422.0 MiB` (`1.39 GiB`) total RSS** (`1,086.8 MiB` PSS, `9,423.6 MiB` zswap), **`10.38%` total idle CPU** (`~0.10` cores of 8 threads), `3.00 Hz` adaptive empty-idle ticking (`120 Hz` active target, `world_clock_rate=1.0000`, `0` stalls/`hitches_500ms=0`):
+    - `TheIsland` (`:7777`, PID `28337`): **`247.9 MiB` RSS** (`198.5 MiB` PSS, `1,277.3 MiB` swap), **`1.60%` CPU**, `3.00 Hz`, `p50 333.42 ms`, `Full Startup 76.43 s`, `up 15m`.
+    - `Ragnarok` (`:7783`, PID `28339`): **`297.8 MiB` RSS** (`233.1 MiB` PSS, `1,561.7 MiB` swap), **`2.29%` CPU**, `3.09 Hz`, `p50 333.41 ms`, `up 15m`.
+    - `Aberration_P` (`:7785`, PID `28338`): **`230.5 MiB` RSS** (`189.6 MiB` PSS, `1,371.3 MiB` swap), **`2.05%` CPU**, `3.02 Hz`, `p50 333.43 ms`, `up 15m`.
+    - `Extinction` (`:7787`, PID `28336`): **`195.1 MiB` RSS** (`147.7 MiB` PSS, `1,230.9 MiB` swap), **`1.20%` CPU**, `3.00 Hz`, `p50 333.43 ms`, `up 15m`.
+    - `Genesis` (`:7791`, PID `28351`): **`222.8 MiB` RSS** (`159.6 MiB` PSS, `1,695.3 MiB` swap), **`1.84%` CPU**, `3.00 Hz`, `p50 333.43 ms`, `up 15m`.
+    - `Gen2` (`:7795`, PID `28340`): **`227.8 MiB` RSS** (`158.4 MiB` PSS, `2,287.2 MiB` swap), **`1.40%` CPU**, `3.00 Hz`, `p50 333.45 ms`, `up 13m`.
+  - **Control Plane:** `ark-panel.service` (`PID 28249`, SHA `1a5eb24`, client payload `v18` `9ececd382c17`, `http://127.0.0.1:8080`, `11.6 MiB` RSS, `0.1%` CPU, active/running); `vigild` (`PID 28486`, `http://127.0.0.1:7780`, `enforce=off record=on`, `7.7 MiB` RSS, `0.0%` CPU). Resident `stage-theisland` unit defined for fast `arkswarm` staging.
 - **Client (`JonsPatch` `v15`):** One-time signed `d3d11.dll` loader (`v1`) + hot-swappable `ark_payload.dll` (`v15`, `1,050 KB` gzip, ~240 ms zero-disconnect hot-reload):
   - Zero-stutter gameplay GC (5-site incremental 2 ms purge replacing `FORCEGCHEAVY` / `UUI_Hub` / `AHibernationManager` pauses: `CollectGarbage` 25.3% -> 0%, 100 ms+ hitches 18 -> 0, median FPS 37 -> 62.5, p99 158 -> 30 ms), zero-copy `Arc<MapAtlas>`, opt-in `-arkprofile` sampler, live graphics fixes (Epic native `1.00` res scale, `r.ScreenSpaceReflections >= 1`, real `16x` anisotropic filtering, DXGI auto-sized `4.97 GB` texture pool on 8 GB+ GPUs), and durable in-game **Frame Rate Cap** slider (`M -> Settings`, 30–360 + Unlimited + 6 presets, persisted in `ark-map-settings.json`, enforced via `t.MaxFPS` across restarts, `ApplySettings`, map travel, and hot-reloads).
   - Clean visuals: seeded death-beacon timestamps + 25 m bag merge + Liang-Barsky beam clipping (eliminating permanent ghost sky lines/streaks), dead-friend corpses filtered from 3D through-wall ESP (kept on 2D map), stale creature outline cleanup, and post-hotswap clutter proxy seeding.
@@ -38,7 +47,8 @@ Updated: 2026-12-08 | Branch: `rust-renderer` (PR #1) | Lead: single long-lived 
   - Installing `/etc/needrestart/conf.d/99-no-ark-restart.conf` + `zswap/exclusive_loads=Y` on VPS (needs sudo).
 - **Cross-Project Handoff Ready (`compute.noisemakerjon.com` + `noisemaker-compute`):**
   - 4th Wall Lead shipped live GCP inventory & burn-rate streaming (`compute gcp ps` / `compute gcp record --event up|down ...`) and created clean shared GCP project `noisemaker-compute` (linked to the same free-credit billing account; [Compute Lead (Neon)] owns the default switch once `ark-gcp-proto` finishes). Once our GCP test sub-thread lands, wire `asa-render/gcp-node/deploy.ts` to read project ID dynamically from `~/.compute-fleet/gcp.json`, invoke `compute gcp record`, and ping Compute Lead that `qwen4-heal` is empty.
-- **Live on All 6 VPS Maps (`release 1a5eb24`, `phase=live`, 2026-12-08 10:39 PM EST, 0 players):**
+- **Live on All 6 Bare-Metal Maps (`147.135.6.166`, `release 1a5eb24`, `phase=live`, audited 2026-12-09 9:28 PM EST, 0 players, `22 ms` Detroit RTT):**
+  - **Bare-Metal Migration Verified (`147.135.6.166`):** All 6 maps + `ark-panel.service` + `vigild` live on Xeon E3-1270 v6 (`62 GiB` RAM, `56 GiB` available, `227 GiB` free disk, `1,422.0 MiB` combined 6-map RSS, `10.38%` combined idle CPU, `0` stalls), `server:idle` logged in `history/grind-ledger.jsonl`, standalone ASE friend thin-client installer (`tools/install-ase-thin.ts`) & live streaming origin plan (`docs/ASE_THIN_SERVER_ORIGIN.md`) ready.
   - **Client (`JonsPatch` `v18` payload `9ececd382c17`, `1,141 KB` gzip):** Shipped atomically (`3.45 s` live cutover) with the unified 5-domain `[!CanSee] -> Zero Work` visibility engine (`+26.5%` RTX 3070 FPS, `0` visual cuts) and opt-in thin-client streaming (`-arkstream=`). Auto-hot-reloads on launch with zero reinstall.
   - **Server RAM Wave 9 (`f14a04717b0d`, `gen=2`, `ok=true` on all 6 maps + fresh `stage-theisland`):** Shipped atomically in `30.6 s` with `0` downtime (`33 GiB` of `47 GiB` VPS RAM available, swap down to `14 GiB`); full `AHibernationManager` wild dino dehydration activates automatically per map on next boot/restart.
   - **Boot-only Server RAM Waves 1–8 LIVE on all 6 maps:** Zero-downtime standby handovers completed earlier today (`8.0 GB` shared `ArkCas`, `37–41` fds each).
