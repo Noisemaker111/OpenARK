@@ -13,6 +13,7 @@ description = "Embedded native Rust Vulkan/DX12 3D renderer for ASA (UE 5.8.3) a
 
 [dependencies]
 bytemuck = { version = "1.25.2", features = ["derive"] }
+png = "0.18.1"
 pollster = "1.0.1"
 rayon = "1.12.0"
 wgpu = "30.0.2"
@@ -21,3 +22,10 @@ wgpu = "30.0.2"
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true

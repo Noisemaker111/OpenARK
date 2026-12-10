@@ -10,18 +10,25 @@ The JSONL reports scene counts, steady capture sample count, mean and maximum, d
 
 ## Cutover status
 
-Live ABI 2 drives a persistent-cache 5-pass HDR Vulkan live renderer (`Pass 1` 2048×2048 directional PCF shadow map, `Pass 2` Cook-Torrance GGX PBR with live `ALandscape` early-Z terrain + resident `UTexture2D` BC1/BC2/BC3/BC7/BGRA8/RGBA8 albedo & alpha-tested foliage cutout, `Pass 3` depth-gated atmospheric sky & smooth C2 Perlin cumulus clouds, `Pass 4` depth-aware Beer-Lambert/Fresnel water surface with shoreline surf foam, `Pass 5` ACES filmic tonemapping). The host caches GPU vertex/index buffers (with dual near/far LODs, including one-time spatial vertex-clustered far LODs for single-LOD Nanite fallbacks) and resident textures across frames, runs `ark-simd` 8-wide AVX2+FMA frustum culling over persistent SoA ISM AABBs, and extracts 100% CPU-resident 16-bit terrain heightfields from `ULandscapeHeightfieldCollisionComponent` (`HeightfieldRef` `+0x768` -> `Chaos::FHeightField` `+0x30`). `ASA_RENDERER_RETAIN_MESH_CPU=1` retains `FStaticMeshVertexBuffer` normals/UVs and non-VT `UTexture2D` bulk mips alongside vertex positions/indices on the isolated test install.
+Live ABI 2 drives a persistent-cache 5-pass HDR Vulkan live renderer (`Pass 1A/1B` 2-cascade 2048×2048 directional rotated-Vogel PCF shadows with behind-camera canopy casters within `48–85 m`, `Pass 2` Cook-Torrance GGX PBR + GPU skeletal skinning + live `ALandscape` early-Z terrain + resident & Virtual Texture `UTexture2D` BC1/BC2/BC3/BC4/BC5/BC7/BGRA8/RGBA8 albedo & alpha-tested foliage cutout, `Pass 3` depth-gated atmospheric sky & band-limited Perlin-Worley cumulus clouds, `Pass 4` depth-aware Beer-Lambert/Fresnel Gerstner lagoon water with shoreline surf foam, `Pass 5` ACES filmic tonemapping). The host caches GPU vertex/index buffers (with near 3D LOD0 + section-safe far LODs, rejecting 2D billboard impostors) and decoded UE5 Virtual Textures (`FVirtualTextureBuiltData` v1/v2 Morton tiles + `FBulkDataBase::GetCopy`), runs 8-shard Rayon + `ark-simd` fused 8-wide AVX2+FMA culling (`1.064–1.534 ms` steady across `607k` instances), wires live `USkeletalMeshComponent` bone transforms + `RefBasesInvMatrix` + `LeaderPoseComponent` (`+0x738`) / `LeaderBoneMap` (`+0x830`) for animated wild dinos and `Human_Male_FPV` 1P hands, and extracts 100% CPU-resident 16-bit terrain heightfields from `ULandscapeHeightfieldCollisionComponent` (`HeightfieldRef` `+0x768` -> `Chaos::FHeightField` `+0x30`).
 
-UE still runs its original view family, native Slate draw and DXGI present. Remaining work for full swapchain cutover: Virtual Texture (`FVirtualTextureBuiltData` at `FTexturePlatformData + 0x28`, where cooked ASA rock/leaf atlases store `mips=0, vt != 0`) page/mip-tail decoding, GPU skinning (`BoneTransforms` + inverse bind matrices) and first-person arms, shadow-only behind-camera canopy casters for foreground beach shadows, native Slate alpha-preserving D3D12/Vulkan interop on the same adapter, resize-safe swapchain present, and per-frame vsync-paced submission instead of per-window sampling.
+UE still runs its original view family, native Slate draw and DXGI present. Remaining delta for Phase 2E direct swapchain + Slate cutover: alpha-preserving D3D12/Vulkan interop (`crates/ark-swapchain-interop`) on the same adapter, resize-safe DXGI swapchain present, per-frame vsync-paced submission replacing per-window sampling, and closing the remaining byte-parity gaps in `trees_R` (far Nanite foliage LODs / Lumen GI bounce) and `water` (screen-space reflections).
+
+## Fast Dev Loop & Deterministic Byte-Parity Gate (`render-dev.ts`)
+
+Shader, lighting, and visual-parity iterations no longer launch `ArkAscended.exe` or eyeball PNGs. `client/crates/asa-client-prof/render-dev.ts` + `crates/ark-vk-renderer/src/bin/ark_vk_replay.rs` + `crates/ark-vk-renderer/src/parity.rs` provide:
+
+- `bun client/crates/asa-client-prof/render-dev.ts watch`: single persistent warm RTX 3070 process (`ark_vk_replay --stdin`) fed by OS `fs.watch` on `crates/ark-vk-renderer/src/live.wgsl`. Keeps all 797 meshes, 20 skinned meshes, 170 textures, and precomputed `RefParityCache` resident in VRAM/RAM; every WGSL edit compiles shaders (`13.4 ms`), renders 2 warm 1080p frames (`39.7 ms`), and computes Rayon-parallel 1080p `SSIM`, `CIELAB ΔE`, Laplacian `HF` sharpness, Sobel edge correlation, contrast/luma drift, and worst-64×64 tile diagnosis (`36.4 ms`) in **`84–90 ms` total** (**`>1,250×`** faster than the old `112.3 s` LTO rebuild+test cycle and **`>2,050×`** faster than a `184.1 s` live UE5 capture).
+- `bun client/crates/asa-client-prof/render-dev.ts replay [--gate] [--bench-hot] [--save-baseline]`: one-shot cold RTX 3070 replay + byte-parity delta vs `.runs/renderer/parity-baseline.json` in **`0.84–1.04 s`** (raw `.rgba` sidecar loads in `3 ms`; fails non-zero if `gpu_ms > 6.5 ms`).
+- `bun client/crates/asa-client-prof/render-dev.ts check [--all] [--release]`: uses `[profile.fast]` (`lto = false`, `codegen-units = 16`, `incremental = true`) in parallel across dirty crates (`15.37 s` cold rebuild across all 4 host crates vs `112.3 s` LTO; `1.59 s` `ark_vk_replay` rebuild vs `23.30 s`).
+- `bun client/crates/asa-client-prof/render-dev.ts live`: builds production `--release` (LTO) DLLs, runs hidden `prove-renderer.ts` with `ASA_RENDERER_DUMP_SCENE`, and refreshes `.runs/renderer/island-scene.bin` (`200.7 MiB`) + `island-ref.png`.
 
 ## Reproduce
 
 ```powershell
-compute run --need local -- 'CARGO_TARGET_DIR=client/target cargo test --locked --manifest-path client/Cargo.toml --workspace'
-compute run --need local -- 'CARGO_TARGET_DIR=client/target cargo build --locked --manifest-path client/Cargo.toml --release -p asa-client-loader -p asa-client-prof'
-compute run --need local -- 'export CARGO_TARGET_DIR=crates/ark-renderer-host/target; cargo test --manifest-path crates/ark-ue-bridge/Cargo.toml --release; cargo build --manifest-path crates/ark-renderer-host/Cargo.toml --release'
-compute status --fast
-compute run --need rtx3070 -- 'bun client/crates/asa-client-prof/prove-renderer.ts'
+compute run --need rtx3070 -- 'bun client/crates/asa-client-prof/render-dev.ts check --all'
+compute run --need rtx3070 -- 'bun client/crates/asa-client-prof/render-dev.ts replay --bench-hot --gate'
+compute run --need rtx3070 -- 'bun client/crates/asa-client-prof/render-dev.ts live'
 ```
 
 The proof command stages its own test executable tree and save, starts the slim-install loopback proxy when required, and uses `ArkHiddenBench` for gameplay, window input and screenshot capture. It writes the JSONL, native screenshots, completed Vulkan readbacks and the paired window report under `.runs/renderer`. The same command accepts `--smoke` for one OFF and ON sample plus rollback, and `--plan` to check only the isolated tree. Its read-only `--inspect-layout <pid> <profile-jsonl>` mode verifies the live world, owning level and actor array on a hidden test client. `--close-run <pid>` closes an owned hidden test client.
@@ -82,3 +89,31 @@ The run in `.runs/renderer/island-ZXNLe7` (`TheIsland_WP`, 1920×1080, hidden `A
 Visual inspection comparing `.runs/renderer/island-ZXNLe7/renderer-rust-3.png` against `renderer-on.png` confirms pixel-aligned beach geometry, real `ALandscape` foreground sand and far grassy hills occluding buried rock undersides, rippling turquoise lagoon with shoreline surf foam, smooth C2 Perlin cumulus clouds framing the Red Obelisk, crisp alpha-cutout foreground palm fronds, PCF shadows, and live coastal wildlife.
 
 Offline checks passed across all crates (126 total): Windows client workspace (90 tests + 1 shipped-DLL dynamic loader test), `ark-ue-bridge` (17 tests, including live PE64 verify, `FStaticMeshVertexBuffer` normals/UVs/sections, `u8` `EPixelFormat`, Chaos `FHeightField` 16-bit terrain extraction, and far-LOD decimation), `ark-vk-renderer` (11 tests, including headless RTX 3070 5-pass Vulkan render & C2-smooth sky regression), and `ark-renderer-host` (7 tests, including AVX2 reversed-Z frustum parity, e2e C-ABI pipeline, and zero-alloc CPU prep).
+
+## Phase 2D proof on the RTX 3070
+
+The live hidden run in `.runs/renderer/island-KAcY9n` (`TheIsland_WP`, 1920×1080, hidden `ArkHiddenBench`, 0 visible desktop windows, exit code 0, `forcedExit: false`, `versionDllPresent: false`) plus deterministic standalone RTX 3070 replay (`ark_vk_replay` on `.runs/renderer/island-scene.bin`, `200.7 MiB`) proved real UE5 Virtual Texture decoding, animated GPU skeletal skinning (wild dinos + `LeaderPoseComponent` 1P hands), 2-cascade foreground beach palm shadows, `<1.5 ms` steady CPU culling, and `<= 6.5 ms` standalone Vulkan GPU raster:
+
+| Metric | Phase 2C (`island-ZXNLe7`) | Phase 2D (`island-KAcY9n` + `ark_vk_replay`) |
+| --- | ---: | ---: |
+| GPU raster (`gpu_ms`, standalone RTX 3070) | 5.643–5.697 ms | **6.360–6.427 ms** (`8.684–9.739 ms` sharing RTX 3070 with UE5's `19.5–20.6 ms` frame) |
+| CPU culling (`cull_ms`, steady) | 5.993–10.842 ms | **1.064–1.534 ms** (`static=124us` overlapped with 8-shard Rayon `ism=806us`, `skel=174us`) |
+| Upload (`upload_ms`, steady) | 0.576–1.213 ms | **0.831–0.926 ms** (zero per-frame mesh/VT re-uploads) |
+| GameThread extract (`steady_mean_ms`) | 0.329–0.361 ms | **0.295–0.321 ms** (`0.283–0.299 ms` latest sample) |
+| Cached textures / VT decoded | 16 / 0 | **170–174 cached / 154–158 real UE5 VTs decoded** (`FVirtualTextureBuiltData` v1/v2 + `GetCopy`) |
+| Skinned skeletal draws / drawn meshes | 0 / 0 | **85–88 skinned draws / 30–31 drawn skeletal meshes** (wild dinos + `Human_Male_FPV` 1P hands via `LeaderPoseComponent` `+0x738` & `LeaderBoneMap` `+0x830`) |
+| Behind-camera shadow casters / 2-cascade shadows | 0 (1 cascade) | **2-cascade (`±28 m` near + `±80 m` far) rotated-Vogel PCF** casting foreground palm shadows across beach & 1P hands |
+| Concurrent UE5 FPS / VRAM (ON -> rollback) | 44.53 FPS / 6,609 MiB | **43.75 FPS / 6,708.9 MiB** (`43.98 FPS / 6,255.7 MiB` after rollback) |
+| Shader-edit -> GPU -> 1080p byte-parity loop | ~184 s live / 112.3 s LTO | **`84–90 ms` hot (`render-dev.ts watch`), `0.84–1.04 s` cold (`render-dev.ts replay`)** |
+
+Deterministic byte-level RGBA parity (`crates/ark-vk-renderer/src/parity.rs` against UE5 `island-ref.png`, Rayon `35.8 ms` at 1080p):
+- `all`: `55.2%` (`SSIM=0.457`, `CIELAB ΔE=19.2`, `HF=1.47x`, `edge=0.379`, `con=0.93x`, `dLuma=+0.6`)
+- `sky_clouds`: `76.1%` (`SSIM=0.847`, `ΔE=10.9`, `CLOSE_MATCH`)
+- `obelisk`: `69.3%` (`SSIM=0.642`, `ΔE=10.6`, `CLOSE_MATCH`)
+- `rocks_L`: `56.2%` (`SSIM=0.388`, `ΔE=18.8`, `dLuma=-1.5`)
+- `hands_1p`: `53.1%` (`SSIM=0.552`, `ΔE=16.8`, `CLOSE_MATCH`)
+- `beach_shadow`: `50.6%` (`SSIM=0.396`, `ΔE=20.3`, `con=0.98x`)
+- `water`: `44.8%` (`SSIM=0.222`, `ΔE=21.0`, `HF=1.09x`, `dLuma=+2.0`)
+- `trees_R`: `41.4%` (`SSIM=0.265`, `ΔE=25.8`, `dLuma=-8.4` — primary remaining gap: far Nanite canopy LODs + Lumen bounce)
+
+Offline checks passed across all 146 tests: `ark-simd` (11), `ark-ue-bridge` (20, including VT v1/v2 Morton decoding, skeletal skinning, Chaos heightfields, PE64 verify), `ark-vk-renderer` (14, including `parity.rs` SSIM/HF/ΔE tests & 5-pass Vulkan render), `ark-renderer-host` (10, including `<1.5 ms` 607k/17k culling, behind-camera sun frustum, bone skinning, e2e GPU, zero-alloc CPU), and Windows client workspace (90 + 1 shipped-DLL loader test).

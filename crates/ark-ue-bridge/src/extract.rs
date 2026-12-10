@@ -237,6 +237,10 @@ pub struct StaticMeshInstancePod {
     pub _pad: [u8; 6],
 }
 
+/// `SkeletalMeshPod::_pad` flag bits packed from `UPrimitiveComponent` (`+0x2E4`).
+pub const SKEL_FLAG_OWNER_NO_SEE: u8 = 0x01;
+pub const SKEL_FLAG_ONLY_OWNER_SEE: u8 = 0x02;
+
 /// Flat POD descriptor extracted from `USkeletalMeshComponent` (including double-buffered bone transform pointer).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -527,9 +531,31 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             return None;
         }
         let buf_hdr_off = l.skinned_bone_transforms_array + (read_idx as usize) * 16;
-        let bone_hdr = self
+        let mut bone_hdr = self
             .reader
             .read_tarray_header(comp_ptr.checked_add(buf_hdr_off as u64)?)?;
+        if bone_hdr.num == 0 || bone_hdr.data == 0 {
+            let alt_off = l.skinned_bone_transforms_array + ((read_idx ^ 1) as usize) * 16;
+            if let Some(alt_hdr) = self
+                .reader
+                .read_tarray_header(comp_ptr.checked_add(alt_off as u64)?)
+            {
+                if alt_hdr.num > 0 && alt_hdr.data != 0 {
+                    bone_hdr = alt_hdr;
+                }
+            }
+        }
+        // Fallback to TempComponentSpaceTransforms (+0x1040, verified at client 0x02D23487) if swapped mid-eval.
+        if bone_hdr.num == 0 || bone_hdr.data == 0 {
+            if let Some(tmp_hdr) = self
+                .reader
+                .read_tarray_header(comp_ptr.checked_add(0x1040)?)
+            {
+                if tmp_hdr.num > 0 && tmp_hdr.num <= 1024 && tmp_hdr.data != 0 {
+                    bone_hdr = tmp_hdr;
+                }
+            }
+        }
         let anim_instance_ptr = self
             .reader
             .read_u64(comp_ptr.checked_add(l.skel_anim_script_instance as u64)?)?;
@@ -543,6 +569,21 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
         let hidden_in_game = self
             .reader
             .read_bool_bitfield(comp_ptr, l.scene_b_hidden_in_game)?;
+        let owner_no_see = self
+            .reader
+            .read_bool_bitfield(comp_ptr, l.prim_b_owner_no_see)
+            .unwrap_or(false);
+        let only_owner_see = self
+            .reader
+            .read_bool_bitfield(comp_ptr, l.prim_b_only_owner_see)
+            .unwrap_or(false);
+        let mut flags = 0u8;
+        if owner_no_see {
+            flags |= SKEL_FLAG_OWNER_NO_SEE;
+        }
+        if only_owner_see {
+            flags |= SKEL_FLAG_ONLY_OWNER_SEE;
+        }
 
         Some(SkeletalMeshPod {
             component_ptr: comp_ptr,
@@ -556,7 +597,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             vis_based_anim_tick_opt,
             visible: u8::from(visible),
             hidden_in_game: u8::from(hidden_in_game),
-            _pad: 0,
+            _pad: flags,
         })
     }
 

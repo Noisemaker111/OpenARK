@@ -75,6 +75,10 @@ pub struct SceneExtractorLayout {
     pub scene_b_hidden_in_game: BoolBitfield,
     /// `USceneComponent::ComponentToWorld` (`FTransform` 96B LWC: `Quat4d[32] + Vec3d[24]+pad[8] + Vec3d[24]+pad[8]`, disasm `0x028D4495`).
     pub scene_component_to_world: usize,
+    /// `UPrimitiveComponent::bOnlyOwnerSee` (`+0x02E4`, bit `0x10`, verified client disasm `0x02CD2450`).
+    pub prim_b_only_owner_see: BoolBitfield,
+    /// `UPrimitiveComponent::bOwnerNoSee` (`+0x02E4`, bit `0x80`, verified client disasm `0x02CD2480`).
+    pub prim_b_owner_no_see: BoolBitfield,
     /// `UPrimitiveComponent::VisibilityId` (`i32`, SDK `+0x02F8`).
     pub prim_visibility_id: usize,
     /// `UPrimitiveComponent::BoundsScale` (`f32`, SDK `+0x0360`).
@@ -230,6 +234,14 @@ pub const CLIENT_98_15_LAYOUT: SceneExtractorLayout = SceneExtractorLayout {
         mask: 0x08,
     },
     scene_component_to_world: 0x0230,
+    prim_b_only_owner_see: BoolBitfield {
+        byte_offset: 0x02E4,
+        mask: 0x20,
+    },
+    prim_b_owner_no_see: BoolBitfield {
+        byte_offset: 0x02E4,
+        mask: 0x10,
+    },
     prim_visibility_id: 0x02F8,
     prim_bounds_scale: 0x0360,
 

@@ -134,4 +134,6 @@ pub struct HostTelemetry {
     pub drawn_landscape_components: u32,
     pub total_input_instances: u32,
     pub total_drawn_instances: u32,
+    pub vt_textures_decoded: u32,
+    pub skinned_skeletal_draws: u32,
 }

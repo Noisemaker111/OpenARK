@@ -54,13 +54,15 @@ const RETAIN_MESH_CPU: &[(u32, &[u8], &[u8])] = &[
     (0x0364_75D3, &[0x33, 0xD2], &[0xB2, 0x01]),
     // Streamed static LOD: FRawStaticIndexBuffer::Serialize (bNeedsCPUAccess = 1)
     (0x0364_766A, &[0x45, 0x33, 0xC0], &[0x41, 0xB0, 0x01]),
-    // Skeletal LOD: bNeedsCPUAccess = 1
+    // Skeletal LOD (inline): bNeedsCPUAccess = 1
     (0x0357_9CF1, &[0x45, 0x32, 0xED], &[0x41, 0xB5, 0x01]),
     (
         0x0357_9CFB,
         &[0x44, 0x0F, 0xB6, 0xE8],
         &[0x41, 0xB5, 0x01, 0x90],
     ),
+    // Skeletal LOD (streamed): SerializeStreamedData bNeedsCPUAccess = 1 (xor cl,cl -> mov cl,1)
+    (0x029F_69FE, &[0x32, 0xC9], &[0xB1, 0x01]),
     // UTexture2D inline mips (HeightmapTexture + albedo tail mips): FBulkData::GetCopy bDiscardInternalCopy = 0
     (0x036C_5C89, &[0x41, 0xB0, 0x01], &[0x41, 0xB0, 0x00]),
 ];
@@ -595,7 +597,7 @@ pub fn window_json() -> Option<String> {
                 "null".to_owned()
             };
             Some(format!(
-                r#"{{"stage":"{}","enabled":{},"stock_present":true,"static":{},"ism":{},"ism_instances":{},"skeletal":{},"lights":{},"landscapes":{},"drawn_landscapes":{},"extract_ms":{:.3},"cull_ms":{:.3},"upload_ms":{:.3},"steady_frames":{},"steady_mean_ms":{:.3},"steady_max_ms":{:.3},"discovery_frames":{},"discovery_max_ms":{:.3},"warmup_ms":{:.3},"discovery_cpu_ms":{:.3},"submit_ms":{:.3},"render_ms":{},"render_readback_ms":{:.3},"render_rc":{},"render_frame":{},"drawn_static":{},"drawn_ism":{},"drawn_skeletal":{},"total_instances":{},"drawn_instances":{},"cached_meshes":{},"cached_textures":{},"draws":{},"published_unix_us":{}}}"#,
+                r#"{{"stage":"{}","enabled":{},"stock_present":true,"static":{},"ism":{},"ism_instances":{},"skeletal":{},"lights":{},"landscapes":{},"drawn_landscapes":{},"extract_ms":{:.3},"cull_ms":{:.3},"upload_ms":{:.3},"steady_frames":{},"steady_mean_ms":{:.3},"steady_max_ms":{:.3},"discovery_frames":{},"discovery_max_ms":{:.3},"warmup_ms":{:.3},"discovery_cpu_ms":{:.3},"submit_ms":{:.3},"render_ms":{},"render_readback_ms":{:.3},"render_rc":{},"render_frame":{},"drawn_static":{},"drawn_ism":{},"drawn_skeletal":{},"skinned_skeletal_draws":{},"total_instances":{},"drawn_instances":{},"cached_meshes":{},"cached_textures":{},"vt_textures_decoded":{},"draws":{},"published_unix_us":{}}}"#,
                 last.stage,
                 enabled,
                 t.input_static_instances,
@@ -623,10 +625,12 @@ pub fn window_json() -> Option<String> {
                 t.visible_static_instances,
                 t.bvh_visible_actors,
                 t.visible_skeletal_instances,
+                t.skinned_skeletal_draws,
                 t.total_input_instances,
                 t.total_drawn_instances,
                 t.cached_meshes,
                 t.cached_textures,
+                t.vt_textures_decoded,
                 t.indirect_draws,
                 published_unix_us,
             ))
