@@ -29,6 +29,8 @@ pub const DEFAULT_CORE_CLASSES: &[&str] = &[
 ];
 
 /// Default core client CVars extracted directly from `ArkAscended-*.asaindex` (zero manual wrapper RVAs).
+/// Includes active Tier 0/1/2 CVars plus historical regression CVars so their non-`SchedulingOrCache`
+/// compile-time phantom types are statically verified in `asa-sdk`.
 pub const DEFAULT_CLIENT_CVARS: &[(&str, CvarRustType)] = &[
     // Data / Texture & Mesh Streaming / VRAM stability
     ("r.Streaming.PoolSize", CvarRustType::I32),
@@ -42,23 +44,35 @@ pub const DEFAULT_CLIENT_CVARS: &[(&str, CvarRustType)] = &[
     ("D3D12.AdjustTexturePoolSizeBasedOnBudget", CvarRustType::I32),
     ("r.VT.PoolSizeScale", CvarRustType::F32),
     ("r.Nanite.Streaming.StreamingPoolSize", CvarRustType::I32),
+    ("r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB", CvarRustType::I32),
     ("r.RenderTargetPoolMin", CvarRustType::I32),
     ("s.IoDispatcherCacheSizeMB", CvarRustType::I32),
     ("wp.Runtime.ForceRuntimeSpatialHashZCulling", CvarRustType::I32),
-    // Tensor DLSS / Upscaling / AA
+    // Tensor DLSS / Upscaling / AA / FSR Frame Gen / Reflex
     ("r.ScreenPercentage", CvarRustType::F32),
     ("r.NGX.Enable", CvarRustType::I32),
     ("r.NGX.DLSS.Enable", CvarRustType::I32),
     ("r.NGX.DLSS.Preset", CvarRustType::I32),
     ("r.FidelityFX.FI.Enabled", CvarRustType::I32),
+    ("r.FidelityFX.FI.OverrideSwapChainDX12", CvarRustType::I32),
+    ("r.FidelityFX.FI.UpdateGlobalFrameTime", CvarRustType::I32),
+    ("r.FidelityFX.FI.AllowAsyncWorkloads", CvarRustType::I32),
+    ("t.Streamline.Reflex.Enable", CvarRustType::I32),
+    ("t.Streamline.Reflex.Mode", CvarRustType::I32),
     ("r.AntiAliasingMethod", CvarRustType::I32),
     ("r.TemporalAA.Upscaler", CvarRustType::I32),
     ("r.TemporalAA.Upsampling", CvarRustType::I32),
-    // GPU Visibility / HZB / Clouds / Lumen / VSM
+    // GPU Visibility / HZB / Clouds / Bloom / Lumen / VSM
     ("r.HZBOcclusion", CvarRustType::I32),
     ("r.SceneDepthHZBAsyncCompute", CvarRustType::I32),
+    ("r.Bloom.AsyncCompute", CvarRustType::I32),
     ("r.VolumetricRenderTarget.PreferAsyncCompute", CvarRustType::I32),
+    ("r.VolumetricRenderTarget.Mode", CvarRustType::I32),
     ("r.VolumetricCloud.ApplyFogLate", CvarRustType::I32),
+    ("r.VolumetricCloud.EmptySpaceSkipping", CvarRustType::I32),
+    ("r.VolumetricCloud.ViewRaySampleMaxCount", CvarRustType::F32),
+    ("r.VolumetricCloud.StepSizeOnZeroConservativeDensity", CvarRustType::I32),
+    ("r.VolumetricFog.ConservativeDepth", CvarRustType::I32),
     ("r.Lumen.WaveOps", CvarRustType::I32),
     ("r.Lumen.AsyncCompute", CvarRustType::I32),
     ("r.Lumen.DiffuseIndirect.AsyncCompute", CvarRustType::I32),
@@ -67,16 +81,27 @@ pub const DEFAULT_CLIENT_CVARS: &[(&str, CvarRustType)] = &[
     ("r.LumenScene.SurfaceCache.CullUndergroundTexels", CvarRustType::I32),
     ("r.LumenScene.SurfaceCache.MeshCardsCullFaces", CvarRustType::I32),
     ("r.LumenScene.SurfaceCache.Feedback", CvarRustType::I32),
+    ("r.LumenScene.SurfaceCache.AtlasSize", CvarRustType::I32),
+    ("r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages", CvarRustType::I32),
+    ("r.LumenScene.GlobalSDF.Resolution", CvarRustType::I32),
+    ("r.AOGlobalDistanceField.NumClipmaps", CvarRustType::I32),
     ("r.Lumen.TranslucencyReflections.HZBOcclusionTest", CvarRustType::I32),
     ("r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch", CvarRustType::I32),
     ("r.Lumen.RadianceCache.SortTraceTiles", CvarRustType::I32),
     ("r.Shadow.Virtual.Cache.InvalidateUseHZB", CvarRustType::I32),
     ("r.Shadow.Virtual.Cache.CPUCullInvalidationsOutsideLightRadius", CvarRustType::I32),
+    ("r.Shadow.Virtual.Cache.ForceInvalidateDirectional", CvarRustType::I32),
+    ("r.Shadow.Virtual.UseReceiverMaskLocal", CvarRustType::I32),
     ("r.Shadow.Virtual.NonNanite.UseHZB", CvarRustType::I32),
     ("r.Shadow.Virtual.DynamicHZB", CvarRustType::I32),
+    ("r.Shadow.Virtual.SMRT.RayCountDirectional", CvarRustType::I32),
+    ("r.Shadow.Virtual.SMRT.RayCountLocal", CvarRustType::I32),
     ("r.Shadow.Virtual.Clipmap.WPODisableDistance", CvarRustType::I32),
     ("r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias", CvarRustType::I32),
     ("r.Shadow.Virtual.Cache.FramesStaticThreshold", CvarRustType::I32),
+    // Niagara simulation culling (historically regressed foliage/fluid sims -> non-SchedulingOrCache)
+    ("fx.Niagara.Scalability.VisibilityCulling", CvarRustType::I32),
+    ("fx.Niagara.AllowVisibilityCullingForDynamicBounds", CvarRustType::I32),
     // Animations / URO / Budget Allocator
     ("a.URO.Enable", CvarRustType::I32),
     ("a.Budget.Enabled", CvarRustType::I32),
@@ -686,12 +711,16 @@ fn emit_ufuncs_rs(classes: &[&SdkType], stats: &mut GenStats) -> String {
 }
 
 fn emit_cvars_rs(client_cvars: &[ResolvedCvar], server_cvars: &[ResolvedCvar]) -> String {
-    let mut s = String::with_capacity(64 * 1024);
+    let mut s = String::with_capacity(96 * 1024);
     s.push_str(
         "// @generated by ark-sdk-gen — DO NOT EDIT BY HAND.\n\
-         // Typed UE 5.8.3 CVar descriptors extracted directly from `.asaindex` + PE64 ctors.\n\n\
+         // Provenance-typed UE 5.8.3 CVar descriptors (`CvarSpec<T, Class>`) extracted from\n\
+         // `.asaindex`, PE64 static constructors, `.text` controller xrefs, and shipped Pak INIs.\n\n\
          #![allow(dead_code, non_snake_case, non_upper_case_globals, clippy::all)]\n\n\
-         use crate::{AnyCvarSpec, CvarKind, CvarSpec, CvarTarget};\n\n",
+         use crate::{\n\
+         \x20   AnyCvarSpec, CvarKind, CvarSpec, CvarTarget, Experimental, PoolBudget,\n\
+         \x20   QualityOrScalability, SchedulingOrCache, WildcardControlled, WorldTopology,\n\
+         };\n\n",
     );
 
     emit_cvar_module(&mut s, "client", "CvarTarget::Client", client_cvars);
@@ -729,6 +758,7 @@ fn emit_cvar_module(out: &mut String, mod_name: &str, target_expr: &str, cvars: 
             used_fns.insert(fname.clone());
         }
         let rust_ty = c.value_type.rust_ty();
+        let prov_ty = c.provenance.class.rust_marker();
         let kind_expr = match c.value_type {
             CvarRustType::I32 => "CvarKind::I32",
             CvarRustType::F32 => "CvarKind::F32",
@@ -737,27 +767,33 @@ fn emit_cvar_module(out: &mut String, mod_name: &str, target_expr: &str, cvars: 
 
         writeln!(
             out,
-            "    /// `{}` (`wrapper_rva={}`, `ctor_rva={}`)\n\
-             \x20   pub const {cname}: CvarSpec<{rust_ty}> = CvarSpec::new(\n\
+            "    /// `{}` (`wrapper_rva={}`, `ctor_rva={}`, `ecvf=0x{:X}`, class=`{prov_ty}`: {})\n\
+             \x20   pub const {cname}: CvarSpec<{rust_ty}, {prov_ty}> = CvarSpec::new(\n\
              \x20       {:?},\n\
              \x20       {target_expr},\n\
              \x20       {},\n\
              \x20       {},\n\
              \x20       {},\n\
              \x20       {},\n\
+             \x20       0x{:X},\n\
+             \x20       {:?},\n\
              \x20   );\n\
              \x20   #[inline]\n\
-             \x20   pub const fn {fname}() -> CvarSpec<{rust_ty}> {{\n\
+             \x20   pub const fn {fname}() -> CvarSpec<{rust_ty}, {prov_ty}> {{\n\
              \x20       {cname}\n\
              \x20   }}",
             c.name,
             fmt_hex_u32(c.wrapper_rva),
             fmt_hex_u32(c.ctor_rva),
+            c.ecvf_flags,
+            c.provenance.reason,
             c.name,
             fmt_hex_u32(c.wrapper_rva),
             fmt_hex_u32(c.ctor_rva),
             fmt_hex_u32(c.str_rva),
             fmt_hex_u32(c.ref_global_rva),
+            c.ecvf_flags,
+            c.provenance.reason,
         )
         .unwrap();
         all_entries.push((cname, kind_expr));

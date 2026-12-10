@@ -13,6 +13,7 @@ use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
 
 use crate::index::{load_or_build_index, AsaIndex};
 use crate::mmap::MmapFile;
+use crate::pak::{PakArchive, PakAssetInventory};
 use crate::pe::Pe64;
 use crate::utoc::{UtocView, DEFAULT_CLIENT_UTOC};
 
@@ -20,15 +21,6 @@ pub const DEFAULT_CVAR_TABLE_PATH: &str = "client/crates/asa-client-prof/src/hoo
 pub const DEFAULT_ORIG_PAK0_UTOC: &str =
     r"C:\Users\Jk101\asa-server\client-utoc\ShooterGame\Content\Paks\pakchunk0-Windows.utoc";
 pub const DEFAULT_HEADER_OVERLAY_JSON: &str = "gcp-node/.tmp/slim-meta/header-overlay.json";
-
-/// Critical gameplay/visual asset families that MUST have >0 chunks present in the mounted stream closure.
-pub const CRITICAL_ASSET_FAMILIES: &[&str] = &[
-    "FluidSimulation",
-    "FoliageInteraction",
-    "SpeedTreeWind",
-    "SimpleGrassWind",
-    "TheIsland_WP",
-];
 
 /// Fast non-cryptographic hasher for 12-byte IoChunkIds & u32 keys (keeps 235k-entry utoc lint <80 ms).
 #[derive(Default)]
@@ -252,11 +244,241 @@ fn parse_u32_literal(raw: &str) -> Result<u32, String> {
     }
 }
 
-/// Parse `pub mod cvar_rvas { pub const FOO: u32 = 0x...; }` constants and all `VerifiedClientCvar { ... }`
-/// entries inside `CLIENT_CVAR_TABLE` (or standalone fixtures) from a Rust source string.
+/// Convert a CVar name into its `asa_sdk::cvars::client::*` `SCREAMING_SNAKE_CASE` constant identifier.
+fn cvar_name_to_sdk_const(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len() + 8);
+    let mut prev_is_sep = true;
+    for i in 0..chars.len() {
+        let c = chars[i];
+        if !c.is_ascii_alphanumeric() {
+            if !prev_is_sep && !out.is_empty() {
+                out.push('_');
+                prev_is_sep = true;
+            }
+            continue;
+        }
+        if c.is_ascii_uppercase() {
+            let prev = if i > 0 { Some(chars[i - 1]) } else { None };
+            let next = if i + 1 < chars.len() {
+                Some(chars[i + 1])
+            } else {
+                None
+            };
+            let need_sep = !prev_is_sep
+                && !out.is_empty()
+                && match prev {
+                    Some(p) if p.is_ascii_lowercase() => true,
+                    Some(p) if p.is_ascii_uppercase() => {
+                        matches!(next, Some(n) if n.is_ascii_lowercase())
+                    }
+                    Some(p) if p.is_ascii_digit() => {
+                        matches!(next, Some(n) if n.is_ascii_lowercase())
+                    }
+                    _ => false,
+                };
+            if need_sep {
+                out.push('_');
+            }
+            out.push(c);
+            prev_is_sep = false;
+        } else {
+            out.push(c.to_ascii_uppercase());
+            prev_is_sep = false;
+        }
+    }
+    out.trim_matches('_').to_string()
+}
+
+/// Split top-level comma-separated Rust call arguments (ignoring commas inside string literals or nested parens).
+fn split_top_level_args(body: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let bytes = body.as_bytes();
+    let mut start = 0usize;
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_str {
+            if b == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b',' if depth == 0 => {
+                let seg = body[start..i].trim();
+                if !seg.is_empty() {
+                    parts.push(seg);
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    let tail = body[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail);
+    }
+    parts
+}
+
+/// Parse Layer 1A compile-time provenance-typed tables (`TIER0_CVAR_TABLE`, `TIER1_BOUNDED_CVAR_TABLE`,
+/// `TIER2_OPT_IN_CVAR_TABLE`, `FRAME_GEN_CVAR_TABLE`) AND legacy `VerifiedClientCvar { ... }` tables.
 pub fn parse_client_cvar_table(src: &str) -> Result<Vec<ParsedCvarRow>, String> {
     let clean = strip_line_comments_keep_lines(src);
 
+    // 0) First look for Layer 1A typed table constructors (`Tier0CvarEntry::`, `Tier1BoundedCvarEntry::`, `Tier2OptInCvarEntry::`)
+    let mut sdk_by_const: HashMap<String, &asa_sdk::AnyCvarSpec> =
+        HashMap::with_capacity(asa_sdk::cvars::client::ALL.len());
+    for spec in asa_sdk::cvars::client::ALL {
+        sdk_by_const.insert(cvar_name_to_sdk_const(spec.name), spec);
+    }
+
+    let mut typed_rows: Vec<ParsedCvarRow> = Vec::new();
+    let ctors = [
+        ("Tier0CvarEntry::int(", "int", 0u8),
+        ("Tier0CvarEntry::bool_flag(", "bool", 0u8),
+        ("Tier0CvarEntry::float(", "float", 0u8),
+        ("Tier1BoundedCvarEntry::int(", "int", 1u8),
+        ("Tier1BoundedCvarEntry::float(", "float", 1u8),
+        ("Tier2OptInCvarEntry::int(", "int", 2u8),
+        ("Tier2OptInCvarEntry::float(", "float", 2u8),
+    ];
+
+    let mut pos = 0usize;
+    while pos < clean.len() {
+        let mut best: Option<(usize, &str, &str, u8)> = None;
+        for &(pat, kind, tier) in &ctors {
+            if let Some(rel) = clean[pos..].find(pat) {
+                let abs = pos + rel;
+                if best.map(|b| abs < b.0).unwrap_or(true) {
+                    best = Some((abs, pat, kind, tier));
+                }
+            }
+        }
+        let Some((hit, pat, kind, tier)) = best else {
+            break;
+        };
+        let open = hit + pat.len() - 1;
+        // Find matching closing paren
+        let bytes = clean.as_bytes();
+        let mut depth = 0i32;
+        let mut in_str = false;
+        let mut i = open;
+        let mut close_idx = None;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if in_str {
+                if b == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if b == b'"' {
+                    in_str = false;
+                }
+                i += 1;
+                continue;
+            }
+            match b {
+                b'"' => in_str = true,
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close_idx = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        let Some(close) = close_idx else {
+            pos = open + 1;
+            continue;
+        };
+        pos = close + 1;
+
+        let body = &clean[open + 1..close];
+        let args = split_top_level_args(body);
+        if args.len() < 4 {
+            continue;
+        }
+        // Skip function definition signatures (e.g. `pub const fn int(domain: DomainTag, ...)`)
+        if args[0].contains(':') && !args[0].contains("::") {
+            continue;
+        }
+        let domain = args[0].to_string();
+        let spec_expr = args[2];
+        let val_expr = args[3];
+        let dlss_only = if tier == 2 {
+            args.get(4).map(|s| s.trim() == "true").unwrap_or(false)
+        } else {
+            false
+        };
+
+        let Some(const_ident) = spec_expr.rsplit("::").next().map(str::trim) else {
+            continue;
+        };
+        let Some(sdk_spec) = sdk_by_const.get(const_ident) else {
+            continue;
+        };
+
+        let value = match kind {
+            "int" => {
+                let cleaned: String = val_expr.trim().chars().filter(|&c| c != '_').collect();
+                let v = cleaned
+                    .parse::<i32>()
+                    .map_err(|e| format!("bad typed int '{val_expr}': {e}"))?;
+                TableCvarValue::Int(v)
+            }
+            "bool" => {
+                let v = if val_expr.trim() == "true" { 1 } else { 0 };
+                TableCvarValue::Int(v)
+            }
+            "float" => {
+                let cleaned: String = val_expr
+                    .trim()
+                    .trim_end_matches("f32")
+                    .chars()
+                    .filter(|&c| c != '_')
+                    .collect();
+                let v = cleaned
+                    .parse::<f32>()
+                    .map_err(|e| format!("bad typed float '{val_expr}': {e}"))?;
+                TableCvarValue::Float(v)
+            }
+            _ => continue,
+        };
+
+        let line_no = clean[..hit].bytes().filter(|&b| b == b'\n').count() + 1;
+        typed_rows.push(ParsedCvarRow {
+            line: line_no,
+            domain,
+            name: sdk_spec.name.to_string(),
+            wrapper_rva: sdk_spec.wrapper_rva,
+            ctor_rva: sdk_spec.ctor_rva,
+            value,
+            dlss_only,
+        });
+    }
+
+    if !typed_rows.is_empty() {
+        return Ok(typed_rows);
+    }
+
+    // Fallback: legacy `VerifiedClientCvar { ... }` parser (for standalone test fixtures).
     // 1) Collect all `const NAME: u32 = <val>;` definitions (e.g. inside `pub mod cvar_rvas`).
     let mut consts: HashMap<String, u32> = HashMap::new();
     for line in clean.lines() {
@@ -1294,19 +1516,37 @@ pub fn run_lint_cvar(
             .push(ci);
     }
 
-    // Collect stock INI defaults if any directories exist
+    // Collect stock INI defaults from loose directories AND shipped `pakchunk0-Windows.pak` (if present)
     let mut search_ini_dirs: Vec<PathBuf> = ini_dirs.to_vec();
+    let mut pak_path_opt: Option<PathBuf> = None;
     if search_ini_dirs.is_empty() {
         if let Some(win64) = exe_path.parent() {
             if let Some(bin) = win64.parent() {
                 if let Some(sg) = bin.parent() {
                     search_ini_dirs.push(sg.join("Config"));
                     search_ini_dirs.push(sg.join("Saved").join("Config").join("Windows"));
+                    let p0 = sg.join("Content").join("Paks").join("pakchunk0-Windows.pak");
+                    if p0.exists() {
+                        pak_path_opt = Some(p0);
+                    }
                 }
             }
         }
     }
-    let ini_defaults = load_stock_ini_defaults(&search_ini_dirs);
+    let mut ini_defaults = load_stock_ini_defaults(&search_ini_dirs);
+    if let Some(pak_path) = pak_path_opt {
+        if let Ok((pak, mut f)) = PakArchive::open(&pak_path) {
+            for suf in [
+                "ShooterGame/Config/DefaultEngine.ini",
+                "ShooterGame/Config/DefaultScalability.ini",
+                "ShooterGame/Config/Windows/WindowsEngine.ini",
+            ] {
+                if let Ok(Some(txt)) = pak.read_text_by_suffix(&mut f, suf) {
+                    parse_ini_cvar_lines(&txt, &mut ini_defaults);
+                }
+            }
+        }
+    }
 
     let table_label = table_path
         .file_name()
@@ -1492,33 +1732,6 @@ fn blocks_for_entry_range(view: &UtocView<'_>, entry_idx: usize) -> Option<(usiz
     Some((first, last + 1))
 }
 
-#[inline]
-fn contains_ascii_ci(hay: &str, needle_lower: &[u8]) -> bool {
-    let hb = hay.as_bytes();
-    let nlen = needle_lower.len();
-    if nlen == 0 || nlen > hb.len() {
-        return false;
-    }
-    let first = needle_lower[0];
-    let last = needle_lower[nlen - 1];
-    let end = hb.len() - nlen + 1;
-    for i in 0..end {
-        if hb[i].to_ascii_lowercase() == first && hb[i + nlen - 1].to_ascii_lowercase() == last {
-            let mut ok = true;
-            for j in 1..nlen - 1 {
-                if hb[i + j].to_ascii_lowercase() != needle_lower[j] {
-                    ok = false;
-                    break;
-                }
-            }
-            if ok {
-                return true;
-            }
-        }
-    }
-    false
-}
-
 /// Pure core stream closure verifier (unit-testable on synthetic in-memory `.utoc` buffers!).
 pub fn lint_stream_views(
     pak0: &UtocView<'_>,
@@ -1527,6 +1740,7 @@ pub fn lint_stream_views(
     overlay: Option<&HeaderOverlayManifest>,
     overlay_bin_len: Option<u64>,
     cold_blocks_jsonl: Option<&str>,
+    pak_inventory: Option<&PakAssetInventory>,
 ) -> StreamLintReport {
     let mut diags: Vec<LintDiagnostic> = Vec::new();
     let pak0_n = pak0.header.entry_count as usize;
@@ -1792,42 +2006,154 @@ pub fn lint_stream_views(
         cold_blocks_checked = Some(count);
     }
 
-    // 4) Single-pass directory index scan over pak0 + pak99 for critical gameplay/visual asset families
-    let lowered_families: Vec<(&str, Vec<u8>)> = CRITICAL_ASSET_FAMILIES
-        .iter()
-        .map(|&f| (f, f.as_bytes().iter().map(|b| b.to_ascii_lowercase()).collect()))
-        .collect();
-    let mut counts = vec![0usize; lowered_families.len()];
+    // 4) Layer 1B Data-Driven Transitive Asset-Graph Closure scan across ALL mounted maps & subsystems
+    //    (replaces the old 5 hardcoded Island strings in `CRITICAL_ASSET_FAMILIES`).
+    //    Verifies across pak0 + pak99 (+ optional PakAssetInventory from pakchunk0-Windows.pak):
+    //      - MountedMaps: >= 1 playable `.umap` map root discovered dynamically (plus WP `_Generated_` cells if WP map)
+    //      - CoreGameData: `PrimalGameData` packages (or core gameplay blueprints)
+    //      - Shaders: `GlobalShaderCache` in `.pak` OR shader chunks (`ShaderCodeLibrary`/`ShaderCode`/`.ushaderbytecode`)
+    //      - NiagaraAndFluid: Niagara / Fluid simulation packages across all biomes
+    //      - FoliageAndWind: Foliage / SpeedTreeWind / GrassWind interaction assets
+    //      - FontsAndUI: `.ufont` / `.ttf` / `EngineFonts` packages so UI glyphs never fall back
+    //      - ContainerHeaders: valid `FIoContainerHeader` (type 6) package-store header present
+    let mut maps_discovered: HashSet<String> = HashSet::new();
+    let mut wp_generated_cells = 0usize;
+    let mut core_game_data_cnt = 0usize;
+    let mut shader_cnt = 0usize;
+    let mut niagara_fluid_cnt = 0usize;
+    let mut foliage_wind_cnt = 0usize;
+    let mut fonts_cnt = 0usize;
+    let mut container_headers_cnt = 0usize;
 
     for view in [pak0, pak99] {
+        for i in 0..(view.header.entry_count as usize) {
+            if let Some(cid) = view.chunk_id(i) {
+                match cid.raw[11] {
+                    6 => container_headers_cnt += 1,
+                    8 | 9 => shader_cnt += 1,
+                    _ => {}
+                }
+            }
+        }
         if !view.header.is_encrypted() && view.header.directory_index_size > 0 {
             if let Ok(dir) = view.parse_directory() {
                 dir.for_each_file(|full_path, _toc_idx| {
-                    for (fi, (_, pat)) in lowered_families.iter().enumerate() {
-                        if contains_ascii_ci(full_path, pat) {
-                            counts[fi] += 1;
+                    let lower = full_path.to_ascii_lowercase();
+                    if lower.ends_with(".umap") {
+                        if lower.contains("/_generated_/") {
+                            wp_generated_cells += 1;
+                        } else if let Some(stem) = full_path
+                            .rsplit('/')
+                            .next()
+                            .and_then(|f| f.strip_suffix(".umap"))
+                        {
+                            maps_discovered.insert(stem.to_string());
                         }
+                    }
+                    if lower.contains("primalgamedata") {
+                        core_game_data_cnt += 1;
+                    }
+                    if lower.contains("globalshadercache") || lower.ends_with(".ushaderbytecode") {
+                        shader_cnt += 1;
+                    }
+                    if lower.contains("niagara") || lower.contains("fluidsimulation") || lower.contains("fluidninja") {
+                        niagara_fluid_cnt += 1;
+                    }
+                    if lower.contains("foliage") || lower.contains("speedtreewind") || lower.contains("grasswind") {
+                        foliage_wind_cnt += 1;
+                    }
+                    if lower.contains("font") && (lower.ends_with(".uasset") || lower.ends_with(".ufont") || lower.ends_with(".ttf")) {
+                        fonts_cnt += 1;
                     }
                 });
             }
         }
     }
 
+    if let Some(inv) = pak_inventory {
+        shader_cnt += inv.global_shader_caches.len();
+        fonts_cnt += inv.font_files;
+    }
+
     let mut family_counts = BTreeMap::new();
-    for ((fam, _), cnt) in lowered_families.iter().zip(counts.into_iter()) {
-        family_counts.insert((*fam).to_string(), cnt);
+    family_counts.insert("MountedMaps".to_string(), maps_discovered.len());
+    family_counts.insert("WorldPartitionCells".to_string(), wp_generated_cells);
+    family_counts.insert("CoreGameData".to_string(), core_game_data_cnt);
+    family_counts.insert("Shaders".to_string(), shader_cnt);
+    family_counts.insert("NiagaraAndFluid".to_string(), niagara_fluid_cnt);
+    family_counts.insert("FoliageAndWind".to_string(), foliage_wind_cnt);
+    family_counts.insert("FontsAndUI".to_string(), fonts_cnt);
+    family_counts.insert("ContainerHeaders".to_string(), container_headers_cnt);
+
+    // Required closure roots across ANY mounted map (no hardcoded Island strings!)
+    let required_roots: &[(&str, usize, &str)] = &[
+        (
+            "MountedMaps",
+            maps_discovered.len(),
+            "At least one playable `.umap` map root must exist in mounted `.utoc` containers.",
+        ),
+        (
+            "NiagaraAndFluid",
+            niagara_fluid_cnt,
+            "Niagara / Fluid simulation packages are required for wind, water, and biome VFX.",
+        ),
+        (
+            "FoliageAndWind",
+            foliage_wind_cnt,
+            "Foliage interaction & wind packages are required across all maps.",
+        ),
+        (
+            "ContainerHeaders",
+            container_headers_cnt,
+            "Valid FIoContainerHeader (type 6) package-store header chunk is required.",
+        ),
+    ];
+    for &(domain, cnt, detail) in required_roots {
         if cnt == 0 {
             diags.push(LintDiagnostic {
-                code: "STREAM_MISSING_ASSET_FAMILY",
+                code: "STREAM_MISSING_ASSET_CLOSURE",
                 severity: "error",
-                target: (*fam).to_string(),
-                location: "pakchunk0+pakchunk99".into(),
+                target: domain.to_string(),
+                location: "mounted-containers".into(),
                 message: format!(
-                    "Critical gameplay/visual asset family '{}' has 0 chunks across mounted .utoc containers",
-                    fam
+                    "Data-driven asset closure root '{}' has 0 entries across mounted containers",
+                    domain
                 ),
-                detail: "Asset closure is incomplete; add family back to slim/stream keep rules before shipping.".into(),
+                detail: detail.into(),
             });
+        }
+    }
+    if pak_inventory.is_some() {
+        for &(domain, cnt, detail) in &[
+            (
+                "CoreGameData",
+                core_game_data_cnt,
+                "PrimalGameData core blueprint packages must be present in mounted closure.",
+            ),
+            (
+                "Shaders",
+                shader_cnt,
+                "GlobalShaderCache / shader bytecode must be present in pakchunk0 or IoStore.",
+            ),
+            (
+                "FontsAndUI",
+                fonts_cnt,
+                "Engine/UI font assets (.ufont/.ttf/EngineFonts) must be present so glyphs never fall back.",
+            ),
+        ] {
+            if cnt == 0 {
+                diags.push(LintDiagnostic {
+                    code: "STREAM_MISSING_ASSET_CLOSURE",
+                    severity: "error",
+                    target: domain.to_string(),
+                    location: "mounted-containers+pakchunk0".into(),
+                    message: format!(
+                        "Data-driven asset closure root '{}' has 0 entries across mounted containers + pakchunk0",
+                        domain
+                    ),
+                    detail: detail.into(),
+                });
+            }
         }
     }
 
@@ -1947,6 +2273,13 @@ pub fn run_lint_stream(args: &StreamLintArgs) -> Result<(), String> {
         _ => None,
     };
 
+    let pak_inventory = args
+        .pak0
+        .with_extension("pak")
+        .exists()
+        .then(|| PakAssetInventory::scan_pak(&args.pak0.with_extension("pak")).ok())
+        .flatten();
+
     let report = lint_stream_views(
         &pak0_view,
         &pak99_view,
@@ -1954,6 +2287,7 @@ pub fn run_lint_stream(args: &StreamLintArgs) -> Result<(), String> {
         overlay_manifest.as_ref(),
         overlay_bin_len,
         cold_text.as_deref(),
+        pak_inventory.as_ref(),
     );
 
     let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -2024,9 +2358,9 @@ pub fn run_lint_stream(args: &StreamLintArgs) -> Result<(), String> {
             .iter()
             .map(|(k, v)| format!("{k}={v}"))
             .collect();
-        println!("  critical_families: {}", fam_parts.join("  "));
+        println!("  asset_closure: {}", fam_parts.join("  "));
         if report.diagnostics.is_empty() {
-            println!("  PASS: 100% block coverage, 0 holes, 0 corrupt/duplicate chunk IDs, all critical asset families present.");
+            println!("  PASS: 100% block coverage, 0 holes, 0 corrupt/duplicate chunk IDs, full data-driven asset closure verified.");
         } else {
             for d in &report.diagnostics {
                 println!(
@@ -2606,13 +2940,14 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
     }
 
     #[test]
-    fn lint_stream_passes_full_coverage_and_catches_holes_dups_and_missing_families() {
+    fn lint_stream_passes_full_coverage_and_catches_holes_dups_and_missing_closure_across_any_map() {
+        // Notice: uses Aberration_WP.umap (ZERO Island strings!) proving data-driven multi-map closure!
         let pak0_buf = build_synthetic_utoc(&[
-            (cid(1, 1), 1024, Some("FluidSimulation/M_Fluid.uasset")),
-            (cid(2, 1), 1024, Some("FoliageInteraction/MI_Leaves.uasset")),
-            (cid(3, 1), 512, Some("SpeedTreeWind.uasset")),
-            (cid(4, 1), 512, Some("SimpleGrassWind.uasset")),
-            (cid(5, 1), 2048, Some("TheIsland_WP.umap")),
+            (cid(1, 1), 1024, Some("Engine/Plugins/FX/NiagaraFluids/M_Fluid.uasset")),
+            (cid(2, 1), 1024, Some("ShooterGame/Content/Foliage/MI_Leaves.uasset")),
+            (cid(3, 1), 512, Some("ShooterGame/Content/PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")),
+            (cid(4, 1), 512, Some("Engine/Content/EngineFonts/Roboto.uasset")),
+            (cid(5, 1), 2048, Some("ShooterGame/Content/Maps/Aberration/Aberration_WP.umap")),
         ]);
         let pak99_buf = build_synthetic_utoc(&[
             (cid(100, 2), 4096, Some("T_Rock.ubulk")),
@@ -2634,16 +2969,34 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
                 bin_offset: 0,
             }],
         };
+        let pak_inv = PakAssetInventory {
+            pak_entries: 100,
+            global_shader_caches: vec!["Engine/GlobalShaderCache-PCD3D_SM6.bin".into()],
+            font_files: 15,
+            ini_files: 12,
+            asset_registry_bytes: 1_000_000,
+            mounted_dlcs: vec![],
+        };
 
         let v0 = UtocView::parse_shallow(&pak0_buf).unwrap();
         let v99 = UtocView::parse_shallow(&pak99_buf).unwrap();
         let vorig = UtocView::parse_shallow(&orig_buf).unwrap();
 
-        let ok_rep = lint_stream_views(&v0, &v99, Some(&vorig), Some(&overlay), Some(512), None);
+        let ok_rep = lint_stream_views(
+            &v0,
+            &v99,
+            Some(&vorig),
+            Some(&overlay),
+            Some(512),
+            None,
+            Some(&pak_inv),
+        );
         assert_eq!(ok_rep.error_count(), 0, "diags: {:?}", ok_rep.diagnostics);
         assert_eq!(ok_rep.pak99_mapped_cdn_blocks, 1);
         assert_eq!(ok_rep.pak99_overlay_blocks, 1);
         assert_eq!(ok_rep.pak99_unmapped_holes, 0);
+        assert_eq!(ok_rep.family_counts.get("MountedMaps"), Some(&1));
+        assert_eq!(ok_rep.family_counts.get("Shaders"), Some(&1));
 
         // Now omit overlay entry for a non-header unmapped chunk -> must catch STREAM_UNMAPPED_BLOCK
         let pak99_hole = build_synthetic_utoc(&[
@@ -2651,19 +3004,38 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
             (cid(999, 2), 1024, Some("T_Orphan.ubulk")),
         ]);
         let v99_hole = UtocView::parse_shallow(&pak99_hole).unwrap();
-        let hole_rep = lint_stream_views(&v0, &v99_hole, Some(&vorig), Some(&overlay), Some(512), None);
+        let hole_rep = lint_stream_views(
+            &v0,
+            &v99_hole,
+            Some(&vorig),
+            Some(&overlay),
+            Some(512),
+            None,
+            Some(&pak_inv),
+        );
         assert!(hole_rep.diagnostics.iter().any(|d| d.code == "STREAM_UNMAPPED_BLOCK"));
 
-        // Duplicate chunk ID & missing FluidSimulation family
+        // Duplicate chunk ID & missing NiagaraAndFluid closure root
         let pak0_bad = build_synthetic_utoc(&[
-            (cid(2, 1), 1024, Some("FoliageInteraction/MI_Leaves.uasset")),
-            (cid(2, 1), 1024, Some("SpeedTreeWind.uasset")),
-            (cid(4, 1), 512, Some("SimpleGrassWind.uasset")),
-            (cid(5, 1), 2048, Some("TheIsland_WP.umap")),
+            (cid(2, 1), 1024, Some("ShooterGame/Content/Foliage/MI_Leaves.uasset")),
+            (cid(2, 1), 1024, Some("ShooterGame/Content/PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")),
+            (cid(4, 1), 512, Some("Engine/Content/EngineFonts/Roboto.uasset")),
+            (cid(5, 1), 2048, Some("ShooterGame/Content/Maps/Aberration/Aberration_WP.umap")),
         ]);
         let v0_bad = UtocView::parse_shallow(&pak0_bad).unwrap();
-        let bad_rep = lint_stream_views(&v0_bad, &v99, Some(&vorig), Some(&overlay), Some(512), None);
+        let bad_rep = lint_stream_views(
+            &v0_bad,
+            &v99,
+            Some(&vorig),
+            Some(&overlay),
+            Some(512),
+            None,
+            Some(&pak_inv),
+        );
         assert!(bad_rep.diagnostics.iter().any(|d| d.code == "STREAM_DUPLICATE_CHUNK_ID"));
-        assert!(bad_rep.diagnostics.iter().any(|d| d.code == "STREAM_MISSING_ASSET_FAMILY" && d.target == "FluidSimulation"));
+        assert!(bad_rep
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "STREAM_MISSING_ASSET_CLOSURE" && d.target == "NiagaraAndFluid"));
     }
 }

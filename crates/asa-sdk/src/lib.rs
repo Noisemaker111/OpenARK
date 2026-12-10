@@ -197,10 +197,90 @@ pub enum CvarKind {
     Bool,
 }
 
-/// Type-safe UE 5.8.3 Console Variable descriptor (`CvarSpec<i32>`, `CvarSpec<f32>`, `CvarSpec<bool>`).
-/// Generated directly from `.asaindex` + PE64 static constructors (zero hand-typed wrapper RVAs).
+/// Auto-derived Layer 1A provenance class for a UE 5.8.3 CVar.
+/// Generated from binary `ECVF_*` flags/help text, shipped Pak INIs, and `.text` controller xrefs
+/// with ZERO hand-coded CVar name blacklists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CvarProvenanceClass {
+    /// Equivalence-preserving GPU/CPU scheduling, async compute, HZB/occlusion, or I/O read cache.
+    SchedulingOrCache,
+    /// Scalability group, visual quality, resolution, ray/sample count, LOD bias, upscaler, or FX culling.
+    QualityOrScalability,
+    /// Memory / VRAM / texture / mesh / RT / Nanite / VT / animation / page-eviction pool budget.
+    PoolBudget,
+    /// WorldPartition / spatial hash / Z-culling / landscape / foliage topology control.
+    WorldTopology,
+    /// Binary flags or help text mark experimental / debug / test / deprecated / cheat.
+    Experimental,
+    /// Mutated by Wildcard `.text` settings/biome controllers or Wildcard shipped Engine INIs.
+    WildcardControlled,
+}
+
+impl CvarProvenanceClass {
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SchedulingOrCache => "SchedulingOrCache",
+            Self::QualityOrScalability => "QualityOrScalability",
+            Self::PoolBudget => "PoolBudget",
+            Self::WorldTopology => "WorldTopology",
+            Self::Experimental => "Experimental",
+            Self::WildcardControlled => "WildcardControlled",
+        }
+    }
+
+    #[inline]
+    pub const fn is_tier0_safe(self) -> bool {
+        matches!(self, Self::SchedulingOrCache)
+    }
+}
+
+/// Compile-time phantom marker trait for `CvarSpec<T, Class>`.
+pub trait CvarProvenance: Copy + 'static {
+    const CLASS: CvarProvenanceClass;
+}
+
+/// Zero-sized compile-time provenance markers (Layer 1A default-deny type system).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SchedulingOrCache;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct QualityOrScalability;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PoolBudget;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WorldTopology;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Experimental;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WildcardControlled;
+
+impl CvarProvenance for SchedulingOrCache {
+    const CLASS: CvarProvenanceClass = CvarProvenanceClass::SchedulingOrCache;
+}
+impl CvarProvenance for QualityOrScalability {
+    const CLASS: CvarProvenanceClass = CvarProvenanceClass::QualityOrScalability;
+}
+impl CvarProvenance for PoolBudget {
+    const CLASS: CvarProvenanceClass = CvarProvenanceClass::PoolBudget;
+}
+impl CvarProvenance for WorldTopology {
+    const CLASS: CvarProvenanceClass = CvarProvenanceClass::WorldTopology;
+}
+impl CvarProvenance for Experimental {
+    const CLASS: CvarProvenanceClass = CvarProvenanceClass::Experimental;
+}
+impl CvarProvenance for WildcardControlled {
+    const CLASS: CvarProvenanceClass = CvarProvenanceClass::WildcardControlled;
+}
+
+/// Provenance-typed UE 5.8.3 Console Variable descriptor (`CvarSpec<T, Class>`).
+/// Generated directly from `.asaindex` + PE64 static constructors + shipped Pak INIs.
+///
+/// Compile-time invariant: `TIER0_CVAR_TABLE` accepts ONLY `CvarSpec<T, SchedulingOrCache>`.
+/// Attempting to place any `QualityOrScalability`, `PoolBudget`, `WorldTopology`, `Experimental`,
+/// or `WildcardControlled` CVar in Tier 0 fails `cargo check` at compile time.
 #[derive(Debug, PartialEq, Eq)]
-pub struct CvarSpec<T> {
+pub struct CvarSpec<T, Class: CvarProvenance> {
     pub name: &'static str,
     pub target: CvarTarget,
     /// RVA of `TAutoConsoleVariable<T>` or `FAutoConsoleVariableRef` wrapper in `.data`/`.bss`.
@@ -212,18 +292,22 @@ pub struct CvarSpec<T> {
     pub str_rva: u32,
     /// Optional backing global RVA for `FAutoConsoleVariableRef` (`0` for `TAutoConsoleVariable<T>`).
     pub ref_global_rva: u32,
-    _marker: PhantomData<T>,
+    /// Binary `EConsoleVariableFlags` extracted from the static constructor.
+    pub ecvf_flags: u32,
+    /// Human-readable machine-derived reason for `Class`.
+    pub provenance_reason: &'static str,
+    _marker: PhantomData<(T, Class)>,
 }
 
-impl<T> Clone for CvarSpec<T> {
+impl<T, Class: CvarProvenance> Clone for CvarSpec<T, Class> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<T> Copy for CvarSpec<T> {}
+impl<T, Class: CvarProvenance> Copy for CvarSpec<T, Class> {}
 
-impl<T> CvarSpec<T> {
+impl<T, Class: CvarProvenance> CvarSpec<T, Class> {
     pub const ICVAR_PTR_OFFSET: usize = 0x08;
 
     #[inline]
@@ -234,6 +318,8 @@ impl<T> CvarSpec<T> {
         ctor_rva: u32,
         str_rva: u32,
         ref_global_rva: u32,
+        ecvf_flags: u32,
+        provenance_reason: &'static str,
     ) -> Self {
         Self {
             name,
@@ -242,8 +328,15 @@ impl<T> CvarSpec<T> {
             ctor_rva,
             str_rva,
             ref_global_rva,
+            ecvf_flags,
+            provenance_reason,
             _marker: PhantomData,
         }
+    }
+
+    #[inline]
+    pub const fn provenance_class(&self) -> CvarProvenanceClass {
+        Class::CLASS
     }
 
     /// Address of the wrapper struct (`module_base + wrapper_rva`).
@@ -266,31 +359,44 @@ impl<T> CvarSpec<T> {
         }
     }
 
-    /// Erase the phantom type parameter for homogeneous slice tables (`cvars::client::ALL`).
+    /// Erase the phantom type parameters for homogeneous slice tables (`cvars::client::ALL`).
     #[inline]
     pub const fn erased(&self, kind: CvarKind) -> AnyCvarSpec {
         AnyCvarSpec {
             name: self.name,
             target: self.target,
             kind,
+            provenance: Class::CLASS,
             wrapper_rva: self.wrapper_rva,
             ctor_rva: self.ctor_rva,
             str_rva: self.str_rva,
             ref_global_rva: self.ref_global_rva,
+            ecvf_flags: self.ecvf_flags,
+            provenance_reason: self.provenance_reason,
         }
     }
 }
 
-/// Type-erased CVar descriptor for table iteration and telemetry.
+/// Type-erased CVar descriptor for table iteration, lint, and telemetry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AnyCvarSpec {
     pub name: &'static str,
     pub target: CvarTarget,
     pub kind: CvarKind,
+    pub provenance: CvarProvenanceClass,
     pub wrapper_rva: u32,
     pub ctor_rva: u32,
     pub str_rva: u32,
     pub ref_global_rva: u32,
+    pub ecvf_flags: u32,
+    pub provenance_reason: &'static str,
+}
+
+impl AnyCvarSpec {
+    #[inline]
+    pub const fn is_tier0_safe(&self) -> bool {
+        self.provenance.is_tier0_safe()
+    }
 }
 
 #[cfg(test)]
@@ -319,25 +425,73 @@ mod tests {
         assert!(ufuncs::PrimalDinoCharacter::ABORT_CURRENT_MOVE_TO_SPEC.is_native());
         assert_eq!(ufuncs::ShooterGameUserSettings::SET_ENABLE_DLSS, 0x050D_F470);
 
-        // Verified CVars extracted directly from .asaindex + PE ctors (zero manual hex RVAs!)
-        let pool: CvarSpec<i32> = cvars::r_streaming_pool_size();
+        // Verified provenance-typed CVars extracted directly from .asaindex + PE ctors + Pak INIs!
+        let pool: CvarSpec<i32, PoolBudget> = cvars::r_streaming_pool_size();
         assert_eq!(pool.name, "r.Streaming.PoolSize");
         assert_eq!(pool.wrapper_rva, 0x0DDB_2008);
         assert_eq!(pool.ctor_rva, 0x0115_5EE0);
+        assert_eq!(pool.provenance_class(), CvarProvenanceClass::PoolBudget);
 
-        let d3d12_adj: CvarSpec<i32> = cvars::d3d12_adjust_texture_pool_size_based_on_budget();
+        let d3d12_adj: CvarSpec<i32, PoolBudget> = cvars::d3d12_adjust_texture_pool_size_based_on_budget();
         assert_eq!(d3d12_adj.name, "D3D12.AdjustTexturePoolSizeBasedOnBudget");
         assert_eq!(d3d12_adj.wrapper_rva, 0x0DDD_76F0);
         assert_eq!(d3d12_adj.ctor_rva, 0x0122_5FC0);
 
-        let screen_pct: CvarSpec<f32> = cvars::r_screen_percentage();
+        let screen_pct: CvarSpec<f32, WildcardControlled> = cvars::r_screen_percentage();
         assert_eq!(screen_pct.name, "r.ScreenPercentage");
         assert_eq!(screen_pct.wrapper_rva, 0x0DDA_8A98);
 
-        let srv_io: CvarSpec<i32> = cvars::server::s_io_dispatcher_cache_size_mb();
+        let hzb: CvarSpec<i32, SchedulingOrCache> = cvars::r_hzb_occlusion();
+        assert_eq!(hzb.provenance_class(), CvarProvenanceClass::SchedulingOrCache);
+
+        let ess: CvarSpec<i32, Experimental> = cvars::r_volumetric_cloud_empty_space_skipping();
+        assert_eq!(ess.provenance_class(), CvarProvenanceClass::Experimental);
+
+        let zcull: CvarSpec<i32, WorldTopology> = cvars::wp_runtime_force_runtime_spatial_hash_z_culling();
+        assert_eq!(zcull.provenance_class(), CvarProvenanceClass::WorldTopology);
+
+        let srv_io: CvarSpec<i32, SchedulingOrCache> = cvars::server::s_io_dispatcher_cache_size_mb();
         assert_eq!(srv_io.target, CvarTarget::Server);
         assert_eq!(srv_io.ctor_rva, 0x0101_B910);
         assert_ne!(srv_io.wrapper_rva, 0);
+
+        // Compile-time Tier 0 gate proof: a function accepting ONLY `CvarSpec<T, SchedulingOrCache>`
+        // accepts `r_hzb_occlusion()` and `s_io_dispatcher_cache_size_mb()`, while all historical bad
+        // CVars in `cvars::client::ALL` are statically typed non-`SchedulingOrCache`.
+        fn accept_tier0<T>(spec: CvarSpec<T, SchedulingOrCache>) -> &'static str {
+            spec.name
+        }
+        assert_eq!(accept_tier0(cvars::r_hzb_occlusion()), "r.HZBOcclusion");
+        assert_eq!(
+            accept_tier0(cvars::r_lumen_async_compute()),
+            "r.Lumen.AsyncCompute"
+        );
+        for bad_name in [
+            "r.VolumetricCloud.EmptySpaceSkipping",
+            "r.VolumetricRenderTarget.Mode",
+            "r.VolumetricFog.ConservativeDepth",
+            "fx.Niagara.Scalability.VisibilityCulling",
+            "fx.Niagara.AllowVisibilityCullingForDynamicBounds",
+            "r.Streaming.LimitPoolSizeToVRAM",
+            "D3D12.AdjustTexturePoolSizeBasedOnBudget",
+            "wp.Runtime.ForceRuntimeSpatialHashZCulling",
+            "r.LumenScene.GlobalSDF.Resolution",
+            "r.AOGlobalDistanceField.NumClipmaps",
+            "r.RenderTargetPoolMin",
+            "r.LumenScene.SurfaceCache.AtlasSize",
+            "r.Shadow.Virtual.SMRT.RayCountDirectional",
+            "r.VolumetricCloud.ViewRaySampleMaxCount",
+            "r.VolumetricCloud.StepSizeOnZeroConservativeDensity",
+        ] {
+            let entry = cvars::client::ALL
+                .iter()
+                .find(|c| c.name == bad_name)
+                .unwrap_or_else(|| panic!("missing historical CVar {bad_name} in asa_sdk"));
+            assert!(
+                !entry.is_tier0_safe(),
+                "historical bad CVar '{bad_name}' must never be SchedulingOrCache"
+            );
+        }
     }
 
     #[test]

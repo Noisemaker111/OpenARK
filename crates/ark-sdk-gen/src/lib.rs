@@ -2,6 +2,8 @@
 
 pub mod asaindex;
 pub mod codegen;
+pub mod pak;
+pub mod provenance;
 pub mod sdk_json;
 
 use std::fs;
@@ -12,12 +14,17 @@ use crate::codegen::{
     generate_sdk, BuildFingerprint, GeneratedFiles, DEFAULT_CLIENT_CVARS, DEFAULT_CORE_CLASSES,
     DEFAULT_SERVER_CVARS,
 };
+use crate::pak::ShippedIniGroundTruth;
 use crate::sdk_json::SdkDb;
 
 pub const DEFAULT_SERVER_EXE: &str =
     r"C:\Users\Jk101\asa-server\server\ShooterGame\Binaries\Win64\ArkAscendedServer.exe";
 pub const DEFAULT_CLIENT_EXE: &str =
     r"C:\Program Files (x86)\Steam\steamapps\common\ARK Survival Ascended\ShooterGame\Binaries\Win64\ArkAscended.exe";
+pub const DEFAULT_CLIENT_PAK: &str =
+    r"C:\Program Files (x86)\Steam\steamapps\common\ARK Survival Ascended\ShooterGame\Content\Paks\pakchunk0-Windows.pak";
+pub const DEFAULT_SERVER_PAK: &str =
+    r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk0-WindowsServer.pak";
 
 #[derive(Debug, Clone)]
 pub struct GenConfig {
@@ -26,6 +33,8 @@ pub struct GenConfig {
     pub server_index_path: Option<PathBuf>,
     pub client_exe_path: Option<PathBuf>,
     pub server_exe_path: Option<PathBuf>,
+    pub client_pak_path: Option<PathBuf>,
+    pub server_pak_path: Option<PathBuf>,
     pub out_dir: PathBuf,
     pub classes: Vec<String>,
     pub check_only: bool,
@@ -53,6 +62,16 @@ impl GenConfig {
             .filter(|v| !v.trim().is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_SERVER_EXE));
+        let client_pak = std::env::var("ASA_CLIENT_PAK")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_CLIENT_PAK));
+        let server_pak = std::env::var("ASA_SERVER_PAK")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_SERVER_PAK));
 
         Self {
             sdk_path,
@@ -60,6 +79,8 @@ impl GenConfig {
             server_index_path,
             client_exe_path: client_exe.exists().then_some(client_exe),
             server_exe_path: server_exe.exists().then_some(server_exe),
+            client_pak_path: client_pak.exists().then_some(client_pak),
+            server_pak_path: server_pak.exists().then_some(server_pak),
             out_dir: repo_root
                 .join("crates")
                 .join("asa-sdk")
@@ -90,10 +111,28 @@ pub fn find_index_by_prefix(dir: &Path, prefix: &str) -> Option<PathBuf> {
 pub fn run_generation(cfg: &GenConfig) -> Result<GeneratedFiles, String> {
     let db = SdkDb::load(&cfg.sdk_path)?;
 
+    let client_ini = cfg
+        .client_pak_path
+        .as_deref()
+        .or(cfg.server_pak_path.as_deref())
+        .and_then(|p| ShippedIniGroundTruth::load_from_pak(p).ok())
+        .unwrap_or_default();
+
+    let server_ini = cfg
+        .server_pak_path
+        .as_deref()
+        .or(cfg.client_pak_path.as_deref())
+        .and_then(|p| ShippedIniGroundTruth::load_from_pak(p).ok())
+        .unwrap_or_default();
+
     let (client_cvars, client_ts, client_size) = match &cfg.client_index_path {
         Some(path) if path.exists() => {
             let idx = AsaIndexReader::open(path)?;
-            let cvars = idx.resolve_cvars(DEFAULT_CLIENT_CVARS, cfg.client_exe_path.as_deref());
+            let cvars = idx.resolve_cvars(
+                DEFAULT_CLIENT_CVARS,
+                cfg.client_exe_path.as_deref(),
+                &client_ini,
+            );
             (cvars, idx.header.timestamp, idx.header.size_of_image)
         }
         _ => (Vec::new(), 0, 0),
@@ -102,7 +141,11 @@ pub fn run_generation(cfg: &GenConfig) -> Result<GeneratedFiles, String> {
     let (server_cvars, server_ts, server_size) = match &cfg.server_index_path {
         Some(path) if path.exists() => {
             let idx = AsaIndexReader::open(path)?;
-            let cvars = idx.resolve_cvars(DEFAULT_SERVER_CVARS, cfg.server_exe_path.as_deref());
+            let cvars = idx.resolve_cvars(
+                DEFAULT_SERVER_CVARS,
+                cfg.server_exe_path.as_deref(),
+                &server_ini,
+            );
             (cvars, idx.header.timestamp, idx.header.size_of_image)
         }
         _ => (Vec::new(), db.exe_timestamp, db.exe_size),
@@ -281,6 +324,14 @@ mod tests {
             ctor_rva: 0x0115_5EE0,
             ref_global_rva: 0,
             value_type: crate::asaindex::CvarRustType::I32,
+            ecvf_flags: 0x60,
+            help_text: "Texture streaming pool size".to_owned(),
+            write_controller_rvas: vec![],
+            provenance: crate::provenance::ProvenanceDecision {
+                class: crate::provenance::ProvenanceClass::PoolBudget,
+                reason: "r.Streaming.* texture/mesh residency & eviction budget subsystem"
+                    .to_owned(),
+            },
         }];
         let server_cvars = vec![ResolvedCvar {
             name: "s.IoDispatcherCacheSizeMB".to_owned(),
@@ -289,6 +340,13 @@ mod tests {
             ctor_rva: 0x0101_B910,
             ref_global_rva: 0x0C1B_EA48,
             value_type: crate::asaindex::CvarRustType::I32,
+            ecvf_flags: 0,
+            help_text: "IoDispatcher cache memory size (in megabytes).".to_owned(),
+            write_controller_rvas: vec![],
+            provenance: crate::provenance::ProvenanceDecision {
+                class: crate::provenance::ProvenanceClass::SchedulingOrCache,
+                reason: "verified equivalence-preserving scheduling/HZB/async-compute/I-O cache CVar".to_owned(),
+            },
         }];
 
         let run1 = generate_sdk(&db, &classes, &client_cvars, &server_cvars, &fp).unwrap();
@@ -301,8 +359,141 @@ mod tests {
         assert!(run1.classes_rs.contains("pub const SUPER_RESOLUTION_QUALITY_LEVEL: usize = 0x0844;"));
         assert!(run1.ufuncs_rs.contains("pub const ABORT_CURRENT_MOVE_TO: u32 = 0x04F3_E450;"));
         assert!(run1.ufuncs_rs.contains("pub const SET_ENABLE_DLSS: u32 = 0x050D_F470;"));
-        assert!(run1.cvars_rs.contains("pub const fn r_streaming_pool_size() -> CvarSpec<i32>"));
+        assert!(run1
+            .cvars_rs
+            .contains("pub const fn r_streaming_pool_size() -> CvarSpec<i32, PoolBudget>"));
+        assert!(run1
+            .cvars_rs
+            .contains("pub const fn s_io_dispatcher_cache_size_mb() -> CvarSpec<i32, SchedulingOrCache>"));
         assert!(run1.mod_rs.contains("pub const SDK_CLASS_COUNT: usize = 12345;"));
+    }
+
+    #[test]
+    fn falsification_zero_blacklist_rejects_all_historical_bad_cvars_from_real_binary_and_pak() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let repo_root = manifest_dir.parent().unwrap().parent().unwrap();
+        let cfg = GenConfig::discover_defaults(repo_root);
+        let (Some(idx_path), Some(exe_path), Some(pak_path)) = (
+            cfg.client_index_path.as_deref(),
+            cfg.client_exe_path.as_deref(),
+            cfg.client_pak_path.as_deref(),
+        ) else {
+            return;
+        };
+        if !idx_path.exists() || !exe_path.exists() || !pak_path.exists() {
+            return;
+        }
+
+        let ini_gt = ShippedIniGroundTruth::load_from_pak(pak_path)
+            .expect("load shipped INIs from pakchunk0-Windows.pak");
+        assert!(
+            ini_gt.scalability_cvars.len() >= 180,
+            "expected >= 180 CVars in BaseScalability.ini + DefaultScalability.ini, got {}",
+            ini_gt.scalability_cvars.len()
+        );
+        assert!(
+            ini_gt.wildcard_engine_cvars.len() >= 50,
+            "expected >= 50 CVars in DefaultEngine.ini + WindowsEngine.ini, got {}",
+            ini_gt.wildcard_engine_cvars.len()
+        );
+
+        // ALL 17+ historical bad CVars (Wave 6+8 cuts, experimental cloud/fog flags, Niagara
+        // visibility culling, VRAM sawtooth trio, WorldPartition Z-culling, GlobalSDF/Clipmaps,
+        // RenderTargetPoolMin, Nanite/VT/SurfaceCache pool cuts, WPO LodBias).
+        let historical_bad: &[(&str, crate::asaindex::CvarRustType)] = &[
+            ("r.VolumetricCloud.EmptySpaceSkipping", crate::asaindex::CvarRustType::I32),
+            ("r.VolumetricRenderTarget.Mode", crate::asaindex::CvarRustType::I32),
+            ("r.VolumetricFog.ConservativeDepth", crate::asaindex::CvarRustType::I32),
+            ("fx.Niagara.Scalability.VisibilityCulling", crate::asaindex::CvarRustType::I32),
+            ("fx.Niagara.AllowVisibilityCullingForDynamicBounds", crate::asaindex::CvarRustType::I32),
+            ("r.Streaming.LimitPoolSizeToVRAM", crate::asaindex::CvarRustType::I32),
+            ("D3D12.AdjustTexturePoolSizeBasedOnBudget", crate::asaindex::CvarRustType::I32),
+            ("wp.Runtime.ForceRuntimeSpatialHashZCulling", crate::asaindex::CvarRustType::I32),
+            ("r.LumenScene.GlobalSDF.Resolution", crate::asaindex::CvarRustType::I32),
+            ("r.AOGlobalDistanceField.NumClipmaps", crate::asaindex::CvarRustType::I32),
+            ("r.RenderTargetPoolMin", crate::asaindex::CvarRustType::I32),
+            ("r.LumenScene.SurfaceCache.AtlasSize", crate::asaindex::CvarRustType::I32),
+            ("r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages", crate::asaindex::CvarRustType::I32),
+            ("r.Shadow.Virtual.SMRT.RayCountDirectional", crate::asaindex::CvarRustType::I32),
+            ("r.Shadow.Virtual.SMRT.RayCountLocal", crate::asaindex::CvarRustType::I32),
+            ("r.VolumetricCloud.ViewRaySampleMaxCount", crate::asaindex::CvarRustType::F32),
+            ("r.VolumetricCloud.StepSizeOnZeroConservativeDensity", crate::asaindex::CvarRustType::I32),
+            ("r.VT.PoolSizeScale", crate::asaindex::CvarRustType::F32),
+            ("r.Nanite.Streaming.StreamingPoolSize", crate::asaindex::CvarRustType::I32),
+            ("r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB", crate::asaindex::CvarRustType::I32),
+            ("r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias", crate::asaindex::CvarRustType::I32),
+            ("r.Streaming.DropMips", crate::asaindex::CvarRustType::I32),
+            ("r.Streaming.HiddenPrimitiveScale", crate::asaindex::CvarRustType::F32),
+            ("r.Streaming.FramesForFullUpdate", crate::asaindex::CvarRustType::I32),
+        ];
+
+        let idx = AsaIndexReader::open(idx_path).expect("open client .asaindex");
+        let resolved = idx.resolve_cvars(historical_bad, Some(exe_path), &ini_gt);
+        assert_eq!(
+            resolved.len(),
+            historical_bad.len(),
+            "every historical bad CVar must resolve in ArkAscended.exe"
+        );
+        for c in &resolved {
+            assert!(
+                !c.provenance.class.is_tier0_safe(),
+                "FALSIFICATION FAILURE: historical bad CVar '{}' was classified SchedulingOrCache! (reason: {})",
+                c.name,
+                c.provenance.reason
+            );
+        }
+
+        // Verify genuinely safe scheduling/HZB/async-compute/IO-cache CVars DO classify as SchedulingOrCache.
+        let safe_tier0: &[(&str, crate::asaindex::CvarRustType)] = &[
+            ("s.IoDispatcherCacheSizeMB", crate::asaindex::CvarRustType::I32),
+            ("r.HZBOcclusion", crate::asaindex::CvarRustType::I32),
+            ("r.SceneDepthHZBAsyncCompute", crate::asaindex::CvarRustType::I32),
+            ("r.VolumetricRenderTarget.PreferAsyncCompute", crate::asaindex::CvarRustType::I32),
+            ("r.VolumetricCloud.ApplyFogLate", crate::asaindex::CvarRustType::I32),
+            ("r.Lumen.WaveOps", crate::asaindex::CvarRustType::I32),
+            ("r.Lumen.AsyncCompute", crate::asaindex::CvarRustType::I32),
+            ("r.Lumen.DiffuseIndirect.AsyncCompute", crate::asaindex::CvarRustType::I32),
+            ("r.Lumen.Reflections.AsyncCompute", crate::asaindex::CvarRustType::I32),
+            ("r.LumenScene.Lighting.AsyncCompute", crate::asaindex::CvarRustType::I32),
+            ("r.LumenScene.SurfaceCache.CullUndergroundTexels", crate::asaindex::CvarRustType::I32),
+            ("r.LumenScene.SurfaceCache.MeshCardsCullFaces", crate::asaindex::CvarRustType::I32),
+            ("r.Lumen.TranslucencyReflections.HZBOcclusionTest", crate::asaindex::CvarRustType::I32),
+            ("r.Lumen.RadianceCache.SortTraceTiles", crate::asaindex::CvarRustType::I32),
+            ("r.Shadow.Virtual.Cache.InvalidateUseHZB", crate::asaindex::CvarRustType::I32),
+            ("r.Shadow.Virtual.Cache.CPUCullInvalidationsOutsideLightRadius", crate::asaindex::CvarRustType::I32),
+            ("r.Shadow.Virtual.Cache.ForceInvalidateDirectional", crate::asaindex::CvarRustType::I32),
+            ("r.Shadow.Virtual.UseReceiverMaskLocal", crate::asaindex::CvarRustType::I32),
+            ("r.Shadow.Virtual.NonNanite.UseHZB", crate::asaindex::CvarRustType::I32),
+        ];
+        let resolved_safe = idx.resolve_cvars(safe_tier0, Some(exe_path), &ini_gt);
+        assert_eq!(resolved_safe.len(), safe_tier0.len());
+        for c in &resolved_safe {
+            assert_eq!(
+                c.provenance.class,
+                crate::provenance::ProvenanceClass::SchedulingOrCache,
+                "Tier 0 CVar '{}' misclassified as {:?} ({})",
+                c.name,
+                c.provenance.class,
+                c.provenance.reason
+            );
+        }
+
+        // Verify Wildcard's runtime biome controller (`0x064D2857`) is auto-detected too!
+        let biome_cvar = idx.resolve_cvars(
+            &[("r.LumenScene.SurfaceCache.CardMaxTexelDensity", crate::asaindex::CvarRustType::F32)],
+            Some(exe_path),
+            &ini_gt,
+        );
+        assert_eq!(biome_cvar.len(), 1);
+        assert_eq!(
+            biome_cvar[0].provenance.class,
+            crate::provenance::ProvenanceClass::WildcardControlled
+        );
+        assert!(
+            biome_cvar[0].write_controller_rvas.contains(&0x064D_2857),
+            "expected biome controller 0x064D2857 in write_controller_rvas, got {:X?}",
+            biome_cvar[0].write_controller_rvas
+        );
     }
 
     #[test]

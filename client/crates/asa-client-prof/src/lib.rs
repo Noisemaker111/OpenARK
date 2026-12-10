@@ -13,6 +13,7 @@ pub mod invariants;
 pub mod mem_audit;
 pub mod mem_fixes;
 pub mod metrics;
+pub mod opt_registry;
 pub mod runtime;
 pub mod sampler;
 pub mod version_proxy;
@@ -143,6 +144,7 @@ mod win_entry {
             // Apply any payload-only byte patches (e.g. opt-in `ASA_FRAME_GEN=1` boot gate); loader-applied patches are idempotently skipped.
             crate::mem_fixes::ensure_installed_in_dllmain();
         }
+        crate::opt_registry::init_from_env();
         crate::hooks::attach_with_host(host);
         if check_gate_in_process() == GateDecision::Allowed {
             crate::runtime::ensure_started();

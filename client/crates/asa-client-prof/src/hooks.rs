@@ -351,6 +351,238 @@ pub struct VerifiedClientCvar {
     pub dlss_only: bool,
 }
 
+/// Compile-time Layer 1A Tier 0 CVar entry: ONLY constructible from `asa_sdk::CvarSpec<T, SchedulingOrCache>`.
+/// Placing any `QualityOrScalability`, `PoolBudget`, `WorldTopology`, `Experimental`, or `WildcardControlled`
+/// CVar inside `TIER0_CVAR_TABLE` fails `cargo check` at Rust compile time.
+#[derive(Debug, Clone, Copy)]
+pub struct Tier0CvarEntry {
+    inner: VerifiedClientCvar,
+    opt_id: &'static str,
+}
+
+impl Tier0CvarEntry {
+    pub const fn int(
+        domain: DomainTag,
+        opt_id: &'static str,
+        spec: asa_sdk::CvarSpec<i32, asa_sdk::SchedulingOrCache>,
+        value: i32,
+    ) -> Self {
+        Self {
+            inner: VerifiedClientCvar {
+                domain,
+                name: spec.name,
+                wrapper_rva: spec.wrapper_rva,
+                ctor_rva: spec.ctor_rva,
+                value: CvarValue::Int(value),
+                dlss_only: false,
+            },
+            opt_id,
+        }
+    }
+
+    pub const fn bool_flag(
+        domain: DomainTag,
+        opt_id: &'static str,
+        spec: asa_sdk::CvarSpec<bool, asa_sdk::SchedulingOrCache>,
+        value: bool,
+    ) -> Self {
+        Self {
+            inner: VerifiedClientCvar {
+                domain,
+                name: spec.name,
+                wrapper_rva: spec.wrapper_rva,
+                ctor_rva: spec.ctor_rva,
+                value: CvarValue::Int(if value { 1 } else { 0 }),
+                dlss_only: false,
+            },
+            opt_id,
+        }
+    }
+
+    pub const fn float(
+        domain: DomainTag,
+        opt_id: &'static str,
+        spec: asa_sdk::CvarSpec<f32, asa_sdk::SchedulingOrCache>,
+        value: f32,
+    ) -> Self {
+        Self {
+            inner: VerifiedClientCvar {
+                domain,
+                name: spec.name,
+                wrapper_rva: spec.wrapper_rva,
+                ctor_rva: spec.ctor_rva,
+                value: CvarValue::Float(value),
+                dlss_only: false,
+            },
+            opt_id,
+        }
+    }
+
+    #[inline]
+    pub const fn as_verified(&self) -> VerifiedClientCvar {
+        self.inner
+    }
+
+    #[inline]
+    pub const fn opt_id(&self) -> &'static str {
+        self.opt_id
+    }
+}
+
+/// Explicit Tier 1 (`Bounded`) CVar entry for bounded pool-stabilization, animation-budget, or
+/// Wildcard-controller overrides with a documented safe envelope.
+#[derive(Debug, Clone, Copy)]
+pub struct Tier1BoundedCvarEntry {
+    inner: VerifiedClientCvar,
+    opt_id: &'static str,
+    provenance: asa_sdk::CvarProvenanceClass,
+    envelope: &'static str,
+}
+
+impl Tier1BoundedCvarEntry {
+    pub const fn int<C: asa_sdk::CvarProvenance>(
+        domain: DomainTag,
+        opt_id: &'static str,
+        spec: asa_sdk::CvarSpec<i32, C>,
+        value: i32,
+        envelope: &'static str,
+    ) -> Self {
+        Self {
+            inner: VerifiedClientCvar {
+                domain,
+                name: spec.name,
+                wrapper_rva: spec.wrapper_rva,
+                ctor_rva: spec.ctor_rva,
+                value: CvarValue::Int(value),
+                dlss_only: false,
+            },
+            opt_id,
+            provenance: C::CLASS,
+            envelope,
+        }
+    }
+
+    pub const fn float<C: asa_sdk::CvarProvenance>(
+        domain: DomainTag,
+        opt_id: &'static str,
+        spec: asa_sdk::CvarSpec<f32, C>,
+        value: f32,
+        envelope: &'static str,
+    ) -> Self {
+        Self {
+            inner: VerifiedClientCvar {
+                domain,
+                name: spec.name,
+                wrapper_rva: spec.wrapper_rva,
+                ctor_rva: spec.ctor_rva,
+                value: CvarValue::Float(value),
+                dlss_only: false,
+            },
+            opt_id,
+            provenance: C::CLASS,
+            envelope,
+        }
+    }
+
+    #[inline]
+    pub const fn as_verified(&self) -> VerifiedClientCvar {
+        self.inner
+    }
+
+    #[inline]
+    pub const fn opt_id(&self) -> &'static str {
+        self.opt_id
+    }
+
+    #[inline]
+    pub const fn provenance(&self) -> asa_sdk::CvarProvenanceClass {
+        self.provenance
+    }
+
+    #[inline]
+    pub const fn envelope(&self) -> &'static str {
+        self.envelope
+    }
+}
+
+/// Explicit Tier 2 (`OptIn`) CVar entry for user-requested upscaling/frame-generation features
+/// (`ASA_CLIENT_DLSS` Quality 66.7%, `ASA_FRAME_GEN=1` FSR 3.1 FI + Reflex).
+#[derive(Debug, Clone, Copy)]
+pub struct Tier2OptInCvarEntry {
+    inner: VerifiedClientCvar,
+    opt_id: &'static str,
+    provenance: asa_sdk::CvarProvenanceClass,
+    opt_in_flag: &'static str,
+}
+
+impl Tier2OptInCvarEntry {
+    pub const fn int<C: asa_sdk::CvarProvenance>(
+        domain: DomainTag,
+        opt_id: &'static str,
+        spec: asa_sdk::CvarSpec<i32, C>,
+        value: i32,
+        dlss_only: bool,
+        opt_in_flag: &'static str,
+    ) -> Self {
+        Self {
+            inner: VerifiedClientCvar {
+                domain,
+                name: spec.name,
+                wrapper_rva: spec.wrapper_rva,
+                ctor_rva: spec.ctor_rva,
+                value: CvarValue::Int(value),
+                dlss_only,
+            },
+            opt_id,
+            provenance: C::CLASS,
+            opt_in_flag,
+        }
+    }
+
+    pub const fn float<C: asa_sdk::CvarProvenance>(
+        domain: DomainTag,
+        opt_id: &'static str,
+        spec: asa_sdk::CvarSpec<f32, C>,
+        value: f32,
+        dlss_only: bool,
+        opt_in_flag: &'static str,
+    ) -> Self {
+        Self {
+            inner: VerifiedClientCvar {
+                domain,
+                name: spec.name,
+                wrapper_rva: spec.wrapper_rva,
+                ctor_rva: spec.ctor_rva,
+                value: CvarValue::Float(value),
+                dlss_only,
+            },
+            opt_id,
+            provenance: C::CLASS,
+            opt_in_flag,
+        }
+    }
+
+    #[inline]
+    pub const fn as_verified(&self) -> VerifiedClientCvar {
+        self.inner
+    }
+
+    #[inline]
+    pub const fn opt_id(&self) -> &'static str {
+        self.opt_id
+    }
+
+    #[inline]
+    pub const fn provenance(&self) -> asa_sdk::CvarProvenanceClass {
+        self.provenance
+    }
+
+    #[inline]
+    pub const fn opt_in_flag(&self) -> &'static str {
+        self.opt_in_flag
+    }
+}
+
 /// Direct `.data` wrapper RVAs for key CVars read into telemetry snapshots.
 /// Non-table telemetry constants pull directly from `asa_sdk::cvars::client::*`; table-referenced constants
 /// keep literal mirrors required by `asatool lint cvar`'s static text parser and are compile-time asserted
@@ -459,390 +691,328 @@ const _: () = {
     assert!(cvar_rvas::ANIM_BUDGET_FORCE_WAKE_TICK == s::A_BUDGET_FORCE_TICK_WHEN_COMPONENT_EXITS_OFF_SCREEN.wrapper_rva);
 };
 
-/// Complete binary-verified UE 5.8.3 Zero-Downgrade `[!CanSee]` + DLSS Quality CVar enforcement table.
-/// Every `wrapper_rva` & `ctor_rva` is verified directly from `ArkAscended.exe` (`asatool cvar client`).
-/// Note: `r.EarlyZPassMovable` was removed in UE 5.8.3 and is intentionally excluded; Clouds, Lumen, VSM & Nanite stay 100% ON.
-pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
-    // Domain 1: DATA (zero camera-turn texture/mesh thrashing; keep VRAM/IO caches warm without PCIe spill)
-    // Removed from CLIENT_CVAR_TABLE after live proxy proof (25.35 GB re-read in 3 min!):
-    // - `r.Streaming.DropMips=2` (evicted every behind-camera mip immediately, forcing 140 MB/s re-stream loops)
-    // - `r.Streaming.MaxTempMemoryAllowed=24` (throttled texture re-upload queue on camera turn)
-    // - `r.RenderTargetPoolMin=128` (below stock 400 MB, causing constant RT reallocation)
-    // - `r.Streaming.PoolSizeForMeshes=768` (evicted models/meshes behind camera on every turn)
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "r.Streaming.HiddenPrimitiveScale",
-        wrapper_rva: cvar_rvas::STREAMING_HIDDEN_PRIM_SCALE,
-        ctor_rva: 0x0115_6310,
-        value: CvarValue::Float(0.75),
-        dlss_only: false,
-    },
-    // Keep healthy 3200 MB texture streaming pool headroom for dense Tek bases & multi-biome sweeps.
-    // Removed quality/pool/biome-risk cuts (enforced permanently by `asatool lint cvar` `CVAR_QUALITY_OR_BIOME_CUT`):
-    // - `r.VT.PoolSizeScale=0.75` (stock=1.0; blurry landscape tiles on fast Wyvern/Tek-suit flight)
-    // - `r.Nanite.Streaming.StreamingPoolSize=256` & `CoarseStreamingMeshMemoryPoolSizeInMB=64` (stock=512/220; coarse-mesh pop in dense bases/Aberration/Gen2)
-    // - `r.RenderTargetPoolMin=200` (binary stock=400 MB; transient RT reallocation churn)
-    // - `r.AOGlobalDistanceField.NumClipmaps=4` (Wildcard=5; halves distant GlobalSDF GI range in open/skybox/space)
-    // - `wp.Runtime.ForceRuntimeSpatialHashZCulling=1` (stock=-1; vertical Z-culling breaks caves, deep ocean, and Gen2 Space strata)
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "r.Streaming.PoolSize",
-        wrapper_rva: cvar_rvas::STREAMING_POOL_SIZE,
-        ctor_rva: 0x0115_5EE0,
-        value: CvarValue::Int(3200),
-        dlss_only: false,
-    },
-    // Removed `r.Streaming.FramesForFullUpdate=1` (stock=5) and fixed `r.Streaming.LimitPoolSizeToVRAM` to 0 (stock=0):
-    // Binary proof at `0x036702E3` (`FRenderAssetStreamingMipCalcTask::UpdateBudget`): when `LimitPoolSizeToVRAM=1`,
-    // UE5 overwrites `PoolBudget` every frame with `min(PoolSize, DedicatedVRAM - NonStreaming - RTs - Lumen - VSM - Nanite)`
-    // (~1,450 MB on 8 GB RTX 3070), ignoring `PoolSize=3200` and oscillating wildly as RTs/Lumen fluctuate, driving a
-    // 200-260 MB/s `.ubulk` eviction/re-stream loop (800-1000 x 256 KiB reads/s) with visible texture pop-in!
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "r.Streaming.LimitPoolSizeToVRAM",
-        wrapper_rva: cvar_rvas::STREAMING_LIMIT_TO_VRAM,
-        ctor_rva: 0x0115_6500,
-        value: CvarValue::Int(0),
-        dlss_only: false,
-    },
-    // Binary proof at `0x04981091` + `0x04981199..0x049812CF` (`FD3D12DynamicRHI::RHIGetTextureMemoryStats`):
-    // Stock `D3D12.AdjustTexturePoolSizeBasedOnBudget=1` compares `CurrentUsage` against `0.90 * Budget`
-    // (~5,922 MB on an 8 GB RTX 3070). Crossing 5,922 MB by even 1 MB slashes `TexturePoolSize` by
-    // `-(0.05 * 0.90 * Budget + OverBudget)` (~300 MB/tick!), evicting 1+ GB of textures (`alloc: 1688 -> 382 MB`)
-    // and triggering an infinite 114-260 MB/s `.ubulk` sawtooth reload loop. Disabling it keeps `PoolSize`
-    // steady so visible textures stay resident instead of popping in and out!
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "D3D12.AdjustTexturePoolSizeBasedOnBudget",
-        wrapper_rva: cvar_rvas::D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET,
-        ctor_rva: 0x0122_5FC0,
-        value: CvarValue::Int(0),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "s.IoDispatcherCacheSizeMB",
-        wrapper_rva: cvar_rvas::IO_DISPATCHER_CACHE_MB,
-        ctor_rva: 0x0101_BC50,
-        value: CvarValue::Int(64),
-        dlss_only: false,
-    },
-    // Domain 3: COMPUTATIONS (Lumen SurfaceCache, VSM invalidation, Niagara visibility)
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.LumenScene.SurfaceCache.CullUndergroundTexels",
-        wrapper_rva: cvar_rvas::LUMEN_CULL_UNDERGROUND,
-        ctor_rva: 0x011B_9780,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.LumenScene.SurfaceCache.MeshCardsCullFaces",
-        wrapper_rva: cvar_rvas::LUMEN_MESHCARDS_CULL_FACES,
-        ctor_rva: 0x011A_DB20,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.LumenScene.SurfaceCache.Feedback",
-        wrapper_rva: cvar_rvas::LUMEN_FEEDBACK,
-        ctor_rva: 0x011B_9940,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.Shadow.Virtual.Cache.InvalidateUseHZB",
-        wrapper_rva: cvar_rvas::VSM_INVALIDATE_HZB,
-        ctor_rva: 0x011F_54C0,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.Shadow.Virtual.Cache.CPUCullInvalidationsOutsideLightRadius",
-        wrapper_rva: cvar_rvas::VSM_CPU_CULL_LIGHT_RADIUS,
-        ctor_rva: 0x011F_5940,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    // Removed from CLIENT_CVAR_TABLE after live + binary audit:
-    // - `r.Shadow.Virtual.Clipmap.WPODisableDistance`: binary ctor `0x011F6580` confirms stock default is already `1`.
-    // - `fx.Niagara.Scalability.VisibilityCulling` & `fx.Niagara.AllowVisibilityCullingForDynamicBounds`:
-    //   cull ASA's dynamic-bounds Niagara foliage/fluid sims (freezing plants/grass); leave at Wildcard stock.
-    // Domain 4: GRAPHICS (Unified GPU HZB + Async Compute + DLSS Quality; Clouds/Lumen/VSM/Nanite ALL ON)
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.HZBOcclusion",
-        wrapper_rva: cvar_rvas::HZB_OCCLUSION,
-        ctor_rva: 0x011D_CE40,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.SceneDepthHZBAsyncCompute",
-        wrapper_rva: cvar_rvas::SCENE_DEPTH_HZB_ASYNC,
-        ctor_rva: 0x0118_D170,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    // Removed from CLIENT_CVAR_TABLE after live + binary audit:
-    // - `r.VolumetricCloud.EmptySpaceSkipping`: UE5 help string says EXPERIMENTAL (stock=0); causes blocky blue 4x4 cloud tiles.
-    // - `r.VolumetricRenderTarget.Mode`: setting 0 downgrades Wildcard's stock half-res Mode=1 to quarter-res 4x4 tiles.
-    // - `r.VolumetricFog.ConservativeDepth`: UE5 help string (`0x011F91B0`) says `[Experimental]`.
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.VolumetricRenderTarget.PreferAsyncCompute",
-        wrapper_rva: cvar_rvas::CLOUD_PREFER_ASYNC,
-        ctor_rva: 0x011F_A510,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.VolumetricCloud.ApplyFogLate",
-        wrapper_rva: cvar_rvas::CLOUD_APPLY_FOG_LATE,
-        ctor_rva: 0x011F_7660,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.Lumen.WaveOps",
-        wrapper_rva: cvar_rvas::LUMEN_WAVE_OPS,
-        ctor_rva: 0x011A_B8D0,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.Lumen.AsyncCompute",
-        wrapper_rva: cvar_rvas::LUMEN_ASYNC_COMPUTE,
-        ctor_rva: 0x011A_B870,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.Lumen.DiffuseIndirect.AsyncCompute",
-        wrapper_rva: cvar_rvas::LUMEN_DIFFUSE_ASYNC,
-        ctor_rva: 0x011A_C110,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.Lumen.Reflections.AsyncCompute",
-        wrapper_rva: cvar_rvas::LUMEN_REFL_ASYNC,
-        ctor_rva: 0x011B_0860,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.LumenScene.Lighting.AsyncCompute",
-        wrapper_rva: cvar_rvas::LUMEN_LIGHTING_ASYNC,
-        ctor_rva: 0x011B_4BE0,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.Lumen.TranslucencyReflections.HZBOcclusionTest",
-        wrapper_rva: cvar_rvas::LUMEN_TRANSLUCENCY_HZB,
-        ctor_rva: 0x011B_9EA0,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.Shadow.Virtual.NonNanite.UseHZB",
-        wrapper_rva: cvar_rvas::VSM_NON_NANITE_HZB,
-        ctor_rva: 0x011F_3760,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    // Wave 5B & 6A Zero-Downgrade GPU Optimization CVars (gated by `ASA_GPU_OPTS=1`, default ON; `ASA_GPU_OPTS=0` disables for A/B!)
-    // Binary proof at `0x011F5F5B`: Wildcard hardcoded `r.Shadow.Virtual.Cache.ForceInvalidateDirectional = 1`
-    // (UE5 stock is `0`), wiping 100% of directional VSM static shadow pages every single frame (`vsm_cache_valid=0`).
-    // Combined with Wave 5A VSM Directional Sun Hysteresis Snap (`0x04201710`), setting this back to UE5 stock `0`
-    // unlocks true ~98.8% VSM static shadow page caching for terrain/rocks/structures with zero visual downgrade!
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.Shadow.Virtual.Cache.ForceInvalidateDirectional",
-        wrapper_rva: cvar_rvas::VSM_FORCE_INVALIDATE_DIRECTIONAL,
-        ctor_rva: 0x011F_5F50,
-        value: CvarValue::Int(0),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.Shadow.Virtual.UseReceiverMaskLocal",
-        wrapper_rva: cvar_rvas::VSM_RECEIVER_MASK_LOCAL,
-        ctor_rva: 0x011F_4240,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.Lumen.RadianceCache.SortTraceTiles",
-        wrapper_rva: cvar_rvas::LUMEN_RADIANCE_CACHE_SORT_TILES,
-        ctor_rva: 0x011A_E430,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    // Pure async-compute scheduling win (restores UE5 stock async-compute FFT bloom; Wildcard forced 0).
-    // Removed quality/sampling/atlas cuts (enforced permanently by `asatool lint cvar` `CVAR_QUALITY_OR_BIOME_CUT`):
-    // - `r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias=0` (binary stock=3; breaks low-angle dusk/redwood shadows)
-    // - `r.Shadow.Virtual.SMRT.RayCountDirectional=4` (binary stock=7; noisy/banded penumbras in redwoods/dusk/space)
-    // - `r.VolumetricCloud.StepSizeOnZeroConservativeDensity=4` & `ViewRaySampleMaxCount=128` (binary stock=1/768; slices/bands clouds during flight or from space)
-    // - `r.LumenScene.SurfaceCache.AtlasSize=2048` (binary stock=4096; black GI bounce in dense Tek bases & Aberration caves)
-    // - `r.LumenScene.GlobalSDF.Resolution=128` (binary `.data` stock=252; GI light leaks in caves & Tek bases)
-    // - `r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages=64` (binary `.data` stock=256; 4x faster GI eviction/flashing on camera turns)
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.Bloom.AsyncCompute",
-        wrapper_rva: cvar_rvas::BLOOM_ASYNC_COMPUTE,
-        ctor_rva: 0x011C_EA10,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    // Domain 5: ANIMATIONS (UE 5.8.3 Animation Budget Allocator + 0-frame wake)
-    VerifiedClientCvar {
-        domain: DomainTag::Animations,
-        name: "a.URO.Enable",
-        wrapper_rva: cvar_rvas::ANIM_URO_ENABLE,
-        ctor_rva: 0x010E_A960,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Animations,
-        name: "a.Budget.Enabled",
-        wrapper_rva: cvar_rvas::ANIM_BUDGET_ENABLED,
-        ctor_rva: 0x0138_DBB0,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Animations,
-        name: "a.Budget.ComponentsWithZeroSigAreNonRendered",
-        wrapper_rva: cvar_rvas::ANIM_BUDGET_ZERO_SIG_NON_RENDERED,
-        ctor_rva: 0x0138_DD90,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Animations,
-        name: "a.Budget.MaintainReduceWorkWhenOffScreen",
-        wrapper_rva: cvar_rvas::ANIM_BUDGET_MAINTAIN_OFFSCREEN,
-        ctor_rva: 0x0138_DCA0,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Animations,
-        name: "a.Budget.ForceTickWhenComponentExitsOffScreen",
-        wrapper_rva: cvar_rvas::ANIM_BUDGET_FORCE_WAKE_TICK,
-        ctor_rva: 0x0138_DE80,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    // Tensor-core DLSS Quality lock (active when `dlss_quality_lock == true`)
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.NGX.DLSS.Enable",
-        wrapper_rva: cvar_rvas::NGX_DLSS_ENABLE,
-        ctor_rva: 0x0123_F010,
-        value: CvarValue::Int(1),
-        dlss_only: true,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.NGX.DLSS.Preset",
-        wrapper_rva: cvar_rvas::NGX_DLSS_PRESET,
-        ctor_rva: 0x0123_F070,
-        value: CvarValue::Int(3),
-        dlss_only: true,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.TemporalAA.Upscaler",
-        wrapper_rva: cvar_rvas::TAA_UPSCALER,
-        ctor_rva: 0x011D_3A10,
-        value: CvarValue::Int(1),
-        dlss_only: true,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.TemporalAA.Upsampling",
-        wrapper_rva: cvar_rvas::TAA_UPSAMPLING,
-        ctor_rva: 0x0114_6FE0,
-        value: CvarValue::Int(1),
-        dlss_only: true,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.ScreenPercentage",
-        wrapper_rva: cvar_rvas::SCREEN_PERCENTAGE,
-        ctor_rva: 0x0110_68D0,
-        value: CvarValue::Float(66.7),
-        dlss_only: true,
-    },
+/// Layer 1A Tier 0 (`Exact`) CVar table — COMPILE-TIME ENFORCED to accept ONLY
+/// `asa_sdk::CvarSpec<T, SchedulingOrCache>`. Any scalability, quality, pool-budget,
+/// world-topology, experimental, or Wildcard-controlled CVar fails `cargo check` here!
+pub const TIER0_CVAR_TABLE: &[Tier0CvarEntry] = &[
+    // Domain 1: DATA — pure I/O decompression cache (never evicts GPU resources)
+    Tier0CvarEntry::int(
+        DomainTag::Data,
+        crate::opt_registry::ids::CVAR_TIER0_IO_CACHE,
+        asa_sdk::cvars::client::S_IO_DISPATCHER_CACHE_SIZE_MB,
+        64,
+    ),
+    // Domain 3: COMPUTATIONS — Lumen SurfaceCache culling & VSM HZB/cache invalidation
+    Tier0CvarEntry::int(
+        DomainTag::Computations,
+        crate::opt_registry::ids::CVAR_TIER0_LUMEN_SURFACE_CULL,
+        asa_sdk::cvars::client::R_LUMEN_SCENE_SURFACE_CACHE_CULL_UNDERGROUND_TEXELS,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Computations,
+        crate::opt_registry::ids::CVAR_TIER0_LUMEN_SURFACE_CULL,
+        asa_sdk::cvars::client::R_LUMEN_SCENE_SURFACE_CACHE_MESH_CARDS_CULL_FACES,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Computations,
+        crate::opt_registry::ids::CVAR_TIER0_VSM_HZB_AND_CACHE,
+        asa_sdk::cvars::client::R_SHADOW_VIRTUAL_CACHE_INVALIDATE_USE_HZB,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Computations,
+        crate::opt_registry::ids::CVAR_TIER0_VSM_HZB_AND_CACHE,
+        asa_sdk::cvars::client::R_SHADOW_VIRTUAL_CACHE_CPU_CULL_INVALIDATIONS_OUTSIDE_LIGHT_RADIUS,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Computations,
+        crate::opt_registry::ids::CVAR_TIER0_VSM_HZB_AND_CACHE,
+        asa_sdk::cvars::client::R_SHADOW_VIRTUAL_CACHE_FORCE_INVALIDATE_DIRECTIONAL,
+        0,
+    ),
+    // Domain 4: GRAPHICS — HZB occlusion, Async Compute queues, WaveOps, VSM receiver mask, tile sort
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_HZB,
+        asa_sdk::cvars::client::R_HZB_OCCLUSION,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_HZB,
+        asa_sdk::cvars::client::R_SCENE_DEPTH_HZB_ASYNC_COMPUTE,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_CLOUDS_ASYNC,
+        asa_sdk::cvars::client::R_VOLUMETRIC_RENDER_TARGET_PREFER_ASYNC_COMPUTE,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_CLOUDS_ASYNC,
+        asa_sdk::cvars::client::R_VOLUMETRIC_CLOUD_APPLY_FOG_LATE,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
+        asa_sdk::cvars::client::R_LUMEN_WAVE_OPS,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
+        asa_sdk::cvars::client::R_LUMEN_ASYNC_COMPUTE,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
+        asa_sdk::cvars::client::R_LUMEN_DIFFUSE_INDIRECT_ASYNC_COMPUTE,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
+        asa_sdk::cvars::client::R_LUMEN_REFLECTIONS_ASYNC_COMPUTE,
+        1,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
+        asa_sdk::cvars::client::R_LUMEN_SCENE_LIGHTING_ASYNC_COMPUTE,
+        1,
+    ),
+    Tier0CvarEntry::bool_flag(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
+        asa_sdk::cvars::client::R_LUMEN_TRANSLUCENCY_REFLECTIONS_HZB_OCCLUSION_TEST,
+        true,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_VSM_HZB_AND_CACHE,
+        asa_sdk::cvars::client::R_SHADOW_VIRTUAL_NON_NANITE_USE_HZB,
+        1,
+    ),
+    Tier0CvarEntry::bool_flag(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_VSM_HZB_AND_CACHE,
+        asa_sdk::cvars::client::R_SHADOW_VIRTUAL_USE_RECEIVER_MASK_LOCAL,
+        true,
+    ),
+    Tier0CvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
+        asa_sdk::cvars::client::R_LUMEN_RADIANCE_CACHE_SORT_TRACE_TILES,
+        1,
+    ),
 ];
 
-/// Opt-in FSR 3.1 Frame Generation + NVIDIA Streamline Reflex CVar table.
+/// Layer 1A Tier 1 (`Bounded`) CVar table — explicitly separated from Tier 0 so pool-stabilization,
+/// animation-budget, and Wildcard-controller overrides carry documented safe envelopes and can be
+/// toggled independently via `opt_registry`.
+pub const TIER1_BOUNDED_CVAR_TABLE: &[Tier1BoundedCvarEntry] = &[
+    // Domain 1: DATA — VRAM pool stabilization (defeats 259 MB/s DXGI/VRAM sawtooth loop)
+    Tier1BoundedCvarEntry::float(
+        DomainTag::Data,
+        crate::opt_registry::ids::CVAR_TIER1_STREAMING_POOL,
+        asa_sdk::cvars::client::R_STREAMING_HIDDEN_PRIMITIVE_SCALE,
+        0.75,
+        "keep hidden mips >=0.5 (stock 0.5, 0.75 avoids camera-turn pop-in)",
+    ),
+    Tier1BoundedCvarEntry::int(
+        DomainTag::Data,
+        crate::opt_registry::ids::CVAR_TIER1_STREAMING_POOL,
+        asa_sdk::cvars::client::R_STREAMING_POOL_SIZE,
+        3200,
+        "healthy >=2600 MB texture streaming pool for dense bases & multi-biome sweeps",
+    ),
+    Tier1BoundedCvarEntry::int(
+        DomainTag::Data,
+        crate::opt_registry::ids::CVAR_TIER1_STREAMING_POOL,
+        asa_sdk::cvars::client::R_STREAMING_LIMIT_POOL_SIZE_TO_VRAM,
+        0,
+        "stock=0; prevents UpdateBudget 0x036702E3 from overriding PoolSize with oscillating free VRAM",
+    ),
+    Tier1BoundedCvarEntry::int(
+        DomainTag::Data,
+        crate::opt_registry::ids::CVAR_TIER1_STREAMING_POOL,
+        asa_sdk::cvars::client::D3D12_ADJUST_TEXTURE_POOL_SIZE_BASED_ON_BUDGET,
+        0,
+        "prevents RHIGetTextureMemoryStats 0x04981199 -300MB/tick pool slash sawtooth loop",
+    ),
+    // Domain 3/4: Wildcard-controller-touched scheduling CVars
+    Tier1BoundedCvarEntry::int(
+        DomainTag::Computations,
+        crate::opt_registry::ids::CVAR_TIER1_LUMEN_FEEDBACK,
+        asa_sdk::cvars::client::R_LUMEN_SCENE_SURFACE_CACHE_FEEDBACK,
+        1,
+        "restores UE5 SurfaceCache feedback outside cutscene helper 0x0928E080",
+    ),
+    Tier1BoundedCvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::CVAR_TIER1_BLOOM_ASYNC,
+        asa_sdk::cvars::client::R_BLOOM_ASYNC_COMPUTE,
+        1,
+        "restores UE5 stock async-compute FFT bloom (Wildcard 0x06492B70 forces 0)",
+    ),
+    // Domain 5: ANIMATIONS — UE 5.8.3 Animation Budget Allocator + 0-frame wake
+    Tier1BoundedCvarEntry::int(
+        DomainTag::Animations,
+        crate::opt_registry::ids::CVAR_TIER1_ANIM_BUDGET,
+        asa_sdk::cvars::client::A_URO_ENABLE,
+        1,
+        "bounded off-screen animation update-rate optimization",
+    ),
+    Tier1BoundedCvarEntry::int(
+        DomainTag::Animations,
+        crate::opt_registry::ids::CVAR_TIER1_ANIM_BUDGET,
+        asa_sdk::cvars::client::A_BUDGET_ENABLED,
+        1,
+        "bounded UE 5.8.3 animation budget allocator",
+    ),
+    Tier1BoundedCvarEntry::int(
+        DomainTag::Animations,
+        crate::opt_registry::ids::CVAR_TIER1_ANIM_BUDGET,
+        asa_sdk::cvars::client::A_BUDGET_COMPONENTS_WITH_ZERO_SIG_ARE_NON_RENDERED,
+        1,
+        "zero-significance off-screen skeletal components skip bone eval",
+    ),
+    Tier1BoundedCvarEntry::int(
+        DomainTag::Animations,
+        crate::opt_registry::ids::CVAR_TIER1_ANIM_BUDGET,
+        asa_sdk::cvars::client::A_BUDGET_MAINTAIN_REDUCE_WORK_WHEN_OFF_SCREEN,
+        1,
+        "reduces off-screen skeletal work while preserving wake invariant",
+    ),
+    Tier1BoundedCvarEntry::int(
+        DomainTag::Animations,
+        crate::opt_registry::ids::CVAR_TIER1_ANIM_BUDGET,
+        asa_sdk::cvars::client::A_BUDGET_FORCE_TICK_WHEN_COMPONENT_EXITS_OFF_SCREEN,
+        1,
+        "enforces 0-frame bone refresh on Unseen->PRIMARY wake transition",
+    ),
+];
+
+/// Layer 1A Tier 2 (`OptIn`) Tensor-core DLSS Quality CVar table (active when `dlss_quality_lock == true`).
+pub const TIER2_OPT_IN_CVAR_TABLE: &[Tier2OptInCvarEntry] = &[
+    Tier2OptInCvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::HOOK_DLSS_QUALITY_LOCK,
+        asa_sdk::cvars::client::R_NGX_DLSS_ENABLE,
+        1,
+        true,
+        "ASA_CLIENT_DLSS",
+    ),
+    Tier2OptInCvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::HOOK_DLSS_QUALITY_LOCK,
+        asa_sdk::cvars::client::R_NGX_DLSS_PRESET,
+        3,
+        true,
+        "ASA_CLIENT_DLSS",
+    ),
+    Tier2OptInCvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::HOOK_DLSS_QUALITY_LOCK,
+        asa_sdk::cvars::client::R_TEMPORAL_AA_UPSCALER,
+        1,
+        true,
+        "ASA_CLIENT_DLSS",
+    ),
+    Tier2OptInCvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::HOOK_DLSS_QUALITY_LOCK,
+        asa_sdk::cvars::client::R_TEMPORAL_AA_UPSAMPLING,
+        1,
+        true,
+        "ASA_CLIENT_DLSS",
+    ),
+    Tier2OptInCvarEntry::float(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::HOOK_DLSS_QUALITY_LOCK,
+        asa_sdk::cvars::client::R_SCREEN_PERCENTAGE,
+        66.7,
+        true,
+        "ASA_CLIENT_DLSS",
+    ),
+];
+
+/// Opt-in Tier 2 FSR 3.1 Frame Generation + NVIDIA Streamline Reflex CVar table.
 /// STRICTLY gated by `ASA_FRAME_GEN=1` (default OFF = `0` — NEVER enforced during native runs!).
-pub const FRAME_GEN_CVAR_TABLE: &[VerifiedClientCvar] = &[
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.FidelityFX.FI.Enabled",
-        wrapper_rva: cvar_rvas::FSR_FI_ENABLE,
-        ctor_rva: 0x0124_0DB0,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.FidelityFX.FI.OverrideSwapChainDX12",
-        wrapper_rva: cvar_rvas::FSR_FI_OVERRIDE_SWAPCHAIN_DX12,
-        ctor_rva: 0x0124_1050,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.FidelityFX.FI.UpdateGlobalFrameTime",
-        wrapper_rva: cvar_rvas::FSR_FI_UPDATE_GLOBAL_FRAME_TIME,
-        ctor_rva: 0x0124_0E70,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "t.Streamline.Reflex.Enable",
-        wrapper_rva: cvar_rvas::REFLEX_ENABLE,
-        ctor_rva: 0x0124_23B0,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "t.Streamline.Reflex.Mode",
-        wrapper_rva: cvar_rvas::REFLEX_MODE,
-        ctor_rva: 0x0124_2520,
-        value: CvarValue::Int(1),
-        dlss_only: false,
-    },
+pub const FRAME_GEN_CVAR_TABLE: &[Tier2OptInCvarEntry] = &[
+    Tier2OptInCvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::HOOK_FSR_FRAME_GEN,
+        asa_sdk::cvars::client::R_FIDELITY_FX_FI_ENABLED,
+        1,
+        false,
+        "ASA_FRAME_GEN",
+    ),
+    Tier2OptInCvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::HOOK_FSR_FRAME_GEN,
+        asa_sdk::cvars::client::R_FIDELITY_FX_FI_OVERRIDE_SWAP_CHAIN_DX12,
+        1,
+        false,
+        "ASA_FRAME_GEN",
+    ),
+    Tier2OptInCvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::HOOK_FSR_FRAME_GEN,
+        asa_sdk::cvars::client::R_FIDELITY_FX_FI_UPDATE_GLOBAL_FRAME_TIME,
+        1,
+        false,
+        "ASA_FRAME_GEN",
+    ),
+    Tier2OptInCvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::HOOK_FSR_FRAME_GEN,
+        asa_sdk::cvars::client::T_STREAMLINE_REFLEX_ENABLE,
+        1,
+        false,
+        "ASA_FRAME_GEN",
+    ),
+    Tier2OptInCvarEntry::int(
+        DomainTag::Graphics,
+        crate::opt_registry::ids::HOOK_FSR_FRAME_GEN,
+        asa_sdk::cvars::client::T_STREAMLINE_REFLEX_MODE,
+        1,
+        false,
+        "ASA_FRAME_GEN",
+    ),
 ];
 
-/// Validate the entire compiled client CVar table against Jon's Zero-Downgrade Alignment Rule.
+/// Iterate all non-FrameGen CVar entries across Tier 0, Tier 1 Bounded, and Tier 2 DLSS tables
+/// paired with their `opt_registry` ID.
+pub fn iter_default_cvar_entries() -> impl Iterator<Item = (VerifiedClientCvar, &'static str)> {
+    TIER0_CVAR_TABLE
+        .iter()
+        .map(|e| (e.as_verified(), e.opt_id()))
+        .chain(
+            TIER1_BOUNDED_CVAR_TABLE
+                .iter()
+                .map(|e| (e.as_verified(), e.opt_id())),
+        )
+        .chain(
+            TIER2_OPT_IN_CVAR_TABLE
+                .iter()
+                .map(|e| (e.as_verified(), e.opt_id())),
+        )
+}
+
+/// Validate all compiled client CVar tables against Jon's Zero-Downgrade Alignment Rule.
 pub fn validate_client_cvar_table() -> Result<(), String> {
-    let mut specs = Vec::with_capacity(CLIENT_CVAR_TABLE.len());
-    for c in CLIENT_CVAR_TABLE {
+    let mut specs = Vec::with_capacity(
+        TIER0_CVAR_TABLE.len() + TIER1_BOUNDED_CVAR_TABLE.len() + TIER2_OPT_IN_CVAR_TABLE.len(),
+    );
+    for (c, _opt_id) in iter_default_cvar_entries() {
         let val_str = match c.value {
             CvarValue::Int(0) => "0",
             CvarValue::Int(1) => "1",
@@ -1802,9 +1972,12 @@ mod win_hooks {
         let dlss_sup = unsafe { is_dlss_supported_flag(base) };
         SNAP_DLSS_SUPPORTED.store(dlss_sup, Ordering::Release);
 
-        if hooks_on {
+        if hooks_on && crate::opt_registry::is_enabled(crate::opt_registry::ids::HOOKS_ROOT) {
             let gpu_opts_on = crate::gpu_opts::is_gpu_opts_enabled_runtime();
-            for spec in CLIENT_CVAR_TABLE {
+            for (spec, opt_id) in iter_default_cvar_entries() {
+                if !crate::opt_registry::is_enabled(opt_id) {
+                    continue;
+                }
                 if spec.dlss_only && !dlss_lock {
                     continue;
                 }
@@ -1890,7 +2063,8 @@ mod win_hooks {
             }
             // Opt-in FSR 3.1 Frame Generation + NVIDIA Reflex (ONLY when `ASA_FRAME_GEN=1`!)
             if FRAME_GEN_ACTIVE.load(Ordering::Acquire) {
-                for spec in FRAME_GEN_CVAR_TABLE {
+                for entry in FRAME_GEN_CVAR_TABLE {
+                    let spec = entry.as_verified();
                     let icvar = unsafe { cvar_ptr(base, spec.wrapper_rva) };
                     if icvar.is_null() {
                         continue;
@@ -3179,9 +3353,14 @@ mod tests {
     #[test]
     fn client_cvar_table_passes_zero_downgrade_validator_and_has_unique_rv_as() {
         assert!(validate_client_cvar_table().is_ok());
-        assert!(CLIENT_CVAR_TABLE.len() >= 30);
+        assert!(TIER0_CVAR_TABLE.len() >= 18);
+        let all_cvars: Vec<VerifiedClientCvar> = iter_default_cvar_entries()
+            .map(|(c, _)| c)
+            .chain(FRAME_GEN_CVAR_TABLE.iter().map(|e| e.as_verified()))
+            .collect();
+        assert!(all_cvars.len() >= 35);
 
-        // Explicitly prove removed visual-bug / experimental / quality-cut / biome-risk CVars stay OUT of CLIENT_CVAR_TABLE.
+        // Explicitly prove removed visual-bug / experimental / quality-cut / biome-risk CVars stay OUT of all tables.
         let banned = [
             "r.EarlyZPassMovable",
             "r.VolumetricCloud.EmptySpaceSkipping",
@@ -3207,11 +3386,11 @@ mod tests {
 
         let mut names = HashSet::new();
         let mut wrappers = HashSet::new();
-        for c in CLIENT_CVAR_TABLE.iter().chain(FRAME_GEN_CVAR_TABLE.iter()) {
+        for c in &all_cvars {
             for b in banned {
                 assert!(
                     !c.name.eq_ignore_ascii_case(b),
-                    "CVar '{}' must NOT be in CLIENT_CVAR_TABLE",
+                    "CVar '{}' must NOT be in any client CVar table",
                     b
                 );
             }
@@ -3509,7 +3688,10 @@ mod tests {
 
         // 3. Verify EVERY CVar ctor function actually references its claimed `.data` wrapper_rva!
         // Scans the 256-byte ctor body for RIP-relative disp32 resolving to `wrapper_rva` (or `wrapper_rva + 8`).
-        for c in CLIENT_CVAR_TABLE.iter().chain(FRAME_GEN_CVAR_TABLE.iter()) {
+        for c in iter_default_cvar_entries()
+            .map(|(c, _)| c)
+            .chain(FRAME_GEN_CVAR_TABLE.iter().map(|e| e.as_verified()))
+        {
             let code = read_at_rva(c.ctor_rva, 256);
             let mut found = false;
             for pos in 0..code.len().saturating_sub(4) {
@@ -3545,8 +3727,8 @@ mod tests {
     #[test]
     fn streaming_cvars_prevent_vram_budget_oscillation_thrash_loop() {
         let find = |name: &str| {
-            CLIENT_CVAR_TABLE
-                .iter()
+            iter_default_cvar_entries()
+                .map(|(c, _)| c)
                 .find(|c| c.name.eq_ignore_ascii_case(name))
         };
         assert_eq!(
@@ -3576,7 +3758,10 @@ mod tests {
     #[test]
     fn asa_sdk_cvar_specs_match_client_cvar_table_bit_for_bit() {
         let mut matched = 0usize;
-        for c in CLIENT_CVAR_TABLE.iter().chain(FRAME_GEN_CVAR_TABLE.iter()) {
+        for c in iter_default_cvar_entries()
+            .map(|(c, _)| c)
+            .chain(FRAME_GEN_CVAR_TABLE.iter().map(|e| e.as_verified()))
+        {
             if let Some(sdk) = asa_sdk::cvars::client::ALL
                 .iter()
                 .find(|s| s.name.eq_ignore_ascii_case(c.name))
@@ -3595,8 +3780,8 @@ mod tests {
             }
         }
         assert!(
-            matched >= 32,
-            "expected >= 32 table CVars verified against asa-sdk, got {matched}"
+            matched >= 35,
+            "expected >= 35 table CVars verified against asa-sdk, got {matched}"
         );
     }
 }

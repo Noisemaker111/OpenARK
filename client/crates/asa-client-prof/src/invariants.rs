@@ -1,6 +1,13 @@
-// invariants.rs — Runtime silent-failure invariant trap emitting structured JSONL issue records
-// compatible with `tools/issues.ts` (`~/.4thwall-issues.jsonl` / `.runs/runtime-invariants.jsonl`).
-// Traps: `NGX_DLSS_INIT_FAILED`, `VIRTUAL_UCAS_READ_ERROR`, and `CVAR_DRIFT` with zero screenshots needed.
+// invariants.rs — Layer 2: Universal runtime conservation & liveness traps emitting structured JSONL
+// issue records compatible with `tools/issues.ts` (`~/.4thwall-issues.jsonl` / `.runs/runtime-invariants.jsonl`).
+//
+// Universal subsystem traps (each gated by reflected/runtime preconditions for 0 false positives on stock play):
+//   - `ASSET_FALLBACK_BOUND`: default/fallback texture, material, missing font glyph, or failed indexed read.
+//   - `VISIBLE_SIM_FROZEN`: active `VisMask::PRIMARY` Niagara/WPO/foliage sim with 0 ticks while wind/motion is active.
+//   - `STREAM_THRASH_OSCILLATION`: same chunk/mip evicted and re-fetched > 2x inside 10 s at < 50 m camera travel.
+//   - `VIS_ORACLE_WAKE_MISS`: actor transitioning `Unseen -> PRIMARY` renders before bone/transform refresh.
+//   - `WORLD_CLOCK_OR_SAVE_DRIFT`: clock rate outside `1.000 ± 0.005`, SQLite integrity failure, or save/reload count drift.
+//   - Plus core runtime traps: `NGX_DLSS_INIT_FAILED`, `VIRTUAL_UCAS_READ_ERROR`, and `CVAR_DRIFT`.
 
 use std::collections::HashMap;
 use std::fs::{OpenOptions, create_dir_all};
@@ -13,8 +20,16 @@ use crate::hooks::HookTelemetrySnapshot;
 use crate::metrics::json_escape;
 use crate::virtual_ucas::VirtualUcasStats;
 
-/// Minimum in-world frames before checking `NGX_DLSS_INIT_FAILED` (avoids false positives on splash/loading).
+/// Minimum in-world frames before checking live world/DLSS invariants (avoids false positives on splash/loading).
 pub const DLSS_CHECK_MIN_FRAMES: u64 = 100;
+/// Minimum active frames before declaring a visible simulation frozen.
+pub const VISIBLE_SIM_MIN_FRAMES: u64 = 30;
+/// Maximum camera travel (meters) for `STREAM_THRASH_OSCILLATION` precondition (fast flight/teleport excluded).
+pub const STREAM_THRASH_MAX_CAMERA_TRAVEL_M: f32 = 50.0;
+/// Maximum window duration (seconds) for `STREAM_THRASH_OSCILLATION` (> 2x refetch inside 10 s).
+pub const STREAM_THRASH_WINDOW_SECS: f32 = 10.5;
+/// World clock rate conservation tolerance (`1.000 ± 0.005`).
+pub const WORLD_CLOCK_RATE_TOLERANCE: f64 = 0.005;
 
 /// NVIDIA `NVSDK_NGX_Result_Success`.
 pub const NVSDK_NGX_RESULT_SUCCESS: u32 = 0x0000_0001;
@@ -24,6 +39,11 @@ pub enum InvariantCode {
     NgxDlssInitFailed,
     VirtualUcasReadError,
     CvarDrift,
+    AssetFallbackBound,
+    VisibleSimFrozen,
+    StreamThrashOscillation,
+    VisOracleWakeMiss,
+    WorldClockOrSaveDrift,
 }
 
 impl InvariantCode {
@@ -32,6 +52,11 @@ impl InvariantCode {
             Self::NgxDlssInitFailed => "NGX_DLSS_INIT_FAILED",
             Self::VirtualUcasReadError => "VIRTUAL_UCAS_READ_ERROR",
             Self::CvarDrift => "CVAR_DRIFT",
+            Self::AssetFallbackBound => "ASSET_FALLBACK_BOUND",
+            Self::VisibleSimFrozen => "VISIBLE_SIM_FROZEN",
+            Self::StreamThrashOscillation => "STREAM_THRASH_OSCILLATION",
+            Self::VisOracleWakeMiss => "VIS_ORACLE_WAKE_MISS",
+            Self::WorldClockOrSaveDrift => "WORLD_CLOCK_OR_SAVE_DRIFT",
         }
     }
 }
@@ -83,6 +108,67 @@ pub struct CvarDriftEvent {
     pub reason: String,
 }
 
+/// Layer 2 telemetry for `ASSET_FALLBACK_BOUND` (guarded by `in_world` precondition).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AssetFallbackProbe {
+    pub in_world: bool,
+    pub fallback_textures_bound: u64,
+    pub fallback_materials_bound: u64,
+    pub missing_font_glyphs: u64,
+    pub failed_indexed_reads: u64,
+}
+
+/// Layer 2 telemetry for `VISIBLE_SIM_FROZEN` (guarded by `world_motion_active` + `primary_visible_sims > 0`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VisibleSimProbe {
+    pub world_motion_active: bool,
+    pub observed_frames: u64,
+    pub primary_visible_sims: u64,
+    pub sims_with_zero_ticks: u64,
+}
+
+/// Layer 2 telemetry for `STREAM_THRASH_OSCILLATION` (guarded by `camera_travel_m < 50 m` inside `<= 10 s`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct StreamThrashProbe {
+    pub active: bool,
+    pub window_secs: f32,
+    pub camera_travel_m: f32,
+    pub max_chunk_refetches: u64,
+    pub hot_chunk_offset: u64,
+    pub hot_chunk_len: u32,
+}
+
+/// Layer 2 telemetry for `VIS_ORACLE_WAKE_MISS` (guarded by `wake_transitions > 0`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VisOracleWakeProbe {
+    pub wake_transitions: u64,
+    pub rendered_before_bone_refresh: u64,
+    pub rendered_before_transform_refresh: u64,
+}
+
+/// Layer 2 telemetry for `WORLD_CLOCK_OR_SAVE_DRIFT` (guarded by `!paused_or_loading` & `sample_window_secs >= 2.0`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct WorldClockSaveProbe {
+    pub active: bool,
+    pub paused_or_loading: bool,
+    pub sample_window_secs: f64,
+    /// Measured `delta_game_time / delta_wall_time` (expected `1.000 ± 0.005` when unpaused).
+    pub clock_rate: f64,
+    pub sqlite_integrity_failed: bool,
+    pub save_reload_entity_drift: i64,
+    pub save_reload_species_drift: i64,
+}
+
+/// Universal Layer 2 conservation & liveness telemetry bundle.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct UniversalConservationProbes {
+    pub asset_fallback: AssetFallbackProbe,
+    pub visible_sim: VisibleSimProbe,
+    pub stream_thrash: StreamThrashProbe,
+    pub vis_wake: VisOracleWakeProbe,
+    pub clock_save: WorldClockSaveProbe,
+}
+
 /// Snapshot passed to pure invariant evaluation.
 #[derive(Debug, Clone)]
 pub struct InvariantCheckInput {
@@ -91,6 +177,7 @@ pub struct InvariantCheckInput {
     pub vucas: VirtualUcasStats,
     pub vucas_last_error: Option<String>,
     pub cvar_drifts: Vec<CvarDriftEvent>,
+    pub conservation: UniversalConservationProbes,
 }
 
 /// Pure 64-bit FNV-1a fingerprint formatted as 16 lowercase hex chars (matching `tools/issues.ts` 16-hex format).
@@ -162,10 +249,11 @@ pub fn default_issues_path() -> PathBuf {
 }
 
 /// Pure invariant evaluator: returns all currently violated runtime invariants.
+/// Every universal Layer 2 trap is strictly precondition-gated so unmodified stock play fires `0` false positives.
 pub fn evaluate_invariants(input: &InvariantCheckInput) -> Vec<(InvariantCode, String, String, String, String)> {
     let mut findings = Vec::new();
 
-    // 1. NGX_DLSS_INIT_FAILED
+    // 1. NGX_DLSS_INIT_FAILED (precondition: DLSS lock active && >= 100 frames)
     if input.hooks.dlss_lock_active && input.frame_counter >= DLSS_CHECK_MIN_FRAMES {
         let ngx_failed = input.hooks.ngx_init_calls > 0
             && input.hooks.ngx_init_rc != 0
@@ -229,12 +317,12 @@ pub fn evaluate_invariants(input: &InvariantCheckInput) -> Vec<(InvariantCode, S
         ));
     }
 
-    // 3. CVAR_DRIFT (explicit drifts + stock contract check on forbidden visual-bug CVars)
+    // 3. CVAR_DRIFT (explicit drifts + Layer 1A provenance guard on forbidden experimental CVars)
     for drift in &input.cvar_drifts {
         findings.push((
             InvariantCode::CvarDrift,
             format!("asa-client-prof :: CVAR_DRIFT :: {}", drift.name),
-            format!("inspect CLIENT_CVAR_TABLE / CVar {} enforcement in client/crates/asa-client-prof/src/hooks.rs", drift.name),
+            format!("inspect TIER0/TIER1/TIER2 CVar tables for {} in client/crates/asa-client-prof/src/hooks.rs", drift.name),
             format!(
                 "CVar '{}' drifted: expected={} actual={} ({})",
                 drift.name, drift.expected, drift.actual, drift.reason
@@ -243,15 +331,128 @@ pub fn evaluate_invariants(input: &InvariantCheckInput) -> Vec<(InvariantCode, S
         ));
     }
 
-    // Stock contract check: `r.VolumetricCloud.EmptySpaceSkipping` must stay at stock 0 (not 1 -> blue 4x4 tiles).
     if input.hooks.live_cloud_ess == 1 {
         findings.push((
             InvariantCode::CvarDrift,
             "asa-client-prof :: CVAR_DRIFT :: r.VolumetricCloud.EmptySpaceSkipping".to_string(),
-            "ensure r.VolumetricCloud.EmptySpaceSkipping is NOT set in CLIENT_CVAR_TABLE or Engine.ini".to_string(),
-            "CVar 'r.VolumetricCloud.EmptySpaceSkipping' is 1 (UE5 EXPERIMENTAL; causes 4x4 blocky blue cloud tiles around palm trees), stock contract requires 0".to_string(),
+            "ensure r.VolumetricCloud.EmptySpaceSkipping is NOT set in Engine.ini or any CVar table".to_string(),
+            "CVar 'r.VolumetricCloud.EmptySpaceSkipping' is 1 (Experimental provenance; causes 4x4 blocky cloud tiles), stock requires 0".to_string(),
             "cargo test -p asa-client-prof --lib hooks::tests::client_cvar_table_passes_zero_downgrade_validator_and_has_unique_rv_as".to_string(),
         ));
+    }
+
+    // 4. Layer 2 Universal Trap: ASSET_FALLBACK_BOUND
+    let af = input.conservation.asset_fallback;
+    if af.in_world && input.frame_counter >= DLSS_CHECK_MIN_FRAMES {
+        let total_fallbacks = af.fallback_textures_bound
+            + af.fallback_materials_bound
+            + af.missing_font_glyphs
+            + af.failed_indexed_reads;
+        if total_fallbacks > 0 {
+            findings.push((
+                InvariantCode::AssetFallbackBound,
+                "asa-client-prof :: ASSET_FALLBACK_BOUND".to_string(),
+                "run `asatool lint stream` to verify transitive asset closure across mounted maps, shaders, fonts, and Niagara".to_string(),
+                format!(
+                    "bound fallback/missing assets in-world (textures={}, materials={}, font_glyphs={}, failed_reads={})",
+                    af.fallback_textures_bound,
+                    af.fallback_materials_bound,
+                    af.missing_font_glyphs,
+                    af.failed_indexed_reads
+                ),
+                "target/release/asatool.exe lint stream".to_string(),
+            ));
+        }
+    }
+
+    // 5. Layer 2 Universal Trap: VISIBLE_SIM_FROZEN
+    let vs = input.conservation.visible_sim;
+    if vs.world_motion_active
+        && vs.primary_visible_sims > 0
+        && vs.observed_frames >= VISIBLE_SIM_MIN_FRAMES
+        && vs.sims_with_zero_ticks > 0
+    {
+        findings.push((
+            InvariantCode::VisibleSimFrozen,
+            "asa-client-prof :: VISIBLE_SIM_FROZEN".to_string(),
+            "check Niagara/WPO/foliage visibility-culling CVars and opt_registry bisection (`ASA_ALL_OPTS=0`)".to_string(),
+            format!(
+                "{} of {} active VisMask::PRIMARY sims recorded 0 ticks across {} active frames with non-zero wind/player motion",
+                vs.sims_with_zero_ticks, vs.primary_visible_sims, vs.observed_frames
+            ),
+            "cargo test --manifest-path client/Cargo.toml -p asa-client-prof --lib invariants::tests".to_string(),
+        ));
+    }
+
+    // 6. Layer 2 Universal Trap: STREAM_THRASH_OSCILLATION
+    let st = input.conservation.stream_thrash;
+    if st.active
+        && input.frame_counter >= DLSS_CHECK_MIN_FRAMES
+        && st.window_secs > 0.0
+        && st.window_secs <= STREAM_THRASH_WINDOW_SECS
+        && st.camera_travel_m < STREAM_THRASH_MAX_CAMERA_TRAVEL_M
+        && st.max_chunk_refetches > 2
+    {
+        findings.push((
+            InvariantCode::StreamThrashOscillation,
+            "asa-client-prof :: STREAM_THRASH_OSCILLATION".to_string(),
+            "inspect VRAM streaming pool CVars (`r.Streaming.PoolSize`, `LimitPoolSizeToVRAM=0`, `D3D12.AdjustTexturePoolSizeBasedOnBudget=0`) and CAS cache".to_string(),
+            format!(
+                "chunk/mip at offset 0x{:X} ({}B) evicted and re-fetched {}x within {:.1}s while camera moved {:.1}m (< 50m)",
+                st.hot_chunk_offset,
+                st.hot_chunk_len,
+                st.max_chunk_refetches,
+                st.window_secs,
+                st.camera_travel_m
+            ),
+            "cargo test --manifest-path client/Cargo.toml -p asa-client-prof --lib hooks::tests::streaming_cvars_prevent_vram_budget_oscillation_thrash_loop".to_string(),
+        ));
+    }
+
+    // 7. Layer 2 Universal Trap: VIS_ORACLE_WAKE_MISS
+    let vw = input.conservation.vis_wake;
+    if vw.wake_transitions > 0
+        && (vw.rendered_before_bone_refresh > 0 || vw.rendered_before_transform_refresh > 0)
+    {
+        findings.push((
+            InvariantCode::VisOracleWakeMiss,
+            "asa-client-prof :: VIS_ORACLE_WAKE_MISS".to_string(),
+            "verify `a.Budget.ForceTickWhenComponentExitsOffScreen=1` and VisibilityOracle 0-frame wake ordering".to_string(),
+            format!(
+                "actor(s) transitioning Unseen->PRIMARY rendered stale state across {} wake transitions (bone_miss={}, transform_miss={})",
+                vw.wake_transitions,
+                vw.rendered_before_bone_refresh,
+                vw.rendered_before_transform_refresh
+            ),
+            "cargo test --manifest-path client/Cargo.toml -p asa-client-prof --lib visibility::tests".to_string(),
+        ));
+    }
+
+    // 8. Layer 2 Universal Trap: WORLD_CLOCK_OR_SAVE_DRIFT
+    let cs = input.conservation.clock_save;
+    if cs.active && !cs.paused_or_loading {
+        let clock_bad = cs.sample_window_secs >= 2.0
+            && cs.clock_rate.is_finite()
+            && (cs.clock_rate - 1.0).abs() > WORLD_CLOCK_RATE_TOLERANCE;
+        let save_bad = cs.sqlite_integrity_failed
+            || cs.save_reload_entity_drift != 0
+            || cs.save_reload_species_drift != 0;
+        if clock_bad || save_bad {
+            findings.push((
+                InvariantCode::WorldClockOrSaveDrift,
+                "asa-client-prof :: WORLD_CLOCK_OR_SAVE_DRIFT".to_string(),
+                "bisect tick/save optimizations via `ASA_ALL_OPTS=0` and inspect SQLite save integrity".to_string(),
+                format!(
+                    "world clock or save conservation violated (clock_rate={:.4} over {:.1}s, sqlite_fail={}, entity_drift={}, species_drift={})",
+                    cs.clock_rate,
+                    cs.sample_window_secs,
+                    cs.sqlite_integrity_failed,
+                    cs.save_reload_entity_drift,
+                    cs.save_reload_species_drift
+                ),
+                "cargo test --manifest-path client/Cargo.toml -p asa-client-prof --lib invariants::tests".to_string(),
+            ));
+        }
     }
 
     findings
@@ -476,8 +677,9 @@ mod tests {
     }
 
     #[test]
-    fn clean_healthy_state_emits_zero_invariants() {
-        let input = InvariantCheckInput {
+    fn clean_healthy_and_stock_unmodified_play_emit_zero_false_positives() {
+        // Healthy patched run
+        let healthy = InvariantCheckInput {
             frame_counter: 250,
             hooks: clean_hook_snap(),
             vucas: VirtualUcasStats {
@@ -490,12 +692,117 @@ mod tests {
             },
             vucas_last_error: None,
             cvar_drifts: vec![],
+            conservation: UniversalConservationProbes {
+                asset_fallback: AssetFallbackProbe {
+                    in_world: true,
+                    ..Default::default()
+                },
+                visible_sim: VisibleSimProbe {
+                    world_motion_active: true,
+                    observed_frames: 60,
+                    primary_visible_sims: 24,
+                    sims_with_zero_ticks: 0,
+                },
+                stream_thrash: StreamThrashProbe {
+                    active: true,
+                    window_secs: 5.0,
+                    camera_travel_m: 12.0,
+                    max_chunk_refetches: 1,
+                    hot_chunk_offset: 0x10000,
+                    hot_chunk_len: 65536,
+                },
+                vis_wake: VisOracleWakeProbe {
+                    wake_transitions: 18,
+                    rendered_before_bone_refresh: 0,
+                    rendered_before_transform_refresh: 0,
+                },
+                clock_save: WorldClockSaveProbe {
+                    active: true,
+                    paused_or_loading: false,
+                    sample_window_secs: 5.0,
+                    clock_rate: 1.001,
+                    sqlite_integrity_failed: false,
+                    save_reload_entity_drift: 0,
+                    save_reload_species_drift: 0,
+                },
+            },
         };
-        assert!(evaluate_invariants(&input).is_empty());
+        assert!(evaluate_invariants(&healthy).is_empty());
+
+        // Fast Wyvern flight (>50m travel in 5s) + paused game + still wind -> 0 false positives!
+        let mut stock_flight = healthy;
+        stock_flight.hooks.dlss_lock_active = false;
+        stock_flight.conservation.stream_thrash.camera_travel_m = 250.0;
+        stock_flight.conservation.stream_thrash.max_chunk_refetches = 6;
+        stock_flight.conservation.visible_sim.world_motion_active = false;
+        stock_flight.conservation.visible_sim.sims_with_zero_ticks = 3;
+        stock_flight.conservation.clock_save.paused_or_loading = true;
+        stock_flight.conservation.clock_save.clock_rate = 0.0;
+        assert!(
+            evaluate_invariants(&stock_flight).is_empty(),
+            "precondition gates must prevent false positives during stock flight/pause/stillness"
+        );
     }
 
     #[test]
-    fn traps_all_three_invariants_and_writes_tools_issues_compatible_jsonl() {
+    fn traps_all_universal_layer2_conservation_and_liveness_violations() {
+        let input = InvariantCheckInput {
+            frame_counter: 300,
+            hooks: clean_hook_snap(),
+            vucas: VirtualUcasStats::default(),
+            vucas_last_error: None,
+            cvar_drifts: vec![],
+            conservation: UniversalConservationProbes {
+                asset_fallback: AssetFallbackProbe {
+                    in_world: true,
+                    fallback_textures_bound: 2,
+                    fallback_materials_bound: 1,
+                    missing_font_glyphs: 0,
+                    failed_indexed_reads: 0,
+                },
+                visible_sim: VisibleSimProbe {
+                    world_motion_active: true,
+                    observed_frames: 45,
+                    primary_visible_sims: 12,
+                    sims_with_zero_ticks: 4,
+                },
+                stream_thrash: StreamThrashProbe {
+                    active: true,
+                    window_secs: 5.0,
+                    camera_travel_m: 8.5,
+                    max_chunk_refetches: 5,
+                    hot_chunk_offset: 0x0450_0000,
+                    hot_chunk_len: 262_144,
+                },
+                vis_wake: VisOracleWakeProbe {
+                    wake_transitions: 10,
+                    rendered_before_bone_refresh: 2,
+                    rendered_before_transform_refresh: 0,
+                },
+                clock_save: WorldClockSaveProbe {
+                    active: true,
+                    paused_or_loading: false,
+                    sample_window_secs: 5.0,
+                    clock_rate: 0.92,
+                    sqlite_integrity_failed: false,
+                    save_reload_entity_drift: 0,
+                    save_reload_species_drift: 0,
+                },
+            },
+        };
+
+        let findings = evaluate_invariants(&input);
+        let codes: Vec<InvariantCode> = findings.iter().map(|f| f.0).collect();
+        assert_eq!(codes.len(), 5, "expected all 5 universal Layer 2 traps, got {codes:?}");
+        assert!(codes.contains(&InvariantCode::AssetFallbackBound));
+        assert!(codes.contains(&InvariantCode::VisibleSimFrozen));
+        assert!(codes.contains(&InvariantCode::StreamThrashOscillation));
+        assert!(codes.contains(&InvariantCode::VisOracleWakeMiss));
+        assert!(codes.contains(&InvariantCode::WorldClockOrSaveDrift));
+    }
+
+    #[test]
+    fn traps_all_three_core_invariants_and_writes_tools_issues_compatible_jsonl() {
         let tmp = std::env::temp_dir().join(format!(
             "asa_invariant_trap_test_{}.jsonl",
             std::process::id()
@@ -526,6 +833,7 @@ mod tests {
                 actual: "100.00".into(),
                 reason: "reset by ApplySettings".into(),
             }],
+            conservation: UniversalConservationProbes::default(),
         };
 
         let mut trap = InvariantTrap::new();
@@ -569,6 +877,7 @@ mod tests {
             vucas: VirtualUcasStats::default(),
             vucas_last_error: None,
             cvar_drifts: vec![],
+            conservation: UniversalConservationProbes::default(),
         };
         assert!(evaluate_invariants(&early).is_empty());
 

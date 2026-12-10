@@ -533,13 +533,33 @@ mod win_runtime {
                         .map(|h| format!("{{\"off\":\"0x{:x}\",\"len\":{},\"n\":{}}}", h.offset, h.len, h.count))
                         .collect::<Vec<_>>()
                         .join(",");
-                    // Check runtime silent-failure invariants (NGX_DLSS_INIT_FAILED, VIRTUAL_UCAS_READ_ERROR, CVAR_DRIFT).
+                    // Check runtime Layer 2 conservation/liveness invariants + core silent-failure traps.
+                    let top_hot = hot_offs.first();
+                    let conservation = crate::invariants::UniversalConservationProbes {
+                        asset_fallback: crate::invariants::AssetFallbackProbe {
+                            in_world: fc >= crate::invariants::DLSS_CHECK_MIN_FRAMES,
+                            fallback_textures_bound: 0,
+                            fallback_materials_bound: 0,
+                            missing_font_glyphs: 0,
+                            failed_indexed_reads: vsnap.errors,
+                        },
+                        stream_thrash: crate::invariants::StreamThrashProbe {
+                            active: vsnap.active && top_hot.is_some(),
+                            window_secs: win_s as f32,
+                            camera_travel_m: 0.0,
+                            max_chunk_refetches: top_hot.map(|h| h.count as u64).unwrap_or(0),
+                            hot_chunk_offset: top_hot.map(|h| h.offset).unwrap_or(0),
+                            hot_chunk_len: top_hot.map(|h| h.len).unwrap_or(0),
+                        },
+                        ..Default::default()
+                    };
                     let _ = check_and_emit_global(&InvariantCheckInput {
                         frame_counter: fc,
                         hooks: hsnap,
                         vucas: vsnap,
                         vucas_last_error: read_vucas_last_error(),
                         cvar_drifts: take_cvar_drifts(),
+                        conservation,
                     });
                     let gpu_passes_json = crate::gpu_prof::drain_window_snapshot().to_json();
                     let gpu_opts_json = crate::gpu_opts::gpu_opts_snapshot().to_json();

@@ -1,12 +1,15 @@
 // asaindex.rs — Zero-copy `.asaindex` (ASAIDX01 v1) CVar extractor with fast seek-only PE64 ctor type & wrapper verifier.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::mem::{align_of, size_of};
 use std::path::Path;
 
 use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
+
+use crate::pak::ShippedIniGroundTruth;
+use crate::provenance::{classify_cvar_provenance, ProvenanceDecision, ProvenanceInput};
 
 pub const INDEX_MAGIC: [u8; 8] = *b"ASAIDX01";
 pub const INDEX_VERSION: u32 = 1;
@@ -113,6 +116,10 @@ pub struct ResolvedCvar {
     pub ctor_rva: u32,
     pub ref_global_rva: u32,
     pub value_type: CvarRustType,
+    pub ecvf_flags: u32,
+    pub help_text: String,
+    pub write_controller_rvas: Vec<u32>,
+    pub provenance: ProvenanceDecision,
 }
 
 fn align8_vec(bytes: Vec<u8>) -> Vec<u8> {
@@ -187,6 +194,12 @@ impl AsaIndexReader {
         let _ = cast_slice::<FnEntry>(&buf, header.fns_off, header.num_fns as usize)?;
         let _ = cast_slice::<StrEntry>(&buf, header.strings_off, header.num_strings as usize)?;
         let _ = cast_slice::<u8>(&buf, header.str_blob_off, header.str_blob_len as usize)?;
+        let _ = cast_slice::<u32>(&buf, header.fn_to_str_off, header.num_fns as usize + 1)?;
+        let _ = cast_slice::<u32>(
+            &buf,
+            header.fn_to_str_edges_off,
+            header.num_fn_to_str_edges as usize,
+        )?;
         let _ = cast_slice::<CvarEntry>(&buf, header.cvars_off, header.num_cvars as usize)?;
         let _ = cast_slice::<u32>(&buf, header.cvar_fns_off, header.num_cvar_fns as usize)?;
         let _ = cast_slice::<u32>(&buf, header.cvar_globals_off, header.num_cvar_globals as usize)?;
@@ -235,6 +248,37 @@ impl AsaIndexReader {
         &all[s..s + entry.global_count as usize]
     }
 
+    pub fn fn_strings(&self, fn_idx: u32) -> &[u32] {
+        let offs: &[u32] = cast_slice(
+            &self.buf,
+            self.header.fn_to_str_off,
+            self.header.num_fns as usize + 1,
+        )
+        .unwrap();
+        let edges: &[u32] = cast_slice(
+            &self.buf,
+            self.header.fn_to_str_edges_off,
+            self.header.num_fn_to_str_edges as usize,
+        )
+        .unwrap();
+        let s = offs[fn_idx as usize] as usize;
+        let e = offs[fn_idx as usize + 1] as usize;
+        &edges[s..e]
+    }
+
+    /// Count how many distinct CVar entries reference each function index across the entire binary.
+    /// Non-ctor functions referencing `>= 3` distinct CVars (or `>= 1000 B` in `.text`) are
+    /// runtime settings/biome CVar controllers (e.g. `0x06492B70`, `0x064D2857`, `0x06497AA0`).
+    fn build_fn_cvar_ref_counts(&self) -> HashMap<u32, u32> {
+        let mut counts: HashMap<u32, u32> = HashMap::new();
+        for c in self.cvars() {
+            for &fi in self.cvar_fns(c) {
+                *counts.entry(fi).or_insert(0) += 1;
+            }
+        }
+        counts
+    }
+
     pub fn find_fn_idx(&self, rva: u32) -> Option<u32> {
         let fns = self.fns();
         let pos = fns.partition_point(|f| f.begin_rva <= rva);
@@ -259,14 +303,17 @@ impl AsaIndexReader {
         map
     }
 
-    /// Resolve a requested list of `(cvar_name, fallback_type)` entries directly from `.asaindex`
-    /// and (when available) seek-only PE64 ctor disassembly.
+    /// Resolve a requested list of `(cvar_name, fallback_type)` entries directly from `.asaindex`,
+    /// seek-only PE64 ctor disassembly, and shipped Pak INI ground truth, computing Layer 1A
+    /// provenance for every CVar with zero hardcoded blacklists.
     pub fn resolve_cvars(
         &self,
         wanted: &[(&str, CvarRustType)],
         exe_path: Option<&Path>,
+        ini_gt: &ShippedIniGroundTruth,
     ) -> Vec<ResolvedCvar> {
         let cvar_map = self.cvar_name_map();
+        let fn_cvar_counts = self.build_fn_cvar_ref_counts();
         let mut pe = exe_path.and_then(|p| PeSeekReader::open(p).ok());
         // Verify PE matches index timestamp before disassembling
         if let Some(ref p) = pe {
@@ -321,25 +368,68 @@ impl AsaIndexReader {
             let ctor_fn = fns[ctor_fi as usize];
             let ctor_rva = ctor_fn.begin_rva;
 
+            // Auto-discover runtime `.text` write-controller xrefs across ALL case variants of this CVar
+            // (e.g. `r.ScreenPercentage` + `r.screenpercentage`, `0x06492B70`, `0x064D2857`, `0x06497AA0`).
+            let mut controller_set: BTreeSet<u32> = BTreeSet::new();
+            for &ci in indices {
+                let e = &self.cvars()[ci];
+                for &fi in self.cvar_fns(e) {
+                    if fi == ctor_fi {
+                        continue;
+                    }
+                    let f = fns[fi as usize];
+                    let refs = fn_cvar_counts.get(&fi).copied().unwrap_or(0);
+                    // Non-ctor runtime controllers are large functions (>= 1000B) or touch >= 3 CVars
+                    // (small 80-350B engine helpers reading 1 CVar are NOT Wildcard settings controllers).
+                    if f.size() >= 1000 || refs >= 3 {
+                        controller_set.insert(f.begin_rva);
+                    }
+                }
+            }
+            let write_controller_rvas: Vec<u32> = controller_set.into_iter().collect();
+
             let mut wrapper_rva = infer_wrapper_from_globals(globals);
             let mut ref_global_rva = 0u32;
             let mut detected_ty: Option<CvarRustType> = None;
+            let mut ecvf_flags = 0u32;
+            let mut help_text = String::new();
 
             if let Some(ref mut pe_reader) = pe {
                 if let Some(info) =
-                    analyze_ctor_pe(pe_reader, self, ctor_fn, globals, &mut helper_cache)
+                    analyze_ctor_pe(pe_reader, self, ctor_fi, ctor_fn, name, globals, &mut helper_cache)
                 {
                     if info.wrapper_rva != 0 {
                         wrapper_rva = info.wrapper_rva;
                     }
                     ref_global_rva = info.ref_global_rva;
                     detected_ty = info.value_type;
+                    ecvf_flags = info.ecvf_flags;
+                    help_text = info.help_text;
+                }
+            }
+            if help_text.is_empty() {
+                for &sidx in self.fn_strings(ctor_fi) {
+                    let txt = self.str_text(sidx);
+                    if !txt.eq_ignore_ascii_case(name) {
+                        help_text = txt.to_owned();
+                        break;
+                    }
                 }
             }
 
             if wrapper_rva == 0 {
                 continue;
             }
+
+            let provenance = classify_cvar_provenance(
+                &ProvenanceInput {
+                    name,
+                    ecvf_flags,
+                    help_text: &help_text,
+                    write_controller_rvas: &write_controller_rvas,
+                },
+                ini_gt,
+            );
 
             out.push(ResolvedCvar {
                 name: name.to_owned(),
@@ -348,6 +438,10 @@ impl AsaIndexReader {
                 ctor_rva,
                 ref_global_rva,
                 value_type: detected_ty.unwrap_or(fallback_ty),
+                ecvf_flags,
+                help_text,
+                write_controller_rvas,
+                provenance,
             });
         }
 
@@ -461,12 +555,53 @@ impl PeSeekReader {
         self.file.read_exact(&mut buf).ok()?;
         Some(buf)
     }
+
+    fn read_full_string(&mut self, rva: u32) -> Option<String> {
+        let off = self.rva_to_off(rva)?;
+        self.file.seek(SeekFrom::Start(off)).ok()?;
+        let mut buf = vec![0u8; 2048];
+        let n = self.file.read(&mut buf).ok()?;
+        buf.truncate(n);
+        if buf.len() >= 4 && buf[1] == 0 {
+            let mut u16s = Vec::new();
+            for pair in buf.chunks_exact(2) {
+                let ch = u16::from_le_bytes([pair[0], pair[1]]);
+                if ch == 0 {
+                    break;
+                }
+                if ch < 0x20 && ch != b'\n' as u16 && ch != b'\r' as u16 && ch != b'\t' as u16 {
+                    return None;
+                }
+                u16s.push(ch);
+            }
+            if !u16s.is_empty() {
+                return Some(String::from_utf16_lossy(&u16s));
+            }
+        }
+        let mut ascii = Vec::new();
+        for &b in &buf {
+            if b == 0 {
+                break;
+            }
+            if b < 0x20 && b != b'\n' && b != b'\r' && b != b'\t' {
+                return None;
+            }
+            ascii.push(b);
+        }
+        if ascii.is_empty() {
+            None
+        } else {
+            Some(String::from_utf8_lossy(&ascii).into_owned())
+        }
+    }
 }
 
 struct CtorInfo {
     wrapper_rva: u32,
     ref_global_rva: u32,
     value_type: Option<CvarRustType>,
+    ecvf_flags: u32,
+    help_text: String,
 }
 
 fn classify_register_helper(
@@ -519,7 +654,9 @@ fn classify_register_helper(
 fn analyze_ctor_pe(
     pe: &mut PeSeekReader,
     idx: &AsaIndexReader,
+    ctor_fi: u32,
     ctor_fn: FnEntry,
+    cvar_name: &str,
     globals: &[u32],
     helper_cache: &mut HashMap<u32, Option<CvarRustType>>,
 ) -> Option<CtorInfo> {
@@ -537,13 +674,58 @@ fn analyze_ctor_pe(
 
     let mut rcx_rva: Option<u32> = None;
     let mut r8_rva: Option<u32> = None;
+    let mut r9_rva: Option<u32> = None;
+    let mut last_rax_rva: Option<u32> = None;
+    let mut help_str_rva: Option<u32> = None;
+    let mut edx_flags: Option<u32> = None;
+    let mut rsp20_flags: Option<u32> = None;
     let mut icvar_store_rva: Option<u32> = None;
     let mut ref_global_rva = 0u32;
     let mut value_type: Option<CvarRustType> = None;
     let mut reg_call_seen = false;
+    let mut is_ref_ctor = false;
 
     while dec.can_decode() {
         let insn = dec.decode();
+
+        // Capture `mov edx, imm32` / `xor edx, edx` (TAutoConsoleVariable<T> flags parameter)
+        if !reg_call_seen {
+            if insn.mnemonic() == Mnemonic::Mov
+                && insn.op0_kind() == OpKind::Register
+                && insn.op0_register() == Register::EDX
+                && matches!(insn.op1_kind(), OpKind::Immediate32 | OpKind::Immediate32to64)
+            {
+                edx_flags = Some(insn.immediate32());
+            } else if insn.mnemonic() == Mnemonic::Xor
+                && insn.op0_kind() == OpKind::Register
+                && insn.op0_register() == Register::EDX
+                && insn.op1_kind() == OpKind::Register
+                && insn.op1_register() == Register::EDX
+            {
+                edx_flags = Some(0);
+            }
+            // Capture `mov dword ptr [rsp+20h], imm32` (FAutoConsoleVariableRef flags parameter)
+            if insn.mnemonic() == Mnemonic::Mov
+                && insn.op0_kind() == OpKind::Memory
+                && insn.memory_base() == Register::RSP
+                && insn.memory_displacement64() == 0x20
+                && matches!(insn.op1_kind(), OpKind::Immediate32 | OpKind::Immediate32to64)
+            {
+                rsp20_flags = Some(insn.immediate32());
+            }
+            // Capture `mov [rsp+20h], rax` -> help string passed to TAutoConsoleVariable helper
+            if insn.mnemonic() == Mnemonic::Mov
+                && insn.op0_kind() == OpKind::Memory
+                && insn.memory_base() == Register::RSP
+                && insn.memory_displacement64() == 0x20
+                && insn.op1_kind() == OpKind::Register
+                && insn.op1_register() == Register::RAX
+            {
+                if let Some(srva) = last_rax_rva {
+                    help_str_rva = Some(srva);
+                }
+            }
+        }
 
         if insn.is_ip_rel_memory_operand() {
             let tva = insn.ip_rel_memory_address();
@@ -551,11 +733,17 @@ fn analyze_ctor_pe(
                 let trva = (tva - pe.image_base) as u32;
                 if insn.mnemonic() == Mnemonic::Lea {
                     match insn.op0_register() {
+                        Register::RAX => {
+                            last_rax_rva = Some(trva);
+                        }
                         Register::RCX if rcx_rva.is_none() && globals.contains(&trva) => {
                             rcx_rva = Some(trva);
                         }
                         Register::R8 => {
                             r8_rva = Some(trva);
+                        }
+                        Register::R9 => {
+                            r9_rva = Some(trva);
                         }
                         _ => {}
                     }
@@ -588,9 +776,13 @@ fn analyze_ctor_pe(
             if detected.is_some() {
                 value_type = detected;
                 reg_call_seen = true;
+                is_ref_ctor = true;
                 if matches!(disp, 0x38 | 0x40 | 0x48 | 0x50) {
                     if let Some(r8) = r8_rva {
                         ref_global_rva = r8;
+                    }
+                    if help_str_rva.is_none() {
+                        help_str_rva = r9_rva;
                     }
                 }
             }
@@ -615,9 +807,6 @@ fn analyze_ctor_pe(
         }
     }
 
-    // Determine exact wrapper RVA:
-    // - For FAutoConsoleVariableRef: `mov [rip+icvar_slot], rax` writes to `wrapper + 8`.
-    // - For TAutoConsoleVariable<T>: `lea rcx, [rip+wrapper]` passes `this` to the ctor helper.
     let wrapper_rva = if let Some(slot) = icvar_store_rva {
         let base = slot.saturating_sub(8);
         if globals.contains(&base) {
@@ -631,9 +820,38 @@ fn analyze_ctor_pe(
         infer_wrapper_from_globals(globals)
     };
 
+    let ecvf_flags = if is_ref_ctor {
+        rsp20_flags.unwrap_or(0)
+    } else {
+        edx_flags.or(rsp20_flags).unwrap_or(0)
+    };
+
+    let mut help_text = String::new();
+    if let Some(hrva) = help_str_rva {
+        if let Some(s) = pe.read_full_string(hrva) {
+            if !s.eq_ignore_ascii_case(cvar_name) {
+                help_text = s;
+            }
+        }
+    }
+    if help_text.is_empty() {
+        for &sidx in idx.fn_strings(ctor_fi) {
+            let txt = idx.str_text(sidx);
+            if !txt.eq_ignore_ascii_case(cvar_name) {
+                let srva = idx.strings()[sidx as usize].rva;
+                help_text = pe
+                    .read_full_string(srva)
+                    .unwrap_or_else(|| txt.to_owned());
+                break;
+            }
+        }
+    }
+
     Some(CtorInfo {
         wrapper_rva,
         ref_global_rva,
         value_type,
+        ecvf_flags,
+        help_text,
     })
 }
