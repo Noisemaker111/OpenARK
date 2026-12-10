@@ -5,7 +5,9 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use ark_ue_bridge::hooks::{ENGINE_GET_CURRENT_PLAY_WORLD, RENDERER_BEGIN_VIEW_FAMILY};
@@ -167,10 +169,77 @@ struct Installed {
     base: u64,
     register: SetObserver,
     host: Arc<Mutex<RendererHost>>,
+    worker: RenderWorker,
+    classes: Option<ComponentClasses>,
     scratch: LiveSceneScratch,
     last: Observation,
     extraction: ExtractionWindow,
     host_enabled: bool,
+}
+
+struct RenderWorker {
+    requests: Option<SyncSender<Observation>>,
+    results: Receiver<Observation>,
+    thread: Option<JoinHandle<()>>,
+    in_flight: bool,
+}
+
+impl RenderWorker {
+    fn start(host: Arc<Mutex<RendererHost>>) -> Result<Self, String> {
+        let (send_request, requests) = mpsc::sync_channel::<Observation>(1);
+        let (results, receive_result) = mpsc::sync_channel(1);
+        let thread = std::thread::Builder::new()
+            .name("asa-live-renderer".into())
+            .spawn(move || {
+                while let Ok(mut observation) = requests.recv() {
+                    {
+                        let host = host.lock().unwrap();
+                        observation.render_rc =
+                            unsafe { (host.render)(host.handle, &mut observation.telemetry) };
+                    }
+                    if results.try_send(observation).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            requests: Some(send_request),
+            results: receive_result,
+            thread: Some(thread),
+            in_flight: false,
+        })
+    }
+
+    fn request(&mut self, observation: Observation) -> bool {
+        if self.in_flight
+            || self
+                .requests
+                .as_ref()
+                .unwrap()
+                .try_send(observation)
+                .is_err()
+        {
+            return false;
+        }
+        self.in_flight = true;
+        true
+    }
+
+    fn take_result(&mut self) -> Option<Observation> {
+        let result = self.results.try_recv().ok()?;
+        self.in_flight = false;
+        Some(result)
+    }
+}
+
+impl Drop for RenderWorker {
+    fn drop(&mut self) {
+        drop(self.requests.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -238,7 +307,8 @@ fn install(host: &ClientHostApi) -> Result<Box<Installed>, String> {
     let path = std::env::var_os("ASA_RENDERER_HOST_PATH")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| exe.with_file_name("ark_renderer_host.dll"));
-    let renderer = RendererHost::open(&path)?;
+    let renderer = Arc::new(Mutex::new(RendererHost::open(&path)?));
+    let worker = RenderWorker::start(Arc::clone(&renderer))?;
     if std::env::var_os("ASA_RENDERER_RETAIN_MESH_CPU").as_deref()
         == Some(std::ffi::OsStr::new("1"))
     {
@@ -275,7 +345,9 @@ fn install(host: &ClientHostApi) -> Result<Box<Installed>, String> {
     Ok(Box::new(Installed {
         base,
         register,
-        host: Arc::new(Mutex::new(renderer)),
+        host: renderer,
+        worker,
+        classes: None,
         scratch: LiveSceneScratch::default(),
         last: Observation {
             stage: "waiting_for_view_family",
@@ -374,9 +446,7 @@ unsafe extern "system" fn observe(family: *mut c_void) {
         ..Observation::default()
     }));
     if let Some(observation) = observation {
-        if installed.last.stage != "world_submitted" || observation.stage == "world_submitted" {
-            installed.last = observation;
-        }
+        installed.last = observation;
     }
 }
 
@@ -400,9 +470,14 @@ fn capture(
         if world == 0 {
             return Err("no_play_world");
         }
-        let classes = ComponentClasses::read(reader, installed.base)
+        if installed.classes.is_none() {
+            installed.classes = ComponentClasses::read(reader, installed.base);
+        }
+        let classes = installed
+            .classes
+            .as_ref()
             .ok_or("component_classes_unavailable")?;
-        let snapshot = installed.scratch.capture(reader, &classes, world, family);
+        let snapshot = installed.scratch.capture(reader, classes, world, family);
         let extract_ms = start.elapsed().as_secs_f64() * 1000.0;
         if installed.scratch.topology_rebuilt || matches!(snapshot, Err("discovering_scene")) {
             installed.extraction.discovery_frames += 1;
@@ -424,14 +499,18 @@ fn capture(
         if unsafe { (host.submit)(host.handle, &snapshot) } != 0 {
             return Err("host_submission_failed");
         }
-        SAMPLE_PENDING.store(false, Ordering::Release);
         let submit_ms = start.elapsed().as_secs_f64() * 1000.0;
-        Ok(Some(Observation {
+        let queued = installed.worker.request(Observation {
             stage: "world_submitted",
             extract_ms,
             submit_ms,
             ..Observation::default()
-        }))
+        });
+        SAMPLE_PENDING.store(false, Ordering::Release);
+        if !queued {
+            return Err("host_render_worker_unavailable");
+        }
+        Ok(None)
     })();
     result.unwrap_or_else(|stage| {
         Some(Observation {
@@ -456,7 +535,6 @@ pub fn window_json() -> Option<String> {
             crate::metrics::json_escape(reason)
         )),
         State::Installed(installed) => {
-            let host = Arc::clone(&installed.host);
             let mut last = std::mem::replace(
                 &mut installed.last,
                 Observation {
@@ -464,6 +542,11 @@ pub fn window_json() -> Option<String> {
                     ..Observation::default()
                 },
             );
+            if let Some(rendered) = installed.worker.take_result() {
+                last = rendered;
+            } else if installed.worker.in_flight {
+                last.stage = "rendering";
+            }
             if !enabled {
                 last = Observation {
                     stage: "hot_toggle_off",
@@ -474,17 +557,13 @@ pub fn window_json() -> Option<String> {
             let warmup_ms = installed.scratch.warmup_ms;
             let discovery_ms = installed.scratch.discovery_ms;
             if !next_enabled {
-                SAMPLE_PENDING.store(false, Ordering::Release);
-            }
-            drop(state);
-            if last.stage == "world_submitted" {
-                let host = host.lock().unwrap();
-                last.render_rc = unsafe { (host.render)(host.handle, &mut last.telemetry) };
-            }
-            if !next_enabled && let State::Installed(installed) = &mut *STATE.lock().unwrap() {
                 sync_toggle(installed, false);
             }
-            SAMPLE_PENDING.store(next_enabled, Ordering::Release);
+            SAMPLE_PENDING.store(
+                next_enabled && !installed.worker.in_flight,
+                Ordering::Release,
+            );
+            drop(state);
             let t = last.telemetry;
             let published_unix_us = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

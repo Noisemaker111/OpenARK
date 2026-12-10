@@ -379,7 +379,9 @@ impl LiveSceneScratch {
                             entry.insert(ComponentSlot::$kind(self.components.$list.len()));
                             let latest = if level.published {
                                 match self.previous_slots.get(&pod.component_ptr) {
-                                    Some(ComponentSlot::$kind(index)) => self.previous_components.$list[*index],
+                                    Some(ComponentSlot::$kind(index)) => {
+                                        self.previous_components.$list[*index]
+                                    }
                                     _ => pod,
                                 }
                             } else {
@@ -453,6 +455,7 @@ impl LiveSceneScratch {
         self.refresh_levels(reader, world);
         if self.needs_publish {
             if !self.discover(reader, classes) {
+                self.refresh_components(reader, world.world_ptr);
                 return Err("discovering_scene");
             }
             self.publish();

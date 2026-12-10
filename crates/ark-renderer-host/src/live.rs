@@ -111,7 +111,10 @@ impl LiveState {
                 });
             let Some(asset) = asset else { continue };
             let rows = transform_rows(pod.transform, camera.origin);
-            if asset.visible(project, rows) {
+            // A first-person view can originate inside the owning mesh's bind pose.
+            // UE uses view-dependent visibility and a separate animated arms mesh.
+            // Omit that enclosing bind pose from this diagnostic pass.
+            if !asset.contains_camera(rows) && asset.visible(project, rows) {
                 asset.instances.push(LiveInstance {
                     rows,
                     tint: [0.47, 0.30, 0.22, 1.0],
@@ -225,6 +228,20 @@ impl Asset {
         }
     }
 
+    fn contains_camera(&self, rows: Affine) -> bool {
+        let translation = [rows[0][3], rows[1][3], rows[2][3]];
+        // A component transform is rotation times a diagonal scale, so its
+        // columns are orthogonal even with nonuniform or negative scale.
+        (0..3).all(|i| {
+            let axis = [rows[0][i], rows[1][i], rows[2][i]];
+            let scale_sq = ark_vk_renderer::math::vec3_dot(axis, axis);
+            scale_sq > 0.0
+                && (-ark_vk_renderer::math::vec3_dot(axis, translation) / scale_sq - self.center[i])
+                    .abs()
+                    <= self.extent[i]
+        })
+    }
+
     fn visible(&self, vp: Mat4, rows: Affine) -> bool {
         let world: [f32; 4] = std::array::from_fn(|i| {
             if i == 3 {
@@ -306,4 +323,25 @@ fn compose_ism(parent: Affine, bytes: &[u8]) -> Affine {
                 + if c == 3 { parent[r][3] } else { 0.0 }
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn camera_inside_bind_pose_is_detected_with_mirrored_nonuniform_scale() {
+        let asset = Asset::new(MeshTriangles {
+            positions: vec![[-2.0, 1.0, -1.0], [4.0, 3.0, 8.0]],
+            indices: Vec::new(),
+        });
+        let mut transform = [
+            [-2.0, 0.0, 0.0, 2.0],
+            [0.0, 4.0, 0.0, -8.0],
+            [0.0, 0.0, 1.0, -4.0],
+        ];
+        assert!(asset.contains_camera(transform));
+        transform[1][3] = 0.0;
+        assert!(!asset.contains_camera(transform));
+    }
 }
