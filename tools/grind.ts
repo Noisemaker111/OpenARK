@@ -6,6 +6,7 @@
 //   bun tools/grind.ts server --tier <idle|load|heavy|all> [--map TheIsland|Gen2] [--save-dir ArkBench] [--sample-sec 15] [--tag <tag>] [--dry-run]
 //   bun tools/grind.ts client --tier <idle|load|heavy|all> [--renderer d3d11|vulkan|headless] [--arkstream <url>] [--sample-sec <N>] [--tag <tag>] [--dry-run]
 //   bun tools/grind.ts regimes [--atlas <path>] [--map <Map>] [--regime <id|all>] [--json] [--dry-run]
+//   bun tools/grind.ts --ab [--regimes] [--bisect] [--map <Map>] [--atlas <path>] [--frames <dir>] [--dry-run] [--json]   (Layer 3+4 stock-vs-patched oracle, tools/parity-oracle.ts)
 
 import {
   appendFileSync,
@@ -14,6 +15,24 @@ import {
   readFileSync,
 } from "node:fs";
 import path from "node:path";
+import {
+  DEFAULT_OPT_REGISTRY_RS,
+  LAYER2_TRAP_CODES,
+  OPT_OVERRIDE_FILE_NAME,
+  assertTopologicalOrder,
+  bisectCulpritOpt,
+  evaluateAbaParity,
+  formatOverrideFile,
+  hotToggleCandidates,
+  loadImageRgba,
+  loadOptRegistryFromSource,
+  parseLayer2Traps,
+  type AbaParityFrames,
+  type AbaParityResult,
+  type DecodedRgbaImage,
+  type Layer2TrapParseResult,
+  type OptRegistryEntry,
+} from "./parity-oracle";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
 export const DEFAULT_LEDGER_PATH = path.join(REPO_ROOT, "history", "grind-ledger.jsonl");
@@ -1538,11 +1557,250 @@ export function formatRegimeCoveringSet(plan: AseRegimeCoveringSetPlan): string 
 }
 
 // ============================================================================
+// Layer 3 + 4 Stock-vs-Patched A/B (`bun tools/grind.ts --ab`)
+// ============================================================================
+
+export const DEFAULT_AB_MAP = "TheIsland";
+/** HighResShot captures per arm: T0 for the tile diff, T10 (~0.6 s later) for motion parity. */
+export const AB_ARM_ORDER = ["stockA", "patchedB", "stockA2"] as const;
+export type AbArmName = (typeof AB_ARM_ORDER)[number];
+
+export interface AseAbArm {
+  name: AbArmName;
+  env: Record<string, string>;
+  overrideFile: string;
+  captures: string[];
+}
+
+export interface AseAbProbe {
+  map: string;
+  regimes: string[];
+  evidenceSubmaps: string[];
+  arms: AseAbArm[];
+}
+
+export interface AseAbBisectPlan {
+  enabled: boolean;
+  candidates: string[];
+  maxSteps: number;
+  /** Offline self-check: every candidate injected as the culprit and isolated by the real bisector. */
+  selfCheck: { candidates: number; isolated: number; maxStepsUsed: number; misses: string[] } | null;
+}
+
+export interface AseAbPlan {
+  event: "ase_grind_ab_dry_run";
+  schema: 1;
+  regimesEnabled: boolean;
+  atlasSource: "atlas" | "fallback_schema" | "not_used";
+  atlasPath: string | null;
+  warning: string | null;
+  regimesCovered: number;
+  coveringMaps: string[];
+  optRegistry: {
+    source: string;
+    count: number;
+    hotToggle: number;
+    bootOnly: number;
+    parityScopeIds: string[];
+    tier2OptInIds: string[];
+    bootOnlyIds: string[];
+  };
+  stockEnv: Record<string, string>;
+  patchedEnv: Record<string, string>;
+  probes: AseAbProbe[];
+  bisect: AseAbBisectPlan;
+  layer2Traps: readonly string[];
+  layer3Gates: readonly string[];
+  steps: string[];
+}
+
+/** Stock arm: every registry opt off. */
+export function abStockEnv(): Record<string, string> {
+  return { ARK_ALL_OPTS: "0" };
+}
+
+/** Patched arm: every Tier0/Tier1 opt on; Tier2OptIn (visible by design) stays off so parity compares like for like. */
+export function abPatchedEnv(registry: readonly OptRegistryEntry[]): Record<string, string> {
+  const tier2 = registry.filter((e) => e.tier === "Tier2OptIn").map((e) => e.id);
+  return tier2.length > 0 ? { ARK_ALL_OPTS: "1", ARK_OPT_DISABLE: tier2.join(",") } : { ARK_ALL_OPTS: "1" };
+}
+
+function abArms(registry: readonly OptRegistryEntry[]): AseAbArm[] {
+  return AB_ARM_ORDER.map((name) => {
+    const env = name === "patchedB" ? abPatchedEnv(registry) : abStockEnv();
+    return {
+      name,
+      env,
+      overrideFile: formatOverrideFile(env, `grind --ab arm ${name}`),
+      captures: name === "stockA2" ? [`${name}.bmp`] : [`${name}.bmp`, `${name}10.bmp`],
+    };
+  });
+}
+
+/** Run the real bisector against every possible single culprit (no game, milliseconds). */
+export async function selfCheckBisector(
+  registry: readonly OptRegistryEntry[],
+  candidates: readonly OptRegistryEntry[],
+): Promise<NonNullable<AseAbBisectPlan["selfCheck"]>> {
+  let isolated = 0;
+  let maxStepsUsed = 0;
+  const misses: string[] = [];
+  const candidateIndices = candidates.map((c) => c.index);
+  for (const culprit of candidates) {
+    const res = await bisectCulpritOpt(registry, ({ effectiveIds }) => effectiveIds.includes(culprit.id), { candidateIndices });
+    maxStepsUsed = Math.max(maxStepsUsed, res.steps);
+    if (res.culprit?.id === culprit.id) isolated++;
+    else misses.push(culprit.id);
+  }
+  return { candidates: candidates.length, isolated, maxStepsUsed, misses };
+}
+
+export async function buildAseAbPlan(opts: {
+  regimes: boolean;
+  bisect: boolean;
+  map?: string;
+  atlasPath?: string;
+  registry?: OptRegistryEntry[];
+}): Promise<AseAbPlan> {
+  const registry = opts.registry ?? loadOptRegistryFromSource();
+  assertTopologicalOrder(registry);
+  const candidates = hotToggleCandidates(registry).filter((e) => e.tier !== "Tier2OptIn");
+  const maxSteps = candidates.length > 0 ? Math.ceil(Math.log2(candidates.length)) : 0;
+
+  let probes: AseAbProbe[];
+  let atlasSource: AseAbPlan["atlasSource"] = "not_used";
+  let atlasPath: string | null = null;
+  let warning: string | null = null;
+  let regimesCovered = 0;
+  if (opts.regimes) {
+    const loaded = loadAseWorldAtlas(opts.atlasPath ?? DEFAULT_ATLAS_PATH);
+    const cover = buildAseRegimeCoveringSet(loaded.atlas, {
+      mapFilter: opts.map,
+      atlasSource: loaded.source,
+      atlasPath: loaded.atlasPath,
+      warning: loaded.warning,
+    });
+    atlasSource = loaded.source;
+    atlasPath = cover.atlasPath;
+    warning = cover.warning;
+    regimesCovered = cover.probes.filter((p) => p.recommendedMap).length;
+    probes = cover.coveringMaps.map((map) => {
+      const mine = cover.probes.filter((p) => p.recommendedMap === map);
+      return {
+        map,
+        regimes: mine.map((p) => p.regime),
+        evidenceSubmaps: [...new Set(mine.flatMap((p) => p.evidenceSubmaps.slice(0, 3)))],
+        arms: abArms(registry),
+      };
+    });
+  } else {
+    probes = [{ map: opts.map ?? DEFAULT_AB_MAP, regimes: [], evidenceSubmaps: [], arms: abArms(registry) }];
+  }
+
+  return {
+    event: "ase_grind_ab_dry_run",
+    schema: 1,
+    regimesEnabled: opts.regimes,
+    atlasSource,
+    atlasPath,
+    warning,
+    regimesCovered,
+    coveringMaps: probes.map((p) => p.map),
+    optRegistry: {
+      source: normalizeSourcePath(path.relative(REPO_ROOT, DEFAULT_OPT_REGISTRY_RS)),
+      count: registry.length,
+      hotToggle: registry.filter((e) => e.reloadScope === "HotToggle").length,
+      bootOnly: registry.filter((e) => e.reloadScope === "BootOnly").length,
+      parityScopeIds: registry.filter((e) => e.tier !== "Tier2OptIn").map((e) => e.id),
+      tier2OptInIds: registry.filter((e) => e.tier === "Tier2OptIn").map((e) => e.id),
+      bootOnlyIds: registry.filter((e) => e.reloadScope === "BootOnly").map((e) => e.id),
+    },
+    stockEnv: abStockEnv(),
+    patchedEnv: abPatchedEnv(registry),
+    probes,
+    bisect: {
+      enabled: opts.bisect,
+      candidates: candidates.map((c) => c.id),
+      maxSteps,
+      selfCheck: opts.bisect ? await selfCheckBisector(registry, candidates) : null,
+    },
+    layer2Traps: LAYER2_TRAP_CODES,
+    layer3Gates: LAYER3_ORACLE_GATES,
+    steps: [
+      "per map: one bench/run.ts session (no relaunch between arms); BootOnly opts stay at their launch state in every arm",
+      `per arm: write ${OPT_OVERRIDE_FILE_NAME} next to ShooterGame.exe, hot-swap the payload (activation re-reads it), settle, HighResShot T0 + T10 (~0.6 s)`,
+      "arms run stockA -> patchedB -> stockA2 at equal gaps; noise floor = stockA vs stockA2",
+      "gate: worst 8x8/4x4 tile diff vs both stock neighbours, motion-delta parity, 0 Layer-2 traps in ark-render-diag.jsonl",
+      opts.bisect
+        ? `on FAIL: bisect ${candidates.length} HotToggle Tier0/Tier1 opts in <= ${maxSteps} hot-swaps via ARK_OPT_BISECT_MASK`
+        : "on FAIL: rerun with --bisect to isolate the culprit opt",
+    ],
+  };
+}
+
+export function formatAseAbPlan(plan: AseAbPlan): string {
+  const lines: string[] = [];
+  lines.push(
+    `ASE stock-vs-patched A/B (${plan.probes.length} map${plan.probes.length === 1 ? "" : "s"}${plan.regimesEnabled ? `, ${plan.regimesCovered} regimes` : ""} | OPT_REGISTRY ${plan.optRegistry.count} opts: ${plan.optRegistry.hotToggle} HotToggle, ${plan.optRegistry.bootOnly} BootOnly)`,
+  );
+  if (plan.warning) lines.push(`WARN: ${plan.warning}`);
+  lines.push(`stock   env: ${Object.entries(plan.stockEnv).map(([k, v]) => `${k}=${v}`).join(" ")}`);
+  lines.push(`patched env: ${Object.entries(plan.patchedEnv).map(([k, v]) => `${k}=${v}`).join(" ")}`);
+  lines.push("");
+  for (const p of plan.probes) {
+    lines.push(`  ${p.map.padEnd(12)} regimes=[${p.regimes.join(", ")}] evidence=[${p.evidenceSubmaps.slice(0, 3).join(", ")}]`);
+  }
+  lines.push("");
+  const b = plan.bisect;
+  lines.push(`Bisect: ${b.enabled ? "on" : "off"} | ${b.candidates.length} candidates | <= ${b.maxSteps} hot-swaps`);
+  if (b.selfCheck) {
+    lines.push(
+      `  self-check: ${b.selfCheck.isolated}/${b.selfCheck.candidates} culprits isolated, max ${b.selfCheck.maxStepsUsed} steps${b.selfCheck.misses.length ? `, MISSED [${b.selfCheck.misses.join(", ")}]` : ""}`,
+    );
+  }
+  lines.push("");
+  for (const [i, s] of plan.steps.entries()) lines.push(`${i + 1}. ${s}`);
+  return lines.join("\n");
+}
+
+export interface AseAbFramesVerdict {
+  event: "ase_grind_ab_frames";
+  dir: string;
+  missing: string[];
+  result: AbaParityResult;
+}
+
+/** Judge one captured A/B/A2 set offline: `<dir>/{stockA,stockA10,patchedB,patchedB10,stockA2}.bmp|png` + `ark-render-diag.jsonl`. */
+export function evaluateAbFramesDir(dir: string): AseAbFramesVerdict {
+  const missing: string[] = [];
+  const load = (name: string): DecodedRgbaImage | null => {
+    for (const ext of [".bmp", ".png"]) {
+      const p = path.join(dir, name + ext);
+      if (existsSync(p)) return loadImageRgba(p);
+    }
+    missing.push(name);
+    return null;
+  };
+  const frames: AbaParityFrames = {
+    stockA: load("stockA"),
+    stockA10: load("stockA10"),
+    patchedB: load("patchedB"),
+    patchedB10: load("patchedB10"),
+    stockA2: load("stockA2"),
+  };
+  const diagPath = path.join(dir, "ark-render-diag.jsonl");
+  let traps: Layer2TrapParseResult | null = null;
+  if (existsSync(diagPath)) traps = parseLayer2Traps(readFileSync(diagPath, "utf8"));
+  else missing.push("ark-render-diag.jsonl");
+  return { event: "ase_grind_ab_frames", dir: normalizeSourcePath(dir), missing, result: evaluateAbaParity(frames, traps) };
+}
+
+// ============================================================================
 // CLI Parsing & Entry Point
 // ============================================================================
 
 export interface ParsedGrindCli {
-  command: "report" | "seed-ledger" | "server" | "client" | "regimes" | "help";
+  command: "report" | "seed-ledger" | "server" | "client" | "regimes" | "ab" | "help";
   diff: boolean;
   json: boolean;
   dryRun: boolean;
@@ -1556,6 +1814,12 @@ export interface ParsedGrindCli {
   renderer: AseRenderer;
   arkstreamUrl: string | null;
   tag?: string;
+  /** `--ab`: cover every extreme regime with the atlas's minimal map set. */
+  regimes: boolean;
+  /** `--ab`: plan (and self-check) the O(log N) culprit bisection. */
+  bisect: boolean;
+  /** `--ab`: judge an already captured A/B/A2 frame set offline. */
+  framesDir?: string;
 }
 
 export function parseGrindArgs(argv: string[]): ParsedGrindCli {
@@ -1569,14 +1833,15 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     cmdRaw === "seed-ledger" ||
     cmdRaw === "server" ||
     cmdRaw === "client" ||
-    cmdRaw === "regimes"
+    cmdRaw === "regimes" ||
+    cmdRaw === "ab"
   ) {
     command = cmdRaw;
   } else if (cmdRaw.startsWith("-")) {
     command = "report";
     startIdx = 0;
   } else {
-    throw new Error(`unknown subcommand '${cmdRaw}' (expected: report | seed-ledger | server | client | regimes)`);
+    throw new Error(`unknown subcommand '${cmdRaw}' (expected: report | seed-ledger | server | client | regimes | ab | --ab)`);
   }
 
   let diff = false;
@@ -1592,6 +1857,9 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
   let renderer: AseRenderer = "d3d11";
   let arkstreamUrl: string | null = null;
   let tag: string | undefined;
+  let regimes = false;
+  let bisect = false;
+  let framesDir: string | undefined;
 
   for (let i = startIdx; i < argv.length; i++) {
     const a = argv[i];
@@ -1628,6 +1896,10 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
       renderer = r;
     } else if (a === "--arkstream") arkstreamUrl = next();
     else if (a === "--tag") tag = next();
+    else if (a === "--ab") command = "ab";
+    else if (a === "--regimes") regimes = true;
+    else if (a === "--bisect") bisect = true;
+    else if (a === "--frames") framesDir = path.resolve(next());
     else if (a === "--help" || a === "-h") command = "help";
     else throw new Error(`unknown flag '${a}'`);
   }
@@ -1647,6 +1919,9 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     renderer,
     arkstreamUrl,
     tag,
+    regimes,
+    bisect,
+    framesDir,
   };
 }
 
@@ -1657,6 +1932,7 @@ const HELP_TEXT = [
   "  bun tools/grind.ts server --tier <idle|load|heavy|all> [--map TheIsland|Gen2] [--save-dir ArkBench] [--sample-sec 15] [--tag <tag>] [--dry-run]",
   "  bun tools/grind.ts client --tier <idle|load|heavy|all> [--renderer d3d11|vulkan|headless] [--arkstream <url>] [--sample-sec <N>] [--tag <tag>] [--dry-run]",
   "  bun tools/grind.ts regimes [--atlas <path>] [--map <Map>] [--regime <id|all>] [--json] [--dry-run]",
+  "  bun tools/grind.ts --ab [--regimes] [--bisect] [--map <Map>] [--atlas <path>] [--frames <dir>] [--dry-run] [--json]",
 ].join("\n");
 
 if (import.meta.main) {
@@ -1747,6 +2023,34 @@ if (import.meta.main) {
         ),
       );
       process.exit(0);
+    }
+
+    if (parsed.command === "ab") {
+      if (parsed.framesDir) {
+        const verdict = evaluateAbFramesDir(parsed.framesDir);
+        if (parsed.json) console.log(JSON.stringify(verdict, null, 2));
+        else {
+          console.log(`A/B frames ${verdict.dir}: ${verdict.result.verdict.pass ? "PASS" : "FAIL"}`);
+          for (const f of verdict.result.verdict.failures) console.log(`  - ${f}`);
+        }
+        process.exit(verdict.result.verdict.pass ? 0 : 1);
+      }
+      const plan = await buildAseAbPlan({
+        regimes: parsed.regimes,
+        bisect: parsed.bisect,
+        map: parsed.map,
+        atlasPath: parsed.atlasPath,
+      });
+      if (!parsed.dryRun) {
+        console.error(
+          "Live ASE stock-vs-patched A/B must run through `bun tools/bench/run.ts` while no game is running; pass --dry-run to inspect the plan or --frames <dir> to judge captured frames.",
+        );
+        process.exit(2);
+      }
+      if (parsed.json) console.log(JSON.stringify(plan, null, 2));
+      else console.log(formatAseAbPlan(plan));
+      const sc = plan.bisect.selfCheck;
+      process.exit(sc && sc.misses.length > 0 ? 1 : 0);
     }
 
     if (parsed.command === "regimes") {

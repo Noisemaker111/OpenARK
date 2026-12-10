@@ -13,6 +13,8 @@ pub(crate) use ark_loader_abi::shared::Exe;
 use ark_loader_abi::{LOADER_ABI_V1, LoaderHostV1, PayloadInfoV1};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
 
+use opt_registry::{ids, is_enabled as opt_on};
+
 mod bench;
 mod bench_script;
 mod browserfix;
@@ -34,6 +36,7 @@ mod hooks;
 pub(crate) mod host;
 mod hud;
 mod hud_toast;
+pub mod invariants;
 mod join_overlay;
 mod livemods;
 mod loadfix;
@@ -41,6 +44,7 @@ mod mallocfix;
 mod map;
 mod mod_disable;
 mod modsync;
+pub mod opt_registry;
 mod pings;
 mod quietwindow;
 pub(crate) use diag::report;
@@ -251,10 +255,14 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
         host::set_host(host_ptr, hotswap);
         let risky = has_switch("-arkriskyfixes");
         let mut startup_skipped = 0u32;
+        // Layer 4: every activation (launch and hot-swap) re-reads env + `ark_opt_override.env`.
+        opt_registry::init(Some(&opt_registry::override_file_path(&exe_dir())));
+        log(&opt_registry::summary_line());
+        invariants::on_activate();
 
         if !hotswap {
             host::register_on_device(Some(on_device));
-            if in_shootergame() && risky {
+            if in_shootergame() && risky && opt_on(ids::BOOT_MALLOCFIX) {
                 mallocfix::install();
             }
             if headless::requested() {
@@ -276,25 +284,45 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
         diag::install();
         if in_shootergame() {
             focusfix::record_game_thread();
-            cpufix::install();
-            if !hotswap && risky {
-                tickfix::install();
-                chunkmerge::install();
+            if opt_on(ids::CPUFIX) {
+                cpufix::install();
             }
-            visfix::install();
-            vis_oracle::install();
-            graphics::install();
-            browserfix::install();
+            if !hotswap && risky {
+                if opt_on(ids::BOOT_TICKFIX) {
+                    tickfix::install();
+                }
+                if opt_on(ids::BOOT_CHUNKMERGE) {
+                    chunkmerge::install();
+                }
+            }
+            if opt_on(ids::VISFIX) {
+                visfix::install();
+            }
+            if opt_on(ids::VIS_ORACLE) {
+                vis_oracle::install();
+            }
+            if opt_on(ids::GRAPHICS) {
+                graphics::install();
+            }
+            if opt_on(ids::BROWSERFIX) {
+                browserfix::install();
+            }
             livemods::install();
             hud::install();
             pings::install();
             map::install();
-            hitreg::install();
-            buildfix::install();
-            dino_collision::install();
+            if opt_on(ids::HITREG) {
+                hitreg::install();
+            }
+            if opt_on(ids::BUILDFIX) {
+                buildfix::install();
+            }
+            if opt_on(ids::DINO_COLLISION) {
+                dino_collision::install();
+            }
             join_overlay::install();
         }
-        if exe().is_some() {
+        if exe().is_some() && opt_on(ids::LOADFIX) {
             loadfix::install();
         }
         if bench::requested() || in_shootergame() {
@@ -358,6 +386,7 @@ pub unsafe extern "C" fn ark_payload_deactivate_v1() {
         buildfix::forget();
         dino_collision::on_deactivate();
         vis_oracle::on_deactivate();
+        invariants::on_deactivate();
         diag::on_deactivate();
         bench::on_deactivate();
         log(&format!("payload: v{} deactivated for hot-swap", host::payload_version()));
