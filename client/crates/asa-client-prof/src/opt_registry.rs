@@ -355,6 +355,21 @@ impl OptOverrideConfig {
     }
 }
 
+/// Read one runtime knob from the live hot-reload sidecar (`asa_opt_override.env`) first, then the
+/// process environment. Lets `tools/grind.ts --ab` switch diagnostic phases (e.g. `ASA_GPU_PASS_PROBE`)
+/// inside one live session, since a hot-reload cannot change the process environment.
+pub fn override_var(key: &str) -> Option<String> {
+    override_var_from(OptOverrideConfig::default_override_file_path().as_deref(), key)
+}
+
+/// Pure form of [`override_var`] for tests: sidecar file at `override_path` wins over the process env.
+pub fn override_var_from(override_path: Option<&std::path::Path>, key: &str) -> Option<String> {
+    override_path
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|txt| OptOverrideConfig::parse_override_file_text(&txt).remove(key))
+        .or_else(|| std::env::var(key).ok())
+}
+
 #[inline]
 fn pattern_matches(id: &str, pat: &str) -> bool {
     if let Some(prefix) = pat.strip_suffix('*') {
@@ -625,5 +640,20 @@ mod tests {
         assert!(states_b[6], "explicit prerequisite dep stays active");
         assert!(states_b[11], "target opt #11 is active");
         assert!(!states_b[1], "outside slice stays off");
+    }
+
+    #[test]
+    fn override_var_prefers_sidecar_file_over_process_env() {
+        let tmp = std::env::temp_dir().join(format!(
+            "asa-opt-override-var-{}.env",
+            std::process::id()
+        ));
+        std::fs::write(&tmp, "ASA_GPU_PASS_PROBE=1\nASA_GPU_PASS_PROBE_START_SEC=2\n").unwrap();
+        assert_eq!(override_var_from(Some(&tmp), "ASA_GPU_PASS_PROBE").as_deref(), Some("1"));
+        assert_eq!(override_var_from(Some(&tmp), "ASA_GPU_PASS_PROBE_START_SEC").as_deref(), Some("2"));
+        std::fs::write(&tmp, "ASA_ALL_OPTS=1\n").unwrap();
+        let missing = override_var_from(Some(&tmp), "ASA_TEST_KEY_THAT_IS_NEVER_SET_9F3A");
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(missing, None, "absent from sidecar and env -> None");
     }
 }

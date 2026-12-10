@@ -2534,38 +2534,47 @@ mod win_hooks {
             val: ProbeVal,
         }
 
+        /// Wave 9 Tier 0 probe set: ONLY queue-scheduling switches whose binary help text promises
+        /// identical output (no resolution / ray / sample / pool / feature changes). Every candidate
+        /// sits between two `BASE` steps so `tools/grind.ts --ab` can pair it against the base on
+        /// both sides (cancels slow drift such as time of day). Two rounds give a repeat check.
+        /// Excluded on purpose: `r.SkyAtmosphereAsyncCompute=1` (help text: disables opaque shadow
+        /// sampling on the atmosphere -> visible change) and read-only `r.D3D12.AllowAsyncCompute`.
         const PROBE_STEPS: &[ProbeStep] = &[
-            ProbeStep { label: "W8_BASE_START", cvar: "", val: ProbeVal::None },
-            // 1. Non-streaming VRAM levers (target 6.18 -> <=5.0 GB with 0 thrash & 0 visual cut)
-            ProbeStep { label: "Nanite_Pool_256", cvar: "r.Nanite.Streaming.StreamingPoolSize", val: ProbeVal::Int(256) },
-            ProbeStep { label: "Nanite_Pool_320", cvar: "r.Nanite.Streaming.StreamingPoolSize", val: ProbeVal::Int(320) },
-            ProbeStep { label: "Nanite_CoarsePool_64", cvar: "r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB", val: ProbeVal::Int(64) },
-            ProbeStep { label: "GlobalSDF_Clipmaps_4", cvar: "r.AOGlobalDistanceField.NumClipmaps", val: ProbeVal::Int(4) },
-            ProbeStep { label: "Lumen_Compress_1", cvar: "r.LumenScene.SurfaceCache.Compress", val: ProbeVal::Int(1) },
-            ProbeStep { label: "Lumen_LightFmt_11", cvar: "r.Lumen.LightingDataFormat", val: ProbeVal::Int(11) },
-            ProbeStep { label: "Lumen_IrradFmt_11", cvar: "r.Lumen.ScreenProbeGather.IrradianceFormat", val: ProbeVal::Int(11) },
-            ProbeStep { label: "Lumen_Atlas_1536", cvar: "r.LumenScene.SurfaceCache.AtlasSize", val: ProbeVal::Int(1536) },
-            ProbeStep { label: "VT_PoolScale_075", cvar: "r.VT.PoolSizeScale", val: ProbeVal::Float(0.75) },
-            ProbeStep { label: "RT_PoolMin_256", cvar: "r.RenderTargetPoolMin", val: ProbeVal::Int(256) },
-            ProbeStep { label: "Tex_Pool_2048", cvar: "r.Streaming.PoolSize", val: ProbeVal::Int(2048) },
-            ProbeStep { label: "VSM_MaxPages_768", cvar: "r.Shadow.Virtual.MaxPhysicalPages", val: ProbeVal::Int(768) },
-            // 2. Newly-exposed heavy GPU pass levers (ShortRangeAO, StochasticLighting, GlobalSDF, VSM, Nanite, RVT)
-            ProbeStep { label: "ShortRangeAO_Down2", cvar: "r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor", val: ProbeVal::Int(2) },
-            ProbeStep { label: "ShortRangeAO_HZB_1", cvar: "r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch.HZB", val: ProbeVal::Int(1) },
-            ProbeStep { label: "ShortRangeAO_Slice_2", cvar: "r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch.SliceCount", val: ProbeVal::Int(2) },
-            ProbeStep { label: "Lumen_SPG_WaveOps_1", cvar: "r.Lumen.ScreenProbeGather.WaveOps", val: ProbeVal::Int(1) },
-            ProbeStep { label: "Lumen_SPG_FiltWave_1", cvar: "r.Lumen.ScreenProbeGather.Filtering.WaveOps", val: ProbeVal::Int(1) },
-            ProbeStep { label: "StochLight_Async_1", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(1) },
-            ProbeStep { label: "GlobalSDF_Stagger_1", cvar: "r.AOGlobalDistanceFieldStaggeredUpdates", val: ProbeVal::Int(1) },
-            ProbeStep { label: "GlobalSDF_UpdPerFr_1", cvar: "r.AOGlobalDistanceFieldClipmapUpdatesPerFrame", val: ProbeVal::Int(1) },
-            ProbeStep { label: "VSM_CullBackface_1", cvar: "r.Shadow.Virtual.CullBackfacingPixels", val: ProbeVal::Int(1) },
-            ProbeStep { label: "VSM_OnePassProj_1", cvar: "r.Shadow.Virtual.OnePassProjection", val: ProbeVal::Int(1) },
-            ProbeStep { label: "VSM_SMRT_DirRay_4", cvar: "r.Shadow.Virtual.SMRT.RayCountDirectional", val: ProbeVal::Int(4) },
-            ProbeStep { label: "VSM_SMRT_DirSamp_4", cvar: "r.Shadow.Virtual.SMRT.SamplesPerRayDirectional", val: ProbeVal::Int(4) },
-            ProbeStep { label: "Nanite_FastTileClr_1", cvar: "r.Nanite.FastTileClear", val: ProbeVal::Int(1) },
-            ProbeStep { label: "Nanite_DepthBucket_1", cvar: "r.Nanite.DepthBucketing", val: ProbeVal::Int(1) },
-            ProbeStep { label: "VT_FeedbackFac_16", cvar: "r.vt.FeedbackFactor", val: ProbeVal::Int(16) },
-            ProbeStep { label: "W8_BASE_END", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "RDG_Async_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "RDG_Async_2", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(2) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "StochLight_Async_2", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(2) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "StochLight_Async_0", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "RDG_AsyncAlias_0", cvar: "r.RDG.AsyncComputeTransientAliasing", val: ProbeVal::Int(0) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "LightGrid_Async_1", cvar: "r.Forward.LightGridAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "DFShadow_Async_1", cvar: "r.DFShadowAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "SkinCache_Async_1", cvar: "r.SkinCache.AsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            // Round 2 (repeat check)
+            ProbeStep { label: "RDG_Async_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "RDG_Async_2", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(2) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "StochLight_Async_2", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(2) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "StochLight_Async_0", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "RDG_AsyncAlias_0", cvar: "r.RDG.AsyncComputeTransientAliasing", val: ProbeVal::Int(0) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "LightGrid_Async_1", cvar: "r.Forward.LightGridAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "DFShadow_Async_1", cvar: "r.DFShadowAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "SkinCache_Async_1", cvar: "r.SkinCache.AsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
         ];
 
         struct ProbeState {
@@ -2593,18 +2602,16 @@ mod win_hooks {
 
         pub fn init_if_requested() {
             let want = matches!(
-                std::env::var("ASA_GPU_PASS_PROBE").ok().as_deref(),
+                crate::opt_registry::override_var("ASA_GPU_PASS_PROBE").as_deref(),
                 Some("1" | "true" | "TRUE" | "yes" | "YES")
             );
             if !want {
                 return;
             }
-            let delay = std::env::var("ASA_GPU_PASS_PROBE_START_SEC")
-                .ok()
+            let delay = crate::opt_registry::override_var("ASA_GPU_PASS_PROBE_START_SEC")
                 .and_then(|s| s.trim().parse::<f64>().ok())
                 .unwrap_or(38.0);
-            let out_path = std::env::var("ASA_GPU_PASS_PROBE_OUT")
-                .ok()
+            let out_path = crate::opt_registry::override_var("ASA_GPU_PASS_PROBE_OUT")
                 .filter(|s| !s.trim().is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {
@@ -2706,8 +2713,8 @@ mod win_hooks {
             }
 
             let elapsed = now.duration_since(st.step_started.unwrap()).as_secs_f64();
-            // Skip first 0.6s so GPU pipeline settles after CVar toggle; accumulate 0.6s..2.6s.
-            if elapsed >= 0.6 {
+            // Skip first 0.8s so the GPU pipeline settles after a CVar toggle; accumulate 0.8s..3.6s.
+            if elapsed >= 0.8 {
                 let spc = unsafe {
                     std::ptr::read_volatile((base + RVA_GSECONDS_PER_CYCLE) as *const f64)
                 };
@@ -2743,7 +2750,7 @@ mod win_hooks {
                 st.prims_sum += prims as u64;
             }
 
-            if elapsed >= 2.6 {
+            if elapsed >= 3.6 {
                 let step = PROBE_STEPS[st.step_idx];
                 let nf = st.frames.max(1) as f64;
                 let dlss_d = read_probe_counter(&PROBE_DLSS_COUNTER_ADDR).saturating_sub(st.dlss_start);
@@ -3075,7 +3082,7 @@ mod win_hooks {
                 Some("1" | "true" | "TRUE" | "yes" | "YES")
             )
             || matches!(
-                std::env::var("ASA_GPU_PASS_PROBE").ok().as_deref(),
+                crate::opt_registry::override_var("ASA_GPU_PASS_PROBE").as_deref(),
                 Some("1" | "true" | "TRUE" | "yes" | "YES")
             );
         if want_dlss_probe {
