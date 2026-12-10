@@ -5,6 +5,63 @@ use std::collections::{HashMap, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+pub const CAS_BIN_MAGIC: &[u8; 8] = b"ASACAS01";
+pub const CAS_BIN_VERSION: u32 = 1;
+pub const CAS_BIN_INDEX_FILENAME: &str = "lru_index.bin";
+pub const DEFAULT_CAS_DATA_FILENAME: &str = "blocks.cas";
+
+static TMP_FILE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    h
+}
+
+/// Atomically write `bytes` to `final_path` via unique sibling temp file + flush + rename.
+/// Guarantees a concurrent read-only process (`asa-client-loader`) NEVER observes torn metadata.
+fn atomic_write_file(dir: &Path, final_path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let base_name = final_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("index");
+    let seq = TMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = dir.join(format!("{base_name}.tmp.{}.{seq}", std::process::id()));
+    {
+        let mut f = OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(&tmp_path)?;
+        f.write_all(bytes)?;
+        f.flush()?;
+    }
+    let mut last_err = None;
+    for attempt in 0..6 {
+        match std::fs::rename(&tmp_path, final_path) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let retryable = matches!(
+                    e.kind(),
+                    io::ErrorKind::PermissionDenied | io::ErrorKind::AlreadyExists
+                ) || matches!(e.raw_os_error(), Some(5) | Some(32) | Some(33));
+                last_err = Some(e);
+                if !retryable || attempt == 5 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&tmp_path);
+    Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "atomic rename failed")))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockKey {
@@ -213,6 +270,8 @@ struct PersistedIndexFile {
     version: u32,
     gen_counter: u64,
     write_cursor: u64,
+    #[serde(default)]
+    cas_file: Option<String>,
     entries: Vec<DiskEntry>,
 }
 
@@ -235,8 +294,10 @@ pub struct PersistentLruMetrics {
 
 pub struct PersistentDiskLru {
     dir: PathBuf,
+    cas_filename: String,
     cas_path: PathBuf,
     index_path: PathBuf,
+    bin_index_path: PathBuf,
     cas_file: Option<File>,
     capacity_bytes: u64,
     ram_budget_bytes: u64,
@@ -245,6 +306,8 @@ pub struct PersistentDiskLru {
     write_cursor: u64,
     gen_counter: u64,
     dirty_ops: u64,
+    dirty_bin_ops: u64,
+    last_bin_flush: Instant,
     entries: HashMap<PersistentBlockKey, DiskEntry>,
     ram_hot: HashMap<PersistentBlockKey, Vec<u8>>,
     ram_order: VecDeque<PersistentBlockKey>,
@@ -269,8 +332,27 @@ impl PersistentDiskLru {
     pub fn open(cache_dir: impl AsRef<Path>, capacity_bytes: u64, ram_budget_bytes: u64) -> io::Result<Self> {
         let dir = cache_dir.as_ref().to_path_buf();
         std::fs::create_dir_all(&dir)?;
-        let cas_path = dir.join("blocks.cas");
         let index_path = dir.join("lru_index.json");
+        let bin_index_path = dir.join(CAS_BIN_INDEX_FILENAME);
+
+        let mut parsed_idx: Option<PersistedIndexFile> = None;
+        if index_path.exists() {
+            if let Ok(raw_json) = std::fs::read_to_string(&index_path) {
+                if let Ok(idx) = serde_json::from_str::<PersistedIndexFile>(&raw_json) {
+                    if idx.version == 1 {
+                        parsed_idx = Some(idx);
+                    }
+                }
+            }
+        }
+
+        let cas_filename = parsed_idx
+            .as_ref()
+            .and_then(|i| i.cas_file.as_deref())
+            .filter(|s| !s.is_empty() && !s.contains('/') && !s.contains('\\'))
+            .unwrap_or(DEFAULT_CAS_DATA_FILENAME)
+            .to_string();
+        let cas_path = dir.join(&cas_filename);
 
         let cas_file = OpenOptions::new()
             .create(true)
@@ -286,26 +368,35 @@ impl PersistentDiskLru {
         let mut write_cursor = 0u64;
         let mut restored = 0usize;
 
-        if index_path.exists() {
-            if let Ok(raw_json) = std::fs::read_to_string(&index_path) {
-                if let Ok(idx) = serde_json::from_str::<PersistedIndexFile>(&raw_json) {
-                    if idx.version == 1 {
-                        gen_counter = idx.gen_counter;
-                        write_cursor = idx.write_cursor.min(actual_cas_len);
-                        for e in idx.entries {
-                            let end = e.disk_offset.saturating_add(e.size_bytes as u64);
-                            if end <= actual_cas_len && used_bytes + e.size_bytes as u64 <= capacity_bytes {
-                                let k = PersistentBlockKey {
-                                    container: e.container.clone(),
-                                    block_idx: e.block_idx,
-                                };
-                                used_bytes += e.size_bytes as u64;
-                                lru_pairs.push((e.last_used_gen, k.clone()));
-                                entries.insert(k, e);
-                                restored += 1;
-                            }
-                        }
-                    }
+        if let Some(idx) = parsed_idx {
+            gen_counter = idx.gen_counter;
+            write_cursor = idx.write_cursor.min(actual_cas_len);
+            for e in idx.entries {
+                let end = e.disk_offset.saturating_add(e.size_bytes as u64);
+                if end <= actual_cas_len && used_bytes + e.size_bytes as u64 <= capacity_bytes {
+                    let k = PersistentBlockKey {
+                        container: e.container.clone(),
+                        block_idx: e.block_idx,
+                    };
+                    used_bytes += e.size_bytes as u64;
+                    lru_pairs.push((e.last_used_gen, k.clone()));
+                    entries.insert(k, e);
+                    restored += 1;
+                }
+            }
+        }
+
+        // Best-effort cleanup of stale generation CAS files left over from prior compactions.
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for ent in rd.flatten() {
+                let name = ent.file_name().to_string_lossy().into_owned();
+                if name != cas_filename
+                    && ((name.starts_with("blocks.") && name.ends_with(".cas"))
+                        || name.starts_with("blocks.cas.tmp")
+                        || name.starts_with("lru_index.json.tmp")
+                        || name.starts_with("lru_index.bin.tmp"))
+                {
+                    let _ = std::fs::remove_file(ent.path());
                 }
             }
         }
@@ -325,10 +416,12 @@ impl PersistentDiskLru {
             ..Default::default()
         };
 
-        Ok(Self {
+        let mut this = Self {
             dir,
+            cas_filename,
             cas_path,
             index_path,
+            bin_index_path,
             cas_file: Some(cas_file),
             capacity_bytes,
             ram_budget_bytes,
@@ -337,12 +430,19 @@ impl PersistentDiskLru {
             write_cursor,
             gen_counter,
             dirty_ops: 0,
+            dirty_bin_ops: 0,
+            last_bin_flush: Instant::now(),
             entries,
             ram_hot: HashMap::new(),
             ram_order: VecDeque::new(),
             lru_queue,
             metrics,
-        })
+        };
+        // Ensure compact binary index sidecar exists immediately for zero-IPC local CAS readers.
+        if !this.entries.is_empty() && !this.bin_index_path.exists() {
+            let _ = this.flush_bin_index();
+        }
+        Ok(this)
     }
 
     pub fn contains(&self, container: &str, block_idx: u32) -> bool {
@@ -464,35 +564,122 @@ impl PersistentDiskLru {
         self.metrics.resident_blocks = self.entries.len();
 
         self.dirty_ops += 1;
+        self.dirty_bin_ops += 1;
         if self.dirty_ops >= 64 {
             self.flush_index()?;
+        } else if self.dirty_bin_ops >= 16 || self.last_bin_flush.elapsed() >= Duration::from_secs(1)
+        {
+            self.flush_bin_index()?;
         }
         Ok(())
     }
 
-    /// Atomically flush the persistent index & sync CAS file so restarts keep all warm blocks.
+    pub fn active_cas_filename(&self) -> &str {
+        &self.cas_filename
+    }
+
+    pub fn has_unflushed_bin_entries(&self) -> bool {
+        self.dirty_bin_ops > 0
+    }
+
+    /// Encode the compact, checksummed binary CAS index (`lru_index.bin`) for <2 ms atomic reloads
+    /// by concurrent read-only in-process readers (`asa-client-loader`).
+    fn encode_bin_index(&self) -> Vec<u8> {
+        let mut containers: Vec<&str> = Vec::new();
+        let mut container_ids: HashMap<&str, u32> = HashMap::new();
+        for e in self.entries.values() {
+            if !container_ids.contains_key(e.container.as_str()) {
+                let id = containers.len() as u32;
+                containers.push(e.container.as_str());
+                container_ids.insert(e.container.as_str(), id);
+            }
+        }
+        let mut records: Vec<(u32, u32, u32, u64)> = self
+            .entries
+            .values()
+            .map(|e| {
+                let cid = container_ids[e.container.as_str()];
+                (cid, e.block_idx, e.size_bytes, e.disk_offset)
+            })
+            .collect();
+        records.sort_unstable_by_key(|&(cid, bi, _, _)| (cid, bi));
+
+        let cas_name_bytes = self.cas_filename.as_bytes();
+        let est = 40
+            + cas_name_bytes.len()
+            + containers.iter().map(|s| 4 + s.len()).sum::<usize>()
+            + records.len() * 20
+            + 8;
+        let mut buf = Vec::with_capacity(est);
+        buf.extend_from_slice(CAS_BIN_MAGIC);
+        buf.extend_from_slice(&CAS_BIN_VERSION.to_le_bytes());
+        buf.extend_from_slice(&(records.len() as u32).to_le_bytes());
+        buf.extend_from_slice(&self.gen_counter.to_le_bytes());
+        buf.extend_from_slice(&self.write_cursor.to_le_bytes());
+        buf.extend_from_slice(&(cas_name_bytes.len() as u32).to_le_bytes());
+        buf.extend_from_slice(cas_name_bytes);
+        buf.extend_from_slice(&(containers.len() as u32).to_le_bytes());
+        for cname in &containers {
+            let cb = cname.as_bytes();
+            buf.extend_from_slice(&(cb.len() as u32).to_le_bytes());
+            buf.extend_from_slice(cb);
+        }
+        for (cid, bi, sz, off) in records {
+            buf.extend_from_slice(&cid.to_le_bytes());
+            buf.extend_from_slice(&bi.to_le_bytes());
+            buf.extend_from_slice(&sz.to_le_bytes());
+            buf.extend_from_slice(&off.to_le_bytes());
+        }
+        let checksum = fnv1a_64(&buf);
+        buf.extend_from_slice(&checksum.to_le_bytes());
+        buf
+    }
+
+    /// Atomically flush CAS data + compact binary index (`lru_index.bin`) so concurrent
+    /// read-only readers (`asa-client-loader`) pick up newly cached CDN blocks immediately.
+    pub fn flush_bin_index(&mut self) -> io::Result<()> {
+        if let Some(ref mut f) = self.cas_file {
+            f.flush()?;
+        }
+        let bin = self.encode_bin_index();
+        atomic_write_file(&self.dir, &self.bin_index_path, &bin)?;
+        self.dirty_bin_ops = 0;
+        self.last_bin_flush = Instant::now();
+        Ok(())
+    }
+
+    /// Atomically flush the persistent index (binary + JSON) & sync CAS file so restarts keep all warm blocks.
     pub fn flush_index(&mut self) -> io::Result<()> {
         if let Some(ref mut f) = self.cas_file {
             f.flush()?;
         }
+        let bin = self.encode_bin_index();
+        atomic_write_file(&self.dir, &self.bin_index_path, &bin)?;
+        self.dirty_bin_ops = 0;
+        self.last_bin_flush = Instant::now();
+
         let payload = PersistedIndexFile {
             version: 1,
             gen_counter: self.gen_counter,
             write_cursor: self.write_cursor,
+            cas_file: Some(self.cas_filename.clone()),
             entries: self.entries.values().cloned().collect(),
         };
-        let tmp_path = self.dir.join("lru_index.json.tmp");
         let json = serde_json::to_vec(&payload)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
-        std::fs::write(&tmp_path, &json)?;
-        std::fs::rename(&tmp_path, &self.index_path)?;
+        atomic_write_file(&self.dir, &self.index_path, &json)?;
         self.dirty_ops = 0;
         Ok(())
     }
 
-    /// Rewrite live blocks tightly into a fresh `blocks.cas` so evicted disk space is reclaimed.
+    /// Rewrite live blocks tightly into a fresh CAS file so evicted disk space is reclaimed.
+    /// If an external read-only reader holds `blocks.cas` memory-mapped on Windows, seamlessly
+    /// rotates to `blocks.<gen>.cas` so compaction never fails and the reader stays valid until reload.
     pub fn compact(&mut self) -> io::Result<()> {
-        let tmp_cas = self.dir.join("blocks.cas.tmp");
+        let seq = TMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_cas = self
+            .dir
+            .join(format!("blocks.cas.tmp.{}.{seq}", std::process::id()));
         let mut new_file = OpenOptions::new()
             .create(true)
             .truncate(true)
@@ -526,12 +713,30 @@ impl PersistentDiskLru {
         new_file.flush()?;
         drop(new_file);
 
-        // Close old handle completely before Windows rename replacement
+        // Close old handle completely before Windows rename replacement.
         self.cas_file = None;
-        if self.cas_path.exists() {
-            let _ = std::fs::remove_file(&self.cas_path);
+        let prev_cas_path = self.cas_path.clone();
+        let default_target = self.dir.join(DEFAULT_CAS_DATA_FILENAME);
+        let replaced_default = {
+            if default_target.exists() {
+                let _ = std::fs::remove_file(&default_target);
+            }
+            std::fs::rename(&tmp_cas, &default_target).is_ok()
+        };
+        if replaced_default {
+            self.cas_filename = DEFAULT_CAS_DATA_FILENAME.to_string();
+            self.cas_path = default_target;
+        } else {
+            // Concurrent read-only reader holds `blocks.cas` mapped: rotate cleanly to a new generation file!
+            let rotated_name = format!("blocks.{}.{seq}.cas", self.gen_counter);
+            let rotated_path = self.dir.join(&rotated_name);
+            std::fs::rename(&tmp_cas, &rotated_path)?;
+            self.cas_filename = rotated_name;
+            self.cas_path = rotated_path;
         }
-        std::fs::rename(&tmp_cas, &self.cas_path)?;
+        if prev_cas_path != self.cas_path {
+            let _ = std::fs::remove_file(&prev_cas_path);
+        }
 
         self.cas_file = Some(
             OpenOptions::new()

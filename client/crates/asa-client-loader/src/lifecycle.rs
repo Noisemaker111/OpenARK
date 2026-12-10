@@ -452,13 +452,22 @@ pub fn init_loader_once() {
     static ONCE: OnceLock<()> = OnceLock::new();
     ONCE.get_or_init(|| {
         version_proxy::warm_version_exports();
+        let mem_patches = crate::mem_fixes::mem_patches_applied();
+        // Publish pre-boot patch count outside DllMain loader lock so payload & telemetry see the true count (e.g. 15).
+        unsafe {
+            std::env::set_var("ASA_LOADER_MEM_PATCHES", mem_patches.to_string());
+        }
+        // Initialize read-only in-process `MapViewOfFile` local CAS fast-path outside DllMain loader lock.
+        let local_cas_ok = vucas_bridge::bridge().init_local_cas_from_env();
         let dir = exe_dir();
         cleanup_stale_shadow_dlls(&dir);
         let payload_path = resolve_default_payload_path();
         log(&format!(
-            "asa-client-loader bootstrap: payload={} vucas_slots={}",
+            "asa-client-loader bootstrap: payload={} vucas_slots={} mem_patches={} local_cas={}",
             payload_path.display(),
-            vucas_bridge::hooked_slots()
+            vucas_bridge::hooked_slots(),
+            mem_patches,
+            local_cas_ok
         ));
         if let Err(e) = load_or_swap_payload_from(&payload_path) {
             log(&format!("initial client payload load skipped/error: {e}"));

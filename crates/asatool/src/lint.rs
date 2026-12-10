@@ -991,6 +991,32 @@ pub fn lint_cvar_row(
         });
     }
 
+    // Rule 4c: CVAR_VRAM_OSCILLATION — ban the exact VRAM budget oscillation trio that caused a 259 MB/s texture reload sawtooth loop!
+    let vram_osc_reason: Option<&str> = if lower == "r.streaming.limitpoolsizetovram" && row.value.is_nonzero() {
+        Some("LimitPoolSizeToVRAM=1 overrides PoolSize every frame with oscillating free VRAM (~1.45 GB on 8 GB GPUs), driving a 200-260 MB/s .ubulk eviction/re-stream loop")
+    } else if lower == "r.streaming.framesforfullupdate" && row.value.as_f64() < 5.0 {
+        Some("FramesForFullUpdate<5 (especially =1) amplifies per-frame mip eviction/re-stream churn 5x compared to stock 5")
+    } else if lower == "d3d12.adjusttexturepoolsizebasedonbudget" && row.value.is_nonzero() {
+        Some("D3D12.AdjustTexturePoolSizeBasedOnBudget=1 slashes TexturePoolSize by ~300 MB/tick at 90% DXGI budget, triggering an infinite texture sawtooth reload loop")
+    } else {
+        None
+    };
+    if let Some(reason) = vram_osc_reason {
+        diags.push(LintDiagnostic {
+            code: "CVAR_VRAM_OSCILLATION",
+            severity: "error",
+            target: row.name.clone(),
+            location: loc.clone(),
+            message: format!(
+                "CVar '{}'={} causes VRAM texture-pool oscillation sawtooth reload loop: {}",
+                row.name,
+                row.value.display_str(),
+                reason
+            ),
+            detail: "Keep r.Streaming.LimitPoolSizeToVRAM=0, D3D12.AdjustTexturePoolSizeBasedOnBudget=0, and r.Streaming.FramesForFullUpdate at stock (5).".into(),
+        });
+    }
+
     // Rule 3: CVAR_VISUAL_DOWNGRADE
     if let Some(reason) = detect_visual_downgrade(row, meta, ini_defaults) {
         diags.push(LintDiagnostic {
@@ -2077,6 +2103,104 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         let d = lint_cvar_row("hooks.rs", &r_bad, &m_bad, &empty_ini);
         assert!(d.iter().any(|x| x.code == "CVAR_RVA_MISMATCH"));
         assert!(d.iter().any(|x| x.code == "CVAR_TYPE_MISMATCH"));
+    }
+
+    #[test]
+    fn lint_catches_cvar_vram_oscillation_trio_and_allows_safe_zero_settings() {
+        let empty_ini = HashMap::new();
+
+        // 1. r.Streaming.LimitPoolSizeToVRAM = 1 -> CVAR_VRAM_OSCILLATION
+        let r_lim = ParsedCvarRow {
+            line: 420,
+            domain: "DomainTag::Data".into(),
+            name: "r.Streaming.LimitPoolSizeToVRAM".into(),
+            wrapper_rva: 0x0DDB_1110,
+            ctor_rva: 0x0115_6500,
+            value: TableCvarValue::Int(1),
+            dlss_only: false,
+        };
+        let m_lim = make_meta(
+            &r_lim.name,
+            0x0115_6500,
+            0x0DDB_1110,
+            BinaryCvarType::Int,
+            Some(0),
+            None,
+            "Limit texture streaming pool size to available VRAM.",
+        );
+        let d_lim = lint_cvar_row("hooks.rs", &r_lim, &m_lim, &empty_ini);
+        assert!(
+            d_lim.iter().any(|x| x.code == "CVAR_VRAM_OSCILLATION"),
+            "expected CVAR_VRAM_OSCILLATION for LimitPoolSizeToVRAM=1, got {:?}",
+            d_lim
+        );
+
+        // Safe setting LimitPoolSizeToVRAM = 0 -> PASS
+        let mut r_lim_ok = r_lim.clone();
+        r_lim_ok.value = TableCvarValue::Int(0);
+        assert!(lint_cvar_row("hooks.rs", &r_lim_ok, &m_lim, &empty_ini).is_empty());
+
+        // 2. r.Streaming.FramesForFullUpdate = 1 -> CVAR_VRAM_OSCILLATION
+        let r_ffu = ParsedCvarRow {
+            line: 421,
+            domain: "DomainTag::Data".into(),
+            name: "r.Streaming.FramesForFullUpdate".into(),
+            wrapper_rva: 0x0DDB_1120,
+            ctor_rva: 0x0115_6510,
+            value: TableCvarValue::Int(1),
+            dlss_only: false,
+        };
+        let m_ffu = make_meta(
+            &r_ffu.name,
+            0x0115_6510,
+            0x0DDB_1120,
+            BinaryCvarType::Int,
+            Some(5),
+            None,
+            "Number of frames for a full streaming update.",
+        );
+        let d_ffu = lint_cvar_row("hooks.rs", &r_ffu, &m_ffu, &empty_ini);
+        assert!(
+            d_ffu.iter().any(|x| x.code == "CVAR_VRAM_OSCILLATION"),
+            "expected CVAR_VRAM_OSCILLATION for FramesForFullUpdate=1, got {:?}",
+            d_ffu
+        );
+
+        // Safe stock FramesForFullUpdate = 5 -> PASS
+        let mut r_ffu_ok = r_ffu.clone();
+        r_ffu_ok.value = TableCvarValue::Int(5);
+        assert!(lint_cvar_row("hooks.rs", &r_ffu_ok, &m_ffu, &empty_ini).is_empty());
+
+        // 3. D3D12.AdjustTexturePoolSizeBasedOnBudget = 1 -> CVAR_VRAM_OSCILLATION
+        let r_adj = ParsedCvarRow {
+            line: 434,
+            domain: "DomainTag::Data".into(),
+            name: "D3D12.AdjustTexturePoolSizeBasedOnBudget".into(),
+            wrapper_rva: 0x0DDB_1130,
+            ctor_rva: 0x0122_5FC0,
+            value: TableCvarValue::Int(1),
+            dlss_only: false,
+        };
+        let m_adj = make_meta(
+            &r_adj.name,
+            0x0122_5FC0,
+            0x0DDB_1130,
+            BinaryCvarType::Int,
+            Some(1),
+            None,
+            "Dynamically adjust texture pool size based on DXGI VRAM budget.",
+        );
+        let d_adj = lint_cvar_row("hooks.rs", &r_adj, &m_adj, &empty_ini);
+        assert!(
+            d_adj.iter().any(|x| x.code == "CVAR_VRAM_OSCILLATION"),
+            "expected CVAR_VRAM_OSCILLATION for AdjustTexturePoolSizeBasedOnBudget=1, got {:?}",
+            d_adj
+        );
+
+        // Safe setting D3D12.AdjustTexturePoolSizeBasedOnBudget = 0 -> PASS
+        let mut r_adj_ok = r_adj.clone();
+        r_adj_ok.value = TableCvarValue::Int(0);
+        assert!(lint_cvar_row("hooks.rs", &r_adj_ok, &m_adj, &empty_ini).is_empty());
     }
 
     #[test]
