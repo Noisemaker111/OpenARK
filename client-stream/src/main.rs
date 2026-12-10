@@ -1,14 +1,16 @@
 use asa_client_stream::bench::{emit_stage, run_full_benchmark};
 use asa_client_stream::cache::PersistentDiskLru;
+use asa_client_stream::config::{parse_daemon_args, resolve_daemon_config, DEFAULT_LISTEN_ADDR};
+use asa_client_stream::daemon::run_daemon;
 use asa_client_stream::origin::HttpOriginClient;
 use asa_client_stream::readahead::{replay_offline, ContainerLayout, ReadaheadConfig};
 use asa_client_stream::readahead_bench::{
     load_lru_trace_windows, run_trace_bench, windows_to_block_reads, TraceBenchConfig, LINK_BYTES_PER_S,
     STEAM_CDN_STREAM_BYTES_PER_S,
 };
-use asa_client_stream::{DEFAULT_PAK99_UTOC, DEFAULT_STREAM_LRU_INDEX};
 use asa_client_stream::server::{LiveIoStoreServer, ProxyBackend, StreamHttpClient, WireCompression};
 use asa_client_stream::utoc::{load_paks_dir, IoStoreContainer};
+use asa_client_stream::{DEFAULT_PAK99_UTOC, DEFAULT_STREAM_LRU_INDEX};
 use std::env;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -24,8 +26,23 @@ fn arg_val(args: &[String], flag: &str) -> Option<String> {
         .and_then(|i| args.get(i + 1).cloned())
 }
 
-fn has_flag(args: &[String], flag: &str) -> bool {
-    args.iter().any(|a| a == flag)
+fn current_exe_dir() -> PathBuf {
+    env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(PathBuf::from))
+        .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+}
+
+fn print_usage() {
+    eprintln!(
+        "Usage:\n  \
+         asa-client-stream [daemon|proxy] [--from-config [path]] [--origin <url>] [--listen|--bind <addr>]\n    \
+           [--cache-dir <dir>] [--cache-mb <MiB>] [--ram-mb <MiB>] [--utoc <path> | --paks-dir <dir>]\n    \
+           [--force-origin] [--no-readahead] [--watch-pid <pid>]\n  \
+         asa-client-stream <bench|serve|prove-cdn|bench-readahead> [options]\n\n\
+         Zero-CLI default: reads sibling <exe_dir>/ark-stream.json (listen_addr defaults to {DEFAULT_LISTEN_ADDR}).\n\
+         Precedence: CLI > env (ASA_STREAM_*) > ark-stream.json > defaults."
+    );
 }
 
 fn blake3_160_hex(bytes: &[u8]) -> String {
@@ -303,12 +320,47 @@ fn run_bench_readahead(args: &[String]) -> io::Result<()> {
     Ok(())
 }
 
-fn main() -> io::Result<()> {
+fn run_cli() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
-    let cmd = args.get(1).map(|s| s.as_str()).unwrap_or("bench");
+    let first = args.get(1).map(|s| s.as_str());
 
-    match cmd {
-        "bench" => {
+    match first {
+        Some("-h") | Some("--help") | Some("help") => {
+            print_usage();
+            return Ok(());
+        }
+        None => {
+            let exe_dir = current_exe_dir();
+            let cli = parse_daemon_args(&[])?;
+            let cfg = resolve_daemon_config(&cli, &exe_dir, |k| env::var(k).ok())?;
+            let _ = run_daemon(&cfg, &exe_dir)?;
+            return Ok(());
+        }
+        Some(flag) if flag.starts_with('-') => {
+            let daemon_args = &args[1..];
+            if daemon_args.iter().any(|a| a == "-h" || a == "--help") {
+                print_usage();
+                return Ok(());
+            }
+            let exe_dir = current_exe_dir();
+            let cli = parse_daemon_args(daemon_args)?;
+            let cfg = resolve_daemon_config(&cli, &exe_dir, |k| env::var(k).ok())?;
+            let _ = run_daemon(&cfg, &exe_dir)?;
+            return Ok(());
+        }
+        Some("daemon") | Some("proxy") => {
+            let daemon_args = &args[2..];
+            if daemon_args.iter().any(|a| a == "-h" || a == "--help") {
+                print_usage();
+                return Ok(());
+            }
+            let exe_dir = current_exe_dir();
+            let cli = parse_daemon_args(daemon_args)?;
+            let cfg = resolve_daemon_config(&cli, &exe_dir, |k| env::var(k).ok())?;
+            let _ = run_daemon(&cfg, &exe_dir)?;
+            return Ok(());
+        }
+        Some("bench") => {
             let paks_dir = args
                 .get(2)
                 .map(|s| s.as_str())
@@ -316,7 +368,7 @@ fn main() -> io::Result<()> {
             let summary = run_full_benchmark(paks_dir)?;
             println!("{}", serde_json::to_string_pretty(&summary).unwrap());
         }
-        "serve" => {
+        Some("serve") => {
             let paks_dir = args
                 .get(2)
                 .map(|s| s.as_str())
@@ -338,72 +390,24 @@ fn main() -> io::Result<()> {
                 thread::sleep(Duration::from_secs(60));
             }
         }
-        "proxy" => {
-            let utoc_opt = arg_val(&args, "--utoc");
-            let paks_dir = arg_val(&args, "--paks-dir");
-            let origin_url = arg_val(&args, "--origin").unwrap_or_else(|| "http://127.0.0.1:8089".to_string());
-            let cache_dir = arg_val(&args, "--cache-dir").unwrap_or_else(|| r"C:\Users\Jk101\asa-server\stream-cache".to_string());
-            let cache_mb: u64 = arg_val(&args, "--cache-mb").and_then(|s| s.parse().ok()).unwrap_or(3072);
-            let ram_mb: u64 = arg_val(&args, "--ram-mb").and_then(|s| s.parse().ok()).unwrap_or(128);
-            let bind = arg_val(&args, "--bind").unwrap_or_else(|| "127.0.0.1:8088".to_string());
-            let force_origin = has_flag(&args, "--force-origin");
-            let readahead = !has_flag(&args, "--no-readahead");
-
-            let containers = if let Some(u) = utoc_opt {
-                Arc::new(vec![IoStoreContainer::open(u)?])
-            } else {
-                let dir = paks_dir.unwrap_or_else(|| {
-                    r"C:\Program Files (x86)\Steam\steamapps\common\ARK Survival Ascended\ShooterGame\Content\Paks".to_string()
-                });
-                Arc::new(load_paks_dir(dir)?)
-            };
-
-            let lru = PersistentDiskLru::open(&cache_dir, cache_mb * 1024 * 1024, ram_mb * 1024 * 1024)?;
-            let restored = lru.metrics.restored_from_disk;
-            let origin_client = HttpOriginClient::new(&origin_url)?;
-            let proxy = if readahead {
-                ProxyBackend::with_readahead(
-                    origin_client,
-                    lru,
-                    force_origin,
-                    containers.clone(),
-                    ReadaheadConfig::default(),
-                )
-            } else {
-                Arc::new(ProxyBackend::new(origin_client, lru, force_origin))
-            };
-            let srv = LiveIoStoreServer::start_with_proxy(
-                containers.clone(),
-                &bind,
-                WireCompression::Passthrough,
-                0,
-                Some(proxy.clone()),
-            )?;
-            println!(
-                "Live UE 5.8.3 IoStore CDN-Proxy listening on http://{} -> origin {} ({} containers, cap={} MiB, restored={} blocks, readahead={})",
-                srv.addr,
-                origin_url,
-                containers.len(),
-                cache_mb,
-                restored,
-                if readahead { "on" } else { "off" }
-            );
-            let cache_dir = PathBuf::from(&cache_dir);
-            loop {
-                thread::sleep(Duration::from_secs(60));
-                let _ = proxy.save_hazard(&cache_dir);
-            }
-        }
-        "prove-cdn" => {
+        Some("prove-cdn") => {
             run_prove_cdn(&args)?;
         }
-        "bench-readahead" => {
+        Some("bench-readahead") => {
             run_bench_readahead(&args)?;
         }
-        _ => {
-            eprintln!("Usage: asa-client-stream <bench|serve|proxy|prove-cdn|bench-readahead> [options]");
+        Some(other) => {
+            eprintln!("asa-client-stream error: unknown subcommand '{other}'");
+            print_usage();
             std::process::exit(1);
         }
     }
     Ok(())
+}
+
+fn main() {
+    if let Err(e) = run_cli() {
+        eprintln!("asa-client-stream error: {e}");
+        std::process::exit(1);
+    }
 }
