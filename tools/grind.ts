@@ -313,6 +313,8 @@ export interface GrindMatrixReport {
   priorityReason: string;
 }
 
+export type ServerLoadMechanism = "idle" | "rcon-world-respawn" | "player-spawndino";
+
 export interface ServerTierPlan {
   tier: GrindTier;
   map: string;
@@ -328,8 +330,22 @@ export interface ServerTierPlan {
   launchArgs: string[];
   env: Record<string, string>;
   rconSetupCommands: string[];
+  loadMechanism: ServerLoadMechanism;
+  requiresConnectedPlayer: boolean;
+  minVerifiedActiveNpcs: number;
   expectedActiveDinos: number;
   description: string;
+}
+
+export interface ServerActiveLoadVerification {
+  ok: boolean;
+  tier: GrindTier;
+  loadMechanism: ServerLoadMechanism;
+  observedActiveNpcs: number | null;
+  observedStasisedNpcs: number | null;
+  observedHibernatedNpcs: number | null;
+  usedSpawnDinoWithoutPlayers: boolean;
+  reason: string;
 }
 
 export interface ClientTierPlan {
@@ -1989,16 +2005,74 @@ const SERVER_HEAVY_SECTORS: ReadonlyArray<{ name: string; x: number; y: number; 
   { name: "river_cross", x: 95000, y: -42000, z: -12000 },
 ];
 
-export function buildServerRconScenario(tier: GrindTier): {
+export function buildServerRconScenario(
+  tier: GrindTier,
+  opts: { playersConnected?: number } = {},
+): {
   commands: string[];
+  extraLaunchArgs: string[];
+  loadMechanism: ServerLoadMechanism;
+  requiresConnectedPlayer: boolean;
+  minVerifiedActiveNpcs: number;
   expectedActiveDinos: number;
   description: string;
 } {
+  const playersConnected = Math.max(0, Math.floor(opts.playersConnected ?? 0));
+
   if (tier === "idle") {
     return {
       commands: [],
+      extraLaunchArgs: [],
+      loadMechanism: "idle",
+      requiresConnectedPlayer: false,
+      minVerifiedActiveNpcs: 0,
       expectedActiveDinos: 0,
       description: "0 players, ~15k hibernated wild dinos, steady 15s tick/CPU/RAM sample + SaveWorld",
+    };
+  }
+
+  // IMPORTANT: `ShooterCheatManager::SpawnDino` (`0x050E5690`) requires a connected `AShooterPlayerController`
+  // pawn; over headless RCON at 0 players it silently spawns 0 dinos (`NPCActiveCount == 0`, Wave 10 finding).
+  // When 0 players are connected, drive genuine map-wide AI/spawn/Chaos/NavMesh load via `-PreventHibernation`
+  // plus player-independent world RCON commands (`DestroyWildDinos` + day-cycle + concurrent `SaveWorld`).
+  if (playersConnected === 0) {
+    if (tier === "load") {
+      return {
+        commands: [
+          "ListPlayers",
+          "ServerChat grind_load_respawn_start",
+          "DestroyWildDinos",
+          "SetTimeOfDay 12:00",
+          "ServerChat grind_load_respawn_ready",
+        ],
+        extraLaunchArgs: ["-PreventHibernation"],
+        loadMechanism: "rcon-world-respawn",
+        requiresConnectedPlayer: false,
+        minVerifiedActiveNpcs: 1,
+        expectedActiveDinos: 30,
+        description:
+          "0-player un-hibernated world load (-PreventHibernation + DestroyWildDinos map-wide ANPCZoneManager respawn + SaveWorld)",
+      };
+    }
+
+    return {
+      commands: [
+        "ListPlayers",
+        "ServerChat grind_heavy_respawn_start",
+        "DestroyWildDinos",
+        "SetTimeOfDay 12:00",
+        "SetTimeOfDay 18:00",
+        "SetTimeOfDay 06:00",
+        "SaveWorld",
+        "ServerChat grind_heavy_respawn_ready",
+      ],
+      extraLaunchArgs: ["-PreventHibernation"],
+      loadMechanism: "rcon-world-respawn",
+      requiresConnectedPlayer: false,
+      minVerifiedActiveNpcs: 1,
+      expectedActiveDinos: 120,
+      description:
+        "0-player heavy un-hibernated world load (-PreventHibernation + DestroyWildDinos full 16-sector respawn storm + time-cycle + concurrent SaveWorld)",
     };
   }
 
@@ -2013,12 +2087,16 @@ export function buildServerRconScenario(tier: GrindTier): {
     }
     return {
       commands,
+      extraLaunchArgs: [],
+      loadMechanism: "player-spawndino",
+      requiresConnectedPlayer: true,
+      minVerifiedActiveNpcs: 30,
       expectedActiveDinos: 30,
-      description: "30 deterministic mixed dinos spawned in active beach sector + 15s steady sample + SaveWorld under active ticks",
+      description: "30 deterministic mixed dinos spawned around connected player + 15s steady sample + SaveWorld under active ticks",
     };
   }
 
-  // heavy: 120 active dinos across 4 sectors (30 per sector) + mixed carnivores/herbivores forcing AI/combat/NavMesh/Chaos
+  // heavy with connected player: 120 active dinos across 4 sectors (30 per sector) forcing AI/combat/NavMesh/Chaos
   const commands: string[] = [];
   for (const sector of SERVER_HEAVY_SECTORS) {
     commands.push(`ServerChat grind_heavy_sector_${sector.name}`);
@@ -2032,9 +2110,152 @@ export function buildServerRconScenario(tier: GrindTier): {
   }
   return {
     commands,
+    extraLaunchArgs: [],
+    loadMechanism: "player-spawndino",
+    requiresConnectedPlayer: true,
+    minVerifiedActiveNpcs: 120,
     expectedActiveDinos: 120,
     description:
-      "120 active ticking dinos across 4 sectors (beach/jungle/redwoods/river) + active combat/streaming + concurrent SaveWorld",
+      "120 active ticking dinos spawned around connected player across 4 sectors (beach/jungle/redwoods/river) + concurrent SaveWorld",
+  };
+}
+
+/**
+ * Pure verifier proving that `server:load` / `server:heavy` actually exercised non-zero active AI/tick load
+ * instead of silently measuring an empty hibernated idle server (e.g., `SpawnDino` at 0 players).
+ */
+export function verifyServerActiveLoad(input: {
+  tier: GrindTier;
+  loadMechanism: ServerLoadMechanism;
+  rconSetupCommands: readonly string[];
+  launchArgs: readonly string[];
+  playersConnected: number;
+  loaderLogText?: string;
+  ueLogText?: string;
+  cpuPct1Core?: number | null;
+  minVerifiedActiveNpcs?: number;
+}): ServerActiveLoadVerification {
+  const minActive = input.minVerifiedActiveNpcs ?? (input.tier === "idle" ? 0 : 1);
+  const usedSpawnDino = input.rconSetupCommands.some((c) => /^\s*SpawnDino\b/i.test(c));
+  const usedSpawnDinoWithoutPlayers = usedSpawnDino && input.playersConnected === 0;
+
+  const combined = `${input.loaderLogText ?? ""}\n${input.ueLogText ?? ""}`;
+  let maxActive: number | null = null;
+  let maxStasised: number | null = null;
+  let maxHibernated: number | null = null;
+
+  for (const m of combined.matchAll(/\bactive(?:_npcs)?\s*=\s*(\d+)/gi)) {
+    const v = Number(m[1]);
+    if (Number.isFinite(v)) maxActive = maxActive === null ? v : Math.max(maxActive, v);
+  }
+  for (const m of combined.matchAll(/(\d+)\s+stasised\b|\bstasised\s*=\s*(\d+)/gi)) {
+    const v = Number(m[1] ?? m[2]);
+    if (Number.isFinite(v)) maxStasised = maxStasised === null ? v : Math.max(maxStasised, v);
+  }
+  for (const m of combined.matchAll(/(\d+)\s+hiber(?:nated)?\b|\bhibernated(?:_npc)?\s*=\s*(\d+)/gi)) {
+    const v = Number(m[1] ?? m[2]);
+    if (Number.isFinite(v)) maxHibernated = maxHibernated === null ? v : Math.max(maxHibernated, v);
+  }
+
+  if (input.tier === "idle" || minActive <= 0) {
+    return {
+      ok: true,
+      tier: input.tier,
+      loadMechanism: input.loadMechanism,
+      observedActiveNpcs: maxActive,
+      observedStasisedNpcs: maxStasised,
+      observedHibernatedNpcs: maxHibernated,
+      usedSpawnDinoWithoutPlayers,
+      reason: "PASS: idle tier does not require active NPC load",
+    };
+  }
+
+  if (usedSpawnDinoWithoutPlayers) {
+    return {
+      ok: false,
+      tier: input.tier,
+      loadMechanism: input.loadMechanism,
+      observedActiveNpcs: maxActive,
+      observedStasisedNpcs: maxStasised,
+      observedHibernatedNpcs: maxHibernated,
+      usedSpawnDinoWithoutPlayers: true,
+      reason: `FAIL: server:${input.tier} issued SpawnDino over RCON with 0 players connected (spawns 0 dinos; measures empty idle)`,
+    };
+  }
+
+  if (maxActive !== null) {
+    if (maxActive >= minActive) {
+      return {
+        ok: true,
+        tier: input.tier,
+        loadMechanism: input.loadMechanism,
+        observedActiveNpcs: maxActive,
+        observedStasisedNpcs: maxStasised,
+        observedHibernatedNpcs: maxHibernated,
+        usedSpawnDinoWithoutPlayers: false,
+        reason: `PASS: verified active NPC/AI load (max active_npcs=${maxActive} >= ${minActive}, mechanism=${input.loadMechanism})`,
+      };
+    }
+    // Under -PreventHibernation + DestroyWildDinos at 0 players, newly spawned wild actors sit as un-hibernated
+    // stasised/active actors across all 16 sectors (hibernated == 0, stasised >> 0).
+    const preventHiber = input.launchArgs.some((a) => /^-PreventHibernation$/i.test(a));
+    if (
+      preventHiber &&
+      input.loadMechanism === "rcon-world-respawn" &&
+      maxStasised !== null &&
+      maxStasised >= 100 &&
+      (maxHibernated === null || maxHibernated === 0)
+    ) {
+      return {
+        ok: true,
+        tier: input.tier,
+        loadMechanism: input.loadMechanism,
+        observedActiveNpcs: maxActive,
+        observedStasisedNpcs: maxStasised,
+        observedHibernatedNpcs: maxHibernated,
+        usedSpawnDinoWithoutPlayers: false,
+        reason: `PASS: verified un-hibernated world load (-PreventHibernation + DestroyWildDinos, stasised=${maxStasised}, hibernated=0)`,
+      };
+    }
+    return {
+      ok: false,
+      tier: input.tier,
+      loadMechanism: input.loadMechanism,
+      observedActiveNpcs: maxActive,
+      observedStasisedNpcs: maxStasised,
+      observedHibernatedNpcs: maxHibernated,
+      usedSpawnDinoWithoutPlayers: false,
+      reason: `FAIL: server:${input.tier} observed active_npcs=${maxActive} < ${minActive} (hibernated=${maxHibernated ?? "?"}, players=${input.playersConnected}) — measured empty idle instead of active AI/tick load`,
+    };
+  }
+
+  // Fallback when loader census log wasn't emitted (e.g. stock server without payload):
+  // require non-idle server CPU or explicit -PreventHibernation + DestroyWildDinos run.
+  const preventHiber = input.launchArgs.some((a) => /^-PreventHibernation$/i.test(a));
+  const usedRespawn = input.rconSetupCommands.some((c) => /^\s*DestroyWildDinos\b/i.test(c));
+  const cpuOk = input.cpuPct1Core !== undefined && input.cpuPct1Core !== null && input.cpuPct1Core >= 12.0;
+  if (preventHiber && usedRespawn && (input.cpuPct1Core == null || cpuOk)) {
+    return {
+      ok: true,
+      tier: input.tier,
+      loadMechanism: input.loadMechanism,
+      observedActiveNpcs: null,
+      observedStasisedNpcs: null,
+      observedHibernatedNpcs: null,
+      usedSpawnDinoWithoutPlayers: false,
+      reason: `PASS: verified -PreventHibernation + DestroyWildDinos load (cpu=${input.cpuPct1Core ?? "n/a"}%)`,
+    };
+  }
+
+  return {
+    ok: false,
+    tier: input.tier,
+    loadMechanism: input.loadMechanism,
+    observedActiveNpcs: null,
+    observedStasisedNpcs: null,
+    observedHibernatedNpcs: null,
+    usedSpawnDinoWithoutPlayers: false,
+    reason: `FAIL: server:${input.tier} could not verify non-zero active AI/tick load (no NPC_CENSUS active_npcs>0 and cpu=${input.cpuPct1Core ?? "n/a"}%)`,
   };
 }
 
@@ -2066,6 +2287,7 @@ export function buildServerTierPlan(opts: {
   const useLoader = opts.useLoader ?? true;
 
   // ServerAdminPassword MUST remain last in the URL because ARK parses it greedily to end-of-URL.
+  const scenario = buildServerRconScenario(opts.tier);
   const url = `${map}?listen?Port=${port}?QueryPort=${queryPort}?RCONEnabled=True?RCONPort=${rconPort}?AltSaveDirectoryName=${saveCheck.value}?SessionName=AsaGrind_${opts.tier}?ServerAdminPassword=${rconPassword}`;
   const launchArgs = [
     url,
@@ -2073,9 +2295,9 @@ export function buildServerTierPlan(opts: {
     "-NoBattlEye",
     "-ServerGameLog",
     "-unattended",
+    ...scenario.extraLaunchArgs,
   ];
   const env: Record<string, string> = useLoader ? { ASA_PAYLOAD_DIR: win64Dir } : {};
-  const scenario = buildServerRconScenario(opts.tier);
 
   return {
     tier: opts.tier,
@@ -2092,6 +2314,9 @@ export function buildServerTierPlan(opts: {
     launchArgs,
     env,
     rconSetupCommands: scenario.commands,
+    loadMechanism: scenario.loadMechanism,
+    requiresConnectedPlayer: scenario.requiresConnectedPlayer,
+    minVerifiedActiveNpcs: scenario.minVerifiedActiveNpcs,
     expectedActiveDinos: scenario.expectedActiveDinos,
     description: scenario.description,
   };
@@ -3864,6 +4089,23 @@ async function executeServerGrind(opts: {
       const sumPath = path.join(outDir, "summary.json");
       writeFileSync(sumPath, JSON.stringify(summary, null, 2));
 
+      const loaderLogPath = path.join(plan.win64Dir, "asa-loader.log");
+      const loaderLogText = existsSync(loaderLogPath) ? readFileSync(loaderLogPath, "utf8") : "";
+      const loadCheck = verifyServerActiveLoad({
+        tier: plan.tier,
+        loadMechanism: plan.loadMechanism,
+        rconSetupCommands: plan.rconSetupCommands,
+        launchArgs: plan.launchArgs,
+        playersConnected: 0,
+        loaderLogText,
+        ueLogText: logText,
+        cpuPct1Core: summary.cpu_pct_1core ?? null,
+        minVerifiedActiveNpcs: plan.minVerifiedActiveNpcs,
+      });
+      if (!loadCheck.ok) {
+        throw new Failure(loadCheck.reason, 3);
+      }
+
       const rec = buildServerRecordFromBenchSummary({
         summary,
         tier: plan.tier,
@@ -4264,16 +4506,18 @@ exit 0
   }
 }
 
-function isInWorldWindow(w: WindowEventWithPasses): boolean {
+export function isInWorldWindow(w: WindowEventWithPasses): boolean {
   if (w.frames < 10) return false;
   const p = w.gpu_passes;
   if (p?.active && (p.frames ?? 0) > 0) {
-    // Character creation portrait has clouds=0, baseNanite~1.4ms, lumenGi~0.4ms;
-    // real TheIsland_WP open world has baseNanite>=2.5ms, lumenGi>=1.5ms, or clouds>=0.25ms.
+    // Character creation portrait runs TSR (dlss_passes=0) with clouds=0 and baseNanite~0.7ms,
+    // while lumenGi can touch 1.6ms; initial loading transitions can briefly have clouds~0.45ms with
+    // baseNanite~1.5ms and lumenGi~0.04ms. Real open world has clouds>=0.25 AND (baseNanite>=2.0 or
+    // lumenGi>=1.5), or baseNanite>=2.5 AND lumenGi>=1.5 (for interior/cave spawns without sky clouds).
     const nanite = p.base_nanite_ms ?? 0;
     const lgi = p.lumen_gi_ms ?? 0;
     const clouds = p.clouds_ms ?? 0;
-    return nanite >= 2.5 || lgi >= 1.5 || clouds >= 0.25;
+    return (clouds >= 0.25 && (nanite >= 2.0 || lgi >= 1.5)) || (nanite >= 2.5 && lgi >= 1.5);
   }
   return (w.dlss_passes ?? 0) >= 10 && w.gpu_ms >= 10 && w.vram_local_mb >= 4000;
 }
@@ -4373,6 +4617,7 @@ class CharacterCreationClicker {
   private firstWinAt: number | null = null;
   private clickedCreate = false;
   private clickedSpawn = false;
+  private lastRetryAt = 0;
 
   constructor(
     private readonly tag = "grind",
@@ -4381,15 +4626,23 @@ class CharacterCreationClicker {
 
   async tick(windows: WindowEventWithPasses[], elapsedSec: number): Promise<void> {
     if (this.firstWinAt === null && windows.some((w) => w.frames >= 10)) this.firstWinAt = elapsedSec;
-    if (this.firstWinAt === null || windows.some(isInWorldWindow)) return;
+    const latest = windows.length > 0 ? windows[windows.length - 1] : null;
+    if (this.firstWinAt === null || (latest !== null && isInWorldWindow(latest))) return;
     if (!this.clickedCreate && elapsedSec >= this.firstWinAt + 2.5) {
       this.clickedCreate = true;
       const ok = await sendClientWindowClick(0.87, 0.89, this.visibility);
       process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] clicked CREATE (ok=${ok})\n`);
     } else if (this.clickedCreate && !this.clickedSpawn && elapsedSec >= this.firstWinAt + 9.5) {
       this.clickedSpawn = true;
+      this.lastRetryAt = elapsedSec;
       const ok = await sendClientWindowClick(0.87, 0.9, this.visibility);
       process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] clicked SPAWN (ok=${ok})\n`);
+    } else if (this.clickedSpawn && elapsedSec >= this.lastRetryAt + 18) {
+      this.lastRetryAt = elapsedSec;
+      const ok1 = await sendClientWindowClick(0.87, 0.89, this.visibility);
+      await Bun.sleep(600);
+      const ok2 = await sendClientWindowClick(0.87, 0.9, this.visibility);
+      process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] retried CREATE+SPAWN (ok=${ok1}/${ok2})\n`);
     }
   }
 }

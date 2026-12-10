@@ -34,6 +34,8 @@ pub mod globals {
     pub const CLASS_PRIMAL_DINO_CHAR: u32 = 0x0C4B_6C28;
     /// Cached `UPrimalCharacterStatusComponent::StaticClass()` `UClass*` pointer (`0x04EBDE4F`).
     pub const CLASS_PRIMAL_STATUS_COMP: u32 = 0x0C4B_5B60;
+    /// Cached `ANPCZoneManager::StaticClass()` `UClass*` pointer (`0x04E7006F`).
+    pub const CLASS_NPC_ZONE_MANAGER: u32 = 0x0C4B_2990;
     /// `AHibernationManager::Serialize` version flag byte (`0x05A1929C`) & last written version (`0x05A192B8`).
     pub const HIBERNATION_SAVE_VER_FLAG: u32 = 0x0C20_B46D;
     pub const HIBERNATION_LAST_VER: u32 = 0x0C4D_DD38;
@@ -90,6 +92,12 @@ pub mod funcs {
     /// walks `WorldList` (`+0x1298`/`+0x12A0`), returns `clamp(World->NetDriver->NetServerMaxTickRate, 1, 1000)`
     /// for `NM_DedicatedServer`, unless `UEngine::GetMaxTickRate` (`0x0328BC90`, `t.MaxFPS`) is non-zero.
     pub const GAME_ENGINE_GET_MAX_TICK_RATE: u32 = 0x02A4_A860;
+    /// `FDinoDB::FindEntry(dinodb, &TSoftClassPtr)` (`0x0534D590`): returns `entry*` (`[entry+0x58]` = `f32 NPCCountWeight`).
+    pub const DINO_DB_FIND_ENTRY: u32 = 0x0534_D590;
+    /// `FSoftObjectPath::SetPath(FSoftObjectPath* this, const FStringView* path)` (`0x01620940`).
+    pub const SOFT_OBJECT_PATH_SET_PATH: u32 = 0x0162_0940;
+    /// `FMemory::Free(void* ptr)` (`0x012F6730`).
+    pub const FMEMORY_FREE: u32 = 0x012F_6730;
 }
 
 /// Verified vtable entry RVAs (the 8-byte slot itself, not the vtable base).
@@ -998,6 +1006,88 @@ pub mod hooks {
             0x15, 0xEB, 0x88, 0xDA, 0x05,
         ],
     };
+
+    /// `ANPCZoneManager::SpawnEntry` (`0x05A27537`, 9B): `cmp byte ptr [rdi+5ECh], 0; jne +0x34`.
+    /// Wave 11 patches `75 34 -> 90 90` so `bDirectlyLinkDinoCount` cave/water managers can spawn
+    /// directly into `AHibernationManager` (with exact `DirectLinkDinoCount` accounting via hooks).
+    pub const SPAWN_ENTRY_DIRECT_LINK_GATE: TargetSpec = TargetSpec {
+        name: "ANPCZoneManager::SpawnEntry_DirectLinkGate",
+        rva: 0x05A2_7537,
+        expected_bytes: &[0x80, 0xBF, 0xEC, 0x05, 0x00, 0x00, 0x00, 0x75, 0x34],
+    };
+
+    /// `AHibernationManager::AddSpawnedDinoToHibernation(this, spawnData, zoneMgr, zoneInfo)` (`0x05A15A50`).
+    /// 17 RIP-independent bytes: mov [rsp+20h],r9; push rbp,rbx,rsi,rdi,r12,r13,r14,r15.
+    pub const HIBER_ADD_SPAWNED_DINO: TargetSpec = TargetSpec {
+        name: "AHibernationManager::AddSpawnedDinoToHibernation",
+        rva: 0x05A1_5A50,
+        expected_bytes: &[
+            0x4C, 0x89, 0x4C, 0x24, 0x20, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41,
+            0x56, 0x41, 0x57,
+        ],
+    };
+
+    /// `AHibernationManager::AwakenSpawnData(this, entity)` (`0x05A11FA0`).
+    /// 21 RIP-independent bytes: push rbp,rbx,rsi,rdi,r12..r15; lea rbp,[rsp-0B8h].
+    pub const HIBER_AWAKEN_SPAWN_DATA: TargetSpec = TargetSpec {
+        name: "AHibernationManager::AwakenSpawnData",
+        rva: 0x05A1_1FA0,
+        expected_bytes: &[
+            0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
+            0x8D, 0xAC, 0x24, 0x48, 0xFF, 0xFF, 0xFF,
+        ],
+    };
+
+    /// `APrimalDinoCharacter::Stasis(this)` (`0x05AB63A0`).
+    /// 24 RIP-independent bytes: mov rax,rsp; push rbp,rbx,rsi,rdi,r12,r14,r15; lea rbp,[rax-5Fh]; sub rsp,0B0h.
+    pub const PRIMAL_DINO_STASIS: TargetSpec = TargetSpec {
+        name: "APrimalDinoCharacter::Stasis",
+        rva: 0x05AB_63A0,
+        expected_bytes: &[
+            0x48, 0x8B, 0xC4, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48,
+            0x8D, 0x68, 0xA1, 0x48, 0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00,
+        ],
+    };
+
+    /// `AShooterGameMode::ResyncZoneVolumesWithHibernationManager(this, world)` (`0x05539620`).
+    /// 21 RIP-independent bytes: mov [rsp+8],rbx; mov [rsp+10h],rsi; push rdi; sub rsp,30h; mov rsi,rdx; mov rbx,rcx.
+    pub const RESYNC_ZONE_VOLUMES_HIBER: TargetSpec = TargetSpec {
+        name: "AShooterGameMode::ResyncZoneVolumesWithHibernationManager",
+        rva: 0x0553_9620,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC,
+            0x30, 0x48, 0x8B, 0xF2, 0x48, 0x8B, 0xD9,
+        ],
+    };
+
+    /// `FDinoDB::FindEntry` (`0x0534D590`) verification spec.
+    pub const DINO_DB_FIND_ENTRY_FN: TargetSpec = TargetSpec {
+        name: "FDinoDB::FindEntry",
+        rva: 0x0534_D590,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56, 0x48, 0x81, 0xEC, 0x10, 0x01,
+            0x00, 0x00,
+        ],
+    };
+
+    /// `FSoftObjectPath::SetPath` (`0x01620940`) verification spec.
+    pub const SOFT_OBJECT_PATH_SET_PATH_FN: TargetSpec = TargetSpec {
+        name: "FSoftObjectPath::SetPath",
+        rva: 0x0162_0940,
+        expected_bytes: &[
+            0x40, 0x55, 0x53, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8B, 0xEC, 0x48,
+            0x83, 0xEC, 0x58,
+        ],
+    };
+
+    /// `FMemory::Free` (`0x012F6730`) verification spec.
+    pub const FMEMORY_FREE_FN: TargetSpec = TargetSpec {
+        name: "FMemory::Free",
+        rva: 0x012F_6730,
+        expected_bytes: &[
+            0x48, 0x85, 0xC9, 0x74, 0x2E, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9,
+        ],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -1085,6 +1175,14 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::GAME_ENGINE_GET_MAX_TICK_RATE,
     hooks::UPDATE_TIME_GET_MAX_TICK_RATE_CALL,
     hooks::UPDATE_TIME_WAIT_AND_REREAD,
+    hooks::SPAWN_ENTRY_DIRECT_LINK_GATE,
+    hooks::HIBER_ADD_SPAWNED_DINO,
+    hooks::HIBER_AWAKEN_SPAWN_DATA,
+    hooks::PRIMAL_DINO_STASIS,
+    hooks::RESYNC_ZONE_VOLUMES_HIBER,
+    hooks::DINO_DB_FIND_ENTRY_FN,
+    hooks::SOFT_OBJECT_PATH_SET_PATH_FN,
+    hooks::FMEMORY_FREE_FN,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.

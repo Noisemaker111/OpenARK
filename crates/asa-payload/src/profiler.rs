@@ -805,6 +805,12 @@ fn run_sampler(cfg: ProfilerConfig) {
                         let audit_path = cfg.out_path.with_file_name("mem-audit.json");
                         crate::mem_audit::dump_report(&audit_path);
                     }
+                    if std::env::var("ASA_DINO_AUDIT").ok().as_deref() == Some("1")
+                        || crate::mem_audit::is_active()
+                    {
+                        let dino_path = cfg.out_path.with_file_name("dino-audit.json");
+                        crate::wave11_ram::dump_dino_audit(cfg.exe_base, &dino_path);
+                    }
                 }
                 steady.record(is_active, delta_cycles, frames);
 

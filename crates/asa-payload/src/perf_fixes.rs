@@ -1055,6 +1055,7 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
         crate::world_pop::flush_stats();
         crate::visibility::flush_stats();
         crate::mem_fixes::flush_stats(true);
+        crate::wave11_ram::flush_stats();
         crate::local_mp::flush_stats();
     }
 

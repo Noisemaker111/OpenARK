@@ -45,7 +45,7 @@ mod win_runtime {
         drain_hot_offsets as drain_vucas_hot_offsets, hooked_slot_count,
         last_error_snapshot as read_vucas_last_error, read_stats_snapshot as read_vucas_stats,
     };
-    use crate::vram::query_vram_snapshot;
+    use crate::vram::{publish_vram_sample, query_vram_snapshot};
     use crate::win_entry::asa_client_prof_is_active;
 
     // Verified ArkAscended.exe (BuildID 26821536, ARK 98.15, UE 5.8.3) engine globals (read-only):
@@ -383,6 +383,11 @@ mod win_runtime {
         let mut last_frame_t = Instant::now();
         let mut window_start = Instant::now();
         let mut last_sample_t = Instant::now();
+        let mut last_vram_poll_t = Instant::now();
+        let mut last_vram_snap = query_vram_snapshot().ok();
+        if let Some(ref snap) = last_vram_snap {
+            publish_vram_sample(snap);
+        }
         let mut prev_cpu = query_process_cpu_times();
         let mut prev_dlss_is_active = 0u64;
         let mut prev_dlss_begin_view = 0u64;
@@ -467,6 +472,17 @@ mod win_runtime {
                 }
             }
 
+            // Refresh DXGI local/non-local VRAM usage at 1 Hz off GameThread so the GameThread
+            // VRAM budget hysteresis controller (`hook.vram_budget_hysteresis`) reads fresh DXGI
+            // budget pressure in ~2 ns with zero COM calls on the main thread.
+            if now.duration_since(last_vram_poll_t) >= Duration::from_secs(1) {
+                last_vram_poll_t = now;
+                if let Ok(snap) = query_vram_snapshot() {
+                    publish_vram_sample(&snap);
+                    last_vram_snap = Some(snap);
+                }
+            }
+
             // Emit 5-second telemetry window (FPS, p50/p95/p99, 1% low, GT/RT/RHI/GPU ms, RAM/CPU%, DXGI VRAM, DLSS/TSR calls, top .pdata RVAs).
             if now.duration_since(window_start) >= Duration::from_secs(5) {
                 win_idx += 1;
@@ -514,7 +530,11 @@ mod win_runtime {
                 prev_cpu = cur_cpu;
                 let pmem = query_process_memory_mb();
 
-                let vram = query_vram_snapshot().ok();
+                let vram = query_vram_snapshot().ok().or_else(|| last_vram_snap.clone());
+                if let Some(ref snap) = vram {
+                    publish_vram_sample(snap);
+                    last_vram_snap = Some(snap.clone());
+                }
                 let (v_local, v_budget, v_spill) = vram
                     .as_ref()
                     .map(|v| (v.local_usage_mb, v.local_budget_mb, v.nonlocal_usage_mb))
@@ -600,7 +620,7 @@ mod win_runtime {
                     let gpu_opts_json = crate::gpu_opts::gpu_opts_snapshot().to_json();
                     let _ = writeln!(
                         log_file,
-                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"avg_fps_engine\":{:.2},\"avg_ms_engine\":{:.3},\"ffx_fi_fps\":{:.2},\"ffx_fi_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"gpu_passes\":{},\"gpu_opts\":{},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"dlss_is_active\":{},\"dlss_begin_view\":{},\"dlss_passes\":{},\"ngx_evals\":{},\"tsr_passes\":{},\"nvngx_core\":{},\"nvngx_loaded\":{},\"sl_interposer\":{},\"sl_dlss_loaded\":{},\"sl_reflex_loaded\":{},\"amd_ffx_fg_loaded\":{},\"grhi_vendor\":\"0x{:x}\",\"d3d12_enhanced_barriers\":{},\"ngx_proton\":{},\"dlss_d3d12\":{},\"ngx_init_calls\":{},\"ngx_init_rc\":\"0x{:08x}\",\"mem_patches\":{},\"navmesh_caps\":{},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_mb_s\":{:.2},\"vucas_reads_s\":{:.1},\"vucas_unique_offs\":{},\"top_hot_offsets\":[{}],\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"fg_active\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"fsr_fi_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"ngx_en\":{},\"dlss_en\":{},\"dlss_sup\":{},\"dlss_sup_enum\":{},\"dlss_mode_enum\":{},\"fsr_en\":{},\"fsr_fi\":{},\"reflex_en\":{},\"reflex_mode\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{},\"tex_pool_mb\":{},\"drop_mips\":{},\"hidden_prim_scale\":{:.2},\"io_cache_mb\":{},\"limit_to_vram\":{},\"d3d12_adj_pool\":{},\"frames_full_upd\":{},\"fixed_pool\":{},\"vt_pool_scale\":{:.2},\"nanite_pool_mb\":{},\"eff_tex_pool_mb\":{},\"alloc_tex_pool_mb\":{},\"pool_vram_pct\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}],\"top_rt_leaf\":[{}],\"top_rhi_leaf\":[{}]}}",
+                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"avg_fps_engine\":{:.2},\"avg_ms_engine\":{:.3},\"ffx_fi_fps\":{:.2},\"ffx_fi_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"gpu_passes\":{},\"gpu_opts\":{},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"vram_hyst\":{{\"active\":{},\"pool_mb\":{},\"pressure_pct\":{:.1},\"shrinks\":{},\"grows\":{}}},\"dlss_is_active\":{},\"dlss_begin_view\":{},\"dlss_passes\":{},\"ngx_evals\":{},\"tsr_passes\":{},\"nvngx_core\":{},\"nvngx_loaded\":{},\"sl_interposer\":{},\"sl_dlss_loaded\":{},\"sl_reflex_loaded\":{},\"amd_ffx_fg_loaded\":{},\"grhi_vendor\":\"0x{:x}\",\"d3d12_enhanced_barriers\":{},\"ngx_proton\":{},\"dlss_d3d12\":{},\"ngx_init_calls\":{},\"ngx_init_rc\":\"0x{:08x}\",\"mem_patches\":{},\"navmesh_caps\":{},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_mb_s\":{:.2},\"vucas_reads_s\":{:.1},\"vucas_unique_offs\":{},\"top_hot_offsets\":[{}],\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"fg_active\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"fsr_fi_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"ngx_en\":{},\"dlss_en\":{},\"dlss_sup\":{},\"dlss_sup_enum\":{},\"dlss_mode_enum\":{},\"fsr_en\":{},\"fsr_fi\":{},\"reflex_en\":{},\"reflex_mode\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{},\"tex_pool_mb\":{},\"drop_mips\":{},\"hidden_prim_scale\":{:.2},\"io_cache_mb\":{},\"limit_to_vram\":{},\"d3d12_adj_pool\":{},\"frames_full_upd\":{},\"fixed_pool\":{},\"vt_pool_scale\":{:.2},\"nanite_pool_mb\":{},\"eff_tex_pool_mb\":{},\"alloc_tex_pool_mb\":{},\"pool_vram_pct\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}],\"top_rt_leaf\":[{}],\"top_rhi_leaf\":[{}]}}",
                         win_idx,
                         elapsed_s,
                         json_escape(&run_id),
@@ -638,6 +658,11 @@ mod win_runtime {
                         v_local,
                         v_budget,
                         v_spill,
+                        hsnap.vram_hyst_active,
+                        hsnap.vram_hyst_pool_mb,
+                        hsnap.vram_hyst_pressure_pct,
+                        hsnap.vram_hyst_shrinks,
+                        hsnap.vram_hyst_grows,
                         d_dlss_active,
                         d_dlss_begin,
                         d_dlss,

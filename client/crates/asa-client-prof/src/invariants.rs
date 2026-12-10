@@ -674,6 +674,11 @@ mod tests {
             dlss_add_passes_calls: 150,
             ngx_exec_dlss_calls: 150,
             tsr_add_passes_calls: 0,
+            vram_hyst_active: true,
+            vram_hyst_pool_mb: 1200,
+            vram_hyst_pressure_pct: 83.5,
+            vram_hyst_shrinks: 1,
+            vram_hyst_grows: 0,
         }
     }
 

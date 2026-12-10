@@ -95,10 +95,11 @@ pub mod ids {
     pub const BOOT_D3D12_TIER0: &str = "boot.d3d12_tier0";
     pub const BOOT_VIRTUAL_UCAS: &str = "boot.virtual_ucas";
     pub const HOOK_LOCAL_MP_COMPAT: &str = "hook.local_mp_compat";
+    pub const HOOK_VRAM_BUDGET_HYSTERESIS: &str = "hook.vram_budget_hysteresis";
 }
 
 /// Process-wide hierarchical optimization registry covering every client hook and CVar group.
-pub static OPT_REGISTRY: [OptDescriptor; 18] = [
+pub static OPT_REGISTRY: [OptDescriptor; 19] = [
     OptDescriptor::new(
         ids::HOOKS_ROOT,
         OptTier::Tier0,
@@ -242,6 +243,14 @@ pub static OPT_REGISTRY: [OptDescriptor; 18] = [
         &["net"],
         &[],
         false,
+    ),
+    OptDescriptor::new(
+        ids::HOOK_VRAM_BUDGET_HYSTERESIS,
+        OptTier::Tier1,
+        ReloadScope::HotToggle,
+        &["data", "vram"],
+        &[ids::HOOKS_ROOT, ids::CVAR_TIER1_STREAMING_POOL],
+        true,
     ),
 ];
 
@@ -594,6 +603,10 @@ mod tests {
             "dependent hook.vsm_sun_snap must auto-disable when parent dep is disabled"
         );
         assert!(!state_of(ids::CVAR_TIER1_STREAMING_POOL));
+        assert!(
+            !state_of(ids::HOOK_VRAM_BUDGET_HYSTERESIS),
+            "dependent hook.vram_budget_hysteresis must auto-disable when cvar.tier1.streaming_pool is disabled"
+        );
         assert!(!state_of(ids::CVAR_TIER1_ANIM_BUDGET));
         assert!(state_of(ids::CVAR_TIER0_HZB));
     }

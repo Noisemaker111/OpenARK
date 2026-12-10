@@ -1,5 +1,77 @@
 // vram.rs — Live DXGI IDXGIAdapter3::QueryVideoMemoryInfo monitor (local VRAM resident vs budget & NonLocal PCIe spill).
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Lock-free published VRAM telemetry sample shared from the 1 Hz background worker to the GameThread
+/// VRAM budget hysteresis controller (zero COM/DXGI overhead on GameThread).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VramSample {
+    pub local_usage_mb: f64,
+    pub local_budget_mb: f64,
+    pub nonlocal_usage_mb: f64,
+    pub seq: u64,
+}
+
+impl VramSample {
+    #[inline]
+    pub fn pressure_ratio(&self) -> f64 {
+        if self.local_budget_mb > 0.0 && self.local_usage_mb.is_finite() && self.local_budget_mb.is_finite() {
+            (self.local_usage_mb / self.local_budget_mb).clamp(0.0, 4.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+static LATEST_LOCAL_USAGE_BITS: AtomicU64 = AtomicU64::new(0);
+static LATEST_LOCAL_BUDGET_BITS: AtomicU64 = AtomicU64::new(0);
+static LATEST_NONLOCAL_USAGE_BITS: AtomicU64 = AtomicU64::new(0);
+static LATEST_VRAM_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Publish raw VRAM usage/budget values (MB) into the lock-free latest-sample slot.
+pub fn publish_vram_values(local_usage_mb: f64, local_budget_mb: f64, nonlocal_usage_mb: f64) {
+    if !local_usage_mb.is_finite() || !local_budget_mb.is_finite() || local_budget_mb <= 0.0 {
+        return;
+    }
+    LATEST_LOCAL_USAGE_BITS.store(local_usage_mb.max(0.0).to_bits(), Ordering::Relaxed);
+    LATEST_LOCAL_BUDGET_BITS.store(local_budget_mb.to_bits(), Ordering::Relaxed);
+    LATEST_NONLOCAL_USAGE_BITS.store(nonlocal_usage_mb.max(0.0).to_bits(), Ordering::Relaxed);
+    LATEST_VRAM_SEQ.fetch_add(1, Ordering::Release);
+}
+
+/// Publish a live `VramSnapshot` into the lock-free latest-sample slot.
+pub fn publish_vram_sample(snap: &VramSnapshot) {
+    publish_vram_values(snap.local_usage_mb, snap.local_budget_mb, snap.nonlocal_usage_mb);
+}
+
+/// Read the latest published DXGI VRAM sample (lock-free, ~2 ns, GameThread-safe).
+pub fn latest_vram_sample() -> Option<VramSample> {
+    let seq = LATEST_VRAM_SEQ.load(Ordering::Acquire);
+    if seq == 0 {
+        return None;
+    }
+    let local_usage_mb = f64::from_bits(LATEST_LOCAL_USAGE_BITS.load(Ordering::Relaxed));
+    let local_budget_mb = f64::from_bits(LATEST_LOCAL_BUDGET_BITS.load(Ordering::Relaxed));
+    let nonlocal_usage_mb = f64::from_bits(LATEST_NONLOCAL_USAGE_BITS.load(Ordering::Relaxed));
+    if !local_usage_mb.is_finite() || !local_budget_mb.is_finite() || local_budget_mb <= 0.0 {
+        return None;
+    }
+    Some(VramSample {
+        local_usage_mb,
+        local_budget_mb,
+        nonlocal_usage_mb,
+        seq,
+    })
+}
+
+/// Clear the published latest VRAM sample (used on payload detach & unit tests).
+pub fn reset_latest_vram_sample() {
+    LATEST_VRAM_SEQ.store(0, Ordering::Release);
+    LATEST_LOCAL_USAGE_BITS.store(0, Ordering::Relaxed);
+    LATEST_LOCAL_BUDGET_BITS.store(0, Ordering::Relaxed);
+    LATEST_NONLOCAL_USAGE_BITS.store(0, Ordering::Relaxed);
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct VramSnapshot {
     pub adapter_name: String,
@@ -234,6 +306,21 @@ mod tests {
         };
         assert!(spilling.is_spilling_pcie());
         assert!((spilling.over_budget_mb() - 300.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn latest_vram_sample_roundtrips_lock_free() {
+        reset_latest_vram_sample();
+        assert!(latest_vram_sample().is_none());
+        publish_vram_values(5878.5, 6955.0, 302.0);
+        let s = latest_vram_sample().expect("published sample");
+        assert!((s.local_usage_mb - 5878.5).abs() < 1e-6);
+        assert!((s.local_budget_mb - 6955.0).abs() < 1e-6);
+        assert!((s.nonlocal_usage_mb - 302.0).abs() < 1e-6);
+        assert!((s.pressure_ratio() - (5878.5 / 6955.0)).abs() < 1e-6);
+        assert!(s.seq >= 1);
+        reset_latest_vram_sample();
+        assert!(latest_vram_sample().is_none());
     }
 
     #[test]

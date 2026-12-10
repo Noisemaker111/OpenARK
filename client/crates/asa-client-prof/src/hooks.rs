@@ -1110,6 +1110,329 @@ pub struct DetachSummary {
     pub hooks_detached: usize,
 }
 
+/// Configuration for the Wave 10 GameThread VRAM budget hysteresis controller (`hook.vram_budget_hysteresis`).
+/// Kills BOTH stock UE5's `382 MB` panic collapse (`259 MB/s` texture reload sawtooth) AND unconditional
+/// `D3D12.AdjustTexturePoolSizeBasedOnBudget=0`'s `93.7%` WDDM paging cliff on 8 GB GPUs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VramHysteresisConfig {
+    /// Hard floor for `r.Streaming.PoolSize` (MB) — prevents stock UE5's 382 MB collapse & reload thrash.
+    pub min_pool_mb: i32,
+    /// Ceiling for `r.Streaming.PoolSize` (MB) on <= 8 GB DXGI budgets (matches `TIER1_BOUNDED_CVAR_TABLE`).
+    pub max_pool_mb: i32,
+    /// Ceiling for `r.Streaming.PoolSize` (MB) on >= 10 GB DXGI budgets (12/16/24 GB cards).
+    pub high_vram_max_pool_mb: i32,
+    /// Target local VRAM occupancy ratio (`local_usage / local_budget`) centered inside the deadband.
+    pub target_pressure: f64,
+    /// Upper hysteresis threshold (`local_usage / local_budget`) — triggers smooth step-down before WDDM cliff.
+    pub high_water_pressure: f64,
+    /// Fast-response upper threshold (`local_usage / local_budget`) — larger bounded step-down to prevent stalls.
+    pub panic_pressure: f64,
+    /// Lower hysteresis threshold (`local_usage / local_budget`) — below this (after cooldown + confirm), gently grows pool.
+    pub low_water_pressure: f64,
+    /// Allowance (MB) for non-streaming textures counted inside UE5's `r.Streaming.PoolSize`.
+    pub non_stream_tex_allowance_mb: f64,
+    /// Quantization step (MB) so `r.Streaming.PoolSize` never jitters on small VRAM fluctuations.
+    pub quantum_mb: i32,
+    /// Minimum / maximum single-tick step-down (MB) in normal high-water vs panic zone.
+    pub min_step_down_mb: i32,
+    pub max_step_down_mb: i32,
+    pub panic_max_step_down_mb: i32,
+    /// Single-tick step-up (MB) once sustained low-water is confirmed.
+    pub step_up_mb: i32,
+    /// Consecutive low-water ticks required before growing the pool.
+    pub grow_confirm_ticks: u32,
+    /// Cooldown ticks after any shrink before growth is permitted (prevents sawtooth oscillation).
+    pub grow_cooldown_ticks: u32,
+}
+
+impl Default for VramHysteresisConfig {
+    fn default() -> Self {
+        Self {
+            min_pool_mb: 1200,
+            max_pool_mb: 2600,
+            high_vram_max_pool_mb: 3200,
+            target_pressure: 0.83,
+            high_water_pressure: 0.855,
+            panic_pressure: 0.895,
+            low_water_pressure: 0.77,
+            non_stream_tex_allowance_mb: 192.0,
+            quantum_mb: 64,
+            min_step_down_mb: 128,
+            max_step_down_mb: 384,
+            panic_max_step_down_mb: 512,
+            step_up_mb: 128,
+            grow_confirm_ticks: 3,
+            grow_cooldown_ticks: 5,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VramHysteresisAction {
+    Hold,
+    Init,
+    Shrink,
+    Grow,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VramHysteresisDecision {
+    pub action: VramHysteresisAction,
+    pub target_pool_mb: i32,
+    pub pressure_ratio: f64,
+    pub budget_safe_pool_mb: i32,
+}
+
+#[inline]
+fn quantize_pool_mb(raw_mb: f64, min_mb: i32, max_mb: i32, quantum_mb: i32) -> i32 {
+    let lo = min_mb.min(max_mb);
+    let hi = max_mb.max(min_mb);
+    if !raw_mb.is_finite() {
+        return hi;
+    }
+    if raw_mb <= lo as f64 {
+        return lo;
+    }
+    if raw_mb >= hi as f64 {
+        return hi;
+    }
+    let q = quantum_mb.max(1) as f64;
+    let snapped = (raw_mb / q).round() * q;
+    (snapped as i32).clamp(lo, hi)
+}
+
+/// Pure, deterministic, offline-testable GameThread VRAM budget hysteresis state machine.
+/// Smoothly bounds `r.Streaming.PoolSize` in `[min_pool_mb, max_pool_mb]` using live DXGI
+/// `local_usage_mb / local_budget_mb` and UE5's `GAllocatedTexturePoolSize`.
+#[derive(Debug, Clone)]
+pub struct VramBudgetHysteresisController {
+    cfg: VramHysteresisConfig,
+    target_pool_mb: Option<i32>,
+    grow_cooldown: u32,
+    low_streak: u32,
+    shrink_count: u64,
+    grow_count: u64,
+}
+
+impl Default for VramBudgetHysteresisController {
+    fn default() -> Self {
+        Self::new(VramHysteresisConfig::default())
+    }
+}
+
+impl VramBudgetHysteresisController {
+    pub const fn new(cfg: VramHysteresisConfig) -> Self {
+        Self {
+            cfg,
+            target_pool_mb: None,
+            grow_cooldown: 0,
+            low_streak: 0,
+            shrink_count: 0,
+            grow_count: 0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.target_pool_mb = None;
+        self.grow_cooldown = 0;
+        self.low_streak = 0;
+        self.shrink_count = 0;
+        self.grow_count = 0;
+    }
+
+    #[inline]
+    pub fn current_target_pool_mb(&self) -> i32 {
+        self.target_pool_mb.unwrap_or(self.cfg.max_pool_mb)
+    }
+
+    #[inline]
+    pub fn shrink_count(&self) -> u64 {
+        self.shrink_count
+    }
+
+    #[inline]
+    pub fn grow_count(&self) -> u64 {
+        self.grow_count
+    }
+
+    /// Advance the hysteresis controller by one 1 Hz sample from live DXGI `QueryVideoMemoryInfo`.
+    pub fn step(
+        &mut self,
+        local_usage_mb: f64,
+        local_budget_mb: f64,
+        alloc_tex_pool_mb: i64,
+    ) -> VramHysteresisDecision {
+        if !local_usage_mb.is_finite() || !local_budget_mb.is_finite() || local_budget_mb < 512.0 {
+            let cur = self.current_target_pool_mb();
+            return VramHysteresisDecision {
+                action: VramHysteresisAction::Hold,
+                target_pool_mb: cur,
+                pressure_ratio: 0.0,
+                budget_safe_pool_mb: cur,
+            };
+        }
+
+        let effective_max = if local_budget_mb >= 10_000.0 {
+            self.cfg.high_vram_max_pool_mb
+        } else {
+            self.cfg.max_pool_mb
+        }
+        .max(self.cfg.min_pool_mb);
+
+        let pressure = (local_usage_mb / local_budget_mb).clamp(0.0, 2.0);
+        let budget_safe_pool = if alloc_tex_pool_mb > 0 && local_usage_mb > 0.0 {
+            let non_stream_mb = (local_usage_mb - (alloc_tex_pool_mb as f64)).max(0.0);
+            let safe_vram_mb = local_budget_mb * self.cfg.target_pressure;
+            let raw_safe = safe_vram_mb - non_stream_mb + self.cfg.non_stream_tex_allowance_mb;
+            quantize_pool_mb(raw_safe, self.cfg.min_pool_mb, effective_max, self.cfg.quantum_mb)
+        } else if pressure > self.cfg.high_water_pressure {
+            self.cfg.min_pool_mb
+        } else {
+            effective_max
+        };
+
+        // 1. First valid DXGI sample: initialize proactively to the budget-safe ceiling so we NEVER
+        //    overshoot into a WDDM paging cliff right after hot-reload or level load.
+        let Some(cur) = self.target_pool_mb else {
+            let init_target = if alloc_tex_pool_mb > 0 || pressure > self.cfg.high_water_pressure {
+                budget_safe_pool
+            } else {
+                effective_max
+            };
+            self.target_pool_mb = Some(init_target);
+            if init_target < effective_max {
+                self.grow_cooldown = self.cfg.grow_cooldown_ticks;
+            }
+            return VramHysteresisDecision {
+                action: VramHysteresisAction::Init,
+                target_pool_mb: init_target,
+                pressure_ratio: pressure,
+                budget_safe_pool_mb: budget_safe_pool,
+            };
+        };
+
+        // 2. Above high-water mark (> 85.5% DXGI budget): smoothly step pool down (faster if >= 89.5%),
+        //    snapping off any unused slack above live texture allocations first so relief is immediate.
+        if pressure > self.cfg.high_water_pressure {
+            self.low_streak = 0;
+            self.grow_cooldown = self.cfg.grow_cooldown_ticks;
+            let excess_mb = (local_usage_mb - local_budget_mb * self.cfg.target_pressure).max(0.0);
+            let max_step = if pressure >= self.cfg.panic_pressure {
+                self.cfg.panic_max_step_down_mb
+            } else {
+                self.cfg.max_step_down_mb
+            };
+            let step_mb = (excess_mb * 0.65).clamp(self.cfg.min_step_down_mb as f64, max_step as f64);
+            let anchor = if alloc_tex_pool_mb > 0 {
+                let live_anchor =
+                    ((alloc_tex_pool_mb as f64) + self.cfg.non_stream_tex_allowance_mb).round() as i32;
+                cur.min(live_anchor)
+            } else {
+                cur
+            };
+            let mut desired = quantize_pool_mb(
+                (anchor as f64) - step_mb,
+                self.cfg.min_pool_mb,
+                effective_max,
+                self.cfg.quantum_mb,
+            );
+            desired = desired.min(cur);
+            if desired == cur && cur > self.cfg.min_pool_mb {
+                desired = (cur - self.cfg.min_step_down_mb).max(self.cfg.min_pool_mb);
+            }
+            if desired < cur {
+                self.target_pool_mb = Some(desired);
+                self.shrink_count += 1;
+                return VramHysteresisDecision {
+                    action: VramHysteresisAction::Shrink,
+                    target_pool_mb: desired,
+                    pressure_ratio: pressure,
+                    budget_safe_pool_mb: budget_safe_pool,
+                };
+            }
+            return VramHysteresisDecision {
+                action: VramHysteresisAction::Hold,
+                target_pool_mb: cur,
+                pressure_ratio: pressure,
+                budget_safe_pool_mb: budget_safe_pool,
+            };
+        }
+
+        // 3. Below low-water mark (< 77% DXGI budget): grow gently only after cooldown + sustained streak,
+        //    and never above `budget_safe_pool` so we do not bounce back into high-water.
+        if pressure < self.cfg.low_water_pressure {
+            if self.grow_cooldown > 0 {
+                self.grow_cooldown -= 1;
+                self.low_streak = 0;
+                return VramHysteresisDecision {
+                    action: VramHysteresisAction::Hold,
+                    target_pool_mb: cur,
+                    pressure_ratio: pressure,
+                    budget_safe_pool_mb: budget_safe_pool,
+                };
+            }
+            self.low_streak = self.low_streak.saturating_add(1);
+            if self.low_streak >= self.cfg.grow_confirm_ticks {
+                let cap = budget_safe_pool.min(effective_max);
+                if cur < cap {
+                    let next = quantize_pool_mb(
+                        ((cur + self.cfg.step_up_mb).min(cap)) as f64,
+                        self.cfg.min_pool_mb,
+                        cap,
+                        self.cfg.quantum_mb,
+                    );
+                    if next > cur {
+                        self.target_pool_mb = Some(next);
+                        self.grow_count += 1;
+                        self.low_streak = 0;
+                        return VramHysteresisDecision {
+                            action: VramHysteresisAction::Grow,
+                            target_pool_mb: next,
+                            pressure_ratio: pressure,
+                            budget_safe_pool_mb: budget_safe_pool,
+                        };
+                    }
+                }
+            }
+            return VramHysteresisDecision {
+                action: VramHysteresisAction::Hold,
+                target_pool_mb: cur,
+                pressure_ratio: pressure,
+                budget_safe_pool_mb: budget_safe_pool,
+            };
+        }
+
+        // 4. Inside deadband [77%, 85.5%]: hold rock-steady (zero sawtooth!).
+        //    Proactive anti-overshoot: if climbing past 82% while target still has >256 MB unused excess
+        //    above `budget_safe_pool`, tighten smoothly before touching 85.5%.
+        self.low_streak = 0;
+        if self.grow_cooldown > 0 {
+            self.grow_cooldown -= 1;
+        }
+        if pressure > 0.82 && alloc_tex_pool_mb > 0 && cur > budget_safe_pool + 256 {
+            let next = (cur - self.cfg.max_step_down_mb).max(budget_safe_pool);
+            if next < cur {
+                self.target_pool_mb = Some(next);
+                self.grow_cooldown = self.cfg.grow_cooldown_ticks;
+                self.shrink_count += 1;
+                return VramHysteresisDecision {
+                    action: VramHysteresisAction::Shrink,
+                    target_pool_mb: next,
+                    pressure_ratio: pressure,
+                    budget_safe_pool_mb: budget_safe_pool,
+                };
+            }
+        }
+
+        VramHysteresisDecision {
+            action: VramHysteresisAction::Hold,
+            target_pool_mb: cur,
+            pressure_ratio: pressure,
+            budget_safe_pool_mb: budget_safe_pool,
+        }
+    }
+}
+
 /// Runtime hook configuration parsed from environment variables (safe defaults for A/B benchmarking).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HookConfig {
@@ -1326,6 +1649,11 @@ pub struct HookTelemetrySnapshot {
     pub dlss_add_passes_calls: u64,
     pub ngx_exec_dlss_calls: u64,
     pub tsr_add_passes_calls: u64,
+    pub vram_hyst_active: bool,
+    pub vram_hyst_pool_mb: i32,
+    pub vram_hyst_pressure_pct: f32,
+    pub vram_hyst_shrinks: u64,
+    pub vram_hyst_grows: u64,
 }
 
 static HOOKS_INSTALLED_COUNT: AtomicU32 = AtomicU32::new(0);
@@ -1389,6 +1717,11 @@ static PROBE_DLSS_BEGIN_VIEW_ADDR: std::sync::atomic::AtomicUsize = std::sync::a
 static PROBE_DLSS_COUNTER_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static PROBE_NGX_COUNTER_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static PROBE_TSR_COUNTER_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static SNAP_VRAM_HYST_ACTIVE: AtomicBool = AtomicBool::new(false);
+static SNAP_VRAM_HYST_POOL_MB: AtomicU32 = AtomicU32::new(0);
+static SNAP_VRAM_HYST_PRESSURE_BITS: AtomicU32 = AtomicU32::new(0);
+static SNAP_VRAM_HYST_SHRINKS: AtomicU64 = AtomicU64::new(0);
+static SNAP_VRAM_HYST_GROWS: AtomicU64 = AtomicU64::new(0);
 
 #[inline]
 fn read_probe_counter(addr: &std::sync::atomic::AtomicUsize) -> u64 {
@@ -1462,6 +1795,11 @@ pub fn read_telemetry_snapshot() -> HookTelemetrySnapshot {
         dlss_add_passes_calls: read_probe_counter(&PROBE_DLSS_COUNTER_ADDR),
         ngx_exec_dlss_calls: read_probe_counter(&PROBE_NGX_COUNTER_ADDR),
         tsr_add_passes_calls: read_probe_counter(&PROBE_TSR_COUNTER_ADDR),
+        vram_hyst_active: SNAP_VRAM_HYST_ACTIVE.load(Ordering::Acquire),
+        vram_hyst_pool_mb: SNAP_VRAM_HYST_POOL_MB.load(Ordering::Acquire) as i32,
+        vram_hyst_pressure_pct: f32::from_bits(SNAP_VRAM_HYST_PRESSURE_BITS.load(Ordering::Acquire)),
+        vram_hyst_shrinks: SNAP_VRAM_HYST_SHRINKS.load(Ordering::Acquire),
+        vram_hyst_grows: SNAP_VRAM_HYST_GROWS.load(Ordering::Acquire),
     }
 }
 
@@ -1553,6 +1891,24 @@ mod win_hooks {
     static CVAR_BACKUP: Mutex<CvarStockBackup> = Mutex::new(CvarStockBackup { entries: Vec::new() });
     static CVAR_DRIFTS: Mutex<Vec<CvarDriftEvent>> = Mutex::new(Vec::new());
     static STANDALONE_PATCHES: Mutex<Vec<StandalonePatch>> = Mutex::new(Vec::new());
+    static VRAM_HYSTERESIS: Mutex<VramBudgetHysteresisController> =
+        Mutex::new(VramBudgetHysteresisController::new(VramHysteresisConfig {
+            min_pool_mb: 1200,
+            max_pool_mb: 2600,
+            high_vram_max_pool_mb: 3200,
+            target_pressure: 0.83,
+            high_water_pressure: 0.855,
+            panic_pressure: 0.895,
+            low_water_pressure: 0.77,
+            non_stream_tex_allowance_mb: 192.0,
+            quantum_mb: 64,
+            min_step_down_mb: 128,
+            max_step_down_mb: 384,
+            panic_max_step_down_mb: 512,
+            step_up_mb: 128,
+            grow_confirm_ticks: 3,
+            grow_cooldown_ticks: 5,
+        }));
 
     struct InFlightGuard;
     impl InFlightGuard {
@@ -1979,6 +2335,47 @@ mod win_hooks {
 
         if hooks_on && crate::opt_registry::is_enabled(crate::opt_registry::ids::HOOKS_ROOT) {
             let gpu_opts_on = crate::gpu_opts::is_gpu_opts_enabled_runtime();
+            // Wave 10 GameThread VRAM budget hysteresis controller (`hook.vram_budget_hysteresis`):
+            // dynamically bounds `r.Streaming.PoolSize` in [1200, 2600/3200] MB from live DXGI
+            // `QueryVideoMemoryInfo` so local VRAM stays below WDDM's ~90-93% paging cliff without
+            // ever collapsing below 1,200 MB (which caused stock UE5's 259 MB/s sawtooth thrash).
+            let vram_hyst_on =
+                crate::opt_registry::is_enabled(crate::opt_registry::ids::HOOK_VRAM_BUDGET_HYSTERESIS);
+            let hyst_pool_override: Option<i32> = if vram_hyst_on {
+                let sample = crate::vram::latest_vram_sample().or_else(|| {
+                    let snap = crate::vram::query_vram_snapshot().ok()?;
+                    crate::vram::publish_vram_sample(&snap);
+                    crate::vram::latest_vram_sample()
+                });
+                if let Some(s) = sample {
+                    let alloc_pool_bytes = unsafe {
+                        std::ptr::read_volatile(
+                            (base + helpers::GTEXTURE_POOL_ALLOC_RVA as usize) as *const i64,
+                        )
+                    };
+                    let alloc_pool_mb = (alloc_pool_bytes / (1024 * 1024)).max(0);
+                    if let Ok(mut ctrl) = VRAM_HYSTERESIS.lock() {
+                        let dec = ctrl.step(s.local_usage_mb, s.local_budget_mb, alloc_pool_mb);
+                        SNAP_VRAM_HYST_ACTIVE.store(true, Ordering::Release);
+                        SNAP_VRAM_HYST_POOL_MB.store(dec.target_pool_mb as u32, Ordering::Release);
+                        SNAP_VRAM_HYST_PRESSURE_BITS.store(
+                            ((dec.pressure_ratio * 100.0) as f32).to_bits(),
+                            Ordering::Release,
+                        );
+                        SNAP_VRAM_HYST_SHRINKS.store(ctrl.shrink_count(), Ordering::Release);
+                        SNAP_VRAM_HYST_GROWS.store(ctrl.grow_count(), Ordering::Release);
+                        Some(dec.target_pool_mb)
+                    } else {
+                        None
+                    }
+                } else {
+                    SNAP_VRAM_HYST_ACTIVE.store(true, Ordering::Release);
+                    None
+                }
+            } else {
+                SNAP_VRAM_HYST_ACTIVE.store(false, Ordering::Release);
+                None
+            };
             for (spec, opt_id) in iter_default_cvar_entries() {
                 if !crate::opt_registry::is_enabled(opt_id) {
                     continue;
@@ -2002,7 +2399,12 @@ mod win_hooks {
                     continue;
                 }
                 match spec.value {
-                    CvarValue::Int(want) => {
+                    CvarValue::Int(default_want) => {
+                        let want = if spec.wrapper_rva == cvar_rvas::STREAMING_POOL_SIZE {
+                            hyst_pool_override.unwrap_or(default_want)
+                        } else {
+                            default_want
+                        };
                         let cur = unsafe { cvar_get_int(icvar) };
                         if force_all || cur != Some(want) {
                             if let Some(stock) = cur {
@@ -3022,6 +3424,15 @@ mod win_hooks {
         if let Ok(mut d) = CVAR_DRIFTS.lock() {
             d.clear();
         }
+        if let Ok(mut ctrl) = VRAM_HYSTERESIS.lock() {
+            ctrl.reset();
+        }
+        SNAP_VRAM_HYST_ACTIVE.store(false, Ordering::Release);
+        SNAP_VRAM_HYST_POOL_MB.store(0, Ordering::Release);
+        SNAP_VRAM_HYST_PRESSURE_BITS.store(0, Ordering::Release);
+        SNAP_VRAM_HYST_SHRINKS.store(0, Ordering::Release);
+        SNAP_VRAM_HYST_GROWS.store(0, Ordering::Release);
+        crate::vram::reset_latest_vram_sample();
 
         DetachSummary {
             cvars_restored,
@@ -3799,5 +4210,70 @@ mod tests {
             matched >= 35,
             "expected >= 35 table CVars verified against asa-sdk, got {matched}"
         );
+    }
+
+    #[test]
+    fn vram_hysteresis_kills_wddm_cliff_and_prevents_382mb_sawtooth_collapse() {
+        let mut ctrl = VramBudgetHysteresisController::default();
+
+        // 1. Reproduce exact Wave 9 Run 3 RTX 3070 B2 WDDM cliff state:
+        //    vram_local = 6,512 MB / 6,913 MB (94.2%), alloc_tex_pool = 1,716 MB (non-stream = 4,796 MB).
+        let d0 = ctrl.step(6512.0, 6913.0, 1716);
+        assert_eq!(d0.action, VramHysteresisAction::Init);
+        assert!(
+            d0.target_pool_mb >= 1200 && d0.target_pool_mb <= 1408,
+            "must immediately pull pool down below 1,408 MB while respecting 1,200 MB floor (got {})",
+            d0.target_pool_mb
+        );
+
+        // 2. If VRAM stays above 85.5% while UE5 trims mips, controller steps smoothly down to >= 1,200 MB
+        //    and NEVER collapses to stock UE5's 382 MB thrash floor!
+        for _ in 0..10 {
+            let d = ctrl.step(6250.0, 6913.0, 1400);
+            assert!(d.target_pool_mb >= 1200, "hard 1,200 MB floor violated: {}", d.target_pool_mb);
+        }
+        assert_eq!(ctrl.current_target_pool_mb(), 1200);
+
+        // 3. Once VRAM settles inside the deadband [77%, 85.5%] (e.g., 5,820 / 6,913 = 84.2%),
+        //    50 consecutive ticks produce ZERO shrink/grow oscillation (zero sawtooth!).
+        let shrinks_before = ctrl.shrink_count();
+        let grows_before = ctrl.grow_count();
+        for tick in 0..50 {
+            let jitter = if tick % 2 == 0 { 5820.0 } else { 5650.0 };
+            let d = ctrl.step(jitter, 6913.0, 1020);
+            assert_eq!(d.action, VramHysteresisAction::Hold);
+            assert_eq!(d.target_pool_mb, 1200);
+        }
+        assert_eq!(ctrl.shrink_count(), shrinks_before);
+        assert_eq!(ctrl.grow_count(), grows_before);
+
+        // 4. When player enters a lighter biome (VRAM drops to 4,600 / 6,913 = 66.5%, alloc = 900 MB,
+        //    non-stream = 3,700 MB -> budget_safe = 2,230 MB), controller waits for cooldown + 3 confirm
+        //    ticks and then grows smoothly in 128 MB steps (no abrupt spike!).
+        let mut grew = false;
+        for _ in 0..12 {
+            let d = ctrl.step(4600.0, 6913.0, 900);
+            if d.action == VramHysteresisAction::Grow {
+                grew = true;
+                assert!(d.target_pool_mb <= 1344, "first growth step must be smooth (+128 MB), got {}", d.target_pool_mb);
+                break;
+            }
+        }
+        assert!(grew, "controller must gently recover pool size when VRAM drops below low-water");
+        assert!(ctrl.grow_count() >= 1);
+
+        // 5. High-VRAM GPU (16 GB / 14,500 MB budget) stays at full 3,200 MB pool with zero throttling.
+        let mut big_gpu = VramBudgetHysteresisController::default();
+        let big = big_gpu.step(6500.0, 14500.0, 1730);
+        assert_eq!(big.action, VramHysteresisAction::Init);
+        assert_eq!(big.target_pool_mb, 3200);
+        assert_eq!(big_gpu.shrink_count(), 0);
+
+        // 6. Proactive attach right after Stock A (vram=5,500/6,900 = 79.7%, alloc=640 -> non-stream=4,860):
+        //    initializes directly to 1,200 MB so Patched B never spikes to 2,600 -> 6,640 MB WDDM cliff!
+        let mut fresh_b = VramBudgetHysteresisController::default();
+        let b0 = fresh_b.step(5500.0, 6900.0, 640);
+        assert_eq!(b0.action, VramHysteresisAction::Init);
+        assert_eq!(b0.target_pool_mb, 1200);
     }
 }
