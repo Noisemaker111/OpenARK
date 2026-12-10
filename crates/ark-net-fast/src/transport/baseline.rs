@@ -2,7 +2,7 @@
 
 use crate::framing::{PacketBatch, PacketMeta, PeerAddrV4};
 use crate::sys::{
-    EAGAIN, EINTR, MSG_DONTWAIT, SockAddrIn, close, create_udp_socket, recvfrom, sendto,
+    EAGAIN, EINTR, MSG_DONTWAIT, SockAddrIn, close, create_udp_socket, recvfrom, sendto, socket_local_addr,
 };
 use crate::transport::{TransportConfig, TransportCounters, TransportKind, UdpTransport};
 use std::ffi::c_int;
@@ -11,6 +11,8 @@ use std::mem::size_of;
 
 pub struct BaselineTransport {
     fd: c_int,
+    /// False for an adopted socket (see `adopt`): drop leaves it open.
+    owns_fd: bool,
     local: PeerAddrV4,
     counters: TransportCounters,
 }
@@ -26,6 +28,7 @@ impl BaselineTransport {
         )?;
         Ok(Self {
             fd,
+            owns_fd: true,
             local: PeerAddrV4 {
                 ip_host_order: cfg.bind_addr.ip_host_order,
                 port,
@@ -35,6 +38,11 @@ impl BaselineTransport {
         })
     }
 
+    /// Runs on an existing UDP socket the caller keeps owning; drop never closes it.
+    pub fn adopt(fd: c_int) -> io::Result<Self> {
+        Ok(Self { fd, owns_fd: false, local: socket_local_addr(fd)?, counters: TransportCounters::default() })
+    }
+
     pub fn raw_fd(&self) -> c_int {
         self.fd
     }
@@ -42,7 +50,7 @@ impl BaselineTransport {
 
 impl Drop for BaselineTransport {
     fn drop(&mut self) {
-        if self.fd >= 0 {
+        if self.owns_fd && self.fd >= 0 {
             unsafe { close(self.fd) };
             self.fd = -1;
         }

@@ -200,6 +200,11 @@ describe("remote workspaces & shared crates", () => {
     const dll = syncPrelude("/srv/ark/dev-build-wt-12345678-dll", ["crates/ark-render"], "vps");
     expect(dll).toContain("'/srv/ark/dev-build-dll/target'");
     expect(WORKSPACE_TOML).toContain("incremental = false");
+    // A member's path dep with its own [workspace] (arkfix -> crates/ark-net-fast) goes to `exclude`,
+    // or cargo fails with "multiple workspace roots found".
+    expect(WORKSPACE_TOML).toContain("exclude = [@EXCLUDE@]");
+    expect(linux).toContain(`grep -q '^\\[workspace\\]' "$m/Cargo.toml"`);
+    expect(linux).toContain('NEW_TOML="${NEW_TOML/@EXCLUDE@/$EXCLUDE}"');
   });
 
   test("auto-derives Cargo.toml workspace & transitive path deps for ark-metrics, arkswarm, arkpdb, dll, panel, and future crates", () => {

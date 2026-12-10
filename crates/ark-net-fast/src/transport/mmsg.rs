@@ -5,7 +5,7 @@ use crate::slab::PacketSlab;
 use crate::sys::{
     CMsgHdr, EAGAIN, EINTR, IPPROTO_UDP, IoVec, MMsgHdr, MSG_DONTWAIT, MsgHdr, SockAddrIn,
     UDP_GRO, UDP_MAX_GSO_BYTES, UDP_MAX_SEGMENTS, UDP_SEGMENT, close, cmsg_align, cmsg_len,
-    cmsg_space, create_udp_socket, recvmmsg, sendmmsg, sendmsg,
+    cmsg_space, create_udp_socket, recvmmsg, sendmmsg, sendmsg, socket_gro_enabled, socket_local_addr,
 };
 use crate::transport::{TransportConfig, TransportCounters, TransportKind, UdpTransport};
 use std::ffi::{c_int, c_uint};
@@ -19,8 +19,12 @@ const CMSG_BUF_LEN: usize = 64;
 /// Zero-allocation batched `recvmmsg`/`sendmmsg` UDP transport with optional `UDP_SEGMENT` GSO + `UDP_GRO`.
 pub struct BatchedMmsgTransport {
     fd: c_int,
+    /// False for an adopted socket (see `adopt`): drop leaves it open.
+    owns_fd: bool,
     local: PeerAddrV4,
     use_gso_gro: bool,
+    /// Receive through the GRO path: own sockets with GSO/GRO, or adopted ones whose owner enabled GRO.
+    gro_rx: bool,
     max_batch: usize,
     counters: TransportCounters,
     // Pre-allocated descriptor arrays (zero per-call heap allocations)
@@ -49,7 +53,6 @@ unsafe impl Send for BatchedMmsgTransport {}
 
 impl BatchedMmsgTransport {
     pub fn bind(cfg: TransportConfig, use_gso_gro: bool) -> io::Result<Self> {
-        let max_batch = cfg.max_batch.max(1);
         let (fd, port) = create_udp_socket(
             cfg.bind_addr.ip_host_order,
             cfg.bind_addr.port,
@@ -57,7 +60,20 @@ impl BatchedMmsgTransport {
             use_gso_gro,
             cfg.socket_buf_bytes as c_int,
         )?;
+        let local = PeerAddrV4 { ip_host_order: cfg.bind_addr.ip_host_order, port, _pad: 0 };
+        Ok(Self::on_fd(fd, local, cfg, use_gso_gro, true))
+    }
 
+    /// Runs on an existing non-blocking UDP socket the caller keeps owning (e.g. the game server's own
+    /// socket): no socket option changes, and drop never closes it. `UDP_GRO` stays as the owner set it,
+    /// so GSO applies to TX only unless the owner enabled GRO.
+    pub fn adopt(fd: c_int, cfg: TransportConfig, use_gso_gro: bool) -> io::Result<Self> {
+        let local = socket_local_addr(fd)?;
+        Ok(Self::on_fd(fd, local, cfg, use_gso_gro, false))
+    }
+
+    fn on_fd(fd: c_int, local: PeerAddrV4, cfg: TransportConfig, use_gso_gro: bool, owns_fd: bool) -> Self {
+        let max_batch = cfg.max_batch.max(1);
         let (gro_slab, gro_msgs, gro_iovs, gro_addrs, gro_cmsgs, rx_spill_slab, rx_spill_meta) =
             if use_gso_gro {
                 let slab = PacketSlab::new(GRO_SLOTS, GRO_BUF_SIZE);
@@ -75,14 +91,12 @@ impl BatchedMmsgTransport {
                 (None, Vec::new(), Vec::new(), Vec::new(), Vec::new(), None, Vec::new())
             };
 
-        Ok(Self {
+        Self {
             fd,
-            local: PeerAddrV4 {
-                ip_host_order: cfg.bind_addr.ip_host_order,
-                port,
-                _pad: 0,
-            },
+            owns_fd,
+            local,
             use_gso_gro,
+            gro_rx: use_gso_gro && (owns_fd || socket_gro_enabled(fd)),
             max_batch,
             counters: TransportCounters::default(),
             tx_msgs: vec![MMsgHdr::default(); max_batch],
@@ -101,7 +115,7 @@ impl BatchedMmsgTransport {
             rx_spill_meta,
             rx_spill_head: 0,
             rx_spill_tail: 0,
-        })
+        }
     }
 
     pub fn raw_fd(&self) -> c_int {
@@ -566,7 +580,7 @@ impl BatchedMmsgTransport {
 
 impl Drop for BatchedMmsgTransport {
     fn drop(&mut self) {
-        if self.fd >= 0 {
+        if self.owns_fd && self.fd >= 0 {
             unsafe { close(self.fd) };
             self.fd = -1;
         }
@@ -603,7 +617,7 @@ impl UdpTransport for BatchedMmsgTransport {
     }
 
     fn recv_batch(&mut self, batch: &mut PacketBatch, max_packets: usize) -> io::Result<usize> {
-        if self.use_gso_gro {
+        if self.gro_rx {
             self.recv_batch_gro(batch, max_packets)
         } else {
             self.recv_batch_plain(batch, max_packets)

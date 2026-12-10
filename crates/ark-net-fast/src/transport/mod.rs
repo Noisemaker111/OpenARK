@@ -148,6 +148,21 @@ pub fn create_transport(
     }
 }
 
+/// Runs `kind` on an existing non-blocking IPv4 UDP socket the caller keeps owning (the game server's
+/// own socket): no socket options change and dropping the transport never closes `fd`. SQPOLL is
+/// refused (a kernel thread spinning per adopted socket is not a fair trade on a shared host).
+#[cfg(target_os = "linux")]
+pub fn adopt_transport(kind: TransportKind, fd: std::ffi::c_int, cfg: TransportConfig) -> io::Result<Box<dyn UdpTransport>> {
+    match kind {
+        TransportKind::Baseline => Ok(Box::new(baseline::BaselineTransport::adopt(fd)?)),
+        TransportKind::BatchedMmsg => Ok(Box::new(mmsg::BatchedMmsgTransport::adopt(fd, cfg, false)?)),
+        TransportKind::BatchedGsoGro => Ok(Box::new(mmsg::BatchedMmsgTransport::adopt(fd, cfg, true)?)),
+        TransportKind::IoUring => Ok(Box::new(uring::IoUringTransport::adopt(fd, cfg, false)?)),
+        TransportKind::IoUringGsoGro => Ok(Box::new(uring::IoUringTransport::adopt(fd, cfg, true)?)),
+        TransportKind::IoUringSqpoll => Err(io::Error::new(io::ErrorKind::Unsupported, "SQPOLL is not offered for adopted sockets")),
+    }
+}
+
 /// Portable `std::net::UdpSocket` fallback so unit tests & C-ABI parity checks run cleanly on Windows/macOS.
 #[cfg(not(target_os = "linux"))]
 pub struct PortableStdTransport {

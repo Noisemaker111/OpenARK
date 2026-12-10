@@ -498,6 +498,27 @@ pub fn create_udp_socket(
     Ok((fd, u16::from_be(bound.sin_port)))
 }
 
+/// Whether `UDP_GRO` is on for `fd`. An adopted socket without it receives plain datagrams, so the
+/// batched plain receive path (not the 8-slot GRO path) is the right one for it.
+pub fn socket_gro_enabled(fd: c_int) -> bool {
+    let mut v: c_int = 0;
+    let mut len = size_of::<c_int>() as u32;
+    (unsafe { getsockopt(fd, IPPROTO_UDP, UDP_GRO, (&mut v as *mut c_int).cast(), &mut len) }) == 0 && v != 0
+}
+
+/// Bound IPv4 address of an existing socket (for transports that adopt a caller-owned fd).
+pub fn socket_local_addr(fd: c_int) -> io::Result<crate::framing::PeerAddrV4> {
+    let mut bound = SockAddrIn::default();
+    let mut len = size_of::<SockAddrIn>() as u32;
+    if unsafe { getsockname(fd, &mut bound, &mut len) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if bound.sin_family != AF_INET as u16 {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, "not an IPv4 socket"));
+    }
+    Ok(crate::framing::PeerAddrV4 { ip_host_order: u32::from_be(bound.sin_addr), port: u16::from_be(bound.sin_port), _pad: 0 })
+}
+
 #[inline]
 pub fn query_socket_buf_sizes(fd: c_int) -> (usize, usize) {
     let mut rcv: c_int = 0;
