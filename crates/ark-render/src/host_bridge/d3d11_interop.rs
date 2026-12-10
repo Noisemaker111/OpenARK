@@ -1155,9 +1155,11 @@ pub fn read_d3d11_viewport_snapshot(
     let pixel_format = reader.read_u32(viewport_ptr.checked_add(rf::FD3D11Viewport_PixelFormat as u64)?)?;
     let swap_chain_ptr = reader.read_u64(viewport_ptr.checked_add(rf::FD3D11Viewport_SwapChain as u64)?)?;
     let backbuffer_rhi_ptr = reader.read_u64(viewport_ptr.checked_add(rf::FD3D11Viewport_BackBuffer as u64)?)?;
+    // `FD3D11Viewport::BackBuffer` is `TRefCountPtr<TD3D11Texture2D<FD3D11BaseTexture2D>>`
+    // where `FD3D11TextureBase` is a secondary base at +0x70 (resolved via PDB, zero hand-coded hex).
     let d3d11_texture_ptr = if backbuffer_rhi_ptr != 0 {
         reader
-            .read_u64(backbuffer_rhi_ptr.checked_add(rf::FD3D11TextureBase_Resource as u64)?)
+            .read_u64(backbuffer_rhi_ptr.checked_add(rf::TD3D11Texture2D_FD3D11BaseTexture2D__Resource as u64)?)
             .unwrap_or(0)
     } else {
         0
@@ -1419,6 +1421,17 @@ impl D3D11SlateExportScaffold {
         }
         self.cached = None;
         if snapshot.d3d11_texture_ptr == 0 {
+            return Err(ARK_HOST_ERR_NULL_PTR);
+        }
+        // Guarded COM vtable validation so a stale or non-COM pointer fails closed instead of AVing.
+        let mem = super::extract::ProcessMemory;
+        let Some(vt_addr) = mem.read_u64(snapshot.d3d11_texture_ptr) else {
+            return Err(ARK_HOST_ERR_NULL_PTR);
+        };
+        let Some(qi_addr) = mem.read_u64(vt_addr) else {
+            return Err(ARK_HOST_ERR_NULL_PTR);
+        };
+        if vt_addr < 0x1_0000 || qi_addr < 0x1_0000 {
             return Err(ARK_HOST_ERR_NULL_PTR);
         }
         type QueryInterfaceFn = unsafe extern "system" fn(*mut c_void, *const u8, *mut *mut c_void) -> i32;
@@ -1735,7 +1748,15 @@ mod tests {
         put_u32(&mut mem, vp_off + rf::FD3D11Viewport_PixelFormat, 2);
         put_u64(&mut mem, vp_off + rf::FD3D11Viewport_SwapChain, BASE + 0x7100);
         put_u64(&mut mem, vp_off + rf::FD3D11Viewport_BackBuffer, BASE + bb_off as u64);
-        put_u64(&mut mem, bb_off + rf::FD3D11TextureBase_Resource, BASE + 0x7200);
+        // Multiple-inheritance regression proof: TD3D11Texture2D<FD3D11BaseTexture2D> puts
+        // FD3D11TextureBase at a non-zero secondary base offset (+0x70), so Resource lives at
+        // TD3D11Texture2D_FD3D11BaseTexture2D__Resource (+0xA8), NOT FD3D11TextureBase_Resource (+0x38).
+        assert!(
+            rf::TD3D11Texture2D_FD3D11BaseTexture2D__Resource > rf::FD3D11TextureBase_Resource,
+            "TD3D11Texture2D<FD3D11BaseTexture2D>::Resource must include multiple-inheritance base offset"
+        );
+        put_u64(&mut mem, bb_off + rf::FD3D11TextureBase_Resource, 0xDEAD_BEEF_CAFE_0000);
+        put_u64(&mut mem, bb_off + rf::TD3D11Texture2D_FD3D11BaseTexture2D__Resource, BASE + 0x7200);
 
         let reader = SliceMemory::new(BASE, &mem);
         let rhi = read_d3d11_rhi_snapshot(&reader, BASE + rhi_off as u64).expect("valid rhi");

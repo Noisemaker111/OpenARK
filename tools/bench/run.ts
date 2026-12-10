@@ -46,7 +46,8 @@ import { homedir } from "node:os";
 import { acquireFifoLock, BENCH_ARTIFACTS, BENCH_FILES, BENCH_REPORT_FILES } from "../lib/bench-ipc.ts";
 import { arkWin64Dir, resolveArkDir, resolveVpsIp } from "../lib/env.ts";
 import { runBuild } from "../vps/build.ts";
-import { resolveLaunchVisibility, spawnHidden, type HiddenProcess } from "./hidden-launch.ts";
+import { countWindowsForPidOnDesktop, resolveLaunchVisibility, spawnHidden, type HiddenProcess } from "./hidden-launch.ts";
+import { restoreExistingLoader, snapshotExistingLoader, type PreserveState } from "./preserve.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(`--${n}`);
@@ -54,7 +55,7 @@ const opt = (n: string, d = "") => {
   const i = args.indexOf(`--${n}`);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
-const VALUED = ["--rejoin-after", "--crash-at", "--renderer", "--connect", "--query-port", "--admin-password", "--map", "--extra", "--quiet-after", "--dll"];
+const VALUED = ["--rejoin-after", "--crash-at", "--renderer", "--connect", "--query-port", "--admin-password", "--map", "--extra", "--extra-args", "--quiet-after", "--dll", "--script"];
 const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--visible", "--hidden", "--udp-probe", "--crash-rejoin", "--wait", "--no-build", "--force", "--cleanup", "--remote-payload", "--keep-payload"];
 if (flag("help") || args.includes("-h")) {
   // The usage is this file's own header comment.
@@ -68,7 +69,7 @@ if (unknown.length) {
   process.exit(1);
 }
 const positional = args.filter((a, i) => !a.startsWith("--") && !VALUED.includes(args[i - 1]));
-const scriptArg = positional[0] || "spawn-point";
+const scriptArg = opt("script") || positional[0] || "spawn-point";
 const renderer = opt("renderer", "both") as "both" | "d3d11" | "vulkan" | "headless";
 const asServer = flag("server");
 const localJoin = flag("join");
@@ -79,7 +80,7 @@ const connect = opt("connect");
 const queryPort = opt("query-port", "27015");
 const adminPassword = opt("admin-password");
 const map = opt("map", "TheIsland");
-const extra = opt("extra");
+const extra = [opt("extra"), opt("extra-args")].filter(Boolean).join(" ");
 const quietAfter = Number(opt("quiet-after", "60"));
 
 const repo = resolve(import.meta.dir, "..", "..");
@@ -106,6 +107,7 @@ const running = (name: string) => (ps(`(Get-Process ${name} -ErrorAction Silentl
 // Each run lists the games it started here; a run killed outright (no signal handler
 // runs) leaves the list behind, and the next run, or `--cleanup`, finishes its cleanup.
 const RUNNING = join(repo, "target", "bench", "running.json");
+const PRESERVE_STATE = join(repo, "target", "bench", "preserve.json");
 function reap() {
   if (existsSync(RUNNING)) {
     for (const pid of JSON.parse(readFileSync(RUNNING, "utf8")) as number[]) {
@@ -113,11 +115,15 @@ function reap() {
     }
     rmSync(RUNNING, { force: true });
     // Another worktree's game may be running from the same folder: its files stay.
-    if (!running("ShooterGame") && !running("ShooterGameServer")) for (const f of MADE) {
+    if (!running("ShooterGame") && !running("ShooterGameServer")) {
+      for (const f of MADE) {
+        if (f === "d3d11.dll") continue;
         try {
           rmSync(join(bin, f), { force: true });
         } catch {}
       }
+      restoreExistingLoader(bin, PRESERVE_STATE, { keepPayload: flag("keep-payload") });
+    }
     return true;
   }
   return false;
@@ -175,6 +181,13 @@ const outRoot = join(repo, "target", "bench", `${stamp}-${basename(scriptPath, "
 mkdirSync(outRoot, { recursive: true });
 
 // ---- cleanup that always runs ------------------------------------------------------
+const preserved: PreserveState = snapshotExistingLoader(bin, PRESERVE_STATE, {
+  replaceDll: Boolean(opt("dll")),
+  keepPayload: flag("keep-payload"),
+});
+if (preserved.keepExistingD3d11) {
+  console.log("[bench] preserving existing d3d11.dll loader in-place (0 bytes modified)");
+}
 const children: HiddenProcess[] = [];
 let cleaned = false;
 function cleanup() {
@@ -184,8 +197,11 @@ function cleanup() {
     if (c.isAlive()) spawnSync("taskkill", ["/F", "/T", "/PID", String(c.pid)]);
     c.dispose();
   }
-  for (const f of MADE) rmSync(join(bin, f), { force: true });
-  if (!flag("keep-payload")) rmSync(join(bin, "ark-payload"), { recursive: true, force: true });
+  for (const f of MADE) {
+    if (f === "d3d11.dll") continue;
+    rmSync(join(bin, f), { force: true });
+  }
+  restoreExistingLoader(bin, PRESERVE_STATE, { keepPayload: flag("keep-payload") });
   if (localJoin || asServer) for (const d of SERVER_STATE) rmSync(d, { recursive: true, force: true });
   rmSync(RUNNING, { force: true });
 }
@@ -258,8 +274,14 @@ interface Outcome {
 async function runOne(r: string, label = r, crashInBody = false): Promise<Outcome> {
   const dir = join(outRoot, label);
   mkdirSync(dir, { recursive: true });
-  for (const f of MADE) rmSync(join(bin, f), { force: true });
-  copyFileSync(dll, join(bin, "d3d11.dll"));
+  for (const f of MADE) {
+    if (f === "d3d11.dll" && preserved.keepExistingD3d11) continue;
+    rmSync(join(bin, f), { force: true });
+  }
+  if (!preserved.keepExistingD3d11) {
+    copyFileSync(dll, join(bin, "d3d11.dll"));
+  }
+  const activeLoaderDll = preserved.keepExistingD3d11 ? join(bin, "d3d11.dll") : dll;
   const payloadDir = join(bin, "ark-payload");
   if (flag("remote-payload")) {
     if (!flag("keep-payload")) rmSync(payloadDir, { recursive: true, force: true });
@@ -268,7 +290,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     const vpsPayload = join(repo, "target", "vps", "ark_payload.dll");
     const localPayload = existsSync(vpsPayload) ? vpsPayload : join(repo, "target", "release", "ark_payload.dll");
     const signingKey = join(homedir(), ".ark-render", "signing-key.pem");
-    if (existsSync(localPayload) && existsSync(signingKey) && statSync(dll).size < 1_500_000) {
+    if (existsSync(localPayload) && existsSync(signingKey) && statSync(activeLoaderDll).size < 1_500_000) {
       // Signed as v1, the loader took the server's published payload instead (it runs the
       // highest version), and a run proved the live code, not this build's.
       const LOCAL_VERSION = "9000000000000";
@@ -409,6 +431,14 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     }
   });
 
+  let maxDefaultVisibleWindows = 0;
+  const checkVisibleWindows = () => {
+    if (!visibility.hidden || !p.isAlive()) return;
+    try {
+      const n = countWindowsForPidOnDesktop(p.pid, "Default", { visibleOnly: true });
+      if (n > maxDefaultVisibleWindows) maxDefaultVisibleWindows = n;
+    } catch {}
+  };
   const exit = await new Promise<number>((done) => {
     let finished = false;
     const end = (why: number) => {
@@ -421,6 +451,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     // Liveness only: the DLL reports every 5 s from its own thread, so silence means hung.
     const guard = setInterval(() => {
       f.read();
+      checkVisibleWindows();
       const quiet = (Date.now() - lastEvent) / 1000;
       const limit = milestones.dll_loaded === undefined ? Math.max(quietAfter, 90) : quietAfter;
       if (quiet >= limit) {
@@ -456,7 +487,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
   if (crashInBody && !crashedAt) failed.push(`never reached ${crashAt} to crash`);
   const crash_to_body = !crashInBody && crashedAt && milestones.in_body !== undefined ? (started + milestones.in_body * 1000 - crashedAt) / 1000 : undefined;
   if (crash_to_body !== undefined) say(`in a body ${crash_to_body.toFixed(1)} s after the crash`);
-  writeFileSync(join(dir, "summary.json"), JSON.stringify({ renderer: r, exit, failed, milestones, crash_to_body, udp_probe: udp }, null, 2));
+  writeFileSync(join(dir, "summary.json"), JSON.stringify({ renderer: r, exit, failed, milestones, crash_to_body, udp_probe: udp, desktop_mode: p.mode, desktop_name: p.desktopName ?? "Default", default_desktop_visible_windows: maxDefaultVisibleWindows }, null, 2));
   return { failed, milestones };
 }
 

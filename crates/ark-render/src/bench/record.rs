@@ -161,6 +161,117 @@ pub(super) fn process_memory() -> (f64, f64) {
     (m.WorkingSetSize as f64 / 1048576.0, m.PagefileUsage as f64 / 1048576.0)
 }
 
+/// Process dedicated VRAM usage, adapter local budget, and non-local shared spill in MB via
+/// `IDXGIAdapter3::QueryVideoMemoryInfo` (`None` on headless / non-DXGI environments).
+pub(super) fn process_vram_mb() -> Option<(f64, f64, f64)> {
+    use core::ffi::c_void;
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+
+    #[repr(C)]
+    struct Guid {
+        d1: u32,
+        d2: u16,
+        d3: u16,
+        d4: [u8; 8],
+    }
+    #[repr(C)]
+    struct DxgiAdapterDesc1 {
+        description: [u16; 128],
+        vendor_id: u32,
+        device_id: u32,
+        sub_sys_id: u32,
+        revision: u32,
+        dedicated_video_memory: usize,
+        dedicated_system_memory: usize,
+        shared_system_memory: usize,
+        adapter_luid: [u32; 2],
+        flags: u32,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct DxgiQueryVideoMemoryInfo {
+        budget: u64,
+        current_usage: u64,
+        available_for_reservation: u64,
+        current_reservation: u64,
+    }
+
+    const IID_DXGI_FACTORY1: Guid = Guid {
+        d1: 0x770a_ae78,
+        d2: 0xf26f,
+        d3: 0x4dba,
+        d4: [0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87],
+    };
+    const IID_DXGI_ADAPTER3: Guid = Guid {
+        d1: 0x6459_67a4,
+        d2: 0x1392,
+        d3: 0x4310,
+        d4: [0xa7, 0x98, 0x80, 0x53, 0xce, 0x3e, 0x93, 0xfd],
+    };
+    const DXGI_ADAPTER_FLAG_SOFTWARE: u32 = 2;
+
+    type CreateFactory1Fn = unsafe extern "system" fn(*const Guid, *mut *mut c_void) -> i32;
+    type EnumAdapters1Fn = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32;
+    type GetDesc1Fn = unsafe extern "system" fn(*mut c_void, *mut DxgiAdapterDesc1) -> i32;
+    type QueryInterfaceFn = unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32;
+    type QueryVideoMemoryInfoFn = unsafe extern "system" fn(*mut c_void, u32, u32, *mut DxgiQueryVideoMemoryInfo) -> i32;
+    type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+
+    let dll_name = crate::ue::wide("dxgi.dll");
+    let hmod = unsafe { GetModuleHandleW(dll_name.as_ptr()) };
+    if hmod.is_null() {
+        return None;
+    }
+    let p = unsafe { GetProcAddress(hmod, b"CreateDXGIFactory1\0".as_ptr()) }?;
+    let create_factory: CreateFactory1Fn = unsafe { std::mem::transmute(p) };
+    let mut factory: *mut c_void = std::ptr::null_mut();
+    if unsafe { create_factory(&IID_DXGI_FACTORY1, &mut factory) } < 0 || factory.is_null() {
+        return None;
+    }
+
+    let vt = unsafe { *(factory as *const *const usize) };
+    let enum_adapters1: EnumAdapters1Fn = unsafe { std::mem::transmute(*vt.add(12)) };
+    let factory_release: ReleaseFn = unsafe { std::mem::transmute(*vt.add(2)) };
+
+    let mut best: Option<(u64, f64, f64, f64)> = None;
+    for idx in 0..8u32 {
+        let mut adapter: *mut c_void = std::ptr::null_mut();
+        if unsafe { enum_adapters1(factory, idx, &mut adapter) } < 0 || adapter.is_null() {
+            break;
+        }
+        let avt = unsafe { *(adapter as *const *const usize) };
+        let qi: QueryInterfaceFn = unsafe { std::mem::transmute(*avt.add(0)) };
+        let adapter_release: ReleaseFn = unsafe { std::mem::transmute(*avt.add(2)) };
+        let get_desc1: GetDesc1Fn = unsafe { std::mem::transmute(*avt.add(10)) };
+        let mut desc: DxgiAdapterDesc1 = unsafe { std::mem::zeroed() };
+        if unsafe { get_desc1(adapter, &mut desc) } >= 0 && (desc.flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0 {
+            let mut adapter3: *mut c_void = std::ptr::null_mut();
+            if unsafe { qi(adapter, &IID_DXGI_ADAPTER3, &mut adapter3) } >= 0 && !adapter3.is_null() {
+                let a3vt = unsafe { *(adapter3 as *const *const usize) };
+                let query_vram: QueryVideoMemoryInfoFn = unsafe { std::mem::transmute(*a3vt.add(14)) };
+                let a3_release: ReleaseFn = unsafe { std::mem::transmute(*a3vt.add(2)) };
+                let mut local = DxgiQueryVideoMemoryInfo::default();
+                let mut nonlocal = DxgiQueryVideoMemoryInfo::default();
+                let ok_local = unsafe { query_vram(adapter3, 0, 0, &mut local) } >= 0;
+                let ok_nonlocal = unsafe { query_vram(adapter3, 0, 1, &mut nonlocal) } >= 0;
+                unsafe { a3_release(adapter3) };
+                if ok_local {
+                    let ded_bytes = desc.dedicated_video_memory as u64;
+                    let vram_mb = local.current_usage as f64 / 1048576.0;
+                    let budget_mb = local.budget as f64 / 1048576.0;
+                    let spill_mb = if ok_nonlocal { nonlocal.current_usage as f64 / 1048576.0 } else { 0.0 };
+                    if best.is_none_or(|b| ded_bytes > b.0) {
+                        best = Some((ded_bytes, vram_mb, budget_mb, spill_mb));
+                    }
+                }
+            }
+        }
+        unsafe { adapter_release(adapter) };
+    }
+    unsafe { factory_release(factory) };
+    best.map(|(_, v, b, s)| (v, b, s))
+}
+
 pub(super) fn begin(r: &Run, name: &str) -> Recording {
     TICK_US.lock().unwrap().clear();
     let _ = crate::cpufix::report();
@@ -181,6 +292,7 @@ pub(super) fn end(e: &Engine, r: &Run, rec: Recording) {
     let secs = rec.started.elapsed().as_secs_f64();
     let cores = (process_cpu() - rec.cpu_100ns) as f64 / 1e7 / secs.max(1e-3);
     let (ws, private) = process_memory();
+    let vram = if crate::headless::requested() || e.exe == Exe::Server { None } else { process_vram_mb() };
     let mut ticks = std::mem::take(&mut *TICK_US.lock().unwrap());
     ticks.sort_unstable();
     let pct = |p: f64| ticks.get(((ticks.len() as f64 * p) as usize).min(ticks.len().saturating_sub(1))).copied().unwrap_or(0) as f64 / 1000.0;
@@ -235,6 +347,14 @@ pub(super) fn end(e: &Engine, r: &Run, rec: Recording) {
         ("viewers", VIEWERS.lock().unwrap().len().to_string()),
         ("creatures", creature_locations(e).len().to_string()),
     ];
+    if let Some((vram_mb, vram_budget_mb, vram_spill_mb)) = vram {
+        text += &format!(
+            "vram: {vram_mb:.0} MB dedicated (budget {vram_budget_mb:.0} MB, non-local spill {vram_spill_mb:.0} MB)\n"
+        );
+        fields.push(("vram_mb", format!("{vram_mb:.0}")));
+        fields.push(("vram_budget_mb", format!("{vram_budget_mb:.0}")));
+        fields.push(("vram_spill_mb", format!("{vram_spill_mb:.0}")));
+    }
     let now = crate::hooks::snapshot();
     if crate::hooks::frames_between(&rec.renderer, &now) > 0 {
         let (t, f) = crate::hooks::report(&rec.renderer, &now);

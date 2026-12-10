@@ -519,6 +519,7 @@ pub const RENDERER_SIZES: &[&str] = &[
     "FSlateDrawBuffer",
     "FD3D11Viewport",
     "FD3D11TextureBase",
+    "TD3D11Texture2D<FD3D11BaseTexture2D>",
     "FD3D11DynamicRHI",
     "FColor",
     "FLinearColor",
@@ -800,6 +801,7 @@ pub const RENDERER_FIELDS: &[(&str, &str)] = &[
     ("FD3D11Viewport", "CustomPresent"),
     ("FD3D11TextureBase", "D3DRHI"),
     ("FD3D11TextureBase", "Resource"),
+    ("TD3D11Texture2D<FD3D11BaseTexture2D>", "Resource"),
     ("FD3D11TextureBase", "ShaderResourceView"),
     ("FD3D11TextureBase", "RenderTargetViews"),
     ("FD3D11DynamicRHI", "Direct3DDeviceIMContext"),
@@ -1688,5 +1690,6 @@ mod tests {
         assert!(generated.contains("pub const FSlateRHIRenderer_DrawWindows_Private: u32 = "));
         assert!(generated.contains("pub const FD3D11Viewport_Present: u32 = "));
         assert!(generated.contains("pub const FSlateRHIRenderer_FViewportInfo_ViewportRHI: usize = "));
+        assert!(generated.contains("pub const TD3D11Texture2D_FD3D11BaseTexture2D__Resource: usize = "));
     }
 }

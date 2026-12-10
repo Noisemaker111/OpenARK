@@ -10,9 +10,11 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
 1. **Build-Time PDB Binding Generation (`crates/arkpdb/src/bindings.rs` + `crates/ark-render/build.rs`):**
    - `arkpdb::bindings::generate_renderer_bridge(&types, &mut pdb)` reads `ShooterGame.pdb`
      at compile time and generates `OUT_DIR/renderer_bridge.rs`:
-     - `size::<Class>` — 58 UE 4.5 world, scene, component, mesh, material, texture, Slate, and D3D11 class sizes.
-     - `field::<Class>_<Field>` (+ `_MASK` for bitfields) — 279 scene-extraction, geometry,
-       camera, Slate, and D3D11 backbuffer field offsets (direct and inherited).
+     - `size::<Class>` — 59 UE 4.5 world, scene, component, mesh, material, texture, Slate, and D3D11 class sizes (including `TD3D11Texture2D<FD3D11BaseTexture2D>`).
+     - `field::<Class>_<Field>` (+ `_MASK` for bitfields) — 280 scene-extraction, geometry,
+       camera, Slate, and D3D11 backbuffer field offsets (direct and multiple-inheritance inherited,
+       including `TD3D11Texture2D<FD3D11BaseTexture2D>::Resource` at `+0xA8` = secondary base
+       `FD3D11TextureBase` `+0x70` + `Resource` `+0x38`).
      - `slot::<Class>_<Method>` — 8 virtual vtable slot indices (`IRendererModule::BeginRenderingViewFamily`,
        `FSceneRenderer::Render`, `USceneComponent::IsVisible`, `UPrimitiveComponent::CreateSceneProxy`,
        `ULightComponent::GetLightType`, `UMaterialInterface::GetBlendMode_Internal`,
@@ -75,7 +77,7 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
 ## Verification
 
 - **Offline PDB verification (`arkpdb`):** `verify_ase_renderer_bridge_against_shootergame_pdb`
-  opens `ShooterGame.pdb` and asserts all 58 classes, 279 fields, 8 virtual slots, and 31
+  opens `ShooterGame.pdb` and asserts all 59 classes, 280 fields, 8 virtual slots, and 31
   symbol RVAs resolve with `0` missing entries.
 - **Offline ABI-2, `'ARKI'` interop, extractor, & snapshot tests (`ark-render` via VPS Wine):**
   `bun tools/vps.ts test dll` verifies:
@@ -90,12 +92,27 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
     and one-shot `SnapshotCaptureLatch` gating.
   - Default-off `0` overhead (`is_installed() == false`, no-op `on_d3d11_device_created()`).
 
-## Live Hidden ASE RTX 3070 Proof (Once GPU Is Free)
+## Live Hidden ASE RTX 3070 Proof (Verified 2026-12-10)
 
-Build `ark_payload.dll` and place `ark_renderer_host.dll` (+ optional `ark_swapchain_interop.dll`)
-next to `ShooterGame.exe` (or point via env vars), then launch a hidden-desktop proof run + live
-world snapshot capture via `tools/bench/run.ts`:
+Executed completely hidden on `ArkHiddenBench` (`mode=hidden-desktop`, `default_desktop_visible_windows=0`) via `compute run --need rtx3070` with `tools/bench/host-bridge-proof.txt` and `tools/bench/preserve.ts` keeping Jon's v1 signed Steam `d3d11.dll` (`FCABDFA68D0E7F8718B62B32843B9C399F45432838FAE5B4E68B79292BD5FDEB`) untouched in-place:
 
 ```powershell
-$env:ARK_RUST_RENDERER="1"; $env:ARK_RENDERER_HOST_DLL="C:\Users\Jk101\Projects\asa-render\target\release\ark_renderer_host.dll"; $env:ARK_SWAPCHAIN_INTEROP_DLL="C:\Users\Jk101\Projects\asa-render\crates\ark-swapchain-interop\target\release\ark_swapchain_interop.dll"; $env:ARK_RENDERER_SNAPSHOT_OUT="C:\Users\Jk101\Projects\ark-render\target\ase_live_snapshot.arkw"; bun tools/bench/run.ts --hidden --extra-args "-arkrustrenderer" --timeout 60
+$env:ARK_RUST_RENDERER="1"; $env:ARK_RENDERER_HOST_DLL="C:\Users\Jk101\Projects\asa-render\crates\ark-renderer-host\target\release\ark_renderer_host.dll"; $env:ARK_SWAPCHAIN_INTEROP_DLL="C:\Users\Jk101\Projects\asa-render\crates\ark-swapchain-interop\target\release\ark_swapchain_interop.dll"; $env:ARK_RENDERER_SNAPSHOT_OUT="C:\Users\Jk101\Projects\ark-render\target\ase_live_snapshot.arkw"; compute run --need rtx3070 -- bun tools/bench/run.ts tools/bench/host-bridge-proof.txt --renderer d3d11 --hidden --no-build --extra-args "-arkrustrenderer"
 ```
+
+### Measured Live Numbers (`TheIsland`, `2026-12-10-20-39--host-bridge-proof`)
+
+| Metric | Live Measured Value |
+| --- | --- |
+| Visibility / Exit / Steam Integrity | `mode=hidden-desktop` (`ArkHiddenBench`), **`0` visible windows** on `Default`, **`exit=0` (`0` crashes, `0` exceptions)**, **`0` stray `ShooterGame.exe`**, Steam v1 `d3d11.dll` SHA256 unchanged, `ark-payload/` restored intact |
+| Extracted UE 4.5 Entities (`TheIsland`) | **`4,308` static meshes** (`4,127` visible), **`395` ISM batches (`1,653,385` instances)**, **`338` skeletal meshes** (`310` visible), **`36` lights**, **`254` landscape tiles** |
+| `ark_renderer_host.dll` (`EngineFlavor::AseUe45 = 2`, ABI 2) | **`587` live frames submitted & rendered** (`0` submit errors, `0` render errors), negotiated `mode=0` (`StandaloneGpu`) cleanly after `mode=1` (`HOST_LIVE_INGRESS`) returned `-6` (`HOST_ERR_PRESENT_UNAVAILABLE`) |
+| `ark_host_submit_world` / Vulkan GPU Time | **`0.253` ms avg** (`0.011` min / `0.684` max; steady-state `0.257–0.259` ms); **`4.14–4.31` ms** steady-state Vulkan GPU (`13.903` ms avg `render_frame` incl. readback) |
+| `'ARKI'` D3D11 Interop (`ark_swapchain_interop.dll`) | **`arki_dll=true`**, D3D11 adapter **`LUID(0x00000000:0x0000c9fd)`** (`arki_luid_verify=Ok(())`), `IDXGISwapChain::Present[8]` & `ResizeBuffers[13]` hooked (`1920x1080`, **`575` coordinated presents**), D3D11 shared-handle probe on `ID3D11Texture2D*` returned `E_INVALIDARG (0x80070057)` (expected for stock UE4 non-shared swapchain backbuffer; fail-closed with `live_handles=0`) |
+| `'ARKW'` World Snapshot (`target/ase_live_snapshot.arkw`) | **`600,328` bytes**, magic `'ARKW'`, version `1`, `EngineFlavor::AseUe45 = 2`, FNV-1a checksum **`0xf856fba8641f4187` verified**, exact entity counts `4308 / 395 / 338 / 36 / 254` |
+
+### 3 Live Bugs Caught, Proven Offline, and Fixed During Proof
+
+1. **`HOST_ERR_PRESENT_UNAVAILABLE (-6)` on ASE `HOST_LIVE_INGRESS` (`mode=1`):** The pre-built `ark_renderer_host.dll` currently gates `mode=1` live-memory ingress to ASA UE 5.8 (`EngineFlavor::AsaUe58`). Added byte-exact `SceneFrameHeader` (560 B), `SlateCompositeDesc` (56 B), and `ArkWorldSubmissionC` (832 B) ABI-2 parity + `HostSession::load_and_create_ase_negotiated` (`mode=1 -> mode=0` `EngineFlavor::AseUe45` `StandaloneGpu` fallback) with regression test `ase_live_ingress_present_unavailable_negotiates_standalone_gpu_mode`.
+2. **Multiple-Inheritance `BackBuffer->Resource` Offset Crash (`0xC0000005`):** `FD3D11Viewport::BackBuffer` points to `TD3D11Texture2D<FD3D11BaseTexture2D>`, which places `FD3D11TextureBase` at secondary base `+0x70`, so `Resource` lives at `+0xA8` rather than `+0x38`. Added `TD3D11Texture2D<FD3D11BaseTexture2D>::Resource` to `arkpdb::bindings`, switched `read_d3d11_viewport_snapshot` to the PDB-generated constant with a guarded COM vtable probe, and added an offline regression assertion.
+3. **Teardown `0xC0000005` After `FreeLibrary(ark_renderer_host.dll)`:** Unmapping the Rust Vulkan/Rayon `cdylib` during `Step::Quit` left parked Rayon worker threads executing unmapped `.text` pages during process exit. Pinned live `HostLibrary`/`InteropLibrary` modules for process lifetime once `create` succeeds while still calling `ark_host_destroy`/`ark_interop_destroy` cleanly (`live_handles=0`, final `exit=0`).

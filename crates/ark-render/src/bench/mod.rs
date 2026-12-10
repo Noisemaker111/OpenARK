@@ -1471,6 +1471,7 @@ fn step(e: &Engine, r: &mut Run) {
                     if let (Exe::Client, Some(pc)) = (e.exe, any_controller(e)) {
                         let _ = console(e, pc, "disconnect");
                     }
+                    crate::host_bridge::on_deactivate();
                     unsafe { (e.exit)(false) };
                     if let Some((id, started, ticks0)) = r.serve_req.take() {
                         write_serve_result(r, &id, true, started.elapsed().as_millis() as u64, r.ticks.saturating_sub(ticks0), None);
