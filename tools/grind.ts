@@ -4982,6 +4982,18 @@ async function executeAbGrind(opts: {
       throw new Failure("ArkAscended.exe exited before entering the world", 3);
     });
 
+    // Spawn streams cells, textures and Nanite pages for ~20 s; sampling stock during that and patched
+    // later would credit the settle to the patch. Discard 4 in-world windows (~20 s) first.
+    await step("settle after spawn (discard 4 in-world windows)", () =>
+      waitForSteadyAbWindowSlice({
+        profOutPath: plan.profOutPath,
+        prevWinCount: countWindows(),
+        targetWins: 4,
+        timeoutSec: 90,
+        exited: () => exited,
+      }),
+    );
+
     const stockSlice = await step("Phase A: Stock Oracle telemetry (Tier 2 opt-ins held)", () =>
       waitForSteadyAbWindowSlice({
         profOutPath: plan.profOutPath,
