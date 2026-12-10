@@ -98,6 +98,13 @@ pub mod funcs {
     pub const SOFT_OBJECT_PATH_SET_PATH: u32 = 0x0162_0940;
     /// `FMemory::Free(void* ptr)` (`0x012F6730`).
     pub const FMEMORY_FREE: u32 = 0x012F_6730;
+    /// `FUObjectItem::ThisThreadAtomicallyClearedFlags(FUObjectItem* item, int32 flags) -> bool` (`0x01562C70`).
+    /// Used by Wave 11 to clear `EInternalObjectFlags::RootSet` (`0x4000_0000`) on temporary cold-boot
+    /// direct-link dino classes once initial world population settles.
+    pub const UOBJECT_ITEM_CLEAR_FLAGS: u32 = 0x0156_2C70;
+    /// `UEngine::CollectGarbageAndTrim()` (`0x0329DAD0`, called by `0x054DEEF0` `"Attempted GC & Defrag"`):
+    /// runs `CollectGarbage(0, true)`, flushes deferred deletes, and trims allocator pools.
+    pub const ENGINE_COLLECT_GARBAGE_AND_TRIM: u32 = 0x0329_DAD0;
 }
 
 /// Verified vtable entry RVAs (the 8-byte slot itself, not the vtable base).
@@ -1116,6 +1123,26 @@ pub mod hooks {
             0x48, 0x85, 0xC9, 0x74, 0x2E, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9,
         ],
     };
+
+    /// `FUObjectItem::ThisThreadAtomicallyClearedFlags` (`0x01562C70`) verification spec.
+    pub const UOBJECT_ITEM_CLEAR_FLAGS_FN: TargetSpec = TargetSpec {
+        name: "FUObjectItem::ThisThreadAtomicallyClearedFlags",
+        rva: 0x0156_2C70,
+        expected_bytes: &[
+            0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC,
+            0x20, 0x4C, 0x8B, 0x01,
+        ],
+    };
+
+    /// `UEngine::CollectGarbageAndTrim` (`0x0329DAD0`) verification spec.
+    pub const ENGINE_COLLECT_GARBAGE_AND_TRIM_FN: TargetSpec = TargetSpec {
+        name: "UEngine::CollectGarbageAndTrim",
+        rva: 0x0329_DAD0,
+        expected_bytes: &[
+            0x48, 0x83, 0xEC, 0x68, 0x48, 0x8B, 0x05, 0x25, 0xDC, 0xEE, 0x08, 0x48, 0x33, 0xC4,
+            0x48, 0x89, 0x44, 0x24, 0x50,
+        ],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -1214,6 +1241,8 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::DINO_DB_FIND_ENTRY_FN,
     hooks::SOFT_OBJECT_PATH_SET_PATH_FN,
     hooks::FMEMORY_FREE_FN,
+    hooks::UOBJECT_ITEM_CLEAR_FLAGS_FN,
+    hooks::ENGINE_COLLECT_GARBAGE_AND_TRIM_FN,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.

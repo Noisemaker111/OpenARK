@@ -1,17 +1,21 @@
-// wave11_ram.rs — Wave 11 (EXPERIMENTAL, opt-in `ASA_WAVE11=1`): hibernate the ~2,200 always-live
-//   `bDirectlyLinkDinoCount` cave/water dinos through native `AHibernationManager` to reduce RAM,
-//   keeping `DirectLinkDinoCount` exact across spawn (`0x05A27537` gate + `0x05A15A50`), wake
-//   (`0x05A11FA0`), stasis (`0x05AB63A0`, `ASA_WAVE11_STASIS=1`) and warm resync (`0x05539620`).
-//   Preserve the stock direct-link dino class loads needed by IsNPCSpawnEntryAllowed.
+// wave11_ram.rs — Wave 11 (default ON; `ASA_WAVE11=0` opts out): hibernate the ~2,000 always-live
+//   `bDirectlyLinkDinoCount` cave/water dinos through native `AHibernationManager` to keep empty
+//   servers below 1.00 GiB private RAM on both cold and warm boot, keeping `DirectLinkDinoCount`
+//   exact across spawn (`0x05A27537` gate + `0x05A15A50`), wake (`0x05A11FA0`), stasis
+//   (`0x05AB63A0`, opt-in `ASA_WAVE11_STASIS=1`), and warm resync (`0x05539620`).
+//   Preserves stock direct-link dino class loads during cold population for `IsNPCSpawnEntryAllowed`,
+//   then clears their `RootSet` pin (`0x01562C70`) as startup settles so UE5's post-spawn GC reclaims
+//   the temporary cold-boot class closure (~15.4k UObjects / ~50 MiB Private RAM).
 //   See `docs/SERVER_WAVE11_RAM_PROOF.md` for the parity and memory measurements.
-//   Unset = zero hooks/patches. `ASA_WAVE11_CENSUS=<file>` dumps a per-spawner/per-species census.
+//   `ASA_WAVE11=0` closes the spawn gate while preserving save-compat wake/resync accounting.
+//   `ASA_WAVE11_CENSUS=<file>` dumps a per-spawner/per-species census.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use asa_abi::{funcs, globals, hooks, json_escape, HostApi};
+use asa_abi::{funcs, globals, hooks, json_escape, layout, HostApi};
 use asa_sdk::classes::{NPCZoneManager, PrimalDinoCharacter, ShooterGameMode};
 
 use crate::mem_fixes::is_range_readable;
@@ -42,7 +46,9 @@ const _: () = assert!(ShooterGameMode::HIBERNATION_MANAGER == 0x1268);
 const ITEMS_PER_CHUNK: usize = 65_536;
 const UOBJECT_ITEM_SIZE: usize = 0x18;
 const UOBJECT_FLAGS_OFF: usize = 0x08;
+const UOBJECT_INTERNAL_INDEX_OFF: usize = 0x0C;
 const UOBJECT_CLASS_OFF: usize = 0x10;
+const E_INTERNAL_OBJECT_FLAGS_ROOT_SET: i32 = 0x4000_0000;
 const UOBJECT_NAME_COMP_OFF: usize = 0x18;
 const UOBJECT_NAME_NUM_OFF: usize = 0x1C;
 const UOBJECT_OUTER_OFF: usize = 0x20;
@@ -107,6 +113,12 @@ static ORIG_PRIMAL_DINO_STASIS: AtomicUsize = AtomicUsize::new(0);
 static ORIG_RESYNC_ZONE_VOLUMES: AtomicUsize = AtomicUsize::new(0);
 static STAT_DIRECT_CLASSES_LOADED: AtomicU64 = AtomicU64::new(0);
 static STAT_DIRECT_CLASSES_MISSING: AtomicU64 = AtomicU64::new(0);
+static STAT_DIRECT_CLASSES_UNROOTED: AtomicU64 = AtomicU64::new(0);
+static STAT_COLD_PURGE_GCS: AtomicU64 = AtomicU64::new(0);
+static COLD_PURGE_ENABLED: AtomicBool = AtomicBool::new(true);
+static COLD_LOADED_PENDING: AtomicBool = AtomicBool::new(false);
+static COLD_LOADED_CLASSES: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
+static COLD_PURGE_GATE: Mutex<ColdClassPurgeGate> = Mutex::new(ColdClassPurgeGate::new());
 
 static STAT_DIRECT_HIBER_SPAWNED: AtomicU64 = AtomicU64::new(0);
 static STAT_DIRECT_HIBER_AWAKENED: AtomicU64 = AtomicU64::new(0);
@@ -123,13 +135,14 @@ fn valid_ptr(p: usize) -> bool {
 // Pure, offline-testable Wave 11 policies, parsers & conservation invariants
 // ---------------------------------------------------------------------------
 
-/// Pure policy deciding whether opt-in Wave 11 direct-link hibernation should activate.
+/// Pure policy deciding whether Wave 11 direct-link hibernation should activate.
+/// Default ON; `ASA_WAVE11=0`, `ASA_NO_HIBERNATION=1`, or `-PreventHibernation` opt out.
 pub fn should_enable_wave11(
     env_wave11: Option<&str>,
     env_no_hibernation: Option<&str>,
     cmdline: &str,
 ) -> bool {
-    if env_wave11 != Some("1") {
+    if env_wave11 == Some("0") {
         return false;
     }
     if env_no_hibernation == Some("1") {
@@ -138,14 +151,20 @@ pub fn should_enable_wave11(
     !cmdline.to_ascii_lowercase().contains("preventhibernation")
 }
 
-/// Hooks are installed only when `ASA_WAVE11` is set at all: `=1` opts in, `=0` keeps just the
-/// save-compat accounting for a world that an opted-in run wrote. Unset = zero-touch default.
-pub fn should_install_wave11_hooks(env_wave11: Option<&str>) -> bool {
-    matches!(env_wave11, Some("1") | Some("0"))
+/// Accounting hooks + native hibernation serialization stay active whenever hibernation itself is
+/// enabled, including explicit `ASA_WAVE11=0` opt-out so saves written by Wave 11 keep exact
+/// `DirectLinkDinoCount` and FName resolution. Disabled only when hibernation itself is disabled.
+pub fn should_install_wave11_hooks(env_no_hibernation: Option<&str>, cmdline: &str) -> bool {
+    if env_no_hibernation == Some("1") {
+        return false;
+    }
+    !cmdline.to_ascii_lowercase().contains("preventhibernation")
 }
 
 pub(crate) fn install_save_fixes(h: &HostApi) {
-    if !should_install_wave11_hooks(std::env::var("ASA_WAVE11").ok().as_deref()) {
+    let env_no_hib = std::env::var("ASA_NO_HIBERNATION").ok();
+    let cmdline: String = std::env::args().collect::<Vec<_>>().join(" ");
+    if !should_install_wave11_hooks(env_no_hib.as_deref(), &cmdline) {
         crate::save_fixes::install(h);
         return;
     }
@@ -528,7 +547,7 @@ unsafe fn direct_spawn_weight_by_path(exe_base: usize, class_path: &str) -> Opti
         unsafe { std::mem::transmute(exe_base + funcs::FMEMORY_FREE as usize) };
 
     unsafe { set_path(&mut soft_cls.soft_path, &view) };
-    let class = unsafe { prepare_direct_spawn_class(exe_base, &soft_cls) };
+    let class = unsafe { prepare_direct_spawn_class(exe_base, &soft_cls, false) };
     if soft_cls.soft_path.sub_path_data != 0 {
         unsafe { fmem_free(soft_cls.soft_path.sub_path_data) };
     }
@@ -717,6 +736,7 @@ unsafe extern "C" fn hook_add_spawned_dino_to_hibernation(
         prepare_direct_spawn_class(
             exe_base,
             (spawn_data + SPAWN_DATA_SOFT_CLASS_OFF) as *const TSoftClassPtrRaw,
+            true,
         )
     };
     // A live direct-linked dino is never charged to the shared `NPCZoneVolume` density counts; the
@@ -943,10 +963,119 @@ pub fn should_enable_stasis_rehibernation(policy_enabled: bool, env_stasis: Opti
     policy_enabled && env_stasis == Some("1")
 }
 
+/// Compute `(chunk_idx, elem_idx)` inside `GUObjectArray` for a `UObject::InternalIndex`.
+#[inline]
+pub fn uobject_item_coords(internal_index: i32, num_elements: i32) -> Option<(usize, usize)> {
+    if internal_index < 0 || num_elements <= 0 || internal_index >= num_elements {
+        return None;
+    }
+    let idx = internal_index as usize;
+    Some((idx >> 16, idx & 0xFFFF))
+}
+
+/// Whether `prepare_direct_spawn_class` should insert a resident class into
+/// `UPrimalAssets::RetainedObjects`. Classes loaded temporarily by Wave 11 for cold initial
+/// population are already protected by `RootSet` until settle, so skipping `RetainClass` keeps
+/// `RetainedObjects` (`+0x170`) from pinning them across the post-spawn GC.
+#[inline]
+pub fn should_retain_direct_class(already_tracked_cold: bool) -> bool {
+    !already_tracked_cold
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ColdPurgeAction {
+    #[default]
+    None,
+    /// Clear `RootSet` on cold-loaded direct-link classes right before the engine's own
+    /// post-spawn `Attempted GC & Defrag` (`0x054DEEF0` -> `0x0329DAD0`).
+    UnrootOnly,
+    /// Clear `RootSet` on any straggler cold-loaded classes that appeared after initial advertise
+    /// and run one `UEngine::CollectGarbageAndTrim` (`0x0329DAD0`) pass while empty.
+    UnrootAndGc,
+}
+
+/// Pure state machine governing post-cold-spawn unrooting and optional straggler GC for
+/// temporary direct-link dino classes loaded by Wave 11.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ColdClassPurgeGate {
+    did_pre_advertise_unroot: bool,
+    did_post_settle_gc: bool,
+    last_spawn_count: u64,
+    quiet_ticks: u32,
+    post_settle_ticks: u32,
+}
+
+impl ColdClassPurgeGate {
+    pub const STRAGGLER_QUIET_TICKS: u32 = 10;
+    pub const POST_SETTLE_GC_MIN_TICKS: u32 = 15;
+
+    pub const fn new() -> Self {
+        Self {
+            did_pre_advertise_unroot: false,
+            did_post_settle_gc: false,
+            last_spawn_count: 0,
+            quiet_ticks: 0,
+            post_settle_ticks: 0,
+        }
+    }
+
+    pub fn on_tick(
+        &mut self,
+        startup_settled: bool,
+        pending_classes: usize,
+        spawn_count: u64,
+        awakened_count: u64,
+        client_connections: i32,
+    ) -> ColdPurgeAction {
+        if !startup_settled {
+            self.last_spawn_count = spawn_count;
+            self.quiet_ticks = 0;
+            return ColdPurgeAction::None;
+        }
+        self.post_settle_ticks = self.post_settle_ticks.saturating_add(1);
+
+        if pending_classes == 0 || awakened_count > 0 || client_connections != 0 {
+            self.last_spawn_count = spawn_count;
+            self.quiet_ticks = 0;
+            return ColdPurgeAction::None;
+        }
+
+        if !self.did_pre_advertise_unroot {
+            self.did_pre_advertise_unroot = true;
+            self.last_spawn_count = spawn_count;
+            self.quiet_ticks = 0;
+            return ColdPurgeAction::UnrootOnly;
+        }
+
+        if spawn_count != self.last_spawn_count {
+            self.last_spawn_count = spawn_count;
+            self.quiet_ticks = 0;
+            return ColdPurgeAction::None;
+        }
+        self.quiet_ticks = self.quiet_ticks.saturating_add(1);
+
+        if !self.did_post_settle_gc
+            && self.quiet_ticks >= Self::STRAGGLER_QUIET_TICKS
+            && self.post_settle_ticks >= Self::POST_SETTLE_GC_MIN_TICKS
+        {
+            self.did_post_settle_gc = true;
+            return ColdPurgeAction::UnrootAndGc;
+        }
+        ColdPurgeAction::None
+    }
+}
+
 /// Mirror the class-residency side effect of the actor spawn at `0x05A258B0`,
 /// `0x05A25945` and `0x05A2595F` for the selected direct-link dino. The later
 /// `IsNPCSpawnEntryAllowed` checks only already-loaded classes (`0x05A22E5F`).
-unsafe fn prepare_direct_spawn_class(base: usize, soft_class: *const TSoftClassPtrRaw) -> usize {
+/// When `track_cold_release` is true (cold hibernation spawn), newly loaded classes are tracked
+/// so their `RootSet` pin from `UPrimalAssets::LoadSynchronous` (`0x052593BC`) can be cleared
+/// once cold world population settles, allowing UE5's own post-spawn GC to reclaim ~90 MiB.
+unsafe fn prepare_direct_spawn_class(
+    base: usize,
+    soft_class: *const TSoftClassPtrRaw,
+    track_cold_release: bool,
+) -> usize {
     type Get = unsafe extern "win64" fn(*const TSoftClassPtrRaw) -> usize;
     type Retain = unsafe extern "win64" fn(usize, usize);
     type Load = unsafe extern "win64" fn(usize, *const FSoftObjectPathRaw) -> usize;
@@ -963,14 +1092,209 @@ unsafe fn prepare_direct_spawn_class(base: usize, soft_class: *const TSoftClassP
     let load: Load = unsafe { std::mem::transmute(base + hooks::SPAWN_LOAD_CLASS_FN.rva as usize) };
     prepare_spawn_class(
         unsafe { get(soft_class) },
-        |class| unsafe { retain(manager, class) },
+        |class| {
+            let tracked_cold = if let Ok(mut guard) = COLD_LOADED_CLASSES.lock() {
+                if !track_cold_release {
+                    if let Some(set) = guard.as_mut() {
+                        set.remove(&class);
+                        if set.is_empty() {
+                            COLD_LOADED_PENDING.store(false, Ordering::Release);
+                        }
+                    }
+                    false
+                } else {
+                    guard.as_ref().is_some_and(|set| set.contains(&class))
+                }
+            } else {
+                false
+            };
+            if should_retain_direct_class(tracked_cold) {
+                unsafe { retain(manager, class) };
+            }
+        },
         || {
             let class = unsafe { load(manager, path) };
             let counter = if class == 0 { &STAT_DIRECT_CLASSES_MISSING } else { &STAT_DIRECT_CLASSES_LOADED };
             counter.fetch_add(1, Ordering::Relaxed);
+            if class != 0 && track_cold_release && COLD_PURGE_ENABLED.load(Ordering::Relaxed) {
+                if let Ok(mut guard) = COLD_LOADED_CLASSES.lock() {
+                    guard.get_or_insert_with(HashSet::new).insert(class);
+                    COLD_LOADED_PENDING.store(true, Ordering::Release);
+                }
+            }
             class
         },
     )
+}
+
+unsafe fn unroot_uobject(exe_base: usize, obj: usize) -> bool {
+    type FnClearFlags = unsafe extern "win64" fn(item: usize, flags: i32) -> u8;
+
+    if exe_base == 0 || !valid_ptr(obj) || !is_range_readable(obj, UOBJECT_INTERNAL_INDEX_OFF + 4) {
+        return false;
+    }
+    let internal_idx = unsafe { *((obj + UOBJECT_INTERNAL_INDEX_OFF) as *const i32) };
+    let arr = exe_base + globals::GUOBJECT_ARRAY as usize;
+    if !is_range_readable(arr, 0x18) {
+        return false;
+    }
+    let chunks_ptr = unsafe { *(arr as *const usize) };
+    let num_elements = unsafe { *((arr + 0x08) as *const i32) };
+    let num_chunks = unsafe { *((arr + 0x10) as *const i32) };
+    let Some((chunk_idx, elem_idx)) = uobject_item_coords(internal_idx, num_elements) else {
+        return false;
+    };
+    if !valid_ptr(chunks_ptr)
+        || num_chunks <= 0
+        || chunk_idx >= (num_chunks as usize)
+        || !is_range_readable(chunks_ptr + chunk_idx * 8, 8)
+    {
+        return false;
+    }
+    let chunk = unsafe { *((chunks_ptr + chunk_idx * 8) as *const usize) };
+    if !valid_ptr(chunk) {
+        return false;
+    }
+    let item = chunk + elem_idx * UOBJECT_ITEM_SIZE;
+    if !is_range_readable(item, UOBJECT_ITEM_SIZE) {
+        return false;
+    }
+    let item_obj = unsafe { *((item + 0x08) as *const usize) };
+    if item_obj != obj {
+        return false;
+    }
+    let clear_flags: FnClearFlags =
+        unsafe { std::mem::transmute(exe_base + funcs::UOBJECT_ITEM_CLEAR_FLAGS as usize) };
+    unsafe { clear_flags(item, E_INTERNAL_OBJECT_FLAGS_ROOT_SET) != 0 }
+}
+
+unsafe fn read_game_client_connections(exe_base: usize) -> i32 {
+    if exe_base == 0 {
+        return -1;
+    }
+    let gengine_slot = exe_base + globals::GENGINE as usize;
+    if !is_range_readable(gengine_slot, 8) {
+        return -1;
+    }
+    let engine = unsafe { *(gengine_slot as *const usize) };
+    if !valid_ptr(engine) || !is_range_readable(engine + layout::ENGINE_WORLD_LIST_DATA, 12) {
+        return -1;
+    }
+    let list_data = unsafe { *((engine + layout::ENGINE_WORLD_LIST_DATA) as *const usize) };
+    let list_num = unsafe { *((engine + layout::ENGINE_WORLD_LIST_NUM) as *const i32) };
+    if !valid_ptr(list_data) || list_num <= 0 || list_num > 64 {
+        return -1;
+    }
+    for i in 0..(list_num as usize) {
+        let ctx_slot = list_data + i * 8;
+        if !is_range_readable(ctx_slot, 8) {
+            continue;
+        }
+        let ctx = unsafe { *(ctx_slot as *const usize) };
+        if !valid_ptr(ctx) || !is_range_readable(ctx, layout::WORLD_CONTEXT_CURRENT_WORLD + 8) {
+            continue;
+        }
+        let wtype = unsafe { *((ctx + layout::WORLD_CONTEXT_WORLD_TYPE) as *const u8) };
+        if wtype != layout::WORLD_TYPE_GAME {
+            continue;
+        }
+        let world = unsafe { *((ctx + layout::WORLD_CONTEXT_CURRENT_WORLD) as *const usize) };
+        if !valid_ptr(world) || !is_range_readable(world + layout::WORLD_NET_DRIVER, 8) {
+            return 0;
+        }
+        let net_driver = unsafe { *((world + layout::WORLD_NET_DRIVER) as *const usize) };
+        if !valid_ptr(net_driver)
+            || !is_range_readable(net_driver + layout::NET_DRIVER_CLIENT_CONNECTIONS + 8, 4)
+        {
+            return 0;
+        }
+        return unsafe { *((net_driver + layout::NET_DRIVER_CLIENT_CONNECTIONS + 8) as *const i32) };
+    }
+    0
+}
+
+fn drain_cold_loaded_classes() -> Vec<usize> {
+    let mut classes = Vec::new();
+    if let Ok(mut guard) = COLD_LOADED_CLASSES.lock() {
+        if let Some(set) = guard.as_mut() {
+            classes.extend(set.drain());
+        }
+    }
+    COLD_LOADED_PENDING.store(false, Ordering::Release);
+    classes
+}
+
+/// Called from `boot_fixes::hook_gamemode_tick` on the GameThread once `STARTUP_SETTLED` is true.
+/// Fast-exits on a single atomic load when no temporary cold-loaded direct-link classes are pending.
+pub fn on_gamemode_tick(_game_mode: usize) {
+    if !COLD_LOADED_PENDING.load(Ordering::Acquire)
+        || !WAVE11_ENABLED.load(Ordering::Relaxed)
+        || !COLD_PURGE_ENABLED.load(Ordering::Relaxed)
+    {
+        return;
+    }
+    let exe_base = EXE_BASE.load(Ordering::Acquire);
+    if exe_base == 0 {
+        return;
+    }
+    let pending = COLD_LOADED_CLASSES
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(HashSet::len))
+        .unwrap_or(0);
+    if pending == 0 {
+        COLD_LOADED_PENDING.store(false, Ordering::Release);
+        return;
+    }
+    let spawn_count = STAT_DIRECT_HIBER_SPAWNED.load(Ordering::Relaxed);
+    let awakened_count = STAT_DIRECT_HIBER_AWAKENED.load(Ordering::Relaxed);
+    let conns = unsafe { read_game_client_connections(exe_base) };
+    let action = match COLD_PURGE_GATE.lock() {
+        Ok(mut gate) => gate.on_tick(true, pending, spawn_count, awakened_count, conns),
+        Err(_) => ColdPurgeAction::None,
+    };
+
+    match action {
+        ColdPurgeAction::None => {}
+        ColdPurgeAction::UnrootOnly => {
+            let classes = drain_cold_loaded_classes();
+            let mut cleared = 0u64;
+            for cls in &classes {
+                if unsafe { unroot_uobject(exe_base, *cls) } {
+                    cleared += 1;
+                }
+            }
+            STAT_DIRECT_CLASSES_UNROOTED.fetch_add(cleared, Ordering::Relaxed);
+            log(&format!(
+                "WAVE11_COLD_UNROOT phase=pre_advertise tracked={} cleared={} direct_spawned={spawn_count}",
+                classes.len(),
+                cleared,
+            ));
+        }
+        ColdPurgeAction::UnrootAndGc => {
+            let classes = drain_cold_loaded_classes();
+            let mut cleared = 0u64;
+            for cls in &classes {
+                if unsafe { unroot_uobject(exe_base, *cls) } {
+                    cleared += 1;
+                }
+            }
+            STAT_DIRECT_CLASSES_UNROOTED.fetch_add(cleared, Ordering::Relaxed);
+            if cleared > 0 {
+                type FnCollectGcTrim = unsafe extern "win64" fn();
+                let gc_trim: FnCollectGcTrim = unsafe {
+                    std::mem::transmute(exe_base + funcs::ENGINE_COLLECT_GARBAGE_AND_TRIM as usize)
+                };
+                unsafe { gc_trim() };
+                STAT_COLD_PURGE_GCS.fetch_add(1, Ordering::Relaxed);
+            }
+            log(&format!(
+                "WAVE11_COLD_PURGE_GC phase=post_settle tracked={} cleared={} direct_spawned={spawn_count}",
+                classes.len(),
+                cleared,
+            ));
+        }
+    }
 }
 
 fn prepare_spawn_class(
@@ -1028,21 +1352,31 @@ pub fn install(h: &HostApi) {
     if let Ok(mut guard) = ZM_INDEX.lock() {
         *guard = None;
     }
+    if let Ok(mut guard) = COLD_LOADED_CLASSES.lock() {
+        *guard = None;
+    }
+    COLD_LOADED_PENDING.store(false, Ordering::Release);
+    if let Ok(mut gate) = COLD_PURGE_GATE.lock() {
+        *gate = ColdClassPurgeGate::new();
+    }
+    COLD_PURGE_ENABLED.store(
+        std::env::var("ASA_WAVE11_NO_PURGE").ok().as_deref() != Some("1"),
+        Ordering::Release,
+    );
     let env_w11 = std::env::var("ASA_WAVE11").ok();
     let env_no_hib = std::env::var("ASA_NO_HIBERNATION").ok();
     let cmdline: String = std::env::args().collect::<Vec<_>>().join(" ");
     let policy = should_enable_wave11(env_w11.as_deref(), env_no_hib.as_deref(), &cmdline);
 
-    if !should_install_wave11_hooks(env_w11.as_deref()) {
-        // Default: zero hooks, zero patches. A hot reload from an opted-in generation has already
-        // closed the gate in its `shutdown()`; re-close here too if the bytes still read open.
+    if !should_install_wave11_hooks(env_no_hib.as_deref(), &cmdline) {
+        // Hibernation disabled: zero hooks, zero patches. Re-close gate if still open.
         let gate = hooks::SPAWN_ENTRY_DIRECT_LINK_GATE;
         let open = direct_link_gate_patch_bytes();
         let addr = h.exe_base + gate.rva as usize;
         let reopened = is_range_readable(addr, open.len())
             && unsafe { std::slice::from_raw_parts(addr as *const u8, open.len()) } == open;
         let rc = if reopened { unsafe { set_gate(h, false) } } else { 0 };
-        log(&format!("wave11_ram off (default; ASA_WAVE11=1 opts in) gate_was_open={reopened} rc={rc}"));
+        log(&format!("wave11_ram off (hibernation disabled; ASA_NO_HIBERNATION={env_no_hib:?}) gate_was_open={reopened} rc={rc}"));
         return;
     }
 
@@ -1259,7 +1593,7 @@ pub fn flush_stats() {
     }
     let (zms, dl_total) = direct_link_count_total();
     log(&format!(
-        "WAVE11_STATS enabled={} accounting={} gate_open={} direct_spawned={} direct_awakened={} stasis_hiber={} stasis_skip={} resync_runs={} zm_index_builds={} indexed_zms={zms} direct_link_count_total={dl_total:.1} volume_charges_skipped={} density_zeroed={} stasis_rehiber={} direct_classes_loaded={} direct_classes_missing={}",
+        "WAVE11_STATS enabled={} accounting={} gate_open={} direct_spawned={} direct_awakened={} stasis_hiber={} stasis_skip={} resync_runs={} zm_index_builds={} indexed_zms={zms} direct_link_count_total={dl_total:.1} volume_charges_skipped={} density_zeroed={} stasis_rehiber={} direct_classes_loaded={} direct_classes_missing={} direct_classes_unrooted={} cold_purge_gcs={}",
         WAVE11_ENABLED.load(Ordering::Relaxed),
         ACCOUNTING_ACTIVE.load(Ordering::Relaxed),
         GATE_PATCHED.load(Ordering::Relaxed),
@@ -1274,6 +1608,8 @@ pub fn flush_stats() {
         STASIS_ENABLED.load(Ordering::Relaxed),
         STAT_DIRECT_CLASSES_LOADED.load(Ordering::Relaxed),
         STAT_DIRECT_CLASSES_MISSING.load(Ordering::Relaxed),
+        STAT_DIRECT_CLASSES_UNROOTED.load(Ordering::Relaxed),
+        STAT_COLD_PURGE_GCS.load(Ordering::Relaxed),
     ));
 }
 
@@ -1559,18 +1895,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wave11_policy_is_opt_in_and_honors_all_opt_outs() {
-        // Default off: unset installs nothing at all.
-        assert!(!should_enable_wave11(None, None, "ArkAscendedServer.exe TheIsland_WP"));
-        assert!(!should_install_wave11_hooks(None));
-        assert!(should_install_wave11_hooks(Some("1")));
-        assert!(should_install_wave11_hooks(Some("0")));
-        assert!(!should_install_wave11_hooks(Some("yes")));
+    fn wave11_policy_is_default_on_and_honors_all_opt_outs() {
+        // Default ON when ASA_WAVE11 is unset or =1.
+        assert!(should_enable_wave11(None, None, "ArkAscendedServer.exe TheIsland_WP"));
         assert!(should_enable_wave11(Some("1"), None, "ArkAscendedServer.exe TheIsland_WP"));
+        // Explicit ASA_WAVE11=0 closes the spawn gate while keeping save-compat accounting hooks.
         assert!(!should_enable_wave11(Some("0"), None, "ArkAscendedServer.exe TheIsland_WP"));
+        assert!(should_install_wave11_hooks(None, "ArkAscendedServer.exe TheIsland_WP"));
+        // Disabling hibernation disables both policy and hooks.
         assert!(!should_enable_wave11(None, Some("1"), "ArkAscendedServer.exe TheIsland_WP"));
+        assert!(!should_install_wave11_hooks(Some("1"), "ArkAscendedServer.exe TheIsland_WP"));
+        assert!(!should_enable_wave11(
+            None,
+            None,
+            "ArkAscendedServer.exe TheIsland_WP -PreventHibernation"
+        ));
         assert!(!should_enable_wave11(
             Some("1"),
+            None,
+            "ArkAscendedServer.exe TheIsland_WP -PreventHibernation"
+        ));
+        assert!(!should_install_wave11_hooks(
             None,
             "ArkAscendedServer.exe TheIsland_WP -PreventHibernation"
         ));
@@ -1810,5 +2155,49 @@ mod tests {
         assert_eq!(sanitize_dino_weight(-2.0), 1.0);
         assert_eq!(sanitize_dino_weight(f32::NAN), 1.0);
         assert_eq!(sanitize_dino_weight(f32::INFINITY), 1.0);
+    }
+
+    #[test]
+    fn uobject_item_coords_decodes_chunk_and_slot_and_rejects_out_of_bounds() {
+        assert_eq!(uobject_item_coords(0, 200_000), Some((0, 0)));
+        assert_eq!(uobject_item_coords(65_535, 200_000), Some((0, 65_535)));
+        assert_eq!(uobject_item_coords(65_536, 200_000), Some((1, 0)));
+        assert_eq!(uobject_item_coords(199_999, 200_000), Some((3, 3391)));
+        assert_eq!(uobject_item_coords(-1, 200_000), None);
+        assert_eq!(uobject_item_coords(200_000, 200_000), None);
+        assert_eq!(uobject_item_coords(0, 0), None);
+        assert_eq!(uobject_item_coords(5, -10), None);
+    }
+
+    #[test]
+    fn cold_class_purge_gate_unroots_before_advertise_and_gcs_only_idle_stragglers() {
+        assert!(should_retain_direct_class(false));
+        assert!(!should_retain_direct_class(true));
+
+        let mut gate = ColdClassPurgeGate::new();
+        // Before startup settles: never unroot.
+        assert_eq!(gate.on_tick(false, 28, 1800, 0, 0), ColdPurgeAction::None);
+        // Right when startup settles with 0 players / 0 awakened: unroot before Frame 35 GC.
+        assert_eq!(gate.on_tick(true, 28, 2000, 0, 0), ColdPurgeAction::UnrootOnly);
+        // Warm or settled with 0 pending classes: no-op forever.
+        assert_eq!(gate.on_tick(true, 0, 2000, 0, 0), ColdPurgeAction::None);
+
+        // If 4 straggler classes load after advertise, wait until spawns stop AND min ticks pass.
+        assert_eq!(gate.on_tick(true, 4, 2050, 0, 0), ColdPurgeAction::None);
+        // If a player connects or a dino wakes, never run GC!
+        assert_eq!(gate.on_tick(true, 4, 2050, 0, 1), ColdPurgeAction::None);
+        assert_eq!(gate.on_tick(true, 4, 2050, 1, 0), ColdPurgeAction::None);
+        // Quiet idle ticks until threshold reached -> exactly one UnrootAndGc.
+        let mut fired = 0;
+        for _ in 0..30 {
+            if gate.on_tick(true, 4, 2050, 0, 0) == ColdPurgeAction::UnrootAndGc {
+                fired += 1;
+            }
+        }
+        assert_eq!(fired, 1);
+        // Never runs a second post-settle GC.
+        for _ in 0..30 {
+            assert_eq!(gate.on_tick(true, 2, 2050, 0, 0), ColdPurgeAction::None);
+        }
     }
 }

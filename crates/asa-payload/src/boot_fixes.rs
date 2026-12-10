@@ -223,6 +223,7 @@ unsafe extern "C" fn hook_gamemode_tick(this: usize, delta_seconds: f32) {
                 };
                 if let Some((saved, tick_no, warm)) = fast_forward {
                     unsafe { *(delay_addr as *mut i32) = 0 };
+                    STARTUP_SETTLED.store(true, Ordering::Release);
                     STAT_FAST_FORWARD_SAVED_FRAMES.store(saved as u64, Ordering::Relaxed);
                     STAT_FAST_FORWARD_AT_TICK.store(tick_no as u64, Ordering::Relaxed);
                     log(&format!(
@@ -231,6 +232,10 @@ unsafe extern "C" fn hook_gamemode_tick(this: usize, delta_seconds: f32) {
                 }
             }
         }
+    }
+
+    if STARTUP_SETTLED.load(Ordering::Acquire) {
+        crate::wave11_ram::on_gamemode_tick(this);
     }
 }
 
