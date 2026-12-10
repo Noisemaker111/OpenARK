@@ -21,7 +21,9 @@ pub(super) fn poll_diag_context(e: &Engine) {
                 _ => "boot",
             };
             crate::diag::update_context(&cur.map, mode, cur.loading, cur.pawn);
-            crate::join_overlay::on_game_context(&cur.map, cur.loading, cur.pawn);
+            if crate::stream_config::perf_hooks_active() {
+                crate::join_overlay::on_game_context(&cur.map, cur.loading, cur.pawn);
+            }
             crate::loadfix::stream_file::on_game_context(&cur.map, cur.loading, cur.pawn);
             *guard = Some(cur);
         }

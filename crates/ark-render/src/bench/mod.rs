@@ -556,7 +556,7 @@ unsafe extern "system" fn get_session_token_hook(
     unsafe { bytes_to_hex(out, blob.as_ptr(), len) }
 }
 
-pub fn install() {
+pub fn install(install_steam_join_hooks: bool) {
     let Some(exe) = crate::exe() else {
         say("not inside ShooterGame.exe or ShooterGameServer.exe");
         return;
@@ -612,7 +612,7 @@ pub fn install() {
         say("no engine vtable holds UGameEngine::Tick");
         return;
     }
-    if exe == Exe::Client {
+    if exe == Exe::Client && install_steam_join_hooks {
         if let (Some(vt), Some(orig_tok), Some(b2h)) = (
             at("??_7FOnlineSessionSteam@@6B@"),
             at("?GetSessionConnectionToken@FOnlineSessionSteam@@UEAA?AVFString@@AEBVFUniqueNetId@@@Z"),
@@ -795,19 +795,24 @@ static PENDING_JOIN: Mutex<Option<String>> = Mutex::new(None);
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     let wall_now = Instant::now();
     let e = ENGINE.get().expect("hooked only after ENGINE is set");
+    let perf_on = crate::stream_config::perf_hooks_active();
     LAST_TICK_MS.store(crate::diag::elapsed_ms(), Relaxed);
-    crate::focusfix::record_game_thread();
-    if e.exe == Exe::Client {
-        crate::join_overlay::ensure_window_thread();
+    if perf_on {
+        crate::focusfix::record_game_thread();
+        if e.exe == Exe::Client {
+            crate::join_overlay::ensure_window_thread();
+        }
     }
     crate::diag::on_game_tick(this);
     poll_diag_context(e);
-    poll_ipc_join(e);
-    if e.exe == Exe::Client {
-        crate::browserfix::on_game_tick();
-        let pc = controller(e);
-        crate::livemods::tick(pc);
-        crate::map::tick_local(pc);
+    if perf_on {
+        poll_ipc_join(e);
+        if e.exe == Exe::Client {
+            crate::browserfix::on_game_tick();
+            let pc = controller(e);
+            crate::livemods::tick(pc);
+            crate::map::tick_local(pc);
+        }
     }
     if !AUTOJOIN_DONE.load(Relaxed) {
         if let Ok(mut run) = RUN.try_lock() {

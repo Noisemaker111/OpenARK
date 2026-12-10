@@ -6,6 +6,7 @@
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use ark_loader_abi::shared::{classify_exe_path, has_switch_in};
@@ -60,6 +61,7 @@ mod rhi {
 mod rhi_init;
 mod rhi_table;
 mod sampler;
+pub mod stream_config;
 mod symbols;
 mod tickfix;
 mod timeline;
@@ -187,6 +189,7 @@ fn symbols() -> Option<&'static symbols::Symbols> {
 }
 
 static VULKAN: OnceLock<()> = OnceLock::new();
+static SELF_CHECK_NEEDS_HOOKS: AtomicBool = AtomicBool::new(true);
 
 /// Invoked by `d3d11.dll` inside `D3D11CreateDevice` / `D3D11CreateDeviceAndSwapChain`.
 /// Only swaps D3D11 RHI vtables when profiling, benchmarking, or shader dumping asked for them.
@@ -258,38 +261,63 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
     let hotswap = is_hotswap != 0;
     let res = std::panic::catch_unwind(|| {
         host::set_host(host_ptr, hotswap);
+        let dir = exe_dir();
+        let cmd = command_line();
+        let runtime_cfg = stream_config::resolve_live(&dir, &cmd);
+        stream_config::set_active(&runtime_cfg);
+        if let Some(ref err) = runtime_cfg.config_error {
+            log(&format!("ark-stream: malformed ark-stream.json ({err}); failing closed -> stock mode"));
+        }
+        log(&runtime_cfg.summary_line());
+
         let risky = has_switch("-arkriskyfixes");
         let mut startup_skipped = 0u32;
         // Layer 4: every activation (launch and hot-swap) re-reads env + `ark_opt_override.env`.
-        opt_registry::init(Some(&opt_registry::override_file_path(&exe_dir())));
+        opt_registry::init(Some(&opt_registry::override_file_path(&dir)));
         log(&opt_registry::summary_line());
         invariants::on_activate();
 
+        let plan = stream_config::ActivationPlan::compute(
+            &runtime_cfg,
+            in_shootergame(),
+            exe().is_some(),
+            bench::requested(),
+            opt_on(ids::LOADFIX),
+            opt_on(ids::LOADFIX_STREAM_FILE),
+        );
+        SELF_CHECK_NEEDS_HOOKS.store(plan.require_nonzero_hooks_on_self_check, Ordering::Release);
+
         if !hotswap {
-            host::register_on_device(Some(on_device));
-            if in_shootergame() && risky && opt_on(ids::BOOT_MALLOCFIX) {
-                mallocfix::install();
+            if plan.install_rhi_device_hook {
+                host::register_on_device(Some(on_device));
             }
-            if headless::requested() {
-                headless::install();
-            } else if vulkan::requested() && in_shootergame() {
-                VULKAN.set(()).ok();
-                vulkan::install();
-            } else if host_bridge::requested() && in_shootergame() {
-                host_bridge::install();
+            if plan.install_boot_perf_hooks {
+                if in_shootergame() && risky && opt_on(ids::BOOT_MALLOCFIX) {
+                    mallocfix::install();
+                }
+                if headless::requested() {
+                    headless::install();
+                } else if vulkan::requested() && in_shootergame() {
+                    VULKAN.set(()).ok();
+                    vulkan::install();
+                } else if host_bridge::requested() && in_shootergame() {
+                    host_bridge::install();
+                }
+                if in_shootergame() && quietwindow::requested() {
+                    quietwindow::install();
+                }
             }
-            if in_shootergame() && quietwindow::requested() {
-                quietwindow::install();
-            }
-        } else {
-            if headless::requested() || vulkan::requested() || host_bridge::requested() || quietwindow::requested() || risky {
-                startup_skipped += 1;
-                log("payload: hot-swap skipped process-start-only renderer/allocator init (applies on next launch)");
-            }
+        } else if plan.install_boot_perf_hooks
+            && (headless::requested() || vulkan::requested() || host_bridge::requested() || quietwindow::requested() || risky)
+        {
+            startup_skipped += 1;
+            log("payload: hot-swap skipped process-start-only renderer/allocator init (applies on next launch)");
         }
 
-        diag::install();
-        if in_shootergame() {
+        if plan.install_diag {
+            diag::install();
+        }
+        if plan.install_perf_hooks {
             focusfix::record_game_thread();
             if opt_on(ids::CPUFIX) {
                 cpufix::install();
@@ -329,11 +357,11 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             }
             join_overlay::install();
         }
-        if exe().is_some() && opt_on(ids::LOADFIX) {
-            loadfix::install();
+        if plan.install_loadfix_perf_hooks || plan.install_stream_vfs {
+            loadfix::install(&plan, runtime_cfg.stream.as_ref());
         }
-        if bench::requested() || in_shootergame() {
-            bench::install();
+        if plan.install_bench_tick {
+            bench::install(plan.install_bench_steam_join_hooks);
         }
 
         if !out_info.is_null() {
@@ -350,8 +378,9 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             unsafe { *out_info = info };
         }
         log(&format!(
-            "payload: v{} (tag={PAYLOAD_TAG}, hotswap={hotswap}) activated with {} hooks",
+            "payload: v{} (tag={PAYLOAD_TAG}, mode={}, hotswap={hotswap}) activated with {} hooks",
             host::payload_version(),
+            runtime_cfg.mode.as_str(),
             host::hooks_installed()
         ));
         0
@@ -368,7 +397,7 @@ pub unsafe extern "C" fn ark_payload_self_check_v1(_host: *const LoaderHostV1) -
             log("payload: self-check forced failure via -arkfailpayloadselfcheck");
             return -99;
         }
-        if in_shootergame() && host::hooks_installed() == 0 {
+        if SELF_CHECK_NEEDS_HOOKS.load(Ordering::Acquire) && in_shootergame() && host::hooks_installed() == 0 {
             log("payload: self-check failed (0 hooks installed in ShooterGame)");
             return -10;
         }

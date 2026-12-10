@@ -49,6 +49,9 @@ static ORIG_CREATE_DIR: OnceLock<PathBoolFn> = OnceLock::new();
 static ORIG_DELETE_DIR: OnceLock<PathBoolFn> = OnceLock::new();
 
 static BASE_DIR_LOWER: OnceLock<String> = OnceLock::new();
+/// True when Product 1 (`client-perf`) local pre-warming and `FMemFileHandle` RAM caching are active.
+/// False in `StreamOnly` mode so `FWindowsPlatformFile` acts purely as the streaming VFS mount.
+static PERF_CACHE_ENABLED: AtomicBool = AtomicBool::new(true);
 
 static OPEN_READ_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
 static FILE_SIZE_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
@@ -566,7 +569,7 @@ pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
     if super::stream_file::is_active() {
         super::stream_file::prefetch_mod_ids(mod_ids);
     }
-    if crate::has_switch("-noarkprewarm") {
+    if !PERF_CACHE_ENABLED.load(Relaxed) || crate::has_switch("-noarkprewarm") {
         return;
     }
     let p = pool();
@@ -610,7 +613,7 @@ pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
 /// `ShooterGame/Content/PrimalEarth/CoreBlueprints` once the client reaches MainMenu,
 /// warming cold `.uasset`/`.umap`/`.sm4` files before the user clicks Join.
 pub fn trigger_menu_prewarm() {
-    if crate::has_switch("-noarkprewarm") || !crate::in_shootergame() {
+    if !PERF_CACHE_ENABLED.load(Relaxed) || crate::has_switch("-noarkprewarm") || !crate::in_shootergame() {
         return;
     }
     let p = pool();
@@ -863,7 +866,7 @@ fn lookup_indexed(norm: &str, want_dir: bool) -> Option<bool> {
     let ans = match &entry {
         DirEntry::Missing => false,
         DirEntry::Present { files, dirs } => {
-            if is_indexable_asset_path(parent) {
+            if PERF_CACHE_ENABLED.load(Relaxed) && is_indexable_asset_path(parent) {
                 for f in files {
                     if is_prewarmable_ext(f) {
                         to_prewarm.push(format!("{parent}\\{f}"));
@@ -888,7 +891,7 @@ unsafe extern "system" fn file_exists_hook(this: *mut c_void, path: *const u16) 
             if is_indexable_asset_path(&norm) {
                 if let Some(ans) = lookup_indexed(&norm, false) {
                     if ans {
-                        if is_prewarmable_asset(&norm) {
+                        if PERF_CACHE_ENABLED.load(Relaxed) && is_prewarmable_asset(&norm) {
                             enqueue_prewarm(std::iter::once(norm));
                         }
                         return true;
@@ -927,8 +930,10 @@ unsafe extern "system" fn file_size_hook(this: *mut c_void, path: *const u16) ->
     if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
         if let Some(norm) = normalize_path(&raw, base) {
             if is_indexable_asset_path(&norm) {
-                if let Some(len) = mem_file::cached_len(&norm) {
-                    return len;
+                if PERF_CACHE_ENABLED.load(Relaxed) {
+                    if let Some(len) = mem_file::cached_len(&norm) {
+                        return len;
+                    }
                 }
                 if lookup_indexed(&norm, false) == Some(false) {
                     if super::stream_file::is_active() {
@@ -1011,7 +1016,10 @@ unsafe extern "system" fn get_access_timestamp_hook(
 }
 
 unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) -> *mut c_void {
-    crate::focusfix::pump_dwm_heartbeat_if_stalled();
+    let perf_cache = PERF_CACHE_ENABLED.load(Relaxed);
+    if perf_cache {
+        crate::focusfix::pump_dwm_heartbeat_if_stalled();
+    }
     if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
         if let Some(norm) = normalize_path(&raw, base) {
             if is_indexable_asset_path(&norm) {
@@ -1027,7 +1035,8 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
                     return std::ptr::null_mut();
                 }
                 record_asset_opened(&norm);
-                if is_prewarmable_asset(&norm)
+                if perf_cache
+                    && is_prewarmable_asset(&norm)
                     && crate::in_shootergame()
                     && !crate::has_switch("-noarkmemfile")
                 {
@@ -1204,7 +1213,8 @@ unsafe extern "system" fn delete_dir_hook(this: *mut c_void, path: *const u16) -
     unsafe { ORIG_DELETE_DIR.get().unwrap()(this, path) }
 }
 
-pub(super) fn install() {
+pub(super) fn install(perf_cache_enabled: bool) {
+    PERF_CACHE_ENABLED.store(perf_cache_enabled, std::sync::atomic::Ordering::Release);
     let Some(vt) = crate::ue::sym("??_7FWindowsPlatformFile@@6B@") else {
         crate::log("loadfix: no FWindowsPlatformFile vtable for file index");
         return;
@@ -1263,7 +1273,10 @@ pub(super) fn install() {
             let _ = ORIG_DELETE_DIR.set(std::mem::transmute::<usize, PathBoolFn>(f));
         });
     }
-    crate::log(&format!("loadfix: FWindowsPlatformFile directory index installed ({patched} vtable slots)"));
+    crate::log(&format!(
+        "loadfix: FWindowsPlatformFile {} installed ({patched} vtable slots)",
+        if perf_cache_enabled { "directory index" } else { "stream-only VFS" }
+    ));
 }
 
 #[cfg(test)]
