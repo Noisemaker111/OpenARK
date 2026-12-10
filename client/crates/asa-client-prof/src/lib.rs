@@ -5,6 +5,8 @@
 
 pub mod cold_store;
 pub mod gate;
+pub mod gpu_opts;
+pub mod gpu_prof;
 pub mod hooks;
 pub mod host_abi;
 pub mod invariants;

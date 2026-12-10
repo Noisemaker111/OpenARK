@@ -290,8 +290,18 @@ impl MemFixConfig {
 static PATCHES_APPLIED_COUNT: AtomicU32 = AtomicU32::new(0);
 static NAVMESH_CAPS_COUNT: AtomicU64 = AtomicU64::new(0);
 
+pub fn parse_loader_mem_patches_env<F: Fn(&str) -> Option<String>>(get: F) -> u32 {
+    get("ASA_LOADER_MEM_PATCHES")
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(0)
+}
+
 pub fn mem_patches_applied() -> u32 {
-    PATCHES_APPLIED_COUNT.load(Ordering::Acquire)
+    let local = PATCHES_APPLIED_COUNT.load(Ordering::Acquire);
+    if local > 0 {
+        return local;
+    }
+    parse_loader_mem_patches_env(|k| std::env::var(k).ok())
 }
 
 pub fn navmesh_caps_applied() -> u64 {
@@ -456,6 +466,16 @@ mod tests {
         let keep_preload = MemFixConfig::from_env_fn(|k| (k == "ASA_SHADER_PRELOAD").then(|| "1".into()));
         assert!(keep_preload.enabled);
         assert!(!keep_preload.disable_shader_preload);
+
+        assert_eq!(parse_loader_mem_patches_env(|_| None), 0);
+        assert_eq!(
+            parse_loader_mem_patches_env(|k| (k == "ASA_LOADER_MEM_PATCHES").then(|| "15".into())),
+            15
+        );
+        assert_eq!(
+            parse_loader_mem_patches_env(|k| (k == "ASA_LOADER_MEM_PATCHES").then(|| "bad".into())),
+            0
+        );
     }
 
     #[test]

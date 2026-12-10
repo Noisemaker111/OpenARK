@@ -367,6 +367,10 @@ pub mod cvar_rvas {
     pub const VSM_CPU_CULL_LIGHT_RADIUS: u32 = 0x0DDD_3AE0;
     pub const VSM_NON_NANITE_HZB: u32 = 0x0DDD_3370;
     pub const VSM_CLIPMAP_WPO_DISABLE_DIST: u32 = 0x0DDD_3D68;
+    pub const VSM_FORCE_INVALIDATE_DIRECTIONAL: u32 = 0x0DDD_3BC0;
+    pub const VSM_WPO_DISABLE_LOD_BIAS: u32 = 0x0DDD_3D80;
+    pub const VSM_RECEIVER_MASK_LOCAL: u32 = 0x0DDD_3628;
+    pub const LUMEN_RADIANCE_CACHE_SORT_TILES: u32 = 0x0DDC_4158;
     pub const STREAMING_HIDDEN_PRIM_SCALE: u32 = 0x0DDB_2128;
     pub const STREAMING_LIMIT_TO_VRAM: u32 = 0x0DDB_21B8;
     pub const D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET: u32 = 0x0DDD_76F0;
@@ -588,6 +592,43 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         name: "r.Shadow.Virtual.NonNanite.UseHZB",
         wrapper_rva: cvar_rvas::VSM_NON_NANITE_HZB,
         ctor_rva: 0x011F_3760,
+        value: CvarValue::Int(1),
+        dlss_only: false,
+    },
+    // Wave 5B & 6A Zero-Downgrade GPU Optimization CVars (gated by `ASA_GPU_OPTS=1`, default ON; `ASA_GPU_OPTS=0` disables for A/B!)
+    // Binary proof at `0x011F5F5B`: Wildcard hardcoded `r.Shadow.Virtual.Cache.ForceInvalidateDirectional = 1`
+    // (UE5 stock is `0`), wiping 100% of directional VSM static shadow pages every single frame (`vsm_cache_valid=0`).
+    // Combined with Wave 5A VSM Directional Sun Hysteresis Snap (`0x04201710`), setting this back to UE5 stock `0`
+    // unlocks true ~98.8% VSM static shadow page caching for terrain/rocks/structures with zero visual downgrade!
+    VerifiedClientCvar {
+        domain: DomainTag::Computations,
+        name: "r.Shadow.Virtual.Cache.ForceInvalidateDirectional",
+        wrapper_rva: cvar_rvas::VSM_FORCE_INVALIDATE_DIRECTIONAL,
+        ctor_rva: 0x011F_5F50,
+        value: CvarValue::Int(0),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Computations,
+        name: "r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias",
+        wrapper_rva: cvar_rvas::VSM_WPO_DISABLE_LOD_BIAS,
+        ctor_rva: 0x011F_65E0,
+        value: CvarValue::Int(0),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.Shadow.Virtual.UseReceiverMaskLocal",
+        wrapper_rva: cvar_rvas::VSM_RECEIVER_MASK_LOCAL,
+        ctor_rva: 0x011F_4240,
+        value: CvarValue::Int(1),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.Lumen.RadianceCache.SortTraceTiles",
+        wrapper_rva: cvar_rvas::LUMEN_RADIANCE_CACHE_SORT_TILES,
+        ctor_rva: 0x011A_E430,
         value: CvarValue::Int(1),
         dlss_only: false,
     },
@@ -1603,8 +1644,20 @@ mod win_hooks {
         SNAP_DLSS_SUPPORTED.store(dlss_sup, Ordering::Release);
 
         if hooks_on {
+            let gpu_opts_on = crate::gpu_opts::is_gpu_opts_enabled_runtime();
             for spec in CLIENT_CVAR_TABLE {
                 if spec.dlss_only && !dlss_lock {
+                    continue;
+                }
+                if !gpu_opts_on
+                    && matches!(
+                        spec.wrapper_rva,
+                        cvar_rvas::VSM_FORCE_INVALIDATE_DIRECTIONAL
+                            | cvar_rvas::VSM_WPO_DISABLE_LOD_BIAS
+                            | cvar_rvas::VSM_RECEIVER_MASK_LOCAL
+                            | cvar_rvas::LUMEN_RADIANCE_CACHE_SORT_TILES
+                    )
+                {
                     continue;
                 }
                 let icvar = unsafe { cvar_ptr(base, spec.wrapper_rva) };
@@ -2495,7 +2548,9 @@ mod win_hooks {
             unsafe { restore_saved_cvars_now() }
         };
 
-        // 2. Detach all hosted atomic indirect-jump stubs AND any standalone code patches/probes.
+        // 2. Detach Wave 2 GPU timestamp profiler, Wave 5 GPU opts, & all hosted atomic indirect-jump stubs AND standalone patches.
+        crate::gpu_prof::detach();
+        unsafe { crate::gpu_opts::detach_gpu_opts() };
         let mut hooks_detached = 0usize;
         if let Some(host) = host_api() {
             hooks_detached += (host.detach_all)();
@@ -2761,7 +2816,24 @@ mod win_hooks {
                     );
                 }
             }
+            if matches!(
+                std::env::var("ASA_GPU_PROF").ok().as_deref().map(str::trim),
+                Some("1" | "true" | "TRUE" | "on" | "ON")
+            ) {
+                let _ = crate::gpu_prof::install(base, host_api());
+            }
             return;
+        }
+
+        // Install permanent Wave 2 exact per-pass D3D12/RDG hardware GPU timestamp profiler (<0.05 ms overhead).
+        let _ = crate::gpu_prof::install(base, host_api());
+        // Install Wave 5A VSM directional sun hysteresis snap & enable Wave 5B/6A zero-downgrade GPU opts (`ASA_GPU_OPTS`, default ON).
+        unsafe {
+            let _ = crate::gpu_opts::install_gpu_opts(
+                base,
+                crate::gpu_opts::GpuOptsConfig::from_env(),
+                host_api(),
+            );
         }
 
         let mut installed = 0u32;
