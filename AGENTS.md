@@ -23,9 +23,8 @@ function address and file format this project depends on is read from those file
 the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes versions
 (4.5-era core with 4.1x/4.2x backports), so stock source is a hint at most.
 
-- `pdbscan <pdb|client|server>` (`target/release/pdbscan.exe`, auto-indexed under `target/pdbscan-index/`)
-  answers questions in <1s: `field <Class::Field>`, `calls`/`callers`/`cg <fn>`, `ini <key>`,
-  `summary <fn>`, `linux <fn|0xaddr> [--disasm]`, `find`, `class`, `enum`, `vtable`, `xref`, `disasm`.
+- `pdbscan <pdb|client|server>` (`target/release/pdbscan.exe`, auto-indexed under `target/pdbscan-index/` via `.winidx` + `.sdkidx`)
+  answers questions in <1s: `find <text>`, `class <Name>`, `vtable <Class>`, `disasm <fn|0xRVA>`, `xref <text>` (all support built-in `--lines <N|a:b>`, `--match <pat>`, `--context N` — no PowerShell wrapper needed), `sdk <dump|diff|search-field>`, `field <Class::Field>`, `calls`/`callers`/`cg <fn>`, `ini <key>`, `summary <fn>`, `linux <fn|0xaddr> [--disasm] [--annotate]`, `enum`. Fresh T3 worktrees run `bun tools/worktree-setup.ts` (`runOnWorktreeCreate`) to link `pdbscan.exe`, `target/pdbscan-index/`, `crates/panel/web/node_modules`, and verify `kache` in <1s.
 - Layouts the DLL needs at runtime are generated from the PDB at build time
   (`crates/arkpdb/src/bindings.rs`), or looked up by name at load time. A game patch
   then changes nothing by hand.
@@ -83,8 +82,10 @@ bun tools/vps.ts test [<crate|dll>...]                  # Linux crates or Window
 bun tools/vps.ts check dll                              # ~5 s fast Windows type-check without linking
 bun tools/vps.ts build dll [--release]                  # fast inner-loop DLL build (--release adds LTO/shrink for publish/ship)
 bun tools/vps.ts web check                              # worktree-safe web tsc + UI check (0 ms NTFS node_modules junction)
+bun tools/vps.ts bench-testmap --map <Map> [--testmap <alias>] [--cpu] [--ram] [--perf] [--dwell 15] [--json] # watch-run ssh testmap benchmark
+bun tools/worktree-setup.ts [--check] [--json]          # <1s worktree bootstrap: pdbscan.exe + pdbscan-index + web deps + kache check
 bun tools/vps.ts sh [--dll] | sync | pull | prune       # CRLF-safe remote shell, delta sync, binary pull, stale-worktree prune
-bun test tools/vps.test.ts                              # local Bun unit tests (pure TS, no cargo/GPU)
+bun test tools/vps.test.ts tools/worktree-setup.test.ts # local Bun unit tests (pure TS, no cargo/GPU)
 bun tools/vps.ts ship [--dry-run]                       # unified build, stage, promote & client publish
 ```
 
