@@ -12,6 +12,7 @@
 //!    debounced ~11–14 s after `SaveWorld` completion, `livemods` reload, or sustained RSS drift (>96 MiB),
 //!    using 1 MiB micro-batches with 3 ms yields so `mmap_read_lock` holds stay <2 ms (0 p99 tick spike).
 use super::cas;
+use super::cold_sets::{self, ColdSets};
 use std::ffi::{c_char, c_int, c_void};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -84,17 +85,42 @@ pub fn note_engine_gc_state(world: usize) {
     }
     let since = unsafe { *((world + WORLD_SINCE_PURGE) as *const f32) };
     let prev = f32::from_bits(LAST_SINCE_PURGE_BITS.swap(since.to_bits() as u64, Ordering::Relaxed) as u32);
-    if gc_pass_seen(prev, since) {
+    let gc_pass = gc_pass_seen(prev, since);
+    if gc_pass {
         ENGINE_GC_PASSES.fetch_add(1, Ordering::Relaxed);
     }
     let engine = unsafe { *(ark_server_abi::offsets::GENGINE as *const usize) };
+    let mut interval = f32::NAN;
     if engine >= 0x10000 {
-        let interval = unsafe { *((engine + ENGINE_GC_INTERVAL) as *const f32) };
+        interval = unsafe { *((engine + ENGINE_GC_INTERVAL) as *const f32) };
         ENGINE_GC_INTERVAL_BITS.store(interval.to_bits() as u64, Ordering::Relaxed);
     }
     let nd = unsafe { *((world + WORLD_NET_DRIVER) as *const usize) };
     let clients = if nd >= 0x10000 { unsafe { *((nd + NET_DRIVER_CLIENTS_NUM) as *const i32) }.max(0) as u64 } else { 0 };
     ENGINE_CLIENTS.store(clients, Ordering::Relaxed);
+    let prev_clients = CLIENTS_SEEN.swap(clients, Ordering::Relaxed);
+    let join = is_join(prev_clients, clients);
+    if join {
+        let deferred = join_gc_defer(since, interval, BUSY_PAGES.load(Ordering::Relaxed));
+        if let Some(t) = deferred {
+            // Game thread, inside UWorld::Tick: hold the first busy GC back until the prefault is in.
+            // Track the lowered timer so it does not read as a GC pass next tick.
+            unsafe { *((world + WORLD_SINCE_PURGE) as *mut f32) = t };
+            LAST_SINCE_PURGE_BITS.store(t.to_bits() as u64, Ordering::Relaxed);
+        }
+        JOIN_EPOCH.fetch_add(1, Ordering::Release);
+        eprintln!(
+            "arkfix: ram/cold join (0 -> {clients} clients): prefaulting busy set {:.1} MB{}",
+            (BUSY_PAGES.load(Ordering::Relaxed) as usize * PAGE_SIZE) as f64 / 1_048_576.0,
+            deferred.map(|t| format!(", first busy GC held to {:.0} s from now", interval - t)).unwrap_or_default(),
+        );
+    }
+    // Wake the worker for a join prefault, or to learn the empty map's own GC set.
+    if (join || (gc_pass && clients == 0))
+        && let Some(w) = WORKER.get()
+    {
+        w.cv.notify_all();
+    }
 }
 
 /// Live-reclaim observe window. Pages the engine GC touches are written once per GC interval
@@ -186,16 +212,125 @@ pub fn refault_window_secs(clients: u64, gc_interval_s: f32) -> u64 {
     }
 }
 
-/// Which set a window's refaults join; `None` for an empty map whose window held a GC pass (a
-/// 20-minute GC must not pin its working set on a map nobody is on).
+/// Which set a window's refaults join. An empty map whose window held its own (1,200 s) GC pass
+/// learns that GC's set into the busy set: it is not pinned while the map stays empty (busy pages are
+/// kept only with clients on), but it is known, and faulted back in, before the first busy GC.
 pub fn refault_target(clients_at_pass: u64, gc_passes_in_window: u64) -> Option<RefaultSet> {
-    if clients_at_pass > 0 {
+    if clients_at_pass > 0 || gc_passes_in_window > 0 {
         Some(RefaultSet::Busy)
-    } else if gc_passes_in_window == 0 {
-        Some(RefaultSet::Idle)
     } else {
-        None
+        Some(RefaultSet::Idle)
     }
+}
+
+/// What to do with the ranges an empty-map pass paged out once its refault window has closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArmedOutcome {
+    /// No GC yet: keep watching.
+    Wait,
+    /// The empty map's own GC ran: pages of those ranges now resident are the GC set.
+    LearnBusy,
+    /// Clients joined first: busy learning with clients covers it.
+    Drop,
+}
+
+pub fn armed_outcome(gc_at_arm: u64, gc_now: u64, clients: u64) -> ArmedOutcome {
+    if clients > 0 {
+        ArmedOutcome::Drop
+    } else if gc_now != gc_at_arm {
+        ArmedOutcome::LearnBusy
+    } else {
+        ArmedOutcome::Wait
+    }
+}
+
+/// Seconds the first busy GC is held back after an empty -> busy join so the prefault lands first.
+pub const PREFAULT_LEAD_S: f32 = 15.0;
+
+/// Clients count before the first sample of this generation (a hot-swap into a busy map is no join).
+const CLIENTS_UNKNOWN: u64 = u64::MAX;
+
+pub fn is_join(prev_clients: u64, clients: u64) -> bool {
+    prev_clients == 0 && clients > 0
+}
+
+/// On a join, the engine switches from the empty-map GC cadence (interval x10) to `interval`; if
+/// `TimeSinceLastPendingKillPurge` already exceeds it, GC would run on the very next tick and fault the
+/// whole busy set back from zswap on the game thread. Returns the purge timer value that leaves
+/// [`PREFAULT_LEAD_S`] for the background prefault, or `None` when nothing needs to move.
+pub fn join_gc_defer(since_purge: f32, gc_interval_s: f32, busy_pages: u64) -> Option<f32> {
+    if busy_pages == 0 || !since_purge.is_finite() || !gc_interval_s.is_finite() || gc_interval_s <= 0.0 || gc_interval_s > GC_CYCLE_MAX_S {
+        return None;
+    }
+    let target = (gc_interval_s - PREFAULT_LEAD_S).max(0.0);
+    (since_purge > target).then_some(target)
+}
+
+/// Ascending `a` without the pages in ascending `b`.
+pub fn subtract_sorted_pages(a: &[usize], b: &[usize]) -> Vec<usize> {
+    let mut cur = 0;
+    a.iter().copied().filter(|&p| !is_page_in_sorted(b, &mut cur, p)).collect()
+}
+
+/// Learned sets shared by the worker, the join prefault and the hot-swap hand-off.
+static SETS: Mutex<ColdSets> = Mutex::new(ColdSets { hot_ws: Vec::new(), busy: Vec::new(), idle: Vec::new() });
+static SETS_RESTORED: AtomicBool = AtomicBool::new(false);
+/// Busy-set size, readable lock-free by the game thread.
+static BUSY_PAGES: AtomicU64 = AtomicU64::new(0);
+static CLIENTS_SEEN: AtomicU64 = AtomicU64::new(CLIENTS_UNKNOWN);
+/// Bumped by the game thread on every empty -> busy join.
+static JOIN_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+fn sets() -> std::sync::MutexGuard<'static, ColdSets> {
+    SETS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn set_busy(s: &mut ColdSets, busy: Vec<usize>) {
+    BUSY_PAGES.store(busy.len() as u64, Ordering::Relaxed);
+    s.busy = busy;
+}
+
+/// Takes the previous generation's sets once per generation (before the worker starts, and in
+/// `shutdown` so a generation that never started its worker still carries them forward).
+fn restore_sets_once() {
+    if SETS_RESTORED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if let Some(s) = cold_sets::take_persisted() {
+        eprintln!(
+            "arkfix: ram/cold restored learned sets across hot-swap: hot_ws {:.1} MB, busy {:.1} MB, idle {:.1} MB",
+            ColdSets::mb(&s.hot_ws),
+            ColdSets::mb(&s.busy),
+            ColdSets::mb(&s.idle),
+        );
+        let mut g = sets();
+        g.hot_ws = s.hot_ws;
+        g.idle = s.idle;
+        set_busy(&mut g, s.busy);
+    }
+}
+
+/// Faults the busy set back in right after a join, on the worker thread.
+fn prefault_busy_now() {
+    let busy = sets().busy.clone();
+    if busy.is_empty() {
+        eprintln!("arkfix: ram/cold join: no busy set learned yet; nothing to prefault");
+        return;
+    }
+    let rss0 = read_self_rss_bytes().unwrap_or(0);
+    let t0 = Instant::now();
+    let st = cold_sets::prefault_pages(&busy, &|| STOP_REQUESTED.load(Ordering::Acquire));
+    let rss1 = read_self_rss_bytes().unwrap_or(0);
+    eprintln!(
+        "arkfix: ram/cold join: prefaulted busy set {:.1} MB in {:.0} ms ({} calls, {} skipped{}): rss {:.1}->{:.1} MB",
+        st.requested_bytes as f64 / 1_048_576.0,
+        t0.elapsed().as_secs_f64() * 1000.0,
+        st.calls,
+        st.errors,
+        if st.used_willneed_fallback { ", MADV_WILLNEED fallback" } else { "" },
+        rss0 as f64 / 1_048_576.0,
+        rss1 as f64 / 1_048_576.0,
+    );
 }
 
 static RECLAIM_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -761,6 +896,8 @@ struct WorkerState {
     last_reclaim_done: Option<Instant>,
     post_boot_deferred: bool,
     swap_pressured: bool,
+    /// Last `JOIN_EPOCH` whose prefault ran.
+    join_seen: u64,
 }
 
 struct Worker {
@@ -787,6 +924,7 @@ fn worker() -> &'static Worker {
             last_reclaim_done: None,
             post_boot_deferred: false,
             swap_pressured: false,
+            join_seen: 0,
         }),
         cv: Condvar::new(),
         handle: Mutex::new(None),
@@ -803,11 +941,50 @@ fn ensure_worker_started() {
     if let Ok(mut sg) = w.state.lock() {
         sg.stop = false;
     }
+    restore_sets_once();
     if let Ok(jh) = std::thread::Builder::new()
         .name("arkfix-cold-reclaim".into())
         .spawn(worker_loop)
     {
         *hg = Some(jh);
+    }
+}
+
+/// Runs a pending join prefault with the state lock released; returns the re-taken guard and whether one ran.
+fn service_join<'a>(w: &'a Worker, mut g: std::sync::MutexGuard<'a, WorkerState>) -> (std::sync::MutexGuard<'a, WorkerState>, bool) {
+    let epoch = JOIN_EPOCH.load(Ordering::Acquire);
+    if g.stop || epoch == g.join_seen {
+        return (g, false);
+    }
+    g.join_seen = epoch;
+    drop(g);
+    prefault_busy_now();
+    (w.state.lock().unwrap_or_else(|e| e.into_inner()), true)
+}
+
+/// Ranges an empty-map pass paged out (ascending) and the GC pass count when its refault window closed.
+type Armed = Option<(Vec<(usize, usize)>, u64)>;
+
+/// Once the empty map's own GC has run, the armed ranges' resident pages are its GC set: learn them
+/// into the busy set so a later join can fault them in before the first busy GC.
+fn learn_armed(armed: &mut Armed) {
+    let Some((_, gc0)) = armed.as_ref() else { return };
+    match armed_outcome(*gc0, ENGINE_GC_PASSES.load(Ordering::Relaxed), ENGINE_CLIENTS.load(Ordering::Relaxed)) {
+        ArmedOutcome::Wait => {}
+        ArmedOutcome::Drop => *armed = None,
+        ArmedOutcome::LearnBusy => {
+            let Some((ranges, _)) = armed.take() else { return };
+            let refaulted = pages_in_ranges(&snapshot_resident_anon_pages(), &ranges);
+            let mut s = sets();
+            let learned = subtract_sorted_pages(&refaulted, &s.idle);
+            let busy = merge_sorted_pages(&s.busy, &learned);
+            set_busy(&mut s, busy);
+            eprintln!(
+                "arkfix: ram/cold learned {:.1} MB from the empty map's own GC into the busy set (busy {:.1} MB)",
+                ColdSets::mb(&learned),
+                ColdSets::mb(&s.busy),
+            );
+        }
     }
 }
 
@@ -818,21 +995,20 @@ fn worker_loop() {
         libc::setpriority(libc::PRIO_PROCESS, 0, 19);
     }
     let w = worker();
-    // Steady-state read-hot working set (sorted page VAs) preserved across SaveWorld re-reclaims.
-    let mut hot_ws: Vec<usize> = Vec::new();
-    // Pages a pass paged out that live ticks faulted back within the learn window (sorted page VAs):
-    // learned with clients connected (the engine GC set; kept only while clients are on) or on an
-    // empty map with no GC pass in the window (idle-hot; always kept).
-    let mut refault_busy: Vec<usize> = Vec::new();
-    let mut refault_idle: Vec<usize> = Vec::new();
+    // Learned sets live in `SETS` (hot_ws, busy, idle) so they survive hot-swaps; see `cold_sets`.
+    let mut armed: Armed = None;
     // If this worker started in a hot-swapped gen 2+ where gen 1 already completed PostBoot reclaim,
-    // immediately snapshot the resident working set and seed baseline RSS.
+    // and no hot_ws came across the hand-off, snapshot the resident working set and seed baseline RSS.
     if let Some(rss0) = read_self_rss_bytes()
         && rss0 > 0
-        && rss0 < HOT_WS_GEN2_RSS_CEILING
+        && (rss0 < HOT_WS_GEN2_RSS_CEILING || !sets().hot_ws.is_empty())
     {
-        hot_ws = snapshot_resident_anon_pages();
-        if !hot_ws.is_empty() {
+        if sets().hot_ws.is_empty() {
+            let snap = snapshot_resident_anon_pages();
+            sets().hot_ws = snap;
+        }
+        let hot_ws_len = sets().hot_ws.len();
+        if hot_ws_len > 0 {
             let mut g = w.state.lock().unwrap_or_else(|e| e.into_inner());
             if g.baseline_rss_bytes == 0 {
                 g.baseline_rss_bytes = rss0;
@@ -841,8 +1017,8 @@ fn worker_loop() {
             }
             eprintln!(
                 "arkfix: ram/cold inherited steady-state read-hot working set: {:.1} MB ({} pages, rss={:.1} MB)",
-                (hot_ws.len() * PAGE_SIZE) as f64 / 1_048_576.0,
-                hot_ws.len(),
+                (hot_ws_len * PAGE_SIZE) as f64 / 1_048_576.0,
+                hot_ws_len,
                 rss0 as f64 / 1_048_576.0,
             );
         }
@@ -853,6 +1029,15 @@ fn worker_loop() {
             loop {
                 if g.stop {
                     return;
+                }
+                (g, _) = service_join(w, g);
+                if armed.is_some() {
+                    drop(g);
+                    learn_armed(&mut armed);
+                    g = w.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if g.stop {
+                        return;
+                    }
                 }
                 if let Some(p) = g.pending {
                     let now = Instant::now();
@@ -904,6 +1089,9 @@ fn worker_loop() {
                 }
             }
         };
+        // A new pass pages its own ranges out: settle the previous empty-map arming first.
+        learn_armed(&mut armed);
+        armed = None;
 
         // Return freed jemalloc buffers and clean ArkCas page-cache PTEs even when swap is full:
         // these free DRAM directly without touching swap!
@@ -953,6 +1141,8 @@ fn worker_loop() {
                 if g.event_seq != job.seq {
                     break true;
                 }
+                // A join mid-window: fault the busy set in now (the pass then skips it with clients on).
+                (g, _) = service_join(w, g);
                 let now = Instant::now();
                 if now >= observe_until {
                     break false;
@@ -978,8 +1168,9 @@ fn worker_loop() {
         let skip_pages = if is_boot {
             Vec::new()
         } else {
-            let base = merge_sorted_pages(&merge_sorted_pages(&hot_ws, &swapped_at_clear), &refault_idle);
-            if clients_now > 0 { merge_sorted_pages(&base, &refault_busy) } else { base }
+            let s = sets();
+            let base = merge_sorted_pages(&merge_sorted_pages(&s.hot_ws, &swapped_at_clear), &s.idle);
+            if clients_now > 0 { merge_sorted_pages(&base, &s.busy) } else { base }
         };
         drop(swapped_at_clear);
         let st = reclaim_cold_pages_internal(batch_limit, true, is_boot, &skip_pages);
@@ -1034,6 +1225,13 @@ fn worker_loop() {
                     if g.event_seq != job.seq {
                         break true;
                     }
+                    // A join mid-window prefaults the busy set, which would then read as refaulted
+                    // into this (empty-map) window's idle set: skip learning for this pass.
+                    let joined;
+                    (g, joined) = service_join(w, g);
+                    if joined {
+                        break true;
+                    }
                     let now = Instant::now();
                     if now >= learn_at {
                         break false;
@@ -1045,19 +1243,28 @@ fn worker_loop() {
             let mut ranges = std::mem::take(&mut *LAST_PAGED_RANGES.lock().unwrap_or_else(|e| e.into_inner()));
             if !interrupted && !ranges.is_empty() {
                 ranges.sort_unstable();
-                let gc_passes = ENGINE_GC_PASSES.load(Ordering::Relaxed).wrapping_sub(gc_before);
-                let target = refault_target(clients_now, gc_passes);
-                if let Some(set) = target {
+                let gc_now = ENGINE_GC_PASSES.load(Ordering::Relaxed);
+                let gc_passes = gc_now.wrapping_sub(gc_before);
+                if let Some(set) = refault_target(clients_now, gc_passes) {
                     let refaulted = pages_in_ranges(&snapshot_resident_anon_pages(), &ranges);
-                    let ws = if set == RefaultSet::Busy { &mut refault_busy } else { &mut refault_idle };
-                    *ws = merge_sorted_pages(ws, &refaulted);
+                    let mut s = sets();
+                    if set == RefaultSet::Busy {
+                        let busy = merge_sorted_pages(&s.busy, &subtract_sorted_pages(&refaulted, &s.idle));
+                        set_busy(&mut s, busy);
+                    } else {
+                        s.idle = merge_sorted_pages(&s.idle, &refaulted);
+                    }
                     eprintln!(
                         "arkfix: ram/cold learned {:.1} MB refaulted within the window into the {} set (busy {:.1} MB, idle {:.1} MB)",
-                        (refaulted.len() * PAGE_SIZE) as f64 / 1_048_576.0,
+                        ColdSets::mb(&refaulted),
                         if set == RefaultSet::Busy { "busy" } else { "idle" },
-                        (refault_busy.len() * PAGE_SIZE) as f64 / 1_048_576.0,
-                        (refault_idle.len() * PAGE_SIZE) as f64 / 1_048_576.0,
+                        ColdSets::mb(&s.busy),
+                        ColdSets::mb(&s.idle),
                     );
+                    // Empty map, no GC yet: its own 1,200 s GC will refault the GC set from these ranges.
+                    if set == RefaultSet::Idle {
+                        armed = Some((ranges, gc_now));
+                    }
                 }
             }
         }
@@ -1065,6 +1272,13 @@ fn worker_loop() {
         // read-hot working set, then snapshot those resident pages so SaveWorld re-reclaims
         // never evict read-hot pages or cause game-thread major-fault spikes.
         if is_boot && !st.stopped_swap_pressure {
+            // The boot pass pages out the whole UObject heap: arm it so the empty map's first GC teaches
+            // the busy set before any player joins.
+            let mut boot_ranges = std::mem::take(&mut *LAST_PAGED_RANGES.lock().unwrap_or_else(|e| e.into_inner()));
+            if clients_now == 0 && !boot_ranges.is_empty() {
+                boot_ranges.sort_unstable();
+                armed = Some((boot_ranges, ENGINE_GC_PASSES.load(Ordering::Relaxed)));
+            }
             let snap_at = Instant::now() + Duration::from_secs(HOT_WS_SNAPSHOT_DELAY_S);
             let interrupted = {
                 let mut g = w.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1076,6 +1290,7 @@ fn worker_loop() {
                         break true;
                     }
                     let now = Instant::now();
+                    (g, _) = service_join(w, g);
                     if now >= snap_at {
                         break false;
                     }
@@ -1087,7 +1302,11 @@ fn worker_loop() {
                 }
             };
             if !interrupted {
-                hot_ws = snapshot_resident_anon_pages();
+                let snap = snapshot_resident_anon_pages();
+                // A join prefault inside the 8 s settle must not turn the busy set into always-kept hot_ws.
+                let hot_ws = subtract_sorted_pages(&snap, &sets().busy);
+                let hot_ws_len = hot_ws.len();
+                sets().hot_ws = hot_ws;
                 let rss_settled = read_self_rss_bytes().unwrap_or(rss_after);
                 let mut g = w.state.lock().unwrap_or_else(|e| e.into_inner());
                 if rss_settled > 0 {
@@ -1096,8 +1315,8 @@ fn worker_loop() {
                 }
                 eprintln!(
                     "arkfix: ram/cold snapshotted read-hot working set: {:.1} MB ({} pages, settled_rss={:.1} MB)",
-                    (hot_ws.len() * PAGE_SIZE) as f64 / 1_048_576.0,
-                    hot_ws.len(),
+                    (hot_ws_len * PAGE_SIZE) as f64 / 1_048_576.0,
+                    hot_ws_len,
                     rss_settled as f64 / 1_048_576.0,
                 );
             }
@@ -1155,6 +1374,21 @@ pub fn shutdown() {
             let _ = jh.join();
         }
     }
+    // Worker joined: hand the learned sets to the next generation (also carries a hand-off this
+    // generation received but never used, e.g. with cold reclaim disabled).
+    restore_sets_once();
+    let s = sets();
+    match cold_sets::persist(&s) {
+        Ok(0) => {}
+        Ok(n) => eprintln!(
+            "arkfix: ram/cold handed learned sets to the next generation ({:.1} KB: hot_ws {:.1} MB, busy {:.1} MB, idle {:.1} MB)",
+            n as f64 / 1024.0,
+            ColdSets::mb(&s.hot_ws),
+            ColdSets::mb(&s.busy),
+            ColdSets::mb(&s.idle),
+        ),
+        Err(e) => eprintln!("arkfix: ram/cold could not hand learned sets over ({e}); next generation relearns them"),
+    }
 }
 
 pub fn last_stats() -> (u64, u64, u64, u64) {
@@ -1203,11 +1437,84 @@ mod tests {
         assert_eq!(refault_window_secs(0, 120.0), IDLE_REFAULT_WINDOW_S);
         assert_eq!(refault_window_secs(40, f32::NAN), IDLE_REFAULT_WINDOW_S);
         assert_eq!(refault_target(40, 1), Some(RefaultSet::Busy));
+        assert_eq!(refault_target(40, 0), Some(RefaultSet::Busy));
         assert_eq!(refault_target(0, 0), Some(RefaultSet::Idle));
-        // Empty map, window held the 1,200 s GC: its refaults are not idle-hot.
-        assert_eq!(refault_target(0, 1), None);
+        // Empty map, window held its own 1,200 s GC: not idle-hot, but it IS the GC set -> busy
+        // (kept only with clients on, so nothing is pinned on the empty map).
+        assert_eq!(refault_target(0, 1), Some(RefaultSet::Busy));
         assert!(gc_pass_seen(119.9, 0.01));
         assert!(!gc_pass_seen(f32::NAN, 0.0));
+    }
+
+    #[test]
+    fn empty_map_learns_its_gc_set_before_anyone_joins() {
+        // Armed after an empty-map pass: wait for the empty map's own GC, learn it, or drop on join.
+        assert_eq!(armed_outcome(7, 7, 0), ArmedOutcome::Wait);
+        assert_eq!(armed_outcome(7, 8, 0), ArmedOutcome::LearnBusy);
+        assert_eq!(armed_outcome(7, 7, 3), ArmedOutcome::Drop);
+        assert_eq!(armed_outcome(7, 8, 3), ArmedOutcome::Drop);
+        // What gets learned: pages of the armed ranges the GC faulted back, minus the idle set.
+        let ranges = [(0x10000, 0x20000)];
+        let resident = [0x0f000, 0x10000, 0x11000, 0x12000, 0x30000];
+        let refaulted = pages_in_ranges(&resident, &ranges);
+        assert_eq!(subtract_sorted_pages(&refaulted, &[0x11000]), vec![0x10000, 0x12000]);
+        assert_eq!(subtract_sorted_pages(&refaulted, &[]), refaulted);
+        assert!(subtract_sorted_pages(&[], &[0x1000]).is_empty());
+    }
+
+    #[test]
+    fn join_holds_the_first_busy_gc_until_the_prefault_is_in() {
+        // Hot-swap into a busy map is not a join; neither is busy -> busy or busy -> empty.
+        assert!(is_join(0, 1));
+        assert!(is_join(0, 40));
+        assert!(!is_join(CLIENTS_UNKNOWN, 40));
+        assert!(!is_join(3, 4));
+        assert!(!is_join(1, 0));
+        // Measured shape: empty map, purge timer at 900 s of its 1,200 s cadence, 120 s busy interval:
+        // GC would run on the next tick and fault ~337 MB back on the game thread (1,899 ms).
+        assert_eq!(join_gc_defer(900.0, 120.0, 86_000), Some(105.0));
+        // Already far enough from the next GC: leave the engine alone.
+        assert_eq!(join_gc_defer(30.0, 120.0, 86_000), None);
+        assert_eq!(join_gc_defer(105.0, 120.0, 86_000), None);
+        // Nothing learned to prefault, or unknown/insane timers: never touch engine state.
+        assert_eq!(join_gc_defer(900.0, 120.0, 0), None);
+        assert_eq!(join_gc_defer(f32::NAN, 120.0, 1), None);
+        assert_eq!(join_gc_defer(900.0, f32::NAN, 1), None);
+        assert_eq!(join_gc_defer(900.0, 0.0, 1), None);
+        assert_eq!(join_gc_defer(900.0, 3600.0, 1), None);
+        // Tiny intervals clamp to 0, never negative.
+        assert_eq!(join_gc_defer(20.0, 10.0, 1), Some(0.0));
+        // The lowered timer must not read as a GC pass on the next tick (tracked via LAST_SINCE_PURGE).
+        let t = join_gc_defer(900.0, 120.0, 1).unwrap();
+        assert!(!gc_pass_seen(t, t + 0.008));
+    }
+
+    #[test]
+    fn hot_swap_hands_learned_sets_to_the_next_generation() {
+        let _g = cold_sets::HANDOFF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // Gen N learned sets, then deactivates: shutdown() persists after joining its worker.
+        let learned = ColdSets {
+            hot_ws: vec![0x1000, 0x2000],
+            busy: (0..512).map(|i| 0x7f00_0000_0000 + i * PAGE_SIZE).collect(),
+            idle: vec![0x9000],
+        };
+        *sets() = learned.clone();
+        BUSY_PAGES.store(learned.busy.len() as u64, Ordering::Relaxed);
+        SETS_RESTORED.store(true, Ordering::Relaxed);
+        shutdown();
+        // Gen N+1 is a fresh .so: its statics start empty.
+        *sets() = ColdSets::default();
+        BUSY_PAGES.store(0, Ordering::Relaxed);
+        SETS_RESTORED.store(false, Ordering::Relaxed);
+        restore_sets_once();
+        assert_eq!(*sets(), learned);
+        assert_eq!(BUSY_PAGES.load(Ordering::Relaxed), 512);
+        // A second restore in the same generation is a no-op, and the hand-off memfd is gone.
+        *sets() = ColdSets::default();
+        restore_sets_once();
+        assert_eq!(*sets(), ColdSets::default());
+        assert_eq!(cold_sets::take_persisted(), None);
+        STOP_REQUESTED.store(false, Ordering::Release);
     }
 
     #[test]
