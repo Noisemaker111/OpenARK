@@ -257,6 +257,76 @@ describe("Layer 3: temporal motion-delta parity (frozen foliage / water detector
     expect(res.regionResults.find((r) => r.name === "foliage")?.pass).toBe(false);
     expect(res.regionResults.find((r) => r.name === "water")?.pass).toBe(true);
     expect(res.reason).toContain("FAIL");
+
+    // Even WITHOUT named ROI regions (like live ABA full-screen captures), frozen foliage STILL fails hard!
+    const noRegionRes = computeMotionParity(patchedT0, patchedT10, stockT0, stockT10, W, H);
+    expect(noRegionRes.pass).toBe(false);
+    expect(noRegionRes.stationaryFrozenTiles).toBeGreaterThan(0);
+    expect(noRegionRes.reason).toContain("FAIL");
+  });
+
+  test("drifting wild dino and cloud shadow across a 40s A/B gap PASS, while freezing foliage in the same scene FAILS HARD", () => {
+    const paintMovingObj = (
+      base: Uint8Array,
+      w: number,
+      x0: number,
+      y0: number,
+      bw: number,
+      bh: number,
+      color: [number, number, number],
+    ) => {
+      const out = new Uint8Array(base);
+      for (let dy = 0; dy < bh; dy++) {
+        for (let dx = 0; dx < bw; dx++) {
+          const x = Math.min(w - 1, Math.max(0, x0 + dx));
+          const y = Math.min(H - 1, Math.max(0, y0 + dy));
+          const idx = (y * w + x) * 4;
+          out[idx] = color[0];
+          out[idx + 1] = color[1];
+          out[idx + 2] = color[2];
+          out[idx + 3] = 255;
+        }
+      }
+      return out;
+    };
+
+    // Stock A1 (t=76s): sky + foliage + water + a dark dino walking on the left beach + cloud shadow on left sky
+    let stockT0 = makeSyntheticScene(W, H, 0);
+    let stockT10 = makeSyntheticScene(W, H, 1.5);
+    stockT0 = paintMovingObj(stockT0, W, 4, 8, 24, 16, [45, 55, 70]);
+    stockT10 = paintMovingObj(stockT10, W, 8, 8, 24, 16, [45, 55, 70]);
+    stockT0 = paintMovingObj(stockT0, W, 2, 34, 20, 14, [95, 60, 45]);
+    stockT10 = paintMovingObj(stockT10, W, 6, 34, 20, 14, [95, 60, 45]);
+
+    // Patched B1 (t=117s, 41s later): foliage & water STILL sway normally, but the dino & cloud shadow
+    // have drifted to the right side of the frame (causing >30% exact-coordinate tile mismatch!).
+    let patchedT0 = makeSyntheticScene(W, H, 0.2);
+    let patchedT10 = makeSyntheticScene(W, H, 1.7);
+    patchedT0 = paintMovingObj(patchedT0, W, 36, 8, 24, 16, [45, 55, 70]);
+    patchedT10 = paintMovingObj(patchedT10, W, 40, 8, 24, 16, [45, 55, 70]);
+    patchedT0 = paintMovingObj(patchedT0, W, 38, 34, 20, 14, [95, 60, 45]);
+    patchedT10 = paintMovingObj(patchedT10, W, 42, 34, 20, 14, [95, 60, 45]);
+
+    const driftedPass = computeMotionParity(patchedT0, patchedT10, stockT0, stockT10, W, H);
+    expect(driftedPass.pass).toBe(true);
+    expect(driftedPass.activeTileRatio).toBeGreaterThan(0.85);
+    expect(driftedPass.motionRatio).toBeGreaterThan(0.8);
+    expect(driftedPass.stationaryFrozenFraction).toBeLessThan(0.15);
+
+    // Now freeze the bottom half (foliage + water) in that SAME drifted scene -> MUST FAIL HARD!
+    const frozenPatchedT10 = new Uint8Array(patchedT10);
+    for (let y = H / 2; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const idx = (y * W + x) * 4;
+        frozenPatchedT10[idx] = patchedT0[idx];
+        frozenPatchedT10[idx + 1] = patchedT0[idx + 1];
+        frozenPatchedT10[idx + 2] = patchedT0[idx + 2];
+      }
+    }
+    const frozenFail = computeMotionParity(patchedT0, frozenPatchedT10, stockT0, stockT10, W, H);
+    expect(frozenFail.pass).toBe(false);
+    expect(frozenFail.bandResults.some((b) => !b.pass)).toBe(true);
+    expect(frozenFail.reason).toContain("FAIL");
   });
 });
 
@@ -324,11 +394,14 @@ describe("Layer 2 trap parser & Layer 4 O(log N) OPT_REGISTRY bisection driver",
     expect(verdict.failures[0]).toContain("layer2-traps");
   });
 
-  test("loads all 17 OPT_REGISTRY entries from opt_registry.rs and isolates failing opt #11 in <= 5 steps", async () => {
+  test("loads all 19 OPT_REGISTRY entries from opt_registry.rs and isolates failing opt #11 in <= 5 steps", async () => {
     const registry = loadOptRegistryFromSource();
-    expect(registry).toHaveLength(17);
+    expect(registry).toHaveLength(19);
     expect(registry[11].id).toBe("hook.vsm_sun_snap");
     expect(registry[11].deps).toEqual(["hooks.root", "cvar.tier0.vsm_hzb_and_cache"]);
+    expect(registry[18].id).toBe("hook.vram_budget_hysteresis");
+    expect(registry[18].reloadScope).toBe("HotToggle");
+    expect(registry[18].deps).toEqual(["hooks.root", "cvar.tier1.streaming_pool"]);
 
     // Verify DAG closure in bisect env: testing slice [11, 12) keeps prerequisite dep #6 enabled!
     const slice11 = buildBisectEnvForSlice(registry, 11, 12);

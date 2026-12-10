@@ -29,6 +29,7 @@ import {
   expandTiers,
   formatMatrixReport,
   formatOptOverrideEnv,
+  isInWorldWindow,
   loadLedger,
   loadWorldAtlas,
   matchCommitForTimestamp,
@@ -41,6 +42,7 @@ import {
   triggerClientHotReload,
   validateGrindRecord,
   validateSaveDirName,
+  verifyServerActiveLoad,
   CELL_TARGETS,
   REPO_ROOT,
   type GrindRecord,
@@ -425,18 +427,94 @@ describe("tier command builders & safety gates", () => {
     expect(validateSaveDirName("../escape").ok).toBe(false);
   });
 
-  test("builds deterministic server tier scenarios (0 / 30 / 120 dinos) with password last in URL", () => {
+  test("builds deterministic server tier scenarios (0-player world respawn vs player SpawnDino) with password last in URL", () => {
     expect(expandTiers("all")).toEqual(["idle", "load", "heavy"]);
     expect(buildServerRconScenario("idle").expectedActiveDinos).toBe(0);
-    expect(buildServerRconScenario("load").expectedActiveDinos).toBe(30);
-    expect(buildServerRconScenario("load").commands).toHaveLength(30);
-    expect(buildServerRconScenario("heavy").expectedActiveDinos).toBe(120);
-    expect(buildServerRconScenario("heavy").commands.length).toBeGreaterThanOrEqual(120);
+    expect(buildServerRconScenario("idle").loadMechanism).toBe("idle");
+
+    // At 0 players, load/heavy MUST NOT emit silent no-op SpawnDino commands; use -PreventHibernation + DestroyWildDinos.
+    const load0 = buildServerRconScenario("load");
+    expect(load0.loadMechanism).toBe("rcon-world-respawn");
+    expect(load0.extraLaunchArgs).toContain("-PreventHibernation");
+    expect(load0.commands).toContain("DestroyWildDinos");
+    expect(load0.commands.some((c) => /^\s*SpawnDino\b/i.test(c))).toBe(false);
+
+    const heavy0 = buildServerRconScenario("heavy");
+    expect(heavy0.loadMechanism).toBe("rcon-world-respawn");
+    expect(heavy0.extraLaunchArgs).toContain("-PreventHibernation");
+    expect(heavy0.commands).toContain("DestroyWildDinos");
+    expect(heavy0.commands).toContain("SaveWorld");
+    expect(heavy0.commands.some((c) => /^\s*SpawnDino\b/i.test(c))).toBe(false);
+    expect(heavy0.minVerifiedActiveNpcs).toBeGreaterThan(0);
+
+    // With a connected player, player-relative SpawnDino across 4 sectors IS valid.
+    const load1 = buildServerRconScenario("load", { playersConnected: 1 });
+    expect(load1.loadMechanism).toBe("player-spawndino");
+    expect(load1.expectedActiveDinos).toBe(30);
+    expect(load1.commands).toHaveLength(30);
+    const heavy1 = buildServerRconScenario("heavy", { playersConnected: 1 });
+    expect(heavy1.loadMechanism).toBe("player-spawndino");
+    expect(heavy1.expectedActiveDinos).toBe(120);
+    expect(heavy1.commands.length).toBeGreaterThanOrEqual(120);
 
     const plan = buildServerTierPlan({ tier: "heavy", saveDir: "ArkGrind", rconPassword: "secret" });
     expect(plan.launchArgs[0].endsWith("ServerAdminPassword=secret")).toBe(true);
     expect(plan.launchArgs).toContain("-AltSaveDirectoryName=ArkGrind");
     expect(plan.launchArgs).toContain("-NoBattlEye");
+    expect(plan.launchArgs).toContain("-PreventHibernation");
+    expect(plan.loadMechanism).toBe("rcon-world-respawn");
+  });
+
+  test("verifyServerActiveLoad flags empty-idle server:heavy (active=0) and passes verified active/un-hibernated load", () => {
+    // Reproduce Wave 10's empty-idle bug: SpawnDino with 0 players -> FAIL loudly!
+    const badSpawn = verifyServerActiveLoad({
+      tier: "heavy",
+      loadMechanism: "player-spawndino",
+      rconSetupCommands: ['SpawnDino "Blueprint..." 500 0 100 60'],
+      launchArgs: ["TheIsland_WP", "-NoBattlEye"],
+      playersConnected: 0,
+      loaderLogText: "NPC_CENSUS total=15175 (12830 hiber + 2345 stasised), active=0",
+    });
+    expect(badSpawn.ok).toBe(false);
+    expect(badSpawn.usedSpawnDinoWithoutPlayers).toBe(true);
+    expect(badSpawn.reason).toContain("SpawnDino");
+
+    // Empty idle census with active=0 and hibernation still on -> FAIL loudly!
+    const badIdle = verifyServerActiveLoad({
+      tier: "heavy",
+      loadMechanism: "rcon-world-respawn",
+      rconSetupCommands: ["DestroyWildDinos"],
+      launchArgs: ["TheIsland_WP", "-NoBattlEye"],
+      playersConnected: 0,
+      loaderLogText: "NPC_CENSUS total=15175 (12830 hiber + 2345 stasised), active=0",
+    });
+    expect(badIdle.ok).toBe(false);
+    expect(badIdle.observedActiveNpcs).toBe(0);
+    expect(badIdle.reason).toContain("empty idle");
+
+    // Genuine active AI/dinos (e.g., active=74 woken dinos) -> PASS!
+    const okActive = verifyServerActiveLoad({
+      tier: "heavy",
+      loadMechanism: "rcon-world-respawn",
+      rconSetupCommands: ["DestroyWildDinos"],
+      launchArgs: ["TheIsland_WP", "-NoBattlEye", "-PreventHibernation"],
+      playersConnected: 0,
+      loaderLogText: "NPC_CENSUS total=15382 (0 hiber + 15308 stasised), active=74",
+    });
+    expect(okActive.ok).toBe(true);
+    expect(okActive.observedActiveNpcs).toBe(74);
+
+    // Un-hibernated -PreventHibernation + DestroyWildDinos world load (0 hibernated, 15k stasised) -> PASS!
+    const okUnHiber = verifyServerActiveLoad({
+      tier: "heavy",
+      loadMechanism: "rcon-world-respawn",
+      rconSetupCommands: ["DestroyWildDinos", "SaveWorld"],
+      launchArgs: ["TheIsland_WP", "-NoBattlEye", "-PreventHibernation"],
+      playersConnected: 0,
+      loaderLogText: "NPC_CENSUS total=15100 (0 hiber + 15100 stasised), active=0",
+    });
+    expect(okUnHiber.ok).toBe(true);
+    expect(okUnHiber.observedStasisedNpcs).toBe(15100);
   });
 
   test("builds deterministic client tier plans with GPU broker wrapping and Jon-gaming block", () => {
@@ -787,7 +865,7 @@ describe("Layer 3+4 hot-reload --ab grind, pre-launch lock check, and world-atla
     expect(plan.phases[1].env.ASA_ALL_OPTS).toBe("1");
     expect(plan.probePhase.env.ASA_GPU_PASS_PROBE).toBe("1");
     expect(plan.probePhase.env.ASA_GPU_PASS_PROBE_OUT).toBe(plan.probeOutPath);
-    expect(plan.optRegistryCount).toBe(18);
+    expect(plan.optRegistryCount).toBe(19);
     expect(plan.bisectMaxSteps).toBeLessThanOrEqual(5);
     expect(plan.biomeScenarios).toHaveLength(6);
 
@@ -806,7 +884,7 @@ describe("Layer 3+4 hot-reload --ab grind, pre-launch lock check, and world-atla
     expect(out.biomesEnabled).toBe(true);
     expect(out.bisectEnabled).toBe(true);
     expect(out.biomeScenarioCount).toBe(6);
-    expect(out.optRegistryCount).toBe(18);
+    expect(out.optRegistryCount).toBe(19);
     expect(out.atlasSource).toContain("world-atlas.json");
     expect(out.atlasExtremeRegimes).toHaveLength(6);
     expect(out.preLaunchLockCheck).toBeDefined();
@@ -906,5 +984,23 @@ describe("hidden-desktop default wiring in grind.ts", () => {
 
     const srv = resolveHiddenExecCommand(["C:\\asa\\ArkAscendedServer.exe", "TheIsland_WP"], "win32");
     expect(srv.consoleApp).toBe(true);
+  });
+
+  test("isInWorldWindow rejects loading transitions and Character Creation portrait while accepting open world & caves", () => {
+    const mk = (nan: number, lgi: number, cld: number, frames = 200) =>
+      ({
+        frames,
+        gpu_ms: 14,
+        vram_local_mb: 5200,
+        gpu_passes: { active: true, frames: 20, base_nanite_ms: nan, lumen_gi_ms: lgi, clouds_ms: cld },
+      }) as Parameters<typeof isInWorldWindow>[0];
+    // Loading transition (clouds=0.45ms, nanite=1.5ms, lumenGi=0.04ms) must NOT trick CharacterCreationClicker!
+    expect(isInWorldWindow(mk(1.498, 0.044, 0.449, 14))).toBe(false);
+    // Character Creation portrait (clouds=0, nanite=0.72ms, lumenGi=1.62ms) must NOT false-pass!
+    expect(isInWorldWindow(mk(0.724, 1.616, 0.0, 342))).toBe(false);
+    // Real TheIsland_WP beach open world -> true
+    expect(isInWorldWindow(mk(4.47, 4.2, 1.83, 190))).toBe(true);
+    // Underground cave open world (clouds=0, high nanite + lumenGi) -> true
+    expect(isInWorldWindow(mk(3.2, 2.1, 0.0, 220))).toBe(true);
   });
 });

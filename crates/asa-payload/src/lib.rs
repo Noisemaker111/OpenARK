@@ -22,6 +22,7 @@ pub mod sdk_dump;
 pub mod telemetry;
 pub mod uobject_census;
 pub mod visibility;
+pub mod wave11_ram;
 mod win32;
 pub mod world_pop;
 
@@ -83,6 +84,7 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
         perf_fixes::install(h);
         visibility::install(h);
         mem_fixes::install(h);
+        wave11_ram::install(h);
         local_mp::install(h);
         idle_tick::install(h);
     }
@@ -138,6 +140,7 @@ pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     world_pop::flush_stats();
     visibility::flush_stats();
     mem_fixes::flush_stats(false);
+    wave11_ram::flush_stats();
     local_mp::flush_stats();
     idle_tick::flush_stats();
     telemetry::flush();

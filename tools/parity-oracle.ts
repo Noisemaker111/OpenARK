@@ -114,17 +114,41 @@ export interface MotionRegionResult {
   pass: boolean;
 }
 
+export interface MotionBandResult {
+  band: number;
+  name: string;
+  activeStockTiles: number;
+  activePatchedTiles: number;
+  activeTileRatio: number;
+  stockMeanMotion: number;
+  patchedMeanMotion: number;
+  motionRatio: number;
+  pass: boolean;
+}
+
 export interface MotionParityOptions {
   tileSize?: number;
   /** Minimum per-tile stock inter-frame motion energy [0, 1] to consider a tile active (default: 0.012). */
   activeMotionThreshold?: number;
-  /** Minimum global patched/stock active motion ratio (default: 0.40). */
+  /** Minimum global patched/stock motion energy ratio across all tiles (default: 0.40). */
   minGlobalMotionRatio?: number;
-  /** Maximum global patched/stock active motion ratio to catch runaway flicker (default: 3.0). */
+  /** Maximum global patched/stock motion energy ratio to catch runaway flicker (default: 3.0). */
   maxGlobalMotionRatio?: number;
-  /** Per-tile patched/stock ratio below which an active tile is flagged frozen (default: 0.35). */
+  /** Per-tile patched/stock ratio below which an active tile is considered slowed/frozen (default: 0.35). */
   minTileMotionRatio?: number;
-  /** Maximum fraction of active stock tiles allowed to be frozen in patched (default: 0.15). */
+  /** Maximum fraction of stationary-geometry active tiles allowed to go dead/frozen (default: 0.25). */
+  maxStationaryFrozenFraction?: number;
+  /** Static |patchedT0 - stockT0| perceptual diff ceiling below which a tile is stationary geometry (default: 0.06). */
+  maxStaticDriftForStationary?: number;
+  /** Per-tile inter-frame motion below which a stationary tile is truly dead/frozen (default: 0.005). */
+  deadTileMotionThreshold?: number;
+  /** Minimum global activePatchedTiles / activeStockTiles ratio (default: 0.55). */
+  minActiveTileRatio?: number;
+  /** Minimum per-band active-tile ratio before flagging a horizontal foliage/water band collapse (default: 0.35). */
+  minBandActiveTileRatio?: number;
+  /** Minimum per-band motion-energy ratio before flagging a horizontal foliage/water band collapse (default: 0.35). */
+  minBandMotionRatio?: number;
+  /** Deprecated legacy alias kept for callers overriding stationary frozen fraction. */
   maxFrozenTileFraction?: number;
   /** Optional named ROI regions (e.g., foliage canopy, shoreline water). */
   regions?: MotionRegionSpec[];
@@ -140,8 +164,14 @@ export interface MotionParityResult {
   patchedMeanMotion: number;
   motionRatio: number;
   activeStockTiles: number;
+  activePatchedTiles: number;
+  activeTileRatio: number;
   frozenPatchedTiles: number;
   frozenFraction: number;
+  stationaryActiveTiles: number;
+  stationaryFrozenTiles: number;
+  stationaryFrozenFraction: number;
+  bandResults: MotionBandResult[];
   regionResults: MotionRegionResult[];
   worstFrozenTiles: MotionTileCell[];
   reason: string;
@@ -636,8 +666,14 @@ export function computeTileDiff(
 
 /**
  * Compare inter-frame motion energy `|t10 - t0|` between patched frames and stock frames across 8x8 tiles.
- * Immediately fails when foliage, water, or fluid regions that move in stock go static/frozen in patched,
- * even if a single static screenshot passes perceptual diff.
+ * Distinguishes real frozen-foliage / frozen-water regressions from wild dinos or cloud shadows drifting
+ * across tiles during a ~40 s live A/B gap by combining:
+ *   1. Unbiased global motion-energy ratio across all tiles (`patchedAllSum / stockAllSum`),
+ *   2. Global active-tile conservation (`activePatchedTiles / activeStockTiles`),
+ *   3. Stationary-geometry dead-tile check (only flags tiles whose static `|patchedT0 - stockT0|` stayed
+ *      anchored in place yet whose temporal motion collapsed to dead `< deadTileMotionThreshold`),
+ *   4. 4-band horizontal motion conservation (catches stationary canopy/water band freezes even without explicit ROIs),
+ *   5. Explicit named ROI region checks (`opts.regions`).
  */
 export function computeMotionParity(
   t0Rgba: RgbaBuffer,
@@ -658,21 +694,36 @@ export function computeMotionParity(
   const minGlobalMotionRatio = opts.minGlobalMotionRatio ?? 0.4;
   const maxGlobalMotionRatio = opts.maxGlobalMotionRatio ?? 3.0;
   const minTileMotionRatio = opts.minTileMotionRatio ?? 0.35;
-  const maxFrozenTileFraction = opts.maxFrozenTileFraction ?? 0.15;
+  const maxStationaryFrozenFraction = opts.maxStationaryFrozenFraction ?? opts.maxFrozenTileFraction ?? 0.25;
+  const maxStaticDriftForStationary = opts.maxStaticDriftForStationary ?? 0.06;
+  const deadTileMotionThreshold = opts.deadTileMotionThreshold ?? 0.005;
+  const minActiveTileRatio = opts.minActiveTileRatio ?? 0.55;
+  const minBandActiveTileRatio = opts.minBandActiveTileRatio ?? 0.35;
+  const minBandMotionRatio = opts.minBandMotionRatio ?? 0.35;
   const topWorst = Math.max(1, Math.floor(opts.topWorst ?? 8));
 
   const tileCols = Math.ceil(w / tileSize);
   const tileRows = Math.ceil(h / tileSize);
 
-  const tiles: MotionTileCell[] = [];
+  type InternalMotionCell = MotionTileCell & { staticDiff: number; band: number };
+  const tiles: InternalMotionCell[] = [];
   let activeStockTiles = 0;
+  let activePatchedTiles = 0;
   let frozenPatchedTiles = 0;
-  let stockActiveSum = 0;
-  let patchedActiveSum = 0;
+  let stationaryActiveTiles = 0;
+  let stationaryFrozenTiles = 0;
   let stockAllSum = 0;
   let patchedAllSum = 0;
 
+  const BAND_NAMES = ["top_sky", "upper_horizon", "lower_midground", "foreground"] as const;
+  const bandStockSum = [0, 0, 0, 0];
+  const bandPatchedSum = [0, 0, 0, 0];
+  const bandActiveStock = [0, 0, 0, 0];
+  const bandActivePatched = [0, 0, 0, 0];
+  const bandTileCounts = [0, 0, 0, 0];
+
   for (let ty = 0; ty < tileRows; ty++) {
+    const band = Math.min(3, Math.floor((ty * 4) / Math.max(1, tileRows)));
     const y0 = ty * tileSize;
     const th = Math.min(tileSize, h - y0);
     for (let tx = 0; tx < tileCols; tx++) {
@@ -681,39 +732,51 @@ export function computeMotionParity(
 
       let sSum = 0;
       let pSum = 0;
+      let dSum = 0;
       let count = 0;
 
       for (let dy = 0; dy < th; dy++) {
         const rowOff = (y0 + dy) * w * 4;
         for (let dx = 0; dx < tw; dx++) {
           const idx = rowOff + (x0 + dx) * 4;
+          const sr0 = stockT0[idx];
+          const sg0 = stockT0[idx + 1];
+          const sb0 = stockT0[idx + 2];
+          const pr0 = t0Rgba[idx];
+          const pg0 = t0Rgba[idx + 1];
+          const pb0 = t0Rgba[idx + 2];
           sSum += perceptualColorError(
-            stockT0[idx],
-            stockT0[idx + 1],
-            stockT0[idx + 2],
+            sr0,
+            sg0,
+            sb0,
             stockT10[idx],
             stockT10[idx + 1],
             stockT10[idx + 2],
           );
           pSum += perceptualColorError(
-            t0Rgba[idx],
-            t0Rgba[idx + 1],
-            t0Rgba[idx + 2],
+            pr0,
+            pg0,
+            pb0,
             t10Rgba[idx],
             t10Rgba[idx + 1],
             t10Rgba[idx + 2],
           );
+          dSum += perceptualColorError(sr0, sg0, sb0, pr0, pg0, pb0);
           count++;
         }
       }
 
       const stockMotion = count > 0 ? sSum / count : 0;
       const patchedMotion = count > 0 ? pSum / count : 0;
+      const staticDiff = count > 0 ? dSum / count : 0;
       stockAllSum += stockMotion;
       patchedAllSum += patchedMotion;
+      bandStockSum[band] += stockMotion;
+      bandPatchedSum[band] += patchedMotion;
+      bandTileCounts[band] += 1;
 
       const ratio = stockMotion > 1e-6 ? patchedMotion / stockMotion : 1.0;
-      const cell: MotionTileCell = {
+      const cell: InternalMotionCell = {
         tx,
         ty,
         x: x0,
@@ -721,25 +784,63 @@ export function computeMotionParity(
         stockMotion: roundNum(stockMotion, 5),
         patchedMotion: roundNum(patchedMotion, 5),
         ratio: roundNum(ratio, 4),
+        staticDiff,
+        band,
       };
       tiles.push(cell);
 
+      if (patchedMotion >= activeMotionThreshold) {
+        activePatchedTiles++;
+        bandActivePatched[band]++;
+      }
       if (stockMotion >= activeMotionThreshold) {
         activeStockTiles++;
-        stockActiveSum += stockMotion;
-        patchedActiveSum += patchedMotion;
-        if (patchedMotion < stockMotion * minTileMotionRatio) {
+        bandActiveStock[band]++;
+        const isSlowOrFrozen = patchedMotion < stockMotion * minTileMotionRatio;
+        if (isSlowOrFrozen) {
           frozenPatchedTiles++;
+        }
+        if (staticDiff < maxStaticDriftForStationary) {
+          stationaryActiveTiles++;
+          if (isSlowOrFrozen && patchedMotion < deadTileMotionThreshold) {
+            stationaryFrozenTiles++;
+          }
         }
       }
     }
   }
 
   const totalTiles = Math.max(1, tiles.length);
-  const stockMeanMotion = activeStockTiles > 0 ? stockActiveSum / activeStockTiles : stockAllSum / totalTiles;
-  const patchedMeanMotion = activeStockTiles > 0 ? patchedActiveSum / activeStockTiles : patchedAllSum / totalTiles;
-  const motionRatio = activeStockTiles > 0 && stockMeanMotion > 1e-6 ? patchedMeanMotion / stockMeanMotion : 1.0;
+  const stockMeanMotion = stockAllSum / totalTiles;
+  const patchedMeanMotion = patchedAllSum / totalTiles;
+  const motionRatio = activeStockTiles > 0 && stockAllSum > 1e-6 ? patchedAllSum / stockAllSum : 1.0;
+  const activeTileRatio = activeStockTiles > 0 ? activePatchedTiles / activeStockTiles : 1.0;
   const frozenFraction = activeStockTiles > 0 ? frozenPatchedTiles / activeStockTiles : 0;
+  const stationaryFrozenFraction =
+    stationaryActiveTiles > 0 ? stationaryFrozenTiles / stationaryActiveTiles : 0;
+
+  const bandResults: MotionBandResult[] = BAND_NAMES.map((name, b) => {
+    const actS = bandActiveStock[b];
+    const actP = bandActivePatched[b];
+    const cnt = Math.max(1, bandTileCounts[b]);
+    const sMean = bandStockSum[b] / cnt;
+    const pMean = bandPatchedSum[b] / cnt;
+    const actRatio = actS > 0 ? actP / actS : 1.0;
+    const motRatio = actS > 0 && bandStockSum[b] > 1e-6 ? bandPatchedSum[b] / bandStockSum[b] : 1.0;
+    const significant = activeStockTiles >= 16 && actS >= Math.max(4, Math.floor(activeStockTiles * 0.1));
+    const bandPass = !significant || !(actRatio < minBandActiveTileRatio && motRatio < minBandMotionRatio);
+    return {
+      band: b,
+      name,
+      activeStockTiles: actS,
+      activePatchedTiles: actP,
+      activeTileRatio: roundNum(actRatio, 4),
+      stockMeanMotion: roundNum(sMean, 5),
+      patchedMeanMotion: roundNum(pMean, 5),
+      motionRatio: roundNum(motRatio, 4),
+      pass: bandPass,
+    };
+  });
 
   const regionResults: MotionRegionResult[] = [];
   for (const reg of opts.regions ?? []) {
@@ -751,15 +852,27 @@ export function computeMotionParity(
         t.y < reg.y + reg.h,
     );
     const active = inReg.filter((t) => t.stockMotion >= activeMotionThreshold);
+    const activeP = inReg.filter((t) => t.patchedMotion >= activeMotionThreshold);
     const frozen = active.filter((t) => t.patchedMotion < t.stockMotion * minTileMotionRatio);
-    const sMean = active.length > 0 ? active.reduce((a, t) => a + t.stockMotion, 0) / active.length : 0;
-    const pMean = active.length > 0 ? active.reduce((a, t) => a + t.patchedMotion, 0) / active.length : 0;
-    const rRatio = active.length > 0 && sMean > 1e-6 ? pMean / sMean : 1.0;
+    const statAct = active.filter((t) => t.staticDiff < maxStaticDriftForStationary);
+    const statDead = statAct.filter(
+      (t) => t.patchedMotion < t.stockMotion * minTileMotionRatio && t.patchedMotion < deadTileMotionThreshold,
+    );
+    const sSumReg = inReg.reduce((a, t) => a + t.stockMotion, 0);
+    const pSumReg = inReg.reduce((a, t) => a + t.patchedMotion, 0);
+    const sMean = inReg.length > 0 ? sSumReg / inReg.length : 0;
+    const pMean = inReg.length > 0 ? pSumReg / inReg.length : 0;
+    const rRatio = active.length > 0 && sSumReg > 1e-6 ? pSumReg / sSumReg : 1.0;
+    const rActRatio = active.length > 0 ? activeP.length / active.length : 1.0;
+    const rStatFrozen = statAct.length >= Math.max(2, Math.floor(active.length * 0.25))
+      ? statDead.length / statAct.length > maxStationaryFrozenFraction
+      : false;
     const rPass =
       active.length === 0 ||
       (rRatio >= minGlobalMotionRatio &&
         rRatio <= maxGlobalMotionRatio &&
-        frozen.length / active.length <= maxFrozenTileFraction);
+        rActRatio >= minActiveTileRatio &&
+        !rStatFrozen);
     regionResults.push({
       name: reg.name,
       activeStockTiles: active.length,
@@ -772,24 +885,46 @@ export function computeMotionParity(
   }
 
   const activeTiles = tiles.filter((t) => t.stockMotion >= activeMotionThreshold);
-  const worstFrozenTiles = [...activeTiles]
+  const worstFrozenTiles: MotionTileCell[] = [...activeTiles]
     .sort((a, b) => a.ratio - b.ratio || b.stockMotion - a.stockMotion)
-    .slice(0, topWorst);
+    .slice(0, topWorst)
+    .map(({ tx, ty, x, y, stockMotion, patchedMotion, ratio }) => ({
+      tx,
+      ty,
+      x,
+      y,
+      stockMotion,
+      patchedMotion,
+      ratio,
+    }));
 
   const failures: string[] = [];
   if (activeStockTiles > 0) {
     if (motionRatio < minGlobalMotionRatio) {
       failures.push(
-        `motion ratio ${motionRatio.toFixed(3)} < ${minGlobalMotionRatio.toFixed(2)} (patched=${patchedMeanMotion.toFixed(4)} vs stock=${stockMeanMotion.toFixed(4)})`,
+        `global motion ratio ${motionRatio.toFixed(3)} < ${minGlobalMotionRatio.toFixed(2)} (patched=${patchedMeanMotion.toFixed(4)} vs stock=${stockMeanMotion.toFixed(4)})`,
       );
     }
     if (motionRatio > maxGlobalMotionRatio) {
-      failures.push(`motion ratio ${motionRatio.toFixed(3)} > ${maxGlobalMotionRatio.toFixed(2)} (temporal flicker)`);
+      failures.push(`global motion ratio ${motionRatio.toFixed(3)} > ${maxGlobalMotionRatio.toFixed(2)} (temporal flicker)`);
     }
-    if (frozenFraction > maxFrozenTileFraction) {
+    if (activeTileRatio < minActiveTileRatio) {
       failures.push(
-        `${frozenPatchedTiles}/${activeStockTiles} active motion tiles frozen (${(frozenFraction * 100).toFixed(1)}% > ${(maxFrozenTileFraction * 100).toFixed(0)}%)`,
+        `active motion tiles collapsed (${activePatchedTiles}/${activeStockTiles} = ${(activeTileRatio * 100).toFixed(1)}% < ${(minActiveTileRatio * 100).toFixed(0)}%)`,
       );
+    }
+    const minStatCount = Math.max(4, Math.floor(activeStockTiles * 0.1));
+    if (stationaryActiveTiles >= minStatCount && stationaryFrozenFraction > maxStationaryFrozenFraction) {
+      failures.push(
+        `${stationaryFrozenTiles}/${stationaryActiveTiles} stationary-geometry active tiles frozen (${(stationaryFrozenFraction * 100).toFixed(1)}% > ${(maxStationaryFrozenFraction * 100).toFixed(0)}%)`,
+      );
+    }
+    for (const b of bandResults) {
+      if (!b.pass) {
+        failures.push(
+          `band '${b.name}' frozen (active=${b.activePatchedTiles}/${b.activeStockTiles} [${(b.activeTileRatio * 100).toFixed(1)}%], motionRatio=${b.motionRatio.toFixed(3)})`,
+        );
+      }
     }
   }
   for (const r of regionResults) {
@@ -804,7 +939,7 @@ export function computeMotionParity(
   const reason = pass
     ? activeStockTiles === 0
       ? "PASS: static probe (0 active stock motion tiles)"
-      : `PASS: motion ratio=${motionRatio.toFixed(3)}, frozen=${frozenPatchedTiles}/${activeStockTiles} (${(frozenFraction * 100).toFixed(1)}%)`
+      : `PASS: globalRatio=${motionRatio.toFixed(3)}, activeTiles=${activePatchedTiles}/${activeStockTiles} (${(activeTileRatio * 100).toFixed(1)}%), stationaryFrozen=${stationaryFrozenTiles}/${stationaryActiveTiles} (${(stationaryFrozenFraction * 100).toFixed(1)}%)`
     : `FAIL: ${failures.join("; ")}`;
 
   return {
@@ -816,8 +951,14 @@ export function computeMotionParity(
     patchedMeanMotion: roundNum(patchedMeanMotion, 5),
     motionRatio: roundNum(motionRatio, 4),
     activeStockTiles,
+    activePatchedTiles,
+    activeTileRatio: roundNum(activeTileRatio, 4),
     frozenPatchedTiles,
     frozenFraction: roundNum(frozenFraction, 4),
+    stationaryActiveTiles,
+    stationaryFrozenTiles,
+    stationaryFrozenFraction: roundNum(stationaryFrozenFraction, 4),
+    bandResults,
     regionResults,
     worstFrozenTiles,
     reason,
@@ -990,7 +1131,7 @@ export function parseLayer2Traps(
 // 4. OPT_REGISTRY Loader & O(log N) Automatic Culprit Bisection Driver
 // ============================================================================
 
-/** Canonical fallback mirror of `OPT_REGISTRY` (17 entries) synced with `opt_registry.rs`. */
+/** Canonical fallback mirror of `OPT_REGISTRY` (19 entries) synced with `opt_registry.rs`. */
 export const DEFAULT_OPT_REGISTRY: readonly OptRegistryEntry[] = [
   { index: 0, id: "hooks.root", tier: "Tier0", reloadScope: "HotToggle", subsystems: ["hooks"], deps: [], defaultEnabled: true },
   { index: 1, id: "cvar.tier0.io_cache", tier: "Tier0", reloadScope: "HotToggle", subsystems: ["data", "iostore"], deps: ["hooks.root"], defaultEnabled: true },
@@ -1007,8 +1148,10 @@ export const DEFAULT_OPT_REGISTRY: readonly OptRegistryEntry[] = [
   { index: 12, id: "hook.dlss_quality_lock", tier: "Tier2OptIn", reloadScope: "HotToggle", subsystems: ["graphics", "upscaler"], deps: ["hooks.root"], defaultEnabled: true },
   { index: 13, id: "hook.fsr_frame_gen", tier: "Tier2OptIn", reloadScope: "HotToggle", subsystems: ["graphics", "upscaler"], deps: ["hooks.root"], defaultEnabled: false },
   { index: 14, id: "boot.mem_fixes", tier: "Tier0", reloadScope: "BootOnly", subsystems: ["memory", "boot"], deps: [], defaultEnabled: true },
-  { index: 15, id: "boot.virtual_ucas", tier: "Tier0", reloadScope: "BootOnly", subsystems: ["data", "iostore"], deps: [], defaultEnabled: true },
-  { index: 16, id: "hook.local_mp_compat", tier: "Tier2OptIn", reloadScope: "BootOnly", subsystems: ["net"], deps: [], defaultEnabled: false },
+  { index: 15, id: "boot.d3d12_tier0", tier: "Tier0", reloadScope: "BootOnly", subsystems: ["graphics", "d3d12", "vram"], deps: [], defaultEnabled: true },
+  { index: 16, id: "boot.virtual_ucas", tier: "Tier0", reloadScope: "BootOnly", subsystems: ["data", "iostore"], deps: [], defaultEnabled: true },
+  { index: 17, id: "hook.local_mp_compat", tier: "Tier2OptIn", reloadScope: "BootOnly", subsystems: ["net"], deps: [], defaultEnabled: false },
+  { index: 18, id: "hook.vram_budget_hysteresis", tier: "Tier1", reloadScope: "HotToggle", subsystems: ["data", "vram"], deps: ["hooks.root", "cvar.tier1.streaming_pool"], defaultEnabled: true },
 ];
 
 /**
