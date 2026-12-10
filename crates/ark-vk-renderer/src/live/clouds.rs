@@ -12,7 +12,10 @@
 //!
 //! Pairs directly with [`VOLUMETRIC_CLOUDS_WGSL`] (`volumetric_clouds.wgsl`).
 
+use std::sync::OnceLock;
+
 use bytemuck::{Pod, Zeroable};
+use rayon::prelude::*;
 
 /// Embedded WGSL source for the 3D raymarched volumetric clouds pass and cloud shadow helper.
 pub const VOLUMETRIC_CLOUDS_WGSL: &str = include_str!("volumetric_clouds.wgsl");
@@ -87,17 +90,17 @@ impl VolumetricCloudUniforms {
                 DEFAULT_PLANET_RADIUS_M,
             ],
             sun_dir_intensity: [sdir[0], sdir[1], sdir[2], sun_intensity],
-            sun_color_coverage: [sun_color[0], sun_color[1], sun_color[2], 0.52],
-            sky_zenith_bottom_m: [0.14, 0.44, 0.62, DEFAULT_CLOUD_BOTTOM_M],
-            sky_horizon_top_m: [0.76, 0.84, 0.80, DEFAULT_CLOUD_TOP_M],
+            sun_color_coverage: [sun_color[0], sun_color[1], sun_color[2], 0.44],
+            sky_zenith_bottom_m: [0.15, 0.44, 0.61, DEFAULT_CLOUD_BOTTOM_M],
+            sky_horizon_top_m: [0.84, 0.88, 0.80, DEFAULT_CLOUD_TOP_M],
             wind_offset_time: [wind_x, wind_y, 0.0, time_seconds],
             screen_res_frame_aerial: [
                 screen_width as f32,
                 screen_height as f32,
                 (frame_index & 63) as f32,
-                0.000_038,
+                0.000_045,
             ],
-            cloud_params: [0.95, 0.85, 1.0, 1.0],
+            cloud_params: [0.68, 0.72, 1.0, 1.15],
         }
     }
 }
@@ -116,14 +119,35 @@ pub struct VolumetricCloudAssets {
 }
 
 impl VolumetricCloudAssets {
-    /// Generates all four deterministic volumetric cloud lookup tables on CPU.
+    /// Generates all four deterministic volumetric cloud lookup tables on CPU in parallel.
     pub fn generate() -> Self {
+        let ((base_shape_rgba8, detail_erosion_rgb8), (weather_map_rgba8, blue_noise_r8)) =
+            rayon::join(
+                || {
+                    rayon::join(
+                        || generate_base_shape_volume_rgba8(BASE_SHAPE_DIM),
+                        || generate_detail_erosion_volume_rgb8(DETAIL_EROSION_DIM),
+                    )
+                },
+                || {
+                    rayon::join(
+                        || generate_weather_map_rgba8(WEATHER_MAP_DIM),
+                        || generate_blue_noise_lut_r8(BLUE_NOISE_DIM),
+                    )
+                },
+            );
         Self {
-            base_shape_rgba8: generate_base_shape_volume_rgba8(BASE_SHAPE_DIM),
-            detail_erosion_rgb8: generate_detail_erosion_volume_rgb8(DETAIL_EROSION_DIM),
-            weather_map_rgba8: generate_weather_map_rgba8(WEATHER_MAP_DIM),
-            blue_noise_r8: generate_blue_noise_lut_r8(BLUE_NOISE_DIM),
+            base_shape_rgba8,
+            detail_erosion_rgb8,
+            weather_map_rgba8,
+            blue_noise_r8,
         }
+    }
+
+    /// Returns a process-wide cached reference to the deterministic LUTs (generated once on CPU).
+    pub fn shared() -> &'static Self {
+        static ASSETS: OnceLock<VolumetricCloudAssets> = OnceLock::new();
+        ASSETS.get_or_init(Self::generate)
     }
 
     /// Expands the packed `32x32x32` RGB8 detail volume to `RGBA8` (`A = 255`) for `wgpu::TextureFormat::Rgba8Unorm`.
@@ -481,11 +505,15 @@ fn hash2(x: u32, y: u32, seed: u32) -> u32 {
 
 #[inline]
 fn wrap_i32(v: i32, period: i32) -> u32 {
-    let r = v % period;
-    if r < 0 {
-        (r + period) as u32
+    if period > 0 && (period & (period - 1)) == 0 {
+        (v & (period - 1)) as u32
     } else {
-        r as u32
+        let r = v % period;
+        if r < 0 {
+            (r + period) as u32
+        } else {
+            r as u32
+        }
     }
 }
 
@@ -676,37 +704,40 @@ pub fn generate_base_shape_volume_rgba8(dim: u32) -> Vec<u8> {
     let w32 = PeriodicWorleyGrid3::new(32, 0xD6E7_F809);
 
     let n = dim as usize;
-    let mut out = vec![0u8; n * n * n * 4];
+    let slice_bytes = n * n * 4;
+    let mut out = vec![0u8; n * slice_bytes];
     let inv_dim = 1.0 / dim as f32;
 
-    for z in 0..n {
-        let fw = (z as f32 + 0.5) * inv_dim;
-        for y in 0..n {
-            let fv = (y as f32 + 0.5) * inv_dim;
-            for x in 0..n {
-                let fu = (x as f32 + 0.5) * inv_dim;
+    out.par_chunks_exact_mut(slice_bytes)
+        .enumerate()
+        .for_each(|(z, slice)| {
+            let fw = (z as f32 + 0.5) * inv_dim;
+            for y in 0..n {
+                let fv = (y as f32 + 0.5) * inv_dim;
+                for x in 0..n {
+                    let fu = (x as f32 + 0.5) * inv_dim;
 
-                let p_fbm = periodic_perlin3_fbm(fu, fv, fw, 4, 0x3141_5926);
-                let g4 = w4.sample_inverted(fu, fv, fw);
-                let g8 = w8.sample_inverted(fu, fv, fw);
-                let g16 = w16.sample_inverted(fu, fv, fw);
-                let g32 = w32.sample_inverted(fu, fv, fw);
+                    let p_fbm = periodic_perlin3_fbm(fu, fv, fw, 4, 0x3141_5926);
+                    let g4 = w4.sample_inverted(fu, fv, fw);
+                    let g8 = w8.sample_inverted(fu, fv, fw);
+                    let g16 = w16.sample_inverted(fu, fv, fw);
+                    let g32 = w32.sample_inverted(fu, fv, fw);
 
-                let worley_g = g4 * 0.625 + g8 * 0.25 + g16 * 0.125;
-                let worley_b = g8 * 0.625 + g16 * 0.25 + g32 * 0.125;
-                let worley_a = g16 * 0.65 + g32 * 0.35;
+                    let worley_g = g4 * 0.625 + g8 * 0.25 + g16 * 0.125;
+                    let worley_b = g8 * 0.625 + g16 * 0.25 + g32 * 0.125;
+                    let worley_a = g16 * 0.65 + g32 * 0.35;
 
-                // Perlin-Worley remap produces rounded cauliflower cumulus silhouettes.
-                let perlin_worley = remap_clamped(p_fbm, 0.0, 1.0, worley_g * 0.55, 1.0);
+                    // Perlin-Worley remap produces rounded cauliflower cumulus silhouettes.
+                    let perlin_worley = remap_clamped(p_fbm, 0.0, 1.0, worley_g * 0.55, 1.0);
 
-                let idx = ((z * n + y) * n + x) * 4;
-                out[idx] = to_u8(perlin_worley);
-                out[idx + 1] = to_u8(worley_g);
-                out[idx + 2] = to_u8(worley_b);
-                out[idx + 3] = to_u8(worley_a);
+                    let idx = (y * n + x) * 4;
+                    slice[idx] = to_u8(perlin_worley);
+                    slice[idx + 1] = to_u8(worley_g);
+                    slice[idx + 2] = to_u8(worley_b);
+                    slice[idx + 3] = to_u8(worley_a);
+                }
             }
-        }
-    }
+        });
     out
 }
 
@@ -722,29 +753,32 @@ pub fn generate_detail_erosion_volume_rgb8(dim: u32) -> Vec<u8> {
     let w16 = PeriodicWorleyGrid3::new(16, 0xCAFE_BABE);
 
     let n = dim as usize;
-    let mut out = vec![0u8; n * n * n * 3];
+    let slice_bytes = n * n * 3;
+    let mut out = vec![0u8; n * slice_bytes];
     let inv_dim = 1.0 / dim as f32;
 
-    for z in 0..n {
-        let fw = (z as f32 + 0.5) * inv_dim;
-        for y in 0..n {
-            let fv = (y as f32 + 0.5) * inv_dim;
-            for x in 0..n {
-                let fu = (x as f32 + 0.5) * inv_dim;
-                let a = w4.sample_inverted(fu, fv, fw);
-                let b = w8.sample_inverted(fu, fv, fw);
-                let c = w16.sample_inverted(fu, fv, fw);
+    out.par_chunks_exact_mut(slice_bytes)
+        .enumerate()
+        .for_each(|(z, slice)| {
+            let fw = (z as f32 + 0.5) * inv_dim;
+            for y in 0..n {
+                let fv = (y as f32 + 0.5) * inv_dim;
+                for x in 0..n {
+                    let fu = (x as f32 + 0.5) * inv_dim;
+                    let a = w4.sample_inverted(fu, fv, fw);
+                    let b = w8.sample_inverted(fu, fv, fw);
+                    let c = w16.sample_inverted(fu, fv, fw);
 
-                let r = a * 0.72 + b * 0.28;
-                let g = b * 0.72 + c * 0.28;
+                    let r = a * 0.72 + b * 0.28;
+                    let g = b * 0.72 + c * 0.28;
 
-                let idx = ((z * n + y) * n + x) * 3;
-                out[idx] = to_u8(r);
-                out[idx + 1] = to_u8(g);
-                out[idx + 2] = to_u8(c);
+                    let idx = (y * n + x) * 3;
+                    slice[idx] = to_u8(r);
+                    slice[idx + 1] = to_u8(g);
+                    slice[idx + 2] = to_u8(c);
+                }
             }
-        }
-    }
+        });
     out
 }
 
@@ -814,41 +848,46 @@ fn periodic_perlin2_fbm(u: f32, v: f32, base_freq: u32, seed: u32) -> f32 {
 /// - `A`: Macro altitude offset / shear modulation
 pub fn generate_weather_map_rgba8(dim: u32) -> Vec<u8> {
     let n = dim as usize;
-    let mut out = vec![0u8; n * n * 4];
+    let row_bytes = n * 4;
+    let mut out = vec![0u8; n * row_bytes];
     let inv_dim = 1.0 / dim as f32;
 
-    for y in 0..n {
-        let fv = (y as f32 + 0.5) * inv_dim;
-        for x in 0..n {
-            let fu = (x as f32 + 0.5) * inv_dim;
+    out.par_chunks_exact_mut(row_bytes)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let fv = (y as f32 + 0.5) * inv_dim;
+            for x in 0..n {
+                let fu = (x as f32 + 0.5) * inv_dim;
 
-            // Gentle periodic domain warp breaks grid alignment while remaining 100% seamless.
-            let wx = (periodic_perlin2(fu, fv, 3, 0x1111_2222) - 0.5) * 0.08;
-            let wy = (periodic_perlin2(fu, fv, 3, 0x3333_4444) - 0.5) * 0.08;
-            let u = (fu + wx).rem_euclid(1.0);
-            let v = (fv + wy).rem_euclid(1.0);
+                // Gentle periodic domain warp breaks grid alignment while remaining 100% seamless.
+                let wx = (periodic_perlin2(fu, fv, 3, 0x1111_2222) - 0.5) * 0.08;
+                let wy = (periodic_perlin2(fu, fv, 3, 0x3333_4444) - 0.5) * 0.08;
+                let u = (fu + wx).rem_euclid(1.0);
+                let v = (fv + wy).rem_euclid(1.0);
 
-            let macro_cov = periodic_perlin2_fbm(u, v, 4, 0xA1B2_C3D4);
-            let patch_cov = periodic_perlin2_fbm(u, v, 8, 0x5566_7788);
-            // Stretch contrast so coverage spans clean blue sky (0.0) to dense cumulus banks (1.0).
-            let coverage = remap_clamped(macro_cov * 0.72 + patch_cov * 0.28, 0.26, 0.78, 0.0, 1.0);
+                let macro_cov = periodic_perlin2_fbm(u, v, 4, 0xA1B2_C3D4);
+                let patch_cov = periodic_perlin2_fbm(u, v, 8, 0x5566_7788);
+                // Stretch contrast so coverage spans clean blue sky (0.0) to dense cumulus banks (1.0).
+                let coverage =
+                    remap_clamped(macro_cov * 0.72 + patch_cov * 0.28, 0.26, 0.78, 0.0, 1.0);
 
-            let raw_type = periodic_perlin2_fbm(u, v, 3, 0x99AA_BBCC);
-            let cloud_type = remap_clamped(raw_type, 0.24, 0.76, 0.15, 0.98);
+                let raw_type = periodic_perlin2_fbm(u, v, 3, 0x99AA_BBCC);
+                let cloud_type = remap_clamped(raw_type, 0.24, 0.76, 0.15, 0.98);
 
-            let raw_rain = periodic_perlin2_fbm(u, v, 5, 0xDDEE_FF00);
-            let rain_density =
-                (remap_clamped(raw_rain, 0.35, 0.80, 0.0, 1.0) * coverage.powf(0.75)).clamp(0.0, 1.0);
+                let raw_rain = periodic_perlin2_fbm(u, v, 5, 0xDDEE_FF00);
+                let rain_density = (remap_clamped(raw_rain, 0.35, 0.80, 0.0, 1.0)
+                    * coverage.powf(0.75))
+                .clamp(0.0, 1.0);
 
-            let height_mod = periodic_perlin2_fbm(fu, fv, 4, 0x0F1E_2D3C);
+                let height_mod = periodic_perlin2_fbm(fu, fv, 4, 0x0F1E_2D3C);
 
-            let idx = (y * n + x) * 4;
-            out[idx] = to_u8(coverage);
-            out[idx + 1] = to_u8(cloud_type);
-            out[idx + 2] = to_u8(rain_density);
-            out[idx + 3] = to_u8(height_mod);
-        }
-    }
+                let idx = x * 4;
+                row[idx] = to_u8(coverage);
+                row[idx + 1] = to_u8(cloud_type);
+                row[idx + 2] = to_u8(rain_density);
+                row[idx + 3] = to_u8(height_mod);
+            }
+        });
     out
 }
 
