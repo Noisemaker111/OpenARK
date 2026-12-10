@@ -614,7 +614,14 @@ fn periodic_perlin3_fbm(u: f32, v: f32, w: f32, base_freq: u32, seed: u32) -> f3
     let mut norm = 0.0;
     let mut freq = base_freq;
     for oct in 0..4u32 {
-        sum += amp * periodic_perlin3(u, v, w, freq, seed.wrapping_add(oct * 1_013_904_223));
+        sum += amp
+            * periodic_perlin3(
+                u,
+                v,
+                w,
+                freq,
+                seed.wrapping_add(oct.wrapping_mul(1_013_904_223)),
+            );
         norm += amp;
         amp *= 0.5;
         freq *= 2;
@@ -831,7 +838,13 @@ fn periodic_perlin2_fbm(u: f32, v: f32, base_freq: u32, seed: u32) -> f32 {
     let mut norm = 0.0;
     let mut freq = base_freq;
     for oct in 0..4u32 {
-        sum += amp * periodic_perlin2(u, v, freq, seed.wrapping_add(oct * 2_654_435_761));
+        sum += amp
+            * periodic_perlin2(
+                u,
+                v,
+                freq,
+                seed.wrapping_add(oct.wrapping_mul(2_654_435_761)),
+            );
         norm += amp;
         amp *= 0.5;
         freq *= 2;

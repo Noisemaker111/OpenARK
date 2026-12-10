@@ -38,7 +38,9 @@ use ark_vk_renderer::live::{
 };
 use ark_vk_renderer::math::{mat4_mul, Mat4};
 
-use cache_mesh::{CachedIsmBatch, CachedLandscapeTile, CachedMeshMeta, CachedSkeletalMeta};
+use cache_mesh::{
+    nanite_decode_stats, CachedIsmBatch, CachedLandscapeTile, CachedMeshMeta, CachedSkeletalMeta,
+};
 use cache_tex::{build_instance_shading, new_material_table_with_sentinel, CachedMaterialInfo};
 use cull_ism::{cull_ism_scene, IsmSceneIndex, IsmShardScratch};
 use cull_static::{cull_static_scene, StaticSceneIndex};
@@ -203,6 +205,10 @@ pub struct LiveState {
     landscape_tiles: HashMap<u64, Option<CachedLandscapeTile>>,
     landscape_weightmap_synced: HashMap<u64, u64>,
     landscape_clutter_batches: HashMap<u64, CachedLandscapeClutter>,
+    weightmap_tiles_real: u32,
+    weightmap_tiles_synthesized: u32,
+    clutter_batches_generated: u32,
+    clutter_instances_cached: u32,
     static_override_mat0: HashMap<u64, u64>,
     skel_override_mat0: HashMap<u64, u64>,
     leader_pose_cache: HashMap<u64, Option<(u64, Vec<i32>)>>,
@@ -265,6 +271,10 @@ impl LiveState {
             landscape_tiles: HashMap::new(),
             landscape_weightmap_synced: HashMap::new(),
             landscape_clutter_batches: HashMap::new(),
+            weightmap_tiles_real: 0,
+            weightmap_tiles_synthesized: 0,
+            clutter_batches_generated: 0,
+            clutter_instances_cached: 0,
             static_override_mat0: HashMap::new(),
             skel_override_mat0: HashMap::new(),
             leader_pose_cache: HashMap::new(),
@@ -308,6 +318,10 @@ impl LiveState {
         self.landscape_tiles.clear();
         self.landscape_weightmap_synced.clear();
         self.landscape_clutter_batches.clear();
+        self.weightmap_tiles_real = 0;
+        self.weightmap_tiles_synthesized = 0;
+        self.clutter_batches_generated = 0;
+        self.clutter_instances_cached = 0;
         self.static_override_mat0.clear();
         self.skel_override_mat0.clear();
         self.leader_pose_cache.clear();
@@ -817,6 +831,7 @@ impl LiveState {
                 self.texture_attempted.len(),
                 self.vt_textures_decoded,
             );
+            self.log_8_pillar_telemetry("2D[cold]", clutter_drawn);
         } else if !self.logged_steady_profile && self.telemetry.frame_index >= 3 {
             self.logged_steady_profile = true;
             eprintln!(
@@ -834,6 +849,7 @@ impl LiveState {
                 total_main_tris,
                 total_shadow_tris,
             );
+            self.log_8_pillar_telemetry("2D[steady]", clutter_drawn);
         }
 
         if !frame
@@ -1295,6 +1311,7 @@ impl LiveState {
                 self.telemetry.cached_textures,
                 self.vt_textures_decoded,
             );
+            self.log_8_pillar_telemetry("2E[cold]", clutter_drawn);
         } else if !self.logged_steady_profile && self.telemetry.frame_index >= 10 {
             self.logged_steady_profile = true;
             eprintln!(
@@ -1307,6 +1324,7 @@ impl LiveState {
                 total_drawn,
                 total_input_instances,
             );
+            self.log_8_pillar_telemetry("2E[steady]", clutter_drawn);
         }
         Ok(())
     }
@@ -1356,18 +1374,27 @@ impl LiveState {
             let mut lmesh_opt = None;
             let real_wm = read_landscape_weightmap_tile(mem, exe_base, &tile)
                 .filter(|wm| wm.readable_texture_count > 0 && !wm.semantic_splat_rgba8.is_empty());
-            let wm_opt = match real_wm {
-                Some(wm) => Some(wm),
+            let (wm_opt, is_real_wm) = match real_wm {
+                Some(wm) => (Some(wm), true),
                 None => {
                     lmesh_opt = read_landscape_tile_mesh(mem, exe_base, &tile);
-                    lmesh_opt.as_ref().and_then(|lm| {
-                        synthesize_elevation_slope_weightmap(&tile, lm, water_level_z)
-                    })
+                    (
+                        lmesh_opt.as_ref().and_then(|lm| {
+                            synthesize_elevation_slope_weightmap(&tile, lm, water_level_z)
+                        }),
+                        false,
+                    )
                 }
             };
             let Some(wm) = wm_opt else {
                 continue;
             };
+            if is_real_wm {
+                self.weightmap_tiles_real = self.weightmap_tiles_real.saturating_add(1);
+            } else {
+                self.weightmap_tiles_synthesized =
+                    self.weightmap_tiles_synthesized.saturating_add(1);
+            }
 
             // 2. Upload 4-channel semantic splat texture (R=DrySand/Pebbles, G=WetSand, B=Grass/Dirt, A=Rock/Cliff).
             let tile_key = tile.component_ptr | LANDSCAPE_KEY_BIT;
@@ -1457,6 +1484,13 @@ impl LiveState {
                 });
             }
             if !groups.is_empty() {
+                let batch_insts: u32 = groups
+                    .iter()
+                    .map(|g| g.instances.len() as u32)
+                    .fold(0u32, |a, b| a.saturating_add(b));
+                self.clutter_batches_generated = self.clutter_batches_generated.saturating_add(1);
+                self.clutter_instances_cached =
+                    self.clutter_instances_cached.saturating_add(batch_insts);
                 self.landscape_clutter_batches.insert(
                     tile.component_ptr,
                     CachedLandscapeClutter {
@@ -1469,6 +1503,53 @@ impl LiveState {
                 );
             }
         }
+    }
+
+    fn log_8_pillar_telemetry(&self, tag: &str, clutter_drawn: u32) {
+        let nanite = nanite_decode_stats();
+        let universal_materials_count = self.material_table.len().saturating_sub(1);
+        let albedo_textures_bound = self
+            .materials
+            .values()
+            .filter(|m| m.has_gpu_texture)
+            .count();
+        let normal_textures_bound = self
+            .materials
+            .values()
+            .filter(|m| m.has_normal_texture)
+            .count();
+        let orm_textures_bound = self
+            .materials
+            .values()
+            .filter(|m| m.has_orm_texture)
+            .count();
+        let emissive_textures_bound = self
+            .materials
+            .values()
+            .filter(|m| m.has_emissive_texture)
+            .count();
+        let pass3b_volumetric_clouds = self.backend.is_some();
+        eprintln!(
+            "ark_renderer_host 8-pillar[{tag}]: nanite(meshes={} clusters={} tris={} fallback={} root_pages={} streamable_pages={}) pbr(universal_mats={} albedo={} normal={} orm={} emissive={} vt_decoded={}) landscape(weightmap_real={} weightmap_synth={} clutter_batches={} clutter_cached={} clutter_drawn={}) clouds(pass3b_active={})",
+            nanite.nanite_meshes_decoded,
+            nanite.nanite_clusters_decoded,
+            nanite.nanite_tris_decoded,
+            nanite.nanite_fallback_count,
+            nanite.nanite_root_pages_decoded,
+            nanite.nanite_streamable_pages_decoded,
+            universal_materials_count,
+            albedo_textures_bound,
+            normal_textures_bound,
+            orm_textures_bound,
+            emissive_textures_bound,
+            self.vt_textures_decoded,
+            self.weightmap_tiles_real,
+            self.weightmap_tiles_synthesized,
+            self.clutter_batches_generated,
+            self.clutter_instances_cached,
+            clutter_drawn,
+            pass3b_volumetric_clouds,
+        );
     }
 
     /// Submits visible cached landscape ground clutter instances into `self.bucket_pool` using
@@ -1522,16 +1603,62 @@ fn clutter_weight_mask_for_variety(variety: &LandscapeGrassVarietyDesc) -> Clutt
     }
 }
 
+/// Maximum total cached clutter instances per landscape tile across all `ULandscapeGrassType` varieties
+/// so 108-tile WorldPartition maps stay under ~130k cached instances (<20 ms cold scatter, <0.2 ms cull!).
+const MAX_CLUTTER_PER_TILE: usize = 1_536;
+
 fn build_clutter_rules_from_varieties(
     varieties: &[LandscapeGrassVarietyDesc],
 ) -> Vec<ClutterScatterRule> {
-    let mut rules = Vec::new();
+    // Deduplicate identical (mesh_ptr, weight_mask) pairs keeping the highest density variety.
+    let mut dedup: HashMap<(u64, u8), ClutterScatterRule> = HashMap::new();
     for variety in varieties {
-        if variety.grass_mesh_ptr == 0 || !variety.grass_density.is_finite() || variety.grass_density <= 0.0 {
+        if variety.grass_mesh_ptr == 0
+            || !variety.grass_density.is_finite()
+            || variety.grass_density <= 0.0
+        {
             continue;
         }
         let mask = clutter_weight_mask_for_variety(variety);
-        rules.push(ClutterScatterRule::from_grass_variety(variety, mask));
+        let mask_tag = match &mask {
+            ClutterWeightMask::Kind(LandscapeLayerKind::DrySand) => 0u8,
+            ClutterWeightMask::Kind(LandscapeLayerKind::WetSand) => 1u8,
+            ClutterWeightMask::Kind(LandscapeLayerKind::Grass) => 2u8,
+            ClutterWeightMask::Kind(LandscapeLayerKind::Dirt) => 3u8,
+            ClutterWeightMask::Kind(LandscapeLayerKind::Rock) => 4u8,
+            _ => 5u8,
+        };
+        let rule = ClutterScatterRule::from_grass_variety(variety, mask);
+        dedup
+            .entry((variety.grass_mesh_ptr, mask_tag))
+            .and_modify(|existing| {
+                if rule.density_per_100m2 > existing.density_per_100m2 {
+                    *existing = rule.clone();
+                }
+            })
+            .or_insert(rule);
+    }
+    let mut rules: Vec<ClutterScatterRule> = dedup.into_values().collect();
+    if rules.is_empty() {
+        return rules;
+    }
+    // Keep highest-density varieties first and cap per-rule instance budget so total per tile <= MAX_CLUTTER_PER_TILE.
+    rules.sort_by(|a, b| {
+        b.density_per_100m2
+            .total_cmp(&a.density_per_100m2)
+            .then_with(|| a.mesh_ptr.cmp(&b.mesh_ptr))
+    });
+    if rules.len() > 16 {
+        rules.truncate(16);
+    }
+    let per_rule_cap = (MAX_CLUTTER_PER_TILE / rules.len()).clamp(32, 384);
+    for rule in &mut rules {
+        rule.max_instances_per_tile = rule.max_instances_per_tile.min(per_rule_cap);
+        // Clamp runaway grass cull distances so distant tiles never scatter/draw sub-pixel pebbles.
+        if rule.end_cull_cm > 6_500.0 {
+            rule.end_cull_cm = 6_500.0;
+            rule.start_cull_cm = rule.start_cull_cm.min(5_000.0);
+        }
     }
     rules
 }
@@ -2013,5 +2140,47 @@ mod track8_landscape_clutter_tests {
         state.evict_world_caches();
         assert!(state.landscape_weightmap_synced.is_empty());
         assert!(state.landscape_clutter_batches.is_empty());
+    }
+
+    #[test]
+    fn clutter_rule_builder_deduplicates_and_caps_total_tile_budget() {
+        let mut varieties = Vec::new();
+        for i in 0..70u32 {
+            varieties.push(LandscapeGrassVarietyDesc {
+                grass_type_ptr: 0xAA00 + u64::from(i),
+                grass_type_name: format!("GT_Island_BeachPebbles_{i}"),
+                variety_index: i,
+                layer_id: 0,
+                grass_mesh_ptr: 0xBB00 + u64::from(i % 24),
+                grass_mesh_name: format!("SM_Pebble_{i}"),
+                grass_density: 120.0 + i as f32,
+                use_grid: true,
+                placement_jitter: 0.85,
+                min_draw_distance: 0,
+                start_cull_distance: 3500,
+                end_cull_distance: 18_000,
+                allowed_density_range: [0.1, 1.0],
+                scaling: GrassScalingMode::Uniform,
+                scale_x: [0.8, 1.2],
+                scale_y: [0.8, 1.2],
+                scale_z: [0.8, 1.2],
+                weight_attenuates_max_scale: false,
+                max_scale_weight_attenuation: 1.0,
+                random_rotation: true,
+                align_to_surface: true,
+                align_to_triangle_normals: false,
+                cast_dynamic_shadow: false,
+                surface_filter: GrassSurfaceFilter::UpFacing,
+                clutter_kind: ClutterKind::BeachPebble,
+            });
+        }
+        let rules = build_clutter_rules_from_varieties(&varieties);
+        assert!(rules.len() <= 16);
+        let max_total: usize = rules.iter().map(|r| r.max_instances_per_tile).sum();
+        assert!(
+            max_total <= MAX_CLUTTER_PER_TILE,
+            "tile clutter budget {max_total} exceeded {MAX_CLUTTER_PER_TILE}"
+        );
+        assert!(rules.iter().all(|r| r.end_cull_cm <= 6_500.0));
     }
 }

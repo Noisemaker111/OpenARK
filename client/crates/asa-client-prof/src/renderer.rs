@@ -68,6 +68,25 @@ const RETAIN_MESH_CPU: &[(u32, &[u8], &[u8])] = &[
     (0x029F_69FE, &[0x32, 0xC9], &[0xB1, 0x01]),
     // UTexture2D inline mips (HeightmapTexture + albedo tail mips): FBulkData::GetCopy bDiscardInternalCopy = 0
     (0x036C_5C89, &[0x41, 0xB0, 0x01], &[0x41, 0xB0, 0x00]),
+    // Nanite::FStreamingManager::Add (`0x0349DEAA`): retain CPU `RootData` (`[r12+0x00]`) &
+    // `HierarchyNodes` (`[r12+0x38]`) after GPU upload so our live Nanite decoder reads high-poly clusters.
+    // Verified @ `ArkAscended.exe` 98.15 (TS `0x8B49AECB`):
+    //   `0x0349E6C0`: `mov [r12+8], r13d` -> 5x NOP (preserve RootData.ArrayNum)
+    //   `0x0349E6C8`: `je +0x17`          -> `jmp +0x17` (skip FMemory::Free(RootData))
+    //   `0x0349E6E6`: `mov [r12+40h], r13d` -> 5x NOP (preserve HierarchyNodes.ArrayNum)
+    //   `0x0349E6EE`: `je +0x1C`          -> `jmp +0x1C` (skip FMemory::Free(HierarchyNodes))
+    (
+        0x0349_E6C0,
+        &[0x45, 0x89, 0x6C, 0x24, 0x08],
+        &[0x90, 0x90, 0x90, 0x90, 0x90],
+    ),
+    (0x0349_E6C8, &[0x74, 0x17], &[0xEB, 0x17]),
+    (
+        0x0349_E6E6,
+        &[0x45, 0x89, 0x6C, 0x24, 0x40],
+        &[0x90, 0x90, 0x90, 0x90, 0x90],
+    ),
+    (0x0349_E6EE, &[0x74, 0x1C], &[0xEB, 0x1C]),
 ];
 
 type Handle = *mut c_void;
@@ -972,7 +991,7 @@ pub fn window_json() -> Option<String> {
                     None => "null".to_owned(),
                 };
                 format!(
-                    r#","cutover":{{"desired":{},"bound":{},"active_mode":{},"cutover_frames":{},"skip_cleanup_acks":{},"fallback_events":{},"last_fallback_reason":{},"resize_epoch":{},"slate_draws":{},"direct_swapchain_share":{},"gpu_ms":{:.3},"cull_ms":{:.3},"max_cull_ms":{:.3},"submit_ms":{:.3},"total_presents":{},"stock_bypasses":{},"last_error":{}}}"#,
+                    r#","cutover":{{"desired":{},"bound":{},"active_mode":{},"cutover_frames":{},"skip_cleanup_acks":{},"fallback_events":{},"last_fallback_reason":{},"resize_epoch":{},"slate_draws":{},"slate_rgba8_redirect":{},"slate_redirect_hits":{},"slate_dxgi_format":{},"direct_swapchain_share":{},"gpu_ms":{:.3},"cull_ms":{:.3},"max_cull_ms":{:.3},"submit_ms":{:.3},"total_presents":{},"stock_bypasses":{},"last_error":{}}}"#,
                     cutover_tel.desired,
                     cutover_tel.bound,
                     cutover_tel.active_mode,
@@ -982,6 +1001,9 @@ pub fn window_json() -> Option<String> {
                     cutover_tel.last_fallback_reason,
                     cutover_tel.resize_epoch,
                     cutover_tel.slate_draws,
+                    cutover_tel.slate_rgba8_redirect,
+                    cutover_tel.slate_redirect_hits,
+                    cutover_tel.slate_dxgi_format,
                     cutover_tel.direct_swapchain_share,
                     cutover_tel.gpu_ms,
                     cutover_tel.cull_ms,
@@ -1050,6 +1072,46 @@ mod tests {
             .err()
             .expect("non-host DLL must be rejected");
         assert_eq!(reason, "missing renderer export ark_host_abi_version");
+    }
+
+    #[test]
+    fn retain_mesh_cpu_patches_including_nanite_match_installed_arkascended_exe() {
+        let exe = std::path::Path::new(
+            r"C:\Program Files (x86)\Steam\steamapps\common\ARK Survival Ascended\ShooterGame\Binaries\Win64\ArkAscended.exe",
+        );
+        if !exe.exists() {
+            return;
+        }
+        let pe = std::fs::read(exe).expect("read ArkAscended.exe");
+        let e_lfanew = u32::from_le_bytes(pe[0x3C..0x40].try_into().unwrap()) as usize;
+        let num_sections =
+            u16::from_le_bytes(pe[e_lfanew + 6..e_lfanew + 8].try_into().unwrap()) as usize;
+        let opt_size =
+            u16::from_le_bytes(pe[e_lfanew + 20..e_lfanew + 22].try_into().unwrap()) as usize;
+        let sec_start = e_lfanew + 24 + opt_size;
+        let rva_to_off = |rva: u32| -> Option<usize> {
+            for i in 0..num_sections {
+                let s = sec_start + i * 40;
+                let vsize = u32::from_le_bytes(pe[s + 8..s + 12].try_into().unwrap());
+                let vaddr = u32::from_le_bytes(pe[s + 12..s + 16].try_into().unwrap());
+                let raw_size = u32::from_le_bytes(pe[s + 16..s + 20].try_into().unwrap());
+                let raw_ptr = u32::from_le_bytes(pe[s + 20..s + 24].try_into().unwrap());
+                let span = vsize.max(raw_size);
+                if rva >= vaddr && rva < vaddr.saturating_add(span) {
+                    return Some((raw_ptr + (rva - vaddr)) as usize);
+                }
+            }
+            None
+        };
+        for &(rva, expected, replacement) in RETAIN_MESH_CPU {
+            assert_eq!(expected.len(), replacement.len(), "patch length mismatch at {rva:#x}");
+            let off = rva_to_off(rva).unwrap_or_else(|| panic!("RVA {rva:#x} unmapped"));
+            assert_eq!(
+                &pe[off..off + expected.len()],
+                expected,
+                "RETAIN_MESH_CPU mismatch at RVA {rva:#x}"
+            );
+        }
     }
 
     #[test]

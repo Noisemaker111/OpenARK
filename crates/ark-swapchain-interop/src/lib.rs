@@ -262,6 +262,7 @@ pub type InteropResult<T> = Result<T, InteropError>;
 
 /// Closing strategy for [`OwnedWin32Handle`] so offline unit tests can exercise RAII
 /// leak detection without passing fake handles to `kernel32!CloseHandle`.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HandleCloseMode {
     /// Real Win32 NT handle closed via `windows::Win32::Foundation::CloseHandle`.
@@ -278,6 +279,7 @@ enum HandleCloseMode {
 pub struct OwnedWin32Handle {
     raw: isize,
     kind: SharedHandleKind,
+    #[cfg_attr(not(windows), allow(dead_code))]
     mode: HandleCloseMode,
 }
 

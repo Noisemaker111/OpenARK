@@ -435,17 +435,20 @@ fn sky_gradient(ray_dir: vec3f) -> vec3f {
 
 fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
     // Calibrated UE5 ExponentialHeightFog + SkyAtmosphere aerial perspective:
-    // Clear foreground (<45 m), warm sunlit tropical haze over jungle (80-250 m), luminous hazy Obelisk (~1 km).
+    // Clear foreground (<45 m), warm sunlit tropical haze over jungle (80-250 m), luminous misty Obelisk (~1 km).
     let dist = length(world_pos);
     let ray_dir = world_pos / max(dist, 1.0);
     let eff = max(dist - 4500.0, 0.0);
     let h_above = max(world_pos.z - frame.water_and_cam.x, 0.0);
     let height_scale = exp(-h_above * 0.00008);
-    let density = frame.sky_horizon_fog.w * (1.00 * mix(0.65, 1.0, height_scale));
-    let fog = clamp(1.0 - exp(-eff * density), 0.0, 0.58);
+    let density = frame.sky_horizon_fog.w * (1.05 * mix(0.68, 1.0, height_scale));
+    let base_fog = clamp(1.0 - exp(-eff * density), 0.0, 0.68);
+    // Soft humid cloud-deck mist veiling towering distant landmarks (Obelisk at >350 m & elevated ray_dir.z).
+    let obelisk_mist = smoothstep(32000.0, 95000.0, dist) * smoothstep(0.06, 0.28, ray_dir.z) * 0.36;
+    let fog = clamp(max(base_fog, obelisk_mist), 0.0, 0.78);
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_inscatter = pow(max(dot(ray_dir, sun_dir), 0.0), 4.0) * 0.10;
-    let fog_base = vec3f(0.68, 0.77, 0.70) + frame.sun_color_exposure.rgb * vec3f(0.08, 0.07, 0.04) * (0.35 + sun_inscatter);
+    let fog_base = vec3f(0.74, 0.81, 0.78) + frame.sun_color_exposure.rgb * vec3f(0.08, 0.07, 0.04) * (0.35 + sun_inscatter);
     let fog_col = mix(fog_base, sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.05))), 0.35);
     return mix(color, fog_col, fog);
 }
@@ -585,7 +588,9 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
 
         if ((uflags & MAT_FLAG_TRIPLANAR_WORLD_ALIGNED) != 0u) {
             let p_m = in.world * 0.01;
-            let tri_scale = max(mat.detail_triplanar_wind.z, 1e-3);
+            // Guard against centimeter-scale 0.01 defaults being applied twice onto meter-scale p_m.
+            let raw_tri = mat.detail_triplanar_wind.z;
+            let tri_scale = select(raw_tri, max(raw_tri * 35.0, 0.35), raw_tri < 0.05);
             albedo_sample = sample_triplanar_rgba(albedo_tex, linear_sampler, p_m, n_geom, tri_scale);
             orm_sample = sample_triplanar_rgba(orm_tex, linear_sampler, p_m, n_geom, tri_scale);
             emissive_sample = sample_triplanar_rgba(emissive_tex, linear_sampler, p_m, n_geom, tri_scale);
@@ -646,15 +651,52 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         var surf_lit = surf;
         surf_lit.normal = shade_n;
 
+        // Enrich untextured or flat-albedo rough rocks/cliffs with calibrated sandstone grain & crevice micro-relief
+        // so boulders without resident multi-layer Megascans textures never render as flat beige clay.
+        let has_albedo_tex_u = (uflags & MAT_FLAG_HAS_ALBEDO_TEX) != 0u;
+        let has_normal_tex_u = (uflags & MAT_FLAG_HAS_NORMAL_TEX) != 0u;
+        let surf_luma = dot(surf_lit.albedo, vec3f(0.299, 0.587, 0.114));
+        let surf_grad = abs(dpdx(surf_luma)) + abs(dpdy(surf_luma));
+        let bump_fade_u = 1.0 - smoothstep(2200.0, 12000.0, cam_dist);
+        let is_untextured_rock = !has_albedo_tex_u && !is_foliage_mat && !is_1p_mesh && !is_obelisk;
+        let is_flat_rock = has_albedo_tex_u && !is_foliage_mat && !is_1p_mesh && !is_obelisk
+            && cam_dist > 160.0 && surf_lit.roughness > 0.65 && surf_lit.metallic < 0.12
+            && surf_grad < 0.012;
+        if (is_untextured_rock || is_flat_rock) {
+            let p_m = in.world * 0.01;
+            let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
+            let n_fine = vnoise_t(p_m.xy * 7.5 + vec2f(p_m.z * 6.5, -p_m.z * 5.0));
+            let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
+            let rock_h = n_med * 0.24 + n_fine * 0.38 + n_pore * 0.38;
+            let bump_str = select(0.55, 0.28, has_normal_tex_u) * bump_fade_u;
+            shade_n = perturb_normal_screen(in.world, shade_n, rock_h, bump_str);
+            surf_lit.normal = shade_n;
+            let sandstone = mix(vec3f(0.26, 0.17, 0.088), vec3f(0.62, 0.40, 0.21), clamp(surf_luma * 0.50 + n_med * 0.50, 0.0, 1.0));
+            let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
+            let detail_blend = select(0.52, 0.78, is_untextured_rock);
+            surf_lit.albedo = mix(surf_lit.albedo, sandstone * pore_mod, detail_blend);
+            surf_lit.ao *= mix(0.52, 1.0, smoothstep(-0.20, 0.52, shade_n.z));
+            surf_lit.roughness = clamp(0.74 + 0.18 * (1.0 - n_fine), 0.56, 0.94);
+        } else if (is_foliage_mat) {
+            // Warm sunlit tropical lime-green canopy modulation matching UE5 TheIsland_WP palms.
+            surf_lit.albedo = mix(surf_lit.albedo, surf_lit.albedo * vec3f(1.12, 1.18, 0.68), 0.38);
+            surf_lit.subsurface_color = max(surf_lit.subsurface_color, surf_lit.albedo * vec3f(1.15, 1.22, 0.58));
+            surf_lit.subsurface_strength = max(surf_lit.subsurface_strength, 0.62);
+        }
+
         var shadow = sample_shadow(in.world, shade_n, in.clip.xy);
         if (!is_1p_mesh) {
             shadow *= sample_cloud_shadow_transmittance(in.world, sun_dir);
         }
         if (is_1p_mesh) {
-            let rear_sun_block = smoothstep(0.15, 0.65, dot(v, sun_dir));
-            shadow *= mix(1.0, 0.08, rear_sun_block);
+            // First-person character hands: warm skin fill + subtle rear-sun wrap (prevents pitch-black silhouette!).
+            let rear_sun_block = smoothstep(0.20, 0.72, dot(v, sun_dir));
+            shadow *= mix(1.0, 0.22, rear_sun_block);
+            surf_lit.albedo = max(surf_lit.albedo, vec3f(0.055, 0.038, 0.028)) * vec3f(1.15, 0.98, 0.88);
+            surf_lit.roughness = clamp(surf_lit.roughness, 0.52, 0.84);
+            surf_lit.ao = max(surf_lit.ao, 0.68);
         }
-        let eff_shadow = select(shadow, mix(0.28, 1.0, shadow), is_foliage_mat);
+        let eff_shadow = select(shadow, mix(0.32, 1.0, shadow), is_foliage_mat);
 
         // Dynamic shoreline wetness when water plane is active.
         var shore_wetness = 0.0;
@@ -708,6 +750,11 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             }
 
             color += eval_ibl_ambient(shade_n, v, wet_albedo, wet_rough, surf_lit.metallic) * surf_lit.ao;
+            if (is_1p_mesh) {
+                // Warm beach sand & sky ambient bounce on first-person hands matching UE5 Lumen GI.
+                let up_fill = 0.55 + 0.45 * max(shade_n.z, 0.0);
+                color += surf_lit.albedo * vec3f(0.55, 0.44, 0.36) * up_fill;
+            }
             if (is_obelisk && dot(surf_lit.emissive, vec3f(1.0)) < 1e-3) {
                 let core_band = smoothstep(0.62, 0.94, abs(sin(in.world.z * 0.00055))) * (1.0 - abs(shade_n.z));
                 color += vec3f(0.55, 0.14, 0.16) * core_band * 0.45;

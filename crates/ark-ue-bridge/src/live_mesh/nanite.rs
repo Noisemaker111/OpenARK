@@ -396,19 +396,24 @@ pub struct NaniteResourcesMeta {
 
 impl NaniteResourcesMeta {
     /// Mirrors UE 5.8.3 `Nanite::FResources::HasValidData()` (verified @ `0x03648A77..0x03648A7F`
-    /// & `0x034876B6`): non-empty `PageStreamingStates`, non-empty `RootData`, and `NumRootPages > 0`.
+    /// & `0x034876B6`): non-empty `PageStreamingStates`, `NumRootPages > 0`, and either CPU-resident
+    /// `RootData` or registered/streamable Nanite pages (UE5 frees `RootData` after GPU upload unless retained).
     #[inline]
     pub const fn has_nanite_data(&self) -> bool {
         self.resources_ptr != 0
             && self.page_streaming_states_num > 0
-            && self.root_data_len > 0
             && self.num_root_pages > 0
+            && (self.root_data_len > 0
+                || self.streamable_pages_size > 0
+                || self.num_resident_clusters > 0
+                || self.runtime_resource_id != u32::MAX)
     }
 
     /// True if CPU-resident `RootData` bytes can be read directly from `root_data_ptr`.
     #[inline]
     pub fn has_resident_root_data(&self) -> bool {
         self.has_nanite_data()
+            && self.root_data_len > 0
             && (self.root_data_len as usize) <= offsets::MAX_SAFE_ROOT_DATA_BYTES
             && is_valid_user_range(self.root_data_ptr, self.root_data_len as usize)
     }
@@ -4387,5 +4392,62 @@ mod tests {
         // Must pick ONLY the 2-tri FULL_LEAF from GStreamingManager::PendingPages, NOT the 1-tri root parent!
         assert_eq!(mesh.selected_cluster_count, 1);
         assert_eq!(mesh.indices.len() / 3, 2);
+    }
+
+    #[test]
+    fn has_nanite_data_recognizes_registered_mesh_after_cpu_root_data_release() {
+        let mut meta = NaniteResourcesMeta {
+            render_data_ptr: 0x10_0000,
+            resources_ptr: 0x20_0000,
+            root_data_ptr: 0,
+            root_data_len: 0, // UE5 FStreamingManager::Add empties RootData on CPU after GPU upload
+            streamable_pages_ptr: 0x30_0000,
+            streamable_pages_data_ptr: 0x40_0000,
+            streamable_pages_size: 65_536,
+            streamable_pages_flags: 0,
+            hierarchy_nodes_ptr: 0,
+            hierarchy_nodes_num: 0,
+            hierarchy_root_offsets_ptr: 0,
+            hierarchy_root_offsets_num: 0,
+            page_streaming_states_ptr: 0x50_0000,
+            page_streaming_states_num: 4,
+            page_dependencies_ptr: 0,
+            page_dependencies_num: 0,
+            page_range_lookup_ptr: 0,
+            page_range_lookup_num: 0,
+            mesh_bounds: NaniteBounds {
+                origin: [0.0; 3],
+                box_extent: [100.0; 3],
+                sphere_radius: 173.2,
+            },
+            num_root_pages: 1,
+            position_precision: 2,
+            normal_precision: 0,
+            tangent_precision: 0,
+            num_input_triangles: 12_000,
+            num_clusters: 96,
+            num_input_vertices: 8_000,
+            num_input_meshes: 1,
+            num_input_texcoords: 1,
+            resource_flags: 0,
+            voxel_materials_mask: 0,
+            runtime_resource_id: 7,
+            hierarchy_offset: 0,
+            root_page_index: 0,
+            num_resident_clusters: 32,
+            persistent_hash: 0x1234_5678,
+        };
+        assert!(
+            meta.has_nanite_data(),
+            "registered Nanite mesh with released CPU RootData must still be detected"
+        );
+        assert!(!meta.has_resident_root_data());
+        meta.streamable_pages_size = 0;
+        meta.num_resident_clusters = 0;
+        meta.runtime_resource_id = u32::MAX;
+        assert!(
+            !meta.has_nanite_data(),
+            "empty unregistered Nanite::FResources must return false"
+        );
     }
 }
