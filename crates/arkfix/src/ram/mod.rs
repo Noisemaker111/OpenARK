@@ -1,6 +1,7 @@
 //! Server RAM audit, jemalloc stats/profile trigger, and Wave 1–3 root memory reduction (`crates/arkfix/src/ram`).
 pub mod cas;
 pub mod cold;
+pub mod cold_sets;
 pub mod dino_dehydrate;
 pub mod foliage;
 pub mod ism_physx;
