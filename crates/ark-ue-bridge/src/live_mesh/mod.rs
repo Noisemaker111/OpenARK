@@ -2,6 +2,7 @@
 //! FNamePool strings, UMaterialInterface texture resolution, resident UTexture2D mips, and
 //! ULandscapeComponent heightfield mesh extraction.
 
+pub mod iostore_bulk;
 pub mod ism;
 pub mod landscape;
 pub mod material_vt;
