@@ -1,5 +1,7 @@
 pub mod bench;
 pub mod cache;
+pub mod config;
+pub mod daemon;
 pub mod origin;
 pub mod prefetch;
 pub mod readahead;

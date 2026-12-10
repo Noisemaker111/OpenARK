@@ -663,11 +663,18 @@ impl ServerCounters {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct HealthMetadata {
+    pub origin_url: Option<String>,
+    pub watch_pid: Option<u32>,
+}
+
 pub struct LiveIoStoreServer {
     pub addr: SocketAddr,
     pub counters: Arc<ServerCounters>,
     pub proxy: Option<Arc<ProxyBackend>>,
     stop: Arc<AtomicBool>,
+    flushed: AtomicBool,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -679,7 +686,14 @@ impl LiveIoStoreServer {
         wire_compression: WireCompression,
         simulated_rtt_ms: u64,
     ) -> io::Result<Self> {
-        Self::start_with_proxy(containers, bind_addr, wire_compression, simulated_rtt_ms, None)
+        Self::start_with_health(
+            containers,
+            bind_addr,
+            wire_compression,
+            simulated_rtt_ms,
+            None,
+            HealthMetadata::default(),
+        )
     }
 
     /// Start a live IoStore server with an optional upstream HTTP origin + persistent bounded disk LRU cache.
@@ -690,9 +704,44 @@ impl LiveIoStoreServer {
         simulated_rtt_ms: u64,
         proxy: Option<Arc<ProxyBackend>>,
     ) -> io::Result<Self> {
+        Self::start_with_health(
+            containers,
+            bind_addr,
+            wire_compression,
+            simulated_rtt_ms,
+            proxy,
+            HealthMetadata::default(),
+        )
+    }
+
+    /// Start a live IoStore server with explicit `/health` readiness metadata (`origin_url`, `watch_pid`).
+    pub fn start_with_health(
+        containers: Arc<Vec<IoStoreContainer>>,
+        bind_addr: &str,
+        wire_compression: WireCompression,
+        simulated_rtt_ms: u64,
+        proxy: Option<Arc<ProxyBackend>>,
+        health: HealthMetadata,
+    ) -> io::Result<Self> {
         let listener = TcpListener::bind(bind_addr)?;
-        listener.set_nonblocking(true)?;
         let addr = listener.local_addr()?;
+
+        let effective_origin = health
+            .origin_url
+            .or_else(|| proxy.as_ref().map(|p| p.origin.origin_url().to_string()));
+        let health_json = Arc::new(
+            serde_json::json!({
+                "ok": true,
+                "service": crate::daemon::SERVICE_NAME,
+                "pid": std::process::id(),
+                "listen_addr": addr.to_string(),
+                "origin_url": effective_origin,
+                "containers": containers.len(),
+                "watch_pid": health.watch_pid,
+            })
+            .to_string()
+            .into_bytes(),
+        );
 
         let mut name_map = HashMap::new();
         for (i, c) in containers.iter().enumerate() {
@@ -705,10 +754,14 @@ impl LiveIoStoreServer {
         let stop_bg = stop.clone();
         let counters_bg = counters.clone();
         let proxy_bg = proxy.clone();
+        let health_bg = health_json.clone();
         let handle = thread::spawn(move || {
-            while !stop_bg.load(Ordering::Relaxed) {
+            while !stop_bg.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((stream, _peer)) => {
+                        if stop_bg.load(Ordering::Acquire) {
+                            break;
+                        }
                         let _ = stream.set_nodelay(true);
                         let _ = stream.set_nonblocking(false);
                         let c = containers.clone();
@@ -716,6 +769,7 @@ impl LiveIoStoreServer {
                         let cnt = counters_bg.clone();
                         let st = stop_bg.clone();
                         let px = proxy_bg.clone();
+                        let hb = health_bg.clone();
                         thread::spawn(move || {
                             let _ = handle_connection(
                                 stream,
@@ -726,12 +780,11 @@ impl LiveIoStoreServer {
                                 wire_compression,
                                 simulated_rtt_ms,
                                 px,
+                                hb,
                             );
                         });
                     }
-                    Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(1));
-                    }
+                    Err(ref e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(_) => break,
                 }
             }
@@ -742,32 +795,42 @@ impl LiveIoStoreServer {
             counters,
             proxy,
             stop,
+            flushed: AtomicBool::new(false),
             handle: Some(handle),
         })
     }
 
-    pub fn shutdown(mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        // Wake up accept loop if needed
-        let _ = TcpStream::connect(self.addr);
+    fn stop_and_flush(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        // Wake up accept loop immediately (normalizing wildcard bind addresses for Windows loopback).
+        let wake_addr = match self.addr {
+            SocketAddr::V4(v4) if v4.ip().is_unspecified() => {
+                SocketAddr::from(([127, 0, 0, 1], v4.port()))
+            }
+            SocketAddr::V6(v6) if v6.ip().is_unspecified() => {
+                SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], v6.port()))
+            }
+            other => other,
+        };
+        let _ = TcpStream::connect_timeout(&wake_addr, Duration::from_millis(50));
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
-        if let Some(ref p) = self.proxy {
-            let _ = p.flush_cache();
+        if !self.flushed.swap(true, Ordering::AcqRel) {
+            if let Some(ref p) = self.proxy {
+                let _ = p.flush_cache();
+            }
         }
+    }
+
+    pub fn shutdown(mut self) {
+        self.stop_and_flush();
     }
 }
 
 impl Drop for LiveIoStoreServer {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
-        }
-        if let Some(ref p) = self.proxy {
-            let _ = p.flush_cache();
-        }
+        self.stop_and_flush();
     }
 }
 
@@ -864,6 +927,7 @@ fn handle_connection(
     wire_compression: WireCompression,
     simulated_rtt_ms: u64,
     proxy: Option<Arc<ProxyBackend>>,
+    health_json: Arc<Vec<u8>>,
 ) -> io::Result<()> {
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::with_capacity(64 * 1024, stream);
@@ -924,7 +988,7 @@ fn handle_connection(
         counters.requests.fetch_add(1, Ordering::Relaxed);
 
         if method == "GET" && path == "/health" {
-            write_response(&mut writer, "200 OK", "application/json", "identity", b"{\"ok\":true}")?;
+            write_response(&mut writer, "200 OK", "application/json", "identity", &health_json)?;
             continue;
         }
 

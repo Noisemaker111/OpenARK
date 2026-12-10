@@ -125,6 +125,7 @@ impl KeepAliveConn {
 
 /// Pooled HTTP/1.1 keep-alive client to upstream `on-demand-cdn.ts` (or any HTTP Range origin).
 pub struct HttpOriginClient {
+    origin_url: String,
     endpoint: OriginEndpoint,
     pool: Mutex<Vec<KeepAliveConn>>,
 }
@@ -132,10 +133,16 @@ pub struct HttpOriginClient {
 impl HttpOriginClient {
     pub fn new(origin_url: &str) -> io::Result<Self> {
         let endpoint = OriginEndpoint::parse(origin_url)?;
+        let canonical = format!("http://{}", endpoint.host_port);
         Ok(Self {
+            origin_url: canonical,
             endpoint,
             pool: Mutex::new(Vec::new()),
         })
+    }
+
+    pub fn origin_url(&self) -> &str {
+        &self.origin_url
     }
 
     fn checkout(&self) -> io::Result<KeepAliveConn> {
