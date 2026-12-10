@@ -17,9 +17,16 @@ use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 pub const HOST_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKH");
 pub const HOST_ABI_VERSION: u32 = 2;
+pub const HOST_STANDALONE_MODE: u32 = 0;
 pub const HOST_LIVE_INGRESS: u32 = 1;
 pub const ASA_ENGINE_FLAVOR: u32 = 1;
 pub const ASE_ENGINE_FLAVOR: u32 = 2;
+pub const SCENE_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKR");
+pub const SCENE_ABI_VERSION: u32 = 1;
+pub const DEFAULT_STANDALONE_MAX_STATICS: u32 = 65_536;
+pub const DEFAULT_STANDALONE_MAX_SKELETAL: u32 = 4_096;
+pub const DEFAULT_STANDALONE_BONES_PER_SKELETON: u32 = 64;
+pub const DEFAULT_STANDALONE_MAX_LIGHTS: u32 = 512;
 
 pub const ARK_HOST_OK: i32 = 0;
 pub const ARK_HOST_ERR_NULL_PTR: i32 = -1;
@@ -103,6 +110,32 @@ impl ArkHostConfigC {
             enable_gpu: if enable_gpu { 1 } else { 0 },
             initial_subsystem_mask: subsystem_mask,
             mode: HOST_LIVE_INGRESS,
+        }
+    }
+
+    pub const fn new_ase_standalone(
+        width: u32,
+        height: u32,
+        enable_gpu: bool,
+        subsystem_mask: u32,
+        max_static_instances: u32,
+        max_skeletal_instances: u32,
+        bones_per_skeleton: u32,
+        max_lights: u32,
+    ) -> Self {
+        Self {
+            magic: HOST_ABI_MAGIC,
+            abi_version: HOST_ABI_VERSION,
+            engine_flavor: ASE_ENGINE_FLAVOR,
+            width,
+            height,
+            max_static_instances,
+            max_skeletal_instances,
+            bones_per_skeleton,
+            max_lights,
+            enable_gpu: if enable_gpu { 1 } else { 0 },
+            initial_subsystem_mask: subsystem_mask,
+            mode: HOST_STANDALONE_MODE,
         }
     }
 }
@@ -280,6 +313,179 @@ pub struct LiveWorldSubmission {
     pub _pad2: u32,
 }
 
+/// Byte-exact parity with `ark_vk_renderer::scene_abi::SceneFrameHeader` (560 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneFrameHeader {
+    pub magic: u32,
+    pub abi_version: u32,
+    pub engine_flavor: u32,
+    pub flags: u32,
+    pub frame_index: u64,
+    pub timestamp_sec: f64,
+    pub delta_time_sec: f32,
+    pub exposure: f32,
+    pub viewport_width: u32,
+    pub viewport_height: u32,
+    pub render_width: u32,
+    pub render_height: u32,
+    pub point_light_count: u32,
+    pub terrain_chunk_count: u32,
+    pub camera_pos_near: [f32; 4],
+    pub camera_forward_far: [f32; 4],
+    pub view_matrix: [[f32; 4]; 4],
+    pub proj_matrix: [[f32; 4]; 4],
+    pub view_proj_matrix: [[f32; 4]; 4],
+    pub prev_view_proj_matrix: [[f32; 4]; 4],
+    pub sun_view_proj_matrix: [[f32; 4]; 4],
+    pub sun_direction: [f32; 4],
+    pub sun_color_intensity: [f32; 4],
+    pub sky_zenith_color: [f32; 4],
+    pub sky_horizon_color: [f32; 4],
+    pub fog_params: [f32; 4],
+    pub fog_color: [f32; 4],
+    pub water_params: [f32; 4],
+    pub gravity_zero_g: [f32; 4],
+    pub jitter_prev_jitter: [f32; 4],
+}
+
+impl SceneFrameHeader {
+    pub fn from_ase_camera(camera: &CameraSnapshot, time_seconds: f64, width: u32, height: u32) -> Self {
+        let to_mat4 = |m: &[f64; 16]| -> [[f32; 4]; 4] {
+            [
+                [m[0] as f32, m[1] as f32, m[2] as f32, m[3] as f32],
+                [m[4] as f32, m[5] as f32, m[6] as f32, m[7] as f32],
+                [m[8] as f32, m[9] as f32, m[10] as f32, m[11] as f32],
+                [m[12] as f32, m[13] as f32, m[14] as f32, m[15] as f32],
+            ]
+        };
+        let identity = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let view = to_mat4(&camera.view);
+        let proj = to_mat4(&camera.projection);
+        let mut vp = [[0.0f32; 4]; 4];
+        for c in 0..4 {
+            for r in 0..4 {
+                vp[c][r] = proj[0][r] * view[c][0]
+                    + proj[1][r] * view[c][1]
+                    + proj[2][r] * view[c][2]
+                    + proj[3][r] * view[c][3];
+            }
+        }
+        let w = width.max(1);
+        let h = height.max(1);
+        Self {
+            magic: SCENE_ABI_MAGIC,
+            abi_version: SCENE_ABI_VERSION,
+            engine_flavor: ASE_ENGINE_FLAVOR,
+            flags: (1 << 0) | (1 << 1) | (1 << 2),
+            frame_index: 0,
+            timestamp_sec: time_seconds,
+            delta_time_sec: 1.0 / 120.0,
+            exposure: 1.0,
+            viewport_width: w,
+            viewport_height: h,
+            render_width: w,
+            render_height: h,
+            point_light_count: 0,
+            terrain_chunk_count: 0,
+            camera_pos_near: [
+                camera.origin[0] as f32,
+                camera.origin[1] as f32,
+                camera.origin[2] as f32,
+                10.0,
+            ],
+            camera_forward_far: [view[0][2], view[1][2], view[2][2], 200_000.0],
+            view_matrix: view,
+            proj_matrix: proj,
+            view_proj_matrix: vp,
+            prev_view_proj_matrix: vp,
+            sun_view_proj_matrix: identity,
+            sun_direction: [0.45, 0.72, 0.52, 0.0093],
+            sun_color_intensity: [1.0, 0.94, 0.84, 3.2],
+            sky_zenith_color: [0.10, 0.30, 0.74, 2.0],
+            sky_horizon_color: [0.64, 0.80, 0.96, 1.0],
+            fog_params: [0.0032, 0.04, 18.0, 0.78],
+            fog_color: [0.62, 0.76, 0.90, 0.72],
+            water_params: [-1.5, 0.18, 0.65, 0.4],
+            gravity_zero_g: [0.0, 0.0, -980.0, 0.0],
+            jitter_prev_jitter: [0.0; 4],
+        }
+    }
+}
+
+/// Byte-exact parity with `ark_vk_renderer::scene_abi::SlateCompositeDesc` (56 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SlateCompositeDesc {
+    pub shared_handle_raw: u64,
+    pub width: u32,
+    pub height: u32,
+    pub dxgi_format: u32,
+    pub blend_mode: u32,
+    pub scissor_rect: [u32; 4],
+    pub ui_opacity: f32,
+    pub hdr_paper_white_nits: f32,
+    pub flags: u32,
+    pub reserved: u32,
+}
+
+/// Byte-exact parity with `ark_renderer_host::cabi::ArkWorldSubmissionC` (832 bytes)
+/// used when `ark_renderer_host.dll` operates in `mode = 0` (`HostState::Standalone`) for ASE.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ArkWorldSubmissionC {
+    pub abi_version: u32,
+    pub _pad0: u32,
+    pub world_header: WorldSnapshotHeader,
+    pub frame_header: SceneFrameHeader,
+    pub camera_origin_lwc: [f64; 3],
+    pub static_instances: *const StaticMeshInstancePod,
+    pub static_instance_count: u32,
+    pub _pad1: u32,
+    pub static_mesh_handles: *const u32,
+    pub static_material_handles: *const u32,
+    pub static_half_extents: *const [f32; 3],
+    pub skeletal_instances: *const SkeletalMeshPod,
+    pub skeletal_instance_count: u32,
+    pub skeletal_mesh_handle: u32,
+    pub skeletal_material_handles: *const u32,
+    pub skeletal_half_extents: [f32; 3],
+    pub delta_time_sec: f32,
+    pub lights: *const LightPod,
+    pub light_count: u32,
+    pub use_anim_time_override: u32,
+    pub anim_time_override: f32,
+    pub has_slate_desc: u32,
+    pub slate_desc: SlateCompositeDesc,
+    pub slate_rgba: *const u8,
+    pub slate_rgba_len: u32,
+    pub _pad2: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostSessionMode {
+    LiveIngress,
+    StandaloneGpu {
+        max_statics: usize,
+        max_skeletal: usize,
+        max_lights: usize,
+    },
+}
+
+impl HostSessionMode {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::LiveIngress => "live_ingress",
+            Self::StandaloneGpu { .. } => "standalone_gpu",
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HostTelemetry {
@@ -373,11 +579,15 @@ impl fmt::Display for HostLoadError {
     }
 }
 
-/// Owns a dynamically loaded `ark_renderer_host.dll` module (`LoadLibraryW` / `FreeLibrary`).
+/// Owns a dynamically loaded `ark_renderer_host.dll` module (`LoadLibraryW`).
+/// Once a live session has been created (`pin_resident`), the module stays mapped for process
+/// lifetime after `ark_host_destroy` so global Rayon/Vulkan worker threads inside the cdylib
+/// never execute unmapped code pages during process teardown (`0xC0000005`).
 pub struct HostLibrary {
     module: HMODULE,
     vtable: HostVtable,
     path: PathBuf,
+    keep_resident: bool,
 }
 
 // SAFETY: `HMODULE` and C-ABI function pointers are immutable process-wide handles.
@@ -419,6 +629,7 @@ impl HostLibrary {
             module,
             vtable,
             path: path.to_path_buf(),
+            keep_resident: false,
         })
     }
 
@@ -480,12 +691,19 @@ impl HostLibrary {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    #[inline]
+    pub fn pin_resident(&mut self) {
+        self.keep_resident = true;
+    }
 }
 
 impl Drop for HostLibrary {
     fn drop(&mut self) {
         if !self.module.is_null() {
-            unsafe { FreeLibrary(self.module) };
+            if !self.keep_resident {
+                unsafe { FreeLibrary(self.module) };
+            }
             self.module = core::ptr::null_mut();
         }
     }
@@ -497,6 +715,7 @@ pub struct HostSession {
     _library: Option<HostLibrary>,
     vtable: HostVtable,
     handle: *mut ArkHostHandle,
+    mode: HostSessionMode,
 }
 
 // SAFETY: `HostSession` is always synchronized behind a `Mutex` when shared across threads.
@@ -506,7 +725,7 @@ impl HostSession {
     /// Creates a session from a verified [`HostVtable`] with an explicit ABI-2 handshake check.
     pub fn from_vtable(
         vtable: HostVtable,
-        library: Option<HostLibrary>,
+        mut library: Option<HostLibrary>,
         config: ArkHostConfigC,
     ) -> Result<Self, HostLoadError> {
         let found = unsafe { (vtable.abi_version)() };
@@ -521,11 +740,89 @@ impl HostSession {
         if rc != ARK_HOST_OK || handle.is_null() {
             return Err(HostLoadError::CreateFailed(rc));
         }
+        if let Some(ref mut lib) = library {
+            lib.pin_resident();
+        }
+        let mode = if config.mode == HOST_LIVE_INGRESS {
+            HostSessionMode::LiveIngress
+        } else {
+            HostSessionMode::StandaloneGpu {
+                max_statics: if config.max_static_instances > 0 {
+                    config.max_static_instances as usize
+                } else {
+                    32_768
+                },
+                max_skeletal: if config.max_skeletal_instances > 0 {
+                    config.max_skeletal_instances as usize
+                } else {
+                    1_024
+                },
+                max_lights: if config.max_lights > 0 {
+                    config.max_lights as usize
+                } else {
+                    256
+                },
+            }
+        };
         Ok(Self {
             _library: library,
             vtable,
             handle,
+            mode,
         })
+    }
+
+    /// Negotiates ASE host mode on a verified [`HostVtable`]: attempts `HOST_LIVE_INGRESS` (`mode = 1`)
+    /// first, and if `ark_host_create` returns `HOST_ERR_PRESENT_UNAVAILABLE` (`-6`) (e.g. a host DLL
+    /// whose live-ingress reader is currently ASA UE 5.8-only), cleanly falls back to `mode = 0`
+    /// (`EngineFlavor::AseUe45 = 2`, full Vulkan GPU backend via `ArkWorldSubmissionC`).
+    pub fn from_vtable_ase_negotiated(
+        vtable: HostVtable,
+        mut library: Option<HostLibrary>,
+        width: u32,
+        height: u32,
+        enable_gpu: bool,
+        subsystem_mask: u32,
+    ) -> Result<(Self, bool), HostLoadError> {
+        let found = unsafe { (vtable.abi_version)() };
+        if found != HOST_ABI_VERSION {
+            return Err(HostLoadError::AbiMismatch {
+                expected: HOST_ABI_VERSION,
+                found,
+            });
+        }
+        let live_cfg = ArkHostConfigC::new_ase_live(width, height, enable_gpu, subsystem_mask);
+        let mut handle: *mut ArkHostHandle = core::ptr::null_mut();
+        let rc = unsafe { (vtable.create)(&live_cfg, &mut handle) };
+        if rc == ARK_HOST_OK && !handle.is_null() {
+            if let Some(ref mut lib) = library {
+                lib.pin_resident();
+            }
+            return Ok((
+                Self {
+                    _library: library,
+                    vtable,
+                    handle,
+                    mode: HostSessionMode::LiveIngress,
+                },
+                false,
+            ));
+        }
+        if rc != HOST_ERR_PRESENT_UNAVAILABLE {
+            return Err(HostLoadError::CreateFailed(rc));
+        }
+        let standalone_cfg = ArkHostConfigC::new_ase_standalone(
+            width,
+            height,
+            enable_gpu,
+            subsystem_mask,
+            DEFAULT_STANDALONE_MAX_STATICS,
+            DEFAULT_STANDALONE_MAX_SKELETAL,
+            DEFAULT_STANDALONE_BONES_PER_SKELETON,
+            DEFAULT_STANDALONE_MAX_LIGHTS,
+        );
+        let sess = Self::from_vtable(vtable, library, standalone_cfg)?;
+        Ok((sess, true))
     }
 
     /// Loads `ark_renderer_host.dll` from `path` and creates an ASE (`EngineFlavor::AseUe45 = 2`) session.
@@ -535,8 +832,94 @@ impl HostSession {
         Self::from_vtable(vt, Some(lib), config)
     }
 
+    /// Loads `ark_renderer_host.dll` and negotiates ASE `HOST_LIVE_INGRESS` with automatic fallback
+    /// to `EngineFlavor::AseUe45` `StandaloneGpu` (`mode = 0`) when live ingress returns `-6`.
+    pub fn load_and_create_ase_negotiated(
+        path: &Path,
+        width: u32,
+        height: u32,
+        enable_gpu: bool,
+        subsystem_mask: u32,
+    ) -> Result<(Self, bool), HostLoadError> {
+        let lib = HostLibrary::load(path)?;
+        let vt = lib.vtable();
+        Self::from_vtable_ase_negotiated(vt, Some(lib), width, height, enable_gpu, subsystem_mask)
+    }
+
+    #[inline]
+    pub const fn mode(&self) -> HostSessionMode {
+        self.mode
+    }
+
     pub fn submit_live_world(&mut self, submission: &LiveWorldSubmission) -> i32 {
         unsafe { (self.vtable.submit_world)(self.handle, core::ptr::from_ref(submission).cast()) }
+    }
+
+    pub fn submit_standalone_world(&mut self, submission: &ArkWorldSubmissionC) -> i32 {
+        unsafe { (self.vtable.submit_world)(self.handle, core::ptr::from_ref(submission).cast()) }
+    }
+
+    /// Submits a live extracted ASE world in whichever mode was negotiated (`LiveIngress` or `StandaloneGpu`).
+    pub fn submit_ase_world(&mut self, submission: &LiveWorldSubmission, width: u32, height: u32) -> i32 {
+        match self.mode {
+            HostSessionMode::LiveIngress => self.submit_live_world(submission),
+            HostSessionMode::StandaloneGpu {
+                max_statics,
+                max_skeletal,
+                max_lights,
+            } => {
+                let static_count = submission.statics.len.min(max_statics) as u32;
+                let skel_count = submission.skeletal.len.min(max_skeletal) as u32;
+                let light_count = submission.lights.len.min(max_lights) as u32;
+                let frame_header = SceneFrameHeader::from_ase_camera(
+                    &submission.camera,
+                    submission.world.time_seconds,
+                    width,
+                    height,
+                );
+                let sub_c = ArkWorldSubmissionC {
+                    abi_version: HOST_ABI_VERSION,
+                    _pad0: 0,
+                    world_header: submission.world,
+                    frame_header,
+                    camera_origin_lwc: submission.camera.origin,
+                    static_instances: if static_count > 0 {
+                        submission.statics.data
+                    } else {
+                        core::ptr::null()
+                    },
+                    static_instance_count: static_count,
+                    _pad1: 0,
+                    static_mesh_handles: core::ptr::null(),
+                    static_material_handles: core::ptr::null(),
+                    static_half_extents: core::ptr::null(),
+                    skeletal_instances: if skel_count > 0 {
+                        submission.skeletal.data
+                    } else {
+                        core::ptr::null()
+                    },
+                    skeletal_instance_count: skel_count,
+                    skeletal_mesh_handle: 0,
+                    skeletal_material_handles: core::ptr::null(),
+                    skeletal_half_extents: [1.0, 1.0, 1.0],
+                    delta_time_sec: 1.0 / 120.0,
+                    lights: if light_count > 0 {
+                        submission.lights.data
+                    } else {
+                        core::ptr::null()
+                    },
+                    light_count,
+                    use_anim_time_override: 0,
+                    anim_time_override: 0.0,
+                    has_slate_desc: 0,
+                    slate_desc: SlateCompositeDesc::default(),
+                    slate_rgba: core::ptr::null(),
+                    slate_rgba_len: 0,
+                    _pad2: 0,
+                };
+                self.submit_standalone_world(&sub_c)
+            }
+        }
     }
 
     pub fn render_frame(&mut self) -> (i32, HostTelemetry) {
@@ -924,11 +1307,12 @@ impl fmt::Display for InteropLoadError {
     }
 }
 
-/// Owns a dynamically loaded `ark_swapchain_interop.dll` module (`LoadLibraryW` / `FreeLibrary`).
+/// Owns a dynamically loaded `ark_swapchain_interop.dll` module (`LoadLibraryW`).
 pub struct InteropLibrary {
     module: HMODULE,
     vtable: InteropVtable,
     path: PathBuf,
+    keep_resident: bool,
 }
 
 unsafe impl Send for InteropLibrary {}
@@ -967,6 +1351,7 @@ impl InteropLibrary {
             module,
             vtable,
             path: path.to_path_buf(),
+            keep_resident: false,
         })
     }
 
@@ -1073,12 +1458,19 @@ impl InteropLibrary {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    #[inline]
+    pub fn pin_resident(&mut self) {
+        self.keep_resident = true;
+    }
 }
 
 impl Drop for InteropLibrary {
     fn drop(&mut self) {
         if !self.module.is_null() {
-            unsafe { FreeLibrary(self.module) };
+            if !self.keep_resident {
+                unsafe { FreeLibrary(self.module) };
+            }
             self.module = core::ptr::null_mut();
         }
     }
@@ -1096,7 +1488,7 @@ unsafe impl Send for InteropSession {}
 impl InteropSession {
     pub fn from_vtable(
         vtable: InteropVtable,
-        library: Option<InteropLibrary>,
+        mut library: Option<InteropLibrary>,
         config: ArkInteropConfigC,
     ) -> Result<Self, InteropLoadError> {
         let found = unsafe { (vtable.abi_version)() };
@@ -1110,6 +1502,9 @@ impl InteropSession {
         let rc = unsafe { (vtable.create)(&config, &mut handle) };
         if rc != ARK_INTEROP_OK || handle.is_null() {
             return Err(InteropLoadError::CreateFailed(rc));
+        }
+        if let Some(ref mut lib) = library {
+            lib.pin_resident();
         }
         Ok(Self {
             _library: library,
@@ -1338,6 +1733,29 @@ mod tests {
         assert_eq!(offset_of!(HostTelemetry, extract_us), 80);
         assert_eq!(offset_of!(HostTelemetry, pixel_hash_fnv1a), 144);
         assert_eq!(offset_of!(HostTelemetry, viewport_width), 152);
+
+        assert_eq!((size_of::<SceneFrameHeader>(), align_of::<SceneFrameHeader>()), (560, 8));
+        assert_eq!(offset_of!(SceneFrameHeader, magic), 0);
+        assert_eq!(offset_of!(SceneFrameHeader, frame_index), 16);
+        assert_eq!(offset_of!(SceneFrameHeader, camera_pos_near), 64);
+        assert_eq!(offset_of!(SceneFrameHeader, view_matrix), 96);
+        assert_eq!(offset_of!(SceneFrameHeader, sun_direction), 416);
+
+        assert_eq!((size_of::<SlateCompositeDesc>(), align_of::<SlateCompositeDesc>()), (56, 8));
+        assert_eq!(offset_of!(SlateCompositeDesc, shared_handle_raw), 0);
+        assert_eq!(offset_of!(SlateCompositeDesc, scissor_rect), 24);
+        assert_eq!(offset_of!(SlateCompositeDesc, reserved), 52);
+
+        assert_eq!((size_of::<ArkWorldSubmissionC>(), align_of::<ArkWorldSubmissionC>()), (832, 8));
+        assert_eq!(offset_of!(ArkWorldSubmissionC, abi_version), 0);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, world_header), 8);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, frame_header), 72);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, camera_origin_lwc), 632);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, static_instances), 656);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, skeletal_instances), 696);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, lights), 736);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, slate_desc), 760);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, slate_rgba), 816);
         assert_eq!(offset_of!(HostTelemetry, input_ism_batches), 160);
         assert_eq!(offset_of!(HostTelemetry, upload_ms), 168);
         assert_eq!(offset_of!(HostTelemetry, cached_meshes), 176);
@@ -1592,5 +2010,141 @@ mod tests {
             assert_eq!(tel2, tel);
         }
         assert_eq!(DESTROY_COUNT.load(Ordering::SeqCst), before_destroys + 1);
+    }
+
+    #[test]
+    fn ase_live_ingress_present_unavailable_negotiates_standalone_gpu_mode() {
+        static LIVE_REJECTS: AtomicU32 = AtomicU32::new(0);
+        static STANDALONE_CREATES: AtomicU32 = AtomicU32::new(0);
+        static STANDALONE_STATICS: AtomicU32 = AtomicU32::new(0);
+        static STANDALONE_MAGIC: AtomicU32 = AtomicU32::new(0);
+
+        struct DummyHandle {
+            frames: u64,
+        }
+
+        unsafe extern "C" fn mock_abi() -> u32 {
+            HOST_ABI_VERSION
+        }
+        unsafe extern "C" fn mock_create(cfg: *const ArkHostConfigC, out: *mut *mut ArkHostHandle) -> i32 {
+            let c = unsafe { &*cfg };
+            if c.mode == HOST_LIVE_INGRESS && c.engine_flavor == ASE_ENGINE_FLAVOR {
+                LIVE_REJECTS.fetch_add(1, Ordering::SeqCst);
+                return HOST_ERR_PRESENT_UNAVAILABLE;
+            }
+            if c.mode == HOST_STANDALONE_MODE && c.engine_flavor == ASE_ENGINE_FLAVOR {
+                STANDALONE_CREATES.fetch_add(1, Ordering::SeqCst);
+                unsafe {
+                    *out = Box::into_raw(Box::new(DummyHandle { frames: 0 })).cast();
+                }
+                return ARK_HOST_OK;
+            }
+            ARK_HOST_ERR_INVALID_ARG
+        }
+        unsafe extern "C" fn mock_submit(h: *mut ArkHostHandle, world: *const c_void) -> i32 {
+            let dh = unsafe { &mut *h.cast::<DummyHandle>() };
+            let sub = unsafe { &*world.cast::<ArkWorldSubmissionC>() };
+            if sub.abi_version != HOST_ABI_VERSION {
+                return ARK_HOST_ERR_ABI_MISMATCH;
+            }
+            STANDALONE_MAGIC.store(sub.frame_header.magic, Ordering::SeqCst);
+            STANDALONE_STATICS.store(sub.static_instance_count, Ordering::SeqCst);
+            dh.frames += 1;
+            ARK_HOST_OK
+        }
+        unsafe extern "C" fn mock_render(h: *mut ArkHostHandle, out: *mut HostTelemetry) -> i32 {
+            let dh = unsafe { &*h.cast::<DummyHandle>() };
+            if !out.is_null() {
+                unsafe {
+                    *out = HostTelemetry {
+                        abi_version: HOST_ABI_VERSION,
+                        engine_flavor: ASE_ENGINE_FLAVOR,
+                        frame_index: dh.frames,
+                        gpu_enabled: 1,
+                        input_static_instances: STANDALONE_STATICS.load(Ordering::SeqCst),
+                        ..Default::default()
+                    };
+                }
+            }
+            ARK_HOST_OK
+        }
+        unsafe extern "C" fn mock_toggle(_h: *mut ArkHostHandle, _id: u8, _on: u8) -> i32 {
+            ARK_HOST_OK
+        }
+        unsafe extern "C" fn mock_tel(h: *const ArkHostHandle, out: *mut HostTelemetry) -> i32 {
+            unsafe { mock_render(h.cast_mut(), out) }
+        }
+        unsafe extern "C" fn mock_destroy(h: *mut ArkHostHandle) -> i32 {
+            if !h.is_null() {
+                drop(unsafe { Box::from_raw(h.cast::<DummyHandle>()) });
+            }
+            ARK_HOST_OK
+        }
+
+        let vt = HostVtable {
+            abi_version: mock_abi,
+            create: mock_create,
+            submit_world: mock_submit,
+            render_frame: mock_render,
+            toggle_subsystem: mock_toggle,
+            get_telemetry: mock_tel,
+            destroy: mock_destroy,
+        };
+
+        // Direct live-ingress create fails with -6 (the exact live bug observed against ark_renderer_host.dll).
+        let live_cfg = ArkHostConfigC::new_ase_live(1920, 1080, true, SubsystemId::Renderer3D.bit());
+        assert!(matches!(
+            HostSession::from_vtable(vt, None, live_cfg),
+            Err(HostLoadError::CreateFailed(HOST_ERR_PRESENT_UNAVAILABLE))
+        ));
+
+        // Negotiated create falls back cleanly to EngineFlavor::AseUe45 StandaloneGpu (mode = 0).
+        let (mut sess, fell_back) = HostSession::from_vtable_ase_negotiated(
+            vt,
+            None,
+            1920,
+            1080,
+            true,
+            SubsystemId::SceneExtraction.bit() | SubsystemId::Renderer3D.bit(),
+        )
+        .expect("negotiated fallback should succeed");
+        assert!(fell_back);
+        assert!(matches!(sess.mode(), HostSessionMode::StandaloneGpu { .. }));
+        assert!(LIVE_REJECTS.load(Ordering::SeqCst) >= 2);
+        assert_eq!(STANDALONE_CREATES.load(Ordering::SeqCst), 1);
+
+        let statics = [StaticMeshInstancePod::default(); 3];
+        let sub = LiveWorldSubmission {
+            abi_version: HOST_ABI_VERSION,
+            _pad: 0,
+            world: WorldSnapshotHeader {
+                world_ptr: 0x1000,
+                scene_ptr: 0x2000,
+                time_seconds: 12.5,
+                ..Default::default()
+            },
+            camera: CameraSnapshot {
+                origin: [1.0, 2.0, 3.0],
+                projection: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                view: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            },
+            statics: statics.as_slice().into(),
+            ism: (&[][..]).into(),
+            skeletal: (&[][..]).into(),
+            lights: (&[][..]).into(),
+            landscapes: (&[][..]).into(),
+            exe_base: 0x14000_0000,
+            water_level_z: 0.0,
+            has_water_level: 0,
+            _pad2: 0,
+        };
+        assert_eq!(sess.submit_ase_world(&sub, 1920, 1080), ARK_HOST_OK);
+        assert_eq!(STANDALONE_MAGIC.load(Ordering::SeqCst), SCENE_ABI_MAGIC);
+        assert_eq!(STANDALONE_STATICS.load(Ordering::SeqCst), 3);
+        let (rc, tel) = sess.render_frame();
+        assert_eq!(rc, ARK_HOST_OK);
+        assert_eq!(tel.engine_flavor, ASE_ENGINE_FLAVOR);
+        assert_eq!(tel.gpu_enabled, 1);
+        assert_eq!(tel.frame_index, 1);
     }
 }

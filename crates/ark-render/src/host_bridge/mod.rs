@@ -151,7 +151,17 @@ struct LiveBridgeRuntime {
     snapshot_latch: SnapshotCaptureLatch,
     exe_base: u64,
     frames_submitted: u64,
+    submit_errors: u64,
+    render_errors: u64,
+    submit_ms_sum: f64,
+    submit_ms_min: f64,
+    submit_ms_max: f64,
+    render_ms_sum: f64,
+    last_telemetry: HostTelemetry,
+    last_logged_entities: usize,
     last_host_frame_ok: bool,
+    shared_handle_probed: bool,
+    shared_handle_status: String,
 }
 
 static RUNTIME: Mutex<Option<LiveBridgeRuntime>> = Mutex::new(None);
@@ -288,9 +298,18 @@ fn try_attach_swapchain_from_rhi(rt: &mut LiveBridgeRuntime, mem: &ProcessMemory
         return;
     };
     if rt.swapchain.d3d_adapter_luid.is_zero() && rhi_snap.d3d11_device_ptr != 0 {
-        if let Ok(luid) = unsafe { query_d3d11_adapter_luid(rhi_snap.d3d11_device_ptr) } {
-            rt.swapchain.d3d_adapter_luid = luid;
-            crate::log(&format!("host_bridge: queried D3D11 adapter {luid}"));
+        match unsafe { query_d3d11_adapter_luid(rhi_snap.d3d11_device_ptr) } {
+            Ok(luid) => {
+                rt.swapchain.d3d_adapter_luid = luid;
+                let verify_res = rt.swapchain.verify_luid(luid, luid);
+                crate::log(&format!(
+                    "host_bridge: queried D3D11 adapter {luid} (arki_luid_verify={verify_res:?}, arki_dll={})",
+                    rt.swapchain.interop_session.is_some()
+                ));
+            }
+            Err(e) => {
+                crate::log(&format!("host_bridge: D3D11 adapter LUID query failed: {e}"));
+            }
         }
     }
 
@@ -302,6 +321,31 @@ fn try_attach_swapchain_from_rhi(rt: &mut LiveBridgeRuntime, mem: &ProcessMemory
     let Some(vp_snap) = read_d3d11_viewport_snapshot(mem, vp_ptr) else {
         return;
     };
+    if !rt.shared_handle_probed && vp_snap.d3d11_texture_ptr != 0 {
+        rt.shared_handle_probed = true;
+        let epoch = rt.swapchain.controller.resize_epoch();
+        let dxgi_fmt = rt.swapchain.controller.geometry().format.as_dxgi();
+        match unsafe { rt.swapchain.slate_export.export_from_snapshot_for_epoch(vp_snap, epoch, dxgi_fmt) } {
+            Ok(exported) => {
+                let handoff = exported.as_slate_handoff();
+                let km = exported.has_keyed_mutex();
+                let raw = exported.raw() as usize;
+                let reg = rt.swapchain.register_slate_handoff(handoff);
+                rt.shared_handle_status = format!("ok(handle={raw:#x}, km={km}, reg={reg:?})");
+                crate::log(&format!(
+                    "host_bridge: D3D11 shared-handle probe -> {} ({}x{}, fmt={})",
+                    rt.shared_handle_status, vp_snap.width, vp_snap.height, dxgi_fmt
+                ));
+            }
+            Err(hr) => {
+                rt.shared_handle_status = format!("non_shared_backbuffer(hr={hr:#010x})");
+                crate::log(&format!(
+                    "host_bridge: D3D11 shared-handle probe -> {} (expected on stock UE4 swapchain backbuffer; {}x{}, tex={:#x})",
+                    rt.shared_handle_status, vp_snap.width, vp_snap.height, vp_snap.d3d11_texture_ptr
+                ));
+            }
+        }
+    }
     if vp_snap.swap_chain_ptr == 0 {
         return;
     }
@@ -403,8 +447,8 @@ unsafe extern "system" fn hook_begin_rendering_view_family(
                                 if let Some(camera) =
                                     ex.read_camera_from_view_family(view_family as u64, world_hdr.scene_ptr)
                                 {
-                                    if rt.snapshot_latch.is_pending() {
-                                        if let Some(res) = rt.snapshot_latch.maybe_capture(
+                                    if rt.snapshot_latch.is_armed_for_live() {
+                                        if let Some(res) = rt.snapshot_latch.maybe_capture_live(
                                             &rt.cache,
                                             world_hdr,
                                             camera,
@@ -429,13 +473,69 @@ unsafe extern "system" fn hook_begin_rendering_view_family(
                                     }
 
                                     let sub = rt.cache.build_submission(world_hdr, camera, rt.exe_base, None);
-                                    let rc = rt.session.submit_live_world(&sub);
+                                    let geom = rt.swapchain.controller.geometry();
+                                    let t_sub = std::time::Instant::now();
+                                    let rc = rt.session.submit_ase_world(&sub, geom.width, geom.height);
+                                    let submit_ms = t_sub.elapsed().as_secs_f64() * 1000.0;
                                     if rc == ARK_HOST_OK {
                                         rt.frames_submitted += 1;
-                                        let (rrc, _tel) = rt.session.render_frame();
+                                        rt.submit_ms_sum += submit_ms;
+                                        if submit_ms < rt.submit_ms_min {
+                                            rt.submit_ms_min = submit_ms;
+                                        }
+                                        if submit_ms > rt.submit_ms_max {
+                                            rt.submit_ms_max = submit_ms;
+                                        }
+                                        let t_ren = std::time::Instant::now();
+                                        let (rrc, tel) = rt.session.render_frame();
+                                        let render_ms = t_ren.elapsed().as_secs_f64() * 1000.0;
+                                        rt.render_ms_sum += render_ms;
                                         rt.last_host_frame_ok = rrc == ARK_HOST_OK;
+                                        if rrc == ARK_HOST_OK {
+                                            rt.last_telemetry = tel;
+                                        } else {
+                                            rt.render_errors += 1;
+                                            if rt.render_errors <= 3 {
+                                                crate::log(&format!("host_bridge: ark_host_render_frame returned {rrc}"));
+                                            }
+                                        }
+                                        let total_entities = rt.cache.statics.len()
+                                            + rt.cache.ism.len()
+                                            + rt.cache.skeletal.len()
+                                            + rt.cache.lights.len()
+                                            + rt.cache.landscapes.len();
+                                        let entity_jump = rt.cache.is_discovery_complete()
+                                            && total_entities > rt.last_logged_entities;
+                                        if rt.frames_submitted == 1 || entity_jump || rt.frames_submitted % 240 == 0 {
+                                            if entity_jump {
+                                                rt.last_logged_entities = total_entities;
+                                            }
+                                            let ism_inst: u64 = rt.cache.ism.iter().map(|b| b.instance_count as u64).sum();
+                                            let sc_stats = rt.swapchain.controller.stats();
+                                            crate::log(&format!(
+                                                "host_bridge: frame=#{} submit_ms={submit_ms:.3} render_ms={render_ms:.3} host_gpu_ms={:.3} statics={} ism={} (inst={ism_inst}) skel={} lights={} land={} vis_static={} vis_skel={} draws={} luid={} arki_dll={} presents={} shared={}",
+                                                rt.frames_submitted,
+                                                rt.last_telemetry.gpu_render_ms,
+                                                rt.cache.statics.len(),
+                                                rt.cache.ism.len(),
+                                                rt.cache.skeletal.len(),
+                                                rt.cache.lights.len(),
+                                                rt.cache.landscapes.len(),
+                                                rt.last_telemetry.visible_static_instances,
+                                                rt.last_telemetry.visible_skeletal_instances,
+                                                rt.last_telemetry.indirect_draws,
+                                                rt.swapchain.d3d_adapter_luid,
+                                                rt.swapchain.interop_session.is_some(),
+                                                sc_stats.total_presents,
+                                                rt.shared_handle_status,
+                                            ));
+                                        }
                                     } else {
+                                        rt.submit_errors += 1;
                                         rt.last_host_frame_ok = false;
+                                        if rt.submit_errors <= 3 {
+                                            crate::log(&format!("host_bridge: ark_host_submit_world returned {rc}"));
+                                        }
                                     }
                                 }
                             }
@@ -467,19 +567,25 @@ pub fn install() {
     let dir = crate::exe_dir();
     let env_override = std::env::var(RUST_RENDERER_DLL_ENV).ok();
     let dll_path = resolve_host_dll_path(&dir, env_override.as_deref());
-    let cfg = ArkHostConfigC::new_ase_live(
+    let subsystem_mask = SubsystemId::SceneExtraction.bit() | SubsystemId::Renderer3D.bit();
+    let (session, used_standalone_fallback) = match HostSession::load_and_create_ase_negotiated(
+        &dll_path,
         1920,
         1080,
         true,
-        SubsystemId::SceneExtraction.bit() | SubsystemId::Renderer3D.bit(),
-    );
-    let session = match HostSession::load_and_create(&dll_path, cfg) {
-        Ok(s) => s,
+        subsystem_mask,
+    ) {
+        Ok(res) => res,
         Err(e) => {
             crate::log(&format!("host_bridge: fail-closed (stock D3D11 preserved): {e}"));
             return;
         }
     };
+    if used_standalone_fallback {
+        crate::log(
+            "host_bridge: ark_renderer_host.dll returned HOST_ERR_PRESENT_UNAVAILABLE (-6) for ASE live_ingress; negotiated EngineFlavor::AseUe45 standalone_gpu (mode=0)",
+        );
+    }
 
     // Optional external `ark_swapchain_interop.dll` ('ARKI'); if absent, built-in
     // `PresentHookController` handles lock-free swapchain coordination seamlessly.
@@ -538,6 +644,7 @@ pub fn install() {
         return;
     }
 
+    let host_mode = session.mode().label();
     let snapshot_latch = SnapshotCaptureLatch::from_env();
     let snap_armed = snapshot_latch.is_pending();
     if let Ok(mut guard) = RUNTIME.lock() {
@@ -549,12 +656,22 @@ pub fn install() {
             snapshot_latch,
             exe_base: base as u64,
             frames_submitted: 0,
+            submit_errors: 0,
+            render_errors: 0,
+            submit_ms_sum: 0.0,
+            submit_ms_min: f64::INFINITY,
+            submit_ms_max: 0.0,
+            render_ms_sum: 0.0,
+            last_telemetry: HostTelemetry::default(),
+            last_logged_entities: 0,
             last_host_frame_ok: true,
+            shared_handle_probed: false,
+            shared_handle_status: String::from("pending"),
         });
     }
     INSTALLED.store(true, Ordering::Release);
     crate::log(&format!(
-        "host_bridge: active (EngineFlavor::AseUe45={}, ABI={}, dll={}, hooks={}, snapshot_armed={})",
+        "host_bridge: active (EngineFlavor::AseUe45={}, ABI={}, mode={host_mode}, dll={}, hooks={}, snapshot_armed={})",
         ASE_ENGINE_FLAVOR,
         HOST_ABI_VERSION,
         dll_path.display(),
@@ -573,13 +690,30 @@ pub fn on_deactivate() {
     PRESENT_BACKBUFFER_INDEX.store(0, Ordering::Release);
     if let Ok(mut guard) = RUNTIME.lock() {
         if let Some(mut rt) = guard.take() {
-            rt.swapchain.shutdown();
+            let sc_stats = rt.swapchain.controller.stats();
             let submitted = rt.frames_submitted;
+            let avg_submit = if submitted > 0 { rt.submit_ms_sum / submitted as f64 } else { 0.0 };
+            let min_submit = if submitted > 0 { rt.submit_ms_min } else { 0.0 };
+            let avg_render = if submitted > 0 { rt.render_ms_sum / submitted as f64 } else { 0.0 };
+            let ism_inst: u64 = rt.cache.ism.iter().map(|b| b.instance_count as u64).sum();
+            let summary = format!(
+                "host_bridge: cleanly destroyed after {submitted} submitted frame(s) (submit_ms avg={avg_submit:.3} min={min_submit:.3} max={:.3}, render_ms avg={avg_render:.3}, err=sub:{}/ren:{}, statics={}, ism={} [inst={ism_inst}], skel={}, lights={}, land={}, luid={}, arki_dll={}, presents={}, shared={}",
+                rt.submit_ms_max,
+                rt.submit_errors,
+                rt.render_errors,
+                rt.cache.statics.len(),
+                rt.cache.ism.len(),
+                rt.cache.skeletal.len(),
+                rt.cache.lights.len(),
+                rt.cache.landscapes.len(),
+                rt.swapchain.d3d_adapter_luid,
+                rt.swapchain.interop_session.is_some(),
+                sc_stats.total_presents,
+                rt.shared_handle_status,
+            );
+            rt.swapchain.shutdown();
             drop(rt);
-            crate::log(&format!(
-                "host_bridge: cleanly destroyed after {submitted} submitted frame(s) (live_handles={})",
-                live_win32_handle_count()
-            ));
+            crate::log(&format!("{summary}, live_handles={})", live_win32_handle_count()));
         }
     }
 }

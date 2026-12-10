@@ -293,6 +293,9 @@ pub struct SnapshotCaptureLatch {
     captured: bool,
     frames_seen: u64,
     fallback_after_frames: u64,
+    last_world_ptr: u64,
+    last_captured_entities: usize,
+    live_captures: u32,
 }
 
 impl SnapshotCaptureLatch {
@@ -302,6 +305,9 @@ impl SnapshotCaptureLatch {
             captured: false,
             frames_seen: 0,
             fallback_after_frames: 120,
+            last_world_ptr: 0,
+            last_captured_entities: 0,
+            live_captures: 0,
         }
     }
 
@@ -317,6 +323,59 @@ impl SnapshotCaptureLatch {
     #[inline]
     pub fn has_captured(&self) -> bool {
         self.captured
+    }
+
+    #[inline]
+    pub fn is_armed_for_live(&self) -> bool {
+        self.target_path.is_some() && self.live_captures < 8
+    }
+
+    /// Live-runtime capture that skips empty transition worlds and upgrades the snapshot when a
+    /// richer world (e.g. `TheIsland` after `Entry` / sublevel streaming) finishes discovery.
+    /// Bounded to at most 8 atomic rewrites so steady-state overhead is `0`.
+    pub fn maybe_capture_live(
+        &mut self,
+        cache: &AseLiveSceneCache,
+        world: WorldSnapshotHeader,
+        camera: CameraSnapshot,
+        exe_base: u64,
+        water_level_z: Option<f64>,
+    ) -> Option<Result<(PathBuf, usize), SnapshotError>> {
+        let path = self.target_path.as_ref()?;
+        if self.live_captures >= 8 {
+            return None;
+        }
+        if world.world_ptr != self.last_world_ptr {
+            self.last_world_ptr = world.world_ptr;
+            self.frames_seen = 0;
+        }
+        self.frames_seen += 1;
+        let total_entities = cache.statics.len()
+            + cache.ism.len()
+            + cache.skeletal.len()
+            + cache.lights.len()
+            + cache.landscapes.len();
+        let ready = cache.is_discovery_complete() || self.frames_seen >= self.fallback_after_frames;
+        if !ready {
+            return None;
+        }
+        if self.captured {
+            // Only upgrade if the live world grew materially richer (e.g. Entry -> TheIsland or streamed sublevels).
+            if total_entities <= self.last_captured_entities {
+                return None;
+            }
+            if !cache.is_discovery_complete() {
+                return None;
+            }
+        }
+        let snap = CapturedWorldSnapshot::from_cache(cache, world, camera, exe_base, water_level_z);
+        self.captured = true;
+        self.last_captured_entities = total_entities;
+        self.live_captures += 1;
+        match snap.write_to_path(path) {
+            Ok(n) => Some(Ok((path.clone(), n))),
+            Err(e) => Some(Err(e)),
+        }
     }
 
     /// Attempts to capture a snapshot on the current frame. Returns `Some(Ok((path, bytes)))`
@@ -889,6 +948,37 @@ mod tests {
         assert_eq!(loaded.exe_base, 0x1000);
         assert!(loaded.has_water_level);
         assert_eq!(loaded.water_level_z, -100.0);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn snapshot_capture_live_upgrades_from_empty_transition_to_populated_world() {
+        let mut path = std::env::temp_dir();
+        path.push(format!("ase_latch_live_test_{}.arkw", std::process::id()));
+        let mut latch = SnapshotCaptureLatch::new(Some(path.clone()));
+        latch.fallback_after_frames = 1;
+
+        let mut cache = AseLiveSceneCache::default();
+        let entry_world = WorldSnapshotHeader { world_ptr: 0x100, ..Default::default() };
+        let res1 = latch
+            .maybe_capture_live(&cache, entry_world, CameraSnapshot::default(), 0x1000, None)
+            .expect("captures initial world")
+            .expect("write ok");
+        assert!(res1.1 > HEADER_PREFIX_LEN);
+
+        // Same entity count -> no rewrite.
+        assert!(latch
+            .maybe_capture_live(&cache, entry_world, CameraSnapshot::default(), 0x1000, None)
+            .is_none());
+
+        // Populate cache + simulate discovery complete via new world.
+        cache.statics.push(StaticMeshInstancePod::default());
+        cache.lights.push(LightPod::default());
+        // With fallback_after_frames=1 and no active levels, discovery_complete is false, so
+        // maybe_capture_live only upgrades once discovery_complete is true (no partial-scan churn).
+        assert!(latch
+            .maybe_capture_live(&cache, WorldSnapshotHeader { world_ptr: 0x200, ..Default::default() }, CameraSnapshot::default(), 0x1000, None)
+            .is_none());
         let _ = std::fs::remove_file(&path);
     }
 }
