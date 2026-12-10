@@ -1,6 +1,26 @@
 // runtime.rs — Read-only live frame/VRAM/.pdata telemetry worker for ArkAscended.exe (UE 5.8.3 BuildID 26821536).
 // Starts lazily outside DllMain loader lock on first VERSION.dll proxy call. Zero code patching in ArkAscended.exe.
 
+/// Process-env marker set once the first payload generation has opened `ASA_PROF_OUT`.
+pub(crate) const PROF_OUT_OPENED_ENV: &str = "ASA_PROF_OUT_OPENED";
+
+/// Only the first payload generation of a process truncates the telemetry log; hot-reloads append.
+#[inline]
+pub(crate) const fn prof_out_should_truncate(first_generation_in_process: bool) -> bool {
+    first_generation_in_process
+}
+
+#[cfg(test)]
+mod prof_out_tests {
+    use super::prof_out_should_truncate;
+
+    #[test]
+    fn hot_reloaded_generations_append_instead_of_wiping_the_session_log() {
+        assert!(prof_out_should_truncate(true), "fresh process starts a clean log");
+        assert!(!prof_out_should_truncate(false), "gen 2+ must append (old behaviour wiped phase A)");
+    }
+}
+
 #[cfg(windows)]
 mod win_runtime {
     use std::ffi::c_void;
@@ -12,6 +32,7 @@ mod win_runtime {
     use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
+    use super::{PROF_OUT_OPENED_ENV, prof_out_should_truncate};
     use crate::hooks::{read_telemetry_snapshot, refresh_readonly_cvar_snapshot, take_cvar_drifts};
     use crate::invariants::{InvariantCheckInput, check_and_emit_global};
     use crate::mem_audit::{
@@ -298,10 +319,24 @@ mod win_runtime {
         if let Some(parent) = out_path.parent() {
             let _ = create_dir_all(parent);
         }
-        let mut log_file = match OpenOptions::new().create(true).write(true).truncate(true).open(&out_path) {
+        // First payload generation in this process starts a fresh log; hot-reloaded generations append so
+        // one live session keeps every phase (A/B grinds count `prof_init` lines as re-attach events).
+        // The marker lives in the process env, which survives `FreeLibrary` of the old payload.
+        let first_gen = std::env::var_os(PROF_OUT_OPENED_ENV).is_none();
+        let mut opts = OpenOptions::new();
+        opts.create(true);
+        if prof_out_should_truncate(first_gen) {
+            opts.write(true).truncate(true);
+        } else {
+            opts.append(true);
+        }
+        let mut log_file = match opts.open(&out_path) {
             Ok(f) => f,
             Err(_) => return,
         };
+        if first_gen {
+            unsafe { std::env::set_var(PROF_OUT_OPENED_ENV, "1") };
+        }
 
         let init_snap = read_telemetry_snapshot();
         let init_vucas = read_vucas_stats();
