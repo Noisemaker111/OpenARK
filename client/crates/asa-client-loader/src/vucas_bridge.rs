@@ -4,11 +4,13 @@
 // In-flight `ReadFile` calls drain cleanly before v1 detaches and seamlessly resume on v2 once v2 attaches.
 
 use std::ffi::c_void;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::host_abi::{VucasProbeSizeFn, VucasReadAtFn};
+use crate::local_cas::{LocalCasOutcome, LocalCasReader};
 use crate::win32::{GetModuleHandleW, PAGE_READWRITE, SetEvent, SetLastError, VirtualProtect};
 
 pub const DEFAULT_VIRTUAL_UCAS_FILE: &str = "pakchunk99-Windows.ucas";
@@ -129,13 +131,79 @@ struct RegisteredReader {
     probe_size: Option<VucasProbeSizeFn>,
 }
 
+/// Lock-free 512-sample microsecond latency ring for direct CAS vs HTTP fallback telemetry.
+struct LatencyRing {
+    samples: [AtomicU64; 512],
+    cursor: AtomicUsize,
+}
+
+impl LatencyRing {
+    fn new() -> Self {
+        Self {
+            samples: std::array::from_fn(|_| AtomicU64::new(0)),
+            cursor: AtomicUsize::new(0),
+        }
+    }
+
+    #[inline]
+    fn record(&self, us: u64) {
+        let idx = self.cursor.fetch_add(1, Ordering::Relaxed) & 511;
+        self.samples[idx].store(us, Ordering::Relaxed);
+    }
+
+    fn reset(&self) {
+        self.cursor.store(0, Ordering::Release);
+        for s in &self.samples {
+            s.store(0, Ordering::Relaxed);
+        }
+    }
+
+    fn percentiles(&self) -> (u64, u64) {
+        let count = self.cursor.load(Ordering::Acquire).min(512);
+        if count == 0 {
+            return (0, 0);
+        }
+        let mut buf = [0u64; 512];
+        for (i, dst) in buf[..count].iter_mut().enumerate() {
+            *dst = self.samples[i].load(Ordering::Relaxed);
+        }
+        buf[..count].sort_unstable();
+        let p50 = buf[count / 2];
+        let p95 = buf[((count * 95) / 100).min(count - 1)];
+        (p50, p95)
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LocalCasStats {
+    pub cas_direct_hits: u64,
+    pub cas_direct_bytes: u64,
+    pub http_fallback_reads: u64,
+    pub http_fallback_bytes: u64,
+    pub cas_p50_us: u64,
+    pub cas_p95_us: u64,
+    pub http_p50_us: u64,
+    pub http_p95_us: u64,
+    pub cas_reloads: u64,
+    pub cas_resident_blocks: u64,
+}
+
 /// Persistent handle table & reader bridge owned by `asa-client-loader` across payload reloads.
 pub struct PersistentVucasBridge {
     target_filename: RwLock<String>,
     cached_size: AtomicU64,
     handles: RwLock<Vec<HandleSlot>>,
     reader: RwLock<Option<RegisteredReader>>,
+    local_cas: RwLock<Option<Arc<LocalCasReader>>>,
+    overlay_range: RwLock<Option<(u64, u64)>>,
     swapping: (Mutex<bool>, Condvar),
+    cas_direct_hits: AtomicU64,
+    cas_direct_bytes: AtomicU64,
+    http_fallback_reads: AtomicU64,
+    http_fallback_bytes: AtomicU64,
+    cas_latency: LatencyRing,
+    http_latency: LatencyRing,
 }
 
 impl Default for PersistentVucasBridge {
@@ -151,7 +219,15 @@ impl PersistentVucasBridge {
             cached_size: AtomicU64::new(explicit_size),
             handles: RwLock::new(vec![HandleSlot::inactive()]),
             reader: RwLock::new(None),
+            local_cas: RwLock::new(None),
+            overlay_range: RwLock::new(None),
             swapping: (Mutex::new(false), Condvar::new()),
+            cas_direct_hits: AtomicU64::new(0),
+            cas_direct_bytes: AtomicU64::new(0),
+            http_fallback_reads: AtomicU64::new(0),
+            http_fallback_bytes: AtomicU64::new(0),
+            cas_latency: LatencyRing::new(),
+            http_latency: LatencyRing::new(),
         }
     }
 
@@ -162,6 +238,134 @@ impl PersistentVucasBridge {
         if explicit_size > 0 {
             self.cached_size.store(explicit_size, Ordering::Release);
         }
+    }
+
+    /// Attach an in-process read-only local CAS fast-path (`MapViewOfFile`) for zero-IPC streaming reads.
+    /// Must be called strictly outside `DllMain` loader lock.
+    pub fn configure_local_cas(
+        &self,
+        cache_dir: &Path,
+        utoc_path: &Path,
+        container_name: Option<&str>,
+    ) -> Result<(), String> {
+        let explicit_size = self.cached_size.load(Ordering::Acquire);
+        let reader = LocalCasReader::open(cache_dir, utoc_path, container_name, explicit_size)?;
+        let sz = reader.virtual_ucas_size();
+        if explicit_size == 0 && sz > 0 {
+            self.cached_size.store(sz, Ordering::Release);
+        }
+        if let Ok(mut g) = self.local_cas.write() {
+            *g = Some(Arc::new(reader));
+        }
+        Ok(())
+    }
+
+    pub fn clear_local_cas(&self) {
+        if let Ok(mut g) = self.local_cas.write() {
+            *g = None;
+        }
+        if let Ok(mut g) = self.overlay_range.write() {
+            *g = None;
+        }
+    }
+
+    pub fn set_overlay_range(&self, start: u64, len: u64) {
+        if let Ok(mut g) = self.overlay_range.write() {
+            *g = if len > 0 {
+                Some((start, start.saturating_add(len)))
+            } else {
+                None
+            };
+        }
+    }
+
+    /// Initialize local CAS fast-path + optional overlay bypass from env vars (strictly outside `DllMain`).
+    pub fn init_local_cas_from_env(&self) -> bool {
+        let cache_dir = std::env::var("ASA_VIRTUAL_UCAS_CACHE_DIR")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let utoc_path = std::env::var("ASA_VIRTUAL_UCAS_UTOC_PATH")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        if let (Some(ov_path), Some(ov_off)) = (
+            std::env::var("ASA_VIRTUAL_UCAS_OVERLAY_PATH")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            std::env::var("ASA_VIRTUAL_UCAS_OVERLAY_OFFSET")
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok()),
+        ) {
+            if let Ok(meta) = std::fs::metadata(&ov_path) {
+                self.set_overlay_range(ov_off, meta.len());
+            } else {
+                // Conservative bypass from `ov_off` onward if metadata unreadable.
+                self.set_overlay_range(ov_off, u64::MAX.saturating_sub(ov_off));
+            }
+        }
+
+        let (Some(cdir), Some(upath)) = (cache_dir, utoc_path) else {
+            return false;
+        };
+        let target_stem = self
+            .target_filename
+            .read()
+            .ok()
+            .and_then(|f| f.strip_suffix(".ucas").or_else(|| f.strip_suffix(".UCAS")).map(str::to_string));
+        match self.configure_local_cas(Path::new(&cdir), Path::new(&upath), target_stem.as_deref()) {
+            Ok(()) => true,
+            Err(e) => {
+                crate::log(&format!("local CAS fast-path init skipped: {e}"));
+                false
+            }
+        }
+    }
+
+    pub fn cas_stats(&self) -> LocalCasStats {
+        let (cas_p50_us, cas_p95_us) = self.cas_latency.percentiles();
+        let (http_p50_us, http_p95_us) = self.http_latency.percentiles();
+        let (cas_reloads, cas_resident_blocks) = self
+            .local_cas
+            .read()
+            .ok()
+            .and_then(|g| g.as_ref().map(|c| (c.reload_count(), c.resident_blocks() as u64)))
+            .unwrap_or((0, 0));
+        LocalCasStats {
+            cas_direct_hits: self.cas_direct_hits.load(Ordering::Acquire),
+            cas_direct_bytes: self.cas_direct_bytes.load(Ordering::Acquire),
+            http_fallback_reads: self.http_fallback_reads.load(Ordering::Acquire),
+            http_fallback_bytes: self.http_fallback_bytes.load(Ordering::Acquire),
+            cas_p50_us,
+            cas_p95_us,
+            http_p50_us,
+            http_p95_us,
+            cas_reloads,
+            cas_resident_blocks,
+        }
+    }
+
+    pub fn reset_cas_stats(&self) {
+        self.cas_direct_hits.store(0, Ordering::Release);
+        self.cas_direct_bytes.store(0, Ordering::Release);
+        self.http_fallback_reads.store(0, Ordering::Release);
+        self.http_fallback_bytes.store(0, Ordering::Release);
+        self.cas_latency.reset();
+        self.http_latency.reset();
+    }
+
+    #[inline]
+    fn overlaps_overlay(&self, offset: u64, len: u64) -> bool {
+        let Ok(g) = self.overlay_range.read() else {
+            return false;
+        };
+        let Some((ov_start, ov_end)) = *g else {
+            return false;
+        };
+        let req_end = offset.saturating_add(len);
+        offset < ov_end && req_end > ov_start
     }
 
     pub fn matches_path(&self, path: &str) -> bool {
@@ -299,6 +503,15 @@ impl PersistentVucasBridge {
         if existing > 0 {
             return Ok(existing);
         }
+        if let Ok(g) = self.local_cas.read() {
+            if let Some(ref cas) = *g {
+                let sz = cas.virtual_ucas_size();
+                if sz > 0 {
+                    self.cached_size.store(sz, Ordering::Release);
+                    return Ok(sz);
+                }
+            }
+        }
         self.wait_while_swapping();
         let guard = self.reader.read().map_err(|_| WIN32_ERROR_READ_FAULT)?;
         let Some(rdr) = *guard else {
@@ -361,6 +574,29 @@ impl PersistentVucasBridge {
         if dst.is_empty() {
             return Ok(Some(0));
         }
+
+        // Fast-path: zero-IPC in-process read-only `MapViewOfFile` local CAS read (bypasses localhost HTTP
+        // AND stays uninterrupted even while payload v1 -> v2 is hot-swapping!).
+        if !self.overlaps_overlay(offset, dst.len() as u64) {
+            let cas_opt = self.local_cas.read().ok().and_then(|g| g.clone());
+            if let Some(cas) = cas_opt {
+                let t0 = Instant::now();
+                match cas.try_read_range(offset, dst) {
+                    LocalCasOutcome::Hit(n) => {
+                        let us = t0.elapsed().as_micros() as u64;
+                        self.cas_direct_hits.fetch_add(1, Ordering::Relaxed);
+                        self.cas_direct_bytes.fetch_add(n as u64, Ordering::Relaxed);
+                        self.cas_latency.record(us);
+                        return Ok(Some(n));
+                    }
+                    LocalCasOutcome::Eof => return Ok(None),
+                    LocalCasOutcome::Miss => {}
+                }
+            }
+        }
+
+        // Fallback: localhost HTTP/1.1 Range proxy (`127.0.0.1:8088`) for cold cache misses / overlays.
+        let t0 = Instant::now();
         self.wait_while_swapping();
         let guard = self.reader.read().map_err(|_| WIN32_ERROR_READ_FAULT)?;
         let Some(rdr) = *guard else {
@@ -377,6 +613,11 @@ impl PersistentVucasBridge {
             )
         };
         if rc == 0 {
+            let us = t0.elapsed().as_micros() as u64;
+            self.http_fallback_reads.fetch_add(1, Ordering::Relaxed);
+            self.http_fallback_bytes
+                .fetch_add(bytes_read as u64, Ordering::Relaxed);
+            self.http_latency.record(us);
             Ok(Some(bytes_read))
         } else if rc == 1 {
             Ok(None) // EOF

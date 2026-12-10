@@ -763,6 +763,8 @@ export function buildClientLaunchSpec(opts: LaunchOptions, virtualUcasSize?: num
   if (opts.virtualUcas) {
     env.ASA_VIRTUAL_UCAS_URL = `http://127.0.0.1:${opts.proxyPort}/ucas/${opts.containerName}`;
     env.ASA_VIRTUAL_UCAS_FILE = opts.virtualFile;
+    env.ASA_VIRTUAL_UCAS_CACHE_DIR = opts.cacheDir;
+    env.ASA_VIRTUAL_UCAS_UTOC_PATH = opts.utocPath;
     if (virtualUcasSize && virtualUcasSize > 0) {
       env.ASA_VIRTUAL_UCAS_SIZE = String(virtualUcasSize);
     }

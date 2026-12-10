@@ -15,6 +15,8 @@ use std::time::Instant;
 pub mod hook_registry;
 pub mod host_abi;
 pub mod lifecycle;
+pub mod local_cas;
+pub mod mem_fixes;
 pub mod version_proxy;
 pub mod vucas_bridge;
 mod win32;
@@ -177,7 +179,8 @@ pub extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *mut c_v
         unsafe { DisableThreadLibraryCalls(module) };
         BOOT.get_or_init(Instant::now);
         if check_gate_in_process() == GateDecision::Allowed {
-            // Strictly loader-lock safe: memory-only IAT + 14-byte entry trampoline (zero DLL loads/threads/I/O).
+            // Strictly loader-lock safe: memory-only PE boot patches + IAT + 14-byte entry trampoline (zero DLL loads/threads/I/O).
+            mem_fixes::ensure_installed_in_dllmain();
             vucas_bridge::ensure_iat_installed_in_dllmain();
             install_entry_trampoline();
         }
@@ -212,4 +215,20 @@ pub extern "C" fn asa_client_loader_unload_payload() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn asa_client_loader_generation() -> u32 {
     lifecycle::current_generation()
+}
+
+/// Exported C-ABI helper returning the exact count of pre-boot PE `mem_fixes` applied in `DllMain`.
+#[unsafe(no_mangle)]
+pub extern "C" fn asa_loader_mem_patches_applied() -> u32 {
+    mem_fixes::mem_patches_applied()
+}
+
+/// Exported C-ABI helper returning live local CAS fast-path vs HTTP fallback telemetry counters.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asa_loader_vucas_cas_stats(out: *mut vucas_bridge::LocalCasStats) -> i32 {
+    if out.is_null() {
+        return -1;
+    }
+    unsafe { *out = vucas_bridge::bridge().cas_stats() };
+    0
 }

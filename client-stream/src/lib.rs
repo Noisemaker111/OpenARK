@@ -149,6 +149,11 @@ mod tests {
             assert_eq!(lru.metrics.compactions, 1);
             assert_eq!(lru.metrics.cas_file_bytes, 160);
             lru.flush_index().unwrap();
+            let bin_bytes = std::fs::read(dir.join("lru_index.bin")).expect("lru_index.bin written");
+            assert!(bin_bytes.len() > 48);
+            assert_eq!(&bin_bytes[0..8], b"ASACAS01");
+            assert_eq!(u32::from_le_bytes(bin_bytes[8..12].try_into().unwrap()), 1);
+            assert_eq!(u32::from_le_bytes(bin_bytes[12..16].try_into().unwrap()), 2);
         }
 
         // Reopen from disk (simulates process restart) and verify warm disk hits with BLAKE3-160 check

@@ -328,6 +328,9 @@ fn read_ucas_range_resolved(
                 let _ = guard.insert(&container.name, bi as u32, slice);
                 copy_block_overlap(&mut out, start, end, blk_off, slice);
             }
+            if guard.has_unflushed_bin_entries() {
+                let _ = guard.flush_bin_index();
+            }
         }
     }
 
