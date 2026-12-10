@@ -440,6 +440,9 @@ unsafe extern "system" fn hook_begin_rendering_view_family(
                     if world_ptr != 0 {
                         if rt.classes.is_none() {
                             rt.classes = unsafe { AseComponentClasses::resolve_live(rt.exe_base as usize) };
+                            if rt.cache.globals.gnames_ptr == 0 && rt.cache.globals.guobject_array_ptr == 0 {
+                                rt.cache.globals = unsafe { AseRuntimeGlobals::resolve_live(rt.exe_base as usize) };
+                            }
                         }
                         if let Some(classes) = rt.classes {
                             let ex = AseSceneExtractor::new(&mem);
@@ -457,13 +460,19 @@ unsafe extern "system" fn hook_begin_rendering_view_family(
                                         ) {
                                             match res {
                                                 Ok((p, bytes)) => crate::log(&format!(
-                                                    "host_bridge: captured ASE world snapshot -> {} ({bytes} B; statics={}, ism={}, skel={}, lights={}, land={})",
+                                                    "host_bridge: captured ASE world snapshot -> {} ({bytes} B; statics={}, ism={}, skel={}, lights={}, land={}, mats={}, tex={} [{} B], land_layers={}, bones={}, skel_lods={})",
                                                     p.display(),
                                                     rt.cache.statics.len(),
                                                     rt.cache.ism.len(),
                                                     rt.cache.skeletal.len(),
                                                     rt.cache.lights.len(),
-                                                    rt.cache.landscapes.len()
+                                                    rt.cache.landscapes.len(),
+                                                    rt.cache.materials.len(),
+                                                    rt.cache.textures.len(),
+                                                    rt.cache.texture_bytes.len(),
+                                                    rt.cache.landscape_layers.len(),
+                                                    rt.cache.skeletal_bones.len(),
+                                                    rt.cache.skeletal_lods.len(),
                                                 )),
                                                 Err(e) => crate::log(&format!(
                                                     "host_bridge: snapshot capture failed: {e}"
@@ -472,10 +481,14 @@ unsafe extern "system" fn hook_begin_rendering_view_family(
                                         }
                                     }
 
-                                    let sub = rt.cache.build_submission(world_hdr, camera, rt.exe_base, None);
+                                    let parity_sub = rt.cache.build_parity_submission(world_hdr, camera, rt.exe_base, None);
                                     let geom = rt.swapchain.controller.geometry();
                                     let t_sub = std::time::Instant::now();
-                                    let rc = rt.session.submit_ase_world(&sub, geom.width, geom.height);
+                                    let rc = if let Some(prc) = rt.session.submit_ase_parity(&parity_sub) {
+                                        prc
+                                    } else {
+                                        rt.session.submit_ase_world(&parity_sub.base, geom.width, geom.height)
+                                    };
                                     let submit_ms = t_sub.elapsed().as_secs_f64() * 1000.0;
                                     if rc == ARK_HOST_OK {
                                         rt.frames_submitted += 1;
@@ -514,7 +527,7 @@ unsafe extern "system" fn hook_begin_rendering_view_family(
                                             let sc_stats = rt.swapchain.controller.stats();
                                             let sl = rt.cache.scene_lighting;
                                             crate::log(&format!(
-                                                "host_bridge: frame=#{} submit_ms={submit_ms:.3} render_ms={render_ms:.3} host_gpu_ms={:.3} statics={} ism={} (inst={ism_inst}) skel={} lights={} land={} vis_static={} vis_skel={} draws={} light_flags={:#x} sun_int={:.2} sky_int={:.2} fog={:.4} luid={} arki_dll={} presents={} shared={}",
+                                                "host_bridge: frame=#{} submit_ms={submit_ms:.3} render_ms={render_ms:.3} host_gpu_ms={:.3} statics={} ism={} (inst={ism_inst}) skel={} lights={} land={} mats={} tex={} land_layers={} bones={} vis_static={} vis_skel={} draws={} light_flags={:#x} sun_int={:.2} sky_int={:.2} fog={:.4} luid={} arki_dll={} presents={} shared={}",
                                                 rt.frames_submitted,
                                                 rt.last_telemetry.gpu_render_ms,
                                                 rt.cache.statics.len(),
@@ -522,6 +535,10 @@ unsafe extern "system" fn hook_begin_rendering_view_family(
                                                 rt.cache.skeletal.len(),
                                                 rt.cache.lights.len(),
                                                 rt.cache.landscapes.len(),
+                                                rt.cache.materials.len(),
+                                                rt.cache.textures.len(),
+                                                rt.cache.landscape_layers.len(),
+                                                rt.cache.skeletal_bones.len(),
                                                 rt.last_telemetry.visible_static_instances,
                                                 rt.last_telemetry.visible_skeletal_instances,
                                                 rt.last_telemetry.indirect_draws,
@@ -783,6 +800,20 @@ mod tests {
         assert!(rs::FD3D11Viewport >= 0xC0);
         assert!(rs::USkyLightComponent > 0x300);
         assert!(rs::UExponentialHeightFogComponent > 0x200);
+        assert!(rs::ALandscapeProxy > 0x600);
+        assert!(rs::USkeletalMesh > 0x200);
+        assert!(rs::FSkeletalMeshResource >= 64);
+        assert!(rs::FStaticLODModel >= 500);
+        assert_eq!(rs::FScalarParameterValue, 28);
+        assert_eq!(rs::FVectorParameterValue, 40);
+        assert_eq!(rs::FTextureParameterValue, 32);
+        assert_eq!(rs::FWeightmapLayerAllocationInfo, 24);
+        assert_eq!(rs::FName, 8);
+        assert_eq!(rs::FWeakObjectPtr, 8);
+        assert_eq!(rs::FUObjectItem, 16);
+        assert_ne!(rr::FName_GetNames, 0);
+        assert_ne!(rr::GUObjectArray, 0);
+        assert_ne!(rr::ALandscapeProxy_ZConstructClass, 0);
         for hook in ASE_BRIDGE_HOOKS {
             assert_ne!(hook.rva, 0, "PDB-generated RVA for {} must be non-zero", hook.name);
             assert!(hook.mangled.starts_with('?'));

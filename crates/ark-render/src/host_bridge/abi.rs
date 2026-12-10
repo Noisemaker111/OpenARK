@@ -31,6 +31,35 @@ pub const SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD: u32 = 1 << 3;
 pub const SCENE_LIGHTING_HAS_HEIGHT_FOG: u32 = 1 << 4;
 pub const SCENE_LIGHTING_HAS_POST_PROCESS: u32 = 1 << 5;
 pub const SCENE_LIGHTING_HAS_WATER_LEVEL: u32 = 1 << 6;
+/// Bitflags packed into [`SkeletalMeshPod::_pad`] matching `ark_ue_bridge::extract::SKEL_FLAG_*`.
+pub const SKEL_FLAG_OWNER_NO_SEE: u8 = 1 << 0;
+pub const SKEL_FLAG_ONLY_OWNER_SEE: u8 = 1 << 1;
+
+/// FourCC magic `'ARKP'` & version identifying ASE UE 4.5 visual-parity extension payloads
+/// (materials, resident texture mips, landscape surfaces/layers, skeletal LOD0 & bone matrices)
+/// that accompany the byte-exact 648-byte ABI-3 [`LiveWorldSubmission`].
+pub const ASE_PARITY_MAGIC: u32 = u32::from_le_bytes(*b"ARKP");
+pub const ASE_PARITY_VERSION: u32 = 1;
+
+/// Bitflags in [`AseMaterialPbrPod::param_flags`] reporting which PBR overrides were resolved
+/// from `UMaterialInstance` / `UMaterial` parent chains.
+pub const ASE_MAT_IS_INSTANCE: u32 = 1 << 0;
+pub const ASE_MAT_OVERRIDES_BASE_PROPERTIES: u32 = 1 << 1;
+pub const ASE_MAT_HAS_BASE_COLOR_TINT: u32 = 1 << 2;
+pub const ASE_MAT_HAS_EMISSIVE_COLOR: u32 = 1 << 3;
+pub const ASE_MAT_HAS_SUBSURFACE_COLOR: u32 = 1 << 4;
+pub const ASE_MAT_HAS_ROUGHNESS_SCALAR: u32 = 1 << 5;
+pub const ASE_MAT_HAS_METALLIC_SCALAR: u32 = 1 << 6;
+pub const ASE_MAT_HAS_EMISSIVE_INTENSITY: u32 = 1 << 7;
+pub const ASE_MAT_HAS_NORMAL_STRENGTH: u32 = 1 << 8;
+
+/// Source of live skeletal skinning matrices in [`AseSkeletalSkinningPod::source_kind`].
+pub const ASE_SKEL_BONE_SRC_NONE: u8 = 0;
+pub const ASE_SKEL_BONE_SRC_SPACE_BASES: u8 = 1;
+pub const ASE_SKEL_BONE_SRC_CACHED_SPACE_BASES: u8 = 2;
+pub const ASE_SKEL_BONE_SRC_MASTER_POSE: u8 = 3;
+pub const ASE_SKEL_BONE_SRC_GPU_SKIN_REF_TO_LOCAL: u8 = 4;
+
 pub const SCENE_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKR");
 pub const SCENE_ABI_VERSION: u32 = 1;
 pub const DEFAULT_STANDALONE_MAX_STATICS: u32 = 65_536;
@@ -412,6 +441,224 @@ pub struct LiveWorldSubmission {
     pub scene_lighting: LiveSceneLightingPod,
 }
 
+/// Resolved ASE UE 4.5 PBR material parameter snapshot extracted from a `UMaterialInstance` /
+/// `UMaterial` parent chain (`152` bytes, 8-byte aligned).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AseMaterialPbrPod {
+    pub material_ptr: u64,
+    pub parent_material_ptr: u64,
+    pub root_material_ptr: u64,
+    pub albedo_texture_ptr: u64,
+    pub normal_texture_ptr: u64,
+    pub orm_texture_ptr: u64,
+    pub emissive_texture_ptr: u64,
+    pub subsurface_texture_ptr: u64,
+    pub base_color_tint: [f32; 4],
+    pub emissive_color: [f32; 4],
+    pub subsurface_color: [f32; 4],
+    pub roughness_scalar: f32,
+    pub metallic_scalar: f32,
+    pub emissive_intensity: f32,
+    pub normal_strength: f32,
+    pub opacity_mask_clip_value: f32,
+    pub material_domain: u8,
+    pub blend_mode: u8,
+    pub shading_model: u8,
+    pub two_sided: u8,
+    pub scalar_param_count: u32,
+    pub vector_param_count: u32,
+    pub texture_param_count: u32,
+    pub param_flags: u32,
+}
+
+impl Default for AseMaterialPbrPod {
+    fn default() -> Self {
+        Self {
+            material_ptr: 0,
+            parent_material_ptr: 0,
+            root_material_ptr: 0,
+            albedo_texture_ptr: 0,
+            normal_texture_ptr: 0,
+            orm_texture_ptr: 0,
+            emissive_texture_ptr: 0,
+            subsurface_texture_ptr: 0,
+            base_color_tint: [1.0, 1.0, 1.0, 1.0],
+            emissive_color: [0.0, 0.0, 0.0, 1.0],
+            subsurface_color: [0.0, 0.0, 0.0, 1.0],
+            roughness_scalar: 0.5,
+            metallic_scalar: 0.0,
+            emissive_intensity: 0.0,
+            normal_strength: 1.0,
+            opacity_mask_clip_value: 0.3333,
+            material_domain: 0,
+            blend_mode: 0,
+            shading_model: 1,
+            two_sided: 0,
+            scalar_param_count: 0,
+            vector_param_count: 0,
+            texture_param_count: 0,
+            param_flags: 0,
+        }
+    }
+}
+
+/// Resident ASE UE 4.5 `UTexture2D` mip descriptor indexing into `LiveWorldParitySubmission::texture_bytes`
+/// (`72` bytes, 8-byte aligned).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AseTextureMipPod {
+    pub texture_ptr: u64,
+    pub mip_bulk_data_ptr: u64,
+    pub byte_offset: u64,
+    pub byte_len: u32,
+    pub size_x: u32,
+    pub size_y: u32,
+    pub mip_size_x: u32,
+    pub mip_size_y: u32,
+    pub pixel_format: u32,
+    pub mip_index: u32,
+    pub mip_count: u32,
+    pub resident_mips: u32,
+    pub bulk_data_flags: u32,
+    pub srgb: u8,
+    pub compression_settings: u8,
+    pub filter: u8,
+    pub lod_group: u8,
+    pub _pad: u32,
+}
+
+/// ASE UE 4.5 landscape tile surface descriptor binding `ULandscapeComponent` + owning
+/// `ALandscapeProxy` heightmap, weightmap textures, and layer allocations (`208` bytes, 8-byte aligned).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AseLandscapeSurfacePod {
+    pub component_ptr: u64,
+    pub proxy_ptr: u64,
+    pub material_ptr: u64,
+    pub heightmap_texture_ptr: u64,
+    pub xy_offsetmap_texture_ptr: u64,
+    pub section_base_x: i32,
+    pub section_base_y: i32,
+    pub component_size_quads: i32,
+    pub subsection_size_quads: i32,
+    pub num_subsections: i32,
+    pub forced_lod: i32,
+    pub weightmap_subsection_offset: f32,
+    pub layer_offset: u32,
+    pub layer_count: u32,
+    pub weightmap_texture_count: u32,
+    pub weightmap_texture_ptrs: [u64; 8],
+    pub heightmap_scale_bias: [f64; 4],
+    pub weightmap_scale_bias: [f64; 4],
+}
+
+/// Per-layer weightmap channel allocation extracted from `FWeightmapLayerAllocationInfo` +
+/// `ULandscapeLayerInfoObject` (`48` bytes, 8-byte aligned).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AseLandscapeLayerPod {
+    pub layer_info_ptr: u64,
+    pub weightmap_texture_ptr: u64,
+    pub layer_name_hash: u64,
+    pub debug_color: [f32; 4],
+    pub hardness: f32,
+    pub texture_index: u8,
+    pub texture_channel: u8,
+    pub no_weight_blend: u8,
+    pub _pad: u8,
+}
+
+/// 3x4 column-vector affine skeletal skinning matrix (`48` bytes, matching `LiveBoneMatrix`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AseBoneMatrixPod {
+    pub rows: [[f32; 4]; 3],
+}
+
+impl Default for AseBoneMatrixPod {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
+}
+
+impl AseBoneMatrixPod {
+    pub const IDENTITY: Self = Self {
+        rows: [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ],
+    };
+}
+
+/// Per-component live skeletal skinning slice into `LiveWorldParitySubmission::skeletal_bones`
+/// (`40` bytes, 8-byte aligned).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AseSkeletalSkinningPod {
+    pub component_ptr: u64,
+    pub skeletal_mesh_ptr: u64,
+    pub master_pose_component_ptr: u64,
+    pub bone_matrix_offset: u32,
+    pub bone_matrix_count: u32,
+    pub source_kind: u8,
+    pub has_inv_bind_matrices: u8,
+    pub visible: u8,
+    pub hidden_in_game: u8,
+    pub _pad: u32,
+}
+
+/// Extracted UE 4.5 `USkeletalMesh` -> `FSkeletalMeshResource` -> `FStaticLODModel` LOD0 vertex,
+/// index, weight, section, and chunk descriptor (`120` bytes, 8-byte aligned).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AseSkeletalLod0Pod {
+    pub skeletal_mesh_ptr: u64,
+    pub resource_ptr: u64,
+    pub lod0_ptr: u64,
+    pub vertex_data_ptr: u64,
+    pub index_data_ptr: u64,
+    pub vertex_stride: u32,
+    pub num_vertices: u32,
+    pub num_tex_coords: u32,
+    pub index_count: u32,
+    pub index_stride: u32,
+    pub section_count: u32,
+    pub chunk_count: u32,
+    pub ref_bone_count: u32,
+    pub inv_bind_count: u32,
+    pub material_count: u32,
+    pub active_bone_count: u32,
+    pub max_bone_influences: u32,
+    pub extra_bone_influences: u8,
+    pub full_precision_uvs: u8,
+    pub needs_cpu_access: u8,
+    pub _pad: u8,
+    pub mesh_origin: [f32; 3],
+    pub mesh_extension: [f32; 3],
+    pub _pad2: u32,
+}
+
+/// Zero-copy ASE visual-parity submission bundle: embeds the byte-exact 648-byte ABI-3
+/// [`LiveWorldSubmission`] at offset `0` followed by `'ARKP'` v1 slices for UE 4.5 PBR materials,
+/// resident texture mips, landscape heightmap/weightmap surfaces & layers, skeletal LOD0 buffers,
+/// and live animated skeletal skinning matrices (`784` bytes, 8-byte aligned).
+#[repr(C)]
+pub struct LiveWorldParitySubmission {
+    pub base: LiveWorldSubmission,
+    pub parity_magic: u32,
+    pub parity_version: u32,
+    pub materials: LiveSlice<AseMaterialPbrPod>,
+    pub textures: LiveSlice<AseTextureMipPod>,
+    pub texture_bytes: LiveSlice<u8>,
+    pub landscape_surfaces: LiveSlice<AseLandscapeSurfacePod>,
+    pub landscape_layers: LiveSlice<AseLandscapeLayerPod>,
+    pub skeletal_skins: LiveSlice<AseSkeletalSkinningPod>,
+    pub skeletal_bones: LiveSlice<AseBoneMatrixPod>,
+    pub skeletal_lods: LiveSlice<AseSkeletalLod0Pod>,
+}
+
 /// Byte-exact parity with `ark_vk_renderer::scene_abi::SceneFrameHeader` (560 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -701,6 +948,7 @@ pub type FnToggleSubsystem = unsafe extern "C" fn(*mut ArkHostHandle, u8, u8) ->
 pub type FnGetTelemetry = unsafe extern "C" fn(*const ArkHostHandle, *mut HostTelemetry) -> i32;
 pub type FnDestroy = unsafe extern "C" fn(*mut ArkHostHandle) -> i32;
 pub type FnDumpParityAudit = unsafe extern "C" fn(*mut ArkHostHandle, *const u8, usize) -> i32;
+pub type FnSubmitAseParity = unsafe extern "C" fn(*mut ArkHostHandle, *const LiveWorldParitySubmission) -> i32;
 
 /// Function-pointer dispatch table for `ark_renderer_host.dll`.
 #[derive(Clone, Copy)]
@@ -714,6 +962,8 @@ pub struct HostVtable {
     pub destroy: FnDestroy,
     /// Optional ABI-3 parity audit exporter (`ark_host_dump_parity_audit`).
     pub dump_parity_audit: Option<FnDumpParityAudit>,
+    /// Optional ASE UE 4.5 visual-parity stream ingress (`ark_host_submit_ase_parity`).
+    pub submit_ase_parity: Option<FnSubmitAseParity>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -842,6 +1092,8 @@ impl HostLibrary {
                 )?),
                 dump_parity_audit: GetProcAddress(module, c"ark_host_dump_parity_audit".as_ptr().cast::<u8>())
                     .map(|f| core::mem::transmute::<usize, FnDumpParityAudit>(f as usize)),
+                submit_ase_parity: GetProcAddress(module, c"ark_host_submit_ase_parity".as_ptr().cast::<u8>())
+                    .map(|f| core::mem::transmute::<usize, FnSubmitAseParity>(f as usize)),
             })
         }
     }
@@ -1106,6 +1358,18 @@ impl HostSession {
     #[inline]
     pub const fn has_parity_audit_export(&self) -> bool {
         self.vtable.dump_parity_audit.is_some()
+    }
+
+    #[inline]
+    pub const fn has_ase_parity_export(&self) -> bool {
+        self.vtable.submit_ase_parity.is_some()
+    }
+
+    /// Invokes optional ASE visual-parity stream ingress (`ark_host_submit_ase_parity`) when
+    /// exported by `ark_renderer_host.dll`. Returns `None` on ABI-3 hosts that do not export it.
+    pub fn submit_ase_parity(&mut self, parity: &LiveWorldParitySubmission) -> Option<i32> {
+        let f = self.vtable.submit_ase_parity?;
+        Some(unsafe { f(self.handle, core::ptr::from_ref(parity)) })
     }
 
     /// Invokes optional ABI-3 `ark_host_dump_parity_audit` if exported by `ark_renderer_host.dll`.
@@ -1948,6 +2212,57 @@ mod tests {
         assert_eq!(offset_of!(LiveWorldSubmission, _pad2), 452);
         assert_eq!(offset_of!(LiveWorldSubmission, scene_lighting), 456);
 
+        // ASE UE 4.5 visual-parity extension PODs & LiveWorldParitySubmission
+        assert_eq!(ASE_PARITY_MAGIC, u32::from_le_bytes(*b"ARKP"));
+        assert_eq!(ASE_PARITY_VERSION, 1);
+        assert_eq!((size_of::<AseMaterialPbrPod>(), align_of::<AseMaterialPbrPod>()), (152, 8));
+        assert_eq!(offset_of!(AseMaterialPbrPod, material_ptr), 0);
+        assert_eq!(offset_of!(AseMaterialPbrPod, albedo_texture_ptr), 24);
+        assert_eq!(offset_of!(AseMaterialPbrPod, base_color_tint), 64);
+        assert_eq!(offset_of!(AseMaterialPbrPod, param_flags), 148);
+
+        assert_eq!((size_of::<AseTextureMipPod>(), align_of::<AseTextureMipPod>()), (72, 8));
+        assert_eq!(offset_of!(AseTextureMipPod, texture_ptr), 0);
+        assert_eq!(offset_of!(AseTextureMipPod, byte_offset), 16);
+        assert_eq!(offset_of!(AseTextureMipPod, byte_len), 24);
+        assert_eq!(offset_of!(AseTextureMipPod, srgb), 64);
+
+        assert_eq!((size_of::<AseLandscapeSurfacePod>(), align_of::<AseLandscapeSurfacePod>()), (208, 8));
+        assert_eq!(offset_of!(AseLandscapeSurfacePod, component_ptr), 0);
+        assert_eq!(offset_of!(AseLandscapeSurfacePod, heightmap_texture_ptr), 24);
+        assert_eq!(offset_of!(AseLandscapeSurfacePod, weightmap_texture_ptrs), 80);
+        assert_eq!(offset_of!(AseLandscapeSurfacePod, heightmap_scale_bias), 144);
+        assert_eq!(offset_of!(AseLandscapeSurfacePod, weightmap_scale_bias), 176);
+
+        assert_eq!((size_of::<AseLandscapeLayerPod>(), align_of::<AseLandscapeLayerPod>()), (48, 8));
+        assert_eq!(offset_of!(AseLandscapeLayerPod, layer_info_ptr), 0);
+        assert_eq!(offset_of!(AseLandscapeLayerPod, debug_color), 24);
+        assert_eq!(offset_of!(AseLandscapeLayerPod, texture_channel), 45);
+
+        assert_eq!((size_of::<AseBoneMatrixPod>(), align_of::<AseBoneMatrixPod>()), (48, 4));
+        assert_eq!((size_of::<AseSkeletalSkinningPod>(), align_of::<AseSkeletalSkinningPod>()), (40, 8));
+        assert_eq!(offset_of!(AseSkeletalSkinningPod, bone_matrix_offset), 24);
+        assert_eq!(offset_of!(AseSkeletalSkinningPod, source_kind), 32);
+
+        assert_eq!((size_of::<AseSkeletalLod0Pod>(), align_of::<AseSkeletalLod0Pod>()), (120, 8));
+        assert_eq!(offset_of!(AseSkeletalLod0Pod, skeletal_mesh_ptr), 0);
+        assert_eq!(offset_of!(AseSkeletalLod0Pod, vertex_data_ptr), 24);
+        assert_eq!(offset_of!(AseSkeletalLod0Pod, index_data_ptr), 32);
+        assert_eq!(offset_of!(AseSkeletalLod0Pod, mesh_origin), 92);
+
+        assert_eq!((size_of::<LiveWorldParitySubmission>(), align_of::<LiveWorldParitySubmission>()), (784, 8));
+        assert_eq!(offset_of!(LiveWorldParitySubmission, base), 0);
+        assert_eq!(offset_of!(LiveWorldParitySubmission, parity_magic), 648);
+        assert_eq!(offset_of!(LiveWorldParitySubmission, parity_version), 652);
+        assert_eq!(offset_of!(LiveWorldParitySubmission, materials), 656);
+        assert_eq!(offset_of!(LiveWorldParitySubmission, textures), 672);
+        assert_eq!(offset_of!(LiveWorldParitySubmission, texture_bytes), 688);
+        assert_eq!(offset_of!(LiveWorldParitySubmission, landscape_surfaces), 704);
+        assert_eq!(offset_of!(LiveWorldParitySubmission, landscape_layers), 720);
+        assert_eq!(offset_of!(LiveWorldParitySubmission, skeletal_skins), 736);
+        assert_eq!(offset_of!(LiveWorldParitySubmission, skeletal_bones), 752);
+        assert_eq!(offset_of!(LiveWorldParitySubmission, skeletal_lods), 768);
+
         assert_eq!((size_of::<HostTelemetry>(), align_of::<HostTelemetry>()), (208, 8));
         assert_eq!(offset_of!(HostTelemetry, abi_version), 0);
         assert_eq!(offset_of!(HostTelemetry, engine_flavor), 4);
@@ -2114,6 +2429,7 @@ mod tests {
             get_telemetry: dummy_tel,
             destroy: dummy_destroy,
             dump_parity_audit: None,
+            submit_ase_parity: None,
         };
         let cfg = ArkHostConfigC::new_ase_live(1920, 1080, true, SubsystemId::Renderer3D.bit());
         let err = HostSession::from_vtable(bad_vt, None, cfg)
@@ -2207,6 +2523,19 @@ mod tests {
             ARK_HOST_OK
         }
 
+        static PARITY_MAT_COUNT: AtomicU32 = AtomicU32::new(0);
+        unsafe extern "C" fn mock_submit_parity(
+            _h: *mut ArkHostHandle,
+            p: *const LiveWorldParitySubmission,
+        ) -> i32 {
+            let p = unsafe { &*p };
+            if p.base.abi_version != HOST_ABI_VERSION || p.parity_magic != ASE_PARITY_MAGIC {
+                return ARK_HOST_ERR_ABI_MISMATCH;
+            }
+            PARITY_MAT_COUNT.store(p.materials.len as u32, Ordering::SeqCst);
+            ARK_HOST_OK
+        }
+
         let vt = HostVtable {
             abi_version: mock_abi,
             create: mock_create,
@@ -2216,6 +2545,7 @@ mod tests {
             get_telemetry: mock_tel,
             destroy: mock_destroy,
             dump_parity_audit: Some(mock_dump_audit),
+            submit_ase_parity: Some(mock_submit_parity),
         };
         let before_destroys = DESTROY_COUNT.load(Ordering::SeqCst);
         {
@@ -2262,6 +2592,28 @@ mod tests {
                 },
             };
             assert_eq!(session.submit_live_world(&sub), ARK_HOST_OK);
+            assert!(session.has_ase_parity_export());
+            let mats = [AseMaterialPbrPod {
+                material_ptr: 0x5555_0000,
+                param_flags: ASE_MAT_IS_INSTANCE | ASE_MAT_HAS_ROUGHNESS_SCALAR,
+                roughness_scalar: 0.35,
+                ..Default::default()
+            }];
+            let parity = LiveWorldParitySubmission {
+                base: sub,
+                parity_magic: ASE_PARITY_MAGIC,
+                parity_version: ASE_PARITY_VERSION,
+                materials: mats.as_slice().into(),
+                textures: (&[][..]).into(),
+                texture_bytes: (&[][..]).into(),
+                landscape_surfaces: (&[][..]).into(),
+                landscape_layers: (&[][..]).into(),
+                skeletal_skins: (&[][..]).into(),
+                skeletal_bones: (&[][..]).into(),
+                skeletal_lods: (&[][..]).into(),
+            };
+            assert_eq!(session.submit_ase_parity(&parity), Some(ARK_HOST_OK));
+            assert_eq!(PARITY_MAT_COUNT.load(Ordering::SeqCst), 1);
             assert_eq!(
                 session.dump_parity_audit(Some(Path::new("parity-audit.json"))),
                 Some(ARK_HOST_OK)
@@ -2361,6 +2713,7 @@ mod tests {
             get_telemetry: mock_tel,
             destroy: mock_destroy,
             dump_parity_audit: None,
+            submit_ase_parity: None,
         };
 
         // Direct live-ingress create fails with -6 (the exact live bug observed against ark_renderer_host.dll).
