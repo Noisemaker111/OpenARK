@@ -1,8 +1,8 @@
-//! Reads ShooterGame.pdb / ShooterGameServer.pdb + exe + Linux ELF to answer binary questions in seconds.
+//! Reads ShooterGame.pdb / ShooterGameServer.pdb + exe + Linux ELF to answer binary, CVar provenance (`parity-cvar`), and world atlas (`atlas`) questions in seconds.
 //! Run with no arguments for the list of commands.
 use arkpdb::compact_symbols::{collect_referenced_symbols, extract_from_pdb};
 use arkpdb::filter::{DisasmFilter, LineSpec};
-use arkpdb::{linux_bin_index, linux_index, out, outln, query, sdk, types, win_index};
+use arkpdb::{atlas, linux_bin_index, linux_index, out, outln, parity, query, sdk, types, win_index};
 use pdb::{FallibleIterator, PDB};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -40,6 +40,10 @@ const USAGE: &str = "pdbscan <pdb|client|server> <command> [args...]
   modules                                       object files grouped by engine module
   export-symbols [exe] <out.bin> [--src <dir>] [--json <out.json>]
                                                 extract compact PE-keyed ark_symbols.bin from PDB
+  parity-cvar [--ark-dir <dir>] [--out <file>] [--json] [--filter <pat>] [--class <Class>]
+                                                classify shipped ASE CVars from PDB/EXE + BaseScalability.ini/DefaultEngine.ini into 6 provenance tiers
+  atlas [--ark-dir <dir>] [--out <file>] [--json]
+                                                scan Content/Maps/ & WorldSettingsOverrides/ offline into target/pdbscan-index/ase-world-atlas.json
   gen                                           (build use) generated bindings";
 
 fn resolve_named_pdb(pdb_filename: &str, prefer_dir: &str) -> PathBuf {
@@ -206,15 +210,39 @@ fn format_indexed_class_lines(cls: &sdk::ResolvedClass) -> Vec<String> {
 
 fn main() -> pdb::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 2 && (args[1] == "parity-cvar" || args[1] == "atlas") {
+        let pdb_path = resolve_pdb_arg("client");
+        let cmd = args[1].as_str();
+        let rest = &args[2..];
+        match cmd {
+            "parity-cvar" => {
+                let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
+                parity::cmd_parity_cvar(&pdb_path, &exe_path, "client", rem);
+            }
+            "atlas" => {
+                atlas::cmd_atlas(&pdb_path, rest);
+            }
+            _ => unreachable!(),
+        }
+        return Ok(());
+    }
     if args.len() < 3 {
         eprintln!("{USAGE}");
         std::process::exit(2);
     }
-    let pdb_path = resolve_pdb_arg(&args[1]);
+    let target_label = args[1].as_str();
+    let pdb_path = resolve_pdb_arg(target_label);
     let cmd = args[2].as_str();
     let rest = &args[3..];
 
     match cmd {
+        "parity-cvar" => {
+            let (exe_path, rem) = split_optional_exe(&pdb_path, rest);
+            parity::cmd_parity_cvar(&pdb_path, &exe_path, target_label, rem);
+        }
+        "atlas" => {
+            atlas::cmd_atlas(&pdb_path, rest);
+        }
         "sdk" => {
             sdk::cmd_sdk(&pdb_path, rest, resolve_pdb_arg);
         }
