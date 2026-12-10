@@ -1,5 +1,6 @@
 // cli.rs — Scriptable CLI mode (`--cli`, `status`, `install`, `uninstall`) sharing 100% of `patcher.rs`.
 
+use crate::bootstrap::format_compact_size;
 use crate::game::{Game, PatchModule};
 use crate::patcher::{PatcherConfig, inspect_status, install_modules, uninstall_modules};
 use std::path::PathBuf;
@@ -211,7 +212,20 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                     ),
                     format!(
                         "  Streaming:   {}",
-                        if st.stream_installed { "installed (separate folder)" } else { "not installed" }
+                        match &st.stream_readiness {
+                            Some(r) if r.runnable_ready => format!(
+                                "ready ({}, {} core files — full Steam copy untouched)",
+                                format_compact_size(r.total_bytes),
+                                r.hydrated_core_files
+                            ),
+                            Some(r) => format!(
+                                "staged ({}, missing: {})",
+                                format_compact_size(r.total_bytes),
+                                r.missing_items.join(", ")
+                            ),
+                            None if st.stream_installed => "installed (separate folder)".to_string(),
+                            None => "not installed".to_string(),
+                        }
                     ),
                     format!(
                         "  Steam:       {}",
@@ -263,6 +277,21 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                 if report.stream_installed {
                     if let Some(sdir) = &report.stream_dir {
                         out.push_str(&format!("\n  Stream dir:    {}", sdir.display()));
+                    }
+                    if let Some(r) = &report.stream_readiness {
+                        if r.runnable_ready {
+                            out.push_str(&format!(
+                                "\n  Stream ready:  {} ({} core files hydrated, full Steam copy untouched)",
+                                format_compact_size(r.total_bytes),
+                                r.hydrated_core_files
+                            ));
+                        } else {
+                            out.push_str(&format!(
+                                "\n  Stream status: staged ({}, missing: {})",
+                                format_compact_size(r.total_bytes),
+                                r.missing_items.join(", ")
+                            ));
+                        }
                     }
                     if let Some(launcher) = &report.stream_launcher_path {
                         out.push_str(&format!("\n  Launcher:      {}", launcher.display()));

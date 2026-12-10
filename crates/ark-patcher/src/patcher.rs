@@ -2,17 +2,21 @@
 // - Performance & Bug Fixes (`client-perf`): additive Win64 patch + surgical Steam localconfig.vdf on existing Steam install.
 // - Tiny Install (`live-stream`): fresh install in its OWN separate directory (NEVER mutates/deletes existing Steam game files or VDF).
 
+use crate::bootstrap::{
+    ASA_DEFAULT_LISTEN_ADDR, ASA_DEFAULT_VIRTUAL_CONTAINERS, ASA_PAKS_REL_FROM_WIN64,
+    STREAM_MANIFEST_FILENAME, StreamBootstrap, StreamReadinessReport,
+};
 use crate::game::{
     DEFAULT_STREAM_CACHE_MB, DEFAULT_STREAM_ORIGIN_URL, DEFAULT_STREAM_RAM_MB, Game, PatchModule,
     STREAM_LAUNCHER_FILENAME,
 };
 use crate::manifest::{
     ManagedFileRecord, ModuleState, PatcherReceipt, STREAM_RECEIPT_FILENAME, SteamUserVdfState,
-    StreamInstallReceipt, StreamManagedFile, sha256_bytes, sha256_file,
+    StreamFileOrigin, StreamInstallReceipt, StreamManagedFile, sha256_bytes, sha256_file,
 };
 use crate::payloads::{
-    PayloadAvailability, parse_signed_payload_version, probe_payload_availability,
-    resolve_module_payloads,
+    PayloadAvailability, parse_signed_payload_version, payload_search_roots,
+    probe_payload_availability, resolve_module_payloads,
 };
 use crate::steam::{
     SteamUserConfig, detect_game_install, discover_library_folders, discover_localconfig_vdfs,
@@ -64,6 +68,7 @@ pub struct GameStatus {
     pub stream_dir_valid: bool,
     pub stream_dir_error: Option<String>,
     pub stream_launcher_path: Option<PathBuf>,
+    pub stream_readiness: Option<StreamReadinessReport>,
     pub size_on_disk_bytes: Option<u64>,
     pub steam_running: bool,
     pub perf_installed: bool,
@@ -89,6 +94,7 @@ pub struct PatchActionReport {
     pub stream_installed: bool,
     pub stream_dir: Option<PathBuf>,
     pub stream_launcher_path: Option<PathBuf>,
+    pub stream_readiness: Option<StreamReadinessReport>,
     pub current_launch_options: Vec<SteamLaunchPreview>,
 }
 
@@ -403,6 +409,7 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
     let mut managed_files = Vec::new();
     let mut stream_managed_files = Vec::new();
     let mut stream_launcher_path = None;
+    let mut stream_readiness = None;
     let mut integrity_warnings = Vec::new();
 
     if let Some(dir) = &game_dir {
@@ -447,6 +454,16 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
                     if !full.exists() {
                         integrity_warnings
                             .push(format!("Missing stream file: {}", rec.rel_path));
+                    } else if rec.origin == StreamFileOrigin::HydratedCore {
+                        // Fast metadata check for hydrated core files (up to ~640 MiB) so UI status stays <5 ms.
+                        if let Ok(meta) = fs::metadata(&full) {
+                            if meta.len() != rec.bytes {
+                                integrity_warnings.push(format!(
+                                    "Modified stream file on disk: {}",
+                                    rec.rel_path
+                                ));
+                            }
+                        }
                     } else if let Ok((actual, _)) = sha256_file(&full) {
                         if actual != rec.sha256 {
                             integrity_warnings.push(format!(
@@ -456,6 +473,7 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
                         }
                     }
                 }
+                stream_readiness = Some(StreamBootstrap::verify_readiness(game, sdir, Some(&receipt)));
             }
             Ok(None) => {}
             Err(e) => integrity_warnings.push(e),
@@ -474,6 +492,7 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
         stream_dir_valid,
         stream_dir_error,
         stream_launcher_path,
+        stream_readiness,
         size_on_disk_bytes,
         steam_running,
         perf_installed,
@@ -573,6 +592,7 @@ fn install_stream_bytes(
     stream_root: &Path,
     rel_path: &str,
     bytes: &[u8],
+    origin: StreamFileOrigin,
 ) -> Result<bool, String> {
     let safe_rel = validate_safe_rel_path(rel_path)?;
     let normalized_rel = rel_path.replace('\\', "/");
@@ -595,6 +615,7 @@ fn install_stream_bytes(
             rel_path: normalized_rel,
             sha256: new_hash,
             bytes: new_len,
+            origin,
         },
     );
     Ok(needs_write)
@@ -640,22 +661,55 @@ fn generate_stream_config_json(
     origin_url: &str,
     cache_mb: u32,
     ram_mb: u32,
+    virtual_containers: &[String],
 ) -> Vec<u8> {
-    let doc = serde_json::json!({
-        "schema_version": 1,
-        "product": "live-stream",
-        "game": game.short_id(),
-        "managed_by": "ark-patcher",
-        "version": PATCHER_VERSION,
-        "install_mode": "separate",
-        "separate_install": true,
-        "stream_enabled": true,
-        "perf_hooks_enabled": false,
-        "origin_url": origin_url,
-        "cache_mb": cache_mb,
-        "ram_mb": ram_mb,
-        "virtual_container": if game == Game::Asa { "pakchunk99-Windows.ucas" } else { "vfs-stream" },
-    });
+    let doc = match game {
+        Game::Asa => {
+            let containers: Vec<String> = if virtual_containers.is_empty() {
+                ASA_DEFAULT_VIRTUAL_CONTAINERS
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect()
+            } else {
+                virtual_containers.to_vec()
+            };
+            serde_json::json!({
+                "schema_version": 1,
+                "product": "live-stream",
+                "game": game.short_id(),
+                "managed_by": "ark-patcher",
+                "version": PATCHER_VERSION,
+                "install_mode": "separate",
+                "separate_install": true,
+                "stream_enabled": true,
+                "perf_hooks_enabled": false,
+                "origin_url": origin_url,
+                "listen_addr": ASA_DEFAULT_LISTEN_ADDR,
+                "cache_mb": cache_mb,
+                "ram_mb": ram_mb,
+                "paks_dir": ASA_PAKS_REL_FROM_WIN64,
+                "sidecar_dir": ASA_PAKS_REL_FROM_WIN64,
+                "virtual_container": "pakchunk99-Windows.ucas",
+                "virtual_containers": containers,
+            })
+        }
+        Game::Ase => serde_json::json!({
+            "schema_version": 1,
+            "product": "live-stream",
+            "game": game.short_id(),
+            "managed_by": "ark-patcher",
+            "version": PATCHER_VERSION,
+            "install_mode": "separate",
+            "separate_install": true,
+            "stream_enabled": true,
+            "perf_hooks_enabled": false,
+            "origin_url": origin_url,
+            "cache_mb": cache_mb,
+            "ram_mb": ram_mb,
+            "symbols_file": "ark_symbols.bin",
+            "virtual_container": "vfs-stream",
+        }),
+    };
     format!("{}\n", serde_json::to_string_pretty(&doc).unwrap()).into_bytes()
 }
 
@@ -673,14 +727,19 @@ fn generate_stream_launcher_cmd(game: Game, origin_url: &str) -> Vec<u8> {
              \tpause\r\n\
              \texit /b 1\r\n\
              )\r\n\
+             if not exist \"%CFG%\" (\r\n\
+             \techo ARK: Survival Ascended ^(Stream^) config is missing. Re-install Tiny Install in ARK Patcher.\r\n\
+             \tpause\r\n\
+             \texit /b 1\r\n\
+             )\r\n\
              \r\n\
-             start \"\" /B \"%WIN64%\\asa-client-stream.exe\" daemon --from-config \"%CFG%\"\r\n\
+             start \"\" /B \"%WIN64%\\asa-client-stream.exe\" --from-config \"%CFG%\"\r\n\
              \r\n\
              if exist \"%WIN64%\\ArkAscended.exe\" (\r\n\
              \t\"%WIN64%\\ArkAscended.exe\" -NoBattlEye -NoHangDetection -arkstream %*\r\n\
              ) else (\r\n\
              \techo ARK: Survival Ascended ^(Stream^) proxy started from \"%~dp0\".\r\n\
-             \techo Existing Steam game files are untouched — safe to uninstall the full copy after joining.\r\n\
+             \techo Locate your Steam ASA folder in ARK Patcher and re-install Tiny Install to hydrate ArkAscended.exe.\r\n\
              \tpause\r\n\
              )\r\n"
         ),
@@ -690,6 +749,17 @@ fn generate_stream_launcher_cmd(game: Game, origin_url: &str) -> Vec<u8> {
              cd /d \"%~dp0\"\r\n\
              set \"WIN64=%~dp0ShooterGame\\Binaries\\Win64\"\r\n\
              \r\n\
+             if not exist \"%WIN64%\\d3d11.dll\" (\r\n\
+             \techo ARK: Survival Evolved ^(Stream^) loader is missing. Re-install Tiny Install in ARK Patcher.\r\n\
+             \tpause\r\n\
+             \texit /b 1\r\n\
+             )\r\n\
+             if not exist \"%WIN64%\\ark_symbols.bin\" (\r\n\
+             \techo ARK: Survival Evolved ^(Stream^) symbol table is missing. Re-install Tiny Install in ARK Patcher.\r\n\
+             \tpause\r\n\
+             \texit /b 1\r\n\
+             )\r\n\
+             \r\n\
              if exist \"%WIN64%\\ark-stream.exe\" (\r\n\
              \tstart \"\" /B \"%WIN64%\\ark-stream.exe\"\r\n\
              )\r\n\
@@ -698,7 +768,7 @@ fn generate_stream_launcher_cmd(game: Game, origin_url: &str) -> Vec<u8> {
              \t\"%WIN64%\\ShooterGame.exe\" -NoBattlEye -arkstream={origin_url} %*\r\n\
              ) else (\r\n\
              \techo ARK: Survival Evolved ^(Stream^) runtime is ready in \"%~dp0\".\r\n\
-             \techo Existing Steam game files are untouched — safe to uninstall the full copy after joining.\r\n\
+             \techo Locate your Steam ASE folder in ARK Patcher and re-install Tiny Install to hydrate ShooterGame.exe.\r\n\
              \tpause\r\n\
              )\r\n"
         ),
@@ -850,6 +920,19 @@ pub fn install_modules(
         None
     };
 
+    // Preflight read-only core hydration plan when an existing local Steam install is detected.
+    // Never mutates the source Steam directory.
+    let hydration_plan = if wants_stream {
+        match &game_dir_opt {
+            Some(dir) if game.validate_install_dir(dir).is_ok() => {
+                Some(StreamBootstrap::plan_hydration(game, dir)?)
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+
     let mut files_written = Vec::new();
     let mut vdfs_updated = Vec::new();
     let now = unix_secs_now();
@@ -934,8 +1017,10 @@ pub fn install_modules(
     if let (Some(sdir), Some(payloads)) = (stream_dir.as_ref(), stream_payloads) {
         let cache_mb = cfg.cache_mb.unwrap_or(DEFAULT_STREAM_CACHE_MB);
         let ram_mb = cfg.ram_mb.unwrap_or(DEFAULT_STREAM_RAM_MB);
+        let existing_receipt = StreamInstallReceipt::load(game, sdir)?;
+        let was_fresh = existing_receipt.is_none();
 
-        let mut s_receipt = StreamInstallReceipt::load(game, sdir)?.unwrap_or_else(|| {
+        let mut s_receipt = existing_receipt.unwrap_or_else(|| {
             StreamInstallReceipt::new(
                 game,
                 now,
@@ -953,50 +1038,194 @@ pub fn install_modules(
         s_receipt.stream_ram_mb = ram_mb;
         s_receipt.launcher_rel_path = STREAM_LAUNCHER_FILENAME.to_string();
 
-        let win64_prefix = "ShooterGame/Binaries/Win64";
-        let mut staged_ase_payload_ver: Option<u64> = None;
-        let mut staged_ase_state_json = false;
+        let stage_res = (|| -> Result<(), String> {
+            // 2a. Hydrate ONLY the minimal ~0.64 GiB ASA / ~0.37 GiB ASE core non-.ucas/.pak files
+            //     from the existing local Steam install via safe read-only copy (Steam stays 100% untouched).
+            let mut virtual_containers: Vec<String> = if game == Game::Asa {
+                ASA_DEFAULT_VIRTUAL_CONTAINERS
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let mut utoc_files = Vec::new();
+            let mut sidecar_files = Vec::new();
 
-        for p in payloads {
-            if game == Game::Ase {
-                if let Some(fname) = p.dest_filename.strip_prefix("ark-payload/") {
-                    if let Some(v) = parse_signed_payload_version(fname, ".dll") {
-                        staged_ase_payload_ver = Some(v);
-                    } else if fname.eq_ignore_ascii_case("state.json") {
-                        staged_ase_state_json = true;
+            if let Some(plan) = &hydration_plan {
+                let outcome = StreamBootstrap::hydrate_from_plan(plan, sdir, &mut s_receipt)?;
+                files_written.extend(outcome.files_written);
+                if !outcome.virtualized_containers.is_empty() {
+                    virtual_containers = outcome.virtualized_containers;
+                }
+                utoc_files = outcome.utoc_files;
+                sidecar_files = outcome.sidecar_files;
+            }
+
+            // 2b. Stage any optional verified ASA `.header-blocks.{json,bin}` sidecars from payload roots.
+            let payload_roots = payload_search_roots(cfg.payload_dir_override.as_deref());
+            let (sidecar_written, bundle_sidecars) =
+                StreamBootstrap::stage_bundle_sidecars(game, &payload_roots, sdir, &mut s_receipt)?;
+            files_written.extend(sidecar_written);
+            for sc in bundle_sidecars {
+                if !sidecar_files.iter().any(|s| s.eq_ignore_ascii_case(&sc)) {
+                    sidecar_files.push(sc);
+                }
+            }
+            sidecar_files.sort();
+
+            // 2c. Stage verified streaming runtime payloads (`VERSION.dll` + `asa-client-stream.exe`
+            //     for ASA; `d3d11.dll` + signed `ark-payload/` + `ark_symbols.bin` for ASE).
+            let win64_prefix = "ShooterGame/Binaries/Win64";
+            let mut staged_ase_payload_ver: Option<u64> = None;
+            let mut staged_ase_state_json = false;
+
+            for p in payloads {
+                if game == Game::Ase {
+                    if let Some(fname) = p.dest_filename.strip_prefix("ark-payload/") {
+                        if let Some(v) = parse_signed_payload_version(fname, ".dll") {
+                            staged_ase_payload_ver = Some(v);
+                        } else if fname.eq_ignore_ascii_case("state.json") {
+                            staged_ase_state_json = true;
+                        }
+                    }
+                }
+                let bytes = fs::read(&p.source_path).map_err(|e| {
+                    format!("Failed reading payload {}: {e}", p.source_path.display())
+                })?;
+                let rel_in_stream = format!("{win64_prefix}/{}", p.dest_filename);
+                if install_stream_bytes(
+                    &mut s_receipt,
+                    sdir,
+                    &rel_in_stream,
+                    &bytes,
+                    StreamFileOrigin::StagedPayload,
+                )? {
+                    files_written.push(rel_in_stream);
+                }
+            }
+
+            if game == Game::Ase && !staged_ase_state_json {
+                if let Some(ver) = staged_ase_payload_ver {
+                    let state_rel = format!("{win64_prefix}/ark-payload/state.json");
+                    let state_bytes = generate_ase_loader_state_json(ver);
+                    if install_stream_bytes(
+                        &mut s_receipt,
+                        sdir,
+                        &state_rel,
+                        &state_bytes,
+                        StreamFileOrigin::GeneratedConfig,
+                    )? {
+                        files_written.push(state_rel);
                     }
                 }
             }
-            let bytes = fs::read(&p.source_path)
-                .map_err(|e| format!("Failed reading payload {}: {e}", p.source_path.display()))?;
-            let rel_in_stream = format!("{win64_prefix}/{}", p.dest_filename);
-            if install_stream_bytes(&mut s_receipt, sdir, &rel_in_stream, &bytes)? {
-                files_written.push(rel_in_stream);
-            }
-        }
 
-        if game == Game::Ase && !staged_ase_state_json {
-            if let Some(ver) = staged_ase_payload_ver {
-                let state_rel = format!("{win64_prefix}/ark-payload/state.json");
-                let state_bytes = generate_ase_loader_state_json(ver);
-                if install_stream_bytes(&mut s_receipt, sdir, &state_rel, &state_bytes)? {
-                    files_written.push(state_rel);
+            // 2d. Stage `ark-stream.json` + `Launch ARK (Stream).cmd` + `ark-stream-manifest.json`
+            let cfg_rel = format!("{win64_prefix}/{STREAM_CONFIG_FILENAME}");
+            let cfg_bytes = generate_stream_config_json(
+                game,
+                &origin_url,
+                cache_mb,
+                ram_mb,
+                &virtual_containers,
+            );
+            if install_stream_bytes(
+                &mut s_receipt,
+                sdir,
+                &cfg_rel,
+                &cfg_bytes,
+                StreamFileOrigin::GeneratedConfig,
+            )? {
+                files_written.push(cfg_rel);
+            }
+
+            let launcher_bytes = generate_stream_launcher_cmd(game, &origin_url);
+            if install_stream_bytes(
+                &mut s_receipt,
+                sdir,
+                STREAM_LAUNCHER_FILENAME,
+                &launcher_bytes,
+                StreamFileOrigin::GeneratedConfig,
+            )? {
+                files_written.push(STREAM_LAUNCHER_FILENAME.to_string());
+            }
+
+            // Write initial manifest, run post-install readiness verification, then commit final
+            // deterministic manifest with exact `runnable_ready` and `missing_items` status.
+            let mf_rel = format!("{win64_prefix}/{STREAM_MANIFEST_FILENAME}");
+            let source_steam_ref = hydration_plan.as_ref().map(|p| p.source_steam_dir.as_path());
+            let mut manifest_wrote = false;
+            let pre_manifest = StreamBootstrap::generate_stream_manifest_json(
+                game,
+                PATCHER_VERSION,
+                &origin_url,
+                source_steam_ref,
+                s_receipt.hydrated_core_files,
+                s_receipt.hydrated_core_bytes,
+                s_receipt.skipped_source_bytes,
+                &virtual_containers,
+                &utoc_files,
+                &sidecar_files,
+                true,
+                &[],
+            );
+            if !sdir.join(&mf_rel).exists() {
+                manifest_wrote |= install_stream_bytes(
+                    &mut s_receipt,
+                    sdir,
+                    &mf_rel,
+                    &pre_manifest,
+                    StreamFileOrigin::GeneratedConfig,
+                )?;
+            }
+
+            let readiness = StreamBootstrap::verify_readiness(game, sdir, Some(&s_receipt));
+            s_receipt.runnable_ready = readiness.runnable_ready;
+
+            let final_manifest = StreamBootstrap::generate_stream_manifest_json(
+                game,
+                PATCHER_VERSION,
+                &origin_url,
+                source_steam_ref,
+                s_receipt.hydrated_core_files,
+                s_receipt.hydrated_core_bytes,
+                s_receipt.skipped_source_bytes,
+                &virtual_containers,
+                &utoc_files,
+                &sidecar_files,
+                readiness.runnable_ready,
+                &readiness.missing_items,
+            );
+            manifest_wrote |= install_stream_bytes(
+                &mut s_receipt,
+                sdir,
+                &mf_rel,
+                &final_manifest,
+                StreamFileOrigin::GeneratedConfig,
+            )?;
+            if manifest_wrote {
+                files_written.push(mf_rel);
+            }
+
+            s_receipt.save(sdir)?;
+            Ok(())
+        })();
+
+        if let Err(err) = stage_res {
+            // Transactional rollback on failed fresh install so no partial unowned folder remains.
+            if was_fresh {
+                for rec in s_receipt.files.values() {
+                    if let Ok(safe_rel) = validate_safe_rel_path(&rec.rel_path) {
+                        let full = sdir.join(&safe_rel);
+                        let _ = fs::remove_file(&full);
+                        prune_empty_parent_dirs(sdir, &full);
+                    }
                 }
+                let _ = fs::remove_dir(sdir);
             }
+            return Err(err);
         }
-
-        let cfg_rel = format!("{win64_prefix}/{STREAM_CONFIG_FILENAME}");
-        let cfg_bytes = generate_stream_config_json(game, &origin_url, cache_mb, ram_mb);
-        if install_stream_bytes(&mut s_receipt, sdir, &cfg_rel, &cfg_bytes)? {
-            files_written.push(cfg_rel);
-        }
-
-        let launcher_bytes = generate_stream_launcher_cmd(game, &origin_url);
-        if install_stream_bytes(&mut s_receipt, sdir, STREAM_LAUNCHER_FILENAME, &launcher_bytes)? {
-            files_written.push(STREAM_LAUNCHER_FILENAME.to_string());
-        }
-
-        s_receipt.save(sdir)?;
     }
 
     let final_perf = game_dir_opt
@@ -1010,6 +1239,10 @@ pub fn install_modules(
     let final_stream = final_stream_receipt.is_some();
     let stream_launcher_path = match (&stream_dir, &final_stream_receipt) {
         (Some(d), Some(r)) => Some(d.join(&r.launcher_rel_path)),
+        _ => None,
+    };
+    let stream_readiness = match (&stream_dir, &final_stream_receipt) {
+        (Some(d), Some(r)) => Some(StreamBootstrap::verify_readiness(game, d, Some(r))),
         _ => None,
     };
 
@@ -1030,6 +1263,7 @@ pub fn install_modules(
         stream_installed: final_stream,
         stream_dir,
         stream_launcher_path,
+        stream_readiness,
         current_launch_options,
     })
 }
@@ -1190,6 +1424,10 @@ pub fn uninstall_modules(
         (Some(d), Some(r)) => Some(d.join(&r.launcher_rel_path)),
         _ => None,
     };
+    let stream_readiness = match (&stream_dir_opt, &final_stream_receipt) {
+        (Some(d), Some(r)) => Some(StreamBootstrap::verify_readiness(game, d, Some(r))),
+        _ => None,
+    };
 
     let steam_running = cfg.steam_running_override.unwrap_or_else(is_steam_running);
     let steam_running_warning = steam_running && !vdfs_updated.is_empty();
@@ -1208,6 +1446,7 @@ pub fn uninstall_modules(
         stream_installed: final_stream,
         stream_dir: stream_dir_opt,
         stream_launcher_path,
+        stream_readiness,
         current_launch_options,
     })
 }

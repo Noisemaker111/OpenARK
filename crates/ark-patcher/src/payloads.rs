@@ -189,7 +189,7 @@ pub fn parse_sha256_sums(raw: &str) -> HashMap<String, String> {
 }
 
 /// If the matched search root (or its parent) contains a `SHA256SUMS.txt`, verify the file against it (fail-closed).
-fn verify_against_bundle_checksums(root: &Path, candidate: &Path) -> Result<(), String> {
+pub(crate) fn verify_against_bundle_checksums(root: &Path, candidate: &Path) -> Result<(), String> {
     let checks = [
         (root.to_path_buf(), root.join("SHA256SUMS.txt")),
         (
