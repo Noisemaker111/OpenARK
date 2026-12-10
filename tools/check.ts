@@ -62,21 +62,29 @@ export function summarizeBunTest(out: string): string {
  */
 const CODE_FINDING = /^(doc drift|dumb wait|no LF line endings|missing repeatable check command)/;
 
-export function repoCheckFindings(out: string): { code: string[]; hygiene: string[] } | null {
+function parseTrailingJson(out: string): Record<string, any> | null {
+  const start = out.indexOf("{");
+  const end = out.lastIndexOf("}");
+  if (start === -1 || end < start) return null;
   try {
-    const j = JSON.parse(out.slice(out.indexOf("{")));
-    const all: string[] = [...(j.errors ?? []), ...(j.warnings ?? [])];
-    return { code: all.filter((m) => CODE_FINDING.test(m)), hygiene: (j.errors ?? []).filter((m: string) => !CODE_FINDING.test(m)) };
+    return JSON.parse(out.slice(start, end + 1));
   } catch {
     return null;
   }
 }
 
+export function repoCheckFindings(out: string): { code: string[]; hygiene: string[] } | null {
+  const j = parseTrailingJson(out);
+  if (!j) return null;
+  const all: string[] = [...(j.errors ?? []), ...(j.warnings ?? [])];
+  return { code: all.filter((m) => CODE_FINDING.test(m)), hygiene: (j.errors ?? []).filter((m: string) => !CODE_FINDING.test(m)) };
+}
+
 /** "0 code findings, 0 dumb waits" from `repo-check --json`. */
 export function summarizeRepoCheck(out: string): string {
   const f = repoCheckFindings(out);
-  if (!f) return "unparsed output";
-  const j = JSON.parse(out.slice(out.indexOf("{")));
+  const j = parseTrailingJson(out);
+  if (!f || !j) return "unparsed output";
   const hyg = f.hygiene.length ? `; ${f.hygiene.length} checkout-hygiene errors not failing: ${f.hygiene.join("; ")}` : "";
   return `${f.code.length} code findings, ${j.dumbWaits ?? "?"} dumb waits, ${j.docsBroken ?? "?"} broken doc refs${hyg}`;
 }
