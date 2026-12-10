@@ -55,8 +55,13 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
 
     let build_match = h.exe_timestamp == EXPECTED_TIMESTAMP && h.exe_size == EXPECTED_IMAGE_SIZE;
     log(&format!(
-        "asa_payload_init: base=0x{:X} size=0x{:X} ts=0x{:08X} build_match={build_match} main_tid={}",
-        h.exe_base, h.exe_size, h.exe_timestamp, h.main_tid
+        "asa_payload_init: base=0x{:X} size=0x{:X} ts=0x{:08X} build_match={build_match} main_tid={} build_tag={}",
+        h.exe_base,
+        h.exe_size,
+        h.exe_timestamp,
+        h.main_tid,
+        // `ASA_PAYLOAD_BUILD_TAG=<tag> cargo build` stamps a build so hot-reload proofs can tell generations apart.
+        option_env!("ASA_PAYLOAD_BUILD_TAG").unwrap_or("-")
     ));
 
     let restored_pc = local_mp::restore_persistent_state();
