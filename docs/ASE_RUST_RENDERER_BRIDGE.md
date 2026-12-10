@@ -10,20 +10,17 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
 1. **Build-Time PDB Binding Generation (`crates/arkpdb/src/bindings.rs` + `crates/ark-render/build.rs`):**
    - `arkpdb::bindings::generate_renderer_bridge(&types, &mut pdb)` reads `ShooterGame.pdb`
      at compile time and generates `OUT_DIR/renderer_bridge.rs`:
-     - `size::<Class>` — 61 UE 4.5 world, scene, component, lighting, fog, mesh, material, texture, Slate, and D3D11 class sizes (including `USkyLightComponent`, `UExponentialHeightFogComponent`, and `TD3D11Texture2D<FD3D11BaseTexture2D>`).
-     - `field::<Class>_<Field>` (+ `_MASK` for bitfields) — 296 scene-extraction, UE 4.5 scene lighting/fog (`UDirectionalLightComponent::{Intensity, LightColor, ComponentToWorld, bAffectsWorld, LightSourceAngle, bUsedAsAtmosphereSunLight}`, `USkyLightComponent::{Intensity, LightColor, bAffectsWorld, bLowerHemisphereIsBlack}`, `UExponentialHeightFogComponent::{Priority, FogDensity, FogInscatteringColor, FogHeightFalloff, FogMaxOpacity, StartDistance}`), geometry,
-       camera, Slate, and D3D11 backbuffer field offsets (direct and multiple-inheritance inherited,
-       including `TD3D11Texture2D<FD3D11BaseTexture2D>::Resource` at `+0xA8` = secondary base
-       `FD3D11TextureBase` `+0x70` + `Resource` `+0x38`).
+     - `size::<Class>` — 102 UE 4.5 world, scene, component, lighting, fog, mesh, PBR material (`UMaterialInstance`, `FScalarParameterValue`, `FVectorParameterValue`, `FTextureParameterValue`, `FStaticParameterSet`, `FStaticSwitchParameter`), texture (`UTexture2D`, `FTexturePlatformData`, `FTexture2DMipMap`, `FUntypedBulkData`, `FTexture2DResource`), landscape (`ALandscapeProxy`, `ULandscapeComponent`, `FWeightmapLayerAllocationInfo`, `ULandscapeLayerInfoObject`), skeletal (`USkeletalMesh`, `TSharedPtr<FSkeletalMeshResource,0>`, `FSkeletalMeshResource`, `FStaticLODModel`, `FSkeletalMeshVertexBuffer`, `FMultiSizeIndexContainer`, `FRawStaticIndexBuffer16or32<u16|u32>`, `FSkelMeshSection`, `FSkelMeshChunk`, `FSoftSkinVertex`, `FRigidSkinVertex`, `TGPUSkinVertexBase<0|1>`, `TGPUSkinVertexFloat16/32Uvs`, `FSkeletalMaterial`, `FReferenceSkeleton`, `FMeshBoneInfo`, `FSkeletalMeshObjectGPUSkin`, `FDynamicSkelMeshObjectDataGPUSkin`), `FName`/`FNameEntry`/`GUObjectArray`/`FWeakObjectPtr`, Slate, and D3D11 class sizes.
+     - `field::<Class>_<Field>` (+ `_MASK` for bitfields) — 463 scene-extraction, UE 4.5 scene lighting/fog, PBR material parent-chain & parameter overrides, resident `UTexture2D` mip bulk-data & `FTexture2DResource` offsets, `ALandscapeProxy` / `ULandscapeComponent` heightmap/weightmap/layer-allocation offsets, `USkeletalMeshComponent` (`SpaceBases`, `CachedSpaceBases`, `MasterPoseComponent`, `MasterBoneMap`, `MeshObject`) & `FSkeletalMeshResource` LOD0 vertex/weight/index/bone-map/inverse-bind offsets, `FName`/`FUObjectArray` lookup offsets, camera, Slate, and D3D11 backbuffer field offsets (direct and multiple-inheritance inherited, including `TD3D11Texture2D<FD3D11BaseTexture2D>::Resource` at `+0xA8`).
      - `slot::<Class>_<Method>` — 8 virtual vtable slot indices (`IRendererModule::BeginRenderingViewFamily`,
        `FSceneRenderer::Render`, `USceneComponent::IsVisible`, `UPrimitiveComponent::CreateSceneProxy`,
        `ULightComponent::GetLightType`, `UMaterialInterface::GetBlendMode_Internal`,
        `UMaterialInterface::IsTwoSided_Internal`, `UMaterialInterface::GetOpacityMaskClipValue_Internal`).
-     - `rva::<Symbol>` and `sym::<Symbol>` — 33 exact public symbol RVAs and mangled names
+     - `rva::<Symbol>` and `sym::<Symbol>` — 40 exact public symbol RVAs and mangled names
        covering 3D render entry points, Slate UI draw points, D3D11 present/backbuffer handoff,
-       engine globals (`GWorld`, `GEngine`, `GDynamicRHI`), vtables, and `UClass` `StaticClass` /
-       `Z_Construct_UClass_*` getters (including `USkyLightComponent::StaticClass` and
-       `UExponentialHeightFogComponent::StaticClass`).
+       engine globals (`GWorld`, `GEngine`, `GDynamicRHI`, `GUObjectArray`, `FName::GetNames`), vtables, and `UClass` `StaticClass` /
+       `Z_Construct_UClass_*` getters (including `ALandscapeProxy`, `USkeletalMesh`, `UMaterial`, `UMaterialInterface`, `UTexture2D`, `USkyLightComponent`, and
+       `UExponentialHeightFogComponent`).
    - Because every constant is emitted from `ShooterGame.pdb`, any future game patch regenerates
      all offsets and RVAs cleanly without hand-editing hex constants.
 
@@ -38,28 +35,37 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
        wires `d3d11.dll` / `ark-loader`'s `on_device` proxy callback into `on_d3d11_device_created()`,
        and attaches `IDXGISwapChain::Present` (slot `8`) & `ResizeBuffers` (slot `13`) via
        `LoaderHostV1::hook_vtable_slot`.
-   - **`abi.rs` — `'ARKH'` ABI-3 & `'ARKI'` ABI-1 Wire Contracts + Dynamic Loaders:**
+   - **`abi.rs` — `'ARKH'` ABI-3, `'ARKP'` Visual-Parity Extension & `'ARKI'` ABI-1 Wire Contracts + Dynamic Loaders:**
      - Byte-exact parity with `ark_renderer_host.dll` (`HOST_ABI_MAGIC = "ARKH"`, `HOST_ABI_VERSION = 3`,
        `EngineFlavor::AseUe45 = 2`, 192-byte 16B-size-aligned `LiveSceneLightingPod`, 648-byte `LiveWorldSubmission`,
        208-byte `HostTelemetry`, 832-byte `ArkWorldSubmissionC`, and all remaining POD structs) via
-       `HostLibrary` / `HostSession`, including optional `ark_host_dump_parity_audit` symbol lookup and
+       `HostLibrary` / `HostSession`, including optional `ark_host_dump_parity_audit` and
+       `ark_host_submit_ase_parity` symbol lookups and
        `SceneFrameHeader::apply_scene_lighting` propagation for `StandaloneGpu` mode.
+     - Zero-copy `'ARKP'` v1 `LiveWorldParitySubmission` (784 B, embedding the exact 648-byte ABI-3
+       `LiveWorldSubmission` at offset `0`) carrying `AseMaterialPbrPod` (152 B), `AseTextureMipPod` (72 B) +
+       flat `texture_bytes`, `AseLandscapeSurfacePod` (208 B) + `AseLandscapeLayerPod` (48 B), and
+       `AseSkeletalSkinningPod` (40 B) + `AseBoneMatrixPod` (48 B, matching `LiveBoneMatrix`) +
+       `AseSkeletalLod0Pod` (120 B).
      - Byte-exact parity with `ark_swapchain_interop.dll` (`INTEROP_ABI_MAGIC = "ARKI"`,
        `INTEROP_ABI_VERSION = 1`, 56-byte `SlateCompositeHandoff`, 48-byte `ArkInteropConfigC`,
        24-byte `ArkPresentDecisionC`, 96-byte `ArkInteropStatsC`, 8-byte `AdapterLuid`, all 16
        `ark_interop_*` C-ABI exports) via `InteropLibrary` / `InteropSession` (`ARK_SWAPCHAIN_INTEROP_DLL`
        or `<exe_dir>/ark_swapchain_interop.dll`).
      - Both loaders fail closed on missing DLLs, missing exports, or ABI mismatch, preserving stock D3D11.
-   - **`extract.rs` — PDB-Driven Incremental UE 4.5 Scene & Lighting Extraction:**
+   - **`extract.rs` — PDB-Driven Incremental UE 4.5 Scene, PBR Material, Texture, Landscape & Skeletal Extraction:**
      - Guarded `ReadProcessMemory` (`ProcessMemory`) live and `SliceMemory` offline.
      - Promotes UE 4.5 single-precision `f32` engine math (`FTransform`, `FViewMatrices`,
        `FVector4`) into ABI-3 LWC `f64` PODs across all 5 contiguous streams (`statics`, `ism`,
-       `skeletal`, `lights`, `landscapes`) plus PDB-driven LOD0 static-mesh and `UTexture2D`
-       mip0 bulk-data readers.
+       `skeletal`, `lights`, `landscapes`) plus PDB-driven `FName`/`GUObjectArray` resolution:
+       - **Materials (`read_material_pbr`):** walks `UMaterialInstance::Parent` chains to root `UMaterial` (child-wins `ScalarParameterValues`, `VectorParameterValues`, `TextureParameterValues`, `BasePropertyOverrides`, `ExpressionTextureReferences`) into `AseMaterialPbrPod`.
+       - **Resident Textures (`read_texture2d_resident_mip`):** extracts highest-resolution resident CPU mip via `UTexture2D::PlatformData -> Mips -> BulkData` (with `FTexture2DResource::MipData` fallback) into bounded `texture_bytes` (`4 MiB`/tex, `64 MiB` total).
+       - **Landscape Surfaces (`read_landscape_surface`):** discovers tiles from both `ULandscapeComponent` and `ALandscapeProxy::LandscapeComponents`, extracting `HeightmapTexture`, `WeightmapTextures`, `WeightmapLayerAllocations` -> `ULandscapeLayerInfoObject`, `SectionBaseX/Y`, `ComponentSizeQuads` (with proxy fallback), and `HeightmapScaleBias`/`WeightmapScaleBias`.
+       - **Skeletal Skinning & LOD0 (`read_skeletal_mesh_lod0`, `extract_skeletal_skinning`):** reads `USkeletalMesh::ImportedResource -> FSkeletalMeshResource::LODModels[0]` (`VertexBufferGPUSkin`, `MultiSizeIndexContainer`, `Sections`, `Chunks`, `RefBasesInvMatrix`) and evaluates live per-frame 3x4 affine skinning matrices (`ComponentSpace * RefBasesInvMatrix`) across `SpaceBases` -> `CachedSpaceBases` -> `MasterPoseComponent` (+ `MasterBoneMap` via `GUObjectArray`) -> `FSkeletalMeshObjectGPUSkin::DynamicData::ReferenceToLocal`, plus `bOwnerNoSee`/`bOnlyOwnerSee` visibility flags on `SkeletalMeshPod`.
      - Extracts live UE 4.5 sun (`UDirectionalLightComponent`), sky (`USkyLightComponent`), and
        exponential height fog (`UExponentialHeightFogComponent`) truth into `LiveSceneLightingPod`
        every frame (`<1 us`) using strictly PDB-generated offsets and `StaticClass` RTTI.
-     - Bounded per-frame actor discovery with steady-state skeletal + dirty-static + live-lighting refresh.
+     - Bounded per-frame actor discovery with steady-state skeletal bone-matrix + dirty-static + live-lighting refresh.
    - **`d3d11_interop.rs` — D3D11 Shared-Handle Slate Export & `Present`/`ResizeBuffers` State Machine:**
      - Reads `FD3D11DynamicRHI` (`Direct3DDevice`, `DrawingViewport`, `Viewports`) and
        `FD3D11Viewport` (`SwapChain`, `BackBuffer`, `SizeX`, `SizeY`, `PixelFormat`) purely via PDB offsets.
@@ -74,18 +80,20 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
        and fails closed to `CutoverMode::StockUe` on any resize error, LUID mismatch,
        `DXGI_ERROR_DEVICE_REMOVED`/`DXGI_ERROR_DEVICE_RESET`, host render error, or ABI mismatch.
    - **`snapshot.rs` — Offline Binary World Snapshot Capture & Replay (`ARK_RENDERER_SNAPSHOT_OUT`):**
-     - Self-describing little-endian `'ARKW'` v2 format (backwards-compatible with v1 reads) carrying
-       ABI-3 `LiveSceneLightingPod` with FNV-1a 64-bit payload integrity checksum.
+     - Self-describing little-endian `'ARKW'` v3 format (backwards-compatible with v1 and v2 reads) carrying
+       ABI-3 `LiveSceneLightingPod` plus all ASE visual-parity streams (PBR materials, resident texture mips +
+       bounded `texture_bytes`, landscape heightmap/weightmap surfaces & layer allocations, skeletal LOD0
+       descriptors, and live animated bone matrices) with FNV-1a 64-bit payload integrity checksum and slice-bounds validation.
      - When `ARK_RENDERER_SNAPSHOT_OUT=<path>` is set, `SnapshotCaptureLatch` dumps one complete
        captured live ASE UE 4.5 world snapshot atomically (`<path>.arkw.tmp` -> rename) once
        incremental discovery completes, then disarms (`0` overhead on subsequent frames).
-     - `CapturedWorldSnapshot::read_from_path` + `as_submission()` replays the exact live ASE world
+     - `CapturedWorldSnapshot::read_from_path` + `as_submission()` / `as_parity_submission()` replays the exact live ASE world
        into `ark_renderer_host.dll` offline in `<1 s` without launching `ShooterGame.exe`.
 
 ## Verification
 
 - **Offline PDB verification (`arkpdb`):** `verify_ase_renderer_bridge_against_shootergame_pdb`
-  opens `ShooterGame.pdb` and asserts all 61 classes, 296 fields, 8 virtual slots, and 33
+  opens `ShooterGame.pdb` and asserts all 102 classes, 463 fields, 8 virtual slots, and 40
   symbol RVAs resolve with `0` missing entries.
 - **Offline ABI-3, `'ARKI'` interop, extractor, & snapshot tests (`ark-render` via VPS Wine):**
   `bun tools/vps.ts test dll` verifies:

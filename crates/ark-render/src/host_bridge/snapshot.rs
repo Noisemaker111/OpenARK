@@ -8,21 +8,26 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use super::abi::{
-    ASE_ENGINE_FLAVOR, CameraSnapshot, HOST_ABI_VERSION, InstancedStaticMeshBatchPod,
-    LandscapeTilePod, LightPod, LiveSceneLightingPod, LiveWorldSubmission,
-    SCENE_LIGHTING_HAS_WATER_LEVEL, SkeletalMeshPod, StaticMeshInstancePod, TransformPod,
-    WorldSnapshotHeader,
+    ASE_ENGINE_FLAVOR, ASE_PARITY_MAGIC, ASE_PARITY_VERSION, AseBoneMatrixPod,
+    AseLandscapeLayerPod, AseLandscapeSurfacePod, AseMaterialPbrPod, AseSkeletalLod0Pod,
+    AseSkeletalSkinningPod, AseTextureMipPod, CameraSnapshot, HOST_ABI_VERSION,
+    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, LiveSceneLightingPod,
+    LiveWorldParitySubmission, LiveWorldSubmission, SCENE_LIGHTING_HAS_WATER_LEVEL,
+    SkeletalMeshPod, StaticMeshInstancePod, TransformPod, WorldSnapshotHeader,
 };
-use super::extract::AseLiveSceneCache;
+use super::extract::{AseLiveSceneCache, MAX_TOTAL_TEXTURE_BYTES};
 
 /// Environment variable naming the output file for a one-shot live world snapshot capture.
 pub const SNAPSHOT_OUT_ENV: &str = "ARK_RENDERER_SNAPSHOT_OUT";
 /// FourCC magic `'ARKW'` identifying a binary ASE/ASA world snapshot file.
 pub const SNAPSHOT_MAGIC: [u8; 4] = *b"ARKW";
-/// Binary snapshot format version (`2` adds ABI-3 `LiveSceneLightingPod`; `1` remains readable).
-pub const SNAPSHOT_VERSION: u32 = 2;
+/// Binary snapshot format version (`3` adds ASE PBR materials, resident texture mips,
+/// landscape surfaces/layers, skeletal LOD0 & live bone matrices; `1` and `2` remain readable).
+pub const SNAPSHOT_VERSION: u32 = 3;
 /// Safety cap on any single POD array count loaded from disk.
 pub const MAX_SNAPSHOT_ITEMS_PER_STREAM: usize = 1 << 20;
+/// Safety cap on resident texture mip bytes loaded from disk (`64 MiB`).
+pub const MAX_SNAPSHOT_TEXTURE_BYTES: usize = MAX_TOTAL_TEXTURE_BYTES;
 
 const HEADER_PREFIX_LEN: usize = 4 + 4 + 4 + 4 + 8; // magic + version + flavor + reserved + checksum
 
@@ -91,6 +96,14 @@ pub struct CapturedWorldSnapshot {
     pub skeletal: Vec<SkeletalMeshPod>,
     pub lights: Vec<LightPod>,
     pub landscapes: Vec<LandscapeTilePod>,
+    pub materials: Vec<AseMaterialPbrPod>,
+    pub textures: Vec<AseTextureMipPod>,
+    pub texture_bytes: Vec<u8>,
+    pub landscape_surfaces: Vec<AseLandscapeSurfacePod>,
+    pub landscape_layers: Vec<AseLandscapeLayerPod>,
+    pub skeletal_skins: Vec<AseSkeletalSkinningPod>,
+    pub skeletal_bones: Vec<AseBoneMatrixPod>,
+    pub skeletal_lods: Vec<AseSkeletalLod0Pod>,
 }
 
 impl CapturedWorldSnapshot {
@@ -122,6 +135,14 @@ impl CapturedWorldSnapshot {
             skeletal: cache.skeletal.clone(),
             lights: cache.lights.clone(),
             landscapes: cache.landscapes.clone(),
+            materials: cache.materials.clone(),
+            textures: cache.textures.clone(),
+            texture_bytes: cache.texture_bytes.clone(),
+            landscape_surfaces: cache.landscape_surfaces.clone(),
+            landscape_layers: cache.landscape_layers.clone(),
+            skeletal_skins: cache.skeletal_skins.clone(),
+            skeletal_bones: cache.skeletal_bones.clone(),
+            skeletal_lods: cache.skeletal_lods.clone(),
         }
     }
 
@@ -146,6 +167,24 @@ impl CapturedWorldSnapshot {
         }
     }
 
+    /// Borrows this owned snapshot into a zero-copy [`LiveWorldParitySubmission`] carrying both
+    /// the ABI-3 base submission and all captured ASE visual-parity streams for offline replay.
+    pub fn as_parity_submission(&self) -> LiveWorldParitySubmission {
+        LiveWorldParitySubmission {
+            base: self.as_submission(),
+            parity_magic: ASE_PARITY_MAGIC,
+            parity_version: ASE_PARITY_VERSION,
+            materials: self.materials.as_slice().into(),
+            textures: self.textures.as_slice().into(),
+            texture_bytes: self.texture_bytes.as_slice().into(),
+            landscape_surfaces: self.landscape_surfaces.as_slice().into(),
+            landscape_layers: self.landscape_layers.as_slice().into(),
+            skeletal_skins: self.skeletal_skins.as_slice().into(),
+            skeletal_bones: self.skeletal_bones.as_slice().into(),
+            skeletal_lods: self.skeletal_lods.as_slice().into(),
+        }
+    }
+
     /// Encodes this snapshot into a canonical, checksummed little-endian binary payload.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut payload = Vec::with_capacity(
@@ -153,7 +192,15 @@ impl CapturedWorldSnapshot {
                 + self.ism.len() * 128
                 + self.skeletal.len() * 128
                 + self.lights.len() * 136
-                + self.landscapes.len() * 184,
+                + self.landscapes.len() * 184
+                + self.materials.len() * 152
+                + self.textures.len() * 68
+                + self.texture_bytes.len()
+                + self.landscape_surfaces.len() * 208
+                + self.landscape_layers.len() * 48
+                + self.skeletal_skins.len() * 36
+                + self.skeletal_bones.len() * 48
+                + self.skeletal_lods.len() * 116,
         );
 
         write_world(&mut payload, &self.world);
@@ -184,6 +231,39 @@ impl CapturedWorldSnapshot {
         }
         write_scene_lighting(&mut payload, &self.scene_lighting);
 
+        // Version 3: ASE UE 4.5 visual-parity streams (materials, resident texture mips,
+        // landscape heightmap/weightmap surfaces & layers, skeletal skinning & LOD0 buffers).
+        write_u32(&mut payload, self.materials.len() as u32);
+        write_u32(&mut payload, self.textures.len() as u32);
+        write_u32(&mut payload, self.texture_bytes.len() as u32);
+        write_u32(&mut payload, self.landscape_surfaces.len() as u32);
+        write_u32(&mut payload, self.landscape_layers.len() as u32);
+        write_u32(&mut payload, self.skeletal_skins.len() as u32);
+        write_u32(&mut payload, self.skeletal_bones.len() as u32);
+        write_u32(&mut payload, self.skeletal_lods.len() as u32);
+        for m in &self.materials {
+            write_material(&mut payload, m);
+        }
+        for t in &self.textures {
+            write_texture_mip(&mut payload, t);
+        }
+        payload.extend_from_slice(&self.texture_bytes);
+        for s in &self.landscape_surfaces {
+            write_landscape_surface(&mut payload, s);
+        }
+        for l in &self.landscape_layers {
+            write_landscape_layer(&mut payload, l);
+        }
+        for sk in &self.skeletal_skins {
+            write_skeletal_skin(&mut payload, sk);
+        }
+        for b in &self.skeletal_bones {
+            write_bone_matrix(&mut payload, b);
+        }
+        for lod in &self.skeletal_lods {
+            write_skeletal_lod0(&mut payload, lod);
+        }
+
         let checksum = fnv1a_64(&payload);
         let mut out = Vec::with_capacity(HEADER_PREFIX_LEN + payload.len());
         out.extend_from_slice(&SNAPSHOT_MAGIC);
@@ -205,7 +285,7 @@ impl CapturedWorldSnapshot {
             return Err(SnapshotError::BadMagic(magic));
         }
         let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-        if version != 1 && version != SNAPSHOT_VERSION {
+        if !(1..=SNAPSHOT_VERSION).contains(&version) {
             return Err(SnapshotError::UnsupportedVersion(version));
         }
         let engine_flavor = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
@@ -262,6 +342,90 @@ impl CapturedWorldSnapshot {
             sl
         };
 
+        let (
+            materials,
+            textures,
+            texture_bytes,
+            landscape_surfaces,
+            landscape_layers,
+            skeletal_skins,
+            skeletal_bones,
+            skeletal_lods,
+        ) = if version >= 3 {
+            let n_materials = check_count("materials", cur.read_u32()?)?;
+            let n_textures = check_count("textures", cur.read_u32()?)?;
+            let n_tex_bytes_u32 = cur.read_u32()?;
+            let n_tex_bytes = n_tex_bytes_u32 as usize;
+            if n_tex_bytes > MAX_SNAPSHOT_TEXTURE_BYTES {
+                return Err(SnapshotError::InvalidCount("texture_bytes", n_tex_bytes_u32));
+            }
+            let n_land_surfaces = check_count("landscape_surfaces", cur.read_u32()?)?;
+            let n_land_layers = check_count("landscape_layers", cur.read_u32()?)?;
+            let n_skel_skins = check_count("skeletal_skins", cur.read_u32()?)?;
+            let n_skel_bones = check_count("skeletal_bones", cur.read_u32()?)?;
+            let n_skel_lods = check_count("skeletal_lods", cur.read_u32()?)?;
+
+            let mut materials = Vec::with_capacity(n_materials);
+            for _ in 0..n_materials {
+                materials.push(read_material(&mut cur)?);
+            }
+            let mut textures = Vec::with_capacity(n_textures);
+            for _ in 0..n_textures {
+                textures.push(read_texture_mip(&mut cur)?);
+            }
+            let texture_bytes = cur.take_vec(n_tex_bytes)?;
+            for t in &textures {
+                let end = t
+                    .byte_offset
+                    .checked_add(u64::from(t.byte_len))
+                    .ok_or(SnapshotError::Truncated)?;
+                if end > texture_bytes.len() as u64 {
+                    return Err(SnapshotError::Truncated);
+                }
+            }
+            let mut landscape_surfaces = Vec::with_capacity(n_land_surfaces);
+            for _ in 0..n_land_surfaces {
+                landscape_surfaces.push(read_landscape_surface(&mut cur)?);
+            }
+            let mut landscape_layers = Vec::with_capacity(n_land_layers);
+            for _ in 0..n_land_layers {
+                landscape_layers.push(read_landscape_layer(&mut cur)?);
+            }
+            let mut skeletal_skins = Vec::with_capacity(n_skel_skins);
+            for _ in 0..n_skel_skins {
+                skeletal_skins.push(read_skeletal_skin(&mut cur)?);
+            }
+            let mut skeletal_bones = Vec::with_capacity(n_skel_bones);
+            for _ in 0..n_skel_bones {
+                skeletal_bones.push(read_bone_matrix(&mut cur)?);
+            }
+            let mut skeletal_lods = Vec::with_capacity(n_skel_lods);
+            for _ in 0..n_skel_lods {
+                skeletal_lods.push(read_skeletal_lod0(&mut cur)?);
+            }
+            (
+                materials,
+                textures,
+                texture_bytes,
+                landscape_surfaces,
+                landscape_layers,
+                skeletal_skins,
+                skeletal_bones,
+                skeletal_lods,
+            )
+        } else {
+            (
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            )
+        };
+
         if !cur.is_empty() {
             return Err(SnapshotError::TrailingBytes(cur.remaining()));
         }
@@ -279,6 +443,14 @@ impl CapturedWorldSnapshot {
             skeletal,
             lights,
             landscapes,
+            materials,
+            textures,
+            texture_bytes,
+            landscape_surfaces,
+            landscape_layers,
+            skeletal_skins,
+            skeletal_bones,
+            skeletal_lods,
         })
     }
 
@@ -630,6 +802,148 @@ fn write_scene_lighting(out: &mut Vec<u8>, sl: &LiveSceneLightingPod) {
     write_f32(out, sl.film_slope);
 }
 
+fn write_material(out: &mut Vec<u8>, m: &AseMaterialPbrPod) {
+    write_u64(out, m.material_ptr);
+    write_u64(out, m.parent_material_ptr);
+    write_u64(out, m.root_material_ptr);
+    write_u64(out, m.albedo_texture_ptr);
+    write_u64(out, m.normal_texture_ptr);
+    write_u64(out, m.orm_texture_ptr);
+    write_u64(out, m.emissive_texture_ptr);
+    write_u64(out, m.subsurface_texture_ptr);
+    for &v in &m.base_color_tint {
+        write_f32(out, v);
+    }
+    for &v in &m.emissive_color {
+        write_f32(out, v);
+    }
+    for &v in &m.subsurface_color {
+        write_f32(out, v);
+    }
+    write_f32(out, m.roughness_scalar);
+    write_f32(out, m.metallic_scalar);
+    write_f32(out, m.emissive_intensity);
+    write_f32(out, m.normal_strength);
+    write_f32(out, m.opacity_mask_clip_value);
+    write_u8(out, m.material_domain);
+    write_u8(out, m.blend_mode);
+    write_u8(out, m.shading_model);
+    write_u8(out, m.two_sided);
+    write_u32(out, m.scalar_param_count);
+    write_u32(out, m.vector_param_count);
+    write_u32(out, m.texture_param_count);
+    write_u32(out, m.param_flags);
+}
+
+fn write_texture_mip(out: &mut Vec<u8>, t: &AseTextureMipPod) {
+    write_u64(out, t.texture_ptr);
+    write_u64(out, t.mip_bulk_data_ptr);
+    write_u64(out, t.byte_offset);
+    write_u32(out, t.byte_len);
+    write_u32(out, t.size_x);
+    write_u32(out, t.size_y);
+    write_u32(out, t.mip_size_x);
+    write_u32(out, t.mip_size_y);
+    write_u32(out, t.pixel_format);
+    write_u32(out, t.mip_index);
+    write_u32(out, t.mip_count);
+    write_u32(out, t.resident_mips);
+    write_u32(out, t.bulk_data_flags);
+    write_u8(out, t.srgb);
+    write_u8(out, t.compression_settings);
+    write_u8(out, t.filter);
+    write_u8(out, t.lod_group);
+}
+
+fn write_landscape_surface(out: &mut Vec<u8>, s: &AseLandscapeSurfacePod) {
+    write_u64(out, s.component_ptr);
+    write_u64(out, s.proxy_ptr);
+    write_u64(out, s.material_ptr);
+    write_u64(out, s.heightmap_texture_ptr);
+    write_u64(out, s.xy_offsetmap_texture_ptr);
+    write_i32(out, s.section_base_x);
+    write_i32(out, s.section_base_y);
+    write_i32(out, s.component_size_quads);
+    write_i32(out, s.subsection_size_quads);
+    write_i32(out, s.num_subsections);
+    write_i32(out, s.forced_lod);
+    write_f32(out, s.weightmap_subsection_offset);
+    write_u32(out, s.layer_offset);
+    write_u32(out, s.layer_count);
+    write_u32(out, s.weightmap_texture_count);
+    for &p in &s.weightmap_texture_ptrs {
+        write_u64(out, p);
+    }
+    for &v in &s.heightmap_scale_bias {
+        write_f64(out, v);
+    }
+    for &v in &s.weightmap_scale_bias {
+        write_f64(out, v);
+    }
+}
+
+fn write_landscape_layer(out: &mut Vec<u8>, l: &AseLandscapeLayerPod) {
+    write_u64(out, l.layer_info_ptr);
+    write_u64(out, l.weightmap_texture_ptr);
+    write_u64(out, l.layer_name_hash);
+    for &v in &l.debug_color {
+        write_f32(out, v);
+    }
+    write_f32(out, l.hardness);
+    write_u8(out, l.texture_index);
+    write_u8(out, l.texture_channel);
+    write_u8(out, l.no_weight_blend);
+}
+
+fn write_skeletal_skin(out: &mut Vec<u8>, sk: &AseSkeletalSkinningPod) {
+    write_u64(out, sk.component_ptr);
+    write_u64(out, sk.skeletal_mesh_ptr);
+    write_u64(out, sk.master_pose_component_ptr);
+    write_u32(out, sk.bone_matrix_offset);
+    write_u32(out, sk.bone_matrix_count);
+    write_u8(out, sk.source_kind);
+    write_u8(out, sk.has_inv_bind_matrices);
+    write_u8(out, sk.visible);
+    write_u8(out, sk.hidden_in_game);
+}
+
+fn write_bone_matrix(out: &mut Vec<u8>, b: &AseBoneMatrixPod) {
+    for row in &b.rows {
+        for &v in row {
+            write_f32(out, v);
+        }
+    }
+}
+
+fn write_skeletal_lod0(out: &mut Vec<u8>, lod: &AseSkeletalLod0Pod) {
+    write_u64(out, lod.skeletal_mesh_ptr);
+    write_u64(out, lod.resource_ptr);
+    write_u64(out, lod.lod0_ptr);
+    write_u64(out, lod.vertex_data_ptr);
+    write_u64(out, lod.index_data_ptr);
+    write_u32(out, lod.vertex_stride);
+    write_u32(out, lod.num_vertices);
+    write_u32(out, lod.num_tex_coords);
+    write_u32(out, lod.index_count);
+    write_u32(out, lod.index_stride);
+    write_u32(out, lod.section_count);
+    write_u32(out, lod.chunk_count);
+    write_u32(out, lod.ref_bone_count);
+    write_u32(out, lod.inv_bind_count);
+    write_u32(out, lod.material_count);
+    write_u32(out, lod.active_bone_count);
+    write_u32(out, lod.max_bone_influences);
+    write_u8(out, lod.extra_bone_influences);
+    write_u8(out, lod.full_precision_uvs);
+    write_u8(out, lod.needs_cpu_access);
+    for &v in &lod.mesh_origin {
+        write_f32(out, v);
+    }
+    for &v in &lod.mesh_extension {
+        write_f32(out, v);
+    }
+}
+
 struct Cursor<'a> {
     buf: &'a [u8],
     pos: usize,
@@ -671,6 +985,15 @@ impl<'a> Cursor<'a> {
     }
     fn read_f64(&mut self) -> Result<f64, SnapshotError> {
         Ok(f64::from_le_bytes(self.take::<8>()?))
+    }
+    fn take_vec(&mut self, len: usize) -> Result<Vec<u8>, SnapshotError> {
+        let end = self.pos.checked_add(len).ok_or(SnapshotError::Truncated)?;
+        if end > self.buf.len() {
+            return Err(SnapshotError::Truncated);
+        }
+        let v = self.buf[self.pos..end].to_vec();
+        self.pos = end;
+        Ok(v)
     }
 }
 
@@ -833,6 +1156,170 @@ fn read_scene_lighting(cur: &mut Cursor<'_>) -> Result<LiveSceneLightingPod, Sna
     })
 }
 
+fn read_material(cur: &mut Cursor<'_>) -> Result<AseMaterialPbrPod, SnapshotError> {
+    Ok(AseMaterialPbrPod {
+        material_ptr: cur.read_u64()?,
+        parent_material_ptr: cur.read_u64()?,
+        root_material_ptr: cur.read_u64()?,
+        albedo_texture_ptr: cur.read_u64()?,
+        normal_texture_ptr: cur.read_u64()?,
+        orm_texture_ptr: cur.read_u64()?,
+        emissive_texture_ptr: cur.read_u64()?,
+        subsurface_texture_ptr: cur.read_u64()?,
+        base_color_tint: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        emissive_color: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        subsurface_color: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        roughness_scalar: cur.read_f32()?,
+        metallic_scalar: cur.read_f32()?,
+        emissive_intensity: cur.read_f32()?,
+        normal_strength: cur.read_f32()?,
+        opacity_mask_clip_value: cur.read_f32()?,
+        material_domain: cur.read_u8()?,
+        blend_mode: cur.read_u8()?,
+        shading_model: cur.read_u8()?,
+        two_sided: cur.read_u8()?,
+        scalar_param_count: cur.read_u32()?,
+        vector_param_count: cur.read_u32()?,
+        texture_param_count: cur.read_u32()?,
+        param_flags: cur.read_u32()?,
+    })
+}
+
+fn read_texture_mip(cur: &mut Cursor<'_>) -> Result<AseTextureMipPod, SnapshotError> {
+    Ok(AseTextureMipPod {
+        texture_ptr: cur.read_u64()?,
+        mip_bulk_data_ptr: cur.read_u64()?,
+        byte_offset: cur.read_u64()?,
+        byte_len: cur.read_u32()?,
+        size_x: cur.read_u32()?,
+        size_y: cur.read_u32()?,
+        mip_size_x: cur.read_u32()?,
+        mip_size_y: cur.read_u32()?,
+        pixel_format: cur.read_u32()?,
+        mip_index: cur.read_u32()?,
+        mip_count: cur.read_u32()?,
+        resident_mips: cur.read_u32()?,
+        bulk_data_flags: cur.read_u32()?,
+        srgb: cur.read_u8()?,
+        compression_settings: cur.read_u8()?,
+        filter: cur.read_u8()?,
+        lod_group: cur.read_u8()?,
+        _pad: 0,
+    })
+}
+
+fn read_landscape_surface(cur: &mut Cursor<'_>) -> Result<AseLandscapeSurfacePod, SnapshotError> {
+    let component_ptr = cur.read_u64()?;
+    let proxy_ptr = cur.read_u64()?;
+    let material_ptr = cur.read_u64()?;
+    let heightmap_texture_ptr = cur.read_u64()?;
+    let xy_offsetmap_texture_ptr = cur.read_u64()?;
+    let section_base_x = cur.read_i32()?;
+    let section_base_y = cur.read_i32()?;
+    let component_size_quads = cur.read_i32()?;
+    let subsection_size_quads = cur.read_i32()?;
+    let num_subsections = cur.read_i32()?;
+    let forced_lod = cur.read_i32()?;
+    let weightmap_subsection_offset = cur.read_f32()?;
+    let layer_offset = cur.read_u32()?;
+    let layer_count = cur.read_u32()?;
+    let weightmap_texture_count = cur.read_u32()?;
+    let mut weightmap_texture_ptrs = [0u64; 8];
+    for slot in &mut weightmap_texture_ptrs {
+        *slot = cur.read_u64()?;
+    }
+    let heightmap_scale_bias = [cur.read_f64()?, cur.read_f64()?, cur.read_f64()?, cur.read_f64()?];
+    let weightmap_scale_bias = [cur.read_f64()?, cur.read_f64()?, cur.read_f64()?, cur.read_f64()?];
+    Ok(AseLandscapeSurfacePod {
+        component_ptr,
+        proxy_ptr,
+        material_ptr,
+        heightmap_texture_ptr,
+        xy_offsetmap_texture_ptr,
+        section_base_x,
+        section_base_y,
+        component_size_quads,
+        subsection_size_quads,
+        num_subsections,
+        forced_lod,
+        weightmap_subsection_offset,
+        layer_offset,
+        layer_count,
+        weightmap_texture_count,
+        weightmap_texture_ptrs,
+        heightmap_scale_bias,
+        weightmap_scale_bias,
+    })
+}
+
+fn read_landscape_layer(cur: &mut Cursor<'_>) -> Result<AseLandscapeLayerPod, SnapshotError> {
+    Ok(AseLandscapeLayerPod {
+        layer_info_ptr: cur.read_u64()?,
+        weightmap_texture_ptr: cur.read_u64()?,
+        layer_name_hash: cur.read_u64()?,
+        debug_color: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        hardness: cur.read_f32()?,
+        texture_index: cur.read_u8()?,
+        texture_channel: cur.read_u8()?,
+        no_weight_blend: cur.read_u8()?,
+        _pad: 0,
+    })
+}
+
+fn read_skeletal_skin(cur: &mut Cursor<'_>) -> Result<AseSkeletalSkinningPod, SnapshotError> {
+    Ok(AseSkeletalSkinningPod {
+        component_ptr: cur.read_u64()?,
+        skeletal_mesh_ptr: cur.read_u64()?,
+        master_pose_component_ptr: cur.read_u64()?,
+        bone_matrix_offset: cur.read_u32()?,
+        bone_matrix_count: cur.read_u32()?,
+        source_kind: cur.read_u8()?,
+        has_inv_bind_matrices: cur.read_u8()?,
+        visible: cur.read_u8()?,
+        hidden_in_game: cur.read_u8()?,
+        _pad: 0,
+    })
+}
+
+fn read_bone_matrix(cur: &mut Cursor<'_>) -> Result<AseBoneMatrixPod, SnapshotError> {
+    let mut rows = [[0.0f32; 4]; 3];
+    for row in &mut rows {
+        for slot in row.iter_mut() {
+            *slot = cur.read_f32()?;
+        }
+    }
+    Ok(AseBoneMatrixPod { rows })
+}
+
+fn read_skeletal_lod0(cur: &mut Cursor<'_>) -> Result<AseSkeletalLod0Pod, SnapshotError> {
+    Ok(AseSkeletalLod0Pod {
+        skeletal_mesh_ptr: cur.read_u64()?,
+        resource_ptr: cur.read_u64()?,
+        lod0_ptr: cur.read_u64()?,
+        vertex_data_ptr: cur.read_u64()?,
+        index_data_ptr: cur.read_u64()?,
+        vertex_stride: cur.read_u32()?,
+        num_vertices: cur.read_u32()?,
+        num_tex_coords: cur.read_u32()?,
+        index_count: cur.read_u32()?,
+        index_stride: cur.read_u32()?,
+        section_count: cur.read_u32()?,
+        chunk_count: cur.read_u32()?,
+        ref_bone_count: cur.read_u32()?,
+        inv_bind_count: cur.read_u32()?,
+        material_count: cur.read_u32()?,
+        active_bone_count: cur.read_u32()?,
+        max_bone_influences: cur.read_u32()?,
+        extra_bone_influences: cur.read_u8()?,
+        full_precision_uvs: cur.read_u8()?,
+        needs_cpu_access: cur.read_u8()?,
+        _pad: 0,
+        mesh_origin: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        mesh_extension: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        _pad2: 0,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -953,6 +1440,125 @@ mod tests {
                 heightmap_scale_bias: [0.25, 0.25, 0.5, 0.0],
                 weightmap_scale_bias: [0.5, 0.5, 0.0, 0.25],
             }],
+            materials: vec![AseMaterialPbrPod {
+                material_ptr: 0x5000_0100,
+                parent_material_ptr: 0x5000_0000,
+                root_material_ptr: 0x5000_0000,
+                albedo_texture_ptr: 0x6000_0100,
+                normal_texture_ptr: 0x6000_0200,
+                base_color_tint: [0.85, 0.9, 0.75, 1.0],
+                roughness_scalar: 0.42,
+                metallic_scalar: 0.1,
+                blend_mode: 1,
+                two_sided: 1,
+                scalar_param_count: 2,
+                vector_param_count: 1,
+                texture_param_count: 2,
+                param_flags: super::super::abi::ASE_MAT_IS_INSTANCE
+                    | super::super::abi::ASE_MAT_HAS_BASE_COLOR_TINT
+                    | super::super::abi::ASE_MAT_HAS_ROUGHNESS_SCALAR,
+                ..Default::default()
+            }],
+            textures: vec![AseTextureMipPod {
+                texture_ptr: 0x6000_0100,
+                mip_bulk_data_ptr: 0x7000_0100,
+                byte_offset: 0,
+                byte_len: 16,
+                size_x: 512,
+                size_y: 512,
+                mip_size_x: 8,
+                mip_size_y: 8,
+                pixel_format: 5,
+                mip_index: 6,
+                mip_count: 10,
+                resident_mips: 4,
+                bulk_data_flags: 0x20,
+                srgb: 1,
+                compression_settings: 0,
+                filter: 2,
+                lod_group: 0,
+                _pad: 0,
+            }],
+            texture_bytes: (0u8..16u8).collect(),
+            landscape_surfaces: vec![AseLandscapeSurfacePod {
+                component_ptr: 0x2000_0500,
+                proxy_ptr: 0x2000_04F0,
+                material_ptr: 0x5000_0100,
+                heightmap_texture_ptr: 0x3000_0500,
+                xy_offsetmap_texture_ptr: 0,
+                section_base_x: 126,
+                section_base_y: 252,
+                component_size_quads: 126,
+                subsection_size_quads: 63,
+                num_subsections: 2,
+                forced_lod: -1,
+                weightmap_subsection_offset: 0.5,
+                layer_offset: 0,
+                layer_count: 1,
+                weightmap_texture_count: 1,
+                weightmap_texture_ptrs: [0x6000_0300, 0, 0, 0, 0, 0, 0, 0],
+                heightmap_scale_bias: [0.25, 0.25, 0.5, 0.0],
+                weightmap_scale_bias: [0.5, 0.5, 0.0, 0.25],
+            }],
+            landscape_layers: vec![AseLandscapeLayerPod {
+                layer_info_ptr: 0x6000_0400,
+                weightmap_texture_ptr: 0x6000_0300,
+                layer_name_hash: 0xDEAD_BEEF_CAFE_BABE,
+                debug_color: [0.2, 0.7, 0.3, 1.0],
+                hardness: 0.65,
+                texture_index: 0,
+                texture_channel: 2,
+                no_weight_blend: 0,
+                _pad: 0,
+            }],
+            skeletal_skins: vec![AseSkeletalSkinningPod {
+                component_ptr: 0x2000_0300,
+                skeletal_mesh_ptr: 0x3000_0300,
+                master_pose_component_ptr: 0,
+                bone_matrix_offset: 0,
+                bone_matrix_count: 2,
+                source_kind: super::super::abi::ASE_SKEL_BONE_SRC_SPACE_BASES,
+                has_inv_bind_matrices: 1,
+                visible: 1,
+                hidden_in_game: 0,
+                _pad: 0,
+            }],
+            skeletal_bones: vec![
+                AseBoneMatrixPod::IDENTITY,
+                AseBoneMatrixPod {
+                    rows: [
+                        [1.0, 0.0, 0.0, 12.5],
+                        [0.0, 1.0, 0.0, -4.25],
+                        [0.0, 0.0, 1.0, 8.0],
+                    ],
+                },
+            ],
+            skeletal_lods: vec![AseSkeletalLod0Pod {
+                skeletal_mesh_ptr: 0x3000_0300,
+                resource_ptr: 0x3000_0400,
+                lod0_ptr: 0x3000_0500,
+                vertex_data_ptr: 0x3000_0600,
+                index_data_ptr: 0x3000_0700,
+                vertex_stride: 32,
+                num_vertices: 4096,
+                num_tex_coords: 1,
+                index_count: 18_000,
+                index_stride: 2,
+                section_count: 2,
+                chunk_count: 1,
+                ref_bone_count: 72,
+                inv_bind_count: 72,
+                material_count: 2,
+                active_bone_count: 68,
+                max_bone_influences: 4,
+                extra_bone_influences: 0,
+                full_precision_uvs: 0,
+                needs_cpu_access: 1,
+                _pad: 0,
+                mesh_origin: [0.0, 0.0, 50.0],
+                mesh_extension: [120.0, 120.0, 120.0],
+                _pad2: 0,
+            }],
         }
     }
 
@@ -988,6 +1594,19 @@ mod tests {
         assert_eq!(sub.has_water_level, 1);
         assert_eq!(sub.water_level_z, -145.0);
         assert_eq!(sub.scene_lighting, orig.scene_lighting);
+
+        let parity = decoded.as_parity_submission();
+        assert_eq!(parity.base.abi_version, HOST_ABI_VERSION);
+        assert_eq!(parity.parity_magic, ASE_PARITY_MAGIC);
+        assert_eq!(parity.parity_version, ASE_PARITY_VERSION);
+        assert_eq!(parity.materials.len, 1);
+        assert_eq!(parity.textures.len, 1);
+        assert_eq!(parity.texture_bytes.len, 16);
+        assert_eq!(parity.landscape_surfaces.len, 1);
+        assert_eq!(parity.landscape_layers.len, 1);
+        assert_eq!(parity.skeletal_skins.len, 1);
+        assert_eq!(parity.skeletal_bones.len, 2);
+        assert_eq!(parity.skeletal_lods.len, 1);
     }
 
     #[test]
@@ -1110,5 +1729,43 @@ mod tests {
             .maybe_capture_live(&cache, WorldSnapshotHeader { world_ptr: 0x200, ..Default::default() }, CameraSnapshot::default(), 0x1000, None)
             .is_none());
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn snapshot_v2_remains_readable_and_oob_texture_slice_is_rejected() {
+        let mut orig = sample_snapshot();
+        orig.materials.clear();
+        orig.textures.clear();
+        orig.texture_bytes.clear();
+        orig.landscape_surfaces.clear();
+        orig.landscape_layers.clear();
+        orig.skeletal_skins.clear();
+        orig.skeletal_bones.clear();
+        orig.skeletal_lods.clear();
+
+        // Build a canonical v2 payload (stops right after LiveSceneLightingPod).
+        let v3_bytes = orig.to_bytes();
+        // v3 appends 8 u32 zero counts (32 bytes) after scene_lighting when all parity streams are empty.
+        let v2_payload = &v3_bytes[HEADER_PREFIX_LEN..v3_bytes.len() - 32];
+        let mut v2_bytes = Vec::with_capacity(HEADER_PREFIX_LEN + v2_payload.len());
+        v2_bytes.extend_from_slice(&SNAPSHOT_MAGIC);
+        write_u32(&mut v2_bytes, 2);
+        write_u32(&mut v2_bytes, ASE_ENGINE_FLAVOR);
+        write_u32(&mut v2_bytes, 0);
+        write_u64(&mut v2_bytes, fnv1a_64(v2_payload));
+        v2_bytes.extend_from_slice(v2_payload);
+
+        let decoded_v2 = CapturedWorldSnapshot::from_bytes(&v2_bytes).expect("v2 backwards-compat decode");
+        assert_eq!(decoded_v2, orig);
+
+        // Out-of-bounds texture_bytes slice must fail closed with Truncated.
+        let mut bad = sample_snapshot();
+        bad.textures[0].byte_offset = 100;
+        bad.textures[0].byte_len = 64;
+        let bad_bytes = bad.to_bytes();
+        assert!(matches!(
+            CapturedWorldSnapshot::from_bytes(&bad_bytes),
+            Err(SnapshotError::Truncated)
+        ));
     }
 }
